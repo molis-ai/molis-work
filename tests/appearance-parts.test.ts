@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { BASELINE_FONT, BASELINE_SKIN, BASELINE_SPEC, renderLookCard, renderLookProof, renderPrimitiveCatalog } from "@molis-ai/molis-work-design-system";
+import { BASELINE_FONT, BASELINE_SKIN, BASELINE_SPEC, renderLookCard, renderLookProof } from "@molis-ai/molis-work-design-system";
+import { renderPrimitiveCatalog } from "@molis-ai/molis-work-design-system/board";
 import { fontTokenDeclarations, skinTokenDeclarations } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pagePack, withPageText } from "./fixtures/page-text.js";
+// The board's words (`resources/locales/catalog/`) are registered by the board's own entry, as when the Host loads it in developer mode.
+import "@molis-ai/molis-work-app-workbench/board";
 
 // The look card, the specimen card and the fade when the look changes, on the component board (docs/design/appearance-selection/README.md「组件板新增」;
 // specs/font-and-skin-system/a-section-contract.md FSS-66, FSS-67, FSS-68). What the page does with them is in board-appearance.e2e.test.ts; this file
@@ -124,7 +127,7 @@ test("FSS-67: the tokens a look draws with are the baseline's, whole, and each s
 });
 
 test("FSS-67: the board's own look sources write no colour, no duration and no curve", () => {
-  for (const file of ["primitives/catalog-appearance.ts", "primitives/catalog-appearance-looks.ts", "primitives/catalog-appearance-styles.ts", "browser/catalog-appearance.ts"]) {
+  for (const file of ["primitives/look-parts.ts", "styles/look-parts.ts", "board/catalog-appearance.ts", "board/catalog-appearance-looks.ts", "board/catalog-appearance-styles.ts", "board/browser/catalog-appearance.ts"]) {
     const text = source(file);
     assert.doesNotMatch(text, /#[0-9a-f]{3,8}\b/iu, `${file}: no hex colour`);
     assert.doesNotMatch(text, /\b(?:rgb|rgba|hsl|oklch)\(/iu, `${file}: no colour function`);
@@ -141,7 +144,7 @@ test("FSS-68: the board and the Workbench share the live fade and its motion gua
   assert.match(script, /getPropertyValue\("--ease-quint"\)/u);
   assert.match(script, /cancelFade\?\.\(\);/u, "a second change does not queue behind the first");
   assert.match(script, /commit\(\);\s+if \(!paper \|\| !document.body\) return false;/u, "the change is immediate even without a fade");
-  assert.match(source("browser/catalog-appearance.ts"), /createLookFade\(\)/u);
+  assert.match(source("board/browser/catalog-appearance.ts"), /createLookFade\(\)/u);
   assert.match(source("browser/look-fade.ts"), /globalThis\.molisWorkLookFade = createLookFade\(\)/u);
   assert.match(board, /id:\s*"mw-look-fade"/u, "the board carries the shared script");
   const fade = sectionOf(board, "look-fade");

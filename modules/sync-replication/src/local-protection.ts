@@ -1,6 +1,6 @@
 import { rollbackPreservingError } from "@molis-ai/molis-work-storage";
 import type { SyncLocalProtection } from '@molis-ai/molis-work-contracts/platform/sync-transport';
-import {checkSqliteBaselineVersion,describeSqliteBaseline,describeSqliteSchema,homeSqlitePath,readUpgradeStore,sqliteStoreLabel,storageErrors,type SqliteBaselineDatabase} from '@molis-ai/molis-work-storage';
+import {checkSqliteBaselineVersion,describeSqliteBaseline,describeSqliteSchema,homeSqlitePath,readSqliteStore,sqliteStoreLabel,storageErrors,type SqliteBaselineDatabase} from '@molis-ai/molis-work-storage';
 import {existsSync} from 'node:fs';
 import {withSyncDatabase,SYNC_STORE_BASELINE} from './database.js';
 import { syncError } from './sync-errors.js';
@@ -33,10 +33,9 @@ function syncStoreShapePresent(db:SqliteBaselineDatabase):boolean {
 export function hasProtectedSyncPayloads(home:string,namespace:string):boolean {
   const file=homeSqlitePath(home,'sync');
   if(!existsSync(file))return false;
-  // Read-only, no lock, no write and no upgrade (upgrade-chain-design §2.5): the store's version is classified the one way every open path
-  // classifies it. Older than this build signals the holder of the Home's lock and is refused as storage.upgrade_pending; newer is
-  // storage.store_too_new; tables without a version mark are storage.schema_version_mismatch. Nothing here reads or repairs such a store.
-  return readUpgradeStore(file,db=>{
+  // Read-only, no lock, no write: the store's version is checked the one way every open path checks it. Any other version, and tables
+  // without a version mark, are refused as storage.schema_version_mismatch (zero migration). Nothing here reads or repairs such a store.
+  return readSqliteStore(file,db=>{
     if(!checkSqliteBaselineVersion(db,file,SYNC_STORE_BASELINE,home))return false;
     if(!syncStoreShapePresent(db))throw storageErrors.schema_structure_mismatch(
       `${sqliteStoreLabel(file,home)} 的结构与当前完整基线不符，不会就地修补。请用与它相符的版本打开，或备份后移走这个库让它重建。`);

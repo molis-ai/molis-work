@@ -10,7 +10,7 @@ import { githubIntegrationManifest } from "@molis-ai/molis-work-integration-cata
 import { DatabaseSync } from "node:sqlite";
 import { connectorAuthorizationStatus, connectorProtocolSecrets, createPeriodicTasks, withConnectorProtocols, handleLocalConnectorsSettingsHttp, listConnectorConnectionViews, pollDeviceOAuth, registerConnectorDevicePolling, resolveApiConnection, startApiOAuth, startDeviceOAuth,
   withConnectorConnections, type OAuthOwners } from "@molis-ai/molis-work-app-local-host";
-import { createFileSecretStore, runWithMolisWorkHome, SECRET_STORE_FILE } from "@molis-ai/molis-work-storage";
+import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 
 // W5-11 slice 8 (specs/archive/repository-anti-corruption/slices/w511-connector-oauth-declarations.md §2.5 "GitHub"): GitHub signs in through the
 // generic OAuth flow by what its declaration says: the web flow for a client of the person's own, the device grant (RFC 8628) for the
@@ -30,7 +30,7 @@ const CODE_URL = "https://github.com/login/device/code";
 const TOKEN_URL = "https://github.com/login/oauth/access_token";
 const USER_URL = "https://api.github.com/user";
 const DEVICE = githubIntegrationManifest.connection_services[0].auth.methods[1];
-const OWNER = { plugin_id: githubIntegrationManifest.plugin_uuid, install_id: "install-1", publisher_id: githubIntegrationManifest.publisher.publisher_id };
+const OWNER = { plugin_id: githubIntegrationManifest.plugin_uuid, install_id: "install-1" };
 const ORIGIN = "http://127.0.0.1:19358";
 const START = { serviceId: "github", displayName: "GitHub", clientId: "github-app", origin: ORIGIN };
 const homeOf = (t: TestContext) => { const home = mkdtempSync(join(tmpdir(), "molis-github-oauth-")); t.after(() => rmSync(home, { recursive: true, force: true })); return home; };
@@ -144,11 +144,14 @@ test("RAC-2541: a verification address that is not https, carries an account, po
   assert.equal((await startDeviceOAuth(home, START)).verification_uri, "https://github.com/login/device?user_code=ABCD-EFGH");
 });
 
+/** The vault format this build reads (`security/secrets.json`). */
+const VAULT_VERSION = 1;
+
 test("S-upgrade-too-new-untouched: a vault one version ahead, damaged or holding an entry that is not sealed: the service is not asked for a device code, and the vault is as it was", async t => {
   const vaults = [
-    ["storage.store_too_new", JSON.stringify({ version: SECRET_STORE_FILE.version + 1, backend: "aes-gcm-file", entries: {} }), { code: "storage.store_too_new" }],
-    ["storage.schema_version_mismatch", "{", { code: "storage.schema_version_mismatch" }],
-    ["an entry that is not sealed", JSON.stringify({ version: SECRET_STORE_FILE.version, backend: "aes-gcm-file", entries: { "another-owner:entry": "not-sealed" } }), { code: "storage.secret_entry_invalid" }],
+    ["one version ahead", JSON.stringify({ version: VAULT_VERSION + 1, backend: "aes-gcm-file", entries: {} }), { code: "storage.schema_version_mismatch" }],
+    ["damaged", "{", { code: "storage.schema_version_mismatch" }],
+    ["an entry that is not sealed", JSON.stringify({ version: VAULT_VERSION, backend: "aes-gcm-file", entries: { "another-owner:entry": "not-sealed" } }), { code: "storage.secret_entry_invalid" }],
   ] as const;
   for (const [label, contents, refused] of vaults) await t.test(label, async t => {
     const home = homeOf(t), remote = github(t), vault = join(home, "security", "secrets.json");
@@ -429,8 +432,8 @@ test("RAC-2544: the declaring plugin and its method are judged before every requ
   await assert.rejects(pollDeviceOAuth(home, { origin: ORIGIN, state: started.state }, undefined, owners(live)), /停用或变更/u);
   assert.equal(remote.of(TOKEN_URL).length, 0);
   assert.deepEqual(withConnectorConnections(home, store => store.list()), []);
-  // Another publisher or install, or another endpoint under the same name, is not the plugin that started it.
-  for (const change of [{ owner: { ...OWNER, publisher_id: "io.other" } }, { owner: { ...OWNER, install_id: "install-2" } }, { method: { ...DEVICE, token_url: "https://github.com/login/oauth/other" } }]) {
+  // A pending device authorization is bound to the declaring UUID, installation and endpoint.
+  for (const change of [{ owner: { ...OWNER, plugin_id: "296d2525-b2bf-43fb-bdc6-a908599c22b8" } }, { owner: { ...OWNER, install_id: "install-2" } }, { method: { ...DEVICE, token_url: "https://github.com/login/oauth/other" } }]) {
     const state = { owner: OWNER as typeof OWNER | undefined, method: DEVICE };
     const again = await startDeviceOAuth(home, START, undefined, owners(state));
     time.advance(6); Object.assign(state, change);

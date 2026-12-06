@@ -85,6 +85,6 @@ test("MR19-12 RAC-255 BL-385: a Home with no Characters library has nothing to c
   const expected = CHARACTERS_STORE_BASELINE.version, found = expected + 1;
   db.exec(`PRAGMA user_version = ${found}`); db.close();
   const bytes = readFileSync(file);
-  assert.throws(() => purgeCharactersProject(newer, "doomed"), error => error instanceof ActionError && error.code === "storage.store_too_new" && error.details?.found === found && error.details?.expected === expected);
+  assert.throws(() => purgeCharactersProject(newer, "doomed"), error => error instanceof ActionError && error.code === "storage.schema_version_mismatch" && error.details?.found === found && error.details?.expected === expected);
   assert.deepEqual(readFileSync(file), bytes, "the refusal writes nothing");
 });

@@ -1,8 +1,8 @@
 import { webSurfaceSession } from "./web-sessions.js";
 import { randomUUID } from "node:crypto";
-import { ActionError, actionResultSubject, bindActionClient, requireSynchronous, type ActionCallContext, type ActionClient, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionResultSubject, bindActionClient, requireSynchronous, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { SURFACE_HOME_ORDER_LIMIT, type SurfaceHomeEnable, type SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { homeLayoutActions, SURFACES_PROVIDER_ID, type HomeLayout, type HomeLayoutState, type SurfaceHomeEnable, type SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { actionErrorResponse, canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
 import { assertStageInstallation, sameInstalledRelease } from "./installed-stage-identity.js";
@@ -29,7 +29,8 @@ import { isPlacementKind } from "./surface-placement.js";
 
 type Target = NonNullable<SurfacePluginCard["open" | "enable"]> | NonNullable<SurfacePluginCard["start"]>[number];
 type Intent = { kind: "read"; home_order?: string[]; slice?: string; slice_partition?: string | null; verify?: { plugin: string; partition: string | null }[] } | { kind: "click"; owner: string; target: Record<string, unknown> }
-  | { kind: "correct"; home_order?: string[]; correction: NonNullable<ReturnType<typeof positionCorrection>> };
+  | { kind: "correct"; home_order?: string[]; correction: NonNullable<ReturnType<typeof positionCorrection>> }
+  | { kind: "layout"; change: "save"; layout: HomeLayout } | { kind: "layout"; change: "undo" | "reset" };
 
 const invalid = () => new ActionError("actions.input_invalid", "首页请求无效");
 const changed = () => new ActionError("actions.provider_changed", "原首页卡片已变化，请重新读取");
@@ -46,6 +47,14 @@ function homeIntent(body: Record<string, unknown>, click: boolean): Intent {
     if (Object.keys(body).length !== 2 || typeof body.owner_plugin_id !== "string" || !body.owner_plugin_id.length || body.owner_plugin_id.length > 200 || !isRecord(body.target)) throw invalid();
     return { kind: "click", owner: body.owner_plugin_id, target: body.target };
   }
+  // The person's home layout: saved as it is (the action checks its shape), or one step back, or the default again.
+  if (Object.hasOwn(body, "layout")) {
+    const layout = body.layout;
+    if (Object.keys(body).length !== 1 || !isRecord(layout)) throw invalid();
+    if (layout.change === "save" && Object.keys(layout).length === 2 && isRecord(layout.layout)) return { kind: "layout", change: "save", layout: layout.layout as unknown as HomeLayout };
+    if ((layout.change === "undo" || layout.change === "reset") && Object.keys(layout).length === 1) return { kind: "layout", change: layout.change };
+    throw invalid();
+  }
   if (Object.keys(body).some(key => key !== "home_order" && key !== "correct" && key !== "slice" && key !== "slice_partition" && key !== "verify")) throw invalid();
   if (body.verify !== undefined && (!Array.isArray(body.verify) || !body.verify.every(value => isRecord(value) && typeof value.plugin === "string" && (value.partition === null || typeof value.partition === "string")))) throw invalid();
   const partition = body.slice_partition;
@@ -53,7 +62,7 @@ function homeIntent(body: Record<string, unknown>, click: boolean): Intent {
   if ((body.slice === undefined) !== (partition === undefined)
     || body.slice !== undefined && (typeof body.slice !== "string" || body.correct !== undefined)) throw invalid();
   const order = body.home_order;
-  if (order !== undefined && (!Array.isArray(order) || order.length > SURFACE_HOME_ORDER_LIMIT || new Set(order).size !== order.length
+  if (order !== undefined && (!Array.isArray(order) || new Set(order).size !== order.length
     || !order.every((id): id is string => typeof id === "string" && id.length > 0 && id.length <= 200))) throw invalid();
   const correction = positionCorrection(body.correct);
   return correction ? { kind: "correct", correction, home_order: order } : { kind: "read", home_order: order, slice: body.slice, slice_partition: partition, verify: body.verify };
@@ -82,7 +91,7 @@ async function enablePackage({ client, caller, runtime, transport, deliver }: Ho
     requireSynchronous(transport.assert_authority_current?.());
     assertOfferCurrent();
     const now = records.get(target.installation.install_id);
-    if (!now || now.execution !== "sandbox" || now.publisher_signature !== entry.record.publisher_signature || now.plugin_id !== entry.plugin.plugin_id
+    if (!now || now.execution !== "sandbox" || now.plugin_id !== entry.plugin.plugin_id
       || !sameInstalledRelease(target.installation, now)) throw changed();
   };
   // The lifecycle checks disabled before its first write. After the legitimate enable it still checks this edition, which is now running.
@@ -117,7 +126,7 @@ async function enableMembership({ owner, project, runtime, transport, deliver }:
       card.assertCurrent();
       return;
     }
-    if (!now || now.plugin_id !== entry.plugin.plugin_id || now.execution === "sandbox" || now.publisher_signature !== entry.record.publisher_signature
+    if (!now || now.plugin_id !== entry.plugin.plugin_id || now.execution === "sandbox"
       || !sameInstalledRelease(target.installation, now)) throw changed();
     if (card.isShownMember(member)) return;
     card.assertCurrent();
@@ -212,6 +221,18 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
   return (reference: LocalHostProjectReference, intent: Intent, prefix: string, signal: AbortSignal, deliver: (value: unknown) => void, window?: OfferWindow) => {
     return project(reference, signal, undefined, async context => {
       const { runtime, transport, caller, client } = context;
+      const layoutCall = <Input>(action: ActionDefinition<Input, HomeLayoutState>, input: Input) => {
+        const current = () => requireSynchronous(transport.assert_authority_current?.());
+        return bindActionClient(client, () => caller).invoke({ ...action, provider_id: SURFACES_PROVIDER_ID }, input, { signal: transport.signal, locale: transport.locale,
+          assert_authority_current: current, async beforeEffect() { await transport.beforeEffect(); current(); } });
+      };
+      if (intent.kind === "layout") {
+        const state = await (intent.change === "save" ? layoutCall(homeLayoutActions.save, { layout: intent.layout })
+          : layoutCall<Record<string, never>>(homeLayoutActions[intent.change], {}));
+        requireSynchronous(transport.assert_authority_current?.());
+        deliver(state);
+        return true;
+      }
       const deadline = intent.kind !== "click" || intent.target.kind === "peek" ? startSurfaceRead(signal, intent.kind === "read" && webSurfaceSession() ? intent.slice ? "slice" : "home" : "bounded") : undefined;
       try {
         const home_order = intent.kind === "click" ? undefined : intent.home_order;
@@ -238,7 +259,9 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
           const words = homeDirectory ? grantSurfaceHomeText(sample, display, { home: homeDirectory, project_id: reference.project_id, actor_id: caller.actor_id,
             record: installation => installation.scope === "home" ? owner.homePlugins?.installation(installation.install_id)
               : pluginInstallRecords(runtime.store.db).get(installation.install_id) }) : undefined;
-          try { deliverCurrent(words?.text.length ? { ...display, surface_text: words.text } : display); }
+          // A whole read carries the person's layout; a slice changes one plugin's rows and keeps the layout the page already has.
+          const layout = intent.slice ? undefined : await layoutCall<Record<string, never>>(homeLayoutActions.read, {}).catch(error => { words?.release(); throw error; });
+          try { deliverCurrent({ ...display, ...(words?.text.length ? { surface_text: words.text } : {}), ...(layout ? { layout } : {}) }); }
           catch (error) { words?.release(); throw error; }
         } else if (intent.kind === "correct") {
           deliverCurrent(await correctSurfacePosition(sample, context, { kind: "home" }, sample.description.groups, intent.correction,

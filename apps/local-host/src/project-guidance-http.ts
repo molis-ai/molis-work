@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { projectGuidanceActions as a, type AddProjectGuidanceInput, type UpdateProjectGuidanceInput } from "@molis-ai/molis-work-contracts/modules/project-guidance";
+import { projectGuidanceActions as a, type AddProjectGuidanceInput, type DecideProjectGuidanceProposalInput, type UpdateProjectGuidanceInput } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { entryUserAction, webEntryMessage } from "./entry-user-action.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
@@ -16,14 +16,16 @@ const CONFIRMATIONS: Record<string, string> = { edit: "用户在项目说明页�
 const strings = (value: unknown) => Array.isArray(value) ? value.map(String) : undefined;
 
 /**
- * The project settings' guidance section (contract-design §9): read it, add an entry (`POST /api/project-guidance`) or edit, stop or
- * restore one (`POST /api/project-guidance/<id>`), as the person at this machine. The page request is the `user_action`; a plugin's
- * page cannot write the person's guidance.
+ * The project settings' guidance section (contract-design §9): read it, add an entry (`POST /api/project-guidance`), edit, stop or
+ * restore one (`POST /api/project-guidance/<id>`), or accept or dismiss a proposal (`POST /api/project-guidance/proposals/<id>`), as the
+ * person at this machine. The page request is the `user_action`; a plugin's page cannot write the person's guidance.
  */
 export async function handleProjectGuidanceHttp(request: IncomingMessage, response: ServerResponse, url: URL,
   host: MolisWorkLocalHost, reference: LocalHostProjectReference): Promise<boolean> {
   return await dispatchNativePluginJsonHttp(request, response, url, { prefix: PREFIX, async handle({ method, pathname, body }) {
-    const rest = pathname.slice(PREFIX.length);
+    let rest = pathname.slice(PREFIX.length);
+    const proposal = rest.startsWith("/proposals/");
+    if (proposal) rest = rest.slice("/proposals".length);
     let guidanceId = "";
     if (rest.startsWith("/")) {
       try {
@@ -33,11 +35,16 @@ export async function handleProjectGuidanceHttp(request: IncomingMessage, respon
       }
     }
     if (rest && (!guidanceId || guidanceId.includes("/"))) return null;
+    if (proposal && !guidanceId) return null;
     const actions = bindLocalWebActions(host, reference, LOCAL_OWNER_PERMISSIONS,
       { user_action: () => entryUserAction("web", reference.project_id, webEntryMessage(request)) });
     if (method === "GET") return rest ? null : { status: 200, body: await actions.invoke(a.read, {}) };
     if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "插件页面不能代本人修改项目长期说明");
-    const common = { source_refs: strings(body.source_refs), reason: String(body.reason ?? ""), user_confirmed: body.user_confirmed === true };
+    if (proposal) {
+      const decided = await actions.invoke(a.decide, { proposal_id: guidanceId, decision: String(body.decision ?? "") as DecideProjectGuidanceProposalInput["decision"] });
+      return { status: 200, body: { ...decided, ...await afterWrite(actions) } };
+    }
+    const common = { source_refs: strings(body.source_refs), reason: String(body.reason ?? "") };
     const result = guidanceId
       ? await actions.invoke(a.update, { ...common, guidance_id: guidanceId, action: String(body.action ?? "") as UpdateProjectGuidanceInput["action"],
         kind: body.kind == null ? undefined : String(body.kind) as UpdateProjectGuidanceInput["kind"],

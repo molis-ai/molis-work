@@ -5,14 +5,13 @@ import type { PluginRuntimeDatabase } from "./repository.js";
 
 // A plugin's own tables in a project's library (PG-020, specs/archive/plugin-project-database). The plugin declares them in its Manifest
 // (`databases.project`); the platform tries the statements on an empty database first, then makes them in the project's library the
-// first time the plugin opens there and records them, with the publisher's signature, in one ledger. SQLite is the Host's: it hands
+// first time the plugin opens there and records them by plugin UUID in one ledger. SQLite is the Host's: it hands
 // in a scratch database and storage's descriptions, so this package depends on no SQLite library.
 
-/** The ledger, one row per plugin: which tables and indexes its declaration made, at which version, under which publisher. */
+/** The ledger, one row per plugin: which tables and indexes its declaration made, and the declared schema version. */
 export const PLUGIN_PROJECT_DATABASES_SCHEMA_SQL = `
     CREATE TABLE IF NOT EXISTS plugin_project_databases (
       plugin_id TEXT PRIMARY KEY,
-      publisher_signature TEXT NOT NULL,
       version INTEGER NOT NULL CHECK (version >= 1),
       tables_json TEXT NOT NULL,
       created_at TEXT NOT NULL
@@ -25,18 +24,11 @@ export const PROJECT_ROOT_REFERENCE = { table: "project_root", column: "project_
 export const pluginProjectDatabaseErrors = defineErrorCodes("plugin.project_database", {
   declaration_invalid: "invalid",
   object_taken: "conflict",
-  publisher_mismatch: "forbidden",
   version_mismatch: "conflict",
   store_too_new: "conflict",
   shape_mismatch: "conflict",
   /** A statement that reaches past the plugin's own tables, or does more than read or change rows (`project-database-statements.ts`). */
   statement_refused: "forbidden",
-  /** An upgrade step reaches past the plugin's own tables, or is a statement a step may not be (`plugin-upgrade-steps.ts`, S-upgrade-plugin-steps-scope). */
-  upgrade_out_of_scope: "forbidden",
-  /** An upgrade step changes rows by something that differs from device to device: the time, a random value (`plugin-upgrade-steps.ts`). */
-  upgrade_nondeterministic: "invalid",
-  /** The steps ran and would leave the tables otherwise than the declaration says, or SQLite stopped one: nothing of the run is kept. */
-  upgrade_failed: "internal",
 });
 
 /** One entry of a database's schema table, as storage's `listSqliteObjects` gives it. */
@@ -54,7 +46,6 @@ export interface PluginProjectSchemaInspector {
 
 export interface PluginProjectDatabaseRecord {
   readonly plugin_id: string;
-  readonly publisher_signature: string;
   readonly version: number;
   /** The tables and indexes the declaration made, by name; SQLite's own indexes for keys are not listed. */
   readonly objects: readonly string[];
@@ -62,7 +53,7 @@ export interface PluginProjectDatabaseRecord {
 }
 
 /** What a declaration makes, tried on an empty database: its tables, its objects by name, their shape, and (composed by the platform) its triggers. */
-export interface DeclaredSchema { readonly tables: readonly string[]; readonly objects: readonly string[]; readonly shape: PluginSchemaShape["tables"]; readonly triggers?: ReadonlyMap<string, string> }
+interface DeclaredSchema { readonly tables: readonly string[]; readonly objects: readonly string[]; readonly shape: PluginSchemaShape["tables"]; readonly triggers?: ReadonlyMap<string, string> }
 
 const NAME = String.raw`(?:Q|[A-Za-z_\u0080-\u{10FFFF}][\w$\u0080-\u{10FFFF}]*)`;
 const CREATE_TABLE = new RegExp(String.raw`^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?${NAME}\s*\(`, "iu");
@@ -75,7 +66,7 @@ const fold = (name: string) => name.replace(/[A-Z]/gu, letter => letter.toLowerC
  * Split a declaration at every semicolon outside quotes and comments, as SQLite reads it, and give each statement with its quoted
  * parts masked: a string becomes `''`, a quoted name `Q`, a comment a space.
  */
-export function statements(schema: string): Array<{ text: string; masked: string }> {
+function statements(schema: string): Array<{ text: string; masked: string }> {
   const found: Array<{ text: string; masked: string }> = [];
   let masked = "", start = 0, index = 0;
   const end = (at: number) => {
@@ -193,7 +184,7 @@ function standing(connection: PluginRuntimeDatabase, declared: DeclaredSchema, i
 }
 
 /** Host-only current baseline extension. The original package schema still passes the ordinary declaration gate first. */
-export function platformDeclaration(declaration: PluginDatabaseDeclaration, inspector: PluginProjectSchemaInspector, schema?: string, prelude?: string): DeclaredSchema {
+function platformDeclaration(declaration: PluginDatabaseDeclaration, inspector: PluginProjectSchemaInspector, schema?: string, prelude?: string): DeclaredSchema {
   const business = inspectPluginProjectSchema(declaration, inspector);
   if (!schema) return business;
   const scratch = inspector.scratch();
@@ -218,19 +209,19 @@ function triggersMatch(connection: PluginRuntimeDatabase, declared: DeclaredSche
   return true;
 }
 
-interface LedgerRow { plugin_id: string; publisher_signature: string; version: number; tables_json: string; created_at: string }
+interface LedgerRow { plugin_id: string; version: number; tables_json: string; created_at: string }
 
 const record = (row: LedgerRow, where = ""): PluginProjectDatabaseRecord => {
   let objects: string[];
   try { objects = JSON.parse(row.tables_json) as string[]; }
   catch { throw pluginProjectDatabaseErrors.shape_mismatch(`${where} 的账本记录读不出来：objects 不是 JSON 字符串数组`); }
-  return { plugin_id: row.plugin_id, publisher_signature: row.publisher_signature, version: Number(row.version),
+  return { plugin_id: row.plugin_id, version: Number(row.version),
     objects, created_at: row.created_at };
 };
 
 /** The actual ledger subversions for an offline backup; no table creation, write transaction, or plugin activation. */
 export function listPluginProjectDatabases(connection: PluginRuntimeDatabase): readonly PluginProjectDatabaseRecord[] {
-  const rows = connection.prepare("SELECT plugin_id, publisher_signature, version, tables_json, created_at FROM plugin_project_databases ORDER BY plugin_id").all() as LedgerRow[];
+  const rows = connection.prepare("SELECT plugin_id, version, tables_json, created_at FROM plugin_project_databases ORDER BY plugin_id").all() as LedgerRow[];
   return rows.map(row => {
     const entry = record(row);
     if (!Number.isSafeInteger(entry.version) || entry.version < 1 || !Array.isArray(entry.objects)
@@ -243,11 +234,10 @@ export function listPluginProjectDatabases(connection: PluginRuntimeDatabase): r
 
 
 function inspectRecordedProjectDatabase(row: LedgerRow,
-  owner: { readonly plugin_id: string; readonly publisher_signature: string; readonly declaration: PluginDatabaseDeclaration },
+  owner: { readonly plugin_id: string; readonly declaration: PluginDatabaseDeclaration },
   declared: DeclaredSchema, connection: PluginRuntimeDatabase, inspector: PluginProjectSchemaInspector, path: string): PluginProjectDatabaseRecord {
   const declaration = owner.declaration;
   const where = `项目库 ${path} 里插件 ${owner.plugin_id} 的表`;
-  if (row.publisher_signature !== owner.publisher_signature) throw pluginProjectDatabaseErrors.publisher_mismatch(`${where} 是另一个发布者建的，换了发布者不能打开`);
   if (Number(row.version) !== declaration.version) {
     throw pluginProjectDatabaseErrors.version_mismatch(`${where} 是第 ${row.version} 版，这次声明的是第 ${declaration.version} 版`,
       { path, plugin_id: owner.plugin_id, recorded_version: Number(row.version), declared_version: declaration.version });
@@ -262,18 +252,18 @@ function inspectRecordedProjectDatabase(row: LedgerRow,
 
 /** Same existing-row validation as open, without a transaction or initialization. */
 export function inspectPluginProjectDatabase(connection: PluginRuntimeDatabase,
-  owner: { readonly plugin_id: string; readonly publisher_signature: string; readonly declaration: PluginDatabaseDeclaration },
+  owner: { readonly plugin_id: string; readonly declaration: PluginDatabaseDeclaration },
   inspector: PluginProjectSchemaInspector, path: string, extension?: { readonly platformSchema?: string; readonly platformPrelude?: string }): PluginProjectDatabaseRecord {
   return inspectProjectLibrary(connection, owner, inspector, path, extension).record;
 }
 
 /** Inspect the exact same Host-compiled schema used by the writable opener. */
 export function inspectProjectLibrary(connection: PluginRuntimeDatabase,
-  owner: { readonly plugin_id: string; readonly publisher_signature: string; readonly declaration: PluginDatabaseDeclaration },
+  owner: { readonly plugin_id: string; readonly declaration: PluginDatabaseDeclaration },
   inspector: PluginProjectSchemaInspector, path: string,
   extension?: { readonly platformSchema?: string; readonly platformPrelude?: string }) {
   const declared = platformDeclaration(owner.declaration, inspector, extension?.platformSchema, extension?.platformPrelude);
-  const row = connection.prepare("SELECT plugin_id, publisher_signature, version, tables_json, created_at FROM plugin_project_databases WHERE plugin_id = ?")
+  const row = connection.prepare("SELECT plugin_id, version, tables_json, created_at FROM plugin_project_databases WHERE plugin_id = ?")
     .get(owner.plugin_id) as LedgerRow | undefined;
   if (!row) throw pluginProjectDatabaseErrors.shape_mismatch("项目插件库缺少原 owner 账本");
   return {record: inspectRecordedProjectDatabase(row, owner, declared, connection, inspector, path), declared};
@@ -282,17 +272,17 @@ export function inspectProjectLibrary(connection: PluginRuntimeDatabase,
 /**
  * Open a plugin's tables in a project's library, making them the first time (PLIB-02, PLIB-04). In one write transaction: with no
  * ledger row, nothing of the same name may exist yet, and the statements run and the row is written together; with one, the
- * publisher must be the one that made them, the version the one recorded, and the tables as declared. A refusal changes nothing
+ * ledger for the plugin UUID must match the declared schema version and tables. A refusal changes nothing
  * and stops only this plugin; `path` is the library's file, for the message.
  */
 export function openPluginProjectDatabase(connection: PluginRuntimeDatabase,
-  owner: { readonly plugin_id: string; readonly publisher_signature: string; readonly declaration: PluginDatabaseDeclaration },
+  owner: { readonly plugin_id: string; readonly declaration: PluginDatabaseDeclaration },
   inspector: PluginProjectSchemaInspector, options: { readonly path: string; readonly now?: () => Date; readonly platformSchema?: string; readonly platformPrelude?: string }): { record: PluginProjectDatabaseRecord; created: boolean } {
   const { declaration } = owner, declared = platformDeclaration(declaration, inspector, options.platformSchema, options.platformPrelude);
   const where = `项目库 ${options.path} 里插件 ${owner.plugin_id} 的表`;
   connection.exec("BEGIN IMMEDIATE");
   try {
-    const row = connection.prepare("SELECT plugin_id, publisher_signature, version, tables_json, created_at FROM plugin_project_databases WHERE plugin_id = ?")
+    const row = connection.prepare("SELECT plugin_id, version, tables_json, created_at FROM plugin_project_databases WHERE plugin_id = ?")
       .get(owner.plugin_id) as LedgerRow | undefined;
     let opened: { record: PluginProjectDatabaseRecord; created: boolean };
     if (row) {
@@ -307,10 +297,9 @@ export function openPluginProjectDatabase(connection: PluginRuntimeDatabase,
       if (canonical(made) !== canonical(declared.objects) || standing(connection, declared, inspector) !== canonical(declared.shape) || !triggersMatch(connection, declared)) {
         throw invalid(`${where}：在项目库里建出的表和索引与空库里试建的不同`);
       }
-      const created: LedgerRow = { plugin_id: owner.plugin_id, publisher_signature: owner.publisher_signature,
-        version: declaration.version, tables_json: JSON.stringify(declared.objects), created_at: (options.now?.() ?? new Date()).toISOString() };
-      connection.prepare("INSERT INTO plugin_project_databases (plugin_id, publisher_signature, version, tables_json, created_at) VALUES (?, ?, ?, ?, ?)")
-        .run(created.plugin_id, created.publisher_signature, created.version, created.tables_json, created.created_at);
+      const created: LedgerRow = { plugin_id: owner.plugin_id, version: declaration.version, tables_json: JSON.stringify(declared.objects), created_at: (options.now?.() ?? new Date()).toISOString() };
+      connection.prepare("INSERT INTO plugin_project_databases (plugin_id, version, tables_json, created_at) VALUES (?, ?, ?, ?)")
+        .run(created.plugin_id, created.version, created.tables_json, created.created_at);
       opened = { record: record(created, where), created: true };
     }
     connection.exec("COMMIT");

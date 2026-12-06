@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { parseFilePath } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { PluginVcsClient, PluginVcsDirectory, PluginVcsSourceRun, PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import type { PluginFileChangesReviewDocument } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
+import { hasConflictBlock } from "./conflict-blocks.js";
 import { currentBranch } from "./repository.js";
 import { gitSays, gitText } from "./review-text.js";
 import { gitChanged, gitErrors, gitRefusal } from "./errors.js";
@@ -74,7 +75,6 @@ async function mergeThreeWay(vcs: PluginVcsClient, workspaceId: string, current:
     throw error;
   }
 }
-const CONFLICT_MARKER = /^(<{7}|={7}|>{7}|\|{7})( |$)/m;
 
 /** A live read, not a historical child-run artifact. No write occurs here. */
 export async function readWriterIntegration(context: GitReadContext, selection: WriterIntegrationSelection): Promise<WriterIntegrationView> {
@@ -151,7 +151,7 @@ export async function prepareWriterIntegration(context: GitReadContext, selectio
         // A person's resolution of a conflict: bound to the exact three sides they merged, reviewed as the text to write.
         if (!file?.conflict || !selected.revision || file.revision !== selected.revision) throw gitChanged("git.error.integration-merge-stale");
         if (typeof selected.resolution !== "string" || Buffer.byteLength(selected.resolution) > LIMIT) throw gitRefusal("git.error.integration-merge-too-large");
-        if (CONFLICT_MARKER.test(selected.resolution)) throw gitRefusal("git.error.integration-merge-markers");
+        if (hasConflictBlock(selected.resolution)) throw gitRefusal("git.error.integration-merge-markers");
         if (selected.resolution === file.before_text) throw gitRefusal("git.error.integration-merge-same");
         return { ...file, after_text: selected.resolution, after_mode: file.before_mode ?? file.after_mode };
       }

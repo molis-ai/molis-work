@@ -4,10 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, DEMO_PROJECT_ID, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, DEMO_PROJECT_ID, recordInstallConsent, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
 import { projectDirectoryActions, projectSettingsCapabilities, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { gitActions } from "@molis-ai/molis-work-plugin-git";
+import { gitActions, gitManifest } from "@molis-ai/molis-work-plugin-git";
 import { goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -40,6 +40,9 @@ test("W3-07-9-01: the assembled Host registers no typed entry and exposes Goals 
     workspaceFor: projectId => withCatalog({ homeDirectory: home }, item => workspaceRefFor(item, projectId)) });
   const withCatalog = host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
   try {
+    // The person turned Git on, as its plugin switch records it (batch 113 P3): Git runs commands, which pass only on the stored allow that
+    // switch writes. The catalog was written directly above; this is that press.
+    await recordInstallConsent(host.permissions!.service, gitManifest, ref.project_id, { principal: { kind: "human", entry: "workbench" }, project_id: ref.project_id });
     await host.withProject(ref, () => undefined);
     assert.deepEqual(keys([...workspaceEntries, ...directoryEntries]), [], "the workspace and directory entries all carry action metadata");
     assert.deepEqual(keys(host.status().capabilities), [], "the Agent Host's were the last typed entries (R8 batch 4)");
@@ -48,7 +51,8 @@ test("W3-07-9-01: the assembled Host registers no typed entry and exposes Goals 
       assert.ok(!host.status().capabilities.some(row => row.capability_id === definition.capability_id), `${definition.capability_id} is the Git plugin's, not the Host's`);
     }
     const user = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user" as const, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const },
-      project_id: ref.project_id, permissions: ["goals:read", "goals:write", "projects:settings", "workspace:read"] };
+      // Git's reads run git on its vcs:run, so git.inspect names vcs:run and the person's call carries it as Git's enable gave it (#2627, 统筹 12-05).
+      project_id: ref.project_id, permissions: ["goals:read", "goals:write", "projects:settings", "workspace:read", "vcs:run"] };
     const workspaceDirectory = await host.actionClient(ref).discover(user);
     for (const definition of [...workspaceEntries, gitActions.inspect, ...directoryEntries]) {
       assert.ok(workspaceDirectory.some(row => row.capability_id === definition.capability_id && row.availability.available), definition.capability_id);
@@ -65,9 +69,9 @@ test("W3-07-9-01: the assembled Host registers no typed entry and exposes Goals 
     const folder = join(home, "output");
     await mkdir(folder);
     const { revision } = await host.actionClient(ref).invoke(user, projectDirectoryActions.get, {}) as ProjectDirectories;
-    await host.actionClient(ref).invoke(user, projectDirectoryActions.setOutput, { workspace_path: folder, expected_revision: revision });
+    await host.actionClient(ref).invoke(user, projectDirectoryActions.setDefault, { workspace_path: folder, expected_revision: revision });
     const read = await host.actionClient(ref).invoke(user, projectDirectoryActions.get, {}) as ProjectDirectories;
-    assert.equal(read.directories.find(row => row.roles.includes("output"))?.canonical_path, await realpath(folder));
+    assert.equal(read.directories.find(row => row.default)?.canonical_path, await realpath(folder));
     const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user" as const, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const },
       project_id: ref.project_id, permissions: ["goals:read", "goals:write"] };
     const directory = await host.actionClient(ref).discover(caller);

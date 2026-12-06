@@ -121,14 +121,18 @@ test("every recipe reaches its registered instruction; JSON alone uses JSON file
   const messages = f.requests.at(-1)!.messages;
   assert.ok(messages.some(message => message.role === "user" && JSON.stringify(message.content).includes("CUSTOM_USER_TASK")));
   assert.ok(!messages.some(message => message.role === "system" && JSON.stringify(message.content).includes("CUSTOM_USER_TASK")));
-  for (const invalid of ["not json", "[]", "null"]) {
-    f.answer(() => invalid);
-    await assert.rejects(f.actions.invoke(a.generate, { recipe: "extract_structure", item_id: item.item_id, option_id: "json" }));
+  // Decision 70 / D-34: an answer that is not the JSON object asked for, or reads like a short note, is still the model's, paid for:
+  // kept as it came, for the person to judge, never failed for its shape.
+  for (const kept of ["not json", "[]", "null"]) {
+    f.answer(() => kept);
+    await f.actions.invoke(a.generate, { recipe: "extract_structure", item_id: item.item_id, option_id: "json" });
     const saved = JSON.parse(readFileSync(join(f.home, "plugin-files", "system.shelf", "catalog.json"), "utf8"));
-    assert.equal(saved.jobs[0].status, "failed"); assert.ok(saved.jobs[0].execution.run_ref.id);
+    assert.notEqual(saved.jobs[0].status, "failed"); assert.ok(saved.jobs[0].execution.run_ref.id);
   }
   f.answer(() => "已写入 summary.md");
-  await assert.rejects(f.actions.invoke(a.generate, { recipe: "summarize", item_id: item.item_id }), /没有可交付的正文/);
+  await f.actions.invoke(a.generate, { recipe: "summarize", item_id: item.item_id });
+  const note = JSON.parse(readFileSync(join(f.home, "plugin-files", "system.shelf", "catalog.json"), "utf8"));
+  assert.notEqual(note.jobs[0].status, "failed", "a short note from the model is kept, not judged undeliverable");
 }));
 
 test("original images require the selected vision model; folder and PDF contents keep their source identity", async () => fixture(async f => {

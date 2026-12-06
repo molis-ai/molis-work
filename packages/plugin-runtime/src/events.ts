@@ -5,7 +5,6 @@ import {
   isReservedEventType,
   ownsEventType,
   PluginEventError,
-  PLUGIN_EVENT_PAYLOAD_MAX_BYTES,
   type PluginEventBusApi,
   type PluginEventCursorRecord,
   type PluginEventDeliveryContext,
@@ -32,7 +31,6 @@ interface Envelope {
   subscriber_plugin_id: string;
   record: PluginEventRecord;
   identity: PluginEventSubscriberIdentity;
-  version: string;
 }
 
 /** The failure record every event bus reports when a delivery cannot complete (`PluginEventBus` here and `PluginHostEvents`
@@ -62,12 +60,6 @@ function isolatePayload(payload: unknown): unknown {
   const json = JSON.stringify(payload ?? null);
   if (json === undefined) {
     throw new PluginEventError("plugin.event_payload_invalid", "事件内容必须能序列化为 JSON");
-  }
-  if (Buffer.byteLength(json, "utf8") > PLUGIN_EVENT_PAYLOAD_MAX_BYTES) {
-    throw new PluginEventError(
-      "plugin.event_payload_too_large",
-      `事件内容超过 ${PLUGIN_EVENT_PAYLOAD_MAX_BYTES} 字节上限；大正文请改用成果引用`,
-    );
   }
   return JSON.parse(json) as unknown;
 }
@@ -219,7 +211,7 @@ export class PluginEventBus implements PluginEventBusApi {
       // A prior enablement may have left work queued but never dispatched. Wake
       // the pending source in order instead of stranding it behind this event.
       for (const pending of this.#pending(subscriberPluginId, subscriber, record.source_plugin_id)) {
-        this.#enqueue({ generation, subscriber_plugin_id: subscriberPluginId, record: pending, identity: subscriber, version: subscriber.version });
+        this.#enqueue({ generation, subscriber_plugin_id: subscriberPluginId, record: pending, identity: subscriber });
       }
     }
   }
@@ -275,7 +267,7 @@ export class PluginEventBus implements PluginEventBusApi {
       const identity = this.#lifecycle.installation(subscriberPluginId);
       if (generation === undefined || !identity) continue;
       for (const record of this.#pending(subscriberPluginId, identity)) {
-        this.#enqueue({ generation, subscriber_plugin_id: subscriberPluginId, record, identity, version: identity.version });
+        this.#enqueue({ generation, subscriber_plugin_id: subscriberPluginId, record, identity });
         queued += 1;
       }
     }
@@ -345,7 +337,7 @@ export class PluginEventBus implements PluginEventBusApi {
     if (this.#closed) return;
     // Queued and in-flight events are deduplicated, so `resume` is idempotent and an
     // activation hook firing mid-delivery cannot deliver the same event twice.
-    const pendingKey = JSON.stringify([envelope.subscriber_plugin_id, envelope.identity.install_id, envelope.identity.installation_generation, envelope.version, envelope.generation, envelope.record.event_id]);
+    const pendingKey = JSON.stringify([envelope.subscriber_plugin_id, envelope.identity.install_id, envelope.identity.installation_generation, envelope.generation, envelope.record.event_id]);
     if (this.#queued.has(pendingKey)) return;
     this.#queued.add(pendingKey);
     const key = `${envelope.subscriber_plugin_id}\u0000${envelope.record.source_plugin_id}`;
@@ -466,7 +458,7 @@ export class PluginEventBus implements PluginEventBusApi {
     const current = this.#lifecycle.installation(envelope.subscriber_plugin_id);
     return !this.#closed && this.#lifecycle.generation(envelope.subscriber_plugin_id) === envelope.generation
       && current?.install_id === envelope.identity.install_id && current.installation_generation === envelope.identity.installation_generation
-      && current.version === envelope.version && this.#match(envelope.record).includes(envelope.subscriber_plugin_id);
+      && this.#match(envelope.record).includes(envelope.subscriber_plugin_id);
   }
 
   #cursor(pluginId: string, source: PluginEventSubscribeSource, identity: PluginEventSubscriberIdentity, start: number): PluginEventCursorRecord {

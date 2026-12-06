@@ -59,7 +59,7 @@ node scripts/run-tests.mjs tests/cli-protocol.test.ts
   - 不是数据库入口：命令只调平台受保护审阅动作（`project.approvals.request.read@1`、`project.approvals.request.decide@1`），不在处理器里直接打开 Store；不自己构造调用者（身份与出处由 Host 的受保护管理端口定，`platform-plugin-imports` 守着 CLI 不 import 任何插件包；越权与绕路由 `tests/cli-goals-actions.test.ts` 的拒绝用例证明）。
   - JSON 与文件输入的解析、错误呈现留在 CLI；状态变化由实际 owner 完成。
   - 参数优先级、输出格式与退出码按 `src/protocol.ts`，改动同步更新协议测试。
-  - 项目命令必须有明确的 `--db PATH`，没有默认路径：不按当前目录猜库，没给（缺值、空白，或后面紧跟另一个 `--` 旗标）就在打开任何东西之前报错。
+  - 项目命令必须明确指出项目：`--project <项目 ID 或名称>` 从这个 Home 的目录库里找项目库（ID 优先；同名的多个项目一律拒绝，并列出各自的 ID），或 `--db PATH` 直接给库的路径；两个都给时必须指同一个库。没有默认路径：不按当前目录猜库，都没给（缺值、空白，或后面紧跟另一个 `--` 旗标）就在打开任何东西之前报错（BLIND-15）。
 项目管理命令的 Local Host 接线会只读匹配当前 Home 目录；登记数据库借常驻 Host（`MOLIS_WORK_WEB_URL`）执行，别名使用目录路径。未连接或独立数据库保留进程内执行；明确拒绝、取消、送出后结果未知不回退。`--db`、JSON 与成功 stdout 格式保持。
 
 只有实际进入本地后备时，Home 内（含路径别名）或本 Home 登记的数据库才取得同一 Home owner，并随该 Host 关闭而释放；快照或恢复占用 Home 期间在打开运行环境前拒绝。外部独立数据库不绑定无关 Home。管理入口门禁要求准确的 Home 分类、owner 前置和原唯一受保护动作端口，不能删掉 guard 或改回无 owner 的后备。

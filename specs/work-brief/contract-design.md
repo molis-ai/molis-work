@@ -106,15 +106,15 @@ type BriefSection =
   | { kind: "attention"; items: AttentionItem[] }           // 要你处理：对象引用加一句原因
   | { kind: "next"; options: NextOption[] };                // 下一步选项
 
-interface Claim { claim_id: string; text: string; cites: Cite[]; supplied_by?: "owner" }   // owner = 本人口述，不冒充读取
+interface Claim { claim_id: string; text: string; cites: Cite[]; supplied_by?: "owner"; no_basis?: true }   // owner = 本人口述，不冒充读取；no_basis = 未给依据
 interface Cite { subject: ActionSubject; revision: string; title: string; status?: string; read_at: string }
 interface SourceRow { plugin_id: string; read: "ok" | "stale" | "unreadable" | "unauthorized" | "none"; read_at?: string;
   summary?: OwnedTextRef; turn?: "idle" | "moving" | "waiting" | "blocked" }
 interface NextOption { option_id: string; text: string; why: string; subject?: ActionSubject;
-  act: { kind: "card"; card: ActionCard } | { kind: "assistant" } }
+  act: { kind: "card"; card: ActionCard } | { kind: "assistant" } | { kind: "unavailable" } }
 ```
 
-- 每句没有口述标记的断言至少一条 `cite`；`cite` 必须是保存时以调用者身份读得到的对象，读不到的让保存当场失败并指出是哪一条（WBR-03）。
+- 每句没有口述标记的断言应有 `cite`，保存时以调用者身份逐条读取；草稿不因此整份拒存（WBR-03，2026-12-06 改定）：没有 `cite` 也没口述标记的句子存为 `no_basis: true`（「未给依据」），读不到的 `cite` 存成缺口（`gap` 为 `gone` 或 `unreadable`，不留标题，「读不到」），之后刷新读得到时照常冻结；动作不可用或输入不合的下一步存为 `act: { kind: "unavailable" }`（「下一步不可用」，不能执行）。
 - `SourceRow.turn` 只从这份简报自己的内容推出，不认任何插件自己的状态词，也不读各主人的状态映射：这个来源有「要你处理」的项且标了卡住 → `blocked`；有「要你处理」的项 → `waiting`；读得到、与上一版比概况对象有增减 → `moving`；其余 `idle`（`model.ts` 的 `sourceTurn`；实现时改定，原稿从主人的 `status.map` 推，会让 Work Brief 依赖各插件的状态词）。
 - 「和上次比」不存：由两版的依据和来源状态算出。
 - 下一步里「原插件的真实动作」是 SDK 的操作卡（`packages/plugin-sdk/src/action-cards.ts` 的 `ActionCard`：动作引用加准备好的输入）：保存时用 `directory.check` 核对动作存在、输入合 schema；本人点了才由 Work Brief 以本人身份经动作目录执行（`runActionCard`），执行前用 `sweepActionCard` 核对象没变，变了的旧卡不可执行（WBR-06）。「交给助理」由页面发平台已有的 `molis:assistant-message`（`purpose: "delegate"`，真实手势之后），Work Brief 只记本人选了它。
@@ -149,9 +149,8 @@ interface NextOption { option_id: string; text: string; why: string; subject?: A
 | --- | --- |
 | `work_brief.not_found` | 简报或版本不存在，或不在调用者的范围里 |
 | `work_brief.conflict` | 按读到的版本提交时已有更新的版本 |
-| `work_brief.cite_unreadable` | 草稿里有一条依据读不到（`details` 指出是哪一句的哪一条） |
 | `work_brief.fixed` | 要改一版已固定的版本 |
-| `work_brief.invalid` | 草稿形状不对：断言没有依据、段落种类不认识 |
+| `work_brief.invalid` | 输入形状不对：标为本人口述的句子带了依据、段落种类不认识 |
 | `work_brief.option_stale` | 下一步的对象已变或动作不可用，旧卡不能执行 |
 | `actions.project_required` 等平台码 | Home 路径上调项目动作，照平台现行 |
 

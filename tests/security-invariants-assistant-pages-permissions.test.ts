@@ -441,8 +441,8 @@ test("APR-11: an empty target needs a label from its own provider before it can 
   } };
   const plugin: PluginDefinition = {
     manifest: { plugin_uuid: pluginId, name: "Note location", kind: "app", version: "1.0.0",
-      publisher: { publisher_id: "fixture", signature: "fixture-permission-location" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-      capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, permissions: [], ui: { contributions: [] }, actions: [action] },
+      publisher: { publisher_id: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, permissions: [], ui: { contributions: [] }, actions: [action] },
     async start() { return { kind: "app", actions: [{ ...action, handle: () => assert.fail("declaring a scope does not run the action") }] }; },
   };
   // The plugin runs in the project's partition (batch 109-3); the work and its grant are that project's.
@@ -518,7 +518,7 @@ test("APR-07/08/11 ASC-51/52: Assistant reuses one real connector MCP tool acros
       service_id: "mcp-bearer", display_name: account, authentication: "bearer", token: `fixture-${account}-account`,
       endpoint: `http://127.0.0.1:${address.port}/${account}`,
     });
-    const view = (await f.host.actionClient(f.reference).discover({ ...f.caller, permissions: ["mcp:external"] }))
+    const view = (await f.host.actionClient(f.reference).discover({ ...f.caller, permissions: ["mcp:external", "connections:use"] }))
       .find(row => row.provider.provider_id === "system.connectors#mcp:" + id && row.action.title === "record_note");
     assert.ok(view?.availability.available);
     return { id, action: { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id } };

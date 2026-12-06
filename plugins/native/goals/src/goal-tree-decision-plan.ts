@@ -1,4 +1,4 @@
-import { treeErrors, type TreeErrorCode } from "./goal-tree-errors.js";
+import { treeErrors } from "./goal-tree-errors.js";
 import type { GoalsQueryApi, GoalsPlanningApi, PlanningGraphIssue } from "./contract/goals.js";
 import type { GoalTreeProposalRecord, GoalTreeProposalItemRecord, GoalTreeProposalDecideInput, GoalTreeProposalDecisionAuthority } from "./contract/governance-collaboration.js";
 import type { GoalTreeQueryApplication } from "./goal-tree-query.js";
@@ -61,11 +61,7 @@ export class GoalTreeDecisionPlan {
           message: "条目与当前 Molis Work 事实不一致",
         });
       }
-      const sharedReason = this.requiredText(
-        input.reason ?? "",
-        "goals.goal_tree_proposal.decision_reason_required",
-        "整份确认需要记录用户的确认理由或原始表达",
-      );
+      const sharedReason = (input.reason ?? "").trim();
       decisions = proposal.items
         .filter((item) => item.state === "pending")
         .map((item) => ({ item_id: item.item_id, decision: "confirm" as const, reason: sharedReason, revised_item: null }));
@@ -101,10 +97,5 @@ export class GoalTreeDecisionPlan {
     }
 
     return { decisions, itemsById, planningConflicts };
-  }
-  private requiredText(value: string, code: TreeErrorCode, message: string): string {
-    const text = value.trim();
-    if (!text) throw treeErrors[code](message);
-    return text;
   }
 }

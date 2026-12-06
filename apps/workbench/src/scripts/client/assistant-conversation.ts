@@ -9,8 +9,8 @@ export const ASSISTANT_CONVERSATION_PART = String.raw`${ASSISTANT_SUBTASK_ENTRY_
   const sidePanelHere = () => document.body.hasAttribute("data-side-open");
   const sidePreview = (target) => !document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "files", target, focus: false }, cancelable: true }));
   // Where it cannot open in place (the project chooser has no tabs), an item opens on its project's page.
-  const openOnItsPage = (open, title, where) => { const url = new URL("/projects/" + encodeURIComponent(where) + "/", location.origin), desktop = new URLSearchParams(location.search).get("desktop");
-    url.searchParams.set("openPlugin", open.surface); url.searchParams.set("openItem", open.id); url.searchParams.set("openTitle", title); if (desktop) url.searchParams.set("desktop", desktop); location.assign(url.pathname + url.search); };
+  const openOnItsPage = (open, title, where) => { const url = new URL("/projects/" + encodeURIComponent(where) + "/", location.origin);
+    url.searchParams.set("openPlugin", open.surface); url.searchParams.set("openItem", open.id); url.searchParams.set("openTitle", title); location.assign(url.pathname + url.search); };
   const showObject = (object) => {
     if (sidePreview({ subject: object.subject, title: object.title, open: object.open })) return;
     if (object.open && host.openItem) host.openItem(object.open.surface, object.open.id, object.title); else if (object.open) openOnItsPage(object.open, object.title, (view && view.work.scope.project_id) || "personal");

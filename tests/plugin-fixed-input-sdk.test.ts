@@ -26,10 +26,10 @@ const type = { artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: 1 };
 function portPlugin(pluginId: string, outputs: boolean, library = true): PluginManifest {
   return {
     plugin_uuid: pluginId, version: "1.0.0", name: pluginId, kind: "app",
-    publisher: { publisher_id: "molis", signature: `${pluginId}-binding` },
+    publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: outputs ? "artifact:write" : "artifact:read", reason: "Exchange exact inputs" }],
-    capabilities: { provides: [], consumes: [] },
+    capabilities: { provides: [] },
     artifacts: { produces: [], consumes: !outputs && library ? [type] : [] },
     process_items: { produces: outputs ? [type] : [], consumes: outputs ? [] : [type] },
     ui: { contributions: [], views: [] },

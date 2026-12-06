@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, ensureSystemAgentService, molisWorkHostProjectReference, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, ensureSystemAgentService, molisWorkHostProjectReference, recordInstallConsent, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
+import { gitManifest } from "@molis-ai/molis-work-plugin-git";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectDirectoryActions, type ProjectDirectories, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 
@@ -15,7 +16,7 @@ type HostOptions = NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[
  * A Host over an isolated Home with the Home's project catalog bound, as the web server binds it, and one project whose output is a fresh
  * Git repository (`README.md` committed as "fixture\n"). This is what Git's platform services are a Home's (batch 109-2): the project's folders
  * from `projects.directories.get@1`, the restricted executor (`services.vcs`) and the review queue (`services.reviews`) of the Home's one
- * Agent service. The output is set the way the person sets it (`projects.directories.set_output@1`); Git is on in the project, as the person
+ * Agent service. The output is set the way the person sets it (`projects.directories.set_default@1`); Git is on in the project, as the person
  * adds it. `readWorkspaces` sees each read of the project's folders the Host makes (a test runs something inside one), `prepared` each time a
  * caller asked whether a folder is there (`read`) or to make it (`write`). With `output: false` the project keeps its default output directory,
  * which is not made yet. `project(name)` adds another project to the same Home the same way, its output a fresh repository of its own.
@@ -63,13 +64,18 @@ export async function gitHomeHost(t: TestContext, options: {
       return made;
     });
     const projectId = created.project_id;
+    // Turning Git on is the person's agreement to what it uses only on a stored allow (running Git, batch 113 P3), as the membership action records it.
+    const service = host.permissions?.service;
+    if (service && (projectOptions.plugins ?? ["git"]).includes("git")) {
+      await recordInstallConsent(service, gitManifest, projectId, { principal: { kind: "human", entry: "workbench" }, project_id: projectId });
+    }
     const reference = molisWorkHostProjectReference({ databasePath: created.database_path, projectId });
     const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["projects:settings"] };
     const client = host.actionClient(reference);
     const read = await client.invoke(person, projectDirectoryActions.get, {}) as ProjectDirectories;
     const directories = projectOptions.output === false ? read
-      : await client.invoke(person, projectDirectoryActions.setOutput, { workspace_path: repo, expected_revision: read.revision }) as ProjectDirectories;
-    const output = directories.directories.find(row => row.roles.includes("output"));
+      : await client.invoke(person, projectDirectoryActions.setDefault, { workspace_path: repo, expected_revision: read.revision }) as ProjectDirectories;
+    const output = directories.directories.find(row => row.default);
     assert.ok(output && (projectOptions.output === false || output.canonical_path === repo), "the repository is the project's output");
     return { repo, git, projectId, reference, person, workspaceId: output.workspace_id, output,
       worktrees: () => git("worktree", "list", "--porcelain").split("\n").filter(line => line.startsWith("worktree ")).length };

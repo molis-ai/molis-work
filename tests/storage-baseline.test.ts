@@ -66,7 +66,7 @@ test("a baseline store is created at its version, reopened as is, and refused at
   db.close();
 
   const path = homeSqlitePath(home, "notes");
-  const refused = (error: unknown) => isSqliteVersionRefusal(error) && error.code === "storage.upgrade_pending" && error.details?.path === "notes/notes.db" && !error.message.includes(home);
+  const refused = (error: unknown) => isSqliteVersionRefusal(error) && error.code === "storage.schema_version_mismatch" && error.details?.path === "notes/notes.db" && !error.message.includes(home);
   assert.throws(() => openBaselineHomeSqlite(home, "notes", { version: 2, schema: "CREATE TABLE notes (id TEXT PRIMARY KEY, body TEXT NOT NULL, tag TEXT);" }),
     (error: unknown) => refused(error) && (error as ActionError).details?.found === 1 && (error as ActionError).details?.expected === 2);
   const raw = new DatabaseSync(path);
@@ -120,7 +120,7 @@ for (const journal of ["DELETE", "WAL"] as const) test(`RAC-2719 ${journal} stor
   const path = homeSqlitePath(home, "notes"), directory = dirname(path);
   chmodSync(path, 0o644);
   const before = readFileSync(path), mode = statSync(path).mode & 0o777;
-  const refused = (error: unknown) => isSqliteVersionRefusal(error) && error.code === "storage.upgrade_pending" && error.details?.found === 1 && error.details?.expected === 2;
+  const refused = (error: unknown) => isSqliteVersionRefusal(error) && error.code === "storage.schema_version_mismatch" && error.details?.found === 1 && error.details?.expected === 2;
   assert.throws(() => openBaselineHomeSqlite(home, "notes", { version: 2, schema: "CREATE TABLE notes (id TEXT PRIMARY KEY, body TEXT NOT NULL, tag TEXT);" }), refused);
   assert.deepEqual(readFileSync(path), before, "the database bytes are not written");
   assert.equal(statSync(path).mode & 0o777, mode, "a writable connection did not tighten the mode");
@@ -194,7 +194,7 @@ test("RAC-2720 a store at the current version missing its baseline tables is ref
 // file holding pages only that journal can roll back. A native read-only connection cannot recover it (SQLITE_READONLY_ROLLBACK,
 // errcode 776), which is the branch `inspectSqliteBaseline` hands to the writable open: SQLite's crash recovery (not a business write)
 // runs there, and the baseline check then runs on the recovered database. A wrong version is still refused with
-// storage.upgrade_pending.
+// storage.schema_version_mismatch.
 test("RAC-2719 a store with a hot journal still opens, and a wrong version is still refused", t => {
   const home = mkdtempSync(join(tmpdir(), "molis-baseline-hot-journal-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
@@ -233,7 +233,7 @@ test("RAC-2719 a store with a hot journal still opens, and a wrong version is st
   } finally { recovered.close(); }
   assert.equal(existsSync(`${path}-journal`), false, "the writable open rolled the hot journal back");
   const wrongPath = create("wrong");
-  const refused = (error: unknown) => isSqliteVersionRefusal(error) && error.code === "storage.upgrade_pending"
+  const refused = (error: unknown) => isSqliteVersionRefusal(error) && error.code === "storage.schema_version_mismatch"
     && error.details?.found === 1 && error.details?.expected === 2;
   assert.throws(() => openBaselineHomeSqlite(home, "wrong", { version: 2, schema: "CREATE TABLE notes (id TEXT PRIMARY KEY, body TEXT NOT NULL, tag TEXT);" }), refused,
     "the version check still refuses a hot-journal store at another version");
@@ -260,7 +260,7 @@ test("RAC-2717 a WAL store at another version is refused with the database and i
     assert.ok(existsSync(`${path}-wal`), "the WAL file holds pages that never reached the database");
   } finally { writer.close(); }
   const path = homeSqlitePath(home, "notes"), before = readFileSync(path), beforeWal = readFileSync(`${path}-wal`);
-  const refused = (error: unknown) => isSqliteVersionRefusal(error) && error.code === "storage.upgrade_pending" && error.details?.found === 1 && error.details?.expected === 2;
+  const refused = (error: unknown) => isSqliteVersionRefusal(error) && error.code === "storage.schema_version_mismatch" && error.details?.found === 1 && error.details?.expected === 2;
   assert.throws(() => openBaselineHomeSqlite(home, "notes", { version: 2, schema: "CREATE TABLE notes (id TEXT PRIMARY KEY, body TEXT NOT NULL, tag TEXT);" }), refused);
   assert.deepEqual(readFileSync(path), before, "the database bytes are not written");
   assert.deepEqual(readFileSync(`${path}-wal`), beforeWal, "and the WAL's pages are not written either");

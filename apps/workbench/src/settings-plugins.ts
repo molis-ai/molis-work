@@ -1,24 +1,25 @@
 import type { PluginRetainedKind, PluginRetainedReason } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { t as uiText, renderButton, renderSettingsSection, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { PERMISSION_WORDS_SOURCE } from "./permission-words.js";
 /**
  * 插件 in a project's settings (ac-trust T7, specs/archive/repository-anti-corruption/slices/ac-trust-install.md): what is installed in the project
- * with who signed it, what it asked for and why, what it keeps doing in the background and the agreements the person gave it; installing a
- * signed package (preview, then confirm; a newer package of an installed plugin is its upgrade) and switching a signed plugin off and on or taking it
- * off (BL-623); taking an agreement back. What it shows and installs goes through
+ * with where each came from, what it asked for and why (each permission by the platform's plain name, permission-words.ts), what it keeps doing in the
+ * background and the agreements the person gave it; installing a package (preview, then confirm; changed content under the same UUID replaces
+ * it) and switching a plugin off and on or taking it off (BL-623); taking an agreement back. What it shows and installs goes through
  * `/projects/<id>/api/plugin-trust/*`, which invokes the shared `plugins.*` actions as the person; an agreement is taken back through the
  * Host's one settings door for it, `/api/settings/plugin-consents/revoke` (S-77), never through a route of the plugin page's own.
  * Installing is the one consent for every permission a plugin declares (install means grant, user decision 2026-11-28): the page lists what each
  * plugin holds, and the way not to use one is switching the plugin off or taking it off. The plugins that run as the Home's own instance, shared
  * by every project, are listed below the project's with the same rows, read through the Host settings door for them,
- * `/api/settings/plugin-permissions/list` (BL-700, S-94). A signed package is installed in a partition (batch 109-3) and is switched off, on and
+ * `/api/settings/plugin-permissions/list` (BL-700, S-94). A package is installed in a partition (batch 109-3) and is switched off, on and
  * taken off at that partition's door.
  */
 /** The mark each kind of thing an uninstall left behind is shown with (BL-915); the page draws them from these templates. */
-export const PLUGIN_RETAINED_ICONS = { home_library: "database", owner_files: "folder", network_credential: "key", installation_binding: "link", task_grant: "shield", declared_rule: "tune", image_slot: "sparkles" } as const satisfies Record<PluginRetainedKind, PluginIconName>;
+export const PLUGIN_RETAINED_ICONS = { home_library: "database", owner_files: "folder", network_credential: "key", installation_binding: "link", declared_rule: "tune", image_slot: "sparkles" } as const satisfies Record<PluginRetainedKind, PluginIconName>;
 
 /** What each kind of thing an uninstall left behind is called, and why it was left (BL-915): typed over the contract's unions so a new kind or reason
  * cannot ship without its words; the page program reads these maps. */
-export const PLUGIN_RETAINED_WORDS = { home_library: "workbench.settings-plugins.library", owner_files: "workbench.settings-plugins.files-saved", network_credential: "workbench.settings-plugins.network-credentials-used", installation_binding: "workbench.settings-plugins.account-connections", task_grant: "workbench.settings-plugins.task-permissions-given", declared_rule: "workbench.settings-plugins.judgment-rules-brought", image_slot: "workbench.settings-plugins.image-slots-bound" } as const satisfies Record<PluginRetainedKind, string>;
+export const PLUGIN_RETAINED_WORDS = { home_library: "workbench.settings-plugins.library", owner_files: "workbench.settings-plugins.files-saved", network_credential: "workbench.settings-plugins.network-credentials-used", installation_binding: "workbench.settings-plugins.account-connections", declared_rule: "workbench.settings-plugins.judgment-rules-brought", image_slot: "workbench.settings-plugins.image-slots-bound" } as const satisfies Record<PluginRetainedKind, string>;
 export const PLUGIN_RETAINED_REASON_WORDS = { ownership_unverified: "workbench.settings-plugins.couldn-t-confirm-plugin-s-so-left", other_holder: "workbench.settings-plugins.same-plugin-elsewhere-another-project-personal-space", inventory_unavailable: "workbench.settings-plugins.some-data-couldn-t-read-check-whether" } as const satisfies Record<PluginRetainedReason, string>;
 
 export function renderPluginTrustSettings({ projectId, chevron, kinds }: { readText(text: string): string; projectId: string; chevron: string; kinds: Readonly<Record<string, string>> }): string {
@@ -28,9 +29,9 @@ export function renderPluginTrustSettings({ projectId, chevron, kinds }: { readT
   const list = (name: string) => `<ul class="plugin-trust-list" data-plugin-trust-${name}><li class="settings-muted">${uiText("workbench.settings-plugins.loading")}</li></ul>`;
   return `<section class="settings-document plugin-trust-settings" aria-labelledby="plugin-trust-title" data-plugin-trust-settings data-project="${projectId}">
     <header class="settings-page-heading"><h1 id="plugin-trust-title">${uiText("workbench.settings-plugins.plugin")}</h1>
-      <p>${uiText("workbench.settings-plugins.plugins-installed-project-who-signed-them-what-they")}</p></header>
+      <p>${uiText("workbench.settings-plugins.plugins-installed-project-where-from-what-they")}</p></header>
     <p class="settings-form-error" data-plugin-trust-error role="alert" hidden></p>
-    ${section("install", "workbench.settings-plugins.install-plugin-package", `<p class="mw-settings-section__note">${uiText("workbench.settings-plugins.choose-signed-plugin-package-before-anything-installed-see")}</p>
+    ${section("install", "workbench.settings-plugins.install-plugin-package", `<p class="mw-settings-section__note">${uiText("workbench.settings-plugins.choose-plugin-package-see-what-it-can-do-first")}</p>
       <input type="file" accept=".json,application/json" hidden data-plugin-trust-pick>
       <div class="mw-settings-section__block plugin-trust-bundled" data-plugin-trust-bundled hidden></div>
       <div class="plugin-trust-preview" data-plugin-trust-preview hidden></div>`,
@@ -50,7 +51,7 @@ export function renderPluginTrustSettings({ projectId, chevron, kinds }: { readT
  */
 export const PLUGIN_TRUST_SETTINGS_CLIENT_SCRIPT = String.raw`
 (() => {
-const renderPluginWord = node => { node.textContent = globalThis.t.text(node.dataset.pluginWord, node.dataset.keptName ? { name: node.dataset.keptName, version: node.dataset.keptVersion } : {}); };
+const renderPluginWord = node => { node.textContent = globalThis.t.text(node.dataset.pluginWord); };
 const pluginWord = (node, key) => { node.dataset.pluginWord = key; renderPluginWord(node); return node; };
 const bind = (root) => {
 if (!root || root.dataset.pluginTrustBound === "1") return;
@@ -67,8 +68,8 @@ const SYSTEM_SOURCES = { "system.materials": "workbench.settings-plugins.sys-mat
 // What an uninstall that deleted data left in place, and why (BL-915): each owner's own kind and reason, never a path, an id or a credential.
 const KEPT = ${JSON.stringify(PLUGIN_RETAINED_WORDS)};
 const WHY = ${JSON.stringify(PLUGIN_RETAINED_REASON_WORDS)};
+${PERMISSION_WORDS_SOURCE}
 const day = (iso) => String(iso || "").slice(0, 10);
-const short = (id) => String(id).replace(/^ed25519:sha256:/, "").slice(0, 12);
 const error = $("error");
 const board = () => document.querySelector("[data-settings-toast], [data-toast]");
 const showFailure = (failure, nothingInstalled = false) => { const shown = nothingInstalled && failure?.message ? new Error(readText("workbench.settings-plugins.nothing-was-installed-the-previous-installation-is-unchanged") + " " + failure.message) : failure; molisWorkRequest.show(error, shown); error.hidden = false; return shown; };
@@ -98,10 +99,15 @@ if (!rows.length) box.append(el("span", "settings-muted", empty)); else { const 
 return box;
 };
 const row = (head, ...notes) => { const item = el("li"); item.append(el("span", "", head)); notes.filter(Boolean).forEach((note) => item.append(el("span", "settings-muted", note))); return item; };
-// What a plugin asked for: its own reason, and what the platform itself says the permission is. Installing granted every one of them.
-const permissions = (items) => group(readText("workbench.settings-plugins.what-asks"), readText("workbench.settings-plugins.asks-no-permissions"), items.map((item) => row(item.permission, item.reason, item.meaning)));
+// What a plugin asked for, by the platform's name for it: the plugin's own reason, and what the platform itself says the permission is. A
+// permission the platform does not name is the plugin's own, and its reason is shown as the plugin's words. Installing granted every one of them.
+const permissionName = (permission) => readText(permissionWords(PERMISSION_WORDS, permission).name);
+const permissions = (items) => group(readText("workbench.settings-plugins.what-asks"), readText("workbench.settings-plugins.asks-no-permissions"), items.map((item) => {
+const words = permissionWords(PERMISSION_WORDS, item.permission), said = words.own && item.reason ? readText("workbench.permission-words.it-says", { said: item.reason }) : item.reason;
+return row(readText(words.name), said, words.meaning ? readText(words.meaning, { target: permissionTarget(item.permission), permission: item.permission }) : "");
+}));
 const jobs = (items) => group(readText("workbench.settings-plugins.what-keeps-doing-background"), readText("workbench.settings-plugins.no-background-jobs"), items.map((item) =>
-row(item.job_id, item.reason, item.permissions.length ? globalThis.t.text("workbench.settings-plugins.uses-permissions", { permissions: item.permissions.join(globalThis.t.text("common.list.separator")) }) : globalThis.t.text("workbench.settings-plugins.needs-no-extra-permission"))));
+row(item.job_id, item.reason, item.permissions.length ? globalThis.t.text("workbench.settings-plugins.uses-permissions", { permissions: [...new Set(item.permissions.map(permissionName))].join(globalThis.t.text("common.list.separator")) }) : globalThis.t.text("workbench.settings-plugins.needs-no-extra-permission"))));
 const draw = (target, empty, nodes) => { target.replaceChildren(...(nodes.length ? nodes : [el("li", "settings-muted", empty)])); };
 // A bundled plugin's default that now reads the platform's materials is the person's to agree to; the Host never does it on an upgrade (BSH-06).
 const pending = (plugin, wait) => {
@@ -130,7 +136,7 @@ item.append(revoke);
 }
 return item;
 })));
-// A signed plugin is switched off and on and taken off here (BL-623), in the partition it is installed in.
+// An installed package is switched off and on and taken off here (BL-623), in the partition it is installed in.
 const controls = (plugin, act = (name, payload) => api("/installed/" + name, payload)) => {
 const box = el("div", "plugin-trust-actions");
 const step = (text, variant, name, payload, done, title, detail, into = box) => {
@@ -167,8 +173,8 @@ return alert;
 }
 if (plugin.state === "running") step(readText("workbench.settings-plugins.deactivate"), "mw-btn--secondary", "disable", {}, readText("workbench.settings-plugins.switched-off"), readText("workbench.settings-plugins.switch-plugin-off"), readText("workbench.settings-plugins.plugin-stops-running-offers-no-actions-its-data", { plugin: name }));
 else if (plugin.state === "disabled") {
-const { install_id, installation_generation, version, manifest_digest } = plugin;
-step(readText("workbench.settings-plugins.enable"), "mw-btn--secondary", "enable", { expected_installation: { scope: "project", install_id, installation_generation, version, manifest_digest } }, readText("workbench.settings-plugins.enabled"));
+const { install_id, installation_generation, manifest_digest } = plugin;
+step(readText("workbench.settings-plugins.enable"), "mw-btn--secondary", "enable", { expected_installation: { scope: "project", install_id, installation_generation, manifest_digest } }, readText("workbench.settings-plugins.enabled"));
 }
 step(readText("workbench.settings-plugins.uninstall-keep-data"), "mw-btn--ghost", "uninstall", { keep_data: true, target }, readText("workbench.settings-plugins.uninstalled"), readText("workbench.settings-plugins.uninstall-plugin"), readText("workbench.settings-plugins.plugin-uninstalled-its-data-kept-installing-same-plugin", { plugin: name }));
 step(readText("workbench.settings-plugins.uninstall-delete-data"), "mw-btn--ghost", "uninstall", { keep_data: false, target }, readText("workbench.settings-plugins.uninstalled"), readText("workbench.settings-plugins.uninstall-plugin"), readText("workbench.settings-plugins.plugin-uninstalled-its-data-deleted-cannot-be-undone", { plugin: name }));
@@ -177,20 +183,17 @@ return box;
 const installed = (plugin, act) => {
 const box = el("details", "settings-advanced plugin-trust-item"), summary = el("summary"), copy = el("span", "setting-copy");
 const status = el("span");
-if (!plugin.uninstall_target) status.append(pluginWord(el("span"), "workbench.settings-plugins.shipped-molis-work"), " · ");
-if (plugin.publisher_label) {
-const label = el("span", "", plugin.publisher_label); label.translate = false;
-status.append(label, " · ");
-}
+// Where it came from is the platform's word: code that ships with Molis Work runs in the Host, every other plugin was installed from a package.
+status.append(pluginWord(el("span"), plugin.uninstall_target ? "workbench.package-install-card.installed-from-package" : "workbench.package-install-card.ships-with-molis-work"), " · ");
 status.append(pluginWord(el("span"), STATE[plugin.state] || plugin.state));
-copy.append(el("strong", "", plugin.name + " · " + plugin.version), status);
+copy.append(el("strong", "", plugin.name), status);
 copy.id = "plugin-trust-description-" + (act === homeApi ? "home-" : "project-") + plugin.install_id;
 summary.setAttribute("aria-label", readText("workbench.settings-plugins.plugin-details", { plugin: plugin.name }));
 summary.setAttribute("aria-describedby", copy.id);
 summary.append(copy); const mark = $("chevron"); if (mark) summary.append(mark.content.cloneNode(true));
 if (plugin.install_id === focusedInstall) { box.open = true; requestAnimationFrame(() => box.scrollIntoView({ block: "nearest" })); }
 const body = el("div", "plugin-trust-body");
-body.append(el("span", "settings-muted", plugin.plugin_id + (plugin.publisher_signature && plugin.uninstall_target ? " · " + short(plugin.publisher_signature) : "")));
+body.append(el("span", "settings-muted", plugin.plugin_id));
 const pending = plugin.pending_keep_data !== undefined;
 if (pending) box.open = Boolean(broken && broken.install_id === plugin.install_id);
 else if (plugin.recovery_error) body.append(el("span", "settings-form-error", readText("workbench.settings-plugins.could-not-start-error", { error: readText(plugin.recovery_error === "plugin.package_missing" ? "workbench.unavailable-plugin-stage.package-damaged" : plugin.recovery_error === "plugin.integration_declaration_conflict" ? "workbench.settings-plugins.integration-id-taken" : "workbench.settings-plugins.retry-start") })));
@@ -240,14 +243,35 @@ if (outcome) result();
 };
 const preview = $("preview");
 const close = () => { preview.replaceChildren(); preview.hidden = true; $("choose").focus(); };
-const review = (shown) => {
+// Where the package came from is the platform's word: one of this release's own (the list above), or a package the person chose. The author a package names is only what it says, a plain second line, whatever the name.
+const review = async (shown, { fromRelease = false, picked = true } = {}) => {
+// The same bytes again (decision 70): nothing is asked. Installed in another space, it joins this one, and the person is told so.
+if (shown.already_installed) {
+const here = current.some(plugin => plugin.plugin_id === shown.preview.plugin_id);
+if (picked || !here) await api("/install/confirm", { preview_id: shown.preview_id, consent: false });
+close(); await load(); toast(readText(here ? "workbench.settings-plugins.installed" : "workbench.settings-plugins.already-installed-join")); return;
+}
 const view = shown.preview, panel = el("div", "plugin-trust-review"); panel.style.overflowWrap = "anywhere";
-panel.append(el("h3", "", shown.name + " · " + view.version), el("span", "settings-muted", view.plugin_id + " · " + readText("workbench.settings-plugins.signed-id", { id: shown.publisher.key_id })));
+const origin = fromRelease ? "workbench.package-install-card.ships-with-molis-work" : "workbench.package-install-card.installed-from-package";
+panel.append(el("h3", "", shown.name), el("span", "settings-muted", view.plugin_id + " · " + readText(origin)));
+if (!fromRelease && shown.publisher.publisher_id) { const author = el("span", "settings-muted", readText("workbench.package-install-card.package-author", { author: shown.publisher.publisher_id })); panel.append(author); }
 panel.append(el("p", "settings-muted", readText(shown.runtime_scope === "home" ? "workbench.settings-plugins.install-personal-space" : "workbench.settings-plugins.install-project")));
-const was = (shown.runtime_scope === "home" ? personal : current).find((plugin) => plugin.plugin_id === view.plugin_id);
-if (was) panel.append(el("span", "", readText("workbench.settings-plugins.installed-installing-upgrades-its-data-kept", { from: was.version, to: view.version })));
+if (shown.replacing_author !== undefined) panel.append(el("p", "", readText("workbench.settings-plugins.author-change", { previous: shown.replacing_author, current: shown.publisher.publisher_id })));
+if (shown.replacing) panel.append(el("p", "", readText("workbench.settings-plugins.replacement-access")), el("p", "settings-muted", readText("workbench.settings-plugins.uninstall-first")));
+// Nothing of this UUID is installed, but an earlier uninstall left what this other content takes over.
+else if (shown.takes_over_uninstalled) {
+if (shown.takes_over_uninstalled.data_kept) panel.append(el("p", "", readText("workbench.settings-plugins.takes-over-kept-data")));
+if (shown.takes_over_uninstalled.agreements_kept) panel.append(el("p", "", readText("workbench.settings-plugins.takes-over-agreements")));
+}
 panel.append(permissions(view.permissions), jobs(view.jobs));
+// The package's own code reads and writes this computer's files or goes online by itself (Manifest local_access, spec §3.4): agreed with the rest, each kept as lasting.
+if (shown.local_access) { const local = shown.local_access; panel.append(group(readText("workbench.settings-plugins.uses-this-computer"), "", [...(local.files ? [row(readText("workbench.settings-plugins.local-files"), local.reason)] : []), ...(local.network ? [row(readText("workbench.settings-plugins.local-network"), local.reason)] : [])])); }
 globalThis.molisSkillUI?.preview(panel, shown.skills, shown.skill_scenes);
+// The role instructions a code package brings (S-105, RAC-2640): each under the name 「Prompt 与 Character」 lists it by, with its opening and, in an upgrade, what changed.
+if (shown.agent_prompts?.length) {
+const CHANGE = { added: "workbench.settings-plugins.origin-new", body_changed: "workbench.settings-skills.body-changed", removed: "workbench.settings-skills.will-be-removed" };
+panel.append(group(readText("workbench.settings-plugins.role-instructions"), "", shown.agent_prompts.map(prompt => { const item = row(prompt.title, prompt.excerpt, prompt.change ? readText(CHANGE[prompt.change]) : ""); item.dataset.agentPrompt = prompt.prompt_id; if (prompt.change) item.dataset.agentPromptChange = prompt.change; return item; })));
+}
 if (shown.requires?.length) panel.append(group(readText("workbench.settings-plugins.required-capabilities"), "", shown.requires.map(item => row(item.capability_id, item.reason, readText(item.satisfied ? "workbench.settings-agent-diagnostics.present" : "workbench.settings-plugins.not-available")))));
 if (shown.origins?.length) {
 const services = el("ul", "plugin-trust-services");
@@ -262,21 +286,9 @@ if (shown.memory_scene_after_restart) panel.append(el("p", "settings-muted", rea
 const footer = el("div", "plugin-trust-actions"), cancel = button(readText("common.control.cancel"), "mw-btn--secondary"), install = button(readText("workbench.settings-plugins.agree-install"), "mw-btn--primary");
 footer.style.flexWrap = "wrap"; install.style.maxWidth = "100%"; install.style.whiteSpace = "normal";
 cancel.addEventListener("click", close);
-let discard = false;
 install.addEventListener("click", async () => {
-if (shown.kept_data_incompatible && !discard) {
-discard = true;
-const heading = el("h3"), description = el("p");
-description.dataset.keptName = shown.name; description.dataset.keptVersion = view.version;
-for (const [node, word] of [[heading, "cannot-read-kept-data"], [description, "discard-consequence"], [cancel, "not-installing-now"], [install, "discard-and-install"]]) {
-pluginWord(node, "workbench.package-install-card." + word);
-}
-install.classList.replace("mw-btn--primary", "mw-btn--danger");
-panel.replaceChildren(heading, description, footer); heading.tabIndex = -1; heading.dataset.installFocus = ""; heading.focus();
-return;
-}
 install.disabled = true; error.hidden = true;
-try { const done = await api("/install/confirm", { preview_id: shown.preview_id, consent: true, ...(discard ? { discard_kept_data: true } : {}) }); toast(readText(done.retained_cleanup_incomplete ? "workbench.package-install-card.cleanup-incomplete" : "workbench.settings-plugins.installed")); await load(); await globalThis.molisSkillUI.enable(preview, root.dataset.project, view.plugin_id, close); }
+try { await api("/install/confirm", { preview_id: shown.preview_id, consent: true }); toast(readText("workbench.settings-plugins.installed")); await load(); await globalThis.molisSkillUI.enable(preview, root.dataset.project, view.plugin_id, close); }
 catch (failure) { close(); fail(failure, badPackage(failure)); }
 });
 footer.append(cancel, install); panel.append(footer);
@@ -290,21 +302,20 @@ error.hidden = true; close();
 try {
 let bundle;
 try { bundle = JSON.parse(await file.text()); } catch { throw new Error(readText("workbench.settings-plugins.file-not-plugin-package")); }
-review(await api("/install/preview", { bundle }));
+await review(await api("/install/preview", { bundle }));
 } catch (failure) { showFailure(failure, badPackage(failure)); }
 });
 api("/bundled/list", {}).then(data => {
 const box = $("bundled"); if (!data.plugins.length && !data.refused.length) return; box.hidden = false;
 box.append(el("h3", "", readText("workbench.settings-plugins.included-with-this-release")));
-if (data.plugins.some(item => item.signed_here)) box.append(el("p", "settings-muted", readText("workbench.settings-plugins.signed-on-this-computer")));
-for (const item of data.plugins) { const pick = button(item.name + " · " + item.version, "mw-btn--secondary");
-pick.addEventListener("click", async () => { pick.disabled = true; try { review(await api("/install/preview", { bundled: { plugin_id: item.plugin_id, version: item.version } })); } catch (cause) { fail(cause, badPackage(cause)); } finally { pick.disabled = false; } }); box.append(pick); }
+for (const item of data.plugins) { const pick = button(item.name, "mw-btn--secondary");
+pick.addEventListener("click", async () => { pick.disabled = true; try { await review(await api("/install/preview", { bundled: { plugin_id: item.plugin_id, package_digest: item.package_digest } }), { fromRelease: true }); } catch (cause) { fail(cause, badPackage(cause)); } finally { pick.disabled = false; } }); box.append(pick); }
 for (const item of data.refused) box.append(el("p", "settings-form-error", item.file + " · " + item.message));
 }).catch(fail);
 load().catch(fail);
 // A content package 「能力包」's import handed over (browser/kit/files.ts): it goes through this same install review, read once.
 let handed = null; try { handed = sessionStorage.getItem("molis-work:kit-package"); sessionStorage.removeItem("molis-work:kit-package"); } catch { /* no storage here: nothing was handed */ }
-if (handed) (async () => { try { review(await api("/install/preview", { bundle: JSON.parse(handed) })); } catch (failure) { fail(failure, badPackage(failure)); } })();
+if (handed) (async () => { try { await review(await api("/install/preview", { bundle: JSON.parse(handed) }), { picked: false }); } catch (failure) { fail(failure, badPackage(failure)); } })();
 };
 globalThis.molisWorkBindPluginTrustSettings = (container = document) => {
 if (container.matches?.("[data-plugin-trust-settings]")) bind(container);

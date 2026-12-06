@@ -35,7 +35,7 @@ for (const version of [0, 1, 2, 3, 5]) test(`W1-18-CHARACTER-SCHEMA-01 an existi
     // At the current version 1 the tables must be the baseline's; 0 is no version an upgrade starts from; 2, 3 and 5 are newer than this build.
     assert.throws(() => openCharacters(home, "owner"), error => version === 1
       ? isSqliteSchemaStructureMismatch(error) && error.message.includes("characters.sqlite") && !error.message.includes(home)
-      : isSqliteVersionRefusal(error) && error.code === (version === 0 ? "storage.schema_version_mismatch" : "storage.store_too_new")
+      : isSqliteVersionRefusal(error) && error.code === "storage.schema_version_mismatch"
         && error.details?.path === "characters.sqlite" && error.details?.found === version && error.details?.expected === 1
         && error.message.includes("characters.sqlite") && !error.message.includes(home));
     assert.deepEqual(readFileSync(filename), bytes);

@@ -234,7 +234,7 @@ export class ConnectorConnectionStore {
     return this.db.prepare("SELECT 1 FROM connector_bindings WHERE connection_id = ? LIMIT 1").get(connectionId) !== undefined;
   }
 
-  /** `declarer`: the signed package the service belongs to, when it is a package's (T-134); the connection and its pin are written together. */
+  /** `declarer`: the installed package the service belongs to, when it is a package's (T-134); the connection and its pin are written together. */
   createToken(input: ConnectorTokenInput, declarer?: ConnectorConnectionDeclarer): ConnectorConnectionRecord {
     const { serviceId, displayName, token } = normalizeConnectorTokenInput(input);
     const pin = declarer && normalizeConnectorDeclarer(declarer);
@@ -522,15 +522,6 @@ export function hasPluginBindings(db: DatabaseSync, scopeId: string, pluginId: s
   return db.prepare("SELECT 1 FROM connector_bindings WHERE scope_id = ? AND plugin_id = ? LIMIT 1").get(scopeId, pluginId) !== undefined;
 }
 
-/** Keep only slot references for an installation rollback. A connection removed in the meantime stays removed. */
-export function snapshotPluginBindings(db: DatabaseSync, scopeId: string, pluginId: string) {
-  const rows = db.prepare("SELECT slot_id, connection_id, updated_at FROM connector_bindings WHERE scope_id = ? AND plugin_id = ?").all(scopeId, pluginId);
-  return (current: DatabaseSync) => {
-    const put = current.prepare(`INSERT INTO connector_bindings (scope_id, plugin_id, slot_id, connection_id, updated_at)
-      SELECT ?, ?, ?, connection_id, ? FROM connector_connections WHERE connection_id = ? ON CONFLICT DO NOTHING`);
-    for (const row of rows) put.run(scopeId, pluginId, row.slot_id, row.updated_at, row.connection_id);
-  };
-}
 
 /** Deletes the bindings `match` selects and tells `onBindingChange` about each one that went. */
 function forgetBindings(db: DatabaseSync, match: { readonly where: string; readonly parameters: readonly (string | number)[] } | null,

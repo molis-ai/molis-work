@@ -878,7 +878,7 @@ test("a correction or a suggestion that differs from a memory only by a symbol o
   assert.deepEqual(await texts(), ["不，要发给他 · accepted", "不要发给他 · manual", "金额<5000要先问我 · accepted", "金额>1000要先问我 · accepted", "金额>5000要先问我 · manual"].sort());
 });
 
-test("what is kept as theirs is the message as they wrote it, not the model's version of it: the case, width, quotation marks, spacing and mark at the end are the person's own, and a message too long for a memory is refused", { timeout: 90_000 }, async t => {
+test("what is kept as theirs is the message as they wrote it, not the model's version of it: the case, width, quotation marks, spacing and mark at the end are the person's own, including messages longer than 400 characters", { timeout: 90_000 }, async t => {
   const env = await memoryHome(t);
   const memory = await env.open();
   const work = (n: number) => assistant("project-a", { work_id: `work-${n}`, title: `工作 ${n}` });
@@ -901,10 +901,11 @@ test("what is kept as theirs is the message as they wrote it, not the model's ve
   // The secret and instruction checks run on what is kept: the message.
   const secret = await memory.write(work(3), { scope: "personal", text: "my key is akia0123456789abcdef", said: "x" }, { originals: [`My key is ${["AKI", "A0123456789ABCDEF"].join("")}`] });
   assert.equal(secret.outcome, "refused");
-  // Too long once spaces count: the message, not the model's tidy version, is what would be kept.
+  // SLIM-20-L1-ci: preserve all of the person's spacing when the recalled text exceeds 400 characters.
   const long = `A${" ".repeat(300)}B${" ".repeat(200)}C`;
-  await assert.rejects(memory.write(work(4), { scope: "personal", text: "a b c", said: "x" }, { originals: [long] }), /1–400/);
-  assert.equal((await memory.list(person(), { scope: "personal" })).items.length, 1);
+  const written = await memory.write(work(4), { scope: "personal", text: "a b c", said: "x" }, { originals: [long] });
+  assert.deepEqual([written.outcome, written.memory?.text], ["written", long]);
+  assert.deepEqual((await memory.list(person(), { scope: "personal" })).items.map(item => item.text).sort(), [long, "Reply in Chinese only."].sort());
 });
 
 // W1-18-MEMORY-CANDIDATE-01: a query cannot manufacture a current SDK candidate from the ledger's old note.

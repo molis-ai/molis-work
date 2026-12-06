@@ -14,14 +14,14 @@ export function expiredMailOAuthMessage(journey: Pick<ContextJourney, "sources">
  * Where an OAuth authorization returns the person to (W5-11 §2.4). The entry that starts it writes this into the pending record; the
  * plugin writes nothing of it. Without `onboarding` the person returns to the connection settings.
  */
-export interface OAuthReturn { readonly onboarding?: { readonly id: string; readonly desktop: boolean } }
+export interface OAuthReturn { readonly onboarding?: { readonly id: string } }
 
 const TTL_MS = 10 * 60_000;
 
 /** A return the start request asks for: the onboarding journey it names must still be choosing sources. */
-export function requestedOAuthReturn(home: string, body: { onboarding_id?: unknown; desktop?: unknown }): OAuthReturn | undefined {
+export function requestedOAuthReturn(home: string, body: { onboarding_id?: unknown }): OAuthReturn | undefined {
   if (typeof body.onboarding_id !== "string") return undefined;
-  const onboarding = { id: contextJourneyId(body.onboarding_id), desktop: body.desktop === true };
+  const onboarding = { id: contextJourneyId(body.onboarding_id) };
   withContextJourneys(home, store => { if (store.get(onboarding.id).phase !== "selecting") throw new Error("请从来源清单重新发起连接"); });
   return { onboarding };
 }
@@ -32,7 +32,7 @@ export function beginOAuthReturn(home: string, back: OAuthReturn | undefined, st
   if (!onboarding) return;
   withContextJourneys(home, store => {
     const journey = store.get(onboarding.id);
-    journey.oauth_status = "pending"; journey.oauth_state = state; journey.oauth_expires_at = Date.now() + TTL_MS; journey.oauth_desktop = onboarding.desktop; journey.error = null;
+    journey.oauth_status = "pending"; journey.oauth_state = state; journey.oauth_expires_at = Date.now() + TTL_MS; journey.error = null;
     store.save(journey);
   });
 }
@@ -85,12 +85,12 @@ export function expiredOAuthReturn(home: string, state: string): OAuthReturn | u
     journey.oauth_status = "failed";
     journey.error = expiredMailOAuthMessage(journey);
     store.save(journey);
-    return { onboarding: { id: journey.id, desktop: journey.oauth_desktop === true } };
+    return { onboarding: { id: journey.id } };
   });
 }
 
 /** The onboarding page the person returns to, `undefined` when the authorization came from the connection settings. */
 export function oauthReturnLocation(back: OAuthReturn | undefined, ended: "connected" | "cancelled" | "failed"): string | undefined {
   const onboarding = back?.onboarding;
-  return onboarding ? `/onboarding?mode=new-project&journey=${onboarding.id}&oauth=${ended}${onboarding.desktop ? "&desktop=1" : ""}` : undefined;
+  return onboarding ? `/onboarding?mode=new-project&journey=${onboarding.id}&oauth=${ended}` : undefined;
 }

@@ -4,13 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, projectActionAvailability, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, projectActionAvailability, withFunctionsService, recordInstallConsent } from "@molis-ai/molis-work-app-local-host";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { SUBJECT_CONTEXT_PATH } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { feedQueryActions } from "@molis-ai/molis-work-plugin-feed";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
-import { inboxActions, INBOX_ACTION_PERMISSIONS, INBOX_PLUGIN_ID } from "@molis-ai/molis-work-plugin-inbox";
+import { inboxActions, inboxManifest, INBOX_ACTION_PERMISSIONS, INBOX_PLUGIN_ID } from "@molis-ai/molis-work-plugin-inbox";
 import { ruleFunctionAction } from "@molis-ai/molis-work-module-judgment-rules";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
@@ -34,6 +34,9 @@ const withProject = async (plugins: string[], run: (fixture: Fixture) => Promise
       // SYS-15-S7: new projects enable Schedule by default; this fixture explicitly tests the person's disabled state.
       catalog.removeProjectPlugin({ project_id: created.project_id, plugin_id: "schedule", actor_id: "test" });
       for (const plugin_id of plugins) catalog.addProjectPlugin({ project_id: created.project_id, plugin_id, actor_id: "test" });
+      // The person turned these plugins on (batch 113 P3): what they use of the person's accounts (Inbox's connections:use) is agreed as that
+      // enable records it, which writing the catalog directly does not, or the plugin does not start.
+      if (plugins.includes("inbox")) await recordInstallConsent(host.permissions!.service, inboxManifest, created.project_id, { principal: { kind: "human", entry: "workbench" }, project_id: created.project_id });
       const project = catalog.getProject(created.project_id);
       const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
       const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: "optional-areas-test-control-token" });
@@ -156,7 +159,7 @@ test("RAC-483 a project whose Feed went after Inbox judged one of its items stil
     const rule = withFunctionsService(home, service => service.list().find(row => row.function_key === "system_pick_inbox_next")!, functions);
     await actions.invoke(caller, inboxActions.writeJudgment, { function_key: rule.function_key });
     const judged = (await actions.invoke(caller, inboxActions.evaluateJudgment, { entry_keys: [attentionEntryKey(entry)] }) as { judgments: JudgmentRecord[] }).judgments;
-    const recommendations = async (who: ActionCallContext) => (await actions.invoke(who, inboxActions.recommendations, {}) as { judgments: JudgmentRecord[] }).judgments;
+    const recommendations = async (who: ActionCallContext) => (await actions.invoke(who, inboxActions.recommendations, {}) as { items: JudgmentRecord[] }).items;
     assert.deepEqual(await recommendations(caller), judged);
     // Feed is in the project: a client granted the advice and the rule but not the item's text is refused, not shown fewer judgments.
     // W1-f: a grant without a provider admits only platform providers, so the Inbox grant names Inbox.
@@ -164,7 +167,7 @@ test("RAC-483 a project whose Feed went after Inbox judged one of its items stil
     await assert.rejects(recommendations(narrow), { code: "actions.dependency_missing" });
     // BL-800: Feed goes and Inbox stays. Attention shows only the entries of a running plugin that declares them, so Feed's entry leaves
     // Inbox with it, and its advice with the entry (as an entry that is gone); nothing reads Feed, and the project's page opens.
-    const listed = async () => ((await (await fetch(`${base}/projects/${projectId}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries`)).json()) as { entries: Array<{ entry_id: string }> }).entries
+    const listed = async () => ((await (await fetch(`${base}/projects/${projectId}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries`)).json()) as { items: Array<{ entry_id: string }> }).items
       .some(row => row.entry_id === entry.entry_id);
     assert.equal(await listed(), true);
     catalog.removeProjectPlugin({ project_id: projectId, plugin_id: "feed", actor_id: "test" });

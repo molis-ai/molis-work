@@ -3,7 +3,7 @@ import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
-import { setProjectOutputFolder } from "./fixtures/project-directories-http.js";
+import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { CODING_COMPOSER, CODING_OPEN } from "./fixtures/coding-composer.js";
 
@@ -22,7 +22,7 @@ test("WMD-05 BSH-08 the materials picker answers once with exact references, pre
   await mkdir(directory, { recursive: true });
   const notes = "第一段：背景\n\n第二段：要引用的话\n\n第三段：结论\n";
   await writeFile(join(directory, "notes.txt"), notes);
-  const workspaceId = (await setProjectOutputFolder(web, projectId, directory)).workspace_id;
+  const workspaceId = (await setProjectDefaultFolder(web, projectId, directory)).workspace_id;
   const fileId = `${workspaceId}:notes.txt`;
   const readBack = async (ref: unknown) => (await web.post<{ text: string }>(`${prefix}/api/materials/read`, { ref, mode: "text" })).text;
   const ask = (detail: Record<string, unknown>) => evaluate(`document.dispatchEvent(new CustomEvent("molis-work:knowledge-pick", { detail: ${JSON.stringify(detail)} }))`);
@@ -139,7 +139,7 @@ test("WMD-05 BSH-08 a plugin frame (Coding) shares the page's picker: a real pre
   const directory = join(homeDirectory, "picker");
   await mkdir(directory, { recursive: true });
   await writeFile(join(directory, "notes.txt"), "给 Coding 的材料\n");
-  const workspaceId = (await setProjectOutputFolder(web, projectId, directory)).workspace_id;
+  const workspaceId = (await setProjectDefaultFolder(web, projectId, directory)).workspace_id;
   const fileId = `${workspaceId}:notes.txt`, filesRow = `[data-knowledge-picker-open=${JSON.stringify(fileId)}]`;
   const { evaluate, waitFor, click } = await pluginFrameBrowser(t, browser, "coding");
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false }, sessionId);

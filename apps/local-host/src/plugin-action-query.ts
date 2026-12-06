@@ -1,6 +1,7 @@
 import { ActionError, requireSynchronous, type ActionCallContext, type ActionClient, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { currentPluginAction, inPluginInstance } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginPrincipalCall } from "@molis-ai/molis-work-kernel";
+import { currentPluginAction, inPluginInstance, enclosingPluginsOf } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginActionProvider } from "./plugin-action-provider.js";
 import { activeLocale } from "./web-locale.js";
 
@@ -70,13 +71,15 @@ export async function invokePluginQuery<Output>(context: PluginStartContext, man
   const scope = currentPluginAction();
   if (!scope || !inPluginInstance(scope, context) || !scope.caller.retainAuthority) throw new ActionError("actions.forbidden", "查询委托只能由本插件正在执行的动作发起");
   if (options.project_id !== undefined && scope.caller.project_id !== options.project_id) throw new ActionError("actions.scope_mismatch", "查询所在的项目与插件实例不一致");
-  if (!manifest.capabilities.consumes.includes(ref.capability_id)) throw new ActionError("actions.forbidden", "插件没有声明消费这项动作");
   const original = scope.caller, declared = new Set(manifest.permissions.map(item => item.permission));
+  // A plugin calling as itself makes the query as a new call of its own (113 P 0a): to the exact provider pinned below and decided by the Host's
+  // permission service, as its direct call is, not by the outer call's list or the permission strings the target lists.
+  const own = pluginPrincipalCall(original);
   // Include permissions of every dispatched child in the final source-grant check, even when that query never calls beforeEffect.
   const used = new Set<string>();
   const source = (permissions: readonly string[] = []) => {
     options.assertActive();
-    for (const permission of permissions) used.add(permission);
+    if (!own) for (const permission of permissions) used.add(permission);
     for (const permission of used) {
       if (!declared.has(permission)) throw new ActionError("actions.forbidden", "插件没有声明查询所需权限");
       context.requireGrant(permission);
@@ -85,12 +88,13 @@ export async function invokePluginQuery<Output>(context: PluginStartContext, man
   };
   const check = async () => { source(); await original.beforeEffect(); source(); };
   const inherited: ActionCallContext = stripPluginDelegatedFields({ ...original });
+  if (own) Reflect.deleteProperty(inherited, "allowed_actions");
   if (original.audience !== "plugin") {
     Reflect.deleteProperty(inherited, "plugin_install_id");
     Reflect.deleteProperty(inherited, "host_plugin");
   }
   // The query runs with the delegating call's own signal (its caller's and its activation's, C-09), not the caller's alone.
-  const caller: ActionCallContext = { ...inherited, ...(scope.signal ? { signal: scope.signal } : {}), delegated_by: manifest.plugin_uuid, delegated_audience: original.audience, query_only: true, locale: activeLocale() ?? undefined,
+  const caller: ActionCallContext = { ...inherited, ...(scope.signal ? { signal: scope.signal } : {}), delegated_by: manifest.plugin_uuid, ...enclosingPluginsOf(original, manifest.plugin_uuid), delegated_audience: original.audience, query_only: true, locale: activeLocale() ?? undefined,
     permissions: original.permissions.filter(permission => declared.has(permission) && context.grants.includes(permission)),
     validate_authority: async target => { await check(); await original.validate_authority?.(target); source(); },
     validate_permissions: async permissions => { source(permissions); await original.validate_permissions?.(permissions); source(); },

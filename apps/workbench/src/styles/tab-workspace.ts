@@ -116,10 +116,8 @@ export const TAB_WORKSPACE_STYLES = `
   /* A short title bar: a cover's name gives way, its close stays. */
   body.immersive-workbench [data-titlebar-tabs] .tab-view-chip { flex-shrink: 1; min-width: 0; }
   body.immersive-workbench .tab-view-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  html[data-native-desktop="true"] body.immersive-workbench [data-titlebar-tabs] .tab-scroll,
-  body.immersive-workbench[data-native-desktop="true"] [data-titlebar-tabs] .tab-scroll { flex: 0 1 auto; width: max-content; min-width: 0; }
-  html[data-native-desktop="true"] body.immersive-workbench .tab-strip .tab-strip-spacer,
-  body.immersive-workbench[data-native-desktop="true"] .tab-strip .tab-strip-spacer { flex: 1 1 48px; min-width: 48px; -webkit-app-region: drag; }
+  html[data-native-desktop="true"] body.immersive-workbench [data-titlebar-tabs] .tab-scroll { flex: 0 1 auto; width: max-content; min-width: 0; }
+  html[data-native-desktop="true"] body.immersive-workbench .tab-strip .tab-strip-spacer { flex: 1 1 48px; min-width: 48px; -webkit-app-region: drag; }
   body.immersive-workbench .tab-add-button:is(:hover, [aria-expanded=true]) { background: var(--nav-hover); color: var(--ink); }
   body.immersive-workbench .tab-add-button svg { width: 16px; height: 16px; }
   body.immersive-workbench .tab-sash:focus-visible { outline: none; }
@@ -144,7 +142,8 @@ export const TAB_WORKSPACE_STYLES = `
   }
 
   /* Single-document CSS Grid split: each pane is a Grid item; split dividers overlay the exact 8px gutter without reparenting iframes. */
-  body.immersive-workbench .tab-workspace-panes > .tab-pane { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+  /* Each pane is the stage its pages measure (B-16): a narrow split pane gets the narrow layout of its plugin-stage container queries. */
+  body.immersive-workbench .tab-workspace-panes > .tab-pane { position: relative; min-width: 0; min-height: 0; overflow: hidden; container: plugin-stage / inline-size; }
   body.immersive-workbench .tab-workspace-panes > .tab-split { display: block; position: absolute; pointer-events: none; z-index: 4; }
   body.immersive-workbench .tab-sash { position: absolute; pointer-events: auto; background: transparent; touch-action: none; z-index: 5; }
   body.immersive-workbench .tab-split[data-direction="row"] > .tab-sash { width: var(--tab-sash-hit); height: 100%; cursor: col-resize; }

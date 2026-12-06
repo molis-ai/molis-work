@@ -212,7 +212,7 @@ test("domain deleted during generation cannot reappear as a dangling draft class
   assert.equal((await f.read()).drafts.length, 0); assert.equal((await f.read()).domains.length, 0);
 });
 
-test("query filters evidence by domain; failure, cancellation and invalid citations never persist a draft", async t => {
+test("query filters evidence by domain; failure and cancellation never persist a draft, while an answer citing nothing valid is kept (BP cognia AI draft kept)", async t => {
   let output = "# Good\nEvidence [S1]", calls = 0;
   const f = fixture(t, async prompt => { calls++; assert.doesNotMatch(prompt, /OTHER_DOMAIN/); return output; });
   const { domain } = await f.bound.invoke(actions.createDomain, { name: "selected" });
@@ -221,11 +221,13 @@ test("query filters evidence by domain; failure, cancellation and invalid citati
   const queried = await f.bound.invoke(actions.query, { question: "知识导入有什么原则", domain_id: domain.id });
   assert.equal(queried.draft.references.length, 1);
   await assert.rejects(f.bound.invoke(actions.query, { question: "火星冰川" }), /没有找到/); assert.equal(calls, 1);
-  output = "# Wrong\n[S9]"; await assert.rejects(f.bound.invoke(actions.query, { question: "知识导入", domain_id: domain.id }), /引用/);
+  output = "# Wrong\nSomething [S9]"; const kept = await f.bound.invoke(actions.query, { question: "知识导入", domain_id: domain.id });
+  assert.equal(kept.draft.body, "Something"); assert.equal(kept.draft.uncited, true);
+  output = ""; await assert.rejects(f.bound.invoke(actions.query, { question: "知识导入", domain_id: domain.id }), { code: "cognia.model_invalid" });
   const controller = new AbortController(); controller.abort();
   await assert.rejects(f.service.invoke({ ...f.caller, signal: controller.signal }, actions.query, { question: "知识导入", domain_id: domain.id }));
-  assert.equal((await f.read()).drafts.length, 1);
-  const store = openCogniaStore(f.home, "a"); try { assert.equal(store.drafts().length, 1); } finally { store.close(); }
+  assert.equal((await f.read()).drafts.length, 2);
+  const store = openCogniaStore(f.home, "a"); try { assert.equal(store.drafts().length, 2); } finally { store.close(); }
 });
 
 

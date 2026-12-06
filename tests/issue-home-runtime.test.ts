@@ -58,16 +58,16 @@ test("ISSUE-01 failed Home initialization preserves its database and only explic
   try {
     // An ordinary request answers the failure; it neither starts nor retries anything, and the rejected database is left as it was.
     const refused = await ordinary();
-    assert.equal(refused.status, 503, await refused.clone().text()); await refused.text();
+    assert.equal(refused.status, 400, await refused.clone().text()); await refused.text();
     assert.deepEqual(await readFile(path), original);
     const failedRetry = host.homePlugins!.retry();
     assert.equal(host.homePlugins!.retry(), failedRetry, "concurrent retries share a failed attempt too");
-    await assert.rejects(failedRetry, { code: "storage.store_too_new" });
+    await assert.rejects(failedRetry, { code: "storage.schema_version_mismatch" });
     // Repair only the isolated fixture; the rejected original remains intact beside it.
     await rename(path, join(directory, "rejected.db"));
-    await assert.rejects(host.homePlugins!.ready(), { code: "storage.store_too_new" });
+    await assert.rejects(host.homePlugins!.ready(), { code: "storage.schema_version_mismatch" });
     const again = await ordinary();
-    assert.equal(again.status, 503, "ordinary requests do not silently restart"); await again.text();
+    assert.equal(again.status, 400, "ordinary requests do not silently restart"); await again.text();
     const retries = [host.homePlugins!.retry(), host.homePlugins!.retry(), host.homePlugins!.retry(), host.homePlugins!.retry()];
     assert.equal(new Set(retries).size, 1, "concurrent explicit retries share one attempt");
     await Promise.all(retries);
@@ -123,9 +123,9 @@ test("ISSUE-01 ISSUE-02 Issues starts once per project, keeps its records there 
       assert.equal(own.length, 10); assert.ok(own.every(view => view.availability.available && view.provider.plugin_id === ISSUES_PLUGIN_ID));
     }
     const { install } = await partitionInstallation(host, a, ISSUES_PLUGIN_ID);
-    assert.notEqual(install.install_id, ISSUES_PLUGIN_ID);
+    assert.equal(install.install_id, ISSUES_PLUGIN_ID, "decision 70: the installation is the plugin UUID");
     assert.ok(catalogs[0]!.filter(view => view.capability_id.startsWith("issues.")).every(view => view.provider.plugin_install_id === install.install_id),
-      "providers name the installation that owns their grants, separately from the public plugin id");
+      "providers name the installation that owns their grants");
     // SLIM-20 / X1-11: check the frame a page can receive after the Host proves the Issue is readable.
     const bus = pluginPagesFor(home).events;
     const delivered = Promise.withResolvers<Extract<ShellEventFrame, { kind: "invalidate" }>>();

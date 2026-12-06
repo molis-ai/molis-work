@@ -1,8 +1,10 @@
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
-import { PRESENTATION_FORM_KINDS, PRESENTATION_LIMITS, SURFACE_SLOT_KINDS } from '@molis-ai/molis-work-contracts/platform/presentation';
+import { PRESENTATION_FORM_KINDS, SURFACE_SLOT_KINDS } from '@molis-ai/molis-work-contracts/platform/presentation';
 import type { ReplicaDatabase } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
 import { isRecord } from '@molis-ai/molis-work-plugin-sdk';
 import type { SQLInputValue } from 'node:sqlite';
+import type { HomeLayout } from '@molis-ai/molis-work-contracts/services/surface-composition';
+import { homeLayoutOf } from './layout.js';
 
 export const SURFACE_CONFIG_JOURNAL = 'surface_corrections';
 export function surfaceConfigJournal(project: { id: string; exists: string }) {
@@ -27,7 +29,7 @@ function correction(input: unknown) {
   if (!hasSubject && (row.subject_kind !== '' || row.subject_id !== '')) throw invalid();
   if (row.correction === 'form' && (PRESENTATION_FORM_KINDS as readonly unknown[]).includes(row.form) && row.position === null) return row;
   if (row.correction === 'pin' && hasSubject && row.form === null && Number.isInteger(row.position)
-    && Number(row.position) >= 0 && Number(row.position) < PRESENTATION_LIMITS.values_subjects) return row;
+    && Number(row.position) >= 0) return row;
   if ((row.correction === 'reset' || row.correction === 'remove' && hasSubject) && row.form === null && row.position === null) return row;
   throw invalid();
 }
@@ -67,6 +69,49 @@ export function surfaceConfigOwner(db: ReplicaDatabase, projectId: string, actor
         if (!Number.isSafeInteger(revision)) throw invalid();
         insert.run(actor, ...fields.map(field => field === 'revision' ? revision : row[field] as SQLInputValue));
       }
+    },
+  };
+}
+
+/**
+ * The person's home layout goes only between the person's own devices (batch 113 home cut 1): one key per project, and a device reads and
+ * writes only its own person's row. What arrives replaces that row whole; two devices that both changed it meet at the replica's conflict
+ * exit (C-12).
+ */
+export const HOME_LAYOUT_JOURNAL = 'home_layouts';
+export function homeLayoutJournal(project: { id: string; exists: string }) {
+  return { table: 'home_layouts', key: () => `json_array(${project.id},'${HOME_LAYOUT_JOURNAL}',${project.id})`, eligible: () => project.exists };
+}
+
+/** What goes between devices: the arrangement in effect, and the one undo brings back when there is one (`previous` absent: none). */
+interface HomeLayoutWire { layout: HomeLayout | null; previous?: { layout: HomeLayout | null }; updated_at: string }
+
+function homeLayoutRow(input: unknown): HomeLayoutWire {
+  if (!isRecord(input) || typeof input.updated_at !== 'string' || !Number.isFinite(Date.parse(input.updated_at))) throw invalid();
+  const layoutOf = (value: unknown) => value === null ? null : homeLayoutOf(value);
+  if (input.previous !== undefined && !isRecord(input.previous)) throw invalid();
+  return { layout: layoutOf(input.layout), ...(input.previous ? { previous: { layout: layoutOf(input.previous.layout) } } : {}), updated_at: input.updated_at };
+}
+
+export function homeLayoutOwner(db: ReplicaDatabase, projectId: string, actor: string) {
+  const expected = JSON.stringify([projectId, HOME_LAYOUT_JOURNAL, projectId]);
+  return {
+    maximumBytes: 1024 * 1024,
+    key(key: string) { if (key !== expected) throw invalid(); },
+    belongsToProject: (key: string, project: string) => key === expected && project === projectId,
+    read(): HomeLayoutWire | null {
+      const row = db.prepare('SELECT layout_json, previous_json, updated_at FROM home_layouts WHERE actor_id=?').get(actor) as
+        { layout_json: string; previous_json: string | null; updated_at: string } | undefined;
+      return row ? homeLayoutRow({ layout: JSON.parse(row.layout_json), ...(row.previous_json === null ? {} : { previous: { layout: JSON.parse(row.previous_json) } }),
+        updated_at: row.updated_at }) : null;
+    },
+    readReceived(_key: string, data: unknown) { return homeLayoutRow(data); },
+    apply(_key: string, data: unknown) {
+      if (data === null) { db.prepare('DELETE FROM home_layouts WHERE actor_id=?').run(actor); return; }
+      const row = homeLayoutRow(data);
+      db.prepare(`INSERT INTO home_layouts (actor_id, layout_json, previous_json, updated_at) VALUES (?,?,?,?)
+        ON CONFLICT (actor_id) DO UPDATE SET layout_json=excluded.layout_json, previous_json=excluded.previous_json, updated_at=excluded.updated_at`)
+        .run(actor, JSON.stringify(row.layout), row.previous ? JSON.stringify(row.previous.layout) : null, row.updated_at);
     },
   };
 }

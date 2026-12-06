@@ -12,6 +12,7 @@ import { KIT_MANAGE_LINK_SCHEMA } from "@molis-ai/molis-work-contracts/platform/
 import { memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { setInstallGrant } from "./fixtures/runtime-grants.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
+import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
 
 const context: ActionCallContext = { actor_id: "alice", project_id: "project-one", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:write"] };
 const provider = { provider_id: "system-judgments", title: "判断规则", kind: "system" as const };
@@ -50,8 +51,8 @@ test("unknown SDK plugin registers a real write and read through Runtime; stoppi
       input_schema: { type: "object" }, output_schema: { type: "array", items: { type: "object" } } },
   }, c => db.prepare("SELECT id, body FROM notes WHERE project = ? ORDER BY id").all(c.project_id));
   const plugin = definePlugin({ manifest: { plugin_uuid: id, version: "1.0.0", name: "测试笔记",
-    kind: "app", publisher: { publisher_id: "example", signature: "example-binding" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission: "notes:write", reason: "保存笔记" }], capabilities: { provides: [], consumes: [] },
+    kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    permissions: [{ permission: "notes:write", reason: "保存笔记" }], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [write.definition, read.definition] },
     async start() { return { kind: "app", actions: [write.handler, read.handler] }; },
   });
@@ -268,23 +269,29 @@ test("scene prepares private context from a validated event and snapshots the bi
   const service = new ActionService();
   const current = { ...binding, function: { ...binding.function, provider_id: provider.provider_id }, revision: "before" };
   const eventScene = { ...scene, event_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } };
-  let prepared = 0, invoked = 0, consumed = 0, mutate = true;
+  let prepared = 0, invoked = 0, consumed = 0, mutate: "rename" | "repoint" | undefined = "repoint";
   service.registerProvider({ provider, definitions: [judgment], handlers: [{ ...judgment, handle: (_caller, input) => {
     invoked++; assert.deepEqual(input, { text: "real object context" }); return { follow_up: true };
   } }], scenes: [eventScene], scene_handlers: [{ ...consumer(new Map([[current.binding_id, current]]), (_caller, input, _result, execution) => {
     consumed++; assert.deepEqual(input, { text: "real object context" }); assert.deepEqual(execution.state, { revision: 7 }); return "saved";
   }), prepare: (_caller, event) => {
     prepared++; assert.deepEqual(event, { id: "actual-object" });
-    if (mutate) current.revision = "after";
+    // A revision-only edit (rename, options) is consumed with the binding as snapshotted; repointing it at another provider's judgment is not (decision 70, C-09).
+    if (mutate === "rename") current.revision = "after";
+    if (mutate === "repoint") Object.assign(current, { function: { ...current.function, provider_id: "someone-else" }, revision: "after" });
     return { input: { text: "real object context" }, state: { revision: 7 } };
   } }] });
   // An undeclared field is dropped before prepare sees the event (prepare asserts the event it gets): the caller cannot inject the private consumer state.
   await assert.rejects(service.runScene(context, eventScene, binding.binding_id, { id: "actual-object", revision: 999 }), { code: "actions.binding_changed" });
   assert.equal(prepared, 1);
   assert.equal(invoked, 0, "a changed binding during prepare must not call the model");
-  mutate = false;
+  Object.assign(current, { function: { ...binding.function, provider_id: provider.provider_id }, revision: "before" });
+  mutate = "rename";
   assert.equal(await service.runScene(context, eventScene, binding.binding_id, { id: "actual-object" }), "saved");
   assert.equal(invoked, 1); assert.equal(consumed, 1);
+  mutate = undefined;
+  assert.equal(await service.runScene(context, eventScene, binding.binding_id, { id: "actual-object" }), "saved");
+  assert.equal(invoked, 2); assert.equal(consumed, 2);
 });
 
 test("scene failure consumption cannot bypass changed bindings or cancellation", async () => {
@@ -300,14 +307,19 @@ test("scene failure consumption cannot bypass changed bindings or cancellation",
     },
   }] });
   assert.deepEqual(await service.runScene(context, scene, binding.binding_id, { text: "valid" }), { outcome: "needs_review" });
+  // A revision-only edit while the judgment runs is consumed with the snapshotted binding; repointing it elsewhere is not.
   beforeFailure = () => { saved.set(binding.binding_id, { ...binding, function: { ...binding.function, provider_id: provider.provider_id }, revision: "2" }); };
+  assert.deepEqual(await service.runScene(context, scene, binding.binding_id, { text: "valid" }), { outcome: "needs_review" });
+  assert.equal(failures, 2);
+  saved.set(binding.binding_id, { ...binding, function: { ...binding.function, provider_id: provider.provider_id }, revision: "1" });
+  beforeFailure = () => { saved.set(binding.binding_id, { ...binding, function: { ...binding.function, provider_id: "someone-else" }, revision: "2" }); };
   await assert.rejects(service.runScene(context, scene, binding.binding_id, { text: "valid" }), { code: "actions.binding_changed" });
-  assert.equal(failures, 1);
+  assert.equal(failures, 2);
   saved.set(binding.binding_id, { ...binding, function: { ...binding.function, provider_id: provider.provider_id }, revision: "1" });
   const controller = new AbortController();
   beforeFailure = () => controller.abort(new Error("cancelled"));
   await assert.rejects(service.runScene({ ...context, signal: controller.signal }, scene, binding.binding_id, { text: "valid" }), /cancelled/);
-  assert.equal(failures, 1);
+  assert.equal(failures, 2);
 });
 
 test("D-16 M1 a saved binding is judgment_deleted only on its own provider's answer; another provider's answer, or an answer that throws or is late, leaves judgment_missing", async () => {
@@ -433,8 +445,8 @@ test("unknown Runtime scene exposes actual configuration targets and preserves o
   };
   const configurable = { ...scene, configuration_permissions: ["notes:write"] };
   const plugin = definePlugin({ manifest: { plugin_uuid: "dcf24956-c6d5-4e8f-8357-72dfa6477de4", version: "1.0.0", name: "配置位置插件",
-    kind: "app", publisher: { publisher_id: "example", signature: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: ["notes:write", "notes:activate"].map(permission => ({ permission, reason: "配置原业务规则" })), capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+    kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    permissions: ["notes:write", "notes:activate"].map(permission => ({ permission, reason: "配置原业务规则" })), capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: [] }, actions: [], action_scenes: [configurable] }, async start() { return { kind: "app", action_scenes: [{ ...configurable,
       targets: () => [{ binding_id: "real-slot", title: "实际客户反馈规则", href: "/real-settings", revision: current()?.revision ?? null, activation_permissions: needsActivation ? ["notes:activate"] : [] }],
       bindings: () => { const value = current(); return value ? [value] : []; },
@@ -528,7 +540,9 @@ test("shared registration schemas retain independent validation and later regist
   } finally { dispose(); }
 });
 
-test("declared deadlines cancel the caller wait and fence late SQLite writes", async t => {
+// Decision 70 / D-34: the declared deadline ends the caller's wait only; the work goes on and what it commits after is kept. A cancel
+// still ends it and fences its writes (C-09).
+test("declared deadlines end the caller wait; the work's late write is kept, and a cancel still fences it", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const db = new DatabaseSync(":memory:"); db.exec("CREATE TABLE writes (body TEXT)");
   const service = new ActionService();
@@ -537,9 +551,9 @@ test("declared deadlines cancel the caller wait and fence late SQLite writes", a
   const entered = new Promise<void>(resolve => { started = resolve; });
   const blocked = new Promise<void>(resolve => { release = resolve; });
   const done = new Promise<void>(resolve => { finished = resolve; });
-  let signal: AbortSignal | undefined, late: unknown;
+  let signal: AbortSignal | undefined, late: unknown, blockedNext: Promise<void> | undefined;
   service.registerProvider({ provider, definitions: [definition], handlers: [{ ...definition, async handle(c) {
-    signal = c.signal; started(); await blocked;
+    signal = c.execution_signal ?? c.signal; started(); await (blockedNext ?? blocked);
     try { await c.beforeEffect(); db.prepare("INSERT INTO writes VALUES (?)").run("late"); return { follow_up: true }; }
     catch (error) { late = error; throw error; } finally { finished(); }
   } }] });
@@ -547,10 +561,21 @@ test("declared deadlines cancel the caller wait and fence late SQLite writes", a
     const call = service.invoke(context, definition, { text: "start" });
     const refused = assert.rejects(call, (e: ActionError) => e.code === "actions.timeout");
     await entered; t.mock.timers.tick(40); await refused;
-    assert.equal(signal?.aborted, true);
+    assert.equal(signal?.aborted, false, "the deadline does not stop the work");
     release(); await done;
-    assert.ok(late instanceof ActionError);
-    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM writes").get()!.n, 0);
+    assert.equal(late, undefined);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM writes").get()!.n, 1, "the late result is kept");
+    // A cancel ends the same work and fences its write.
+    const entering = new Promise<void>(resolve => { started = resolve; });
+    let unblock!: () => void; const holding = new Promise<void>(resolve => { unblock = resolve; });
+    release = unblock; const ended = new Promise<void>(resolve => { finished = resolve; });
+    blockedNext = holding;
+    const controller = new AbortController();
+    const cancelled = assert.rejects(service.invoke({ ...context, signal: controller.signal }, definition, { text: "again" }), (e: unknown) => e instanceof Error && e.message === "cancelled by the person");
+    await entering; controller.abort(new Error("cancelled by the person")); await cancelled;
+    unblock(); await ended;
+    assert.ok(late instanceof Error);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM writes").get()!.n, 1, "a cancelled call writes nothing");
   } finally { release(); db.close(); }
 });
 
@@ -803,7 +828,8 @@ test("kernel fix C4 a role is filled when any of a provider's actions of that sh
 // schema, it may be left out by AI and page alike; given, the owner holds it to the current version by its own rule; required by the
 // owner's schema, leaving it out is an input mistake for everyone.
 test("D-29 no caller is made to send a read version: left out it goes through, given and stale the owner refuses it, required by the owner's schema it is an input mistake for all", async () => {
-  const service = new ActionService();
+  // The plugin audience calls as a plugin; this Host's permission service lets it through, so only the version question is asked.
+  const service = new ActionService(undefined, { pluginPermits: permitsInOneSpace });
   let current = 3;
   const saved: string[] = [];
   const save = (field: string, required = false): ActionDefinition => ({ capability_id: `fixture.version.${field}${required ? ".required" : ""}`, version: 1, operation: "command",
@@ -829,6 +855,53 @@ test("D-29 no caller is made to send a read version: left out it goes through, g
   for (const audience of ["agent", "mcp", "user"] as const)
     await assert.rejects(service.invoke(as(audience), required, { value: "缺必填版本" }), { code: "actions.input_invalid" }, audience);
   assert.equal(saved.length, before, "an input mistake writes nothing");
+});
+
+test("113 P 0a PW-7 S-15 a plugin calling as itself is let through only on the Host's `true`: no answer, an answer that throws or anything else refuses, a generated home page is never asked, and a refusal before the effect writes nothing", async () => {
+  const write: ActionDefinition = { capability_id: "other.write", version: 1, operation: "command", action: { title: "写", description: "写一条", kind: "operation",
+    effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["plugin"], permissions: ["other:write"], subject_kinds: [],
+    input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } } };
+  const written: string[] = [];
+  let hold: Promise<void> | undefined, entered: (() => void) | undefined;
+  const serve = (pluginPermits?: () => unknown) => {
+    const service = new ActionService(undefined, pluginPermits ? { pluginPermits: pluginPermits as () => boolean } : {});
+    service.registerProvider({ provider: { provider_id: "other", title: "Other", kind: "plugin", plugin_id: "a2f0c1de-0b7e-4c55-9d1f-3a6b8c2e4f10" }, definitions: [write],
+      handlers: [{ ...write, async handle(caller, input) {
+        entered?.();
+        if (hold) await hold;
+        await caller.beforeEffect();
+        written.push((input as { text: string }).text);
+        return null;
+      } }] });
+    return service;
+  };
+  // The caller holds no permission the action names: its own grants are not what decides another provider's action.
+  const plugin: ActionCallContext = { actor_id: "alice", project_id: "project-one", audience: "plugin", principal: { kind: "plugin", plugin_uuid: "0c4b7a52-3a51-4f0b-9a3e-1d9f1b6b7c11" }, permissions: [] };
+  for (const [label, answer] of [["no permission service", undefined], ["an answer that throws", () => { throw new Error("library unreadable"); }],
+    ["a prompt is not an allow", () => "prompt"], ["false", () => false]] as const) {
+    await assert.rejects(serve(answer).invoke(plugin, write, { text: label }), { code: "actions.plugin_permission" }, label);
+  }
+  assert.deepEqual(written, [], "no refused call ran its effect");
+  assert.equal(await serve(() => true).invoke(plugin, write, { text: "allowed" }), null);
+  assert.deepEqual(written, ["allowed"]);
+  // A generated home page's call is not the plugin calling as itself, whatever principal it names: the Host's `true` does not let it
+  // through, and without the permission the action names it is refused before the provider runs.
+  const homePage: ActionCallContext = { ...plugin, home_page: { kind: "home-page", project_id: "project-one", page_id: "page", version: 1 } };
+  let asked = 0;
+  await assert.rejects(serve(() => { asked += 1; return true; }).invoke(homePage, write, { text: "home page" }), { code: "actions.forbidden" });
+  assert.equal(asked, 0, "the permission service is not asked for a generated home page's call");
+  assert.deepEqual(written, ["allowed"], "the home page's refused call wrote nothing");
+  // Revoked while the call waits: the question is asked again before the effect, and the effect does not happen (C-09).
+  let allowed = true;
+  const reached = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  entered = reached.resolve; hold = release.promise;
+  const pending = serve(() => allowed).invoke(plugin, write, { text: "late" });
+  const refused = assert.rejects(pending, { code: "actions.plugin_permission" });
+  await reached.promise;
+  allowed = false;
+  release.resolve();
+  await refused;
+  assert.deepEqual(written, ["allowed"], "the revoked call wrote nothing");
 });
 
 // Batch 113 W1-f: one capability id and version from two providers is two registrations, and every path reads the same answer through

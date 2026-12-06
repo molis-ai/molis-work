@@ -340,6 +340,38 @@ test("invalid structure, missing required fields and a later batch item roll bac
   }
 });
 
+test("BP goals on= narrowed: plain text such as \"once = 1\" saves, an event handler inside an HTML tag is still refused", () => {
+  const data = fixture();
+  try {
+    const typed = (type_id: string, purpose: string): GoalEventTypeDefinitionInput => ({
+      type_id, version: 1, name: "计数说明", purpose,
+      fields: [{ field_id: "body", name: "正文", purpose: "说明", format: "text", required: true }],
+    });
+    data.module.events.configure({
+      project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", idempotency_key: "plain-on",
+      types: [typed("plain-on", "once = 1，表示只跑一次；the option = 2")],
+    });
+    assert.equal(data.module.events.readConfig(BOARD, GOAL).types.find((type) => type.type_id === "plain-on")?.purpose,
+      "once = 1，表示只跑一次；the option = 2");
+    assert.throws(
+      () => data.module.events.configure({
+        project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", idempotency_key: "img-onerror",
+        types: [typed("img-onerror", "<img src=x onerror=alert(1)>")],
+      }),
+      (error: unknown) => error instanceof ActionError && error.code === "goals.event_config.executable_content",
+    );
+    assert.throws(
+      () => data.module.events.configure({
+        project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", idempotency_key: "svg-slash-onload",
+        types: [typed("svg-slash-onload", "<svg/onload=alert(1)>")],
+      }),
+      (error: unknown) => error instanceof ActionError && error.code === "goals.event_config.executable_content",
+    );
+  } finally {
+    close(data);
+  }
+});
+
 test("retries replay without duplicates, reused keys conflict, and a stale local configuration edit saves", () => {
   const data = fixture();
   try {

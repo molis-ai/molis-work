@@ -1,3 +1,5 @@
+import { pageByKey } from "@molis-ai/molis-work-plugin-sdk";
+import { type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { defineResumeSummaryAction, type ResumeItem, type ResumeSummary } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { GoalEventDirectoryItem } from "./contract/goal-events.js";
 
@@ -25,10 +27,11 @@ const itemOf = (goal: GoalEventDirectoryItem, detail?: string | null): ResumeIte
   ...(detail ? { detail } : {}),
 });
 
-/** The summary over all pages of the project's current Goals. */
+/** The summary over all pages of the project's current Goals; totals and focus cover the complete directory, progress items are paged. */
 export function goalsResumeSummary(
   directory: readonly GoalEventDirectoryItem[],
   readDetail?: (goalId: string) => string | null,
+  page: PageRequest = {}, reader = "local",
 ): ResumeSummary {
   const goals = [...directory];
   const ordered = goals.sort((left, right) => rank(left) - rank(right) || right.updated_at.localeCompare(left.updated_at) || left.goal_id.localeCompare(right.goal_id));
@@ -36,6 +39,7 @@ export function goalsResumeSummary(
   const activeBrief = goals.filter(goal => goal.work_status === "open").sort((left, right) => right.updated_at.localeCompare(left.updated_at))[0] ?? focused;
   const focusDetail = activeBrief && readDetail ? readDetail(activeBrief.goal_id) : null;
   const live = goals.filter(goal => goal.work_status !== "cancelled");
+  const progress = pageByKey(goals, page, 100, goal => goal.goal_id, reader, ["goals.resume"]);
   const done = live.filter(goal => goal.work_status === "completed").length;
   return {
     title: "目标",
@@ -44,7 +48,8 @@ export function goalsResumeSummary(
     progress: {
       total: live.length,
       done,
-      items: goals.map(goal => ({
+      next_cursor: progress.next_cursor,
+      items: progress.items.map(goal => ({
         id: goal.goal_id,
         title: goal.title,
         status: goal.work_status,

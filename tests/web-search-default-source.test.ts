@@ -17,7 +17,7 @@ type Seen = { url: string; method: string; headers: Record<string, string>; body
 
 function searchActions(host: MolisWorkLocalHost) {
   const client = host.homeActionClient();
-  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["web_search:query", "web_search:manage"] };
+  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["web_search:query", "web_search:manage", "connections:use"] };
   return {
     settings: () => client.invoke(person, { capability_id: "connectors.web_search.sources", version: 1 }, {}) as Promise<WebSearchSettingsView>,
     choose: (source_id: string) => client.invoke(person, { capability_id: "connectors.web_search.default.set", version: 1 }, { source_id }) as Promise<WebSearchSettingsView>,
@@ -193,6 +193,13 @@ test("Brave and DeepSeek are asked the way their own APIs say", async () => {
     assert.equal(seen[1]!.method, "POST");
     assert.deepEqual(seen[1]!.body, { query: "molis", count: 2 });
     assert.deepEqual(fromDeepSeek.results, [{ title: "D", url: "https://d.example/", snippet: "deepseek", site: "D site", published: "2026-11-10" }]);
+    // 113-5 ⑥: how many results is the caller's to say; the platform no longer cuts it to 10 (a count above 10 used to be refused).
+    // A service whose own API has a limit is asked at that limit (Brave: 20); one without is asked what was asked.
+    await search.query({ query: "molis", count: 25 }, "user");
+    assert.deepEqual(seen[2]!.body, { query: "molis", count: 25 }, "DeepSeek is asked for all 25");
+    await search.choose(brave);
+    await search.query({ query: "molis", count: 25 }, "user");
+    assert.equal(new URL(seen[3]!.url).searchParams.get("count"), "20", "Brave's API returns at most 20, so it is asked for 20");
   });
 });
 

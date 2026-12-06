@@ -1,10 +1,10 @@
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginUuid, PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { pluginErrors, type PluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { pluginErrors, type PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { partitionRoot, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
-import { applySqliteBaseline, bindDatabaseSpace, ensureStorageSpace, openHomeSqliteFile, pluginLibraryFile } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, assertSqliteLibraryReady, bindDatabaseSpace, ensureStorageSpace, openHomeSqliteFile, pluginLibraryFile } from "@molis-ai/molis-work-storage";
 
 type LibraryConnection = ReturnType<typeof openHomeSqliteFile>;
 
@@ -15,7 +15,7 @@ type LibraryConnection = ReturnType<typeof openHomeSqliteFile>;
 // runs is `partition_plugins` (`partitions.plugins.set@1`); which are installed is the Home's one install table (`plugin-runtime.db`).
 //
 // Since batch 109 it is the only plugin assembly (`partition-plugin-host.ts` builds one for each Home). Its start/stop unit is an instance:
-// a plugin whose Manifest declares `databases.partition` (built-in or a signed package) is one instance per (plugin, partition); every other
+// a plugin whose Manifest declares `databases.partition` (built-in or a package) is one instance per (plugin, partition); every other
 // plugin of a partition, its main-library plugins and the library-less ones (Git, Diff) among them, runs in that partition's one main-library
 // group instance (`PARTITION_MAIN_GROUP`, user 2026-11-28): one platform over the partition's main library, so same-connection transactions
 // (C7) hold among them. A partition's instances work together as one platform's plugins do (the `PartitionPeers` the partition plugin host
@@ -361,59 +361,6 @@ export function discardPartitionLibraries(home: string, pluginUuid: string): voi
   if (failures.length > 0) throw failures[0];
 }
 
-/**
- * The same libraries held out of reach while a reinstall that discards the kept data finishes: `restore()` puts each back (removing whatever the
- * new installation made in its place), `close()` lets them go. Every root is checked before any is moved; a move that fails puts back what moved.
- */
-export function stagePartitionLibraries(home: string, pluginUuid: string): { restore(): void; close(): void } {
-  const staged: { restore(): void; close(): void }[] = [];
-  try {
-    for (const root of checkedPartitionLibraryRoots(home, pluginUuid)) staged.push(stagePartitionLibrary(root, pluginUuid));
-  } catch (error) {
-    for (const part of staged.reverse()) {
-      try { part.restore(); } catch { /* The first failure is the one reported; a retry checks again. */ }
-    }
-    throw error;
-  }
-  return {
-    restore() {
-      const failures: unknown[] = [];
-      for (const part of [...staged].reverse()) {
-        try { part.restore(); } catch (error) { failures.push(error); }
-      }
-      if (failures.length > 0) throw failures[0];
-    },
-    close() {
-      const failures: unknown[] = [];
-      for (const part of staged) {
-        try { part.close(); } catch (error) { failures.push(error); }
-      }
-      if (failures.length > 0) throw failures[0];
-    },
-  };
-}
-
-function stagePartitionLibrary(root: string, pluginUuid: string): { restore(): void; close(): void } {
-  const file = pluginLibraryFile(root, pluginUuid);
-  const present = LIBRARY_FILES.filter(suffix => lstatSync(file + suffix, { throwIfNoEntry: false }));
-  if (present.length === 0) return { restore() { for (const suffix of LIBRARY_FILES) rmSync(file + suffix, { force: true }); }, close() {} };
-  const backup = mkdtempSync(path.join(path.dirname(file), ".discard-"));
-  const held = (suffix: string) => path.join(backup, path.basename(file) + suffix);
-  const moved: string[] = [];
-  const putBack = () => {
-    for (const suffix of LIBRARY_FILES) rmSync(file + suffix, { force: true });
-    for (const suffix of moved) renameSync(held(suffix), file + suffix);
-    rmSync(backup, { recursive: true, force: true });
-  };
-  try {
-    for (const suffix of present) { renameSync(file + suffix, held(suffix)); moved.push(suffix); }
-  } catch (error) {
-    putBack();
-    throw error;
-  }
-  return { restore: putBack, close() { rmSync(backup, { recursive: true, force: true }); } };
-}
-
 /** The real location of a path, through the deepest part of it that exists: a link inside a partition that points elsewhere counts as elsewhere. */
 function resolveExisting(candidate: string): string {
   const absolute = path.resolve(candidate);
@@ -437,7 +384,7 @@ function resolveExisting(candidate: string): string {
  * read-only reader, bound to the Home's storage space. The path is the scope's, checked again after the directory exists, so a link swapped in under
  * the partition root cannot lead the library elsewhere.
  */
-export function openPartitionPluginLibrary(scope: PartitionPluginScope, home: string, declaration: PluginDatabaseDeclaration): { writer: LibraryConnection; reader: LibraryConnection; close(): void } {
+export function openPartitionPluginLibrary(scope: PartitionPluginScope, home: string, declaration: PartitionPluginDatabaseDeclaration): { writer: LibraryConnection; reader: LibraryConnection; close(): void } {
   const file = scope.libraryPath();
   // Checked before the directory is made (a link swapped in must not have it made elsewhere) and again after.
   scope.assertOwnPath(path.dirname(file));
@@ -448,6 +395,15 @@ export function openPartitionPluginLibrary(scope: PartitionPluginScope, home: st
   try {
     applySqliteBaseline(writer, file, declaration);
     bindDatabaseSpace(writer, ensureStorageSpace(home));
+    if (declaration.pinned_rows) {
+      // A fixed version and its owner row share a rollback-journal commit with the project database.
+      writer.exec("PRAGMA synchronous=EXTRA");
+      if (writer.prepare("PRAGMA journal_mode=DELETE").get()?.journal_mode !== "delete") throw new ActionError("actions.service_unavailable", "插件库的回滚日志模式暂不可用");
+      assertSqliteLibraryReady(file);
+    } else {
+      writer.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;");
+    }
+    writer.exec("PRAGMA busy_timeout=1000");
     try {
       chmodSync(file, 0o600);
     } catch { /* Mode is best-effort on this volume. */ }

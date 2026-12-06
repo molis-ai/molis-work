@@ -1,11 +1,11 @@
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
-  OVERVIEW_KINDS, OVERVIEW_TABLE_SQL, PERSON_SETTING_KEY_PATTERN, PERSON_SETTING_KINDS, PERSON_SETTING_LIMITS, PLUGIN_DEPENDENCY_LIMIT, PLUGIN_MARKET_CATEGORIES, PLUGIN_PUSH_LIMITS,
+  OVERVIEW_KINDS, OVERVIEW_TABLE_SQL, PERSON_SETTING_KEY_PATTERN, PERSON_SETTING_KINDS, PLUGIN_MARKET_CATEGORIES,
   PUSH_POINTER_PATTERN,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isRecord } from "./json-value.js";
 import { isPluginUuid } from "./plugin-uuid.js";
-import { DIRECTORY_WORD_LIMITS, staticDirectoryTextRefProblem } from "./ui/directory-words.js";
+import { staticDirectoryTextRefProblem } from "./ui/directory-words.js";
 import { pluginTextOwner, type TextOwner } from "./ui/text-owner.js";
 
 /**
@@ -40,10 +40,13 @@ function overviewProblems(value: unknown, partitionSchema: unknown, mainDatabase
     return ["overview_projection 要求 databases.partition（schema 原样写入平台的 OVERVIEW_TABLE_SQL），或 databases.project（经 services.overview 写平台在主库的表）"];
   }
   if (!isRecord(value)) return ["overview_projection 必须为对象"];
-  const extra = only(value, ["kinds", "title_text", "rolling_window", "refresh"]);
+  const extra = only(value, ["kinds", "title_text", "rolling_window", "event_window_days", "refresh"]);
   if (extra.length) return [`overview_projection 不认这些字段：${extra.join(", ")}（只声明种类，不写列名与 SQL）`];
   if (!Array.isArray(value.kinds) || value.kinds.length === 0) return [`overview_projection.kinds 至少要声明一种：${OVERVIEW_KINDS.join(", ")}`];
   const problems: string[] = [], seen = new Set<string>();
+  if (value.event_window_days !== undefined && (typeof value.event_window_days !== "number" || !Number.isSafeInteger(value.event_window_days) || value.event_window_days < 1)) {
+    problems.push("overview_projection.event_window_days 必须为正整数");
+  }
   if (value.rolling_window !== undefined && (value.rolling_window !== true || partitionSchema === undefined)) {
     problems.push("overview_projection.rolling_window 只接受 true，且须有独立分区库来处理窗口刷新");
   }
@@ -53,7 +56,7 @@ function overviewProblems(value: unknown, partitionSchema: unknown, mainDatabase
     seen.add(String(kind));
   }
   if (value.title_text !== undefined) {
-    const problem = staticDirectoryTextRefProblem("overview_projection.title_text", value.title_text, owner, DIRECTORY_WORD_LIMITS.actionTitle, hasLocales);
+    const problem = staticDirectoryTextRefProblem("overview_projection.title_text", value.title_text, owner, hasLocales);
     if (problem !== null) problems.push(problem);
   }
   return problems;
@@ -73,7 +76,6 @@ const textKey = (value: unknown): boolean => isRecord(value) && Object.keys(valu
 function dependencyProblems(value: unknown, pluginId: string): string[] {
   if (value === undefined) return [];
   if (!Array.isArray(value)) return ["dependencies 必须为数组"];
-  if (value.length > PLUGIN_DEPENDENCY_LIMIT) return [`dependencies 至多 ${PLUGIN_DEPENDENCY_LIMIT} 项`];
   const problems: string[] = [], seen = new Set<string>();
   for (const entry of value) {
     if (!isRecord(entry) || only(entry, ["plugin_uuid", "enable_with", "optional", "reason", "reason_text"]).length || !isPluginUuid(entry.plugin_uuid)) {
@@ -85,7 +87,7 @@ function dependencyProblems(value: unknown, pluginId: string): string[] {
     seen.add(entry.plugin_uuid);
     if (entry.enable_with !== undefined && entry.enable_with !== true) problems.push(`dependencies 里 ${entry.plugin_uuid} 的 enable_with 只能写 true`);
     if (entry.optional !== undefined && entry.optional !== true) problems.push(`dependencies 里 ${entry.plugin_uuid} 的 optional 只能写 true`);
-    if (typeof entry.reason !== "string" || entry.reason.trim().length === 0 || entry.reason.length > 200) problems.push(`dependencies 里 ${entry.plugin_uuid} 要写一句给本人看的 reason（至多 200 字）`);
+    if (typeof entry.reason !== "string" || entry.reason.trim().length === 0) problems.push(`dependencies 里 ${entry.plugin_uuid} 要写一句给本人看的 reason（至多 200 字）`);
     if (entry.reason_text !== undefined && !textKey(entry.reason_text)) problems.push(`dependencies 里 ${entry.plugin_uuid} 的 reason_text 只能写 { key }，key 是这个插件语言文件里的键`);
   }
   return problems;
@@ -94,12 +96,12 @@ function dependencyProblems(value: unknown, pluginId: string): string[] {
 function personSettingProblems(value: unknown): string[] {
   if (value === undefined) return [];
   if (!isRecord(value) || only(value, ["keys"]).length || !Array.isArray(value.keys)) return ["person_settings 只写 keys（数组）"];
-  if (value.keys.length === 0 || value.keys.length > PERSON_SETTING_LIMITS.keys) return [`person_settings.keys 要有 1 到 ${PERSON_SETTING_LIMITS.keys} 项`];
+  if (value.keys.length === 0) return [`person_settings.keys 要有 至少一项`];
   const problems: string[] = [], seen = new Set<string>();
   for (const entry of value.keys) {
     if (!isRecord(entry) || only(entry, ["key", "kind", "portable"]).length || typeof entry.key !== "string" || !PERSON_SETTING_KEY_PATTERN.test(entry.key)
       || !(PERSON_SETTING_KINDS as readonly unknown[]).includes(entry.kind)) {
-      problems.push(`person_settings.keys 的每一项要有 key（小写字母开头，至多 ${PERSON_SETTING_LIMITS.key} 字）与 kind（${PERSON_SETTING_KINDS.join(", ")}），可选 portable`);
+      problems.push(`person_settings.keys 的每一项要有 key（小写字母开头）与 kind（${PERSON_SETTING_KINDS.join(", ")}），可选 portable`);
       continue;
     }
     if (seen.has(entry.key)) problems.push(`person_settings.keys 重复：${entry.key}`);
@@ -115,12 +117,11 @@ function personSettingProblems(value: unknown): string[] {
 function pushProblems(value: unknown, actions: PluginManifest["actions"]): string[] {
   if (value === undefined) return [];
   if (!isRecord(value) || only(value, ["kinds"]).length || !Array.isArray(value.kinds) || value.kinds.length === 0) return ["push 只写 kinds（至少一种）"];
-  if (value.kinds.length > PLUGIN_PUSH_LIMITS.kinds) return [`push.kinds 至多 ${PLUGIN_PUSH_LIMITS.kinds} 种`];
   const own = new Set((actions ?? []).map(action => action.capability_id));
   const problems: string[] = [], seen = new Set<string>();
   for (const entry of value.kinds) {
     if (!isRecord(entry) || only(entry, ["kind", "export_action", "put_action", "revision", "local_refs", "children"]).length || typeof entry.kind !== "string"
-      || !/^[a-z][a-z0-9_]{0,63}$/u.test(entry.kind)) {
+      || !/^[a-z][a-z0-9_]*$/u.test(entry.kind)) {
       problems.push("push.kinds 的每一项要有 kind、export_action、put_action 与 revision，可选 local_refs、children");
       continue;
     }
@@ -132,14 +133,14 @@ function pushProblems(value: unknown, actions: PluginManifest["actions"]): strin
     }
     if (typeof entry.revision !== "string" || !PUSH_POINTER_PATTERN.test(entry.revision)) problems.push(`${at}：revision 必填，写版本号所在字段（如 /revision）`);
     if (entry.local_refs !== undefined) {
-      if (!Array.isArray(entry.local_refs) || entry.local_refs.length > PLUGIN_PUSH_LIMITS.local_refs
+      if (!Array.isArray(entry.local_refs)
         || entry.local_refs.some(ref => !isRecord(ref) || only(ref, ["path", "on_push"]).length || typeof ref.path !== "string" || !PUSH_POINTER_PATTERN.test(ref.path)
           || (ref.on_push !== "strip" && ref.on_push !== "remap"))) {
         problems.push(`${at}：local_refs 每项写 path（如 /folder_id）与 on_push（strip 或 remap）`);
       }
     }
-    if (entry.children !== undefined && (!Array.isArray(entry.children) || entry.children.length > PLUGIN_PUSH_LIMITS.children
-      || entry.children.some(child => typeof child !== "string" || !/^[a-z][a-z0-9_]{0,63}$/u.test(child)) || new Set(entry.children).size !== entry.children.length)) {
+    if (entry.children !== undefined && (!Array.isArray(entry.children)
+      || entry.children.some(child => typeof child !== "string" || !/^[a-z][a-z0-9_]*$/u.test(child)) || new Set(entry.children).size !== entry.children.length)) {
       problems.push(`${at}：children 写不重复的子记录种类名`);
     }
   }

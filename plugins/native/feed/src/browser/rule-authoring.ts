@@ -58,7 +58,8 @@ export function feedRules(page: FeedPage) {
   };
   const hydrate = (force = false) => all("[data-feed-out-rules]").forEach(section => {
     const composer = q("[data-feed-rule-composer]", section); if (!composer || section.closest("[hidden]")) return;
-    const saved = state(section); mode(section, saved.mode || "keyword");
+    // A mode this page does not offer (a draft kept from the personal space, where the judging ones are) opens as keyword.
+    const saved = state(section); mode(section, saved.mode && q('[data-feed-rule-mode="' + saved.mode + '"]', section) ? saved.mode : "keyword");
     if (!composer.dataset.hydrated) { for (const [attr, text] of Object.entries(saved.fields || {})) { const field = q<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("[" + attr + "]", section); if (field) field.value = text; } composer.dataset.hydrated = "true"; }
     if (force || !section.dataset.catalogState) void catalog(section);
   });

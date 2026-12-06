@@ -527,7 +527,7 @@ pub fn is_shelf_surface() -> bool {
     shelf_panel().is_some()
 }
 
-fn shelf_panel() -> Option<PanelBox> {
+pub(crate) fn shelf_panel() -> Option<PanelBox> {
     SHELF_PANEL.lock().ok().and_then(|shown| *shown)
 }
 

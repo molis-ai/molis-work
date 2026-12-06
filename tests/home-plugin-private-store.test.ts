@@ -30,8 +30,8 @@ async function rejectedStore(version: 1 | 2) {
   try {
     db.exec(homeStores().stores.find(store => store.path === "plugin-runtime")!.library!.baseline.schema);
     db.prepare("INSERT INTO plugin_runtime_installs (install_id, record_json) VALUES (?,?)").run("original-install", JSON.stringify({ plugin_id: "5bca2afd-da80-4ccf-b6e9-fa3414079f23", install_id: "original-install",
-      installation_generation: "original-generation", grants: ["storage:private", "retained:read"], state: "installed", version: "1.0.0", publisher_trust: "unsigned" }));
-    db.prepare("INSERT INTO plugin_runtime_release_artifacts VALUES (?,?,?,?,?)").run("5bca2afd-da80-4ccf-b6e9-fa3414079f23", "original-publisher", "1.0.0", "original-digest", "{\"module_source\":\"original release\"}");
+      installation_generation: "original-generation", grants: ["storage:private", "retained:read"], state: "installed", version: "1.0.0" }));
+    db.prepare("INSERT INTO plugin_runtime_release_artifacts VALUES (?,?,?)").run("5bca2afd-da80-4ccf-b6e9-fa3414079f23", "original-digest", "{\"module_source\":\"original release\"}");
     if (version === 1) db.exec("DROP TABLE plugin_private_values");
     db.exec(`PRAGMA user_version = ${version}`);
   } finally { db.close(); }
@@ -46,7 +46,7 @@ for (const version of [2, 1] as const) {
       actionAvailability: projectActionAvailability((options, operation) => withCatalog(options, operation), home) });
     const withCatalog = host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
     const first = host.homePlugins!.ready();
-    const refusal = version === 2 ? { code: "storage.store_too_new" } : { code: "actions.execution_failed" };
+    const refusal = version === 2 ? { code: "storage.schema_version_mismatch" } : { code: "actions.execution_failed" };
     await assert.rejects(first, refusal);
     assert.equal(host.homePlugins!.ready(), first, "ordinary preparation keeps the failure and never retries");
     const one = await project("A broken Home has a recovery page");

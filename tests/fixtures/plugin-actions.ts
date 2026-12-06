@@ -13,13 +13,27 @@ import { characterRoleActions, type CharacterRoleResolution } from "@molis-ai/mo
  * the Host's call log (`logs/action-calls.jsonl`) does; only the call that makes the Kernel is heard.
  */
 const services = new WeakMap<object, Map<string, ActionService>>();
-export function pluginActions(owner: object, project_id: string, settled?: CallSettled) {
+/**
+ * The Kernel stands in for the Host's permission service as it answers inside one space (113 P 0a PW-6): a plugin's call to another
+ * provider passes unless the test has the person deny that action with `denyToPlugins` (PW-4).
+ */
+const denials = new WeakMap<ActionService, Set<string>>();
+/** `permits` narrows the port further (it can only refuse more): a test's stand-in for what the Host's permission service answers. */
+export function pluginActions(owner: object, project_id: string, settled?: CallSettled, permits?: (caller: ActionCallContext, definition: ActionDefinition) => boolean) {
   let projects = services.get(owner);
   if (!projects) { projects = new Map(); services.set(owner, projects); }
   let service = projects.get(project_id);
-  if (!service) { service = new ActionService(undefined, settled ? { settled } : {}); projects.set(project_id, service); }
+  if (!service) {
+    const denied = new Set<string>();
+    service = new ActionService(undefined, { pluginPermits: (caller, definition) => !denied.has(definition.capability_id) && (permits?.(caller, definition) ?? true), ...settled ? { settled } : {} });
+    denials.set(service, denied);
+    projects.set(project_id, service);
+  }
   return { registry: service, client: service, scenes: service, project_id };
 }
+
+/** The person denies plugins this action in the fixture's space (113 P 0a PW-4): the next plugin call to it is refused before it runs. */
+export function denyToPlugins(actions: ReturnType<typeof pluginActions>, capability_id: string): void { denials.get(actions.registry)?.add(capability_id); }
 
 /**
  * The project's knowledge as `knowledge.read` answers it, for a plugin test without the knowledge service (whose reads, refusals
@@ -178,10 +192,10 @@ export function fakeProjectSettings(actions: ReturnType<typeof pluginActions>, a
 }
 const settingsServed = new WeakSet<object>();
 type FolderRow = Pick<ProjectWorkspaceRef, "workspace_id" | "canonical_path"> & Partial<ProjectDirectory>;
-const directory = (folder: FolderRow): ProjectDirectory => ({ realpath_verified: true, display_name: folder.workspace_id, roles: ["input"], state: "ok", ...folder });
-/** A project's folders as `projects.directories.get@1` answers them: the first is the output, the others inputs, unless a row names its roles. */
+const directory = (folder: FolderRow): ProjectDirectory => ({ realpath_verified: true, display_name: folder.workspace_id, access: "read", default: false, state: "ok", ...folder });
+/** A project's folders as `projects.directories.get@1` answers them: the first is the default directory, the others read-only, unless a row says. */
 export function projectDirectories(project_id: string, rows: readonly FolderRow[]): ProjectDirectories {
-  return { project_id, directories: rows.map((row, i) => directory({ roles: [i === 0 ? "output" : "input"], ...row })), source_links: [], instructions: { off: false, trusted: false }, revision: "directories-1" };
+  return { project_id, directories: rows.map((row, i) => directory({ access: i === 0 ? "read_write" : "read", default: i === 0, ...row })), source_links: [], instructions: { off: false, trusted: false }, revision: "directories-1" };
 }
 
 /*

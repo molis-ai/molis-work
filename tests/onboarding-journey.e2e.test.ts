@@ -16,6 +16,11 @@ import { startContextJourney, waitContextJourney } from "@molis-ai/molis-work-ap
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { assertLayoutClean } from "./fixtures/layout-audit.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
+import { NATIVE_WINDOW_MARK } from "./fixtures/native-window.js";
+
+/** The layout sweep treats windows from 760px up as the desktop app's window (what `desktop=1` used to say); the mark cannot be removed from a session, so it is applied per page by width. */
+const markWideWindowNative = (command: (method: string, params?: Record<string, unknown>, sessionId?: string) => Promise<unknown>, sessionId: string) =>
+  command("Page.addScriptToEvaluateOnNewDocument", { source: `if (innerWidth >= 760) {${NATIVE_WINDOW_MARK}}` }, sessionId);
 
 // The way in for a new person and for a new project, in a real browser (specs/archive/project-arrival-flow): the opening, the
 // two Welcome questions, and the journey from existing materials to a named project. The first test follows a person
@@ -330,7 +335,7 @@ test("ONB-MODEL-01 connecting a text model is its own journey step and returns t
   await go("/onboarding");
   await waitFor("!!document.querySelector('.arrival')");
   await evaluate("localStorage.setItem('molis-work:onboarding-intro','done')");
-  await go(`/onboarding?desktop=1&journey=${id}`);
+  await go(`/onboarding?journey=${id}`);
   await waitFor(`${obView("model")} && location.pathname === '/onboarding' && location.search.includes(${JSON.stringify(id)}) && !!document.querySelector('[data-ob-template=deepseek]')`, 20_000);
   const step = await evaluate<{ settings: boolean; files: boolean; title: string; back: string; choices: string }>(`(() => ({
     settings: !!document.querySelector('.settings-navigation, .project-preferences-chrome, [data-model-settings]'),
@@ -371,7 +376,7 @@ test("ONB-FIX-01 connected provider and model text stays literal in the real jou
   await journey.evaluate("localStorage.setItem('molis-work:onboarding-intro','done')");
   for (const [width, scheme] of [[1440, "light"], [390, "dark"]] as const) {
     await journey.view(width, width === 390 ? 844 : 900, scheme);
-    await journey.go(`/onboarding?desktop=1&journey=${id}`);
+    await journey.go(`/onboarding?journey=${id}`);
     await journey.waitFor(`${obView("model")} && !!document.querySelector('.ob-stage-head span') && !!document.querySelector('[data-ob-template=deepseek]')`, 20_000);
     const configuration = await journey.evaluate<{ model: string }>("(async () => (await fetch('/api/onboarding/context')).json())()");
     assert.ok(configuration.model.includes(provider)); assert.ok(configuration.model.includes(model));
@@ -631,13 +636,14 @@ async function seededScreens(journey: NonNullable<Awaited<ReturnType<typeof open
 test("every screen of the journey lays out cleanly at every width, in light and dark — including a long name, long files and drafts", { timeout: 600_000 }, async t => {
   const journey = await openJourneyBrowser(t, true);
   if (!journey) return;
-  const { view, go, evaluate, waitFor, click } = journey;
+  const { view, go, evaluate, waitFor, click, command, sessionId } = journey;
+  await markWideWindowNative(command, sessionId);
   const states = await seededScreens(journey);
   for (const scheme of ["light", "dark"] as const) {
     for (const { name, width, height } of SCREENS) {
       await view(width, height ?? 900, scheme);
       for (const [state, path, ready] of states) {
-        await go(path + (width >= 760 ? "&desktop=1" : ""));
+        await go(path);
         await waitFor(ready, 10_000);
         if (state === "scope, long names") {
           await click("[data-action=model-back]");
@@ -668,13 +674,14 @@ test("in English every screen of the journey lays out cleanly too: longer words,
   const journey = await openJourneyBrowser(t, true);
   if (!journey) return;
   const { view, go, evaluate, waitFor, click, command, sessionId, origin } = journey;
+  await markWideWindowNative(command, sessionId);
   await command("Network.enable", {}, sessionId);
   await command("Network.setCookie", { name: "molis_work_locale", value: "en", url: origin }, sessionId);
   const states = await seededScreens(journey, "en");
   for (const { name, width, height } of SCREENS.filter(screen => ["1440", "768", "390 phone", "320 phone"].includes(screen.name))) {
     await view(width, height ?? 900, "light");
     for (const [state, path, ready] of states) {
-      await go(path + (width >= 760 ? "&desktop=1" : ""));
+      await go(path);
       await waitFor(ready, 10_000);
       if (state === "scope, long names") {
         await click("[data-action=model-back]");

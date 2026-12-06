@@ -1,3 +1,4 @@
+import { enclosingPluginsOf } from "./enclosing-plugins.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { ActionError, defineErrorCodes, type ActionCallContext, type ActionLocale } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginJobControl, PluginJobDeclaration, PluginKeptJob } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -25,8 +26,8 @@ export interface ActivationJobGate extends PluginInstance {
   readonly declarations: readonly PluginJobDeclaration[];
   assertActive(): void;
   requireGrant(permission: string): void;
-  /** Reads the installation's record again: the same installation and generation as at activation, not stopped, granting these. */
-  assertInstallationCurrent(permissions: readonly string[]): void;
+  /** Reads the installation's record again: the same installation and generation as at activation, not stopped (its permissions are `requireGrant`'s). */
+  assertInstallationCurrent(): void;
   /** Runs a job as an operation of its own (the Host gives it a call id of its own). */
   operation?<T>(run: (locale?: ActionLocale) => Promise<T>): Promise<T>;
 }
@@ -55,17 +56,18 @@ export function createActivationJobs(gate: ActivationJobGate) {
       try { job.check(); } catch (error) { controller.abort(error); }
     }
   };
-  const origin = (): { project: string | null; begun?: number; called: boolean } => {
+  const origin = (): { project: string | null; begun?: number; called: boolean; enclosing: ReturnType<typeof enclosingPluginsOf> } => {
     const scope = currentPluginInvocation();
     if (!scope) {
       if (!window.getStore()?.open) throw backgroundErrors.background_job_origin("后台作业只能在本插件的命令、激活的 start() 或另一个后台作业里登记");
-      return { project: gate.project_id ?? null, called: false };
+      return { project: gate.project_id ?? null, called: false, enclosing: {} };
     }
     if (!inPluginInstance(scope, gate)) throw backgroundErrors.background_job_origin("这次调用属于另一个插件实例，不能为本插件登记后台作业");
     if ("job" in scope) {
       // A job stopped since (cancelled, its project closed or deleted) keeps no successor: its own checks answer first.
       assertCapturedPluginActionCurrent(scope, gate);
-      return { project: scope.caller.project_id, begun: scope.begun, called: !!scope.permission_checks && keptByCall.get(scope.permission_checks) === true };
+      return { project: scope.caller.project_id, begun: scope.begun, called: !!scope.permission_checks && keptByCall.get(scope.permission_checks) === true,
+        enclosing: enclosingPluginsOf(scope.caller, gate.plugin_uuid) };
     }
     if (!("definition" in scope) || scope.definition.operation !== "command" || pluginInvocationReadOnly(scope)) {
       throw backgroundErrors.background_job_origin("后台作业只能由本插件的命令登记");
@@ -73,14 +75,16 @@ export function createActivationJobs(gate: ActivationJobGate) {
     if (!pluginActionChecked(scope)) throw backgroundErrors.background_job_unchecked("这次调用还没有通过最后一次授权检查，不能登记后台作业");
     // Having passed once is not enough: a call cancelled or revoked since its check keeps nothing.
     assertCapturedPluginActionCurrent(scope, gate);
-    return { project: scope.caller.project_id, begun: scope.begun, called: true };
+    // The plugins the call that keeps it passes through (another plugin that called this command, and those it came through) stay with the
+    // job: what it reaches later is asked of them too, as it would have been in that call (C-11, 统筹 12-05 security review).
+    return { project: scope.caller.project_id, begun: scope.begun, called: true, enclosing: enclosingPluginsOf(scope.caller, gate.plugin_uuid) };
   };
   const keep = (job: string, work: (control: PluginJobControl) => Promise<void>): PluginKeptJob => {
     if (closed) throw new ActionError("actions.plugin_unavailable", "插件后台执行已关闭");
     gate.assertActive();
     const declaration = gate.declarations.find(item => item.job_id === job);
     if (!declaration) throw backgroundErrors.background_undeclared(`后台作业 ${job} 没有在 Manifest 的 background.jobs 里声明`);
-    const { project, begun, called } = origin();
+    const { project, begun, called, enclosing } = origin();
     const stop = project === null ? undefined : stoppedUpTo.get(project);
     if (stop && begun !== undefined && begun <= stop.begun) throw new ActionError("actions.cancelled", stop.reason);
     const controller = new AbortController();
@@ -93,9 +97,9 @@ export function createActivationJobs(gate: ActivationJobGate) {
       gate.assertActive();
       assertPluginPermissionChecks(permission_checks);
       for (const permission of declaration.permissions) gate.requireGrant(permission);
-      gate.assertInstallationCurrent(declaration.permissions);
+      gate.assertInstallationCurrent();
     }));
-    const caller: ActionCallContext = Object.freeze({ actor_id: gate.actor_id, project_id: project, audience: "plugin", principal: Object.freeze({ kind: "plugin" as const, plugin_uuid: gate.plugin_uuid }), plugin_install_id: gate.install_id,
+    const caller: ActionCallContext = Object.freeze({ actor_id: gate.actor_id, project_id: project, audience: "plugin", principal: Object.freeze({ kind: "plugin" as const, plugin_uuid: gate.plugin_uuid }), ...enclosing, plugin_install_id: gate.install_id,
       permissions: Object.freeze([...declaration.permissions]), signal: controller.signal, assert_authority_current: () => check() });
     const control: PluginJobControl = Object.freeze({ job, signal: controller.signal, beforeEffect: async () => check(), assert_authority_current: () => check(),
       ...(project ? { project_id: project } : {}) });

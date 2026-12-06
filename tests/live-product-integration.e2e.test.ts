@@ -27,6 +27,6 @@ test('Live public RSS uses production fetch, deduplicates, and opens retained co
   assert.ok(item.read_at);assert.ok(item.body.length>0);
   await b.navigate(()=>b.click(`[data-feed-detail="${itemId}"] [data-feed-action=inbox]`));
   const inbox=await (await fetch(`${b.origin}/projects/${b.projectId}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries`)).json();
-  assert.ok(JSON.stringify(inbox.entries).includes(item.item_id), 'Inbox retains the actual Feed reference');
+  assert.ok(JSON.stringify(inbox.items).includes(item.item_id), 'Inbox retains the actual Feed reference');
   t.diagnostic(JSON.stringify({firstCreated:first.created,secondCreated:second.created,retainedBodyCharacters:item.body.length,inbox:true}));
 });

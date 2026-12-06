@@ -306,7 +306,7 @@ const BROWSER_CODE = /^(.*[\\/])src[\\/]browser[\\/]/u;
 const STAYS_BARE: readonly RegExp[] = [
   /^`(?:Feed|Inbox|Schedule) route \$\{[^`]*没有 Host binding`/u, /^`(?:Unknown )?(?:Feed|Inbox|Schedule) UI surface[ :]/u,
   /^"定时执行尚未登记本次持久记录"/u, /^"本次执行结果未知，不能自动重跑"/u, /^"定时操作已暂停、取消或改变"/u, /^"定时操作的安装身份已改变"/u, /^"本次定时执行已被处理"/u,
-  /^"提醒的原安装身份已不可用，记录已保留/u, /^"定时任务已暂停或改变，本轮结果未保存"/u, /^"定时操作的安装执行入口已改变"/u,
+  /^"提醒的原安装身份已不可用，记录已保留/u, /^"定时任务已暂停，本轮结果未保存"/u, /^"定时操作的安装执行入口已改变"/u,
   /^"(?:还没有配置到点执行的 Agent|闹钟叫醒没有项目现场|提醒没有项目现场|定时操作没有项目现场)"/u,
   /^"(?:还没有可用的 Agent Runtime：|这个项目还没有绑定工作区，|Schedule 没有声明可运行的 Agent|到点执行不能停下来等人确认|Agent 没有写出正文|到点执行超时)/u, /^(?:view\.stop_reason|`这一轮以 )/u,
   /^"Installed caller (?:replaced|stopped)"/u, /^"仓库配置无效"/u, /^`发布包缺少 /u, /^"来源已暂停"\)/u, /^"feed response exceeds local ingest limit"/u,
@@ -359,7 +359,7 @@ const pluginContext = (overrides: Partial<ActionExecutionContext> = {}): ActionE
   userContext({ actor_id: `plugin:${SCHEDULE_PLUGIN}`, audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, plugin_install_id: "install-1", ...overrides });
 const notUsed = (): never => { throw new Error("this port is not used by the test"); };
 const schedulePorts = (overrides: Partial<schedulePlugin.ScheduleActionPorts>): schedulePlugin.ScheduleActionPorts => ({
-  listJobs: notUsed, setEnabled: notUsed, recoverReminder: notUsed, listTasks: notUsed, pageTasks: notUsed, getTask: notUsed, createTask: notUsed, updateTask: notUsed, archiveTask: notUsed, setTaskEnabled: notUsed, openTask: notUsed,
+  listJobs: notUsed, setEnabled: notUsed, recoverReminder: notUsed, listTasks: notUsed, pageTasks: notUsed, getTask: notUsed, createTask: notUsed, updateTask: notUsed, archiveTask: notUsed, restoreTask: notUsed, setTaskEnabled: notUsed, openTask: notUsed,
   ...overrides,
 });
 const bindingOf = (handlers: readonly ActionHandlerBinding[], definition: { capability_id: string; version: number }): ActionHandlerBinding => {

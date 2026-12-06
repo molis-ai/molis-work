@@ -414,6 +414,18 @@ test("out-rule CRUD rejects an empty match and can disable a rule", () => {
     );
     data.feed.outRules.delete(DEMO_PROJECT_ID, rule.rule_id);
     assert.equal(data.feed.outRules.list(DEMO_PROJECT_ID).length, 0);
+    const rules = data.feed.outRules;
+    for (const id of ["rule-z", "rule-a", "rule-m"]) {
+      const prepared = rules.prepareCreate(DEMO_PROJECT_ID, { name: id, match: { contains: "launch" } });
+      rules.saveCreate({ ...prepared, rule_id: id, created_at: "2026-11-01T00:00:00Z" });
+    }
+    const first = rules.page(DEMO_PROJECT_ID, { page_size: 1 });
+    assert.deepEqual(first.items.map(row => row.rule_id), ["rule-a"]);
+    assert.ok(first.next_cursor);
+    rules.delete(DEMO_PROJECT_ID, "rule-a");
+    const rest = rules.page(DEMO_PROJECT_ID, { cursor: first.next_cursor, page_size: 2 });
+    assert.deepEqual(rest.items.map(row => row.rule_id), ["rule-m", "rule-z"]);
+    assert.equal(rest.next_cursor, null);
   } finally {
     close(data);
   }
@@ -471,7 +483,10 @@ test("Feed out-rule HTTP CRUD is owned by Feed plugin routes", async (t) => {
     body: JSON.stringify({ kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id }) });
   assert.equal(registered.status, 201, await registered.clone().text());
   const page = await (await webFetch(`${origin}${prefix}/`)).text();
-  assert.match(page, /data-feed-rule-instructions/);
+  // A rule by description is one of the person's judgment rules, written only in the personal space (统筹 12-05 ruling 2, #2657, not the
+  // user's words): a project's Feed offers no such field and points there instead. Was: the field was offered in every project.
+  assert.doesNotMatch(page, /data-feed-rule-instructions/);
+  assert.match(page, /data-feed-rule-elsewhere/);
   assert.match(page, /data-feed-out-rule-function-key/);
   const directory = await (await webFetch(`${origin}${prefix}${FEED_API}/out-rules/judgments`)).json() as { choices: { reference: { capability_id: string } }[] };
   assert.ok(directory.choices.some(choice => choice.reference.capability_id === "functions.rule.system_admit_inbox"));

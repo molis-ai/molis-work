@@ -168,22 +168,25 @@ test("W5-01-WORKFLOWS-03 from the page, a station and a step are reached as the 
   assert.equal(s.reached[0]!.title, "导出失败");
 });
 
-test("W5-01-WORKFLOWS-04 an MCP client that holds continue and the Feed station but not the step is refused, the step never runs and no attempt is left; granted, it runs as workflow", async t => {
+test("W5-01-WORKFLOWS-04 an MCP client that holds continue and the Feed station but whose step the person turned off is refused, the step never runs and no attempt is left; turned back on, it runs as workflow", async t => {
   const s = await setup(t);
   const id = await s.run(NOTE);
   const feed = await s.feedContent();
   assert.ok(feed.length >= 2, "the Feed station has list and read actions to grant");
   await s.grant("client-wf", s.projectId, [ref(workflowsActions.continue), ref(workflowsActions.instance), ...feed]);
   const mcp = await s.mcp("client-wf", s.projectId);
+  // With the client on in the space, an ordinary write passes on the space's default (batch 113 P3a); the person turned this one step off,
+  // an explicit refusal of that action alone.
+  const [noteView] = (await s.inspect("client-wf", s.projectId)).filter(view => view.capability_id === NOTE.capability_id);
+  await s.revoke("client-wf", s.projectId, [noteView!]);
 
-  // The client holds the permission the step needs (it is the one `continue` needs), so only the grant table separates them.
+  // The client holds the permission the step needs (it is the one `continue` needs), so only the person's refusal separates them.
   await assert.rejects(mcp.client.invoke(mcp.caller, ref(workflowsActions.continue), { id }), { code: "workflows.unavailable" });
   assert.deepEqual(s.reached, [], "the step never ran");
   assert.equal(attempted(await s.instance(id)), undefined, "and the run holds no attempt for a retry to be told about");
   assert.equal(s.log(NOTE.capability_id).length, 0, "no call to the step reached the log");
 
-  // The same client with the step granted: it runs, as workflow, still the client's own identity.
-  const [noteView] = (await s.inspect("client-wf", s.projectId)).filter(view => view.capability_id === NOTE.capability_id);
+  // The same client with the step turned back on: it runs, as workflow, still the client's own identity.
   await s.grant("client-wf", s.projectId, [noteView!]);
   const done = await mcp.client.invoke(mcp.caller, ref(workflowsActions.continue), { id }) as { instance: WorkflowInstance };
   assert.equal(done.instance.status, "done");
@@ -277,7 +280,7 @@ test("S-irreversible-callers characters.state tombstoned is refused to a workflo
   await assert.rejects(s.client.invoke(workflow, charactersActions.state, tombstone), { code: "actions.unavailable", message: STOPS_AT_DELETE });
   assert.deepEqual(await readRole(), before);
 
-  // An MCP client: the state change needs no permission, yet it is no longer open without the person's grant (mcp-action-grants openByDefault).
+  // An MCP client: the state change needs no permission, yet it is no longer open without the person's grant (mcp-client-calls openByDefault).
   const mcp = await s.mcp("client-roles", s.projectId);
   await assert.rejects(mcp.client.invoke(mcp.caller, ref(charactersActions.state), tombstone), { code: "mcp.action_revoked" });
   assert.deepEqual(await readRole(), before);

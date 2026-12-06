@@ -7,7 +7,7 @@
  * closes; a dialog opened meanwhile closes the column. A part of the work bar's bundle.
  */
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ACCEPTANCE_READ_MAX, type AcceptanceReadResult, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
+import type { AcceptanceReadResult, AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { renderAcceptanceOverview, renderRequirementColumn, type RequirementColumnUi } from "../work-acceptance-parts.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -24,12 +24,9 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
   let queued = new Map<string, { target: AcceptanceTarget; reply: Promise<AcceptanceView>; done(view: AcceptanceView): void; failed(error: unknown): void }>();
   const flush = () => {
     const batch = [...queued.values()]; queued = new Map();
-    for (let at = 0; at < batch.length; at += ACCEPTANCE_READ_MAX) {
-      const part = batch.slice(at, at + ACCEPTANCE_READ_MAX);
-      (request(route("/api/acceptance/read"), { body: { subjects: part.map(one => one.target) } }) as Promise<AcceptanceReadResult>).then(
-        ({ views }) => part.forEach((one, index) => { known.set(keyOf(one.target), { target: one.target, view: views[index]! }); one.done(views[index]!); }),
-        error => part.forEach(one => one.failed(error)));
-    }
+    (request(route("/api/acceptance/read"), { body: { subjects: batch.map(one => one.target) } }) as Promise<AcceptanceReadResult>).then(
+      ({ views }) => batch.forEach((one, index) => { known.set(keyOf(one.target), { target: one.target, view: views[index]! }); one.done(views[index]!); }),
+      error => batch.forEach(one => one.failed(error)));
   };
   const read = (target: AcceptanceTarget): Promise<AcceptanceView> => {
     const key = keyOf(target), waiting = queued.get(key);

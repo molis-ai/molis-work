@@ -11,10 +11,8 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import {
   ActionError,
   bindActionHandler,
-  bindSearchEntriesHandler,
   defineSearchEntriesAction,
   defineSubjectContextAction,
-  searchEntriesPage,
   subjectContext,
   type ActionAudience,
   type ActionAvailability,
@@ -22,7 +20,7 @@ import {
   type SearchEntry,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SEARCH_PROVIDER_ID, searchActions } from "@molis-ai/molis-work-contracts/services/search";
-import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
+import { searchEntriesPage, bindSearchEntriesHandler, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { acquireStorageOwner, homeSqlitePath, openTextSearchIndex } from "@molis-ai/molis-work-storage";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
@@ -30,6 +28,7 @@ import { SearchService } from "@molis-ai/molis-work-service-search";
 import { TODO_ACTION_PERMISSIONS, createTodoActionHandlers, todoActions, todoManifest, ownTodoStores } from "@molis-ai/molis-work-plugin-todo";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { serveTestHost, type TestHostServer } from "./fixtures/test-home.js";
+import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
 
 /** `refuse`: the object is still listed, but its reader will not hand it over now (a locked document, a version kept only as a file reference). */
 type Note = { id: string; title: string; body: string; version: number; secret?: boolean; refuse?: { code: string; text: string } | Error };
@@ -102,7 +101,8 @@ const owner = (project_id: string | null): ActionCallContext => ({ actor_id: "we
 
 async function fixture(t: import("node:test").TestContext, options: { clock?: () => number; personalSpace?: string; onError?: (error: unknown, where: string) => void } = {}) {
   const home = await mkdtemp(join(tmpdir(), "system-search-"));
-  const actions = new ActionService();
+  // The kernel's dispatch alone: an enabled plugin in its own space reaches another provider's action by default (113 P 0a, PW-6).
+  const actions = new ActionService(undefined, { pluginPermits: permitsInOneSpace });
   let now = 1_000_000;
   let index = openTextSearchIndex({ homeDirectory: home });
   const make = () => new SearchService({ index, clock: options.clock ?? (() => now), budgetMs: 5_000, refreshDelayMs: 5,
@@ -129,6 +129,21 @@ async function fixture(t: import("node:test").TestContext, options: { clock?: ()
 const ask = (f: { actions: ActionService; search: SearchService }, caller: ActionCallContext, query: string, extra: Record<string, unknown> = {}) =>
   f.search.query({ client: f.actions, caller }, { query, ...extra });
 const ids = (response: { hits: Array<{ subject: { id: string } }> }) => response.hits.map(hit => hit.subject.id).sort();
+
+test("SLIM-20-L1d exact search returns every matching document and matches past the former body cutoff", async t => {
+  const f = await fixture(t);
+  const notes = Array.from({ length: 407 }, (_, index) => ({
+    id: `n${index}`, title: "inventory", version: 1, body: index === 406 ? "stock ".repeat(6000) + "amberquartz" : "stock",
+  }));
+  register(f.actions, source(notes), { provider_id: "inventory", project_id: "a" });
+  const page = await ask(f, owner("a"), "inventory", { limit: 400 });
+  assert.equal(page.hits.length, 400);
+  assert.ok(page.next_cursor);
+  const rest = await ask(f, owner("a"), "inventory", { limit: 400, cursor: page.next_cursor });
+  assert.equal(rest.next_cursor, null);
+  assert.deepEqual([...ids(page), ...ids(rest)].sort(), notes.map(row => row.id).sort());
+  assert.deepEqual(ids(await ask(f, owner("a"), "amberquartz")), ["n406"]);
+});
 
 test("X1-08 search relists an unversioned source and a source without refresh participation on every open", async t => {
   for (const versioned of [true, false]) {
@@ -190,7 +205,7 @@ test("QEA-11 opening personal-space results preserves the original caller's canc
 /** Every document the index holds for one project, with its text: the catalog's pages, each entry read back whole by its key. */
 function indexedDocuments(index: ReturnType<typeof openTextSearchIndex>, project: string) {
   const rows: NonNullable<ReturnType<typeof index.document>>[] = [];
-  for (let cursor: string | null = "0"; cursor !== null;) {
+  for (let cursor: string | null | undefined; cursor !== null;) {
     const page = index.catalog(project, cursor);
     for (const entry of page.entries) { const row = index.document(entry.source_key, entry.kind, entry.object_id); if (row) rows.push(row); }
     cursor = page.next_cursor;
@@ -235,9 +250,9 @@ test("search source protocol rejects declarations that do not honor the canonica
   assert.deepEqual(inspectActionDeclarations([localOnly], undefined), []);
   const agentOnly = { ...entries, action: { ...entries.action, audiences: ["agent", "mcp"] } };
   assert.match(inspectActionDeclarations([agentOnly], undefined).join(), /搜索来源协议/);
-  const page = searchEntriesPage([3, 1, 2].map(n => ({ subject: { kind: "note", id: `n${n}` }, revision: "1", title: "", summary: "", updated_at: null, content: "summary" as const, open: null })), { cursor: null, limit: 2 });
+  const page = searchEntriesPage([3, 1, 2].map(n => ({ subject: { kind: "note", id: `n${n}` }, revision: "1", title: "", summary: "", updated_at: null, content: "summary" as const, open: null })), { cursor: null, limit: 2 }, "fixture");
   assert.deepEqual(page.entries.map(entry => entry.subject.id), ["n1", "n2"]);
-  const rest = searchEntriesPage([3, 1, 2].map(n => ({ subject: { kind: "note", id: `n${n}` }, revision: "1", title: "", summary: "", updated_at: null, content: "summary" as const, open: null })), { cursor: page.next_cursor, limit: 2 });
+  const rest = searchEntriesPage([3, 1, 2].map(n => ({ subject: { kind: "note", id: `n${n}` }, revision: "1", title: "", summary: "", updated_at: null, content: "summary" as const, open: null })), { cursor: page.next_cursor, limit: 2 }, "fixture");
   assert.deepEqual(rest.entries.map(entry => entry.subject.id), ["n3"]);
   assert.equal(rest.next_cursor, null);
   assert.equal(rest.collection_revision, page.collection_revision);
@@ -316,7 +331,27 @@ test("project, personal and grant scopes: nothing leaks to a caller who cannot r
   const hit = (await ask(f, owner("a"), "甲方")).hits[0]!;
   assert.equal((await f.search.open({ client: f.actions, caller: withReader }, { hit_id: hit.hit_id })).state, "ok");
   assert.equal((await f.search.open({ client: f.actions, caller: client }, { hit_id: hit.hit_id })).state, "unavailable");
-  assert.equal((await f.search.open({ client: f.actions, caller: owner("b") }, { hit_id: hit.hit_id })).state, "unavailable");
+  // Another project's hit opens for the person acting directly (BLIND-21), never for a client of that project.
+  assert.equal((await f.search.open({ client: f.actions, caller: owner("b") }, { hit_id: hit.hit_id })).state, "ok");
+  assert.equal((await f.search.open({ client: f.actions, caller: { ...client, project_id: "b" } }, { hit_id: hit.hit_id })).state, "unavailable");
+});
+
+test("a plugin searches and opens only its own space: no Home-wide personal content and no other project, whatever scope it asks for", async t => {
+  // Batch 113 P3: a project plugin reaches Home actions only as far as the space it runs in.
+  const f = await fixture(t);
+  register(f.actions, source([{ id: "a1", title: "A 项目合同", body: "甲方付款条款", version: 1 }]), { provider_id: "notes", project_id: "a" });
+  register(f.actions, source([{ id: "b1", title: "B 项目合同", body: "乙方付款条款", version: 1 }]), { provider_id: "notes", project_id: "b" });
+  registerPersonal(f.actions, [{ id: "m1", title: "个人备忘：付款", body: "记得付款", version: 1 }]);
+  const plugin: ActionCallContext = { actor_id: "plugin:probe", project_id: "a", audience: "plugin", principal: { kind: "plugin", plugin_uuid: "0c4b7a52-3a51-4f0b-9a3e-1d9f1b6b7c11" },
+    permissions: ["notes:read", "memos:read", "search:read"] };
+  assert.deepEqual(ids(await ask(f, plugin, "付款")), ["a1"]);
+  assert.deepEqual(ids(await ask(f, plugin, "付款", { scope: "all" })), ["a1"]);
+  assert.deepEqual(ids(await ask(f, plugin, "付款", { scope: "personal" })), []);
+  assert.deepEqual(ids(await ask(f, { ...plugin, project_id: null }, "付款")), [], "a plugin with no space finds nothing");
+  const memo = (await ask(f, owner("a"), "备忘")).hits[0]!, other = (await ask(f, owner("b"), "乙方")).hits[0]!, own = (await ask(f, owner("a"), "甲方")).hits[0]!;
+  assert.equal((await f.search.open({ client: f.actions, caller: plugin }, { hit_id: memo.hit_id })).state, "unavailable");
+  assert.equal((await f.search.open({ client: f.actions, caller: plugin }, { hit_id: other.hit_id })).state, "unavailable");
+  assert.equal((await f.search.open({ client: f.actions, caller: plugin }, { hit_id: own.hit_id })).state, "ok");
 });
 
 test("a source revoked while the query waits for the index answers nothing from that query", async t => {
@@ -744,10 +779,13 @@ test("RAC-2370 restart keeps the index; a missing, corrupt or wrong-version cach
   assert.deepEqual(ids(await ask(f, owner("a"), "甲乙丙", { limit: 50 })), before);
 });
 
-test("pages through results with a cursor bound to the query", async t => {
+test("SLIM-20-L1-cursor search continuations bind the original caller and query", async t => {
   const f = await fixture(t);
   register(f.actions, source(Array.from({ length: 7 }, (_, index) => ({ id: `p${index}`, title: `分页 ${index}`, body: "同样的词", version: 1 }))), { provider_id: "notes-a", project_id: "a" });
   const one = await ask(f, owner("a"), "同样", { limit: 3 });
+  assert.ok(one.next_cursor);
+  await assert.rejects(ask(f, { ...owner("a"), actor_id: "second-person" }, "同样", { cursor: one.next_cursor }), { code: "actions.input_invalid" });
+  await assert.rejects(ask(f, owner("a"), "同样", { cursor: one.next_cursor + "x" }), { code: "actions.input_invalid" });
   const two = await ask(f, owner("a"), "同样", { limit: 3, cursor: one.next_cursor });
   const three = await ask(f, owner("a"), "同样", { limit: 3, cursor: two.next_cursor });
   assert.equal(three.next_cursor, null);
@@ -969,4 +1007,39 @@ test("T405-FULL-08 closing search waits for knowledge's real Catalog borrow and 
   const nextOwner = acquireStorageOwner(root);
   try { assert.equal(statSync(lock).ino, inode, "actual shutdown returns the original owner inode for reuse"); }
   finally { nextOwner.release(); }
+});
+
+test("SLIM-20-L1s a keyset continuation reads only its page of bodies and survives removal of the boundary document", async t => {
+  const f = await fixture(t), sources = [{ source_key: "docs", readable_kinds: ["note"] }];
+  const marker = "雪", length = 20;
+  f.index.upsert(Array.from({ length: 80 }, (_, index) => ({ source_key: "docs", project_id: "a", object_id: String(index), kind: "note",
+    revision: "1", title: "same", summary: "", content: "stock " + marker.repeat(length), content_policy: "context", updated_at: null, open: null })));
+  const prepare = DatabaseSync.prototype.prepare;
+  let rankings = 0;
+  t.mock.method(DatabaseSync.prototype, "prepare", function(this: DatabaseSync, sql: string) {
+    const statement = prepare.call(this, sql);
+    if (/bm25\(/iu.test(sql)) {
+      const run = statement.run.bind(statement);
+      t.mock.method(statement, "run", (...args: Parameters<typeof run>) => { rankings++; return run(...args); });
+    }
+    return statement;
+  });
+  const normalize = String.prototype.normalize;
+  let folded = 0;
+  t.mock.method(String.prototype, "normalize", function(this: string, form?: string) {
+    if (String(this) === marker) folded++;
+    return normalize.call(this, form);
+  });
+  const search = (cursor?: string | null) => f.index.search({ query: "stock", limit: 3, sources, cursor });
+  const first = search();
+  assert.deepEqual(first.matches.map(row => row.object_id), ["0", "1", "2"]);
+  assert.ok(first.next_cursor);
+  assert.ok(folded === length * 3, "only the three returned bodies are normalized");
+  assert.ok(f.index.search({ query: "stock ".repeat(2000), limit: 2, sources }).next_cursor);
+  assert.equal(rankings, 2);
+  f.index.remove("docs", [{ kind: "note", object_id: "2" }]);
+  folded = 0;
+  assert.deepEqual(search(first.next_cursor).matches.map(row => row.object_id), ["3", "4", "5"]);
+  assert.equal(folded, length * 3);
+  assert.equal(rankings, 2, "interleaving another query must not recompute FTS relevance on continuation");
 });

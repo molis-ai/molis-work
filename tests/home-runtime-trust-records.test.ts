@@ -20,15 +20,14 @@ async function startShelf(home: string) {
     await host.homePlugins!.ready();
     const install = host.homePlugins!.installation(SHELF), manifest = host.homePlugins!.manifest(SHELF);
     assert.ok(install && manifest);
-    assert.equal(install.publisher_trust, "host");
-    assert.equal(install.publisher_signature, manifest.publisher.signature);
+    assert.equal(install.plugin_id, manifest.plugin_uuid);
     assert.equal(install.manifest_digest, pluginManifestDigest(manifest));
     return install;
   } finally { await host.homePlugins!.close(); await host.close(); }
 }
 
 // RAC-381-T1's actual Host assertions survive removal of its former migration rehearsal.
-test("RAC-2366 RAC-381-T1 a new Home records build trust once, and the Host agrees to nothing for the platform part Shelf", async () => {
+test("RAC-2366 RAC-381-T1 a new Home keeps a single installation per UUID, and the Host agrees to nothing for the platform part Shelf", async () => {
   const home = mkdtempSync(join(tmpdir(), "clean-home-runtime-trust-"));
   try {
     const shelf = await startShelf(home), first = consents(home);

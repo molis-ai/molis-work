@@ -46,7 +46,7 @@ export function planReference(sessionId: string, revision: number): ArtifactRefe
 export function confirmedPlan(context: PluginStartContext, sessionId: string, revision: number) {
   const reference = planReference(sessionId, revision), record = codingArtifacts(context).read(reference);
   if (!record || record.artifact_type_id !== CODING_PLAN_TYPE || record.schema_version !== CODING_PLAN_SCHEMA_VERSION
-    || record.producer_plugin_id !== context.plugin_id || record.producer_binding_signature !== "official-coding-binding"
+    || record.producer_plugin_id !== context.plugin_id
     || record.project_id !== context.project_id || record.content_kind !== "inline" || record.availability !== "available"
     || record.lifecycle_state !== "active") throw codingLocalFailure("coding.server.plan-confirmed-unreadable", "确认计划不可读，请重新查看原计划");
   const plan = record.payload as CodingFixedPlan | null;

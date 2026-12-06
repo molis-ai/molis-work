@@ -35,7 +35,7 @@ export const platformDomEventsContract = {
  * packages, must be split. The longest complete owner prefix wins. Every plugin gets the same treatment and this table
  * names none of them (ac-artifacts A4, PG-096). Platform owners use only the prefixes below.
  */
-// A signed component command can also declare a local ui_event. Only its installation's stage receives
+// A packaged component command can also declare a local ui_event. Only its installation's stage receives
 // plugin:<plugin_id>/<ui_event> after the Host accepts the submit. The event carries no payload and does not bubble.
 export const DOM_EVENT_PREFIXES = ["molis-work:", "molis:"] as const;
 
@@ -91,11 +91,11 @@ export const PAGE_STATE_OWNERS = {
     state: "Where the objects on the page live (project, personal, Home) and the shared dialogs that use, move, copy or convert them.",
   },
   "tab-workspace": {
-    files: ["apps/workbench/src/scripts/client/tab-workspace.ts", "apps/workbench/src/scripts/client/tab-workspace-panes.ts", "apps/workbench/src/scripts/client/tab-workspace-places.ts", "apps/workbench/src/scripts/client/tab-workspace-plugins.ts", "apps/workbench/src/scripts/client/system-tabs.ts", "apps/workbench/src/side-view-document.ts", "apps/workbench/src/plugin-document-shell.ts", "apps/workbench/src/browser/plugin-frame/view.ts"],
+    files: ["apps/workbench/src/scripts/client/tab-workspace.ts", "apps/workbench/src/scripts/client/tab-workspace-panes.ts", "apps/workbench/src/scripts/client/tab-workspace-places.ts", "apps/workbench/src/scripts/client/tab-workspace-plugins.ts", "apps/workbench/src/scripts/client/system-tabs.ts", "apps/workbench/src/side-view-document.ts", "apps/workbench/src/plugin-document-shell.ts", "apps/workbench/src/browser/plugin-frame/view.ts", "apps/workbench/src/browser/plugin-frame/open-record.ts"],
     state: "The open tabs and panes of the work area and of the right side (whether it is open, its tabs, the current one and its width: `side`, per project), the current place, and which item each plugin surface has been asked to show (a plugin's side tab is its own document, which asks its one surface the same way).",
   },
   "settings-directory": {
-    files: ["apps/workbench/src/scripts/client/settings-directory.ts", "apps/workbench/src/scripts/home-model-settings.ts", "apps/workbench/src/settings-authorizations.ts", "apps/workbench/src/browser/plugin-frame/child.ts", "apps/workbench/src/browser/plugin-frame/review-permission.ts"],
+    files: ["apps/workbench/src/scripts/client/settings-directory.ts", "apps/workbench/src/scripts/settings-reread.ts", "apps/workbench/src/scripts/home-model-settings.ts", "apps/workbench/src/settings-authorizations.ts", "apps/workbench/src/browser/plugin-frame/child.ts", "apps/workbench/src/browser/plugin-frame/review-permission.ts"],
     state: "The settings area: which global or project settings page is open, and the embedded settings pages inside it, including the standalone Home settings host.",
   },
   "automation-recommendations": {
@@ -338,6 +338,11 @@ export const DOM_EVENTS = [
     summary: "A return trip settled or ended; the frame host waiting on it claims it inside the dispatch. It hands nothing over itself. After a start the owner sends it once more for each settled trip still waiting. Only on the outer document.",
   },
   {
+    name: "molis-work:open-record", kind: "request", owner: "tab-workspace", on: "document",
+    detail: "{ surface, view?, request: OpenRecordRequest, reply(shown: boolean) }",
+    summary: "Hand a record to the plugin view that opens its kind in place (the view's `record_kinds`): the shell's `open-record`. Sent by the search palette after it opened that view, on the workbench's own documents (the page and its side panes), and by the tab workspace when it opens or reopens a record on a plugin's own page (reason link or restore). Cancelable: the visible frame of that surface (and view) calls preventDefault to claim it, waits for its page to be ready, passes only kind, id, plain matched text and reason through its port, and calls reply with the page's answer from host.onOpenRecord (false when the page did not show it or goes away); a page with no handler is given the id as its selection (its own select-item handler or its declared row) and answers whether that showed it. A framed surface not mounted yet is claimed by the deferred loader, which mounts it and sends the ask again to its frame (false when the mount fails). The search palette sends an ask nobody claimed again until the view is drawn; the tab workspace gives it to a surface it draws itself as select-item. The shell never reads the page's document (BLIND-21).",
+  },
+  {
     name: "molis-work:select-item", kind: "announcement", owner: "tab-workspace", on: "element",
     detail: "{ itemId?, quiet?, view?, panel?, intent?, invalidate? }",
     summary: "The workbench projects its current item or finite view selection onto one plugin surface; invalidate asks it to reread its own document without a business payload. quiet: a reopen the person did not ask for (a reload, Back), so an item that is gone is forgotten without a word. Dispatched on the surface root, not bubbling. A frame dispatch is cancelable: a plugin that handles the complete selection synchronously calls preventDefault to take responsibility for its reads, saves and navigation, so the frame does not also find and click a row. Claiming the request does not report success or cancel a business operation.",
@@ -346,6 +351,11 @@ export const DOM_EVENTS = [
     name: "molis-work:settings-embed", kind: "announcement", owner: "settings-directory", on: "document",
     detail: "{ root }",
     summary: "A settings page was placed into the settings area; page scripts bind to root.",
+  },
+  {
+    name: "molis-work:settings-reread", kind: "request", owner: "settings-directory", on: "element", bubbles: true, cancelable: true,
+    detail: "{ read? }; the settings area sets read to a promise that settles when the page has been read again",
+    summary: "A settings page that changed something (a rename, a confirmed runtime or service change, a lifted update hold, a saved guidance entry, a demo project) asks to be read again. Raised by `molisWorkRereadSettings` from an element inside the page; the settings area calls preventDefault() and fetches and swaps that one page where it stands (its address and scroll kept, nothing else on the page touched). Not taken, the document is the settings page itself (a Home with no project yet) and its settings content is read again from the same address. It never reloads the page.",
   },
   {
     name: "molis-work:system-view-changed", kind: "announcement", owner: "tab-workspace", on: "document",
@@ -488,7 +498,7 @@ export const DOM_EVENTS = [
   {
     name: "molis:context-tools", kind: "request", owner: "context-toolbar", on: "element", bubbles: true,
     detail: "ContextTools (services/contextual)",
-    summary: "A plugin offers its tools for the context it names, as data (limits in CONTEXT_TOOL_LIMITS). The toolbar draws them at the left of the bar and ignores ones for another context.",
+    summary: "A plugin offers its tools for the context it names, as ordered data. The toolbar draws them at the left of the bar and ignores ones for another context.",
   },
   {
     name: "molis:help-retry", kind: "announcement", owner: "on-demand-help", on: "document",
@@ -562,8 +572,8 @@ export const DOM_EVENTS = [
   },
   {
     name: "molis:skill-redo", kind: "announcement", owner: "skill-picks", on: "document",
-    detail: "{ reply, named: Array<{ ref: SkillRef, name }> }",
-    summary: "The person asked for the round marked reply to run again with exactly these Skills and no automatic ones (an empty list: without Skills). The page that asked starts the round; nothing was changed in the Skill settings by this.",
+    detail: "{ reply, named: Array<{ ref: SkillSelection, name }> }",
+    summary: "The person asked for the round marked reply to run again with these Skills (plugin UUID and Skill ID) and no automatic ones (an empty list: without Skills). The page that asked starts the round; nothing was changed in the Skill settings by this.",
   },
   {
     name: "molis:surface-focus", kind: "request", owner: "context-actions", on: "element", bubbles: true,

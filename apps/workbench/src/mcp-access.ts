@@ -8,8 +8,7 @@ export interface McpAccessEntry {
   plugin_id?: string;
   title: string; provider_title: string; description: string; kind: string;
   permissions: readonly string[];
-  expected: { expected_generation: string } | { expected_absent: true };
-  status: "ungranted" | "enabled" | "disabled" | "unavailable" | "stale" | "missing" | "public";
+  status: "ungranted" | "enabled" | "disabled" | "unavailable" | "public";
   reason?: string;
   can_enable: boolean;
   can_revoke: boolean;
@@ -19,29 +18,30 @@ export interface McpAccessModel {
   project_id: string | null;
   clients: readonly { id: string; title: string }[];
   entries: readonly McpAccessEntry[];
+  /** An outside client's switch in the chosen space (on or off); null for the built-in Agent or the Home-wide view, which have none. */
+  client_switch: boolean | null;
   query: string;
   filter: string;
-  unavailable_projects?: readonly string[];
   scope_error?: string;
 }
-const labels: Record<McpAccessEntry["status"], string> = { ungranted: "workbench.mcp-access.not-authorized", enabled: "workbench.mcp-access.authorized", disabled: "workbench.mcp-access.access-revoked", unavailable: "workbench.mcp-access.unavailable", stale: "workbench.mcp-access.reauthorization-required", missing: "workbench.mcp-access.original-capability-unavailable", public: "workbench.mcp-access.available-default" };
+const labels: Record<McpAccessEntry["status"], string> = { ungranted: "workbench.mcp-access.not-authorized", enabled: "workbench.mcp-access.authorized", disabled: "workbench.mcp-access.access-revoked", unavailable: "workbench.mcp-access.unavailable", public: "workbench.mcp-access.available-default" };
 export const mcpAccessEntryKey = (entry: Pick<McpAccessEntry, "capability_id" | "version" | "provider_id">) => JSON.stringify([entry.capability_id, entry.version, entry.provider_id]);
 
-const tones: Partial<Record<McpAccessEntry["status"], Exclude<MwTone, "info">>> = { enabled: "success", public: "success", stale: "warning" };
+const tones: Partial<Record<McpAccessEntry["status"], Exclude<MwTone, "info">>> = { enabled: "success", public: "success" };
 export function renderMcpAccessRows(model: Pick<McpAccessModel, "entries" | "query" | "filter">, p: Primitives): string {
   const { escapeHtml: e } = p;
   const needle = model.query.trim().toLocaleLowerCase();
   const entries = model.entries.filter(row => (!needle || `${row.title} ${row.description} ${row.provider_title} ${row.capability_id}`.toLocaleLowerCase().includes(needle))
-    && (model.filter !== "granted" || row.can_revoke) && (model.filter !== "attention" || ["stale", "missing", "unavailable"].includes(row.status)));
+    && (model.filter !== "granted" || row.can_revoke) && (model.filter !== "attention" || row.status === "unavailable"));
   // One capability is one row: what it is, its state, the one thing to do; who provides it and what it needs open in place.
   return `<p class="mw-settings-section__note mcp-access-count" role="status">${uiText("workbench.mcp-access.count-count", { count: entries.length })}</p>${entries.length ? entries.map(row => {
     const key = mcpAccessEntryKey(row);
-    const action = (enabled: boolean, label: string) => `<button type="button" class="mw-btn mw-btn--secondary" data-mcp-grant="${e(key)}" data-grant-expected="${e(JSON.stringify(row.expected))}" data-grant-enabled="${enabled}">${uiText(label)}</button>`;
+    const action = (enabled: boolean, label: string) => `<button type="button" class="mw-btn mw-btn--secondary" data-mcp-grant="${e(key)}" data-grant-enabled="${enabled}">${uiText(label)}</button>`;
     return `<article class="mcp-access-row" data-grant-row="${e(key)}">${renderObjectRow({
       name: row.title, hint: row.description,
       state: { label: `${uiText.text(labels[row.status])}${row.reason ? ` · ${row.reason}` : ""}`, tone: tones[row.status] ?? "neutral",
-        attrs: { "data-status": row.status, "data-mw-state": row.status === "enabled" || row.status === "public" ? "ready" : row.status === "stale" || row.status === "ungranted" ? "reauth" : row.status === "disabled" ? "disabled" : "unavailable" } },
-      action: `${row.can_enable ? action(true, row.status === "stale" ? "workbench.mcp-access.update-access" : "workbench.mcp-access.authorize-capability") : ""}${row.can_revoke ? action(false, "workbench.mcp-access.revoke-access") : ""}` || undefined,
+        attrs: { "data-status": row.status, "data-mw-state": row.status === "enabled" || row.status === "public" ? "ready" : row.status === "ungranted" ? "reauth" : row.status === "disabled" ? "disabled" : "unavailable" } },
+      action: `${row.can_enable ? action(true, "workbench.mcp-access.authorize-capability") : ""}${row.can_revoke ? action(false, "workbench.mcp-access.revoke-access") : ""}` || undefined,
       body: renderQuestionList({ rows: [
         { question: uiText.text("workbench.mcp-access.provider"), answer: `${e(row.provider_title)} · v${row.version} · ${uiText(row.kind === "query" ? "workbench.mcp-access.query" : row.kind === "judgment" ? "workbench.mcp-access.evaluation" : "workbench.mcp-access.action")} <code>${e(row.provider_id)}</code>` },
         { question: uiText.text("workbench.mcp-access.required-permissions"), answer: e(row.permissions.join(", ") || uiText.text("workbench.mcp-access.no-additional-permissions")) },
@@ -50,9 +50,21 @@ export function renderMcpAccessRows(model: Pick<McpAccessModel, "entries" | "que
     })}</article>`;
   }).join("") : `<div class="settings-empty"><strong>${uiText("workbench.mcp-access.no-matching-capabilities")}</strong><span>${uiText("workbench.mcp-access.adjust-search-filters-select-another-scope")}</span></div>`}`;
 }
-export function renderMcpAccess(model: McpAccessModel, projects: readonly { project_id: string; display_name: string }[], desktop: boolean, p: Primitives): string {
+/**
+ * An outside client's one switch in the chosen space (batch 113 BLIND-14): on, it reads and makes ordinary changes here; a send out or a
+ * deletion still waits for the person's allow of that action. The built-in Agent and the Home-wide view have no switch.
+ */
+function renderClientSwitch(model: Pick<McpAccessModel, "client_switch">): string {
+  if (model.client_switch === null) return "";
+  const on = model.client_switch;
+  return renderSettingRow({ name: uiText.text("workbench.mcp-access.space-switch"), hint: uiText.text("workbench.mcp-access.space-switch-hint"),
+    attrs: { "data-mcp-client-switch-row": true, "data-mw-state": on ? "ready" : "disabled" },
+    control: `<button type="button" class="mw-btn mw-btn--secondary" data-mcp-client-switch="${on ? "off" : "on"}" aria-pressed="${on}">${uiText(on ? "workbench.mcp-access.turn-off" : "workbench.mcp-access.turn-on")}</button>` });
+}
+
+export function renderMcpAccess(model: McpAccessModel, projects: readonly { project_id: string; display_name: string }[], p: Primitives): string {
   const { escapeHtml: e } = p;
-  const scopes = [...projects, ...(model.unavailable_projects ?? []).filter(id => !projects.some(project => project.project_id === id)).map(id => ({ project_id: id, display_name: uiText.text("workbench.mcp-access.removed-project") + " · " + id }))];
+  const scopes = projects;
   const known = model.clients.some(client => client.id === model.client_id);
   // Who, where, then look: three rows in one card. The third row says what to do next until a client is chosen, and
   // afterwards holds the one notice that the scope on screen is no longer the scope that was loaded.
@@ -69,12 +81,12 @@ export function renderMcpAccess(model: McpAccessModel, projects: readonly { proj
       control: `<button type="submit" class="mw-btn mw-btn--secondary">${uiText("workbench.mcp-access.view-capabilities")}</button>` })}` });
   return `<section class="mcp-access" data-mcp-access data-client-id="${e(model.client_id ?? "")}" data-project-id="${e(model.project_id ?? "")}">
     ${model.scope_error ? `<p class="mcp-access-feedback" role="status">${e(model.scope_error)}</p>` : ""}
-    <form class="mcp-access-scope" method="get" action="/settings/runtimes">${desktop ? '<input type="hidden" name="desktop" value="1">' : ""}${scope}</form>
+    <form class="mcp-access-scope" method="get" action="/settings/runtimes">${scope}</form>
     ${model.client_id ? `<div data-mcp-access-result>${renderSettingsSection({ title: uiText.text("workbench.mcp-access.capabilities"), id: "mcp-access-capabilities-title",
       lead: `<form class="mcp-access-search" data-mcp-access-search>${renderListToolbar({ label: uiText.text("workbench.mcp-access.search-capabilities"),
         search: `<input class="mw-input" type="search" name="q" value="${e(model.query)}" placeholder="${uiText("workbench.mcp-access.name-purpose-provider")}" aria-label="${uiText("workbench.mcp-access.search-capabilities")}">`,
         filters: `<select name="filter" aria-label="${uiText("workbench.mcp-access.show")}"><option value="">${uiText("workbench.mcp-access.all")}</option><option value="granted"${model.filter === "granted" ? " selected" : ""}>${uiText("workbench.mcp-access.authorized")}</option><option value="attention"${model.filter === "attention" ? " selected" : ""}>${uiText("workbench.mcp-access.needs-attention")}</option></select>`,
         end: `<button type="submit" class="mw-btn mw-btn--secondary">${uiText("workbench.mcp-access.update-list")}</button>` })}</form><p class="mcp-access-feedback" data-mcp-access-feedback hidden></p><button type="button" class="mw-btn mw-btn--secondary" data-mcp-access-refresh hidden>${uiText("workbench.mcp-access.refresh-confirm-status")}</button>`,
-      body: `<div data-mcp-access-rows>${renderMcpAccessRows(model, p)}</div>` })}</div>` : ""}
+      body: `${renderClientSwitch(model)}<div data-mcp-access-rows>${renderMcpAccessRows(model, p)}</div>` })}</div>` : ""}
   </section>`;
 }

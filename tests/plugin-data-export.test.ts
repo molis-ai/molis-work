@@ -15,7 +15,7 @@ import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
-import { newPublisher, signedPackage, type PackageFiles } from "./fixtures/code-package.js";
+import { packageAuthor, codeBundle, type PackageFiles } from "./fixtures/code-package.js";
 import { mac, operationsOf, person, ref, refused } from "./fixtures/home-sandbox.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
@@ -54,7 +54,7 @@ export default {
 
 /** A code package that keeps its items in the project's library (`databases.project`) and a note in its declared files (`owner_files`). */
 function exportablePackage(): PluginPackageBundle {
-  return signedPackage(newPublisher(), (files: PackageFiles, manifest: PluginManifest) => {
+  return codeBundle(packageAuthor(), (files: PackageFiles, manifest: PluginManifest) => {
     const common = { scope: "project", audiences: ["user", "agent", "workflow", "mcp"], subject_kinds: [] } as const;
     Object.assign(manifest, {
       name: "Exportable Notes",
@@ -133,7 +133,6 @@ test("Audit #7 plugins.data.sections and plugins.data.export serve built-in and 
   assert.equal(tpExport.plugin_id, THIRD_PARTY_ID);
   assert.equal(tpExport.project_id, projectA.project_id);
   assert.equal(tpExport.sections.length, 1);
-  assert.equal(tpExport.sections[0]!.truncated, undefined);
   const tpItems = (tpExport.sections[0]!.items as Array<{ table: string; rows: Array<Record<string, unknown>> }>).find(item => item.table === "tp_items");
   assert.ok(tpItems, "exported tp_items table");
   assert.deepEqual(tpItems.rows.map(row => row.label), ["from-third-party"]);
@@ -156,7 +155,7 @@ test("Audit #7 plugins.data.sections and plugins.data.export serve built-in and 
     /revoked-caller/,
   );
 
-  // P2-10: exceeding 5000 rows in a table marks section.truncated = true explicitly.
+  // P2-10 (decision 70, batch 113): the export holds every row however many there are; it no longer stops at 5000.
   const db = openTestSqlite(projectA.reference.storage_key, { fileMustExist: true });
   try {
     db.exec("BEGIN");
@@ -164,12 +163,12 @@ test("Audit #7 plugins.data.sections and plugins.data.export serve built-in and 
     for (let i = 0; i < 5005; i += 1) insert.run(`row-${i}`);
     db.exec("COMMIT");
   } finally { db.close(); }
-  const truncatedExport = await projectClient.invoke(projectCaller, ref(pluginDataActions.export), {
+  const wholeExport = await projectClient.invoke(projectCaller, ref(pluginDataActions.export), {
     plugin_id: THIRD_PARTY_ID, project_id: projectA.project_id,
   }) as PluginDataExportResult;
-  assert.equal(truncatedExport.sections[0]!.truncated, true, "P2-10: truncation reported explicitly");
-  const truncatedItems = (truncatedExport.sections[0]!.items as Array<{ table: string; rows: unknown[] }>).find(item => item.table === "tp_items");
-  assert.equal(truncatedItems?.rows.length, 5000);
+  assert.deepEqual(Object.keys(wholeExport.sections[0]!).sort(), ["files", "items", "plugin_id", "schema_version", "section_id", "title"]);
+  const wholeItems = (wholeExport.sections[0]!.items as Array<{ table: string; rows: unknown[] }>).find(item => item.table === "tp_items");
+  assert.equal(wholeItems?.rows.length, 5006, "P2-10: the row written before and all 5005 written now");
 
   // Project-only plugin without project_id is refused; unknown plugin_id is refused; Home-scoped Shelf owner_files refused under project scope.
   assert.ok(listed.sections.some(section => section.plugin_id === "system.shelf" && section.scope === "home"), "P1-2: Shelf sections are home-scoped");

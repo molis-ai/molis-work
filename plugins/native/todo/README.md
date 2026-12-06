@@ -23,6 +23,8 @@ Todo 把每件还要做的待办写成平台总览表的一行 `task`（`src/ove
 
 ## 开发要求
 
+每条仍需处理的待办及其未确认提醒都写入总览。关闭或删除该待办时只移除它自己的投影。
+
 - 负责：待办的记录、状态、三种日期（截止、计划处理、提醒）、来源与形成原因、关联、修改记录与撤销、视图、搜索与对象读取、批量处理、分区之间带走一件待办或一份整理批次；总览表里的待办行与到期时的提醒内容、首页事项；整理结果（候选、依据、与已有待办的关系、忽略与已处理的记忆）及其审阅与采用；整理方法（登记的指令 `todo.organize.basic`）。
 - 不负责：一件待办在哪个分区（平台的放置服务）、到期登记与唤醒（平台）、助理对话与任务推进（Assistant 可发起整理，Todo 在 [organize-actions.ts](src/organize-actions.ts) 组装提示、经宿主模型端口提取并校验候选，在 [organize.ts](src/organize.ts) 保存整理批次及采用结果）、Goal 与业务结果、提醒的送达渠道、材料正文（只存引用）。
 - 公开入口：`@molis-ai/molis-work-plugin-todo`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；插件协议 `@molis-ai/molis-work-contracts/platform/plugin`，数据合同 `@molis-ai/molis-work-plugin-todo/contract`（`src/contract.ts`）；别的使用方按动作 id 调用，就地声明自己用到的字段，不 import 它。

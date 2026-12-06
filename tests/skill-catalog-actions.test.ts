@@ -5,20 +5,21 @@
 // Skills, the checks of the installation and its generation, the digests) is the catalog slice's (08-7), with the rest of SKC-05 to SKC-09.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ActionService } from "@molis-ai/molis-work-kernel";
+import { ActionService, assertActionInput } from "@molis-ai/molis-work-kernel";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MAX_SKILL_BODY_CHARS, SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { KNOWLEDGE_TEXT_MAX_CHARS } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { PLUGIN_INSTALL_WRITE } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import {
-  SKILL_BODY_READ_MAX_REFS, SKILL_READ_REFUSALS, SKILL_SETTINGS_LOCKED_REASONS, SKILL_UNAVAILABLE_REASONS, SKILLS_MANAGE_PERMISSION, SKILLS_PROVIDER_ID,
+  SKILL_REF_SCHEMA, SKILL_READ_REFUSALS, SKILL_SETTINGS_LOCKED_REASONS, SKILL_UNAVAILABLE_REASONS, SKILLS_MANAGE_PERMISSION, SKILLS_PROVIDER_ID,
   SKILLS_READ_PERMISSION, skillCatalogActions, skillErrors, skillImportActions, type SkillCatalogEntry,
 } from "@molis-ai/molis-work-contracts/services/skills";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
 const declared = [...Object.values(skillCatalogActions), ...Object.values(skillImportActions)] as ActionDefinition[];
-const context = (audience: ActionCallContext["audience"], permissions: string[] = [SKILLS_READ_PERMISSION, SKILLS_MANAGE_PERMISSION]): ActionCallContext =>
+// UUID-13. Give the audiences being compared the same permissions, including the one required to install an imported pack.
+const context = (audience: ActionCallContext["audience"], permissions: string[] = [SKILLS_READ_PERMISSION, SKILLS_MANAGE_PERMISSION, PLUGIN_INSTALL_WRITE]): ActionCallContext =>
   ({ actor_id: `${audience}:someone`, project_id: "p", audience, principal: simulatedPrincipal(audience), permissions });
 const person = context("user");
 const agent = context("agent", [SKILLS_READ_PERMISSION]);
@@ -36,15 +37,15 @@ const code = (expected: string) => (error: unknown) => (error as ActionError).co
 const invalid = code("actions.input_invalid");
 const badOutput = code("actions.output_invalid");
 
-const ref: SkillRef = {
-  source: { kind: "plugin", plugin_id: "b45c6ecd-d01c-48c9-aca9-56ddef7c3945", plugin_version: "1.0.0", publisher_signature: "ed25519:sha256:abc" },
-  skill_id: "meeting-notes", version: 2, install_id: "inst-1", installation_generation: "gen-1",
+const ref: SkillSelection = {
+  source: { kind: "plugin", plugin_id: "b45c6ecd-d01c-48c9-aca9-56ddef7c3945" },
+  skill_id: "meeting-notes", install_id: "inst-1",
 };
-const refNo = (n: number): SkillRef => ({ ...ref, skill_id: `skill-${n}` });
+const refNo = (n: number): SkillSelection => ({ ...ref, skill_id: `skill-${n}` });
 const entry: SkillCatalogEntry = {
   ref, name: "会议纪要", description: "用户要整理会议时使用。", applies_to: "both", user_invocable: true, tools: ["find-capabilities"],
   resources: [{ path: "skills/meeting-notes/references/template.md", role: "reference", bytes: 30 }], connector_categories: ["calendar"],
-  runs_scripts: false, excerpt: "# 会议纪要", pack: { plugin_id: ref.source.plugin_id, title: "会议技能", version: "1.0.0", publisher_label: "示例", trust: "pinned", scope: "project" },
+  runs_scripts: false, excerpt: "# 会议纪要", pack: { plugin_id: ref.source.plugin_id, title: "会议技能", version: "1.0.0", publisher_label: "示例", scope: "project" },
   state: "auto", settings_revision: 3, enabled: { at: "2026-11-07T00:00:00.000Z", by: "user:someone", scope: "project" }, availability: { available: true },
 };
 const setInput = { scope: "project", install_id: "inst-1", skill_id: "meeting-notes", state: "manual", expected_revision: 3 };
@@ -109,9 +110,9 @@ test("SKC-05: settings.set changes one Skill to one of three states from the rev
   }
 });
 
-test("SKC-05: installing and importing enable nothing: import.confirm takes no state, and a state is set only by settings.set", async () => {
+test("XD-02 SKC-05: installing and importing enable nothing: import.confirm takes no state, and a state is set only by settings.set", async () => {
   const received: unknown[] = [];
-  const { service, calls } = serving((_, input) => { received.push(input); return { plugin_id: "a5f19049-0356-4e8b-ba25-d621ef86903c", version: "1.0.0", publisher_key_id: "ed25519:sha256:home" }; });
+  const { service, calls } = serving((_, input) => { received.push(input); return { plugin_id: "a5f19049-0356-4e8b-ba25-d621ef86903c", version: "1.0.0" }; });
   const confirm = { preview_id: "pv-1", skill_ids: ["meeting-notes"], scope: "project" };
   for (const input of [{ ...confirm, skill_ids: [] }, { ...confirm, skill_ids: ["a", "a"] }, { ...confirm, scope: "everywhere" },
     { ...confirm, skill_ids: Array.from({ length: SKILL_LIMITS.skillsPerPackage + 1 }, (_, n) => `s-${n}`) }]) {
@@ -125,8 +126,8 @@ test("SKC-05: installing and importing enable nothing: import.confirm takes no s
     await service.invoke(person, reference(skillImportActions.confirm), { ...confirm, ...extra });
     assert.deepEqual(received.at(-1), confirm, JSON.stringify(extra));
   }
-  // Under the three reasons that lock a state, settings.set refuses; the rest are reasons to show, not to lock.
-  assert.deepEqual([...SKILL_SETTINGS_LOCKED_REASONS], ["plugin_disabled", "publisher_revoked", "resource_invalid"]);
+  // A disabled plugin or missing resources lock the setting.
+  assert.deepEqual([...SKILL_SETTINGS_LOCKED_REASONS], ["plugin_disabled", "resource_invalid"]);
   for (const reason of SKILL_SETTINGS_LOCKED_REASONS) assert.ok((SKILL_UNAVAILABLE_REASONS as readonly string[]).includes(reason));
 });
 
@@ -149,7 +150,7 @@ test("import.preview reads from one source: a known local Runtime, or a director
 });
 
 test("SKC-06: what was named in this round is not an input: a body read carries references only, so no input can claim a manual Skill was named", async () => {
-  const { service, calls } = serving((_, input) => ({ results: (input as { refs: SkillRef[] }).refs.map(item => ({ ref: item, ok: false, reason: "not_named" })) }));
+  const { service, calls } = serving((_, input) => ({ results: (input as { refs: SkillSelection[] }).refs.map(item => ({ ref: item, ok: false, reason: "not_named" })) }));
   const answer = await service.invoke(agent, reference(skillCatalogActions.readBodies), { refs: [ref] }) as { results: Array<{ reason: string }> };
   assert.equal(answer.results[0]!.reason, "not_named");
   // A claim that the Skill was named, frozen or set, written beside the references, is dropped (W1-b): the answer is the same refusal.
@@ -178,38 +179,40 @@ test("SKC-07: one catalog for the Assistant and Coding, filtered by who it appli
   }
 });
 
-test("SKC-08: body.read takes 1 to SKILL_BODY_READ_MAX_REFS exact references at once and nothing a caller could use to move a reference", async () => {
-  assert.equal(SKILL_BODY_READ_MAX_REFS * MAX_SKILL_BODY_CHARS, KNOWLEDGE_TEXT_MAX_CHARS);
-  const { service, calls } = serving((_, input) => ({ results: (input as { refs: SkillRef[] }).refs.map(item => ({ ref: item, ok: true, name: "会议纪要", body: "# 正文" })) }));
+test("UUID-09 a Skill identity contains its owner UUID and Skill ID alone", () => {
+  const identity = { source: { kind: "plugin", plugin_id: "4cddea9a-0357-4f5d-8ab9-f37d41f2ea30" }, skill_id: "meeting-notes" };
+  assert.deepEqual(assertActionInput(SKILL_REF_SCHEMA, identity), identity);
+  for (const extra of [{ plugin_version: "1.0.0" }, { publisher_signature: "claimed" }]) {
+    assert.deepEqual(assertActionInput(SKILL_REF_SCHEMA, { ...identity, source: { ...identity.source, ...extra } }), identity);
+  }
+});
+
+test("SKC-08: body.read takes the selected exact references at once and nothing a caller could use to move a reference", async () => {
+  const { service, calls } = serving((_, input) => ({ results: (input as { refs: SkillSelection[] }).refs.map(item => ({ ref: item, ok: true, name: "会议纪要", body: "# 正文" })) }));
   const { install_id: _install, ...noInstall } = ref;
-  const { installation_generation: _generation, ...noGeneration } = ref;
   const refused: ReadonlyArray<readonly [string, unknown]> = [
     ["no references", { refs: [] }],
-    ["one reference too many", { refs: Array.from({ length: SKILL_BODY_READ_MAX_REFS + 1 }, (_, n) => refNo(n)) }],
     ["the same reference twice", { refs: [ref, ref] }],
     ["a bare id", { refs: ["meeting-notes"] }],
     ["a reference with no installation", { refs: [noInstall] }],
-    ["a reference with no generation", { refs: [noGeneration] }],
-    ["a reference with version 0", { refs: [{ ...ref, version: 0 }] }],
-    ["a reference asking for the latest version", { refs: [{ ...ref, version: "latest" }] }],
     ["a source that is not a plugin", { refs: [{ ...ref, source: { ...ref.source, kind: "system" } }] }],
     ["a single reference instead of a list", { ref }],
   ];
   for (const [what, input] of refused) await assert.rejects(service.invoke(agent, reference(skillCatalogActions.readBodies), input), invalid, `accepted ${what}`);
   assert.deepEqual(calls, []);
-  const most = Array.from({ length: SKILL_BODY_READ_MAX_REFS }, (_, n) => refNo(n));
-  const answer = await service.invoke(agent, reference(skillCatalogActions.readBodies), { refs: most }) as { results: Array<{ ref: SkillRef }> };
+  const most = Array.from({ length: 23 }, (_, n) => refNo(n));
+  const answer = await service.invoke(agent, reference(skillCatalogActions.readBodies), { refs: most }) as { results: Array<{ ref: SkillSelection }> };
   assert.deepEqual(answer.results.map(item => item.ref), most);
   assert.equal(calls.length, 1);
   // A project or an actor claimed on a reference is dropped (W1-b): the read is of the exact reference, in the caller's own scope.
   for (const claim of [{ project_id: "other" }, { actor_id: "someone-else" }]) {
-    const read = await service.invoke(agent, reference(skillCatalogActions.readBodies), { refs: [{ ...ref, ...claim }] }) as { results: Array<{ ref: SkillRef }> };
+    const read = await service.invoke(agent, reference(skillCatalogActions.readBodies), { refs: [{ ...ref, ...claim }] }) as { results: Array<{ ref: SkillSelection }> };
     assert.deepEqual(read.results.map(item => item.ref), [ref], JSON.stringify(claim));
   }
 });
 
 test("SKC-08: a reference not read is answered with its reason, item by item, never with another version's body", async () => {
-  for (const reason of ["not_current", "plugin_disabled", "publisher_revoked", "off", "not_named", "not_applicable"]) {
+  for (const reason of ["not_current", "plugin_disabled", "off", "not_named", "not_applicable"]) {
     assert.ok((SKILL_READ_REFUSALS as readonly string[]).includes(reason), reason);
     const { service } = serving(() => ({ results: [{ ref, ok: false, reason }] }));
     await service.invoke(agent, reference(skillCatalogActions.readBodies), { refs: [ref] });

@@ -1,4 +1,4 @@
-import { TEXT_DATE_STYLES, TEXT_NUMBER_STYLES, TEXT_REF_LIMITS, type OwnedTextRef, type TextArg, type TextArgs, type TextArgValue, type TextDateOptions, type TextDateStyle, type TextNumberStyle, type TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import { TEXT_DATE_STYLES, TEXT_NUMBER_STYLES, type OwnedTextRef, type TextArg, type TextArgs, type TextArgValue, type TextDateOptions, type TextDateStyle, type TextNumberStyle, type TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isRecord } from "../json-value.js";
 import { assertTextOwner, keyOwnerProblem, PLATFORM_TEXT_OWNER, SHARED_OWNER, STABLE_KEY } from "./text-keys.js";
 import { uiTextErrors } from "./text-errors.js";
@@ -13,7 +13,7 @@ const ARG_NAME = /^[A-Za-z_]\w*$/u;
 const REF_FIELDS = new Set(["key", "args", "fallback", "literal"]);
 const ARG_VALUE_FIELDS = { text: ["text"], number: ["number", "style"], date: ["at", "style", "time_zone"] } as const;
 
-const isText = (value: unknown, longest: number): value is string => typeof value === "string" && value !== "" && value.length <= longest;
+const isText = (value: unknown): value is string => typeof value === "string" && value !== "";
 
 /** The value of a date. Stored as it is and formatted when it is shown. */
 export const dateArg = (at: string, style: TextDateStyle, options?: TextDateOptions): TextArgValue => ({
@@ -31,12 +31,12 @@ export function textArgs(args: TextArgs): TextArg[] {
 }
 
 function argValueProblem(arg: Record<string, unknown>, kind: keyof typeof ARG_VALUE_FIELDS, at: string): string | null {
-  if (kind === "text") return typeof arg.text === "string" && arg.text.length <= TEXT_REF_LIMITS.arg_text ? null : `${at} 的 text 必须是最长 ${TEXT_REF_LIMITS.arg_text} 个字符的字符串`;
+  if (kind === "text") return typeof arg.text === "string" ? null : `${at} 的 text 必须是字符串`;
   if (kind === "number") {
     if (typeof arg.number !== "number" || !Number.isFinite(arg.number)) return `${at} 的 number 必须是有限的数字`;
     return arg.style === undefined || (TEXT_NUMBER_STYLES as readonly unknown[]).includes(arg.style) ? null : `${at} 是 number，style 必须是 ${TEXT_NUMBER_STYLES.join("、")} 之一`;
   }
-  if (!isText(arg.at, TEXT_REF_LIMITS.arg_at)) return `${at} 的 at 必须是最长 ${TEXT_REF_LIMITS.arg_at} 个字符的日期`;
+  if (!isText(arg.at)) return `${at} 的 at 必须是非空日期`;
   if (arg.time_zone !== undefined && !isTextTimeZone(arg.time_zone)) return `${at} 的 time_zone 必须是支持的时区`;
   return (TEXT_DATE_STYLES as readonly unknown[]).includes(arg.style) ? null : `${at} 是 date，style 必须是 ${TEXT_DATE_STYLES.join("、")} 之一`;
 }
@@ -47,7 +47,7 @@ function argProblems(arg: unknown, at: string): string[] {
   if (kind !== "text" && kind !== "number" && kind !== "date") return [`${at} 的 kind 必须是 text、number、date 之一`];
   const allowed = new Set<string>(["name", "kind", ...ARG_VALUE_FIELDS[kind]]);
   const problems = Object.keys(arg).filter((field) => !allowed.has(field)).map((field) => `${at} 是 ${kind}，不能写 ${field.slice(0, 40)}`);
-  if (typeof arg.name !== "string" || arg.name.length > TEXT_REF_LIMITS.arg_name || !ARG_NAME.test(arg.name)) problems.push(`${at} 的 name 必须以英文字母或下划线开头，最长 ${TEXT_REF_LIMITS.arg_name} 个字符`);
+  if (typeof arg.name !== "string" || !ARG_NAME.test(arg.name)) problems.push(`${at} 的 name 必须以英文字母或下划线开头`);
   const value = argValueProblem(arg, kind, at);
   return value === null ? problems : [...problems, value];
 }
@@ -55,22 +55,22 @@ function argProblems(arg: unknown, at: string): string[] {
 function argsProblems(args: unknown): string[] {
   if (args === undefined) return [];
   if (!Array.isArray(args)) return ["args 必须是数组"];
-  if (args.length > TEXT_REF_LIMITS.args) return [`args 最多 ${TEXT_REF_LIMITS.args} 个`];
   const names = args.map((arg: unknown) => (isRecord(arg) ? arg.name : undefined));
-  const repeated = names.some((name, index) => name !== undefined && names.indexOf(name) !== index);
+  const named = names.filter(name => name !== undefined);
+  const repeated = new Set(named).size !== named.length;
   return [...args.flatMap((arg: unknown, index) => argProblems(arg, `args[${index}]`)), ...(repeated ? ["args 里有重复的 name"] : [])];
 }
 
 function keyRefProblems(ref: Record<string, unknown>, owned: boolean): string[] {
   const problems: string[] = [];
-  if (typeof ref.key !== "string" || ref.key.length > TEXT_REF_LIMITS.key || !STABLE_KEY.test(ref.key)) problems.push(`key 必须是 <主人>.<区域>.<名称>（小写，2～5 段），最长 ${TEXT_REF_LIMITS.key} 个字符`);
-  if (ref.fallback !== undefined && !isText(ref.fallback, TEXT_REF_LIMITS.fallback)) problems.push(`fallback 必须是 1 到 ${TEXT_REF_LIMITS.fallback} 个字符的字符串`);
-  if (owned && !isText(ref.owner, TEXT_REF_LIMITS.owner)) problems.push(`绑过主人的引用，owner 必须是 1 到 ${TEXT_REF_LIMITS.owner} 个字符的字符串`);
+  if (typeof ref.key !== "string" || !STABLE_KEY.test(ref.key)) problems.push(`key 必须是 <主人>.<区域>.<名称>（小写，2～5 段）`);
+  if (ref.fallback !== undefined && !isText(ref.fallback)) problems.push(`fallback 必须是非空字符串`);
+  if (owned && !isText(ref.owner)) problems.push(`绑过主人的引用，owner 必须是非空字符串`);
   return [...problems, ...argsProblems(ref.args)];
 }
 
 function literalRefProblems(ref: Record<string, unknown>): string[] {
-  const problems = isText(ref.literal, TEXT_REF_LIMITS.literal) ? [] : [`literal 必须是 1 到 ${TEXT_REF_LIMITS.literal} 个字符的字符串`];
+  const problems = isText(ref.literal) ? [] : [`literal 必须是非空字符串`];
   const beside = ["args", "fallback", "owner"].filter((field) => ref[field] !== undefined);
   return beside.length === 0 ? problems : [...problems, `literal 不翻译，不能同时写 ${beside.join("、")}`];
 }

@@ -1,3 +1,6 @@
+import type { RefreshEvent, Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { DEFAULT_PAGE_SIZE } from "../pagination.js";
+import { pagePath } from "./directory.js";
 import { formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { firstLine, textCell } from "./dom.js";
@@ -29,9 +32,10 @@ export function installList(page: PptPage): void {
     record?.publication_pending ? uiText.text("ppt.fixed.resume") : record && record.artifact_version > 0 ? uiText.text("ppt.fixed.again") : uiText.text("ppt.fixed.save");
 
   const paintList = () => {
-    el.empty.hidden = s.records.length > 0;
+    el.empty.hidden = s.directory.records.length > 0;
+    el.bench.querySelector<HTMLButtonElement>("[data-ppt-more]")!.hidden = s.directory.next === null;
     el.rowsEl.replaceChildren();
-    s.records.forEach((record) => {
+    s.directory.records.forEach((record) => {
       const item = document.createElement("article");
       item.className = "mw-stage-item creative-artifact-row";
       const row = document.createElement("button");
@@ -74,9 +78,7 @@ export function installList(page: PptPage): void {
   page.remember = (record, redraw) => {
     s.selected = record;
     if (!record.slides.some((slide) => slide.id === s.slideKey)) s.slideKey = record.slides[0]?.id || "";
-    const index = s.records.findIndex((item) => item.id === record.id);
-    if (index >= 0) s.records[index] = record;
-    else s.records.unshift(record);
+    s.directory.applyChanges(new Map([[record.id, record]]));
     page.renderList();
     el.titleEl.textContent = record.title;
     page.paintStatus(record);
@@ -86,16 +88,66 @@ export function installList(page: PptPage): void {
     page.publishContext();
   };
 
-  page.loadList = async () => {
-    const seq = ++s.listSeq;
-    const payload = await page.request<{ presentations?: Ppt[]; ai_available?: boolean; ai_unavailable_reason?: string | null }>("GET", page.api);
-    if (seq !== s.listSeq) return;
-    s.records = payload.presentations || [];
-    s.aiAvailable = payload.ai_available === true;
+  const readList = async (more: boolean, signal: AbortSignal) => {
+    const { directory } = s;
+    if (signal.aborted || (more && directory.next === null)) return;
+    const path = pagePath(page.api, more ? DEFAULT_PAGE_SIZE : directory.depth, more ? directory.next : null);
+    const payload = await page.request<Page<Ppt> & { ai_available: boolean; ai_unavailable_reason: string | null }>("GET", path, undefined, signal);
+    if (signal.aborted) return;
+    directory.applyPage(payload, more);
+    s.aiAvailable = payload.ai_available;
     s.aiUnavailableReason = payload.ai_unavailable_reason || "";
     page.paintOutlineModes();
     page.renderList();
   };
+  page.loadList = (more = false) => s.directory.read(() => readList(more, page.host.scope.signal));
+
+  const readRecord = async (id: string, signal: AbortSignal) => {
+    try { return (await page.request<{ presentation: Ppt }>("GET", page.api + "/" + encodeURIComponent(id), undefined, signal)).presentation; }
+    catch (error) { if ((error as { code?: string }).code === "ppt.not_found") return null; throw error; }
+  };
+  page.refresh = ({ signal, target }: RefreshEvent) => s.directory.read(async () => {
+    if (signal.aborted) return;
+    const opened = s.read, editor = s.editorSeq;
+    let fresh: Ppt | null | undefined;
+    if (target?.subjects) {
+      const changes = new Map<string, Ppt | null>();
+      for (const { kind, id } of target.subjects) {
+        if (kind !== "presentation" || changes.has(id)) continue;
+        const row = await readRecord(id, signal);
+        if (signal.aborted) return;
+        changes.set(id, row);
+      }
+      if (!changes.size) return;
+      s.directory.applyChanges(changes);
+      if (opened) fresh = changes.get(opened.id);
+      page.renderList();
+    } else {
+      await readList(false, signal);
+      if (signal.aborted) return;
+      await page.refreshOutlineSource(signal);
+      if (signal.aborted || !opened) return;
+      fresh = s.directory.records.find(row => row.id === opened.id) ?? await readRecord(opened.id, signal);
+      if (signal.aborted) return;
+    }
+    if (fresh === undefined || !opened || s.editorSeq !== editor) return;
+    if (fresh === null) {
+      // The save may have committed before the move but its response can still be in flight.
+      if (s.saveRun) {
+        await s.saveRun.catch(() => {});
+        if (signal.aborted) return;
+        s.directory.applyChanges(new Map([[opened.id, null]]));
+        page.renderList();
+      }
+      if (s.editorSeq === editor && s.savedRev === s.editRev && !s.saveError) page.closeEditor();
+    } else if (s.read === opened && s.editRev === s.savedRev && !s.saveError && !s.saveRun && !s.outline && fresh.version !== opened.version) {
+      const scroll = el.workspace.scrollTop;
+      const slideScroll = el.slideList.scrollTop;
+      page.fillEditor(fresh);
+      el.workspace.scrollTop = scroll;
+      el.slideList.scrollTop = slideScroll;
+    }
+  });
 
   // A list that cannot be read says so where the list is, with a way to try again (the note lives in the editor).
   page.listFailed = (error) => {

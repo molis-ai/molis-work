@@ -5,6 +5,7 @@ import test from "node:test";
 import { openServerDatabase } from "@molis-ai/molis-work-module-local-collab";
 import type { ImMessage, ImMessagePage, ImRoom, ImThreadState } from "@molis-ai/molis-work-contracts/services/im";
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
+import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 async function json<T>(response: Response, status = 200): Promise<T> {
@@ -102,11 +103,24 @@ test("IUI-02 IUI-03 IUI-10 IUI-21 ordered discussion objects belong to the origi
 
   // IUI-02: PPT owns the title and navigation even without a presentation declaration (Pages added presentation in Batch 39).
   const deckTitle = "Live PPT title for this discussion", privateBody = "PPT notes never sent to the discussion surface";
+  // PPT names the deck it changed (113-6); the platform proves that subject with a read-only owner read before the notice goes out.
+  // Each wait below lets a write's proof finish before the next step, so it never lands inside a discussion request.
+  const events = pluginPagesFor(f.home).events, pptNotices: Array<() => void> = [];
+  let pptNoticeCount = 0;
+  const stopNotices = events.subscribe(events.cursor, frame => {
+    if (frame.kind === "invalidate" && frame.plugin_uuid === "a1be8c16-c50b-45ea-9235-3bc9a4df9e89") { pptNoticeCount++; pptNotices.splice(0).forEach(done => done()); }
+  });
+  t.after(stopNotices);
+  const pptNotice = async (count: number) => { while (pptNoticeCount < count) await new Promise<void>(done => pptNotices.push(done)); };
   const createdDeck = await json<{ presentation: { id: string; version: number } }>(await post(
     prefix + "/api/plugins/a1be8c16-c50b-45ea-9235-3bc9a4df9e89/ppt", { title: deckTitle }));
+  await pptNotice(1);
   const deckSubject = { kind: "presentation", id: createdDeck.presentation.id };
   const callLog = f.host.callLog!, recordCall = callLog.record;
-  let deckReads = 0, withdraw = false;
+  let deckReads = 0, withdraw = false, discussing = 0;
+  // A discussion read is one a discussion request makes. The platform proves an invalidation's subjects with the same read-only
+  // owner caller (113-6: PPT names the deck it changed), so reads are told apart by whether a discussion request is in flight.
+  const discussion = async <T>(request: () => Promise<T>): Promise<T> => { discussing++; try { return await request(); } finally { discussing--; } };
   // Owner-context reads of the same deck by search and project knowledge (BL-im-discussion-iui02-linux-flake).
   let backgroundReads = 0;
   // Where each counted read came from, so a failed count names the caller instead of only the number. The default ten frames end
@@ -122,7 +136,7 @@ test("IUI-02 IUI-03 IUI-10 IUI-21 ordered discussion objects belong to the origi
     // Discussion's owner proof is read-only. Background work reads the same PPT object at any moment of this window with the
     // owner context. An explicit search reference read or project knowledge catch-up can land between these requests.
     if (caller.project_id === project.project_id && action.capability_id === "ppt.subject.read" && outcome.ok) {
-      if (caller.query_only && caller.read_only_effects) {
+      if (caller.query_only && caller.read_only_effects && discussing > 0) {
         deckReads++;
         readSources.push(readSource());
         if (withdraw) db.db.prepare("DELETE FROM mw_access WHERE project_id=? AND member_id=?").run(project.project_id, owner.id);
@@ -131,19 +145,21 @@ test("IUI-02 IUI-03 IUI-10 IUI-21 ordered discussion objects belong to the origi
     return recordCall.call(this, caller, action, outcome);
   };
   try {
-    // IUI-02: exercise the search owner's real read inside the counting window. A PPT edit only invalidates its own view.
+    // IUI-02: exercise the search owner's real read inside the counting window. A PPT edit invalidates the deck it changed; the
+    // platform's proof of that subject finishes before the notice goes out, so it is done before any discussion request starts.
     const { presentation: deck } = await json<{ presentation: { id: string; version: number } }>(await post(
       prefix + "/api/plugins/a1be8c16-c50b-45ea-9235-3bc9a4df9e89/ppt/" + encodeURIComponent(createdDeck.presentation.id), { description: privateBody }));
+    await pptNotice(2);
     assert.ok(f.host.search);
     const [reference] = await f.host.search.readReferences(project.project_id, [deckSubject]);
     assert.equal(reference?.label, deckTitle);
     assert.ok(backgroundReads >= 1);
     assert.equal(deckReads, 0, "a background owner read of the deck is not a discussion read: " + readSources.join(" || "));
-    const posted = await send({ client_id: randomUUID(), body: "", subjects: [deckSubject] });
+    const posted = await discussion(() => send({ client_id: randomUUID(), body: "", subjects: [deckSubject] }));
     assert.equal(deckReads, 1, "the send transaction proved the original object once: " + readSources.join(" || "));
-    const quoted = await send({ client_id: randomUUID(), body: "PPT quote", quote_id: posted.message.id });
+    const quoted = await discussion(() => send({ client_id: randomUUID(), body: "PPT quote", quote_id: posted.message.id }));
     const views = [{ message_id: posted.message.id, part: "message" }, { message_id: quoted.message.id, part: "quote" }];
-    const read = await json<SurfaceHomeDisplay>(await post(surfaces, { views }));
+    const read = await discussion(async () => json<SurfaceHomeDisplay>(await post(surfaces, { views })));
     assert.equal(deckReads, 2, "original and quote share one owner read: " + readSources.join(" || "));
     assert.deepEqual(read.groups.map(group => group.items.map(item => [item.subject, item.owner_plugin_id, item.fields, item.actions])),
       views.map(() => [[deckSubject, "a1be8c16-c50b-45ea-9235-3bc9a4df9e89", [], [{ ref: "open", primary: false }]]]));
@@ -155,12 +171,12 @@ test("IUI-02 IUI-03 IUI-10 IUI-21 ordered discussion objects belong to the origi
     assert.doesNotMatch(JSON.stringify(read), new RegExp(privateBody, "u"));
     const open = { views: [views[0]], click: { owner_plugin_id: row.owner,
       target: { kind: "object", subject: row.subject, installation: row.installation } } };
-    const opened = await json<{ owner_plugin_id: string; shell_key: string; item_id: string; installation: unknown }>(await post(surfaces, open));
+    const opened = await discussion(async () => json<{ owner_plugin_id: string; shell_key: string; item_id: string; installation: unknown }>(await post(surfaces, open)));
     assert.deepEqual([opened.owner_plugin_id, opened.shell_key, opened.item_id, opened.installation], [row.owner, "ppt", deck.id, row.installation]);
     assert.equal(deckReads, 3, "the click reuses the current request's fresh proof: " + readSources.join(" || "));
     const count = db.db.prepare("SELECT count(*) AS n FROM im_messages").get()?.n;
     withdraw = true;
-    const denied = await post(messages, { client_id: randomUUID(), body: "", subjects: [deckSubject] });
+    const denied = await discussion(() => post(messages, { client_id: randomUUID(), body: "", subjects: [deckSubject] }));
     assert.equal(deckReads, 4, "the refused send proved the object once more: " + readSources.join(" || "));
     assert.ok(!denied.ok);
     assert.doesNotMatch(await denied.text(), new RegExp(deckTitle + "|" + privateBody + "|" + deck.id, "u"));

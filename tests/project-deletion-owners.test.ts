@@ -78,7 +78,7 @@ function seed(home: string, projectId: string): void {
   const lingguang = openLingguangStore(home, projectId);
   const spark = lingguang.create({ title: "想法", body: "私密想法" });
   const talk = lingguang.openConversation([spark.id]);
-  lingguang.addReply(talk.conversation.id, "聊聊", "好", lingguang.conversation(talk.conversation.id));
+  lingguang.addReply(talk.conversation.id, "聊聊", "好");
   lingguang.close();
 
   const images = openImagesDatabase(home, projectId);
@@ -201,7 +201,7 @@ test("RAC-2457 deleting a project through the catalog removes the directory reco
     mkdirSync(shared, { recursive: true });
     const bind = (projectId: string, workspace: string, thread: string) => catalog.bindRuntimeContext({
       context: { runtime_id: "codex", stable_work_context_id: thread, host_declares_stable: true, workspace: { canonical_path: workspace, realpath_verified: false } },
-      project_id: projectId, actor_id: "test-user", user_confirmed: true,
+      project_id: projectId, actor_id: "test-user",
     });
     bind(gone, alone, "thread-alone");
     bind(gone, shared, "thread-shared-1");
@@ -210,15 +210,15 @@ test("RAC-2457 deleting a project through the catalog removes the directory reco
       const db = openTestSqlite(catalog.databasePath, { readonly: true });
       try { return (db.prepare("SELECT canonical_path FROM workspaces ORDER BY canonical_path").all() as Array<{ canonical_path: string }>).map(row => row.canonical_path); } finally { db.close(); }
     };
-    // Each project also has its own default output directory, a row that stores no path (SSC-20).
+    // Each project also has its own default location, a row that stores no path (SSC-20).
     const named = () => directories().map(directory => directory.startsWith("project-output:") ? directory : basename(directory));
-    // Rows come back by path; the two project ids are random, so their output rows are compared as a set. The personal space is made at Home
-    // initialization with its own output row (UPP-01), and deleting a project never touches it.
+    // Rows come back by path; the two project ids are random, so their default-location rows are compared as a set. The personal space is made at
+    // Home initialization with its own default location (UPP-01), and deleting a project never touches it.
     assert.deepEqual(named().sort(), ["alone", "shared", "project-output:personal", `project-output:${gone}`, `project-output:${kept}`].sort());
 
     await catalog.deleteProject(deletion(gone));
 
-    assert.deepEqual(named(), ["shared", "project-output:personal", `project-output:${kept}`], "the directory only the deleted project was in is gone with its own output row, the shared one stays");
-    assert.deepEqual(catalog.listWorkspaceMemberships().map(membership => [membership.project_id, membership.roles.join()]).sort(), [["personal", "output"], [kept, "input"], [kept, "output"]]);
+    assert.deepEqual(named(), ["shared", "project-output:personal", `project-output:${kept}`], "the directory only the deleted project was in is gone with its own default location, the shared one stays");
+    assert.deepEqual(catalog.listWorkspaceMemberships().map(membership => [membership.project_id, membership.default]).sort(), [["personal", true], [kept, false], [kept, true]]);
   });
 });

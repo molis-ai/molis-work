@@ -73,7 +73,6 @@ async function setup(t: TestContext) {
   const alterView = (caller: ActionCallContext) => {
     Object.assign(caller.permissions, { 0: "forged:grant" });
     if (caller.allowed_actions?.[0]) Object.assign(caller.allowed_actions[0], { capability_id: "forged.action" });
-    if (caller.allowed_capability_ids) Object.assign(caller.allowed_capability_ids, { 0: "forged.action" });
     if (caller.signal) Object.assign(caller.signal, { throwIfAborted: () => {} });
     Object.assign(caller, { query_only: undefined, read_only_effects: undefined, signal: undefined, assert_authority_current: () => {}, beforeEffect: async () => {} });
   };
@@ -110,9 +109,9 @@ async function setup(t: TestContext) {
   };
   const definition: PluginDefinition = { manifest: {
     plugin_uuid: ID, version: "1.0.0", name: "Scene probe", kind: "app",
-    publisher: { publisher_id: "sceneprobe", signature: "sceneprobe-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+    publisher: { publisher_id: "sceneprobe" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: ["storage:private", "artifact:read", "artifact:write", "model:invoke", PERMISSION].map(permission => ({ permission, reason: "场景验证" })),
-    capabilities: { provides: [], consumes: consumedDefinitions.map(value => value.capability_id) }, artifacts: { produces: [preview.type], consumes: [] }, ui: { contributions: [] },
+    capabilities: { provides: []}, artifacts: { produces: [preview.type], consumes: [] }, ui: { contributions: [] },
     events: { publishes: [{ event_type_id: EVENT, type_version: 1 }], subscribes: [] }, actions: [preview.definition, ...ownDefinitions], action_scenes: [scene],
   }, event_types: [{ event_type_id: EVENT, type_version: 1, validate: payload => payload }], start(context) {
     services = context.services;
@@ -234,12 +233,10 @@ for (const route of ["own", "consumed"] as const) {
     state.nested = { route, operation: "query" }; state.scrubControl = true;
     // W1-f: a grant without a provider admits only platform providers, so each grant names its provider (the probe plugin's own actions name it).
     const references = [{ ...judgment, provider_id: "scene-judgment" }, ...(["query", "command", "paid"] as const).map(operation => ({ ...nestedDefinition("own", operation), provider_id: ID }))];
-    const caller = { ...fixture.caller(), allowed_actions: references.map(value => ({ capability_id: value.capability_id, version: value.version, provider_id: value.provider_id })),
-      allowed_capability_ids: references.map(value => value.capability_id) };
+    const caller = { ...fixture.caller(), allowed_actions: references.map(value => ({ capability_id: value.capability_id, version: value.version, provider_id: value.provider_id })) };
     assert.equal((await fixture.actions.targets(caller)).length, 1);
     assert.deepEqual(caller.permissions, [PERMISSION]);
     assert.equal(caller.allowed_actions[0]!.capability_id, judgment.capability_id);
-    assert.equal(caller.allowed_capability_ids[0], judgment.capability_id);
     assert.equal(state.nestedReads, 1);
     assert.ok(state.metadata.includes(judgment.capability_id), "authorized judgment metadata remains visible");
     assert.ok(state.metadata.includes(nestedDefinition("own", "command").capability_id));

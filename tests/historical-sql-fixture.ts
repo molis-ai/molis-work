@@ -1,4 +1,4 @@
-import { GOALS_PLUGIN_ID, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
+import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 
 type SqlDatabase = {
   prepare(sql: string): { run(...params: unknown[]): unknown };
@@ -20,7 +20,7 @@ export function insertHistoricalPolicy(
     created_at?: string;
   },
 ): void {
-  const owner = { kind: "plugin", plugin_id: GOALS_PLUGIN_ID, publisher_signature: goalsManifest.publisher.signature };
+  const owner = { kind: "plugin", plugin_id: GOALS_PLUGIN_ID };
   const scope = input.goal_id ? { kind: input.scope === "ancestor_minimum" ? "ancestor_minimum" : "object", owner,
     subject: { kind: "goal", id: input.goal_id } } : { kind: "project_default", owner };
   const policy = (input.policy_json === undefined ? input.policy : JSON.parse(input.policy_json)) as { human_approval?: boolean };

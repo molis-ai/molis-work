@@ -1,7 +1,7 @@
 import { defineSubjectContextAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { definePresentationOverviewAction, definePresentationValuesAction } from "@molis-ai/molis-work-contracts/platform/presentation";
-import { newPublisher, PACKAGE_ACTIONS, signedPackage } from "./code-package.js";
+import { packageAuthor, PACKAGE_ACTIONS, codeBundle, withSubjectReader } from "./code-package.js";
 
 /**
  * A signed code package that presents its notes: an overview on the project's first page, and with `editorDialog` the subject context and
@@ -14,8 +14,8 @@ export function presentingPackage(scope: "project" | "home", options: { editorDi
   const kind = "sandbox-home-note", secondKind = "sandbox-home-appendix";
   const prefix = "fixture.notes";
   const start = { capability_id: PACKAGE_ACTIONS.add, version: 1 };
-  const output = { summary: { literal: "Add your first note" }, subjects: [], start: [start] };
-  return signedPackage(newPublisher(), (files, manifest) => {
+  const output = { summary: { literal: "Add your first note" }, items: [], next_cursor: null, start: [start] };
+  return codeBundle(packageAuthor(), (files, manifest) => {
     const [list, add] = manifest.actions!;
     const overview = definePresentationOverviewAction(prefix + ".overview", 1, "Notes overview", [], scope);
     // The overview's starting point is the add action: its intake says the stage opens to write one (the stage's own page decides how).
@@ -37,17 +37,18 @@ export function presentingPackage(scope: "project" | "home", options: { editorDi
     } as PluginManifest["presentation"];
     const descriptor = { contribution_id: contributionId, kind: "primary-page", label: "Notes",
       surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }], slots: [] };
-    files[PLUGIN_PACKAGE_FILES.entry] = `const P = ${JSON.stringify(prefix)}, descriptor = ${JSON.stringify(descriptor)}, declared = new Set(${JSON.stringify((actions as Array<{ capability_id: string }>).map(action => action.capability_id))});
+    files[PLUGIN_PACKAGE_FILES.entry] = withSubjectReader(`const P = ${JSON.stringify(prefix)}, descriptor = ${JSON.stringify(descriptor)}, declared = new Set(${JSON.stringify((actions as Array<{ capability_id: string }>).map(action => action.capability_id))});
 const noteKind = ${JSON.stringify(kind)}, appendixKind = ${JSON.stringify(distinctForms ? secondKind : null)};
 const overview = ${JSON.stringify(output)};
 export default {
   start(context) {
     const { storage } = context.services;
     const notes = () => JSON.parse(storage.get("notes") ?? "[]");
-    const noteContext = (_caller, { subject_id }) => {
+    const noteContext = (_caller, input) => {
+      const { subject_id } = input;
       const note = notes().find(note => note.id === subject_id);
       if (!note) throw Error("Note not found");
-      return { subject: { kind: noteKind, id: note.id }, revision: note.id, title: note.text, content: note.text, truncated: false, open: { surface: "workbench", id: note.id } };
+      return fixtureSubjects.subjectContext({ subject: { kind: noteKind, id: note.id }, revision: note.id, title: note.text, content: note.text, open: { surface: "workbench", id: note.id } }, input);
     };
     return { kind: "app", views: [{ descriptor, render: () => "" }], actions: [
       { capability_id: P + ".list", version: 1, handle: () => notes() },
@@ -57,7 +58,7 @@ export default {
         storage.set("notes", JSON.stringify(rows));
         return true;
       } },
-      { capability_id: P + ".overview", version: 1, handle: () => ({ ...overview, subjects: ${editorDialog ? "notes().slice(-2).flatMap(note => [noteKind, appendixKind].filter(Boolean).map(kind => ({ kind, id: note.id })))" : "[]"} }) },
+      { capability_id: P + ".overview", version: 1, handle: () => ({ ...overview, items: ${editorDialog ? "notes().slice(-2).flatMap(note => [noteKind, appendixKind].filter(Boolean).map(kind => ({ kind, id: note.id })))" : "[]"} }) },
       { capability_id: P + ".context", version: 1, handle: noteContext },
       { capability_id: P + ".values", version: 1, handle: (_caller, { subjects, fields }) => {
         const rows = notes();
@@ -76,7 +77,7 @@ export default {
     ].filter(action => declared.has(action.capability_id)) };
   },
 };
-`;
+`);
     files[PLUGIN_PACKAGE_FILES.client] = `const LIST = { capability_id: ${JSON.stringify(PACKAGE_ACTIONS.list)}, version: 1 };
 export default host => {
   const list = document.createElement("ul");

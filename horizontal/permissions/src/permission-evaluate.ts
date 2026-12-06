@@ -13,8 +13,9 @@ import {
 export interface PermissionHost {
   /**
    * Whether the subject is enabled in this scope by the Host's own records; false is refused (C-09). A plugin is enabled while it is turned on
-   * here; an outside MCP server or client (BLIND-14) only once the person enabled it here. A subject with nothing to enable (the person, the
-   * assistant, a task, a site) is enabled.
+   * here; an outside MCP server only once the person added it here. An outside MCP client is enabled by the person's switch in the space
+   * (`client:use`, read from the grants by the evaluator), so the Host answers false for one unless it is the Host's own Agent. A subject with
+   * nothing to enable (the person, the assistant, a task, a site) is enabled.
    */
   enabled(subject: PermissionSubject, scope: PermissionScope): boolean;
   /**
@@ -59,7 +60,21 @@ function inScope(request: PermissionCheckRequest): boolean {
 /** The subject key of a partition's own settings: its trust tier, its folders' modes and, for the personal space, its cross-space switch. */
 export const spaceSubjectKey = (partitionId: string) => `space:${partitionId}`;
 
+const SERVICE_PREFIX = capabilities.service("");
+
 const ASKS: ReadonlySet<EffectClass> = new Set(["external_send", "destructive"]);
+const HOME_SCOPE_KEY = permissionScopeKey({ kind: "home" });
+/**
+ * The held services that reach this computer itself rather than the space's work (reading a page served on this computer, reading its local
+ * tools, reading the person's own command files): their allow is kept in the Home scope, like a plugin's own `local_access`, and holds in every space the plugin is enabled in. Every
+ * other held service is kept in, and read from, only the space the plugin was installed or enabled in (batch 113 P3 review: a Home allow of
+ * any other service never reaches a space through this evaluation). The one place a Home allow is asked for a space is the Host's own
+ * question about a Home-level plugin, whose agreements are kept in the Home scope (`holdsService` in `apps/local-host/src/permission-host.ts`):
+ * it asks the Home scope only after the space answered with no explicit deny, so the person's refusal in the space comes first, and a plugin
+ * not enabled in the Home is refused there (统筹 12-05 security review).
+ */
+export const THIS_COMPUTER_SERVICES: readonly string[] = ["materials:fetch_local", "local-tools:read", "commands:read"];
+const THIS_COMPUTER_CAPABILITIES: ReadonlySet<string> = new Set(THIS_COMPUTER_SERVICES.map(permission => capabilities.service(permission)));
 const deny = (floorId: PermissionDenyFloor, reason: string): PermissionDecision => ({ verdict: "deny", floorId, reasonKey: `permissions.deny.${reason}` });
 const prompt = (effect: EffectClass): PermissionDecision => ({ verdict: "prompt", promptKey: `permissions.prompt.${effect}`, defaultLifespan: "permanent", allowedLifespans: ["permanent", "once"] });
 const allowed = (grant: GrantView): PermissionDecision => ({ verdict: "allow", grantId: grant.grantId, via: grant.origin === "action_as_grant" ? "action_as_grant" : "persistent_grant" });
@@ -78,6 +93,18 @@ function personalAllows(other: string, grants: GrantLookup): boolean {
     return Boolean(found.allow && !found.deny);
   };
   return on(capabilities.spaceCross) && (on(capabilities.spaceUse(other)) || on(capabilities.spaceUse("all")));
+}
+
+/**
+ * An outside MCP client is enabled in the space its call works in only while the person's switch for it there is on (`client:use`, batch 113
+ * BLIND-14): the space a partition call targets, or, for a Home-wide action, the space the call comes from. Without a space it is not enabled.
+ */
+function clientTurnedOn(request: PermissionCheckRequest, subjectKey: string, grants: GrantLookup): boolean {
+  if (request.subject.kind !== "mcp_client") return false;
+  const space = request.scope.kind === "partition" ? request.scope.partitionId : request.caller.project_id;
+  if (!space) return false;
+  const found = grants.find(permissionScopeKey({ kind: "partition", partitionId: space }), subjectKey, capabilities.clientUse);
+  return Boolean(found.allow && !found.deny);
 }
 
 /** The call targets the space it comes from (or the Home for a Home-wide caller): never another project, ticked or not. */
@@ -117,8 +144,14 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   if (crossing) return crossing;
   // 1. An explicit deny, a disabled plugin, or a write into a folder set to read-only.
   const own = grants.find(scopeKey, subjectKey, capability);
-  if (own.deny) return deny("explicit_deny", "explicit");
-  if (!host.enabled(request.subject, request.scope)) return deny("C-09", "disabled");
+  // A platform service that runs a command or sends out (batch 113 P3) is held by a lasting allow the person's install, enable or add recorded
+  // under the plugin: in the space it was installed or enabled in (checked as `own`, below), or in the Home scope for one that reaches this
+  // computer itself (`THIS_COMPUTER_SERVICES`), read here for every space; the Home scope is never read for any other. A deny in either, the
+  // person turning it off, refuses.
+  const held: { readonly allow?: GrantView; readonly deny?: GrantView } = THIS_COMPUTER_CAPABILITIES.has(capability) && scopeKey !== HOME_SCOPE_KEY
+    ? grants.find(HOME_SCOPE_KEY, subjectKey, capability) : {};
+  if (own.deny || held.deny) return deny("explicit_deny", "explicit");
+  if (!host.enabled(request.subject, request.scope) && !clientTurnedOn(request, subjectKey, grants)) return deny("C-09", "disabled");
   const folder = folderOf(capability), partition = request.scope.kind === "partition" ? request.scope.partitionId : undefined;
   const folderMode: { readonly allow?: GrantView; readonly deny?: GrantView } = folder !== undefined && partition !== undefined
     ? grants.find(scopeKey, spaceSubjectKey(partition), capabilities.dirWrite(folder)) : {};
@@ -157,6 +190,13 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   }
   // Local files and network pass only on the stored allow the install asked for (never steps 3–4).
   if (localAccess) return deny("explicit_deny", "local_access");
+  // A platform service that runs a command, sends out or deletes (batch 113 P3) passes only on the lasting allow the person's install, enable
+  // or add recorded: one in this space passed at step 2; one in the Home scope, kept only for a service that reaches this computer itself,
+  // passes here (step 1 already refused a disabled plugin, C-09, and a deny). It is never the scope's default and never asked. A service that
+  // reaches this computer itself is held whatever effect it is asked with, its read-only look at the machine included (12-05 review). A service that reads or writes ordinarily goes on to step 3.
+  if (capability.startsWith(SERVICE_PREFIX) && (THIS_COMPUTER_CAPABILITIES.has(capability) || (effect !== "read" && effect !== "local_write"))) {
+    return held.allow ? allowed(held.allow) : deny("explicit_deny", "service_not_held");
+  }
   const defaults = inScope(request);
   // 3. Between enabled parts of one scope, reading and ordinary writing pass; a command or a path follows the rules for folders instead.
   const touchesFolder = request.resourcePath !== undefined || capability.startsWith("dir:") || capability.startsWith("exec:");

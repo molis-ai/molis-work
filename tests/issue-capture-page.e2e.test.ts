@@ -151,7 +151,7 @@ test("ISSUE-37 an unfinished capture survives leaving the page and saves once fr
   await v.until("!$('[data-issue-submit]').disabled"); await v.send();
   await v.until("$('[data-state=attention]')?.textContent.includes('模型暂时不可用')", 30_000);
   // A full navigation: the words and why it is waiting come back with the page that opens next; the picture has to be added again.
-  await v.go(`/projects/${b.projectId}/?desktop=1`);
+  await v.go(`/projects/${b.projectId}/`);
   await v.chord(); await v.composerFocused();
   await v.until("$('[data-state=attention]')?.textContent.includes('模型暂时不可用，点开手动保存，或检查模型设置 请重新添加截图。')");
   // The dot comes from the view's status message to the shell, a moment after the row is drawn.

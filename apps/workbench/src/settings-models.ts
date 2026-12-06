@@ -9,7 +9,7 @@ import type {
   ModelRecord,
   ModelThinkingMode,
 } from "@molis-ai/molis-work-contracts/modules/model-providers";
-import { promptCacheIsClientControlled } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { DEFAULT_PROMPT_CACHE_MODE, promptCacheIsClientControlled } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { renderCollapsible, renderCombobox } from "@molis-ai/molis-work-design-system";
 import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { renderConnectionProgress } from "./service-connection-parts.js";
@@ -46,6 +46,8 @@ export interface ModelTemplateChoice {
   readonly fills_base_url: boolean;
   /** Whether choosing it fills a model ID the provider keeps stable. */
   readonly fills_model: boolean;
+  /** A model served on this machine, reached without a key (D-30): the form asks for none. */
+  readonly no_key?: true;
 }
 
 export interface ModelSettingsModel {
@@ -100,6 +102,7 @@ const CHECK_FAILURES: Readonly<Record<string, readonly [string, StateRingState, 
   "model_provider.request_refused": ["workbench.settings-models.check-request-refused", "failed", "attention"],
   "model_provider.provider_failed": ["workbench.settings-models.check-provider-failed", "failed", "attention"],
   "model_provider.unreachable": ["workbench.settings-models.check-unreachable", "unavailable", "attention"],
+  "model_provider.keyless_remote": ["workbench.settings-models.check-keyless-remote", "failed", "attention"],
   "model_provider.timed_out": ["workbench.settings-models.check-timed-out", "unavailable", "attention"],
   "model_provider.response_invalid": ["workbench.settings-models.check-response-invalid", "failed", "attention"],
 };
@@ -244,7 +247,8 @@ function renderFormatField(provider: ModelProviderRecord, p: ModelSettingsPrimit
 function renderDraftTemplates(model: ModelSettingsModel, p: ModelSettingsPrimitives): string {
   const template = model.templates.find((choice) => choice.template_id === model.draft_template_id) ?? null;
   const name = template === null ? "" : p.escape(template.display_name);
-  const note = template === null ? "" : !template.fills_base_url ? uiText.text("workbench.settings-models.name-format-chosen-still-needed-base-url-api", { name })
+  const note = template === null ? "" : template.no_key ? uiText.text("workbench.settings-models.name-runs-computer-still-needed-model-id", { name })
+    : !template.fills_base_url ? uiText.text("workbench.settings-models.name-format-chosen-still-needed-base-url-api", { name })
     : !template.fills_model ? uiText.text("workbench.settings-models.name-address-format-filled-still-needed-api-key", { name })
     : uiText.text("workbench.settings-models.name-address-format-model-filled-still-needed-api", { name });
   return `<section class="model-section" aria-label="${uiText("workbench.settings-models.common-providers")}">
@@ -296,7 +300,8 @@ function renderFacts(provider: ModelProviderRecord, health: ModelProviderHealth 
   const users = !ready(provider) ? uiText.text("workbench.settings-models.nothing-can-use-right-now")
     : model.providers.find(ready)?.provider_id === provider.provider_id ? uiText.text("workbench.settings-models.default-used-wherever-no-model-chosen") : uiText.text("workbench.settings-models.used-only-where-chosen");
   return renderCard({ className: "model-facts", body: [
-    row(uiText.text("workbench.settings-models.key"), uiText.text("workbench.settings-models.encrypted-computer-neither-page-nor-assistant-sees"), `<strong>${key ? p.escape(key.display_name) : uiText("workbench.settings-models.no-key-yet")}</strong>`),
+    row(uiText.text("workbench.settings-models.key"), uiText.text("workbench.settings-models.encrypted-computer-neither-page-nor-assistant-sees"), `<strong>${provider.auth_mode === "none" ? uiText("workbench.settings-models.no-key-needed")
+      : key ? p.escape(key.display_name) : uiText("workbench.settings-models.no-key-yet")}</strong>`),
     row(uiText.text("workbench.settings-models.reachable"), uiText.text("workbench.settings-models.checked-before-each-save"), reachability(health, p)),
     row(uiText.text("workbench.settings-models.what-can-do"), uiText.text("workbench.settings-models.each-call-billed-account-service"), `<span>${p.escape(models)}</span>`),
     row(uiText.text("workbench.settings-models.used"), sharing.length ? uiText.text("workbench.settings-models.same-key-also-serves-names", { names: sharing.join(uiText.text("common.list.separator")) }) : uiText.text("workbench.settings-models.changing-key-turning-off-affects-these"), `<span>${users}</span>`),
@@ -327,7 +332,7 @@ function renderPromptCacheField(
   p: ModelSettingsPrimitives,
 ): string {
   const controllable = promptCacheIsClientControlled(provider.api_format);
-  const current = provider.prompt_cache ?? "off";
+  const current = provider.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE;
   const options = PROMPT_CACHE_MODES
     .filter((mode) => controllable || mode.value !== "required")
     .map((mode) => `<option value="${mode.value}"${mode.value === current ? " selected" : ""}>${p.escape(uiText.text(mode.label))}</option>`)
@@ -343,9 +348,14 @@ function renderPromptCacheField(
 }
 
 /**
- * Whether the model thinks before answering. It costs more tokens and time, so it is off until the user turns it on.
- * A format with no thinking field shows why instead of an option that could never be saved.
+ * Whether the model thinks before answering. It costs more tokens and time, so it is off until the user turns it on: adaptive (the
+ * model decides how much) or within a budget the person sets (BLIND-19). The budget box starts from a suggestion, not a limit; the
+ * protocol's own floor is the model runtime's to meet. A format with no thinking field shows why instead of an option that could
+ * never be saved.
  */
+/** Where the budget box starts when thinking within a budget is first chosen: a suggestion the person changes, not a limit. */
+const SUGGESTED_THINKING_BUDGET = 8_192;
+
 function renderThinkingField(provider: ModelProviderRecord, p: ModelSettingsPrimitives): string {
   const current: ModelThinkingMode = provider.thinking ?? "off";
   if (provider.api_format !== "anthropic-messages") return `<div class="model-field">
@@ -353,12 +363,19 @@ function renderThinkingField(provider: ModelProviderRecord, p: ModelSettingsPrim
       <select class="mw-select" id="model-thinking" data-model-thinking="${p.escape(provider.provider_id)}" disabled><option value="off" selected>${p.escape(uiText.text("common.control.close"))}</option></select>
       <p class="model-field-note">${p.escape(uiText.text("workbench.settings-models.format-has-no-thinking-level-turn"))}</p>
     </div>`;
-  const options = ([["off", "common.control.close"], ["adaptive", "workbench.settings-models.thinking-adaptive"]] as const)
-    .map(([value, label]) => `<option value="${value}"${value === current ? " selected" : ""}>${p.escape(uiText.text(label))}</option>`).join("");
+  const chosen = typeof current === "object" ? "budget" : current;
+  const options = ([["off", "common.control.close"], ["adaptive", "workbench.settings-models.thinking-adaptive"], ["budget", "workbench.settings-models.thinking-budget"]] as const)
+    .map(([value, label]) => `<option value="${value}"${value === chosen ? " selected" : ""}>${p.escape(uiText.text(label))}</option>`).join("");
+  const tokens = typeof current === "object" ? current.budget_tokens : SUGGESTED_THINKING_BUDGET;
   return `<div class="model-field">
       <label for="model-thinking">${uiText("workbench.settings-models.thinking")}</label>
       <select class="mw-select" id="model-thinking" data-model-thinking="${p.escape(provider.provider_id)}">${options}</select>
       <p class="model-field-note">${p.escape(uiText.text("workbench.settings-models.when-model-thinks-before-answering-usage-waiting-time"))}</p>
+    </div>
+    <div class="model-field" data-model-thinking-budget-field${chosen === "budget" ? "" : " hidden"}>
+      <label for="model-thinking-budget">${uiText("workbench.settings-models.thinking-budget-tokens")}</label>
+      <input class="mw-input" id="model-thinking-budget" type="number" inputmode="numeric" min="1" step="1" value="${tokens}" data-model-thinking-budget>
+      <p class="model-field-note">${p.escape(uiText.text("workbench.settings-models.thinking-budget-note"))}</p>
     </div>`;
 }
 
@@ -374,20 +391,24 @@ function renderCredentialField(provider: ModelProviderRecord, hasCredential: boo
   const missing = selectedId && !connections.some(row => row.service_id === "model-api" && row.connection_id === selectedId);
   const replacing = hasCredential || Boolean(selectedId);
   const where = model.key_hint ?? uiText.text("workbench.settings-models.find-api-key-services-console");
+  // A model served on this machine is reached without a key (D-30): the switch hides the key and nothing is sent or stored.
+  const keyless = provider.auth_mode === "none";
+  const noKey = `<div class="model-field">${renderSwitch({ label: uiText.text("workbench.settings-models.no-key-needed-local-service"), checked: keyless, attrs: { "data-model-no-key": provider.provider_id } })}
+      <p class="model-field-note">${uiText("workbench.settings-models.local-service-no-key-only-this-computer")}</p></div>`;
   const keyField = `<div class="model-field" data-model-key-field${selectedId ? " hidden" : ""}>
       <label for="model-api-key">${replacing ? uiText("workbench.settings-models.new-api-key") : uiText("workbench.settings-models.name-api-key", { name: provider.display_name })}</label>
       <input class="mw-input" id="model-api-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…" data-model-api-key>
       <p class="model-field-note">${replacing ? uiText("workbench.settings-models.current-key-keeps-working-new-one-replaces-only") : `${p.escape(where)}${uiText.text("workbench.settings-models.encrypted-computer-never-shown-again-after-saving")}`}</p>
     </div>`;
-  if (!usable.length && !missing) return keyField;
-  return `<div class="model-field"><label for="model-connection">${uiText("workbench.settings-models.which-key")}</label>
+  if (!usable.length && !missing) return `${noKey}<div data-model-key-area${keyless ? " hidden" : ""}>${keyField}</div>`;
+  return `${noKey}<div data-model-key-area${keyless ? " hidden" : ""}><div class="model-field"><label for="model-connection">${uiText("workbench.settings-models.which-key")}</label>
     <select class="mw-select" id="model-connection" data-model-connection>
       <option value="">${uiText(replacing ? "workbench.settings-models.use-new-key" : "workbench.settings-models.enter-new-key")}</option>
       ${usable.map((row) => `<option value="${p.escape(row.connection_id)}"${row.connection_id === selectedId ? " selected" : ""}${row.state !== "connected" ? " disabled" : ""}>${p.escape(row.display_name)}${row.state !== "connected" ? ` · ${uiText.text("workbench.settings-models.connection-unavailable")}` : ""}</option>`).join("")}
       ${missing ? `<option value="${p.escape(selectedId)}" selected disabled>${uiText("workbench.settings-models.previous-connection-unavailable-choose-another")}</option>` : ""}
     </select><a class="mw-btn mw-btn--link" href="/settings/connectors?connector=model-api">${uiText("workbench.settings-models.manage-keys-service-connections")}</a>
   </div>
-    ${keyField}`;
+    ${keyField}</div>`;
 }
 
 function renderModelList(provider: ModelProviderRecord, p: ModelSettingsPrimitives): string {

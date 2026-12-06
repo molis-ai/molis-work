@@ -4,14 +4,17 @@ import test from "node:test";
 import { ActionError, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { KNOWLEDGE_READ_MAX_CHARS, knowledgeActions, type KnowledgeListEntry, type KnowledgeListRequest, type KnowledgeListResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { knowledgeActions, type KnowledgeListEntry, type KnowledgeListRequest, type KnowledgeListResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
-import { codingManifest, knowledgeCatalogMaterial, withKnowledgeTools } from "@molis-ai/molis-work-plugin-coding";
+import { knowledgeCatalogMaterial, withKnowledgeTools } from "@molis-ai/molis-work-plugin-coding";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { KnowledgeOrganizer, KnowledgeService, PLAIN_SECTION_CHARS, RoundBudget, grepLines, locateSections, outlineOf } from "@molis-ai/molis-work-service-knowledge";
 import { searchSourceKey } from "@molis-ai/molis-work-contracts/services/search";
-import { openKnowledgeCards } from "@molis-ai/molis-work-storage";
+import { openKnowledgeCards, KNOWLEDGE_HOME_TABLES, registerHomeTables } from "@molis-ai/molis-work-storage";
 import { person, referenceOwners } from "./fixtures/reference-owners.js";
+
+// The card tables in home.db as the Host's list registers them (apps/local-host/src/home-stores.ts); this test opens no Host.
+registerHomeTables(KNOWLEDGE_HOME_TABLES);
 
 // specs/project-knowledge K0: one set of actions every agent in a project reads knowledge through.
 
@@ -24,10 +27,6 @@ async function fixture(t: import("node:test").TestContext) {
   return { ...f, knowledge, cards };
 }
 const HANDBOOK = ["试用手册的开头说明。", "", "# 准备", "安装 Molis Work。", "", "## 账号", "每人一个账号，编号 MW-0042。", "", "```", "# 这不是标题", "```", "", "# 反馈", "把试用反馈写进 Goal。"].join("\n");
-
-test("PRR-05 Coding consumes knowledge.list for the project catalog", () => {
-  assert.ok(codingManifest.capabilities?.consumes.includes(knowledgeActions.list.capability_id), "the real client refuses an action the Manifest does not consume");
-});
 
 test("PMAT-01 PMAT-38 the seven knowledge actions are reads every audience reaches through the directory", () => {
   const definitions = Object.values(knowledgeActions);
@@ -173,10 +172,10 @@ test("PMAT-06 PMAT-09 read returns the owner's original text of one section, wit
   assert.equal(section.remaining, 0);
   const part = await f.knowledge.read(access, { subject: { kind: "page", id: "p1" }, anchor: "h2", offset: 3, max_chars: 200 });
   assert.equal(part.start, section.start + 3);
-  const long = "长".repeat(KNOWLEDGE_READ_MAX_CHARS + 500);
+  const long = "长".repeat(18_000 + 500);
   f.pages.set("p1", { id: "p1", title: "长文", body: long, version: 5 });
-  const first = await f.knowledge.read(access, { subject: { kind: "page", id: "p1" }, max_chars: KNOWLEDGE_READ_MAX_CHARS });
-  assert.deepEqual([first.text.length, first.remaining], [KNOWLEDGE_READ_MAX_CHARS, 500], "a long piece says how much is left instead of cutting silently");
+  const first = await f.knowledge.read(access, { subject: { kind: "page", id: "p1" }, max_chars: 18_000 });
+  assert.deepEqual([first.text.length, first.remaining], [18_000, 500], "a long piece says how much is left instead of cutting silently");
 });
 
 test("PMAT-06 an anchor the current text does not have is refused with its revision", async t => {
@@ -339,6 +338,7 @@ test("F-horiz-runtime-34 read, grep, organize, locate and glob enforce post-awai
   assert.deepEqual([archivedAll.sections, archivedAll.unread.length], [[], 1]);
 
   // 5. KnowledgeWorkspace.glob rethrows AbortError instead of turning it into unread.
+  let readError: Error = abortError;
   const globClient: ActionClient = {
     discover: async () => [
       { capability_id: workspaceReadActions.file.capability_id, version: workspaceReadActions.file.version, operation: "query" as const, provider: { provider_id: "ws", title: "WS", kind: "system" }, action: workspaceReadActions.file.action, availability: { available: true } } as ActionView,
@@ -349,11 +349,19 @@ test("F-horiz-runtime-34 read, grep, organize, locate and glob enforce post-awai
       if (ref.capability_id === projectDirectoryActions.get.capability_id) {
         return { directories: [{ workspace_id: "w1", display_name: "Docs", state: "ok", realpath_verified: true }] };
       }
-      throw abortError;
+      throw readError;
     },
   };
   await assert.rejects(
     () => f.knowledge.glob({ client: globClient, caller: reader() }, { pattern: "**/*.md" }),
     { name: "AbortError" },
   );
+  // SLIM-20-L1s: the same directory and file ports must not expose a filesystem path as an unread reason.
+  readError = new Error("EACCES: /private/example/material.md");
+  const access = { client: globClient, caller: reader() };
+  const glob = await f.knowledge.glob(access, { pattern: "**/*.md" });
+  assert.deepEqual(glob.unread.map(item => item.reason), ["knowledge.unreadable"]);
+  const grep = await f.knowledge.grep(access, { pattern: "word", subjects: [{ kind: "workspace_file", id: "w1:material.md" }] });
+  assert.deepEqual(grep.unread.map(item => item.reason), ["knowledge.unreadable"]);
+
 });

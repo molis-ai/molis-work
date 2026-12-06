@@ -31,7 +31,7 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
     const status=root.querySelector('[data-sync-status]'),error=root.querySelector('[data-sync-error]'),retry=root.querySelector('[data-sync-retry]');
     let state=null,busy=false,dirty=false,listSnapshot=null,readGeneration=0,loading=false,retryAction;
     const node=(tag,cls,text)=>{const el=document.createElement(tag);el.className=cls;if(text)el.textContent=text;return el;};
-    const namespace=(s)=>JSON.stringify([s.plugin_id,s.publisher_id,s.publisher_signature,s.collection_id,s.schema_version]);
+    const namespace=(s)=>JSON.stringify([s.plugin_id,s.collection_id,s.schema_version]);
     const request=(path,body,method,base='/api/sync')=>molisWorkRequest(base+path,{method:method||'GET',headers:state?.policy?.spaceId?{'x-molis-sync-space':state.policy.spaceId}:{},...(body===undefined?{}:{body}),fallback:readText("workbench.settings-sync.sync-temporarily-unavailable")});
     const button=(label,run)=>{const el=node('button','mw-btn mw-btn--secondary',readText(label));el.type='button';el.addEventListener('click',()=>{if(!root.isConnected)return;try{Promise.resolve(run()).catch(failure=>{if(root.isConnected){error.hidden=false;error.textContent=failure.message;}});}catch(failure){error.hidden=false;error.textContent=failure.message;}});return el;};
     const sheet=(title,body,actions,progress)=>{

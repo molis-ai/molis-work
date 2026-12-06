@@ -7,7 +7,7 @@ import { ACTION_TEXT } from "./manifest-action-text.js";
 import { riskMethods } from "./methods.js";
 import { riskPresentation, riskPresentationActions } from "./presentation.js";
 import { riskSync } from "./replication.js";
-import { riskReviewActions, SCHEDULE_TASKS } from "./review.js";
+import { riskReviewActions } from "./review.js";
 import { riskSearchActions } from "./search.js";
 import { RISK_UI_CONTRIBUTION_ID } from "./ui.js";
 
@@ -21,11 +21,10 @@ const ACTION_PERMISSIONS = [...new Set(RISK_ACTIONS.flatMap(definition => defini
  */
 export const riskManifest: PluginManifest = {
   plugin_uuid: RISK_PLUGIN_ID,
-  version: "0.1.0",
   name: "风险", name_text: { key: "risk.directory.name" },
   summary: "记下项目的风险，按状态看全局，到点复查。", summary_text: { key: "risk.directory.summary" },
   kind: "native",
-  publisher: { publisher_id: "molis", signature: "official-risk-binding" },
+  publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [
     ...ACTION_PERMISSIONS.map(permission => ({ permission, reason: "按你的权限读取或管理项目里的风险", reason_text: { key: "risk.permission.action.reason" } })),
@@ -43,7 +42,7 @@ export const riskManifest: PluginManifest = {
   databases: { partition: RISK_DATABASE },
   sync: riskSync,
   // A risk's review is a Schedule task (review.ts); called as the risk action's caller.
-  capabilities: { provides: [], consumes: [...Object.values(SCHEDULE_TASKS).map(reference => reference.capability_id), "search.query"] },
+  capabilities: { provides: [] },
   artifacts: { produces: [], consumes: [] },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "risk" },
     help: {

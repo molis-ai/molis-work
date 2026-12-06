@@ -78,7 +78,7 @@ function requiredRuntimeId(value: string): string {
 function requiredActorId(value: string): string {
   const actorId = value.trim();
   if (!actorId) {
-    throw bindingErrors.user_confirmation_required("绑定操作必须记录执行者");
+    throw bindingErrors.actor_required("绑定操作必须记录执行者");
   }
   return actorId;
 }

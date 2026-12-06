@@ -4,7 +4,7 @@ import type { AttentionSurfaceEntry } from "@molis-ai/molis-work-contracts/modul
 import { CONTEXT_RELATION_TYPES } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { ActionError, defineSubjectContextAction, type ActionAvailability, type ActionDefinition, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { definePresentationOverviewAction, definePresentationValuesAction, type PresentationObject, type PresentationOverview, type PresentationOverviewDeclaration, type PresentationValueItem, type PresentationValues, type PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
-import { SURFACE_HOME_ORDER_LIMIT, type SurfaceDescription, type SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { type SurfaceDescription, type SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { readSurfaceValues, startSurfaceRead, SurfaceCompositionService, type SurfaceComposePorts, type SurfaceHomePlugin, type SurfaceHomePorts, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
@@ -26,7 +26,7 @@ const card = (result: SurfaceDescription, owner: SurfacePlugin) => result.groups
 function installation(name: string, order: number, options: Partial<SurfacePlugin> = {}): SurfacePlugin & { home: SurfaceHomePlugin } {
   const scope = options.scope ?? "project";
   return { plugin_id: ownerId(name), text_owner: pluginTextOwner({ plugin_uuid: ownerId(name), ui: { locales: { text_prefix: name } } }), install_id: name + "-" + scope, state: "running", slots: [], revision: "release-r1", ...options,
-    scope, home: options.home ?? { order, installation_generation: "generation-1", version: "1.0.0", manifest_digest: "digest-" + name, stage_view_id: "stage" } };
+    scope, home: options.home ?? { order, installation_generation: "generation-1", manifest_digest: "digest-" + name, stage_view_id: "stage" } };
 }
 
 function ownedView(plugin: SurfacePlugin, definition: ActionDefinition, availability: ActionAvailability = available, providerId = plugin.install_id): ActionView {
@@ -112,10 +112,10 @@ test("SCS-07 SCS-08 home is personal before reads and a supplied order only rank
   assert.deepEqual(pinned.groups.slice(1).map(group => group.owner_plugin_id), [b.plugin_id, a.plugin_id]);
   assert.notEqual(pinned.revision, defaultOrder.revision);
   await assert.rejects(h.compose({ ...request, home_order: [b.plugin_id, b.plugin_id] }), { code: "actions.input_invalid" });
-  await assert.rejects(h.compose({ ...request, home_order: Array.from({ length: SURFACE_HOME_ORDER_LIMIT + 1 }, (_, index) => ownerId("x" + index)) }),
-    { code: "actions.input_invalid" });
   await assert.rejects(h.compose({ slot: { kind: "discussion" }, home_order: [b.plugin_id] }), { code: "actions.input_invalid" });
   assert.deepEqual(h.counts, { admission: 2, catalog: 2, directory: 2, corrections: 2, attention: 2, relations: 0 });
+  const longOrder = Array.from({ length: 501 }, (_, index) => ownerId("x" + index));
+  assert.deepEqual((await h.compose({ ...request, home_order: [...longOrder, b.plugin_id] })).groups.slice(1).map(group => group.owner_plugin_id), [b.plugin_id, a.plugin_id]);
 });
 
 test("SCS-08: a dual owner's identical provider and action refs cannot mix Home and project field reads", async () => {
@@ -181,7 +181,7 @@ test("SCS-08 SCS-11 SCS-12 SSC-18 cards preserve exact starts and restore routes
   assert.deepEqual(readCalls, [ready.install_id, duoProject.install_id]);
   assert.equal(result.groups.filter(group => group.kind === "plugin").length, 8);
   assert.equal(result.groups.some(group => group.kind === "continue"), false);
-  const readyRelease = { scope: "project", install_id: "notes-project", installation_generation: "generation-1", version: "1.0.0", manifest_digest: "digest-notes" };
+  const readyRelease = { scope: "project", install_id: "notes-project", installation_generation: "generation-1", manifest_digest: "digest-notes" };
   assert.equal(card(result, ready).state, "ok");
   assert.deepEqual(card(result, ready).items, []);
   assert.deepEqual(card(result, ready).plugin_card, {

@@ -18,7 +18,7 @@ export interface MolisWorkRuntimePayloadOptions {
   /** Desktop tooling verifies download integrity and architecture before calling. */
   nodeExecutablePath: string;
   /** Build outputs only. The signer and its private key never enter the payload. */
-  desktopDistribution?: { readonly profile: string; readonly signedPackages?: string; readonly account?: unknown; readonly syncOrigin?: string };
+  desktopDistribution?: { readonly profile: string; readonly bundledPackages?: string; readonly account?: unknown; readonly syncOrigin?: string };
 }
 
 function validateDistributionSyncOrigin(syncOrigin: string | undefined, expected: string, authOrigin: string): string | undefined {
@@ -76,8 +76,8 @@ export async function createMolisWorkRuntimePayload(options: MolisWorkRuntimePay
       profile: distribution.profile,
       account,
       syncOrigin,
-      signedPackages: distribution.signedPackages
-        ? await digestPaths(path.dirname(distribution.signedPackages), [path.basename(distribution.signedPackages)])
+      bundledPackages: distribution.bundledPackages
+        ? await digestPaths(path.dirname(distribution.bundledPackages), [path.basename(distribution.bundledPackages)])
         : null,
     }),
   })).digest("hex");
@@ -92,14 +92,11 @@ export async function createMolisWorkRuntimePayload(options: MolisWorkRuntimePay
       if (account) {
         await fs.writeFile(path.join(host, "selected-account-config.json"), JSON.stringify({ account, syncOrigin }), { flag: "wx" });
       }
-      if (distribution.signedPackages) {
-        // The build already put the unsigned drafts (`<plugin_id>.draft.json`, batch 41) in this folder: each signed package goes in beside
-        // them, and still never over a file that is there. The Host refuses a draft whose package also lies here signed.
+      if (distribution.bundledPackages) {
         const bundled = path.join(host, "bundled-plugins");
-        await fs.mkdir(bundled, { recursive: true });
-        for (const name of (await fs.readdir(distribution.signedPackages)).sort()) {
-          await fs.cp(path.join(distribution.signedPackages, name), path.join(bundled, name), { recursive: true, force: false, errorOnExist: true });
-        }
+        // The staged app always ships exactly the packages assembled from this release's source.
+        await fs.rm(bundled, { recursive: true, force: true });
+        await fs.cp(distribution.bundledPackages, bundled, { recursive: true });
       }
     }
     await fs.rename(staged, destination);

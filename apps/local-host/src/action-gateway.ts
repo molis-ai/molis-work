@@ -8,8 +8,9 @@ import { currentCallId, markCallRecorded, newCallId } from "@molis-ai/molis-work
 import { actionErrorFromResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { postToResidentHost, residentHostOrigin, type ResidentHostAnswer } from "./resident-host-request.js";
 
+/** The resident Host's one internal loopback address; every forwarding process names what it asks for in `operation` (header and body). */
 export const ACTION_GATEWAY_PATH = "/api/internal/action-service";
-export { actionGatewayHomeId } from "./action-gateway-identity.js";
+export { ACTION_GATEWAY_OPERATION_HEADER, ACTION_GATEWAY_OPERATIONS, actionGatewayHomeId, type ActionGatewayOperation } from "./action-gateway-identity.js";
 
 const CALL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /**

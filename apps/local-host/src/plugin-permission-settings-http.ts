@@ -13,7 +13,7 @@ const DOOR: Readonly<Record<string, { capability_id: string; version: number }>>
 
 /**
  * The Host settings door for the plugins that run as the Home's own instance (BL-700, S-94), shared by every project: what they hold. Installing
- * is the one consent for every declared permission (install means grant), so there is nothing to switch here. A signed package is installed in a
+ * is the one consent for every declared permission (install means grant), so there is nothing to switch here. A package is installed in a
  * partition (batch 109-3): it is switched off, on and taken off at that partition's settings door, never here. The Host settings transport has
  * already passed the shared local control guard. The person's act has no project, and a plugin's page is refused.
  */

@@ -1,14 +1,16 @@
+import { pageByKey } from "@molis-ai/molis-work-plugin-sdk";
+import { constants as bufferConstants } from "node:buffer";
 import { constants } from "node:fs";
 import { lstat, open, readdir, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative, sep } from "node:path";
 import type { PluginDirectoryEntry, PluginDirectoryReadRequest, PluginDirectoryReadResult } from "@molis-ai/molis-work-contracts/platform/plugin-directory";
 
-const MAX_ENTRIES = 1_000;
-const MAX_TEXT_BYTES = 2_000_000;
-const MAX_BYTES = 8_000_000;
+
+const DEFAULT_TEXT_BYTES = 2_000_000;
+const DEFAULT_BYTES = 8_000_000;
 
 /** Bounded filesystem reads. The owner rechecks its captured invocation after each asynchronous operation. */
-export async function readGrantedDirectory(root: string, request: PluginDirectoryReadRequest, check: () => void): Promise<PluginDirectoryReadResult> {
+export async function readGrantedDirectory(root: string, request: PluginDirectoryReadRequest, check: () => void, reader: string): Promise<PluginDirectoryReadResult> {
       const segments = request.path ?? [];
       if (!Array.isArray(segments) || segments.some(segment => typeof segment !== "string" || !segment || segment === "." || segment === ".." || segment.includes("/") || segment.includes("\\"))) {
         return { outcome: "denied" };
@@ -30,22 +32,24 @@ export async function readGrantedDirectory(root: string, request: PluginDirector
           const info = await lstat(current); check();
           if (!info.isDirectory() || info.isSymbolicLink()) return { outcome: "unsupported" };
           const dirents = await readdir(current, { withFileTypes: true }); check();
+          const page = pageByKey(dirents, request, 100, dirent => dirent.name, reader, ["directory", root, current]);
           const entries: PluginDirectoryEntry[] = [];
-          for (const dirent of dirents) {
+          for (const dirent of page.items) {
             check();
             const path = [...segments, dirent.name];
             if (dirent.isSymbolicLink()) { entries.push({ name: dirent.name, path, kind: "other" }); continue; }
             const child = join(current, dirent.name);
             const childInfo = await lstat(child); check();
             entries.push({ name: dirent.name, path, kind: dirent.isDirectory() ? "directory" : dirent.isFile() ? "file" : "other", ...(dirent.isFile() ? { size: childInfo.size } : {}) });
-            if (entries.length >= MAX_ENTRIES) break;
           }
-          entries.sort((a, b) => a.name.localeCompare(b.name));
-          return { outcome: "directory", entries, truncated: dirents.length > MAX_ENTRIES };
+          return { outcome: "directory", items: entries, next_cursor: page.next_cursor };
         }
         const info = await lstat(current); check();
         if (!info.isFile() || info.isSymbolicLink()) return { outcome: "unsupported" };
-        const limit = Math.min(request.max_bytes && request.max_bytes > 0 ? request.max_bytes : kind === "text" ? MAX_TEXT_BYTES : MAX_BYTES, MAX_BYTES);
+        const requested = request.max_bytes ?? (kind === "text" ? DEFAULT_TEXT_BYTES : DEFAULT_BYTES);
+        if (!Number.isSafeInteger(requested) || requested <= 0) return { outcome: "denied" };
+        const representable = kind === "text" ? bufferConstants.MAX_STRING_LENGTH : Math.floor(bufferConstants.MAX_STRING_LENGTH / 4) * 3;
+        const limit = Math.min(requested, bufferConstants.MAX_LENGTH, representable);
         if (info.size > limit) return { outcome: "too-large", bytes: info.size, limit };
         const handle = await open(current, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
         try {

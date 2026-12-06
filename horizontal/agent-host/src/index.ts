@@ -43,7 +43,7 @@ import {
 
 export { AgentReviewQueue, assertPluginReviewHeld, isPluginOperationReview, pluginOperationOf, type RecoveryObserver, type ReviewAuthority } from "./reviews.js";
 export type { PluginOperationIntent, ProloguePluginOperationPort } from "./adapters/prologue-plugin-operations.js";
-export { isValidFibonacciStoryPoints } from "./execution-plan.js";
+export { isValidStoryPoints } from "./execution-plan.js";
 export { applyUnknownCommandOutcomes, computeWeightedStepBoardProgress } from "./adapters/prologue-plan-steps.js";
 export { pinnedMaterialRevisions } from "./adapters/prologue-action-tools.js";
 export { assertPinnedMaterialResult, prologueActionGateway, resolveSkillHandleInput, withPinnedKnowledgeRevision, withRoundSkillHandles } from "./adapters/prologue-action-gateway.js";
@@ -207,28 +207,29 @@ export interface AgentStartAuthority {
   manifest: AgentManifest;
   /**
    * The directories a round or session of this Plugin may work in without asking the Host again, already realpath-verified: the project's
-   * output (specs/shared-sources-and-surfaces §3, SSC-15). An input folder is never among them; the Host's worktrees are read by `worktrees`.
+   * read-write folders (batch 113 D-10, SSC-15). A folder the person set read-only is never among them; the Host's worktrees are read by `worktrees`.
    */
   authorizedDirectories: readonly string[];
-  /** The project's folders as the Host read them for this call: what a round freezes as `RunDirectories`, and which folders are only inputs. */
+  /** The project's folders as the Host read them for this call: what a round freezes as `RunDirectories`, and which folders are read-only. */
   directories?: {
     revision: string;
-    output: { workspace_id: string; canonical_path: string };
-    inputs: readonly { workspace_id: string; canonical_path: string }[];
+    /** The project's default working directory: where a round that names no folder works, and whose worktrees the Host keeps. */
+    default: { workspace_id: string; canonical_path: string };
+    folders: readonly { workspace_id: string; canonical_path: string; access: import("@molis-ai/molis-work-contracts/modules/projects").DirectoryAccess }[];
     /**
      * The project is trusted to give a round its repository's instruction files (`ProjectDirectories.instructions.trusted`, read with
      * the folders). Only the Host gives it, like `reply_language`: no start request carries it (S-project-instructions-trust).
      */
     instructions_trusted: boolean;
   };
-  /** The Host's own worktrees of the output, verified now: the only other places a round (a writing child among them) may work in. */
+  /** The Host's own worktrees of the default directory, verified now: the only other places a round (a writing child among them) may work in. */
   worktrees?(): Promise<readonly AgentHostWorktree[]>;
   /**
-   * Makes the output on disk if it is a default output directory not made yet (specs/shared-sources-and-surfaces §3 「碰磁盘的调用方」).
-   * Called once a session, a round or a stdio MCP server is to start in the output, after its directory was checked; listing or reading
-   * makes nothing. Absent, the output is taken to be there.
+   * Makes a read-write folder on disk if it is a default location not made yet (specs/shared-sources-and-surfaces §3 「碰磁盘的调用方」).
+   * Called once a session, a round or a stdio MCP server is to start in it, after its directory was checked; listing or reading makes
+   * nothing. Absent, the folder is taken to be there.
    */
-  prepareOutput?(): Promise<void>;
+  prepareFolder?(canonicalPath: string): Promise<void>;
   /**
    * Prompt bodies shipped in the Plugin package. The Host composes the role's
    * prompts from these; an adapter never invents one.
@@ -236,7 +237,7 @@ export interface AgentStartAuthority {
   prompts?: readonly AgentPromptText[];
   /** The Plugin's own `agent.skills` bodies, registered with its installation; a round reads them without any I/O. */
   skills?: readonly AgentSkillDefinition[];
-  /** The Plugin's own installation as a `SkillRef` names it: a reference with these parts and a declared `agent.skills` entry is its own. */
+  /** The Plugin's own installation as a `SkillSelection` names it: a reference with these parts and a declared `agent.skills` entry is its own. */
   skill_source?: AgentSkillSource;
   /** The shared Skill catalog for this round, bound by the Host (`system.skills`); absent, only the Plugin's own Skills can be frozen. */
   skillCatalog?: AgentRoundSkillCatalog;
@@ -428,8 +429,8 @@ export class AgentHost implements AgentHostApi {
     const worktrees = input.workspace === "none" || input.workspace === "business" ? [] : await worktreesFor(authority, input.directory);
     assertSessionCreation(adapter, input, authority, worktrees);
     await authority.beforeStart?.();
-    // Every check passed: a default output directory not made yet is made now, before the Runtime is asked to open a session in it.
-    if (input.directory && authority.authorizedDirectories.includes(input.directory.canonical_path)) await authority.prepareOutput?.();
+    // Every check passed: a default location not made yet is made now, before the Runtime is asked to open a session in it.
+    if (input.directory && authority.authorizedDirectories.includes(input.directory.canonical_path)) await authority.prepareFolder?.(input.directory.canonical_path);
     requireSynchronous(authority.assertBeforeStart?.(), "最终授权检查必须同步完成");
     return adapter.createSession(input, { beforeStart: authority.beforeStart, assertBeforeStart: authority.assertBeforeStart });
   }
@@ -526,8 +527,8 @@ export class AgentHost implements AgentHostApi {
     const images = await attachedImages(request, authority);
     // The memories this run is given: the Host's recall for this consumer. A failed recall runs without memory, never stops the run.
     await beforeStart();
-    // Everything was checked: a default output directory not made yet is made now, before the Runtime is asked to run in it.
-    if (place?.kind === "output") await authority.prepareOutput?.();
+    // Everything was checked: a default location not made yet is made now, before the Runtime is asked to run in it.
+    if (place?.kind === "folder" && request.directory) await authority.prepareFolder?.(request.directory.canonical_path);
     assertBeforeStart();
     const handle = await adapter.start({
       ...request,
@@ -544,7 +545,10 @@ export class AgentHost implements AgentHostApi {
         ...(subagents ? { subagents } : {}),
         ...(childWorkspaces ? { subagent_workspaces: childWorkspaces } : {}),
         ...(directories ? { directories } : {}),
-        ...(directories && authority.directories?.instructions_trusted === true ? { instructions_trusted: true as const } : {}),
+        // The person confirmed the default directory's instruction files (batch12-design §3.3): a round there, or in one of the Host's
+        // worktrees of it, reads them as the project's; a round in another read-write folder does not (batch 113 D-10).
+        ...(directories && authority.directories?.instructions_trusted === true
+          && (directories.execution.kind === "worktree" || directories.execution.workspace_id === directories.default) ? { instructions_trusted: true as const } : {}),
         ...(character ? { character, character_instructions: importedCharacterInstructions(character, request.directory?.canonical_path, characterSkillIds) } : {}),
         ...(characterSkillIds === undefined ? {} : { character_skill_ids: characterSkillIds }),
         prompts: prompts.map((prompt) => ({ ...prompt })),
@@ -571,5 +575,6 @@ export class AgentHost implements AgentHostApi {
 
 export { PrologueInferenceError, inferenceServiceUnavailableReason, isDispatchRefusal } from "./inference.js";
 export { reportedTokenTotal, reportedPromptTotal, promptIncludesCache, decodePrologueJsonOutput } from "./inference.js";
-export type { PrologueCredentialInput, PrologueTextInput, PrologueInputImage, PrologueTextResult, PrologueExecutionReceipt, PrologueRunRef, PrologueStructuredRequest, PrologueTextProgress, PrologueImageInput, PrologueImageOutputLimits, PrologueTypeSafeInput, PrologueInferenceClient } from "./inference.js";
+export { readKeptJson } from "./kept-json.js";
+export type { PrologueCredentialInput, PrologueProbeInput, PrologueTextInput, PrologueInputImage, PrologueTextResult, PrologueExecutionReceipt, PrologueRunRef, PrologueStructuredRequest, PrologueTextProgress, PrologueImageInput, PrologueImageOutputLimits, PrologueTypeSafeInput, PrologueInferenceClient } from "./inference.js";
 export type { PrologueMemoryOptions } from "./adapters/prologue-memory-authority.js";

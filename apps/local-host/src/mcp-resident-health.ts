@@ -7,7 +7,7 @@ import { actionGatewayHomeId } from "./action-gateway.js";
 import { residentHostOrigin } from "./resident-host-request.js";
 import { WEB_CONTROL_TOKEN_RELATIVE_PATH, webHealthProof } from "./web-control-token.js";
 
-export type McpResidentHealth = "absent" | "starting" | "upgrading" | "ready" | "pending";
+export type McpResidentHealth = "absent" | "starting" | "ready" | "pending";
 
 export interface McpResidentHealthReport {
   readonly status: McpResidentHealth;
@@ -72,8 +72,6 @@ export async function probeMcpResidentReport(home: string, address: string, sign
       return { status: "ready", spaceTransitioning };
     }
     if (result.status === 503 && body.status === "starting") return { status: "starting", spaceTransitioning };
-    // A kind of starting (upgrade-chain-design §4.3): this Home's Host is there and busy with its data. No one should start another.
-    if (result.status === 503 && body.status === "upgrading") return { status: "upgrading", spaceTransitioning };
   }
   throw new ActionError("actions.transport_invalid", "常驻服务健康状态无效");
 }

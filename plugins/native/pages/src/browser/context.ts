@@ -1,5 +1,4 @@
 import { wholeEnds } from "../whole-characters.js";
-import { closingBlank } from "./blank.js";
 import { docText } from "./dom.js";
 import { fillGoalSelect } from "./menus.js";
 import { showNote } from "./notes.js";
@@ -36,7 +35,7 @@ export function publishContext(page: PagesPage) {
       }
     }
   }
-  bench.setAttribute("data-assistant-context", JSON.stringify(context)); page.landing.report(); closingBlank(page);
+  bench.setAttribute("data-assistant-context", JSON.stringify(context)); page.landing.report();
 }
 
 

@@ -56,7 +56,6 @@ const COMMON_ERROR_KEYS = [
   "common.error.plugin-unavailable",
   "common.error.same-name-choice",
   "common.error.connection-required",
-  "common.error.upgrade-in-progress",
   "common.error.storage-busy",
   "common.error.storage-no-space",
   "common.error.storage-unavailable",
@@ -137,7 +136,6 @@ const CODE_KEYS: Readonly<Record<string, CommonErrorKey>> = {
   "actions.outcome_unknown": "common.error.outcome-unknown",
   "vcs.uncertain": "common.error.outcome-unknown",
   "actions.execution_failed": "common.error.internal",
-  "files.too_large": "common.error.too-large",
   // Every page and plugin that passes on the model runtime's refusal of a picture says the same: its own words stay in `details.reason`.
   "agent.material_too_large": "common.error.agent-material-too-large",
   "agent.material_batch_too_large": "common.error.agent-materials-too-large",
@@ -159,9 +157,9 @@ const CODE_KEYS: Readonly<Record<string, CommonErrorKey>> = {
   "space.changed": "common.error.account-changed",
   "space.unavailable": "common.error.account-not-ready",
   // Storage, host, IM, sandbox, connector, sync codes
-  "storage.upgrade_in_progress": "common.error.upgrade-in-progress",
   "storage.owner.busy": "common.error.storage-busy",
-  "storage.upgrade_no_space": "common.error.storage-no-space",
+  "storage.schema_version_mismatch": "common.error.storage-unavailable",
+  "storage.schema_structure_mismatch": "common.error.storage-unavailable",
   "storage.secret_entry_invalid": "common.error.secret-entry-unreadable",
   "storage.secret_entry_decryption_failed": "common.error.secret-entry-unreadable",
   "host.request_path_invalid": "common.error.invalid",
@@ -181,9 +179,7 @@ const ALWAYS_LOCALIZE_CODES = new Set<string>([
   "material.source.subtitles_missing",
   "space.changed",
   "space.unavailable",
-  "storage.upgrade_in_progress",
   "storage.owner.busy",
-  "storage.upgrade_no_space",
   "im.stopping",
   "im.server.host_denied",
   "im.server.catalog_unavailable",
@@ -307,7 +303,8 @@ function classifyTechnicalMessage(message: string): CommonErrorKey | null {
   if (/\bLOGIN_REQUIRED\b/u.test(trimmed)) return "common.error.account-session-expired";
   if (/\bLOGIN_CANCELLED\b/u.test(trimmed)) return "common.error.cancelled";
 
-  // AJV JSON schema validation leaks
+  // AJV JSON schema validation leaks. The action service's own refusal names which field and why in shared words
+  // (`common.input-mismatch.*`, read before this); a bare sentence that lost them keeps only the kind's sentence.
   if (
     trimmed.startsWith("输入不符合能力合同：")
     || /(?:^|[\s;,])\/[A-Za-z0-9_/-]+\s+(?:must|minLength|maxLength|minimum|maximum|additionalProperties|required|type|enum|format|pattern|const|oneOf|anyOf|items)\b/u.test(trimmed)

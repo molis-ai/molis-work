@@ -49,7 +49,6 @@ export interface ArtifactHttpContext {
   readonly typeFor: (version: ArtifactVersionRecord) => ArtifactTypeDeclaration | undefined;
   readonly readArtifactDisplay: ReadArtifactDisplay;
   readonly controlToken: string;
-  readonly desktopShell: boolean;
   readonly pageCsp: string;
 }
 

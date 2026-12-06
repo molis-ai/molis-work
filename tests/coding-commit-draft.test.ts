@@ -36,7 +36,7 @@ test("提交说明的材料：计划标题、每轮的要求与结论、实际�
   assert.match(CODING_COMMIT_DRAFT.body, /本轮的回复语言说明/);
 });
 
-test("packed SDK: drafts share their owning Runtime, have no tools and leave no draft workspace", { timeout: 30_000 }, async () => {
+test("packed SDK: drafts share their owning Runtime, have no tools and leave no draft workspace", { timeout: 30_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-draft-")); const bodies: any[] = [];
   const server = createServer(async (request, response) => {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk));
@@ -139,6 +139,41 @@ test("packed SDK: drafts share their owning Runtime, have no tools and leave no 
     assert.match(digest, /用和材料相同的语言/, "the digest's Chinese content is still present");
     assert.match(digest, /本轮回复语言：简体中文。给用户的回复/);
     assert.equal(fresh.uses.list(`${pluginId}/coding.history-summary`)[0]!.version, 2);
+
+    // Decision 70: the clock ends only the wait for an answer. A draft that has come back is kept even when every 120 s clock runs
+    // out while its last authority check is still pending; the caller's cancellation at that same point still drops it (C-09).
+    const clocks: Array<() => void> = [], realAbortTimeout = AbortSignal.timeout, realSetTimeout = globalThis.setTimeout;
+    t.mock.method(AbortSignal, "timeout", (milliseconds: number) => {
+      if (milliseconds !== 120_000) return realAbortTimeout(milliseconds);
+      const clock = new AbortController(); clocks.push(() => clock.abort(new DOMException("clock", "TimeoutError"))); return clock.signal;
+    });
+    t.mock.method(globalThis, "setTimeout", (callback: (...args: unknown[]) => void, delay?: number, ...args: unknown[]) => {
+      if (delay !== 120_000 || !(new Error().stack ?? "").includes("createExecutionLifetime")) return realSetTimeout(callback, delay, ...args);
+      clocks.push(() => callback(...args)); return realSetTimeout(() => {}, 0);
+    });
+    // The last authority check of a draft is the Host's own once the reply is in hand (`answered`); earlier ones, Prologue's included,
+    // still count as waiting. A plain draft says how many checks there are, so the clock fires at exactly that last one.
+    let checks = 0;
+    await draftText(options, named, { pluginId, beforeDispatch: () => { checks++; } });
+    for (const stop of ["clock", "cancel"] as const) {
+      const sent = bodies.length, usesBefore = definitions.uses.list(key).length, controller = new AbortController();
+      let check = 0;
+      const pending = draftText(options, named, { pluginId, signal: controller.signal, beforeDispatch: async () => {
+        if (++check < checks) return;
+        assert.equal(bodies.length, sent + 1, "the last check comes after the model answered");
+        if (stop === "clock") for (const fire of clocks.splice(0)) fire(); else controller.abort();
+        await new Promise(resolve => setImmediate(resolve));
+      } });
+      if (stop === "clock") {
+        assert.equal((await pending).text, "feat: 裸名字也能用 @ 引用\n\n- 放行不带 . 和 / 的名字", "an arrived draft outlives the clock");
+        assert.equal(definitions.uses.list(key).length, usesBefore + 1);
+      } else {
+        await assert.rejects(pending, { name: "AbortError" });
+        assert.equal(definitions.uses.list(key).length, usesBefore, "a draft cancelled after its answer records nothing");
+      }
+      assert.equal(bodies.length, sent + 1);
+    }
+    t.mock.restoreAll();
   } finally {
     await adapter.close(); server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve())); await rm(home, { recursive: true, force: true });

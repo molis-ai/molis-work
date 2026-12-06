@@ -1,6 +1,6 @@
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { createSyncConflictState, isRecord, readFields } from '@molis-ai/molis-work-plugin-sdk';
-import { createSqliteReplica, namespacedReplicaDatabase, replicaMarkRowsSql, replicaMarkSql, replicaSchemaSql, type ReplicaDatabase } from './replica.js';
+import { createSqliteReplica, namespacedReplicaDatabase, replicaMarkSql, replicaSchemaSql, type ReplicaDatabase } from './replica.js';
 
 const invalid = () => new ActionError('actions.input_invalid', '个人配置的同步内容无效，原内容已保留');
 const refuse = (): never => { throw invalid(); };
@@ -9,12 +9,12 @@ const secretValue = /-----BEGIN [^-\r\n]*PRIVATE KEY-----|\b(?:Bearer\s+[A-Za-z0
 const physicalPath = /(?:^|[\s="'`([,:])(?:file:\/\/|~[\\/]|[a-z]:[\\/]|\\\\|\/(?!\/)[^\s/]+(?:\/[^\s]*|(?=$|[\s"'`,)])))/iu;
 
 /** The owner checks the DTO's meaning. This common guard also rejects unsafe text in otherwise valid fields. */
-export function assertPortableConfig(value: unknown, maximumBytes: number): void {
+export function assertPortableConfig(value: unknown, maximumBytes?: number): void {
   let nodes = 0;
   const inspect = (item: unknown, depth: number): void => {
     if (++nodes > 20_000 || depth > 24) throw invalid();
     if (typeof item === 'string') {
-      if (Buffer.byteLength(item) > maximumBytes || physicalPath.test(item) || secretValue.test(item)) throw invalid();
+      if ((maximumBytes !== undefined && Buffer.byteLength(item) > maximumBytes) || physicalPath.test(item) || secretValue.test(item)) throw invalid();
       return;
     }
     if (item === null || typeof item === 'boolean' || typeof item === 'number' && Number.isFinite(item)) return;
@@ -31,22 +31,21 @@ export function assertPortableConfig(value: unknown, maximumBytes: number): void
     }
   };
   inspect(value, 0);
-  if (Buffer.byteLength(JSON.stringify(value)) > maximumBytes) throw new ActionError('actions.input_invalid', '个人配置超过同步体积上限，原内容已保留');
+  if (maximumBytes !== undefined && Buffer.byteLength(JSON.stringify(value)) > maximumBytes) throw new ActionError('actions.input_invalid', '个人配置超过同步体积上限，原内容已保留');
 }
 
-/** Static SQL supplied by the same owner that declares the business table. The seed runs only in the explicit upgrade. */
+/** Static SQL supplied by the same owner that declares the business table. */
 export function personalConfigJournal(namespace: string, table: string, key: (row: string) => string, eligible: (row: string) => string = () => '1=1') {
-  const seed = replicaMarkRowsSql(`SELECT DISTINCT ${key('saved')} AS key FROM ${table} AS saved WHERE ${eligible('saved')}`, namespace);
   const schema = replicaSchemaSql(namespace) + `\nINSERT INTO ${namespace}_replica_state(id,device) VALUES(1,lower(hex(randomblob(16))));\n`
     + (['INSERT', 'UPDATE', 'DELETE'] as const).map(change => {
       const row = change === 'DELETE' ? 'OLD' : 'NEW';
       return `CREATE TRIGGER ${namespace}_${change.toLowerCase()} AFTER ${change} ON ${table} BEGIN ${replicaMarkSql(key(row), eligible(row), namespace)} END;`;
     }).join('\n');
-  return { schema, upgrade: schema + '\n' + seed };
+  return { schema };
 }
 
 export function personalConfigReplica(db: ReplicaDatabase, namespace: string, context: { spaceId: string; authorize(): void }, owner: {
-  maximumBytes: number;
+  maximumBytes?: number;
   key(key: string): void;
   read(key: string): unknown | null;
   apply(key: string, data: unknown | null): void;

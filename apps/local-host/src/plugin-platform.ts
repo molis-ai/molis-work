@@ -17,7 +17,7 @@ import type {
   PluginManifest,
   PluginPrivateStorage,
   PluginRuntimeRepository,
-  PluginUpgradeContext,
+  PluginStartContext,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UiHostApi } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -31,7 +31,6 @@ import {
   PluginSupervisor,
   SqlitePluginEventsRepository,
   SqlitePluginRuntimeReleaseArtifactRepository,
-  pluginManifestDigest,
   SqlitePluginWiringRepository,
   outsidePluginAction,
   resolveActionProviderId,
@@ -52,7 +51,6 @@ import { assertDatabaseEntries } from "./plugin-database-entries.js";
 import { pluginEntryIdentity } from "./plugin-entry-identity.js";
 import { HOST_CODE_OWNERS } from "./host-code-owners.js";
 import { releasePackagesFor } from "./host-plugin-ids.js";
-import { localPublisherKeyId } from "./installed-plugin-publisher.js";
 import type { ProjectLibrary } from "./plugin-project-library.js";
 import { assertOwnerFilesEntries, homeOwnerFilesEntries } from "./plugin-owner-files-entries.js";
 import type { PluginDependencyCheck } from "./plugin-actions-client.js";
@@ -98,7 +96,9 @@ export interface PluginPlatformOptions {
   /** Exchange data plugins record for each other, kept out of the 成果库 (specs/artifact-positioning A2). */
   processItems: ProcessItemsApplicationApi;
   ui: UiHostApi;
-  privateStorageFor(context: PluginUpgradeContext, manifest: PluginManifest): PluginPrivateStorage;
+  privateStorageFor(context: Omit<PluginStartContext, "services">, manifest: PluginManifest): PluginPrivateStorage;
+  /** The Host's permission service for the platform services this partition's plugins use (batch 113 P3, `servicePermission`). */
+  servicePermits?: import("@molis-ai/molis-work-plugin-runtime").PluginServicePermits;
   /** Test seam for `services.sourcePull`: the fetch its public-feed pulls go through. Production never passes it. */
   sourcePullFetch?: (input: string | URL, init?: RequestInit) => Promise<Response>;
   /** Test seam for `services.sourcePull.repository`: the `git` it runs. Production never passes it. */
@@ -109,7 +109,7 @@ export interface PluginPlatformOptions {
   deleteInstallationData?(installId: string): void;
   capturePrivateData?(installId: string): Promise<unknown> | unknown;
   restorePrivateData?(installId: string, snapshot: unknown): Promise<void> | void;
-  /** Whether an action a plugin consumes is registered and ready in this project (`services.actions.availability`). */
+  /** Whether an action a plugin calls is registered and ready in this project (`services.actions.availability`). */
   dependencyCheck?: PluginDependencyCheck;
   scheduler?: PluginHostExecutorOptions["scheduler"];
   /** Stands in for the Home's project catalog behind `services.projects` (S-96), for a test that has no Home. */
@@ -138,7 +138,7 @@ export interface PluginPlatformOptions {
   /** Protected Host review seam for a plugin's `demo_seed` when its sample needs accepted requirements. */
   acceptDemoRequirements?: (items: readonly DemoAcceptanceRequest[]) => Promise<void>;
   /**
-   * Where the installation records, install directory and signed release packages are. A per-partition instance's platform reads the Home's one install table (`plugin-runtime.db`,
+   * Where the installation records, install directory and installed release packages are. A per-partition instance's platform reads the Home's one install table (`plugin-runtime.db`,
    * specs/unified-partition-plugins §4.2 第 1 条); absent: the records in `db`, as the old assemblies keep them until batch 109 deletes them.
    */
   installDatabase?: import("@molis-ai/molis-work-plugin-runtime").PluginRuntimeDatabase;
@@ -239,7 +239,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
   const identity = pluginEntryIdentity();
   const consents = options.consents ?? options.home?.consents ?? null;
   // One install table in the Home (§4.2 第 1 条, batch 109): every instance, a partition's main-library group and a (plugin, partition) one,
-  // keeps its durable installation records, install directory and signed release packages there, while keeping its own per-partition
+  // keeps its durable installation records, install directory and installed release packages there, while keeping its own per-partition
   // runtime state (`running`/`crashed`/idle stop) in memory so stopping or crashing partition B never corrupts partition A's running state or
   // skips A's cleanup; a person's 「停用」 in a partition is kept in its `partition_plugins` row as well, so it outlives a restart. A platform
   // given no install table runs over a partition of a Home (a test's) with the Home's own, opened here; or without a Home at all (a test's
@@ -260,7 +260,6 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
     localePacks: identity.localePacks, databaseFor: identity.databaseFor,
     projectLibrary: projectLibraryOf(options), scheduler: options.scheduler,
     // A version switch that moves a package's library writes its new edition into this platform's install table (ruling (a), batch 109-3).
-    commitInstall: commitPartitionInstall(records),
     ...(options.partitionScope && homeInstalls ? { partitionScope: options.partitionScope } : {}),
     ...(options.projects ? { projects: options.projects } : {}),
     ...(options.sourcePullFetch ? { sourcePullFetch: options.sourcePullFetch } : {}),
@@ -271,9 +270,9 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
     deleteInstallationData: options.deleteInstallationData, capturePrivateData: options.capturePrivateData, restorePrivateData: options.restorePrivateData,
   });
   const runtime: PluginRuntime = new PluginRuntime(records, executor,
-    { inProcess: options.inProcess, declarationOwners: declarationOwnersFor(options.home?.directory ?? null, { db: installDb, scope: homeInstalls ? { kind: "home" } : { kind: "project", project_id: options.project_id } }, (pluginId: string): PluginManifest | undefined => supervisor.manifest(pluginId)), scope: "project", owners: HOST_CODE_OWNERS, ...options.home ? { notice: pluginStartNotices(options.home.directory, options.project_id) } : {}, releaseIds: releasePackagesFor(bundledDirectoryFor(options.home?.directory), () => options.home ? localPublisherKeyId(options.home.directory) : null), ...consents ? { consents } : {},
+    { inProcess: options.inProcess, declarationOwners: declarationOwnersFor(options.home?.directory ?? null, { db: installDb, scope: homeInstalls ? { kind: "home" } : { kind: "project", project_id: options.project_id } }, (pluginId: string): PluginManifest | undefined => supervisor.manifest(pluginId)), scope: "project", owners: HOST_CODE_OWNERS, ...options.home ? { notice: pluginStartNotices(options.home.directory, options.project_id) } : {}, releaseIds: releasePackagesFor(bundledDirectoryFor(options.home?.directory)), ...consents ? { consents } : {},
       assertPresentation: (manifest, rollback) => assertSurfacePresentation(manifest, { db: installDb, home: options.home?.directory, projectId: options.project_id, registry: options.actions.registry }, runtime, rollback),
-      actions: options.actions });
+      actions: options.actions, ...options.servicePermits ? { servicePermits: options.servicePermits } : {} });
   const supervisor = new PluginSupervisor(runtime, {
     releaseArtifacts: new SqlitePluginRuntimeReleaseArtifactRepository(installDb),
     ...options.peerSources ? { peerSources: options.peerSources } : {},
@@ -372,14 +371,13 @@ function projectLibraryOf(options: PluginPlatformOptions): ProjectLibrary | null
   return { db, path: db.name, ...(journal ? { journal: { project_id: options.project_id, actor_id: options.actor_id, writer: journal } } : {}) };
 }
 
-type PartitionInstanceState = Pick<PluginInstanceRecord, "installation_generation" | "version" | "manifest_digest" | "state" | "recovery_count" | "last_error_code" | "updated_at">;
+type PartitionInstanceState = Pick<PluginInstanceRecord, "installation_generation" | "package_digest" | "manifest_digest" | "state" | "recovery_count" | "last_error_code" | "updated_at">;
 
 function durableInstallFieldsChanged(stored: PluginInstanceRecord, next: PluginInstanceRecord): boolean {
   return stored.installation_generation !== next.installation_generation
     || stored.plugin_id !== next.plugin_id
-    || stored.version !== next.version
     || stored.publisher_id !== next.publisher_id
-    || stored.publisher_signature !== next.publisher_signature
+    || stored.package_digest !== next.package_digest
     || stored.manifest_digest !== next.manifest_digest
     || stored.deployment !== next.deployment
     || stored.selected_entrypoint !== next.selected_entrypoint
@@ -390,28 +388,6 @@ function durableInstallFieldsChanged(stored: PluginInstanceRecord, next: PluginI
     || (stored.holds_owner_files === true) !== (next.holds_owner_files === true)
     || stored.grants.length !== next.grants.length
     || stored.grants.some((grant, index) => grant !== next.grants[index]);
-}
-
-/**
- * The commit point of a signed package's version switch whose partition library moved (ruling (a), batch 109-3), or whose project library
- * tables wait at their Worker's commit gate: the Home's install row is still exactly the edition the switch started from, and becomes the new
- * one.
- */
-function commitPartitionInstall(records: PluginRuntimeRepository): NonNullable<PluginHostExecutorOptions["commitInstall"]> {
-  return ({ current, next, previous }) => {
-    const stored = records.get(current.install_id);
-    if (!stored || JSON.stringify(stored) !== JSON.stringify(current) || current.execution !== "sandbox" || current.manifest_digest !== pluginManifestDigest(previous)
-      || next.install_id !== current.install_id || next.installation_generation !== current.installation_generation || next.plugin_id !== current.plugin_id
-      || next.publisher_signature !== current.publisher_signature) {
-      throw new ActionError("actions.provider_replaced", "安装记录或原发行版已变化，升级没有提交");
-    }
-    records.save(next);
-    // Puts the row back only while it is still exactly the edition written here: a project library whose own commit did not happen (S-59).
-    return () => {
-      const now = records.get(current.install_id);
-      if (now && JSON.stringify(now) === JSON.stringify(next)) records.save(current);
-    };
-  };
 }
 
 /**
@@ -433,7 +409,7 @@ export function partitionInstanceInstallRecords(db: NonNullable<PluginPlatformOp
     const instance = local.get(stored.install_id);
     if (instance
       && instance.installation_generation === stored.installation_generation
-      && instance.version === stored.version
+      && instance.package_digest === stored.package_digest
       && instance.manifest_digest === stored.manifest_digest) {
       return {
         ...stored,
@@ -464,7 +440,7 @@ export function partitionInstanceInstallRecords(db: NonNullable<PluginPlatformOp
       }
       local.set(record.install_id, {
         installation_generation: record.installation_generation,
-        version: record.version,
+        package_digest: record.package_digest,
         manifest_digest: record.manifest_digest,
         state: record.state,
         recovery_count: record.recovery_count,

@@ -7,7 +7,6 @@ type Words = (key: string, args?: Record<string, string | number>) => string;
 export function sceneReviewPage(words: Words, say: (ref: OwnedTextRef) => string, action: (run: () => Promise<void> | void) => Promise<void>, values: ReturnType<typeof sceneSettingValues>) {
   const frame = document.querySelector<HTMLElement>("[data-scene-workspace]")!;
   const project = frame.dataset.project || "";
-  const params = new URLSearchParams(location.search);
   const main = frame.querySelector<HTMLElement>("[data-scene-main]")!, aside = frame.querySelector<HTMLElement>("[data-scene-aside]")!;
   const bar = document.querySelector<HTMLElement>(".arrival-bar .bar-end")!, error = document.querySelector<HTMLElement>("[data-scene-error]")!;
   const t = (key: string, args?: Record<string, string | number>) => words("workbench.scene." + key, args);
@@ -19,7 +18,6 @@ export function sceneReviewPage(words: Words, say: (ref: OwnedTextRef) => string
   };
   const pageUrl = (ref = project, query?: Record<string, string>) => {
     const search = new URLSearchParams({ scene: "", ...query });
-    if (params.get("desktop") === "1") search.set("desktop", "1");
     return (ref ? "/projects/" + encodeURIComponent(ref) : "") + "/onboarding?" + search;
   };
   const button = (label: string, run: () => Promise<void> | void, primary = false) => {

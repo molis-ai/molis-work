@@ -492,10 +492,10 @@ const kindSchema = { enum: [...MEMORY_KINDS] };
 const sourceSchema = { enum: [...MEMORY_SOURCES] };
 const consumerSchema = { enum: [...MEMORY_CONSUMERS] };
 const stateSchema = { enum: ["active", "disabled"] };
-const idList = { type: "array", maxItems: 20, items: { type: "string", minLength: 1, maxLength: 200 } };
+const idList = { type: "array", items: { type: "string", minLength: 1, maxLength: 200 } };
 const associatedObjectSchema = { type: "object", properties: { plugin_id: { type: "string", minLength: 1, maxLength: 200 },
   kind: { type: "string", minLength: 1, maxLength: 200 }, id: { type: "string", minLength: 1, maxLength: 200 } }, required: ["plugin_id", "kind", "id"] };
-const objectList = { type: "array", maxItems: 20, items: associatedObjectSchema };
+const objectList = { type: "array", items: associatedObjectSchema };
 const appliesSchema = { type: "object", properties: { plugin_ids: idList, object_kinds: idList, objects: objectList,
   task: { type: "string", maxLength: 200 }, from: { type: "string", maxLength: 40 }, until: { type: "string", maxLength: 40 } } };
 const evidenceSchema = { type: "object", properties: { kind: text, text, at: nullableText,
@@ -546,12 +546,12 @@ const prefsSchema = { type: "object", properties: {
 const prefsInputSchema = { type: "object", properties: {
   enabled: { type: "boolean" }, task_recall: { type: "boolean" }, form: { type: "boolean" }, auto: { type: "boolean" }, learn_from_work: { type: "boolean" }, learn_from_ui: { type: "boolean" },
   consumers: { type: "object", properties: Object.fromEntries(MEMORY_CONSUMERS.map(key => [key, { type: "boolean" }])) },
-  plugins: { type: "object", maxProperties: 200, additionalProperties: { type: "object", properties: { allowed: { type: "boolean" }, kinds: { type: "array", maxItems: 4, items: kindSchema } }, required: ["allowed"] } }, class_restrictions: memoryClassRestrictionsSchema },
+  plugins: { type: "object", additionalProperties: { type: "object", properties: { allowed: { type: "boolean" }, kinds: { type: "array", maxItems: 4, items: kindSchema } }, required: ["allowed"] } }, class_restrictions: memoryClassRestrictionsSchema },
   };
 const prefsViewSchema = { type: "object", properties: { scope: scopeSchema, project_id: nullableText, prefs: prefsSchema }, required: ["scope", "project_id", "prefs"] };
 const recalledSchema = { type: "object", properties: { memory_id: text, version: { type: "integer", minimum: 1 }, scope: scopeSchema, kind: formalKindSchema, text, source: sourceSchema,
   origin: text, applies: appliesSchema, score: { type: "number" } }, required: ["memory_id", "version", "scope", "kind", "text", "source", "origin", "applies", "score"] };
-const memoryText = { type: "string", minLength: 1, maxLength: 400, pattern: "\\S" };
+const memoryText = { type: "string", minLength: 1, pattern: "\\S" };
 const memoryId = { type: "string", minLength: 1, maxLength: 200 };
 
 const base = { scope: "home" as const, subject_kinds: [] as string[] };
@@ -573,7 +573,7 @@ export const memoryActions = {
     input_schema: { type: "object", properties: { query: { type: "string", maxLength: 2000 },
       situation: { type: "object", properties: { plugin_id: { type: "string", maxLength: 200 }, object_kind: { type: "string", maxLength: 200 }, objects: objectList, task: { type: "string", maxLength: 200 } } },
       scopes: { type: "array", maxItems: 3, items: scopeSchema }, kinds: { type: "array", maxItems: 4, items: kindSchema },
-      limit: { type: "integer", minimum: 1, maximum: 20 }, budget_chars: { type: "integer", minimum: 100, maximum: 4000 }, used_for: { type: "string", maxLength: 80 } } },
+      limit: { type: "integer", minimum: 1 }, budget_chars: { type: "integer", minimum: 100 }, used_for: { type: "string", maxLength: 80 } } },
     output_schema: { type: "object", properties: { state: { enum: ["ok", "off"] }, reason: nullableText, items: { type: "array", items: recalledSchema },
       omitted: { type: "array", items: { type: "object", properties: { memory_id: text, scope: scopeSchema, reason: { enum: ["budget", "limit", "conflict"] } }, required: ["memory_id", "scope", "reason"] } },
       method: { enum: ["keyword-cjk", "keyword", "vector"] }, receipt_id: text }, required: ["state", "reason", "items", "omitted", "method", "receipt_id"] } } } as ActionDefinition<MemoryRecallRequest, MemoryRecallResponse>,
@@ -586,7 +586,7 @@ export const memoryActions = {
       required: ["items", "counts"] } } } as ActionDefinition<MemoryListRequest, MemoryListResponse>,
   write: { capability_id: "memory.write", version: 1, operation: "command", action: { ...writes, ...notForPlugins, audiences: ["user", "agent"] as ("user" | "agent")[], permissions: [MEMORY_WRITE_PERMISSION],
     title: "记住一件事", description: "按用户的明确要求记住一条偏好、约定、背景或经验（个人或当前项目）。经写入门：用户要求记住的照记，含密码也照记（要抹掉用 memory.erase）；像指令的文字只作为待认可的建议；本人可以替换选中的记忆；助理提出的替换需本人认可。Agent 调用时必须在 said 里附上用户原话，但宿主没有保存用户对这个 Agent 说过的话，没法核对，said 是 Agent 自己写的，不算；所以经这个动作写的一律只是待认可的建议，等用户认可才生效，不记作“用户说的”（只有助理自己的工具，把宿主保存的用户原话交给写入门核对后，才可能记作“用户说的”）。",
-    input_schema: { type: "object", properties: { scope: scopeSchema, text: memoryText, classification: classificationSchema, kind: kindSchema, applies: appliesSchema, said: { type: "string", maxLength: 400 },
+    input_schema: { type: "object", properties: { scope: scopeSchema, text: memoryText, classification: classificationSchema, kind: kindSchema, applies: appliesSchema, said: { type: "string" },
       expires_at: nullableText, replaces: memoryId, rests_on: { type: "object", properties: { kind: { type: "string", minLength: 1, maxLength: 200 }, id: { type: "string", minLength: 1, maxLength: 200 } },
         required: ["kind", "id"] } }, required: ["scope", "text"] },
     output_schema: { type: "object", properties: { outcome: { enum: ["written", "replaced", "duplicate", "candidate", "refused"] }, reason: text, applies_text: text,

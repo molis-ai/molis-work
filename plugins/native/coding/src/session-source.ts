@@ -1,8 +1,10 @@
-import { defineErrorCodes, searchRevisionOf, subjectContext, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
+import { subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { defineErrorCodes, searchRevisionOf, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { type CodingActivation, selected } from "./route-activation.js";
 import { codingActions, type CodingBeforeWrite } from "./route-entry.js";
+import { subjectRange } from "./route-actions.js";
 import { sessionTitleFor } from "./session-title.js";
 import type { CodingSessionRecord } from "./store.js";
 import type { CodingExecution } from "./routes.js";
@@ -18,7 +20,7 @@ export function codingSessionEntry(record: CodingSessionRecord, goalTitle?: stri
 }
 
 /** The current bounded material, shared by references and Search; the caller's original Action control remains in force. */
-export async function codingSessionSubject(a: CodingActivation, request: PluginRouteRequest, execution: CodingExecution, beforeWrite: CodingBeforeWrite) {
+export async function codingSessionSubject(a: CodingActivation, request: PluginRouteRequest, execution: CodingExecution, beforeWrite: CodingBeforeWrite, reader: string) {
   const record = selected(a, request, execution);
   const current = () => {
     const now = execution.sessions.get(a.projectId, record.session_id);
@@ -45,7 +47,7 @@ export async function codingSessionSubject(a: CodingActivation, request: PluginR
     }
   }
   current();
-  const context = subjectContext({ subject: { kind: "coding_session", id: record.session_id }, revision: "pending", title: entry.title,
-    content: lines.filter((line, index) => line || index > 1).join("\n"), ...(record.goal_id ? { attached_to: [{ kind: "goal", id: record.goal_id }] } : {}), open: { surface: "coding", id: record.session_id } });
-  return { ...context, revision: `content-v1:${searchRevisionOf([context.title, summary.slice(0, 4000), context.content])}` };
+  const content = lines.filter((line, index) => line || index > 1).join("\n");
+  const revision = `content-v1:${searchRevisionOf([entry.title, summary.slice(0, 4000), content])}`;
+  return subjectContextPage({ subject: { kind: "coding_session", id: record.session_id }, revision, title: entry.title, content, ...(record.goal_id ? { attached_to: [{ kind: "goal", id: record.goal_id }] } : {}), open: { surface: "coding", id: record.session_id } }, subjectRange(request), reader);
 }

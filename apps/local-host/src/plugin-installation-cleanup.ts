@@ -1,4 +1,3 @@
-import { AsyncLocalStorage } from "node:async_hooks";
 import { observationPluginDataCleared } from "./observation-host.js";
 import { reconcileSkillSettings } from "./agent-definitions/skill-settings-lifecycle.js";
 import { pluginErrors, type PluginInstallationCleanup, type PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -14,40 +13,6 @@ import { removePluginOwnerFiles, type PluginOwnerFilesScope } from "./plugin-san
 import { noteRetained } from "./uninstall-retained.js";
 import { forgetAttentionHandlingEverywhere, forgetInstallationPlatformRecords, forgetPartitionAttentionHandling, forgetRetainedPlatformRecords } from "./partition-platform-services.js";
 
-export interface DiscardCleanupContext {
-  /** All scopes whose kept data is being discarded in this confirmation transaction . */
-  readonly excludeScopes: readonly InstallScope[];
-  /** Retained-record cleanups run once all replacement halves start and before exposure. */
-  readonly preExpose: Array<() => Promise<void>>;
-  /** Errors recorded during pre-expose retained-record cleanup (surfaced as `retained_cleanup_incomplete` without aborting install). */
-  readonly errors: unknown[];
-}
-
-const discardCleanupStorage = new AsyncLocalStorage<DiscardCleanupContext>();
-
-export function withDiscardCleanup<T>(excludeScopes: readonly InstallScope[], run: (ctx: DiscardCleanupContext) => Promise<T>): Promise<T> {
-  const ctx: DiscardCleanupContext = { excludeScopes, preExpose: [], errors: [] };
-  return discardCleanupStorage.run(ctx, () => run(ctx));
-}
-
-export function currentDiscardCleanup(): DiscardCleanupContext | undefined {
-  return discardCleanupStorage.getStore();
-}
-
-export async function flushPreExposeDiscardCleanup(): Promise<void> {
-  const ctx = discardCleanupStorage.getStore();
-  if (!ctx || !ctx.preExpose.length) return;
-  const tasks = ctx.preExpose.splice(0);
-  const results = await Promise.allSettled(tasks.map(task => task()));
-  for (const result of results) {
-    if (result.status === "rejected") ctx.errors.push(result.reason);
-  }
-}
-
-export interface RetainedCleanupOptions {
-  readonly excludeScopes?: readonly InstallScope[];
-}
-
 /** A Home that could not be read (`holders` null) counts the installation as installed elsewhere: what it would take stays. */
 function installedElsewhereExcluding(holders: InstallHolders, installId: string, excludeScopes: readonly InstallScope[]): boolean {
   return holders === null || holders.some(held => held.record.state !== "uninstalled"
@@ -58,7 +23,7 @@ function installedElsewhereExcluding(holders: InstallHolders, installId: string,
 /** A Home that could not be read (`holders` null) counts the plugin as held: its rules stay. */
 function pluginHeldElsewhereExcluding(holders: InstallHolders, pluginId: string, installId: string, excludeScopes: readonly InstallScope[]): boolean {
   // Every row is the Home's one install table's since batch 109 (scope `home`), so the installation being cleaned is its own row whichever
-  // partition cleans it: it never holds the rules against itself. Another installation of the plugin (another signature) still holds.
+  // partition cleans it: it never holds the rules against itself. Another installation of the plugin still holds.
   return holders === null || holders.some(held => held.record.plugin_id === pluginId
     && !(held.record.install_id === installId && (held.scope.kind === "home" || excludeScopes.some(scope => sameInstallScope(held.scope, scope)))));
 }
@@ -68,12 +33,12 @@ function pluginHeldElsewhereExcluding(holders: InstallHolders, pluginId: string,
  * accounts bound to its records (BL-356). Every uninstall drops these even when private data is kept; a reinstall needs a new file
  * selection and binding. Files and accounts themselves stay. The installation slots go with the last installation of the same identity (BL-596).
  * The default rules the plugin declared and the judgments it recorded are data, not authorization: they go only when the data goes
- * (`dataGoes`, by default what the record says; the discard of kept data says it does), never with an uninstall that keeps the data (RAC-503).
+ * (`dataGoes`, by default what the record says), never with an uninstall that keeps the data (RAC-503).
  * `holders` is the step's one read of the Home (`readHolders`), made by the entry that runs this: every decision here is taken on it.
  */
 export function forgetInstallationRecords(scope: PluginOwnerFilesScope, record: PluginInstanceRecord, holders: InstallHolders, dataGoes: boolean = !record.retain_private_data): void {
   if (!scope.home) return;
-  // An uninstalled installation is installed nowhere (the Home's one install row, BL-b47): its Skill settings go in every scope, the
+  // An uninstallation is installed nowhere (the Home's one install row, BL-b47): its Skill settings go in every scope, the
   // Home's own layer included (a personal Skill pack's, user decision 2026-11-28).
   const settingsScope = record.state === "uninstalled" ? "home" : scope.project_id ?? "home";
   reconcileSkillSettings(scope.home.directory, settingsScope, record.install_id, null);
@@ -86,12 +51,12 @@ export function forgetInstallationRecords(scope: PluginOwnerFilesScope, record: 
 }
 
 /**
- * Retained data in platform services follows the old installation once its replacement has started and before exposure. `holders` is the
+ * Retained data in platform services goes with an uninstall that takes the data. `holders` is the
  * caller's one read of the Home (`readHolders`); a Home that could not be read keeps the rules and the person's settings.
  */
-export function forgetRetainedInstallationRecords(home: string, projectId: string | null, record: PluginInstanceRecord, holders: InstallHolders, options?: RetainedCleanupOptions): Promise<void> {
+export function forgetRetainedInstallationRecords(home: string, projectId: string | null, record: PluginInstanceRecord, holders: InstallHolders): Promise<void> {
   const scope: InstallScope = projectId ? { kind: "project", project_id: projectId } : { kind: "home" };
-  const excludeScopes = options?.excludeScopes?.length ? options.excludeScopes : [scope];
+  const excludeScopes = [scope];
   observationPluginDataCleared(home, record, projectId ?? undefined);
   forgetInstallationRules(home, record, projectId, holders, excludeScopes);
   if (projectId) {
@@ -108,7 +73,7 @@ export function forgetRetainedInstallationRecords(home: string, projectId: strin
 }
 
 /**
- * The accounts an uninstalled installation was bound to: in a project, the ones it used for each of its records there; and, when no other
+ * The accounts an uninstallation was bound to: in a project, the ones it used for each of its records there; and, when no other
  * place has the same installation (`install_id`, the same in every project and the Home) still installed, all the rest, its installation
  * slots and its record bindings under every project (BL-596). While one place keeps it, the slots stay: they are shared. A Home that cannot
  * be read all the way through keeps them (a binding left is an unused row; one taken from an installation still in use is not).
@@ -196,7 +161,7 @@ export function discardInstallationOwnerData(scope: PluginOwnerFilesScope, recor
   if (scope.home) {
     // The folder named for its UUID only when it is this installation's (S-64, `cleanup.owner_files`), in the Home and every partition.
     if (cleanup.owner_files) removePluginOwnerFiles(scope.home.directory, record.plugin_id);
-    // An uninstalled installation is installed nowhere (the Home's one install row), so its image slots in the Home go in any scope.
+    // An uninstallation is installed nowhere (the Home's one install row), so its image slots in the Home go in any scope.
     forgetPluginImageBindings(scope.home.directory, record.plugin_id);
   }
   if (!record.retain_private_data) deleteInstallationData?.(record.install_id);

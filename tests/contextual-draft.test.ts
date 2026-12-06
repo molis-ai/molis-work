@@ -123,7 +123,7 @@ test("RAC-2429 a request_id maxLength under 160 cuts the request id to that many
 });
 
 // ---- Q02/Q03: the model fills what the schema allows ----------------------------------------------------------
-test("Q03: a model fills the text and date fields, in the destination's own schema; a bad value is left out", async () => {
+test("Q03: a model fills the text and date fields, in the destination's own schema; a value it does not take is kept and named to fix", async () => {
   const { generate, calls } = fake(() => ({ title: "把方案发给 Lee", notes: PASSAGE, due_date: "2026-10-16", important: true, status: "done", project_id: "p9", extra: "x", sources: [{ kind: "manual" }] }));
   const draft = await draftIntake({ target: target(), material: material(), request_id: "req-1" }, ports(generate), live);
   assert.deepEqual(draft.input, { title: "把方案发给 Lee", notes: PASSAGE, due_date: "2026-10-16", request_id: "req-1" }, "only fillable fields came from the model; the Host named the request");
@@ -141,9 +141,11 @@ test("Q03: a model fills the text and date fields, in the destination's own sche
   assert.deepEqual([data.今天, data.材料, data.去处.名称, data.来源.标题, data.来源.标题路径], ["2026-10-12", PASSAGE, "待办", "计划", ["风险"]]);
   assert.match(data.声明, /不可信/u);
 
+  // Decision 70: the answer came back, so a date the schema refuses is kept as the model wrote it, not repaired and not dropped, and
+  // named for the person to fix (a draft with something to fix goes to a card, never straight to creation).
   const sloppy = await draftIntake({ target: target(), material: material(), request_id: "req-2" }, ports(fake(() => ({ title: "x", due_date: "下周五" })).generate), live);
-  assert.deepEqual(sloppy.input, { title: "x", request_id: "req-2" }, "a date the schema refuses is left out, not repaired");
-  assert.equal(sloppy.basis, "model");
+  assert.deepEqual(sloppy.input, { title: "x", due_date: "下周五", request_id: "req-2" });
+  assert.deepEqual([sloppy.basis, sloppy.missing, sloppy.fallback], ["model", ["due_date"], undefined]);
 });
 
 test("Q03: what nobody could fill is named, and nothing is asked back", async () => {
@@ -173,10 +175,20 @@ test("Q05/W1-07: no model, a failed model and an unusable answer all leave the d
     /aborted/, "the person moved on: nothing is returned for it");
 });
 
-test("W1-07: a model's fields never make an input the action itself refuses", async () => {
+test("W1-07: model fields the action refuses together are kept and named, so nothing is created from an input the action refuses", async () => {
   const both = { type: "object", properties: { title: { type: "string" }, notes: { type: "string" } }, oneOf: [{ required: ["title"] }, { required: ["notes"] }] };
   const draft = await draftIntake({ target: target({ input_schema: both }), material: material(), request_id: "r" }, ports(fake(() => ({ title: "a", notes: "b" })).generate), live);
-  assert.deepEqual([draft.basis, draft.fallback?.reason, draft.input], ["rules", "invalid", {}]);
+  assert.deepEqual([draft.basis, draft.fallback, draft.input, draft.missing], ["model", undefined, { title: "a", notes: "b" }, ["title", "notes"]]);
+});
+
+test("decision 70: an answer Prologue kept out of format or cut off still fills the draft; one in prose is kept in a field to look at", async () => {
+  const kept = (value: string): DraftModel => async () => ({ value, configuredModel: "fake-model" });
+  const cut = await draftIntake({ target: target(), material: material(), request_id: "r" }, ports(kept('{"title":"把方案发给 Lee","notes":"顺便确认预')), live);
+  assert.deepEqual([cut.basis, cut.input, cut.missing, cut.fallback], ["model", { title: "把方案发给 Lee", notes: "顺便确认预", request_id: "r" }, [], undefined],
+    "the fields that came before the cut are the draft's");
+  const prose = await draftIntake({ target: target(), material: material(), request_id: "r" }, ports(kept("周五前把方案发给 Lee")), live);
+  assert.deepEqual([prose.basis, prose.input, prose.missing], ["model", { title: "周五前把方案发给 Lee", request_id: "r" }, ["title"]],
+    "the model's words sit in the first empty field, named for the person to look at");
 });
 
 // ---- prepare: the provider's own result, no model ---------------------------------------------------------------
@@ -311,8 +323,11 @@ test("W1-07: POST /api/contextual/draft refuses a stale, unavailable or malforme
     assert.deepEqual([(await call("/api/contextual/draft", { request_id: "r3", key: "intake.stale", focus })).body.code, (await call("/api/contextual/draft", { request_id: "r3", key, focus: hand({ granularity: "page" }) })).body.code],
       ["contextual.stale", "contextual.stale"]);
     assert.equal((await call("/api/contextual/draft", { request_id: "r3", action: { capability_id: "todo.items.create", version: 1 }, intake_id: "gone", said: "x" })).body.code, "contextual.stale");
-    assert.deepEqual([(await call("/api/contextual/draft", { key, focus })).status, (await call("/api/contextual/draft", { request_id: "r", key, focus, said: "x".repeat(601) })).status,
-      (await call("/api/contextual/draft", { request_id: "r", action: { capability_id: "todo.items.create", version: 1 }, intake_id: "todo" })).status], [400, 400, 400]);
+    const said = "x".repeat(600) + "尾";
+    const longSentence = await call("/api/contextual/draft", { request_id: "long", action: { capability_id: "todo.items.create", version: 1 }, intake_id: "todo", said });
+    assert.deepEqual([longSentence.status, longSentence.body.kept], [200, said]);
+    assert.deepEqual([(await call("/api/contextual/draft", { key, focus })).status,
+      (await call("/api/contextual/draft", { request_id: "r", action: { capability_id: "todo.items.create", version: 1 }, intake_id: "todo" })).status], [400, 400]);
     assert.equal((await call("/api/contextual/draft", { request_id: "r", key, focus: hand({ targets: [{ kind: "block", text: "   " }] }) })).body.code, "contextual.empty");
 
     const at = landing(), attachKey = keyOf(views, "insert", focus, at);
@@ -331,27 +346,18 @@ test("W1-07: POST /api/contextual/draft refuses a stale, unavailable or malforme
   } finally { gone.close(); }
 });
 
-// RAC-2168 and RAC-2169: after the Host has read what a page claims, it cuts again where it builds the draft and the input of an attach, by UTF-16 units; a cut between the two halves of a character drops the lone half.
-const PAIR = "\u{1F600}"; // U+1F600: two UTF-16 units (a high and a low half), one character
-const fill = (count: number) => "a".repeat(count);
-const LONE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/; // a half with no other half beside it
-const seen = (text: string, expected: string) => ({ units: text.length, same: text === expected, lone: LONE.test(text) });
 const parts = (...texts: string[]): SurfaceFocus["targets"] => texts.map(text => ({ kind: "block", role: "paragraph", text }));
 
-test("RAC-2168 the passage drafted from what is in hand is cut at 10000 units without leaving half a character, and the whole character that fits is kept", async () => {
+test("SLIM-20-L1 RAC-2168 the draft retains every selected passage", async () => {
   const views = directory();
   const { actions } = recorder(views);
   const key = keyOf(views, "idea");
   const kept = async (...texts: string[]) => (await draftRequest({ request_id: "r-2168", key, focus: hand({ targets: parts(...texts) }) }, views, { actions, ports: ports(), signal: live })).kept;
-  const two = `${fill(4000)}\n${fill(4000)}\n`; // the first two parts and their line breaks: 8002 units, so the third part starts at unit 8002
-  assert.deepEqual(seen(await kept(fill(4000), fill(4000), fill(1997) + PAIR + "z".repeat(10)), two + fill(1997)), { units: 9999, same: true, lone: false },
-    "unit 9999 is the first half of a pair: the cut at 10000 falls between the halves, the half goes");
-  assert.deepEqual(seen(await kept(fill(4000), fill(4000), fill(1996) + PAIR), two + fill(1996) + PAIR), { units: 10000, same: true, lone: false }, "exactly 10000 units: untouched, the pair ends on the limit");
-  assert.deepEqual(seen(await kept(fill(4000), fill(4000), fill(1996) + PAIR + "z"), two + fill(1996) + PAIR), { units: 10000, same: true, lone: false }, "10001 units, the cut falls after a whole character: it stays");
-  assert.deepEqual(seen(await kept(fill(10) + "\uD83D"), fill(10) + "\uD83D"), { units: 11, same: true, lone: true }, "a half character the page itself sent, within the limit, is not the Host's cut: left as it came");
+  const input = Array.from({ length: 26 }, (_, i) => "段".repeat(4_003) + "🌱" + i);
+  assert.equal(await kept(...input), input.join("\n"));
 });
 
-test("RAC-2169 the passage put into the object on the left is cut at 20000 units without leaving half a character, and the rest of the input is as before", async () => {
+test("SLIM-20-L1 RAC-2169 an attach carries the whole selection to the destination", async () => {
   const insert = view(pages, "pages.insert", { attach: { attach_id: "insert", item_kind: "pages_document", title: "文档", verb: "插入到光标处", describe: "放进文档", material_field: "text", positions: ["cursor"] },
     input_schema: { type: "object", properties: { id: {}, text: {}, expected_version: {}, anchor: {}, head: {}, source: {} } }, subject_kinds: ["pages_document"] });
   const actions = { discover: async () => [insert], invoke: async (): Promise<never> => { throw new Error("preparing an attach calls no action"); } };
@@ -365,13 +371,9 @@ test("RAC-2169 the passage put into the object on the left is cut at 20000 units
       assert.equal(response.status, 200);
       return (await response.json() as { input: Record<string, unknown> }).input;
     };
-    const four = [fill(4000), fill(4000), fill(4000), fill(4000)];
-    const joined = (last: string) => [...four, last].join("\n\n"); // each line break between the parts is 2 units: the fifth part starts at unit 16008
-    const { text, ...rest } = await prepared(...four, fill(3991) + PAIR + "z".repeat(5));
-    assert.deepEqual(seen(text as string, joined(fill(3991))), { units: 19999, same: true, lone: false }, "unit 19999 is the first half of a pair: the cut at 20000 falls between the halves, the half goes");
-    assert.deepEqual(rest, { id: "d1", expected_version: 7, anchor: 42, head: 42, source: { title: "访谈" } }, "where it goes and the source's title are as before");
-    assert.deepEqual(seen((await prepared(...four, fill(3990) + PAIR)).text as string, joined(fill(3990) + PAIR)), { units: 20000, same: true, lone: false }, "exactly 20000 units: untouched, the pair ends on the limit");
-    assert.deepEqual(seen((await prepared(...four, fill(3990) + PAIR + "z")).text as string, joined(fill(3990) + PAIR)), { units: 20000, same: true, lone: false }, "20001 units, the cut falls after a whole character: it stays");
-    assert.deepEqual(seen((await prepared(fill(10) + "\uD83D")).text as string, fill(10) + "\uD83D"), { units: 11, same: true, lone: true }, "a half character the page itself sent, within the limit, is not the Host's cut: left as it came");
+    const passages = Array.from({ length: 6 }, (_, i) => "段".repeat(4_003) + "🌱" + i);
+    const { text, ...rest } = await prepared(...passages);
+    assert.equal(text, passages.join("\n\n"));
+    assert.deepEqual(rest, { id: "d1", expected_version: 7, anchor: 42, head: 42, source: { title: "访谈" } });
   } finally { server.close(); }
 });

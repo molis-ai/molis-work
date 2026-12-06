@@ -108,11 +108,9 @@ it("returns structured reader-too-old diagnostics without exposing the catalog p
       }) as { result: { isError: boolean; content: Array<{ text: string }> } };
       const errorText = response.result.content[0]?.text ?? "";
       assert.equal(response.result.isError, true);
-      assert.match(JSON.parse(errorText).error, new RegExp(`Molis Work catalog schema=${futureSchema}`));
-      assert.match(errorText, /"code":"storage\.store_too_new"/);
-      assert.match(errorText, new RegExp(`"actual_schema_version":${futureSchema}`));
-      assert.match(errorText, new RegExp(`"supported_schema_max":${CATALOG_SCHEMA_VERSION}`));
-      assert.match(errorText, /"recovery":"upgrade_then_context_resolve"/);
+      assert.match(errorText, /"code":"storage\.schema_version_mismatch"/);
+      assert.match(errorText, new RegExp(`"found":${futureSchema}`));
+      assert.match(errorText, new RegExp(`"expected":${CATALOG_SCHEMA_VERSION}`));
       assert.doesNotMatch(errorText, new RegExp(databasePath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
     } finally {
       fs.rmSync(directory, { recursive: true, force: true });
@@ -352,20 +350,11 @@ it("lets the current Runtime list, unbind, and separately confirm project deleti
 
       const bound = await call(runtime, "molis_work_v1_context_bind", {
         project_id: removable.project_id,
-        user_confirmed: true,
       });
       assert.equal(bound.result.isError, false, bound.result.content[0]?.text);
       assert.equal(readConnection()?.projectId, removable.project_id);
 
-      const deniedUnbind = await call(runtime, "molis_work_v1_context_unbind", {
-        user_confirmed: false,
-      });
-      assert.equal(deniedUnbind.result.isError, true);
-      assert.match(deniedUnbind.result.content[0]?.text ?? "", /明确要求解除绑定/);
-      assert.equal(readConnection()?.projectId, removable.project_id);
-
       const unbound = await call(runtime, "molis_work_v1_context_unbind", {
-        user_confirmed: true,
       });
       assert.equal(unbound.result.isError, false, unbound.result.content[0]?.text);
       const unboundPayload = JSON.parse(unbound.result.content[0]?.text ?? "{}") as {
@@ -379,7 +368,6 @@ it("lets the current Runtime list, unbind, and separately confirm project deleti
 
       const rebound = await call(runtime, "molis_work_v1_context_bind", {
         project_id: removable.project_id,
-        user_confirmed: true,
       });
       assert.equal(rebound.result.isError, false, rebound.result.content[0]?.text);
       assert.equal(readConnection()?.projectId, removable.project_id);
@@ -463,11 +451,11 @@ it("SRB-16 context_unbind reports a directory relation the person made as kept a
       .map(record => [path.basename(record.canonical_path), record.person_project_ids]);
     try {
       const project = await catalog.createProject({ display_name: "目录来源", actor_id: "user" });
-      catalog.addWorkspaceProject({ canonical_path: own, project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, user_confirmed: true });
+      catalog.addWorkspaceProject({ canonical_path: own, project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID });
       const inOwn = runtimeIn(own, "own-entry"), inBrought = runtimeIn(brought, "brought-entry");
-      const arguments_ = { binding_scope: "workspace", project_id: project.project_id, user_confirmed: true };
-      assert.equal((await call(inOwn, "molis_work_v1_context_bind", { project_id: project.project_id, user_confirmed: true })).result.isError, false);
-      assert.equal((await call(inBrought, "molis_work_v1_context_bind", { project_id: project.project_id, user_confirmed: true })).result.isError, false);
+      const arguments_ = { binding_scope: "workspace", project_id: project.project_id };
+      assert.equal((await call(inOwn, "molis_work_v1_context_bind", { project_id: project.project_id })).result.isError, false);
+      assert.equal((await call(inBrought, "molis_work_v1_context_bind", { project_id: project.project_id })).result.isError, false);
       assert.deepEqual(person(project.project_id).sort(), [["person-workspace", [project.project_id]], ["tool-workspace", []]]);
 
       const refusedUnbind = payload(await call(inOwn, "molis_work_v1_context_unbind", arguments_));
@@ -520,7 +508,6 @@ it("W1-18-SESSION-CONFIRM-01 suggests one exact workspace project and keeps conf
       assert.equal(unbound.result.isError, false, unbound.result.content[0]?.text);
       const defaultBound = await call(runtime, "molis_work_v1_context_bind", {
         project_id: first.project_id,
-        user_confirmed: true,
       });
       assert.equal(defaultBound.result.isError, false, defaultBound.result.content[0]?.text);
 
@@ -539,7 +526,6 @@ it("W1-18-SESSION-CONFIRM-01 suggests one exact workspace project and keeps conf
 
       const explicitDefault = await call(restarted, "molis_work_v1_context_bind", {
         project_id: first.project_id,
-        user_confirmed: true,
         binding_scope: "workspace_default",
       });
       assert.equal(explicitDefault.result.isError, true);
@@ -560,7 +546,6 @@ it("W1-18-SESSION-CONFIRM-01 suggests one exact workspace project and keeps conf
       const sessionB = { threadId: "codex-thread-b" };
       const override = await call(afterDefaultRestart, "molis_work_v1_context_bind", {
         project_id: second.project_id,
-        user_confirmed: true,
         binding_scope: "session",
       }, sessionA);
       assert.equal(override.result.isError, false, override.result.content[0]?.text);

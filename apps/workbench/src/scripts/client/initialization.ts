@@ -119,8 +119,8 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
       translate: readText, itemTabs, records: workRecords,
       route, projectId: project.project_id,
       openPluginRecord: (plugin, id) => tabWorkspace?.openPluginRecord(plugin, id),
-      openPlugin: (plugin) => tabWorkspace?.openPlugin(plugin),
-      askAssistant: (words) => assistantIsland?.ask(words),
+      openPlugin: (plugin, view) => tabWorkspace?.openPlugin(plugin, view),
+      askAssistant: (words) => assistantIsland?.ask(words), showToast,
       setMobileView: (...args) => setMobileView(...args),
       noteSearchActivity: (...args) => noteSearchActivity(...args),
       openTabItem: (plugin, id, title, mode) => tabWorkspace?.openItem(plugin, id, title, undefined, mode),
@@ -414,7 +414,8 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
         || parent?.closest("[data-work-surface]") || holder?.parentElement !== restartWorkspace
         || !holder?.matches("[data-surface-pool], [data-tab-panes], [data-tab-exclusive]")) return;
       button.disabled = true;
-      try { await molisWorkRequest(route("/api/plugins/" + encodeURIComponent(pluginId) + "/" + operation), { body: {}, fallback: globalThis.t.text("workbench.initialization.couldn-t-change-plugin-state") }); location.reload(); }
+      // Started again, the plugin's stage becomes what the server draws now, in place (no page reload).
+      try { await molisWorkRequest(route("/api/plugins/" + encodeURIComponent(pluginId) + "/" + operation), { body: {}, fallback: globalThis.t.text("workbench.initialization.couldn-t-change-plugin-state") }); await pluginMembership.restored(stage); }
       catch (error) { const note = button.nextElementSibling; if (error.status === 409 && typeof error.body?.state?.message === "string") error.message = error.body.state.message; molisWorkRequest.show(note, error); note.hidden = false; button.disabled = false; }
     });
     document.addEventListener("submit", async (event) => {
@@ -436,7 +437,7 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
           if (file.size > 24 * 1024 * 1024) throw new Error();
           body.bundle = JSON.parse(await file.text());
         }
-        // A signed package is installed in a partition (batch 109-3): its repair is that partition's door alone.
+        // A package is installed in a partition (batch 109-3): its repair is that partition's door alone.
         const door = route("/api/plugin-trust/installed/repair");
         await molisWorkRequest(door, { body });
         const here = new URL(location.href);

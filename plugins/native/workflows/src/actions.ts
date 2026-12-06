@@ -3,7 +3,7 @@ import type { InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/m
 import type { PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError, platformErrorKind, isIrreversible, retainActionAuthority, defineActionUsagesAction, referencesAction, type ActionAvailability, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionSchema, type ActionUsage, type ActionView, type InferActionInput, type WorkflowContentBinding, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  applyFunctionRule, linkReadiness, parseChain, withPendingLinks,
+  applyFunctionRule, linkReadiness, parseChain, reopenHeldInstance, withPendingLinks,
   isActionStation, sameUndo, WORKFLOW_PAYLOAD_FIELDS, WORKFLOWS_PLUGIN_ID,
   type Workflow, type WorkflowChain, type WorkflowInstance, type WorkflowInstanceSummary, type WorkflowStep, type WorkflowStepItem, type WorkflowLink, type WorkflowPayload, type WorkflowStation,
 } from "./model.js";
@@ -55,7 +55,7 @@ export interface WorkflowStationInfo {
 export interface WorkflowContentPorts {
   stations(): Promise<readonly WorkflowStationInfo[]>;
   resolveStation(station: WorkflowChain["stations"][number]): Promise<WorkflowChain["stations"][number]>;
-  listStartItems(plugin: string): Promise<readonly WorkflowStartItem[]>;
+  listStartItems(plugin: string, signal: AbortSignal): Promise<readonly WorkflowStartItem[]>;
   createBlank(plugin: string, title: string, content?: WorkflowContentBinding): Promise<WorkflowStepItem>;
   read(item: WorkflowStepItem, content?: WorkflowContentBinding): Promise<WorkflowPayload>;
   /** Receivers return the same item for the same request id: a workflow's is the one for an instance and a step (`workflowRequestId`). */
@@ -99,12 +99,12 @@ const payload = { type: "object", required: ["title", "body"] };
 const read = ["workflows:read"], write = ["workflows:write"];
 const instancesInput = object({ id: { type: "string", minLength: 1, maxLength: 200 }, ...pageFields }, ["id"]);
 const undoStepInput = object({ id: { type: "string", minLength: 1, maxLength: 200 }, step: { type: "integer", minimum: 0 }, retry: { type: "boolean", description: "上次撤销已经发出、还没确认结果时，确认原处还没撤回后再发一次" } }, ["id", "step"]);
-type Declared = Partial<Pick<ActionDefinition["action"], "execution" | "invalidates" | "result_subject">>;
+type Declared = Partial<Pick<ActionDefinition["action"], "audiences" | "execution" | "invalidates" | "result_subject">>;
 function define<I, O>(name: string, version: number, title: string, description: string, operation: ActionShape, input: ActionSchema, output: ActionSchema,
   permissions: readonly string[], declared: Declared = {}): ActionDefinition<I, O> {
   // Handoffs wait on other plugins and on a model; the store's revisions and delivery keys keep concurrent calls safe.
   return createActionDefinition<I, O>(`workflows.${name}`, operation, { title, description, ...declared,
-    scheduling: "concurrent", audiences: ["user", "agent", "mcp"], permissions, subject_kinds: ["workflow"], input_schema: input, output_schema: output }, version);
+    scheduling: "concurrent", audiences: declared.audiences ?? ["user", "agent", "mcp"], permissions, subject_kinds: ["workflow"], input_schema: input, output_schema: output }, version);
 }
 /** A write to a workflow changes the list, its page and what search indexes for it. */
 const workflowWrite: Declared = { invalidates: ["self", "search"], result_subject: { id: "workflow.workflow_id", revision: "workflow.revision" } };
@@ -143,6 +143,10 @@ export const workflowsActions = {
     "按这一段的交接方式（判断规则、模板转换、AI 整理或人工交接）把内容交给下一站；下一站是动作时按字段映射执行。同一步重试只交付一次；动作结果未确认时需明确 retry_action 才会重新执行", "local_write",
     object({ id, from: { type: "integer", minimum: 0 }, updated_at: text, title: { type: "string", maxLength: 400 }, body: { type: "string", maxLength: 100_000 }, retry_action: { type: "boolean" } }, ["id"]),
     object({ instance }), [...write, "model:invoke"], { ...runWrite, execution: { cost: "metered" } }),
+  // Started by the person only: a run a judgment stopped stays stopped until they ask, and then runs that station's handoff again.
+  retry: define<{ id: string; updated_at?: string }, { instance: WorkflowInstance }>("instances.retry", 1, "重试这一站",
+    "这一次被判断规则拦下停住时，由本人让它回到进行中，并在停下的那一站按原来的交接方式再交一次；判断与权限和平常交给下一站相同", "local_write",
+    object({ id, updated_at: text }, ["id"]), object({ instance }), [...write, "model:invoke"], { ...runWrite, audiences: ["user"], execution: { cost: "metered" } }),
   actionSteps: define<Record<string, never>, { actions: WorkflowActionChoice[]; fields: readonly string[] }>("steps.actions", 1, "可放进流程的动作",
     "列出可以作为一步执行的已注册动作，按提供方分组，并给出每个输入字段；交过来的标题、正文、来源、链接和日期可以映射进去", "query", object({}),
     object({ actions: { type: "array" }, fields: { type: "array", items: text } }), read),
@@ -172,7 +176,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
   };
   const bind = <I, O>(definition: ActionDefinition<I, O>, handle: (input: I, content: WorkflowContentPorts, caller: ActionExecutionContext, reach: Reach, original: ActionExecutionContext) => Promise<O>): ActionHandlerBinding => ({
     capability_id: definition.capability_id, version: definition.version, handle: async (caller, input) => {
-      const run = definition === workflowsActions.continue ? runs.acquire((input as ContinueInput).id, caller) : null;
+      const run = definition === workflowsActions.continue || definition === workflowsActions.retry ? runs.acquire((input as ContinueInput).id, caller) : null;
       try {
         const execution = run?.caller ?? caller;
         const authority = retainActionAuthority(execution, { ...definition, provider_id: WORKFLOWS_PLUGIN_ID }, execution.beforeEffect);
@@ -200,6 +204,10 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
   const commit = <T>(caller: ActionExecutionContext, run: (store: WorkflowsStore) => T): Promise<T> =>
     ports.write(caller, store => { caller.assert_authority_current?.(); caller.signal?.throwIfAborted(); return run(store); });
   const scope = { projectId, commit, ports };
+  const continuation = createWorkflowContinuation<Reach>({ projectId, read: ports.read, write: ports.write, commit, live, report: ports.report,
+    announce: (caller, workflowId) => announce(ports, caller, workflowId),
+    prepareHandoff: (caller, content, reach, current, from, input) => prepareHandoff(scope, caller, content, reach, current, from, input),
+    runActionStep: (caller, reach, current, from, pending, target, retry) => runActionStep(scope, caller, reach, current, from, pending, target, retry) });
   const undoing = new Map<string, Promise<{ instance: WorkflowInstance }>>();
   /** One step's undo mark, changed on the stored run inside the write: nothing read before it is written back. */
   const markUndo = (caller: ActionExecutionContext, instanceId: string, index: number, change: (step: WorkflowStep) => WorkflowStep) => commit(caller, store => {
@@ -273,10 +281,10 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       await commit(caller, store => store.delete(input.id));
       return { ok: true as const };
     }),
-    bind(workflowsActions.stationItems, async (input, content) => {
+    bind(workflowsActions.stationItems, async (input, content, caller) => {
       const info = (await content.stations()).find(station => station.plugin === input.plugin);
       if (!info?.supported) throw workflowsErrors.invalid("这个插件暂不能串进流程");
-      return { items: await content.listStartItems(input.plugin), can_start_blank: info.can_start_blank };
+      return { items: await content.listStartItems(input.plugin, caller.execution_signal ?? caller.signal!), can_start_blank: info.can_start_blank };
     }),
     bind(workflowsActions.start, async (input, content, caller, reach) => {
       const stored = ports.read(store => store.get(input.id));
@@ -307,10 +315,19 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       const handed = await readStep(content, current, from);
       return { from, link, readiness, input: handed, output: link.kind === "function" && readiness.ready ? applyFunctionRule(link, handed) : null };
     }),
-    bind(workflowsActions.continue, createWorkflowContinuation<Reach>({ projectId, read: ports.read, write: ports.write, commit, live, report: ports.report,
-      announce: (caller, workflowId) => announce(ports, caller, workflowId),
-      prepareHandoff: (caller, content, reach, current, from, input) => prepareHandoff(scope, caller, content, reach, current, from, input),
-      runActionStep: (caller, reach, current, from, pending, target, retry) => runActionStep(scope, caller, reach, current, from, pending, target, retry) })),
+    bind(workflowsActions.continue, continuation),
+    // BP workflows retry stopped station: the judgment's stop wrote nothing more (C-09); this is a new call the person starts. It sets the run
+    // active at the held station with its own authority, then hands that station on through the same continuation as 「交给下一站」: the
+    // same judgment, run again with the caller's own reach, and the same run controls, so 「结束」 still cancels it.
+    bind(workflowsActions.retry, async (input, content, caller, reach, original) => {
+      const reopened = await commit(original, store => {
+        store.assertExecutableInstance(input.id);
+        const current = live(store, input.id);
+        if (input.updated_at !== undefined && input.updated_at !== current.updated_at) throw workflowsErrors.conflict("这一次刚被推进过，已载入最新进度");
+        return store.saveInstance(current, reopenHeldInstance(current, new Date().toISOString()));
+      });
+      return continuation({ id: input.id, from: reopened.current, updated_at: reopened.updated_at }, content, caller, reach, original);
+    }),
     bind(workflowsActions.usages, async input => ({ usages: ports.read(store => store.list()).flatMap(flow => workflowUsages(flow, input.action)) })),
     bind(workflowsActions.stop, async (input, _content, caller) => {
       return { instance: await commit(caller, store => { const stopped = store.stopInstance(input.id); runs.stop(input.id); return stopped; }) };

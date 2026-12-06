@@ -178,7 +178,7 @@ export function createLocalWebAssets(ports: {
         // The platform's own pages' programs (角色, 外部会话), from their one registration (44C M15).
         : isSurfaceClientPath(pathname)
         ? { body: platformSurfaceClientScript(pathname), contentType: "text/javascript; charset=utf-8" }
-        // An installed signed package's page is the platform's: one program for every package, project or Home (47-1).
+        // An installed package's page is the platform's: one program for every package, project or Home (47-1).
         : pathname === "/assets/molis-work-plugins/installed-plugin.js"
         ? { body: renderMolisWorkInstalledPluginClientScript(), contentType: "text/javascript; charset=utf-8" }
         : pathname === "/assets/molis-work-plugins/installed-plugin.css"

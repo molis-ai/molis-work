@@ -5,14 +5,14 @@ import type { TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./dedicated-headless-browser.js";
-import { newPublisher } from "./code-package.js";
-import { signedContentPackage } from "./content-package.js";
+import { packageAuthor } from "./code-package.js";
+import { contentBundle } from "./content-package.js";
 import { attachAutomationWorkspace } from "./automation-workspace.js";
 import { issueModel } from "./issue-model.js";
 import { openTestHome } from "./test-home.js";
 
-export async function openAutomationBrowser(t: TestContext) {
-  const fixture = await openTestHome(t);
+export async function openAutomationBrowser(t: TestContext, host: { evaluation?: boolean } = {}) {
+  const fixture = await openTestHome(t, { host });
   const project = await fixture.createProject("Automation browser project", ["pages"]);
   const { withCatalog } = fixture.host.ensureWebCatalog(fixture.home, openMolisWorkProjectCatalog);
   const model = await issueModel(t, fixture.home, { replyText: "已检查这轮要求。" }, withCatalog);
@@ -22,7 +22,7 @@ export async function openAutomationBrowser(t: TestContext) {
   await writeFile(join(folder, "package.json"), '{"devDependencies":{"vitest":"1.0.0"}}');
   await attachAutomationWorkspace(fixture, project, folder);
   const skillBody = "先记录第一项失败测试的文件和断言，再提出修改。";
-  const bundle = signedContentPackage(newPublisher(), { skills: [{ id: "review-tests", body: skillBody + "\n" }] });
+  const bundle = contentBundle(packageAuthor(), { skills: [{ id: "review-tests", body: skillBody + "\n" }] });
   const preview = await fixture.web.post<{ preview_id: string }>(base + "/api/plugin-trust/install/preview", { bundle });
   await fixture.web.post(base + "/api/plugin-trust/install/confirm", { preview_id: preview.preview_id, consent: true });
   const profile = join(fixture.home, "test-browser");

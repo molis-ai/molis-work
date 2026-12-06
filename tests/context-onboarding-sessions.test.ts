@@ -270,7 +270,7 @@ test("B35-R2 the real Sessions owner fences a late model reply and a cached retr
     return result.json();
   };
   const dirs = `/projects/${alpha.project_id}/api/project-settings/directories`;
-  await api(dirs, { change: "add_input", input: { workspace_path: repo, expected_revision: (await api(dirs)).revision } });
+  await api(dirs, { change: "add", input: { workspace_path: repo, expected_revision: (await api(dirs)).revision } });
   const scope = await api("/api/sessions/scope");
   await api("/api/sessions/scope", { expected_revision: scope.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] });
   await env.host.sessions!.service.waitForDiscoveryIdle();

@@ -22,7 +22,6 @@ fn tray_words() {
         "quit",
         "quit-confirm-title",
         "quit-confirm-active-body",
-        "quit-confirm-upgrading-body",
         "quit-confirm-cancel",
         "quit-keep-service",
         "restore-appearance",

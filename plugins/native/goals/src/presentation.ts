@@ -1,7 +1,8 @@
+import { bindPresentationOverviewHandler } from "@molis-ai/molis-work-plugin-sdk";
 import { affectsGoalSlices } from "./contract/goal-action-definition.js";
 import { bindActionHandler, defineItemCreateAction, defineItemNextAction, type ActionHandlerBinding, type WorkItemNextStep } from "@molis-ai/molis-work-contracts/platform/actions";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction, PRESENTATION_LIMITS,
+import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction,
   type PresentationDeclaration, type PresentationOutline, type PresentationOutlineNode, type PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { goalEntryActions } from "./contract/goal-actions.js";
 import type { CreateGoalIntentResult } from "./contract/goals.js";
@@ -77,12 +78,12 @@ function goalsOutline(projectId: string, query: Pick<GoalsQueryApi, "listRelatio
   const tops = goals.filter(goal => !child.has(goal.goal_id)).sort((a, b) => Number(open(b)) - Number(open(a)) || recent(a, b));
   const nodes: PresentationOutlineNode[] = [];
   for (const top of tops) {
-    if (nodes.length >= PRESENTATION_LIMITS.outline_nodes) break;
+    if (nodes.length >= 12) break;
     const own = (parts.get(top.goal_id) ?? []).sort((a, b) => a.created_at.localeCompare(b.created_at) || a.goal_id.localeCompare(b.goal_id));
     const counted = own.filter(goal => status.get(goal.goal_id) !== "cancelled");
     nodes.push({ subject: { kind: "goal", id: top.goal_id }, depth: 0,
       ...(counted.length ? { progress: { done: counted.filter(goal => status.get(goal.goal_id) === "completed").length, total: counted.length } } : {}) });
-    for (const part of own.slice(0, PRESENTATION_LIMITS.outline_nodes - nodes.length)) nodes.push({ subject: { kind: "goal", id: part.goal_id }, depth: 1 });
+    for (const part of own.slice(0, 12 - nodes.length)) nodes.push({ subject: { kind: "goal", id: part.goal_id }, depth: 1 });
   }
   return { title: { key: "goals.presentation.outline-title" }, nodes };
 }
@@ -102,14 +103,14 @@ export function createGoalsPresentationHandlers(projectId: string, query: Pick<G
           values: { title: goal.title, status: goalAcceptanceStatus(goalPresentationStatus(state), views?.get(goal.goal_id)), updated_at: goal.updated_at, summary: state.progress_summary?.summary || goal.outcome } };
       }) }));
     }),
-    bindActionHandler(overview, async (_input, caller) => {
+    bindPresentationOverviewHandler(overview, 50, async (_input, caller) => {
       await ready;
       caller.signal?.throwIfAborted();
       return read(() => {
         // The Goals and each one's state are read once; the count, the recent few and the tree are all made of that one reading.
         const all = query.listGoals(projectId).filter(currentGoal);
         const status = new Map(all.map(goal => [goal.goal_id, events.readWorkStatus(projectId, goal.goal_id)]));
-        const recent = [...all].sort((a, b) => b.updated_at.localeCompare(a.updated_at) || a.goal_id.localeCompare(b.goal_id)).slice(0, PRESENTATION_LIMITS.overview_subjects);
+        const recent = [...all].sort((a, b) => b.updated_at.localeCompare(a.updated_at) || a.goal_id.localeCompare(b.goal_id)).slice(0, 5);
         const outline = goalsOutline(projectId, query, all, status);
         const number = (name: string, value: number) => ({ name, kind: "number" as const, number: value });
         const open = all.filter(goal => status.get(goal.goal_id) === "open").length;

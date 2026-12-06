@@ -1,4 +1,4 @@
-import { renderAlert, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ScheduleJobRecord } from "@molis-ai/molis-work-contracts/services/scheduler";
 import type {
   StagePageModel,
@@ -101,7 +101,7 @@ export function renderScheduleWorkbench(model: ScheduleUiModel): string {
     </div>
     <div class="plugin-stage-workspace" data-schedule-stage-workspace hidden>
       ${renderTaskForm(model.route_prefix, p)}
-      ${model.tasks.map((task) => renderTaskDetail(task, model.route_prefix, p)).join("")}
+      ${model.tasks.map((task) => renderTaskDetail(task, p)).join("")}
       ${jobs.map((job) => renderScheduleDetail(job, p)).join("")}
       ${operations.map(run => renderOperationDetail(run, p)).join("")}
       <div class="mw-detail-empty mw-empty" data-schedule-detail-empty>${p.icon("timer")}<h1>${uiText("schedule.detail.choose")}</h1></div>
@@ -111,10 +111,7 @@ export function renderScheduleWorkbench(model: ScheduleUiModel): string {
   </section>`;
 }
 
-/**
- * New and edit are written in the right-hand pane, where a task's detail goes (decided 2026-11-04: no dialog). What a task may read
- * is chosen once it exists, in its detail, so the form only says so.
- */
+/** New and edit are written in the right-hand pane, where a task's detail goes (decided 2026-11-04: no dialog). */
 function renderTaskForm(routePrefix: string, p: ScheduleUiPrimitives): string {
   return `<section class="mw-detail schedule-task-form" data-schedule-create-pane aria-labelledby="schedule-create-title" hidden>
     <header class="plugin-stage-detail-bar"><button class="plugin-stage-back" type="button" data-schedule-create-close aria-label="${uiText("schedule.action.back")}" title="${uiText("schedule.action.back")}">${p.icon("chevron-right")}</button></header>
@@ -124,9 +121,8 @@ function renderTaskForm(routePrefix: string, p: ScheduleUiPrimitives): string {
         <label class="mw-field"><span class="mw-field__label">${uiText("schedule.form.title")}</span><input class="mw-input" name="title" required maxlength="80" autocomplete="off" placeholder="${uiText("schedule.form.title-placeholder")}"></label>
         <label class="mw-field"><span class="mw-field__label">${uiText("schedule.form.instructions")}</span><textarea class="mw-textarea" name="instructions" rows="5" required maxlength="8000" placeholder="${uiText("schedule.form.instructions-placeholder")}"></textarea><small class="mw-field__hint">${uiText("schedule.form.instructions-hint")}</small></label>
         <label class="mw-field schedule-time-field"><span class="mw-field__label">${uiText("schedule.form.daily")}</span><input class="mw-input" name="time" type="time" required value="09:00"><small class="mw-field__hint">${uiText("schedule.form.time-hint")}</small></label>
-        <div class="mw-field schedule-once-field" data-schedule-form-once hidden><span class="mw-field__label">${uiText("schedule.form.once")}</span><p class="schedule-reads__line schedule-reads__line--fresh" data-schedule-form-once-at></p><small class="mw-field__hint">${uiText("schedule.form.once-hint")}</small></div>
+        <div class="mw-field schedule-once-field" data-schedule-form-once hidden><span class="mw-field__label">${uiText("schedule.form.once")}</span><p class="schedule-once-at" data-schedule-form-once-at></p><small class="mw-field__hint">${uiText("schedule.form.once-hint")}</small></div>
         <label class="mw-check-row"><input class="mw-check" type="checkbox" name="notify_important" checked><span>${uiText("schedule.form.notify")}</span></label>
-        <div class="mw-field" data-schedule-form-reads><span class="mw-field__label">${uiText("schedule.reads.title")}</span><p class="schedule-reads__line">${p.icon("database")}<span>${uiText("schedule.form.reads")}</span></p></div>
         <div class="mw-alert mw-alert--warning" data-schedule-hint="model" role="status" hidden><span>${uiText("schedule.hint.model")} <a href="/settings/models" style="white-space:nowrap">${uiText("schedule.hint.model-link")}</a></span></div>
         <div class="mw-alert mw-alert--warning" data-schedule-hint="workspace" role="status" hidden><span>${uiText("schedule.hint.workspace")} <a href="${p.escape(routePrefix)}/settings/workspaces" style="white-space:nowrap">${uiText("schedule.hint.workspace-link")}</a></span></div>
         <p class="form-error" data-schedule-create-error role="alert" hidden></p>
@@ -139,43 +135,6 @@ function renderTaskForm(routePrefix: string, p: ScheduleUiPrimitives): string {
   </section>`;
 }
 
-/**
- * What a task reads comes from the platform's grants, read once for the list after the page is drawn (`/grants`): the stage's data
- * is the task list alone. Both marks are drawn and the page shows the one that applies; until it knows, neither, in a kept place.
- */
-function renderKindMark(p: ScheduleUiPrimitives): string {
-  const mark = (kind: "files" | "data", icon: string, label: string) =>
-    `<span class="schedule-kind__icon" data-kind="${kind}" title="${label}">${p.icon(icon)}<span class="mw-sr-only">${label}</span></span>`;
-  return `<span class="schedule-kind" data-schedule-kind-mark="unknown">${mark("files", "file", uiText.text("schedule.kind.files"))}${mark("data", "database", uiText.text("schedule.kind.data"))}</span>`;
-}
-
-/**
- * 「能读的数据」 in a task's detail. What the person may switch on and off is the platform's to draw and write, in its own area
- * (batch 18 P3, specs/proactive-assistant/schedule-task-reads.md §3.7 F): Schedule only says where it goes and which task it is
- * for, and the lines around it say what Schedule can tell from the platform's list (counts and states, never another plugin's words).
- * The page places the area on `data-schedule-reads-area` when the detail opens (browser/area.ts); until then it takes no room.
- */
-function renderReadsSection(task: ScheduleConversationTaskView, routePrefix: string, p: ScheduleUiPrimitives): string {
-  const note = (state: string, warning: boolean, text: string) => `<div class="mw-alert${warning ? " mw-alert--warning" : ""}" data-schedule-reads-note="${state}" role="status" hidden><span>${text}</span></div>`;
-  return `<section class="schedule-reads" data-schedule-reads aria-labelledby="schedule-reads-${p.escape(task.task_id)}">
-      <h2 class="schedule-reads__title" id="schedule-reads-${p.escape(task.task_id)}">${uiText("schedule.reads.title")}</h2>
-      <p class="schedule-reads__line schedule-reads__line--fresh" data-schedule-reads-created hidden>${p.icon("sparkles")}<span>${uiText("schedule.reads.created")}</span></p>
-      <p class="schedule-reads__line" data-schedule-reads-summary="files" hidden>${p.icon("file")}<span>${uiText("schedule.reads.none")}</span></p>
-      <p class="schedule-reads__line" data-schedule-reads-summary="data" hidden>${p.icon("database")}<span data-schedule-reads-count></span></p>
-      <div class="schedule-reads__area" data-schedule-reads-area="${p.escape(task.task_id)}"></div>
-      ${note("needs_confirmation", true, uiText.text("schedule.reads.needs-confirmation"))}
-      ${note("removed", true, uiText.text("schedule.reads.removed"))}
-      ${note("unavailable", false, uiText.text("schedule.reads.unavailable"))}
-      ${note("nothing", true, uiText.text("schedule.reads.nothing-readable"))}
-      <div class="mw-alert mw-alert--warning" data-schedule-reads-note="workspace" role="status" hidden><span>${uiText("schedule.reads.workspace")} <a href="${p.escape(routePrefix)}/settings/workspaces" style="white-space:nowrap">${uiText("schedule.hint.workspace-link")}</a></span></div>
-      ${renderAlert({
-        tone: "warning", title: uiText.text("schedule.reads.failed"), body: uiText.text("schedule.reads.failed-body"),
-        attrs: { "data-schedule-reads-failed": true, hidden: true },
-        actions: [{ label: uiText.text("schedule.reads.retry"), icon: "refresh", variant: "secondary", attrs: { "data-schedule-reads-retry": true } }],
-      })}
-    </section>`;
-}
-
 function renderTaskRow(task: ScheduleConversationTaskView, p: ScheduleUiPrimitives): string {
   const status = task.unread ? uiText.text("schedule.status.updated") : task.enabled ? uiText.text("schedule.status.enabled") : uiText.text("schedule.status.paused");
   const tone = task.unread ? "attention" : task.enabled ? "progress" : "quiet";
@@ -183,15 +142,14 @@ function renderTaskRow(task: ScheduleConversationTaskView, p: ScheduleUiPrimitiv
   const next = task.enabled && task.next_due_at ? `${uiText.text("schedule.label.next")} ${p.escape(p.formatDate(task.next_due_at))}` : uiText.text("schedule.label.not-scheduled");
   return `<article class="inbox-stage-item mw-stage-item" data-schedule-item-wrap="${p.escape(task.task_id)}">
     <button class="mw-stage-entry directory-list-row" type="button" role="option" aria-selected="false" tabindex="-1" data-schedule-row data-schedule-kind="task" data-schedule-task-id="${p.escape(task.task_id)}" data-schedule-enabled="${task.enabled ? "true" : "false"}">
-      <span class="mw-stage-leading">${renderKindMark(p)}<strong title="${p.escape(task.title)}">${p.escape(task.title)}</strong></span>
+      <span class="mw-stage-leading"><strong title="${p.escape(task.title)}">${p.escape(task.title)}</strong></span>
       <span class="mw-entry-source">${(task.repeat === "none" ? uiText("schedule.label.once") : uiText("schedule.label.daily-at", { time: task.clock_label }))} · ${next}</span>
       <span class="mw-status mw-status--${tone} mw-status--plain mw-entry-status" data-mw-state="${task.unread ? "unread" : task.enabled ? "ready" : "paused"}" data-schedule-row-status>${p.escape(status)}</span>
-      <span class="mw-status mw-status--attention mw-status--plain mw-entry-status" data-mw-state="approval" data-schedule-row-reconfirm hidden>${uiText("schedule.status.reconfirm")}</span>
     </button>
   </article>`;
 }
 
-function renderTaskDetail(task: ScheduleConversationTaskView, routePrefix: string, p: ScheduleUiPrimitives): string {
+function renderTaskDetail(task: ScheduleConversationTaskView, p: ScheduleUiPrimitives): string {
   const enabled = task.enabled;
   const status = task.unread ? uiText.text("schedule.status.updated") : enabled ? uiText.text("schedule.status.enabled") : uiText.text("schedule.status.paused");
   const toggle = enabled
@@ -205,10 +163,10 @@ function renderTaskDetail(task: ScheduleConversationTaskView, routePrefix: strin
     return `<article class="schedule-turn schedule-turn--${p.escape(turn.kind)}"><header><small>${p.escape(who)}</small>${important}<time>${p.escape(p.formatDate(turn.created_at))}</time></header><p>${p.escape(turn.text)}</p></article>`;
   }).join("");
   return `<article class="mw-detail mw-reference-detail schedule-task-detail" data-schedule-detail="${p.escape(task.task_id)}" hidden>
-    <header class="plugin-stage-detail-bar"><button class="plugin-stage-back" type="button" data-schedule-collapse aria-label="${uiText("schedule.action.back")}" title="${uiText("schedule.action.back")}">${p.icon("chevron-right")}</button><div class="mw-detail-kicker"><span class="mw-status mw-status--quiet">${(task.repeat === "none" ? uiText("schedule.label.once") : uiText("schedule.label.daily-at", { time: task.clock_label }))}</span><span class="mw-status mw-status--${task.unread ? "attention" : enabled ? "progress" : "quiet"}" data-mw-state="${task.unread ? "unread" : enabled ? "ready" : "paused"}" data-schedule-detail-status>${p.escape(status)}</span><span class="mw-status mw-status--attention" data-mw-state="approval" data-schedule-detail-reconfirm hidden>${uiText("schedule.status.reconfirm")}</span></div><button class="mw-btn mw-btn--ghost" type="button" data-schedule-task-edit="${p.escape(task.task_id)}">${uiText("schedule.action.edit")}</button>${toggle}<button class="mw-btn mw-btn--ghost" type="button" data-schedule-task-archive="${p.escape(task.task_id)}">${uiText("schedule.action.archive")}</button></header>
+    <header class="plugin-stage-detail-bar"><button class="plugin-stage-back" type="button" data-schedule-collapse aria-label="${uiText("schedule.action.back")}" title="${uiText("schedule.action.back")}">${p.icon("chevron-right")}</button><div class="mw-detail-kicker"><span class="mw-status mw-status--quiet">${(task.repeat === "none" ? uiText("schedule.label.once") : uiText("schedule.label.daily-at", { time: task.clock_label }))}</span><span class="mw-status mw-status--${task.unread ? "attention" : enabled ? "progress" : "quiet"}" data-mw-state="${task.unread ? "unread" : enabled ? "ready" : "paused"}" data-schedule-detail-status>${p.escape(status)}</span></div><button class="mw-btn mw-btn--ghost" type="button" data-schedule-task-edit="${p.escape(task.task_id)}">${uiText("schedule.action.edit")}</button>${toggle}<button class="mw-btn mw-btn--ghost" type="button" data-schedule-task-archive="${p.escape(task.task_id)}">${uiText("schedule.action.archive")}</button></header>
     <textarea data-schedule-task-instructions hidden>${p.escape(task.instructions)}</textarea><input data-schedule-task-time type="hidden" value="${p.escape(task.clock_label)}"${task.repeat === "none" ? ` data-schedule-task-once="${p.escape(task.run_at ? p.formatDate(task.run_at) : "")}"` : ""}><input data-schedule-task-notify type="hidden" value="${task.notify_important ? "true" : "false"}">
     <header class="mw-detail-header"><h1>${p.escape(task.title)}</h1><p>${next}</p></header>
-    <div class="schedule-thread" data-schedule-thread>${renderReadsSection(task, routePrefix, p)}${turns}</div>
+    <div class="schedule-thread" data-schedule-thread>${turns}</div>
     <p class="mw-action-status" data-schedule-action-status role="status" hidden></p>
   </article>`;
 }
@@ -259,7 +217,7 @@ function renderScheduleDetail(job: ScheduleJobView, p: ScheduleUiPrimitives): st
   return `<article class="mw-detail mw-reference-detail" data-schedule-detail="${p.escape(job.job_id)}" hidden>
     <header class="plugin-stage-detail-bar"><button class="plugin-stage-back" type="button" data-schedule-collapse aria-label="${uiText("schedule.action.back")}" title="${uiText("schedule.action.back")}">${p.icon("chevron-right")}</button><div class="mw-detail-kicker"><span class="mw-status mw-status--quiet">${p.escape(reminder?.plugin_title ?? job.plugin_id)}</span><span class="mw-status mw-status--${tone}" data-schedule-detail-status data-mw-state="${state}">${p.escape(status)}</span></div></header>
     <header class="mw-detail-header"><h1>${p.escape(job.title)}</h1></header>
-    ${reminder ? `<div class="mw-reference-body"><p data-schedule-reminder-text>${p.escape(reminder.text)}</p>${reminder.needs_confirmation ? `<p>${uiText("schedule.job.identity-unverified")}</p><p data-schedule-reminder-target>${target ? p.escape(`${target.title} · ${target.version} · ${target.publisher}`) : uiText("schedule.job.install-first")}</p>` : ""}</div>` : ""}
+    ${reminder ? `<div class="mw-reference-body"><p data-schedule-reminder-text>${p.escape(reminder.text)}</p>${reminder.needs_confirmation ? `<p>${uiText("schedule.job.identity-unverified")}</p><p data-schedule-reminder-target>${target ? p.escape(`${target.title} · ${target.publisher}`) : uiText("schedule.job.install-first")}</p>` : ""}</div>` : ""}
     <div class="mw-reference-footer">${skippedNote}<div class="mw-detail-actions">${recovery}${reschedule}${toggle}</div><p class="mw-action-status" data-schedule-action-status role="status" hidden></p></div>
     <div class="mw-reference-body"><section class="mw-detail-context" aria-label="${uiText("schedule.job.alarm")}"><dl>
       ${reminder ? "" : `<div><dt>${uiText("schedule.job.api")}</dt><dd>${p.escape(job.capability_id)}</dd></div>

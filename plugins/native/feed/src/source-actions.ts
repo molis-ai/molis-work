@@ -1,5 +1,6 @@
 import { objectSchema as closed, createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { feedErrors } from "./contract/feed.js";
+import { FEED_PLUGIN_ID } from "./identity.js";
 import { isAccountConnectorSyncKind } from "./contract/sources.js";
 import { ActionError, retainActionAuthority, type ActionAudience, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema, type EffectClass } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FeedApplication } from "./application.js";
@@ -19,6 +20,10 @@ const sourceResult: ActionSchema = { type: "object", properties: { source }, req
 const SHARED: readonly ActionAudience[] = ["user", "agent", "mcp"];
 /** Disconnecting removes an account's credentials: only the person at this computer does that. */
 const LOCAL: readonly ActionAudience[] = ["user"];
+/**
+ * A source is pulled on the clock as Feed, with the account the person bound to it (`runtime-wake.ts`). Each action declares the pulls it
+ * makes or changes (`runtime-actions.ts`), and another plugin reaches it only while it holds those itself (batch 113 P3, the Host's held rule).
+ */
 function define<Input, Output>(suffix: string, version: number, title: string, description: string, effect: EffectClass, input: ActionSchema, output: ActionSchema,
   audiences: readonly ActionAudience[] = SHARED, permissions: readonly string[] = ["feed:read", "feed:write"], scheduling?: "concurrent", execution?: ActionDefinition["action"]["execution"]): ActionDefinition<Input, Output> {
   return createActionDefinition<Input, Output>(`feed.sources.${suffix}`, effect, { title, description, ...(execution ? { execution } : {}),
@@ -142,12 +147,14 @@ export function createFeedSourceHandlers(board: string, ports: FeedSourceActionP
     bindWaiting(a.tick, (_, caller) => tick(caller)),
     // Each source records its own failure, so a wakeup that got as far as pulling is `ok`.
     ...(ports.wake ? [bindWaiting(ports.wake, async (input, caller) => {
+      // Only the platform's clock, which wakes Feed as Feed itself, or Feed itself wakes its sources (12-05 review): another plugin is refused
+      // before anything is pulled.
+      if (caller.principal?.kind !== "plugin" || caller.principal.plugin_uuid !== FEED_PLUGIN_ID) throw new ActionError("actions.forbidden", "只有平台的定时器或 Feed 自己能叫醒 Feed 拉取来源");
       const at = ports.wakeAt ? ports.wakeAt(input) : new Date();
       try {
         const result = await tick(caller, at);
         await ports.afterWake?.(caller, input.job_id);
-        return { status: "ok" as const, detail: `到期 ${result.due}，完成 ${result.completed}，失败 ${result.failed}，跳过 ${result.skipped}`,
-          ...(result.due === 0 ? { view_changed: false as const } : {}) };
+        return { status: "ok" as const, detail: `到期 ${result.due}，完成 ${result.completed}，失败 ${result.failed}，跳过 ${result.skipped}` };
       } catch (error) {
         await ports.afterWake?.(caller, input.job_id).catch(() => undefined);
         throw error;

@@ -65,7 +65,7 @@ function seedUntrackedHead(artifacts: ProjectVersionStores["artifacts"], project
     project_id: projectId, actor_id: "owner", owner_actor_id: LOCAL_PERSON_ACTOR_ID,
     artifact_id: "pages-" + document.id, version: 1,
     artifact_type_id: PAGES_ARTIFACT_TYPE_ID, schema_version: PAGES_ARTIFACT_SCHEMA_VERSION,
-    producer: { plugin_id: pagesManifest.plugin_uuid, plugin_version: pagesManifest.version, binding_signature: pagesManifest.publisher.signature },
+    producer: { plugin_id: pagesManifest.plugin_uuid, plugin_version: pagesManifest.version, binding_signature: pagesManifest.plugin_uuid },
     content: { kind: "inline", payload: { title: document.title, page_id: document.id, goal_id: "old-goal", body: document.body } },
     origin: { kind: "pinned", subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, revision: "opaque-revision" },
     metadata: { page_id: document.id, goal_id: "old-goal", title: document.title }, title: document.title,
@@ -121,7 +121,7 @@ test("BSH-01 a prior immutable Artifact for a different document cannot start a 
   await f.host.withProject(f.ref, runtime => runtime.artifacts.commands.registerVersion({
     project_id: f.projectId, actor_id: "owner", owner_actor_id: LOCAL_PERSON_ACTOR_ID, artifact_id: "pages-" + original.id, version: 1,
     artifact_type_id: PAGES_ARTIFACT_TYPE_ID, schema_version: PAGES_ARTIFACT_SCHEMA_VERSION,
-    producer: { plugin_id: pagesManifest.plugin_uuid, plugin_version: pagesManifest.version, binding_signature: pagesManifest.publisher.signature },
+    producer: { plugin_id: pagesManifest.plugin_uuid, plugin_version: pagesManifest.version, binding_signature: pagesManifest.plugin_uuid },
     content: { kind: "inline", payload: { title: "Conflicting", page_id: original.id, goal_id: "", body: body("Different content") } },
     metadata: { page_id: original.id, goal_id: "", title: "Conflicting" },
     origin: { kind: "pinned", subject: { kind: PAGES_SUBJECT_KIND, id: "another-document" }, revision: String(original.version) },
@@ -141,8 +141,13 @@ test("AC-T3-01 AC-T3-02 AC-T3-03 AC-T3-04: Pages compares exact fixed versions i
   await f.bound.invoke(pagesActions.update, { id, markdown: "Edited A\n\n# Keep this heading\n\nKeep this paragraph\n\nNew C" });
   await pin();
   await f.bound.invoke(pagesActions.update, { id, title: "Revised title" });
+  const pinned = await f.bound.invoke(pagesActions.versions, { id, page_size: 1 });
+  assert.deepEqual(pinned.items, [2]);
+  assert.ok(pinned.next_cursor);
   await pin();
   await f.bound.invoke(pagesActions.update, { id, title: "Unpublished draft", markdown: "Unpublished edits" });
+  assert.deepEqual(await f.bound.invoke(pagesActions.versions, { id, cursor: pinned.next_cursor }), { items: [1], next_cursor: null });
+  assert.deepEqual(await f.bound.invoke(pagesActions.versions, { id }), { items: [3, 2, 1], next_cursor: null });
 
   const diff = await compare(1, 2);
   assert.equal(diff.identical, false);
@@ -178,6 +183,11 @@ test("AC-T3-01 AC-T3-02 AC-T3-03 AC-T3-04: Pages compares exact fixed versions i
   const wrongProject = await fetch(url + "?before=1&after=2&project_id=" + other.project_id);
   assert.equal(wrongProject.status, 403);
   assert.equal((await wrongProject.json()).code, "actions.scope_mismatch");
+  await f.host.withProject(f.ref, ({ artifacts }: ProjectVersionStores) => artifacts.commands.archiveVersion({
+    project_id: f.projectId, actor_id: LOCAL_PERSON_ACTOR_ID, artifact_id: "pages-" + id, version: 2,
+  }));
+  assert.deepEqual(await f.bound.invoke(pagesActions.versions, { id }), { items: [3, 1], next_cursor: null });
+  assert.deepEqual(await f.bound.invoke(pagesActions.versions, { id, cursor: pinned.next_cursor }), { items: [1], next_cursor: null });
 });
 
 test("AC-T3-01: a large version pair uses positional comparison, skips empty placeholders and keeps original block indexes", async t => {

@@ -110,7 +110,7 @@ for (const [width,height] of [[1440,900],[390,640]]) {
     await inbox.click('[data-inbox-detail]:not([hidden]) [data-inbox-action=done]');
     await inbox.waitFor(`document.querySelector('[data-inbox-stage-group="history"] [data-inbox-entry-key="${entryKey}"]') && !document.querySelector('[data-inbox-stage-group="active"] [data-inbox-entry-key="${entryKey}"]') && document.querySelector('[data-inbox-stage-shell]').dataset.expanded === 'false'`);
     const history=await (await fetch(prefix+'/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries?filter=history')).json();
-    assert.equal(history.entries.find((e:{entry_key:string})=>e.entry_key===entryKey)?.status,'done');
+    assert.equal(history.items.find((e:{entry_key:string})=>e.entry_key===entryKey)?.status,'done');
     assert.equal(feed.getItem(DEMO_PROJECT_ID,item.item_id).body,item.body);
     await b.reloadPage();assert.equal(await evaluate('document.scrollingElement.scrollHeight<=innerHeight+1'),true);
     assert.match(JSON.stringify(app.goalEvents.listEvents(DEMO_PROJECT_ID,goalId, {limit: 20})),/已经从项目主页创建目标/);

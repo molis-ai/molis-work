@@ -58,9 +58,9 @@ export async function openCoding(t: TestContext, before = "", prepareHome?: (hom
   await browser.waitFor("!!document.querySelector('[data-directories-add]') && document.querySelector('[data-project-directories]')?.dataset.state==='ready'");
   await browser.evaluate(`(()=>{const node=document.querySelector('[data-directories-add] [name=path]');node.value=${JSON.stringify(workspace)};node.dispatchEvent(new Event('input',{bubbles:true}));node.dispatchEvent(new Event('change',{bubbles:true}));})()`);
   await browser.click("[data-directories-add] [type=submit]");
-  await browser.waitFor("document.querySelector('[data-directories-inputs]').textContent.includes('coding-first-read')");
-  await browser.click("[data-directories-inputs] [data-directory-row]:has([title$='/coding-first-read']) [data-act=set-output]");
-  await browser.waitFor("document.querySelector('[data-directories-output] [data-directory-row] [data-text=path]')?.title.endsWith('/coding-first-read')");
+  await browser.waitFor("document.querySelector('[data-directories-list]').textContent.includes('coding-first-read')");
+  await browser.click("[data-directories-list] [data-directory-row]:has([title$='/coding-first-read']) [data-act=set-default]");
+  await browser.waitFor("document.querySelector('[data-directories-default] [data-text=default]')?.title.endsWith('/coding-first-read')");
   await browser.click('[data-plugin-strip] [data-plugin-id="coding"]');
   await browser.waitFor(`document.querySelector('[data-work-surface="coding"]')?.getBoundingClientRect().width > 100`);
   await browser.waitFor(`document.querySelector('[data-work-surface="coding"]')?.dataset.uiClientState === 'ready'`);

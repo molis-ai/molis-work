@@ -11,6 +11,7 @@ import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-
 import { BUSINESS_HOST_TOOLS, BUSINESS_SUBAGENT_HOST_TOOLS, type AgentManifest, type AgentPromptText } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { AgentSubagentCommand, AgentSubagentControl, AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { skillAutoChars } from "@molis-ai/molis-work-contracts/services/skills";
 import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 
@@ -20,6 +21,9 @@ const owner = { project_id: "p", plugin_id: "98ad8919-eae1-4129-8894-3bfc9dcdb86
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
 const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
 const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
+
+/** The fixture model's window: each round's text budget for the Skills it picks comes from it (D-15). */
+const WINDOW = 64_000;
 
 async function fixture(script: (body: Wire) => Response | Promise<Response>, checks?: Parameters<typeof createPrologueNodeAdapter>[0]["checks"]) {
   const root = await mkdtemp(join(tmpdir(), "molis-sai-"));
@@ -40,7 +44,7 @@ async function fixture(script: (body: Wire) => Response | Promise<Response>, che
   let queue = new AgentReviewQueue();
   const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "447ce6ba-36b1-4820-9f7b-4935d04de356", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue, questionTypes: ["choice", "number", "reference"],
     ...(checks === undefined ? {} : { checks }),
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/messages`, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/messages`, model: "fixture", credential_ref: "fixture", context_tokens: WINDOW }), resolveCredential: () => "test-only" });
   let adapter = await make(), host = new AgentHost({ reviews: queue }); host.register(adapter);
   const until = async (done: () => boolean | Promise<boolean>) => {
     for (const deadline = Date.now() + 25_000; !await done();) {
@@ -250,14 +254,15 @@ test("subtask original requests deliver once, continue the same child and surviv
 });
 
 // SAI-01/03/06/08: a root-free business child uses the real action pack and original Host approval bridge.
-test("business subagent's first run binds its own action session and keeps writes under review", { timeout: 60_000 }, async () => {
+test("business subagent's first run binds its own action session and keeps writes under review; S-skill-catalog: each child round is held to a Skill budget", { timeout: 60_000 }, async () => {
   let childCalls = 0, parentCalls = 0, writes = 0;
   const actionSessions: string[] = [];
+  const budgets: Array<[string, number]> = [];
   const action: ActionView = { capability_id: "fixture.save", version: 1, operation: "command", action: { title: "Save", description: "Save a note", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } },
     provider: { provider_id: "fixture", kind: "plugin", title: "Fixture" }, availability: { available: true } };
   const client = (sessionId: string): AgentActionClient => ({ discover: async () => [action], invoke: async (_ref, input) => {
     actionSessions.push(sessionId); assert.deepEqual(input, { text: "saved by child" }); writes++; return { saved: true };
-  } });
+  }, budgetSkills: chars => { budgets.push([sessionId, chars]); } });
   const f = await fixture(body => {
     if (userTexts(body).some(one => one.startsWith("SAI_BUSINESS_CHILD"))) {
       childCalls++;
@@ -286,6 +291,9 @@ test("business subagent's first run binds its own action session and keeps write
     assert.equal(writes, 1); assert.deepEqual(actionSessions, [child.child_run.session_id]); assert.notEqual(actionSessions[0], session.session_id);
     const conversation = await f.adapter.subagents!.conversation!(parent.ref, child.subagent_id);
     assert.equal(conversation.child.workspace_path, null); assert.equal(conversation.approvals.length, 0);
+    // The child's round is a round of its own on the parent's model: its own budget from that window, set before its first dispatch.
+    const childBudgets = () => budgets.filter(([id]) => id === child.child_run!.session_id).map(([, chars]) => chars);
+    assert.deepEqual(childBudgets(), [skillAutoChars(WINDOW)]);
     await f.reopen();
     const admitted = Promise.withResolvers<void>(), releaseGateway = Promise.withResolvers<void>();
     let bindings = 0;
@@ -303,6 +311,7 @@ test("business subagent's first run binds its own action session and keeps write
     await f.until(async () => (await f.adapter.subagents!.list(parent.ref))[0]?.state === "completed");
     assert.equal(bindings, 1); assert.equal(writes, 2); assert.equal(childCalls, 6);
     assert.deepEqual(actionSessions, [child.child_run.session_id, child.child_run.session_id]);
+    assert.deepEqual(childBudgets(), [skillAutoChars(WINDOW), skillAutoChars(WINDOW)], "a continued child is budgeted again");
 
     assert.deepEqual(f.errors, []);
   } finally { await f.close(); }

@@ -117,9 +117,9 @@ test("a character is searchable by the instructions its owner supplies to system
   const handlers = createCharactersActionHandlers({ actorId: person.actor_id, open: () => store }, { projectId });
   t.after(() => { handlers.dispose(); rmSync(home, { recursive: true, force: true }); });
   const role = store.service.create({ title: "严格的评审员", instructions: "逐条核对验收标准，缺证据就退回", host_tools: null });
-  const [entry] = handlers.searchEntries({ cursor: null, limit: 10 }).entries;
+  const [entry] = handlers.searchEntries({ cursor: null, limit: 10 }, person).entries;
   assert.ok(entry); assert.deepEqual(entry.subject, { kind: "character", id: role.character_id }); assert.equal(entry.content, "context");
-  const { content } = handlers.subject({ subject_id: entry.subject.id });
+  const { content } = handlers.subject({ subject_id: entry.subject.id }, person);
   assert.match(content, /逐条核对验收标准，缺证据就退回/);
   assert.ok(!content.includes(role.character_id) && !content.includes(person.actor_id));
 });

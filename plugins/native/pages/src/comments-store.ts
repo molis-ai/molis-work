@@ -3,6 +3,9 @@ import type { PagesCommentAnchor, PagesCommentMessage, PagesCommentThread, Pages
 import { pagesErrors } from "./error.js";
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { PagesSql } from "./store.js";
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { readPage } from "./pagination.js";
+import type { RecordChange } from "./refresh.js";
 
 type StoredThread = Omit<PagesCommentThread, "detached">;
 export interface AppendPagesComment {
@@ -35,13 +38,13 @@ export function pageAnnotations(body: PagesRecord["body"]): Map<string, { text: 
 /** The Pages-owned discussion log is independent of document versions, so replies cannot overwrite edits. */
 export class PagesComments {
   constructor(private readonly db: PagesSql, private readonly atomically: <T>(run: () => T) => T,
-    private readonly page: (id: string) => PagesRecord) {}
+    private readonly page: (id: string) => PagesRecord, private readonly changed?: RecordChange) {}
 
-  list(pageId: string): PagesCommentThread[] {
+  list(pageId: string, request: PageRequest = {}): Page<PagesCommentThread> {
     const page = this.page(pageId);
     const marks = pageAnnotations(page.body);
-    return this.db.all("SELECT body FROM page_comments WHERE page_id=? ORDER BY created_at,thread_id", [pageId])
-      .map(row => this.present(JSON.parse(String(row.body)) as StoredThread, marks));
+    return readPage(this.db, request, "page_comments", ["created_at", "thread_id"],
+      row => this.present(JSON.parse(String(row.body)) as StoredThread, marks), { filter: { column: "page_id", value: pageId } });
   }
 
   get(pageId: string, threadId: string): PagesCommentThread {
@@ -105,6 +108,7 @@ export class PagesComments {
   private save(thread: StoredThread): void {
     this.db.run("INSERT INTO page_comments(page_id,thread_id,body,created_at) VALUES (?,?,?,?) ON CONFLICT(page_id,thread_id) DO UPDATE SET body=excluded.body",
       [thread.page_id, thread.thread_id, JSON.stringify(thread), new Date().toISOString()]);
+    this.changed?.("comments", thread.page_id);
   }
   private present(thread: StoredThread, marks: ReturnType<typeof pageAnnotations>): PagesCommentThread {
     return { ...thread, detached: thread.anchor.kind === "text" && !marks.has(thread.anchor.mark_id ?? "") };

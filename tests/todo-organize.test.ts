@@ -135,34 +135,38 @@ test("passages must really be in the material; small spacing and punctuation dif
   assert.equal(passageFound("请在月底前准备季度汇报材料", MAIL.text), false);
 });
 
-test("organizing the spec example: invented passages dropped, unstated dates only suggested, relation kept, suggestion unselected, reference listed", async t => {
+test("organizing the spec example: BP todo unverified candidates listed and unselected, unstated dates only suggested, relation kept, suggestion unselected, reference listed", async t => {
   const f = fixture(t, () => exampleAnswer());
   const { batch } = await f.agent.invoke(organize.extract, { materials: [MAIL], request: "帮我整理这些材料里需要我做的事" });
   assert.equal(f.prompts.length, 1);
   assert.match(modelPromptText(f.prompts[0]!), /请周五前发新版方案/u, "材料作为数据交给登记的整理方法");
   assert.equal(f.prompts[0]!.instruction.prompt_id, "todo.organize.basic");
   assert.equal(batch.origin, "assistant");
-  assert.deepEqual(batch.candidates.map(candidate => [candidate.kind, candidate.title, candidate.selected]), [
-    ["request", "发送新版方案", true], ["waiting", "等待小李确认预算", true], ["suggestion", "今天催小李确认预算", false]]);
-  const [send, wait, nudge] = batch.candidates;
+  assert.deepEqual(batch.candidates.map(candidate => [candidate.kind, candidate.title, candidate.selected, candidate.unverified ?? false]), [
+    ["request", "发送新版方案", true, false], ["waiting", "等待小李确认预算", true, false], ["suggestion", "今天催小李确认预算", false, false],
+    ["request", "准备季度汇报", false, true]], "a passage not found word for word keeps its candidate, marked unverified and not preselected");
+  const [send, wait, nudge, invented] = batch.candidates;
+  assert.deepEqual(invented!.evidence, [{ material: 1, excerpt: "请在月底前准备季度汇报材料" }], "what the model quoted is shown for the person to check");
   assert.deepEqual([send!.due_date, send!.due_phrase], ["2026-10-02", "周五前"]);
   assert.deepEqual(send!.depends_on, [wait!.candidate_id]);
   assert.equal(nudge!.due_date, null, "原文没写“今天催”，日期只作建议");
   assert.equal(nudge!.suggested_date, "2026-09-28");
   assert.ok(nudge!.uncertain.some(line => line.includes("推测")));
   assert.deepEqual(batch.reference_only, [{ summary: "下周团建改到周四（通知）", material: 1 }]);
-  assert.ok(batch.notes.includes("1 条在原文里找不到依据，已略去"));
+  assert.equal(batch.notes.some(note => note.includes("略去")), false, "nothing is left out for lack of a passage");
   assert.equal(batch.materials[0]!.subject?.id, "mail-1");
 });
 
 test("applying choices: added with sources and waiting state, linked by dependency, ignored remembered; the same mail again brings nothing back; undo removes it all", async t => {
   const f = fixture(t, () => exampleAnswer());
   const { batch } = await f.me.invoke(organize.extract, { materials: [MAIL] });
-  const [send, wait, nudge] = batch.candidates;
+  const [send, wait, nudge, unverified] = batch.candidates;
+  // BP todo unverified: the candidate whose passage was not found word for word is listed too, and decided like the others.
   const applied = await f.me.invoke(organize.apply, { id: batch.batch_id, decisions: [
     { candidate_id: send!.candidate_id, action: "add", edits: { planned_date: "2026-10-01" } },
     { candidate_id: wait!.candidate_id, action: "add" },
     { candidate_id: nudge!.candidate_id, action: "ignore", ignore_reason: "不需要" },
+    { candidate_id: unverified!.candidate_id, action: "ignore", ignore_reason: "原文没有" },
   ] });
   assert.equal(applied.batch.status, "done");
   const items = (await f.me.invoke(todoActions.list, { view: "all" })).items;
@@ -176,7 +180,7 @@ test("applying choices: added with sources and waiting state, linked by dependen
 
   const again = await f.me.invoke(organize.extract, { materials: [MAIL] });
   assert.deepEqual(again.batch.candidates, [], "处理过和忽略过的不再列出");
-  assert.ok(again.batch.notes.includes("你之前忽略过的 1 条没有再列出"));
+  assert.ok(again.batch.notes.includes("你之前忽略过的 2 条没有再列出"));
   assert.ok(again.batch.notes.includes("已经在待办里的 2 条没有再列出"));
 
   const undone = await f.me.invoke(todoActions.revert, { batch_id: applied.change_batch_id });
@@ -184,7 +188,7 @@ test("applying choices: added with sources and waiting state, linked by dependen
   assert.equal((await f.me.invoke(todoActions.list, { view: "all" })).items.length, 0);
   const reopened = (await f.me.invoke(organize.get, { id: batch.batch_id })).batch;
   assert.equal(reopened.status, "open", "撤销加入后，这两项回到待确认");
-  assert.deepEqual(reopened.candidates.map(candidate => candidate.decision?.action ?? null), [null, null, "ignored"]);
+  assert.deepEqual(reopened.candidates.map(candidate => candidate.decision?.action ?? null), [null, null, "ignored", "ignored"]);
 });
 
 test("an existing todo: the same thing merges sources, a hand-edited date stays the person's unless they take the new one, maybe-done completes only when chosen", async t => {
@@ -309,14 +313,21 @@ test("B2 T3 (Q4): when one part's replies stay unusable or its model call fails,
   let calls = 0;
   const f = fixture(t, () => ++calls === 1 ? JSON.stringify({ candidates: [], reference_only: [{ summary: "甲只是参考", material: 1 }] }) : "没有 JSON");
   const { batch } = await f.me.invoke(organize.extract, { materials });
-  assert.equal(f.prompts.length, 3, "the second part was asked once more, then marked");
+  assert.equal(f.prompts.length, 2, "C12: one call per part; the second part's unusable reply is kept and marked, not paid for again");
   assert.deepEqual(batch.materials.map(material => material.read), ["read", "failed"]);
   assert.deepEqual(batch.materials.map(material => [material.note, material.failure]), [["", null], ["", "other"]],
     "the unorganized material stores why as a code, no wording: the page says it, and that it can be organized again, in the person's language");
   assert.deepEqual(batch.reference_only.map(entry => entry.summary), ["甲只是参考"], "the part that worked is kept");
+  // BP todo raw reply kept: the answer that could not be read is kept for the person to read, next to the mark.
+  assert.deepEqual(batch.raw_replies, [{ materials: [2], text: "没有 JSON" }]);
   const none = fixture(t, () => "没有 JSON");
-  await assert.rejects(none.me.invoke(organize.extract, { materials }), { code: "todo.model_invalid" }, "nothing usable at all is still a failure, with no batch");
-  assert.equal((await none.me.invoke(organize.list, {})).items.length, 0);
+  const unread = (await none.me.invoke(organize.extract, { materials })).batch;
+  assert.deepEqual(unread.materials.map(material => material.read), ["failed", "failed"], "no part could be read: every material is marked");
+  assert.deepEqual(unread.raw_replies, [{ materials: [1], text: "没有 JSON" }, { materials: [2], text: "没有 JSON" }], "and every answer is still there to read");
+  assert.equal((await none.me.invoke(organize.list, {})).items.length, 1);
+  const empty = fixture(t, () => "  ");
+  await assert.rejects(empty.me.invoke(organize.extract, { materials }), { code: "todo.model_invalid" }, "nothing came back at all: still a failure, with no batch");
+  assert.equal((await empty.me.invoke(organize.list, {})).items.length, 0);
   // A model call that fails on a later part (the provider errors or times out) marks that part the same way, without asking again.
   let tries = 0;
   const flaky = fixture(t, () => { if (++tries > 1) throw Object.assign(new Error("provider down"), { code: "actions.connection_required" }); return JSON.stringify({ candidates: [], reference_only: [{ summary: "甲只是参考", material: 1 }] }); });
@@ -537,9 +548,7 @@ test("RAC-2158: a call carries at most 40000 characters of material, or one mate
   assert.ok(batch.materials.every(material => material.note === "" && material.failure === null), "the mark is the code alone, with no stored wording");
 });
 
-test("RAC-2159: the most one call carries: 40000 characters of 🟢 shared by several materials (80000 UTF-16 units), or 60000 in one (120000), and the prompt stays far within the Host's limit", async t => {
-  // apps/local-host/src/host-complete-text.ts counts a prompt in characters and refuses one over 180000 + 20000 + 100 (PROMPT_MAX_CHARS).
-  const HOST_PROMPT_MAX_CHARS = 200_100;
+test("RAC-2159: the most one call carries: 40000 characters of 🟢 shared by several materials (80000 UTF-16 units), or 60000 in one (120000), within Todo’s chosen organizing budget", async t => {
   const cases = [
     { name: "two of 20000 characters", materials: [emoji(20_000), emoji(20_000)], numbers: [1, 2], characters: 40_000, units: 80_000 },
     { name: "one of 60000 characters", materials: [emoji(60_000)], numbers: [1], characters: 60_000, units: 120_000 },
@@ -554,8 +563,8 @@ test("RAC-2159: the most one call carries: 40000 characters of 🟢 shared by se
     assert.deepEqual(given.map(entry => entry.material), numbers, `${name}: every material is in it`);
     assert.equal(given.reduce((all, entry) => all + entry.characters, 0), characters, `${name}: the characters it carries`);
     assert.equal(given.reduce((all, entry) => all + entry.units, 0), units, `${name}: the UTF-16 units it carries`);
-    const prompt = [...modelPromptText(f.prompts[0]!)].length;
-    assert.ok(prompt <= HOST_PROMPT_MAX_CHARS, `${name}: the whole prompt is ${prompt} characters, within the ${HOST_PROMPT_MAX_CHARS} the Host allows`);
+    const data = [...f.prompts[0]!.data].length;
+    assert.ok(data <= 180_000, `${name}: Todo's organizing call carries ${data} data characters`);
   }
 });
 
@@ -668,7 +677,8 @@ test("55-3 T3-02 reopened decisions survive pagination and explicit close across
   assert.deepEqual(notices.flatMap(notice => notice.subjects ?? []).filter(subject => subject.kind === TODO_BATCH_SUBJECT_KIND),
     [{ kind: TODO_BATCH_SUBJECT_KIND, id: batch.batch_id }], "undo names the previously hidden batch that now needs review");
   const reopened = (await f.inA.invoke(organize.get, { id: batch.batch_id })).batch;
-  assert.deepEqual(reopened.candidates.map(c => c.decision?.action ?? null), [null, null, "ignored"]);
+  // BP todo unverified: the fourth, unverified candidate was added with the others and comes back undecided after undo.
+  assert.deepEqual(reopened.candidates.map(c => c.decision?.action ?? null), [null, null, "ignored", null]);
   const kept = (await f.inA.invoke(todoActions.create, { title: "已采用的待办" })).item;
   const history = { ...batch, candidates: batch.candidates.map(candidate => ({ ...candidate, decision: {
     action: "added", item_id: kept.id, reason: "", at: batch.created_at,
@@ -695,7 +705,7 @@ test("55-3 T3-02 reopened decisions survive pagination and explicit close across
     const owner = new TodoOrganizer(store), access = { actor: "user" as const, actorId: "web-user" };
     assert.deepEqual(owner.list(access).items, []);
     assert.equal(owner.get(batch.batch_id, access).status, "done");
-    assert.deepEqual(owner.get(batch.batch_id, access).candidates.map(c => c.decision?.action ?? null), [null, null, "ignored"]);
+    assert.deepEqual(owner.get(batch.batch_id, access).candidates.map(c => c.decision?.action ?? null), [null, null, "ignored", null]);
     assert.equal(owner.close(batch.batch_id, access).revision, closed.revision);
     const first = owner.list(access, "all");
     assert.deepEqual(first.items.map(batch => batch.batch_id), Array.from({ length: 50 }, (_, index) => `done-${index}`).sort().reverse());

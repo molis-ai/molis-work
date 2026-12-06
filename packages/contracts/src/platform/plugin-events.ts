@@ -8,11 +8,6 @@ export const platformPluginEventsContract = {
   ssot: "docs/platform/PLUGIN-PLATFORM.md",
 } as const satisfies ContractDescriptor;
 
-/**
- * UTF-8 ceiling for one event payload. Events carry coordination facts, not
- * content: a larger body belongs in an Artifact and travels as a reference.
- */
-export const PLUGIN_EVENT_PAYLOAD_MAX_BYTES = 16_384;
 
 /** Namespaces the Host owns. A Plugin can never declare or publish into them. */
 export const RESERVED_EVENT_NAMESPACES = ["molis.", "host."] as const;
@@ -121,7 +116,6 @@ export type PluginEventErrorCode =
   | "plugin.event_type_not_owned"
   | "plugin.event_not_declared"
   | "plugin.event_payload_invalid"
-  | "plugin.event_payload_too_large"
   | "plugin.event_identity_invalid"
   | "plugin.event_delivery_revoked"
   | "plugin.event_recovery_changed"
@@ -287,7 +281,6 @@ export interface PluginEventResolutionRecord {
   type_version: number;
   event_id: string;
   cursor_revision: string;
-  subscriber_version: string;
   decision: "retry" | "skip";
   actor_id: string;
   /** The person's own words, when they wrote any. The decision says what was chosen; nothing here is interface text. */
@@ -301,7 +294,6 @@ export interface PluginEventRecoveryInput extends PluginEventSubscribeSource {
   expected_revision: string;
   expected_install_id: string;
   expected_generation: string;
-  expected_version: string;
   event_id: string;
   decision: "retry" | "skip";
   /** Optional note in the person's own words, kept as written. */
@@ -313,7 +305,6 @@ export interface PluginEventRecoveryView {
   event: PluginEventRecord | null;
   subscriber_name: string;
   source_name: string;
-  subscriber_version: string | null;
   can_recover: boolean;
   unavailable_reason: string | null;
 }

@@ -25,9 +25,11 @@ test("a judgment link hands content on only for the ticked results and records w
   feed.ingestItem({ source, externalId: "urgent", title: "客户投诉", summary: "需要处理", body: "需要今天处理的投诉", occurredAt: new Date().toISOString(), attention: false });
   feed.ingestItem({ source, externalId: "noise", title: "例行通知", summary: "无关", body: "例行的系统通知", occurredAt: new Date().toISOString(), attention: false });
   const judged: string[] = [];
+  // What the rule answers for content it would skip: changed below, as if the content had been fixed, to retry the stopped station.
+  let routine = "skip";
   const functions: FunctionsHostOptions = { env: { TYPESAFE_API_KEY: "fixture-only" }, provider: { async evaluate(_key, record, input) {
     judged.push(input);
-    const choice = input.includes("需要") ? "handle" : "skip";
+    const choice = input.includes("需要") ? "handle" : routine;
     return { primitive: "choice", choice, noul: null, score: null, legend: null, probabilities: { [choice]: 0.9 }, confidence: 0.9, model: record.model };
   } } };
   const published = await withFunctionsServiceAsync(home, async service => {
@@ -79,6 +81,33 @@ test("a judgment link hands content on only for the ticked results and records w
     assert.deepEqual(reread.stopped, held.stopped);
     assert.equal(pages().length, before, "held content reaches nothing");
     assert.equal(judged.length, 2);
+
+    // BP workflows retry stopped station: the stopped run goes on only through the person's own retry, which runs that station's
+    // judgment again through the same path as 「交给下一站」.
+    assert.deepEqual(w.retry.action.audiences, ["user"], "started by the person only");
+    await assert.rejects(actions.invoke(w.continue, { id: held.instance_id }), { code: "workflows.invalid" }, "「交给下一站」 does not move a stopped run");
+    assert.equal(judged.length, 2, "and asks no rule");
+    assert.equal((await actions.invoke(w.instance, { id: held.instance_id })).instance.updated_at, held.updated_at, "the stop wrote nothing more");
+    await assert.rejects(actions.invoke(w.retry, { id: held.instance_id, updated_at: "2000-01-01T00:00:00.000Z" }), { code: "workflows.conflict" }, "an old view is refused");
+    const again = (await actions.invoke(w.retry, { id: held.instance_id, updated_at: held.updated_at })).instance;
+    assert.equal(judged.length, 3, "the retried station ran its judgment again");
+    assert.deepEqual([again.status, again.stopped?.from, again.stopped?.verdict?.choice], ["stopped", 0, "skip"], "the same answer stops it again, with why");
+    assert.equal(pages().length, before);
+    routine = "handle";
+    const resumed = (await actions.invoke(w.retry, { id: held.instance_id })).instance;
+    assert.equal(judged.length, 4);
+    assert.equal(resumed.status, "done", "the retried station handed on");
+    assert.equal(resumed.stopped, undefined);
+    assert.equal(resumed.steps[0]!.held, undefined, "the hold is gone with the retry");
+    assert.deepEqual([resumed.steps[0]!.handoff?.actor, resumed.steps[0]!.handoff?.verdict?.choice], ["judgment", "handle"]);
+    assert.ok(pages().some(page => page.id === resumed.steps[1]!.item?.item_id), "the next station received it");
+    await assert.rejects(actions.invoke(w.retry, { id: held.instance_id }), { code: "workflows.invalid" }, "a finished run has nothing to retry");
+    // A run the person ended themselves is not a judgment's stop: there is nothing to retry.
+    routine = "skip";
+    const ended = (await actions.invoke(w.stop, { id: (await start("例行通知")).instance_id })).instance;
+    assert.equal(ended.status, "stopped");
+    await assert.rejects(actions.invoke(w.retry, { id: ended.instance_id }), { code: "workflows.invalid" });
+    assert.equal(judged.length, 4);
   } finally {
     await host.close(); db.close();
     rmSync(home, { recursive: true, force: true });

@@ -93,6 +93,13 @@ test("S-49 UPP-37 services.overview stamps the installation, writes only declare
   await assert.rejects(library.transaction(async () => {}, tx => overview!.join(tx, rows => { rows.upsert("background_task", ROW); throw new Error("the business write failed"); })));
   assert.equal(rows().filter(row => row.install_id === installId).length, 0, "nothing of the failed write is kept");
 
+  // SLIM-20-L1s: prefix deletion handles astral characters and literal SQL wildcard characters.
+  await write(writer => {
+    for (const row_id of ["🙂%/a", "🙂%/b", "🙂_/a"]) writer.upsert("background_task", { ...ROW, row_id });
+    writer.removePrefix("background_task", "🙂%");
+  });
+  assert.deepEqual(rows().filter(row => row.install_id === installId).map(row => row.row_id), ["🙂_/a"]);
+  await write(writer => writer.remove("background_task", "🙂_/a"));
   state = "disabled";
   await assert.rejects(write(rows => rows.upsert("background_task", ROW)), { code: "actions.forbidden" }, "an installation no longer running writes nothing");
   assert.equal(rows().filter(row => row.install_id === installId).length, 0);

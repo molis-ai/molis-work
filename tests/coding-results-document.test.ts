@@ -68,7 +68,6 @@ test("W5-01-CODING-04 archived, other-project, other-kind, forged and unavailabl
   await assert.rejects(ask(held({ project_id: "another-project" }), REPORT_REFERENCE), refused(code));
   await assert.rejects(ask(held({ availability: "unavailable", unavailable_reason: "原正文失效" }), REPORT_REFERENCE), refused(code));
   await assert.rejects(ask(held({ artifact_type_id: "coding.plan.v1" }), REPORT_REFERENCE), refused(code), "a Coding version of another kind is not a report");
-  await assert.rejects(ask(held({ producer_binding_signature: "unofficial" }), REPORT_REFERENCE), refused(code));
   // The identity inside must agree with the reference the record is held under.
   const forged = reportRecord({ payload: { title: "伪造", run_id: "other-run", source: { session_id: "session-a" }, body_markdown: "x" } });
   await assert.rejects(ask(fakePlatform({ artifacts: [forged] }, CODING_TYPES), REPORT_REFERENCE), refused(code));
@@ -80,6 +79,8 @@ test("W5-01-CODING-04 archived, other-project, other-kind, forged and unavailabl
 test("W5-01-CODING-05 a version another producer pinned is refused by the platform before Coding looks at it", async () => {
   const other = reportRecord({ producer_plugin_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" });
   await assert.rejects(ask(fakePlatform({ artifacts: [other] }, CODING_TYPES), REPORT_REFERENCE), refused("artifacts.plugin_denied"));
+  // Decision 70: the binding is the producer's UUID, stamped by the platform; a version bound otherwise is refused there, as another producer's is.
+  await assert.rejects(ask(fakePlatform({ artifacts: [reportRecord({ producer_binding_signature: "unofficial" })] }, CODING_TYPES), REPORT_REFERENCE), refused("artifacts.plugin_denied"));
   await assert.rejects(ask(fakePlatform({ processItems: [changeSetRecord({ producer_plugin_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" })] }, CODING_TYPES), CHANGESET_REFERENCE), refused("artifacts.plugin_denied"));
 });
 

@@ -38,7 +38,7 @@ test("Runtime public JSON-RPC binds, records current events, and replays the sam
   try {
     assert.equal((await call<{ status: string }>("context_resolve", {})).status, "unbound");
     const connected = await call<{ connection: { project_id: string }; status: string }>("context_create_and_bind", {
-      display_name: "协议验证项目", user_confirmed: true, idempotency_key: "create-project",
+      display_name: "协议验证项目", idempotency_key: "create-project",
     });
     assert.equal(connected.status, "bound");
     assert.ok(connected.connection.project_id);

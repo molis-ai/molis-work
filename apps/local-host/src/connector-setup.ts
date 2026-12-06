@@ -12,7 +12,7 @@ const id = { type: "string", pattern: "^[a-z0-9-]{1,100}$" };
 export const connectorSetupAction: ActionDefinition = {
   capability_id: "connectors.setup.prepare", version: 1, operation: "command", action: {
     title: "准备服务接入", description: "根据明确选定的服务和已有方式准备接入，在同一授权记录中保存非敏感方案并给出受保护表单入口。先查看已有连接；候选只表示可能重复，不自动合并账号。凭据只能由本人在表单填写，禁止作为工具参数或聊天内容。准备完成不代表连接成功。",
-    scope: "home", audiences: ["user", "agent", "mcp"], subject_kinds: ["connector"], kind: "operation", effect: "local_write", permissions: ["connectors:management:write"],
+    scope: "home", audiences: ["user", "agent", "mcp"], space: "home", subject_kinds: ["connector"], kind: "operation", effect: "local_write", permissions: ["connectors:management:write"],
     input_schema: { type: "object", properties: {
       service_id: { ...id, description: `取 connectors.methods.read 返回的 connector_id，不填显示名或自拟标识。通用 HTTP/SSE MCP 地址使用 ${CUSTOM_MCP_SERVICE}；传空对象给 methods.read 可列出全部方式。` }, method: { type: "string", enum: ["token", "oauth", "mcp", "cli"] }, display_name: { type: "string", minLength: 1, maxLength: 100 },
       connection_id: { ...id, description: "仅重新授权时填写查询得到的已有连接 id。新建时省略，由系统生成，不填写服务 id 或自拟 id。" }, endpoint: { type: "string", maxLength: 4096 },

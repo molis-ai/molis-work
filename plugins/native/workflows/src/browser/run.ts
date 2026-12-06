@@ -150,7 +150,6 @@ function syncFrame(page: WorkflowsPage, slot: HTMLElement, run: Run, index: numb
       ? `<div class="wf-stage__result"><div class="wf-result-summary" data-wf-result-summary><h3${result?.summary ? ' translate="no"' : ''}>${esc(result?.summary || uiText.text("workflows.result.returned"))}</h3>`
         + (result?.title ? `<p class="wf-result-title" translate="no">${esc(result.title)}</p>` : "")
         + (result?.text ? `<p class="wf-result-text" translate="no">${esc(result.text)}</p>` : "")
-        + (result?.text_truncated ? `<p class="wf-muted">${esc(uiText.text("workflows.result.excerpt-full"))}</p>` : "")
         + resultActionsHtml(step, index, laterRan) + "</div>"
         + `<details class="wf-result-details" data-wf-result-technical><summary>${esc(uiText.text("workflows.result.technical"))}</summary>`
         + `<pre class="wf-rule"></pre>` + "</details>"

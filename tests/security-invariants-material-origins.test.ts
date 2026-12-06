@@ -29,7 +29,7 @@ function fixture() {
   mkdirSync(docs);
   for (let n = 1; n <= 7; n += 1) writeFileSync(path.join(docs, `${n}.md`), `file ${n}`);
   const directories: ProjectDirectories = { project_id: "p", revision: "r1", source_links: [], instructions: { off: false, trusted: false },
-    directories: [{ workspace_id: "ws1", canonical_path: docs, realpath_verified: true, display_name: "docs", roles: ["input"], state: "ok" }] };
+    directories: [{ workspace_id: "ws1", canonical_path: docs, realpath_verified: true, display_name: "docs", access: "read", default: false, state: "ok" }] };
   return { root, directories, cleanup: () => rmSync(root, { recursive: true, force: true }) };
 }
 const fileRef = (n: number, revision = sha(`file ${n}`)): MaterialRef => ({ subject: { kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId("ws1", [`${n}.md`]) }, pin: { mode: "current", read_revision: revision } });
@@ -287,12 +287,12 @@ test("SSC-12: “最近用过” keeps only what the caller can read now, says n
     const elsewhere: MaterialRef = { subject: { kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId("ws-other", ["a.md"]) }, pin: { mode: "current", read_revision: "size:1" } };
     const answer = await handler(materialRecentActions.record.capability_id).handle(call("plugin"), { refs: [fileRef(1), page, deleted, elsewhere, fileRef(2)] });
     assert.deepEqual(answer, {}, "no count, no reason");
-    const recent = new MaterialRecentUses(db);
-    assert.deepEqual(recent.list({ kind: "plugin", id: "goals" }), [fileRef(2), fileRef(1)]);
+    const recent = new MaterialRecentUses(db, "test-project");
+    assert.deepEqual(recent.page({ kind: "plugin", id: "goals" }).items, [fileRef(2), fileRef(1)]);
     // The person's list is their own; one recorded under a revoked call is not kept.
     refuse = true;
     await assert.rejects(handler(materialRecentActions.record.capability_id).handle(call("user"), { refs: [fileRef(3)] }) as Promise<unknown>);
-    assert.deepEqual(recent.list({ kind: "user", id: "local-person" }), []);
+    assert.deepEqual(recent.page({ kind: "user", id: "local-person" }).items, []);
     refuse = false;
     recent.record({ kind: "plugin", id: "goals" }, [page, deleted], "2026-11-08T00:01:00.000Z");
     recent.record({ kind: "user", id: "local-person" }, [page, { subject: { kind: "twice", id: "x" }, pin: { mode: "current", read_revision: "v" } }], "2026-11-08T00:01:00.000Z");

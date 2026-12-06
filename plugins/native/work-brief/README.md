@@ -29,7 +29,7 @@
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`。不导入另一个插件的实现（[包边界规则](../../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 不变量：
   - 只读写自己的库；不查别的插件的表，不复制它们的状态。读不到的来源或依据标过期、缺口或未授权，不编造，也不当成「正常」或零。
-  - 没有口述标记的句子至少一条依据，依据必须是保存时以调用者身份读得到的对象；读不到时保存当场失败并指出是哪一条。
+  - 草稿照样保存，不因为它不完整而整份拒存（决定 70 不干涉原则）：没有依据也没标口述的句子标「未给依据」，保存时以调用者身份读不到的依据标「读不到」（不留当时的标题），保存时不可用的下一步动作标「下一步不可用」、不能直接执行；标记随这一版存下，在页面上逐句、逐步显示。
   - 刷新不调模型；和上一版没有不同就不存新版本。打开页面只读已存的内容，不刷新、不启动任务。
   - 人改过的句子不被新草稿直接覆盖：不一致时草稿作为提案等本人逐处选择。提案等待期间本人再改，提案的冲突表跟着重算。
   - 本人以外的调用者刷新，不把它读不到的来源和依据写成缺口；返回给任何调用者的都只是它看得到的部分。
@@ -57,3 +57,7 @@ pnpm --filter @molis-ai/molis-work-plugin-work-brief typecheck
 ```bash
 pnpm --filter @molis-ai/molis-work-plugin-work-brief build
 ```
+
+## Home opening text
+
+The Home opening preserves every saved claim and its source plugins. Reading another owner’s Home overview follows its cursor before matching references. A citation’s title and the saved opening text retain their complete strings during replication.

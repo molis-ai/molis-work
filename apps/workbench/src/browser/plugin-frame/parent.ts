@@ -10,7 +10,6 @@ import { pageReviews } from "./reviews.js";
 import { pageEmbeds } from "./embed.js";
 import { pageFramedAreas } from "./framed-area.js";
 import { pageSurfaceSlots } from "./surface-slot-parent.js";
-import { pageTaskGrants } from "./task-grants-area.js";
 import { pageConnectionNeed } from "./connection-need.js";
 import { pagePackageInstall } from "./package-install.js";
 import { pageReturns } from "./returns.js";
@@ -36,6 +35,7 @@ import { pageMaterialsPicker } from "./materials-picker.js";
 import { pageSkillPicks } from "./skill-picks.js";
 import { pageWorkspaces } from "./workspaces.js";
 import { pageFrameAssets } from "./frame-assets.js";
+import { pageOpenRecords } from "./open-record.js";
 import type { FrameConfig, FrameDown, FrameHost, FramePack, FrameScope, FrameUp } from "./types.js";
 import { frameEnvironment } from "./appearance.js";
 import { frameStageWords, openingFrameLanguage, pageLanguage } from "./language.js";
@@ -468,7 +468,6 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const updateSubscription = () => refresh.subscribe(childSubscribed || slotsSubscribed);
   const surfaceSlot = pageSurfaceSlots(port, scope, areas, grant.page_id, JSON.stringify([grant.storage_scope, mount ?? pack.id]), route, host, root,
     active => { slotsSubscribed = active; updateSubscription(); });
-  const taskGrants = pageTaskGrants(port, scope, areas, grant.page_id, route, uiText.text, () => frame.title);
   const returns = pageReturns(port, scope, root, pack, grant.storage_scope, visible), connectionNeed = pageConnectionNeed(port, scope, areas, grant.page_id, route, uiText.text, owner, returns.connection);
   // 原处的安装单: the sheet's 「打开」 reloads the project on the installed plugin's place (it is not in this document yet), and
   // 「管理权限」 opens 设置 › 插件 as a link of this page does.
@@ -490,6 +489,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const pickMaterials = pageMaterialsPicker(port, scope, grant.page_id, route, text => host.showToast?.(text, true));
   const pickSkill = pageSkillPicks(port, scope, frame, grant.page_id);
   const composer = task ? () => {} : pageComposer(port, scope, root, frame, pack, visible, () => ownItemTab(root, pack)?.tabId ?? null);
+  const openRecord = pageOpenRecords(port, scope, root, pack, visible, ready);
   const tasks = taskMessages(root, frame, host, pack, scope, port,
     grant.page_id, route, task);
   port.onmessage = (event: MessageEvent<FrameUp>) => {
@@ -542,8 +542,8 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       return;
     }
     if (message.type === "workspace") { void workspaces(message); return; }
+    if (message.type === "open-record-result") { openRecord(message); return; }
     if (message.type === "embed-open" || message.type === "embed-layout" || message.type === "embed-close") { void embed(message); return; }
-    if (message.type === "task-grants-open" || message.type === "task-grants-layout" || message.type === "task-grants-close") { taskGrants(message); return; }
     if (message.type === "connection-need-open" || message.type === "connection-need-layout" || message.type === "connection-need-close") { connectionNeed(message); return; }
     if (message.type === "package-install-open" || message.type === "package-install-layout" || message.type === "package-install-close") {
       packageInstall(message);
@@ -604,6 +604,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     if (message.type === "skill-pick") { pickSkill(message); return; }
     if (["ui", "link", "refresh-shell", "print", "download"].includes(message.type) && (!root.isConnected || !visible())) return;
     if (message.type === "refresh-shell") {
+      // Kept: `UiPageView.refreshShell()` is a public contract whose whole-shell reload and S-47 once-per-frame cooldown are asserted (D0124).
       if (claimReload()) location.reload();
       return;
     }

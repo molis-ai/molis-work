@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
-import { setProjectOutputFolder } from "./fixtures/project-directories-http.js";
+import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
 type AXTree = { nodes: { ignored: boolean; role?: { value: string }; name?: { value: string } }[] };
@@ -45,7 +45,7 @@ test("ACTCOPY-03 ACTCOPY-04 BL-1040: Git offers real operations as repository co
   git("init", "--bare", "-q", "-b", "main", remote);
   const head = git("rev-parse", "HEAD");
 
-  await setProjectOutputFolder(web, b.projectId, repo);
+  await setProjectDefaultFolder(web, b.projectId, repo);
   const api = `/projects/${b.projectId}/api/plugins/920e5488-c8d1-41dc-a336-5bcfd3581a69`;
   const read = async () => (await web.get<{ summary: Summary }>(api + "/summary")).summary;
   const counts = { state: 0, summary: 0, support: 0, prepare: 0, decide: 0 };

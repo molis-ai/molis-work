@@ -21,14 +21,14 @@ import { createLocalFeedApplication } from "./fixtures/feed-library.js";
 import { observed } from "./fixtures/observation-block.js";
 
 async function scheduledAgent(t: TestContext, options: { hold?: boolean; workspace?: boolean; model?: boolean } = {}) {
-  const f = await openTestHome(t), project = await f.createProject("Scheduled Agent");
+  const f = await openTestHome(t, { host: { evaluation: true } }), project = await f.createProject("Scheduled Agent");
   // Every project has an output folder; the one a task cannot use is an output that is gone from disk.
   const gone = join(f.home, "removed-output");
   if (options.workspace === false) mkdirSync(gone);
   await f.host.configurePersonalPlanning(f.home, withMolisWorkProjectCatalog)({ homeDirectory: f.home }, catalog => catalog.commit(() => options.workspace === false
-    ? catalog.changeDirectories({ project_id: project.project_id, actor_id: "web-user", change: { kind: "set_output", target: { workspace_path: gone } },
+    ? catalog.changeDirectories({ project_id: project.project_id, actor_id: "web-user", change: { kind: "set_default", target: { workspace_path: gone } },
       expected_revision: catalog.projectDirectories(project.project_id).revision })
-    : catalog.addWorkspaceProject({ project_id: project.project_id, canonical_path: f.home, actor_id: "web-user", user_confirmed: true })));
+    : catalog.addWorkspaceProject({ project_id: project.project_id, canonical_path: f.home, actor_id: "web-user" })));
   if (options.workspace === false) rmSync(gone, { recursive: true });
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), disconnected = Promise.withResolvers<void>(), prompts: string[] = [];
   const model = createServer(async (request, response) => {

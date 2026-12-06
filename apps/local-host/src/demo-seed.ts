@@ -48,6 +48,9 @@ export async function seedDemoProject(databasePath: string, projectId = DEMO_PRO
     await host.inspectActions({ actor_id: DEMO_ACTOR, actor_kind: "user", audience: "user", principal: { kind: "system" }, project_id: projectId, permissions: [] }, project);
     const platforms = await host.withProject(project, ({ store }) => runningProjectPluginPlatforms(store, projectId));
     if (!platforms.length) return;
+    // The samples are written on the person's press that makes the sample project, which is their allow of the plugins it turns on (batch
+    // 113 P3, user 12-05 popup 「算作允许」): this throwaway Host, built to run every shipped plugin, recorded that allow in its own Home when
+    // it started them (`consentEveryMember`), gone when it closes.
     const client = host.actionClient(project);
     for (const [platform, state] of platforms.flatMap(platform => platform.supervisor.states().map(state => [platform, state] as const))) {
       if (state.status !== "running" || !state.install_id) continue;

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { PARTITION_PLUGIN_CHANGES_MAX, type SetPartitionPluginsInput, type SetProjectPluginInput, type VersionedPartitionPluginMembership, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
+import { type SetPartitionPluginsInput, type SetProjectPluginInput, type VersionedPartitionPluginMembership, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectService } from "./project-service.js";
 import type { ProjectsRepository } from "./repository.js";
@@ -41,9 +41,9 @@ export class ProjectPluginMembershipService {
       enabled: change?.enabled,
     }));
     const ids = normalized.map(change => change.plugin_id);
-    if (!changes.length || changes.length > PARTITION_PLUGIN_CHANGES_MAX || new Set(ids).size !== ids.length
+    if (!changes.length || new Set(ids).size !== ids.length
       || normalized.some(change => !change.plugin_id || typeof change.enabled !== "boolean")) {
-      throw new ActionError("actions.input_invalid", `一次要改 1～${PARTITION_PLUGIN_CHANGES_MAX} 个不重复的插件`);
+      throw new ActionError("actions.input_invalid", "请提供至少一个插件，每个插件只列一次");
     }
     return this.repository.db.transaction(() => {
       const id = partitionId.trim();

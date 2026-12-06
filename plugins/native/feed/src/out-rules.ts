@@ -1,4 +1,6 @@
 import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { cursorPair, pageOf, pageSize } from "./pagination.js";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { createHash, randomUUID } from "node:crypto";
 import { feedErrors } from "./contract/feed.js";
@@ -59,6 +61,21 @@ export class FeedOutRuleStore {
     return (this.db.all("SELECT * FROM feed_out_rules ORDER BY created_at, rule_id") as Row[]).map(row => mapOutRule(row, projectId));
   }
 
+  page(projectId: string, request: PageRequest) {
+    const size = pageSize(request), key = request.cursor == null ? null : cursorPair(request.cursor);
+    const rows = this.db.all<Row>(`SELECT * FROM feed_out_rules${key ? " WHERE (created_at, rule_id) > (?, ?)" : ""} ORDER BY created_at, rule_id LIMIT ?`, ...(key ?? []), size + 1);
+    return pageOf(rows.map(row => mapOutRule(row, projectId)), size, rule => JSON.stringify([rule.created_at, rule.rule_id]));
+  }
+
+  forSource(projectId: string, sourceId: string) {
+    return this.db.all<Row>("SELECT * FROM feed_out_rules WHERE json_extract(match_json, '$.source_id') = ? ORDER BY created_at, rule_id", sourceId).map(row => mapOutRule(row, projectId));
+  }
+
+  private changed(rule: FeedOutRuleRecord) {
+    this.db.changed?.("feed_rule", rule.rule_id, ["self"]);
+    if (rule.match.source_id) this.db.changed?.("source", rule.match.source_id, ["self"]);
+  }
+
   get(projectId: string, ruleId: string): FeedOutRuleRecord {
     const row = this.db.get("SELECT * FROM feed_out_rules WHERE rule_id = ?", ruleId) as Row | undefined;
     if (!row) throw feedErrors.out_rule_not_found("找不到这条捕捉规则");
@@ -90,6 +107,7 @@ export class FeedOutRuleStore {
     `,
     record.rule_id, record.name, record.enabled ? 1 : 0, JSON.stringify(record.match), record.created_at, record.updated_at,
     record.admission, record.judgment ? JSON.stringify(record.judgment) : null, record.revision);
+    this.changed(record);
     return record;
   }
 
@@ -113,6 +131,7 @@ export class FeedOutRuleStore {
   }
 
   saveUpdate(next: FeedOutRuleRecord, expectedRevision?: string): FeedOutRuleRecord {
+    const formerSource = this.db.changed && this.db.get<{ id: string | null }>("SELECT json_extract(match_json, '$.source_id') AS id FROM feed_out_rules WHERE rule_id = ?", next.rule_id)?.id;
     const result = this.db.run(`
       UPDATE feed_out_rules
       SET name = ?, enabled = ?, match_json = ?, updated_at = ?, admission = ?, judgment_json = ?, revision = ?
@@ -121,12 +140,15 @@ export class FeedOutRuleStore {
     next.name, next.enabled ? 1 : 0, JSON.stringify(next.match), next.updated_at, next.admission, next.judgment ? JSON.stringify(next.judgment) : null, next.revision,
     next.rule_id, expectedRevision ?? null, expectedRevision ?? null);
     if (!result.changes) throw feedErrors.revision_conflict("规则已变化，请刷新后再保存");
+    if (formerSource && formerSource !== next.match.source_id) this.db.changed?.("source", formerSource, ["self"]);
+    this.changed(next);
     return next;
   }
 
   delete(projectId: string, ruleId: string): FeedOutRuleRecord {
     const current = this.get(projectId, ruleId);
     this.db.run("DELETE FROM feed_out_rules WHERE rule_id = ?", ruleId);
+    this.changed(current);
     return current;
   }
 }

@@ -52,7 +52,7 @@ export interface UiPageView<Element = unknown> {
 
 export interface UiPageActions {
   invokeAction<Output = unknown>(reference: ActionReference, input: unknown): Promise<Output>;
-  /** Metadata under this page's actual caller, consumes, grants and provider; no action is executed. */
+  /** Metadata under this page's actual caller, grants and provider; no action is executed. */
   actionAvailability(reference: ActionReference): Promise<ActionAvailability>;
 }
 
@@ -95,31 +95,6 @@ export interface UiPageReviewQuery {
 export type UiPageReviewOutcome = "unavailable" | "uncertain" | "rejected" | "reconciled" | "failed" | "settled" | "pending";
 export interface UiPageReviews<Element = unknown> {
   show(element: Element, query: UiPageReviewQuery, options?: { signal?: AbortSignal; onDecision?: (outcome: UiPageReviewOutcome) => void }): Promise<void>;
-}
-
-/**
- * What the page learns after the person changes a task's reads, for its own list: two flags it could also read from
- * `agent.task_grants.list` for its own subjects. Nothing here or in the area's height tells the page which categories this
- * project offers (a plugin's `list` gets `categories: []`).
- */
-export interface UiTaskGrantsAreaState {
-  /** At least one category is granted now (the task reads data). */
-  readonly granted: boolean;
-  /** A category needs the person: `needs_confirmation` or `removed`. */
-  readonly attention: boolean;
-}
-/**
- * A platform area on one of this installation's own background tasks (specs/proactive-assistant/task-grants-platform-area.md).
- * The page supplies an empty element and the task's key (`TASK_GRANT_SUBJECT_KEY_PATTERN`); the installation and project come
- * from the page's authority, never from the page. The shell draws the area over that place, outside the page, and keeps its
- * switches, words and writes: what this project offers stays with the shell. All the page gets back is a height for the element,
- * one of two steps chosen by its width alone, and `UiTaskGrantsAreaState` after a write. Resolves once shown; a page placed while
- * out of sight (opened behind, say) waits and is drawn when it shows, so the page need not try again. Rejects when unavailable,
- * with one fixed message whatever the reason. `signal`, the element leaving the document or the page closing
- * closes the area; placing the same element again changes its key.
- */
-export interface UiPageTaskGrants<Element = unknown> {
-  place(element: Element, key: string, options?: { signal?: AbortSignal; onChange?: (state: UiTaskGrantsAreaState) => void }): Promise<void>;
 }
 
 /** Structured confirmation dialog options (Decision 60 / UXP-05): separates title, body, and destructive tone. */
@@ -331,12 +306,11 @@ export interface StagePageDrawing {
   listJoin: (values: readonly string[]) => string;
   formatDocumentDate: (value: string | null | undefined) => string;
   renderList: (values: string[], empty: string) => string;
-  prefixLocalLinks: (html: string, routePrefix: string, desktopShell?: boolean) => string;
+  prefixLocalLinks: (html: string, routePrefix: string) => string;
   renderReference: (value: string, label?: string) => string;
   creatableKinds: readonly { readonly station: string; readonly title: string; readonly label?: string; readonly plugin_id: string }[];
   renderHint: (options: { id: string; label: string; text?: string; html?: string; iconName?: string }) => string;
-  withDesktopQuery: (path: string) => string;
-  settingsContextHref: (path: string, project: { project_id: string } | null, desktop: boolean) => string;
+  settingsContextHref: (path: string, project: { project_id: string } | null) => string;
   /** Existing settings document services; omitted when drawing an embedded body. */
   document?: {
     readonly lang: string;
@@ -555,7 +529,7 @@ export interface UiPageInteraction {
  * The shell never reads the page's document: the page finds the record and, given `text`, marks it itself.
  */
 export interface OpenRecordRequest {
-  /** The record's kind, one of the view's `record_kinds`; omitted when the link names only an id. */
+  /** The record's kind, one of the view's `record_kinds`; omitted when the link names only an id. Sent only to a view of the plugin that provides the record. */
   readonly kind?: string;
   readonly id?: string;
   /** Plain text to find and mark inside the record (a search hit). Never markup. */
@@ -592,7 +566,7 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
    */
   connectionNeed(place: Element, target: UiConnectionNeedTarget, options?: { signal?: AbortSignal }): Promise<UiConnectionNeedOutcome>;
   /**
-   * The platform's install sheet at `place`, an empty element the page leaves where a signed package it holds is to be installed
+   * The platform's install sheet at `place`, an empty element the page leaves where a package it holds is to be installed
    * or upgraded. The shell draws the sheet outside the page: what the package may do, the switches for what is optional, the keys
    * it needs and the button that installs are the person's own in the trusted sheet; asking installs nothing. Resolves once the
    * person is done: `installed`, `cancelled`, or `failed` when they leave a refused install. `signal` is the page's only way out.
@@ -624,8 +598,6 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
   readonly drafts: UiPageDrafts;
   /** Settings for what a step needs, and the way back to this page with the step named (specs/draft-and-return §2.4). */
   readonly returns: UiPageReturns;
-  /** The platform's reads area on this installation's own tasks; the page gives a place and a key, never categories. */
-  readonly taskGrants: UiPageTaskGrants<Element>;
 }
 
 /** A page's HTTP request to the Host (W3-10). The helper uses `cache: "no-store"` and leaves retries to the caller. */

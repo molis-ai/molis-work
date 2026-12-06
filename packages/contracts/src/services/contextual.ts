@@ -146,8 +146,6 @@ export interface FrozenFocus {
   readonly frozen_at: string;
 }
 
-/** Limits on what a plugin publishes as tools (`ContextTools`); anything beyond them is dropped. */
-export const CONTEXT_TOOL_LIMITS = { groups: 6, items: 24, label: 24 } as const;
 
 /** Letters a tool may show as its face, besides an icon name from the design system. */
 export type ContextToolGlyph = "B" | "I" | "U" | "S" | "H1" | "H2" | "H3" | "A";
@@ -292,8 +290,6 @@ export interface ContextualJudgeResponse {
   };
 }
 
-/** The most a person's own sentence can add to a draft, and the most of a passage a draft keeps. */
-export const CONTEXTUAL_DRAFT_LIMITS = { said: 600, kept: 10_000 } as const;
 
 /**
  * A creation entry's input, drafted for the thing in hand or for a sentence the person wrote (context-program §6,
@@ -311,7 +307,10 @@ export interface ContextualDraft {
   readonly input: Readonly<Record<string, unknown>>;
   /** `prepared`: the provider computed it without a model. `model`: a model filled it. `rules`: only what needs no model. */
   readonly basis: "prepared" | "model" | "rules";
-  /** Required fields the draft did not fill: marked on the card, never asked back. */
+  /**
+   * What the person still gives or fixes before it is created: required fields the draft did not fill, and fields a model filled with
+   * a value the action does not take as it is (kept in `input`, decision 70). Marked on the card, never asked back.
+   */
   readonly missing: readonly string[];
   /** The fields the person may change before it is created. */
   readonly editable: readonly string[];

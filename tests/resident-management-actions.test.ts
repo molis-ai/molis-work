@@ -23,7 +23,7 @@ import { FORGED_CALL, MANAGEMENT_ROUTE, residentManagement } from "./fixtures/re
 import { storageOwnerProcesses } from "./fixtures/home-storage-owner.js";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { ACCOUNT_CONNECT_PATH, createPersonalNativeSession, sendWebHealth, WEB_CONTROL_TOKEN_RELATIVE_PATH } from "@molis-ai/molis-work-app-local-host";
+import { ACTION_GATEWAY_PATH, createPersonalNativeSession, sendWebHealth, WEB_CONTROL_TOKEN_RELATIVE_PATH } from "@molis-ai/molis-work-app-local-host";
 import { createHash } from "node:crypto";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 import { existsSync, readFileSync } from "node:fs";
@@ -140,7 +140,7 @@ test("C-11 W3-07-7-01 an installation's command line that loses its resident aft
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
     asked.push(url.pathname);
     if (url.pathname === "/health") return sendWebHealth(response, 200, { status: "ok", desktop_tui: true }, token, url.searchParams.get("challenge"));
-    if (url.pathname === ACCOUNT_CONNECT_PATH) {
+    if (url.pathname === ACTION_GATEWAY_PATH) {
       response.writeHead(200, { "content-type": "application/json", connection: "close" });
       response.end(JSON.stringify({ homeDirectory: env.home, controlToken: token }));
       resident.close();
@@ -155,7 +155,7 @@ test("C-11 W3-07-7-01 an installation's command line that loses its resident aft
   t.mock.method(console, "log", () => undefined);
   await assert.rejects(runV1Cli(cliEntryProbe(env.project.database_path, env.project.project_id), { homeDirectory: env.home, actionServiceUrl: origin }),
     { code: "actions.service_unavailable" });
-  assert.deepEqual(asked, ["/health", ACCOUNT_CONNECT_PATH], "the account was connected and nothing else reached the stand-in");
+  assert.deepEqual(asked, ["/health", ACTION_GATEWAY_PATH], "the account was connected and nothing else reached the stand-in");
   assert.equal(digest(), before, "the account's library is unchanged");
 });
 
@@ -187,7 +187,7 @@ test("W3-07-7-03 an authorized management action tool still executes through the
       } }] });
   });
   const context = { runtime_id: "management-actions", stable_work_context_id: "management-action-session", host_declares_stable: true };
-  await env.catalog.bindRuntimeContext({ context, project_id: env.project.project_id, actor_id: "user", user_confirmed: true });
+  await env.catalog.bindRuntimeContext({ context, project_id: env.project.project_id, actor_id: "user" });
   const web = new LocalHostHttpClient({ origin: env.origin, controlToken: env.token });
   const reference = { capability_id: action.capability_id, version: 1, provider_id: "management-routing" };
   await grantMcpAction(web, { clientId: actor, projectId: env.project.project_id, action: reference });

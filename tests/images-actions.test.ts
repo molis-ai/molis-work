@@ -4,7 +4,7 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionAudience, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { imagesActions as actions, IMAGES_ACTION_PERMISSIONS, type ImageJob, IMAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-images";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
@@ -14,6 +14,9 @@ import { DatabaseSync } from "node:sqlite";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import { pinImageAccountByCard } from "./fixtures/images-runtime.js";
 import { httpsImageProvider } from "./fixtures/https-image-provider.js";
+import { callerPlugin, projectPluginCaller } from "./fixtures/plugin-callers.js";
+import { simulatedPrincipal } from "./fixtures/principals.js";
+import { openTestHome } from "./fixtures/test-home.js";
 const PNG="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=";
 async function fixture(t:test.TestContext,directory?:string) {
   const home=directory??await mkdtemp(join(tmpdir(),'images-actions-'));
@@ -215,4 +218,37 @@ test('RAC-105-A-18 Images refuses an occupied Home before business initializatio
   const finished=await terminal(f.client,job.id);
   assert.equal(finished.status,'succeeded');assert.equal(calls,1);
   assert.doesNotMatch(finished.error??'',/无法连接厂商|网络/);
+});
+
+/** Ruling 3 (ii): Images' service settings, as a person and as each other caller of `images.connections.save`, in a project with Images on. */
+async function addressFixture(t:test.TestContext){
+  const plugin=callerPlugin('imagescaller',Object.fromEntries(IMAGES_ACTION_PERMISSIONS.map(permission=>[permission,true])));
+  const {host,createProject}=await openTestHome(t,{host:{pluginFixtures:{project:[plugin.definition]}},catalogPolicy:false});
+  const {reference:ref}=await createProject('Image services',['images']);
+  const as=(audience:ActionAudience)=>bindActionClient(host.actionClient(ref),()=>({actor_id:LOCAL_PERSON_ACTOR_ID,project_id:ref.project_id,audience,principal:simulatedPrincipal(audience),permissions:IMAGES_ACTION_PERMISSIONS}));
+  const pluginCall=await projectPluginCaller(host,ref,plugin,IMAGES_ACTION_PERMISSIONS);
+  const asPlugin={invoke:<I,O>(definition:ActionDefinition<I,O>,input:I)=>host.actionClient(ref).invoke(pluginCall,definition,input) as Promise<O>};
+  const person=as('user');
+  const {connection:saved}=await person.invoke(actions.saveConnection,{name:'本人的服务',api_format:'openai-images',base_url:'https://images.example.com/v1',model:'m1'});
+  const stored=async()=>(await person.invoke(actions.connections,{})).connections;
+  return {as,asPlugin,person,saved,stored};
+}
+
+for(const audience of ['plugin','agent','mcp','workflow'] as const){
+  test(`Ruling 3 (ii): a ${audience} caller changing a saved image service's address is refused and writes nothing`,async t=>{
+    const f=await addressFixture(t),client=audience==='plugin'?f.asPlugin:f.as(audience);
+    const before=await f.stored();
+    // The services are the person's settings (S-person-settings-private): anyone but the person, or Images' own background, is refused
+    // at the first read, before Images' own address rule (user decision 108) would be asked.
+    await assert.rejects(client.invoke(actions.saveConnection,{id:f.saved.id,name:f.saved.name,api_format:'openai-images',base_url:'https://elsewhere.example.net/v1',model:'m1'}),
+      {code:'actions.forbidden',message:/本人的设置只给本人/},'only the person changes the address, on the settings page');
+    assert.deepEqual(await f.stored(),before,'the stored service is untouched');
+  });
+}
+
+test('Ruling 3 (ii): the person changes a saved image service\'s address on the settings page',async t=>{
+  const f=await addressFixture(t);
+  const {connection:moved}=await f.person.invoke(actions.saveConnection,{id:f.saved.id,name:'改了名字',api_format:'openai-images',base_url:'https://elsewhere.example.net/v1',model:'m1'});
+  assert.equal(moved.base_url,'https://elsewhere.example.net/v1');
+  assert.deepEqual((await f.stored()).map(row=>[row.name,row.base_url]),[['改了名字','https://elsewhere.example.net/v1']]);
 });

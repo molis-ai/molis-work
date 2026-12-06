@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { createHostPermissions, createPluginPlatform, DEMO_PROJECT_ID, hostEnabledPlugins, LocalProjectDatabase, seedDemoBoard, registerHostCode, servicePermission } from "@molis-ai/molis-work-app-local-host";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { PluginNotificationQueue } from "@molis-ai/molis-work-plugin-runtime";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
@@ -14,14 +15,23 @@ import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 const notice = { key: "one", title: "A reminder", summary: "Read the result", body: "The result is ready." };
 
-function fixture(t: TestContext, projectId = DEMO_PROJECT_ID) {
+function fixture(t: TestContext, projectId = DEMO_PROJECT_ID, options: { readonly permissionService?: true } = {}) {
   const directory = mkdtempSync(join(tmpdir(), "plugin-notifications-")), file = join(directory, "project.db");
   seedDemoBoard(file);
   const store = new LocalProjectDatabase(file), actions = pluginActions(store, projectId);
   const ports = { db: store.db, appendEvent: (event: Parameters<typeof store.appendEvent>[0]) => store.appendEvent(event), eventCursor: (id: string) => store.eventCursor(id) };
+  // With `permissionService`, the platform's services ask the Host's one permission service, as a Host's platform does (batch 113 P3); this
+  // platform's supervisor is the partition's enabled set. Without it, a platform with no Home answers from its installations' grants.
+  let supervisor: ReturnType<typeof createPluginPlatform>["supervisor"] | undefined;
+  const permissions = options.permissionService
+    ? createHostPermissions(undefined, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, homePlugins: () => undefined, beside: () => supervisor ? [supervisor] : [] }))
+    : undefined;
+  if (permissions) t.after(permissions.close);
   const platform = createPluginPlatform({ db: store.db, project_id: projectId, actor_id: "tester", actions, home: null,
+    ...permissions ? { servicePermits: servicePermission(() => permissions.service, projectId) } : {},
     artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(),
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
+  supervisor = platform.supervisor;
   t.after(async () => {
     await platform.closeCoordination();
     for (const record of platform.runtime.list()) if (record.state === "running") await platform.runtime.stop(record.install_id);
@@ -36,9 +46,9 @@ function fixture(t: TestContext, projectId = DEMO_PROJECT_ID) {
     const query: ActionDefinition = { ...command, capability_id: name + ".read", operation: "query", action: { ...command.action, kind: "query" } };
     const serial: ActionDefinition = { ...command, capability_id: name + ".serial", action: { ...command.action, scheduling: undefined } };
     const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, version: "1.0.0", kind: "app",
-      publisher: { publisher_id: "example", signature: "fixture-" + name }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: ["storage:private", "example:read", "example:write", ...declare ? ["notifications:write"] : []].map(permission => ({ permission, reason: "Store and deliver" })),
-      capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [command, query, serial],
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [command, query, serial],
       databases: { project: { version: 1, read_permission: "example:read", write_permission: "example:write", schema: `CREATE TABLE ${name}_notes (text TEXT NOT NULL);` } } },
       async start(context) { services = context.services!; return { kind: "app", actions: [command, query, serial].map(action => ({ ...action, handle: async caller => { await work(caller); return {}; } })) }; } };
     const report = await platform.start([{ definition: registerHostCode(definition) }]); assert.deepEqual(report.failed, []);
@@ -53,9 +63,28 @@ function fixture(t: TestContext, projectId = DEMO_PROJECT_ID) {
       stop: () => platform.runtime.stop(installation().install_id),
     };
   };
+  // The person turns a platform service off for one plugin in this partition, in the permission service (C-09).
+  const turnOff = (pluginId: string, permission: string) => permissions!.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: projectId },
+    { scope: { kind: "partition", partitionId: projectId }, subjectKey: `plugin:${pluginId}`, capability: capability.service(permission), enabled: false });
   // The notification is the platform's queue row until a receiver takes it; no project host runs here, so none does.
-  return { start, queued: () => new PluginNotificationQueue(store.db).pending(projectId) };
+  return { start, turnOff, queued: () => new PluginNotificationQueue(store.db).pending(projectId) };
 }
+
+test("SLIM-20-L1o the real sender transaction preserves plugin-owned notification fields and their idempotency key", async t => {
+  const f = fixture(t), sender = await f.start("notifier");
+  const input = { key: "k".repeat(301), title: "t".repeat(201), summary: "s".repeat(1001), body: "字".repeat(100_001) };
+  await sender.invoke(async caller => {
+    for (const created of [true, false]) {
+      const receipt = await sender.database.transaction(caller.beforeEffect, tx => sender.notifications!.deliver(tx, input));
+      assert.equal(receipt.created, created);
+      await receipt.settle();
+    }
+  });
+  const rows = f.queued();
+  assert.equal(rows.length, 1);
+  const { key, title, summary, body } = rows[0]!;
+  assert.deepEqual({ key, title, summary, body }, input);
+});
 
 test("SYS-15-N1: a Runtime notification and business record commit together and deduplicate", async t => {
   const f = fixture(t), a = await f.start("notifier");
@@ -118,9 +147,14 @@ test("SYS-15-N2: notification transactions and clients reject foreign, copied an
   assert.equal(f.queued().length, 1, "only the copied, foreign and ended handles were refused; the one real delivery is queued");
 });
 
-test("SYS-15-N2: undeclared, unauthorized, query and serial notification calls are refused", async t => {
-  const f = fixture(t), a = await f.start("notifier"), absent = await f.start("absent", false);
-  assert.equal(absent.notifications, undefined);
+test("SYS-15-N2: turned off by the person, unauthorized, query and serial notification calls are refused", async t => {
+  const f = fixture(t, DEMO_PROJECT_ID, { permissionService: true }), a = await f.start("notifier"), undeclared = await f.start("absent", false);
+  // Batch 113 P3 (总规范 §5.9 统筹口径二十四, 统筹 12-05): the service is handed to every enabled plugin, declared or not, and each call asks the
+  // permission service. The person turns notifications:write off for this plugin: its delivery is refused and nothing is queued.
+  assert.ok(undeclared.notifications, "handed to an enabled plugin whether it declares it or not");
+  await f.turnOff(undeclared.id, "notifications:write");
+  await assert.rejects(undeclared.invoke(async caller => { await undeclared.database.transaction(caller.beforeEffect, tx => undeclared.notifications!.deliver(tx, notice)); }));
+  assert.deepEqual(f.queued(), [], "turned off: nothing queued");
   const deliver = async (caller: ActionExecutionContext) => { await a.database.transaction(caller.beforeEffect, tx => a.notifications!.deliver(tx, notice)); };
   await assert.rejects(a.invoke(deliver, { permissions: [] }));
   await assert.rejects(a.invoke(deliver, {}, "query"));

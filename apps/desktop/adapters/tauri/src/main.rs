@@ -16,7 +16,6 @@ mod loopback_http;
 mod native_language;
 mod page_files;
 mod personal_session;
-mod rollback;
 mod runtime;
 mod runtime_env;
 mod selected_file;
@@ -35,7 +34,7 @@ mod web_service;
 
 #[cfg(target_os = "macos")]
 use native_language::ShelfNoticeCode;
-use native_language::{tr, NativeLanguage, NativeLanguageState, QuitPromptKind, TrayStatusKind};
+use native_language::{tr, NativeLanguage, NativeLanguageState, TrayStatusKind};
 use std::path::{Path, PathBuf};
 use std::sync::{
     atomic::{AtomicU8, Ordering},
@@ -51,8 +50,8 @@ use tauri::{
     Emitter, Manager, State, Url, WindowEvent,
 };
 use web_service::{
-    desktop_owns_web_service, ensure_molis_work_web, owned_web_service_alive, start_molis_work_web,
-    stop_owned_web_service, wait_for_upgrading_web, web_healthy, Started, WebServiceState,
+    desktop_owns_web_service, owned_web_service_alive, start_molis_work_web,
+    stop_owned_web_service, web_healthy, WebServiceState,
 };
 
 struct TrayMenuItems {
@@ -206,7 +205,7 @@ pub(crate) fn reopen_host(app: tauri::AppHandle) {
         .spawn(move || {
             let resource_dir = app.path().resource_dir().ok();
             let service_state = app.state::<WebServiceState>();
-            match ensure_molis_work_web(resource_dir.as_deref(), service_state.inner()) {
+            match start_molis_work_web(resource_dir.as_deref(), service_state.inner()) {
                 Ok(()) => {
                     refresh_tray_quit_item(&app);
                     let shown = app.clone();
@@ -253,33 +252,25 @@ fn host_running_again(app: &tauri::AppHandle) {
     reload_molis_work_webviews(app);
 }
 
-/// Whether quitting asks first (D-40 B): only while something would be cut off (active work, a
-/// data upgrade, or a service that does not answer but is still running). An idle service quits
-/// at once, `⌘Q` included; a service that does not say how much work it has is asked about.
-fn quit_prompt_kind(
-    answer: Result<&web_identity::Answer, ()>,
-    owned_child_alive: bool,
-) -> Option<QuitPromptKind> {
-    match answer {
-        Ok(web_identity::Answer::Ready(health)) => match health.active_work.unwrap_or(u32::MAX) {
-            0 => None,
-            _ => Some(QuitPromptKind::OwnedActive),
-        },
-        Ok(web_identity::Answer::Upgrading) => Some(QuitPromptKind::Upgrading),
-        Err(()) if owned_child_alive => Some(QuitPromptKind::OwnedActive),
-        Err(()) => None,
+/// Whether quitting asks first (D-40 B): only while something would be cut off (active work, or a
+/// service that does not answer but is still running). An idle service quits at once, `⌘Q`
+/// included; a service that does not say how much work it has is asked about.
+fn quit_asks_first(health: Result<&web_identity::Health, ()>, owned_child_alive: bool) -> bool {
+    match health {
+        Ok(health) => health.active_work.unwrap_or(u32::MAX) != 0,
+        Err(()) => owned_child_alive,
     }
 }
 
 #[cfg(target_os = "macos")]
-fn show_native_quit_alert(locale: &NativeLanguage, kind: QuitPromptKind) -> bool {
+fn show_native_quit_alert(locale: &NativeLanguage) -> bool {
     use objc2_app_kit::{NSAlert, NSAlertSecondButtonReturn, NSAlertStyle, NSApplication};
     use objc2_foundation::{MainThreadMarker, NSString};
 
     let Some(mtm) = MainThreadMarker::new() else {
         return true;
     };
-    let (title, body, cancel_label, quit_label) = locale.quit_confirmation(kind);
+    let (title, body, cancel_label, quit_label) = locale.quit_confirmation();
     let alert = NSAlert::new(mtm);
     alert.setAlertStyle(NSAlertStyle::Warning);
     alert.setMessageText(&NSString::from_str(title));
@@ -294,13 +285,12 @@ fn show_native_quit_alert(locale: &NativeLanguage, kind: QuitPromptKind) -> bool
 }
 
 #[cfg(not(target_os = "macos"))]
-fn show_native_quit_alert(_locale: &NativeLanguage, _kind: QuitPromptKind) -> bool {
+fn show_native_quit_alert(_locale: &NativeLanguage) -> bool {
     true
 }
 
 /// Quitting a desktop that owns the running Host asks first only while something would be cut off
-/// (`quit_prompt_kind`): active work, a data upgrade, or a Host that does not answer while its
-/// process is alive. An idle Host quits at once. A bounded `<=400ms` probe runs off the main
+/// (`quit_asks_first`): active work, or a Host that does not answer while its process is alive. An idle Host quits at once. A bounded `<=400ms` probe runs off the main
 /// thread; a Host started outside the desktop keeps running and the desktop exits immediately.
 pub(crate) fn request_quit(app: &tauri::AppHandle) {
     let runtime = app.state::<runtime::RuntimeState>();
@@ -324,17 +314,14 @@ pub(crate) fn request_quit(app: &tauri::AppHandle) {
         .spawn(move || {
             let probed = web_identity::answer_with_timeout(Duration::from_millis(400));
             let child_alive = owned_web_service_alive(handle.state::<WebServiceState>().inner());
-            let prompt = quit_prompt_kind(probed.as_ref().map_err(|_| ()), child_alive);
+            let asks = quit_asks_first(probed.as_ref().map_err(|_| ()), child_alive);
             let main_handle = handle.clone();
             let _ = handle.run_on_main_thread(move || {
                 let runtime = main_handle.state::<runtime::RuntimeState>();
-                let confirmed = match prompt {
-                    None => true,
-                    Some(kind) => {
-                        let tray_state = main_handle.state::<TrayState>();
-                        let locale = current_tray_locale(tray_state.inner()).unwrap_or_default();
-                        show_native_quit_alert(&locale, kind)
-                    }
+                let confirmed = !asks || {
+                    let tray_state = main_handle.state::<TrayState>();
+                    let locale = current_tray_locale(tray_state.inner()).unwrap_or_default();
+                    show_native_quit_alert(&locale)
                 };
                 if confirmed {
                     runtime.quit_confirmed.store(true, Ordering::Release);
@@ -616,25 +603,6 @@ fn should_attempt_web_recovery(consecutive_failures: u8, owns_web_child: bool) -
     consecutive_failures >= threshold
 }
 
-/// A start that met this Home's Host proving it is upgrading waits the rest out on a thread of its
-/// own: an upgrade takes as long as the data does, and the windows and the tray, Quit among them,
-/// must go on answering. Every other start already has its answer and is shown as before.
-fn waits_off_main_thread(started: &Result<Started, String>) -> bool {
-    matches!(started, Ok(Started::Upgrading))
-}
-
-/// The document the main window shows while its Home upgrades (UPG-19, upgrade-continuity §4): the
-/// maintenance listener's opening page at `{origin}/`. Its own script reads `/upgrade-progress` and
-/// shows the progress line after two seconds; once the Host serves again the page reloads into it.
-fn upgrade_opening_url(port: u16) -> Option<Url> {
-    Url::parse(&format!("http://127.0.0.1:{port}/")).ok()
-}
-
-/// A failed upgrade wait cannot be drawn by the Host's opening page: the window goes back to the
-/// local placeholder first, and its page load puts the reason into it (`on_page_load`).
-#[derive(Default)]
-struct UpgradeOpeningFailure(Mutex<Option<String>>);
-
 fn is_molis_work_web_url(url: &Url) -> bool {
     host_port::is_host_url(url)
 }
@@ -656,9 +624,6 @@ fn should_soft_reconnect_main(
                 && url.origin().ascii_serialization() == proved_origin
                 && url.username().is_empty()
                 && url.password().is_none()
-                && url
-                    .query_pairs()
-                    .any(|(key, value)| key == "desktop" && value == "1")
         })
 }
 
@@ -669,7 +634,7 @@ enum IpcAuthTier {
 }
 
 /// Tiered `S-14` IPC guard: only explicitly allowlisted read/layout UI chrome commands may reuse
-/// the 2.5 s active-port health lease; all file, directory, rollback, account, external-link,
+/// the 2.5 s active-port health lease; all file, directory, account, external-link,
 /// device-preference write, and unknown commands fail closed to a fresh HMAC `/health?challenge=`
 /// verification.
 fn ipc_auth_tier(command: &str) -> IpcAuthTier {
@@ -690,29 +655,20 @@ fn ipc_caller_allowed(label: &str, url: Option<&Url>) -> bool {
         })
 }
 
+/// The app's own window says so once, before any page script runs (D6-01): pages take the native layout
+/// and the desktop bridges from this mark (`apps/desktop/src/shell.ts`), so no address carries a desktop flag.
+const NATIVE_WINDOW_MARK: &str = r#"globalThis.molisWorkNativeDesktop=true;if(document.documentElement)document.documentElement.dataset.nativeDesktop="true";"#;
+
 fn molis_work_reload_url(current: Option<Url>, fallback: &str) -> Option<Url> {
-    let mut url = current
+    current
         .filter(is_molis_work_web_url)
-        .or_else(|| Url::parse(fallback).ok())?;
-    let query = url
-        .query_pairs()
-        .filter(|(key, _)| key != "desktop")
-        .map(|(key, value)| (key.into_owned(), value.into_owned()))
-        .collect::<Vec<_>>();
-    url.query_pairs_mut()
-        .clear()
-        .extend_pairs(query)
-        .append_pair("desktop", "1");
-    Some(url)
+        .or_else(|| Url::parse(fallback).ok())
 }
 
 fn reload_molis_work_webviews(app: &tauri::AppHandle) {
     grant_host_capabilities(app);
     if let Some(main) = app.get_webview_window("main") {
-        let target = molis_work_reload_url(
-            main.url().ok(),
-            &format!("{}/?desktop=1", host_port::origin()),
-        );
+        let target = molis_work_reload_url(main.url().ok(), &format!("{}/", host_port::origin()));
         if let Some(url) = target {
             let _ = main.navigate(url);
         }
@@ -732,12 +688,6 @@ fn start_web_health_monitor(app: tauri::AppHandle, resource_dir: Option<PathBuf>
                     break;
                 }
                 host_log::rotate_if_full(&log, host_log::MAX_BYTES);
-                // Going back a version stops the Host on purpose and swaps the program under it: nothing is
-                // recovered or shown as stopped until it is done (U3 §5.4).
-                if crate::rollback::going_back() {
-                    consecutive_failures = 0;
-                    continue;
-                }
                 if web_healthy() {
                     consecutive_failures = 0;
                     continue;
@@ -749,7 +699,7 @@ fn start_web_health_monitor(app: tauri::AppHandle, resource_dir: Option<PathBuf>
                 }
                 set_tray_status_kind(&app, TrayStatusKind::Recovering);
                 let recovered =
-                    ensure_molis_work_web(resource_dir.as_deref(), service_state.inner()).is_ok();
+                    start_molis_work_web(resource_dir.as_deref(), service_state.inner()).is_ok();
                 refresh_tray_quit_item(&app);
                 let shown = app.clone();
                 let _ = app.run_on_main_thread(move || {
@@ -1148,7 +1098,22 @@ async fn files_drag_out(
     item_ids: Option<Vec<String>>,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        files_drag_out_blocking(&app, &endpoint, &page_id, &paths, item_ids)
+        files_drag_out_blocking(&endpoint, &page_id, &paths, |files| {
+            #[cfg(target_os = "macos")]
+            {
+                shelf_drag_macos::begin(&app, files, &item_ids.unwrap_or_default())
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                let _ = (&app, files, item_ids);
+                Err(tr(
+                    "当前系统暂不支持拖出文件。",
+                    "Dragging files out isn’t supported on this platform yet.",
+                    "このプラットフォームではファイルのドラッグアウトにまだ対応していません。",
+                )
+                .into())
+            }
+        })
     })
     .await
     .map_err(|error| {
@@ -1162,28 +1127,16 @@ async fn files_drag_out(
     })?
 }
 
+/// A drag starts only with the files the Host named and the shell checked (PG-113): a refused request
+/// starts nothing.
 fn files_drag_out_blocking(
-    app: &tauri::AppHandle,
     endpoint: &str,
     page_id: &str,
     paths: &[String],
-    item_ids: Option<Vec<String>>,
+    begin: impl FnOnce(&[String]) -> Result<(), String>,
 ) -> Result<(), String> {
     let files = page_files::plugin_page_files(endpoint, page_id, paths)?;
-    #[cfg(target_os = "macos")]
-    {
-        shelf_drag_macos::begin(app, &files, &item_ids.unwrap_or_default())
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (app, files, item_ids);
-        Err(tr(
-            "当前系统暂不支持拖出文件。",
-            "Dragging files out isn’t supported on this platform yet.",
-            "このプラットフォームではファイルのドラッグアウトにまだ対応していません。",
-        )
-        .into())
-    }
+    begin(&files)
 }
 
 #[tauri::command]
@@ -1351,6 +1304,26 @@ fn bootstrap_view(failure: Option<&str>) -> String {
     )
 }
 
+/// Takes the main window from its placeholder page to the started Host, or says why it did not start.
+fn show_molis_work_web(app: &tauri::AppHandle, result: Result<(), String>) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    match result {
+        Ok(()) => {
+            grant_host_capabilities(app);
+            if let Ok(url) = Url::parse(&format!("{}/", host_port::origin())) {
+                let _ = window.navigate(url);
+            }
+            traffic_lights::pin_main_traffic_lights(&window);
+        }
+        Err(error) => {
+            eprintln!("{error}");
+            let _ = window.eval(bootstrap_view(Some(&error)));
+        }
+    }
+}
+
 fn build_main_window(app: &tauri::App) -> tauri::Result<()> {
     if app.get_webview_window("main").is_some() {
         return Ok(());
@@ -1365,6 +1338,7 @@ fn build_main_window(app: &tauri::App) -> tauri::Result<()> {
         return Ok(());
     };
     let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), config)?
+        .initialization_script(NATIVE_WINDOW_MARK)
         .on_new_window(|url, _features| {
             external_links::handle_new_window_request(&url);
             tauri::webview::NewWindowResponse::Deny
@@ -1404,7 +1378,6 @@ fn main() {
     .manage(TrayState::for_home(&home))
     .manage(context_directories::ContextDirectoryState::default())
     .manage(runtime::RuntimeState::default())
-    .manage(UpgradeOpeningFailure::default())
     // 登录时启动 (resident-runtime-design §5): the desktop itself, as a login item; read and changed only from
     // 设置 › 运行 through `runtime_settings_*`. No page is granted the plugin's own commands (S-14).
     .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
@@ -1444,7 +1417,6 @@ fn main() {
       context_directories::context_directory_forget,
       context_directories::context_directory_preview,
       personal_session::personal_account_request,
-      rollback::rollback_to_previous,
       context_directories::context_directory_stage,
       shelf_surface_changed,
       files_drag_out,
@@ -1481,66 +1453,19 @@ fn main() {
       if let Err(error) = shelf_hotkeys_macos::install(app.handle()) {
         eprintln!("Molis Work 热键未装上：{error}");
       }
-      let resource_dir = app.path().resource_dir().ok();
-      let service_state = app.state::<WebServiceState>();
-      let started = start_molis_work_web(resource_dir.as_deref(), service_state.inner());
-      refresh_tray_quit_item(app.handle());
-      let shown = app.handle().clone();
-      let show_molis_work_web = move |result: Result<(), String>| {
-        let app = &shown;
-        if let Some(window) = app.get_webview_window("main") {
-          match result {
-            Ok(()) => {
-              grant_host_capabilities(app);
-              if let Ok(url) = Url::parse(&format!("{}/?desktop=1", host_port::origin())) {
-                let _ = window.navigate(url);
-              }
-              traffic_lights::pin_main_traffic_lights(&window);
-            }
-            Err(error) => {
-              eprintln!("{error}");
-              // The window was showing the Host's opening page while the upgrade was waited out;
-              // that page cannot show a failure. Go back to the local placeholder and let its page
-              // load draw the reason (the failure is handed over there).
-              if window.url().is_ok_and(|url| is_molis_work_web_url(&url)) {
-                if let Ok(mut failure) = app.state::<UpgradeOpeningFailure>().0.lock() {
-                  if let Ok(local) = Url::parse("tauri://localhost/index.html") {
-                    *failure = Some(error);
-                    let _ = window.navigate(local);
-                    return;
-                  }
-                }
-              }
-              let _ = window.eval(bootstrap_view(Some(&error)));
-            }
-          }
-        }
-      };
-      // An upgrade is waited out on a thread of its own and shown on the main thread, as setup
-      // shows every other start. The health monitor starts after the wait, so the two never start
-      // a service at once. While it runs the main window shows the Host's own opening page (UPG-19,
-      // upgrade-continuity §4): its script shows the progress line after two seconds and reloads
-      // into the app once the Host serves again.
-      if waits_off_main_thread(&started) {
-        if let Some(window) = app.get_webview_window("main") {
-          if let Some(url) = upgrade_opening_url(host_port::port()) {
-            let _ = window.navigate(url);
-          }
-        }
-        let app = app.handle().clone();
-        let _ = thread::Builder::new()
-          .name("molis-work-web-upgrade".into())
-          .spawn(move || {
-            let service_state = app.state::<WebServiceState>();
-            let result = wait_for_upgrading_web(service_state.inner());
-            refresh_tray_quit_item(&app);
-            let _ = app.run_on_main_thread(move || show_molis_work_web(result));
-            start_web_health_monitor(app, resource_dir);
-          });
-      } else {
-        show_molis_work_web(started.map(|_| ()));
-        start_web_health_monitor(app.handle().clone(), resource_dir);
-      }
+      // B-02: the window is up at once with its placeholder page; the local service is installed, started and waited for on a
+      // thread of its own, so the first frame never waits on it. The result comes back to the main thread to grant and navigate.
+      let starting = app.handle().clone();
+      thread::spawn(move || {
+        let resource_dir = starting.path().resource_dir().ok();
+        let started = start_molis_work_web(resource_dir.as_deref(), starting.state::<WebServiceState>().inner());
+        let shown = starting.clone();
+        let _ = starting.run_on_main_thread(move || {
+          refresh_tray_quit_item(&shown);
+          show_molis_work_web(&shown, started);
+          start_web_health_monitor(shown.clone(), resource_dir);
+        });
+      });
       Ok(())
     })
     .on_page_load(|window, payload| {
@@ -1557,15 +1482,7 @@ fn main() {
           PageLoadEvent::Finished => {
             traffic_lights::pin_from_handle(app);
             apply_zoom(app, desktop_config::zoom(&web_service::molis_work_home()));
-            // A failed upgrade wait comes back to the placeholder with the reason; every other
-            // load shows the ordinary startup view.
-            let failure = app
-                .state::<UpgradeOpeningFailure>()
-                .0
-                .lock()
-                .ok()
-                .and_then(|mut slot| slot.take());
-            let _ = window.eval(bootstrap_view(failure.as_deref()));
+            let _ = window.eval(bootstrap_view(None));
             if native_language_source(window.label(), Some(payload.url()))
               && window.url().is_ok_and(|current| &current == payload.url()) {
               app.state::<runtime::RuntimeState>()
@@ -1622,7 +1539,7 @@ fn main() {
             open_molis_work(app);
         }
         // ⌘Q and every other way out go through `request_quit`: an idle Host quits at once; active
-        // work, a data upgrade or a Host that does not answer while its process is alive asks first.
+        // work or a Host that does not answer while its process is alive asks first.
         if let tauri::RunEvent::ExitRequested { api, .. } = &event {
             if let Some(main) = app.get_webview_window("main") {
                 save_window_placement(&main.as_ref().window());
@@ -1648,14 +1565,74 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::{
-        is_molis_work_web_url, menu_bar_icon, molis_work_reload_url, should_attempt_web_recovery,
-        should_keep_window_on_close, stop_owned_web_service, upgrade_opening_url,
-        waits_off_main_thread, WebServiceState,
+        files_copy_blocking, files_drag_out_blocking, files_open_blocking, is_molis_work_web_url,
+        menu_bar_icon, molis_work_reload_url, shelf_surface_changed, should_attempt_web_recovery,
+        should_keep_window_on_close, stop_owned_web_service, WebServiceState,
     };
     use crate::native_language::builtin_language;
-    use crate::web_service::{desktop_owns_web_service, Started};
+    use crate::web_service::desktop_owns_web_service;
     use std::process::Command;
     use tauri::Url;
+
+    /// PG-113 S-14: each file command asks the Host and checks its answer before it opens, copies or
+    /// drags anything; a request the check refuses gets the check's own answer and nothing else runs.
+    #[test]
+    fn s14_file_commands_act_only_on_files_the_check_let_through() {
+        let page = "page_0123456789";
+        let files = vec!["a.txt".to_string()];
+        for (endpoint, page_id, paths) in [
+            (
+                "http://example.org/api/host/plugin-page-files",
+                page,
+                files.clone(),
+            ),
+            ("/api/host/plugin-page-files", "short", files.clone()),
+            ("/api/host/plugin-page-files", page, Vec::new()),
+        ] {
+            let refused =
+                crate::page_files::plugin_page_files(endpoint, page_id, &paths).unwrap_err();
+            assert_eq!(
+                files_open_blocking(endpoint, page_id, &paths),
+                Err(refused.clone())
+            );
+            assert_eq!(
+                files_copy_blocking(endpoint, page_id, &paths),
+                Err(refused.clone())
+            );
+            let mut began = false;
+            assert_eq!(
+                files_drag_out_blocking(endpoint, page_id, &paths, |_| {
+                    began = true;
+                    Ok(())
+                }),
+                Err(refused)
+            );
+            assert!(!began, "{endpoint} {page_id} {paths:?}");
+        }
+    }
+
+    /// S-14: the Shelf box a page reports reaches the drop wheel only through `reported_panel`.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn s14_the_shelf_box_command_keeps_only_a_checked_box() {
+        use crate::drop_wheel::PanelBox;
+        let tab = PanelBox {
+            x: 10.0,
+            y: 20.0,
+            width: 40.0,
+            height: 120.0,
+        };
+        shelf_surface_changed(Some(tab), None, None);
+        assert_eq!(crate::drop_wheel_macos::shelf_panel(), Some(tab));
+        for bad in [
+            PanelBox { x: f64::NAN, ..tab },
+            PanelBox { x: -1.0, ..tab },
+            PanelBox { width: 0.0, ..tab },
+        ] {
+            shelf_surface_changed(Some(bad), None, None);
+            assert_eq!(crate::drop_wheel_macos::shelf_panel(), None, "{bad:?}");
+        }
+    }
 
     #[test]
     fn menu_bar_icon_is_a_transparent_retina_template() {
@@ -1707,28 +1684,20 @@ mod tests {
     #[test]
     fn desktop_recovery_preserves_only_local_molis_work_navigation() {
         let current =
-            Url::parse("http://127.0.0.1:4173/projects/project-a/goals/goal-a?desktop=1").unwrap();
+            Url::parse("http://127.0.0.1:4173/projects/project-a/goals/goal-a?view=list#records")
+                .unwrap();
         assert_eq!(
-            molis_work_reload_url(Some(current.clone()), "http://127.0.0.1:4173/?desktop=1"),
+            molis_work_reload_url(Some(current.clone()), "http://127.0.0.1:4173/"),
             Some(current)
         );
         assert_eq!(
             molis_work_reload_url(
                 Url::parse("https://example.com/not-molis-work").ok(),
-                "http://127.0.0.1:4173/?desktop=1"
+                "http://127.0.0.1:4173/"
             )
             .unwrap()
             .as_str(),
-            "http://127.0.0.1:4173/?desktop=1"
-        );
-        assert_eq!(
-            molis_work_reload_url(
-                Url::parse("http://127.0.0.1:4173/projects/project-a/goals/goal-a#records").ok(),
-                "http://127.0.0.1:4173/?desktop=1"
-            )
-            .unwrap()
-            .as_str(),
-            "http://127.0.0.1:4173/projects/project-a/goals/goal-a?desktop=1#records"
+            "http://127.0.0.1:4173/"
         );
     }
 
@@ -1851,27 +1820,6 @@ mod tests {
     }
 
     #[test]
-    fn upg19_only_a_start_that_met_an_upgrading_host_waits_off_the_main_thread() {
-        let refused: Result<Started, String> = Err("尚未就绪".into());
-        assert!(waits_off_main_thread(&Ok(Started::Upgrading)));
-        assert!(!waits_off_main_thread(&Ok(Started::Ready)));
-        assert!(!waits_off_main_thread(&refused));
-    }
-
-    // UPG-19: while its Home upgrades the main window opens the Host's own opening page, whose
-    // script reads `/upgrade-progress`; the address is the proved port's root, not the app's
-    // `?desktop=1`.
-    #[test]
-    fn upg19_the_upgrade_opening_page_is_the_proved_host_root() {
-        let url = upgrade_opening_url(4190).expect("loopback origin");
-        assert_eq!(url.scheme(), "http");
-        assert_eq!(url.host_str(), Some("127.0.0.1"));
-        assert_eq!(url.port(), Some(4190));
-        assert_eq!(url.path(), "/");
-        assert_eq!(url.query(), None);
-    }
-
-    #[test]
     fn appearance_recovery_checks_the_main_webview_origin() {
         assert!(is_molis_work_web_url(
             &Url::parse("http://127.0.0.1:4173/projects/project-a/?settings=appearance").unwrap()
@@ -1912,7 +1860,6 @@ mod tests {
             "context_directory_preview",
             "context_directory_stage",
             "personal_account_request",
-            "rollback_to_previous",
             "files_drag_out",
             "files_copy",
             "files_open",
@@ -1952,7 +1899,7 @@ mod tests {
 
     #[test]
     fn desktop_soft_reconnect_keeps_active_workbench_page_and_falls_back_otherwise() {
-        let active = Url::parse("http://127.0.0.1:4173/projects/p1?desktop=1").unwrap();
+        let active = Url::parse("http://127.0.0.1:4173/projects/p1").unwrap();
         assert!(super::should_soft_reconnect_main(
             Some(&active),
             "http://127.0.0.1:4173",
@@ -1985,10 +1932,9 @@ mod tests {
             Some(4242),
         ));
         for hard_reload in [
-            "http://127.0.0.1:4173/",
-            "http://127.0.0.1:4173/projects/p1",
+            "http://user@127.0.0.1:4173/projects/p1",
             "tauri://localhost/index.html",
-            "http://127.0.0.1:4174/?desktop=1",
+            "http://127.0.0.1:4174/",
         ] {
             assert!(
                 !super::should_soft_reconnect_main(
@@ -2008,53 +1954,36 @@ mod tests {
             serde_json::from_str(r#"{"status":"ok","desktop_tui":true,"active_work":0}"#).unwrap();
         let active_health: crate::web_identity::Health =
             serde_json::from_str(r#"{"status":"ok","desktop_tui":true,"active_work":2}"#).unwrap();
-        assert_eq!(
-            super::quit_prompt_kind(Ok(&crate::web_identity::Answer::Ready(idle_health)), true),
-            None,
+        assert!(
+            !super::quit_asks_first(Ok(&idle_health), true),
             "D-40 B: an idle service quits without asking"
         );
-        assert_eq!(
-            super::quit_prompt_kind(Ok(&crate::web_identity::Answer::Ready(active_health)), true),
-            Some(super::QuitPromptKind::OwnedActive)
-        );
-        assert_eq!(
-            super::quit_prompt_kind(Ok(&crate::web_identity::Answer::Upgrading), true),
-            Some(super::QuitPromptKind::Upgrading)
-        );
-        assert_eq!(
-            super::quit_prompt_kind(Err(()), true),
-            Some(super::QuitPromptKind::OwnedActive)
-        );
-        assert_eq!(super::quit_prompt_kind(Err(()), false), None);
+        assert!(super::quit_asks_first(Ok(&active_health), true));
+        assert!(super::quit_asks_first(Err(()), true));
+        assert!(!super::quit_asks_first(Err(()), false));
         let unknown_health: crate::web_identity::Health =
             serde_json::from_str(r#"{"status":"ok","desktop_tui":true}"#).unwrap();
-        assert_eq!(
-            super::quit_prompt_kind(
-                Ok(&crate::web_identity::Answer::Ready(unknown_health)),
-                true
-            ),
-            Some(super::QuitPromptKind::OwnedActive),
+        assert!(
+            super::quit_asks_first(Ok(&unknown_health), true),
             "a service that does not say how much work it has is asked about"
         );
 
         let zh = builtin_language("zh").unwrap();
-        let (title, body, cancel, quit) = zh.quit_confirmation(super::QuitPromptKind::OwnedActive);
+        let (title, body, cancel, quit) = zh.quit_confirmation();
         assert!(title.contains("Molis Work") && !title.is_empty());
         assert!(body.contains("正在运行") || body.contains("运行中"));
         assert_eq!(cancel, "取消");
         assert_eq!(quit, "退出 Molis Work");
 
         let en = builtin_language("en").unwrap();
-        let (en_title, en_body, en_cancel, en_quit) =
-            en.quit_confirmation(super::QuitPromptKind::Upgrading);
+        let (en_title, en_body, en_cancel, en_quit) = en.quit_confirmation();
         assert_eq!(en_title, "Quit Molis Work?");
-        assert!(en_body.contains("upgrade"));
+        assert!(!en_body.is_empty());
         assert_eq!(en_cancel, "Cancel");
         assert_eq!(en_quit, "Quit Molis Work");
 
         let ja = builtin_language("ja").unwrap();
-        let (ja_title, ja_body, ja_cancel, ja_quit) =
-            ja.quit_confirmation(super::QuitPromptKind::OwnedActive);
+        let (ja_title, ja_body, ja_cancel, ja_quit) = ja.quit_confirmation();
         assert!(ja_title.contains("Molis Work") && !ja_title.is_empty());
         assert!(!ja_body.is_empty());
         assert_eq!(ja_cancel, "キャンセル");

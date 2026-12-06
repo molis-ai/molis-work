@@ -1,9 +1,7 @@
-import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectCatalogErrors } from "@molis-ai/molis-work-contracts/modules/projects";
-import { storageErrors, type SqliteUpgradeStep } from "@molis-ai/molis-work-storage";
 
 export const CATALOG_SCHEMA_VERSION = 1;
-export const CATALOG_UPGRADES: readonly SqliteUpgradeStep[] = [];
 export const CATALOG_OWNER = "molis-work-project-catalog-v1";
 
 export function isOwnedCatalogOwner(owner: string | null | undefined): boolean {
@@ -38,30 +36,6 @@ export const catalogErrors = {
   project_storage_invalid: projectCatalogErrors.project_storage_invalid,
   personal_space: projectCatalogErrors.personal_space,
 };
-
-/** A catalog newer than this build, in the words the MCP reader shows: upgrade Molis Work (one already upgraded restarts the service and opens a new Session), and nothing may roll the catalog back. */
-export function catalogSchemaCompatibilityError(
-  actualSchemaVersion: number,
-  currentSchemaVersion: number = CATALOG_SCHEMA_VERSION,
-  /** The catalog's place in its Home (`projects/catalog.db`), when it is a Home's: the page names the part it stops by it (U3 §2.2). */
-  path?: string,
-): ActionError | null {
-  if (Number.isInteger(actualSchemaVersion) && actualSchemaVersion > currentSchemaVersion) {
-    return storageErrors.store_too_new(
-      `Molis Work catalog schema=${actualSchemaVersion}，这个版本的 Molis Work 只认 ${currentSchemaVersion}。`
-        + "目录库是更新的版本写的，没有损坏。请把 Molis Work 升级到能读它的版本；已经升级过的，运行中的 MCP 不会热刷新，请重启常驻服务并新开一个 Session。"
-        + "之后先确认当前任务焦点，只读调用 context_resolve，解析成功后再继续写入；不要回滚 catalog.db，也不要用 SQLite、CLI 或 Web 绕过。",
-      {
-        actual_schema_version: actualSchemaVersion,
-        supported_schema_min: currentSchemaVersion,
-        supported_schema_max: currentSchemaVersion,
-        recovery: "upgrade_then_context_resolve",
-        ...(path ? { path } : {}),
-      },
-    );
-  }
-  return null;
-}
 
 import type { ProjectRecord as MolisWorkProjectRecord } from "@molis-ai/molis-work-contracts/modules/projects";
 export interface CreateMolisWorkProjectInput {

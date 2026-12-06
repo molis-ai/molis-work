@@ -4,7 +4,7 @@ import { ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, inputSchemaFor,
 import { defineErrorCodes } from "../platform/action-errors.js";
 import { blueprintDraftSourceSchema } from "../platform/blueprint-source.js";
 import {
-  ADOPTION_OUTCOMES, ADOPTION_REVISION_SCHEMA, BLUEPRINT_LIMITS, BLUEPRINT_PART_ORIGIN_SCHEMA, BLUEPRINT_SOURCE_SCHEMA,
+  ADOPTION_OUTCOMES, ADOPTION_REVISION_SCHEMA, BLUEPRINT_PART_ORIGIN_SCHEMA, BLUEPRINT_SOURCE_SCHEMA,
   type AdoptionOutcome, type AdoptionRevision, type Blueprint, type BlueprintPartOrigin, type BlueprintProposal, type BlueprintSource,
 } from "../platform/blueprints.js";
 import { objectSchema } from "../platform/object-schema.js";
@@ -13,7 +13,7 @@ import type { JsonValue } from "../platform/json.js";
 import { SETTINGS_CONSEQUENCES, SETTINGS_LAYERS, SETTINGS_SOURCES, type SettingConsequence, type SettingLayer, type SettingSource } from "../platform/settings.js";
 import { LOCALE_TAG, OWNED_TEXT_REF_SCHEMA, TEXT_REF_SCHEMA, type OwnedTextRef, type TextRef } from "../platform/ui-text.js";
 
-/** Public drafts and adoption records. Signed scene packages and three-way upgrades belong to batch 45. */
+/** Public drafts and adoption records. Scene packages and three-way upgrades belong to batch 45. */
 export const servicesBlueprintsContract = {
   contractId: "io.molis.work.service.blueprints.v1",
   kind: "service",
@@ -178,8 +178,8 @@ const locale = { type: "string", pattern: LOCALE_TAG.source } as const;
 const nullValue = { type: "null" } as const;
 const boolean = { type: "boolean" } as const;
 const version = blueprintDraftSourceSchema.properties.revision;
-const items = <const S extends ActionSchema>(schema: S, maxItems: number = BLUEPRINT_LIMITS.parts) =>
-  ({ type: "array", maxItems, items: schema } as const);
+const items = <const S extends ActionSchema>(schema: S) =>
+  ({ type: "array", items: schema } as const);
 const partIds = { ...items(token), uniqueItems: true } as const;
 const exactAction = {
   ...ACTION_REFERENCE_SCHEMA,
@@ -261,7 +261,7 @@ const upgradePart = { oneOf: [
 ] };
 const previewResult = objectSchema({
   preview_id: token, source: BLUEPRINT_SOURCE_SCHEMA, target: previewTarget, locale, parts: items(previewPart),
-  upgrade: objectSchema({ adoption_id: token, locale, parts: items(upgradePart, 2 * BLUEPRINT_LIMITS.parts) }),
+  upgrade: objectSchema({ adoption_id: token, locale, parts: items(upgradePart) }),
 }, ["preview_id", "source", "target", "locale", "parts"]);
 
 const part = { part_id: token };
@@ -301,8 +301,8 @@ const libraryInput = inputSchemaFor<BlueprintLibraryInput>()({ oneOf: [
   objectSchema({}), objectSchema({ adoption_id: token }), objectSchema({ preview_id: token }),
 ] });
 const libraryOutput = objectSchema({
-  drafts: items(objectSchema({ source: blueprintDraftSourceSchema, title: TEXT_REF_SCHEMA }), 50),
-  adoptions: items(objectSchema({ adoption_id: token, title: TEXT_REF_SCHEMA, target: adoptedTarget, request: applyInput }), 50),
+  drafts: items(objectSchema({ source: blueprintDraftSourceSchema, title: TEXT_REF_SCHEMA })),
+  adoptions: items(objectSchema({ adoption_id: token, title: TEXT_REF_SCHEMA, target: adoptedTarget, request: applyInput })),
   preview: previewResult, target_created: boolean,
 }, ["drafts", "adoptions"]);
 

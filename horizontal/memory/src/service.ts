@@ -67,7 +67,7 @@ import { memoryUses } from "./usage.js";
 import { assertFormationFacts, automaticMemoryHold, candidateExpired, CANDIDATE_TTL_MS, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, MEMORY_GATE_RULE } from "./policy.js";
 import { memoryErrors } from "./errors.js";
 import { applies, disableEarlierContentUndo, isExpired, personOnly, placeOf, visibleTo } from "./places.js";
-import { MAX_TEXT, candidateView, changeView, memoryActor, pairKey, useTitle } from "./shapes.js";
+import { candidateView, changeView, memoryActor, pairKey, useTitle } from "./shapes.js";
 import { UNCHECKED, UNSAID, theirWords } from "./spoken.js";
 import { keywordScore, looksLikeInstruction, recallKeywords, sameText, sameWords, similarity } from "./text.js";
 import { fromEntryMeta, restoredEntryFacts, toEntryMeta } from "./facts.js";
@@ -339,7 +339,7 @@ export class MemoryService {
   async recall(caller: MemoryCaller, request: MemoryRecallRequest = {}, options: { beforeEffect?: () => void | Promise<void>; readMode?: "explicit" | "task" } = {}): Promise<MemoryRecallResponse> {
     const receipt_id = `recall-${this.newId()}`;
     if (caller.context_selection) options = { ...options, readMode: "explicit" };
-    const limit = Math.max(1, Math.min(20, request.limit ?? 8)), budget = Math.max(100, Math.min(4000, request.budget_chars ?? 2000));
+    const limit = Math.max(1, request.limit ?? 8), budget = Math.max(100, request.budget_chars ?? 2000);
     const scopes = this.scopeCommands.scopesFor(caller, request.scopes);
     const keywords = recallKeywords([request.query ?? "", request.situation?.task ?? ""].join(" "));
     const now = this.now();
@@ -409,7 +409,7 @@ export class MemoryService {
 
   /** What one recall or one work used and left out, for 用到的记忆. Deleted memories are not listed. */
   uses(filter: { receipt_id?: string; work_id?: string }): MemoryUseRecord[] {
-    return this.ports.ledger.uses({ ...filter, limit: 200 });
+    return this.ports.ledger.uses(filter);
   }
 
   /** Trusted AgentHost callback only: selection alone never proves dispatch or model adoption. */
@@ -488,7 +488,7 @@ export class MemoryService {
     // “They said it” holds only when the text is the whole of a message the person typed that the Host saved (spoken.ts), and then what is kept is that message as they wrote it.
     const claims = !!input.said && !caller.person, spoken = claims ? theirWords(input.text, input.originals ?? []) : null, text = spoken ?? input.text.trim();
     const unsaid = claims && spoken === null ? (input.originals ? UNSAID : UNCHECKED) : null;
-    if (!text || text.length > MAX_TEXT) throw memoryErrors.invalid(`记忆内容要在 1–${MAX_TEXT} 字之间`);
+    if (!text) throw memoryErrors.invalid("记忆内容不能为空");
     const formationKind = MEMORY_KINDS.find(kind => kind === input.kind);
     if (!MEMORY_FORMAL_KINDS.includes(input.kind) || (!formationKind && (!caller.person || !input.retainedMeta))) throw memoryErrors.invalid("新形成的记忆类别只能是偏好、约定、背景事实或经验");
     // 允许记住 off: nothing new is formed and no candidate is left. The person's own additions in the settings still count.
@@ -770,7 +770,7 @@ export class MemoryService {
     const where = placeOf(caller, input.scope);
     this.preferences.assertFormation(caller.actor_id, where, input.from, options.gate === true);
     const text = input.text.trim();
-    if (!text || text.length > MAX_TEXT) throw memoryErrors.invalid(`记忆内容要在 1–${MAX_TEXT} 字之间`);
+    if (!text) throw memoryErrors.invalid("记忆内容不能为空");
     const candidateCaller: MemoryCaller = { ...caller, purpose: "management", source_use: caller.source_use ?? "explicit",
       candidate_access: { purpose: "proposal-check", operation_id: caller.operation_id!, scope: input.scope === "personal" ? "user" : input.scope, owner: where.owner } };
     const canonical = new Map<string, MemoryBackendCandidate>();
@@ -849,7 +849,6 @@ export class MemoryService {
     const original = this.operations.find(caller, `accept:${candidateId}`);
     if (record.state !== "pending" && !original) throw memoryErrors.invalid(record.state === "accepted" ? "这条已经记住了" : "这条建议已经不在了");
     const text = typeof input.text === "string" && input.text.trim() ? input.text.trim() : record.text;
-    if (text.length > MAX_TEXT) throw memoryErrors.invalid(`记忆内容要在 ${MAX_TEXT} 字以内`);
     const holder: MemoryCaller = { ...caller, project_id: record.project_id ?? caller.project_id, work: record.work };
     // Gone from the SDK only when an earlier try of this same decision already committed there; the retry confirms it.
     const candidate = candidateScope.get(candidateId);
@@ -1176,12 +1175,13 @@ export class MemoryService {
       const fingerprint = located.map(one => `${one.entry.memory_id}:${one.entry.version}:${one.meta.state}`).sort().join("|");
       const tidyKey = `tidy:${where.scope}:${where.owner}`;
       if (options.tidy && active().length >= 2 && (this.ports.ledger.marker(caller.actor_id, tidyKey)?.body as { fingerprint?: string } | undefined)?.fingerprint !== fingerprint) {
-        const byId = new Map(active().map(one => [one.entry.memory_id, one]));
-        const found = await options.tidy(active().slice(-60).map(one => ({ memory_id: one.entry.memory_id, text: one.entry.text.slice(0, 200), kind: one.meta.kind, source: one.meta.source }))).catch(() => null);
+        const current = active();
+        const byId = new Map(current.map(one => [one.entry.memory_id, one]));
+        const found = await options.tidy(current.map(one => ({ memory_id: one.entry.memory_id, text: one.entry.text, kind: one.meta.kind, source: one.meta.source }))).catch(() => null);
         if (found) {
           report.tidied = true;
-          for (const [x, y] of found.duplicates.slice(0, 20)) { const a = byId.get(x), b = byId.get(y); if (a && b && a !== b && similarity(a.entry.text, b.entry.text) >= RELATED_TEXT) await handleDuplicate(a, b, "意思相同"); }
-          for (const conflict of found.conflicts.slice(0, 20)) { const a = byId.get(conflict.a), b = byId.get(conflict.b); if (a && b && a !== b) raise(a, b, "conflict", conflict.why.slice(0, 200) || "两条说法相反"); }
+          for (const [x, y] of found.duplicates) { const a = byId.get(x), b = byId.get(y); if (a && b && a !== b && similarity(a.entry.text, b.entry.text) >= RELATED_TEXT) await handleDuplicate(a, b, "意思相同"); }
+          for (const conflict of found.conflicts) { const a = byId.get(conflict.a), b = byId.get(conflict.b); if (a && b && a !== b) raise(a, b, "conflict", conflict.why || "两条说法相反"); }
           this.ports.ledger.setMarker(caller.actor_id, tidyKey, { fingerprint: located.filter(one => !mergedAway.has(one.entry.memory_id)).map(one => `${one.entry.memory_id}:${one.entry.version}:${one.meta.state}`).sort().join("|") }, at);
         }
       }

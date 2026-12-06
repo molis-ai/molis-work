@@ -4,7 +4,7 @@ import {
   buildCliResumeTarget,
   extractJsonlMetadata,
   isValidNativeId,
-  locateJsonlSessionFile,
+  findJsonlSessionFile,
   paginateAndSearchTranscript,
   parseMessageJsonlLines,
   readJsonlLines,
@@ -89,14 +89,13 @@ export const minimaxCodeAdapter: ExternalSessionSourceAdapter = {
     if (!context.root || !isValidNativeId(nativeId)) {
       throw sessionsErrors.not_found("外部会话不存在或已被移除");
     }
-    const walked = await walkFilesUnderRoot(context.ports, context.root, signal, 4);
-    const matched = await locateJsonlSessionFile(
+    const matched = await findJsonlSessionFile(
       context.ports,
       context.root,
-      walked.files,
       nativeId,
       isMinimaxSessionFile,
       signal,
+      4,
     );
     if (!matched) {
       throw sessionsErrors.not_found("外部会话不存在或已被移除");

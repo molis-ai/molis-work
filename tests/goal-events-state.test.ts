@@ -440,12 +440,6 @@ test("cancel needs no fake evidence; ordinary reports do not resume; stale versi
     assert.equal(data.app.goalQueries.readGoalContract(BOARD, goalId).goal.fulfillment_state, "unmet");
     reportSupport(data.app, goalId, "report-after-cancel", "can-req");
     assert.equal(data.app.goalEvents.readState(BOARD, goalId).work_status, "cancelled");
-    assert.throws(
-      () => data.app.goalEvents.resumeWork({
-        project_id: BOARD, goal_id: goalId, actor_id: "runtime-1", actor_kind: "runtime", idempotency_key: "resume-no-reason", reason: "   ",
-      }),
-      (error: unknown) => error instanceof ActionError && error.code === "goals.event_resume.reason_required",
-    );
     const resumed = data.app.goalEvents.resumeWork({
       project_id: BOARD, goal_id: goalId, actor_id: "runtime-1", actor_kind: "runtime", idempotency_key: "resume-1", reason: "明确继续",
     });
@@ -1150,7 +1144,7 @@ test("replacing a non-empty draft outcome needs a specific cited change; the com
   }
 });
 
-test("close without agreement version is rejected; a requirement that asks for the person is met by their acceptance alone", () => {
+test("BP goals closure versions optional: close without agreement version stands on the current one; a requirement that asks for the person is met by their acceptance alone", () => {
   const data = fixture();
   try {
     const created = data.app.goalEvents.createIntent({
@@ -1162,13 +1156,13 @@ test("close without agreement version is rejected; a requirement that asks for t
       new_requirements: [{ requirement_id: "human-buy", statement: "必须由用户亲自确认购买体验", human_decision_required: true }],
     });
     reportSupport(data.app, goalId, "rep-human-extra", "human-buy");
-    const omitted = attempt(() => data.app.goalEvents.submitClosure({
+    const omitted = data.app.goalEvents.submitClosure({
       project_id: BOARD, goal_id: goalId, actor_id: "runtime-1", actor_kind: "runtime",
       idempotency_key: "close-omit", kind: "complete", reason: "漏掉约定版本", result: "已确认",
       expected_config_version: 1,
-    } as never));
-    assert.equal(omitted.accepted, false);
-    assert.equal((omitted as { code: string }).code, "goals.event_closure.expected_agreement_version_required");
+    });
+    assert.equal(omitted.recorded, true);
+    assert.equal(omitted.closure.expected_agreement_version, data.app.goalEvents.readState(BOARD, goalId).agreement.version);
     const supportedOnly = data.app.goalEvents.submitClosure({
       project_id: BOARD, goal_id: goalId, actor_id: "runtime-1", actor_kind: "runtime",
       idempotency_key: "close-support-only", kind: "complete", reason: "只有报告", result: "已确认",
@@ -2234,6 +2228,76 @@ test("RISK-03 a concern cites other plugins' objects (at most eight, each once) 
     assert.equal((open("con-nine", nine) as { code?: string }).code, "goals.event_concern.cited_subject_invalid");
     assert.equal((open("con-blank", [{ kind: "risk", id: " " }]) as { code?: string }).code, "goals.event_concern.cited_subject_invalid");
     assert.equal(data.app.goalEvents.readState(BOARD, goalId).concerns.length, 2, "a refused concern writes nothing");
+  } finally {
+    close(data);
+  }
+});
+
+test("BP goals manual completion: the person's own completion takes effect with unmet items as hints; only their refusal or the approval rule stops it; an agent's stays held", () => {
+  const data = fixture();
+  try {
+    const make = (key: string) => {
+      const created = data.app.goalEvents.createIntent({
+        project_id: BOARD, title: `本人完成 ${key}`, outcome: "结果可以检查", actor_id: "runtime-1", actor_kind: "runtime", idempotency_key: `intent-${key}`,
+      });
+      configure(data.app, created.goal.goal_id, `cfg-${key}`, { new_requirements: [{ requirement_id: `${key}-req`, statement: "结果可以检查" }] });
+      return created.goal.goal_id;
+    };
+    // An agent's completion with an unmet requirement is still only a report.
+    const agentGoal = make("agent");
+    const agent = data.app.goalEvents.submitClosure({
+      project_id: BOARD, goal_id: agentGoal, actor_id: "runtime-1", actor_kind: "runtime", idempotency_key: "agent-close", kind: "complete", reason: "",
+    });
+    assert.equal(agent.completion_applied, false);
+    assert.equal(agent.work_status, "open");
+
+    // The person's completion: no result, no reason, no versions; the unmet requirement and missing result go with it as hints.
+    const personGoal = make("person");
+    const person = data.app.goalEvents.submitClosure({
+      project_id: BOARD, goal_id: personGoal, actor_id: "user-1", actor_kind: "user", idempotency_key: "person-close", kind: "complete", person_entry: true,
+    });
+    assert.equal(person.completion_applied, true);
+    assert.equal(person.work_status, "completed");
+    assert.equal(fulfillment(data.app, personGoal), "satisfied");
+    assert.ok(person.unmet_reasons.some((item) => item.code === "goals.event_closure.requirement_unsupported"));
+    assert.ok(person.unmet_reasons.some((item) => item.code === "goals.event_closure.missing_result"));
+    assert.equal(person.closure.reason, "");
+    assert.equal(person.closure.expected_config_version, person.closure.config_version);
+
+    // Continue needs no reason either.
+    const resumed = data.app.goalEvents.resumeWork({ project_id: BOARD, goal_id: personGoal, actor_id: "user-1", actor_kind: "user", idempotency_key: "person-resume" });
+    assert.equal(resumed.work_status, "open");
+
+    // The person's own earlier refusal of this completion still stops it.
+    const deniedGoal = make("denied");
+    data.app.goalEvents.recordTrustedDecision({
+      project_id: BOARD, goal_id: deniedGoal, idempotency_key: "denied-decision",
+      authority: hostEventDecisionAuthority("management", BOARD, "user-1", "denied-decision"),
+      conclusion: "先不完成", effects: [{ kind: "deny_action", action: "complete" }], scope: { action: "complete" },
+    });
+    const denied = data.app.goalEvents.submitClosure({
+      project_id: BOARD, goal_id: deniedGoal, actor_id: "user-1", actor_kind: "user", idempotency_key: "denied-close", kind: "complete", person_entry: true,
+    });
+    assert.equal(denied.completion_applied, false);
+    assert.ok(denied.unmet_reasons.some((item) => item.code === "goals.event_closure.denied_action"));
+
+    // The project's rule asking for a separate approval still stops it.
+    data.app.saveProjectApproval(BOARD, "user-1", true, "bp-approval-rule");
+    const ruleGoal = make("rule");
+    const ruled = data.app.goalEvents.submitClosure({
+      project_id: BOARD, goal_id: ruleGoal, actor_id: "user-1", actor_kind: "user", idempotency_key: "rule-close", kind: "complete", person_entry: true,
+    });
+    assert.equal(ruled.completion_applied, false);
+    assert.ok(ruled.unmet_reasons.some((item) => item.code === "goals.event_closure.human_approval_required"));
+
+    // Stale versions given explicitly are still refused before any write.
+    assert.throws(
+      () => data.app.goalEvents.submitClosure({
+        project_id: BOARD, goal_id: ruleGoal, actor_id: "user-1", actor_kind: "user", idempotency_key: "rule-stale", kind: "complete",
+        person_entry: true, expected_config_version: 0, expected_agreement_version: 99,
+      }),
+      (error: unknown) => error instanceof ActionError && error.code === "goals.event_closure.stale_version",
+    );
   } finally {
     close(data);
   }

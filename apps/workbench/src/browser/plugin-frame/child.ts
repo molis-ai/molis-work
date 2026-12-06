@@ -7,7 +7,6 @@ import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/ac
 import { childFrameAssets } from "./frame-assets.js";
 import { childPlacement } from "./placement.js";
 import { childReviews } from "./review-slots.js";
-import { childTaskGrants } from "./task-grants-area.js";
 import { childConnectionNeed } from "./connection-need.js";
 import { childPackageInstall } from "./package-install.js";
 import { childReturns } from "./returns.js";
@@ -39,6 +38,7 @@ import { frameLanguage } from "./language-child.js";
 import type { FrameStageWords } from "./language.js";
 import type { FrameConfig, FrameDown, FrameScope, FrameUp } from "./types.js";
 import { childComposer } from "./composer-child.js";
+import { childOpenRecords } from "./open-record.js";
 
 function bindStorage(port: MessagePort, config: FrameConfig): void {
   for (const area of ["localStorage", "sessionStorage"] as const) {
@@ -118,12 +118,13 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
   };
   const refresh = createRefreshHandlers(scope.signal, active => send({ type: "refresh-subscribe", active }), error => intent("showToast", [globalThis.molisWorkRequest.text(error), true]));
   refresh.setVisible(scope.visible);
-  const host = { root, scope, onRefresh: refresh.onRefresh, invalidate: (target?: InvalidateTarget) => send({ type: "invalidate", target }), mountPluginClient: ui.mountPluginClient, side: config.side,
+  const records = childOpenRecords(port, scope, select);
+  const host = { root, scope, onRefresh: refresh.onRefresh, onOpenRecord: records.onOpenRecord, invalidate: (target?: InvalidateTarget) => send({ type: "invalidate", target }), mountPluginClient: ui.mountPluginClient, side: config.side,
     mount: config.mount, search: config.search, connectionSlot: childConnectionSlot(port, scope), connectionNeed: childConnectionNeed(port, scope), packageInstall: childPackageInstall(port, scope),
     openView: (selection: import("@molis-ai/molis-work-contracts/platform/ui").UiViewSelection) => send({ type: "view-open", selection }),
     ...pageDialogs(scope, uiText.text), pickMaterialText: childMaterialPaste(port, scope), confirmBox: pageConfirmBox(scope, uiText.text), drafts: childDrafts(port, scope),
     reviews: childReviews(port, scope), view: childView(port, scope, config.task), workspaces: childWorkspaces(port, scope),
-    taskGrants: childTaskGrants(port, scope), returns: childReturns(port, scope),
+    returns: childReturns(port, scope),
     ...pageFiles(port, scope, globalThis.molisWorkRequest, copyText),
     ...(config.nativeFiles ? { nativeFiles: childNativeFiles(port, scope) } : {}),
     terminal,
@@ -168,7 +169,8 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
       const asked = blurs;
       scope.frame(() => { if (scope.visible && blurs === asked) dispatchEvent(new Event("focus")); });
     }
-    else if (message.type === "select") { itemTab = message.itemTab; select(message.detail); }
+    else if (message.type === "select") { itemTab = message.itemTab; void select(message.detail); }
+    else if (message.type === "open-record") records.receive(message);
     else if (message.type === "collapse") collapsePage(root);
     else if (message.type === "model-ready") document.dispatchEvent(new CustomEvent("molis-work:model-ready"));
     else if (message.type === "shelf-event") {

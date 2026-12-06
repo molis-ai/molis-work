@@ -1,3 +1,5 @@
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
 import { createFeedInformationPlanHandler } from "./information-plan.js";
 import { addressedDefinition, isHttpFeedSourceKind } from "./source-request.js";
 import { FEED_INSTRUCTIONS } from "./prompts.js";
@@ -5,7 +7,7 @@ import { createFeedRunsHandlers, feedRunsActions, writeFeedRunRows } from "./mis
 import { releaseHistoryPages } from "./history-pages.js";
 import { feedDemoSeedAction, seedFeedDemo } from "./demo-seed.js";
 import { syncBindings } from "./sync-binding.js";
-import { ActionError, resolveActionSubject, type ActionClient, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionClient, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createFeedPresentationHandlers } from "./presentation.js";
 import { feedPresentationRecords } from "./store/presentation.js";
@@ -59,8 +61,6 @@ function parseFeedGmailScope(value: string): string | null {
 const idOf = (value: { capability_id: string; version: number }) => `${value.capability_id}@${value.version}`;
 /** The source actions after which an account source holds no account any more. */
 const RELEASES_ACCOUNT = new Set([feedSourceActions.disconnect.capability_id, feedSourceActions.delete.capability_id]);
-/** What Feed runs without: its pages and actions follow whether the installation holds these, so starting needs none of them. */
-const RUNS_WITHOUT: ReadonlySet<string> = new Set(["goals:read", "goals:write", "functions:manage"]);
 /** Commands whose writes can change whether or when a Feed source needs an automatic scheduled wakeup. */
 const WAKE_SENSITIVE = new Set([
   feedSourceActions.register.capability_id,
@@ -81,7 +81,8 @@ const WAKE_SENSITIVE = new Set([
  */
 export function createFeedPlugin(): PluginDefinition {
   return { manifest: feedManifest, instructions: FEED_INSTRUCTIONS, async start(context) {
-    for (const permission of feedManifest.permissions) if (!RUNS_WITHOUT.has(permission.permission)) context.requireGrant(permission.permission);
+    // No start-time check of every declared permission: each platform service asks the permission service when it is used (batch 113 P3),
+    // so a pull the person has not allowed (or turned off) is refused on its own and the rest of Feed runs.
     const projectId = context.project_id, services = context.services;
     const database = services?.project_database, attention = services?.attention, contextLedger = services?.contextLedger, artifacts = services?.artifacts;
     if (!projectId) throw new ActionError("actions.scope_mismatch", "Feed 只属于一个项目");
@@ -111,10 +112,10 @@ export function createFeedPlugin(): PluginDefinition {
       subscribeInboxCreated: ports.subscribeInboxCreated, outRules: new FeedOutRuleStore(ports.sql),
       ...createRuntimeJudgmentTriggers({ projectId, services: judgmentServices, feed: application, hydrate, staging }) });
     assembled = feed;
-    // Its scheduled and missed pulls in the overview, written with every write (V17).
+    // Rebuild the overview in the commit that changes its scheduled or missed pulls.
     const overview = services?.overview;
     if (overview) ports.summarizeWith(transaction => overview.join(transaction, rows => writeFeedRunRows(rows, feed, projectId, Date.now())));
-    const writer = createFeedWriter(database, ports);
+    const writer = createFeedWriter(database, ports, services.ui);
     const wakeup = createFeedWakeupCoordinator({
       grants: context.grants, scheduler: services?.scheduler, database, wake: WAKE, feed, projectId,
       withinTransaction: (beforeEffect, body) => database.transaction(beforeEffect, transaction => ports.within(transaction, FEED_RECONCILE_ACTOR, () => body(transaction))),
@@ -200,7 +201,15 @@ export function createFeedPlugin(): PluginDefinition {
       const actions = services.actions!;
       const availability = actions.availability(FEED_STAGE_INBOX_READ);
       if (!availability.available && ["actions.dependency_missing", "actions.plugin_disabled"].includes(availability.code ?? "")) return [];
-      return (await actions.invokeQuery<Record<string, never>, { entries: AttentionEntryRecord[] }>(FEED_STAGE_INBOX_READ, {})).entries;
+      // Inbox pages its list; the stage and the information plan show every open entry, so read to the last page.
+      const entries: AttentionEntryRecord[] = [];
+      let cursor: string | null = null;
+      do {
+        const page: Page<AttentionEntryRecord> = await actions.invokeQuery<PageRequest, Page<AttentionEntryRecord>>(FEED_STAGE_INBOX_READ, { cursor });
+        entries.push(...page.items);
+        cursor = page.next_cursor;
+      } while (cursor !== null);
+      return entries;
     };
     const bindings: ActionHandlerBinding[] = [
       ...createFeedPresentationHandlers(projectId, feedPresentationRecords(ports.sql), new SourcesModule(ports.sql).query),
@@ -268,7 +277,7 @@ export function createFeedPlugin(): PluginDefinition {
       onEvent: (_event, delivery) => { delivery.beforeEffect(); watch.changed(); }, actions: [
       ...writer.writing(FEED_PROJECT_ACTIONS.filter(definition => !own.has(idOf(definition))), mine.filter(binding => !own.has(idOf(binding))),
         (capabilityId, transaction) => { if (WAKE_SENSITIVE.has(capabilityId)) wakeup.sync(transaction); }),
-      // The Host has Feed's open pages read again after each command that succeeds (batch 109, user 2026-11-28).
+      // These handlers use the same writer at each of their own commit points.
       ...mine.filter(binding => own.has(idOf(binding))),
     ] };
   } };

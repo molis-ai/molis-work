@@ -250,6 +250,10 @@ test("B4: bounded discovery never skips accepted originals created in reverse op
   let cursor: string | undefined;
   do {
     const page = await service.listOperations(caller("read"), { scope: "personal", limit: 1, ...(cursor ? { cursor } : {}) });
+    if (page.cursor) {
+      await assert.rejects(async () => service.listOperations({ ...caller("read"), session_id: "second-session" },
+        { scope: "personal", limit: 1, cursor: page.cursor }), { code: "memory.invalid" });
+    }
     found.push(...page.items.map(item => item.operation_id)); cursor = page.cursor;
   } while (cursor);
   assert.deepEqual(found.sort(), ["a-original", "z-original"]);

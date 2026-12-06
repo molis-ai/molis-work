@@ -32,8 +32,8 @@ test("unknown plugin HTTP adapter executes through the shared Kernel and revokes
   const contexts: PluginStartContext[] = [];
   const definition: PluginDefinition = {
     manifest: { plugin_uuid: "19177f73-2653-4d3c-9098-00711674f6a0", version: "1.0.0", name: "Unfamiliar", kind: "app",
-      publisher: { publisher_id: "example", signature: "example-unfamiliar" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-      permissions: [], capabilities: { provides: [], consumes: ["unknown.backend"] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+      publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       actions: [action], routes: [{ route_id: action.capability_id, method: "POST", path: "/double" }] },
     async start(context) {
       contexts.push(context);

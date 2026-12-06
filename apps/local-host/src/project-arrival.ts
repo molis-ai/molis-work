@@ -3,7 +3,7 @@ import path from "node:path";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { resolveConfiguredHome } from "./product-home.js";
-import { assertVersionedFileWritable, type VersionedFile, type VersionedFileStep } from "@molis-ai/molis-work-storage";
+import { assertVersionedFileWritable, type VersionedFile } from "@molis-ai/molis-work-storage";
 import { readVersionedFileOr } from "./versioned-file-read.js";
 
 /**
@@ -20,7 +20,6 @@ interface ProjectArrivalRecord {
 }
 
 const PROJECT_ARRIVAL_SCHEMA_VERSION = 1;
-const PROJECT_ARRIVAL_UPGRADES: readonly VersionedFileStep[] = [];
 
 interface ProjectArrivalState {
   schema_version: typeof PROJECT_ARRIVAL_SCHEMA_VERSION;
@@ -57,7 +56,7 @@ function normalize(value: unknown): ProjectArrivalState {
   return { schema_version: PROJECT_ARRIVAL_SCHEMA_VERSION, last_project_id: typeof record.last_project_id === "string" && record.last_project_id ? record.last_project_id : null, projects };
 }
 
-export const PROJECT_ARRIVAL_FILE: VersionedFile<ProjectArrivalState> = { version: PROJECT_ARRIVAL_SCHEMA_VERSION, field: "schema_version", upgrades: PROJECT_ARRIVAL_UPGRADES, parse: normalize };
+export const PROJECT_ARRIVAL_FILE: VersionedFile<ProjectArrivalState> = { version: PROJECT_ARRIVAL_SCHEMA_VERSION, field: "schema_version", parse: normalize };
 
 export function readProjectArrival(homeDirectory?: string): ProjectArrivalState {
   return readVersionedFileOr(PROJECT_ARRIVAL_FILE, statePath(homeDirectory), () => ({ ...EMPTY, projects: {} }), resolveConfiguredHome(homeDirectory));

@@ -84,9 +84,9 @@ export const ACTION_ERROR_KINDS = {
   "actions.delivery_unknown": K_UPSTREAM,
   // Our own failure, or an outcome we cannot tell.
   "actions.execution_failed": K_INTERNAL, "actions.judgment_failed": K_INTERNAL,
-  "actions.async_required": K_INTERNAL, "actions.output_invalid": K_INTERNAL, "actions.output_invalid_after_effect": K_INTERNAL, "actions.outcome_unknown": K_INTERNAL,
+  "actions.async_required": K_INTERNAL, "actions.output_invalid": K_INTERNAL, "actions.outcome_unknown": K_INTERNAL,
   // The protocol codes the helpers in this package raise.
-  "placement.same_location": K_INVALID, "search.entry_duplicate": K_INVALID, "files.entry_duplicate": K_INVALID, "files.too_large": K_TOO_LARGE,
+  "placement.same_location": K_INVALID, "search.entry_duplicate": K_INVALID, "files.entry_duplicate": K_INVALID,
 } as const satisfies Readonly<Record<string, ActionErrorKind>>;
 
 /** `<prefix>.<reason>`: lower-case words joined by dots, the owner's name first. */

@@ -1,3 +1,4 @@
+import { bindSearchEntriesHandler, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -5,10 +6,8 @@ import { join } from "node:path";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import {
   ActionError,
-  bindSearchEntriesHandler,
   defineSearchEntriesAction,
-  defineSubjectContextAction,
-  subjectContext,
+  defineSubjectContextAction, bindActionHandler,
   type ActionCallContext,
   type SearchEntry,
 } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -19,26 +18,26 @@ import { SearchService } from "@molis-ai/molis-work-service-search";
  * Two owners of objects a question may ask for (Goals in projects a and b, Pages in a), each with a search source and a
  * subject reader, behind a real action service and search index (specs/ai-interaction-experience H3).
  */
-export type Doc = { id: string; title: string; body: string; version: number; refuse?: boolean };
+export type Doc = { id: string; title: string; body: string; version: number; refuse?: boolean; truncated?: boolean };
 const goalReader = defineSubjectContextAction("goals.subject.read", 1, "goal", "Goal", ["goals:read"]);
 const goalEntries = defineSearchEntriesAction("goals.search.entries", 1, [{ kind: "goal", title: "Goal", surface: "goals" }], "Goal", ["goals:read"]);
 const pageReader = defineSubjectContextAction("pages.subject.read", 1, "page", "文档", ["pages:read"]);
 const pageEntries = defineSearchEntriesAction("pages.search.entries", 1, [{ kind: "page", title: "文档", surface: "pages" }], "文档", ["pages:read"]);
 
-/** `paged`: the reader reads past its first page from the `offset` it is given, as a long-text owner does (project-knowledge §4.4). */
+/** `paged`: the reader reads past its first page using its continuation cursor, as a long-text owner does (project-knowledge §4.4). */
 function owner(rows: Map<string, Doc>, kind: string, reader: typeof goalReader, entries: typeof goalEntries, paged = false) {
   return {
     definitions: [entries, reader],
     handlers: [
       bindSearchEntriesHandler(entries, () => [...rows.values()].map((row): SearchEntry => ({ subject: { kind, id: row.id }, revision: String(row.version), title: row.title,
         summary: "", updated_at: null, content: "context", open: { surface: `${kind}s`, id: row.id } }))),
-      { ...reader, handle: (_caller: ActionCallContext, input: unknown) => {
-        const row = rows.get((input as { subject_id: string }).subject_id);
+      bindActionHandler(reader, (input, caller) => {
+        const row = rows.get(input.subject_id);
         if (!row) throw new ActionError("actions.subject_unavailable", "已删除");
         if (row.refuse) throw new ActionError(`${kind}s.locked`, "已锁定");
-        return subjectContext({ subject: { kind, id: row.id }, revision: String(row.version), title: row.title, content: row.body },
-          paged ? input as { offset?: number } : undefined);
-      } },
+        return subjectContextPage({ subject: { kind, id: row.id }, revision: String(row.version), title: row.title, content: row.body, truncated: row.truncated },
+          paged ? { page_size: 32_000, ...input } : {}, caller);
+      }),
     ],
   };
 }

@@ -95,8 +95,9 @@ test("Home scene uses original bindings and history, accepts unknown judgments, 
     assert.equal((await actions.invoke(homeActions.recommendations, {})).judgments.length, 1);
     effect = () => feed.setDisposition(reference.project_id, item.item_id, "saved");
     const count = history().length;
+    // Handled (saved) while the model answered, the entry can no longer be read as a Home subject: nothing to record the judgment on.
     await assert.rejects(actions.invoke(homeActions.evaluate, { subjects: [subjects[0]!] }), { code: "actions.subject_changed" });
-    assert.equal(history().length, count, "changed underlying material invalidates Inbox decision too");
+    assert.equal(history().length, count, "a subject no longer there records nothing");
     assert.deepEqual((await actions.invoke(homeActions.recommendations, {})).judgments, []);
     effect = undefined;
     feed.setInboxEntryStatus(reference.project_id, entry.entry_id, "open", feed.getInboxEntry(reference.project_id, entry.entry_id).revision);
@@ -108,8 +109,16 @@ test("Home scene uses original bindings and history, accepts unknown judgments, 
     fail = false;
     await actions.invoke(homeActions.evaluate, { subjects: [subjects[0]!] });
     const current = (await scenes.usages(caller)).find(value => value.scene_id === HOME_DOCK_SCENE_ID)!;
+    // The rule saved again while the model answered, still on and still the same judgment: the answer is kept (decision 70, D-34) ...
     effect = () => withFunctionsService(home, service => service.saveActionSceneBinding(reference.project_id, current), options);
-    await assert.rejects(actions.invoke(homeActions.evaluate, { subjects: [subjects[0]!] }), { code: "actions.binding_changed" });
+    const beforeResave = history().length;
+    await actions.invoke(homeActions.evaluate, { subjects: [subjects[0]!] });
+    assert.equal(history().length, beforeResave + 1);
+    // ... and turned off while it answered, nothing is recorded (C-09).
+    effect = () => withFunctionsService(home, service => service.saveActionSceneBinding(reference.project_id, { ...current, enabled: false }), options);
+    const beforeOff = history().length;
+    await assert.rejects(actions.invoke(homeActions.evaluate, { subjects: [subjects[0]!] }), { code: "actions.binding_required" });
+    assert.equal(history().length, beforeOff);
     effect = undefined;
     await actions.invoke(homeActions.writeJudgment, { function_key: null });
     assert.equal((await actions.invoke(homeActions.readJudgment, {})).binding!.enabled, false);
@@ -218,8 +227,8 @@ test("BCC-07 Home judgment resolves a formally installed plugin's own subjects a
     const now = new Date().toISOString();
     let onRead: (() => void) | undefined;
     const plugin = definePlugin({ manifest: { plugin_uuid: "9024bd66-b8b6-472b-b3e4-f4a6666ef14d", version: "1.0.0", name: "笔记事项",
-      kind: "app", publisher: { publisher_id: "example", signature: "judgment-subject" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-      permissions: ["notes:read", "notes:write"].map(permission => ({ permission, reason: "读写原始笔记" })), capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [reader, events, offerQuery, write] },
+      kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      permissions: ["notes:read", "notes:write"].map(permission => ({ permission, reason: "读写原始笔记" })), capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [reader, events, offerQuery, write] },
       async start() { return { kind: "app", actions: [{ ...write, handle: (_caller, value) => {
         const input = value as { id: string; revision: number; marker: string };
         assert.equal(input.marker, marker);
@@ -298,7 +307,8 @@ test("BCC-07 Home judgment resolves a formally installed plugin's own subjects a
     await assert.rejects(host.actionClient(reference).invoke(noNotes, homeActions.evaluate, { subjects: [subject] }));
     assert.equal(calls, 1);
     judgmentEffect = () => project.store.db.prepare("UPDATE fixture_home_judgment_notes SET revision = revision + 1, content = ?").run("插件修改后的原始正文");
-    await assert.rejects(evaluate(), { code: "actions.subject_changed" }); assert.equal(history().length, 1);
+    // Decision 70 / D-34: the note changed while the model answered; the judgment is kept as history, not shown as current.
+    await evaluate(); assert.equal(history().length, 2);
     assert.deepEqual((await recommendations()).judgments, []);
     judgmentEffect = undefined; result = await evaluate();
     assert.deepEqual((await recommendations()).judgments.map(record => record.judgment_id), [result.judgments[0]!.judgment_id]);
@@ -313,8 +323,8 @@ test("BCC-07 Home judgment resolves a formally installed plugin's own subjects a
     const prior = (await recommendations()).judgments[0]!.judgment_id;
     judgmentEffect = () => { marker = "changed input without changing subject"; };
     const beforeChangedOffer = history().length;
-    await assert.rejects(evaluate(), { code: "actions.offer_changed" });
-    assert.equal(history().length, beforeChangedOffer); assert.deepEqual((await recommendations()).judgments, []);
+    await evaluate();
+    assert.equal(history().length, beforeChangedOffer + 1, "a judgment whose offers changed meanwhile is kept as history"); assert.deepEqual((await recommendations()).judgments, []);
     judgmentEffect = undefined;
     await evaluate();
     available = false;

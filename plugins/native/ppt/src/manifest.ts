@@ -13,6 +13,7 @@ import { pptContentActions } from "./content-actions.js";
 import { pptSync } from "./replication.js";
 import { PPT_DATABASE } from "./database.js";
 
+
 export { PPT_PLUGIN_ID, PPT_PROJECT_PLUGIN_ID };
 
 const PPT_BODY_BYTES = 1_000_000;
@@ -20,11 +21,10 @@ const PPT_BODY_BYTES = 1_000_000;
 export const pptManifest: PluginManifest = {
   plugin_uuid: PPT_PLUGIN_ID,
   sync: pptSync,
-  version: "0.1.0",
   name: "PPT",
   summary: "写大纲，放映或导出 PowerPoint。", summary_text: { key: "ppt.directory.summary" },
   kind: "native",
-  publisher: { publisher_id: "molis", signature: "official-ppt-binding" },
+  publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   actions: localizeManifestActions([...Object.values(pptActions), ...Object.values(pptContentActions)], ACTION_TEXT),
   databases: { partition: PPT_DATABASE },
@@ -49,7 +49,7 @@ export const pptManifest: PluginManifest = {
     { permission: "artifact:write", reason: "把演示稿存为成果" },
     { permission: "artifact:read", reason: "给下一版编号、恢复没存完的固定版本时读回自己固定的演示稿" },
   ], PERMISSION_REASONS),
-  capabilities: { provides: [], consumes: [] },
+  capabilities: { provides: [] },
   artifacts: {
     produces: [{ artifact_type_id: PPT_ARTIFACT_TYPE_ID, schema_version: PPT_ARTIFACT_SCHEMA_VERSION, title: "演示稿", title_text: { key: "ppt.artifacts.type-title" }, searchable_fields: ["bullets"],
       preview: { capability_id: "ppt.artifacts.preview", version: 1 }, pin: { capability_id: "ppt.artifacts.pin", version: 1 },
@@ -72,7 +72,7 @@ export const pptManifest: PluginManifest = {
     },
     contributions: [PPT_UI_CONTRIBUTION_ID],
     views: [
-      { view_id: "directory", slot: "navigator", title: "PPT", contribution_id: PPT_UI_CONTRIBUTION_ID, icon: "presentation", hue: "red", order: 59, group: "make" },
+      { view_id: "directory", slot: "navigator", refresh: { revalidate_on_visible: true }, title: "PPT", contribution_id: PPT_UI_CONTRIBUTION_ID, icon: "presentation", hue: "red", order: 59, group: "make" },
     ],
   },
 };

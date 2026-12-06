@@ -307,9 +307,11 @@ export class GoalTreeProposalNormalizer {
     return result;
   }
 
+  /** A relation's reason is optional (BP goals relation reason optional); given, it is text. */
   private relationReason(payload: Record<string, unknown>, location: string): string {
-    if (typeof payload.reason !== "string" || !payload.reason.trim()) {
-      throw treeErrors["goals.goal_tree_proposal.relation_required"](`${location}的 reason 必须是非空字符串`);
+    if (payload.reason == null) return "";
+    if (typeof payload.reason !== "string") {
+      throw treeErrors["goals.goal_tree_proposal.payload_shape_invalid"](`${location}的 reason 必须是字符串`);
     }
     return payload.reason;
   }
@@ -328,10 +330,9 @@ export class GoalTreeProposalNormalizer {
       ...(typeof payload.from_goal_id !== "string" || !payload.from_goal_id.trim() ? ["from_goal_id"] : []),
       ...(typeof payload.to_goal_id !== "string" || !payload.to_goal_id.trim() ? ["to_goal_id"] : []),
       ...(!Object.prototype.hasOwnProperty.call(payload, "type") ? ["type"] : []),
-      ...(typeof payload.reason !== "string" || !payload.reason.trim() ? ["reason"] : []),
     ];
     if (missing.length) {
-      throw treeErrors["goals.goal_tree_proposal.relation_required"](`${location}缺少字段：${missing.join("、")}。规范格式示例：{"from_goal_id":"child-goal","to_goal_id":"parent-goal","type":"part_of","reason":"组成父结果"}；part_of 方向是子 Goal → 父 Goal。`);
+      throw treeErrors["goals.goal_tree_proposal.relation_required"](`${location}缺少字段：${missing.join("、")}。规范格式示例：{"from_goal_id":"child-goal","to_goal_id":"parent-goal","type":"part_of","reason":"组成父结果（可省）"}；part_of 方向是子 Goal → 父 Goal。`);
     }
     if (typeof payload.from_goal_id !== "string" || typeof payload.to_goal_id !== "string") {
       throw treeErrors["goals.goal_tree_proposal.payload_shape_invalid"](`${location}的 from_goal_id 和 to_goal_id 必须是字符串`);
@@ -367,7 +368,7 @@ export class GoalTreeProposalNormalizer {
       ...(!hasType ? ["type"] : []),
     ];
     if (missing.length) {
-      throw treeErrors["goals.goal_tree_proposal.relation_required"](`${location}停用关系需要 relation_id 和 reason，或完整的 from_goal_id、to_goal_id、type 和 reason`);
+      throw treeErrors["goals.goal_tree_proposal.relation_required"](`${location}停用关系需要 relation_id，或完整的 from_goal_id、to_goal_id 和 type；reason 可省`);
     }
     if (typeof payload.from_goal_id !== "string" || typeof payload.to_goal_id !== "string") {
       throw treeErrors["goals.goal_tree_proposal.payload_shape_invalid"](`${location}的 from_goal_id 和 to_goal_id 必须是字符串`);

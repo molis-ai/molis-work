@@ -1,5 +1,5 @@
+import { pluginManifestDigest } from "./identity.js";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createHash } from "node:crypto";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginDefinition, PluginDeployment, PluginInstanceRecord, PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ACTION_ERROR_CODE } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -11,7 +11,6 @@ export const runtimeFailureCodes = {
   "plugin.entrypoint_missing": true,
   "plugin.grant_denied": true,
   "plugin.state_invalid": true,
-  "plugin.signer_mismatch": true,
   "plugin.id_namespace_conflict": true,
   "plugin.in_process_denied": true,
   "plugin.install_replaced": true,
@@ -20,8 +19,6 @@ export const runtimeFailureCodes = {
   "plugin.contribution_unredeemed": true,
   "plugin.quarantined": true,
   "plugin.upgrade_required": true,
-  "plugin.kept_data_incompatible": true,
-  "plugin.upgrade_validation_missing": true,
   "plugin.upgrade_validation_failed": true,
   "plugin.upgrade_rollback_failed": true,
 } as const;
@@ -32,7 +29,7 @@ export function validateManifest(manifest: PluginManifest): void {
 
 /**
  * A plugin with only declarations (`kind: "content"`, specs/skill-packs/contract-design.md §3) is declared, not started: it is installed,
- * enabled, disabled, uninstalled and taken back from a revoked publisher like any other, and has no entrypoint, so nothing of it is ever
+ * enabled, disabled and uninstalled like any other, and has no entrypoint, so nothing of it is ever
  * started: no process, no sandbox instance, no routes, no actions. What it declares (its Skills) the Host reads from its verified package.
  */
 export function declaresOnly(manifest: PluginManifest): boolean {
@@ -58,18 +55,18 @@ export function assertRecoverableState(record: PluginInstanceRecord, releaseQuar
   }
 }
 
-export function installIdentity(manifest: PluginManifest): string {
-  return `plugin-install-${createHash("sha256")
-    .update(`${manifest.plugin_uuid}\u0000${manifest.publisher.signature}`)
-    .digest("hex")
-    .slice(0, 32)}`;
+export function installIdentity(manifest: Pick<PluginManifest, "plugin_uuid">): string {
+  return manifest.plugin_uuid;
 }
 
-export function definitionKey(manifest: PluginManifest | PluginInstanceRecord): string {
-  const [id, signature] = "publisher" in manifest
-    ? [manifest.plugin_uuid, manifest.publisher.signature]
-    : [manifest.plugin_id, manifest.publisher_signature];
-  return `${id}\u0000${manifest.version}\u0000${signature}`;
+/** What an installation runs: its package's digest, or its Manifest's when there is no package (decision 70: content, not a version). */
+export const installedContent = (record: Pick<PluginInstanceRecord, "package_digest" | "manifest_digest">): string => record.package_digest ?? record.manifest_digest;
+
+/** Runtime implementations are selected by their approved contents while a replacement is in progress. */
+export function definitionKey(value: PluginDefinition | PluginInstanceRecord): string {
+  return "manifest" in value
+    ? JSON.stringify([value.manifest.plugin_uuid, value.package_digest ?? pluginManifestDigest(value.manifest)])
+    : JSON.stringify([value.plugin_id, value.package_digest ?? value.manifest_digest]);
 }
 
 export function normalizeErrorCode(value: string): string {
@@ -106,6 +103,6 @@ export function requireInstall(repository: Pick<PluginRuntimeRepository, "get">,
 
 export function requireDefinition(definitions: ReadonlyMap<string, PluginDefinition>, record: PluginInstanceRecord): PluginDefinition {
   const definition = definitions.get(definitionKey(record));
-  if (!definition) throw pluginErrors.definition_missing("找不到当前安装版本与签名绑定的 Plugin 代码");
+  if (!definition) throw pluginErrors.definition_missing("找不到与当前安装内容匹配的插件代码");
   return definition;
 }

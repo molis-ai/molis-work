@@ -46,7 +46,7 @@ test("Goals MCP action tools use client grants and the shared Host, and record t
   let pending: Promise<Awaited<ReturnType<typeof sdk.callTool>>> | undefined;
   try {
     const withHostCatalog = host.configurePersonalPlanning(home, withCatalog);
-    await withHostCatalog({ homeDirectory: home }, c => c.bindRuntimeContext({ context, project_id: project.project_id, actor_id: "user", user_confirmed: true }));
+    await withHostCatalog({ homeDirectory: home }, c => c.bindRuntimeContext({ context, project_id: project.project_id, actor_id: "user" }));
     // The history MCP must replay is written through the action client. The typed door is the local person.
     const input = { goal_id: "HISTORICAL-GOAL", title: "迁移前目标", outcome: "保留回执", idempotency_key: "historical-create" };
     const sessionCaller = { actor_id: clientId, audit_actor_id: auditActor, actor_kind: "runtime" as const, runtime_session_id: session,
@@ -144,9 +144,7 @@ test("Goals MCP action tools use client grants and the shared Host, and record t
     gate = new Promise<void>(resolve => { release = resolve; });
     pending = sdk.callTool({ name: aliases.note, arguments: { ...newInput, idempotency_key: "revoked-in-flight" } });
     await Promise.race([started, pending.then(() => { throw new Error("Expected an asynchronous policy checkpoint"); })]);
-    await revokeMcpAction(served.web, { clientId, projectId: project.project_id, action: {
-      ...noteGrant, expected: { expected_generation: noteGrant.generation },
-    } });
+    await revokeMcpAction(served.web, { clientId, projectId: project.project_id, action: noteGrant });
     release!(); assert.equal((await pending).isError, true); pending = undefined; gate = undefined;
     const afterRevoke = await names();
     assert.equal(afterRevoke.includes(aliases.note), false); assert.equal(afterRevoke.includes(molisWorkActionToolName(goalsActions.note)), false);

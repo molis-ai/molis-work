@@ -1,21 +1,21 @@
 import { sectionsPlatformPrelude } from './plugin-sync-sections.js';
-import { pluginSyncDatabaseDeclaration, pluginSyncBusinessRecord, pluginSyncLibraryManifest, pluginSyncNamespace, preparePluginSyncUpgrade } from './plugin-sync-database.js';
+import { pluginSyncDatabaseDeclaration, pluginSyncBusinessRecord, pluginSyncLibraryManifest, pluginSyncNamespace } from './plugin-sync-database.js';
 import { listProjectRoots } from "@molis-ai/molis-work-module-projects";
 import { PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
-  openPluginProjectDatabase, upgradePluginHomeLibrary, upgradePluginProjectTables,
+  openPluginProjectDatabase,
   type PluginProjectDatabaseRecord, type PluginRuntimeDatabase,
 } from "@molis-ai/molis-work-plugin-runtime";
 import { sqliteErrorName, type ReplicaDatabase } from "@molis-ai/molis-work-storage";
 import { hostLog } from "./host-log.js";
-import { pluginLibraryUpgradeInspector, projectPluginSchemaInspector } from "./plugin-library-inspection.js";
+import { projectPluginSchemaInspector } from "./plugin-library-inspection.js";
 export { projectPluginSchemaInspector } from "./plugin-library-inspection.js";
 
 // Plugins' own tables in a project's library (PG-020, specs/archive/plugin-project-database L1b). When the Host opens a library, every
 // built-in project plugin whose Manifest declares `databases.project` gets its tables there through the platform's one open
-// function: made and recorded the first time, checked against the ledger after. A refusal (another publisher, another version, a
+// function: made and recorded the first time, checked against the ledger after. A refusal (a name conflict, a different schema version, a
 // changed shape) stops only that plugin: the library and the other plugins open as usual, and the plugin's own paths throw the
 // refusal before they touch its tables. Any plugin the platform starts with `services.project_database` has its tables opened
 // again when it starts (`openPluginTables`), so a plugin installed into a project gets them then.
@@ -43,12 +43,12 @@ export function projectPluginPlatformExtension(manifest: PluginManifest) {
 export function openPluginTables(db: PluginRuntimeDatabase, path: string, manifest: PluginManifest): PluginProjectDatabaseRecord {
   const declaration = manifest.databases?.project;
   if (!declaration) throw new Error(`插件 ${manifest.plugin_uuid} 的 Manifest 没有声明项目库`);
-  openPluginProjectDatabase(db, { plugin_id: manifest.plugin_uuid, publisher_signature: manifest.publisher.signature, declaration }, projectPluginSchemaInspector,
+  openPluginProjectDatabase(db, { plugin_id: manifest.plugin_uuid, declaration }, projectPluginSchemaInspector,
     { path, ...projectPluginPlatformExtension(manifest) });
   // A table without a partition column is journaled under the library's one project (batch 109-1), so an unbound journal takes that
   // project as soon as the tables are there: rows written before the plugin starts (a seeded demo, a fixture) then carry it, not a null
-  // key. Only an empty context is filled here; a journal bound elsewhere, or not yet added by its upgrade, is left to the plugin's start
-  // (`openPluginProjectLibrary`) and the upgrade (`preparePluginSyncUpgrade`), which check it.
+  // key. Only an empty context is filled here; a journal bound elsewhere is left to the plugin's start
+  // (`openPluginProjectLibrary`), which checks it.
   const roots = listProjectRoots(db as ReplicaDatabase), library = pluginSyncLibraryManifest(manifest, declaration);
   if (roots.length === 1) for (const collection of library.sync?.collections ?? []) {
     const context = `${pluginSyncNamespace(library, collection.id)}_context`;
@@ -59,27 +59,6 @@ export function openPluginTables(db: PluginRuntimeDatabase, path: string, manife
       db.prepare(`UPDATE "${context}" SET project_id = ? WHERE id = 1 AND project_id IS NULL`).run(roots[0]!.project_id);
   }
   return pluginSyncBusinessRecord(manifest, declaration);
-}
-
-/**
- * One plugin's tables in the project's library on `db`, from the version its ledger row records to its declaration's, through the same
- * platform function as every plugin's (§2.4). The upgrade process calls it on a connection of its own, which it closes; `path` names the
- * library in messages. Nothing to do when the plugin has no tables there yet or they are current.
- */
-export function upgradePluginTables(db: PluginRuntimeDatabase, path: string, manifest: PluginManifest, control?: { beforeSteps?: () => void; beforeCommit: () => void }) {
-  const declaration = manifest.databases?.project;
-  if (!declaration) throw new Error(`插件 ${manifest.plugin_uuid} 的 Manifest 没有声明项目库`);
-  return upgradePluginProjectTables(db, { plugin_id: manifest.plugin_uuid, publisher_signature: manifest.publisher.signature, declaration }, pluginLibraryUpgradeInspector,
-    { path, ...projectPluginPlatformExtension(manifest), ...control, preparePlatform: () => preparePluginSyncUpgrade(db as ReplicaDatabase, manifest, declaration) });
-}
-
-/** A plugin's own library in the Home on `db`, by the same function (§2.4): the plugin's steps, and the library's complete statements as the platform composes them. */
-export function upgradePluginLibrary(db: PluginRuntimeDatabase, path: string, manifest: PluginManifest, control?: { beforeSteps?: () => void; beforeCommit: () => void },
-  library: "home" | "partition" = "home") {
-  const declaration = manifest.databases?.[library];
-  if (!declaration) throw new Error(`插件 ${manifest.plugin_uuid} 的 Manifest 没有声明${library === "home" ? " Home 库" : "分区独立库"}`);
-  return upgradePluginHomeLibrary(db, { plugin_id: manifest.plugin_uuid, declaration, schema: pluginSyncDatabaseDeclaration(manifest, declaration).schema },
-    pluginLibraryUpgradeInspector, { path, ...control, preparePlatform: () => preparePluginSyncUpgrade(db as ReplicaDatabase, manifest, declaration) });
 }
 
 /** Open each plugin's tables in the library at `path`; what happened to each is kept with the connection. */

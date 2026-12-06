@@ -821,9 +821,7 @@ const pluginSessions = (pluginUuid: string) => (session: McpSessionOwner) =>
 /**
  * An uninstalled or reinstalled plugin's sessions close now (C-09), in every project: since batch 109 one installation is the Home's and an
  * uninstall from any project takes it off everywhere. Its own calls, the calls it relayed and the calls relayed for it close; nobody else's.
- * A session's owner names the plugin by `plugin_uuid` only, so while another installation of the same plugin (another signature,
- * `pluginHeldElsewhereExcluding`) is still installed, its sessions close too, on purpose: closing more is safe (the next call opens a new
- * session under the authority it then has) and closing less would leave a removed installation's session talking to the server.
+ * Sessions for this UUID close across the Home, including delegated calls (C-09).
  */
 export function closeInstallationMcpSessions(home: string, record: { plugin_id: string }): Promise<void> {
   return withdrawMcpSessions(home, pluginSessions(record.plugin_id), new ActionError("actions.plugin_unavailable", "插件已卸载"));

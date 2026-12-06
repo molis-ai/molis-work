@@ -9,7 +9,7 @@ import { after, type TestContext } from "node:test";
 import { armPress, ChromeHarness, locateTestChrome, PRESS_ATTEMPTS, pressLanding, pressReadLost, type CdpListener, type ChromeContext, type PressBox } from "@molis-ai/molis-work-test-kit/browser";
 import { addProjectPlugin, LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { DEMO_PROJECT_ID, MolisWorkLocalHost, projectActionAvailability, type HostCompleteText, type WebServerOptions, BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, MolisWorkLocalHost, projectActionAvailability, recordShippedEnabledConsentAtHome, type HostCompleteText, type WebServerOptions, BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
 import { catalogFixtureBoard, openFixtureBoard, seedDemoGoals } from "./demo-seed.js";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer } from "./local-web-core.js";
@@ -185,6 +185,8 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
         databasePath = project.database_path;
         projectId = project.project_id;
       }
+      // The person turned these plugins on, as the product's own entries record it (决定 70 行为即授权; batch 113 P3): their agreement to the services those plugins use only on a stored allow.
+      await recordShippedEnabledConsentAtHome(directory, projectId!, catalog.listProjectPlugins(projectId!));
     } finally { catalog.close(); }
     // A created project's database is replaced by the seed, under the project's own id.
     if ((catalogMode === "seeded" || catalogMode === "user") && projectId) {
@@ -454,7 +456,7 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
       const workspace = document.querySelector('[data-goal-node-workspace]');
       if (workspace?.getClientRects().length && workspace.dataset.expandedGoal === id) return null;
       // The link keeps the Goal's own page address (/goals/<id>, or its archive or trash page when it is shown there) and that
-      // page's own parameters (desktop=1, the hash), so its history and address read as they do when a person follows such a link.
+      // page's own parameters (the hash), so its history and address read as they do when a person follows such a link.
       // Before any page is open (about:blank) the link goes to the Host's root, which serves the default project.
       const http = location.protocol.startsWith('http');
       const own = http && location.pathname.match(/\\/goals\\/([^/]+)$/) && decodeURIComponent(location.pathname.match(/\\/goals\\/([^/]+)$/)[1]) === id;

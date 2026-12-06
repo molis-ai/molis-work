@@ -54,16 +54,14 @@ export interface RunDecision { run_id: string; decision: RunDecisionChoice }
 /** `started`: the owner took it and runs it the way it runs at its time (it does not wait for the end); `gone`: no longer there. */
 export interface RunDecided { state: "started" | "skipped" | "gone" }
 
-export const RUNS_UPCOMING_LIMIT = 20;
-export const RUNS_MISSED_LIMIT = 50;
 
 const id = { type: "string", minLength: 1 } as const;
 const token = { ...id, pattern: "^[a-zA-Z0-9_-]+$" };
 const instant = { ...id, format: "date-time" } as const;
-const runId = { ...id, maxLength: 300 } as const;
+const runId = id;
 export const RUNS_WINDOW_SCHEMA = { type: "object", properties: { now: instant, upcoming_until: instant, expired_after: { anyOf: [{ type: "null" }, instant] } },
   required: ["now", "upcoming_until", "expired_after"] } as const;
-const RUN_PROPERTIES = { run_id: runId, title: { ...id, maxLength: 300 }, due_at: instant, project_id: { type: ["string", "null"], maxLength: 120 },
+const RUN_PROPERTIES = { run_id: runId, title: id, due_at: instant, project_id: { type: ["string", "null"] },
   open: { anyOf: [{ type: "null" }, { type: "object", properties: { surface: token, id }, required: ["surface", "id"] }] },
   needs: { type: "array", maxItems: 2, uniqueItems: true, items: { enum: ["network", "model"] } } } as const;
 const RUN_REQUIRED = ["run_id", "title", "due_at", "project_id", "open", "needs"];
@@ -71,8 +69,8 @@ export const SCHEDULED_RUN_SCHEMA = { type: "object", properties: RUN_PROPERTIES
 export const MISSED_RUN_SCHEMA = { type: "object", properties: { ...RUN_PROPERTIES, missed_at: instant }, required: [...RUN_REQUIRED, "missed_at"] } as const;
 export const RUNS_OVERVIEW_SCHEMA = { type: "object", properties: {
   source: { type: "object", properties: { surface: token, title: id }, required: ["surface", "title"] },
-  upcoming: { type: "array", maxItems: RUNS_UPCOMING_LIMIT, items: SCHEDULED_RUN_SCHEMA },
-  missed: { type: "array", maxItems: RUNS_MISSED_LIMIT, items: MISSED_RUN_SCHEMA }, expired: { type: "integer", minimum: 0 } },
+  upcoming: { type: "array", items: SCHEDULED_RUN_SCHEMA },
+  missed: { type: "array", items: MISSED_RUN_SCHEMA }, expired: { type: "integer", minimum: 0 } },
   required: ["source", "upcoming", "missed", "expired"] } as const;
 export const RUN_DECISION_SCHEMA = { type: "object", properties: { run_id: runId, decision: { enum: ["run_now", "skip"] } }, required: ["run_id", "decision"] } as const;
 export const RUN_DECIDED_SCHEMA = { type: "object", properties: { state: { enum: ["started", "skipped", "gone"] } }, required: ["state"] } as const;

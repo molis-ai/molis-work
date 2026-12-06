@@ -27,7 +27,6 @@ export function normalizeRegistration<R extends FixedVersionRecord>(
   const version = positiveInteger(input.version, "version");
   const schemaVersion = positiveInteger(input.schema_version, "schema_version");
   const pluginId = requiredText(input.producer?.plugin_id, "producer.plugin_id");
-  const pluginVersion = requiredText(input.producer?.plugin_version, "producer.plugin_version");
   const bindingSignature = requiredText(
     input.producer?.binding_signature,
     "producer.binding_signature",
@@ -90,7 +89,6 @@ export function normalizeRegistration<R extends FixedVersionRecord>(
     artifact_type_id: artifactTypeId,
     schema_version: schemaVersion,
     producer_plugin_id: pluginId,
-    producer_plugin_version: pluginVersion,
     producer_binding_signature: bindingSignature,
     owner_actor_id: ownerActorId,
     content_kind: input.content.kind,

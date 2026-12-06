@@ -253,7 +253,7 @@ test("S-home-page-authority SPC-11 C-09 person previews through the registered a
 });
 
 test("SPC-10 ONB-25 ONB-26 ONB-27 WBR-26: home page lifecycle — draft save, blueprint content adoption, diff, adopt, idempotency, restore, basic switch, design check, retention & project cleanup", { timeout: 120_000 }, async t => {
-  const f = await serveHomeRuntime(t);
+  const f = await serveHomeRuntime(t, { evaluation: true });
   const project = await f.project("Generated Home Lifecycle");
   const other = await f.project("Other Project");
   const post = (projectId: string, path: string, body: unknown, headers: Record<string, string> = {}) =>

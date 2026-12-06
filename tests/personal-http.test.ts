@@ -136,7 +136,7 @@ test('ASR-02/10 PCSYNC-02/04/05/06 Host keeps manual runs separate and preserves
   const previous=names.map(name=>process.env[name]);process.env.MOLIS_WORK_ACCOUNT_CONFIG='';process.env.MOLIS_WORK_SYNC_LOCAL='1';
   let spaceId='',historyKey='';const original=fetch;
   const historyCollection=pagesManifest.sync!.collections.find(row=>row.id==='documents')!;
-  const historySelection={plugin_id:pagesManifest.plugin_uuid,publisher_id:pagesManifest.publisher.publisher_id,publisher_signature:pagesManifest.publisher.signature,collection_id:historyCollection.id,schema_version:historyCollection.schema_version};let syncSelections:typeof historySelection[]=[];const historyWrites:unknown[]=[];
+  const historySelection={plugin_id:pagesManifest.plugin_uuid,collection_id:historyCollection.id,schema_version:historyCollection.schema_version};let syncSelections:typeof historySelection[]=[];const historyWrites:unknown[]=[];
   t.mock.method(globalThis,'fetch',(async(input,init)=>{
     if(new URL(String(input)).origin!=='http://127.0.0.1:8788')return original(input,init);
     syncRequests++;const url=new URL(String(input));
@@ -202,7 +202,7 @@ test('ASR-02/10 PCSYNC-02/04/05/06 Host keeps manual runs separate and preserves
     assert.equal(syncRequests,1,'history reads cannot bypass selection or create a remote request');
     syncSelections=[historySelection];await request('/api/sync/run','POST');
     const selectedStatus=await(await request('/api/sync')).json();assert.equal(selectedStatus.error,null,JSON.stringify(selectedStatus));
-    const ns=JSON.stringify([historySelection.plugin_id,historySelection.publisher_id,historySelection.publisher_signature,historySelection.collection_id,historySelection.schema_version]),query='?'+new URLSearchParams({namespace:ns,key:historyKey,revision:'2'});
+    const ns=JSON.stringify([historySelection.plugin_id,historySelection.collection_id,historySelection.schema_version]),query='?'+new URLSearchParams({namespace:ns,key:historyKey,revision:'2'});
     const listed=await(await request('/api/sync/history/keys?'+new URLSearchParams({namespace:ns}))).json();assert.equal(listed.items[0].key,historyKey);
     assert.equal((await(await request('/api/sync/history'+query)).json()).items[0].revision,2);
     const inspected=await(await request('/api/sync/history/version'+query)).json();assert.equal(inspected.value,null);assert.equal(inspected.currentRevision,1);
@@ -317,7 +317,6 @@ test("S-account-refresh an account event stream without a page session does not 
 test('account scripts parse and return destinations reject external and auth routes',()=>{
   assert.doesNotThrow(()=>new Function(PERSONAL_ACCOUNT_CLIENT_SCRIPT));
   assert.equal(personalReturnPath('/projects/demo?view=work#task'),'/projects/demo?view=work#task');
-  assert.equal(personalReturnPath('/projects/demo',true),'/projects/demo?desktop=1');
   for(const input of ['https://evil.test','//evil.test','/\\evil.test','/account/callback','/api/personal/logout','/projects/../account','/projects/x\n'])assert.equal(personalReturnPath(input),'/');
 });
 
@@ -606,7 +605,7 @@ test('PCSYNC-OPT-06 internal forwarded writes and /api/sync/copy/execute immedia
     const settledBeforeMcp = await (await req('/api/sync?view=indicator')).json();
     assert.equal(settledBeforeMcp.progress.pending, 0);
 
-    // 2) Internal forwarded write (MCP_CONTEXT_PATH) to personal space must also trigger notifySyncChange.
+    // 2) Internal forwarded write (the gateway's context.* operations) to personal space must also trigger notifySyncChange.
     mcpServer = new MolisWorkServer('runtime', null, {
       homeDirectory: home,
       webBaseUrl: origin,
@@ -619,7 +618,6 @@ test('PCSYNC-OPT-06 internal forwarded writes and /api/sync/copy/execute immedia
     }, undefined, origin);
     const created = await mcpServer.callTool('molis_work_v1_context_create_and_bind', {
       display_name: 'MCP转发触发同步项目',
-      user_confirmed: true,
       idempotency_key: 'mcp-notify-create',
     });
     assert.equal((JSON.parse(created) as { status: string }).status, 'bound');
@@ -632,7 +630,7 @@ test('PCSYNC-OPT-06 internal forwarded writes and /api/sync/copy/execute immedia
     now += 5 * hours; assert.equal((await (await req('/api/personal/status')).json()).identity?.userId, 'alice', "the page's own request renews it");
     for (let step = 0; step < 7; step++) {
       now += hours;
-      assert.equal((JSON.parse(await mcpServer.callTool('molis_work_v1_context_create_and_bind', { display_name: 'MCP转发触发同步项目', user_confirmed: true, idempotency_key: 'mcp-notify-create' })) as { status: string }).status, 'bound');
+      assert.equal((JSON.parse(await mcpServer.callTool('molis_work_v1_context_create_and_bind', { display_name: 'MCP转发触发同步项目', idempotency_key: 'mcp-notify-create' })) as { status: string }).status, 'bound');
     }
     now += hours + 60_000;
     assert.equal((await (await req('/api/personal/status')).json()).identity ?? null, null, "8 idle hours after the page's last request, however many sync checks ran");

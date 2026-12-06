@@ -5,7 +5,7 @@ import { isMemoryDisabledReason, type MemoryWriteRequest } from "@molis-ai/molis
 import { memoryServiceHome, observeMemoryBackend, scriptedMemoryExtraction, originalMemorySources } from "./fixtures/memory-service-home.js";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { queueMemoryUpkeep, readerOutcome, runMemoryUpkeepTask } from "../apps/local-host/dist/memory/memory-upkeep.js";
+import { queueMemoryUpkeep, readerOutcome, runMemoryUpkeepTask, tidyPairs } from "../apps/local-host/dist/memory/memory-upkeep.js";
 
 async function memoryHome(t: Parameters<typeof memoryServiceHome>[0], clock: { now: Date }) {
   const extraction = scriptedMemoryExtraction();
@@ -30,6 +30,26 @@ const person = (project: string | null = "project-a"): MemoryCaller => ({ actor_
 const assistant = (work = "work-1"): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "assistant", work: { work_id: work, title: work } });
 /** The Assistant's way of keeping something: the Host hands the gate the messages the person typed (the third argument), and `said` points at one of them. These tests state that message in `said`. */
 const keep = (memory: MemoryService, caller: MemoryCaller, request: MemoryWriteRequest) => memory.write(caller, request, { originals: request.said ? [request.said] : [] });
+
+test("SLIM-20-L1q upkeep considers all scoped memories and preserves the full model conflict reasons", async t => {
+  const clock = { now: new Date("2026-09-30T08:00:00.000Z") };
+  const env = await memoryHome(t, clock), memory = await env.open();
+  const expected = new Map<string, string>();
+  for (let index = 0; index < 61; index++) {
+    const text = `reference ${index}: ${String.fromCodePoint(0x4e00 + index).repeat(205)}`;
+    const { memory: saved } = await memory.write(person(), { scope: "personal", text });
+    expected.set(saved!.memory_id, text);
+  }
+  const ids = [...expected.keys()];
+  const why = "范围不同".repeat(75);
+  const found = ids.slice(1, 22).map((b, index) => ({ a: ids[0]!, b, why: `${why}${index}` }));
+  await memory.upkeep(person(), { projects: [], tidy: async entries => {
+    assert.deepEqual(new Map(entries.map(entry => [entry.memory_id, entry.text])), expected);
+    return { duplicates: [], conflicts: found };
+  } });
+  const persisted = (await memory.pairs(person(), { scope: "personal" })).filter(pair => pair.kind === "conflict");
+  assert.deepEqual(persisted.map(pair => pair.why).sort(), found.map(pair => pair.why).sort());
+});
 
 test("clearing a scope previews first; anything written after the preview makes the confirmation fail and nothing goes", { timeout: 60_000 }, async t => {
   const clock = { now: new Date("2026-09-30T08:00:00.000Z") };
@@ -925,4 +945,13 @@ test("an upkeep that fails still queues the next one, and a failed catch-up fall
   await assert.rejects(runMemoryUpkeepTask(async () => { throw new Error("upkeep failed"); }, async () => { throw new Error("queue closed"); },
     error => warned.push(error)), /upkeep failed/);
   assert.deepEqual(warned.map(error => (error as Error).message), ["queue closed"]);
+});
+
+test("113-6 ③ B8 the tidy answer keeps what came: one malformed pair is left out alone, and an answer that did not decode keeps its complete pairs (decision 70)", () => {
+  assert.deepEqual(tidyPairs({ value: "{}", structured: { duplicates: [["a", "b"], ["c"], ["d", "e", "f"]], conflicts: [{ a: "x", b: "y", why: "相反" }, { a: "x" }, { a: "p", b: "q" }] } }),
+    { duplicates: [["a", "b"]], conflicts: [{ a: "x", b: "y", why: "相反" }, { a: "p", b: "q", why: "" }] });
+  const raw = JSON.stringify({ duplicates: [["a", "b"], ["c", "d"]], conflicts: [{ a: "x", b: "y", why: "一个说表格一个说要点" }, { a: "p", b: "q", why: "被截断的理由" }] });
+  assert.deepEqual(tidyPairs({ value: "整理结果：\n```json\n" + raw.slice(0, raw.indexOf("被截断")) }),
+    { duplicates: [["a", "b"], ["c", "d"]], conflicts: [{ a: "x", b: "y", why: "一个说表格一个说要点" }] }, "a cut-off answer keeps every complete pair");
+  assert.equal(tidyPairs({ value: "没有发现重复或冲突" }), null, "an answer with neither list tidies nothing and is asked again next time");
 });

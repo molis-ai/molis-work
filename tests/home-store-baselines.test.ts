@@ -14,9 +14,8 @@ const libraries = homeStores().stores.flatMap(store => store.library ? [[store.p
 const pluginRuntimeBaseline = () => homeStores().stores.find(store => store.path === "plugin-runtime")!.library!.baseline;
 
 for (const [name, baseline] of libraries) {
-  test(`N41-PERSONAL-01 the ${name} store stays at v1 with zero upgrade steps, initializes cleanly and reopens intact`, () => {
+  test(`N41-PERSONAL-01 the ${name} store stays at v1, initializes cleanly and reopens intact`, () => {
     assert.equal(baseline.version, 1, `${name}: pre-release Home store baseline stays at version 1`);
-    assert.deepEqual(baseline.upgrades ?? [], [], `${name}: pre-release Home store baseline declares no upgrade steps`);
     const root = mkdtempSync(join(tmpdir(), `home-baseline-${name.replace(/[^a-z0-9_-]/giu, "_")}-`));
     const file = join(root, "store.db");
     try {
@@ -79,7 +78,7 @@ test("RAC-2645 a Runtime consent shape that still carries the removed project co
     assert.ok(old.includes("approved_capability_ids") && !current.includes("approved_capability_ids"));
     const db = new DatabaseSync(file);
     db.exec(old + " PRAGMA user_version=1;");
-    db.prepare("INSERT INTO plugin_consents VALUES (?,?,?,?,?,?,?,?,?,?)").run("kept", "3dcde547-2dcc-4d12-89a1-2c67adfad5b9", "publisher", "default_wiring", "default_wiring", "old", "then", "user", null, null);
+    db.prepare("INSERT INTO plugin_consents VALUES (?,?,?,?,?,?,?,?,?)").run("kept", "3dcde547-2dcc-4d12-89a1-2c67adfad5b9", "default_wiring", "default_wiring", "old", "then", "user", null, null);
     db.close();
     const bytes = readFileSync(file), files = readdirSync(directory);
     assert.throws(() => new HomeConsentLedger(home).revoke("kept", "now"), /结构与当前基线不一致/u);
@@ -149,7 +148,7 @@ test("RAR-02 held RO plugin-runtime reads reuse their handle, see live writes, a
   const catalog = await MolisWorkProjectCatalog.open({ homeDirectory: home });
   t.after(() => { catalog.close(); releaseHeldHomeSqlite(home); rmSync(root, { recursive: true, force: true }); });
   const ledger = new HomeConsentLedger(home);
-  const observed = () => readHomePluginInstallations(home, () => ({ publisher: { signature: "sig-1" } }) as never).map(item => item.install_id);
+  const observed = () => readHomePluginInstallations(home, () => ({ plugin_uuid: "plugin-1" }) as never).map(item => item.install_id);
   assert.deepEqual(observed(), [], "missing plugin-runtime store stays absent");
   // Initialize bound store through the writable ledger.
   assert.deepEqual(ledger.consents("missing"), []);
@@ -158,7 +157,7 @@ test("RAR-02 held RO plugin-runtime reads reuse their handle, see live writes, a
   const { db: writer } = openHomePluginStore(home);
   try {
     writer.prepare("INSERT INTO plugin_runtime_installs (install_id, record_json) VALUES (?, ?)").run("install-1", JSON.stringify({
-      install_id: "install-1", plugin_id: "plugin-1", publisher_signature: "sig-1", version: "1.0.0", manifest_digest: "digest", state: "active",
+      install_id: "install-1", plugin_id: "plugin-1", version: "1.0.0", manifest_digest: "digest", execution: "host", state: "active",
     }));
   } finally { writer.close(); }
   assert.deepEqual(observed(), ["install-1"]);
@@ -183,7 +182,7 @@ test("RAR-02 held RO plugin-runtime reads reuse their handle, see live writes, a
   };
   checkTamper(() => { const db = new DatabaseSync(file); try { db.exec("CREATE TABLE unexpected (kept TEXT);"); } finally { db.close(); } }, { code: "actions.execution_failed", message: /结构与当前基线不一致/u });
   checkTamper(() => { const db = new DatabaseSync(file); try { db.exec("DROP TABLE plugin_private_values;"); } finally { db.close(); } }, { code: "actions.execution_failed", message: /结构与当前基线不一致/u });
-  checkTamper(() => { const db = new DatabaseSync(file); try { db.exec("PRAGMA user_version=99;"); } finally { db.close(); } }, { code: "storage.store_too_new", message: /结构版本是 99/u });
+  checkTamper(() => { const db = new DatabaseSync(file); try { db.exec("PRAGMA user_version=99;"); } finally { db.close(); } }, { code: "storage.schema_version_mismatch", message: /结构版本是 99/u });
   checkTamper(() => {
     const other = ensureStorageSpace(join(root, "other-owner"));
     const db = new DatabaseSync(file);
@@ -207,7 +206,7 @@ test("the Characters store refuses tables without a version and a newer version,
     finally { db.close(); }
   };
   const mismatch = (error: unknown) => (error as { code?: string }).code === "storage.schema_version_mismatch";
-  const tooNew = (error: unknown) => (error as { code?: string }).code === "storage.store_too_new";
+  const tooNew = (error: unknown) => (error as { code?: string }).code === "storage.schema_version_mismatch";
   const unversioned = store("unversioned", "CREATE TABLE character_records (id TEXT PRIMARY KEY, body TEXT); INSERT INTO character_records VALUES ('old', '旧草稿');");
   assert.throws(() => openCharacters(unversioned, "actor"), mismatch);
   assert.deepEqual(state(unversioned), { version: 0, rows: 1 }, "the unversioned store keeps its row and is not stamped");

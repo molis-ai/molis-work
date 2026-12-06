@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, readFile, readdir, readlink, rm, symlink, writeFile } f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { changeMcpClientCredential, createMcpClientProof, hasMcpClientCredential, mcpClientCredentialPath, RuntimeIntegrationService, readRuntimeConfigBackup, runHomeUpgrade, type RuntimeIntegrationServiceOptions } from "@molis-ai/molis-work-app-local-host";
+import { changeMcpClientCredential, createMcpClientProof, hasMcpClientCredential, mcpClientCredentialPath, RuntimeIntegrationService, readRuntimeConfigBackup, type RuntimeIntegrationServiceOptions } from "@molis-ai/molis-work-app-local-host";
 
 async function fixture(t: TestContext, before = 'model = "original"\n') {
   const directory = await mkdtemp(join(tmpdir(), "molis-runtime-owner-"));
@@ -299,8 +299,6 @@ test("PEQ-14 runtime integration accepts clean v1 receipts and refuses receipts 
   await writeFile(join(receipts, "claude-code.json"), legacyText);
   await writeFile(join(receipts, "grok-build.json"), foreignText);
 
-  const report = runHomeUpgrade(f.home);
-  assert.deepEqual(report.units.filter(unit => unit.relative_path.startsWith("runtime-integrations")), []);
   const runtime = new RuntimeIntegrationService({ homeDirectory: f.home, userHomeDirectory: userHome,
     runtimeExecutables: { codex: f.launcher, "claude-code": f.launcher, "grok-build": f.launcher }, validateConnection: () => true });
   assert.equal((await runtime.prepare("codex", "remove")).runtime_id, "codex");

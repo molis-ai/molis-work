@@ -1,5 +1,5 @@
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { fencedMaterials, instructed, MODEL_DATA_MAX_CHARS, type InstructedPrompt, type InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { fencedMaterials, instructed, type InstructedPrompt, type InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { TODO_ORGANIZE_MATERIAL_CHARS, type TodoCandidate, type TodoCandidateKind, type TodoItem, type TodoMaterialFailure } from "./contract.js";
 import { isTodoDate, isTodoTime, localDate } from "./dates.js";
 import { parseTodoQuickText } from "./quick-parse.js";
@@ -23,17 +23,13 @@ export type TodoCandidateDraft = Omit<TodoCandidate, "candidate_id" | "decision"
 export interface TodoOrganizeParse {
   readonly candidates: TodoCandidateDraft[];
   readonly reference_only: { summary: string; material: number }[];
-  /** Candidates dropped because their passage could not be found in the material. */
-  readonly unverified: number;
 }
 
 /** One model call reads at most this many characters of material; longer sets are read in parts (one material longer than this has a part of its own). */
 const TODO_ORGANIZE_PART_CHARS = 40_000;
 
-/** The Host prompt limit's data position, from the contract's one number (`MODEL_DATA_MAX_CHARS`): each model call's data (its part of the
- * materials, the existing todos, the request) must stay within it; a call over it is refused before any model call, saying how much,
- * instead of letting the Host refuse it after dispatch as a model failure. */
-export const TODO_ORGANIZE_DATA_MAX_CHARS = MODEL_DATA_MAX_CHARS;
+/** Todo chooses the material budget for its own organizing batches. */
+export const TODO_ORGANIZE_DATA_MAX_CHARS = 180_000;
 
 const KINDS: readonly TodoCandidateKind[] = ["request", "commitment", "waiting", "suggestion"];
 const RELATIONS = ["same", "update", "conflict", "maybe_done"] as const;
@@ -183,14 +179,15 @@ export function organizeJson(raw: string): { candidates?: unknown; reference_onl
 const text = (value: unknown, max: number): string => typeof value === "string" ? cutCharacters(value.replace(/\s+/gu, " ").trim(), max) : "";
 
 /**
- * Keep only what the materials support: a passage that is really there, a due date only when its phrase is in the
- * passage's material, known todos only, edited fields protected. Everything else is dropped or marked uncertain.
+ * Check what the materials support: a passage that is really there, a due date only when its phrase is in the
+ * passage's material, known todos only, edited fields protected. A candidate whose passage is not found word for word
+ * is still listed, marked unverified, for the person to judge; what cannot be checked is marked uncertain.
  */
 export function parseOrganizeOutput(raw: string, materials: readonly TodoOrganizeMaterial[], existing: ReadonlyMap<string, TodoItem>, today: string = localDate()): TodoOrganizeParse {
   const parsed = organizeJson(raw);
   const candidates: TodoCandidateDraft[] = [];
-  let unverified = 0;
-  const rows = Array.isArray(parsed.candidates) ? parsed.candidates.slice(0, 80) : [];
+  // Every candidate, piece of evidence and note the model gave is kept: none is silently dropped for count (113-6 ③ C13).
+  const rows = Array.isArray(parsed.candidates) ? parsed.candidates : [];
   const refs = new Set<string>();
   for (const [position, row] of rows.entries()) {
     if (!row || typeof row !== "object") continue;
@@ -198,13 +195,16 @@ export function parseOrganizeOutput(raw: string, materials: readonly TodoOrganiz
     const kind = KINDS.includes(value.kind) ? value.kind as TodoCandidateKind : null;
     const title = text(value.title, 200);
     if (!kind || !title) continue;
-    const evidence = (Array.isArray(value.evidence) ? value.evidence : []).flatMap((entry: any) => {
+    const cited = (Array.isArray(value.evidence) ? value.evidence : []).flatMap((entry: any) => {
       const index = Number(entry?.material) - 1, excerpt = text(entry?.excerpt, 600);
       const material = materials[index];
-      return material && excerpt && passageFound(excerpt, material.text) ? [{ material: index + 1, excerpt }] : [];
-    }).slice(0, 5);
-    if (!evidence.length) { unverified += 1; continue; }
-    const uncertain = (Array.isArray(value.uncertain) ? value.uncertain : []).map((entry: unknown) => text(entry, 200)).filter(Boolean).slice(0, 6);
+      return material && excerpt ? [{ material: index + 1, excerpt, found: passageFound(excerpt, material.text) }] : [];
+    });
+    // BP todo unverified candidates: a passage not found word for word does not drop the candidate. It is listed with what
+    // the model quoted, marked unverified, and the person judges it.
+    const unverified = !cited.some((entry: { found: boolean }) => entry.found);
+    const evidence = cited.filter((entry: { found: boolean }) => unverified || entry.found).map(({ material, excerpt }: { material: number; excerpt: string }) => ({ material, excerpt }));
+    const uncertain = (Array.isArray(value.uncertain) ? value.uncertain : []).map((entry: unknown) => text(entry, 200)).filter(Boolean);
     const due = value.due && typeof value.due === "object" ? value.due : {};
     const phrase = text(due.phrase, 60) || null;
     const quoted = phrase !== null && evidence.some((entry: { material: number }) => normalizeForMatch(materials[entry.material - 1]!.text).includes(normalizeForMatch(phrase)));
@@ -282,6 +282,7 @@ export function parseOrganizeOutput(raw: string, materials: readonly TodoOrganiz
       suggested_date: suggested, topic: text(value.topic, 80) || null,
       waiting, evidence, uncertain, depends_on: (Array.isArray(value.depends_on) ? value.depends_on : []).map((entry: unknown) => text(entry, 20)).filter(Boolean),
       existing: existingLink,
+      ...(unverified ? { unverified: true } : {}),
     });
   }
   // Two candidates about the same existing todo (an update, and a “same” suggestion saying the same thing) are one
@@ -294,8 +295,10 @@ export function parseOrganizeOutput(raw: string, materials: readonly TodoOrganiz
     const kept = itemId ? keptFor.get(itemId) : undefined;
     if (!itemId || !kept) { if (itemId) keptFor.set(itemId, candidate); folded.push(candidate); continue; }
     const [stronger, weaker] = RANK[candidate.existing!.relation] > RANK[kept.existing!.relation] ? [candidate, kept] : [kept, candidate];
-    const combined: TodoCandidateDraft = { ...stronger,
-      evidence: [...stronger.evidence, ...weaker.evidence.filter(entry => !stronger.evidence.some(own => own.material === entry.material && own.excerpt === entry.excerpt))].slice(0, 5),
+    // Unverified only while neither side has a passage found in the material.
+    const { unverified: strongerUnverified, ...strongerRest } = stronger;
+    const combined: TodoCandidateDraft = { ...strongerRest, ...(strongerUnverified && weaker.unverified ? { unverified: true } : {}),
+      evidence: [...stronger.evidence, ...weaker.evidence.filter(entry => !stronger.evidence.some(own => own.material === entry.material && own.excerpt === entry.excerpt))],
       uncertain: [...new Set([...stronger.uncertain, ...weaker.uncertain])] };
     folded[folded.indexOf(kept)] = combined;
     keptFor.set(itemId, combined);
@@ -307,6 +310,6 @@ export function parseOrganizeOutput(raw: string, materials: readonly TodoOrganiz
   const reference_only = (Array.isArray(parsed.reference_only) ? parsed.reference_only : []).flatMap((entry: any) => {
     const summary = text(entry?.summary, 200), index = Number(entry?.material);
     return summary && Number.isInteger(index) && index >= 1 && index <= materials.length ? [{ summary, material: index }] : [];
-  }).slice(0, 40);
-  return { candidates: cleaned, reference_only, unverified };
+  });
+  return { candidates: cleaned, reference_only };
 }

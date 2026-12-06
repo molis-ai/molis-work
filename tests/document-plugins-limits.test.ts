@@ -73,7 +73,7 @@ test("a form submission's source comes from the call, not from the input: only a
     assert.equal(await submit(audience, "preview"), audience);
     assert.equal(await submit(audience), audience);
   }
-  const submissions = (await f.bound.invoke(formActions.results, { id: form.id })).submissions;
+  const submissions = (await f.bound.invoke(formActions.results, { id: form.id })).items;
   assert.deepEqual(submissions.map(submission => submission.source).sort(), ["agent", "agent", "agent", "fill", "mcp", "mcp", "mcp", "preview", "preview", "workflow", "workflow", "workflow"]);
   // Every source has a name in the exported table.
   const csv = formResultsCsv(form, submissions);

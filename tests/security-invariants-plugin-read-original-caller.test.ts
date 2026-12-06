@@ -3,10 +3,11 @@ import { StatementSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import type { ActionDefinition, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { PluginHostExecutor, readMcpToolPreference } from "@molis-ai/molis-work-app-local-host";
+import { PluginHostExecutor } from "@molis-ai/molis-work-app-local-host";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { openTestHome } from "./fixtures/test-home.js";
+import { clientGrants } from "./fixtures/mcp-client-grants.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 
 // BL-943 / BCC-10 (S-plugin-read-original-caller): a plugin's read of its own library asks the action's original caller, not only the
@@ -46,9 +47,9 @@ async function probeHome(t: TestContext) {
   const definition: PluginDefinition = {
     manifest: {
       plugin_uuid: "b65bc32d-15bc-49fa-9027-6f4d8f544a51", version: "1.0.0", name: "Original caller probe", kind: "app",
-      publisher: { publisher_id: "fixture", signature: "fixture-bl943" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      publisher: { publisher_id: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: grants.map(permission => ({ permission, reason: "Probe the library" })),
-      capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       actions: [origin, peer, journalRead, command, reread],
       databases: { project: { version: 1, read_permission: "bl943:read", write_permission: "bl943:write",
         schema: "CREATE TABLE bl943_notes (id INTEGER PRIMARY KEY)" } },
@@ -96,8 +97,8 @@ async function probeHome(t: TestContext) {
     await Promise.race([enter.promise, pending.then(settled => { throw new Error("the call ended before reaching the barrier", { cause: settled.error }); })]);
     parked[which] = false; // Only this call waits; later calls of the same action run straight through.
     await home.revoke(clientId, project.project_id, [target]);
-    const rows = (await readMcpToolPreference(home.home)).action_grants.filter(row => row.client_id === clientId && row.project_id === project.project_id);
-    assert.equal(rows.find(row => row.capability_id === target.capability_id)?.enabled, false);
+    const turnedOff = (await clientGrants(home.host, clientId)).find(row => row.capability === `action:${target.capability_id}`);
+    assert.equal(turnedOff?.effect, "deny");
     return { pending };
   };
   return { home, project, owner, mcp, other, invoke, revokedWhileRunning, release, reads: () => nativeReads };

@@ -21,6 +21,14 @@ export class FeedGoalLinks {
   }
 
   list(projectId: string, itemIds?: readonly string[]): Map<string, string> {
+    // Context Ledger accepts up to 200 exact keys per read.
+    if (itemIds && itemIds.length > 200) {
+      const links = new Map<string, string>();
+      for (let start = 0; start < itemIds.length; start += 200) {
+        for (const [id, goal] of this.list(projectId, itemIds.slice(start, start + 200))) links.set(id, goal);
+      }
+      return links;
+    }
     return new Map(this.ledger.list(projectId, { type: "feed.goal", ...(itemIds ? { keys: itemIds.map(id => this.key(id)) } : {}) })
       .map((edge) => [edge.source.id, edge.target.id]));
   }

@@ -29,7 +29,7 @@ export function searchSourceDeclarationProblems(key: string, action: Record<stri
   const kindsValid = Array.isArray(kinds) && kinds.length > 0 && kinds.every(entry => !!entry && typeof entry === "object"
     && typeof (entry as SearchSourceKind).kind === "string" && subjectKinds.includes((entry as SearchSourceKind).kind)
     && typeof (entry as SearchSourceKind).title === "string" && (entry as SearchSourceKind).title.trim().length > 0
-    && typeof (entry as SearchSourceKind).surface === "string" && (entry as SearchSourceKind).surface.length <= SEARCH_SURFACE_SCHEMA.maxLength && new RegExp(SEARCH_SURFACE_SCHEMA.pattern, "u").test((entry as SearchSourceKind).surface)
+    && typeof (entry as SearchSourceKind).surface === "string" && new RegExp(SEARCH_SURFACE_SCHEMA.pattern, "u").test((entry as SearchSourceKind).surface)
     && ((entry as SearchSourceKind).glyph === undefined || (PLUGIN_ICON_NAMES as readonly string[]).includes((entry as SearchSourceKind).glyph!)))
     && new Set(kinds.map(entry => (entry as SearchSourceKind).kind)).size === kinds.length && kinds.length === subjectKinds.length;
   const schemas = entries ? [SEARCH_ENTRIES_INPUT_SCHEMA, SEARCH_ENTRIES_OUTPUT_SCHEMA] : null;

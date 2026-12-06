@@ -1,7 +1,7 @@
-import { defineSubjectContextAction, subjectContext, type ActionAvailability, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionHandler, defineSubjectContextAction, type ActionAvailability, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { COMPOSER_PICK_INPUT_SCHEMA, COMPOSER_PICK_INPUT_TYPE, COMPOSER_PICK_OUTPUT_SCHEMA, COMPOSER_PICK_OUTPUT_TYPE, type ComposerMaterial, type ComposerPickInput, type ComposerPickOutput } from "@molis-ai/molis-work-contracts/platform/composer";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
+import { subjectContextPage, bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
 import { testPluginUuid } from "./plugin-uuids.js";
 
 /**
@@ -14,10 +14,10 @@ import { testPluginUuid } from "./plugin-uuids.js";
  *   `mountScript` is the page's browser code, run in the Workbench document the way a plugin's client pack runs.
  */
 
-const manifest = (id: string, name: string, actions: ActionDefinition[], routes: PluginManifest["routes"] = [], consumes: string[] = []): PluginManifest => ({
+const manifest = (id: string, name: string, actions: ActionDefinition[], routes: PluginManifest["routes"] = []): PluginManifest => ({
   plugin_uuid: id, version: "1.0.0", name, kind: "app",
-  publisher: { publisher_id: "example", signature: `composer-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-  permissions: [], capabilities: { provides: [], consumes }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions, ...(routes?.length ? { routes } : {}),
+  publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions, ...(routes?.length ? { routes } : {}),
 });
 
 export const NOTE_KIND = "composernotes.note";
@@ -47,12 +47,12 @@ export function composerSourcePlugin(prefix = "composernotes", words?: { name_te
         return picked ?? { items: notes.filter((note) => note.title.includes(query)).slice(0, limit)
           .map((note) => ({ ref: { subject: { kind: NOTE_KIND, id: note.id }, pin: { mode: "current" as const, read_revision: "r1" } }, title: note.title, hint: "测试笔记" })) };
       } },
-      { ...reader, availability, handle: (_caller, input) => {
-        const { subject_id } = input as { subject_id: string };
+      bindActionHandler(reader, (input, caller) => {
+        const { subject_id } = input;
         const note = notes.find((one) => one.id === subject_id);
         if (!note || !readable) throw Object.assign(new Error("这条笔记已经不在了"), { code: "composernotes.not_found" });
-        return subjectContext({ subject: { kind: NOTE_KIND, id: note.id }, title: note.title, revision: "r1", content: note.title });
-      } },
+        return subjectContextPage({ subject: { kind: NOTE_KIND, id: note.id }, title: note.title, revision: "r1", content: note.title }, input, caller);
+      }, { availability }),
     ] };
   } };
   let release = () => {};
@@ -73,7 +73,7 @@ export function composerMountPlugin(reader: ActionDefinition) {
       input_schema: { type: "object", additionalProperties: true, required: ["text", "materials", "controls", "request_id"], properties: {
         text: { type: "string" }, materials: { type: "array" }, controls: { type: "object" }, request_id: { type: "string" }, delivery: { type: "string" } } } },
   };
-  const definition: PluginDefinition = { manifest: manifest(id, "composermount", [submit], [{ route_id: "submit", method: "POST", path: "/submit" }], [reader.capability_id]),
+  const definition: PluginDefinition = { manifest: manifest(id, "composermount", [submit], [{ route_id: "submit", method: "POST", path: "/submit" }]),
     async start(context) {
       return { kind: "app", actions: [{ ...submit, async handle(caller, input) {
         const submission = input as MountSubmission;

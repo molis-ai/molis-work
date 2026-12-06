@@ -14,7 +14,7 @@ import { AdoptionStore } from "@molis-ai/molis-work-service-blueprints";
 import { clearExternalSessionsProjectFile, sessionsProjectData } from "@molis-ai/molis-work-service-sessions";
 import { randomUUID } from "node:crypto";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MEMORY_LEDGER_STORE, TEXT_SEARCH_STORE, clearKnowledgeProject, forgetHomeProject, hasStorageBusinessFiles, homeSqlitePath, openMemoryLedger, pluginLibraryFile, type HomeBlock, type HomeProjectForgetting, type HomeTables } from "@molis-ai/molis-work-storage";
+import { MEMORY_LEDGER_STORE, TEXT_SEARCH_STORE, forgetHomeProject, hasStorageBusinessFiles, homeSqlitePath, openMemoryLedger, pluginLibraryFile, type HomeBlock, type HomeProjectForgetting, type HomeTables } from "@molis-ai/molis-work-storage";
 import { HOME_DATABASE_TABLES } from "./home-stores.js";
 import { WORK_RECORDS_PRIORITY, type ProjectDeletedOwner } from "./project-deleted-hooks.js";
 import { ProjectDeletedDeferred } from "./project-deleted-deferred.js";
@@ -26,7 +26,6 @@ import { forgetProjectOriginalFiles } from "./material-original-files.js";
 import { forgetProjectAttachments } from "./material-attachments.js";
 import { forgetProjectConnectionBindings } from "./connector-plugin-requests.js";
 import { forgetOrphanedInstallationBindings } from "./plugin-installation-cleanup.js";
-import { forgetTaskGrantSubjects } from "./task-grant-subjects.js";
 
 /** The two owners whose data sits in a running service: what each says in the deletion receipt and, if it has one, in the dialog. */
 export const MEMORY_OWNER = { id: "memory", label: { key: "workbench.project-deletion.memory" } } as const;
@@ -163,18 +162,14 @@ export function homeProjectOwners(home: string): ProjectDeletedOwner[] {
     ...declaredProjectOwners(home),
     // The running Assistant closes original work permissions; another process leaves that step pending.
     { id: "assistant", label: { key: "workbench.project-deletion.assistant" }, clear: async projectId => { await purgeAssistantProject(home, projectId); } },
-    // What the owners of tables in home.db keep of the project (mainline, home pages, onboarding journeys), as each declares it.
+    // What the owners of tables in home.db keep of the project (mainline, home pages, onboarding journeys, knowledge cards), as each declares it.
     ...homeBlockProjectOwners(home, "home"),
-    // Project knowledge's cards (what the person edited on them, and what organizing used) are a plain library any process clears.
-    { id: "knowledge", label: { key: "workbench.project-deletion.knowledge" }, clear: projectId => { clearKnowledgeProject(home, projectId); } },
     // Where a project's plugins may read an imported file again: only the Host's record of the place goes, never the person's file.
     { id: "plugin-originals", label: null, clear: projectId => { forgetProjectOriginalFiles(home, projectId); } },
     // What the person brought into the project's conversations (pictures, documents): the platform's own copy of them goes with the project.
     { id: "conversation-attachments", label: null, clear: projectId => forgetProjectAttachments(home, projectId) },
     // Which account a plugin uses for each of its records in the project (`per_record` slots); the accounts are the person's and stay.
     { id: "plugin-connections", label: null, clear: projectId => { forgetProjectConnectionBindings(home, projectId); forgetOrphanedInstallationBindings(home); } },
-    // What the person let the project's background tasks read (task grant subjects of this project, in the Home's action grants).
-    { id: "task-grants", label: null, clear: async projectId => { await forgetTaskGrantSubjects(home, subject => subject.project_id === projectId, "project_deleted"); } },
     { id: "automation-recommendations", label: null, clear: projectId => { forgetAutomationPreferences(home, projectId); forgetAutomationOffers(home, projectId); } },
     { id: "blueprints", label: null, clear: projectId => new AdoptionStore(home).clearProject(projectId) },
     // The platform's records of the partition (batch 106): its due entries, its overview rows and its evidence holds; the bodies stay in the pool.

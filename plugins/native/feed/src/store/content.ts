@@ -4,7 +4,7 @@ import {defineErrorCodes} from '@molis-ai/molis-work-contracts/platform/actions'
 import type {SignalDraft} from '../contract/signals.js';
 const errors=defineErrorCodes('feed',{signal_invalid_draft:'invalid'});
 export function assertSignalDraft(draft:SignalDraft):void{
- const required=[draft.project_id,draft.source_id,draft.provider_dedupe_id,draft.kind,draft.occurred_at,draft.observed_at,draft.raw_event_id,draft.adapter.plugin_id,draft.adapter.version];
+ const required=[draft.project_id,draft.source_id,draft.provider_dedupe_id,draft.kind,draft.occurred_at,draft.observed_at,draft.raw_event_id,draft.adapter.plugin_id];
  if(required.some(value=>typeof value!=='string'||!value.trim())||!Number.isFinite(Date.parse(draft.occurred_at))||!Number.isFinite(Date.parse(draft.observed_at))||!isObject(draft.payload)||!isObject(draft.provenance))throw errors.signal_invalid_draft('Signal Draft 缺少可信身份、时间或结构化内容');
 }
 export function signalContentHash(draft:SignalDraft):string{

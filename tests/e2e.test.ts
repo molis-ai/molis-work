@@ -415,14 +415,16 @@ test("packed release completes fresh install, Web setup, Runtime dialogue, resta
         assert.equal(unresolved.context.workspace.canonical_path, await realpath(directory));
         const bound = await firstMcp.call("molis_work_v1_context_bind", {
           project_id: created.project.project_id,
-          user_confirmed: true,
         }) as { connection: { project_id: string } };
         assert.equal(bound.connection.project_id, created.project.project_id);
         assert.equal("board_id" in bound.connection, false, "a connection names the project once");
+        // The person turns the client on in the project first (batch 113 BLIND-14), then allows each action.
+        const switched = await post(origin, token, "/api/settings/mcp/actions", { client_id: "runtime:codex", project_id: created.project.project_id, client_switch: true });
+        assert.equal(switched.status, 200, await switched.clone().text());
         for (const capability_id of ["goals.create", "goals.note", "goals.list", "goals.resume.summary", "goals.state.read", "goals.events.list", "goals.events.read", "goals.events.configure", "goals.events.report", "goals.progress.record", "goals.concerns.apply", "goals.decisions.request", "goals.decisions.cite", "goals.agreement.set", "goals.closure.submit", "goals.work.resume"]) {
           const granted = await post(origin, token, "/api/settings/mcp/actions", {
             client_id: "runtime:codex", project_id: created.project.project_id, capability_id,
-            provider_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", version: 1, enabled: true, expected: { expected_absent: true },
+            provider_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", version: 1, enabled: true,
           });
           assert.equal(granted.status, 200, await granted.clone().text());
         }
@@ -520,7 +522,6 @@ test("packed release completes fresh install, Web setup, Runtime dialogue, resta
         assert.deepEqual(genericSuggested.suggested_projects.map((project: { project_id: string }) => project.project_id), [created.project.project_id]);
         const genericBound = await genericMcp.call("molis_work_v1_context_bind", {
           project_id: created.project.project_id,
-          user_confirmed: true,
         }, genericSessionA);
         assert.equal(genericBound.connection.project_id, created.project.project_id);
         const genericResolved = await genericMcp.call("molis_work_v1_context_resolve", {}, genericSessionA);

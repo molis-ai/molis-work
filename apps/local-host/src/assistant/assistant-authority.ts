@@ -1,7 +1,7 @@
 import { actionCancelledBeforeDispatch, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentActionOffer, AgentDelegation, AgentDelivery, AgentMemoryTools } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentPromptText } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
 import { isIrreversible, requireSynchronous, type ActionCallContext, type ActionReference, type ActionView, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectGuidanceView } from "@molis-ai/molis-work-contracts/modules/project-guidance";
@@ -97,7 +97,7 @@ export function assistantAuthority(localHost: Pick<MolisWorkLocalHost, "inspectA
   dispatched?: (view: ActionView) => void,
   pageContext?: () => ActionCallContext["page_context"], locale?: WebLocale,
   /** The Skills the person named for this round (its materials): the round's frozen list, so a `manual` one can be read. */
-  roundSkills: readonly SkillRef[] = [],
+  roundSkills: readonly SkillSelection[] = [],
   /** A delegated work's report of what it delivers against the requirements it was handed (absent when it was handed none). */
   delivery?: AgentDelivery,
   /** False when the person asked for this round without automatic Skills (「这次不用技能」): only the named ones can be read. */
@@ -106,11 +106,14 @@ export function assistantAuthority(localHost: Pick<MolisWorkLocalHost, "inspectA
   // This round's number: the request that sent the message when there is one, else a new one. The tools run later, in the Runtime's loop,
   // outside any scope, so the number goes into every call's context.
   const callId = currentCallId() ?? newCallId();
+  // The text budget of the Skills the round picks for itself, from its model's window once the Runtime froze it (D-15; `budgetSkills`).
+  let autoChars: number | undefined;
   const base = (sessionId = work.session_id ?? undefined, signal?: AbortSignal): ActionCallContext => ({ ...assistantActionContext(work, { call_id: callId, locale, signal }), runtime_session_id: sessionId, page_context: pageContext?.(),
     // This round's Skill reads are the Assistant's (`skill_round`, specs/capability-pack/contract-design.md §2.3): the catalog lets
     // through the Skills `applies_to: assistant` and those the person named, and refuses the rest. Host-written, never from input.
-    // The round's number lets the catalog count Skills the round reads of its own choice (SKL-02).
-    skill_round: { consumer: "assistant", named: roundSkills, round: callId, ...(autoSkills ? {} : { auto: false as const }) } });
+    // The round's number lets the catalog add up the Skills the round reads of its own choice against their budget (SKL-02).
+    skill_round: { consumer: "assistant", named: roundSkills, round: callId, ...(autoSkills ? {} : { auto: false as const }),
+      ...(autoChars === undefined ? {} : { auto_chars: autoChars }) } });
   const accepted = <View extends Omit<ActionView, "availability">>(catalog: readonly View[], caller: ActionCallContext) => assistantActionRows(catalog, caller, disabled());
   const inspectCatalog = (caller: ActionCallContext): Promise<readonly Omit<ActionView, "availability">[]> =>
     localHost.inspectPreparedActionMetadata ? localHost.inspectPreparedActionMetadata(caller, reference) : localHost.inspectActions(caller, reference);
@@ -195,6 +198,7 @@ export function assistantAuthority(localHost: Pick<MolisWorkLocalHost, "inspectA
       const sessionId = session?.session_id ?? work.session_id ?? undefined;
       const currentContext = (signal?: AbortSignal) => context(validate, signal, sessionId);
       return {
+      budgetSkills: chars => { autoChars = chars; },
       discover: () => discover(validate, sessionId),
       discoverOne: action => discoverOne(action, validate, sessionId),
       prepareReview: async (view, input, automaticPolicy) => {

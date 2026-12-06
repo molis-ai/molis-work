@@ -34,7 +34,7 @@ function githubFixture(): PluginDefinition {
       outbound_note: "No GitHub writes", setup_links: service.setup_links?.map(({ url }) => ({ label: "GitHub setup", url })) }] } };
 }
 
-test("W3-07-6-02: an unknown Runtime plugin cannot revive the removed developer protocol through consumes", async () => {
+test("W3-07-6-02: an unknown Runtime plugin cannot revive the removed developer protocol", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-host-only-plugin-"));
   const file = join(directory, "board.db");
   seedDemoBoard(file);
@@ -51,7 +51,7 @@ test("W3-07-6-02: an unknown Runtime plugin cannot revive the removed developer 
   const base = githubFixture();
   const definition: PluginDefinition = { ...base,
     manifest: { ...base.manifest, plugin_uuid: "cafb89b9-7b5f-42e8-81ee-15821225cec7",
-      capabilities: { ...base.manifest.capabilities, consumes: [protectedEntry.capability_id] } },
+      capabilities: { ...base.manifest.capabilities } },
     async start(context) {
       const sdk = context.services!.actions!;
       const availability = sdk.availability(protectedEntry);
@@ -168,7 +168,7 @@ test("Host gives a real Plugin private storage, Artifact exchange and revocable 
   } finally { store.close(); privateDb.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
-test("compatible Host execution and crash recovery use the implementation version without upgrading the installation", async () => {
+test("a confirmed replacement keeps the installation's private data and Artifact history, and crash recovery runs the replaced content", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-compatible-host-"));
   const file = join(directory, "board.db");
   seedDemoBoard(file);
@@ -217,7 +217,9 @@ test("compatible Host execution and crash recovery use the implementation versio
     await first.stop(installed.install_id);
     const runtime = new PluginRuntime(repository, executor(), { owners: ISOLATED_OWNERS, actions: pluginActions(store, DEMO_PROJECT_ID) });
     const next = make("2.0.0");
-    runtime.install({ definition: next, deployment: "local", grants: installed.grants });
+    // Decision 70: other content is a replacement the person confirms (`upgrade`), on the same installation; install refuses it.
+    assert.throws(() => runtime.install({ definition: next, deployment: "local", grants: installed.grants }), { code: "plugin.upgrade_required" });
+    await runtime.upgrade({ install_id: installed.install_id, definition: next });
     await runtime.start(installed.install_id);
     assert.equal(contexts.at(-1)!.services!.storage!.get("visits"), "2");
     assert.deepEqual(contexts.at(-1)!.services!.artifacts.read({ artifact_id: "compatible-note", version: 1 })!.payload, { count: 1 });
@@ -229,8 +231,8 @@ test("compatible Host execution and crash recovery use the implementation versio
     await runtime.recover(installed.install_id);
     assert.equal(contexts.at(-1)!.version, "2.0.0");
     assert.equal(contexts.at(-1)!.services!.storage!.get("visits"), "3");
-    assert.equal(runtime.get(installed.install_id).version, "1.0.0");
-    assert.equal(runtime.get(installed.install_id).manifest_digest, installed.manifest_digest);
+    assert.equal(runtime.get(installed.install_id).version, "2.0.0");
+    assert.equal(runtime.get(installed.install_id).installation_generation, installed.installation_generation, "the same installation");
     assert.deepEqual(runtime.get(installed.install_id).grants, installed.grants);
     failStart = true;
     await runtime.reportCrash(installed.install_id);
@@ -244,7 +246,7 @@ test("compatible Host execution and crash recovery use the implementation versio
     failStart = false;
     await runtime.recover(installed.install_id, { release_quarantine: true });
     assert.equal(runtime.get(installed.install_id).state, "running");
-    assert.equal(runtime.get(installed.install_id).version, "1.0.0");
+    assert.equal(runtime.get(installed.install_id).version, "2.0.0");
     assert.equal(runtime.get(installed.install_id).recovery_count, 0);
     assert.deepEqual(runtime.get(installed.install_id).grants, installed.grants);
     assert.equal(contexts.at(-1)!.services!.storage!.get("visits"), "4");
@@ -274,7 +276,7 @@ test("MEM-V0-C2 current owner invocation discovers its plugin-only command, reta
     processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event) }), ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set() {}, delete: () => false }) });
   runtime = new PluginRuntime(undefined, executor, { owners: ISOLATED_OWNERS, actions });
   const definition: PluginDefinition = { manifest: { ...base.manifest, plugin_uuid: "11e94673-d827-4382-ad93-f9ded98d0f97", kind: "app", integrations: undefined, connection_services: undefined, permissions: [],
-    actions: [ownerAction], capabilities: { provides: [], consumes: [child.capability_id] } }, async start(context) {
+    actions: [ownerAction], capabilities: { provides: [] } }, async start(context) {
     const { bindOwnerPluginAction } = await import("@molis-ai/molis-work-plugin-sdk");
     return { kind: "app", actions: [bindOwnerPluginAction(context, ownerAction, async (_input, beforeWrite) => {
       const current = await context.services!.actions!.discover();

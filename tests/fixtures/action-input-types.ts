@@ -158,7 +158,7 @@ inputSchemaFor<Started>()({ type: "object", properties: flatSchemaFields, requir
 
 /* ---------- `properties` beside a top-level oneOf or anyOf (§4.2) ---------- */
 
-// `projects.directories.set_output` is `oneOf` and `goals.tree.submit`'s `payload` is `anyOf`. The union is flattened at the definition, like any flat schema.
+// `projects.directories.set_default` is `oneOf` and `goals.tree.submit`'s `payload` is `anyOf`. The union is flattened at the definition, like any flat schema.
 const stringField = { type: "string" } as const;
 type Target = { expected_revision: number } & ({ workspace_id: string } | { workspace_path: string });
 const targetFields = { expected_revision: { type: "integer" }, workspace_id: stringField, workspace_path: stringField } as const;

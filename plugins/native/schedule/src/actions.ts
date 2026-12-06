@@ -4,7 +4,6 @@ import type { ScheduleJobRecord } from "@molis-ai/molis-work-contracts/services/
 import { parseClockTime } from "./calendar.js";
 import { scheduleErrors, scheduleFailure } from "./error.js";
 import type { ScheduleConversationTaskView, ScheduleTaskFields, ScheduleTaskRepeat, ScheduleTaskSubject } from "./tasks.js";
-import type { ScheduleTaskReads } from "./task-grants.js";
 import type { RecoverScheduleReminderInput, RescheduleScheduleReminderInput, ScheduleJobView } from "./reminder-management.js";
 import type { RecoverScheduledOperationInput, ScheduledOperationView } from "./operation-management.js";
 import { createScheduleSearchHandlers, scheduleSearchActions } from "./search.js";
@@ -20,13 +19,8 @@ const task = object({ task_id: id, title: text, instructions: text, hour: { type
   last_run_at: nullableText, last_error: nullableText, created_at: text, updated_at: text, turns: { type: "array", items: turn }, clock_label: text, next_due_at: nullableText,
   repeat: { enum: ["daily", "none"] }, run_at: nullableText, subject: { anyOf: [{ type: "null" }, object({ kind: id, id })] } });
 const subject = object({ kind: { type: "string", minLength: 1, maxLength: 100 }, id: { type: "string", minLength: 1, maxLength: 400 } });
-const readGroup = object({ provider_id: id, group_id: nullableText, status: { enum: ["granted", "needs_confirmation", "unavailable", "removed"] } },
-  ["provider_id", "group_id", "status"]);
-const reads = object({ task_id: id, categories: { type: "integer" }, granted: { type: "integer" }, needs_confirmation: { type: "integer" },
-  unavailable: { type: "integer" }, removed: { type: "integer" }, groups: { type: "array", items: readGroup } },
-["task_id", "categories", "granted", "needs_confirmation", "unavailable", "removed", "groups"]);
 const reminder = object({ text, plugin_id: id, plugin_title: text, needs_confirmation: { type: "boolean" }, skipped: { type: "boolean" },
-  installation: { anyOf: [{ type: "null" }, object({ installation_id: id, generation: id, title: text, version: text, publisher: text })] } });
+  installation: { anyOf: [{ type: "null" }, object({ installation_id: id, generation: id, title: text, publisher: text })] } });
 // Jobs belong to other plugins' wakeups; their recurrence and last result stay owned by the scheduler service.
 const job = { type: "object", properties: { job_id: id, plugin_id: id, capability_id: id, object_ref: text, title: text, next_due_at: text, enabled: { type: "boolean" },
   created_at: text, updated_at: text, reminder }, required: ["job_id", "plugin_id", "capability_id", "object_ref", "title", "next_due_at", "enabled"] };
@@ -40,7 +34,7 @@ const occurrence = object({ projectId: id, operationId: id, dueAt: text, state: 
 const operationView = object({ id, projectId: id, pluginId: id, installationId: nullableText, installationGeneration: nullableText, pluginTitle: text,
   operationId: id, operationTitle: text, input: {}, inbox: { type: "boolean" }, link: text, jobId: id, jobOwner: id, repeat: { enum: ["none", "daily", "weekly"] }, at: text,
   state: { enum: ["enabled", "paused", "needs_confirmation", "needs_review", "completed"] }, detail: nullableText,
-  job: { anyOf: [{ type: "null" }, job] }, installation: { anyOf: [{ type: "null" }, object({ installationId: id, generation: id, title: text, version: text, publisher: text,
+  job: { anyOf: [{ type: "null" }, job] }, installation: { anyOf: [{ type: "null" }, object({ installationId: id, generation: id, title: text, publisher: text,
     operations: { type: "array", items: { type: "object", properties: { id, description: text }, required: ["id"] } } })] },
   occurrences: { type: "array", items: occurrence } });
 // Blank or malformed values reach the task owner, whose validation explains what to fix.
@@ -78,16 +72,16 @@ export interface ScheduleTaskReadiness { model: boolean; workspace: boolean }
  * array holds this page's rows of its kind; `alarm_total` counts every alarm and operation, for the list's fold.
  */
 export interface ScheduleListPage {
-  jobs: ScheduleJobView[]; tasks: ScheduleConversationTaskView[]; operations: ScheduledOperationView[]; reads?: ScheduleTaskReads[];
+  jobs: ScheduleJobView[]; tasks: ScheduleConversationTaskView[]; operations: ScheduledOperationView[];
   next_cursor: string | null; alarm_total: number;
 }
 const nextCursor = { type: ["string", "null"] };
 export const scheduleActions = {
   list: define<{ subject?: ScheduleTaskSubject } & SchedulePageRequest, ScheduleListPage>("tasks.list", 1, "定时任务列表",
-    "按页读取当前项目的对话任务、其他插件登记的提醒和定时操作（先任务、再提醒、再定时操作）；已归档任务不在列表中。next_cursor 不为 null 时，把它作为 cursor 再读下一页。给了 subject 时一次列出关心这个对象的全部任务（不分页），并带每个任务能读什么（reads；读不到时不带）",
+    "按页读取当前项目的对话任务、其他插件登记的提醒和定时操作（先任务、再提醒、再定时操作）；已归档任务不在列表中。next_cursor 不为 null 时，把它作为 cursor 再读下一页。给了 subject 时一次列出关心这个对象的全部任务（不分页）",
     "query", object({ subject, ...pageFields }, []),
     object({ jobs: { type: "array", items: job }, tasks: { type: "array", items: task }, operations: { type: "array", items: operationView },
-      reads: { type: "array", items: reads }, next_cursor: nextCursor, alarm_total: { type: "integer", minimum: 0 } }, ["jobs", "tasks", "operations", "next_cursor", "alarm_total"]), read),
+      next_cursor: nextCursor, alarm_total: { type: "integer", minimum: 0 } }, ["jobs", "tasks", "operations", "next_cursor", "alarm_total"]), read),
   reminders: define<SchedulePageRequest, { reminders: ScheduleReminderItem[]; next_cursor: string | null }>("reminders.list", 1, "提醒列表",
     "按页只读取当前项目的提醒：内容、来自哪个插件、下一次时间、是否启用与是否已跳过（已跳过的可重新定时或删除）；不含定时任务与其他插件登记的定时操作。next_cursor 不为 null 时，把它作为 cursor 再读下一页", "query", object(pageFields, []),
     object({ reminders: { type: "array", items: reminderItem }, next_cursor: nextCursor }), read),
@@ -101,7 +95,10 @@ export const scheduleActions = {
     "修改任务标题、说明与时间；启用中的任务按新时间重新排期，保留原对话记录", "local_write",
     object({ task_id: id, ...fields }, ["task_id", "title", "instructions"]), object({ task }), write, taskChanged),
   archiveTask: define<{ task_id: string }, { archived: true }>("tasks.archive", 1, "归档定时任务",
-    "停止任务并移出列表，取消尚未到点的唤醒；保留原对话记录", "local_write", object({ task_id: id }), object({ archived: { const: true } }), write, { invalidates: taskChanged.invalidates }),
+    "停止任务并移出列表，取消尚未到点的唤醒；对话记录和开关状态都留着，可用 tasks.restore 恢复", "local_write", object({ task_id: id }), object({ archived: { const: true } }), write, { invalidates: taskChanged.invalidates }),
+  restoreTask: define<{ task_id: string }, { task: ScheduleConversationTaskView }>("tasks.restore", 1, "恢复已归档的定时任务",
+    "把归档的任务放回列表，回到归档前的样子：开着的按下一次时间重新排期（一次性任务的时间已在归档期间过去的，恢复为暂停），对话记录照旧；没有归档的任务原样返回", "local_write",
+    object({ task_id: id }), object({ task }), write, taskChanged),
   setTaskEnabled: define<{ task_id: string; enabled: boolean }, { task: ScheduleConversationTaskView }>("tasks.enabled", 1, "暂停或恢复定时任务",
     "暂停时不再唤醒；恢复时从现在起计算下一次运行时间", "local_write", object({ task_id: id, enabled: { type: "boolean" } }), object({ task }), write, taskChanged),
   openTask: define<{ task_id: string }, { task: ScheduleConversationTaskView }>("tasks.open", 1, "标记定时任务已读",
@@ -143,15 +140,13 @@ export interface ScheduleActionPorts {
   listTasks(subject?: ScheduleTaskSubject): readonly ScheduleConversationTaskView[];
   /** One task of this project by its id, or null when it is not here or is archived: a read of that one task, not of the list. */
   getTask(taskId: string): ScheduleConversationTaskView | null;
-  /** What each task may read beyond project files, from the platform's one list; a Host that cannot say leaves it out. */
-  taskReads?(): Promise<ScheduleTaskReads[]>;
   /** Whether the Host can run a due task right now; a Host that cannot say leaves it out. */
   readiness?(): ScheduleTaskReadiness | Promise<ScheduleTaskReadiness>;
   createTask(input: ScheduleTaskFields): ScheduleConversationTaskView;
   updateTask(taskId: string, input: ScheduleTaskFields): ScheduleConversationTaskView;
   archiveTask(taskId: string): void;
-  /** After an archive has committed: the task's read grants go with it (the platform's; Schedule only asks it to clear them). */
-  archived?(taskId: string): Promise<void>;
+  /** Puts an archived task back as it was when archived. */
+  restoreTask(taskId: string): ScheduleConversationTaskView;
   setTaskEnabled(taskId: string, enabled: boolean): ScheduleConversationTaskView;
   openTask(taskId: string): ScheduleConversationTaskView;
 }
@@ -201,9 +196,7 @@ export function createScheduleActionHandlers(projectId: string, ports: ScheduleA
   const project = (caller: ActionCallContext) => {
     if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "请求项目与定时任务所在项目不一致");
   };
-  // `after` runs once the write has committed, outside its transaction: what it calls is another owner's, not part of this write.
-  const bind = <I, O>(definition: ActionDefinition<I, O>, handle: (input: I, caller: ActionExecutionContext) => O | Promise<O>,
-    after?: (input: I) => Promise<void>): ActionHandlerBinding => ({
+  const bind = <I, O>(definition: ActionDefinition<I, O>, handle: (input: I, caller: ActionExecutionContext) => O | Promise<O>): ActionHandlerBinding => ({
     capability_id: definition.capability_id, version: definition.version,
     // The scheduler service's refusals leave Schedule as Schedule's own declared failures.
     handle: async (caller, input) => { try {
@@ -214,9 +207,7 @@ export function createScheduleActionHandlers(projectId: string, ports: ScheduleA
         await caller.beforeEffect();
         return await handle(input as I, caller);
       };
-      const output = await run();
-      await after?.(input as I);
-      return output;
+      return await run();
     } catch (error) { throw scheduleFailure(error); } },
   });
   // A change that leaves out how the task repeats keeps it as it is, like its subject: editing a one-off task's title on Schedule's
@@ -234,16 +225,10 @@ export function createScheduleActionHandlers(projectId: string, ports: ScheduleA
     return { ...common, hour: at.getHours(), minute: at.getMinutes(), repeat: "none", run_at: at.toISOString() };
   };
   return [
-    // With a subject, the list is that object's tasks and says what each may read (a plugin showing its object's review).
-    bind(scheduleActions.list, async input => {
-      if (!input.subject) return listPage(ports, input);
-      // One object's tasks are few: they come whole, with what each may read.
-      const tasks = [...ports.listTasks(input.subject)];
-      const ids = new Set(tasks.map(item => item.task_id));
-      // The reads are the platform's; when it cannot say, the tasks still show and `reads` is left out rather than shown as none.
-      const reads = await ports.taskReads?.().then(all => all.filter(item => ids.has(item.task_id)), () => undefined);
-      return { jobs: [], tasks, operations: [], next_cursor: null, alarm_total: 0, ...(reads ? { reads } : {}) };
-    }),
+    // With a subject, the list is that object's tasks (a plugin showing its object's review); they are few, so they come whole.
+    bind(scheduleActions.list, input => input.subject
+      ? { jobs: [], tasks: [...ports.listTasks(input.subject)], operations: [], next_cursor: null, alarm_total: 0 }
+      : listPage(ports, input)),
     bind(scheduleActions.reminders, input => {
       const size = pageSize(input), after = cursorKey(input);
       const reminders = ports.listJobs().filter(job => job.reminder).sort((a, b) => compareKeys(jobKey(a), jobKey(b), JOB_ORDER))
@@ -262,8 +247,8 @@ export function createScheduleActionHandlers(projectId: string, ports: ScheduleA
       if (!current) throw scheduleErrors.task_not_found("定时任务不存在", undefined, { key: "schedule.error.task-missing" });
       return { task: ports.updateTask(input.task_id, editable(input, current)) };
     }),
-    bind(scheduleActions.archiveTask, input => { ports.archiveTask(input.task_id); return { archived: true as const }; },
-      async input => { await ports.archived?.(input.task_id); }),
+    bind(scheduleActions.archiveTask, input => { ports.archiveTask(input.task_id); return { archived: true as const }; }),
+    bind(scheduleActions.restoreTask, input => ({ task: ports.restoreTask(input.task_id) })),
     bind(scheduleActions.setTaskEnabled, input => ({ task: ports.setTaskEnabled(input.task_id, input.enabled) })),
     bind(scheduleActions.openTask, input => ({ task: ports.openTask(input.task_id) })),
     bind(scheduleActions.setJobEnabled, input => ({ job: ports.setEnabled(input.job_id, input.enabled) })),

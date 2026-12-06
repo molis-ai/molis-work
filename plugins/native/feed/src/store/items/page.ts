@@ -1,4 +1,5 @@
 import type { FeedItemPage } from "../../contract/feed-page.js";
+import { cursorPair } from "../../pagination.js";
 export type { FeedItemPage } from "../../contract/feed-page.js";
 
 export function feedPageSelection(page: FeedItemPage): { where: string; values: (string | number)[]; order: string } {
@@ -18,6 +19,13 @@ export function feedPageSelection(page: FeedItemPage): { where: string; values: 
   }
   if (page.source_label) add("COALESCE(NULLIF(source_label, ''), source_kind) = ?", page.source_label);
   if (page.search) add("instr(lower(title || ' ' || summary || ' ' || source_label), lower(?)) > 0", page.search);
-  const orders = { newest: "source_updated_at DESC, item_id", oldest: "source_updated_at, item_id", title: "title, item_id", source: "source_label, item_id", id: "item_id" };
-  return { where: clauses.length ? " WHERE " + clauses.join(" AND ") : "", values, order: orders[page.sort ?? "newest"] };
+  const sort = page.sort ?? "newest", column = feedSortColumn[sort];
+  if (page.cursor != null) {
+    const [value, id] = cursorPair(page.cursor);
+    clauses.push(`(${column} ${sort === "newest" ? "<" : ">"} ? OR (${column} = ? AND item_id > ?))`);
+    values.push(value, value, id);
+  }
+  return { where: clauses.length ? " WHERE " + clauses.join(" AND ") : "", values, order: `${column}${sort === "newest" ? " DESC" : ""}, item_id` };
 }
+
+export const feedSortColumn = { newest: "source_updated_at", oldest: "source_updated_at", title: "title", source: "source_label", id: "item_id" } as const;

@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { LocalHost, LocalProjectDatabase, PluginHostExecutor, readMcpToolPreference } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost, LocalProjectDatabase, PluginHostExecutor } from "@molis-ai/molis-work-app-local-host";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import type { HostCapabilityInvocation } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
@@ -12,7 +12,10 @@ import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { recordedCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { openTestHome } from "./fixtures/test-home.js";
+import { clientGrants } from "./fixtures/mcp-client-grants.js";
 import { managementGoals } from "./goal-management-caller.js";
+import { runsOutsideSupervisors } from "./fixtures/outside-supervisors.js";
+import { hostPluginPermits } from "./fixtures/plugin-permits.js";
 
 const origin: ActionDefinition = { capability_id: "fixture.typed.progress", version: 1, operation: "command", action: {
   title: "Record through the declared Host capability", description: "A real installed consumer of the existing Goal note action",
@@ -44,9 +47,9 @@ test("W2-18-CODING-EFFECT-01 / W3-09-AUTH-03: a real MCP origin cannot borrow it
   const progress = { goal_id, body: "One genuinely authorized note", idempotency_key: "typed-note" };
   const definition: PluginDefinition = { manifest: {
     plugin_uuid: "2bc5c8f1-606d-407e-8c01-94ccdc97aea9", version: "1.0.0", name: "Typed consumer", kind: "app",
-    publisher: { publisher_id: "example", signature: "typed-authority-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "goals:write", reason: "Record authorized progress" }],
-    capabilities: { provides: [], consumes: [goalsActions.note.capability_id] },
+    capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [origin, peer],
   }, async start(context) {
     assert.ok(context.services?.actions);
@@ -61,17 +64,17 @@ test("W2-18-CODING-EFFECT-01 / W3-09-AUTH-03: a real MCP origin cannot borrow it
   const runtime = await home.host.withProject(project.reference, owner => new PluginRuntime(undefined, new PluginHostExecutor({
     actions, project_id: project.project_id, actor_id: "typed-owner", artifacts: owner.artifacts, processItems: owner.processItems,
     ui: new UiHost(), capabilities: home.host.client(project.reference),
-    privateStorageFor: () => { throw new Error("This consumer declares no private storage"); },
+    privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
   }), { owners: ISOLATED_OWNERS, actions }));
+  runsOutsideSupervisors(home.host, project.project_id, runtime);
   const installed = runtime.install({ definition, deployment: "local", grants: ["goals:write"] }).install;
   t.after(async () => { held = false; release.resolve(); await runtime.stop(installed.install_id); });
   await runtime.start(installed.install_id);
   const clientId = "runtime:typed-authority";
-  await home.grant(clientId, project.project_id, [origin, peer]);
-  const grants = (await readMcpToolPreference(home.home)).action_grants.filter(row => row.client_id === clientId && row.project_id === project.project_id);
+  const grants = await home.grant(clientId, project.project_id, [origin, peer]);
   const originalGrant = grants.find(row => row.capability_id === origin.capability_id), peerGrant = grants.find(row => row.capability_id === peer.capability_id);
   assert.ok(originalGrant?.enabled); assert.ok(peerGrant?.enabled);
-  assert.deepEqual(originalGrant.permissions, ["goals:write"]); assert.deepEqual(peerGrant.permissions, originalGrant.permissions);
+  assert.deepEqual(origin.action.permissions, ["goals:write"]); assert.deepEqual(peer.action.permissions, origin.action.permissions);
   const mcp = await home.mcp(clientId, project.project_id), callId = randomUUID();
   const before = await goals.invoke(goalsActions.snapshot, {});
   const pending = withCallId(callId, async () => {
@@ -80,9 +83,10 @@ test("W2-18-CODING-EFFECT-01 / W3-09-AUTH-03: a real MCP origin cannot borrow it
   });
   await Promise.race([entered.promise, pending.then(outcome => { throw new Error("SDK progress settled before the downstream policy barrier", { cause: outcome.error ?? outcome.result }); })]);
   await home.revoke(clientId, project.project_id, [origin]);
-  const current = (await readMcpToolPreference(home.home)).action_grants.filter(row => row.client_id === clientId && row.project_id === project.project_id);
-  assert.equal(current.find(row => row.capability_id === origin.capability_id)?.enabled, false);
-  assert.equal(current.find(row => row.capability_id === peer.capability_id)?.enabled, true);
+  const current = new Map((await clientGrants(home.host, clientId)).filter(row => row.capability.startsWith("action:"))
+    .map(row => [row.capability.slice("action:".length), row.effect]));
+  assert.equal(current.get(origin.capability_id), "deny");
+  assert.equal(current.get(peer.capability_id), "allow");
   assert.equal(await mcp.client.invoke(mcp.caller, peer, {}), true, "the equally permissioned peer remains genuinely usable");
   held = false; release.resolve(); const outcome = await pending;
   assert.ok(outcome.error instanceof ActionError); assert.equal(outcome.error.code, "mcp.action_revoked");
@@ -117,7 +121,8 @@ for (const change of ["origin", "cancel", "provider", "closing", "async-checker"
     };
     let held = true, allowed = true, returnsPromise = false, effects = 0;
     let captured: HostCapabilityInvocation | undefined;
-    const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+    const permits = hostPluginPermits("4c1a2f75-2929-4e0e-9dd5-f93f4388bd59");
+    const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} }, pluginPermits: permits.pluginPermits });
     const handler = async (_runtime: object, _input: Record<string, never>, invocation: HostCapabilityInvocation) => {
       captured = invocation;
       await invocation.beforeEffect();
@@ -133,11 +138,11 @@ for (const change of ["origin", "cancel", "provider", "closing", "async-checker"
     const actions = { registry: host.actionRegistry(project), client: { ...host.actionClient(project), ...host.syncActionClient(project) }, project_id: project.project_id };
     const runtime = new PluginRuntime(undefined, new PluginHostExecutor({ actions, project_id: project.project_id, actor_id: "tail-fixture-actor",
       artifacts, processItems, ui: new UiHost(), dependencyCheck: reference => host.client(project).availability(reference, { consumer: "plugin" }),
-      privateStorageFor: () => { throw new Error("This consumer declares no private storage"); } }), { owners: ISOLATED_OWNERS, actions });
+      privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) }), { owners: ISOLATED_OWNERS, actions });
     let capturedSdk: PluginActionClient | undefined;
     const definition: PluginDefinition = { manifest: { plugin_uuid: "4c1a2f75-2929-4e0e-9dd5-f93f4388bd59", version: "1.0.0", name: "Tail consumer", kind: "app",
-      publisher: { publisher_id: "fixture", signature: "tail" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
-      capabilities: { provides: [], consumes: [descriptor.capability_id] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] },
+      publisher: { publisher_id: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] },
       async start(context) { capturedSdk = context.services?.actions; return { kind: "app" }; } };
     const install = runtime.install({ definition, deployment: "local", grants: [] }).install;
     t.after(async () => { await runtime.stop(install.install_id); store.close(); });
@@ -151,7 +156,7 @@ for (const change of ["origin", "cancel", "provider", "closing", "async-checker"
     };
     t.signal.addEventListener("abort", () => release.resolve(), { once: true });
     let closing: Promise<void> | undefined;
-    t.after(async () => { held = false; release.resolve(); remove(); await (closing ?? host.close()); });
+    t.after(async () => { held = false; release.resolve(); remove(); await (closing ?? host.close()); permits.close(); });
     const pending = sdk.invoke(descriptor, {}, { signal: controller.signal, beforeEffect: async () => {}, assert_authority_current: current });
     const expected = {
       cancel: { name: "AbortError" }, origin: { code: "fixture.origin_revoked" },

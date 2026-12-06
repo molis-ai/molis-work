@@ -6,25 +6,39 @@ import { watchSelfRefresh } from "./fixtures/home-runtime.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { definePlugin, type PluginDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { molisWorkHostProjectReference, scheduleServiceFor } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, molisWorkHostProjectReference, scheduleServiceFor } from "@molis-ai/molis-work-app-local-host";
 import { FEED_ACTION_PERMISSIONS, feedCaptureScene, feedContentActions, feedRuleActions, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
 import { functionAuthoringActions } from "@molis-ai/molis-work-module-judgment-rules";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { enablePersonalPlugin, openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
-import { partitionInstallation } from "./fixtures/home-runtime.js";
-import { setInstallGrant } from "./fixtures/runtime-grants.js";
-import { installRecordsOf, projectPluginRuntime } from "./fixtures/plugin-installations.js";
+import { projectPluginRuntime } from "./fixtures/plugin-installations.js";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+
+/**
+ * Feed in the person's own space, where their judgment rules live: a plugin working in another space does not reach the rules' actions
+ * (统筹 12-05 ruling 2; batch 113 P3), so rule authoring is tried here (coordinator 12-05: the scene moves, the assertions do not).
+ */
+async function personalFeed(t: TestContext, b: NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>) {
+  await enablePersonalPlugin(b.web, "feed");
+  const space = await b.localHost!.ensureWebCatalog(b.homeDirectory, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: b.homeDirectory }, catalog => catalog.getProject(PERSONAL_SPACE_PROJECT_ID));
+  const store = new LocalProjectDatabase(space.database_path);
+  t.after(() => store.close());
+  return { store, projectId: PERSONAL_SPACE_PROJECT_ID, databasePath: space.database_path };
+}
 
 test("RAC-2518 a late authoring create cannot revive an old source, and an explicit retry recovers that exact draft after hide/reopen", { timeout: 90000 }, async t => {
   const provider: TypeSafeProvider = { async evaluate(_key, record) { return { primitive: record.primitive, choice: null, noul: .8, score: null, legend: null, probabilities: {}, confidence: null, model: "fixture-judgment" }; } };
   const b = await openGoalBrowser(t, true, undefined, null, { env: { TYPESAFE_API_KEY: "test-only-not-a-real-key" }, provider }); if (!b) return;
-  const { store, localHost, projectId, homeDirectory, command, sessionId } = b; assert.ok(localHost); assert.ok(projectId);
-  await addProjectPlugin(b.web, projectId, "feed");
+  const { localHost, homeDirectory, command, sessionId } = b; assert.ok(localHost);
+  const { store, projectId } = await personalFeed(t, b);
   const sourceService = createLocalFeedSourceService(store.db, projectId), feed = createLocalFeedApplication(store.db);
   const a = sourceService.register({ kind: "web_query", query: "late-authoring-A", name: "Late authoring A" }).source;
   const other = sourceService.register({ kind: "web_query", query: "late-authoring-B", name: "Late authoring B" }).source;
@@ -32,7 +46,7 @@ test("RAC-2518 a late authoring create cannot revive an old source, and an expli
   await pluginFrameInitScript(t, b, `window.t403Calls=[];window.t403Reads={total:0,pending:0};window.t403HoldCreate=true;window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='feed'?host=>{${observePageRefresh}window.t403Host=host;const invoke=host.invokeAction;host.invokeAction=async(reference,input)=>{t403Calls.push(reference.capability_id);const result=await invoke(reference,input);if(t403HoldCreate&&reference.capability_id==='functions.authoring.create'){window.t403CreateEntered=true;await new Promise(resolve=>window.t403CreateRelease=resolve);window.t403CreateReturned=true;}return result;};const read=host.view.readDocument;host.view.readDocument=async(...args)=>{t403Reads.total++;t403Reads.pending++;try{return await read(...args)}finally{t403Reads.pending--}};return value(host)}:value;return true}});`);
   const child = await pluginFrameBrowser(t, b, "feed");
   await b.navigate(() => command("Page.navigate", { url: `${b.origin}/projects/${projectId}/?openPlugin=feed` }, sessionId));
-  await child.waitFor("window.t403Host && t403Reads.total>0 && t403Reads.pending===0");
+  await child.waitFor(`window.t403Host?.scope.visible && document.querySelector('[data-feed-task="${a.source_id}"]') && t403Reads.pending===0`);
   const section = (id: string) => '[data-feed-out-rules="' + id + '"]';
   const select = async (id: string) => {
     await child.evaluate(`t403Host.openView({surface:'workbench',id:${JSON.stringify(id)},panel:'rules',intent:'open'})`);
@@ -73,24 +87,30 @@ test("RAC-2910 the actual Feed page obeys whether its installation holds Functio
   let trials = 0;
   const provider: TypeSafeProvider = { async evaluate(_key, record) { trials++; return { primitive: record.primitive, choice: null, noul: .8, score: null, legend: null, probabilities: {}, confidence: null, model: "fixture-judgment" }; } };
   const b = await openGoalBrowser(t, true, undefined, null, { env: { TYPESAFE_API_KEY: "test-only-not-a-real-key" }, provider }); if (!b) return;
-  const { localHost, store, projectId, homeDirectory, command, sessionId } = b; assert.ok(localHost); assert.ok(projectId);
-  await addProjectPlugin(b.web, projectId, "feed");
-  const reference = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId });
+  const { localHost, homeDirectory, command, sessionId } = b; assert.ok(localHost);
+  const { store, projectId, databasePath } = await personalFeed(t, b);
+  const reference = molisWorkHostProjectReference({ databasePath, projectId });
   const feed = createLocalFeedApplication(store.db), source = createLocalFeedSourceService(store.db, projectId).register({ kind: "web_query", query: "optional-function-switch", name: "Functions switch source" }).source;
   feed.ingestItem({ source, externalId: "switch-sample", title: "开关试跑样本", summary: "需要关注的原材料", body: "只有这段样本会交给无模型判断夹具。", occurredAt: new Date().toISOString(), attention: false });
   await pluginFrameInitScript(t, b, `window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='feed'?host=>{${observePageRefresh}window.t403Host=host;window.t403Reads={total:0,pending:0};const read=host.view.readDocument;host.view.readDocument=async(...args)=>{t403Reads.total++;t403Reads.pending++;try{return await read(...args)}finally{t403Reads.pending--}};return value(host)}:value;return true}});`);
   const child = await pluginFrameBrowser(t, b, "feed"), owner = new LocalHostHttpClient({ origin: b.origin, controlToken: b.controlToken });
   await b.navigate(() => command("Page.navigate", { url: `${b.origin}/projects/${projectId}/?openPlugin=feed` }, sessionId));
-  await child.waitFor("window.t403Host && t403Reads.total>0 && t403Reads.pending===0");
-  // Since batch 109-1 Feed has no Home half. Install means grant, so a person has no switch for functions:manage; the test narrows the project
-  // installation through the Runtime's own grant() to prove the page and the action directory follow what the installation holds.
-  const installation = installRecordsOf(store.db).list().find(row => row.plugin_id === "04e96c4f-993a-405f-8b01-d65d1b47ef51" && row.state !== "uninstalled"); assert.ok(installation);
-  // Changing the installation's grants ends the authority of its open page, so the person opens Feed again after each change.
+  const sourceReady = `window.t403Host?.scope.visible && document.querySelector('[data-feed-task="${source.source_id}"]') && t403Reads.pending===0`;
+  await child.waitFor(sourceReady);
+  // Batch 113 P3 (coordinator ruling 12-05, not the user's words; as SYS-15-N2): the installation's own grant no longer decides whether a
+  // plugin of the space reaches another provider's action, so switching rule authoring off for Feed is the person's refusal of the rules'
+  // actions to Feed in the permission service, and switching it on withdraws that refusal (was: the installation re-granted without
+  // functions:manage through the Runtime's grant()). The person opens Feed again after each change.
+  const refusals: string[] = [], decider = { principal: { kind: "human", entry: "workbench" }, project_id: projectId } as const;
   const switchHome = async (granted: boolean) => {
-    const { platform } = await partitionInstallation(localHost, { project_id: projectId, reference }, "04e96c4f-993a-405f-8b01-d65d1b47ef51");
-    await setInstallGrant(platform.runtime, installation.install_id, "functions:manage", granted);
+    const service = localHost.permissions!.service;
+    if (granted) for (const grantId of refusals.splice(0)) await service.revoke(decider, grantId);
+    else for (const name of ["list", "get", "create", "update", "preview", "delete", "sample.add", "sample.remove"]) {
+      refusals.push((await service.recordGrant(decider, { scope: { kind: "partition", partitionId: projectId }, subjectKey: pluginSubjectKey("04e96c4f-993a-405f-8b01-d65d1b47ef51"),
+        capability: capability.action("functions.authoring." + name), origin: "explicit_grant", effect: "deny" })).grantId);
+    }
     await b.navigate(() => command("Page.navigate", { url: `${b.origin}/projects/${projectId}/?openPlugin=feed` }, sessionId));
-    await child.waitFor("window.t403Host && t403Reads.total>0 && t403Reads.pending===0");
+    await child.waitFor(sourceReady);
   };
   const functions = () => owner.get<{ functions: JudgmentRuleRecord[] }>("/api/functions");
   const section = `[data-feed-out-rules="${source.source_id}"]`, status = section + " [data-feed-rule-status]", composer = section + " [data-feed-rule-composer]";
@@ -111,7 +131,9 @@ test("RAC-2910 the actual Feed page obeys whether its installation holds Functio
   for (const [name, input] of [["list", {}], ["create", { name: "Must not be created", function_key: "blocked_switch_draft", primitive: "noul" }],
     ["update", { id: draft.id, patch: { name: "Must not be changed" } }], ["preview", { id: draft.id, input: "Must not be evaluated" }]] as const) {
     const refusal = await child.evaluate<{ ok: boolean; code?: string }>(`t403Host.invokeAction({capability_id:${JSON.stringify("functions.authoring." + name)},version:1,provider_id:'system.functions'},${JSON.stringify(input)}).then(()=>({ok:true}),error=>({ok:false,code:error.code}))`);
-    assert.equal(refusal.ok, false, name); assert.equal(refusal.code, "actions.dependency_missing", name + " is hidden from this page's current action directory while the switch is off");
+    // Refused as the person's refusal of the action to Feed (was: hidden from the page's directory, `actions.dependency_missing`, when the
+    // installation lost functions:manage; batch 113 P3, coordinator ruling 12-05).
+    assert.equal(refusal.ok, false, name); assert.equal(refusal.code, "actions.plugin_permission", name + " is refused to this page while the switch is off");
   }
   for (const button of ["data-feed-rule-preview-run", "data-feed-out-rule-create"]) {
     await child.evaluate(`document.querySelector('${status}').textContent=''`);
@@ -164,8 +186,8 @@ test("Feed discovers an installed plugin judgment, previews without admission, s
     input_schema: feedCaptureScene.input_schema, output_schema: feedCaptureScene.result_schema, output_type: feedCaptureScene.result_type } };
   const inputs: string[] = [];
   const plugin = definePlugin({ manifest: { plugin_uuid: "77c605dd-4e09-4af9-8bcf-ffe9ae383a22", version: "1.0.0", name: "捕捉判断示例",
-    kind: "app", publisher: { publisher_id: "example", signature: "capture-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [definition] },
+    kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [definition] },
     async start() { return { kind: "app", actions: [{ ...definition, handle: (_caller, args) => { inputs.push((args as { content: string }).content); return { status: "ok", suggested_behavior_ids: ["inbox.admit"] }; } }] }; } });
   admitted.add(plugin);
   const runtime = await projectPluginRuntime(localHost, reference);
@@ -333,9 +355,11 @@ test("FBR-07 the real Feed page reaches later messages and materials and keeps i
   })();
   await pluginFrameInitScript(t, b, `window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='feed'?host=>{${observePageRefresh}
     window.pagingHost=host; window.pagingPending=0; window.pagingReads=[];
+    const subscribe=host.onRefresh;
+    host.onRefresh=handler=>{window.pagingNotice=handler; return subscribe(handler);};
     const read=host.view.readDocument;
     host.view.readDocument=async query=>{
-      pagingReads.push([query?.input?.offset ?? null, query?.input?.material_offset ?? null]); pagingPending++;
+      pagingReads.push({object:query?.object?.id}); pagingPending++;
       try { return await read(query); } finally { pagingPending--; }
     };
     return value(host);
@@ -364,14 +388,14 @@ test("FBR-07 the real Feed page reaches later messages and materials and keeps i
   assert.equal(await child.evaluate("pagingReads.length"), beforeComposition);
   await child.evaluate(`(() => { const input=document.querySelector('[data-feed-search]'); input.value='Page message'; input.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true})); })()`);
   await child.waitFor(`pagingReads.length>${beforeComposition} && pagingPending===0`);
-  await child.click('[data-feed-page="200"]');
-  await child.waitFor("document.querySelectorAll('[data-feed-entry-id]').length===5");
+  await child.click('[data-feed-page]:not([hidden])');
+  await child.waitFor("document.querySelectorAll('[data-feed-entry-id]').length===205");
   assert.ok((await child.evaluate<string[]>("[...document.querySelectorAll('[data-feed-entry-id]')].map(row=>row.dataset.feedEntryId)")).includes(target.item_id));
   await child.click(`[data-feed-entry-id="${target.item_id}"]`);
-  await child.waitFor("document.querySelector('[data-feed-material-page=\"200\"]:not(:disabled)')");
+  await child.waitFor("document.querySelector('[data-feed-material-page]:not(:disabled)')");
   await child.click('.feed-materials:not([open]) > summary');
   await child.waitFor("document.querySelector('.feed-materials')?.open === true");
-  await child.click('[data-feed-material-page="200"]');
+  await child.click('[data-feed-material-page]:not(:disabled)');
   await child.waitFor("document.querySelector('[data-feed-detail]')?.textContent.includes('Material 204')");
   // Drive the real wakeup while the reader is on two later pages. A successful empty tick (`到期 0`) is not a Feed view change.
   const feedId = "04e96c4f-993a-405f-8b01-d65d1b47ef51";
@@ -399,11 +423,19 @@ test("FBR-07 the real Feed page reaches later messages and materials and keeps i
   assert.equal(await child.evaluate("document.querySelector('[data-feed-search]').value"), "Page message");
   await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }, sessionId);
   await child.waitFor("document.documentElement.scrollWidth <= innerWidth + 1");
-  await child.click('[data-feed-material-page="0"]:not(:disabled)');
-  await child.waitFor("document.querySelector('[data-feed-detail]')?.textContent.includes('Material 0')");
+  // Refresh the real page at its current depth, including the expanded material details.
+  await child.evaluate("window.notifyPageRefresh()");
+  assert.equal(await child.evaluate("document.querySelectorAll('[data-feed-entry-id]').length"), 205);
+  assert.equal(await child.evaluate("document.querySelector('.feed-materials')?.open"), true);
+  const otherId = items[2]!.item_id;
+  const readsForOther = await child.evaluate<string[]>(`(async () => {
+    const before = pagingReads.length;
+    await pagingNotice({trigger:'invalidated',target:{topics:['self'],subjects:[{kind:'feed_item',id:${JSON.stringify(otherId)}}]}, signal:pagingHost.scope.signal});
+    return pagingReads.slice(before).map(read=>read.object || "page");
+  })()`);
+  assert.deepEqual(readsForOther, ["page"], "an unrelated message reads the page again without reopening the reader");
+  assert.deepEqual(await child.evaluate("[...document.querySelectorAll('.feed-materials > ul > li')].map(node => node.textContent).filter((_, i) => i===0 || i===204).map(text => /Material (\\d+)/.exec(text)?.[1])"), ["0", "204"]);
   await b.setViewport(1440, 960);
-  await child.click('[data-feed-page="0"]:not(:disabled)');
-  await child.waitFor("document.querySelectorAll('[data-feed-entry-id]').length===200");
   await child.evaluate(`(() => {const search=document.querySelector('[data-feed-search]'); search.value='Page message 000';search.dispatchEvent(new Event('input',{bubbles:true}));})()`);
   await child.waitFor("document.querySelectorAll('[data-feed-entry-id]').length===1");
   const pages = pluginPagesFor(b.homeDirectory), sourceOwner = pages.refreshOwner(feedId, projectId!);
@@ -425,8 +457,8 @@ test("FBR-07 the real Feed page reaches later messages and materials and keeps i
   // FBR-08 / N1201: leaving a page-external detail restores the ordinary paged list.
   await child.click('[data-feed-collapse]');
   await child.waitFor("pagingPending===0 && document.querySelectorAll('[data-feed-entry-id]').length===200");
-  await child.click('[data-feed-page="200"]');
-  await child.waitFor("pagingPending===0 && document.querySelectorAll('[data-feed-entry-id]').length===5");
+  await child.click('[data-feed-page]:not([hidden])');
+  await child.waitFor("pagingPending===0 && document.querySelectorAll('[data-feed-entry-id]').length===205");
   await mkdir(reviewEvidenceUrl("feed-capture/"), { recursive: true });
   const screenshot = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
   await writeFile(reviewEvidenceUrl("feed-capture/bounded-pages.png"), Buffer.from(screenshot.data, "base64"));
@@ -435,7 +467,7 @@ test("FBR-07 the real Feed page reaches later messages and materials and keeps i
   const unread = items[1]!;
   await child.click(`[data-feed-entry-id="${unread.item_id}"]`);
   await child.waitFor(`document.querySelector('[data-feed-detail="${unread.item_id}"][data-feed-detail-read=read]') && pagingPending===0`);
-  assert.equal(await child.evaluate("document.querySelectorAll('[data-feed-entry-id]').length"), 5, "a save on the second page keeps the list on it");
+  assert.equal(await child.evaluate("document.querySelectorAll('[data-feed-entry-id]').length"), 205, "a save preserves every previously loaded row");
   // A missed due pull still writes Feed's own schedule facts, without network. That wakeup must still invalidate its views.
   const beforeChangedWake = await revision();
   const overdue = createLocalFeedSourceService(store.db, projectId, undefined, () => new Date(Date.now() - 20 * 60_000));

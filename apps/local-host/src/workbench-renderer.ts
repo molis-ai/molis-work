@@ -1,7 +1,7 @@
 import { builtinConnectorMarks } from "./builtin-drivers.js";
 import { localEnvironmentName } from "./active-release-profile.js";
 import { installHostUiText, projectTextPacks, registeredBuiltinText } from "./ui-text-provider.js";
-import { INSTALLED_PLUGIN_BUNDLE, INSTALLED_PLUGIN_PAGE_CLASS, createWorkbenchRenderer, installConnectorMarks, renderInstalledPluginBody, renderPluginDocumentShell, hostSettingsSectionLabel, renderMolisWorkArrivalStylesheet, renderOwnerUnavailablePage, renderPluginFrameSurface, renderUpgradeOpeningPage, renderWorkbenchRefreshDocument,
+import { INSTALLED_PLUGIN_BUNDLE, INSTALLED_PLUGIN_PAGE_CLASS, createWorkbenchRenderer, installConnectorMarks, renderInstalledPluginBody, renderPluginDocumentShell, hostSettingsSectionLabel, renderOwnerUnavailablePage, renderPluginFrameSurface, renderWorkbenchRefreshDocument,
   type OwnerUnavailableCard, type PluginDirectoryEntry, type UnavailablePluginStage, type WorkbenchRenderer, type WorkbenchRendererPorts } from "@molis-ai/molis-work-app-workbench";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { installedStagePath } from "./installed-stage-identity.js";
@@ -23,7 +23,7 @@ export function createLocalHostWorkbenchRenderer(desktop: WorkbenchRendererPorts
 
 /**
  * An installed package's stage in the workbench: a work surface that frames the package's own page and loads only when opened. The
- * agent-built plugins of a project and the signed packages installed in the Home are drawn with this one markup; `prefix` is the
+ * agent-built plugins of a project and the packages installed in the Home are drawn with this one markup; `prefix` is the
  * route the page is served under. `installation` binds the page to the exact installation this section shows.
  */
 export function installedStageSection(input: { pluginId: string; surface: string; label: string; prefix: string; installation: SurfaceInstallationRef }): string {
@@ -33,12 +33,10 @@ export function installedStageSection(input: { pluginId: string; surface: string
 }
 
 /**
- * The pages the Host draws outside a project's workbench (upgrade-continuity U3): the card for a part an upgrade stopped, the opening
- * page the maintenance listener answers while a Home upgrades, and the arrival styles that page uses. Bound here, the one place the
- * Host takes the workbench's renderers, so neither the listener nor the page recovery reaches into the workbench on its own.
+ * The pages the Host draws outside a project's workbench: the card for a part whose store was refused. Bound here, the one place the Host
+ * takes the workbench's renderers, so page recovery does not reach into the workbench on its own.
  */
-export const hostRecoveryPages = { ownerUnavailablePage: renderOwnerUnavailablePage, upgradeOpeningPage: renderUpgradeOpeningPage,
-  arrivalStylesheet: renderMolisWorkArrivalStylesheet, settingsSectionLabel: hostSettingsSectionLabel };
+export const hostRecoveryPages = { ownerUnavailablePage: renderOwnerUnavailablePage, settingsSectionLabel: hostSettingsSectionLabel };
 export { renderWorkbenchRefreshDocument };
 /** The installed package page's drawing, for the Host's installed-plugin routes (`installed-plugin-http.ts`). */
 export { INSTALLED_PLUGIN_BUNDLE, INSTALLED_PLUGIN_PAGE_CLASS, renderInstalledPluginBody, renderPluginDocumentShell };

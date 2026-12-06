@@ -17,6 +17,14 @@
     "./terminal": {
       "types": "./dist/terminal/index.d.ts",
       "import": "./dist/terminal/index.js"
+    },
+    "./board": {
+      "types": "./dist-board/index.d.ts",
+      "import": "./dist-board/index.js"
+    },
+    "./board-parts": {
+      "types": "./dist/board-parts.d.ts",
+      "import": "./dist/board-parts.js"
     }
   },
   "files": [
@@ -25,9 +33,9 @@
     "README.md"
   ],
   "scripts": {
-    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
-    "build": "tsc -p tsconfig.json && tsc -p tsconfig.browser.json && node tooling/build-client.mjs",
-    "typecheck": "tsc --noEmit -p tsconfig.json && tsc -p tsconfig.browser.json"
+    "clean": "node -e \"for(const d of ['dist','dist-board'])require('node:fs').rmSync(d,{recursive:true,force:true})\"",
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.board.json && tsc -p tsconfig.browser.json && node tooling/build-client.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.board.json && tsc -p tsconfig.browser.json"
   },
   "dependencies": {
     "@molis-ai/molis-work-contracts": "workspace:*",

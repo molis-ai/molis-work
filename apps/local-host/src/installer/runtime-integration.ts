@@ -266,8 +266,8 @@ export class RuntimeIntegrationService {
 
   private async readReceipt(runtimeId: SupportedRuntimeId): Promise<IntegrationReceipt | null> {
     const filePath = this.receiptPath(runtimeId);
-    // Only the current version is read; an older receipt is the upgrade round's (platform-upgrade-stores.ts), never converted here.
-    const read = readVersionedFile(RUNTIME_INTEGRATION_RECEIPT_FILE, filePath, this.homeDirectory);
+    // Only the current version is read; a receipt at another version is never converted (zero migration).
+    const read = readVersionedFile(RUNTIME_INTEGRATION_RECEIPT_FILE, filePath);
     if (read.status === "absent") return null;
     if (read.status === "current" && read.value.runtime_id === runtimeId) return read.value;
     throw installerErrors["installer.receipt_invalid"](`Molis Work 接入收据无法解析: ${filePath}`);

@@ -6,12 +6,12 @@ import type { AgentMcpLibrary } from "@molis-ai/molis-work-contracts/services/ag
 import { KIT_AGENT_MCP_PROVIDER_ID, KIT_MCP_ACCESS_PROVIDER_ID, KIT_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/kit";
 import { withConnectorConnections } from "./connector-connection-store.js";
 import { CONNECTOR_MCP_SEEN_PATH, type ConnectorMcpListingChange, type ConnectorMcpSeen } from "./connector-mcp-actions.js";
-import { readMcpToolPreference } from "./mcp-settings-store.js";
 import { readJsonFile } from "./mcp-tool-actions.js";
 import { PRODUCT_VERSION } from "./product-version.js";
 import type { ProjectPluginHost } from "./project-plugin-ports.js";
 import { kitPluginWords, scopeInstallations, type ScopeInstallation } from "./scope-installations.js";
-import { isTaskGrantSubject } from "./task-grant-subjects.js";
+import { grantClientId, listClientGrants } from "./mcp-client-calls.js";
+import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { workbenchDisplayReader, workbenchPlatformText } from "./ui-text-provider.js";
 
@@ -34,9 +34,9 @@ const NONE = { tools: [], permissions: [], connector_categories: [] };
 function serverEntries(server: { owner: "project" | "connection"; id: string; label: string; version: number; label_version: string; enabled: boolean; health: Health; where: string },
   tools: ReadonlyArray<{ name: string; description: string; live: boolean }>, placed: { pack: string; scope: "home" | "project"; manage: { href: string; label: string } },
   discovered?: ConnectorMcpListingChange): KitReportedEntry[] {
-  const source = { kind: "mcp_server" as const, owner: server.owner, server_id: server.id, label: server.label.slice(0, 200) };
+  const source = { kind: "mcp_server" as const, owner: server.owner, server_id: server.id, label: server.label };
   const usable = server.enabled && server.health === "connected";
-  const common = { declares: NONE, scope: placed.scope, where: [server.where.slice(0, 200)], usage: { kind: "not_counted" as const }, manage: placed.manage, export: "reference" as const, source, pack: placed.pack };
+  const common = { declares: NONE, scope: placed.scope, where: [server.where], usage: { kind: "not_counted" as const }, manage: placed.manage, export: "reference" as const, source, pack: placed.pack };
   const id = `${placed.pack}/${server.id}`;
   // Only a connection's server entry says what its last listing changed (§4.8); its tools do not repeat it.
   const version = { label: server.label_version, ...(discovered ? { change: { kind: "discovered" as const, added: discovered.added, removed: discovered.removed, changed: discovered.changed } } : {}) };
@@ -44,7 +44,7 @@ function serverEntries(server: { owner: "project" | "connection"; id: string; la
     { ...common, kind: "mcp", entry_id: id, name: source.label, description: "", version,
       availability: usable ? { available: true } : { available: false, reason: server.enabled ? server.health : "server_disabled" },
       ref: { part: "server", owner: server.owner, server_id: server.id, configuration_version: server.version }, mcp: { server_enabled: server.enabled, health: server.health } },
-    ...tools.map((tool): KitReportedEntry => ({ ...common, kind: "mcp", entry_id: `${id}/tool:${tool.name}`, name: tool.name.slice(0, 200), description: tool.description.slice(0, 2000),
+    ...tools.map((tool): KitReportedEntry => ({ ...common, kind: "mcp", entry_id: `${id}/tool:${tool.name}`, name: tool.name, description: tool.description,
       version: { label: server.label_version }, availability: usable && tool.live ? { available: true } : { available: false, reason: usable ? "tool_unavailable" : server.enabled ? server.health : "server_disabled" },
       ref: { part: "tool", server_id: server.id, name: tool.name }, mcp: { action_available: usable && tool.live } })),
   ];
@@ -106,17 +106,18 @@ export function withConnectorsKitReport(registration: ActionProviderRegistration
 export const mcpAccessKitReport = defineKitReportAction("mcp.access.kit.report", 1, "对外接入的能力包条目", [KIT_READ_PERMISSION], { title_text: { key: "workbench.kit-report.mcp-access.title" } });
 
 /**
- * Molis Work's own MCP server as each client it is open to sees it: one entry per client with an enabled grant, a known Runtime by its
- * external tool. Task grants are the person's per task and are not listed here (as on the access page).
+ * Molis Work's own MCP server as each client it is open to sees it: one entry per client the person turned on somewhere (its switch in a
+ * space, or one action allowed), a known Runtime by its external tool.
  */
-export async function mcpAccessKitEntries(home: string, caller: ActionCallContext): Promise<KitReport> {
-  const say = words(caller.locale), preference = await readMcpToolPreference(home);
-  const open = [...new Set(preference.action_grants.filter(grant => grant.enabled && !isTaskGrantSubject(grant.client_id)).map(grant => grant.client_id))];
+export async function mcpAccessKitEntries(service: UnifiedPermissionService | undefined, caller: ActionCallContext): Promise<KitReport> {
+  const say = words(caller.locale);
+  const grants = service ? await listClientGrants(service, caller) : [];
+  const open = [...new Set(grants.filter(grant => grant.effect === "allow").map(grantClientId))];
   return { entries: open.map((clientId): KitReportedEntry => {
     const runtime = clientId.startsWith("runtime:") ? clientId.slice("runtime:".length) as ExternalToolId : undefined;
     const known = runtime ? externalTool(runtime) as ReturnType<typeof externalTool> | undefined : undefined;
-    const title = (known?.display_name ?? (clientId === "agent:prologue" ? say.prologue : clientId)).slice(0, 200);
-    return { kind: "mcp", entry_id: `outbound/${clientId}`, name: `${say.server} → ${title}`.slice(0, 200), description: say.serverAbout, version: { label: PRODUCT_VERSION },
+    const title = (known?.display_name ?? (clientId === "agent:prologue" ? say.prologue : clientId));
+    return { kind: "mcp", entry_id: `outbound/${clientId}`, name: `${say.server} → ${title}`, description: say.serverAbout, version: { label: PRODUCT_VERSION },
       declares: NONE, scope: "home", where: [title], availability: { available: true }, usage: { kind: "none" }, manage: { href: `/settings/runtimes?client=${encodeURIComponent(clientId)}`, label: say.access },
       export: "none", ref: { part: "outbound", client_id: clientId },
       mcp: { granted_to: [{ client_id: clientId, title, ...(known ? { external_tool: known.id } : {}) }] },
@@ -124,7 +125,7 @@ export async function mcpAccessKitEntries(home: string, caller: ActionCallContex
   }) };
 }
 
-export function mcpAccessKitProvider(home: string): ActionProviderRegistration {
+export function mcpAccessKitProvider(permissions: () => UnifiedPermissionService | undefined): ActionProviderRegistration {
   return { provider: { provider_id: KIT_MCP_ACCESS_PROVIDER_ID, title: "对外接入", title_text: { owner: "workbench", key: "workbench.provider.mcp-access" }, kind: "system" }, definitions: [mcpAccessKitReport],
-    handlers: [bindActionHandler(mcpAccessKitReport, (_input, caller) => mcpAccessKitEntries(home, caller))] };
+    handlers: [bindActionHandler(mcpAccessKitReport, (_input, caller) => mcpAccessKitEntries(permissions(), caller))] };
 }

@@ -230,7 +230,7 @@
 | 3 能力注册 | 决定入口、接续摘要、设置节、上手承接都做成声明 + 动作目录，一份供页面、Agent、MCP（桌面胶囊已按 D6 删除） |
 | 4 合同 | 改：placement、action-subjects、memory、contextual、dom-events、context-ledger、skills、Goals 公开 contract、MCP 受保护决定入口（D3）、Manifest 新声明；删：胶囊的宿主路由与原生桥（D6）、CLI 的 Goals 命令（D6b）、`goal-advance` Skill（D7）。首个外部安装之前，按阶段一不留兼容期，一个 PR 改完消费者；先单独开合同片（片 1） |
 | 5 放在哪个包 | 新平台服务放 `horizontal/` 新包或 `modules/projects`，不进宿主 |
-| 6 表与存储 | 项目指导、决定记录搬家涉及表的主人变更：升版本、写升级段、补金样（[升级链设计](../upgrade-continuity/upgrade-chain-design.md)）；真实 Home 不动，开工前弹窗问 |
+| 6 表与存储 | 项目指导、决定记录搬家涉及表的主人变更：升版本、写升级段、补金样（[升级链设计](../archive/upgrade-continuity/upgrade-chain-design.md)）；真实 Home 不动，开工前弹窗问 |
 | 7 兼容与迁移 | 存量数据要搬（决定记录、项目指导；个人规划方法不搬，用户 2026-11-14 定直接删）：这是迁移逻辑，开工前按 `AGENTS.md` 写进 `docs/system/CONTRACT-CHANGES.md`「当前保留机制」并经用户确认 |
 | 8 安全边界 | 碰：MCP 受保护决定入口（可信来源）、动作网关的可信身份；改动同步 `docs/system/SECURITY-INVARIANTS.md` 与拒绝测试 |
 | 9 调用次数 | 每页请求不再额外读 Goals；接续摘要按已装插件汇总，限定一次批量读 |

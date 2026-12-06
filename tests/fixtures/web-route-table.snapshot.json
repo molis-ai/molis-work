@@ -268,11 +268,6 @@
     "type": "text/html",
     "title": "Molis Work"
   },
-  "GET <project>/?desktop=1 (page)": {
-    "status": 200,
-    "type": "text/html",
-    "title": "Molis Work"
-  },
   "GET <project>/settings (page)": {
     "status": 200,
     "type": "text/html",
@@ -560,8 +555,8 @@
     "status": 200,
     "type": "application/json",
     "keys": [
-      "documents",
-      "folders"
+      "items",
+      "next_cursor"
     ]
   },
   "POST <project>/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/import/preview": {
@@ -634,7 +629,8 @@
     "keys": [
       "ai_available",
       "ai_unavailable_reason",
-      "presentations"
+      "items",
+      "next_cursor"
     ]
   },
   "GET <project>/api/plugins/a1be8c16-c50b-45ea-9235-3bc9a4df9e89/ppt/no-such": {
@@ -796,7 +792,8 @@
     "status": 200,
     "type": "application/json",
     "keys": [
-      "entries"
+      "items",
+      "next_cursor"
     ]
   },
   "GET <project>/api/stage/inbox": {

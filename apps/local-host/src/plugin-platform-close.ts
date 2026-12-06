@@ -27,7 +27,7 @@ export async function closePlugin(platform: ClosingPlatform, pluginId: string, i
 /**
  * Closes every plugin of a Home, which has no plugin list of its own: what is closed is what the Runtime records and what the Supervisor runs.
  * Each plugin is closed as closePlugin closes one, except that every installation the Runtime records for it is stopped before it is revoked,
- * once. A plugin can have two records (a package uninstalled, then installed again under another signature), and revoking it on the older one
+ * once. A plugin can have two records (a package uninstalled, then installed again with other content), and revoking it on the older one
  * would have the Supervisor stop the installation it runs as switched off (T-227).
  *
  * The installation the Supervisor holds (supervisedInstall) is read by its own id. A list the Runtime cannot give (one stored record it cannot

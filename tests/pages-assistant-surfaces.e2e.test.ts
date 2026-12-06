@@ -109,7 +109,7 @@ test("RAC-916-L1 RAC-916-L2 RAC-916-L3: oversized real Pages offers preserve com
     assert.equal(await evaluate("window.racOffers[2].thread.message_id"), saved.message_id);
     assert.equal(await evaluate("window.racOffers[2].thread.draft.text"), '同一评论恢复的"完整草稿');
     await comments.waitFor("document.querySelector('[data-comment-draft]').value==='' && document.querySelector('[data-comment-run]').textContent.includes('已交给助理')");
-    const checked = openPagesStore(homeDirectory, projectId!);try { assert.equal(checked.comments.list(page.id).flatMap(thread => thread.messages).length, 4); } finally { checked.close(); }
+    const checked = openPagesStore(homeDirectory, projectId!);try { assert.equal(checked.comments.list(page.id).items.flatMap(thread => thread.messages).length, 4); } finally { checked.close(); }
     await browser.click('.mw-ix-step[data-step-offer]:last-child');
     await waitFor("window.racStarts.length===1");
     assert.equal(await evaluate("window.racStarts[0].message_id"), saved.message_id);
@@ -340,6 +340,6 @@ test("PAS-01 PAS-02 PAS-06 PAS-07: real Pages sidebar follows the active documen
   assert.equal(await evaluate("document.querySelector('[data-assistant-composer] .mw-composer__input') === window.originalComposer"), true);
   assert.deepEqual(await evaluate(TABS), tabsBefore, "POLISH-60: restored, the tabs are as they were");
   const saved = openPagesStore(homeDirectory, projectId!);
-  try { assert.match(JSON.stringify(saved.get(a.id).body), /在侧栏保存的备注/);assert.equal(saved.comments.list(a.id).length, 2);assert.equal(saved.comments.list(b.id).length, 0); }
+  try { assert.match(JSON.stringify(saved.get(a.id).body), /在侧栏保存的备注/);assert.equal(saved.comments.list(a.id).items.length, 2);assert.equal(saved.comments.list(b.id).items.length, 0); }
   finally { saved.close(); }
 });

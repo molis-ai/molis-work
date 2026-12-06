@@ -216,7 +216,7 @@ export async function handleRecordsQuery(
     baseParams.push(...subParams);
   }
 
-  const limit = Math.min(Math.max(input.limit ?? 100, 1), 500);
+  const limit = Math.max(input.limit ?? 100, 1);
   const kindFilter = input.kinds && input.kinds.length > 0 ? new Set(input.kinds) : undefined;
   const emptyKinds = input.kinds !== undefined && input.kinds.length === 0;
 

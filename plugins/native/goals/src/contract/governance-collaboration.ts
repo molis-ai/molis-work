@@ -281,7 +281,8 @@ export interface GoalTreeProposalCheckInput {
 export interface GoalTreeProposalItemDecisionInput {
   item_id: string;
   decision: GoalTreeProposalDecisionAction;
-  reason: string;
+  /** Optional: the person's reason or revision note (BP goals proposal decision reason optional). */
+  reason?: string;
   revised_item?: GoalTreeProposalItemInput;
 }
 

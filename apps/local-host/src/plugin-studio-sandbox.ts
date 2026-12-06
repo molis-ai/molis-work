@@ -73,6 +73,20 @@ export function stageStudioBuild(from: string, to: string): void {
   }
 }
 
+/** The whole staged build's digest (every file's path and bytes, in path order): the identity a sandbox start's release carries. */
+function stagedBuildDigest(root: string): string {
+  const hash = createHash("sha256");
+  const walk = (directory: string, prefix: string): void => {
+    for (const name of readdirSync(directory).sort()) {
+      const path = join(directory, name), relative = prefix ? `${prefix}/${name}` : name;
+      if (lstatSync(path).isDirectory()) walk(path, relative);
+      else hash.update(relative).update("\0").update(readFileSync(path)).update("\0");
+    }
+  };
+  walk(root, "");
+  return hash.digest("hex");
+}
+
 /**
  * The sandbox library's scope in its temporary partition `data`: the library is `libraries/<plugin_uuid>.db` there, and any path the
  * library client is about to use is resolved as far as it exists and refused unless it stays inside `data` (C-03, S-studio-sandbox-contained).
@@ -230,7 +244,7 @@ class StudioSandbox implements StudioSandboxPort {
     let definition: PluginDefinition;
     try {
       stageStudioBuild(draft.build, code);
-      const release: InstalledRelease = { pluginId: manifest.plugin_uuid, directory: code, publishedAt: new Date().toISOString(), packaged: {
+      const release: InstalledRelease = { pluginId: manifest.plugin_uuid, digest: stagedBuildDigest(code), directory: code, publishedAt: new Date().toISOString(), packaged: {
         manifest, code: { entrySha256: createHash("sha256").update(readFileSync(join(code, PLUGIN_PACKAGE_FILES.entry))).digest("hex") } } };
       definition = codePackageDefinition(release, { host: this.options.extensionHost ?? (() => homeExtensionHost(this.#home)) });
     } catch (error) {
@@ -242,7 +256,7 @@ class StudioSandbox implements StudioSandboxPort {
     const grants = [...new Set(manifest.permissions.map(item => item.permission))];
     const releases: Array<() => void> = [];
     let running: Running | undefined;
-    const context: PluginStartContext = { install_id, installation_generation, provider_id: manifest.plugin_uuid, plugin_id: manifest.plugin_uuid, version: manifest.version,
+    const context: PluginStartContext = { install_id, installation_generation, provider_id: manifest.plugin_uuid, plugin_id: manifest.plugin_uuid,
       deployment: "local", grants, project_id: STUDIO_SANDBOX_PARTITION, actor_id: LOCAL_PERSON_ACTOR_ID, requireGrant: (permission: string) => {
         if (!running?.active) throw stopped();
         if (!grants.includes(permission)) throw pluginErrors.grant_denied(`沙箱里的插件没有申报 ${permission}`);

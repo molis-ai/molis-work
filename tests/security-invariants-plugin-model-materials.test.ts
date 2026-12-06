@@ -4,6 +4,8 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginModelFailure, PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { deferred } from "./fixtures/home-runtime.js";
 import { gif, modelRuntimeFixture, png } from "./fixtures/plugin-model-runtime.js";
 
@@ -42,10 +44,18 @@ for (const format of ["openai-chat-completions", "anthropic-messages"] as const)
   });
 }
 
-test("W5-01-SHM-01 JSON decode and provider failures retain their actual completed/failed receipts and guards", { timeout: 60_000 }, async t => {
+test("W5-01-SHM-01 an answer that is not JSON is handed over with its completed receipt and guard; provider failures keep their actual receipts and guards", { timeout: 60_000 }, async t => {
   const f = await modelRuntimeFixture(t);
-  for (const failure of ["json", "provider", "empty"] as const) {
-    f.answer(async () => failure === "json" ? { text: "not-json" } : failure === "provider" ? { text: "", status: 400 } : { text: "" });
+  // Asked for JSON, answered otherwise: the answer is paid for and is the plugin's, as text (decision 70), with the same receipt and guard.
+  f.answer(async () => ({ text: "not-json" }));
+  let kept!: PluginModelResult;
+  await f.invoke(async (model, caller) => { kept = await f.complete(model, { output: "json", images: [{ bytes: png }] }); await caller.beforeEffect(); kept.validateResult(); return kept.text; });
+  assert.deepEqual([kept.text, kept.json_invalid, "value" in kept], ["not-json", true, false]);
+  assert.deepEqual(kept.execution, f.receipts.at(-1));
+  assert.equal(kept.execution?.state, "completed");
+  await f.assertClean();
+  for (const failure of ["provider", "empty"] as const) {
+    f.answer(async () => failure === "provider" ? { text: "", status: 400 } : { text: "" });
     let caught!: PluginModelFailure;
     await f.invoke(async model => {
       try { await f.complete(model, { output: "json", images: [{ bytes: png }] }); assert.fail("invalid result must reject"); }
@@ -56,7 +66,7 @@ test("W5-01-SHM-01 JSON decode and provider failures retain their actual complet
         return "recordable failure";
       }
     });
-    assert.equal(caught.code, failure === "json" ? "plugin.model_output_invalid" : "plugin.model_failed");
+    assert.equal(caught.code, "plugin.model_failed");
     assert.equal(caught.execution?.state, failure === "provider" ? "failed" : "completed");
     assert.ok(caught.execution?.run_ref.id);
     await f.assertClean();
@@ -87,8 +97,10 @@ test("W5-01-SHM-01 false images, empty images and nonvision models refuse withou
   }
 });
 
-for (const change of ["unchanged", "connection", "model", "revoke", "grant", "restart"] as const) {
-  test(`W5-01-SHM-02 actual final beforeEffect barrier rejects ${change} and permits only the unchanged result`, { timeout: 60_000 }, async t => {
+// A change to what the answer came from (the connection, the provider turned off) or to who may have it drops it (C-09); an edit that leaves
+// both alone, such as the vision mark of a call without pictures, keeps it (decision 70, D-34).
+for (const change of ["unchanged", "vision", "connection", "disabled", "revoke", "grant", "restart"] as const) {
+  test(`W5-01-SHM-02 actual final beforeEffect barrier rejects ${change} and permits only an answer still bound the same way`, { timeout: 60_000 }, async t => {
     const f = await modelRuntimeFixture(t), entered = deferred(), release = deferred();
     let finalWait = false, revoked = false;
     const pending = f.invoke(async (model, caller) => {
@@ -102,7 +114,8 @@ for (const change of ["unchanged", "connection", "model", "revoke", "grant", "re
     try {
       await entered.promise;
       if (change === "connection") withConnectorConnections(f.home, store => store.disconnect(f.connectionId));
-      if (change === "model") await f.save(true, false);
+      if (change === "vision") await f.save(true, false);
+      if (change === "disabled") await f.save(false);
       if (change === "revoke") revoked = true;
       if (change === "grant") {
         await f.platform.runtime.stop(f.install.install_id);
@@ -112,10 +125,10 @@ for (const change of ["unchanged", "connection", "model", "revoke", "grant", "re
       if (change === "restart") { await f.platform.runtime.stop(f.install.install_id); await f.platform.supervisor.restart(f.probe.id); }
     } finally { release.resolve(); }
     const result = await outcome;
-    if (change === "unchanged") { assert.ok("value" in result); assert.ok(f.probe.contexts.at(-1)!.services!.storage!.get("committed")); }
+    if (change === "unchanged" || change === "vision") { assert.ok("value" in result); assert.ok(f.probe.contexts.at(-1)!.services!.storage!.get("committed")); }
     else {
       assert.ok("error" in result);
-      if (change === "connection" || change === "model") assert.equal(result.error.code, "actions.configuration_changed");
+      if (change === "connection" || change === "disabled") assert.equal(result.error.code, "actions.configuration_changed");
       assert.equal(f.probe.contexts.at(-1)!.services!.storage!.get("committed"), null);
     }
   });
@@ -177,14 +190,35 @@ test("W5-01-SHM-03 choices use live metadata with zero requests/decryption and r
   withConnectorConnections(f.home, store => store.disconnect(f.connectionId));
   assert.deepEqual(choices(), []);
   assert.equal(f.requests.length, 0);
-  await f.platform.runtime.stop(f.install.install_id);
-  f.platform.runtime.grant(f.install.install_id, f.probe.permissions.filter(permission => permission !== "model:invoke"));
-  await f.platform.supervisor.restart(f.probe.id);
+  // Batch 113 P3 (coordinator ruling 12-05, not the user's words; as SYS-15-N2): the installation's own grant no longer decides a read or local
+  // write service, so revoking is the person's revocation in the permission service, of both permissions that let the list be read
+  // (was: the installation re-granted without model:invoke and restarted).
+  for (const permission of ["model:read", "model:invoke"]) {
+    await f.host.permissions!.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: f.project.project_id },
+      { scope: { kind: "partition", partitionId: f.project.project_id }, subjectKey: pluginSubjectKey(f.probe.id), capability: capability.service(permission), enabled: false });
+  }
   const revokedModel = f.model();
   assert.throws(() => choices(() => revokedModel.choices()));
   await f.platform.runtime.stop(f.install.install_id);
   // BL-411: once stopped, the refusal throws nothing outside every call; `choices` still checks nothing was decrypted or sent.
   assert.equal(choices(() => revokedModel.choices()), undefined);
+});
+
+test("W5-01-SHM-03 C-09 turning model use off for a plugin ends its model call under way: nothing is handed back", { timeout: 60_000 }, async t => {
+  // 统筹 12-05 security review (not the user's words): turning off a service only the space's default let through stores a refusal and takes
+  // no allow away, yet it is a revocation all the same, so the call under way on it is told at once and ends (was: it ran on to its answer).
+  const f = await modelRuntimeFixture(t), entered = deferred(), release = deferred();
+  f.answer(async () => { entered.resolve(); await release.promise; return { text: "late answer" }; });
+  let handed = false;
+  const pending = f.invoke(async model => { await f.complete(model, {}); handed = true; return "late"; });
+  const rejected = assert.rejects(pending);
+  try {
+    await entered.promise;
+    await f.host.permissions!.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: f.project.project_id },
+      { scope: { kind: "partition", partitionId: f.project.project_id }, subjectKey: pluginSubjectKey(f.probe.id), capability: capability.service("model:invoke"), enabled: false });
+    await rejected;
+  } finally { release.resolve(); }
+  assert.equal(handed, false, "the answer is not handed to the plugin");
 });
 
 test("W5-01-SHM-01 cancellation releases Host image sources and SDK intake resources on owner close", { timeout: 60_000 }, async t => {

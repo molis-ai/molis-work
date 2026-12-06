@@ -1,5 +1,6 @@
 import { objectSchema as object, arraySchema as array, createActionDefinition, type InferActionInput, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionHandler as bind, ActionError, IMAGE_GENERATION_PROTOCOL, isFileCopyIntakeAction, type ImageGenerationRole, type ActionAvailability, type ActionDefinition, type ActionSchema, type ActionHandlerBinding, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginActionDirectory } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { defineConnectorUsagesAction } from "@molis-ai/molis-work-contracts/services/connector-host";
@@ -33,6 +34,7 @@ const saveCopyDef = createActionDefinition<InferActionInput<typeof saveCopyInput
 export const imagesActions={
   connectionUsages:defineConnectorUsagesAction("images.connection.usages", 1,"生图配置使用的连接",["images:connections:read"],"project"),
   connections:role(define<PageRequest,{connections:readonly ImageConnection[];next_cursor:string|null}>("connections.list", 1,"生图服务列表","读取本人的生图服务及连接状态，可按游标分页","query","project",pageRequest,object({connections:array(connection),next_cursor:{type:["string","null"]}}),["images:connections:read"]),"services.list"),
+  // Only the person changes a saved service's address, on the settings page (user decision 108): the handler refuses anyone else that.
   saveConnection:define<ImageConnectionInput,{connection:ImageConnection}>("connections.save", 1,"保存生图服务","保存协议、地址与模型；账号由本人在平台连接卡里连接","local_write","project",object({id,create_id:{type:"string",format:"uuid"},name:id,api_format:format,base_url:id,model:id},["name","api_format","base_url","model"]),object({connection}),["images:connections:write"],{invalidates:[]}),
   deleteConnection:define<{id:string},{deleted:true}>("connections.delete", 1,"删除生图服务","删除生图配置及其绑定，保留生成历史和图片","destructive","project",object({id}),object({deleted:{const:true}}),["images:connections:write"],{invalidates:[]}),
   list:define<PageRequest,Page<ImageJob>>("jobs.list", 1,"生成记录","按游标读取当前项目的生成状态、提示和图片记录","query","project",pageRequest,historyPage,["images:read"]),
@@ -63,7 +65,7 @@ export function createImagesActionHandlers(ports:ImagesActionPorts):ActionHandle
       const {items,next_cursor}=ports.service().connectionPage(input);
       return {connections:items,next_cursor};
     }),
-    bind(imagesActions.saveConnection,async (input,caller)=>({connection:await ports.service().saveConnection(input,caller)})),
+    bind(imagesActions.saveConnection,async (input,caller)=>({connection:await ports.service().saveConnection(input,caller,{changesAddress:isDirectHuman(caller)})})),
     bind(imagesActions.deleteConnection,async (input,caller)=>{await ports.service().deleteConnection(input.id,caller);return {deleted:true as const};}),
     bind(imagesActions.list,(input,caller)=>ports.service().historyPage(project(caller),input)),
     bind(imagesActions.backgroundTasks,(_,caller)=>imagesBackgroundTasksOf(ports.service().listJobs(project(caller)))),

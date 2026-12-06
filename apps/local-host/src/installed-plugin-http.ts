@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorResponse, isPluginUuid } from "@molis-ai/molis-work-plugin-sdk";
 import { escapeHtml, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { describePluginTablesRefusal, rollbackHrefFor } from "./home-unavailable-owners.js";
+import { describePluginTablesRefusal } from "./home-unavailable-owners.js";
 import { installedPageSelection, pluginPageRequest } from "./plugin-page-authority.js";
 import { installedRepairStage, installedStageSurface } from './installed-stage-section.js';
 import { INSTALLED_PLUGIN_BUNDLE, INSTALLED_PLUGIN_PAGE_CLASS, installedStageSection, renderInstalledPluginBody, renderPluginDocumentShell,
@@ -59,8 +59,7 @@ export async function installedPluginStages(options: InstalledPluginHttpOptions)
       const upgrade = describePluginTablesRefusal(home, item.plugin_id, options.store.path, { code });
       if (upgrade) return [{ pluginId: item.plugin_id, surface, label, directory, unavailable: {
         surface, label, scope: 'project', reason: failure ?? '', plugin_id: item.plugin_id, code,
-        upgrade: { title: label, reason: upgrade.reason, diagnostic_id: upgrade.diagnostic_id, rollback_href: rollbackHrefFor(home, upgrade.reason),
-          reload_href: upgrade.reason === 'upgrade_activation_failed' ? `${prefix}/settings/plugins` : null },
+        upgrade: { title: label, reason: upgrade.reason, diagnostic_id: upgrade.diagnostic_id, reload_href: upgrade.reason === 'upgrade_activation_failed' ? `${prefix}/settings/plugins` : null },
       } }];
     }
     // One that did not come back (its approval gone, its start refused) keeps its entry, and its stage is the Host's placeholder saying why, as
@@ -78,7 +77,7 @@ export async function installedPluginStages(options: InstalledPluginHttpOptions)
 }
 
 /**
- * The page a signed package installed in the Home draws its stage with, framed by the workbench (`?frame=workbench`): the same
+ * The page a package installed in the Home draws its stage with, framed by the workbench (`?frame=workbench`): the same
  * page a project's installed plugin has, the package's own `client.mjs`, whose calls go to its code in the ExtensionHost through the
  * Home's route. The page keeps the Home activation; a verified project entrance additionally binds its triggering project (S-15, S-107).
  */

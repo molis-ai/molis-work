@@ -1,4 +1,5 @@
-import { ActionError, bindFileEntriesHandler, bindSearchEntriesHandler, defineFileContentAction, defineFileEntriesAction, defineSearchEntriesAction, defineSubjectContextAction, fileContentOf, searchText, subjectContext, type ActionCallContext, type ActionHandlerBinding, type FileContentInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindFileEntriesHandler, bindSearchEntriesHandler, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, defineFileContentAction, defineFileEntriesAction, defineSearchEntriesAction, bindActionHandler, defineSubjectContextAction, fileContentOf, searchText, type ActionCallContext, type ActionHandlerBinding, type FileContentInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { IMAGES_PROJECT_PLUGIN_ID, type ImageJob } from "./contract.js";
 import { imagesErrors } from "./error.js";
 import type { ImagesService } from "./service.js";
@@ -39,15 +40,15 @@ export function createImagesSearchHandlers(service: () => ImagesService): Action
       catch { throw imagesErrors.not_found("这张图片已经不在了"); }
       return fileContentOf({ subject, revision: `${imageId}:${image.bytes.byteLength}`, title: image.filename, media_type: image.mime, bytes: new Uint8Array(image.bytes) });
     } },
-    { ...imagesSearchActions.subject, handle: (caller, input) => {
+    bindActionHandler(imagesSearchActions.subject, (input, caller) => {
       let job: ImageJob;
-      try { job = service().getJob(project(caller), (input as { subject_id: string }).subject_id); }
+      try { job = service().getJob(project(caller), input.subject_id); }
       catch (error) {
         if (/not_found/u.test(String((error as { code?: string })?.code ?? ""))) throw imagesErrors.not_found("生成记录已删除");
         throw error;
       }
-      return subjectContext({ subject: { kind: "image_job", id: job.id }, revision: revisionOf(job), title: titleOf(job), content: [job.prompt, summaryOf(job)].filter(Boolean).join("\n"),
-        open: { surface: IMAGES_PROJECT_PLUGIN_ID, id: job.id } });
-    } },
+      return subjectContextPage({ subject: { kind: "image_job", id: job.id }, revision: revisionOf(job), title: titleOf(job), content: [job.prompt, summaryOf(job)].filter(Boolean).join("\n"),
+        open: { surface: IMAGES_PROJECT_PLUGIN_ID, id: job.id } }, input, caller);
+    }),
   ];
 }

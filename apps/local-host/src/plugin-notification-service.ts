@@ -16,13 +16,12 @@ export function bindPluginNotificationDelivery(db: object, delivery: Notificatio
 
 export function pluginNotificationsFor(manifest: PluginManifest, context: PluginStartContext, database: PluginDatabase | undefined,
   connection: object | undefined, projectId: string, assertActive: () => void, record: () => PluginInstanceRecord | null, installations?: InstallationDirectoryClient): PluginNotificationClient | undefined {
-  if (!database || !connection || !("transaction" in connection) || typeof connection.transaction !== "function"
-    || !manifest.permissions.some(entry => entry.permission === NOTIFICATIONS_WRITE_PERMISSION)) return undefined;
+  if (!database || !connection || !("transaction" in connection) || typeof connection.transaction !== "function") return undefined;
   const db = connection as SqliteDatabase, generation = record()?.installation_generation;
   const check = (scope: ReturnType<typeof currentPluginInvocation>) => {
     assertActive(); context.requireGrant(NOTIFICATIONS_WRITE_PERMISSION);
     const current = record();
-    if (!generation || current?.installation_generation !== generation || current.state !== "running" || !current.grants.includes(NOTIFICATIONS_WRITE_PERMISSION)) {
+    if (!generation || current?.installation_generation !== generation || current.state !== "running") {
       throw new ActionError("actions.forbidden", "通知所属安装已停止或撤权");
     }
     if (!scope || scope.caller.project_id !== projectId || pluginInvocationReadOnly(scope)) {
@@ -36,8 +35,8 @@ export function pluginNotificationsFor(manifest: PluginManifest, context: Plugin
     const scope = currentPluginInvocation(); check(scope);
     return joinPluginTransaction(database, transaction, (afterCommit, live) => {
       live();
-      for (const [field, limit] of [["key", 300], ["title", 200], ["summary", 1000], ["body", 100000]] as const) {
-        if (typeof input[field] !== "string" || (field !== "summary" && !input[field].trim()) || input[field].length > limit) {
+      for (const field of ["key", "title", "summary", "body"] as const) {
+        if (typeof input[field] !== "string" || (field !== "summary" && !input[field].trim())) {
           throw new ActionError("actions.input_invalid", "通知字段无效：" + field);
         }
       }

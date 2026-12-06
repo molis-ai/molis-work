@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { AgentReviewDecisions } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
-import { setProjectOutputFolder } from "./fixtures/project-directories-http.js";
+import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
 // QEA-22: the original Git card follows its activation. Restarting lets the person review a fresh proposal for the same file.
@@ -22,7 +22,7 @@ test("QEA-22 stopping Git withdraws its card; after restart the person can revie
   git("init", "-q", "-b", "main"); await writeFile(join(repo, "note.md"), "original\n");
   git("add", "note.md"); git("commit", "-qm", "Original");
   await writeFile(join(repo, "note.md"), "original\nreviewed addition\n");
-  await setProjectOutputFolder(b.web, b.projectId, repo);
+  await setProjectDefaultFolder(b.web, b.projectId, repo);
   const go = (url: string) => b.navigate(() => b.command("Page.navigate", { url: b.origin + url }, b.sessionId));
   await go(prefix + "/?openPlugin=git"); await b.surfaceReady("git");
   await child.click("[data-git-path]"); await child.click("[data-git-index-action]");

@@ -1,5 +1,4 @@
 import { ActionError, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PRESENTATION_LIMITS } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { SURFACE_CONSEQUENCES, SURFACE_GENERIC_OPERATIONS } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { SurfaceDescription, SurfaceExclusion, SurfaceGroup, SurfaceInstallationRef, SurfaceItem, SurfaceItemAction, SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
@@ -31,8 +30,8 @@ function oneOf<const T extends string>(value: unknown, allowed: readonly T[], pa
   if (typeof value !== "string" || !(allowed as readonly string[]).includes(value)) throw malformed(part);
   return value as T;
 }
-function text(value: unknown, part: string, limit: number): string {
-  if (typeof value !== "string" || value.length === 0 || value.length > limit) throw malformed(part);
+function text(value: unknown, part: string): string {
+  if (typeof value !== "string" || value.length === 0) throw malformed(part);
   return value;
 }
 function count(value: unknown, part: string): number {
@@ -74,7 +73,7 @@ interface Pass {
 export function assertSurfaceDescription(value: unknown, candidates: SurfaceDescription): CheckedSurfaceDescription {
   const description = closed(value, "描述", ["composed_by", "revision", "corrections_revision", "groups", "reason"]);
   const composedBy = oneOf(description.composed_by, ["rules", "assistant"], "composed_by");
-  const revision = text(description.revision, "revision", PRESENTATION_LIMITS.revision);
+  const revision = text(description.revision, "revision");
   if (description.corrections_revision !== candidates.corrections_revision) throw malformed("corrections_revision");
   if (!Array.isArray(description.groups)) throw malformed("groups");
   const candidateGroups = candidates.groups.map((group, index) => candidateGroup(group, `候选 groups[${index}]`));
@@ -91,7 +90,7 @@ function candidateGroup(group: SurfaceGroup, at: string): CandidateGroup {
   if ((state === "disabled" || state === "undeclared") && kind !== "plugin") throw malformed(`${at}.state：${state} 只用在 plugin 组`);
   const owned = kind === "plugin" || kind === "outline";
   if (owned !== (group.owner_plugin_id !== undefined)) throw malformed(`${at}.owner_plugin_id：plugin 组与 outline 组必有，别的组不写`);
-  const ownerId = owned ? text(group.owner_plugin_id, `${at}.owner_plugin_id`, 200) : undefined;
+  const ownerId = owned ? text(group.owner_plugin_id, `${at}.owner_plugin_id`) : undefined;
   const owner = ownerId === undefined ? {} : { owner_plugin_id: ownerId };
   if ((state === "stale") !== (group.read_at !== undefined)) throw malformed(`${at}.read_at：stale 必有，别的状态不写`);
   const readAt = group.read_at === undefined ? {} : { read_at: timestamp(group.read_at, `${at}.read_at`) };
@@ -113,7 +112,7 @@ function checkedOutline(group: SurfaceGroup, kind: SurfaceGroup["kind"], at: str
   if ((kind === "outline") !== (group.outline !== undefined)) throw malformed(`${at}：outline 组必有，别的组不写`);
   if (group.outline === undefined) return {};
   if (group.title === undefined) throw malformed(`${at}：outline 组必有标题`);
-  if (!Array.isArray(group.outline) || group.outline.length < 1 || group.outline.length > PRESENTATION_LIMITS.outline_nodes) throw malformed(at);
+  if (!Array.isArray(group.outline) || group.outline.length < 1) throw malformed(at);
   const seen = new Set<string>();
   const nodes = group.outline.map((value, index) => {
     const path = `${at}[${index}]`, node = closed(value, path, ["subject", "depth", "progress"]);
@@ -155,7 +154,7 @@ function exclusions(value: unknown, at: string): SurfaceExclusion[] {
     const exclusion = closed(entry, `${at}[${index}]`, ["reason", "count", "owner_plugin_id"]);
     if (exclusion.reason !== "disabled") throw malformed(`${at}[${index}].reason`);
     return { reason: "disabled", ...(exclusion.count === undefined ? {} : { count: count(exclusion.count, `${at}[${index}].count`) }),
-      ...(exclusion.owner_plugin_id === undefined ? {} : { owner_plugin_id: text(exclusion.owner_plugin_id, `${at}[${index}].owner_plugin_id`, 200) }) };
+      ...(exclusion.owner_plugin_id === undefined ? {} : { owner_plugin_id: text(exclusion.owner_plugin_id, `${at}[${index}].owner_plugin_id`) }) };
   });
 }
 function hiddenAbove(value: unknown, at: string): { count: number; label: OwnedTextRef } {
@@ -180,10 +179,10 @@ function cardWord(value: unknown, owner: string, at: string, literal: boolean): 
 }
 
 function checkInstallation(value: unknown, at: string, expectedScope?: SurfaceInstallationRef["scope"]): void {
-  const record = closed(value, at, ["scope", "install_id", "installation_generation", "version", "manifest_digest"]);
+  const record = closed(value, at, ["scope", "install_id", "installation_generation", "manifest_digest"]);
   const scope = oneOf(record.scope, ["project", "home"], `${at}.scope`);
   if (expectedScope && scope !== expectedScope) throw malformed(`${at}.scope`);
-  for (const key of ["install_id", "installation_generation", "version", "manifest_digest"]) text(record[key], at + "." + key, 200);
+  for (const key of ["install_id", "installation_generation", "manifest_digest"]) text(record[key], at + "." + key);
 }
 
 function checkedCardAction(value: unknown, at: string) {
@@ -197,7 +196,7 @@ function checkedCardAction(value: unknown, at: string) {
 }
 
 function checkCardStarts(value: unknown, at: string): void {
-  if (!Array.isArray(value) || !value.length || value.length > PRESENTATION_LIMITS.overview_start) throw malformed(at);
+  if (!Array.isArray(value) || !value.length) throw malformed(at);
   const seen = new Set<string>();
   let primary = false;
   value.forEach((entry, index) => {
@@ -207,8 +206,8 @@ function checkCardStarts(value: unknown, at: string): void {
     const start = closed(entry, path, kind === "form" ? [...base, "view_id", "panel"] : base);
     checkInstallation(start.installation, `${path}.installation`);
     if (kind === "form") {
-      text(start.view_id, `${path}.view_id`, PRESENTATION_LIMITS.start_view_id);
-      text(start.panel, `${path}.panel`, PRESENTATION_LIMITS.start_panel);
+      text(start.view_id, `${path}.view_id`);
+      text(start.panel, `${path}.panel`);
     }
     const action = checkedCardAction(start.action, `${path}.action`);
     if (seen.has(action.ref) || (primary && action.primary)) throw malformed(`${path}.action`);
@@ -223,7 +222,7 @@ function checkCardEnable(value: unknown, at: string): void {
   const enable = closed(value, at, kind === "home_plugin_settings" ? base : [...base, "action", ...(kind === "project_membership" ? ["expected_revision"] : [])]);
   checkInstallation(enable.installation, `${at}.installation`, kind === "home_plugin_settings" ? "home" : "project");
   if (kind !== "home_plugin_settings") checkedCardAction(enable.action, `${at}.action`);
-  if (kind === "project_membership") text(enable.expected_revision, `${at}.expected_revision`, PRESENTATION_LIMITS.revision);
+  if (kind === "project_membership") text(enable.expected_revision, `${at}.expected_revision`);
 }
 
 function checkedPluginCard(value: SurfacePluginCard, owner: string | undefined, state: SurfaceGroup["state"], at: string): SurfacePluginCard {
@@ -239,7 +238,7 @@ function checkedPluginCard(value: SurfacePluginCard, owner: string | undefined, 
     const open = closed(card.open, `${at}.open`, ["kind", "installation", "view_id"]);
     if (open.kind !== "stage" || state === "disabled") throw malformed(`${at}.open`);
     checkInstallation(open.installation, `${at}.open.installation`);
-    text(open.view_id, `${at}.open.view_id`, PRESENTATION_LIMITS.start_view_id);
+    text(open.view_id, `${at}.open.view_id`);
   }
   if (card.enable !== undefined) {
     if (state !== "disabled") throw malformed(`${at}.enable`);
@@ -248,24 +247,19 @@ function checkedPluginCard(value: SurfacePluginCard, owner: string | undefined, 
   return value;
 }
 
-const codePoints = (value: string) => {
-  let count = 0;
-  for (const _ of value) count += 1;
-  return count;
-};
 
 /** A card's lede: the owner's own label (and invitation), and a few stored sentences, each standing on a few named sources. */
 function checkCardLede(value: unknown, owner: string, at: string): void {
   const lede = closed(value, at, ["label", "as_of", "sentences", "invite"]);
   cardWord(lede.label, owner, `${at}.label`, false);
   if (lede.as_of !== undefined) timestamp(lede.as_of, `${at}.as_of`);
-  if (!Array.isArray(lede.sentences) || lede.sentences.length > PRESENTATION_LIMITS.lede_sentences) throw malformed(`${at}.sentences`);
+  if (!Array.isArray(lede.sentences)) throw malformed(`${at}.sentences`);
   lede.sentences.forEach((entry, index) => {
     const path = `${at}.sentences[${index}]`, sentence = closed(entry, path, ["text", "sources", "mark"]);
     // Lengths are counted as the overview's schema counts them (code points), so what the owner's answer passed is not refused here.
-    if (typeof sentence.text !== "string" || !sentence.text.trim() || codePoints(sentence.text) > PRESENTATION_LIMITS.lede_sentence) throw malformed(`${path}.text`);
-    if (sentence.sources !== undefined && (!Array.isArray(sentence.sources) || sentence.sources.length > PRESENTATION_LIMITS.lede_sources
-      || new Set(sentence.sources).size !== sentence.sources.length || sentence.sources.some(source => typeof source !== "string" || !source || codePoints(source) > 200))) throw malformed(`${path}.sources`);
+    if (typeof sentence.text !== "string" || !sentence.text.trim()) throw malformed(`${path}.text`);
+    if (sentence.sources !== undefined && (!Array.isArray(sentence.sources)
+      || new Set(sentence.sources).size !== sentence.sources.length || sentence.sources.some(source => typeof source !== "string" || !source))) throw malformed(`${path}.sources`);
     if (sentence.mark !== undefined) oneOf(sentence.mark, ["yours", "changed", "gap"], `${path}.mark`);
   });
   if (lede.invite !== undefined) {
@@ -277,12 +271,12 @@ function checkCardLede(value: unknown, owner: string, at: string): void {
 
 function actionIdentity(value: unknown, at: string): { ref: string; provider?: string; primary: boolean } {
   if (!isRecord(value) || typeof value.primary !== "boolean") throw malformed(at);
-  const ref = text(value.ref, `${at}.ref`, PRESENTATION_LIMITS.action_ref);
+  const ref = text(value.ref, `${at}.ref`);
   if (SURFACE_GENERIC_OPERATIONS.some(operation => operation === ref)) {
     if (value.provider_id !== undefined) throw malformed(`${at}.provider_id`);
     return { ref, primary: value.primary };
   }
-  return { ref, provider: text(value.provider_id, `${at}.provider_id`, 200), primary: value.primary };
+  return { ref, provider: text(value.provider_id, `${at}.provider_id`), primary: value.primary };
 }
 
 function checkNotices(value: unknown, at: string): void {

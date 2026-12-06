@@ -1,17 +1,20 @@
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 import { inboxActions, inboxContentActions, createInboxContentHandlers, inboxManifest, INBOX_ACTION_PERMISSIONS, renderInboxWorkbench } from "@molis-ai/molis-work-plugin-inbox";
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { InboxActionEntry } from "@molis-ai/molis-work-plugin-inbox";
 import { registration as inboxRegistration } from "@molis-ai/molis-work-plugin-inbox/registration";
 import { runInNewContext } from "node:vm";
 import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks, withPagePacks } from "./fixtures/page-text-packs.js";
 import { createActionMcpPorts, actionMcpToolName, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
-import { sceneConfigurationActions, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, sceneConfigurationActions, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference, pluginPagesFor, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
+import { AttentionModule } from "@molis-ai/molis-work-module-attention-resumption";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
@@ -67,7 +70,7 @@ test("inbox rows stay in tab order when selection changes", () => {
   });
   const factory = runInNewContext(pageTextScriptForPacks("zh", packs) + "\n(" + inboxRegistration.workbench!.clientFactory! + ")", {
     AbortController, DOMException, document, CSS: { escape: (value: string) => value },
-    sessionStorage: { getItem: () => null, setItem() {} }, molisWorkRequest: async () => ({ results: [] }),
+    sessionStorage: { getItem: () => null, setItem() {} }, molisWorkRequest: async () => ({ items: [], next_cursor: null }),
   });
   factory({
     root, scope: { alive: true, visible: true, assertCurrent() {}, own() {}, frame() {}, whenVisible(start: () => void) { start(); } },
@@ -93,6 +96,7 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
   const actions = host.actionClient(reference);
   const caller: ActionCallContext = { actor_id: "test-owner", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
+  const inbox = bindActionClient(actions, () => caller);
   const server = createMolisWorkWebServer({ homeDirectory, controlToken: TOKEN, localHost: host });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
@@ -138,11 +142,22 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
 
   const listed = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries`);
   assert.equal(listed.status, 200);
-  const listedBody = await listed.json() as { entries: Array<{ entry_key: string; status: string; revision: number; subject_id: string }> };
-  assert.equal(listedBody.entries.length, 1);
-  assert.equal(listedBody.entries[0]?.subject_id, "inbox-plugin-item");
-  assert.equal(listedBody.entries[0]?.status, "open");
-  const entryKey = listedBody.entries[0]!.entry_key;
+  const listedBody = await listed.json() as Page<InboxActionEntry>;
+  assert.equal(listedBody.items.length, 1);
+  assert.equal(listedBody.items[0]?.subject_id, "inbox-plugin-item");
+  assert.equal(listedBody.items[0]?.status, "open");
+  const entryKey = listedBody.items[0]!.entry_key;
+  const notifications = t.mock.method(pluginPagesFor(homeDirectory).events.slices, "invalidate");
+  const inboxChanges = () => notifications.mock.calls.filter(call => call.arguments[0].plugin_uuid === inboxManifest.plugin_uuid).map(call => call.arguments[1]);
+  const changedEntry = { topics: ["self", "search", "home", "mainline"], subjects: [{ kind: "inbox_entry", id: entryKey }] };
+  const library = new LocalProjectDatabase(project.database_path);
+  t.after(() => library.close());
+  library.db.exec("CREATE TRIGGER refuse_inbox_write AFTER INSERT ON attention_dispositions BEGIN SELECT RAISE(ABORT, 'fixture rollback'); END");
+  try {
+    await assert.rejects(actions.invoke(caller, inboxActions.setStatus, { entry_key: entryKey, status: "done" }));
+    assert.equal((await inbox.invoke(inboxActions.list, {})).items[0]!.status, "open");
+    assert.deepEqual(inboxChanges(), [], "the rejected SQLite statement rolls back without invalidating the page or any aggregate");
+  } finally { library.db.exec("DROP TRIGGER refuse_inbox_write"); }
 
   const pageHtml = await (await webFetch(`${origin}${prefix}/`)).text();
   const page = ownerDocument(pageHtml, "data-inbox-workbench");
@@ -172,6 +187,7 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   assert.equal(started.status, 200);
   const startedBody = await started.json() as { entry: { status: string; revision: number } };
   assert.equal(startedBody.entry.status, "in_progress");
+  assert.deepEqual(inboxChanges(), [changedEntry], "a status change updates just this entry in its four projections");
   // On this machine the last action wins (spec slimming §5.8): no revision is sent, and a caller that still sends one has it dropped.
   // The later click lands on top of the change made in between. The person's handling is the platform's record (batch 113 item 20): the
   // revision stays the owner's, and nothing on the owner's entry is written.
@@ -192,6 +208,9 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   assert.equal(completedAgain.status, 200);
   const completedAgainBody = await completedAgain.json() as { entry: { revision: number } };
   assert.equal(completedAgainBody.entry.revision, completedBody.entry.revision);
+  // The status command's refresh is declared and sent by the platform after it succeeds, so the call asks its caller nothing after the
+  // write (RAC-808); a repeat that changes nothing therefore refreshes the same entry once more, and only that entry.
+  assert.deepEqual(inboxChanges(), [changedEntry, changedEntry, changedEntry], "completing the entry a second time refreshes only that entry again");
 
   const afterHtml = await (await webFetch(`${origin}${prefix}/`)).text();
   const after = ownerDocument(afterHtml, "data-inbox-workbench");
@@ -209,8 +228,8 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   });
   assert.equal(addedSecond.status, 200);
   const secondListed = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries`);
-  const secondEntry = ((await secondListed.json()) as { entries: Array<{ entry_key: string; status: string; revision: number; subject_id: string }> })
-    .entries.find((entry) => entry.subject_id === "inbox-plugin-item-2");
+  const secondEntry = ((await secondListed.json()) as Page<InboxActionEntry>)
+    .items.find((entry) => entry.subject_id === "inbox-plugin-item-2");
   assert.ok(secondEntry);
   const dismissed = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/${secondEntry.entry_key}/status`, {
     method: "POST",
@@ -228,8 +247,8 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   });
   assert.equal(doneAfterDismiss.status, 400, await doneAfterDismiss.clone().text());
   const stillDismissed = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries`);
-  const stillDismissedEntry = ((await stillDismissed.json()) as { entries: Array<{ entry_id: string; status: string; revision: number }> })
-    .entries.find(entry => entry.entry_id === secondEntry.entry_id);
+  const stillDismissedEntry = ((await stillDismissed.json()) as Page<InboxActionEntry>)
+    .items.find(entry => entry.entry_id === secondEntry.entry_id);
   assert.deepEqual([stillDismissedEntry?.status, stillDismissedEntry?.revision], ["dismissed", dismissedBody.entry.revision]);
   const afterDismissHtml = await (await webFetch(`${origin}${prefix}/`)).text();
   const afterDismiss = ownerDocument(afterDismissHtml, "data-inbox-workbench");
@@ -271,6 +290,7 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   assert.equal(disconnected.status, 503, "an enabled binding cannot claim readiness without its provider");
   functionEnv.TYPESAFE_API_KEY = "fixture-not-used-for-network";
 
+  const beforeBinding = inboxChanges().length;
   const bound = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/judgment`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -280,6 +300,12 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   const afterBinding = (await actions.discover(caller)).find(action => action.capability_id === inboxActions.evaluateJudgment.capability_id)!;
   assert.notEqual(afterBinding.availability.available ? "available" : afterBinding.availability.code, "actions.binding_required");
   assert.equal((await bound.json() as { function_key: string }).function_key, "system_pick_inbox_next");
+  const bindingRevision = async () => (await host.sceneClient(reference).usages(caller)).find(usage => usage.scene_id === "inbox.next")?.revision;
+  const originalRevision = await bindingRevision();
+  assert.ok(originalRevision);
+  await actions.invoke(caller, inboxActions.writeJudgment, { function_key: "system_pick_inbox_next" });
+  assert.equal(await bindingRevision(), originalRevision, "repeating the same binding retains the revision used by saved suggestions");
+  assert.deepEqual(inboxChanges().slice(beforeBinding), [{ topics: ["self", "home"] }]);
 
   const rebound = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/judgment`);
   assert.equal((await rebound.json() as { function_key: string }).function_key, "system_pick_inbox_next");
@@ -310,9 +336,9 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   const reopened = await handleMcpMessage({ id: 1, method: "tools/call", params: { name: statusName,
     arguments: { entry_key: entryKey, status: "open" } } }, mcp);
   assert.equal((reopened!.result as { isError?: boolean }).isError, false);
-  const internal = await actions.invoke(caller, inboxActions.list, {}) as { entries: Array<{entry_key: string; project_id: string; status: string}> };
-  assert.equal(internal.entries.find(entry => entry.entry_key === entryKey)?.status, "open");
-  assert.ok(internal.entries.every(entry => entry.project_id === project.project_id));
+  const internal = await inbox.invoke(inboxActions.list, {});
+  assert.equal(internal.items.find(entry => entry.entry_key === entryKey)?.status, "open");
+  assert.ok(internal.items.every(entry => entry.project_id === project.project_id));
   const visible = await (await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries`)).json();
   assert.deepEqual(visible, internal, "MCP writes must be visible through the actual HTTP entry");
 
@@ -329,9 +355,33 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   await host.closeProject(reference);
   // Feed owns its item's entry, and the Inbox lists an owned entry only while its owner runs in the project (PG-094 S12): with
   // Inbox back but Feed still out, the entry is kept but not listed; putting Feed back lists it again.
-  assert.deepEqual(await actions.invoke(caller, inboxActions.list, {}), { ...internal, entries: [] });
+  assert.deepEqual(await actions.invoke(caller, inboxActions.list, {}), { ...internal, items: [] });
   await withCatalog({ homeDirectory }, catalog => catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "feed", actor_id: "test" }));
   assert.deepEqual(await actions.invoke(caller, inboxActions.list, {}), internal, "reopening registers actions and retains the real business state");
+
+  const attention = new AttentionModule(library.db, { exists: () => true });
+  const owner = listedBody.items[0]!.owner_plugin_uuid;
+  const addedKeys = Array.from({ length: 53 }, (_, i) => attention.commands.create({ project_id: project.project_id,
+    owner_plugin_uuid: owner, subject_type: "feed_item", subject_id: "page-material-" + i, reason: "manual" }).entry.entry_id);
+  const expectedIds = [...internal.items.map(entry => entry.entry_id), ...addedKeys].sort();
+  const first = await inbox.invoke(inboxActions.list, {});
+  assert.deepEqual(first.items.map(entry => entry.entry_id), expectedIds.slice(0, 50));
+  assert.ok(first.next_cursor);
+  const anchor = first.items.at(-1)!;
+  attention.commands.deleteSubject(project.project_id, anchor.subject_type, anchor.subject_id, owner);
+  const restUrl = `${origin}${prefix}/api/plugins/${inboxManifest.plugin_uuid}/entries?` + new URLSearchParams({ cursor: first.next_cursor, page_size: "5" });
+  const rest = await (await webFetch(restUrl)).json() as Page<InboxActionEntry>;
+  assert.deepEqual(rest.items.map(entry => entry.entry_id), expectedIds.slice(50), "the HTTP cursor survives deletion of its last row");
+  assert.equal(rest.next_cursor, null, "an exactly full last page has no continuation");
+
+  insertFeedItem(project, "workflow-replay-item");
+  const handoff = { request_id: "workflow-replay", title: "Handoff", body: "Read this item", source_ref: { kind: "feed_item", id: "workflow-replay-item" } };
+  const workflow = { ...caller, audience: "workflow" as const, permissions: [...caller.permissions, "feed:write"] };
+  const handIn = () => bindActionClient(actions, () => workflow).invoke(inboxContentActions.receive, handoff);
+  const beforeHandoff = inboxChanges().length;
+  const received = await handIn();
+  assert.deepEqual(await handIn(), received);
+  assert.deepEqual(inboxChanges().slice(beforeHandoff), [{ topics: changedEntry.topics, subjects: [received.subject] }], "an admitted item refreshes its projections once across replay");
 
   function webFetch(input: string, init: RequestInit = {}): Promise<Response> {
     const method = (init.method ?? "GET").toUpperCase();

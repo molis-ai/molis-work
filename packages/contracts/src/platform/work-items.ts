@@ -13,7 +13,7 @@ import type { ActionDefinition, ExactActionReference } from "./actions.js";
 /** 「建成 xx」「变成 xx」: make one object named so; the same `request_id` gives the same object, so a retried call makes one. */
 export interface WorkItemCreateInput { name: string; request_id: string }
 export interface WorkItemCreateResult { subject: ActionSubject }
-/** The owner's own relation: what in this plugin belongs with this object (a Goal's documents). At most 200. */
+/** The owner's own relation: what in this plugin belongs with this object (a Goal's documents). */
 export interface WorkItemRelatedInput { subject: ActionSubject }
 export interface WorkItemRelatedResult { subjects: ActionSubject[] }
 /**
@@ -24,21 +24,19 @@ export interface WorkItemNextStep { text: string; waiting_on?: string; start?: {
 export interface WorkItemNextInput { subjects: ActionSubject[] }
 export interface WorkItemNextResult { items: Array<{ subject: ActionSubject; next: WorkItemNextStep | null }> }
 
-export const WORK_ITEM_LIMITS = { name: 120, related: 200, next_subjects: 200, text: 200, waiting_on: 200 } as const;
-
-const text = (max: number) => ({ type: "string", minLength: 1, maxLength: max }) as const;
-export const WORK_ITEM_CREATE_INPUT_SCHEMA = { type: "object", properties: { name: text(WORK_ITEM_LIMITS.name), request_id: text(200) }, required: ["name", "request_id"] } as const;
+const text = { type: "string", minLength: 1 } as const;
+export const WORK_ITEM_CREATE_INPUT_SCHEMA = { type: "object", properties: { name: text, request_id: text }, required: ["name", "request_id"] } as const;
 export const WORK_ITEM_CREATE_OUTPUT_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA }, required: ["subject"] } as const;
 export const WORK_ITEM_RELATED_INPUT_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA }, required: ["subject"] } as const;
-export const WORK_ITEM_RELATED_OUTPUT_SCHEMA = { type: "object", properties: { subjects: { type: "array", maxItems: WORK_ITEM_LIMITS.related, items: ACTION_SUBJECT_SCHEMA } },
+export const WORK_ITEM_RELATED_OUTPUT_SCHEMA = { type: "object", properties: { subjects: { type: "array", items: ACTION_SUBJECT_SCHEMA } },
   required: ["subjects"] } as const;
-export const WORK_ITEM_NEXT_INPUT_SCHEMA = { type: "object", properties: { subjects: { type: "array", minItems: 1, maxItems: WORK_ITEM_LIMITS.next_subjects, items: ACTION_SUBJECT_SCHEMA } },
+export const WORK_ITEM_NEXT_INPUT_SCHEMA = { type: "object", properties: { subjects: { type: "array", minItems: 1, items: ACTION_SUBJECT_SCHEMA } },
   required: ["subjects"] } as const;
-export const WORK_ITEM_NEXT_STEP_SCHEMA = { type: "object", properties: { text: { type: "string", minLength: 1, maxLength: WORK_ITEM_LIMITS.text },
-  waiting_on: { type: "string", minLength: 1, maxLength: WORK_ITEM_LIMITS.waiting_on },
+export const WORK_ITEM_NEXT_STEP_SCHEMA = { type: "object", properties: { text: { type: "string", minLength: 1 },
+  waiting_on: { type: "string", minLength: 1 },
   start: { type: "object", properties: { action: { ...ACTION_REFERENCE_SCHEMA, required: ["capability_id", "version", "provider_id"] }, input: { type: "object" } },
     required: ["action", "input"] } }, required: ["text"] } as const;
-export const WORK_ITEM_NEXT_OUTPUT_SCHEMA = { type: "object", properties: { items: { type: "array", maxItems: WORK_ITEM_LIMITS.next_subjects, items: { type: "object",
+export const WORK_ITEM_NEXT_OUTPUT_SCHEMA = { type: "object", properties: { items: { type: "array", items: { type: "object",
   properties: { subject: ACTION_SUBJECT_SCHEMA, next: { anyOf: [{ type: "null" }, WORK_ITEM_NEXT_STEP_SCHEMA] } }, required: ["subject", "next"] } } },
   required: ["items"] } as const;
 

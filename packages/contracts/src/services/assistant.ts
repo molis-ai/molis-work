@@ -1,8 +1,9 @@
 import type { AssistantSubtaskBinding } from "./assistant-subtasks.js";
 export type { AssistantSubtaskBinding, AssistantSubtaskAnswer, AssistantSubtaskResumeAnswer, AssistantSubtaskReview, AssistantSdkSubtaskReview, AssistantRequestResult } from "./assistant-subtasks.js";
 import type { CharacterRoleRef, PersonalCharacterRef, ProjectCharacterMemberRef } from "../modules/characters.js";
+import type { ModelThinking } from "../modules/model-providers.js";
 import type { MaterialRef } from "../platform/project-materials.js";
-import type { SkillRef } from "./agent-definitions.js";
+import type { SkillSelection } from "./agent-definitions.js";
 import type { SkillCatalogEntry, SkillPick } from "./skills.js";
 import type { AssistantMemoryCandidate, AssistantRoundMemory } from "./assistant-memory.js";
 export type { AssistantMemory, AssistantMemoryCandidate, AssistantMemoryPrefs, AssistantRoundMemory } from "./assistant-memory.js";
@@ -643,7 +644,7 @@ export interface AssistantUsage {
  * reference, or a running Plugin's role material by the Plugin's id (its `plugin_uuid`) and the role's id. Nothing else names a method.
  */
 export type AssistantMethodSelection =
-  | { kind: "skill"; ref: SkillRef }
+  | { kind: "skill"; ref: SkillSelection }
   | { kind: "role"; plugin_id: string; role_id: string };
 
 /**
@@ -793,7 +794,7 @@ export interface AssistantRoundDiagnostics {
     character: { ref: CharacterRoleRef; title: string } | null;
     prompts: Array<{ prompt_id: string; version: number; layer: string; user_revision?: number }>;
     history?: "digest";
-    thinking?: "adaptive";
+    thinking?: ModelThinking;
   } | null;
   /** What the round was given, and whether the person added it or it came from the page. */
   materials: Array<{ kind: AssistantMaterial["kind"]; title: string; explicit: boolean; draft?: boolean; object?: AssistantObjectRef;

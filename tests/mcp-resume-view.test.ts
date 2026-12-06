@@ -59,7 +59,7 @@ test("C7 Goals' resume summary keeps the recovery order and leaves completed Goa
   assert.equal(summary.progress?.done, 1);
   assert.ok(summary.progress?.items.some(item => item.id === "done" && item.status === "completed"));
   assert.deepEqual(goalsResumeSummary([], none), {
-    title: "目标", focus: null, next: [], progress: { total: 0, done: 0, items: [] },
+    title: "目标", focus: null, next: [], progress: { total: 0, done: 0, items: [], next_cursor: null },
   });
 });
 
@@ -90,7 +90,7 @@ test("context_resolve shows Goals' own pick as the focus and writes no Session",
     };
     catalog.bindRuntimeContext({
       context: runtimeHost.runtimeContext, project_id: project.project_id,
-      actor_id: "focus-user", user_confirmed: true,
+      actor_id: "focus-user",
     });
     catalog.close();
     host = createMolisWorkLocalHost({ homeDirectory: directory });

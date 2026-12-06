@@ -15,11 +15,11 @@ import {
   WORKBENCH_UI_SLOTS,
   createWorkbenchUiHost,
   mountContributionsOf,
-  renderMolisWorkPrimitiveCatalog,
   renderWorkbenchDocument,
   renderWorkbenchRefreshDocument,
   renderStagePage,
 } from "@molis-ai/molis-work-app-workbench";
+import { renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench/board";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { surfaceRenderer, surfaceRenderers, type SurfaceCallModel } from "@molis-ai/molis-work-plugin-goals/page";

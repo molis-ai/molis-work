@@ -44,7 +44,7 @@ export interface PluginOriginalRangeContent {
 
 /**
  * The Host's existing material readers. Available only to Host-executed plugins, inside their own concurrent actions.
- * Each method appears only for its declared permission and rechecks the running action and grant before effects and return.
+ * Each call asks the permission service for its service (batch 113 P3) and rechecks the running action and that answer before effects and return.
  * The plugin must still call beforeEffect before saving a result against the version it read.
  */
 export interface PluginMaterialsClient {

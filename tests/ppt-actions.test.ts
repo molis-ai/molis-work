@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { pptActions as actions, PPT_ACTION_PERMISSIONS, pptxFilename, slidesFromMarkdown, PPT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
+import { pptActions as actions, pptContentActions, PPT_ACTION_PERMISSIONS, pptxFilename, slidesFromMarkdown, PPT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
 import { slideContent, type PptRecord } from "@molis-ai/molis-work-plugin-ppt/contract";
 import { openPptStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { pagesActions, PAGES_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-pages";
 import { openTestHome } from "./fixtures/test-home.js";
-import type { MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
+import { pluginPagesFor, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
 async function fixture(t: test.TestContext) {
   const { home, host, createProject } = await openTestHome(t);
   const { reference: ref } = await createProject("PPT actions", ["ppt", "pages"]);
@@ -24,7 +25,7 @@ test("PPT actions share records, typed slides, colors and export", async t => {
   const catalog = await f.bound.discover();
   for (const action of Object.values(actions)) assert.ok(catalog.some(item => item.capability_id === action.capability_id));
   let { presentation } = await invoke("create", { title: "季度演示" }); const id = presentation.id;
-  assert.equal((await invoke("list")).presentations[0].id,id);
+  assert.equal((await invoke("list")).items[0].id,id);
   assert.equal(presentation.slides.length,1);
   await assert.rejects(f.client.invoke({ ...f.caller, project_id: "b" }, actions.list, {}), { code: "actions.scope_mismatch" });
   await assert.rejects(f.client.invoke({ ...f.caller, permissions: ["ppt:read"] }, actions.create, {}), { code: "actions.forbidden" });
@@ -48,8 +49,8 @@ test("PPT actions share records, typed slides, colors and export", async t => {
   try{foreign=store.create({}).id;}finally{store.close();}
   for(const action of [actions.get,actions.export,actions.delete])await assert.rejects(f.bound.invoke(action,{id:foreign}),{code:'ppt.not_found'});
   await f.host.closeProject(f.ref); assert.deepEqual((await invoke('get',{id})).presentation,published.presentation);
-  await invoke('delete',{id}); assert.deepEqual((await invoke('list')).presentations,[]);
-  const another=await fixture(t);assert.deepEqual((await another.bound.invoke(actions.list,{})).presentations,[]);
+  await invoke('delete',{id}); assert.deepEqual((await invoke('list')).items,[]);
+  const another=await fixture(t);assert.deepEqual((await another.bound.invoke(actions.list,{})).items,[]);
 });
 
 test("a slide list saved with the version it read keeps what another writer added or changed meanwhile (decision 70)", async t => {
@@ -158,7 +159,7 @@ test("PPT outline from a Pages document reads it through Pages' own actions with
   const { document: page } = await both.invoke(pagesActions.create, { title: "周会纪要" });
   await both.invoke(pagesActions.update, { id: page.id, markdown: "## 进展\n\n- 上线灰度\n" });
   const listed = await both.invoke(actions.outlinePages, {});
-  assert.deepEqual(listed.documents.map(doc => doc.title), ["周会纪要"]);
+  assert.deepEqual(listed.items.map(doc => doc.title), ["周会纪要"]);
   const { presentation } = await both.invoke(actions.create, {});
   const outlined = await both.invoke(actions.outline, { id: presentation.id, page_id: page.id });
   // An untitled deck takes the document's title; its sections become slides.
@@ -170,9 +171,18 @@ test("PPT outline from a Pages document reads it through Pages' own actions with
   // Without Pages permission the caller sees no Pages documents and cannot read the document through PPT either.
   const pptOnly = bindActionClient(f.client, () => ({ ...f.caller, permissions: PPT_ACTION_PERMISSIONS.filter(permission => permission !== "pages:read") }));
   const unreadable = await pptOnly.invoke(actions.outlinePages, {});
-  assert.deepEqual(unreadable.documents, []);
+  assert.deepEqual(unreadable.items, []);
   assert.ok(unreadable.unavailable_reason);
   await assert.rejects(pptOnly.invoke(actions.outline, { id: presentation.id, page_id: page.id }), { code: "actions.forbidden" });
+  const { document: other } = await both.invoke(pagesActions.create, { title: "另一份纪要" });
+  const first = await both.invoke(actions.outlinePages, { page_size: 1 });
+  assert.equal(first.items.length, 1);
+  assert.ok(first.next_cursor);
+  const anchor = first.items[0]!.id;
+  await both.invoke(pagesActions.delete, { id: anchor });
+  const continued = await both.invoke(actions.outlinePages, { cursor: first.next_cursor });
+  assert.deepEqual(continued.items.map(item => item.id), [anchor === page.id ? other.id : page.id]);
+  assert.equal(continued.next_cursor, null);
 });
 test("RAC-1617: PPT counts a deck's title and description in Unicode characters, as its action schemas do", async t => {
   // create/update in src/actions.ts allow an 80-character title and a 2000-character description; one 🟢 is one character but two UTF-16 units.
@@ -239,4 +249,77 @@ test("F-plugins-rest-w2-09: slidesFromMarkdown keeps 7-12 bullets on headed slid
 
   const unheaded = slidesFromMarkdown(Array.from({ length: 8 }, (_, i) => `纯段落 ${i + 1}`).join("\n"), "默认");
   assert.deepEqual(unheaded.slides.map(slide => slide.bullets?.length), [6, 2]);
+});
+
+test("113-6 PPT notifies the committed deck once and stays quiet on replays and rollback", async t => {
+  const f = await fixture(t);
+  const { bound } = f;
+  await bound.invoke(actions.list, {});
+  const db = openPartitionLibraryDatabase(f.home, f.ref.project_id, PPT_PLUGIN_ID);
+  t.after(() => db.close());
+  const events = pluginPagesFor(f.home).events, publish = events.invalidate.bind(events);
+  const notices: unknown[] = [];
+  let refuse = false;
+  t.mock.method(events, "invalidate", (...args: Parameters<typeof publish>) => {
+    if (refuse) throw new Error("the caller's access has ended");
+    const [owner, input] = args;
+    const target = input as InvalidateTarget | undefined;
+    if (owner.plugin_uuid === PPT_PLUGIN_ID && target?.topics?.length !== 0) {
+      const id = target?.subjects?.[0]?.id;
+      const record = id ? db.prepare<[string], { title: string }>("SELECT title FROM presentations WHERE id = ?").get(id) : undefined;
+      notices.push([target, record?.title ?? null]);
+    }
+    publish(...args);
+  });
+  const subject = (id: string) => ({ kind: "presentation", id });
+  const change = (id: string, title: string | null) => [{ topics: ["self", "search"], subjects: [subject(id)] }, title];
+  const deck = (await bound.invoke(actions.create, { title: "First" })).presentation;
+  const edited = (await bound.invoke(actions.update, { id: deck.id, title: "Second" })).presentation;
+  assert.deepEqual(notices.splice(0), [change(deck.id, "First"), change(deck.id, "Second")]);
+  assert.equal((await bound.invoke(actions.update, { id: deck.id, title: "Second" })).presentation.version, edited.version);
+  await assert.rejects(f.client.invoke({ ...f.caller, signal: AbortSignal.abort() }, actions.update, { id: deck.id, title: "Cancelled" }));
+  assert.equal((await bound.invoke(actions.get, { id: deck.id })).presentation.title, "Second");
+  const handoff = { title: "Handoff", body: "## Handoff\n- One", request_id: "workflow-deck" };
+  const received = await bound.invoke(pptContentActions.receive, handoff);
+  await bound.invoke(pptContentActions.receive, handoff);
+  assert.deepEqual(notices.splice(0), [change(received.subject.id, "Handoff")]);
+
+  const carried = await bound.invoke(actions.placementExport, { subject: subject(deck.id) });
+  const input = { kind: "presentation", record: carried.record, request_id: "copied-deck" };
+  const copy = await bound.invoke(actions.placementPut, input);
+  await bound.invoke(actions.placementPut, input);
+  assert.deepEqual(notices.splice(0), [change(copy.subject.id, "Second")]);
+
+  // The row is inserted before its receipt. A failing receipt must roll both back and publish nothing.
+  db.exec("CREATE UNIQUE INDEX one_copy_receipt ON presentation_copies ((1)) WHERE substr(request_id, 1, 5) = 'copy:'");
+  await assert.rejects(bound.invoke(actions.placementPut, { ...input, request_id: "failing-copy" }), /UNIQUE constraint failed/u);
+  assert.deepEqual((await bound.invoke(actions.list, {})).items.map(deck => deck.id).sort(), [deck.id, copy.subject.id, received.subject.id].sort());
+  assert.deepEqual(notices, []);
+  const remove = { subject: copy.subject, revision: copy.revision };
+  await bound.invoke(actions.placementRemove, remove);
+  assert.equal((await bound.invoke(actions.placementRemove, remove)).removed, false);
+  assert.deepEqual(notices, [change(copy.subject.id, null)]);
+
+  // Access ends after the commit: the Host refuses the notice, and the committed write is still the call's result.
+  refuse = true;
+  assert.equal((await bound.invoke(actions.update, { id: deck.id, title: "Third" })).presentation.title, "Third");
+  refuse = false;
+  assert.equal((await bound.invoke(actions.get, { id: deck.id })).presentation.title, "Third");
+});
+
+test("113-6 PPT pages include tied timestamps beyond the first page after its last deck is deleted", async t => {
+  const f = await fixture(t);
+  const store = openPptStore(f.home, f.ref.project_id);
+  const db = openPartitionLibraryDatabase(f.home, f.ref.project_id, PPT_PLUGIN_ID);
+  t.after(() => { db.close(); store.close(); });
+  const expected = Array.from({ length: 57 }, (_, i) => store.create({ title: String(i) }).id).sort().reverse();
+  db.prepare("UPDATE presentations SET updated_at = ?").run("2026-11-12T01:00:00.000Z");
+  const first = await f.bound.invoke(actions.list, {});
+  assert.ok(first.next_cursor && first.items.length < expected.length);
+  assert.deepEqual(first.items.map(row => row.id), expected.slice(0, first.items.length));
+  store.delete(first.items.at(-1)!.id);
+  const rest = await f.bound.invoke(actions.list, { cursor: first.next_cursor, page_size: 57 });
+  assert.deepEqual(rest.items.map(row => row.id), expected.slice(first.items.length));
+  assert.equal(rest.next_cursor, null);
+  await assert.rejects(f.bound.invoke(actions.list, { cursor: "broken" }), { code: "ppt.invalid" });
 });

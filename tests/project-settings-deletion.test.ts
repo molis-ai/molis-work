@@ -69,10 +69,10 @@ test("RAC-1330 project settings deletion requires authorization and confirmation
   const workspace = join(directory, "repository");
   await mkdir(workspace);
   await writeFile(join(workspace, "source.ts"), "export const keep = true;\n");
-  const linkedWorkspace = (await withCatalog({ homeDirectory: homeDirectory }, catalog => catalog.addWorkspaceProject({ canonical_path: workspace, project_id: project.project_id, actor_id: "test-user", user_confirmed: true })));
-  (await withCatalog({ homeDirectory: homeDirectory }, catalog => catalog.addWorkspaceProject({ canonical_path: workspace, project_id: other.project_id, actor_id: "test-user", user_confirmed: true })));
+  const linkedWorkspace = (await withCatalog({ homeDirectory: homeDirectory }, catalog => catalog.addWorkspaceProject({ canonical_path: workspace, project_id: project.project_id, actor_id: "test-user" })));
+  (await withCatalog({ homeDirectory: homeDirectory }, catalog => catalog.addWorkspaceProject({ canonical_path: workspace, project_id: other.project_id, actor_id: "test-user" })));
   const context = { runtime_id: "codex", stable_work_context_id: "project-delete-session", host_declares_stable: true };
-  (await withCatalog({ homeDirectory: homeDirectory }, catalog => catalog.bindRuntimeContext({ context, project_id: project.project_id, actor_id: "test-user", user_confirmed: true })));
+  (await withCatalog({ homeDirectory: homeDirectory }, catalog => catalog.bindRuntimeContext({ context, project_id: project.project_id, actor_id: "test-user" })));
   const initial = await fetch(origin + prefix + "/settings/general");
   assert.equal(initial.status, 200);
   const workbench = await initial.text();

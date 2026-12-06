@@ -1,13 +1,13 @@
 import { choosableRoles, roleKey } from "./assistant-characters.js";
 import { format, say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { roleData, PLUGIN_MATERIAL_NOTICE, type MethodHandoff } from "./assistant-method-materials.js";
-import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { agentTextMaterialContent, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { findSubjectReader, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import type { AssistantMethod, AssistantMethodSelection, AssistantContextSnapshot, AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ASSISTANT_METHOD_ACTIONS } from "./assistant-rule-actions.js";
-import { SKILL_ROUND_AUTO_LIMIT, SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
+import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { MAINLINE_PROVIDER_ID, mainlineItemActions, type MainlineContentsResult, type MainlineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { capabilityDirectory, knowledgeDirectory, knowledgeFact } from "./assistant-directory.js";
 import { identity } from "./assistant-relations.js";
@@ -19,7 +19,7 @@ import type { PersonActions } from "./assistant-executor.js";
 import { landingMaterials } from "./assistant-landing.js";
 import { formatExternalSessionObjectBackground, formatExternalSessionReferenceText, formatPageContextLines, formatSentMaterialBlock, isExternalSessionObject } from "./assistant-external-sessions.js";
 import { readPickedPiece } from "./assistant-send-materials.js";
-import { skillChoiceRow, skillRefKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
+import { skillChoiceRow, skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { belongsElsewhere, whereNow, type AssistantServicePorts, type RoundMaterials } from "./assistant-service-shared.js";
 import { RELATION_WORDS, describeObjects } from "./assistant-present.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
@@ -30,8 +30,8 @@ import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 /** One chosen or listed method, whatever else the page sent with it: a Skill by its exact reference, a role by its Plugin id and role id. */
 function methodKey(method: AssistantMethodSelection | AssistantMethod): string {
   if (method.kind === "role") return `role\0${method.plugin_id}\0${method.role_id}`;
-  // The shared comparison key (`/skill-ref`): a Skill's identity is its whole exact reference, not an id two versions share.
-  return `skill\0${skillRefKey("skill" in method ? method.skill.ref : method.ref)}`;
+  // The shared comparison key (`/skill-ref`): the same Skill can be selected from different installations or revisions.
+  return `skill\0${skillSelectionKey("skill" in method ? method.skill.ref : method.ref)}`;
 }
 
 /** Split a long text into materials the runtime accepts (each at most 20,000 UTF-16 units with its header), whole characters per part. */
@@ -87,13 +87,13 @@ async function readWorkItemContextMaterial(
     if (!item) return null;
     const contents = await actions.invoke(
       { capability_id: mainlineItemActions.contents.capability_id, version: mainlineItemActions.contents.version, provider_id: MAINLINE_PROVIDER_ID },
-      { item_id: item.item_id },
+      { item_id: item.item_id, page_size: 20 },
     ).catch(() => null) as MainlineContentsResult | null;
     const lines = [
       `本轮对话所属事项：${item.name ? `「${cutHead(item.name, 120)}」` : `${item.source?.kind ?? "work_item"}:${item.source?.id ?? item.item_id}`}（id: ${item.item_id}）。`,
     ];
     if (contents) {
-      const held = contents.held.slice(0, 20).map(ref => `- ${ref.kind}:${ref.id}`);
+      const held = contents.held.map(ref => `- ${ref.kind}:${ref.id}`);
       const related = contents.related.flatMap(group => group.subjects.slice(0, 10).map(ref => `- ${ref.kind}:${ref.id}`));
       if (held.length) lines.push("事项内已放进的对象：", ...held);
       if (related.length) lines.push("来源关联的对象：", ...related);
@@ -114,7 +114,7 @@ async function chooseAssistantMethods(reads: Pick<AssistantWorkReads, "readRole"
   // A work an executor carries hands its Skills over by reference (§2.3): the executor's round reads them, as itself, not this one.
   const handedOver = work.executor.kind === "plugin";
   const refs = handedOver ? [] : [...new Map(materials.flatMap(item => item.kind === "method" && item.method?.kind === "skill" ? [[methodKey(item.method), item.method.ref] as const] : [])).values()];
-  const names = new Map(materials.flatMap(item => item.kind === "method" && item.method?.kind === "skill" && item.method.name ? [[skillRefKey(item.method.ref), item.method.name] as const] : []));
+  const names = new Map(materials.flatMap(item => item.kind === "method" && item.method?.kind === "skill" && item.method.name ? [[skillSelectionKey(item.method.ref), item.method.name] as const] : []));
   const read = refs.length ? await reads.readSkills(work, refs, names, categories) : undefined;
   if (read) handoffs.push(read.handoff);
   const out: AssistantMaterial[] = [];
@@ -124,7 +124,7 @@ async function chooseAssistantMethods(reads: Pick<AssistantWorkReads, "readRole"
     if (chosen.kind === "skill") {
       const skill = read!.skills.find(item => methodKey({ kind: "skill", ref: item.ref }) === methodKey(chosen))!;
       out.push({ ...material, title: `方法：${skill.name}`, method: { kind: "skill", ref: skill.ref, name: skill.name },
-        text: `用户为这一轮选定的方法「${skill.name}」（v${skill.ref.version}）。这一轮按它的步骤做：\n${skill.body}` });
+        text: `用户为这一轮选定的方法「${skill.name}」。这一轮按它的步骤做：\n${skill.body}` });
       continue;
     }
     const role = await reads.readRole(work, chosen);
@@ -197,10 +197,9 @@ export class AssistantRoundMaterials {
         ...lines].join("\n")));
     }
     // Background work it started: those still running, and those that ended since its latest round began.
-    const jobs = await this.link.jobs.material(work).catch(() => undefined);
+    // What its sub-tasks handed back that it has not had yet (marked with the rest once the round has started). The two are read at once (B-08).
+    const [jobs, handed] = await Promise.all([this.link.jobs.material(work).catch(() => undefined), this.link.delegations.material(work)]);
     if (jobs) dynamic.push(...chunked({ title: "后台任务" }, "jobs", jobs));
-    // What its sub-tasks handed back that it has not had yet (marked with the rest once the round has started).
-    const handed = await this.link.delegations.material(work);
     if (handed) dynamic.push(handed);
     // Professional roles this work may hand a part to (choosable here now): semi-static per scope, so it sits before `situation`.
     const rolesText = !work.delegated_by && this.ports.characters && work.executor.kind !== "plugin"
@@ -250,19 +249,18 @@ export class AssistantRoundMaterials {
       }
       // Methods Plugins offer: listed, not loaded. A round that needs one reads it; one the person chose is already here.
       // A manual Skill nobody chose is not listed (the catalog refuses it unnamed); only an auto one is readable by this round.
-      // Compact per-round handles (`s1..sN`) replace verbose `ed25519:sha256:...` refs so all built-in methods stay visible without truncation;
-      // the Host/Gateway translates `sN` back to the exact frozen 8-field `SkillRef` inside the round boundary.
+      // Each catalog row gets a short handle. The Host/Gateway resolves it to the SkillSelection frozen for this round.
       const methods = work.executor.kind === "plugin" ? [] : await this.link.methods(work).catch(() => [] as AssistantMethod[]);
       const chosen = new Set(materials.flatMap(item => item.kind === "method" && item.method ? [methodKey(item.method)] : []));
       const skillRead = skillCatalogActions.readBodies;
       const resourceRead = skillCatalogActions.readResource;
       const methodsHeader = [
-        `目录说明：kind=skill 用 read-capability 调用 ${SKILLS_PROVIDER_ID} / ${skillRead.capability_id}@${skillRead.version}（input {"refs":["sN"]}），资源用 ${resourceRead.capability_id}@${resourceRead.version}（input {"ref":"sN","path":"..."}），每轮最多 ${SKILL_ROUND_AUTO_LIMIT} 个；kind=role 用 ${ASSISTANT_METHOD_ACTIONS.read.provider_id} / ${ASSISTANT_METHOD_ACTIONS.read.capability_id}@${ASSISTANT_METHOD_ACTIONS.read.version}（input {"plugin_id":"...","role_id":"..."}，取目录里该行的值）。`,
+        `目录说明：kind=skill 用 read-capability 调用 ${SKILLS_PROVIDER_ID} / ${skillRead.capability_id}@${skillRead.version}（input {"refs":["sN"]}），资源用 ${resourceRead.capability_id}@${resourceRead.version}（input {"ref":"sN","path":"..."}），按相关度从高到低给出；自行选的技能合计占当前模型窗口的一部分篇幅，不限个数，超出的不读（over_limit），回答里的 cut 写明几个没读；kind=role 用 ${ASSISTANT_METHOD_ACTIONS.read.provider_id} / ${ASSISTANT_METHOD_ACTIONS.read.capability_id}@${ASSISTANT_METHOD_ACTIONS.read.version}（input {"plugin_id":"...","role_id":"..."}，取目录里该行的值）。`,
         PLUGIN_MATERIAL_NOTICE,
       ].join("\n");
       const maxRowsUnits = Math.max(1000, MATERIAL_PART_UNITS - methodsHeader.length - 1);
       const methodChunks: object[][] = [];
-      const skillHandles = new Map<string, SkillRef>();
+      const skillHandles = new Map<string, SkillSelection>();
       let currentRows: object[] = [];
       const flushMethods = () => {
         if (!currentRows.length) return;
@@ -271,7 +269,7 @@ export class AssistantRoundMaterials {
       };
       for (const method of methods.filter(item => !chosen.has(methodKey(item)) && (item.kind !== "skill" || (autoSkills && item.skill.state === "auto")))) {
         let row: object;
-        let entryHandle: [string, SkillRef] | undefined;
+        let entryHandle: [string, SkillSelection] | undefined;
         if (method.kind === "skill") {
           const { ref: _ref, ...choice } = skillChoiceRow(method.skill);
           const handle = `s${skillHandles.size + 1}`;

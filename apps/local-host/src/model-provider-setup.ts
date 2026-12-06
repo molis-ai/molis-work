@@ -1,7 +1,7 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { randomUUID } from "node:crypto";
 import type { ResolvedModelSelection } from "@molis-ai/molis-work-service-agent-host";
-import type { ModelProviderRecord } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { sameThinkingMode, type ModelProviderRecord } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { withConnectorConnections, type ConnectorConnectionStore } from "./connector-connection-store.js";
 import type { ModelProviderInput } from "./model-provider-store.js";
 import type { ModelSettingsModel } from "@molis-ai/molis-work-app-workbench";
@@ -26,7 +26,8 @@ function modelProviderDraft(templateId: string | null | undefined): { provider: 
     provider: {
       provider_id: template ? `${template.template_id}-${randomUUID().slice(0, 8)}` : `custom-${randomUUID()}`,
       display_name: template ? modelTemplateName(template) : uiText.text("workbench.model-provider-setup.new-provider"), base_url: template?.base_url ?? "",
-      api_format: template?.api_format ?? "anthropic-messages", credential_ref: "", enabled: true, prompt_cache: "off",
+      api_format: template?.api_format ?? "anthropic-messages", credential_ref: "",
+      ...(template?.auth_mode === "none" ? { auth_mode: "none" as const } : {}), enabled: true,
       models: template && models.length === 0 ? [{ model_id: "", enabled: true }] : models, created_at: "", updated_at: "",
     },
   };
@@ -59,16 +60,16 @@ export interface ModelProviderSave {
   api_key: string;
   /** A saved connection chosen on the page; empty when none. */
   connection_id: string;
-  /** Ask for the connectivity check. The settings page always does; a caller that only stores a provider does not. */
+  /** Check the connection before saving: only when the person chose "save and check". A plain save never waits on the network. */
   check_connection: boolean;
 }
 
-/** What a save refuses on its own, before a key is read or becomes a connection. Shared by the check and the commit. */
+/**
+ * What a save refuses on its own, before a key is read or becomes a connection. Shared by the check and the commit. A provider saved
+ * without a key is kept as it is: the page says it still needs one, or it is reached without one (`auth_mode: "none"`, D-30).
+ */
 function assertSaveable(catalog: MolisWorkProjectCatalog, save: ModelProviderSave) {
   if (save.api_key && save.connection_id) throw new Error(uiText.text("workbench.model-provider-setup.choose-saved-connection-enter-new-api-key-not"));
-  const existingProvider = catalog.models.get(save.provider_id);
-  const alreadyStored = Boolean(existingProvider && (existingProvider.credential_ref.trim() || catalog.models.hasCredential(save.provider_id)));
-  if (!save.api_key && !save.connection_id && !alreadyStored) throw new Error(uiText.text("workbench.model-provider-setup.enter-api-key-choose-saved-connection"));
   if (save.check_connection && save.input.models?.some((model) => !model.model_id.trim())) {
     throw new Error(uiText.text("workbench.model-provider-setup.enter-model-id-model-name-provider-s-documentation"));
   }
@@ -117,14 +118,19 @@ export function planConnectionCheck(catalog: MolisWorkProjectCatalog, home: stri
   const known = existing?.models.filter((model) => model.enabled).map((model) => model.model_id) ?? [];
   const added = enabled.find((id) => !known.includes(id));
   const { current, picked } = home ? withConnectorConnections(home, (store) => ({
-    current: existing ? store.list("model-api").find((row) => row.credential_ref === existing.credential_ref) : undefined,
+    current: existing?.credential_ref ? store.list("model-api").find((row) => row.credential_ref === existing.credential_ref) : undefined,
     picked: save.connection_id ? store.require(save.connection_id, "model-api") : undefined,
   })) : { current: undefined, picked: undefined };
   const credentialChanged = Boolean(save.api_key) || (picked !== undefined && picked.connection_id !== current?.connection_id);
   const unchanged = existing?.enabled === true && !credentialChanged && added === undefined
-    && existing.base_url === record.base_url && existing.api_format === record.api_format
-    && existing.thinking === record.thinking && existing.prompt_cache === record.prompt_cache;
+    && existing.base_url === record.base_url && existing.api_format === record.api_format && existing.auth_mode === record.auth_mode
+    && sameThinkingMode(existing.thinking, record.thinking) && existing.prompt_cache === record.prompt_cache;
   if (unchanged) return null;
+  const target = added ?? enabled[0];
+  const model = record.models.find((entry) => entry.model_id === target);
+  if (!model) throw new Error(uiText.text("workbench.model-provider-setup.no-model-yet-add-model-id-model-name"));
+  // Reached without a key: checked without one, and no key is read or moved.
+  if (record.auth_mode === "none") return { provider: record, model, api_key: "" };
   const connection = picked ?? current;
   let apiKey = save.api_key;
   if (!apiKey && connection && home) {
@@ -138,9 +144,6 @@ export function planConnectionCheck(catalog: MolisWorkProjectCatalog, home: stri
   // provider whose reference has no connection has no key to check with, and a Run would refuse it as well. The person
   // types the key again, which makes the connection.
   if (!apiKey.trim()) throw new Error(uiText.text("workbench.model-provider-setup.saved-key-could-not-be-read-enter-api"));
-  const target = added ?? enabled[0];
-  const model = record.models.find((entry) => entry.model_id === target);
-  if (!model) throw new Error(uiText.text("workbench.model-provider-setup.no-model-yet-add-model-id-model-name"));
   return { provider: { ...record, credential_ref: existing?.credential_ref || "pending-check" }, model, api_key: apiKey };
 }
 
@@ -151,8 +154,9 @@ export function modelCheckProblem(raw: string): string {
   const reason = code === "MODEL_HTTP_ERROR" ? httpReason(status)
     : code === "MODEL_NETWORK_FAILED" ? (/resolved|ENOTFOUND/i.test(raw) ? uiText.text("workbench.model-provider-setup.host-address-could-not-be-found-check-base")
       : /ECONNREFUSED/i.test(raw) ? uiText.text("workbench.model-provider-setup.could-not-connect-nothing-listening-there-check-base") : uiText.text("workbench.model-provider-setup.could-not-connect-address-check-base-url-network"))
-    : code === "MODEL_RESPONSE_INVALID" || raw === "模型返回了空内容" ? uiText.text("workbench.model-provider-setup.service-answered-but-not-api-format-check-base")
-    : /超时/.test(raw) ? uiText.text("workbench.model-provider-setup.no-response-came-back-check-address-network-then")
+    : code === "MODEL_KEYLESS_REMOTE" ? uiText.text("workbench.model-provider-setup.keyless-service-only-reaches-this-machine")
+    : code === "MODEL_RESPONSE_INVALID" ? uiText.text("workbench.model-provider-setup.service-answered-but-not-api-format-check-base")
+    : code === "MODEL_TIMEOUT" ? uiText.text("workbench.model-provider-setup.no-response-came-back-check-address-network-then")
     : uiText.text("workbench.model-provider-setup.check-did-not-finish-code", { code: code ?? "unknown" });
   return reason;
 }
@@ -176,8 +180,8 @@ function httpReason(status: number): string {
  * Run the check through the same Prologue path a Run takes. Throws the message above, coded with the check's reason, so the page
  * can put a refused key under its field and a rate limit with when it checks again; nothing was written by then.
  */
-export async function verifyModelConnection(selection: ResolvedModelSelection): Promise<void> {
-  try { await testConfiguredModel(selection); }
+export async function verifyModelConnection(selection: ResolvedModelSelection, options: { home?: string; signal?: AbortSignal } = {}): Promise<void> {
+  try { await testConfiguredModel(selection, options); }
   catch (error) {
     const raw = error instanceof Error ? error.message : "";
     throw modelProviderCheckErrors[modelCheckReason(raw)](modelCheckFailure(raw));
@@ -190,8 +194,10 @@ export function commitModelProvider(catalog: MolisWorkProjectCatalog, home: stri
   const { provider_id: providerId, input, api_key: apiKey, connection_id: requestedConnection } = save;
   if (!home && (apiKey || requestedConnection)) throw new Error(uiText.text("workbench.model-provider-setup.local-connection-store-unavailable"));
   const hadReady = catalog.models.health().some((entry) => entry.status === "ready");
+  // A provider reached without a key (D-30) stores, reads and moves none: a key typed with it is not kept.
+  const keyless = (input.auth_mode ?? catalog.models.get(providerId)?.auth_mode) === "none";
   // The key lives in a model-api connection: a typed key becomes a new one, otherwise the chosen or current one is used.
-  const credentialRef = home ? withConnectorConnections(home, (store) => {
+  const credentialRef = home && !keyless ? withConnectorConnections(home, (store) => {
     if (apiKey) {
       const created = store.createToken({ serviceId: "model-api", displayName: input.display_name.trim() || "模型", token: apiKey });
       store.assertTarget(created.connection_id, "model-api", input.base_url);

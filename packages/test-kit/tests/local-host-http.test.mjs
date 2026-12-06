@@ -12,6 +12,7 @@ import {
   orderGrantViews,
   readMcpActionAccess,
   revokeMcpAction,
+  setMcpClientSwitch,
 } from "@molis-ai/molis-work-test-kit/local-host-http";
 
 /** A local server standing in for the Host's management routes. It records each request and answers with `reply`. */
@@ -142,76 +143,92 @@ test("orderGrantViews refuses a cycle before anything is sent", () => {
   assert.throws(() => orderGrantViews([view("self", { needs: [{ capability_id: "self", version: 1 }] })]), /cycle/i);
 });
 
-test("grantMcpAction posts the exact grant the settings page posts; revokeMcpAction posts the same identity as disabled", async () => {
-  const { seen, client, stop } = await fakeHost(request => ({ body: { ...request.body, permissions: [] } }));
+test("grantMcpAction turns the outside client's switch on in the space, then posts the action the settings page posts; revokeMcpAction posts the same action as disabled", async () => {
+  const { seen, client, stop } = await fakeHost(request => ({ body: request.body }));
   try {
-    const expected = { expected_generation: "observed" };
-    const action = { capability_id: "goals.list", version: 2, provider_id: "goals", expected };
+    const action = { capability_id: "goals.list", version: 2, provider_id: "goals" };
     const saved = await grantMcpAction(client, { clientId: "runtime:codex", projectId: "p1", action });
     assert.equal(saved.enabled, true);
-    await grantMcpAction(client, { clientId: "runtime:codex", projectId: null, action, with: [{ capability_id: "goals.read", version: 1, provider_id: "goals", expected }] });
+    await grantMcpAction(client, { clientId: "runtime:codex", projectId: null, action, with: [{ capability_id: "goals.read", version: 1, provider_id: "goals" }] });
     await revokeMcpAction(client, { clientId: "runtime:codex", projectId: "p1", action });
-    assert.deepEqual(seen.map(request => [request.method, request.url]), Array(3).fill(["POST", "/api/settings/mcp/actions"]));
-    assert.deepEqual(seen[0].body, { client_id: "runtime:codex", project_id: "p1", capability_id: "goals.list", version: 2, provider_id: "goals", enabled: true, expected });
-    assert.deepEqual(seen[1].body, { client_id: "runtime:codex", project_id: null, capability_id: "goals.list", version: 2, provider_id: "goals", enabled: true, expected,
-      with: [{ capability_id: "goals.read", version: 1, provider_id: "goals", expected }] });
-    assert.deepEqual(seen[2].body, { client_id: "runtime:codex", project_id: "p1", capability_id: "goals.list", version: 2, provider_id: "goals", enabled: false, expected });
+    await grantMcpAction(client, { clientId: "agent:prologue", projectId: "p1", action });
+    assert.deepEqual(seen.map(request => [request.method, request.url]), Array(6).fill(["POST", "/api/settings/mcp/actions"]));
+    const row = (clientId, projectId, capability_id, version, enabled) => ({ client_id: clientId, project_id: projectId, capability_id, version, provider_id: "goals", enabled });
+    assert.deepEqual(seen.map(request => request.body), [
+      { client_id: "runtime:codex", project_id: "p1", client_switch: true },
+      row("runtime:codex", "p1", "goals.list", 2, true),
+      // The Home has no switch; each action of `with` is its own request.
+      row("runtime:codex", null, "goals.list", 2, true),
+      row("runtime:codex", null, "goals.read", 1, true),
+      row("runtime:codex", "p1", "goals.list", 2, false),
+      // The Host's own Agent has no switch.
+      row("agent:prologue", "p1", "goals.list", 2, true),
+    ]);
   } finally { await stop(); }
 });
 
-test("grantMcpActions grants in dependency order, one request per view, home-scope views with no project", async () => {
-  const { seen, client, stop } = await fakeHost(request => ({ body: request.method === "GET" ? { grants: [] } : request.body }));
+test("setMcpClientSwitch posts the client's switch for one space", async () => {
+  const { seen, client, stop } = await fakeHost(request => ({ body: request.body }));
+  try {
+    assert.deepEqual(await setMcpClientSwitch(client, { clientId: "runtime:codex", projectId: "p1", on: false }), { client_id: "runtime:codex", project_id: "p1", client_switch: false });
+    assert.deepEqual(seen.map(request => [request.method, request.url, request.body]), [["POST", "/api/settings/mcp/actions", { client_id: "runtime:codex", project_id: "p1", client_switch: false }]]);
+  } finally { await stop(); }
+});
+
+test("grantMcpActions turns the switch on, then grants in dependency order, one request per view, home-scope views with no project", async () => {
+  const { seen, client, stop } = await fakeHost(request => ({ body: request.body }));
   try {
     const scene = { scene_id: "home.judgment", version: 1 };
     const views = [view("home.judgment.evaluate", { scene, scope: "home" }), view("project.use", { needs: [{ capability_id: "home.dep", version: 1 }] }),
       view("home.dep", { scope: "home" })];
     const saved = await grantMcpActions(client, { clientId: "runtime:codex", projectId: "p1", actions: views });
-    assert.equal(seen.filter(request => request.method === "GET").length, 2, "one snapshot per scope");
-    const posts = seen.filter(request => request.method === "POST");
+    assert.equal(seen.filter(request => request.method === "GET").length, 0, "nothing is read first");
+    const [switched, ...posts] = seen;
+    assert.deepEqual(switched.body, { client_id: "runtime:codex", project_id: "p1", client_switch: true });
     assert.deepEqual(posts.map(request => request.body.capability_id), ["home.dep", "project.use", "home.judgment.evaluate"]);
-    assert.deepEqual(posts.map(request => request.body.project_id), [null, "p1", null], "a home action is granted for the Home, as the settings page does");
-    assert.ok(posts.every(request => request.body.enabled === true && request.body.with === undefined && request.body.expected.expected_absent), "ordering carries the dependencies and the original absence tokens");
+    assert.deepEqual(posts.map(request => request.body.project_id), [null, "p1", null], "a home action is sent for the Home");
+    assert.ok(posts.every(request => request.body.enabled === true && request.body.with === undefined && request.body.expected === undefined), "ordering carries the dependencies; no version token");
     assert.deepEqual(saved.map(row => row.capability_id), ["home.dep", "project.use", "home.judgment.evaluate"]);
   } finally { await stop(); }
 });
 
 test("grantMcpActions sends one request for a view the set names twice", async () => {
-  const { seen, client, stop } = await fakeHost(request => ({ body: request.method === "GET" ? { grants: [] } : request.body }));
+  const { seen, client, stop } = await fakeHost(request => ({ body: request.body }));
   try {
     const b = view("b.read"), a = view("a.write", { needs: [{ capability_id: "b.read", version: 1 }] });
     const saved = await grantMcpActions(client, { clientId: "runtime:codex", projectId: "p1", actions: [a, a, b] });
-    assert.deepEqual(seen.filter(request => request.method === "POST").map(request => request.body.capability_id), ["b.read", "a.write"]);
+    assert.deepEqual(seen.filter(request => request.body.capability_id).map(request => request.body.capability_id), ["b.read", "a.write"]);
     assert.deepEqual(saved.map(row => row.capability_id), ["b.read", "a.write"]);
   } finally { await stop(); }
 });
 
 test("grantMcpActions stops at the first refusal and names the capability the Host refused", async () => {
-  const { seen, client, stop } = await fakeHost(request => request.method === "GET" ? { body: { grants: [] } } : request.body.capability_id === "b.second"
-    ? { status: 400, body: { error: "此能力还要同时授权：x.dep", code: "mcp.grant_requires" } } : { body: request.body });
+  const { seen, client, stop } = await fakeHost(request => request.body.capability_id === "b.second"
+    ? { status: 404, body: { error: "能力、版本或提供方已失效，请刷新目录", code: "actions.missing" } } : { body: request.body });
   try {
     await assert.rejects(grantMcpActions(client, { clientId: "c", projectId: "p", actions: [view("a.first"), view("b.second"), view("c.third")] }), error => {
       assert.ok(isLocalHostHttpError(error));
-      assert.equal(error.status, 400); assert.equal(error.code, "mcp.grant_requires");
-      assert.match(error.message, /b\.second/); assert.match(error.message, /x\.dep/);
+      assert.equal(error.status, 404); assert.equal(error.code, "actions.missing");
+      assert.match(error.message, /b\.second/); assert.match(error.message, /已失效/);
       return true;
     });
-    assert.deepEqual(seen.filter(request => request.method === "POST").map(request => request.body.capability_id), ["a.first", "b.second"], "nothing after the refusal was sent");
-    // A cycle never reaches the Host.
-    const before = seen.length;
+    assert.deepEqual(seen.filter(request => request.body.capability_id).map(request => request.body.capability_id), ["a.first", "b.second"], "nothing after the refusal was sent");
+    // A cycle never reaches the Host with an action.
+    const before = seen.filter(request => request.body.capability_id).length;
     await assert.rejects(grantMcpActions(client, { clientId: "c", projectId: "p", actions: [view("a", { needs: [{ capability_id: "b", version: 1 }] }), view("b", { needs: [{ capability_id: "a", version: 1 }] })] }), /cycle/i);
-    assert.equal(seen.length, before);
+    assert.equal(seen.filter(request => request.body.capability_id).length, before);
   } finally { await stop(); }
 });
 
 test("the management reads and project routes use the Host's own paths and shapes", async () => {
   const { seen, client, stop } = await fakeHost(request => request.url.startsWith("/api/settings/mcp/actions")
-    ? { body: { client_id: "c 1", project_id: "p/1", actions: [], grants: [], entries: [] } }
+    ? { body: { client_id: "c 1", project_id: "p/1", client_switch: false, actions: [], entries: [] } }
     : request.url === "/api/settings/projects" ? { status: 201, body: { project: { project_id: "p1", display_name: "N", database_path: "/h/p1.db" }, project_path: "/projects/p1/" } }
       : request.url === "/api/settings/project-plugins" ? { body: { projects: [{ project_id: "p/1", plugins: ["goals"], hidden: [], revision: "observed" }] } }
       : { body: { project_id: "p/1", plugins: ["goals", "feed"], hidden: [], revision: "committed" } });
   try {
     const access = await readMcpActionAccess(client, { clientId: "c 1", projectId: "p/1" });
-    assert.deepEqual(access.grants, []);
+    assert.deepEqual([access.client_switch, access.entries], [false, []]);
     assert.equal(seen[0].url, "/api/settings/mcp/actions?client_id=c%201&project_id=p%2F1");
     await readMcpActionAccess(client, { clientId: "c", projectId: null });
     assert.equal(seen[1].url, "/api/settings/mcp/actions?client_id=c&project_id=");

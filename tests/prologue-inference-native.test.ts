@@ -19,7 +19,80 @@ const require = createRequire(new URL("../horizontal/agent-host/package.json", i
 const { createRuntime } = await import(require.resolve("@prologue/sdk"));
 const { createNodeHost } = await import(require.resolve("@prologue/sdk/node"));
 
-test("Host structured generation exposes real Run progress and receipts, and invalid output never succeeds", { timeout: 20_000 }, async () => {
+test("SLIM-20-L1q collection returns every part of a large model reply and closes its session", async () => {
+  const chunks = 100_002, ref = { kind: "run", id: "complete", revision: 1 };
+  let archived = false, cancelled = false;
+  const runtime = { sessions: { create: async () => ({
+    startRun: async () => ({ ref, cancel: async () => { cancelled = true; },
+      subscribe(emit: (event: { type: string; text?: string }) => void) {
+        for (let i = 0; i < chunks; i++) emit({ type: "text-delta", text: "甲乙" });
+        emit({ type: "completed" }); return () => {};
+      } }),
+    archive: async () => { archived = true; },
+  }) } };
+  const inference = createPrologueInference(runtime as never, async () => ({ ref: "test" as never, assertCurrent: async () => {} }), (_guard, work) => work());
+  try {
+    const reply = await inference.completeTextResult({ protocol: "openai-compatible", endpoint: "https://example.com/v1/chat/completions", model: "test",
+      credential_ref: "test", resolveCredential: () => "test", timeout_ms: 10_000, max_output_tokens: chunks * 2, prompt: "reply" });
+    assert.equal(reply.value, "甲乙".repeat(chunks));
+    assert.equal(reply.state, "completed"); assert.equal(archived, true); assert.equal(cancelled, false);
+  } finally { await inference.close(); }
+});
+
+test("#2693 a model check's temporary key is destroyed after success, a refusal and a timeout; refusals keep their own codes", async () => {
+  const written: string[] = [], destroyed: string[] = [];
+  let answer: (signal: AbortSignal) => Promise<{ reachable: boolean; why?: string }> = async () => ({ reachable: true });
+  const runtime = {
+    models: { register: () => ({ ref: { kind: "model", id: "probe" } }), setDisabled: () => {} },
+    credentials: { write: async () => { const ref = `key-${written.length}`; written.push(ref); return { ref }; }, destroy: async (ref: string) => { destroyed.push(ref); } },
+    probeModel: (input: { signal: AbortSignal }) => answer(input.signal),
+  };
+  const inference = createPrologueInference(runtime as never, async () => ({ ref: undefined, assertCurrent: async () => {} }), (_guard, work) => work());
+  const probe = (timeout_ms = 10_000) => inference.probeModel({ protocol: "openai-compatible", endpoint: "https://example.com/v1/chat/completions", model: "m",
+    credential_ref: "pending-check", resolveCredential: () => "sk-check", timeout_ms });
+  try {
+    await probe();
+    answer = async () => ({ reachable: false, why: "Provider refused the request (401, auth)." });
+    await assert.rejects(probe(), (error: { code?: string; status?: number }) => error.code === "MODEL_HTTP_ERROR" && error.status === 401);
+    answer = async () => ({ reachable: false, why: 'Egress on the "model" channel needs a credential.' });
+    await assert.rejects(probe(), (error: { code?: string }) => error.code === "MODEL_KEYLESS_REMOTE");
+    answer = signal => new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+    await assert.rejects(probe(50), (error: Error) => error.name === "TimeoutError");
+  } finally { await inference.close(); }
+  assert.equal(written.length, 4);
+  assert.deepEqual([...destroyed].sort(), [...written].sort(), "every key written for a check is destroyed, whatever the outcome");
+});
+
+test("#2693 a keyless model is refused past this machine with its own reason, and reached on loopback", { timeout: 20_000 }, async () => {
+  const { modelCheckReason } = await import("../apps/local-host/src/model-provider-checks.js");
+  const home = await mkdtemp(join(tmpdir(), "prologue-keyless-probe-"));
+  let requests = 0, authorization: string | undefined;
+  const server = createServer((request, response) => {
+    requests++; authorization = request.headers.authorization;
+    request.resume().on("end", () => {
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      response.end(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: "ok" }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
+    });
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address(); assert.ok(address && typeof address !== "string");
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.keyless.test", appVersion: "1.0.0" }, storageRoot: join(home, "runtime") });
+  const probe = (endpoint: string) => adapter.inference.probeModel({ protocol: "openai-compatible", endpoint, model: "local", credential_ref: "",
+    resolveCredential: () => null, timeout_ms: 10_000 });
+  try {
+    await probe(`http://127.0.0.1:${address.port}/v1/chat/completions`);
+    assert.equal(requests, 1); assert.equal(authorization, undefined, "a keyless check sends no key");
+    const refused = await probe("https://models.example.com/v1/chat/completions").then(() => undefined, (error: { code?: string; message?: string }) => error);
+    assert.equal(refused?.code, "MODEL_KEYLESS_REMOTE");
+    assert.equal(modelCheckReason(`${refused?.code}: ${refused?.message}`), "keyless_remote");
+    assert.equal(requests, 1, "nothing is sent for a refused keyless check");
+  } finally {
+    await adapter.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test("Host structured generation exposes real Run progress and receipts; an answer that fails the structure is kept as text, never as structured, and never retried", { timeout: 20_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "prologue-structured-host-"));
   let text = '{"title":"valid"}', requests = 0;
   const server = createServer(async (request, response) => {
@@ -48,11 +121,10 @@ test("Host structured generation exposes real Run progress and receipts, and inv
     assert.equal(result.usage[0]?.input.tokens, 8);
     assert.ok(events.indexOf("started") < events.indexOf("text-delta")); assert.ok(events.includes("usage-recorded"));
     text = '{"title":""}';
-    await assert.rejects(generate("return title JSON", options), (error: any) => {
-      assert.equal(error.code, "MODEL_STRUCTURED_INVALID"); assert.equal(error.execution.state, "failed");
-      assert.equal(error.execution.usage[0].output.tokens, 2); assert.notEqual(error.execution.run_ref.id, result.run_ref.id);
-      return true;
-    });
+    // An answer that fails the structure is still the model's answer, paid for: kept as text, without `structured` (decision 70).
+    const kept = await generate("return title JSON", options);
+    assert.deepEqual([kept.kept, kept.value, "structured" in kept], ["structure_invalid", '{"title":""}', false]);
+    assert.equal(kept.usage[0]?.output.tokens, 2); assert.notEqual(kept.run_ref.id, result.run_ref.id);
     assert.equal(requests, 2, "invalid format must not silently retry a billed call");
   } finally {
     await adapter.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
@@ -134,8 +206,11 @@ test("BL-918 B27-IMG-01 the agent-host adapter checks every resource's size agai
     assert.equal(refused.result, "agent.inference.image_too_large", what);
     assert.deepEqual(refused.reads, [], `${what}: nothing read`); assert.deepEqual(refused.revoked, refused.refs, `${what}: every resource revoked`);
   }
-  // Without a cap the adapter keeps its own limit (a native client's pictures are not the sandbox's business).
-  assert.deepEqual((await run([MiB4 + 1], undefined)).result, [MiB4 + 1]);
+  // SLIM-20-L1q: without caller-supplied delivery limits, hand over the whole resource.
+  const largeBytes = 5 * MiB4 + 1;
+  const large = await run([largeBytes], undefined);
+  assert.deepEqual(large.result, [largeBytes]);
+  assert.deepEqual(large.revoked, large.refs);
   // A chunk that claims to be done before the announced size, or reads past what was asked, is an incomplete resource.
   const early = await run([100 * KiB], cap, (_ref, offset, length) => ({ offset, bytes: new Uint8Array(length), done: true }));
   assert.equal(early.result, "agent.inference.image_invalid"); assert.deepEqual(early.revoked, early.refs);
@@ -182,5 +257,39 @@ test("C-04 an image source that is, or resolves to, a private or metadata addres
   } finally {
     await inference.close(); await runtime.shutdown(); await nodeHost.closeStorage(); effects.close();
     await rm(storageRoot, { recursive: true, force: true });
+  }
+});
+
+// Decision 70 / D-34: what came before the budget ran out is the model's answer, paid for: kept and marked, not thrown away.
+test("SLIM-20-L1s the requested token budget bounds both text and stream events; a truncated run is cancelled and archived, and the text it gave is kept", async () => {
+  for (const mode of ["text", "events"]) {
+    let cancelled = 0, archived = 0;
+    const ref = { kind: "run", id: mode, revision: 1 };
+    const runtime = { sessions: { create: async () => ({
+      startRun: async () => ({ ref, cancel: async () => { cancelled++; },
+        subscribe(emit: (event: { type: string; text?: string }) => void) {
+          if (mode === "events") for (let index = 0; index < 512; index++) emit({ type: "text-delta", text: "" });
+          emit({ type: "text-delta", text: mode === "text" ? "a".repeat(512) : "ok" });
+          emit({ type: "completed" });
+          return () => {};
+        } }),
+      archive: async () => { archived++; },
+    }) } };
+    const inference = createPrologueInference(runtime as never, async () => ({ ref: "test" as never, assertCurrent: async () => {} }), (_guard, work) => work());
+    const input = { protocol: "openai-compatible" as const, endpoint: "https://example.com", model: "fixture",
+      credential_ref: "test", resolveCredential: () => "test", prompt: "reply", timeout_ms: 10_000 };
+    try {
+      for (const invalid of [NaN, Infinity, 0, 0.5]) {
+        await assert.rejects(inference.completeText({ ...input, max_output_tokens: invalid }), { code: "agent.inference.invalid_output_tokens" });
+      }
+      const truncated = inference.completeTextResult({ ...input, max_output_tokens: 1 });
+      if (mode === "text") {
+        const kept = await truncated;
+        assert.equal(kept.kept, "truncated"); assert.ok(kept.value.length > 0 && kept.value.length <= 128 && /^a+$/.test(kept.value));
+      } else await assert.rejects(truncated, { code: "agent.inference.empty" }, "only empty deltas came before the budget ran out: no text to keep");
+      assert.equal(cancelled, 1); assert.equal(archived, 1);
+      assert.equal(await inference.completeText({ ...input, max_output_tokens: 512 }), mode === "text" ? "a".repeat(512) : "ok");
+      assert.equal(cancelled, 1); assert.equal(archived, 2);
+    } finally { await inference.close(); }
   }
 });

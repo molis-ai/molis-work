@@ -152,7 +152,7 @@ test("RISK-01 RISK-02 a risk is recorded, read back with its history, changed wi
 });
 
 test("RISK-02 the overview lists open risks by default, filters, and pages by cursor", { timeout: 60_000 }, async t => {
-  const { call } = await fixture(t);
+  const { call, caller } = await fixture(t);
   const made: RiskRecord[] = [];
   for (const [title, impact] of [["一", "high"], ["二", "low"], ["三", "high"]] as const) {
     made.push((await call<{ risk: RiskRecord }>(riskActions.create, { title, statement: "s", impact, likelihood: "low", owner_name: title === "二" ? "小王" : null })).risk);
@@ -167,6 +167,8 @@ test("RISK-02 the overview lists open risks by default, filters, and pages by cu
   const first = await call<Page>(riskActions.list, { status: "all", page_size: 2 });
   assert.equal(first.items.length, 2);
   assert.ok(first.next_cursor);
+  assert.equal(await code(call(riskActions.list, { status: "closed", cursor: first.next_cursor })), "risk.invalid");
+  assert.equal(await code(call(riskActions.list, { status: "all", cursor: first.next_cursor }, { ...caller, audit_actor_id: "other-reader" })), "risk.invalid");
   const second = await call<Page>(riskActions.list, { status: "all", page_size: 2, cursor: first.next_cursor });
   assert.equal(second.items.length, 1);
   assert.equal(second.next_cursor, null);
@@ -244,6 +246,21 @@ test("RISK-05 other plugins read risks through the public source: reader, search
   assert.equal(context.title, "上线延期");
   assert.match(context.content, /依赖的接口未就绪/);
   assert.deepEqual(context.open, { surface: "risk", id: risk.risk_id });
+  type Body = { content: string; next_cursor: string | null; truncated: boolean };
+  const subject_id = risk.risk_id;
+  const first = await call<Body>(riskSearchActions.subject, { subject_id, page_size: 1 }, reader);
+  assert.ok(first.next_cursor);
+  assert.equal(await code(call(riskSearchActions.subject, { subject_id, cursor: first.next_cursor }, { ...reader, permissions: [] })), "actions.forbidden");
+  const page = await call<Body>(riskSearchActions.subject, { subject_id, cursor: first.next_cursor, page_size: 3 }, reader);
+  const characters = Array.from(context.content);
+  assert.deepEqual([first.content, page.content, page.truncated], [characters[0], characters.slice(1, 4).join(""), characters.length > 4]);
+  let text = first.content + page.content, cursor = page.next_cursor;
+  while (cursor !== null) {
+    const next = await call<Body>(riskSearchActions.subject, { subject_id, cursor }, reader);
+    text += next.content;
+    cursor = next.next_cursor;
+  }
+  assert.equal(text, context.content);
   const entries = await call<{ entries: Array<{ subject: { id: string } }> }>(riskSearchActions.entries, { cursor: null, limit: 50 }, reader);
   assert.deepEqual(entries.entries.map(entry => entry.subject.id), [risk.risk_id]);
   const [values, overview] = riskPresentationActions;
@@ -251,10 +268,11 @@ test("RISK-05 other plugins read risks through the public source: reader, search
   assert.equal(shown.items[0]!.state, "ok");
   assert.deepEqual(shown.items[0]!.values?.severity, { key: "risk.presentation.severity-high" });
   assert.equal(shown.items[1]!.state, "deleted");
-  const home = await call<{ subjects: unknown[] }>(overview!, {}, reader);
-  assert.deepEqual(home.subjects, [{ kind: "risk", id: risk.risk_id }]);
+  const home = await call<{ items: unknown[]; next_cursor: string | null }>(overview!, {}, reader);
+  assert.deepEqual(home, { summary: { key: "risk.presentation.summary", args: [{ name: "count", kind: "number", number: 1 }] },
+    start: [], items: [{ kind: "risk", id: risk.risk_id }], next_cursor: null });
   assert.equal(await code(call(riskActions.create, { title: "x", statement: "s", impact: "low", likelihood: "low" }, reader)), "actions.forbidden", "reading does not let one write");
-  // RISK-09 the link pickers search as the person (actions:delegate): every source they can read, not only the ones Risk consumes.
+  // RISK-09 the link pickers search as the person (actions:delegate): every source they can read, not only the ones Risk itself calls.
   type Found = { items: Array<{ kind: string; id: string; label: string }>; next_cursor: string | null };
   const finder = person([...RISK_READ, SEARCH_READ_PERMISSION], here.project_id);
   const found = await call<Found>(riskActions.findLinks, { query: "上线延期", page_size: 8 }, finder);

@@ -68,6 +68,8 @@ For each change, state the real problem, its impact, the new boundary and the co
 
 ## 4. Development contracts, capability registration and protocols
 
+For paged lists, follow a real second page with tied sort values. Check that later pages retain their owner, partition and field grants and that an empty filtered page can still lead to visible items.
+
 Extract the requirements that code must honour from the live rules, protocol definitions, types and schemas, registration mechanisms, Skills and tests. For each, record its source, scope, behaviour, where it is implemented and how it is verified; separate mandatory rules from situational ones and from suggestions. Do not turn an accidental implementation into a repository rule.
 
 For every capability that should be open, check that it:
@@ -109,6 +111,8 @@ Discoverable, callable and sensibly chosen are separate acceptance points. Autom
 ## 6. Each plugin: completeness and combined use
 
 All plugins (official, self-made, generated in Plugin Studio, externally installed) run the same logic: one SDK, an independent partition database (`WAL`, `synchronous=NORMAL`, opened lazily), the single extension process, a lazily loaded `srcdoc` iframe. Only the presentation layer may carry an optional official label. Flag any runtime branch on source or official status, any plugin signature, publisher trust tier or plugin version number.
+
+Check plugin identity by UUID and the approved package digest. Trace changed content through the replacement confirmation: in both previews, check the old and new author labels, the inherited data, grants and connected accounts, and the option to uninstall first. Check that a Skill is the person's own by its scope's fixed UUID, and that who may change it is the permission service's `asset:edit:skill:<id>` answer.
 
 For each plugin check:
 
@@ -233,6 +237,16 @@ Flag tests that break the three "don'ts" of `AGENTS.md`:
 Real security tests assert the actual refusal of a `C-01..C-12` floor. Under Decision 85 physical test isolation and the Boy Scout rule, new plugin and module unit tests default to `createIsolatedPluginHarness` from `@molis-ai/molis-work-test-kit` (zero unrelated built-in plugins mounted; throws `ISOLATED_HOST_CROSS_PLUGIN_DENIED` on accidental cross-plugin calls) rather than booting the full `local-host` + 20 built-in plugins, and any post-113 lane editing an existing plugin migrates its heavy full-host unit tests to `createIsolatedPluginHarness` and removes duplicates. Plugin tests must never assert sibling-plugin presence, total built-in counts, exact localized copy, or private CSS/DOM internals. Add assertions to the owning feature's existing test file rather than opening a one-off file per fix; browser tests cover golden paths using `data-testid` or ARIA roles, reuse one Chrome per fixture scenario, and avoid fixed `≥500 ms` sleeps.
 
 Before handling a failure, classify it: product regression, intended change, brittle white-box test, test defect, environment or timing. **Strict anti-slippage rule**: only genuine white-box brittle tests (hardcoded copy, exact counts, private DOM internals, or booting unrelated built-in plugins) may be modified or deleted when a clean domain change exposes them — **never** weaken, skip, or delete `C-01..C-12` refusal or public contract assertions, and always list modified/deleted brittle tests with rationale in the PR description for reviewer verification. Never get green by skipping, swallowing errors, stretching timeouts without evidence or deleting key assertions; intermittent failures go into `tests/quarantine.json` with an owner and an expiry date. Review `skip`, `todo`, quarantine entries and CI exclusions: is the reason still valid? Restore important regressions that can run reliably. Spec acceptance IDs appear in the name or comment of the test that proves them.
+
+### Plugin result coverage
+
+Trace a result beyond its former limit through the action schema, owner storage, consumer and any synchronized copy. Check the last item or character, continuation under the original caller, and the terminal cursor. For a claimed physical bound, identify the runtime operation it protects.
+
+Check the full producer-selected action result and a retry of the same long notification. Verify local links, exact receiver identity and cancellation when checking large payloads.
+
+For pagination and resource-use changes, trace how a cancelled caller stops the next read, where a batch releases the event loop, and which transport, storage or model budget bounds buffering. Check that all permitted pages remain reachable. Invoke the same provider again after the last page and distinguish caller cancellation from provider disposal. For subject readers, verify optional extensions, complete default text and Unicode ranges against the shipped sample and an owner implementation.
+
+For a paged reader, follow its opaque SDK cursor under the original caller. Verify that a different caller or object cannot resume it and that revocation applies to the next page. Check shared resource budgets against L5 in §5.7.2 of `specs/slimming-and-unified-permissions/spec.md`.
 
 ## 13. Handbooks and the three development Skills
 

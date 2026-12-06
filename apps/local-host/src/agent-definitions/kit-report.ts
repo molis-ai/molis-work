@@ -5,7 +5,6 @@ import type { AgentDefinitionRegistration, AgentPromptRegistration, AgentRoleReg
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { KIT_AGENT_DEFINITIONS_PROVIDER_ID, KIT_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/kit";
 import { ASSISTANT_AGENT, ASSISTANT_ROLE_ID } from "../assistant/assistant-agent.js";
-import { localPublisherKeyId } from "../installed-plugin-publisher.js";
 import type { ProjectPluginHost } from "../project-plugin-ports.js";
 import { kitPluginSource, kitPluginWords, scopeInstallations } from "../scope-installations.js";
 import { PROMPT_USES_KEPT, type AgentDefinitions } from "./agent-definitions.js";
@@ -53,17 +52,17 @@ function ownerEntries(definitions: AgentDefinitions, owner: AgentDefinitionRegis
     : owner.roles.filter(role => role.prompt_ids.includes(prompt.prompt_id)).map(roleRef);
   const prompts = visiblePrompts.map(prompt => ({ prompt, view: definitions.prompt(`${owner.owner_id}/${prompt.prompt_id}`) })).filter(({ view }) => view.override_policy !== "protected").map(({ prompt, view }): KitReportedEntry => {
     const copy = display?.prompts[prompt.prompt_id];
-    return { ...common, kind: "prompt", entry_id: `${placed.pack}/${view.key}`, name: (copy?.title ?? prompt.title).slice(0, 200), description: (copy?.purpose ?? prompt.purpose).slice(0, 2000),
+    return { ...common, kind: "prompt", entry_id: `${placed.pack}/${view.key}`, name: (copy?.title ?? prompt.title), description: (copy?.purpose ?? prompt.purpose),
       version: { label: say.version(prompt.version), ...(view.default_updated && view.user ? { change: { kind: "default_updated" as const, base_version: view.user.base_version, default_version: prompt.version } } : {}) },
-      where: (copy?.used_by ?? promptPlaces(owner, prompt, locale)).slice(0, 20).map(text => text.slice(0, 200)), usage: usage([view.key]), manage: { href: "/settings/prompts", label: say.prompts },
+      where: copy?.used_by ?? promptPlaces(owner, prompt, locale), usage: usage([view.key]), manage: { href: "/settings/prompts", label: say.prompts },
       export: view.effective === "user" ? "user_data" : "none", ref: { owner_id: owner.owner_id, prompt_id: prompt.prompt_id },
       prompt: { use: prompt.kind, edited: view.effective === "user", roles: owner.owner_id === ASSISTANT_PLUGIN_ID ? [] : rolesOf(prompt) } };
   });
   // The assistant's own roles are one: the personal assistant every role-less prompt hangs under (§4.2).
   const roles = owner.owner_id === ASSISTANT_PLUGIN_ID ? [assistantEntry(owner, common, usage, say)] : owner.roles.map((role): KitReportedEntry => {
-    const tools = placed.tools(role).slice(0, 64);
+    const tools = [...placed.tools(role)];
     const copy = display?.roles[role.role_id];
-    return { ...common, kind: "role", entry_id: `${placed.pack}/${owner.owner_id}/role:${role.role_id}`, name: (copy?.name ?? role.name).slice(0, 200), description: (copy?.purpose ?? role.purpose).slice(0, 2000),
+    return { ...common, kind: "role", entry_id: `${placed.pack}/${owner.owner_id}/role:${role.role_id}`, name: (copy?.name ?? role.name), description: (copy?.purpose ?? role.purpose),
       declares: { ...common.declares, tools }, where: [], usage: usage(role.prompt_ids.map(id => `${owner.owner_id}/${id}`)),
       manage: { href: "/settings/characters", label: say.characters }, export: "reference", ref: roleRef(role),
       role: { subagent: Boolean(role.subagent), execution: role.execution, host_tools: tools } };
@@ -72,7 +71,7 @@ function ownerEntries(definitions: AgentDefinitions, owner: AgentDefinitionRegis
 }
 
 function assistantEntry(owner: AgentDefinitionRegistration, common: Common, usage: (keys: string[]) => KitUsage, say: ReturnType<typeof words>): KitReportedEntry {
-  const tools = [...new Set(ASSISTANT_AGENT.roles.flatMap(role => role.host_tools ?? []))].slice(0, 64);
+  const tools = [...new Set(ASSISTANT_AGENT.roles.flatMap(role => role.host_tools ?? []))];
   return { ...common, kind: "role", entry_id: "assistant", name: say.assistant, description: say.assistantAbout,
     declares: { ...common.declares, tools }, where: [], usage: usage(owner.prompts.map(prompt => `${owner.owner_id}/${prompt.prompt_id}`)),
     manage: { href: "/settings/assistant", label: say.assistant }, export: "reference", ref: ASSISTANT,
@@ -85,16 +84,15 @@ export async function agentDefinitionsKitEntries(home: string, source: ProjectPl
   return projectAgentDefinitionEntries(home, definitions, (await scopeInstallations(source, caller)).installations, caller.locale);
 }
 
-export function projectAgentDefinitionEntries(home: string, definitions: AgentDefinitions,
+export function projectAgentDefinitionEntries(_home: string, definitions: AgentDefinitions,
   installations: Awaited<ReturnType<typeof scopeInstallations>>["installations"], locale?: string): KitReport {
   const say = words(locale), counts = definitions.uses.counts();
-  const context = { localKey: localPublisherKeyId(home), locale };
   const entries: KitReportedEntry[] = [];
   for (const row of installations) {
     const { record, manifest, scope } = row;
     const owner = definitions.installation(record.plugin_id, record.install_id);
     if (!owner) continue;
-    entries.push(...ownerEntries(definitions, owner, { pack: `plugin:${record.install_id}`, source: kitPluginSource(record, manifest, context, kitPluginWords(row, locale).name), scope,
+    entries.push(...ownerEntries(definitions, owner, { pack: `plugin:${record.install_id}`, source: kitPluginSource(record, manifest, kitPluginWords(row, locale).name), scope,
       available: row.kitEnabled, tools: manifestTools(manifest?.agent) }, counts, say, locale));
   }
   const registered = new Map(definitions.registrations().map(owner => [owner.owner_id, owner]));

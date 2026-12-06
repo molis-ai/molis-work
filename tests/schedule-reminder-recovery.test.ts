@@ -43,7 +43,7 @@ test("recovery respects the current installation's reminder limit and requires a
     assert.deepEqual(reminderRow(), held); assert.deepEqual(f.clock.get(job.job_id), job);
   }
   repository.save(installed);
-  repository.save({ ...installed, installation_generation: "another", install_id: "another", publisher_signature: "another" });
+  repository.save({ ...installed, installation_generation: "another", install_id: "another" });
   assert.equal((await f.view(job.job_id)).reminder?.installation, null);
   await assert.rejects(f.person.invoke(scheduleActions.recoverReminder, input), /安装并启用/);
   repository.save({ ...repository.get("another")!, state: "uninstalled" });
@@ -114,7 +114,8 @@ test("reminder recovery through Host and HTTP uses current authorization and can
   const mine = await setBeforeReinstall(f.db, f.sdk, f.person, at), foreign = await setBeforeReinstall(other.db, other.sdk, other.person, at);
   const input = { job_id: mine.job.job_id };
   await assert.rejects(f.client.invoke({ ...f.caller, project_id: "elsewhere" }, scheduleActions.recoverReminder, input), { code: "actions.scope_mismatch" });
-  await assert.rejects(f.sdk.invoke(scheduleActions.recoverReminder, input), { code: "plugin.grant_denied" });
+  // A plugin is never offered this person-only action (batch 113 P 0a: no plugin grant gate in front of it), so it is not there for it.
+  await assert.rejects(f.sdk.invoke(scheduleActions.recoverReminder, input), { code: "actions.dependency_missing" });
   await assert.rejects(f.client.invoke({ ...f.caller, permissions: ["schedule:read"] }, scheduleActions.recoverReminder, input), { code: "actions.forbidden" });
   await assert.rejects(f.client.invoke({ ...f.caller, validate_authority() { throw new Error("authority-revoked"); } }, scheduleActions.recoverReminder, input), /authority-revoked/);
   await assert.rejects(other.person.invoke(scheduleActions.recoverReminder, input), /不存在/);

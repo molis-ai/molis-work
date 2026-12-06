@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { installationGrantsAnswer } from "./fixtures/runtime-grants.js";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,7 +9,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 
 test("D0304 D0308 Home plugin startup is unavailable before ready and preserves a startup failure instead of reporting an empty installation list", async t => {
   const home = await mkdtemp(join(tmpdir(), "home-unavailable-")), actions = new ActionService(), original = new Error("private startup detail");
-  const host = new HomePluginHost({ home, actorId: "local-owner", registry: actions, client: actions,
+  const host = new HomePluginHost({ home, actorId: "local-owner", servicePermits: installationGrantsAnswer, registry: actions, client: actions,
     entries: [{ create: () => { throw original; }, package_name: "unused-test-package", factory_export: "create" }] });
   t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
   installHostUiText();
@@ -26,8 +27,7 @@ test("D0308 the unavailable page has one translated alert, keeps the original fi
   // The page says why in its own words and gives the number to quote (upgrade-continuity U3 §2.3), never the store's message or code.
   for (const [reason, kept] of [["store_too_new", "neither reads nor changes it"], ["unreadable", "The original file is kept unchanged."]] as const) {
     const html = runWithLocale("en", () => renderOwnerUnavailablePage({ project: { project_id: "fixture", display_name: "Fixture" }, membership: { plugins: ["goals", "feed"] },
-      card: { title: "The Home plugin store", reason, diagnostic_id: "D-3F9A2C81", rollback_href: null, reload_href: "/projects/fixture/" },
-      desktopShell: false }, { readText, htmlLang: () => "en", desktop: desktopWorkbenchRendererPorts }));
+      card: { title: "The Home plugin store", reason, diagnostic_id: "D-3F9A2C81", reload_href: "/projects/fixture/" } }, { readText, htmlLang: () => "en", desktop: desktopWorkbenchRendererPorts }));
     assert.equal((html.match(/role="alert"/g) ?? []).length, 1, reason);
     assert.doesNotMatch(html, /PRIVATE_FAILURE_BODY|storage\./u);
     assert.ok(html.includes(kept), reason);

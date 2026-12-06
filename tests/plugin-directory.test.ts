@@ -105,6 +105,8 @@ const headingOf = (html: string, id: string) => railSections(html).find(section 
 test("RAC-605 a plugin's name and declared texts come out escaped, and the directory data cannot end its script element", () => {
   const hostile = installed("evil", {
     title: HOSTILE, icon: "https://evil.example/x.svg", group: "make", accepts_objects: true,
+    // BLIND-21: the kinds a view opens in place reach the client as plain keys only.
+    record_kinds: ["memo", HOSTILE, 7 as unknown as string, "memo"],
     creates: { station: "notes", title: HOSTILE },
     start: { title: HOSTILE, hint: `${HOSTILE} hint`, icon: "<svg onload=x>" },
   }, HOSTILE);
@@ -117,9 +119,9 @@ test("RAC-605 a plugin's name and declared texts come out escaped, and the direc
   // 07-S2 (口径 8): ＋ reads a rail plugin's position from the directory (`order`), so it is one of the fields the client consumes.
   const evil = parsed.find(entry => entry.id === "evil") as { order?: unknown } | undefined;
   assert.equal(typeof evil?.order, "number", "the rail offers the installed plugin, and the client gets its position");
-  assert.deepEqual(evil, { id: "evil", icon: "package", opening_view: "main", keep_alive_views: [], accepts_objects: true, hue: null, order: evil?.order }, "the client receives a registered icon and routing fields without the publisher's display words");
+  assert.deepEqual(evil, { id: "evil", uuid: hostile.plugin_id, icon: "package", opening_view: "main", keep_alive_views: [], accepts_objects: true, record_views: { memo: "main" }, hue: null, order: evil?.order }, "the client receives a registered icon and routing fields without the publisher's display words");
   assert.deepEqual(clientPluginDirectory([hostile]).find(entry => entry.id === "evil"),
-    { id: "evil", icon: "package", opening_view: "main", keep_alive_views: [], accepts_objects: true, hue: null }, "an unknown icon also gets the default in the direct projection");
+    { id: "evil", uuid: hostile.plugin_id, icon: "package", opening_view: "main", keep_alive_views: [], accepts_objects: true, record_views: { memo: "main" }, hue: null }, "an unknown icon also gets the default in the direct projection");
   // Nothing the plugin wrote is markup in the page: its tag is text, its icon names no artwork.
   assert.doesNotMatch(html, /<img\b[^>]*src=x/u);
   assert.doesNotMatch(html, /<svg onload/u);
@@ -192,14 +194,14 @@ test("RAC-605-KEY-01 a Runtime publisher sharing a built-in Manifest id is refus
   const station = startingStation("publisher-notes", "Other note", { title: "Start other publisher", hint: "Keep this publisher's surface" });
   const definition: PluginDefinition = {
     manifest: { plugin_uuid: pluginId, version: "1.0.0", name: "Other publisher", kind: "app",
-      publisher: { publisher_id: "directory-fixture", signature: "different-publisher-signature" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-      permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, actions: station.definitions,
+      publisher: { publisher_id: "directory-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, actions: station.definitions,
       ui: { contributions: [`${pluginId}.main`], views: [{ view_id: "main", slot: "navigator", title: "Other publisher", icon: "note", group: "make" }] } },
     async start() { return { kind: "app", actions: station.bound,
       views: [{ descriptor: { contribution_id: `${pluginId}.main`, kind: "primary-page", label: "Other publisher", slots: [] }, render: () => "<section>Other publisher</section>" }] }; },
   };
   try {
-    assert.notEqual(definition.manifest.publisher.signature, builtin.manifest.publisher.signature);
+    assert.notEqual(definition.manifest.publisher.publisher_id, builtin.manifest.publisher.publisher_id);
     // S-75: the Host's build owns its plugin ids, so the publisher's start is refused; a start that failed keeps its place in the directory.
     const report = await platform.start([{ definition }]);
     assert.deepEqual(report.failed.map(entry => [entry.plugin_id, entry.code]), [[pluginId, "plugin.id_namespace_conflict"]]);
@@ -285,10 +287,10 @@ test("RAC-619 the directory keeps declared companions and Home scope, and strips
   assert.doesNotMatch(renderPluginDirectoryData([kept!]), /always_on|companions/u, "the page's scripts get neither of the other marks");
   // RAC-619-CLIENT-03: scripts get routing fields only.
   assert.deepEqual(JSON.parse(directoryData(renderPluginDirectoryData([kept!]))).find((entry: { id: string }) => entry.id === "kept"),
-    { id: "kept", icon: "note", opening_view: "main", keep_alive_views: [], accepts_objects: false, hue: null });
+    { id: "kept", uuid: kept!.plugin_id, icon: "note", opening_view: "main", keep_alive_views: [], accepts_objects: false, hue: null });
   const perProject = sanitizePluginDirectory([marked("per-project", true, { personal: true })]);
   assert.deepEqual(JSON.parse(directoryData(renderPluginDirectoryData(perProject))).find((entry: { id: string }) => entry.id === "per-project"),
-    { id: "per-project", icon: "note", opening_view: "main", keep_alive_views: [], accepts_objects: false, hue: null });
+    { id: "per-project", uuid: perProject[0]!.plugin_id, icon: "note", opening_view: "main", keep_alive_views: [], accepts_objects: false, hue: null });
 });
 
 // V10 (batch 109): a chosen entry keeps its one-line reason for each dependency, so removing Git can say what Coding loses; a page's own entry keeps none.
@@ -317,8 +319,8 @@ test("RAC-605 the Host reads the directory from the Manifests the project's Runt
   const station = startingStation("directory-notes", "笔记", { title: "写一条笔记", hint: "先写下来。" });
   const definition = (name: string): PluginDefinition => admit({
     manifest: { plugin_uuid: pluginId, version: "1.0.0", name, kind: "app",
-      publisher: { publisher_id: "example", signature: "plugin-directory" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-      permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, actions: station.definitions,
+      publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, actions: station.definitions,
       ui: { contributions: [`${pluginId}.main`], views: [{ view_id: "main", slot: "navigator", title: name, icon: "note", group: "make", accepts_objects: true }] } },
     async start() {
       return { kind: "app", actions: station.bound, views: [{ descriptor: { contribution_id: `${pluginId}.main`, kind: "primary-page" as const, label: "Directory fixture", slots: [] },
@@ -365,8 +367,8 @@ test("RAC-609-BLOCK-01 an installed plugin blocked by a missing dependency leave
   const stations = new Map<string, ReturnType<typeof startingStation>>(([[blockedId, "blocked"], [siblingId, "sibling"]] as const).map(([id, kind]) => [id, startingStation(kind, "Note", { title: `Start ${kind}`, hint: "An actual Runtime entry" })]));
   const definition = (pluginId: string, missing = false): PluginDefinition => ({
     manifest: { plugin_uuid: pluginId, version: "1.0.0", name: pluginId, kind: "app",
-      publisher: { publisher_id: "directory-fixture", signature: pluginId }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-      permissions: [], capabilities: { provides: [], consumes: missing ? ["directory.missing.v1"] : [] }, artifacts: { produces: [], consumes: [] },
+      publisher: { publisher_id: "directory-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      permissions: [], capabilities: { provides: []}, artifacts: { produces: [], consumes: [] },
       ...(missing ? { requires: [{ capability_id: "directory.missing.v1", version: 1, reason: "Directory regression" }] } : {}),
       actions: stations.get(pluginId)!.definitions,
       ui: { contributions: [`${pluginId}.main`], views: [{ view_id: "main", slot: "navigator", title: pluginId }] } },
@@ -402,7 +404,9 @@ test("RAC-606 the page carries the directory for its scripts: a plugin that decl
   // ＋ (07-S2, 口径 8) also reads a rail plugin's position (`order`, a number) and the personal mark (only ever true); the tab
   // workspace reads where opening a plugin lands in the side panel (`side`, `side_item`: a side tab key) from the same data.
   for (const entry of parsed as Array<Record<string, unknown>>) {
-    assert.deepEqual(Object.keys(entry).filter(key => !["order", "personal", "side", "side_item", "opening_view"].includes(key)).sort(), ["accepts_objects", "hue", "icon", "id", "keep_alive_views"]);
+    assert.deepEqual(Object.keys(entry).filter(key => !["order", "personal", "side", "side_item", "opening_view", "uuid"].includes(key)).sort(), ["accepts_objects", "hue", "icon", "id", "keep_alive_views"]);
+    // A plugin's entry names its UUID, so a link made where this page's keys are not known still opens it; the platform's own places have none.
+    if ("uuid" in entry) assert.match(String(entry.uuid), /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u);
     if ("opening_view" in entry) assert.equal(typeof entry.opening_view, "string");
     if ("order" in entry) assert.equal(typeof entry.order, "number");
     assert.equal(Object.hasOwn(entry, "personal"), false);

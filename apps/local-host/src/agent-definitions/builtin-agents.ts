@@ -25,7 +25,7 @@ function sourceOf(ownerId: string): AgentDefinitionSource {
   // A platform owner shown as a plugin named by its id is an internal word in the settings (F-01): every one has a title here.
   if (ownerId.startsWith("system:")) throw new Error(`${ownerId} has no entry in SYSTEM_INSTRUCTION_SOURCES`);
   const manifest = shippedOwnerManifest(ownerId);
-  return { kind: "plugin", plugin_id: ownerId, plugin_version: manifest?.version ?? "", title: manifest?.name ?? ownerId };
+  return { kind: "plugin", plugin_id: ownerId, title: manifest?.name ?? ownerId };
 }
 
 /** Everything the Host registers when it starts: the system's Agents, and every instruction and Agent the Host itself calls. */

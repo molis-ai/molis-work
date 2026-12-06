@@ -19,7 +19,7 @@ import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/
 import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
-import { PACKAGE_ACTIONS, newPublisher, signedPackage } from "./fixtures/code-package.js";
+import { PACKAGE_ACTIONS, packageAuthor, codeBundle } from "./fixtures/code-package.js";
 import { residentManagement } from "./fixtures/resident-management.js";
 import { person, ref, runtimeStore } from "./fixtures/home-sandbox.js";
 
@@ -42,7 +42,7 @@ test("RAC-792 W4-01 the probe installed from a signed package through the reside
     .filter((item: PluginInstanceRecord) => item.plugin_id === PROBE_ID).map(item => ({ state: item.state, version: item.version }))) : [];
   const states = async (host: MolisWorkLocalHost = env.host) => ((await host.actionClient(env.reference).invoke(person(env.project.project_id), ref(pluginInstallActions.installed), {})) as
     { plugins: ProjectPluginInstalledView[] }).plugins.filter(plugin => plugin.plugin_id === PROBE_ID).map(plugin => plugin.state);
-  const publisher = newPublisher();
+  const publisher = packageAuthor();
   const action = (capability_id: string) => ({ capability_id, version: 1, provider_id: PROBE_ID });
   const ids = [PACKAGE_ACTIONS.add, PACKAGE_ACTIONS.list].sort();
   const discovered = async (host: MolisWorkLocalHost = env.host) => {
@@ -50,7 +50,7 @@ test("RAC-792 W4-01 the probe installed from a signed package through the reside
     return (await host.actionClient(env.reference).discover(caller)).filter(view => view.provider.plugin_id === PROBE_ID).map(view => view.capability_id).sort();
   };
   const file = join(env.home, "probe-package.json");
-  await writeFile(file, JSON.stringify(signedPackage(publisher, undefined, { pluginId: PROBE_ID })));
+  await writeFile(file, JSON.stringify(codeBundle(publisher, undefined, { pluginId: PROBE_ID })));
 
   // Before it is installed: nothing of it to call, as the built-in half before it is enabled.
   assert.deepEqual(await discovered(), []);
@@ -61,7 +61,7 @@ test("RAC-792 W4-01 the probe installed from a signed package through the reside
 
   const installed = await cli(file, "--confirm");
   assert.equal(installed.code, 0, JSON.stringify(installed.out));
-  assert.deepEqual(installed.out.installed, { plugin_id: PROBE_ID, version: "1.0.0", publisher_key_id: publisher.identity });
+  assert.deepEqual(installed.out.installed, { plugin_id: PROBE_ID, version: "1.0.0" });
   assert.deepEqual(await records(), [{ state: "installed", version: "1.0.0" }],
     "installed as the person confirmed, as any package is");
   assert.deepEqual(await states(), ["running"], "and running in the project it was installed into");
@@ -71,7 +71,7 @@ test("RAC-792 W4-01 the probe installed from a signed package through the reside
   assert.deepEqual(await client.invoke(caller, action(PACKAGE_ACTIONS.list), {}), [{ id: "1", text: "first probe note" }]);
 
   // The built-in half's upgrade comes with a newer build of its package; the install path takes no second package of an installed plugin.
-  await writeFile(file, JSON.stringify(signedPackage(publisher, undefined, { pluginId: PROBE_ID, version: "1.1.0" })));
+  await writeFile(file, JSON.stringify(codeBundle(publisher, undefined, { pluginId: PROBE_ID, version: "1.1.0" })));
   const again = await cli(file, "--confirm");
   assert.equal(again.code, 1, "BL-623: no upgrade of a signed package through the install path");
   assert.deepEqual(await records(), [{ state: "installed", version: "1.0.0" }], "the refused package changed nothing");

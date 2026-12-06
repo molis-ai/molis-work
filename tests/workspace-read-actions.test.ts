@@ -29,9 +29,9 @@ test("project folders are readable through one action id by the person and by ex
   // The repository read is the Git plugin's (`git.inspect`, batch 109-2), so the project has Git enabled.
   const project = await home.createProject("读取", ["git"]);
   const workspace = await home.withCatalog({ homeDirectory: home.home }, (catalog: Awaited<ReturnType<typeof openMolisWorkProjectCatalog>>) =>
-    catalog.addWorkspaceProject({ canonical_path: folder, project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, user_confirmed: true }));
+    catalog.addWorkspaceProject({ canonical_path: folder, project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID }));
   const reference = project.reference;
-  const user: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["workspace:read"] };
+  const user: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["workspace:read", "vcs:run"] };
   const client = host.actionClient(reference);
   const directory = await client.discover(user);
   const file = directory.find(row => row.capability_id === workspaceReadActions.file.capability_id)!;

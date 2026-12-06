@@ -7,6 +7,7 @@ import test from "node:test";
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { GoalProjectApplication, boardSnapshot } from "./fixtures/goal-application.js";
+import { markNativeWindow } from "./fixtures/native-window.js";
 
 test("Immersive directories resize and retain compact, operable Goal and Feed lists", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, "seeded");
@@ -20,7 +21,8 @@ test("Immersive directories resize and retain compact, operable Goal and Feed li
 
   new GoalProjectApplication(store).goalEvents.createIntent({ project_id: projectId!, goal_id: "long-child", parent_goal_id: "CORE", actor_id: "directory-test", actor_kind: "user", title: "迁移 Execution Claim / Run 生命周期并保留现有 Runtime 与 Goal 的完整关联", outcome: "验证多层目录中的长标题不会挤压状态标记。", idempotency_key: "long-child" });
   const before = boardSnapshot(store, projectId!);
-  const page = origin + "/projects/" + projectId + "/?desktop=1";
+  const page = origin + "/projects/" + projectId + "/";
+  await markNativeWindow(command, sessionId);
   await command("Page.addScriptToEvaluateOnNewDocument", { source: "window.__uiErrors=[];addEventListener('error',e=>window.__uiErrors.push(e.message));" }, sessionId);
   browser.setFrameInitScript("window.__uiErrors=[];addEventListener('error',e=>window.__uiErrors.push(e.message));");
   const viewport = (width: number, height = 1000) => command("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 }, sessionId);

@@ -4,7 +4,7 @@ import { EVIDENCE_HOME_STORE } from "@molis-ai/molis-work-service-evidence";
 import { PERSON_SETTINGS_HOME_STORE } from "@molis-ai/molis-work-service-person-settings";
 import { PERMISSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-permissions";
 import { MCP_CLIENT_CREDENTIAL_DIRECTORY } from "./mcp-client-credentials.js";
-import { HOME_SECURITY_DIRNAME, type HomeStore, type HomeStoreRegistry } from "@molis-ai/molis-work-storage";
+import { HOME_SECURITY_DIRNAME, RECOVERY_DIRECTORY, type HomeStore, type HomeStoreRegistry } from "@molis-ai/molis-work-storage";
 import { PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { homeRestoreLeftovers } from "./home-backup.js";
 import { NATIVE_SESSION_FILE } from "./personal-native-session.js";
@@ -14,12 +14,11 @@ import { CHARACTERS_HOME_STORE } from "@molis-ai/molis-work-module-characters";
 import { MAINLINE_HOME_TABLES } from "@molis-ai/molis-work-service-mainline";
 import { HOME_PAGES_HOME_TABLES } from "@molis-ai/molis-work-service-home";
 import { FUNCTIONS_HOME_STORE } from "@molis-ai/molis-work-module-judgment-rules";
-import { HOME_BLOCKS, KNOWLEDGE_CARDS_HOME_STORE, OWNER_FILES_DIRECTORY, MEMORY_FORGETTING_HOME_STORE, MEMORY_LEDGER_HOME_STORE, TEXT_SEARCH_HOME_STORE,
+import { HOME_BLOCKS, KNOWLEDGE_HOME_TABLES, OWNER_FILES_DIRECTORY, MEMORY_FORGETTING_HOME_STORE, MEMORY_LEDGER_HOME_STORE, TEXT_SEARCH_HOME_STORE,
   homeStoreRegistry, registerHomeTables, type HomeStoreDeclaration, type HomeTables } from "@molis-ai/molis-work-storage";
 import { AGENT_DEFINITIONS_HOME_STORE } from "./agent-definitions/agent-definitions.js";
 import { AGENT_DECLARATIONS_HOME_STORE } from "./agent-definitions/agent-declarations.js";
 import { RUN_HOME_STORE } from "./host-presence.js";
-import { UPGRADE_DIRECTORY } from "./home-upgrade-ledger.js";
 import { ASSISTANT_HOME_STORE } from "./assistant/assistant-store.js";
 import { AUTOMATION_OFFERS_PATH, AUTOMATION_PREFERENCES_PATH } from "@molis-ai/molis-work-service-automation-recommender";
 import { CONNECTORS_HOME_STORE } from "./connectors-store.js";
@@ -49,7 +48,7 @@ const owned = (owner: string, ...stores: readonly HomeStoreDeclaration[]): HomeS
  * restore knows them even in a process that never opened a block, and a project deletion runs each owner's `forgetProject` from here.
  */
 export const HOME_DATABASE_TABLES: readonly HomeTables[] = [PERMISSIONS_HOME_TABLES, MAINLINE_HOME_TABLES, HOME_PAGES_HOME_TABLES, CONTEXT_ONBOARDING_HOME_TABLES,
-  PLUGIN_STUDIO_HOME_TABLES, CLOUD_IM_TABLES, OBSERVATION_HOME_TABLES, EVALUATION_HOME_TABLES, APPEARANCE_HOME_TABLES];
+  PLUGIN_STUDIO_HOME_TABLES, KNOWLEDGE_HOME_TABLES, CLOUD_IM_TABLES, OBSERVATION_HOME_TABLES, EVALUATION_HOME_TABLES, APPEARANCE_HOME_TABLES];
 for (const tables of HOME_DATABASE_TABLES) registerHomeTables(tables);
 const at = (...paths: string[]): HomeStoreDeclaration[] => paths.map(path => ({ path }));
 
@@ -63,10 +62,11 @@ export function homeStores(homeDirectory?: string): HomeStoreRegistry {
     ...owned("apps/local-host", ...at("projects", "logs")),
     // The personal space's partition root (specs/unified-partition-plugins §4.1, `partitionRoot`): kept like a project's, made at Home initialization.
     ...owned("apps/local-host", ...at(PERSONAL_SPACE_DIRECTORY)),
-    // Each project's default output directory, `outputs/<project_id>/` (specs/shared-sources-and-surfaces §3): the person's own files, made
+    // Each project's default location, `outputs/<project_id>/` (specs/shared-sources-and-surfaces §3): the person's own files, made
     // the first time something writes or runs there. A snapshot carries none of it and a restore leaves it as it is (SSC-23); purge clears it.
     ...owned("modules/projects", ...at("outputs")),
-    ...owned("apps/local-host", ...at(UPGRADE_DIRECTORY)),
+    // Where crash recovery stages its private copies (`recoverSqliteRollbackJournals`): scratch, never data.
+    ...owned("packages/storage", ...at(RECOVERY_DIRECTORY)),
     // The running Host's own address file and presence record (resident-runtime-design §3, §6): about this run, not data to carry.
     ...owned("apps/local-host", RUN_HOME_STORE),
     ...owned("apps/local-host", ...at("spaces", "storage-space.json", "plugin-packages", NATIVE_SESSION_FILE)),
@@ -84,9 +84,7 @@ export function homeStores(homeDirectory?: string): HomeStoreRegistry {
     // The Home's blocks (`home.db`, `observation.db`): the platform packages' Home-wide tables, one library each (113-4 ②); each block's
     // structure is the registered tables' (home-backup.ts).
     ...owned("packages/storage", ...at(...HOME_BLOCKS)),
-    ...owned("packages/storage", MEMORY_LEDGER_HOME_STORE,
-      MEMORY_FORGETTING_HOME_STORE, TEXT_SEARCH_HOME_STORE,
-      KNOWLEDGE_CARDS_HOME_STORE, ...at(HOME_SECURITY_DIRNAME)),
+    ...owned("packages/storage", MEMORY_LEDGER_HOME_STORE, MEMORY_FORGETTING_HOME_STORE, TEXT_SEARCH_HOME_STORE, ...at(HOME_SECURITY_DIRNAME)),
     ...owned("modules/local-collab", DISCUSSION_HOME_STORE),
     // Every Home-level plugin library, shipped or installed, at `libraries/<plugin_uuid>.db` (`pluginLibraryFile`): named by its owner's UUID.
     ...owned("apps/local-host", ...at(PLUGIN_LIBRARIES_DIRECTORY)),
@@ -97,7 +95,7 @@ export function homeStores(homeDirectory?: string): HomeStoreRegistry {
     ...owned("horizontal/sessions", EXTERNAL_SESSIONS_HOME_STORE),
     ...owned("apps/local-host/src/installer", ...at("runtime-config-backups", "runtime-integrations", "runtime-integration-attempts")),
     ...owned("apps/local-host", ...at("browser", "cache", "computer", OWNER_FILES_DIRECTORY, "config/onboarding.json",
-      "config/project-arrival.json", "config/mcp-tools.json", "config/external-mcp-tools.json", "config/connector-mcp-tools.json", "config/external-mcp-actions.json", "config/connector-mcp-actions.json", "config/plugin-publisher.json")),
+      "config/project-arrival.json", "config/external-mcp-tools.json", "config/connector-mcp-tools.json", "config/external-mcp-actions.json", "config/connector-mcp-actions.json")),
     ...owned("apps/local-host", ...at(MCP_CLIENT_CREDENTIAL_DIRECTORY)),
     // The desktop's two switches of 设置 › 运行 (resident-runtime-design §5): the person's, read and written only by the desktop.
     ...owned("apps/desktop", ...at("directory-access", "config/desktop.json")),

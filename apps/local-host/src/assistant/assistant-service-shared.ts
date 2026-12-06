@@ -16,7 +16,7 @@ import type { AssistantWorkObject } from "@molis-ai/molis-work-contracts/service
 import type { WebLocale } from "../web-locale.js";
 import type { AssistantRoundFactPorts } from "./assistant-directory.js";
 import { withinTime } from "./assistant-material-scan.js";
-import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillBodyReadResult, SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import type { RoleMaterial } from "../agent-definitions/agent-definitions.js";
 import type { ScopedRole } from "../plugin-role-offers.js";
@@ -57,7 +57,7 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   lastLocale?(): WebLocale;
   /** `namedSkills` and `autoSkills` are the round's own (`skill_round`): the Skills the person named, and false for 「这次不用技能」. */
   /** `origin`: a card the person pressed, or a round the Host started itself (`byHost`), which is not the person asking for anything. */
-  authority(work: StoredWork, origin?: { source: "card" | "host" }, locale?: WebLocale, namedSkills?: readonly SkillRef[], autoSkills?: boolean, categories?: ReadonlySet<string>): Promise<AgentStartAuthority>;
+  authority(work: StoredWork, origin?: { source: "card" | "host" }, locale?: WebLocale, namedSkills?: readonly SkillSelection[], autoSkills?: boolean, categories?: ReadonlySet<string>): Promise<AgentStartAuthority>;
   /** How the person names a project, for the round's own description of where it runs. */
   projectTitle?(projectId: string): Promise<string | null>;
   /** IANA zone the person works in, so "tomorrow" means their tomorrow. */
@@ -93,7 +93,7 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
     /** The Skills the catalog offers the Assistant in this scope and the person turned on (`skills.catalog.list@1`). */
     skills(project: LocalHostProjectReference | undefined): Promise<SkillCatalogEntry[]>;
     /** The bodies of the Skills the person named for one round, in one `skills.body.read@1`. */
-    readSkills(work: StoredWork, refs: readonly SkillRef[], categories: Set<string>): Promise<SkillBodyReadResult[]>;
+    readSkills(work: StoredWork, refs: readonly SkillSelection[], categories: Set<string>): Promise<SkillBodyReadResult[]>;
     /** A Skill one round accepted, as the catalog's record of uses keeps it. */
     recordSkillUse(use: SkillUse): void;
   };
@@ -128,7 +128,7 @@ export function checkText(value: unknown, field: string, max: number): string {
 }
 
 /** What a round is given as marked data, and what in it is told only once (marked told after the round has started). */
-export interface RoundMaterials { knowledgeDispatch?: import("../knowledge-dispatch.js").KnowledgeDispatchControl; skillHandles?: ReadonlyMap<string, SkillRef>; materials: AgentTextMaterial[]; told: { undos: string[]; unsettled: string[] } }
+export interface RoundMaterials { knowledgeDispatch?: import("../knowledge-dispatch.js").KnowledgeDispatchControl; skillHandles?: ReadonlyMap<string, SkillSelection>; materials: AgentTextMaterial[]; told: { undos: string[]; unsettled: string[] } }
 
 /**
  * An object that says it belongs to another partition (including `"personal"` for a project work, or a project for personal work):

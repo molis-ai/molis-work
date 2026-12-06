@@ -4,7 +4,6 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError, objectLink, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PlacedObject } from "@molis-ai/molis-work-contracts/services/placement";
 import {
-  ONBOARDING_DRAFT_GET_MAX, ONBOARDING_DRAFT_KEEP_MAX, ONBOARDING_TAKE_MATERIALS_MAX,
   type OnboardingCodeRootTake, type OnboardingDocumentsInput, type OnboardingDocumentsResult,
   type OnboardingDraftBatch, type OnboardingDraftGetInput, type OnboardingDraftKeepInput, type OnboardingTakeResult,
 } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
@@ -134,7 +133,7 @@ export function draftPartition(journey: Pick<ContextJourney, "existing" | "proje
 /**
  * The folder goes to the plugin the person picked, by that plugin's own declared action, called as the person with its permissions
  * only (batch12-design §7.3, §7.7 C1). Once it answered, a retry does not call it again. Only the folder the person picked goes: when
- * the project's output is no longer it, nothing is handed. A plugin that is gone or refuses does not hold the round: the project and
+ * the project's default directory is no longer it, nothing is handed. A plugin that is gone or refuses does not hold the round: the project and
  * its materials are already made, so the round completes, `take_result.not_taken` says why, and the person lands on the plugin's page.
  */
 export async function handToTaker(home: string, journey: ContextJourney, handed: readonly { version: ArtifactReference; title: string }[], ports: OnboardingHandoffPorts): Promise<void> {
@@ -144,9 +143,9 @@ export async function handToTaker(home: string, journey: ContextJourney, handed:
   const notTaken = (why: "unavailable" | "moved" | "refused") => done({ open: null, materials: 0, of: handed.length, not_taken: why });
   const taker = ports.takers?.("code_root").find(one => one.plugin_id === take.plugin_id);
   if (!taker || !ports.take) return notTaken("unavailable");
-  const output = await ports.withCatalog({ homeDirectory: home }, catalog => catalog.projectDirectories(journey.project_id).directories.find(folder => folder.roles.includes("output")));
+  const output = await ports.withCatalog({ homeDirectory: home }, catalog => catalog.projectDirectories(journey.project_id).directories.find(folder => folder.default));
   if (!output || output.canonical_path !== await realpath(take.code_root).catch(() => null)) return notTaken("moved");
-  const materials = handed.slice(0, ONBOARDING_TAKE_MATERIALS_MAX).map(item => ({ ref: { subject: { kind: "artifact", id: artifactSubjectId(item.version) }, pin: { mode: "fixed" as const, version: item.version } }, title: item.title.slice(0, 500) }));
+  const materials = handed.map(item => ({ ref: { subject: { kind: "artifact", id: artifactSubjectId(item.version) }, pin: { mode: "fixed" as const, version: item.version } }, title: item.title }));
   let answered: OnboardingTakeResult;
   try {
     const client = await ports.take(home, journey.project_id, taker.take);
@@ -184,12 +183,13 @@ export async function keepDrafts(home: string, journey: ContextJourney, ports: O
   const keeper = taker.drafts.keep as ActionDefinition<OnboardingDraftKeepInput, { batch: OnboardingDraftBatch }>;
   const reading = await ports.take(home, journey.project_id, get), keeping = await ports.take(home, journey.project_id, keeper);
   const ids = drafts.batches.map(batch => batch.batch_id), latest: OnboardingDraftBatch[] = [];
-  for (let start = 0; start < ids.length; start += ONBOARDING_DRAFT_GET_MAX) latest.push(...(await reading.invoke(get, { ids: ids.slice(start, start + ONBOARDING_DRAFT_GET_MAX) })).batches);
+  const batchSize = 50;
+  for (let start = 0; start < ids.length; start += batchSize) latest.push(...(await reading.invoke(get, { ids: ids.slice(start, start + batchSize) })).batches);
   const kept: OnboardingDraftBatch[] = [];
   for (let batch of latest) {
     const chosen = batch.candidates.filter(candidate => keep.has(candidate.candidate_id) && !candidate.decision).map(candidate => candidate.candidate_id);
-    for (let start = 0; start < chosen.length; start += ONBOARDING_DRAFT_KEEP_MAX) {
-      batch = (await keeping.invoke(keeper, { id: batch.batch_id, expected_revision: batch.revision, keep: chosen.slice(start, start + ONBOARDING_DRAFT_KEEP_MAX) })).batch;
+    for (let start = 0; start < chosen.length; start += batchSize) {
+      batch = (await keeping.invoke(keeper, { id: batch.batch_id, expected_revision: batch.revision, keep: chosen.slice(start, start + batchSize) })).batch;
     }
     kept.push(batch);
   }

@@ -29,7 +29,7 @@ async function twoProjects(t: Parameters<typeof serveHomeRuntime>[0]) {
   const held = (projectId: string) => {
     if (!existsSync(partitionLibraryFile(gone.home, projectId, PAGES_PLUGIN_ID))) return { documents: 0, folders: 0, receipts: 0 };
     const reader = openPagesStore(gone.home, projectId);
-    try { return { documents: reader.list().length, folders: reader.listFolders().length, receipts: reader.generations().length }; }
+    try { return { documents: reader.list().length, folders: reader.listFolders().length, receipts: reader.generations().items.length }; }
     finally { reader.close(); }
   };
   const remove = (projectId: string, key: string) => gone.rawRequest(`/api/settings/projects/${projectId}/delete`, { method: "POST", body: { delete_confirmed: true, idempotency_key: key } });
@@ -50,8 +50,8 @@ test("W5-01-PAGES-07 deleting a project clears its Pages from the library, leave
   assert.equal(stepOf(result)?.state, "complete", "Pages is recorded in the receipt as done");
   assert.deepEqual(f.held(goneId), { documents: 0, folders: 0, receipts: 0 });
   assert.deepEqual(f.held(keptId), { documents: 1, folders: 1, receipts: 1 }, "the other project's Pages are untouched");
-  const still = await f.kept.http<{ documents: PagesRecord[] }>("");
-  assert.deepEqual(still.documents.map(document => document.title), [`文稿 ${keptId}`], "and its Runtime instance still serves them");
+  const still = await f.kept.http<{ items: PagesRecord[] }>("");
+  assert.deepEqual(still.items.map(document => document.title), [`文稿 ${keptId}`], "and its Runtime instance still serves them");
 });
 
 // Batch 107: Pages' library is in the project's own folder, which the deletion moves aside before any owner step runs, so the step

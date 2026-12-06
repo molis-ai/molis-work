@@ -34,8 +34,8 @@ async function materialsHome(t: TestContext, plugins: readonly string[] = ["diff
   await writeFile(join(folder, "notes.md"), "第一行\nsecond line 🙂\n");
   const settings = `/projects/${project.project_id}/api/project-settings/directories`;
   const { revision } = await f.web.get<ProjectDirectories>(settings);
-  const changed = await f.web.post<ProjectDirectories>(settings, { change: "set_output", input: { workspace_path: folder, expected_revision: revision } });
-  const output = changed.directories.find(row => row.roles.includes("output"))!;
+  const changed = await f.web.post<ProjectDirectories>(settings, { change: "set_default", input: { workspace_path: folder, expected_revision: revision } });
+  const output = changed.directories.find(row => row.default)!;
   // Opening the project page starts its plugins, so ports and Diff's inputs are live.
   assert.equal((await fetch(`${f.origin}/projects/${project.project_id}/`, { headers: { origin: f.origin, "x-molis-work-control-token": f.controlToken } })).status, 200);
   const owner = await f.host.withProject(project.reference, opened => opened);
@@ -248,9 +248,9 @@ test("BSH-05 a file longer than one read is read whole in windows that never cut
   // A cursor is this person's, for this file, as signed: another person, a forged one and another file are refused.
   const next = windows[0]!.window!.next_cursor!;
   await assert.rejects(m.call(materialsActions.read, { ref, mode: "text", cursor: next }, { ...person(reading, m.project.project_id), actor_id: "someone-else" }), code("actions.input_invalid"));
-  const [body, tag] = next.split(".");
-  const moved = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(body!, "base64url").toString()), o: 0 })).toString("base64url");
-  await assert.rejects(m.call(materialsActions.read, { ref, mode: "text", cursor: `${moved}.${tag}` }), code("actions.input_invalid"));
+  const damaged = Buffer.from(next, "base64url");
+  damaged[damaged.length - 1] = damaged.at(-1)! ^ 1;
+  await assert.rejects(m.call(materialsActions.read, { ref, mode: "text", cursor: damaged.toString("base64url") }), code("actions.input_invalid"));
   await writeFile(join(m.folder, "other.md"), long);
   const other: MaterialRef = { ...ref, subject: { kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId(m.output.workspace_id, ["other.md"]) } };
   await assert.rejects(m.call(materialsActions.read, { ref: other, mode: "text", cursor: next }), code("actions.input_invalid"));
@@ -272,8 +272,8 @@ test("BSH-08 the side panel's folder source is the platform's: every project fol
   await writeFile(join(input, "chart.png"), png);
   const settings = `/projects/${m.project.project_id}/api/project-settings/directories`;
   const { revision } = await m.f.web.get<ProjectDirectories>(settings);
-  const added = await m.f.web.post<ProjectDirectories>(settings, { change: "add_input", input: { workspace_path: input, expected_revision: revision } });
-  const inputFolder = added.directories.find(row => !row.roles.includes("output"))!;
+  const added = await m.f.web.post<ProjectDirectories>(settings, { change: "add", input: { workspace_path: input, expected_revision: revision } });
+  const inputFolder = added.directories.find(row => !row.default)!;
 
   const page = await m.call<FileEntriesPage>(materialsFileSource.entries, { cursor: null, limit: 500 });
   const listed = page.entries.map(entry => [...entry.folder, entry.title].join("/")).sort();

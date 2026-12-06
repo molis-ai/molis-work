@@ -715,10 +715,11 @@ test("W3-02-G1-03 host routes: rules at once, prepare returns the provider's own
     const invalid = await call("/api/contextual/candidates", { pane_id: "main", focus: { ...f, activity: "dancing" } });
     assert.equal(invalid.status, 400);
     assert.equal(invalid.body.code, "contextual.input_invalid");
-    const tooMany = await call("/api/contextual/candidates", { pane_id: "main", focus: { ...f, targets: Array.from({ length: 30 }, () => f.targets[0]) } });
-    assert.equal(tooMany.status, 400);
+    const manyTargets = await call("/api/contextual/candidates", { pane_id: "main", focus: { ...f, targets: Array.from({ length: 30 }, () => f.targets[0]) } });
+    assert.equal(manyTargets.status, 200);
+    assert.deepEqual(manyTargets.body.plan.primary, rules.body.plan.primary);
     const long = await call("/api/contextual/candidates", { pane_id: "main", focus: { ...f, targets: [{ kind: "text_range", text: "长".repeat(20_000) }] } });
-    assert.equal(long.status, 200, "an over-long part is cut, not refused");
+    assert.equal(long.status, 200, "a long selection is accepted");
     assert.equal((await call("/api/contextual/cancel", { pane_id: "main" })).status, 200);
   } finally {
     server.close();

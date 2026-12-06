@@ -28,7 +28,7 @@ export const readSource = (project: string, skill: SkillCatalogEntry) => page.mo
 export const setState = (project: string, skill: SkillCatalogEntry, state: SkillCatalogEntry["state"], scope: SkillCatalogEntry["pack"]["scope"] = skill.pack.scope) =>
   page.molisWorkRequest<SkillCatalogEntry>(settingsPath(project, "set"), { body: { scope, install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state, expected_revision: skill.settings_revision } });
 export const removeSkill = (project: string, skill: SkillCatalogEntry) =>
-  page.molisWorkRequest<{ remaining: number }>(writingPath(project, "remove"), { body: { scope: skill.pack.scope, skill_id: skill.ref.skill_id, expected_version: skill.ref.version } });
+  page.molisWorkRequest<{ remaining: number }>(writingPath(project, "remove"), { body: { scope: skill.pack.scope, skill_id: skill.ref.skill_id } });
 /** One sentence into a form's fields: the assistant's first draft, which the person edits from there. */
 export const draftFromSentence = (project: string, intent: string) => page.molisWorkRequest<SkillAuthoredFields>(writingPath(project, "draft"), { body: { intent: intent.trim() } });
 

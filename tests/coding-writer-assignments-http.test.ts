@@ -12,9 +12,9 @@ import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 
-/** The project's folders as `projects.directories.get@1` answers them: the first is the output, the others inputs. */
+/** The project's folders as `projects.directories.get@1` answers them: the first is the default directory, the others read-only. */
 function folders(rows: ReadonlyArray<{ workspace_id: string; canonical_path: string }>): ProjectDirectories {
-  const directories = rows.map((row, i): ProjectDirectory => ({ ...row, realpath_verified: true, display_name: row.workspace_id, roles: [i === 0 ? "output" : "input"], state: "ok" }));
+  const directories = rows.map((row, i): ProjectDirectory => ({ ...row, realpath_verified: true, display_name: row.workspace_id, access: i === 0 ? "read_write" : "read", default: i === 0, state: "ok" }));
   return { project_id: DEMO_PROJECT_ID, directories, source_links: [], instructions: { off: false, trusted: false }, revision: "directories-1" };
 }
 
@@ -105,7 +105,7 @@ test("CODING-WORKTREE-01..05 CODING-WORKTREE-07 CODING-WORKTREE-08 a session poi
   let owned: Array<typeof tree & { problem?: string }> = [tree];
   const starts: AgentStartRequest[] = [], sessions: unknown[] = [], listed: unknown[] = [], integrations: Array<[string, unknown]> = [];
   // The session's rounds as the Host froze them: where each one ran.
-  const ran: Array<{ ref: { session_id: string; run_id: string }; execution: { kind: "output" } | { kind: "worktree"; worktree_id: string } }> = [];
+  const ran: Array<{ ref: { session_id: string; run_id: string }; execution: { kind: "folder"; workspace_id: string } | { kind: "worktree"; worktree_id: string } }> = [];
   const note = { path: ["note.txt"], target: "added", selectable: true, revision: "1", before_text: null, after_text: "写在独立工作树里\n" };
   const writerActions = fakeWriterActions(pluginActions(store, DEMO_PROJECT_ID), (definition, input) => {
     if (definition.capability_id === gitActions.integrationRead.capability_id || definition.capability_id === gitActions.integrationPrepare.capability_id) {
@@ -127,13 +127,13 @@ test("CODING-WORKTREE-01..05 CODING-WORKTREE-07 CODING-WORKTREE-08 a session poi
       if (definition.capability_id === agent.startRun.capability_id) {
         const started = structuredClone((args as unknown[])[1]) as AgentStartRequest, ref = { session_id: "sdk", run_id: `run-${starts.length + 1}` };
         starts.push(started);
-        ran.push({ ref, execution: started.directory?.canonical_path === tree.canonical_path ? { kind: "worktree", worktree_id: tree.worktree_id } : { kind: "output" } });
+        ran.push({ ref, execution: started.directory?.canonical_path === tree.canonical_path ? { kind: "worktree", worktree_id: tree.worktree_id } : { kind: "folder", workspace_id: "main" } });
         return { ref } as Output;
       }
       if (definition.capability_id === agent.readSession.capability_id) return { runs: ran.map(round => round.ref) } as Output;
       if (definition.capability_id === agent.readRun.capability_id) {
         const asked = (args as unknown[])[1] as { run_id: string }, round = ran.find(entry => entry.ref.run_id === asked.run_id)!;
-        return { ref: round.ref, frozen: { directories: { directories_revision: "directories-1", output: "main", inputs: ["notes"], execution: round.execution } } } as Output;
+        return { ref: round.ref, frozen: { directories: { directories_revision: "directories-1", default: "main", read_write: ["main"], read: ["notes"], execution: round.execution } } } as Output;
       }
       throw new Error(`Unexpected capability ${definition.capability_id}`);
     } },
@@ -180,14 +180,14 @@ test("CODING-WORKTREE-01..05 CODING-WORKTREE-07 CODING-WORKTREE-08 a session poi
     for (const now of [[], [{ ...tree, problem: "分支被手动切换" }]]) {
       owned = now;
       const refused = await start({ worktree_id: tree.worktree_id });
-      assert.equal(refused.status, 400); assert.match(JSON.stringify(refused.body), /独立工作树已不在.*换回输出目录/u);
+      assert.equal(refused.status, 400); assert.match(JSON.stringify(refused.body), /独立工作树已不在.*换回默认工作目录/u);
     }
     assert.equal(starts.length, 2, "nothing started in its place");
     owned = [tree];
     // Parallel writers split from the folder itself: a session in a worktree switches back first.
     const parallel = await start({ worktree_id: tree.worktree_id, intent: "parallel", writer_assignments: [{ worktree_id: tree.worktree_id, task: "补测试" }] });
-    assert.equal(parallel.status, 400); assert.match(JSON.stringify(parallel.body), /换回输出目录/u);
-    // CODING-WORKTREE-07 整合后换回，下一轮在输出目录: switching back is choosing the folder again, which drops the worktree from the
+    assert.equal(parallel.status, 400); assert.match(JSON.stringify(parallel.body), /换回默认工作目录/u);
+    // CODING-WORKTREE-07 整合后换回，下一轮在原文件夹: switching back is choosing the folder again, which drops the worktree from the
     // session; the round runs in the output. The worktree stays (this batch removes none), and bringing it back still reads the
     // session's latest round there, not its latest round.
     const { worktree: _chosen, ...back } = configuration;
@@ -196,7 +196,7 @@ test("CODING-WORKTREE-01..05 CODING-WORKTREE-07 CODING-WORKTREE-08 a session poi
     assert.equal((await start()).status, 200); assert.equal(where(2), output.canonical_path);
     assert.equal((await integration(tree.worktree_id)).status, 200);
     assert.deepEqual(integrations.at(-1), [gitActions.integrationRead.capability_id, { session_id: "sdk", run_id: "run-2" }]);
-    // CODING-WORKTREE-04: a folder that is only an input stays one; the Host refuses the round there (tests/security-invariants-directory-output-only.test.ts).
+    // CODING-WORKTREE-04: a read-only folder stays read-only; the Host refuses the round there (tests/security-invariants-directory-read-only.test.ts).
     assert.deepEqual(sessions, [{ canonical_path: output.canonical_path, realpath_verified: true }]);
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); }
 });

@@ -8,16 +8,15 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
-import { acquireUpgradedHomeOwner, createHomeSnapshot, homeUpgradeDescriptors, LocalProjectDatabase, molisWorkHostProjectReference, MolisWorkLocalHost, pluginSyncNamespace, restoreHomeSnapshot, runHomeUpgrade, runV1Cli, upgradeFingerprint } from "@molis-ai/molis-work-app-local-host";
+import { acquireHomeOwner, createHomeSnapshot, LocalProjectDatabase, molisWorkHostProjectReference, MolisWorkLocalHost, pluginSyncNamespace, restoreHomeSnapshot, runV1Cli } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { writeProjectRoot } from "@molis-ai/molis-work-module-projects";
-import { DATASET_DATABASE, datasetActions, DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
+import { datasetActions, DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
 import { formManifest, FORM_PLUGIN_ID } from "@molis-ai/molis-work-plugin-form";
 import type { FormRecord } from "@molis-ai/molis-work-plugin-form/contract";
 import { isLocalHostHttpError } from "@molis-ai/molis-work-test-kit/local-host-http";
-import { bindDatabaseSpace, ensureStorageSpace, openSqliteConnection, sqliteErrorName } from "@molis-ai/molis-work-storage";
+import { openSqliteConnection, sqliteErrorName } from "@molis-ai/molis-work-storage";
 import { smallSnapshotHome } from "./fixtures/home-snapshot-small.js";
-import { ADD_TAG, BASELINE_V2, homeIdentityOf, ledgerFile, ledgerOf, notesDescriptor, raiseProjectBaseline, REAL_PROJECT_VERSION, relativeStore, seedStore, stampFile, useDescriptors, versionOf, writeLedger } from "./fixtures/home-upgrade-home.js";
 import { registerProbe } from "./fixtures/plugin-home-artifact-probe.js";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import { runRollbackPair } from "./fixtures/plugin-home-rollback-pair.js";
@@ -38,13 +37,11 @@ async function interruptProjectWrite(t: TestContext, file: string, mode = "host"
   }
 }
 
-test("BSH-03 · the real Home owner recovers before its upgrade stamp and an offline backup refuses unresolved sidecars", { timeout: 30_000 }, async t => {
+test("BSH-03 · the real Home owner recovers an interrupted write when it takes the Home, and an offline backup refuses unresolved sidecars", { timeout: 30_000 }, async t => {
   const f = await smallSnapshotHome(t);
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: f.home });
   const project = await catalog.createProject({ display_name: "Recovery fixture", actor_id: "fixture" });
   catalog.close();
-  runHomeUpgrade(f.home);
-  const stampPath = join(f.home, "upgrade", "state.json"), stamp = readFileSync(stampPath);
 
   const file = project.database_path, journal = file + "-journal";
   await interruptProjectWrite(t, file);
@@ -56,11 +53,9 @@ test("BSH-03 · the real Home owner recovers before its upgrade stamp and an off
 
   assert.deepEqual(readFileSync(file), original);
   assert.deepEqual(readFileSync(journal), child);
-  assert.deepEqual(readFileSync(stampPath), stamp);
 
-  acquireUpgradedHomeOwner(f.home).release();
+  acquireHomeOwner(f.home).release();
   assert.equal(existsSync(journal), false);
-  assert.deepEqual(readFileSync(stampPath), stamp, "the same valid stamp was used only after native recovery");
   const db = openSqliteConnection(file, { fileMustExist: true, readonly: true });
   try { assert.equal(db.prepare("SELECT event_id FROM events WHERE event_id='n12-uncommitted'").get(), undefined); }
   finally { db.close(); }
@@ -77,44 +72,6 @@ test("BSH-03 · the real Home owner recovers before its upgrade stamp and an off
   finally { restored.close(); }
 });
 
-test("BSH-01 · the real owner refuses a nonzero pending library before starting U1", async t => {
-  const f = await smallSnapshotHome(t);
-  // Dataset's library in the personal partition (U2): the pending check reads every partition's pinned library.
-  const space = ensureStorageSpace(f.home), file = partitionLibraryFile(f.home, "personal", DATASET_PLUGIN_ID);
-  mkdirSync(dirname(file), { recursive: true });
-  const db = openSqliteConnection(file);
-  try {
-    db.exec(`PRAGMA journal_mode=WAL; PRAGMA user_version=${DATASET_DATABASE.version}; ${DATASET_DATABASE.schema}`);
-    bindDatabaseSpace(db, space);
-    db.prepare(`INSERT INTO datasets (id, title, description, status, columns_json, rows_json, created_at, updated_at, version, publication_pending_json)
-      VALUES ('awaiting-author', 'Pending pin', '', 'draft', '[]', '[]', ?, ?, 2, '{"version":1}')`).run("2026-11-09", "2026-11-09");
-  } finally { db.close(); }
-  const before = readFileSync(file);
-  const stamp = await f.file("upgrade/state.json", "deliberately invalid U1 state");
-  const refusal = { code: "actions.conflict", details: { plugin_uuid: DATASET_PLUGIN_ID, pending_ids: ["awaiting-author"] } };
-  assert.throws(() => acquireUpgradedHomeOwner(f.home), refusal);
-  assert.throws(() => runHomeUpgrade(f.home), refusal);
-  assert.equal(readFileSync(stamp, "utf8"), "deliberately invalid U1 state");
-  assert.deepEqual(readFileSync(file), before);
-  const external = join(f.area, "outside-shm"), sentinel = Buffer.alloc(32_768, 0x51);
-  writeFileSync(external, sentinel);
-  linkSync(external, file + "-shm");
-  assert.throws(() => runHomeUpgrade(f.home), { code: "actions.input_invalid" });
-  assert.deepEqual(readFileSync(external), sentinel);
-  rmSync(file + "-shm", { force: true });
-  // A partition library newer than this build must not crash assertNoPendingArtifactRows: it is left as it is, for its plugin to refuse
-  // when it starts there; it is no unit of the Home's upgrade.
-  const newer = openSqliteConnection(file);
-  try {
-    newer.prepare("UPDATE datasets SET publication_pending_json = NULL").run();
-    newer.exec(`PRAGMA user_version = ${DATASET_DATABASE.version + 1}`);
-  } finally { newer.close(); }
-  const newerBytes = readFileSync(file);
-  const report = runHomeUpgrade(f.home);
-  assert.equal(report.units.some(item => item.relative_path.endsWith(`libraries/${DATASET_PLUGIN_ID}.db`)), false);
-  assert.deepEqual(readFileSync(file), newerBytes, "the too-new partition library is left untouched");
-});
-
 test("BSH-03 · a registered project recovers the WAL mode change; staging stays in WAL and linked SQLite files are refused", { timeout: 20_000 }, async t => {
   const f = await smallSnapshotHome(t);
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: f.home });
@@ -127,7 +84,7 @@ test("BSH-03 · a registered project recovers the WAL mode change; staging stays
   assert.equal(existsSync(file + "-shm"), false);
   assert.equal(readFileSync(journal)[0], 0);
 
-  const owner = acquireUpgradedHomeOwner(f.home);
+  const owner = acquireHomeOwner(f.home);
   try {
     assert.equal(existsSync(journal), false);
     assert.deepEqual([...readFileSync(file).subarray(18, 20)], [2, 2], "native replay returned to the prior mode");
@@ -167,8 +124,8 @@ test("BSH-03 · a Goals CLI snapshot cannot switch a project belonging to anothe
   const file = project.database_path, projectId = project.project_id;
   const modes = () => [...readFileSync(file).subarray(18, 20)];
   assert.deepEqual(modes(), [2, 2]);
-  const sourceOwner = acquireUpgradedHomeOwner(source.home);
-  const targetOwner = acquireUpgradedHomeOwner(target.home);
+  const sourceOwner = acquireHomeOwner(source.home);
+  const targetOwner = acquireHomeOwner(target.home);
   try {
     await assert.rejects(runV1Cli(cliEntryProbe(file, projectId),
       { homeDirectory: source.home, actionServiceUrl: process.env.MOLIS_WORK_WEB_URL }), REACHED_THE_PLATFORM, "the command opened the project and reached the platform");
@@ -185,33 +142,6 @@ test("BSH-03 · a Goals CLI snapshot cannot switch a project belonging to anothe
   const standalone = new LocalProjectDatabase(file, { existingOnly: true });
   try { assert.equal(standalone.db.pragma("journal_mode", { simple: true }), "delete"); }
   finally { standalone.close(); }
-});
-
-test("BSH-03 · U1 refuses a linked project SHM before the first SQLite read of an upgradable database", async t => {
-  const f = await smallSnapshotHome(t);
-  const catalog = await openMolisWorkProjectCatalog({ homeDirectory: f.home });
-  const project = await catalog.createProject({ display_name: "First read fixture", actor_id: "fixture" });
-  catalog.close();
-  raiseProjectBaseline(t);
-  const file = project.database_path, shm = file + "-shm", external = join(f.area, "external-shm");
-  rmSync(stampFile(f.home), { force: true });
-  const state = ledgerFile(f.home), ledger = existsSync(state) ? readFileSync(state) : undefined;
-  const bytes = readFileSync(file), sentinel = Buffer.alloc(36_864, 0x51);
-  assert.deepEqual([...bytes.subarray(18, 20)], [2, 2]);
-  writeFileSync(external, sentinel);
-  linkSync(external, shm);
-  try {
-    let refusal: unknown;
-    try { runHomeUpgrade(f.home); } catch (error) { refusal = error; }
-    assert.equal(statSync(external).size, sentinel.length, "the native SQLite reader must not truncate the external SHM");
-    assert.ok(readFileSync(external).equals(sentinel));
-    assert.ok(readFileSync(file).equals(bytes));
-    assert.equal((refusal as { code?: string } | undefined)?.code, "actions.input_invalid");
-    assert.deepEqual(existsSync(state) ? readFileSync(state) : undefined, ledger);
-    assert.equal(existsSync(stampFile(f.home)), false);
-  } finally { rmSync(shm, { force: true }); }
-  runHomeUpgrade(f.home);
-  assert.equal(versionOf(file), REAL_PROJECT_VERSION + 1);
 });
 
 test("BSH-03 · an interrupted unregistered staging WAL open remains with the provisioning owner", { timeout: 20_000 }, async t => {
@@ -236,7 +166,7 @@ test("BSH-03 · an interrupted unregistered staging WAL open remains with the pr
   } finally { await host.close(); }
 });
 
-test("BSH-03 · Host startup rolls back a live pair before resuming the same unfinished U1 round", { timeout: 30_000 }, async t => {
+test("BSH-03 · Host startup rolls back a live pair before anything reads it", { timeout: 30_000 }, async t => {
   const manifest = registerProbe(t, () => ({ ok: true }), () => {}, sql => sql);
   const home = await openTestHome(t);
   const selected = await home.createProject("Paired recovery fixture", ["dataset"]);
@@ -257,29 +187,14 @@ test("BSH-03 · Host startup rolls back a live pair before resuming the same unf
   };
   const collection = pluginSyncNamespace(manifest, manifest.sync!.collections[0]!.id) + "_replica_changes";
   const projectChanges = addPadding(file, "artifacts_replica_changes"), homeChanges = addPadding(libraryFile, collection);
-  const notes = seedStore(home.home, "notes");
   const marker = await runRollbackPair(t, { file, libraryFile }, true, draft.dataset.id);
   assert.ok(marker);
-  let upgradeRan = false;
-  useDescriptors(t, notesDescriptor("notes", { baseline: { ...BASELINE_V2, upgrades: [{ from: 1, run(db) {
-    assert.equal(existsSync(marker), false);
-    assert.equal(existsSync(file + "-journal"), false);
-    assert.equal(existsSync(libraryFile + "-journal"), false);
-    db.exec(ADD_TAG);
-    upgradeRan = true;
-  } }] } }));
-  const run = "n12-unfinished-round";
-  mkdirSync(join(home.home, "upgrade"), { recursive: true });
-  writeLedger(home.home, { schema_version: 1, home_identity: homeIdentityOf(home.home), run_id: run, from: null,
-    to: upgradeFingerprint(homeUpgradeDescriptors()), started_at: "2026-11-09T00:00:00Z",
-    units: [{ kind: "sqlite", owner: "tests/notes", relative_path: relativeStore("notes"), from: 1, to: 2, group: null, state: "planned", error: null }] });
   const reopened = new MolisWorkLocalHost({ homeDirectory: home.home, completeText: null });
   try {
     reopened.configurePersonalPlanning(home.home, reopened.ensureWebCatalog(home.home, openMolisWorkProjectCatalog).withCatalog);
-    assert.equal(upgradeRan, true);
-    assert.equal(versionOf(notes), 2);
-    assert.equal(ledgerOf(home.home).run_id, run);
-    assert.equal(ledgerOf(home.home).units[0]?.state, "committed");
+    assert.equal(existsSync(marker), false, "the pair's marker is gone once the Home is taken");
+    assert.equal(existsSync(file + "-journal"), false);
+    assert.equal(existsSync(libraryFile + "-journal"), false);
     const reopenedPerson = await reopened.localPersonContext(selected.reference);
     const unchanged = await reopened.actionClient(selected.reference).invoke(reopenedPerson, datasetActions.get, { id: draft.dataset.id });
     assert.deepEqual(unchanged, draft);

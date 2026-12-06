@@ -82,6 +82,31 @@ test("LOGIC-04 a failed round still leaves 这一轮没跑成 when the task text
   } finally { gate.resolve(); await running; db.close(); }
 });
 
+// 113-6 ③ C3: an edit made while the round ran is not a pause; the paid answer is kept, and the edit applies from the next round.
+test("C3 an answer is saved when the task's title and instructions were edited while its round ran", async () => {
+  const db = scheduleDatabase(), clock = { now: new Date(2026, 8, 20, 8, 50) };
+  const gate = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>();
+  const installation = wakeupInstallation(SCHEDULE_PLUGIN_ID);
+  const schedule = installation.scheduler(db, { now: () => clock.now });
+  const ports = createScheduleActionPorts({ db, schedule, now: () => clock.now });
+  installation.action(SCHEDULE_TASK_WAKEUP_CAPABILITY, (input, control) => handleScheduleTaskWakeup(db, input.object_ref, {
+    async run() { entered.resolve(); await gate.promise; return { text: "这一轮的回答", important: false }; },
+  }, () => clock.now, control));
+  const task = ports.createTask({ title: "slow", instructions: "wait", hour: 9, minute: 0, notify_important: false });
+  clock.now = new Date(2026, 8, 20, 9, 1);
+  const running = schedule.tick();
+  try {
+    await entered.promise;
+    db.prepare("UPDATE schedule_conversation_tasks SET title = ?, instructions = ? WHERE task_id = ?").run("改过的标题", "改过的要求", task.task_id);
+    gate.resolve();
+    await running;
+    const stored = getScheduleConversationTask(db, task.task_id)!;
+    assert.deepEqual([stored.turns.at(-1)?.kind, stored.turns.at(-1)?.text], ["assistant", "这一轮的回答"]);
+    assert.equal(stored.title, "改过的标题", "the edit stands");
+    assert.equal(stored.enabled, true);
+  } finally { gate.resolve(); await running; db.close(); }
+});
+
 test("LOGIC-04 a lost lease writes no failure sentence", async () => {
   const db = scheduleDatabase();
   const task = createScheduleConversationTask(db, { title: "租约", instructions: "看一眼", hour: 9, minute: 0, notify_important: false }, () => new Date("2026-09-20T01:00:00.000Z"));
@@ -360,6 +385,49 @@ test("对话任务编辑会重新排期；归档后不在列表且不会再唤�
   assert.equal(runs, 0);
   db.close();
 });
+test("BP schedule archive restore: archiving keeps a task as it was and restore puts it back; on or paused as before, set for its next time, running again", async () => {
+  const db = scheduleDatabase();
+  const installation = wakeupInstallation(SCHEDULE_PLUGIN_ID);
+  installation.action(SCHEDULE_TASK_WAKEUP_CAPABILITY, async () => undefined);
+  const clock = { now: new Date("2026-09-20T00:50:00.000Z") };
+  const now = () => clock.now;
+  const schedule = installation.scheduler(db, { now });
+  const ports = createScheduleActionPorts({ db, schedule, now });
+  const routes = new SchedulePluginRouteTable(createScheduleRouteHandlers({ actions: directScheduleActions(ports) }));
+  const call = async (pathname: string, body: Record<string, unknown> = {}) => (await routes.handle({ method: "POST", pathname: `/api/plugins/${SCHEDULE_PLUGIN_ID}${pathname}`, query: new URLSearchParams(), body }))?.body;
+  type Task = { task_id: string; enabled: boolean; archived: boolean; job_id: string | null; next_due_at: string | null; turns: unknown[] };
+  const make = async (title: string) => ((await call("/tasks", { title, instructions: "读", time: "09:00" })) as { task: Task }).task;
+  const on = await make("开着的"), paused = await make("暂停的");
+  // The page's route makes daily tasks only; a one-off comes from the action (the assistant's path).
+  const at = new Date("2026-09-20T03:00:00.000Z");
+  const once = ports.createTask({ title: "一次性", instructions: "读", notify_important: true, hour: at.getHours(), minute: at.getMinutes(), repeat: "none", run_at: at.toISOString() });
+  await call(`/tasks/${paused.task_id}/enabled`, { enabled: false });
+  for (const task of [on, paused, once]) assert.deepEqual(await call(`/tasks/${task.task_id}/archive`), { archived: true });
+  assert.deepEqual(ports.listTasks(), [], "archived tasks leave the list");
+  assert.equal(schedule.get(on.job_id!), null, "archiving cancels the wakeup");
+  // Archiving keeps the switch as the person had it: the restore has it to go back to.
+  assert.deepEqual([on, paused, once].map(task => getScheduleConversationTask(db, task.task_id)!.enabled), [true, false, true]);
+  assert.deepEqual(await handleScheduleTaskWakeup(db, on.task_id, { run: async () => { throw new Error("an archived task does not run"); } }, now), { detail: "任务已停" });
+  assert.equal(rescheduleEnabledConversationTasks(db, schedule, now), false, "the reconcile pass sets no archived task for its next time");
+
+  const back = ((await call(`/tasks/${on.task_id}/restore`)) as { task: Task }).task;
+  assert.deepEqual([back.archived, back.enabled], [false, true]);
+  assert.ok(back.job_id && schedule.get(back.job_id)?.enabled, "a task that was on is set for its next time again");
+  assert.equal(schedule.get(back.job_id!)?.next_due_at, nextDailyLocalDue(9, 0, now()).toISOString());
+  assert.equal(((await call(`/tasks/${on.task_id}/restore`)) as { task: Task }).task.job_id, back.job_id, "restoring a task that is back changes nothing");
+  const stillPaused = ((await call(`/tasks/${paused.task_id}/restore`)) as { task: Task }).task;
+  assert.deepEqual([stillPaused.archived, stillPaused.enabled], [false, false], "a task that was paused comes back paused");
+  // A one-off whose time passed while it was archived has nothing left to run: it comes back paused, for a new time.
+  clock.now = new Date("2026-09-20T04:00:00.000Z");
+  const passed = ((await call(`/tasks/${once.task_id}/restore`)) as { task: Task }).task;
+  assert.deepEqual([passed.archived, passed.enabled], [false, false]);
+  assert.deepEqual(ports.listTasks().map(task => task.task_id).sort(), [on.task_id, paused.task_id, once.task_id].sort());
+  let runs = 0;
+  await handleScheduleTaskWakeup(db, on.task_id, { run: async () => { runs++; return { text: "恢复后照常运行", important: false }; } }, now);
+  assert.equal(runs, 1, "the restored task runs again");
+  db.close();
+});
+
 test("RAC-1660 a conversation task's title is counted in Unicode characters up to 80: 80 🟢 become the task's and its alarm's title; 81 are refused on create and update", () => {
   // fields.title in src/actions.ts promises 1 to 80 characters; one 🟢 is one character but two UTF-16 units.
   const db = scheduleDatabase();

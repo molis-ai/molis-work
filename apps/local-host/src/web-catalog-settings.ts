@@ -20,7 +20,6 @@ import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./projec
 import { runningProjectPluginPlatforms } from "./project-plugins.js";
 import { readLocalWebBody, sendLocalWebJson as sendJson } from "./web-http.js";
 import { escapeHtml, pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readRollbackHold, readRollbackPoint } from "./installer/home-rollback.js";
 import { openedAgentDefinitions } from "./agent-definitions/agent-definitions.js";
 import { agentDisplayModel } from "./agent-definitions/display-words.js";
 import { withConnectorConnections } from "./connector-connection-store.js";
@@ -58,13 +57,7 @@ type SettingsPageData = (page: SettingsPageRequest) => Partial<MolisWorkSettings
 const charactersSettings: SettingsPageData = ({ ctx: { serverOptions: { homeDirectory: home } } }) => ({ plugin_settings_html: renderCharacters({ route_prefix: `/projects/${PERSONAL_SPACE_PROJECT_ID}`, scope: "personal", primitives: { escape: escapeHtml },
     ...(home && inLanguagePreview() ? { agent_display_model: agentDisplayModel(openedAgentDefinitions(home)?.registrations() ?? [], currentLocale() ?? undefined, "role") } : {}) }) });
 
-/** 设置 › 更新 (U3 §5.4): read only, no store opened. */
-function updateView(home: string) {
-  const held = readRollbackHold(home);
-  return { point: readRollbackPoint(home), held: held ? { held_version: held.held_version, rolled_back_from: held.rolled_back_from.version } : null };
-}
-
-/** Every platform an open project's plugins run on now, its signed packages' included; starts none. */
+/** Every platform an open project's plugins run on now, its packages' included; starts none. */
 async function projectPlatforms(store: Parameters<typeof runningProjectPluginPlatforms>[0], projectId: string) {
   const installed = currentInstalledPluginHost(store, projectId)?.platform;
   return [...await runningProjectPluginPlatforms(store, projectId), ...installed ? [installed] : []];
@@ -74,7 +67,7 @@ async function projectPlatforms(store: Parameters<typeof runningProjectPluginPla
 async function projectDirectory(host: MolisWorkLocalHost, project: WebSettingsProject | null) {
   if (!project) return [];
   return host.withProject(molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }), async runtime => {
-    // Every platform the project's plugins run on: its main library group and each per-partition instance (batch 109-3), and its signed packages'.
+    // Every platform the project's plugins run on: its main library group and each per-partition instance (batch 109-3), and its packages'.
     const entries = (await projectPlatforms(runtime.store, runtime.project_id)).flatMap(platform => runningPluginDirectory(platform.supervisor));
     return [...new Map(entries.map(entry => [entry.id, entry] as const)).values()];
   }).catch(() => []);   // a project that cannot be read now adds no plugin; the Home's and the market's stay
@@ -125,7 +118,6 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
   // 外部 AI 工具: the tools on this machine, and what each may use of Molis Work (the former 对外接入).
   runtimes: async ({ ctx: { serverOptions: { homeDirectory }, localHost, url, runtimeIntegrations, composition }, projects }) => ({ runtimes: await runtimeIntegrations.detectAll(),
     ...homeDirectory ? { mcp_access: await mcpAccessPageModel({ home: homeDirectory, host: localHost, url, clients: runtimeIntegrations.clientDescriptors(), projects: [...projects], withCatalog: composition.withCatalog }) } : {} }),
-  update: ({ ctx: { serverOptions: { homeDirectory } } }) => homeDirectory ? { update: updateView(homeDirectory) } : {},
 };
 
 interface DiscoveredDynamicSettingsPlugin extends DynamicPluginSettingsNavItem {
@@ -141,7 +133,7 @@ interface DiscoveredDynamicSettingsPlugin extends DynamicPluginSettingsNavItem {
 
 /**
  * Discover running plugins declaring general `settings_entries` (without a custom `settings-page` UI view),
- * covering both built-in, fixture, and signed third-party sandbox packages uniformly (PEQ-05, P1-1).
+ * covering both built-in, fixture, and installed third-party packages uniformly (PEQ-05, P1-1).
  */
 async function discoverDynamicSettingsPlugins(
   localHost: MolisWorkLocalHost,
@@ -278,7 +270,7 @@ async function pluginMembership(composition: LocalWebComposition, homeDirectory:
 /** The settings and capability pages: one GET route, the page the address names, with the facts of the project it was opened from. */
 export async function handleSettingsPage(ctx: CatalogRequestContext): Promise<boolean> {
   const { request, response, url, serverOptions, webService, controlToken, localHost, composition } = ctx;
-  const { PAGE_CSP, isDesktopShellRequest, projectSettings } = composition;
+  const { PAGE_CSP, projectSettings } = composition;
   const { renderMolisWorkSettings } = composition.workbenchRenderer;
   const opened = request.method === "GET" ? platformSettingsAt(url.pathname) : null;
   if (!opened) return false;
@@ -323,14 +315,14 @@ export async function handleSettingsPage(ctx: CatalogRequestContext): Promise<bo
     web_service: await webService.detect(),
     diagnostics: composition.installationDiagnostics(personProjects.length),
     ...page,
-  }, controlToken, isDesktopShellRequest(request, url)));
+  }, controlToken));
   return true;
 }
 
 /** One route for every plugin's settings page (built-in UI contributions AND dynamically discovered `settings_entries` plugins). */
 export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Promise<boolean> {
   const { request, response, url, serverOptions, webService, controlToken, localHost, composition, agentRuntimes } = ctx;
-  const { PAGE_CSP, isDesktopShellRequest, projectSettings } = composition;
+  const { PAGE_CSP, projectSettings } = composition;
   const { renderMolisWorkSettings } = composition.workbenchRenderer;
   if (request.method === "POST" && url.pathname === "/api/settings/plugin-entries/write" && serverOptions.homeDirectory) {
     if (pluginPageRequest(request)) { sendJson(response, 403, { error: "插件页面不能代本人修改其他插件设置" }); return true; }
@@ -419,6 +411,6 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
     projects,
     web_service: await webService.detect(),
     diagnostics: composition.installationDiagnostics(personProjects.length),
-  }, controlToken, isDesktopShellRequest(request, url)));
+  }, controlToken));
   return true;
 }

@@ -7,7 +7,7 @@ import type { HostReviewFactory } from "./review-slots.js";
 import type { UiRequest, UiClientScope, UiClientTranslate, UiPluginClientHost, UiPageView, UiPageReviewQuery, UiPageReviewOutcome, UiPageMessage, UiPageTerminal, UiTerminalCommand, UiTerminalEvent, UiPageInstructionSettings, UiShowToastOptions } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ContextUp, ContextDown } from "./context.js";
 import type { PresentationMessage } from "./presentation.js";
-import type { UiClientMount, UiViewSelection, UiConnectionSlotChoice, UiFrameAssetReference } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { OpenRecordRequest, UiClientMount, UiViewSelection, UiConnectionSlotChoice, UiFrameAssetReference } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { frameAssets } from "./frame-assets.js";
 import type { AppearanceProjection } from "../appearance-view.js";
 import type { FrameLanguage } from "./language.js";
@@ -87,17 +87,6 @@ export type SurfaceSlotUp = { type: "surface-slot-open"; id: number; slot_id: st
 export type SurfaceSlotDown = { type: "surface-slot-ready"; id: number; error?: "unavailable" }
   | { type: "surface-slot-size"; id: number; height: number };
 /**
- * The platform's reads area on one of the page's tasks (task-grants-area.ts). Up: only a key, a place and closing — nothing that
- * chooses a category or writes. Down: only the element's height (one of two steps, or 0 when too narrow), when it shows (with the
- * one fixed error), the two flags after a write, and a request to scroll the element into view.
- */
-export type TaskGrantsUp = { type: "task-grants-open"; id: number; key: string }
-  | { type: "task-grants-layout"; id: number; box: FrameBox | null } | { type: "task-grants-close"; id: number };
-export type TaskGrantsDown = { type: "task-grants-size"; id: number; height: number }
-  | { type: "task-grants-shown"; id: number; error?: string }
-  | { type: "task-grants-changed"; id: number; state: import("@molis-ai/molis-work-contracts/platform/ui").UiTaskGrantsAreaState }
-  | { type: "task-grants-reveal"; id: number };
-/**
  * The connection card on a place the page keeps for it (connection-need.ts, specs/assistant-service-connections/spec.md §13.5).
  * Up: a target, a place and closing; nothing that names an account, a service or words. Down: the element's height (two steps by
  * width, one line once folded, or 0 when too narrow), the service's name for the element's spoken note, a request to scroll the
@@ -110,7 +99,7 @@ export type ConnectionNeedDown = { type: "connection-need-size"; id: number; hei
   | { type: "connection-need-reveal"; id: number }
   | { type: "connection-need-done"; id: number; outcome?: import("@molis-ai/molis-work-contracts/platform/ui").UiConnectionNeedOutcome; error?: string };
 /**
- * The install sheet on a place the page keeps for it (package-install.ts, specs/plugin-builder-upgrade/spec.md §7.0). Up: the signed
+ * The install sheet on a place the page keeps for it (package-install.ts, specs/plugin-builder-upgrade/spec.md §7.0). Up: the
  * package as the page holds it, a place and closing. Down: the element's height (what the package asks adds up to, or 0 when too
  * narrow), that the sheet is shown, a request to scroll the element into view, and the outcome: the installed plugin and version, that
  * the person put it off, a refusal's code, or the one fixed error. Never a permission the person chose, or a key.
@@ -142,11 +131,12 @@ export type FrameUp =
   | { type: "review-show"; id: number; query: UiPageReviewQuery }
   | { type: "review-layout"; id: number; box: {x: number; y: number; width: number; height: number} | null }
   | { type: "review-close"; id: number }
-  | { type: "workspace"; id: number; operation: "add" | "set_output" | "read_instructions"; value: string }
+  | { type: "workspace"; id: number; operation: "add" | "set_read_write" | "read_instructions"; value: string }
   | { type: "embed-open"; id: number; target: { surface: string; itemId: string; title?: string } }
   | { type: "embed-layout"; id: number; box: {x: number; y: number; width: number; height: number} | null }
   | { type: "embed-close"; id: number }
-  | TaskGrantsUp | ConnectionNeedUp | PackageInstallUp | ReturnUp | ComposerUp | SurfaceSlotUp
+  | { type: "open-record-result"; id: number; shown: boolean }
+  | ConnectionNeedUp | PackageInstallUp | ReturnUp | ComposerUp | SurfaceSlotUp
   | FrameRequest | ContextUp | PresentationMessage | { type: "ready" } | { type: "failed"; message: string }
   | { type: "interaction" } | { type: "modal"; open: boolean } | { type: "read-document"; id: number; object?: { id: string; surface: string }; input?: Readonly<Record<string, string>> }
   | { type: "document-cancel"; id: number } | { type: "refresh-shell" }
@@ -182,7 +172,7 @@ export type FrameDown =
   | { type: "review-decided"; id: number; outcome: UiPageReviewOutcome }
   | { type: "workspace-result"; id: number; workspace?: { workspace_id: string }; instructions?: UiPageInstructionSettings; error?: string; status?: number }
   | { type: "embedded"; id: number; error?: string }
-  | TaskGrantsDown | ConnectionNeedDown | PackageInstallDown | ReturnDown | ComposerDown | SurfaceSlotDown
+  | ConnectionNeedDown | PackageInstallDown | ReturnDown | ComposerDown | SurfaceSlotDown
   | { type: "focus" } | FrameAnswer | ContextDown | { type: "state"; visible: boolean; theme: Record<string, string> }
   | { type: "environment"; snapshot: AppearanceProjection["snapshot"]; skin_href: string | null }
   | { type: "document"; id: number; html?: string; error?: string }
@@ -193,13 +183,14 @@ export type FrameDown =
   | { type: "native-files-done"; id: number; error?: string }
   | { type: "material-pasted"; id: number; text: string | null }
   | { type: "native-file-picked"; id: number; file?: { name: string; bytes_base64: string }; error?: string }
-  | { type: "skill-redo"; reply: string; named: Array<{ ref: import("@molis-ai/molis-work-contracts/services/agent-definitions").SkillRef; name: string }> }
+  | { type: "skill-redo"; reply: string; named: Array<{ ref: import("@molis-ai/molis-work-contracts/services/agent-definitions").SkillSelection; name: string }> }
   | { type: "knowledge-picked"; request_id: string; outcome: "confirmed" | "cancelled" | "unavailable"; items: Array<{ ref: MaterialRef; title: string; hint?: string }> }
   | { type: "model-ready" }
   | { type: "shelf-event"; name: "molis:shelf-refresh" | "molis:shelf-notice"; detail: unknown }
   | { type: "terminal-event"; event: UiTerminalEvent } | { type: "terminal-sent"; id: number; error?: string }
   | { type: "page-message"; message: UiPageMessage }
-  | { type: "select"; detail: unknown; itemTab: FrameConfig["itemTab"] } | { type: "collapse" } | { type: "dispose" };
+  | { type: "select"; detail: unknown; itemTab: FrameConfig["itemTab"] } | { type: "open-record"; id: number; request: OpenRecordRequest }
+  | { type: "collapse" } | { type: "dispose" };
 
 declare global {
   interface Window { molisPluginFrames: typeof globalThis.molisPluginFrames }

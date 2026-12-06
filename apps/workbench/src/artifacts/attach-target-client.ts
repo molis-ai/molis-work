@@ -5,24 +5,45 @@
  */
 export const ARTIFACT_ATTACH_TARGET_CLIENT_SCRIPT = String.raw`
   // Targets declaring a placement_relation are read when the person opens the control, not with every detail.
+  const targetReads = new WeakMap();
   document.addEventListener("toggle", async (event) => {
     const box = event.target;
-    if (!(box instanceof HTMLDetailsElement) || !box.matches("[data-artifact-attach-target]") || !box.open || box.dataset.loaded === "1") return;
+    if (!(box instanceof HTMLDetailsElement) || !box.matches("[data-artifact-attach-target]")) return;
+    targetReads.get(box)?.abort();
+    if (!box.open) return;
+    const lifetime = new AbortController();
+    targetReads.set(box, lifetime);
     const form = box.querySelector("[data-artifact-attach-target-form]"), select = box.querySelector("select"), status = box.querySelector("[data-artifact-attach-target-status]");
     const projectId = document.body.dataset.projectId || "";
-    try {
-      const ref = JSON.parse(form.dataset.artifactReference);
-      const object = { kind: "artifact", id: JSON.stringify([ref.artifact_id, ref.version]), project_id: projectId };
-      const payload = await molisWorkRequest(route("/api/placement/attach-targets"), { body: { project_id: projectId, object }, fallback: globalThis.t.text("workbench.attach-target-client.could-not-load-targets") });
-      const kinds = payload.kinds || [];
-      const options = kinds.flatMap((kind) => (kind.targets || []).map((target) => Object.assign(document.createElement("option"), {
-        value: JSON.stringify({ kind: kind.kind, id: target.id }),
-        textContent: kinds.length > 1 ? kind.noun + " · " + target.title : target.title,
-      })));
-      select.replaceChildren(...options);
-      if (!select.options.length) status.textContent = globalThis.t.text("workbench.attach-target-client.nothing-to-attach-yet");
-      box.dataset.loaded = "1";
-    } catch (error) { status.textContent = error.message; }
+    const ref = JSON.parse(form.dataset.artifactReference);
+    const object = { kind: "artifact", id: JSON.stringify([ref.artifact_id, ref.version]), project_id: projectId };
+    const pending = [];
+    box.querySelector("[data-attach-more]")?.remove();
+    const more = document.createElement("button");
+    more.type = "button"; more.className = "mw-btn mw-btn--ghost mw-btn--sm"; more.dataset.attachMore = "";
+    more.textContent = globalThis.t.text("workbench.placement.load-more");
+    more.hidden = true; select.after(more); select.replaceChildren();
+    let several = false;
+    const load = async (page) => {
+      more.disabled = true;
+      try {
+        const payload = await molisWorkRequest(route("/api/placement/attach-targets"), { body: { project_id: projectId, object, ...page }, signal: lifetime.signal,
+          fallback: globalThis.t.text("workbench.attach-target-client.could-not-load-targets") });
+        if (lifetime.signal.aborted) return;
+        several ||= payload.kinds.length > 1;
+        for (const kind of payload.kinds) {
+          for (const target of kind.targets) select.add(new Option(several ? kind.noun + " · " + target.title : target.title, JSON.stringify({ kind: kind.kind, id: target.id })));
+          if (kind.next_cursor != null) pending.push({ target_kind: kind.kind, cursor: kind.next_cursor });
+        }
+        status.textContent = select.options.length || pending.length ? "" : globalThis.t.text("workbench.attach-target-client.nothing-to-attach-yet");
+      } catch (error) {
+        if (lifetime.signal.aborted) return;
+        pending.unshift(page);
+        status.textContent = error.message;
+      } finally { more.hidden = !pending.length; more.disabled = false; }
+    };
+    more.onclick = () => load(pending.shift());
+    await load({});
   }, true);
   document.addEventListener("submit", async (event) => {
     const form = event.target.closest?.("[data-artifact-attach-target-form]");

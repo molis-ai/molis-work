@@ -112,14 +112,15 @@ async function listenDispatcher(
 // 113-4 ②: the mainline's and the home pages' tables sit in `home/home.db`; `context-onboarding/` keeps only the staged files.
 // 113 S line: every Home-level plugin library is `libraries/<plugin_uuid>.db` and every plugin's files `plugin-files/<plugin_uuid>/` (Shelf's
 // included, once `shelf/`), so no plugin adds a store of its own.
+// 113-5 ⑥ (D2-04): the knowledge cards' tables sit in `home/home.db` and their words in `search/search.db`; `knowledge/` is retired.
 // 113-5 K2-dir: the studio's drafts and builds sit in the personal partition (`personal-space/plugin-files/plugin-studio/`); `plugin-builder/` is retired.
 test("Home 存储登记列出全部个人库、讨论库 server/ 和 Home 里的其余数据", () => {
   // The device bridge credential stays out of every snapshot: tests/security-invariants-home-backup.test.ts HB-06 and HB-09.
   assert.deepEqual(homeStores().stores.map(store => store.path).sort(), ["spaces", "storage-space.json", "config/native-session-token", "config/mcp-client-credentials", "sync", "projects", "personal-space", "outputs", "logs", "backups", "plugin-runtime", "plugin-libraries", "libraries", "plugin-packages", "assistant",
-    "placement", "agent-definitions", "agent-declarations", "connectors", "context-onboarding", "blueprints", "plugin-originals", "plugin-directories", "functions", "characters", "memory", "memory-forgetting.json", "observation", "external-sessions", "conversation-attachments", "web-search", "search", "knowledge", "security", "server",
+    "placement", "agent-definitions", "agent-declarations", "connectors", "context-onboarding", "blueprints", "plugin-originals", "plugin-directories", "functions", "characters", "memory", "memory-forgetting.json", "observation", "external-sessions", "conversation-attachments", "web-search", "search", "security", "server",
     "artifacts", "agent-runtime", "runtime-config-backups",
-    "runtime-integrations", "runtime-integration-attempts", "browser", "plugin-files", "home", "cache", "config/automation-recommendations.json", "config/automation-offers.json", "config/onboarding.json", "config/plugin-publisher.json",
-    "config/project-arrival.json", "config/ui-locale.json", "config/mcp-tools.json", "config/external-mcp-tools.json", "config/connector-mcp-tools.json", "config/external-mcp-actions.json", "config/connector-mcp-actions.json", "computer", "directory-access", "due-registry", "evidence", "person-settings", "upgrade", "run", "config/desktop.json"].sort());
+    "runtime-integrations", "runtime-integration-attempts", "browser", "plugin-files", "home", "cache", "config/automation-recommendations.json", "config/automation-offers.json", "config/onboarding.json",
+    "config/project-arrival.json", "config/ui-locale.json", "config/external-mcp-tools.json", "config/connector-mcp-tools.json", "config/external-mcp-actions.json", "config/connector-mcp-actions.json", "computer", "directory-access", "due-registry", "evidence", "person-settings", "recovery", "run", "config/desktop.json"].sort());
 });
 
 test("uninstall --purge 会把登记的每个 Home 存储列入删除并真正删掉", async () => {
@@ -142,8 +143,8 @@ test("uninstall --purge 会把登记的每个 Home 存储列入删除并真正�
     bindDatabaseSpace(ledgerDb, ensureStorageSpace(home));
     ledgerDb.exec(`PRAGMA user_version = ${ledger.library!.baseline.version}`);
     const installedUuid = "5f0c2b1e-8d4a-4c3b-9e7f-1a2b3c4d5e6f";
-    ledgerDb.prepare("INSERT INTO plugin_home_libraries (plugin_id, publisher_signature, version, schema_digest, created_at) VALUES (?, ?, 1, ?, ?)")
-      .run(installedUuid, "publisher", "0".repeat(64), "2026-10-24T00:00:00.000Z");
+    ledgerDb.prepare("INSERT INTO plugin_home_libraries (plugin_id, version, schema_digest, created_at) VALUES (?, 1, ?, ?)")
+      .run(installedUuid, "0".repeat(64), "2026-10-24T00:00:00.000Z");
     ledgerDb.close();
     // An installed plugin's library sits with every other plugin library, named by its UUID, so the `libraries` store takes it along.
     const installedLibrary = pluginLibraryFile(home, installedUuid);
@@ -223,16 +224,16 @@ test("客户端使用当前插件路径", () => {
   // Since 06-2 the shared SDK request (`pluginRequest`) builds every plugin path through `host.pluginRoute`; Pages and Forms hand it theirs.
   const source = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8");
   assert.match(source("../packages/plugin-sdk/src/browser.ts"), /: host\.pluginRoute\(path\);/);
-  assert.match(source("../plugins/native/pages/src/browser/request.ts"), /pluginRequest\(host,[\s\S]*request\(method, "\/pages" \+ tail, body\)/);
+  assert.match(source("../plugins/native/pages/src/browser/request.ts"), /pluginRequest\(host,[\s\S]*request\(method, "\/pages" \+ tail, body, signal\)/);
   // The bundled page carries the shared request: it builds the path with `pluginRoute` and is handed "/pages" + tail.
   const sharedRoute = /\?\w+\.route\(\w+\):\w+\.pluginRoute\(\w+\)/;
   assert.match(PAGES_CLIENT_FACTORY_SCRIPT, sharedRoute);
-  assert.match(PAGES_CLIENT_FACTORY_SCRIPT, /\w+\(\w+,"\/pages"\+\w+,\w+\)/);
+  assert.match(PAGES_CLIENT_FACTORY_SCRIPT, /\w+\(\w+,"\/pages"\+\w+,\w+,\w+\)/);
   assert.ok(pagesManifest.routes?.some(route => route.method === "GET" && route.path === "/pages"), "and the Manifest declares that collection route");
   // RAC-132: Forms uses the Manifest route supplied by the shared client host (W4-04): its page calls the routes its Manifest declares, under the project, with no short path to rewrite to.
-  assert.match(source("../plugins/native/form/src/browser/request.ts"), /pluginRequest\(host,[\s\S]*request<T>\(method, "\/forms" \+ path, body\)/);
+  assert.match(source("../plugins/native/form/src/browser/request.ts"), /pluginRequest\(host,[\s\S]*request<T>\(method, "\/forms" \+ path, body, signal\)/);
   assert.match(FORM_CLIENT_FACTORY_SCRIPT, sharedRoute);
-  assert.match(FORM_CLIENT_FACTORY_SCRIPT, /\w+\(\w+,"\/forms"\+\w+,\w+\)/);
+  assert.match(FORM_CLIENT_FACTORY_SCRIPT, /\w+\(\w+,"\/forms"\+\w+,\w+,\w+\)/);
   // W5-01-DATASET-05: the Runtime client uses the exact declared collection route.
   // RAC-150: Dataset's page names its routes under the plugin ("/datasets") and asks the shared host for the full path.
   const datasetBrowser = (file: string) => readFileSync(fileURLToPath(new URL(`../plugins/native/dataset/src/browser/${file}`, import.meta.url)), "utf8");

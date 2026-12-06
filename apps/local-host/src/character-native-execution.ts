@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { characterErrors, type CharacterContent, type CharacterImportRuntimeId } from "@molis-ai/molis-work-contracts/modules/characters";
-import { directoryInputOnly, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
+import { directoryReadOnly, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import { openCharacterRuns, type CharactersImportPorts, type CharacterRunRecord } from "@molis-ai/molis-work-module-characters";
 import type { PtySpawnRequest, PtySpawnResult } from "@molis-ai/molis-work-contracts/services/runtime-host";
 import { localSearchPath } from "@molis-ai/molis-work-service-runtime-host";
@@ -58,12 +58,12 @@ function sameRequest(previous: CharacterRunRecord, owner: { actorId: string; pro
 /**
  * Native launches use the Character content admitted at startup. Characters records each run in its own store (`openCharacterRuns`). The terminal
  * is reached by the run's panel alone, so nothing of the run goes to the Sessions registry and its output is not recorded.
- * A native Agent writes where it runs, so it starts only in the project's output (SSC-15): a folder that is only an input is refused.
+ * A native Agent writes where it runs, so it starts only in a read-write folder of the project (SSC-15): a read-only one is refused.
  */
 export function characterNativeExecution(options: { home: string; actorId: string; projectId: string; workspaces(): Promise<readonly ProjectWorkspaceRef[]>;
-  /** The project's output directory, read now: the one folder a native run may start in. */
-  output(): Promise<ProjectWorkspaceRef | null>;
-  /** Makes the output on disk if it is a default output directory not made yet, before a run starts there (§3 「碰磁盘的调用方」). */
+  /** Whether this folder of the project is read-write now: only such a folder may a native run start in (batch 113 D-10). */
+  writable(workspaceId: string): Promise<boolean>;
+  /** Makes the folder on disk if it is a default location not made yet, before a run starts there (§3 「碰磁盘的调用方」). */
   prepare?(workspaceId: string): Promise<void>;
   spawn(request: PtySpawnRequest): PtySpawnResult; executable(runtime: CharacterImportRuntimeId): string | null }): Pick<CharactersImportPorts, "execution" | "launch" | "runs"> {
   const runs = <T>(action: (store: ReturnType<typeof openCharacterRuns>["runs"]) => T): T => {
@@ -83,14 +83,14 @@ export function characterNativeExecution(options: { home: string; actorId: strin
       if (typeof input.request_id !== "string" || !/^[a-zA-Z0-9-]{20,80}$/.test(input.request_id)) throw characterErrors.invalid("执行请求标识无效");
       const workspace = (await options.workspaces()).find(item => item.workspace_id === input.workspace_id);
       if (!workspace) throw characterErrors.invalid("请选择当前项目已添加的目录");
-      if ((await options.output())?.workspace_id !== workspace.workspace_id) throw directoryInputOnly(workspace.workspace_id);
+      if (!await options.writable(workspace.workspace_id)) throw directoryReadOnly(workspace.workspace_id);
       const executable = options.executable(snapshot.runtime_id);
       if (!executable) throw characterErrors.invalid("电脑上未检测到对应的外部 AI 工具命令行程序，请先安装后再试；不会自动替换为其他工具");
       // The terminal it starts in gets the person's login environment, read once: wait for that read, as the other terminal callers do,
       // so a run right after a cold start does not get the minimal one.
       await localSearchPath();
       await control?.beforeStart();
-      // The caller still may: a default output directory not made yet is made for the run (§3 「碰磁盘的调用方」), then read where it is.
+      // The caller still may: a default location not made yet is made for the run (§3 「碰磁盘的调用方」), then read where it is.
       await options.prepare?.(workspace.workspace_id);
       const cwd = realpathSync(workspace.canonical_path);
       const source = snapshot.project_root;

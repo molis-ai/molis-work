@@ -16,17 +16,14 @@ import { personalCloudConfig } from './personal-auth.js';
 import { controlTokenMatches, resolveWebControlToken, sendWebHealth } from './web-control-token.js';
 import { authorizeLocalWebRequest, finalizeLocalMutation, parseLocalRequestUrl, refuseForeignRequest, refuseLocalWebRequest, requestHost, sendLocalWebJson, sendLocalWebRefusal, type LocalMutationState } from './web-http.js';
 import type { WebServerOptions } from './web-types.js';
-import { PLUGIN_INSTALL_PATH } from './plugin-install-gateway.js';
-import { ACCOUNT_CONNECT_PATH } from './resident-account-connection.js';
-import { MCP_CONTEXT_PATH } from './mcp-context-envelope.js';
-import { handleHomeMaintenanceHttp, HOME_MAINTENANCE_PATH } from './home-maintenance-gateway.js';
-import { MANAGEMENT_ACTION_PATH } from './management-action-client.js';
+import { serveHomeSnapshot } from './home-maintenance-gateway.js';
 import { ACTION_GATEWAY_PATH, actionGatewayHomeId } from './action-gateway.js';
+import { actionGatewayOperation, readActionGatewayBody } from './action-gateway-http.js';
 import { createPersonalSync } from './personal-sync.js';
 import type { LocalWebCatalogRunner } from './web-project-settings.js';
 import {serveSpaceSync} from './space-sync-http.js';
 import { resolveConfiguredHome } from "./product-home.js";
-import { acquireUpgradedHomeOwner, closeHostResourceSteps, ensureHomeStorageOwner, retainInitializationCleanup } from './home-storage-lifetime.js';
+import { acquireHomeOwner, closeHostResourceSteps, ensureHomeStorageOwner, retainInitializationCleanup } from './home-storage-lifetime.js';
 import { trackHostListener } from './host-endpoints.js';
 import { serviceProcessId } from './web-runtime-settings.js';
 import { installHostUiText } from './ui-text-provider.js';
@@ -98,7 +95,7 @@ function personalSurfaceLease(space: StorageSpace, session: WebAccountSession | 
 /** The initial writes, including credentials, must pass the same Home ownership and restore gates as the resident Host. */
 function bootstrapSpace<T>(directory:string, expected:StorageSpace|undefined, host:WebServerOptions['localHost'], open:(space:StorageSpace)=>T):T {
   let owner;
-  try { owner=host ? ensureHomeStorageOwner(host,directory,preflightMemoryHome) : acquireUpgradedHomeOwner(directory,preflightMemoryHome,expected); }
+  try { owner=host ? ensureHomeStorageOwner(host,directory,preflightMemoryHome) : acquireHomeOwner(directory,preflightMemoryHome,expected); }
   catch(error){
     if(host && error instanceof ActionError && error.code==='actions.home_mismatch')throw new ActionError('actions.scope_mismatch','不能把个人规划服务绑定到其他 Home',{cause:error});
     throw error;
@@ -400,7 +397,7 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
         // CLI/MCP have no browser cookies. Only an already-open, authenticated
         // personal Host can be reached with its exact Home id and private token.
         const gatewayHome=request.headers['x-molis-work-home-id'];
-        const internal=[ACTION_GATEWAY_PATH,HOME_MAINTENANCE_PATH,MCP_CONTEXT_PATH,MANAGEMENT_ACTION_PATH,PLUGIN_INSTALL_PATH,'/api/settings/demo'].includes(url.pathname);
+        const internal=[ACTION_GATEWAY_PATH,'/api/settings/demo'].includes(url.pathname);
         if(url.pathname==='/health'){
           const entry=[...surfaces.values()].find(item=>actionGatewayHomeId(item.home)===gatewayHome&&isAccountReady(item.space.spaceId));
           const scoped=gatewayHome&&gatewayHome!==actionGatewayHomeId(home);
@@ -414,7 +411,12 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
           const activeWork=[...surfaces.values()].reduce((sum,item)=>sum+(item.server.activeWorkCount?.()??0),0)+Math.max(rootInFlight,rootMaintenance.size)+Math.max(retiring.size,isSpaceTransitioning()?1:0);
           sendWebHealth(response,scoped&&!entry?503:200,{status:scoped&&!entry?'starting':'ok',process_id:process.pid,service_process_id:serviceProcessId(),desktop_tui:true,active_work:activeWork,space_transitioning:isSpaceTransitioning(),account_required:!entry},entry?.token??knownScoped?.token??rootToken,url.searchParams.get('challenge'));return;
         }
-        if(url.pathname===ACCOUNT_CONNECT_PATH){
+        // The gateway addressed to the installation itself (no Home id, or the root Home's): only the installation's own two operations,
+        // attaching a new process to the current account and snapshotting the installation Home. Any other operation has no Host here.
+        // The operation is named in a header, so each one's own checks run before anything of the body is read.
+        const rootGateway=url.pathname===ACTION_GATEWAY_PATH&&(!gatewayHome||gatewayHome===actionGatewayHomeId(home));
+        const gatewayOperation=rootGateway?actionGatewayOperation(request):null;
+        if(rootGateway&&gatewayOperation==='account.connect'){
           if(!native(request)){refuseLocalWebRequest(response);return;}
           if(!authorizeLocalWebRequest(request,response,url,rootToken,mutations))return;
           if(request.method!=='POST'){sendLocalWebJson(response,405,{error:readErrorWord('common.error.method-not-allowed')});return;}
@@ -428,15 +430,13 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
           sendLocalWebJson(response,200,{homeDirectory:entry.home,controlToken:entry.token});return;
         }
         if(internal&&account.preparing()){sendLocalWebJson(response,409,{error:readErrorWord('common.error.account-switching')});return;}
-        if (url.pathname === HOME_MAINTENANCE_PATH && (!gatewayHome || gatewayHome === actionGatewayHomeId(home))) {
-          if (!authorizeLocalWebRequest(request, response, url, rootToken, mutations)) return;
-          const pending = handleHomeMaintenanceHttp(request, response, url, home, options.localHost ?? null).then(() => undefined);
+        if(rootGateway){
+          if(!authorizeLocalWebRequest(request,response,url,rootToken,mutations))return;
+          if(request.method!=='POST'){sendLocalWebJson(response,405,{error:readErrorWord('common.error.method-not-allowed')});return;}
+          if(gatewayOperation!=='home.snapshot'){refuseLocalWebRequest(response);return;}
+          const pending=serveHomeSnapshot(request,response,()=>readActionGatewayBody(request,'home.snapshot'),home,options.localHost??null);
           rootMaintenance.add(pending);
-          try {
-            await pending;
-          } finally {
-            rootMaintenance.delete(pending);
-          }
+          try{await pending;}finally{rootMaintenance.delete(pending);}
           return;
         }
         if (internal && gatewayHome && gatewayHome !== actionGatewayHomeId(home)) {

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { FeedChange } from "./refresh.js";
 import type { AttentionEntryRecord, AttentionSubjectType } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
@@ -28,15 +29,14 @@ export interface FeedRuntimePorts extends Pick<FeedAssemblyPorts, "sql" | "atten
    * read through the read-only client and refuse every write. Synchronous, like the transaction it joins; the ports are unbound
    * when it ends, so nothing kept from `body` can write later.
    */
-  within<T>(transaction: PluginProjectDatabaseTransaction, actorId: string, body: () => T): T;
+  within<T>(transaction: PluginProjectDatabaseTransaction, actorId: string, body: () => T, changed?: FeedChange): T;
   /**
-   * What runs at the end of every `within`, still bound to its transaction: Feed's rows in the overview (V17), written again with each
-   * write so the Home reads them without asking the project. Set once, after the application is assembled.
+   * Rebuild Feed's overview at the end of a transaction that changed its projection. Set after the application is assembled.
    */
   summarizeWith(summarize: (transaction: PluginProjectDatabaseTransaction) => void): void;
 }
 
-interface Bound { readonly transaction: PluginProjectDatabaseTransaction; readonly sql: FeedSql; readonly actorId: string }
+interface Bound { readonly transaction: PluginProjectDatabaseTransaction; readonly sql: FeedSql; readonly actorId: string; readonly changed: FeedChange }
 
 const notBound = (): never => { throw new ActionError("actions.execution_failed", "Feed wrote outside a write transaction"); };
 
@@ -80,9 +80,15 @@ export function createFeedRuntimePorts(services: FeedRuntimeServices): FeedRunti
     if (result.created) inboxCreated({ project_id: services.projectId, owner_plugin_uuid: FEED_PLUGIN_ID, entry_id: result.entry.entry_id });
     return result;
   };
-  const createEntry = (input: PluginAttentionEntryInput) => created(writeAttention(writer => writer.create(input)));
+  const attentionChanged = (type: AttentionSubjectType, id: string) => writing().changed(type === "source_fault" ? "source" : "feed_item", id, ["self", "mainline"]);
+  const createEntry = (input: PluginAttentionEntryInput) => {
+    const result = created(writeAttention(writer => writer.create(input)));
+    if (result.created) attentionChanged(input.subject_type, input.subject_id);
+    return result;
+  };
 
   const sql: FeedSql = {
+    changed: (kind, id, topics) => writing().changed(kind, id, topics),
     get: (statement, ...params) => current().get(statement, ...params),
     all: (statement, ...params) => current().all(statement, ...params),
     run: (statement, ...params) => current().run(statement, ...params),
@@ -106,8 +112,19 @@ export function createFeedRuntimePorts(services: FeedRuntimeServices): FeedRunti
       },
       ensureFeedItem: (projectId, itemId, reason, detail) => (inProject(projectId),
         createEntry({ subject_type: "feed_item", subject_id: itemId, reason, ...detail === undefined ? {} : { detail } })),
-      setStatus: (projectId, entryId, status, expectedRevision) => (inProject(projectId), writeAttention(writer => writer.setStatus(entryId, status, expectedRevision))),
-      deleteSubject: (projectId, type, id) => (inProject(projectId), writeAttention(writer => writer.deleteSubject(type, id))),
+      setStatus: (projectId, entryId, status, expectedRevision) => {
+        inProject(projectId);
+        const previous = attention.query.get(projectId, entryId);
+        const entry = writeAttention(writer => writer.setStatus(entryId, status, expectedRevision));
+        if (previous.revision !== entry.revision) writing().changed(entry.subject_type === "source_fault" ? "source" : "feed_item", entry.subject_id, ["self"]);
+        return entry;
+      },
+      deleteSubject: (projectId, type, id) => {
+        inProject(projectId);
+        const count = writeAttention(writer => writer.deleteSubject(type, id));
+        if (count) attentionChanged(type, id);
+        return count;
+      },
     },
   };
   // A capture is pinned in the commit of the item it captures (`services.artifacts.join`); a platform without `join` gives Feed nowhere to pin it.
@@ -129,12 +146,16 @@ export function createFeedRuntimePorts(services: FeedRuntimeServices): FeedRunti
       transaction.journal.appendEvent({ eventId: `event-${randomUUID()}`, actorId, type, objectType, objectId, reason, payload, at });
     },
     subscribeInboxCreated: listener => { inboxCreated = listener; },
-    within: (transaction, actorId, body) => {
+    within: (transaction, actorId, body, collect) => {
       if (bound) throw new ActionError("actions.execution_failed", "Feed's ports are already bound to a transaction");
-      bound = { transaction, sql: fromPluginTransaction(transaction), actorId };
+      let overviewChanged = false;
+      bound = { transaction, sql: fromPluginTransaction(transaction), actorId, changed(kind, id, topics) {
+        overviewChanged ||= topics.includes("overview");
+        collect?.(kind, id, topics);
+      } };
       try {
         const result = body();
-        summarize?.(transaction);
+        if (overviewChanged) summarize?.(transaction);
         return result;
       } finally { bound = null; }
     },

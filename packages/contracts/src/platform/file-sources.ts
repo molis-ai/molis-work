@@ -1,8 +1,8 @@
 import { ActionError } from "./action-errors.js";
-import type { ActionAudience, ActionDefinition, ActionHandlerBinding, ActionCallContext } from "./actions.js";
+import type { ActionAudience, ActionDefinition, ActionHandlerBinding } from "./actions.js";
 import { bindActionHandler, inputSchemaFor } from "./action-input.js";
 import { ACTION_SUBJECT_SCHEMA, type ActionSubject } from "./action-subjects.js";
-import { SEARCH_OPEN_TARGET_SCHEMA, searchRevisionOf, type SearchOpenTarget } from "./search-sources.js";
+import { SEARCH_OPEN_TARGET_SCHEMA, type SearchOpenTarget } from "./search-sources.js";
 import { ARTIFACT_SUBJECT_KIND, artifactSubjectId, type ArtifactVersionRecord } from "../modules/artifacts.js";
 
 /**
@@ -15,9 +15,6 @@ export const FILE_ENTRIES_INPUT_TYPE = "molis.files.entries.window.v1";
 export const FILE_ENTRIES_OUTPUT_TYPE = "molis.files.entries.page.v1";
 export const FILE_CONTENT_INPUT_TYPE = "molis.files.content.request.v1";
 export const FILE_CONTENT_OUTPUT_TYPE = "molis.files.content.v1";
-export const FILE_ENTRIES_PAGE_LIMIT = 500;
-/** One preview at most; larger files are shown as too large with the way to open them in their plugin. */
-export const FILE_CONTENT_MAX_BYTES = 8 * 1024 * 1024;
 
 export interface FileSourceKind { kind: string; title: string; surface: string }
 export interface FileSourceDeclaration { readonly kinds: readonly FileSourceKind[]; readonly role: "entries" | "content" }
@@ -56,21 +53,21 @@ export const FILE_SOURCE_AUDIENCES: readonly ActionAudience[] = ["user"];
 
 const id = { type: "string", minLength: 1 };
 const nullableText = { type: ["string", "null"] } as const;
-const mediaType = { type: "string", minLength: 3, maxLength: 200, pattern: "^[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+$" };
+const mediaType = { type: "string", minLength: 3, pattern: "^[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+$" };
 const open = { anyOf: [{ type: "null" }, SEARCH_OPEN_TARGET_SCHEMA] };
-export const FILE_ENTRIES_INPUT_SCHEMA = { type: "object", properties: { cursor: nullableText, limit: { type: "integer", minimum: 1, maximum: FILE_ENTRIES_PAGE_LIMIT } },
+export const FILE_ENTRIES_INPUT_SCHEMA = { type: "object", properties: { cursor: nullableText, limit: { type: "integer", minimum: 1 } },
   required: ["cursor", "limit"] } as const;
 export const FILE_ENTRY_SCHEMA = { type: "object", properties: {
-  subject: ACTION_SUBJECT_SCHEMA, revision: { ...id, maxLength: 200 }, title: { type: "string", minLength: 1, maxLength: 1000 },
-  folder: { type: "array", maxItems: 32, items: { type: "string", minLength: 1, maxLength: 255 } }, media_type: mediaType,
+  subject: ACTION_SUBJECT_SCHEMA, revision: { ...id }, title: { type: "string", minLength: 1 },
+  folder: { type: "array", items: { type: "string", minLength: 1 } }, media_type: mediaType,
   size: { type: ["integer", "null"], minimum: 0 }, updated_at: nullableText, open,
 }, required: ["subject", "revision", "title", "folder", "media_type", "size", "updated_at", "open"] };
-export const FILE_ENTRIES_OUTPUT_SCHEMA = { type: "object", properties: { entries: { type: "array", maxItems: FILE_ENTRIES_PAGE_LIMIT, items: FILE_ENTRY_SCHEMA },
-  next_cursor: nullableText, collection_revision: { ...id, maxLength: 200 } }, required: ["entries", "next_cursor", "collection_revision"] };
+export const FILE_ENTRIES_OUTPUT_SCHEMA = { type: "object", properties: { entries: { type: "array", items: FILE_ENTRY_SCHEMA },
+  next_cursor: nullableText, collection_revision: { ...id } }, required: ["entries", "next_cursor", "collection_revision"] };
 export const FILE_CONTENT_INPUT_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA }, required: ["subject"] } as const;
 export const FILE_CONTENT_OUTPUT_SCHEMA = { type: "object", properties: {
-  subject: ACTION_SUBJECT_SCHEMA, revision: { ...id, maxLength: 200 }, title: { type: "string", minLength: 1, maxLength: 1000 }, media_type: mediaType,
-  encoding: { enum: ["utf8", "base64"] }, data: { type: "string", maxLength: Math.ceil(FILE_CONTENT_MAX_BYTES * 4 / 3) + 4 }, truncated: { type: "boolean" },
+  subject: ACTION_SUBJECT_SCHEMA, revision: { ...id }, title: { type: "string", minLength: 1 }, media_type: mediaType,
+  encoding: { enum: ["utf8", "base64"] }, data: { type: "string" }, truncated: { type: "boolean" },
 }, required: ["subject", "revision", "title", "media_type", "encoding", "data", "truncated"] };
 
 const metadata = (kinds: readonly FileSourceKind[], title: string, permissions: readonly string[], scope: "home" | "project", audiences: readonly ActionAudience[], role: FileSourceDeclaration["role"]) => ({
@@ -86,7 +83,7 @@ export function defineFileEntriesAction(capabilityId: string, version: number, k
     input_type: FILE_ENTRIES_INPUT_TYPE, output_type: FILE_ENTRIES_OUTPUT_TYPE, input_schema: inputSchemaFor<FileEntriesInput>()(FILE_ENTRIES_INPUT_SCHEMA), output_schema: FILE_ENTRIES_OUTPUT_SCHEMA } };
 }
 
-/** Optional: the file itself for a preview, text or bytes, at most `FILE_CONTENT_MAX_BYTES`. */
+/** Optional: the file itself for a preview as text or bytes. */
 export function defineFileContentAction(capabilityId: string, version: number, kinds: readonly FileSourceKind[], title: string, permissions: readonly string[],
   scope: "home" | "project" = "project", audiences: readonly ActionAudience[] = FILE_SOURCE_AUDIENCES): ActionDefinition<FileContentInput, FileContent> {
   return { capability_id: capabilityId, version: version, operation: "query", action: { ...metadata(kinds, title, permissions, scope, audiences, "content"),
@@ -101,36 +98,15 @@ export function isFileContentSource(action: { input_type?: string; output_type?:
   return action.input_type === FILE_CONTENT_INPUT_TYPE && action.output_type === FILE_CONTENT_OUTPUT_TYPE;
 }
 
-/** Page a complete, current list of files; stable order (kind, id) and a revision over every entry. */
-export function fileEntriesPage(entries: readonly FileEntry[], input: FileEntriesInput): FileEntriesPage {
-  const key = (entry: FileEntry) => `${entry.subject.kind}\u0000${entry.subject.id}`;
-  const sorted = [...entries].sort((a, b) => key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0);
-  for (let index = 1; index < sorted.length; index += 1) {
-    if (key(sorted[index - 1]!) === key(sorted[index]!)) throw new ActionError("files.entry_duplicate", "文件条目身份重复");
-  }
-  const collection_revision = searchRevisionOf(sorted.map(entry => `${key(entry)}\u0000${entry.revision}`));
-  const start = input.cursor === null ? 0 : sorted.findIndex(entry => key(entry) > input.cursor!);
-  const from = start < 0 ? sorted.length : start;
-  const page = sorted.slice(from, from + input.limit);
-  const last = page.at(-1);
-  return { entries: page, next_cursor: from + page.length < sorted.length && last ? key(last) : null, collection_revision };
-}
 
-export function bindFileEntriesHandler(definition: ActionDefinition<FileEntriesInput, FileEntriesPage>,
-  list: (caller: ActionCallContext) => readonly FileEntry[] | Promise<readonly FileEntry[]>,
-  availability?: ActionHandlerBinding["availability"]): ActionHandlerBinding {
-  return bindActionHandler(definition, async (input, caller) => fileEntriesPage(await list(caller), input), availability ? { availability } : undefined);
-}
 
-/** Text or bytes as a bounded preview: text is cut at the limit and marked, bytes over it are refused. */
+/** Encode the complete text or bytes the owner chose for its preview. */
 export function fileContentOf(input: { subject: ActionSubject; revision: string; title: string; media_type: string; text?: string; bytes?: Uint8Array }): FileContent {
   if (input.text !== undefined) {
-    const limit = Math.floor(FILE_CONTENT_MAX_BYTES / 3);
     return { subject: input.subject, revision: input.revision, title: input.title, media_type: input.media_type, encoding: "utf8",
-      data: input.text.length > limit ? input.text.slice(0, limit) : input.text, truncated: input.text.length > limit };
+      data: input.text, truncated: false };
   }
   const bytes = input.bytes ?? new Uint8Array();
-  if (bytes.byteLength > FILE_CONTENT_MAX_BYTES) throw new ActionError("files.too_large", "文件太大，不能在侧栏预览");
   let binary = "";
   for (let index = 0; index < bytes.byteLength; index += 0x8000) binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
   return { subject: input.subject, revision: input.revision, title: input.title, media_type: input.media_type, encoding: "base64", data: btoa(binary), truncated: false };
@@ -148,7 +124,7 @@ export interface ArtifactPreviewInput { artifact: ArtifactVersionRecord }
 export function defineArtifactPreviewAction(capabilityId: string, version: number, typeTitle: string, permissions: readonly string[]): ActionDefinition<ArtifactPreviewInput, FileContent> {
   return { capability_id: capabilityId, version: version, operation: "query", action: {
     title: `预览${typeTitle}`, description: `把一版${typeTitle}转成可读的文件，供成果库与侧栏预览、工作流从这一版起步；不修改数据。`,
-    kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user", "workflow"], plugin: false,
+    kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user", "workflow"],
     permissions: [...permissions], subject_kinds: ["artifact"],
     input_type: ARTIFACT_PREVIEW_INPUT_TYPE, output_type: ARTIFACT_PREVIEW_OUTPUT_TYPE,
     input_schema: { type: "object", properties: { artifact: { type: "object" } }, required: ["artifact"] },

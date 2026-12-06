@@ -12,7 +12,7 @@ import type { PublicFeedAddressedDefinition, RepositoryReadRequest, RepositoryRe
  * registry's (the generator lists packages by name), then each package's own (there is no order field).
  */
 export interface IntegrationDrivers {
-  /** The integrations themselves, built over the Host's ports: what a signed sandbox package hands over from its own instance. */
+  /** The integrations themselves, built over the Host's ports: what an installed package hands over from its own instance. */
   readonly integrations?: (ports: IntegrationHostPorts) => readonly IntegrationDriverDefinition[];
   /** Reading a service's account with its connection's credential, by service. */
   readonly accounts?: Readonly<Record<string, AccountDriver>>;

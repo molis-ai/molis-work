@@ -205,6 +205,7 @@ test("102-1 plugin-frame navigation normalizes and dispatches platform-aware sho
     },
     parent: undefined as unknown,
     document: {
+      body: { hasAttribute: () => false },
       querySelectorAll: () => [],
       querySelector: (sel: string) => {
         if (sel === "dialog[open],:popover-open") return openOverlay ? {} : null;
@@ -233,9 +234,10 @@ test("102-1 plugin-frame navigation normalizes and dispatches platform-aware sho
   assert.ok(pageNav.shortcuts.includes("Mod+BracketLeft") && pageNav.shortcuts.includes("Mod+Shift+T"));
 
   navApi.childNavigation(port, scope, { shortcuts: pageNav.shortcuts, side: true }, () => undefined);
+  // A press the person made: the browser marks it trusted (BLIND-23 forwards nothing else).
   const fireKey = (init: Record<string, unknown>) => {
     let prevented = false;
-    const ev = { repeat: false, isComposing: false, defaultPrevented: false, preventDefault: () => { prevented = true; }, ...init };
+    const ev = { isTrusted: true, repeat: false, isComposing: false, defaultPrevented: false, preventDefault: () => { prevented = true; }, ...init };
     for (const fn of listeners.get("keydown") ?? []) fn(ev);
     return prevented;
   };
@@ -294,6 +296,117 @@ test("102-1 plugin-frame navigation normalizes and dispatches platform-aware sho
   assert.equal(ctxPosted.length, 0);
   assert.equal(fireContextKey({}), true, "childContext forwards genuine Mod+.");
   assert.deepEqual(JSON.parse(JSON.stringify(ctxPosted)), [{ type: "context-key" }]);
+});
+
+// BLIND-23: a plugin frame hands ⌥[ (the work item before), ⌥L (the work bar's card), ⌘W (close the tab), ⌘1…⌘9 (show a tab) and
+// ⌘, (settings) to the document that hears them, and only for a key the person pressed; a key a script made in the frame reaches no
+// shell action.
+test("BLIND-23 plugin frames forward a pressed ⌥[ / ⌥L / ⌘W / ⌘1…9 / ⌘, to the shell and refuse synthetic key events", () => {
+  const bundled = buildSync({
+    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/navigation.ts", import.meta.url))],
+    bundle: true, format: "iife", globalName: "frameNavMod", platform: "browser", write: false,
+  }).outputFiles[0]!.text;
+  class FakeElement {
+    constructor(readonly kind: "plain" | "field" | "terminal" = "plain") {}
+    closest(sel: string) { return (this.kind === "terminal" && sel === ".xterm") || (this.kind === "field" && sel.startsWith("input,")) ? this : null; }
+  }
+  class FakeHTMLElement extends FakeElement { get isContentEditable() { return false; } }
+  class FakeKeyboardEvent { constructor(readonly type: string, readonly init: KeyboardEventInit) {} }
+  /** One document: the workbench page (it draws the tab strip, mainline switcher, work bar and settings entry) or a side view's (none). */
+  const documentOf = (workbench: boolean) => {
+    const listeners = new Map<string, Array<(e: unknown) => void>>();
+    const heard: KeyboardEventInit[] = [];
+    const ctx: Record<string, unknown> = {
+      navigator: { platform: "MacIntel" }, Element: FakeElement, HTMLElement: FakeHTMLElement, KeyboardEvent: FakeKeyboardEvent,
+      window: { addEventListener: () => {}, removeEventListener: () => {} },
+      parent: undefined as unknown,
+      document: {
+        body: { hasAttribute: () => false },
+        querySelectorAll: () => [],
+        querySelector: (sel: string) => workbench && (sel.includes("[data-tab-workspace]") || sel === "[data-corner-mainline]" || sel === "[data-work-bar]" || sel === '[data-directory-open="settings"]') ? {} : null,
+        dispatchEvent: (event: FakeKeyboardEvent) => { heard.push(event.init); return true; },
+        hasFocus: () => false,
+      },
+    };
+    ctx.parent = workbench ? ctx.window : { document: ctx.document, postMessage: () => {} };
+    runInNewContext(bundled, ctx);
+    const api = ctx.frameNavMod as {
+      normalizeChildShortcut(key: Partial<KeyboardEvent>, mac?: boolean): string;
+      pageNavigation(scope: unknown, port: unknown, side: boolean): { shortcuts: string[]; receive(message: { type: "shortcut"; keys: string }): void };
+      childNavigation(port: unknown, scope: unknown, config: { shortcuts: string[]; side: boolean }, itemTab: () => undefined): void;
+    };
+    const scope = { visible: true, own: () => {},
+      listen: (_target: unknown, type: string, fn: (e: unknown) => void) => { (listeners.get(type) ?? listeners.set(type, []).get(type)!).push(fn); } };
+    const sent: unknown[] = [];
+    const page = api.pageNavigation(scope, { postMessage: () => {} }, false);
+    // The port between the frame and its page: what the frame sends is what the page receives.
+    api.childNavigation({ postMessage: (message: { type: "shortcut"; keys: string }) => { sent.push(message); page.receive(message); } }, scope,
+      { shortcuts: page.shortcuts, side: false }, () => undefined);
+    const press = (init: Record<string, unknown>) => {
+      let prevented = false;
+      const event = { isTrusted: true, repeat: false, isComposing: false, defaultPrevented: false, metaKey: false, ctrlKey: false, shiftKey: false,
+        target: new FakeElement(), preventDefault: () => { prevented = true; }, ...init };
+      for (const fn of listeners.get("keydown") ?? []) fn(event);
+      return prevented;
+    };
+    return { api, page, sent, heard, press };
+  };
+
+  const workbench = documentOf(true);
+  // Option+[ types “ and Option+L types ¬ on a Mac: the chord is read from the key's place.
+  assert.equal(workbench.api.normalizeChildShortcut({ key: "“", code: "BracketLeft", metaKey: false, ctrlKey: false, shiftKey: false, altKey: true }, true), "Alt+BracketLeft");
+  assert.equal(workbench.api.normalizeChildShortcut({ key: "¬", code: "KeyL", metaKey: false, ctrlKey: false, shiftKey: false, altKey: true }, true), "Alt+L");
+  assert.equal(workbench.api.normalizeChildShortcut({ key: "[", code: "BracketLeft", metaKey: false, ctrlKey: false, shiftKey: false, altKey: true }, false), "Alt+BracketLeft");
+  // ⌘1…⌘9 and ⌘, are read from the key's place too, so a layout that types something else there still has them.
+  assert.equal(workbench.api.normalizeChildShortcut({ key: "&", code: "Digit1", metaKey: false, ctrlKey: true, shiftKey: false, altKey: false }, false), "Mod+Digit1");
+  assert.equal(workbench.api.normalizeChildShortcut({ key: ",", code: "Comma", metaKey: true, ctrlKey: false, shiftKey: false, altKey: false }, true), "Mod+Comma");
+  assert.equal(workbench.api.normalizeChildShortcut({ key: "w", code: "KeyW", metaKey: true, ctrlKey: false, shiftKey: false, altKey: false }, true), "Mod+W");
+  for (const chord of ["Alt+BracketLeft", "Alt+L", "Mod+W", "Mod+Digit1", "Mod+Digit9", "Mod+Comma"]) assert.ok(workbench.page.shortcuts.includes(chord), chord);
+
+  // Refused: key events a script made in the frame are not handed up and reach no shell handler, whatever the chord.
+  for (const init of [
+    { key: "“", code: "BracketLeft", altKey: true },
+    { key: "¬", code: "KeyL", altKey: true },
+    { key: "w", code: "KeyW", metaKey: true, altKey: false },
+    { key: "3", code: "Digit3", metaKey: true, altKey: false },
+    { key: ",", code: "Comma", metaKey: true, altKey: false },
+    { key: "[", code: "BracketLeft", metaKey: true, altKey: false },
+    { key: "Escape", code: "Escape", altKey: false },
+  ]) assert.equal(workbench.press({ ...init, isTrusted: false }), false, `a synthetic ${init.code} is left to the frame`);
+  assert.deepEqual(workbench.sent, [], "no synthetic key crosses the port");
+  assert.deepEqual(workbench.heard, [], "no synthetic key reaches the shell's handlers");
+
+  // Pressed, they are dispatched in the workbench page as the keys its mainline switcher, work bar, tab strip and settings entry
+  // listen for (⌘W by the letter, ⌘1…⌘9 by the key's place, ⌘, by the comma).
+  assert.equal(workbench.press({ key: "“", code: "BracketLeft", altKey: true }), true);
+  assert.equal(workbench.press({ key: "¬", code: "KeyL", altKey: true }), true);
+  assert.equal(workbench.press({ key: "w", code: "KeyW", metaKey: true, altKey: false }), true);
+  assert.equal(workbench.press({ key: "3", code: "Digit3", metaKey: true, altKey: false }), true);
+  assert.equal(workbench.press({ key: ",", code: "Comma", metaKey: true, altKey: false }), true);
+  assert.deepEqual(JSON.parse(JSON.stringify(workbench.sent)).map((message: { keys: string }) => message.keys), ["Alt+BracketLeft", "Alt+L", "Mod+W", "Mod+Digit3", "Mod+Comma"]);
+  assert.deepEqual(workbench.heard.map(init => [init.key, init.code, init.altKey, init.metaKey, init.ctrlKey]), [
+    ["[", "BracketLeft", true, false, false], ["L", "KeyL", true, false, false], ["W", "KeyW", false, true, false],
+    ["3", "Digit3", false, true, false], [",", "Comma", false, true, false],
+  ]);
+
+  // A field keeps ⌥[ (it types a character there, as in the shell's own fields) and hands up ⌥L; a terminal keeps both.
+  assert.equal(workbench.press({ key: "“", code: "BracketLeft", altKey: true, target: new FakeElement("field") }), false);
+  assert.equal(workbench.press({ key: "¬", code: "KeyL", altKey: true, target: new FakeElement("field") }), true);
+  assert.equal(workbench.press({ key: "“", code: "BracketLeft", altKey: true, target: new FakeElement("terminal") }), false);
+  assert.equal(workbench.press({ key: "¬", code: "KeyL", altKey: true, target: new FakeElement("terminal") }), false);
+  // A terminal keeps ⌘W (Ctrl+W deletes a word there), the digit chords and ⌘,; a field hands them up, as the shell's own fields do.
+  for (const init of [{ key: "w", code: "KeyW" }, { key: "1", code: "Digit1" }, { key: ",", code: "Comma" }]) {
+    assert.equal(workbench.press({ ...init, metaKey: true, altKey: false, target: new FakeElement("terminal") }), false, `a terminal keeps ${init.code}`);
+  }
+  assert.equal(workbench.press({ key: "w", code: "KeyW", metaKey: true, altKey: false, target: new FakeElement("field") }), true);
+  assert.equal(workbench.heard.length, 7);
+
+  // A side view's page draws none of them: it does not take the chords, so they stay with the plugin.
+  const sideView = documentOf(false);
+  for (const chord of ["Alt+BracketLeft", "Alt+L", "Mod+W", "Mod+Digit1", "Mod+Comma"]) assert.ok(!sideView.page.shortcuts.includes(chord), chord);
+  assert.equal(sideView.press({ key: "¬", code: "KeyL", altKey: true }), false);
+  assert.equal(sideView.press({ key: "w", code: "KeyW", metaKey: true, altKey: false }), false);
+  assert.deepEqual(sideView.sent, []);
 });
 
 test("102-1 plugin-frame document hoists same-origin /assets/ stylesheets into <head> and rejects foreign/non-asset/embedded links", () => {
@@ -1199,4 +1312,60 @@ test("X1-10 P1-1 a follower whose first attention read races tab restore paints 
   tell(2, "p"); assert.equal(paths.length, 3);
   pending.shift()!.resolve({ line: { events: ["feed:done", "another:done"] } }); await settle();
   assert.deepEqual(drawn, [["feed:done"], ["feed:done", "another:done"]]);
+});
+
+test("B-10 a record asked of a page opens through its handler, or else through its selection, and answers whether it was shown", async () => {
+  const bundle = (entry: string, name: string) => buildSync({ entryPoints: [fileURLToPath(new URL(`../apps/workbench/src/browser/plugin-frame/${entry}`, import.meta.url))],
+    bundle: true, write: false, platform: "browser", format: "iife", globalName: name }).outputFiles[0]!.text;
+  type Ask = { type: "open-record"; id: number; request: { id?: string; reason: "search" | "restore" | "link" } };
+  const records: (port: { postMessage(message: unknown): void }, scope: { signal: AbortSignal }, select: (detail: { itemId: string; quiet: boolean }) => Promise<boolean>) => {
+    onOpenRecord(handler: () => boolean): () => void; receive(message: Ask): void;
+  } = runInNewContext(bundle("open-record.ts", "OpenRecords") + "; OpenRecords.childOpenRecords", { AbortController });
+  const posted: unknown[] = [], selected: unknown[] = [];
+  const settle = () => new Promise<void>(resolve => setImmediate(resolve));
+  const page = records({ postMessage: message => posted.push(message) }, { signal: new AbortController().signal }, async detail => { selected.push(JSON.parse(JSON.stringify(detail))); return true; });
+  page.receive({ type: "open-record", id: 1, request: { id: "r1", reason: "restore" } });
+  await settle();
+  assert.deepEqual(selected, [{ itemId: "r1", quiet: true }], "a page with no handler is given the record as its selection, quietly on a reopen");
+  const off = page.onOpenRecord(() => false);
+  page.receive({ type: "open-record", id: 2, request: { id: "r2", reason: "link" } });
+  await settle();
+  assert.equal(selected.length, 1, "a page's own handler answers in place of the selection");
+  off();
+  page.receive({ type: "open-record", id: 3, request: { id: "r3", reason: "link" } });
+  await settle();
+  assert.deepEqual(selected.at(-1), { itemId: "r3", quiet: false }, "once the handler is gone the selection answers again");
+  assert.deepEqual(JSON.parse(JSON.stringify(posted)), [{ type: "open-record-result", id: 1, shown: true }, { type: "open-record-result", id: 2, shown: false },
+    { type: "open-record-result", id: 3, shown: true }]);
+
+  // The selection: the page's declared row is chosen once it is drawn; a page that takes the selection itself counts once it names the record.
+  const observers = new Set<() => void>();
+  class Observer { constructor(readonly callback: () => void) {} observe() { observers.add(this.callback); } disconnect() { observers.delete(this.callback); } }
+  const rows: Array<{ dataset: Record<string, string>; click(): void }> = [], clicks: string[] = [];
+  const attributes = new Map<string, string>();
+  const root = Object.assign(new EventTarget(), { getAttribute: (name: string) => attributes.get(name) ?? null, querySelectorAll: () => rows });
+  const pageSelection: (root: unknown, scope: unknown, row: { selector: string; idDataset: string }) => (detail: unknown) => Promise<boolean> =
+    runInNewContext(bundle("view.ts", "View") + "; View.pageSelection", { MutationObserver: Observer, CustomEvent, queueMicrotask, setTimeout, clearTimeout });
+  const select = pageSelection(root, { alive: true, own() {} }, { selector: "[data-row]", idDataset: "rowId" });
+  const changed = async () => { await settle(); for (const callback of [...observers]) callback(); await settle(); };
+  let answered: boolean | undefined;
+  const drawn = select({ itemId: "a" });
+  void drawn.then(value => { answered = value; });
+  await settle();
+  assert.equal(answered, undefined, "no row yet: nothing is answered");
+  rows.push({ dataset: { rowId: "a" }, click: () => clicks.push("a") });
+  await changed();
+  assert.equal(await drawn, true);
+  assert.deepEqual(clicks, ["a"]);
+  const claim = (event: Event) => event.preventDefault();
+  root.addEventListener("molis-work:select-item", claim);
+  const taken = select({ itemId: "b" });
+  attributes.set("data-assistant-context", JSON.stringify({ object: { id: "b" } }));
+  await changed();
+  assert.equal(await taken, true, "the page that took the selection names the record");
+  assert.deepEqual(clicks, ["a"], "a page that took the selection gets no row click");
+  const replaced = select({ itemId: "c" });
+  assert.equal(await select({ itemId: null }), true, "a selection without a record answers whether the page took it");
+  assert.equal(await replaced, false, "a later selection answers the earlier one: not shown");
+  assert.equal(observers.size, 0, "nothing is left watching the page");
 });

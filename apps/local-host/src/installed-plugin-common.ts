@@ -5,11 +5,10 @@
  */
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/services/surface-composition';
-import { sameInstalledRelease } from './installed-release.js';
+import { isPendingUninstall, sameInstalledRelease } from './installed-release.js';
 import { pluginErrors, type PluginInstanceRecord, type PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { isPackageReadFailure } from './installed-recovery-errors.js';
-import { holdsFailedDatabaseUpgrade } from '@molis-ai/molis-work-plugin-runtime';
-import { isPendingUninstall, onlyOne, type InstalledPluginPlatform } from './installed-plugin-lifecycle.js';
+import { onlyOne, type InstalledPluginPlatform } from './installed-plugin-lifecycle.js';
 import type { installedDefinitions } from './installed-plugin-definition.js';
 import type { InstalledRelease } from './installed-release.js';
 import type { RecoveryErrors } from './installed-recovery-errors.js';
@@ -17,7 +16,7 @@ import type { PluginPackageStore } from './plugin-package-store.js';
 
 type Definition = ReturnType<ReturnType<typeof installedDefinitions>['definition']>;
 
-/** A row a signed package's installation wrote: what a project's installed plugins (and the Home's) run, beside the built-in ones on the same platform. */
+/** A row a package's installation wrote: what a project's installed plugins (and the Home's) run, beside the built-in ones on the same platform. */
 export const isInstalledPackage = (record: Pick<PluginInstanceRecord, 'execution'>): boolean => record.execution === 'sandbox';
 
 /**
@@ -44,10 +43,10 @@ export function installedRecords(list: () => PluginInstanceRecord[], ours: (reco
 export function packagedReleases(packages: PluginPackageStore) {
   const loaded = new Map<string, InstalledRelease>();
   return (record: PluginInstanceRecord): InstalledRelease => {
-    const key = JSON.stringify([record.plugin_id, record.publisher_signature, record.version]);
+    const key = JSON.stringify([record.plugin_id, record.package_digest]);
     let release = loaded.get(key);
     if (!release) {
-      release = packages.load(record.plugin_id, record.publisher_signature, record.version);
+      release = packages.load(record.plugin_id, record.package_digest);
       loaded.set(key, release);
     }
     return release;
@@ -92,13 +91,13 @@ export function installedPackageRecovery(ctx: {
     const release = ctx.releaseFor(record.plugin_id);
     // The reason its package could not be read back is already recorded, with its own code (BL-915): kept, not wrapped.
     if (!release) {
-      if (!ctx.recoveryErrors.has(record.plugin_id)) ctx.recoveryErrors.set(record.plugin_id, '找不到已安装版本 ' + record.version + ' 的发布记录');
+      if (!ctx.recoveryErrors.has(record.plugin_id)) ctx.recoveryErrors.set(record.plugin_id, '找不到已安装插件的发布记录');
       return;
     }
     ctx.admit?.(release);
     const blocked = ctx.blocked?.(record);
     const switchedOffHere = !heldOff(record) && ctx.heldOffHere?.(record) === true;
-    ctx.registerPrompts(release, blocked || heldOff(record) || switchedOffHere || holdsFailedDatabaseUpgrade(record) ? 'disabled' : 'enabled');
+    ctx.registerPrompts(release, blocked || heldOff(record) || switchedOffHere ? 'disabled' : 'enabled');
     if (blocked) throw blocked;
     const platform = ctx.platformOf ? await ctx.platformOf(record.plugin_id, record.install_id, release.packaged.manifest) : ctx.platform;
     if (heldOff(record) || switchedOffHere) {
@@ -160,7 +159,7 @@ export function installedPackageRecovery(ctx: {
         check();
         if (!ctx.releaseFor(plugin_id)) throw pluginErrors.package_invalid('装回的插件包读不出来');
         ctx.recoveryErrors.delete(plugin_id);
-        return { plugin_id, version: record.version };
+        return { plugin_id };
       } catch (error) {
         check();
         ctx.recoveryErrors.set(plugin_id, error);

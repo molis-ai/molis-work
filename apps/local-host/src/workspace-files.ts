@@ -1,11 +1,10 @@
+import { constants as bufferConstants } from "node:buffer";
+import { StringDecoder } from "node:string_decoder";
 import { constants, promises as fs } from "node:fs";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
-import { parseFilePath, WORKSPACE_BYTES_LIMIT, type WorkspaceFileQuery, type WorkspaceFileResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-
-const TEXT_LIMIT = 256 * 1024;
-const DIRECTORY_LIMIT = 1000;
+import { parseFilePath, type WorkspaceFileQuery, type WorkspaceFileResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 
 /** A file's content as a reference's `read_revision`: the sha256 of its bytes, the same as `knowledge.read`'s revision. */
 export function fingerprintWorkspaceFile(content: Uint8Array): string {
@@ -26,17 +25,14 @@ async function targetInside(root: string, segments: readonly string[]): Promise<
   return inside(root, await fs.realpath(target)) ? target : null;
 }
 
-/** The most of a file a reference is compared over (spec §2). A reference was written from a read under it, so a bigger file has changed. */
-export const WORKSPACE_FINGERPRINT_LIMIT = 8 * 1024 * 1024;
 export type WorkspaceFileCheck =
   | { outcome: "file"; size: number; fingerprint: string | null }
-  | { outcome: "too-large"; size: number }
+  | { outcome: "changed" }
   | { outcome: "missing" } | { outcome: "denied" } | { outcome: "unsupported" };
 
 /**
  * Whether a file is there, its size, and with `hash` its fingerprint, under the checks `readWorkspaceFile` makes (the folder's real path,
- * each segment by `lstat`, `O_NOFOLLOW`). The bytes are hashed as they are read and never kept; past `WORKSPACE_FINGERPRINT_LIMIT` it
- * stops. Called only after the caller was found to be allowed to read the folder.
+ * each segment by `lstat`, `O_NOFOLLOW`). The bytes are hashed a chunk at a time. A concurrent change invalidates the comparison. Called only after the caller was found to be allowed to read the folder.
  */
 export async function checkWorkspaceFile(query: { workspace_id: string; path: readonly string[] }, workspaces: readonly ProjectWorkspaceRef[], hash: boolean): Promise<WorkspaceFileCheck> {
   const segments = parseFilePath(query.path);
@@ -50,14 +46,18 @@ export async function checkWorkspaceFile(query: { workspace_id: string; path: re
       const before = await file.stat();
       if (!before.isFile()) return { outcome: "unsupported" };
       if (!hash) return { outcome: "file", size: before.size, fingerprint: null };
-      if (before.size > WORKSPACE_FINGERPRINT_LIMIT) return { outcome: "too-large", size: before.size };
       const digest = createHash("sha256"), chunk = Buffer.alloc(64 * 1024);
       let used = 0;
-      for (let read = await file.read(chunk, 0, chunk.length, 0); read.bytesRead; read = await file.read(chunk, 0, chunk.length, used)) {
-        used += read.bytesRead;
-        if (used > WORKSPACE_FINGERPRINT_LIMIT) return { outcome: "too-large", size: used };
-        digest.update(chunk.subarray(0, read.bytesRead));
+      while (used < before.size) {
+        const { bytesRead } = await file.read(chunk, 0, Math.min(chunk.length, before.size - used), used);
+        if (!bytesRead) return { outcome: "changed" };
+        digest.update(chunk.subarray(0, bytesRead));
+        used += bytesRead;
       }
+      const after = await file.stat(), named = await fs.lstat(target);
+      if (named.isSymbolicLink() || await targetInside(workspace.canonical_path, segments) !== target) return { outcome: "denied" };
+      if (after.ino !== named.ino || after.dev !== named.dev || before.size !== after.size
+        || before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs) return { outcome: "changed" };
       return { outcome: "file", size: used, fingerprint: digest.digest("hex") };
     } finally { await file.close(); }
   } catch (error) {
@@ -85,9 +85,7 @@ export async function readWorkspaceFile(
       if (!(await fs.lstat(target)).isDirectory()) return { outcome: "unsupported" };
       const entries: Extract<WorkspaceFileResult, { outcome: "directory" }>["entries"][number][] = [];
       const directory = await fs.opendir(target);
-      let truncated = false;
       for await (const entry of directory) {
-        if (entries.length === DIRECTORY_LIMIT) { truncated = true; break; }
         // Refuse names the public segment contract cannot address.
         try { parseFilePath([...segments, entry.name]); } catch { continue; }
         entries.push({ name: entry.name, path: [...segments, entry.name],
@@ -95,36 +93,49 @@ export async function readWorkspaceFile(
       }
       if (await fs.realpath(root) !== root || !inside(root, await fs.realpath(target))) return { outcome: "denied" };
       entries.sort((a, b) => Number(b.kind === "directory") - Number(a.kind === "directory") || a.name.localeCompare(b.name));
-      return { outcome: "directory", entries, truncated };
+      return { outcome: "directory", entries, truncated: false };
     }
     const file = await fs.open(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {
       const before = await file.stat();
       if (!before.isFile()) return { outcome: "unsupported" };
-      const limit = query.kind === "bytes" ? WORKSPACE_BYTES_LIMIT : TEXT_LIMIT;
-      if (before.size > limit) return { outcome: "too-large", bytes: before.size, limit };
-      // Bounded even if the file grows after stat; no pipes, devices or unbounded readFile.
-      const bytes = Buffer.alloc(Math.min(limit, before.size) + 1);
-      let used = 0;
-      while (used < bytes.length) {
-        const read = await file.read(bytes, used, bytes.length - used, used);
-        if (!read.bytesRead) break;
-        used += read.bytesRead;
+      if (query.max_bytes !== undefined && before.size > query.max_bytes) return { outcome: "too-large", bytes: before.size, limit: query.max_bytes };
+      const byteLimit = Math.floor(bufferConstants.MAX_STRING_LENGTH / 4) * 3;
+      if (query.kind === "bytes" && before.size > byteLimit) return { outcome: "too-large", bytes: before.size, limit: byteLimit };
+      const chunk = Buffer.alloc(Math.min(WORKSPACE_WINDOW_BYTES, before.size));
+      const hash = createHash("sha256"), parts: string[] = [];
+      const base64 = query.kind === "bytes" ? new StringDecoder("base64") : null;
+      const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+      let used = 0, units = 0, binary = false, invalid = false;
+      const append = (part: string) => {
+        units += part.length;
+        if (units <= bufferConstants.MAX_STRING_LENGTH) parts.push(part);
+        else parts.length = 0;
+      };
+      while (used < before.size) {
+        const { bytesRead } = await file.read(chunk, 0, Math.min(chunk.length, before.size - used), used);
+        if (!bytesRead) return { outcome: "changed" };
+        used += bytesRead;
+        const bytes = chunk.subarray(0, bytesRead);
+        hash.update(bytes);
+        if (base64) append(base64.write(bytes));
+        else if (binary || bytes.includes(0)) { binary = true; parts.length = 0; }
+        else if (!invalid && units <= bufferConstants.MAX_STRING_LENGTH) {
+          try { append(utf8.decode(bytes, { stream: true })); }
+          catch { invalid = true; parts.length = 0; }
+        }
       }
       const after = await file.stat(), named = await fs.lstat(target);
-      if (await fs.realpath(root) !== root || !inside(root, await fs.realpath(target)) || named.isSymbolicLink()) return { outcome: "denied" };
+      if (named.isSymbolicLink() || await targetInside(root, segments) !== target) return { outcome: "denied" };
       if (after.ino !== named.ino || after.dev !== named.dev || before.size !== after.size
         || before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs) return { outcome: "changed" };
-      if (used > limit) return { outcome: "too-large", bytes: used, limit };
-      const content = bytes.subarray(0, used);
-      // Whatever the content turns out to be, it was read: a reference can be written from its fingerprint (§2).
-      const fingerprint = fingerprintWorkspaceFile(content);
-      if (query.kind === "bytes") return { outcome: "bytes", data: content.toString("base64"), bytes: used, fingerprint };
-      if (content.includes(0)) return { outcome: "binary", fingerprint };
-      let text: string;
-      try { text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(content); }
-      catch { return { outcome: "unsupported", fingerprint }; }
-      return { outcome: "text", text, fingerprint, mode: after.mode & 0o100 ? "100755" : "100644" };
+      const fingerprint = hash.digest("hex");
+      if (base64) { parts.push(base64.end()); return { outcome: "bytes", data: parts.join(""), bytes: used, fingerprint }; }
+      if (binary) return { outcome: "binary", fingerprint };
+      if (invalid) return { outcome: "unsupported", fingerprint };
+      try { append(utf8.decode()); } catch { return { outcome: "unsupported", fingerprint }; }
+      if (units > bufferConstants.MAX_STRING_LENGTH) return { outcome: "too-large", bytes: used, limit: bufferConstants.MAX_STRING_LENGTH };
+      return { outcome: "text", text: parts.join(""), fingerprint, mode: after.mode & 0o100 ? "100755" : "100644" };
     } finally { await file.close(); }
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
@@ -135,8 +146,8 @@ export async function readWorkspaceFile(
   }
 }
 
-/** The most one window of a long text file holds: the same bound as a whole text read (materials-ui-contract §4). */
-export const WORKSPACE_WINDOW_BYTES = TEXT_LIMIT;
+/** A caller reading text incrementally can continue with the returned file position. */
+export const WORKSPACE_WINDOW_BYTES = 256 * 1024;
 /** Where the next window of a file starts, and the file it was read from (device, inode, size, change times): any change ends the reading. */
 export interface WorkspaceWindowPosition { offset: number; utf16: number; observed: string }
 export type WorkspaceWindowResult =

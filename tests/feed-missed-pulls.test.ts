@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { decideMissedPull, feedRunsOverview } from "@molis-ai/molis-work-plugin-feed";
-import { RUN_MISSED_GRACE_MS, RUN_MISSED_KEPT_MS, RUNS_MISSED_LIMIT } from "@molis-ai/molis-work-contracts/platform/actions";
+import { RUN_MISSED_GRACE_MS, RUN_MISSED_KEPT_MS } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createLocalFeedSourceScheduler, createLocalFeedSourceService, listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 
 const MINUTE = 60_000;
@@ -40,7 +40,7 @@ function harness(t: TestContext) {
     next(sourceId: string) { const schedule = current.service.feed.sources.get(DEMO_PROJECT_ID, sourceId).schedule; return schedule.mode === "interval" ? schedule.next_pull_at : null; },
     tick: () => current.scheduler.tick(clock.now),
     /** Every row nobody decided on, expired or not, as Feed keeps it. */
-    missed: () => current.service.feed.sources.missed.list(500, "1970-01-01T00:00:00.000Z"),
+    missed: () => current.service.feed.sources.missed.list("1970-01-01T00:00:00.000Z"),
     decide: (run_id: string, decision: "run_now" | "skip") => decideMissedPull(current.service.feed, DEMO_PROJECT_ID, { run_id, decision }, clock.now),
     overview: (expiredAfter: string | null = null) => feedRunsOverview(current.service.feed, DEMO_PROJECT_ID,
       { now: clock.now.toISOString(), upcoming_until: new Date(clock.now.getTime() + 2 * 86_400_000).toISOString(), expired_after: expiredAfter }),
@@ -155,14 +155,14 @@ test("BL-missed-runs-never-expire the computer off across the seventh day: at st
 test("BL-missed-runs-never-expire more expired pulls than one page are all counted, and the page lists only the ones still waiting", async t => {
   const h = harness(t), sourceId = h.source();
   const start = Date.parse("2026-10-20T00:00:00.000Z");
-  for (let index = 0; index < RUNS_MISSED_LIMIT + 10; index += 1) h.record(sourceId, new Date(start + index * 3_600_000).toISOString());
+  for (let index = 0; index < 60; index += 1) h.record(sourceId, new Date(start + index * 3_600_000).toISOString());
   const waiting = ["2026-11-09T08:00:00.000Z", "2026-11-09T09:00:00.000Z", "2026-11-09T10:00:00.000Z"];
   for (const due of waiting) h.record(sourceId, due);
   h.clock.now = new Date("2026-11-10T12:00:00.000Z");
   const view = h.overview();
-  assert.equal(view.expired, RUNS_MISSED_LIMIT + 10, "every expired one, past the first page");
+  assert.equal(view.expired, 60, "every expired one, past the first page");
   assert.deepEqual(view.missed.map(run => run.due_at), [...waiting].reverse(), "the waiting ones are not pushed off the page by expired ones");
-  assert.equal(h.overview("2026-10-27T00:00:00.000Z").expired, RUNS_MISSED_LIMIT + 10 - 1, "the first one ran out at the very moment of the last summary: not counted again");
+  assert.equal(h.overview("2026-10-27T00:00:00.000Z").expired, 60 - 1, "the first one ran out at the very moment of the last summary: not counted again");
 });
 
 test("BL-feed-run-now-missed-again 现在做 whose pull then fails: the slot is spent once and the source goes back to its own interval, not asked again", async t => {

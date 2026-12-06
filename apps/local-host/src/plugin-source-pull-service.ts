@@ -5,7 +5,7 @@ import {
   PLUGIN_EVIDENCE_READ_PERMISSION, PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION, PLUGIN_SOURCE_PULL_PUBLIC_FEED_PERMISSION, PLUGIN_SOURCE_PULL_QUERY_PERMISSION, PLUGIN_SOURCE_PULL_REPOSITORY_PERMISSION,
   type PluginSourcePullClient, type SourcePullResult,
 } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
-import { createPluginSourcePullClient, type PluginSourcePullPort } from "@molis-ai/molis-work-plugin-runtime";
+import { createPluginSourcePullClient, requirePluginReadGrant, type PluginSourcePullPort } from "@molis-ai/molis-work-plugin-runtime";
 import { createEvidenceContentStore, createLazyFileSecretStore, runWithMolisWorkHome, type EvidenceContentStore, type SecretStore, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { resolveConfiguredHome } from "./product-home.js";
 import { createSourcePullRuntime, type SourcePullRuntime } from "./source-pull-runtime.js";
@@ -16,6 +16,7 @@ import { forgetIntelligenceOperations, type IntelligenceCollectResult } from "./
 import { buildSourcePullIntent, sourcePullFingerprint } from "./source-pull-intent.js";
 import { createSourceVocabulary } from "./source-vocabulary.js";
 import { createConnectorSourcePort } from "./connector-source-pull.js";
+import { pullWebQuery, webQueryFingerprint } from "./web-query-pull.js";
 import { builtinPublicFeedDriver } from "./builtin-drivers.js";
 import { homeIntegrationRegistry } from "./builtin-integrations.js";
 import { homeConnectorDirectory } from "./connector-directory.js";
@@ -66,11 +67,21 @@ export function createSourcePullPort(options: SourcePullPortOptions): PluginSour
     vocabulary: createSourceVocabulary(builtinPublicFeedDriver(), options.integrations ?? (() => homeIntegrationRegistry(home))),
     connector: createConnectorSourcePort({ home, registry: options.integrations ?? (() => homeIntegrationRegistry(home)),
       titles: async () => new Map((await homeConnectorDirectory(home)).map(entry => [entry.connector_id, entry.title])) }),
-    plan: request => ({ intent_fingerprint: sourcePullFingerprint(request) }),
+    plan: request => ({ intent_fingerprint: request.kind === "web_query" ? webQueryFingerprint(request) : sourcePullFingerprint(request) }),
     async pull(request, run) {
       // The Home's evidence key is lost while bodies sealed with it remain (BL-1065): stop before fetching what could not be kept.
       if (content.sealingStatus() === "missing") {
         throw sourcePullErrors.evidence_key_missing(EVIDENCE_KEY_MISSING_MESSAGE);
+      }
+      // A web query goes through the person's default web search source and the public link reader, not the search layer (113-5 ⑥).
+      if (request.kind === "web_query") {
+        try {
+          return await pullWebQuery(home, request, run, { content });
+        } catch (error) {
+          run.current();
+          if (isEvidenceKeyUnavailable(error)) throw sourcePullErrors.evidence_key_missing(EVIDENCE_KEY_MISSING_MESSAGE);
+          throw error;
+        }
       }
       const intent = buildSourcePullIntent(request);
       // SEL turns a failed body write or caller check into a partial result; a body the plugin could not hold, or a call that went stale
@@ -103,7 +114,6 @@ export function createSourcePullPort(options: SourcePullPortOptions): PluginSour
       const runtime = createSourcePullRuntime({
         db: options.db, secretStore, content: trackedContent, sourceCursor: "cursor" in request ? request.cursor : undefined,
         ...(options.fetch ? { fetch: options.fetch } : {}),
-        onProxyError: error => { refused ??= { error }; },
         assertCurrent: () => {
           try {
             run.current();
@@ -212,6 +222,7 @@ export function pluginSourcePullFor(definition: PluginDefinition, context: Plugi
   if (!db || !isSqliteDatabase(db) || !manifest.permissions.some(item => SOURCE_PULL_PERMISSIONS.includes(item.permission))) return undefined;
   return createPluginSourcePullClient(manifest, createSourcePullPort({ db, ...seams }), {
     install_id: context.install_id, installation_generation: context.installation_generation, ...(context.project_id ? { project_id: context.project_id } : {}), assertActive, requireGrant: permission => context.requireGrant(permission),
+    requireRead: permission => requirePluginReadGrant(context, permission),
   });
 }
 

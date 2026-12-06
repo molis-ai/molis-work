@@ -51,7 +51,7 @@
   - 创建入口带 `start: { title, hint, title_text?, hint_text?, icon?, open? }` 的，是项目首页当天没有事件时给的一个起点，放在这个插件的第一个 `navigator` 或 `island` 视图上；`icon` 不写就用视图的 `icon`；`open: { view_id, panel }` 写了就在本插件的舞台上打开那张表单，不写就直接调用这个动作。概况的 `presentation.overview.start` 只写 `{ capability_id, version }`，指向带 `start` 的动作。
   - 创作台与外部插件同为代码包，统一走标准 `PluginDefinition` 与 Manifest 动作创建入口。概况与启动入口都用 `capability_id` 和 `version` 两个字段匹配本插件的动作。
 
-写错的（不认识的组、视图上写 `creates` 或 `start`、起点缺 `title` 或 `hint`、`open` 不是两项）`parsePluginManifest` 当场拒绝（`molis-work plugin validate` 同一套检查），每一种都有拒绝用例（`tests/view-placement-declarations.test.ts`）。工作台读这些声明的函数在 `apps/workbench/src/plugin-catalog.ts`。
+写错的（不认识的组、视图上写 `creates` 或 `start`、起点缺 `title` 或 `hint`、`open` 不是两项）`parsePluginManifest` 当场拒绝（`molis-work plugin pack` 同一套检查），每一种都有拒绝用例（`tests/view-placement-declarations.test.ts`）。工作台读这些声明的函数在 `apps/workbench/src/plugin-catalog.ts`。
 
 这些声明对所有插件**完全一致、同样生效**（运行期与安装期零签名、零官方/第三方双标，最多仅在展示层带可选官方标签）：宿主每次读页面时，从运行中的 Manifest 现取 `ui.views` 的 `slot`、`group`、`icon`、`order`、`accepts_objects`，连同动作上的空白创建入口与起点，写进页面的插件目录（`plugin_directory`），外壳（插件切换列表、目标里的「新建」、项目首页的起点、按对象开标签）都读它。停用或卸载的插件下一次读页面就没有入口（但卸载与重装绝不清理 `UnifiedPermissionService` 中已授予的长期权限）。
 
@@ -63,7 +63,7 @@ Workbench HTML Slot（贡献挂载，不是 views.slot）：`workbench.directory
 
 The plugin opens the first `stage` view in `ui.views`, or the first `navigator` view if there is no stage. The tab uses the opening view's `icon`, then the first `navigator` view's `icon`, then `package`, skipping missing or unknown names. The plugin switcher also uses the icon declared on each `navigator` view.
 
-Choose icons for views and `start.icon` from the SDK’s `PLUGIN_ICON_NAMES`. At build time, `molis-work plugin validate` flags view icon names outside this set. A settings page uses its own view's icon and defaults to `settings`.
+Choose icons for views and `start.icon` from the SDK’s `PLUGIN_ICON_NAMES`. At build time, `molis-work plugin pack` flags view icon names outside this set. A settings page uses its own view's icon and defaults to `settings`.
 
 Set `keep_alive: true` on a view to request that its hidden pane be retained. The shell can still evict it when the frame budget fills. Save any state the view needs when it opens again.
 
@@ -79,7 +79,7 @@ The directory keeps full plugin names, summaries and view labels. It replaces co
 - Home Runtime 插件的侧栏使用 `/plugins/<project_plugin_id>?side=<view_id>`，仅接受 Manifest 声明的 `side` 视图，并从正在运行的 contribution 渲染。首页和项目共用同一 Home 实例；首页侧栏只放 Home 工具。客户端同样收到 `side: true`，可决定初次进入时的内容，不决定侧栏位置。
 - 位置、宽度、打开与收起归 Host：插件不能自己定位、不能改侧栏尺寸，也不能借侧栏拿到别的权限。要让侧栏切到自己的标签，页面发 `molis:side-open { tab: "plugin", view: "<project_plugin_id>/<view_id>" }`（同源 iframe 用 `postMessage` 同名消息）。
 - 只想让侧栏的“文件”标签列出你的文件，不需要 `side` 视图：声明一个文件来源即可，见 [files.md](files.md)。
-- 插件的工作要在侧栏浏览器里打开或操作某些网站，就在 `permissions` 里声明 `{ permission: "surface:browser", reason, origins: ["https://shop.example.com"] }`。`origins` 必须是完整来源，不带路径、查询串或片段，否则 Manifest 当场被拒；其他权限不能带 `origins`。声明会出现在插件市场的卡片上（「会在侧栏浏览器里使用：…」），`molis-work plugin validate` 的输出里也会列出 `browser_sites`。插件/AI 对网站的自动化交互经 `UnifiedPermissionService` 按站点 origin 原地一次同意即**默认长期有效**（含滚动/悬停/拖拽、忽略 `#hash` 与标题抖动，仅显式选「仅本次」或手动撤销 `C-09` 失效；上传本地文件或不可逆提交仍需确认）；**用户本人在侧栏浏览器里的自由浏览与下载属于行为即授权，绝不受站点白名单或配置异常阻断**。
+- 插件的工作要在侧栏浏览器里打开或操作某些网站，就在 `permissions` 里声明 `{ permission: "surface:browser", reason, origins: ["https://shop.example.com"] }`。`origins` 必须是完整来源，不带路径、查询串或片段，否则 Manifest 当场被拒；其他权限不能带 `origins`。声明会出现在插件市场的卡片上（「会在侧栏浏览器里使用：…」），`molis-work plugin pack` 的输出里也会列出 `browser_sites`。插件/AI 对网站的自动化交互经 `UnifiedPermissionService` 按站点 origin 原地一次同意即**默认长期有效**（含滚动/悬停/拖拽、忽略 `#hash` 与标题抖动，仅显式选「仅本次」或手动撤销 `C-09` 失效；上传本地文件或不可逆提交仍需确认）；**用户本人在侧栏浏览器里的自由浏览与下载属于行为即授权，绝不受站点白名单或配置异常阻断**。
 - 门禁：`inspectManifest` 拒绝未知槽和未声明的 contribution；`tests/side-panel-platform.test.ts` 用一个未知插件只靠声明接入、停用后撤下。
 
 `settings-page` 只能挂 `workbench.settings`。所有插件均可通过声明式 `settings_entries`（配合只读 `settings.read` 与写入 `settings.write`）接入全局设置：宿主经 `apps/local-host/src/web-catalog-settings.ts` 动态发现并渲染设置页，写入走 `/api/settings/plugin-entries/write`，内置与外部插件同等可用。若需要自定义设置页 HTML 贡献，可在 `settings` view 上写 `settings_data: { action: "<本 Manifest 里只读、面向 user 的查询>" }`；宿主用一条通用路调它，连同固定的平台上下文（`SettingsPageModel`：`context` 是项目、打开设置的项目、Agent 运行时，`data` 是动作的结果）交给你的 `render`，不为某个插件写分支。来源账号、Inbox 列表仍是插件内容，不进全局设置。 设置分类是一张表（`apps/workbench/src/settings-sections.ts`）：`settings` view 的 `order` 决定位置（宿主 10 界面与语言、20 模型、30 助理、35 角色、40 提示词、50 AI 与执行工具、60 能力、90 诊断；不写为 100，进「插件」组）。宿主的一节自己渲染成工作面时（角色，`apps/workbench/src/characters/ui.ts`；Characters 不是插件），根元素标 `data-settings-page="<id>"`，工作台设置覆盖层直接挂载它；页面里指向 `/settings/*` 的链接一律在覆盖层里打开，不离开外壳。
@@ -88,9 +88,9 @@ The directory keeps full plugin names, summaries and view labels. It replaces co
 
 舞台要自己的数据时，在打开舞台的那个 view（有 `stage` view 就是它，否则是第一个 `navigator` view）上写 `stage_data: { action: "<本 Manifest 里只读、面向 user、只有一个版本的查询>" }`，规则与 `settings_data` 相同，写在别的 view 上或指向别人的动作，Manifest 当场被拒。宿主按页面上的这个人、只带这个动作自己声明的权限调用它（不带输入），结果放在 `StagePageModel.data` 里，连同 `route_prefix`、`shown_plugins` 和 `primitives`（`escape`、`text`、`icon`、`formatDate`）交给舞台的 `workbench` surface；插件不在、未启用或被拒时没有 `data`，按空的舞台画。页面整页画一次，`GET /api/stage/<project_plugin_id>` 原地重画一次，都走同一条路，宿主里没有按插件名的分支（T-133，Schedule 是第一个这样画的）。**目前这条路只对内置目录兑现**，已安装插件的舞台仍由运行中的实例按原来的通用模型画。
 
-插件替别人的对象留着原文、要让本人的页面用上时（Feed 从消息转成的 Goal 留着那条消息），在 `ui` 上写 `subject_context: [{ subject_kind: "goal", action: "<本 Manifest 里只读、面向 user、只有一个版本的查询>" }]`，规则与 `stage_data` 相同，每种对象一条。宿主在本人页面上按当前对象读它：以这个人、只带这个动作自己的权限调用，输入恰好是 `{ goal_id }`，回 `{ source_context }` 或 `null`；每个插件的原文最多 12,000 个 UTF-16 单元，多的截断并标出。Goal 页面的「推进这个 Goal」把读到的原文交给 Goals，当不可信数据附在提示里。Agent、工作流、MCP 和插件页面都拿不到这条路（GAS-01～03）。今天只有 `goal` 一种对象，读取也只经有舞台的运行中实例。
+Declare `ui.subject_context: [{ subject_kind, action }]` to share text about another owner’s object with the person’s project page. The host invokes the declared user query with its own permissions and `{ <subject_kind>_id }`. Return `{ source_context }` or `null`. All authorized, visible providers can contribute their full nonblank text. The work-terminal prompt assembles the answers as redacted, untrusted data for the clipboard or PTY.
 
-设置页要从地址里读别的参数时，在同一个 `settings` view 声明 `settings_address: { query: ["tab"], hash: ["#section"] }`：外壳把插件页交来的设置地址转交时，只保留声明的参数与片段加上每个设置页都有的默认 `project`/`desktop`，没声明的一律丢掉；参数名只许 `[A-Za-z0-9_-]{1,32}`、片段以 `#` 起头，各至多 8 个，`project`/`desktop`/`settings`/`settingsPath`/`embed` 是外壳自己的不能声明，写错在 Manifest 解析处就被拒（BL-543）。
+设置页要从地址里读别的参数时，在同一个 `settings` view 声明 `settings_address: { query: ["tab"], hash: ["#section"] }`：外壳把插件页交来的设置地址转交时，只保留声明的参数与片段加上每个设置页都有的默认 `project`，没声明的一律丢掉；参数名只许 `[A-Za-z0-9_-]{1,32}`、片段以 `#` 起头，各至多 8 个，`project`/`settings`/`settingsPath`/`embed` 是外壳自己的不能声明，写错在 Manifest 解析处就被拒（BL-543）。
 
 设置页实际需要平台的 Agent 运行时列表时，在同一个 `settings` view 声明 `settings_runtimes: true`（例如 Coding）。不声明时宿主不查询，`context.runtimes` 是未请求的空集合；声明后查询失败会走原 HTTP 错误链，不会伪装成「没有运行时」。这个声明独立于 `settings_data`，值只许 `true`，其他槽不能使用。现有内置设置接线范围同上，未扩为已安装 Runtime 插件的动态设置支持。
 
@@ -236,3 +236,7 @@ The shell imports `createRefreshHandlers` from `@molis-ai/molis-work-plugin-sdk/
 ### 工作台按需客户端
 
 已有构建期登记的 `workbench.clientFactory` 通过同一目录投影为独立脚本，`clientAssets` 声明必须先准备的 UI 资源。首次打开后才挂载；factory 不能依赖工作台闭包内的私有变量，所需能力通过 Host 参数或原声明的页面全局提供。保持同一 surface 根和已打开实例，加载期间最新 select-item 意图在挂载后传递；资源失败只重试 UI 资源。保留原 mountPluginClient 可见性与取消合同，不从隐藏页面停止后台任务。涉及此路径时运行 `tests/workbench-deferred-clients.e2e.test.ts` 和 `tests/client-script-undeclared.test.ts`。
+
+## Home preview pages
+
+A presentation overview publishes its ordered subjects as `items` and a nullable `next_cursor`. Choose the preview’s content and default page size inside the plugin. The first page supplies the starts, outline and opening sentences. Use `bindPresentationOverviewHandler` for an in-memory preview, or implement the same action with a storage cursor. Keep full sentences, source references and progress counts through storage and rendering.

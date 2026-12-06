@@ -8,7 +8,7 @@ import type { LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-ho
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { operate, operationsOf, person } from "./home-sandbox.js";
 import type { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { newPublisher, signedPackage } from "./code-package.js";
+import { packageAuthor, codeBundle } from "./code-package.js";
 
 // What the two halves of S-package-install-sheet share (tests/security-invariants-package-install-sheet.test.ts for the Host's route,
 // its .e2e twin for the shell's sheet): one signed package asking for a site.
@@ -17,8 +17,8 @@ export const SHEET_PLUGIN_ID = "84410a05-5a5c-4e11-99cf-0add96ee4dc8";
 export const SHEET_KEY_VALUE = "fixture-key-value-for-install-sheet";
 
 /** The notes package asking for a site, which its Manifest declares for the whole plugin (S-93) and the sheet lists with the rest. */
-export const sheetPackage = (publisher = newPublisher(), version = "1.0.0", more: (manifest: PluginManifest) => void = () => undefined): PluginPackageBundle =>
-  signedPackage(publisher, (_files, manifest) => {
+export const sheetPackage = (publisher = packageAuthor(), version = "1.0.0", more: (manifest: PluginManifest) => void = () => undefined): PluginPackageBundle =>
+  codeBundle(publisher, (_files, manifest) => {
     manifest.permissions = [...manifest.permissions, { permission: "network:api.example.test", reason: "Read the calendar" }];
     more(manifest);
     if (version !== "1.0.0") manifest.upgrade_compatibility = { compatible_from_versions: ["1.0.0"] };
@@ -26,8 +26,8 @@ export const sheetPackage = (publisher = newPublisher(), version = "1.0.0", more
 
 /** Each round leaves a real note behind and offers a signed version that cannot read it. */
 export async function retainedSheetNotes(host: MolisWorkLocalHost, reference: LocalHostProjectReference, web: LocalHostHttpClient) {
-  const publisher = newPublisher(), base = `/projects/${reference.project_id}/api/plugin-trust`;
-  const bundle = (version: number) => signedPackage(publisher, undefined, { pluginId: SHEET_PLUGIN_ID, version: version + ".0.0" });
+  const publisher = packageAuthor(), base = `/projects/${reference.project_id}/api/plugin-trust`;
+  const bundle = (version: number) => codeBundle(publisher, undefined, { pluginId: SHEET_PLUGIN_ID, version: version + ".0.0" });
   const client = host.actionClient(reference), caller = person(reference.project_id);
   const notes = async (operation: string, input = {}) => operate(client, caller, await operationsOf(client, caller, SHEET_PLUGIN_ID), operation, input);
   const preview = await web.post<{ preview_id: string }>(base + "/install/preview", { bundle: bundle(1) });
@@ -59,7 +59,7 @@ export async function checkDiscardChoice(browser: InstallBrowser, lang: keyof ty
   const buttonNode = `document.querySelector(${JSON.stringify(button)})`;
   await browser.waitFor(`!${buttonNode}.closest('[data-unready]') && ${buttonNode}.getAttribute('aria-disabled') !== 'true'`);
   const warning = await browser.evaluate<string>(`${buttonNode}.closest('[data-install-sheet], .plugin-trust-review').textContent`);
-  assert.ok(warning.includes(bundle.payload.manifest.name) && warning.includes(bundle.payload.manifest.version), warning);
+  assert.ok(warning.includes(bundle.payload.manifest.name) && (!bundle.payload.manifest.version || warning.includes(bundle.payload.manifest.version)), warning);
   const bounds = await browser.evaluate<{ left: number; right: number; viewport: number; clipped: boolean }>(`(() => {
     const button = document.querySelector(${JSON.stringify(button)}), box = button.getBoundingClientRect();
     return { left: box.left, right: box.right, viewport: innerWidth, clipped: button.scrollWidth > button.clientWidth + 1 };

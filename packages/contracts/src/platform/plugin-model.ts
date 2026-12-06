@@ -32,7 +32,10 @@ export interface PluginModelRequest {
   readonly onText?: (delta: string) => void;
   /** One more of the plugin's own registered instructions, sent as the system prompt in the person's version. */
   readonly system?: InstructionPrompt;
-  /** "json": the answer is decoded (a code fence around it is allowed) and handed over as `value`. The default is "text". */
+  /**
+   * "json": the answer is decoded (a code fence around it is allowed) and handed over as `value`; an answer that does not decode is still
+   * handed over, as `text` with `json_invalid`. The default is "text".
+   */
   readonly output?: "text" | "json";
   /**
    * A positive integer, used as given; above the longest a JavaScript timer can wait (2^31-1 ms) it is that. Absent: no clock of the
@@ -56,6 +59,11 @@ export interface PluginModelResult {
   readonly text: string;
   /** Only with `output: "json"`: the decoded answer. The plugin checks its shape; the service checks only that it is JSON. */
   readonly value?: unknown;
+  /**
+   * Only with `output: "json"`: the answer is not JSON, so there is no `value`. It is the plugin's all the same (decision 70: a paid answer
+   * is not thrown away): `text` is what the model wrote, for the plugin to keep, show or ask again about.
+   */
+  readonly json_invalid?: true;
   /** Only when the provider reported it; a model the Host was given for a test reports nothing. */
   readonly usage?: { readonly input_tokens: number; readonly output_tokens: number };
 }
@@ -75,8 +83,8 @@ export type PluginModelFailure = ActionError & {
 export type PluginModelAvailability = ActionAvailability & { readonly runtime_label?: string; readonly vision?: boolean };
 
 /**
- * The Host's text model, for a plugin the Host runs itself that declares `model:read` or `model:invoke`. The list and availability
- * need either, declared and held: a plugin that only lists and picks models declares the read-only `model:read`. `complete()`
+ * The Host's text model, for a plugin the Host runs itself. The list and availability need `model:read` or `model:invoke`, as the
+ * permission service answers on each call (batch 113 P3; on the space's default unless the person refused it). `complete()`
  * needs `model:invoke`, and works only inside one of the plugin's own actions that declares `model:invoke` and is scheduled
  * "concurrent": the Host knows which action is running, the plugin passes no call context. The call's `beforeEffect()` is asked before the model is and again before the answer is handed over,
  * so a call that was cancelled, revoked, stopped, or whose action has already returned (`actions.expired`) gets no answer.

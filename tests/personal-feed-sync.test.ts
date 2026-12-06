@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
-import { LocalProjectDatabase, availableProjectPluginIds, molisWorkHostProjectReference } from '@molis-ai/molis-work-app-local-host';
+import { LocalProjectDatabase, availableProjectPluginIds, molisWorkHostProjectReference, recordShippedEnabledConsentAtHome } from '@molis-ai/molis-work-app-local-host';
 import { AttentionModule } from '@molis-ai/molis-work-module-attention-resumption';
 import { createContextLedger } from '@molis-ai/molis-work-module-context-ledger';
 import {
@@ -40,7 +40,7 @@ test('PERSAF-05 incoming Feed content cannot re-enable an explicitly removed plu
   try{ruleId=new FeedOutRuleStore(fromProjectConnection(writer.db)).create(project.project_id,{name:'User choice is retained',match:{contains:'fact'},enabled:false}).rule_id;}finally{writer.close();}
   const a=await runtimePersonalSync(f.homes[0],f.space),b=await runtimePersonalSync(f.homes[1],f.space);f.closeWith(a.close);f.closeWith(b.close);
   const collection=feedManifest.sync!.collections.find(row=>row.id==='capture_rules')!;
-  await a.sync.save({...a.sync.policy(),selections:[{plugin_id:feedManifest.plugin_uuid,publisher_id:feedManifest.publisher.publisher_id,publisher_signature:feedManifest.publisher.signature,collection_id:collection.id,schema_version:collection.schema_version}]});
+  await a.sync.save({...a.sync.policy(),selections:[{plugin_id:feedManifest.plugin_uuid,collection_id:collection.id,schema_version:collection.schema_version}]});
   await a.sync.run();assert.equal(a.sync.status().error,null);assert.ok(f.events.length>0);
   await b.sync.run();
   await b.withCatalog({homeDirectory:f.homes[1]},catalog=>{
@@ -224,8 +224,6 @@ test('P0-08 personal sync round-trips Feed and Gmail Attention references withou
 
   const attentionSelection = {
     plugin_id: 'system.attention',
-    publisher_id: 'molis',
-    publisher_signature: 'official-attention-binding',
     collection_id: 'attention',
     schema_version: 1,
   };
@@ -266,16 +264,20 @@ test('P0-09 synced Feed evidence registers Home ledger holds so another project 
   const projectA = await withMolisWorkProjectCatalog({ homeDirectory: f.homes[0]! }, async (catalog) => {
     const value = await catalog.createProject({ display_name: 'Project A', actor_id: 'alice' });
     catalog.addProjectPlugin({ project_id: value.project_id, plugin_id: 'feed', actor_id: 'alice' });
+    // The person turned these plugins on, as the product's enable records it (决定 70 行为即授权; batch 113 P3).
+    await recordShippedEnabledConsentAtHome(f.homes[0]!, value.project_id, ['feed']);
     return value;
   });
   const targetA = await withMolisWorkProjectCatalog({ homeDirectory: f.homes[1]! }, async (catalog) => {
     const value = await catalog.ensureSyncedProject({ project_id: projectA.project_id, display_name: projectA.display_name, actor_id: 'alice' }, () => {});
     catalog.addProjectPlugin({ project_id: projectA.project_id, plugin_id: 'feed', actor_id: 'alice' });
+    await recordShippedEnabledConsentAtHome(f.homes[1]!, projectA.project_id, ['feed']);
     return value;
   });
   const projectB = await withMolisWorkProjectCatalog({ homeDirectory: f.homes[1]! }, async (catalog) => {
     const value = await catalog.createProject({ display_name: 'Project B', actor_id: 'alice' });
     catalog.addProjectPlugin({ project_id: value.project_id, plugin_id: 'feed', actor_id: 'alice' });
+    await recordShippedEnabledConsentAtHome(f.homes[1]!, value.project_id, ['feed']);
     return value;
   });
 
@@ -364,8 +366,6 @@ test('P0-09 synced Feed evidence registers Home ledger holds so another project 
   const messagesCollection = feedManifest.sync!.collections.find((row) => row.id === 'messages')!;
   const toSelection = (col: typeof messagesCollection) => ({
     plugin_id: feedManifest.plugin_uuid,
-    publisher_id: feedManifest.publisher.publisher_id,
-    publisher_signature: feedManifest.publisher.signature,
     collection_id: col.id,
     schema_version: col.schema_version,
   });
@@ -395,7 +395,7 @@ test('P0-09 synced Feed evidence registers Home ledger holds so another project 
   const callerA = await b.host.localPersonContext(refA);
   const readerResult = await b.host.actionClient(refA).invoke(callerA, feedQueryActions.reader, {
     object_id: itemA.item_id,
-  }) as { item: { materials: Array<{ content_available?: boolean; content?: string }> } };
-  assert.equal(readerResult.item.materials[0]?.content_available, true);
-  assert.equal(readerResult.item.materials[0]?.content, sharedBody);
+  }) as { materials: { items: Array<{ content_available?: boolean; content?: string }> } };
+  assert.equal(readerResult.materials.items[0]?.content_available, true);
+  assert.equal(readerResult.materials.items[0]?.content, sharedBody);
 });

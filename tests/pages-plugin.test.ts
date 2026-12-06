@@ -811,7 +811,7 @@ test("文档按项目隔离，缺项目拒绝，跨项目找不到", async () =>
     assert.throws(() => other.get(pageA.id));
     // The project a caller works in is the bound one: it reads its own page and gets the other project's page as missing.
     const { actions } = pagesTestPorts(store, PROJECT);
-    assert.deepEqual((await actions.invoke(pagesActions.list, {})).documents.map((item) => item.title), ["项目甲"]);
+    assert.deepEqual((await actions.invoke(pagesActions.list, {})).items.map((item) => item.title), ["项目甲"]);
     await assert.rejects(() => actions.invoke(pagesActions.get, { id: pageB.id }), { code: "pages.not_found" });
     store.close();
     other.close();
@@ -5313,7 +5313,12 @@ test("动作能从模板新建、改收藏，搜和文件夹入口挂在工作�
   await withHome(async (home) => {
     const store = openPagesStore(home, PROJECT);
     const { actions } = pagesTestPorts(store, PROJECT);
-    assert.equal((await actions.invoke(pagesActions.templates, {})).templates.length, 10);
+    assert.equal((await actions.invoke(pagesActions.templates, {})).items.length, 10);
+    const first = await actions.invoke(pagesActions.templates, { page_size: 4 });
+    assert.ok(first.next_cursor);
+    const remaining = await actions.invoke(pagesActions.templates, { cursor: first.next_cursor });
+    assert.deepEqual([...first.items, ...remaining.items].map(template => template.id), PAGES_TEMPLATES.map(template => template.id).sort());
+    assert.equal(remaining.next_cursor, null);
     const { document } = await actions.invoke(pagesActions.create, { template_id: "weekly-report" });
     assert.equal(document.title, "周报");
     const { document: starred } = await actions.invoke(pagesActions.update, { id: document.id, starred: true });
@@ -5325,9 +5330,9 @@ test("动作能从模板新建、改收藏，搜和文件夹入口挂在工作�
     assert.equal(moved.folder_id, folder.id);
     await actions.invoke(pagesActions.deleteFolder, { id: folder.id });
     const payload = await actions.invoke(pagesActions.list, {});
-    assert.equal(payload.documents[0]?.starred, true);
-    assert.equal(payload.documents[0]?.folder_id, "");
-    assert.deepEqual(payload.folders, []);
+    assert.equal(payload.items[0]?.starred, true);
+    assert.equal(payload.items[0]?.folder_id, "");
+    assert.deepEqual((await actions.invoke(pagesActions.folders, {})).items, []);
     store.close();
   });
 });
@@ -5369,19 +5374,19 @@ test("备注、评论、提及和卡能进 schema，抽取会写出任务卡和�
   assert.ok(JSON.stringify(extracted.body).includes("task_card"));
 });
 
-test("写作助手只依据原文：提示词约束事实与长度，「更短」比原文还长时不采用", async () => {
+test("写作助手只依据原文：提示词约束事实与长度；BP pages 「更短」没变短照给候选并标「没有比原文短」", async () => {
   const original = "材料仅为一段会议纪要，记录了几项分工与时限，涉及方案修订、预算、评审会和市场部文案方向。";
   let prompt = "";
-  const longer = await runPagesAi({ command: "rewrite", style: "concise", text: original }, async given => { prompt = JSON.stringify(given); return original + "另外，预算须在本周五前提交。"; })
-    .then(() => null, (error: { code?: string; message?: string }) => error);
-  assert.equal(longer?.code, "pages.invalid");
-  assert.match(longer?.message ?? "", /没有比原文更短/);
+  const longerText = original + "另外，预算须在本周五前提交。";
+  const longer = await runPagesAi({ command: "rewrite", style: "concise", text: original }, async given => { prompt = JSON.stringify(given); return longerText; });
+  assert.deepEqual(longer, { text: longerText, command: "rewrite", style: "concise", not_shorter: true }, "the paid result comes back, marked, for the person to decide");
   assert.match(prompt, /命令：改写 · 更短/);
   assert.match(prompt, /BEGIN_[0-9a-f]{16}/);
   assert.match(prompt, /不添加原文没有的事实、人名、日期、时间、数字/);
   assert.match(prompt, /结果必须比原文短/);
   const shorter = await runPagesAi({ command: "rewrite", style: "concise", text: original }, async () => "会议纪要记录了方案修订、预算、评审会和文案方向的分工与时限。");
   assert.equal(shorter.text, "会议纪要记录了方案修订、预算、评审会和文案方向的分工与时限。");
+  assert.equal(shorter.not_shorter, undefined, "a shorter one carries no mark");
   // Other commands are not held to the length: an expansion may be longer.
   const expanded = await runPagesAi({ command: "expand", text: "评审会定在下周三。" }, async () => "评审会定在下周三下午，届时（待补充）需要到场。");
   assert.match(expanded.text, /（待补充）/);
@@ -5415,7 +5420,7 @@ test("BSH-01 AI 缺模型拒绝，配置模型返回候选，Promote 经统一�
   assert.equal(extractBody.created.length, 1);
   const extractedAgain = await actions.invoke(pagesActions.extract, { id: created.id });
   assert.equal(extractedAgain.created.length, 0);
-  assert.equal((await actions.invoke(pagesActions.list, {})).documents.filter(item => item.title.includes("完成")).length, 1);
+  assert.equal((await actions.invoke(pagesActions.list, {})).items.filter(item => item.title.includes("完成")).length, 1);
   const ai = await actions.invoke(pagesActions.ai, { id: created.id, command: "outline", text: "先写目标再写范围" });
   assert.equal("stub" in ai, false);
   assert.equal(ai.text, "先写目标，再写范围。");

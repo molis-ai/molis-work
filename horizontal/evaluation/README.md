@@ -2,7 +2,7 @@
 
 评测服务（`system.evaluation`）：基于采集层（`system.observation`）公开动作读取真实工作记录、证据快照、覆盖登记与样本留存，执行冻结样本判定、六阶段跨版本对比、隔离回放、人工复查追加与按用途分桶的指标汇总。
 
-包名：`@molis-ai/molis-work-service-evaluation`。工作区内部包，由 Host 装配使用。
+包名：`@molis-ai/molis-work-service-evaluation`。工作区内部包，供开发与 CI 评测用：Host 默认不装配（`BLIND-26`），只在评测脚本（`MolisWorkLocalHost` 的 `evaluation: true`）或环境变量 `MOLIS_WORK_ENABLE_EVALUATION=1` 时才挂上服务与 `evaluation.*` 动作。
 
 ## 从哪里读代码
 
@@ -56,6 +56,8 @@ node scripts/run-tests.mjs tests/evaluation-service.test.ts tests/security-invar
   - 未知与失败严格区分（`OCL-08`、`OCL-14`、`PWA-55`、`PWA-56`）：到期清理、暂停记录、插件清除、记录丢失、证据缺失、观察窗口未结束、未向用户曝光及待人工复查一律报 `verdict: "unknown"` 与结构化 `unknown_reasons`，不归入 `failed` 或 `passed`。
   - 人工复查追加不覆盖自动结论、不回写历史事实（`PWA-52`、`OCL-17`）：`evaluation.reviews.record@1` 只向 `evaluation_reviews` 追加记录并更新 `effective_verdict`（保留 `automated_verdict`），绝不改动采集层记录或插件业务表。
   - 隔离回放阻断外部副作用（`PWA-53`、`OCL-13`、`EC-18`）：`isolated_replay` 运行在 `source_class: "replay"` 作用域内并拒绝 `external: true` 或连接器写动作（`evaluation.replay_external_effect_blocked`），不混入真实工作查询与统计。
-  - 库在首次调用 `evaluation.*@1` 时懒打开，不在宿主启动时创建空库；删除项目时清除该项目关联的样本、运行与人工复查记录。
+  - 普通 Home 不装配评测（`BLIND-26`）：没有 `system.evaluation` 提供方、不列 `evaluation.*` 动作、不为评测建任何东西；装配后存储也只在首次调用 `evaluation.*@1` 时借用 `observation` 块。删除项目时清除该项目关联的样本、运行与人工复查记录（没装配时由 `observation` 块的通用删项目步骤清）。
 - 改动后必跑：`node scripts/run-tests.mjs tests/evaluation-service.test.ts tests/security-invariants-evaluation.test.ts`
 - 相关手册：[docs/horizontal/evaluation.md](../../docs/horizontal/evaluation.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
+
+Evaluation samples retain the complete expectations, variations, candidate references and pinned record IDs supplied by the caller. Observation reads follow their continuation until the requested window is complete.

@@ -5,12 +5,14 @@ import { compileActionSchema, type RetainedActionDirectory } from "@molis-ai/mol
 import { CONTEXT_RELATION_TYPES } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { PLUGIN_ATTENTION_READ_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { PresentationOverview, PresentationValues, PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
+import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { type PresentationOverviewPage, type PresentationValues, type PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
+import { readPresentationOverview } from "@molis-ai/molis-work-plugin-sdk";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { UiSlotDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
-import { surfaceCompositionActions, SURFACES_PROVIDER_ID, type SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { homeLayoutActions, surfaceCompositionActions, SURFACES_PROVIDER_ID, type SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { attentionSurfaceEntries } from "./attention-reader.js";
-import { createSurfaceCorrections, SurfaceCompositionService, type SurfaceComposePorts, type SurfaceCorrectPorts, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
+import { createHomeLayouts, createSurfaceCorrections, SurfaceCompositionService, type SurfaceComposePorts, type SurfaceCorrectPorts, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
 import type { HomePluginHost } from "./home-plugins.js";
 import { hostLog } from "./host-log.js";
 import type { PlacementHost } from "./placement-actions.js";
@@ -37,7 +39,7 @@ const exact = (view: ActionView) => ({ capability_id: view.capability_id, versio
 function surfacePlugin(record: PluginInstanceRecord, scope: SurfacePlugin["scope"], manifest: PluginManifest | undefined, slots: readonly UiSlotDescriptor[]): SurfacePlugin {
   // Without its Manifest in hand a plugin's words are bound by its UUID, the prefix of a plugin that declares no other (its declarations are not read either).
   return { plugin_id: record.plugin_id, text_owner: pluginTextOwner(manifest ?? { plugin_uuid: record.plugin_id }), install_id: record.install_id, scope,
-    revision: JSON.stringify([record.version, record.manifest_digest, record.installation_generation]),
+    revision: JSON.stringify([record.manifest_digest, record.installation_generation]),
     state: record.state, presentation: manifest?.presentation, slots };
 }
 
@@ -61,7 +63,7 @@ async function surfacePlugins(ports: SurfaceHostPorts, current: () => void): Pro
 }
 
 /** What the project's surface provider registers, reserved from the Host's start (`platformActions()`). */
-export const SURFACE_ACTION_DEFINITIONS: readonly ActionDefinition[] = Object.values(surfaceCompositionActions);
+export const SURFACE_ACTION_DEFINITIONS: readonly ActionDefinition[] = [...Object.values(surfaceCompositionActions), ...Object.values(homeLayoutActions)];
 
 export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRegistration {
   const { reference: { project_id: projectId }, store, client } = ports;
@@ -128,12 +130,27 @@ export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRe
       diagnostic: (event, details) => hostLog.warn("surfaces", event, undefined, details),
     };
   };
+  // The person's home layout: theirs in this project, read and changed by them or the assistant working for them.
+  const layout = (caller: ActionExecutionContext) => {
+    const current = () => {
+      if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "调用上下文与项目不一致");
+      if (!store.db.open) throw new ActionError("actions.host_closed", "项目运行环境已关闭");
+      caller.signal?.throwIfAborted();
+      requireSynchronous(caller.assert_authority_current?.());
+    };
+    current();
+    return { layouts: createHomeLayouts(store.db, caller), control: { beforeEffect: caller.beforeEffect, current }, now: () => ports.now().toISOString() };
+  };
   return {
     provider: { provider_id: SURFACES_PROVIDER_ID, kind: "system", title: "操作面组合", title_text: { owner: "workbench", key: "workbench.provider.surfaces" }, project_id: projectId },
     definitions: SURFACE_ACTION_DEFINITIONS,
     handlers: [
       bindActionHandler(surfaceCompositionActions.compose, (input, caller) => service.compose(input, forCall(caller, input.slot.kind))),
       bindActionHandler(surfaceCompositionActions.correct, (input, caller) => service.correct(input, forCall(caller, input.slot.kind))),
+      bindActionHandler(homeLayoutActions.read, (_input, caller) => layout(caller).layouts.read()),
+      bindActionHandler(homeLayoutActions.save, (input, caller) => { const { layouts, control, now } = layout(caller); return layouts.save(input.layout, control, now); }),
+      bindActionHandler(homeLayoutActions.undo, (_input, caller) => { const { layouts, control, now } = layout(caller); return layouts.undo(control, now); }),
+      bindActionHandler(homeLayoutActions.reset, (_input, caller) => { const { layouts, control, now } = layout(caller); return layouts.reset(control, now); }),
     ],
   };
 }
@@ -146,10 +163,10 @@ function retainCatalog(original: ReturnType<typeof surfaceHomeDirectory> | undef
 }
 
 function homePorts(host: SurfaceHostPorts, homeDirectory: string, sample: ReturnType<typeof surfaceSampleFor>,
-  read: (view: ActionView, input: Record<string, never>, signal: AbortSignal, assertCurrent: () => void) => Promise<PresentationOverview>) {
+  read: (view: ActionView, input: PageRequest, signal: AbortSignal, assertCurrent: () => void) => Promise<PresentationOverviewPage>) {
   let catalog: ReturnType<typeof surfaceHomeDirectory> | undefined;
   const ports: NonNullable<SurfaceComposePorts["home"]> = {
-    overview: (view, signal, current) => read(view, {}, signal, current),
+    overview: (view, signal, assertCurrent) => readPresentationOverview(page => read(view, page, signal, assertCurrent), signal),
     acceptsEmptyInput: view => compileActionSchema(view.action.input_schema)({}) === true,
     hiddenAboveLabel: count => ({ owner: "workbench", key: "workbench.home.hidden-above", args: [{ name: "count", kind: "number", number: count }] }),
     ...(sample?.deadline ? { deadline: sample.deadline } : {}),

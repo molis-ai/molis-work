@@ -1,11 +1,11 @@
 import { basename, dirname, join } from "node:path";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
-import { LocalCatalogMetadata, LocalSqliteStorage, versionRefusalAfterSignal, type SqliteDatabase } from "@molis-ai/molis-work-storage";
+import { LocalCatalogMetadata, LocalSqliteStorage, sqliteVersionRefusal, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { createProjectsSchema } from "@molis-ai/molis-work-module-projects";
 import { createRuntimeContextBindingTables, createRuntimeContextSetupRequestTable, createRuntimeContextSuggestionRejectionTable } from "@molis-ai/molis-work-module-private-work-context";
 import { createModelProviderTables } from "./model-provider-store.js";
 import { createPluginTerminalPanelTables } from "./plugin-terminal-panels.js";
-import { CATALOG_OWNER, CATALOG_SCHEMA_VERSION, CATALOG_UPGRADES, catalogErrors, catalogSchemaCompatibilityError, isOwnedCatalogOwner } from "./project-catalog-contract.js";
+import { CATALOG_OWNER, CATALOG_SCHEMA_VERSION, catalogErrors, isOwnedCatalogOwner } from "./project-catalog-contract.js";
 import {createProjectCatalogReplicationSchema} from './project-catalog-replication-schema.js';
 import {readDatabaseSpace} from '@molis-ai/molis-work-storage';
 
@@ -74,14 +74,8 @@ function catalogSchemaStatements(personal: boolean): string {
   } finally { reference.close(); }
 }
 
-/** The catalog as the upgrade process sees it: its version and steps stay where the catalog declares them. Its version is in `catalog_meta` (`CATALOG_VERSION_ACCESS`). */
-export const CATALOG_BASELINE = { version: CATALOG_SCHEMA_VERSION, upgrades: CATALOG_UPGRADES, get schema() { return catalogSchemaStatements(false); } };
-// Reads the shared baseline's number and steps on every use, so the two kinds never disagree on them.
-const PERSONAL_CATALOG_BASELINE = { get version() { return CATALOG_BASELINE.version; }, get upgrades() { return CATALOG_BASELINE.upgrades; },
-  get schema() { return catalogSchemaStatements(true); } };
-
-/** The baseline an upgraded catalog must match: a personal space's has its sync triggers, so it is compared with that kind's (`db` is the catalog's own connection). */
-export const catalogBaselineFor = (db: Parameters<typeof readDatabaseSpace>[0]) => readDatabaseSpace(db)?.kind === "personal" ? PERSONAL_CATALOG_BASELINE : CATALOG_BASELINE;
+/** The catalog's one current schema. Its version is in `catalog_meta` (`catalogSchemaVersion`). */
+export const CATALOG_BASELINE = { version: CATALOG_SCHEMA_VERSION, get schema() { return catalogSchemaStatements(false); } };
 
 export function assertOwnedCatalog(storage: LocalSqliteStorage, databasePath: string): void {
   assertCatalogOwner(new LocalCatalogMetadata(storage.db).owner(),databasePath);
@@ -92,7 +86,7 @@ export function assertCatalogOwner(owner:string|null,databasePath:string):void {
   }
 }
 
-/** The catalog has one current schema: at another version it is refused by what that version is (upgrade-chain-design §2.1), and only the upgrade process changes it. */
+/** The catalog has one current schema: at another version it is refused, and nothing changes it (zero migration). */
 export function assertCurrentCatalog(storage: LocalSqliteStorage, databasePath: string): void {
   assertCatalogVersion(new LocalCatalogMetadata(storage.db).version(),databasePath);
   assertCatalogRequiredTables(storage, databasePath);
@@ -102,9 +96,7 @@ function assertCatalogVersion(version:number,databasePath:string):void {
   if (version === expected) return;
   // A catalog of a Home is named by its place in it; any other file by its own name.
   const home = basename(dirname(databasePath)) === "projects" ? dirname(dirname(databasePath)) : undefined;
-  const tooNew = catalogSchemaCompatibilityError(version, expected, home ? join("projects", basename(databasePath)) : undefined);
-  if (tooNew) throw tooNew;
-  throw versionRefusalAfterSignal(databasePath, Number.isInteger(version) ? version : 0, expected, home);
+  throw sqliteVersionRefusal(databasePath, Number.isInteger(version) ? version : 0, expected, home);
 }
 export function assertCatalogMetadata(metadata:{owner:string|null;version:number},databasePath:string):void {
   assertCatalogOwner(metadata.owner,databasePath);assertCatalogVersion(metadata.version,databasePath);

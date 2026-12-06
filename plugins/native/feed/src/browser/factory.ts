@@ -1,5 +1,8 @@
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { FEED_PAGE_SIZE } from "../contract/feed-page.js";
+import { readFeedDocument } from "./refresh.js";
 import { feedStage, FILTER_FIELDS } from "./stage.js";
 import { feedSources } from "./sources.js";
 import { feedRules } from "./rule-authoring.js";
@@ -21,7 +24,10 @@ export interface FeedPage {
   api<T = Record<string, unknown>>(path: string, method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE", body?: unknown): Promise<T>;
   selection: string;
   panel: string;
-  refresh(reason?: "notice" | "saved"): Promise<void>;
+  /** What the person has chosen for this surface's list: every read of the page carries it. */
+  input(): Record<string, string>;
+  refresh(notice?: RefreshEvent | "more"): Promise<void>;
+  refreshSubject(kind: "feed_item" | "source", id: string): Promise<void>;
   select(id: string, intent?: string, panel?: string): void;
   error(error: unknown, element?: HTMLElement | null): void;
 }
@@ -29,6 +35,7 @@ export interface FeedPage {
 /** Each declared surface has its own root, requests and selection; only the Host owns pane/tab state. */
 export function feedClient(host: FeedHost): void {
   let epoch = 0, reads = new AbortController();
+  let drawingSignal: AbortSignal | undefined;
   const pending = new Set<() => void>();
   const { root, scope } = host;
   const page: FeedPage = {
@@ -37,124 +44,150 @@ export function feedClient(host: FeedHost): void {
     all: <T extends HTMLElement = HTMLElement>(selector: string, within: ParentNode = root) => [...within.querySelectorAll<T>(selector)],
     listen: (type, handler) => { root.addEventListener(type, handler, { capture: type === "scroll" || type === "toggle" }); scope.own(() => root.removeEventListener(type, handler, { capture: type === "scroll" || type === "toggle" })); },
     guard: () => {
-      const original = epoch;
-      return () => { scope.assertCurrent(); if (!scope.visible || !root.isConnected || original !== epoch) throw new DOMException("View changed", "AbortError"); };
+      const original = epoch, signal = drawingSignal;
+      return () => { scope.assertCurrent(); signal?.throwIfAborted(); if (!scope.visible || !root.isConnected || original !== epoch) throw new DOMException("View changed", "AbortError"); };
     },
-    change: () => { epoch++; reads.abort(); for (const cleanup of [...pending]) cleanup(); reads = new AbortController(); },
-    signal: () => reads.signal,
+    change: () => { epoch++; drawingSignal = undefined; reads.abort(); for (const cleanup of [...pending]) cleanup(); reads = new AbortController(); },
+    signal: () => drawingSignal ? AbortSignal.any([reads.signal, drawingSignal]) : reads.signal,
     pending: cleanup => { let alive = true; const finish = () => { if (!alive) return; alive = false; pending.delete(finish); cleanup(); }; pending.add(finish); return finish; },
     api: async <T>(path: string, method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE" = "GET", body?: unknown): Promise<T> => {
       const check = page.guard();
-      const result = await molisWorkRequest<T>(host.pluginRoute(path), { method, body, scope, signal: reads.signal }); check();
-      // This page reads again after each of its own saves that succeeds: the Host does not echo a page's own commands back to it, and
-      // refreshing is the plugin's to decide (BL-131). A frame later, and only when the save's caller has not read again itself meanwhile;
-      // the list keeps its page, and only what reads back changed is drawn again.
-      if (method !== "GET") {
-        const before = refreshSequence;
-        scope.frame(() => { if (scope.alive && scope.visible && refreshSequence === before) void page.refresh("saved").catch(page.error); });
-      }
+      const result = await molisWorkRequest<T>(host.pluginRoute(path), { method, body, scope, signal: page.signal() }); check();
       return result;
     },
-    refresh: async () => {}, select: () => {},
+    refreshSubject: (kind, id) => page.refresh({ trigger: "invalidated", target: { subjects: [{ kind, id }] }, signal: page.signal() }),
+    input: () => ({}), refresh: async () => {}, select: () => {},
     error: (error, element) => { if (!scope.alive || !scope.visible || error instanceof DOMException && error.name === "AbortError") return; if (element?.isConnected) molisWorkRequest.show(element, error); else host.showToast(molisWorkRequest.text(error), true); },
   };
   const stage = feedStage(page), sources = feedSources(page), rules = feedRules(page);
-  let refreshSequence = 0, activeRefresh = Promise.resolve(), drawn = "", redraw = false, noticePending = false, reading = 0;
-  page.refresh = reason => {
-    // This page's own operations always redraw: what they change can live outside the page document (the open item's detail,
-    // a source's account), and only a redraw reads those again. A notice coalesced with one of them redraws too. The read after a
-    // save (`saved`) keeps the list's page and, like a notice, redraws only what reads back changed.
-    if (reason === "notice") { stage.resetPage(); noticePending = true; }
-    else if (reason !== "saved") redraw = true;
-    const check = page.guard(), sequence = ++refreshSequence;
+  page.input = () => host.mount?.surface === "workbench" ? stage.queryInput() : {};
+  let activeRefresh = Promise.resolve(), drawn = root.outerHTML;
+  page.refresh = notice => {
+    const event = typeof notice === "object" ? notice : undefined;
+    const signal = event ? AbortSignal.any([page.signal(), event.signal]) : page.signal();
+    const guard = page.guard(), check = () => { guard(); signal.throwIfAborted(); };
     const refresh = async () => {
-      reading++;
-      const html = await host.view.readDocument({ ...(host.mount?.surface === "workbench" ? { input: stage.queryInput() } : {}), signal: page.signal() }).catch(error => {
+      check();
+      const subjects = event?.target?.subjects;
+      // More messages read the page one page deeper; the depth is kept once they are drawn.
+      const more = notice === "more";
+      if (more && !page.q("[data-feed-page]")?.dataset.feedPage) return;
+      const input = page.input();
+      if (more) input.page_size = String(Number(input.page_size) + FEED_PAGE_SIZE);
+      const next = await readFeedDocument(page, input, signal).catch(error => {
         check();
         const reason = molisWorkRequest.text(error);
-        if (!reason) throw error;
-        // The failure itself, with the new sentence in front: its own code, status and callId keep its diagnostic ID button.
-        if (error instanceof Error) error.message = uiText.text("feed.factory.list-refresh-failed-input-kept") + " " + reason;
+        if (reason && error instanceof Error) error.message = uiText.text("feed.factory.list-refresh-failed-input-kept") + " " + reason;
         throw error;
-      }).finally(() => reading--);
+      });
       check();
-      if (sequence !== refreshSequence) { await activeRefresh; check(); return; }
-      // An overlapping local save can finish the newest list read on behalf of a notice. The selected detail and
-      // rule choices are separate owner reads, so equal list HTML does not establish that either is current.
-      const refreshDetails = noticePending;
-      noticePending = false;
-      if (html === drawn && !redraw) {
-        if (refreshDetails) { stage.refreshSelectedDetail(); rules.hydrate(true); }
-        return;
-      }
-      redraw = false;
-      const controls = page.all<FeedField>("[data-feed-search]," + FILTER_FIELDS).map(field => ({ attr: [...field.attributes].find(attr => attr.name.startsWith("data-feed-"))!.name, field, value: field.value }));
-      const filterOpen = page.q("[data-feed-filter-panel]")?.hidden === false;
-      const next = new DOMParser().parseFromString(html, "text/html").querySelector<HTMLElement>(host.mount?.surface === "workbench" ? "[data-feed-workbench]" : "[data-ui-client-root]");
-      if (!next) throw new Error(uiText.text("feed.factory.could-not-refresh-feed"));
-      const focus = root.ownerDocument.hasFocus() ? root.ownerDocument.activeElement : null;
-      let nextFocus: HTMLElement | null = focus instanceof HTMLElement && root.contains(focus) ? focus : null;
-      const replacementFocus = nextFocus && feedFocusReplacement(nextFocus, next);
-      // Preserve unsaved settings and the rule composer while authoritative rows/configuration are redrawn.
-      for (const previous of page.all("[data-feed-task-config]")) {
-        const replacement = next.querySelector<HTMLElement>('[data-feed-task-config="' + CSS.escape(previous.dataset.feedTaskConfig!) + '"]');
-        if (!replacement) continue;
-        const composer = previous.querySelector("[data-feed-rule-composer]");
-        const newComposer = replacement.querySelector("[data-feed-rule-composer]");
-        if (composer && newComposer) newComposer.replaceWith(composer);
-        for (const previousRow of previous.querySelectorAll<HTMLElement>("[data-feed-out-rule-row]")) {
-          const previousForm = previousRow.querySelector<HTMLElement>("[data-feed-out-rule-rechoose-form]");
-          if (!previousForm || previousForm.hidden) continue;
-          const nextRow = replacement.querySelector<HTMLElement>('[data-feed-out-rule-row="' + CSS.escape(previousRow.dataset.feedOutRuleRow!) + '"]');
-          const nextForm = nextRow?.querySelector<HTMLElement>("[data-feed-out-rule-rechoose-form]");
-          const nextOpen = nextRow?.querySelector<HTMLElement>("[data-feed-out-rule-rechoose]");
-          if (nextRow && nextForm) { nextForm.replaceWith(previousForm); if (nextOpen) nextOpen.hidden = true; nextRow.dataset.attention = previousRow.dataset.attention; }
+      const html = next.outerHTML;
+      const refreshDetail = !more && stage.detailAffected(subjects);
+      const refreshRules = !!event && (!subjects?.length || subjects.some(row => row.kind === "feed_rule"));
+      drawingSignal = signal;
+      try {
+        if (html === drawn && event) {
+          const detail = refreshDetail && stage.refreshSelectedDetail(signal);
+          if (refreshRules) rules.hydrate(true);
+          drawingSignal = undefined;
+          await detail;
+          return;
         }
-        for (const field of previous.querySelectorAll<FeedField>("input,select,textarea")) {
-          if (field.closest("[data-feed-out-rule-rechoose-form]")) continue;
-          const key = [...field.attributes].find(attr => attr.name.startsWith("data-"));
-          const dirty = field instanceof HTMLSelectElement ? [...field.options].some(option => option.selected !== option.defaultSelected) : field instanceof HTMLInputElement && field.type === "checkbox" ? field.checked !== field.defaultChecked : field.value !== field.defaultValue;
-          const control = key && replacement.querySelector<FeedField>("[" + key.name + '="' + CSS.escape(key.value) + '"]');
-          if (dirty && control) { control.value = field.value; if (control instanceof HTMLInputElement && field instanceof HTMLInputElement) control.checked = field.checked; }
-          if (control && field === focus) nextFocus = control;
+        const controls = page.all<FeedField>("[data-feed-search]," + FILTER_FIELDS).map(field => ({ attr: [...field.attributes].find(attr => attr.name.startsWith("data-feed-"))!.name, field, value: field.value }));
+        const filterOpen = page.q("[data-feed-filter-panel]")?.hidden === false;
+        const focus = root.ownerDocument.hasFocus() ? root.ownerDocument.activeElement : null;
+        let nextFocus: HTMLElement | null = focus instanceof HTMLElement && root.contains(focus) ? focus : null;
+        const replacementFocus = nextFocus && feedFocusReplacement(nextFocus, next);
+        // Preserve unsaved settings and the rule composer while authoritative rows/configuration are redrawn.
+        for (const previous of page.all("[data-feed-task-config],[data-real-source-id]")) {
+          const key = previous.hasAttribute("data-feed-task-config") ? "data-feed-task-config" : "data-real-source-id";
+          const replacement = next.querySelector<HTMLElement>("[" + key + '="' + CSS.escape(previous.getAttribute(key)!) + '"]');
+          if (!replacement) continue;
+          if (subjects?.length && !subjects.some(row => row.kind === "source" && row.id === previous.getAttribute(key))) {
+            replacement.replaceWith(previous);
+            continue;
+          }
+          const composer = previous.querySelector("[data-feed-rule-composer]");
+          const newComposer = replacement.querySelector("[data-feed-rule-composer]");
+          if (composer && newComposer) newComposer.replaceWith(composer);
+          // An account slot whose connection card is still open keeps its place, card and all, until the card ends.
+          for (const region of previous.querySelectorAll<HTMLElement>("[data-plugin-record-slot]")) {
+            if (!region.querySelector("[data-feed-connection-need]")) continue;
+            replacement.querySelector('[data-plugin-record-slot="' + CSS.escape(region.dataset.pluginRecordSlot!) + '"]')?.replaceWith(region);
+          }
+          for (const previousRow of previous.querySelectorAll<HTMLElement>("[data-feed-out-rule-row]")) {
+            const previousForm = previousRow.querySelector<HTMLElement>("[data-feed-out-rule-rechoose-form]");
+            if (!previousForm || previousForm.hidden) continue;
+            const nextRow = replacement.querySelector<HTMLElement>('[data-feed-out-rule-row="' + CSS.escape(previousRow.dataset.feedOutRuleRow!) + '"]');
+            const nextForm = nextRow?.querySelector<HTMLElement>("[data-feed-out-rule-rechoose-form]");
+            const nextOpen = nextRow?.querySelector<HTMLElement>("[data-feed-out-rule-rechoose]");
+            if (nextRow && nextForm) { nextForm.replaceWith(previousForm); if (nextOpen) nextOpen.hidden = true; nextRow.dataset.attention = previousRow.dataset.attention; }
+          }
+          for (const field of previous.querySelectorAll<FeedField>("input,select,textarea")) {
+            if (field.closest("[data-feed-out-rule-rechoose-form]")) continue;
+            const key = [...field.attributes].find(attr => attr.name.startsWith("data-"));
+            const dirty = field instanceof HTMLSelectElement ? [...field.options].some(option => option.selected !== option.defaultSelected) : field instanceof HTMLInputElement && field.type === "checkbox" ? field.checked !== field.defaultChecked : field.value !== field.defaultValue;
+            const control = key && replacement.querySelector<FeedField>("[" + key.name + '="' + CSS.escape(key.value) + '"]');
+            if (dirty && control) { control.value = field.value; if (control instanceof HTMLInputElement && field instanceof HTMLInputElement) control.checked = field.checked; }
+            if (control && field === focus) nextFocus = control;
+          }
+          for (const details of replacement.querySelectorAll<HTMLDetailsElement>("[data-feed-task-details]")) {
+            const old = previous.querySelector<HTMLDetailsElement>(`[data-feed-task-details="${details.dataset.feedTaskDetails}"]`);
+            if (old) details.open = old.open;
+          }
+          const tab = previous.querySelector<HTMLElement>('[data-source-detail-tab][aria-selected="true"]')?.dataset.sourceDetailTab;
+          if (tab) {
+            for (const button of replacement.querySelectorAll<HTMLElement>("[data-source-detail-tab]")) {
+              const active = button.dataset.sourceDetailTab === tab;
+              button.classList.toggle("is-active", active);
+              button.setAttribute("aria-selected", String(active));
+            }
+            for (const panel of replacement.querySelectorAll<HTMLElement>("[data-source-detail-panel]")) panel.hidden = panel.dataset.sourceDetailPanel !== tab;
+          }
         }
-        for (const details of replacement.querySelectorAll<HTMLDetailsElement>("[data-feed-task-details]")) {
-          const old = previous.querySelector<HTMLDetailsElement>(`[data-feed-task-details="${details.dataset.feedTaskDetails}"]`);
-          if (old) details.open = old.open;
+        // Keep the disclosure, its Add control, and the inline form while rows/configuration refresh beneath them.
+        const menu = page.q("[data-feed-source-menu]"), nextMenu = page.q("[data-feed-source-menu]", next);
+        if (menu && nextMenu) {
+          const rail = page.q("[data-feed-source-rail]", menu), nextRail = page.q("[data-feed-source-rail]", nextMenu);
+          if (rail && nextRail) {
+            const nav = rail.querySelector("nav"), nextNav = nextRail.querySelector("nav");
+            if (nav && nextNav) nav.replaceChildren(...nextNav.childNodes);
+            const count = rail.querySelector('[data-feed-task="all"] em'), nextCount = nextRail.querySelector('[data-feed-task="all"] em');
+            if (count && nextCount) count.textContent = nextCount.textContent;
+            const label = rail.querySelector<HTMLElement>(".feed-rail-label"), nextLabel = nextRail.querySelector<HTMLElement>(".feed-rail-label");
+            if (label && nextLabel) label.hidden = nextLabel.hidden;
+          }
+          nextMenu.replaceWith(menu);
         }
-      }
-      // Keep the disclosure, its Add control, and the inline form while rows/configuration refresh beneath them.
-      const menu = page.q("[data-feed-source-menu]"), nextMenu = page.q("[data-feed-source-menu]", next);
-      if (menu && nextMenu) {
-        const rail = page.q("[data-feed-source-rail]", menu), nextRail = page.q("[data-feed-source-rail]", nextMenu);
-        if (rail && nextRail) {
-          const nav = rail.querySelector("nav"), nextNav = nextRail.querySelector("nav");
-          if (nav && nextNav) nav.replaceChildren(...nextNav.childNodes);
-          const count = rail.querySelector('[data-feed-task="all"] em'), nextCount = nextRail.querySelector('[data-feed-task="all"] em');
-          if (count && nextCount) count.textContent = nextCount.textContent;
+        const dialog = page.q("[data-feed-sources-dialog]"), nextDialog = page.q("[data-feed-sources-dialog]", next);
+        if (dialog && nextDialog) { const draft = page.q<HTMLFormElement>("[data-feed-add-form]", dialog), nextDraft = page.q<HTMLFormElement>("[data-feed-add-form]", nextDialog); if (draft && nextDraft) nextDraft.replaceWith(draft); for (const account of page.all<HTMLFormElement>("[data-feed-add-account]", dialog)) { const replacement = page.q<HTMLFormElement>('[data-feed-add-account="' + CSS.escape(account.dataset.feedAddAccount!) + '"]', nextDialog); if (replacement) replacement.replaceWith(account); } dialog.replaceChildren(...nextDialog.childNodes); nextDialog.replaceWith(dialog); }
+        const scroll = stage.scroll(); root.replaceChildren(...next.childNodes); drawn = html;
+        for (const saved of controls) {
+          const control = page.q<FeedField>("[" + saved.attr + "]");
+          if (control) { control.value = saved.value; if (saved.field === focus) nextFocus = control; }
         }
-        nextMenu.replaceWith(menu);
-      }
-      const dialog = page.q("[data-feed-sources-dialog]"), nextDialog = page.q("[data-feed-sources-dialog]", next);
-      if (dialog && nextDialog) { const draft = page.q<HTMLFormElement>("[data-feed-add-form]", dialog), nextDraft = page.q<HTMLFormElement>("[data-feed-add-form]", nextDialog); if (draft && nextDraft) nextDraft.replaceWith(draft); for (const account of page.all<HTMLFormElement>("[data-feed-add-account]", dialog)) { const replacement = page.q<HTMLFormElement>('[data-feed-add-account="' + CSS.escape(account.dataset.feedAddAccount!) + '"]', nextDialog); if (replacement) replacement.replaceWith(account); } dialog.replaceChildren(...nextDialog.childNodes); nextDialog.replaceWith(dialog); }
-      const scroll = stage.scroll(); root.replaceChildren(...next.childNodes); drawn = html;
-      for (const saved of controls) {
-        const control = page.q<FeedField>("[" + saved.attr + "]");
-        if (control) { control.value = saved.value; if (saved.field === focus) nextFocus = control; }
-      }
-      const filterPanel = page.q("[data-feed-filter-panel]"); if (filterPanel) filterPanel.hidden = !filterOpen;
-      page.q("[data-feed-filter-trigger]")?.setAttribute("aria-expanded", String(filterOpen));
-      page.select(page.selection, "restore", page.panel); stage.restoreScroll(scroll); rules.hydrate();
-      if (!nextFocus?.isConnected) nextFocus = replacementFocus;
-      if (nextFocus?.isConnected) {
-        nextFocus.focus({ preventScroll: true });
-        if ((nextFocus instanceof HTMLInputElement || nextFocus instanceof HTMLTextAreaElement)
-          && (focus instanceof HTMLInputElement || focus instanceof HTMLTextAreaElement) && focus.selectionStart !== null && focus.selectionEnd !== null)
-          nextFocus.setSelectionRange(focus.selectionStart, focus.selectionEnd, focus.selectionDirection ?? undefined);
-      }
+        const filterPanel = page.q("[data-feed-filter-panel]"); if (filterPanel) filterPanel.hidden = !filterOpen;
+        page.q("[data-feed-filter-trigger]")?.setAttribute("aria-expanded", String(filterOpen));
+        page.select(page.selection, "restore", page.panel);
+        check();
+        if (more) stage.keepDepth();
+        const detail = stage.restoreScroll(scroll, refreshDetail, signal);
+        if (refreshRules) rules.hydrate(true);
+        if (!nextFocus?.isConnected) nextFocus = replacementFocus;
+        if (nextFocus?.isConnected) {
+          nextFocus.focus({ preventScroll: true });
+          if ((nextFocus instanceof HTMLInputElement || nextFocus instanceof HTMLTextAreaElement)
+            && (focus instanceof HTMLInputElement || focus instanceof HTMLTextAreaElement) && focus.selectionStart !== null && focus.selectionEnd !== null)
+            nextFocus.setSelectionRange(focus.selectionStart, focus.selectionEnd, focus.selectionDirection ?? undefined);
+        }
+        drawingSignal = undefined;
+        await detail;
+      } finally { drawingSignal = undefined; }
     };
-    activeRefresh = refresh();
-    return activeRefresh;
+    // A notice arriving while loading another page applies to the resulting depth.
+    const pendingRead = activeRefresh.then(refresh);
+    activeRefresh = pendingRead.catch(() => {});
+    return pendingRead;
   };
   page.select = (id, intent = "restore", panel) => {
     if (host.mount?.surface === "workbench" && !page.all("[data-feed-task]").some(node => node.dataset.feedTask === id)) id = "all";
@@ -164,11 +197,15 @@ export function feedClient(host: FeedHost): void {
     if (changed) { page.change(); stage.resetPage(); stage.clearFocus(); }
     page.selection = id; if (panel) page.panel = panel; else if (intent !== "restore") page.panel = "messages";
     sources.select(id, intent); stage.filter();
-    if (changed) void page.refresh("notice").catch(page.error);
+    if (changed) void page.refresh().catch(page.error);
     // Opening a view without naming a panel shows its messages, also when it was already selected with a panel open.
     if (panel || intent !== "restore" || page.panel !== "messages") sources.show(page.panel); rules.hydrate();
   };
-  host.onRefresh?.(() => page.refresh("notice").catch(page.error));
+  const unsubscribe = host.onRefresh?.(event => {
+    if (event.signal.aborted) return;
+    return page.refresh(event).catch(error => { if (!event.signal.aborted) page.error(error); });
+  });
+  if (unsubscribe) scope.own(unsubscribe);
   page.listen("molis-work:select-item" as keyof HTMLElementEventMap, event => {
     const detail = (event as CustomEvent<{ itemId?: string | null; view?: string; panel?: string; intent?: string }>).detail;
     if (!detail) return;
@@ -181,9 +218,10 @@ export function feedClient(host: FeedHost): void {
     const target = event.target instanceof Element ? event.target : null; if (!target) return;
     void (async () => { if (await rules.click(target)) return; if (await sources.click(target, event)) { if (target.closest('button[data-feed-view="rules"]')) rules.hydrate(true); return; } await stage.click(target, event); })().catch(error => page.error(error));
   });
-  scope.whenVisible(() => { page.change(); page.all("[data-feed-rule-composer][aria-busy]").forEach(composer => { composer.inert = false; composer.removeAttribute("aria-busy"); }); scope.frame(() => { if (scope.visible) void page.refresh().catch(error => page.error(error)); }); return () => page.change(); });
+  scope.whenVisible(() => { page.all("[data-feed-rule-composer][aria-busy]").forEach(composer => { composer.inert = false; composer.removeAttribute("aria-busy"); }); return () => page.change(); });
   scope.own(() => page.change());
   page.select("all");
+  if (stage.hasPreferences() && scope.visible) void page.refresh().catch(page.error);
   const requested = new URLSearchParams(host.search).get("feedRule");
   if (requested && host.mount?.surface === "workbench") {
     const row = page.q('[data-feed-out-rule-row="' + CSS.escape(requested) + '"]'), id = row?.closest<HTMLElement>("[data-feed-out-rules]")?.dataset.feedOutRules;

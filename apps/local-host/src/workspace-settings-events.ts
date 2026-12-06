@@ -7,7 +7,7 @@ import { bindCall } from "@molis-ai/molis-work-kernel";
 import { runningProjectPluginPlatforms, type ProjectPluginPorts } from "./project-plugins.js";
 
 /**
- * The project's folders changed (BL-521): one was added or removed as an input, made the output, repaired or named for another device's. It goes
+ * The project's folders changed (BL-521): one was added or removed, switched read-only or read-write, made the default, repaired or named for another device's. It goes
  * out as `host.workspace.changed@1` with `cause: "workspace-settings"` to the installations of this project that subscribe and hold
  * `workspace:read`, the way an Agent's approved write does (`review-settlement-events.ts`), so a plugin holding the old folder's
  * files reads again. It uses the project platform's own `hostEvents` and only while that platform runs: the event is not stored and
@@ -44,8 +44,8 @@ export function announceProjectOpened(platform: PluginPlatform, ports: Pick<Proj
     // `system` (113 W1-e). It only reads; the announcement carries no one's authority.
     const caller = bindCall({ actor_id: "local-host", project_id: ports.projectId, audience: "user", permissions: [], principal: { kind: "system" } });
     const directories = await ports.actions.client.invoke(caller, projectDirectoryActions.get, {}) as ProjectDirectories;
-    const output = directories.directories.find(item => item.roles.includes("output"));
-    platform.hostEvents.broadcast({ event_type_id: HOST_WORKSPACE_CHANGED_EVENT, type_version: 1, payload: { workspace_id: output?.workspace_id ?? "", cause: "project-opened" } });
+    const chosen = directories.directories.find(item => item.default);
+    platform.hostEvents.broadcast({ event_type_id: HOST_WORKSPACE_CHANGED_EVENT, type_version: 1, payload: { workspace_id: chosen?.workspace_id ?? "", cause: "project-opened" } });
     await platform.hostEvents.drain();
   }).catch(error => {
     if (opened.get(platform) === announcing) opened.delete(platform);

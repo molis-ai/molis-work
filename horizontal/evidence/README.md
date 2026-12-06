@@ -11,6 +11,6 @@ Home 里共用的证据正文池（按 SHA-256 内容寻址）记着谁在引用
 - 不变量：
   - 只有带 `evidence:collect` 的调用能回收（S-98）；不论谁触发，回收只删账本里任何分区、任何安装都不再持有的候选正文，别处还持有的一律留下。释放持有与回收在同一个写事务里完成。
   - 插件经宿主的 `services.evidence`（`apps/local-host/src/plugin-evidence-service.ts`）用它：只给分区实例，只在本插件自己正在执行、声明了 `evidence:collect` 的动作里能收回或释放。第 109 批 Feed 的持有迁进来（原 Home 库 `feed-content` 退役，不迁行，由启动对账重新登记），此后 Feed 不再自己回收。
-  - 只收本存储的正文引用（`molis-work-evidence/sha256/<hash>`），一次至多 5000 条；格式不对、超量或持有键不合规以 `actions.input_invalid` 拒绝，什么都不改。
+  - 只收本存储的正文引用（`molis-work-evidence/sha256/<hash>`），一次多少条由调用方定（第 113 批决定 70，平台不设条数上限）；格式不对或持有键不合规以 `actions.input_invalid` 拒绝，什么都不改。
 - 改动后必跑：`node scripts/run-tests.mjs --jobs 1 tests/partition-platform-services.test.ts`。
 - 相关手册：[统一工作分区 §5](../../specs/unified-partition-plugins/spec.md#5-存储)。

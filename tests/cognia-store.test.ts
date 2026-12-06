@@ -50,6 +50,24 @@ test("separate store connections serialize identical preview commits without dup
   const p = preview(store, [text("x.md", "# X")]), other = openCogniaStore(home); try { const first = store.commit(p.id), second = other.commit(p.id); assert.deepEqual(first, second); assert.equal(other.materials().length, 1); assert.equal(other.materials()[0]!.revision, 1); } finally { other.close(); }
 }));
 
+test("BP cognia imported material editable: an edited import is marked edited here, and importing its source again keeps that version and says so", fixture((store) => {
+  const first = store.commit(preview(store, [text("a.md", "# A\n来源正文"), text("b.md", "# B\n另一篇")]).id), id = first.material_ids[0]!;
+  const edited = store.updateMaterial(id, { title: "本人标题", body: "本人改过的正文" });
+  assert.equal(edited.revision, 2); assert.equal(edited.edited, true); assert.equal(edited.source_id, first.source_id);
+  const again = preview(store, [text("a.md", "# A\n来源又改了"), text("b.md", "# B\n另一篇也改了")]);
+  assert.deepEqual(again.entries.map(entry => [entry.path, entry.status]), [["a.md", "kept"], ["b.md", "update"]]);
+  const receipt = store.commit(again.id);
+  assert.equal(receipt.kept, 1); assert.equal(receipt.updated, 1); assert.ok(receipt.material_ids.includes(id));
+  assert.equal(receipt.entries.find(entry => entry.path === "a.md")?.status, "kept");
+  assert.equal(store.read(id).body, "本人改过的正文", "the person's version is kept"); assert.equal(store.read(id).revision, 2);
+  // Edited after the preview: the commit keeps it too, instead of refusing the batch.
+  const late = preview(store, [text("b.md", "# B\n第三版")]), other = store.materials().find(m => m.path === "b.md")!;
+  store.updateMaterial(other.id, { title: "B", body: "本人后来改的" });
+  assert.equal(store.commit(late.id).kept, 1); assert.equal(store.read(other.id).body, "本人后来改的");
+  // A manual material is the person's own: editing it marks nothing.
+  const manual = store.createMaterial({ title: "手写", body: "正文" });
+  assert.equal(store.updateMaterial(manual.id, { title: "手写", body: "改过" }).edited, undefined);
+}));
 test("资料与来源移出当前列表后固定版本仍可读，领域与草稿可管理", fixture((store) => {
   const domain = store.createDomain("旧领域");
   assert.equal(store.renameDomain(domain.id, "新领域").name, "新领域");
@@ -234,7 +252,7 @@ test("F-plugins-rest-07: batch_bytes check does not poison subsequent small file
   const scanned = await scanCogniaDirectory({
     async read(request) {
       if (request.kind === "directory") {
-        return { outcome: "directory", entries: Array.from({ length: 5 }, (_, i) => ({ kind: "file" as const, name: `f${i}.pdf`, path: [`f${i}.pdf`], size: 10 })), truncated: false };
+        return { outcome: "directory", items: Array.from({ length: 5 }, (_, i) => ({ kind: "file" as const, name: `f${i}.pdf`, path: [`f${i}.pdf`], size: 10 })), next_cursor: null };
       }
       return { outcome: "bytes", bytes: 8_000_000, data: "AA==" };
     },

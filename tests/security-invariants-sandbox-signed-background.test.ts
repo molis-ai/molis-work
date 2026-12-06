@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { backgroundRig, signedBackgroundPackage, BACKGROUND_PERMISSIONS } from './fixtures/signed-background.js';
-import { mac } from './fixtures/signed-package-host.js';
+import { mac } from './fixtures/installed-package-host.js';
 
 // RAC-2871..RAC-2877 (S-67): a signed code package installed into a project keeps its jobs in its own partition library and runs them with
 // `services.background` from its ExtensionHost worker. A run is accepted only inside the package's concurrent launcher, holds the launcher's

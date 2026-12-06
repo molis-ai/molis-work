@@ -1,27 +1,16 @@
-import { ActionError, bindActionHandler, type ActionCallContext, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction, PRESENTATION_LIMITS,
-  type PresentationDeclaration, type PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
+import { ActionError, type ActionCallContext, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction,
+  type PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
-import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
+import { bindPresentationOverviewHandler, actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import type { InboxActionPorts } from "./actions.js";
-import { briefsOf, inboxOrigin, sameInboxEntry, type InboxContentPorts } from "./content-actions.js";
+import { briefsOf, sameInboxEntry, type InboxContentPorts } from "./content-actions.js";
+import { inboxOrigin } from "./projection.js";
+import { inboxPresentation } from "./ui.js";
 
 const values = definePresentationValuesAction("inbox.presentation.values", 1, ["inbox_entry"], "Inbox 事项显示字段", ["inbox:read"]);
-const overview = definePresentationOverviewAction("inbox.presentation.overview", 1, "Inbox 首页概况", ["inbox:read"]);
+const overview = definePresentationOverviewAction(inboxPresentation.overview.capability_id, inboxPresentation.overview.version, "Inbox 首页概况", ["inbox:read"]);
 export const inboxPresentationActions = [values, overview];
-
-export const inboxPresentation = {
-  objects: [{
-    kind: "inbox_entry",
-    fields: [{ key: "title", role: "title" }, { key: "status", role: "status" }, { key: "updated_at", role: "updated_at" },
-      { key: "origin", role: "origin" }, { key: "summary", role: "summary" }, { key: "judgment", role: "judgment" }],
-    status: { field: "status", map: { open: { ring: "waiting" }, in_progress: { ring: "running" } } },
-    forms: { chip: { fields: ["title"] }, row: { fields: ["title", "status", "updated_at", "origin"] },
-      card: { fields: ["title", "status", "updated_at", "origin", "summary", "judgment"] }, peek: { fields: ["title", "status", "updated_at", "origin", "summary", "judgment"] } },
-    text: { lines: ["title", "status", "updated_at", "origin", "summary", "judgment"] },
-  }],
-  overview: { capability_id: overview.capability_id, version: overview.version },
-} as const satisfies PresentationDeclaration;
 
 type ContentEntry = ReturnType<InboxContentPorts["entry"]>;
 const isOpen = (entry: ContentEntry) => entry.status === "open" || entry.status === "in_progress";
@@ -88,9 +77,9 @@ export function createInboxPresentationHandlers(ports: InboxContentPorts, recomm
           ...(judgment ? { judgment: { label: { key: "inbox.presentation.judgment" } } } : {}) } };
       }) };
     }),
-    bindActionHandler(overview, async (_input, caller) => {
+    bindPresentationOverviewHandler(overview, 50, async (_input, caller) => {
       const entries = ports.entries().filter(isOpen).sort((a, b) => b.updated_at.localeCompare(a.updated_at) || a.entry_id.localeCompare(b.entry_id));
-      const readable = (await visibleEntries(ports, caller, entries)).slice(0, PRESENTATION_LIMITS.overview_subjects);
+      const readable = (await visibleEntries(ports, caller, entries)).slice(0, 5);
       return { summary: { key: readable.length ? "inbox.presentation.summary" : "inbox.presentation.empty" },
         subjects: readable.map(({ entry }) => ({ kind: "inbox_entry", id: attentionEntryKey(entry) })), start: [] };
     }),

@@ -7,7 +7,7 @@
 ## 分区存储
 
 - **全员统一独立分区库（决定 70，零并表特例）**：所有有状态插件（官方内置、创作台与外部安装完全一致，绝不把内置插件表并回主库 `molis-work.db`）一律在 `databases.partition` 声明自己的独立 SQLite 分区库 (`version`, `schema`, `read_permission`, `write_permission`; no library name and no `databases.home`): the file is named for the plugin's UUID alone, `libraries/<plugin_uuid>.db`, so two plugins can never share one, 开启 **`WAL + synchronous=NORMAL` + 懒打开（首次读写才 open）+ 闲置自动关闭连接**，兼顾 5–20 倍写性能与空闲插件零文件句柄、零内存占用；彻底取消 `databases.project` 与双宿主分裂。平台在 `<分区根>/libraries/` 下给每个启用你的分区开一份，分区根只由平台求（个人空间是 `<Home>/personal-space/`，项目是 `<Home>/projects/<id>/`）。代码包（创作台与外部插件）同一写法，经 `services.database` 读写。
-- **本机目录采用两层轻模型（`D-10` ＋ 行为即授权）**：用户经 OS 选择器授权的本机目录默认长期可读，项目内每个关联目录各自独立开关「只读 / 可读写」（拨动开关本身即长期授权，取消唯一输出目录与 4 槽硬限，不因目录重克隆/inode 变化静默撤权）；插件经 `projects.directories.get@1` 读取当前项目目录。
+- **Local folders follow the two-layer model (`D-10`, acting is granting)**: a folder the person granted through the OS picker stays readable; each folder linked to a project has one switch, read-only (只读) or read-write (可读写), stored in the unified permission service as `dir:write:<workspace_id>`. Flipping it is itself the lasting grant, and it is not silently revoked when the folder is re-cloned or its inode changes. There is no single output folder and no slot limit; the same folder may be linked to several projects. Each project has exactly one default working directory (默认工作目录), always read-write, where work that names no folder goes. Writing or running in a read-only folder is refused with `projects.directory_read_only`. Plugins read the current project's folders with `projects.directories.get@1`.
 - **你拿不到别的分区**：插件实例按（插件, 分区）起，只看得到自己分区的库 `libraries/<plugin_uuid>.db` 和 `plugin-files/<plugin_uuid>/`；路径写 `..`、链接或别的分区一律被拒（`S-partition-isolation`）。不要在输入里收 `partition_id` 或 `project_id` 来决定读哪份——分区由调用上下文给。
 - **删项目与确认框**：删项目时平台把这个分区的整份库删掉，插件不跑自己的代码；确认框里这一行写在 `databases.partition.deletion`（`label` 写无参词键或一行文字，`order` 定先后），不写就是「{插件名} 在这个项目里的数据」。
 - **固定成果版本**：要把对象的某一版存进成果库（`artifacts.produces`），在 `databases.partition.pinned_rows` 写记版本的那张表（`table`、`id_column`、`version_column`、`artifact_id_column`、`artifact_version_column`、`write_columns`，可选 `pending_column`）。平台把这一行和成果库的那一版放进**同一个事务**提交，你不自己附库、不写跨库语句；附进来的只会是本分区的主库。
@@ -16,7 +16,7 @@
   - `defineObjectPutAction`：把带来的记录放进本分区。带 `target_id`（移动）就用原 id；这个 id 在本分区已有对象时，只认完全相同的一份（`sameCarriedRecord`，同一次移动的重试），不同就报冲突、绝不覆盖。不带（复制）就建新对象，同一个 `request_id` 总是同一份。
   - `defineObjectRemoveAction`：移动后去掉原来那份，只在仍是读出时的修订号时去；改过了就报冲突，平台把放进去的那份撤回。
   - 不要在动作输入里收目标项目，也不要自己去打开别的分区的库。这三个动作只给本人用（`audiences: ["user"]`）。
-- **库结构无版本链、升级视作新插件**：`schema` 写完整的当前结构，平台以幂等 `CREATE TABLE IF NOT EXISTS` 建表；彻底取消插件库版本号、`upgrades` 升级链与休眠期回滚引擎（旧开发 Home 直接清空重建，不写迁移也不问是否保留旧 Home）。插件升级即发布新 UUID 插件并获得全新独立分区库，确有迁移需求时由新插件声明前代插件 UUID 并调用平台轻量可选迁移工具（旧库原样保留作备份）。
+- **One baseline, no upgrade steps; upgrading means a new plugin**: `schema` holds the complete current structure, and the platform creates it idempotently (`CREATE TABLE IF NOT EXISTS`, C-12). There are no `upgrades` steps and no plugin library upgrade or rollback engine; `version` is only the library's baseline number, checked when the library opens (a mismatch stops only this plugin). During development an old dev Home is wiped and rebuilt, with no migration and no question about keeping it. To change the structure of a published plugin, publish a new plugin with a new UUID and a new partition library; a same-UUID replacement whose `databases` declaration differs is refused (`plugin.upgrade_validation_failed`). A way for the new plugin to take over the old library's data comes later.
 - **随本人走的设置不放分区库**：本人在任何分区都一样的偏好（默认服务、上次用的文件夹）声明在 `person_settings.keys`：每个键写 `key` 和 `kind`（`preference`、`secret_ref`、`connection_ref`、`local_path`）。只有 `preference` 能写 `portable: true`，跟着本人同步到他的其他设备；密钥引用、连接引用、本机路径标 `portable` 会被拒（`S-person-settings-private`）。这些设置只给本机本人和你自己的后台读写，项目 Agent、助理和别的插件都读不到。
 
 ```json
@@ -39,7 +39,7 @@
 
 1. 在 Manifest 写 `overview_projection: { kinds: [...] }`，种类只能是 `task`（待办）、`event`（日程）、`notification`（通知）、`brief`（简报）、`background_task`（还在跑的后台工作）、`scheduled_run`（定时运行）；可选 `title_text` 给总览里的显示名。不写列名映射、不写 SQL。所有有状态插件统一在自己的独立分区库建 `molis_overview_rows` 表，无需区分主库插件与分区库插件。
 2. 从 `@molis-ai/molis-work-contracts/platform/plugin` 导入 `OVERVIEW_TABLE_SQL`（表名 `molis_overview_rows`）原样放进 `databases.partition.schema`，少了装不上。
-3. 写业务数据的**同一个事务**里用 SDK 的 `overviewRows(tx)` 顺手更新：`upsert(kind, row)`、`remove(kind, rowId)`、`removePrefix(kind, prefix)`。开发期自觉保持总览摘要精简（标题长度、带时区的时刻、待办状态 `open`／`done`／`cancelled`、优先级 0–3、合法 IANA 时区、通知级别 `info`／`warning`／`urgent`），由插件决定每个种类要保留哪些行。宿主按安装和种类分页读取完整投影。
+3. 写业务数据的**同一个事务**里用 SDK 的 `overviewRows(tx)` 顺手更新：`upsert(kind, row)`、`remove(kind, rowId)`、`removePrefix(kind, prefix)`。开发期自觉保持总览摘要精简（标题长度、带时区的时刻、待办状态 `open`／`done`／`cancelled`、优先级 0–3、合法 IANA 时区、通知级别 `info`／`warning`／`urgent`），由插件决定每个种类要保留哪些行，要发布的行连同提醒时间都写全。宿主按安装和种类分页读取完整投影。
 
 ```ts
 import { overviewRows } from "@molis-ai/molis-work-plugin-sdk";
@@ -49,7 +49,7 @@ await services.database.transaction(caller.beforeEffect, tx => {
 });
 ```
 
-- **重复日程**：由你展开未来一段时间（`overviewEventWindowEnd(now)`，90 天），到期前滚动续展；row_id 用「系列/日期」这类前缀，换系列时 `removePrefix` 一次删掉。
+- For recurring events, declare a positive integer `overview_projection.event_window_days` when the plugin uses a forward horizon. `overviewEventWindowEnd(now, projection)` gives its exclusive end, or `null` when omitted. Use stable occurrence IDs and roll the series in its own time zone.
 - 需要在插件后台使用本人设置时，在 `start` 中先读一次，再登记 `context.services.personSettings.onChange(refresh)`。本机编辑或其他设备的设置同步到达后，由活跃实例重读。回调只收到变更信号，读取仍由安装的本人设置服务核权。
 - **平台怎么读**：只读连接（`SQLITE_OPEN_READONLY`），不运行你的代码、不起你的实例；每行的分区和安装由平台从读的位置盖章，你写不了也冒充不了。同步写入或恢复将该库标成待读，有提醒的写入及时校准到期登记。总览前台至多开一个源库，多库待刷新时，宿主后台逐库读。页面收到 `updating: true` 时展示已返回的摘要和更新提示，并重新查询直到刷新完成。收到 `incomplete: true` 时提示部分来源暂时读不到。只有仍在刷新的来源才需要自动再读。插件在分区停用、卸载或分区删除时，平台立刻删掉对应行。
 - **谁能看**：本机本人看他现在能读的分区；个人助理只看本人授给它的分区和摘要字段；项目 Agent、MCP、工作流和别的插件看不到。总览只放摘要，不放正文；`row_id` 会随行交给能看总览的读者，只写对象的标识，不要拼进标题或正文。
@@ -123,15 +123,22 @@ Todo 的 [投影写入](../../plugins/native/todo/src/overview.ts) 与 Jelly 的
 context.services.due?.register({ entry_key: job.id, due_at: job.deadline });
 ```
 
+Read the installation’s own entries with `services.due.list({ cursor, page_size })`. Continue while `next_cursor` is present.
+
 到期回调用第二个参数的 `beforeEffect()` 复查权限，再把结果写进本分区业务库。通过 `{ reminder: { title, open } }` 返回用户原文和打开目标。工作中断时在提醒上加 `interrupted: true`，助理会按查看时的界面语言说明原因。宿主等待通知接收成功才确认交付。重复交付同一键与时间时读取已完成的业务结果。
 
-受保护的工作台页面用宿主已验证的本人会话读取任务。下例可放在工作台的个人空间组件内：
+受保护的工作台页面用宿主已验证的本人会话读取任务。个人空间首页的「所有项目的待办」就这样读：列出各可读空间里所有插件写的 `task` 行，按插件分组（总规范 §5.9 第 132 条），一行用插件 UUID 打开到它主人的页面（`?openPlugin=<plugin_uuid>&openItem=<row_id>`，页面按目录投影里的 `uuid` 找到这个插件）。写了 `task` 行就会出现，平台不只认某一个插件。下例可放在工作台的个人空间组件内：
 
 ```ts
 import type { OverviewReadResult } from "@molis-ai/molis-work-contracts/platform/plugin";
-const { rows } = await globalThis.molisWorkRequest<OverviewReadResult>("/api/runtime/overview/read", {
-  method: "POST", body: { kinds: ["task"], limit: 100 },
-});
+let cursor: string | null = null;
+do {
+  const page: OverviewReadResult = await globalThis.molisWorkRequest("/api/runtime/overview/read", {
+    method: "POST", body: { kinds: ["task"], cursor, page_size: 100 },
+  });
+  renderTasks(page.items);
+  cursor = page.next_cursor;
+} while (cursor !== null);
 ```
 
 路由检查本人页面身份，经 `overview.read@1` 取出可读分区和当前字段。**按决定 70（跨空间极简与个人空间特例）**：普通项目空间默认互相隔离不跨空间；**个人空间（`personal`）是唯一特殊空间**（默认仍不跨空间），用户在**个人空间的「空间配置」**下打开跨空间开关并勾选允许使用的空间（统一落入 `UnifiedPermissionService` 持久生效，关闭/取消勾选即时撤权守 `C-09`，取代原助理设置页逐项目 × 逐字段 `overview_grants` 矩阵），个人空间及个人助理仅按已勾选的允许空间读取摘要与正文（勾选即长期有效、不再按次询问；被勾选空间内也可使用个人空间的技能、角色、记忆与已连服务）。插件提供本分区投影，其 SDK 调用不能越权代读未授权空间。见[工作台路由](../../apps/local-host/src/runtime-overview-http.ts)、[总览动作](../../apps/local-host/src/overview-actions.ts)和[页面使用位置](../../apps/workbench/src/browser/personal-tasks.ts)。全部有状态插件（无内置 vs 外部双轨）走同一套零唤醒只读同步发现（`110-2`）与跨库原子推送（`111-1`）路径，插件服务装配见[插件宿主服务](../../apps/local-host/src/plugin-host-services.ts)。

@@ -1,7 +1,7 @@
 import { SYSTEM_TABS_FACTORY, SCROLL_MEMORY_FACTORY } from "./system-tabs.js";
 import { SIDE_PANE_FACTORY } from "../../side-panel.js";
 import { recordRows, searchRows } from "../../search-rows.js";
-import { pluginManifestIds, pluginNoReopenRecords, pluginSurfaceAliases } from "../../plugin-catalog.js";
+import { pluginNoReopenRecords, pluginSurfaceAliases } from "../../plugin-catalog.js";
 import { readClientPluginDirectory, readClientPluginTitles } from "../../plugin-directory.js";
 import { createTabWorkspaceOps, isLoosePluginTab, settlePluginTabs, withLayout, withPluginGroups, withSidePane } from "../../tab-workspace-ops.js";
 import { PLUGIN_TAB_GROUPS_FACTORY } from "./plugin-tab-groups.js";
@@ -32,7 +32,7 @@ export const TAB_WORKSPACE_FACTORY_SCRIPT = `(host) => {
   const pool = document.querySelector("[data-surface-pool]");
   if (!root || !panesEl || !pool) return { pluginTitle: (plugin) => plugin, homeNavigationFrom: () => () => false, apply() {}, openPlugin() {}, openPluginRecord() {}, openItem() {}, openBeside() {}, setExclusive() {}, restore() {}, isExclusive() { return false; },
     leavePlugin() { return false; }, closeCover() { return false; }, openCover() {}, registerCover() {}, noteCover() {}, coverPlace() { return ""; }, goHistory() { return false; }, shownPlugin() { return null; }, exclusive() { return null; } };
-  const PLUGIN_MANIFEST_IDS = ${JSON.stringify(pluginManifestIds())}, RECORD_ROWS = ${JSON.stringify(recordRows())}, SURFACE_ALIASES = ${JSON.stringify(pluginSurfaceAliases())}, NO_REOPEN_RECORDS = ${JSON.stringify(pluginNoReopenRecords())};
+  const RECORD_ROWS = ${JSON.stringify(recordRows())}, SURFACE_ALIASES = ${JSON.stringify(pluginSurfaceAliases())}, NO_REOPEN_RECORDS = ${JSON.stringify(pluginNoReopenRecords())};
   // The Host's plugin directory on the page: each plugin's group colour (the hue its Manifest declares), what ＋ lists (口径 8) and
   // where opening it lands in the side panel. A plugin added or taken out in place brings the next page, and its directory, with it.
   const readDirectory = ${readClientPluginDirectory.toString()};
@@ -215,6 +215,8 @@ ${TAB_WORKSPACE_DRAG_PART}
     if (state.exclusive) coverPlace = historyCoverPlace(state.exclusive);
     const dropParams = (...names) => { const url = new URL(location.href); names.forEach(name => url.searchParams.delete(name)); history.replaceState(history.state, "", url); };
     let requestedPlugin = paneParams.get("openPlugin"), requestedItem = paneParams.get("openItem");
+    // A link made where this project's keys are not known (a row read across projects) names the plugin by its UUID.
+    if (requestedPlugin) requestedPlugin = directory.find((entry) => entry.uuid === requestedPlugin)?.id ?? requestedPlugin;
     // The shell's own materials surface is not a plugin: ?openPlugin=materials&openItem=<workspace:path> opens the main-area
     // reader as the side panel's 「在主区打开」 does (BL-materials-object-link), with the same object id.
     if (requestedPlugin === "materials" && requestedItem) {
@@ -556,6 +558,24 @@ ${TAB_WORKSPACE_DRAG_PART}
     if (!delta || document.querySelector("dialog[open]")) return;
     event.preventDefault();
     stepHistory(delta);
+  });
+  /* ⌘W / Ctrl+W closes the focused pane's current tab, as its × does; ⌘1…⌘8 / Ctrl+1…8 show the strip's Nth tab and ⌘9 / Ctrl+9
+     its last, as in a browser (user 12-06, BLIND-23). Not under a cover, in the right side, in a terminal, or while a dialog such
+     as the ⌘K palette (which picks its Nth result with these) is open. A key left unused goes on to the browser or the app. */
+  document.addEventListener("keydown", (event) => {
+    if (embedded || event.defaultPrevented || event.repeat || event.isComposing || event.shiftKey || event.altKey) return;
+    if (!(MAC ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)) return;
+    const close = event.key.toLowerCase() === "w", n = /^Digit[1-9]$/.test(event.code) ? Number(event.code.slice(5)) : 0;
+    if (!close && !n) return;
+    if (state.exclusive || column === "side" || document.querySelector("dialog[open]") || event.target?.closest?.(".xterm")) return;
+    const strip = titlebarStrip && !titlebarStrip.hidden ? titlebarStrip : panesEl.querySelector('[data-tab-pane="' + state.focusedPaneId + '"] [data-tab-strip]');
+    const paneId = strip && strip === titlebarStrip ? titlebarStrip.dataset.chromePane : state.focusedPaneId;
+    const tabs = strip ? [...strip.querySelectorAll("[data-tab-id]")].filter((node) => node.getClientRects().length) : [];
+    const tab = close ? tabs.find((node) => node.hasAttribute("aria-current")) : tabs[n === 9 ? tabs.length - 1 : n - 1];
+    if (!paneId || !tab) return;
+    event.preventDefault();
+    if (close) closeTabBack(paneId, tab.dataset.tabId); else activate(paneId, tab.dataset.tabId);
+    focusActiveTab();
   });
   window.addEventListener("mousedown", (event) => { if (sideButton(event)) event.preventDefault(); });
   window.addEventListener("mouseup", (event) => {

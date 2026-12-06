@@ -18,7 +18,7 @@ import { functionContextActions } from "@molis-ai/molis-work-module-judgment-rul
 import { searchActions, type SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
 import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import { mac, person as sandboxPerson, ref } from "./fixtures/home-sandbox.js";
-import { NOTES_CLIENT, PACKAGE_ACTIONS, PACKAGE_CODE, fixturePublisher, newPublisher, packageMethod, signedPackage, withStage, type PackageFiles } from "./fixtures/code-package.js";
+import { NOTES_CLIENT, PACKAGE_ACTIONS, PACKAGE_CODE, packageAuthor, packageMethod, codeBundle, withStage, type PackageFiles } from "./fixtures/code-package.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
 import { exerciseReview } from "./fixtures/signed-tool-review.js";
@@ -86,7 +86,7 @@ test("PEQ-05: in a project the sample's declarations are the person's to use, an
   assert.deepEqual(bound, { targets: [note] });
   assert.deepEqual(await call("attach.list", { subject: doc }), { targets: [note] });
   assert.deepEqual(await call("attach.bind", { subject: doc, target: note, read: { title: "A document" } }), bound, "a repeated attach adds none");
-  assert.deepEqual(await call("attach.candidates", { subject: doc }), { targets: [{ subject: note, current: true }] });
+  assert.deepEqual(await call("attach.candidates", { subject: doc }), { items: [{ subject: note, current: true }], next_cursor: null });
   const settings = await call<{ values: { key: string; value: unknown; source: string }[] }>("settings.read", { keys: ["greeting"] });
   assert.deepEqual(settings.values.map(({ key, value, source }) => ({ key, value, source })), [{ key: "greeting", value: "Hello", source: "provider_default" }]);
   // The write behind a trusted decision is refused when the person's own call carries no decision.
@@ -105,7 +105,7 @@ test("PEQ-05: in a project the sample's declarations are the person's to use, an
   // P1-4: real MolisWorkServer context_resolve aggregates the sample plugin's resume.summary section.
   const runtimeContext = { runtime_id: "codex", stable_work_context_id: "sample-standing-ctx", host_declares_stable: true };
   await home.host.ensureWebCatalog(home.home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: home.home }, catalog => {
-    catalog.bindRuntimeContext({ context: runtimeContext, project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, user_confirmed: true });
+    catalog.bindRuntimeContext({ context: runtimeContext, project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID });
   });
   await home.grant("runtime:codex", project.project_id, [view("resume.summary")].map((item: ActionView) => ({ capability_id: item.capability_id, version: item.version })));
   const runtimeServer = new MolisWorkServer("runtime", {
@@ -223,7 +223,7 @@ export default {
       'standing.cards.read': (_caller, input) => {
         const state = readState(), item = card(state, input.subject_id);
         return { subject: { kind: 'sandbox_card', id: item.id }, revision: String(state.revision),
-          title: item.title, content: item.body || item.title, truncated: false, open: { surface: PLUGIN, id: item.id } };
+          title: item.title, content: item.body || item.title, truncated: false, next_cursor: null, open: { surface: PLUGIN, id: item.id } };
       },
       ${JSON.stringify(STANDING_RECEIVE_STATION + ".content.receive")}: (_caller, input) => {
         const state = readState();
@@ -248,7 +248,7 @@ export default {
           title: 'Sandbox cards',
           focus: first ? { subject: { kind: 'sandbox_card', id: first.id }, title: first.title, next_hint: '', status_label: 'active', open: { surface: PLUGIN, id: first.id } } : null,
           next: [],
-          progress: { total: state.items.length, done: 0, items: state.items.map(item => ({ id: item.id, title: item.title, status: 'open', next_hint: 'Prepare sandbox card',
+          progress: { next_cursor: null, total: state.items.length, done: 0, items: state.items.map(item => ({ id: item.id, title: item.title, status: 'open', next_hint: 'Prepare sandbox card',
             pending_decision_count: 0, updated_at: '2026-11-20T12:00:00Z' })) },
         };
       },
@@ -266,7 +266,7 @@ export default {
       },
       'standing.attach.candidates': (_caller, input) => {
         const state = readState(), key = input.subject.kind + ':' + input.subject.id;
-        return { targets: state.items.map(item => ({ subject: { kind: 'sandbox_card', id: item.id }, current: item.bindings.includes(key) })) };
+        return { next_cursor: null, items: state.items.map(item => ({ subject: { kind: 'sandbox_card', id: item.id }, current: item.bindings.includes(key) })) };
       },
       'standing.attach.create': (_caller, input) => {
         const state = readState(), key = input.subject.kind + ':' + input.subject.id;
@@ -299,7 +299,7 @@ export default {
 };
 `;
 
-function signedStandingPackage(publisher = newPublisher()): PluginPackageBundle {
+function signedStandingPackage(publisher = packageAuthor()): PluginPackageBundle {
   const kind = { kind: "sandbox_card", title: "Sandbox card", glyph: "bookmark" };
   const common = { scope: "project", audiences: ["user", "agent", "workflow", "mcp"], subject_kinds: [] } as const;
   const recommendation = { status: { enum: ["ok", "needs_review"] }, suggested_behavior_ids: { type: "array", items: { enum: ["revise", "keep"] } } };
@@ -324,7 +324,7 @@ function signedStandingPackage(publisher = newPublisher()): PluginPackageBundle 
   const settings = defineSettingsActions({ scope: "project",
     read: { capability_id: standing("settings.read"), version: 1, title: "Read the greeting", description: "Read the greeting setting.", permissions: ["storage:private"] },
     write: { capability_id: standing("settings.write"), version: 1, title: "Change the greeting", description: "Change the greeting setting.", permissions: ["storage:private"], effect: "local_write" } });
-  return signedPackage(publisher, (files: PackageFiles, manifest: PluginManifest) => {
+  return codeBundle(publisher, (files: PackageFiles, manifest: PluginManifest) => {
     Object.assign(manifest, {
       name: "Signed Sandbox Standing",
       permissions: [
@@ -367,12 +367,12 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
   await home.host.ensureWebCatalog(home.home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: home.home }, catalog =>
     catalog.commit(() => catalog.changeDirectories({
       project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID,
-      change: { kind: "set_output", target: { workspace_path: folder } },
+      change: { kind: "set_default", target: { workspace_path: folder } },
       expected_revision: catalog.projectDirectories(project.project_id).revision,
     })),
   );
 
-  const publisher = fixturePublisher("PSD-03");
+  const publisher = packageAuthor("PSD-03");
   const projectClient = home.host.actionClient(project.reference);
   const installCaller = { ...sandboxPerson(), project_id: project.project_id };
   const preview = await projectClient.invoke(installCaller, ref(pluginInstallActions.preview), { bundle: signedStandingPackage(publisher) }) as { preview_id: string };
@@ -454,8 +454,8 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
   const relation = async (id: string, args: unknown) => { const view = byId(id); return projectClient.invoke(person, { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, args); };
   const subject = { kind: "page", id: "doc-sbx" }, targetCard = { kind: "sandbox_card", id: "card-1" };
   const targetCandidate = async () => {
-    const { targets } = await relation("attach.candidates", { subject }) as { targets: Array<{ subject: { kind: string; id: string }; current: boolean }> };
-    return targets.find(row => row.subject.kind === targetCard.kind && row.subject.id === targetCard.id);
+    const { items } = await relation("attach.candidates", { subject }) as { items: Array<{ subject: { kind: string; id: string }; current: boolean }> };
+    return items.find(row => row.subject.kind === targetCard.kind && row.subject.id === targetCard.id);
   };
   assert.deepEqual(await targetCandidate(), { subject: targetCard, current: false });
   assert.deepEqual(await relation("attach.list", { subject }), { targets: [] });
@@ -501,7 +501,7 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
   // 3. resume_summary: aggregated by real MolisWorkServer context_resolve.
   const runtimeContext = { runtime_id: "codex", stable_work_context_id: "sbx-standing-ctx", host_declares_stable: true };
   await home.host.ensureWebCatalog(home.home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: home.home }, catalog => {
-    catalog.bindRuntimeContext({ context: runtimeContext, project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, user_confirmed: true });
+    catalog.bindRuntimeContext({ context: runtimeContext, project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID });
   });
   const resumeView = byId("resume.summary");
   await home.grant("runtime:codex", project.project_id, [{ capability_id: resumeView.capability_id, version: resumeView.version }]);
@@ -535,8 +535,8 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
 test("44C-3 PSD-03 PSD-04a a signed third-party package installs from the real entry, opens its page and answers its calls", { ...mac, timeout: 120_000 }, async t => {
   const f = await serveHomeRuntime(t), project = await f.project("Third-party standing");
   const prefix = "/projects/" + project.project_id, client = f.host.actionClient(project.reference), caller = { ...sandboxPerson(), project_id: project.project_id };
-  const publisher = fixturePublisher("PSD-04a");
-  const ordinary = signedPackage(publisher, (files, manifest) => { withStage(files, manifest); files[PLUGIN_PACKAGE_FILES.client] = NOTES_CLIENT; });
+  const publisher = packageAuthor("PSD-04a");
+  const ordinary = codeBundle(publisher, (files, manifest) => { withStage(files, manifest); files[PLUGIN_PACKAGE_FILES.client] = NOTES_CLIENT; });
   for (const bundle of [ordinary]) {
     const pluginId = bundle.payload.manifest.plugin_uuid;
     assert.ok(!HOST_PLUGIN_IDS.has(pluginId), `${pluginId} is not a UUID the Host's build ships`);
@@ -564,7 +564,7 @@ function partitionSettingsPackage() {
   const settings = defineSettingsActions({ scope: "project",
     read: { capability_id: "fixture.settings.read", version: 1, title: "Read settings", description: "Read the greeting", permissions: ["storage:private"] },
     write: { capability_id: "fixture.settings.write", version: 1, title: "Save settings", description: "Save the greeting", permissions: ["storage:private"], effect: "local_write" } });
-  return signedPackage(fixturePublisher("partition-settings"), (files, manifest) => {
+  return codeBundle(packageAuthor("partition-settings"), (files, manifest) => {
     files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: pluginId, locale: "en", messages: { "settings.title": title } });
     files["index.mjs"] = PACKAGE_CODE.replace("return { kind: \"app\", views: [], actions: [", `const initial = ${JSON.stringify(example)};
     const get = () => JSON.parse(storage.get("setting") ?? JSON.stringify(initial));

@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
+import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, normalize } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
+import { PERMISSION_WORDS, permissionTarget, permissionWords } from "@molis-ai/molis-work-app-workbench";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
@@ -14,11 +16,10 @@ import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 // security-invariants-plugin-permissions-http.test.ts and security-invariants-plugin-permissions.test.ts.
 
 const viewOf = (name: string, installId: string, permissions: Array<{ permission: string }>) => ({
-  install_id: installId, plugin_id: testPluginUuid(`io.molis.work.${name}`), name, version: "1.0.0", trust: "pinned", publisher_label: "example", publisher_signature: "ed25519:sha256:aa",
-  state: "running", manifest_available: true, jobs: [], consents: [],
+  install_id: installId, plugin_id: testPluginUuid(`io.molis.work.${name}`), name, version: "1.0.0", trust: "pinned", publisher_label: "example", state: "running", manifest_available: true, jobs: [], consents: [],
   // A sandboxed installation's row names the installation an uninstall acts on; the page draws its switch and uninstall steps from it.
   uninstall_target: { install_id: installId, installation_generation: "shown-generation", version: "1.0.0", manifest_digest: "a".repeat(64) },
-  permissions: permissions.map(item => ({ ...item, reason: `${name} 要用它`, meaning: "" })),
+  permissions: permissions.map(item => ({ ...item, reason: `${name} 要用它` })),
 });
 
 interface Seen { url: string; body: unknown }
@@ -113,10 +114,27 @@ test("RAC-959 S-94 the 插件 page, run in a browser, lists every permission a p
   const browser = await openPluginPage(t); if (!browser) return;
   const { page, seen } = browser;
   assert.equal(await page.evaluate<number>("document.querySelectorAll('[data-plugin-trust-settings] input[role=switch]').length"), 0, "no permission has a switch");
+  // Each permission is listed by the platform's own name for it and what it lets a plugin do, in the page's language (zh here), with the site
+  // a network permission names; one the platform has no name for (`owner-files:write`) reads as the plugin's own, its reason as the plugin's
+  // words. What it should read is the workbench's own table and text, so the test never restates the wording. The raw id is never shown.
+  const zh = (JSON.parse(readFileSync(new URL("../apps/workbench/resources/locales/zh.json", import.meta.url), "utf8")) as { messages: Record<string, string> }).messages;
+  const fill = (key: string, values: Record<string, string>) => Object.entries(values).reduce((text, [name, value]) => text.replaceAll(`{${name}}`, value), zh[key]!);
+  const shown = (permission: string, reason: string) => {
+    const words = permissionWords(PERMISSION_WORDS, permission);
+    return [zh[words.name]!, ...(words.meaning ? [fill(words.meaning, { target: permissionTarget(permission), permission })] : []),
+      ...(words.own ? [fill("workbench.permission-words.it-says", { said: reason })] : [])];
+  };
   const project = await page.evaluate<string>("document.querySelector('[data-plugin-trust-list]').innerText");
-  for (const permission of ["storage:private", "model:read", "network:api.example.com"]) assert.ok(project.includes(permission), `the project plugin lists ${permission}`);
+  for (const permission of ["storage:private", "model:read", "network:api.example.com"]) {
+    for (const text of shown(permission, "")) assert.ok(text && project.includes(text), `the project plugin lists ${permission} as 「${text}」`);
+  }
   const home = await page.evaluate<string>("document.querySelector('[data-plugin-trust-home]').innerText");
-  for (const permission of ["surface:browser", "owner-files:write"]) assert.ok(home.includes(permission), `the Home plugin lists ${permission}`);
+  for (const permission of ["surface:browser", "owner-files:write"]) {
+    for (const text of shown(permission, "个人空间的插件 要用它")) assert.ok(text && home.includes(text), `the Home plugin lists ${permission} as 「${text}」`);
+  }
+  for (const permission of ["storage:private", "model:read", "network:", "surface:browser", "owner-files:write"]) {
+    assert.ok(!project.includes(permission) && !home.includes(permission), `the raw id ${permission} is not on the page`);
+  }
   assert.deepEqual(seen, [], "showing the permissions sends nothing");
 });
 

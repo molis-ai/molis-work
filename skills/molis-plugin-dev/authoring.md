@@ -17,11 +17,11 @@ import { definePlugin, definePollingIntegrationPlugin } from "@molis-ai/molis-wo
 - integration → `kind: "integration"` + `bind(binding)`，返回这个来源的 `{ connector_driver, signal_adapter }`（`definePollingIntegrationPlugin` 替你写好）
 - app → `kind: "app"` + 兑现 Manifest 声明的 views/routes/actions（每个声明的动作都要有处理器，否则启动失败）；有订阅再兑现 `onEvent`；有输入口再兑现 `onUpstreamReady` / `onUpstreamUnavailable`
 
-`PluginStartContext`：`requireGrant(permission)`；插件以唯一 UUID 识别身份（决定 70 起收敛取消 `install_id` 签名哈希与 `installation_generation` 随机世代）；`services` 仅在应用 Host 里有：
+`PluginStartContext`：`requireGrant(permission)`；插件以唯一 UUID 识别身份，安装记录用 `installation_generation` 让旧实例的授权在重装后失效；`services` 仅在应用 Host 里有：
 
 | services | 何时有 | 做什么 |
 | --- | --- | --- |
-| `storage` | 声明了 `storage:private`，安装持有授权 | get/set/delete；可选 `compareAndSet`。需要冲突检测时 Host 没有该方法就拒绝，不要用 get+set 假装原子 |
+| `storage` | 本空间已启用的插件都有（第 113 批 P3：读与本机写的平台服务一律发出，每次调用只问宿主权限服务 `service:storage:private`；停用或卸载插件即拒，权限服务里撤销该项同样拒） | get/set/delete；可选 `compareAndSet`。需要冲突检测时 Host 没有该方法就拒绝，不要用 get+set 假装原子 |
 | `artifacts` | 有真实项目的执行器；Home 不提供 | publish 固定一版成果：除内容外必须写 `origin`（`{kind:"pinned", subject:{kind,id}, revision}` 或导入文件 `{kind:"imported", file_name}`）、`title`、真实 `media_type`，可选 `trace`（来自哪些过程项）；按 id+version read 成果或过程项；`listConsumable()` 返回所有可消费固定版本摘要（成果在前、过程在后），每行带平台记下的生产插件 UUID，不含正文/owner/路径；传 `{ producer_plugin_id }` 或 `{ artifact_type_id }` 只取某一家或某一类，条件只缩小名单。Host 绑定项目、用户、生产者。有分区库的插件另有 `join(transaction, writer => …)`：在自己独立分区库的写事务里固定成果版本，与自己的行同一次提交或回滚；动作要是并发的、声明 `artifact:write`，写入器每次都重新认调用方，事务结束后失效 |
 | `processItems` | 有真实项目的执行器；方法按权限与声明检查 | 项目执行器的 `record` 记下过程项（不进成果库）；`head/readOwn` 核对提供方 UUID 与个人 owner 后读取自己的记录供恢复，允许归档/unavailable，不要求 consumes；读需 `artifact:read`。端口 `outputs.publish` 也是过程项 |
 | `ui` | While active | Register and unregister declared contributions. Call `invalidate(target?)` to notify the plugin’s views or aggregate slices. With no receiver the notification does nothing. Deactivation revokes the call. [Refresh and invalidation](elements.md#1-refresh-and-invalidation) |
@@ -65,23 +65,21 @@ contracts_tgz="$plugin_dev_dir/$(npm pack ./node_modules/@molis-ai/molis-work-co
 plugin_sdk_tgz="$plugin_dev_dir/$(npm pack ./node_modules/@molis-ai/molis-work-plugin-sdk --silent --offline --ignore-scripts --pack-destination "$plugin_dev_dir")"
 ```
 
-从空目录创建新的开发样例（自动分配唯一插件 UUID，无需发布者签名绑定）。用临时 Home 和状态目录运行 `dev` 核对本地行为。
+Create the development sample in a new or empty directory to allocate its plugin UUID (`--name` sets its display name). Run `dev` with a temporary Home to check its behavior; it keeps its state in a new temporary directory and holds every permission the Manifest declares.
 
 ```bash
 "$molis_cli" plugin create "$plugin_dev_dir/sample"
 npm --prefix "$plugin_dev_dir/sample" install --offline --ignore-scripts --no-audit --no-fund \
   "$contracts_tgz" "$plugin_sdk_tgz"
-"$molis_cli" plugin validate "$plugin_dev_dir/sample/manifest.json"
 MOLIS_WORK_HOME="$plugin_dev_dir/home" MOLIS_WORK_SECRET_BACKEND=file \
-  "$molis_cli" plugin dev "$plugin_dev_dir/sample" "$plugin_dev_dir/state" \
-  storage:private,artifact:write,artifact:read,ui:register --locale zh
+  "$molis_cli" plugin dev "$plugin_dev_dir/sample" --locale zh
 ```
 
 如果业务代码导入 `@molis-ai/molis-work-plugin-sdk/rich-text`，还需安装它声明的三个可选 peer：`micromark`、`micromark-extension-gfm`、`sanitize-html`。基础样例只使用上面两个平台包。
 
-`dev`：真实安装、启动、poll 一次、渲染已注册 UI、卸载并撤 UI。退出码 0 只表示这次健康检查和 poll 成功，**不是**浏览器交互已验收。状态目录必须是新目录、空目录或已有 `.molis-work-plugin-development.json` 的开发目录。不要用正式项目目录。
+`dev`：真实安装、启动、poll 一次、渲染已注册 UI、卸载并撤 UI。退出码 0 只表示这次健康检查和 poll 成功，**不是**浏览器交互已验收。要跨次保留数据就加 `--state <目录>`：它必须是新目录、空目录或已有 `.molis-work-plugin-development.json` 的开发目录。不要用正式项目目录。
 
-空 grant `""` 应被拒。运行期与安装期已全面取消插件签名仪式（决定 70），不再需要 `--allow-unsigned-development` 或本机自签绑定；生产环境下所有插件统一运行在独立单扩展进程（ExtensionHost）中，密钥、数据库与权限全部留在宿主进程（守住 `C-02`）。
+从目录执行本地开发源码的 `dev` 命令只在为开发造的隔离宿主里跑，不进用户的 Home。普通安装包由宿主按 UUID 与整包摘要读取，代码在独立的 ExtensionHost 里运行（`C-02`）。
 
 ### 从源码树构建
 
@@ -94,21 +92,24 @@ pnpm --dir packages/contracts pack --pack-destination "$plugin_packages_dir"
 pnpm --dir packages/plugin-sdk pack --pack-destination "$plugin_packages_dir"
 ```
 
-沿用上面的开发步骤，把两个压缩包路径指到这个目录，并用 `node dist/cli/main.js` 代替 `"$molis_cli"`。源码树内的独立工具 `molis-work-plugin` 提供 `validate`、`create`、`pack`，它没有 `dev` 或 `install` 所需的 Host（Ed25519 签验子命令随决定 70 退役）。[源码树的完整命令](../../docs/platform/PLUGIN-DEVELOPMENT.md#创建和运行)
+沿用上面的开发步骤，把两个压缩包路径指到这个目录，并用 `node dist/cli/main.js` 代替 `"$molis_cli"`。源码树内的独立工具 `molis-work-plugin` 提供 `create`、`pack`，它没有 `dev` 或 `install` 所需的 Host。[源码树的完整命令](../../docs/platform/PLUGIN-DEVELOPMENT.md#创建和运行)
 
-<a id="打包与签名"></a>
-## 打包与分发（运行期零签名）
+<a id="package-and-install"></a>
 
-`molis-work plugin pack <源目录> <bundle.json>` 只按安装格式取文件：`manifest.json`、构建好的 `index.mjs`、有页面时的 `client.mjs`、Manifest 声明的语言文件和方法用到的文件，不读 `package.json`。拒绝 `..` 和符号链接，不执行 npm 安装脚本或收集依赖（`C-10`）。JSON 包上限 64 MiB，输出不覆盖已有文件。
+## Package and install
 
-**彻底去除运行期与安装期签名（决定 70）**：插件打包、分发、安装与启动**零 Ed25519 签名、零发布者公钥固定/吊销、零信任分级**（签名属于未来独立插件市场服务，绝不侵入本地运行时与安装流程）。官方内置、创作台生成与外部安装包走完全同一条安装、存储、执行与渲染路径，最多仅在展示层带可选官方标签。
+Run `molis-work plugin pack <source-directory> [<bundle.json>]` to check and include the manifest, built entry point, optional client, declared locales and method files. There is no separate validate command: `pack` checks the Manifest, files and declarations and writes nothing when they fail. The CLI excludes npm dependencies, rejects unsafe paths and symbolic links, and writes a new output file (`<directory-name>.json` in the current directory when no output is given). The package reader accepts up to 64 MiB.
+
+A package has no version number. Keep the plugin UUID when replacing its content. The Host compares the complete package digest with the installed record. Identical bytes reuse the installation. Changed bytes require the person to confirm the replacement preview once. A replacement whose `databases` declaration differs from the installed package is refused (`plugin.upgrade_validation_failed`); publish it as a new plugin with a new UUID.
+
+The package supplies its author label in `publisher.publisher_id`. When the label changes, show both labels. A replacement takes over existing data, permissions and connections, including signed-in external accounts. The person can uninstall the original before installing the new package. Only the application’s bundled catalog supplies an official badge.
 
 ```bash
-"$molis_cli" plugin validate "$plugin_dev_dir/sample/manifest.json"
 "$molis_cli" plugin pack "$plugin_dev_dir/sample" "$plugin_dev_dir/sample.bundle.json"
+"$molis_cli" plugin install "$plugin_dev_dir/sample.bundle.json"
 ```
 
-应用插件包用 `molis-work plugin pack`，只有技能的内容包用 `molis-work plugin pack-content`。在安装版 CLI 运行 `molis-work plugin --help` 查看参数。角色资料与方法见下文，完整格式留作源码树参考。[插件包的文字资料与扩展声明](#签名-app-包的文字资料) · [源码树的插件包格式与安装](../../docs/platform/PLUGIN-DEVELOPMENT.md#插件包格式与安装)
+`install` takes a package or the source directory itself and installs in one step through the resident Host (the command is the person's intent); without a project ID it installs into the personal space. A skills-only package packs with the same `pack` from a directory holding `pack-content.json` and `skills/`. [Package methods](#package-methods) · [Package format](../../docs/platform/PLUGIN-DEVELOPMENT.md#插件包格式与安装)
 
 ## 生命周期、长期授权与无版本升级
 
@@ -116,7 +117,8 @@ pnpm --dir packages/plugin-sdk pack --pack-destination "$plugin_packages_dir"
 
 - **状态与故障隔离**：`installed` → `running` / `disabled` / `crashed` / `quarantined` / `uninstalled`。所有插件统一运行在单一隔离的扩展宿主进程（ExtensionHost）中（密钥、数据库与权限全部留在宿主进程守住 `C-02`）；单个插件启动失败只影响自己，崩溃不会把用户已写好的提示词改写为 `disabled`。
 - **卸载与重装绝不清理已授予的权限（决定 70）**：卸载不删已形成的 Artifact/Signal，并且**无论用户是否勾选清除业务数据，卸载、停用与重装同一个插件 UUID 均绝不清理 `UnifiedPermissionService` 中已授予的长期权限**！一切授权以稳定插件 UUID 为主键**默认长期有效**（跨重启、升级、切分支、卸载重装持续生效），仅用户显式选「仅允许本次」或主动手动撤销（`C-09`，即时停写）才失效；重新安装同一插件包自动沿用既有权限与（若保留数据的）独立分区库，零重复弹窗。插件卸载后，它留下的同意在设置「权限与放行」的「已卸载插件留下的同意」里列出，本人可一次撤回。
-- **不设插件版本号，升级视作安装新插件**：彻底取消插件 SemVer `version`、`upgrade_compatibility`、原地升降级与回滚引擎。发布新版即分配新 UUID、以独立新插件安装并启用全新独立分区库，旧插件与旧库保持原样不破坏；允许新旧插件同名并存（助理调用遇到同名一并返回全部候选由 AI 判断）。仅当新插件确有数据迁移需求时，由新插件声明前代插件 UUID（`supersedes`）并调用平台提供的轻量可选迁移工具（受控只读访问旧插件分库/文件并可选继承旧权限）。[升级与可选迁移](elements.md#版本升级) · [源码树插件开发手册](../../docs/platform/PLUGIN-DEVELOPMENT.md#插件版本升级)
+- An independent plugin gets a new UUID and a separate library. Keep the UUID to replace an installed package through the existing confirmation. Upgrading to a plugin with a changed database means installing a new plugin (new UUID); a way to take over the older plugin's data comes later. [Package and install](#package-and-install)
+- Kept data belongs to the plugin UUID: reinstalling the same UUID (any content) takes over the data kept at uninstall. To start fresh, the person deletes the data when uninstalling.
 
 ### 发布前自查（硬门禁与不干涉软指引）
 
@@ -198,10 +200,10 @@ node --import tsx --test tests/plugin-sample.e2e.test.ts tests/plugin-package.te
 ```
 
 
-<a id="签名-app-包的文字资料"></a>
+<a id="package-methods"></a>
 ## 插件包的文字资料与扩展声明
 
-插件包内的 `agent` 角色模板是含 `{ name, purpose, body }` 的数组，正文放在包内 `agent/` 资源中（名字 80、用途 300、正文 8000 UTF-16 单元，正文资源上限 32,000 字节）。`methods` 写完整的方法声明（`skill_id`、`description`、`applies_to` 必填，`body` 写 `skills/<skill_id>/SKILL.md`，`tools` 按角色能力收窄），所有插件走同一份解析与校验逻辑。角色资料和方法通过助理材料/读取动作消费，纯文字声明不授予执行、目录或工具权限；用户的角色覆盖保存在用户侧，随时即时生效。
+插件包的角色写在 Manifest `agent` 块（`roles`、`prompts`、`subagents`），与自带插件同一个解析器；`agent.prompts` 声明的每个提示词（子 Agent 角色的也在这里声明）正文是包内 `prompts/<prompt_id>.md`，必须有；`ui.locales.available` 里的语言另放 `prompts/<prompt_id>.<语言>.md`。正文是 UTF-8 文字，平台不设字数上限，空正文也照装（是作者的选择，不拒）；没声明的提示词文件会被当作格式外文件拒绝。安装确认单按角色名列出每份提示词的开头，升级时比较完整正文与译文。`methods` 写完整的方法声明（`skill_id`、`description`、`applies_to` 必填，`body` 写 `skills/<skill_id>/SKILL.md`，`tools` 按角色能力收窄），所有插件走同一份解析与校验逻辑。角色资料和方法通过助理材料/读取动作消费，纯文字声明不授予执行、目录或工具权限；用户的角色覆盖保存在用户侧，随时即时生效。
 
 ### 给插件包加判断、审查和成果
 
@@ -215,4 +217,4 @@ node --import tsx --test tests/plugin-sample.e2e.test.ts tests/plugin-package.te
 
 ### 日评 A-1 公开复用入口
 
-第 113 批起插件身份统一收敛为唯一 UUID（淘汰反向域名长度与前缀命名空间锁）；执行生命周期与动作声明检查可从 `@molis-ai/molis-work-plugin-sdk/execution` 读取，与根入口是同一实现。subjectContext 的分页 offset/length 按 Unicode 码点计数，调用方按同一单位推进；不自行按 UTF-16 长度换算。
+第 113 批起插件身份统一收敛为唯一 UUID（淘汰反向域名长度与前缀命名空间锁）；执行生命周期与动作声明检查可从 `@molis-ai/molis-work-plugin-sdk/execution` 读取，与根入口是同一实现。Use the SDK’s `subjectContextPage(snapshot, request, caller)`. Page sizes count Unicode code points. Pass the opaque continuation back to the same authorized reader at the same revision.

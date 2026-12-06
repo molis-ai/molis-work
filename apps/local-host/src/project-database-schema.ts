@@ -8,7 +8,7 @@ import { CONTEXT_LEDGER_SCHEMA } from "@molis-ai/molis-work-module-context-ledge
 import { attentionContentReplicationDefinition, ATTENTION_SCHEMA_SQL } from "@molis-ai/molis-work-module-attention-resumption";
 import { ACCEPTANCE_SCHEMA_SQL } from "@molis-ai/molis-work-module-acceptance";
 import { SCHEDULER_SCHEMA_SQL } from "@molis-ai/molis-work-service-scheduler";
-import { SURFACE_CORRECTIONS_SCHEMA_SQL, SURFACE_CONFIG_JOURNAL, surfaceConfigJournal } from "@molis-ai/molis-work-service-surfaces";
+import { HOME_LAYOUT_JOURNAL, HOME_LAYOUTS_SCHEMA_SQL, homeLayoutJournal, SURFACE_CORRECTIONS_SCHEMA_SQL, SURFACE_CONFIG_JOURNAL, surfaceConfigJournal } from "@molis-ai/molis-work-service-surfaces";
 import { PROJECT_APPROVALS_SCHEMA_SQL } from "@molis-ai/molis-work-service-permissions";
 import { PROJECT_RUNTIME_SETTINGS_SCHEMA_SQL } from "./project-runtime-settings.js";
 import {
@@ -33,6 +33,9 @@ import {
  */
 const surfaceTracking = surfaceConfigJournal(SINGLE_PROJECT_ROOT_SQL);
 const SURFACE_CONFIG_TRACKING = personalConfigJournal(SURFACE_CONFIG_JOURNAL, surfaceTracking.table, surfaceTracking.key, surfaceTracking.eligible);
+/** The person's home layout goes on the same personal-configuration channel, only between the person's own devices. */
+const homeLayoutTracking = homeLayoutJournal(SINGLE_PROJECT_ROOT_SQL);
+const HOME_LAYOUT_TRACKING = personalConfigJournal(HOME_LAYOUT_JOURNAL, homeLayoutTracking.table, homeLayoutTracking.key, homeLayoutTracking.eligible);
 
 /**
  * The journal of the person's waiting list ("等你", `system.attention`, 44B): one key per project, `[project, 'project_attention', project]`,
@@ -67,6 +70,8 @@ const PROJECT_DATABASE_SCHEMA = [
   PROJECT_REPLICATION_SCHEMA_SQL,
   SURFACE_CORRECTIONS_SCHEMA_SQL,
   SURFACE_CONFIG_TRACKING.schema,
+  HOME_LAYOUTS_SCHEMA_SQL,
+  HOME_LAYOUT_TRACKING.schema,
   PROJECT_APPROVALS_SCHEMA_SQL,
   PROJECT_RUNTIME_SETTINGS_SCHEMA_SQL,
   PROJECT_GUIDANCE_SCHEMA_SQL,
@@ -78,5 +83,4 @@ const PROJECT_DATABASE_SCHEMA = [
 export const PROJECT_DATABASE_BASELINE: SqliteBaseline = {
   version: 1,
   schema: PROJECT_DATABASE_SCHEMA,
-  upgrades: [],
 };

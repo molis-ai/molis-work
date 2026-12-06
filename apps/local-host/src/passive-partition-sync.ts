@@ -34,10 +34,7 @@ export function passivePartitionSync(
       !current ||
       !["installed", "running", "stopped"].includes(current.state) ||
       current.installation_generation !== installed.installation_generation ||
-      current.version !== manifest.version ||
       current.manifest_digest !== digest ||
-      current.publisher_id !== manifest.publisher.publisher_id ||
-      current.publisher_signature !== manifest.publisher.signature ||
       !current.grants.includes(permission)
     )
       throw new ActionError("actions.forbidden", "分区同步安装或授权已改变");
@@ -103,8 +100,7 @@ export function passivePartitionSync(
     return observe?.(allowed) ?? null;
   };
   const visible = () => use(binding => binding.replica.conflicts());
-  const identity = { plugin_id: manifest.plugin_uuid, publisher_id: manifest.publisher.publisher_id,
-    publisher_signature: manifest.publisher.signature, collection_id: collection.id, schema_version: collection.schema_version };
+  const identity = { plugin_id: manifest.plugin_uuid, collection_id: collection.id, schema_version: collection.schema_version };
   const window = createSyncConflictIndex(() => {
     const permission = pluginSyncAuthority(home, identity).permissionRevision?.();
     const token = statusRevision();
@@ -112,8 +108,6 @@ export function passivePartitionSync(
   });
   return {
     plugin_id: manifest.plugin_uuid,
-    publisher_id: manifest.publisher.publisher_id,
-    publisher_signature: manifest.publisher.signature,
     collection,
     dependencies: manifest.sync!.collections.filter((row) => collection.requires.includes(row.id)),
     available,

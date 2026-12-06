@@ -8,7 +8,8 @@ import type { Issue, IssueStore, IssueType } from "./store.js";
 interface IssuePage { url: string | null; title: string | null }
 export interface IssueDraft { draft_id: string; description: string; images?: IssueImage[]; page?: IssuePage }
 export interface IssueCapture { draft_id: string; title: string; type: IssueType }
-export type IssueNamed = { status: "saved"; issue: Issue } | { status: "needs_input"; question: string };
+/** `needs_type`: the model gave a title but no type Issue knows; nothing is saved, and the person picks the type for that title. */
+export type IssueNamed = { status: "saved"; issue: Issue } | { status: "needs_input"; question: string } | { status: "needs_type"; title: string };
 interface HeldDraft { input: IssueDraft; expires: number; saved?: string; pending?: Promise<Issue>; naming?: Promise<IssueNamed> }
 // Long enough to come back to a capture that could not be named while the person was elsewhere.
 const lifetime = 2 * 60 * 60_000;
@@ -73,6 +74,7 @@ export class IssueCaptures {
     const run = (async (): Promise<IssueNamed> => {
       const { naming, validate } = await nameIssue(model, held.input, caller.signal);
       if (naming.status === "needs_input") { await caller.beforeEffect(); return naming; }
+      if (naming.type === null) { await caller.beforeEffect(); return { status: "needs_type", title: naming.title }; }
       return { status: "saved", issue: await this.capture({ draft_id: draftId, title: naming.title, type: naming.type }, caller, validate) };
     })();
     held.naming = run;
@@ -84,7 +86,9 @@ export class IssueCaptures {
     return null;
   }
   private async save(input: IssueCapture, held: HeldDraft, caller: ActionExecutionContext, named?: () => void): Promise<Issue> {
-    const current = () => { if (this.drafts.get(input.draft_id) !== held || held.expires < Date.now()) throw missing(); };
+    // Only a draft cancelled or replaced meanwhile stops the save. Its lifetime running out while the model wrote does not: the answer
+    // was paid for, and a draft being named or saved is never swept (113-6 ③ C11).
+    const current = () => { if (this.drafts.get(input.draft_id) !== held) throw missing(); };
     // A model's answer is checked once more right before the synchronous commit, as the model service asks.
     const validate = () => { current(); named?.(); };
     const page = held.input.page ? { ...held.input.page, provenance: "client_reported" as const } : caller.page_context;

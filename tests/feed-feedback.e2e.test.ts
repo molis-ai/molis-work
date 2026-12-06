@@ -39,7 +39,7 @@ async function openFeed(t: TestContext, b: Browser) {
   `);
   const child = await pluginFrameBrowser(t, b, "feed");
   await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?openPlugin=feed` }, b.sessionId));
-  await child.waitFor("feedback.reads > 0 && feedback.pending === 0");
+  await child.waitFor("document.querySelector('[data-feed-workbench]')?.dataset.selectedSource === 'all' && feedback.pending === 0");
   return child;
 }
 
@@ -61,7 +61,7 @@ test("B27-FF01 B27-FF02 Feed tells a refused, malformed, and interrupted pull ap
   const { source_id: id } = source;
   const feed = createLocalFeedApplication(store.db);
   const snapshot = () => feed.snapshot(projectId);
-  // The directory's `runs` is the latest run of each source (a bounded read since #2026); this source's whole pull history is read here.
+  // Read this source's persisted runs to check its connector receipts as well as the directory summaries.
   const pullHistory = () => listListenerRuns(fromProjectConnection(store.db), projectId).filter(run => run.source_id === id)
     .map(run => ({ ...run, receipt: run.connector_receipt }));
   const pulls: Array<{ status: number; etag: string | null }> = [];

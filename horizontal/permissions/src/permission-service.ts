@@ -1,15 +1,17 @@
+import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   capability as capabilities, isDirectHuman, permissionScopeKey, subjectKeyOf,
   type GrantLifespan, type PermissionCaller, type PermissionGrantInput, type PermissionGrantQuery,
+  type PermissionCheckRequest, type PermissionDecision,
   type PermissionGrantRecord, type PermissionRevokedEvent, type PermissionScope, type PermissionScopeKey, type UnifiedPermissionService,
 } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey, type PluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { homeTransaction, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
-import { evaluatePermission, spaceSubjectKey, type GrantLookup, type GrantView, type PermissionHost } from "./permission-evaluate.js";
+import { homeTransaction, readSqliteKeysetPage, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
+import { evaluatePermission, spaceSubjectKey, THIS_COMPUTER_SERVICES, type GrantLookup, type GrantView, type PermissionHost } from "./permission-evaluate.js";
 import { PERMISSIONS_HOME_TABLES } from "./permission-schema.js";
 
 /** How the service reaches its library: `work` runs synchronously on the store's held connection and never waits (`withHomeDatabase`). */
@@ -43,6 +45,8 @@ interface Slot { allow?: Row; deny?: Row }
 interface OnceGrant { readonly grantId: string; readonly scopeKey: PermissionScopeKey; readonly subjectKey: string; readonly capability: string; readonly callId: string }
 
 const keyOf = (scopeKey: string, subjectKey: string, capability: string) => `${scopeKey}\u0000${subjectKey}\u0000${capability}`;
+/** Capabilities whose allow, once the person turns it off, stays an explicit deny: local file and network access, and a plugin's platform services. */
+const keptOff = (capability: string) => capability.startsWith("local:") || capability.startsWith(capabilities.service(""));
 const view = (row: Row): GrantView => ({ grantId: row.grant_id, origin: row.origin });
 const forbidden = (floor: string, message: string) => new ActionError("actions.forbidden", message, { details: { floor } });
 /** Only the person's own act on this very item lifts an explicit deny; an install's consent, a new task or a copied grant never does. */
@@ -86,13 +90,6 @@ function record(row: Row): PermissionGrantRecord {
     ...(row.subject_label_json === null ? {} : { subjectLabel: JSON.parse(row.subject_label_json) }),
     ...(row.coverage_json === null ? {} : { coverage: JSON.parse(row.coverage_json) }),
   };
-}
-
-const encodeCursor = (row: Pick<Row, "created_at" | "grant_id">) => Buffer.from(JSON.stringify([row.created_at, row.grant_id])).toString("base64url");
-function decodeCursor(cursor: string): [string, string] {
-  const parsed: unknown = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
-  if (!Array.isArray(parsed) || parsed.length !== 2 || !parsed.every(part => typeof part === "string")) throw new ActionError("actions.input_invalid", "分页位置无效");
-  return parsed as [string, string];
 }
 
 /**
@@ -248,10 +245,19 @@ export function createPermissionService(options: PermissionServiceOptions): Unif
     });
   }
 
+  const check = (request: PermissionCheckRequest): PermissionDecision => {
+    current();
+    return evaluatePermission(request, options.host, lookup);
+  };
   const service: UnifiedPermissionService = {
-    check: (request) => {
-      current();
-      return evaluatePermission(request, options.host, lookup);
+    check,
+    holdsService: ({ plugin_uuid, space, permission, effect, use }) => {
+      const principal = { kind: "plugin", plugin_uuid } as const, capability = capabilities.service(permission);
+      const asked = use === "read" && effect === "external_send" && !THIS_COMPUTER_SERVICES.includes(permission) ? "read" : effect;
+      const ask = (scope: PermissionScope) => check({ scope, subject: { kind: "plugin", pluginUuid: plugin_uuid }, caller: { principal, project_id: space }, capability, effect: asked });
+      const decision = ask(space ? { kind: "partition", partitionId: space } : { kind: "home" });
+      if (decision.verdict === "allow" || space === null) return decision.verdict === "allow";
+      return !(decision.verdict === "deny" && decision.reasonKey === "permissions.deny.explicit") && ask({ kind: "home" }).verdict === "allow";
     },
     recordGrant,
     recordActionGrant: async (caller, input) => {
@@ -280,6 +286,11 @@ export function createPermissionService(options: PermissionServiceOptions): Unif
       requirePerson(caller);
       setSpaceGrant(partitionId, capabilities.dirWrite(dirId), mode === "read-write" ? "allow" : "deny");
     },
+    directoryAccess: (partitionId, dirId) => {
+      current();
+      const slot = lookup.find(permissionScopeKey({ kind: "partition", partitionId }), spaceSubjectKey(partitionId), capabilities.dirWrite(dirId));
+      return slot.deny ? "read-only" : slot.allow ? "read-write" : undefined;
+    },
     setProjectTrustTier: async (caller, partitionId, tier) => {
       requirePerson(caller);
       setSpaceGrant(partitionId, capabilities.workspaceAuto, tier === "workspace-auto" ? "allow" : undefined);
@@ -292,9 +303,15 @@ export function createPermissionService(options: PermissionServiceOptions): Unif
       }
       write(db => {
         const slot = index.get(keyOf(permissionScopeKey(input.scope), input.subjectKey, input.capability));
-        // Turning local file or network access off is kept as an explicit deny, so a reinstall never turns it back on by itself.
-        if (input.capability.startsWith("local:")) store(db, { scope: input.scope, subjectKey: input.subjectKey, capability: input.capability, origin: "explicit_grant", source: "ui_toggle" }, "deny");
-        else if (slot?.allow) remove(db, slot.allow);
+        // Turning local file or network access, or a held platform service (batch 113 P3), off is kept as an explicit deny, so a reinstall,
+        // re-enable or re-add never turns it back on by itself. So is one action the person turned off (batch 113 P3, U8): only that item is
+        // refused, every other action in the space still passes on the space default, and only the person turning it back on lifts it.
+        if (keptOff(input.capability) || input.capability.startsWith(capabilities.action(""))) {
+          const denied = store(db, { scope: input.scope, subjectKey: input.subjectKey, capability: input.capability, origin: "explicit_grant", source: "ui_toggle" }, "deny");
+          // Turning off a platform service or this computer's access that only the space's default let through takes no stored allow away, yet
+          // it is a revocation all the same (C-09): the calls under way on it are told at once, as when an allow goes (统筹 12-05 security review).
+          if (!slot?.allow && keptOff(input.capability)) revoking!.push(denied);
+        } else if (slot?.allow) remove(db, slot.allow);
       });
     },
     revoke: async (caller, grantId) => {
@@ -308,7 +325,7 @@ export function createPermissionService(options: PermissionServiceOptions): Unif
       write(db => {
         const row = byId.get(grantId);
         if (!row) return;
-        if (row.effect === "allow" && row.capability.startsWith("local:")) {
+        if (row.effect === "allow" && keptOff(row.capability)) {
           store(db, { scope: scopeOf(row.scope_key), subjectKey: row.subject_key, capability: row.capability, origin: "explicit_grant", source: "ui_toggle" }, "deny");
         } else remove(db, row);
       });
@@ -331,7 +348,8 @@ export function createPermissionService(options: PermissionServiceOptions): Unif
       done?.addEventListener("abort", stop, { once: true });
       return controller.signal;
     },
-    listGrants: async (query: PermissionGrantQuery, page?: PageRequest): Promise<Page<PermissionGrantRecord>> => withDb(db => {
+    listGrants: async (caller: ActionCallContext, query: PermissionGrantQuery, page?: PageRequest): Promise<Page<PermissionGrantRecord>> => withDb(db => {
+      if (!isDirectHuman(caller)) throw forbidden("C-11", "只有本人可读取权限清单");
       const where: string[] = [], values: string[] = [];
       const filter = (clause: string, ...bound: string[]) => {
         where.push(clause);
@@ -341,17 +359,9 @@ export function createPermissionService(options: PermissionServiceOptions): Unif
       if (query.subjectKey !== undefined) filter("subject_key = ?", query.subjectKey);
       if (query.capabilityPrefix !== undefined) filter("substr(capability, 1, length(?)) = ?", query.capabilityPrefix, query.capabilityPrefix);
       if (query.effect !== undefined) filter("effect = ?", query.effect);
-      if (page?.cursor) {
-        const [at, id] = decodeCursor(page.cursor);
-        filter("(created_at > ? OR (created_at = ? AND grant_id > ?))", at, at, id);
-      }
-      const size = page?.page_size;
-      if (size !== undefined && !(Number.isInteger(size) && size >= 1)) throw new ActionError("actions.input_invalid", "每页条数要是正整数");
-      const rows = db.prepare(`SELECT * FROM permission_grants${where.length ? ` WHERE ${where.join(" AND ")}` : ""} ORDER BY created_at, grant_id`
-        + (size === undefined ? "" : ` LIMIT ${size + 1}`)).all(...values).map(rowOf);
-      const more = size !== undefined && rows.length > size;
-      const items = more ? rows.slice(0, -1) : rows;
-      return { items: items.map(record), next_cursor: more ? encodeCursor(items.at(-1)!) : null };
+      const result = readSqliteKeysetPage(db, { ...page, page_size: page?.page_size ?? Number.MAX_SAFE_INTEGER },
+        `SELECT * FROM permission_grants WHERE ${where.join(" AND ") || "1"}`, values, ["created_at", "grant_id"], pageCaller(caller));
+      return { ...result, items: result.items.map(raw => record(rowOf(raw))) };
     }),
   };
   return service;

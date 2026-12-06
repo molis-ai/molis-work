@@ -12,7 +12,7 @@
   - 下列各条合称 `S-person-settings-private`。
   - 只有本机本人（页面或管理命令，不是代本人运行的 Agent、也不是委托调用）和这个安装自己的后台能读写；项目 Agent、个人助理、MCP、工作流和别的插件一律拒，不论被授予了什么。
   - 只有 `preference` 能标 `portable`：表上有约束，SDK 在安装时拒绝，同步收到的键也要是本机安装声明为 `portable` 的键；密钥引用、连接引用、本机路径永不出本机。
-  - 可同步的值写入前按同步的规则检查（`assertPortableConfig`），所以路径与密钥样的值在本机就被拒。
+  - 单个偏好值可完整保存和同步。可同步的值写入前按同步的规则检查（`assertPortableConfig`），所以路径与密钥样的值在本机就被拒。
 - 改动后必跑：`node scripts/run-tests.mjs --jobs 1 tests/security-invariants-person-settings.test.ts`。
 - 相关手册：[统一工作分区 §4.2 第 4 条、§5.1](../../specs/unified-partition-plugins/spec.md)、[安全不变量](../../docs/system/SECURITY-INVARIANTS.md)。
 

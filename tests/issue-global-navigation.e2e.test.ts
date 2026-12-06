@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { enablePersonalPlugin, openGoalBrowser } from "./fixtures/goal-browser.js";
 import { issueModel } from "./fixtures/issue-model.js";
 import { ISSUE_FRAME, issueView, type IssueBrowser } from "./fixtures/issue-browser.js";
 
@@ -75,7 +75,7 @@ test("ISSUE-35 UPP-30 the project chord requests personal membership before open
   }); if (!b) return;
   const v = await issueView(t, b, "issue-global-navigation", { enablePersonal: false });
   const requests = captureRequests(b);
-  await v.viewport(1440); await v.go(`/projects/${b.projectId}/?desktop=1`);
+  await v.viewport(1440); await v.go(`/projects/${b.projectId}/`);
   assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(entry)}).getAttribute('aria-keyshortcuts')`), "Meta+Shift+I");
   assert.match(await b.evaluate<string>(`document.querySelector(${JSON.stringify(entry)}).parentElement.title`), /Issue (⌘⇧I|Ctrl\+Shift\+I)/);
   await expectClosedCapture(b, requests);
@@ -140,7 +140,7 @@ test("ISSUE-35 UPP-30 the project chord requests personal membership before open
   await b.click("[data-layout-open]"); await b.click("[data-layout-action=side]"); await b.waitFor(closed);
   const title = "Cold-open destination", description = "Issue selected before the panel document loads";
   const record = await v.api<{ id: string }>("/projects/personal/api/plugins/1af96624-4c5a-46a1-a53e-e5e5c6fdb973/create", { title, description, type: "bug" });
-  await v.go(`/projects/${b.projectId}/?desktop=1`);
+  await v.go(`/projects/${b.projectId}/`);
   await b.waitFor(closed);
   assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(ISSUE_FRAME)}).getAttribute('src')`), null);
   // Both requests precede the cold frame's load; its target messages must contain only the latest choice.
@@ -166,7 +166,7 @@ test("ISSUE-35 UPP-30 the project chord requests personal membership before open
     await b.click("[data-layout-open]"); await b.click("[data-layout-action=side]");
   }
   await b.waitFor(closed);
-  await v.go(`/projects/${b.projectId}/?desktop=1`);
+  await v.go(`/projects/${b.projectId}/`);
   await b.waitFor(closed);
   assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(ISSUE_FRAME)}).getAttribute('src')`), null);
   await b.evaluate(`(() => {
@@ -204,7 +204,7 @@ test("ISSUE-31 ISSUE-35 on Home the draft survives closing and a full navigation
   await v.escape(); await b.waitFor(closed);
   assert.equal(await b.evaluate(`document.activeElement === document.querySelector(${JSON.stringify(entry)})`), true, "focus returns to what opened it");
   // Writing is kept on this device until it is sent, across pages that each have their own panel.
-  await v.go(`/projects/${b.projectId}/?desktop=1`);
+  await v.go(`/projects/${b.projectId}/`);
   await v.chord(); await b.waitFor(open); await composerFocused(t, b, v);
   assert.equal(await v.ask("$('[data-issue-composer] [name=description]').value"), "首页写到一半，");
   await v.go("/"); await v.chord(); await b.waitFor(open); await composerFocused(t, b, v);
@@ -217,7 +217,7 @@ test("ISSUE-31 ISSUE-35 on Home the draft survives closing and a full navigation
 test("RAC-2801 RAC-2802: native search from the nested Issue composer keeps its draft and rejects invisible or foreign senders", { timeout: 90_000 }, async t => {
   const b = await openGoalBrowser(t, "user", undefined, null); if (!b) return;
   const v = await issueView(t, b, "issue-global-navigation");
-  await v.viewport(1440); await v.go(`/projects/${b.projectId}/?desktop=1`);
+  await v.viewport(1440); await v.go(`/projects/${b.projectId}/`);
   await b.click(entry); await b.waitFor(open); await composerFocused(t, b, v);
   await v.type("Keep this unsent draft");
   await b.evaluate(`(() => { window.searchSenders=[]; window.issueSearchFrame=document.querySelector(${JSON.stringify(ISSUE_FRAME)});
@@ -273,64 +273,95 @@ test("RAC-2801 RAC-2802: native search from the nested Issue composer keeps its 
   await probe("window.removedSearchSource=window.issueSearchFrame.contentWindow;window.issueSearchFrame.remove()", 'Mod+K', 'location.origin', 'window.removedSearchSource');
 });
 
-test("UPP-30 B2R-09 capture a task in personal space after confirmation, then find its owner from the overview", { timeout: 90_000 }, async t => {
+test("UPP-30 B2R-09 capture into personal space through whichever plugin takes a sentence there, then find it from the overview grouped by plugin", { timeout: 90_000 }, async t => {
   const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["todo"] });
   if (!b) return;
   const todo = await pluginFrameBrowser(t, b, "todo");
   const visit = (path: string) => b.navigate(() => b.command("Page.navigate", { url: b.origin + path }, b.sessionId));
+  const { todoManifest } = await import("@molis-ai/molis-work-plugin-todo");
   await visit("/projects/" + b.projectId + "/");
   const panel = "[data-personal-tasks=capture]";
-  const member = async () => (await b.web.get<{ projects: {project_id: string; plugins: string[]}[] }>("/api/settings/project-plugins"))
-    .projects.find(row => row.project_id === "personal")!.plugins.includes("todo");
-  assert.equal(await member(), false);
-  await b.click(panel + " summary"); await b.waitFor("document.querySelectorAll('[data-personal-tasks-body] button').length === 2");
-  await b.click(panel + " button:last-child"); assert.equal(await member(), false);
+  const offered = "Array.from(document.querySelectorAll('[data-personal-tasks-body] option'), option => option.value.split('\\u0000')[1])";
+  const settled = "!!document.querySelector('[data-personal-tasks-body] form') || document.querySelector('[data-personal-tasks-body]').textContent === t.text('workbench.personal-tasks.no-entry')";
+  // Todo is not in the personal space yet: nothing names it, and the capture offers only what the personal space takes.
+  await b.click(panel + " summary"); await b.waitFor(settled);
+  assert.equal((await b.evaluate<string[]>(offered)).includes("todo"), false);
   await b.click(panel + " summary");
-  await b.waitFor("document.querySelectorAll('[data-personal-tasks-body] button').length === 2");
-  await b.click(panel + " button:first-of-type");
-  await b.waitFor("!!document.querySelector('[data-personal-tasks-body] form input')");
+  await enablePersonalPlugin(b.web, "todo");
+  // The personal space starts Todo after its membership changes: its creation entry is offered once that start has finished.
+  const focus = { context_id: "personal-capture", plugin_id: "home", activity: "editing", granularity: "object", object: { kind: "project", id: b.projectId }, targets: [{ kind: "object", role: "object", text: "" }] };
+  for (const deadline = Date.now() + 15_000; ; await new Promise(resolve => setTimeout(resolve, 100))) {
+    const { plan } = await b.web.post<{ plan: { candidates: { origin: string; offer_id: string }[] } }>("/projects/personal/api/contextual/candidates", { pane_id: "personal-capture", focus });
+    if (plan.candidates.some(entry => entry.origin === "intake" && entry.offer_id === "todo")) break;
+    assert.ok(Date.now() < deadline, "the personal space offers Todo's creation entry once Todo has started there");
+  }
+  await b.click(panel + " summary");
+  await b.waitFor("!!document.querySelector('[data-personal-tasks-body]').firstChild");
+  assert.ok(await b.evaluate("!!document.querySelector('[data-personal-tasks-body] form input')"), await b.evaluate<string>("document.querySelector('[data-personal-tasks-body]').textContent"));
+  assert.ok((await b.evaluate<string[]>(offered)).includes("todo"));
+  await b.evaluate("(select => { select.value = Array.from(select.options).find(option => option.value.endsWith('\\u0000todo')).value; })(document.querySelector('[data-personal-tasks-body] select'))");
   // A language choice now reloads the page (总规范第 93 条), so the open capture form is not carried across one here; the
   // reload itself is covered by tests/language-switch-reload.e2e.test.ts.
   await b.evaluate("window.captureInput=document.querySelector('[data-personal-tasks-body] form input'); captureInput.value='B2 personal capture'; captureInput.focus()");
-  assert.equal(await b.evaluate("captureInput.form.querySelector('button').textContent"), await b.evaluate("t.text('workbench.personal-tasks.save')"));
+  assert.equal(await b.evaluate("captureInput.form.querySelector('button[type=submit]').textContent"), await b.evaluate("t.text('workbench.personal-tasks.save')"));
   // A rejected write leaves the original form editable and retryable.
   await b.evaluate(`(() => { const real = window.fetch;
     window.fetch = (input, init) => {
-      if (new URL(input?.url || input, location.href).pathname.endsWith('/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items') && (init?.method || input?.method) === 'POST') {
+      if (new URL(input?.url || input, location.href).pathname === '/projects/personal/api/contextual/create' && (init?.method || input?.method) === 'POST') {
         window.fetch = real;
         return new Promise(resolve => { window.rejectCapture = () => resolve(Response.json({ message: 'capture temporarily unavailable' }, { status: 503 })); });
       }
       return real(input, init);
     };
   })()`);
-  await b.click(panel + " form button");
+  await b.click(panel + " form button[type=submit]");
   await b.waitFor("typeof window.rejectCapture === 'function'");
   assert.equal(await b.evaluate("captureInput.readOnly"), true);
   await b.evaluate("window.rejectCapture()");
-  await b.waitFor("captureInput.form?.lastElementChild.textContent && !captureInput.form.querySelector('button').disabled");
+  await b.waitFor("captureInput.form?.lastElementChild.textContent && !captureInput.form.querySelector('button[type=submit]').disabled");
   assert.deepEqual(await b.evaluate("[captureInput.readOnly, captureInput.value]"), [false, "B2 personal capture"]);
-  await b.click(panel + " form button");
+  await b.click(panel + " form button[type=submit]");
   await b.waitFor("!document.querySelector('[data-personal-tasks-body] form')");
   await b.waitFor("document.querySelector('[data-personal-tasks-body]').textContent === t.text('workbench.personal-tasks.saved')");
-  assert.equal(await member(), true);
-  await b.web.post("/projects/" + b.projectId + "/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items", { title: "B2 project task" });
+  await b.web.post("/projects/" + b.projectId + "/api/plugins/" + todoManifest.plugin_uuid + "/items", { title: "B2 project task" });
   await visit("/projects/personal/");
   const { runningPartitionPlatformServices } = await import("@molis-ai/molis-work-app-local-host");
   const { installIdentity } = await import("@molis-ai/molis-work-plugin-runtime");
-  const { todoManifest } = await import("@molis-ai/molis-work-plugin-todo");
   const { refreshedOverview } = await import("./fixtures/overview-read.js");
   await refreshedOverview(() => b.web.post("/api/runtime/overview/read", { kinds: ["task"] }));
+  // SLIM-20. Ask the real Host for one record per page so both projects exercise the panel’s continuation.
+  await b.evaluate(`(() => { const fetchPage = window.fetch;
+    window.fetch = (input, init) => {
+      if (new URL(input?.url || input, location.href).pathname.endsWith('/api/runtime/overview/read') && typeof init?.body === 'string') {
+        init = { ...init, body: JSON.stringify({ ...JSON.parse(init.body), page_size: 1 }) };
+      }
+      return fetchPage(input, init);
+    };
+  })()`);
   const overview = runningPartitionPlatformServices(b.homeDirectory)!.overview;
   for (const id of ["personal", b.projectId!]) overview.markDirty(id, installIdentity(todoManifest));
   await b.click("[data-personal-tasks=overview] summary");
   await b.waitFor("!!document.querySelector('[data-personal-tasks-body] [role=status]')");
   assert.equal(await b.evaluate("document.querySelectorAll('[data-personal-tasks-body] a').length"), 0);
 
-  await b.waitFor("document.querySelector('[data-personal-tasks-body]')?.textContent.includes('B2 project task')");
+  const more = "[data-personal-tasks-body] button";
+  await b.waitFor("document.querySelector('[data-personal-tasks-body] button')?.textContent === t.text('workbench.personal-tasks.load-more')");
+  const first = await b.evaluate<string>("document.querySelector('[data-personal-tasks-body] a').textContent");
+  assert.ok(first.includes("B2 personal capture") || first.includes("B2 project task"));
+  await b.click(more);
+  await b.waitFor(`(() => {
+    const body = document.querySelector('[data-personal-tasks-body]');
+    return !body.querySelector('button') && body.textContent.includes('B2 personal capture') && body.textContent.includes('B2 project task');
+  })()`);
+  // One group per plugin, under the plugin's own name; both rows are Todo's.
+  const groups = await b.evaluate<{ name: string; rows: number }[]>("Array.from(document.querySelectorAll('[data-personal-tasks-body] > section'), section => ({ name: section.querySelector('h3').textContent, rows: section.querySelectorAll('a').length }))");
+  const todoGroup = groups.find(group => group.rows === 2);
+  assert.ok(todoGroup && todoGroup.name !== await b.evaluate("t.text('workbench.personal-tasks.another-plugin')"), JSON.stringify(groups));
   const links = await b.evaluate<{ title: string; url: string }[]>("Array.from(document.querySelectorAll('[data-personal-tasks-body] a'), a => ({ title: a.textContent, url: a.href }))");
   assert.equal(new URL(links.find(row => row.title.includes("B2 personal capture"))!.url).pathname, "/projects/personal/");
   const owner = new URL(links.find(row => row.title.includes("B2 project task"))!.url);
   assert.equal(owner.pathname, "/projects/" + b.projectId + "/");
+  assert.equal(owner.searchParams.get("openPlugin"), todoManifest.plugin_uuid);
   await b.navigate(() => b.click("[data-personal-tasks-body] a[href^='/projects/" + b.projectId + "/']"));
   await todo.waitFor("document.querySelector('[data-todo-field=title]')?.value === 'B2 project task'");
 });

@@ -8,7 +8,7 @@ import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contra
 import type { IntegrationProviderPort } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { FEED_ACTION_PERMISSIONS, FEED_PLUGIN_ID, FEED_SOURCE_ACTIONS, createFeedSourceHandlers, feedQueryActions, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
+import { FEED_ACTION_PERMISSIONS, FEED_PLUGIN_ID, FEED_SOURCE_ACTIONS, createFeedSourceHandlers, feedManifest, feedQueryActions, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
 import { fromProjectConnection, SignalsModule } from "@molis-ai/molis-work-plugin-feed/store";
 import { DEMO_PROJECT_ID, seedDemoBoard, LocalProjectDatabase, scheduleServiceFor, startWebProjectSchedulers } from "@molis-ai/molis-work-app-local-host";
 import { nextScheduleDueAt } from "@molis-ai/molis-work-service-scheduler";
@@ -16,7 +16,7 @@ import { sourceContentReplicationDefinition } from '@molis-ai/molis-work-plugin-
 import {createProjectReplicaSection,replicaTransaction} from '@molis-ai/molis-work-storage';
 import { SINGLE_PROJECT_ROOT_SQL } from '@molis-ai/molis-work-module-projects';
 import { accountSourceRecord } from "./fixtures/feed-account-source.js";
-import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, recordInstallConsent } from "@molis-ai/molis-work-app-local-host";
 import { authorizeMcpActions } from "../apps/local-host/dist/mcp-action-client.js";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { serveTestHost } from "./fixtures/test-home.js";
@@ -31,6 +31,16 @@ const rss = `<?xml version="1.0"?><rss version="2.0"><channel><title>Product Sig
 const enteredOrFailure = (entered: Promise<void>, pending: Promise<unknown>) => Promise.race([
   entered, pending.then(() => { throw new Error("Sync returned before the external response gate"); }),
 ]);
+
+/**
+ * The person turned Feed on in the demo project, as the project's plugin switch records it (batch 113 P3): its pulls send out, so they pass
+ * only on the stored allow that switch writes. A Host with no catalog has no switch to press; this is that press.
+ */
+async function feedTurnedOn(host: MolisWorkLocalHost) {
+  const service = host.permissions?.service;
+  assert.ok(service, "the Host has its permission service");
+  await recordInstallConsent(service, feedManifest, DEMO_PROJECT_ID, { principal: { kind: "human", entry: "workbench" }, project_id: DEMO_PROJECT_ID });
+}
 
 /** The project's clock, once Feed has asked it for its wakeup (it asks when the installation is recorded as running). */
 async function feedClock(host: MolisWorkLocalHost, reference: ReturnType<typeof molisWorkHostProjectReference>) {
@@ -51,6 +61,7 @@ test("the platform's clock wakes Feed through its registered action, records ref
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); let enabled = true;
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", actionAvailability: (_, action) => !enabled && action.provider.plugin_id === "04e96c4f-993a-405f-8b01-d65d1b47ef51"
     ? { available: false, code: "actions.plugin_disabled", reason: "Disabled" } : { available: true } });
+  await feedTurnedOn(host);
   t.mock.method(globalThis, "fetch", async () => { entered.resolve(); await release.promise; return new Response(rss, { headers: { "content-type": "application/rss+xml" } }); });
   try {
     const clock = await feedClock(host, molisWorkHostProjectReference({ databasePath: database, projectId: DEMO_PROJECT_ID }));
@@ -76,6 +87,7 @@ test("W3-01 C every wakeup of the platform's clock is an operation of its own, n
   const source = sources.register({ kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id }).source;
   sources.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 5 });
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin" });
+  await feedTurnedOn(host);
   t.mock.method(globalThis, "fetch", async () => new Response(rss, { headers: { "content-type": "application/rss+xml" } }));
   try {
     const clock = await feedClock(host, molisWorkHostProjectReference({ databasePath: database, projectId: DEMO_PROJECT_ID }));
@@ -104,6 +116,7 @@ test("BL-feed-precise-wakeup a Feed project idles to sleep with manual or far-fu
     return new Response(rss, { headers: { "content-type": "application/rss+xml" } });
   });
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
+  await feedTurnedOn(host);
   let runRound: (() => Promise<void>) | undefined;
   const schedulers = startWebProjectSchedulers({
     localHost: host,
@@ -241,6 +254,7 @@ for (const mode of ["disabled", "paused", "reconfigured"] as const) {
     let enabled = true, requests = 0;
     const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", actionAvailability: () => enabled ? { available: true }
       : { available: false, code: "actions.plugin_disabled", reason: "Disabled" } });
+    await feedTurnedOn(host);
     const reference = molisWorkHostProjectReference({ databasePath: database, projectId: DEMO_PROJECT_ID });
     t.mock.method(globalThis, "fetch", async () => { requests++; entered.resolve(); await release.promise; return new Response(rss, { headers: { "content-type": "application/rss+xml" } }); });
     try {

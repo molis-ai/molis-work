@@ -663,7 +663,7 @@ test("HTTP Goal page keeps accepted legacy constraints, inputs and outputs reada
   }
 });
 
-test("HTTP event-agree rejects unknown fields and omitted agreement version with no write", async t => {
+test("HTTP event-agree rejects unknown fields with no write; a closure that leaves out the agreement version is taken (BP goals closure versions optional)", async t => {
   const served = await openTestHome(t);
   const withHostCatalog = served.host.configurePersonalPlanning(served.home, withCatalog);
   const project = await withHostCatalog({ homeDirectory: served.home }, async catalog => { const created = await catalog.createProject({ display_name: "HTTP 事件", actor_id: "test" }); catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "goals", actor_id: "test" }); return created; });
@@ -699,17 +699,19 @@ test("HTTP event-agree rejects unknown fields and omitted agreement version with
     assert.equal(unknown.status, 400);
     const unknownBody = await unknown.json() as { code?: string };
     assert.equal(unknownBody.code, "goals.event_http.unexpected_field");
+    const after = app.goalEvents.readState(BOARD, goalId);
+    assert.equal(after.agreement.outcome, before.agreement.outcome);
+    assert.equal(after.observed_event_cursor, before.observed_event_cursor);
+    // Left out, the closure stands on the versions as they are now: the later write wins.
     const omitted = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/event-close`, {
       method: "POST",
       headers: { ...headers, "x-molis-work-idempotency-key": "omit-agreement" },
       body: JSON.stringify({
-        kind: "complete", reason: "漏掉约定版本", expected_config_version: before.config.version,
+        kind: "complete", reason: "没带约定版本", expected_config_version: before.config.version,
       }),
     });
-    assert.equal(omitted.status, 400);
-    const after = app.goalEvents.readState(BOARD, goalId);
-    assert.equal(after.agreement.outcome, before.agreement.outcome);
-    assert.equal(after.observed_event_cursor, before.observed_event_cursor);
+    assert.equal(omitted.status, 200);
+    assert.equal(app.goalEvents.readState(BOARD, goalId).agreement.outcome, before.agreement.outcome);
   } finally {
     store.close();
   }
@@ -1151,28 +1153,15 @@ test("HTTP goal-tree reject prefills displayed relation conflict and keeps the s
     assert.doesNotMatch(page, /Molis Work 会自动附上上方问题/);
     const decisionForm = page.match(/<form\b[^>]*data-goal-tree-decision-form[^>]*>[\s\S]*?<\/form>/)?.[0];
     assert.ok(decisionForm, "必须实际渲染方案决定表单");
-    assert.match(decisionForm, /决定理由或修改意见[\s\S]*必填/);
+    // BP goals proposal decision reason optional.
+    assert.match(decisionForm, /决定理由或修改意见[\s\S]*可选/);
+    assert.doesNotMatch(decisionForm, /<textarea name="reason"[^>]*required/);
     assert.doesNotMatch(decisionForm, /补充说明[\s\S]*可选/);
     const prefilled = decisionForm.match(/<textarea name="reason"[^>]*>([\s\S]*?)<\/textarea>/)?.[1] ?? "";
     assert.match(prefilled, /不能安全写入|不一致/);
     const path = "/api/project-approvals/decide";
     const post = (route: string, body: object) => fetchProject(`${origin}${route}`, { method: "POST",
       headers: { ...headers, "x-molis-work-idempotency-key": randomUUID() }, body: JSON.stringify(body) });
-    const emptyDraft = {
-        decisions: [{ item_id: "item-rel-deactivate", decision: "reject", reason: "" }],
-        reason: "",
-        idempotency_key: "rel-conflict-empty",
-        proposal_id: submitted.proposal.proposal_id,
-    };
-    const emptyRead = await prepareWebReview(goalsActions.treeDecide, emptyDraft, post);
-    const emptyReject = emptyRead.ok ? await post(path, { reference: (await emptyRead.json() as ReviewRequest).reference,
-      choice_id: "apply", request_key: emptyDraft.idempotency_key }) : emptyRead;
-    assert.equal(emptyReject.status, 400, await emptyReject.clone().text());
-    assert.match((await emptyReject.json() as { error: string }).error, /理由|修改意见/);
-    const afterEmpty = app.goalTree.listGoalTreeProposals({
-      project_id: BOARD, proposal_id: submitted.proposal.proposal_id, include_legacy: false,
-    }).proposals[0];
-    assert.equal(afterEmpty?.items[0]?.decision, null);
     const rewritten = "用户改写后的退回：关系已经在提案外解除，请按当前 Goal Tree 重提。";
     const rejectBody = {
       decisions: [{ item_id: "item-rel-deactivate", decision: "reject", reason: rewritten }],

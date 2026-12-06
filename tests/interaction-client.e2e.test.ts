@@ -7,9 +7,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ChromeHarness, ChromePage, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
 import {
-  INTERACTION_CLIENT_SCRIPT, INTERACTION_STYLES, PRIMITIVE_STYLES, TYPEFACE_STYLES,
-  renderControlMetrics, renderIconSprite, renderInteractionQuestion, renderPrimitiveCatalog, renderShapeTokens, renderShellTokens,
+  INTERACTION_CLIENT_SCRIPT,
+  INTERACTION_STYLES,
+  PRIMITIVE_STYLES,
+  TYPEFACE_STYLES,
+  renderControlMetrics,
+  renderIconSprite,
+  renderInteractionQuestion,
+  renderShapeTokens,
+  renderShellTokens,
 } from "@molis-ai/molis-work-design-system";
+import { renderPrimitiveCatalog } from "@molis-ai/molis-work-design-system/board";
 
 // The shared interaction behaviour, exercised in a real browser on the design system's own markup. Nothing here starts a
 // Home or a model. Composition events are synthetic: they prove the event handling, not a real input method.

@@ -25,6 +25,7 @@ import {
 } from "@molis-ai/molis-work-service-observation";
 import { openTestHome } from "./fixtures/test-home.js";
 import { observed } from "./fixtures/observation-block.js";
+import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
 
 installHostUiText();
 
@@ -98,6 +99,8 @@ function createEvaluationFixture(t: test.TestContext, resolveSubject?: Observati
   });
   const service = new ActionService(undefined, {
     observed: (caller, action, value) => layer.observed(caller, action, value),
+    // the Host's permission service as it answers inside one space (113 P 0a PW-6)
+    pluginPermits: permitsInOneSpace,
   });
   const obsBound = layer.actions(() => {
     if (!shellPass) throw new Error("shell door closed");
@@ -218,6 +221,14 @@ test("PWA-51 EC-01 EC-02: end-to-end sample evaluates multi-version object evolu
     ],
   };
 
+  // SLIM-20-L1g: the evaluation owner keeps every caller-supplied item in the stored sample.
+  const expectations = Array.from({ length: 65 }, (_, i) => ({ ...ec01Sample.expectations[0]!, expectation_id: "large-" + i }));
+  const pinned = Array.from({ length: 501 }, (_, i) => "rec-" + i);
+  const large = await fx.user.invoke(evaluationActions.samplesPut, {
+    ...ec01Sample, sample_id: "large-sample", expectations, pinned_record_ids: pinned,
+  });
+  assert.deepEqual(large.sample.expectations, expectations);
+  assert.deepEqual(large.sample.pinned_record_ids, pinned);
   await fx.service.invoke(person(), evaluationActions.samplesPut, ec01Sample);
   const run = await fx.service.invoke(person(), evaluationActions.runsExecute, { sample_id: "ec-01-multi-version" });
   assert.equal(run.effective_verdict, "passed");
@@ -456,7 +467,7 @@ test("EC-16 OCL-12 OCL-14 PWA-54 PWA-55: sample holds survive cleanup while unhe
         outcome: "succeeded",
         occurred_at: "2026-09-01T08:00:00.000Z",
         work: { work_ref: "held-work" },
-        conditions: { skills: [{ id: "skill.summary", version: 1 }], model: { provider: "google", model_id: "gemini-2.5-flash" } },
+        conditions: { skills: [{ id: "skill.summary" }], model: { provider: "google", model_id: "gemini-2.5-flash" } },
         evidence: [{ role: "output", ref: { kind: "content", media_type: "text/plain", text: "含里程碑风险清单的完整摘要" } }],
       },
       {
@@ -557,7 +568,7 @@ test("EC-16 OCL-12 OCL-14 PWA-54 PWA-55: sample holds survive cleanup while unhe
   assert.equal(cutoffRun.effective_verdict, "unknown");
   assert.equal(cutoffRun.unknown_reasons.includes("window_incomplete"), true);
 
-  // Six-stage cross-version comparison (PWA-54): baseline fails at skill & delivery, candidate passes on p2 after Skill upgrade.
+  // Six-stage cross-version comparison (PWA-54): baseline fails at skill & delivery, candidate passes on p2 with another Skill added (a Skill keeps only its latest version, decision 70).
   await fx.service.invoke(pluginCaller("pages", "p2"), observationActions.report, {
     facts: [
       {
@@ -565,7 +576,7 @@ test("EC-16 OCL-12 OCL-14 PWA-54 PWA-55: sample holds survive cleanup while unhe
         outcome: "succeeded",
         occurred_at: "2026-11-15T09:30:00.000Z",
         work: { work_ref: "compare-v1" },
-        conditions: { skills: [{ id: "skill.summary", version: 1 }], model: { provider: "google", model_id: "gemini-2.5-flash" } },
+        conditions: { skills: [{ id: "skill.summary" }], model: { provider: "google", model_id: "gemini-2.5-flash" } },
         evidence: [{ role: "output", ref: { kind: "content", media_type: "text/plain", text: "初版泛泛总结" } }],
       },
     ],
@@ -618,7 +629,7 @@ test("EC-16 OCL-12 OCL-14 PWA-54 PWA-55: sample holds survive cleanup while unhe
         outcome: "succeeded",
         occurred_at: "2026-11-15T09:45:00.000Z",
         work: { work_ref: "compare-v2" },
-        conditions: { skills: [{ id: "skill.summary", version: 2 }], model: { provider: "google", model_id: "gemini-2.5-flash" } },
+        conditions: { skills: [{ id: "skill.summary" }, { id: "skill.polish" }], model: { provider: "google", model_id: "gemini-2.5-flash" } },
         evidence: [{ role: "output", ref: { kind: "content", media_type: "text/plain", text: "新版：量化指标达 98%，已明确下一步责任人" } }],
       },
     ],
@@ -637,7 +648,7 @@ test("EC-16 OCL-12 OCL-14 PWA-54 PWA-55: sample holds survive cleanup while unhe
   });
   assert.equal(comparison.comparable, true);
   assert.deepEqual(comparison.verdict_change, { from: "failed", to: "passed" });
-  assert.equal(comparison.incomparable_differences.some((d) => d.includes("Skill 版本变化")), true);
+  assert.equal(comparison.incomparable_differences.some((d) => d.includes("Skill 变化")), true);
   const skillStageDiff = comparison.stage_diffs.find((s) => s.stage === "skill");
   assert.equal(skillStageDiff?.baseline_verdict, "failed");
   assert.equal(skillStageDiff?.candidate_verdict, "passed");
@@ -685,8 +696,23 @@ test("EC-16 OCL-12 OCL-14 PWA-54 PWA-55: sample holds survive cleanup while unhe
   assert.equal(retainedRun.run_id, heldRun.run_id);
 });
 
+test("BLIND-26: a Host mounts the evaluation only when it is switched on, by its option or MOLIS_WORK_ENABLE_EVALUATION=1", async (t) => {
+  const listed = async (options: { evaluation?: boolean }) => {
+    const testHome = await openTestHome(t, { host: options });
+    return (await testHome.host.homeActionClient().discover(person())).some((view) => view.provider.provider_id === EVALUATION_PROVIDER_ID);
+  };
+  const before = process.env.MOLIS_WORK_ENABLE_EVALUATION;
+  t.after(() => { if (before === undefined) delete process.env.MOLIS_WORK_ENABLE_EVALUATION; else process.env.MOLIS_WORK_ENABLE_EVALUATION = before; });
+  delete process.env.MOLIS_WORK_ENABLE_EVALUATION;
+  assert.equal(await listed({}), false, "a person's Home lists no evaluation action");
+  assert.equal(await listed({ evaluation: true }), true, "the evaluation scripts switch it on");
+  process.env.MOLIS_WORK_ENABLE_EVALUATION = "1";
+  assert.equal(await listed({}), true, "the development switch turns it on");
+  assert.equal(await listed({ evaluation: false }), false, "a Host's own option wins over the switch");
+});
+
 test("Host composition: evaluation keeps no library of its own and borrows the Home's observation block when called, evaluates real Todo plugin work, and clears project rows on deletion", async (t) => {
-  const testHome = await openTestHome(t);
+  const testHome = await openTestHome(t, { host: { evaluation: true } });
   const evaluationFolder = join(testHome.home, "evaluation"), blockFile = join(testHome.home, "observation", "observation.db");
   assert.equal(existsSync(evaluationFolder), false, "evaluation makes no library of its own at startup");
 
@@ -1786,7 +1812,7 @@ test("QRF-02: a live hold on one pinned record cannot cover the second record's 
 });
 
 test("QRF-01: a same-action retry is attributed to the frozen target and its owner's changed revision", async t => {
-  const fixture = await openTestHome(t);
+  const fixture = await openTestHome(t, { host: { evaluation: true } });
   const project = await fixture.createProject("核对目标写入", ["todo"]);
   const project_id = project.project_id;
   const caller = person({ project_id, permissions: TODO_ACTION_PERMISSIONS });

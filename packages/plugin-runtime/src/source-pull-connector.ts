@@ -5,7 +5,7 @@ import {
   PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION, type ConnectorPullReceipt, type ConnectorPullRequest, type ConnectorSignalDraft, type PluginConnectorAccountState, type PluginConnectorSourceClient, type RawEventAdapter,
 } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import type { ConnectorRawEvent } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { assertCapturedPluginActionCurrent, currentPluginInvocation, holdPluginResult, inPluginInstance, pluginInvocationReadOnly } from "./action-scope.js";
+import { assertCapturedPluginActionCurrent, currentPluginInvocation, enterPluginRead, holdPluginResult, inPluginInstance, pluginInvocationReadOnly } from "./action-scope.js";
 import { slotTarget, type PluginConnectionTarget } from "./connections-service.js";
 import type { PluginSourcePullGate, PluginSourcePullRun } from "./source-pull-service.js";
 
@@ -71,7 +71,7 @@ export function createPluginConnectorSourceClient(manifest: PluginManifest, port
       const slot = slotOf(slot_id), id = integration(integration_id), scope = enter(both, false);
       currentFor(scope, both, scope.signal)();
       const adapter = await port.open(slot.service_id, id);
-      return { adapter: { plugin_id: String(adapter.plugin_id), version: String(adapter.version) } };
+      return { adapter: { plugin_id: String(adapter.plugin_id) } };
     },
     async pull(request, options) {
       const checked = checkedPull(request), slot = slotOf(checked.slot_id), scope = enter(both, true);
@@ -98,10 +98,12 @@ export function createPluginConnectorSourceClient(manifest: PluginManifest, port
       if (!Array.isArray(service_ids) || service_ids.length > MAX_SERVICES || !service_ids.every(id => typeof id === "string" && declared.has(id))) {
         throw errors.source_pull_connector_request_invalid("只能问 Manifest 声明了连接槽的服务");
       }
-      const scope = enter([PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION], false);
-      currentFor(scope, [PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION], scope.signal)();
+      // Which of the declared services has an account, and whether it can be pulled: a pure read, never a credential or token (C-02). Any call
+      // of this installation may ask, its action declaring the permission or not, and the permission service is asked as for a read (总规范
+      // §5.9 统筹口径二十四); the person turning the permission off refuses it.
+      const current = enterPluginRead(gate, PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION, message => errors.source_pull_connector_call_required(message));
       const answer = await port.accounts([...new Set(service_ids)]);
-      currentFor(scope, [PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION], scope.signal)();
+      current();
       return Object.fromEntries(Object.entries(answer).filter(([service]) => declared.has(service)).map(([service, state]) => [service, {
         bound: state.bound === true, pullable: state.pullable === true, title: typeof state.title === "string" && state.title.trim() ? state.title.trim().slice(0, 120) : service }]));
     },

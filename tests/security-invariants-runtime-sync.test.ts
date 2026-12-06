@@ -39,7 +39,7 @@ async function fixture(t: import('node:test').TestContext,maintain?:()=>void,spa
   };
   const runtime = new PluginRuntime(undefined, executor,{owners: ISOLATED_OWNERS,actions:{registry:new ActionService()}}), supervisor = new PluginSupervisor(runtime);
   await supervisor.start([{ definition: sample.definition, grants: ['storage:private'] }]);
-  assert.equal(runtime.list()[0]!.publisher_trust, 'unsigned');
+  assert.equal(runtime.list()[0]!.plugin_id, manifest.plugin_uuid);
   t.after(async () => { for (const installed of runtime.list()) if (installed.state === 'running') await runtime.stop(installed.install_id); });
   const authority = { authorize() { if (!account) throw new Error('ACCOUNT_REVOKED'); }, record: (id: string) => runtime.get(id) };
   const bind = () => bindRuntimeSyncCollection(supervisor, manifest.plugin_uuid, 'notes', authority);
@@ -48,7 +48,7 @@ async function fixture(t: import('node:test').TestContext,maintain?:()=>void,spa
 
 test('S-136 PCSYNC-25 independent SDK owner binds current identity, sends exact attachment bytes and never echoes remote content', async t => {
   const a = await fixture(t), b = await fixture(t), binding = (await a.bind())!, target = (await b.bind())!;
-  assert.equal(binding.publisher_signature, a.manifest.publisher.signature); assert.equal(binding.collection.id, 'notes');
+  assert.equal(binding.plugin_id, a.manifest.plugin_uuid); assert.equal(binding.collection.id, 'notes');
   assert.equal(binding.available(), true);
   const bytes = Buffer.from([0, 255, 128, 13, 10]); a.sample.edit('note-1', { text: '完整正文', attachment: bytes.toString('base64') });
   const mutation = binding.replica.next()!, encoded = binding.content!.encode(mutation.key, mutation.value);

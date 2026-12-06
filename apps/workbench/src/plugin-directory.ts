@@ -1,4 +1,3 @@
-import { PLUGIN_OFFERS } from "@molis-ai/molis-work-ui-host";
 import { stageOpeningView } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { UI_VIEW_GROUPS, UI_VIEW_HUES, UI_VIEW_RAILS, UI_VIEW_SLOTS } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { DirectoryView, PluginDirectory, PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
@@ -20,6 +19,11 @@ function line(value: unknown): string | null {
 const key = (value: unknown): string | null => typeof value === "string" && KEY.test(value) ? value : null;
 const knownIcon = (name: unknown): name is PluginIconName => typeof name === "string" && icons.has(name);
 
+function recordKinds(value: unknown): { record_kinds?: string[] } {
+  const kinds = Array.isArray(value) ? [...new Set(value.flatMap(kind => { const clean = key(kind); return clean ? [clean] : []; }))] : [];
+  return kinds.length ? { record_kinds: kinds } : {};
+}
+
 function sanitizeView(view: DirectoryView, chosen: boolean): DirectoryView | null {
   const viewId = key(view.view_id), title = line(view.title);
   if (!viewId || !title || !(UI_VIEW_SLOTS as readonly string[]).includes(view.slot)) return null;
@@ -30,6 +34,7 @@ function sanitizeView(view: DirectoryView, chosen: boolean): DirectoryView | nul
     ...(knownIcon(view.icon) ? { icon: view.icon } : {}),
     ...(view.keep_alive === true ? { keep_alive: true } : {}),
     ...(view.accepts_objects === true ? { accepts_objects: true } : {}),
+    ...recordKinds(view.record_kinds),
     ...(view.slot === "side" && view.context_binding === "focused-object" ? { context_binding: view.context_binding } : {}),
     ...(view.slot === "side" && view.opens_items === true ? { opens_items: true } : {}),
     ...(typeof view.order === "number" && Number.isFinite(view.order) ? { order: view.order } : {}),
@@ -58,8 +63,8 @@ export function sanitizePluginDirectory(directory: PluginDirectory): PluginDirec
     seen.add(id);
     const chosen = entry.chosen === true;
     const views = (entry.ui.views ?? []).flatMap(view => { const clean = sanitizeView(view, chosen); return clean ? [clean] : []; });
-    const offers = PLUGIN_OFFERS.filter(offer => Array.isArray(entry.offers) && entry.offers.includes(offer));
-    entries.push({ id, plugin_id: pluginId, name, ...(summary ? { summary } : {}), ...(offers.length ? { offers } : {}), chosen,
+    const uses = [...new Set((Array.isArray(entry.uses) ? entry.uses : []).flatMap(value => { const clean = key(value); return clean ? [clean] : []; }))];
+    entries.push({ id, plugin_id: pluginId, name, ...(summary ? { summary } : {}), ...(uses.length ? { uses } : {}), chosen,
       ...(chosen ? trustedMarks(entry) : homeMarks(entry)), ui: { views } });
   }
   return entries;
@@ -106,6 +111,11 @@ export function scriptJson(value: unknown): string {
  */
 export interface ClientDirectoryEntry {
   readonly id: string;
+  /**
+   * The plugin's UUID (`plugin_uuid`), for a plugin's entry; the platform's own places have none. A link made where the key is not known
+   * (a row read across projects) names the plugin by it, and the page opens the entry it belongs to.
+   */
+  readonly uuid?: string;
   /** The icon for a tab opening this surface. */
   readonly icon: PluginIconName;
   /** The Manifest view shown when the tab has no explicit view. */
@@ -113,6 +123,8 @@ export interface ClientDirectoryEntry {
   /** Manifest view IDs that request retention while hidden. */
   readonly keep_alive_views: readonly string[];
   readonly accepts_objects: boolean;
+  /** Record kind → the view that opens it in place and answers `open-record` (its `record_kinds`; the first view listing a kind). */
+  readonly record_views?: Readonly<Record<string, string>>;
   readonly hue: string | null;
   readonly order?: number;
   /** The side tab (`plugin:<id>/<view>`) opening this plugin lands in, when its only place is a side view. */
@@ -141,12 +153,16 @@ export function clientPluginDirectory(directory: PluginDirectory, offered: reado
       const views = entry.ui.views;
       const opening = stageOpeningView(entry);
       const navigator = views.find(view => view.slot === "navigator");
+      const records: Record<string, string> = {};
+      for (const view of views) for (const kind of recordKinds(view.record_kinds).record_kinds ?? []) if (!Object.hasOwn(records, kind)) records[kind] = view.view_id;
       return {
         id: entry.id,
+        uuid: entry.plugin_id,
         icon: [opening?.icon, navigator?.icon].find(knownIcon) ?? "package",
         ...(opening ? { opening_view: opening.view_id } : {}),
         keep_alive_views: views.filter(view => view.keep_alive === true).map(view => view.view_id),
         accepts_objects: views.some(view => view.accepts_objects === true),
+        ...(Object.keys(records).length ? { record_views: records } : {}),
         hue: views.find(view => view.hue !== undefined)?.hue ?? null,
         ...place(entry.id),
         ...side(entry.id),

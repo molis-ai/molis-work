@@ -7,7 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { TestContext } from "node:test";
 import { WebSocket } from "ws";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { WEB_CONTROL_TOKEN_RELATIVE_PATH } from "@molis-ai/molis-work-app-local-host";
+import { WEB_CONTROL_TOKEN_RELATIVE_PATH, recordShippedEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
 
 /** Starts `program` as a live project terminal through whatever door the Host offers (a plugin's `services.terminal`; the `/pty` channel only
  * attaches) and answers its panel. */
@@ -22,6 +22,8 @@ export async function seedEntryProject(homeDirectory: string): Promise<string> {
   try {
     const project = await catalog.createProject({ display_name: "Shutdown stream fixture", actor_id: "test-user" });
     catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "git", actor_id: "test-user" });
+    // The person turned these plugins on, as the product's own entries record it (决定 70 行为即授权; batch 113 P3): their agreement to the services those plugins use only on a stored allow.
+    await recordShippedEnabledConsentAtHome(homeDirectory, project.project_id, ["git"]);
     return project.project_id;
   } finally { await catalog.close(); }
 }

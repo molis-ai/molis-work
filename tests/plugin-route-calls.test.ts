@@ -26,8 +26,8 @@ async function routesPlugin(declared: readonly string[], routes: (activation: Ac
   const activations: Activation[] = [], noted: StoppedServiceCall[] = [], ends = new WeakMap<object, () => void>();
   const definition: PluginDefinition = {
     manifest: { plugin_uuid: PLUGIN_ID, version: "1.0.0", name: "Route calls", kind: "app",
-      publisher: { publisher_id: "example", signature: "example-route-calls" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-      permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+      publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       routes: declared.map(route_id => ({ route_id, method: "POST" as const, path: `/${route_id}` })) },
     async start(context) {
       let over = false;

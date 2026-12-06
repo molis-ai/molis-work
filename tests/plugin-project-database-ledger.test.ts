@@ -5,7 +5,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import {
-  PLUGIN_PROJECT_DATABASES_SCHEMA_SQL, inspectPluginProjectDatabaseSet, openPluginProjectDatabase, stageProjectDatabaseDiscard, type PluginProjectSchemaInspector,
+  PLUGIN_PROJECT_DATABASES_SCHEMA_SQL, inspectPluginProjectDatabaseSet, openPluginProjectDatabase, type PluginProjectSchemaInspector,
 } from "@molis-ai/molis-work-plugin-runtime";
 import { describeSqliteBaseline, describeSqliteSchema, listSqliteObjects } from "@molis-ai/molis-work-storage";
 
@@ -32,13 +32,13 @@ const NOTES: PluginDatabaseDeclaration = {
     ) STRICT;
   `,
 };
-const OWNER = { plugin_id: "2be19f6f-5834-4668-8ffa-2f41b1a12c89", publisher_signature: "publisher-a", declaration: NOTES };
+const OWNER = { plugin_id: "2be19f6f-5834-4668-8ffa-2f41b1a12c89", declaration: NOTES };
 
 const manifest = (databases: unknown) => ({
     plugin_uuid: "2be19f6f-5834-4668-8ffa-2f41b1a12c89", version: "0.1.0", name: "Notes", kind: "native",
-    publisher: { publisher_id: "example", signature: "publisher-a" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "storage:private", reason: "把笔记存进项目库里自己的表" }],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     ...(databases === undefined ? {} : { databases }),
   });
 
@@ -73,7 +73,7 @@ test("PLIB-02 the first open makes the declared tables in one transaction with t
   const first = open(db);
   assert.equal(first.created, true);
   assert.deepEqual(first.record, {
-    plugin_id: "2be19f6f-5834-4668-8ffa-2f41b1a12c89", publisher_signature: "publisher-a", version: 1,
+    plugin_id: "2be19f6f-5834-4668-8ffa-2f41b1a12c89", version: 1,
     objects: ["notes_items", "notes_items_body_idx", "notes_links"], created_at: "2026-10-20T01:00:00.000Z",
   });
   const tables = describeSqliteSchema(db).tables, declared = describeSqliteBaseline({ version: 1, schema: NOTES.schema }).tables;
@@ -182,12 +182,11 @@ test("PLIB-04 with no ledger row, a library that already holds a name of the dec
   }
 });
 
-test("PLIB-04 a recorded library opens only for the publisher that made it, at its version, with its tables as declared; a version apart stops only that plugin", () => {
+test("PLIB-04 a recorded plugin library opens for its owning UUID, at its version, with its tables as declared; a version apart stops only that plugin", () => {
   const db = library();
   open(db);
   const recorded = ledger(db);
 
-  refused("plugin.project_database.publisher_mismatch", () => open(db, inspector(), { ...OWNER, publisher_signature: "publisher-b" }), /另一个发布者/u);
   refused("plugin.project_database.shape_mismatch", () => open(db, inspector(), { ...OWNER, declaration: { ...NOTES,
     schema: NOTES.schema.replace("CREATE INDEX IF NOT EXISTS notes_items_body_idx ON notes_items(project_id, body);", "") } }));
   assert.throws(() => open(db, inspector(), { ...OWNER, declaration: { ...NOTES, version: 2 } }), (error: unknown) => {
@@ -254,23 +253,3 @@ test("offline project inspection verifies the same compiled sync triggers as the
   assert.throws(() => openPluginProjectDatabase(db, OWNER, schema, {path:PATH,platformSchema}), {code:"plugin.project_database.shape_mismatch"});
 });
 
-test("B47-K4 a fresh project library discards only verified tables and puts back the rows if installation fails", t => {
-  const db = library(), inspect = inspector(), schema = {declaration: NOTES};
-  t.after(() => db.close());
-  openPluginProjectDatabase(db, OWNER, inspect, {path: PATH});
-  db.exec("INSERT INTO notes_items VALUES('p-1','n','original'); INSERT INTO notes_links VALUES('p-1','n','target'); INSERT INTO feed_items VALUES('p-1','other')");
-  const before = ledger(db);
-  refused("plugin.project_database.publisher_mismatch", () => stageProjectDatabaseDiscard(db, {...OWNER, publisher_signature: "publisher-b"}, schema, schema, inspect, PATH));
-  assert.deepEqual(ledger(db), before);
-  const staged = stageProjectDatabaseDiscard(db, OWNER, schema, schema, inspect, PATH)!;
-  assert.deepEqual(ledger(db), []);
-  openPluginProjectDatabase(db, OWNER, inspect, {path: PATH});
-  assert.equal(db.prepare("SELECT 1 FROM notes_items").get(), undefined);
-  db.exec("INSERT INTO feed_items VALUES('p-1','written-during-install')");
-  staged.restore();
-  staged.close();
-  assert.deepEqual(ledger(db), before);
-  assert.equal(db.prepare("SELECT body FROM notes_items").get()?.body, "original");
-  assert.equal(db.prepare("SELECT target FROM notes_links").get()?.target, "target");
-  assert.deepEqual(db.prepare("SELECT item_id FROM feed_items ORDER BY item_id").all().map(row => row.item_id), ["other", "written-during-install"]);
-});

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { addProjectInputFolder, setProjectOutputFolder } from "./fixtures/project-directories-http.js";
+import { setProjectDefaultFolder, setProjectFolderAccess } from "./fixtures/project-directories-http.js";
 import { CODING_COMPOSER, CODING_OPEN } from "./fixtures/coding-composer.js";
 import { gitEditor, chooseConflict, edit, decide } from "./fixtures/git-edit-drafts.js";
 import test from "node:test";
@@ -124,10 +124,10 @@ for (const kind of ["index", "conflict"] as const) test(`QEA-78 a late output-di
   const { browser, frame, root, workspace } = ctx;
   await browser.setViewport(1440, 1000);
   if (kind === "index") for (const file of ["one.txt", "two.txt"]) await writeFile(join(root, file), "modified " + file + "\n");
-  await addProjectInputFolder(browser.web, browser.projectId!, root);
   const other = join(browser.homeDirectory, "output-for-permission"); await mkdir(other);
   execFileSync("git", ["init", "-q", "-b", "other-output", other]);
-  await setProjectOutputFolder(browser.web, browser.projectId!, other);
+  await setProjectDefaultFolder(browser.web, browser.projectId!, other);
+  await setProjectFolderAccess(browser.web, browser.projectId!, root, "read");
   await browser.reloadPage(); await ctx.show();
   await ctx.startCodingSession();
   const add = `${CODING_COMPOSER} [data-composer-add]`;
@@ -161,7 +161,7 @@ for (const kind of ["index", "conflict"] as const) test(`QEA-78 a late output-di
     await frame.click(row("one.txt")); await frame.waitFor("!document.querySelector('[data-git-index-action]').hidden");
     await frame.click("[data-git-index-action]");
   }
-  const refusal = kind === "conflict" ? "[data-git-conflict-state] .git-set-output" : "[data-git-notice] .git-set-output";
+  const refusal = kind === "conflict" ? "[data-git-conflict-state] .git-set-read-write" : "[data-git-notice] .git-set-read-write";
   await frame.waitFor(`document.querySelector(${JSON.stringify(refusal)})?.checkVisibility()`);
   await browser.evaluate(`{const request=molisWorkRequest;window.molisWorkRequest=async(url,options)=>{
     const value=await request(url,options);

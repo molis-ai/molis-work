@@ -54,15 +54,15 @@ export interface VcsPlace {
   readonly root: string;
   /** The repository directory git uses for this work tree (`<root>/.git`, or `<main>/.git/worktrees/<name>`). */
   readonly gitdir: string;
-  /** The project's output directory this place belongs to, when it is the output or derived from it. */
+  /** The read-write folder of the project this place belongs to, when it is that folder or derived from it. */
   readonly output: string | null;
   readonly workspace_id: string | null;
   readonly derived: string | null;
 }
 
 /**
- * The `.git` of a directory, read as files: a directory for the output itself; for a derived work tree, a `gitdir:` file naming
- * `<output>/.git/worktrees/<n>` whose own `gitdir` file names this directory's `.git` back and whose `commondir` names the output's `.git`.
+ * The `.git` of a directory, read as files: a directory for the folder itself; for a derived work tree, a `gitdir:` file naming
+ * `<folder>/.git/worktrees/<n>` whose own `gitdir` file names this directory's `.git` back and whose `commondir` names the folder's `.git`.
  * Anything else, a link included, is another repository and refused. A directory without `.git` is not a repository.
  */
 export async function repositoryOf(root: string, expect: { readonly kind: VcsPlace["kind"]; readonly output: string | null }): Promise<{ gitdir: string; output: string | null }> {
@@ -84,7 +84,7 @@ export async function repositoryOf(root: string, expect: { readonly kind: VcsPla
     throw vcsErrors.parent_repository("这个目录的 .git 指向别处");
   }
   const main = path.dirname(path.dirname(path.dirname(gitdir)));
-  if (expect.kind === "derived" && main !== expect.output) throw vcsErrors.parent_repository("派生目录不属于这个输出目录的仓库");
+  if (expect.kind === "derived" && main !== expect.output) throw vcsErrors.parent_repository("派生目录不属于这个目录的仓库");
   // A run's frozen place reads either the Host's earlier writers' folder of that repository or an installation's derived area under it.
   if (expect.kind === "source_run" && !inside(path.join(path.dirname(main), WRITERS, shortHash(main)), root)) {
     throw vcsErrors.parent_repository("运行位置的 .git 指向别处");
@@ -214,7 +214,7 @@ export interface VcsReviewedWrite {
 }
 
 /**
- * Writes reviewed files into the output directory (S-git-plugin-command-scope ⑨, S-11): every path checked, every `before_fingerprint`
+ * Writes reviewed files into a read-write directory (S-git-plugin-command-scope ⑨, S-11): every path checked, every `before_fingerprint`
  * compared (deletions too), and only then written, each through a temporary file renamed over the old one; a deletion removes only a
  * regular file. A failure after the first write is `vcs.uncertain`. `assertCurrent` runs right before each write.
  */

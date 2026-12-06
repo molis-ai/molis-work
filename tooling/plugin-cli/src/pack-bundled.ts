@@ -1,26 +1,15 @@
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { defineErrorCodes } from '@molis-ai/molis-work-contracts/platform/actions';
-import { pluginErrors, type PluginLocalesDeclaration, type PluginPackageBundle, type PluginPackageSigner } from '@molis-ai/molis-work-contracts/platform/plugin';
-import { signPluginPackage, verifyPluginPackageSignature } from '@molis-ai/molis-work-plugin-runtime';
-import type { LocalPackageSignInput } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
+import { pluginErrors, type PluginLocalesDeclaration, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
+import type { ContentPackageDraft } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { completeContentPackagePayload } from '@molis-ai/molis-work-plugin-sdk';
+import { parsePluginPackage } from '@molis-ai/molis-work-plugin-runtime';
 import { contentDraftFromFolder, contentPayloadFromFolder, type PackContentOptions } from './pack-content.js';
-import { writePluginPackageFile } from './package-files.js';
 
-// `pack-bundled`: a content package the installer ships uninstalled (specs/skill-packs/contract-design.md §3, 「随包带上、还没装」),
-// made from its source folder — `skills/` packed as `pack-content` packs it, with the publishing choices written down beside it in
-// `pack-content.json` instead of on a command line — and signed in the same step. A bundled package is never unsigned: the Host lists
-// and installs it as any signed package, so a missing key stops here. The official packages are signed with Molis Work's publisher
-// key, which this step takes by reference (a signer, or a key file it is pointed at) and never holds; that key and the release step
-// that calls this are batch 26's (26-9).
-
-const bundledErrors = defineErrorCodes('plugin', { publisher_key_missing: 'invalid' });
-
-/** The file beside `skills/` that writes the publishing choices `pack-content` takes as options. */
+/** The file beside `skills/` that writes a content pack's publishing choices. */
 export const BUNDLED_PACK_OPTIONS_FILE = 'pack-content.json';
-// No `scope`: a signed package is installed into a project's partition and nowhere else (batch 109-3), so the key is refused as any unknown one.
-const OPTION_KEYS = new Set(['plugin_uuid', 'version', 'name', 'name_text', 'summary', 'summary_text', 'publisher_id', 'compatible_from', 'locales', 'system']);
+// `scope: "home"` makes the person's own Skill pack, a member of every partition (user decision 2026-11-28); left out, `project`.
+const OPTION_KEYS = new Set(['plugin_uuid', 'name', 'name_text', 'summary', 'summary_text', 'publisher_id', 'locales', 'scope', 'system']);
 
 const invalid = (message: string): never => { throw pluginErrors.package_invalid(`${BUNDLED_PACK_OPTIONS_FILE}：${message}`); };
 const text = (value: unknown, key: string, required: boolean): string | undefined => {
@@ -29,20 +18,19 @@ const text = (value: unknown, key: string, required: boolean): string | undefine
 };
 
 /** The choices `pack-content.json` writes, read strictly: a key it does not take, or a value of the wrong kind, is refused by name. */
-export async function readBundledPackOptions(directory: string): Promise<Omit<PackContentOptions, 'publisherKeyId'>> {
+export async function readBundledPackOptions(directory: string): Promise<PackContentOptions> {
   let raw: unknown;
   try { raw = JSON.parse(await readFile(join(directory, BUNDLED_PACK_OPTIONS_FILE), 'utf8')); } catch (error) { return invalid(`读不了：${error instanceof Error ? error.message : String(error)}`); }
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return invalid('要是一个对象');
   const fields = raw as Record<string, unknown>;
   for (const key of Object.keys(fields)) if (!OPTION_KEYS.has(key)) invalid(`不认识的键 ${key}`);
-  const from = fields.compatible_from;
-  if (from !== undefined && (!Array.isArray(from) || !from.every(item => typeof item === 'string'))) invalid('compatible_from 要写成版本号的列表');
   const summary = text(fields.summary, 'summary', false);
-  return { pluginId: text(fields.plugin_uuid, 'plugin_uuid', true)!, version: text(fields.version, 'version', true)!, name: text(fields.name, 'name', true)!,
+  if (fields.scope !== undefined && fields.scope !== 'project' && fields.scope !== 'home') invalid('scope 只能是 "project" 或 "home"');
+  return { pluginId: text(fields.plugin_uuid, 'plugin_uuid', true)!, name: text(fields.name, 'name', true)!,
     publisherId: text(fields.publisher_id, 'publisher_id', true)!,
     ...(fields.name_text !== undefined ? { nameText: fields.name_text as PackContentOptions['nameText'] } : {}),
     ...(fields.summary_text !== undefined ? { summaryText: fields.summary_text as PackContentOptions['summaryText'] } : {}),
-    ...(summary ? { summary } : {}), ...(from ? { upgradesFrom: from as string[] } : {}),
+    ...(summary ? { summary } : {}), ...(fields.scope !== undefined ? { scope: fields.scope as 'project' | 'home' } : {}),
     ...(fields.locales !== undefined ? { localeSource: { directory, declaration: fields.locales as PluginLocalesDeclaration } } : {}) };
 }
 
@@ -66,11 +54,11 @@ export async function readSystemPackChoice(directory: string): Promise<{ default
  * `<outputDirectory>/<plugin_uuid>.json` in the Host's build output. The Host reads it as its own content, as it reads a built-in
  * plugin's methods; nobody installs or signs it.
  */
-export async function packSystemPack(directory: string, outputDirectory: string): Promise<{ draft: LocalPackageSignInput; file: string }> {
+export async function packSystemPack(directory: string, outputDirectory: string): Promise<{ draft: ContentPackageDraft; file: string }> {
   const options = await readBundledPackOptions(directory), system = await readSystemPackChoice(directory);
   if (!system) invalid('这个包没有写 system');
   const draft = await contentDraftFromFolder(join(directory, 'skills'), options);
-  completeContentPackagePayload(draft, { publisher_id: options.publisherId, signature: 'ed25519:sha256:' + '0'.repeat(64) });
+  completeContentPackagePayload(draft, { publisher_id: options.publisherId });
   const file = join(outputDirectory, `${options.pluginId}.json`);
   await mkdir(outputDirectory, { recursive: true });
   await rm(file, { force: true });
@@ -78,38 +66,17 @@ export async function packSystemPack(directory: string, outputDirectory: string)
   return { draft, file };
 }
 
-/**
- * Packs the bundled package in `directory` (`skills/` and `pack-content.json`) and signs it with `signer`, whose identity becomes the
- * Manifest's publisher signature; the signed package is checked as the Host checks one before it is written to
- * `<outputDirectory>/<plugin_uuid>.json`, never over an existing file. Without a signer nothing is packed: `plugin.publisher_key_missing`.
- */
-export async function packBundledContent(directory: string, outputDirectory: string, signer: PluginPackageSigner | undefined): Promise<{ bundle: PluginPackageBundle; file: string }> {
-  if (!signer) {
-    throw bundledErrors.publisher_key_missing('随安装包带上的包要用发布者密钥签名，这里没有给密钥，什么也没写。官方包用 Molis Work 的官方发布者密钥（第 26 批 26-9）；自己试的时候给一把测试密钥');
-  }
-  const options = await readBundledPackOptions(directory);
-  const payload = await contentPayloadFromFolder(join(directory, 'skills'), { ...options, publisherKeyId: signer.publisher_identity });
-  const bundle = signPluginPackage({ payload, signature: null, publisher_key: null }, signer);
-  verifyPluginPackageSignature(bundle);
-  const file = join(outputDirectory, `${payload.manifest.plugin_uuid}.json`);
-  await mkdir(outputDirectory, { recursive: true });
-  await writePluginPackageFile(file, bundle);
-  return { bundle, file };
+/** The content package a directory with `pack-content.json` and `skills/` makes, in memory: what `pack` and `install` make of it. */
+export async function bundleContentProject(directory: string): Promise<PluginPackageBundle> {
+  return parsePluginPackage({ payload: await contentPayloadFromFolder(join(directory, 'skills'), await readBundledPackOptions(directory)) });
 }
 
-/**
- * Packs the bundled package in `directory` without a publisher, for a release that has no publisher key of its own yet (batch 26,
- * 26-1): the declaration and files the Host signs with the Home's own publisher identity when the person installs it (用户 2026-11-14
- * 定). Written to `<outputDirectory>/<plugin_uuid>.draft.json`, replacing the one a previous build left; the draft is checked as the Host
- * will check it once a publisher is filled in.
- */
-export async function packBundledDraft(directory: string, outputDirectory: string): Promise<{ draft: LocalPackageSignInput; file: string }> {
-  const options = await readBundledPackOptions(directory);
-  const draft = await contentDraftFromFolder(join(directory, 'skills'), options);
-  completeContentPackagePayload(draft, { publisher_id: options.publisherId, signature: 'ed25519:sha256:' + '0'.repeat(64) });
-  const file = join(outputDirectory, `${options.pluginId}.draft.json`);
+/** Builds the release's ordinary installable content package. */
+export async function packBundledContent(directory: string, outputDirectory: string): Promise<{ bundle: PluginPackageBundle; file: string }> {
+  const bundle = await bundleContentProject(directory), payload = bundle.payload;
+  const file = join(outputDirectory, `${payload.manifest.plugin_uuid}.json`);
   await mkdir(outputDirectory, { recursive: true });
   await rm(file, { force: true });
-  await writeFile(file, JSON.stringify(draft) + '\n', { flag: 'wx' });
-  return { draft, file };
+  await writeFile(file, JSON.stringify(bundle) + '\n', { flag: 'wx' });
+  return { bundle, file };
 }

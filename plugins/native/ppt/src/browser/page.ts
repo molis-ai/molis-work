@@ -1,3 +1,4 @@
+import { Directory } from "./directory.js";
 import { required } from "./dom.js";
 import { pptRequest } from "./request.js";
 import type { Elements, Ppt, PptHost, PptPage, PptState } from "./types.js";
@@ -34,8 +35,8 @@ const elementsOf = (bench: HTMLElement): Elements => {
 };
 
 const initialState = (): PptState => ({
-  records: [], selected: null, read: null, slideKey: "", saveTimer: undefined, editRev: 0, savedRev: 0, saveRun: null, saveError: null, busy: false,
-  aiAvailable: false, aiUnavailableReason: "", listSeq: 0, editorSeq: 0, outlineMode: "local", outlineKind: "text", outline: null,
+  directory: new Directory(), selected: null, read: null, slideKey: "", saveTimer: undefined, editRev: 0, savedRev: 0, saveRun: null, saveError: null, busy: false,
+  aiAvailable: false, aiUnavailableReason: "", editorSeq: 0, outlineMode: "local", outlineKind: "text", outline: null,
 });
 
 const notInstalled = (name: string) => () => { throw new Error(`PPT page: ${name} is not installed`); };
@@ -78,9 +79,9 @@ export function createPage(host: PptHost, bench: HTMLElement): PptPage {
     liveRecord: notInstalled("liveRecord"), draftFromDom: notInstalled("draftFromDom"), paintView: notInstalled("paintView"),
     renderSlideList: notInstalled("renderSlideList"), syncSlideLabel: notInstalled("syncSlideLabel"), fillSlideFields: notInstalled("fillSlideFields"),
     renderList: notInstalled("renderList"), markSelected: notInstalled("markSelected"), remember: notInstalled("remember"),
-    loadList: notInstalled("loadList"), listFailed: notInstalled("listFailed"),
+    loadList: notInstalled("loadList"), refresh: notInstalled("refresh"), listFailed: notInstalled("listFailed"),
     fillEditor: notInstalled("fillEditor"), closeEditor: notInstalled("closeEditor"), save: notInstalled("save"), queueSave: notInstalled("queueSave"),
-    openOutline: notInstalled("openOutline"), paintOutlineModes: notInstalled("paintOutlineModes"),
+    openOutline: notInstalled("openOutline"), paintOutlineModes: notInstalled("paintOutlineModes"), refreshOutlineSource: notInstalled("refreshOutlineSource"),
     present: notInstalled("present"), printDeck: notInstalled("printDeck"),
   };
   return page;

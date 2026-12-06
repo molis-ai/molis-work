@@ -158,7 +158,7 @@ P2-01～05 已由[决定 46](decisions.md#decision-46)、[决定 52](decisions.m
 | 原需求／来源 | 类型 | 对应批次 | 决策 |
 | --- | --- | --- | --- |
 | 签名与公证（BL-021；产品建议 A1） | 发布、系统能力 | [26-9](batches/26.md#batch-26-item-9)（三档配置、检查和开发签名）、[REL-1](batches/rel-1.md)、[REL-2](batches/rel-2.md) | 配置与开发签包随 [#2079](https://github.com/molis-ai/molis-work/pull/2079) 交付。要决策：凭据接入（你办）；现有个人 Apple 账号已定 |
-| [升级持续可用 U0～U7](../../upgrade-continuity/spec.md)；BL-413、BL-487 随真实 Home 重建核回；原 BL-581／583 的旧目录维护已随 2026-11-07 的整体备份与搬开完成；BL-157 已移出 Backlog | 底层与架构、升级 | [02](batches/02.md)、[05](batches/05.md)、[25](batches/25.md)、[26](batches/26.md)、[113](batches/113.md)、[REL-4](batches/rel-4.md)、[REL-5](batches/rel-5.md)、[73](batches/73.md)、[SRV-8](batches/srv-8.md) | 2026-11-28 [决定 70](decisions.md#decision-70) 覆写：第 `113-2`/`113-5`/`113-8` 批彻底删除插件版本号体系、8 个插件升级文件、22 个休眠 Home/SQLite 升级连续性文件与重型恢复日志，仅留 ~250L 最小 `C-12` 护栏、~350L 轻量 SQLite 热备/APFS 克隆（`D-57`）与可选插件迁移工具包，同时严守 `D-40` B 保留桌面二进制全屏更新确认页本体 |
+| [升级持续可用 U0～U7](../../archive/upgrade-continuity/spec.md)；BL-413、BL-487 随真实 Home 重建核回；原 BL-581／583 的旧目录维护已随 2026-11-07 的整体备份与搬开完成；BL-157 已移出 Backlog | 底层与架构、升级 | [02](batches/02.md)、[05](batches/05.md)、[25](batches/25.md)、[26](batches/26.md)、[113](batches/113.md)、[REL-4](batches/rel-4.md)、[REL-5](batches/rel-5.md)、[73](batches/73.md)、[SRV-8](batches/srv-8.md) | 2026-11-28 [决定 70](decisions.md#decision-70) 覆写：第 `113-2`/`113-5`/`113-8` 批彻底删除插件版本号体系、8 个插件升级文件、22 个休眠 Home/SQLite 升级连续性文件与重型恢复日志，仅留 ~250L 最小 `C-12` 护栏、~350L 轻量 SQLite 热备/APFS 克隆（`D-57`）与可选插件迁移工具包，同时严守 `D-40` B 保留桌面二进制全屏更新确认页本体 |
 | 运行条件：常驻、休眠后补跑、错过的怎样显示（产品建议 A5；BL-030、BL-645、BL-352） | 发布、系统能力 | [25](batches/25.md) | 直接做 |
 | 对外许可口径（产品建议 A4，在官网仓库） | 发布、系统能力 | [02](batches/02.md) | [A4](decisions.md#policy-a4) 文案已合入官网 main。用户 11-04 决定，官网正式发布与线上验收留到产品完整开发后安排 |
 | 原生组件随包预置与首次自检（产品建议 H14） | 发布、系统能力 | [REL-2](batches/rel-2.md)、[54](batches/54.md)（现 [120](batches/120.md)）（开发阶段用本机已装组件） | 直接做 |
@@ -169,7 +169,7 @@ P2-01～05 已由[决定 46](decisions.md#decision-46)、[决定 52](decisions.m
 | 自动更新、定时在线备份、可选崩溃上报（M2；BL-115；自动更新 2026-12-04 按[决定 82](decisions.md#decision-82)提前进 M1） | 发布、系统能力 | [SRV-8](batches/srv-8.md)；自动更新在 [`REL-4-D`](batches/rel-4.md#rel-4-item-4) | 要决策：服务端批何时开工（[决定 24](decisions.md#decision-24)）；账号与服务你办 |
 | 经同意、存在本机的使用统计（产品建议 I9；BL-169），建在工作记录上 | 发布、系统能力 | [75](batches/75.md) | 直接做 |
 
-**升级后持续可用怎样接进来。** [upgrade-continuity](../../upgrade-continuity/spec.md) 承诺：装上新版本后，旧 Home、库、插件和保存的引用都接着能用。用户 11-02 同意，库的升级链从统一起点（真实 Home 清空重建、各库回到第 1 版）起算，不等 M1；动作与 Manifest 仍按[对抗式审查台账](../../../docs/reviews/adversarial-review-2026-11-01.md) N35 的决定，阶段一在原版本上直接改，从 M1 起开过渡期。分八片：
+**升级后持续可用怎样接进来。** [upgrade-continuity](../../archive/upgrade-continuity/spec.md) 承诺：装上新版本后，旧 Home、库、插件和保存的引用都接着能用。用户 11-02 同意，库的升级链从统一起点（真实 Home 清空重建、各库回到第 1 版）起算，不等 M1；动作与 Manifest 仍按[对抗式审查台账](../../../docs/reviews/adversarial-review-2026-11-01.md) N35 的决定，阶段一在原版本上直接改，从 M1 起开过渡期。分八片：
 
 2026-11-05 一骏确认，[第 02 批③的版本归一与清理](batches/02.md#origin-reset-preflight)在隔离候选上立即实施和验证。真实 Home 的切换及 U0 起点仍按维护清单的现场前置登记。
 

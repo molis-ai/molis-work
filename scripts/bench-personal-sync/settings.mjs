@@ -18,7 +18,7 @@ class Element {
 const conflicts = Array.from({ length: 101 }, (_, i) => ({ key: 'key-' + String(i).padStart(3, '0'), reason: 'conflicting edits' }));
 const collections = Array.from({ length: 64 }, (_, i) => ({
   title: 'Collection ' + i, pending: 0, ...conflictPage(i ? [] : conflicts),
-  selection: { plugin_id: '58428a6b-851a-40e2-93d3-8aae2772b3fd', publisher_id: 'example', publisher_signature: 'synthetic-only', collection_id: 'rows-' + i, schema_version: 1 },
+  selection: { plugin_id: '58428a6b-851a-40e2-93d3-8aae2772b3fd', collection_id: 'rows-' + i, schema_version: 1 },
 }));
 const state = { available: true, collections, policy: { spaceId: 'test', revision: 1, selections: collections.map(c => c.selection) },
   device: { automatic: false }, progress: { selected: 64, conflicts: 101 }, unavailable: [], running: false };

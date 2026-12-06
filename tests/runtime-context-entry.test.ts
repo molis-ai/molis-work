@@ -26,7 +26,7 @@ test("context handlers preserve a denied binding and hold the catalog open throu
     fixture.addProjectPlugin({ project_id: project.project_id, plugin_id: "goals", actor_id: "user" });
     const host: MolisWorkRuntimeContextHost = { homeDirectory,
       runtimeContext: { runtime_id: "codex", stable_work_context_id: "host-session", host_declares_stable: true } };
-    fixture.bindRuntimeContext({ context: host.runtimeContext, project_id: project.project_id, actor_id: "user", user_confirmed: true });
+    fixture.bindRuntimeContext({ context: host.runtimeContext, project_id: project.project_id, actor_id: "user" });
     const before = fixture.listRuntimeContextBindings();
     const connection = new RuntimeProjectConnection({ projectId: project.project_id, databasePath: project.database_path, webBaseUrl: "http://127.0.0.1:4173" });
     const originalConnection = connection.connection;
@@ -58,9 +58,9 @@ test("context handlers preserve a denied binding and hold the catalog open throu
       },
     });
     const context = { runtimeSessionId: null, runtimeSessionIdSource: null };
-    await assert.rejects(handlers.molis_work_v1_context_bind({ project_id: project.project_id, user_confirmed: "true" }, context),
-      // R4A2-01: private Runtime binding retains its explicit-confirmation refusal under Work.
-      (error: unknown) => error instanceof ActionError && error.code === "work.context.user_confirmation_required");
+    await assert.rejects(handlers.molis_work_v1_context_bind({ project_id: project.project_id, binding_scope: "workspace_default" }, context),
+      // R4A2-01: a binding the catalog refuses leaves the cached connection and the ledger as they were.
+      (error: unknown) => error instanceof ActionError && error.code === "work.context.workspace_default_unsupported");
     assert.equal(connection.connection, originalConnection);
     assert.deepEqual(fixture.listRuntimeContextBindings(), before);
     assert.throws(() => scoped!.listProjects(), /closed|not open/);

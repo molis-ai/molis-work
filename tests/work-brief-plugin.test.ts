@@ -4,7 +4,7 @@ import { ActionError, type ActionCallContext, type SearchEntriesPage } from "@mo
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { RISK_WRITE, riskActions, type RiskRecord } from "@molis-ai/molis-work-plugin-risk";
 import { WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_WRITE, workBriefActions, workBriefPresentationActions, type BriefRecord, type BriefRefreshed, type BriefSaved, type BriefVersion, type BriefVersionHead, type BriefView } from "@molis-ai/molis-work-plugin-work-brief";
-import type { PresentationOverview } from "@molis-ai/molis-work-contracts/platform/presentation";
+import type { PresentationOverviewPage } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { surfaceCompositionActions, type SurfaceDescription } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { defineSubjectContextAction, subjectContext } from "@molis-ai/molis-work-plugin-sdk";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -254,7 +254,7 @@ test("WBR-10 WBR-12 a refresh reads the sources without a model, saves a version
   assert.equal(moved.version.version, 2);
 });
 
-test("WBR-03 WBR-07 a saved brief freezes what each sentence stood on; an unreadable basis refuses the save, a repeated request saves once", { timeout: 90_000 }, async t => {
+test("WBR-03 WBR-07 a saved brief freezes what each sentence stood on; BP work-brief saves and marks a sentence with no basis or an unreadable basis, a repeated request saves once", { timeout: 90_000 }, async t => {
   const { call, risk } = await fixture(t);
   const made = await risk("供应商延期");
   const cite = { kind: "risk", id: made.risk_id };
@@ -269,13 +269,21 @@ test("WBR-03 WBR-07 a saved brief freezes what each sentence stood on; an unread
   assert.deepEqual(await call<BriefSaved>(workBriefActions.save, { request_id: "r-1", draft }), saved, "the same request returns the same result");
   assert.deepEqual((await allVersions(page => call(workBriefActions.versions, page))).map(head => head.version), [1]);
   assert.equal(await code(call(workBriefActions.save, { request_id: "r-1", draft: { claims: [{ text: "另一份", supplied_by: "owner" }] } })), "work_brief.conflict");
-  for (const [claims, expected] of [
-    [[{ text: "没有依据的断言。" }], "work_brief.invalid"],
-    [[{ text: "口述却带依据。", supplied_by: "owner", cites: [cite] }], "work_brief.invalid"],
-    [[{ text: "依据不存在。", cites: [{ kind: "risk", id: "risk-gone" }] }], "work_brief.cite_unreadable"],
-    [[{ text: "种类没人提供。", cites: [{ kind: "nobody", id: "x" }] }], "work_brief.cite_unreadable"],
-  ] as const) assert.equal(await code(call(workBriefActions.save, { request_id: "r-" + expected + claims[0]!.text, draft: { claims } })), expected);
-  assert.deepEqual((await allVersions(page => call(workBriefActions.versions, page))).map(head => head.version), [1], "a refused draft saves nothing");
+  assert.equal(await code(call(workBriefActions.save, { request_id: once(), draft: { claims: [{ text: "口述却带依据。", supplied_by: "owner", cites: [cite] }] } })), "work_brief.invalid");
+  assert.deepEqual((await allVersions(page => call(workBriefActions.versions, page))).map(head => head.version), [1], "a told sentence that carries cites saves nothing");
+  // BP work-brief saves and marks (decision 70, no refusing a draft): the draft is saved; each sentence carries its own mark, stored with the version.
+  const gone = { kind: "risk", id: "risk-gone" }, nobody = { kind: "nobody", id: "x" };
+  const marked = await call<BriefSaved>(workBriefActions.save, { request_id: once(), draft: { claims: [{ text: "交付有延期风险。", cites: [cite] },
+    { text: "没有依据的断言。" }, { text: "依据不存在。", cites: [gone] }, { text: "种类没人提供。", cites: [nobody, cite] }] } });
+  assert.deepEqual((await allVersions(page => call(workBriefActions.versions, page))).map(head => head.version), [2, 1], "the marked draft is a new version");
+  const stored = (await call<BriefView>(workBriefActions.get, {})).version!;
+  assert.equal(stored.version, marked.version!.version);
+  assert.deepEqual(stored.claims.map(claim => [claim.text, claim.no_basis, claim.cites.map(entry => [entry.subject, entry.gap, entry.title])]), [
+    ["交付有延期风险。", undefined, [[cite, undefined, "供应商延期"]]],
+    ["没有依据的断言。", true, []],
+    ["依据不存在。", undefined, [[gone, "gone", ""]]],
+    ["种类没人提供。", undefined, [[nobody, "unreadable", ""], [cite, undefined, "供应商延期"]]],
+  ]);
 });
 
 test("WBR-05 a draft that disagrees with the person's own change waits as a proposal; mine, theirs and discard each leave the other side intact", { timeout: 90_000 }, async t => {
@@ -412,7 +420,10 @@ test("WBR-17 WBR-18 WBR-25 a brief cites a risk through the directory; a later r
   assert.deepEqual(masked.version!.claims.map(claim => claim.cites.map(entry => [entry.gap, entry.title])), [[["unreadable", ""]], [["unreadable", ""]]]);
   assert.deepEqual(masked.version!.attention, []);
   assert.equal(JSON.stringify(masked).includes("供应商"), masked.version!.claims[0]!.text.includes("供应商"), "no title of the source leaks");
-  assert.equal(await code(call(workBriefActions.save, { request_id: once(), draft: { claims: [{ text: "读不到的依据。", cites: [cite] }] } }, narrow)), "work_brief.cite_unreadable");
+  // BP work-brief saves and marks: a basis this caller cannot read is saved as a gap that keeps no title, not refused.
+  const unread = await call<BriefSaved>(workBriefActions.save, { request_id: once(), new_topic: true, title: "读不到", draft: { claims: [{ text: "读不到的依据。", cites: [cite] }] } }, narrow);
+  assert.deepEqual(unread.version!.claims[0]!.cites.map(entry => [entry.gap, entry.title, entry.owner_plugin_id]), [["unreadable", "", ""]]);
+  assert.equal(JSON.stringify(unread).includes("供应商"), false, "no title of the source leaks through a save");
   // A refresh by an assistant or a workflow that reaches less gets back only what it may see, and writes none of its gaps into the brief.
   const unseen = await call<BriefRefreshed>(workBriefActions.refresh, {}, { ...narrow, audience: "agent" });
   assert.equal(unseen.changed, false);
@@ -441,8 +452,12 @@ test("WBR-06 WBR-07 a next step runs the prepared action once as the person; a c
     return { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
   };
   const cite = { kind: "risk", id: made.risk_id };
-  assert.equal(await code(call(workBriefActions.save, { request_id: once(), draft: { claims: [{ text: "一句。", cites: [cite] }],
-    next: [{ text: "坏输入", why: "x", act: { kind: "action", reference: reference(riskActions.addNote), input: { risk_id: made.risk_id } } }] } })), "work_brief.invalid");
+  // BP work-brief saves and marks: a step whose input does not fit, or whose action is not offered, is saved as unavailable and never runs.
+  const unfit = await call<BriefSaved>(workBriefActions.save, { request_id: once(), new_topic: true, title: "不可用", draft: { claims: [{ text: "一句。", cites: [cite] }], next: [
+    { text: "坏输入", why: "x", act: { kind: "action", reference: reference(riskActions.addNote), input: { risk_id: made.risk_id } } },
+    { text: "没人提供", why: "y", act: { kind: "action", reference: { capability_id: "nobody.step.run", version: 1, provider_id: "nobody" }, input: {} } }] } });
+  assert.deepEqual(unfit.version!.next.map(option => [option.text, option.act]), [["坏输入", { kind: "unavailable" }], ["没人提供", { kind: "unavailable" }]]);
+  for (const option of unfit.version!.next) assert.equal(await code(call(workBriefActions.runNext, { brief_id: unfit.brief.brief_id, option_id: option.option_id })), "work_brief.option_stale");
   const saved = await call<BriefSaved>(workBriefActions.save, { request_id: once(), draft: { claims: [{ text: "交付有延期风险。", cites: [cite] }], next: [
     { text: "记一笔进展", why: "已联系备选", subject: cite, act: { kind: "action", reference: reference(riskActions.addNote), input: { risk_id: made.risk_id, text: "已联系备选供应商" } } },
     { text: "关闭汇率风险", why: "已对冲", act: { kind: "action", reference: reference(riskActions.setStatus), input: { risk_id: other.risk_id, expected_revision: 1, status: "closed", note: "已对冲" } } },
@@ -494,8 +509,8 @@ test("WBR-22 POLISH-82 with Work Brief in the project its card carries the openi
   const cards = (description: SurfaceDescription) => description.groups.filter(group => group.kind === "plugin").map(group => [group.owner_plugin_id, group.state]);
   assert.ok(cards(withBrief).some(([owner, state]) => owner === RISK_ID && state === "ok"), "the source keeps its own card");
   // Its overview is the same public read every plugin gives, no model. The project's own brief is the page's sentences, not a row of it.
-  const overview = await call<PresentationOverview>(workBriefPresentationActions.find(action => action.capability_id.endsWith("presentation.overview"))!, {});
-  assert.deepEqual([overview.subjects, overview.lede?.sentences.length], [[], 1]);
+  const overview = await call<PresentationOverviewPage>(workBriefPresentationActions.find(action => action.capability_id.endsWith("presentation.overview"))!, {});
+  assert.deepEqual([overview.items, overview.lede?.sentences.length], [[], 1]);
   // Taken out of the project: no sentences, the other plugins' cards as before, and the source's facts untouched.
   await change("DELETE", "work-brief");
   const basic = await home();
@@ -506,11 +521,11 @@ test("WBR-22 POLISH-82 with Work Brief in the project its card carries the openi
   await change("POST", "work-brief");
   assert.equal((await call<BriefView>(workBriefActions.get, {})).version!.claims.length, 1);
   assert.equal(card(await home())?.plugin_card?.lede?.sentences.length, 1);
-  // Astral-plane text up to PRESENTATION_LIMITS.lede_sentence (600) code points stays intact without splitting surrogate pairs.
-  const astralClaim = "a" + "🚀".repeat(599);
+  // Astral-plane text beyond the former shared preview limit stays intact without splitting surrogate pairs.
+  const astralClaim = "a" + "🚀".repeat(601);
   await call<BriefSaved>(workBriefActions.save, { request_id: once(), draft: { claims: [{ text: astralClaim, cites: [{ kind: "risk", id: made.risk_id }] }] } });
   const astral = card(await home())?.plugin_card?.lede?.sentences[0]?.text ?? "";
-  assert.equal(astral, astralClaim, "lede sentence keeps all 600 code points instead of UTF-16 slicing or splitting a surrogate pair");
+  assert.equal(astral, astralClaim, "lede sentence keeps all 602 code points instead of UTF-16 slicing or splitting a surrogate pair");
 });
 
 // WBR-23, batch 109-3: taking a plugin out is the partition's membership; the Home's one install table keeps its row, read here as the card.
@@ -554,7 +569,7 @@ test("WBR-24 each partition's brief is one row of the person's overview, read ac
   await save(call, { kind: "risk", id: a.risk_id }, "要决定是否换供应商。");
   await save(second.call, { kind: "risk", id: b.risk_id }, "要决定是否对冲。");
   const me = person([], null);
-  const briefs = async () => ((await host.homeActionClient().invoke(me, { ...overviewReadAction, provider_id: OVERVIEW_PROVIDER_ID }, { kinds: ["brief"] })) as OverviewReadResult).rows
+  const briefs = async () => ((await host.homeActionClient().invoke(me, { ...overviewReadAction, provider_id: OVERVIEW_PROVIDER_ID }, { kinds: ["brief"] })) as OverviewReadResult).items
     .map(row => [row.partition_id, row.plugin_id, row.fields.title, row.fields.summary]).sort();
   assert.deepEqual(await briefs(), [
     [here.project_id, WORK_BRIEF_PLUGIN_ID, "要决定是否换供应商。", "还没有人跟进。"], [second.here.project_id, WORK_BRIEF_PLUGIN_ID, "要决定是否对冲。", "还没有人跟进。"]].sort(),

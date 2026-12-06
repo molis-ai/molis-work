@@ -17,7 +17,7 @@ import {
 } from "@molis-ai/molis-work-module-judgment-rules";
 import { feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { inboxManifest } from "@molis-ai/molis-work-plugin-inbox";
-import { liveHostJudgmentRuleAuthoringCatalog } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, liveHostJudgmentRuleAuthoringCatalog, recordShippedEnabledConsentAtHome, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID, defineSubjectOffersAction, type ActionProvider, type ActionSceneView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
@@ -240,6 +240,17 @@ async function openHomeWithRules(t: TestContext) {
   return home.home;
 }
 
+// F-hc2-27 (moved here from the task grant tests, whose list is gone): the authoring catalog's destination words follow the caller's language.
+test("F-hc2-27: the judgment rule authoring catalog's destinations localize in en and ja", () => {
+  installHostUiText();
+  const enDest = runWithLocale("en", () => liveHostJudgmentRuleAuthoringCatalog([], [])).destinations[0]!;
+  const jaDest = runWithLocale("ja", () => liveHostJudgmentRuleAuthoringCatalog([], [])).destinations[0]!;
+  for (const text of [enDest.when, enDest.configure_at, enDest.effect, jaDest.when, jaDest.configure_at, jaDest.effect]) {
+    assert.doesNotMatch(text, /发布后|系统里建好的|每次拿到结果/u);
+  }
+  assert.notEqual(enDest.configure_at, jaDest.configure_at);
+});
+
 test("built-in function keys exist in the Module store once the scenes that declare them have registered", async (t) => {
   const home = await openHomeWithRules(t);
   const functions = createFunctionsService({ home, credential: () => null });
@@ -394,6 +405,9 @@ test("home dock HTTP binds a published function at the scene without executing w
   const project = catalog.getProject(created.project_id);
   const token = "home-dock-test-token-0123456789012345";
   catalog.close();
+  // The person turned these plugins on (batch 113 P3): what they use of the person's accounts (Inbox's connections:use) is agreed as that
+  // enable records it, which writing the catalog directly does not, or the plugin does not start.
+  await recordShippedEnabledConsentAtHome(homeDirectory, created.project_id, ["feed", "inbox"]);
   const localHost = new MolisWorkLocalHost({ homeDirectory, functions: { env: { TYPESAFE_API_KEY: "fixture-only" } } });
   const server = createMolisWorkWebServer({ homeDirectory, localHost, controlToken: token });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

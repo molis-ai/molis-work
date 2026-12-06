@@ -22,23 +22,21 @@ export const servicesAgentDefinitionsContract = {
 /** Longest prompt the person may save. Long enough for any shipped prompt; short enough to stay a prompt. */
 export const AGENT_PROMPT_MAX_CHARS = 20_000;
 
-/**
- * The exact reference to one Skill (specs/skill-packs/contract-design.md §4.3): the Skill's owner and its own `version`, with the
- * installation that registered it. A round freezes these; a read is refused, never moved to another version, once any part of it is
- * no longer current. Delegation's "this round's Skills" use it too (batch 09, 9-1).
- */
+/** Stable identity shared by every installation of the same Skill. */
 export interface SkillRef {
-  source: { kind: "plugin"; plugin_id: string; plugin_version: string; publisher_signature: string };
+  source: { kind: "plugin"; plugin_id: string };
   skill_id: string;
-  version: number;
+}
+
+/** A catalog selection: this Skill of this installation, as it is now (decision 70: a Skill keeps only its latest version). */
+export interface SkillSelection extends SkillRef {
   install_id: string;
-  installation_generation: string;
 }
 
 /** Who a definition comes from. */
 export type AgentDefinitionSource =
   | { kind: "system"; module: string; title: string }
-  | { kind: "plugin"; plugin_id: string; plugin_version: string; title: string; publisher_signature?: string;
+  | { kind: "plugin"; plugin_id: string; title: string;
       /** An installed Plugin the person has stopped: its prompts stay visible and editable, but nothing calls them. */
       state?: "enabled" | "disabled" };
 
@@ -77,7 +75,7 @@ export interface AgentRoleRegistration {
   subagent?: boolean;
 }
 
-/** One owner's definitions, registered together (the system module, or one Plugin version). */
+/** One owner's definitions, registered together (the system module, or one plugin installation). */
 export interface AgentDefinitionRegistration {
   /** `system:<module>` or the Plugin id. */
   owner_id: string;
@@ -101,7 +99,7 @@ export interface AgentSkillRegistration extends LocalizedAgentBody {
 }
 
 /**
- * A registered method as its owner declared it. Who may read it, and its exact reference (`SkillRef`), are the shared catalog's
+ * A registered method as its owner declared it. Who may read it, and its exact reference (`SkillSelection`), are the shared catalog's
  * (`skills.catalog.list@1`): this view names no second reference.
  */
 export interface AgentSkillView {

@@ -199,8 +199,8 @@ test('FSS-36 unknown plugin results keep their original words beside English con
     result_view: { summary: '长结果已保存', text_pointer: '/note' },
   } }, () => ({ note }));
   const plugin = definePlugin({ manifest: { plugin_uuid: 'd9b07811-c9df-482f-b931-2afa909aac46', version: '1.0.0', name: '长结果', kind: 'app',
-    publisher: { publisher_id: 'test', signature: 'test' }, entrypoints: [{ deployment: 'local', entrypoint: './index.js' }], permissions: [],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action.definition] },
+    publisher: { publisher_id: 'test' }, entrypoints: [{ deployment: 'local', entrypoint: './index.js' }], permissions: [],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action.definition] },
     async start() { return { kind: 'app', actions: [action.handler] }; } });
   // The provider is a plugin of this Host, run in the project like any other (batch 109-3: a project library keeps no install table of its own).
   const b = await openGoalBrowser(t, 'seeded', undefined, null, undefined, undefined, {}, { project: [plugin] });
@@ -274,13 +274,13 @@ test('FSS-36 unknown plugin results keep their original words beside English con
   await click(`[data-wf-open-instance="${instance.instance_id}"]`);
   await waitFor("document.querySelector('[data-wf-result-summary] h3')?.textContent === '长结果已保存'");
   assert.equal(await evaluate("document.querySelector('.wf-result-details summary').textContent"), 'Technical details');
-  assert.equal(await evaluate("document.querySelector('.wf-result-text').textContent"), note.slice(0, 4000));
+  assert.equal(await evaluate("document.querySelector('.wf-result-text').textContent"), note);
   assert.equal(await evaluate("document.querySelector('.wf-result-text script') !== null"), false);
   await command('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false }, sessionId);
   await waitFor("window.innerWidth === 390");
   assert.equal(await evaluate("document.documentElement.scrollWidth <= window.innerWidth"), true);
   assert.equal(await evaluate("document.querySelector('.wf-result-details').open"), false);
-  assert.match(await evaluate("document.querySelector('.wf-stage__result').innerText"), /Showing an excerpt\./);
+  assert.doesNotMatch(await evaluate("document.querySelector('.wf-stage__result').innerText"), /Showing an excerpt\./);
   const long = await command('Page.captureScreenshot', { format: 'png' }, sessionId) as { data: string };
   await writeFile('/tmp/action-workflow-result-review/long-narrow.png', Buffer.from(long.data, 'base64'));
 });
@@ -307,8 +307,8 @@ test('the run page undoes one action step with its owner\'s own undo and leaves 
     result_view: { summary: '已记一笔' },
   } }, () => ({ note_id: 3 }));
   const plugin = definePlugin({ manifest: { plugin_uuid: '5b0d6f1e-8a43-4c1f-9a5e-2f7c3e8d41a6', version: '1.0.0', name: '工单', kind: 'app',
-    publisher: { publisher_id: 'test', signature: 'test' }, entrypoints: [{ deployment: 'local', entrypoint: './index.js' }], permissions: [],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    publisher: { publisher_id: 'test' }, entrypoints: [{ deployment: 'local', entrypoint: './index.js' }], permissions: [],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     actions: [create.definition, discard.definition, note.definition] },
     async start() { return { kind: 'app', actions: [create.handler, discard.handler, note.handler] }; } });
   const b = await openGoalBrowser(t, 'seeded', undefined, null, undefined, undefined, {}, { project: [plugin] });

@@ -120,7 +120,7 @@ test("a settled operation reaches Git even when another installation's action se
         armed = false;
         try { settle!({ recipient: { plugin_id: GIT, install_id: gitInstall }, payload: { review_id: "review-inside", kind: "git-operation", ...update }, changed: { workspace_id: update.workspace_id, cause: "plugin-operation" } }); } catch (error) { failures.push(error); }
       }
-      return [{ workspace_id: "one", display_name: "One", canonical_path: "/one", realpath_verified: true, roles: ["output"] }];
+      return [{ workspace_id: "one", display_name: "One", canonical_path: "/one", realpath_verified: true, access: "read_write", default: true }];
     }
     return [];
   } };

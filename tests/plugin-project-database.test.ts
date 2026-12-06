@@ -55,8 +55,8 @@ function probe(options: ProbeOptions = {}) {
   const started: Array<PluginHostServices | undefined> = [];
   const preflight: Array<PluginUpgradeContext["services"]> = [];
   const manifest: PluginManifest = { plugin_uuid: idOf(name), version, name: idOf(name), kind: "app",
-    publisher: { publisher_id: "molis", signature: `probe-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions, capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [note, count],
+    publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    permissions, capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [note, count],
     upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } };
   const definition: PluginDefinition = { manifest, ...(execution ? { execution } : {}),
     async start(context) {

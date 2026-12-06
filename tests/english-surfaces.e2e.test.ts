@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, stat, writeFile } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
-import { projectOutputOf, readProjectDirectories } from "./fixtures/project-directories-http.js";
+import { projectDefaultOf, readProjectDirectories } from "./fixtures/project-directories-http.js";
 import { TEXT_WRAP_AUDIT, type TextWrapIssue } from "./fixtures/text-wrap-audit.js";
 
 // specs/visual-ui-experience VUX-40「中英文…不溢出、不混排」: a page shown in English says everything it says itself in English.
@@ -35,7 +35,7 @@ test("VUX-40: Goals statuses, Jelly's fixed category and the Git and Diff pages 
   const browser = await openGoalBrowser(t, "seeded"); if (!browser) return;
   const { navigate, command, sessionId, origin, projectId } = browser;
   assert.ok(projectId);
-  const output = projectOutputOf(await readProjectDirectories(browser.web, projectId)).canonical_path;
+  const output = projectDefaultOf(await readProjectDirectories(browser.web, projectId)).canonical_path;
   await assert.rejects(stat(output), { code: "ENOENT" });
   const views = Object.fromEntries(await Promise.all(["jelly", "git", "diff", "coding"].map(async id => [id, await pluginFrameBrowser(t, browser, id)])));
   let active: Pick<typeof browser, "evaluate" | "waitFor"> = browser;
@@ -105,9 +105,9 @@ test("VUX-40: with a real repository, Git's changes, branches, commit and confli
   await waitFor("!!document.querySelector('[data-directories-add]') && document.querySelector('[data-project-directories]')?.dataset.state==='ready'");
   await evaluate(`(()=>{const node=document.querySelector('[data-directories-add] [name=path]');node.value=${JSON.stringify(repo)};node.dispatchEvent(new Event('input',{bubbles:true}));node.dispatchEvent(new Event('change',{bubbles:true}));})()`);
   await click("[data-directories-add] [type=submit]");
-  await waitFor("document.querySelector('[data-directories-inputs]').textContent.includes('english-repo')");
-  await click("[data-directories-inputs] [data-directory-row]:has([title$='/english-repo']) [data-act=set-output]");
-  await waitFor("document.querySelector('[data-directories-output] [data-directory-row] [data-text=path]')?.title.endsWith('/english-repo')");
+  await waitFor("document.querySelector('[data-directories-list]').textContent.includes('english-repo')");
+  await click("[data-directories-list] [data-directory-row]:has([title$='/english-repo']) [data-act=set-default]");
+  await waitFor("document.querySelector('[data-directories-default] [data-text=default]')?.title.endsWith('/english-repo')");
 
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=git` }, sessionId));
   active = views.git!;

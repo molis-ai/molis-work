@@ -3,7 +3,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, isSubjectReader, type ActionCallCon
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ReviewEvidence, ReviewRequest, ReviewRequirement, ReviewTarget } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
-  ACCEPTANCE_PROVIDER_ID, ACCEPTANCE_READ_MAX, acceptanceActions, acceptanceErrors, acceptanceRequestId, parseAcceptanceRequestId,
+  ACCEPTANCE_PROVIDER_ID, acceptanceActions, acceptanceErrors, acceptanceRequestId, parseAcceptanceRequestId,
   type AcceptanceCheck, type AcceptanceDecideRequest, type AcceptanceReviewRequest, type AcceptanceSubject, type AcceptanceView,
 } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import type { ProjectTrustedDecision, TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
@@ -133,7 +133,7 @@ export function buildAcceptanceReviewOffer(
     },
     ...open.map(item => ({
       id: `accept:${item.id}`,
-      label: { literal: `认可「${(item.part ?? item.statement).slice(0, 40)}」` },
+      label: { literal: `认可「${item.part ?? item.statement}」` },
       accepts: [item.id],
       returns: [] as readonly string[],
       availability: { available: true as const },
@@ -220,16 +220,13 @@ export function assistantLineAcceptance(ports: {
       const openByWork = new Map<string, StoredWork>();
       const project = await ports.projectReference(projectId);
       await withProjectAcceptance(ports.localHost, project, service => {
-        for (let at = 0; at < subjects.length; at += ACCEPTANCE_READ_MAX) {
-          const part = subjects.slice(at, at + ACCEPTANCE_READ_MAX);
-          const { views } = service.read({ project_id: projectId, actor_id: LOCAL_PERSON_ACTOR_ID, person: true, session: null }, { subjects: part.map(item => item.subject) });
-          part.forEach((item, index) => {
-            const view = views[index]!;
-            if (view.version !== null && view.requirements.some(req => req.stands_on !== null && req.person === "pending" && req.recheck !== "returned")) {
-              openByWork.set(item.work.work_id, item.work);
-            }
-          });
-        }
+        const { views } = service.read({ project_id: projectId, actor_id: LOCAL_PERSON_ACTOR_ID, person: true, session: null }, { subjects: subjects.map(item => item.subject) });
+        subjects.forEach((item, index) => {
+          const view = views[index]!;
+          if (view.version !== null && view.requirements.some(req => req.stands_on !== null && req.person === "pending" && req.recheck !== "returned")) {
+            openByWork.set(item.work.work_id, item.work);
+          }
+        });
       });
       if (!openByWork.size) return new Map();
       const assertCurrent = () => {

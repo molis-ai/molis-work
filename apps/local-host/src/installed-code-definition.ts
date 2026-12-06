@@ -1,6 +1,6 @@
 /**
  * The definition of an installed code package (`PLUGIN_PACKAGE_FILES`): what Plugin Runtime holds for it, while its code runs in the
- * Home's ExtensionHost (`extension-host/`). Everything the Runtime reads before the plugin starts comes from the signed package (its
+ * Home's ExtensionHost (`extension-host/`). Everything the Runtime reads before the plugin starts comes from the package (its
  * Manifest, its methods' and roles' bodies); the plugin's code is loaded when an instance starts, one worker per running instance, so
  * stopping an instance in one partition drops everything the Host handed it there (C-09).
  *
@@ -108,6 +108,7 @@ export function codePackageDefinition(release: InstalledRelease, ports: CodeDefi
   const definition: PluginDefinition = {
     manifest,
     execution: 'sandbox',
+    package_digest: release.digest,
     ...bodies,
     // What the code declares besides its contribution is read from the code last loaded: the Runtime reads it once the instance started.
     get event_types() { return latest?.event_types; },
@@ -163,19 +164,6 @@ export function codePackageDefinition(release: InstalledRelease, ports: CodeDefi
         held.delete(instance);
       }
     },
-
-    ...(manifest.upgrade_compatibility?.migratable_from_versions?.length ? {
-      /** A declared upgrade's check runs in a worker of its own, started for it and ended after it. */
-      async validateUpgrade(input: Parameters<NonNullable<PluginDefinition['validateUpgrade']>>[0]) {
-        host ??= await ports.host();
-        const key = `${own}/upgrade/${++serial}`;
-        try {
-          const loaded = await host.load(key, entry, about);
-          if (!loaded.validateUpgrade) throw pluginErrors.declaration_invalid('插件声明了可迁移的旧版本，但代码没有 validateUpgrade');
-          await loaded.validateUpgrade(input);
-        } finally { if (host.running(key)) host.unload(key); }
-      },
-    } : {}),
   };
   return definition;
 }

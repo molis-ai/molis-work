@@ -3,16 +3,17 @@ import { mkdtempSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { createHostObservation, directoryForHome, installHostUiText, removeMcpActionGrants, writeMcpActionGrant } from "@molis-ai/molis-work-app-local-host";
+import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { createHostObservation, createHostPermissions, directoryForHome, hostEnabledPlugins, installHostUiText, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { changeMcpActionAccess, changeMcpClientSwitch } from "../apps/local-host/dist/web-mcp-action-settings.js";
 import { ObservationLayer, observationKeys, readRecords, snapshotText } from "@molis-ai/molis-work-service-observation";
 import { observed } from "./fixtures/observation-block.js";
 
 installHostUiText();
 
-// OCL-01, OCL-03 (specs/observation-collection/spec.md; design §4「授权与撤权」): a folder grant goes by deleting its row and an MCP grant
-// is written over, so each grant given, changed or taken back is a work record: when, whose, and who changed it — the person at their
-// call, or the Host tidying up after an uninstall or a folder that is no longer the one chosen.
+// OCL-01, OCL-03 (specs/observation-collection/spec.md; design §4「授权与撤权」): a folder grant goes by deleting its row and the permission
+// service keeps only an MCP client's current answer, so each grant given or taken back is a work record: when, whose, and who changed it —
+// the person at their call, or the Host tidying up after an uninstall or a folder that is no longer the one chosen.
 
 const person = (project_id: string | null): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] });
 
@@ -23,25 +24,33 @@ function homeWithRecords(t: test.TestContext) {
   return { home, observation, records };
 }
 
-test("OCL-01 OCL-03: each MCP grant turned on, changed, turned off or taken away is one record of who changed it; a write that changes nothing is none", async t => {
+test("OCL-01 OCL-03: each MCP client switch or single action the person turns on or off in settings is one record of who changed it", async t => {
   const f = homeWithRecords(t);
-  const grant = { client_id: "runtime:editor", project_id: "p1", capability_id: "notes.list", version: 1, provider_id: "notes", permissions: ["notes:read"], enabled: true };
-  await writeMcpActionGrant(f.home, grant, person("p1"));
-  await writeMcpActionGrant(f.home, grant, person("p1"));
-  await writeMcpActionGrant(f.home, { ...grant, permissions: ["notes:read", "notes:write"] }, person("p1"));
-  await writeMcpActionGrant(f.home, { ...grant, enabled: false }, person("p1"));
-  await removeMcpActionGrants(f.home, row => row.client_id === "runtime:editor", { host_reason: "uninstalled" });
+  // The settings route's own writes (batch 113 P3a): the switch of an outside client in a space, and one action of it, on the Host's
+  // permission service; the Host here is only what those two writes read.
+  const permissions = createHostPermissions(undefined, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, homePlugins: () => undefined }));
+  t.after(() => permissions.close());
+  const view: ActionView = { capability_id: "notes.list", version: 1, operation: "query", provider: { provider_id: "notes", title: "Notes", kind: "plugin" },
+    availability: { available: true }, action: { title: "List", description: "List notes", kind: "query", effect: "read", scope: "project", audiences: ["mcp"],
+      permissions: ["notes:read"], subject_kinds: [], input_schema: { type: "object" } } };
+  const reference = { project_id: "p1", storage_key: "memory:p1" };
+  const host = { permissions, holdAuthorizationProject: () => () => undefined, inspectActions: async () => [view] } as unknown as MolisWorkLocalHost;
+  const control = { beforeEffect() {}, assertCurrent() {} }, project = async () => reference;
+  const client: ActionCallContext = { actor_id: "runtime:editor", project_id: "p1", audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:editor" }, permissions: [] };
+  const action = (enabled: boolean) => changeMcpActionAccess(f.home, host, client, { capability_id: "notes.list", version: 1, provider_id: "notes", enabled }, control, project);
+  await changeMcpClientSwitch(f.home, host, "runtime:editor", "p1", true, control, project);
+  await action(false);
+  await action(true);
+  await changeMcpClientSwitch(f.home, host, "runtime:editor", "p1", false, control, project);
   const records = f.records("grants.mcp");
-  assert.deepEqual(records.map(record => [record.stage, record.detail.enabled, record.detail.permissions, record.actor.actor_id, record.entry, record.detail.reason]), [
-    ["granted", true, "notes:read", LOCAL_PERSON_ACTOR_ID, "workbench", undefined],
-    ["changed", true, "notes:read,notes:write", LOCAL_PERSON_ACTOR_ID, "workbench", undefined],
-    ["revoked", false, "notes:read", LOCAL_PERSON_ACTOR_ID, "workbench", undefined],
-    ["revoked", false, "notes:read", "host", "host", "uninstalled"],
-  ]);
-  for (const record of records) {
-    assert.deepEqual([record.owner, record.project_id, record.outcome], [{ kind: "service", id: "grants" }, "p1", "succeeded"]);
-    assert.deepEqual(record.subjects, [{ kind: "action_client", id: "runtime:editor" }, { kind: "action", id: "notes.list", version: 1 }], "whose grant, for what");
-  }
+  const actionSubjects = [{ kind: "action_client", id: "runtime:editor" }, { kind: "action", id: "notes.list", version: 1 }];
+  assert.deepEqual(records.map(record => [record.stage, record.detail.enabled, record.detail.switch, record.actor.actor_id, record.entry, record.subjects]), [
+    ["granted", true, "client:use", LOCAL_PERSON_ACTOR_ID, "workbench", [{ kind: "action_client", id: "runtime:editor" }]],
+    ["revoked", false, undefined, LOCAL_PERSON_ACTOR_ID, "workbench", actionSubjects],
+    ["granted", true, undefined, LOCAL_PERSON_ACTOR_ID, "workbench", actionSubjects],
+    ["revoked", false, "client:use", LOCAL_PERSON_ACTOR_ID, "workbench", [{ kind: "action_client", id: "runtime:editor" }]],
+  ], "whose switch or action, for what, and who turned it");
+  for (const record of records) assert.deepEqual([record.owner, record.project_id, record.outcome], [{ kind: "service", id: "grants" }, "p1", "succeeded"]);
 });
 
 test("OCL-01 OCL-03: a folder grant given, taken back by the person, or taken by an uninstall is recorded one by one, with the folder chosen", async t => {

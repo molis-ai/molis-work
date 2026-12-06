@@ -11,7 +11,7 @@ import { GOALS_STAGE_CONTRIBUTION_ID, GOALS_UI_HELP } from "./page/workbench-sta
 import { GOALS_PLUGIN_ID, GOALS_TEXT_PREFIX } from "./identity.js";
 import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT } from "./manifest-action-text.js";
-import { ACCEPTANCE_READ_PERMISSION, ACCEPTANCE_REPORT_PERMISSION, acceptanceActions } from "@molis-ai/molis-work-contracts/modules/acceptance";
+import { ACCEPTANCE_READ_PERMISSION, ACCEPTANCE_REPORT_PERMISSION } from "@molis-ai/molis-work-contracts/modules/acceptance";
 export { GOALS_PLUGIN_ID };
 /** What the project database stores for this Plugin. */
 export const GOALS_PROJECT_PLUGIN_ID = "goals";
@@ -52,11 +52,10 @@ const GOALS_ROUTES: PluginRouteDeclaration[] = [
  */
 export const goalsManifest: PluginManifest = {
   plugin_uuid: GOALS_PLUGIN_ID,
-  version: "0.1.0",
   name: "Goals",
   summary: "确定目标，推进工作，留下结果。", summary_text: { key: "goals.directory.summary" },
   kind: "native",
-  publisher: { publisher_id: "molis", signature: "official-goals-binding" },
+  publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   // Every permission is required and written out here. The first four are what its actions ask of the caller
   // (`actionPermissionDeclarations` over `GOALS_ACTIONS`, which `tests/goals-project-database.test.ts` holds
@@ -79,7 +78,7 @@ export const goalsManifest: PluginManifest = {
     { permission: ACCEPTANCE_REPORT_PERMISSION, reason: "同步目标的要求与验证汇报", reason_text: { key: "goals.permission.acceptance-report.reason" } },
   ],
   // A Goal's requirements are the platform's (contract-design §10.3): Goals reads them, and hangs a new Goal's, as the subject's provider.
-  capabilities: { provides: [], consumes: [acceptanceActions.read.capability_id, acceptanceActions.set.capability_id] },
+  capabilities: { provides: [] },
   demo_seed: { capability_id: goalsDemoSeedAction.capability_id, version: goalsDemoSeedAction.version },
   actions: localizeManifestActions([...GOALS_ACTIONS, goalsDemoSeedAction, ...goalsPresentationActions], ACTION_TEXT),
   presentation: goalsPresentation,

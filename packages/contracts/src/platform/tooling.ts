@@ -8,8 +8,8 @@ import type { ConnectorHealth, ConnectorPollResult } from "../services/connector
 export interface PluginDevelopmentInput {
   directory: string;
   project_id: string;
-  grants: string[];
-  allow_unsigned_development: true;
+  /** Left out, every permission the Manifest declares (install means grant, user decision 2026-11-28). */
+  grants?: string[];
   /** The language this run renders in: left out, `ui.locales.default`; one outside `ui.locales.available` is refused. The run reads it from slice T8 (specs/font-and-skin-system/a-section-contract.md §8.3). */
   locale?: string;
 }

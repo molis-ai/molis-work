@@ -1,6 +1,8 @@
 import type { FeedSql } from "./sql.js";
 import { parseJson } from "@molis-ai/molis-work-plugin-sdk";
 import { sourceDeletedAt } from "../contract/sources.js";
+import { sourceTopics } from "../refresh.js";
+import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
 import { defineErrorCodes, RUN_MISSED_KEPT_MS } from "@molis-ai/molis-work-contracts/platform/actions";
 
@@ -107,12 +109,16 @@ export class SourcesModule implements SourcesApi {
   readonly missed: SourceMissedPulls = {
     record: (entry) => this.db.transaction(() => {
       const at = Date.parse(entry.missed_at);
-      this.db.run(`DELETE FROM feed_missed_pulls WHERE ((decision IS NOT NULL AND decided_at < ?) OR (decision IS NULL AND due_at < ?))`, new Date(at - ENDED_KEPT_MS).toISOString(), new Date(at - ENDED_KEPT_MS - RUN_MISSED_KEPT_MS).toISOString());
-      this.db.run(`INSERT INTO feed_missed_pulls (run_id, source_id, title, due_at, missed_at) VALUES (?, ?, ?, ?, ?)
+      const expiredBefore = new Date(at - ENDED_KEPT_MS - RUN_MISSED_KEPT_MS).toISOString();
+      const forgotten = this.db.changed ? this.db.all<{ source_id: string }>("SELECT DISTINCT source_id FROM feed_missed_pulls WHERE decision IS NULL AND due_at < ?", expiredBefore) : [];
+      this.db.run(`DELETE FROM feed_missed_pulls WHERE ((decision IS NOT NULL AND decided_at < ?) OR (decision IS NULL AND due_at < ?))`, new Date(at - ENDED_KEPT_MS).toISOString(), expiredBefore);
+      for (const row of forgotten) this.db.changed?.("source", row.source_id, ["overview"]);
+      const inserted = this.db.run(`INSERT INTO feed_missed_pulls (run_id, source_id, title, due_at, missed_at) VALUES (?, ?, ?, ?, ?)
         ON CONFLICT(run_id) DO NOTHING`, entry.run_id, entry.source_id, entry.title, entry.due_at, entry.missed_at);
+      if (inserted.changes) this.db.changed?.("source", entry.source_id, ["overview"]);
     }),
-    list: (limit, keptAfter) => (this.db.all("SELECT * FROM feed_missed_pulls WHERE decision IS NULL AND due_at > ? ORDER BY due_at DESC LIMIT ?",
-      keptAfter, limit) as Row[]).map(row => missedPull(row)),
+    list: keptAfter => (this.db.all("SELECT * FROM feed_missed_pulls WHERE decision IS NULL AND due_at > ? ORDER BY due_at DESC, run_id",
+      keptAfter) as Row[]).map(row => missedPull(row)),
     expired: (bounds) => Number((this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM feed_missed_pulls
       WHERE decision IS NULL AND due_at <= ? AND (? IS NULL OR due_at > ? OR missed_at > ?)`,
     bounds.listed_after, bounds.told_at, bounds.counted_after, bounds.told_at))?.n ?? 0),
@@ -120,7 +126,10 @@ export class SourcesModule implements SourcesApi {
       const row = this.db.get("SELECT * FROM feed_missed_pulls WHERE run_id = ?", runId) as Row | undefined;
       return row ? missedPull(row) : null;
     },
-    decide: (runId, decision, at) => { this.db.run("UPDATE feed_missed_pulls SET decision = ?, decided_at = ? WHERE run_id = ?", decision, at, runId); },
+    decide: (runId, decision, at) => {
+      const result = this.db.run("UPDATE feed_missed_pulls SET decision = ?, decided_at = ? WHERE run_id = ? AND decision IS NULL", decision, at, runId);
+      if (result.changes && this.db.changed) this.db.changed("source", this.missed.get(runId)!.source_id, ["overview"]);
+    },
   };
 
   constructor(private readonly db: FeedSql) {}
@@ -155,7 +164,8 @@ export class SourcesModule implements SourcesApi {
     assertSchedule(source.schedule);
     return this.db.transaction(() => {
       const current = this.db.get("SELECT * FROM feed_sources WHERE source_id = ?", source.source_id) as Row | undefined;
-      if (current) assertStatusTransition(mapSource(current, source.project_id).status, source.status);
+      const previous = current && mapSource(current, source.project_id);
+      if (previous) assertStatusTransition(previous.status, source.status);
       this.db.run(`
       INSERT INTO feed_sources (
         source_id, kind, definition_id, sync_kind, name, description,
@@ -184,11 +194,13 @@ export class SourcesModule implements SourcesApi {
       const eventType = forcedEventType
         ?? (current == null
           ? "source.created"
-          : mapSource(current, source.project_id).status !== source.status
+          : previous!.status !== source.status
             ? "source.status_changed"
             : "source.updated");
       this.appendEvent(source, eventType);
-      return this.get(source.project_id, source.source_id);
+      const saved = this.get(source.project_id, source.source_id);
+      if (this.db.changed && !isDeepStrictEqual(previous, saved)) this.db.changed("source", source.source_id, sourceTopics(previous, saved));
+      return saved;
     });
   }
 

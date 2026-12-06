@@ -28,7 +28,7 @@ function fixture(t: TestContext, projectId = 'project-shared') {
   const replication = createProcessItemReplication(borrowed, context, options);
   const publish = (version = 1, text = 'Fixed plan', id = 'coding-plan:session:1') => owner.commands.registerVersion({
     project_id: projectId, artifact_id: id, version, actor_id: 'plugin:coding', artifact_type_id: 'coding.plan.v1', schema_version: 1,
-    producer: { plugin_id: '4195638c-0ef3-4d89-9f95-e97baad5e8c8', plugin_version: '0.3.0', binding_signature: 'official-coding-binding' },
+    producer: { plugin_id: '4195638c-0ef3-4d89-9f95-e97baad5e8c8', plugin_version: '0.3.0', binding_signature: '4195638c-0ef3-4d89-9f95-e97baad5e8c8' },
     content: { kind: 'inline', payload: { text } }, ...(version > 1 ? { supersedes_version: version - 1 } : {}),
   });
   return { db, borrowed, owner, context, options, replication, publish, revoke: () => { active = false; } };
@@ -120,7 +120,7 @@ test('S-140 PCSYNC-01 a process id owned by another project cannot be rebound', 
   b.db.prepare('INSERT INTO project_root VALUES (?)').run('another-project');
   b.owner.commands.registerVersion({ project_id: 'another-project', artifact_id: 'coding-plan:session:1', version: 1,
     artifact_type_id: 'coding.plan.v1', schema_version: 1, actor_id: 'plugin:coding',
-    producer: { plugin_id: '4195638c-0ef3-4d89-9f95-e97baad5e8c8', plugin_version: '0.3.0', binding_signature: 'official-coding-binding' },
+    producer: { plugin_id: '4195638c-0ef3-4d89-9f95-e97baad5e8c8', plugin_version: '0.3.0', binding_signature: '4195638c-0ef3-4d89-9f95-e97baad5e8c8' },
     content: { kind: 'inline', payload: { text: 'belongs to another project' } } });
   const before = b.owner.query.getArtifactVersion('another-project', { artifact_id: 'coding-plan:session:1', version: 1 });
   assert.throws(() => b.replication.apply(a.replication.read('coding-plan:session:1')), /身份冲突/);

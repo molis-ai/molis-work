@@ -1,13 +1,12 @@
 import { draftReferenceActions, DRAFT_REFERENCE_PERMISSION, type DraftReferences } from "./contextual/draft-references.js";
-import { canonicalJsonText, compareCodeUnits, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { resolveActionSubject, canonicalJsonText, compareCodeUnits, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { homeOfferActions, createHomeOfferHandlers, type HomeActionOffer } from "./home-offer-actions.js";
 import { callerDirectory, prepareSubjectOffers } from "./contextual/contextual-service.js";
 import { homeEventActions, createHomeEventHandlers } from "./home-event-actions.js";
 import type { HostActionClient } from "./local-host-types.js";
 import { createHash, randomUUID } from "node:crypto";
-import { isDeepStrictEqual } from "node:util";
 import { judgmentRecommendationKeys, subjectOfferMismatch } from "@molis-ai/molis-work-kernel";
-import { ActionError, exactActionView, sceneConfigurationActions, requireSynchronous, ACTION_SUBJECT_SCHEMA, resolveActionSubject, type ActionSubject, retainActionAuthority, type ActionExecutionContext, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type ActionProviderRegistration, type ActionReference,
+import { ActionError, exactActionView, sceneConfigurationActions, requireSynchronous, ACTION_SUBJECT_SCHEMA, type ActionSubject, retainActionAuthority, type ActionExecutionContext, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type ActionProviderRegistration, type ActionReference,
   type ActionSceneBinding, type ActionSceneClient, type ActionSceneDefaultRule, type ActionSceneDefinition, type ActionSceneHandlerBinding, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { HOME_DOCK_SCENE_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, type JudgmentRecord, type JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { HOME_PAGE_CONTENT_TYPE, HOME_PAGE_DRAFT_SCHEMA, homePageActions } from "@molis-ai/molis-work-contracts/services/home";
@@ -110,9 +109,10 @@ export const homeActions = {
 export const HOME_ACTION_PERMISSIONS = ["home:read", "home:write", "model:invoke", "functions:invoke", DRAFT_REFERENCE_PERMISSION] as const;
 export const homeDockBindingId = (project: string) => `${HOME_DOCK_SCENE_ID}:${project}`;
 
-const sameBinding = (left: ActionSceneBinding | null, right: ActionSceneBinding) => !!left?.enabled && left.binding_id === right.binding_id
-  && left.revision === right.revision && left.function.capability_id === right.function.capability_id
+const sameRule = (left: ActionSceneBinding | null, right: ActionSceneBinding) => !!left?.enabled && left.binding_id === right.binding_id
+  && left.function.capability_id === right.function.capability_id
   && left.function.version === right.function.version && left.function.provider_id === right.function.provider_id;
+const sameBinding = (left: ActionSceneBinding | null, right: ActionSceneBinding) => sameRule(left, right) && left!.revision === right.revision;
 
 /** Home owns its consumption contract; Functions remains the owner of saved bindings and history. */
 export interface HomeSceneServices {
@@ -182,22 +182,20 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
     const chosen = state.offers.filter(offer => result.status === "ok" && selected.includes(offer.recommendation_key!));
     const usage = await homeDockUsage(services.scenes, caller, value.binding_id);
     if (!usage?.availability.available) throw new ActionError("actions.binding_changed", "首页判断能力或绑定已不可用，请重新判断");
-    const current = await resolve(state, caller).catch(error => {
+    // The subject must still be there and readable by this caller; gone or no longer readable, nothing is recorded (C-09).
+    await resolve(state, caller).catch(error => {
       if (error instanceof ActionError && error.code === "actions.subject_unavailable") throw new ActionError("actions.subject_changed", "首页事项或原始内容已不可用，请重新载入");
       throw error;
     });
-    if (current.revision !== state.revision) throw new ActionError("actions.subject_changed", "首页事项或原始内容已变化，请重新判断");
-    const currentOffers = await prepareOffers(state, caller, state.request_id);
-    if (chosen.some(offer => !currentOffers.some(current => current.recommendation_key === offer.recommendation_key
-      && isDeepStrictEqual(current, offer)))) throw new ActionError("actions.offer_changed", "判断期间可用动作或参数已变化，请重新判断");
+    // The subject, its offers or the rule edited while the model answered leave the judgment the model's, paid for: it is recorded with
+    // the provenance it was made under and stays history, as `recommendations` shows only judgments that still match (decision 70, D-34).
     await caller.validate_authority?.(state.reader);
     await caller.validate_authority?.(value.function);
     for (const offer of chosen) { await caller.validate_authority?.(offer.source); await caller.validate_authority?.(offer.action); }
     const directory = await services.actions.discover(caller);
     if (!referenceAvailable(directory, state.reader) || !referenceAvailable(directory, value.function)) throw new ActionError("actions.provider_changed", "判断或原事项的提供方已不可用");
-    if (!sameBinding(binding(), value)) throw new ActionError("actions.binding_changed", "首页判断绑定已变化，请重新判断");
-    const fn = directory.find(action => action.capability_id === value.function.capability_id && action.version === value.function.version)!;
-    if (subjectOfferMismatch(fn, directory)) throw new ActionError("actions.binding_changed", "规则引用的动作选项已失效，请重新配置");
+    // Turned off or pointed at another rule: no longer this binding's answer (C-09).
+    if (!sameRule(binding(), value)) throw new ActionError("actions.binding_changed", "首页判断规则已停用或换成了别的规则");
     for (const reference of [state.reader, value.function, ...chosen.flatMap(offer => [offer.source, offer.action])]) requireSynchronous(caller.assert_authority_current?.(reference, homeDockScene.permissions), "最终授权检查必须同步完成");
     const judgment = read(service => service.recordSceneJudgment({ function_key: ruleFunctionKey(value.function) ?? value.function.capability_id,
       subject: { kind: state.kind, id: state.id, project_id: projectId }, scene_id: HOME_DOCK_SCENE_ID,

@@ -64,14 +64,14 @@ function portPlugin(input: {
     version: "1.0.0",
     name: input.id,
     kind: "app",
-    publisher: { publisher_id: "molis", signature: `${input.id}-binding` },
+    publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     // Ports imply these declarations; the Manifest validator refuses a Plugin without them.
     permissions: [
       ...(inputs.length > 0 ? [{ permission: "artifact:read", reason: "读取绑定的上游产出" }] : []),
       ...(outputs.length > 0 ? [{ permission: "artifact:write", reason: "发布端口产出" }] : []),
     ],
-    capabilities: { provides: [], consumes: [] },
+    capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] },
     // Port values are process items: exchange data kept out of the 成果库 (artifact-positioning A2).
     process_items: {

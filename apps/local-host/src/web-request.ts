@@ -4,7 +4,6 @@ import { pluginPagesFor } from "./plugin-page-authority.js";
 import { handleSkillSettingsHttp } from "./agent-definitions/skill-settings-http.js";
 import { handleKitSettingsHttp } from "./kit-settings-http.js";
 import { handlePluginConsentSettingsHttp } from "./plugin-consent-settings-http.js";
-import { handleTaskGrantsSettingsHttp } from "./task-grants-settings-http.js";
 import { ownerUnavailableCard, refusedOwner, sendOwnerUnavailablePage, withOwnerUnavailablePage } from "./web-owner-unavailable.js";
 import { isHomePluginStoreRefusal } from "./home-plugin-store.js";
 import { agentDefinitionsFor } from "./agent-definitions/agent-definitions.js";
@@ -167,12 +166,12 @@ async function resolveOrChooser(context: WebRequestContext): Promise<ResolvedWeb
     if (owner?.block.kind === "projects") {
       if (url.pathname !== "/" && isCatalogIndexPath(url.pathname)) return { kind: "catalog_index", projects: [], projectCount: 0 };
       if (request.method !== "GET" || url.pathname.includes("/api/")) throw error;
-      sendOwnerUnavailablePage(context, ownerUnavailableCard(owner, null, url.pathname + url.search, null), null);
+      sendOwnerUnavailablePage(context, ownerUnavailableCard(owner, null, url.pathname + url.search), null);
       return null;
     }
     if (request.method !== "GET" || url.pathname !== "/" || !serverOptions.homeDirectory) throw error;
     response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": composition.PAGE_CSP });
-    response.end(composition.workbenchRenderer.renderMolisWorkProjectIndex([], controlToken, composition.isDesktopShellRequest(request, url),
+    response.end(composition.workbenchRenderer.renderMolisWorkProjectIndex([], controlToken,
       { eventCursor: pluginPagesFor(serverOptions.homeDirectory).events.cursor, now: new Date().toISOString(), last_project_id: null, opened: {}, load_error: true }));
     return null;
   }
@@ -185,9 +184,9 @@ const homePluginsRoute: WebRoute<WebRequestContext> = { id: "home-plugins", hand
 /** A project request before its runtime opens; the last entry opens it and runs PROJECT_RUNTIME_ROUTES there. */
 const PROJECT_ROUTES: readonly WebRoute<ProjectRequestContext>[] = [
   { id: "automation-recommendations", handle: handleAutomationRecommendationsHttp },
-  { id: "settings-arrival", handle: ({ request, response, url, options, serverOptions, composition }) => arriveAtProjectPage(request, response, url,
+  { id: "settings-arrival", handle: ({ request, response, url, options, serverOptions }) => arriveAtProjectPage(request, response, url,
     options.project ? { project_id: options.project.project_id, routePrefix: options.routePrefix ?? "" } : null,
-    serverOptions.homeDirectory, composition.isDesktopShellRequest(request, url)) },
+    serverOptions.homeDirectory) },
   { id: "database-missing", handle: async context => {
     const { response, url, options } = context;
     if (fs.existsSync(options.databasePath)) return false;
@@ -206,7 +205,6 @@ const PROJECT_ROUTES: readonly WebRoute<ProjectRequestContext>[] = [
   { id: "surface-slot", handle: handleSurfaceSlotHttp },
   pluginPageRoute, directoryGrantRoute,
   { id: "project-plugin-consents", handle: context => handlePluginConsentSettingsHttp(context, context.hostReference) },
-  { id: "project-task-grants", handle: context => handleTaskGrantsSettingsHttp(context, context.hostReference) },
   sideViewRoute,
   sideFilesRoute,
   { id: "project-runtime", handle: async context => {
@@ -272,7 +270,7 @@ function projectWebView({ options, webViewCache, localHost, hostReference, shown
 
 /** The running owner a page read is bound for: the person's client then reaches only that owner's own declared reads (PG-060). */
 const ownerRead = (owner: RuntimeStageOwner) => ({ manifest: owner.entry.manifest, install_id: owner.install_id, installation_generation: owner.installation_generation,
-  scope: owner.scope, assertCurrent: owner.assertCurrent, capturePermission: owner.capturePermission });
+  scope: owner.scope, assertCurrent: owner.assertCurrent });
 
 /** The person in this project, capped by one plugin's permissions and reaching each provider by its own authority (PG-008). */
 const asPerson = ({ localHost, hostReference }: ProjectRuntimeContext, permissions: readonly string[]) => bindLocalWebActions(localHost, hostReference, permissions);

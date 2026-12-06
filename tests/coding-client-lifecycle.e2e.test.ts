@@ -105,7 +105,7 @@ test('Coding results index follows section visibility, jumps with focus, and rel
   const browser = await openGoalBrowser(t, 'seeded', undefined, undefined, undefined, undefined, { prepareHome: seedConfiguredModels }); if (!browser) return;
   const { command, sessionId, navigate, origin, projectId } = browser;
   const { evaluate, waitFor, click } = await pluginFrameBrowser(t, browser, "coding");
-  await navigate(() => command('Page.navigate', { url: `${origin}/projects/${projectId}/?desktop=1&openPlugin=coding` }, sessionId));
+  await navigate(() => command('Page.navigate', { url: `${origin}/projects/${projectId}/?openPlugin=coding` }, sessionId));
   // Coding's page has started: its composer is mounted, as a receiver of the bar's one input (no session open, the bar stays the Assistant's).
   await waitFor("Boolean(document.querySelector('[data-coding-input][data-composer-remote]'))");
   await evaluate(`(() => {

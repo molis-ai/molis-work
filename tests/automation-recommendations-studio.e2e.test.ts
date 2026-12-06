@@ -4,7 +4,7 @@ import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/pl
 import { ONBOARDING_DOCUMENTS_INPUT_SCHEMA, ONBOARDING_DOCUMENTS_RESULT_SCHEMA } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import type { AutomationReportSaveResult } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { openAutomationBrowser } from "./fixtures/automation-recommendations-browser.js";
-import { PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, signedPackage, withStage } from "./fixtures/code-package.js";
+import { PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, codeBundle, withStage } from "./fixtures/code-package.js";
 import { mac, operate, operationsOf, person } from "./fixtures/home-sandbox.js";
 
 // The old Studio's suggestion button went with it (113-5 K1); saving a suggestion as a Pages document is the same from the Home entry.
@@ -19,17 +19,17 @@ test("AUT-07: a suggestion saves one editable Pages document and opens it", { ti
   await page.click("[data-automation-save]");
   await page.wait("document.querySelector('[data-automation-progress]')?.textContent.includes('文稿')");
   assert.equal(await page.evaluate("document.querySelector('[data-automation-error]').hidden"), true);
-  const saved = await fixture.web.get<{ documents: Array<{ id: string }> }>(base + "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages");
-  assert.equal(saved.documents.length, 1);
+  const saved = await fixture.web.get<{ items: Array<{ id: string }> }>(base + "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages");
+  assert.equal(saved.items.length, 1);
   await navigate(() => page.click("[data-automation-save]"));
-  await page.wait("document.querySelector('iframe[data-plugin-frame=pages]')?.checkVisibility() || new URL(location.href).searchParams.get('openItem') === " + JSON.stringify(saved.documents[0]!.id));
+  await page.wait("document.querySelector('iframe[data-plugin-frame=pages]')?.checkVisibility() || new URL(location.href).searchParams.get('openItem') === " + JSON.stringify(saved.items[0]!.id));
 });
 
 // A signed package runs only in the macOS sandbox: the macOS CI job runs this case.
 test("BLIND-28 saves only to the document plugin the person selects in this project", { ...mac, timeout: 95_000 }, async t => {
   const { fixture, project, base, page, go, loaded } = await openAutomationBrowser(t);
   const pagesId = "94020ba8-1177-4976-a21a-f2ee58b702e2";
-  const bundle = signedPackage(undefined, (files, manifest) => {
+  const bundle = codeBundle(undefined, (files, manifest) => {
     files[PLUGIN_PACKAGE_FILES.entry] = `export default { start({ services }) {
       const notes = () => JSON.parse(services.storage.get("notes") ?? "[]");
       return { kind: "app", views: [], actions: [
@@ -65,7 +65,7 @@ test("BLIND-28 saves only to the document plugin the person selects in this proj
   assert.equal(choice.candidates.find(item => item.plugin_uuid === PACKAGE_PLUGIN_ID)?.name, bundle.payload.manifest.name);
   const otherToken = await token(other.project_id);
   await assert.rejects(fixture.web.post(route(other.project_id) + "/save", { save_token: otherToken, plugin_uuid: PACKAGE_PLUGIN_ID }), { code: "actions.input_invalid" });
-  const pages = async (id: string) => (await fixture.web.get<{ documents: { id: string }[] }>(`/projects/${id}/api/plugins/${pagesId}/pages`)).documents;
+  const pages = async (id: string) => (await fixture.web.get<{ items: { id: string }[] }>(`/projects/${id}/api/plugins/${pagesId}/pages`)).items;
   const client = fixture.host.actionClient(project.reference), caller = person(project.project_id);
   const list = async () => await operate(client, caller, await operationsOf(client, caller), "notes.list", {}) as { id: string; text: string }[];
   assert.deepEqual(await list(), []);

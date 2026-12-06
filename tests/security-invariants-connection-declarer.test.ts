@@ -11,7 +11,7 @@ import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginConnectionDispatch, PluginConnectionTarget } from "@molis-ai/molis-work-plugin-runtime";
 import { activateConnectorConnection, connectorSetupAction, createPluginConnectionsPort, homeIntegrationRegistry, pluginSlotScope, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { newPublisher } from "./fixtures/code-package.js";
+import { packageAuthor } from "./fixtures/code-package.js";
 import { openTestHome, type TestHome } from "./fixtures/test-home.js";
 
 // T-134 (BL-530 precondition): a connection made for a service a signed package declares is pinned to that package's installation (the plugin
@@ -28,18 +28,18 @@ const caller: ActionCallContext = { actor_id: "web-user", project_id: null, audi
 
 interface Package { readonly manifest: PluginManifest; readonly install_id: string }
 /** A signed integration package: its installation is the plugin id and its publisher's signature, as the Home derives it. */
-function pack(plugin_id: string, name: string, publisher = newPublisher()): Package {
+function pack(plugin_id: string, name: string, publisher = packageAuthor()): Package {
   const manifest: PluginManifest = {
     plugin_uuid: plugin_id, version: "1.0.0", name, kind: "integration",
-    publisher: { publisher_id: "example", signature: publisher.identity },
+    publisher: { publisher_id: "example" },
     entrypoints: [{ deployment: "local", entrypoint: "./plugin.mjs" }],
     permissions: [{ permission: "storage:private", reason: "保存这个插件自己的数据" }],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, runtime: { scope: "home" },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, runtime: { scope: "home" },
     connection_services: [{ service_id: SERVICE, title: "Example feed", group_id: "work", summary: "Example feed fixture", auth_kind: "token",
       auth: { methods: [{ kind: "token", label: "Example token" }] }, capabilities: [{ label: "Feed 拉取", fulfillment: "live" }], origins: [ORIGIN] }],
     integrations: [{ integration_id: SERVICE, kind: "source", service_id: SERVICE }],
   };
-  return { manifest, install_id: `install:${plugin_id}:${publisher.identity}` };
+  return { manifest, install_id: `install:${plugin_id}:${publisher.label}` };
 }
 const attach = async (home: TestHome, item: Package) => assert.equal(await (await homeIntegrationRegistry(home.home)).attach(item.manifest, item.install_id, () => null, () => true), true);
 const detach = async (home: TestHome, item: Package) => (await homeIntegrationRegistry(home.home)).detach(item.manifest.plugin_uuid);

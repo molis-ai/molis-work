@@ -1,17 +1,12 @@
 import { realpathSync } from "node:fs";
 import path from "node:path";
-import { acquireStorageOwner, assertStorageOwner, releaseHeldHomeSqlite, assertNoPendingHomeRestore, readStorageSpace, storageOwnerHeldHere, upgradeInProgressRefusal, type StorageOwner, type StorageSpace } from "@molis-ai/molis-work-storage";
+import { acquireStorageOwner, assertStorageOwner, releaseHeldHomeSqlite, assertNoPendingHomeRestore, readStorageSpace, type StorageOwner, type StorageSpace } from "@molis-ai/molis-work-storage";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { endLeftoverMcpProcessGroups } from "./connector-mcp-process-groups.js";
-import { ensureHomeUpgraded, homeUpgradeLooksPending, watchHomeUpgradePending } from "./home-upgrade.js";
+import { recoverHomeLibraryTransactions } from "./home-library-recovery.js";
 import { hostErrors } from "./host-errors.js";
-import { registerHomeUpgradeDescriptors } from "./home-upgrade-stores.js";
 import { hostLog } from "./host-log.js";
-import { platformUpgradeDescriptors } from "./platform-upgrade-stores.js";
-
-// Here, because every way to take the lock for business comes through this file: a process that reached it knows its stores.
-registerHomeUpgradeDescriptors(platformUpgradeDescriptors);
 
 /** A synchronous failed initializer still hands its caller the actual resource cleanup attempt. */
 export interface HomeInitializationFailure extends Error { close(): Promise<void> }
@@ -67,27 +62,20 @@ export function assertCurrentHomeStorageOwner(host: object, directory: string): 
 }
 
 /**
- * The one way to take a Home's lock in order to open its stores (upgrade-chain-design §4.1): the Home comes back already upgraded, before
- * any business store has been opened. A store that fails stays in the record and is not an error here. Only what stops the whole Home
- * throws, and then the lock is given back. `expected` is compared before anything is upgraded, so another account's directory under this
- * name is refused, not upgraded and then refused. Holding the lock, it ends the local MCP programs a crashed Host of this Home left
- * running (C-09); a Host that did not get the lock ends nothing.
+ * The one way to take a Home's lock in order to open its stores: before any business store is opened, the lock holder replays what a
+ * crashed multi-library transaction left (C-12). Nothing is upgraded: a store at another version is refused when it is opened. `expected`
+ * is compared first, so another account's directory under this name is refused. Holding the lock, it ends the local MCP programs a crashed
+ * Host of this Home left running (C-09); a Host that did not get the lock ends nothing. Whatever fails here gives the lock back.
  */
-export function acquireUpgradedHomeOwner(home: string, beforeAcquire?: (home: string) => void, expected?: StorageSpace): StorageOwner {
+export function acquireHomeOwner(home: string, beforeAcquire?: (home: string) => void, expected?: StorageSpace): StorageOwner {
   const lockDirectory = agentRuntimeDirectory(home);
   assertNoPendingHomeRestore(lockDirectory);
   beforeAcquire?.(home);
-  let owner: StorageOwner;
-  try { owner = acquireStorageOwner(lockDirectory); }
-  catch (error) {
-    if (error instanceof ActionError && error.code === "storage.owner.busy" && !storageOwnerHeldHere(lockDirectory) && homeUpgradeLooksPending(home)) throw upgradeInProgressRefusal();
-    throw error;
-  }
+  const owner = acquireStorageOwner(lockDirectory);
   try {
     const stored = expected ? readStorageSpace(home) : null;
     if (stored && JSON.stringify(stored) !== JSON.stringify(expected)) throw new Error("SPACE_OWNERSHIP_MISMATCH");
-    watchHomeUpgradePending(home, owner);
-    ensureHomeUpgraded(home, owner, { expectedSpace: expected });
+    recoverHomeLibraryTransactions(home, owner, expected);
     void endLeftoverMcpProcessGroups(home);
     return owner;
   } catch (error) { owner.release(); throw error; }
@@ -107,7 +95,7 @@ export function ensureHomeStorageOwner(host: object, homeDirectory: string, befo
     return held.owner;
   }
   // Product admission precedes only the first acquisition; an existing owner's checks retain their order.
-  const owner = acquireUpgradedHomeOwner(requested, beforeAcquire);
+  const owner = acquireHomeOwner(requested, beforeAcquire);
   try {
     const home = realpathSync(requested);
     owners.set(host, { home, owner, released: false, resources: new Set() });

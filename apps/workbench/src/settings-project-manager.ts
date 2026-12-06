@@ -5,7 +5,7 @@ import { createProjectSettingsFolds } from "./project-settings-folds.js";
 import type { SettingsRenderPrimitives } from "./settings-renderer.js";
 import type { MolisWorkSettingsView, WebSettingsProject } from "./settings-view.js";
 
-type ProjectManagerPrimitives = Pick<SettingsRenderPrimitives, "readText" | "escapeHtml" | "icon" | "withDesktopQuery" | "projectDeletionLabels">;
+type ProjectManagerPrimitives = Pick<SettingsRenderPrimitives, "readText" | "escapeHtml" | "icon" | "projectDeletionLabels">;
 type ProjectFolds = ReturnType<typeof createProjectSettingsFolds>;
 
 function projectKindShort(project: WebSettingsProject, _L: ProjectManagerPrimitives["readText"]): string {
@@ -13,7 +13,7 @@ function projectKindShort(project: WebSettingsProject, _L: ProjectManagerPrimiti
   return uiText.text("workbench.settings-project-manager.local-project");
 }
 
-function renderProjectDetail(project: WebSettingsProject, selected: boolean, desktopShell: boolean, primitives: ProjectManagerPrimitives, folds: ProjectFolds): string {
+function renderProjectDetail(project: WebSettingsProject, selected: boolean, primitives: ProjectManagerPrimitives, folds: ProjectFolds): string {
   const { escapeHtml } = primitives;
   const id = project.project_id;
   const safe = escapeHtml(id);
@@ -22,15 +22,15 @@ function renderProjectDetail(project: WebSettingsProject, selected: boolean, des
     ${folds.renderProjectSettingsHero(project, { headingTag: "h2", showOpenTree: true, hint: renderHint({ id: `settings-hint-project-${project.project_id}`, label: uiText.text("workbench.settings-project-manager.how-applies"), text: uiText.text("workbench.settings-project-manager.project-guidance-lives-project-settings-work-planning-work") }) })}
     ${folds.renderGeneralBody(project)}
     ${folds.renderDanger(project)}
-    ${folds.renderProjectDeleteDialog(project, desktopShell)}
+    ${folds.renderProjectDeleteDialog(project)}
   </article>`;
 }
 
-export function renderProjectSettings(settingsView: MolisWorkSettingsView, desktopShell: boolean, primitives: ProjectManagerPrimitives): string {
+export function renderProjectSettings(settingsView: MolisWorkSettingsView, primitives: ProjectManagerPrimitives): string {
   // The person's own projects: the personal space is a partition the platform keeps, never renamed or deleted here (batch 106, only add).
   const view = { ...settingsView, projects: settingsView.projects.filter((project) => project.project_id !== PERSONAL_SPACE_PROJECT_ID) };
-  const { readText, escapeHtml, icon, withDesktopQuery } = primitives;
-  const folds = createProjectSettingsFolds({ readText, escapeHtml, icon, withDesktopQuery, projectDeletionLabels: primitives.projectDeletionLabels });
+  const { readText, escapeHtml, icon } = primitives;
+  const folds = createProjectSettingsFolds({ readText, escapeHtml, icon, projectDeletionLabels: primitives.projectDeletionLabels });
   const demo = view.projects.find((project) => project.data_class === "regenerable_demo");
   const selectedId = view.projects[0]?.project_id ?? "create";
   const rows = view.projects.map((project) => {
@@ -39,7 +39,7 @@ export function renderProjectSettings(settingsView: MolisWorkSettingsView, deskt
     return `<label class="project-manager-row" data-project-row="${safe}"><input type="radio" name="project-focus" value="${safe}"${checked}><span><strong>${escapeHtml(project.display_name)}</strong><small>${projectKindShort(project, readText)}</small></span></label>`;
   }).join("");
   const createChecked = selectedId === "create" ? " checked" : "";
-  const details = view.projects.map((project) => renderProjectDetail(project, project.project_id === selectedId, desktopShell, primitives, folds)).join("");
+  const details = view.projects.map((project) => renderProjectDetail(project, project.project_id === selectedId, primitives, folds)).join("");
   return `<section class="project-manager" data-project-manager aria-labelledby="settings-title">
     <aside class="project-manager-index">
       <header class="project-manager-index-chrome">

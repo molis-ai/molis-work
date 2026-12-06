@@ -23,7 +23,7 @@ import { revokeMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { grantGoalsMcp } from "./fixtures/goals-mcp-grants.js";
 import { serveTestHost, type TestHostServer } from "./fixtures/test-home.js";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
-import { changeProjectDirectories, setProjectOutputFolder } from "./fixtures/project-directories-http.js";
+import { changeProjectDirectories, setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 
 const RUNTIME = "probe";
 /** The grant's client id: what the Host calls the Runtime. Constant across rounds and sessions; the session is a separate fact. */
@@ -46,8 +46,8 @@ type Proposals = { proposals: Array<{ proposal_id: string }> };
 function sessionKeeper() {
   const contexts: PluginStartContext[] = [];
   const definition: PluginDefinition = { manifest: { plugin_uuid: "1de31119-d2a9-4268-92ac-e409894cf685", version: "1.0.0",
-    name: "Round sessions", kind: "app", publisher: { publisher_id: "example", signature: "round-sessions" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [], capabilities: { provides: [], consumes: [agentHostCapabilities.startRun.capability_id, agentHostCapabilities.listActions.capability_id, agentOfferActions.run.capability_id] },
+    name: "Round sessions", kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    permissions: [], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     agent: { roles: [{ role_id: "builder", execution: "workspace-write", prompts: ["builder"], host_tools: [] }], prompts: [{ prompt_id: "builder", version: 1 }] } },
     agent_prompts: [{ prompt_id: "builder", version: 1, body: "Work in the project's workspace.", layer: "role" }],
@@ -78,7 +78,7 @@ async function world(t: TestContext) {
   served = await serveTestHost(null, { home, host: localHost });
   const project = await served.createProject("Round sessions", ["goals"]);
   // The directory a round may write in is the project's output, as a person sets it in the project's settings; the Host holds no other.
-  await setProjectOutputFolder(served.web, project.project_id, home);
+  await setProjectDefaultFolder(served.web, project.project_id, home);
   const handled: Array<{ actor_id: string; runtime_session_id: string | undefined; audit_actor_id: string | undefined }> = [];
   const rounds: Array<{ session_id: string; tools: AgentActionClient }> = [];
   /** Whether the Host told each round the project's instruction files may be read (`role.instructions_trusted`). */

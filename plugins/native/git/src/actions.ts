@@ -50,17 +50,17 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
   const reading = [...browsing, workspaceReadActions.file];
   let selectionSequence = 0;
   /**
-   * The project folder a call names, or the project's output when it names none (SSC-17): the page keeps which folder it shows and
-   * says so. With `fallback`, a folder that has left the project reads as the output instead of refusing.
+   * The project folder a call names, or the project's default directory when it names none (SSC-17): the page keeps which folder it
+   * shows and says so. With `fallback`, a folder that has left the project reads as the default directory instead of refusing.
    */
   const workspace = async (id?: unknown, fallback = false) => {
     const all = await platform.directories();
     const asked = typeof id === "string" && id ? id : null;
     const named = asked ? all.directories.find(item => item.workspace_id === asked) : undefined;
-    const selected = named ?? (!asked || fallback ? all.directories.find(item => item.roles.includes("output")) : undefined);
+    const selected = named ?? (!asked || fallback ? all.directories.find(item => item.default) : undefined);
     // A folder that has left the project is unavailable, in Git's words, as a review's folder is (`reviewed-actions.ts`).
     if (!selected && asked && !fallback) throw gitErrors.workspace_unavailable(gitSays("git.error.workspace-revoked"), { text: "git.error.workspace-revoked" });
-    if (!selected) throw gitErrors.invalid("这个项目还没有输出目录，请在项目设置的「输入与输出」里指定");
+    if (!selected) throw gitErrors.invalid("这个项目还没有默认工作目录，请在项目设置的「目录」里指定");
     return { workspace_id: selected.workspace_id, name: selected.display_name, handle: selected.workspace_id };
   };
   const read = async (query: WorkspaceGitQuery) => {
@@ -194,7 +194,7 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
     }, reading),
     // Parallel writers, for a plugin that runs rounds: its writers' directories and bringing a child's result back.
     bindOwnerPluginAction(context, gitActions.writersList, async input => {
-      if (!input || typeof input.workspace_id !== "string" || !input.workspace_id) throw gitErrors.invalid("请指定输出目录");
+      if (!input || typeof input.workspace_id !== "string" || !input.workspace_id) throw gitErrors.invalid("请指定目录");
       return listWriters(platform, input.workspace_id);
     }, browsing),
     bindOwnerPluginAction(context, gitActions.writersPrepare, async (input, beforeWrite) => {

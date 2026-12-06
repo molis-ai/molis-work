@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { AgentWriteCheckerList } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
-import { addProjectInputFolder, changeProjectDirectories, projectOutputOf, setProjectOutputFolder } from "./fixtures/project-directories-http.js";
+import { addProjectFolder, changeProjectDirectories, projectDefaultOf, setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
 
 const section = "[data-write-checkers]";
@@ -24,8 +24,8 @@ async function fixture(t: TestContext) {
   // The folder is this project's output, where a round writes and the checks run (SSC-15); another project also reads it, so taking it
   // back from this one keeps the folder's row and its id, and with them the list saved for it.
   const neighbour = await createProject(web, "也读这个文件夹");
-  await addProjectInputFolder(web, neighbour.project_id, path);
-  const linked = { workspace: await setProjectOutputFolder(web, projectId, path) };
+  await addProjectFolder(web, neighbour.project_id, path);
+  const linked = { workspace: await setProjectDefaultFolder(web, projectId, path) };
   const route = prefix + "/api/project-settings/write-checkers";
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 960, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
@@ -104,7 +104,7 @@ test("PA-40 PA-42 PA-43 real settings save and reread milliseconds, move/delete 
   assert.deepEqual((await f.lists())[0].checkers.map(checker => checker.checker_id), ["node"]);
 
   // The same section also works when the Workbench loads it into its settings surface.
-  await f.navigate(() => command("Page.navigate", { url: `${f.origin}${f.prefix}/?desktop=1` }, sessionId));
+  await f.navigate(() => command("Page.navigate", { url: `${f.origin}${f.prefix}/` }, sessionId));
   await click(".navigator-project-settings");
   await click("[data-directory-panel=project-settings] [data-settings-section=workspaces]");
   await waitFor(`document.querySelector('${row("node")}')`);
@@ -160,13 +160,13 @@ test("PA-41 PA-43 conflict and failed reread preserve the form; revoking the fol
   await click(`${row("node")} [data-act=edit]`);
   await fields({ display_name: "Must not be saved" });
   // The person sets the output back to the default location: the folder leaves this project, and the default output is its one group.
-  const defaultOutput = projectOutputOf(await changeProjectDirectories(web, f.projectId, "set_output", { default_output: true })).workspace_id;
+  const defaultOutput = projectDefaultOf(await changeProjectDirectories(web, f.projectId, "set_default", { default_output: true })).workspace_id;
   await click(submit);
   await waitFor(`!document.querySelector('${editor} [data-wc=error]').hidden && !document.querySelector('${submit}').disabled`);
   assert.equal(await evaluate(`document.querySelector('${editor}').open`), true);
   assert.equal(await evaluate(`document.querySelector('${editor} [name=display_name]').value`), "Must not be saved");
   assert.deepEqual(await f.lists(), [{ workspace_id: defaultOutput, version: 0, checkers: [] }]);
-  const linked = await setProjectOutputFolder(web, f.projectId, f.path);
+  const linked = await setProjectDefaultFolder(web, f.projectId, f.path);
   assert.equal(linked.workspace_id, f.workspace);
   assert.deepEqual(await f.lists(), [latest], "re-authorizing reveals the unchanged saved list and version");
 });
@@ -205,7 +205,7 @@ test("QA-029: a real two-tab conflict and invalid program leave the complete err
   const f = await fixture(t);
   await f.create("Syntax check");
   const second = await f.openPage();
-  const url = `${f.origin}${f.prefix}/?desktop=1`;
+  const url = `${f.origin}${f.prefix}/`;
   const edit = `${row("node")} [data-act=edit]`;
   const cancel = `${editor} footer [data-dialog-close]`;
   const alert = `${editor} [data-wc=error]`;

@@ -15,11 +15,10 @@ export const SHELF_PROJECT_PLUGIN_ID = "shelf";
 /** One Home instance of the Host's own build, never installed or switched off; it holds every permission it declares. */
 export const shelfManifest: PluginManifest = {
   plugin_uuid: SHELF_PLUGIN_ID,
-  version: "0.1.0",
   name: "Shelf", name_text: { key: "shelf.directory.name" },
   summary: "把文件放上来处理副本，原件不动。", summary_text: { key: "shelf.directory.summary" },
   kind: "native",
-  publisher: { publisher_id: "molis", signature: "official-shelf-binding" },
+  publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [
     { permission: "storage:private", reason: "本机置物架文件与摘录", reason_text: { key: "shelf.permission.storage-private.reason" } },
@@ -37,7 +36,7 @@ export const shelfManifest: PluginManifest = {
     { permission: "actions:invoke", reason: "调用已授权的成果与资料能力", reason_text: { key: "shelf.permission.actions-invoke.reason" } },
     { permission: "model:read", reason: "读取当前可用模型", reason_text: { key: "shelf.permission.model-read.reason" } },
   ],
-  capabilities: { provides: [], consumes: [] },
+  capabilities: { provides: [] },
   // One instance, in the Home: a project's results are read for the project each call is for (`services.artifacts`).
   runtime: { scope: "home" },
   owner_files: SHELF_OWNER_FILES,

@@ -19,9 +19,10 @@ export const CONNECTOR_USAGE_SCHEMA = { type: "object", properties: { usage_id: 
   required: ["usage_id", "title", "enabled", "actions"] };
 export const CONNECTOR_USAGES_OUTPUT_SCHEMA = { type: "object", properties: { usages: { type: "array", items: CONNECTOR_USAGE_SCHEMA } }, required: ["usages"] };
 
+/** A Home-wide usage list is the person's settings, not a space's: no plugin reads it through the agent route (batch 113 P3). */
 export function defineConnectorUsagesAction(id: string, version: number, title: string, permissions: readonly string[], scope: "home" | "project"): ActionDefinition<ConnectorUsagesInput, { usages: ConnectorUsage[] }> {
   return { capability_id: id, version: version, operation: "query", action: { title, description: "读取本模块实际引用所选连接的配置与已有业务操作；不读取凭据、不调用外部服务。", kind: "query", effect: "read", scope,
-    audiences: ["user", "agent", "mcp"], permissions, subject_kinds: ["connector"], input_type: CONNECTOR_USAGES_INPUT_TYPE, output_type: CONNECTOR_USAGES_OUTPUT_TYPE,
+    audiences: ["user", "agent", "mcp"], ...(scope === "home" ? { space: "home" as const } : {}), permissions, subject_kinds: ["connector"], input_type: CONNECTOR_USAGES_INPUT_TYPE, output_type: CONNECTOR_USAGES_OUTPUT_TYPE,
     input_schema: inputSchemaFor<ConnectorUsagesInput>()(CONNECTOR_USAGES_INPUT_SCHEMA), output_schema: CONNECTOR_USAGES_OUTPUT_SCHEMA } };
 }
 

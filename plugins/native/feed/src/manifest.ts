@@ -9,10 +9,10 @@ import { feedPresentation } from "./presentation.js";
 import { feedReconcileJob } from "./runtime-reconcile.js";
 import { feedWakeJob } from "./runtime-wake.js";
 import { FEED_PERMISSIONS } from "./permissions.js";
-import { FEED_ACTIONS, GOAL_CONTRACT, WAKE } from "./runtime-actions.js";
+import { FEED_ACTIONS, WAKE } from "./runtime-actions.js";
 import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT } from "./manifest-action-text.js";
-import { FEED_STAGE_INBOX_READ, feedQueryActions } from "./query-actions.js";
+import { feedQueryActions } from "./query-actions.js";
 import { feedRuntimeCaptureScene } from "./scenes.js";
 import { feedDemoSeedAction } from "./demo-seed.js";
 import { FEED_UI_CONTRIBUTION_ID } from "./ui.js";
@@ -27,15 +27,14 @@ export const FEED_PROJECT_PLUGIN_ID = "feed";
  */
 export const feedManifest: PluginManifest = {
   plugin_uuid: FEED_PLUGIN_ID,
-  version: "0.1.0",
   name: "Feed",
   summary: "订阅来源，读消息，留下值得留的。", summary_text: { key: "feed.directory.summary" },
   kind: "native",
-  publisher: { publisher_id: "molis", signature: "official-feed-binding" },
+  publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: FEED_PERMISSIONS,
   // A Goal's material is read after the Goal itself has been read, as the caller (`feed.goals.context`).
-  capabilities: { provides: [], consumes: ["functions.authoring.create", "functions.authoring.list", "functions.authoring.get", "functions.authoring.update", "functions.authoring.preview", GOAL_CONTRACT.capability_id, FEED_STAGE_INBOX_READ.capability_id, "inbox.pages.generate"] },
+  capabilities: { provides: [] },
   presentation: feedPresentation,
   actions: localizeManifestActions(FEED_ACTIONS, ACTION_TEXT),
   demo_seed: { capability_id: feedDemoSeedAction.capability_id, version: feedDemoSeedAction.version },
@@ -46,8 +45,11 @@ export const feedManifest: PluginManifest = {
   dependencies: [{ plugin_uuid: INBOX_PLUGIN_ID, enable_with: true, reason: "Feed 把值得处理的消息放进收件箱", reason_text: { key: "feed.dependency.inbox.reason" } }],
   sync: feedSync,
   databases: { project: FEED_PROJECT_DATABASE },
-  // Its scheduled and missed pulls, as rows of the platform's summary table in the partition's main database (V17).
-  overview_projection: { kinds: ["scheduled_run"] },
+  // Its scheduled and missed pulls, as rows of the platform's summary table in the partition's main database (V17). An upcoming pull whose
+  // time has passed changes with no write, so the overview reads again whenever the person comes back to it.
+  overview_projection: { kinds: ["scheduled_run"], refresh: { revalidate_on_visible: true, revalidate_on_focus: true } },
+  home: { refresh: { revalidate_on_visible: true } },
+  mainline: { refresh: { revalidate_on_visible: true } },
   // The kinds of Inbox entry Feed adds and removes: an item's, and a source's fault. Both are the person's Inbox: Feed writes them under
   // its own plugin id, and the platform lists an owned entry in the Inbox only for the kinds its owner declares there (PG-094 S12).
   attention: {
@@ -101,6 +103,7 @@ export const feedManifest: PluginManifest = {
     contributions: [FEED_UI_CONTRIBUTION_ID],
     views: [
       { view_id: "directory", slot: "navigator", title: "Feed", contribution_id: FEED_UI_CONTRIBUTION_ID, icon: "rss", hue: "brown", order: 40, rail: "core", pinned_default: true, accepts_objects: true,
+        refresh: { revalidate_on_visible: true, triggers: [HOST_CONNECTION_CHANGED_EVENT] },
         stage_data: { action: feedQueryActions.stage.capability_id, input: FEED_PAGE_INPUTS, object_action: feedQueryActions.reader.capability_id }, stage_surfaces: ["workbench", "source-workbench"] },
     ],
     // A Goal made from a message keeps that message's text; the person's page reads it for the prompt that advances the Goal (GAS-01).

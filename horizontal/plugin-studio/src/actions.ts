@@ -58,10 +58,11 @@ const STARTERS: readonly ActionAudience[] = ["user", "workflow", "mcp"];
  * (113-3 W1-d): reading the drafts is a query; creating a draft and building it write this Home's own files (the build only replaces the
  * draft's own build folder, nothing leaves the Home); deleting a draft removes the person's work with no way to get it back.
  */
+// Drafts belong to the person, in the personal space: a plugin enabled there reaches them by that space's default, a plugin of any other space never (C-11).
 const define = <Output>(audiences = EVERY_CALLER, scheduling?: ActionMetadata["scheduling"]) => <const Input extends Record<string, unknown>>(id: string, shape: ActionShape, title: string,
   description: string, input: Input, output: Record<string, unknown>): ActionDefinition<InferActionInput<Input>, Output> =>
   createActionDefinition<InferActionInput<Input>, Output>(id, shape, {
-    title, description, scope: "home", audiences, permissions: [], subject_kinds: [],
+    title, description, scope: "home", space: "personal", audiences, permissions: [], subject_kinds: [],
     input_schema: input, output_schema: output, ...(scheduling ? { scheduling } : {}),
   }, 1);
 
@@ -85,6 +86,11 @@ export const pluginStudioActions = {
       ok: { type: "boolean" }, outputs: { type: "array", items: { type: "string" } },
       errors: { type: "array", items: message }, warnings: { type: "array", items: warning },
     }, required: ["ok", "outputs", "errors", "warnings"] }),
+  // One-click install (3b): the latest build as the same package any other plugin installs from; the page hands it to the shell's install
+  // sheet, where the person decides. Packaging writes nothing and installs nothing.
+  package: define<{ bundle: unknown; build_ok: boolean }>()("plugin_builder.package", "query", "把草稿打成安装包",
+    "把这份草稿最近一次构建打成标准安装包（与其他插件的安装包同一格式，带草稿自己的插件 ID），交给安装单由本人确认安装；构建有错时照样打包，并标明构建没有通过。",
+    buildUuid, { type: "object", properties: { bundle: { type: "object" }, build_ok: { type: "boolean" } }, required: ["bundle", "build_ok"] }),
   // Advanced Settings (pillar two): read with what they come to for a role and the prompt section they give, so nothing about the
   // guidance the Agent works by is hidden; saving takes any shape and takes effect on the next round, nothing is refused.
   settingsGet: define<StudioSettingsView>()("plugin_builder.settings.get", "query", "读取创作台高级设置",
@@ -267,6 +273,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       await sandbox().reset(drafts.get(input.build_uuid).build_uuid);
       return { ok: true as const };
     }),
+    defineAction(pluginStudioActions.package, (_caller, input) => drafts.package(input.build_uuid)),
     defineAction(pluginStudioActions.settingsGet, (_caller, input) => view(settings.read(), input.role_id)),
     defineAction(pluginStudioActions.settingsSave, (caller, input) => {
       caller.signal?.throwIfAborted();

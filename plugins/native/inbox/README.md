@@ -25,13 +25,19 @@
 
 舞台由本包 [ui.ts](src/ui.ts) 按 `inbox.stage.read` 的结果绘制；[route-handlers.ts](src/route-handlers.ts) 把页面的 HTTP 请求转成本插件自己的动作，路由在 Manifest 的 `routes` 里声明，挂在 `/api/plugins/<plugin_uuid>/` 下。
 
+### 分页与刷新
+
+`inbox.list`、`inbox.pages.results` 和 `inbox.judgment.recommendations` 接收 `{ cursor?, page_size? }`，每页默认 50 条。取返回的 `items`，将 `next_cursor` 原样带入下一次请求，直到它为 `null`。事项按 Attention 主人 UUID、事项 ID 升序排列。文稿和建议分别按更新时间、判断时间倒序排列，同一时刻按请求 ID、判断 ID 升序续读。文稿支持 `entry_keys` 筛选，HTTP 的 `GET /pages` 支持重复的 `entry_key` 查询参数。
+
+舞台按处理优先级显示全部事项，文稿历史自动读完各页。工作流选择器和主线分别使用平台的完整候选数组与事件窗口合同。目录、首页、搜索和主线在重新可见时读取本地内容。Inbox 收到带事项的刷新通知时只重读对应行、详情与文稿结果，整面刷新保留当前分组、阅读位置和文稿草稿。
+
 ## 接入与边界
 
 不依赖 Feed / Goals 插件实现。关联对象的名字与正文经 Feed 的公开动作取得（`feed.briefs.read`、`feed.items.content`、`feed.items.admission`、`feed.items.admit`）；Feed 没装时条目照常列出（名字缺），重开被拒并说明。详情里的 Inbox 事项由自身数据绘制，`inbox.origin` 挂载位只交出实际关联的原件引用。工作台用原主人的取值与动作绘制并处理该位置，插件不接收其值和结果。完成 / 忽略只改 Attention 状态，不删除原 Feed Item、Goal 或来源。
 
 详情里的“转为待办”只是带数据的按钮（`data-context-intake="todo"`，带事项的 id 与标题）：工作台按页面声明的对象种类，把这件事项交给 Todo 声明的「记成待办」创作入口（`todo.items.create` 的 intake），由 Todo 自己起草、新建并记下来源；Inbox 不认识 Todo 的输入。Todo 不可用时点击会得到拒绝提示。转为待办不改事项状态，处理事项也不会完成那件待办。
 
-“判断下一步”依赖当前项目的真实场景绑定。`prepare` 从事项引用读取内容，`consume` 核对事项和内容未变化后保存建议；建议不会自动完成或忽略事项。兼容性来自注册能力的输入输出合同，其他插件的判断也可以绑定。关闭判断保留引用。`inbox.judgment.read` 返回共同目录中的判断与实际绑定摘要，网页不再根据静态系统函数列表猜测名称或可运行状态。`inbox.judgment.recommendations` 校验当前绑定、提供方、版本、权限和事项原文，只返回当前仍有效的结果；停用、撤权或原文变化会撤回当前建议，原历史保留。新增记录在原历史的 `scene_provenance` 保存这些依据，旧记录缺少依据时仅用于历史查阅。
+“判断下一步”依赖当前项目的真实场景绑定。`prepare` 从事项引用读取内容，`consume` 保存建议：判断期间事项或内容变了也照存（按模型读到的内容记依据），撤权或取消则不写；建议不会自动完成或忽略事项。兼容性来自注册能力的输入输出合同，其他插件的判断也可以绑定。关闭判断保留引用。`inbox.judgment.read` 返回共同目录中的判断与实际绑定摘要，网页不再根据静态系统函数列表猜测名称或可运行状态。`inbox.judgment.recommendations` 校验当前绑定、提供方、版本和权限，返回待处理事项的建议；停用或撤权会撤回当前建议，原历史保留；事项只换了修订号或状态不影响建议，原文变了的建议照常返回并带 `based_on_earlier_version`，页面注明「依据的是较早的内容」。新增记录在原历史的 `scene_provenance` 保存这些依据，旧记录缺少依据时仅用于历史查阅。
 
 已认证舞台读取沿同一次 `inbox.stage.read` 取得 owner 自己保存绑定的元数据，摘要使用该 usage 的 `function_title`；普通配置候选仍来自原动作目录。读取不执行目标判断，也不让舞台执行未声明 query、command 或付费能力。快照在读取返回前核对当前授权与绑定，之后的变化由下次读取和实际判断重新校验。验证见 `tests/plugin-query-consumers.test.ts` 的 FULL17 与原完整 `tests/inbox-current.e2e.test.ts`。
 

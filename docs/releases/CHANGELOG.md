@@ -165,7 +165,7 @@
 - 当前 `assistant.methods.read@1` 与 `plugins.install.preview@1` 均按第02批统一版本合同调用。下文历史切片中的 @2/@3/@4 是当时记录，不是现在可调用的版本；固定旧引用须重新选择现行合同，不保留旧工具别名。
 - Manifest 版本1使用 SDK 的完整声明检查（动作、交叉引用、权限、Agent、方法与成果等）；没有放宽旧规则的开关。SDK和Runtime共用同一解析；Runtime安装不再把SDK声明/权限错误二次包装成manifest_invalid，保留原owner码。错版统一为 `plugin.manifest_version_invalid`，含 found/expected 原因。
 - SDK 的 `PLUGIN_ID` 及 `/execution` 是公开面；平台路由、内核和插件作者复用同一实现。浏览器请求错误码由合同 `UI_HOST_CLIENT_CODES` 统一；外部业务错误仍保留自己的码。
-- subjectContext 的 offset/length 以 Unicode 码点计数，所有页边界保留完整码点。读取方须按码点推进游标；字素簇可以跨页。动作id与版本遵循当前开发期政策不变，公开快照随本批更新。
+- 对象正文页长按 Unicode 码点计数。读取方原样传回主人的不透明游标，每页检查调用身份、对象和修订。动作id与版本遵循当前开发期政策不变，公开快照随本批更新。
 
 - 隐藏胶囊新增只读`goals.capsule.menu.read@1`，由Goals统一注册并走同一动作目录；MCP/Agent目录可发现此查询，权限仍是goals:read。`goals.collection.read@1`和`goals.stage.read@1`的display_status新增cancelled，固定引用须处理该状态；本仓所有消费者已同步，按当前阶段一在原版本修改。
 - 平台内部createUiRequest工厂显式接收共享UI_HOST_CLIENT_CODES；序列化脚本与所有平台调用方已更新。外部插件仍使用现有SDK页面端口。
@@ -292,7 +292,7 @@
 
 ### 变化
 
-- **插件的表可以随版本升级**（升级链 U1-f，路线书第 05 批，`specs/upgrade-continuity/upgrade-chain-design.md` §2.4）：Manifest 的 `databases.project`、`databases.home` 多一个可选的 `upgrades: [{ from, sql, reduces_rows? }]`（合同 `PluginDatabaseUpgradeStep`，`@molis-ai/molis-work-contracts/platform/plugin` 的快照已刷新；`HomeStoreDeclaration.library.baseline` 的类型提成具名的 `HomeStoreBaseline`，只多了可选的 `upgrades`）。新程序启动时，平台在升级过程里先升项目库自己，再按插件逐个、各一个事务跑它的段；段只能碰这个插件自己的表，跑完的表必须正好是新声明的样子，否则这个插件整轮回滚、只停它自己（`plugin.project_database.upgrade_out_of_scope`、`upgrade_nondeterministic`、`upgrade_failed`），升级记录里的种类多一个 `plugin_tables`。现在只有随宿主构建的插件能写段：装上的插件的 Manifest 写了 `upgrades`，安装与换版本都以新增的 `plugin.upgrade_steps_unsupported` 拒绝，直到 U4。内置插件的表都还是第 1 版，没有写段，现有的库不变；插件 SDK 的公开 API 没变。
+- **插件的表可以随版本升级**（升级链 U1-f，路线书第 05 批，`specs/archive/upgrade-continuity/upgrade-chain-design.md` §2.4）：Manifest 的 `databases.project`、`databases.home` 多一个可选的 `upgrades: [{ from, sql, reduces_rows? }]`（合同 `PluginDatabaseUpgradeStep`，`@molis-ai/molis-work-contracts/platform/plugin` 的快照已刷新；`HomeStoreDeclaration.library.baseline` 的类型提成具名的 `HomeStoreBaseline`，只多了可选的 `upgrades`）。新程序启动时，平台在升级过程里先升项目库自己，再按插件逐个、各一个事务跑它的段；段只能碰这个插件自己的表，跑完的表必须正好是新声明的样子，否则这个插件整轮回滚、只停它自己（`plugin.project_database.upgrade_out_of_scope`、`upgrade_nondeterministic`、`upgrade_failed`），升级记录里的种类多一个 `plugin_tables`。现在只有随宿主构建的插件能写段：装上的插件的 Manifest 写了 `upgrades`，安装与换版本都以新增的 `plugin.upgrade_steps_unsupported` 拒绝，直到 U4。内置插件的表都还是第 1 版，没有写段，现有的库不变；插件 SDK 的公开 API 没变。
 - **签名包装进来的插件可以升级、停用、启用、卸载**（`claude/ac-trust-bl623`，BL-623，S-84）：同一个插件、同一个发布者的更高版本的包，经原来的预览与确认就是升级（安装与数据保留，清单要声明能从当前版本升）；新增三个只给本人的动作 `plugins.installed.disable@1`、`plugins.installed.enable@1`、`plugins.installed.uninstall@1`，项目设置的「插件」页有对应的按钮。此前这类插件只能先卸载再装。回滚仍不支持。
 - **插件的可选权限能在项目设置里逐项开关**（PG-002，S-94）：新增动作 `plugins.permissions.set@1`（只给本人，非破坏性，已发布的动作都没有变形状）；同批新增的 `plugins.installed.list@1` 的每项权限带 `granted`。个人空间里自己运行的插件有同样的开关：新增 `plugins.home.permissions.set@1` 与 `plugins.home.installed.list@1`（范围 `home`，BL-700），项目设置的插件页把它们列在项目的插件下面。关掉一项会让运行中的插件重启一次，在途的调用在下一次写被拒；放宽 `actions:delegate`、`network:*`、`secret:*`、`model:invoke` 前页面先确认。
 - **外部集成插件的沙箱包（BL-530 第一部分，`claude/ac-registry-bl530`）**：沙箱包多一种集成包，只有 `manifest.json`、`contract.json`、`plugin.mjs`，清单是 Integration Plugin 的（`kind: "integration"`），合同只有平台定的 `integration.health`、`integration.poll` 与可选的 `integration.account`（contracts 的 `SANDBOX_INTEGRATION_OPERATIONS`、`SANDBOX_INTEGRATION_CONTRACT`）。拉取时用来源的账号经保留的槽 `source`，只在这一次调用里（S-95）。连接服务的声明多一个可选的 `origins`：只给签名沙箱包里平台请求表没有的服务写；宿主构建的插件写了会被登记拒绝。SDK 多导出 `pollingIntegrationBinding`（`definePollingIntegrationPlugin` 每个来源用的那一份读法，宿主的沙箱代理也用它）。都是新增，现有插件不用改。

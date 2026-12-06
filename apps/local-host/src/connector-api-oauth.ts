@@ -54,10 +54,10 @@ export interface OAuthConfiguration extends ConnectorProtocolConfiguration {
   /** RFC 9207: the callback must name this issuer when the declaration gives one. */
   issuer?: string;
   /**
-   * What the connection was activated under (W5-11 §2.6, M1(a)), saved with it: the declaring plugin, its publisher and the endpoint
+   * What the connection was activated under (W5-11 §2.6, M1(a)), saved with it: the declaring plugin, and the endpoint
    * fingerprint (`oauthEndpointFingerprint`). A refresh or a request goes ahead only while the plugin declaring the service now is the same.
    */
-  binding?: { plugin_id: string; publisher_id: string; endpoint: string };
+  binding?: { plugin_id: string; endpoint: string };
 }
 /** Refusals of an OAuth connection's use. */
 export const oauthConnectionErrors = defineErrorCodes("connector.oauth", { method_unavailable: "unavailable" });
@@ -75,7 +75,7 @@ export function declaredMethod(owner: OAuthServiceOwner | undefined, serviceId: 
 }
 /**
  * The method a connection of the generic flow may use now (W5-11 §2.6). The plugin declaring its service must be enabled (Q3): otherwise
- * `method_unavailable`, no request sent, back as soon as it is enabled again. And it must be the plugin, publisher and endpoints the
+ * `method_unavailable`, no request sent, back as soon as it is enabled again. And it must be the plugin and endpoints the
  * connection was activated under (M1(a)): otherwise the connection needs reauthorizing (`refused`), and neither its refresh token nor its
  * client secret goes anywhere. A connection activated before bindings were saved has none, and is reauthorized the same way.
  */
@@ -84,7 +84,7 @@ function boundMethod(config: OAuthConfiguration, owner: OAuthServiceOwner | unde
     throw oauthConnectionErrors.method_unavailable("方法不可用：声明这个服务的插件已停用，重新启用后恢复");
   }
   const binding = config.binding;
-  if (!binding || binding.plugin_id !== owner.plugin_id || binding.publisher_id !== owner.publisher_id || binding.endpoint !== oauthEndpointFingerprint(owner.method)) {
+  if (!binding || binding.plugin_id !== owner.plugin_id || binding.endpoint !== oauthEndpointFingerprint(owner.method)) {
     throw new ApiOAuthError("这条连接授权时的服务声明已变更，请重新授权此连接", config.serviceId, true);
   }
   return owner.method;
@@ -99,7 +99,7 @@ export function settingsOf(serviceId: string, method: PluginOAuthMethodDeclarati
 /** The callback's rules 6 and 7 (W5-11 §3.3): the declaring plugin is still enabled as the same install and publisher, and its method unchanged. */
 export async function assertStillDeclared(config: OAuthConfiguration, owners: OAuthOwners): Promise<void> {
   const owner = await owners(config.serviceId, config.grant);
-  if (!owner || !config.plugin || owner.plugin_id !== config.plugin.plugin_id || owner.install_id !== config.plugin.install_id || owner.publisher_id !== config.plugin.publisher_id) {
+  if (!owner || !config.plugin || owner.plugin_id !== config.plugin.plugin_id || owner.install_id !== config.plugin.install_id) {
     throw new ApiOAuthError("声明这个服务的插件在授权期间已停用或变更，请重新连接");
   }
   if (methodFingerprint(owner) !== config.fingerprint) throw new ApiOAuthError("这个服务的授权方式在授权期间已变更，请重新连接");
@@ -240,7 +240,7 @@ export async function startApiOAuth(home: string, input: {
   const configuration: OAuthConfiguration = { connectionId, serviceId: input.serviceId, protocol: "oauth", sessionId,
     clientSource, displayName: input.displayName.trim(), clientId: input.clientId.trim(), redirectUri, settings,
     context: { auth_method: "oauth", client_id: input.clientId.trim() }, previousRevision, ...(input.returnTo ? { returnTo: input.returnTo } : {}), ...(brokerOrigin ? { brokerOrigin } : {}),
-    plugin: { plugin_id: owner!.plugin_id, install_id: owner!.install_id, publisher_id: owner!.publisher_id },
+    plugin: { plugin_id: owner!.plugin_id, install_id: owner!.install_id },
     fingerprint: methodFingerprint(owner!), ...(method.issuer ? { issuer: method.issuer } : {}) };
   const secrets = connectorProtocolSecrets(home, sessionId);
   secrets.put("client", JSON.stringify({ clientSecret: input.clientSecret?.trim() ?? "" }));
@@ -399,7 +399,7 @@ export async function commitApiOAuth(home: string, state: string, config: OAuthC
   const credentials = { [secrets.reference("client")]: staged.get("client") || "{}", [secrets.reference("access")]: token,
     [secrets.reference("oauth")]: refreshToken || null, [secrets.reference("expires")]: expires ? String(expires) : null };
   const saved: OAuthConfiguration = { ...config, sessionId: config.connectionId,
-    binding: { plugin_id: config.plugin!.plugin_id, publisher_id: config.plugin!.publisher_id, endpoint: oauthEndpointFingerprint(method) } };
+    binding: { plugin_id: config.plugin!.plugin_id, endpoint: oauthEndpointFingerprint(method) } };
   delete saved.previousRevision; delete saved.plugin; delete saved.fingerprint; delete saved.issuer; delete saved.returnTo;
   const result = submitConnectorActivation(home, state, { kind: "oauth", target: { connectionId: config.connectionId, expectedRevision: config.previousRevision },
     credentials, protocol: saved, declaration: { plugin: config.plugin!, fingerprint: config.fingerprint! }, input: { connectionId: config.connectionId, serviceId: config.serviceId,

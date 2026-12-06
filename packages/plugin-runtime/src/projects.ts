@@ -2,11 +2,10 @@ import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/action
 import {
   PLUGIN_PROJECTS_EXIST_LIMITS,
   PLUGIN_PROJECTS_EXIST_PERMISSION,
-  type PluginManifest,
   type PluginProjectsClient,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 
-const errors = defineErrorCodes("plugin", { projects_permission_undeclared: "forbidden", projects_input_invalid: "invalid" });
+const errors = defineErrorCodes("plugin", { projects_input_invalid: "invalid" });
 
 /** What the Host answers with: which of these ids are projects of the Home right now. It is asked nothing else. */
 export interface PluginProjectsPort {
@@ -19,15 +18,13 @@ export interface PluginProjectsGate {
 
 /**
  * `services.projects` (BL-680, S-96): whether project ids the plugin already holds still exist. Every call checks that the instance is
- * still the one running, that the Manifest declared `projects:exist` and that the person's grant stands, before it asks and again before
+ * still the one running and that the permission service still lets it use `projects:exist`, before it asks and again before
  * it answers. The answer is built here from the ids that were passed in, one boolean each: what the Host's port returns beyond
  * membership of those ids never reaches the plugin.
  */
-export function createPluginProjectsClient(manifest: PluginManifest, port: PluginProjectsPort, gate: PluginProjectsGate): PluginProjectsClient {
-  const declared = manifest.permissions.some(entry => entry.permission === PLUGIN_PROJECTS_EXIST_PERMISSION);
+export function createPluginProjectsClient(port: PluginProjectsPort, gate: PluginProjectsGate): PluginProjectsClient {
   const permit = () => {
     gate.assertActive();
-    if (!declared) throw errors.projects_permission_undeclared("清单未声明查询项目是否还在需要的权限");
     gate.requireGrant(PLUGIN_PROJECTS_EXIST_PERMISSION);
   };
   return Object.freeze({

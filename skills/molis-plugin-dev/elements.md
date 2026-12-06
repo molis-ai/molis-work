@@ -6,7 +6,7 @@ Manifest 定义在 `packages/contracts/src/platform/plugin-manifest.ts`，仍从
 
 - **唯一 UUID 身份（决定 70）**：每个插件只有唯一 UUID 身份（官方内置插件保留固定 UUID，仅在展示层带可选 `official` 标签；创作台与外部插件发布即生成新 UUID）。彻底取消反向域名命名空间锁（不再按 `io.molis.work.` 前缀或发布者信任等级拒装），取消 `install_id` SHA-256 哈希与随机 `installation_generation`。`provider_id`、独立分区库名与权限主体键全部统一为插件唯一 UUID。声明了 `ui.locales` 时，文字键第一段避免与 `common`、`workbench` 冲突（[text-and-appearance.md](text-and-appearance.md)）。
 - **`name`（允许同名）**：给人看的显示名称，**显式允许多个插件同名**（如官方「文档」与自定义「文档」并行安装运行、零冲突）。助理/AI 发现或调用遇到同名插件或同名能力时，平台一并返回全部候选（含唯一 UUID、显示名、官方标签、摘要与能力）交由 AI 结合上下文判断。
-- **零插件版本号、零运行期签名、宽容字段解析**：取消插件 SemVer `version`、`publisher.signature`、`manifest_digest` 逐字比对与严格的 `schema_version` / `host_api_version` / `additionalProperties: false` 硬锁。作者/发布者信息仅作展示用途，不参与任何身份哈希、验签或授权绑定（签名留待未来插件市场独立服务）。
+- **No plugin version, no runtime signing, lenient field parsing**: the Manifest has no `version` field and no `upgrade_compatibility`; a plugin is its UUID plus its content digest (the package digest, or the Manifest digest when there is no package). There is no `publisher.signature`, no `manifest_digest` byte-for-byte lock, and no strict `schema_version` / `host_api_version` / `additionalProperties: false` lock. Author and publisher fields are display only and take part in no identity hash, signature check or grant binding (signing is left to a future plugin market service).
 - **对象一律开放（第 113 批 W1-b）**：动作输入里没在 schema 写出来的字段，平台在交给处理器之前就丢掉，不报错，所以处理器拿不到调用方夹带的身份或主人字段。
   - **查写错的字段名：** 丢掉不报错，但调用记录里会记下来。Home 下 `logs/action-calls.jsonl` 里那次调用的那一行，会有 `undeclared_fields`，列出被丢掉的字段名（例如 `["ids", "item.owner"]`），只有名字，不记值，也不在界面上显示。调用方字段名写错、调用「没生效」时，先查这里。
   - **缩小范围的字段都可选、缺省就是「全部」的写动作，要自己封闭输入：** 在那层对象上写 `additionalProperties: false`。这样字段名写错时会被拒绝，而不是丢掉后按「全部」执行，删得或发得比本意多（C-08）。真删除或往外发的动作，选择对象的字段应当必填。平台自己的例子是工作记录清理和释放评测留存。
@@ -19,15 +19,17 @@ Manifest 定义在 `packages/contracts/src/platform/plugin-manifest.ts`，仍从
 - `kind`：所有插件逻辑完全一致，不再区分 `native` 与 `app` 的运行期特权或信任分级，按实际声明的能力块（views / actions / integrations / methods）统一装配到同一单扩展进程。
 
 <a id="版本升级"></a>
-## 升级与可选迁移（无插件版本号）
+## Upgrades without plugin versions
 
-**插件不设版本号，升级视作安装新插件（决定 70）**：彻底取消插件 SemVer 解析、`upgrade_compatibility`、`compatible_from_versions`、`migratable_from_versions`、`validateUpgrade` 与原地升级/回滚引擎（官方内置、创作台与外部插件全部一致，零内置 `HOST_BUILD_TRUST` 特权分支）。
+A plugin has no version number. Its identity is the plugin UUID; its content is the package digest (or the Manifest digest when there is no package). An unchanged digest reuses the installation. Changed content under the same UUID is a replacement the person confirms; there is no version order, no upgrade declaration and no `validateUpgrade` hook.
 
-- **升级 = 新 UUID ＋ 新独立分区库**：发布新版即分配全新插件 UUID，安装后拥有自己独立的分区库，与旧插件并行共存、互不破坏，彻底消灭跨代版本兼容崩溃。
-- **轻量可选迁移工具**：仅当新插件确有数据迁移需求时，由新插件在 Manifest 主动声明所替代的旧插件 UUID（`supersedes`），并调用平台提供的轻量可选迁移工具——受控只读读取旧插件的独立分区库与文件，并可选引导用户一键继承旧权限；旧插件与旧库保持原样不动，作为天然备份。
-- **同插件卸载与重装绝不清理权限**：卸载（无论是否清除业务数据）、停用与重新安装同一个插件 UUID，均**绝不清理 `UnifiedPermissionService` 中已授予的长期权限**；若卸载时选择保留业务数据，重装同一 UUID 直接无缝重连原有独立分区库，零版本比对、零重复弹窗。卸载后留下的同意，本人可在设置「权限与放行」里一次撤回（`C-09`）。
+- **Upgrading means installing a new plugin.** A separate plugin has a new UUID and a new partition library. [Package and install](authoring.md#package-and-install)
+- **Database changes need a new UUID.** A plugin library keeps one idempotent baseline (`CREATE TABLE IF NOT EXISTS`); there are no `databases.*.upgrades` steps. A same-UUID replacement of an installed package whose `databases` declaration differs is refused (`plugin.upgrade_validation_failed`).
+- **Taking over an older plugin's data comes later.** A way for a new plugin to name the UUID it replaces and migrate that data is not built yet; do not declare fields for it.
+- **Kept data belongs to the UUID.** If the person kept the data when uninstalling, reinstalling the same UUID (with any content) takes it over. To start fresh, the person deletes the data when uninstalling.
+- **Uninstalling and reinstalling never clears permissions.** Uninstalling (with or without the data), disabling and reinstalling the same plugin UUID never clears the long-lived grants in `UnifiedPermissionService`. The person can revoke the agreements an uninstalled plugin left, all at once, in Settings › 权限与放行 (`C-09`).
 
-完整流程见[本地 Plugin 开发手册](../../docs/platform/PLUGIN-DEVELOPMENT.md#插件版本升级)。
+See the [local plugin development guide](../../docs/platform/PLUGIN-DEVELOPMENT.md#插件版本升级) for the whole flow.
 
 ## 权限与能力
 
@@ -41,11 +43,11 @@ Manifest 定义在 `packages/contracts/src/platform/plugin-manifest.ts`，仍从
 | `network:<host>` | 访问该主机 |
 | `secret:<name>` | 凭据引用，不要自己存可导出密钥 |
 
-**本机文件与网络（`local_access`，第 113 批）**：插件代码要绕过平台服务、直接读写本机文件或自己联网，在 Manifest 顶层写 `local_access: { files?: true, network?: true, reason_text }`。`reason_text` 写成文字引用（键放进语言文件），白话说清为什么要直接用。安装时会问用户一次，同意即长期有效（记成 `local:files` / `local:network`），用户可随时撤销。只用平台服务（`services.*`）的插件不写它。SDK 现在只核形状，安装时那一问在第 113 批后续步骤接上。
+**本机文件与网络（`local_access`，第 113 批）**：插件代码要绕过平台服务、直接读写本机文件或自己联网，在 Manifest 顶层写 `local_access: { files?: true, network?: true, reason_text }`。`reason_text` 写成文字引用（键放进语言文件），白话说清为什么要直接用。安装确认单上单列一行问用户一次（文字就是你的 `reason_text`），同意即长期有效（在 Home 范围记成 `local:files` / `local:network`），重装不再问；用户关掉的那项一直关着，重装也不会打开。只用平台服务（`services.*`）的插件不写它。声明 `terminal:run` 或 `local-tools:read` 的插件也在同一张确认单上同意一次，宿主在装进的空间记成长期允许 `service:<权限>`，规则相同（只记一次、关掉的保持关闭）。确认单与插件设置页上，平台认识的权限按平台的白话名显示，不认识的显示成「插件自己的权限」，你写的 `reason` 以「它说：」引出，所以 `reason` 要写成用户能看懂的一句话。
 
-**平台保留的能力名**：`dir:`、`local:`、`asset:edit:`、`space:`、`tool:`、`action:`、`mcp-tool:`、`exec:`、`trust:`、`sessions:`、`operate:` 开头的是平台写入统一权限服务的能力名（写法见合同 `platform/permissions` 的 `capability.*` 与 `RESERVED_CAPABILITY_PREFIXES`），插件的 `permissions[]` 不要用这些前缀，第 113 批后续步骤起安装时会被拒。`review:<kind>`、`surface:browser`、`vcs:run`、`workspace:read` 这类平台定义、允许插件声明的权限照常写。
+**平台保留的能力名**：`dir:`、`local:`、`asset:edit:`、`space:`、`tool:`、`action:`、`mcp-tool:`、`exec:`、`trust:`、`sessions:`、`operate:`、`service:` 开头的是平台写入统一权限服务的能力名（写法见合同 `platform/permissions` 的 `capability.*` 与 `RESERVED_CAPABILITY_PREFIXES`），插件的 `permissions[]` 不能用这些前缀：SDK 解析 Manifest 时以 `plugin.permission_invalid` 拒（第 113 批 X-3 起），这些能力只由本人的同意或设置记录。`review:<kind>`、`surface:browser`、`vcs:run`、`workspace:read` 这类平台定义、允许插件声明的权限照常写。
 
-`requires[]`（可选依赖提示）：用于说明推荐配套的能力或插件，不再强制同步写入 `capabilities.consumes` 或在加载期拒启。消费判断用 `action_scenes`，不再声明旧的判断能力（Feed、Inbox 都已不声明）。
+`requires[]`（可选依赖提示）：用于说明推荐配套的能力或插件，不在加载期拒启（`capabilities.consumes` 已删）。消费判断用 `action_scenes`，不再声明旧的判断能力（Feed、Inbox 都已不声明）。
 
 `capabilities.provides` 是契约 id，不是别的插件包名。内部注册与路由按 `(provider_id, capability_id, version, project_id)` 精确索引（其中 `provider_id` 为插件唯一 UUID），允许多个同名插件同时暴露同名能力零冲突；只有同一提供方重复登记同一版本才算重复。引用一律经同一解析（kernel `resolveAction`）：写了 `provider_id` 就找那一个；没写而当前范围只有一个提供方就是它；有多个时报 `actions.provider_ambiguous` 并带全部候选（只按 `provider_id` 排序），平台不替调用方挑。授权清单不同：`required_actions` 里（以及平台给调用的 `allowed_actions` 里）没写 `provider_id` 的条目只认平台自带的提供方，指向任何插件的能力都要写明那个插件的 `provider_id`（插件 UUID）。没写时依赖检查仍按上面的解析找得到它，但插件真去调用时按没授权拒绝（`actions.forbidden`）。
 
@@ -64,7 +66,7 @@ Manifest 里有两类声明会改变插件在别处的效果，安装或启用�
 
 - **全部插件统一安装流 ＋ 行为即授权（零签名仪式、零官方/第三方双标）**：点击安装/启用即属于**行为即授权**，基础声明能力直接永久生效；涉及高敏能力或额外默认连线时，由平台统一轻量权限服务层（UnifiedPermissionService）在当前抽屉提供一张清晰的**原地一次同意**确认单（支持批量勾选、一次应用，绝不把用户赶去设置页）。只要用户曾授予过该插件 UUID 的权限，**卸载再重装或停用再启用均自动继承并长期有效，不再重复弹窗确认**（仅当新增了此前从未授予过的高危权限时就新增项原地问一次）。
 - 拒绝一项不阻止安装，所以被拒时插件仍要能用：别把核心流程建立在默认连线上，输入口要能手动连。
-- **授权永久有效且不绑定签名或清单摘要**：授权记录统一保存在 `UnifiedPermissionService`，主键为稳定 `(scope, plugin:<uuid>, capability)`——**彻底移除 `manifest_digest`、`publisher.signature` 与倒计时 TTL 绑定**。重启、卸载重装或兼容调整均不作废既有授权；只有用户显式选「仅允许本次」或主动手动撤销才失效。
+- A grant belongs to the scope, plugin UUID and capability. It survives restarts, replacements and reinstalls until the person revokes it or chose a one-time grant. [Package and install](authoring.md#package-and-install)
 - 本人随时可以手动撤销，所有插件一视同仁、立即生效（`C-09`），撤回后立即解绑默认连线并阻断后续写入。撤销与授权变更只有本人能做：agent、MCP、工作流、别的插件都调不到。
 - 预览显示的是声明本身（端口名、来源插件名与摘要），不是你另写的说明，所以端口名和插件 `name` 要让人看得懂。
 
@@ -127,18 +129,24 @@ The checker also points to an unsubscribed, non-host event in `refresh.triggers`
 | 形状 | 你写什么 | 场景 |
 | --- | --- | --- |
 | **甲 动作角色** | 动作上的角色：`search_source`（S02，自己的 `refresh` 也写在这里）、`intake` / `attach`（S05 新建、随手记、放入；S19 引导接收 `code_root` / `documents` / `drafts`；S07「从这一版继续」收 `artifact`）、`composer_source`（S06 `+` 来源）、`placement_relation` 与搬运/复制协议（S17）；类型标签：首页读数 `definePresentationOverviewAction`（S01）、后台任务 / 工作事件 / 运行记录（S04、S08）；判断场景 `action_scenes`（S20） | S01 S02 S04 S05 S06 S07 S17 S19 S20 |
-| **乙 投影行** | `overview_projection { kinds, rolling_window?, title_text?, refresh? }`（S03）、`attention { subjects, waiting? }`（S09），运行时用 SDK 写行；平台读行时不启动你的插件 | S03 S09 |
+| **乙 投影行** | `overview_projection { kinds, rolling_window?, event_window_days?, title_text?, refresh? }`（S03）、`attention { subjects, waiting? }`（S09），运行时用 SDK 写行；平台读行时不启动你的插件 | S03 S09 |
 | **丙 按类型交换** | `artifacts` / `process_items`（S07）、`ports`（S16）、`events`（S15）、`sync` / `push`（S13）；按类型 ID 配对，不按插件；列表用 `Page`，大对象用 `BlobHandle`（随 S 线原语到位） | S07 S13 S15 S16 |
 | **丁 服务声明** | `background { jobs, wakeups }` 与 `services.due`（S08）、`actions` / `methods` / `agent` / `memory_scene`（S12）、`terminal:run`（S18）、`connections` / `connection_services` / `integrations` / `image_generation` / `local_tools` / `local_access`（S21）、`ui.help` / `state_machines` / `observation.coverage`（S22） | S08 S12 S18 S21 S22 |
 | **刷新（横切）** | 面上的 `refresh`、命令上的 `invalidates`、`host.onRefresh`、`services.ui.invalidate(target?)`，见本节第 1 小节 | S01–S04 S09 S11 S15 |
 
+**The home page is the person's (S01, batch 113 home cut 1).** Your `overview` action and object presentations are all the home needs from you. The person arranges the page as blocks: each plugin gets one block, hidden until the person shows it, with the rows or cards and the number of rows shown first chosen by the person (the layout is `surfaces.home-layout.*@1`, kept per person in the project). Do not add a home entry, a pinned order or your own row limit for the home; page through your overview and let the person choose how much shows.
+
+**Paging, not ceilings.** Readers of `overview.read` (S03) page until `next_cursor` is null. A positive `event_window_days` sets the owner’s recurring-event horizon; omit it to leave the horizon open. Installations page their own due entries (S08) with `services.due.list({ cursor, page_size })`. The work-terminal route reads the full text of each authorized `ui.subject_context` provider (S06) for copying or explicit PTY input; model consumers budget text against their model window.
+
 **外壳与你的页面（S02、S11）。** 页签图标、视图、深链别名、能就地打开的记录种类、新建入口，都从你的 Manifest 现算进外壳的目录投影；外壳不进你页面的文档。视图上：
 
 - `deep_link_aliases`：别的深链名也打开这个视图。
-- `record_kinds`：这个视图就地打开哪些种类的记录。外壳打开这类记录（搜索命中、恢复页签、链接）时打开该视图并发 `open-record { kind?, id?, text?, reason }`；页面用 `host.onOpenRecord((request, signal) => …)` 接，显示出来就返回 `true`，有 `text` 时可调 SDK 的 `markRecordText(root, text)` 标出命中文字（`@molis-ai/molis-work-plugin-sdk/open-record`）。返回 `false`、抛错或没注册，外壳给一句轻提示。`reason: "restore"` 可以不理。
+- `record_kinds`：这个视图就地打开哪些种类的记录。外壳打开这类记录（搜索命中、恢复页签、链接）时打开该视图并发 `open-record { kind?, id?, text?, reason }`；页面用 `host.onOpenRecord((request, signal) => …)` 接，显示出来就返回 `true`，有 `text` 时可调 SDK 的 `markRecordText(root, text)` 标出命中文字（`@molis-ai/molis-work-plugin-sdk/open-record`）。返回 `false` 或抛错，外壳给一句轻提示。没注册时，平台把 id 当作页面的选择交给它（页面自己的 `molis-work:select-item` 处理，或声明的行），页面以当前对象报出这条记录才算显示。`reason: "restore"`（重新载入后恢复上次开着的记录）可以不理。
 - `embeddable: true`：允许别的插件按你的 UUID 在 `ui.embedded_plugins` 里嵌这个视图。
 - `keys`（只用于 `side` 视图）：从任何分区打开它的全局快捷键，宿主分配并处理冲突。
 - `keep_alive`：隐藏时尽量保留，是偏好、不保证常驻。
+
+目录投影还带两样不用你另写的东西：你的 `plugin_uuid`（`?openPlugin=<plugin_uuid>` 与项目里的插件键一样能打开你，跨项目读到的行就这样链回你的页面），以及 `uses`——你的 Manifest 里声明的平台服务块（`image_generation`、`connections`、`local_tools`……）和申请的许可（如 `sources:pull_connector`）。平台页面要指向「做这件事的插件」时按 `uses` 找第一个声明了的，不按插件名，也没有另一份「提供什么」的名单。
 
 **不存在的块**（别写，写了会被忽略）：`capture`、`context_providers`、`file_handlers`、`data_export`、`scheduling`、`settings`、`acceptance`、`ui.icon`、`ui.assets`、`toolbar_actions`、`home.widgets`，以及 `search.sources`、`mainline.events_action` / `tasks_action`、`badges.query_action`。它们的需要分别由上表的角色、已有块或你自己页面里的界面覆盖。徽标的读数角色随 125-3 交付；`supersedes` 迁移只在第一个使用方出现时落地。
 
@@ -164,7 +172,7 @@ In the Studio, the builder works in the draft's own folder with the same file to
 
 - `ui.locales`：`{ default, available }` 声明随包提供的语言文件（`locales/<语言>.json`，推荐覆盖 `en`/`zh`/`ja` 并向 N 语种扩展；禁止写二元 `zh`/`en` 逻辑分支），详见 [text-and-appearance.md](text-and-appearance.md)。
 - `ui.contributions`：contribution id 列表。
-- `ui.views`：`view_id`、`slot`、`title`、`contribution_id`、`icon`（优先取平台图标集；未知图标名在 `molis-work plugin validate` 构建期告警，运行期优雅回退为默认 `package` 图标，不拒装整份清单）、`order`。可选 `accepts_objects`：这个插件的标签能按 id 打开一个对象，插件收 `molis-work:select-item`。工作台对象标签名单由宿主从运行中各插件 Manifest 写入页面的 `plugin_directory` 动态派生（BL-388 已落地），内置与运行时安装的插件声明后均可按对象开标签；不声明的，命中打开插件页。要在自己页面里就地打开某种记录，在视图上写 `record_kinds` 并用 `host.onOpenRecord` 接（见上文「外壳与你的页面」）；`searchRow` 是自带插件的旧登记，各插件改完后删。
+- `ui.views`：`view_id`、`slot`、`title`、`contribution_id`、`icon`（优先取平台图标集；未知图标名在 `molis-work plugin pack` 构建期告警，运行期优雅回退为默认 `package` 图标，不拒装整份清单）、`order`。可选 `accepts_objects`：这个插件的标签能按 id 打开一个对象，插件收 `molis-work:select-item`。工作台对象标签名单由宿主从运行中各插件 Manifest 写入页面的 `plugin_directory` 动态派生（BL-388 已落地），内置与运行时安装的插件声明后均可按对象开标签；不声明的，命中打开插件页。要在自己页面里就地打开某种记录，在视图上写 `record_kinds` 并用 `host.onOpenRecord` 接（见上文「外壳与你的页面」）；`searchRow` 是自带插件的旧登记，各插件改完后删。
 - **槽（合同五选一）**：`navigator` 一级入口（底栏插件切换与 Dock）、`stage` 工作区工具面、`settings` 全局设置目录、`island` 底栏右侧的个人常驻入口（项目圆钮旁）、`side` 侧栏里的一个标签（见 [ui.md](ui.md#侧栏标签side)）。不要发明第六个。
 - 没有 `ui.commands`：界面命令没有一处调用，已取消（BL-363），Manifest 写了会被拒。
 - 贡献 descriptor 的 HTML Slot：`workbench.directory` / `workbench.main` / `workbench.overlay` / `workbench.settings` / `workbench.side`。`settings-page` 只能挂 settings。
@@ -257,7 +265,7 @@ Manifest 里没有 `behaviors`、`function_scenes`、`judgment_subjects`（2026-
 
 ## agent 块
 
-仅 Agent 驱动才需要。至少有一个角色。`execution`：`read-only` | `text-edit` | `workspace-write`，省略等于只读，启动后不能自己放宽。
+仅 Agent 驱动才需要。至少有一个角色。`execution`：`read-only` | `text-edit` | `workspace-write`，省略等于只读，启动后不能自己放宽。只读角色（包括定时任务、后台任务里跑的那一轮）按空间默认就能读本项目的只读查询（同域默认放行，决定 D-23）：没有逐任务的读取授权要声明，也没有授权区域要在页面上留位置。
 
 每个角色写 `role_id`、`name`，用 `prompts` 点名自己的提示词，用 `host_tools` 点名能叫的 Host 工具。不写 `prompts` 时，运行组合会把本插件声明的全部提示词交给这个角色；解析器同时要求有一条与 `role_id` 同名的 Prompt，否则 Manifest 无效。只读角色点名自己的那几条。
 
@@ -265,7 +273,7 @@ Manifest 里没有 `behaviors`、`function_scenes`、`judgment_subjects`（2026-
 
 提示词层级是 `base` | `role` | `project`，省略等于 `role`。`task` 是用户这一次写的，插件声明会被拒绝。提示词正文放在 `PluginDefinition.agent_prompts`，Skill 正文放在 `PluginDefinition.agent_skills`，不进 Manifest；Manifest 声明的每段 Prompt、`compaction` 与 `ending_review` 都要在 `agent_prompts` 里有正文，否则开跑时角色是空的。所有插件在统一单扩展进程里由 Host 从 Manifest 的 `agent` 与定义的正文统一登记（内置、创作台与外部插件同一条路，PG-051），停下后按「未运行」留在设置里，作者不必再另接一份 catalog。正文与缺失检查见 [authoring.md](authoring.md#sdk)。
 
-`subagent_workspaces: "required"` 只放在只读父角色上（Coding 的协调者、并行写入）。工作目录是 Host 事实：项目的输入目录和输出目录用 `projects.directories.get` 读（见下面「当前项目设置能力」），并行写手的独立工作树由宿主建、按 `worktree_id` 认，不是项目的目录。`directory_input_port` 不会让 Host 采信目录。
+`subagent_workspaces: "required"` 只放在只读父角色上（Coding 的协调者、并行写入）。Working folders are Host facts: read the project's folders, each read-only or read-write with exactly one default working directory, through `projects.directories.get` (see "当前项目设置能力" below); a parallel writer's own worktree is made by the Host and known by its `worktree_id`, and is not one of the project's folders.`directory_input_port` 不会让 Host 采信目录。
 
 今天三例：`plugins/native/coding`（kind `app`），以及 `plugins/native/schedule`、`plugins/native/todo`（kind `native`）。不要把 Coding 的 agent 块抄到普通内容插件。合同里还有 `compaction`、`ending_review`、`text_sources`、`skills`，只有 Coding 用了 `compaction`、`ending_review` 与 `skills`，先不要写成必填。`ending_review` 指向自己 `prompts` 里的一条：仅当可写的一轮在回复中**显式声称完成了写入**、却零写工具调用时，宿主才用它对照事实核对收尾（普通问答零二次模型调用；用户可在「设置 › 提示词」调整）；不声明就不核对。
 
@@ -275,9 +283,9 @@ Manifest 里没有 `behaviors`、`function_scenes`、`judgment_subjects`（2026-
 
 ## 当前项目设置能力
 
-项目的目录采用**两层轻模型（决定 70）**：操作系统已授权给 Molis Work 的本机目录默认可读；在此之上，项目内每个关联目录各自拥有独立的「只读 / 可读写」两档开关（取消「唯一输出目录」与 4 目录槽硬限）。从 `contracts/modules/projects` 导入 `projectDirectoryActions`，同分区已启用插件默认有权直接调用 `invoke(projectDirectoryActions.get, {})`（输入是空对象，无需在 `capabilities.consumes` 做二次白名单），返回当前项目的 `{ project_id, directories, source_links, revision }`：`directories` 每项带 `workspace_id`、`canonical_path`、`display_name`、`roles` 与 `state`（`ok`、`missing`），支持挂接多个可读写目录，也支持以只读方式挂接其他项目的目录或在只读目录打开只读终端。不可传 project_id，Host 只回当前项目的目录。`projectSettingsCapabilities` 现在只剩 Agent 运行时的两项（`runtime`、`selectRuntime`）。
+Project folders follow the **two-layer model (decision 70, batch 113 D-10)**: folders the operating system has granted to Molis Work are readable by default; on top of that, each folder linked to a project has exactly one switch, read-only (只读) or read-write (可读写). Folders the person adds start read-write; a folder a tool brought in starts read-only until the person confirms it. There is no single output folder and no slot limit, and the same folder may be linked to several projects at once (another project's default location included). Each project has exactly one **default working directory** (默认工作目录): where a round, a terminal or a write that names no folder goes. It is always read-write and cannot be removed; it starts as the project's default location `outputs/<project_id>/`. Import `projectDirectoryActions` from `contracts/modules/projects`; an enabled plugin in the same partition may call `invoke(projectDirectoryActions.get, {})` (empty input; nothing listed in the Manifest) and gets the current project's `{ project_id, directories, source_links, instructions, revision }`: each entry of `directories` has `workspace_id`, `canonical_path`, `display_name`, `access` (`"read"` | `"read_write"`), `default` (boolean) and `state` (`ok`, `missing`, `not_created`). Writing or starting a process in a read-only folder is refused with `projects.directory_read_only`; reading is always allowed. A read-only terminal (one that may start in a read-only folder but not write) is not built yet: terminals still refuse read-only folders. Never pass a project_id; the Host answers only the current project's folders.`projectSettingsCapabilities` 现在只剩 Agent 运行时的两项（`runtime`、`selectRuntime`）。
 
-没有「浏览目录」这项设置：页面在几个目录里看哪一个是页面自己的状态，不写回项目；写入操作按该目录当前是否为「可读写」判断，由统一轻量权限服务层裁决（仍严守 `C-03` 敏感路径与 `../` 越界红线），不再因“只能有一个输出目录”阻断多目录开发。目录关联与读写切换归本人通过受保护入口操作，插件页面可调 `host.workspaces.add(path)` 等入口发起请求，由宿主在原地轻确认。Coding 并行写手的独立工作树由宿主建、按 `worktree_id` 认，不是项目的目录。
+There is no "browsing folder" setting: which folder a page looks at is the page's own state and is not written back to the project. A write is allowed by whether the folder is read-write now, kept in the unified permission service as `dir:write:<workspace_id>` (the `C-03` sensitive-path and `../` lines still hold). Linking folders and flipping the switch are the person's, through protected entries: a plugin page may call `host.workspaces.add(path)` to ask to link a folder, or `host.workspaces.setReadWrite(workspaceId)` for the 「改成可读写」 button beside a `projects.directory_read_only` refusal; the Host confirms in its own dialog.Coding 并行写手的独立工作树由宿主建、按 `worktree_id` 认，不是项目的目录。
 
 `settings` 槽只放页面，不给其他插件读权；`storage:private` 只存自己的偏好。项目指导（原项目说明）已于第 44 批迁归平台 `modules/projects`（`projects.guidance.*`），不再属 Goals。归属与例子见 `docs/platform/PROJECT-SETTINGS.md`。
 

@@ -20,9 +20,9 @@ const ACTOR = "installed-person";
 function manifest(): PluginManifest {
   const preview = artifactPreview(PLUGIN, TYPE);
   return { plugin_uuid: PLUGIN, version: "1.0.0", name: "Operations test", kind: "app",
-    publisher: { publisher_id: "molis", signature: "test-binding" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["artifact:read", "artifact:write"].map(permission => ({ permission, reason: "Fixed versions" })),
-    capabilities: { provides: [], consumes: [] }, ui: { contributions: [] }, actions: [preview.definition],
+    capabilities: { provides: [] }, ui: { contributions: [] }, actions: [preview.definition],
     artifacts: { produces: [preview.type], consumes: [{ artifact_type_id: TYPE, schema_version: 1 }] },
     process_items: { produces: [{ artifact_type_id: ITEM, schema_version: 1 }], consumes: [{ artifact_type_id: ITEM, schema_version: 1 }] } };
 }
@@ -69,7 +69,7 @@ test("W5-01-D1-01 W5-01-D1-04 W5-01-D1-06: direct owner operations preserve writ
     const caller = { actor_id: ACTOR, project_id: DEMO_PROJECT_ID, audience: "system" as const, permissions: ["*"] };
     const directory = actions.registry.discover(caller);
     const declaration = manifest(), ops = rig.operations(declaration);
-    declaration.publisher.signature = "mutated-after-creation";
+    declaration.plugin_uuid = "784bd0cd-31a4-48db-a25e-f4047b5e209b";
     declaration.artifacts.produces.length = 0;
     declaration.process_items!.produces.length = 0;
     assert.deepEqual(actions.registry.discover(caller), directory, "an owner operation does not create an SDK provider");
@@ -83,7 +83,7 @@ test("W5-01-D1-01 W5-01-D1-04 W5-01-D1-06: direct owner operations preserve writ
       assert.equal(record.created_by, ACTOR);
       assert.equal(record.producer_plugin_id, PLUGIN);
       assert.equal(record.producer_plugin_version, "1.0.0");
-      assert.equal(record.producer_binding_signature, "test-binding");
+      assert.equal(record.producer_binding_signature, PLUGIN);
       assert.equal(record.scope, "personal");
     }
     assert.equal(published.artifact.owner_actor_id, "home-person");
@@ -104,7 +104,7 @@ test("W5-01-D1-01 W5-01-D1-04 W5-01-D1-06: direct owner operations preserve writ
   } finally { rig.close(); }
 });
 
-test("W5-01-D1-02: process recovery uses only its store, producer signature and personal owner across upgrades", () => {
+test("W5-01-D1-02: process recovery uses only its store, producer UUID and personal owner across replacements", () => {
   const rig = harness();
   try {
     const declaration = manifest();
@@ -132,17 +132,15 @@ test("W5-01-D1-02: process recovery uses only its store, producer signature and 
     assert.deepEqual(rig.operations(upgrade).process.readOwn(first), ops.process.readOwn(first));
     assert.deepEqual(rig.operations(upgrade).process.head(first.artifact_id), { version: 2 });
     for (const foreign of [rig.operations({ ...declaration, plugin_uuid: "c8e96d83-6943-4a7d-b9b2-4c28fd7c8bbc" }),
-      rig.operations({ ...declaration, publisher: { ...declaration.publisher, signature: "different" } }),
       rig.operations(declaration, "other-person")]) {
       assert.throws(() => foreign.process.head(first.artifact_id), denied);
       assert.throws(() => foreign.process.readOwn(first), denied);
     }
-    const changedSignature = rig.operations({ ...declaration, publisher: { ...declaration.publisher, signature: "different" } }, "other-person");
-    // RAC-411 (PG-107): an artifact line is the caller's own by plugin ID and publisher signature, the same rule as a process item.
-    assert.throws(() => changedSignature.client.readOwn(report), denied, "RAC-411: same ID, different signature cannot read the artifact");
-    assert.throws(() => changedSignature.client.head(report.artifact_id), denied, "RAC-411: same ID, different signature cannot head the artifact line");
-    // FVR-03: the transactional head cannot expose the original revision to another producer.
-    assert.throws(() => changedSignature.writer(() => {}, () => ACTOR).head(report.artifact_id), denied);
+    const renamed = rig.operations({ ...declaration, publisher: { publisher_id: "Another author" } });
+    assert.deepEqual(renamed.client.readOwn(report), report);
+    assert.deepEqual(renamed.client.head(report.artifact_id), { version: 1, source_revision: 1 });
+    const foreign = rig.operations({ ...declaration, plugin_uuid: "c8e96d83-6943-4a7d-b9b2-4c28fd7c8bbc" });
+    assert.throws(() => foreign.writer(() => {}, () => ACTOR).head(report.artifact_id), denied);
     assert.deepEqual(rig.operations(upgrade).client.readOwn(report), report, "RAC-411: the same ID and signature still reads its own line across upgrades");
     assert.deepEqual(rig.operations(declaration, "other-person").client.head(report.artifact_id), { version: 1, source_revision: 1 }, "RAC-411: an artifact has no per-actor owner");
     assert.throws(() => rig.operations({ ...declaration, plugin_uuid: "c8e96d83-6943-4a7d-b9b2-4c28fd7c8bbc" }).client.readOwn(report), denied);
@@ -185,7 +183,7 @@ test("W5-01-D1-03: catalogue lists every consumable fixed version in owner order
     rig.process.commands.archiveVersion({ ...archivedStep, actor_id: ACTOR });
     const unavailableReport = ops.client.publish(artifact("unavailable-report")).artifact;
     rig.api.commands.markUnavailable({ ...unavailableReport, actor_id: ACTOR, reason: "Missing source" });
-    const producer = { plugin_id: PLUGIN, plugin_version: "1.0.0", binding_signature: "test-binding" };
+    const producer = { plugin_id: PLUGIN, plugin_version: "1.0.0", binding_signature: PLUGIN };
     rig.api.commands.registerVersion({ ...artifact("unsupported"), schema_version: 2, project_id: DEMO_PROJECT_ID, actor_id: ACTOR, producer });
     rig.process.commands.registerVersion({ ...item("unsupported-step"), artifact_type_id: "other.item", project_id: DEMO_PROJECT_ID, actor_id: ACTOR, producer });
     rig.setAuthor("another-person");
@@ -223,7 +221,7 @@ test("W5-01-D1-03: all artifact references shadow process collisions, including 
     const archived = ops.client.publish(artifact("collision-archived")).artifact;
     rig.api.commands.archiveVersion({ ...archived, actor_id: ACTOR });
     for (const report of [active, archived]) rig.process.commands.registerVersion({ ...item(report.artifact_id), project_id: DEMO_PROJECT_ID, actor_id: ACTOR,
-      producer: { plugin_id: PLUGIN, plugin_version: "1.0.0", binding_signature: "test-binding" } });
+      producer: { plugin_id: PLUGIN, plugin_version: "1.0.0", binding_signature: PLUGIN } });
     assert.deepEqual(ops.client.listConsumable(), [{ artifact_id: active.artifact_id, version: 1, artifact_type_id: TYPE, schema_version: 1,
       title: active.title, kind: "artifact", producer_plugin_id: PLUGIN }]);
     assert.deepEqual(ops.client.read(active), active);

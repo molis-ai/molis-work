@@ -55,7 +55,7 @@ export function goalsPageClient(host: PageHost) {
   let frameContainer: ReturnType<typeof frameContainerClient> | null = null;
   let workFrame: ReturnType<typeof workFrameClient> | null = null;
   const directGoalRequested = /^\/(?:archive\/|trash\/)?goals\/[^/]+\/?$/.test(localPathname());
-  const navigate = (url: string) => location.assign(globalThis.molisWorkNavigationUrl(url));
+  const navigate = (url: string) => location.assign(url);
 
   const restoreLastGoal = (openGoalsDirectory = false) => {
     let goalId = "";
@@ -118,12 +118,11 @@ export function goalsPageClient(host: PageHost) {
     form, route,
     refreshBoard: (force) => refresh.refreshBoard(force),
     requireFormFacts: (submitted, errorBox) => requireFormFacts(submitted, errorBox),
-    requireDecisionText: (...args) => proposal.requireDecisionText(...args),
     showFactorReceipt: (...args) => refresh.showFactorReceipt(...args),
     humanDecisionError: (...args) => proposal.humanDecisionError(...args),
   });
   const goalPageBase = () => route(trashView ? "/trash/goals/" : archiveView ? "/archive/goals/" : "/goals/");
-  const goalPageUrl = (goalId: string) => goalPageBase() + encodeURIComponent(goalId) + (document.body.dataset.nativeDesktop === "true" ? "?desktop=1" : "");
+  const goalPageUrl = (goalId: string) => goalPageBase() + encodeURIComponent(goalId);
   const dialogs = dialogsClient({
     dialog, form, route,
     refreshBoard: () => refresh.refreshBoard().catch(error => { if (!isAbortError(error)) showToast(globalThis.t.text("goals.page-refresh.update-failed"), true); }), updateRelationPreviews: relation.updateRelationPreviews,
@@ -310,15 +309,10 @@ export function goalsPageClient(host: PageHost) {
     const changed = elementOf(event);
     if (changed) clearFactorError(changed);
   });
-  const stageList = { timer: null as ReturnType<typeof setTimeout> | null };
   document.addEventListener("dblclick", (event) => {
     const goalLink = elementOf(event)?.closest<HTMLElement>("[data-select-goal]");
     if (!goalLink?.closest("[data-goal-stage-list]")) return;
     event.preventDefault();
-    if (stageList.timer) {
-      clearTimeout(stageList.timer);
-      stageList.timer = null;
-    }
     frameContainer?.openFrame(goalLink.dataset.selectGoal || "");
   });
   document.addEventListener("submit", async (event) => {
@@ -375,7 +369,7 @@ export function goalsPageClient(host: PageHost) {
   });
   return pageHooks({
     host, page, documentPane, treeScroll, collectionView, documentCollection, directGoalRequested, storageKey, goalMoveReceiptKey,
-    frameContainer, workFrame, stageList, visibleGoals, applySelection, restoreLastGoal, activateFocusSection, revealFocusTarget, loadGoalDocument, loadGoalDocumentInto, ensureCopiedEventDocument,
+    frameContainer, workFrame, visibleGoals, applySelection, restoreLastGoal, activateFocusSection, revealFocusTarget, loadGoalDocument, loadGoalDocumentInto, ensureCopiedEventDocument,
     eventDocument, panels, dialogs, lifecycle, momentum, tree, relation, navigation, refresh,
   });
 }

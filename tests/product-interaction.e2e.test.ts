@@ -46,15 +46,15 @@ test("Feed task creation is a scoped panel with validation and persistent schedu
   const { command, sessionId, navigate, origin, projectId } = b;
   const { evaluate, waitFor, click } = await pluginFrameBrowser(t, b, "feed");
   await pluginFrameInitScript(t, b, `
-    const state=window.__creationRefresh={armed:false,started:0,creator:0,nextCreator:false,held:{},completed:[],documents:{},releaseAll(){this.armed=false;Object.values(this.held).forEach(release=>release());}};
+    const state=window.__creationRefresh={armed:false,started:0,creator:0,noticeAt:0,held:{},completed:[],documents:{},releaseAll(){this.armed=false;Object.values(this.held).forEach(release=>release());},passAll(){this.passing=true;Object.values(this.held).forEach(release=>release());}};
     window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,factory){target[key]=key==='feed'?host=>{
       state.host=host;
-      const invalidate=host.invalidate;host.invalidate=(...args)=>{const result=invalidate(...args);if(state.armed&&!state.creator&&document.querySelector('[data-feed-add-form]')?.dataset.createdSourceId)state.nextCreator=true;return result;};
       const read=host.view.readDocument;host.view.readDocument=async query=>{
         const id=state.armed&&!query?.object?++state.started:0;
-        if(id&&state.nextCreator){state.creator=id;state.nextCreator=false;}
+        // The creation's own read is the first one after the new source was persisted.
+        if(id&&!state.creator&&document.querySelector('[data-feed-add-form]')?.dataset.createdSourceId)state.creator=id;
         const html=await read(query);
-        if(id){state.documents[id]=html;if(state.armed)await new Promise(resolve=>state.held[id]=resolve);state.completed.push(id);}
+        if(id){state.documents[id]=html;if(state.armed&&!state.passing)await new Promise(resolve=>state.held[id]=resolve);state.completed.push(id);}
         return html;
       };return factory(host);
     }:factory;return true;}});
@@ -81,18 +81,17 @@ test("Feed task creation is a scoped panel with validation and persistent schedu
   await evaluate('window.__creationRefresh.armed=true');
   try {
     await click('[data-feed-source-register]');
-    // While the creation's own read is held, a change announced from outside starts a later read that overtakes it. Feed's own saves
-    // are not echoed back to its page (batch 109), so the overtaking read is an outside notice, as a sync from another window sends.
+    // While the creation's own read is held, a change announced from outside arrives. Feed's own saves are not echoed back to its page
+    // (batch 109), so that notice is an outside one, as a sync from another window sends. Feed reads one refresh at a time: the notice's
+    // read follows the creation's, so neither result can draw over the other.
     await waitFor('window.__creationRefresh.creator && window.__creationRefresh.held[window.__creationRefresh.creator]');
+    const created = await evaluate<string>("document.querySelector('[data-feed-add-form]').dataset.createdSourceId");
+    assert.equal(await evaluate("document.querySelector('[data-feed-source-register]').disabled"), true, 'the creation cannot be submitted again while it reads back');
+    await evaluate('window.__creationRefresh.noticeAt=window.__creationRefresh.started');
     notifyPluginPage(b, FEED_PLUGIN_ID);
-    await waitFor('window.__creationRefresh.creator && window.__creationRefresh.held[window.__creationRefresh.creator] && Object.keys(window.__creationRefresh.held).some(id=>Number(id)>window.__creationRefresh.creator)');
-    assert.deepEqual(await evaluate(`(()=>{const state=window.__creationRefresh,id=document.querySelector('[data-feed-add-form]').dataset.createdSourceId,next=Object.keys(state.held).map(Number).find(id=>id>state.creator);return [state.documents[state.creator],state.documents[next]].map(html=>Boolean(id&&html.includes(id)));})()`), [true,true], 'both real document reads contain the newly persisted source');
-    const created = await evaluate("document.querySelector('[data-feed-add-form]').dataset.createdSourceId");
-    await evaluate('Object.entries(window.__creationRefresh.held).forEach(([id,release])=>{if(Number(id)<=window.__creationRefresh.creator)release()})');
-    await waitFor('window.__creationRefresh.completed.includes(window.__creationRefresh.creator)');
-    await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
-    assert.equal(await evaluate("document.querySelector('[data-feed-add-form]').dataset.createdSourceId"), created, 'an overtaken refresh cannot finish creation before its replacement commits');
-    assert.equal(await evaluate("document.querySelector('[data-feed-source-register]').disabled"), true);
+    await evaluate('window.__creationRefresh.passAll()');
+    await waitFor('window.__creationRefresh.completed.some(id=>id>window.__creationRefresh.noticeAt)');
+    assert.equal(await evaluate(`(()=>{const state=window.__creationRefresh,reads=Object.keys(state.documents).map(Number).filter(id=>id>=state.creator);return reads.length>1&&reads.every(id=>state.documents[id].includes(${JSON.stringify(created)}));})()`), true, 'every real document read since the creation, the notice\'s included, contains the newly persisted source');
   } finally { await evaluate('window.__creationRefresh.releaseAll()'); }
   await waitFor("!!document.querySelector('[data-feed-sources-dialog]').hidden");
   await waitFor("[...document.querySelectorAll('[data-feed-task]')].some(x=>x.textContent.includes('设计观察'))");

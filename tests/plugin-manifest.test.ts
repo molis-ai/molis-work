@@ -41,14 +41,14 @@ function currentManifest(): Record<string, unknown> {
     version: "0.1.0",
     name: "Coding",
     kind: "app",
-    publisher: { publisher_id: "molis", signature: "official-coding-binding" },
+    publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [
       { permission: "artifact:write", reason: "保存修改集与报告" },
       { permission: "artifact:read", reason: "读取项目与文件输入" },
       { permission: "agent:run", reason: "执行编码任务" },
     ],
-    capabilities: { provides: [], consumes: ["projects.read.v1"] },
+    capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] },
     // Port values are process items: exchange data kept out of the 成果库 (artifact-positioning A2).
     process_items: {
@@ -189,12 +189,6 @@ test("routes reject duplicate paths and permissions the Manifest never declared"
   }, "未声明的权限");
 });
 
-test("capability requirements must also appear in capabilities.consumes", () => {
-  rejects((manifest) => {
-    manifest.capabilities = { provides: [], consumes: [] };
-  }, "未列入 capabilities.consumes");
-});
-
 test("agent block is checked against the Plugin's own ports, prompts and subagent parents", () => {
   rejects((manifest) => {
     const agent = manifest.agent as { directory_input_port: string };
@@ -305,10 +299,10 @@ test("V16 a plugin_uuid is a lowercase UUID: a reverse-domain name, capitals and
     version: "1.0.0",
     name: "Notes",
     kind: "integration",
-    publisher: { publisher_id: "local-developer", signature: "local-development-identity" },
+    publisher: { publisher_id: "local-developer" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "artifact:write", reason: "share notes" }],
-    capabilities: { provides: [], consumes: [] },
+    capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] },
     ui: { contributions: [] },
   };

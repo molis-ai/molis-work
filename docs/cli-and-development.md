@@ -8,7 +8,7 @@
 
 `molis-work home snapshot --to /绝对路径/新目录 [--home /原Home] [--json]` 复制整个 Home；`--home` 省略时沿用产品的 Home 解析。`--to` 必填，目标尚不存在、父目录已存在，且目标与 Home 不能互相包含。参数重复、未知或缺值直接拒绝。成功时 stdout 是 JSON（不加 `--json` 时是路径和数量），失败只向 stderr 写错误并返回 1。
 
-Host 在运行时备份经 Host 在线完成（常驻宿主的 `POST /api/internal/home-maintenance`），不必先停服务；Host 未运行时命令取得 Home 写锁离线复制。SQLite 文件用 SQLite 在线备份复制（含已提交 WAL），其余文件用 APFS 克隆（写时复制）并算 SHA-256；复制途中变化的文件先重试，仍变化则拒绝（`host.home_snapshot.changed`）。不复制、恢复时留在原处的只有：不许进快照的凭据（密钥、MCP 客户端凭据、控制令牌、浏览器登录态等）、可再生或可重装的（日志、程序文件与安装记录）、设备同步状态与项目输出目录、恢复自己用的锁与日志；逐项见 [HOME-DATA 第 7 节](system/HOME-DATA.md#7-备份整个-home-的热备份与恢复)。锁、SQLite 侧车、缓存和 `node_modules` 直接跳过。Host 运行时若助理的运行记录正在写，快照会重拍，几次都拍不到停下的时刻就拒绝。因为密钥不在备份里，备份不是密钥备份，要自己另外保管。
+Host 在运行时备份经 Host 在线完成（常驻宿主内部网关 `POST /api/internal/action-service` 的 `home.snapshot`），不必先停服务；Host 未运行时命令取得 Home 写锁离线复制。SQLite 文件用 SQLite 在线备份复制（含已提交 WAL），其余文件用 APFS 克隆（写时复制）并算 SHA-256；复制途中变化的文件先重试，仍变化则拒绝（`host.home_snapshot.changed`）。不复制、恢复时留在原处的只有：不许进快照的凭据（密钥、MCP 客户端凭据、控制令牌、浏览器登录态等）、可再生或可重装的（日志、程序文件与安装记录）、设备同步状态与项目默认位置 `outputs/`、恢复自己用的锁与日志；逐项见 [HOME-DATA 第 7 节](system/HOME-DATA.md#7-备份整个-home-的热备份与恢复)。锁、SQLite 侧车、缓存和 `node_modules` 直接跳过。Host 运行时若助理的运行记录正在写，快照会重拍，几次都拍不到停下的时刻就拒绝。因为密钥不在备份里，备份不是密钥备份，要自己另外保管。
 
 输出目录里有 `manifest.json`（`home_directory`、`space_id`、`created_at`，每项 `{path, kind, mode, size, sha256, sqlite}`）和 `data/`。先在目标旁的 `.molis-home-snapshot-<uuid>` 暂存，全部完成后改名发布；目标已存在则拒绝，不覆盖。没有备份的保留期与自动清理，也没有 `snapshots.json`。
 
@@ -16,7 +16,7 @@ Host 在运行时备份经 Host 在线完成（常驻宿主的 `POST /api/intern
 
 恢复中途中断时，所有入口以 `recovery_required` 拒绝，直到运行 `molis-work home restore --recover`，它把恢复向前完成，不会回滚。没有回滚命令。
 
-恢复就是换回快照（用户 2026-12-01 裁定）：快照之后新增、修改、删除、撤销的一切（记忆的删除与停用、候选的清除、授权的撤销与新给、归档）都回到快照时的样子，删掉的记忆会回来，撤销的授权会回来，之后新给的授权与新加的内容会消失；跨设备与合并两边变化归以后的服务端同步。登录账号的 Home（`spaces/<id>/`）同样备份、同样换回。服务连接和其中保存的登录凭据（密文）也随快照回来，恢复前先用本 Home 现在的密钥认证。例外只有：输出文件夹和同步进度不受恢复影响；不许进快照的密钥与凭据、浏览器现在的登录状态、可再生的程序文件留在原处。命令开始前会把这些打出来。快照之后才接入的 Runtime，其凭据移进这次的原内容，要重新接入。浏览器登录态不在备份里，恢复后重新登录；系统不接受原书签时须重新选择目录。恢复不联网重装，也不创建替代安装或替代密钥。开发前阶段不保留旧开发 Home，不兼容时直接清空并干净重建。
+恢复就是换回快照（用户 2026-12-01 裁定）：快照之后新增、修改、删除、撤销的一切（记忆的删除与停用、候选的清除、授权的撤销与新给、归档）都回到快照时的样子，删掉的记忆会回来，撤销的授权会回来，之后新给的授权与新加的内容会消失；跨设备与合并两边变化归以后的服务端同步。登录账号的 Home（`spaces/<id>/`）同样备份、同样换回。服务连接和其中保存的登录凭据（密文）也随快照回来，恢复前先用本 Home 现在的密钥认证。例外只有：项目默认位置（`outputs/`）里的文件和同步进度不受恢复影响；不许进快照的密钥与凭据、浏览器现在的登录状态、可再生的程序文件留在原处。命令开始前会把这些打出来。快照之后才接入的 Runtime，其凭据移进这次的原内容，要重新接入。浏览器登录态不在备份里，恢复后重新登录；系统不接受原书签时须重新选择目录。恢复不联网重装，也不创建替代安装或替代密钥。开发前阶段不保留旧开发 Home，不兼容时直接清空并干净重建。
 
 ## 安装代码的开发边界
 
@@ -61,13 +61,13 @@ review-request | review-decide
 
 （原写死的 Goals 命令 `init`、`snapshot`、`active-goal`、`goal-tree-*` 已随第 44 批删除，PEQ-15，不留旧名；CLI 仅保留平台通用受保护审阅命令。）
 
-每条 v1 命令用 `--db PATH` 指明项目数据库，并在 JSON 中带当前项目的 `project_id`。复杂输入可以通过 `--json` 或 `--file payload.json` 传入。 `review-request` 以原动作 `action` 和 `request_id` 读取待审请求，也可传精确 `reference` 回看。本人确认当前选项后用 `review-decide` 提交同一引用、`choice_id`、稳定的 `request_key` 和可选备注。常驻 Host 给出本机本人身份和管理出处。日常笔记、报告、约定、收尾与继续用 MCP 或 Web。
+每条 v1 命令用 `--project <项目 ID 或名称>` 指明这个 Home 里的项目（从目录库找到它的库；先按 ID 找，同名的多个项目一律拒绝并列出各自的 ID），或用 `--db PATH` 指明项目数据库并在 JSON 中带当前项目的 `project_id`；没有默认路径。复杂输入可以通过 `--json` 或 `--file payload.json` 传入。 `review-request` 以原动作 `action` 和 `request_id` 读取待审请求，也可传精确 `reference` 回看。本人确认当前选项后用 `review-decide` 提交同一引用、`choice_id`、稳定的 `request_key` 和可选备注。常驻 Host 给出本机本人身份和管理出处。日常笔记、报告、约定、收尾与继续用 MCP 或 Web。
 
-插件作者的命令（`molis-work plugin create`、`validate`、`dev`、`pack`）见[插件开发手册](platform/PLUGIN-DEVELOPMENT.md#创建和运行)；`validate` 也查 Manifest `ui.locales` 声明的语言文件，挡得住的失败、只提示的放进 `locale_notes`，读法见手册的[界面文字与语言文件](platform/PLUGIN-DEVELOPMENT.md#界面文字与语言文件)。
+插件作者的四条命令（`molis-work plugin create`、`dev`、`pack`、`install`）见[插件开发手册](platform/PLUGIN-DEVELOPMENT.md#创建和运行)；`pack` 边查边打包，也查 Manifest `ui.locales` 声明的语言文件，挡得住的失败、只提示的放进 `locale_notes`，读法见手册的[界面文字与语言文件](platform/PLUGIN-DEVELOPMENT.md#界面文字与语言文件)。
 
 `molis-work demo remove --confirm` 先问这个 Home 的常驻服务：常驻服务应答时，由它的删除服务来删（项目里的终端还开着就拒绝，和设置页一样；删除记在本机这个人名下），地址按环境变量 `MOLIS_WORK_WEB_URL` > Home 的 `run/endpoint.json` > `http://127.0.0.1:4173` 找（与桌面、启动器同一套）。Home 里没有控制令牌、或那个地址没人应答，命令才在自己的进程里删；应答的是别的 Home 的服务、或终端还开着，命令报错退出，示例项目原样保留。`molis-work uninstall` 先停掉常驻服务，再在自己的进程里清示例项目。
 
-插件作者可以用 `molis-work plugin validate` 检查 Manifest、文件和声明。声明了 `state_machines` 时输出相应机器清单。检查只读包元数据。写法见[状态机 Skill](../skills/molis-plugin-dev/state-machine.md)。
+`molis-work plugin pack` 打包时检查 Manifest、文件和声明，声明了 `state_machines` 时输出相应机器清单；只读源码目录，不启动插件。写法见[状态机 Skill](../skills/molis-plugin-dev/state-machine.md)。
 
 隔离 Home 最小真实评测命令用 `pnpm eval:run`（`tsx scripts/run-evaluation.mts`）：默认 `--mode stand-in` 在临时隔离 Home 启动真实宿主、插件、Prologue 运行时与 `system.observation`／`system.evaluation` 并自动清理临时目录；`--verify-reproducible` 在两个独立临时 Home 校验判定摘要一致；`--mode live` 默认按 Gemini 系列（`gemini-2.5-flash`、`https://generativelanguage.googleapis.com/v1beta/openai`）内联读取 `GEMINI_API_KEY`（或 `MOLIS_EVAL_API_KEY`），严拒读写 `~/.molis-work`。说明见 [Evaluation 服务文档](horizontal/evaluation.md)。
 
@@ -157,7 +157,7 @@ molis-work-mcp
   apps/desktop/launchers/mcp/server.ts     进程入口
   apps/local-host/src/mcp-server.ts        装配、实时发现、按 catalog entry 分发
   apps/local-host/src/mcp-catalog.ts       平台工具 + 已授权且可用的动作
-  apps/local-host/src/mcp-settings-store.ts  {home}/config/mcp-tools.json（只存动作授权）
+  apps/local-host/src/mcp-client-calls.ts  每次问统一权限服务：客户端在这个空间的开关、单个动作的允许
   apps/local-host/src/mcp-authority.ts     list/call 同闸
   apps/local-host/src/action-gateway.ts    动作 → 常驻 Web Host
   apps/mcp                                 平台 schema、协议、连接工具、管理工具分发
@@ -176,7 +176,7 @@ molis-work-mcp
 ### 改哪里
 
 - **新增业务能力**：由插件声明动作合同和处理器，经过 SDK/Runtime 注册到同一目录；动作的 `audiences` 含 `mcp` 就会出现在授权列表里。无需 MCP 总表、按名称的分支或单独的 MCP 登记。账号和个人成果仍须遵守实际 owner 合同。
-- **授权与设置页**：精确的客户端动作授权在 `mcp-settings-store.ts`；管理入口在系统「能力 → 对外接入」。没有按工具名称的开关。
+- **授权与设置页**：每个外部客户端在每个空间一个开关，存在统一权限服务里；开关开着时读与普通写按空间默认放行，对外发送与删除要本人对这一个动作的允许。判断在 `mcp-client-calls.ts`，设置路由在 `web-mcp-action-settings.ts`；管理入口在系统「能力 → 对外接入」。没有按工具名称的开关。
 
 `agent.mcp` 是插件内 Agent 调外部 MCP，方向相反，不要复用。
 

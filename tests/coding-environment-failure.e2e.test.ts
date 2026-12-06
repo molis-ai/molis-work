@@ -5,7 +5,7 @@ import test from "node:test";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
-import { setProjectOutputFolder } from "./fixtures/project-directories-http.js";
+import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { scriptedModelServer } from "./fixtures/connector-assistant-model.js";
 import { CODING_BOX, CODING_OPEN, CODING_SEND, codingControl, codingType, CODING_MODEL, CODING_MODELS_LISTED, codingSetting } from "./fixtures/coding-composer.js";
@@ -23,7 +23,7 @@ test("QEA-54/QEA-55 · new and ended Coding sessions show unreadable environment
   await writeFile(join(directory, "package.json"), JSON.stringify({ name: "fixture", scripts: { test: "node --test" } }));
   await writeFile(join(directory, ".env"), "LOCAL_URL=private-fixture-value\n");
   const template = join(directory, ".env.example"); await writeFile(template, "LOCAL_URL=\0binary");
-  await setProjectOutputFolder(b.web, b.projectId!, directory);
+  await setProjectDefaultFolder(b.web, b.projectId!, directory);
   const frame = await pluginFrameBrowser(t, b, "coding");
   await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?openPlugin=coding` }, b.sessionId));
   await frame.click("[data-coding-new]"); await b.waitFor(CODING_OPEN);

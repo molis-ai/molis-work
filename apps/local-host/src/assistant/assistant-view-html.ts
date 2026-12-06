@@ -11,6 +11,39 @@ import { composerQuestion } from "./assistant-inputs.js";
 import { assistantOutcomeSteps } from "./assistant-outcome.js";
 import { deliveryNote, deliveryNoteHtml, type DeliveryNote } from "./assistant-delivery.js";
 import { assistantReviewDisplay } from "./assistant-review-words.js";
+import { activeLocale } from "../web-locale.js";
+
+/**
+ * A reply's text drawn as HTML, by language, the work's objects and the text itself (B-08): every read of a view drew every reply
+ * of every round again. Without a request language the text is drawn each time. The cache's own memory floor, not a limit on
+ * replies: what it keeps (keys and HTML together) stays under this many characters, the longest-unused going first; a reply larger
+ * than all of it is drawn and not kept.
+ */
+const DRAWN_TEXT_CHARS = 4 * 1024 * 1024;
+const drawnText = new Map<string, string>();
+let drawnChars = 0;
+function replyHtml(text: string, objects: AssistantWorkView["objects"], objectsKey: string, say: (text: string, values?: Record<string, string | number>) => string): string {
+  const locale = activeLocale();
+  if (!locale) return assistantTextHtml(text, objects, say);
+  const key = `${locale}\0${objectsKey}\0${text}`;
+  const drawn = drawnText.get(key);
+  if (drawn !== undefined) {
+    drawnText.delete(key);
+    drawnText.set(key, drawn);
+    return drawn;
+  }
+  const html = assistantTextHtml(text, objects, say);
+  const size = key.length + html.length;
+  if (size > DRAWN_TEXT_CHARS) return html;
+  drawnText.set(key, html);
+  drawnChars += size;
+  for (const [oldest, kept] of drawnText) {
+    if (drawnChars <= DRAWN_TEXT_CHARS) break;
+    drawnText.delete(oldest);
+    drawnChars -= oldest.length + kept.length;
+  }
+  return html;
+}
 
 interface NextWord { readonly value: string; readonly ref: { key: string; args?: Record<string, string | number> } }
 
@@ -78,9 +111,10 @@ export function drawAssistantReply(body: unknown, ports: { say: (text: string, v
           used: ports.say("workbench.skill-picks.used"), auto: ports.say("workbench.skill-picks.auto"), named: ports.say("workbench.skill-picks.named"),
           none: ports.say("workbench.skill-picks.none"), choose: ports.say("workbench.skill-picks.choose") } }) });
       }
+      const objectsKey = JSON.stringify(candidate.objects);
       for (const round of candidate.rounds) for (const turn of round.turns) {
         if (turn.kind === "notice" && !turn.text && turn.notice) turn.text = ports.say(`workbench.subtask-conversation.notice.${turn.notice}`);
-        if (turn.kind === "assistant") Object.assign(turn, { html: assistantTextHtml(turn.text, candidate.objects, ports.say) });
+        if (turn.kind === "assistant") Object.assign(turn, { html: replyHtml(turn.text, candidate.objects, objectsKey, ports.say) });
       }
       for (const review of candidate.reviews) Object.assign(review, { html: assistantReviewHtml(review, ports.say, assistantReviewDisplay(review)) });
       candidate.cards.forEach(drawCard);

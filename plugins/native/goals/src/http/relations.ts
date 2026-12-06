@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { goalRelationTypes, type GoalRelationType } from "../contract/goals.js";
 import type { GoalsRouteContext, GoalsRoutePorts } from "./types.js";
 
-/** A relation the person draws from one Goal to another (`goals.relation-add`), or stops (`goals.relation-deactivate`); both need a reason. */
+/** A relation the person draws from one Goal to another (`goals.relation-add`), or stops (`goals.relation-deactivate`); a reason is optional. */
 export function goalRelationRoutes(ports: GoalsRoutePorts): PluginRouteBinding[] {
   return [
     goalsRoute("goals.relation-add", ports, async (context) => {
@@ -31,10 +31,9 @@ export function goalRelationRoutes(ports: GoalsRoutePorts): PluginRouteBinding[]
   ];
 }
 
-/** Both relation writes need a reason first; the key the caller sent outside the body comes before one inside it. */
+/** Both relation writes take an optional reason; the key the caller sent outside the body comes before one inside it. */
 function relationWrite(context: GoalsRouteContext) {
   const body = context.body;
   const reason = typeof body.reason === "string" ? body.reason.trim() : "";
-  if (!reason) throw new ActionError("actions.input_invalid", "请填写关系变更原因");
   return { body, write: { idempotency_key: String(body.idempotency_key || randomUUID()), reason } };
 }

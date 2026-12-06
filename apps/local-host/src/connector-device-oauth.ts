@@ -95,7 +95,7 @@ export async function startDeviceOAuth(home: string, input: { serviceId: string;
   const configuration: DeviceConfiguration = { protocol: "oauth", grant: "device", connectionId: input.connectionId ?? randomUUID(), serviceId: input.serviceId, sessionId,
     clientSource: input.clientId?.trim() ? "custom" : "product", displayName: input.displayName.trim(), clientId, redirectUri: "", settings: {},
     context: { auth_method: "oauth", client_id: clientId }, ...(previousRevision ? { previousRevision } : {}),
-    plugin: { plugin_id: owner!.plugin_id, install_id: owner!.install_id, publisher_id: owner!.publisher_id }, fingerprint: methodFingerprint(owner!),
+    plugin: { plugin_id: owner!.plugin_id, install_id: owner!.install_id }, fingerprint: methodFingerprint(owner!),
     interval: interval * 1000, nextPollAt: Date.now() + interval * 1000 };
   const secrets = connectorProtocolSecrets(home, sessionId);
   const state = withConnectorProtocols(home, store => store.begin(origin, configuration));

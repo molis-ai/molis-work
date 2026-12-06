@@ -5,7 +5,7 @@ import type { PluginExecutionControl } from "@molis-ai/molis-work-contracts/plat
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { attentionSyncBindings } from "./attention-sync.js";
 import type { ArtifactsApplicationApi, ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import type { PluginDatabaseDeclaration, PluginDatabaseVersionSwitch, PluginDefinition, PluginExecutor, PluginInstallationCleanup, PluginInstanceRecord, PluginManifest, PluginPrivateStorage, PluginStartContext, PluginUpgradeContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDatabaseDeclaration, PluginDefinition, PluginExecutor, PluginInstallationCleanup, PluginInstanceRecord, PluginManifest, PluginPrivateStorage, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiHostApi } from "@molis-ai/molis-work-contracts/platform/ui";
 import { StoppedServiceCalls, type PluginEventBus, type PluginHostEvents, type PluginInputGraph, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
@@ -52,7 +52,7 @@ export interface PluginHostExecutorOptions {
    * Host's start list holds (`pluginEntryIdentity`), `undefined` for any other (a developed plugin that carries a built-in plugin's
    * id, a generated one, a copy). It decides how the library is opened, not whether there is one (`homeLibraryFor`): with a
    * declaration here, a definition the Host runs gets the library the registry holds as its own. Without one, or for a sandboxed
-   * definition even with one, the library its Manifest declares is opened under the ledger, with the owner and publisher taken
+   * definition even with one, the library its Manifest declares is opened under the ledger, with the owner UUID taken
    * from its install record (`record`). Only a missing install record or one for another plugin id is refused there. A sandboxed definition that declares a library in the Home is
    * refused in a project's platform before this is asked. Needs `home`.
    */
@@ -82,13 +82,7 @@ export interface PluginHostExecutorOptions {
    * (`services.background.keep`, PG-038); without it a job is refused, never trusted.
    */
   record?(installId: string): PluginInstanceRecord | null;
-  /**
-   * Writes a confirmed version switch's new edition (`change.next`) into the Home's one install table, after the package's partition libraries moved (ruling (a), batch 109-3). It refuses when the stored row is no longer
-   * `change.current`. Absent: a partition library's version switch is refused. A project library's switch writes the row while the SQL
-   * Worker holds its transaction at the commit gate, and calls the returned function when that transaction is known not to have committed.
-   */
-  commitInstall?(change: Omit<PluginDatabaseVersionSwitch, "assertCurrent">): () => void;
-  privateStorageFor(context: PluginUpgradeContext, manifest: PluginManifest): PluginPrivateStorage;
+  privateStorageFor(context: Omit<PluginStartContext, "services">, manifest: PluginManifest): PluginPrivateStorage;
   /** The private KV owner's synchronous deletion port; required to reinstall a non-retaining uninstalled record. */
   deleteInstallationData?(installId: string): void;
   capturePrivateData?(installId: string): Promise<unknown> | unknown;
@@ -105,7 +99,7 @@ export interface PluginHostExecutorOptions {
   /** What the Host itself tells one installation (X-6). Never handed to a Plugin: only `stop` reaches it. */
   hostEvents?: PluginHostEvents;
   wiring?: PluginInputGraph;
-  /** Whether an action a plugin consumes is registered and ready in this project: what `services.actions.availability` asks. */
+  /** Whether an action a plugin calls is registered and ready in this project: what `services.actions.availability` asks. */
   dependencyCheck?: PluginDependencyCheck;
   /**
    * Opaque scope key stamped on this Plugin's outputs, so the Host can tell two
@@ -140,10 +134,7 @@ export class PluginHostExecutor implements PluginExecutor {
     forgetPluginAgentDefinitions(this.options.home, record.install_id);
     // The local directories the person granted it in this project go with it (PG-049); kept data does not keep them.
     if (this.options.home) directoryForHome(this.options.home.directory).forgetInstallation(record.install_id, this.options.project_id);
-    // An installation that keeps no data keeps no files either (S-64), and only the folder named for its UUID when this installation is its owner
-    // (`cleanup.owner_files`, the install row's `holds_owner_files`): then at once, in the Home and every partition it may have written in, whoever
-    // else is installed under the UUID, and never for another publisher's package that runs beside it declaring none. One that keeps its data stays
-    // the folder's owner: a package of another publisher that declares files, at install or at a version change, is refused while it is.
+    // The installation owns its files by UUID across partitions. A data-discarding uninstall clears those roots (S-64).
     if (!record.retain_private_data) {
       if (this.options.home && cleanup.owner_files) removePluginOwnerFiles(this.options.home.directory, record.plugin_id);
       // Its image slots are the plugin's, in the Home: they go once no project has it installed (RAC-2631).
@@ -272,17 +263,4 @@ export class PluginHostExecutor implements PluginExecutor {
     return count;
   }
 
-  async validateUpgrade(definition: PluginDefinition, context: PluginUpgradeContext, from: PluginInstanceRecord): Promise<void> {
-    if (!definition.validateUpgrade) return;
-    const manifest = definition.manifest;
-    const services = manifest.permissions.some(item => item.permission === "storage:private")
-      ? { storage: Object.freeze({ get: (key: string) => this.options.privateStorageFor(context, manifest).get(key) }) }
-      : {};
-    const hostedContext: PluginUpgradeContext = Object.freeze({
-      ...context,
-      project_id: this.options.project_id,
-      services: Object.freeze(services),
-    });
-    await definition.validateUpgrade({ from, context: hostedContext });
-  }
 }

@@ -2,7 +2,7 @@
 
 插件只写**说什么**；用哪种语言、什么颜色和字体，由平台从上下文给。业务代码只碰两个工具 `t`、`format`（SDK 的 `/ui` 子路径）和语义 CSS 变量：不读语言，不判断皮肤，不为它们改函数签名。
 
-内置、开发预览与外部安装都用同一份词包合同。先用 `molis-work plugin validate` 检查，再用 `molis-work plugin dev` 预览；集成插件在开发入口可选语言。正式工作台切换时，已打开的页面原地换字。
+内置、开发预览与外部安装都用同一份词包合同。用 `molis-work plugin dev` 预览，`molis-work plugin pack` 打包时检查全部语言；集成插件在开发入口可选语言。正式工作台切换时，已打开的页面原地换字。
 
 ## 文字分四类
 
@@ -25,7 +25,7 @@
 2. **克制不聒噪**：去掉无信息量套话与多余主语（删 `您可以在`、`正在为您`、`本页面用于`、`请先确认`、`确定要…吗`、`请点击`、`进行…操作`、`以便于`）；上层标题已交代的主语下层不再重复；不卖萌、不刷感叹号、不说教、不叠多层括号，也不把免责声明铺成长段文字。
 3. **用词精准，守住真实边界**：只读就写「只读、不改原文件」，导入备份就写「只复制导入当时的内容，不随原文件更新」，结果未知就写「暂时不确定是否完成，先核对一下」，停用不说成删除，停止不说成撤销；同一概念全站只有一个中/英/日名称。遇到用户去第三方后台必须核对的行业词（如 `API Key`、`tokens`），写成 **「白话主词（行业词）」**，如 `密钥（API Key）`、`AI 字数额度（tokens）`。
 4. **立场中性、稳定可靠**：不制造焦虑、不居高临下，也不轻描淡写不可逆风险——删除、覆盖、外部发送前把后果与保留项平实写清。
-5. **信息暴露恰到好处**：空白、阻断或失败按 **「现状或原因 → 安心说明/影响 → 下一步去哪做」** 给出出口；主界面绝不裸露原始错误码（`MODEL_HTTP_ERROR`、`SYNC_*`）、AJV / JSON 字段名与路径（`result_subject`、`subject.read`、`/api/...`）、内部流程号（`门禁 G1–G6`）、架构黑话（`宿主`、`游标`、`落盘`、`提供方`、`调用者`、`能力板`、`替身`、`父子 Contract`、`Thread`、`Runtime payload`）、本机路径或开发命令；排错细节只留给「诊断编号」复制入口和「设置 › 诊断」页。
+5. **信息暴露恰到好处**：空白、阻断或失败按 **「现状或原因 → 安心说明/影响 → 下一步去哪做」** 给出出口；主界面绝不裸露原始错误码（`MODEL_HTTP_ERROR`、`SYNC_*`）、AJV / JSON 字段名与路径（`result_subject`、`subject.read`、`/api/...`；输入不合合同时平台共用句点出的那一项字段名除外）、内部流程号（`门禁 G1–G6`）、架构黑话（`宿主`、`游标`、`落盘`、`提供方`、`调用者`、`能力板`、`替身`、`父子 Contract`、`Thread`、`Runtime payload`）、本机路径或开发命令；排错细节只留给「诊断编号」复制入口和「设置 › 诊断」页。
 
 按界面受众分两档掌握用词尺度：
 
@@ -50,7 +50,7 @@
 | 快照（来源快照、文件快照、更新快照） | **当时的内容备份**、**已保存的文件版本**、**重新读取**（`存为固定版本` 配说明「保存当前这一版，后续修改不影响它」） |
 | 回执（除专有词「读到回执」外）、已落盘 / 不会落盘、终端通道、对象挂载位 | **执行结果 / 操作记录**、已保存 / 不会保存、终端连接、关联内容区 |
 | 进程、退出码 `{code}`、不开放任意 Shell | **运行**、**状态码 `{code}`**、**结果另存为新文件，不改动原文件** |
-| 工作区、工作目录（指项目关联文件夹时） | **项目目录、输入目录、输出目录**（Git 内部仍称工作树、暂存区） |
+| 工作区、工作目录、输入目录、输出目录（when they mean a project's linked folders） | **文件夹 / 关联的文件夹**, **默认工作目录** (the one default working directory), **默认位置** (`outputs/<project_id>`), switches **只读 / 可读写** (Git internals still say 工作树, 暂存区) |
 | `Functions`、动作库、消费场景、`Connectors`、方法（指 Skill 时） | **判断规则**、**能力库**、**用途**、「设置 › 服务连接」、中文写 **技能**（英文 `Skill` / `Skills`，日语 `スキル`） |
 | 中文句内夹杂英文业务词（`新建 Goal`、`这条 Item`、`开 Thread`、`在 Characters 里新建`） | 顺为自然中文：**新建目标**、**这条消息**、**发起话题**、**在「设置 › 角色」里新建**（插件独立品牌名如 `Pages`、`Jelly`、`Coding` 除外） |
 | 冰冷公文词（`此…`、`该…`、`予以`、`尚未`、`暂无`、`如需`、`已被拒绝`、`未能完成操作`、`确定要…吗`） | 自然口语：**这个 / 这条**、**还没有**、**需要时**、**这次没能完成**、**退出 Molis Work？** |
@@ -70,7 +70,7 @@
 
 | 元素 | 公式 | 字数与标点 | 反例 → 正例 |
 | --- | --- | --- | --- |
-| 页面与分组标题 | 对象名或动宾短语，不重复标签栏已有的插件名 | 中文 2–8 字，**不加句号**；英文 Sentence case | `项目的工作目录配置管理` → `输入与输出` |
+| 页面与分组标题 | 对象名或动宾短语，不重复标签栏已有的插件名 | 中文 2–8 字，**不加句号**；英文 Sentence case | `项目的工作目录配置管理` → `文件夹` |
 | 页面引言与设置说明 | 用大白话说清「管什么 + 对你有什么影响」 | 中文 12–36 字；单句短说明（≤20 字）不加句号，两句及以上正常句号 | `按用途汇总技能、工具、MCP…` → `把给 AI 用的技能、角色和扩展工具按用途集中管理，可直接开关技能或导入分享包。` |
 | 按钮、菜单项、操作卡 | **精准动词 + 对象**（同屏对象唯一时只写动词） | 中文 2–6 字，**不加句号**；英文 Sentence case；禁用泛词「确定 / 提交 / 去处理」 | `启动本地 Runtime` / `Create Goal` / `确定` → `用外部 AI 工具打开` / `Create goal` / `删除来源` |
 | 状态标签 | 对齐 [`STATE-VOCABULARY.md`](../../docs/platform/STATE-VOCABULARY.md) 21 家族短词 | 中文 2–5 字，**不加标点** | `已放进上下文` → `AI 已收到`；`等待中` → `等你处理` |
@@ -111,8 +111,8 @@
 }
 ```
 
-- 每种语言一个文件 `locales/<语言>.json`，路径按约定推导。`molis-work plugin pack` 自动带上。[打包与分发](authoring.md#打包与签名)
-- 语言标记写 `zh`、`en`、`zh-Hant`、`pt-BR` 这样的；`default` 在 `available` 里，不重复，最多 32 种；`ui.locales` 只有 `default`、`available` 与可选的 `text_prefix` 三个键。
+- 每种语言一个文件 `locales/<语言>.json`，路径按约定推导。`molis-work plugin pack` 自动带上。[打包与分发](authoring.md#package-and-install)
+- 语言标记写 `zh`、`en`、`zh-Hant`、`pt-BR` 这样的；`default` 在 `available` 里，不重复；`ui.locales` 只有 `default`、`available` 与可选的 `text_prefix` 三个键。
 - 不接受旧的 `ui.messages` 或 `ui.translations`，两者单独出现也不接受。
 - 所有有状态插件均统一使用独立分区库（`databases.partition`，没有 `databases.home`；`databases.project` 双轨在第 113 批起废除）。删项目确认框里这个插件的那一行（`databases.partition.deletion.label`）等分区清理说明均可直接引用本插件词表键，默认语言必须有这句；它是非空单行、最多 200 字符，无参数与复数。要保留原文时写字符串或 `{ literal }`。
 - 键的第一段是 `ui.locales.text_prefix`（上例是 `greeting`；第 113 批 W1-c 起插件身份是 `plugin_uuid`，取不出短名，所以前缀单独写）。它要以小写字母或数字开头、只含小写字母、数字和连字符，不是 `common`；也别用 `workbench` 或别的插件已用的前缀，同时装着时开发路径会报 `ui.text_owner_conflict`。不写 `text_prefix` 时键以 `plugin_uuid` 本身开头（创作台生成的插件就是这样）。
@@ -168,7 +168,7 @@
 中文和日语都不区分英文式单复数，日语复数词条写 `forms: { "other": "…" }` 并保留 `{count}`；`level` 的参数顺序可以和英文不同，但参数名必须完全一致。
 
 - `owner` 是完整的 `plugin_uuid`，`locale` 和文件名相同。语言文件不写 `text_prefix`：前缀只在 Manifest 的 `ui.locales` 写一处，平台按 Manifest 读出它，再随语言包交给页面和沙箱（第 113 批 W1-c2）；语言文件里写了 `text_prefix` 会被当作多余字段拒绝。
-- 键是 `<text_prefix>.<位置>.<元素>`：小写，2 到 5 段，最长 120 个字符。键说意思，不抄措辞；整句一个键，不拼半句（不写 `t("a") + "：" + title`）。
+- 键是 `<text_prefix>.<位置>.<元素>`：小写，2 到 5 段。键说意思，不抄措辞；整句一个键，不拼半句（不写 `t("a") + "：" + title`）。
 - 参数写 `{name}`，各语言用同一组参数名。跟着数变的句子写 `{ "plural_arg": "count", "forms": { … } }`，每种形式写整句，并且写出 `{count}`；旧的 `{count|a|b}` 不收。
 - **文字里不许有 `<`、`>`、`&`、`"`、`'`。** 这样 `t` 的结果才能直接拼进 HTML。换成 `’`、`“ ”`、`and`、`›`；真要带这些字符的（人名、标题），写成参数。
 
@@ -192,28 +192,27 @@ render() {
 - **句子里的数和日期，当 `t` 的参数传：** 普通数字照原样，不分组（`{ count: 2026 }` 显示 `2026`，`numberArg(n)` 不带样式也一样）；要分组写 `numberArg(n, "decimal")`，另有 `percent`、`compact`。日期写 `dateArg(at, style)`。这两个只是值：画页面时按那句话的语言排版，和整句一起转义一次；它们也能存进键和参数里，在没有页面的地方建（下一节）。
 - **单独一个数或日期放进 HTML，写 `format.number(n, style?)`、`format.date(at, style)`：** 调用的时候就按当前语言排好并转义，没有页面的地方调会抛 `ui.text_no_context`。`format.number` 不写样式按 `decimal`，**会分组**，和 `numberArg(n)` 不一样。不要把 `format.*` 的结果再当 `t` 的参数：它已经是转义过的 HTML，再进 `t` 就转义第二次；今天数字和日期排出来没有那五个字符，所以看不出来，但写法是错的。
 - **日期：** 样式是 `date`、`time`、`datetime`、`relative`、`weekday`、`month-day` 等，`at` 写 ISO 8601。需要显示到秒时用 `time-with-seconds`（时分秒）或 `datetime-with-seconds`（日期和时分秒）。带时间的（`2026-11-08T21:15:00Z`）可指定 IANA 时区，如 `dateArg(at, "datetime", { time_zone: "America/Los_Angeles" })`；不指定按运行这段代码的机器本地时区显示，`dev` 里就是你这台机器：UTC 21:15 在东八区显示成次日 05:15。只有日期的（`2026-11-08`）照写的那天显示，不随时区挪，`time`、`datetime` 样式对它只显示日期。坏日期不抛，显示原文。
-- **代码里的参数名要和语言文件里的一样。** 文件写 `{keeper}`、代码传 `{ keepr: … }`，页面原样显示 `{keeper}`，没有警告；`validate` 不读代码，也查不到。`dev` 之后看一眼 `rendered_ui` 里有没有没替换的 `{…}`。
+- **代码里的参数名要和语言文件里的一样。** 文件写 `{keeper}`、代码传 `{ keepr: … }`，页面原样显示 `{keeper}`，没有警告；`pack` 不跑代码，也查不到。`dev` 之后看一眼 `rendered_ui` 里有没有没替换的 `{…}`。
 - 代码里不读语言：没有 `navigator.language`、`currentLocale`，也不按语言写分支。语言由平台给，`t` 自己知道。
 - 一个键在所有语言里都查不到时，页面显示平台的一句「这句话暂时显示不了」（英文 This text cannot be shown right now），键名不上页面；宿主在 stderr 记一行 `"area":"ui-text","event":"text-missing"`，`fields` 里有 `owner`、`key`、`locale`；同一个主人的同一个键只记第一次，再渲染多少次也只有这一行。`validate` 只读语言文件、不读代码，所以写错的键看 `dev` 的这行日志。
 
-**4. 检查和运行。** `validate` 和 `dev` 都由 Molis Work 本体的 CLI 执行。按随包手册设好 `molis_cli`，默认是 Home 下的 `bin/molis-work`。[安装版开发入口](authoring.md#安装版开发入口)
+**4. 检查和运行。** `dev` 和 `pack` 都由 Molis Work 本体的 CLI 执行。按随包手册设好 `molis_cli`，默认是 Home 下的 `bin/molis-work`。[安装版开发入口](authoring.md#安装版开发入口)
 
 在源码树里构建后，可用 `node dist/cli/main.js` 代替 `"$molis_cli"`。独立工具 `molis-work-plugin` 目前供源码树使用，它的 `dev` 会报 `plugin.host_required`，应改用 `molis-work plugin dev`。[构建命令](authoring.md#从源码树构建) · [源码树的安装说明](../../docs/installation.md) · [独立 CLI 的源码树待办](../../specs/backlog/BL-plugin-cli-standalone-install.md)
 
-把项目路径换成实际位置。最小例子的授权项是 `ui:register`，其他插件填自己 Manifest 所需的权限，以逗号分隔。
+把项目路径换成实际位置。`dev` 授予 Manifest 声明的全部权限，不用另写授权列表。
 
 ```bash
 plugin_project="/实际目录/greeting"
 plugin_state="$(mktemp -d)"
-"$molis_cli" plugin validate "$plugin_project/manifest.json"
-"$molis_cli" plugin dev "$plugin_project" "$plugin_state" ui:register --locale zh
+"$molis_cli" plugin dev "$plugin_project" --state "$plugin_state" --locale zh
 ```
 
-开发状态目录必须是新的、空的，或之前 `dev` 用过且带 `.molis-work-plugin-development.json` 标记。各声明语言（如 `zh`、`en`、`ja`）分别跑一次预览可以用同一个目录。普通非空目录会被拒绝，`message` 写「Plugin 开发不能使用非空的普通目录或用户项目目录」。错误码是 `host.plugin_development_directory_occupied`，目录里原有的东西不动；换一个新目录再跑。
+`--state` 指定的开发状态目录必须是新的、空的，或之前 `dev` 用过且带 `.molis-work-plugin-development.json` 标记。各声明语言（如 `zh`、`en`、`ja`）分别跑一次预览可以用同一个目录。普通非空目录会被拒绝，`message` 写「Plugin 开发不能使用非空的普通目录或用户项目目录」。错误码是 `host.plugin_development_directory_occupied`，目录里原有的东西不动；换一个新目录再跑。
 
-**先 `validate`，再 `dev`。** `dev` 只读这次用的语言和默认语言两个文件：单个文件坏了（不是合法 JSON、有那五个字符、`owner` 或 `locale` 不符），或者这两种语言之间参数不一样、默认语言缺这次语言有的键，都拒绝运行，报 `plugin.package_invalid`，`message` 和 `validate` 的写法一样。别的语言（没用到的那几种）它不读，所以全部语言的检查仍要靠 `validate`；这次的语言少几个键不挡运行，那几处显示默认语言的字。
+**`dev` 查这次用的语言，`pack` 查全部。** `dev` 只读这次用的语言和默认语言两个文件：单个文件坏了（不是合法 JSON、有那五个字符、`owner` 或 `locale` 不符），或者这两种语言之间参数不一样、默认语言缺这次语言有的键，都拒绝运行，报 `plugin.package_invalid`，`message` 和 `pack` 的写法一样。别的语言（没用到的那几种）它不读，所以全部语言的检查要靠 `pack`；这次的语言少几个键不挡运行，那几处显示默认语言的字。
 
-- `validate` 读 Manifest 旁边声明的语言文件。默认语言缺键（别的语言有、它没有）、参数和默认语言不一样、文字里有那五个字符、文件缺失、`owner` 或 `locale` 和声明不符：都失败，退出码 1，`message` 写哪个文件、哪个键、怎么改。参数不一样时，问题记在非默认语言的文件上，但写错的可能是任何一边：`message` 写出两个文件各用什么参数、哪个是默认语言，改写错的那一边；代码里 `t` 传的参数名以默认语言为准。只是别的语言少几个键不算失败，写进输出的 `locale_notes`（每条有 `file`、`code`、`locale`、`key`、`reason`、`fix`），那种语言暂时显示默认语言的字。
+- `pack` 读 Manifest 旁边声明的语言文件。默认语言缺键（别的语言有、它没有）、参数和默认语言不一样、文字里有那五个字符、文件缺失、`owner` 或 `locale` 和声明不符：都失败，退出码 1、不写输出，`message` 写哪个文件、哪个键、怎么改。参数不一样时，问题记在非默认语言的文件上，但写错的可能是任何一边：`message` 写出两个文件各用什么参数、哪个是默认语言，改写错的那一边；代码里 `t` 传的参数名以默认语言为准。只是别的语言少几个键不算失败，写进输出的 `locale_notes`（每条有 `file`、`code`、`locale`、`key`、`reason`、`fix`），那种语言暂时显示默认语言的字。
 - `dev` 加 `--locale <语言>` 用那种语言画页面，不写用 `default`。语言不在 `available` 里报 `actions.input_invalid` 并列出可选的；插件没写 `ui.locales` 却传了 `--locale`，同样报错，提示先写 `ui.locales`。在各声明语言（`locales/<语言>.json`，如 `zh`、`en`、`ja`）下分别跑一次，看输出 JSON 里 `rendered_ui` 的 HTML。
 
 ## 后台工作、报错边界与稍后显示的文字
@@ -221,7 +220,7 @@ plugin_state="$(mktemp -d)"
 开发预览只有在渲染时提供语言。正式运行的请求、动作和后台入口由宿主给上下文：页面随当前调用，后台工作开始时读同一 Home 最近用的语言。请求结束后的 promise 或定时器不能继续用原页面的语言。
 
 - **存盘与异步通知用 `OwnedTextRef`**：消息存下来以后才显示时，用 `OwnedTextRef` / `TextRef` 保存键和参数（例如 `{ owner, key: "greeting.sync.done", args: { count } }`），不存译好的句子。在拥有它的作用域用 `t` 或 `say` 显示，换语言后仍用同一条记录。用户原文按原文保留。
-- **业务报错抛结构化 `ActionError`，平台出口统一转译**：动作处理器抛 `ActionError(code, kind, details)`（使用 `defineErrorCodes`），不在各业务处把报错强转成固定单语种句子或把原始 `PrologueErrorCode`、AJV 字段路径、本机路径透传给前端。Host 在 HTTP / SSE / WS 出口及 Prologue 边界按当前请求语言统一映射到 `common.error.*` 的温和三语文案，原始技术详情只进服务端日志并向用户提供可复制的「诊断编号（`call_id`）」。拒绝要给人看的话（`text_key`）只能写自己前缀下的键或共用拒绝句（每类失败一句 `common.error.<kind>` 与 `common.scene-mismatch.<code>`，由 contracts 的 `pluginMayNameTextKey(key, textPrefix)` 判断）。宿主从当前插件取得前缀。动作或场景误用宿主的 `workbench.*`、别家键或其他 `common.error.*` 时，运行时去掉键和参数，保留原错误供出口处理。
+- **业务报错抛结构化 `ActionError`，平台出口统一转译**：动作处理器抛 `ActionError(code, kind, details)`（使用 `defineErrorCodes`），不在各业务处把报错强转成固定单语种句子或把原始 `PrologueErrorCode`、AJV 字段路径、本机路径透传给前端。动作输入不合合同时，平台自己按当前语言说清是哪一项、为什么（`common.input-mismatch.<rule>`，字段名与上下限作参数），插件不必另写。Host 在 HTTP / SSE / WS 出口及 Prologue 边界按当前请求语言统一映射到 `common.error.*` 的温和三语文案，原始技术详情只进服务端日志并向用户提供可复制的「诊断编号（`call_id`）」。拒绝要给人看的话（`text_key`）只能写自己前缀下的键或共用拒绝句（每类失败一句 `common.error.<kind>`、`common.scene-mismatch.<code>` 与输入不合合同的 `common.input-mismatch.<rule>`，由 contracts 的 `pluginMayNameTextKey(key, textPrefix)` 判断）。宿主从当前插件取得前缀。动作或场景误用宿主的 `workbench.*`、别家键或其他 `common.error.*` 时，运行时去掉键和参数，保留原错误供出口处理。
 - **插件自己的报错文案用自己前缀下的键**：给人看的拒绝（时间已过、对象已不存在、先确认再恢复等）在抛错时带上 `text`：`errors.task_invalid(message, details, { key: "<你的前缀>.error.<原因>", args })`，键写进本插件每种语言的 `locales/<语言>.json`。宿主在两个出口用同一处读取（local-host `pluginRefusalWords`）：插件路由出口（普通应答与流式拒绝行）读**这次分发的插件**正在运行的那份的词包，动作出口（页面、助理经宿主调本插件动作失败，以及 MCP 经本机网关调本插件动作失败，按这个 Home 最近用的语言）读运行时在本插件动作的门口记下的那份激活的词包；谁拒绝的从调用本身与登记来、不从报错内容读。键是共用拒绝句就读共用句；键不在自己前缀下、当前语言缺词，就照常回落到按 `kind` 的 `common.error.*` 通用句，不显示别的语言。参数只放字符串和数字，走同一条格式化路径。内部接线类错误不必带键。
 
 测试用 `installTextForTest({ packs, locale })` 装上用 `parseLocalePack` 读出的词包，并在结束时撤回；`locale: null` 模拟无语言上下文。两处都要告诉它这是谁的词：`const owner = pluginTextOwner(manifest)`（`manifest` 是插件自己的 Manifest，键按它 `ui.locales.text_prefix` 的前缀查），读文件写 `parseLocalePack(text, { owner, file })`，装词写 `installTextForTest({ packs, locale, owners: [owner] })`。`parseLocalePack` 没传 `owner` 会直接报错并说明要传什么；`installTextForTest` 漏了 `owners`，键不以主人名开头的那份词包会被直接拒绝，并说明要传 `owners: [pluginTextOwner(manifest)]`。
@@ -250,7 +249,7 @@ plugin_state="$(mktemp -d)"
 
 集成插件的连接服务标题、简介、提示、能力标签、链接标题，以及凭据和 OAuth 设置的标签与占位文字，也可以用同一份 `TextRef`。默认语言必须有本插件的每个声明键，这些字段不带参数，也不取复数词条。授权端点、域名、范围、枚举值和设置字段名照原合同写；语言切换不改变授权。所有官方与外部插件统一在 `manifest.json` 的 `ui.locales` 声明语言文件，打包随包分发（零运行期签名与沙箱双轨）。
 
-**权限、读取分组、动作与提供方的本地化字段**：除上述字段外，现行公共合同已对权限说明（`permissions[].reason_text`，≤200 字）、读取分组（`read_groups[].title_text` ≤80 字 / `description_text` ≤200 字）与能力目录动作展示（`actions[].action.title_text` ≤80 字 / `description_text` ≤400 字）统一支持可选 `TextRef`，并经 Manifest 与 `packages/plugin-sdk` 对内置、创作台与第三方插件同等开放；所有键均为无参单行短句、默认语言不得缺词，且原文与多语言译文都须遵循本节的白话、无黑话写作规范。动作提供方（`ActionProvider`）通过 `title_text`（`OwnedTextRef`）与可选 `title_args`（按参数名绑定各自归属主人的 `OwnedTextRef`，例如系统侧每插件提供方以 `{ plugin }` 绑定插件自身的 `name_text`）在展示时按读者语言解析，插件提供方由 Plugin Runtime 自动绑定 Manifest 的 `name_text`；模型指令 `defineInstructionPrompt` 的 `used_by` 直接使用 `PromptPlaceText[]`（词条 `{ key, args?, fallback? }` 或原文 `{ literal }`）。
+**权限、读取分组、动作与提供方的本地化字段**：除上述字段外，现行公共合同已对权限说明（`permissions[].reason_text`）、读取分组（`read_groups[].title_text` / `description_text`）与能力目录动作展示（`actions[].action.title_text` / `description_text`）统一支持可选 `TextRef`，并经 Manifest 与 `packages/plugin-sdk` 对内置、创作台与第三方插件同等开放；所有键均为无参单行短句、默认语言不得缺词，且原文与多语言译文都须遵循本节的白话、无黑话写作规范。动作提供方（`ActionProvider`）通过 `title_text`（`OwnedTextRef`）与可选 `title_args`（按参数名绑定各自归属主人的 `OwnedTextRef`，例如系统侧每插件提供方以 `{ plugin }` 绑定插件自身的 `name_text`）在展示时按读者语言解析，插件提供方由 Plugin Runtime 自动绑定 Manifest 的 `name_text`；模型指令 `defineInstructionPrompt` 的 `used_by` 直接使用 `PromptPlaceText[]`（词条 `{ key, args?, fallback? }` 或原文 `{ literal }`）。
 
 ## 给模型的内容
 

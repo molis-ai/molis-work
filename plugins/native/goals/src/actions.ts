@@ -1,9 +1,10 @@
+import { searchEntriesPage, pageCaller, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { affectsGoalSlices } from "./contract/goal-action-definition.js";
 import { goalsStatesAction, createGoalsStatesHandler } from "./state-batch-action.js";
 import { goalEntryActions, goalPluginActions, type GoalCreateActionInput, type GoalReadActionInput } from "./contract/goal-actions.js";
 export type { GoalCreateActionInput } from "./contract/goal-actions.js";
 export type { GoalReadActionInput } from "./contract/goal-actions.js";
-import { ActionError, bindActionHandler, defineArtifactLinkSubjectsAction, defineSearchEntriesAction, defineSubjectContextAction, searchEntriesPage, searchText, subjectContext, type ArtifactLinkSubjectsInput, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, defineArtifactLinkSubjectsAction, defineSearchEntriesAction, defineSubjectContextAction, searchText, type ArtifactLinkSubjectsInput, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ActionDefinition, ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type GoalsQueryApi, type GoalEventAcknowledgementsApi, type GoalEventDirectoryQuery, type GoalEventMutationResult, type RecordGoalNoteInput, type GoalEventHistoryPage, type GoalEventHistoryQuery, type GoalEventListPage, type GoalEventListQuery, type GoalEventTimelinePage, type GoalWorkEventRecord } from "./contract/goals.js";
 import { goalAction as action, goalActor, personAsked } from "./action-contract.js";
@@ -149,14 +150,14 @@ export function createGoalsActionHandlers({ events, acknowledgements, projectId,
       boundGoalObjects(request, kinds, (after, limit) => deliverables.read(() => collection.inputs.list({ goal_id: request.goal_id, after, limit })), signal) }),
     ...createGoalsInputActionHandlers(projectId, collection.inputs, goalId => Boolean(readGoal(goalId) && events.readDirectoryItem(projectId, goalId)),
       { read: deliverables.read, write: deliverables.write, ...materials }),
-    { ...goalsActions.subject, handle: (_caller, input) => {
-      const id = (input as { subject_id: string }).subject_id;
+    bindActionHandler(goalsActions.subject, (input, caller) => {
+      const id = input.subject_id;
       const goal = readGoal(id);
       if (!goal || !events.readDirectoryItem(projectId, id)) throw new ActionError("actions.subject_unavailable", "当前目标已不存在或已归档");
       const state = events.readState(projectId, id);
-      return subjectContext({ subject: { kind: "goal", id }, revision: `${goal.updated_at}:${state.goal_event_cursor}`, title: goal.title,
-        content: goalSubjectText(goal, state), open: { surface: "goals", id } });
-    } },
+      return subjectContextPage({ subject: { kind: "goal", id }, revision: `${goal.updated_at}:${state.goal_event_cursor}`, title: goal.title,
+        content: goalSubjectText(goal, state), open: { surface: "goals", id } }, input, caller);
+    }),
     // An id that is no current Goal (gone, archived, never one) is left out; the 成果库 shows it by id. One such id never fails the rest.
     { ...goalsActions.linkSubjects, handle: (_caller, input) => ({ objects: (input as ArtifactLinkSubjectsInput).ids.flatMap(id => {
       const goal = currentGoal(id);
@@ -165,29 +166,23 @@ export function createGoalsActionHandlers({ events, acknowledgements, projectId,
     { ...goalsActions.fragmentOffers, handle: (_caller, input) => ({ offers: prepareGoalsFragmentOffers(input as FragmentOffersInput, { cursor: goalId => {
       try { return readGoal(goalId) && events.readDirectoryItem(projectId, goalId) ? events.readState(projectId, goalId).goal_event_cursor : null; } catch { return null; }
     } }) }) },
-    bindActionHandler(goalsActions.resumeSummary, () => {
-      const directory = [];
-      let cursor: string | undefined;
-      do {
-        const page = events.listGoals({ project_id: projectId, limit: 100, after_cursor: cursor });
-        directory.push(...page.goals);
-        cursor = page.next_cursor ?? undefined;
-      } while (cursor);
-      return goalsResumeSummary(directory, goalId => {
+    bindActionHandler(goalsActions.resumeSummary, (input, caller) => goalsResumeSummary(
+      events.directoryItems(projectId),
+      goalId => {
         try {
           const state = events.readState(projectId, goalId);
           return state.progress_summary && !state.progress_summary.stale ? state.progress_summary.summary : state.intent.why;
         } catch { return null; }
-      });
-    }),
+      }, input, pageCaller(caller),
+    )),
     // Synchronous on purpose: the handler runs inside the plugin's database window, which refuses a body that returns a promise.
-    bindActionHandler(goalsActions.searchEntries, input => {
+    bindActionHandler(goalsActions.searchEntries, (input, caller) => {
       // The collection revision covers every identity and revision. Only the requested page needs its work summaries.
       const headers = readSearchHeaders(projectId).map((goal): SearchEntry => ({
         subject: { kind: "goal", id: goal.goal_id }, revision: goal.updated_at + ":" + goal.goal_event_cursor, title: goal.title,
         updated_at: goal.updated_at, summary: "", content: "context", open: { surface: "goals", id: goal.goal_id },
       }));
-      const page = searchEntriesPage(headers, input);
+      const page = searchEntriesPage(headers, input, pageCaller(caller));
       return { ...page, entries: page.entries.map(entry => {
         const state = events.readState(projectId, entry.subject.id);
         return { ...entry, summary: searchText(state.progress_summary?.summary ?? nextHint(state), 400) };

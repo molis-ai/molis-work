@@ -133,3 +133,46 @@ test("tree submit does not need a Run and approved goals can be recorded immedia
   }
 }));
 
+
+test("BP goals proposal decision reason optional: a whole confirmation and an item decision without a reason both apply; a relation item without its own reason is accepted", () => {
+  const data = fixture();
+  try {
+    const submit = (key: string, goalId: string) => data.app.goalTreeSubmission.submitGoalTreeProposal({
+      project_id: "board", actor_id: "runtime:test:session", submitted_session_id: "session", summary: `无理由决定 ${key}`,
+      items: [
+        { item_id: `${key}-goal`, kind: "goal", operation: "create", payload: { title: key, outcome: "结果", goal_id: goalId },
+          source_refs: ["runtime"], reason: "新目标", confidence: 0.9 },
+      ],
+      idempotency_key: `submit-${key}`,
+    }).proposal;
+    const whole = submit("whole", "bp-whole");
+    const confirmed = data.app.goalTreeDecision.decideGoalTreeProposal({
+      project_id: "board", proposal_id: whole.proposal_id,
+      authority: { ...hostEventDecisionAuthority("web", "board", "web-user", "bp-whole"), whole_confirmation_prompted: true },
+      confirm_all_pending: true, idempotency_key: "bp-whole-decide",
+    });
+    assert.equal(confirmed.applied_item_ids.length, 1);
+    const item = submit("item", "bp-item");
+    const rejected = data.app.goalTreeDecision.decideGoalTreeProposal({
+      project_id: "board", proposal_id: item.proposal_id,
+      authority: hostEventDecisionAuthority("web", "board", "web-user", "bp-item"),
+      decisions: [{ item_id: "item-goal", decision: "reject" }], idempotency_key: "bp-item-decide",
+    });
+    assert.equal(rejected.applied_item_ids.length, 0);
+    // BP goals relation reason optional: the relation payload needs no reason of its own.
+    const related = data.app.goalTreeSubmission.submitGoalTreeProposal({
+      project_id: "board", actor_id: "runtime:test:session", submitted_session_id: "session", summary: "无理由关系",
+      items: [
+        { item_id: "rel-child", kind: "goal", operation: "create", payload: { title: "子", outcome: "子结果", goal_id: "bp-rel-child" },
+          source_refs: ["runtime"], reason: "新子目标", confidence: 0.9 },
+        { item_id: "rel-no-reason", kind: "relation", operation: "create", payload: { from_goal_id: "bp-rel-child", to_goal_id: "bp-whole", type: "part_of" },
+          source_refs: ["runtime"], reason: "父子", confidence: 0.9 },
+      ],
+      idempotency_key: "submit-rel",
+    });
+    assert.equal(related.proposal.items.find((row) => row.item_id === "rel-no-reason")?.payload.reason, "");
+  } finally {
+    data.store.close();
+    rmSync(data.directory, { recursive: true, force: true });
+  }
+});

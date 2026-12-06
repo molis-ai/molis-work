@@ -67,10 +67,9 @@ test("W4-2-13 Proposal UI preserves other drafts during forced refresh, retries 
   await command("Input.insertText", { text: "这份还没决定，先写下需要补充的依据。" }, sessionId);
   assert.equal(await evaluate("document.querySelectorAll('[data-feed-entry-id^=\"decision:\"]').length"), 0);
   assert.equal(await evaluate("document.querySelectorAll('[data-feed-detail^=\"decision:\"]').length"), 0);
-  await click(adoptForm + ' button[value="confirm"]');
-  await waitFor("document.activeElement === " + dom(adoptForm + ' textarea[name="reason"]'));
-  assert.equal(await evaluate(dom(adoptForm + ' textarea[name="reason"]') + ".getAttribute('aria-invalid')"), "true");
-  assert.deepEqual(boardSnapshot(store, DEMO_PROJECT_ID).goals, before.goals);
+  // BP goals proposal decision reason optional: the reason box is not required and nothing marks it invalid.
+  assert.equal(await evaluate(dom(adoptForm + ' textarea[name="reason"]') + ".required"), false);
+  await click(adoptForm + ' textarea[name="reason"]');
   await command("Input.insertText", { text: "确认这两个变化，断网后也保留这段意见。" }, sessionId);
   await command("Network.setBlockedURLs", { urls: [origin + prefix + "/api/project-approvals/decide"] }, sessionId);
   await click(adoptForm + ' button[value="confirm"]');

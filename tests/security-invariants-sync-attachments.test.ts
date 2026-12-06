@@ -44,15 +44,14 @@ for(const version of [1,2,3,4])test(`S-126 PCSYNC-12 the current sync store refu
   const schema=version<=SYNC_STORE_BASELINE.version?`${current}; DROP TABLE sync_blob_parts;`:current,old=openBaselineHomeSqlite(home,'sync',{version,schema});
   old.prepare('INSERT INTO sync_policy VALUES(1,?)').run('{"preserved":true}');old.close();
   const path=join(home,'sync','sync.db'),before=readFileSync(path);
-  const code=version<SYNC_STORE_BASELINE.version?'storage.upgrade_pending':
-    version===SYNC_STORE_BASELINE.version?'storage.schema_structure_mismatch':'storage.store_too_new';
+  const code=version===SYNC_STORE_BASELINE.version?'storage.schema_structure_mismatch':'storage.schema_version_mismatch';
   assert.throws(()=>openBaselineHomeSqlite(home,'sync',SYNC_STORE_BASELINE),{code});assert.deepEqual(readFileSync(path),before);
 });
 
 test('S-126 PCSYNC-06/12 revocation during a file download prevents late cache and owner writes',async t=>{
   const home=mkdtempSync(join(tmpdir(),'molis-blob-revoke-'));t.after(()=>rmSync(home,{recursive:true,force:true}));const space=personalStorageSpace('https://auth.example.test','work','alice');ensureStorageSpace(home,space);
   const bytes=Buffer.from('private content'),digest=createHash('sha256').update(bytes).digest('hex'),reference={digest,size:bytes.length};let active=true,commits=0;
-  const selection={plugin_id:'30ac5619-cf4d-4d32-84fd-5da9c840d5bb',publisher_id:'example',publisher_signature:'synthetic',collection_id:'files',schema_version:1};
+  const selection={plugin_id:'30ac5619-cf4d-4d32-84fd-5da9c840d5bb',collection_id:'files',schema_version:1};
   const replica={cursor:()=>0,next:()=>null,receive:()=>{commits++;},acknowledge(){throw new Error('no upload expected');},counts:()=>({pending:0,conflicts:0}),conflicts:()=>[],resolve(){}};
   const client=new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',authority:{signal:new AbortController().signal,assertCurrent(){if(!active)throw new Error('REVOKED');},async accessToken(){return 'synthetic';}},registrations:[{selection,title:'Files',content:{encode:value=>({value,blobs:[]}),async decode(_key,value,read){await read(reference);return value;}},async refresh(){},async prepare(){},withReplica:run=>run(replica)}],fetch:async input=>{
     const path=new URL(String(input)).pathname;
@@ -77,7 +76,7 @@ test('PCSYNC-OPT-08 a 50 MB ordinary attachment resumes from private files witho
     return {part,checksum:createHash('sha256').update(bytes).digest('hex')};
   });
   const reference={size,digest:hash.digest('hex')};
-  const selection={plugin_id:'30ac5619-cf4d-4d32-84fd-5da9c840d5bb',publisher_id:'example',publisher_signature:'synthetic',collection_id:'files',schema_version:1};
+  const selection={plugin_id:'30ac5619-cf4d-4d32-84fd-5da9c840d5bb',collection_id:'files',schema_version:1};
   const namespace=syncNamespace(selection),scope={spaceId:space.spaceId,revision:1,selections:[selection]};
   const stage=join(home,'sync','staging','v1',createHash('sha256').update(namespace).digest('hex'),reference.digest);
   let downloaded=0,applied=false,ready=false,active=0,peak=0;
@@ -121,7 +120,7 @@ test('S-126 PCSYNC-01/11 owner rejects foreign space, project or identity before
 });
 test('S-126 PCSYNC-11 common coordinator rejects an undeclared body reference before network or owner commit',async t=>{
   const home=mkdtempSync(join(tmpdir(),'molis-blob-scope-'));t.after(()=>rmSync(home,{recursive:true,force:true}));const space=personalStorageSpace('https://auth.example.test','work','alice');ensureStorageSpace(home,space);
-  const selection={plugin_id:'30ac5619-cf4d-4d32-84fd-5da9c840d5bb',publisher_id:'example',publisher_signature:'synthetic',collection_id:'files',schema_version:1},namespace=syncNamespace(selection),codec=createArtifactSyncContent('space-alice');
+  const selection={plugin_id:'30ac5619-cf4d-4d32-84fd-5da9c840d5bb',collection_id:'files',schema_version:1},namespace=syncNamespace(selection),codec=createArtifactSyncContent('space-alice');
   const encoded=codec.encode(key,value({original_file:{filename:'x',mime:'x',data_base64:Buffer.from('saved').toString('base64')}}));let commits=0,blobRequests=0;
   const replica={cursor:()=>0,next:()=>null,receive:()=>{commits++;},acknowledge(){throw new Error('no upload expected');},counts:()=>({pending:0,conflicts:0}),conflicts:()=>[],resolve(){}};
   const client=new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',authority:{signal:new AbortController().signal,assertCurrent(){},async accessToken(){return 'synthetic';}},registrations:[{selection,title:'Files',content:codec,async refresh(){},async prepare(){},withReplica:run=>run(replica)}],fetch:async input=>{
@@ -142,7 +141,7 @@ test('PCSYNC-OPT-08 staging keeps sync.db under 1 MB across 24 MiB downloads and
   const hasher=createHash('sha256');
   const parts=Array.from({length:Math.ceil(size/chunk)},(_,part)=>{const b=partBytes(part);hasher.update(b);return {part,checksum:createHash('sha256').update(b).digest('hex')};});
   const reference={size,digest:hasher.digest('hex')};
-  const selection={plugin_id:'88786006-24e0-4fd7-97a2-3423cf0db339',publisher_id:'example',publisher_signature:'synthetic',collection_id:'large',schema_version:1};
+  const selection={plugin_id:'88786006-24e0-4fd7-97a2-3423cf0db339',collection_id:'large',schema_version:1};
   const scope={spaceId:space.spaceId,revision:1,selections:[selection]};
   let applied=false,seenProgress=false;
   const client=new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',
@@ -173,7 +172,7 @@ test('T3 ignore and cursor dispositions advance the stream before attachment wor
   t.after(() => rmSync(home, {recursive:true, force:true}));
   const space = personalStorageSpace('https://auth.example.test', 'work', 'alice');
   ensureStorageSpace(home, space);
-  const selection = {plugin_id:'30ac5619-cf4d-4d32-84fd-5da9c840d5bb',publisher_id:'example',publisher_signature:'synthetic',collection_id:'files',schema_version:1};
+  const selection = {plugin_id:'30ac5619-cf4d-4d32-84fd-5da9c840d5bb',collection_id:'files',schema_version:1};
   const reference = {digest:createHash('sha256').update('x').digest('hex'),size:1};
   const events = ['ignore', 'cursor'].map((key, i) => ({key, operationId:key, base:0, revision:i+1, value:{}, attachments:[reference]}));
   let decodes = 0, prepares = 0, refreshes = 0, downloads = 0, cursor = 0;
@@ -223,7 +222,7 @@ test('T3 an attachment write receipt skips only its own echo on a replica withou
   t.after(() => rmSync(home, {recursive:true, force:true}));
   const space = personalStorageSpace('https://auth.example.test', 'work', 'alice');
   ensureStorageSpace(home, space);
-  const selection = {plugin_id:'30ac5619-cf4d-4d32-84fd-5da9c840d5bb',publisher_id:'example',publisher_signature:'synthetic',collection_id:'files',schema_version:1};
+  const selection = {plugin_id:'30ac5619-cf4d-4d32-84fd-5da9c840d5bb',collection_id:'files',schema_version:1};
   const policy = {spaceId:space.spaceId,revision:1,selections:[selection]};
   const bytes = Buffer.from('owner file');
   const ref = {digest:createHash('sha256').update(bytes).digest('hex'), size:bytes.length};

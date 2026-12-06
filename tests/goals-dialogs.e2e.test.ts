@@ -140,9 +140,8 @@ test("Goal dialogs create once after retry, cancel without writes, and trash/res
   assert.deepEqual(goal(), saved);
   await openTrashMenu();
   const trashSubmit = "[data-goal-trash-submit]", reason = '[data-goal-trash-form] [name="reason"]';
-  await click(trashSubmit);
-  assert.equal(await evaluate(dom(reason) + ".validity.valueMissing"), true);
-  assert.deepEqual(goal(), saved);
+  // BP goals trash reason optional: the reason box does not hold the submit back.
+  assert.equal(await evaluate(dom(reason) + ".required"), false);
   await evaluate(dom(reason) + ".value='Package migration browser test'");
   await command("Network.setBlockedURLs", { urls: [origin + prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/" + goalId + "/trash"] }, sessionId);
   await click(trashSubmit);

@@ -38,7 +38,7 @@ import type { CallMessage, FromWorker, ToExtensionHost } from "./protocol.js";
 export const EXTENSION_HOST_SILENCE_MS = 30_000;
 
 /** The members of a definition the Host calls as the plugin's activation rather than as one call. */
-const ACTIVATION_MEMBERS = ["start", "stop", "health", "validateUpgrade", "partitionSync"] as const;
+const ACTIVATION_MEMBERS = ["start", "stop", "health", "partitionSync"] as const;
 
 const kinds = new Set<string>(ACTION_ERROR_KIND_NAMES);
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);

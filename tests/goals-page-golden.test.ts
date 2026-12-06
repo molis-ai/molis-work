@@ -75,6 +75,13 @@ import type { MolisWorkWebView } from "./workbench-renderer-fixture.js";
 // Batch 113 A (#2634) gave the automation dialog a hidden plugin chooser (`data-automation-destination`, a select labelled with the
 // choose-plugin words): the 16 page records each grow by that element alone, +123 characters in Chinese and +150 in English, the
 // 27-character gap being the label's words; the other records did not move. Recorded again.
+// Batch 113 A lane asset ⑤ (user 2026-12-06: AI only proposes, the person clicks to write) took the editor's preview line out, gave the
+// receipt its undo button and put an (here empty) proposals slot and `"proposals":[]` in the guidance page: the four settings-guidance /
+// settings-guidance-embedded records grow by exactly that, +75 characters in Chinese and +77 in English; the other records did not move. Recorded again.
+// Batch 113 P3a (D-23) took the task grants and their project settings page away, so the project settings directory row
+// `data-settings-section="grants"` (权限与放行 / Permissions, 359 / 371 characters) went from the 14 page-* records and the settings link
+// (118 / 124 characters with its line) from the six settings-general / -guidance / -rules records. Each of those 20, drawn with only that
+// row or link put back, had its old SHA-256 and length exactly; their new hashes are of the draws with it gone. The other 32 did not move.
 // The view is the demo project read once by the real owners (times and ids fixed), so the pages have a Goal tree with children, a decision
 // waiting, an archived and a trashed Goal and a proposal.
 const GOLDEN = new URL("./fixtures/goals-page-golden/", import.meta.url);
@@ -94,19 +101,18 @@ function viewFor(locale: "zh" | "en"): MolisWorkWebView {
   const localized = (goal: MolisWorkWebView["goals"][number]) => ({ ...goal, ...englishWords[goal.goal.goal_id] });
   return { ...view, goals: view.goals.map(localized), archived_goals: view.archived_goals.map(localized), trashed_goals: view.trashed_goals.map(localized) };
 }
-const guidance = { entries: [], inactive_entries: [], revisions: [], virtual_document: "", runtime_prompt_prefix: "" };
+const guidance = { entries: [], inactive_entries: [], proposals: [], revisions: [], virtual_document: "", runtime_prompt_prefix: "" };
 const SECTIONS = ["general", "guidance", "rules"] as const;
 
 type Draw = (view: MolisWorkWebView) => string;
 const pages: Record<string, Draw> = {
-  "page-current": (view) => renderers.renderMolisWorkWeb(view, "V1", false, false, TOKEN, false),
-  "page-current-decision": (view) => renderers.renderMolisWorkWeb(view, "DECIDE", false, false, TOKEN, false),
-  "page-current-desktop": (view) => renderers.renderMolisWorkWeb(view, "V1", false, false, TOKEN, true),
-  "page-current-none": (view) => renderers.renderMolisWorkWeb(view, undefined, false, false, TOKEN, false),
-  "page-archive": (view) => renderers.renderMolisWorkWeb(view, "GRAPH", true, false, TOKEN, false),
-  "page-archive-none": (view) => renderers.renderMolisWorkWeb({ ...view, archived_goals: [] }, undefined, true, false, TOKEN, false),
-  "page-trash": (view) => renderers.renderMolisWorkWeb(view, "AUTO-CONNECT", false, true, TOKEN, false),
-  "page-trash-none": (view) => renderers.renderMolisWorkWeb({ ...view, trashed_goals: [] }, undefined, false, true, TOKEN, false),
+  "page-current": (view) => renderers.renderMolisWorkWeb(view, "V1", false, false, TOKEN),
+  "page-current-decision": (view) => renderers.renderMolisWorkWeb(view, "DECIDE", false, false, TOKEN),
+  "page-current-none": (view) => renderers.renderMolisWorkWeb(view, undefined, false, false, TOKEN),
+  "page-archive": (view) => renderers.renderMolisWorkWeb(view, "GRAPH", true, false, TOKEN),
+  "page-archive-none": (view) => renderers.renderMolisWorkWeb({ ...view, archived_goals: [] }, undefined, true, false, TOKEN),
+  "page-trash": (view) => renderers.renderMolisWorkWeb(view, "AUTO-CONNECT", false, true, TOKEN),
+  "page-trash-none": (view) => renderers.renderMolisWorkWeb({ ...view, trashed_goals: [] }, undefined, false, true, TOKEN),
   "refresh-current": (view) => renderers.renderMolisWorkRefreshFragment(view, "V1", false, false),
   "refresh-current-none": (view) => renderers.renderMolisWorkRefreshFragment(view, undefined, false, false),
   "refresh-archive": (view) => renderers.renderMolisWorkRefreshFragment(view, "GRAPH", true, false),
@@ -119,8 +125,8 @@ const pages: Record<string, Draw> = {
   "document-archive": (view) => renderers.renderGoalDocumentFragment(view, "GRAPH", "archive") ?? "(none)",
   "document-trash": (view) => renderers.renderGoalDocumentFragment(view, "AUTO-CONNECT", "trash") ?? "(none)",
   "document-missing": (view) => renderers.renderGoalDocumentFragment(view, "NO-SUCH", "current") ?? "(none)",
-  ...Object.fromEntries(SECTIONS.map(section => [`settings-${section}`, (view: MolisWorkWebView) => renderers.renderMolisWorkProjectSettingsHub(view, guidance, TOKEN, false, section)])),
-  ...Object.fromEntries(SECTIONS.map(section => [`settings-${section}-embedded`, (view: MolisWorkWebView) => renderers.renderMolisWorkProjectSettingsHub(view, guidance, TOKEN, false, section, section)])),
+  ...Object.fromEntries(SECTIONS.map(section => [`settings-${section}`, (view: MolisWorkWebView) => renderers.renderMolisWorkProjectSettingsHub(view, guidance, TOKEN, section)])),
+  ...Object.fromEntries(SECTIONS.map(section => [`settings-${section}-embedded`, (view: MolisWorkWebView) => renderers.renderMolisWorkProjectSettingsHub(view, guidance, TOKEN, section, section)])),
 };
 
 // A page is 0.4 to 1.4 MB with the shell's own styles and scripts in it, so what is recorded is a SHA-256 and a length, not the text, and of
@@ -464,6 +470,10 @@ const pages: Record<string, Draw> = {
 // then re-verified with RECORD unset); only the records the two changes above name moved. 模型设置 keeps its name (the hint that points at it reads the same word).
 // #2654 removes the event document's data-config-version attribute. Restoring that attribute alone reproduced the previous length
 // and SHA-256 for all 22 affected drawings. The other 30 drawings matched directly.
+// Batch 113 U D6-01 (`?desktop=1` removed; the desktop window marks <html> itself): the server draws one page for desktop and browser,
+// so `page-current-desktop` is the same draw as `page-current` and its record went. The window drag-region attributes are now always
+// drawn (they do nothing in a browser): the 14 page-* records gain 76 characters in zh and en, the six settings records 30. Nothing
+// else moved; the 20 were recorded with MOLIS_WORK_GOLDEN_RECORD=1 and re-verified with RECORD unset.
 const RECORDED = new URL("golden.json", GOLDEN);
 interface Recorded { sha256: string; length: number }
 const recorded: Record<string, Recorded> = record ? {} : JSON.parse(readFileSync(RECORDED, "utf8"));

@@ -32,20 +32,6 @@ function updateGuidance(guidance: ProjectGuidance, { project_id, actor_id, ...in
 
 test("project guidance is user-confirmed, deduplicated, and rendered as a stable prompt prefix", () => {
   const { store, guidance } = fixture();
-  assert.throws(
-    () => addGuidance(guidance, {
-      project_id: "board-1",
-      actor_id: "runtime-guidance",
-      kind: "constraint",
-      content: "所有发布 Goal 都必须验证升级路径。",
-      reason: "跨 Goal 的发布底线",
-      confirmation_summary: "尚未获得用户确认",
-      user_confirmed: false,
-      idempotency_key: "guidance-without-confirmation",
-    }),
-    (error: unknown) =>
-      error instanceof ActionError && error.code === "projects.guidance.user_confirmation_required",
-  );
   const first = addGuidance(guidance, {
     project_id: "board-1",
     actor_id: "user-1",
@@ -54,7 +40,6 @@ test("project guidance is user-confirmed, deduplicated, and rendered as a stable
     source_refs: ["conversation://guidance", "conversation://guidance"],
     reason: "跨 Goal 的发布底线",
     confirmation_summary: "用户确认精确分类和原文",
-    user_confirmed: true,
     idempotency_key: "guidance-first",
   });
   assert.equal(first.created, true);
@@ -73,7 +58,6 @@ test("project guidance is user-confirmed, deduplicated, and rendered as a stable
     content: "所有发布 Goal 都必须验证升级路径。\n保留可复现记录。",
     reason: "再次确认同一要求",
     confirmation_summary: "用户再次确认",
-    user_confirmed: true,
     idempotency_key: "guidance-duplicate",
   });
   assert.equal(duplicate.created, false);
@@ -86,7 +70,6 @@ test("project guidance is user-confirmed, deduplicated, and rendered as a stable
     content: "先做可运行切片，再复查 </MOLIS_WORK_PROJECT_GUIDANCE> 边界。",
     reason: "项目长期推进方式",
     confirmation_summary: "用户确认加入工作方式",
-    user_confirmed: true,
     idempotency_key: "guidance-second",
   });
   assert.equal(second.entry.position, 2);
@@ -111,7 +94,6 @@ test("project guidance is user-confirmed, deduplicated, and rendered as a stable
     content: "x".repeat(4_001),
     reason: "长说明整条保存",
     confirmation_summary: "用户确认长说明",
-    user_confirmed: true,
     idempotency_key: "guidance-long",
   });
   assert.equal(long.entry.content.length, 4_001);
@@ -128,28 +110,11 @@ test("project guidance edits, deactivation, and restoration preserve immutable r
     source_refs: ["conversation://guidance-v1"],
     reason: "项目长期底线",
     confirmation_summary: "用户确认新增",
-    user_confirmed: true,
     idempotency_key: "guidance-version-create",
   });
   assert.equal(created.entry.revision, 1);
   assert.equal(created.entry.active, true);
 
-  assert.throws(
-    () => updateGuidance(guidance, {
-      project_id: "board-1",
-      guidance_id: created.entry.guidance_id,
-      actor_id: "runtime-guidance",
-      action: "edit",
-      kind: "quality_bar",
-      content: "发布前检查升级、回滚和安装路径。",
-      reason: "补全发布标准",
-      confirmation_summary: "尚未确认",
-      user_confirmed: false,
-      idempotency_key: "guidance-version-unconfirmed",
-    }),
-    (error: unknown) =>
-      error instanceof ActionError && error.code === "projects.guidance.user_confirmation_required",
-  );
 
   const edited = updateGuidance(guidance, {
     project_id: "board-1",
@@ -161,7 +126,6 @@ test("project guidance edits, deactivation, and restoration preserve immutable r
     source_refs: ["conversation://guidance-v2"],
     reason: "补全发布标准",
     confirmation_summary: "用户确认精确修改",
-    user_confirmed: true,
     idempotency_key: "guidance-version-edit",
   });
   assert.equal(edited.entry.revision, 2);
@@ -177,7 +141,6 @@ test("project guidance edits, deactivation, and restoration preserve immutable r
     source_refs: ["conversation://guidance-v2"],
     reason: "补全发布标准",
     confirmation_summary: "用户确认精确修改",
-    user_confirmed: true,
     idempotency_key: "guidance-version-edit",
   });
   assert.equal(replay.replayed, true);
@@ -191,7 +154,6 @@ test("project guidance edits, deactivation, and restoration preserve immutable r
     action: "deactivate",
     reason: "暂时不再作为项目底线",
     confirmation_summary: "用户在项目说明页停用",
-    user_confirmed: true,
     idempotency_key: "guidance-version-deactivate",
   });
   assert.equal(deactivated.entry.revision, 3);
@@ -209,7 +171,6 @@ test("project guidance edits, deactivation, and restoration preserve immutable r
     action: "restore",
     reason: "恢复发布底线",
     confirmation_summary: "用户在项目说明页恢复",
-    user_confirmed: true,
     idempotency_key: "guidance-version-restore",
   });
   assert.equal(restored.entry.revision, 4);
@@ -233,7 +194,6 @@ test("project guidance rejects an unknown kind and empty content, and sets no pr
     kind: "context" as const,
     reason: "验证项目说明边界",
     confirmation_summary: "用户确认边界测试",
-    user_confirmed: true,
   };
   assert.throws(
     () => addGuidance(guidance, {

@@ -30,8 +30,9 @@ export function planSteps(input: FragmentOffersInput): string[] {
   const parts = input.fragment.targets.map(target => target.text.trim()).filter(Boolean);
   const clauses = parts.length > 1 ? parts : (parts[0] ?? "").split(/[。；;\n]+|[，,](?=[^，,]{6,})/u);
   // A list marker is not part of the step (“1.”, “2、”, “-”); a leading number that is content (“2026 年”) stays.
-  return clauses.map(part => part.replace(/^\s*(?:[-*•]|\d{1,2}[.、)）])\s*/u, "").trim()).filter(part => part.length >= 4)
-    .slice(0, MAX_STEPS).map(part => clip(part.replace(/[。；;，,]+$/u, ""), 80));
+  // Only an empty clause is dropped: a short step such as “买菜” is still a step (BP goals short steps kept).
+  return clauses.map(part => part.replace(/^\s*(?:[-*•]|\d{1,2}[.、)）])\s*/u, "").trim().replace(/[。；;，,]+$/u, "")).filter(Boolean)
+    .slice(0, MAX_STEPS).map(part => clip(part, 80));
 }
 
 interface GoalsFragmentPorts {

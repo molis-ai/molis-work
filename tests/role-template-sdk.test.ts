@@ -50,12 +50,12 @@ test("SPC-C06: the caller selects the text mode and package owner for every refe
   assertProblem({ ...packageRole, title: { key: "weekly.role.editor", owner: pack.owner.owner } }, "$.title", /不能写 owner/u, pack);
 });
 
-test("SPC-C06: TextRef keeps its shared exclusivity, argument and length rules", () => {
+test("SPC-C06: TextRef keeps its shared exclusivity and argument rules and accepts long literals", () => {
   assertProblem({ ...packageRole, title: { key: "weekly.role.editor", literal: "Both" } }, "$.title", /只能写一个/u, pack);
   assertProblem({ ...packageRole, materials: { key: "weekly.role.materials", args: [{ name: "count", kind: "number" }] } }, "$.materials", /有限的数字/u, pack);
   const count = { name: "count", kind: "number", number: 1 };
   assertProblem({ ...packageRole, outputs: { key: "weekly.role.outputs", args: [count, count] } }, "$.outputs", /重复的 name/u, pack);
-  assertProblem({ ...draftRole, title: { literal: "🧪".repeat(1001) } }, "$.title", /2000/u);
+  assert.deepEqual(inspectRoleTemplate({ ...draftRole, title: { literal: "🧪".repeat(1001) } }, draft), []);
   assert.deepEqual(inspectRoleTemplate({ ...packageRole, title: { key: "weekly.role.editor", literal: undefined } }, pack), []);
 });
 
@@ -74,7 +74,7 @@ test("SPC-C06: tool lists preserve inheritance, explicit emptiness and Host name
   }
   const hostTools = Array.from({ length: 100 }, (_, index) => `tool-${index}`);
   assert.deepEqual(inspectRoleTemplate({ ...draftRole, host_tools: hostTools }, draft), []);
-  assertProblem({ ...draftRole, host_tools: [...hostTools, "extra"] }, "$.host_tools", /工具范围/u);
+  assert.deepEqual(inspectRoleTemplate({ ...draftRole, host_tools: [...hostTools, "extra"] }, draft), []);
   assertProblem({ ...draftRole, host_tools: ["ask-user", "ask-user"] }, "$.host_tools", /重复/u);
   assertProblem({ ...draftRole, host_tools: ["Ask_User"] }, "$.host_tools", /工具范围/u);
   assertProblem({ ...draftRole, host_tools: new Array<string>(1) }, "$.host_tools", /bounded JSON/u);
@@ -85,7 +85,7 @@ test("SPC-C06: action tools reuse exact parser rules and refuse extra fields", (
   const actions = Array.from({ length: 100 }, (_, index) => ({ ...action, version: index + 1 }));
   assert.deepEqual(inspectRoleTemplate({ ...draftRole, action_tools: actions }, draft), []);
   assert.deepEqual(inspectRoleTemplate({ ...draftRole, action_tools: [{ ...action, provider_id: maxProvider }] }, draft), []);
-  assertProblem({ ...draftRole, action_tools: [...actions, { ...action, version: 101 }] }, "$.action_tools", /100/u);
+  assert.deepEqual(inspectRoleTemplate({ ...draftRole, action_tools: [...actions, { ...action, version: 101 }] }, draft), []);
   assertProblem({ ...draftRole, action_tools: [action, action] }, "$.action_tools", /Duplicate/u);
   for (const reference of [
     { capability_id: action.capability_id, version: action.version },

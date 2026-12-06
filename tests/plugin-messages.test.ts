@@ -20,8 +20,8 @@ const checked = (locale: string, messages: unknown): UiLocalePack => {
 };
 const manifest = (extra: Record<string, unknown>) => ({
   plugin_uuid: OWNER, version: "1.0.0", name: "Notes", kind: "app",
-  publisher: { publisher_id: "acme", signature: "acme-notes" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-  permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+  publisher: { publisher_id: "acme" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
   ui: { contributions: [], ...extra }, actions: [],
 });
 
@@ -37,7 +37,8 @@ test("RAC-750 a pack accepts the owner’s stable keys and rejects unsafe text a
   refused({ "goals.tree.title": "Goals" }, "ui.locale_key_owner");
   refused({ "common.save": "Save" }, "ui.locale_owner", "com.acme.common");
   refused({ [TITLE]: "" }, "ui.locale_text");
-  refused({ [TITLE]: "x".repeat(2001) }, "ui.locale_text");
+  const longText = "x".repeat(2001);
+  assert.equal(checked("en", { [TITLE]: longText }).messages[TITLE], longText);
   refused({ [TITLE]: "<script>bad</script>" }, "ui.locale_markup");
   refused({ [COUNT]: "{count} {count|item|items}" }, "ui.locale_old_plural");
   refused([], "ui.file_wrong_type");

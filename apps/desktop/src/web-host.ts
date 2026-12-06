@@ -1,8 +1,7 @@
 import { createLocalWebCoreFactory, createLocalWebServerFactory, TERMINAL_RUNTIMES, terminalRuntimeRecipe } from "@molis-ai/molis-work-app-local-host";
 import { localSearchPath, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "./project-catalog.js";
-import { desktopWorkbenchRendererPorts } from "./shell.js";
-import { isDesktopShellRequest, NATIVE_DESKTOP_BOOTSTRAP_SCRIPT } from "./shell.js";
+import { desktopWorkbenchRendererPorts, NATIVE_DESKTOP_BOOTSTRAP_SCRIPT } from "./shell.js";
 
 async function desktopRuntimeAvailability(): Promise<Record<string, boolean>> {
   const searchPath = await localSearchPath();
@@ -15,7 +14,7 @@ function desktopWebPlatform(assets: { ptyClientFilePath(): string }) {
     openCatalog: openMolisWorkProjectCatalog,
     desktopRenderer: desktopWorkbenchRendererPorts,
     cliAvailability: desktopRuntimeAvailability,
-    isDesktopShellRequest, nativeDesktopBootstrapScript: NATIVE_DESKTOP_BOOTSTRAP_SCRIPT,
+    nativeDesktopBootstrapScript: NATIVE_DESKTOP_BOOTSTRAP_SCRIPT,
     ptyClientFilePath: assets.ptyClientFilePath,
   };
 }

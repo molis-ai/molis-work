@@ -24,12 +24,9 @@ export {
 
 export const gmailIntegrationManifest = {
   plugin_uuid: "141b6974-4801-4c93-a485-4b4349aa2342",
-  // 1.1.0: schema 2, declares its connection service and its Feed source (`connection_services`, `integrations`).
-  // 1.2.0: declares its OAuth flow as data (W5-11).
-  version: "1.3.0",
   name: "Gmail",
   kind: "integration",
-  publisher: { publisher_id: "io.adeptify", signature: "adeptify-official-signature-v1" },
+  publisher: { publisher_id: "io.adeptify" },
   source_presentations: ["gmail-scope"],
   entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
   permissions: [
@@ -38,7 +35,6 @@ export const gmailIntegrationManifest = {
   ],
   capabilities: {
     provides: ["connector.driver.gmail.v1", "signal.adapter.gmail.v1"],
-    consumes: ["connector.host.v1", "listener.host.v1", "signals.command.v1"],
   },
   artifacts: { produces: [], consumes: [] },
   ui: { contributions: ["settings.integration.gmail"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "gmail" } },

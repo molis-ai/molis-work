@@ -28,14 +28,14 @@ export const formationView = (result: MemoryFormationResult): AgentMemoryFormati
 
 /** A per-call ALS snapshot accompanies the extractor without entering the SDK's sources or persistent storage. */
 export function prologueMemoryExtractor(extractor: AgentMemoryExtractor,
-  current: () => { caller: AgentMemoryCaller; formation?: AgentMemoryFormationContext; validateContext?: () => Promise<void>; answered?: boolean } | undefined,
+  current: () => { caller: AgentMemoryCaller; formation?: AgentMemoryFormationContext; validateContext?: (answered?: boolean) => Promise<void>; answered?: boolean } | undefined,
   effects: Pick<PrologueEffects, "beforeEffect" | "assertCurrent">): MemoryExtractor {
   const extract = extractor.extract.bind(extractor);
   return { async extract(input) {
     const bound = current();
     if (!bound) throw agentErrors.capability_unavailable("记忆提炼缺少可信调用方");
-    const beforeDispatch = async () => {
-      await effects.beforeEffect(); await bound.validateContext?.();
+    const beforeDispatch = async (answered = false) => {
+      await effects.beforeEffect(); await bound.validateContext?.(answered);
       effects.assertCurrent(); input.signal.throwIfAborted();
     };
     await beforeDispatch();

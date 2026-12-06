@@ -14,10 +14,10 @@ const text = { type: "string", minLength: 1, maxLength: 200 } as const;
 export const pluginPackageExport: ActionDefinition<PluginPackageExportRequest, PluginPackageExport> = {
   capability_id: "plugins.package.export", version: 1, operation: "query",
   action: { audiences: ["user"], subject_kinds: [], scope: "project", kind: "query", effect: "read", permissions: [PLUGIN_INSTALL_READ],
-    title: "导出插件的内容包", description: "把一个装着的内容包（只有声明、不带运行代码）原样交出：安装时验过签、留存的那份包文本，不重新签名。随宿主构建的内置插件、带运行代码的应用包和读不到或验签不过的包导不出。只给本人。",
+    title: "导出插件的内容包", description: "把一个装着的内容包（只有声明、不带运行代码）原样交出：安装时本人确认并留存的那份包文本。随宿主构建的内置插件、带运行代码的应用包和读不到或内容不符的包导不出。只给本人。",
     input_schema: { type: "object", properties: { install_id: text }, required: ["install_id"] },
-    output_schema: { type: "object", required: ["plugin_id", "version", "publisher_key_id", "filename", "media_type", "content"], properties: {
-      plugin_id: text, version: text, publisher_key_id: text, filename: text, media_type: { const: "application/json" }, content: { type: "string" } } } },
+    output_schema: { type: "object", required: ["plugin_id", "version", "filename", "media_type", "content"], properties: {
+      plugin_id: text, version: text, filename: text, media_type: { const: "application/json" }, content: { type: "string" } } } },
 };
 
 /** The kept package of one installation the call reaches. */
@@ -29,10 +29,10 @@ export async function exportPluginPackage(home: string, source: ProjectPluginHos
   if (record.execution !== "sandbox") throw pluginErrors.export_unavailable("在宿主进程里运行的插件没有可分发的包", { reason: "host_build" });
   if (manifest?.kind !== "content") throw pluginErrors.export_unavailable("带运行代码的应用包不能导出", { reason: "not_content_package" });
   let content: string;
-  try { content = new PluginPackageStore(home).keptText(record.plugin_id, record.publisher_signature, record.version); }
-  catch { throw pluginErrors.export_unavailable("留存的包读不到或验签不过", { reason: "package_missing" }); }
-  return { plugin_id: record.plugin_id, version: record.version, publisher_key_id: record.publisher_signature,
-    filename: `${record.plugin_id}-${record.version}.json`, media_type: "application/json", content };
+  try { content = new PluginPackageStore(home).keptText(record.plugin_id, record.package_digest); }
+  catch { throw pluginErrors.export_unavailable("留存的包读不到或内容不符", { reason: "package_missing" }); }
+  return { plugin_id: record.plugin_id,
+    filename: `${record.plugin_id}.json`, media_type: "application/json", content };
 }
 
 export const pluginPackageExportHandler = (home: string, source: ProjectPluginHost) =>

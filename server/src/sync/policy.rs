@@ -25,32 +25,19 @@ impl PolicyUpdate {
         let mut identities = HashSet::with_capacity(selections.len());
         let mut namespaces = Vec::with_capacity(selections.len());
         for selection in selections {
-            fields(
-                selection,
-                &[
-                    "plugin_id",
-                    "publisher_id",
-                    "publisher_signature",
-                    "collection_id",
-                    "schema_version",
-                ],
-            )?;
-            let (plugin, publisher, signature, collection) = (
+            fields(selection, &["plugin_id", "collection_id", "schema_version"])?;
+            let (plugin, collection) = (
                 string(selection, "plugin_id", 500)?,
-                string(selection, "publisher_id", 500)?,
-                string(selection, "publisher_signature", 500)?,
                 string(selection, "collection_id", 500)?,
             );
             let version = integer(selection, "schema_version")?;
             require(version > 0, 400, "INVALID_SCHEMA")?;
             require(
-                identities.insert((plugin, publisher, signature, collection)),
+                identities.insert((plugin, collection)),
                 400,
                 "DUPLICATE_SELECTION",
             )?;
-            namespaces.push(serde_json::to_string(&(
-                plugin, publisher, signature, collection, version,
-            ))?);
+            namespaces.push(serde_json::to_string(&(plugin, collection, version))?);
         }
         value["revision"] = json!(revision + 1);
         Ok(Self {
@@ -66,7 +53,7 @@ mod tests {
     use super::*;
 
     fn selection(id: &str, version: i64) -> Value {
-        json!({"plugin_id":"plugin","publisher_id":"pub","publisher_signature":"sig","collection_id":id,"schema_version":version})
+        json!({"plugin_id":"plugin","collection_id":id,"schema_version":version})
     }
 
     #[test]

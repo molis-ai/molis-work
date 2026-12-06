@@ -2,6 +2,7 @@ import { CONNECTOR_PROVIDER_ID, type ConnectorCallControl } from "@molis-ai/moli
 import { controlledConnectorFetch } from "@molis-ai/molis-work-plugin-sdk";
 import { connectorAccountControl } from "./connector-oauth-targets.js";
 import type { ActionClient, ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { connectorUsagesAction, connectorUsagesHandler } from "./connector-usage-actions.js";
 import { modelConnectionUsages, modelConnectionUsagesHandler } from "./model-connection-usages.js";
 import { connectorCliActions, connectorCliHandlers } from "./connector-cli-actions.js";
@@ -35,7 +36,7 @@ const text = { type: "string" };
 export const connectorAccountActions = {
   read: { capability_id: "connectors.account.read", version: 1, operation: "query", action: {
     title: "查看连接账号", description: "读取一条服务连接当前授权的账号身份（与 GitHub 的授权范围）；不返回凭据", kind: "query", effect: "read", scope: "home",
-    scheduling: "concurrent", audiences: ["user", "agent", "mcp"], permissions: ["connectors:account:read"], subject_kinds: ["connector"],
+    scheduling: "concurrent", audiences: ["user", "agent", "mcp"], space: "home", permissions: ["connectors:account:read"], subject_kinds: ["connector"],
     input_schema: { type: "object", properties: { connection_id: { type: "string", pattern: "^[a-z0-9-]{1,80}$" } }, required: ["connection_id"] },
     output_schema: { type: "object", properties: { connection_id: text, service_id: text, login: text, scopes: { type: "array", items: text }, account_id: text },
       required: ["connection_id", "service_id", "login"] },
@@ -103,7 +104,8 @@ export async function readConnectorAccount(home: string, connectionId: string, c
 }
 
 /** The connector owner registers account identity as a system action; connecting an account grants no other capability. */
-export function connectorAccountActionProvider(home: string, remember: ConnectorMcpDirectory["remember"], projectMcp: ProjectMcpManagementPort = noProjectMcp, inspect?: ConnectorActionInspector, clientFor?: (caller: ActionCallContext) => ActionClient, pluginSlots?: PluginSlotDirectory): ActionProviderRegistration {
+export function connectorAccountActionProvider(home: string, remember: ConnectorMcpDirectory["remember"], projectMcp: ProjectMcpManagementPort = noProjectMcp, inspect?: ConnectorActionInspector, clientFor?: (caller: ActionCallContext) => ActionClient, pluginSlots?: PluginSlotDirectory,
+  permissions?: Pick<UnifiedPermissionService, "check">): ActionProviderRegistration {
   return {
     provider: { provider_id: CONNECTOR_PROVIDER_ID, title: "服务连接", title_text: { owner: "workbench", key: "workbench.provider.connectors" }, kind: "system" },
     definitions: [connectorUsagesAction, projectMcpUsages, modelConnectionUsages, connectorPluginSlotUsages, connectorUsagesSwitchAction, modelProviderSwitch, connectorPluginSlotSwitch, ...Object.values(connectorAccountActions), ...Object.values(connectorManagementActions), ...Object.values(connectorRecordActions), ...Object.values(webSearchActions), connectorSetupAction, connectorSetupExecuteAction, connectorSetupIntentAction, ...Object.values(connectorLocalActions), ...Object.values(connectorCliActions), ...Object.values(connectorPluginSlotActions)],
@@ -141,6 +143,6 @@ export function connectorAccountActionProvider(home: string, remember: Connector
           }
           throw error;
         }
-      } }, ...connectorManagementHandlers(home, remember, projectMcp, inspect), ...connectorRecordHandlers(home), ...webSearchHandlers(home), connectorSetupHandler(home), connectorSetupExecuteHandler(home, remember), connectorSetupIntentHandler(home, remember), ...connectorLocalHandlers(home, remember), ...connectorCliHandlers(home), ...connectorPluginSlotHandlers(home, pluginSlots)],
+      } }, ...connectorManagementHandlers(home, remember, projectMcp, inspect), ...connectorRecordHandlers(home, permissions), ...webSearchHandlers(home), connectorSetupHandler(home), connectorSetupExecuteHandler(home, remember), connectorSetupIntentHandler(home, remember), ...connectorLocalHandlers(home, remember), ...connectorCliHandlers(home), ...connectorPluginSlotHandlers(home, pluginSlots)],
   };
 }

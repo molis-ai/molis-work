@@ -42,16 +42,14 @@ export function shelfAiPorts(model: PluginModelClient, materials: ShelfMaterialP
       execution = result.execution;
       // Shelf's own settings (model choice, shortcut, sources) changing while it ran do not discard the answer (SLIM-10).
       await check();
-      const output = finalizeShelfRecipeResult(input.recipe, optionId, result.text, () => ({ ok: true, value: result.value }), coverage);
+      const output = finalizeShelfRecipeResult(input.recipe, optionId, result.text, () => result.json_invalid ? { ok: false } : { ok: true, value: result.value }, coverage);
       return { text: output, ...(execution ? { execution } : {}), coverage };
     } catch (error) {
       // The Host withholds the answer when the model or its connection was switched off or changed during the call: a withdrawal, passed on as is.
       if (error instanceof ActionError && error.code === "actions.configuration_changed") throw error;
       const source = error as PluginModelFailure;
       await check();
-      const failure: ShelfFailure = isShelfFailure(error) ? error
-        : error instanceof ActionError && error.code === "plugin.model_output_invalid" ? shelfErrors.invalid_result("结构化结果必须是 JSON 对象")
-          : shelfErrors.job_failed(error instanceof Error ? error.message : "AI 生成失败");
+      const failure: ShelfFailure = isShelfFailure(error) ? error : shelfErrors.job_failed(error instanceof Error ? error.message : "AI 生成失败");
       failure.execution = source?.execution ?? execution;
       throw failure;
     }

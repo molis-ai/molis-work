@@ -15,7 +15,7 @@ Commands you run in the terminal panel, commands the host runs after you approve
 | 0 | Model, image and judgement services | The service addresses you configured in Settings › Model settings and Service connections | The material for this request and your key (only to the service you configured); saving model settings adds one short connectivity check |
 | 1 | Service connections and tool installation | The service you connect and the tool's official release sites and package sources | Authorization and read requests go to the service. Preparing or installing a tool requests package names, versions and releases for your computer. |
 | 2 | Feed sources (RSS, YouTube) | Catalog feeds and the public RSS addresses you enter | Ordinary read requests |
-| 3 | Web search (AnySearch) | `api.anysearch.com` | The search words and the page addresses to extract |
+| 3 | Web search (AnySearch) | `api.anysearch.com` | The search words |
 | 4 | Pages and links you name | The addresses you give | Ordinary read requests, without your credentials |
 | 5 | Plugins made in the plugin studio | The sites the plugin declared and you approved | The plugin's own requests |
 | 7 | (no longer used) the former Alchemist market pulse | — | Removed with the old Alchemist; the number is kept and not reused |
@@ -56,14 +56,14 @@ DNS follows your system configuration. Work does not send a separate connectivit
 
 ### 3. Web search (AnySearch)
 
-- **When:** a Feed web-search source is pulled, manually or on a schedule; and each search through the platform web search when its built-in source is the default (one search call, no page extraction).
+- **When:** each search through the platform web search when its built-in source is the default (one search call, no page extraction), including a Feed web-search source pulled manually or on a schedule. When the default is a search service you connected, the search goes to that service (class 1), not to AnySearch.
 - **Where to:** only `api.anysearch.com:443/mcp`, anonymous, without credentials.
 - AnySearch uses one anonymous HTTPS endpoint. Work checks every DNS answer, pins the connection to a public address and verifies the site certificate. A direct connection checks its peer. A proxy tunnels to the checked numeric address. Redirects are refused. The request limit is 64 KiB and the response limit is 1 MiB.
-- **What is sent:** the search words, whole and not shortened; for a Feed pull, also the page addresses to extract.
+- **What is sent:** the search words, whole and not shortened.
 
 ### 4. Pages and links you name
 
-- **When:** you import a web page into Shelf or read a link in Lingguang.
+- **When:** you import a web page into Shelf or read a link in Lingguang; and when a Feed web-search source is pulled, the pages of the first search results (Feed declares how many, now 3), read under the public-address rules.
 - **Where to:** the http(s) address you give. The material reader's Bilibili adapter also contacts the fixed `api.bilibili.com` and downloads the subtitle addresses it returns; the Xiaohongshu adapter downloads the image addresses the note lists (public https only). Audio and video are neither downloaded nor transcribed.
 - The workbench paste field can read the exact HTTP(S) link you submit. A company name may resolve to a private address. A loopback service must be named explicitly as `localhost`, `127.0.0.1` or `[::1]`, with only loopback answers. A loopback answer for any other name stops the request. Each redirect is checked again. Private access continues only within the same private origin. A public page cannot redirect to a private or loopback address. Assistants, scheduled actions, plugin self-calls and links found in a page use the public-address policy. Markdown, JSON and PDF imports and HTTP failures carry the site’s HTTP status.
 - Requests omit credentials and cookies. Link-local addresses, known cloud metadata and workload credential endpoints, and Work’s own loopback service ports stay protected. Private model, MCP and OAuth endpoints have their own policies. Document and AnySearch requests honor the system HTTP(S) proxy and `NO_PROXY`. If a destination requires a proxy and only SOCKS is configured, the request stops and the workbench explains how to switch to an HTTP proxy.

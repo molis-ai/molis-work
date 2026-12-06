@@ -370,3 +370,26 @@ test("WBR-11 what other plugins and drafts wrote is shown as text: markup in a t
   assert.equal(await page.evaluate("window.__wb_ran ?? null"), null);
   assert.equal(await browser.evaluate("window.__wb_ran ?? null"), null, "nothing ran in the shell either");
 });
+
+test("WBR-03 BP work-brief saves and marks: a sentence with no basis, a basis that cannot be read and a step whose action is not available are saved and marked on the page", { timeout: 180_000 }, async t => {
+  const browser = await openGoalBrowser(t, true, undefined, null);
+  if (!browser) return;
+  const { command, sessionId, navigate, origin, projectId, web, localHost, databasePath } = browser;
+  for (const plugin_id of ["risk", "work-brief"]) await web.post(`/api/settings/projects/${projectId}/plugins`, { plugin_id, expected_revision: await projectPluginRevision(web, projectId) });
+  const client = localHost!.actionClient(molisWorkHostProjectReference({ databasePath, projectId }));
+  const me: ActionCallContext = person([...RISK_WRITE, ...WORK_BRIEF_WRITE], projectId);
+  const supplier = (await client.invoke(me, ref(riskActions.create), { title: "供应商延期", statement: "关键部件可能晚两周", impact: "high", likelihood: "medium" }) as { risk: RiskRecord }).risk;
+  await client.invoke({ ...me, audience: "agent" }, ref(workBriefActions.save), { request_id: "marked", draft: { claims: [
+    { text: "交付有延期风险。", cites: [{ kind: "risk", id: supplier.risk_id }] }, { text: "团队士气不错。" }, { text: "依据已经不在了。", cites: [{ kind: "risk", id: "risk-gone" }] }],
+    next: [{ text: "记一笔进展", why: "让风险记录跟上", act: { kind: "action", reference: { capability_id: "nobody.step.run", version: 1, provider_id: "nobody" }, input: {} } }] } });
+  await command("Emulation.setDeviceMetricsOverride", { width: 1024, height: 950, deviceScaleFactor: 1, mobile: false }, sessionId);
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
+  await fromHomeToBrief(browser);
+  const page = await pluginFrameBrowser(t, browser, "work-brief");
+  await page.waitFor("document.querySelectorAll('.wb-claims > li').length === 3 && document.querySelector('.wb-step')");
+  const badges = await page.evaluate<string[][]>("[...document.querySelectorAll('.wb-claims > li')].map(item => [...item.querySelectorAll('.mw-badge')].map(badge => badge.textContent.trim()))");
+  assert.deepEqual(badges, [[], ["未给依据"], ["读不到"]], "each sentence carries its own mark, and a sentence that stands on something readable carries none");
+  const step = await page.evaluate<{ text: string; run: boolean }>("({ text: document.querySelector('.wb-step').textContent, run: Boolean(document.querySelector('.wb-step [data-wb-act=\"run-next\"]')) })");
+  assert.match(step.text, /下一步不可用/u);
+  assert.equal(step.run, false, "a step whose action is not available offers nothing to run");
+});

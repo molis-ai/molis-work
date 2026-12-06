@@ -76,9 +76,9 @@ test("RAC-400 the management entry refuses an unregistered Goals tool as missing
   assert.equal(before.boards?.length ?? 0, 0);
   assert.equal(before.goals?.length ?? 0, 0);
   const post = async (capability: { capability_id: string; version: number }, input: unknown) => {
-    const response = await fetch(env.origin + "/api/internal/management-action", { method: "POST", headers: { origin: env.origin, "content-type": "application/json",
-      "x-molis-work-control-token": env.controlToken, "x-molis-work-idempotency-key": randomUUID() },
-    body: JSON.stringify({ home_id: createHash("sha256").update(resolve(env.home)).digest("hex"), database_path: env.project.database_path,
+    const response = await fetch(env.origin + "/api/internal/action-service", { method: "POST", headers: { origin: env.origin, "content-type": "application/json",
+      "x-molis-work-control-token": env.controlToken, "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-operation": "management.invoke" },
+    body: JSON.stringify({ operation: "management.invoke", home_id: createHash("sha256").update(resolve(env.home)).digest("hex"), database_path: env.project.database_path,
       project_id: env.project.project_id, call_id: randomUUID(), capability, input }) });
     return { status: response.status, body: await response.json() as Record<string, unknown> };
   };
@@ -131,7 +131,7 @@ test("PEQ-01 PEQ-02 PEQ-07 PEQ-12 a new project does not enable Goals, opens on 
   const guidanceWrite = await fetch(`${prefix}/api/project-guidance`, {
     method: "POST",
     headers: writeHeaders(),
-    body: JSON.stringify({ kind: "context", content: guidanceText, reason: "PEQ-01 核对项目指导独立于 Goals", user_confirmed: true }),
+    body: JSON.stringify({ kind: "context", content: guidanceText, reason: "PEQ-01 核对项目指导独立于 Goals" }),
   });
   assert.equal(guidanceWrite.status, 200, "PEQ-01: platform project guidance write succeeds without Goals");
 
@@ -217,7 +217,7 @@ test("PEQ-01 PEQ-02 PEQ-07 PEQ-12 a new project does not enable Goals, opens on 
   }
   const runtimeContext = { runtime_id: "codex", stable_work_context_id: "peq01-no-goals-ctx", host_declares_stable: true };
   await host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: home }, c => {
-    c.bindRuntimeContext({ context: runtimeContext, project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, user_confirmed: true });
+    c.bindRuntimeContext({ context: runtimeContext, project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID });
   });
   const mcpServer = new MolisWorkServer("runtime", { databasePath: project.database_path, projectId: project.project_id, webBaseUrl: origin },
     { homeDirectory: home, runtimeContext }, host);
@@ -268,6 +268,5 @@ test("PEQ-01 sibling built-in plugins do not require Goals and Inbox consumes no
     const onGoals = (manifest.dependencies ?? []).filter(entry => entry.plugin_uuid === "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" && !entry.optional);
     assert.deepEqual(onGoals, [], `${manifest.plugin_uuid} must not require Goals`);
   }
-  assert.equal(inboxManifest.capabilities.consumes.includes("goals.contract.read"), false, "Inbox consumes no hardcoded goals.contract.read");
   assert.equal(inboxActions.stage.action.permissions.includes("goals:read"), false, "inbox.stage.read does not require goals:read");
 });

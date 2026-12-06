@@ -93,10 +93,10 @@ async function openCoding(t: TestContext, asked: readonly Asked[]) {
       await b.waitFor("!!document.querySelector('[data-directories-add]') && document.querySelector('[data-project-directories]')?.dataset.state==='ready'");
       await fill('[data-directories-add] [name=path]', workspace);
       await b.click('[data-directories-add] [type=submit]');
-      await b.waitFor(`document.querySelector('[data-directories-inputs]').textContent.includes(${JSON.stringify(`no-crosstalk-${prepared.size}`)})`);
+      await b.waitFor(`document.querySelector('[data-directories-list]').textContent.includes(${JSON.stringify(`no-crosstalk-${prepared.size}`)})`);
       // The folder becomes the project's output, the one Coding works in when no folder is named (spec §3, SSC-17).
-      await b.click(`[data-directories-inputs] [data-directory-row]:has([title$='/no-crosstalk-${prepared.size}']) [data-act=set-output]`);
-      await b.waitFor(`document.querySelector('[data-directories-output] [data-directory-row] [data-text=path]')?.title.endsWith('/no-crosstalk-${prepared.size}')`);
+      await b.click(`[data-directories-list] [data-directory-row]:has([title$='/no-crosstalk-${prepared.size}']) [data-act=set-default]`);
+      await b.waitFor(`document.querySelector('[data-directories-default] [data-text=default]')?.title.endsWith('/no-crosstalk-${prepared.size}')`);
       prepared.add(project);
     }
     await b.click(`[data-plugin-strip] [data-plugin-id="coding"]`);

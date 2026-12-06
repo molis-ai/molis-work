@@ -52,4 +52,4 @@ await caller.beforeEffect();
 
 ## 包内角色资料与方法
 
-插件包（决定 70 零运行期签名与信任分级，统一按 `plugin_uuid` 识别）可声明无权限的角色资料与方法，格式见 [authoring.md](authoring.md#签名-app-包的文字资料)。它们由宿主作为有来源的不可信 JSON 数据提供给消费者，不能借正文绕过 `C-05` 获得未授权能力，也不能把正文直接拼进 system/role prompt 或 inlineMethods。
+插件包（决定 70 零运行期签名与信任分级，统一按 `plugin_uuid` 识别）可声明无权限的角色资料与方法，格式见 [authoring.md](authoring.md#package-methods)。它们由宿主作为有来源的不可信 JSON 数据提供给消费者，不能借正文绕过 `C-05` 获得未授权能力，也不能把正文直接拼进 system/role prompt 或 inlineMethods。

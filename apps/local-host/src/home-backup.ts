@@ -6,7 +6,7 @@ import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/action
 import { pluginLibraryPath } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { acquireStorageOwner, acquireStorageOwnerForRecovery, assertStorageOwner, atomicWriteFileSync, backupSnapshotSqlite, HOME_RESTORE_JOURNAL,
   describeSqliteBaseline, describeSqliteSchema, HOME_BLOCKS, homeDatabaseMismatch, inspectEvidenceContentSnapshot, inspectSealedSecretsSnapshot, isSnapshotSqlite, readStorageSpace,
-  readUpgradeStore, readUpgradeStoreVersion, releaseHeldHomeSqlite, snapshotFileDigest, STORAGE_SPACE_SCHEMA_SQL, type SqliteBaseline,
+  readSqliteStore, releaseHeldHomeSqlite, RECOVERY_DIRECTORY, snapshotFileDigest, STORAGE_SPACE_SCHEMA_SQL, type SqliteBaseline,
   type StorageOwner } from "@molis-ai/molis-work-storage";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { listCatalogPartitions, listProjectRoots, matchesPartitionPattern, PARTITION_PATTERN, partitionOfRelativePath, PERSONAL_SPACE_DIRECTORY, PROJECTS_DIRECTORY } from "@molis-ai/molis-work-module-projects";
@@ -16,7 +16,6 @@ import { assertCurrentHomeStorageOwner, retainHomeStorageResources } from "./hom
 import { homeStores } from "./home-stores.js";
 import { shippedParts } from "./plugin-registry.js";
 import { pluginSyncDatabaseDeclaration } from "./plugin-sync-database.js";
-import { homeUpgradeUnfinished } from "./home-upgrade-ledger.js";
 import { MCP_CLIENT_CREDENTIAL_DIRECTORY } from "./mcp-client-credentials.js";
 import { homeRestored } from "./partition-plugin-host.js";
 import { hostLog } from "./host-log.js";
@@ -31,7 +30,7 @@ import { resolveConfiguredHome } from "./product-home.js";
  * where they are (`PRESERVED`); technical files that belong to one running process are neither copied nor kept (`SKIPPED`).
  */
 export const homeSnapshotErrors = defineErrorCodes("host.home_snapshot", {
-  invalid: "invalid", maintenance_pending: "unavailable", changed: "conflict", destination_exists: "conflict", published_unconfirmed: "internal",
+  invalid: "invalid", changed: "conflict", destination_exists: "conflict", published_unconfirmed: "internal",
 });
 export const homeRestoreErrors = defineErrorCodes("host.home_restore", { invalid: "invalid", version_mismatch: "invalid" });
 
@@ -46,8 +45,8 @@ const PRESERVED_PATHS = new Set([
   "agent-runtime/storage.key", "security/secrets.key", MCP_CLIENT_CREDENTIAL_DIRECTORY, "config/native-session-token", "config/web-control-token",
   "config/casebook.json", "browser/profile",
   // Rebuilt, reinstalled or temporary: logs, the running Host's address, program files and their installation records.
-  "logs", "agent-runtime/logs", "run", "bin", "releases", "upgrade", "backups", "browser/downloads", "browser/uploads",
-  "config/installation.json", "config/web-service.json", "config/uninstall.json", "config/rollback-hold.json",
+  "logs", "agent-runtime/logs", "run", "bin", "releases", RECOVERY_DIRECTORY, "backups", "browser/downloads", "browser/uploads",
+  "config/installation.json", "config/web-service.json", "config/uninstall.json",
   // This device's current agreement with the service (sync queues, cursors, the space's sync policy and payload modes): realigning after a
   // rollback belongs to the service sync to come. The files in each project's output directory stay as they are and are not backed up
   // (SSC-23). Both user decisions 2026-12-01. An account's Home under `spaces/` follows the same rules (`within`): only its `sync/` stays.
@@ -64,7 +63,7 @@ const CARRIED_ONLY: Readonly<Record<string, ReadonlySet<string>>> = {
   "agent-runtime": new Set(["records.sqlite", "checkpoints", "intake"]),
   security: new Set(["secrets.json", "evidence"]),
   config: new Set(["onboarding.json", "project-arrival.json", "automation-offers.json", "automation-recommendations.json", "ui-locale.json",
-    "plugin-publisher.json", "desktop.json", "mcp-tools.json", "external-mcp-tools.json", "connector-mcp-tools.json", "external-mcp-actions.json", "connector-mcp-actions.json"]),
+    "desktop.json", "external-mcp-tools.json", "connector-mcp-tools.json", "external-mcp-actions.json", "connector-mcp-actions.json"]),
 };
 /** Under `agent-runtime/`, `security/` or `config/`, whether this path is one a snapshot may carry. */
 const carried = (path: string) => {
@@ -294,7 +293,6 @@ async function copyHome(home: string, data: string, online: boolean, signal: Abo
 async function snapshotUnderOwner(home: string, owner: StorageOwner, assertOwner: () => void, options: HomeSnapshotOptions, online: boolean): Promise<HomeSnapshotResult> {
   const destination = snapshotDestination(home, options.destination);
   assertHomeLibrarySnapshotReady(home, owner);
-  if (homeUpgradeUnfinished(home)) throw homeSnapshotErrors.maintenance_pending("上一轮升级还没有做完，所以没有做快照。先启动一次 Molis Work 让它做完，再来做快照。");
   const space = spaceId(home), partial = join(dirname(destination), PARTIAL + randomUUID());
   try {
     const created_at = new Date().toISOString();
@@ -390,7 +388,7 @@ function assertSnapshotEntries(entries: readonly HomeSnapshotEntry[]): void {
 
 /**
  * The libraries this build registers, by their path inside a Home, each with the one baseline it opens with: `homeStores()`, and each shipped
- * plugin's Home library at `libraries/<plugin_uuid>.db` (`databases.home`), as the upgrade list registers it (`platform-upgrade-stores.ts`).
+ * plugin's Home library at `libraries/<plugin_uuid>.db` (`databases.home`), as the plugin's manifest declares it.
  */
 function registeredLibraries(): ReadonlyMap<string, SqliteBaseline> {
   return new Map([
@@ -407,8 +405,8 @@ function registeredLibraries(): ReadonlyMap<string, SqliteBaseline> {
 const partitionMain = (path: string) => matchesPartitionPattern(`${PARTITION_PATTERN}/molis-work.db`, path);
 const partitionLibrary = (path: string) => matchesPartitionPattern(`${PARTITION_PATTERN}/libraries/*`, path) && path.endsWith(".db");
 type Shape = { readonly version: number; readonly tables: ReadonlyMap<string, string> };
-const shapeOf = (file: string): Shape => ({ version: readUpgradeStoreVersion(file).version,
-  tables: new Map(Object.entries(readUpgradeStore(file, describeSqliteSchema).tables as Record<string, unknown>).map(([name, table]) => [name, JSON.stringify(table)])) });
+const shapeOf = (file: string): Shape => ({ version: readSqliteStore(file, db => Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version)),
+  tables: new Map(Object.entries(readSqliteStore(file, describeSqliteSchema).tables as Record<string, unknown>).map(([name, table]) => [name, JSON.stringify(table)])) });
 const baselineShape = (baseline: SqliteBaseline, bound: boolean): Shape => ({ version: baseline.version,
   tables: new Map(Object.entries(describeSqliteBaseline(bound ? { ...baseline, schema: STORAGE_SPACE_SCHEMA_SQL + baseline.schema } : baseline).tables as Record<string, unknown>)
     .map(([name, table]) => [name, JSON.stringify(table)])) });
@@ -443,7 +441,7 @@ function assertLibraries(home: string | null, data: string, entries: readonly Ho
       // registered in it that it holds has its registered shape. A registered table it lacks yet is made on its next open; a table nobody
       // registers comes back as it is.
       let differs: ReturnType<typeof homeDatabaseMismatch>;
-      try { differs = readUpgradeStore(join(data, entry.path), db => homeDatabaseMismatch(block, db)); } catch { throw refuse(`快照里的库读不出来：${entry.path}`, entry.path); }
+      try { differs = readSqliteStore(join(data, entry.path), db => homeDatabaseMismatch(block, db)); } catch { throw refuse(`快照里的库读不出来：${entry.path}`, entry.path); }
       if (differs !== undefined) throw mismatch();
       continue;
     }
@@ -482,7 +480,7 @@ function assertPartitions(data: string, entries: readonly HomeSnapshotEntry[], r
       let listed: { all: Set<string>; live: Set<string> };
       try {
         if (!hasCatalog) throw new Error("no catalog");
-        const rows = readUpgradeStore(join(data, prefix, PROJECTS_DIRECTORY, "catalog.db"), listCatalogPartitions);
+        const rows = readSqliteStore(join(data, prefix, PROJECTS_DIRECTORY, "catalog.db"), listCatalogPartitions);
         listed = { all: new Set(rows.map(row => fold(row.project_id))), live: new Set(rows.filter(row => !row.recycled).map(row => fold(row.project_id))) };
       } catch { throw refuse(`快照里有个人空间的库，却没有能读的项目目录库：${prefix}${PROJECTS_DIRECTORY}/catalog.db`); }
       for (const id of listed.live) if (!mains.has(id)) throw refuse(`项目目录里有的分区，快照里没有它的主库：${prefix}${id}`);
@@ -490,7 +488,7 @@ function assertPartitions(data: string, entries: readonly HomeSnapshotEntry[], r
     }
     for (const [id, path] of mains) {
       let roots: string[];
-      try { roots = readUpgradeStore(join(data, prefix, path), db => listProjectRoots(db).map(row => fold(row.project_id))); }
+      try { roots = readSqliteStore(join(data, prefix, path), db => listProjectRoots(db).map(row => fold(row.project_id))); }
       catch { throw refuse(`快照里的分区主库读不出来：${prefix}${path}`); }
       if (roots.length !== 1 || roots[0] !== id) throw refuse(`快照里的分区主库属于别的分区：${prefix}${path}`);
     }
@@ -756,7 +754,6 @@ export async function restoreHomeSnapshot(options: HomeRestoreOptions): Promise<
     spaces = holdSpaceOwners(home, acquireStorageOwner);
     releaseHeldHomeSqlite(home);
     assertHomeLibrarySnapshotReady(home, owner);
-    if (homeUpgradeUnfinished(home)) throw homeSnapshotErrors.maintenance_pending("上一轮升级还没有做完，所以没有恢复。先启动一次 Molis Work 让它做完，再来恢复。");
     const real = realpathSync(source), manifest = readManifest(home, real), held = spaces;
     const control = () => {
       options.signal?.throwIfAborted();

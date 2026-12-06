@@ -11,7 +11,7 @@ import { PROJECT_DATABASE_BASELINE } from "./project-database-schema.js";
 import { openProjectPluginDatabases, type ProjectPluginDatabaseOutcome } from "./project-plugin-databases.js";
 import { assertArtifactProjectRoot } from "./artifact-row-storage-policy.js";
 import { assertSqliteLibraryReady } from "@molis-ai/molis-work-storage";
-import { projectDatabases } from "./platform-upgrade-stores.js";
+import { projectDatabases } from "./project-database-paths.js";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { partitionDatabasePath, partitionOfDatabasePath } from "@molis-ai/molis-work-module-projects";
 

@@ -8,7 +8,7 @@ import test from "node:test";
 import { withPageText } from "./fixtures/page-text.js";
 
 import { DatabaseSync } from "node:sqlite";
-import type { ModelProviderRecord } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import type { ModelProviderRecord, ModelThinking } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { ModelProviderStore, createModelProviderTables } from "@molis-ai/molis-work-app-local-host";
 import { AgentReviewQueue, createPrologueNodeAdapter, prologueModelConfiguration } from "@molis-ai/molis-work-service-agent-host";
 import { renderModelSettingsDocument as drawModelSettingsDocument, type ModelSettingsPrimitives } from "@molis-ai/molis-work-app-workbench";
@@ -52,6 +52,36 @@ test("思考档：没选过是关着；打开后保存下来；没有思考字�
   }
 });
 
+// BLIND-19: thinking within a budget is a choice of its own, kept as the budget, read back the same, and shown on the settings page.
+test("BLIND-19 思考预算：按预算思考存下来、读回来一样；不是正整数的预算保存时就拒；设置页选中并带出预算", () => {
+  const directory = mkdtempSync(join(tmpdir(), "model-thinking-budget-"));
+  const db = new DatabaseSync(join(directory, "catalog.db"));
+  try {
+    createModelProviderTables(db as never);
+    const store = new ModelProviderStore({ db: db as never, secrets: { get: () => null } });
+    const base = { provider_id: "minimax", display_name: "minimax", base_url: "https://api.minimaxi.com/anthropic", api_format: "anthropic-messages" as const,
+      credential_ref: "connector-connection:fixture:token" };
+    const budget = { type: "enabled" as const, budget_tokens: 16_000 };
+    assert.deepEqual(store.upsert({ ...base, thinking: budget }).thinking, budget);
+    assert.deepEqual(new ModelProviderStore({ db: db as never, secrets: { get: () => null } }).get("minimax")?.thinking, budget, "read back from the row");
+    for (const bad of [{ type: "enabled", budget_tokens: 0 }, { type: "enabled", budget_tokens: 1.5 }, { type: "enabled" }, { type: "on", budget_tokens: 9 }]) {
+      assert.throws(() => store.upsert({ ...base, thinking: bad as never }), (error: { code?: string }) => error.code === "model_provider.invalid", JSON.stringify(bad));
+    }
+    assert.deepEqual(store.get("minimax")?.thinking, budget, "a refused save leaves the budget as it was");
+    assert.equal(store.upsert({ ...base, thinking: "adaptive" }).thinking, "adaptive", "adaptive stays a choice");
+  } finally {
+    db.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+  const selection = prologueModelConfiguration({ provider: record({ thinking: { type: "enabled", budget_tokens: 16_000 } }), model: { model_id: "m", enabled: true }, api_key: "k" });
+  assert.deepEqual(selection?.thinking, { type: "enabled", budget_tokens: 16_000 });
+  const html = renderModelSettingsDocument({ templates: [], providers: [record({ thinking: { type: "enabled", budget_tokens: 16_000 } })], health: [], selected_provider_id: "minimax", primitives: p });
+  assert.match(html, /data-model-thinking="minimax">.*value="budget" selected/s);
+  assert.match(html, /data-model-thinking-budget-field>.*value="16000" data-model-thinking-budget/s, "the budget field is shown with the saved budget");
+  const adaptive = renderModelSettingsDocument({ templates: [], providers: [record({ thinking: "adaptive" })], health: [], selected_provider_id: "minimax", primitives: p });
+  assert.match(adaptive, /data-model-thinking-budget-field hidden/, "the budget field stays out of the way until a budget is chosen");
+});
+
 test("思考档：关着时配置里没有这个字段；设置页只在 Anthropic 格式上可选", () => {
   const selection = (provider: ModelProviderRecord) => prologueModelConfiguration({ provider, model: { model_id: "m", enabled: true }, api_key: "k" });
   assert.equal("thinking" in (selection(record())! as object), false);
@@ -79,7 +109,7 @@ test("packed SDK: 开着时请求带上思考档、这一轮记下它；关着�
     emit("content_block_stop", { index: 1 });emit("message_delta", { delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 4 } });emit("message_stop", {});
     return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
   });
-  let thinking: "adaptive" | undefined = "adaptive";
+  let thinking: ModelThinking | undefined = "adaptive";
   const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "molis.thinking.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: new AgentReviewQueue(),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "test", ...(thinking ? { thinking } : {}) }),
     resolveCredential: () => "test-only" });
@@ -104,6 +134,16 @@ test("packed SDK: 开着时请求带上思考档、这一轮记下它；关着�
     await done((await adapter.start({ ...owner, directory, session, task: "第三句。", role_id: "reader", role, budget: { max_output_tokens: 900 } })).ref as never);
     assert.deepEqual(bodies.at(-1).thinking, { type: "adaptive" });
     assert.equal(bodies.at(-1).max_tokens, 900, "the round's own output budget wins over the thinking ceiling");
+    // BLIND-19: a thinking budget goes out as the protocol's budget, and the answer keeps room above it.
+    thinking = { type: "enabled", budget_tokens: 16_000 };
+    const budgeted = await done((await adapter.start({ ...owner, directory, session, task: "第四句。", role_id: "reader", role })).ref as never);
+    assert.deepEqual(bodies.at(-1).thinking, { type: "enabled", budget_tokens: 16_000 });
+    assert.equal(bodies.at(-1).max_tokens, 32_768);
+    assert.deepEqual(budgeted.frozen.thinking, { type: "enabled", budget_tokens: 16_000 }, "the round records the budget it thought with");
+    thinking = { type: "enabled", budget_tokens: 40_000 };
+    await done((await adapter.start({ ...owner, directory, session, task: "第五句。", role_id: "reader", role })).ref as never);
+    assert.deepEqual(bodies.at(-1).thinking, { type: "enabled", budget_tokens: 40_000 }, "a budget above the usual ceiling is not cut down");
+    assert.equal(bodies.at(-1).max_tokens, 44_096, "the ceiling rises to the budget plus the answer's room");
   } finally { await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });
 

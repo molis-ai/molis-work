@@ -7,26 +7,40 @@ import type { MemoryCaller, MemoryService } from "@molis-ai/molis-work-service-m
 import { MEMORY_TIDY } from "../agent-definitions/system-prompts.js";
 import { resolveModelPrompt } from "../agent-definitions/instructions.js";
 import { hostTextGeneration, type HostTextGeneration } from "../host-complete-text.js";
+import { salvagedList } from "./memory-extractor.js";
 import { localWebActionContext } from "../local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "../local-owner-permissions.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { MolisWorkLocalHost } from "../project-host.js";
+
+// Prologue refuses a whole answer for one bad field, so it is given only the outer shape; each pair is checked on its own below and
+// one that is not a pair is left out alone. An answer that did not decode as a whole keeps the pairs it holds (decision 70).
+const PAIRS_SCHEMA = {
+  type: "object",
+  properties: { duplicates: { type: "array" }, conflicts: { type: "array" } },
+  required: ["duplicates", "conflicts"],
+} as const;
+const isPair = (value: unknown): value is [string, string] => Array.isArray(value) && value.length === 2 && value.every(id => typeof id === "string");
+const conflictOf = (value: unknown): { a: string; b: string; why: string } | undefined => {
+  const { a, b, why } = (value ?? {}) as { a?: unknown; b?: unknown; why?: unknown };
+  return typeof a === "string" && typeof b === "string" ? { a, b, why: typeof why === "string" ? why : "" } : undefined;
+};
+
+/** The pairs in the tidy answer; null only when it holds neither list. */
+export function tidyPairs(result: { structured?: unknown; value: string }): { duplicates: Array<[string, string]>; conflicts: Array<{ a: string; b: string; why: string }> } | null {
+  const found = result.structured as { duplicates?: unknown; conflicts?: unknown } | undefined;
+  const duplicates = found ? found.duplicates : salvagedList(result.value, "duplicates");
+  const conflicts = found ? found.conflicts : salvagedList(result.value, "conflicts");
+  if (!Array.isArray(duplicates) && !Array.isArray(conflicts)) return null;
+  return { duplicates: (Array.isArray(duplicates) ? duplicates : []).filter(isPair),
+    conflicts: (Array.isArray(conflicts) ? conflicts : []).flatMap(one => conflictOf(one) ?? []) };
+}
 
 /**
  * One upkeep pass (specs/archive/memory-system §6.4): the memory service's deterministic rules, with the model only asked for
  * possible duplicates and contradictions (they go to the person), and each memory's object checked through its own
  * plugin's reader — never a plugin's store.
  */
-const PAIRS_SCHEMA = {
-  type: "object",
-  properties: {
-    duplicates: { type: "array", maxItems: 20, items: { type: "array", minItems: 2, maxItems: 2, items: { type: "string", maxLength: 200 } } },
-    conflicts: { type: "array", maxItems: 20, items: { type: "object", properties: { a: { type: "string", maxLength: 200 }, b: { type: "string", maxLength: 200 }, why: { type: "string", maxLength: 200 } },
-      required: ["a", "b", "why"] } },
-  },
-  required: ["duplicates", "conflicts"],
-} as const;
-
 export async function runUpkeep(service: MemoryService, input: { homeDirectory: string; localHost: MolisWorkLocalHost; caller: MemoryCaller; projects: readonly string[];
   generate?: HostTextGeneration | undefined }): Promise<MemoryUpkeepReport> {
   const generate = "generate" in input ? input.generate : hostTextGeneration({ homeDirectory: input.homeDirectory });
@@ -37,9 +51,8 @@ export async function runUpkeep(service: MemoryService, input: { homeDirectory: 
     projects: input.projects,
     ...(generate ? { tidy: async entries => {
       const result = await generate(resolveModelPrompt(input.homeDirectory, instructed(MEMORY_TIDY, fencedMaterials({ memories: entries }, randomBytes(8).toString("hex"))), "memory.tidy"), {
-        structured: { mode: "local", name: "memory_pairs", schema: PAIRS_SCHEMA as never }, timeoutMs: 120_000, maxOutputTokens: 1200 });
-      const found = result.structured as { duplicates?: Array<[string, string]>; conflicts?: Array<{ a: string; b: string; why: string }> } | undefined;
-      return found && Array.isArray(found.duplicates) && Array.isArray(found.conflicts) ? { duplicates: found.duplicates, conflicts: found.conflicts } : null;
+        structured: { mode: "local", name: "memory_pairs", schema: PAIRS_SCHEMA as never }, timeoutMs: 120_000, maxOutputTokens: "model-window" });
+      return tidyPairs(result);
     } } : {}),
     objectState: ref => objectState(input.localHost, ref, contextFor),
   });

@@ -120,7 +120,7 @@ export interface ContextJourney {
     keep?: string[];
     /** The plugin that keeps the materials and the summary as documents: installed in the new project. */
     documents?: { plugin_id: string; project_plugin_id: string };
-    take?: { plugin_id: string; project_plugin_id: string; code_root: string; output_set?: true };
+    take?: { plugin_id: string; project_plugin_id: string; code_root: string; default_set?: true };
   };
   /** What that plugin answered: where the person goes on, and how many of the round's materials went with the folder; `not_taken` when nothing was handed (the plugin gone, the output no longer the folder, or the plugin refused). */
   take_result?: { open: { item_id: string; title: string } | null; materials: number; of: number; not_taken?: "unavailable" | "moved" | "refused" };
@@ -145,13 +145,12 @@ export interface ContextJourney {
   oauth_status?: "pending" | "connected" | "cancelled" | "failed";
   oauth_state?: string;
   oauth_expires_at?: number;
-  /** Whether the page that started the authorization is the desktop app's, so the return goes back to it. */
-  oauth_desktop?: boolean;
   /**
    * The summary's batches: the round, its batches done and in all; `notes` are the batches whose notes are staged (by digest).
    * `batches` counts every call of the summary, done and still to come (later rounds estimated from how much the notes shrink).
+   * `redo` are staged notes no shorter than their batch: kept, and asked for again on the next pass.
    */
-  synthesis?: { key: string; stage: number; completed: number; total: number; notes: string[]; batches: { done: number; all: number }; timing: CallTiming };
+  synthesis?: { key: string; stage: number; completed: number; total: number; notes: string[]; redo?: string[]; batches: { done: number; all: number }; timing: CallTiming };
   /** Bytes of the chosen materials read so far and in all; a source read at the start (mail, pasted text) adds its own when read. */
   reading_bytes?: { done: number; total: number };
 }

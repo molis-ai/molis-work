@@ -154,7 +154,7 @@ export interface EvaluationOpportunityBasis {
 export interface EvaluationConditionBaseline {
   readonly platform_version?: string;
   readonly model?: { readonly provider: string; readonly model_id: string; readonly api_format?: ModelApiFormat };
-  readonly skills?: readonly { readonly id: string; readonly version: string | number }[];
+  readonly skills?: readonly { readonly id: string }[];
   readonly plugins?: Readonly<Record<string, string>>;
 }
 
@@ -237,8 +237,9 @@ export interface EvaluationExpectationResult {
 export interface EvaluationObservedConditions {
   readonly platform_versions: readonly string[];
   readonly models: readonly { readonly provider: string; readonly model_id: string }[];
-  readonly skills: readonly { readonly id: string; readonly version: string }[];
-  readonly plugins: Readonly<Record<string, string>>;
+  readonly skills: readonly { readonly id: string }[];
+  /** The plugins the records ran under, by UUID (a plugin has no version, decision 70). */
+  readonly plugins: readonly { readonly id: string }[];
   readonly record_count: number;
   readonly source_classes: readonly ObservationSourceClass[];
 }

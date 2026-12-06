@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, projectActionAvailability, recordShippedEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
 import { INBOX_ACTION_PERMISSIONS, inboxActions, inboxNextScene, inboxSceneBindingId } from "@molis-ai/molis-work-plugin-inbox";
 import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { createFunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
@@ -22,6 +22,9 @@ test("system capability pages derive unknown capabilities, bindings, lifecycle a
   // The project's plugins (Inbox among them) come from the Catalog, so the Host reads it the way the desktop does.
   const policy = projectActionAvailability((options, run) => withCatalog(options, run), home);
   catalog.close();
+  // The person turned Feed and Inbox on (batch 113 P3): what they use of the person's accounts (Inbox's connections:use) is agreed as that
+  // enable records it, which writing the catalog directly does not, or the plugin does not start.
+  await recordShippedEnabledConsentAtHome(home, created.project_id, ["feed", "inbox"]);
   const host = new MolisWorkLocalHost({ homeDirectory: home, functions: { env: {} }, actionAvailability: policy, sceneAvailability: policy });
   const withCatalog = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: "capabilities-ui-test-control-token" });
@@ -57,9 +60,9 @@ test("system capability pages derive unknown capabilities, bindings, lifecycle a
     const workbench = await read(`/projects/${project.project_id}/`);
     assert.doesNotMatch(workbench, /data-work-surface="functions"|data-directory-panel="functions"/);
     for (const query of ["openPlugin=functions&openItem=stable-rule", "panePlugin=functions&paneItem=stable-rule&workbenchPane=old-pane"]) {
-      const redirected = await fetch(`${base}/projects/${project.project_id}/?${query}&desktop=1`, { redirect: "manual" });
+      const redirected = await fetch(`${base}/projects/${project.project_id}/?${query}`, { redirect: "manual" });
       assert.equal(redirected.status, 302);
-      assert.equal(redirected.headers.get("location"), `/settings/judgment-rules?project=${project.project_id}&rule=stable-rule&desktop=1`);
+      assert.equal(redirected.headers.get("location"), `/settings/judgment-rules?project=${project.project_id}&rule=stable-rule`);
     }
     assert.match(await read(`/settings/judgment-rules?project=${project.project_id}`), /functions-system-editor/);
     assert.match(workbench, new RegExp(`href="/settings/kit\\?project=${project.project_id}"`));
@@ -69,11 +72,11 @@ test("system capability pages derive unknown capabilities, bindings, lifecycle a
     assert.doesNotMatch(global, /<script>untrusted\(\)<\/script>/);
     assert.match(global, /当前范围还没有保存的使用位置/);
     assert.doesNotMatch(global, /交互预览/);
-    const scoped = await read(`${selected}&project=${project.project_id}&desktop=1`);
+    const scoped = await read(`${selected}&project=${project.project_id}`);
     assert.match(scoped, /合同兼容/);
     assert.match(scoped, /inbox\.list/);
     assert.match(scoped, /已启用/);
-    assert.match(scoped, /project=.*desktop=1/);
+    assert.match(scoped, new RegExp(`project=${project.project_id}`));
     assert.equal(calls, 0, "browsing must not execute a judgment or probe its provider");
     assert.match(await read(`/settings/library?q=no-matches&project=${project.project_id}`), /没有符合条件的能力/);
     assert.equal((await fetch(`${base}/settings/library?project=missing`)).status, 404, "unknown scope must not silently show Home");
@@ -107,17 +110,17 @@ test("system capability pages derive unknown capabilities, bindings, lifecycle a
     assert.match(projectHistory, /selected-record/);
     assert.doesNotMatch(projectHistory, /global-record|other-record/);
     assert.match(await read("/settings/connections"), /<h1 id="settings-title">服务连接<\/h1>/);
-    const connectionsPage = await read(`/settings/connections?project=${project.project_id}&desktop=1`);
+    const connectionsPage = await read(`/settings/connections?project=${project.project_id}`);
     assert.match(connectionsPage, /data-connector-detail="typesafe"[\s\S]*data-functions-settings/);
     assert.match(connectionsPage, /<h3 id="functions-settings-title">/);
     assert.doesNotMatch(connectionsPage, /<h1 id="functions-settings-title">/);
-    assert.equal((await fetch(`${base}/settings/functions?project=${project.project_id}&desktop=1`, { redirect: "manual" })).headers.get("location"), `/settings/connections?project=${project.project_id}&desktop=1&connector=typesafe`);
+    assert.equal((await fetch(`${base}/settings/functions?project=${project.project_id}`, { redirect: "manual" })).headers.get("location"), `/settings/connections?project=${project.project_id}&connector=typesafe`);
     // 外部 AI 工具 holds what each client may use of Molis Work (the former 对外接入) as its second part.
     const runtimes = await read("/settings/runtimes");
     assert.match(runtimes, /<h1 id="settings-title">外部 AI 工具<\/h1>/);
     assert.match(runtimes, /data-mcp-settings[\s\S]*data-mcp-access/);
-    assert.match(await read(`/settings/runtimes?project=${project.project_id}&desktop=1`), /<form class="mcp-access-scope" method="get" action="\/settings\/runtimes"><input type="hidden" name="desktop" value="1">/);
-    assert.equal((await fetch(`${base}/settings/connectors?desktop=1&project=${project.project_id}`, { redirect: "manual" })).headers.get("location"), `/settings/connections?desktop=1&project=${project.project_id}`);
+    assert.match(await read(`/settings/runtimes?project=${project.project_id}`), /<form class="mcp-access-scope" method="get" action="\/settings\/runtimes">/);
+    assert.equal((await fetch(`${base}/settings/connectors?project=${project.project_id}`, { redirect: "manual" })).headers.get("location"), `/settings/connections?project=${project.project_id}`);
   } finally {
     if (server.listening) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     await host.close(); await rm(home, { recursive: true, force: true });

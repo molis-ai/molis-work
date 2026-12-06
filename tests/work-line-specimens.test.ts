@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createWorkbenchRenderer, renderMolisWorkNavigationSpecimen, renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench";
+import { createWorkbenchRenderer } from "@molis-ai/molis-work-app-workbench";
+import { renderMolisWorkNavigationSpecimen, renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench/board";
 import { installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
@@ -232,11 +233,7 @@ test("work-line CSS keeps static fallbacks before CSS Anchor Positioning overrid
       listJoin: items => items.join("、"),
       localeSwitchHref: () => "/",
     },
-    desktop: {
-      appendDesktopQueryToLocalHrefs: html => html,
-      withDesktopQuery: path => path,
-      bootstrapScript: "",
-    },
+    desktop: { bootstrapScript: "" },
     catalogTextPacks: () => [],
   }).renderMolisWorkWorkbenchStylesheet();
   assert.match(css, /\.work-event-page-facts>dd\[data-g="you"\]\{color:var\(--amber\)\}/u, "POLISH-41: event page state fact uses amber only for your-turn glyph");

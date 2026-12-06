@@ -5,7 +5,7 @@ import type { MemoryCaller } from "./service.js";
 import { MemoryOperations } from "./operations.js";
 import { MemoryScopeCommands, type Located } from "./scope-commands.js";
 import { assertManagedMemorySession, completeRevisionSnapshot, correctedMemoryMeta } from "./classification.js";
-import { MAX_TEXT, changeView, memoryActor } from "./shapes.js";
+import { changeView, memoryActor } from "./shapes.js";
 import { fromEntryMeta, toEntryMeta } from "./facts.js";
 import { disableEarlierContentUndo } from "./places.js";
 import { memoryErrors } from "./errors.js";
@@ -31,7 +31,7 @@ export class MemoryEdits {
       case "update": {
         let entry = located.entry;
         const text = typeof request.text === "string" ? request.text.trim() : null;
-        if (text !== null && (!text || text.length > MAX_TEXT)) throw memoryErrors.invalid(`记忆内容要在 1–${MAX_TEXT} 字之间`);
+        if (text !== null && !text) throw memoryErrors.invalid("记忆内容不能为空");
         if (request.kind && !MEMORY_FORMAL_KINDS.includes(request.kind)) throw memoryErrors.invalid("记忆类别只能是偏好、约定、背景事实或经验");
         const meta: MemoryMetaRecord = { ...located.meta, ...(request.kind ? { kind: request.kind } : {}), ...(request.applies ? { applies: request.applies } : {}),
           ...(request.expires_at !== undefined ? { expires_at: request.expires_at } : {}), updated_at: at };
@@ -147,8 +147,8 @@ export class MemoryEdits {
     let meta = correctedMemoryMeta(located.entry.meta, request, replay ? new Date(at) : this.ports.now(), caller);
     let text = located.entry.text;
     if (request.text !== undefined) {
-      if (typeof request.text !== "string" || !request.text.trim() || request.text.trim().length > MAX_TEXT)
-        throw memoryErrors.invalid(`记忆内容要在 1–${MAX_TEXT} 字之间`);
+      if (typeof request.text !== "string" || !request.text.trim())
+        throw memoryErrors.invalid("记忆内容不能为空");
       text = request.text.trim();
     }
     if (request.applies !== undefined) {

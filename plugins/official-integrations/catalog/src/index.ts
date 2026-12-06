@@ -101,15 +101,10 @@ export function catalogIntegrationManifest(connectorId: string): PluginManifest 
   const integrations = catalogIntegrations(connectorId);
   return {
     plugin_uuid: catalogPluginUuid(connectorId),
-    // 1.1.0: the account check moved to the connector action `connectors.account.read`.
-    // 1.2.0: declares its connection service and what it does with it (`connection_services`, `integrations`, and for a document
-    // import the ways of connecting it reads with).
-    // 1.3.0: a service that connects by OAuth declares its flow as data (W5-11).
-    version: "1.4.0",
     name: spec.title,
     ...(connectorId === "feishu" ? { name_text: { key: "feishu.connection.title" } } : connectorId === "wechat" ? { name_text: { key: "wechat.directory.name" } } : {}),
     kind: "integration",
-    publisher: { publisher_id: "io.adeptify", signature: "adeptify-official-signature-v1" },
+    publisher: { publisher_id: "io.adeptify" },
     entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
     permissions: [
       ...[spec.permission_host, ...(spec.additional_permission_hosts ?? [])].map(host => ({
@@ -125,7 +120,6 @@ export function catalogIntegrationManifest(connectorId: string): PluginManifest 
     ],
     capabilities: {
       provides: [`connector.driver.${connectorId}.v${CONNECTOR_DRIVER_VERSION}`, `signal.adapter.${connectorId}.v${SIGNAL_ADAPTER_VERSION}`],
-      consumes: ["connector.host.v1", "listener.host.v1", "signals.command.v1"],
     },
     artifacts: { produces: [], consumes: [] },
     ui: { contributions: [`settings.integration.${connectorId}`], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: connectorId } },

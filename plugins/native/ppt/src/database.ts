@@ -17,6 +17,7 @@ const PPT_SCHEMA = `
     artifact_version INTEGER NOT NULL DEFAULT 0,
     publication_pending_json TEXT
   );
+  CREATE INDEX presentations_page ON presentations (updated_at DESC, id DESC);
   CREATE TABLE presentation_copies (request_id TEXT PRIMARY KEY, source_id TEXT NOT NULL, target_id TEXT NOT NULL, created_at TEXT NOT NULL);
 `;
 /**

@@ -25,9 +25,6 @@ export interface PluginEvidenceRelease {
   readonly bodies_kept: number;
 }
 
-/** Most references one hold, release or reclaim names, so each is one bounded write. */
-export const PLUGIN_EVIDENCE_BATCH = 5_000;
-
 /**
  * The platform's evidence ledger (`horizontal/evidence`) as one plugin instance reaches it, given with `evidence:collect` to a plugin the Host
  * runs itself. A hold is keyed by the plugin's own `holder_key` (its object, e.g. a source); the partition and the installation are the Host's
@@ -60,12 +57,20 @@ interface SourcePullBase {
 /**
  * What a plugin may ask the platform to fetch. Closed on purpose: a public feed (a catalog entry, or one of the integration's addressed
  * definitions with the address a person gave) and the HTTP cursor of the last pull, or a query. No headers, method, redirect or proxy
- * setting, no provider, no budget: where the request goes is decided by the public-feed integration's own allowlists and the platform's
- * web search service, whose key the plugin never sees (M10: the kinds and the vocabulary are the integration's declarations).
+ * setting, no provider: where the request goes is decided by the public-feed integration's own allowlists, and a query by the person's
+ * default web search source, whose key the plugin never sees (M10: the kinds and the vocabulary are the integration's declarations).
  */
 export type SourcePullRequest =
   | (SourcePullBase & { readonly kind: "public_feed"; readonly definition_id: string; readonly address?: string; readonly cursor?: unknown })
-  | (SourcePullBase & { readonly kind: "web_query"; readonly query: string });
+  | (SourcePullBase & {
+    readonly kind: "web_query";
+    readonly query: string;
+    /**
+     * How many of the first search results the platform reads the page of, with its public link reader; each page read is one material.
+     * The plugin's own choice: the platform fixes no number.
+     */
+    readonly read_pages: number;
+  });
 
 export type SourcePullKind = SourcePullRequest["kind"];
 
@@ -205,7 +210,7 @@ export interface ConnectorSignalDraft {
 
 /** An integration's adapter (`PluginIntegrationContribution.bind().signal_adapter`): the provider's raw events made into signal drafts. */
 export interface RawEventAdapter {
-  readonly adapter: { plugin_id: string; version: string };
+  readonly adapter: { plugin_id: string };
   toSignalDraft(event: ConnectorRawEvent, context: { project_id: string; source_id: string }): ConnectorSignalDraft;
 }
 
@@ -232,7 +237,10 @@ export interface PluginConnectorSourceClient {
   pull(request: ConnectorPullRequest, options?: { readonly signal?: AbortSignal }): Promise<ConnectorPullReceipt>;
   /** The integration's adapter on one raw event. Pure: it reads no account. */
   adapt(request: { readonly slot_id: string; readonly integration_id: string; readonly record_key: string; readonly event: ConnectorRawEvent }): Promise<ConnectorSignalDraft>;
-  /** For services the Manifest declares a slot for: whether the Home has a connected account of each, whether it can be pulled, and its name. */
+  /**
+   * For services the Manifest declares a slot for: whether the Home has a connected account of each, whether it can be pulled, and its name;
+   * never a credential or token. A pure read: any call of this installation may ask, asked of the permission service as a read.
+   */
   accounts(service_ids: readonly string[]): Promise<Readonly<Record<string, PluginConnectorAccountState>>>;
 }
 
@@ -271,7 +279,7 @@ export interface PluginSourcePullClient {
   /** Forgets the platform's search records of these pulls in this project; returns how many went. */
   forget?(operation_ids: readonly string[]): Promise<{ readonly records_deleted: number }>;
   /** The published findings of a research library repository, read by the platform: no path of its cache, no Git output, only the entries. */
-  /** Present with `sources:pull_public_feed`. Pure: usable in any call of this installation that declares the permission, read-only calls included. */
+  /** Present with `sources:pull_public_feed`. Pure: usable in any call of this installation, read-only calls included, asked of the permission service as a read; the person turning the permission off refuses it. */
   readonly vocabulary?: PluginSourceVocabulary;
   readonly repository?: { read(request: RepositoryReadRequest, options?: { readonly signal?: AbortSignal }): Promise<RepositoryReadResult> };
   /** Present with `sources:pull_connector`. */

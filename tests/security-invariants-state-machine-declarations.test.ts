@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { STATE_MACHINE_DECLARATION_LIMITS, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { STATE_VOCABULARIES } from "@molis-ai/molis-work-contracts/platform/state-vocabulary";
 import { STATE_RING_FAMILIES } from "@molis-ai/molis-work-contracts/platform/ui";
 import { KNOWLEDGE_CARD_STATES } from "@molis-ai/molis-work-contracts/services/knowledge";
@@ -23,9 +23,9 @@ const transitions = {
 } as const;
 const manifest: PluginManifest = {
   plugin_uuid: pluginId, name: "State probe", version: "1.0.0", kind: "app",
-  publisher: { publisher_id: "state-probe", signature: "fixture" },
+  publisher: { publisher_id: "state-probe" },
   entrypoints: [{ deployment: "local", entrypoint: "./must-not-run.mjs" }],
-  permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+  permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
   ui: { contributions: [] },
 };
 
@@ -42,18 +42,20 @@ test("SMP-03 SMP-07 untrusted declarations reject wrong identity, bounds, shapes
   const invalid = [
     { ...data, machine_id: "platform.plugin-runtime.item" },
     { ...data, machine_id: "io.molis.work.another.item" },
-    { ...data, machine_id: pluginId + "." + "a".repeat(STATE_MACHINE_DECLARATION_LIMITS.id) },
     { ...data, version: 0 }, { ...data, initial: "unknown" }, { ...data, terminal: ["closed", "closed"] },
     { ...data, terminal: ["unknown"] }, { ...data, states: { idle: "made-up" } },
-    { ...data, states: Object.fromEntries(Array.from({ length: STATE_MACHINE_DECLARATION_LIMITS.states + 1 }, (_, i) => ["s" + i, "idle"])) },
+    { ...data, states: Object.fromEntries(Array.from({ length: 65 }, (_, i) => ["s" + i, "idle"])) },
     { ...data, transitions }, { ...data, value: "business contents" }, null,
   ];
   for (const machine of invalid) assert.throws(() => parsePluginManifest({ ...manifest, state_machines: [machine] }), { code: "state_machines.declaration_invalid" });
-  for (const machines of [[data, data], Array.from({ length: STATE_MACHINE_DECLARATION_LIMITS.machines + 1 }, () => data), {}]) {
+  for (const machines of [[data, data], Array.from({ length: 33 }, () => data), {}]) {
     assert.throws(() => parsePluginManifest({ ...manifest, state_machines: machines }), { code: "state_machines.declaration_invalid" });
   }
   assert.deepEqual(parsePluginManifest({ ...manifest, state_machines: [data] }).state_machines, [data]);
   assert.equal(parsePluginManifest(manifest).state_machines, undefined);
+  const states = { ...data.states, ...Object.fromEntries(Array.from({ length: 65 }, (_, i) => ["s" + i, "idle"])) };
+  const many = Array.from({ length: 33 }, (_, index) => ({ ...data, machine_id: pluginId + ".machine" + index, states }));
+  assert.deepEqual(parsePluginManifest({ ...manifest, state_machines: many }).state_machines, many);
 });
 
 test("SMP-03 SMP-05 SMP-15 definitions check edges and permit a trigger reference before actions are registered", () => {
@@ -83,7 +85,7 @@ test("SMP-04 makes and validates the template for a plugin UUID whose first segm
   const id = "2f7c4e19-8d3a-4b6e-9c21-5a0d7e3b8f64";
   const messages: string[] = [];
   const output = { stdout: (line: string) => messages.push(line), stderr: (line: string) => messages.push(line) };
-  assert.equal(await runPluginCli(["create", path, id, "example", "signed-label"], output), 0, messages.join("\n"));
+  assert.equal(await runPluginCli(["create", path, id, "example"], output), 0, messages.join("\n"));
   assert.equal(await runPluginCli(["validate", join(path, "manifest.json")], output), 0, messages.join("\n"));
   const created = JSON.parse(await readFile(join(path, "manifest.json"), "utf8")) as PluginManifest;
   assert.equal(created.state_machines?.[0]?.machine_id, id + ".result");

@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test, { type TestContext } from "node:test";
+import test from "node:test";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bindPluginActionRoute, type ActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, handleProjectPluginHttp, openProjectVersionStores, hostDependencyCheck } from "@molis-ai/molis-work-app-local-host";
@@ -174,9 +174,9 @@ test("formal Runtime HTTP entry discovers a new registered plugin without a Host
   let starts = 0;
   const definition: PluginDefinition = {
     manifest: { plugin_uuid: pluginId, version: "1.0.0", name: "Unfamiliar",
-      kind: "app", publisher: { publisher_id: "example", signature: "runtime-http-discovery" },
+      kind: "app", publisher: { publisher_id: "example" },
       entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
-      capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       actions: [action], routes: [{ route_id: action.capability_id, method: "POST", path: "/persist" }] },
     async start(context) {
       starts++;
@@ -265,9 +265,9 @@ test("product Web server mounts a registered unfamiliar plugin with control-toke
     assert.ok(started.platform);
     const definition: PluginDefinition = {
       manifest: { plugin_uuid: pluginId, version: "1.0.0", name: "Web Note",
-        kind: "app", publisher: { publisher_id: "example", signature: "web-note-example" },
+        kind: "app", publisher: { publisher_id: "example" },
         entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
-        capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+        capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
         actions: [action], routes: [{ route_id: action.capability_id, method: "POST", path: "/notes" }] },
       async start(context) { return { kind: "app", actions: [{ ...action, handle: (_caller, input) => {
         handled.push(Object.keys(input as object));
@@ -392,7 +392,7 @@ test("S-47 RAC-79 W5-06-STAGE-01 a project Runtime plugin's stage is its running
     assert.doesNotMatch(unavailable, /data-form-new/u, "a stopped instance's stage is not drawn from the build catalog");
   }
   assert.equal((await platform.supervisor.restart(FORM_PLUGIN_ID)).status, "running");
-  assert.equal((await (await request(`/projects/${one.project_id}/api/plugins/${FORM_PLUGIN_ID}/forms`)).json()).forms.length, 0);
+  assert.equal((await (await request(`/projects/${one.project_id}/api/plugins/${FORM_PLUGIN_ID}/forms`)).json()).items.length, 0);
   const back = await page();
   assert.match(back, /data-form-new/u);
   assert.doesNotMatch(back, formUnavailable);
@@ -573,8 +573,10 @@ test("RAC-612 RAC-613 RAC-614 the served client ignores forged controls, shows a
   }
 
   refuse = false;
-  await navigate(() => click(button)); // The production listener, not the test, calls location.reload().
+  await evaluate("window.__samePage = true");
+  await click(button); // The stage becomes the one the server draws now, in place.
   await waitFor(`!document.querySelector(${JSON.stringify(stage)}) && !!document.querySelector('[data-work-surface="form"]')`);
+  assert.equal(await evaluate("window.__samePage"), true, "restarted in place, not reloaded");
   assert.equal(platform.runtime.get(installId).state, "running");
   const form = await pluginFrameBrowser(t, browser, "form");
   await form.waitFor("!!document.querySelector('[data-form-new]')");
@@ -588,7 +590,7 @@ test("RAC-612 RAC-613 RAC-614 the served client ignores forged controls, shows a
   await reloadPage();
   await click('[data-plugin-strip] [data-plugin-id="form"]');
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(button)}).dataset.projectPluginRestart`), "release-quarantine");
-  await navigate(() => click(button));
+  await click(button);
   await waitFor(`!document.querySelector(${JSON.stringify(stage)})`);
   assert.equal(platform.runtime.get(installId).state, "running");
   assert.deepEqual(requests.at(-1), { url: `/projects/${projectId}/api/plugins/${encodeURIComponent(FORM_PLUGIN_ID)}/release-quarantine`, method: "POST", token: pageProof });
@@ -640,6 +642,6 @@ test("S-47 RAC-79 W5-06-STAGE-01 the real Form frame stays usable after a stoppe
   assert.equal(await frame.evaluate("document.querySelectorAll('[data-project-plugin-unavailable]').length"), 0);
   await frame.click("[data-form-new]");
   await frame.waitFor("document.querySelector('[data-form-stage-workspace]')?.hidden === false && document.querySelector('[data-form=workbench]')?.getAttribute('aria-busy') === 'false'");
-  const created = await browser.web.get<{ forms: readonly unknown[] }>(`/projects/${projectId}/api/plugins/${FORM_PLUGIN_ID}/forms`);
-  assert.equal(created.forms.length, 1, "after recovery the real frame creates a persisted Form");
+  const created = await browser.web.get<{ items: readonly unknown[] }>(`/projects/${projectId}/api/plugins/${FORM_PLUGIN_ID}/forms`);
+  assert.equal(created.items.length, 1, "after recovery the real frame creates a persisted Form");
 });

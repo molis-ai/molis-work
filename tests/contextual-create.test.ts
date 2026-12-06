@@ -243,7 +243,7 @@ test("W4-2-03 W4-2-04: 存为文档 is made at once by Pages, in Pages too, and 
     const retried = await create("req-doc");
     assert.equal(retried.subject?.id, document.id, "the same request makes it once");
     assert.equal(retried.undo_token, undefined, "a retry made nothing, so it has nothing to take back");
-    assert.equal((await invoke<{ documents: PagesDocument[] }>("pages.list", {})).documents.length, 1);
+    assert.equal((await invoke<{ items: PagesDocument[] }>("pages.list", {})).items.length, 1);
 
     // Under a heading, the heading is the title.
     const under = await create("req-doc-2", { ...focus("p2", "接口先不改，只加一层适配。"), surroundings: { heading_path: ["方案", "兼容性"], before: "", after: "" } });
@@ -264,7 +264,7 @@ test("W4-2-03 W4-2-04: 存为文档 is made at once by Pages, in Pages too, and 
     const again = await create("req-doc");
     assert.deepEqual([again.created, again.subject?.id, again.undo_token], [true, document.id, undefined]);
     assert.equal((await get(document.id)).title, "改过的标题", "still there, as it was edited");
-    assert.equal((await invoke<{ documents: PagesDocument[] }>("pages.list", {})).documents.some(item => item.id === document.id), true);
+    assert.equal((await invoke<{ items: PagesDocument[] }>("pages.list", {})).items.some(item => item.id === document.id), true);
     // The call that made it says so (`created_version`, which the undo reads); a retry does not.
     const fields = { title: "直接调用", markdown: "正文", request_id: "req-direct" };
     assert.equal((await invoke<{ created_version?: number }>("pages.create", fields, 1)).created_version, 1);

@@ -7,7 +7,7 @@ import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer } from "./local-web-core.js";
-import { LOCALE_COOKIE, MolisWorkLocalHost, ModelProviderStore, withConnectorConnections, ensureSystemAgentService, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
+import { LOCALE_COOKIE, MolisWorkLocalHost, ModelProviderStore, recordShippedEnabledConsentAtHome, withConnectorConnections, ensureSystemAgentService, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
 import { LocalSqliteStorage, createFileSecretStore, runWithMolisWorkHome, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { cogniaModelResponse } from "./cognia-model-response.js";
@@ -34,6 +34,9 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
   const project = await catalog.createProject({ display_name: "Coding product path", actor_id: "web-user" });
   const other = await catalog.createProject({ display_name: "Other material owner", actor_id: "web-user" });
   for (const row of [project, other]) catalog.addProjectPlugin({ project_id: row.project_id, plugin_id: "coding", actor_id: "web-user" });
+  // The person turned these plugins on (Coding and the Git it brings), as the product's own entries record it (决定 70 行为即授权; batch 113
+  // P3): their agreement to the services those plugins use only on a stored allow.
+  for (const row of [project, other]) await recordShippedEnabledConsentAtHome(home, row.project_id, catalog.listProjectPlugins(row.project_id));
   catalog.close();
   const requests: CodingProviderRequest[] = [];
   // Every Provider request, including Knowledge and invalid JSON; kept in memory, never printed as diagnostics.
@@ -85,13 +88,13 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
     return { status: response.status, body: await response.json() as Output };
   };
   // The folder is the project's output, set in the project's settings as the person does: Coding writes and runs only there (SSC-15, SSC-17).
-  type Directories = { directories: Array<{ workspace_id: string; canonical_path: string; roles: string[] }>; revision: string };
+  type Directories = { directories: Array<{ workspace_id: string; canonical_path: string; default: boolean }>; revision: string };
   const read = await call<Directories>(project.project_id, "/api/project-settings/directories");
   assert.equal(read.status, 200, JSON.stringify(read.body));
   const set = await call<Directories>(project.project_id, "/api/project-settings/directories",
-    { change: "set_output", input: { workspace_path: directory, expected_revision: read.body.revision } });
+    { change: "set_default", input: { workspace_path: directory, expected_revision: read.body.revision } });
   assert.equal(set.status, 200, JSON.stringify(set.body));
-  const output = set.body.directories.filter(item => item.roles.includes("output"));
+  const output = set.body.directories.filter(item => item.default);
   assert.equal(output.length, 1, JSON.stringify(set.body));
   const workspaceId = output[0]!.workspace_id;
   const ended = (ref: AgentRunRef) => new Promise<AgentRunView>((resolve, reject) => {

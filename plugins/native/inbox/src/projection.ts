@@ -6,6 +6,11 @@ import type {
 } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import type { JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
+import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+
+export const inboxOrigin = (entry: Pick<AttentionEntryRecord, "subject_type" | "subject_id">): ActionSubject => ({
+  kind: entry.subject_type === "goal_decision" ? "goal" : entry.subject_type === "source_fault" ? "source" : entry.subject_type, id: entry.subject_id,
+});
 
 export type InboxUiFilter = "active" | "history";
 
@@ -21,8 +26,11 @@ export interface InboxSubjectRef {
   readonly open: InboxOpenTarget | null;
 }
 
+/** A judgment as Inbox gives it: one of content that has changed since the model read it is kept and says so. */
+export type InboxJudgment = JudgmentRecord & { readonly based_on_earlier_version?: true };
+
 export interface InboxUiEntry {
-  readonly next_judgment?: JudgmentRecord | null;
+  readonly next_judgment?: InboxJudgment | null;
   /** Inbox's key for the entry (`attentionEntryKey`): what the page, its routes and links name it by. */
   readonly entry_key: string;
   readonly entry_id: string;
@@ -93,7 +101,7 @@ function fromWorkflow(entry: AttentionEntryRecord): boolean {
 }
 
 export type InboxEntryProjectionRecord = AttentionEntryRecord & {
-  next_judgment?: JudgmentRecord | null;
+  next_judgment?: InboxJudgment | null;
   suggested_behavior_ids?: readonly string[];
 };
 
@@ -139,7 +147,11 @@ export function buildInboxUiEntries(
         next_judgment: entry.next_judgment,
       };
     })
-    .sort((left, right) => right.attention_rank - left.attention_rank || right.updated_at.localeCompare(left.updated_at));
+    .sort(compareInboxRows);
+}
+
+export function compareInboxRows(left: Pick<InboxUiEntry, "attention_rank" | "updated_at" | "entry_key">, right: Pick<InboxUiEntry, "attention_rank" | "updated_at" | "entry_key">): number {
+  return right.attention_rank - left.attention_rank || right.updated_at.localeCompare(left.updated_at) || left.entry_key.localeCompare(right.entry_key);
 }
 
 function nextAction(

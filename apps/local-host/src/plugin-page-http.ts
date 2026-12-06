@@ -1,4 +1,4 @@
-import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { builtinPluginByManifestId } from "./plugin-registry.js";
 import { hostSurfaceByManifestId } from "./host-surfaces.js";
@@ -13,10 +13,15 @@ import { homeStageHalves } from "./home-plugin-http.js";
 import { pageConnectionSlot } from "./plugin-connection-slots-http.js";
 import { pageConnectionNeed } from "./plugin-connection-need-http.js";
 import { PAGE_INSTALL_MAX_BYTES, pagePackageInstall } from "./plugin-page-install-http.js";
-import { pagePerson, pageTaskGrants } from "./plugin-page-task-grants-http.js";
 import { stageObjectAction } from "@molis-ai/molis-work-app-workbench";
 import { stageOpeningView } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { handlePageLocales } from "./web-ui-locales.js";
+import { localWebActionContext } from "./local-web-actions.js";
+import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
+
+/** The person this authenticated page request belongs to, as the Host's own local entry builds them, for the life of the page. */
+const pagePerson = (context: WebRequestContext, project: LocalHostProjectReference | undefined, signal: AbortSignal): Promise<ActionCallContext> =>
+  localWebActionContext(context.localHost, project, LOCAL_OWNER_PERMISSIONS, signal);
 
 /** Resolve the same running stage half as rendering; the request names a surface, never an installation. */
 async function stagePageSelection(context: WebRequestContext, project: LocalHostProjectReference | undefined, body: Record<string, unknown>) {
@@ -70,9 +75,8 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
   const workspace = url.pathname === "/api/host/plugin-page-workspaces" && request.method === "POST";
   const slot = url.pathname === "/api/host/plugin-page-slot" && request.method === "POST";
   const need = url.pathname === "/api/host/plugin-page-connection" && request.method === "POST";
-  const taskGrants = url.pathname === "/api/host/plugin-page-task-grants" && request.method === "POST";
   const install = url.pathname === "/api/host/plugin-page-install" && request.method === "POST";
-  if (!invalidate && !install && !slot && !need && !taskGrants && !workspace && !files && !action && !check && !(url.pathname === "/api/host/plugin-pages" && request.method === "POST") && !(close && request.method === "DELETE")) return false;
+  if (!invalidate && !install && !slot && !need && !workspace && !files && !action && !check && !(url.pathname === "/api/host/plugin-pages" && request.method === "POST") && !(close && request.method === "DELETE")) return false;
   try {
     if (!serverOptions.homeDirectory) throw new ActionError("actions.unavailable", "插件页面需要 Home");
     const pages = pluginPagesFor(serverOptions.homeDirectory);
@@ -85,7 +89,7 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
       pages.events.invalidate(page.refreshOwner, target, page.origin_page);
       sendLocalWebJson(response, 200, {}); return true;
     }
-    // A signed package rides in the install sheet's preview (as large as the settings door takes one); every other body is small.
+    // A package rides in the install sheet's preview (as large as the settings door takes one); every other body is small.
     const body = await readLocalWebBody(request, ...(install ? [PAGE_INSTALL_MAX_BYTES] : []));
     if (install) {
       try { sendLocalWebJson(response, 200, await pagePackageInstall(context, project, body)); }
@@ -100,7 +104,6 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
     if (slot) {
       sendLocalWebJson(response, 200, await pageConnectionSlot(context, project, body)); return true;
     }
-    if (taskGrants) { sendLocalWebJson(response, 200, await pageTaskGrants(context, project, body)); return true; }
     if (close) {
       if (!body || Object.keys(body).some(key => key !== "closing")) throw new ActionError("actions.input_invalid", "关闭请求无效");
       await pages.finish(close[1]!, body.closing as { reference: ActionReference; input: unknown } | undefined);
@@ -139,7 +142,7 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
       const projectInstallation = page.installedRoute()?.projectId != null;
       const beforeBackgroundEffect = async () => {
         const surface = hostSurfaceByManifestId(page.plugin_id);
-        // The signed page already holds the project's installation. Only a Home page can depend on a Home registration under the same id.
+        // The installed page already holds the project's installation. Only a Home page can depend on a Home registration under the same id.
         const homeKey = surface || projectInstallation ? undefined : localHost.homePlugins?.registered().find(item => item.manifest.plugin_uuid === page.plugin_id)?.key;
         const key = page.project_key ?? (surface ? undefined : builtinPluginByManifestId(page.plugin_id)?.project_plugin_id ?? homeKey);
         if (shown && key && !(await shown()).includes(key)) throw new ActionError("actions.plugin_disabled", "此项目未启用该插件");

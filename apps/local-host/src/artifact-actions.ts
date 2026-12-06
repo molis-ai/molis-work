@@ -89,7 +89,7 @@ export function artifactActionProvider(runtime: MolisWorkProjectRuntime, options
       })),
       openProjectReference: async input => {
         const workspace = await options.workspaceFor?.(runtime.project_id);
-        // A default output directory not made yet holds no file to open; nothing makes it (§3 「碰磁盘的调用方」).
+        // A default location not made yet holds no file to open; nothing makes it (§3 「碰磁盘的调用方」).
         if (workspace && options.prepareDirectory && !(await options.prepareDirectory(runtime.project_id, workspace.workspace_id, "read")).exists) {
           throw hostErrors.project_reference_not_found("项目内引用文件不存在");
         }

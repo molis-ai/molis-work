@@ -13,11 +13,10 @@ import { MolisWorkLocalHost, PLUGIN_CONSENT_PERMISSIONS, pluginConsentActions, p
 // is rewritten; the host's own build does not agree again afterwards; what stood on the agreement (the 常开 list) stops at once.
 
 const GOALS = "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891";
-const SIGNATURE = "goals-signature";
 const AT = "2026-10-25T00:00:00.000Z";
 const LATER = "2026-10-26T00:00:00.000Z";
 const record = (ledger: PluginConsentLedger, grantedBy: "user" | "host_build" = "host_build") =>
-  ledger.record({ plugin_id: GOALS, publisher_signature: SIGNATURE, manifest_digest: "digest", granted_by: grantedBy, grants: [{ kind: "default_group", subject: "group" }], at: AT })[0]!;
+  ledger.record({ plugin_id: GOALS, manifest_digest: "digest", granted_by: grantedBy, grants: [{ kind: "default_group", subject: "group" }], at: AT })[0]!;
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
 
 const memory = (): PluginConsentLedger => new MemoryPluginConsentLedger();
@@ -25,11 +24,11 @@ const sqlite = (): PluginConsentLedger => { const db = new DatabaseSync(":memory
 
 function revokesOnce(ledger: PluginConsentLedger): void {
   const row = record(ledger);
-  assert.equal(consentStands(ledger.consents(GOALS), SIGNATURE, "default_group", "group"), true);
+  assert.equal(consentStands(ledger.consents(GOALS), "default_group", "group"), true);
   assert.deepEqual(ledger.revoke(row.consent_id, AT), { ...row, revoked_at: AT });
   assert.equal(ledger.revoke(row.consent_id, LATER)?.revoked_at, AT, "revoking again keeps the first time");
   assert.equal(ledger.revoke("no-such-row", AT), null);
-  assert.equal(consentStands(ledger.consents(GOALS), SIGNATURE, "default_group", "group"), false, "the standing agreement is gone at once");
+  assert.equal(consentStands(ledger.consents(GOALS), "default_group", "group"), false, "the standing agreement is gone at once");
   assert.deepEqual(ledger.consents(GOALS).map(item => [item.consent_id, item.granted_by, item.revoked_at]), [[row.consent_id, "host_build", AT]], "the row stays, with who agreed");
 }
 
@@ -37,10 +36,10 @@ function hostDoesNotAgreeAgain(ledger: PluginConsentLedger): void {
   const row = record(ledger);
   ledger.revoke(row.consent_id, AT);
   assert.deepEqual(record(ledger, "host_build"), undefined, "the next start of the Host writes nothing");
-  assert.equal(consentStands(ledger.consents(GOALS), SIGNATURE, "default_group", "group"), false);
+  assert.equal(consentStands(ledger.consents(GOALS), "default_group", "group"), false);
   const again = record(ledger, "user");
   assert.notEqual(again.consent_id, row.consent_id);
-  assert.equal(consentStands(ledger.consents(GOALS), SIGNATURE, "default_group", "group"), true, "agreeing again is the person's own act");
+  assert.equal(consentStands(ledger.consents(GOALS), "default_group", "group"), true, "agreeing again is the person's own act");
 }
 
 test("RAC-385 S-77 the memory ledger: revoking writes revoked_at once, answers the row, and an unknown id answers nothing", () => revokesOnce(memory()));

@@ -9,12 +9,12 @@ import test from "node:test";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { homeIntegrationRegistry, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { integrationCode, integrationPackage } from "./fixtures/home-upgrade-source.js";
-import { newPublisher, signedPackage } from "./fixtures/code-package.js";
+import { packageAuthor, codeBundle } from "./fixtures/code-package.js";
 import { person, ref } from "./fixtures/home-sandbox.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
-test("RAC-2619 S-95 C7 real signed File previews show exact origins for initial installation and Home upgrade; cancel writes nothing; the confirmed upgrade's own origins take effect", { skip: process.platform !== "darwin", timeout: 150_000 }, async t => {
+test("RAC-2619 S-95 C7 real package file previews show exact origins for initial installation and Home upgrade; cancel writes nothing; the confirmed upgrade's own origins take effect", { skip: process.platform !== "darwin", timeout: 150_000 }, async t => {
   const executable = requiredHeadlessTestBrowser();
   const directory = await mkdtemp(join(tmpdir(), "t141-browser-"));
   let browser: ChromeHarness | undefined;
@@ -26,7 +26,7 @@ test("RAC-2619 S-95 C7 real signed File previews show exact origins for initial 
   await page.command("Page.enable");
   await Promise.all([browser.event("Page.domContentEventFired"), page.command("Page.navigate", { url: f.origin + `/projects/${project.project_id}/settings/plugins` })]);
   await page.wait("!!document.querySelector('[data-plugin-trust-pick]')");
-  const publisher = newPublisher(), first = integrationPackage(publisher), pluginId = first.payload.manifest.plugin_uuid;
+  const publisher = packageAuthor(), first = integrationPackage(publisher), pluginId = first.payload.manifest.plugin_uuid;
   const next = integrationPackage(publisher, { version: "1.1.0", title: "New feed <b>plain</b>", origins: ["https://new.example.com", "https://second.example.com", "https://a-long-regional-subdomain-for-wrapping-checks.api.example.com"],
     code: integrationCode(pluginId, "1.1.0", "v2") });
   const select = async (bundle: typeof first, name: string) => {
@@ -103,13 +103,13 @@ test("RAC-2619 S-95 C7 real signed File previews show exact origins for initial 
   await Promise.all([browser.event("Page.domContentEventFired"), page.command("Page.reload")]);
   await page.wait("document.querySelector('[data-plugin-trust-list]')?.innerText.includes('1.1.0')");
   // The same real picker continues to compare project packages against the project's list.
-  const projectPublisher = newPublisher(), projectBundle = signedPackage(projectPublisher);
+  const projectPublisher = packageAuthor(), projectBundle = codeBundle(projectPublisher);
   const client = f.host.actionClient(project.reference);
   const preview = await client.invoke(person(project.project_id), ref(pluginInstallActions.preview), { bundle: projectBundle }) as { preview_id: string };
   await client.invoke(person(project.project_id), ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
   await Promise.all([browser.event("Page.domContentEventFired"), page.command("Page.reload")]);
   await page.wait("document.querySelector('[data-plugin-trust-list]')?.innerText.includes('1.0.0')");
-  await select(signedPackage(projectPublisher, (_files, manifest) => { manifest.upgrade_compatibility = { compatible_from_versions: ["1.0.0"] }; }, { version: "1.1.0" }), "project-upgrade");
+  await select(codeBundle(projectPublisher, (_files, manifest) => { manifest.upgrade_compatibility = { compatible_from_versions: ["1.0.0"] }; }, { version: "1.1.0" }), "project-upgrade");
   assert.match(await text(), /1\.0\.0/); assert.match(await text(), /1\.1\.0/);
   assert.ok(!(await text()).includes("Addresses it reaches with your connected account"), "an app with no origins has no empty service group"); await cancel();
 });

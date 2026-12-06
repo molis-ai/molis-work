@@ -48,13 +48,15 @@ export function subagentExecution(authority: AgentStartAuthority, runtimeId: str
       const granted = await authority.actions(runtimeId, undefined, session, { consumer: "agent", named: structuredClone(authority.skillCatalog?.named ?? []), round: randomUUID() });
       // The child has its own session context and may use ordinary authorized actions/reviews. The parent's delegation,
       // delivery and memory tools are bound to its Work and cannot become a child's authority by object inheritance.
-      const { discover, invoke, check, offer, direct, prepareReview } = granted;
+      // `budgetSkills` stays: the child's round gets its own text budget for Skills it picks (D-15), set by the adapter that binds it.
+      const { discover, invoke, check, offer, direct, prepareReview, budgetSkills } = granted;
       return { operate: role.execution === "operate", client: {
         discover: () => discover.call(granted), invoke: (...args) => invoke.call(granted, ...args),
         ...(check ? { check: (...args: Parameters<NonNullable<typeof check>>) => check.call(granted, ...args) } : {}),
         ...(offer ? { offer: (...args: Parameters<NonNullable<typeof offer>>) => offer.call(granted, ...args) } : {}),
         ...(prepareReview ? { prepareReview: (...args: Parameters<NonNullable<typeof prepareReview>>) => prepareReview.call(granted, ...args) } : {}),
         ...(direct ? { direct: (...args: Parameters<NonNullable<typeof direct>>) => direct.call(granted, ...args) } : {}),
+        ...(budgetSkills ? { budgetSkills: (autoChars: number) => budgetSkills.call(granted, autoChars) } : {}),
       } };
     },
   };

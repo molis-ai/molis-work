@@ -12,7 +12,7 @@ import { createAppearanceOwner } from '@molis-ai/molis-work-service-appearance';
 import { AdoptionStore } from '@molis-ai/molis-work-service-blueprints';
 import { createFunctionsService } from '@molis-ai/molis-work-module-judgment-rules';
 import { AttentionModule } from '@molis-ai/molis-work-module-attention-resumption';
-import { createSurfaceCorrections } from '@molis-ai/molis-work-service-surfaces';
+import { createHomeLayouts, createSurfaceCorrections } from '@molis-ai/molis-work-service-surfaces';
 import type { Blueprint } from '@molis-ai/molis-work-contracts/platform/blueprints';
 import { ASSISTANT_PLUGIN_ID } from '@molis-ai/molis-work-contracts/services/assistant';
 import { syncNamespace, type SyncSelection } from '@molis-ai/molis-work-module-sync-replication';
@@ -36,7 +36,7 @@ import { person } from './fixtures/home-runtime.js';
 import {SourcesModule,fromProjectConnection} from '@molis-ai/molis-work-plugin-feed/store';
 import {openCharacters} from '@molis-ai/molis-work-module-characters';
 import {LOCAL_PERSON_ACTOR_ID} from '@molis-ai/molis-work-contracts/platform/actions';
-import {CHARACTER_PLUGIN_ID} from '@molis-ai/molis-work-contracts/modules/characters';
+import { CHARACTER_PLUGIN_ID } from '@molis-ai/molis-work-contracts/modules/characters';
 test('Host exposes and transfers all registered creative collections through the shared coordinator',{timeout:60000},async t=>{
   const f=personalSyncFixture(t),previous=process.env.MOLIS_WORK_SYNC_LOCAL;process.env.MOLIS_WORK_SYNC_LOCAL='1';
   t.after(()=>{if(previous===undefined)delete process.env.MOLIS_WORK_SYNC_LOCAL;else process.env.MOLIS_WORK_SYNC_LOCAL=previous;});t.mock.method(globalThis,'fetch',f.transport);
@@ -66,8 +66,8 @@ test('Host exposes and transfers all registered creative collections through the
     new SourcesModule(fromProjectConnection(scheduleStore.db)).commands.save({project_id:project.project_id,source_id:'portable-source',kind:'github',definition_id:'github.notifications',sync_kind:'github',name:'跨设备来源',description:'只同步描述与历史',status:'active',enabled:true,origin:'molis_work',config:{connection_id:'this-device-only-connection'},schedule:{mode:'interval',enabled:true,interval_minutes:30,next_pull_at:null},connection_ref:'this-device-only-reference',account_label:'This device',last_sync_at:null,last_outcome:null,last_error_code:null,imported_at:'2026-10-18T00:00:00.000Z',updated_at:'2026-10-18T00:00:00.000Z'});
   }finally{scheduleStore.close();}
   await a.run();await b.run();
-  const selections=[formManifest,datasetManifest,pptManifest,lingguangManifest,workflowsManifest,jellyManifest,todoManifest,scheduleManifest,feedManifest].flatMap(m=>m.sync!.collections.map(c=>({plugin_id:m.plugin_uuid,publisher_id:m.publisher.publisher_id,publisher_signature:m.publisher.signature,collection_id:c.id,schema_version:c.schema_version})));
-  selections.push({plugin_id:CHARACTER_PLUGIN_ID,publisher_id:'molis',publisher_signature:'official-characters-binding',collection_id:'records',schema_version:1});
+  const selections=[formManifest,datasetManifest,pptManifest,lingguangManifest,workflowsManifest,jellyManifest,todoManifest,scheduleManifest,feedManifest].flatMap(m=>m.sync!.collections.map(c=>({plugin_id:m.plugin_uuid,collection_id:c.id,schema_version:c.schema_version})));
+  selections.push({plugin_id:CHARACTER_PLUGIN_ID,collection_id:'records',schema_version:1});
   for(const selection of selections){const available=a.status().collections.find(row=>row.selection.plugin_id===selection.plugin_id&&row.selection.collection_id===selection.collection_id);assert.ok(available,selection.plugin_id+' '+selection.collection_id+' '+JSON.stringify(a.status().collections));assert.deepEqual(available.selection,selection);}assert.ok(a.status().collections.some(c=>c.selection.plugin_id==='io.molis.work.module.projects.v1'));assert.equal(a.policy().selections.length,0,'all current owner collections are opt-in');
   await a.save({...a.policy(),selections});for(let round=0;round<4;round++){await a.run();await b.run();}assert.equal(a.status().error,null);assert.equal(b.status().error,null);
   factories.forEach((open,i)=>{const s=open(f.homes[1],project.project_id);try{assert.equal(s.get(ids[i]!).title,'跨设备业务内容');}finally{s.close();}});
@@ -310,7 +310,7 @@ test('AC-M1-06 local space, another account, and a revoked account cannot read o
     [source.home, owner, () => { throw new Error('TEST_LEASE_REVOKED'); }]] as const) {
     const registrations = personalConfigRegistrations({ home, actor, spaceId: space.spaceId, authorize, catalog: source.withCatalog,
       readCatalog: source.readCatalog, selected: () => ({ revision: 1, selections }) });
-    assert.equal(registrations.length, 7, "the six of M1-B2 and the person settings of batch 106");
+    assert.equal(registrations.length, 8, "the six of M1-B2, the person settings of batch 106 and the home layout of batch 113");
     for (const registration of registrations) {
       await assert.rejects(registration.refresh(), /不属于当前个人空间|TEST_LEASE_REVOKED/);
       assert.throws(() => registration.withReplica(replica => replica.counts()), /不属于当前个人空间|TEST_LEASE_REVOKED/);
@@ -318,6 +318,27 @@ test('AC-M1-06 local space, another account, and a revoked account cannot read o
         /不属于当前个人空间|TEST_LEASE_REVOKED/);
     }
   }
+});
+
+test('HOME-L5 the home layout goes between the person\'s own devices: only their row leaves and arrives (one row replacing another is HOME-L3)', { timeout: 120_000 }, async t => {
+  const { source, target, owner, space } = await platformConfigPair(t);
+  const ready = { beforeEffect: async () => undefined, current: noop };
+  const mine = { blocks: [{ kind: 'platform' as const, block: 'next' as const, count: 5 }] }, theirs = { blocks: [{ kind: 'platform' as const, block: 'since' as const, hidden: true as const }] };
+  const layouts = <T>(side: typeof source, run: (db: LocalProjectDatabase['db']) => T | Promise<T>) => {
+    const store = new LocalProjectDatabase(side.project().database_path);
+    return Promise.resolve(run(store.db)).finally(() => store.close());
+  };
+  await layouts(source, async db => { await createHomeLayouts(db, { actor_id: owner }).save(mine, ready, now); await createHomeLayouts(db, { actor_id: 'someone-else' }).save(theirs, ready, now); });
+  const selections = source.sync.status().collections.filter(row => row.group === 'platform' && row.selection.collection_id === 'home_layouts').map(row => row.selection);
+  assert.equal(selections.length, 1, 'the home layout is its own platform collection');
+  const make = (side: typeof source) => personalConfigRegistrations({ home: side.home, actor: owner, spaceId: space.spaceId, authorize: noop,
+    catalog: side.withCatalog, readCatalog: side.readCatalog, selected: () => ({ revision: 1, selections }) }).find(row => row.selection.collection_id === 'home_layouts')!;
+  const event = make(source).withReplica(replica => replica.next());
+  assert.ok(event?.value, 'the person\'s layout is ready to go');
+  assert.doesNotMatch(JSON.stringify(event.value), /"since"/u, 'another person\'s row does not leave the device');
+  make(target).withReplica(replica => replica.receive({ ...event, revision: 1 }));
+  assert.deepEqual(await layouts(target, db => createHomeLayouts(db, { actor_id: owner }).read()), { layout: mine, can_undo: true });
+  assert.deepEqual(await layouts(target, db => createHomeLayouts(db, { actor_id: 'someone-else' }).read()), { layout: null, can_undo: false }, 'another person\'s row never arrives');
 });
 
 test('AP-04 synced attention_entries invalidate and refresh ATTENTION_OVERVIEW_SOURCE in search.db', { timeout: 60_000 }, async t => {
@@ -345,17 +366,17 @@ test('AP-04 synced attention_entries invalidate and refresh ATTENTION_OVERVIEW_S
   // Starting Goals there installs it: the reader reads an owner's entries from its installation, never from the entry's word.
   await bindActionClient(target.actions(), () => ({ ...person(['goals:read'], targetProject.project_id), actor_id: owner })).invoke(goalsActions.list, {});
   const index = openOverviewIndex({ homeDirectory: target.home, partitionRoot });
-  const attentionRowIds = () => index.rows({ partitions: [targetProject.project_id], kinds: ['notification'], limit: 50 })
+  const attentionRowIds = () => index.rows({ partitions: [targetProject.project_id], kinds: ['notification'], page_size: 50 }).items
     .filter(row => row.install_id === ATTENTION_OVERVIEW_SOURCE).map(row => row.row_id);
   try {
-    index.replace({
+    index.stage({
       partition_id: targetProject.project_id,
       install_id: ATTENTION_OVERVIEW_SOURCE,
       plugin_id: ATTENTION_OVERVIEW_SOURCE,
       path: targetProject.database_path,
       kinds: ['notification'],
       table: 'attention',
-    }, [], []);
+    }).publish();
     assert.deepEqual(index.state(targetProject.project_id, ATTENTION_OVERVIEW_SOURCE), { dirty: false });
     assert.deepEqual(attentionRowIds(), []);
     // Read-only counts() does not mark or refresh ATTENTION_OVERVIEW_SOURCE.

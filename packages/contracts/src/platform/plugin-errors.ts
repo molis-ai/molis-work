@@ -28,20 +28,15 @@ export const pluginErrors = /* @__PURE__ */ defineErrorCodes("plugin", {
   install_replaced: "invalid",
   integration_declaration_conflict: "invalid",
   integration_unavailable: "unavailable",
-  kept_data_incompatible: "invalid",
   manifest_invalid: "invalid",
   package_invalid: "invalid",
-  /** The signed package an installation names is not in the package store: no bundle, or no entry file (BL-915). Not the same as one there and not valid. */
+  /** The package an installation names is not in the package store: no bundle, or no entry file (BL-915). Not the same as one there and not valid. */
   package_missing: "not_found",
   permission_invalid: "invalid",
   preview_unknown: "not_found",
-  publisher_revoked: "invalid",
-  publisher_untrusted: "invalid",
   quarantined: "invalid",
   rule_key_reserved: "invalid",
   scene_not_declared: "forbidden",
-  signature_invalid: "invalid",
-  signer_mismatch: "invalid",
   state_invalid: "invalid",
   /** An in-process stop hook still pending when the Host stopped waiting (BL-367); a local diagnostic, never a lifecycle failure. */
   stop_timeout: "timeout",
@@ -49,11 +44,9 @@ export const pluginErrors = /* @__PURE__ */ defineErrorCodes("plugin", {
   storage_input_invalid: "invalid",
   /** An uninstall stopped the installation and wrote its tombstone but did not finish the Host's cleanup (BL-915): kept on the row, listed, retried with the first data choice; nothing installs, enables or upgrades over it. */
   uninstall_cleanup_pending: "unavailable",
-  upgrade_activation_failed: "unavailable",
   upgrade_required: "invalid",
   upgrade_rollback_failed: "invalid",
   upgrade_validation_failed: "invalid",
-  upgrade_validation_missing: "invalid",
 });
 
 /**

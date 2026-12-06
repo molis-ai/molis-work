@@ -2,15 +2,13 @@ import { sectionsPlatformPrelude, sectionsPlatformSchema } from './plugin-sync-s
 import { createHash } from 'node:crypto';
 import type { PluginManifest, PluginDatabaseDeclaration } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { assertPluginSyncDeclarations, type PluginProjectDatabaseRecord } from '@molis-ai/molis-work-plugin-runtime';
-import { listProjectRoots } from '@molis-ai/molis-work-module-projects';
-import { describeSqliteBaseline, sqliteBaselineTriggers, assertSqliteBaselineTriggers, replicaSchemaSql, compileSyncTrackingSql, compileAggregateTrackingSql, syncTrackingSeedSql, aggregateTrackingSeedSql, readDatabaseSpace, type ReplicaDatabase } from '@molis-ai/molis-work-storage';
+import { describeSqliteBaseline, sqliteBaselineTriggers, assertSqliteBaselineTriggers, replicaSchemaSql, compileSyncTrackingSql, compileAggregateTrackingSql, type ReplicaDatabase } from '@molis-ai/molis-work-storage';
 
 /** Stable across activations, isolated by verified publisher, plugin, collection and format. */
 export function pluginSyncNamespace(manifest: PluginManifest, collectionId: string): string {
   const collection = manifest.sync?.collections.find(row => row.id === collectionId);
   if (!collection) throw new Error('SYNC_COLLECTION_NOT_DECLARED');
-  return 'sync_' + createHash('sha256').update(JSON.stringify([manifest.plugin_uuid, manifest.publisher.publisher_id,
-    manifest.publisher.signature, collectionId, collection.schema_version])).digest('hex').slice(0, 28);
+  return 'sync_' + createHash('sha256').update(JSON.stringify([manifest.plugin_uuid, collectionId, collection.schema_version])).digest('hex').slice(0, 28);
 }
 
 /** A collection is admitted against exactly one declared physical library; two-library plugins must name it. */
@@ -49,30 +47,6 @@ INSERT INTO ${namespace}_context(id,project_id) VALUES(1,NULL);
 INSERT INTO ${namespace}_replica_state(id,device) VALUES(1,lower(hex(randomblob(16))));`;
 }
 
-/** Called by the versioned upgrade, before plugin SQL. Existing journals remain outside its write scope. */
-export function preparePluginSyncUpgrade(db: ReplicaDatabase, manifest: PluginManifest, declaration: PluginDatabaseDeclaration) {
-  const library = pluginSyncLibraryManifest(manifest, declaration);
-  const additions = (library.sync?.collections ?? []).flatMap(collection => {
-    const namespace = pluginSyncNamespace(library, collection.id);
-    const existing = db.prepare('SELECT 1 FROM sqlite_schema WHERE type = ? AND name = ?').get('table', `${namespace}_replica_state`);
-    if (existing) return [];
-    const prefix = `${namespace}_`;
-    if (db.prepare('SELECT 1 FROM sqlite_schema WHERE substr(name, 1, ?) = ?').get(prefix.length, prefix)) throw new Error('SYNC_LIBRARY_PARTIAL_JOURNAL');
-    db.exec(pluginSyncJournalSchema(namespace));
-    return [{ collection, namespace }];
-  });
-  if (!additions.length) return undefined;
-  return () => {
-    const project = declaration === manifest.databases?.project ? listProjectRoots(db) : undefined;
-    if (project && project.length !== 1) throw new Error('SYNC_LIBRARY_PROJECT_MISMATCH');
-    bindPluginSyncProject(db, library, project?.[0]?.project_id);
-    if (readDatabaseSpace(db)?.kind !== 'personal') return;
-    for (const { collection, namespace } of additions) {
-      db.exec(syncTrackingSeedSql(collection.tracking ?? [], namespace));
-      db.exec(aggregateTrackingSeedSql(collection.aggregates ?? [], namespace));
-    }
-  };
-}
 
 const shapes = new Map<string, ReturnType<typeof describeSqliteBaseline>>();
 export function pluginSyncBusinessTables(declaration: PluginDatabaseDeclaration): ReadonlyMap<string, ReadonlySet<string>> {
@@ -85,8 +59,7 @@ export function pluginSyncBusinessTables(declaration: PluginDatabaseDeclaration)
 
 /** Normal plugin SQL never receives the technical tables, including through a guessed name. */
 export function pluginSyncBusinessRecord(manifest: PluginManifest, declaration: PluginDatabaseDeclaration): PluginProjectDatabaseRecord {
-  return { plugin_id: manifest.plugin_uuid, publisher_signature: manifest.publisher.signature,
-    version: declaration.version, created_at: '', objects: [...pluginSyncBusinessTables(declaration).keys()] };
+  return { plugin_id: manifest.plugin_uuid, version: declaration.version, created_at: '', objects: [...pluginSyncBusinessTables(declaration).keys()] };
 }
 
 export function pluginSyncDatabase(db: ReplicaDatabase, namespace: string): ReplicaDatabase {

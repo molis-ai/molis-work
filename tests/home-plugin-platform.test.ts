@@ -53,7 +53,7 @@ test("W3-06-F-02 a plugin consumes Host actions with its real identity in its ow
     capability_id: "fixture.host.identity", version: 1, operation: "query", action: { title: "Host identity", description: "Reads the Host-bound caller",
       kind: "query", effect: "read", scope: "project", audiences: ["plugin"], permissions: [probe.permissions[1]!], subject_kinds: [], input_schema: { type: "object" } },
   };
-  probe.definition.manifest = { ...probe.definition.manifest, capabilities: { provides: [], consumes: [identity.capability_id] } };
+  probe.definition.manifest = { ...probe.definition.manifest, capabilities: { provides: [] } };
   const { host, project } = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } });
   const one = await project("Identity"), two = await project("Elsewhere");
   let captured: HostPluginCaller | undefined, calls = 0;
@@ -287,8 +287,7 @@ test("AVC-7 kept installation records are frozen, a closed connection refuses, a
   t.after(() => rm(home, { recursive: true, force: true }));
   const at = "2026-12-03T00:00:00.000Z";
   const record = (install_id: string, grants: string[]): PluginInstanceRecord => ({ install_id, installation_generation: "generation-1",
-    plugin_id: "5b0c8a3e-7f5e-4d8a-9c1e-2f3a4b5c6d7e", version: "1.0.0", publisher_id: "local", publisher_signature: "unsigned", publisher_trust: "host",
-    manifest_digest: "digest", deployment: "local", selected_entrypoint: "main", grants, execution: "host", state: "running", recovery_count: 0,
+    plugin_id: "5b0c8a3e-7f5e-4d8a-9c1e-2f3a4b5c6d7e", version: "1.0.0", publisher_id: "local", manifest_digest: "digest", deployment: "local", selected_entrypoint: "main", grants, execution: "host", state: "running", recovery_count: 0,
     last_error_code: null, installed_at: at, updated_at: at, uninstalled_at: null, retain_private_data: true });
   const first = openHomePluginStore(home);
   pluginInstallRecords(first.db).save(record("install-a", ["notes:read"]));

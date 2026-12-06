@@ -41,7 +41,7 @@ export type PluginDeployment = "local" | "server";
  * Provider shape. `content` is a plugin with only declarations (「只有声明的插件」,
  * specs/skill-packs/contract-design.md §3): no entrypoint, permission, capability,
  * 成果 type or UI contribution, only the keys the SDK's `inspectContentPlugin`
- * allows; it is installed from a signed content package and never started.
+ * allows; it is installed from a content package and never started.
  * The kind selects the contribution, never the trust level.
  */
 export type PluginKind = "native" | "integration" | "app" | "content";
@@ -82,14 +82,6 @@ export interface PluginRequirementDeclaration {
   /** An unsatisfied optional requirement degrades the Plugin; it does not block it. */
   optional?: boolean;
   reason: string;
-}
-
-/** Exact installed versions this release can safely continue from or migrate from. */
-export interface PluginUpgradeCompatibilityDeclaration {
-  /** The new implementation can use the old installation and its existing grants without migration. */
-  compatible_from_versions?: string[];
-  /** Manual upgrade is supported only with a plugin-provided private-data validation hook. */
-  migratable_from_versions?: string[];
 }
 
 export type PluginRouteMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -145,18 +137,12 @@ export interface PluginRuntimeDeclaration {
   readonly scope: "home";
 }
 /** A bad list costs one message per entry, and a language is a file in the package: far more than any plugin translates into, so the author's mistake, not a real need. */
-export const PLUGIN_LOCALE_LIMITS = { available: 32 } as const;
 
 /** The pattern of an object kind a plugin may give context text for in the person's page (GAS-01). */
 export const UI_SUBJECT_CONTEXT_KIND_PATTERN = "^[a-z][a-z0-9_-]{0,63}$";
 export const isUiSubjectContextKind = (value: unknown): value is UiSubjectContextKind =>
   typeof value === "string" && new RegExp(UI_SUBJECT_CONTEXT_KIND_PATTERN, "u").test(value);
 export type UiSubjectContextKind = string;
-/** The longest text one plugin gives for one object, in UTF-16 code units; the Host cuts a longer answer without splitting a character and marks the cut. */
-export const UI_SUBJECT_CONTEXT_LIMIT = 12_000;
-/** The most plugins whose text the person's page receives for one object, in the order the Host lists the project's plugins. */
-export const UI_SUBJECT_CONTEXT_PLUGINS = 4;
-
 /**
  * Text a plugin keeps about an object another plugin owns (GAS-01), declared so that the person's own page can read it without the
  * owner naming the plugin: Feed's original message of a Goal made from it, for the prompt that advances that Goal. `action` is the
@@ -173,7 +159,7 @@ export interface UiSubjectContextDeclaration {
 /** Where the person's page reads it: `GET` with exactly `kind` and `id` in the query, under the project's route prefix. */
 export const SUBJECT_CONTEXT_PATH = "/api/host/subject-context";
 
-/** What the person's page receives for one object: each answering plugin's text, at most {@link UI_SUBJECT_CONTEXT_PLUGINS}. */
+/** What the person's page receives for one object: each answering plugin's text in discovery order. */
 export interface SubjectContextAnswer {
   readonly contexts: ReadonlyArray<{ readonly plugin_id: string; readonly source_context: string }>;
 }
@@ -185,15 +171,12 @@ export interface PluginManifest {
   sync?: import("./plugin-sync.js").PluginSyncDeclaration;
   /** The plugin's one identity (batch 113 W1-c): a UUID minted when it was made; a built-in plugin holds a fixed one. */
   plugin_uuid: PluginUuid;
-  version: string;
   name: string;
   /** The displayed Manifest name. Each view's own title is independent. Without usable words, show `name`. */
   name_text?: TextRef;
   kind: PluginKind;
   publisher: {
     publisher_id: string;
-    /** Signature identity. A changed value creates a different Plugin identity. */
-    signature: string;
   };
   /** One sentence for the plugin market and the page heading, at most 120 characters once trimmed. Without one the market lists the plugin by its name. */
   summary?: string;
@@ -203,7 +186,6 @@ export interface PluginManifest {
   permissions: PluginPermissionDeclaration[];
   capabilities: {
     provides: string[];
-    consumes: string[];
   };
   /**
    * Types this Plugin pins into the 成果库 (versions people keep and cite), and the 成果 types it reads. Each produced
@@ -263,8 +245,6 @@ export interface PluginManifest {
    * gives them to a round only by id and version. `agent.skills` is the Plugin's own Agent's; this is for others.
    */
   methods?: import("./plugin-agent.js").PluginMethodDeclaration[];
-  /** Exact old installation versions this release can upgrade from. */
-  upgrade_compatibility?: PluginUpgradeCompatibilityDeclaration;
   /** The plugin's own tables, by scope (PG-020, specs/archive/plugin-project-database). */
   databases?: import("./plugin-database.js").PluginManifestDatabases;
   /**
@@ -316,7 +296,11 @@ export interface PluginManifest {
   local_tools?: import("./plugin-local-tools.js").PluginLocalToolsDeclaration;
   /** the kinds of subject its objects are for Attention, with `attention:write` (`services.attention`, PG-087). */
   attention?: import("./plugin-attention.js").PluginAttentionDeclaration;
-  /** places where the plugin may use an account the person binds, with `connections:use` (`services.connections`, S-57). */
+  /**
+   * places where the plugin may use an account the person binds, with `connections:use` (`services.connections`, S-57). `connections:use`
+   * may stand without them: then it is the person's one agreement that what the plugin sets off (a source pull, a call its own page hands
+   * on) may reach their connected accounts, and the plugin gets no `services.connections` (batch 113 #2627, decision 70).
+   */
   connections?: import("./plugin-connections.js").PluginConnectionsDeclaration;
   /** the services whose accounts this plugin works with and the cards shown for them (PG-046). Declaring one gives no right to any connection. */
   connection_services?: readonly import("./plugin-integrations.js").PluginConnectionServiceDeclaration[];
@@ -338,8 +322,6 @@ export interface PluginManifest {
   action_scenes?: readonly import("./actions.js").ActionSceneDefinition[];
   /** What a background task of another plugin may be allowed to read, one switch per group (`plugin-read-groups.ts`). */
   read_groups?: readonly import("./plugin-read-groups.js").PluginReadGroupDeclaration[];
-  /** What this plugin's background tasks are, by its own object kind (`plugin-task-subjects.ts`). */
-  task_subjects?: import("./plugin-task-subjects.js").PluginTaskSubjectsDeclaration;
   /**
    * How its objects are shown in the four basic forms and how the plugin is summed up (`platform/presentation`, specs/shared-sources-and-surfaces §5).
    * `parsePluginManifest` checks it with the SDK's `validatePresentationDeclaration`.

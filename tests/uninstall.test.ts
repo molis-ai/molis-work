@@ -1,4 +1,4 @@
-import { createLazyFileSecretStore, homeSqlitePath, MEMORY_LEDGER_STORE } from '@molis-ai/molis-work-storage';
+import { homeSqlitePath, MEMORY_LEDGER_STORE } from '@molis-ai/molis-work-storage';
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
@@ -12,7 +12,7 @@ import { installMolisWorkHome } from "@molis-ai/molis-work-app-local-host";
 import { RuntimeIntegrationService } from "@molis-ai/molis-work-app-local-host";
 
 import { createDesktopUninstallService as createLocalUninstallService } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkWebServiceManager, studioPublisherIdentity } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkWebServiceManager } from "@molis-ai/molis-work-app-local-host";
 
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -84,10 +84,6 @@ test("IMETA-04 safe uninstall preview is read-only and confirmation preserves ev
     // SSC-23: the files in each project's default output directory are the person's, the demo's included: the uninstall removes the demo, not them.
     const outputFiles = [item.userProject.project_id, item.demo.project_id].map(projectId => join(item.home, "outputs", projectId, "report.md"));
     for (const file of outputFiles) { await mkdir(dirname(file), { recursive: true }); await writeFile(file, "the person's file\n"); }
-    // CLEAN-1: ordinary app uninstall preserves the publisher that two projects can share.
-    await studioPublisherIdentity(item.home, { beforeEffect: async () => {}, assertCurrent: () => {} });
-    const publisherFile = join(item.home, "config", "plugin-publisher.json"), publisherBefore = await readFile(publisherFile, "utf8");
-    const publisherRef = (JSON.parse(publisherBefore) as { secret_ref: string }).secret_ref;
     const plan = await item.service.prepare();
     assert.equal(plan.status, "ready");
     assert.equal(plan.user_project_count, 1);
@@ -98,8 +94,6 @@ test("IMETA-04 safe uninstall preview is read-only and confirmation preserves ev
 
     const result = await item.service.confirm({ plan_id: plan.plan_id, decision: "confirmed" });
     assert.equal(result.status, "uninstalled");
-    assert.equal(await readFile(publisherFile, "utf8"), publisherBefore);
-    assert.ok(createLazyFileSecretStore(item.home).get(publisherRef), "ordinary app uninstall retains the sealed signing key");
     await assert.rejects(stat(installManifest));
     assert.equal((await stat(item.userProject.database_path)).isFile(), true);
     assert.equal((await stat(discussionDatabase)).isFile(), true);
@@ -215,9 +209,9 @@ test("purge needs a second exact home and user-project-count confirmation", asyn
     const registered = ["assistant/assistant.db", "placement/placement.db", "agent-definitions/agent-definitions.db", "characters/characters.sqlite",
       "agent-runtime/storage.key", "agent-runtime/records/run/one.json", "security/secrets.json", "security/evidence/blobs/one", "browser/sites.json",
       "browser/profile/Cookies", "cache/research-library/one/HEAD", "directory-access/bookmarks.json",
-      "runtime-integration-attempts/plan-one.json", "config/onboarding.json", "config/plugin-publisher.json", "config/project-arrival.json", "config/ui-locale.json",
+      "runtime-integration-attempts/plan-one.json", "config/onboarding.json", "config/project-arrival.json", "config/ui-locale.json",
       "config/desktop.json", "run/presence.json", "run/expired-seen.json",
-      "config/mcp-tools.json", "config/external-mcp-tools.json", "config/connector-mcp-tools.json",
+      "config/external-mcp-tools.json", "config/connector-mcp-tools.json",
       // SSC-23: the files the person left in the default output directories when projects were deleted.
       "outputs/a-deleted-project/report.md"];
     for (const file of registered) {

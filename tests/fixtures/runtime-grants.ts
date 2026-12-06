@@ -19,3 +19,6 @@ export async function setInstallGrant(runtime: Pick<PluginRuntime, "get" | "stop
   runtime.grant(installId, next);
   if (running) await runtime.start(installId);
 }
+
+/** Test-only: the Host's `servicePermits` answered from the installation's own grants, for a Home plugin host a test opens without the Host's permission service. */
+export const installationGrantsAnswer = (record: { readonly grants: readonly string[] }, permission: string): boolean => record.grants.includes(permission);

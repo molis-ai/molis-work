@@ -60,7 +60,7 @@ test("Images Web and the standard MCP launcher share live jobs through the resid
     const withHostCatalog = host.configurePersonalPlanning(home, withCatalog);
     await withHostCatalog({ homeDirectory: home }, c => c.bindRuntimeContext({
       context: { runtime_id: runtime, stable_work_context_id: `${runtime}-session`, host_declares_stable: true },
-      project_id: project.project_id, actor_id: "user", user_confirmed: true,
+      project_id: project.project_id, actor_id: "user",
     }));
     const connect = async () => {
       const client = new Client({ name: "concurrent-images", version: "1" }); clients.push(client);

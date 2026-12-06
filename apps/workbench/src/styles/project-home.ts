@@ -28,6 +28,18 @@ export const PROJECT_HOME_STYLES = PRESENTATION_FORM_STYLES + FIRST_PAGE_STYLES 
   .home-groups > .surface-correction-reason { margin-block-start: 10px; font-size: var(--type-note-size, 12px); line-height: var(--type-note-line-height, 1.6); }
   .home-groups > .surface-correction-reason > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .7rem; min-inline-size: 0; }
   .home-rows:empty { display: none; }
+  /* Arranging the page (batch 113 home cut 1): each block keeps its own content under one quiet line of controls. */
+  .home-adjust-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-block: 14px 6px; }
+  .home-block { margin-block-start: 14px; padding-block-start: 10px; border-block-start: 1px solid var(--line); min-inline-size: 0; }
+  .home-block__head { display: flex; align-items: baseline; gap: 8px; }
+  .home-block__head small { color: var(--muted); font-size: var(--type-note-size, 12px); }
+  .home-block.is-hidden .home-block__head b { color: var(--muted); font-weight: 500; }
+  .home-adjust { display: flex; flex-wrap: wrap; align-items: end; gap: 6px 10px; margin-block: 6px; }
+  .home-adjust__field { display: grid; gap: 2px; color: var(--muted); font-size: var(--type-note-size, 12px); }
+  .home-adjust__field .mw-input[type="number"] { inline-size: 6em; }
+  .home-adjust__field--wide { flex-basis: 100%; }
+  .home-text-block p { margin: 0 0 .5em; white-space: normal; overflow-wrap: anywhere; }
+  [data-personal-tasks-body] > section > h3 { margin: .6rem 0 .2rem; color: var(--muted); font-size: var(--type-note-size, 12px); line-height: var(--type-note-line-height, 1.6); font-weight: 600; }
   .home-row .mw-presentation__row-title:is([aria-haspopup], [role="button"]) { cursor: pointer; }
   @media (max-width: 760px), (pointer: coarse) {
     [data-personal-tasks] > summary { min-block-size: 44px; align-content: center; }

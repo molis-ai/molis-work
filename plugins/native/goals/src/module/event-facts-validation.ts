@@ -11,7 +11,8 @@ import {
   type GoalEventTypeSource,
 } from "../contract/goals.js";
 
-const EXECUTABLE_CONFIG = /<\s*script\b|javascript\s*:|data\s*:\s*text\/html|<\s*iframe\b|\bon[a-z]+\s*=/iu;
+// An event handler only runs as an attribute inside an HTML tag; plain text such as "once = 1" is not executable.
+const EXECUTABLE_CONFIG = /<\s*script\b|javascript\s*:|data\s*:\s*text\/html|<\s*iframe\b|<[^>]*[\s/]on[a-z]+\s*=/iu;
 const RESERVED_FIELD_IDS = new Set([
   "user_approved",
   "user_approval",

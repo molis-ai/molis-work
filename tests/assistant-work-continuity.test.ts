@@ -281,13 +281,23 @@ test("an object the person moved to another project is named where it went, not 
 });
 
 test("a subject reader may live in the Home, and one declared with the schema before `open` is still accepted", async () => {
-  const { SUBJECT_CONTEXT_OUTPUT_SCHEMA_WITHOUT_OPEN } = await import("@molis-ai/molis-work-contracts/platform/actions");
+  const { SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA_WITHOUT_OPEN } = await import("@molis-ai/molis-work-contracts/platform/actions");
   const { inspectActionDeclarations } = await import("@molis-ai/molis-work-plugin-sdk");
   const home = defineSubjectContextAction("fixture.calendar.subject.read", 1, "calendar_item", "日历事项", ["calendar:read"], "home");
   assert.equal(home.action.scope, "home");
   assert.deepEqual(inspectActionDeclarations([home], undefined), []);
   const older = { ...subject, action: { ...subject.action, output_schema: SUBJECT_CONTEXT_OUTPUT_SCHEMA_WITHOUT_OPEN } };
   assert.deepEqual(inspectActionDeclarations([older], undefined), []);
+  // SLIM-20-L1-ci: fields may extend the protocol, but a caller can use the shared input alone and rely on the nested result.
+  const input = { ...SUBJECT_CONTEXT_INPUT_SCHEMA, properties: { ...SUBJECT_CONTEXT_INPUT_SCHEMA.properties, style: { type: "string", maxLength: 15 } } };
+  const result = { ...SUBJECT_CONTEXT_OUTPUT_SCHEMA, properties: { ...SUBJECT_CONTEXT_OUTPUT_SCHEMA.properties, rating: { type: "number" } } };
+  const check = (input_schema: object, output_schema: object) => inspectActionDeclarations([{ ...subject, action: { ...subject.action, input_schema, output_schema } }], undefined);
+  assert.deepEqual(check(input, result), []);
+  assert.match(check({ ...input, required: ["subject_id", "style"] }, result).join(), /对象上下文协议/u);
+  // The page position is the shared cursor (`{ cursor, page_size }`): redeclaring it with another type leaves the protocol.
+  assert.match(check({ ...input, properties: { ...input.properties, cursor: { type: "number" } } }, result).join(), /对象上下文协议/u);
+  const malformedSubject = { ...result.properties.subject, properties: { ...result.properties.subject.properties, id: { type: "number" } } };
+  assert.match(check(input, { ...result, properties: { ...result.properties, subject: malformedSubject } }).join(), /对象上下文协议/u);
   const wrong = { ...subject, action: { ...subject.action, output_schema: { type: "object" } } };
   assert.equal(inspectActionDeclarations([wrong], undefined).length, 1);
 });

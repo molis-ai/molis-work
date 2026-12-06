@@ -16,7 +16,7 @@ import type { LocalProjectDatabase } from "./project-database.js";
 import type { ProjectPluginHttpPorts } from "./project-plugin-http.js";
 import { projectPluginPlatform, projectPluginProblem, type ProjectPluginState } from "./project-plugins.js";
 import { projectPluginDatabaseRefusal } from "./project-plugin-databases.js";
-import { describePluginTablesRefusal, rollbackHrefFor } from "./home-unavailable-owners.js";
+import { describePluginTablesRefusal } from "./home-unavailable-owners.js";
 import { activeLocale, runWithRegisteredText, DEFAULT_WEB_LOCALE } from "./web-locale.js";
 import { pluginViewText } from "./plugin-host-services.js";
 import { projectTextPacks } from "./ui-text-provider.js";
@@ -124,8 +124,7 @@ function runtimeStage(state: ProjectPluginState, store: LocalProjectDatabase, en
     const upgradeRefusal = refusal instanceof ActionError ? refusal : code ? { code } : undefined;
     const upgrade = homeDirectory && upgradeRefusal ? describePluginTablesRefusal(homeDirectory, pluginId, store.path, upgradeRefusal) : undefined;
     if (upgrade) return { ...unavailableStage(state, entry, refusal?.message ?? ""), restart: null,
-      upgrade: { title: entry.manifest.name, reason: upgrade.reason, diagnostic_id: upgrade.diagnostic_id, rollback_href: homeDirectory ? rollbackHrefFor(homeDirectory, upgrade.reason) : null,
-        reload_href: partitionCode && upgrade.reason === "structure_mismatch" ? objectLinkAt(options.routePrefix ?? ".", { surface: entry.project_plugin_id }) : null } };
+      upgrade: { title: entry.manifest.name, reason: upgrade.reason, diagnostic_id: upgrade.diagnostic_id, reload_href: partitionCode && upgrade.reason === "structure_mismatch" ? objectLinkAt(options.routePrefix ?? ".", { surface: entry.project_plugin_id }) : null } };
     return unavailableStage(state, entry, projectPluginProblem(state, store, pluginId)?.reason
       ?? uiText.text(active?.status === "starting" ? "workbench.project-plugin-stages.starting" : running
         ? "workbench.project-plugin-stages.plugin-running-but-has-not-provided-page" : "workbench.project-plugin-stages.plugin-not-running"));
@@ -224,17 +223,14 @@ export interface RuntimeStageOwner {
   readonly installation: SurfaceInstallationRef;
   readonly view: UiContribution;
   assertCurrent(): void;
-  capturePermission(permission: string): () => void;
 }
 
-/** Capture the running Manifest, contribution, installation generation and permissions together. */
+/** Capture the running Manifest, contribution, installation generation and grants together. */
 export function captureRuntimeStageOwner(platform: { runtime: PluginRuntime; supervisor: PluginSupervisor } | undefined | null,
   scope: RuntimeStageOwner["scope"], entry: StageEntry): RuntimeStageOwner | undefined {
   if (!platform) return undefined;
   const pluginId = entry.manifest.plugin_uuid, active = platform.supervisor.state(pluginId), manifest = platform.supervisor.manifest(pluginId);
   if (active?.status !== "running" || !active.install_id || !manifest) return undefined;
-  // Another publisher's plugin under the same id is another plugin (BL-586): a Home plugin's stage is not drawn by the project's namesake.
-  if (manifest.publisher.signature !== entry.manifest.publisher.signature) return undefined;
   const record = platform.runtime.get(active.install_id), contribution = platform.supervisor.contribution(pluginId);
   if (record.state !== "running" || contribution?.kind !== "app") return undefined;
   const id = stageContributionId(manifest), view = contribution.views?.find(item => item.descriptor.contribution_id === id);
@@ -247,7 +243,7 @@ export function captureRuntimeStageOwner(platform: { runtime: PluginRuntime; sup
   const assertCurrent = () => {
     const now = platform.supervisor.state(pluginId), installed = platform.runtime.get(record.install_id);
     if (now?.status !== "running" || now.install_id !== identity.install_id || installed.state !== "running"
-      || installed.installation_generation !== identity.installation_generation || installed.version !== identity.version || installed.manifest_digest !== identity.manifest_digest
+      || installed.installation_generation !== identity.installation_generation || installed.manifest_digest !== identity.manifest_digest
       || [...installed.grants].sort().join("\0") !== grants || platform.supervisor.manifest(pluginId) !== manifest
       || !(frozen && isFrozenRegisteredManifest(manifest)) && JSON.stringify(manifest) !== declaration
       || platform.supervisor.contribution(pluginId) !== contribution || !contribution.views?.includes(view) || view.render !== render
@@ -255,8 +251,7 @@ export function captureRuntimeStageOwner(platform: { runtime: PluginRuntime; sup
   };
   assertCurrent();
   return { scope, entry: { project_plugin_id: entry.project_plugin_id, manifest }, install_id: record.install_id, installation_generation: record.installation_generation,
-    installation: identity, producer: JSON.stringify([scope, identity.install_id, identity.installation_generation, identity.version, identity.manifest_digest, grants]), view, assertCurrent,
-    capturePermission: permission => platform.runtime.capturePermission(record.install_id, permission) };
+    installation: identity, producer: JSON.stringify([scope, identity.install_id, identity.installation_generation, identity.manifest_digest, grants]), view, assertCurrent };
 }
 
 /** The owner of the stage, without reading its data or rendering it. */

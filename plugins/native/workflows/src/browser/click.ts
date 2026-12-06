@@ -100,6 +100,7 @@ export function wireClicks(page: WorkflowsPage) {
         return;
       }
       if (act === "retry-action") { await resumeRun(page, Number(tgt.dataset.index), undefined, { retry: true }); return; }
+      if (act === "retry-station") { await resumeRun(page, Number(tgt.dataset.index), undefined, { station: true }); return; }
       if (act === "handoff-cancel") { cancelHand(page); return; }
     } catch (error) { toast(page, messageOf(error), "error"); }
   });

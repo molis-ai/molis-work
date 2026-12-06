@@ -60,7 +60,7 @@ test("PEQ-01: a Run reads the project guidance through the platform's action, on
   const composition = ensureSystemAgentService(host, home);
   const captured: AgentStartRequest[] = [];
   // A round is started by a plugin the Host started (R8 batch 3), in that plugin's own session.
-  const store = new LocalProjectDatabase(join(home, "plugins.db")), starter = withReaderRole(callerPlugin("guided-starter", "project", {}, [agentHostCapabilities.startRun.capability_id]));
+  const store = new LocalProjectDatabase(join(home, "plugins.db")), starter = withReaderRole(callerPlugin("guided-starter", {}));
   let owner: AgentSessionOwner | undefined;
   composition.agentHost.register({
     descriptor: { runtime_id: "probe", display_name: "Probe", provider_version: "1", capabilities: { ...emptyCapabilityMatrix(), "run.start": "supported" } },
@@ -84,7 +84,7 @@ test("PEQ-01: a Run reads the project guidance through the platform's action, on
   try {
     const management = managementGoals(host.actionClient(reference), "guided");
     await management.invoke(goalsActions.initialize, { idempotency_key: "init" });
-    await management.invoke(projectGuidanceActions.add, { kind: "constraint", content: "保留源文件。", reason: "项目边界", confirmation_summary: "用户确认", user_confirmed: true, idempotency_key: "add" });
+    await management.invoke(projectGuidanceActions.add, { kind: "constraint", content: "保留源文件。", reason: "项目边界", confirmation_summary: "用户确认", idempotency_key: "add" });
     const probe = registerProbe(host.actionRegistry(reference), "project");
     await startPlugin(host, reference, store, starter, { home });
     const issued = await issuedCaller(probe, starter, "guided"), rounds = starter.actions("guided");

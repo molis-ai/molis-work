@@ -11,7 +11,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentInputRef } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { AgentCollaborationPort } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { isValidFibonacciStoryPoints } from "../execution-plan.js";
+import { isValidStoryPoints } from "../execution-plan.js";
 import { checkOrigin } from "../input-origin.js";
 import {
   applyUnknownCommandOutcomes,
@@ -307,7 +307,7 @@ function parseNodeMetrics(
       const humanEst = HUMAN_ESTIMATE_RE.exec(note);
       if (humanEst) {
         const candidate = Number(humanEst[1]);
-        if (isValidFibonacciStoryPoints(candidate)) {
+        if (isValidStoryPoints(candidate)) {
           storyPoints = candidate;
           estimateSource = "human";
           estimateReason = humanEst[2]?.trim() || undefined;
@@ -324,7 +324,7 @@ function parseNodeMetrics(
       const insertedEst = INSERT_ESTIMATE_RE.exec(note);
       if (insertedEst) {
         const candidate = Number(insertedEst[1]);
-        if (isValidFibonacciStoryPoints(candidate)) {
+        if (isValidStoryPoints(candidate)) {
           storyPoints = candidate;
           estimateSource = "human";
           estimateReason = insertedEst[2]?.trim() || estimateReason;
@@ -334,7 +334,7 @@ function parseNodeMetrics(
         const agentEst = AGENT_ESTIMATE_RE.exec(note);
         if (agentEst) {
           const candidate = Number(agentEst[1]);
-          if (isValidFibonacciStoryPoints(candidate)) {
+          if (isValidStoryPoints(candidate)) {
             storyPoints = candidate;
             estimateSource = "agent";
             estimateReason = agentEst[2]?.trim() || estimateReason;
@@ -606,8 +606,8 @@ export async function amendPlan(
     case "insert": {
       const anchor = node(amendment.after);
       const heading = text(amendment.title, "步骤", 120), acceptance = text(amendment.acceptance, "完成条件", 300);
-      if (amendment.story_points !== undefined && !isValidFibonacciStoryPoints(amendment.story_points)) {
-        throw new Error("故事点只能选择正整数斐波那契档位（1、2、3、5、8、13、21、34……）");
+      if (amendment.story_points !== undefined && !isValidStoryPoints(amendment.story_points)) {
+        throw new Error("故事点要是正数");
       }
       const parentNode = amendment.parent_id ? node(amendment.parent_id).id : anchor.parent;
       const id = fullId(place, `user-${activePlanNodes(board, place).filter(entry => canonicalLocalId(place, entry.id)!.startsWith("user-")).length + 1}`), after = dependents(anchor.id);
@@ -623,8 +623,8 @@ export async function amendPlan(
       break;
     }
     case "estimate": {
-      if (amendment.story_points !== null && !isValidFibonacciStoryPoints(amendment.story_points)) {
-        throw new Error("故事点只能选择正整数斐波那契档位（1、2、3、5、8、13、21、34……）或清空未估点");
+      if (amendment.story_points !== null && !isValidStoryPoints(amendment.story_points)) {
+        throw new Error("故事点要是正数，或清空未估点");
       }
       const reason = amendment.reason?.trim() ? `（理由：${text(amendment.reason, "调整理由", 300)}）` : "";
       await report(target!.id, amendment.story_points === null ? `用户清除点数估算${reason}` : `用户重估点数：${amendment.story_points} 点${reason}`);

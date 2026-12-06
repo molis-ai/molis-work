@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { applySqliteBaseline, bindDatabaseSpace, describeSqliteSchema, ensureStorageSpace, readDatabaseSpace, isSqliteVersionRefusal, runSqliteUpgrade } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, bindDatabaseSpace, describeSqliteSchema, ensureStorageSpace, readDatabaseSpace, isSqliteVersionRefusal } from "@molis-ai/molis-work-storage";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LocalProjectDatabase, pluginSyncDatabaseDeclaration, PROJECT_DATABASE_BASELINE } from "@molis-ai/molis-work-app-local-host";
 import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
@@ -21,30 +21,29 @@ test("PCSYNC-12 a project database at a newer version refuses before WAL or owne
     const path = join(directory, "old.db"), db = new DatabaseSync(path);
     db.exec(`${PROJECT_DATABASE_BASELINE.schema}; PRAGMA user_version = ${ahead};`); db.close();
     const before = readFileSync(path);
-    assert.throws(() => new LocalProjectDatabase(path), { code: "storage.store_too_new" });
+    assert.throws(() => new LocalProjectDatabase(path), { code: "storage.schema_version_mismatch" });
     assert.deepEqual(readFileSync(path), before);
   }
 });
 
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
-const ledgerOf = (path: string) => { const db = new DatabaseSync(path, { readOnly: true }); try { return db.prepare("SELECT plugin_id, publisher_signature, version, tables_json FROM plugin_project_databases ORDER BY plugin_id").all().map(row => ({ ...row })); } finally { db.close(); } };
+const ledgerOf = (path: string) => { const db = new DatabaseSync(path, { readOnly: true }); try { return db.prepare("SELECT plugin_id, version, tables_json FROM plugin_project_databases ORDER BY plugin_id").all().map(row => ({ ...row })); } finally { db.close(); } };
 /** The built-in project plugins that declare tables in the library, as the Host reads them from the one catalog. */
 const declaring = BUILTIN_PLUGIN_CATALOG.filter(entry => entry.manifest.databases?.project).map(entry => entry.manifest);
 /** What a library is once the Host has opened it: the baseline, then each declaring plugin's own statements. */
 const opened = shape([PROJECT_DATABASE_BASELINE.schema, ...declaring.map(manifest => pluginSyncDatabaseDeclaration(manifest, manifest.databases!.project!).schema)].join("\n"));
 /**
  * The tables whose rows belong to the project and point at its root row (PLIB-09): the baseline's own; since batch 44 the project's guidance
- * and acceptance subjects too. Since batch 109 (109-1) no plugin table does: a partition's library holds one project, so the plugins'
+ * and acceptance subjects too, and (batch 113) the assistant's proposals for that guidance. Since batch 109 (109-1) no plugin table does: a partition's library holds one project, so the plugins'
  * tables (Goals' board, Feed, Inbox, Risk) carry no `project_id` and point at nothing of the platform's.
  */
-const ROOTED = ["acceptance_subjects", "attention_dispositions", "attention_entries", "events", "guidance_entries", "guidance_revisions", "idempotency_records", "library_artifacts", "process_items",
+const ROOTED = ["acceptance_subjects", "attention_dispositions", "attention_entries", "events", "guidance_entries", "guidance_proposals", "guidance_revisions", "idempotency_records", "library_artifacts", "process_items",
   "project_approval_rules", "project_review_decisions"];
 
 // A project's database (repository-anti-corruption §4.1) has one current schema, made of the platform's and the Modules'
 // creation statements; the plugins' own tables, Goals' among them (S8), are theirs (PG-020) and come with their declarations.
 test("RAC-2360 APR-19 V7 the project database baseline is version 1 and includes approvals, runtime settings, guidance and acceptance", () => {
   assert.equal(PROJECT_DATABASE_BASELINE.version, 1);
-  assert.deepEqual(PROJECT_DATABASE_BASELINE.upgrades ?? [], []);
   const tables = shape(PROJECT_DATABASE_BASELINE.schema).tables;
   for (const required of [
     "project_root",
@@ -58,6 +57,7 @@ test("RAC-2360 APR-19 V7 the project database baseline is version 1 and includes
     "guidance_revisions",
     "acceptance_subjects",
     "surface_corrections",
+    "home_layouts",
   ]) {
     assert.ok(required in tables, `baseline must include ${required}`);
   }
@@ -74,30 +74,6 @@ test("RAC-2360 an existing empty file initializes the complete current library a
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
-// V7: the project library stays at v1 with zero upgrade steps; running runSqliteUpgrade on a v1 library is an idempotent no-op that preserves all rows.
-test("M1-B2 V7 a v1 project library opens as it is and keeps its project, plugin and correction rows across runSqliteUpgrade", t => {
-  const home = mkdtempSync(join(tmpdir(), "project-m1-b2-v1-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
-  const file = join(home, "molis-work.db");
-  new LocalProjectDatabase(file).close();
-  const db = new DatabaseSync(file);
-  try {
-    assert.equal(db.prepare("PRAGMA user_version").get()!.user_version, 1);
-    db.prepare("INSERT INTO project_root (project_id, created_at) VALUES (?, ?)").run("proj-v1", "2026-11-21T00:00:00.000Z");
-    const root = db.prepare("SELECT * FROM project_root").all();
-    const plugins = db.prepare("SELECT * FROM plugin_project_databases ORDER BY plugin_id").all();
-    db.prepare(`INSERT INTO surface_corrections(actor_id,slot_key,subject_kind,subject_id,correction,form,position,revision,recorded_at)
-      VALUES (?,?,?,?,?,?,?,?,?)`).run("owner", '["home",null,null]', "goal", "kept", "pin", null, 2, 1, "2026-11-21T00:00:00.000Z");
-    const before = db.prepare("SELECT * FROM surface_corrections").all();
-    assert.equal(db.prepare("SELECT count(*) AS total FROM surface_corrections_replica_changes").get()!.total, 1, "the sync journal is part of the v1 structure");
-    assert.deepEqual(runSqliteUpgrade(db, file, PROJECT_DATABASE_BASELINE), { from: 1, to: 1 });
-    assert.deepEqual(db.prepare("SELECT * FROM project_root").all(), root);
-    assert.deepEqual(db.prepare("SELECT * FROM plugin_project_databases ORDER BY plugin_id").all(), plugins);
-    assert.deepEqual(db.prepare("SELECT * FROM surface_corrections").all(), before);
-  } finally { db.close(); }
-  const reopened = new LocalProjectDatabase(file, { existingOnly: true });
-  reopened.close();
-});
 test("RAC-2361 ATTN-OWNER-07 a noncurrent project with legal namespace-shaped ids is refused without rewriting its schema or rows", () => {
   const home = mkdtempSync(join(tmpdir(), "attention-version-refusal-")), file = join(home, "project.db");
   try {
@@ -111,7 +87,7 @@ test("RAC-2361 ATTN-OWNER-07 a noncurrent project with legal namespace-shaped id
     const before = { schema: describeSqliteSchema(old), rows: old.prepare("SELECT * FROM attention_entries").all() };
     old.close();
     const bytes = readFileSync(file);
-    assert.throws(() => new LocalProjectDatabase(file), error => isSqliteVersionRefusal(error) && error.code === "storage.store_too_new" && error.details?.found === ahead && error.details?.expected === PROJECT_DATABASE_BASELINE.version);
+    assert.throws(() => new LocalProjectDatabase(file), error => isSqliteVersionRefusal(error) && error.code === "storage.schema_version_mismatch" && error.details?.found === ahead && error.details?.expected === PROJECT_DATABASE_BASELINE.version);
     assert.deepEqual(readFileSync(file), bytes);
     const after = new DatabaseSync(file, { readOnly: true });
     try {
@@ -182,7 +158,7 @@ test("a new project database is made at the baseline, its plugins' tables made a
   } finally { created.close(); }
   assert.deepEqual(shapeOf(project.database_path), opened);
   const ledger = ledgerOf(project.database_path);
-  assert.deepEqual(ledger.map(row => [row.plugin_id, row.publisher_signature, row.version]), declaring.map(manifest => [manifest.plugin_uuid, manifest.publisher.signature, manifest.databases!.project!.version]).sort());
+  assert.deepEqual(ledger.map(row => [row.plugin_id, row.version]), declaring.map(manifest => [manifest.plugin_uuid, manifest.databases!.project!.version]).sort());
 
   // Opening the project's pages starts its plugins and their owners; none of them makes a table of its own any more.
   const server = createMolisWorkWebServer({ homeDirectory: home, controlToken: "project-database-baseline-token-123456789" });
@@ -203,7 +179,7 @@ test("a project database at another version, or with tables but no version, is r
     const ahead = new DatabaseSync(later); ahead.exec(PROJECT_DATABASE_BASELINE.schema); ahead.exec(`PRAGMA user_version = ${PROJECT_DATABASE_BASELINE.version + 1}`); ahead.close();
     for (const path of [unversioned, later]) {
       const before = shapeOf(path);
-      assert.throws(() => new LocalProjectDatabase(path), (error: unknown) => isSqliteVersionRefusal(error) && error.code === (path === unversioned ? "storage.schema_version_mismatch" : "storage.store_too_new") && error.details?.path === basename(path) && !error.message.includes(directory));
+      assert.throws(() => new LocalProjectDatabase(path), (error: unknown) => isSqliteVersionRefusal(error) && error.code === "storage.schema_version_mismatch" && error.details?.path === basename(path) && !error.message.includes(directory));
       // J7A-01/J7A-02: recovery refuses the current owner code and preserves the database shape.
       assert.throws(() => new LocalProjectDatabase(path, { existingOnly: true }), { code: "catalog.project_recovery_unsupported_schema", message: "catalog.project_recovery_unsupported_schema", kind: "invalid" });
       assert.deepEqual(shapeOf(path), before, "nothing is upgraded in place");

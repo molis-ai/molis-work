@@ -24,7 +24,6 @@ export interface PluginDataFileSnapshot {
   readonly path: string;
   readonly byte_length: number;
   readonly content_base64?: string;
-  readonly truncated?: boolean;
 }
 
 /** Portable read-only snapshot of one plugin data section (used by business export and work-asset bundles). */
@@ -35,7 +34,6 @@ export interface PluginDataSectionSnapshot {
   readonly title?: string;
   readonly items: readonly unknown[];
   readonly files?: readonly PluginDataFileSnapshot[];
-  readonly truncated?: boolean;
 }
 
 export interface PluginDataExportResult {
@@ -106,7 +104,7 @@ const fileSnapshotSchema = {
   required: ["path", "byte_length"],
   properties: {
     path: { type: "string" }, byte_length: { type: "integer", minimum: 0 },
-    content_base64: { type: "string" }, truncated: { type: "boolean" },
+    content_base64: { type: "string" },
   },
 } as const;
 
@@ -116,7 +114,7 @@ const sectionSnapshotSchema = {
   properties: {
     plugin_id: { type: "string" }, section_id: { type: "string" }, schema_version: { type: "integer", minimum: 1 },
     title: { type: "string" }, items: { type: "array" },
-    files: { type: "array", items: fileSnapshotSchema }, truncated: { type: "boolean" },
+    files: { type: "array", items: fileSnapshotSchema },
   },
 } as const;
 

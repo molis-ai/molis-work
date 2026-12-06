@@ -1,3 +1,5 @@
+import { type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { collectPages } from "@molis-ai/molis-work-plugin-sdk";
 import { type ActionDefinition, type ActionView, type BoundActionClient, type WorkflowContentBinding,
   type WorkflowContentRole, type WorkflowItemRef, type WorkflowPayload, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -119,7 +121,7 @@ export function createWorkflowContentPorts(actions: BoundActionClient): Workflow
       });
     },
     resolveStation: async station => ({ ...station, content: await resolve(station.plugin, station.content) }),
-    listStartItems: plugin => invoke<readonly WorkflowStartItem[]>(plugin, "list", {}),
+    listStartItems: (plugin, signal) => collectPages(request => invoke<Page<WorkflowStartItem>>(plugin, "list", request), signal),
     createBlank: (plugin, title, content) => invoke<WorkflowStepItem>(plugin, "create", { title }, content),
     read: (item, content) => invoke<WorkflowPayload>(item.plugin, "read", { item_id: item.item_id }, content),
     receive: (plugin, payload, requestId, content) => invoke<WorkflowStepItem>(plugin, "receive", { ...payload, request_id: requestId }, content),

@@ -12,12 +12,12 @@ export interface RuntimeProjectBindingPorts {
   query: Pick<ProjectsQueryApi, "getProject" | "listWorkspaceMemberships" | "workspaceIdAt">;
   lifecycle: {
     upsertWorkspaceMembership(workspace: NormalizedRuntimeWorkspaceContext, projectId: string, actorId: string): void;
-    /** Only `unlinked` changed anything; the output stays (SSC-17), and so does a relation the person made, which Projects judges. */
-    unlinkWorkspaceMembership(workspaceId: string, projectId: string, actorId: string): "unlinked" | "absent" | "output_kept" | "person_kept";
+    /** Only `unlinked` changed anything; the default directory stays (SSC-17), and so does a relation the person made, which Projects judges. */
+    unlinkWorkspaceMembership(workspaceId: string, projectId: string, actorId: string): "unlinked" | "absent" | "default_kept" | "person_kept";
     appendEvent(projectId: string, type: string, actorId: string, payload: Record<string, string | null>): void;
   };
 }
-/** Session binding commands keep confirmation, mutation and journal updates in the existing transaction. */
+/** Session binding commands keep mutation and journal updates in the existing transaction. */
 export class RuntimeProjectBindingCommands {
   constructor(
     private readonly workContexts: RuntimeContextBindingRepository,
@@ -36,10 +36,6 @@ export class RuntimeProjectBindingCommands {
     const normalized = this.validation.requireStableRuntimeWorkContext(input.context);
     const actorId = this.validation.requiredActorId(input.actor_id);
     const projectId = this.validation.requiredProjectId(input.project_id);
-    if (input.user_confirmed !== true) {
-      throw bindingErrors.user_confirmation_required("只有用户在当前对话明确拒绝候选项目后才能停止在本 Session 推荐它",
-      );
-    }
 
     return this.transaction(() => {
       if (this.contextResolution.findRuntimeContextBinding(normalized)) {
@@ -83,10 +79,6 @@ export class RuntimeProjectBindingCommands {
     if (!projectId) {
       throw projectCatalogErrors.project_not_found("绑定时必须选择一个 Molis Work 项目");
     }
-    if (input.user_confirmed !== true) {
-      throw bindingErrors.user_confirmation_required("只有用户在当前对话明确选择项目后才能建立绑定",
-      );
-    }
     if (input.binding_scope === "workspace_default") {
       throw bindingErrors.workspace_default_unsupported("工作目录不再保存默认项目；请为当前 Session 选择项目",
       );
@@ -99,7 +91,6 @@ export class RuntimeProjectBindingCommands {
         normalized,
         projectId,
         actorId,
-        rebindConfirmed: input.rebind_confirmed === true,
         bindingScope,
       });
     });
@@ -108,10 +99,6 @@ export class RuntimeProjectBindingCommands {
   unbindRuntimeContext(input: UnbindRuntimeWorkContextInput): MolisWorkRuntimeContextUnbindResult {
     const normalized = this.validation.requireRoutableRuntimeWorkContext(input.context);
     const actorId = this.validation.requiredActorId(input.actor_id);
-    if (input.user_confirmed !== true) {
-      throw bindingErrors.user_confirmation_required("只有用户在当前对话明确要求解除绑定后才能断开当前项目",
-      );
-    }
 
     return this.transaction(() => {
       if (input.binding_scope === "workspace") {
@@ -160,7 +147,6 @@ export class RuntimeProjectBindingCommands {
     normalized: NormalizedRuntimeWorkContext;
     projectId: string;
     actorId: string;
-    rebindConfirmed: boolean;
     /** workspace_default is refused by both entries before they get here, so the type leaves it out. */
     bindingScope: "session" | "workspace_member";
   }): MolisWorkRuntimeContextResolution {
@@ -209,11 +195,6 @@ export class RuntimeProjectBindingCommands {
     if (current.project_id === project.project_id) {
       return boundResolution(input.normalized, project);
     }
-    if (!input.rebindConfirmed) {
-      throw bindingErrors.rebind_confirmation_required("这个 Runtime 工作入口已绑定其他项目；请在当前对话明确确认后再切换",
-      );
-    }
-
     const now = new Date().toISOString();
     this.workContexts.updateProject(current.binding_id, project.project_id, input.actorId, now);
     const rebound: MolisWorkRuntimeContextBinding = {

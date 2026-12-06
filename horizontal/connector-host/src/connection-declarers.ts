@@ -3,8 +3,8 @@ import type { DatabaseSync } from "node:sqlite";
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 
 /**
- * The signed package a connection was made for (T-134): its plugin id, the installation it ran as (`install_id` is the plugin id and the
- * publisher's verified signature, so another publisher's package of the same id has another one) and its title, which the settings show.
+ * The installed package a connection was made for (T-134): its plugin id, the installation it ran as (`install_id`) and its title,
+ * which the settings show.
  * Written once, with the connection; a built-in or platform service's connection has none.
  */
 export interface ConnectorConnectionDeclarer {

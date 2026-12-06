@@ -20,8 +20,8 @@ type Release = Parameters<typeof codePackageDefinition>[0];
 
 function manifest(over: Partial<PluginManifest> = {}): PluginManifest {
   return { plugin_uuid: PLUGIN, version: "1.0.0", name: "Counter", kind: "app",
-    publisher: { publisher_id: "example", signature: "code-package-test" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
-    permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...over };
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+    permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...over };
 }
 
 function payload(files: Record<string, string>, declared = manifest()): PluginPackagePayload {
@@ -72,7 +72,7 @@ async function installed(source: string) {
   const directory = join(home, "plugin-packages", `edition-${++entries}`);
   await mkdir(directory, { recursive: true });
   await writeFile(join(directory, PLUGIN_PACKAGE_FILES.entry), source);
-  const release: Release = { pluginId: PLUGIN, directory, publishedAt: PUBLISHED_AT, packaged: { manifest: manifest(), code: { entrySha256: "test" } } };
+  const release: Release = { pluginId: PLUGIN, directory, digest: createHash("sha256").update(source).digest("hex"), publishedAt: PUBLISHED_AT, packaged: { manifest: manifest(), code: { entrySha256: "test" } } };
   return codePackageDefinition(release, { host: async () => host });
 }
 
@@ -197,7 +197,7 @@ test("a code package's page code is served only at the address its Host handed o
   await mkdir(directory, { recursive: true });
   const source = "export default (host) => { host.ready?.(); };\n", sha = createHash("sha256").update(source).digest("hex");
   await writeFile(join(directory, PLUGIN_PACKAGE_FILES.client), source);
-  const release = (code: { entrySha256: string; clientSha256?: string }): Release => ({ pluginId: PLUGIN, directory, publishedAt: PUBLISHED_AT, packaged: { manifest: manifest(), code } });
+  const release = (code: { entrySha256: string; clientSha256?: string }): Release => ({ pluginId: PLUGIN, directory, digest: createHash("sha256").update(source).digest("hex"), publishedAt: PUBLISHED_AT, packaged: { manifest: manifest(), code } });
   const withClient = release({ entrySha256: "e", clientSha256: sha }), key = codeClientKey(PLUGIN, sha);
   const read = (version: string | null, given: string | null, of = withClient) => installedCodeClient(of, { version, key: given });
   assert.equal(read(sha, key)?.toString(), source);

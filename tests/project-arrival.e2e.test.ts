@@ -9,6 +9,11 @@ import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platfo
 import { PROJECT_ARRIVAL_RELATIVE_PATH } from "../apps/local-host/dist/project-arrival.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { assertLayoutClean } from "./fixtures/layout-audit.js";
+import { NATIVE_WINDOW_MARK } from "./fixtures/native-window.js";
+
+/** The width sweeps treat windows from 760px up as the desktop app's window (what `desktop=1` used to say); the mark cannot be removed from a session, so it is applied per page by width. */
+const markWideWindowNative = (command: (method: string, params?: Record<string, unknown>, sessionId?: string) => Promise<unknown>, sessionId: string) =>
+  command("Page.addScriptToEvaluateOnNewDocument", { source: `if (innerWidth >= 760) {${NATIVE_WINDOW_MARK}}` }, sessionId);
 import { renderMolisWorkProjectIndex } from "./workbench-renderer-fixture.js";
 import { openCogniaStore } from "./fixtures/plugin-home-stores.js";
 
@@ -83,7 +88,7 @@ test("the chooser opens on the project last opened, shows its brief, and Enter g
   if (!chooser) return;
   const { evaluate, waitFor, navigate, press, view, open, settled, projectId, others, homeDirectory } = chooser;
   await view(1440);
-  await open("/?desktop=1");
+  await open("/");
   await waitFor("document.querySelectorAll('.chooser-dir [role=option]').length === 5");
   // Personal space first, then by when each was opened; the one never opened (the seeded order's last) comes after the rest.
   assert.deepEqual(await evaluate<string[]>(rowIds), ["personal", projectId, others[0], others[1], others[2]]);
@@ -97,7 +102,7 @@ test("the chooser opens on the project last opened, shows its brief, and Enter g
   // The row says what the brief found, so looking down the list needs no clicking.
   assert.match(await evaluate<string>("document.querySelector('#row-' + CSS.escape(" + JSON.stringify(projectId) + ") + ' .mw-dir-row__count')?.textContent ?? ''"), /^\d+\/\d+$/);
   await navigate(() => press("Enter"));
-  assert.equal(await evaluate("location.pathname + location.search"), `/projects/${projectId}/?desktop=1`);
+  assert.equal(await evaluate("location.pathname + location.search"), `/projects/${projectId}/`);
   // Going in is what the chooser remembers: the same project is preselected next time, with a fresh stamp.
   const remembered = JSON.parse(readFileSync(join(homeDirectory, PROJECT_ARRIVAL_RELATIVE_PATH), "utf8")) as { last_project_id: string; projects: Record<string, { last_opened_at: string }> };
   assert.equal(remembered.last_project_id, projectId);
@@ -121,7 +126,7 @@ test("OPENFIX-02 a workbench page that gets 503 explains the failure and can be 
   assert.match(api.headers.get("content-type") ?? "", /^application\/json/u);
   assert.equal((await api.json() as { code: string }).code, "actions.service_unavailable");
 
-  const url = `${origin}/projects/${projectId}/?desktop=1`;
+  const url = `${origin}/projects/${projectId}/`;
   const documents: Array<{ status: number; mimeType: string }> = [];
   await command("Network.enable", {}, sessionId);
   t.after(browser.on("Network.responseReceived", ({ type, response }) => {
@@ -331,7 +336,7 @@ test("BCS-01 BCS-02 BCS-03: the chooser searches the person's own content in the
   const [filter, button] = [await box(".chooser-search"), await box(".chooser-personal-search")];
   assert.ok(button.top >= filter.bottom, `under the filter: ${JSON.stringify({ filter, button })}`);
   assert.ok(Math.abs(button.width - filter.width) <= 1, "as wide as the filter");
-  assert.equal(await evaluate("document.querySelector('.chooser-personal-search').textContent.trim()"), "搜索个人内容");
+  assert.equal(await evaluate("document.querySelector('.chooser-personal-search').textContent.trim()"), "搜索全部内容");
   // The filter and the project in view stay as they were while the dialog comes and goes.
   await click("#chooser-q");
   await command("Input.insertText", { text: "foot" }, sessionId);
@@ -352,9 +357,10 @@ test("BCS-01 BCS-02 BCS-03: the chooser searches the person's own content in the
   await click(".chooser-personal-search");
   await waitFor("document.querySelector('[data-global-search-dialog]').open && document.activeElement === document.querySelector('[data-global-search]')");
   assert.equal(await evaluate("document.querySelector('[data-chooser-search-error]').hidden"), true, "the retry clears the failure");
-  assert.equal(await evaluate("document.querySelector('[data-global-search-dialog]').getAttribute('aria-label')"), "搜索个人内容");
-  assert.equal(await evaluate("document.querySelector('[data-global-search-scopes]')"), null, "the person's own content is the one scope");
-  assert.equal(await evaluate("document.querySelector('[data-global-search-status]').textContent"), "搜索个人内容");
+  assert.equal(await evaluate("document.querySelector('[data-global-search-dialog]').getAttribute('aria-label')"), "搜索全部内容");
+  // BLIND-21: from the project list the person searches every open project and their own content, or their own content only.
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-global-search-scope-option]')].filter(option => !option.hidden).map(option => option.dataset.globalSearchScopeOption)"), ["everywhere", "personal"]);
+  assert.equal(await evaluate("document.querySelector('[data-global-search-status]').textContent"), "搜索全部项目与个人内容");
   await press("Escape");
   await waitFor("!document.querySelector('[data-global-search-dialog]').open && document.activeElement === document.querySelector('.chooser-personal-search')");
   assert.equal(await evaluate("document.getElementById('chooser-q').value"), "foot");
@@ -495,12 +501,13 @@ test("in English the chooser lays out cleanly too: longer words, the same room",
   const chooser = await openChooser(t);
   if (!chooser) return;
   const { evaluate, waitFor, click, view, open, settled, command, sessionId, origin, others } = chooser;
+  await markWideWindowNative(command, sessionId);
   await command("Network.enable", {}, sessionId);
   await command("Network.setCookie", { name: "molis_work_locale", value: "en", url: origin }, sessionId);
   for (const { name, width, height } of SCREENS.filter(screen => ["1440", "768", "390 phone", "320 phone"].includes(screen.name))) {
     const where = (state: string) => `${state} · ${name} · English`;
     await view(width, height ?? 900);
-    await open(width >= 760 ? "/?desktop=1" : "/");
+    await open("/");
     await settled();
     assert.equal(await evaluate("document.documentElement.lang"), "en");
     const bodyText = await evaluate<string>("document.body.innerText");
@@ -601,7 +608,7 @@ test("a project list that could not be read still opens on the personal space, w
     await view(width, 900);
     // The page the Host sends when the catalog does not answer, shown on the real server so its sheet and scripts are the real ones.
     await navigate(() => command("Page.navigate", { url: origin + "/health" }, sessionId));
-    const html = renderMolisWorkProjectIndex([], "goals-risk-test-control-token-0123456789", false, { now: new Date().toISOString(), last_project_id: null, opened: {}, load_error: true });
+    const html = renderMolisWorkProjectIndex([], "goals-risk-test-control-token-0123456789", { now: new Date().toISOString(), last_project_id: null, opened: {}, load_error: true });
     await evaluate(`document.open(); document.write(${JSON.stringify(html)}); document.close();`);
     await waitFor("document.querySelector('.chooser-error') && document.querySelector('#chooser-detail .mw-brief')");
     await settled();
@@ -644,11 +651,12 @@ test("every state of the chooser lays out cleanly at every width, in light and d
   const chooser = await openChooser(t);
   if (!chooser) return;
   const { evaluate, waitFor, click, view, open, settled, command, sessionId, others } = chooser;
+  await markWideWindowNative(command, sessionId);
   for (const scheme of ["light", "dark"] as const) {
     for (const { name, width, height } of SCREENS) {
       const where = (state: string) => `${state} · ${name} · ${scheme}`;
       await view(width, height ?? 900, scheme);
-      await open(width >= 760 ? "/?desktop=1" : "/");
+      await open("/");
       await settled();
       await assertLayoutClean(evaluate, where("project in view"));
       await click("#row-personal");
@@ -666,11 +674,11 @@ test("every state of the chooser lays out cleanly at every width, in light and d
       await assertLayoutClean(evaluate, where("nothing found"));
       // The sheet keeps what it already read (that is the point of it); an empty cache shows the states a first look would.
       await evaluate("localStorage.clear()");
-      await open(width >= 760 ? "/?desktop=1" : "/", "hold");
+      await open("/", "hold");
       await waitFor("document.querySelector('#chooser-detail .mw-brief--loading')");
       await assertLayoutClean(evaluate, where("brief loading"));
       await evaluate("localStorage.clear()");
-      await open(width >= 760 ? "/?desktop=1" : "/", "fail");
+      await open("/", "fail");
       await waitFor("document.querySelector('#chooser-detail .mw-brief--error')");
       await assertLayoutClean(evaluate, where("brief unreadable"));
     }

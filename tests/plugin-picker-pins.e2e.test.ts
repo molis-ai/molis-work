@@ -208,24 +208,6 @@ test("a plugin that brings a stage page gets it in place, and takes it away agai
   assert.equal(await stayed(), true, "still in place");
 });
 
-test("DOCK-08 a plugin that cannot change in place still brings the page back once, with its state kept (the way out)", async t => {
-  const b = await openPicker(t);
-  if (!b) return;
-  const { evaluate, press } = b;
-  // None is named today; the list the switcher carries is what the client reads, so naming one makes it take the way out.
-  assert.equal(await evaluate("document.querySelector('.plugin-rail-items').dataset.reloadPlugins"), "", "no plugin is named");
-  await evaluate("document.querySelector('.plugin-rail-items').dataset.reloadPlugins = 'schedule'");
-  await press(`${tile("schedule")} [data-plugin-toggle]`);
-  // The page is loaded again under the test: ask until a page that has the plugin answers.
-  const deadline = Date.now() + 20_000;
-  let back = false;
-  while (!back && Date.now() < deadline) {
-    back = await evaluate<boolean>("window.__stayed === undefined && document.readyState === 'complete' && Boolean(document.querySelector('[data-plugin-tile=\"schedule\"]')) && !document.querySelector('[data-plugin-tile=\"schedule\"]').classList.contains('is-available')").catch(() => false);
-    if (!back) await quiet(150);
-  }
-  assert.ok(back, "the page came back with the plugin in the project");
-});
-
 test("DOCK-08 Feed comes in place: its pages fill, its source directory joins the directory and answers; and it goes again, and comes again", async t => {
   const b = await openPicker(t);
   if (!b) return;

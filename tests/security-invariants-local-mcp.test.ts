@@ -7,15 +7,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { McpProcessGroupTransport, MolisWorkLocalHost, acquireUpgradedHomeOwner, callMcpConnectionTool, endLeftoverMcpProcessGroups, connectLocalMcp, connectorLocalActions, connectorManagementActions, connectorProtocolSecrets, mcpSessionOwner, withConnectorConnections, withConnectorProtocols, type ConnectorProtocolConfiguration, type McpSessionOwner } from "@molis-ai/molis-work-app-local-host";
+import { McpProcessGroupTransport, MolisWorkLocalHost, acquireHomeOwner, callMcpConnectionTool, endLeftoverMcpProcessGroups, connectLocalMcp, connectorLocalActions, connectorManagementActions, connectorProtocolSecrets, mcpSessionOwner, withConnectorConnections, withConnectorProtocols, type ConnectorProtocolConfiguration, type McpSessionOwner } from "@molis-ai/molis-work-app-local-host";
 import type { CallPrincipal, PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { hostChildEnvironment, inheritableEnvironment, startupCodeGroup } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
-import { newPublisher } from "./fixtures/plugin-publisher.js";
-import { signedContentPackage } from "./fixtures/content-package.js";
+import { packageAuthor } from "./fixtures/package-author.js";
+import { contentBundle } from "./fixtures/content-package.js";
 
 const caller: ActionCallContext = { actor_id: "local-mcp-person", audience: "agent", principal: { kind: "assistant" }, project_id: null,
-  permissions: ["connectors:management:read", "connectors:management:write", "mcp:external"] };
+  permissions: ["connectors:management:read", "connectors:management:write", "mcp:external", "connections:use"] };
 const source = `import {createInterface} from 'node:readline';
 import {appendFileSync,writeFileSync} from 'node:fs';
 if(process.env.ASC_PARENT_PRIVATE||process.env.SERVICE_KEY!=='fixture-local-credential')process.exit(3);
@@ -142,7 +142,7 @@ test("S-mcp-session-pool deleting a project ends its MCP programs with what they
 test("S-mcp-session-pool uninstalling a plugin ends the MCP sessions of its own calls, of the calls it relayed and of the calls another plugin relayed for it in every project, and nobody else's; a call already sent reports the uninstall", async t => {
   const home = await openTestHome(t), g = await groupedConnection(home);
   const [a, b] = [await createPackageProject(home, "Plugin A"), await createPackageProject(home, "Plugin B")];
-  const publisher = newPublisher(), content = signedContentPackage(publisher);
+  const publisher = packageAuthor(), content = contentBundle(publisher);
   await a.install(content);
   await b.install(content);
   // A relayed call carries the relaying plugin's Manifest `plugin_uuid` as `delegated_by` (plugin-action-delegation.ts); the uninstall
@@ -365,7 +365,7 @@ ${idle};`;
   assert.ok(alive(leader) && alive(helper) && alive(kept), "an instance without the Home's lock ends no program");
 
   // The Host that takes the lock ends the crashed Host's groups, and only those.
-  const owner = acquireUpgradedHomeOwner(home);
+  const owner = acquireHomeOwner(home);
   try { await until(() => !alive(leader) && !alive(helper), "the Host holding the lock ended the crashed Host's program and its helper"); }
   finally { owner.release(); }
   assert.deepEqual(groupsOf(crashedHost.pid as number), [], "the crashed Host's ledger was taken");

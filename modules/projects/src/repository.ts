@@ -27,26 +27,25 @@ export class ProjectsRepository {
 }
 
 /**
- * A folder's link to a project and what it is there (specs/shared-sources-and-surfaces §3): an input, the output, or both. One link per
- * project carries the output. Included directly in the clean v1 catalog baseline (future schema steps live in `CATALOG_UPGRADES`).
+ * A folder's link to a project (batch 113 D-10): one per folder and project, the same folder in as many projects as the person links it to.
+ * One link per project is the default working directory. Whether a folder is read-only or read-write is not here: it is the person's
+ * switch in the unified permission service. Included directly in the clean v1 catalog baseline (there are no schema steps: zero migration).
  */
 export const WORKSPACE_MEMBERSHIPS_SQL = `
     CREATE TABLE IF NOT EXISTS workspace_project_memberships (
       membership_id TEXT PRIMARY KEY,
       workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id) ON DELETE CASCADE,
       project_id TEXT NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
-      role_input INTEGER NOT NULL CHECK (role_input IN (0, 1)),
-      role_output INTEGER NOT NULL CHECK (role_output IN (0, 1)),
+      is_default INTEGER NOT NULL CHECK (is_default IN (0, 1)),
       bound_by TEXT NOT NULL,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
-      UNIQUE(workspace_id, project_id),
-      CHECK (role_input = 1 OR role_output = 1)
+      UNIQUE(workspace_id, project_id)
     );
     CREATE INDEX IF NOT EXISTS workspace_project_memberships_project_idx
       ON workspace_project_memberships(project_id, workspace_id);
-    CREATE UNIQUE INDEX IF NOT EXISTS workspace_project_memberships_one_output_idx
-      ON workspace_project_memberships(project_id) WHERE role_output = 1;
+    CREATE UNIQUE INDEX IF NOT EXISTS workspace_project_memberships_one_default_idx
+      ON workspace_project_memberships(project_id) WHERE is_default = 1;
 `;
 
 /**
@@ -68,9 +67,9 @@ export const WORKSPACE_SOURCE_LINKS_SQL = `
 `;
 
 /**
- * Whether a project's rounds read the repository's instruction files, and which output the person confirmed for it (batch12-design §3.3).
- * No row is the default: read, nothing confirmed. A device fact, beside the output it is about: never in the synced projection. Included
- * directly in the clean v1 catalog baseline (future schema steps live in `CATALOG_UPGRADES`).
+ * Whether a project's rounds read the repository's instruction files, and which default directory the person confirmed for it (batch12-design §3.3).
+ * No row is the default: read, nothing confirmed. A device fact, beside the folder it is about: never in the synced projection. Included
+ * directly in the clean v1 catalog baseline (there are no schema steps: zero migration).
  */
 export const PROJECT_INSTRUCTION_SETTINGS_SQL = `
     CREATE TABLE IF NOT EXISTS project_instruction_settings (

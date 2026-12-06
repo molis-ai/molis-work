@@ -67,9 +67,9 @@ test("AC-25: a Coding round's suggestion is a card the person runs once, with th
   const {click, evaluate, waitFor} = child;
   const { command, sessionId, homeDirectory, projectId } = b;
 
-  // The person's protected settings entry owns the current grant format, permissions and generation.
+  // The person's protected settings entry turns the action on for the built-in Agent (a lasting allow in the permission service).
   await b.web.post("/api/settings/mcp/actions", { client_id: "agent:prologue", project_id: projectId,
-    capability_id: "goals.create", version: 1, provider_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", enabled: true, expected: { expected_absent: true } });
+    capability_id: "goals.create", version: 1, provider_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", enabled: true });
   const workspace = join(homeDirectory, "coding-card-fixture");
   await mkdir(workspace, { recursive: true });
   const fill = (selector: string, value: string, page: Pick<typeof child, "evaluate"> = child) => page.evaluate(`(()=>{const node=document.querySelector(${JSON.stringify(selector)});node.value=${JSON.stringify(value)};node.dispatchEvent(new Event('input',{bubbles:true}));node.dispatchEvent(new Event('change',{bubbles:true}));})()`);
@@ -83,9 +83,9 @@ test("AC-25: a Coding round's suggestion is a card the person runs once, with th
   await b.waitFor("!!document.querySelector('[data-directories-add]') && document.querySelector('[data-project-directories]')?.dataset.state==='ready'");
   await fill('[data-directories-add] [name=path]', workspace, b);
   await b.click('[data-directories-add] [type=submit]');
-  await b.waitFor("document.querySelector('[data-directories-inputs]').textContent.includes('coding-card-fixture')");
-  await b.click("[data-directories-inputs] [data-directory-row]:has([title$='/coding-card-fixture']) [data-act=set-output]");
-  await b.waitFor("document.querySelector('[data-directories-output] [data-directory-row] [data-text=path]')?.title.endsWith('/coding-card-fixture')");
+  await b.waitFor("document.querySelector('[data-directories-list]').textContent.includes('coding-card-fixture')");
+  await b.click("[data-directories-list] [data-directory-row]:has([title$='/coding-card-fixture']) [data-act=set-default]");
+  await b.waitFor("document.querySelector('[data-directories-default] [data-text=default]')?.title.endsWith('/coding-card-fixture')");
   const coding = "[data-coding-workbench]";
   await b.click(`[data-plugin-strip] [data-plugin-id="coding"]`);
   await b.waitFor(`document.querySelector('[data-work-surface="coding"]')?.getBoundingClientRect().width > 100`);

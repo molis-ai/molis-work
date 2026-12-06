@@ -27,13 +27,6 @@ export function extendPluginIds(directory: PluginDirectory = builtinPluginDirect
   return new Set(directory.filter(entry => entry.chosen && entry.ui.views.some(view => view.slot === "navigator" && view.rail === "extend")).map(entry => entry.id));
 }
 
-/**
- * Plugins whose page parts the workbench wires once, when the page loads and cannot change after, so adding or removing one
- * brings the page back once (saved first). None today: Feed's source directory and Coding's settings row both attach and detach
- * live (specs/archive/plugin-picker-dock). A plugin that cannot is listed here and nothing else needs to change.
- */
-export const RELOAD_ON_MEMBERSHIP_IDS: readonly string[] = [];
-
 export interface RailEntry {
   id: ProjectPluginId;
   surface: string;
@@ -103,11 +96,6 @@ export function pluginNoReopenRecords(): readonly string[] {
   return SHIPPED_WORKBENCH_PARTS.filter(entry => entry.workbench.reopenRecord === false).map(entry => entry.project_plugin_id);
 }
 
-/** Manifest `plugin_id` for each built-in plugin and hosted platform part, keyed by its `project_plugin_id`. */
-export function pluginManifestIds(): Readonly<Record<string, string>> {
-  return Object.fromEntries(SHIPPED_WORKBENCH_PARTS.map(entry => [entry.project_plugin_id, entry.manifest.plugin_uuid]));
-}
-
 const SURFACE_ALIAS_MAP = pluginSurfaceAliases();
 
 function shippedDirectoryIds(): string[] {
@@ -139,7 +127,7 @@ export const DIRECT_WORK_SURFACE_IDS: ReadonlySet<string> = new Set([
 /** Directory panels owned by a Plugin stage, including any declared surface aliases. */
 export const OWN_DIRECTORY_SURFACES: readonly string[] = shippedSurfaces;
 
-function buildDirectory(words: (manifest: PluginManifest) => Pick<PluginDirectoryEntry, "name" | "summary" | "offers" | "ui">): PluginDirectory {
+function buildDirectory(words: (manifest: PluginManifest) => Pick<PluginDirectoryEntry, "name" | "summary" | "uses" | "ui">): PluginDirectory {
   return BUILTIN_PLUGIN_CATALOG.map(entry => ({ id: entry.project_plugin_id, plugin_id: entry.manifest.plugin_uuid, chosen: true, ...words(entry.manifest) }));
 }
 

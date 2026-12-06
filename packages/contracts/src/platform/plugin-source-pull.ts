@@ -25,9 +25,6 @@ export interface PluginEvidenceRelease {
   readonly bodies_kept: number;
 }
 
-/** Most references one hold, release or reclaim names, so each is one bounded write. */
-export const PLUGIN_EVIDENCE_BATCH = 5_000;
-
 /**
  * The platform's evidence ledger (`horizontal/evidence`) as one plugin instance reaches it, given with `evidence:collect` to a plugin the Host
  * runs itself. A hold is keyed by the plugin's own `holder_key` (its object, e.g. a source); the partition and the installation are the Host's

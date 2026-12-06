@@ -113,16 +113,14 @@ function cardProblems(id: string, value: unknown, auth: unknown, word: WordCheck
 }
 
 const CATEGORY = /^[a-z][a-z0-9-]{0,47}$/u;
-const MAX_CATEGORIES = 8;
-const MAX_HINTS = 16;
 const HINT_KEYS = new Set(["git_hosts", "files", "dependencies"]);
 const HINT_FILE = /^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[A-Za-z0-9._@+-]+(?:\/[A-Za-z0-9._@+-]+)*\/?$/u;
 const HINT_DEPENDENCY = /^(?:@[a-z0-9][a-z0-9._-]*\/(?:\*|[a-z0-9][a-z0-9._-]*)|[a-z0-9][a-z0-9._-]*)$/u;
 
 /** The same words a skill's `connector_categories` takes, so one names the other exactly. */
 function categoryProblems(id: string, value: unknown): string[] {
-  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_CATEGORIES || value.some(entry => typeof entry !== "string" || !CATEGORY.test(entry))
-    || new Set(value).size !== value.length) return [`连接服务 ${id} 的 categories 必须是 1 到 ${MAX_CATEGORIES} 个不重复的小写类别（如 project-tracker）`];
+  if (!Array.isArray(value) || value.length === 0 || value.some(entry => typeof entry !== "string" || !CATEGORY.test(entry))
+    || new Set(value).size !== value.length) return [`连接服务 ${id} 的 categories 必须是至少一个、不重复的小写类别（如 project-tracker）`];
   return [];
 }
 
@@ -133,8 +131,8 @@ function projectHintProblems(id: string, value: unknown): string[] {
   const list = (key: string, valid: (entry: string) => boolean, what: string) => {
     const entries = value[key];
     if (entries === undefined) return;
-    if (!Array.isArray(entries) || entries.length === 0 || entries.length > MAX_HINTS || entries.some(entry => typeof entry !== "string" || !valid(entry))
-      || new Set(entries).size !== entries.length) problems.push(`连接服务 ${id} 的 project_hints.${key} 必须是 1 到 ${MAX_HINTS} 个不重复的${what}`);
+    if (!Array.isArray(entries) || entries.length === 0 || entries.some(entry => typeof entry !== "string" || !valid(entry))
+      || new Set(entries).size !== entries.length) problems.push(`连接服务 ${id} 的 project_hints.${key} 必须是至少一个、不重复的${what}`);
   };
   list("git_hosts", host => HOST_NAME.test(host) && !LOCAL_SUFFIX.test(host), "公开主机名");
   list("files", file => file.length <= 128 && HINT_FILE.test(file), "项目里的相对路径");
@@ -142,8 +140,6 @@ function projectHintProblems(id: string, value: unknown): string[] {
   return problems;
 }
 
-/** At most this many origins for one service. */
-const MAX_ORIGINS = 8;
 const IP_LITERAL = /^(?:\d+\.){3}\d+$|^\[/u;
 const LOCAL_SUFFIX = /\.(?:localhost|local|internal|home\.arpa)$/u;
 /** A DNS name of letters, digits and hyphens: no wildcard, no underscore. */
@@ -154,7 +150,7 @@ const HOST_NAME = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-
  * name: no address literal, no loopback, no single-label or local name. The Host still refuses a private address after it resolves one.
  */
 function originProblems(id: string, value: unknown): string[] {
-  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_ORIGINS) return [`连接服务 ${id} 的 origins 必须是 1 到 ${MAX_ORIGINS} 个来源`];
+  if (!Array.isArray(value) || value.length === 0) return [`连接服务 ${id} 的 origins 至少要有一个来源`];
   const problems: string[] = [];
   for (const origin of value) {
     let url: URL | undefined;

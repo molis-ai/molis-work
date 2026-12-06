@@ -1,13 +1,13 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { PLUGIN_EVIDENCE_BATCH, PLUGIN_EVIDENCE_COLLECT_PERMISSION, type PluginEvidenceClient, type PluginEvidenceRelease } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
+import { PLUGIN_EVIDENCE_COLLECT_PERMISSION, type PluginEvidenceClient, type PluginEvidenceRelease } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { assertCapturedPluginActionCurrent, currentPluginInvocation, pluginInvocationReadOnly, pluginSceneEffectPassed } from "@molis-ai/molis-work-plugin-runtime";
 import { openEvidenceLedger, type EvidenceHolder, type EvidenceLedger } from "@molis-ai/molis-work-service-evidence";
 import { createEvidenceContentStore, runWithMolisWorkHome, type EvidenceContentStore } from "@molis-ai/molis-work-storage";
 
 const refsOf = (value: readonly string[], what: string): string[] => {
-  if (!Array.isArray(value) || value.length > PLUGIN_EVIDENCE_BATCH || !value.every(ref => typeof ref === "string")) {
-    throw new ActionError("actions.input_invalid", `${what}一次最多 ${PLUGIN_EVIDENCE_BATCH} 份正文的引用`);
+  if (!Array.isArray(value) || !value.every(ref => typeof ref === "string")) {
+    throw new ActionError("actions.input_invalid", `${what}要给正文引用的列表`);
   }
   return value;
 };

@@ -88,7 +88,6 @@ export interface PluginReviewsServiceOptions {
 }
 
 const OPERATION_ID = /^[a-zA-Z0-9-]{8,80}$/;
-const FILE_LIMIT = 500, DOCUMENT_BYTES = 8 * 1024 * 1024, FIELD_LIMIT = 64, VALUE_LIMIT = 20_000;
 const invalid = (message: string) => new ActionError("actions.input_invalid", message);
 const plain = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === "object" && !Array.isArray(value));
 
@@ -285,16 +284,15 @@ function ownText(value: unknown, owner: TextOwner, field: string): OwnedTextRef 
   try { return ownedTextRef(ref as TextRef, owner); } catch { throw invalid(`${field} 的键要以本插件的名字开头`); }
 }
 
-/** The plugin's document in the shape its declared kind names, with every text bound to the plugin and its size bounded. */
+/** The plugin's document in the shape its declared kind names, with every text bound to the plugin; how much it holds is the plugin's to decide. */
 function boundDocument(value: unknown, declaration: PluginReviewKindDeclaration, owner: TextOwner): AgentPluginReviewDocument {
   if (!plain(value) || value.shape !== declaration.document) throw invalid(`种类 ${declaration.kind} 的审查文档形状是 ${declaration.document}`);
-  if (Buffer.byteLength(JSON.stringify(value)) > DOCUMENT_BYTES) throw invalid("审查文档太大");
   const fields = (list: unknown, required: boolean) => {
     if (list === undefined && !required) return undefined;
-    if (!Array.isArray(list) || list.length > FIELD_LIMIT) throw invalid("fields 要是不超过 64 项的列表");
+    if (!Array.isArray(list)) throw invalid("fields 要是列表");
     return list.map((field, index): PluginReviewField => {
       if (!plain(field) || (field.value === undefined) === (field.value_text === undefined)
-        || field.value !== undefined && (typeof field.value !== "string" || field.value.length > VALUE_LIMIT)) throw invalid(`第 ${index + 1} 项 field 要有 value 或 value_text 之一`);
+        || field.value !== undefined && typeof field.value !== "string") throw invalid(`第 ${index + 1} 项 field 要有 value 或 value_text 之一`);
       const label_text = ownText(field.label_text, owner, "field.label_text");
       // Data the plugin read is shown as it is; the plugin's own words about it are a key of its own, drawn in the viewer's language.
       return typeof field.value === "string" ? { label_text, value: field.value } : { label_text, value_text: ownText(field.value_text, owner, "field.value_text") };
@@ -310,7 +308,7 @@ function boundDocument(value: unknown, declaration: PluginReviewKindDeclaration,
     if (text === null ? mode !== null : typeof text !== "string" || (mode !== "100644" && mode !== "100755")) throw invalid(`${which} 的文件模式与内容不一致`);
     return mode as "100644" | "100755" | null;
   };
-  if (!Array.isArray(value.files) || value.files.length === 0 || value.files.length > FILE_LIMIT) throw invalid("files 要有 1 到 500 个文件");
+  if (!Array.isArray(value.files) || value.files.length === 0) throw invalid("files 至少要有一个文件");
   const seen = new Set<string>();
   const files = value.files.map((file, index) => {
     if (!plain(file) || typeof file.path !== "string" || !file.path || file.path.length > 4096 || file.path.includes("\0") || path.isAbsolute(file.path)

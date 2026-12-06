@@ -27,11 +27,6 @@ const exportErrors = defineErrorCodes("host", {
   plugin_data_project_required: "invalid",
 });
 
-const MAX_EXPORT_ROWS_PER_TABLE = 5000;
-const MAX_EXPORT_FILES = 500;
-const MAX_EXPORT_FILE_BYTES = 256 * 1024;
-const MAX_EXPORT_TOTAL_FILE_BYTES = 2 * 1024 * 1024;
-
 export interface PluginDataExportPorts {
   readonly homeDirectory: string;
   resolveProject(projectId: string): Promise<LocalHostProjectReference | null>;
@@ -186,14 +181,15 @@ function tableOrderClause(db: ReadableSqlite, table: string, cols: readonly Tabl
   }
 }
 
+type TableItems = Array<{ table: string; rows: Record<string, unknown>[] }>;
+
 function readTableItems(
   db: ReadableSqlite,
   tables: readonly string[],
   projectId?: string,
   options?: { requireProjectColumn?: boolean; pluginId?: string },
-): { items: Array<{ table: string; rows: Record<string, unknown>[] }>; truncated: boolean } {
-  const items: Array<{ table: string; rows: Record<string, unknown>[] }> = [];
-  let truncated = false;
+): TableItems {
+  const items: TableItems = [];
   for (const table of tables) {
     const exists = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table);
     if (!exists) continue;
@@ -207,16 +203,13 @@ function readTableItems(
     }
     const orderClause = tableOrderClause(db, table, cols);
     const orderSql = orderClause ? ` ${orderClause}` : "";
+    // Every row: an export holds the plugin's data whole, however much there is (decision 70).
     const raw = (hasProjectCol
-      ? db.prepare(`SELECT * FROM ${quoteIdent(table)} WHERE project_id = ?${orderSql} LIMIT ?`).all(projectId, MAX_EXPORT_ROWS_PER_TABLE + 1)
-      : db.prepare(`SELECT * FROM ${quoteIdent(table)}${orderSql} LIMIT ?`).all(MAX_EXPORT_ROWS_PER_TABLE + 1)) as Record<string, unknown>[];
-    if (raw.length > MAX_EXPORT_ROWS_PER_TABLE) {
-      truncated = true;
-      raw.length = MAX_EXPORT_ROWS_PER_TABLE;
-    }
+      ? db.prepare(`SELECT * FROM ${quoteIdent(table)} WHERE project_id = ?${orderSql}`).all(projectId)
+      : db.prepare(`SELECT * FROM ${quoteIdent(table)}${orderSql}`).all()) as Record<string, unknown>[];
     items.push({ table, rows: raw.map(row => normalizeRow(row)) });
   }
-  return { items, truncated };
+  return items;
 }
 
 function normalizeRow(row: Record<string, unknown>): Record<string, unknown> {
@@ -227,19 +220,15 @@ function normalizeRow(row: Record<string, unknown>): Record<string, unknown> {
   return out;
 }
 
-/** The file and byte limits are for the whole export, shared by the sections that carry owner files. */
-interface OwnerFileBudget { files: number; bytes: number }
-
 function readOwnerFileSnapshots(
   homeDirectory: string,
   discovered: DiscoveredPluginData,
   manifest: PluginManifest,
   section: PluginDataSectionDeclaration,
   projectId: string | null,
-  budget: OwnerFileBudget,
-): { files: PluginDataFileSnapshot[]; truncated: boolean } {
+): PluginDataFileSnapshot[] {
   const declaration = manifest.owner_files;
-  if (!declaration || section.files.length === 0) return { files: [], truncated: false };
+  if (!declaration || section.files.length === 0) return [];
   const scopeRecord = section.scope === "home" ? discovered.home : discovered.project;
   // Non-builtin, non-sandbox (e.g. execution: "host") plugins never fall back to real homeDirectory.
   if (!discovered.builtin && !scopeRecord?.sandboxInstallId) {
@@ -252,38 +241,26 @@ function readOwnerFileSnapshots(
   }
   // A root holds one installation per UUID, so its files are the UUID's folder (`pluginOwnerFilesFor`), shipped or installed alike.
   const base = checkedOwnerFilesBase(ownerFilesRoot(homeDirectory, section.scope === "project" ? projectId : null), manifest.plugin_uuid);
-  if (!existsSync(base)) return { files: [], truncated: false };
+  if (!existsSync(base)) return [];
   const reader = openPluginOwnerFiles(base, declaration);
   const files: PluginDataFileSnapshot[] = [];
-  let truncated = false;
+  // Every declared file with its content: how many and how large is the plugin's own business, not the export's (decision 70).
   const visit = (relative: string, kind: "file" | "directory") => {
-    if (budget.files >= MAX_EXPORT_FILES) { truncated = true; return; }
     const info = reader.stat(relative);
     if (!info) return;
     if (kind === "directory" && info.kind === "directory") {
-      for (const child of reader.list(relative)) {
-        if (budget.files >= MAX_EXPORT_FILES) { truncated = true; return; }
-        visit(`${relative}/${child.name}`, child.kind);
-      }
+      for (const child of reader.list(relative)) visit(`${relative}/${child.name}`, child.kind);
       return;
     }
     if (info.kind !== "file") return;
-    budget.files += 1;
-    const byteLength = info.byte_length;
-    if (byteLength <= MAX_EXPORT_FILE_BYTES && budget.bytes + byteLength <= MAX_EXPORT_TOTAL_FILE_BYTES) {
-      const content = reader.read(relative);
-      budget.bytes += byteLength;
-      files.push({ path: relative, byte_length: byteLength, ...(content ? { content_base64: Buffer.from(content).toString("base64") } : {}) });
-    } else {
-      truncated = true;
-      files.push({ path: relative, byte_length: byteLength, truncated: true });
-    }
+    const content = reader.read(relative);
+    files.push({ path: relative, byte_length: info.byte_length, ...(content ? { content_base64: Buffer.from(content).toString("base64") } : {}) });
   };
   for (const entry of declaration.entries) {
     if (!section.files.includes(entry.name)) continue;
     visit(entry.name, entry.kind);
   }
-  return { files, truncated };
+  return files;
 }
 
 interface VerifiedInstalledHomeLibrary {
@@ -323,12 +300,12 @@ function verifyInstalledHomeLibrary(
  * project's alone, so no row is filtered by a project column; a project in which the plugin never opened has nothing to export.
  */
 function readPartitionLibraryItems(homeDirectory: string, discovered: DiscoveredPluginData,
-  tables: readonly string[], projectId: string): ReturnType<typeof readTableItems> {
+  tables: readonly string[], projectId: string): TableItems {
   const manifest = discovered.builtinManifest;
   if (!discovered.builtin || !manifest) throw new ActionError("actions.forbidden", "第三方插件的分区独立库暂不支持导出");
   const scope = partitionPluginScope(homeDirectory, projectId, manifest.plugin_uuid, installIdentity(manifest));
   const file = scope.assertOwnPath(scope.libraryPath());
-  if (!existsSync(file)) return { items: [], truncated: false };
+  if (!existsSync(file)) return [];
   const db = openHomeSqliteFile(file, { readOnly: true });
   try { return readTableItems(db, tables); } finally { db.close(); }
 }
@@ -340,36 +317,33 @@ function readSectionSnapshot(
   section: PluginDataSectionDeclaration,
   projectId: string | null,
   projectDb: SqliteDatabase | undefined,
-  budget: OwnerFileBudget | null,
+  carriesFiles: boolean,
 ): PluginDataSectionSnapshot {
   const dbDecl = section.scope === "home" ? manifest.databases?.home : manifest.databases?.project ?? manifest.databases?.partition;
-  const fileData = budget ? readOwnerFileSnapshots(homeDirectory, discovered, manifest, section, projectId, budget) : { files: [], truncated: false };
-  const fileFields = {
-    ...(fileData.files.length > 0 ? { files: fileData.files } : {}),
-  };
+  const files = carriesFiles ? readOwnerFileSnapshots(homeDirectory, discovered, manifest, section, projectId) : [];
+  const fileFields = files.length > 0 ? { files } : {};
   if (!dbDecl) {
     return {
       plugin_id: section.plugin_id, section_id: section.section_id, schema_version: section.schema_version, title: section.title,
-      items: [], ...fileFields, ...(fileData.truncated ? { truncated: true } : {}),
+      items: [], ...fileFields,
     };
   }
   const permitted = new Set(allowedTables(dbDecl));
   const tables = (section.tables.length > 0 ? section.tables : [...permitted]).filter(table => permitted.has(table));
   if (section.scope === "project") {
     if (!projectDb || !projectId) throw exportErrors.plugin_data_project_required("导出项目级插件数据需要指定 project_id");
-    const result = manifest.databases?.project ? readTableItems(projectDb, tables, projectId)
+    const items = manifest.databases?.project ? readTableItems(projectDb, tables, projectId)
       : readPartitionLibraryItems(homeDirectory, discovered, tables, projectId);
-    const truncated = result.truncated || fileData.truncated;
     return {
       plugin_id: section.plugin_id, section_id: section.section_id, schema_version: section.schema_version, title: section.title,
-      items: result.items, ...fileFields, ...(truncated ? { truncated: true } : {}),
+      items, ...fileFields,
     };
   }
   const homeDecl = manifest.databases?.home;
   if (!homeDecl) {
     return {
       plugin_id: section.plugin_id, section_id: section.section_id, schema_version: section.schema_version, title: section.title,
-      items: [], ...fileFields, ...(fileData.truncated ? { truncated: true } : {}),
+      items: [], ...fileFields,
     };
   }
   const realHome = realpathSync(homeDirectory);
@@ -379,7 +353,7 @@ function readSectionSnapshot(
     if (!verifiedInstalled) {
       return {
         plugin_id: section.plugin_id, section_id: section.section_id, schema_version: section.schema_version, title: section.title,
-        items: [], ...fileFields, ...(fileData.truncated ? { truncated: true } : {}),
+        items: [], ...fileFields,
       };
     }
   }
@@ -387,7 +361,7 @@ function readSectionSnapshot(
   if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) {
     return {
       plugin_id: section.plugin_id, section_id: section.section_id, schema_version: section.schema_version, title: section.title,
-      items: [], ...fileFields, ...(fileData.truncated ? { truncated: true } : {}),
+      items: [], ...fileFields,
     };
   }
   const db = openHomeSqliteFile(file, { readOnly: true });
@@ -407,16 +381,15 @@ function readSectionSnapshot(
         throw new ActionError("actions.forbidden", "第三方 Home 库不属于当前空间，拒绝导出");
       }
     }
-    const result = readTableItems(
+    const items = readTableItems(
       db,
       tables,
       projectId ?? undefined,
       { requireProjectColumn: projectId !== null, pluginId: manifest.plugin_uuid },
     );
-    const truncated = result.truncated || fileData.truncated;
     return {
       plugin_id: section.plugin_id, section_id: section.section_id, schema_version: section.schema_version, title: section.title,
-      items: result.items, ...fileFields, ...(truncated ? { truncated: true } : {}),
+      items, ...fileFields,
     };
   } finally {
     db.close();
@@ -446,13 +419,12 @@ export async function exportPluginData(
     }
     const eligible = declared.filter(({ section }) => section.scope === "home" || projectStore !== undefined);
     // Owner files are the plugin's, listed on every section; they are exported once per scope (the first section of that scope carries
-    // them, since Home and project files live apart), within one budget for the whole export; a section that hits it says so (`truncated`).
-    const budget: OwnerFileBudget = { files: 0, bytes: 0 };
+    // them, since Home and project files live apart).
     const filesCarried = new Set<PluginDataSectionDeclaration["scope"]>();
     const sections = eligible.map(({ manifest, section }) => {
       const carriesFiles = !filesCarried.has(section.scope);
       filesCarried.add(section.scope);
-      return readSectionSnapshot(ports.homeDirectory, discovered, manifest, section, projectRef?.project_id ?? null, projectStore?.db, carriesFiles ? budget : null);
+      return readSectionSnapshot(ports.homeDirectory, discovered, manifest, section, projectRef?.project_id ?? null, projectStore?.db, carriesFiles);
     });
     return { format: PLUGIN_DATA_EXPORT_FORMAT, version: PLUGIN_DATA_EXPORT_VERSION, plugin_id: input.plugin_id, project_id: projectRef?.project_id ?? null, exported_at: new Date().toISOString(), sections };
   } finally {

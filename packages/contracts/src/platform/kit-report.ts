@@ -260,7 +260,7 @@ export const KIT_REPORT_OUTPUT_SCHEMA: ActionSchema = closedThroughout(object({
   entries: { type: "array", maxItems: KIT_LIMITS.entriesPerReporter, items: KIT_REPORTED_ENTRY_SCHEMA },
   packs: { type: "array", maxItems: KIT_LIMITS.entriesPerReporter, items: object({ source: pluginSource, description: text(KIT_LIMITS.descriptionChars),
     status: { enum: ["enabled", "disabled", "uninstalled"] }, exportable: { const: true }, upgraded }, ["source", "description", "status"]) },
-  scenes: { type: "array", maxItems: 200, items: SKILL_SCENE_CHOICE_SCHEMA },
+  scenes: { type: "array", items: SKILL_SCENE_CHOICE_SCHEMA },
 }, ["entries"]));
 
 /**

@@ -52,12 +52,12 @@ export function slidesFromMarkdown(markdown: string, fallbackTitle: string): { t
     const bullet = clean(line.replace(/^([-*+]|\d+[.)])\s+/u, "").replace(/^\[[ xX]\]\s+/u, ""));
     if (!bullet) continue;
     if (!current.headed && current.bullets.length >= 6) { current = { title: "", bullets: [], notes: [], headed: false }; slides.push(current); }
-    current.bullets.push([...bullet].slice(0, 200).join(""));
+    current.bullets.push(bullet);
   }
   const chosen = slides.filter(slide => slide.title || slide.bullets.length || slide.notes.length);
   if (!chosen.length) throw pptErrors.invalid("收到的内容里没有可以做成幻灯片的文字");
-  return { title: [...(title || fallbackTitle || "未命名演示稿")].slice(0, 80).join(""),
-    slides: chosen.map(slide => ({ title: [...slide.title].slice(0, 80).join(""), bullets: slide.bullets.slice(0, 12), notes: [...slide.notes.join("\n")].slice(0, 2000).join("") })) };
+  return { title: title || fallbackTitle || "未命名演示稿",
+    slides: chosen.map(slide => ({ title: slide.title, bullets: slide.bullets, notes: slide.notes.join("\n") })) };
 }
 
 export function createPptContentHandlers(stores: PptStores): ActionHandlerBinding[] {

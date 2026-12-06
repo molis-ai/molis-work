@@ -81,6 +81,7 @@ function buildBridgeScript(challenge: string, page: { page_id: string; version: 
   let seq = 0;
   const pending = new Map();
   const readyQueue = [];
+  const refreshListeners = new Set();
   function flush(target) {
     while (readyQueue.length) target.postMessage(readyQueue.shift());
   }
@@ -118,6 +119,10 @@ function buildBridgeScript(challenge: string, page: { page_id: string; version: 
         if (typeof msg.lang === "string" && msg.lang) document.documentElement.lang = msg.lang;
         if (typeof msg.dir === "string" && msg.dir) document.documentElement.dir = msg.dir;
         if (msg.err && typeof msg.err === "object") Object.assign(cfg.err, msg.err);
+    } else if (msg.type === "refresh") {
+        for (const fn of [...refreshListeners]) {
+          try { fn(msg.detail || { trigger: "manual" }); } catch { /* listener error stays isolated */ }
+        }
       } else if (msg.type === "appearanceSheet") {
         const priors = [...document.querySelectorAll('link[data-ui-appearance-sheet]')];
         if (typeof msg.href === "string" && msg.href) {
@@ -141,7 +146,7 @@ function buildBridgeScript(challenge: string, page: { page_id: string; version: 
     flush(port);
     const reportSize = () => {
       const h = Math.max(220, document.documentElement.scrollHeight || document.body.scrollHeight || 320);
-      port.postMessage({ type: "resize", height: Math.min(4800, h) });
+      port.postMessage({ type: "resize", height: h });
     };
     if (typeof ResizeObserver === "function") new ResizeObserver(reportSize).observe(document.documentElement);
     reportSize();
@@ -165,6 +170,11 @@ function buildBridgeScript(challenge: string, page: { page_id: string; version: 
       page: Object.freeze({ page_id: cfg.page.page_id, version: cfg.page.version }),
       invokeAction: (reference, input) => rpc("invokeAction", { reference, input }),
       actionAvailability: (reference) => rpc("actionAvailability", { reference }),
+      onRefresh: (listener) => {
+        if (typeof listener !== "function") return () => {};
+        refreshListeners.add(listener);
+        return () => { refreshListeners.delete(listener); };
+      },
     }),
   });
 })();`;
@@ -345,6 +355,7 @@ export async function buildHomePageSrcdoc(options: {
 export interface MountedHomePageFrame {
   readonly iframe: HTMLIFrameElement;
   readonly csp: string;
+  dispatchRefresh(detail?: { trigger: string; plugin_uuid?: string }): void;
   dispose(): void;
 }
 
@@ -391,7 +402,7 @@ export async function mountHomePageFrame(options: {
     const msg = event.data;
     if (!msg || typeof msg !== "object") return;
     if (msg.type === "resize" && typeof msg.height === "number" && Number.isFinite(msg.height)) {
-      iframe.style.height = `${Math.max(220, Math.min(4800, Math.ceil(msg.height)))}px`;
+      iframe.style.height = `${Math.max(220, Math.ceil(msg.height))}px`;
       return;
     }
     if (msg.type === "ready") {
@@ -538,5 +549,10 @@ export async function mountHomePageFrame(options: {
   iframe.srcdoc = built.html;
   options.container.replaceChildren(iframe);
 
-  return { iframe, csp: built.csp, dispose };
+  const dispatchRefresh = (detail: { trigger: string; plugin_uuid?: string } = { trigger: "manual" }) => {
+    if (disposed || !connected) return;
+    try { channel.port1.postMessage({ type: "refresh", detail }); } catch { /* ignore */ }
+  };
+
+  return { iframe, csp: built.csp, dispatchRefresh, dispose };
 }

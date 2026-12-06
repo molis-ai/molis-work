@@ -1,4 +1,5 @@
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { workflowChoices } from "./fixtures/workflows-actions.js";
 import { defineAction, definePlugin } from '@molis-ai/molis-work-plugin-sdk';
 import { bindActionClient } from '@molis-ai/molis-work-contracts/platform/actions';
 import { workflowsActions as w, WORKFLOWS_ACTION_PERMISSIONS, type WorkflowInstance } from '@molis-ai/molis-work-plugin-workflows';
@@ -133,7 +134,7 @@ test('FSS-36 held judgments are drawn in each language and keep the run, verdict
   try {
     const actions = bindActionClient(b.localHost!.actionClient(reference), () => ({ actor_id: 'web-user', project_id: project, audience: 'user', principal: { kind: "human", entry: "workbench" }, permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...NATIVE_CONTENT_PERMISSIONS] }));
     const { workflow, runs } = await runWithLocale('zh', async () => {
-      const rule = (await actions.invoke(w.judgments, {})).judgments.find(row => row.ref.capability_id === judge.definition.capability_id);
+      const rule = (await workflowChoices(cursor => actions.invoke(w.judgments, { cursor }))).find(row => row.ref.capability_id === judge.definition.capability_id);
       assert.ok(rule);
       const { workflow } = await actions.invoke(w.create, { title: '交接原名', chain: { stations: [{ plugin: 'feed' }, { plugin: 'pages' }],
         links: [{ kind: 'judgment', title_template: '', body_template: '', instructions: '', judgment: rule.ref, pass: ['pass'] }] } });
@@ -221,7 +222,7 @@ test('FSS-36 unknown plugin results keep their original words beside English con
   const actions = bindActionClient(b.localHost!.actionClient(reference), () => ({ actor_id: 'web-user', project_id: b.projectId, audience: 'user', principal: { kind: "human", entry: "workbench" },
     permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...NATIVE_CONTENT_PERMISSIONS] }));
   const { workflow, prior, instance } = await runWithLocale('en', async () => {
-    const choice = (await actions.invoke(w.actionSteps, {})).actions.find(row => row.ref.capability_id === action.definition.capability_id)!;
+    const choice = (await workflowChoices(cursor => actions.invoke(w.actionSteps, { cursor }))).find(row => row.ref.capability_id === action.definition.capability_id)!;
     assert.ok(choice, 'the installed provider is discovered without a Host entry');
     const chain = { stations: [{ plugin: 'feed' }, { plugin: 'action', action: {
       ref: choice.ref, title: choice.title, group: choice.group, mapping: {},
@@ -326,7 +327,7 @@ test('the run page undoes one action step with its owner\'s own undo and leaves 
   const actions = bindActionClient(b.localHost!.actionClient(reference), () => ({ actor_id: 'web-user', project_id: b.projectId, audience: 'user', principal: { kind: "human", entry: "workbench" },
     permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...NATIVE_CONTENT_PERMISSIONS] }));
   const pass = { kind: 'function', title_template: '', body_template: '{正文}', instructions: '' };
-  const offered = (await actions.invoke(w.actionSteps, {})).actions;
+  const offered = await workflowChoices(cursor => actions.invoke(w.actionSteps, { cursor }));
   const station = (capability: string) => {
     const choice = offered.find(row => row.ref.capability_id === capability)!;
     return { plugin: 'action', action: { ref: choice.ref, title: choice.title, group: choice.group, mapping: {} } };

@@ -184,45 +184,55 @@ test("PPT outline from a Pages document reads it through Pages' own actions with
   assert.deepEqual(continued.items.map(item => item.id), [anchor === page.id ? other.id : page.id]);
   assert.equal(continued.next_cursor, null);
 });
-test("RAC-1617: PPT counts a deck's title and description in Unicode characters, as its action schemas do", async t => {
-  // create/update in src/actions.ts allow an 80-character title and a 2000-character description; one 🟢 is one character but two UTF-16 units.
+test("RAC-1617 / C14: PPT keeps full deck titles and descriptions past the former 80/2000 caps (decision 70)", async t => {
+  // C14: create/update have no artificial length caps; one 🟢 is one Unicode character (two UTF-16 units) and stays whole.
   const f = await fixture(t), wide = (count: number) => "🟢".repeat(count);
-  const { presentation } = await f.bound.invoke(actions.create, { title: wide(80) });
-  assert.equal(presentation.title, wide(80), "create keeps an 80-character title");
-  const described = (await f.bound.invoke(actions.update, { id: presentation.id, description: wide(2000) })).presentation;
-  assert.equal(described.description, wide(2000), "update keeps a 2000-character description");
-  await assert.rejects(f.bound.invoke(actions.update, { id: presentation.id, title: wide(81) }), { code: "actions.input_invalid" }, "81 characters is still past the schema");
+  const longTitle = wide(120), longDesc = wide(2500);
+  const { presentation } = await f.bound.invoke(actions.create, { title: longTitle });
+  assert.equal(presentation.title, longTitle, "create keeps a deck title longer than 80 characters");
+  const described = (await f.bound.invoke(actions.update, { id: presentation.id, description: longDesc })).presentation;
+  assert.equal(described.description, longDesc, "update keeps a description longer than 2000 characters");
+  const renamed = (await f.bound.invoke(actions.update, { id: presentation.id, title: wide(81) })).presentation;
+  assert.equal(renamed.title, wide(81), "update keeps an 81-character title without rejecting");
 });
 
-test("RAC-1618: a slide's title, bullets and notes are cut at whole Unicode characters, never half of one", async t => {
-  // slideFields in src/actions.ts leave these unlimited; the store keeps 80, 200 and 2000 characters of them.
+test("RAC-1618 / C14: a slide keeps full title, bullet count, bullet text and notes without truncation (decision 70)", async t => {
   const f = await fixture(t), wide = (count: number) => "🟢".repeat(count);
   const { presentation } = await f.bound.invoke(actions.create, {});
-  const [slide] = (await f.bound.invoke(actions.update, { id: presentation.id, slides: [{ title: "页" + wide(80), bullets: ["点" + wide(200)], notes: "注" + wide(2000) }] })).presentation.slides;
-  assert.equal(slide!.title, "页" + wide(79), "a slide title keeps 80 whole characters");
-  assert.deepEqual(slide!.bullets, ["点" + wide(199)], "a bullet keeps 200 whole characters");
-  assert.equal(slide!.notes, "注" + wide(1999), "the notes keep 2000 whole characters");
+  const manyBullets = Array.from({ length: 15 }, (_, index) => `点${index + 1}` + wide(220));
+  const [slide] = (await f.bound.invoke(actions.update, {
+    id: presentation.id,
+    slides: [{ title: "页" + wide(100), bullets: manyBullets, notes: "注" + wide(2500) }],
+  })).presentation.slides;
+  assert.equal(slide!.title, "页" + wide(100), "a slide title is not clipped at 80 characters");
+  assert.deepEqual(slide!.bullets, manyBullets, "a slide keeps >12 bullets and bullets longer than 200 characters");
+  assert.equal(slide!.notes, "注" + wide(2500), "slide notes are not clipped at 2000 characters");
 });
 
-test("RAC-1619: an outline cuts the deck title, slide title, bullets and notes at whole Unicode characters", async t => {
-  // slidesFromMarkdown in src/content-actions.ts cuts what it reads before the store cuts again; the outline text may be 20000 characters.
+test("RAC-1619 / C14: an outline preserves full deck title, slide title, bullets and notes (decision 70)", async t => {
   const f = await fixture(t), wide = (count: number) => "🟢".repeat(count);
   const { presentation } = await f.bound.invoke(actions.create, {});
-  const text = ["# 题" + wide(80), "## 页" + wide(80), "- 点" + wide(200), "> 注" + wide(2000)].join("\n");
+  const bullets = Array.from({ length: 15 }, (_, index) => `点${index + 1}` + wide(220));
+  const text = ["# 题" + wide(100), "## 页" + wide(100), ...bullets.map(item => `- ${item}`), "> 注" + wide(2500)].join("\n");
   const outlined = (await f.bound.invoke(actions.outline, { id: presentation.id, text })).presentation;
-  assert.equal(outlined.title, "题" + wide(79), "the untitled deck takes the outline's title, 80 whole characters");
+  assert.equal(outlined.title, "题" + wide(100), "the untitled deck takes the outline's full title");
   const [slide] = outlined.slides;
-  assert.equal(slide!.title, "页" + wide(79), "an outline's slide title keeps 80 whole characters");
-  assert.deepEqual(slide!.bullets, ["点" + wide(199)], "an outline's bullet keeps 200 whole characters");
-  assert.equal(slide!.notes, "注" + wide(1999), "an outline's notes keep 2000 whole characters");
+  assert.equal(slide!.title, "页" + wide(100), "an outline keeps the full slide title");
+  assert.deepEqual(slide!.bullets, bullets, "an outline keeps >12 bullets and full bullet text");
+  assert.equal(slide!.notes, "注" + wide(2500), "an outline keeps the full speaker notes");
 });
 
 test("RAC-1883: the .pptx file name keeps 80 whole characters of the deck title, never half of one", async t => {
-  // pptxFilename in src/pptx.ts cuts the title at 80; create allows 80 characters, and one 🟢 is one character but two UTF-16 units.
+  // pptxFilename in src/pptx.ts clips only the exported filename at 80 whole Unicode characters for POSIX filename safety.
   const f = await fixture(t), wide = (count: number) => "🟢".repeat(count);
-  for (const c of [{ name: "79 letters and an emoji", title: "a".repeat(79) + wide(1) }, { name: "80 emoji", title: wide(80) }]) await t.test(c.name, async () => {
+  for (const c of [
+    { name: "79 letters and an emoji", title: "a".repeat(79) + wide(1), filename: "a".repeat(79) + wide(1) + ".pptx" },
+    { name: "80 emoji", title: wide(80), filename: wide(80) + ".pptx" },
+    { name: "95 emoji deck keeps full title and clips only .pptx filename", title: wide(95), filename: wide(80) + ".pptx" },
+  ]) await t.test(c.name, async () => {
     const { presentation } = await f.bound.invoke(actions.create, { title: c.title });
-    assert.equal((await f.bound.invoke(actions.pptx, { id: presentation.id })).filename, c.title + ".pptx");
+    assert.equal(presentation.title, c.title);
+    assert.equal((await f.bound.invoke(actions.pptx, { id: presentation.id })).filename, c.filename);
   });
 });
 
@@ -237,7 +247,7 @@ test("RAC-1884: pptxFilename cuts at 80 whole characters, and still replaces for
   ]) await t.test(c.name, () => assert.equal(pptxFilename(c.title), c.filename));
 });
 
-test("F-plugins-rest-w2-09: slidesFromMarkdown keeps 7-12 bullets on headed slides and only splits heading-free paragraphs every 6 bullets", () => {
+test("F-plugins-rest-w2-09 / C14: slidesFromMarkdown keeps all bullets on headed slides and only splits heading-free paragraphs every 6 bullets", () => {
   const eight = slidesFromMarkdown("## 议题一\n" + Array.from({ length: 8 }, (_, i) => `- 要点 ${i + 1}`).join("\n"), "默认");
   assert.equal(eight.slides.length, 1);
   assert.equal(eight.slides[0]!.title, "议题一");
@@ -245,7 +255,7 @@ test("F-plugins-rest-w2-09: slidesFromMarkdown keeps 7-12 bullets on headed slid
 
   const fifteen = slidesFromMarkdown("## 议题二\n" + Array.from({ length: 15 }, (_, i) => `- 要点 ${i + 1}`).join("\n"), "默认");
   assert.equal(fifteen.slides.length, 1);
-  assert.equal(fifteen.slides[0]!.bullets?.length, 12);
+  assert.equal(fifteen.slides[0]!.bullets?.length, 15);
 
   const unheaded = slidesFromMarkdown(Array.from({ length: 8 }, (_, i) => `纯段落 ${i + 1}`).join("\n"), "默认");
   assert.deepEqual(unheaded.slides.map(slide => slide.bullets?.length), [6, 2]);

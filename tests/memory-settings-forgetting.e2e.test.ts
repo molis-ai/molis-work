@@ -107,13 +107,7 @@ for (const outcome of ["lost-response", "accepted-pending", "completed"] as cons
     await page.command("Fetch.enable", { patterns: [{ urlPattern: env.origin + `/projects/${project.project_id}/api/memory/items/${saved.memory_id}/history*`, requestStage: "Response" }] });
     await more("历史版本"); await entered;
   }
-  await more("删除"); await page.wait("document.querySelector('[data-memory-confirm-yes]')");
-  await page.click(".memory-confirm footer button:first-child"); await page.wait("!document.querySelector('.memory-confirm')");
-  assert.equal(deliveries.length, 0, "cancelled confirmation submits nothing");
-  assert.ok(String(await page.evaluate(`document.querySelector('${row}').textContent`)).includes(currentText), "cancel leaves the displayed memory intact");
-  assert.equal((await client.invoke(memoryActions.page, { scope: "project" })).items[0]!.version, changed.version);
-  assert.equal((await client.invoke(memoryActions.history, { memory_id: saved.memory_id })).revisions.length, 2);
-  await more("删除"); await page.wait("document.querySelector('[data-memory-confirm-yes]')"); await page.click("[data-memory-confirm-yes]");
+  await more("删除");
   if (outcome === "completed") await page.wait(`!document.querySelector('${row}') && document.querySelector('${root} [data-memory-list]')?.getAttribute('aria-busy') === 'false'`);
   else await page.wait(`document.querySelector('${root} [data-memory-retry]') && document.querySelector('${root} [data-memory-error]')?.checkVisibility()`);
   if (outcome === "accepted-pending") {
@@ -195,7 +189,7 @@ test("a rejected stale deletion permits a fresh management read without changing
   await more("历史版本"); await paused;
   const updated = (await client.invoke(memoryActions.change, { action: "update", memory_id: saved.memory_id,
     expected_version: saved.version, text: currentText })).memory!;
-  await more("删除"); await page.wait("document.querySelector('[data-memory-confirm-yes]')"); await page.click("[data-memory-confirm-yes]");
+  await more("删除");
   await page.wait(`document.querySelector('${root} [data-memory-retry]') && document.querySelector('${root} [data-memory-error]')?.checkVisibility()`);
   assert.deepEqual(statuses, [409]); assert.deepEqual(inspectMemoryForgetting(env.home).decisions, [], "the conflicted deletion was never accepted");
   await page.command("Fetch.continueRequest", { requestId: held }); await page.command("Fetch.disable"); await finished;
@@ -296,7 +290,6 @@ test("B4 accepted deletion is discovered after leaving and a real Host process r
     await page.click(row + " summary[aria-label^=更多操作]");
     await page.evaluate(`document.querySelectorAll('${row} .memory-menu button').forEach(button => { if (button.textContent === '删除') button.dataset.processRemove = ''; })`);
     await page.click("[data-process-remove]");
-    await page.wait("document.querySelector('dialog.memory-confirm [data-memory-confirm-yes]')"); await page.click("dialog.memory-confirm [data-memory-confirm-yes]");
     await page.wait(`document.querySelector('${root} [data-memory-retry]') && document.querySelector('${root} [data-memory-error]')?.textContent.includes('清理未完成')`);
     assert.equal(physicalRows(env.home, saved.memory_id), 1, "accepted is not physical completion"); t.diagnostic("process 1 accepted and physically pending");
     assert.equal(String(await page.evaluate("document.body.textContent")).includes(text), false);
@@ -335,15 +328,6 @@ test("B4 category selection confirms permanent forgetting and disables exactly t
     const root = "[data-batch-test]";
     for (const item of saved.slice(0, 2)) await page.click(`${root} [data-memory-id="${item.memory_id}"] [data-memory-select]`);
     for (const [index, item] of saved.slice(0, 2).entries()) assert.match(await page.evaluate<string>(`document.querySelector('${root} [data-memory-id="${item.memory_id}"] [data-memory-selection-index]').textContent`), new RegExp(`第 ${index + 1} 项`));
-    await page.click(root + ' [data-memory-batch-action="remove"]');
-    await page.wait("document.querySelector('dialog.memory-confirm[open]')");
-    // BL-1076: the question says what happens in plain words, with the count, and the button names the action.
-    assert.equal(await page.evaluate<string>("document.querySelector('dialog.memory-confirm p').textContent"), "选中的 2 条记忆将被永久删除，无法撤销。");
-    assert.equal(await page.evaluate<string>("document.querySelector('dialog.memory-confirm [data-memory-confirm-yes]').textContent"), "遗忘选中项");
-    await page.click("dialog.memory-confirm button.mw-btn--secondary");
-    await page.wait("!document.querySelector('dialog.memory-confirm') && document.querySelector('[data-batch-test] [data-memory-list]')?.getAttribute('aria-busy') === 'false'");
-    assert.ok((await client.invoke(memoryActions.page, { scope: "project" })).items.every(item => item.state === "active"));
-    assert.equal((await client.invoke(memoryActions.operations, { scope: "project" })).items.some(item => item.kind === "batch"), false);
     await page.click(root + ' [data-memory-batch-action="disable"]');
     await page.wait("document.querySelector('[data-batch-test] [data-memory-batch-results]')?.textContent.includes('已完成') && document.querySelector('[data-batch-test] [data-memory-list]')?.getAttribute('aria-busy') === 'false'");
     const result = (await client.invoke(memoryActions.page, { scope: "project" })).items;
@@ -358,24 +342,19 @@ test("B4 category selection confirms permanent forgetting and disables exactly t
     assert.equal(restored.find(item => item.memory_id === saved[2]!.memory_id)!.version, saved[2]!.version);
     await screenshot(page, "selected-batch-complete");
 
-    // Undoing a hand-written memory forgets its text. Cancelling the one dialog preserves the row and the forgetting journal.
-    for (const confirm of [false, true]) {
-      const words = confirm ? "周六早餐喜欢蓝莓松饼" : "画草图时用方格纸";
-      const decisions = inspectMemoryForgetting(env.home).decisions.length;
-      await page.click(root + " [data-memory-add]");
-      await page.evaluate(`document.querySelector('${root} [data-memory-new] textarea').value = ${JSON.stringify(words)}`);
-      await page.click(root + " [data-memory-new] button[type=submit]");
-      const present = `[...document.querySelectorAll('${root} .memory-text')].some(el => el.textContent === ${JSON.stringify(words)})`;
-      await page.wait(present + " && !!document.querySelector('[data-toast-action]')");
-      await page.click("[data-toast-action]");
-      await page.wait("document.querySelector('dialog.memory-confirm[open]')");
-      assert.equal(inspectMemoryForgetting(env.home).decisions.length, decisions);
-      await page.click(confirm ? "dialog [data-memory-confirm-yes]" : "dialog.memory-confirm button.mw-btn--secondary");
-      await page.wait("!document.querySelector('dialog.memory-confirm')" + (confirm ? " && !(" + present + ")" : ""));
-      const items = (await client.invoke(memoryActions.page, { scope: "project" })).items;
-      assert.equal(items.some(item => item.text === words), !confirm);
-      assert.equal(inspectMemoryForgetting(env.home).decisions.length, decisions + Number(confirm));
-    }
+    // Undoing a hand-written memory executes directly without extra confirmation modal (D-16).
+    const words = "周六早餐喜欢蓝莓松饼";
+    const decisions = inspectMemoryForgetting(env.home).decisions.length;
+    await page.click(root + " [data-memory-add]");
+    await page.evaluate(`document.querySelector('${root} [data-memory-new] textarea').value = ${JSON.stringify(words)}`);
+    await page.click(root + " [data-memory-new] button[type=submit]");
+    const present = `[...document.querySelectorAll('${root} .memory-text')].some(el => el.textContent === ${JSON.stringify(words)})`;
+    await page.wait(present + " && !!document.querySelector('[data-toast-action]')");
+    await page.click("[data-toast-action]");
+    await page.wait("!(" + present + ")");
+    const items = (await client.invoke(memoryActions.page, { scope: "project" })).items;
+    assert.equal(items.some(item => item.text === words), false);
+    assert.equal(inspectMemoryForgetting(env.home).decisions.length, decisions + 1);
   } finally { await browser.close(); await rm(directory, { recursive: true, force: true }); }
 });
 
@@ -404,9 +383,6 @@ for (const action of ["batch", "clear"] as const) test(`B4 ${action} physical fa
       await page.click(`${root} [data-memory-id="${saved.memory_id}"] [data-memory-select]`);
       await page.click(root + ' [data-memory-batch-action="remove"]');
     } else await page.click(root + " [data-memory-clear]");
-    // Opening the local confirmation has no business effect.
-    await page.wait("document.querySelector('dialog.memory-confirm [data-memory-confirm-yes]')");
-    await page.click("dialog.memory-confirm [data-memory-confirm-yes]");
     await page.wait(`document.querySelector('${root} [data-memory-retry]') && document.querySelector('${root} [data-memory-error]')?.textContent.includes('清理未完成')`);
     assert.equal(await page.evaluate<string>(`document.querySelector('${root} [data-memory-retry-list] strong').textContent`), action === "batch" ? "遗忘选中项" : "清空这个项目的记忆");
     assert.equal(String(await page.evaluate("document.body.textContent")).includes(text), false);
@@ -439,7 +415,7 @@ test("B4 v2 original clear is visible after a real Host restart and explicitly r
       await page.evaluate("[...document.querySelectorAll('[data-memory-settings]')].find(node => node.checkVisibility()).dataset.clearRecovery = ''");
     };
     const root = "[data-clear-recovery]";
-    await visit(); await page.click(root + " [data-memory-clear]"); await page.wait("document.querySelector('dialog.memory-confirm [data-memory-confirm-yes]')"); await page.click("dialog.memory-confirm [data-memory-confirm-yes]");
+    await visit(); await page.click(root + " [data-memory-clear]");
     await page.wait(`document.querySelector('${root} [data-memory-retry]') && document.querySelector('${root} [data-memory-error]')?.textContent.includes('清理未完成')`);
     assert.equal(await host.count(project.project_id), 1, "accepted clear has not physically completed");
     assert.equal(inspectMemoryForgetting(env.home).decisions.length, 1);

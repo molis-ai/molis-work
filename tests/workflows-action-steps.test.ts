@@ -1,4 +1,5 @@
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
+import { workflowChoices } from "./fixtures/workflows-actions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -96,7 +97,7 @@ test("a workflow step runs any registered action — even one the Host never hea
     permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...NATIVE_CONTENT_PERMISSIONS, ...SCHEDULE_ACTION_PERMISSIONS, "tickets:write"] };
   const actions = bindActionClient(host.actionClient(reference), () => caller);
   try {
-    const { actions: offered } = await actions.invoke(w.actionSteps, {});
+    const offered = await workflowChoices(cursor => actions.invoke(w.actionSteps, { cursor }));
     const ticketStep = offered.find(row => row.ref.capability_id === "fixture.tickets.create")!;
     const scheduleStep = offered.find(row => row.ref.capability_id === scheduleActions.createTask.capability_id)!;
     assert.ok(ticketStep && scheduleStep, "the directory decides which steps exist");
@@ -194,7 +195,7 @@ test("a workflow step runs any registered action — even one the Host never hea
     assert.deepEqual(discarded, [1, secondTicket, secondTicket]);
 
     // An undo command this caller cannot reach through the workflow is not kept, so the run page offers nothing.
-    const noteStep = (await actions.invoke(w.actionSteps, {})).actions.find(row => row.ref.capability_id === "fixture.tickets.note")!;
+    const noteStep = (await workflowChoices(cursor => actions.invoke(w.actionSteps, { cursor }))).find(row => row.ref.capability_id === "fixture.tickets.note")!;
     const { workflow: noting } = await actions.invoke(w.create, { title: "记一笔", chain: { stations: [{ plugin: "feed" }, station(noteStep, { title: { from: "title" } })], links: [pass] } });
     const noted = (await actions.invoke(w.continue, { id: (await actions.invoke(w.start, { id: noting.workflow_id, item_id: item.item_id })).instance.instance_id })).instance;
     assert.deepEqual(noted.steps[1]!.result, { note_id: 1 });

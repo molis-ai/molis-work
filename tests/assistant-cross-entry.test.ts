@@ -43,12 +43,12 @@ test("W3-09-1-01 T1/T2 assistant: approved Schedule changes and owner refusals r
   const input = subject.input("同一个真实任务", clock);
   const caller = { actor_id: "web-user", audience: "agent" as const, principal: { kind: "assistant" as const }, project_id: project.project_id, permissions: ["schedule:read", "schedule:write"] };
   const offered = await home.host.inspectActions(caller, project.reference);
-  const create = offered.find(view => view.capability_id === subject.create.capability_id), archive = offered.find(view => view.capability_id === subject.archive.capability_id);
-  assert.ok(create); assert.ok(archive);
+  const create = offered.find(view => view.capability_id === subject.create.capability_id), remove = offered.find(view => view.capability_id === subject.delete.capability_id);
+  assert.ok(create); assert.ok(remove);
   const calls = [
     { name: "change-capability", input: { capability_id: create.capability_id, version: create.version, provider_id: create.provider.provider_id, input } },
     undefined,
-    { name: "change-capability", input: { capability_id: archive.capability_id, version: archive.version, provider_id: archive.provider.provider_id, input: { task_id: "missing" } } },
+    { name: "change-capability", input: { capability_id: remove.capability_id, version: remove.version, provider_id: remove.provider.provider_id, input: { task_id: "missing" } } },
     undefined,
   ];
   const network: unknown[] = [];
@@ -80,11 +80,11 @@ test("W3-09-1-01 T1/T2 assistant: approved Schedule changes and owner refusals r
   assert.ok(Math.abs(Date.parse(task.next_due_at) - expected.getTime()) < 60_000);
   assert.equal(changed.mock.calls.filter(call => call.arguments[0] === "4bf2ba62-9fbf-4992-afb8-a439d8224336" && call.arguments[1] === project.project_id).length, 1);
   const refusedId = newCallId();
-  await withCallId(refusedId, () => service.send({ work_id: started.work.work_id, text: "归档不存在的任务", request_id: randomUUID() }, {}));
+  await withCallId(refusedId, () => service.send({ work_id: started.work.work_id, text: "删除不存在的任务", request_id: randomUUID() }, {}));
   const refusedReview = await until(async () => { const view = await service.read(started.work.work_id); return view.reviews.length ? view : undefined; }, "actual owner refusal review");
   await withCallId(newCallId(), () => service.outcomes.decide(started.work.work_id, { review_id: refusedReview.reviews[0]!.review_id, version: refusedReview.reviews[0]!.version, decision: "approve" }));
   await until(async () => { const view = await service.read(started.work.work_id); return view.work.state === "completed" && view.rounds.length === 2 ? view : undefined; }, "refused action round completed");
-  const refused = home.host.callLog!.find(refusedId).filter(record => record.capability_id === subject.archive.capability_id);
+  const refused = home.host.callLog!.find(refusedId).filter(record => record.capability_id === subject.delete.capability_id);
   assert.equal(refused.length, 1);
   assert.deepEqual([refused[0]!.ok, refused[0]!.code, refused[0]!.refused, refused[0]!.actor_id, refused[0]!.audience], [false, subject.missing.code, undefined, "web-user", "agent"]);
   assert.deepEqual(home.host.callLog!.find(refusedId.slice(0, 8)), home.host.callLog!.find(refusedId));

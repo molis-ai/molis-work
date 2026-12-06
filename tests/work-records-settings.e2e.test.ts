@@ -254,21 +254,23 @@ test("OCL-08 OCL-11 OCL-12 OCL-13 OCL-14 OCL-15 OCL-16 PWA-111 PWA-112: Global S
     await writeFile(join(shots, "settings-work-records-gaps-1440-zh-light.png"), Buffer.from(shot.data, "base64"));
   }
 
-  // Return to Tab 2 (clean) and verify shortfall warning before saving 30-day retention, then revert to keep.
+  // Return to Tab 2 (clean) and verify selecting 30-day retention saves directly without draft confirm gate (BM-720), then revert to keep.
   await click('[data-wr-tab="clean"]');
   await waitFor("!!document.querySelector('[data-wr-period]')", 10_000);
-  await evaluate(`(() => {
+  await evaluate(`(async () => {
     const sel = document.querySelector('[data-wr-period]');
     sel.value = '30';
     sel.dispatchEvent(new Event('change', { bubbles: true }));
+    for (let i = 0; i < 40; i += 1) {
+      const s = await molisWorkRequest('/api/observation/settings', { body: {} });
+      if (s.retention.mode === '30') return;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    throw new Error('retention.mode did not save 30 directly');
   })()`);
-  await waitFor("!!document.querySelector('[data-wr-act=\"savePeriod\"]')", 10_000);
-  const stillKeep = await evaluate<{ retention: { mode: string } }>("molisWorkRequest('/api/observation/settings', { body: {} })");
-  assert.equal(stillKeep.retention.mode, "keep", "short period shows impact warning before saving");
-  await click('[data-wr-act="savePeriod"]');
-  await waitFor("!document.querySelector('[data-wr-act=\"savePeriod\"]')", 10_000);
   const saved30 = await evaluate<{ retention: { mode: string } }>("molisWorkRequest('/api/observation/settings', { body: {} })");
-  assert.equal(saved30.retention.mode, "30", "confirming short period saves retention_mode=30");
+  assert.equal(saved30.retention.mode, "30", "selecting short period saves retention_mode=30 directly");
+  assert.equal(await evaluate("!!document.querySelector('[data-wr-act=\"savePeriod\"]')"), false, "no confirmation draft gate on short period");
   await evaluate(`(async () => {
     const sel = document.querySelector('[data-wr-period]');
     sel.value = 'keep';

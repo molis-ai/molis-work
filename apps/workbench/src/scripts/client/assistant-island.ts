@@ -87,9 +87,10 @@ ${ASSISTANT_BROWSER_HANDBACK_PART}
 ${ASSISTANT_PERMISSIONS_PART}
   const isLive = (state) => state === "running" || state === "waiting-input" || state === "waiting-review" || state === "paused";
   let presentation, stepRow, seeOpenWork;
-  const setPanel = (open) => { if (!open) { closeSubtask(); presentation?.set(false); } if (panel && panel.hidden === open) { panel.hidden = !open; if (open) seeOpenWork?.(); } };
+  const setPanel = (open) => { if (!open) { closeSubtask(); presentation?.set(false); if (discussionMode) globalThis.molisWorkDiscussion?.leaveBottom?.(); } if (panel && panel.hidden === open) { panel.hidden = !open; if (open) { if (discussionMode) void globalThis.molisWorkDiscussion?.openInBottom?.(discussionThreadId); else seeOpenWork?.(); } } };
   /* ─── Where the next Send goes: the composer's receiver tag, its controls and the placeholder ─── */
   const paintAim = (sync = true) => {
+    if (discussionMode) { input.readOnly = false; input.placeholder = readText("workbench.discussion.write-placeholder"); if (sync) syncComposer(); return; }
     const work = getWork();
     if (island.dataset.receiver === "page") { if (sync) syncComposer(); return; }
     input.readOnly = !!work?.reply_target;

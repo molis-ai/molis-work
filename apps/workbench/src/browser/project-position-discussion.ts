@@ -1,7 +1,15 @@
-import type { ImObjectBridge } from "@molis-ai/molis-work-im-ui";
+import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PositionMount, PositionView } from "./project-position.js";
+
+/** Native object-chip bridge for project discussion (BLIND-25). */
+export interface DiscussionObjectBridge {
+  send<T>(path: string, body: unknown): Promise<T>;
+  search(room: string, query: string, signal: AbortSignal): Promise<{ items: Array<ActionSubject & { label: string; owner?: string }> }>;
+  update(room: string, stream: HTMLElement, shown: boolean): void;
+  clear(): void;
+}
 
 /** Translate visible, actual message parts into bounded reads; the shared view owns rendering and navigation. */
 export function mountDiscussionObjects(frame: HTMLIFrameElement,
@@ -105,7 +113,7 @@ export function mountDiscussionObjects(frame: HTMLIFrameElement,
     })();
   };
   frame.contentWindow?.addEventListener("pagehide", clear, { once: true });
-  const bridge: ImObjectBridge = {
+  const bridge: DiscussionObjectBridge = {
     send(path, body) {
       if (!/^\/rooms\/[A-Za-z0-9_-]+\/(?:messages|threads(?:\/[A-Za-z0-9_-]+\/messages)?)$/u.test(path) || frame.closest("[hidden]"))
         return Promise.reject(new Error(uiText.text("workbench.position.send-in-discussion")));

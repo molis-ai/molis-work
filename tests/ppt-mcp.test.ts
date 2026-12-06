@@ -33,11 +33,16 @@ test("PPT standard MCP shares exports, concurrent edits and fixed publication ac
   };
   try{
     const writer=await connect('a'),reader=await connect('a','read'),other=await connect('b'),secondWriter=await connect('a');
+    // Batch 113 P3a: enabling an MCP client in a space allows reads and ordinary writes by space default; destructive actions still require
+    // explicit grants (C-08), and turning off a single write action (`ppt.update`) is an explicit refusal (C-09).
+    const readerUpdate=(await resident.inspect('runtime:fixture-read',projects.a.project_id)).filter(view=>view.capability_id==='ppt.update');
+    assert.equal(readerUpdate.length,1);
+    await resident.revoke('runtime:fixture-read',projects.a.project_id,readerUpdate);
     assert.deepEqual((await writer.listTools()).tools.map(t=>t.name).filter(n=>n.startsWith('molis_work_v1_action_ppt.')).sort(),['list','get','create','update','delete','export','pptx','promote','artifacts.pin','outline','outline_pages','search.entries','subject.read','content.list','content.read','content.receive','content.create'].map(tool).sort());
     // A project named in the arguments is dropped before the handler (W1-b): the deck is made in A, the connection's own project; B sees none.
     let {presentation}=await call(writer,'create',{title:'MCP 演示',project_id:'b'});const id=presentation.id;
     assert.deepEqual((await call(other,'list')).items,[]);
-    for(const [client,name,args] of [[other,'get',{id}],[reader,'update',{id,title:'denied'}]] as const)assert.equal((await client.callTool({name:tool(name),arguments:args})).isError,true);
+    for(const [client,name,args] of [[other,'get',{id}],[reader,'update',{id,title:'denied'}],[reader,'delete',{id}]] as const)assert.equal((await client.callTool({name:tool(name),arguments:args})).isError,true);
     // Two writers that read the same version both land (decision 70): each save is one whole write, the later title stays.
     const edits=await Promise.all([writer,secondWriter].map((client,index)=>client.callTool({name:tool('update'),arguments:{id,title:`Writer ${index}`,read_version:presentation.version}})));
     assert.equal(edits.filter(result=>result.isError).length,0);

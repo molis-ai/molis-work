@@ -973,7 +973,7 @@ test("113 P 0a P3 PW-6 a billed action is offered to a same-space plugin at the 
   // in this Home. Past that, the image service asks the action to declare `images:generate` and the installation to hold it, not the caller (P3).
   await assert.rejects(client.invoke(callAs(issued, []), named("images.jobs.start"), { request_id: "r1", connection_id: "c1", prompt: "a cat" }),
     (error: { code?: string }) => { assert.equal(error.code, "actions.connection_required", String(error.code)); return true; });
-  assert.deepEqual(await client.invoke(asPerson, named("images.jobs.list"), {}), { jobs: [] }, "no job was started");
+  assert.deepEqual(await client.invoke(asPerson, named("images.jobs.list"), {}), { items: [], next_cursor: null }, "no job was started");
   // The gateway lets it through to the Host's handler, which asks no `model:invoke` of its caller: it runs, and stops at the purpose this test
   // made up (no Agent definition serves it), before any model is called.
   await assert.rejects(client.invoke(callAs(issued, []), named("agent.draft-text"), { purpose: "p", prompt: "summary", material: "m" }),

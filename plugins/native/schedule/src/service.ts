@@ -4,10 +4,8 @@ import type { ScheduleReminderManagement } from "./reminder-management.js";
 import type { ScheduledOperationManagement } from "./operation-management.js";
 import { setScheduledOperationEnabled } from "./operations.js";
 import {
-  archiveScheduleConversationTask,
   bindScheduleConversationJob,
-  restoreScheduleConversationTask,
-  setScheduleConversationTaskEnabled,
+  deleteScheduleConversationTask,
   createScheduleConversationTask,
   getScheduleConversationTask,
   listScheduleConversationTasks,
@@ -79,7 +77,7 @@ export function createScheduleActionPorts(options: {
     pageTasks: (after, limit) => pageScheduleConversationTasks(options.db, after, limit).map(viewOf),
     getTask: taskId => {
       const task = getScheduleConversationTask(options.db, taskId);
-      return task && !task.archived ? viewOf(task) : null;
+      return task ? viewOf(task) : null;
     },
     ...(options.readiness ? { readiness: options.readiness } : {}),
     createTask(input) {
@@ -98,26 +96,13 @@ export function createScheduleActionPorts(options: {
       }).immediate();
       return asView(taskId);
     },
-    archiveTask(taskId) {
+    deleteTask(taskId) {
       options.db.transaction(() => {
         const task = getScheduleConversationTask(options.db, taskId);
-        if (!task || task.archived) throw scheduleErrors.task_not_found("定时任务不存在", undefined, { key: "schedule.error.task-missing" });
-        archiveScheduleConversationTask(options.db, taskId, now);
+        if (!task) throw scheduleErrors.task_not_found("定时任务不存在", undefined, { key: "schedule.error.task-missing" });
+        deleteScheduleConversationTask(options.db, taskId);
         if (task.job_id && options.schedule.get(task.job_id)) options.schedule.cancel(task.job_id);
       }).immediate();
-    },
-    // The reverse of `archiveTask`: back in the list as it was, and a task that was on is set for its next time again (the wakeup
-    // archiving cancelled). A one-off whose time passed while it was archived has nothing left to run, so it comes back paused.
-    restoreTask(taskId) {
-      options.db.transaction(() => {
-        const was = getScheduleConversationTask(options.db, taskId);
-        const task = restoreScheduleConversationTask(options.db, taskId, now);
-        if (!was?.archived || !task.enabled) return;
-        if (task.repeat === "none" && Date.parse(task.run_at ?? "") <= now().getTime()) { setScheduleConversationTaskEnabled(options.db, taskId, false, now); return; }
-        const job = registerConversationJob(options.schedule, task, now());
-        bindScheduleConversationJob(options.db, task.task_id, job.job_id, now);
-      }).immediate();
-      return asView(taskId);
     },
     setTaskEnabled: (taskId, enabled) => {
       pauseOrResumeConversationTask(options.db, options.schedule, taskId, enabled, now);

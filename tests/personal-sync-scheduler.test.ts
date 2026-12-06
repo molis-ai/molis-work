@@ -31,8 +31,8 @@ test("D0347: received Feed and Schedule content stays disabled after Runtime res
   const sourceStore = new LocalProjectDatabase(project.database_path);
   let ruleId = "";
   try {
-    sourceStore.db.prepare(`INSERT INTO schedule_conversation_tasks (task_id,title,instructions,hour,minute,notify_important,enabled,archived,unread,job_id,last_run_at,last_error,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-      .run("sync-task", "跨设备提醒", "检查进展", 9, 0, 1, 1, 0, 0, "origin-job", null, null, "2026-11-08T00:00:00.000Z", "2026-11-08T00:00:00.000Z");
+    sourceStore.db.prepare(`INSERT INTO schedule_conversation_tasks (task_id,title,instructions,hour,minute,notify_important,enabled,unread,job_id,last_run_at,last_error,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .run("sync-task", "跨设备提醒", "检查进展", 9, 0, 1, 1, 0, "origin-job", null, null, "2026-11-08T00:00:00.000Z", "2026-11-08T00:00:00.000Z");
     const db = fromProjectConnection(sourceStore.db);
     ruleId = new FeedOutRuleStore(db).create(project.project_id, { name: "跨设备捕捉", match: { contains: "发布" }, enabled: true }).rule_id;
     new SourcesModule(db).commands.save({ project_id: project.project_id, source_id: "portable-source", kind: "github", definition_id: "github.notifications", sync_kind: "github", name: "跨设备来源", description: "只同步描述与历史", status: "active", enabled: true, origin: "molis_work", config: { connection_id: "this-device-only-connection" }, schedule: { mode: "interval", enabled: true, interval_minutes: 30, next_pull_at: null }, connection_ref: "this-device-only-reference", account_label: "This device", last_sync_at: null, last_outcome: null, last_error_code: null, imported_at: "2026-11-08T00:00:00.000Z", updated_at: "2026-11-08T00:00:00.000Z" });

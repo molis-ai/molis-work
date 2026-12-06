@@ -222,6 +222,9 @@ test("F-plugins-rest-w2-12: conflict parser preserves 8+ equals lines inside our
     "picking ours must keep the 10-equals line and body intact without leaving real markers",
   );
   assert.equal(await frame.evaluate("document.querySelector('[data-git-conflict-resolve]').disabled"), false, "10-equals line is not a conflict marker");
+  // BP coding/git conflict markers: a lone marker-shaped line is ordinary content, while a complete block with a tab-delimited divider still blocks resolution.
   await edit(ctx, "conflict-text", "=======\t\n");
-  assert.equal(await frame.evaluate("document.querySelector('[data-git-conflict-resolve]').disabled"), true, "tab after 7 equals is still recognized as a conflict marker");
+  assert.equal(await frame.evaluate("document.querySelector('[data-git-conflict-resolve]').disabled"), false, "lone marker-shaped line is not a conflict block");
+  await edit(ctx, "conflict-text", ["<<<<<<< HEAD", "ours", "=======\t", "theirs", ">>>>>>> incoming", ""].join("\n"));
+  assert.equal(await frame.evaluate("document.querySelector('[data-git-conflict-resolve]').disabled"), true, "tab after 7 equals inside a conflict block is still recognized as a conflict marker");
 });

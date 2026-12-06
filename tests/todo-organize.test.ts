@@ -420,24 +420,30 @@ test("a phrase no rule can read (“这周”) never becomes a due date on the m
   assert.ok(batch.candidates[0]!.uncertain.some(line => line.includes("只是估计")));
 });
 
-test("RAC-1677: organizing keeps the batch's name, a material's name and a candidate's title in whole characters, and tells titles apart by their first 120 whole characters", async t => {
-  // extract's schema counts characters: a 120-character batch name and 200-character material names; a candidate's title is cut to the
-  // 200 characters todo.items.create counts (RAC-1655). One 🟢 is one character but two UTF-16 units; U+20000 and U+20001 are letters,
-  // so matching keeps them, and they differ only in their second unit.
+test("RAC-1677: organizing preserves full AI candidate titles past 200 characters and tells titles apart by their first 120 whole characters", async t => {
+  // Decision 70: candidate titles are never silently truncated at 200 characters; adopting them (and linking dependent todos) keeps the full title.
   const wide = (count: number) => "🟢".repeat(count);
-  const name = "a" + wide(119), source = "a" + wide(199), twin = "b".repeat(119);
+  const name = "a" + wide(119), source = "a" + wide(199), twin = "b".repeat(119), longTitle = "a" + wide(250);
   const passage = [{ material: 1, excerpt: "请周五前发新版方案" }];
   const f = fixture(t, () => JSON.stringify({ candidates: [
-    { ref: "long", kind: "request", title: "a" + wide(250), evidence: passage },
-    { ref: "one", kind: "request", title: twin + "\u{20000}", evidence: passage },
+    { ref: "long", kind: "request", title: longTitle, evidence: passage },
+    { ref: "one", kind: "request", title: twin + "\u{20000}", evidence: passage, depends_on: ["long"] },
     { ref: "two", kind: "request", title: twin + "\u{20001}", evidence: passage },
   ] }));
   const { batch } = await f.me.invoke(organize.extract, { title: name, materials: [{ title: source, text: MAIL.text }] });
   assert.equal(batch.title, name, "the batch keeps its 120-character name whole");
   assert.equal(batch.materials[0]!.title, source, "a material keeps its 200-character name whole");
-  assert.equal(batch.candidates[0]!.title, "a" + wide(199), "a candidate's title past 200 characters is cut to 200 whole characters");
+  assert.equal(batch.candidates[0]!.title, longTitle, "a candidate's title past 200 characters is kept whole without truncation");
   assert.deepEqual(batch.candidates.slice(1).map(candidate => candidate.title), [twin + "\u{20000}", twin + "\u{20001}"],
     "two titles that differ in their 120th character stay two candidates");
+  const applied = await f.me.invoke(organize.apply, { id: batch.batch_id, decisions: [
+    { candidate_id: batch.candidates[0]!.candidate_id, action: "add" },
+    { candidate_id: batch.candidates[1]!.candidate_id, action: "add" },
+  ] });
+  const adopted = (await f.me.invoke(todoActions.get, { id: applied.results[0]!.item_id! })).item;
+  const dependent = (await f.me.invoke(todoActions.get, { id: applied.results[1]!.item_id! })).item;
+  assert.equal(adopted.title, longTitle, "adopted todo keeps the full >200-character title");
+  assert.equal(dependent.links[0]!.title, longTitle, "dependency link carries the full >200-character target title");
 });
 
 test("RAC-1678: adopting a candidate keeps its whole why as the source's reason, and ignoring one keeps the person's whole reason", async t => {

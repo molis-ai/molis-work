@@ -134,11 +134,52 @@ export const ASSISTANT_COMPOSER_PART = String.raw`  /* Starting points for what 
     ...(project && document.documentElement.dataset.knowledgePicker === "1" ? [{ slash: readText("workbench.settings-agent-diagnostics.materials"), icon: "paperclip", label: readText("workbench.assistant-composer.choose-project-knowledge"), hint: readText("workbench.assistant-composer.several-once-their-text-goes-assistant"),
       run: () => emit(new CustomEvent("molis-work:knowledge-pick", { detail: { request_id: "assistant:" + uuid(), max: 10 } })) }] : []),
   ];
-  /** Who the next Send goes to: the work in front, or a new work — 助理 by default (POLISH-11: this page's own place is never said); a place is named first only when it is not this page's (#1919), so words typed here are not filed elsewhere unseen. */
+  let discussionMode = false, discussionThreadId = "";
+  function enterDiscussion(threadId = "") {
+    const page = globalThis.molisBarReceivers?.front() || null;
+    if (page) declined = page;
+    discussionMode = true;
+    discussionThreadId = threadId || "";
+    setPanel(true);
+    drawHead();
+    paintAim(true);
+    void globalThis.molisWorkDiscussion?.openInBottom?.(discussionThreadId);
+  }
+  function leaveDiscussion() {
+    if (!discussionMode) return;
+    discussionMode = false;
+    globalThis.molisWorkDiscussion?.leaveBottom?.();
+    drawHead();
+    paintAim(true);
+  }
+  document.addEventListener("molis:discussion-return-bottom", (event) => {
+    enterDiscussion(event.detail?.threadId || "");
+    input.focus();
+  });
+  document.addEventListener("molis:discussion-state", (event) => {
+    const detail = event.detail || {};
+    if (discussionMode) {
+      discussionThreadId = detail.target?.threadId || "";
+      drawHead();
+      syncComposer();
+    }
+    if (detail.showUnreadDot) host.lineConversation?.({ unread: true });
+    if (sendToOpen()) paintSendTo();
+  });
+  /** Who the next Send goes to: the work in front, a discussion topic, or a new work — 助理 by default (POLISH-11: this page's own place is never said); a place is named first only when it is not this page's (#1919), so words typed here are not filed elsewhere unseen. */
   const receiverNow = () => {
     const work = getWork();
-    // With a page in front that takes words, the tag opens 「发给」 (O4), so the person can go back to it.
-    const open = globalThis.molisBarReceivers?.front() || (project && host.lineEvents) ? openSendTo : openConversation;
+    // With a project or a page in front that takes words, the tag opens 「发给」 (O4 + BLIND-25), so the person can switch between Assistant and Discussion.
+    const open = globalThis.molisBarReceivers?.front() || project ? openSendTo : openConversation;
+    if (discussionMode) {
+      return {
+        open,
+        icon: "message",
+        label: globalThis.molisWorkDiscussion?.activeTitle?.() || readText("workbench.discussion.main-title"),
+        reset: () => { leaveDiscussion(); input.focus(); },
+        resetLabel: readText("workbench.assistant-dock.ask-assistant-instead"),
+      };
+    }
     // A new work that will not be put in this page's place (a personal one typed on a project page) names where it goes first.
     const place = project && nextScope !== "project" ? scopeLabel({ kind: "personal" }) + " · " : "";
     // An event's tab in front: the words are about that event (WLN-03); the cross goes back to now.
@@ -159,6 +200,7 @@ export const ASSISTANT_COMPOSER_PART = String.raw`  /* Starting points for what 
      are chosen, is not shown: who carries a new work, the plugin session's mode, the Character. What the next Send does while the
      turn waits on its question is the receipt chip above the input (ai-input-receipts §4.1), not a control here. */
   const controlsNow = () => {
+    if (discussionMode) return [];
     const work = getWork(), list = [];
     // With the side pane shown, its summary (「谁来做」「方式」, the Character) is where these are chosen, as before K3: one place for
     // each choice, so the composer does not repeat them (implementation-plan §3.2's 「更多」 is the narrow composer's fold, not this).
@@ -255,6 +297,17 @@ export const ASSISTANT_COMPOSER_PART = String.raw`  /* Starting points for what 
   };
   /** One Send from the composer: the work it is for is the one in front now, whatever the person opens while it is on its way. */
   const sendNow = async (sent) => {
+    if (discussionMode) {
+      sending += 1;
+      try {
+        return await globalThis.molisWorkDiscussion.send(sent.text);
+      } catch (error) {
+        return { state: "failed", message: error?.message || readText("workbench.discussion.request-failed") };
+      } finally {
+        sending -= 1;
+        setTimeout(syncComposer, 0);
+      }
+    }
     const id = curId, projectOnce = itemScopeDismissed && currentWorkItem, mine = { text: sent.text, mount: mountedFor };
     const before = id ? draftFor(id).prepare(sent.text) : undefined;
     sending += 1; inFlight = mine; if (id) going.set(id, mine);
@@ -287,7 +340,7 @@ export const ASSISTANT_COMPOSER_PART = String.raw`  /* Starting points for what 
       setTimeout(syncComposer, 0);
     }
   };
-  const shown = () => json([receiverNow().label, Boolean(getWork()), deliveryNow(), controlsNow().map((one) => [one.id, one.label, one.value, one.options])]);
+  const shown = () => json([discussionMode, discussionThreadId, receiverNow().label, Boolean(getWork()), deliveryNow(), controlsNow().map((one) => [one.id, one.label, one.value, one.options])]);
   const assistantInputName = () => attr(input, "aria-label", words.input);
   let refreshComposerWords = assistantInputName;
   // A framed composer can remount in the same object tab. Keep the tab identity only for restoring its editor.
@@ -335,7 +388,7 @@ export const ASSISTANT_COMPOSER_PART = String.raw`  /* Starting points for what 
     input.focus();
   });
   function paintItemPill() {
-    const wi = !boundPage && project && !itemScopeDismissed ? activeWorkItem() : null;
+    const wi = !boundPage && !discussionMode && project && !itemScopeDismissed ? activeWorkItem() : null;
     const clearText = readText("workbench.assistant-composer.clear-work-item");
     pillClear.setAttribute("aria-label", clearText);
     pillClear.title = clearText;
@@ -404,28 +457,33 @@ export const ASSISTANT_COMPOSER_PART = String.raw`  /* Starting points for what 
     pillObserver.disconnect();
   }
   const mountComposer = () => {
-    island.removeAttribute("data-receiver"); drawHead(); paintAim(false);
+    if (discussionMode) island.dataset.receiver = "discussion"; else island.removeAttribute("data-receiver");
+    drawHead(); paintAim(false);
     refreshComposerWords = assistantInputName; refreshComposerWords();
-    mountedEditor = mountedFor = curId || newDraftKey(); draftHere = draftFor(curId); painted = shown();
+    mountedEditor = mountedFor = discussionMode ? "discussion:" + (discussionThreadId || "main") : (curId || newDraftKey());
+    draftHere = discussionMode && globalThis.molisWorkDiscussion ? globalThis.molisWorkDiscussion.draftAdapter() : draftFor(curId);
+    painted = shown();
     composer = window.molisComposer(compose, { kind: "ai", entry: "assistant", labels: words, draft: { adapter: draftHere },
-      receiver: receiverNow, delivery: deliveryNow, get controls() { return controlsNow(); }, get commands() { return commands(); },
+      receiver: receiverNow, delivery: deliveryNow, get controls() { return controlsNow(); }, get commands() { return discussionMode ? [] : commands(); },
       attachments: { accept: upload.accept, upload: (file) => upload.upload(file, composer ? composer.materials() : []) }, onMaterials: () => paintMats(),
       near: () => { const page = pageObject(); return page ? { kind: page.object.kind, id: page.object.id, plugin_id: page.context.plugin_id } : null; },
-      required: () => getWork()?.reply_target ? readText("workbench.assistant-island.return-original-comment-continue") : !String(input.value || "").trim() ? readText("workbench.assistant-composer.write-something-first") : null,
+      required: () => !discussionMode && getWork()?.reply_target ? readText("workbench.assistant-island.return-original-comment-continue") : !String(input.value || "").trim() ? readText("workbench.assistant-composer.write-something-first") : null,
       stop: () => control("stop"),
       submit: sendNow });
-    const work = getWork(); composer.setRunning(Boolean(work && isLive(work.state)));
+    const work = getWork(); composer.setRunning(!discussionMode && Boolean(work && isLive(work.state)));
     paintItemPill();
+    if (discussionMode) globalThis.molisWorkDiscussion?.syncPrimaryYield?.();
     const mounted = composer;
-    void mounted.ready?.().then(() => { if (mounted === composer) paintItemPill(); }, () => {});
+    void mounted.ready?.().then(() => { if (mounted === composer) { paintItemPill(); if (discussionMode) globalThis.molisWorkDiscussion?.syncPrimaryYield?.(); } }, () => {});
   };
   /** Keeps the composer on the receiver in front; redrawn only when what it shows changed, so a poll never closes its menu. */
   function syncComposer() {
     if (!window.molisComposer) return;
-    const page = pageInFront();
+    const page = discussionMode ? null : pageInFront();
+    const desiredMount = discussionMode ? "discussion:" + (discussionThreadId || "main") : (curId || newDraftKey());
     // The person opened another receiver: the composer moves now, even with a Send on its way (its outcome is the Host's and the
     // thread's). A new work's first Send moving it to that work waits until the composer has settled the Send.
-    if ((page ? boundPage !== page : mountedFor !== (curId || newDraftKey())) && !(sending && handedOver && !page)) {
+    if ((page ? boundPage !== page : mountedFor !== desiredMount) && !(sending && handedOver && !page)) {
       // Destroy flushes captured edits, including typing before the shared script arrived.
       composer?.destroy(); boundPage?.bind(null); boundPage = null;
       handedOver = false; closeSendTo(false);
@@ -433,10 +491,11 @@ export const ASSISTANT_COMPOSER_PART = String.raw`  /* Starting points for what 
     }
     // The page says itself when what it shows changed (composer-parent.ts).
     if (page || sending) return;
-    const work = getWork(); composer.setRunning(Boolean(work && isLive(work.state)));
+    const work = getWork(); composer.setRunning(!discussionMode && Boolean(work && isLive(work.state)));
     const now = shown();
     if (now !== painted) { painted = now; composer.refresh(); }
     paintItemPill();
+    if (discussionMode) globalThis.molisWorkDiscussion?.syncPrimaryYield?.();
   }
   const asOutcome = (res, id) => res.consumed === false ? { state: "failed", message: readText("workbench.assistant-composer.the-original-send-is-confirmed-the-draft-here") } : ({ state: "sent", ...(res.elsewhere ? { elsewhere: true } : {}),...(res.outcome === "repeated" || res.outcome === "queued" ? { receipt: { input_id: "send." + id, replayed: res.outcome === "repeated", delivered: res.outcome === "queued" ? "queued" : "run" } } : {}) });
   async function submit(sent, before, projectOnce) {
@@ -468,7 +527,7 @@ export const ASSISTANT_COMPOSER_PART = String.raw`  /* Starting points for what 
   /* 「发给」 (one input, unified-input-voice §10.4, O4): with a page in front that takes words, the tag beside ＋ lists who the next
      Send can go to — this page's receiver, the Assistant (a new work or a recent one) and the page's other receivers — in the
      platform's menu, risen from the tag. What is in the box stays with the receiver it was written for (each keeps its own draft). */
-  const sendToGlyphs = ${JSON.stringify({ sparkles: icon("sparkles"), check: icon("check") })};
+  const sendToGlyphs = ${JSON.stringify({ sparkles: icon("sparkles"), check: icon("check"), message: icon("message") })};
   const glyphOf = (html) => { const shell = document.createElement("template"); shell.innerHTML = html; return shell.content.firstElementChild; };
   /* A page's glyph in 「发给」 comes from the same rendered sprite the side pane draws from (data-assistant-glyphs, the platform
      icons rendered once by SDK icon()): the page's icon name is checked by the frame bridge, so nothing the page wrote is drawn
@@ -492,11 +551,16 @@ export const ASSISTANT_COMPOSER_PART = String.raw`  /* Starting points for what 
     const format = new Intl.RelativeTimeFormat(document.documentElement.lang || undefined, { numeric: "auto" });
     return Math.abs(minutes) < 60 ? format.format(minutes, "minute") : Math.abs(minutes) < 1440 ? format.format(Math.round(minutes / 60), "hour") : format.format(Math.round(minutes / 1440), "day");
   };
-  const sendToItem = (mark, label, detail, on, pick) => {
+  const sendToItem = (mark, label, detail, on, pick, unreadCount = 0) => {
     const item = el("button", "mw-menu__item mw-menu__item--described"); item.type = "button";
     attr(item, "role", "menuitemradio"); attr(item, "aria-checked", String(on));
     const named = el("span"); named.dataset.slot = "menu-item-label"; named.append(el("span", "", label), ...(detail ? [el("small", "mw-menu__desc", detail)] : []));
     item.append(...(mark ? [mark.cloneNode(true)] : []), named);
+    if (unreadCount > 0) {
+      const badge = el("span", "mw-disc-unread-badge", String(unreadCount));
+      badge.dataset.discussionUnreadCount = String(unreadCount);
+      item.append(badge);
+    }
     if (on) { const tick = el("span", "mw-menu__shortcut"); attr(tick, "aria-hidden", "true"); tick.append(glyphOf(sendToGlyphs.check)); item.append(tick); }
     item.addEventListener("click", () => { closeSendTo(false); pick(); setTimeout(() => input.focus(), 0); });
     return item;
@@ -508,34 +572,49 @@ export const ASSISTANT_COMPOSER_PART = String.raw`  /* Starting points for what 
     return group;
   };
   const whoMark = (name) => { const mark = el("span", "work-reply-who", Array.from(name)[0] || ""); mark.setAttribute("aria-hidden", "true"); return mark; };
+  const discussionSendToGroup = () => {
+    if (!project) return [];
+    const disc = globalThis.molisWorkDiscussion;
+    const topics = disc?.topics?.() || [];
+    const unread = disc?.unread?.() || {};
+    const msgMark = glyphOf(sendToGlyphs.message);
+    const items = [
+      sendToItem(msgMark, readText("workbench.discussion.main-title"), "", discussionMode && !discussionThreadId, () => enterDiscussion(""), unread[""] ? (typeof unread[""] === "number" ? unread[""] : 1) : 0),
+      ...topics.map((topic) => sendToItem(msgMark, topic.title, ago(topic.updated_at), discussionMode && discussionThreadId === topic.id, () => enterDiscussion(topic.id), unread[topic.id] ? (typeof unread[topic.id] === "number" ? unread[topic.id] : 1) : 0)),
+    ];
+    return [sendToGroup(readText("workbench.discussion.group-label"), items)];
+  };
   const paintSendTo = () => {
     const page = globalThis.molisBarReceivers?.front() || null, named = page?.options.receiver?.() || null;
-    // On a project the line's events and who can be spoken to are listed too (specs/work-line §4.4, WLN-40): the same events as the line.
+    // On a project the line's events, project discussion, and who can be spoken to are listed too (specs/work-line §4.4, WLN-40, BLIND-25).
     const line = project && host.lineEvents ? host.lineEvents() : null;
-    if (!named && !line) return false;
-    const onPage = Boolean(named) && boundPage === page, mark = named ? pageGlyph(named.icon) : null, spark = glyphOf(sendToGlyphs.sparkles);
+    const discGroup = discussionSendToGroup();
+    if (!named && !line && !discGroup.length) return false;
+    const onPage = Boolean(named) && !discussionMode && boundPage === page, mark = named ? pageGlyph(named.icon) : null, spark = glyphOf(sendToGlyphs.sparkles);
     if (line) {
-      const leave = () => { if (page) declined = page; };
+      const leave = () => { leaveDiscussion(); if (page) declined = page; };
       // Who carries the conversation in front from its next round, or the new one the next Send starts (WLN-40).
-      const now = !onPage && !curEvent, to = now ? chosenCharacter() : null;
+      const now = !onPage && !discussionMode && !curEvent, to = now ? chosenCharacter() : null;
       const offered = (characterChoices() || []).filter((one) => one.available).map(asChosen);
       const talk = (ref) => () => { leave(); void talkTo(ref).then(syncComposer); };
       sendTo.replaceChildren(
-        ...(named ? [sendToGroup(readText("workbench.assistant-composer.this-page"), [sendToItem(mark, named.label, named.detail || "", onPage, () => { declined = null; syncComposer(); })])] : []),
+        ...(named ? [sendToGroup(readText("workbench.assistant-composer.this-page"), [sendToItem(mark, named.label, named.detail || "", onPage, () => { leaveDiscussion(); declined = null; syncComposer(); })])] : []),
         sendToGroup(readText("workbench.work-line.now"), [sendToItem(spark, readText("workbench.common.assistant"), "", now && !to, talk(null)),
           ...offered.map((one) => sendToItem(whoMark(one.title), one.title, "", Boolean(now && to && roleKey(to.ref) === roleKey(one.ref)), talk(one)))]),
+        ...discGroup,
         ...(line.length ? [sendToGroup(readText("workbench.work-line.events-on-line"), line.map((event) => sendToItem(glyphOf(event.mark), event.title, "",
-          !onPage && (curEvent ? curEvent === eventKey(event.subject) : event.subject.kind === WORK_KIND && event.subject.id === curId), () => { leave(); void openEvent(event); syncComposer(); })))] : []),
-        ...(named?.others?.length ? [sendToGroup(readText("workbench.assistant-composer.other-sessions"), named.others.map((one) => sendToItem(mark, one.label, one.detail || "", false, () => named.choose?.(one.id))))] : []));
+          !onPage && !discussionMode && (curEvent ? curEvent === eventKey(event.subject) : event.subject.kind === WORK_KIND && event.subject.id === curId), () => { leave(); void openEvent(event); syncComposer(); })))] : []),
+        ...(named?.others?.length ? [sendToGroup(readText("workbench.assistant-composer.other-sessions"), named.others.map((one) => sendToItem(mark, one.label, one.detail || "", false, () => { leaveDiscussion(); named.choose?.(one.id); })))] : []));
       return true;
     }
     const recent = works.filter((work) => !work.reply_target).sort((a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || ""))).slice(0, 3);
-    const assistant = (id) => () => { declined = page; void switchTo(id); syncComposer(); };
+    const assistant = (id) => () => { leaveDiscussion(); declined = page; void switchTo(id); syncComposer(); };
     sendTo.replaceChildren(
-      sendToGroup(readText("workbench.assistant-composer.this-page"), [sendToItem(mark, named.label, named.detail || "", onPage, () => { declined = null; syncComposer(); })]),
-      sendToGroup(readText("workbench.common.assistant"), [sendToItem(spark, readText("workbench.assistant-composer.new-conversation"), readText("workbench.assistant-composer.ask-outside-session"), !onPage && !curId, assistant(null)),
-        ...recent.map((work) => sendToItem(spark, work.title, ago(work.updated_at), !onPage && curId === work.work_id, assistant(work.work_id)))]),
-      ...(named.others?.length ? [sendToGroup(readText("workbench.assistant-composer.other-sessions"), named.others.map((one) => sendToItem(mark, one.label, one.detail || "", false, () => named.choose?.(one.id))))] : []));
+      ...(named ? [sendToGroup(readText("workbench.assistant-composer.this-page"), [sendToItem(mark, named.label, named.detail || "", onPage, () => { leaveDiscussion(); declined = null; syncComposer(); })])] : []),
+      sendToGroup(readText("workbench.common.assistant"), [sendToItem(spark, readText("workbench.assistant-composer.new-conversation"), readText("workbench.assistant-composer.ask-outside-session"), !onPage && !discussionMode && !curId, assistant(null)),
+        ...recent.map((work) => sendToItem(spark, work.title, ago(work.updated_at), !onPage && !discussionMode && curId === work.work_id, assistant(work.work_id)))]),
+      ...discGroup,
+      ...(named?.others?.length ? [sendToGroup(readText("workbench.assistant-composer.other-sessions"), named.others.map((one) => sendToItem(mark, one.label, one.detail || "", false, () => { leaveDiscussion(); named.choose?.(one.id); })))] : []));
     return true;
   };
   function closeSendTo(back) {

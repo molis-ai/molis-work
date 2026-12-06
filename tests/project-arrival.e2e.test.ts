@@ -615,7 +615,7 @@ test("a project list that could not be read still opens on the personal space, w
     assert.equal(await evaluate("document.querySelector('#chooser-detail .mw-brief__title').textContent"), "个人空间", "the personal space is what there is to look at");
     assert.doesNotMatch(await evaluate<string>("document.querySelector('#chooser-detail').textContent"), /从一个真实项目开始/, "not a claim that there are no projects");
     assert.match(await evaluate<string>("document.querySelector('.chooser-error').textContent"), /项目列表暂时读不到/);
-    assert.equal(await evaluate("!!document.querySelector('.chooser-error [data-act=reload]')"), true, "with a way to try again");
+    assert.equal(await evaluate("!!document.querySelector('.chooser-error [data-act=reload-list]')"), true, "with a way to try again");
     assert.equal(await evaluate("document.querySelector('.arrival-bar [data-act=enter] [data-slot=button-label]').textContent"), "进入个人空间");
     await assertLayoutClean(evaluate, `the list could not be read · ${width}`);
   }

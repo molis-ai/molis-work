@@ -13,7 +13,7 @@ import { workflowsErrors } from "./error.js";
 import { textArgs, tryOwnedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { InvalidateTarget, Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { pageFields, pageOutput } from "./pagination.js";
+import { choicePage, pageFields, pageOutput } from "./pagination.js";
 import { createWorkflowRunControls } from "./run-control.js";
 import { createWorkflowContinuation, handoffIndex } from "./continuation.js";
 import type { WorkflowStepReport } from "./observation.js";
@@ -92,6 +92,10 @@ export interface WorkflowsActionPorts extends WorkflowsStores {
 
 const text = { type: "string" };
 const id = { type: "string", minLength: 1, maxLength: 200 };
+const choiceKey = (choice: WorkflowActionChoice | WorkflowJudgmentChoice): readonly (string | number)[] =>
+  [choice.title, choice.ref.provider_id, choice.ref.capability_id, choice.ref.version];
+const CHOICE_KEY_TYPES = ["string", "string", "string", "number"] as const;
+const ITEM_KEY_TYPES = ["string", "string"] as const;
 const chain = { type: "object", properties: { stations: { type: "array", maxItems: 12 }, links: { type: "array" } }, required: ["stations"] };
 const workflow = { type: "object", properties: { workflow_id: text, revision: { type: "integer" } }, required: ["workflow_id", "title", "stations", "links", "revision"] };
 const instance = { type: "object", properties: { instance_id: text, workflow_id: text }, required: ["instance_id", "workflow_id", "status", "current", "chain", "steps"] };
@@ -127,9 +131,9 @@ export const workflowsActions = {
     object({ workflow }), write, workflowWrite),
   delete: define<{ id: string }, { ok: true }>("delete", 1, "删除工作流程", "从列表移除流程；已有运行的历史保留", "destructive", object({ id }), object({ ok: { const: true } }), write,
     { invalidates: ["self", "search"] }),
-  stationItems: define<{ plugin: string }, { items: readonly WorkflowStartItem[]; can_start_blank: boolean }>("stations.items", 1, "起点可选内容",
-    "列出第一站可以用来开始一次运行的已有内容", "query", object({ plugin: { type: "string", pattern: "^[a-z][a-z0-9-]{1,40}$" } }),
-    object({ items: { type: "array" }, can_start_blank: { type: "boolean" } }), read),
+  stationItems: define<{ plugin: string } & PageRequest, Page<WorkflowStartItem> & { can_start_blank: boolean }>("stations.items", 1, "起点可选内容",
+    "按游标分页列出第一站可以用来开始一次运行的已有内容", "query", object({ plugin: { type: "string", pattern: "^[a-z][a-z0-9-]{1,40}$" }, ...pageFields }, ["plugin"]),
+    object({ items: { type: "array" }, next_cursor: pageFields.cursor, can_start_blank: { type: "boolean" } }), read),
   start: define<{ id: string; item_id?: string; title?: string }, { instance: WorkflowInstance }>("instances.start", 1, "开始一次运行",
     "从第一站的已有内容或空白内容开始一次运行", "local_write", object({ id, item_id: { type: "string", maxLength: 200 }, title: { type: "string", maxLength: 200 } }, ["id"]),
     object({ instance }), write, runWrite),
@@ -147,11 +151,12 @@ export const workflowsActions = {
   retry: define<{ id: string; updated_at?: string }, { instance: WorkflowInstance }>("instances.retry", 1, "重试这一站",
     "这一次被判断规则拦下停住时，由本人让它回到进行中，并在停下的那一站按原来的交接方式再交一次；判断与权限和平常交给下一站相同", "local_write",
     object({ id, updated_at: text }, ["id"]), object({ instance }), [...write, "model:invoke"], { ...runWrite, audiences: ["user"], execution: { cost: "metered" } }),
-  actionSteps: define<Record<string, never>, { actions: WorkflowActionChoice[]; fields: readonly string[] }>("steps.actions", 1, "可放进流程的动作",
-    "列出可以作为一步执行的已注册动作，按提供方分组，并给出每个输入字段；交过来的标题、正文、来源、链接和日期可以映射进去", "query", object({}),
-    object({ actions: { type: "array" }, fields: { type: "array", items: text } }), read),
-  judgments: define<Record<string, never>, { judgments: WorkflowJudgmentChoice[] }>("judgments.list", 1, "可用的判断规则",
-    "列出可以放在一段交接上的 Choice 判断规则及其可选结果", "query", object({}), object({ judgments: { type: "array" } }), read),
+  actionSteps: define<PageRequest, Page<WorkflowActionChoice> & { fields: readonly string[] }>("steps.actions", 1, "可放进流程的动作",
+    "按游标分页列出可以作为一步执行的已注册动作，按提供方分组，并给出每个输入字段；交过来的标题、正文、来源、链接和日期可以映射进去", "query", object(pageFields, []),
+    object({ items: { type: "array" }, next_cursor: pageFields.cursor, fields: { type: "array", items: text } }), read),
+  judgments: define<PageRequest, Page<WorkflowJudgmentChoice>>("judgments.list", 1, "可用的判断规则",
+    "按游标分页列出可以放在一段交接上的 Choice 判断规则及其可选结果", "query", object(pageFields, []),
+    object({ items: { type: "array" }, next_cursor: pageFields.cursor }), read),
   /** Saved references to a capability: action steps, judgment links and pinned content stations. */
   usages: defineActionUsagesAction("workflows.usages", 1, "流程里的使用位置", read),
   stop: define<{ id: string }, { instance: WorkflowInstance }>("instances.stop", 1, "结束一次运行", "取消当前尚未提交的步骤；已发生的外部结果保留，未知结果不自动重派", "local_write",
@@ -284,7 +289,8 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     bind(workflowsActions.stationItems, async (input, content, caller) => {
       const info = (await content.stations()).find(station => station.plugin === input.plugin);
       if (!info?.supported) throw workflowsErrors.invalid("这个插件暂不能串进流程");
-      return { items: await content.listStartItems(input.plugin, caller.execution_signal ?? caller.signal!), can_start_blank: info.can_start_blank };
+      const items = await content.listStartItems(input.plugin, caller.execution_signal ?? caller.signal!);
+      return { ...choicePage(items, input, item => [item.title, item.item_id], ITEM_KEY_TYPES), can_start_blank: info.can_start_blank };
     }),
     bind(workflowsActions.start, async (input, content, caller, reach) => {
       const stored = ports.read(store => store.get(input.id));
@@ -346,9 +352,9 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       return undo.finally(() => undoing.delete(claim));
     }),
     // What a workflow cannot run yet (a deletion or a send, the kernel's `workflowIrreversibleRefusal`) is not offered as a step; a saved one stops with that reason.
-    bind(workflowsActions.actionSteps, async (_input, _content, _caller, reach) => ({
-      actions: workflowActionChoices((await reach.all()).filter(view => !isIrreversible(view.action.effect))), fields: WORKFLOW_PAYLOAD_FIELDS })),
-    bind(workflowsActions.judgments, async (_input, _content, _caller, reach) => ({ judgments: workflowJudgmentChoices(await reach.all()) })),
+    bind(workflowsActions.actionSteps, async (input, _content, _caller, reach) => ({
+      ...choicePage(workflowActionChoices((await reach.all()).filter(view => !isIrreversible(view.action.effect))), input, choiceKey, CHOICE_KEY_TYPES), fields: WORKFLOW_PAYLOAD_FIELDS })),
+    bind(workflowsActions.judgments, async (input, _content, _caller, reach) => choicePage(workflowJudgmentChoices(await reach.all()), input, choiceKey, CHOICE_KEY_TYPES)),
     ...createWorkflowsSearchHandlers(projectId, ports.read),
   ];
 }

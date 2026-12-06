@@ -30,6 +30,7 @@ JSON 导出由动作服务读取已保存的演示稿，返回文件名、MIME �
 - 公开入口：`@molis-ai/molis-work-plugin-ppt`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；插件协议 `@molis-ai/molis-work-contracts/platform/plugin`，数据合同 `@molis-ai/molis-work-plugin-ppt/contract`（`src/contract.ts`）。
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`（`defineErrorCodes`，错误码都是 `ppt.<原因>`，状态由错误种类决定，PPT 不自带状态表）。方向：只依赖合同、SDK 与声明过的 Module/Service/UI 包；不导入另一个插件的实现（[包边界规则](../../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 不变量：
+  - 演示稿标题、说明与每页标题、要点条数、要点长度、讲者备注不设人为长度或条数上限，也不在存储、`slidesFromMarkdown` 或个人同步校验里静默截断（决定 70 / C14）；仅 `.pptx` 导出文件名在 `src/pptx.ts` 按 80 个完整 Unicode 字符裁剪以保 POSIX 文件名安全。
   - 大纲可带调用者读到的版本（`read_version`，可选；不带时以调用开始时的版本为准）；从 Pages 等待原文或等待模型期间保留原调用的授权，返回后经共享动作控制复查执行资格。演示稿在读取之后被改过时，「替换」改为追加到现有页之后，两边都保留，不整体覆盖。只有标题、正文与备注都空的唯一初始页可被自动填充，只有标题的页按已有内容保留。
   - 大纲弹窗的一次请求只采用它开始时的演示稿、编辑版本与输入；关闭/Escape 中止该请求，迟到回包不能清空后来的输入或关掉重开的弹窗。
   - 冲突保留当前输入，并阻止发布、导出和离开。

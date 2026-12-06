@@ -4,6 +4,7 @@ import type { ReplicaDatabase } from '@molis-ai/molis-work-contracts/platform/pl
 import { isRecord } from '@molis-ai/molis-work-plugin-sdk';
 import type { SQLInputValue } from 'node:sqlite';
 import type { HomeLayout } from '@molis-ai/molis-work-contracts/services/surface-composition';
+import { homeCustomPageAssetOf, type HomeCustomPageAsset } from './custom-pages.js';
 import { homeLayoutOf } from './layout.js';
 
 export const SURFACE_CONFIG_JOURNAL = 'surface_corrections';
@@ -112,6 +113,44 @@ export function homeLayoutOwner(db: ReplicaDatabase, projectId: string, actor: s
       db.prepare(`INSERT INTO home_layouts (actor_id, layout_json, previous_json, updated_at) VALUES (?,?,?,?)
         ON CONFLICT (actor_id) DO UPDATE SET layout_json=excluded.layout_json, previous_json=excluded.previous_json, updated_at=excluded.updated_at`)
         .run(actor, JSON.stringify(row.layout), row.previous ? JSON.stringify(row.previous.layout) : null, row.updated_at);
+    },
+  };
+}
+
+/**
+ * Custom page block assets belong only to the person who owns them (batch 113 home cut 2, C-11): replicated per actor between
+ * the person's own devices through the same personal-config conflict exit (C-12).
+ */
+export const HOME_CUSTOM_PAGES_JOURNAL = 'home_custom_pages';
+export function homeCustomPageJournal(project: { id: string; exists: string }) {
+  return { table: 'home_custom_pages', key: () => `json_array(${project.id},'${HOME_CUSTOM_PAGES_JOURNAL}',${project.id})`, eligible: () => project.exists };
+}
+
+function homeCustomPageList(input: unknown): HomeCustomPageAsset[] {
+  if (!Array.isArray(input)) throw invalid();
+  const rows = input.map(homeCustomPageAssetOf);
+  const ids = new Set(rows.map(row => row.asset_id));
+  if (ids.size !== rows.length) throw invalid();
+  return rows;
+}
+
+export function homeCustomPageOwner(db: ReplicaDatabase, projectId: string, actor: string) {
+  const expected = JSON.stringify([projectId, HOME_CUSTOM_PAGES_JOURNAL, projectId]);
+  return {
+    maximumBytes: 4 * 1024 * 1024,
+    key(key: string) { if (key !== expected) throw invalid(); },
+    belongsToProject: (key: string, project: string) => key === expected && project === projectId,
+    read(): HomeCustomPageAsset[] | null {
+      const rows = db.prepare('SELECT asset_id, title, html, css, js, updated_at FROM home_custom_pages WHERE actor_id=? ORDER BY asset_id').all(actor);
+      return rows.length ? homeCustomPageList(rows) : null;
+    },
+    readReceived(_key: string, data: unknown) { return homeCustomPageList(data); },
+    apply(_key: string, data: unknown) {
+      db.prepare('DELETE FROM home_custom_pages WHERE actor_id=?').run(actor);
+      if (data === null) return;
+      const rows = homeCustomPageList(data);
+      const insert = db.prepare('INSERT INTO home_custom_pages (actor_id, asset_id, title, html, css, js, updated_at) VALUES (?,?,?,?,?,?,?)');
+      for (const row of rows) insert.run(actor, row.asset_id, row.title, row.html, row.css, row.js, row.updated_at);
     },
   };
 }

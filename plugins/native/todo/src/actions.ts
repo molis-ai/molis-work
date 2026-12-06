@@ -5,7 +5,8 @@ import { deleteTopics, notifyingWrites } from "./refresh.js";
 import { createActionDefinition, nullableSchema as nullable, objectSchema as object, arraySchema, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { FRAGMENT_ANY_OBJECT, PERSONAL_SPACE_PROJECT_ID, defineFragmentOffersAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type FragmentActionOffer, type FragmentOffersInput, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TODO_SUBJECT_KIND, type TodoChange, type TodoItem, type TodoStatus, type TodoView } from "./contract.js";
-import { cutCharacters, cutHead, cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { cutCharacters, cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isTodoDate, localDate } from "./dates.js";
 import type { TodoAccess, TodoBatchChange, TodoCreateInput, TodoFields, TodoLinkInput, TodoStores } from "./store.js";
 import { todoFlags, type TodoFlag } from "./views.js";
@@ -35,7 +36,7 @@ const status = choices([["open", "待处理"], ["doing", "进行中"], ["waiting
 const view = choices([["today", "今天"], ["waiting", "等待中"], ["unscheduled", "未安排"], ["upcoming", "即将到期"], ["all", "全部进行中"], ["closed", "已完成或已取消"], ["search", "全部未归档待办"]], "视图");
 const subject = object({ kind: { ...id, maxLength: 80 }, id });
 const open = object({ surface: { ...text, pattern: "^[a-z0-9_-]{1,40}$" }, id });
-const waiting = object({ who: { ...text, maxLength: 80 }, what: { ...text, maxLength: 200 }, follow_up_on: nullable(date) });
+const waiting = object({ who: { ...text, maxLength: 80 }, what: text, follow_up_on: nullable(date) });
 const sourceKind = choices([["manual", "手动"], ["material", "材料"], ["assistant", "助理"], ["onboarding", "开始使用时"], ["inbox", "Inbox"], ["lingguang", "灵光"]], "来源种类");
 const source = object({ source_id: id, kind: sourceKind, title: text, excerpt: text, reason: text, subject: nullable(subject), open: nullable(open), added_at: text });
 const linkKind = choices([["goal", "Goal"], ["material", "材料"], ["todo", "另一件待办"], ["outcome", "产出"], ["work", "助理工作"]], "关联的种类");
@@ -58,7 +59,7 @@ const changed = object({ item, change_id: nullable(id) });
 
 /** Editable fields as an agent, a workflow or the page may send them; `important` stays the person's own. */
 const fieldInput = {
-  title: { ...text, minLength: 1, maxLength: 200, title: "要做什么" },
+  title: { ...text, minLength: 1, title: "要做什么" },
   notes: { ...text, maxLength: 10_000, title: "说明" },
   // The standard formats let a card offer a date or a date-and-time picker; the page already sends these exact forms.
   due_date: { ...nullable({ ...date, format: "date" }), title: "截止日期（YYYY-MM-DD）" },
@@ -70,7 +71,7 @@ const fieldInput = {
 };
 const sourceInput = object({ kind: sourceKind, title: { ...text, maxLength: 200 }, excerpt: { ...text, maxLength: 2000 }, reason: { ...text, maxLength: 500 },
   subject: nullable(subject), open: nullable(open) }, ["kind", "title"]);
-const linkInput = object({ kind: linkKind, subject, title: { ...text, maxLength: 200 }, relation: nullable(relation), outcome: nullable(outcome), open: nullable(open) }, ["kind", "subject", "title"]);
+const linkInput = object({ kind: linkKind, subject, title: text, relation: nullable(relation), outcome: nullable(outcome), open: nullable(open) }, ["kind", "subject", "title"]);
 const batchChange = {
   oneOf: [
     object({ status }), object({ planned_date: nullable(date) }), object({ due_date: nullable(date) }),
@@ -163,11 +164,21 @@ export const TODO_ACTIONS: readonly ActionDefinition[] = [...Object.values(todoA
  * The complete `todo.items.create` input for a fragment of anything (specs/archive/contextual-interaction §10 P2); pure over the fragment and the caller's project. The
  * todo remembers where it came from (the object and the words), and the same request creates it once.
  */
+const readText = (key: string, values: Record<string, string | number>, fallback: string): string => tryUiText(key, values) ?? fallback;
+
+function previewSnippet(value: string, maxChars: number): string {
+  const chars = [...value];
+  if (chars.length <= maxChars) return value;
+  const kept = chars.slice(0, maxChars).join("");
+  const count = chars.length - maxChars;
+  return readText("todo.preview.truncated-chars", { text: kept, count }, `${kept}…（还有 ${count} 字）`);
+}
+
 function prepareTodoFragmentOffers(input: FragmentOffersInput): FragmentActionOffer[] {
   const text = input.fragment.targets.map(target => target.text.trim()).filter(Boolean).join("\n");
   if (!text) return [];
   const first = (text.split(/[。！？\n]/u)[0] ?? text).trim() || text;
-  const title = cutWithEllipsis(first, 80, { unit: "characters" });
+  const title = previewSnippet(first, 80);
   const { object } = input.fragment;
   // The todo is made where the call is (the partition the fragment's page is in): the library is that partition's.
   return [{ offer_id: "todo", title: "记成待办", action: { capability_id: "todo.items.create", version: 1 }, input: {

@@ -41,7 +41,8 @@ for (const mode of ["stop", "revoke", "restart", "caller-revoke", "cancel", "del
   test(`RAC-42: Cognia ${mode} refuses the late draft; recovery and reopened library retain fixed evidence`, { timeout: 60_000 }, async t => {
     const entered = deferred(), release = deferred(); let calls = 0, allowed = true;
     const f = await serveHomeRuntime(t, { completeText: async (_prompt, options) => {
-      assert.equal(options?.timeoutMs, 180_000);
+      // Decision 70 (4bdb1e631a, D-30): Cognia imposes no hardcoded 180s wall-clock cap; signal ends the wait ("until-cancelled").
+      assert.equal(options?.timeoutMs, "until-cancelled");
       if (++calls === 1) { entered.resolve(); await release.promise; }
       return "# Knowledge\nFixed evidence [S1]";
     } });

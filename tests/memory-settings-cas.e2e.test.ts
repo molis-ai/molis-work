@@ -98,7 +98,7 @@ test("Memory settings sends the displayed formal/candidate version for every exi
     { name: "update", version: 7, run: async () => { await page.click(item() + " " + textButton("修改")); await page.fill(item() + " textarea", "新的表达"); await page.click(item() + " button[type=submit]"); } },
     { name: "move", version: 7, run: () => more("改为个人记忆") },
     { name: "restore", version: 7, run: async () => { await more("历史版本"); await page.wait("document.querySelector('.memory-history button')"); await page.click(".memory-history button"); } },
-    { name: "remove", version: 7, run: async () => { await more("删除"); await page.click("[data-memory-confirm-yes]"); } },
+    { name: "remove", version: 7, run: async () => { await more("删除"); } },
     { name: "accept", version: 13, run: () => page.click("[data-memory-candidates] " + textButton("记住")) },
     { name: "reword", version: 13, run: async () => { await page.click("[data-memory-candidates] .memory-actions button:nth-child(2)"); await page.fill("[data-memory-candidates] textarea", "改写后的建议"); await page.click("[data-memory-candidates] button[type=submit]"); } },
     { name: "discard", version: 13, run: () => page.click("[data-memory-candidates] " + textButton("不用")) },
@@ -152,7 +152,7 @@ test("Partial clear and unknown retry retain the original confirmation; only com
     return { body: {} };
   }); if (!f) return;
   const { page, calls } = f;
-  await page.click("[data-memory-clear]"); await page.wait("document.querySelector('[data-memory-confirm-yes]')"); await page.click("[data-memory-confirm-yes]");
+  await page.click("[data-memory-clear]");
   await clearStarted;
   const pending = await page.evaluate<string>("document.querySelector('[data-memory-clear-status]').textContent");
   assert.match(pending, /还没完成/);
@@ -169,18 +169,15 @@ test("Partial clear and unknown retry retain the original confirmation; only com
   const originalId = calls.find(call => call.path.endsWith("/clear"))!.body.operation_id; assert.equal(typeof originalId, "string");
   assert.deepEqual(calls.filter(call => call.path.endsWith("/clear")).map(call => call.body.operation_id), [originalId, originalId, originalId]);
   assert.equal(await page.evaluate("document.querySelector('[data-memory-clear]').textContent"), "清空…");
-  // A later, explicitly confirmed clear can fail; abandoning its retry never silently authorizes a new scope.
-  await page.click("[data-memory-clear]"); await page.wait("document.querySelector('[data-memory-confirm-yes]')"); await page.click("[data-memory-confirm-yes]");
+  // A later direct clear gets a fresh operation_id (D-16: no confirmation modal).
+  await page.click("[data-memory-clear]");
   await page.wait("!document.querySelector('[data-memory-error]').hidden");
   assert.notEqual(calls.filter(call => call.path.endsWith("/clear")).at(-1)!.body.operation_id, originalId);
-  await page.click("[data-memory-clear]"); await page.wait("document.querySelector('[data-memory-confirm-yes]')");
-  await page.click("dialog.memory-confirm button:not([data-memory-confirm-yes])"); await page.wait("!document.querySelector('dialog.memory-confirm')");
-  assert.equal(await page.evaluate("document.activeElement?.hasAttribute('data-memory-clear')"), true);
-  assert.equal(clears, 4, "opening and cancelling a new clear neither replays the original nor deletes new memories");
+  assert.equal(clears, 4);
   // English incomplete clear uses parameterized locale keys (Deleted: 1 · Version conflicts: 1 · Outcome unknown: 1 · Not run yet: 1).
   await page.command("Page.navigate", { url: `${f.origin}/?lang=en` });
   await page.wait("document.querySelector('[data-memory-id=active]')");
-  await page.click("[data-memory-clear]"); await page.wait("document.querySelector('[data-memory-confirm-yes]')"); await page.click("[data-memory-confirm-yes]");
+  await page.click("[data-memory-clear]");
   await page.wait("document.querySelector('[data-memory-clear-status]')?.textContent.includes('Version conflicts:')");
   const enStatus = await page.evaluate<string>("document.querySelector('[data-memory-clear-status]').textContent");
   assert.match(enStatus, /Deleted: 1/); assert.match(enStatus, /Version conflicts: 1/); assert.match(enStatus, /Outcome unknown: 1/); assert.match(enStatus, /Not run yet: 1/);
@@ -300,7 +297,7 @@ test("B4 v2 clear retry cards show changing partial results without success unti
     return { body: {} };
   }); if (!f) return;
   const { page, calls } = f;
-  await page.click("[data-memory-clear]"); await page.wait("document.querySelector('[data-memory-confirm-yes]')"); await page.click("[data-memory-confirm-yes]");
+  await page.click("[data-memory-clear]");
   await page.wait("document.querySelector('[data-memory-clear-status]')?.textContent.includes('版本冲突 1') && document.querySelector('[data-memory-list]')?.getAttribute('aria-busy') === 'false'");
   await page.click("[data-memory-retry]");
   await page.wait("document.querySelector('[data-memory-clear-status]')?.textContent.includes('已删除 2') || document.querySelector('[data-settings-toast]').textContent.includes('这次操作已完成')");
@@ -341,35 +338,14 @@ test("D0194/D0224 the confirm dialog returns focus: Escape to the row's more but
     return { body: {} };
   }); if (!f) return;
   const { page } = f;
-  const pressEscape = async () => {
-    await page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
-    await page.command("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
-  };
   const menuDelete = async (id: string) => {
     await page.click(item(id) + " summary[aria-label^=更多操作]");
     await page.evaluate(`document.querySelector('${item(id)} .memory-menu').querySelectorAll('button').forEach(button => { if (button.textContent === '删除') button.dataset.chosenDelete = '1'; })`);
     await page.click("[data-chosen-delete]");
-    await page.wait("document.querySelector('[data-memory-confirm-yes]')");
   };
-  const focusEvidence = "(() => { const node = document.activeElement; if (!node) return null; const fold = node.closest('details');"
-    + " return { tag: node.tagName, label: node.getAttribute?.('aria-label'), open: fold ? fold.open : null, rects: node.getClientRects?.().length ?? 0 }; })()";
 
-  // The delete ask names the memory inside one translated sentence (D0224), and Escape hands focus to the row's more
-  // button (D0194): the menu item it opened from is hidden once the menu closes, so the more button is what comes back.
+  // While the direct delete's repaint is still in flight, focus the person has already moved somewhere visible is never taken.
   await menuDelete("active");
-  assert.match(await page.evaluate<string>("document.querySelector('.memory-confirm header p').textContent"), /「记忆 active」/);
-  await pressEscape();
-  try {
-    await page.wait(`document.activeElement?.tagName === 'SUMMARY' && (document.activeElement.getAttribute('aria-label') || '').startsWith('更多操作')`);
-  } catch (error) {
-    const evidence = await page.evaluate<Record<string, unknown> | null>(focusEvidence);
-    throw new Error(`focus did not return to the row's more button, activeElement: ${JSON.stringify(evidence)}`, { cause: error });
-  }
-
-  // While the confirmed delete's repaint is still in flight, focus the person has already moved somewhere visible is never taken.
-  await menuDelete("active");
-  await page.click("[data-memory-confirm-yes]");
-  await page.wait("!document.querySelector('.memory-confirm')");
   await first.onArrival;
   await page.evaluate("document.querySelector('[data-memory-export]').focus()");
   f.overview.items = f.overview.items.filter(one => one.memory_id !== "active");
@@ -378,10 +354,8 @@ test("D0194/D0224 the confirm dialog returns focus: Escape to the row's more but
   await page.wait("!document.querySelector('[data-memory-id=active]') && document.querySelector('[data-memory-id=disabled]') && document.querySelector('[data-memory-list]')?.getAttribute('aria-busy') === 'false'");
   assert.equal(await page.evaluate("document.activeElement?.hasAttribute('data-memory-export')"), true, "focus the person moved stays put");
 
-  // A confirmed delete repaints the list and takes the row's more button away: focus lands on the page's add button.
+  // A direct delete repaints the list and takes the row's more button away: focus lands on the page's add button.
   await menuDelete("disabled");
-  await page.click("[data-memory-confirm-yes]");
-  await page.wait("!document.querySelector('.memory-confirm')");
   await second.onArrival;
   f.overview.items = f.overview.items.filter(one => one.memory_id !== "disabled");
   second.release();

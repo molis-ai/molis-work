@@ -127,7 +127,7 @@ async function drawStage(page: SchedulePage, turn: number, openId: string | unde
     workspace.querySelectorAll("[data-schedule-detail]").forEach(detail => detail.remove());
     nextWorkspace.querySelectorAll("[data-schedule-detail]").forEach(detail => { if (empty) workspace.insertBefore(detail, empty); else workspace.append(detail); });
     list.scrollTop = scrollTop;
-    // What was to be opened may be gone from the new page (archived meanwhile, while a later read took an earlier one's place): nothing is open then.
+    // What was to be opened may be gone from the new page (deleted meanwhile, while a later read took an earlier one's place): nothing is open then.
     if ((target.kind === "task" || target.kind === "job") && target.id && detailOf(workspace, target.id)) select(page, target.id, target.kind, markRead);
     else if (target.kind === "task" || target.kind === "job") collapse(page);
     else if (target.kind === "none") collapse(page);

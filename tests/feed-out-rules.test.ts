@@ -74,9 +74,9 @@ test("FVR-01 FVR-02 a capture line adds a version only when the captured content
 
     const beforeUpgradeReplay = versions();
     await tryRules();
-    assert.deepEqual(versions(), beforeUpgradeReplay, "trying the rules under a newer Feed leaves the stored versions intact");
+    assert.deepEqual(versions(), beforeUpgradeReplay, "trying the rules over unchanged content leaves the stored versions intact");
     assert.equal(ingest(4, "Launch notes revised").updated, true);
-    assert.deepEqual(versions(), beforeUpgradeReplay, "a source re-sending the same captured content after an upgrade writes nothing");
+    assert.deepEqual(versions(), beforeUpgradeReplay, "a source re-sending the same captured content writes nothing");
     assert.equal(data.feed.listInboxEntries(DEMO_PROJECT_ID).some(entry =>
       entry.subject_id === item.item_id && entry.reason === "artifact_out_failed"), false);
 

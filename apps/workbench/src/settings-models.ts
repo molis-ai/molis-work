@@ -213,14 +213,13 @@ function renderProviderDetail(provider: ModelProviderRecord, model: ModelSetting
     </section>
     ${renderCollapsible({ summary: uiText.text("workbench.settings-models.advanced-name-address-api-format-prompt-cache-thinking"), body: advanced, className: "model-advanced" })}
     <div class="mw-alert mw-alert--warning" role="status" data-model-limited hidden><strong>${uiText("workbench.settings-models.name-says-too-many-requests-out-credit", { name: provider.display_name })}</strong><p></p>${renderButton({ label: uiText.text("workbench.settings-models.check-now"), variant: "secondary", size: "sm", attrs: { "data-model-recheck": "" } })}</div>
-    <div data-model-delete-confirm hidden><p>${uiText("workbench.settings-models.remove-provider-future-tasks-cannot-select-history-preserved")}</p><button class="mw-btn" type="button" data-model-delete-cancel>${uiText("common.control.cancel")}</button><button class="mw-btn" type="button" data-model-delete>${uiText("workbench.settings-models.confirm-removal")}</button></div>
     <footer class="model-settings-actions model-save-bar">
       ${draft ? renderConnectionProgress({ steps: KEY_STEPS.map((step) => uiText.text(step)), at: 0, state: "running" }, p.readText) : ""}
-      <span class="model-save-note">${draft ? uiText("workbench.settings-models.checks-before-saving-if-check-fails-nothing-saved") : uiText("workbench.settings-models.checks-before-saving-if-check-fails-nothing-saved-2")}</span>
+      <span class="model-save-note">${uiText("workbench.settings-models.saved-next-run-test-model-verify-its-response")}</span>
       <div class="model-save-buttons">
       <button class="mw-btn" type="button" data-model-discard>${uiText("workbench.settings-models.discard-unsaved-changes")}</button>
-      ${renderButton({ label: uiText.text("workbench.settings-models.save-without-check"), variant: "secondary", attrs: { "data-model-save-only": "" } })}
-      ${renderButton({ label: uiText.text("workbench.settings-models.save-check"), variant: "primary", key: "↵", attrs: { "data-model-save": "" } })}
+      ${renderButton({ label: uiText.text("workbench.settings-models.save-check"), variant: "secondary", attrs: { "data-model-save-check": "" } })}
+      ${renderButton({ label: uiText.text("common.control.save"), variant: "primary", key: "↵", attrs: { "data-model-save": "" } })}
       </div>
     </footer>
   </div>`;

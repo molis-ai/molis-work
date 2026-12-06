@@ -3,11 +3,12 @@ import { assistantComposerLabels } from "./assistant-composer-labels.js";
 import { renderAssistantPermissions, renderReviewPermission } from "./assistant-permissions.js";
 import { renderAutomationRecommendations } from "./automation-recommendations.js";
 import { renderContextCard, renderInfoLists, renderInfoTabs } from "./work-line-parts.js";
+import { renderDiscussionBottomStream, renderDiscussionSidePane } from "./discussion-unified.js";
 
 /** The glyphs the side pane draws for kinds of things and states, rendered once from the shared icon set. */
 const ASSISTANT_GLYPHS: readonly PluginIconName[] = ["file", "note", "image", "zap", "check", "circle", "clock", "flag", "undo", "edit", "alert", "circle-alert", "sparkles", "package",
   "code", "idea", "inbox", "target", "database", "workflow", "upload", "bell", "paperclip", "text", "status-waiting", "x",
-  "question", "shield", "terminal", "external", "eye", "search", "list", "refresh", "folder", "git-branch", "link", "user"];
+  "question", "shield", "terminal", "external", "eye", "search", "list", "refresh", "folder", "git-branch", "link", "user", "message"];
 
 /**
  * The resident Assistant: its conversation (the conversation column, as wide as the input, under one line that names what is
@@ -39,7 +40,8 @@ export function renderAssistantDock(primitives: { readText(value: string): strin
               ${renderMenu({ className: "assistant-more", attrs: { id: "assistant-more", "data-assistant-more-menu": "", hidden: "", "aria-label": uiText.text("workbench.assistant-dock.more") },
                 items: renderMenuItem({ label: uiText.text("workbench.assistant-dock.start-new-piece-work"), iconName: "plus", attrs: { "data-assistant-new": "" } })
                   + renderMenuItem({ label: uiText.text("workbench.assistant-dock.all-work"), iconName: "list", attrs: { "data-assistant-works-toggle": "", "aria-controls": "assistant-works" } })
-                  + renderMenuItem({ label: uiText.text("workbench.assistant-dock.details"), iconName: "info", attrs: { "data-info-details-open": "", "aria-controls": "info-details" } }) })}
+                  + renderMenuItem({ label: uiText.text("workbench.assistant-dock.details"), iconName: "info", attrs: { "data-info-details-open": "", "aria-controls": "info-details" } })
+                  + renderMenuItem({ label: uiText.text("workbench.discussion.dock-right"), iconName: "panel", attrs: { "data-discussion-dock-right": "", hidden: "" } }) })}
             </header>
             <nav class="assistant-works" id="assistant-works" data-assistant-works aria-label="${uiText("workbench.assistant-dock.all-work")}" hidden></nav>
             <div class="assistant-page-takes" data-assistant-page-takes hidden>${icon("message")}<p><b>${uiText("workbench.assistant-dock.page-takes-title")}</b>${uiText("workbench.assistant-dock.page-takes-words")}</p>${renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.assistant-dock.ask-assistant-instead"), attrs: { "data-assistant-ask-assistant": "" } })}</div>
@@ -56,6 +58,7 @@ export function renderAssistantDock(primitives: { readText(value: string): strin
               <p class="assistant-empty" data-assistant-empty></p>
               <p class="assistant-event-hint" data-assistant-event-hint hidden></p>
             </div>
+            ${renderDiscussionBottomStream()}
             <button class="assistant-jump" type="button" data-assistant-jump hidden></button>
           </div>
           <aside class="assistant-side" id="assistant-side" data-assistant-side data-info="info" aria-label="${uiText("workbench.assistant-dock.information")}">
@@ -97,6 +100,7 @@ export function renderAssistantDock(primitives: { readText(value: string): strin
             </div>
             </section>
             ${renderInfoLists()}
+            ${renderDiscussionSidePane()}
           </aside>
         </div>
       </section>${renderAssistantPermissions()}${renderReviewPermission()}${renderAutomationRecommendations()}

@@ -9,8 +9,9 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { renderInboxWorkbench, type InboxUiEntry } from "@molis-ai/molis-work-plugin-inbox";
 import { LINGGUANG_CLIENT_FACTORY_SCRIPT, renderLingguangWorkbench } from "@molis-ai/molis-work-plugin-lingguang";
 import { TODO_ACTION_PERMISSIONS, createTodoActionHandlers, todoActions, todoManifest, ownTodoStores, type TodoCreateInput } from "@molis-ai/molis-work-plugin-todo";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
-import { pageText, withPageText } from "./fixtures/page-text.js";
+import { pagePack, pageText, withPageText } from "./fixtures/page-text.js";
 
 const escape = (value: unknown) => String(value ?? "").replace(/[&<>"']/gu, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]!));
 const entry = (status: InboxUiEntry["status"]): InboxUiEntry => ({
@@ -109,6 +110,19 @@ test("RAC-1668 a selection made into a todo is cut in whole Unicode characters t
   assert.deepEqual([item.title, item.notes, item.sources[0]!.title, item.sources[0]!.excerpt], [wide(80), long.notes, wide(200), long.sources![0]!.excerpt],
     "todo.items.create takes the offer as it is");
   const cut = await offered("wide-2", [wide(81)]);
-  assert.equal(cut.title, `${wide(79)}…`, "an 81-character first sentence is cut to 79 characters and an ellipsis");
+  assert.equal(cut.title, `${wide(80)}…（还有 1 字）`, "an 81-character first sentence shows an explicit remaining character count");
   assert.equal(cut.notes, wide(81), "the whole selection goes to the notes");
+  assert.equal((await inA.invoke(todoActions.create, cut)).item.title, cut.title, "todo.items.create accepts the preview title with explicit indicator");
+  for (const [locale, expected] of [
+    ["zh", `${wide(80)}…（还有 40 字）`],
+    ["en", `${wide(80)}… (40 more characters)`],
+    ["ja", `${wide(80)}…（残り 40 文字）`],
+  ] as const) {
+    const restore = installTextForTest({ locale, packs: [pagePack("workbench", locale), pagePack("todo", locale)] });
+    try {
+      const localizedCut = await offered(`wide-${locale}`, [wide(120)]);
+      assert.equal(localizedCut.title, expected, `${locale} locale shows explicit remaining character count`);
+      assert.equal(localizedCut.notes, wide(120));
+    } finally { restore(); }
+  }
 });

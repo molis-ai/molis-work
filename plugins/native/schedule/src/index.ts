@@ -55,6 +55,7 @@ export {
   listScheduleConversationTasks,
   getScheduleConversationTask,
   createScheduleConversationTask,
+  deleteScheduleConversationTask,
   bindScheduleConversationJob,
   openScheduleConversationTask,
   toScheduleConversationTaskView,

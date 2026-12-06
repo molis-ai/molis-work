@@ -4,6 +4,7 @@ import { DEMO_PROJECT_ID, openProjectVersionStores } from "@molis-ai/molis-work-
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { GOAL_PLUGIN_OBJECT_SOURCE, goalPluginObjectRef } from "@molis-ai/molis-work-plugin-goals/contract";
 import { GoalProjectApplication, boardSnapshot } from "./fixtures/goal-application.js";
+import { insertHistoricalPolicy } from "./historical-sql-fixture.js";
 
 test("event document writes planning, report, concern, decision and closure through the production UI", { timeout: 120_000 }, async (t) => {
   const browser = await openGoalBrowser(t, true);
@@ -331,6 +332,8 @@ test("W2-18-GOAL-PIN-RETRY-01 a lost real Pages/Goal receipt must be reconciled 
   const prefix = `/projects/${projectId}`;
   const goal = app.goalEvents.createIntent({ project_id: DEMO_PROJECT_ID, title: "固定回包恢复", outcome: "重复收尾不重复固定", requirements: [{ requirement_id: "pending", statement: "仍待验收" }],
     actor_id: "web-user", actor_kind: "user", idempotency_key: "pin-retry-goal" }).goal;
+  // BP goals manual completion: require separate human approval so the person's closure submit exercises the refused-closure read-back path.
+  insertHistoricalPolicy(store.db, { policy_binding_id: "pin-retry-approval-policy", project_id: DEMO_PROJECT_ID, goal_id: goal.goal_id, policy: { human_approval: true }, created_by: "web-user", reason: "W2-18 refused closure gate" });
   const created = await fetch(origin + prefix + "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages", { method: "POST", headers: { "content-type": "application/json", origin,
     "x-molis-work-control-token": controlToken, "x-molis-work-idempotency-key": "pin-retry-create-page" }, body: JSON.stringify({ title: "真实交付稿", markdown: "保留这个固定版本" }) });
   assert.equal(created.status, 200, await created.clone().text());

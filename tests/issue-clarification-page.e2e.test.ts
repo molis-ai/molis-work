@@ -54,10 +54,12 @@ test("ISSUE-37 ISSUE-50 an answer Issue cannot use, or one that is not JSON, wri
   await v.until("$('[data-state=attention]')?.textContent.includes('模型没有给出可用的标题和类型')", 20_000);
   behavior.unusable = false; behavior.replyText = "保存按钮没反应";
   await v.press("[data-issue-composer] [name=description]"); await v.type("切换页面后输入丢失"); await v.send();
-  await v.until("[...d.querySelectorAll('[data-state=attention]')].some(row => row.textContent.includes('没能自动整理'))", 20_000);
+  // Decision 70 (paid AI results kept): a plain-text non-JSON reply is kept as the title for the person to pick a type and save, writing nothing yet.
+  await v.until("[...d.querySelectorAll('[data-state=attention]')].some(row => row.textContent.includes('标题已起好'))", 20_000);
   assert.equal(await v.ask("[...d.querySelectorAll('[data-state=attention]')].some(row => /plugin\\.|model_output|JSON/.test(row.textContent))"), false, "no internal error text reaches the list");
   assert.equal((await v.list()).items.length, 0);
   await v.press("[data-state=attention]");
+  assert.equal(await v.ask("$('[data-issue-editor] [name=title]').value"), "保存按钮没反应");
   assert.equal(await v.ask("$('[data-issue-editor] [name=description]').value"), "切换页面后输入丢失");
 });
 

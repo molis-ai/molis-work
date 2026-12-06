@@ -74,15 +74,52 @@ pub(crate) enum Answer {
     Upgrading,
 }
 
+/// The token file as it was when last read: its path, device and inode, size, and modification and
+/// change times (B-01). The Host writes the token in place (same inode, same size), so a new token is
+/// told apart by its times; the change time moves on any write too, whatever the modification time says.
+#[derive(Clone, PartialEq, Eq)]
+struct TokenFile {
+    path: std::path::PathBuf,
+    device: u64,
+    inode: u64,
+    length: u64,
+    modified: (i64, i64),
+    changed: (i64, i64),
+}
+
+/// The last token read and the file it came from; read again whenever the file is not that file.
+static CONTROL_TOKEN: Mutex<Option<(TokenFile, String)>> = Mutex::new(None);
+
 pub(crate) fn control_token() -> Result<String, String> {
-    let token = std::fs::read_to_string(
-        crate::web_service::molis_work_home().join("config/web-control-token"),
-    )
-    .map_err(|_| refused_message())?;
+    control_token_at(&crate::web_service::molis_work_home().join("config/web-control-token"))
+}
+
+/// This Home's control token. Every call looks at the file (one `stat`) and reads it again only
+/// when it changed: a token the Host writes anew is used from the next call on.
+fn control_token_at(path: &std::path::Path) -> Result<String, String> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = std::fs::metadata(path).map_err(|_| refused_message())?;
+    let file = TokenFile {
+        path: path.to_path_buf(),
+        device: meta.dev(),
+        inode: meta.ino(),
+        length: meta.len(),
+        modified: (meta.mtime(), meta.mtime_nsec()),
+        changed: (meta.ctime(), meta.ctime_nsec()),
+    };
+    let mut slot = CONTROL_TOKEN.lock().map_err(|_| refused_message())?;
+    if let Some((cached, token)) = slot.as_ref() {
+        if *cached == file {
+            return Ok(token.clone());
+        }
+    }
+    *slot = None;
+    let token = std::fs::read_to_string(path).map_err(|_| refused_message())?;
     let token = token.trim();
     if !(32..=512).contains(&token.len()) || token.contains(['\r', '\n', '\0']) {
         return Err(refused_message());
     }
+    *slot = Some((file, token.to_string()));
     Ok(token.into())
 }
 
@@ -389,6 +426,30 @@ fn read_exact_until(
     Some(())
 }
 
+/// Reads what is there (at least one byte) into `buf`, refreshing the read timeout first as
+/// `read_exact_until` does.
+fn read_some_until(
+    stream: &mut impl DeadlineRead,
+    buf: &mut [u8],
+    deadline: Option<Instant>,
+) -> Option<usize> {
+    loop {
+        if let Some(limit) = deadline {
+            let remaining = limit.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return None;
+            }
+            stream.set_deadline_timeout(remaining).ok()?;
+        }
+        match stream.read(buf) {
+            Ok(0) => return None,
+            Ok(n) => return Some(n),
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return None,
+        }
+    }
+}
+
 #[cfg(test)]
 fn verify_response(stream: &mut impl DeadlineRead, token: &str, challenge: &str) -> Option<Answer> {
     verify_response_until(stream, token, challenge, None)
@@ -400,16 +461,26 @@ fn verify_response_until(
     challenge: &str,
     deadline: Option<Instant>,
 ) -> Option<Answer> {
-    let mut head = Vec::new();
-    while !head.ends_with(b"\r\n\r\n") {
-        if head.len() == MAX_HEAD || deadline.is_some_and(|limit| Instant::now() >= limit) {
+    // Read in blocks, not a byte at a time (B-01). Nothing the Host sends after the response is
+    // read: it sends nothing more on this socket before the next request, and a response with more
+    // bytes than its head and body is refused.
+    let mut raw = Vec::new();
+    let mut block = [0_u8; 1024];
+    let head_end = loop {
+        if let Some(position) = raw.windows(4).position(|window| window == b"\r\n\r\n") {
+            break position + 4;
+        }
+        if raw.len() >= MAX_HEAD || deadline.is_some_and(|limit| Instant::now() >= limit) {
             return None;
         }
-        let mut byte = [0];
-        read_exact_until(stream, &mut byte, deadline)?;
-        head.push(byte[0]);
+        let read = read_some_until(stream, &mut block, deadline)?;
+        raw.extend_from_slice(&block[..read]);
+    };
+    if head_end > MAX_HEAD {
+        return None;
     }
-    let head = std::str::from_utf8(&head).ok()?;
+    let early_body = raw.split_off(head_end);
+    let head = std::str::from_utf8(&raw).ok()?;
     let mut lines = head.split("\r\n");
     // The two lines the Host's Node server writes: ready, and the listener that answers while the
     // Home upgrades.
@@ -437,8 +508,13 @@ fn verify_response_until(
         }
     }
     let length = length.filter(|length| *length <= MAX_BODY)?;
-    let mut body = vec![0; length];
-    read_exact_until(stream, &mut body, deadline)?;
+    if early_body.len() > length {
+        return None;
+    }
+    let mut body = early_body;
+    let have = body.len();
+    body.resize(length, 0);
+    read_exact_until(stream, &mut body[have..], deadline)?;
     let mut mac = Hmac::<Sha256>::new_from_slice(token.as_bytes()).ok()?;
     mac.update(challenge.as_bytes());
     mac.update(b"\n");
@@ -509,6 +585,77 @@ mod tests {
         assert!(
             verify_response(&mut Cursor::new("x".repeat(MAX_HEAD + 1)), KEY, "fresh").is_none()
         );
+    }
+
+    /// A peer that hands over its bytes one at a time.
+    struct Drip(Cursor<Vec<u8>>);
+    impl Read for Drip {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let end = buf.len().min(1);
+            self.0.read(&mut buf[..end])
+        }
+    }
+    impl DeadlineRead for Drip {
+        fn set_deadline_timeout(&mut self, _timeout: Duration) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn b01_the_answer_is_read_in_blocks_however_it_arrives_and_nothing_past_it_is_taken() {
+        let valid = response("fresh", KEY, BODY);
+        assert!(matches!(
+            verify_response(
+                &mut Drip(Cursor::new(valid.clone().into_bytes())),
+                KEY,
+                "fresh"
+            ),
+            Some(Answer::Ready(_))
+        ));
+        let mut extra = valid.clone();
+        extra.push_str("HTTP/1.1 200 OK\r\n");
+        assert!(
+            verify_response(&mut Cursor::new(extra), KEY, "fresh").is_none(),
+            "bytes past the proven answer are refused, not read as the next one"
+        );
+        let short = &valid[..valid.len() - 1];
+        assert!(verify_response(&mut Cursor::new(short), KEY, "fresh").is_none());
+    }
+
+    #[test]
+    fn b01_the_control_token_is_read_again_only_when_its_file_changed() {
+        let dir = std::env::temp_dir().join(format!(
+            "molis-token-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("web-control-token");
+        let first = "a".repeat(43);
+        std::fs::write(&path, format!("{first}\n")).unwrap();
+        assert_eq!(control_token_at(&path).unwrap(), first);
+        assert_eq!(control_token_at(&path).unwrap(), first);
+        // The Host writes a new token in place (`resolveWebControlToken`): same file, same size.
+        let second = "b".repeat(43);
+        std::fs::write(&path, format!("{second}\n")).unwrap();
+        assert_eq!(control_token_at(&path).unwrap(), second);
+        // A new file moved over the old one is seen too.
+        let third = "c".repeat(43);
+        let staged = dir.join("staged");
+        std::fs::write(&staged, &third).unwrap();
+        std::fs::rename(&staged, &path).unwrap();
+        assert_eq!(control_token_at(&path).unwrap(), third);
+        std::fs::write(&path, "short").unwrap();
+        assert!(
+            control_token_at(&path).is_err(),
+            "a token that is not one is refused"
+        );
+        std::fs::remove_file(&path).unwrap();
+        assert!(control_token_at(&path).is_err(), "no file, no token");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

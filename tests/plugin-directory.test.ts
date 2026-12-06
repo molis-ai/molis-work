@@ -193,7 +193,7 @@ test("RAC-605-KEY-01 a Runtime publisher sharing a built-in Manifest id is refus
   const pluginId = builtin.manifest.plugin_uuid;
   const station = startingStation("publisher-notes", "Other note", { title: "Start other publisher", hint: "Keep this publisher's surface" });
   const definition: PluginDefinition = {
-    manifest: { plugin_uuid: pluginId, version: "1.0.0", name: "Other publisher", kind: "app",
+    manifest: { plugin_uuid: pluginId, name: "Other publisher", kind: "app",
       publisher: { publisher_id: "directory-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, actions: station.definitions,
       ui: { contributions: [`${pluginId}.main`], views: [{ view_id: "main", slot: "navigator", title: "Other publisher", icon: "note", group: "make" }] } },
@@ -318,7 +318,7 @@ test("RAC-605 the Host reads the directory from the Manifests the project's Runt
   const pluginId = "59b27d03-3be2-4c00-b815-5a9035999fdc";
   const station = startingStation("directory-notes", "笔记", { title: "写一条笔记", hint: "先写下来。" });
   const definition = (name: string): PluginDefinition => admit({
-    manifest: { plugin_uuid: pluginId, version: "1.0.0", name, kind: "app",
+    manifest: { plugin_uuid: pluginId, name, kind: "app",
       publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, actions: station.definitions,
       ui: { contributions: [`${pluginId}.main`], views: [{ view_id: "main", slot: "navigator", title: name, icon: "note", group: "make", accepts_objects: true }] } },
@@ -366,7 +366,7 @@ test("RAC-609-BLOCK-01 an installed plugin blocked by a missing dependency leave
   const blockedId = "c79e3f41-6995-416d-9215-f29f657105da", siblingId = "01a78d10-6347-45a6-94ea-bdbf74bc4a0c", starts: string[] = [];
   const stations = new Map<string, ReturnType<typeof startingStation>>(([[blockedId, "blocked"], [siblingId, "sibling"]] as const).map(([id, kind]) => [id, startingStation(kind, "Note", { title: `Start ${kind}`, hint: "An actual Runtime entry" })]));
   const definition = (pluginId: string, missing = false): PluginDefinition => ({
-    manifest: { plugin_uuid: pluginId, version: "1.0.0", name: pluginId, kind: "app",
+    manifest: { plugin_uuid: pluginId, name: pluginId, kind: "app",
       publisher: { publisher_id: "directory-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [], capabilities: { provides: []}, artifacts: { produces: [], consumes: [] },
       ...(missing ? { requires: [{ capability_id: "directory.missing.v1", version: 1, reason: "Directory regression" }] } : {}),

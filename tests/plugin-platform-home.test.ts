@@ -31,7 +31,7 @@ function hello(id: string): ActionDefinition<Record<string, never>, string> {
 function probe(options: { pluginId?: string; execution?: "sandbox"; author?: string } = {}): PluginDefinition {
   const { pluginId = PROBE, execution, author = "fixture-probe" } = options;
   const action = hello(pluginId);
-  const manifest: PluginManifest = { plugin_uuid: pluginId, version: "1.0.0", name: pluginId, kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: pluginId, name: pluginId, kind: "app",
     publisher: { publisher_id: author }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action] };
   return { manifest, ...(execution ? { execution } : {}),

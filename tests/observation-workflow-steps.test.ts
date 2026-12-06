@@ -64,7 +64,7 @@ test("OCL-03 OCL-08 EC-06: a failed step and its retry are two records of one ru
     assert.deepEqual([step.owner, step.entry, step.project_id, step.work.work_ref, step.subjects[0]], [{ kind: "plugin", id: WORKFLOWS_PLUGIN_ID }, "plugin", project.project_id, run,
       { kind: "workflow_run", id: run }], step.outcome);
     assert.ok(step.install_id, "reported as the installation");
-    assert.deepEqual(step.conditions.plugin, { id: WORKFLOWS_PLUGIN_ID, version: workflowsManifest.version });
+    assert.deepEqual(step.conditions.plugin, { id: WORKFLOWS_PLUGIN_ID });
     assert.deepEqual([step.detail.action, step.detail.action_provider, step.detail.actor], [`${STEP.capability_id}@1`, "platform", "function"]);
     const continueCall = continues.find(record => record.work.call_id === step.work.call_id);
     assert.ok(continueCall?.work.invocation_id, "in the call of the person's continue");

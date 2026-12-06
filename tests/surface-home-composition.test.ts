@@ -26,7 +26,7 @@ const card = (result: SurfaceDescription, owner: SurfacePlugin) => result.groups
 function installation(name: string, order: number, options: Partial<SurfacePlugin> = {}): SurfacePlugin & { home: SurfaceHomePlugin } {
   const scope = options.scope ?? "project";
   return { plugin_id: ownerId(name), text_owner: pluginTextOwner({ plugin_uuid: ownerId(name), ui: { locales: { text_prefix: name } } }), install_id: name + "-" + scope, state: "running", slots: [], revision: "release-r1", ...options,
-    scope, home: options.home ?? { order, installation_generation: "generation-1", version: "1.0.0", manifest_digest: "digest-" + name, stage_view_id: "stage" } };
+    scope, home: options.home ?? { order, installation_generation: "generation-1", manifest_digest: "digest-" + name, stage_view_id: "stage" } };
 }
 
 function ownedView(plugin: SurfacePlugin, definition: ActionDefinition, availability: ActionAvailability = available, providerId = plugin.install_id): ActionView {
@@ -181,7 +181,7 @@ test("SCS-08 SCS-11 SCS-12 SSC-18 cards preserve exact starts and restore routes
   assert.deepEqual(readCalls, [ready.install_id, duoProject.install_id]);
   assert.equal(result.groups.filter(group => group.kind === "plugin").length, 8);
   assert.equal(result.groups.some(group => group.kind === "continue"), false);
-  const readyRelease = { scope: "project", install_id: "notes-project", installation_generation: "generation-1", version: "1.0.0", manifest_digest: "digest-notes" };
+  const readyRelease = { scope: "project", install_id: "notes-project", installation_generation: "generation-1", manifest_digest: "digest-notes" };
   assert.equal(card(result, ready).state, "ok");
   assert.deepEqual(card(result, ready).items, []);
   assert.deepEqual(card(result, ready).plugin_card, {

@@ -13,25 +13,23 @@ import { bindActionHandler, defineSettingsActions, parsePluginManifest, parsePlu
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 function definition(name: string, key: string, options: {
-  next?: true; link?: string; start?(): Promise<void>; preflight?(): Promise<void>;
+  link?: string; start?(): Promise<void>;
 } = {}): PluginDefinition {
   const plugin_id = testPluginUuid(`com.example.admission.${name}`);
   const action = (operation: string) => ({ capability_id: `${plugin_id}.settings.${operation}`, version: 1, title: operation, description: operation, permissions: [] });
   const { read, write } = defineSettingsActions({ scope: "project", read: action("read"), write: { ...action("write"), effect: "local_write" } });
   return {
-    manifest: { kind: "app", plugin_uuid: plugin_id, name, version: options.next ? "2.0.0" : "1.0.0",
+    manifest: { kind: "app", plugin_uuid: plugin_id, name, 
       publisher: { publisher_id: "admission" }, entrypoints: [{ deployment: "local", entrypoint: "index.js" }],
       permissions: [], capabilities: { provides: [] }, ui: { contributions: [] },
       artifacts: { produces: [], consumes: [], ...(options.link ? { links: [{ kind: options.link, role: "output" as const }] } : {}) },
       actions: [read, write], settings_entries: { entries: [{ key, title: { key: `${plugin_id}.settings.title` }, layers: ["project"], schema: { type: "string" } }],
         read: { capability_id: read.capability_id, version: read.version }, write: { capability_id: write.capability_id, version: write.version } },
-      ...(options.next ? { upgrade_compatibility: { compatible_from_versions: ["1.0.0"] } } : {}),
     },
     async start() {
       await options.start?.();
       return { kind: "app", actions: [bindActionHandler(read, () => ({ values: [] })), bindActionHandler(write, () => ({ values: [] }))] };
     },
-    ...(options.preflight ? { validateUpgrade: options.preflight } : {}),
   };
 }
 
@@ -133,16 +131,16 @@ test("SPC-C01 109: different plugins may declare the same setting key, in one pa
     error instanceof ActionError && error.code === "plugin.definition_conflict" && !error.message.includes("设置键"), "the refusal names the link kind, never the setting key");
 });
 
-test("SPC-C01 109: a version switch may add a key another plugin declares, and keeps working whatever the other does", { timeout: 60_000 }, async t => {
+test("SPC-C01 109: a replacement may add a key another plugin declares, and keeps working whatever the other does", { timeout: 60_000 }, async t => {
   const world = await setup(t), project = await world.partition(0), elsewhere = await world.partition(1);
-  const first = definition("first", "sample.original"), upgraded = definition("first", "sample.contested", { next: true });
+  const first = definition("first", "sample.original"), upgraded = definition("first", "sample.contested");
   const previous = project.install(first);
   await project.runtime.start(previous.install_id);
   const rival = elsewhere.install(definition("rival", "sample.contested"));
   await elsewhere.runtime.start(rival.install_id);
   world.archive(upgraded);
   const moved = await project.runtime.upgrade({ install_id: previous.install_id, definition: upgraded });
-  assert.equal(moved.install.version, "2.0.0");
+  assert.equal(moved.install.install_id, previous.install_id, "the same installation");
   assert.equal(project.runtime.get(previous.install_id).state, "running");
   assert.equal(elsewhere.runtime.get(rival.install_id).state, "running");
   const claimant = elsewhere.install(definition("claimant", "sample.original"));

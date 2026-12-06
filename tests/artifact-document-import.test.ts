@@ -808,7 +808,7 @@ test("RAC-2426 the document import reads the Home registry's document_import int
     const registry = await homeIntegrationRegistry(home);
     const service = { service_id: "docimport-service", title: "Doc import fixture", group_id: "work", summary: "A document source a package declares",
       auth_kind: "token" as const, auth: { methods: [{ kind: "token" as const, label: "Doc import token" }] }, capabilities: [{ label: "文档导入", fulfillment: "live" as const }] };
-    const manifest = { plugin_uuid: "57250966-d199-42e1-a09f-b72ec28a0062", version: "1.0.0", name: "Doc import fixture",
+    const manifest = { plugin_uuid: "57250966-d199-42e1-a09f-b72ec28a0062", name: "Doc import fixture",
       kind: "integration" as const, publisher: { publisher_id: "io.example" },
       entrypoints: [{ deployment: "local" as const, entrypoint: "./plugin.mjs" }],
       permissions: [{ permission: "storage:private", reason: "保存这个插件自己的数据" }], capabilities: { provides: [] },

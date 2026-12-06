@@ -127,7 +127,6 @@ test("RAC-1726 RAC-1729 RAC-2733 no name table lives in the Workbench and all sh
   }
   for (const entry of BUILTIN_PLUGIN_CATALOG) {
     const roundTrip = parsePluginManifest(JSON.parse(JSON.stringify(entry.manifest)));
-    assert.equal(roundTrip.version, entry.manifest.version, entry.project_plugin_id);
     if (entry.project_plugin_id in en) assert.ok(roundTrip.name_text, entry.project_plugin_id);
   }
 });

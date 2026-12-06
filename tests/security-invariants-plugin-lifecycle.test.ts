@@ -19,12 +19,11 @@ import { caller, installedPackageHost, mac, observePackageLifecycle, projectInst
 // switching on runs it again; BL623-04 taking it off keeps or deletes the data as the person says; BL623-06 only the person, in a project, reaches the three actions; BL623-07 a plugin that did not
 // come from a signed package is not touched by them.
 
-/** The other code of version 1.1.0: what it adds it keeps as `v2:` and the text. */
+/** The other code of the same plugin: what it adds it keeps as `v2:` and the text. */
 const V2 = PACKAGE_CODE.replace("text: input.text,", "text: 'v2:' + input.text,");
-/** The package of version 1.1.0 that declares it can be upgraded to from 1.0.0, and runs other code. */
-const upgrade = (declare = true) => (files: PackageFiles, manifest: PluginManifest) => {
+/** The package of the same UUID that runs other code. */
+const upgrade = () => (files: PackageFiles, _manifest: PluginManifest) => {
   files[PLUGIN_PACKAGE_FILES.entry] = V2;
-  if (declare) manifest.upgrade_compatibility = { compatible_from_versions: ["1.0.0"] };
 };
 /**
  * The newer package that also asks to send requests through the person's bound accounts (`connections:use`): a service used only on the
@@ -61,16 +60,16 @@ test("BL623-01 S-84 a newer package of an installed plugin and publisher is its 
   try {
     await h.install(codeBundle(publisher));
     const before = await only(h);
-    assert.equal(before.version, "1.0.0");
     await add(h, "one");
-    await h.install(codeBundle(publisher, upgrade(), { version: "1.1.0" }));
+    await h.install(codeBundle(publisher, upgrade()));
     const after = await only(h);
-    assert.deepEqual([after.version, after.state, after.install_id], ["1.1.0", "running", before.install_id], "the same installation, now at the new version, running");
+    assert.deepEqual([after.state, after.install_id], ["running", before.install_id], "the same installation, now on the new package, running");
+    assert.notEqual(after.manifest_digest, before.manifest_digest);
     assert.deepEqual(await notes(h), ["one"], "what it kept is still there");
     await add(h, "two");
     assert.deepEqual(await notes(h), ["one", "v2:two"], "the new code runs");
     await h.reopen();
-    assert.deepEqual([(await only(h)).version, (await only(h)).state], ["1.1.0", "running"], "and a restart starts the new version");
+    assert.deepEqual([(await only(h)).manifest_digest, (await only(h)).state], [after.manifest_digest, "running"], "and a restart starts the new package");
     assert.deepEqual(await notes(h), ["one", "v2:two"]);
   } finally { await h.close(); }
 });
@@ -80,7 +79,7 @@ test("BL623-01 S-84 a newer package that asks for more than the installed one ge
   try {
     await h.install(codeBundle(publisher));
     assert.equal(await storedAllow(h, ACCOUNT_USE), false, "the installed version does not ask to use the person's accounts, so nothing allows it");
-    await h.install(codeBundle(publisher, upgradeAskingForAccountUse, { version: "1.1.0" }));
+    await h.install(codeBundle(publisher, upgradeAskingForAccountUse));
     assert.equal(await storedAllow(h, ACCOUNT_USE), true, "the person's confirmation of the newer package is their lasting allow of what it adds");
     await add(h, "two");
     assert.deepEqual(await notes(h), ["v2:two"], "the new version runs");
@@ -101,9 +100,9 @@ test("S-84 X-2a a newer package asking for one more permission adds nothing whil
       assert.equal(await storedAllow(h, ACCOUNT_USE), false, `${what}: the permission service holds no allow of the extra permission`);
       assert.deepEqual(await h.data(installed.install_id), before, `${what}: no record is written`);
       const now = await only(h);
-      assert.deepEqual([now.version, now.state, now.install_id], ["1.0.0", "running", installed.install_id], `${what}: the installation is the one installed`);
+      assert.deepEqual([now.manifest_digest, now.state, now.install_id], [installed.manifest_digest, "running", installed.install_id], `${what}: the installation is the one installed`);
     };
-    const preview = async () => (await h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version }, { bundle: codeBundle(publisher, upgradeAskingForAccountUse, { version: "1.1.0" }) }) as { preview_id: string }).preview_id;
+    const preview = async () => (await h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version }, { bundle: codeBundle(publisher, upgradeAskingForAccountUse) }) as { preview_id: string }).preview_id;
     const confirm = { capability_id: pluginInstallActions.confirm.capability_id, version: 1 };
     // (a) the person's confirmation without consent
     const declined = await preview();
@@ -130,7 +129,7 @@ test("S-84 X-2a a newer package asking for one more permission adds nothing whil
     assert.equal(await storedAllow(h, ACCOUNT_USE), true, "the person's confirmation stores the allow");
     await add(h, "two");
     assert.deepEqual(await notes(h), ["one", "v2:two"]);
-    assert.equal((await only(h)).version, "1.1.0");
+    assert.notEqual((await only(h)).manifest_digest, installed.manifest_digest);
   } finally { await h.close(); }
 });
 
@@ -143,9 +142,9 @@ test("BL623-02 S-84 the same UUID retains its data across an identical install a
     const before = await only(h);
     await h.install(first);
     assert.deepEqual(await only(h), before);
-    await h.install(codeBundle(packageAuthor("Second author"), upgrade(false), { version: "0.9.0" }));
+    await h.install(codeBundle(packageAuthor("Second author"), upgrade()));
     assert.equal((await only(h)).install_id, before.install_id);
-    assert.equal((await only(h)).version, "0.9.0");
+    assert.notEqual((await only(h)).manifest_digest, before.manifest_digest);
     assert.deepEqual(await notes(h), ["one"]);
   } finally { await h.close(); }
 });
@@ -177,9 +176,9 @@ async function upgradeWhileOff(restart: boolean) {
     await add(h, "one");
     await h.control("disable", { plugin_id: PACKAGE_PLUGIN_ID });
     if (restart) await h.reopen();
-    await h.install(codeBundle(publisher, upgrade(), { version: "1.1.0" }));
+    await h.install(codeBundle(publisher, upgrade()));
     const after = await only(h);
-    assert.deepEqual([after.version, after.state], ["1.1.0", "disabled"], "a new version never switches it on");
+    assert.equal(after.state, "disabled", "a new package never switches it on");
     assert.equal(await h.operation("notes.add"), undefined, "and offers no action");
     await h.control("enable", { plugin_id: PACKAGE_PLUGIN_ID });
     await add(h, "two");
@@ -218,7 +217,7 @@ test("BL623-06 S-84 only the person in a project reaches the three actions: an A
   actions.registerProvider(pluginInstallProvider(service));
   const person = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "project-one", permissions: PLUGIN_INSTALL_PERMISSIONS, ...extra });
   const user_action = { source: "management" as const, conversation_ref: "test:lifecycle", message_ref: "test:request" };
-  const inputs = { disable: { plugin_id: "x" }, enable: { plugin_id: "x", expected_installation: projectInstallation({ install_id: "x", installation_generation: "g", version: "1.0.0", manifest_digest: "digest" }) }, uninstall: { plugin_id: "x", keep_data: true, target: { install_id: "x", installation_generation: "g", version: "1.0.0", manifest_digest: "d" } } } as const;
+  const inputs = { disable: { plugin_id: "x" }, enable: { plugin_id: "x", expected_installation: projectInstallation({ install_id: "x", installation_generation: "g", manifest_digest: "digest" }) }, uninstall: { plugin_id: "x", keep_data: true, target: { install_id: "x", installation_generation: "g", manifest_digest: "d" } } } as const;
   for (const name of ["disable", "enable", "uninstall"] as const) {
     const action: ActionReference = { capability_id: pluginControlActions[name].capability_id, version: 1 };
     for (const audience of ["agent", "mcp", "workflow", "plugin"] as const) {

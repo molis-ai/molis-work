@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
-  PluginDatabase, PluginDatabaseDeclaration, PluginDefinition, PluginHostServices, PluginManifest, PluginUpgradeContext,
+  PluginDatabase, PluginDatabaseDeclaration, PluginDefinition, PluginHostServices, PluginManifest,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
@@ -53,11 +53,11 @@ function probe(options: ProbeOptions = {}) {
     action: { ...shape, title: "数一数", description: "读自己的库里有几行", kind: "query", effect: "read",
       input_schema: { type: "object" }, output_schema: { type: "number" } } };
   const started: Array<PluginHostServices | undefined> = [];
-  const preflight: Array<PluginUpgradeContext["services"]> = [];
-  const manifest: PluginManifest = { plugin_uuid: idOf(name), version, name: idOf(name), kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: idOf(name), name: idOf(name), kind: "app",
     publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions, capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [note, count],
-    upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } };
+    // A plugin has no version: the label only makes the content differ under the same UUID.
+    summary: "Revision " + version };
   const definition: PluginDefinition = { manifest, ...(execution ? { execution } : {}),
     async start(context) {
       started.push(context.services);
@@ -70,9 +70,8 @@ function probe(options: ProbeOptions = {}) {
         { ...count, handle: () => Number(database().get("SELECT count(*) AS n FROM notes")!.n) },
       ] };
     },
-    async stop(context) { await onStop?.(context.services?.database); },
-    async validateUpgrade({ context }) { preflight.push(context.services); } };
-  return { definition, note, count, started, preflight, id: idOf(name),
+    async stop(context) { await onStop?.(context.services?.database); } };
+  return { definition, note, count, started, id: idOf(name),
     database: (): PluginDatabase => started.at(-1)?.database ?? assert.fail("this start was given no services.database") };
 }
 
@@ -182,9 +181,10 @@ test("RAC-304 only a definition the Host's start list holds is given the listed 
       assert.equal(undeclared.started.at(-1)?.database, undefined, "storage:private and the two permissions are in its Manifest, and no entry declared a library");
       // A Manifest that asks for the library does not make the lookalike the plugin the list holds: it is refused, not given a library.
       const asking = probe({ version: "1.2.0" });
+      const before = first.platform.runtime.list().map(record => [record.state, record.manifest_digest]);
       await assert.rejects(first.platform.runtime.upgrade({ install_id: first.installId(declared.id), definition: withLibrary(asking.definition, DECLARATION),
         grants: [STORAGE.permission, READ.permission, WRITE.permission] }), /启动失败/u);
-      assert.deepEqual(first.platform.runtime.list().map(record => [record.state, record.version]), [["running", "1.0.0"], ["running", "1.0.0"]], "the refused version left the plugin as it was");
+      assert.deepEqual(first.platform.runtime.list().map(record => [record.state, record.manifest_digest]), before, "the refused replacement left the plugin as it was");
       assert.equal(asking.started.length, 0, "it ran nothing, so it read and wrote nothing of the library");
       // A definition installed beside the list with the same declaration: its library is the one its install record's UUID names,
       // so it neither reaches the listed plugin's rows nor puts its own there.
@@ -332,18 +332,6 @@ test("the library needs the grants the entry's declaration names: without storag
       assert.deepEqual(plain(again.database().all("SELECT text FROM notes")), [{ text: "granted" }]);
     } finally { granted.store.close(); }
   }));
-
-test("the upgrade preflight is read-only: it is given no database", withDirectory(async directory => {
-  const item = platformIn(directory), plugin = probe({ version: "1.0.0" });
-  try {
-    await item.platform.start([{ definition: registerHostCode(withLibrary(plugin.definition, DECLARATION)) }]);
-    const next = probe({ version: "1.1.0" });
-    await item.platform.runtime.upgrade({ install_id: item.installId(plugin.id), definition: next.definition,
-      grants: [STORAGE.permission, READ.permission, WRITE.permission] });
-    assert.equal(next.preflight.length, 1, "the new version's preflight ran");
-    for (const services of next.preflight) assert.equal((services as Record<string, unknown> | undefined)?.database, undefined);
-  } finally { item.store.close(); }
-}));
 
 const asUser = (projectId: string): ActionCallContext => ({ actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] });
 

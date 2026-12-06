@@ -13,7 +13,7 @@ const code = (expected: string) => (error: unknown) => error instanceof ActionEr
 const caller = { actor_id: "identity-test", audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: "p", permissions: [] };
 
 function manifest(pluginId: string, signature: string): PluginManifest {
-  return { plugin_uuid: pluginId, version: "1.0.0", name: "Identity fixture", kind: "app",
+  return { plugin_uuid: pluginId, name: "Identity fixture", kind: "app",
     publisher: { publisher_id: signature }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } };
 }
@@ -136,7 +136,7 @@ test("RAC-399 S-75 identity refusals precede consents and retained or discarded 
     // This id becomes part of the next Host build. A refusal must not prepare/erase the earlier uninstalled installation's data.
     owners.ids.add(id);
     const requested = manifest(id, "owner");
-    h.refused(() => h.runtime.install({ definition: definition(requested), deployment: "local", grants: [], discard_kept_data: true }));
+    h.refused(() => h.runtime.install({ definition: definition(requested), deployment: "local", grants: []}));
   }
 });
 

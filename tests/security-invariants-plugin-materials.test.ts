@@ -284,7 +284,6 @@ test("F-cf2-03 in-process query action refuses materials.attach, claimOriginal, 
   const definition: PluginDefinition = {
     manifest: {
       plugin_uuid: "9e0fa057-a300-4365-8807-cdc33c0be60e",
-      version: "1.0.0",
       name: "materialsqueryprobe",
       kind: "app",
       publisher: { publisher_id: "example" },
@@ -294,7 +293,6 @@ test("F-cf2-03 in-process query action refuses materials.attach, claimOriginal, 
       artifacts: { produces: [], consumes: [] },
       ui: { contributions: [] },
       actions: [queryAction],
-      upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] },
     },
     async start(context) {
       return {

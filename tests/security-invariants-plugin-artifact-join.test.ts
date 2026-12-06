@@ -45,12 +45,11 @@ function probe(short: string, grants: readonly string[], peer?: () => PluginHost
       output_schema: { type: "boolean" } } });
   // `act` waits and declares what the plugin holds; `serial` declares it but does not wait; `loose` waits but does not declare it; `peek` is a query.
   const act = define("act", grants, true), serial = define("serial", grants, false), loose = define("loose", [], true), peek = define("peek", grants, true, "query");
-  const manifest: PluginManifest = { plugin_uuid: id, version: "1.0.0", name: id, kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: id, name: id, kind: "app",
     publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", read, write, ...grants].map(permission => ({ permission, reason: "写自己的数据" })),
     capabilities: { provides: [] }, artifacts: { produces: [preview.type], consumes: [] }, ui: { contributions: [] },
-    actions: [act, serial, loose, peek, preview.definition], databases: { project: table },
-    upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } };
+    actions: [act, serial, loose, peek, preview.definition], databases: { project: table } };
   const pin = (name: string, typeId = type): PluginArtifactPublishInput => ({ artifact_id: `pin-${name}`, version: 1, artifact_type_id: typeId, schema_version: 1,
     content: { kind: "inline", payload: { name } }, ...pinnedArtifact(name) });
   const insert = (tx: PluginProjectDatabaseTransaction, name: string) => tx.run(`INSERT INTO ${short}_notes (text) VALUES (?)`, [name]);

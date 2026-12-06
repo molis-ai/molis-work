@@ -40,7 +40,7 @@ function delegateProbe(name: string, options: { declare?: boolean; permissions?:
     input_schema: { type: "object", properties: { op: { type: "string" }, reference: { type: "object" }, input: { type: "object" } } },
   } };
   const behavior: { handle?(context: PluginStartContext, caller: ActionExecutionContext): Promise<unknown> } = {};
-  const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name, kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, kind: "app",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "storage:private", reason: "Keep what the delegated call returned" },
       ...(options.declare === false ? [] : [{ permission: DELEGATE, reason: "Call other actions as the person who asked" }]),
@@ -440,7 +440,7 @@ function routeProbe(name: string) {
     audiences: ["user"], permissions: ["storage:private"], subject_kinds: [],
     input_schema: { type: "object", properties: { op: { type: "string" }, reference: { type: "object" }, input: { type: "object" } } },
   } };
-  const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name, kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, kind: "app",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "storage:private", reason: "Keep what the delegated call returned" },
       { permission: DELEGATE, reason: "Call other actions as the person who asked" }],
@@ -526,7 +526,7 @@ function pageProbe(name: string, delegate: boolean) {
     audiences: ["user"], permissions: ["storage:private"], subject_kinds: [],
     input_schema: { type: "object", properties: { op: { type: "string" }, reference: { type: "object" }, input: { type: "object" } } },
   } };
-  const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name, kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, kind: "app",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "storage:private", reason: "Keep what the call returned" },
       ...(delegate ? [{ permission: DELEGATE, reason: "Call other actions as the person who asked" }] : [])],

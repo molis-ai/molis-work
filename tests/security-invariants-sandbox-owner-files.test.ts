@@ -379,7 +379,7 @@ test("S-64 RAC-357 an uninstall that keeps no data removes that installation's f
   await r.ok(write({ op: "replace_atomic", path: "catalog.json", text: "to drop" }));
   await runtime.uninstall(r.install.install_id, { retain_private_data: true });
   assert.equal(readFileSync(join(r.root, "catalog.json"), "utf8"), "to drop");
-  runtime.install({ definition: r.probe.definition, deployment: "local", grants: r.probe.permissions, discard_kept_data: true });
+  runtime.install({ definition: r.probe.definition, deployment: "local", grants: r.probe.permissions, });
   assert.equal(existsSync(r.root), false, "gone as the install is confirmed, before anything starts");
   await runtime.start(r.install.install_id);
   assert.deepEqual(r.tree(), []);

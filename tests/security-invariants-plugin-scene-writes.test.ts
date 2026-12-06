@@ -35,12 +35,12 @@ function sceneProbe(short: string, scenePermissions: readonly string[]) {
     retained: undefined as (() => unknown) | undefined, bindings: new Map<string, ActionSceneBinding>() };
   const table: PluginDatabaseDeclaration = { version: 1, read_permission: read, write_permission: write,
     schema: `CREATE TABLE ${short}_notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);` };
-  const manifest: PluginManifest = { plugin_uuid: id, version: "1.0.0", name: id, kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: id, name: id, kind: "app",
     publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", read, write, A_WRITE, L_WRITE, "attention:read"].map(permission => ({ permission, reason: "写自己的数据" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [], action_scenes: [scene],
     databases: { project: table }, attention: { subjects: [{ type: "goal_decision", object_kind: "goal", reasons: [{ id: "goal_decision" }] }] },
-    upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } };
+};
   const attempt = (tx: PluginProjectDatabaseTransaction, name: string, services: PluginHostServices) => {
     tx.run(`INSERT INTO ${short}_notes (text) VALUES (?)`, [name]);
     if (state.step === "ledger") services.contextLedger!.join(tx, w => { w.put({ key: `edge-${name}`, type: "probe.refers", source: ref(name), target: ref(`${name}-target`), cause: "测试" }); });

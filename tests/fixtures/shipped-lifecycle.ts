@@ -15,7 +15,7 @@ import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { sceneConfigurationActions } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
-import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { SqlitePluginRuntimeRepository, pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { isLocalHostHttpError, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { serveTestHost, type TestHostServer, type TestProject } from "./test-home.js";
@@ -117,7 +117,7 @@ export function viewOf(served: Served, project: TestProject, plugin: Pick<Shippe
       // there (taken out of the project), the installation is what the Home's one install table records.
       const record = (await own())?.runtime.list().find(item => item.plugin_id === plugin.plugin_id)
         ?? (await platform())?.runtime.list().find(item => item.plugin_id === plugin.plugin_id);
-      return record ? { install_id: record.install_id, state: record.state, version: record.version, execution: record.execution, grants: [...record.grants] } : null;
+      return record ? { install_id: record.install_id, state: record.state, manifest_digest: record.manifest_digest, execution: record.execution, grants: [...record.grants] } : null;
     },
   };
 }
@@ -125,7 +125,7 @@ export function viewOf(served: Served, project: TestProject, plugin: Pick<Shippe
 /** The walk of one shipped plugin from a new project to its uninstall and a restart after it. */
 export async function walk(plugin: Shipped, host: Partial<HostOptions> = {}) {
   const home = await mkdtemp(join(tmpdir(), `shipped-lifecycle-${plugin.key}-`));
-  const build = BUILTIN_PLUGIN_CATALOG.find(item => item.manifest.plugin_uuid === plugin.plugin_id)!.manifest.version;
+  const build = pluginManifestDigest(BUILTIN_PLUGIN_CATALOG.find(item => item.manifest.plugin_uuid === plugin.plugin_id)!.manifest);
   const kept = plugin.kept ?? ["first"];
   let served = await serve(home, host);
   let walkFailure: { error: unknown } | undefined;
@@ -142,7 +142,7 @@ export async function walk(plugin: Shipped, host: Partial<HostOptions> = {}) {
     assert.deepEqual(await plugin.titles(served.web, at.routes, at.call), kept);
     const first = await at.installation();
     assert.ok(first);
-    assert.deepEqual({ state: first.state, version: first.version, execution: first.execution }, { state: "running", version: build, execution: "host" });
+    assert.deepEqual({ state: first.state, manifest_digest: first.manifest_digest, execution: first.execution }, { state: "running", manifest_digest: build, execution: "host" });
 
     // Taken out of the project: its routes and actions there are refused; a personal plugin's installation keeps running, a project plugin's stops.
     assert.equal(await answer(served.web.delete(settings, { plugin_id: plugin.removed_by ?? plugin.key, expected_revision: await projectPluginRevision(served.web, project.project_id) })), 200);
@@ -187,12 +187,12 @@ export async function walk(plugin: Shipped, host: Partial<HostOptions> = {}) {
     try {
       const records = new SqlitePluginRuntimeRepository(db), stored = records.get(first.install_id);
       assert.ok(stored);
-      records.save({ ...stored, version: "0.2.0", manifest_digest: "sha256:an-older-build" });
+      records.save({ ...stored, manifest_digest: "sha256:an-older-build" });
     } finally { db.close(); }
     served = await serve(home, host);
     at = viewOf(served, project, plugin);
     assert.deepEqual(await plugin.titles(served.web, at.routes, at.call), kept, `${plugin.key}: the upgrade keeps its data`);
-    assert.deepEqual(await at.installation(), { ...first, state: "running", version: build }, `${plugin.key}: the same installation, at this build`);
+    assert.deepEqual(await at.installation(), { ...first, state: "running", manifest_digest: build }, `${plugin.key}: the same installation, at this build`);
     assert.deepEqual(await at.callable(), callable);
 
     // Uninstalled: no route, no action, the record says so.

@@ -82,7 +82,7 @@ for (const order of [[RESEARCH, WRITING], [WRITING, RESEARCH]] as const) {
     assert.deepEqual([research.artifact.project_id, research.artifact.owner_actor_id], [DEMO_PROJECT_ID, ACTOR]);
     // A version another user recorded under the research plugin is personal to that user.
     p.versions.processItems.commands.registerVersion({ ...excerpt("research:other-person", "别人的摘录"), project_id: DEMO_PROJECT_ID, actor_id: "someone-else",
-      producer: { plugin_id: RESEARCH, plugin_version: "1.0.0", binding_signature: RESEARCH } });
+      producer: { plugin_id: RESEARCH, binding_signature: RESEARCH } });
 
     const reader = started.get(READER)!.artifacts!;
     // BL375-02: no filter is everything the reader may read, from both producers, each named by the platform.

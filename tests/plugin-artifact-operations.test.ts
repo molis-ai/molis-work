@@ -19,7 +19,7 @@ const ACTOR = "installed-person";
 
 function manifest(): PluginManifest {
   const preview = artifactPreview(PLUGIN, TYPE);
-  return { plugin_uuid: PLUGIN, version: "1.0.0", name: "Operations test", kind: "app",
+  return { plugin_uuid: PLUGIN, name: "Operations test", kind: "app",
     publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["artifact:read", "artifact:write"].map(permission => ({ permission, reason: "Fixed versions" })),
     capabilities: { provides: [] }, ui: { contributions: [] }, actions: [preview.definition],
@@ -82,7 +82,6 @@ test("W5-01-D1-01 W5-01-D1-04 W5-01-D1-06: direct owner operations preserve writ
       assert.equal(record.project_id, DEMO_PROJECT_ID);
       assert.equal(record.created_by, ACTOR);
       assert.equal(record.producer_plugin_id, PLUGIN);
-      assert.equal(record.producer_plugin_version, "1.0.0");
       assert.equal(record.producer_binding_signature, PLUGIN);
       assert.equal(record.scope, "personal");
     }
@@ -221,7 +220,7 @@ test("W5-01-D1-03: all artifact references shadow process collisions, including 
     const archived = ops.client.publish(artifact("collision-archived")).artifact;
     rig.api.commands.archiveVersion({ ...archived, actor_id: ACTOR });
     for (const report of [active, archived]) rig.process.commands.registerVersion({ ...item(report.artifact_id), project_id: DEMO_PROJECT_ID, actor_id: ACTOR,
-      producer: { plugin_id: PLUGIN, plugin_version: "1.0.0", binding_signature: PLUGIN } });
+      producer: { plugin_id: PLUGIN, binding_signature: PLUGIN } });
     assert.deepEqual(ops.client.listConsumable(), [{ artifact_id: active.artifact_id, version: 1, artifact_type_id: TYPE, schema_version: 1,
       title: active.title, kind: "artifact", producer_plugin_id: PLUGIN }]);
     assert.deepEqual(ops.client.read(active), active);

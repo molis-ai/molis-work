@@ -13,7 +13,7 @@ import { MemoryPluginConsentLedger, MemoryPluginRuntimeRepository, PluginRuntime
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
 
 function manifest(pluginId = "62cafdef-3146-422c-9f75-e67835ffaa86"): PluginManifest {
-  return { plugin_uuid: pluginId, version: "1.0.0", name: "In-process fixture", kind: "app",
+  return { plugin_uuid: pluginId, name: "In-process fixture", kind: "app",
     publisher: { publisher_id: "inproc" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } };
 }
@@ -47,22 +47,18 @@ for (const state of ["running", "disabled"] as const) {
     const { install } = h.runtime.install({ definition: original, deployment: "local", grants: [] });
     await h.runtime.start(install.install_id);
     if (state === "disabled") await h.runtime.stop(install.install_id);
-    let validations = 0, starts = 0;
-    const target: PluginDefinition = { ...inProcessDefinition({ ...manifest(), version: "2.0.0", upgrade_compatibility: { compatible_from_versions: ["1.0.0"] } }),
-      async validateUpgrade() { validations++; h.privateData.value = "upgraded"; },
-      async start() { starts++; return { kind: "app", views: [] }; } };
+    let starts = 0;
+    const target: PluginDefinition = { ...inProcessDefinition({ ...manifest(), name: "In-process fixture, replacement" }),
+      async start() { starts++; h.privateData.value = "upgraded"; return { kind: "app", views: [] }; } };
     const before = h.snapshot(), contribution = h.runtime.contribution(install.install_id);
     await assert.rejects(h.runtime.upgrade({ install_id: install.install_id, definition: target }), code("plugin.in_process_denied"));
-    assert.equal(validations, 0, "the unadmitted callback never runs");
     assert.equal(starts, 0, "the unadmitted code never starts");
     assert.deepEqual(h.snapshot(), before, "no stop, record, consent, capture or data mutation precedes the refusal");
     assert.equal(h.runtime.contribution(install.install_id), contribution, "the old live instance is unchanged");
     admit.add(target);
     const upgraded = await h.runtime.upgrade({ install_id: install.install_id, definition: target });
     assert.equal(upgraded.install.install_id, install.install_id);
-    assert.equal(upgraded.install.version, "2.0.0");
     assert.equal(upgraded.install.state, state, "upgrading keeps the person's disabled state");
-    assert.equal(validations, 1);
     assert.equal(starts, state === "running" ? 1 : 0);
     assert.equal(h.privateData.value, "upgraded");
     await h.runtime.stop(install.install_id);

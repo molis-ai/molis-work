@@ -802,7 +802,7 @@ function evidenceProbe() {
       permissions: [...permissions], scheduling: "concurrent", subject_kinds: [], input_schema: { type: "object" } } });
   // A command declaring `evidence:collect`, a query declaring it, and a command declaring something else (S-98's two refusals).
   const actions = { command: action("command"), query: action("query", "query"), undeclared: action("undeclared", "command", ["storage:private"]) };
-  const manifest: PluginManifest = { plugin_uuid: EVIDENCE_PROBE, version: "1.0.0", name: "evidenceprobe", kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: EVIDENCE_PROBE, name: "evidenceprobe", kind: "app",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", "evidence:collect"].map(permission => ({ permission, reason: "Evidence probe" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: Object.values(actions) };

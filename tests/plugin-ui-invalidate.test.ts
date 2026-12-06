@@ -21,7 +21,7 @@ function viewProbe(name: string, views = true, options: { readonly tells?: boole
     action: { ...(options.invalidates ? { invalidates: options.invalidates } : {}), title: "改动", description: "改了以后让自己的页面重新读取", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: [write],
       subject_kinds: [], input_schema: { type: "object" } } };
   const view = { contribution_id: `${id}.list`, kind: "embedded" as const, label: "列表", slots: [] };
-  const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name, kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, kind: "app",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: write, reason: "改动自己的内容" }],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },

@@ -199,12 +199,12 @@ test("S-package-install-sheet PBU-47-7 the person's press installs once, with ev
   // Three presses at once: one confirmation.
   await Promise.all([p.press("", point), p.press("", point), p.press("", point)]);
   await p.staged("done");
-  assert.equal(await p.answer("sheet"), JSON.stringify({ status: "installed", plugin_id: SHEET_PLUGIN_ID, version: "1.0.0" }));
+  assert.equal(await p.answer("sheet"), JSON.stringify({ status: "installed", plugin_id: SHEET_PLUGIN_ID }));
   const confirmed = await p.confirms();
   assert.equal(confirmed.length, 1, "one confirmation for the person's presses");
   assert.deepEqual([confirmed[0]!.operation, Object.keys(confirmed[0]!).sort()], ["confirm", ["operation", "preview_id"]]);
   const row = await p.installed();
-  assert.deepEqual([row?.version, row?.permissions.map(item => item.permission).sort()], ["1.0.0", ["network:api.example.test", "storage:private"]], "installed with every permission it asked for");
+  assert.deepEqual(row?.permissions.map(item => item.permission).sort(), ["network:api.example.test", "storage:private"], "installed with every permission it asked for");
   // No permission reaches the frame or the frame's document.
   const heard = JSON.stringify(await p.down());
   assert.equal(/network:|api\.example\.test/u.test(heard), false, "no permission reaches the frame: " + heard);
@@ -274,7 +274,7 @@ test("B47-K2 B47-K3 a signed package sheet keeps or discards real saved notes at
         assert.equal(await p.installed(), undefined);
       } else {
         await p.staged("done");
-        assert.equal((await p.installed())?.version, next.payload.manifest.version);
+        assert.ok(await p.installed());
         assert.deepEqual(await rig.notes("notes.list"), []);
       }
     }

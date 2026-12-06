@@ -39,7 +39,7 @@ const refused = (code: string) => (error: unknown) => error instanceof ActionErr
 
 /** The record of a package as the Home's one install table keeps it (batch 109-3: there is no other). */
 const installRecord = (manifest: PluginManifest): PluginInstanceRecord => ({ install_id: manifest.plugin_uuid, installation_generation: "1",
-  plugin_id: manifest.plugin_uuid, version: manifest.version, publisher_id: manifest.publisher.publisher_id, manifest_digest: "digest",
+  plugin_id: manifest.plugin_uuid, publisher_id: manifest.publisher.publisher_id, manifest_digest: "digest",
   deployment: "local", selected_entrypoint: "plugin.mjs", grants: [], execution: "sandbox", state: "running", recovery_count: 0,
   last_error_code: null, installed_at: AT, updated_at: AT, uninstalled_at: null, retain_private_data: false });
 
@@ -70,8 +70,8 @@ async function harness(ledger: PluginConsentLedger = new MemoryPluginConsentLedg
 }
 
 const localContentId = "993e477b-1bdb-4ab7-a403-f0a221162406";
-const localDraft = (scope: "home" | "project" = "project", version = "1.0.0") => contentPackageDraft({
-  plugin_uuid: localContentId, version, name: "Signed Skills", scope,
+const localDraft = (scope: "home" | "project" = "project") => contentPackageDraft({
+  plugin_uuid: localContentId, name: "Signed Skills", scope,
   skills: [skillFromFolder(new Map([
     ["SKILL.md", Buffer.from("---\nname: notes\ndescription: Organize notes.\napplies_to: both\n---\n\nSort the notes.\n")],
     ["assets/byte.txt", Buffer.from("M")],
@@ -297,7 +297,7 @@ test("RAC-382 S-84 a preview needs the person's consent, belongs to its project,
     h.nothingWritten();
 
     const confirmed = await h.service.preview({ bundle }, who);
-    assert.deepEqual(await h.service.confirm({ preview_id: confirmed.preview_id, consent: true }, who), { plugin_id: PACKAGE_PLUGIN_ID, version: "1.0.0" });
+    assert.deepEqual(await h.service.confirm({ preview_id: confirmed.preview_id, consent: true }, who), { plugin_id: PACKAGE_PLUGIN_ID });
     assert.deepEqual(h.installed, [{ project: who.project_id, plugin: PACKAGE_PLUGIN_ID }]);
     await assert.rejects(h.service.confirm({ preview_id: confirmed.preview_id, consent: true }, who), refused("plugin.preview_unknown"), "the preview was used up");
 
@@ -313,7 +313,7 @@ test("RAC-382 S-84 B-13 a confirmation refused because kept data cannot be read 
     const publisher = packageAuthor(), bundle = codeBundle(publisher);
     // An earlier version was uninstalled with its data kept, and this one does not say it reads that data.
     const manifest = bundle.payload.manifest as PluginManifest;
-    h.projectRecords.push({ ...installRecord(manifest), version: "0.1.0", state: "uninstalled", retain_private_data: true, uninstalled_at: AT });
+    h.projectRecords.push({ ...installRecord(manifest), state: "uninstalled", retain_private_data: true, uninstalled_at: AT });
     const preview = await h.service.preview({ bundle }, who);
     assert.equal(preview.kept_data_incompatible, true);
     for (const attempt of [1, 2]) {
@@ -399,8 +399,8 @@ test("UUID-10 S-84 other content for an uninstalled UUID says what it takes over
     const [given] = ledger.record({ plugin_id: PACKAGE_PLUGIN_ID, manifest_digest: "digest", granted_by: "user", grants: [{ kind: "local_directory", subject: "/Users/a/Notes" }], at: AT });
     // Another author's package under the same UUID: a first install to look at, but it would take the kept data and the agreement.
     const other = await h.service.preview({ bundle: codeBundle(packageAuthor("Different author")) }, who);
-    assert.deepEqual([other.replacing_version, other.replacing_author, other.takes_over_uninstalled, other.already_installed],
-      [null, manifest.publisher.publisher_id, { data_kept: true, agreements_kept: true }, false]);
+    assert.deepEqual([other.replacing, other.replacing_author, other.takes_over_uninstalled, other.already_installed],
+      [false, manifest.publisher.publisher_id, { data_kept: true, agreements_kept: true }, false]);
     // The same bytes coming back are that plugin itself: nothing to explain.
     assert.equal((await h.service.preview({ bundle: first }, who)).takes_over_uninstalled, undefined);
     // Data deleted at uninstall, the agreement still in force: only the agreement is said.
@@ -413,16 +413,13 @@ test("UUID-10 S-84 other content for an uninstalled UUID says what it takes over
   } finally { db.close(); }
 });
 
-test("UUID-01 UUID-02 a versionless package can be installed, repaired from the reviewed bytes and replaced", async t => {
+test("UUID-01 UUID-02 a package can be installed, repaired from the reviewed bytes and replaced", async t => {
   const h = await harness(undefined, true);
   t.after(h.done);
   const first = codeBundle();
-  delete first.payload.manifest.version;
-  replacePackageFile(first, "manifest.json", JSON.stringify(first.payload.manifest));
   const checked = await h.service.preview({ bundle: first }, who);
   const installed = await h.service.confirm({ preview_id: checked.preview_id, consent: true }, who);
   assert.equal(installed.plugin_id, PACKAGE_PLUGIN_ID);
-  assert.equal(installed.version, "");
   const row = h.projectRecords[0]!, store = new PluginPackageStore(h.home);
   const before = store.load(row.plugin_id, row.package_digest);
   const entry = join(before.directory, PLUGIN_PACKAGE_FILES.entry);
@@ -436,7 +433,7 @@ test("UUID-01 UUID-02 a versionless package can be installed, repaired from the 
   const next = await h.service.preview({ bundle: changed }, who);
   // UUID-10. The previous and current author labels come from the installed and incoming packages.
   assert.equal(checked.replacing_author, undefined);
-  assert.deepEqual([next.replacing_version, next.replacing_author, next.publisher.publisher_id], ["", first.payload.manifest.publisher.publisher_id, "Different author"]);
+  assert.deepEqual([next.replacing, next.replacing_author, next.publisher.publisher_id], [true, first.payload.manifest.publisher.publisher_id, "Different author"]);
   const sameAuthor = await h.service.preview({ bundle: codeBundle() }, who);
   assert.equal(sameAuthor.replacing_author, undefined);
   await h.service.confirm({ preview_id: next.preview_id, consent: true }, who);
@@ -607,9 +604,9 @@ test("RAC-1682 S-84 a compatible upgrade is saved and sent to the install port f
   try {
     const publisher = packageAuthor(), confirm = confirmIn(h.service);
     assert.equal(await confirm(codeBundle(publisher)), "installed");
-    for (const [state, version, from] of [["running", "1.1.0", "1.0.0"], ["disabled", "1.2.0", "1.1.0"]] as const) {
+    for (const [state, version] of [["running", "1.1.0"], ["disabled", "1.2.0"]] as const) {
       h.projectRecords[0]!.state = state;
-      const bundle = codeBundle(publisher, (_files, manifest) => { manifest.upgrade_compatibility = { compatible_from_versions: [from] }; }, { version });
+      const bundle = codeBundle(publisher, undefined, { version });
       const count = h.installed.length;
       assert.equal(await confirm(bundle), "installed");
       assert.equal(h.installed.length, count + 1);
@@ -620,16 +617,16 @@ test("RAC-1682 S-84 a compatible upgrade is saved and sent to the install port f
   } finally { await h.done(); }
 });
 
-test("UUID-02 S-84 the review can replace the same UUID with a different author label and an earlier version label", async t => {
+test("UUID-02 S-84 the review can replace the same UUID with a different author label", async t => {
   const h = await harness(undefined, true);
   t.after(h.done);
   const confirm = confirmIn(h.service);
   assert.equal(await confirm(codeBundle(packageAuthor("First"))), "installed");
-  const changed = codeBundle(packageAuthor("Second"), undefined, { version: "0.9.0" });
+  const changed = codeBundle(packageAuthor("Second"));
   assert.equal(await confirm(changed), "installed");
   assert.equal(h.projectRecords.length, 1);
   assert.equal(h.projectRecords[0]!.install_id, PACKAGE_PLUGIN_ID);
-  assert.equal(h.projectRecords[0]!.version, "0.9.0");
+  assert.equal(h.projectRecords[0]!.publisher_id, "Second");
 });
 
 const mac = { skip: process.platform !== "darwin", timeout: 60_000 };
@@ -653,7 +650,7 @@ test("RAC-382 S-84 confirming in a real Host installs the package and starts it 
     const { db } = openHomePluginStore(home);
     try {
       const record = new SqlitePluginRuntimeRepository(db).list().find((item: PluginInstanceRecord) => item.plugin_id === PACKAGE_PLUGIN_ID);
-      assert.deepEqual([record?.install_id, record?.state, record?.version, record?.execution], [PACKAGE_PLUGIN_ID, "installed", "1.0.0", "sandbox"]);
+      assert.deepEqual([record?.install_id, record?.state, record?.execution], [PACKAGE_PLUGIN_ID, "installed", "sandbox"]);
     } finally { db.close(); }
     const rows = (await client.invoke(person, { capability_id: pluginInstallActions.installed.capability_id, version: pluginInstallActions.installed.version }, {}) as
       { plugins: Array<{ plugin_id: string; state: string }> }).plugins.filter(row => row.plugin_id === PACKAGE_PLUGIN_ID);
@@ -664,15 +661,15 @@ test("RAC-382 S-84 confirming in a real Host installs the package and starts it 
 
 /**
  * A code package with these methods (Skills), each body at `skills/<skill_id>/SKILL.md`, and these roles (role id → its name and body), each
- * with its own prompt at `prompts/<role_id>.md` (X-3); `compatibleFrom` declares its upgrade.
+ * with its own prompt at `prompts/<role_id>.md` (X-3).
  */
 const methodPackage = (publisher: ReturnType<typeof packageAuthor>, options: { version: string; methods: ReturnType<typeof packageMethod>[]; bodies?: Record<string, string>;
-  roles?: Record<string, { name: string; body: string }>; compatibleFrom?: string[]; broken?: boolean }) => codeBundle(publisher, (files, manifest) => {
+  roles?: Record<string, { name: string; body: string }>; broken?: boolean }) => codeBundle(publisher, (files, manifest) => {
   for (const entry of options.methods) files[entry.body!] = options.bodies?.[entry.body!] ?? "逐条核对可验证的事实。";
   const roles = Object.entries(options.roles ?? {});
   for (const [role_id, { body }] of roles) files[`prompts/${role_id}.md`] = body;
   if (options.broken) files[PLUGIN_PACKAGE_FILES.entry] = "throw new Error('signed-method startup failed');\n";
-  return { ...manifest, methods: options.methods, ...(options.compatibleFrom ? { upgrade_compatibility: { compatible_from_versions: options.compatibleFrom } } : {}),
+  return { ...manifest, methods: options.methods,
     ...(roles.length ? { agent: { roles: roles.map(([role_id, { name }]) => ({ role_id, version: 1, name, prompts: [role_id] })), prompts: roles.map(([prompt_id]) => ({ prompt_id, version: 1 })) } } : {}) };
 }, { version: options.version });
 
@@ -691,12 +688,13 @@ test("RAC-2640/2643 S-84 S-105 preview exposes each packaged body and compares t
     assert.equal(peek.skills![0]!.excerpt, prefix, "200 code points, without splitting surrogate pairs");
     assert.deepEqual(peek.agent_prompts?.map(item => [item.prompt_id, item.title, item.change, item.excerpt]),
       [["reviewer", "审阅角色", undefined, prefix], ["leaving", "将移除角色", undefined, "将移除的角色正文"]], "a role's prompt is listed by the role's name, its opening cut as a Skill's");
-    assert.equal(peek.publisher.publisher_id, publisher.label); assert.equal(peek.preview.version, "1.1.0");
+    assert.equal(peek.publisher.publisher_id, publisher.label); 
     assert.deepEqual(await h.plugins(), []);
     await assert.rejects(h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id, version: 3 }, { bundle: first }));
     await assert.rejects(h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id, version: 4 }, { bundle: first }));
     await h.install(first);
-    const next = methodPackage(publisher, { version: "1.2.0", compatibleFrom: ["1.1.0"], methods: [shared(2), packageMethod("new-method", "新增方法", "整理")],
+    const installedDigest = (await h.plugins())[0]!.manifest_digest;
+    const next = methodPackage(publisher, { version: "1.2.0", methods: [shared(2), packageMethod("new-method", "新增方法", "整理")],
       bodies: { "skills/shared/SKILL.md": prefix + "新尾部", "skills/new-method/SKILL.md": "<script>仅为文本</script>" },
       roles: { reviewer: { name: "审阅角色", body: prefix + "新尾部" }, joining: { name: "新增角色", body: "<b>仅为文本</b>" } } });
     const preview = await h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version }, { bundle: next }) as PluginInstallPreviewResult;
@@ -705,7 +703,7 @@ test("RAC-2640/2643 S-84 S-105 preview exposes each packaged body and compares t
       ["new-method", "新增方法", "added", "<script>仅为文本</script>"], ["removed-method", "将被移除", "removed", "逐条核对可验证的事实。"]]);
     assert.deepEqual(preview.agent_prompts?.map(item => [item.prompt_id, item.title, item.change, item.excerpt]), [["reviewer", "审阅角色", "body_changed", prefix],
       ["joining", "新增角色", "added", "<b>仅为文本</b>"], ["leaving", "将移除角色", "removed", "将移除的角色正文"]]);
-    assert.equal((await h.plugins())[0]!.version, "1.1.0", "preview keeps the installed version");
+    assert.equal((await h.plugins())[0]!.manifest_digest, installedDigest, "preview keeps the installed content");
     const offered = () => homeAgentDefinitions(h.home).methods().filter(item => item.owner_id === PACKAGE_PLUGIN_ID).map(item => [item.skill_id, item.version, item.source.kind === "plugin" && item.source.plugin_id]);
     assert.deepEqual(offered(), [["shared", 1, PACKAGE_PLUGIN_ID], ["removed-method", 1, PACKAGE_PLUGIN_ID]]);
     const roles = () => homeAgentDefinitions(h.home).offeredRoles().filter(role => role.owner_id === PACKAGE_PLUGIN_ID);
@@ -713,11 +711,11 @@ test("RAC-2640/2643 S-84 S-105 preview exposes each packaged body and compares t
       homeAgentDefinitions(h.home).roleMaterial(role.install_id, role.owner_id, role.role_id, undefined, "package").body]);
     assert.deepEqual(roleBodies(), [["reviewer", "审阅角色", PACKAGE_PLUGIN_ID, prefix + "旧尾部"], ["leaving", "将移除角色", PACKAGE_PLUGIN_ID, "将移除的角色正文"]], "the preview keeps the installed roles");
     await h.client.invoke(h.person, { capability_id: pluginInstallActions.confirm.capability_id, version: 1 }, { preview_id: preview.preview_id, consent: true });
-    assert.equal((await h.plugins())[0]!.version, "1.2.0");
+    assert.notEqual((await h.plugins())[0]!.manifest_digest, installedDigest, "the confirmed replacement is what is installed");
     assert.deepEqual(offered(), [["shared", 2, PACKAGE_PLUGIN_ID], ["new-method", 1, PACKAGE_PLUGIN_ID]]);
     const upgraded = [["reviewer", "审阅角色", PACKAGE_PLUGIN_ID, prefix + "新尾部"], ["joining", "新增角色", PACKAGE_PLUGIN_ID, "<b>仅为文本</b>"]];
     assert.deepEqual(roleBodies(), upgraded);
-    await assert.rejects(h.install(methodPackage(publisher, { version: "1.3.0", compatibleFrom: ["1.2.0"], broken: true, methods: [shared(3)], bodies: { "skills/shared/SKILL.md": "未成功的新正文" } })));
+    await assert.rejects(h.install(methodPackage(publisher, { version: "1.3.0", broken: true, methods: [shared(3)], bodies: { "skills/shared/SKILL.md": "未成功的新正文" } })));
     assert.deepEqual(offered(), [["shared", 2, PACKAGE_PLUGIN_ID], ["new-method", 1, PACKAGE_PLUGIN_ID]], "a failed upgrade leaves the installed version's bodies");
     assert.deepEqual(roleBodies(), upgraded, "a failed upgrade leaves the installed version's roles");
   } finally { await h.close(); }
@@ -748,16 +746,17 @@ test("D0246 D0247 S-84 complete signed bodies and changed tails are reviewed on 
     assert.equal(initial.agent_prompts![0]!.excerpt, prefix);
     assert.equal(await confirmIn(h.service)(first), "installed");
     h.projectRecords.push({ ...installRecord(readCodePackage(first.payload).manifest), package_digest: pluginPackageDigest(parsePluginPackage(first).payload) });
-    const next = methodPackage(publisher, { version: "1.2.0", compatibleFrom: ["1.1.0"], methods: [shared(2)], bodies: { "skills/shared/SKILL.md": prefix + "新尾部" },
+    const installedDigest = h.projectRecords[0]!.package_digest;
+    const next = methodPackage(publisher, { version: "1.2.0", methods: [shared(2)], bodies: { "skills/shared/SKILL.md": prefix + "新尾部" },
       roles: { reviewer: { name: "审阅角色", body: prefix + "新尾部" } } });
     const preview = await h.service.preview({ bundle: next }, who);
     assert.equal(preview.skills![0]!.excerpt, prefix);
     assert.equal(preview.skills![0]!.change, "body_changed", "the whole body is compared, not the excerpt");
     assert.deepEqual([preview.agent_prompts![0]!.excerpt, preview.agent_prompts![0]!.change], [prefix, "body_changed"], "a role's whole prompt is compared, not the excerpt");
     // SKC-04: a changed body keeps no version the running rounds froze.
-    const sameVersion = methodPackage(publisher, { version: "1.2.0", compatibleFrom: ["1.1.0"], methods: [shared(1)], bodies: { "skills/shared/SKILL.md": prefix + "新尾部" } });
+    const sameVersion = methodPackage(publisher, { version: "1.2.0", methods: [shared(1)], bodies: { "skills/shared/SKILL.md": prefix + "新尾部" } });
     await assert.rejects(h.service.preview({ bundle: sameVersion }, who), refused("plugin.declaration_invalid"));
-    assert.equal(h.projectRecords[0]!.version, "1.1.0", "preview does not install");
+    assert.equal(h.projectRecords[0]!.package_digest, installedDigest, "preview does not install");
     const actions = new ActionService(); actions.registerProvider(pluginInstallProvider(h.service));
     const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: who.project_id, permissions: PLUGIN_INSTALL_PERMISSIONS, user_action: { source: "management", conversation_ref: "cli:review", message_ref: "review" } };
     for (const version of [3, 4]) await assert.rejects(actions.invoke(person, { capability_id: pluginInstallActions.preview.capability_id, version }, { bundle: next }));

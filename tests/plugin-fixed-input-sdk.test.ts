@@ -25,7 +25,7 @@ const type = { artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: 1 };
 
 function portPlugin(pluginId: string, outputs: boolean, library = true): PluginManifest {
   return {
-    plugin_uuid: pluginId, version: "1.0.0", name: pluginId, kind: "app",
+    plugin_uuid: pluginId, name: pluginId, kind: "app",
     publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: outputs ? "artifact:write" : "artifact:read", reason: "Exchange exact inputs" }],
@@ -79,7 +79,7 @@ async function startPlugins(project: ReturnType<typeof openProject>) {
 function pinSnapshot(project: ReturnType<typeof openProject>, artifactId: string, version: number, text: string) {
   const artifact = project.artifacts.commands.registerVersion({ ...pinnedArtifact(artifactId, { kind: "file", id: artifactId }, String(version)),
     project_id: DEMO_PROJECT_ID, actor_id: ACTOR, artifact_id: artifactId, version, ...type,
-    producer: { plugin_id: "4d58cf59-d69d-4fb8-8bfe-246a66520f93", plugin_version: "1.0.0", binding_signature: "official-files-binding" },
+    producer: { plugin_id: "4d58cf59-d69d-4fb8-8bfe-246a66520f93", binding_signature: "official-files-binding" },
     content: { kind: "inline", payload: snapshot(text) } }).artifact;
   return { artifact_id: artifact.artifact_id, version: artifact.version };
 }
@@ -206,7 +206,7 @@ for (const selected of [
       const reference = { artifact_id: "saved-change", version: 1 };
       project.artifacts.commands.registerVersion({ ...pinnedArtifact("Saved change"), project_id: DEMO_PROJECT_ID, actor_id: ACTOR,
         ...reference, artifact_type_id: selected.artifactType, schema_version: 1,
-        producer: { plugin_id: "62058baf-5b47-4503-b447-b6c20ce9cb6a", plugin_version: "1.0.0", binding_signature: "saved-change-binding" },
+        producer: { plugin_id: "62058baf-5b47-4503-b447-b6c20ce9cb6a", binding_signature: "saved-change-binding" },
         content: { kind: "inline", payload: selected.payload } });
       project.platform.wiring.selectInputGroup(DIFF_PLUGIN_ID, selected.group);
       bind(project, DIFF_PLUGIN_ID, selected.port, reference);

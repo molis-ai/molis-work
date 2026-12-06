@@ -152,14 +152,14 @@ export function homeProbe(name = "homeprobe", version = "1.0.0", scope: "home" |
   const seen: Array<Pick<ActionExecutionContext, "project_id" | "page_context" | "audience" | "principal">> = [];
   const behavior = { ask: async (context: PluginStartContext) => (await context.services!.model!.complete(instructed(instruction, "  原始材料\n"))).text,
     stop: async (_context: PluginStartContext) => {} };
-  const definition: PluginDefinition = { manifest: { plugin_uuid: id, version, name, kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, summary: "Revision " + version, kind: "app",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: permissions.map(permission => ({ permission, reason: "Home 探针的声明授权" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     actions: [state, save, project, ask, serial], action_scenes: scenes,
     routes: [{ route_id: "state", method: "GET", path: "/state", permission: read }, { route_id: "save", method: "POST", path: "/save", permission: write },
       { route_id: "project", method: "GET", path: "/project", permission: read }, { route_id: "ask", method: "POST", path: "/ask", permission: "model:invoke" }],
-    upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } }, instructions: [instruction],
+}, instructions: [instruction],
     async start(context) {
       contexts.push(context);
       const stateRoute = bindPluginActionRoute(context, state, () => ({}), "state");

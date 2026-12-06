@@ -11,7 +11,7 @@ const code = (expected: string) => (error: unknown) => error instanceof ActionEr
 
 function manifest(extra: Partial<PluginManifest> = {}): PluginManifest {
   return {
-    plugin_uuid: "926d014c-f0b6-4b0a-94dd-69424f8ff463", version: "1.0.0", name: "Owner fixture", kind: "app",
+    plugin_uuid: "926d014c-f0b6-4b0a-94dd-69424f8ff463", name: "Owner fixture", kind: "app",
     publisher: { publisher_id: "someone" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     ...extra,

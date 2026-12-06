@@ -142,7 +142,6 @@ export function createSharedScenePlugin(options: { pluginId?: string; name?: str
 
   const manifest: PluginManifest = {
     plugin_uuid: pluginId,
-    version: "1.0.0",
     name,
     summary: "与内置 Coding 共享同一 coding 记忆场景的独立测试插件。",
     kind: "app",

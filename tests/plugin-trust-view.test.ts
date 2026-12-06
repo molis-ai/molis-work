@@ -20,7 +20,7 @@ import { renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbe
 
 const AT = "2026-10-25T00:00:00.000Z";
 const record = (patch: Partial<PluginInstanceRecord>): PluginInstanceRecord => ({
-  install_id: "install-1", installation_generation: "g1", plugin_id: PACKAGE_PLUGIN_ID, version: "1.0.0", publisher_id: "example", manifest_digest: "digest", deployment: "local", selected_entrypoint: "./plugin.mjs", grants: [], execution: "sandbox", state: "running",
+  install_id: "install-1", installation_generation: "g1", plugin_id: PACKAGE_PLUGIN_ID, publisher_id: "example", manifest_digest: "digest", deployment: "local", selected_entrypoint: "./plugin.mjs", grants: [], execution: "sandbox", state: "running",
   recovery_count: 0, last_error_code: null, installed_at: AT, updated_at: AT, uninstalled_at: null, retain_private_data: false, ...patch });
 
 test("UUID-10 a replacement sheet shows the named author change, inherited access and uninstall option", () => {

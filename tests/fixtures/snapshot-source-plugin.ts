@@ -15,7 +15,7 @@ export function snapshotSourcePlugin(options: { readonly plugin_id?: string; rea
   const selection = { artifact_type_id: FILE_TEXT_SELECTION_TYPE, schema_version: FILE_TEXT_SELECTION_SCHEMA_VERSION };
   const collection = { artifact_type_id: FILES_COLLECTION_TYPE, schema_version: FILES_COLLECTION_SCHEMA_VERSION };
   return {
-    manifest: { plugin_uuid: options.plugin_id ?? SNAPSHOT_SOURCE.plugin_id, version: "1.0.0", name: "快照来源", kind: "app",
+    manifest: { plugin_uuid: options.plugin_id ?? SNAPSHOT_SOURCE.plugin_id, name: "快照来源", kind: "app",
       publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
       permissions: [{ permission: "artifact:write", reason: "发布固定的快照与选区" }], capabilities: { provides: [] },
       artifacts: { produces: [], consumes: [] }, process_items: { produces: [collection, snapshot, selection], consumes: [] }, ui: { contributions: [] },

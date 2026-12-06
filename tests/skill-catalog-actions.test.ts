@@ -45,7 +45,7 @@ const refNo = (n: number): SkillSelection => ({ ...ref, skill_id: `skill-${n}` }
 const entry: SkillCatalogEntry = {
   ref, name: "会议纪要", description: "用户要整理会议时使用。", applies_to: "both", user_invocable: true, tools: ["find-capabilities"],
   resources: [{ path: "skills/meeting-notes/references/template.md", role: "reference", bytes: 30 }], connector_categories: ["calendar"],
-  runs_scripts: false, excerpt: "# 会议纪要", pack: { plugin_id: ref.source.plugin_id, title: "会议技能", version: "1.0.0", publisher_label: "示例", scope: "project" },
+  runs_scripts: false, excerpt: "# 会议纪要", pack: { plugin_id: ref.source.plugin_id, title: "会议技能", publisher_label: "示例", scope: "project" },
   state: "auto", settings_revision: 3, enabled: { at: "2026-11-07T00:00:00.000Z", by: "user:someone", scope: "project" }, availability: { available: true },
 };
 const setInput = { scope: "project", install_id: "inst-1", skill_id: "meeting-notes", state: "manual", expected_revision: 3 };

@@ -83,7 +83,7 @@ const changesChange: ActionDefinition = { ...shelfChange, capability_id: "taskch
 
 /** A plugin with a Manifest and no read groups, offering these actions as declared; each answers `{}`. */
 function plainPlugin(plugin_id: string, name: string, actions: readonly ActionDefinition[]): PluginDefinition {
-  return { manifest: { plugin_uuid: plugin_id, version: "1.0.0", name, kind: "app",
+  return { manifest: { plugin_uuid: plugin_id, name, kind: "app",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [...actions] },
     async start() { return { kind: "app", actions: actions.map(action => ({ ...action, handle: () => ({}) })) }; } };

@@ -42,7 +42,6 @@ function view(pluginId: string): UiContribution {
 function baseManifest(pluginId: string): PluginManifest {
   return {
     plugin_uuid: pluginId,
-    version: "1.0.0",
     name: pluginId,
     kind: "app",
     publisher: { publisher_id: "molis" },
@@ -64,7 +63,6 @@ function artifactRecord(reference: ArtifactReference): ArtifactVersionRecord {
     artifact_type_id: PROJECT_TYPE,
     schema_version: 1,
     producer_plugin_id: PROJECTS,
-    producer_plugin_version: "1.0.0",
     producer_binding_signature: "sig",
     owner_actor_id: "actor",
     content_kind: "inline",

@@ -132,7 +132,7 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     // A plugin nobody told the Host about joins by declaring the protocol, through the real Plugin Runtime.
     const entries = defineSearchEntriesAction("newcomer.search.entries", 1, [{ kind: "newcomer-note", title: "新插件笔记", surface: "newcomer" }], "新插件笔记", ["newcomer:read"]);
     const reader = defineSubjectContextAction("newcomer.subject.read", 1, "newcomer-note", "新插件笔记", ["newcomer:read"]);
-    const plugin = definePlugin({ manifest: { plugin_uuid: "edf5cad6-1693-4d6a-94d9-f99d769ed01c", version: "1.0.0", name: "新插件",
+    const plugin = definePlugin({ manifest: { plugin_uuid: "edf5cad6-1693-4d6a-94d9-f99d769ed01c", name: "新插件",
       kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [{ permission: "newcomer:read", reason: "读取笔记" }], actions: [entries, reader], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
       async start() { return { kind: "app", actions: [

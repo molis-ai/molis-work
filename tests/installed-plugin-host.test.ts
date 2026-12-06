@@ -85,25 +85,24 @@ const overviewFixture = (prefix = 'installedfixture') => ({
 const OWNER_FILES = ['owner-files:read', 'owner-files:write'] as const;
 
 function keptFixture(home: string, publisher: ReturnType<typeof packageAuthor>, pluginId: string, version: number,
-  options: { lookup?: boolean; upgradesFrom?: readonly number[]; code?: string; prefix?: string; overview?: boolean; ownerFiles?: boolean } = {}): InstalledRelease {
+  options: { lookup?: boolean; code?: string; prefix?: string; overview?: boolean; ownerFiles?: boolean } = {}): InstalledRelease {
   const overview = options.overview ? overviewFixture(options.prefix) : undefined;
   const actions = { ...fixtureActions(options.lookup === true, options.prefix), ...overview?.action };
   const bundle = codeBundle(publisher, (files, manifest) => {
     files[PLUGIN_PACKAGE_FILES.entry] = options.code ?? servicesCode(Object.fromEntries(Object.entries(actions).map(([id, action]) => [id, action.body])));
-    const upgradesFrom = options.upgradesFrom ?? Array.from({ length: version - 1 }, (_, index) => index + 1);
-    return { ...manifest,
+    // A plugin is its UUID and its content: revision N is the same plugin with other content.
+    return { ...manifest, summary: 'Revision ' + version,
       permissions: [{ permission: 'storage:private', reason: 'Keep the value' }, { permission: 'capabilities:call', reason: 'Schedule its own save' },
         ...(overview ? OVERVIEW_PERMISSIONS.map(permission => ({ permission, reason: 'Its overview rows' })) : []),
         ...(options.ownerFiles ? OWNER_FILES.map(permission => ({ permission, reason: 'Its own files' })) : [])],
       ...(overview ? { databases: overview.databases, overview_projection: overview.overview_projection } : {}),
       ...(options.ownerFiles ? { owner_files: { entries: [{ name: 'notes', kind: 'directory' }], read_permission: OWNER_FILES[0], write_permission: OWNER_FILES[1] } } : {}),
       capabilities: { provides: [] },
-      ...(upgradesFrom.length > 0 ? { upgrade_compatibility: { compatible_from_versions: upgradesFrom.map(from => from + '.0.0'), migratable_from_versions: [] } } : {}),
       actions: Object.entries(actions).map(([capability_id, action]) => ({ capability_id, version: 1, operation: action.operation, action: {
         title: capability_id, description: 'Fixture', scope: 'project', audiences: ['user', 'agent', 'workflow', 'mcp', 'plugin'], permissions: [], subject_kinds: [],
         kind: action.operation === 'query' ? 'query' : 'operation', effect: action.operation === 'query' ? 'read' : 'local_write',
         input_schema: action.input, output_schema: { type: 'string' } } })) } as PluginManifest;
-  }, { pluginId, version: version + '.0.0', name: 'Installed fixture' });
+  }, { pluginId, name: 'Installed fixture' });
   const store = new PluginPackageStore(home);
   return store.save(bundle, readKeptPackage(bundle.payload));
 }
@@ -120,7 +119,7 @@ async function publishedFixture(home: string, name: string, lookup = false, neve
   const pluginId = fixedPluginId ?? randomUUID();
   const publisher = packageAuthor(), release = keptFixture(home, publisher, pluginId, 1, { lookup, prefix, overview, ownerFiles });
   // Each candidate is a separate package under this UUID. Its code and data compatibility are part of the saved bytes.
-  const next = (version: number, options: { upgradesFrom?: readonly number[]; code?: string } = {}) => keptFixture(home, publisher, pluginId, version, { lookup, prefix, overview, ...options });
+  const next = (version: number, options: { code?: string } = {}) => keptFixture(home, publisher, pluginId, version, { lookup, prefix, overview, ...options });
   // The installation is kept in the Home's one install table; with no catalog for this project, every row there is installed here.
   const install = withInstalls(home, (rows, db) => {
     const runtime = new PluginRuntime(rows, undefined, { owners: ISOLATED_OWNERS });
@@ -188,7 +187,6 @@ test('Host discovery and invocation keep the installed identity across an upgrad
     // A newer package of the same plugin answers under the same action: the installation is the same one, its package the new one.
     assert.equal(await client.invoke(caller, action('lookup'), null), 'looked up');
     assert.equal(installed.records()[0]!.install_id, fixture.install.install_id);
-    assert.equal(installed.records()[0]!.version, '2.0.0');
     assert.notEqual(installed.records()[0]!.manifest_digest, fixture.install.manifest_digest);
     await installed.lifecycle('disable', next);
     assert.equal((await client.discover(caller)).some(view => view.capability_id.startsWith('installedfixture.')), false);
@@ -372,50 +370,50 @@ test('a disabled installation switches versions and stays disabled, before and a
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await cataloguedFixture(home, 'project'), rig = await hostWithProject(home, fixture);
   // The Home's install row moves with the version; the person's 「停用」 is the partition's (batch 109-3).
-  const stateOnDisk = async () => ({ ...withInstalls(home, rows => { const record = rows.get(fixture.install.install_id); return record && { state: record.state, version: record.version }; }),
+  const stateOnDisk = async () => ({ ...withInstalls(home, rows => { const record = rows.get(fixture.install.install_id); return record && { state: record.state, package_digest: record.package_digest }; }),
     // Read with the Host closed: the catalog is opened on its own.
     off: (await withMolisWorkProjectCatalog({ homeDirectory: home }, catalog => catalog.disabledPartitionPlugins(fixture.projectId))).includes(fixture.release.pluginId) });
-  const rows = (installed: Awaited<ReturnType<typeof rig.control>>) => installed.installations().map(({ state, version }) => ({ state, version }));
+  const rows = (installed: Awaited<ReturnType<typeof rig.control>>) => installed.installations().map(({ state }) => ({ state }));
   const action = fixtureAction;
   try {
     const installed = await rig.control();
     await rig.switchOff();
     const v2 = fixture.next(2);
     await installed.lifecycle('upgrade', v2, { consent: true });
-    assert.deepEqual(rows(installed), [{ state: 'disabled', version: 2 }], 'the version moved and the plugin is still off');
+    assert.deepEqual(rows(installed), [{ state: 'disabled' }], 'the package moved and the plugin is still off');
     assert.equal(await rig.generated(), 0, 'nothing of it is offered while it is off');
     // A code package declares no route of its own: its actions are the only way in, and while it is off they run nothing.
     const off = await rig.host.actionClient(fixture.ref).invoke({ ...caller, project_id: fixture.projectId }, action(fixture.release, 'read'), null).then(() => undefined, (error: unknown) => error);
     assert.equal((off as { code?: string } | undefined)?.code, 'actions.missing', 'and it runs nothing');
     await rig.host.close();
-    assert.deepEqual(await stateOnDisk(), { state: 'installed', version: '2.0.0', off: true }, 'the record on disk moved and the plugin is still off here');
+    assert.deepEqual(await stateOnDisk(), { state: 'installed', package_digest: v2.digest, off: true }, 'the record on disk moved and the plugin is still off here');
 
     rig.reopen();
     const restored = await rig.control();
-    assert.deepEqual(rows(restored), [{ state: 'disabled', version: 2 }]);
+    assert.deepEqual(rows(restored), [{ state: 'disabled' }]);
     assert.equal(await rig.generated(), 0, 'a restart does not bring it back');
     const v3 = fixture.next(3);
     await restored.lifecycle('upgrade', v3, { consent: true });
-    assert.deepEqual(rows(restored), [{ state: 'disabled', version: 3 }], 'after a restart the Supervisor knows nothing of it, and the switch still works');
+    assert.deepEqual(rows(restored), [{ state: 'disabled' }], 'after a restart the Supervisor knows nothing of it, and the switch still works');
     assert.equal(await rig.generated(), 0);
     await rig.host.close();
-    assert.deepEqual(await stateOnDisk(), { state: 'installed', version: '3.0.0', off: true });
+    assert.deepEqual(await stateOnDisk(), { state: 'installed', package_digest: v3.digest, off: true });
 
     rig.reopen();
     const again = await rig.control();
-    assert.deepEqual(rows(again), [{ state: 'disabled', version: 3 }]);
+    assert.deepEqual(rows(again), [{ state: 'disabled' }]);
     await rig.switchOn();
-    assert.deepEqual(rows(again), [{ state: 'running', version: 3 }], 'enable starts the version the installation is on, whatever release the caller names');
+    assert.deepEqual(rows(again), [{ state: 'running' }], 'enable starts the version the installation is on, whatever release the caller names');
     assert.equal(await rig.generated(), 3);
     assert.equal(await rig.host.actionClient(fixture.ref).invoke(rig.caller, action(v3, 'read'), null), 'empty');
     await again.lifecycle('upgrade', fixture.next(4), { consent: true });
-    assert.deepEqual(rows(again), [{ state: 'running', version: 4 }], 'an enabled installation switches as before');
+    assert.deepEqual(rows(again), [{ state: 'running' }], 'an enabled installation switches as before');
     // UUID-12. The consent to the previous switch does not authorize reusing the earlier package.
     await assert.rejects(again.lifecycle('upgrade', v2), { code: 'plugin.upgrade_required' });
-    assert.deepEqual(rows(again), [{ state: 'running', version: 4 }]);
+    assert.deepEqual(rows(again), [{ state: 'running' }]);
     await again.lifecycle('upgrade', v2, { consent: true });
     assert.equal(again.records()[0]!.package_digest, v2.digest);
-    assert.deepEqual(rows(again), [{ state: 'running', version: 2 }]);
+    assert.deepEqual(rows(again), [{ state: 'running' }]);
   } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
@@ -549,7 +547,7 @@ test('a quarantined installation is refused a version switch with a reason, befo
     assert.deepEqual(calls, { upgrade: 0, rollback: 0 }, 'the refused version switch never reaches the Supervisor');
     await installed.lifecycle('uninstall', fixture.release, { keepData: true });
     await installed.lifecycle('install', next, { consent: true });
-    assert.deepEqual(installed.installations().map(({ state, version }) => ({ state, version })), [{ state: 'running', version: 2 }], 'uninstalling and installing again is the way out');
+    assert.deepEqual(installed.installations().map(({ state }) => ({ state })), [{ state: 'running' }], 'uninstalling and installing again is the way out');
   } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
@@ -616,58 +614,14 @@ test('an install that cannot start leaves nothing behind: no crashed record, and
     await assert.rejects(installed.lifecycle('enable', fixture.release), /还没有安装/);
 
     await installed.lifecycle('install', fixture.release, { consent: true });
-    assert.deepEqual(installed.installations().map(({ state, version }) => ({ state, version })), [{ state: 'running', version: 1 }]);
+    assert.deepEqual(installed.installations().map(({ state }) => ({ state })), [{ state: 'running' }]);
   } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-test('a reinstall that cannot read the data an uninstall kept is refused until the person agrees to drop it, and a failed one gives the data back', mac, async () => {
-  const home = await mkdtemp(join(tmpdir(), 'installed-discard-kept-'));
-  await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
-  const fixture = await publishedFixture(home, 'project'), rig = await hostWithProject(home, fixture);
-  const action = fixtureAction;
-  const kept = () => rig.host.withProject(fixture.ref, runtime => new SqlitePluginPrivateStorage(runtime.store.db).snapshotInstallationData(fixture.install.install_id).length);
-  try {
-    const installed = await rig.control(), client = rig.host.actionClient(fixture.ref);
-    await client.invoke(caller, action(fixture.release, 'save'), { value: 'old data' });
-    await installed.lifecycle('uninstall', fixture.release, { keepData: true });
-    const v3 = fixture.next(3, { upgradesFrom: [] });   // v3 does not say it reads the data of any earlier version
-    assert.ok(await kept() > 0);
-    await assert.rejects(installed.lifecycle('install', v3, { consent: true }), (error: { code?: string; message: string }) => error.code === 'plugin.kept_data_incompatible' && /放弃/.test(error.message));
-    await assert.rejects(installed.lifecycle('install', v3, { consent: true, discardKeptData: false }), (error: { code?: string }) => error.code === 'plugin.kept_data_incompatible');
-    assert.deepEqual(installed.records(), [], 'a refused install changes nothing');
-    assert.ok(await kept() > 0, 'and the data is still there');
-
-    // S-64 rule ①: this installation never declared owner files, so it does not own the folder named for its UUID and dropping its data never
-    // touches it. A link planted there (as B47-K4 below plants for an owner) and what it points at stay as they were; the install goes on and
-    // fails on its own code, not on that folder.
-    const fileRoot = join(partitionRoot(home, fixture.ref.project_id), 'plugin-files');
-    await mkdir(fileRoot, { recursive: true });
-    const root = join(fileRoot, fixture.release.pluginId), outside = await mkdtemp(join(home, 'unrelated-'));
-    await writeFile(join(outside, 'note.txt'), 'not the plugin\'s');
-    await symlink(outside, root);
-    const untouched = async () => {
-      assert.equal(await readlink(root), outside, 'the link is still there');
-      assert.equal(await readFile(join(outside, 'note.txt'), 'utf8'), 'not the plugin\'s', 'and so is what it points at');
-    };
-
-    const broken = fixture.next(4, { upgradesFrom: [], code: "throw new Error('broken bundle');" });
-    await assert.rejects(installed.lifecycle('install', broken, { consent: true, discardKeptData: true }), { code: 'actions.execution_failed', message: /安装没有完成/ });
-    await untouched();
-    assert.deepEqual(installed.records(), []);
-    assert.ok(await kept() > 0, 'an install that fails after the person agreed does not cost them the data');
-
-    await installed.lifecycle('install', v3, { consent: true, discardKeptData: true });
-    assert.deepEqual(installed.installations().map(({ state, version }) => ({ state, version })), [{ state: 'running', version: 3 }]);
-    assert.equal(await client.invoke(caller, action(v3, 'read'), null), 'empty', 'the new version starts fresh');
-    await untouched();
-  } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
-});
-
-test('an install that fails over kept data puts the uninstalled record back exactly as it was, so the next install is still asked', mac, async () => {
+test('an install that fails over kept data puts the uninstalled record back exactly as it was, and the data stays for the next install', mac, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-failed-over-kept-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
-  // The first version declares owner files, so the installation owns the folder named for its UUID and a discard cleans it (S-64).
-  const fixture = await publishedFixture(home, 'project', false, false, undefined, undefined, undefined, false, true), rig = await hostWithProject(home, fixture);
+  const fixture = await publishedFixture(home, 'project'), rig = await hostWithProject(home, fixture);
   const action = fixtureAction;
   const broken = "throw new Error('broken bundle');";
   const rows = () => rig.host.withProject(fixture.ref, runtime => new SqlitePluginPrivateStorage(runtime.store.db).snapshotInstallationData(fixture.install.install_id));
@@ -679,25 +633,8 @@ test('an install that fails over kept data puts the uninstalled record back exac
     const before = row(installed), data = await rows();
     assert.ok(before.state === 'uninstalled' && before.retain_private_data && data.length > 0);
 
-    // The person agreed to drop the old data and the install then failed: the record is the one the question was asked about.
-    const v3 = fixture.next(3, { upgradesFrom: [], code: broken });   // reads no earlier version's data, and cannot start
-    // B47-K4: a synchronous files-owner refusal also leaves the original row, generation and private values intact.
-    const fileRoot = join(partitionRoot(home, fixture.ref.project_id), 'plugin-files');
-    await mkdir(fileRoot, {recursive: true});
-    const root = join(fileRoot, before.plugin_id), outside = await mkdtemp(join(home, 'unrelated-'));
-    await symlink(outside, root);
-    await assert.rejects(installed.lifecycle('install', v3, { consent: true, discardKeptData: true }), {code: 'actions.forbidden'});
-    assert.deepEqual(row(installed), before);
-    assert.deepEqual(await rows(), data);
-    await rm(root);
-    await assert.rejects(installed.lifecycle('install', v3, { consent: true, discardKeptData: true }), /安装没有完成/);
-    assert.deepEqual(row(installed), before, 'same version, digest, installation generation and kept-data flag');
-    assert.deepEqual(await rows(), data, 'and the same data');
-    assert.deepEqual(installed.records(), []);
-    await assert.rejects(installed.lifecycle('install', v3, { consent: true }), (error: { code?: string }) => error.code === 'plugin.kept_data_incompatible', 'a plain retry is asked again, not let through');
-
-    // The same for an install that is allowed over the data: it fails, and the record and the data stay what the uninstall left.
-    const v2 = fixture.next(2);   // v2 names v1 as a version it upgrades, so it declares it can read v1's data
+    // An install over the kept data fails: the record and the data stay what the uninstall left.
+    const v2 = fixture.next(2);
     const start = installed.platform.start;
     installed.platform.start = async () => {
       await rig.host.withProject(fixture.ref, runtime => runtime.store.db.prepare('INSERT INTO plugin_private_values (install_id, item_key, item_value) VALUES (?, ?, ?)').run(fixture.install.install_id, 'stray', 'written by the attempt'));
@@ -711,8 +648,8 @@ test('an install that fails over kept data puts the uninstalled record back exac
     assert.deepEqual(row(installed), before);
 
     await installed.lifecycle('install', v2, { consent: true });
-    assert.deepEqual(installed.installations().map(({ state, version }) => ({ state, version })), [{ state: 'running', version: 2 }]);
-    assert.equal(await client.invoke(caller, action(v2, 'read'), null), 'old data', 'the data the person kept is still there for the version that can read it');
+    assert.deepEqual(installed.installations().map(({ state }) => ({ state })), [{ state: 'running' }]);
+    assert.equal(await client.invoke(caller, action(v2, 'read'), null), 'old data', 'the data the person kept is still there for the UUID');
   } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
@@ -751,34 +688,6 @@ test("S-91 S-partition-isolation an uninstall that keeps nothing removes the UUI
   } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); await rm(outside, { recursive: true, force: true }); }
 });
 
-// A reinstall that discards the data an uninstall kept discards the library in each partition too: the new installation never reads the old rows.
-// One that fails puts the library back as it was, with the rest of the kept data.
-test('S-91 a reinstall that discards the kept data drops the library in each partition, and a failed one puts it back', mac, async () => {
-  const home = await mkdtemp(join(tmpdir(), 'installed-discard-partition-'));
-  await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
-  const fixture = await cataloguedFixture(home, 'project', true), rig = await hostWithProject(home, fixture);
-  const library = join(partitionRoot(realpathSync(home), fixture.projectId), 'libraries', `${fixture.release.pluginId}.db`);
-  const tasks = async () => {
-    if (!await readFile(library).then(() => true, () => false)) return [];
-    const db = new DatabaseSync(library, { readOnly: true });
-    try { return db.prepare(`SELECT row_id FROM ${OVERVIEW_TABLE} ORDER BY row_id`).all().map(row => row.row_id); } finally { db.close(); }
-  };
-  try {
-    const installed = await rig.control();
-    assert.equal(await rig.host.actionClient(fixture.ref).invoke(rig.caller, fixtureAction(fixture.release, 'task'), { value: 'kept' }), 'kept');
-    await installed.lifecycle('uninstall', fixture.release, { keepData: true });
-    assert.deepEqual(await tasks(), ['kept'], 'the uninstall kept the library');
-
-    const broken = fixture.next(4, { upgradesFrom: [], code: "throw new Error('broken bundle');" });
-    await assert.rejects(installed.lifecycle('install', broken, { consent: true, discardKeptData: true }), /安装没有完成/);
-    assert.deepEqual(await tasks(), ['kept'], 'a reinstall that fails puts the library back');
-
-    await installed.lifecycle('install', fixture.next(3, { upgradesFrom: [] }), { consent: true, discardKeptData: true });
-    assert.deepEqual(await tasks(), [], 'the new installation starts without the discarded rows');
-    assert.deepEqual((await readdir(join(library, '..'))).filter(name => name.startsWith('.discard-')), [], 'and nothing is left held aside');
-  } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
-});
-
 test('when taking back a failed install fails too, the person is told about both', mac, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-failed-cleanup-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
@@ -793,7 +702,7 @@ test('when taking back a failed install fails too, the person is told about both
     runtime.abandonInstall = abandon; installed.platform.start = start;
     await installed.lifecycle('uninstall', fixture.release, { keepData: true });
     await installed.lifecycle('install', fixture.release, { consent: true });
-    assert.deepEqual(installed.installations().map(({ state, version }) => ({ state, version })), [{ state: 'running', version: 1 }]);
+    assert.deepEqual(installed.installations().map(({ state }) => ({ state })), [{ state: 'running' }]);
   } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
@@ -827,7 +736,7 @@ test('an install that fails after another install replaced it leaves that instal
     gate.resolve();
     await assert.rejects(failing, (error: Error) => error.message === 'start failed' && !(error instanceof AggregateError), 'the first install fails with its own reason: it had nothing of its own left to undo');
     assert.deepEqual(installed.platform.runtime.get(installId), replacing, 'the row is still the second install\'s');
-    assert.deepEqual(installed.installations().map(({ state, version }) => ({ state, version })), [{ state: 'running', version: 1 }]);
+    assert.deepEqual(installed.installations().map(({ state }) => ({ state })), [{ state: 'running' }]);
     assert.equal(await client.invoke(caller, action('read'), null), 'newer data', 'the first install did not put the old data back over it');
     assert.equal(installed.platform.supervisor.state(pluginId)?.status, 'running', 'nor revoke it');
     assert.equal(await client.invoke(caller, action('save'), { value: 'still writable' }), 'still writable');
@@ -863,7 +772,7 @@ test('a first-ever install that fails after the person uninstalled it and instal
     gate.resolve();
     await assert.rejects(failing, (error: Error) => error.message === 'start failed' && !(error instanceof AggregateError), 'the first install fails with its own reason: it had nothing of its own left to undo');
     assert.deepEqual(installed.platform.runtime.get(installId), replacing, 'the row is still the second install\'s');
-    assert.deepEqual(installed.installations().map(({ state, version }) => ({ state, version })), [{ state: 'running', version: 1 }]);
+    assert.deepEqual(installed.installations().map(({ state }) => ({ state })), [{ state: 'running' }]);
     assert.equal(await client.invoke(caller, action('read'), null), 'newer data', 'the first install did not delete the data');
     assert.equal(installed.platform.supervisor.state(pluginId)?.status, 'running', 'nor revoke it');
     assert.equal(await client.invoke(caller, action('save'), { value: 'still writable' }), 'still writable');
@@ -919,7 +828,7 @@ test('RAC-609-UNINSTALL-01 after an uninstall the directory loses the real insta
 
     const v2 = fixture.next(2);
     await installed.lifecycle('install', v2, { consent: true });
-    assert.deepEqual(installed.installations().map(({ state, version }) => ({ state, version })), [{ state: 'running', version: 2 }]);
+    assert.deepEqual(installed.installations().map(({ state }) => ({ state })), [{ state: 'running' }]);
     assert.equal(listed(), true, 'the new installation returns to the directory');
     assert.equal(await client.invoke(caller, action(v2, 'read'), null), 'kept across versions', 'the data the uninstall kept is there for the new version');
     assert.equal(installed.platform.runtime.get(fixture.install.install_id).installation_generation !== fixture.install.installation_generation, true, 'it is a new installation');
@@ -929,7 +838,7 @@ test('RAC-609-UNINSTALL-01 after an uninstall the directory loses the real insta
     assert.equal(listed(), false, 'dropping private data also leaves no entry on the next directory read');
     const v3 = fixture.next(3);
     await installed.lifecycle('install', v3, { consent: true });
-    assert.deepEqual(installed.installations().map(({ state, version }) => ({ state, version })), [{ state: 'running', version: 3 }]);
+    assert.deepEqual(installed.installations().map(({ state }) => ({ state })), [{ state: 'running' }]);
     assert.equal(listed(), true, 'installing after data deletion returns the fresh installation to the directory');
     assert.equal(await client.invoke(caller, action(v3, 'read'), null), 'empty', 'deleted data stays deleted');
   } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
@@ -1021,13 +930,13 @@ for (const choice of ['catalog-failure', 'disable', 'disable-enable'] as const)
       release.resolve(); await rejected; await enabling;
       const record = installed.records().find(record => record.plugin_id === pluginId)!;
       if (choice === 'catalog-failure') {
-        assert.equal(record.version, '1.0.0'); assert.equal(record.state, 'running');
+        assert.equal(record.package_digest, fixture.release.digest); assert.equal(record.state, 'running');
       } else {
-        assert.equal(record.version, '2.0.0'); assert.equal(record.state, choice === 'disable' ? 'disabled' : 'running');
+        assert.equal(record.package_digest, v2.digest); assert.equal(record.state, choice === 'disable' ? 'disabled' : 'running');
       }
       if (choice === 'catalog-failure') {
         await installed.lifecycle('upgrade', v2, { consent: true });
-        assert.equal(installed.records()[0]!.version, '2.0.0');
+        assert.equal(installed.records()[0]!.package_digest, v2.digest);
       }
     } finally { release.resolve(); await releaseBoard(store, DEMO_PROJECT_ID); store.close(); await closeHomeExtensionHost(home); await rm(home, { recursive: true, force: true }); }
   });
@@ -1123,7 +1032,7 @@ test('UUID-12 T2-FIX-05 BL623-02 rollback and an explicit upgrade to identical p
         && error.code === (action === 'upgrade' ? 'plugin.upgrade_required' : 'plugin.state_invalid'));
       assert.deepEqual(records(), before);
       assert.deepEqual(await readFile(join(release.directory, 'bundle.json')), bytes);
-      assert.equal(installed.releaseFor(PACKAGE_PLUGIN_ID)?.packaged?.manifest.version, '1.0.0');
+      assert.equal(installed.releaseFor(PACKAGE_PLUGIN_ID)?.digest, release.digest);
     }
   } finally { await h.close(); }
 });

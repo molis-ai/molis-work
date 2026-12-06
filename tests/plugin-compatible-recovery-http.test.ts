@@ -69,8 +69,7 @@ for (const quarantined of [false, true]) test(`SYS-15-S8 authorized retry restor
     assert.equal(record.state, "installed", "running is the instance's state, not the install row's");
     assert.equal(lifecycle(installed.install_id)?.state, "running");
     assert.equal(lifecycle(installed.install_id)?.recovery_count, quarantined ? 0 : 1);
-    // Coding ships with the Host, so the restored install comes back at the Host's version (2026-10-04) with its grants.
-    assert.equal(record.version, current.manifest.version);
+    // Coding ships with the Host, so the restored install comes back with the Host's content and its grants.
     assert.equal(record.manifest_digest, pluginManifestDigest(current.manifest));
     assert.deepEqual(record.grants, installed.grants);
     assert.equal((await request(`${base}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/release-quarantine`, "POST", {})).status, 409);
@@ -79,7 +78,6 @@ for (const quarantined of [false, true]) test(`SYS-15-S8 authorized retry restor
     const diffResponse = await request(`${base}/api/plugins/b146d5da-fb05-4e3a-9e7a-1b1038f79ceb/state`);
     assert.equal(diffResponse.status, 200, await diffResponse.text());
     // Diff, also shipped with the Host, moves up from its old install in the same way.
-    assert.equal(repository.get(diffInstall.install_id)!.version, currentDiff.manifest.version);
     assert.equal(repository.get(diffInstall.install_id)!.manifest_digest, pluginManifestDigest(currentDiff.manifest));
     const html = await (await request(base)).text();
     assert.doesNotMatch(html, /请检查插件状态后重新打开/);

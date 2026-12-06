@@ -55,7 +55,7 @@ async function harness(completeText: ((prompt: unknown) => Promise<string>) | nu
   };
   const mine = async () => (await client.invoke(person, ref(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] }).skills.filter(skill => skill.pack.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS.project);
   const source = (entry: SkillCatalogEntry) => client.invoke(person, ref(skillAuthoringActions.read), { ref: entry.ref }) as Promise<SkillAuthoredSource>;
-  const installed = async () => (await client.invoke(person, ref(pluginInstallActions.installed), {}) as { plugins: Array<{ plugin_id: string; version: string }> }).plugins.filter(row => row.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS.project);
+  const installed = async () => (await client.invoke(person, ref(pluginInstallActions.installed), {}) as { plugins: Array<{ plugin_id: string }> }).plugins.filter(row => row.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS.project);
   /** Writing a Skill as the page does: a new one or one of one's own, with these fields, saved. */
   const save = async <Result = SkillAuthoredSaveResult>(input: SkillAuthoredFields & { scope: SkillScope; skill_id?: string }): Promise<Result> => {
     const { scope, skill_id, ...written } = input;
@@ -69,7 +69,7 @@ test("SKL-41-2-AU-01 a Skill the person writes is in use once saved (user decisi
   const h = await harness();
   try {
     const first = await h.save({ ...fields("周报整理", { when_not_to_use: "只是闲聊时不用。", argument_hint: "哪一周" }), scope: "project" });
-    assert.deepEqual([first.plugin_id, first.version, first.skill_version], [SKILL_AUTHORED_PLUGIN_UUIDS.project, "1.0.0", 1]);
+    assert.deepEqual([first.plugin_id, first.skill_version], [SKILL_AUTHORED_PLUGIN_UUIDS.project, 1]);
     assert.ok(isAssetUuid(first.skill_id), "a new authored Skill receives a UUID");
     const [entry] = await h.mine();
     assert.ok(entry);
@@ -81,13 +81,12 @@ test("SKL-41-2-AU-01 a Skill the person writes is in use once saved (user decisi
     const second = await h.save({ ...fields("Meeting notes"), scope: "project" });
     assert.ok(isAssetUuid(second.skill_id));
     assert.notEqual(second.skill_id, first.skill_id);
-    assert.equal(second.version, "2.0.0");
 
     // The person switches the first off; a change to it keeps that choice and is version 2.
     const off = await h.client.invoke(h.person, ref(skillCatalogActions.setState), { scope: "project", install_id: entry.ref.install_id, skill_id: first.skill_id, state: "off", expected_revision: entry.settings_revision }) as SkillCatalogEntry;
     assert.equal(off.state, "off");
     const changed = await h.save({ ...fields("周报整理", { body: "改过的做法。" }), scope: "project", skill_id: first.skill_id });
-    assert.deepEqual([changed.skill_version, changed.version], [2, "3.0.0"]);
+    assert.equal(changed.skill_version, 2);
     const after = await h.mine();
     assert.deepEqual((await Promise.all(after.map(async skill => [skill.ref.skill_id, (await h.source(skill)).version, skill.state]))).sort(), [[second.skill_id, 1, "auto"], [first.skill_id, 2, "off"]].sort());
     assert.equal((await h.source(after.find(skill => skill.ref.skill_id === first.skill_id)!)).body, "改过的做法。");

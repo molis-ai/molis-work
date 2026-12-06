@@ -97,7 +97,7 @@ for (const damage of ["missing", "altered"] as const) {
 
     // B27-UN-03: a request naming another installation of the row is refused, and nothing is withdrawn or cleaned.
     await assert.rejects(r.uninstall({ keep_data: false, target: { ...target, installation_generation: "an-earlier-one" } }), failsWith("plugin.install_replaced"));
-    await assert.rejects(r.uninstall({ keep_data: false, target: { ...target, version: "0.9.0" } }), failsWith("plugin.install_replaced"));
+    await assert.rejects(r.uninstall({ keep_data: false, target: { ...target} }), failsWith("plugin.install_replaced"));
     assert.notDeepEqual(await r.data(installId), [], "the refused requests deleted nothing");
     assert.equal((await r.row())?.state, listed.state);
 

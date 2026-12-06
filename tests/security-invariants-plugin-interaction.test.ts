@@ -45,7 +45,7 @@ const draw: ActionDefinition<Record<string, never>, { card: string; question: st
 function probe() {
   const given: { interaction?: PluginInteractionClient } = {};
   const definition: PluginDefinition = {
-    manifest: { plugin_uuid: PROBE, version: "1.0.0", name: "Interaction probe", kind: "app",
+    manifest: { plugin_uuid: PROBE, name: "Interaction probe", kind: "app",
       publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [], capabilities: { provides: [] }, actions: [draw], artifacts: { produces: [], consumes: [] }, ui: { contributions: [], views: [] } },
     async start(context) {

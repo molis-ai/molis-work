@@ -15,7 +15,7 @@ import { testPluginUuid } from "./plugin-uuids.js";
  */
 
 const manifest = (id: string, name: string, actions: ActionDefinition[], routes: PluginManifest["routes"] = []): PluginManifest => ({
-  plugin_uuid: id, version: "1.0.0", name, kind: "app",
+  plugin_uuid: id, name, kind: "app",
   publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions, ...(routes?.length ? { routes } : {}),
 });

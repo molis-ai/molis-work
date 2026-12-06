@@ -61,7 +61,6 @@ function portPlugin(input: {
   const outputs = input.outputs ?? [];
   const manifest: PluginManifest = {
     plugin_uuid: input.id,
-    version: "1.0.0",
     name: input.id,
     kind: "app",
     publisher: { publisher_id: "molis" },
@@ -134,7 +133,6 @@ function artifactStore() {
         artifact_type_id: PROJECT_TYPE,
         schema_version: 1,
         producer_plugin_id: PROJECTS,
-        producer_plugin_version: "1.0.0",
         producer_binding_signature: "sig",
         owner_actor_id: "actor",
         content_kind: "inline",

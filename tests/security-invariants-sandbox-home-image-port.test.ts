@@ -38,7 +38,7 @@ function platformHome(directory: string): Parameters<typeof pluginImageGeneratio
 }
 
 function startContext(pluginId: string, grants: readonly string[]): PluginStartContext {
-  return { install_id: "image-port", installation_generation: "1", provider_id: "image-port", plugin_id: pluginId, version: "1.0.0", deployment: "local",
+  return { install_id: "image-port", installation_generation: "1", provider_id: "image-port", plugin_id: pluginId, deployment: "local",
     grants: [...grants], requireGrant: () => {} };
 }
 

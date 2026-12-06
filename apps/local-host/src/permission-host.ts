@@ -138,12 +138,19 @@ export interface HostPermissions {
   close(): void;
 }
 
+const activeHomePermissions = new Map<string, UnifiedPermissionService>();
+
+/** The active `UnifiedPermissionService` registered for `home` by its running Host, if any. */
+export function activePermissionService(home: string): UnifiedPermissionService | undefined {
+  return activeHomePermissions.get(home);
+}
+
 /**
  * The Host's one permission service. With a Home its grants live in the Home's `permissions` table. A Host without a Home (the developer
  * door, a standalone review, a Home-less MCP server) holds nothing of the person's, so its grants live in a library of its own in memory
  * and end when the Host closes; every rule, default and floor is the same (batch 113 P 0a: one permission chain, whatever the Host).
  */
-export function createHostPermissions(home: string | undefined, enabled: HostEnabledPlugins): HostPermissions {
+export function createHostPermissions(home: string | undefined, enabled: HostEnabledPlugins, options?: { readonly register?: boolean }): HostPermissions {
   let stop: (() => void) | undefined;
   const memory = home ? undefined : memoryPermissionDatabase();
   const service = createPermissionService({
@@ -167,7 +174,10 @@ export function createHostPermissions(home: string | undefined, enabled: HostEna
   });
   // A Home's folder switches are read through this service while it is open (D-10); a service with no Home has none.
   const unbindDirectories = home ? bindHomeDirectoryAccess(home, service) : () => {};
+  const registered = Boolean(home && options?.register !== false);
+  if (registered) activeHomePermissions.set(home!, service);
   const close = () => {
+    if (registered && activeHomePermissions.get(home!) === service) activeHomePermissions.delete(home!);
     storedAllows.close();
     unbindDirectories();
     stopAborts();
@@ -353,6 +363,6 @@ export async function recordHomeEnabledConsent(service: UnifiedPermissionService
  * library is opened for this write and let go; the next Host reads it when it starts.
  */
 export async function recordShippedEnabledConsentAtHome(home: string, partitionId: string, pluginKeys: readonly string[]): Promise<void> {
-  const permissions = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, homePlugins: () => undefined }));
+  const permissions = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, homePlugins: () => undefined }), { register: false });
   try { await recordShippedEnabledConsent(permissions.service, partitionId, pluginKeys); } finally { permissions.close(); }
 }

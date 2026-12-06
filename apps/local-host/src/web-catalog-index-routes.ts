@@ -21,6 +21,7 @@ import type { LocalWebComposition } from "./web-composition.js";
 import type { WebProjectNavigation } from "@molis-ai/molis-work-app-workbench";
 import type { WebRequestContext, WebRoute } from "./web-route-table.js";
 import { handleAuthorizationManagementHttp } from "./authorization-management-http.js";
+import { handlePersonalCrossSpaceHttp } from "./personal-cross-space-http.js";
 
 /** A request outside any project: the chooser, the global settings, and what the Home shows there. */
 interface CatalogIndexContext extends WebRequestContext {
@@ -36,6 +37,7 @@ export const CATALOG_INDEX_ROUTES: readonly WebRoute<CatalogIndexContext>[] = [
   { id: "plugin-consents", handle: handlePluginConsentSettingsHttp },
   { id: "plugin-permissions", handle: handlePluginPermissionSettingsHttp },
   { id: "authorization-management", handle: handleAuthorizationManagementHttp },
+  { id: "personal-cross-space", handle: handlePersonalCrossSpaceHttp },
   // Personal memories are managed from the global settings, outside any project.
   { id: "memory", handle: async ({ request, response, url, serverOptions, localHost, assistant }) =>
     Boolean(serverOptions.homeDirectory) && url.pathname.startsWith("/api/memory/") && await handleMemoryHttp(request, response, url,

@@ -408,9 +408,10 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
             ? ([...surfaces.values()].find(item=>actionGatewayHomeId(item.home)===gatewayHome)
               ?? [...retiring.values()].find(item=>actionGatewayHomeId(item.home)===gatewayHome))
             : undefined;
+          // A space switch or an account change in progress counts as work: quitting then asks first (D-40 B).
           let rootInFlight=0;
           for(const state of mutations.values())if(state==='in_flight')rootInFlight+=1;
-          const activeWork=[...surfaces.values()].reduce((sum,item)=>sum+(item.server.activeWorkCount?.()??0),0)+Math.max(rootInFlight,rootMaintenance.size)+retiring.size;
+          const activeWork=[...surfaces.values()].reduce((sum,item)=>sum+(item.server.activeWorkCount?.()??0),0)+Math.max(rootInFlight,rootMaintenance.size)+Math.max(retiring.size,isSpaceTransitioning()?1:0);
           sendWebHealth(response,scoped&&!entry?503:200,{status:scoped&&!entry?'starting':'ok',process_id:process.pid,service_process_id:serviceProcessId(),desktop_tui:true,active_work:activeWork,space_transitioning:isSpaceTransitioning(),account_required:!entry},entry?.token??knownScoped?.token??rootToken,url.searchParams.get('challenge'));return;
         }
         if(url.pathname===ACCOUNT_CONNECT_PATH){

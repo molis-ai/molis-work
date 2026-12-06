@@ -13,7 +13,7 @@ export interface Scope extends UiClientScope {
 
 /** What the workbench hands the risk page's client. */
 export type RiskHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>,
-  "root" | "mount" | "drafts" | "invokeAction" | "openItem" | "openPlugin" | "surfaceFor" | "view" | "confirm" | "readRefusal" | "projectTitle"> & {
+  "onRefresh" | "root" | "mount" | "drafts" | "invokeAction" | "openItem" | "openPlugin" | "surfaceFor" | "view" | "confirm" | "readRefusal" | "projectTitle"> & {
   mountPluginClient(root: HTMLElement): Scope | null;
 };
 

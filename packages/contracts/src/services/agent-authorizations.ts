@@ -4,7 +4,7 @@ import type { AgentDelegationMode } from "./agent-delegations.js";
 import type { AgentDelegationCandidate, AgentDelegationNarrowInput } from "./agent-delegation-actions.js";
 import type { TaskGrantCategoryReference, TaskGrantCategoryState } from "./agent-task-grants.js";
 
-export const AUTHORIZATION_OWNERS = ["work-delegation", "run-app", "session-command", "task-grant", "mcp-client", "assistant-policy"] as const;
+export const AUTHORIZATION_OWNERS = ["work-delegation", "run-app", "session-command", "task-grant", "mcp-client", "assistant-policy", "uninstalled-plugin"] as const;
 export type AuthorizationOwner = typeof AUTHORIZATION_OWNERS[number];
 export type AuthorizationChangeKind = "narrow" | "revoke" | "confirm" | "read-only" | "disable" | "settle";
 export type AuthorizationStatus = "active" | "restricted" | "revoked" | "expired" | "ended" | "unavailable" | "settling";
@@ -41,7 +41,7 @@ export type AuthorizationChange = AuthorizationKey & { readonly expected: string
   | { readonly owner: "work-delegation"; readonly kind: "narrow"; readonly keep: AgentDelegationNarrowInput["keep"] }
   | { readonly owner: "work-delegation"; readonly kind: "revoke" | "confirm" | "read-only" | "settle" }
   | { readonly owner: "task-grant"; readonly kind: "narrow"; readonly keep: readonly TaskGrantCategoryReference[] }
-  | { readonly owner: "run-app" | "session-command" | "mcp-client"; readonly kind: "revoke" }
+  | { readonly owner: "run-app" | "session-command" | "mcp-client" | "uninstalled-plugin"; readonly kind: "revoke" }
   | { readonly owner: "task-grant"; readonly kind: "revoke" }
   | { readonly owner: "assistant-policy"; readonly kind: "confirm" | "disable" }
 );
@@ -75,7 +75,7 @@ export const agentAuthorizationActions = {
       mutation({ const: "work-delegation" }, { const: "narrow" }, { keep: { type: "array", maxItems: 24, items: scope } }),
       mutation({ const: "work-delegation" }, { enum: ["revoke", "confirm", "read-only", "settle"] }),
       mutation({ const: "task-grant" }, { const: "narrow" }, { keep: { type: "array", maxItems: 100, items: category } }),
-      mutation({ enum: ["run-app", "session-command", "task-grant", "mcp-client"] }, { const: "revoke" }),
+      mutation({ enum: ["run-app", "session-command", "task-grant", "mcp-client", "uninstalled-plugin"] }, { const: "revoke" }),
       mutation({ const: "assistant-policy" }, { enum: ["confirm", "disable"] }),
     ] }),
 };

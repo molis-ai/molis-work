@@ -11,6 +11,8 @@ export const hostErrors = defineErrorCodes("host", {
   /** The caller's close deadline elapsed; the underlying resource cleanup and Home ownership continue. */
   close_timeout: "timeout",
   project_invalid: "invalid",
+  /** The process that runs the Agent runtime finds no way in it to remove a deleted project's conversations: the step stays pending. */
+  project_conversations_unremovable: "unavailable",
   project_identity_conflict: "invalid",
   project_closing: "invalid",
   /**

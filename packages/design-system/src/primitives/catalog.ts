@@ -23,7 +23,7 @@ import { PRESENTATION_FORM_STYLES } from "../styles/presentation.js";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { SKILL_SELECTION_BOARD_STYLES, skillLineSection, skillWhySection } from "./catalog-skill-selection.js";
 import { itemChoiceSection, itemDetailsSection, listDetailSection, SKILL_PACK_BOARD_STYLES, statusLinkSection } from "./catalog-skill-packs.js";
-import { CAPABILITY_PACK_BOARD_STYLES, adoptBarSection, askRowSection, cellGridSection, detailTrailSection, iconCountsSection, itemGroupSection, leaveBarSection, nowBlockSection, placeholderListSection, replayGridSection, stateRowsSection, stickyDetailSection, textCountSection, usageSection } from "./catalog-capability-packs.js";
+import { CAPABILITY_PACK_BOARD_STYLES, askRowSection, cellGridSection, detailTrailSection, iconCountsSection, itemGroupSection, leaveBarSection, nowBlockSection, placeholderListSection, replayGridSection, saveBarSection, stateRowsSection, stickyDetailSection, textCountSection, usageSection } from "./catalog-capability-packs.js";
 import { WORK_RECORDS_BOARD_STYLES, categoryBarSection, kindMarkSection } from "./catalog-work-records.js";
 import { LANGUAGE_BOARD_STYLES, languageSection, motionGrammarSpecimens, pairingSection, zonesSection } from "./catalog-language.js";
 import { RECOVERY_BOARD_STYLES, recoverySections } from "./recovery-parts.js";
@@ -670,7 +670,7 @@ function catalogChapters(options: CatalogOptions): CatalogChapter[] {
     lists: [directorySection(say), rowsSection(say), itemChoiceSection(say), itemDetailsSection(say), listDetailSection(say), listStageSection(say), selectionBarSection(say), detailBarSection(say), dimmedRowsSection(say), statusLinkSection(say), nowBlockSection(say), itemGroupSection(say), cellGridSection(say), detailTrailSection(say), stateRowsSection(say), stickyDetailSection(say), categoryBarSection(say), dataTableSection(say), layoutSection(say)],
     motion: [motionSection(say), reflowSection(say), only(keepEdits, "field-wash")],
     display: [contentStatesSection(say), overflowSection(say), widthsSection(say), windowBlurSection(say), statSection(say), usageSection(say), chartsSection(say), textCountSection(say), diffSection(say), options.presentationLocale ? presentationSection(options.presentationLocale, options.presentationPlugins) : ""],
-    patterns: [arrivalSection(say), composeSection(say), recoverySections(say), codingBasicsSection(say), homePageAdoptionSections(say), adoptBarSection(say), replayGridSection(say), askRowSection(say), placeholderListSection(say), skillLineSection(say), skillWhySection(say)],
+    patterns: [arrivalSection(say), composeSection(say), recoverySections(say), codingBasicsSection(say), homePageAdoptionSections(say), saveBarSection(say), replayGridSection(say), askRowSection(say), placeholderListSection(say), skillLineSection(say), skillWhySection(say)],
     platform: [examples, connectionCardLink],
     shell: [],
   };

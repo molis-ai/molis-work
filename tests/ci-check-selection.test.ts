@@ -129,7 +129,9 @@ test("CIP-01 CIP-02 CIP-04 workflow skips only successful scoped work, retains t
     const jobCondition = condition(jobBlock(name));
     for (const event of ["pull_request", "merge_group", "push", "schedule", "workflow_dispatch"]) {
       assert.equal(Boolean(evaluateExpression(jobCondition, scope(event))), !["pull_request", "merge_group"].includes(event) || !skipped.includes(name), `${event}: ${name}`);
-      for (const result of ["failure", "cancelled", "skipped"]) assert.equal(Boolean(evaluateExpression(jobCondition, scope(event, result))), true, `${name}: ${result} runs full`);
+      // The merge queue never runs the macOS shards (user 2026-12-06); every other selection outcome runs the full job.
+      const queueMacos = event === "merge_group" && name === "security-invariants-macos";
+      for (const result of ["failure", "cancelled", "skipped"]) assert.equal(Boolean(evaluateExpression(jobCondition, scope(event, result))), !queueMacos, `${name}: ${result} on ${event}`);
     }
   }
   // One checks job: it runs after a successful build, and without one when a documentation-only change skipped it; a failed or
@@ -208,7 +210,18 @@ test("CIP-03 CIP-14 Verify executes the real shell verdict and rejects unauthori
   assert.notEqual(verdict({ GITHUB_EVENT_NAME: "merge_group", DOCUMENTATION_MODE: "code" }), 0, "non-doc merge_group cannot skip account-login/security/product");
   for (const result of ["failure", "cancelled", "skipped"]) assert.notEqual(verdict({ TEST_SELECTION_RESULT: result }), 0, result);
   for (const name of names) for (const result of ["failure", "cancelled"]) assert.notEqual(verdict({ [`${name}_RESULT`]: result }), 0, name);
-  for (const mode of Object.keys(verifyModes)) for (const value of ["", "unknown"]) assert.notEqual(verdict({ [mode.toUpperCase()]: value }), 0, mode);
+  for (const mode of Object.keys(verifyModes)) for (const value of ["", "unknown"]) {
+    // In the merge queue the macOS shards never run (user 2026-12-06), so their mode decides nothing there; on a pull request it still does.
+    if (mode !== "macos_mode") assert.notEqual(verdict({ [mode.toUpperCase()]: value }), 0, mode);
+    assert.notEqual(verdict({ GITHUB_EVENT_NAME: "pull_request", [mode.toUpperCase()]: value }), 0, `pull_request: ${mode}`);
+  }
+  // The merge queue skips the macOS shards (user 2026-12-06): a skip passes there, their failure or cancellation never does, and on a
+  // pull request the skip still needs its own successful none selection (CIP-03 unchanged).
+  const queue = { ...green, GITHUB_EVENT_NAME: "merge_group", DOCUMENTATION_MODE: "code" };
+  assert.equal(verdict({ ...queue, SECURITY_INVARIANTS_MACOS_RESULT: "skipped" }), 0, "merge_group: the macOS shards are skipped by design");
+  for (const result of ["failure", "cancelled"]) assert.notEqual(verdict({ ...queue, SECURITY_INVARIANTS_MACOS_RESULT: result }), 0, `merge_group: macOS ${result}`);
+  assert.notEqual(verdict({ ...queue, SECURITY_INVARIANTS_RESULT: "skipped" }), 0, "merge_group: the Linux security shards still run");
+  assert.notEqual(verdict({ ...green, GITHUB_EVENT_NAME: "pull_request", DOCUMENTATION_MODE: "code", MACOS_MODE: "some", SECURITY_INVARIANTS_MACOS_RESULT: "skipped" }), 0, "pull_request: a macOS skip needs its own successful none");
   for (const event of ["push", "schedule", "workflow_dispatch"]) assert.notEqual(verdict({ GITHUB_EVENT_NAME: event }), 0, event);
 });
 

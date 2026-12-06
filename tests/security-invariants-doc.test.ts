@@ -175,3 +175,23 @@ test("F-TEST-01 darwin-only tests in the CI column require a blocking macOS job 
       `a plain file in the CI column that nothing runs is refused ${with_} --with-macos-cases`);
   }
 });
+
+test("S-20 a Rust test of the desktop crate is named by its #[test] fn, and in the CI column only while CI runs cargo test", () => {
+  const rust = "apps/desktop/adapters/tauri/src/context_directory_files.rs";
+  const ci = (fn: string) => row(`x | code | \`${rust}\`「${fn}」 | `);
+  assert.deepEqual(securityInvariantProblems(ci("file_rule_matches_the_hosts")), [], "a #[test] fn the native-checks job runs");
+  const noFn = /S-extra names 「(.+)」 in apps\/desktop\/adapters\/tauri\/src\/context_directory_files\.rs, which has no #\[test\] fn of that name/;
+  for (const fn of ["a_test_nobody_wrote", "file_skip_reason", "file_rule_matches", "file rule matches the hosts"]) {
+    assert.ok(securityInvariantProblems(ci(fn)).some(problem => noFn.test(problem)), `${fn}: missing, not a test, a prefix or not a name`);
+  }
+  // Without a blocking job that runs `native-checks.mjs rust`, the CI column is refused; the local column still names it.
+  const ciYml = read(".github/workflows/ci.yml")!;
+  assert.ok(ciYml.includes("node scripts/gates/native-checks.mjs rust"));
+  const withoutCargo = { ".github/workflows/ci.yml": ciYml.replaceAll("node scripts/gates/native-checks.mjs rust", "node scripts/gates/native-checks.mjs swift") };
+  const inCi = altered({ ...withoutCargo, [extra]: `| S-extra | x | code | \`${rust}\`「file_rule_matches_the_hosts」 | |\n` }, [extra]);
+  assert.ok(securityInvariantProblems(inCi).some(problem => problem.includes("no blocking job in .github/workflows/ci.yml runs `node scripts/gates/native-checks.mjs rust`")));
+  const local = altered({ ...withoutCargo, [extra]: `| S-extra | x | code | | \`${rust}\`「file_rule_matches_the_hosts」 |\n` }, [extra]);
+  assert.deepEqual(securityInvariantProblems(local), [], "the local column needs only the fn");
+  // A Rust file outside the crate cargo test runs is not a test reference at all.
+  assert.ok(securityInvariantProblems(row("x | code | `server/src/sync/protocol.rs`「anything」 | ")).some(problem => problem.includes("S-extra names no test")));
+});

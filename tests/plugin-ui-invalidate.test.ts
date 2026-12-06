@@ -100,7 +100,8 @@ test("X1-07 a viewless plugin can invalidate its aggregate slices while its own 
   const { s, project, revision } = await viewRig(t, [probe, marker]);
   const before = await revision(probe); await revision(marker);
   const frames: unknown[] = [], published = Promise.withResolvers<void>();
-  t.after(pluginPagesFor(s.home).events.listen(frame => {
+  const events = pluginPagesFor(s.home).events;
+  t.after(events.subscribe(events.cursor, frame => {
     if (frame.kind !== "invalidate") return;
     if (frame.plugin_uuid === probe.id) frames.push([frame.partition_id, frame.topics]);
     if (frame.plugin_uuid === marker.id) published.resolve();
@@ -169,7 +170,9 @@ test("X1-06 successful commands default to self, empty invalidates stays quiet a
   await revision(probe); await revision(silent);
   const pages = pluginPagesFor(s.home);
   const received: Extract<import("@molis-ai/molis-work-contracts/platform/shell-events").ShellEventFrame, { kind: "invalidate" }>[] = [];
-  t.after(pages.events.listen(frame => { if (frame.kind === "invalidate") received.push(frame); }));
+  // Every subject passes the proof here, so the stream carries the subjects exactly as the shell coalesced them.
+  t.after(pages.events.bindSubjectReader(async frame => frame.subjects ?? []));
+  t.after(pages.events.subscribe(pages.events.cursor, frame => { if (frame.kind === "invalidate") received.push(frame); }));
   const caller = await s.host.localPersonContext(project.reference), client = s.host.actionClient(project.reference);
   await client.invoke(caller, probe.definition.manifest.actions![0]!, {}); await client.invoke(caller, definition, {});
   await new Promise<void>(resolve => setImmediate(resolve));
@@ -182,7 +185,7 @@ test("X1-06 successful commands default to self, empty invalidates stays quiet a
   assert.throws(() => probe.current().invalidate({ topics: ["home"], reason: "界".repeat(90_000) }),
     { code: "actions.input_too_large" }, "the in-process service has the same metadata budget as the page route");
   const broad = Promise.withResolvers<(typeof received)[number]>();
-  t.after(pages.events.listen(frame => { if (frame.kind === "invalidate" && frame.revision === "batch") broad.resolve(frame); }));
+  t.after(pages.events.subscribe(pages.events.cursor, frame => { if (frame.kind === "invalidate" && frame.revision === "batch") broad.resolve(frame); }));
   for (const prefix of ["first", "second"]) {
     probe.current().invalidate({ topics: ["search"], subjects: [{ kind: "note", id: prefix + "界".repeat(3000) }], revision: "batch" });
   }
@@ -214,7 +217,8 @@ test("X1-04 a direct page command skips its sender and a separate command during
   assert.equal(opened.status, 200);
   const { page_id, refresh } = await opened.json();
   const origins = new Map<string, string | undefined>(), both = Promise.withResolvers<void>();
-  t.after(pluginPagesFor(s.home).events.listen(frame => {
+  const events = pluginPagesFor(s.home).events;
+  t.after(events.subscribe(events.cursor, frame => {
     if (frame.kind !== "invalidate" || frame.plugin_uuid !== peer.id && frame.plugin_uuid !== direct.id) return;
     origins.set(frame.plugin_uuid, frame.origin_page);
     if (origins.size === 2) both.resolve();
@@ -249,7 +253,7 @@ test("X1-06 a declared refresh query publishes only changed output, using its re
   const rig = await viewRig(t, [probe]); await rig.revision(probe);
   const bus = pluginPagesFor(rig.s.home).events, client = rig.s.host.actionClient(rig.project.reference), caller = await rig.s.host.localPersonContext(rig.project.reference);
   const results: unknown[] = [];
-  t.after(bus.listen(frame => { if (frame.kind === "invalidate" && frame.plugin_uuid === probe.id) results.push([frame.topics, frame.revision]); }));
+  t.after(bus.subscribe(bus.cursor, frame => { if (frame.kind === "invalidate" && frame.plugin_uuid === probe.id) results.push([frame.topics, frame.revision]); }));
   const invoke = async () => { await client.invoke(caller, action, { trigger: "manual", topics: ["self"] }); await new Promise<void>(resolve => setImmediate(resolve)); };
   await invoke(); assert.deepEqual(results, []);
   changed = true; await invoke(); await invoke();

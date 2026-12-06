@@ -1,3 +1,5 @@
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { materialPage, workspacePage, type Filters } from "./pagination.js";
 import { randomUUID } from "node:crypto";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { adopted, adoptedFrom, adoptedMaterial, KNOWLEDGE_SOURCE, viewDrafts, type StoredDraft } from "./drafts.js";
@@ -65,8 +67,20 @@ export class CogniaStore {
     for (const row of rows) if (matches(JSON.parse(row.body) as SavedPreview)) this.db.run("DELETE FROM cognia_previews WHERE id=?", [row.id]);
   }
   materials(query = "", domainId = "", sourceId = ""): Material[] {
-    requireCognia([...query].length <= 500, "搜索词过长"); const terms = query.toLocaleLowerCase().trim().split(/\s+/u).filter(Boolean);
-    return this.db.all("SELECT body FROM cognia_materials ORDER BY updated_at DESC").map(r => parse<Material>(r)!).filter(m => (!domainId || m.domain_id === domainId || domainId === "unclassified" && !m.domain_id) && (!sourceId || m.source_id === sourceId) && terms.every(q => [m.title, m.path, m.body, ...m.tags, ...m.aliases].join("\n").toLocaleLowerCase().includes(q)));
+    const items: Material[] = [];
+    let cursor: string | null = null;
+    do {
+      const page = this.materialPage({ query, domain_id: domainId, source_id: sourceId }, { cursor });
+      for (const material of page.items) items.push(material);
+      cursor = page.next_cursor;
+    } while (cursor !== null);
+    return items;
+  }
+  materialPage(filters: Filters, request: PageRequest): Page<Material> {
+    return materialPage(this.db, filters, request);
+  }
+  workspacePage(filters: Filters, request: PageRequest) {
+    return workspacePage(this.db, filters, request);
   }
   read(id: string, revision?: number): Material { const row = revision === undefined ? this.db.get("SELECT body FROM cognia_materials WHERE id=?", [id]) : this.db.get("SELECT body FROM cognia_versions WHERE material_id=? AND revision=?", [id, revision]); const value = parse<Material>(row); requireCognia(value, "资料或版本不存在", cogniaErrors.not_found); return value; }
   detail(id: string, revision?: number): { material: Material; etag:string; outgoing: ReturnType<typeof linksFor>; incoming: Material[]; references: Draft["references"] } {

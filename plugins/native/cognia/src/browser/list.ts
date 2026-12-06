@@ -1,3 +1,4 @@
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
@@ -39,6 +40,7 @@ export function countSelected(page: CogniaPage): void {
 
 export function renderRows(page: CogniaPage): void {
   q(page, "[data-cognia-rows]").innerHTML = page.state.materials.length ? page.state.materials.map((m) => materialRow(page, m)).join("") : emptyList(page);
+  if (page.nextCursor !== null) q(page, "[data-cognia-rows]").insertAdjacentHTML("beforeend", button(uiText.text("cognia.list.more"), "more"));
   countSelected(page);
   const bare = !page.state.materials.length && !filtering(page);
   // Search stays (an empty library still answers a search honestly); the domain / source filters and the selection tools wait.
@@ -86,12 +88,34 @@ function paintManage(page: CogniaPage): void {
 }
 
 /** Reads the library with the filters as they are now; a read that is not the latest is dropped. */
-export async function load(page: CogniaPage): Promise<void> {
+type WorkspacePage = Page<Workspace["materials"][number]> & Omit<Workspace, "materials"> & { context_complete: boolean };
+
+export async function load(page: CogniaPage, signal?: AbortSignal, more = false): Promise<void> {
   const id = ++page.seq;
   const query = new URLSearchParams({ q: filterValue(page, "search"), domain_id: filterValue(page, "domain"), source_id: filterValue(page, "source") });
-  const next = await page.api<Workspace>("?" + query);
-  if (id !== page.seq) return;
-  page.state = next;
+  const filterKey = query.toString();
+  const append = more && filterKey === page.filterKey && page.nextCursor !== null;
+  const previous = page.state;
+  const materials = append ? [...previous.materials] : [], domains = append ? [...previous.domains] : [];
+  const sources = append ? [...previous.sources] : [], drafts = append ? [...previous.drafts] : [];
+  let cursor = append ? page.nextCursor : null;
+  if (!append && filterKey === page.filterKey && previous.materials.length > 50) query.set("page_size", String(previous.materials.length));
+  let next: WorkspacePage;
+  do {
+    if (cursor !== null) query.set("cursor", cursor);
+    next = await page.api<WorkspacePage>("?" + query, undefined, signal);
+    if (signal?.aborted || id !== page.seq) return;
+    for (const item of next.items) materials.push(item);
+    for (const domain of next.domains) domains.push(domain);
+    for (const source of next.sources) sources.push(source);
+    for (const draft of next.drafts) drafts.push(draft);
+    cursor = next.next_cursor;
+    // All filter choices and drafts must be available even when the material directory has more pages.
+  } while (!next.context_complete && cursor !== null);
+  page.nextCursor = cursor;
+  page.filterKey = filterKey;
+  page.state = { materials, domains, sources, drafts, ai_available: next.ai_available,
+    ai_runtime: next.ai_runtime, ai_unavailable_reason: next.ai_unavailable_reason };
   page.loaded = true;
   paintFilters(page);
   paintModel(page);

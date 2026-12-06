@@ -1,6 +1,6 @@
 # 单机构建与测试各三个槽位
 
-> 归档（2026-11-07）：判定为**已实现**。负责人 Codex；[PR #1953](https://github.com/molis-ai/molis-work/pull/1953) 经 PR CI 与合并队列检查通过，合入 main `12deb1b47b52f5a0e9159ab97c8848f201af7d70`。本机主检出已快进到该提交，状态命令实际显示构建与测试各三个槽位。现行运行规则见 [并行开发 §5](../../../docs/system/PARALLEL-DEVELOPMENT.md#5-构建与浏览器用例排时段)。
+> 归档（2026-11-07）：判定为**已实现**。负责人 Codex；[PR #1953](https://github.com/molis-ai/molis-work/pull/1953) 经 PR CI 与合并队列检查通过，合入 main `12deb1b47b52f5a0e9159ab97c8848f201af7d70`。本机主检出已快进到该提交，状态命令实际显示构建与测试各三个槽位。现行运行规则见 [并行开发 §5](../../../docs/system/PARALLEL-DEVELOPMENT.md#5-builds-tests-and-the-machine-slot)。
 
 2026-11-07 一骏确认：构建 3 个、测试 3 个，两个池独立。目标为功能可用；实现、定向验证、CI 合入和本机采用均已完成。
 

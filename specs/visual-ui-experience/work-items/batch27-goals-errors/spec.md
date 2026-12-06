@@ -89,7 +89,7 @@ BL-819 落在 `plugins/native/goals/src/runtime-ports.ts` 的加载拒绝分支�
 
 实现后的证明：BGE-01、BGE-04、BGE-07 在 `tests/goals-personal-methods-stored-json.test.ts`「BGE-01 BGE-04 BGE-07」一例（项目读、采用、快照与修复后读回，采用被拒后逐列比较项目的规划与事件配置表）；BGE-03 在同文件「BGE-03」一例（经 Host 的可用性检查在 Home 读取那一刻取消或撤权，取消得 `actions.cancelled`、撤权得 `actions.forbidden`，都不带位置；同一 Host 上仍有效的调用照常拿到记录错误）；BGE-05 在 `tests/goals-stored-json.test.ts`（RAC-1260/1262/1263/1265 断言精确详情，规则表两条读取路径都指到同一行；RAC-1269 断言详情不带业务键；「BGE-05」一例把源码里每一处 `storedJson` 的表与列对照项目库和 Home 库的实际结构）与 RAC-1495；BGE-02 沿用 PG094-CLI-03；BGE-06 沿用 RAC-1268。MCP 与设置 GET 的错误体对照、受控交错之外的网关断连，没有另写用例：错误体由 SDK 的 `actionErrorResponse` 与 MCP 的 `tool-error.ts` 原样序列化 `details`，本片没有改它们。
 
-原计划：实现后用临时 Home、真实 Host 与公开动作入口，将编号写入对应测试名或注释。子分支经机器槽运行刚改的文件，整批统一 `pnpm build`，按 `node scripts/affected-tests.mjs` 与 Goals README 的必跑清单，经 `node scripts/machine-slot.mjs run browser --label "27-4 Goals errors tests" -- node scripts/run-tests.mjs --jobs 1 <文件…>` 复核。最终头验 `pnpm boundary:check`、`node scripts/check-health-gates.mjs --base origin/main` 和动作/API 快照，Full 由统筹在 CI 安排。设计阶段仅记录现有证据与验证计划。 [并行开发规则](../../../../docs/system/PARALLEL-DEVELOPMENT.md#51-子代理与并发的-agent)
+原计划：实现后用临时 Home、真实 Host 与公开动作入口，将编号写入对应测试名或注释。子分支经机器槽运行刚改的文件，整批统一 `pnpm build`，按 `node scripts/affected-tests.mjs` 与 Goals README 的必跑清单，经 `node scripts/machine-slot.mjs run browser --label "27-4 Goals errors tests" -- node scripts/run-tests.mjs --jobs 1 <文件…>` 复核。最终头验 `pnpm boundary:check`、`node scripts/check-health-gates.mjs --base origin/main` 和动作/API 快照，Full 由统筹在 CI 安排。设计阶段仅记录现有证据与验证计划。 [并行开发规则](../../../../docs/system/PARALLEL-DEVELOPMENT.md#51-subagents-and-concurrent-agents)
 
 ## 开工前检查
 

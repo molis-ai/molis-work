@@ -18,7 +18,7 @@ A restore is the snapshot (user decision 2026-12-01): everything added, changed,
 
 ## Installer ownership during development
 
-`pnpm build` invokes `workspace:build` through `build:migrated-packages`, cleaning and rebuilding workspace packages whose inputs or outputs have changed, in dependency order, and skipping packages whose build records remain valid. It then regenerates the root entrypoints, PTY bundle and installation build fingerprint. Deleting or moving source files rebuilds their package and its dependents, preventing stale JavaScript in npm/DMG artifacts. With no build records, all packages are built; use `pnpm build:clean` to force a complete rebuild. Only generated outputs are cleaned, not node_modules or user data. Incremental-build and machine-slot rules are in [Parallel development §5](system/PARALLEL-DEVELOPMENT.md#5-构建与浏览器用例排时段). The Plugin CLI launcher exists in source, so a clean frozen-lockfile install followed by build makes `pnpm exec molis-work-plugin --help` available. Boundary checks cover JavaScript/TypeScript under src, tooling and bin.
+`pnpm build` invokes `workspace:build` through `build:migrated-packages`, cleaning and rebuilding workspace packages whose inputs or outputs have changed, in dependency order, and skipping packages whose build records remain valid. It then regenerates the root entrypoints, PTY bundle and installation build fingerprint. Deleting or moving source files rebuilds their package and its dependents, preventing stale JavaScript in npm/DMG artifacts. With no build records, all packages are built; use `pnpm build:clean` to force a complete rebuild. Only generated outputs are cleaned, not node_modules or user data. Incremental-build and machine-slot rules are in [Parallel development §5](system/PARALLEL-DEVELOPMENT.md#5-builds-tests-and-the-machine-slot). The Plugin CLI launcher exists in source, so a clean frozen-lockfile install followed by build makes `pnpm exec molis-work-plugin --help` available. Boundary checks cover JavaScript/TypeScript under src, tooling and bin.
 
 Desktop release scripts belong to `apps/desktop/tooling/`; root `pnpm desktop:*` commands are unchanged. They call Local Host's `createMolisWorkRuntimePayload` instead of running npm install against an isolated workspace:* manifest. Failed preparation preserves old resources; vendor provenance, SBOM and license assets survive both payload generation and Home installation.
 
@@ -174,7 +174,7 @@ Before editing shared controls, states, or micro-interactions, open `/__ui/catal
 
 ## Development verification
 
-Choose commands for the affected scope; this is not a checklist to run in full. Incremental and clean builds and machine scheduling are covered in [Parallel development, section 5](system/PARALLEL-DEVELOPMENT.md#5-构建与浏览器用例排时段). Sections 6–8 cover targeted versus full regression, where to run it, and baseline comparisons; section 5.1 states the limits for the current work session.
+Choose commands for the affected scope; this is not a checklist to run in full. Incremental and clean builds and machine scheduling are covered in [Parallel development, section 5](system/PARALLEL-DEVELOPMENT.md#5-builds-tests-and-the-machine-slot). Sections 6–8 cover targeted versus full regression, where to run it, and baseline comparisons; section 5.1 states the limits for the current work session.
 
 ### Command reference
 

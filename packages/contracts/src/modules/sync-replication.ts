@@ -6,11 +6,22 @@ import type { PluginSyncIdentity } from "../platform/plugin-sync.js";
 export interface SpaceSyncPolicy {
   readonly spaceId: string;
   readonly revision: number;
-  /** Effective selections include required dependencies at the versions explicitly approved. */
-  readonly selections: readonly (PluginSyncIdentity & {
-    readonly collection_id: string;
-    readonly schema_version: number;
-  })[];
+  /** Effective selections include required dependencies. A collection is named by its owner and id only. */
+  readonly selections: readonly SyncSelectionIdentity[];
+}
+
+/**
+ * One selected collection: the sync namespace is exactly `[plugin_uuid, collection_id]`. Readers take these
+ * fields and ignore any other field a newer writer added.
+ */
+export interface SyncSelectionIdentity extends PluginSyncIdentity {
+  readonly collection_id: string;
+  /**
+   * Set only by the Host when it registers a platform collection, never from a plugin manifest: when one of this
+   * collection's keys is permanently purged, the server also purges other collections' keys whose JSON-array key
+   * starts with that key (a project and everything filed under it).
+   */
+  readonly cascade_children?: true;
 }
 
 /** A device preference is never part of the shared cloud policy. */
@@ -44,9 +55,6 @@ export interface SyncRoundSummary {
   readonly quota: SyncQuotaStatus;
   readonly heads: readonly { readonly namespace: string; readonly revision: number }[];
 }
-
-/** A future policy owner must preserve unsupported selections for repair, never silently upgrade them. */
-export type SyncCollectionAvailability = "available" | "adapter_missing" | "schema_unsupported" | "publisher_changed";
 
 export const modulesSyncReplicationContract = {
   contractId: "io.molis.work.module.sync-replication.v1",

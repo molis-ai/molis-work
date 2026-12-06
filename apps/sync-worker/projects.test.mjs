@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-storage';
 import {withMolisWorkProjectCatalog,openMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
-import {ProjectDeletionService,createPersonalSync as createRealPersonalSync,createWebCatalogAccess} from '@molis-ai/molis-work-app-local-host';
+import {ProjectDeletionService,createPersonalSync as createRealPersonalSync,createWebCatalogAccess,projectCatalogSyncSelection} from '@molis-ai/molis-work-app-local-host';
 import {PersonalSync,syncNamespace} from '@molis-ai/molis-work-module-sync-replication';
 import {openTestSqlite} from '@molis-ai/molis-work-test-kit/sqlite';
 import {cloudFixture} from './testing.mjs';
@@ -21,7 +21,7 @@ test('PCSYNC-20/15 Projects use actual Host/Rust/D1 with independent paths and i
   const project=await withMolisWorkProjectCatalog({homeDirectory:homes[0]},async c=>{const p=await c.createProject({display_name:'云端项目资料',actor_id:'alice'});c.addProjectPlugin({project_id:p.project_id,plugin_id:'feed',actor_id:'alice'});return p;});
   const check=()=>{},lease={userId:'alice',applicationId:'work',authOrigin:'https://auth.example.test',signal:new AbortController().signal,assertCurrent:check,accessToken:async()=>'alice'};
   const clients=await Promise.all(homes.map(home=>createPersonalSync(home,space,lease,withMolisWorkProjectCatalog,check)));t.after(()=>clients.forEach(c=>c.close()));
-  const [a,b]=clients,selection=a.status().collections.find(c=>c.selection.plugin_id==='io.molis.work.module.projects.v1').selection,namespace=syncNamespace(selection);
+  const [a,b]=clients,selection=a.status().collections.find(c=>c.selection.plugin_uuid==='io.molis.work.module.projects.v1').selection,namespace=syncNamespace(selection);
   assert.deepEqual(a.policy().selections,[]);await a.run();await b.run();
   await clients[1].withCatalog({homeDirectory:homes[1]},c=>assert.equal(c.listProjects().length,0,'discovery and idle rounds do not silently select or download Projects'));
   await a.save({...a.policy(),selections:[selection]});await a.run();await b.run();for(const c of clients)assert.equal(c.status().error,null);
@@ -69,7 +69,7 @@ test('PCSYNC-OPT-14 a personal project without Goals syncs, restores, and recycl
     return {home,access,deletion,sync};
   }));
   t.after(async()=>{for(const item of pair){item.sync.close();await item.access.close();}});
-  const [a,b]=pair,projectsSelection=a.sync.status().collections.find(c=>c.selection.plugin_id==='io.molis.work.module.projects.v1').selection;
+  const [a,b]=pair,projectsSelection=a.sync.status().collections.find(c=>c.selection.plugin_uuid==='io.molis.work.module.projects.v1').selection;
   // Sync with zero Goals collection registered or selected
   assert.equal(a.sync.status().collections.some(c=>c.selection.collection_id==='project_goals'),false,'Goals collection is not hardcoded into Host registration');
   await a.sync.save({...a.sync.policy(),selections:[projectsSelection]});await a.sync.run();await b.sync.run();
@@ -93,8 +93,9 @@ test('PCSYNC-OPT-16 expired project cascades cloud child heads and R2 attachment
   const cloud=await cloudFixture(t),root=mkdtempSync(join(tmpdir(),'project-cascade-'));
   t.after(()=>rmSync(root,{recursive:true,force:true}));
   const space=personalStorageSpace('https://auth.example.test','work','alice');ensureStorageSpace(root,space);
-  const projectSelection={plugin_id:'io.molis.work.module.projects.v1',collection_id:'projects',schema_version:1};
-  const childSelection={plugin_id:'847a42b1-7b1e-446f-b4cb-032d145f1208',collection_id:'docs',schema_version:1};
+  // BLIND-11: the real Host catalog selection carries the cascade declaration; no package name is matched by the server.
+  const projectSelection=projectCatalogSyncSelection;
+  const childSelection={plugin_uuid:'847a42b1-7b1e-446f-b4cb-032d145f1208',collection_id:'docs'};
   const projectNs=syncNamespace(projectSelection),childNs=syncNamespace(childSelection);
   assert.equal((await cloud.call('/v1/policy','alice',{spaceId:cloud.space('alice'),revision:0,selections:[projectSelection,childSelection]},'PUT')).status,200);
   // Upload child R2 blob + child record + project record
@@ -153,8 +154,8 @@ test('PCSYNC-OPT-16 cascading expired project cleanup never regresses /v1/round 
   t.after(()=>rmSync(root,{recursive:true,force:true}));
   const space=personalStorageSpace('https://auth.example.test','work','alice');
   ensureStorageSpace(root,space);
-  const projectSelection={plugin_id:'io.molis.work.module.projects.v1',collection_id:'projects',schema_version:1};
-  const childSelection={plugin_id:'847a42b1-7b1e-446f-b4cb-032d145f1208',collection_id:'docs',schema_version:1};
+  const projectSelection=projectCatalogSyncSelection;
+  const childSelection={plugin_uuid:'847a42b1-7b1e-446f-b4cb-032d145f1208',collection_id:'docs'};
   const projectNs=syncNamespace(projectSelection),childNs=syncNamespace(childSelection);
   assert.equal((await cloud.call('/v1/policy','alice',{spaceId:cloud.space('alice'),revision:0,selections:[projectSelection,childSelection]},'PUT')).status,200);
   // Seed two projects A and B; project B holds the highest child revision in childNs.

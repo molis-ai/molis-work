@@ -193,10 +193,12 @@ export class PersonalSync {
     const result=await this.exclusive(async()=>{
       this.assert();
       await this.registry.refresh();
-      const parsed=parseSpaceSyncPolicy(policy,this.options.spaceId);
-      const known=new Set(this.registry.current().map(r=>syncNamespace(r.selection)));
-      const old=new Set(this.policy().selections.map(syncNamespace));
-      if(parsed.selections.some(s=>!known.has(syncNamespace(s))&&!old.has(syncNamespace(s))))throw new Error('此同步格式尚未接入');
+      const input=parseSpaceSyncPolicy(policy,this.options.spaceId);
+      const known=new Map(this.registry.current().map(r=>[syncNamespace(r.selection),r.selection]));
+      const old=new Map(this.policy().selections.map(s=>[syncNamespace(s),s]));
+      if(input.selections.some(s=>!known.has(syncNamespace(s))&&!old.has(syncNamespace(s))))throw new Error('此同步格式尚未接入');
+      // Host-declared properties (cascade_children) come from the registration, never from the editor's input.
+      const parsed={...input,selections:input.selections.map(s=>known.get(syncNamespace(s))??old.get(syncNamespace(s))!)};
       for(const registration of this.registry.current())if(parsed.selections.some(s=>syncNamespace(s)===syncNamespace(registration.selection)))assertSyncDependencies(registration,this.registry.current(),parsed);
       return this.cache(parseSpaceSyncPolicy(await this.request('/v1/policy',parsed,'PUT'),this.options.spaceId));
     });

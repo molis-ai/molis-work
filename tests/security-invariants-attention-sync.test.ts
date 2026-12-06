@@ -60,7 +60,7 @@ test('PSD-01 S-132 two retired plugin declarations are rejected and the platform
   await source.sync.run(); await target.sync.run();
   const selection = source.sync.status().collections.find(row => row.group === 'platform' && row.selection.collection_id === 'attention')?.selection;
   assert.ok(selection);
-  assert.equal(selection.plugin_id, 'system.attention');
+  assert.equal(selection.plugin_uuid, 'system.attention');
   await source.sync.save({ ...source.sync.policy(), selections: [selection] });
   const entryId = '44c-current-attention';
   function withAttention<T>(side: typeof source, use: (owner: AttentionModule, projectId: string) => T): T {

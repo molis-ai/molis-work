@@ -42,9 +42,9 @@ test('real Rust WASM + isolated D1: two-device sync, authentication, CAS and iso
     assert.equal((await call('/v1/policy','invalid')).status,401);
     assert.equal((await call('/v1/policy','wrong-app')).status,403);
     const space=personalStorageSpace('http://127.0.0.1:8787','work','alice');
-    const selection={plugin_id:pagesManifest.plugin_uuid,collection_id:'documents',schema_version:pagesManifest.sync.collections[0].schema_version};
+    const selection={plugin_uuid:pagesManifest.plugin_uuid,collection_id:'documents'};
     assert.equal((await call('/v1/policy','alice',{spaceId:space.spaceId,revision:0,selections:[],unexpected:true},'PUT')).status,400);
-    assert.equal((await call('/v1/policy','alice',{spaceId:space.spaceId,revision:0,selections:[selection,{...selection,schema_version:selection.schema_version+1}]},'PUT')).status,400);
+    assert.equal((await call('/v1/policy','alice',{spaceId:space.spaceId,revision:0,selections:[selection,{...selection,future:true}]},'PUT')).status,400);
     const homes=[join(root,'a'),join(root,'b')];homes.forEach(h=>{ensureStorageSpace(h,space);prepareSyncTestHome(h);});
     const withStore=(i,run)=>{const s=openPagesStore(homes[i],project.project_id);try{return run(s);}finally{s.close();}};
     let revoked=false;
@@ -67,7 +67,7 @@ test('real Rust WASM + isolated D1: two-device sync, authentication, CAS and iso
     assert.equal(withStore(1,s=>s.get(page.id).title),'From A');
     withStore(1,s=>s.update(page.id,{title:'From B'}));await clients[1].run();await clients[0].run();
     assert.equal(withStore(0,s=>s.get(page.id).title),'From B');
-    const namespace=JSON.stringify([selection.plugin_id,selection.collection_id,selection.schema_version]);
+    const namespace=JSON.stringify([selection.plugin_uuid,selection.collection_id]);
     const forged={spaceId:space.spaceId,revision:0,selections:[selection]};
     assert.equal((await call('/v1/policy','bob',forged,'PUT')).status,403);
     assert.equal((await call('/v1/changes?namespace='+encodeURIComponent(namespace)+'&after=0','bob')).status,403);
@@ -76,8 +76,8 @@ test('real Rust WASM + isolated D1: two-device sync, authentication, CAS and iso
     withStore(0,s=>s.delete(page.id));await clients[0].run();await clients[1].run();
     assert.equal(withStore(1,s=>s.list().length),0);
     // Actual artifact owner -> WASM/D1 opaque transport -> another owner, not a JSON-only mock.
-    const artifactSelection={plugin_id:'system.artifacts',collection_id:'versions',schema_version:1};
-    const artifactNamespace=JSON.stringify([artifactSelection.plugin_id,artifactSelection.collection_id,1]);
+    const artifactSelection={plugin_uuid:'system.artifacts',collection_id:'versions'};
+    const artifactNamespace=JSON.stringify([artifactSelection.plugin_uuid,artifactSelection.collection_id]);
     const nextPolicy=await call('/v1/policy','alice',{spaceId:space.spaceId,revision:1,selections:[selection,artifactSelection]},'PUT');assert.equal(nextPolicy.status,200);
     const databases=[openTestSqlite(':memory:'),openTestSqlite(':memory:')];
     try{
@@ -99,7 +99,7 @@ test('real Rust WASM + isolated D1: two-device sync, authentication, CAS and iso
       assert.equal((await call('/v1/changes?namespace='+encodeURIComponent(artifactNamespace)+'&after=0','bob')).status,403);
     }finally{databases.forEach(d=>d.close());}
     const creative=[[openFormStore,formManifest],[openDatasetStore,datasetManifest],[openPptStore,pptManifest],[openLingguangStore,lingguangManifest]];
-    const selections=creative.map(([,m])=>({plugin_id:m.plugin_uuid,collection_id:m.sync.collections[0].id,schema_version:m.sync.collections[0].schema_version}));
+    const selections=creative.map(([,m])=>({plugin_uuid:m.plugin_uuid,collection_id:m.sync.collections[0].id}));
     assert.equal((await call('/v1/policy','alice',{spaceId:space.spaceId,revision:2,selections:[selection,...selections]},'PUT')).status,200);
     for(const [index,[open,manifest]] of creative.entries()){
       const a=open(homes[0],project.project_id),b=open(homes[1],project.project_id);
@@ -107,8 +107,8 @@ test('real Rust WASM + isolated D1: two-device sync, authentication, CAS and iso
         const record=a.create({project_id:project.project_id,title:manifest.name+' through Rust/D1'});
         await clients[0].run();await clients[1].run();
         assert.equal(b.get(record.id,project.project_id).title,record.title);
-        const selection=selections[index],ns=JSON.stringify([selection.plugin_id,selection.collection_id,selection.schema_version]);
-        for(const client of clients){assert.equal(client.status().error,null);const collection=client.status().collections.find(c=>c.selection.plugin_id===selection.plugin_id);assert.equal(collection.pending,0);assert.deepEqual(collection.conflicts,[]);}
+        const selection=selections[index],ns=JSON.stringify([selection.plugin_uuid,selection.collection_id]);
+        for(const client of clients){assert.equal(client.status().error,null);const collection=client.status().collections.find(c=>c.selection.plugin_uuid===selection.plugin_uuid);assert.equal(collection.pending,0);assert.deepEqual(collection.conflicts,[]);}
         assert.equal((await call('/v1/changes?namespace='+encodeURIComponent(ns)+'&after=0','bob')).status,403);
       }finally{a.close();b.close();}
     }
@@ -151,5 +151,5 @@ async function verifyGoalsTransport({homes,check,clients,runtimes}) {
     assert.equal(new GoalProjectApplication(restored).goalQueries.getGoal(project.project_id,'parent')?.goal_id,'parent');
   }finally{restored.close();}
   await sync[0].run();await sync[1].run();
-  for(const client of sync){assert.equal(client.status().error,null);assert.equal(client.status().collections.find(row=>row.selection.plugin_id===selection.plugin_id&&row.selection.collection_id===selection.collection_id).pending,0);}
+  for(const client of sync){assert.equal(client.status().error,null);assert.equal(client.status().collections.find(row=>row.selection.plugin_uuid===selection.plugin_uuid&&row.selection.collection_id===selection.collection_id).pending,0);}
 }

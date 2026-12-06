@@ -13,7 +13,7 @@ export function createSyncItemFixture(t:TestContext,withMutation?:SyncRegistrati
  const home=mkdtempSync(join(tmpdir(),'molis-item-isolation-'));t.after(()=>rmSync(home,{recursive:true,force:true}));
  const space=personalStorageSpace('https://auth.example.test','work','alice');ensureStorageSpace(home,space);
  const db=new DatabaseSync(':memory:');t.after(()=>db.close());db.exec(replicaSchemaSql());initializeReplica(db);db.exec('CREATE TABLE items(key TEXT PRIMARY KEY,value TEXT)');
- const selection={plugin_id:'36c0caec-8f06-4e7a-b6a8-e3842d06334e',collection_id:'notes',schema_version:1},events:SyncEvent[]=[];
+ const selection={plugin_uuid:'36c0caec-8f06-4e7a-b6a8-e3842d06334e',collection_id:'notes'},events:SyncEvent[]=[];
  let badRead=false,badDecode=true,unavailable=false,unavailableEncode=false,syntax=false;
  const replica=createSqliteReplica(db,{authorize(){},read(key){if(key==='broken'&&syntax)throw new SyntaxError('PRIVATE_DIAGNOSTIC_SENTINEL');if(key==='broken'&&unavailable)throw new ActionError('actions.plugin_unavailable','这项资产正在本机处理');if(key==='broken'&&badRead)throw new ActionError('actions.input_invalid','这项源内容损坏');return db.prepare('SELECT value FROM items WHERE key=?').get(key)?.value??null;},apply(key,value){if(key==='broken'&&syntax)throw new SyntaxError('PRIVATE_DIAGNOSTIC_SENTINEL');db.prepare('INSERT OR REPLACE INTO items VALUES (?,?)').run(key,value as string);},...(ownedLocally?{ownedLocally}:{})});
   const prepared:{key:string;retry:boolean}[]=[];

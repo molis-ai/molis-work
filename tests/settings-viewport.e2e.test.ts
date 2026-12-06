@@ -44,7 +44,7 @@ for (const [width, height] of [[1024, 400], [390, 500]]) {
     const ruleAPI = '/api/settings/authorizations/project-rules?project=' + encodeURIComponent(projectId!);
     const readRules = projectRulesPage(b, projectId!).read;
     const accepted = `document.querySelector('${form} [name=requires_person]').checked`;
-    await waitFor(`!!document.querySelector('${form}')`);
+    await waitFor(`!!document.querySelector('${form}') && !document.querySelector('[data-authorization-rules-section]')?.hidden`);
     const before = await readRules();
     const original = await evaluate<boolean>(accepted);
     await evaluate(accepted + " = " + String(!original));
@@ -52,22 +52,18 @@ for (const [width, height] of [[1024, 400], [390, 500]]) {
     await waitFor(`document.querySelector('${form} [name=requires_person]')?.checked===${original}`);
     assert.equal(await evaluate(accepted), original);
     assert.deepEqual(await readRules(), before);
-    await evaluate(accepted + " = " + String(!original));
-    const reason = '校验规则修改的等待、断线与恢复';
-    await fill(form + ' [name=reason]', reason);
     await command('Network.setBlockedURLs', { urls: [origin + ruleAPI] }, sessionId);
-    await click(form + ' button[type=submit]');
-    const error = form + ' [role=alert]:not([hidden])';
+    await click(form + ' [name=requires_person]');
+    const error = '[data-authorization-rule-error]:not([hidden])';
     await waitFor(`!!document.querySelector('${error}')`);
     assert.equal(await evaluate(accepted), !original);
-    assert.equal(await evaluate(`document.querySelector('${form} [name=reason]').value`), reason);
     assert.deepEqual(await readRules(), before);
     await command('Network.setBlockedURLs', { urls: [] }, sessionId);
     await command('Network.emulateNetworkConditions', { offline: false, latency: 800, downloadThroughput: -1, uploadThroughput: -1 }, sessionId);
-    await click(form + ' button[type=submit]');
-    assert.equal(await evaluate(`document.querySelector('${form} button[type=submit]').disabled && document.querySelector('${form} [name=requires_person]').disabled`), true);
+    await evaluate(`document.querySelector('${form}').requestSubmit()`);
+    assert.equal(await evaluate(`document.querySelector('${form} [name=requires_person]').disabled`), true);
     await command('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }, sessionId);
-    await waitFor("!!document.querySelector('[data-authorization-detail] [role=status]')");
+    await waitFor("!document.querySelector('[data-authorization-rule-status]').hidden");
     assert.equal(await evaluate(accepted), !original);
     const after = await readRules();
     assert.notEqual(after.revision, before.revision);
@@ -76,7 +72,7 @@ for (const [width, height] of [[1024, 400], [390, 500]]) {
     if (!await evaluate("!!document.querySelector('[data-authorization-settings]')")) {
       await navigate(() => command('Page.navigate', { url: prefix + '/settings/rules' }, sessionId));
     }
-    await waitFor(`!!document.querySelector('${form}')`);
+    await waitFor(`!!document.querySelector('${form}') && !document.querySelector('[data-authorization-rules-section]')?.hidden`);
     assert.equal(await evaluate(accepted), !original);
 
     await navigate(() => command('Page.navigate', { url: prefix + '/settings/guidance' }, sessionId));

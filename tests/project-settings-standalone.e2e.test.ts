@@ -311,7 +311,7 @@ test("project settings preserve edits on failed saves and retain guidance and ap
   await navigate(() => command("Page.navigate", { url: origin + prefix + "/settings/rules" }, sessionId));
   const ruleForm = '[data-authorization-rule-form]';
   const rulePath = "/api/settings/authorizations/project-rules?project=" + encodeURIComponent(projectId!);
-  await waitFor(`!!document.querySelector('${ruleForm}')`, 15_000);
+  await waitFor(`!!document.querySelector('${ruleForm}') && !document.querySelector('[data-authorization-rules-section]')?.hidden`, 15_000);
   const beforeRules = boardSnapshot(browser.store, DEMO_PROJECT_ID).cursor;
   const accepted = `document.querySelector('${ruleForm} [name=requires_person]').checked`;
   const original = await evaluate<boolean>(accepted);
@@ -320,22 +320,19 @@ test("project settings preserve edits on failed saves and retain guidance and ap
   await waitFor(`document.querySelector('${ruleForm} [name=requires_person]')?.checked===${original}`);
   assert.equal(await evaluate(accepted), original);
   assert.equal(boardSnapshot(browser.store, DEMO_PROJECT_ID).cursor, beforeRules);
-  await evaluate(accepted + " = " + String(!original));
-  await fill(ruleForm + " [name=reason]", "保留断线前的修改");
   await command("Network.setBlockedURLs", { urls: [origin + rulePath] }, sessionId);
-  await click(ruleForm + ' button[type=submit]');
-  await waitFor(`document.querySelector('${ruleForm} [role=alert]:not([hidden])') && !document.querySelector('${ruleForm} button[type=submit]').disabled`);
+  await click(ruleForm + ' [name=requires_person]');
+  await waitFor(`!document.querySelector('[data-authorization-rule-error]').hidden && !document.querySelector('${ruleForm} [name=requires_person]').disabled`);
   assert.equal(await evaluate(accepted), !original);
-  assert.equal(await evaluate(`document.querySelector('${ruleForm} [name=reason]').value`), "保留断线前的修改");
   await command("Network.setBlockedURLs", { urls: [] }, sessionId);
-  await click(ruleForm + ' button[type=submit]');
-  await waitFor("!!document.querySelector('[data-authorization-detail] [role=status]')");
+  await evaluate(`document.querySelector('${ruleForm}').requestSubmit()`);
+  await waitFor("!document.querySelector('[data-authorization-rule-status]').hidden");
   assert.equal(await evaluate(accepted), !original);
   await reloadPage();
   if (!await evaluate("!!document.querySelector('[data-authorization-settings]')")) {
     await navigate(() => command("Page.navigate", { url: origin + prefix + "/settings/rules" }, sessionId));
   }
-  await waitFor(`!!document.querySelector('${ruleForm}')`, 15_000);
+  await waitFor(`!!document.querySelector('${ruleForm}') && !document.querySelector('[data-authorization-rules-section]')?.hidden`, 15_000);
   assert.equal(await evaluate(accepted), !original);
 });
 
@@ -489,23 +486,19 @@ for (const mode of ["B", "C"] as const) test(`RAC-2849 ${mode}: platform project
   if (mode === "C") assert.ok(traffic.responses.some(item => item.frame === surface.frameId && item.status === 200 && item.url === b.origin + path));
   if (mode === "B") {
     await surface.waitFor("!!document.querySelector('[data-work-surface=settings] [data-authorization-settings]')");
-    await surface.click('[data-authorization-view="rules"]');
     await fillSettings(surface, '[data-authorization-project]', b.projectId!);
   }
   const form = "[data-authorization-rule-form]", checkbox = `document.querySelector('${form} [name=requires_person]')`;
-  await surface.waitFor(`!!${checkbox}`);
+  await surface.waitFor(`!!${checkbox} && !document.querySelector('[data-authorization-rules-section]')?.hidden`);
   assert.equal(await surface.evaluate("!!document.querySelector('[data-coding-method-library],[data-coding-mcp-settings],[data-shelf-settings]')"), false);
   const current = await surface.evaluate<boolean>(checkbox + ".checked");
-  await surface.evaluate(`${checkbox}.checked=${!current}`);
-  const reason = "审批规则验证 " + mode;
-  await fillSettings(surface, form + " [name=reason]", reason);
-  await surface.click(form + " [type=submit]");
-  await surface.waitFor("!!document.querySelector('[data-authorization-detail] [role=status]')");
+  await surface.click(form + " [name=requires_person]");
+  await surface.waitFor("!document.querySelector('[data-authorization-rule-status]')?.hidden");
   await surface.waitFor(`${checkbox}?.checked===${!current}`);
   const api = "/api/settings/authorizations/project-rules";
   assert.equal(traffic.posts(api, surface.frameId).length, 1, "one intent reaches the registered rules client once");
   const after = await projectRulesPage(b, b.projectId!).read();
-  assert.ok(after.rules.some(rule => rule.scope.kind === "project_default" && rule.state === "active" && rule.requires_person === !current && rule.reason === reason));
+  assert.ok(after.rules.some(rule => rule.scope.kind === "project_default" && rule.state === "active" && rule.requires_person === !current));
   assert.equal(traffic.requests.filter(item => item.method === "POST" && /\/api\/plugins\/(?:4195638c-0ef3-4d89-9f95-e97baad5e8c8|system\.shelf)\//u.test(item.url)).length, 0);
   assert.deepEqual(traffic.errors, []);
   await settingsShot(b, mode + "-goals-rules");

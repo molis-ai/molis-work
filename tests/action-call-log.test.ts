@@ -353,16 +353,13 @@ test("a contract failure keeps the fact and not the fields: a record keyed by wh
       assert.ok((error as ActionError).message.includes(label), "the caller keeps the whole message");
       return true;
     });
-    // A command that ran and returned something the contract does not allow is a failed row, which keeps its message: cut before the field path.
-    await assert.rejects(host.actionClient(project).invoke(caller, keyedResult, {}), error => {
-      assert.equal((error as ActionError).code, "actions.output_invalid_after_effect");
-      assert.ok((error as ActionError).message.includes(label), "the caller keeps the whole message");
-      return true;
-    });
+    // A command that ran and returned something the contract does not allow still hands its result over (decision 70, D-34): the row is a
+    // success that notes where the result did not fit, by the schema's own paths, so the key the person typed is not among them.
+    assert.deepEqual(await host.actionClient(project).invoke(caller, keyedResult, {}), { [label]: "不是整数" });
     const rows = new Map(log.list(project.project_id).map(row => [row.capability_id, row]));
     const refused = rows.get(keyed.capability_id)!, ran = rows.get(keyedResult.capability_id)!;
     assert.deepEqual([refused.refused, refused.code, refused.message], [true, "actions.input_invalid", undefined], "a refused row has no message at all");
-    assert.deepEqual([ran.refused, ran.code, ran.message], [undefined, "actions.output_invalid_after_effect", "操作已执行，但结果不符合能力合同"]);
+    assert.deepEqual([ran.ok, ran.code, ran.message, ran.output_mismatch], [true, undefined, undefined, ["#/additionalProperties/type type"]]);
     assert.ok(!readFileSync(join(home, "logs/action-calls.jsonl"), "utf8").includes(label), "the field name is the input's, and the input is never written");
   } finally { await host.close(); }
 }));

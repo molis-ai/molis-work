@@ -168,7 +168,7 @@ test("B42-F01 a Prologue preflight refusal has no usage, and a response held bac
   });
 });
 
-test("configured image input goes to an unmarked or vision model, is refused for a model marked as not seeing, and refuses a late result after vision is disabled (decision 51)", async () => fixture(async f => {
+test("configured image input goes to an unmarked or vision model and is refused for a model marked as not seeing (decision 51); a late answer after vision is unmarked is kept (decision 70)", async () => fixture(async f => {
   configure(f);
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64");
   await writeFile(join(f.home, "original.png"), png);
@@ -188,8 +188,9 @@ test("configured image input goes to an unmarked or vision model, is refused for
   assert.ok(!JSON.stringify(f.requests.at(-1)!.body).includes(UNMARKED_IMAGES_NOTE), "a model marked as seeing images is not told");
   const parts = f.requests.at(-1)!.body.messages.at(-1).content;
   assert.equal(parts.find((part: any) => part.type === "image_url").image_url.url, `data:image/png;base64,${png.toString("base64")}`);
+  // The pictures already went and the answer is paid for: marking the model as not seeing changes what is sent next time, not this answer.
   f.answer(async () => { setVision(false); return { choices: [{ message: { content: "late answer" } }] }; });
-  await assert.rejects(complete("Describe the original.", options), { code: "actions.configuration_changed" });
+  assert.equal(await complete("Describe the original.", options), "late answer");
   assert.equal(f.requests.length, 3);
 }));
 
@@ -280,7 +281,8 @@ test("discovery never decrypts; an explicit selection stays invalid rather than 
   assert.ok(second.connection_id);
 }));
 
-for (const change of ["disconnect", "disable", "replace-model", "replace-key", "delete"] as const) {
+// Withdrawals (C-09): the connection revoked (even if enabled again before the answer), the provider switched off, its model or key replaced, or it removed.
+for (const change of ["disconnect", "disable", "disable-then-enable", "replace-model", "replace-key", "delete"] as const) {
   test(`a real pending request rejects its result after ${change}`, async () => fixture(async f => {
     const connection = configure(f);
     let entered!: () => void, release!: () => void;
@@ -302,6 +304,7 @@ for (const change of ["disconnect", "disable", "replace-model", "replace-key", "
     try {
       if (change === "replace-key") withConnectorConnections(f.home, store => store.replaceToken(connection.connection_id, "replacement-fixture-key"));
       if (change === "disconnect") withConnectorConnections(f.home, store => store.disconnect(connection.connection_id));
+      if (change === "disable-then-enable") withConnectorConnections(f.home, store => { store.setEnabled(connection.connection_id, false); store.setEnabled(connection.connection_id, true); });
       if (change === "disable") f.catalog.models.upsert({ ...f.catalog.models.get("configured")!, enabled: false });
       if (change === "replace-model") f.catalog.models.upsert({ ...f.catalog.models.get("configured")!, models: [{ model_id: "replacement", enabled: true }] });
       if (change === "delete") f.catalog.models.remove("configured");
@@ -309,6 +312,37 @@ for (const change of ["disconnect", "disable", "replace-model", "replace-key", "
     await rejected;
     assert.equal((await client.invoke(caller, lingguangActions.getConversation, { id: conversation.id })).messages.length, 0);
     assert.equal(f.requests.length, 1);
+  }));
+}
+
+// Decision 70: an edit that is the person's setting for next time is not a withdrawal. The answer already paid for is kept and saved.
+for (const change of ["rename-provider", "rename-connection", "edit-model", "add-model"] as const) {
+  test(`a real pending request keeps its answer after ${change}`, async () => fixture(async f => {
+    const connection = configure(f);
+    let entered!: () => void, release!: () => void;
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    const resumed = new Promise<void>(resolve => { release = resolve; });
+    f.answer(async () => { entered(); await resumed; return { choices: [{ message: { content: "kept answer" } }] }; });
+    const created = await f.catalog.createProject({ display_name: "Pending request", actor_id: "test" });
+    f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "lingguang", actor_id: "test" });
+    const ref = molisWorkHostProjectReference({ databasePath: created.database_path, projectId: created.project_id });
+    const caller = { actor_id: "test", project_id: created.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: LINGGUANG_ACTION_PERMISSIONS };
+    const client = f.host.actionClient(ref);
+    const { spark } = await client.invoke(caller, lingguangActions.create, { body: "材料" });
+    const { conversation } = await client.invoke(caller, lingguangActions.openConversation, { spark_ids: [spark.id] });
+    const pending = client.invoke(caller, lingguangActions.message, { id: conversation.id, body: "before the edit" });
+    await started;
+    try {
+      const provider = f.catalog.models.get("configured")!;
+      if (change === "rename-provider") f.catalog.models.upsert({ ...provider, display_name: "Renamed provider" });
+      if (change === "rename-connection") withConnectorConnections(f.home, store => store.rename(connection.connection_id, "Renamed connection"));
+      if (change === "edit-model") f.catalog.models.upsert({ ...provider, models: provider.models.map(model => ({ ...model, display_name: "Renamed model", context_tokens: 64_000 })) });
+      if (change === "add-model") f.catalog.models.upsert({ ...provider, models: [...provider.models, { model_id: "another-model", enabled: true }] });
+    } finally { release(); }
+    await pending;
+    const messages = (await client.invoke(caller, lingguangActions.getConversation, { id: conversation.id })).messages;
+    assert.ok(messages.some(message => message.body.includes("kept answer")), "the paid answer was saved");
+    assert.equal(f.requests.length, 1, "and nothing was asked twice");
   }));
 }
 

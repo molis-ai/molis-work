@@ -261,6 +261,14 @@ export function validateActionValue(validate: ActionValidator, value: unknown, s
   throw new ActionError(`actions.${side}_invalid`, `${side === "input" ? "输入" : "结果"}不符合能力合同：${detail}`);
 }
 
+/**
+ * Which parts of the schema the last value `validate` checked did not fit, for a record someone else reads later: the schema's own paths
+ * and constraints, never the value's (a key of a record can be what a person typed), so nothing of the value reaches it.
+ */
+export function schemaMismatch(validate: ActionValidator): string[] {
+  return [...new Set((validate.errors ?? []).map(e => `${e.schemaPath} ${e.keyword}`))];
+}
+
 /** Check an input the way the action service does: undeclared fields dropped, then the schema. Answers what the handler would get. */
 export function assertActionInput(schema: ActionSchema, value: unknown): unknown {
   const kept = withoutUndeclared(schema, value);

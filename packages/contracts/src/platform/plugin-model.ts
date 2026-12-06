@@ -43,7 +43,10 @@ export interface PluginModelRequest {
   readonly onText?: (delta: string) => void;
   /** One more of the plugin's own registered instructions, sent as the system prompt in the person's version. */
   readonly system?: InstructionPrompt;
-  /** "json": the answer is decoded (a code fence around it is allowed) and handed over as `value`. The default is "text". */
+  /**
+   * "json": the answer is decoded (a code fence around it is allowed) and handed over as `value`; an answer that does not decode is still
+   * handed over, as `text` with `json_invalid`. The default is "text".
+   */
   readonly output?: "text" | "json";
   /** Up to `PLUGIN_MODEL_LIMITS.max_timeout_ms`. */
   readonly timeout_ms?: number;
@@ -64,6 +67,11 @@ export interface PluginModelResult {
   readonly text: string;
   /** Only with `output: "json"`: the decoded answer. The plugin checks its shape; the service checks only that it is JSON. */
   readonly value?: unknown;
+  /**
+   * Only with `output: "json"`: the answer is not JSON, so there is no `value`. It is the plugin's all the same (decision 70: a paid answer
+   * is not thrown away): `text` is what the model wrote, for the plugin to keep, show or ask again about.
+   */
+  readonly json_invalid?: true;
   /** Only when the provider reported it; a model the Host was given for a test reports nothing. */
   readonly usage?: { readonly input_tokens: number; readonly output_tokens: number };
 }

@@ -6,7 +6,11 @@ export interface PluginAgentRunInput {
   title: string;
   task: string;
   workspace_id?: string;
-  /** At most ten minutes; cancelling the enclosing action also cancels this run. */
+  /**
+   * How long the plugin waits for the answer, used as given (D-30); absent, the run has no clock of its own. It ends only the wait: a run
+   * that has answered is the plugin's. Cancelling the enclosing action, stopping the plugin or revoking `agent:run` cancels the run and
+   * discards its answer.
+   */
   timeout_ms?: number;
   /**
    * The key of one of this installation's task grant subjects (`TASK_GRANT_SUBJECT_KEY_PATTERN`, `services/agent-task-grants`): the

@@ -208,7 +208,8 @@ test("a Home execution service held by another process is reported as such, not 
     error.code === "actions.service_unavailable" && /另一个 Molis Work 进程/.test(error.message ?? "") && !/模型返回|超时/.test(error.message ?? ""));
 });
 
-test("cancellation and the operation deadline cover the check after a model result", { timeout: 5_000 }, async () => {
+// Decision 70 / D-34: once the model has answered, the deadline no longer drops the answer; a cancellation still does (C-09).
+test("a cancellation covers the check after a model result; the deadline does not, and the answer is kept", { timeout: 5_000 }, async () => {
   for (const stop of ["cancel", "timeout"] as const) {
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
     const controller = new AbortController(); let checks = 0, calls = 0;
@@ -217,11 +218,18 @@ test("cancellation and the operation deadline cover the check after a model resu
       beforeDispatch: async () => { if (++checks === 2) { entered.resolve(); await release.promise; } } });
     let timer: ReturnType<typeof setTimeout> | undefined;
     const watchdog = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("result check exceeded deadline")), 2_000); });
-    const rejected = assert.rejects(Promise.race([pending, watchdog]), stop === "cancel" ? /explicit user cancellation/ : /材料已保留/);
+    const settled = Promise.race([pending, watchdog]);
     try {
       await entered.promise;
-      if (stop === "cancel") controller.abort(new Error("explicit user cancellation"));
-      await rejected; assert.equal(calls, 1);
+      if (stop === "cancel") {
+        controller.abort(new Error("explicit user cancellation"));
+        await assert.rejects(settled, /explicit user cancellation/);
+      } else {
+        await new Promise(resolve => setTimeout(resolve, 300));
+        release.resolve();
+        assert.equal(await settled, "late result");
+      }
+      assert.equal(calls, 1);
     } finally { clearTimeout(timer); release.resolve(); }
   }
 });

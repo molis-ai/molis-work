@@ -19,7 +19,7 @@ const require = createRequire(new URL("../horizontal/agent-host/package.json", i
 const { createRuntime } = await import(require.resolve("@prologue/sdk"));
 const { createNodeHost } = await import(require.resolve("@prologue/sdk/node"));
 
-test("Host structured generation exposes real Run progress and receipts, and invalid output never succeeds", { timeout: 20_000 }, async () => {
+test("Host structured generation exposes real Run progress and receipts; an answer that fails the structure is kept as text, never as structured, and never retried", { timeout: 20_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "prologue-structured-host-"));
   let text = '{"title":"valid"}', requests = 0;
   const server = createServer(async (request, response) => {
@@ -48,11 +48,10 @@ test("Host structured generation exposes real Run progress and receipts, and inv
     assert.equal(result.usage[0]?.input.tokens, 8);
     assert.ok(events.indexOf("started") < events.indexOf("text-delta")); assert.ok(events.includes("usage-recorded"));
     text = '{"title":""}';
-    await assert.rejects(generate("return title JSON", options), (error: any) => {
-      assert.equal(error.code, "MODEL_STRUCTURED_INVALID"); assert.equal(error.execution.state, "failed");
-      assert.equal(error.execution.usage[0].output.tokens, 2); assert.notEqual(error.execution.run_ref.id, result.run_ref.id);
-      return true;
-    });
+    // An answer that fails the structure is still the model's answer, paid for: kept as text, without `structured` (decision 70).
+    const kept = await generate("return title JSON", options);
+    assert.deepEqual([kept.kept, kept.value, "structured" in kept], ["structure_invalid", '{"title":""}', false]);
+    assert.equal(kept.usage[0]?.output.tokens, 2); assert.notEqual(kept.run_ref.id, result.run_ref.id);
     assert.equal(requests, 2, "invalid format must not silently retry a billed call");
   } finally {
     await adapter.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));

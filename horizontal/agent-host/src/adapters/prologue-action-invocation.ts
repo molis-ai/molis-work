@@ -60,10 +60,9 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
     if (error instanceof ActionError && code === "actions.outcome_unknown") {
       throw createPrologueError("EFFECT_RECONCILE_REQUIRED", `${error.code}: ${error.message}`);
     }
-    if (write && (signal.aborted || code === "actions.timeout" || code === "actions.output_invalid_after_effect")) {
-      if (write.result && (signal.aborted || code === "actions.timeout")) write.review?.keepLateResult?.(write.result);
-      const reason = code === "actions.output_invalid_after_effect" ? "its result was invalid" : "it was stopped or reached its declared time limit";
-      throw createPrologueError("EFFECT_RECONCILE_REQUIRED", `actions.outcome_unknown: "${write.name}" was sent but did not finish (${reason}); it may or may not have taken effect. Do not submit it again: first check the original result or read the object back and tell the person what happened.`);
+    if (write && (signal.aborted || code === "actions.timeout")) {
+      if (write.result) write.review?.keepLateResult?.(write.result);
+      throw createPrologueError("EFFECT_RECONCILE_REQUIRED", `actions.outcome_unknown: "${write.name}" was sent but did not finish (it was stopped or reached its declared time limit); it may or may not have taken effect. Do not submit it again: first check the original result or read the object back and tell the person what happened.`);
     }
     if (error instanceof ActionError && code === "actions.timeout") throw createPrologueError("TOOL_TIMEOUT", error.message);
     if (signal.aborted) throw createPrologueError("CANCELLED", "The action was cancelled.");

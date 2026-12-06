@@ -257,9 +257,9 @@ function preparedInput(card: ActionCard, values: Record<string, string>, refuse:
 
 /**
  * Platform codes after which the call may have landed: delivery was not confirmed, or the Host was replaced mid-call (it
- * does not resend), or the owner failed after its effect, or its output was invalid after it (W2-18-CARD-UNKNOWN-01).
+ * does not resend), or the owner failed after its effect (W2-18-CARD-UNKNOWN-01).
  */
-const OUTCOME_UNKNOWN: ReadonlySet<string> = new Set(["actions.outcome_unknown", "actions.output_invalid_after_effect", "actions.delivery_unknown", "actions.host_replaced"]);
+const OUTCOME_UNKNOWN: ReadonlySet<string> = new Set(["actions.outcome_unknown", "actions.delivery_unknown", "actions.host_replaced"]);
 const CANCELLED_OR_REVOKED_CODES: ReadonlySet<string> = new Set(["actions.cancelled", "actions.forbidden", "actions.unauthenticated", "actions.plugin_disabled", "actions.stopped"]);
 
 /**

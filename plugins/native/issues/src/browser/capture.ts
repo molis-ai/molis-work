@@ -9,7 +9,7 @@ const UNSENT = "molis:issue-unsent";
 /** Beside the model's own limit: still waiting after this long, the draft is retired first so a late answer cannot save beside one made by hand. */
 const ORGANIZE_LIMIT_MS = 120_000;
 const MODEL_DOWN = ["actions.connection_required", "plugin.model_failed"];
-const NO_WORDS_OF_OURS = ["actions.execution_failed", "plugin.model_output_invalid"];
+const NO_WORDS_OF_OURS = ["actions.execution_failed"];
 
 type Stored = Omit<Pending, "images"> & { shots?: number };
 

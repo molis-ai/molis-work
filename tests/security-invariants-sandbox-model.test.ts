@@ -50,7 +50,7 @@ const handler = `
   let answer;
   try { answer = await services.model.complete(prompt, request); }
   catch (error) { services.probe.report({ error: error.code ?? error.name }); if (!input.after) return "done"; }
-  if (answer) services.probe.report({ ok: { text: answer.text, ...("value" in answer ? { value: answer.value } : {}), ...(answer.usage ? { usage: answer.usage } : {}) },
+  if (answer) services.probe.report({ ok: { text: answer.text, ...("value" in answer ? { value: answer.value } : {}), ...(answer.json_invalid ? { json_invalid: answer.json_invalid } : {}), ...(answer.usage ? { usage: answer.usage } : {}) },
     keys: Object.keys(answer).sort() });
   if (input.after) {
     if (answer) await services.probe.hold();
@@ -183,8 +183,9 @@ test("S-66 RAC-232 a call cancelled or revoked before the model is asked, or whi
   let asks = 0;
   assert.deepEqual(await r.call({}, { caller: { beforeEffect: async () => { if (++asks > 2) await cancelled(); } } }), { error: "actions.cancelled" }, "authority gone while the model answered");
   assert.equal(r.model.calls.length, 1, "the model answered, and the answer was kept from the plugin");
+  // An answer that is not JSON is not a refusal: it was asked for and paid for, so it reaches the plugin as text (decision 70).
   const j = await rig(t, standIn("not json at all"));
-  assert.deepEqual(await j.invoke({ data: "x", output: "json" }), { error: "plugin.model_output_invalid" }, "the output is not JSON");
+  assert.deepEqual((await j.invoke({ data: "x", output: "json" }) as { ok: unknown }).ok, { text: "not json at all", json_invalid: true }, "the output is not JSON");
 });
 
 test("S-66 RAC-233 a request names an instruction the definition registered and carries no prompt: the person's version is what is sent, an unregistered or another owner's is refused", { timeout: 60_000 }, async t => {

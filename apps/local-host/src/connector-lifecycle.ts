@@ -17,6 +17,21 @@ export function subscribeConnectorChanges(home: string, listener: (id: string) =
   return () => { rows.delete(listener); if (!rows.size) listeners.delete(name); };
 }
 
+// How many times each connection was invalidated since this Host first asked about its Home. A rename invalidates nothing, so it moves no
+// mark; a disable, a removal, a new token or a new account does, and a mark that moved stays moved when the connection comes back.
+const changeMarks = new Map<string, Map<string, number>>();
+/** This connection's revocation count: work that read it before a model was sent reads it again before keeping the answer (C-09). */
+export function connectorChangeMark(home: string, id: string): number {
+  const name = connectorHomeKey(home);
+  let marks = changeMarks.get(name);
+  if (!marks) {
+    const counted = new Map<string, number>();
+    subscribeConnectorChanges(name, changed => { counted.set(changed, (counted.get(changed) ?? 0) + 1); });
+    changeMarks.set(name, marks = counted);
+  }
+  return marks.get(id) ?? 0;
+}
+
 const requests = new Map<string, Map<AbortController, { done: Promise<void>; binding?: string }>>();
 const key = (home: string, id: string) => JSON.stringify([connectorHomeKey(home), id]);
 const bindingKey = (binding: ConnectorBindingKey) => JSON.stringify([binding.scope_id, binding.plugin_id, binding.slot_id]);

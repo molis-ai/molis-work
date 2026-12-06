@@ -1,10 +1,19 @@
-import { collectRun, type ExactRef, type Runtime } from "@prologue/sdk";
+import { collectRun, decodeJsonOutput, type ExactRef, type Runtime } from "@prologue/sdk";
 import { withInferenceImages } from "./prologue-inference-materials.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 import { PrologueInferenceError, isDispatchRefusal, markDispatchRefusal, type PrologueCredentialInput, type PrologueInferenceClient, type PrologueTextInput, type PrologueTextResult } from "../inference.js";
 
 /** The most one picture resource may hold before it is copied out, whoever asks. */
 const IMAGE_RESOURCE_BYTES = 20 * 1024 * 1024;
+/** The longest string V8 holds (2^29 - 24 UTF-16 units): the one bound on collected text, a physical one, not a business limit (D-30). */
+const LONGEST_TEXT_CHARS = 0x1fff_ffe8;
+
+/**
+ * One bounded call's two ways to end. `signal` ends the wait for the model: a cancellation, a revocation or the call's clock. Once the
+ * model has answered (`answered()`), only `current()`'s cancellation still applies: the clock is for a model that does not answer, never
+ * a reason to throw an answer away (decision 70); a cancellation or revocation still is (C-09).
+ */
+interface InferenceWait { readonly signal: AbortSignal; answered(): void; current(): AbortSignal }
 
 /** Borrows the owning Runtime; never constructs a Host or a second model execution path. */
 export function createPrologueInference(runtime: Runtime,
@@ -13,69 +22,85 @@ export function createPrologueInference(runtime: Runtime,
 ): PrologueInferenceClient & { close(): Promise<void> } {
   const active = new Map<AbortController, Promise<unknown>>();
   let closed = false;
-  const bounded = <T>(input: { signal?: AbortSignal; timeout_ms: number }, operation: (signal: AbortSignal) => Promise<T>): Promise<T> => {
+  const bounded = <T>(input: { signal?: AbortSignal; timeout_ms: number }, operation: (wait: InferenceWait) => Promise<T>): Promise<T> => {
     if (closed) return Promise.reject(new PrologueInferenceError("agent.inference.closed", "推理服务已关闭"));
     if (!Number.isFinite(input.timeout_ms) || input.timeout_ms <= 0) return Promise.reject(new PrologueInferenceError("agent.inference.invalid_timeout", "推理时限无效"));
     const controller = new AbortController();
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(input.timeout_ms), ...(input.signal ? [input.signal] : [])]);
-    const task = (async () => { signal.throwIfAborted(); try { return await operation(signal); } catch (error) { signal.throwIfAborted(); throw safeError(error); } })();
+    const cancel = AbortSignal.any([controller.signal, ...(input.signal ? [input.signal] : [])]);
+    const deadline = AbortSignal.timeout(input.timeout_ms), signal = AbortSignal.any([cancel, deadline]);
+    let received = false;
+    const wait: InferenceWait = { signal, answered: () => { received = true; }, current: () => received ? cancel : signal };
+    const task = (async () => { signal.throwIfAborted(); try { return await operation(wait); } catch (error) { wait.current().throwIfAborted(); throw safeError(error); } })();
     active.set(controller, task);
     void task.finally(() => active.delete(controller)).catch(() => {});
-    return waitForInference(task, signal);
+    return waitForInference(task, cancel, deadline, () => received);
   };
-  const execute = <T>(input: PrologueCredentialInput, signal: AbortSignal, operation: (ref: ExactRef<"credential">, check: () => Promise<void>) => Promise<T>): Promise<T> => (async () => {
-    const prepared = await waitForInference(credential(input, signal), signal);
+  const execute = <T>(input: PrologueCredentialInput, wait: InferenceWait, operation: (ref: ExactRef<"credential">, check: () => Promise<void>) => Promise<T>): Promise<T> => (async () => {
+    const prepared = await waitForInference(credential(input, wait.signal), wait.signal);
     let refused: Error | undefined;
     const guard = async () => {
+      const signal = wait.current();
       try { signal.throwIfAborted(); await waitForInference(prepared.assertCurrent(), signal); signal.throwIfAborted(); await waitForInference(Promise.resolve(input.beforeDispatch?.()), signal); signal.throwIfAborted(); }
       catch (error) { if (!signal.aborted && error instanceof Error) refused = markDispatchRefusal(error); throw error; }
     };
     try {
       await guard();
-      return await withDispatchGuard({ beforeEffect: guard, assertCurrent: () => { signal.throwIfAborted(); if (closed) throw new PrologueInferenceError("agent.inference.closed", "推理服务已关闭"); } },
-        async () => { const value = await operation(prepared.ref, guard); await guard(); return value; });
+      return await withDispatchGuard({ beforeEffect: guard, assertCurrent: () => { wait.current().throwIfAborted(); if (closed) throw new PrologueInferenceError("agent.inference.closed", "推理服务已关闭"); } },
+        async () => { const value = await operation(prepared.ref, guard); wait.answered(); await guard(); return value; });
     } catch (error) { throw refused ?? error; }
   })();
-  const completeTextResult = (input: PrologueTextInput): Promise<PrologueTextResult> => bounded(input, signal => execute(input, signal, async (credentialRef, check) => {
+  const completeTextResult = (input: PrologueTextInput): Promise<PrologueTextResult> => bounded(input, wait => execute(input, wait, async (credentialRef, check) => {
     return withInferenceImages(runtime, input.images, check, async attachments => {
       const session = await runtime.sessions.create({ ephemeral: true });
       try {
-        signal.throwIfAborted();
+        wait.signal.throwIfAborted();
         const run = await session.startRun({ protocol: input.protocol, endpoint: input.endpoint, model: input.model,
           credentialRef, ...(attachments ? { attachments } : {}), messages: [...(input.system ? [{ role: "system" as const, text: input.system }] : []), { role: "user", text: input.prompt }], timeoutMs: input.timeout_ms,
           params: { maxOutputTokens: input.max_output_tokens, ...(input.structured ? { structured: input.structured } : {}) },
           ...(input.prompt_cache && input.prompt_cache !== "off" ? { promptCache: input.prompt_cache } : {}) });
         try { input.onProgress?.({ type: "started", run_ref: run.ref }); }
         catch (error) { await run.cancel(); throw error; }
-        const result = await collectRun(run, { signal, maxTextChars: 180_000, maxEvents: 100_000, onEvent: event => {
+        // Events are only counted, so their bound is none; the text's is what one string can hold.
+        const result = await collectRun(run, { signal: wait.signal, maxTextChars: LONGEST_TEXT_CHARS, maxEvents: Number.MAX_SAFE_INTEGER, onEvent: event => {
           if (event.type === "text-delta" || event.type === "model-reported" || event.type === "usage-recorded") input.onProgress?.(event);
         } });
-        // Reaching the collector's bounds does not end the run: it is stopped here, and its partial text is not a result.
+        wait.answered();
+        // Text past what one string holds does not end the run: it is stopped here, and what came is kept.
         if (result.truncated) await run.cancel();
         const execution = { run_ref: result.ref, state: result.state ?? "cancelled", configuredModel: input.model, reportedModels: result.reportedModels, usage: result.usage };
         input.onReceipt?.(execution);
-        if (result.truncated) throw new PrologueInferenceError("agent.inference.truncated", "模型输出超过了能收下的长度，已停止，原材料已保留", undefined, execution);
+        const kept = (reason: NonNullable<PrologueTextResult["kept"]>): PrologueTextResult => ({ ...execution, state: "completed", value: result.text, kept: reason });
+        if (result.truncated) {
+          if (!result.text.trim()) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回文字", undefined, execution);
+          return kept("truncated");
+        }
         if (result.state !== "completed") {
           const error = result.terminal.type === "failed" ? safeError(result.terminal.error) : undefined;
+          // Prologue checked a requested structure after the model finished and found it wanting: the answer is still the model's.
+          if (error instanceof PrologueInferenceError && error.code === "MODEL_STRUCTURED_INVALID" && result.text.trim()) return kept("structure_invalid");
           throw new PrologueInferenceError(error instanceof PrologueInferenceError ? error.code : `inference.${result.state}`, "模型未完成，原材料已保留",
             error instanceof PrologueInferenceError ? error.status : undefined, execution);
         }
-        signal.throwIfAborted();
+        wait.current().throwIfAborted();
         if (!result.text.trim()) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回文字", undefined, execution);
-        return { ...execution, state: "completed", value: result.text,
-          ...(input.structured && input.structured.mode !== "none" ? { structured: JSON.parse(result.text) as unknown } : {}),
-        };
+        if (!input.structured || input.structured.mode === "none") return { ...execution, state: "completed", value: result.text };
+        // Decoded the way Prologue checked it (a code fence around the JSON is allowed).
+        const decoded = decodeJsonOutput(result.text, { allowCodeFence: true });
+        return decoded.ok ? { ...execution, state: "completed", value: result.text, structured: decoded.value } : kept("structure_invalid");
       } finally { await session.archive(); }
     });
   }));
   return {
     completeTextResult,
     async completeText(input) { return (await completeTextResult(input)).value; },
-    generateImages: input => bounded(input, signal => execute(input, signal, async credentialRef => {
+    generateImages: input => bounded(input, wait => execute(input, wait, async credentialRef => {
       const receipt = await runtime.images.generate({ protocol: input.protocol, endpoint: input.endpoint, model: input.model,
         credentialRef, prompt: input.prompt,
         ...(input.size ? { size: input.size as `${number}x${number}` } : {}),
-        ...(input.aspect_ratio ? { aspectRatio: input.aspect_ratio as `${number}:${number}` } : {}), timeoutMs: input.timeout_ms, signal });
+        ...(input.aspect_ratio ? { aspectRatio: input.aspect_ratio as `${number}:${number}` } : {}), timeoutMs: input.timeout_ms, signal: wait.signal });
+      // The pictures exist and are paid for: reading them out is no longer the clock's to stop.
+      wait.answered();
+      const signal = wait.current();
       const images: { bytes: Uint8Array; mime?: string }[] = [];
       try {
         // Every size is checked against the caller's cap before the first buffer: a batch that does not fit is refused whole, nothing read.
@@ -103,9 +128,9 @@ export function createPrologueInference(runtime: Runtime,
         return images;
       } finally { for (const ref of receipt.images) await runtime.resources.revoke(ref); }
     })),
-    evaluateTypeSafe: input => bounded(input, signal => execute(input, signal, async credentialRef => {
+    evaluateTypeSafe: input => bounded(input, wait => execute(input, wait, async credentialRef => {
       return runtime.typesafe.evaluate({ protocol: "typesafe", endpoint: input.endpoint, model: input.model, credentialRef,
-        state: input.state, questions: input.questions, timeoutMs: input.timeout_ms, signal });
+        state: input.state, questions: input.questions, timeoutMs: input.timeout_ms, signal: wait.signal });
     })),
     async close() { closed = true; for (const controller of active.keys()) controller.abort(); await Promise.allSettled([...active.values()]); },
   };
@@ -117,11 +142,14 @@ function safeError(error: unknown): Error {
   return new PrologueInferenceError(code, "模型请求失败，原材料已保留", status);
 }
 
-function waitForInference<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) { void work.catch(() => {}); return Promise.reject(signal.reason); }
+/** Waits for `work` until `signal` aborts; `deadline` ends the wait too, but only while `answered` says the model has not answered yet. */
+function waitForInference<T>(work: Promise<T>, signal: AbortSignal, deadline?: AbortSignal, answered: () => boolean = () => false): Promise<T> {
+  if (signal.aborted || deadline?.aborted) { void work.catch(() => {}); return Promise.reject(signal.aborted ? signal.reason : deadline!.reason); }
   return new Promise<T>((resolve, reject) => {
     const abort = () => reject(signal.reason);
+    const expire = () => { if (!answered()) reject(deadline!.reason); };
     signal.addEventListener("abort", abort, { once: true });
-    void work.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+    deadline?.addEventListener("abort", expire, { once: true });
+    void work.then(resolve, reject).finally(() => { signal.removeEventListener("abort", abort); deadline?.removeEventListener("abort", expire); });
   });
 }

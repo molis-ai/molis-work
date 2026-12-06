@@ -22,8 +22,6 @@ export const pluginModelErrors = defineErrorCodes("plugin", {
   model_limit_exceeded: "invalid",
   /** An explicit selection must name both an existing provider and a model, never a partial default. */
   model_selection_invalid: "invalid",
-  /** The model answered, but not with JSON, though JSON was asked for. */
-  model_output_invalid: "upstream",
   model_failed: "upstream",
 });
 
@@ -174,9 +172,8 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
         ...(answer.execution ? { execution: structuredClone(answer.execution) } : {}), validateResult };
       if (checked.output === "text") return result;
       const decoded = port.decodeJson(answer.text);
-      if (!decoded.ok) throw Object.assign(pluginModelErrors.model_output_invalid("模型没有返回有效的 JSON，结果未交给插件"),
-        { ...(result.execution ? { execution: result.execution } : {}), validateResult });
-      return { ...result, value: decoded.value };
+      // An answer that is not JSON is still the plugin's: it was asked for and paid for (decision 70). Only the checks above withhold it.
+      return decoded.ok ? { ...result, value: decoded.value } : { ...result, json_invalid: true as const };
     },
   });
 }

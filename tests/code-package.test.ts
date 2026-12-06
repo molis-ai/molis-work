@@ -107,6 +107,25 @@ test("each partition's instance of a code package runs its code in a worker of i
   await definition.stop!(context("p2"));
 });
 
+test("an instance stopped while its start was still reaching the ExtensionHost loads no worker", async () => {
+  const directory = join(home, "plugin-packages", `edition-${++entries}`);
+  await mkdir(directory, { recursive: true });
+  await writeFile(join(directory, PLUGIN_PACKAGE_FILES.entry), COUNTER);
+  // The Host is handed over only after the stop: the start was still waiting for it.
+  let reach!: () => void;
+  const reached = new Promise<void>(resolve => { reach = resolve; });
+  const loaded = new Set<string>();
+  const watched = { load: (key: string, ...rest: unknown[]) => { loaded.add(key); return (host.load as (...args: unknown[]) => unknown)(key, ...rest); },
+    unload: (key: string) => host.unload(key), running: (key: string) => host.running(key) } as unknown as ExtensionHost;
+  const release: Release = { pluginId: PLUGIN, directory, publishedAt: PUBLISHED_AT, packaged: { manifest: manifest(), code: { entrySha256: "test" } } };
+  const definition = codePackageDefinition(release, { host: async () => { await reached; return watched; } });
+  const starting = definition.start(context("stopped-early"));
+  await definition.stop!(context("stopped-early"));
+  reach();
+  await assert.rejects(starting);
+  assert.deepEqual([...loaded], [], "no worker was loaded for the stopped instance");
+});
+
 test("a code package's instance that stopped answering is started again on its next use; the hanging call is not repeated", async () => {
   const definition = await installed(COUNTER);
   const contribution = await definition.start(context("p1"));

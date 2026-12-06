@@ -1,0 +1,131 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionService } from "@molis-ai/molis-work-kernel";
+import { registerHomeTables } from "@molis-ai/molis-work-storage";
+import { pluginStudioAgentPort } from "@molis-ai/molis-work-app-local-host";
+import {
+  PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PROVIDER_ID, PLUGIN_STUDIO_ROLE_ID, PLUGIN_STUDIO_STANDARDS_PROMPT_ID,
+  pluginStudioActionProvider, StudioDrafts,
+} from "@molis-ai/molis-work-plugin-studio";
+import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
+import { simulatedPrincipal } from "./fixtures/principals.js";
+import { studioProbeRuntime } from "./fixtures/studio-probe-runtime.js";
+
+// Spec §5.5 pillar one (SLIM-17): the Studio is a Coding Agent on the Home's one Agent Host. Its rounds pass the Agent Host's own start
+// checks, work in the draft's real folder only and carry the person's Advanced Settings as the standards prompt. The fences on the round's
+// tools are refusals and live in tests/security-invariants-plugin-studio-sandbox.test.ts (S-studio-sandbox-contained).
+registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
+
+test("SLIM-17 the Studio's Agent block is a valid Agent declaration", () => {
+  assert.equal(manifestProblems(declarationManifest({ agent: PLUGIN_STUDIO_AGENT })), "");
+  const builder = PLUGIN_STUDIO_AGENT.roles.find(role => role.role_id === PLUGIN_STUDIO_ROLE_ID)!;
+  assert.equal(builder.execution, "workspace-write");
+  // Checks run in the sandbox through the Studio's actions, never as shell commands.
+  assert.ok(!builder.host_tools?.includes("run-command"));
+});
+
+function studio(home: string) {
+  const partition = () => join(realpathSync(home), "personal-space");
+  const runtime = studioProbeRuntime();
+  const service = new ActionService();
+  service.registerProvider(pluginStudioActionProvider(home, partition, { agent: () => pluginStudioAgentPort({
+    homeDirectory: home, agentHost: runtime.host, ready: async () => {}, homeActionClient: () => service, lifecycle: () => "running" }) }));
+  const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [], locale: "en" };
+  const call = (capability: string, input: Record<string, unknown>, caller: ActionCallContext = person) =>
+    service.invoke(caller, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: capability, version: 1 }, input);
+  return { ...runtime, partition, service, person, call, drafts: new StudioDrafts(home, partition) };
+}
+
+test("SLIM-17 a Studio round starts on the Agent Host in the draft's folder, with the person's standards and the Studio's own actions", async () => {
+  const home = mkdtempSync(join(tmpdir(), "molis-work-studio-agent-"));
+  try {
+    const { call, starts, sessions, drafts } = studio(home);
+    const { draft } = await call("plugin_builder.drafts.create", { title: "Reading list" }) as { draft: { build_uuid: string } };
+    await call("plugin_builder.settings.save", { settings: { custom_instructions: ["Call it a shelf, not a list."], agent: { max_turns: 12 } } });
+
+    const first = await call("plugin_builder.session.send", { build_uuid: draft.build_uuid, text: "Make me a reading list" }) as { session_id: string; run_id: string };
+    const second = await call("plugin_builder.session.send", { build_uuid: draft.build_uuid, text: "Add a done checkbox" }) as { session_id: string };
+    assert.equal(sessions.length, 1, "the draft keeps one conversation");
+    assert.equal(second.session_id, first.session_id);
+    assert.equal(sessions[0]!.plugin_id, PLUGIN_STUDIO_AGENT_OWNER);
+
+    const folder = realpathSync(drafts.folders(draft.build_uuid).draft);
+    const round = starts[0]!;
+    assert.deepEqual(round.directory, { canonical_path: folder, realpath_verified: true });
+    assert.equal(round.role_id, PLUGIN_STUDIO_ROLE_ID);
+    assert.equal(round.budget?.max_turns, 12);
+    const standards = round.role!.prompts.find(prompt => prompt.prompt_id === PLUGIN_STUDIO_STANDARDS_PROMPT_ID)!;
+    assert.match(standards.body, /Call it a shelf, not a list\./);
+    assert.ok(round.text_materials?.some(material => material.text.includes(draft.build_uuid)));
+    const tools = round.role!.actions!;
+    assert.ok(tools.tools.length > 0 && tools.tools.every(view => view.provider.provider_id === PLUGIN_STUDIO_PROVIDER_ID));
+    const built = await tools.client.invoke({ provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.build", version: 1 }, { build_uuid: draft.build_uuid }) as { ok: boolean };
+    assert.equal(typeof built.ok, "boolean");
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test("SLIM-17 a send cancelled before the round is handed over starts no round and records no conversation", async () => {
+  const home = mkdtempSync(join(tmpdir(), "molis-work-studio-agent-"));
+  try {
+    const { call, starts, sessions, drafts, person } = studio(home);
+    const { draft } = await call("plugin_builder.drafts.create", { title: "Notes" }) as { draft: { build_uuid: string } };
+    const controller = new AbortController();
+    controller.abort();
+    await assert.rejects(call("plugin_builder.session.send", { build_uuid: draft.build_uuid, text: "Start" }, { ...person, signal: controller.signal }));
+    assert.equal(starts.length, 0);
+    assert.equal(sessions.length, 0);
+    assert.equal(drafts.session(draft.build_uuid), null);
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test("SLIM-17 controlling a round: only the person answers its question; a workflow or an external tool may pause or cancel it", async () => {
+  const home = mkdtempSync(join(tmpdir(), "molis-work-studio-agent-"));
+  try {
+    const { call, controls, person } = studio(home);
+    const { draft } = await call("plugin_builder.drafts.create", { title: "Notes" }) as { draft: { build_uuid: string } };
+    const { run_id } = await call("plugin_builder.session.send", { build_uuid: draft.build_uuid, text: "Start" }) as { run_id: string };
+    const answer = { build_uuid: draft.build_uuid, run_id, control: { kind: "answer", pending_id: "q-1", text: "Yes" } };
+    for (const audience of ["workflow", "mcp"] as const) {
+      await assert.rejects(call("plugin_builder.session.control", answer, { ...person, actor_kind: "runtime", audience, principal: simulatedPrincipal(audience, "runtime:some-tool") }),
+        (error: { code?: string }) => error.code === "plugin_builder.answer_person_only", audience);
+    }
+    assert.equal(controls.length, 0, "a refused answer reaches no runtime");
+    // A control the round cannot take is refused by its schema before anything acts.
+    await assert.rejects(call("plugin_builder.session.control", { ...answer, control: { kind: "steer", text: "do it" } }),
+      (error: { code?: string }) => error.code === "actions.input_invalid");
+    await call("plugin_builder.session.control", answer);
+    await call("plugin_builder.session.control", { ...answer, control: { kind: "pause" } },
+      { ...person, actor_kind: "runtime", audience: "workflow", principal: simulatedPrincipal("workflow", "runtime:some-tool") });
+    assert.deepEqual(controls.map(item => item.control.kind), ["answer", "pause"]);
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test("SLIM-17 deleting a draft ends its conversation: the round stops and the conversation is archived", async () => {
+  const home = mkdtempSync(join(tmpdir(), "molis-work-studio-agent-"));
+  try {
+    const { call, archived, drafts } = studio(home);
+    const { draft } = await call("plugin_builder.drafts.create", { title: "Notes" }) as { draft: { build_uuid: string } };
+    const { session_id } = await call("plugin_builder.session.send", { build_uuid: draft.build_uuid, text: "Start" }) as { session_id: string };
+    assert.deepEqual(await call("plugin_builder.drafts.delete", { build_uuid: draft.build_uuid }), { removed: true });
+    assert.deepEqual(archived, [{ runtime_id: "prologue", session_id }]);
+    assert.equal(drafts.session(draft.build_uuid), null);
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test("SLIM-17 without the Home's Agent service the Studio says so instead of failing elsewhere", async () => {
+  const home = mkdtempSync(join(tmpdir(), "molis-work-studio-agent-"));
+  try {
+    const service = new ActionService();
+    service.registerProvider(pluginStudioActionProvider(home, () => join(realpathSync(home), "personal-space")));
+    const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [] };
+    const { draft } = await service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.drafts.create", version: 1 }, { title: "x" }) as { draft: { build_uuid: string } };
+    await assert.rejects(service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.session.send", version: 1 },
+      { build_uuid: draft.build_uuid, text: "hi" }), (error: { code?: string }) => error.code === "plugin_builder.agent_unavailable");
+    const read = await service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.session.get", version: 1 }, { build_uuid: draft.build_uuid });
+    assert.deepEqual(read, { session: null });
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});

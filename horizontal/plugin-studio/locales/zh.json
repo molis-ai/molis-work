@@ -15,6 +15,16 @@
     "plugin-builder.help.scope": "设计与构建过程会调用你已连接的文字模型，按服务商规则计费；生成的插件只在隔离环境里运行，只有你明确同意的权限才会被授予。",
     "plugin-builder.help.advanced-summary": "插件权限与版本更新",
     "plugin-builder.help.advanced": "试用阶段不会改动正式项目数据；日后改进同一个插件时，会作为新版本由你确认换版并保留原有数据。",
-    "plugin-builder.agent-studio.rebuilding": "创作台正在改成一位会写代码的创作助理，这一版暂时不能新建插件。"
+    "plugin-builder.agent-studio.rebuilding": "创作台正在改成一位会写代码的创作助理，这一版暂时不能新建插件。",
+    "plugin-builder.agent-role.plugin-builder.name": "插件创作助理",
+    "plugin-builder.agent-role.plugin-builder.purpose": "和你对话，在草稿文件夹里写插件，并在隔离沙箱里检查",
+    "plugin-builder.agent-role.plugin-reviewer.name": "插件评审",
+    "plugin-builder.agent-role.plugin-reviewer.purpose": "只读草稿，指出问题，不改文件",
+    "plugin-builder.agent-prompt.plugin-studio-standards.title": "开发标准",
+    "plugin-builder.agent-prompt.plugin-studio-standards.purpose": "来自创作台的高级设置，在那里调整",
+    "plugin-builder.agent-prompt.plugin-builder.title": "创作助理",
+    "plugin-builder.agent-prompt.plugin-reviewer.title": "插件评审",
+    "plugin-builder.agent-prompt.plugin-studio-compaction.title": "整理早先内容",
+    "plugin-builder.agent-prompt.plugin-studio-compaction.purpose": "长对话接近上下文上限时整理早先内容"
   }
 }

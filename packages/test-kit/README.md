@@ -18,7 +18,7 @@
 
 | 文件 | 用途 |
 | --- | --- |
-| [src/boundaries.ts](src/boundaries.ts) | 导入边界与依赖环规则（含层与层之间的方向：Module 不向上依赖 Horizontal、Plugin、App；Plugin 不依赖 App、Horizontal、Module 实现包（合同包不算）；App 之间只有登记的边；例外名单按包路径记，只许减少，`unusedLayerExceptions` 找出仓库里已经没有的边） |
+| [src/boundaries.ts](src/boundaries.ts) | 导入边界与依赖环规则（含层与层之间的方向：Module 不向上依赖 Horizontal、Plugin、App；Plugin 不依赖 App、Horizontal、Module 实现包（合同包不算）；App 之间只有登记的边；例外名单按包路径记，只删不加（评审时看），`unusedLayerExceptions` 找出仓库里已经没有的边） |
 | [src/index.ts](src/index.ts) | 公开检查 API |
 | [src/browser/locate.ts](src/browser/locate.ts) | `locateTestChrome`：环境变量与固定位置的查找顺序 |
 | [src/browser/launch.ts](src/browser/launch.ts) | `launchHeadlessChrome`：标准启动参数（全部列在下面「开发要求」的不变量里）、读调试地址、等 `exit` 的关闭（超时 SIGKILL） |
@@ -79,7 +79,7 @@ pnpm boundary:test
   - 一组授权的顺序只由声明决定（`required_actions`、`required_scene`），有环就在发出前抛错；用例漏掉的依赖不替它补，Host 会以 `mcp.grant_requires` 拒绝，用例自己把依赖列进去。
   - 不依赖任何包以外的运行库；不 import 宿主、模块、横向服务或插件。
   - 本包自己的测试用 `pnpm --filter @molis-ai/molis-work-test-kit test`。
-- 改动后必跑：`node scripts/run-tests.mjs tests/import-boundary-template.test.ts tests/workbench-registration-boundaries.test.mjs tests/health-gates-structure.test.ts tests/ci-linux-probe.test.ts`，和包自己的 `pnpm --filter @molis-ai/molis-work-test-kit test`（例外名单的条目另由健康门禁对照 merge-base 只许减少）；改了 `/browser` 的，再加跑（需要本机 Chrome，在排好的浏览器时段里）`tests/ci-product-subset.txt` 里的 5 个浏览器冒烟、`tests/artifact-clipboard.e2e.test.ts`、`tests/shelf-client-boundaries.e2e.test.ts`、`tests/functions-draft-retention.test.ts`；改了 `/local-host-http` 的，再加跑 `tests/mcp-action-settings.test.ts`、`tests/workspace-read-actions.test.ts`、`tests/action-gateway.test.ts`、`tests/external-mcp-actions.test.ts`、`tests/goals-mcp-grants-fixture.test.ts`
+- 改动后必跑：`node scripts/run-tests.mjs tests/import-boundary-template.test.ts tests/workbench-registration-boundaries.test.mjs tests/ci-linux-probe.test.ts`，和包自己的 `pnpm --filter @molis-ai/molis-work-test-kit test`（例外名单只删不加，`113-2` 起不再由健康门禁计数，评审时看；用不到的边仍由 `pnpm boundary:check` 的 `layer-exception-unused` 拒绝）；改了 `/browser` 的，再加跑（需要本机 Chrome，在排好的浏览器时段里）`tests/ci-product-subset.txt` 里的 5 个浏览器冒烟、`tests/artifact-clipboard.e2e.test.ts`、`tests/shelf-client-boundaries.e2e.test.ts`、`tests/functions-draft-retention.test.ts`；改了 `/local-host-http` 的，再加跑 `tests/mcp-action-settings.test.ts`、`tests/workspace-read-actions.test.ts`、`tests/action-gateway.test.ts`、`tests/external-mcp-actions.test.ts`、`tests/goals-mcp-grants-fixture.test.ts`
 - 相关手册：[docs/platform/CONTRACTS-AND-OPERATIONS.md](../../docs/platform/CONTRACTS-AND-OPERATIONS.md)、[docs/system/PACKAGE-BOUNDARIES.md](../../docs/system/PACKAGE-BOUNDARIES.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
 
 ## 进一步阅读

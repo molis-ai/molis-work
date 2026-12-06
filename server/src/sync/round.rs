@@ -11,6 +11,7 @@ const HEADS: &str = include_str!("round_heads.sql");
 pub(crate) async fn read(
     db: &D1Database,
     space: &str,
+    limit: i64,
     trace: &mut crate::http::Trace,
 ) -> ApiResult<Value> {
     trace.enter("round.snapshot");
@@ -27,7 +28,7 @@ pub(crate) async fn read(
     };
     let policy = policy_store::decode(policy.results::<Value>()?.first(), space)?;
     let heads = heads.results::<Value>()?;
-    let quota = quota::decode(usage.results::<Value>()?.first())?;
+    let quota = quota::decode(usage.results::<Value>()?.first(), limit)?;
     let selected = policy["selections"]
         .as_array()
         .ok_or(Failure(503, "INVALID_STORAGE"))?;

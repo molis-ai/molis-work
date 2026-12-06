@@ -1,4 +1,4 @@
-use super::{identity, maintenance, schema};
+use super::{identity, maintenance, quota, schema};
 use crate::error::{ApiResult, require};
 use crate::http::Trace;
 use crate::{admission, write_mode};
@@ -8,6 +8,7 @@ pub(super) struct Access {
     pub db: D1Database,
     pub space: String,
     pub cleanup: bool,
+    pub quota: i64,
 }
 
 pub(super) async fn authorize(
@@ -19,13 +20,9 @@ pub(super) async fn authorize(
     trace.enter("ip");
     admission::ip(req, env, "unknown").await?;
     trace.enter("schema");
+    let quota = quota::limit(env)?;
     let db = env.d1("DB")?;
-    if req.method() == Method::Get {
-        schema::check(&db).await?;
-    } else {
-        // Mutations must still prove the schema and its guards are present before writing.
-        schema::validate(&db).await?;
-    }
+    schema::check(&db).await?;
     trace.enter("auth");
     let space = identity::identity(req, env).await?;
     trace.enter("account");
@@ -50,5 +47,6 @@ pub(super) async fn authorize(
         db,
         space,
         cleanup: writable && permanent_cleanup,
+        quota,
     })
 }

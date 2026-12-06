@@ -99,7 +99,7 @@ export async function openWorker(auth, origin, application, { signed = false, su
   });
   await module.evaluate();
   const worker = new module.namespace.default({ DB: new D1Database(), FILES: new R2Bucket(), SYNC_RATE_LIMIT: new Ratelimit(),
-    DEPLOYMENT_MODE: 'local', AUTH_ORIGIN: origin, APPLICATION_ID: application, SYNC_READ_AUTH: signed ? 'signed' : 'live' });
+    DEPLOYMENT_MODE: 'local', AUTH_ORIGIN: origin, APPLICATION_ID: application, SYNC_READ_AUTH: signed ? 'signed' : 'live', SYNC_QUOTA_BYTES: '100000000' });
   const request = async (url, init) => {
     const headers = new Headers(init.headers);
     if (init.body instanceof Uint8Array) headers.set('content-length', String(init.body.byteLength));

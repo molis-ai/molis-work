@@ -9,8 +9,9 @@ import { fileURLToPath } from "node:url";
 // specs/archive/repository-anti-corruption W2-10 (PR-0): the test-imports tool (scripts/test-imports.mjs, scripts/test-imports/) and the
 // absolute-zero health gate built on its graph (scripts/gates/test-import-splits.mjs). A test process that loads a package from its
 // source (../P/src) and from its build (the package name, ../P/dist) holds two copies of it. The tool finds those processes and
-// rewrites the imports so a package is reached from one place; any remaining split is refused, even at the merge-base. As in tests/health-gates-source-counts.test.ts, the tool and the gate run as the commands they are, on small scratch
-// repositories, so nothing here imports a package or the scripts: this file starts at 0 internal imports.
+// rewrites the imports so a package is reached from one place; any remaining split is refused by scripts/check-health-gates.mjs on
+// the tree alone. The tool and the gate run as the commands they are, on small scratch repositories, so nothing here imports a
+// package or the scripts: this file starts at 0 internal imports.
 const tool = fileURLToPath(new URL("../scripts/test-imports.mjs", import.meta.url));
 const gateScript = fileURLToPath(new URL("../scripts/check-health-gates.mjs", import.meta.url));
 const made: string[] = [];
@@ -233,21 +234,18 @@ test("a self-check failure refuses to write anything", () => {
   assert.doesNotMatch(refused.out, /wrote/);
 });
 
-test("the tool counts internal references as the health gate does, and R1 lowers the gate's number by exactly its count", () => {
+test("the tool counts internal references, and R1 lowers the number by exactly its count", () => {
   const dir = scratch({
     "package.json": ROOT, ...alpha(),
-    "tooling/gates/limits.json": json({ file: 800, classLines: 300, classMethods: 25, functionLines: 150, vendoredPrologueSdk: 2 }),
     "tests/count.test.ts": lines(
       'import { Thing } from "../packages/alpha/src/thing.ts";', 'import { hidden } from "../packages/alpha/dist/hidden.js";',
       'const { helper } = await import("../packages/alpha/src/util.ts");', "export const used = [Thing, hidden, helper];"),
   });
-  git(dir, "add", "-A");
-  const internal = () => Object.values(JSON.parse(spawnSync(process.execPath, [gateScript, "--root", dir, "--report", "--json"], { encoding: "utf8" }).stdout).head.testImports as Record<string, number>).reduce((sum, count) => sum + count, 0);
-  assert.equal(internal(), 3);
   assert.match(run(dir, "--report", "--summary").out, /3 internal references in 1 test files/);
   assert.match(run(dir, "--report", "--summary").out, /internal references fall by 2;/);
   assert.equal(run(dir, "--write").code, 0);
-  assert.equal(internal(), 1, "Thing and helper are routed; the non-public hidden stays an internal reference, now on one copy");
+  assert.match(run(dir, "--report", "--summary").out, /1 internal references in 1 test files/,
+    "Thing and helper are routed; the non-public hidden stays an internal reference, now on one copy");
 });
 
 test("--ledger lists what is still an internal reference after the rewrite, with the reason", () => {
@@ -288,27 +286,24 @@ test("--ref reads a commit, not the working tree; bad usage is exit 2", () => {
   assert.equal(run(dir, "--check", "--write").code, 2);
 });
 
-// ---- the health gate: per test file and spawned fixture, the packages its process loads twice may only fall ----------------------------------
+// ---- the health gate: no test file or spawned fixture may load a package both from its source and from its build ----------------
 
-// Every test file here has the same internal references at the merge-base and on the branch in the scenarios that matter, so the
-// older test-imports gate stays quiet and only the one under test can fail.
 type Scenario = { name: string; mutate: (dir: string) => void; expect: RegExp[] };
 const gateBase = (): Record<string, string> => ({
-  "tooling/gates/limits.json": json({ file: 800, classLines: 300, classMethods: 25, functionLines: 150, vendoredPrologueSdk: 2 }),
   ...alpha({}, []),
   ...library("@fx/beta", "packages/beta"),
   "packages/beta/src/index.ts": lines("export const beta = 1;"),
   "packages/beta/src/internal.ts": lines("export const betaInternal = 2;"),
   "tests/clean.test.ts": lines('import { Thing } from "@fx/alpha";', "export const used = Thing;"),
-  // An old split, recorded in the base: it may stay, it may not grow.
-  "tests/split.test.ts": lines('import { Thing } from "@fx/alpha";', 'import { hidden } from "../packages/alpha/src/hidden.ts";', 'import { beta } from "@fx/beta";', 'import { betaInternal } from "../packages/beta/dist/internal.js";', "export const used = [Thing, hidden, beta, betaInternal];"),
+  // One copy of each package: the built twin of a non-public module next to the package name.
+  "tests/split.test.ts": lines('import { Thing } from "@fx/alpha";', 'import { hidden } from "../packages/alpha/dist/hidden.js";', 'import { beta } from "@fx/beta";', 'import { betaInternal } from "../packages/beta/dist/internal.js";', "export const used = [Thing, hidden, beta, betaInternal];"),
   // Not splits, each for its own reason.
   "tests/type-only.test.ts": lines('import { Thing } from "@fx/alpha";', 'import type { ThingShape } from "../packages/alpha/src/thing.ts";', "export const used: ThingShape = new Thing();"),
   "tests/twin.test.ts": lines('import { Thing } from "@fx/alpha";', 'import { hidden } from "../packages/alpha/dist/hidden.js";', "export const used = [Thing, hidden];"),
   "tests/source-only.test.ts": lines('import { hidden } from "../packages/alpha/src/hidden.ts";', 'import { helper } from "../packages/alpha/src/util.ts";', "export const used = [hidden, helper];"),
-  "tests/fixtures/spawned.ts": lines('import { hidden } from "../../packages/alpha/src/hidden.ts";', 'import { Thing } from "@fx/alpha";', "export const used = [hidden, Thing];"),
+  "tests/fixtures/spawned.ts": lines('import { hidden } from "../../packages/alpha/dist/hidden.js";', 'import { Thing } from "@fx/alpha";', "export const used = [hidden, Thing];"),
   "tests/spawns.test.ts": lines('import { spawnSync } from "node:child_process";', 'import { Thing } from "@fx/alpha";', 'export const used = [spawnSync, Thing, "tests/fixtures/spawned.ts", "tests/fixtures/clean-child.ts"];'),
-  // Spawned fixtures: no test imports them, each is a process of its own. spawned.ts is an old split, recorded in the base; clean-child.ts is not.
+  // Spawned fixtures: no test imports them, each is a process of its own.
   "tests/fixtures/clean-child.ts": lines('import { Thing } from "@fx/alpha";', 'import { hidden } from "../../packages/alpha/dist/hidden.js";', "export const used = [Thing, hidden];"),
   // Material for the scenarios: a helper read by a test, a test next to a package whose build is read, a dynamic import.
   "tests/fixtures/shared.ts": lines('import { Thing } from "@fx/alpha";', 'import { hidden } from "../../packages/alpha/dist/hidden.js";', "export const shared = [Thing, hidden];"),
@@ -316,19 +311,13 @@ const gateBase = (): Record<string, string> => ({
   "tests/through-beta.test.ts": lines('import { beta } from "@fx/beta";', 'import { hidden } from "../packages/alpha/src/hidden.ts";', "export const used = [beta, hidden];"),
   "tests/dynamic.test.ts": lines('import { Thing } from "@fx/alpha";', 'const loaded = await import("../packages/alpha/dist/hidden.js");', "export const used = [Thing, loaded];"),
 });
-const gate = (dir: string, ...args: string[]) => {
-  const result = spawnSync(process.execPath, [gateScript, "--root", dir, ...args], { encoding: "utf8" });
+const gate = (dir: string) => {
+  const result = spawnSync(process.execPath, [gateScript, "--root", dir], { encoding: "utf8" });
   return { code: result.status, out: `${result.stdout}${result.stderr}` };
 };
 const commit = (dir: string, message: string) => { git(dir, "add", "-A"); git(dir, "commit", "-q", "--allow-empty", "-m", message); };
 const repoForGate = () => {
-  const original = gateBase();
-  const dir = scratch(original);
-  // Bootstrap the other metrics from a clean process graph, then keep two historical splits at main.
-  for (const file of ["tests/split.test.ts", "tests/fixtures/spawned.ts"]) put(dir, file, original[file].replace(/packages\/alpha\/src\/hidden\.ts/g, "packages/alpha/dist/hidden.js"));
-  git(dir, "add", "-A");
-  assert.equal(gate(dir, "--update").code, 0);
-  for (const [file, text] of Object.entries(original)) put(dir, file, text);
+  const dir = scratch(gateBase());
   commit(dir, "base");
   return dir;
 };
@@ -340,122 +329,126 @@ const branch = (dir: string, name: string, mutate: (dir: string) => void) => {
   commit(dir, name);
 };
 const swap = (dir: string, file: string, from: string, to: string) => { const body = read(dir, file); assert.ok(body.includes(from), `${file} has ${from}`); put(dir, file, body.replace(from, to)); };
+// The two processes of the fixture that split alpha when their non-public module is read from source instead of its built twin.
+const splitBoth = (dir: string) => {
+  swap(dir, "tests/split.test.ts", "packages/alpha/dist/hidden.js", "packages/alpha/src/hidden.ts");
+  swap(dir, "tests/fixtures/spawned.ts", "packages/alpha/dist/hidden.js", "packages/alpha/src/hidden.ts");
+};
+const splitLine = (file: string, count: number) => new RegExp(`test import splits:[^]*${file.replace(/[./]/g, "\\$&")} loads ${count} packages from both source and build`);
 
 const violations: Scenario[] = [
   { name: "a test that reads packages from source gaining an import by package name",
     mutate: (dir) => put(dir, "tests/source-only.test.ts", `import { Thing } from "@fx/alpha";\n${read(dir, "tests/source-only.test.ts")}`),
-    expect: [/in tests\/source-only\.test\.ts 0 → 1/, /Now split: @fx\/alpha: source via tests\/source-only\.test\.ts:2 \.\.\/packages\/alpha\/src\/hidden\.ts; build via tests\/source-only\.test\.ts:1 @fx\/alpha/] },
-  { name: "a test that already splits one package splitting a second",
-    mutate: (dir) => swap(dir, "tests/split.test.ts", "packages/beta/dist/internal.js", "packages/beta/src/internal.ts"),
-    expect: [/in tests\/split\.test\.ts 1 → 2/] },
+    expect: [splitLine("tests/source-only.test.ts", 1), /@fx\/alpha: source via tests\/source-only\.test\.ts:2 \.\.\/packages\/alpha\/src\/hidden\.ts; build via tests\/source-only\.test\.ts:1 @fx\/alpha/] },
+  { name: "a test that splits two packages",
+    mutate: (dir) => {
+      swap(dir, "tests/split.test.ts", "packages/alpha/dist/hidden.js", "packages/alpha/src/hidden.ts");
+      swap(dir, "tests/split.test.ts", "packages/beta/dist/internal.js", "packages/beta/src/internal.ts");
+    },
+    expect: [splitLine("tests/split.test.ts", 2)] },
   { name: "a helper that makes the tests reading it split",
     mutate: (dir) => swap(dir, "tests/fixtures/shared.ts", "packages/alpha/dist/hidden.js", "packages/alpha/src/hidden.ts"),
-    expect: [/in tests\/uses-shared\.test\.ts 0 → 1/] },
+    expect: [splitLine("tests/uses-shared.test.ts", 1)] },
   { name: "a package whose build reads the package that a test reads from source",
     mutate: (dir) => put(dir, "packages/beta/src/index.ts", lines('export { Thing as BetaThing } from "@fx/alpha";', "export const beta = 1;")),
-    expect: [/in tests\/through-beta\.test\.ts 0 → 1/, /build via tests\/through-beta\.test\.ts:1 @fx\/beta → packages\/beta\/src\/index\.ts:1 @fx\/alpha/] },
+    expect: [splitLine("tests/through-beta.test.ts", 1), /build via tests\/through-beta\.test\.ts:1 @fx\/beta → packages\/beta\/src\/index\.ts:1 @fx\/alpha/] },
   { name: "a dynamic import in a test next to a static import by name",
     mutate: (dir) => swap(dir, "tests/dynamic.test.ts", "packages/alpha/dist/hidden.js", "packages/alpha/src/hidden.ts"),
-    expect: [/in tests\/dynamic\.test\.ts 0 → 1/] },
+    expect: [splitLine("tests/dynamic.test.ts", 1)] },
   { name: "the built twin replaced by the source next to the package name",
     mutate: (dir) => swap(dir, "tests/twin.test.ts", "packages/alpha/dist/hidden.js", "packages/alpha/src/hidden.ts"),
-    expect: [/in tests\/twin\.test\.ts 0 → 1/] },
+    expect: [splitLine("tests/twin.test.ts", 1)] },
   { name: "a new test that reads a package from source and by name",
     mutate: (dir) => put(dir, "tests/new.test.ts", lines('import { Thing } from "@fx/alpha";', 'import { hidden } from "../packages/alpha/src/hidden.ts";', "export const used = [Thing, hidden];")),
-    expect: [/in tests\/new\.test\.ts 0 → 1/, /Now split: @fx\/alpha: source via tests\/new\.test\.ts:2/] },
-  // A tests/ file that no test imports is a process of its own when a test spawns it: it is counted under its own path.
+    expect: [splitLine("tests/new.test.ts", 1), /@fx\/alpha: source via tests\/new\.test\.ts:2/] },
+  // A tests/ file that no test imports is a process of its own when a test spawns it: it is reported under its own path.
   { name: "a new spawned fixture that starts split",
     mutate: (dir) => put(dir, "tests/fixtures/new-child.ts", lines('import { Thing } from "@fx/alpha";', 'import { hidden } from "../../packages/alpha/src/hidden.ts";', "export const used = [Thing, hidden];")),
-    expect: [/packages one test process loads from both source[^\n]* in tests\/fixtures\/new-child\.ts 0 → 1/, /Now split: @fx\/alpha: source via tests\/fixtures\/new-child\.ts:2/] },
+    expect: [splitLine("tests/fixtures/new-child.ts", 1), /@fx\/alpha: source via tests\/fixtures\/new-child\.ts:2/] },
   { name: "a spawned fixture with one copy gaining a second",
     mutate: (dir) => put(dir, "tests/fixtures/clean-child.ts", `import { helper } from "../../packages/alpha/src/util.ts";\n${read(dir, "tests/fixtures/clean-child.ts")}`),
-    expect: [/packages one test process loads from both source[^\n]* in tests\/fixtures\/clean-child\.ts 0 → 1/, /Now split: @fx\/alpha: source via tests\/fixtures\/clean-child\.ts:1/] },
-  { name: "a spawned fixture that already splits one package splitting a second",
-    mutate: (dir) => put(dir, "tests/fixtures/spawned.ts", `import { beta } from "@fx/beta";\nimport { betaInternal } from "../../packages/beta/src/internal.ts";\n${read(dir, "tests/fixtures/spawned.ts")}`),
-    expect: [/packages one test process loads from both source[^\n]* in tests\/fixtures\/spawned\.ts 1 → 2/, /Now split: [^\n]*@fx\/beta: source via tests\/fixtures\/spawned\.ts:2/] },
+    expect: [splitLine("tests/fixtures/clean-child.ts", 1), /@fx\/alpha: source via tests\/fixtures\/clean-child\.ts:1/] },
+  { name: "a spawned fixture that splits two packages",
+    mutate: (dir) => {
+      swap(dir, "tests/fixtures/spawned.ts", "packages/alpha/dist/hidden.js", "packages/alpha/src/hidden.ts");
+      put(dir, "tests/fixtures/spawned.ts", `import { beta } from "@fx/beta";\nimport { betaInternal } from "../../packages/beta/src/internal.ts";\n${read(dir, "tests/fixtures/spawned.ts")}`);
+    },
+    expect: [splitLine("tests/fixtures/spawned.ts", 2), /@fx\/beta: source via tests\/fixtures\/spawned\.ts:2/] },
 ];
 // The base repository is built once; a scenario is a branch off main, so each one costs a commit and a gate run.
 let gateRepo = "";
 const gateMain = () => { if (!gateRepo) gateRepo = repoForGate(); return gateRepo; };
+
+test("W2-10-E-01 gate: a fully unified graph passes: type-only imports, the built twin, source alone and a clean spawned fixture are not splits", () => {
+  const dir = gateMain();
+  git(dir, "checkout", "-q", "-f", "main");
+  const clean = gate(dir);
+  assert.equal(clean.code, 0, clean.out);
+});
+
 for (const scenario of violations) {
-  test(`gate: ${scenario.name} fails against the merge-base`, () => {
+  test(`W2-10-E-01 gate: ${scenario.name} fails`, () => {
     const dir = gateMain();
     branch(dir, "violation", scenario.mutate);
-    const caught = gate(dir, "--base", "main");
+    const caught = gate(dir);
     assert.equal(caught.code, 1, caught.out);
+    assert.match(caught.out, /^Guardrails failed:/m);
     for (const pattern of scenario.expect) assert.match(caught.out, pattern);
   });
 }
 
-test("gate: --update does not hide a new split, neither with the merge-base nor by rewriting the committed baseline", () => {
+test("gate: only the process that reads a package from both places is named", () => {
   const dir = gateMain();
-  branch(dir, "laundering", violations[0].mutate);
-  const refused = gate(dir, "--update", "--base", "main");
-  assert.equal(refused.code, 1, refused.out);
-  assert.match(refused.out, /Baseline not written/);
-  assert.equal(git(dir, "status", "--porcelain"), "", "a refused --update leaves baseline.json alone");
-  assert.equal(gate(dir, "--update").code, 1, "W2-10-E-01 even a local update cannot record a split");
-  const baseline = JSON.parse(read(dir, ".git/molis-health-baseline.json"));
-  baseline.testImportSplits = { "tests/source-only.test.ts": 100, "tests/split.test.ts": 100, "tests/fixtures/spawned.ts": 100 };
-  baseline.testImportSplitsTotal = 300;
-  put(dir, ".git/molis-health-baseline.json", json(baseline));
-  commit(dir, "forged baseline");
-  assert.equal(gate(dir).code, 1, "W2-10-E-01 forged historical counts grant no exception");
-  const still = gate(dir, "--base", "main");
-  assert.equal(still.code, 1, still.out);
-  for (const pattern of violations[0].expect) assert.match(still.out, pattern);
-});
-
-test("gate: only the process that reads a package from both places is counted at the merge-base", () => {
-  const dir = gateMain();
-  git(dir, "checkout", "-q", "-f", "main");
   // Type-only imports load nothing; the built twin and the package name are one copy; source alone is one copy. A fixture that no test
-  // imports is a process of its own, counted under its own path. Two of them split: tests/split.test.ts and tests/fixtures/spawned.ts
-  // (clean-child.ts has one copy).
-  const report = gate(dir, "--report", "--base", "main");
-  assert.match(report.out, /Packages test processes load from both source and build \(per test file or spawned fixture\): 2 in 2 files/);
-  assert.deepEqual(JSON.parse(gate(dir, "--report", "--json", "--base", "main").out).head.testImportSplits, { "tests/fixtures/spawned.ts": 1, "tests/split.test.ts": 1 });
-  branch(dir, "harmless", () => { for (const file of ["tests/type-only.test.ts", "tests/twin.test.ts", "tests/source-only.test.ts", "tests/fixtures/spawned.ts", "tests/fixtures/clean-child.ts"]) put(dir, file, `${read(dir, file)}// touched\n`); });
-  const run1 = gate(dir, "--base", "main");
-  assert.equal(run1.code, 1, run1.out);
-  assert.match(run1.out, /test import absolute zero:/);
-  assert.doesNotMatch(run1.out, /Lower than the merge-base: [^.]*testImportSplits/);
+  // imports is a process of its own, named under its own path. Two of them split here: tests/split.test.ts and tests/fixtures/spawned.ts
+  // (clean-child.ts has one copy), and touching the others changes nothing.
+  branch(dir, "two-splits", (dir) => {
+    splitBoth(dir);
+    for (const file of ["tests/type-only.test.ts", "tests/twin.test.ts", "tests/source-only.test.ts", "tests/fixtures/clean-child.ts"]) put(dir, file, `${read(dir, file)}// touched\n`);
+  });
+  const caught = gate(dir);
+  assert.equal(caught.code, 1, caught.out);
+  assert.match(caught.out, splitLine("tests/split.test.ts", 1));
+  assert.match(caught.out, splitLine("tests/fixtures/spawned.ts", 1));
+  for (const file of ["tests/type-only.test.ts", "tests/twin.test.ts", "tests/source-only.test.ts", "tests/fixtures/clean-child.ts", "tests/clean.test.ts", "tests/spawns.test.ts"]) {
+    assert.doesNotMatch(caught.out, new RegExp(`${file.replace(/[./]/g, "\\$&")} loads`), file);
+  }
 });
 
-test("gate: removing a split lowers the number, and moving a split test keeps its record", () => {
+test("gate: a split import made type-only passes, and a moved split test is still refused under its new name", () => {
   const dir = gateMain();
-  branch(dir, "tidy", () => swap(dir, "tests/split.test.ts", 'import { hidden } from "../packages/alpha/src/hidden.ts";', 'import type { hidden } from "../packages/alpha/src/hidden.ts";'));
-  const lowered = gate(dir, "--base", "main");
-  assert.equal(lowered.code, 1, lowered.out);
-  assert.match(lowered.out, /test import absolute zero:/);
-  assert.match(gate(dir, "--report", "--base", "main").out, /Packages test processes load from both source and build/);
-  assert.equal(gate(dir, "--update", "--base", "main").code, 1, "a decline that leaves one split cannot update the baseline");
+  branch(dir, "tidy", () => {
+    swap(dir, "tests/split.test.ts", "packages/alpha/dist/hidden.js", "packages/alpha/src/hidden.ts");
+    swap(dir, "tests/split.test.ts", 'import { hidden } from "../packages/alpha/src/hidden.ts";', 'import type { hidden } from "../packages/alpha/src/hidden.ts";');
+  });
+  const tidy = gate(dir);
+  assert.equal(tidy.code, 0, tidy.out);
 
-  branch(dir, "moved", () => git(dir, "mv", "tests/split.test.ts", "tests/split-renamed.test.ts"));
-  const moved = gate(dir, "--base", "main");
+  branch(dir, "moved", () => {
+    swap(dir, "tests/split.test.ts", "packages/alpha/dist/hidden.js", "packages/alpha/src/hidden.ts");
+    commit(dir, "split");
+    git(dir, "mv", "tests/split.test.ts", "tests/split-renamed.test.ts");
+  });
+  const moved = gate(dir);
   assert.equal(moved.code, 1, moved.out);
-  assert.match(moved.out, /test import absolute zero: tests\/split-renamed\.test\.ts/);
+  assert.match(moved.out, splitLine("tests/split-renamed.test.ts", 1));
 });
 
-test("gate: fixing a spawned fixture lowers the number, and a fixture a test starts to import is measured through that test", () => {
+test("gate: a split fixture a test starts to import is refused through that test, not as a process of its own", () => {
   const dir = gateMain();
-  branch(dir, "fixture-tidy", () => swap(dir, "tests/fixtures/spawned.ts", "packages/alpha/src/hidden.ts", "packages/alpha/dist/hidden.js"));
-  const lowered = gate(dir, "--base", "main");
-  assert.equal(lowered.code, 1, lowered.out);
-  assert.match(lowered.out, /test import absolute zero:/);
-  assert.match(gate(dir, "--report", "--base", "main").out, /Packages test processes load from both source and build/);
-  assert.deepEqual(JSON.parse(gate(dir, "--report", "--json", "--base", "main").out).head.testImportSplits, { "tests/split.test.ts": 1 });
-
-  // The same split, now read by a test: the fixture is no longer a process of its own, the test that reads it is split in its place.
-  branch(dir, "fixture-imported", () => put(dir, "tests/clean.test.ts", `import "./fixtures/spawned.ts";\n${read(dir, "tests/clean.test.ts")}`));
-  const taken = gate(dir, "--base", "main");
+  branch(dir, "fixture-imported", () => {
+    swap(dir, "tests/fixtures/spawned.ts", "packages/alpha/dist/hidden.js", "packages/alpha/src/hidden.ts");
+    put(dir, "tests/clean.test.ts", `import "./fixtures/spawned.ts";\n${read(dir, "tests/clean.test.ts")}`);
+  });
+  const taken = gate(dir);
   assert.equal(taken.code, 1, taken.out);
-  assert.match(taken.out, /packages one test process loads from both source[^\n]* in tests\/clean\.test\.ts 0 → 1/);
+  assert.match(taken.out, splitLine("tests/clean.test.ts", 1));
+  assert.doesNotMatch(taken.out, /tests\/fixtures\/spawned\.ts loads/);
 });
 
 test("--check --json counts the spawned fixtures that split with the tests, and names them under entries", () => {
   const dir = gateMain();
-  git(dir, "checkout", "-q", "-f", "main");
+  branch(dir, "two-splits-tool", splitBoth);
   const found = JSON.parse(run(dir, "--check", "--json").out) as { splits: Record<string, number>; entries: string[] };
   assert.equal(found.splits["tests/fixtures/spawned.ts"], 1);
   assert.equal(found.splits["tests/split.test.ts"], 1);
@@ -464,21 +457,8 @@ test("--check --json counts the spawned fixtures that split with the tests, and 
 });
 
 test("gate: a repository with no tests has nothing to measure", () => {
-  const dir = scratch({ "tooling/gates/limits.json": json({ file: 800, classLines: 300, classMethods: 25, functionLines: 150, vendoredPrologueSdk: 2 }), ...alpha({}, []) });
+  const dir = scratch(alpha({}, []));
   git(dir, "add", "-A");
-  assert.equal(gate(dir, "--update").code, 0);
-  assert.equal(Object.hasOwn(JSON.parse(read(dir, ".git/molis-health-baseline.json")), "testImportSplits"), false);
-});
-
-test("W2-10-E-01 a fully unified graph passes and drops obsolete baseline keys", () => {
-  const dir = gateMain();
-  branch(dir, "all-unified", () => {
-    swap(dir, "tests/split.test.ts", "packages/alpha/src/hidden.ts", "packages/alpha/dist/hidden.js");
-    swap(dir, "tests/fixtures/spawned.ts", "packages/alpha/src/hidden.ts", "packages/alpha/dist/hidden.js");
-  });
-  assert.equal(gate(dir, "--base", "main").code, 0);
-  assert.equal(gate(dir, "--update", "--base", "main").code, 0);
-  const baseline = JSON.parse(read(dir, ".git/molis-health-baseline.json"));
-  assert.equal(Object.hasOwn(baseline, "testImportSplits"), false);
-  assert.equal(Object.hasOwn(baseline, "testImportSplitsTotal"), false);
+  const result = gate(dir);
+  assert.equal(result.code, 0, result.out);
 });

@@ -11,7 +11,7 @@
 //   --json                                          print { specs, archived, problems, testFilesRead } instead of text
 //   --root <dir>                                    read another repository root (tests/health-gates-spec-coverage.test.ts)
 //
-// It reads the files git tracks (a new file counts once it is added), the same snapshot the health gates use.
+// It reads the files git tracks (a new file counts once it is added), the same snapshot the guardrails use.
 // Exit codes: 0 report printed (or strict and clean), 1 strict and a problem was found, 2 the command or the repository is unusable.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";

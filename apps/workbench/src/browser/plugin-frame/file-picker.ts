@@ -27,10 +27,16 @@ export function pageFilePicker(port: MessagePort, scope: FrameScope, frame: HTML
       if (!invoke || !navigator.userActivation.isActive || typeof message.query !== "string" || message.query.length > 200) throw new Error(uiText.text("workbench.plugin-frame.retry-file-action"));
       if (message.query.trim().length < 2) { finish(); return; }
       await check();
-      const found = await invoke<Array<{ name: string; path: string }>>("shelf_find_files", { query: message.query.trim() });
+      const found = await invoke<Array<{ name: string; path: string; folder?: string }>>("shelf_find_files", { query: message.query.trim() });
       await check();
       if (lifetime.signal.aborted) return;
-      if (!found.length) { finish(); return; }
+      const release = (path: string) => void (async () => {
+        await check();
+        lifetime.signal.throwIfAborted();
+        const selected = await invoke<{ name: string; bytes_base64: string }>("platform_read_selected_file", { path });
+        await check(); lifetime.signal.throwIfAborted(); finish({ file: selected });
+      })().catch(error => finish({ error: error instanceof Error ? error.message : String(error) }));
+      const disable = () => { for (const control of popup?.querySelectorAll<HTMLButtonElement>("[data-native-file-choice],[data-native-file-browse]") ?? []) control.disabled = true; };
       popup = document.createElement("div");
       popup.className = "mw-popover";
       popup.dataset.nativeFilePicker = "";
@@ -48,24 +54,53 @@ export function pageFilePicker(port: MessagePort, scope: FrameScope, frame: HTML
       cancel.textContent = uiText.text("common.control.close");
       cancel.dataset.nativeFileCancel = "";
       cancel.addEventListener("click", () => finish());
-      head.append(label, cancel);
+      // The system's own chooser, for a file the search does not find (BLIND-07).
+      const browse = document.createElement("button");
+      browse.type = "button";
+      browse.className = "mw-btn mw-btn--ghost mw-btn--sm";
+      browse.textContent = uiText.text("common.file-picker.choose-in-finder");
+      browse.dataset.nativeFileBrowse = "";
+      browse.addEventListener("click", event => {
+        if (!event.isTrusted || lifetime.signal.aborted) return;
+        disable();
+        void (async () => {
+          await check();
+          const chosen = await invoke<{ name: string; path: string } | null>("platform_choose_file", {});
+          if (!chosen) { finish(); return; }
+          release(chosen.path);
+        })().catch(error => finish({ error: error instanceof Error ? error.message : String(error) }));
+      });
+      const actions = document.createElement("div");
+      actions.style.cssText = "display:flex;align-items:center;gap:4px";
+      actions.append(browse, cancel);
+      head.append(label, actions);
       popup.append(head);
+      if (!found.length) {
+        const empty = document.createElement("p");
+        empty.style.cssText = "margin:8px 4px;color:var(--muted)";
+        empty.textContent = uiText.text("common.file-picker.no-match");
+        popup.append(empty);
+      }
       for (const file of found.slice(0, 12)) {
         const button = document.createElement("button");
         button.type = "button";
         button.className = "mw-menu__item";
-        button.textContent = file.name;
         button.dataset.nativeFileChoice = "";
-        button.style.cssText = "margin-top:4px;overflow-wrap:anywhere";
+        button.style.cssText = "margin-top:4px;overflow-wrap:anywhere;display:block;text-align:start";
+        const name = document.createElement("span");
+        name.textContent = file.name;
+        button.append(name);
+        // Two files of one name are told apart by the folder they are in (BLIND-07).
+        if (file.folder) {
+          const folder = document.createElement("span");
+          folder.style.cssText = "display:block;color:var(--muted);font-size:.86em";
+          folder.textContent = file.folder;
+          button.append(folder);
+        }
         button.addEventListener("click", event => {
           if (!event.isTrusted || lifetime.signal.aborted) return;
-          for (const control of popup?.querySelectorAll<HTMLButtonElement>("[data-native-file-choice]") ?? []) control.disabled = true;
-          void (async () => {
-            await check();
-            lifetime.signal.throwIfAborted();
-            const selected = await invoke<{ name: string; bytes_base64: string }>("platform_read_selected_file", { path: file.path });
-            await check(); lifetime.signal.throwIfAborted(); finish({ file: selected });
-          })().catch(error => finish({ error: error instanceof Error ? error.message : String(error) }));
+          disable();
+          release(file.path);
         });
         popup.append(button);
       }

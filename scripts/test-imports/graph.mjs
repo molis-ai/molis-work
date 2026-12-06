@@ -15,7 +15,7 @@ import path from "node:path";
 import ts from "typescript";
 import { parseImports } from "./parse.mjs";
 
-// The gate's definition of "reaches into a package" (scripts/check-health-gates.mjs INTERNAL_TARGET), used to count refs.
+// The gate's definition of "reaches into a package" (the retired testImports count of check-health-gates.mjs), used to count refs.
 export const INTERNAL_TARGET = /^(?:apps|horizontal|modules|packages|plugins|server)\/(?:.+\/)?(?:src|dist)(?:\/|$)/;
 export const isTestFile = (file) => /^tests\/.*\.(?:ts|mts|mjs)$/.test(file);
 export const isProcessFile = (file) => /^tests\/[^/]+\.test\.(?:ts|mts|mjs)$/.test(file);

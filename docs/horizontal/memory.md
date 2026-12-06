@@ -34,4 +34,4 @@ An edit takes effect in one call. Batch changes, scope clears and session clears
 
 **当前来源与 Goal：** `horizontal/memory`（`MemoryService`），旁表适配 `packages/storage`，Host 装配 `apps/local-host/src/memory/`（`memory-host.ts`、`memory-learning.ts`、`memory-upkeep.ts`；后两个经 Host 的推理端口 `hostTextGeneration` 调模型提炼与整理，写入仍由写入门决定）。需求与语义见 `specs/archive/memory-system/spec.md`；逐步的调用链见 [CALL-CHAINS §8](../system/CALL-CHAINS.md)。
 
-**已知的边界问题：** 旁表的建库代码放在基础包 `packages/storage`，写入门放在 `horizontal/memory`，规则和 schema 分处两个包；`horizontal/memory/src/service.ts` 当前约 1,250 行（历史巨大单元例外目录已移除，当前门禁以 `tooling/gates/limits.json` 与 `pnpm health:check` 动态比对 merge-base 为准）。N-03 决定「代码不搬、写清边界」，保持现有包位并在包 README 与门禁中守住边界。
+**已知的边界问题：** 旁表的建库代码放在基础包 `packages/storage`，写入门放在 `horizontal/memory`，规则和 schema 分处两个包；`horizontal/memory/src/service.ts` 当前约 1,250 行（巨大单元门禁与 `tooling/gates/limits.json` 已随 `113-2` 退役，长度是评审建议）。N-03 决定「代码不搬、写清边界」，保持现有包位并在包 README 与门禁中守住边界。

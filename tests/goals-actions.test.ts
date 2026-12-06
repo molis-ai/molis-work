@@ -292,7 +292,9 @@ test("official MCP launcher: guidance, live planning and user-owned configuratio
     const mcpEdit = await sdk.callTool({ name: molisWorkActionToolName(projectGuidanceActions.update), arguments: { guidance_id: guidance.entry.guidance_id, action: "edit",
       kind: "constraint", content: "MCP 改的说明", idempotency_key: "mcp-guidance-edit" } });
     assert.equal(mcpEdit.isError, true);
-    await assert.rejects(invokePlanning(projectGuidanceActions.propose, { action: "deactivate", guidance_id: guidance.entry.guidance_id, idempotency_key: "mcp-propose" }), { code: "actions.forbidden" });
+    const mcpPropose = await sdk.callTool({ name: molisWorkActionToolName(projectGuidanceActions.propose), arguments: { action: "deactivate", guidance_id: guidance.entry.guidance_id, idempotency_key: "mcp-propose" } });
+    assert.equal(mcpPropose.isError, true);
+    await assert.rejects(host.actionClient(ref).invoke({ ...person, audience: "mcp" }, projectGuidanceActions.propose, { action: "deactivate", guidance_id: guidance.entry.guidance_id, idempotency_key: "mcp-propose" }), { code: "actions.forbidden" });
     const kept = await invokePlanning(projectGuidanceActions.read, {});
     assert.deepEqual([kept.entries.map(entry => [entry.content, entry.revision]), kept.proposals], [[["保留用户原始文件。", 1]], []]);
     assert.deepEqual((await invokePlanning(goalsActions.planningImpact, { changed_goal_ids: [input.goal_id] })).changed_goal_ids, [input.goal_id]);

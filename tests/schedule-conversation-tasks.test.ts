@@ -2,14 +2,19 @@ import { SchedulePluginRouteTable } from "./schedule-direct-actions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
+import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
+import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SCHEDULER_SCHEMA_SQL } from "@molis-ai/molis-work-service-scheduler";
 
 import {
+  SCHEDULE_ACTIONS,
+  SCHEDULE_CLIENT_FACTORY_SCRIPT,
   SCHEDULE_PLUGIN_ID,
   SCHEDULE_PROJECT_DATABASE,
   SCHEDULE_TASK_WAKEUP_CAPABILITY,
   bindScheduleConversationJob,
   composeScheduledTaskPrompt,
+  createScheduleActionHandlers,
   createScheduleConversationTask,
   createScheduleActionPorts,
   createScheduleRouteHandlers,
@@ -22,11 +27,14 @@ import {
   registerConversationJob,
   rescheduleEnabledConversationTasks,
   scheduleActions,
+  scheduleManifest,
   schedulePrompts,
 } from "@molis-ai/molis-work-plugin-schedule";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { directScheduleActions } from "./schedule-direct-actions.js";
 import { wakeupInstallation } from "./fixtures/scheduler-owner.js";
+import { scheduleHost } from "./fixtures/schedule-host.js";
+import { chinesePagePacks, installPageClientText } from "./fixtures/page-text-packs.js";
 
 /** A bare library with the Scheduler's tables and Schedule's declared ones, as the platform makes them when a project opens with Schedule. */
 function scheduleDatabase() {
@@ -357,7 +365,7 @@ test("HTTP 能创建对话任务并返回 tasks", async () => {
   }
 });
 
-test("对话任务编辑会重新排期；归档后不在列表且不会再唤醒", async () => {
+test("对话任务编辑会重新排期；删除后永久移除任务和对话记录、取消唤醒且不会再运行", async () => {
   const db = scheduleDatabase();
   const installation = wakeupInstallation(SCHEDULE_PLUGIN_ID);
   installation.action(SCHEDULE_TASK_WAKEUP_CAPABILITY, async () => undefined);
@@ -376,56 +384,153 @@ test("对话任务编辑会重新排期；归档后不在列表且不会再唤�
   assert.equal(task.notify_important, false);
   assert.equal(schedule.get(task.job_id)?.title, "新任务");
   assert.equal(schedule.get(task.job_id)?.next_due_at, nextDailyLocalDue(18, 30, now()).toISOString());
-  assert.equal((await call(`/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/tasks/${id}/archive`, {}))?.status, 200);
+  const deleted = await call(`/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/tasks/${id}/delete`, {});
+  assert.equal(deleted?.status, 200);
+  assert.deepEqual(deleted?.body, { deleted: true });
   assert.equal(schedule.get(task.job_id), null);
   assert.equal(ports.listTasks().length, 0);
-  assert.equal(getScheduleConversationTask(db, id)?.archived, true);
+  assert.equal(getScheduleConversationTask(db, id), null);
+  assert.equal((db.prepare("SELECT COUNT(*) AS n FROM schedule_conversation_turns WHERE task_id = ?").get(id) as { n: number }).n, 0);
+  await assert.rejects(call(`/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/tasks/${id}/delete`, {}), { code: "schedule.task_not_found" });
   let runs = 0;
   assert.deepEqual(await handleScheduleTaskWakeup(db, id, { run: async () => { runs++; return { text: "不应运行", important: false }; } }, now), { detail: "任务已停" });
   assert.equal(runs, 0);
   db.close();
 });
-test("BP schedule archive restore: archiving keeps a task as it was and restore puts it back; on or paused as before, set for its next time, running again", async () => {
+
+test("12-06 §5.1 Schedule has irreversible delete only (zero archive/restore actions or routes) and deletes task, turns, and wakeup cleanly", async () => {
   const db = scheduleDatabase();
   const installation = wakeupInstallation(SCHEDULE_PLUGIN_ID);
   installation.action(SCHEDULE_TASK_WAKEUP_CAPABILITY, async () => undefined);
-  const clock = { now: new Date("2026-09-20T00:50:00.000Z") };
-  const now = () => clock.now;
+  const now = () => new Date("2026-09-20T00:50:00.000Z");
   const schedule = installation.scheduler(db, { now });
   const ports = createScheduleActionPorts({ db, schedule, now });
-  const routes = new SchedulePluginRouteTable(createScheduleRouteHandlers({ actions: directScheduleActions(ports) }));
-  const call = async (pathname: string, body: Record<string, unknown> = {}) => (await routes.handle({ method: "POST", pathname: `/api/plugins/${SCHEDULE_PLUGIN_ID}${pathname}`, query: new URLSearchParams(), body }))?.body;
-  type Task = { task_id: string; enabled: boolean; archived: boolean; job_id: string | null; next_due_at: string | null; turns: unknown[] };
-  const make = async (title: string) => ((await call("/tasks", { title, instructions: "读", time: "09:00" })) as { task: Task }).task;
-  const on = await make("开着的"), paused = await make("暂停的");
-  // The page's route makes daily tasks only; a one-off comes from the action (the assistant's path).
-  const at = new Date("2026-09-20T03:00:00.000Z");
-  const once = ports.createTask({ title: "一次性", instructions: "读", notify_important: true, hour: at.getHours(), minute: at.getMinutes(), repeat: "none", run_at: at.toISOString() });
-  await call(`/tasks/${paused.task_id}/enabled`, { enabled: false });
-  for (const task of [on, paused, once]) assert.deepEqual(await call(`/tasks/${task.task_id}/archive`), { archived: true });
-  assert.deepEqual(ports.listTasks(), [], "archived tasks leave the list");
-  assert.equal(schedule.get(on.job_id!), null, "archiving cancels the wakeup");
-  // Archiving keeps the switch as the person had it: the restore has it to go back to.
-  assert.deepEqual([on, paused, once].map(task => getScheduleConversationTask(db, task.task_id)!.enabled), [true, false, true]);
-  assert.deepEqual(await handleScheduleTaskWakeup(db, on.task_id, { run: async () => { throw new Error("an archived task does not run"); } }, now), { detail: "任务已停" });
-  assert.equal(rescheduleEnabledConversationTasks(db, schedule, now), false, "the reconcile pass sets no archived task for its next time");
+  const projectId = "isolated-schedule-project";
+  const handlers = createScheduleActionHandlers(projectId, ports);
+  const harness = createIsolatedPluginHarness({
+    defaultCaller: { actor_id: "person", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["schedule:read", "schedule:write"] },
+    plugins: [{
+      id: SCHEDULE_PLUGIN_ID,
+      actions: SCHEDULE_ACTIONS.map(def => ({
+        ...def,
+        provider_id: SCHEDULE_PLUGIN_ID,
+        provider: { kind: "plugin", plugin_id: SCHEDULE_PLUGIN_ID, provider_id: SCHEDULE_PLUGIN_ID, project_id: projectId },
+        availability: { available: true },
+      }) as unknown as ActionView),
+      invoke: (reference, input, caller) => {
+        const handler = handlers.find(item => item.capability_id === reference.capability_id && item.version === reference.version);
+        assert.ok(handler, `missing handler for ${reference.capability_id}`);
+        return handler.handle({ ...caller, beforeEffect: async () => {} }, input);
+      },
+    }],
+  });
+  try {
+    // Zero archive/restore actions or routes exist on the plugin.
+    const actionIds = (scheduleManifest.actions ?? []).map(action => action.capability_id);
+    assert.ok(!actionIds.includes("schedule.tasks.archive"), "schedule.tasks.archive is removed");
+    assert.ok(!actionIds.includes("schedule.tasks.restore"), "schedule.tasks.restore is removed");
+    assert.ok(actionIds.includes("schedule.tasks.delete"), "schedule.tasks.delete is declared");
+    const routeIds = (scheduleManifest.routes ?? []).map(route => route.route_id);
+    assert.ok(!routeIds.includes("schedule.task.archive"), "schedule.task.archive route is removed");
+    assert.ok(!routeIds.includes("schedule.task.restore"), "schedule.task.restore route is removed");
+    assert.ok(routeIds.includes("schedule.task.delete"), "schedule.task.delete route is declared");
+    assert.equal(scheduleActions.deleteTask.operation, "command");
+    assert.equal(scheduleActions.deleteTask.action.effect, "destructive");
+    assert.deepEqual(scheduleActions.deleteTask.action.invalidates, ["self", "search", "overview"]);
 
-  const back = ((await call(`/tasks/${on.task_id}/restore`)) as { task: Task }).task;
-  assert.deepEqual([back.archived, back.enabled], [false, true]);
-  assert.ok(back.job_id && schedule.get(back.job_id)?.enabled, "a task that was on is set for its next time again");
-  assert.equal(schedule.get(back.job_id!)?.next_due_at, nextDailyLocalDue(9, 0, now()).toISOString());
-  assert.equal(((await call(`/tasks/${on.task_id}/restore`)) as { task: Task }).task.job_id, back.job_id, "restoring a task that is back changes nothing");
-  const stillPaused = ((await call(`/tasks/${paused.task_id}/restore`)) as { task: Task }).task;
-  assert.deepEqual([stillPaused.archived, stillPaused.enabled], [false, false], "a task that was paused comes back paused");
-  // A one-off whose time passed while it was archived has nothing left to run: it comes back paused, for a new time.
-  clock.now = new Date("2026-09-20T04:00:00.000Z");
-  const passed = ((await call(`/tasks/${once.task_id}/restore`)) as { task: Task }).task;
-  assert.deepEqual([passed.archived, passed.enabled], [false, false]);
-  assert.deepEqual(ports.listTasks().map(task => task.task_id).sort(), [on.task_id, paused.task_id, once.task_id].sort());
-  let runs = 0;
-  await handleScheduleTaskWakeup(db, on.task_id, { run: async () => { runs++; return { text: "恢复后照常运行", important: false }; } }, now);
-  assert.equal(runs, 1, "the restored task runs again");
-  db.close();
+    const created = await harness.boundActions.invoke(scheduleActions.createTask, { title: "每日检查", instructions: "看看今天的事", time: "09:00" });
+    await handleScheduleTaskWakeup(db, created.task.task_id, { run: async () => ({ text: "IMPORTANT: no\n一切正常", important: false }) }, now);
+    assert.equal(getScheduleConversationTask(db, created.task.task_id)!.turns.length, 2);
+    assert.ok(schedule.get(created.task.job_id!));
+
+    const deleted = await harness.boundActions.invoke(scheduleActions.deleteTask, { task_id: created.task.task_id });
+    assert.deepEqual(deleted, { deleted: true });
+    assert.equal(schedule.get(created.task.job_id!), null, "bound wakeup job is cancelled");
+    assert.equal(getScheduleConversationTask(db, created.task.task_id), null, "task row is permanently deleted");
+    assert.equal((db.prepare("SELECT COUNT(*) AS n FROM schedule_conversation_turns WHERE task_id = ?").get(created.task.task_id) as { n: number }).n, 0, "all turns are permanently deleted");
+    assert.deepEqual((await harness.boundActions.invoke(scheduleActions.list, {})).tasks, []);
+    await assert.rejects(harness.boundActions.invoke(scheduleActions.deleteTask, { task_id: created.task.task_id }), { code: "schedule.task_not_found" });
+    await assert.rejects(harness.boundActions.invoke(scheduleActions.subject, { subject_id: created.task.task_id }), { code: "schedule.task_not_found" });
+  } finally {
+    db.close();
+  }
+});
+
+test("12-06 §5.1 C-08 Schedule browser delete requires danger host.confirm with concrete verb and never uses undo toast", async () => {
+  type Listener = (event: unknown) => void | Promise<void>;
+  const makeNode = (dataset: Record<string, string> = {}) => {
+    const parts = new Map<string, ReturnType<typeof makeNode>>();
+    const node = {
+      hidden: false, open: false, value: "", textContent: "", checked: false, disabled: false, scrollTop: 0, tabIndex: 0, dataset,
+      listeners: {} as Record<string, Listener[]>,
+      classList: { toggle() {}, add() {}, remove() {} },
+      addEventListener(type: string, fn: Listener) { (node.listeners[type] ??= []).push(fn); },
+      removeEventListener() {}, setAttribute() {}, getAttribute: () => null, getAttributeNames: () => [] as string[],
+      hasAttribute: () => false, removeAttribute() {}, toggleAttribute: () => false, matches: () => false, reset() {}, focus() {},
+      showModal() { node.open = true; }, close() { node.open = false; }, closest: () => null as unknown, remove() {}, append() {}, replaceChildren() {},
+      reportValidity: () => true,
+      querySelector(selector: string) { let found = parts.get(selector); if (!found) { found = makeNode(); parts.set(selector, found); } return found; },
+      querySelectorAll: () => [] as ReturnType<typeof makeNode>[],
+    };
+    return node;
+  };
+  const workbench = makeNode(), list = makeNode();
+  const saved = { fetch: globalThis.fetch, document: (globalThis as { document?: unknown }).document, storage: Object.getOwnPropertyDescriptor(globalThis, "sessionStorage") };
+  Object.assign(globalThis, { document: {
+    querySelector: (selector: string) => selector === "[data-schedule-workbench]" ? workbench : selector === "[data-schedule-list]" ? list : null,
+    addEventListener() {}, createElement: () => ({ innerHTML: "", content: { querySelector: () => null } }),
+  } });
+  Object.defineProperty(globalThis, "sessionStorage", { value: { getItem: () => null, removeItem() {} }, configurable: true, writable: true });
+  const requests: Array<{ url: string; method?: string }> = [];
+  const confirms: unknown[] = [];
+  const toasts: unknown[][] = [];
+  let confirmAnswer = false;
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    requests.push({ url: String(url), method: init?.method });
+    return new Response(JSON.stringify({ deleted: true }), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  const restoreText = installPageClientText("zh", chinesePagePacks("schedule"));
+  try {
+    const factory = Function(`return (${SCHEDULE_CLIENT_FACTORY_SCRIPT})`)() as (host: unknown) => void;
+    factory(scheduleHost({
+      confirm: async (options: unknown) => { confirms.push(options); return confirmAnswer; },
+      showToast: (...args: unknown[]) => { toasts.push(args); },
+      view: { readDocument: async () => '<section><div data-schedule-list></div><div data-schedule-stage-workspace></div></section>' },
+    }));
+    const button = makeNode({ scheduleTaskDelete: "sct_del_1" });
+    const click = async () => {
+      for (const listener of workbench.listeners.click ?? []) {
+        await listener({ target: { closest: (selector: string) => selector === "[data-schedule-task-delete]" ? button : null } });
+      }
+      await new Promise<void>(resolve => setImmediate(resolve));
+    };
+
+    // Cancelling confirmation performs zero HTTP requests.
+    confirmAnswer = false;
+    await click();
+    assert.equal(confirms.length, 1);
+    assert.deepEqual(confirms[0], {
+      title: "删除这条定时任务？",
+      body: "删除后会永久移除这条任务和它的全部对话记录，并取消还没到点的唤醒，无法恢复。",
+      confirmLabel: "删除任务",
+      cancelLabel: "取消",
+      tone: "danger",
+    });
+    assert.deepEqual(requests, [], "cancelling danger confirmation sends no delete request");
+
+    // Accepting confirmation calls POST /tasks/:id/delete and never shows an undo toast.
+    confirmAnswer = true;
+    await click();
+    assert.equal(requests.length, 1);
+    assert.match(requests[0]!.url, /\/tasks\/sct_del_1\/delete$/);
+    assert.equal(requests[0]!.method, "POST");
+    assert.ok(!toasts.some(call => typeof call[1] === "object" && call[1] !== null && "undo" in call[1]), "irreversible delete never uses toast undo");
+  } finally {
+    restoreText();
+    globalThis.fetch = saved.fetch;
+    Object.assign(globalThis, { document: saved.document });
+    if (saved.storage) Object.defineProperty(globalThis, "sessionStorage", saved.storage); else delete (globalThis as { sessionStorage?: unknown }).sessionStorage;
+  }
 });
 
 test("RAC-1660 a conversation task's title is counted in Unicode characters up to 80: 80 🟢 become the task's and its alarm's title; 81 are refused on create and update", () => {

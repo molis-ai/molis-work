@@ -1,3 +1,5 @@
+import { PERSONAL_CROSS_SPACE_CLIENT_SCRIPT } from "../settings-personal-cross-space.js";
+
 /**
  * Project operations initialize independently of the Runtime settings dialog. The project's 「文件夹」 and the after-write
  * checkers below them (specs/prologue-adoption §6.0p.13) are separate programs (PROJECT_DIRECTORIES_CLIENT_SCRIPT, which hands
@@ -5,7 +7,7 @@
  * row on the general page (BL-372) is in view with more than one Runtime to pick, or when the picked one is gone, so it can be
  * changed or put back to the default.
  */
-export const PROJECT_SETTINGS_CLIENT_SCRIPT = `
+export const PROJECT_SETTINGS_CLIENT_SCRIPT = PERSONAL_CROSS_SPACE_CLIENT_SCRIPT + `
   (() => {
     // A project's 「文件夹」 is its own typed program (src/browser/project-directories.ts), loaded before this one.
     const bindWorkspaces = (scope) => globalThis.molisWorkBindProjectDirectories?.(scope);
@@ -318,6 +320,7 @@ export const PROJECT_SETTINGS_CLIENT_SCRIPT = `
       bindRuntime(scope);
       bindDelete(scope);
       bindDemo(scope);
+      globalThis.molisWorkBindPersonalCrossSpace?.(scope);
     };
     globalThis.molisWorkBindProjectIdentity(document);
     // Every project on this machine (/settings/projects): a list to pick one, its settings beside it, and 新建项目. On its

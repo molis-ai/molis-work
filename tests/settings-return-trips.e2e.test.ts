@@ -70,8 +70,8 @@ async function open(t: TestContext, layout: "single" | "split") {
       .then(outcome => { window.went = outcome; }, error => { window.went = { error: error.name === "AbortError" ? "AbortError" : error.message }; });
   })()`);
   const went = (frame: Frame) => frame.evaluate<unknown>("window.went ?? null");
-  /** `host.returns.arrived()` in a page; the answer once it comes, or "waiting" when none came within the time given. */
-  const arrived = (frame: Frame, waitMs = 0) => frame.evaluate<unknown>(`new Promise(resolve => { pageHost.returns.arrived().then(resolve, error => resolve({ error: error.message })); setTimeout(() => resolve("waiting"), ${waitMs || 5000}); })`, 15_000);
+  /** `host.returns.arrived()` in a page; settles directly to the carried trip, null, or an error object. */
+  const arrived = (frame: Frame) => frame.evaluate<unknown>("pageHost.returns.arrived().catch(error => ({ error: error.message }))", 15_000);
   return { browser, standIn, main, pane, other, side, source, settingsShown, trips, go, went, arrived };
 }
 
@@ -179,7 +179,7 @@ test("DRT-22 a page that ended its go gets nothing, nor does its next arrived();
   assert.equal(await browser.evaluate("document.body.dataset.desktopSurface"), "settings", "with no trip the settings stay where they are");
   await browser.evaluate("[...document.querySelectorAll('[data-cover-close]')].find(button => button.checkVisibility())?.click()");
   await browser.waitFor("document.body.dataset.desktopSurface !== 'settings'", 10_000);
-  assert.equal(await arrived(source, 1500), null, "the page that left gets nothing on its next arrived()");
+  assert.equal(await arrived(source), null, "the page that left gets nothing on its next arrived()");
 });
 
 test("DRT-25 two panes with the same page: the result goes to the pane that asked, the other pane's arrived() is null", { timeout: 150_000 }, async t => {
@@ -191,7 +191,7 @@ test("DRT-25 two panes with the same page: the result goes to the pane that aske
   await saveFirstModel(browser, standIn.baseUrl);
   await pane.waitFor("window.went !== undefined", 20_000);
   assert.deepEqual(await went(pane), { status: "ready", carry: CARRY }, "the pane that asked gets the result");
-  assert.equal(await arrived(other, 1500), null, "the same page in the other pane gets nothing");
+  assert.equal(await arrived(other), null, "the same page in the other pane gets nothing");
 });
 
 test("DRT-25 a page in the side cell: its go still waiting gets the result; it has no place, so a rebuilt one's arrived() gets nothing", { timeout: 150_000 }, async t => {
@@ -220,7 +220,7 @@ test("DRT-25 a page in the side cell: its go still waiting gets the result; it h
   await browser.click("[data-settings-return-bar] [data-return-bar-back]");
   await browser.waitFor("document.body.dataset.desktopSurface !== 'settings'", 15_000);
   await openShelf();
-  assert.equal(await arrived(side, 1500), null);
+  assert.equal(await arrived(side), null);
 });
 
 test("DRT-10 the Assistant's 继续接入 opens the connections page for the work shown; once connected the settings close onto that work", { timeout: 150_000 }, async t => {
@@ -313,8 +313,11 @@ test("DRT-23 and DRT-03 the person closes the settings themselves: read once, th
   await browser.waitFor("document.querySelector('[data-settings-return-bar]')?.dataset.returnBarState === 'look'", 15_000);
   assert.match(await browser.evaluate<string>("document.querySelector('[data-settings-return-bar]').textContent"), /看完点「回去」/u);
   assert.equal(await browser.evaluate("document.querySelector('[data-return-bar-back] [data-slot=button-label]').textContent"), "回去");
-  await new Promise(resolve => setTimeout(resolve, 1500));
+  // Wait for model settings to finish hydrating and flush animation frames/microtasks — settings must stay open in look state.
+  await browser.waitFor("Boolean(document.querySelector('[data-model-settings]'))", 15_000);
+  await browser.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   assert.equal(await browser.evaluate("document.body.dataset.desktopSurface"), "settings", "a need met at the start never closes the settings on its own");
+  assert.deepEqual(await browser.evaluate("settledSeen"), [], "a need met at the start never settles on its own");
   // DRT-23: the person closes them: the need is read once and the page gets ready.
   await browser.evaluate(closeCover);
   await source.waitFor("window.went !== undefined", 15_000);
@@ -342,15 +345,22 @@ test("S-return-trip-source ④ a pane naming another pane is put on its own, and
   const asked = (paneId: string) => ({ type: "workbench-open-settings", paneId, href: "/settings/models", need: { kind: "setup", authorization_id: "a-1" },
     from: { kind: "page", mount: "m-1", scope: "forged-scope", plugin: "4bf2ba62-9fbf-4992-afb8-a439d8224336", surface: SURFACE, place: { pane: "forged-pane", surface: SURFACE } } });
   // Neither the outer document itself nor a forged iframe[data-pane-owner] outside #side-panel may open settings.
-  await browser.evaluate(`(() => {
+  // Flush both postMessages behind a FIFO sentinel message + animation frame before removing the forged frame.
+  await browser.evaluate(`new Promise(resolve => {
+    const sentinel = 'return-trip-sentinel-' + Math.random();
+    const onMessage = event => {
+      if (event.data !== sentinel) return;
+      window.removeEventListener('message', onMessage);
+      requestAnimationFrame(() => { forged.remove(); requestAnimationFrame(resolve); });
+    };
+    window.addEventListener('message', onMessage);
     window.postMessage(${JSON.stringify(asked(own))}, location.origin);
     const forged = document.createElement('iframe'); forged.dataset.paneOwner = 'pane-1'; document.body.append(forged);
     const script = forged.contentDocument.createElement('script');
     script.textContent = 'parent.postMessage(' + ${JSON.stringify(JSON.stringify(asked("pane-1")))} + ', parent.location.origin)';
     forged.contentDocument.body.append(script);
-    setTimeout(() => forged.remove(), 400);
-  })()`);
-  await new Promise(resolve => setTimeout(resolve, 800));
+    window.postMessage(sentinel, location.origin);
+  })`);
   assert.equal(await settingsShown(), false, "a message from no trusted side pane frame opens nothing");
   // The real side pane's document names a forged pane and the platform's setup need: the trip is put on its own pane ("side"), and asks for what the address says.
   await inPane(`window.parent.postMessage(${JSON.stringify(asked("forged-pane"))}, location.origin)`);

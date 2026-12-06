@@ -359,16 +359,20 @@ test("ASC-78 ASC-80: a login shows its steps and, when cancelled, changes nothin
   assert.equal(await page.evaluate(`Boolean(document.querySelector('${row(KEY)}'))`), false, "nothing was saved");
 
   // The service asks to wait: said as the service's. A key the person has typed in since is not sent again by itself.
-  const limitedAnswer = () => ({ error: "服务那边请求太多，密钥没有保存", code: "connector.check.rate_limited", saved: false, details: { retry_at: new Date(Date.now() + 1500).toISOString() } });
+  const limitedAnswer = () => ({ error: "服务那边请求太多，密钥没有保存", code: "connector.check.rate_limited", saved: false, details: { retry_at: new Date(Date.now() + 200).toISOString() } });
+  await page.evaluate(`(() => { window.__clearedRetryTimers = new Set(); const orig = window.clearTimeout; window.clearTimeout = id => { window.__clearedRetryTimers.add(id); return orig(id); }; })()`);
   await page.click("[data-connector-auth='wechat'] button[type=submit]");
   const edited = await next();
   assert.equal(await page.evaluate(`Boolean(${keyError})`), false, "another try clears the last refusal");
   answer(edited, limitedAnswer(), 429);
   await page.wait(`${keyProgress}?.dataset.state === 'hold'`);
   assert.match(await text(page, result), /^微信说请求太多，这是服务那边的原因，不是你填错了。\d\d:\d\d 自动再查一次。还没保存，填的还在。$/);
+  const scheduledTimer = await page.evaluate<number>("document.querySelector(\"[data-connector-auth='wechat']\").molisRetry");
+  assert.ok(scheduledTimer, "rate-limited answer schedules an automatic retry timer");
   await page.fill("[data-connector-auth='wechat'] input[type=password]", "fixture-only-wechat-secret");
-  await new Promise(resolve => setTimeout(resolve, 2500));
-  assert.equal(pending(), 0, "the person changed the key, so it is not sent again by itself");
+  await page.wait(`window.__clearedRetryTimers.has(${scheduledTimer})`);
+  await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+  assert.equal(pending(), 0, "the person changed the key, so the scheduled retry timer is cleared and nothing is sent");
   // Left as it was, the same key is asked again by itself at the time the service gave.
   await page.click("[data-connector-auth='wechat'] button[type=submit]");
   answer(await next(), limitedAnswer(), 429);

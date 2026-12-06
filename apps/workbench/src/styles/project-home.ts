@@ -39,6 +39,8 @@ export const PROJECT_HOME_STYLES = PRESENTATION_FORM_STYLES + FIRST_PAGE_STYLES 
   .home-adjust__field .mw-input[type="number"] { inline-size: 6em; }
   .home-adjust__field--wide { flex-basis: 100%; }
   .home-text-block p { margin: 0 0 .5em; white-space: normal; overflow-wrap: anywhere; }
+  .home-custom-block__slot { min-inline-size: 0; }
+  .home-custom-block__frame { display: block; inline-size: 100%; min-block-size: 120px; border: 0; background: transparent; }
   [data-personal-tasks-body] > section > h3 { margin: .6rem 0 .2rem; color: var(--muted); font-size: var(--type-note-size, 12px); line-height: var(--type-note-line-height, 1.6); font-weight: 600; }
   .home-row .mw-presentation__row-title:is([aria-haspopup], [role="button"]) { cursor: pointer; }
   @media (max-width: 760px), (pointer: coarse) {

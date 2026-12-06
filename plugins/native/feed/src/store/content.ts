@@ -8,7 +8,7 @@ export function assertSignalDraft(draft:SignalDraft):void{
  if(required.some(value=>typeof value!=='string'||!value.trim())||!Number.isFinite(Date.parse(draft.occurred_at))||!Number.isFinite(Date.parse(draft.observed_at))||!isObject(draft.payload)||!isObject(draft.provenance))throw errors.signal_invalid_draft('Signal Draft 缺少可信身份、时间或结构化内容');
 }
 export function signalContentHash(draft:SignalDraft):string{
- return signalDigest(stableSignalJson({kind:draft.kind,occurred_at:draft.occurred_at,payload:draft.payload,content_refs:draft.content_refs??[],adapter:draft.adapter,provenance:draft.provenance}));
+ return signalDigest(stableSignalJson({kind:draft.kind,occurred_at:draft.occurred_at,payload:draft.payload,content_refs:draft.content_refs??[],adapter:{plugin_id:draft.adapter.plugin_id},provenance:draft.provenance}));
 }
 export function stableSignalJson(value:unknown):string{
  return canonicalJsonText(value,"literal")!;

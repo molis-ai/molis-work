@@ -76,7 +76,20 @@ const showFailure = (failure, nothingInstalled = false) => { const shown = nothi
 const fail = (failure, nothingInstalled) => { const shown = showFailure(failure, nothingInstalled), target = board(); if (target) molisWorkRequest.toast(target, shown, undefined, { ms: 5000 }); };
 // A package the Host read and refused: nothing was kept or installed (SKP-08). Say so next to its problems.
 const badPackage = (failure) => failure && (failure.code === "plugin.declaration_invalid" || failure.code === "plugin.package_invalid");
-const toast = (text) => { const box = board(); if (!box) return; box.textContent = text; box.classList.remove("is-error"); box.classList.add("is-visible"); setTimeout(() => box.classList.remove("is-visible"), 2600); };
+let toastTimer = 0;
+const toast = (text, onUndo) => {
+  const box = board(); if (!box) return;
+  clearTimeout(toastTimer);
+  box.replaceChildren(document.createTextNode(text));
+  if (onUndo) {
+    const undo = button(readText("common.control.undo"), "mw-btn--ghost");
+    undo.dataset.pluginTrustUndo = "";
+    undo.addEventListener("click", () => { clearTimeout(toastTimer); box.classList.remove("is-visible"); void onUndo(); });
+    box.append(document.createTextNode(" "), undo);
+  }
+  box.classList.remove("is-error"); box.classList.add("is-visible");
+  toastTimer = setTimeout(() => box.classList.remove("is-visible"), onUndo ? 6000 : 2600);
+};
 const api = (path, payload) => molisWorkRequest(base + path, { body: payload });
 const homeApi = (name, payload = {}) => molisWorkRequest("/api/settings/plugin-permissions/" + name, { body: payload });
 const ask = (title, description, yesLabel) => new Promise((resolve) => {
@@ -115,7 +128,6 @@ const what = { plugin: plugin.name, port: wait.port, source: SYSTEM_SOURCES[wait
 const item = row(readText("workbench.settings-plugins.pending-wiring", what), readText("workbench.settings-plugins.not-agreed"));
 const agree = button(readText("workbench.settings-plugins.agree-source"), "mw-btn--secondary"); agree.dataset.pendingDefault = wait.port;
 agree.addEventListener("click", async () => {
-if (!await ask(readText("workbench.settings-plugins.agree-q", what), readText("workbench.settings-plugins.agree-detail"), readText("workbench.settings-plugins.agree"))) return;
 error.hidden = true; agree.disabled = true;
 try { await molisWorkRequest("/api/settings/plugin-consents/grant-default-source", { body: { plugin_id: plugin.plugin_id, port: wait.port } }); toast(readText("workbench.settings-plugins.source-agreed")); await load(); }
 catch (failure) { fail(failure); } finally { agree.disabled = false; }
@@ -128,7 +140,6 @@ consent.revoked_at ? readText("workbench.settings-plugins.revoked-date", { date:
 if (!consent.revoked_at) {
 const revoke = button(readText("workbench.settings-plugins.revoke-agreement"), "mw-btn--ghost");
 revoke.addEventListener("click", async () => {
-if (!await ask(readText("workbench.settings-plugins.revoke-agreement-2"), readText("workbench.settings-plugins.kind-agreement-plugin-subject-revoking-takes-effect-once", { plugin: plugin.name, kind: readText(KIND[consent.kind] || consent.kind), subject: consent.subject }), readText("workbench.settings-plugins.withdraw"))) return;
 error.hidden = true;
 try { await molisWorkRequest("/api/settings/plugin-consents/revoke", { body: { consent_id: consent.consent_id } }); toast(readText("workbench.settings-plugins.agreement-revoked")); await load(); } catch (failure) { fail(failure); }
 });
@@ -139,7 +150,7 @@ return item;
 // An installed package is switched off and on and taken off here (BL-623), in the partition it is installed in.
 const controls = (plugin, act = (name, payload) => api("/installed/" + name, payload)) => {
 const box = el("div", "plugin-trust-actions");
-const step = (text, variant, name, payload, done, title, detail, into = box) => {
+const step = (text, variant, name, payload, done, title, detail, into = box, undo) => {
 const node = button(text, variant);
 node.addEventListener("click", async () => {
 if (title && !await ask(title, detail, text)) return;
@@ -150,7 +161,7 @@ const answer = await act(name, { plugin_id: plugin.plugin_id, ...payload });
 broken = null;
 // What an uninstall left stays where its row was until 「知道了」 (BL-915, option A); nothing left is the usual toast.
 if (answer && answer.retained && answer.retained.length) outcome = { list, index: row ? [...row.parentNode.children].indexOf(row) : 0, name: plugin.name, retained: answer.retained, kept: payload.keep_data === true, fresh: true };
-else toast(done);
+else toast(done, undo);
 await load();
 } catch (failure) {
 if (name !== "uninstall") { node.disabled = false; node.removeAttribute("aria-busy"); fail(failure); return; }
@@ -171,12 +182,17 @@ step(readText("workbench.settings-plugins.retry-uninstall"), "mw-btn--primary", 
 if (said && broken.fresh) { broken.fresh = false; requestAnimationFrame(() => { alert.scrollIntoView({ block: "nearest" }); actions.firstChild?.focus({ preventScroll: true }); }); }
 return alert;
 }
-if (plugin.state === "running") step(readText("workbench.settings-plugins.deactivate"), "mw-btn--secondary", "disable", {}, readText("workbench.settings-plugins.switched-off"), readText("workbench.settings-plugins.switch-plugin-off"), readText("workbench.settings-plugins.plugin-stops-running-offers-no-actions-its-data", { plugin: name }));
-else if (plugin.state === "disabled") {
 const { install_id, installation_generation, manifest_digest } = plugin;
-step(readText("workbench.settings-plugins.enable"), "mw-btn--secondary", "enable", { expected_installation: { scope: "project", install_id, installation_generation, manifest_digest } }, readText("workbench.settings-plugins.enabled"));
+const enablePayload = { expected_installation: { scope: "project", install_id, installation_generation, manifest_digest } };
+if (plugin.state === "running") step(readText("workbench.settings-plugins.deactivate"), "mw-btn--secondary", "disable", {}, readText("workbench.settings-plugins.switched-off"), undefined, undefined, box, async () => {
+  try { await act("enable", { plugin_id: plugin.plugin_id, ...enablePayload }); toast(readText("workbench.settings-plugins.enabled")); await load(); } catch (failure) { fail(failure); }
+});
+else if (plugin.state === "disabled") {
+  step(readText("workbench.settings-plugins.enable"), "mw-btn--secondary", "enable", enablePayload, readText("workbench.settings-plugins.enabled"), undefined, undefined, box, async () => {
+    try { await act("disable", { plugin_id: plugin.plugin_id }); toast(readText("workbench.settings-plugins.switched-off")); await load(); } catch (failure) { fail(failure); }
+  });
 }
-step(readText("workbench.settings-plugins.uninstall-keep-data"), "mw-btn--ghost", "uninstall", { keep_data: true, target }, readText("workbench.settings-plugins.uninstalled"), readText("workbench.settings-plugins.uninstall-plugin"), readText("workbench.settings-plugins.plugin-uninstalled-its-data-kept-installing-same-plugin", { plugin: name }));
+step(readText("workbench.settings-plugins.uninstall-keep-data"), "mw-btn--ghost", "uninstall", { keep_data: true, target }, readText("workbench.settings-plugins.uninstalled"));
 step(readText("workbench.settings-plugins.uninstall-delete-data"), "mw-btn--ghost", "uninstall", { keep_data: false, target }, readText("workbench.settings-plugins.uninstalled"), readText("workbench.settings-plugins.uninstall-plugin"), readText("workbench.settings-plugins.plugin-uninstalled-its-data-deleted-cannot-be-undone", { plugin: name }));
 return box;
 };

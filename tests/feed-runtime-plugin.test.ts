@@ -799,38 +799,21 @@ test("BL-feed-precise-wakeup updates the exact wake time on pull failure, connec
   assert.ok(Date.parse(afterFailure.next_pull_at) > Date.parse(firstDue));
   assert.equal(nextScheduleDueAt(f.store.db), afterFailure.next_pull_at, "pull failure advances the wake job to the next scheduled interval");
 
-  // 2) Missed-run detection -> run_now moves the wake job back to the missed instant; skip & expired keep the future instant.
-  f.feeds.set(f.entry.feed_url, feedXml([{ id: "missed-recovered", title: "Recovered after run_now" }]));
+  // 2) User 12-06 §5.3 ("错过的定时任务不补"): missed slots advance straight to the next future interval without catch-up or re-arming.
+  f.feeds.set(f.entry.feed_url, feedXml([{ id: "missed-recovered", title: "Not pulled on missed tick" }]));
   const overdueDue = new Date(Date.now() - 30 * 60_000).toISOString();
   f.store.db.prepare("UPDATE feed_sources SET schedule_json = json_set(schedule_json, '$.next_pull_at', ?) WHERE source_id = ?").run(overdueDue, f.sourceId);
   f.store.db.prepare("UPDATE schedule_jobs SET next_due_at = ? WHERE plugin_id = ? AND enabled = 1").run(overdueDue, FEED_PLUGIN_ID);
   const missedTick = await f.clock().tick(new Date());
   assert.deepEqual([missedTick.invoked, missedTick.failed], [1, 0]);
-  assert.equal(f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", f.sourceId), 0, "overdue slot is recorded as missed, not pulled immediately");
+  assert.equal(f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", f.sourceId), 0, "overdue slot is skipped, not pulled immediately");
   const afterMissed = JSON.parse((f.store.db.prepare("SELECT schedule_json FROM feed_sources WHERE source_id = ?").get(f.sourceId) as { schedule_json: string }).schedule_json) as { next_pull_at: string };
   assert.equal(nextScheduleDueAt(f.store.db), afterMissed.next_pull_at, "missed slot advances the wake job to the future interval");
 
   const runId = missedPullRunId(f.sourceId, overdueDue);
-  const decided = await f.client.invoke(caller(WRITE).context, feedRunsActions.decide, { run_id: runId, decision: "run_now" });
-  assert.deepEqual(decided, { state: "started" });
-  assert.equal(nextScheduleDueAt(f.store.db), overdueDue, "run_now immediately re-arms the wake job to the missed instant");
-  const runNowTick = await f.clock().tick(new Date());
-  assert.deepEqual([runNowTick.invoked, runNowTick.failed], [1, 0]);
-  assert.equal(f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", f.sourceId), 1, "run_now wakes and pulls the missed slot once");
-  const afterRunNow = JSON.parse((f.store.db.prepare("SELECT schedule_json FROM feed_sources WHERE source_id = ?").get(f.sourceId) as { schedule_json: string }).schedule_json) as { next_pull_at: string };
-  assert.equal(nextScheduleDueAt(f.store.db), afterRunNow.next_pull_at);
-
-  // Recording another missed slot and skipping/expiring it keeps the source's future wake time intact.
-  const skippedDue = new Date(Date.now() - 45 * 60_000).toISOString();
-  const expiredDue = new Date(Date.now() - 10 * 86_400_000).toISOString();
-  for (const due of [skippedDue, expiredDue]) {
-    f.store.db.prepare("INSERT INTO feed_missed_pulls (run_id, source_id, title, due_at, missed_at) VALUES (?, ?, ?, ?, ?)")
-      .run(missedPullRunId(f.sourceId, due), f.sourceId, "Feed", due, new Date().toISOString());
-  }
-  assert.deepEqual(await f.client.invoke(caller(WRITE).context, feedRunsActions.decide, { run_id: missedPullRunId(f.sourceId, skippedDue), decision: "skip" }), { state: "skipped" });
-  assert.equal(nextScheduleDueAt(f.store.db), afterRunNow.next_pull_at, "skip keeps the source's future wake time");
-  assert.deepEqual(await f.client.invoke(caller(WRITE).context, feedRunsActions.decide, { run_id: missedPullRunId(f.sourceId, expiredDue), decision: "run_now" }), { state: "gone" });
-  assert.equal(nextScheduleDueAt(f.store.db), afterRunNow.next_pull_at, "an expired missed run leaves the future wake time untouched");
+  assert.deepEqual(await f.client.invoke(caller(WRITE).context, feedRunsActions.decide, { run_id: runId, decision: "run_now" }), { state: "gone" });
+  assert.deepEqual(await f.client.invoke(caller(WRITE).context, feedRunsActions.decide, { run_id: runId, decision: "skip" }), { state: "gone" });
+  assert.equal(nextScheduleDueAt(f.store.db), afterMissed.next_pull_at, "decide leaves the future wake time untouched");
 });
 
 test("BL-feed-precise-wakeup honors connector rate-limit retry_after_at backoff and account disconnect on the wake clock", async t => {
@@ -1372,13 +1355,18 @@ test("RAC-1032 a sync judges what it brought in by the retained bodies, which on
   assert.equal(f.seen.judged.length, 2);
   for (const title of ["First", "Second"]) assert.ok(f.seen.judged.some(content => content.includes(`Body of ${title} for the runtime sync test.`)), `the judgment of ${title} read its retained body`);
   assert.equal(f.ledger().filter(row => row.scene_id === feedCaptureScene.scene_id).length, 2);
-  // The rule is edited while the model answers: the judgment is of a rule that is gone, so nothing is recorded and the sync still ends.
+  // Decision 70 (f6620da4a2): renaming a rule while the model answers keeps the paid AI judgment; disabling the rule stops recording (C-09).
   f.feeds.set(f.entry.feed_url, feedXml([{ id: "three", title: "Third" }]));
   f.seen.onJudge = async () => { await f.client.invoke(caller(JUDGING).context, feedRuleActions.update, { rule_id: rule.rule_id, patch: { name: "renamed meanwhile" } }); };
   const synced = await f.client.invoke(caller(JUDGING_SYNC).context, feedSourceActions.sync, { source_id: f.sourceId, idempotency_key: "judged-sync-key-2" }) as { created: number; run: { outcome: string } };
   assert.deepEqual([synced.created, synced.run.outcome], [1, "completed"]);
   assert.equal(f.seen.judged.length, 3);
-  assert.equal(f.ledger().filter(row => row.scene_id === feedCaptureScene.scene_id).length, 2, "the judgment of a changed rule is not recorded");
+  assert.equal(f.ledger().filter(row => row.scene_id === feedCaptureScene.scene_id).length, 3, "a paid judgment of a renamed rule is kept");
+  f.feeds.set(f.entry.feed_url, feedXml([{ id: "four", title: "Fourth" }]));
+  f.seen.onJudge = async () => { await f.client.invoke(caller(JUDGING).context, feedRuleActions.update, { rule_id: rule.rule_id, patch: { enabled: false } }); };
+  const syncedDisabled = await f.client.invoke(caller(JUDGING_SYNC).context, feedSourceActions.sync, { source_id: f.sourceId, idempotency_key: "judged-sync-key-3" }) as { created: number; run: { outcome: string } };
+  assert.deepEqual([syncedDisabled.created, syncedDisabled.run.outcome], [1, "completed"]);
+  assert.equal(f.ledger().filter(row => row.scene_id === feedCaptureScene.scene_id).length, 3, "C-09: disabling a rule while the model answers records nothing");
 });
 
 // RAC-1215 BL-801: after the pull committed, the Inbox's judgment of the entry it opened fails with a coded error; that error reaches the
@@ -2044,10 +2032,10 @@ test("113-6 scheduled and missed Feed pulls share the host's projection budget",
       feed.sources.missed.record({ run_id: "pull:projection-missed:" + due, source_id: source.source_id, title: "Missed", due_at: due, missed_at: due });
     }
   })();
-  await f.client.invoke(caller(WRITE).context, feedSourceActions.schedule, { source_id: source.source_id, mode: "interval", enabled: true, interval_minutes: 60 });
+  await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.schedule, { source_id: source.source_id, mode: "interval", enabled: true, interval_minutes: 60 });
   const projected = (prefix: string) => f.count(`SELECT COUNT(*) AS n FROM ${OVERVIEW_MAIN_TABLE} WHERE kind = 'scheduled_run' AND row_id LIKE ?`, prefix + "%");
   assert.equal(projected("pull:projection-next-"), 205);
-  assert.equal(projected("pull:projection-missed:"), 255);
+  assert.equal(projected("pull:projection-missed:"), 0, "missed pulls are no longer projected for catch-up (User 12-06 §5.3)");
 });
 
 // QEA-74: the source owner must recheck after its actual Home hold reply, before the platform stores the body.

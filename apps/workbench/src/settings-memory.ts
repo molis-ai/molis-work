@@ -2,7 +2,6 @@ import { MEMORY_CONFIRMATION_SCRIPT } from "./memory-confirmation.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { renderMemoryPreferences } from "./settings-memory-preferences.js";
 import { t as uiText, renderListToolbar, renderSettingRow, renderSettingsSection } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { MEMORY_CLASS_SETTINGS_CLIENT_SCRIPT } from "./settings-memory-classes.js";
 import { MEMORY_EDITORS_CLIENT_SCRIPT } from "./settings-memory-editors.js";
 const attributeJson = (value: unknown): string => JSON.stringify(value).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 /**
@@ -124,8 +123,7 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
       (shown(trigger) || shown(fallback) || $("[data-memory-add]"))?.focus({ preventScroll: true });
     };
     const ask = (${MEMORY_CONFIRMATION_SCRIPT})(root, el, readText, focusBack);
-    const allowUndo = (change, trigger) => (change?.kind !== "kept" && change?.kind !== "auto_kept") || ask(readText("workbench.settings-memory.delete-memory"),
-      readText("workbench.settings-memory.nothing-will-use-text-anywhere-once-deleted-its", { text: change.text }), readText("workbench.settings-memory.delete"), trigger);
+    const allowUndo = () => Promise.resolve(true);
     // From the personal page a memory moves into a project the person picks; that project's own route decides and checks it.
     const projectChoices = (() => { try { return JSON.parse(root.dataset.memoryProjects || "[]"); } catch { return []; } })();
     const moveIntoProject = (item, trigger) => {
@@ -162,7 +160,7 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
     const pluginScenes = () => data?.scenes || [];
     const sceneText = scene => scene === "assistant" || scene === "common" ? readText(CLASS[scene]) : pluginScenes().find(row => row.scene === scene)?.name || scene;
     const fillScenes = () => {
-      for (const select of root.querySelectorAll('[data-memory-filter="scene"], [data-memory-class="current_scene"], [data-memory-class="scene"]')) {
+      for (const select of root.querySelectorAll('[data-memory-filter="scene"]')) {
         const before = [...select.options].find(option => option.value === "assistant") || null;
         for (const { scene, name } of pluginScenes()) {
           if ([...select.options].some(option => option.value === scene)) continue;
@@ -211,7 +209,7 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
       part("title").textContent = readText("workbench.settings-memory.session-memory");
       part("intro").textContent = readText("workbench.settings-memory.session-intro");
       part("clear-title").textContent = readText("workbench.settings-memory.clear-all-memories-candidates-session"); part("clear").textContent = readText("workbench.settings-memory.clear-3");
-      root.querySelectorAll(".memory-prefs, [data-memory-classes], [data-memory-pairs-section], [data-memory-changes-section], .memory-rules-note").forEach(node => { node.hidden = true; });
+      root.querySelectorAll(".memory-prefs, [data-memory-pairs-section], [data-memory-changes-section], .memory-rules-note").forEach(node => { node.hidden = true; });
       for (const name of ["upkeep-run", "export", "import"]) part(name).closest(".mw-setting-row").hidden = true;
       if (project) {
         const label = el("label", "memory-toolbar", readText("workbench.settings-memory.memory-scope")), choices = el("select", "mw-select"); choices.dataset.memoryScopeChoice = ""; choices.setAttribute("aria-label", readText("workbench.settings-memory.memory-scope"));
@@ -551,7 +549,6 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
       const action = node.dataset.memoryBatchAction, removing = action === "remove", selectedScope = scope;
       const items = [...selected].map(([memory_id, expected_version]) => ({ memory_id, expected_version }));
       const title = readText(removing ? "workbench.settings-memory.forget-selected-2" : "workbench.settings-memory.disable-selected-2");
-      if (removing && !await ask(title, readText("workbench.settings-memory.confirm-forget-selected", { count: items.length }), title, node)) return;
       await run(() => {
         const id = crypto.randomUUID();
         batchPositions.clear(); items.forEach((item, index) => batchPositions.set(item.memory_id, index + 1));
@@ -634,11 +631,8 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
           } catch (failure) { fail(failure); }
         });
         menuItem(readText("workbench.settings-memory.delete"), async () => {
-          if (await ask(readText("workbench.settings-memory.delete-memory"), readText("workbench.settings-memory.nothing-will-use-text-anywhere-once-deleted-its", { text: item.text }), readText("workbench.settings-memory.delete"), summary)) {
-            await run(() => change({ action: "remove" }), "workbench.settings-memory.deleted");
-            // The confirmed delete repaints the list and takes the row's more button away: focus falls to the page's add button.
-            focusBack(summary);
-          }
+          await run(() => change({ action: "remove" }), "workbench.settings-memory.deleted");
+          focusBack(summary);
         }, true);
         more.append(summary, menu);
         actions.append(edit, toggle, more);
@@ -655,13 +649,7 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
       const saved = await api("/prefs", { key: setting.key, layer, expected_revision: setting.revision, request_id: crypto.randomUUID(), change });
       Object.assign(data, saved);
     }
-    const paintClasses = sessionMode ? () => {} : (${MEMORY_CLASS_SETTINGS_CLIENT_SCRIPT})(L, part, el, button, () => data?.prefs, async rows => {
-      await writePreference({ class_restrictions: rows });
-      await load().catch(fail);
-    });
-
     function paintPrefs() {
-      paintClasses();
       const prefs = (data.prefs) || {};
       const setting = data.preference_setting, layer = scope === "project" ? "project" : "personal";
       part("preference-source").textContent = setting ? globalThis.t.text("workbench.settings-memory.value-source", { source: globalThis.t.text("workbench.scene." + setting.source) }) : "";
@@ -778,8 +766,6 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
       const selectedScope = scope;
       const title = readText(sessionMode ? "workbench.settings-memory.clear-session-memory" : selectedScope === "project"
         ? "workbench.settings-memory.clear-project-s-memories" : "workbench.settings-memory.clear-personal-memories");
-      const description = readText(sessionMode ? "workbench.settings-memory.confirm-clear-session" : "workbench.settings-memory.confirm-clear-scope");
-      if (!await ask(title, description, readText("workbench.settings-memory.clear-memories"), clearButton)) return;
       await run(() => {
         const id = crypto.randomUUID();
         const input = sessionMode ? { operation_id: id } : { scope: selectedScope, operation_id: id };

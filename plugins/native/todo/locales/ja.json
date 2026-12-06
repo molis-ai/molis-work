@@ -419,6 +419,12 @@
     "todo.actions.placement-put.title": "運ばれたタスクを置く",
     "todo.actions.placement-put.description": "別の場所から持ってきたタスクをここに置きます。移動では同じもののまま、コピーでは新しい1件になります。",
     "todo.actions.placement-remove.title": "移したタスクを取り除く",
-    "todo.actions.placement-remove.description": "タスクが別の場所へ移ったあと、ここから取り除きます。運んだときの版のままの場合だけ取り除きます。"
+    "todo.actions.placement-remove.description": "タスクが別の場所へ移ったあと、ここから取り除きます。運んだときの版のままの場合だけ取り除きます。",
+    "todo.preview.truncated-chars": {
+      "plural_arg": "count",
+      "forms": {
+        "other": "{text}…（残り {count} 文字）"
+      }
+    }
   }
 }

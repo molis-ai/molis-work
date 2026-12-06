@@ -579,18 +579,28 @@ test("choices a card may show carry the names a person reads, and still validate
   assert.equal(made.status, "doing");
   await assert.rejects(f.inA.invoke(actions.create, { title: "不认识的值", status: "进行中" as never }), { code: "actions.input_invalid" });
 });
-test("RAC-1655: a todo's title, notes and waiting fields are counted in Unicode characters, as its action schemas count them", async t => {
-  // fieldInput in src/actions.ts allows a 200-character title, 10000 characters of notes and an 80/200-character waiting who/what;
-  // one 🟢 is one character but two UTF-16 units.
+test("RAC-1655: a todo keeps full titles and waiting content past the former 200-character cap (decision 70)", async t => {
+  // Decision 70: title and waiting.what have no 200-character cap; notes still allow 10000 Unicode characters and waiting.who 80.
   const f = fixture(t);
   const wide = (count: number) => "🟢".repeat(count);
-  const { item } = await f.me.invoke(actions.create, { title: wide(200) });
-  assert.equal(item.title, wide(200), "create keeps a 200-character title");
+  const longTitle = wide(250), longerTitle = wide(260), longWhat = wide(240);
+  const { item } = await f.me.invoke(actions.create, { title: longTitle });
+  assert.equal(item.title, longTitle, "create keeps a title longer than 200 characters");
   const noted = (await f.me.invoke(actions.update, { id: item.id, notes: wide(10_000) })).item;
   assert.equal(noted.notes, wide(10_000), "update keeps 10000 characters of notes");
-  const waited = (await f.me.invoke(actions.update, { id: item.id, waiting: { who: wide(80), what: wide(200), follow_up_on: null } })).item;
-  assert.deepEqual(waited.waiting, { who: wide(80), what: wide(200), follow_up_on: null }, "update keeps an 80-character who and a 200-character what");
-  await assert.rejects(f.me.invoke(actions.update, { id: item.id, title: wide(201) }), { code: "actions.input_invalid" }, "201 characters is still past the schema");
+  const waited = (await f.me.invoke(actions.update, { id: item.id, waiting: { who: wide(80), what: longWhat, follow_up_on: null } })).item;
+  assert.deepEqual(waited.waiting, { who: wide(80), what: longWhat, follow_up_on: null }, "update keeps an 80-character who and >200-character what");
+  const renamed = (await f.me.invoke(actions.update, { id: item.id, title: longerTitle })).item;
+  assert.equal(renamed.title, longerTitle, "update keeps a title longer than 200 characters without rejecting");
+  // Placement carry preserves long titles and long other_title without rejecting.
+  const concurrent = (await f.agent.invoke(actions.update, { id: item.id, read_revision: item.revision, read_title: longTitle, title: wide(255) })).item;
+  assert.equal(concurrent.title, wide(255));
+  assert.equal(concurrent.other_title, longerTitle);
+  const carried = await f.me.invoke(actions.placementExport, { subject: { kind: "todo_item", id: item.id } });
+  const put = await f.inA.invoke(actions.placementPut, { kind: "todo_item", record: carried.record, request_id: "carry-long-title", target_id: item.id });
+  const moved = (await f.inA.invoke(actions.get, { id: put.subject.id })).item;
+  assert.equal(moved.title, wide(255));
+  assert.equal(moved.other_title, longerTitle);
 });
 
 test("RAC-1656: a todo's sources keep names, excerpts and reasons up to their schema lengths in Unicode characters", async t => {
@@ -602,22 +612,20 @@ test("RAC-1656: a todo's sources keep names, excerpts and reasons up to their sc
   await assert.rejects(f.me.invoke(actions.create, { title: "来源名太长", sources: [{ kind: "material", title: wide(201) }] }), { code: "actions.input_invalid" }, "201 characters is still past the schema");
 });
 
-test("RAC-1657: a link's name is counted in Unicode characters, as todo.items.link's schema counts it", async t => {
-  // linkInput in src/actions.ts allows a 200-character name; organizing names a link after another todo's title, which may be that long.
+test("RAC-1657: a link's name keeps full todo titles past 200 characters (decision 70)", async t => {
+  // Links carry another todo's title, which can now exceed 200 characters.
   const f = fixture(t);
   const wide = (count: number) => "🟢".repeat(count);
   const { item } = await f.me.invoke(actions.create, { title: "有关联" });
-  const linked = (await f.me.invoke(actions.link, { id: item.id, add: { kind: "material", subject: { kind: "page", id: "doc-1" }, title: wide(200) } })).item;
-  assert.deepEqual(linked.links.map(link => link.title), [wide(200)], "link keeps a 200-character name");
-  await assert.rejects(f.me.invoke(actions.link, { id: item.id, add: { kind: "material", subject: { kind: "page", id: "doc-2" }, title: wide(201) } }), { code: "actions.input_invalid" }, "201 characters is still past the schema");
+  const linked = (await f.me.invoke(actions.link, { id: item.id, add: { kind: "material", subject: { kind: "page", id: "doc-1" }, title: wide(250) } })).item;
+  assert.deepEqual(linked.links.map(link => link.title), [wide(250)], "link keeps a >200-character name whole");
 });
 
 test("RAC-1679: a fallen-due reminder names its todo by its whole title, never half a character", async t => {
-  // A todo's title is at most 200 characters (RAC-1655) and a reminder's title 300; "a" and 199 🟢 are 200 characters but 399 UTF-16 units.
   const f = fixture(t);
-  const title = "a" + "🟢".repeat(199);
+  const title = "a" + "🟢".repeat(250);
   const { item } = await f.me.invoke(actions.create, { title, remind_at: "2026-09-28T02:00:00.000Z" });
-  assert.equal(todoDue(`task:${item.id}`, item.remind_at!, id => f.store.find(id)).reminder?.title, title, "a 200-character title is named whole");
+  assert.equal(todoDue(`task:${item.id}`, item.remind_at!, id => f.store.find(id)).reminder?.title, title, "a >200-character title is named whole");
 });
 
 test("ARF-2 old dismissal cannot acknowledge a rescheduled reminder; title edits preserve the occurrence", async t => {

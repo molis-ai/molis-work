@@ -195,30 +195,25 @@ test("Todo concurrent edits conflict and malformed payload cannot replace valid 
   assert.equal(b!.get(item.id, access).title, "设备 B");
 });
 
-test("Todo titles use the same 200 code points for ordinary writes and replica reads and writes", async t => {
+test("Todo titles past the former 200-character cap round-trip across actions and personal sync without conflict (decision 70)", async t => {
   const f = fixture(t), [a] = f.stores, client = actionsFor(a!);
-  const title = "😀".repeat(200), oversized = title + "😀";
+  const title = "😀".repeat(250), updatedTitle = "😀".repeat(260), concurrentTitle = "😀".repeat(255);
   const { item } = await client.invoke(todoActions.create, { title });
   const first = f.take();
   f.replicas[1]!.receive(first);
   const reopened = openTodoStore(f.homes[1]!);
   try {
-    const original = reopened.get(item.id, access), history = reopened.history(item.id, access);
-    assert.equal(original.title, title);
-    const before = a!.history(item.id, access);
-    await assert.rejects(client.invoke(todoActions.create, { title: oversized }));
-    await assert.rejects(client.invoke(todoActions.update, { id: item.id, title: oversized }));
-    assert.equal(a!.get(item.id, access).title, title);
-    assert.deepEqual(a!.history(item.id, access), before);
-    const bad = structuredClone(first.value) as { item: { title: string } };
-    bad.item.title = oversized;
-    f.replicas[1]!.receive({ ...first, revision: 2, operationId: "oversized-title", value: bad });
-    assert.equal(f.replicas[1]!.counts().conflicts, 1);
-    assert.deepEqual(reopened.get(item.id, access), original);
-    assert.deepEqual(reopened.history(item.id, access), history);
-    const shorter = "😀".repeat(101);
-    await client.invoke(todoActions.update, { id: item.id, title: shorter });
-    assert.equal((f.take().value as { item: { title: string } }).item.title, shorter);
+    assert.equal(f.replicas[1]!.counts().conflicts, 0);
+    assert.equal(reopened.get(item.id, access).title, title);
+    const updated = await client.invoke(todoActions.update, { id: item.id, title: updatedTitle });
+    assert.equal(updated.item.title, updatedTitle);
+    const merged = await client.invoke(todoActions.update, { id: item.id, read_revision: item.revision, read_title: title, title: concurrentTitle });
+    assert.equal(merged.item.title, concurrentTitle);
+    assert.equal(merged.item.other_title, updatedTitle);
+    f.replicas[1]!.receive(f.take());
+    assert.equal(f.replicas[1]!.counts().conflicts, 0);
+    assert.equal(reopened.get(item.id, access).title, concurrentTitle);
+    assert.equal(reopened.get(item.id, access).other_title, updatedTitle);
   } finally { reopened.close(); }
 });
 

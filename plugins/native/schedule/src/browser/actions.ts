@@ -38,30 +38,20 @@ async function refreshDetail(page: SchedulePage, button: HTMLButtonElement, id: 
   }
 }
 
-/**
- * Archives a task at once: archiving keeps everything of it, so it is undone rather than confirmed first (decision 70). The toast's
- * 「撤销」 puts it back. Archived tasks are listed nowhere, so the toast is where it is put back from.
- */
-async function archive(page: SchedulePage, button: HTMLButtonElement): Promise<void> {
-  const { host } = page, id = button.dataset.scheduleTaskArchive ?? "";
-  await change(page, button, uiText.text("schedule.error.archive"), async () => {
-    await post(host, "/tasks/" + encodeURIComponent(id) + "/archive", {}, uiText.text("schedule.error.archive"));
-    host.showToast(uiText.text("schedule.archive.done"), { undo: () => { void restore(page, id); } });
+/** Permanently deletes a task and its turns after danger confirmation (irreversible, C-08). */
+async function deleteTask(page: SchedulePage, button: HTMLButtonElement): Promise<void> {
+  const { host } = page, id = button.dataset.scheduleTaskDelete ?? "";
+  const ok = await host.confirm({
+    title: uiText.text("schedule.delete.confirm-title"),
+    body: uiText.text("schedule.delete.confirm-body"),
+    confirmLabel: uiText.text("schedule.delete.confirm-action"),
+    cancelLabel: uiText.text("schedule.action.cancel"),
+    tone: "danger",
+  });
+  if (!ok) return;
+  await change(page, button, uiText.text("schedule.error.delete"), async () => {
+    await post(host, "/tasks/" + encodeURIComponent(id) + "/delete", {}, uiText.text("schedule.error.delete"));
   }, () => refreshStage(page));
-}
-
-/** Puts an archived task back as it was and opens it again; a failure is a toast, as the button it came from is gone. */
-async function restore(page: SchedulePage, id: string): Promise<void> {
-  const { host } = page;
-  page.changing += 1;
-  try {
-    await post(host, "/tasks/" + encodeURIComponent(id) + "/restore", {}, uiText.text("schedule.error.restore"));
-    await refreshStage(page, id, "task");
-  } catch (error) {
-    host.showToast(messageOf(error) || uiText.text("schedule.error.restore"), true);
-  } finally {
-    page.changing = Math.max(0, page.changing - 1);
-  }
 }
 
 /** Pauses or resumes a conversation task. */
@@ -112,8 +102,8 @@ export async function onWorkbenchClick(page: SchedulePage, event: Event): Promis
   if (hit("[data-schedule-collapse]")) { collapse(page); return; }
   const edit = hit("[data-schedule-task-edit]");
   if (edit) { openEdit(page, edit); return; }
-  const archiving = hit<HTMLButtonElement>("[data-schedule-task-archive]");
-  if (archiving) { await archive(page, archiving); return; }
+  const deleting = hit<HTMLButtonElement>("[data-schedule-task-delete]");
+  if (deleting) { await deleteTask(page, deleting); return; }
   const task = hit<HTMLButtonElement>("[data-schedule-task-enabled-action]");
   if (task) { await toggleTask(page, task); return; }
   const job = hit<HTMLButtonElement>("[data-schedule-enabled-action]");

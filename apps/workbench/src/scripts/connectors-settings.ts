@@ -444,16 +444,10 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
           node.addEventListener('click', () => run(node, () => step(node))); return node;
         };
         const keep = button(globalThis.t.text("workbench.connectors-settings.keep"), 'secondary', async () => { output(result, globalThis.t.text("workbench.connectors-settings.old-name-kept-both-connections-work-remove-its", { name })); result.focus(); });
-        const confirm = button(globalThis.t.text("workbench.connectors-settings.confirm-removal"), 'danger', async () => {
+        // One-step removal of the superseded old connection (D-16); the new replacement is already active.
+        const remove = button(globalThis.t.text("workbench.connectors-settings.remove-old-connection"), 'danger-outline', async () => {
           await api(connectionPath(oldId) + '/manage', { action: 'remove', expected_revision: old.dataset.connectionRevision });
           await reload(service, { message: globalThis.t.text("workbench.connectors-settings.removed-name", { name }) });
-        });
-        // Removing cuts off whatever still uses the old connection, and the page cannot see all of it, so it asks once first. Cancel puts back
-        // what was there (its words and tone), so a switch still to do is not lost.
-        const remove = button(globalThis.t.text("workbench.connectors-settings.remove-old-connection"), 'danger-outline', async () => {
-          const back = [...result.childNodes], before = shown, tone = result.dataset.tone;
-          const cancel = button(globalThis.t.text("common.control.cancel"), 'secondary', async () => { result.replaceChildren(...back); result.dataset.tone = tone; shown = before; result.focus(); });
-          show(glue(globalThis.t.text("workbench.connectors-settings.removing-old-name-disconnects-whatever-still-uses", { name }), left ? globalThis.t.text("workbench.connectors-settings.count-known-count-not-moved", { count: left }) : ''), [], [cancel, confirm]);
         });
         const intro = globalThis.t.text(mcp ? "workbench.connectors-settings.logged-again-place-name" : "workbench.connectors-settings.account-was-added-replace-name", { name });
         result.tabIndex = -1; result.dataset.connectionReplacement = oldId; shown = [remove, keep];

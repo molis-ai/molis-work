@@ -1,6 +1,7 @@
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageFields, pageOutput } from "./pagination.js";
 import { subjectContextPage, actionErrorKind, createActionDefinition, nullableSchema as nullable, objectSchema as object, arraySchema, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { bindActionHandler as bind, ActionError, defineSubjectContextAction, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { TODO_PROJECT_PLUGIN_ID, type TodoBatch, type TodoMaterialFailure, type TodoRawReply } from "./contract.js";
@@ -46,7 +47,7 @@ const materialInput = object({ title: { ...text, minLength: 1, maxLength: 200, t
   subject: nullable(subject), open: nullable(open), received_at: nullable({ ...text, maxLength: 40, title: "材料的发出或收到时间" }),
   read: { enum: ["read", "truncated", "failed"], title: "读成了多少：全文、只读了一部分、没读成" }, note: { ...text, maxLength: 200, title: "没读全时说明缺了什么" } }, ["title", "text"]);
 const decision = object({ candidate_id: id, action: choices([["add", "加入待办"], ["merge", "合并到已有待办"], ["update", "更新已有待办"], ["complete", "把已有待办标为完成"], ["reopen", "重新打开已有待办"], ["ignore", "忽略"]], "怎么处理"),
-  edits: object({ title: { ...text, minLength: 1, maxLength: 200 }, due_date: nullable(date), due_time: nullable(time), planned_date: nullable(date), notes: { ...text, maxLength: 10_000 } }, []),
+  edits: object({ title: { ...text, minLength: 1 }, due_date: nullable(date), due_time: nullable(time), planned_date: nullable(date), notes: { ...text, maxLength: 10_000 } }, []),
   accept_protected: array({ enum: ["title", "due_date", "due_time", "planned_date", "notes"] }), ignore_reason: { ...text, maxLength: 100 } }, ["candidate_id", "action"]);
 
 function define<I, O>(name: string, version: number, title: string, description: string, operation: ActionShape, input: ActionSchema, output: ActionSchema,
@@ -99,7 +100,8 @@ export function batchText(batch: TodoBatch): string {
     lines.push(`- [${KIND[candidate.kind]}] ${candidate.title}${state}${candidate.due_date ? `，截止 ${candidate.due_date}` : ""}${candidate.existing ? `，与已有「${candidate.existing.title}」：${candidate.existing.relation}` : ""}`);
     for (const entry of candidate.evidence) lines.push(`  依据（${batch.materials[entry.material - 1]?.title ?? "材料"}${candidate.unverified ? "，原文里没找到这段，未核实" : ""}）：${entry.excerpt}`);
   }
-  for (const reply of batch.raw_replies ?? []) lines.push(`模型对材料 ${reply.materials.join("、")} 的回答没能读成整理结果，原文如下：`, reply.text);
+  const listSeparator = tryUiText("common.list.separator") ?? "、";
+  for (const reply of batch.raw_replies ?? []) lines.push(`模型对材料 ${reply.materials.join(listSeparator)} 的回答没能读成整理结果，原文如下：`, reply.text);
   return lines.join("\n");
 }
 

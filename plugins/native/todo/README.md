@@ -30,6 +30,7 @@ Todo 把每件还要做的待办写成平台总览表的一行 `task`（`src/ove
 - 公开入口：`@molis-ai/molis-work-plugin-todo`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；插件协议 `@molis-ai/molis-work-contracts/platform/plugin`，数据合同 `@molis-ai/molis-work-plugin-todo/contract`（`src/contract.ts`）；别的使用方按动作 id 调用，就地声明自己用到的字段，不 import 它。
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`（`defineErrorCodes`，错误码都是 `todo.<原因>`，状态由错误种类决定，Todo 不自带状态表）。方向：只依赖合同、SDK 与声明过的 Module/Service/UI 包；不导入另一个插件的实现（[包边界规则](../../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 不变量：
+  - 待办标题（`title`、`other_title`）、整理候选标题、关联名称与等待内容（`waiting.what`）不设 200 字上限，也不在写入、整理、搬运、同步或界面输入框里静默截断（决定 70）；`todo.fragment.offers` 为过长选区生成精简标题时，将完整原文保留在 `notes` 中，并以 `todo.preview.truncated-chars`（zh/en/ja 显式标明「还有 N 字」）代替静默省略号截断。
   - 更新动作落在事项此刻的内容上（多端同时改由同步冲突出口 C-12 处理），改错了按历史撤回；标题和备注是整段文字，保存时带上读取时的 `read_revision`（及当时的 `read_title`、`read_notes`），期间别处改过就按行合并（路线书第 75 项「保存合并」）：只一边改的地方取那一边，两边把同一处改得不同时备注留下两份、别处的那份紧跟在自己的后面并记进 `notes_marks`，标题保留自己的、别处的放进 `other_title` 在旁边显示「另一处的修改」；不带 `read_revision` 就照给出的整段写；页面保存总带 `read_revision`。其他字段照给出的写，`todo.conflict` 只留作同一时刻两次写入的出口（C-12）；确认提醒仍核对读取时的 `remind_at`，提醒时间已改就不确认。
   - 每次修改记一条历史；用户本人改过的字段记入 `edited_fields`，之后的自动更新据此保护。
   - 撤销按历史进行，之后又被改过就拒绝；删除不可撤销，执行前确认。

@@ -1,3 +1,4 @@
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import assert from "node:assert/strict";
 import { attentionEntryOfKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
@@ -334,9 +335,18 @@ test("内容站选择完整列出当前项目的文稿，不截断前 60 条或�
     // Another project's Pages library (U2): the station reads only the library of the project it runs in.
     const other = openPagesStore(home, "other-project");
     try { other.create({ title: "另一个项目的私有文稿" }); } finally { other.close(); }
-    const result = await call("GET", "/workflows/stations/pages/items");
-    assert.equal(result.status, 200, JSON.stringify(result.body));
-    const items = result.body.items as Array<{ item_id: string; title: string }>;
+    const items: Array<{ item_id: string; title: string }> = [];
+    let cursor: string | null = null, pageCount = 0;
+    do {
+      const result = await call("GET", "/workflows/stations/pages/items" + (cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""));
+      assert.equal(result.status, 200, JSON.stringify(result.body));
+      const page = result.body as unknown as Page<{ item_id: string; title: string }> & { can_start_blank: boolean };
+      items.push(...page.items);
+      cursor = page.next_cursor;
+      pageCount += 1;
+    } while (cursor !== null);
+    assert.ok(pageCount >= 2, "65 items span more than one default page");
+    assert.equal(new Set(items.map(item => item.item_id)).size, items.length, "cursor pages do not repeat items");
     assert.equal(items.filter(item => item.title.startsWith("完整选择")).length, 65);
     assert.ok(items.some(item => item.item_id === first));
     assert.ok(items.every(item => item.title !== "另一个项目的私有文稿"));

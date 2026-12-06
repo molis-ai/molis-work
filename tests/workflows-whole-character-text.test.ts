@@ -78,7 +78,7 @@ test("RAC-1966 the label of an action's input field is cut to 120 whole characte
     described: { type: "string", description: over("d", 120) },
   });
   try {
-    const { actions } = await call<{ actions: Choice[] }>(w.actionSteps, {});
+    const { items: actions } = await call<{ items: Choice[] }>(w.actionSteps, {});
     const titles = Object.fromEntries(actions[0]!.fields.map(field => [field.name, field.title]));
     assert.equal(titles.named, kept("t", 120));
     assert.equal(titles.described, kept("d", 120));
@@ -94,7 +94,7 @@ test("RAC-1967 a field label that fits is kept as it was, one character over is 
     bare: { type: "string" },
   });
   try {
-    const { actions } = await call<{ actions: Choice[] }>(w.actionSteps, {});
+    const { items: actions } = await call<{ items: Choice[] }>(w.actionSteps, {});
     const titles = Object.fromEntries(actions[0]!.fields.map(field => [field.name, field.title]));
     // 120 emoji is 240 UTF-16 units: it fits.
     assert.equal(titles.exact, "😀".repeat(120));

@@ -2,8 +2,8 @@ import type { UiClientScope, UiClientTranslate, UiPageView, UiPluginClientHost }
 
 export type Translate = UiClientTranslate;
 
-/** What the workbench hands Schedule's client: the shared host fields it uses, the shell's document read and its toast. */
-export interface ScheduleHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "onRefresh" | "pluginRoute" | "pluginId" | "showToast"> {
+/** What the workbench hands Schedule's client: the shared host fields it uses, the shell's document read, confirm dialog, and toast. */
+export interface ScheduleHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "confirm" | "onRefresh" | "pluginRoute" | "pluginId" | "showToast"> {
   readonly view: Pick<UiPageView<HTMLElement>, "readDocument">;
   readonly scope: Pick<UiClientScope, "signal">;
 }

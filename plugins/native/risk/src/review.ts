@@ -16,7 +16,7 @@ export const SCHEDULE_TASKS = {
   create: { capability_id: "schedule.tasks.create", version: 1 },
   update: { capability_id: "schedule.tasks.update", version: 1 },
   enabled: { capability_id: "schedule.tasks.enabled", version: 1 },
-  archive: { capability_id: "schedule.tasks.archive", version: 1 },
+  delete: { capability_id: "schedule.tasks.delete", version: 1 },
 } as const satisfies Record<string, ActionReference>;
 
 /** The part of a Schedule task the review reads; Schedule's own type stays Schedule's. */
@@ -69,7 +69,7 @@ export const riskReviewActions = {
   enabled: define<{ risk_id: string; review: RiskReview }>()("enabled", 1, "暂停或恢复风险复查",
     "暂停后到点不跑；恢复只对还没到时间的复查有效，过了时间的请重新安排。", "local_write", object({ risk_id: id, enabled: { type: "boolean" } }), object({ risk_id: id, review })),
   cancel: define<{ risk_id: string; cancelled: boolean }>()("cancel", 1, "取消风险复查",
-    "取消这条风险的复查：Schedule 归档任务、不再唤醒，已有的结果留在 Schedule 的记录里。没有复查时 cancelled 为 false。", "local_write", object({ risk_id: id }),
+    "取消这条风险的复查：Schedule 永久删除该复查任务和它的对话记录、不再唤醒，删除后无法恢复。没有复查时 cancelled 为 false。", "destructive", object({ risk_id: id }),
     object({ risk_id: id, cancelled: { type: "boolean" } })),
 };
 
@@ -112,11 +112,11 @@ export function toRiskReview(task: ScheduleTask, reads: readonly ScheduleReads[]
 }
 
 /**
- * After a risk is closed: its reviews are archived, so nothing wakes about a closed risk. Runs after the close has committed; what did
+ * After a risk is closed: its reviews are deleted, so nothing wakes about a closed risk. Runs after the close has committed; what did
  * not go through is returned for the caller to say (`review_left`), never undoing the close. A project without Schedule has none.
  */
-export function archiveRiskReviews(ports: RiskReviewPorts, riskId: string): Promise<{ task_id: string | null } | undefined> {
-  // Shares the review write lock: a schedule that read the risk just before the close either goes first (then this archives its task)
+export function deleteRiskReviews(ports: RiskReviewPorts, riskId: string): Promise<{ task_id: string | null } | undefined> {
+  // Shares the review write lock: a schedule that read the risk just before the close either goes first (then this deletes its task)
   // or sees the close in its own risk read and refuses. Either way no review is left behind for a closed risk.
   return oneAtATime(riskId, async () => {
     let tasks: ScheduleTask[];
@@ -128,7 +128,7 @@ export function archiveRiskReviews(ports: RiskReviewPorts, riskId: string): Prom
     }
     for (const task of tasks) {
       // One that did not go through is reported to the caller as review_left; the close stays.
-      try { await ports.schedule(SCHEDULE_TASKS.archive, { task_id: task.task_id }); }
+      try { await ports.schedule(SCHEDULE_TASKS.delete, { task_id: task.task_id }); }
       catch { return { task_id: task.task_id }; }
     }
     return undefined;
@@ -191,7 +191,7 @@ export function createRiskReviewHandlers(ports: RiskReviewPorts): ActionHandlerB
       const found = await current(risk_id);
       if (!found) return { risk_id, cancelled: false };
       await beforeEffect(caller);
-      await ask(ports, SCHEDULE_TASKS.archive, { task_id: found.task_id });
+      await ask(ports, SCHEDULE_TASKS.delete, { task_id: found.task_id });
       return { risk_id, cancelled: true };
     })),
   ];

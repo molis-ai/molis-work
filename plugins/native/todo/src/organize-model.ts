@@ -176,7 +176,8 @@ export function organizeJson(raw: string): { candidates?: unknown; reference_onl
   throw new Error("整理结果不是有效 JSON");
 }
 
-const text = (value: unknown, max: number): string => typeof value === "string" ? cutCharacters(value.replace(/\s+/gu, " ").trim(), max) : "";
+const cleanText = (value: unknown): string => typeof value === "string" ? value.replace(/\s+/gu, " ").trim() : "";
+const text = (value: unknown, max: number): string => cutCharacters(cleanText(value), max);
 
 /**
  * Check what the materials support: a passage that is really there, a due date only when its phrase is in the
@@ -193,7 +194,7 @@ export function parseOrganizeOutput(raw: string, materials: readonly TodoOrganiz
     if (!row || typeof row !== "object") continue;
     const value = row as Record<string, any>;
     const kind = KINDS.includes(value.kind) ? value.kind as TodoCandidateKind : null;
-    const title = text(value.title, 200);
+    const title = cleanText(value.title);
     if (!kind || !title) continue;
     const cited = (Array.isArray(value.evidence) ? value.evidence : []).flatMap((entry: any) => {
       const index = Number(entry?.material) - 1, excerpt = text(entry?.excerpt, 600);
@@ -248,7 +249,7 @@ export function parseOrganizeOutput(raw: string, materials: readonly TodoOrganiz
     const ownerStated = owner.stated === true;
     if (!ownerStated && !uncertain.some((line: string) => line.includes("负责") || line.includes("谁"))) uncertain.push("原文没有写明由谁负责");
     const waiting = kind === "waiting" && value.waiting && typeof value.waiting === "object"
-      ? { who: text(value.waiting.who, 80), what: text(value.waiting.what, 200) } : kind === "waiting" ? { who: ownerWho, what: title } : null;
+      ? { who: text(value.waiting.who, 80), what: cleanText(value.waiting.what) } : kind === "waiting" ? { who: ownerWho, what: title } : null;
     let existingLink: TodoCandidateDraft["existing"] = null;
     const match = value.existing && typeof value.existing === "object" ? value.existing : null;
     const item = match && typeof match.id === "string" ? existing.get(match.id) : undefined;

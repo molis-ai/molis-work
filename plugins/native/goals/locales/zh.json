@@ -976,7 +976,7 @@
     "goals.actions.agreement-set.title": "修改目标约定",
     "goals.actions.agreement-set.description": "更新目标的预期结果与要求；带上版本时会先核对，不带则以后写为准。放宽或替换已有约定时仍需引用你的明确授权。",
     "goals.actions.closure-submit.title": "提交目标收尾",
-    "goals.actions.closure-submit.description": "明确提交完成或取消目标，理由可选。你本人完成时，未满足的项目会作为提示列在结果里，只有你此前拒绝过这次完成或项目规定要单独批准时才不生效；其他调用方需要满足全部条件。",
+    "goals.actions.closure-submit.description": "明确提交完成或取消目标，理由可选。你本人完成时，未满足的项目会作为提示列在结果里，只有你此前拒绝过这次完成或项目规定要单独批准时才不生效；其他人或插件触发时需要满足全部条件。",
     "goals.actions.work-resume.title": "继续目标工作",
     "goals.actions.work-resume.description": "明确重开已经完成或取消的目标，可附原因；普通便笺不会自动重开目标。",
     "goals.actions.events-acknowledge.title": "回应目标上的笔记或决定",

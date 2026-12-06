@@ -59,7 +59,20 @@ globalThis.molisWorkBindPromptSettings = (container = document, context = null) 
   };
   const api = (path, payload) => molisWorkRequest("/api/agent-definitions" + path, payload ? { body: payload } : undefined);
   const board = () => document.querySelector("[data-settings-toast]") || document.querySelector(".toast");
-  const toast = (text) => { const node = board(); if (!node) return; node.textContent = text; node.classList.remove("is-error"); node.classList.add("is-visible"); setTimeout(() => node.classList.remove("is-visible"), 2600); };
+  let toastTimer = 0;
+  const toast = (text, onUndo) => {
+    const node = board(); if (!node) return;
+    clearTimeout(toastTimer);
+    node.replaceChildren(document.createTextNode(text));
+    if (onUndo) {
+      const undo = el("button", "mw-btn mw-btn--ghost mw-btn--sm", say("common.control.undo"));
+      undo.type = "button"; undo.dataset.promptUndo = "";
+      undo.addEventListener("click", () => { clearTimeout(toastTimer); node.classList.remove("is-visible"); void onUndo(); });
+      node.append(document.createTextNode(" "), undo);
+    }
+    node.classList.remove("is-error"); node.classList.add("is-visible");
+    toastTimer = setTimeout(() => node.classList.remove("is-visible"), onUndo ? 6000 : 2600);
+  };
   // Rows and groups are the SDK's markup, drawn once by the page in templates; this script only fills in the words.
   const fromTemplate = (selector) => root.querySelector(selector).content.firstElementChild.cloneNode(true);
   const button = (label, variant) => { const node = el("button", "mw-btn mw-btn--" + variant + " mw-btn--sm", label); node.type = "button"; return node; };
@@ -86,9 +99,23 @@ globalThis.molisWorkBindPromptSettings = (container = document, context = null) 
       trigger.disabled = false;
     }
   };
-  const resetOf = (prompt, error) => (trigger) => write(trigger, "/prompt/reset?key=" + encodeURIComponent(prompt.key), {}, error, () => {
-    open = null; paint(prompt.key); toast(say("workbench.settings-prompts.restored-default-toast"));
-  });
+  const restorePrevious = (key, prevEffective, prevBody) => async () => {
+    try {
+      const result = prevEffective === "user"
+        ? await api("/prompt?key=" + encodeURIComponent(key), { body: prevBody })
+        : await api("/prompt/reset?key=" + encodeURIComponent(key), {});
+      const index = prompts.findIndex((row) => row.key === result.prompt.key);
+      if (index >= 0) prompts[index] = result.prompt;
+      open = null; paint(key); toast(say("common.control.undo"));
+    } catch (failure) { if (board()) molisWorkRequest.toast(board(), failure, undefined, { ms: 5000 }); }
+  };
+  const resetOf = (prompt, error) => (trigger) => {
+    const prevEffective = prompt.effective, prevBody = prompt.body;
+    return write(trigger, "/prompt/reset?key=" + encodeURIComponent(prompt.key), {}, error, () => {
+      open = null; paint(prompt.key);
+      toast(say("workbench.settings-prompts.restored-default-toast"), prevEffective === "user" ? restorePrevious(prompt.key, prevEffective, prevBody) : null);
+    });
+  };
   const editor = (prompt) => {
     const box = el("div", "mw-object-row__body prompt-editor");
     const area = el("textarea", "mw-textarea prompt-editor-text");
@@ -111,8 +138,10 @@ globalThis.molisWorkBindPromptSettings = (container = document, context = null) 
     save.addEventListener("click", () => {
       // Clearing a prompt is not a way back to the default: that is 恢复默认, so the empty text says so where it is.
       if (!area.value.trim()) { error.textContent = say("workbench.settings-prompts.prompt-cannot-be-empty-use-restore-default-go"); error.hidden = false; area.focus(); return; }
+      const prevEffective = prompt.effective, prevBody = prompt.body;
       write(save, "/prompt?key=" + encodeURIComponent(prompt.key), { body: area.value }, error, () => {
-        open = null; paint(prompt.key); toast(say("workbench.settings-prompts.saved-takes-effect-next-turn"));
+        open = null; paint(prompt.key);
+        toast(say("workbench.settings-prompts.saved-takes-effect-next-turn"), restorePrevious(prompt.key, prevEffective, prevBody));
       });
     });
     actions.append(reset, cancel, save);

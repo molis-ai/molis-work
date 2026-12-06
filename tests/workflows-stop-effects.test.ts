@@ -10,6 +10,7 @@ import { workflowsActions as w, WORKFLOWS_ACTION_PERMISSIONS } from "@molis-ai/m
 import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 import { formActions, FORM_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-form";
 import { pagesActions, PAGES_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-pages";
+import { workflowChoices } from "./fixtures/workflows-actions.js";
 
 async function setup(t: test.TestContext, completeText: HostCompleteText | null = null, generated?: () => void) {
   const home = await mkdtemp(join(tmpdir(), "workflow-stop-effects-")), databasePath = join(home, "project.db");
@@ -57,7 +58,7 @@ test("W2-18-WF-STOP-01: stop reaches Form's final effect after its model wait an
   const create = { ...formActions.create, provider_id: providerId }, get = { ...formActions.get, provider_id: providerId };
   const { form } = await f.actions.invoke(create, { title: "Current target" });
   const { form: later } = await f.actions.invoke(create, { title: "Later target" });
-  const { actions } = await f.actions.invoke(w.actionSteps, {});
+  const actions = await workflowChoices(cursor => f.actions.invoke(w.actionSteps, { cursor }));
   const generate = actions.find(action => action.ref.capability_id === formActions.draft.capability_id && action.ref.provider_id === providerId)!;
   const local = actions.find(action => action.ref.capability_id === formActions.generate.capability_id)!;
   assert.ok(generate && local);
@@ -105,7 +106,7 @@ test("W2-18-WF-STOP-02: an externally accepted result remains traceable and stop
       return response.json();
     } }] });
   t.after(() => unregister());
-  const { actions } = await f.actions.invoke(w.actionSteps, {}); const step = actions.find(action => action.ref.capability_id === definition.capability_id)!; assert.ok(step);
+  const actions = await workflowChoices(cursor => f.actions.invoke(w.actionSteps, { cursor })); const step = actions.find(action => action.ref.capability_id === definition.capability_id)!; assert.ok(step);
   const { workflow } = await f.actions.invoke(w.create, { title: "External delivery", chain: { stations: [{ plugin: "pages" },
     { plugin: "action", action: { ref: step.ref, title: step.title, mapping: { body: { from: "body" } } } }], links: [f.pass] } });
   const { instance } = await f.actions.invoke(w.start, { id: workflow.workflow_id, item_id: f.pageId });

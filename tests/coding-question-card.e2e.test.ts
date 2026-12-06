@@ -367,13 +367,13 @@ test("AC-10-3, AC-10-4, AC-10-5, AC-10-8: Coding's card by keyboard and input me
 
   // AC-10-4: pinyin being composed is no draft, and the input method's Enter neither answers nor moves on; the chosen words are kept.
   await command("Input.imeSetComposition", { text: "ceshi", selectionStart: 5, selectionEnd: 5 }, sessionId);
-  await new Promise(resolve => setTimeout(resolve, 600));
+  await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   assert.equal(JSON.stringify(await evaluate("window.__drafts")).includes("ceshi"), false, "what is still being composed is not kept as a draft");
   // The page reads the input method's Enter as keyCode 229. No native key code: 229 is Windows' own, and on macOS Chrome turns it
   // into a key that hides the page, after which the receipt (rightly) takes no focus into a page that is not shown.
   await command("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 229 }, sessionId);
   await command("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 229 }, sessionId);
-  await new Promise(resolve => setTimeout(resolve, 600));
+  await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   assert.equal(await evaluate<number>("window.__answers.length"), 0, "the input method's Enter does not answer");
   assert.deepEqual(await focused(), ["t1", null, null], "nor move on to the next question");
   // Since Chrome 155 that synthetic Enter may itself commit the pinyin, so the candidate is chosen on a composition of its own.

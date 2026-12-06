@@ -6,7 +6,11 @@ import test from "node:test";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import type { ReplicaDatabase } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import type { HomeLayout, HomeLayoutState } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { createHomeLayouts, HOME_LAYOUT_JOURNAL, homeLayoutOwner } from "@molis-ai/molis-work-service-surfaces";
+import {
+  createHomeCustomPages, createHomeLayouts, HOME_CUSTOM_PAGES_JOURNAL, HOME_CUSTOM_PAGES_SCHEMA_SQL, HOME_LAYOUT_JOURNAL,
+  homeCustomPageOwner, homeLayoutOwner, homeLayoutRowOverridesAsCorrections,
+  type ExtendedHomeLayout, type HomeCustomPageAsset,
+} from "@molis-ai/molis-work-service-surfaces";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 // The person's home layout (batch 113 home cut 1; user 12-06: one layout per person, a change takes effect at once, undo goes back one
@@ -101,4 +105,84 @@ test("HOME-L4 the home read carries the person's layout, and the page saves, und
   await post({ layout: { change: "save", layout: { blocks: [{ kind: "plugin", plugin_id: "p", count: 0 }] } } }, 400);
   await post({ layout: { change: "move" } }, 400);
   assert.deepEqual((await post<{ layout?: HomeLayoutState }>({})).layout, { layout: arranged, can_undo: true }, "a refused change leaves the layout as it was");
+});
+
+test("HOME-CUT1B row_overrides fold per-item home corrections into home_layouts with undo, reset & per-actor sync", async () => {
+  const { first, close } = databases();
+  try {
+    const mine = createHomeLayouts(first.db, { actor_id: "first" });
+    const subject = { kind: "todo", id: "t-1" };
+    const withHidden: ExtendedHomeLayout = {
+      blocks: [{ kind: "platform", block: "next" }],
+      row_overrides: [{ subject, hidden: true }],
+    };
+    const saved = await mine.save(withHidden as unknown as HomeLayout, active, now);
+    assert.deepEqual(homeLayoutRowOverridesAsCorrections(saved.layout), [
+      { subject, correction: "remove", form: null, position: null },
+    ]);
+    const withForm: ExtendedHomeLayout = {
+      blocks: [{ kind: "platform", block: "next" }],
+      row_overrides: [{ subject, hidden: true, form: "card" }],
+    };
+    await mine.save(withForm as unknown as HomeLayout, active, now);
+    assert.deepEqual(homeLayoutRowOverridesAsCorrections(mine.read().layout), [
+      { subject, correction: "remove", form: null, position: null },
+      { subject, correction: "form", form: "card", position: null },
+    ]);
+    // Undo brings back the previous layout including previous row_overrides.
+    const undone = await mine.undo(active, now);
+    assert.deepEqual(homeLayoutRowOverridesAsCorrections(undone.layout), [
+      { subject, correction: "remove", form: null, position: null },
+    ]);
+    // Per-actor replication preserves row_overrides and custom_page blocks.
+    const extended: ExtendedHomeLayout = {
+      blocks: [
+        { kind: "custom_page", block_id: "cb-1", asset_id: "asset-1", title: "Weekly board" },
+        { kind: "platform", block: "next" },
+      ],
+      row_overrides: [{ subject, form: "card", pinned_position: 0 }],
+    };
+    await mine.save(extended as unknown as HomeLayout, active, now);
+    const db = first.db as unknown as ReplicaDatabase;
+    const owner = homeLayoutOwner(db, "project-a", "first");
+    assert.deepEqual(owner.read()?.layout, extended);
+    // Rejects duplicate row_override subjects.
+    await assert.rejects(
+      mine.save({ blocks: [], row_overrides: [{ subject, hidden: true }, { subject, form: "card" }] } as unknown as HomeLayout, active, now),
+      { code: "actions.input_invalid" },
+    );
+  } finally { close(); }
+});
+
+test("HOME-CUT2 custom page block assets isolate per actor (C-11) and sync per actor (C-12)", async () => {
+  const { first, close } = databases();
+  try {
+    first.db.exec(HOME_CUSTOM_PAGES_SCHEMA_SQL);
+    const alice = createHomeCustomPages(first.db, { actor_id: "alice" });
+    const bob = createHomeCustomPages(first.db, { actor_id: "bob" });
+    const saved = await alice.save({
+      asset_id: "board-1",
+      title: "Sprint Board",
+      html: '<div id="app">Hello</div><iframe src="https://evil.example"></iframe><script>alert(1)</script>',
+      css: "#app { color: var(--ink); }",
+      js: 'window.molisCustomBlock.onRefresh(() => {});',
+    }, active, now);
+    assert.equal(saved.asset_id, "board-1");
+    assert.equal(bob.read("board-1"), null, "C-11: another actor in the same project cannot read alice's custom block");
+    assert.equal(alice.list().length, 1);
+
+    const db = first.db as unknown as ReplicaDatabase;
+    const key = JSON.stringify(["project-a", HOME_CUSTOM_PAGES_JOURNAL, "project-a"]);
+    const aliceSync = homeCustomPageOwner(db, "project-a", "alice");
+    const bobSync = homeCustomPageOwner(db, "project-a", "bob");
+    assert.deepEqual(aliceSync.read(), [saved]);
+    assert.equal(bobSync.read(), null);
+    const remote: HomeCustomPageAsset[] = [{ ...saved, title: "Updated Board", updated_at: "2026-12-06T02:00:00.000Z" }];
+    aliceSync.apply(key, remote);
+    assert.equal(alice.read("board-1")?.title, "Updated Board");
+    assert.equal(bob.read("board-1"), null);
+
+    await alice.remove("board-1", active);
+    assert.equal(alice.read("board-1"), null);
+  } finally { close(); }
 });

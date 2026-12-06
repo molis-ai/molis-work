@@ -98,9 +98,7 @@ test("W4-2-13 Proposal UI preserves other drafts during forced refresh, retries 
   assert.deepEqual(boardSnapshot(store, DEMO_PROJECT_ID).goals, afterAdopt.goals);
   assert.deepEqual(boardSnapshot(store, DEMO_PROJECT_ID).relations, afterAdopt.relations);
   await openGoal("browser-reject-root", rejectForm);
-  await click(rejectForm + ' button[value="reject"]');
-  await waitFor("document.activeElement === " + dom(rejectForm + ' textarea[name="reason"]'));
-  await command("Input.insertText", { text: "暂不需要这个分支，保留原目标树。" }, sessionId);
+  // BP goals proposal decision reason optional: rejecting without typing a reason succeeds directly without blocking on the reason box.
   await click(rejectForm + ' button[value="reject"]');
   await waitFor("!" + dom(rejectForm) + " && (" + dom("[data-decision-receipt]") + " || /已退回/.test(document.querySelector('[data-toast]')?.textContent || ''))");
   const afterReject = boardSnapshot(store, DEMO_PROJECT_ID);

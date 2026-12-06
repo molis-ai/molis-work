@@ -158,6 +158,12 @@ test("ISSUE-50 too little to go on, an answer with nothing usable, no model, a r
   // BP issues naming keeps reply: a type Issue does not know leaves the type to the person; the title comes back and nothing is saved.
   assert.deepEqual(await drafts.name(draft_id, caller, model(() => ({ status: "named", title: "标题", type: "question" })).client), { status: "needs_type", title: "标题" });
   assert.deepEqual(await drafts.name(draft_id, caller, model(() => "保存按钮没反应\n第二行").client), { status: "needs_type", title: "保存按钮没反应" }, "a bare line of text is a title");
+  // Real model-service.ts returns { text, json_invalid: true } (value omitted) when output: "json" receives plain text: naming keeps that paid line as the title.
+  const plainTextModel = {
+    availability: () => ({ available: true as const, vision: true }),
+    complete: async () => ({ text: "保存按钮没反应\n第二行", json_invalid: true as const, validateResult: () => {} }),
+  };
+  assert.deepEqual(await drafts.name(draft_id, caller, plainTextModel), { status: "needs_type", title: "保存按钮没反应" }, "non-JSON plain text reply from model-service is kept as title");
   assert.equal(count(), 0);
   const off = model(() => assert.fail("an unavailable model is never asked"), { available: false, reason: "请先在「模型设置」里连接文字模型" });
   await assert.rejects(drafts.name(draft_id, caller, off.client), { code: "actions.connection_required", message: "请先在「模型设置」里连接文字模型" });

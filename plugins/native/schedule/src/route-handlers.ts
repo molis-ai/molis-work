@@ -38,8 +38,7 @@ export function createScheduleRouteHandlers(options: ScheduleRouteHandlerPorts):
     }),
     "schedule.task.create": ({ request }) => run(scheduleActions.createTask, task(request.body), 201),
     "schedule.task.update": ({ params, request }) => run(scheduleActions.updateTask, { ...task(request.body), task_id: params.task_id ?? "" }),
-    "schedule.task.archive": ({ params }) => run(scheduleActions.archiveTask, { task_id: params.task_id ?? "" }),
-    "schedule.task.restore": ({ params }) => run(scheduleActions.restoreTask, { task_id: params.task_id ?? "" }),
+    "schedule.task.delete": ({ params }) => run(scheduleActions.deleteTask, { task_id: params.task_id ?? "" }),
     "schedule.task.enabled": ({ params, request }) => {
       const value = enabled(request.body);
       if (value === null) throw scheduleErrors.task_invalid("请指定是否启用", undefined, { key: "schedule.error.enabled-missing" });

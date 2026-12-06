@@ -11,7 +11,8 @@ import { positionMenuKey } from "./project-position-menu.js";
 import { createPositionPeek } from "./project-position-peek.js";
 import type { mountHomePages } from "./project-home-pages.js";
 import type { HomeLayout, HomeLayoutState } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { editLayout, homeBlocks, layoutWord, type LayoutEdit } from "./project-home-layout.js";
+import type { FormKind } from "@molis-ai/molis-work-contracts/platform/presentation";
+import { editLayout, homeBlocks, layoutWord, rowOverridesOf, type LayoutEdit } from "./project-home-layout.js";
 
 import { renderCheckSummary, renderCompareAdoptBar, renderEditConflict } from "@molis-ai/molis-work-design-system/home-page-adoption";
 import type { installRenderers } from "./mainline-ui.js";
@@ -302,6 +303,7 @@ export function mountHome(host: HomeHost) {
   };
   const onHomeRefresh = (event: Event) => {
     const { trigger } = (event as CustomEvent).detail;
+    homePages?.refresh({ trigger: String(trigger || "manual") });
     if (trigger === "manual") void sync(true);
     else void applySlices();
   };
@@ -321,6 +323,7 @@ export function mountHome(host: HomeHost) {
     }
     if (frame.kind !== "invalidate" || !frame.topics.includes("home") || (frame.partition_id !== null && frame.partition_id !== host.projectKey)) return;
     if (frame.reader_partition_id !== undefined && frame.reader_partition_id !== host.projectKey) return;
+    homePages?.refresh({ trigger: "invalidate", plugin_uuid: frame.plugin_uuid });
     if (display && !display.slice_partitions?.[frame.plugin_uuid]?.includes(frame.partition_id)) return;
     const key = JSON.stringify([frame.plugin_uuid, frame.partition_id]);
     pendingSlices.set(key, frame);
@@ -402,7 +405,7 @@ export function mountHome(host: HomeHost) {
   const currentBlocks = () => display ? homeBlocks(display.layout?.layout ?? null,
     display.groups.flatMap(group => group.kind === "plugin" && group.owner_plugin_id ? [group.owner_plugin_id] : [])) : [];
   function edit(change: LayoutEdit, focus?: string) {
-    const layout = editLayout(currentBlocks(), change);
+    const layout = editLayout(currentBlocks(), change, rowOverridesOf(display?.layout?.layout ?? null));
     if (layout) void arrange({ change: "save", layout }, focus);
   }
   groups.addEventListener("change", event => {
@@ -430,8 +433,14 @@ export function mountHome(host: HomeHost) {
       return;
     }
     if (key.startsWith("layout:")) {
-      const [, verb, at] = key.split(":"), index = Number(at);
+      const parts = key.split(":"), verb = parts[1];
       if (verb === "undo" || verb === "reset") return arrange({ change: verb });
+      if (verb === "ask-assistant") { host.write?.(); return; }
+      if (verb === "row-reset-hidden") return edit({ kind: "row-reset-hidden" });
+      if (verb === "row-hide" && parts[2] && parts[3]) return edit({ kind: "row-hide", subject: { kind: decodeURIComponent(parts[2]), id: decodeURIComponent(parts[3]) } });
+      if (verb === "row-restore" && parts[2] && parts[3]) return edit({ kind: "row-restore", subject: { kind: decodeURIComponent(parts[2]), id: decodeURIComponent(parts[3]) } });
+      if (verb === "row-form" && parts[2] && parts[3] && parts[4]) return edit({ kind: "row-form", form: parts[2] as FormKind, subject: { kind: decodeURIComponent(parts[3]), id: decodeURIComponent(parts[4]) } });
+      const index = Number(parts[2]);
       if (verb === "add-text") return edit({ kind: "add-text", block_id: crypto.randomUUID() }, "[data-home-layout-title]");
       if (verb === "move-up" || verb === "move-down") return edit({ kind: "move", index, by: verb === "move-up" ? -1 : 1 }, `[data-home-control="layout:${verb}:${verb === "move-up" ? index - 1 : index + 1}"]`);
       if (verb === "toggle") return edit({ kind: "toggle", index }, `[data-home-control="layout:toggle:${index}"]`);

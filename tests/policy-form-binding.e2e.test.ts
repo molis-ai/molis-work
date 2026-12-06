@@ -42,25 +42,19 @@ test("W1-18-GOAL-POLICY-01 Goal requirements use events, while the project rules
   assert.equal(projectDefaults(), before, "a Goal agreement change does not rewrite the project default");
 
   await navigate(() => command("Page.navigate", { url: origin + "/settings/authorizations?view=project-rules&project=" + projectId }, sessionId));
-  await waitFor("!!document.querySelector('[data-authorization-rule-form]')", 15_000);
+  await waitFor("!!document.querySelector('[data-authorization-rule-form]') && !document.querySelector('[data-authorization-rules-section]')?.hidden", 15_000);
   assert.equal(await evaluate("document.querySelector('[data-authorization-project]').value"), projectId);
-  const accepted = await evaluate<boolean>(`(() => {
-    const form = document.querySelector('[data-authorization-rule-form]');
-    const box = form.querySelector('[name=requires_person]');
-    box.checked = !box.checked;
-    form.querySelector('[name=reason]').value = '确认项目审批规则';
-    return box.checked;
-  })()`);
+  const beforeChecked = await evaluate<boolean>("document.querySelector('[data-authorization-rule-form] [name=requires_person]').checked");
+  const accepted = !beforeChecked;
   await command("Network.enable", {}, sessionId);
   await command("Network.setBlockedURLs", { urls: [origin + "/api/settings/authorizations/project-rules?*"] }, sessionId);
-  await click("[data-authorization-rule-form] button[type=submit]");
-  await waitFor("!document.querySelector('[data-authorization-rule-form] [role=alert]').hidden", 10_000);
+  await click("[data-authorization-rule-form] [name=requires_person]");
+  await waitFor("!document.querySelector('[data-authorization-rule-error]').hidden", 10_000);
   assert.deepEqual(await posts(), [{ kind: "project_default" }]);
-  assert.equal(await evaluate("document.querySelector('[data-authorization-rule-form] [name=reason]').value"), '确认项目审批规则');
   assert.equal(projectDefaults(), before, "a disconnected submission changes no project rule");
   await command("Network.setBlockedURLs", { urls: [] }, sessionId);
-  await click("[data-authorization-rule-form] button[type=submit]");
-  await waitFor("!!document.querySelector('[data-authorization-detail] [role=status]')", 10_000);
+  await evaluate("document.querySelector('[data-authorization-rule-form]').requestSubmit()");
+  await waitFor("!document.querySelector('[data-authorization-rule-status]').hidden", 10_000);
   const saved = JSON.parse(projectDefaults()) as { requires_person: number }[];
   assert.equal(saved.length, 1);
   assert.equal(saved[0]!.requires_person, accepted ? 1 : 0);

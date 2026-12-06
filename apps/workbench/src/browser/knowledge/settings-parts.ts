@@ -6,12 +6,22 @@ const uiText = globalThis.t;
 /** The page's notices: a short toast for what went well, the error box and a longer toast for what did not. */
 export function pageNotices(errorBox: HTMLElement) {
   const board = () => document.querySelector<HTMLElement>("[data-settings-toast], [data-toast]");
+  let timer = 0;
   return {
-    toast(text: string) {
+    toast(text: string, onUndo?: () => Promise<void> | void) {
       const box = board();
       if (!box) return;
-      box.textContent = text; box.classList.remove("is-error"); box.classList.add("is-visible");
-      setTimeout(() => box.classList.remove("is-visible"), 2600);
+      window.clearTimeout(timer);
+      box.replaceChildren(document.createTextNode(text));
+      if (onUndo) {
+        const undo = el("button", "mw-btn mw-btn--ghost mw-btn--sm", uiText.text("common.control.undo"));
+        undo.type = "button";
+        undo.dataset.knowledgeUndo = "";
+        undo.addEventListener("click", () => { window.clearTimeout(timer); box.classList.remove("is-visible"); void onUndo(); });
+        box.append(document.createTextNode(" "), undo);
+      }
+      box.classList.remove("is-error"); box.classList.add("is-visible");
+      timer = window.setTimeout(() => box.classList.remove("is-visible"), onUndo ? 6000 : 2600);
     },
     fail(failure: unknown) {
       request().show(errorBox, failure); errorBox.hidden = false;

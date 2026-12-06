@@ -209,8 +209,8 @@ test("RAC-2154 the label of an action's input field is cut to 120 characters in 
     described: { type: "string", description: "尾".repeat(MILLION) },
   } });
   try {
-    const { value, steps } = await stepsOver(() => call<{ actions: Choice[] }>(w.actionSteps, {}));
-    const titles = Object.fromEntries(value.actions[0]!.fields.map(field => [field.name, field.title]));
+    const { value, steps } = await stepsOver(() => call<{ items: Choice[] }>(w.actionSteps, {}));
+    const titles = Object.fromEntries(value.items[0]!.fields.map(field => [field.name, field.title]));
     assert.ok(titles.named === "尾".repeat(120), "from the title");
     assert.ok(titles.described === "尾".repeat(120), "from the description");
     assert.ok(steps <= CEILING, `${steps} steps`);

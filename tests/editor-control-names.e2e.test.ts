@@ -292,7 +292,7 @@ async function auditProjectPluginRows(b: Browser) {
     };
     for (const [index, [title, status]] of rows.entries()) {
       assert.ok(title && status);
-      const name = title.slice(0, title.lastIndexOf(" · "));
+      const name = title.includes(" · ") ? title.slice(0, title.lastIndexOf(" · ")) : title;
       const control = await readDisclosure(nodeIds[index]!);
       assert.deepEqual([control?.role?.value, control?.name?.value], ["DisclosureTriangle", locale === "zh" ? `${name} 的详情` : `${name} details`], title);
       assert.ok(control?.description?.value.includes(title) && control.description.value.includes(status), title);

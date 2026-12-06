@@ -144,7 +144,7 @@ test("Inbox fragment and Schedule isolated view refresh retain their presentatio
   assert.doesNotMatch(inboxSource(), /\/api\/stage\/inbox/);
   assert.equal(inboxRegistration.workbench!.clientMounts, "surfaces");
   assert.ok(!SCHEDULE_NATIVE_PLUGIN_ROUTES.some((route) => route.route_id === "schedule.workbench"));
-  assert.ok(SCHEDULE_NATIVE_PLUGIN_ROUTES.some((route) => route.route_id === "schedule.task.archive"));
+  assert.ok(SCHEDULE_NATIVE_PLUGIN_ROUTES.some((route) => route.route_id === "schedule.task.delete"));
 
   // Schedule's page is TypeScript bundled and minified into its client pack: what its code does is read in the sources.
   const stage = scheduleSource("stage.ts");

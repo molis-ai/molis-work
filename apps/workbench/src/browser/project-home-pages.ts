@@ -687,6 +687,9 @@ export function mountHomePages(host: HomePagesUiHost) {
   document.addEventListener("keydown", onKeydown);
   return {
     sync,
+    refresh(detail?: { trigger: string; plugin_uuid?: string }) {
+      liveFrame?.dispatchRefresh(detail);
+    },
     suspend() {
       syncAbort?.abort();
       disposeCompareFrames();

@@ -41,7 +41,8 @@ export interface SpaceSyncProgress {
 export interface SyncRoundSummary {
   readonly format: 1;
   readonly policy: SpaceSyncPolicy;
-  readonly quota: SyncQuotaStatus;
+  /** Null only when the client requests a round without quota (`quota=0`). */
+  readonly quota: SyncQuotaStatus | null;
   readonly heads: readonly { readonly namespace: string; readonly revision: number }[];
 }
 

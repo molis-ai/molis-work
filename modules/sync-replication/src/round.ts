@@ -4,12 +4,13 @@ import { syncNamespace } from './namespace.js';
 import { syncError } from './sync-errors.js';
 
 /** Never interpret a malformed/missing head as a successful empty collection. */
-export function parseSyncRound(value: unknown, spaceId: string) {
+export function parseSyncRound(value: unknown, spaceId: string, includeQuota = true) {
   const invalid = () => syncError('invalid', 'Invalid sync round summary');
   if (!value || typeof value !== 'object' || Array.isArray(value)
     || Object.keys(value).length !== 4 || !('format' in value) || value.format !== 1
     || !('policy' in value) || !('quota' in value) || !('heads' in value) || !Array.isArray(value.heads)) throw invalid();
-  const policy = parseSpaceSyncPolicy(value.policy, spaceId), quota = parseSyncQuota(value.quota);
+  const policy = parseSpaceSyncPolicy(value.policy, spaceId);
+  const quota = !includeQuota && value.quota === null ? null : parseSyncQuota(value.quota);
   const selected = new Set(policy.selections.map(syncNamespace)), heads = new Map<string, number>();
   if (value.heads.length !== selected.size) throw invalid();
   for (const head of value.heads) {

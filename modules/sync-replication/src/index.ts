@@ -66,11 +66,8 @@ import {RejectedChangeBatch,syncTransport} from './transport.js';
 export { resolveSyncEndpoint } from './endpoint.js';
 
 type ChangePage = {events:SyncEvent[];more:boolean};
-type WriteReceipt = {
-  accepted:boolean;
-  revision:number;
-  followup?:{after:number;page:ChangePage;quota:SyncQuotaStatus};
-};
+type WriteFollowup = {after:number;page:ChangePage;quota:SyncQuotaStatus};
+type WriteReceipt = {accepted:boolean;revision:number};
 
 const batchPrefix = '{"changes":[';
 const batchSuffix = ']}';
@@ -118,7 +115,7 @@ export class PersonalSync {
     },
   });
   private request=this.transport.request;
-  private scheduler=syncScheduler(()=>void this.run(),()=>!!this.running,()=>this.backoff.delay(),()=>this.options.authority.signal.aborted);
+  private scheduler=syncScheduler(()=>void this.run('automatic'),()=>!!this.running,()=>this.backoff.delay(),()=>this.options.authority.signal.aborted);
   private writes=0;
   private pendingWrites=0;
   private device:ReturnType<typeof syncDevicePreference>;
@@ -266,7 +263,7 @@ export class PersonalSync {
     }finally{this.changingDevice=false;}
     if(automatic)this.start();
   }
-  run():Promise<void>{
+  run(mode:'manual'|'automatic'='manual'):Promise<void>{
     if(this.running)return this.running;
     this.scheduler.running();
     if(this.continuationStalled){
@@ -281,7 +278,7 @@ export class PersonalSync {
       try{
         for(;;){
           const result=await this.exclusive(()=>withSyncCycleDatabase(this.options.home,signal,async()=>{
-            try{return await this.cycle(transfer,confirmedUploads);}
+            try{return await this.cycle(transfer,confirmedUploads,mode==='manual');}
             finally{
               // Keep status discovery off the resident indicator's polling path.
               if(!signal.aborted)try{this.status();}catch{this.lastProgress=null;}
@@ -320,15 +317,24 @@ export class PersonalSync {
     });
     return this.running;
   }
-  private async cycle(transfer:ReturnType<PersonalSync['trackTransfer']>,confirmedUploads:Set<string>){
+  private async cycle(transfer:ReturnType<PersonalSync['trackTransfer']>,confirmedUploads:Set<string>,refreshQuota:boolean){
     await this.registry.refresh();
-    const startedWrites=this.writes,summary=parseSyncRound(await this.request('/v1/round'),this.options.spaceId);
-    const policy=this.cache(summary.policy),quota=this.quota=summary.quota;
+    const registrations=this.registry.current();
+    const locallySelected=new Set(this.policy().selections.map(syncNamespace));
+    const hasPendingUploads=registrations.some(registration=>{
+      if(!locallySelected.has(syncNamespace(registration.selection)))return false;
+      try{return registration.withReplica(replica=>replica.counts().pending)>0;}
+      catch{return true; /* An unreadable queue cannot confirm that the round is idle. */}
+    });
+    const startedWrites=this.writes;
+    const round=await this.transport.round(refreshQuota||this.quota===null||hasPendingUploads,!hasPendingUploads);
+    const summary=parseSyncRound(round.value,this.options.spaceId,round.includeQuota);
+    const policy=this.cache(summary.policy),quota=summary.quota;
+    if(quota)this.quota=quota;
     let quotaAtWrite=startedWrites;
-    let quotaFull=quota.usedBytes>=quota.limitBytes;
+    let quotaFull=quota!==null&&quota.usedBytes>=quota.limitBytes;
     let pulled=false,received=this.localChangePending;
     this.localChangePending=false;
-    const registrations=this.registry.current();
     const errors=unavailableSyncSelections(registrations,policy);
     const budget={remaining:32};
     const startingParts=transfer.freshParts();
@@ -392,7 +398,7 @@ export class PersonalSync {
       },check,received);
       const preparation=await registration.prepareUploads?.()??[];check();for(const failed of preparation){transientKeys.add(failed.key);errors.push(registration.title+': '+(failed.error instanceof Error?failed.error.message:'内容导出暂不可用'));}
       let drained=false;
-      let prefetched:WriteReceipt['followup'];
+      let prefetched:WriteFollowup|undefined;
       let pulls=40,pushes=40,first=true,more=false;
       let singleWrites=false,uploadsPaused=false;
       const handleUploadError=(key:string,error:unknown)=>{
@@ -441,6 +447,11 @@ export class PersonalSync {
           continue;
         }
         await registration.refresh();check();await withSyncMutation(registration,{kind:'retry-waiting'},check,r=>r.retryWaiting?.());
+        if(quota===null){
+          if(more&&pulls>0)continue;
+          drained=!more;
+          break;
+        }
         const batch:PreparedChange[]=[];
         const exclude=new Set([...failures.keys(namespace),...transientKeys]);
         let bytes=batchPrefix.length+batchSuffix.length;
@@ -501,15 +512,18 @@ export class PersonalSync {
         const firstChange=batch[0]!;
         const grouped=batch.length>1 || Buffer.byteLength(firstChange.body)>530_000;
         const body=grouped ? batchPrefix+batch.map(item=>item.body).join(',')+batchSuffix : firstChange.body;
-        const returnAfter=!grouped && pulls>0 && (exhausted||pushes===0||uploadPaused) ? previous : undefined;
+        const returnAfter=pulls>0 && (grouped||exhausted||pushes===0||uploadPaused) ? previous : undefined;
         const beforeWrite=this.writes,overlaps=this.pendingWrites>0;
-        let receipts:WriteReceipt[];
+        let receipts:WriteReceipt[],followup:WriteFollowup|undefined;
         try {
           if(grouped){
-            const response=await this.transport.postChanges<{receipts:WriteReceipt[]}>(body,batch.length>1,check);
+            const response=await this.transport.postChanges<{receipts:WriteReceipt[];followup?:WriteFollowup}>(body,batch.length>1,check,returnAfter);
             receipts=response.receipts;
+            followup=response.followup;
           }else{
-            receipts=[await this.transport.postChanges<WriteReceipt>(body,false,check,returnAfter)];
+            const response=await this.transport.postChanges<WriteReceipt&{followup?:WriteFollowup}>(body,false,check,returnAfter);
+            receipts=[response];
+            followup=response.followup;
           }
         } catch(error) {
           for(const item of batch)blobs.forget(namespace,item.operationId);
@@ -535,7 +549,6 @@ export class PersonalSync {
           blobs.forget(namespace,item.operationId);
           if(item.attached)attachmentReceipts.set(revision,{key:item.key,operationId:item.operationId});
         }
-        const followup=receipts[0]?.followup;
         if(returnAfter!==undefined && followup?.after===returnAfter){
           prefetched=followup;
           if(!overlaps && this.writes===beforeWrite+1){

@@ -8,6 +8,7 @@ export function renderSyncSettings(_L:(text:string)=>string):string {
     <header class="settings-heading"><h1 id="settings-title">${uiText("workbench.settings-sync.sync")}</h1><p>${uiText("workbench.settings-sync.choose-what-sync-personal-space-turning-sync-off")}</p></header>
     <p data-sync-identity class="settings-muted"></p>
     <p data-sync-status role="status" class="settings-muted mw-loading">${uiText("workbench.settings-sync.loading")}</p>
+    <button type="button" class="mw-btn mw-btn--primary" data-sync-login data-unified-account-link hidden>${uiText("workbench.account.sign-in-register")}</button>
     <form data-sync-form hidden><div class="sync-row"><label class="mw-check-row"><input type="checkbox" class="mw-check" data-slot="checkbox" data-sync-automatic><span>${uiText("workbench.settings-sync.automatic-sync-device")}</span></label><span class="settings-muted">${uiText("workbench.settings-sync.only-affects-device-sync-now-remains-available-when")}</span></div><fieldset class="settings-section" data-sync-fields></fieldset>
       <p class="settings-muted" data-sync-quota></p>
       <details class="settings-data-disclosure" data-sync-quota-details><summary>${uiText("workbench.settings-sync.quota-details")}</summary><dl data-sync-quota-rows></dl></details>
@@ -269,9 +270,10 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
       }
       const identity=root.querySelector('[data-sync-identity]');identity.style.overflowWrap='anywhere';
       identity.textContent=data.available?readText("workbench.settings-sync.space-space-device-device",{space:[document.querySelector('[data-personal-name]')?.textContent?.trim(),data.policy.spaceId].filter(Boolean).join(' · '),device:data.device_label||readText("workbench.settings-sections.this-device")}):'';
+      root.querySelector('[data-sync-login]').hidden=data.loginRequired!==true;
       state=data;form.hidden=!data.available;status.classList.remove('mw-loading');
       root.querySelector('[data-sync-tools]').hidden=!data.available;root.querySelector('[data-sync-projects]').hidden=!data.available;
-      if(!data.available){listSnapshot=null;structure=null;conflictGroups.clear();fields.replaceChildren();status.textContent=data.reason;root.querySelector('[data-sync-conflicts]').replaceChildren();root.querySelector('[data-sync-history]').replaceChildren();return;}
+      if(!data.available){listSnapshot=null;structure=null;conflictGroups.clear();fields.replaceChildren();status.textContent=data.loginRequired?readText("workbench.settings-sync.local-sign-in"):data.reason;root.querySelector('[data-sync-conflicts]').replaceChildren();root.querySelector('[data-sync-history]').replaceChildren();return;}
       root.querySelector('[data-sync-quota]').textContent=data.quota?readText("workbench.settings-sync.cloud-storage")+' '+(data.quota.usedBytes/1e6).toFixed(2)+' / '+(data.quota.limitBytes/1e6).toFixed(0)+' MB':'';
       root.querySelector('[data-sync-automatic]').checked=data.device.automatic===true;
       const progress=data.progress,tx=data.transfer;

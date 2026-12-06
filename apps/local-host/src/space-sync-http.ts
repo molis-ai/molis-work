@@ -45,7 +45,7 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
     if(!service){
       // An expired login pauses sync until the same person signs in again; the page says so instead of hiding sync.
       const expired=!input.local&&input.expired?.()===true;
-      sendLocalWebJson(response,200,{available:false,reason:readErrorWord(input.local?"common.error.sync-personal-required":expired?"common.error.account-session-expired":"common.error.sync-unavailable"),...(expired?{expired:true}:{})});
+      sendLocalWebJson(response,200,{available:false,...(input.local?{loginRequired:true}:{}),reason:readErrorWord(input.local?"common.error.sync-personal-required":expired?"common.error.account-session-expired":"common.error.sync-unavailable"),...(expired?{expired:true}:{})});
       return;
     }
     if(request.method==='GET'){

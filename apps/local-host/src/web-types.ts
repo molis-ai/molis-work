@@ -12,6 +12,8 @@ export interface WebServerOptions {
   account?: import("./account-host.js").AccountHostOptions;
   /** Installation-owned presentation: keep business inert until its account page joins the refresh barrier. */
   accountRegistration?: boolean;
+  /** Device-owned installation surface. Never inferred from a page URL or request header. */
+  localWorkbench?: boolean;
   /** Trusted embedding/test port. Production uses the shared system directory chooser. */
   chooseDirectory?: import("./plugin-directory-service.js").DirectorySelection;
   /**

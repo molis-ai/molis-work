@@ -14,7 +14,7 @@ test('ASR-01/02/03/08 account handoff keeps the public listener and waits for ev
   if(opened.length===1){core.spaceDisposed=disposed;core.once('close',closed);}return core;
  });
  try{
-  assert.deepEqual(opened,[],'no anonymous business core opens');assert.match(await(await f.request('/')).text(),/data-account-entry/);
+  assert.deepEqual(opened,[],'no business core opens before navigation');assert.match(await(await f.request('/?accountEntry=1')).text(),/data-account-entry/);
   const alice=personalStorageSpace(f.authOrigin,'work','alice').spaceId,bob=personalStorageSpace(f.authOrigin,'work','bob').spaceId;
   const firstA=await f.login('alice');const firstToken=f.control;assert.equal(firstA.ready,true);assert.deepEqual(opened,[alice]);
   const listener=f.server.address(),oldCookie=f.cookie;
@@ -52,8 +52,8 @@ test('ASR-01/02/03/08 account handoff keeps the public listener and waits for ev
   assert.equal((await gateway(currentToken)).status,200,'an explicit new connection can read the current credential');
   assert.equal((await(await fetch(f.origin+'/api/personal/status',{headers:{Cookie:oldCookie}})).json()).identity,null,'old A cannot revive when A logs in again');
   assert.equal((await f.logout()).status,200);assert.equal((await f.status()).identity,null);
-  assert.equal((await f.request('/probe')).status,200,'logged out navigation receives the login shell');
-  assert.match(await(await f.request('/probe')).text(),/data-account-entry/);
+  assert.equal((await f.request('/probe')).status,409,'old credentials cannot reach device data');
+  assert.equal(await(await fetch(f.origin+'/probe')).text(),f.home,'fresh navigation opens the device Home');
  }finally{release();await f.close();}
 });
 
@@ -113,7 +113,8 @@ test('ASR-06 active account dispatch retains the synchronous core request-guard 
  f.server.on('request',request=>{if(request.url==='/probe')order.push('outer-return');});
  try{
   await f.login('alice');await f.request('/probe');assert.deepEqual(order,['core','outer-return'],'no await precedes cached core body guards');
-  await f.logout();order.length=0;assert.match(await(await f.request('/probe')).text(),/data-account-entry/);assert.deepEqual(order,['outer-return'],'revoked account never reaches old core');
+  await f.logout();order.length=0;assert.equal((await f.request('/probe')).status,409);assert.deepEqual(order,['outer-return'],'revoked credentials never reach a core');
+  assert.equal(await(await fetch(f.origin+'/probe')).text(),f.home);
  }finally{await f.close();}
 });
 

@@ -65,12 +65,12 @@ try {
     const before = entries;
     await Promise.all([
       browser.event("Page.domContentEventFired"),
-      page.command("Page.navigate", { url: origin + "/" }),
+      page.command("Page.navigate", { url: origin + "/?accountEntry=1" }),
     ]);
     await page.wait("Boolean(document.querySelector('section.account-card input[name=address]'))");
     await page.wait("Boolean(document.querySelector('.account-form button[type=submit]:enabled'))");
     assert.equal(entries, before + 1);
-    assert.equal(await page.evaluate("location.search"), "");
+    assert.equal(await page.evaluate("location.search"), "?accountEntry=1");
     assert.equal(await page.evaluate("!!document.querySelector('dialog[open]')"), false);
     await page.evaluate("document.fonts.ready.then(()=>true)");
   };

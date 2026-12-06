@@ -34,7 +34,8 @@ document.addEventListener("click", (event) => {
     opened.focus();
     return;
   }
-  opened = mountAccount(client, trigger, () => {
+  const local = document.body.hasAttribute("data-local-workbench") || trigger.hasAttribute("data-sync-login");
+  opened = mountAccount(local ? accountRequests(true) : client, trigger, () => {
     opened = null;
   });
 });

@@ -18,7 +18,7 @@ Work 在数字回环入口接收已登记的 `/account/callback`。开发 Auth �
 
 ## 持久会话与撤销
 
-The signed-out browser root renders the form in the first document. The installation caches public login methods for five minutes, shares outstanding reads and never caches failures. Its root page proof is revoked on handoff. Native entry still checks for a session to attach first.
+The signed-out root opens the device workspace without contacting Auth. The account menu and sync settings open the shared login form on demand. Successful sign-in switches to the account Home. Only explicitly selected projects may be copied into it. Logout returns to the device workspace. The installation caches public login methods for five minutes, shares outstanding reads and never caches failures. Its root page proof is revoked on handoff. Native entry still checks for a session to attach first.
 
 Password and verification code submissions exchange a single grant and identify once. Adoption checks the candidate user and login session against the saved record before replacing anything. A browser attaching to an existing space receives that space’s active view. A provider start combines creation and authorization in the Host. The initiating page waits for a transaction-specific completion event over an authenticated HTTP read, with a timeout for reconnection. The callback remains plain text.
 

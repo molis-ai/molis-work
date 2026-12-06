@@ -8,12 +8,12 @@ import { installedStagePath } from "./installed-stage-identity.js";
 import { readText, currentLocale, htmlLang, dateTimeLocale, listJoin, localeSwitchHref } from "./web-locale.js";
 
 /** Bind Workbench to this Host's request scope; Desktop supplies its own optional-shell behavior. */
-export function createLocalHostWorkbenchRenderer(desktop: WorkbenchRendererPorts["desktop"], accountRegistration=false, appearance?: WorkbenchRendererPorts["appearance"], projectDeletionLabels?: WorkbenchRendererPorts["projectDeletionLabels"]): WorkbenchRenderer {
+export function createLocalHostWorkbenchRenderer(desktop: WorkbenchRendererPorts["desktop"], accountRegistration=false, appearance?: WorkbenchRendererPorts["appearance"], projectDeletionLabels?: WorkbenchRendererPorts["projectDeletionLabels"], localWorkbench=false): WorkbenchRenderer {
   installHostUiText();
   installConnectorMarks(builtinConnectorMarks);
   return createWorkbenchRenderer({
     locale: { readText, currentLocale, htmlLang, dateTimeLocale, listJoin, localeSwitchHref },
-    desktop, accountRegistration, appearance, projectDeletionLabels, environmentName: localEnvironmentName,
+    desktop, accountRegistration, localWorkbench, appearance, projectDeletionLabels, environmentName: localEnvironmentName,
     catalogTextPacks(manifest) {
       const reader = registeredBuiltinText(manifest), locale = currentLocale();
       return reader ? projectTextPacks(reader, locale, reader.available.includes(locale)) : [];

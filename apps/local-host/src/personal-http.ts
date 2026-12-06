@@ -346,6 +346,8 @@ export function createPersonalAccountHttp(isNativeRequest: (request:IncomingMess
   return Object.assign(handle, {
     protocol,
     cachedCapabilities:()=>auth?.cachedCapabilities(),
+    // A desktop reload without a WebView cookie must recover the saved owner before showing any Home.
+    hasStoredOwner(){return !!getAuth()?.sessions.localOwner();},
     async drained(){await auth?.drained();},
     async restore(){await getAuth()?.currentIdentity();},
     preparing(){const service=getAuth();return !!service?.identity()&&!!refreshPages.snapshot(service.accountLease());},

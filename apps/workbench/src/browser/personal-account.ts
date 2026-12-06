@@ -82,6 +82,8 @@ async function prepareAccountChange(notice: HTMLElement, intent: AccountPreparat
 }
 
 const init = () => {
+  const localPage = !!document.querySelector('meta[name="molis-local-workbench"]');
+  document.body.toggleAttribute('data-local-workbench', localPage);
   const desktop = new URLSearchParams(location.search).get('desktop') === '1' || document.body.dataset.nativeDesktop === 'true';
   const query = new URLSearchParams({returnTo: location.pathname + location.search + location.hash});
   if (desktop) query.set('desktop', '1');
@@ -126,6 +128,10 @@ const init = () => {
     const button = event.target instanceof Element ? event.target.closest<HTMLButtonElement>('[data-personal-action]') : null;
     if (!button) return;
     const action = button.dataset.personalAction ?? "";
+    if (action === 'login' && document.body.hasAttribute('data-local-workbench')) {
+      menu.querySelector<HTMLButtonElement>('[data-unified-account-link]')?.click();
+      return;
+    }
     if (action === 'cancel') { try { await cancelAttempt(); } catch(error) { reportRequestFailure(error); } return; }
     if (busy) return;
     if (!['login', 'switch', 'logout', 'retry'].includes(action)) return;
@@ -197,7 +203,8 @@ const init = () => {
         try { sessionStorage.setItem('molis-work-account-toast', 'workbench.personal-account.signed-in'); } catch { /* The completed login does not depend on a toast. */ }
         attempt = ''; channel?.postMessage('changed'); leaveOldPage(); return;
       }
-      if (state.accountChanged && !document.body.hasAttribute('data-account-entry') || loaded && generation !== undefined && generation !== state.accountGeneration) { if (attempt) channel?.postMessage('changed'); leaveOldPage(); return; }
+      // A retired account cookie is not an instruction to keep reloading a device-only page.
+      if (!localPage && (state.accountChanged && !document.body.hasAttribute('data-account-entry') || loaded && generation !== undefined && generation !== state.accountGeneration)) { if (attempt) channel?.postMessage('changed'); leaveOldPage(); return; }
       generation = state.accountGeneration;
       if (attempt && state.loginPending === false && !state.loginCompleted) {
         await cancelAttempt();

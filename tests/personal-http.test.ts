@@ -396,7 +396,7 @@ test('AC-T5-03 and AC-T5-04: account page reports missing or invalid config and 
   const address=server.address();assert.ok(address&&typeof address==='object');const origin=`http://127.0.0.1:${address.port}`;
   try{
     const account=await fetch(`${origin}/account`,{redirect:'manual'});assert.equal(account.status,303);
-    const entry=await fetch(origin,{redirect:'manual'});
+    const entry=await fetch(origin+'/?accountEntry=1',{redirect:'manual'});
     assert.equal(entry.status,200);
     assert.equal(entry.headers.get('location'),null);
     assert.doesNotMatch(entry.headers.get('set-cookie')??'',/molis-work-session=/);
@@ -436,7 +436,7 @@ test('AC-T5-03 and AC-T5-04: account page reports missing or invalid config and 
   }
 });
 
-test('ASR-02 first launch shows the login entry and refuses an anonymous business workspace',async()=>{
+test('LOCAL-01 first launch opens only this device’s workbench without a cloud session',async()=>{
   const home=mkdtempSync(join(tmpdir(),'molis-personal-local-'));
   const names=['MOLIS_WORK_ACCOUNT_CONFIG'];
   const old=names.map(name=>process.env[name]);
@@ -455,12 +455,24 @@ test('ASR-02 first launch shows the login entry and refuses an anonymous busines
     assert.equal(entry.headers.get('location'),null);
     assert.doesNotMatch(entry.headers.get('set-cookie')??'',/molis-work-session=/);
     const html=await entry.text();
-    // LOGIN-03 The first document contains the login client, with no second navigation or session cookie.
-    assert.match(html,/<body[^>]*data-account-entry/);
-    assert.match(html,/<button[^>]*data-unified-account-link/);
-    assert.match(html,/\/api\/personal\/login\?entry=1/);
+    assert.match(html,/name="molis-local-workbench"/);
+    assert.doesNotMatch(html,/<body[^>]*data-account-entry|<body[^>]*data-account-registering/);
     assert.doesNotMatch(html,/url\.searchParams\.set\('accountEntry','1'\)/);
-    assert.doesNotMatch(html,/<(?:button|a)\b[^>]*\sdata-account-link\b/);assert.doesNotMatch(html,/欢迎使用 molis-work/);
+    assert.equal(first.status,200);
+    assert.match(await first.text(),/name="molis-local-workbench"/);
+    const localHeaders={Origin:origin,'x-molis-work-control-token':controlToken};
+    const device=await fetch(origin+'/api/spaces',{headers:localHeaders});
+    assert.equal(device.status,200);
+    const current=await device.json();
+    assert.equal(current.current.kind,'local');
+    assert.deepEqual(current.spaces,[current.current]);
+    const sync=await (await fetch(origin+'/api/sync',{headers:localHeaders})).json();
+    assert.equal(sync.available,false);
+    assert.equal(sync.loginRequired,true);
+    const accountBypass=await fetch(origin+'/api/account/session',{headers:localHeaders});
+    assert.equal(accountBypass.status,401);
+    const localProjects=await fetch(origin+'/api/settings/projects',{headers:localHeaders});
+    assert.equal(localProjects.status,200);
     const bad=await fetch(origin+'/api/personal/local',{method:'POST',headers:{Origin:'https://attacker.example'},body:'{}'});
     assert.equal(bad.status,403);
     const choice=await fetch(origin+'/api/personal/local?desktop=1',{method:'POST',headers:{Origin:origin,'content-type':'application/json','x-molis-work-control-token':controlToken,'x-molis-work-idempotency-key':'test-local-choice-001'},body:'{}'});
@@ -468,8 +480,8 @@ test('ASR-02 first launch shows the login entry and refuses an anonymous busines
     assert.match((await choice.json()).error,/不能切换匿名工作区/);
     const headers={};
     const status=await fetch(origin+'/api/personal/status',{headers});
-    assert.deepEqual(await status.json(),{configured:true,identity:null,accountChanged:false,ready:false,switching:false});
-    const denied=await fetch(origin+'/api/settings/projects',{headers});assert.equal(denied.status,401,'anonymous installation control never reaches business data');
+    assert.deepEqual(await status.json(),{configured:true,identity:null,accountChanged:false,accountGeneration:0,ready:false,switching:false});
+    const denied=await fetch(origin+'/api/settings/projects',{headers});assert.equal(denied.status,401,'a bare HTTP request never reaches local data');
     const account=await fetch(origin+'/account',{headers,redirect:'manual'});assert.equal(account.headers.get('location'),'/');
     assert.equal(existsSync(join(home,'security','secrets.key')),false,'onboarding and local account must not open credentials');
     const next=await fetch(origin+'/',{headers,redirect:'manual'});assert.notEqual(next.headers.get('location'),'/welcome');

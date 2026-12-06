@@ -57,8 +57,9 @@ export function surface(direct: boolean) {
     if (dialog instanceof HTMLDialogElement) dialog.close();
   };
   const modes = node("div", "", "account-modes mw-toggle-group"),
-    form = node("form", "", "account-form"),
+    form = document.createElement("form"),
     message = node("p", "", "account-message");
+  form.className = "account-form";
   message.setAttribute("role", "alert");
   const social = node("div", "", "account-social");
   const help = node("details", "", "mw-disclosure");

@@ -101,7 +101,8 @@ export function createAccountMenuController(state: () => AccountMenuState, refre
   };
   const paint = () => {
     const {identity,space,busy,configured,expired} = state();
-    const name = identity?.displayName || identity?.email || uiText.text("workbench.account-menu.not-signed");
+    const name = identity?.displayName || identity?.email || uiText.text(document.body.hasAttribute('data-local-workbench')
+      ? "workbench.account-menu.local-user" : "workbench.account-menu.not-signed");
     document.querySelectorAll('[data-personal-name]').forEach(el => { el.textContent = name; el.setAttribute('translate', identity ? 'no' : 'yes'); });
     // Expired, the bar's small line is a short word that fits; the whole sentence is its hover text and the menu's note.
     document.querySelectorAll<HTMLElement>('[data-personal-status]').forEach(el => {
@@ -116,6 +117,8 @@ export function createAccountMenuController(state: () => AccountMenuState, refre
     note.hidden = !expired;
     note.textContent = expired ? uiText.text("workbench.account-menu.login-expired-note") : '';
     const login = requiredElement(menu,'[data-personal-action=login]');
+    const local = document.body.hasAttribute('data-local-workbench');
+    requiredElement(menu, '[data-unified-account-link]').hidden = local;
     login.hidden = !!identity && !expired;
     login.textContent = uiText.text(expired ? 'workbench.account.sign-in-again' : 'workbench.account.sign-in-register');
     // Expired, 重新登录 is the one thing to do: the note and a bounded primary button form one block above the other rows,

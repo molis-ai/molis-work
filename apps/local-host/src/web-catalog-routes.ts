@@ -169,7 +169,7 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
     if (!(request.method === "GET" && url.pathname === "/")) return false;
     const desktopShell = composition.isDesktopShellRequest(request, url);
     const onboarding = molisWorkOnboardingStatus(serverOptions.homeDirectory, projectCount);
-    if (onboarding.first_run_required || onboarding.update_required) {
+    if ((!serverOptions.localWorkbench && onboarding.first_run_required) || onboarding.update_required) {
       const modeQuery = onboarding.update_required ? "?mode=update" : "";
       const desktopQuery = desktopShell ? `${modeQuery ? "&" : "?"}desktop=1` : "";
       response.writeHead(302, { location: `/onboarding${modeQuery}${desktopQuery}`, ...noStore });

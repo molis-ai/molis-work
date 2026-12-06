@@ -1,4 +1,4 @@
-import { WebSessions, webRequestAuthenticated, webPageToken, webPageScope, withWebSessionRequest, revokeWebSession, renewOnWebSessionUse } from "./web-sessions.js";
+import { WebSessions, webBrowserReadAuthenticated, webRequestAuthenticated, webPageToken, webPageScope, withWebSessionRequest, revokeWebSession, renewOnWebSessionUse } from "./web-sessions.js";
 import { attachHostPresence } from "./host-endpoint.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { awaitWebServerShutdown } from "./web-server-close.js";
@@ -146,6 +146,9 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
     const session=account.current(),identity=session?.auth.identity();
     const space=identity?personalStorageSpace(personalCloudConfig()!.authOrigin,identity.applicationId,identity.userId):null;
     try{activeLease?.assertCurrent();if(activeLease&&space?.spaceId===activeSpaceId&&!transitionError)return;}catch{ /* Close the revoked owner before selecting a successor. */ }
+    // A second window can observe revocation before the initiating logout finishes.
+    // Its return to the device must join the same cleanup, never retire a newly reopened Home.
+    if(!session&&!activeLease&&!retiring.size&&!transitionError&&!initializationFailure)return;
     const lease=session?.auth.accountLease();
     transition=(async()=>{
       transitionError=undefined;activeLease=undefined;activeSpaceId=undefined;
@@ -196,7 +199,11 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
     return {space,directory,session};
   };
   const surface=async(selected:ReturnType<typeof selection>):Promise<Surface>=>{
-    if(selected.space.kind==='local')throw new ActionError('actions.forbidden','请先登录当前账号。');
+    if(selected.space.kind==='local'){
+      if(transition||activeLease||retiring.size)await settleAccount();
+      if(stopping||transitionError||activeLease||account.current()||retiring.size)throw new Error('SPACE_CHANGED');
+      return openSurface(selected);
+    }
     await settleAccount();
     if(activeSpaceId!==selected.space.spaceId)throw new Error('SPACE_CHANGED');
     personalSurfaceLease(selected.space,selected.session);
@@ -225,7 +232,7 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
     const initialLease=personalSurfaceLease(space,selected.session);
     const coreOptions=space.kind==='local'?{...options,homeDirectory:directory}:{homeDirectory:directory};
     const token=tokenFor(selected);
-    const core=runWithMolisWorkHome(directory,()=>createCore({...coreOptions,controlToken:token,webSessions:options.webSessions,accountRegistration:true,...(selected.session?{account:{environment:selected.session.auth.config,session:selected.session.auth.sessions}}:{}),mcpCredentialHomeDirectory:home,runtimeIntegrationService:options.runtimeIntegrationService,webServiceManager:options.webServiceManager,installationDiagnostics:options.installationDiagnostics,...(initialLease?{cloudImLease:initialLease,isNativeAccountRequest:request=>!!account.context(request,true),assertAccountCurrent:()=>{if(stopping)throw new ActionError("actions.unavailable","服务正在关闭。");initialLease.assertCurrent();}}:{})}));
+    const core=runWithMolisWorkHome(directory,()=>createCore({...coreOptions,controlToken:token,webSessions:options.webSessions,accountRegistration:space.kind==='personal',localWorkbench:space.kind==='local',...(selected.session?{account:{environment:selected.session.auth.config,session:selected.session.auth.sessions}}:{}),mcpCredentialHomeDirectory:home,runtimeIntegrationService:options.runtimeIntegrationService,webServiceManager:options.webServiceManager,installationDiagnostics:options.installationDiagnostics,...(initialLease?{cloudImLease:initialLease,isNativeAccountRequest:request=>!!account.context(request,true),assertAccountCurrent:()=>{if(stopping)throw new ActionError("actions.unavailable","服务正在关闭。");initialLease.assertCurrent();}}:{})}));
     core.address=address;
     result={home:directory,space,token,server:core,users:new Map(),connections:new Map(),responses:new Map()};
     if(space.kind==='personal'){
@@ -263,7 +270,8 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
   };
   const attach=(entry:Surface,request:IncomingMessage)=>{
     const selected=selection(request);
-    if(entry.space.kind==='local')return ()=>selection(request).space.spaceId===entry.space.spaceId;
+    if(entry.space.kind==='local')return ()=>!stopping && surfaces.get(entry.space.spaceId)===entry &&
+      !account.current() && selection(request).space.spaceId===entry.space.spaceId;
     if(selected.space.spaceId!==entry.space.spaceId)throw new Error('SPACE_CHANGED');
     const session=selected.session!;
     const lease=session.auth.accountLease();
@@ -468,7 +476,8 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
         const installationProtocol=account.protocol.owns(request,url)||(url.pathname.startsWith('/api/account/')&&request.headers['x-molis-account-login']!==undefined);
         const idleEntry=selected.space.kind==='local'&&url.pathname==='/'&&url.searchParams.get('accountEntry')==='1'&&!url.searchParams.has('accountLogin');
         const installationEntry=request.method==='GET'&&!!accountEntry&&(idleEntry||account.protocol.entry(url));
-        const entryRequest=url.pathname==='/api/personal/login'&&url.searchParams.get('entry')==='1';
+        const entryRequest=(url.pathname==='/api/personal/login'&&url.searchParams.get('entry')==='1') ||
+          (selected.space.kind==='local'&&url.pathname==='/api/personal/login-cancel');
         const protocolToken=installationProtocol&&request.headers['x-molis-work-page-session']!==undefined?rootToken:token;
         // A directly rendered browser form uses the revocable root page proof. A separate login
         // window keeps its own proof while the old Home retires. Never accept a business scope here.
@@ -526,19 +535,31 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
             if(entry&&!account.preparing()&&dispatchNativeAccountCallback(request,response,url,entry,()=>isAccountReady(entry.space.spaceId)))return;
             refuseLocalWebRequest(response);return;
           }
-          if(request.method==='GET'&&!url.pathname.startsWith('/api/')&&accountEntry){url.searchParams.delete('accountLogin');response.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-frame-options':'DENY','content-security-policy':ACCOUNT_PAGE_CSP,'x-content-type-options':'nosniff'});response.end(accountEntry.render(webPageToken(request),request,url,undefined,account.cachedCapabilities()?.methods));}
-          else sendLocalWebJson(response,401,{error:readErrorWord('common.error.account-session-expired')});
-          return;
+          // A different browser cannot borrow a signed-in installation or fall through to local files.
+          // Only the native bootstrap may reattach a saved desktop owner.
+          const documentRequest=request.method==='GET'&&!url.pathname.startsWith('/api/');
+          const needsOwner=account.current() || (documentRequest && url.searchParams.get('desktop')==='1' && account.hasStoredOwner());
+          if(needsOwner||url.searchParams.has('accountLogin')){
+            if(documentRequest&&accountEntry){url.searchParams.delete('accountLogin');response.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-frame-options':'DENY','content-security-policy':ACCOUNT_PAGE_CSP,'x-content-type-options':'nosniff'});response.end(accountEntry.render(webPageToken(request),request,url,undefined,account.cachedCapabilities()?.methods));}
+            else sendLocalWebJson(response,401,{error:readErrorWord('common.error.account-session-expired')});
+            return;
+          }
+          // The installation protocol above is the sole authority for signing in. Never open a
+          // second account session manager or expose local business APIs to an unbound request.
+          if(url.pathname.startsWith('/api/account/') || (url.pathname.startsWith('/api/') &&
+            !webRequestAuthenticated(request,rootToken) && !webBrowserReadAuthenticated(request,rootToken))){
+            sendLocalWebJson(response,401,{error:readErrorWord('common.error.account-session-expired')});return;
+          }
         }
         if(account.preparing()){respondAccountPreparation(response,request.method==='GET'&&!url.pathname.startsWith('/api/')&&accountEntry?()=>accountEntry.render(webPageToken(request),request,url,readErrorWord('common.error.account-switching')):undefined);return;}
-        if(!isAccountReady(selected.space.spaceId))await settleAccount();
+        if(selected.space.kind==='personal'&&!isAccountReady(selected.space.spaceId))await settleAccount();
         token=tokenFor(selected);
         if(url.pathname==='/api/spaces'){
           if(!authorizeLocalWebRequest(request,response,url,token,mutations))return;
           if(request.method!=='GET'){sendLocalWebJson(response,405,{error:readErrorWord('common.error.method-not-allowed')});return;}
           const identity=selected.session?.auth.identity();
           const personal=identity?personalStorageSpace(personalCloudConfig()!.authOrigin,identity.applicationId,identity.userId):null;
-          sendLocalWebJson(response,200,{current:selected.space,spaces:personal?[personal]:[]});return;
+          sendLocalWebJson(response,200,{current:selected.space,spaces:personal?[personal]:[selected.space]});return;
         }
         // A stale page cannot use another scope's control token, including on GET APIs.
         const supplied=request.headers['x-molis-work-control-token'];

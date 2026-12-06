@@ -32,6 +32,7 @@ export function mountAccount(client: ReturnType<typeof accountRequests>, trigger
     timer: ReturnType<typeof setInterval> | undefined;
   let disposeManagement: (() => void) | undefined;
   let confirmed = false;
+  let adopted = false;
   let methods: LoginCapabilities["methods"] | null = null;
   let stopWatching: (() => void) | undefined,
     providerWindow: Window | null = null;
@@ -230,12 +231,18 @@ export function mountAccount(client: ReturnType<typeof accountRequests>, trigger
     form.replaceChildren();
     form.hidden = false;
     if (client.nonce && account.state === "AUTHENTICATED") {
+      adopted = true;
+      if (client.installation) {
+        const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("molis-work-account") : null;
+        channel?.postMessage("changed");
+        channel?.close();
+      }
       if (dialog instanceof HTMLDialogElement) dialog.close();
-      if (directEntry) {
+      if (client.installation) {
         const opening = node("p", readText("workbench.account.opening-workbench"), "account-opening");
         opening.setAttribute("role", "status");
         form.append(opening);
-        location.replace(document.body.dataset.nativeDesktop === "true" ? "/?desktop=1" : "/");
+        location.replace(document.body.dataset.nativeDesktop === "true" || new URLSearchParams(location.search).get("desktop") === "1" ? "/?desktop=1" : "/");
         return;
       }
       const status = node("main", readText("workbench.account.opening-workbench"), "arrival-stage");
@@ -476,6 +483,7 @@ export function mountAccount(client: ReturnType<typeof accountRequests>, trigger
     clearInterval(timer);
     form.reset();
     dialog.remove();
+    if (!adopted) client.release();
     onClose();
     const back = trigger.closest("details:not([open])")?.querySelector<HTMLElement>(":scope > summary") || trigger;
     // Opened from the account menu, which has closed: the focus goes back to the avatar that opened that menu.
@@ -509,7 +517,7 @@ export function mountAccount(client: ReturnType<typeof accountRequests>, trigger
     if (submit) submit.disabled = !ready;
   }
   async function open() {
-    if (!directEntry) {
+    if (!client.installation) {
       const account = await request<AccountView>("/session");
       if (!isOpen()) return;
       if (account.state === "AUTHENTICATED" || account.state === "OFFLINE_CACHED") {

@@ -80,7 +80,7 @@ node scripts/run-tests.mjs tests/workbench-ui-platform.test.ts
 
 ## 开发要求
 
-Opening the signed-out form must not reserve a login or put a nonce in the URL. Start on submit, code request or provider selection. Never replay credentials or a challenge after an error.
+Open the device workspace by default. Offer sign-in in the account menu and sync settings. Keep local projects on this device until the user chooses to copy them. Opening the signed-out form must not reserve a login or put a nonce in the URL. Start on submit, code request or provider selection. Never replay credentials or a challenge after an error.
 
 Skill 草稿的未存输入归当前编辑对象：保存失败保持编辑区，离开前检查同一对象的保存结果；回放/案例读取不把另一入口的修订号配上本地旧字段，迟到采用回执不关闭后开的草稿。回归 `tests/skill-draft-recovery.e2e.test.ts`（QEA-101/102）走隔离 Home 的真实保存、并发修订和实际采用回执。
 

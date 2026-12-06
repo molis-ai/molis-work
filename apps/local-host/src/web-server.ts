@@ -164,7 +164,7 @@ export function createLocalWebCoreFactory(platform: LocalWebPlatform) {
     const webService = serverOptions.webServiceManager ?? new MolisWorkWebServiceManager({ homeDirectory: storageHome });
     const agents = ensureSystemAgentService(localHost, storageHome, withCatalog);
     const composition = createLocalWebComposition({ ...platform, withCatalog }, storageHome, serverOptions.accountRegistration ?? false,
-      serverOptions.installationDiagnostics, createWorkbenchAppearancePorts(appearance));
+      serverOptions.installationDiagnostics, createWorkbenchAppearancePorts(appearance), serverOptions.localWorkbench);
     const { serveWorkbenchAsset } = composition;
     const controlToken = resolveWebControlToken(serverOptions);
     const appearanceHttp = createAppearanceHttp(appearance, localHost, controlToken, serverOptions.assertAccountCurrent);

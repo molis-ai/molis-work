@@ -28,7 +28,7 @@ export interface LocalWebPlatform {
 
 export function createLocalWebComposition(platform: LocalWebPlatform, home: string, accountRegistration=false,
   diagnostics: NonNullable<WebServerOptions["installationDiagnostics"]> = projectCount=>installationDiagnostics(home,projectCount),
-  appearance?: WorkbenchRendererPorts["appearance"]) {
+  appearance?: WorkbenchRendererPorts["appearance"], localWorkbench=false) {
   // Shared controls draw select chevrons as inline data: SVG; images cannot run script.
   // frame-ancestors: only this origin may put a page of the host in a frame (the plugin side panels and the Studio are same-origin frames; the
   // desktop shell loads the page as the window's own document). Another site cannot overlay the page that already holds the control token
@@ -37,7 +37,7 @@ export function createLocalWebComposition(platform: LocalWebPlatform, home: stri
   // frame inherits the policy, and WebKit will not load the frame's scripts while the only source is 'self'.
   const PAGE_CSP = LOCAL_PAGE_CSP;
   const { withCatalog, isDesktopShellRequest } = platform;
-  const workbenchRenderer: WorkbenchRenderer = createLocalHostWorkbenchRenderer(platform.desktopRenderer, accountRegistration, appearance, () => projectDeletionLabels(home).map(owner => owner.label));
+  const workbenchRenderer: WorkbenchRenderer = createLocalHostWorkbenchRenderer(platform.desktopRenderer, accountRegistration, appearance, () => projectDeletionLabels(home).map(owner => owner.label), localWorkbench);
   const projectSettings = createLocalProjectSettingsHttp(withCatalog,diagnostics);
   const { servePtyClient, serveWorkbenchAsset } = createLocalWebAssets({ ptyClientFilePath: platform.ptyClientFilePath, renderer: workbenchRenderer });
   const handleArtifactNativePluginHttp = createLocalArtifactHttp();

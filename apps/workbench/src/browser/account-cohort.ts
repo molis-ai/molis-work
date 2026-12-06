@@ -61,7 +61,8 @@ export function accountCohort(prepare: (signal: AbortSignal, intent: AccountPrep
     if (value.type === 'cancelled') { resume(); return; }
     observe(value.preparation);
   }, () => { if (current) void cancel().catch(failure); }, () => { resume(); revoked(); });
-  const connect = (binding?: string) => events.connect(binding);
+  let connected = false;
+  const connect = (binding?: string) => { connected = true; return events.connect(binding); };
   const detach = transition.changed(() => { if (current) void cancel().catch(failure); });
   return {pageId,connect,observe,cancel,get revision() { return revision; },
     async begin(intent: 'switch' | 'logout'): Promise<string | null> {
@@ -78,6 +79,7 @@ export function accountCohort(prepare: (signal: AbortSignal, intent: AccountPrep
     close() {
       preparationAbort?.abort(); preparationAbort = null;
       events.close();detach();
+      if (!connected) return;
       void molisWorkRequest('/api/personal/prepare?' + new URLSearchParams({action:'leave',page:pageId}),{method:'POST',body:{},keepalive:true})
         .catch(() => { /* An unconfirmed departure remains a missing participant and cancels a later preparation. */ });
     },

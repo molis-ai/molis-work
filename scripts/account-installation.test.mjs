@@ -29,7 +29,7 @@ async function browserCookie(){const result=await page.command('Network.getCooki
 // that acknowledgement and for the navigation that follows it stay above that window (40 s, 45 s) instead of failing first.
 async function begin(){const state=await json('/api/personal/status?page=integration-owner');let prepared='';if(state.identity){const start=await json('/api/personal/prepare?action=start&page=integration-owner&intent=switch',{});await json('/api/personal/prepare?action=ack&page=integration-owner&id='+start.id,{});const deadline=Date.now()+40000;while(true){const state=await json('/api/personal/status?page=integration-owner');if(state.preparation&&state.preparation.id===start.id&&state.preparation.ready)break;assert.ok(Date.now()<deadline,'all open pages must save and acknowledge account switch');await new Promise(resolve=>setTimeout(resolve,50));}prepared='&page=integration-owner&preparation='+start.id;}const start=await json('/api/personal/'+(state.identity?'switch':'login')+'?returnTo=%2F'+prepared,{});const value=cookie.split('=');await page.command('Network.setCookie',{name:value[0],value:value[1],url:origin,httpOnly:true,sameSite:'Lax'});return start;}
 function navigationTo(matches){return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{stop();reject(Error('Expected login navigation'));},45000);const stop=browser.on('Page.frameNavigated',(params,session)=>{if(session===page.sessionId&&!params.frame.parentId&&matches(new URL(params.frame.url))){clearTimeout(timer);stop();resolve();}});});}
-async function openEntry(){const arrived=navigationTo(url=>url.origin===origin&&url.pathname==='/'&&!url.search);await page.command('Page.navigate',{url:origin});await arrived;await page.wait("Boolean(document.querySelector('.account-dialog input[name=address]'))");}
+async function openEntry(){const arrived=navigationTo(url=>url.origin===origin&&!url.searchParams.has('accountLogin'));await page.command('Page.navigate',{url:origin});await arrived;await page.wait("document.body?.hasAttribute('data-local-workbench') && !document.body.inert && !!document.querySelector('#mw-account-menu')");}
 async function login(phone,direct=false){await proxy.env.DB.prepare('UPDATE auth_rate_bucket SET expires_at=0').run();let started,previousPage;if(direct){
  // LOGIN-03 / LOGIN-09 Two cold page loads reserve no attempt. The first submit owns the new one.
  let startedCount=0;
@@ -37,10 +37,14 @@ async function login(phone,direct=false){await proxy.env.DB.prepare('UPDATE auth
  server.on('request',countStarts);
  for(let n=0;n<2;n++){
    await openEntry();
-   assert.equal(await page.evaluate("location.search"),'');
-   assert.equal(await page.evaluate("Boolean(document.querySelector('#mw-account-menu'))"),false);
+   assert.equal(await page.evaluate("new URL(location.href).searchParams.has('accountLogin')"),false);
+   assert.equal(await page.evaluate("Boolean(document.querySelector('.account-dialog,[data-account-entry]'))"),false);
    assert.equal(startedCount,0);
  }
+ await page.click('[data-account-link]');
+ await page.click('#mw-account-menu [data-personal-action=login]');
+ await page.wait("Boolean(document.querySelector('dialog.account-dialog input[name=password]'))");
+ assert.equal(startedCount,0);
  server.off('request',countStarts);
  await page.evaluate(`{const call=window.molisWorkRequest;window.molisWorkRequest=Object.assign(async(...args)=>{const result=await call(...args);if(result?.loginAttempt)window.startedId=result.loginAttempt;return result;},call);}`);
 }else{started=await begin();previousPage=page;page=await browser.page();await page.command('Page.enable');await page.command('Network.enable');await page.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{const original=fetch;window.fetch=async(...args)=>{const r=await original(...args);if(!r.ok)window.qaFailure={path:new URL(args[0],location.href).pathname,status:r.status,step:args[1]?.body?JSON.parse(args[1].body).step:undefined,body:await r.clone().json().catch(()=>null)};return r;};})()`});await page.viewport(1440,900);await page.command('Page.navigate',{url:started.loginUrl});}await page.command('Page.bringToFront');await page.wait("Boolean(document.querySelector('.account-dialog input[name=address]'))");if(direct)await page.screenshot(join(evidence,'direct-login.png'));const click=async text=>{await page.evaluate(`{const b=[...document.querySelectorAll('.account-dialog button')].find(b=>b.textContent===${JSON.stringify(text)}&&!b.disabled);if(!b)throw Error('Missing '+${JSON.stringify(text)});document.querySelectorAll('[data-qa]').forEach(b=>b.removeAttribute('data-qa'));b.dataset.qa='';}`);await page.click('[data-qa]');};await page.wait("!document.querySelector('.account-form').hasAttribute('aria-busy')");await click('手机验证');await page.fill('input[name=address]',phone.slice(3));await page.click('.account-form input[type=checkbox]');await page.click('.account-form button[type=submit]');await page.wait("Boolean(document.querySelector('input[name=code]'))");if(direct){
@@ -58,7 +62,24 @@ try{
  configureLocalAccount('dev',{environmentId:'unified-local',environmentKind:'LOCAL',authOrigin,productOrigin:origin,applicationId:'molis-work-unified-local-app',clientId:'molis-work-unified-local',redirectAllowlist:[origin+'/account/callback'],providerMode:'MOCK',deliveryMode:'MOCK'},'installation-test','');
  const boot=()=>createDesktopWebHost({ptyClientFilePath:()=>resolve('dist/web/pty-client.js')})({homeDirectory:home,controlToken:rootToken});server=boot();await listen(server,Number(new URL(origin).port));
  browser=await ChromeHarness.start(join(home,'chrome'));assert.ok(browser);page=await browser.page();await page.command('Page.enable');await page.command('Network.enable');await page.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{const original=fetch;window.fetch=async(...args)=>{const r=await original(...args);if(!r.ok)window.qaFailure={path:new URL(args[0],location.href).pathname,status:r.status,step:args[1]?.body?JSON.parse(args[1].body).step:undefined,body:await r.clone().json().catch(()=>null)};return r;};})()`});await page.viewport(1440,900);
- const a=await login('+8613800000611',true);process.stdout.write('PASS installation login A\n');const firstAToken=control;const repeated=await login('+8613800000611');assert.equal(repeated.identity.userId,a.identity.userId);assert.notEqual(control,firstAToken);assert.equal((await json('/api/personal/status')).preparation,null);process.stdout.write('PASS WUA-30 same-user replacement retires old login and clears preparation\n');const aCookie=cookie,aToken=control;const project=(await json('/api/settings/projects',{display_name:'A original',user_confirmed:true},201)).project;assert.ok(existsSync(project.database_path));
+ // LOCAL-03 The device workspace can start and save projects without contacting Auth.
+ let authRequests=0;
+ const countAuth=()=>{authRequests++;};authServer.on('request',countAuth);
+ await openEntry();
+ const localProject=(await json('/api/settings/projects',{display_name:'Device only',user_confirmed:true},201)).project;
+ assert.ok(existsSync(localProject.database_path));
+ const syncPage=navigationTo(url=>url.origin===origin);
+ await page.command('Page.navigate',{url:origin+'/settings/sync?desktop=1'});await syncPage;
+ await page.wait("!!document.querySelector('[data-sync-login]:not([hidden])')");
+ assert.equal(authRequests,0,'local startup, project creation and sync settings never contact Auth');
+ await page.click('[data-sync-login]');
+ await page.wait("!!document.querySelector('dialog.account-dialog input[name=password]')");
+ assert.ok(authRequests>0);authServer.off('request',countAuth);
+ await page.evaluate("document.querySelector('dialog.account-dialog').close()");
+ assert.equal((await json('/api/personal/status')).identity,null);
+ const a=await login('+8613800000611',true);
+ assert.ok(!(await json('/api/settings/projects')).projects.some(p=>p.project_id===localProject.project_id));
+process.stdout.write('PASS installation login A\n');const firstAToken=control;const repeated=await login('+8613800000611');assert.equal(repeated.identity.userId,a.identity.userId);assert.notEqual(control,firstAToken);assert.equal((await json('/api/personal/status')).preparation,null);process.stdout.write('PASS WUA-30 same-user replacement retires old login and clears preparation\n');const aCookie=cookie,aToken=control;const project=(await json('/api/settings/projects',{display_name:'A original',user_confirmed:true},201)).project;assert.ok(existsSync(project.database_path));
  for(const width of [1440,1024,390])for(const theme of ['light','dark']){await page.viewport(width,900);await page.evaluate(`document.documentElement.dataset.theme=document.documentElement.dataset.resolvedTheme=${JSON.stringify(theme)}`);assert.ok(await page.evaluate('document.documentElement.scrollWidth<=innerWidth'));await page.screenshot(join(evidence,'login-'+width+'-'+theme+'.png'));}
  const b=await login('+8613800000612');process.stdout.write('PASS installation login B\n');assert.notEqual(a.identity.userId,b.identity.userId);assert.ok(existsSync(project.database_path));assert.equal((await json('/api/settings/projects')).projects.length,0);await request('/api/settings/projects',undefined,409,{'x-molis-work-control-token':aToken});assert.equal((await(await fetch(origin+'/api/personal/status',{headers:{Cookie:aCookie}})).json()).identity,null);
  const aAgain=await login('+8613800000611');process.stdout.write('PASS installation return A\n');assert.equal(aAgain.identity.userId,a.identity.userId);assert.notEqual(control,aToken);assert.ok((await json('/api/settings/projects')).projects.some(p=>p.project_id===project.project_id));
@@ -74,14 +95,17 @@ try{
  await page.command('Page.bringToFront');
  await page.click('[data-account-link]'); await page.click('#mw-account-menu [data-unified-account-link]');await page.wait("Boolean(document.querySelector('.account-dialog [data-personal-action=logout]'))");
  let cookieCleared=false;server.prependListener('request',(req,res)=>{if(req.url?.startsWith('/api/personal/logout'))res.once('finish',()=>{cookieCleared=String(res.getHeader('set-cookie')).includes('molis-work-session=;')&&String(res.getHeader('set-cookie')).includes('Max-Age=0');});});
- const signedOut=navigationTo(url=>url.origin===origin&&url.pathname==='/'&&!url.search);await page.click('.account-dialog [data-personal-action=logout]');await signedOut;
- await page.wait("Boolean(document.querySelector('.account-dialog input[name=address]'))");
+ const signedOut=navigationTo(url=>url.origin===origin&&!url.searchParams.has('accountLogin'));await page.click('.account-dialog [data-personal-action=logout]');await signedOut;
+ await page.wait("document.body?.hasAttribute('data-local-workbench') && !document.body.inert");
  assert.equal((await json('/api/personal/status',undefined,200,{'x-molis-work-control-token':rootToken})).identity,null);
  assert.equal(cookieCleared,true,'logout clears the authenticated cookie before the new anonymous login begins');
  const afterLogout=await page.command('Network.getCookies',{urls:[origin]});
- assert.equal(afterLogout.cookies.some(c=>c.name==='molis-work-session'),false,'the idle login form must not recreate a session cookie');
- cookie='';assert.equal((await json('/api/personal/status',undefined,200,{'x-molis-work-control-token':rootToken})).identity,null);control=rootToken;await login('+8613800000611',true);
- process.stdout.write('PASS WUA-29 direct entry, owner resume and real logout/relogin without account menu\n');
+ assert.equal(afterLogout.cookies.some(c=>c.name==='molis-work-session'),false,'the local workspace must not recreate a session cookie');
+ cookie='';assert.equal((await json('/api/personal/status',undefined,200,{'x-molis-work-control-token':rootToken})).identity,null);control=rootToken;
+ assert.deepEqual((await json('/api/settings/projects')).projects.map(p=>p.project_id),[localProject.project_id]);
+ process.stdout.write('PASS LOCAL-03 offline startup, sync prompt, device and account project isolation\n');
+ await login('+8613800000611',true);
+ process.stdout.write('PASS WUA-29 direct entry, owner resume and real logout/relogin from device workspace\n');
  // WUA-30: opening the home while another page prepares must recover without exposing raw JSON or starting a new login.
  await json('/api/personal/status?page=html-wait-owner');
  const waiting=await json('/api/personal/prepare?action=start&page=html-wait-owner&intent=logout',{});
@@ -94,6 +118,6 @@ try{
  const recoveryDeadline=Date.now()+10000;while(!recovered){assert.ok(Date.now()<recoveryDeadline,'waiting navigation must retry automatically');await new Promise(resolve=>setTimeout(resolve,50));}stopRecovery();
  await waitPage.wait("document.readyState==='complete' && !document.body.hasAttribute('data-account-entry')");
  process.stdout.write('PASS WUA-30 preparation page recovers automatically and never starts another login\n');
- process.stdout.write('PASS installation real browser logout: account cleared, cookie removed, stable login entry\n');
+ process.stdout.write('PASS installation real browser logout: account cleared, cookie removed, stable local workspace\n');
  process.stdout.write('PASS V2U-04/06/07 real Auth + installation Host + Chrome: same account/session, A/B/A data and credentials, popup, durable restart, old cookie refusal and native reattachment\n');
 }catch(error){process.stderr.write(JSON.stringify(pageEvents)+'\n');if(page){process.stderr.write(JSON.stringify(await page.evaluate('window.qaFailure').catch(()=>null))+'\n');process.stderr.write(String(await page.evaluate('document.body.innerText').catch(()=>''))+'\n');await page.screenshot(join(evidence,'failure.png')).catch(()=>undefined);}throw error;}finally{await browser?.close();if(server)await close(server);await close(authServer);await proxy?.dispose();rmSync(home,{recursive:true,force:true});}

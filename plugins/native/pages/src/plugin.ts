@@ -20,7 +20,7 @@ import { PAGES_INSTRUCTIONS } from "./prompts.js";
  * own (`databases.partition`); the 成果 it pins, the model and the uploaded-file reader come from the Runtime's services.
  */
 export function createPagesPlugin(): PluginDefinition {
-  return { manifest: pagesManifest, instructions: PAGES_INSTRUCTIONS, methods: pagesSkills, async start(context) {
+  return { manifest: pagesManifest, partitionSync:syncBindings, instructions: PAGES_INSTRUCTIONS, methods: pagesSkills, async start(context) {
     for (const permission of pagesManifest.permissions) context.requireGrant(permission.permission);
     const database = context.services?.database, artifacts = context.services?.artifacts, actions = context.services?.actions, partition = context.project_id;
     if (!partition) throw new ActionError("actions.project_required", "文档只在个人空间或项目里打开");

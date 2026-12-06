@@ -174,6 +174,8 @@ export type { PortableSections, SyncSectionTable, SyncSectionDeclaration, SyncSe
 
 export interface PluginSyncCollectionCopy {
   readonly kind: string;
+  /** Additional reference kinds handled by this same collection owner. */
+  readonly kinds?: readonly string[];
   keys(database: PluginSyncBusinessReader, projectId: string): readonly string[];
   key(reference: import('../services/placement.js').ProjectCopyReference): string;
   validate(asset: import('../services/placement.js').ProjectCopyAsset, context: import('./plugin-sync-registration.js').AggregateReplicaContext): void;

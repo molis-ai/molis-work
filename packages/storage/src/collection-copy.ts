@@ -10,9 +10,10 @@ export function createCollectionCopy(db: ReplicaDatabase, business: PluginSyncBu
   const check=()=>{context.authorize();if(!space||space.spaceId!==context.spaceId)throw syncError('scope','复制空间已变化');};
   const validate=(asset:ProjectCopyAsset)=>{check();strategy.validate(asset,context);check();};
   const readKey=(key:string)=>{check();const value=owner.read(key);check();if(value===null)return null;const asset={key,value};validate(asset);return asset;};
+  const kinds=Object.freeze(strategy.kinds??[strategy.kind]);
   return {
-    kinds:Object.freeze([strategy.kind]),
-    read(reference){check();if(reference.kind!==strategy.kind)throw syncError('scope','复制引用不属于当前插件');return readKey(strategy.key(reference));},
+    kinds,
+    read(reference){check();if(!kinds.includes(reference.kind))throw syncError('scope','复制引用不属于当前插件');return readKey(strategy.key(reference));},
     snapshot(projectId){check();context.project(projectId);return replicaTransaction(db,()=>{const result:ProjectCopyAsset[]=[];for(const key of strategy.keys(business,projectId)){const asset=readKey(key);if(asset)result.push(asset);}check();return result;});},
     references(asset){validate(asset);const result=strategy.references(asset);check();return result;},
     fork(asset,identity){validate(asset);if(context.direction!=='source'||identity.sourceSpaceId!==context.spaceId||identity.targetSpaceId===identity.sourceSpaceId)throw syncError('scope','复制来源或目标无效');const result=strategy.fork(asset,identity);check();return result;},

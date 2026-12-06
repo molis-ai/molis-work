@@ -10,7 +10,6 @@ type Invalidation = Extract<ShellEventFrame, { kind: "invalidate" }>;
 type Change = Omit<Invalidation, "seq">;
 type Word = Change | { kind: "attention" | "directory"; partition_id: string | null };
 type PendingChange = { target: InvalidateTarget; origin?: string; onlyIfChanged: boolean };
-type Listener = (frame: ShellEventFrame) => void;
 /** A change as its owner raised it, before batching and the subject proof: for in-process caches, which disclose nothing. */
 export type RaisedChange = { readonly owner: RefreshOwner; readonly topics: readonly InvalidateTopic[]; readonly revision?: string };
 type RetainedFrame = { frame: ShellEventFrame; owner?: WeakRef<RefreshOwner>; reader?: WeakRef<AbortSignal> };
@@ -97,7 +96,6 @@ export class ShellEvents {
   get epoch(): string { return this.startup; }
   get cursor(): string { return this.epoch + ":" + this.seq; }
   private subjectReader?: CheckSubjects;
-  private readonly local = new Set<Listener>();
   private readonly raisedListeners = new Set<(change: RaisedChange) => void>();
   private readonly history: RetainedFrame[] = [];
   private readonly listeners = new Set<(entry: RetainedFrame) => void>();
@@ -110,7 +108,7 @@ export class ShellEvents {
   close(): void {
     this.lifetime.abort();
     this.pending.clear(); this.history.length = 0;
-    this.local.clear(); this.listeners.clear(); this.raisedListeners.clear();
+    this.listeners.clear(); this.raisedListeners.clear();
   }
 
   bindSubjectReader(read: CheckSubjects): () => void {
@@ -121,11 +119,6 @@ export class ShellEvents {
     const bound = AsyncLocalStorage.bind((frame: Change, signal: AbortSignal) => read(frame, AbortSignal.any([signal, lifetime.signal])));
     this.subjectReader = bound;
     return () => { lifetime.abort(); if (this.subjectReader === bound) this.subjectReader = undefined; };
-  }
-  listen(listener: Listener): () => void {
-    if (this.lifetime.signal.aborted) return () => {};
-    this.local.add(listener);
-    return () => { this.local.delete(listener); };
   }
   /**
    * Hears each change when its owner raises it, synchronously and before the shell's batching and subject proof, so an
@@ -236,11 +229,6 @@ export class ShellEvents {
     const commit = (first: Word, wholeTopic?: Change) => {
       if (!current()) return;
       const seq = ++this.seq;
-      const frame = { ...word, seq };
-      // The local cache sees the original change once, even when the shell needs two notices.
-      for (const listener of this.local) {
-        try { listener(frame); } catch { /* Other readers still receive their notice. */ }
-      }
       this.deliver({ ...first, seq }, owner, reader);
       if (wholeTopic && current()) this.deliver({ ...wholeTopic, seq: ++this.seq }, owner, reader);
     };

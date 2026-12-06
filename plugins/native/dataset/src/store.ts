@@ -290,10 +290,6 @@ export class DatasetStore {
     });
   }
 
-  listVersions(id: string): DatasetVersionRecord[] {
-    return allPages(page => this.versionPage(id, page));
-  }
-
   versionPage(id: string, page: PageRequest): Page<DatasetVersionRecord> {
     if (!this.db.get("SELECT id FROM datasets WHERE id = ?", [id])) throw datasetErrors.not_found("找不到这张表");
     const after = page.cursor == null ? null : cursorParts(page.cursor, 2);

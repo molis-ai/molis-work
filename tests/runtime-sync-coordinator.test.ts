@@ -74,7 +74,7 @@ test('AP-09 runtimeSyncRegistration read-only polls do not dirty overview_librar
  t.after(pages.connect({ manifest: definition.manifest, install_id: installId, project_id: 'proj-1', actor_id: 'reader', assertCurrent() {} }));
  type Change = Extract<import('@molis-ai/molis-work-contracts/platform/shell-events').ShellEventFrame, { kind: 'invalidate' }>;
  let frame = Promise.withResolvers<Change>();
- t.after(pages.events.listen(event => { if (event.kind === 'invalidate') frame.resolve(event); }));
+ t.after(pages.events.subscribe(pages.events.cursor, event => { if (event.kind === 'invalidate') frame.resolve(event); }));
 
 
  const index = openOverviewIndex({ homeDirectory: f.homes[0], partitionRoot });

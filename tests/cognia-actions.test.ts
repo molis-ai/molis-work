@@ -42,7 +42,7 @@ test("BCDR-01 Cognia publishes the material to the view and search, and a domain
   assert.ok(pages.refreshOwner(COGNIA_PLUGIN_ID, "a"));
   type Change = Extract<ShellEventFrame, { kind: "invalidate" }>;
   let next = Promise.withResolvers<Change>();
-  t.after(pages.events.listen(frame => {
+  t.after(pages.events.subscribe(pages.events.cursor, frame => {
     if (frame.kind === "invalidate" && frame.plugin_uuid === COGNIA_PLUGIN_ID && frame.partition_id === "a") next.resolve(frame);
   }));
   const { material } = await f.bound.invoke(actions.createMaterial, { title: "Scoped material", body: "Contents" });

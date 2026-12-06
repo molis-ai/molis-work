@@ -1,5 +1,7 @@
 # Cognia
 
+资料库响应手动刷新与本插件的写入通知。资料搜索返回 `items` 与 `next_cursor`，工作区游标同时推进资料、领域、来源与草稿。刷新保留打开的固定版本与正在编辑的草稿。
+
 
 Knowledge workspace for each partition (the personal space or a project) Cognia is enabled in; since batch 108 every partition keeps its own library. Import a local Obsidian, LLM Wiki or Markdown folder, preview the fixed snapshot, then explicitly commit. Browser folder uploads create an independent source; select an existing upload source to update it. Local path previews use a Host directory grant and record its grant ID as the source locator. Re-entering the same path obtains a new grant and currently creates a separate source; automatic source matching for that UI path remains unresolved. Source files are never changed. See [format compatibility](../../../specs/archive/cognia-plugin/compatibility.md).
 

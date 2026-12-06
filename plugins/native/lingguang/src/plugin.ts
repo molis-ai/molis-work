@@ -47,7 +47,7 @@ function lingguangRoutes(context: PluginStartContext) {
   const fields = (_: PluginRouteRequest, value: Record<string, unknown>) => value;
   const identified = (request: PluginRouteRequest, value: Record<string, unknown>) => ({ ...value, id: request.params.id });
   return [
-    route(lingguangActions.list, "lingguang.list", () => ({})),
+    route(lingguangActions.list, "lingguang.list", ({ query }) => ({ cursor: query.cursor ?? null, ...(query.page_size === undefined ? {} : { page_size: Number(query.page_size) }) })),
     route(lingguangActions.create, "lingguang.create", fields),
     route(lingguangActions.get, "lingguang.get", request => ({ id: request.params.id })),
     route(lingguangActions.update, "lingguang.update", identified),
@@ -55,6 +55,7 @@ function lingguangRoutes(context: PluginStartContext) {
     route(lingguangActions.discard, "lingguang.discard_many", fields),
     route(lingguangActions.readFile, "lingguang.material_read", fields),
     route(lingguangActions.readSource, "lingguang.source_read", fields),
+    route(lingguangActions.getConversation, "lingguang.conversation_get", request => ({ id: request.params.id })),
     route(lingguangActions.openConversation, "lingguang.conversation_open", fields),
     route(lingguangActions.message, "lingguang.conversation_message", identified),
   ];

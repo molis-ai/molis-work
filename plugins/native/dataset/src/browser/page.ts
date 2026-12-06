@@ -89,7 +89,7 @@ export function createPage(host: DatasetHost, scope: Scope, bench: HTMLElement):
     },
     publishContext: notInstalled("publishContext"), paintStatus: notInstalled("paintStatus"), setBusy: notInstalled("setBusy"),
     columnsFromDom: notInstalled("columnsFromDom"), rowsFromDom: notInstalled("rowsFromDom"), readDraft: notInstalled("readDraft"),
-    renderTable: notInstalled("renderTable"), showMoreRows: notInstalled("showMoreRows"), renderVersions: notInstalled("renderVersions"),
+    renderTable: notInstalled("renderTable"), showMoreRows: notInstalled("showMoreRows"), renderVersions: notInstalled("renderVersions"), loadVersions: notInstalled("loadVersions"),
     renderList: notInstalled("renderList"), markSelected: notInstalled("markSelected"), remember: notInstalled("remember"),
     loadList: notInstalled("loadList"), listFailed: notInstalled("listFailed"),
     fillEditor: notInstalled("fillEditor"), closeEditor: notInstalled("closeEditor"), save: notInstalled("save"), queueSave: notInstalled("queueSave"),

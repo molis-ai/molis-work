@@ -6,13 +6,16 @@ import { RISK_KIND, RISK_PROJECT_PLUGIN_ID } from "./identity.js";
 import type { RiskRecord } from "./model.js";
 import type { RiskStore } from "./store.js";
 
+const searchKinds = [{ kind: RISK_KIND, title: "风险", surface: RISK_PROJECT_PLUGIN_ID }];
 const subjectReader = defineSubjectContextAction("risk.subject.read", 1, RISK_KIND, "风险", [...RISK_READ]);
 
 /** Risk's part in the system search and in reading an object by its kind: open and closed risks alike, opened in Risk. */
 export const riskSearchActions = {
-  entries: defineSearchEntriesAction("risk.search.entries", 1, [{ kind: RISK_KIND, title: "风险", surface: RISK_PROJECT_PLUGIN_ID }], "风险", [...RISK_READ]),
+  entries: defineSearchEntriesAction("risk.search.entries", 1, searchKinds, "风险", [...RISK_READ]),
   subject: { ...subjectReader, action: { ...subjectReader.action, execution: { cost: "none" as const } } },
 };
+export const riskSearchSource = { kinds: searchKinds, list_action: riskSearchActions.entries.capability_id, refresh: {} };
+
 
 /** The words a reader gets: stored values, never translated sentences (the reader's caller words them). */
 function riskContent(risk: RiskRecord): string {

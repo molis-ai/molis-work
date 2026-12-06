@@ -1,3 +1,4 @@
+import { lingguangSearchSource } from "./search.js";
 import { LINGGUANG_ACTIONS, LINGGUANG_ACTION_PERMISSIONS } from "./actions.js";
 import { localizeManifestActions, localizeManifestPermissions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT, PERMISSION_REASONS } from "./action-text.js";
@@ -31,6 +32,7 @@ export const lingguangManifest: PluginManifest = {
   ], PERMISSION_REASONS),
   capabilities: { provides: [], consumes: [] },
   actions: localizeManifestActions([...LINGGUANG_ACTIONS, ...Object.values(lingguangContentActions)], ACTION_TEXT),
+  search: { sources: [lingguangSearchSource] },
   databases: { partition: LINGGUANG_DATABASE },
   routes: [
     { route_id: "lingguang.list", method: "GET", path: "/sparks" },
@@ -38,6 +40,7 @@ export const lingguangManifest: PluginManifest = {
     { route_id: "lingguang.discard_many", method: "POST", path: "/sparks/discard", max_body_bytes: BODY_BYTES },
     { route_id: "lingguang.material_read", method: "POST", path: "/sparks/material", max_body_bytes: MATERIAL_BYTES, stream: "ndjson" },
     { route_id: "lingguang.source_read", method: "POST", path: "/sparks/source", max_body_bytes: BODY_BYTES, stream: "ndjson" },
+    { route_id: "lingguang.conversation_get", method: "GET", path: "/sparks/conversations/:id" },
     { route_id: "lingguang.conversation_open", method: "POST", path: "/sparks/conversations", max_body_bytes: BODY_BYTES },
     { route_id: "lingguang.conversation_message", method: "POST", path: "/sparks/conversations/:id/messages", max_body_bytes: BODY_BYTES, stream: "ndjson" },
     { route_id: "lingguang.get", method: "GET", path: "/sparks/:id" },
@@ -61,9 +64,9 @@ export const lingguangManifest: PluginManifest = {
     },
     contributions: [LINGGUANG_UI_CONTRIBUTION_ID],
     views: [
-      { view_id: "workbench", slot: "stage", title: "灵光", title_text: { key: "lingguang.directory.view-workbench" }, contribution_id: LINGGUANG_UI_CONTRIBUTION_ID, icon: "idea", order: 10, accepts_objects: true },
-      { view_id: "island", slot: "island", title: "灵光", title_text: { key: "lingguang.directory.view-island" }, contribution_id: LINGGUANG_UI_CONTRIBUTION_ID, icon: "idea", hue: "yellow", order: 10, group: "personal" },
-      { view_id: "side", slot: "side", title: "灵光", title_text: { key: "lingguang.directory.view-side" }, contribution_id: LINGGUANG_UI_CONTRIBUTION_ID, icon: "idea", order: 10 },
+      { view_id: "workbench", refresh: { revalidate_on_visible: true }, slot: "stage", title: "灵光", title_text: { key: "lingguang.directory.view-workbench" }, contribution_id: LINGGUANG_UI_CONTRIBUTION_ID, icon: "idea", order: 10, accepts_objects: true },
+      { view_id: "island", refresh: { revalidate_on_visible: true }, slot: "island", title: "灵光", title_text: { key: "lingguang.directory.view-island" }, contribution_id: LINGGUANG_UI_CONTRIBUTION_ID, icon: "idea", hue: "yellow", order: 10, group: "personal" },
+      { view_id: "side", refresh: { revalidate_on_visible: true }, slot: "side", title: "灵光", title_text: { key: "lingguang.directory.view-side" }, contribution_id: LINGGUANG_UI_CONTRIBUTION_ID, icon: "idea", order: 10 },
     ],
   },
 };

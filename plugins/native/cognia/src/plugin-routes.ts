@@ -26,7 +26,7 @@ export function cogniaRoutes(context: PluginStartContext): PluginRouteBinding[] 
   });
   const download = bindPluginActionRoute(context, actions.download, read, "cognia.download");
   return [
-    route(actions.workspace, "cognia.workspace", ({ query }) => ({ query: query.q ?? "", domain_id: query.domain_id ?? "", source_id: query.source_id ?? "" })),
+    route(actions.workspace, "cognia.workspace", ({ query }) => ({ cursor: query.cursor ?? null, ...(query.page_size === undefined ? {} : { page_size: Number(query.page_size) }), query: query.q ?? "", domain_id: query.domain_id ?? "", source_id: query.source_id ?? "" })),
     route(actions.createDomain, "cognia.domain.create", body), route(actions.updateDomain, "cognia.domain.update", identified), route(actions.deleteDomain, "cognia.domain.delete", identified),
     route(actions.updateSource, "cognia.source.update", identified), route(actions.deleteSource, "cognia.source.delete", identified),
     route(actions.createMaterial, "cognia.material.create", body), route(actions.updateMaterial, "cognia.material.update", identified), route(actions.deleteMaterial, "cognia.material.delete", identified),

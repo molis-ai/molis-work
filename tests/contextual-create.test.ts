@@ -50,33 +50,33 @@ test("W4-1 Q02/Q04/Q08: 记成待办 and 记下灵光 are creation entries, made
     assert.deepEqual([spark.created, spark.draft.basis, spark.subject?.kind], [true, "prepared", "lingguang_spark"]);
     const again = await create("记下灵光", focus("c1"), "req-spark");
     assert.equal(again.subject?.id, spark.subject?.id, "the same request makes it once");
-    const listed = () => invoke<{ sparks: { id: string; title: string; updated_at: string }[] }>("lingguang.list", {});
+    const listed = () => invoke<{ items: { id: string; title: string; updated_at: string }[] }>("lingguang.list", {});
     // The list carries each spark's first line only; the body is read with lingguang.get.
-    const bodies = async () => Promise.all((await listed()).sparks.map(item => invoke<{ spark: { body: string } }>("lingguang.get", { id: item.id }).then(out => out.spark.body)));
+    const bodies = async () => Promise.all((await listed()).items.map(item => invoke<{ spark: { body: string } }>("lingguang.get", { id: item.id }).then(out => out.spark.body)));
     assert.equal((await bodies()).filter(body => body.includes("出自：留存计划")).length, 1);
 
     // Changed since it was made: 撤销 is refused by the owner and neither discards nor changes it; the token is spent.
-    const before = (await listed()).sparks.find(item => item.id === spark.subject!.id)!;
+    const before = (await listed()).items.find(item => item.id === spark.subject!.id)!;
     await invoke("lingguang.update", { id: before.id, title: "改过的标题", expected_updated_at: before.updated_at });
     await assert.rejects(undoCreated(OWNER, spark.undo_token!, actions), /别处修改/u);
-    const edited = (await listed()).sparks.find(item => item.id === before.id);
+    const edited = (await listed()).items.find(item => item.id === before.id);
     assert.equal(edited?.title, "改过的标题", "still there, as edited");
     // W4-2-11: a replay returns the current record but its undo still names the first revision.
     const replayed = await create("记下灵光", focus("c1"), "req-spark");
     assert.equal(replayed.subject?.id, before.id); assert.ok(replayed.undo_token);
     await assert.rejects(undoCreated(OWNER, replayed.undo_token, actions), (error: { code?: string }) => error.code === "lingguang.conflict");
-    assert.deepEqual((await listed()).sparks.find(item => item.id === before.id), edited, "the replayed undo preserves every field of the edited spark");
+    assert.deepEqual((await listed()).items.find(item => item.id === before.id), edited, "the replayed undo preserves every field of the edited spark");
     await assert.rejects(undoCreated(OWNER, spark.undo_token!, actions), (error: Error & { code?: string }) => error.code === "contextual.stale", "spent once");
 
     // Unchanged: 撤销 takes it out of the list (the owner keeps the record).
     const second = await create("记下灵光", focus("c2", "也许可以让新人先看一遍历史讨论"), "req-spark-2");
     assert.deepEqual(await undoCreated(OWNER, second.undo_token!, actions), { undone: true });
-    assert.equal((await listed()).sparks.some(item => item.id === second.subject!.id), false);
+    assert.equal((await listed()).items.some(item => item.id === second.subject!.id), false);
     const unchanged = await create("记下灵光", focus("c2-replay", "先画出这条路"), "req-spark-replay");
     const unchangedReplay = await create("记下灵光", focus("c2-replay", "先画出这条路"), "req-spark-replay");
     assert.equal(unchangedReplay.subject?.id, unchanged.subject?.id);
     assert.deepEqual(await undoCreated(OWNER, unchangedReplay.undo_token!, actions), { undone: true });
-    assert.equal((await listed()).sparks.some(item => item.id === unchanged.subject!.id), false, "an unedited replay still undoes its original creation");
+    assert.equal((await listed()).items.some(item => item.id === unchanged.subject!.id), false, "an unedited replay still undoes its original creation");
 
     // 记成待办: the same, by Todo's own revert.
     const todo = await create("记成待办", focus("c3"), "req-todo");

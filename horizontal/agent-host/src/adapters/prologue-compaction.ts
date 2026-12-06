@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { createPrologueError, decodeJsonOutput, MAX_COMPACTION_SUMMARY_BYTES, utf8ByteLength, wrapGeneratedSummary, type ContextCompactionExcerpt, type ContextCompactionRecord, type ContextCompactor, type Run, type Runtime, type StartRunInput } from "@prologue/sdk";
+import { windowOutputCeiling } from "./prologue-frozen.js";
 import { readKeptJson } from "../kept-json.js";
 
 /** The model selects coordinates; only the Host copies bytes from the original. */
@@ -98,9 +99,11 @@ export function createPrologueCompactor(input: {
   runtime: Pick<Runtime, "sessions">;
   connection: Pick<StartRunInput, "protocol" | "endpoint" | "model" | "credentialRef" | "promptCache">;
   prompt: string;
+  /** Output token ceiling derived from the parent model's context window (`windowOutputCeiling`), replacing the old 4096 cap. */
+  maxOutputTokens?: number;
 }): ContextCompactor {
   // Copy the connection now: later settings changes must not alter this Run.
-  const connection = { ...input.connection }, prompt = input.prompt;
+  const connection = { ...input.connection }, prompt = input.prompt, maxOutputTokens = input.maxOutputTokens ?? windowOutputCeiling(undefined);
   return async request => {
     const cancelled = () => request.signal?.aborted === true;
     const stopped = () => cancelledCompaction(request.signal?.reason);
@@ -117,7 +120,7 @@ export function createPrologueCompactor(input: {
       for (let attempt = 0; attempt < 2; attempt++) {
         if (cancelled()) throw stopped();
         run = undefined; cancelling = undefined;
-        run = await session.startRun({ ...connection, params: { maxOutputTokens: 4096 }, messages: [
+        run = await session.startRun({ ...connection, params: { maxOutputTokens }, messages: [
           { role: "system", text: prompt },
           { role: "user", text: JSON.stringify({ instructions: request.instructions ?? [], retained: request.retained ?? [],
             older: request.older.map((record, index) => ({ record: index, role: record.role, source: record.source, origin: record.origin,

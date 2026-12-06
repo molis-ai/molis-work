@@ -295,7 +295,7 @@ async function runtimeCatalogFixture(homeDirectory: string) {
   withCatalog = localHost.configurePersonalPlanning(homeDirectory, access.withCatalog);
   const catalog = await withCatalog({ homeDirectory }, current => current);
   const runtimes: MolisWorkServer[] = [];
-  return { catalog,
+  return { catalog, localHost,
     runtime(host: ConstructorParameters<typeof MolisWorkServer>[2]) {
       const runtime = new MolisWorkServer("runtime", null, host, localHost); runtimes.push(runtime); return runtime;
     },
@@ -524,12 +524,14 @@ it("W1-18-SESSION-CONFIRM-01 suggests one exact workspace project and keeps conf
       assert.equal(candidatePayload.connection, null);
       assert.deepEqual(candidatePayload.suggested_projects.map(project => project.project_id), [first.project_id]);
 
+      // BLIND-14: workspace_default stores a directory-level default project for this cwd, persisted across restarts and new sessions;
+      // an explicit session binding overrides it for that session alone.
       const explicitDefault = await call(restarted, "molis_work_v1_context_bind", {
         project_id: first.project_id,
         binding_scope: "workspace_default",
       });
-      assert.equal(explicitDefault.result.isError, true);
-      assert.match(explicitDefault.result.content[0]?.text ?? "", /不再保存默认项目/);
+      assert.equal(explicitDefault.result.isError, false, explicitDefault.result.content[0]?.text);
+      assert.match(explicitDefault.result.content[0]?.text ?? "", new RegExp(first.project_id));
       await restarted.close();
       const afterDefaultRestart = fixture.runtime(host);
       const restored = await call(afterDefaultRestart, "molis_work_v1_context_resolve", {});
@@ -538,9 +540,8 @@ it("W1-18-SESSION-CONFIRM-01 suggests one exact workspace project and keeps conf
         connection: { project_id: string } | null;
         suggested_projects: Array<{ project_id: string }>;
       };
-      assert.equal(restoredPayload.status, "suggested");
-      assert.equal(restoredPayload.connection, null);
-      assert.deepEqual(restoredPayload.suggested_projects.map(project => project.project_id), [first.project_id]);
+      assert.equal(restoredPayload.status, "bound");
+      assert.equal(restoredPayload.connection?.project_id, first.project_id);
 
       const sessionA = { threadId: "codex-thread-a" };
       const sessionB = { threadId: "codex-thread-b" };
@@ -554,13 +555,39 @@ it("W1-18-SESSION-CONFIRM-01 suggests one exact workspace project and keeps conf
       const otherSession = await call(afterDefaultRestart, "molis_work_v1_context_resolve", {}, sessionB);
       const otherPayload = JSON.parse(otherSession.result.content[0]?.text ?? "{}") as {
         status: string;
-        suggested_projects: Array<{ project_id: string }>;
+        connection: { project_id: string } | null;
       };
-      assert.equal(otherPayload.status, "suggested");
-      assert.deepEqual(otherPayload.suggested_projects.map((project) => project.project_id), [second.project_id, first.project_id]);
+      assert.equal(otherPayload.status, "bound");
+      assert.equal(otherPayload.connection?.project_id, first.project_id);
       const restoredOverride = await call(afterDefaultRestart, "molis_work_v1_context_resolve", {}, sessionA);
       assert.match(restoredOverride.result.content[0]?.text ?? "", new RegExp(second.project_id));
       await afterDefaultRestart.close();
+
+      // BLIND-14: a fresh MCP server auto-connects on its very first project tool call (no manual context_resolve),
+      // while still enforcing per-space client:use (C-09/C-11) and keeping the tool-bound directory read-only (SUP-03).
+      const linkedDir = catalog.projectDirectories(first.project_id).directories.find(row => row.canonical_path === fs.realpathSync.native(workspace));
+      assert.ok(linkedDir, "workspace_default keeps the folder linked to the project");
+      assert.equal(linkedDir.access, "read", "SUP-03: an external tool's bound folder stays read-only until the person toggles it");
+      catalog.addProjectPlugin({ project_id: first.project_id, plugin_id: "goals", actor_id: "user" });
+      const firstCallDenied = fixture.runtime(host);
+      try {
+        const denied = await call(firstCallDenied, "molis_work_v1_action_goals.list__v1", {}, { threadId: "fresh-auto-denied" });
+        assert.equal(denied.result.isError, true, "C-09: client:use switch off still refuses project action even after auto-connect");
+      } finally {
+        await firstCallDenied.close();
+      }
+      await fixture.localHost.permissions!.service.patchToggle(
+        { principal: { kind: "human", entry: "workbench" }, project_id: first.project_id },
+        { scope: { kind: "partition", partitionId: first.project_id }, subjectKey: "mcp_client:runtime:codex", capability: "client:use", enabled: true },
+      );
+      const firstCallAllowed = fixture.runtime(host);
+      try {
+        const direct = await call(firstCallAllowed, "molis_work_v1_action_goals.list__v1", {}, { threadId: "fresh-auto-allowed" });
+        assert.equal(direct.result.isError, false, direct.result.content[0]?.text);
+        assert.equal(firstCallAllowed.runtimeConnection?.projectId, first.project_id, "auto-connected to workspace_default on first tool call");
+      } finally {
+        await firstCallAllowed.close();
+      }
     } finally {
       await fixture.close();
       fs.rmSync(directory, { recursive: true, force: true });

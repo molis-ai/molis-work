@@ -4,7 +4,6 @@ import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/action
 export const bindingErrors = defineErrorCodes("work.context", {
   actor_required: "invalid",
   suggestion_not_available: "invalid",
-  workspace_default_unsupported: "invalid",
   workspace_required: "invalid",
   idempotency_conflict: "invalid",
   stable_identity_required: "invalid",

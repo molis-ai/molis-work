@@ -59,8 +59,8 @@ test("context handlers preserve a denied binding and hold the catalog open throu
     });
     const context = { runtimeSessionId: null, runtimeSessionIdSource: null };
     await assert.rejects(handlers.molis_work_v1_context_bind({ project_id: project.project_id, binding_scope: "workspace_default" }, context),
-      // R4A2-01: a binding the catalog refuses leaves the cached connection and the ledger as they were.
-      (error: unknown) => error instanceof ActionError && error.code === "work.context.workspace_default_unsupported");
+      // R4A2-01: a binding the catalog refuses (workspace_default without a workspace) leaves the cached connection and the ledger as they were.
+      (error: unknown) => error instanceof ActionError && error.code === "work.context.workspace_required");
     assert.equal(connection.connection, originalConnection);
     assert.deepEqual(fixture.listRuntimeContextBindings(), before);
     assert.throws(() => scoped!.listProjects(), /closed|not open/);

@@ -125,7 +125,7 @@ server 库的表：`mw_server_identity`、`mw_members`、`mw_sessions`、`mw_pro
 | --- | --- |
 | `packages/storage` | `catalog_meta`（`src/catalog-metadata.ts`） |
 | `modules/projects` | `projects`、`partition_plugins`、`project_plugin_exclusions`、`project_events`、`project_deletions`、`workspaces`、`workspace_project_memberships`（`is_default` 一列记这个文件夹是不是项目的默认工作目录，每个项目恰好一行为 1；只读 / 可读写开关不在这里，存在统一权限服务的空间授权 `dir:write:<workspace_id>`）、`workspace_source_links`（另一台设备的目录对应到本机哪个文件夹，只在本机、不同步）（`src/repository.ts`），`project_deletion_steps`（`src/deletion-steps.ts`），`project_recycle` 与 `project_recycle_receipts`（`src/recycle.ts`，原项目事实保留，观察时刻不是服务端到期时刻），`project_instruction_settings`（`src/repository.ts` 建、`src/workspace-repository.ts` 读写：项目关读取的开关与本人确认过的默认工作目录；外键随项目删除） |
-| `modules/private-work-context` | `runtime_context_bindings`、`runtime_context_binding_events`、`runtime_context_setup_requests`、`runtime_context_suggestion_rejections` |
+| `modules/private-work-context` | `runtime_context_bindings`、`runtime_context_binding_events`、`runtime_workspace_defaults`、`runtime_context_setup_requests`、`runtime_context_suggestion_rejections` |
 | `modules/context-ledger` | `context_edges` |
 | `apps/local-host`（退役表说明） | `goal_desktop_panels`、`goal_desktop_panel_aliases`：已从干净 v1 基线移除，不再建表；现行终端记录归下面的 `plugin_terminal_panels` |
 | `apps/local-host` | `model_providers`（`src/model-provider-store.ts`）：模型供应商配置，只存 `credential_ref`；`plugin_terminal_panels`、`plugin_terminal_panel_aliases`（`src/plugin-terminal-panels.ts`）：插件经 `services.terminal` 起的终端记录与运行时会话别名（S-103） |

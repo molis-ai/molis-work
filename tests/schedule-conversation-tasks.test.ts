@@ -371,8 +371,11 @@ test("BP schedule archive restore: archiving keeps a task as it was and restore 
   const routes = new SchedulePluginRouteTable(createScheduleRouteHandlers({ actions: directScheduleActions(ports) }));
   const call = async (pathname: string, body: Record<string, unknown> = {}) => (await routes.handle({ method: "POST", pathname: `/api/plugins/${SCHEDULE_PLUGIN_ID}${pathname}`, query: new URLSearchParams(), body }))?.body;
   type Task = { task_id: string; enabled: boolean; archived: boolean; job_id: string | null; next_due_at: string | null; turns: unknown[] };
-  const make = async (title: string, extra: Record<string, unknown> = { time: "09:00" }) => ((await call("/tasks", { title, instructions: "读", ...extra })) as { task: Task }).task;
-  const on = await make("开着的"), paused = await make("暂停的"), once = await make("一次性", { repeat: "none", at: "2026-09-20T03:00:00.000Z" });
+  const make = async (title: string) => ((await call("/tasks", { title, instructions: "读", time: "09:00" })) as { task: Task }).task;
+  const on = await make("开着的"), paused = await make("暂停的");
+  // The page's route makes daily tasks only; a one-off comes from the action (the assistant's path).
+  const at = new Date("2026-09-20T03:00:00.000Z");
+  const once = ports.createTask({ title: "一次性", instructions: "读", notify_important: true, hour: at.getHours(), minute: at.getMinutes(), repeat: "none", run_at: at.toISOString() });
   await call(`/tasks/${paused.task_id}/enabled`, { enabled: false });
   for (const task of [on, paused, once]) assert.deepEqual(await call(`/tasks/${task.task_id}/archive`), { archived: true });
   assert.deepEqual(ports.listTasks(), [], "archived tasks leave the list");

@@ -801,3 +801,65 @@ test("F-hc2-10 delegated directory invokes and plugin query calls strip hop-scop
   assert.equal(Reflect.get(querySeen, "original_file"), undefined, "original_file stripped from plugin query");
   assert.equal(Reflect.get(querySeen, "named_skills"), undefined, "named_skills stripped from plugin query");
 });
+
+test("113 P3b C-08 S-irreversible-callers an untrusted plugin iframe (setOffByPluginPage) with actions:delegate cannot invoke destructive or external_send actions without explicit UnifiedPermissionService allow", async t => {
+  const probe = pageProbe("pagedirreversible", true);
+  const s = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [probe.definition] } } });
+  const project = await s.createProject("Iframe irreversible C-08", []);
+  const makeTarget = (id: string, effect: "destructive" | "external_send" | "read"): ActionDefinition => ({
+    capability_id: id, version: 1, operation: effect === "read" ? "query" : "command",
+    action: {
+      title: id, description: id, kind: effect === "read" ? "query" : "operation", effect,
+      scope: "project", audiences: ["user", "workflow", "plugin"], permissions: [], subject_kinds: [],
+      input_schema: { type: "object" }, output_schema: { type: "string" },
+    },
+  });
+  const erase = makeTarget("delegate.iframe_erase", "destructive");
+  const send = makeTarget("delegate.iframe_send", "external_send");
+  const read = makeTarget("delegate.iframe_read", "read");
+  const ran: string[] = [];
+  t.after(s.host.actionRegistry(project.reference).registerProvider({
+    provider: { provider_id: "irreversible-targets", title: "Targets", kind: "system" },
+    definitions: [erase, send, read],
+    handlers: [erase, send, read].map(def => ({ ...def, handle: async () => { ran.push(def.capability_id); return "ok"; } })),
+  }));
+  const page = await openedPage(s, project.project_id, probe);
+
+  // 1. Untrusted plugin iframe can delegate to a read action, but CANNOT silently invoke destructive or external_send actions (C-08).
+  assert.equal((await page.run(read)).status, 200);
+  assert.deepEqual(ran, [read.capability_id]);
+  for (const irreversible of [erase, send]) {
+    const blocked = await page.run(irreversible);
+    assert.notEqual(blocked.status, 200, `iframe must be refused ${irreversible.capability_id}`);
+    const body = await blocked.json() as { code?: string };
+    assert.ok(["actions.plugin_permission", "actions.dependency_missing"].includes(body.code ?? ""), `unexpected refusal code: ${body.code}`);
+  }
+  assert.deepEqual(ran, [read.capability_id], "neither destructive nor external_send handler ran from untrusted plugin iframe");
+
+  // 2. Direct trusted human call (setOffByPluginPage === undefined, User 12-06 §5.1) reaches both destructive and external_send.
+  const directClient = s.host.actionClient(project.reference);
+  const directHuman: ActionCallContext = {
+    actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" },
+    project_id: project.project_id, permissions: LOCAL_OWNER_PERMISSIONS,
+  };
+  await directClient.invoke(directHuman, { ...ref(probe.action), provider_id: probe.id }, { op: "invoke", reference: ref(erase) });
+  await directClient.invoke(directHuman, { ...ref(probe.action), provider_id: probe.id }, { op: "invoke", reference: ref(send) });
+  assert.deepEqual(ran, [read.capability_id, erase.capability_id, send.capability_id], "direct trusted human delegation passes as action_as_grant");
+
+  // 3. Only after an explicit lasting grant in UnifiedPermissionService for plugin:<probe.id> can the iframe invoke erase; revoking stops it at once (C-09).
+  const me = { principal: { kind: "human" as const, entry: "workbench" as const }, project_id: project.project_id };
+  const grantScope = { kind: "partition" as const, partitionId: project.project_id };
+  await s.host.permissions!.service.recordGrant(me, {
+    scope: grantScope, subjectKey: pluginSubjectKey(probe.id), capability: capability.action(erase.capability_id),
+    origin: "explicit_grant", source: "approval_card",
+  });
+  assert.equal((await page.run(erase)).status, 200, "explicit lasting allow permits iframe delegation for that one action");
+  assert.notEqual((await page.run(send)).status, 200, "granting erase never opens external_send");
+  assert.deepEqual(ran, [read.capability_id, erase.capability_id, send.capability_id, erase.capability_id]);
+
+  await s.host.permissions!.service.patchToggle(me, {
+    scope: grantScope, subjectKey: pluginSubjectKey(probe.id), capability: capability.action(erase.capability_id), enabled: false,
+  });
+  assert.notEqual((await page.run(erase)).status, 200, "turning off the action immediately refuses the iframe again (C-09)");
+  assert.deepEqual(ran, [read.capability_id, erase.capability_id, send.capability_id, erase.capability_id]);
+});

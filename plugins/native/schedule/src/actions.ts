@@ -1,4 +1,5 @@
 import { objectSchema as object, createActionDefinition, type ActionShape, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ScheduleJobRecord } from "@molis-ai/molis-work-contracts/services/scheduler";
 import { parseClockTime } from "./calendar.js";
@@ -8,6 +9,8 @@ import type { ScheduleTaskReads } from "./task-grants.js";
 import type { RecoverScheduleReminderInput, RescheduleScheduleReminderInput, ScheduleJobView } from "./reminder-management.js";
 import type { RecoverScheduledOperationInput, ScheduledOperationView } from "./operation-management.js";
 import { createScheduleSearchHandlers, scheduleSearchActions } from "./search.js";
+import { compareKeys, cursorKey, finishPage, pageFields, pageSize, type SchedulePageRequest } from "./pagination.js";
+import { taskPageKey } from "./tasks.js";
 
 const text = { type: "string" };
 const id = { type: "string", minLength: 1 };
@@ -51,9 +54,12 @@ const fields = { title: { type: "string", maxLength: 200, description: "1 到 80
 const read = ["schedule:read"], write = ["schedule:write"];
 
 // `schedule.register/list/...` are the platform wakeup capabilities other plugins consume; the plugin's own tasks live beside them.
-const taskChanged = { invalidates: ["self", "search"] } as const;
+// What a command changes besides this page: a task's search row (its revision follows `updated_at`) and the partition's upcoming runs.
+const taskSubject = { result_subject: { id: "task.task_id", revision: "task.updated_at" } } as const;
+const taskChanged = { invalidates: ["self", "search", "overview"], ...taskSubject } as const;
+const jobChanged = { invalidates: ["self", "overview"] } as const;
 function define<I, O>(name: string, version: number, title: string, description: string, operation: ActionShape, input: ActionSchema,
-  output: ActionSchema, permissions: readonly string[], options: Pick<Partial<ActionDefinition["action"]>, "invalidates"> & { plugin?: false } = {}): ActionDefinition<I, O> {
+  output: ActionSchema, permissions: readonly string[], options: Pick<Partial<ActionDefinition["action"]>, "invalidates" | "result_subject"> & { plugin?: false } = {}): ActionDefinition<I, O> {
   return createActionDefinition<I, O>(`schedule.${name}`, operation, { title, description,
     audiences: ["user", "workflow", "agent", "mcp"],
     permissions, subject_kinds: ["schedule_task"], input_schema: input, output_schema: output, ...options }, version);
@@ -61,22 +67,31 @@ function define<I, O>(name: string, version: number, title: string, description:
 
 /** `define` with the input type read from its schema (`as const` literals), as specs/action-input-contracts §5.4 asks of new actions. */
 const inferred = <O>() => <const S extends ActionSchema>(name: string, version: number, title: string, description: string, operation: ActionShape, input: S,
-  output: ActionSchema, permissions: readonly string[]) => define<InferActionInput<S>, O>(name, version, title, description, operation, input, output, permissions);
+  output: ActionSchema, permissions: readonly string[], options?: Parameters<typeof define>[8]) => define<InferActionInput<S>, O>(name, version, title, description, operation, input, output, permissions, options);
 
 /** A reminder of this project, without the operations other plugins scheduled or their input (`schedule.reminders.list`). */
 export interface ScheduleReminderItem { job_id: string; text: string; plugin_id: string; plugin_title: string; next_due_at: string; enabled: boolean; needs_confirmation: boolean; skipped: boolean }
 export interface ScheduleTaskInput { title: string; instructions: string; time?: string; notify_important?: boolean; repeat?: ScheduleTaskRepeat; at?: string; subject?: ScheduleTaskSubject }
 /** What a due task still needs from the Host: a configured text model, and a verified workspace bound to the project. */
 export interface ScheduleTaskReadiness { model: boolean; workspace: boolean }
+/**
+ * One page of the stage's rows, in their order: conversation tasks, then other plugins' alarms, then their scheduled operations. Each
+ * array holds this page's rows of its kind; `alarm_total` counts every alarm and operation, for the list's fold.
+ */
+export interface ScheduleListPage {
+  jobs: ScheduleJobView[]; tasks: ScheduleConversationTaskView[]; operations: ScheduledOperationView[]; reads?: ScheduleTaskReads[];
+  next_cursor: string | null; alarm_total: number;
+}
+const nextCursor = { type: ["string", "null"] };
 export const scheduleActions = {
-  list: define<{ subject?: ScheduleTaskSubject }, { jobs: ScheduleJobView[]; tasks: ScheduleConversationTaskView[]; operations: ScheduledOperationView[]; reads?: ScheduleTaskReads[] }>("tasks.list", 1, "定时任务列表",
-    "读取当前项目的对话任务与其他插件登记的提醒；已归档任务不在列表中。给了 subject 时只列关心这个对象的任务，并带每个任务能读什么（reads；读不到时不带）",
-    "query", object({ subject }, []),
+  list: define<{ subject?: ScheduleTaskSubject } & SchedulePageRequest, ScheduleListPage>("tasks.list", 1, "定时任务列表",
+    "按页读取当前项目的对话任务、其他插件登记的提醒和定时操作（先任务、再提醒、再定时操作）；已归档任务不在列表中。next_cursor 不为 null 时，把它作为 cursor 再读下一页。给了 subject 时一次列出关心这个对象的全部任务（不分页），并带每个任务能读什么（reads；读不到时不带）",
+    "query", object({ subject, ...pageFields }, []),
     object({ jobs: { type: "array", items: job }, tasks: { type: "array", items: task }, operations: { type: "array", items: operationView },
-      reads: { type: "array", items: reads } }, ["jobs", "tasks", "operations"]), read),
-  reminders: define<Record<string, never>, { reminders: ScheduleReminderItem[] }>("reminders.list", 1, "提醒列表",
-    "只读取当前项目的提醒：内容、来自哪个插件、下一次时间、是否启用与是否已跳过（已跳过的可重新定时或删除）；不含定时任务与其他插件登记的定时操作", "query", object({}),
-    object({ reminders: { type: "array", items: reminderItem } }), read),
+      reads: { type: "array", items: reads }, next_cursor: nextCursor, alarm_total: { type: "integer", minimum: 0 } }, ["jobs", "tasks", "operations", "next_cursor", "alarm_total"]), read),
+  reminders: define<SchedulePageRequest, Page<ScheduleReminderItem>>("reminders.list", 1, "提醒列表",
+    "按页只读取当前项目的提醒：内容、来自哪个插件、下一次时间、是否启用与是否已跳过（已跳过的可重新定时或删除）；不含定时任务与其他插件登记的定时操作。next_cursor 不为 null 时，把它作为 cursor 再读下一页", "query", object(pageFields, []),
+    object({ items: { type: "array", items: reminderItem }, next_cursor: nextCursor }), read),
   readiness: define<Record<string, never>, ScheduleTaskReadiness>("tasks.readiness", 1, "定时任务就绪情况",
     "读取对话任务到点执行需要的条件：已配置的文字模型、项目绑定的工作区；缺任何一项都仍可创建任务，到点时才会叫醒失败", "query", object({}),
     object({ model: { type: "boolean" }, workspace: { type: "boolean" } }), read),
@@ -87,28 +102,28 @@ export const scheduleActions = {
     "修改任务标题、说明与时间；启用中的任务按新时间重新排期，保留原对话记录", "local_write",
     object({ task_id: id, ...fields }, ["task_id", "title", "instructions"]), object({ task }), write, taskChanged),
   archiveTask: define<{ task_id: string }, { archived: true }>("tasks.archive", 1, "归档定时任务",
-    "停止任务并移出列表，取消尚未到点的唤醒；保留原对话记录", "local_write", object({ task_id: id }), object({ archived: { const: true } }), write, taskChanged),
+    "停止任务并移出列表，取消尚未到点的唤醒；保留原对话记录", "local_write", object({ task_id: id }), object({ archived: { const: true } }), write, { invalidates: taskChanged.invalidates }),
   setTaskEnabled: define<{ task_id: string; enabled: boolean }, { task: ScheduleConversationTaskView }>("tasks.enabled", 1, "暂停或恢复定时任务",
     "暂停时不再唤醒；恢复时从现在起计算下一次运行时间", "local_write", object({ task_id: id, enabled: { type: "boolean" } }), object({ task }), write, taskChanged),
   openTask: define<{ task_id: string }, { task: ScheduleConversationTaskView }>("tasks.open", 1, "标记定时任务已读",
-    "打开任务时清除未读标记，不改变排期", "local_write", object({ task_id: id }), object({ task }), write, taskChanged),
+    "打开任务时清除未读标记，不改变排期", "local_write", object({ task_id: id }), object({ task }), write, { invalidates: ["self", "search"], ...taskSubject }),
   setJobEnabled: define<{ job_id: string; enabled: boolean }, { job: ScheduleJobRecord }>("jobs.enabled", 1, "暂停或恢复提醒",
-    "暂停或恢复其他插件登记的提醒；对话任务使用自己的开关", "local_write", object({ job_id: id, enabled: { type: "boolean" } }), object({ job }), write),
+    "暂停或恢复其他插件登记的提醒；对话任务使用自己的开关", "local_write", object({ job_id: id, enabled: { type: "boolean" } }), object({ job }), write, jobChanged),
   // C-11: rebinding gives the receiving installation control of an old reminder, including the right to cancel it.
   recoverReminder: define<RecoverScheduleReminderInput, { job: ScheduleJobView }>("reminders.recover", 1, "确认并恢复旧提醒",
     "将旧提醒交给所属插件当前运行的安装，恢复原排期。过期时补提醒一次", "local_write",
-    object({ job_id: id }), object({ job }), write, { plugin: false }),
+    object({ job_id: id }), object({ job }), write, { plugin: false, ...jobChanged }),
   rescheduleReminder: inferred<{ job: ScheduleJobView }>()("reminders.reschedule", 1, "重新定时已跳过的提醒",
     "给错过后已跳过的一次性提醒定一个新时间，它会按新时间重新提醒；时间要带时区、还没过去（容许一分钟误差）、在一年以内", "local_write",
-    object({ job_id: { type: "string", minLength: 1 }, at: { type: "string", maxLength: 64 } }), object({ job }), write),
+    object({ job_id: { type: "string", minLength: 1 }, at: { type: "string", maxLength: 64 } }), object({ job }), write, jobChanged),
   deleteReminder: inferred<{ deleted: true }>()("reminders.delete", 1, "删除已跳过的提醒",
     "从列表里删除一条错过后已跳过的一次性提醒；它不会再提醒。仍会按时提醒的不在这里删除", "destructive",
-    object({ job_id: { type: "string", minLength: 1 } }), object({ deleted: { const: true } }), write),
+    object({ job_id: { type: "string", minLength: 1 } }), object({ deleted: { const: true } }), write, jobChanged),
   // C-11: a plugin could rearm another installation's operation to run with Schedule's authority, including a retry with the saved input.
   recoverOperation: define<RecoverScheduledOperationInput, { operation: ScheduledOperationView }>("operations.recover", 1, "核对并恢复定时操作",
     "将原功能和输入交给所属插件当前运行的安装，保留排期和历史。可恢复、重试最早的未知结果（可能重复副作用）或跳过该次。重试与跳过可带上看过的那一次的 occurrence_due_at，与当前待核对的那一次对不上时不动，不带时针对当前待核对的那一次。确认本身不会执行插件代码", "local_write",
     object({ operation_id: id, decision: { enum: ["resume", "retry", "skip"] }, occurrence_due_at: text }, ["operation_id", "decision"]),
-    object({ operation: operationView }), write, { plugin: false }),
+    object({ operation: operationView }), write, { plugin: false, ...jobChanged }),
   searchEntries: scheduleSearchActions.entries,
   subject: scheduleSearchActions.subject,
 };
@@ -118,6 +133,8 @@ export const SCHEDULE_ACTION_PERMISSIONS = [...new Set(SCHEDULE_ACTIONS.flatMap(
 /** The plugin's business service, bound by the Host to the project database that owns the tasks. */
 export interface ScheduleActionPorts {
   listJobs(): readonly ScheduleJobView[];
+  /** Up to `limit` tasks that are not archived, in `taskPageKey` order after `after` (from the first when null). */
+  pageTasks(after: readonly string[] | null, limit: number): readonly ScheduleConversationTaskView[];
   setEnabled(jobId: string, enabled: boolean): ScheduleJobRecord;
   recoverReminder(input: RecoverScheduleReminderInput): ScheduleJobView;
   rescheduleReminder?(input: RescheduleScheduleReminderInput): ScheduleJobView;
@@ -150,6 +167,34 @@ function oneOffAt(value: string | undefined, now: number): Date {
   if (at <= now) throw scheduleErrors.task_invalid("一次性任务的时间已经过去了", undefined, { key: "schedule.error.reschedule-past" });
   if (at > now + 366 * 86_400_000) throw scheduleErrors.task_invalid("一次性任务最多设在一年以内", undefined, { key: "schedule.error.reschedule-far" });
   return new Date(at);
+}
+
+/** Alarms in the scheduler's order (those on first, then by their next time), then by id. */
+const jobKey = (job: Pick<ScheduleJobView, "enabled" | "next_due_at" | "job_id">) => [job.enabled ? "1" : "0", job.next_due_at, job.job_id];
+const JOB_ORDER = [true, false, false];
+const operationKey = (operation: Pick<ScheduledOperationView, "at" | "id">) => [operation.at, operation.id];
+type StageRow = { readonly kind: "task"; readonly task: ScheduleConversationTaskView } | { readonly kind: "job"; readonly job: ScheduleJobView }
+  | { readonly kind: "operation"; readonly operation: ScheduledOperationView };
+const stageKey = (row: StageRow) => [row.kind, ...row.kind === "task" ? taskPageKey(row.task) : row.kind === "job" ? jobKey(row.job) : operationKey(row.operation)];
+
+/** One page of the stage's rows (`ScheduleListPage`): its cursor names the kind and the sort key of the last row shown. */
+function listPage(ports: ScheduleActionPorts, request: SchedulePageRequest): ScheduleListPage {
+  const size = pageSize(request), cursor = cursorKey(request);
+  const section = cursor ? ["task", "job", "operation"].indexOf(cursor[0]!) : 0, after = cursor?.slice(1) ?? null;
+  if (section < 0 || (section === 0 && after && !/^[01]$/.test(after[0] ?? ""))) throw scheduleErrors.task_invalid("分页位置无效", undefined, { key: "schedule.error.page-invalid" });
+  // An operation's alarm is shown as the operation, not a second time as an alarm. Both are counted for the fold whatever the page.
+  const operations = [...ports.listOperations?.() ?? []].sort((a, b) => compareKeys(operationKey(a), operationKey(b)));
+  const operationJobs = new Set(operations.map(item => item.jobId));
+  const jobs = ports.listJobs().filter(item => !operationJobs.has(item.job_id)).sort((a, b) => compareKeys(jobKey(a), jobKey(b), JOB_ORDER));
+  const rows: StageRow[] = [], room = () => size + 1 - rows.length;
+  if (section === 0) rows.push(...ports.pageTasks(after, room()).map(task => ({ kind: "task" as const, task })));
+  if (section <= 1 && room() > 0) rows.push(...jobs.filter(item => section < 1 || compareKeys(jobKey(item), after!, JOB_ORDER) > 0)
+    .slice(0, room()).map(item => ({ kind: "job" as const, job: item })));
+  if (room() > 0) rows.push(...operations.filter(item => section < 2 || compareKeys(operationKey(item), after!) > 0)
+    .slice(0, room()).map(item => ({ kind: "operation" as const, operation: item })));
+  const page = finishPage(rows, size, stageKey);
+  return { tasks: page.items.flatMap(row => row.kind === "task" ? [row.task] : []), jobs: page.items.flatMap(row => row.kind === "job" ? [row.job] : []),
+    operations: page.items.flatMap(row => row.kind === "operation" ? [row.operation] : []), next_cursor: page.next_cursor, alarm_total: jobs.length + operations.length };
 }
 
 export type ScheduleActionWrite = <T>(caller: ActionExecutionContext, operation: () => T) => Promise<T>;
@@ -192,17 +237,22 @@ export function createScheduleActionHandlers(projectId: string, ports: ScheduleA
   return [
     // With a subject, the list is that object's tasks and says what each may read (a plugin showing its object's review).
     bind(scheduleActions.list, async input => {
-      // Without a subject the list is as before: jobs first, then tasks and operations.
-      if (!input.subject) return { jobs: [...ports.listJobs()], tasks: [...ports.listTasks()], operations: ports.listOperations?.() ?? [] };
+      if (!input.subject) return listPage(ports, input);
+      // One object's tasks are few: they come whole, with what each may read.
       const tasks = [...ports.listTasks(input.subject)];
       const ids = new Set(tasks.map(item => item.task_id));
       // The reads are the platform's; when it cannot say, the tasks still show and `reads` is left out rather than shown as none.
       const reads = await ports.taskReads?.().then(all => all.filter(item => ids.has(item.task_id)), () => undefined);
-      return { jobs: [], tasks, operations: [], ...(reads ? { reads } : {}) };
+      return { jobs: [], tasks, operations: [], next_cursor: null, alarm_total: 0, ...(reads ? { reads } : {}) };
     }),
-    bind(scheduleActions.reminders, () => ({ reminders: ports.listJobs().flatMap(job => job.reminder ? [{ job_id: job.job_id, text: job.reminder.text,
-      plugin_id: job.reminder.plugin_id, plugin_title: job.reminder.plugin_title, next_due_at: job.next_due_at, enabled: job.enabled,
-      needs_confirmation: job.reminder.needs_confirmation, skipped: job.reminder.skipped }] : []) })),
+    bind(scheduleActions.reminders, input => {
+      const size = pageSize(input), after = cursorKey(input);
+      const reminders = ports.listJobs().filter(job => job.reminder).sort((a, b) => compareKeys(jobKey(a), jobKey(b), JOB_ORDER))
+        .filter(job => !after || compareKeys(jobKey(job), after, JOB_ORDER) > 0).slice(0, size + 1);
+      const page = finishPage(reminders, size, jobKey);
+      return { items: page.items.map(job => ({ job_id: job.job_id, text: job.reminder!.text, plugin_id: job.reminder!.plugin_id, plugin_title: job.reminder!.plugin_title,
+        next_due_at: job.next_due_at, enabled: job.enabled, needs_confirmation: job.reminder!.needs_confirmation, skipped: job.reminder!.skipped })), next_cursor: page.next_cursor };
+    }),
     bind(scheduleActions.readiness, () => {
       if (!ports.readiness) throw new ActionError("actions.unredeemed", "当前宿主未提供定时任务就绪检查");
       return ports.readiness();

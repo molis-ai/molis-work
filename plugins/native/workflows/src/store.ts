@@ -18,6 +18,8 @@ import {
 import { workflowsErrors } from "./error.js";
 import { WORKFLOWS_DATABASE } from "./database.js";
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { cursorKey, finishPage, pageSize } from "./pagination.js";
 export { WORKFLOWS_DATABASE };
 
 interface WorkflowRow {
@@ -84,12 +86,23 @@ export class WorkflowsStore {
     return this.db.all(sql, parameters) as unknown as T[];
   }
 
-  list(): WorkflowSummary[] {
-    return this.rows<WorkflowRow>("SELECT * FROM workflows WHERE deleted = 0 ORDER BY updated_at DESC, rowid DESC").map((row) => {
-      const count = this.db.get("SELECT COUNT(*) AS total, SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS active, MAX(updated_at) AS last FROM instances WHERE workflow_id = ?", [row.workflow_id]);
-      return { ...fromWorkflowRow(row, this.partition), instance_count: Number(count?.total ?? 0), active_count: Number(count?.active ?? 0),
-        last_activity_at: typeof count?.last === "string" ? count.last : null };
-    });
+  /** Every listed workflow without its run counts, for reads that need the whole set (search entries, usages). */
+  list(): Workflow[] {
+    return this.rows<WorkflowRow>("SELECT * FROM workflows WHERE deleted = 0 ORDER BY updated_at DESC, workflow_id DESC").map(row => fromWorkflowRow(row, this.partition));
+  }
+
+  /** One page of the list, latest change first; the cursor is the last row's (updated_at, workflow_id). */
+  listPage(request: PageRequest): Page<WorkflowSummary> {
+    const cursor = cursorKey(request), size = pageSize(request);
+    const rows = this.rows<WorkflowRow>(`SELECT * FROM workflows WHERE deleted = 0${cursor ? " AND (updated_at, workflow_id) < (?, ?)" : ""}
+      ORDER BY updated_at DESC, workflow_id DESC LIMIT ?`, [...cursor ?? [], size + 1]);
+    return finishPage(rows, size, row => [row.updated_at, row.workflow_id], row => this.summary(row));
+  }
+
+  private summary(row: WorkflowRow): WorkflowSummary {
+    const count = this.db.get("SELECT COUNT(*) AS total, SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS active, MAX(updated_at) AS last FROM instances WHERE workflow_id = ?", [row.workflow_id]);
+    return { ...fromWorkflowRow(row, this.partition), instance_count: Number(count?.total ?? 0), active_count: Number(count?.active ?? 0),
+      last_activity_at: typeof count?.last === "string" ? count.last : null };
   }
 
   get(workflowId: string): Workflow {
@@ -139,14 +152,18 @@ export class WorkflowsStore {
   }
 
   /**
-   * The workflow's runs as its list shows them. SQLite leaves each step's received content and returned value behind, so a workflow
-   * with many runs of large results is not read whole; `instance()` reads one run in full.
+   * One page of the workflow's runs as its list shows them, newest first; the cursor is the last row's (created_at, instance_id). SQLite
+   * leaves each step's received content and returned value behind, so runs with large results are not read whole; `instance()` reads one run.
    */
-  instances(workflowId: string): WorkflowInstanceSummary[] {
+  instancesPage(workflowId: string, request: PageRequest): Page<WorkflowInstanceSummary> & { readonly total: number } {
     this.get(workflowId);
-    return this.rows<InstanceRow>(`SELECT instance_id, workflow_id, title, status, current, chain_json, created_at, updated_at,
+    const cursor = cursorKey(request), size = pageSize(request);
+    const rows = this.rows<InstanceRow>(`SELECT instance_id, workflow_id, title, status, current, chain_json, created_at, updated_at,
       (SELECT json_group_array(json_remove(step.value, '$.payload', '$.result')) FROM json_each(instances.steps_json) AS step) AS steps_json
-      FROM instances WHERE workflow_id = ? ORDER BY created_at DESC, rowid DESC`, [workflowId]).map(row => fromInstanceRow(row, this.partition));
+      FROM instances WHERE workflow_id = ?${cursor ? " AND (created_at, instance_id) < (?, ?)" : ""} ORDER BY created_at DESC, instance_id DESC LIMIT ?`,
+    [workflowId, ...cursor ?? [], size + 1]);
+    const total = Number(this.db.get("SELECT COUNT(*) AS total FROM instances WHERE workflow_id = ?", [workflowId])?.total ?? 0);
+    return { ...finishPage(rows, size, row => [row.created_at, row.instance_id], row => fromInstanceRow(row, this.partition)), total };
   }
 
   instance(instanceId: string): WorkflowInstance {

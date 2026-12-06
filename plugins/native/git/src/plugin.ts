@@ -33,9 +33,10 @@ export function createGitPlugin(ports: GitPluginPorts = {}): PluginDefinition {
       for (const permission of gitManifest.permissions) {
         context.requireGrant(permission.permission);
       }
-      // Git's own pages read the working tree again (PG-061). Only from a delivery: Git keeps no timer or listener that could
-      // call it once this activation has stopped (BL-411).
-      const readAgain = () => context.services?.ui.invalidate();
+      // Git's own page reads the working tree again (PG-061). Only from a delivery: Git keeps no timer or listener that could
+      // call it once this activation has stopped (BL-411). The notice names the view only: Git has no subject reader for a
+      // folder, so the Host would send any folder named here as the whole view anyway.
+      const readAgain = () => context.services?.ui.invalidate({ topics: ["view:changes"] });
       return {
         kind: "app",
         views: [gitUiContribution],

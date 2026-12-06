@@ -106,7 +106,6 @@ export interface State {
   paintFrame: number;
   phases: Record<string, string>;
   planEntries: PlanEntry[];
-  pollingTicks: number;
   ports: PagePorts;
   progressSaving: boolean;
   progressTicket: number;

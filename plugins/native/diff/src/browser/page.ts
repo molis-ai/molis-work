@@ -8,7 +8,8 @@ const required = requiredQuery(selector => `Diff page: ${selector} is missing`);
 
 /**
  * Diff's page: the comparison of the change being looked at, drawn by the Host. It is read when the page is shown, when
- * Refresh is chosen and when another file of the change is chosen; a link to another plugin opens that plugin.
+ * Refresh is chosen, when the Host says it changed (`host.onRefresh`) and when another file of the change is chosen; a link
+ * to another plugin opens that plugin.
  */
 export function diffPage(host: Host): void {
   const root = host.root;
@@ -19,9 +20,9 @@ export function diffPage(host: Host): void {
   const spin = required(reload, ".mw-spinner");
   let read = 0, view: AbortSignal | undefined, index = 0;
   const busy = (value: boolean) => { reload.disabled = value; spin.hidden = !value; body.setAttribute("aria-busy", String(value)); };
-  const load = async () => {
-    if (!lifetime.visible) return;
-    const signal = view, id = ++read;
+  const load = async (refreshSignal?: AbortSignal) => {
+    if (!view || !lifetime.visible || view.aborted || refreshSignal?.aborted) return;
+    const signal = refreshSignal ? AbortSignal.any([view, refreshSignal]) : view, id = ++read;
     let selected = index;
     busy(true); note.textContent = uiText.text("diff.stage.reading");
     try {
@@ -41,7 +42,7 @@ export function diffPage(host: Host): void {
       body.querySelectorAll<HTMLElement>("[data-change-index]").forEach(button => button.setAttribute("aria-pressed", String(Number(button.dataset.changeIndex) === selected)));
       note.textContent = "";
     } catch (error) {
-      if (!signal?.aborted && lifetime.visible && id === read) {
+      if (!signal.aborted && lifetime.visible && id === read) {
         body.replaceChildren();
         molisWorkRequest.show(note, error); note.append(document.createTextNode(uiText.text("diff.stage.retry")));
       }
@@ -55,5 +56,16 @@ export function diffPage(host: Host): void {
     else if (file) { index = Number(file.dataset.changeIndex); void load(); }
     else if (target.closest("[data-companion-refresh]")) void load();
   });
-  lifetime.whenVisible(signal => { view = signal; void load(); return () => { read++; busy(false); }; });
+  // The first showing reads here; later ones come as the Host's `visible` refresh (Manifest `revalidate_on_visible`).
+  let first = true, stale = false;
+  lifetime.whenVisible(signal => {
+    view = signal;
+    if (first || stale) { first = stale = false; void load(); }
+    return () => { read++; busy(false); };
+  });
+  const stop = host.onRefresh?.(({ signal }) => {
+    if (!lifetime.visible) { stale = true; return; }
+    return load(signal);
+  });
+  if (stop) lifetime.own(stop);
 }

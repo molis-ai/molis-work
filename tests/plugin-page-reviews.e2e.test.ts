@@ -24,7 +24,7 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
     if (request.method !== "GET" || !request.url?.includes("/state") || !request.url.includes("920e5488-c8d1-41dc-a336-5bcfd3581a69")) return;
     const end = response.end.bind(response) as (...args: unknown[]) => unknown;
     Object.assign(response, { end: (...args: unknown[]) => {
-      try { if (JSON.parse(String(args[0])).view?.staged?.some((row: { label: string }) => row.label === "note.md")) stagedRead.resolve(); } catch { /* non-state response */ }
+      try { if (JSON.parse(String(args[0])).items?.some((row: { kind: string; label: string }) => row.kind === "staged" && row.label === "note.md")) stagedRead.resolve(); } catch { /* non-state response */ }
       return end(...args);
     } });
   });

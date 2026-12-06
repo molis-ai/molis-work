@@ -26,7 +26,7 @@ function parseEnvExampleKeys(text: string): string[] {
     const match = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/.exec(line);
     if (match?.[1] && !keys.includes(match[1])) keys.push(match[1]);
   }
-  return keys.slice(0, 12);
+  return keys;
 }
 
 function detectPortHints(scripts: Record<string, unknown>): number[] {
@@ -38,7 +38,7 @@ function detectPortHints(scripts: Record<string, unknown>): number[] {
       if (Number.isSafeInteger(port) && port >= 80 && port <= 65535) ports.add(port);
     }
   }
-  return [...ports].slice(0, 4);
+  return [...ports];
 }
 
 type ActionsPort = NonNullable<NonNullable<PluginStartContext["services"]>["actions"]>;

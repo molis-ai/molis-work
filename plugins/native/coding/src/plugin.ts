@@ -52,7 +52,14 @@ export function createCodingPlugin(ports: CodingPluginPorts = {}): PluginDefinit
       if (!database) throw new Error("宿主没有提供插件库（services.database），Coding 无法保存会话，不能启动");
       // The directory draws at once and cannot wait for an action, so the titles it shows are the ones the routes last read from Goals
       // (goal-titles.ts); the routes and the directory share this one cache.
-      const sessions = new CodingSessionStore(database), goalTitles = codingGoalTitles(context);
+      // A session row changed, by a page's command or a background job (a round followed, a wake, an observation): open Coding pages,
+      // the background-work overview and, when its time or state moved, search read that session again. After a stop or revocation
+      // the service refuses, and nothing rereads (C-09).
+      const sessionChanged = (id: string, indexed: boolean) => {
+        try { context.services?.ui.invalidate({ topics: indexed ? ["self", "overview", "search"] : ["self", "overview"], subjects: [{ kind: "coding_session", id }] }); }
+        catch { /* No page of a stopped installation reads again. */ }
+      };
+      const sessions = new CodingSessionStore(database, sessionChanged), goalTitles = codingGoalTitles(context);
       const surface = codingSurface(context, sessions, goalTitles);
       // No round survives the Home process: what the Home lists as under way from before this Home Host started was cut off
       // (home-background.ts). Stopping and starting Coding again is not a restart: it stops only this activation's background jobs

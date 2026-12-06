@@ -238,14 +238,15 @@ async function submit(state: Mcp, event: Event) {
   }
 }
 
-/** Turns Coding on for the project the section belongs to, then reloads the page. */
+/** Turns Coding on for the project the section belongs to, then reads its servers in place. */
 async function enable(state: Mcp, button: HTMLButtonElement, project: string, expectedRevision: string) {
   button.disabled = true;
   try {
     await molisWorkRequest("/api/settings/projects/" + encodeURIComponent(project) + "/plugins", {
       method: "POST", body: { plugin_id: "coding", expected_revision: expectedRevision }, fallback: uiText.text("coding.mcp-config.enable-failed"),
     });
-    location.reload();
+    button.remove();
+    resume(state);
   } catch (error) {
     const body = (error as UiRequestFailure).body as { details?: { committed?: boolean } } | undefined;
     if (body?.details?.committed === true) status(state, errorMessage(error));

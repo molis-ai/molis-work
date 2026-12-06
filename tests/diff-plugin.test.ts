@@ -1,9 +1,12 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  createDiffPlugin,
   compareChangeSet,
   compareRunChangeSet,
   compareSnapshots,
@@ -24,6 +27,22 @@ import {
 import { diffPageText } from "./fixtures/diff-page-text.js";
 
 const WS = { workspace_id: "ws-1", name: "项目" };
+
+test("Diff refreshes its two comparison views when the bound input changes", async () => {
+  const notices: (InvalidateTarget | undefined)[] = [];
+  const context: PluginStartContext = { install_id: "diff-input", installation_generation: "1", provider_id: "diff-input", plugin_id: diffManifest.plugin_uuid, version: diffManifest.version,
+    deployment: "local", grants: diffManifest.permissions.map(item => item.permission), project_id: "project", actor_id: "web-user", requireGrant() {},
+    services: { ui: { register() {}, unregister() {}, invalidate(target) { notices.push(target); } } } };
+  const app = await createDiffPlugin().start(context), signal = new AbortController().signal;
+  if (app.kind !== "app") throw new Error("Diff starts as an app");
+  const views = { topics: ["view:browse", "view:comparison"] };
+  const revoked = new Error("input was revoked");
+  await assert.rejects(async () => app.onUpstreamReady!({}, { signal, beforeEffect() { throw revoked; } }), error => error === revoked);
+  assert.deepEqual(notices, []);
+  await app.onUpstreamReady!({}, { signal, beforeEffect() {} });
+  await app.onUpstreamUnavailable!({ binding_id: "binding", code: "binding_removed", message: "Input removed" });
+  assert.deepEqual(notices, [views, views]);
+});
 
 test("Git permission-only changes and renames remain visible in fixed comparisons", () => {
   const content = { workspace: WS, path: ["new.sh"], before_exists: true, after_exists: true, before: "echo hello\n", after: "echo hello\n",

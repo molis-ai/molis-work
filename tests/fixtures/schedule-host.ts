@@ -16,6 +16,6 @@ export function scheduleHost(overrides: Record<string, unknown> = {}) {
   return {
     pluginRoute: (path: string) => `/api/plugins/${SCHEDULE_PLUGIN_ID}${path}`, pluginId: SCHEDULE_PLUGIN_ID,
     confirm: async () => true, showToast() {}, view: { readDocument: async () => "" },
-    scope: { signal: new AbortController().signal, visible: true, whenVisible: (show: () => void) => { show(); return () => {}; } }, onRefresh: () => () => {}, ...overrides,
+    scope: { signal: new AbortController().signal }, onRefresh: () => () => {}, ...overrides,
   };
 }

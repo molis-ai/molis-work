@@ -21,6 +21,7 @@ import {
   pauseOrResumeConversationTask,
   registerConversationJob,
   rescheduleEnabledConversationTasks,
+  scheduleActions,
   schedulePrompts,
 } from "@molis-ai/molis-work-plugin-schedule";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
@@ -297,7 +298,6 @@ test("HTTP 能创建对话任务并返回 tasks", async () => {
   });
   const routes = new SchedulePluginRouteTable(createScheduleRouteHandlers({
     actions: directScheduleActions(ports),
-    changed: () => undefined,
   }));
   const created = await routes.handle({
     method: "POST",
@@ -339,7 +339,7 @@ test("对话任务编辑会重新排期；归档后不在列表且不会再唤�
   const now = () => new Date("2026-09-20T00:50:00.000Z");
   const schedule = installation.scheduler(db, { now });
   const ports = createScheduleActionPorts({ db, schedule, now });
-  const routes = new SchedulePluginRouteTable(createScheduleRouteHandlers({ actions: directScheduleActions(ports), changed() {} }));
+  const routes = new SchedulePluginRouteTable(createScheduleRouteHandlers({ actions: directScheduleActions(ports) }));
   const call = (pathname: string, body: Record<string, unknown>) => routes.handle({ method: "POST", pathname, query: new URLSearchParams(), body });
   const created = await call("/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/tasks", { title: "旧任务", instructions: "读旧说明", time: "09:00" });
   const id = (created?.body as { task: { task_id: string } }).task.task_id;
@@ -401,4 +401,53 @@ test("RAC-1661 a conversation task's instructions are counted in Unicode charact
       { code: "schedule.task_invalid", message: "请填写 Agent 到点要做的说明" }, "update is held to the same limit");
     assert.equal(getScheduleConversationTask(db, task.task_id)?.instructions, wide(8_000), "the refused update changed nothing");
   } finally { db.close(); }
+});
+
+test("the stage list reads by cursor: tasks, then other plugins' alarms, then operations; a row added between pages is not skipped or repeated; one object's tasks come whole", async () => {
+  const db = scheduleDatabase();
+  const installation = wakeupInstallation(SCHEDULE_PLUGIN_ID);
+  installation.action(SCHEDULE_TASK_WAKEUP_CAPABILITY, async () => undefined);
+  let minute = 0;
+  const now = () => new Date(Date.UTC(2026, 8, 20, 0, minute++));
+  const schedule = installation.scheduler(db, { now });
+  const real = createScheduleActionPorts({ db, schedule, now });
+  for (const title of ["一", "二", "三"]) real.createTask({ title, instructions: "看", hour: 9, minute: 0, notify_important: true });
+  const paused = real.createTask({ title: "停", instructions: "看", hour: 9, minute: 0, notify_important: true });
+  real.setTaskEnabled(paused.task_id, false);
+  const alarm = (job_id: string, enabled: boolean, next_due_at: string) => ({ job_id, enabled, next_due_at, plugin_id: "other", capability_id: "other.wake",
+    object_ref: job_id, title: job_id, created_at: "c", updated_at: "u", recurrence: { kind: "once" as const },
+    reminder: { text: job_id, plugin_id: "other", plugin_title: "Other", needs_confirmation: false, skipped: false, installation: null } });
+  const jobs = [alarm("j-late", true, "2026-10-02T00:00:00.000Z"), alarm("j-off", false, "2026-09-01T00:00:00.000Z"), alarm("j-soon", true, "2026-10-01T00:00:00.000Z"),
+    alarm("j-operation", true, "2026-10-03T00:00:00.000Z")];
+  const operations = [{ id: "op-b", at: "2026-10-05T00:00:00.000Z", jobId: "j-operation" }, { id: "op-a", at: "2026-10-04T00:00:00.000Z", jobId: "j-missing" }];
+  // The alarms and operations carry only what paging reads.
+  const ports: typeof real = { ...real, listJobs: () => jobs as never, listOperations: () => operations as never };
+  const actions = directScheduleActions(ports);
+  const rowsOf = (page: Awaited<ReturnType<typeof read>>) => [...page.tasks.map(task => task.title), ...page.jobs.map(job => job.job_id), ...page.operations.map(item => item.id)];
+  const read = (cursor: string | null, page_size: number | string = 2) => actions.invoke(scheduleActions.list, { cursor, page_size });
+  const first = await read(null);
+  // Tasks that are on come first, latest change first; then alarms that are on by their next time; an operation's own alarm only as the operation.
+  assert.deepEqual(rowsOf(first), ["三", "二"]);
+  assert.equal(first.alarm_total, 5, "the fold counts every alarm and operation, on any page");
+  real.createTask({ title: "新", instructions: "看", hour: 9, minute: 0, notify_important: true });
+  const seen = [...rowsOf(first)];
+  for (let cursor = first.next_cursor; cursor !== null;) {
+    const page = await read(cursor);
+    seen.push(...rowsOf(page));
+    cursor = page.next_cursor;
+  }
+  assert.deepEqual(seen, ["三", "二", "一", "停", "j-soon", "j-late", "j-off", "op-a", "op-b"], "the task made between pages comes on the next read of the first page, not twice or in place of another");
+  // A refresh asks for as many rows as are shown (the stage passes it as text).
+  const all = await read(null, "10");
+  assert.deepEqual(rowsOf(all), ["新", "三", "二", "一", "停", "j-soon", "j-late", "j-off", "op-a", "op-b"]);
+  assert.equal(all.next_cursor, null);
+  for (const cursor of ["not json", "[]", JSON.stringify(["elsewhere", "x"]), JSON.stringify(["task", "2", "x", "y"])]) {
+    await assert.rejects(read(cursor), { code: "schedule.task_invalid" }, cursor);
+  }
+  await assert.rejects(read(null, 0), { code: "schedule.task_invalid" });
+  // The reminders query pages the same way, over reminders alone.
+  const reminders = await actions.invoke(scheduleActions.reminders, { page_size: 3 });
+  assert.deepEqual(reminders.items.map(item => item.job_id), ["j-soon", "j-late", "j-operation"]);
+  assert.deepEqual((await actions.invoke(scheduleActions.reminders, { cursor: reminders.next_cursor })).items.map(item => item.job_id), ["j-off"]);
+  db.close();
 });

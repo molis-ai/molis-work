@@ -107,7 +107,7 @@ function renderSystemPayload(
     case "concern_resolved":
     case "concern_accepted":
     case "concern_overturned":
-      return `${heading}<p>${escapeHtml(payload.reason)}</p>${payload.cited_decision_id ? `<p>${uiText("goals.event-history-body.referenced-decision")} ${escapeHtml(payload.cited_decision_id)}</p>` : ""}${payload.supporting_event_ids.length ? `<p>${uiText("goals.event-history-body.based-event")}${uiText.text("common.punctuation.label-separator")}${escapeHtml(payload.supporting_event_ids.join(uiText.text("common.list.separator")))}</p>` : ""}</article>`;
+      return `${heading}${payload.reason ? `<p>${escapeHtml(payload.reason)}</p>` : ""}${payload.cited_decision_id ? `<p>${uiText("goals.event-history-body.referenced-decision")} ${escapeHtml(payload.cited_decision_id)}</p>` : ""}${payload.supporting_event_ids.length ? `<p>${uiText("goals.event-history-body.based-event")}${uiText.text("common.punctuation.label-separator")}${escapeHtml(payload.supporting_event_ids.join(uiText.text("common.list.separator")))}</p>` : ""}</article>`;
     case "decision_requested":
       return `${heading}<p>${escapeHtml(payload.question)}</p><ul>${payload.options.map((option) => `<li><strong>${escapeHtml(option.label)}</strong> · ${escapeHtml(option.impact)}</li>`).join("")}</ul>${renderScope(payload.scope, readText, escapeHtml, requirementNames)}</article>`;
     case "user_decision": {
@@ -121,11 +121,11 @@ function renderSystemPayload(
       return `${heading}<p>${escapeHtml(payload.outcome)}</p><p>${uiText("goals.event-history-body.agreement-version")} ${payload.version} · ${uiText("goals.event-history-body.configuration-version")} ${payload.config_version}</p></article>`;
     case "closure_submitted": {
       const unmet = payload.unmet_reasons.map((item) => `<li>${escapeHtml(item.message)}</li>`).join("");
-      return `${heading}<p>${escapeHtml(payload.kind === "cancel" ? uiText.text("goals.event-history-body.cancel") : uiText.text("goals.event-history-body.done"))}${payload.result ? ` · ${escapeHtml(payload.result)}` : ""}</p><p>${escapeHtml(payload.reason)}</p>${payload.completion_applied ? `<p>${uiText("goals.event-history-body.completion-effect")}</p>` : unmet ? `<p>${uiText("goals.event-history-body.close-out-did-not-take-effect")}</p><ul>${unmet}</ul>` : ""}</article>`;
+      return `${heading}<p>${escapeHtml(payload.kind === "cancel" ? uiText.text("goals.event-history-body.cancel") : uiText.text("goals.event-history-body.done"))}${payload.result ? ` · ${escapeHtml(payload.result)}` : ""}</p>${payload.reason ? `<p>${escapeHtml(payload.reason)}</p>` : ""}${payload.completion_applied ? `<p>${uiText("goals.event-history-body.completion-effect")}</p>${unmet ? `<p>${uiText("goals.event-history-body.completed-with-open-items")}</p><ul>${unmet}</ul>` : ""}` : unmet ? `<p>${uiText("goals.event-history-body.close-out-did-not-take-effect")}</p><ul>${unmet}</ul>` : ""}</article>`;
     }
     case "completion_reopened":
     case "work_resumed":
-      return `${heading}<p>${escapeHtml(payload.reason)}</p></article>`;
+      return `${heading}${payload.reason ? `<p>${escapeHtml(payload.reason)}</p>` : ""}</article>`;
     case "event_owner_continued":
       return `${heading}<p>${payload.reopened ? uiText("goals.event-history-body.original-completion-facts-stay-new-round-work-starts") : uiText("goals.event-history-body.ordinary-new-writes-enter-event-service")}</p></article>`;
     case "observation_note":

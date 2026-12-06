@@ -100,22 +100,12 @@ export function momentumClient(host: MomentumHost) {
     if (host.openFrame) host.openFrame(id);
     else void selectGoal(id);
   };
-  let boardGestureTimer: ReturnType<typeof setTimeout> | null = null;
   const openBoardWorkspace = (id: string | undefined) => { if (id) void selectGoal(id); };
+  // A single click opens the Goal at once; the second click of a double click also opens it in a split (BP goals no click wait).
   const openBoardGoal = (id: string | undefined, detail: unknown) => {
     if (!id) return;
-    if (boardGestureTimer) {
-      clearTimeout(boardGestureTimer);
-      boardGestureTimer = null;
-    }
-    if (Number(detail) > 1) {
-      openGoalFrame(id);
-      return;
-    }
-    boardGestureTimer = setTimeout(() => {
-      boardGestureTimer = null;
-      openBoardWorkspace(id);
-    }, 220);
+    if (Number(detail) > 1) openGoalFrame(id);
+    else openBoardWorkspace(id);
   };
   const view = momentumViewport({ graphElement, getSelected: () => expanded ? getSelected() : graphSelected, isExpanded: () => expanded, queueSave, openGoal: (id) => selectGoal(id), openFrame: (id) => openGoalFrame(id), selectNode: selectGraphNode });
   const syncGoalWorkspace = (mode: string, active: boolean) => {

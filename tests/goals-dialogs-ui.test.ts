@@ -28,14 +28,15 @@ test("create dialog preserves editable Draft fields, limits and parent/dependenc
   assert.doesNotMatch(html, /name="user_confirmed"/);
 });
 
-test("empty create and recoverable trash dialogs retain independent creation and explicit reason requirements", () => {
+test("empty create and recoverable trash dialogs retain independent creation; BP goals trash reason optional", () => {
   const empty = renderer.renderCreateDialog([]);
   assert.match(empty, /作为独立目标（不设上级）/);
   assert.doesNotMatch(empty, /name="dependency_goal_ids"/);
   assert.match(empty, /data-parent-preview/);
   assert.match(empty, /data-dependency-preview/);
   const trash = renderer.renderGoalTrashDialog();
-  assert.match(trash, /name="reason" rows="3" required maxlength="4000"/);
+  assert.match(trash, /name="reason" rows="3" maxlength="4000"/);
+  assert.doesNotMatch(trash, /name="reason"[^>]*required/);
   assert.match(trash, /仍有未结束的活动/);
   assert.match(trash, /历史记录完整保留/);
   assert.match(trash, /data-goal-trash-error role="alert" hidden/);

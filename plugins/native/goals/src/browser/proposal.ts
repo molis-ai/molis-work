@@ -8,8 +8,6 @@ export interface ProposalHost {
   readonly refreshBoardWithDecisionReceipt: (message: string, context: unknown) => Promise<unknown>;
 }
 
-type TextField = HTMLInputElement | HTMLTextAreaElement;
-
 /** Goal tree proposals and their decisions. */
 export function proposalClient(host: ProposalHost) {
   const { route, decisionReceiptContext, refreshBoardWithDecisionReceipt } = host;
@@ -25,28 +23,6 @@ export function proposalClient(host: ProposalHost) {
     heading?.scrollIntoView({ block: "center" });
     history.replaceState(history.state, "", location.pathname + location.search);
   }, { once: true });
-  const requireDecisionText = (decisionForm: Element, errorBox: HTMLElement, fieldName: string, message: string) => {
-    const field = decisionForm.querySelector<TextField>('[name="' + fieldName + '"]');
-    if (field?.value.trim()) {
-      field?.removeAttribute("aria-invalid");
-      return false;
-    }
-    errorBox.textContent = globalThis.t.text(message);
-    errorBox.hidden = false;
-    field?.setAttribute("aria-invalid", "true");
-    field?.focus();
-    const clearError = () => {
-      if (!field?.value.trim()) return;
-      field.removeAttribute("aria-invalid");
-      errorBox.hidden = true;
-      field.removeEventListener("input", clearError);
-      field.removeEventListener("change", clearError);
-    };
-    field?.addEventListener("input", clearError);
-    field?.addEventListener("change", clearError);
-    return true;
-  };
-
   const humanDecisionError = (message: string | undefined, fallback: string) => String(message || fallback);
 
   const submitMatchedProposal = async (goalTreeDecisionForm: HTMLFormElement, event: SubmitEvent) => {
@@ -59,8 +35,7 @@ export function proposalClient(host: ProposalHost) {
     const reason = String(values.get("reason") || "").trim();
     const itemIds = values.getAll("item_id").map(String);
     const receiptContext = decisionReceiptContext(goalTreeDecisionForm);
-    if ((decision === "confirm" || decision === "reject") &&
-        requireDecisionText(goalTreeDecisionForm, errorBox, "reason", "goals.proposal-client.give-decision-reason-revision-note")) return;
+    // The decision reason is optional (BP goals proposal decision reason optional).
     if (!itemIds.length) {
       errorBox.textContent = globalThis.t.text("goals.proposal-client.plan-has-changed-cannot-be-submitted-ask-runtime");
       errorBox.hidden = false;
@@ -109,5 +84,5 @@ export function proposalClient(host: ProposalHost) {
     const form = submittedForm instanceof Element ? submittedForm.closest<HTMLFormElement>("[data-goal-tree-decision-form]") : null;
     return form ? submitMatchedProposal(form, event) : null;
   };
-  return { handleGoalProposalSubmit, requireDecisionText, humanDecisionError };
+  return { handleGoalProposalSubmit, humanDecisionError };
 }

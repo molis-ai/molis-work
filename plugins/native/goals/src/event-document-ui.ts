@@ -32,8 +32,7 @@ export function renderGoalEventDocument(
     <button class="mw-btn mw-btn--secondary" type="button" data-event-reader="planning">${icon("tune")}<span>${uiText("goals.event-document-ui.record-templates")}</span></button>
     ${goal.archived_at
       ? `<button class="mw-btn mw-btn--secondary" type="button" data-goal-archive="false" data-goal-id="${goalId}">${icon("refresh")}<span>${uiText("goals.event-document-ui.restore")}</span></button>`
-      : item.display_status === "completed"
-        ? `<button class="mw-btn mw-btn--secondary" type="button" data-goal-archive="true" data-goal-id="${goalId}">${icon("archive")}<span>${uiText("goals.event-document-ui.archive-goal")}</span></button>` : ""}
+      : `<button class="mw-btn mw-btn--secondary" type="button" data-goal-archive="true" data-goal-id="${goalId}">${icon("archive")}<span>${uiText("goals.event-document-ui.archive-goal")}</span></button>`}
     ${goal.archived_at ? "" : `<button class="mw-btn mw-btn--danger-outline" type="button" data-open-goal-trash data-goal-id="${goalId}" data-goal-title="${escapeHtml(goal.title)}">${icon("archive")}<span>${uiText("goals.event-document-ui.move-trash")}</span></button>`}
   </div></details>`;
   const recordMenu = owned ? `<details class="timeline-compose" data-record-menu><summary>${icon("plus")}<span>${uiText("goals.event-document-ui.add-entry")}</span></summary><div class="timeline-compose-options">

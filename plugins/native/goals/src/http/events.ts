@@ -125,13 +125,13 @@ const EVENT_WRITERS = {
     ...common,
     kind: body.kind as "complete" | "cancel",
     result: optionalText(body.result),
-    reason: String(body.reason ?? ""),
-    expected_config_version: requiredInt(body.expected_config_version, "expected_config_version"),
-    expected_agreement_version: requiredInt(body.expected_agreement_version, "expected_agreement_version"),
+    reason: optionalText(body.reason),
+    expected_config_version: optionalInt(body.expected_config_version, "expected_config_version"),
+    expected_agreement_version: optionalInt(body.expected_agreement_version, "expected_agreement_version"),
   }),
   "event-resume": (actions, common, body) => actions.invoke(goalsActions.resume, {
     ...common,
-    reason: String(body.reason ?? ""),
+    reason: optionalText(body.reason),
   }),
   "event-note": (actions, common, body) => actions.invoke(goalsActions.note, {
     ...common,
@@ -154,6 +154,10 @@ function optionalText(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   const text = value.trim();
   return text || undefined;
+}
+
+function optionalInt(value: unknown, name: string): number | undefined {
+  return value == null || value === "" ? undefined : requiredInt(value, name);
 }
 
 function requiredInt(value: unknown, name: string): number {

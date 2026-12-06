@@ -118,7 +118,6 @@ export function goalsPageClient(host: PageHost) {
     form, route,
     refreshBoard: (force) => refresh.refreshBoard(force),
     requireFormFacts: (submitted, errorBox) => requireFormFacts(submitted, errorBox),
-    requireDecisionText: (...args) => proposal.requireDecisionText(...args),
     showFactorReceipt: (...args) => refresh.showFactorReceipt(...args),
     humanDecisionError: (...args) => proposal.humanDecisionError(...args),
   });
@@ -310,15 +309,10 @@ export function goalsPageClient(host: PageHost) {
     const changed = elementOf(event);
     if (changed) clearFactorError(changed);
   });
-  const stageList = { timer: null as ReturnType<typeof setTimeout> | null };
   document.addEventListener("dblclick", (event) => {
     const goalLink = elementOf(event)?.closest<HTMLElement>("[data-select-goal]");
     if (!goalLink?.closest("[data-goal-stage-list]")) return;
     event.preventDefault();
-    if (stageList.timer) {
-      clearTimeout(stageList.timer);
-      stageList.timer = null;
-    }
     frameContainer?.openFrame(goalLink.dataset.selectGoal || "");
   });
   document.addEventListener("submit", async (event) => {
@@ -375,7 +369,7 @@ export function goalsPageClient(host: PageHost) {
   });
   return pageHooks({
     host, page, documentPane, treeScroll, collectionView, documentCollection, directGoalRequested, storageKey, goalMoveReceiptKey,
-    frameContainer, workFrame, stageList, visibleGoals, applySelection, restoreLastGoal, activateFocusSection, revealFocusTarget, loadGoalDocument, loadGoalDocumentInto, ensureCopiedEventDocument,
+    frameContainer, workFrame, visibleGoals, applySelection, restoreLastGoal, activateFocusSection, revealFocusTarget, loadGoalDocument, loadGoalDocumentInto, ensureCopiedEventDocument,
     eventDocument, panels, dialogs, lifecycle, momentum, tree, relation, navigation, refresh,
   });
 }

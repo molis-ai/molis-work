@@ -14,9 +14,9 @@ export const treeItemInputSchema = { oneOf: [
   item("goal", "create", object({ title: text, outcome: text, why: text, business_logic: text,
     priority: { type: "number", minimum: 0, maximum: 100 }, goal_id: text,
     requirements: array(object({ requirement_id: text, statement: text, human_decision_required: boolean }, ["statement"])) }, ["title"])),
-  item("relation", "create", object(endpoints)),
+  item("relation", "create", object(endpoints, ["from_goal_id", "to_goal_id", "type"])),
   item("relation", "deactivate", { ...object({ ...endpoints, relation_id: text }, []), anyOf: [
-    { required: ["relation_id", "reason"] }, { required: Object.keys(endpoints) },
+    { required: ["relation_id"] }, { required: ["from_goal_id", "to_goal_id", "type"] },
   ] }),
 ] };
 export const treeItemDecisionSchema = object({ item_id: text, decision: enumeration(["confirm", "reject", "revise"]), reason: text,

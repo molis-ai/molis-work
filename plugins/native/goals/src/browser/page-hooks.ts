@@ -27,7 +27,6 @@ export interface HookParts {
   readonly goalMoveReceiptKey: string;
   readonly frameContainer: ReturnType<typeof frameContainerClient> | null;
   readonly workFrame: ReturnType<typeof workFrameClient> | null;
-  readonly stageList: { timer: ReturnType<typeof setTimeout> | null };
   readonly visibleGoals: (source?: GoalsPageData) => readonly GoalListItem[];
   readonly applySelection: (goalId: string, resetScroll: boolean) => boolean;
   readonly restoreLastGoal: (openGoalsDirectory?: boolean) => void;
@@ -54,7 +53,7 @@ const FOCUS_KEYS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "
 /** The hooks object of the Goals page client. */
 export function pageHooks(parts: HookParts) {
   const { host, page, documentPane, treeScroll, collectionView, documentCollection, directGoalRequested, storageKey, goalMoveReceiptKey,
-    frameContainer, workFrame, stageList, visibleGoals, applySelection, restoreLastGoal, activateFocusSection, revealFocusTarget, loadGoalDocument,
+    frameContainer, workFrame, visibleGoals, applySelection, restoreLastGoal, activateFocusSection, revealFocusTarget, loadGoalDocument,
     loadGoalDocumentInto, ensureCopiedEventDocument, eventDocument, panels, dialogs, lifecycle, momentum, tree, relation, navigation, refresh } = parts;
   const { workspace, directoryPane: treePane, showToast, lifetime, getSurface, setWorkSurface, setDirectory, setWorkspaceMode,
     setMobileView, applyMobilePanePresence, tabs, queueSave, saveUiState, localPathname, openEntryItem, surfaceScroll } = host;
@@ -127,15 +126,9 @@ export function pageHooks(parts: HookParts) {
       const clickedPaneId = goalLink.closest<HTMLElement>("[data-tab-pane]")?.dataset.tabPane;
       if (clickedPaneId) tabs()?.focusPane?.(clickedPaneId);
       if (goalLink.closest("[data-goal-stage-list]")) {
-        if (stageList.timer) {
-          clearTimeout(stageList.timer);
-          stageList.timer = null;
-        }
+        // A single click opens the Goal at once; the second click of a double click also opens it in a split (BP goals no click wait).
         if (Number(event.detail) > 1) frameContainer?.openFrame(goalId);
-        else stageList.timer = setTimeout(() => {
-          stageList.timer = null;
-          void navigation.selectGoal(goalId);
-        }, 220);
+        else void navigation.selectGoal(goalId);
         return true;
       }
       openEntryItem("goals", goalId, goalLink.textContent?.trim(), event);

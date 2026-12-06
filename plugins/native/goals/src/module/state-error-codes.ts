@@ -17,7 +17,6 @@ const goals_event_closure = defineErrorCodes("goals.event_closure", {
   expected_agreement_version_required: "invalid",
   expected_config_version_required: "invalid",
   invalid_kind: "invalid",
-  reason_required: "invalid",
   stale_version: "conflict",
 });
 
@@ -30,7 +29,6 @@ const goals_event_concern = defineErrorCodes("goals.event_concern", {
   id_required: "invalid",
   invalid_action: "invalid",
   not_found: "invalid",
-  reason_required: "invalid",
   scope_required: "invalid",
   statement_required: "invalid",
   title_required: "invalid",
@@ -75,7 +73,6 @@ const goals_event_progress = defineErrorCodes("goals.event_progress", {
 const goals_event_resume = defineErrorCodes("goals.event_resume", {
   already_open: "invalid",
   not_resumable: "invalid",
-  reason_required: "invalid",
 });
 
 const goals_event_state = defineErrorCodes("goals.event_state", {
@@ -96,7 +93,6 @@ export const stateErrors = {
   "goals.event_closure.expected_agreement_version_required": goals_event_closure.expected_agreement_version_required,
   "goals.event_closure.expected_config_version_required": goals_event_closure.expected_config_version_required,
   "goals.event_closure.invalid_kind": goals_event_closure.invalid_kind,
-  "goals.event_closure.reason_required": goals_event_closure.reason_required,
   "goals.event_closure.stale_version": goals_event_closure.stale_version,
   "goals.event_concern.accept_requires_user_decision": goals_event_concern.accept_requires_user_decision,
   "goals.event_concern.cross_goal_reference": goals_event_concern.cross_goal_reference,
@@ -106,7 +102,6 @@ export const stateErrors = {
   "goals.event_concern.id_required": goals_event_concern.id_required,
   "goals.event_concern.invalid_action": goals_event_concern.invalid_action,
   "goals.event_concern.not_found": goals_event_concern.not_found,
-  "goals.event_concern.reason_required": goals_event_concern.reason_required,
   "goals.event_concern.scope_required": goals_event_concern.scope_required,
   "goals.event_concern.statement_required": goals_event_concern.statement_required,
   "goals.event_concern.title_required": goals_event_concern.title_required,
@@ -139,6 +134,5 @@ export const stateErrors = {
   "goals.event_progress.summary_required": goals_event_progress.summary_required,
   "goals.event_resume.already_open": goals_event_resume.already_open,
   "goals.event_resume.not_resumable": goals_event_resume.not_resumable,
-  "goals.event_resume.reason_required": goals_event_resume.reason_required,
   "goals.event_state.not_owner": goals_event_state.not_owner,
 } as const;

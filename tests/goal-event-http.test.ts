@@ -1151,28 +1151,15 @@ test("HTTP goal-tree reject prefills displayed relation conflict and keeps the s
     assert.doesNotMatch(page, /Molis Work 会自动附上上方问题/);
     const decisionForm = page.match(/<form\b[^>]*data-goal-tree-decision-form[^>]*>[\s\S]*?<\/form>/)?.[0];
     assert.ok(decisionForm, "必须实际渲染方案决定表单");
-    assert.match(decisionForm, /决定理由或修改意见[\s\S]*必填/);
+    // BP goals proposal decision reason optional.
+    assert.match(decisionForm, /决定理由或修改意见[\s\S]*可选/);
+    assert.doesNotMatch(decisionForm, /<textarea name="reason"[^>]*required/);
     assert.doesNotMatch(decisionForm, /补充说明[\s\S]*可选/);
     const prefilled = decisionForm.match(/<textarea name="reason"[^>]*>([\s\S]*?)<\/textarea>/)?.[1] ?? "";
     assert.match(prefilled, /不能安全写入|不一致/);
     const path = "/api/project-approvals/decide";
     const post = (route: string, body: object) => fetchProject(`${origin}${route}`, { method: "POST",
       headers: { ...headers, "x-molis-work-idempotency-key": randomUUID() }, body: JSON.stringify(body) });
-    const emptyDraft = {
-        decisions: [{ item_id: "item-rel-deactivate", decision: "reject", reason: "" }],
-        reason: "",
-        idempotency_key: "rel-conflict-empty",
-        proposal_id: submitted.proposal.proposal_id,
-    };
-    const emptyRead = await prepareWebReview(goalsActions.treeDecide, emptyDraft, post);
-    const emptyReject = emptyRead.ok ? await post(path, { reference: (await emptyRead.json() as ReviewRequest).reference,
-      choice_id: "apply", request_key: emptyDraft.idempotency_key }) : emptyRead;
-    assert.equal(emptyReject.status, 400, await emptyReject.clone().text());
-    assert.match((await emptyReject.json() as { error: string }).error, /理由|修改意见/);
-    const afterEmpty = app.goalTree.listGoalTreeProposals({
-      project_id: BOARD, proposal_id: submitted.proposal.proposal_id, include_legacy: false,
-    }).proposals[0];
-    assert.equal(afterEmpty?.items[0]?.decision, null);
     const rewritten = "用户改写后的退回：关系已经在提案外解除，请按当前 Goal Tree 重提。";
     const rejectBody = {
       decisions: [{ item_id: "item-rel-deactivate", decision: "reject", reason: rewritten }],

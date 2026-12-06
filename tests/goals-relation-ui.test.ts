@@ -68,7 +68,8 @@ test("FSS-36 relation form and rows preserve directions and show English control
   const english = withGoalLocale("en", () => renderer.renderRelationForm(current, view));
   assert.match(english, /data-relation-form/);
   assert.match(english, /data-live-form="relation-current"/);
-  assert.match(english, /name="reason" rows="3" required/);
+  // BP goals relation reason optional.
+  assert.match(english, /name="reason" rows="3" placeholder=/);
   assert.match(english, /另一个用户标题/);
   assert.match(english, /data-out-label="depends on" data-in-label="depended on by" data-description="The left Goal waits for the right Goal to finish/);
   assert.match(english, /data-out-label="mitigates" data-in-label="mitigated by"/);

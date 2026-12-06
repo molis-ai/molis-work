@@ -103,7 +103,8 @@ export class GoalEventConcerns {
     const concernId = requiredText(input.concern_id, "goals.event_concern.id_required", "处理 Concern 需要 concern_id");
     const concern = this.records.concerns.getConcern(goal.goal_id, concernId);
     if (!concern) throw goalErrors["goals.event_concern.not_found"]("Concern 不存在或不属于当前 Goal");
-    const reason = requiredText(input.reason, "goals.event_concern.reason_required", "处理 Concern 需要理由和来源");
+    // The reason is optional (BP goals concern reason optional); the cited sources below are still checked.
+    const reason = input.reason?.trim() ?? "";
     const status: GoalEventConcernStatus = input.action === "resolve"
       ? "resolved"
       : input.action === "accept"

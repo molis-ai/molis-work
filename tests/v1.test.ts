@@ -118,18 +118,17 @@ test("fresh SQLite authority creates a usable board and reopens idempotently", (
   reopened.close();
 });
 
-test("only satisfied Goals can be archived and restoration preserves completion facts", () => {
+test("BP goals archive any state: an unfinished Goal archives too, and restoration preserves completion facts", () => {
   const { store, coordinator, setNow } = fixture();
   createLeaf(coordinator, "archive-target");
-  assert.throws(
-    () =>
-      coordinator.goals.lifecycle.setArchived(
-        "board-1",
-        { goal_id: "archive-target", archived: true, reason: "整理已完成目标" },
-        { actor_id: "user-1", idempotency_key: "archive-unmet" },
-      ),
-    (error: unknown) => error instanceof ActionError && error.code === "goals.goal.not_satisfied",
+  createLeaf(coordinator, "archive-unfinished");
+  const unfinished = coordinator.goals.lifecycle.setArchived(
+    "board-1",
+    { goal_id: "archive-unfinished", archived: true, reason: "先收起来" },
+    { actor_id: "user-1", idempotency_key: "archive-unmet" },
   );
+  assert.ok(unfinished.goal.archived_at);
+  assert.notEqual(unfinished.goal.fulfillment_state, "satisfied");
 
   coordinator.setActiveGoal(
     "board-1",

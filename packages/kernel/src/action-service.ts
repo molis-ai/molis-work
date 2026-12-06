@@ -86,8 +86,8 @@ function notedFields(dropped: readonly string[]): string[] {
 }
 
 /**
- * Whether a `workflow`-audience call was initiated directly by the local person (e.g. a person pressing a button on Risk that delegates to
- * `schedule.tasks.delete@1`, or continuing a workflow themselves; batch 113 P3b, User 12-06 §5.1): their own act is `action_as_grant`, while
+ * Whether a `workflow`-audience call was initiated directly by the local person (e.g. a person pressing a button in a plugin that delegates to
+ * an irreversible target action, or continuing a workflow themselves; batch 113 P3b, User 12-06 §5.1): their own act is `action_as_grant`, while
  * non-human callers (`workflow`, `mcp_client`, `assistant`, `scheduled_task`, `plugin`, `system`, scene bindings, or non-user delegated calls)
  * remain blocked from irreversible actions without explicit per-step approval (`C-08`).
  */

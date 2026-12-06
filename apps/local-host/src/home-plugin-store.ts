@@ -1,6 +1,5 @@
 import { existsSync, lstatSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { hostLog } from "./host-log.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
@@ -9,7 +8,7 @@ import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-
 import { PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, PLUGIN_RELEASE_ARTIFACTS_SCHEMA_SQL, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL,
   PermissionConsentLedger, readPluginReleaseManifest, readPluginRuntimeRecords, SqlitePluginPrivateStorage, type PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { createPermissionService, PERMISSIONS_HOME_TABLES, type LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
-import { applySqliteBaseline, openSqliteConnection, type SqliteDatabase, checkSqliteBaselineVersion, assertSqliteBaselineShape, withHeldHomeSqlite, withHomeDatabase, onHeldHomeSqliteReleased, readDatabaseSpace, readStorageSpace, homeSqlitePath, isSqliteSchemaStructureMismatch, isSqliteVersionRefusal, openBaselineHomeSqlite, openReadOnlyHomeSqlite, sqliteVersionRefusal,
+import { applySqliteBaseline, openHomeSqliteFile, openSqliteConnection, type SqliteDatabase, checkSqliteBaselineVersion, assertSqliteBaselineShape, withHeldHomeSqlite, withHomeDatabase, onHeldHomeSqliteReleased, readDatabaseSpace, readStorageSpace, homeSqlitePath, isSqliteSchemaStructureMismatch, isSqliteVersionRefusal, openBaselineHomeSqlite, openReadOnlyHomeSqlite, sqliteVersionRefusal,
   type SqliteBaseline, type HomeStoreDeclaration } from "@molis-ai/molis-work-storage";
 import { activePermissionService } from "./permission-host.js";
 
@@ -68,9 +67,9 @@ function precheckExactHomePluginStore(home: string): void {
   if (!stat || stat.size === 0) return;
   const closed = !["-wal", "-shm", "-journal"].some(suffix => existsSync(file + suffix));
   const uri = pathToFileURL(file); uri.searchParams.set("immutable", "1");
-  let ro: DatabaseSync | undefined;
+  let ro: ReturnType<typeof openHomeSqliteFile> | undefined;
   try {
-    ro = new DatabaseSync(closed ? uri.href : file, { readOnly: true });
+    ro = openHomeSqliteFile(closed ? uri.href : file, { readOnly: true });
     if (!checkSqliteBaselineVersion(ro, file, HOME_PLUGIN_RUNTIME_BASELINE, home)) return;
     assertHomeStoreShape(ro, home);
   } catch (error) {

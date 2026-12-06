@@ -1792,7 +1792,7 @@ mod tests {
     }
 
     #[test]
-    fn blind07_found_files_show_their_folder_and_never_come_from_the_home() {
+    fn blind07_s14_found_files_never_come_from_the_home_and_show_their_folder() {
         use super::{display_folder, found_file};
         use std::path::Path;
         let home = Path::new("/Users/me");

@@ -4,7 +4,9 @@
 
 四条核心线（X、P、B2、K）都已停在安全检查点，能编译的代码全部推到公共分支 `batch/113-final`，头是 **`bd73e8f791`**（整仓 build 过）。编译不过的半成品在两条 wip 分支。最后由 PR [#2703](https://github.com/molis-ai/molis-work/pull/2703)（草稿）一次合入 main。
 
-**复查后补的重点（详见第十节）**：① 12-05 九个插件的刷新与分页（`b/113-pl-*-1205`）没进公共分支，之前交接漏列，归 B2；② K 线三个 coding e2e 可能有真的权限回归；③ X 线 SKC-10 有一处断言被放宽要复核；④ 交接只在本机和 Artifact，远端没有。
+**复查后补的重点（详见第十节）**：① 12-05 插件刷新与分页里有 3 条（Cognia/灵光/Risk、Dataset/Form/Pages/PPT/Workflows、Git/Diff）没进公共分支，归 B2；另 6 条已经由 #2654 合入；② K 线三个 coding e2e 可能有真的权限回归；③ X 线 SKC-10 有一处断言被放宽要复核；④ 交接已推到远端 `docs/batch-113-coordinator-handoff`。
+
+**协作方式按决定 85（#2708）执行**：见第十一节；各线 ≤50 行泳道单在远端 `handoff/1206/lane-brief-{X,P,B2,K}.md`。
 
 ## 一、分支与工作方式
 
@@ -58,11 +60,12 @@
 
 ## 四、收尾流程
 
-1. 看 run 47672993009 结果，按线分派剩余红（先在新头确认）。
-2. 各线按第三节顺序继续；X 先并 wip、清 S-skill-authoring。
-3. 波 5：黄金 E2E 补到 45；C-07/C-10 拒绝测试；113-2 留下的 6 项；零特例零死代码终检；SLIM-01..20 对账；更新 #1743。
-4. 统筹按领域派 Opus 只读安全评审（单列下面第六节的 S- 变动）；头推 `integration/113-final` 跑全量；修红。
-5. #2703 转 ready，入队合入 main；关旧 PR、清工作树。
+（按决定 85，见第十一节）
+1. 第五节待定事项一次攒齐弹窗问用户；不依赖答复的泳道先开工。
+2. 按 `handoff/1206/lane-brief-{X,P,B2,K}.md` 新开 4 个短写手会话（不续用旧的长会话），各从 `origin/batch/113-final` 栈式开泳道分支，一条泳道一个高内聚 PR，目标分支 `batch/113-final`。X 泳道兼做合同与底座（枢纽文件只在这里改），先交付，其他泳道需要的枢纽改动栈在它上面。
+3. 每个泳道 PR：T1 一次 → 一轮聚焦评审（1 个只读子代理，只卡三条：C-01..C-12、枢纽与冻结合同、功能闭环零死代码与脆测删改理由）→ 合进 `batch/113-final` → 写手会话关闭、清工作树。
+4. 波 5：黄金 E2E 补到 45；C-07/C-10 拒绝测试；113-2 留下的 6 项；零特例零死代码终检；SLIM-01..20 对账（#1743 手工更新已按决定 85 取消）。
+5. 113 收尾关口：按领域派 Opus 只读安全评审（单列第六节 S- 变动）→ 公共分支头推 `integration/113-final` 跑一次 T2 全量 → 修红 → #2703 转 ready、`gh pr merge --squash` 入队合入 main → 关旧 PR、清工作树。
 
 ## 五、要用户定（攒着一起用白话弹窗问，带「（推荐）」）
 
@@ -119,12 +122,14 @@
 
 ## 十、复查补记（交接后核对工作树与各线笔记时发现的）
 
-### 1. 12-05 插件刷新与分页（pl-*）没进公共分支 —— 最大的遗漏
-12-05 的 Codex 写手给 9 个插件做了「刷新声明、按对象失效、游标分页」，都依赖 X1 #2646。这批改动**一条也没并进 `batch/113-final`**，之前两版交接都没列：
-- 已推送的 wip 分支（各 1～2 个提交）：`b/113-pl-goals-1205`（另含事件配置去单人 CAS）、`b/113-pl-images-1205`（付费图片保留、去 20 条上限）、`b/113-pl-issues-1205`、`b/113-pl-jelly-1205`、`b/113-pl-todo-1205`、`b/113-pl-work-brief-1205`。
-- 原来只在本机工作树、从没提交的三条，复查时统筹代为提交并推送（未编译、未测试）：`b/113-pl-ai-1205`@60daf51fc3、`b/113-pl-content-1205`@a36f12d020（Pages、Form、Dataset、PPT、Workflows）、`b/113-pl-git-1205`@03a6447040。
-- 各写手报告在本目录 `pl-*-1205-codex-report.md`；相关的平台上限清单在 `l2-backlog-1205.md`（presentation subjects 上限、搜索 50 条等，要改成游标分页并单列「由拒变放」）。
-- 与 B2 已并入的 `b/113-b2-refresh-5`（Feed、Inbox、Pages、PPT、Form）有重叠，要先对一下哪些已被覆盖。**归 B2 线**，排在首页 1b 之前或同优先级。
+### 1. 12-05 插件刷新与分页（pl-*）还有 3 条没进公共分支
+12-05 的 Codex 写手给一批插件做了「刷新声明、按对象失效、游标分页」。
+- **已合入**：Todo、Jelly、Images、Goals、Work Brief、Issues 六个，经 #2654 合入 main，公共分支并 main 时已带上（`b/113-pl-{goals,images,issues,jelly,todo,work-brief}-1205` 是它们的原始 wip，不要再并）。
+- **没合入的三条**：原来只在本机工作树、从没提交，复查时统筹代为提交并推送（未编译、未测试）：
+  - `b/113-pl-ai-1205`@60daf51fc3：Cognia、灵光、Risk。
+  - `b/113-pl-content-1205`@a36f12d020：Dataset、Form、Pages、PPT、Workflows（其中 Pages、PPT、Form 与已并入的 `b/113-b2-refresh-5` 重叠，要先对照，只取缺口）。
+  - `b/113-pl-git-1205`@03a6447040：Git、Diff。
+- 写手报告在本目录 `pl-{ai,content,git}-1205-codex-report.md`；相关平台上限清单 `l2-backlog-1205.md`（presentation subjects 上限、搜索 50 条等，要改成游标分页并单列「由拒变放」）。**归 B2 线**。
 
 ### 2. 各线笔记里有、正文漏写的
 - **X**：`plugin-upgrades` 的 SKC-10 有一处断言被放宽，必须复核（不许为变绿放宽）；B47-K1/K2 用例删了但 `S-package-install-sheet.md` 没改；supersedes 方案在 `x-supersedes-plan-1206.md`。
@@ -151,9 +156,25 @@
 - **dist-board 打包修复有效**：找不到 dist-board 的报错清零；摸底时 36 个页面等待超时里 28 个消失。仍红的：plugin-trust-view（workbench 缺 `renderMolisWorkPrimitiveCatalog` 导出）、fill-message（思考预算词条）、interaction-client，以及 8 个页面超时（goal-closure-refusal、goal-event-document、goals-proposal、memory-session-ui-decisions、plugin-frame-readiness、work-brief-page、write-checkers-settings、interaction-client），没诊断。
 - **新红的主因是删插件版本字段（X 60785c9499）后测试夹具和部分代码没跟上**：
   - 约 30 个文件报「只有声明的插件不能写 "version"」：测试还在写 version，修法多半就在 `x/113-wip-1206` 的 250 个文件里。
-  - 约 30 处 `no such column: v.producer_plugin_version`（如 demo-plugin-sample，在存储查询里）：**代码或 SQL 还在读已删的列，是真缺陷**，归 X。
+  - 约 30 处 `no such column: v.producer_plugin_version`（如 demo-plugin-sample）：复核过，公共分支源码里已没有这一列，是**测试自己写的 SQL 和夹具还在读写已删的列**，归 X 的版本夹具清理（不是源码缺陷）。
   - 6 个 `surfaces.compose_failed`、4 个「molis-work.db 结构与基线不符」。
   - 约 49 个安装/升级/生命周期测试是断言不符，消息都指向已删的版本、升级、两步安装行为：按第五节第 4 项「删用例写依据还是改写」的用户决定处理，不许放宽断言。
 - **Sync Worker** 集成测试 PCSYNC-01/11/12/15/22 红，没和上轮对比，要查（可能与 B2 首页排法走个人配置同步或删版本有关）。
 - 按文件名粗分的新红：X 约 45（插件、成果、升级、生命周期、技能、一批 security-invariants）；P 2（plugin-permission-switch.e2e、security-invariants-local-mcp）；B2 约 30（首页与呈现位、todo、work-brief、feed、kit、goals 配置等）；K 约 12（automation 推荐与采纳、assistant-methods、cognia-runtime、cross-device-launcher、prompt-registration、schedule-one-off-tasks 等）。
-- **建议顺序**：X 先修 `producer_plugin_version` 并并入 wip、清掉 version 夹具，然后再跑一轮全量看真正剩下的红，再分派；不要在这轮结果上逐个修。
+- **建议顺序**：X 先并入 wip、清掉测试里的 version 字段和 `producer_plugin_version` 等已删列，然后再跑一轮全量看真正剩下的红，再分派；不要在这轮结果上逐个修。
+
+## 十一、协作方式（按决定 85 · #2708）
+
+依据：`docs/system/PARALLEL-DEVELOPMENT.md`、`specs/post-anticorruption-roadmap/reference/batch-runbook.md`（main 上的现行版）。决定 85 原文写「不回溯改动在途 113」；用户 12-06 要求 113 收尾也按它协作。下面是统筹把它落到 113 收尾上的做法，**带「统筹解读」的不是用户原话，可改**。
+
+- **角色与会话长度**：统筹会话常驻、极薄，只留短摘要和 `#seq` 引用，不贴大文件、完整 diff 或长测试日志，每个波次边界 `/compact`。写手会话短：一条泳道一个会话、一个 PR，交付后关闭并清工作树。旧的 X、P、B2、K 四个长会话不再续用（统筹解读）。
+- **泳道单 ≤50 行**：只写输入合同、独占写目录、交付点、验收点（≤3 条）。四条泳道单在远端 `handoff/1206/lane-brief-{X,P,B2,K}.md`。不写百 KB 统筹日志。
+- **开工前 30 秒定档**：X、P、K 多数改动碰 C-01..C-12 或 storage/kernel，按 **Mode C**：独占单写手、用户红线先拍板、真拒绝测试、独立只读 verifier、零混入无关改动；B2 是多个互不相交的插件目录，按 **Mode P**，泳道内可对不重叠目录派并发写手子代理（子代理只跑 T0）。
+- **泳道与 PR**：一条泳道 = 1 个高内聚 PR，按步骤分清楚提交（合同/数据 → 逻辑 → 界面 → 隔离测试）；泳道之间写目录物理不相交；同一泳道不拆串行小 PR，不开 follow-up/快修 PR。泳道分支从公共分支栈式开：`pnpm worktree:new 113-<线> --from origin/batch/113-final`，PR 目标分支是 `batch/113-final`；113 整体仍由 #2703 一次合入 main（用户 12-06 定）。（统筹解读）
+- **枢纽文件写锁**：`packages/contracts/*`、`packages/plugin-sdk/*`、`apps/local-host/src/{local-host,project-host,web-server,web-request,web-catalog,project-plugins}.ts`、`apps/workbench/src/{document-shell,renderer,immersive-shell,ui-composition,page-assets,shell-page-renderer,builtin-plugins}.ts`、生成的插件登记、`.github/workflows/*`、`tests/ci-product-subset.txt`、`tests/quarantine.json`、`AGENTS.md`、`skills/*/SKILL.md` 只在合同/底座 PR 里改。113 收尾把它交给 X 泳道（统筹解读）；别的泳道要改枢纽，写进 X 泳道单或栈在 X 分支上，不顺手改。
+- **测试三档**：T0 单包编译 + 单文件 `node --test`（不抢 machine-slot）；T1 每个 PR 定稿只跑一次（`pnpm build` + `node scripts/affected-tests.mjs --run` + `pnpm health:check` + `pnpm secrets:check`）；T2 全量只在 113 收尾关口跑一次（K 改过 kernel，也由这一次覆盖）。新测试用 `createIsolatedPluginHarness`，不跨插件断言，改到哪个插件顺手把它的整机重测迁到隔离夹具。脆测只许改白盒脆测并在 PR 里逐条列理由，绝不动 C-01..C-12 拒绝断言和公开合同断言。
+- **评审**：每个泳道 PR 定稿、T1 与 CI 过后做一轮聚焦评审（1 个只读子代理看完整 diff），只卡三条：① C-01..C-12；② 枢纽文件、冻结合同、跨包 deep import；③ 功能闭环、零死代码、脆测删改理由成立。非阻断意见不打回。
+- **不轮询、不传话**：不写 `sleep` + `gh pr checks` 循环或监视脚本，等事件通知；不在会话之间来回 SendMessage 排班。#1743 不再手工更新，打开的 PR、分支和合入记录就是进度。
+- **效率自检**：会话中段（约 30 分钟 / 25 次工具调用，或连续两次测试失败）跑 `pnpm dev:efficiency --hours 4`；PR 定稿跑 `--hours 24` 并把红灯写进 PR；关口跑 `--hours 168`。
+- **红线照旧先问用户**：C-01..C-12、改 CI/门禁、降低需求核心验收、真实付费或对外发布、界面大方向首次定样、破坏既有调用方的公开合同变更、换 vendor、动真实 Home、兼容或迁移逻辑。攒齐一次弹窗问。
+- **合入 main 后**：主线夜间全量红了，由引入的泳道一个工作日内修好或带 owner 与 ≤30 天到期隔离。

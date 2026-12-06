@@ -62,8 +62,8 @@ for (const [width,height] of [[1024,400],[390,500]]) test(`Long content keeps ac
   // Completing is handled in place (status request, then the Inbox stage refreshes); the page does not navigate.
   await inbox.click('[data-inbox-detail]:not([hidden]) [data-inbox-action="done"]');
   await inbox.waitFor("document.querySelector(" + JSON.stringify('[data-inbox-stage-group="history"] [data-inbox-entry-key="' + entryKey + '"]') + ")");
-  const history=await (await fetch(`${origin}/projects/${projectId}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries?filter=history`)).json() as {entries:Array<{entry_key:string;status:string}>};
-  assert.equal(history.entries.find(e=>e.entry_key===entryKey)?.status,"done");
+  const history=await (await fetch(`${origin}/projects/${projectId}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries?filter=history`)).json() as {items:Array<{entry_key:string;status:string}>};
+  assert.equal(history.items.find(e=>e.entry_key===entryKey)?.status,"done");
   assert.equal(createLocalFeedApplication(b.store.db).getItem(DEMO_PROJECT_ID,item.item_id).body,"需要保留原消息。","completing the attention reference retains its Feed item");
   await openPlugin("artifacts");
   await waitFor("document.querySelector('[data-artifact-directory] a[href*=\"reading-report\"]')");

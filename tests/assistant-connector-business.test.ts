@@ -124,9 +124,9 @@ for (const scenario of ["save", "read-only", "recover"] as const) {
     }
     await server.web.post("/api/settings/connectors/methods/local/connect", { setup_id: authorization, environment: { SERVICE_KEY: "fixture-business-resource-key" } });
     let done = await reach(view => view.work.state === "completed" && view.rounds.length === (scenario === "read-only" ? 3 : 2), "actual business continuation");
-    const pages = () => server.web.get<{ documents: Array<{ id: string; title: string; body: unknown }> }>(prefix + "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages");
+    const pages = () => server.web.get<{ items: Array<{ id: string; title: string; body: unknown }> }>(prefix + "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages");
     if (scenario === "recover") {
-      assert.equal((await pages()).documents.length, 0, "the Pages owner refused the invalid body without a partial document");
+      assert.equal((await pages()).items.length, 0, "the Pages owner refused the invalid body without a partial document");
       assert.ok(done.rounds.at(-1)?.activity.some(step => step.capability_id === "pages.create" && step.state === "failed"), "the failed save remains observable");
       await server.close(); await home.host.close();
       restored = new MolisWorkLocalHost({ homeDirectory: home.home, completeText: null });
@@ -136,7 +136,7 @@ for (const scenario of ["save", "read-only", "recover"] as const) {
     }
     assert.equal(readFileSync(join(home.home, "resource-reads.txt"), "utf8"), "read\n", "the external source was read once across all rounds");
     assert.doesNotMatch(JSON.stringify(model.allRequests), /fixture-business-resource-key|fixture-loopback-model/);
-    const saved = (await pages()).documents;
+    const saved = (await pages()).items;
     if (scenario === "read-only") {
       assert.deepEqual(saved, [], "the withdrawn save has no plugin side effect");
       assert.equal(done.rounds.flatMap(round => round.activity).some(step => step.capability_id === "pages.create"), false);

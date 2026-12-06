@@ -392,7 +392,7 @@ test("S-47 RAC-79 W5-06-STAGE-01 a project Runtime plugin's stage is its running
     assert.doesNotMatch(unavailable, /data-form-new/u, "a stopped instance's stage is not drawn from the build catalog");
   }
   assert.equal((await platform.supervisor.restart(FORM_PLUGIN_ID)).status, "running");
-  assert.equal((await (await request(`/projects/${one.project_id}/api/plugins/${FORM_PLUGIN_ID}/forms`)).json()).forms.length, 0);
+  assert.equal((await (await request(`/projects/${one.project_id}/api/plugins/${FORM_PLUGIN_ID}/forms`)).json()).items.length, 0);
   const back = await page();
   assert.match(back, /data-form-new/u);
   assert.doesNotMatch(back, formUnavailable);
@@ -640,6 +640,6 @@ test("S-47 RAC-79 W5-06-STAGE-01 the real Form frame stays usable after a stoppe
   assert.equal(await frame.evaluate("document.querySelectorAll('[data-project-plugin-unavailable]').length"), 0);
   await frame.click("[data-form-new]");
   await frame.waitFor("document.querySelector('[data-form-stage-workspace]')?.hidden === false && document.querySelector('[data-form=workbench]')?.getAttribute('aria-busy') === 'false'");
-  const created = await browser.web.get<{ forms: readonly unknown[] }>(`/projects/${projectId}/api/plugins/${FORM_PLUGIN_ID}/forms`);
-  assert.equal(created.forms.length, 1, "after recovery the real frame creates a persisted Form");
+  const created = await browser.web.get<{ items: readonly unknown[] }>(`/projects/${projectId}/api/plugins/${FORM_PLUGIN_ID}/forms`);
+  assert.equal(created.items.length, 1, "after recovery the real frame creates a persisted Form");
 });

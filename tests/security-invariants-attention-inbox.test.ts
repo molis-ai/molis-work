@@ -201,7 +201,7 @@ async function runtimeInbox(t: TestContext) {
     return { actor_id: "owner", project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS], assert_authority_current: () => atCheck(++asked) };
   };
   type Listed = { entry_id: string; status: string; revision: number; owner_status: string; handling: { status: string; seen_revision: number; by: string } | null };
-  const entries = async (who = caller()) => (await actions.client.invoke(who, inboxActions.list, {}) as { entries: Listed[] }).entries;
+  const entries = async (who = caller()) => (await actions.client.invoke(who, inboxActions.list, {}) as { items: Listed[] }).items;
   const listed = async (who = caller()) => idsOf(await entries(who));
   /** The Inbox names an entry by its key; the row is any owner's, a forged one included. */
   const setStatus = async (who: ActionCallContext, row: { owner_plugin_uuid: string; entry_id: string } | string, status: "done" | "open") =>
@@ -667,7 +667,7 @@ test("S-inbox-entry-key the Inbox names an entry by its owner's key: two owners'
   await run(a.raise, { subject_id: "review-a", entry_id: "same-id" });
   await run(b.raise, { subject_id: "review-b", entry_id: "same-id" });
   await run(a.raise, { subject_id: "review-c", entry_id: "with:a:colon" });
-  const listed = async () => (await run(inboxActions.list, {})).entries;
+  const listed = async () => (await run(inboxActions.list, {})).items;
   const statuses = async () => Object.fromEntries((await listed()).map(entry => [entry.entry_key, entry.status]));
   const keyA = attentionEntryKey({ owner_plugin_uuid: a.id, entry_id: "same-id" }), keyB = attentionEntryKey({ owner_plugin_uuid: b.id, entry_id: "same-id" });
   const keyColon = attentionEntryKey({ owner_plugin_uuid: a.id, entry_id: "with:a:colon" });

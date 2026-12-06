@@ -12,7 +12,7 @@ export async function handleInboxTestHttp(request: IncomingMessage, response: Se
     const routed = match(request.method ?? "GET", url.pathname);
     if (!routed) return false;
     const body = request.method === "GET" ? {} : await readLocalWebBody(request);
-    const result = await createInboxRouteHandlers({ actions, changed() {} })[routed.route_id]!({
+    const result = await createInboxRouteHandlers({ actions })[routed.route_id]!({
       params: routed.params, request: { method: request.method as "GET" | "POST", pathname: url.pathname, query: url.searchParams, body: body as Record<string, unknown> },
     });
     sendLocalWebJson(response, result.status, result.body);

@@ -1917,7 +1917,7 @@ for (const { service, fault } of CURRENT_CONNECTOR_FAULTS) test(`RAC-2863 RAC-28
   assert.equal(control.created, 1, "the same production path and fixed response can commit an item");
   const committed = await read();
   assert.equal((committed.feed as { items: unknown[] }).items.length, (before.feed as { items: unknown[] }).items.length + 1);
-  assert.equal((committed.inbox as { entries: unknown[] }).entries.length, (before.inbox as { entries: unknown[] }).entries.length + 1);
+  assert.equal((committed.inbox as { items: unknown[] }).items.length, (before.inbox as { items: unknown[] }).items.length + 1);
   assert.equal((committed.artifacts as { versions: unknown[] }).versions.length, (before.artifacts as { versions: unknown[] }).versions.length + 1);
   const positiveRequests = dispatched.length, abort = new AbortController();
   held = true;

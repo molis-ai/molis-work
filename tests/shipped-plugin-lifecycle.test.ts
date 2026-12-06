@@ -27,7 +27,7 @@ const SHIPPED: Record<string, Shipped> = {
     titles: async (_web, _routes, call) => titlesOf((await call<{ items: Array<{ title: string }> }>("jelly.calendar.list", 1, { start: day, end: day })).items) },
   pages: { key: "pages", plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", scope: "project", joins: true,
     write: (web, routes, title) => web.post(`${routes}/pages`, { title, markdown: "第一稿" }),
-    titles: async (web, routes) => titlesOf((await web.get<{ documents: Array<{ title: string }> }>(`${routes}/pages`)).documents) },
+    titles: async (web, routes) => titlesOf((await web.get<{ items: Array<{ title: string }> }>(`${routes}/pages`)).items) },
   lingguang: { key: "lingguang", plugin_id: "1664eed4-14e6-4a1d-816d-0583cff24bab", scope: "project", joins: true,
     write: (web, routes, title) => web.post(`${routes}/sparks`, { title, body: "材料" }),
     titles: async (web, routes) => titlesOf((await web.get<{ sparks: Array<{ title: string }> }>(`${routes}/sparks`)).sparks) },

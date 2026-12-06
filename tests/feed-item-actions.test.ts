@@ -72,7 +72,7 @@ test("Feed item commands are directory actions: Home prepares and runs them, the
     await assert.rejects(run(first.item_id, offered.offers.find(offer => offer.title === "保存为资料")!), { code: "actions.offer_changed" });
 
     await run(first.item_id, after.offers.find(offer => offer.title === "加入 Inbox")!);
-    const { entries } = await actions.invoke(inboxActions.list, {});
+    const { items: entries } = await actions.invoke(inboxActions.list, {});
     assert.ok(entries.some(entry => entry.subject_type === "feed_item" && entry.subject_id === first.item_id && entry.status === "open"));
     assert.ok(!(await prepare(first.item_id)).offers.some(offer => offer.title === "加入 Inbox"));
 

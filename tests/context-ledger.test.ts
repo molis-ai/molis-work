@@ -209,7 +209,15 @@ test("D0195: Feed pages fetch only the materials they show and one exact-key led
     assert.deepEqual(reads.filter(read => read.sql.includes("FROM feed_items")).map(read => read.count), [200, 200, 5]);
     assert.deepEqual(reads.filter(read => read.sql.includes("FROM feed_materials")), [], "FBR-02 list queries never load materials");
     reads.length = 0; batches.length = 0;
-    assert.equal(feed.query.list("project-a", { limit: 10_000, offset: 0 }).length, 200, "oversized requests cannot bypass the page cap");
+    assert.equal(feed.query.list("project-a", { limit: 10_000, offset: 0 }).length, 405, "the caller's page size is kept: nothing cuts a read at 200");
+    const walkedItems: string[] = [];
+    for (let cursor: string | null = null;;) {
+      const window = feed.query.window({ limit: 200, offset: 0, sort: "id", cursor });
+      walkedItems.push(...window.items);
+      if (!window.next_cursor) break;
+      cursor = window.next_cursor;
+    }
+    assert.equal(new Set(walkedItems).size, 405, "a cursor walk reads past 200 and reaches every item once");
     reads.length = 0; batches.length = 0;
     assert.deepEqual(feed.query.list("project-a", { limit: 200, offset: 405 }), []);
     assert.deepEqual(batches, [], "empty pages do not scan the relationship ledger");
@@ -223,8 +231,15 @@ test("D0195: Feed pages fetch only the materials they show and one exact-key led
     assert.equal(reads.filter(read => read.sql.includes("FROM feed_materials")).length, 0);
     assert.ok(reads.filter(read => read.sql.includes("FROM feed_items")).every(read => !read.sql.includes("SELECT *")));
     // FBR-03: every material remains accessible through bounded pages and the exact detail reader.
-    assert.deepEqual([0, 200, 400].map(offset => feed.query.materials("project-a", target.item_id, offset, 200).length), [200, 200, 6]);
-    assert.equal(feed.query.get("project-a", target.item_id, { offset: 400, limit: 200 }).materials.length, 6);
+    const walkedMaterials: string[][] = [];
+    for (let cursor: string | null = null;;) {
+      const batch = feed.query.materials("project-a", target.item_id, cursor, 200);
+      if (!batch.length) break;
+      walkedMaterials.push(batch.map(material => material.material_id));
+      cursor = batch.at(-1)!.material_id;
+    }
+    assert.deepEqual(walkedMaterials.map(batch => batch.length), [200, 200, 6]);
+    assert.equal(feed.query.get("project-a", target.item_id, { cursor: walkedMaterials[1]!.at(-1)!, limit: 200 }).materials.length, 6);
     // D0195: full-content callers keep every material; no SQL result exceeds the page bound.
     reads.length = 0;
     assert.equal(feed.query.get("project-a", target.item_id).materials.length, 406);

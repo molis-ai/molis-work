@@ -187,5 +187,5 @@ test("RAC-2918: an embedded MCP owning its Home restores a bound session and dis
     params: { name: formList, arguments: {} },
   }) as { result: { isError: boolean; content: Array<{ text: string }> } };
   assert.equal(queried.result.isError, false, queried.result.content[0]?.text);
-  assert.deepEqual(JSON.parse(queried.result.content[0]!.text).forms, []);
+  assert.deepEqual(JSON.parse(queried.result.content[0]!.text).items, []);
 });

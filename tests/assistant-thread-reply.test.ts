@@ -115,7 +115,7 @@ test((race === "reply-last-wait" ? "PAS-10 S-18-102-02" : "PAS-10 S-18-102-03") 
         const next = await request(path, { thread_id: thread.thread_id, request_id: "next", body: "继续原线程" });
         assert.equal(next.status, 200); thread = next.body.thread; armed = true;
       }
-      const before = (await request(path)).body.threads;
+      const before = (await request(path)).body.items;
       const started = start(thread.messages.at(-1)!.message_id);
       const observedStart = started.then(value => value, error => ({ status: 0, body: { error: String(error) } }));
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -130,7 +130,7 @@ test((race === "reply-last-wait" ? "PAS-10 S-18-102-02" : "PAS-10 S-18-102-03") 
       release.resolve(); await observedStart;
       for (const res of pending) if (!res.destroyed) { res.writeHead(200, { "content-type": "text/event-stream" }); res.end(streamed("LATE_REPLY_MUST_NOT_COMMIT")); }
       await new Promise(resolve => setTimeout(resolve, 700));
-      assert.deepEqual((await request(path)).body.threads, before, "the real Pages reply owner commits no late message");
+      assert.deepEqual((await request(path)).body.items, before, "the real Pages reply owner commits no late message");
       if (race === "stop-post-start-reader") {
         const after = readOwner()!; assert.equal(after.work.thread_round?.state, "stopped");
         const detail = await request("/api/assistant/works/" + after.work.work_id);
@@ -243,7 +243,7 @@ test("PAS-04 PAS-05 PAS-10 BL-974: real Host and Prologue keep replies in the or
       for (const part of parts) { assert.ok(part.text.length <= 18000, "each part keeps the 18,000-unit limit");assert.ok(decodesAlone(part.text), "each part decodes alone"); }
       assert.ok(parts[0]!.text.endsWith("a") && parts[1]!.text.startsWith("🟢"), "the 🟢 goes whole into the second part");
       assert.equal(parts.map(part => part.text).join(""), context, "the parts joined in order are the owner's context exactly");
-      assert.equal((await api<{ threads: PagesCommentThread[] }>(path(a.id))).threads[0]!.messages.length, 1);
+      assert.equal((await api<{ items: PagesCommentThread[] }>(path(a.id))).items[0]!.messages.length, 1);
       server!.closeAllConnections();await new Promise<void>(resolve => server!.close(() => resolve()));
       server = factory({ homeDirectory: home, controlToken: token });
       await new Promise<void>(resolve => server!.listen(0, "127.0.0.1", resolve));
@@ -254,9 +254,9 @@ test("PAS-04 PAS-05 PAS-10 BL-974: real Host and Prologue keep replies in the or
       db.exec("DROP TRIGGER refuse_reply");
       await api<Status>("/api/assistant/threads/retry", { work_id: status.work_id, revision: status.revision });
       await until(() => api<Status>("/api/assistant/threads/status", { target }), value => value.state === "delivered");
-      const delivered = (await api<{ threads: PagesCommentThread[] }>(path(a.id))).threads[0]!;
+      const delivered = (await api<{ items: PagesCommentThread[] }>(path(a.id))).items[0]!;
       assert.equal(delivered.messages.length, 2);assert.equal(delivered.messages[1]!.body, "只在原评论里的答复");
-      assert.deepEqual((await api<{ threads: PagesCommentThread[] }>(path(b.id))).threads, []);assert.equal(requests.length, 1);
+      assert.deepEqual((await api<{ items: PagesCommentThread[] }>(path(b.id))).items, []);assert.equal(requests.length, 1);
       const next = await api<{ thread: PagesCommentThread }>(path(a.id), { thread_id: thread.thread_id, request_id: "next", body: "继续解释这一点", reply_to: delivered.messages[1]!.message_id });
       hold = true;
       await api<Status>("/api/assistant/threads/start", { target, message_id: next.thread.messages.at(-1)!.message_id });
@@ -266,7 +266,7 @@ test("PAS-04 PAS-05 PAS-10 BL-974: real Host and Prologue keep replies in the or
       response?.writeHead(200, { "content-type": "text/event-stream" });response?.end(streamed("停止之后不应出现"));
       await new Promise(resolve => setTimeout(resolve, 1000));
       assert.equal((await api<Status>("/api/assistant/threads/status", { target })).state, "stopped");
-      assert.equal((await api<{ threads: PagesCommentThread[] }>(path(a.id))).threads[0]!.messages.length, 3);
+      assert.equal((await api<{ items: PagesCommentThread[] }>(path(a.id))).items[0]!.messages.length, 3);
       assert.equal((await api<{ document: PagesRecord }>(`/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${a.id}`)).document.version, a.version);
     } finally { db.close(); }
   }); } finally {

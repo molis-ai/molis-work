@@ -44,8 +44,8 @@ test("RAC-1116 BL-088 removing Pages from a project takes it out of the project'
     assert.ok((await offered()).includes(pagesActions.list.capability_id), "the assistant's directory offers Pages");
     assert.ok((await mcpTools()).includes(pagesListTool), "the project's MCP lists the granted Pages tool");
     assert.ok(await panelLists(), "the Assistant panel lists Pages' actions");
-    const listed = await client.invoke(person, pagesActions.list, {}) as { documents: Array<{ id: string; title: string }> };
-    assert.deepEqual(listed.documents.map(document => [document.id, document.title]), [[page.id, "第四季度计划要点"]]);
+    const listed = await client.invoke(person, pagesActions.list, {}) as { items: Array<{ id: string; title: string }> };
+    assert.deepEqual(listed.items.map(document => [document.id, document.title]), [[page.id, "第四季度计划要点"]]);
   };
   await reached();
   const before = await offered();
@@ -219,7 +219,7 @@ test("PSD-01 taking out any one built-in plugin leaves the Home page, the projec
     await readThroughBoth();
     const persisted = await callTool(pagesActions.list, {});
     assert.equal(persisted.failed, false);
-    assert.ok(persisted.value.documents.some((item: { id: string; title: string }) => item.id === documentId && item.title === title));
+    assert.ok(persisted.value.items.some((item: { id: string; title: string }) => item.id === documentId && item.title === title));
     t.diagnostic(`${id}: ${ref.capability_id} owner-only(agent/mcp)=${ownerBound.has(agentId + "/" + id)}/${ownerBound.has(runtimeId + "/" + id)}; surviving calls=${survivor.id}; removed=${embeddedBy.join(",") || "disabled"}; restored; document=${documentId}`);
     const again = await offered(id);
     if (again.join() !== before.join()) back[id] = again;

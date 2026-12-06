@@ -144,10 +144,20 @@ mod tests {
         };
 
         drop(first);
-        assert!(
-            matches!(start(&home).unwrap(), Start::First(_)),
-            "the lock goes with the desktop that held it"
-        );
+        // Another test of this binary may have started a process while the lock was open: until
+        // that child runs its program (which closes the inherited descriptor) it shares the lock,
+        // so the lock is free once those starts have finished, not at the very instant of `drop`.
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let released = loop {
+            match start(&home).unwrap() {
+                Start::First(_) => break true,
+                Start::AlreadyRunning if std::time::Instant::now() < deadline => {
+                    std::thread::yield_now()
+                }
+                Start::AlreadyRunning => break false,
+            }
+        };
+        assert!(released, "the lock goes with the desktop that held it");
         std::fs::remove_dir_all(&home).unwrap();
         std::fs::remove_dir_all(&other).unwrap();
     }

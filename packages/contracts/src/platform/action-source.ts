@@ -19,6 +19,11 @@ export interface ActionPersonEntry {
    * action, job or scene of any plugin running around it. The person's request a plugin's route forwards to its own action counts; a
    * plugin's action calling its own other action does not. Absent when not proven. Never business input, and copying it onto another
    * caller proves nothing: only the Runtime's scope is read.
+   *
+   * Not a second principal. `principal` says who calls and `isDirectHuman` says it is the person with no plugin handing it in and no scene
+   * running it; this says no plugin code ran around the call. They differ when the person's click on a plugin's action makes that action
+   * call another of the plugin's own: there `isDirectHuman` still holds (S-73) and this mark is absent. What must know the person entered
+   * here themselves (Goals' Feed promotion, S-99; Feed's `by_person`; the shelf's local pages) reads this, never `isDirectHuman` alone.
    */
   readonly direct_person_entry?: true;
 }

@@ -4,7 +4,7 @@ import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { SCHEDULER_SCHEMA_SQL } from "@molis-ai/molis-work-service-scheduler";
 import {
   SCHEDULE_PLUGIN_ID,
-  SCHEDULE_PROJECT_DATABASE,
+  SCHEDULE_DATABASE,
   SCHEDULE_TASK_WAKEUP_CAPABILITY,
   composeScheduledTaskPrompt,
   createScheduleActionPorts,
@@ -22,7 +22,7 @@ import { wakeupInstallation } from "./fixtures/scheduler-owner.js";
 function scheduleDatabase() {
   const db = openTestSqlite(":memory:");
   db.exec(SCHEDULER_SCHEMA_SQL);
-  db.exec(SCHEDULE_PROJECT_DATABASE.schema);
+  db.exec(SCHEDULE_DATABASE.schema);
   return db;
 }
 

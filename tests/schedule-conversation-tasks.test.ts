@@ -10,7 +10,7 @@ import {
   SCHEDULE_ACTIONS,
   SCHEDULE_CLIENT_FACTORY_SCRIPT,
   SCHEDULE_PLUGIN_ID,
-  SCHEDULE_PROJECT_DATABASE,
+  SCHEDULE_DATABASE,
   SCHEDULE_TASK_WAKEUP_CAPABILITY,
   bindScheduleConversationJob,
   composeScheduledTaskPrompt,
@@ -40,7 +40,7 @@ import { chinesePagePacks, installPageClientText } from "./fixtures/page-text-pa
 function scheduleDatabase() {
   const db = openTestSqlite(":memory:");
   db.exec(SCHEDULER_SCHEMA_SQL);
-  db.exec(SCHEDULE_PROJECT_DATABASE.schema);
+  db.exec(SCHEDULE_DATABASE.schema);
   return db;
 }
 

@@ -12,7 +12,7 @@ import { ActionError, defineRunDecisionAction, defineRunsOverviewAction, type Ac
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { OverviewIndexRow } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { scheduleManifest } from "@molis-ai/molis-work-plugin-schedule";
-import { beforeOverviewResponds, observeOverviewRows, writeMainOverviewRows } from "./fixtures/overview-rows.js";
+import { beforeOverviewResponds, observeOverviewRows, writePartitionOverviewRows } from "./fixtures/overview-rows.js";
 import { createProject, LocalHostHttpClient, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 
 /**
@@ -179,15 +179,10 @@ test("User 12-06 §5.3 /api/runtime/expired/seen returns 409 on cache miss witho
   const project = await createProject(webA, "Expired Summary Project");
   const openRes = await fetch(`${originA}/projects/${project.project_id}/?openPlugin=schedule`);
   assert.equal(openRes.status, 200);
-  const db = new LocalProjectDatabase(project.database_path);
-  try {
-    const dueAt = new Date(Date.now() - 2 * 86_400_000).toISOString();
-    const missedAt = new Date(Date.now() - 86_400_000).toISOString();
-    await writeMainOverviewRows(homeA, db, project.project_id, scheduleManifest, rows => rows.upsert("scheduled_run",
-      { row_id: `reminder:r1:${dueAt}`, title: "错过提醒", due_at: dueAt, missed_at: missedAt, updated_at: missedAt }));
-  } finally {
-    db.close();
-  }
+  const dueAt = new Date(Date.now() - 2 * 86_400_000).toISOString();
+  const missedAt = new Date(Date.now() - 86_400_000).toISOString();
+  await writePartitionOverviewRows(homeA, project.project_id, scheduleManifest, rows => rows.upsert("scheduled_run",
+    { row_id: `reminder:r1:${dueAt}`, title: "错过提醒", due_at: dueAt, missed_at: missedAt, updated_at: missedAt }));
 
   const postSeen = async (origin: string, through: string) => {
     const response = await fetch(`${origin}/api/runtime/expired/seen`, {
@@ -247,11 +242,8 @@ test("UPP-30 the runtime panel applies project readability to cached scheduled r
   const now = new Date().toISOString(), due = new Date(Date.now() + 60_000).toISOString();
   for (const project of [a, b]) {
     await fetch(`${home.origin}/projects/${project.project_id}/?openPlugin=schedule`);
-    const store = new LocalProjectDatabase(project.database_path);
-    try {
-      await writeMainOverviewRows(home.home, store, project.project_id, scheduleManifest, rows => rows.upsert("scheduled_run",
-        { row_id: project.project_id, title: project.project_id, due_at: due, updated_at: now }));
-    } finally { store.close(); }
+    await writePartitionOverviewRows(home.home, project.project_id, scheduleManifest, rows => rows.upsert("scheduled_run",
+      { row_id: project.project_id, title: project.project_id, due_at: due, updated_at: now }));
   }
   const titles = async () => {
     const result = await fetch(`${home.origin}/api/runtime/overview`);

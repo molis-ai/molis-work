@@ -20,12 +20,14 @@ export interface PluginNotificationReceipt {
 }
 
 /**
- * Notifications are written to the platform's own queue in the plugin's exact current project transaction, so they commit or roll back with
- * the business record. After commit the platform hands each one to the receiver the project's plugins declare in `notifications.receive`
- * (D6-2); with none that can take it now, a notification stays queued and is handed over when one can.
+ * Notifications queued for the project's receiver (`notifications.receive`, D6-2).
+ * - `send`: for partition-DB plugins (113-4) — the plugin records pending notification intent in its own WAL DB first, commits, then calls
+ *   `send(input)` post-commit; the platform re-checks authority (`C-09`), enqueues into the project notification queue, and flushes.
+ * - `deliver`: legacy same-transaction helper for shared project-database plugins (retired with `databases.project`).
  */
 export interface PluginNotificationClient {
   deliver(transaction: PluginDatabaseTransaction, input: PluginNotificationInput): PluginNotificationReceipt;
+  send(input: PluginNotificationInput): Promise<Omit<PluginNotificationReceipt, "settle">>;
 }
 
 /**

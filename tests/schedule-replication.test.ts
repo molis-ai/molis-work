@@ -1,17 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { personalStorageSpace, type SqliteDatabase } from "@molis-ai/molis-work-storage";
+import { LocalSqliteStorage, personalStorageSpace, type SqliteDatabase } from "@molis-ai/molis-work-storage";
+import { partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
 import { scheduleCollection, scheduleManifest } from "@molis-ai/molis-work-plugin-schedule";
-import { projectPluginSyncFixture } from "./fixtures/project-plugin-sync.js";
+import { partitionPluginSyncFixture } from "./fixtures/project-plugin-sync.js";
 
 const space = personalStorageSpace("http://127.0.0.1:8787", "work", "alice");
 const projectId = "project-one";
 const key = JSON.stringify([projectId, "schedule_task", "task-1"]);
 
-// TSA-03. Use the declared project library, its tracking triggers and the Runtime sync service.
+// TSA-03. Use the declared partition library, its tracking triggers and the Runtime sync service.
 function fixture() {
   const collectionId = "conversation_tasks";
-  return projectPluginSyncFixture({
+  const owner = partitionPluginSyncFixture({
     space, projectId, manifest: scheduleManifest, collectionId,
     bindings(context) {
       const sync = context.services?.sync;
@@ -19,6 +20,8 @@ function fixture() {
       return [{ collection_id: collectionId, replica: sync.collection(collectionId, scheduleCollection(projectId)) }];
     },
   });
+  const storage = new LocalSqliteStorage(partitionPluginScope(owner.home, projectId, scheduleManifest.plugin_uuid, `${scheduleManifest.plugin_uuid}-test`).libraryPath());
+  return { ...owner, db: storage.db, close() { storage.close(); owner.close(); } };
 }
 
 function task(db: SqliteDatabase, enabled = 1, jobId: string | null = "local-job") {

@@ -6,7 +6,7 @@
 
 ## 一次典型调用
 
-Host 把任务和 job 记录交给隔离页中的 UI contribution；Plugin Runtime 按 Manifest 在 `/api/plugins/<plugin_uuid>` 挂载路由，调用同一份任务动作。其他插件用公共 `services.scheduler` 登记自己的动作闹钟，或消费 `reminders.add/cancel` 与 `schedules.add/cancel`。旧 typed `schedule.register` 入口已删除。
+Host 把任务和 job 记录交给隔离页中的 UI contribution；Plugin Runtime 按 Manifest 在 `/api/plugins/<plugin_uuid>` 挂载路由，调用同一份任务动作。其他插件用公共 `services.due` 登记自己的到点唤醒，或消费 `reminders.add/cancel` 与 `schedules.add/cancel`。旧 typed `schedule.register` 与共享项目库 `services.scheduler` 入口已删除。
 
 ## 从哪里读代码
 
@@ -34,7 +34,7 @@ Host 把任务和 job 记录交给隔离页中的 UI contribution；Plugin Runti
 
 ## 接入与边界
 
-不导入 Feed / Goals 实现，也不接收数据库连接、安装仓库或专用宿主端口。工厂只使用 `services.project_database`、`scheduler`、`installations`、`notifications`、`agents`、`background` 与公开动作目录（经 `services.actions` 直接调用）。业务记录与闹钟、通知（平台的通知队列行）通过同一个项目库事务提交；安装身份取网关和公共安装目录。宿主进程停止期间不执行闹钟。
+不导入 Feed / Goals 实现，也不接收数据库连接、安装仓库或专用宿主端口。工厂只使用独立分区 WAL 库 `services.database`、`due`、`installations`、`notifications`、`agents`、`background` 与公开动作目录（经 `services.actions` 直接调用）。业务记录、定时 job 行（`schedule_jobs`）、待发通知意图（`schedule_pending_notifications`）与总览行（`molis_overview_rows`）在同一独立分区 WAL 事务中提交；提交后再同步 `services.due` 并在二次复核 `beforeEffect()`（C-09）后经 `services.notifications.send` 投递通知。安装身份取网关和公共安装目录。宿主进程停止期间不执行闹钟。
 
 任务、提醒与定时操作均由 Schedule 的 Manifest 注册，采用同一启停规则。新项目通过普通插件 membership 默认启用；关闭 Schedule 会一起暂停页面和后台，重开同一安装沿原身份恢复，重装不能接管旧任务。现有项目不会在读取时自动补启用。
 

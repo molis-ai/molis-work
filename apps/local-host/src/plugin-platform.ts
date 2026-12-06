@@ -5,7 +5,7 @@ import { openPluginInstallationDirectory } from "./plugin-installation-directory
 import { installedArtifacts, supervisedArtifacts } from "./artifact-type-registry.js";
 import { declarationOwnersFor } from "./declaration-owners.js";
 import { bindProjectArtifacts } from "./declared-types.js";
-import { homelessInstallDatabase, partitionHomeOf, pluginInstallRecords } from "./plugin-install-records.js";
+import { homelessInstallDatabase, isPartitionConnection, partitionHomeOf, pluginInstallRecords } from "./plugin-install-records.js";
 import { openHomePluginStore } from "./home-plugin-store.js";
 import type { ArtifactsApplicationApi, ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type {
@@ -254,7 +254,12 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
   }
   const records = homeInstalls ? partitionInstanceInstallRecords(installDb) : pluginInstallRecords(installDb);
   let closed = false;
-  const installations = openPluginInstallationDirectory(installDb, records, pluginId => supervisor.manifest(pluginId));
+  // In a per-partition assembly, `records` overlays only this instance's in-memory running state; the installation
+  // directory (`services.installations` and `services.notifications`) must see every running peer instance in this partition.
+  const directoryRecords: PluginRuntimeRepository = homeInstalls && isPartitionConnection(options.db)
+    ? pluginInstallRecords(options.db)
+    : records;
+  const installations = openPluginInstallationDirectory(installDb, directoryRecords, pluginId => supervisor.manifest(pluginId));
   const executor = new PluginHostExecutor({
     installations: installations.client, record: installId => records.get(installId),
     localePacks: identity.localePacks, databaseFor: identity.databaseFor,

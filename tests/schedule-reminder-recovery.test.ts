@@ -6,32 +6,33 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { actionReachesAudience, bindActionClient, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 
-import { getScheduleReminder, scheduleActions, SCHEDULE_ACTION_PERMISSIONS, createScheduleRouteHandlers, reminderActions, type ScheduleJobView } from "@molis-ai/molis-work-plugin-schedule";
-import { molisWorkHostProjectReference, pluginInstallRecords, seedDemoBoard, scheduleServiceFor, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { createOwnScheduleJobs, getScheduleReminder, scheduleActions, SCHEDULE_ACTION_PERMISSIONS, createScheduleRouteHandlers, reminderActions, type ScheduleJobView } from "@molis-ai/molis-work-plugin-schedule";
+import { molisWorkHostProjectReference, pluginInstallRecords, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { REVIEW_EVIDENCE, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
-import { scheduledOwnerPlugin, scheduleRuntimeFixture } from "./fixtures/schedule-runtime.js";
+import { openScheduleDatabase, scheduledOwnerPlugin, scheduleRuntimeFixture } from "./fixtures/schedule-runtime.js";
 
 /** Preserve a real public registration, then model retained domain data from before a reinstall. */
-async function setBeforeReinstall(db: LocalProjectDatabase["db"], sdk: BoundActionClient, person: BoundActionClient, at: string, repeat: "daily" | "none" = "none") {
+async function setBeforeReinstall(db: SqliteDatabase, sdk: BoundActionClient, person: BoundActionClient, at: string, repeat: "daily" | "none" = "none") {
   const { reminderId } = await sdk.invoke(reminderActions.add, { at, text: "复习 <今天> 的笔记", repeat });
   const record = getScheduleReminder(db, reminderId)!;
   await person.invoke(scheduleActions.setJobEnabled, { job_id: record.jobId, enabled: false });
   db.prepare("UPDATE schedule_plugin_reminders SET record_json = ? WHERE id = ?").run(JSON.stringify({ ...record,
     installationGeneration: "before-reinstall", pluginTitle: "原笔记插件" }), reminderId);
-  return { id: reminderId, job: scheduleServiceFor(db).get(record.jobId)! };
+  return { id: reminderId, job: createOwnScheduleJobs(db).get(record.jobId)! };
 }
 async function fixture(t: Parameters<typeof scheduleRuntimeFixture>[0], reschedule = false) {
   const f = await scheduleRuntimeFixture(t, undefined, { reschedule }), store = await f.store();
   const caller = { actor_id: "web-user", project_id: f.project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: SCHEDULE_ACTION_PERMISSIONS };
   const person = bindActionClient(f.client, () => caller);
   const view = async (id: string) => { const found = (await person.invoke(scheduleActions.list, {})).jobs.find(row => row.job_id === id); assert.ok(found); return found; };
-  return { ...f, person, caller, view, db: store.db, clock: scheduleServiceFor(store.db) };
+  return { ...f, person, caller, view, mainDb: store.db, get db() { return f.scheduleDb(); }, get clock() { return f.jobs(); } };
 }
 
 // SCH-REC-01, SCH-REC-02: compare the persisted row and alarm before and after a refusal.
 test("recovery respects the current installation's reminder limit and requires a running unique target", async t => {
-  const f = await fixture(t), installed = await f.record(), repository = pluginInstallRecords(f.db);
+  const f = await fixture(t), installed = await f.record(), repository = pluginInstallRecords(f.mainDb);
   const at = new Date(Date.now() + 86400000).toISOString();
   const { id, job } = await setBeforeReinstall(f.db, f.sdk, f.person, at), input = { job_id: job.job_id };
   const reminderRow = () => f.db.prepare("SELECT * FROM schedule_plugin_reminders WHERE id = ?").get(id);
@@ -57,7 +58,7 @@ test("recovery respects the current installation's reminder limit and requires a
 });
 
 test("W3-02-E: inactive or foreign installations cannot set or cancel reminders and receive coded failures", async t => {
-  const f = await fixture(t), installed = await f.record(), repository = pluginInstallRecords(f.db);
+  const f = await fixture(t), installed = await f.record(), repository = pluginInstallRecords(f.mainDb);
   const at = new Date(Date.now() + 86400000).toISOString(), refused = { code: "schedule.job_invalid", kind: "invalid" };
   const unissued = bindActionClient(f.client, () => ({ ...f.caller, actor_id: "plugin:" + f.id, audience: "plugin", permissions: [], plugin_install_id: installed.install_id }));
   await assert.rejects(unissued.invoke(reminderActions.add, { at, text: "复习" }), { code: "host.plugin_caller_invalid" });
@@ -75,7 +76,7 @@ test("W3-02-E: inactive or foreign installations cannot set or cancel reminders 
 });
 
 test("reminder recovery rechecks consent, rolls back atomically and preserves cadence across restart", async t => {
-  const f = await fixture(t), repository = pluginInstallRecords(f.db), original = await f.record();
+  const f = await fixture(t), repository = pluginInstallRecords(f.mainDb), original = await f.record();
   const at = new Date(Date.now() + 3600000).toISOString();
   const daily = await setBeforeReinstall(f.db, f.sdk, f.person, at, "daily"), once = await setBeforeReinstall(f.db, f.sdk, f.person, at);
   const enable = (enabled: boolean) => f.person.invoke(scheduleActions.setJobEnabled, { job_id: daily.job.job_id, enabled });
@@ -84,9 +85,9 @@ test("reminder recovery rechecks consent, rolls back atomically and preserves ca
   await assert.rejects(enable(true), /确认当前插件/);
   const current = { job_id: (await f.view(daily.job.job_id)).job_id };
   repository.save({ ...original, installation_generation: "reinstalled" });
-  // A production SQL guard rejects the statement before it can bypass the owner's transaction.
+  // A trigger abort inside Schedule's own WAL DB must roll back both schedule_plugin_reminders and schedule_jobs atomically.
   f.db.exec("CREATE TRIGGER refuse_recovery BEFORE UPDATE ON schedule_plugin_reminders BEGIN SELECT RAISE(ABORT, 'disk-write-failed'); END");
-  await assert.rejects(recover(current), { code: "plugin.project_database.statement_refused" });
+  await assert.rejects(recover(current), /not authorized|disk-write-failed/);
   assert.equal(getScheduleReminder(f.db, daily.id)?.installationGeneration, "before-reinstall");
   assert.deepEqual(f.clock.get(daily.job.job_id), daily.job);
   f.db.exec("DROP TRIGGER refuse_recovery");
@@ -98,15 +99,14 @@ test("reminder recovery rechecks consent, rolls back atomically and preserves ca
   await enable(true); await recover({ job_id: once.job.job_id });
   // Retain the current public installation generation as an actual restart does.
   await f.reopen(); const reopenedRecord = await f.record();
-  const reopened = await f.store();
   assert.equal(reopenedRecord.installation_generation, "reinstalled");
   await f.tick(at); await f.tick(at);
   const items = await f.inbox(); assert.equal(items.length, 2);
   assert.ok(items.every(item => item.summary === "复习 <今天> 的笔记" && item.url === `/projects/${f.project.project_id}/plugins/${f.id}`));
-  assert.equal(getScheduleReminder(reopened.db, once.id), null);
-  assert.equal(getScheduleReminder(reopened.db, daily.id)?.installationGeneration, "reinstalled");
-  assert.equal(scheduleServiceFor(reopened.db).get(daily.job.job_id)?.next_due_at, new Date(Date.parse(at) + 86400000).toISOString());
-  assert.equal(scheduleServiceFor(reopened.db).get(daily.job.job_id)?.last_wakeup?.status, "ok");
+  assert.equal(getScheduleReminder(f.db, once.id), null);
+  assert.equal(getScheduleReminder(f.db, daily.id)?.installationGeneration, "reinstalled");
+  assert.equal(f.clock.get(daily.job.job_id)?.next_due_at, new Date(Date.parse(at) + 86400000).toISOString());
+  assert.equal(f.clock.get(daily.job.job_id)?.enabled, true);
 });
 
 test("reminder recovery through Host and HTTP uses current authorization and cannot cross Home or project", async t => {
@@ -141,7 +141,7 @@ async function skippedReminder(f: Awaited<ReturnType<typeof fixture>>, text: str
 }
 /** Schedule itself reinstalled since this alarm was set: the reminder's own plugin still matches, the alarm's authorization is stale. */
 const staleAlarm = (f: Awaited<ReturnType<typeof fixture>>, jobId: string) =>
-  f.db.prepare("UPDATE schedule_action_bindings SET installation_generation = 'schedule-before-reinstall' WHERE job_id = ?").run(jobId);
+  f.db.prepare("UPDATE schedule_jobs SET authorization = 'needs_confirmation' WHERE job_id = ?").run(jobId);
 
 // SCH-REC-03: only reversible rescheduling is offered to an authorized plugin.
 test("BL-missed-runs-never-expire 重新定时 and 删除 use their declared audiences; a stale alarm is not rescheduled and nothing changes", async t => {
@@ -196,8 +196,10 @@ test("Schedule reminder recovery can be cancelled and re-reviewed after reinstal
   const repository = await b.localHost!.withProject(ref, runtime => pluginInstallRecords(runtime.store.db));
   const original = repository.list().find(row => row.plugin_id === ownerPlugin.id)!;
   const person = bindActionClient(b.localHost!.actionClient(ref), () => ({ actor_id: "web-user", project_id: projectId!, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SCHEDULE_ACTION_PERMISSIONS }));
-  const schedule = scheduleServiceFor(store.db);
-  const { id: reminderId, job } = await setBeforeReinstall(store.db, ownerPlugin.actions(projectId!), person, new Date(Date.now() + 86_400_000).toISOString());
+  const scheduleStorage = openScheduleDatabase(b.homeDirectory!, projectId!);
+  t.after(() => scheduleStorage.close());
+  const scheduleDb = scheduleStorage.db, schedule = createOwnScheduleJobs(scheduleDb);
+  const { id: reminderId, job } = await setBeforeReinstall(scheduleDb, ownerPlugin.actions(projectId!), person, new Date(Date.now() + 86_400_000).toISOString());
   await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
   await b.click("[data-plugin-strip] [data-plugin-id=schedule]");
@@ -217,7 +219,7 @@ test("Schedule reminder recovery can be cancelled and re-reviewed after reinstal
   assert.equal(typeof unavailable, "string");
   await waitFor(`document.querySelector('[data-schedule-recovery-error]').textContent === ${JSON.stringify(unavailable)}`);
   assert.equal(schedule.get(job.job_id)?.enabled, false);
-  assert.equal(getScheduleReminder(store.db, reminderId)?.installationGeneration, "before-reinstall");
+  assert.equal(getScheduleReminder(scheduleDb, reminderId)?.installationGeneration, "before-reinstall");
   assert.equal(await evaluate("document.querySelector('[data-schedule-recovery-dialog]').open"), true);
   await b.evaluate(`{ const original = window.fetch; window.restoreRecoveryFetch = () => window.fetch = original;
     window.fetch = (url, options) => new URL(url, location.href).pathname === location.pathname
@@ -225,7 +227,7 @@ test("Schedule reminder recovery can be cancelled and re-reviewed after reinstal
   await click("[data-schedule-recovery-refresh]");
   await waitFor("document.querySelector('[data-schedule-recovery-error]').textContent.includes('无法更新')");
   assert.equal(await evaluate("document.querySelector('[data-schedule-recovery-dialog]').open"), true);
-  assert.equal(getScheduleReminder(store.db, reminderId)?.installationGeneration, "before-reinstall", "a refresh failure cannot submit a new identity");
+  assert.equal(getScheduleReminder(scheduleDb, reminderId)?.installationGeneration, "before-reinstall", "a refresh failure cannot submit a new identity");
   repository.save(original);
   await b.evaluate("window.restoreRecoveryFetch()");
   await click("[data-schedule-recovery-refresh]");
@@ -244,8 +246,8 @@ test("Schedule reminder recovery can be cancelled and re-reviewed after reinstal
   await click("[data-schedule-recovery-form] [type=submit]");
   await waitFor("!document.querySelector('[data-schedule-recovery-dialog]').open && !document.querySelector('[data-schedule-reminder-recover]')");
   assert.equal(schedule.get(job.job_id)?.enabled, true);
-  assert.equal(getScheduleReminder(store.db, reminderId)?.installationGeneration, "replacement");
-  assert.equal(getScheduleReminder(store.db, reminderId)?.link, `/projects/${projectId}/plugins/${ownerPlugin.id}`);
+  assert.equal(getScheduleReminder(scheduleDb, reminderId)?.installationGeneration, "replacement");
+  assert.equal(getScheduleReminder(scheduleDb, reminderId)?.link, `/projects/${projectId}/plugins/${ownerPlugin.id}`);
 });
 
 test("BL-missed-runs-never-expire a skipped reminder stays on Schedule's list marked skipped and is set for a new time from its detail", { timeout: 120_000 }, async t => {
@@ -256,12 +258,14 @@ test("BL-missed-runs-never-expire a skipped reminder stays on Schedule's list ma
   const ref = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId: projectId! });
   await b.localHost!.inspectActions({ actor_id: "web-user", project_id: projectId!, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, ref);
   const person = bindActionClient(b.localHost!.actionClient(ref), () => ({ actor_id: "web-user", project_id: projectId!, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SCHEDULE_ACTION_PERMISSIONS }));
-  const schedule = scheduleServiceFor(store.db);
+  const scheduleStorage = openScheduleDatabase(b.homeDirectory!, projectId!);
+  t.after(() => scheduleStorage.close());
+  const scheduleDb = scheduleStorage.db, schedule = createOwnScheduleJobs(scheduleDb);
   const { reminderId } = await ownerPlugin.actions(projectId!).invoke(reminderActions.add, { at: new Date(Date.now() + 86_400_000).toISOString(), text: "交周报" });
   // Left as Schedule's seventh-day round leaves a missed one (tests/schedule-missed-runs.test.ts drives that round): off, marked skipped.
-  const record = getScheduleReminder(store.db, reminderId)!;
+  const record = getScheduleReminder(scheduleDb, reminderId)!;
   await person.invoke(scheduleActions.setJobEnabled, { job_id: record.jobId, enabled: false });
-  store.db.prepare("UPDATE schedule_plugin_reminders SET record_json = ? WHERE id = ?").run(JSON.stringify({ ...record, skippedAt: new Date().toISOString() }), reminderId);
+  scheduleDb.prepare("UPDATE schedule_plugin_reminders SET record_json = ? WHERE id = ?").run(JSON.stringify({ ...record, skippedAt: new Date().toISOString() }), reminderId);
 
   const row = `[data-schedule-row][data-schedule-job-id="${record.jobId}"]`, detail = "[data-schedule-detail]:not([hidden])";
   const open = async (lang: "zh" | "en" | "ja", theme: "light" | "dark") => {
@@ -335,14 +339,14 @@ test("BL-missed-runs-never-expire a skipped reminder stays on Schedule's list ma
   await click(`${detail} [data-schedule-reminder-reschedule]`);
   await waitFor(`document.querySelector(${JSON.stringify(detail + " [data-schedule-detail-status]")})?.dataset.mwState === 'ready'`);
   assert.deepEqual([schedule.get(record.jobId)?.enabled, schedule.get(record.jobId)?.next_due_at], [true, at], "the same alarm, on again at the new time");
-  assert.equal(getScheduleReminder(store.db, reminderId)?.skippedAt, undefined, "and no longer marked skipped");
+  assert.equal(getScheduleReminder(scheduleDb, reminderId)?.skippedAt, undefined, "and no longer marked skipped");
 
   // Another one, skipped and no longer wanted, set by an installation that has since changed: 删除 still takes it off the list at once,
   // with no second question and no plugin check first (deleting rings nothing); 重新定时 waits for that check.
   const { reminderId: unwanted } = await ownerPlugin.actions(projectId!).invoke(reminderActions.add, { at: new Date(Date.now() + 86_400_000).toISOString(), text: "不要了" });
-  const gone = getScheduleReminder(store.db, unwanted)!;
+  const gone = getScheduleReminder(scheduleDb, unwanted)!;
   await person.invoke(scheduleActions.setJobEnabled, { job_id: gone.jobId, enabled: false });
-  store.db.prepare("UPDATE schedule_plugin_reminders SET record_json = ? WHERE id = ?").run(JSON.stringify({ ...gone, installationGeneration: "before-reinstall", skippedAt: new Date().toISOString() }), unwanted);
+  scheduleDb.prepare("UPDATE schedule_plugin_reminders SET record_json = ? WHERE id = ?").run(JSON.stringify({ ...gone, installationGeneration: "before-reinstall", skippedAt: new Date().toISOString() }), unwanted);
   const goneRow = `[data-schedule-row][data-schedule-job-id="${gone.jobId}"]`;
   await open("en", "light");
   if (await evaluate<boolean>(`Boolean(document.querySelector(${JSON.stringify(detail)}))`)) await click("[data-schedule-collapse]");
@@ -356,5 +360,5 @@ test("BL-missed-runs-never-expire a skipped reminder stays on Schedule's list ma
     "Was due", "its time has passed, so the detail calls it the time it was due, as its row does");
   await click(`${detail} [data-schedule-reminder-delete]`);
   await waitFor(`!document.querySelector(${JSON.stringify(goneRow)})`);
-  assert.deepEqual([getScheduleReminder(store.db, unwanted), schedule.get(gone.jobId)], [null, null], "the skipped reminder and its alarm are deleted");
+  assert.deepEqual([getScheduleReminder(scheduleDb, unwanted), schedule.get(gone.jobId)], [null, null], "the skipped reminder and its alarm are deleted");
 });

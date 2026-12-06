@@ -4,6 +4,7 @@ import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { ProjectsModule } from "@molis-ai/molis-work-module-projects";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { installIdentity, registerPluginOffHere, resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
 import { installedLocalePacks } from "./installed-plugin-definition.js";
 import { manifestWordResolver } from "./ui-text-provider.js";
@@ -376,10 +377,10 @@ export class PartitionPluginHost {
     // person. The entry is taken off only once this succeeded (`DueTimer`): a failure is tried again.
     this.services ??= new PartitionPlatformServices({ home: this.home, assembly: this.assembly,
       libraries: (partitionId, installId) => this.overviewLibrariesFor(partitionId, installId),
-      deliverDue: async (_lease, entry) => {
+      deliverDue: (_lease, entry) => withCallId(newCallId(), async () => {
         const startedAt = new Date(), told = await this.deliverDue(entry);
         dueWakeupRecord(this.home, entry, startedAt, { outcome: told ? "succeeded" : "no_action" });
-      },
+      }),
       // Every wake that failed, the instance not started included; the entry stays and is tried again.
       failed: (entry, error) => {
         dueWakeupRecord(this.home, entry, new Date(), { outcome: "failed", error });

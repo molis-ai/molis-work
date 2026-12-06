@@ -226,6 +226,7 @@
     "schedule.actions.runs-overview.title": "Scheduled runs overview",
     "schedule.actions.runs-overview.description": "Lists upcoming automatic runs and missed runs waiting for your choice. Read-only.",
     "schedule.actions.runs-decide.title": "Handle missed scheduled run",
-    "schedule.actions.runs-decide.description": "Runs a missed scheduled task once now, or skips it."
+    "schedule.actions.runs-decide.description": "Runs a missed scheduled task once now, or skips it.",
+    "schedule.project-deletion.data": "Scheduled tasks and reminders"
   }
 }

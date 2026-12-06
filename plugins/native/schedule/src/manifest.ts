@@ -5,7 +5,7 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { scheduleAgentManifest } from "./roles.js";
 import { SCHEDULE_UI_CONTRIBUTION_ID } from "./ui.js";
 import { SCHEDULE_ACTIONS, scheduleActions } from "./actions.js";
-import { SCHEDULE_PROJECT_DATABASE } from "./database.js";
+import { SCHEDULE_DATABASE } from "./database.js";
 import { REMINDER_ACTIONS } from "./reminder-actions.js";
 import { SCHEDULE_OPERATION_ACTIONS } from "./operation-actions.js";
 import { SCHEDULE_RECONCILE_JOB, scheduleRunsActions, scheduleWakeupActions } from "./background-actions.js";
@@ -51,8 +51,7 @@ export const scheduleManifest: PluginManifest = {
       description: "本项目的定时任务、提醒，以及其他插件登记的定时操作和它们的原输入", description_text: { key: "schedule.read-group.operations.description" },
       actions: [scheduleActions.list.capability_id, scheduleActions.searchEntries.capability_id, scheduleActions.subject.capability_id] },
   ],
-  background: { jobs: [{ job_id: SCHEDULE_RECONCILE_JOB, reason: "恢复未完成的排期并标记中断的执行", permissions: ["storage:private", "schedule:read", "schedule:write", "plugins:read"] }],
-    wakeups: Object.values(scheduleWakeupActions).map(({ capability_id, version, action }) => ({ action: { capability_id, version }, reason: action.title })) },
+  background: { jobs: [{ job_id: SCHEDULE_RECONCILE_JOB, reason: "恢复未完成的排期并标记中断的执行", permissions: ["storage:private", "schedule:read", "schedule:write", "plugins:read", "notifications:write"] }] },
   routes: [
     { route_id: "schedule.list", method: "GET", path: "/list", permission: "schedule:read" },
     { route_id: "schedule.readiness", method: "GET", path: "/readiness", permission: "schedule:read" },
@@ -69,9 +68,9 @@ export const scheduleManifest: PluginManifest = {
   ],
   artifacts: { produces: [], consumes: [] },
   agent: scheduleAgentManifest,
-  sync: { protocol_version: 1, collections: [{ id: "conversation_tasks", tracking: scheduleTracking, title: "定时对话任务", schema_version: 1, requires: [] }] },
-  databases: { project: SCHEDULE_PROJECT_DATABASE },
-  // Its upcoming and missed runs, as rows of the platform's summary table in the partition's main database (V17).
+  sync: { protocol_version: 1, collections: [{ id: "conversation_tasks", database: "partition", tracking: scheduleTracking, title: "定时对话任务", schema_version: 1, requires: [] }] },
+  databases: { partition: SCHEDULE_DATABASE },
+  // Its upcoming runs, written to `molis_overview_rows` inside Schedule's own WAL partition DB.
   overview_projection: { kinds: ["scheduled_run"] },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "schedule" },
     help: {

@@ -1,7 +1,8 @@
 import type { TestContext } from "node:test";
-import { mainOverviewLibrary, openPluginProjectLibrary, overviewWriteJoiner, pluginOverviewFor, runningPartitionPlatformServices, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { mainOverviewLibrary, openPartitionPluginDatabase, openPluginProjectLibrary, overviewWriteJoiner, partitionPluginScope, pluginOverviewFor, runningPartitionPlatformServices, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import type { OverviewKind, PluginInstanceRecord, PluginManifest, PluginOverviewRows } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
+import { overviewRows } from "@molis-ai/molis-work-plugin-sdk";
 
 /**
  * Writes a main-database plugin's overview rows (V17) as its running instance does, through the platform's own `services.overview`: in
@@ -18,6 +19,22 @@ export async function writeMainOverviewRows(home: string, store: Pick<LocalProje
     overviewWriteJoiner(home, projectId, installId, () => mainOverviewLibrary(home, projectId, installId, manifest)));
   if (!client) throw new Error(`${manifest.plugin_uuid} 没有声明主库总览`);
   await library.transaction(async () => {}, tx => client.join(tx, write));
+}
+
+/**
+ * Writes a partition-database plugin's overview rows (`molis_overview_rows` inside `<partition>/libraries/<plugin_uuid>.db`)
+ * through `openPartitionPluginDatabase` and notifies the Home's overview index.
+ */
+export async function writePartitionOverviewRows(home: string, projectId: string, manifest: PluginManifest,
+  write: (rows: PluginOverviewRows) => void): Promise<void> {
+  const installId = installIdentity(manifest);
+  const scope = partitionPluginScope(home, projectId, manifest.plugin_uuid, installId);
+  const library = openPartitionPluginDatabase(scope, home, manifest, () => {}, { install_id: installId, installation_generation: "1" });
+  try {
+    await library.client.transaction(async () => {}, tx => write(overviewRows(tx)));
+  } finally {
+    library.close();
+  }
 }
 
 /** Read one row per page so observing both projects requires the Home reader to follow its cursor. */

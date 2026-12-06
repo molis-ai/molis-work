@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { type ScheduleJobRecord, type ScheduleRegisterInput, type ScheduleWakeupControl, type ScheduleWakeupInput, type ScheduleWakeupReply } from "@molis-ai/molis-work-contracts/services/scheduler";
 import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import type { ScheduleTaskDatabase } from "./tasks.js";
-import { scheduleErrors } from "./error.js";
+import { isScheduleJobNotFound, scheduleErrors } from "./error.js";
 import { SCHEDULE_PLUGIN_ID } from "./manifest.js";
 import { jobTitle } from "./job-title.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -80,7 +80,7 @@ export function prepareScheduledOperation(db: ScheduleTaskDatabase, input: Sched
 
 function removeScheduledOperation(db: ScheduleTaskDatabase, schedule: ScheduledOperationScheduler, run: ScheduledOperation): void {
     try { schedule.cancel(run.jobId, run.jobOwner); }
-    catch (error) { if (!(error instanceof ActionError) || error.code !== "scheduler.job_not_found") throw error; }
+    catch (error) { if (!isScheduleJobNotFound(error)) throw error; }
     db.prepare("DELETE FROM schedule_operation_occurrences WHERE operation_id = ?").run(run.id);
     db.prepare("DELETE FROM schedule_operations WHERE id = ?").run(run.id);
 }

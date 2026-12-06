@@ -11,6 +11,7 @@ import { getScheduledOperation, saveScheduledOperation, scheduledOperationForJob
 import { getScheduleReminder, markScheduleReminderSkipped } from "./reminders.js";
 import { getScheduleConversationTask, setScheduleConversationTaskEnabled, type ScheduleTaskDatabase } from "./tasks.js";
 import { nextDailyLocalDue } from "./calendar.js";
+import type { OwnScheduleJobs } from "./own-scheduler.js";
 
 /**
  * What Schedule missed while Molis Work was not running or the computer slept (User 12-06 §5.3: missed runs are never caught up):
@@ -103,6 +104,35 @@ function endOnce(db: ScheduleTaskDatabase, kind: MissedKind, ref: string, dueAt:
     }
   }
   return false;
+}
+
+/**
+ * Settles enabled jobs in Schedule's own `schedule_jobs` whose due time is past the missed grace window (e.g., while
+ * Molis Work was closed and the due registry expired their entry without waking — User 12-06 §5.3). Records each missed
+ * occurrence as skipped, ends any one-time item behind it, and advances repeating jobs / disables one-shot jobs.
+ */
+export function settleMissedScheduleJobs(db: ScheduleTaskDatabase, schedule: Pick<OwnScheduleJobs, "list" | "isExecuting" | "advanceAfterWake">, nowMs: number): boolean {
+  let changed = false;
+  const at = new Date(nowMs);
+  const atIso = at.toISOString();
+  const cutoff = new Date(nowMs - ENDED_KEPT_MS).toISOString();
+  for (const job of schedule.list()) {
+    if (!job.enabled || job.plugin_id !== SCHEDULE_PLUGIN_ID || schedule.isExecuting(job.job_id)) continue;
+    const kind = KIND_BY_CAPABILITY[job.capability_id];
+    if (!kind || !runIsMissed(job.next_due_at, nowMs)) continue;
+    const current = target(db, kind, job.job_id, job.object_ref);
+    if (current) {
+      const runId = missedRunId(kind, current.ref, job.next_due_at);
+      db.prepare("DELETE FROM schedule_missed_runs WHERE ((decision IS NOT NULL AND decided_at < ?) OR (decision IS NULL AND due_at < ?))")
+        .run(cutoff, cutoff);
+      db.prepare(`INSERT INTO schedule_missed_runs (run_id, kind, ref, title, due_at, missed_at, decision, decided_at) VALUES (?, ?, ?, ?, ?, ?, 'skip', ?)
+        ON CONFLICT(run_id) DO NOTHING`).run(runId, kind, current.ref, current.title, job.next_due_at, atIso, atIso);
+      endOnce(db, kind, current.ref, job.next_due_at, nowMs);
+    }
+    schedule.advanceAfterWake(job.job_id, job.next_due_at, at);
+    changed = true;
+  }
+  return changed;
 }
 
 /**

@@ -382,7 +382,7 @@ export function mountHome(host: HomeHost) {
     const request = arranging = new AbortController();
     // Where the person is on the page stays put across the redraw: a field they moved into keeps the focus.
     const active = root.ownerDocument.activeElement instanceof HTMLElement && groups.contains(root.ownerDocument.activeElement) ? root.ownerDocument.activeElement : null;
-    const keep = active && ["homeLayoutForm", "homeLayoutCount", "homeLayoutTitle", "homeLayoutBody", "homeControl"].flatMap(name => {
+    const keep = active && ["homeLayoutStyle", "homeLayoutCount", "homeLayoutTitle", "homeLayoutBody", "homeControl"].flatMap(name => {
       const value = active.dataset[name];
       return value === undefined ? [] : [`[data-${name.replace(/[A-Z]/gu, letter => "-" + letter.toLowerCase())}="${CSS.escape(value)}"]`];
     })[0];
@@ -408,8 +408,8 @@ export function mountHome(host: HomeHost) {
   groups.addEventListener("change", event => {
     const target = event.target;
     if (!(target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement) || !adjusting) return;
-    const { homeLayoutForm: form, homeLayoutCount: count, homeLayoutTitle: title, homeLayoutBody: body } = target.dataset;
-    if (form !== undefined) edit({ kind: "form", index: Number(form), form: target.value as "row" | "card" | "" });
+    const { homeLayoutStyle: style, homeLayoutCount: count, homeLayoutTitle: title, homeLayoutBody: body } = target.dataset;
+    if (style !== undefined) edit({ kind: "style", index: Number(style), style: target.value as "row" | "card" | "" });
     else if (count !== undefined) {
       const value = target.value.trim() === "" ? null : Number(target.value);
       if (value === null || Number.isSafeInteger(value) && value >= 1) edit({ kind: "count", index: Number(count), count: value });

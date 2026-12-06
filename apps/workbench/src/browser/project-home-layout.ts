@@ -25,7 +25,7 @@ export function homeBlocks(layout: HomeLayout | null | undefined, plugins: reado
 export type LayoutEdit =
   | { kind: "move"; index: number; by: -1 | 1 }
   | { kind: "toggle"; index: number }
-  | { kind: "form"; index: number; form: "row" | "card" | "" }
+  | { kind: "style"; index: number; style: "row" | "card" | "" }
   | { kind: "count"; index: number; count: number | null }
   | { kind: "text"; index: number; title: string; body: string }
   | { kind: "remove"; index: number }
@@ -46,8 +46,12 @@ export function editLayout(blocks: readonly HomeBlock[], edit: LayoutEdit): Home
       break;
     }
     case "toggle": next[edit.index] = block.hidden ? without(block, "hidden") : { ...block, hidden: true }; break;
-    case "form": if (block.kind !== "plugin") return null;
-      next[edit.index] = edit.form ? { ...block, form: edit.form } : without(block, "form"); break;
+    case "style": {
+      if (block.kind !== "plugin") return null;
+      const { form: _drawn, ...rest } = block;
+      next[edit.index] = edit.style ? { ...rest, form: edit.style } : rest;
+      break;
+    }
     case "count": if (block.kind === "text") return null;
       next[edit.index] = edit.count === null ? without(block, "count") : { ...block, count: edit.count }; break;
     case "text": if (block.kind !== "text") return null;
@@ -77,8 +81,8 @@ const control = (label: string, key: string, extra: Record<string, string> = {})
 /** The quiet controls one block carries while the person adjusts the page. */
 export function adjustControls(block: HomeBlock, index: number, total: number): string {
   const key = blockKey(block), count = block.kind === "text" ? undefined : block.count;
-  const form = block.kind === "plugin" ? `<label class="home-adjust__field"><span>${e(word("form"))}</span><select class="mw-select" data-home-layout-form="${index}">${
-    (["", "row", "card"] as const).map(value => `<option value="${value}"${(block.form ?? "") === value ? " selected" : ""}>${e(word("form." + (value || "auto")))}</option>`).join("")}</select></label>` : "";
+  const style = block.kind === "plugin" ? `<label class="home-adjust__field"><span>${e(word("style"))}</span><select class="mw-select" data-home-layout-style="${index}">${
+    (["", "row", "card"] as const).map(value => `<option value="${value}"${(block.form ?? "") === value ? " selected" : ""}>${e(word("style." + (value || "auto")))}</option>`).join("")}</select></label>` : "";
   const placeholder = defaultRows(block);
   const rows = placeholder === undefined ? "" : `<label class="home-adjust__field"><span>${e(word("count"))}</span><input class="mw-input" type="number" min="1" step="1" inputmode="numeric" data-home-layout-count="${index}" value="${count ?? ""}" placeholder="${placeholder}"></label>`;
   const text = block.kind === "text" ? `<label class="home-adjust__field"><span>${e(word("text-title"))}</span><input class="mw-input" data-home-layout-title="${index}" value="${e(block.title)}"></label>`
@@ -87,7 +91,7 @@ export function adjustControls(block: HomeBlock, index: number, total: number): 
     + control(word("up"), "layout:move-up:" + index, index === 0 ? { disabled: "" } : {})
     + control(word("down"), "layout:move-down:" + index, index === total - 1 ? { disabled: "" } : {})
     + control(word(block.hidden ? "show" : "hide"), "layout:toggle:" + index, { "aria-pressed": String(!block.hidden) })
-    + form + rows + text
+    + style + rows + text
     + (block.kind === "text" ? control(word("remove"), "layout:remove:" + index) : "")
     + `</div>`;
 }

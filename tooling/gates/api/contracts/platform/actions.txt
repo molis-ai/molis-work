@@ -896,8 +896,7 @@ export interface ActionSubjectContext {
         id: string;
     };
     project_id?: string | null;
-    offset?: number;
-    length?: number;
+    next_cursor: string | null;
 }
 
 export interface ActionSubjectCurrentState extends ActionSubjectState {
@@ -4193,17 +4192,16 @@ export declare const SEARCH_SURFACE_SCHEMA: {
 export declare const SUBJECT_CONTEXT_INPUT_SCHEMA: {
     readonly type: "object";
     readonly properties: {
-        readonly subject_id: {
-            readonly type: "string";
-            readonly minLength: 1;
-        };
-        readonly offset: {
-            readonly type: "integer";
-            readonly minimum: 0;
+        readonly cursor: {
+            readonly type: readonly ["string", "null"];
         };
         readonly page_size: {
             readonly type: "integer";
             readonly minimum: 1;
+        };
+        readonly subject_id: {
+            readonly type: "string";
+            readonly minLength: 1;
         };
     };
     readonly required: readonly ["subject_id"];
@@ -4212,14 +4210,6 @@ export declare const SUBJECT_CONTEXT_INPUT_SCHEMA: {
 export declare const SUBJECT_CONTEXT_OUTPUT_SCHEMA: {
     type: string;
     properties: {
-        offset: {
-            readonly type: "integer";
-            readonly minimum: 0;
-        };
-        length: {
-            readonly type: "integer";
-            readonly minimum: 0;
-        };
         open: {
             type: string;
             properties: {
@@ -4283,6 +4273,9 @@ export declare const SUBJECT_CONTEXT_OUTPUT_SCHEMA: {
         truncated: {
             type: string;
         };
+        next_cursor: {
+            readonly type: readonly ["string", "null"];
+        };
     };
     required: string[];
 };
@@ -4333,6 +4326,9 @@ export declare const SUBJECT_CONTEXT_OUTPUT_SCHEMA_WITHOUT_OPEN: {
         };
         truncated: {
             type: string;
+        };
+        next_cursor: {
+            readonly type: readonly ["string", "null"];
         };
     };
     required: string[];
@@ -4399,6 +4395,9 @@ export declare const SUBJECT_CONTEXT_OUTPUT_SCHEMA_WITHOUT_PROJECT: {
         };
         truncated: {
             type: string;
+        };
+        next_cursor: {
+            readonly type: readonly ["string", "null"];
         };
     };
     required: string[];
@@ -4639,10 +4638,8 @@ export interface SubjectActionOffer {
     input: unknown;
 }
 
-export interface SubjectContextRequest {
+export interface SubjectContextRequest extends PageRequest {
     subject_id: string;
-    offset?: number;
-    page_size?: number;
 }
 
 export interface SubjectOfferChoice {
@@ -4723,7 +4720,7 @@ export declare const WORKFLOW_CONTENT_SCHEMAS: {
                     readonly type: readonly ["string", "null"];
                 };
             };
-            readonly required: readonly ("items" | "next_cursor")[];
+            readonly required: readonly ("next_cursor" | "items")[];
         };
     };
     readonly read: {
@@ -5844,8 +5841,6 @@ export declare function bindArtifactPreview(definition: ActionDefinition<Artifac
     title?: string;
 }): ActionHandlerBinding;
 
-export declare function bindFileEntriesHandler(definition: ActionDefinition<FileEntriesInput, FileEntriesPage>, list: (caller: ActionCallContext) => readonly FileEntry[] | Promise<readonly FileEntry[]>, availability?: ActionHandlerBinding["availability"]): ActionHandlerBinding;
-
 export declare function bindHomeObjectMoveHandler(definition: ActionDefinition<PlacementMoveInput, PlacementResult>, move: (input: PlacementMoveInput, caller: ActionExecutionContext) => PlacementResult | Promise<PlacementResult>): ActionHandlerBinding;
 
 export declare function bindObjectCopyHandler(definition: ActionDefinition<PlacementCopyInput, PlacementResult>, copy: (input: PlacementCopyInput & {
@@ -5855,8 +5850,6 @@ export declare function bindObjectCopyHandler(definition: ActionDefinition<Place
 export declare function bindObjectMoveHandler(definition: ActionDefinition<PlacementMoveInput, PlacementResult>, move: (input: PlacementMoveInput & {
     from_project_id: string;
 }, caller: ActionExecutionContext) => PlacementResult | Promise<PlacementResult>): ActionHandlerBinding;
-
-export declare function bindSearchEntriesHandler(definition: ActionDefinition<SearchEntriesInput, SearchEntriesPage>, list: (caller: ActionCallContext) => readonly SearchEntry[] | Promise<readonly SearchEntry[]>, availability?: ActionHandlerBinding["availability"]): ActionHandlerBinding;
 
 export declare function bindWorkflowContentHandlers(definitions: WorkflowContentActions | WorkflowSourceContentActions, handlers: WorkflowContentHandlers): ActionHandlerBinding[];
 
@@ -5956,8 +5949,6 @@ export declare function fileContentOf(input: {
     text?: string;
     bytes?: Uint8Array;
 }): FileContent;
-
-export declare function fileEntriesPage(entries: readonly FileEntry[], input: FileEntriesInput): FileEntriesPage;
 
 export declare function findSubjectReader(views: readonly ActionView[], kind: string): SubjectReaderLookup;
 
@@ -6127,11 +6118,6 @@ export declare function referencesAction(saved: Pick<ActionReference, "capabilit
 
 export declare function requireSynchronous<T>(value: T, message?: string): Exclude<T, PromiseLike<unknown>>;
 
-export declare function resolveActionSubject(client: ActionClient, caller: ActionCallContext, subject: ActionSubject, directory?: readonly ActionView[]): Promise<{
-    context: ActionSubjectContext;
-    reader: ActionReference;
-}>;
-
 export declare function retainActionAuthority<Context extends ActionCallContext>(context: Context, origin: ActionReference, beforeEffect?: () => Promise<void>): Context;
 
 export declare function runExpiredUntold(run: {
@@ -6167,17 +6153,13 @@ export declare function sceneConfigurationActions(scene: ActionSceneDefinition):
 
 export declare const sceneMismatchTextKey: (mismatch: ActionSceneMismatch) => string;
 
-export declare function searchEntriesPage(entries: readonly SearchEntry[], input: SearchEntriesInput): SearchEntriesPage & {
-    collection_revision: string;
-};
-
 export declare function searchRevisionOf(parts: readonly string[]): string;
 
 export declare function searchText(value: unknown, max?: number): string;
 
-export declare function subjectContext(input: Omit<ActionSubjectContext, "truncated" | "offset" | "length"> & {
+export declare function subjectContext(input: Omit<ActionSubjectContext, "truncated" | "next_cursor"> & {
     truncated?: boolean;
-}, request?: Pick<SubjectContextRequest, "offset" | "page_size">): ActionSubjectContext;
+}): ActionSubjectContext;
 
 export declare function takesSelectedText(intake: ActionIntake): intake is PersonIntake;
 
@@ -6201,12 +6183,6 @@ export declare function workExecutorRoleOf(action: {
 export declare function workItemPromotionRoleOf(action: TypedActionShape): WorkItemPromotionRole | null;
 
 export declare function workProgressContinuityRoleOf(action: TypedActionShape): WorkProgressContinuityRole | null;
-
-export declare function workflowStartCursor(item: WorkflowStartPosition): string;
-
-export declare function workflowStartPage(items: readonly WorkflowStartItem[], request: PageRequest, defaultSize: number): Page<WorkflowStartItem>;
-
-export declare function workflowStartPosition(cursor?: string | null): WorkflowStartPosition | undefined;
 
 // Declarations the exports above refer to, which no entry exports itself:
 

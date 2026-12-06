@@ -1,6 +1,7 @@
-import { bindActionHandler, bindSearchEntriesHandler, defineSearchEntriesAction, defineSubjectContextAction, searchText, subjectContext,
+import { bindSearchEntriesHandler, bindPresentationOverviewHandler, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { bindActionHandler, defineSearchEntriesAction, defineSubjectContextAction, searchText,
   type ActionHandlerBinding, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction, bindPresentationOverviewHandler,
+import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction,
   type PresentationDeclaration, type PresentationLede, type PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { WORK_BRIEF_READ } from "./actions.js";
 import { workBriefErrors } from "./error.js";
@@ -91,11 +92,11 @@ export function createPresentationHandlers(read: <T>(run: (store: BriefStore) =>
     bindSearchEntriesHandler(entries, () => read(store => store.list().filter(brief => brief.current_version > 0).map(brief => ({
       subject: { kind: BRIEF_KIND, id: brief.brief_id }, revision: String(brief.revision), title: brief.title || "Work Brief",
       summary: searchText(store.version(brief)?.claims.map(claim => claim.text).join(" ") ?? "", 400), updated_at: brief.updated_at, content: "context" as const, open: open(brief) })))),
-    bindActionHandler(subject, input => read(store => {
+    bindActionHandler(subject, (input, caller) => read(store => {
       const brief = store.find(input.subject_id);
       if (!brief) throw workBriefErrors.not_found("这份简报已不存在", { brief_id: input.subject_id });
-      return subjectContext({ subject: { kind: BRIEF_KIND, id: brief.brief_id }, revision: String(brief.revision), title: brief.title || "Work Brief",
-        content: contentOf(store.version(brief)), open: open(brief) }, input);
+      return subjectContextPage({ subject: { kind: BRIEF_KIND, id: brief.brief_id }, revision: String(brief.revision), title: brief.title || "Work Brief",
+        content: contentOf(store.version(brief)), open: open(brief) }, input, caller);
     })),
   ];
 }

@@ -73,12 +73,9 @@ export interface Page<T> {
 export const PAGE_REQUEST_PROPERTIES = { cursor: { type: ["string", "null"] }, page_size: { type: "integer", minimum: 1 } } as const;
 export const NEXT_CURSOR_SCHEMA = { type: ["string", "null"] } as const;
 
-/** Page an in-memory collection by the owner's unique ordering key. The cursor still works after its row disappears. */
-export function pageByKey<T>(rows: readonly T[], request: PageRequest, defaultSize: number, key: (row: T) => string): Page<T> {
-  const size = request.page_size ?? defaultSize;
-  if (!Number.isSafeInteger(size) || size <= 0) throw new ActionError("actions.input_invalid", "page_size");
-  const remaining = rows.map(row => ({ row, key: key(row) })).filter(entry => request.cursor == null || entry.key > request.cursor);
-  remaining.sort((left, right) => left.key < right.key ? -1 : left.key > right.key ? 1 : 0);
-  const page = remaining.slice(0, size);
-  return { items: page.map(entry => entry.row), next_cursor: remaining.length > size ? page[page.length - 1]!.key : null };
+/** A positive safe integer. The owner supplies the default and can accept a different size on the next page. */
+export function pageSize(value: unknown, defaultSize: number): number {
+  const size = value === undefined ? defaultSize : value;
+  if (typeof size !== "number" || !Number.isSafeInteger(size) || size < 1) throw new ActionError("actions.input_invalid", "page_size");
+  return size;
 }

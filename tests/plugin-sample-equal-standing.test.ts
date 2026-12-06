@@ -223,7 +223,7 @@ export default {
       'standing.cards.read': (_caller, input) => {
         const state = readState(), item = card(state, input.subject_id);
         return { subject: { kind: 'sandbox_card', id: item.id }, revision: String(state.revision),
-          title: item.title, content: item.body || item.title, truncated: false, open: { surface: PLUGIN, id: item.id } };
+          title: item.title, content: item.body || item.title, truncated: false, next_cursor: null, open: { surface: PLUGIN, id: item.id } };
       },
       ${JSON.stringify(STANDING_RECEIVE_STATION + ".content.receive")}: (_caller, input) => {
         const state = readState();

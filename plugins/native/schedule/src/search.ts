@@ -1,4 +1,5 @@
-import { ActionError, bindSearchEntriesHandler, defineSearchEntriesAction, bindActionHandler, defineSubjectContextAction, searchRevisionOf, searchText, subjectContext, type ActionCallContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindSearchEntriesHandler, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, defineSearchEntriesAction, bindActionHandler, defineSubjectContextAction, searchRevisionOf, searchText, type ActionCallContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { scheduleErrors } from "./error.js";
 import type { ScheduleConversationTaskView } from "./tasks.js";
 
@@ -24,8 +25,8 @@ export function createScheduleSearchHandlers(projectId: string, tasks: () => rea
       scoped(caller);
       const task = tasks().find(entry => entry.task_id === input.subject_id);
       if (!task || task.archived) throw scheduleErrors.task_not_found("定时任务已归档或不存在", undefined, { key: "schedule.error.task-missing" });
-      return subjectContext({ subject: { kind: "schedule_task", id: task.task_id }, revision: revisionOf(task), title: task.title, content: contentOf(task),
-        open: { surface: "schedule", id: task.task_id } }, input);
+      return subjectContextPage({ subject: { kind: "schedule_task", id: task.task_id }, revision: revisionOf(task), title: task.title, content: contentOf(task),
+        open: { surface: "schedule", id: task.task_id } }, input, caller);
     }),
   ];
 }

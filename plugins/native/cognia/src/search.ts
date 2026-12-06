@@ -1,4 +1,5 @@
-import { bindFileEntriesHandler, bindSearchEntriesHandler, defineFileEntriesAction, defineSearchEntriesAction, bindActionHandler, defineSubjectContextAction, searchText, subjectContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindFileEntriesHandler, bindSearchEntriesHandler, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { defineFileEntriesAction, defineSearchEntriesAction, bindActionHandler, defineSubjectContextAction, searchText, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { CogniaStore } from "./store.js";
 import { cogniaErrors, type Material } from "./types.js";
 
@@ -24,15 +25,15 @@ export function createCogniaSearchHandlers(withStore: <T>(run: (store: CogniaSto
       subject: { kind: "cognia_material", id: material.id }, revision: revisionOf(material), title: titleOf(material),
       folder: material.path.split("/").slice(0, -1).filter(Boolean).slice(0, 32), media_type: "text/markdown", size: null, updated_at: material.updated_at,
       open: { surface: "cognia", id: material.id } })))),
-    bindActionHandler(cogniaSearchActions.subject, input => withStore(store => {
+    bindActionHandler(cogniaSearchActions.subject, (input, caller) => withStore(store => {
       let material: Material;
       try { material = store.read(input.subject_id); }
       catch (error) {
         if ((error as { code?: string })?.code === "cognia.not_found") throw cogniaErrors.not_found("资料已删除");
         throw error;
       }
-      return subjectContext({ subject: { kind: "cognia_material", id: material.id }, revision: revisionOf(material), title: titleOf(material),
-        content: material.role === "attachment" ? "" : material.body, open: { surface: "cognia", id: material.id } }, input);
+      return subjectContextPage({ subject: { kind: "cognia_material", id: material.id }, revision: revisionOf(material), title: titleOf(material),
+        content: material.role === "attachment" ? "" : material.body, open: { surface: "cognia", id: material.id } }, input, caller);
     })),
   ];
 }

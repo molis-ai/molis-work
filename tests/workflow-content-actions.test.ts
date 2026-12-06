@@ -43,7 +43,7 @@ async function fixture(run: (f: {
         return { subject: { kind: "unknown_draft", id: String(id) }, title };
       };
       return { kind: "app", actions: bindWorkflowContentHandlers(actions, {
-        list: (request, context) => workflowStartPage(db.prepare("SELECT id, title FROM drafts WHERE project = ? ORDER BY id").all(context.project_id).map(row => ({ item_id: String(row.id), title: String(row.title), caption: "草稿", at: null })), request, 2),
+        list: (request, context) => workflowStartPage(db.prepare("SELECT id, title FROM drafts WHERE project = ? ORDER BY id").all(context.project_id).map(row => ({ item_id: String(row.id), title: String(row.title), caption: "草稿", at: null })), request, 2, context),
         read: ({ item_id }, context) => {
           const item = db.prepare("SELECT title, body FROM drafts WHERE id = ? AND project = ?").get(item_id, context.project_id);
           if (!item) throw new ActionError("actions.missing", "草稿不存在");

@@ -1,5 +1,6 @@
+import { bindPresentationOverviewHandler } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction, bindPresentationOverviewHandler,
+import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction,
   type PresentationDeclaration, type PresentationHeldIn, type PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { sourceDeletedAt, type SourceQuery, type SourceRecord } from "./contract/sources.js";
 import { feedPresentationRecords } from "./store/presentation.js";

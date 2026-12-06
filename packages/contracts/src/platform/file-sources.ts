@@ -1,8 +1,8 @@
 import { ActionError } from "./action-errors.js";
-import type { ActionAudience, ActionDefinition, ActionHandlerBinding, ActionCallContext } from "./actions.js";
+import type { ActionAudience, ActionDefinition, ActionHandlerBinding } from "./actions.js";
 import { bindActionHandler, inputSchemaFor } from "./action-input.js";
 import { ACTION_SUBJECT_SCHEMA, type ActionSubject } from "./action-subjects.js";
-import { SEARCH_OPEN_TARGET_SCHEMA, searchRevisionOf, type SearchOpenTarget } from "./search-sources.js";
+import { SEARCH_OPEN_TARGET_SCHEMA, type SearchOpenTarget } from "./search-sources.js";
 import { ARTIFACT_SUBJECT_KIND, artifactSubjectId, type ArtifactVersionRecord } from "../modules/artifacts.js";
 
 /**
@@ -98,26 +98,7 @@ export function isFileContentSource(action: { input_type?: string; output_type?:
   return action.input_type === FILE_CONTENT_INPUT_TYPE && action.output_type === FILE_CONTENT_OUTPUT_TYPE;
 }
 
-/** Page a complete, current list of files; stable order (kind, id) and a revision over every entry. */
-export function fileEntriesPage(entries: readonly FileEntry[], input: FileEntriesInput): FileEntriesPage {
-  const key = (entry: FileEntry) => `${entry.subject.kind}\u0000${entry.subject.id}`;
-  const sorted = [...entries].sort((a, b) => key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0);
-  for (let index = 1; index < sorted.length; index += 1) {
-    if (key(sorted[index - 1]!) === key(sorted[index]!)) throw new ActionError("files.entry_duplicate", "文件条目身份重复");
-  }
-  const collection_revision = searchRevisionOf(sorted.map(entry => `${key(entry)}\u0000${entry.revision}`));
-  const start = input.cursor === null ? 0 : sorted.findIndex(entry => key(entry) > input.cursor!);
-  const from = start < 0 ? sorted.length : start;
-  const page = sorted.slice(from, from + input.limit);
-  const last = page.at(-1);
-  return { entries: page, next_cursor: from + page.length < sorted.length && last ? key(last) : null, collection_revision };
-}
 
-export function bindFileEntriesHandler(definition: ActionDefinition<FileEntriesInput, FileEntriesPage>,
-  list: (caller: ActionCallContext) => readonly FileEntry[] | Promise<readonly FileEntry[]>,
-  availability?: ActionHandlerBinding["availability"]): ActionHandlerBinding {
-  return bindActionHandler(definition, async (input, caller) => fileEntriesPage(await list(caller), input), availability ? { availability } : undefined);
-}
 
 /** Encode the complete text or bytes the owner chose for its preview. */
 export function fileContentOf(input: { subject: ActionSubject; revision: string; title: string; media_type: string; text?: string; bytes?: Uint8Array }): FileContent {

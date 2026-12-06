@@ -11,10 +11,8 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import {
   ActionError,
   bindActionHandler,
-  bindSearchEntriesHandler,
   defineSearchEntriesAction,
   defineSubjectContextAction,
-  searchEntriesPage,
   subjectContext,
   type ActionAudience,
   type ActionAvailability,
@@ -22,7 +20,7 @@ import {
   type SearchEntry,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SEARCH_PROVIDER_ID, searchActions } from "@molis-ai/molis-work-contracts/services/search";
-import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
+import { searchEntriesPage, bindSearchEntriesHandler, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { acquireStorageOwner, homeSqlitePath, openTextSearchIndex } from "@molis-ai/molis-work-storage";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
@@ -205,7 +203,7 @@ test("QEA-11 opening personal-space results preserves the original caller's canc
 /** Every document the index holds for one project, with its text: the catalog's pages, each entry read back whole by its key. */
 function indexedDocuments(index: ReturnType<typeof openTextSearchIndex>, project: string) {
   const rows: NonNullable<ReturnType<typeof index.document>>[] = [];
-  for (let cursor: string | null = "0"; cursor !== null;) {
+  for (let cursor: string | null | undefined; cursor !== null;) {
     const page = index.catalog(project, cursor);
     for (const entry of page.entries) { const row = index.document(entry.source_key, entry.kind, entry.object_id); if (row) rows.push(row); }
     cursor = page.next_cursor;
@@ -250,9 +248,9 @@ test("search source protocol rejects declarations that do not honor the canonica
   assert.deepEqual(inspectActionDeclarations([localOnly], undefined), []);
   const agentOnly = { ...entries, action: { ...entries.action, audiences: ["agent", "mcp"] } };
   assert.match(inspectActionDeclarations([agentOnly], undefined).join(), /搜索来源协议/);
-  const page = searchEntriesPage([3, 1, 2].map(n => ({ subject: { kind: "note", id: `n${n}` }, revision: "1", title: "", summary: "", updated_at: null, content: "summary" as const, open: null })), { cursor: null, limit: 2 });
+  const page = searchEntriesPage([3, 1, 2].map(n => ({ subject: { kind: "note", id: `n${n}` }, revision: "1", title: "", summary: "", updated_at: null, content: "summary" as const, open: null })), { cursor: null, limit: 2 }, "fixture");
   assert.deepEqual(page.entries.map(entry => entry.subject.id), ["n1", "n2"]);
-  const rest = searchEntriesPage([3, 1, 2].map(n => ({ subject: { kind: "note", id: `n${n}` }, revision: "1", title: "", summary: "", updated_at: null, content: "summary" as const, open: null })), { cursor: page.next_cursor, limit: 2 });
+  const rest = searchEntriesPage([3, 1, 2].map(n => ({ subject: { kind: "note", id: `n${n}` }, revision: "1", title: "", summary: "", updated_at: null, content: "summary" as const, open: null })), { cursor: page.next_cursor, limit: 2 }, "fixture");
   assert.deepEqual(rest.entries.map(entry => entry.subject.id), ["n3"]);
   assert.equal(rest.next_cursor, null);
   assert.equal(rest.collection_revision, page.collection_revision);
@@ -759,10 +757,13 @@ test("RAC-2370 restart keeps the index; a missing, corrupt or wrong-version cach
   assert.deepEqual(ids(await ask(f, owner("a"), "甲乙丙", { limit: 50 })), before);
 });
 
-test("pages through results with a cursor bound to the query", async t => {
+test("SLIM-20-L1-cursor search continuations bind the original caller and query", async t => {
   const f = await fixture(t);
   register(f.actions, source(Array.from({ length: 7 }, (_, index) => ({ id: `p${index}`, title: `分页 ${index}`, body: "同样的词", version: 1 }))), { provider_id: "notes-a", project_id: "a" });
   const one = await ask(f, owner("a"), "同样", { limit: 3 });
+  assert.ok(one.next_cursor);
+  await assert.rejects(ask(f, { ...owner("a"), actor_id: "second-person" }, "同样", { cursor: one.next_cursor }), { code: "actions.input_invalid" });
+  await assert.rejects(ask(f, owner("a"), "同样", { cursor: one.next_cursor + "x" }), { code: "actions.input_invalid" });
   const two = await ask(f, owner("a"), "同样", { limit: 3, cursor: one.next_cursor });
   const three = await ask(f, owner("a"), "同样", { limit: 3, cursor: two.next_cursor });
   assert.equal(three.next_cursor, null);

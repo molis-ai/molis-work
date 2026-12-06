@@ -1,5 +1,6 @@
+import { pageCaller, pageByKey } from "@molis-ai/molis-work-plugin-sdk";
 import { createHash } from "node:crypto";
-import { pageByKey } from "@molis-ai/molis-work-contracts/platform/refresh";
+
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { parseArtifactSubjectId } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ActionError, bindActionHandler, definePlacementRelationAction, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding,
@@ -100,7 +101,7 @@ export function createGoalsAttachActionHandlers(windowed: readonly ActionHandler
       const current = new Set((await bindings(caller, input.subject)).map(binding => binding.goal_id));
       const goals = readGoalIds();
       return pageByKey(goals.map(id => ({ subject: asGoal(id), current: current.has(id) })), input, 100,
-        target => (target.current ? "0" : "1") + target.subject.id);
+        target => (target.current ? "0" : "1") + target.subject.id, pageCaller(caller), ["placement.candidates", input.subject.kind, input.subject.id]);
     }),
     bindActionHandler(goalsAttachActions.create, async (input, caller) => {
       // The start of the content becomes the Goal's outcome; where it came from is its why. The same request makes the same Goal.

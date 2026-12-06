@@ -164,7 +164,7 @@ Host 为每个提供 `targets` 的场景自动注册三项真实动作：`scenes
 
 ### 为事项提供上下文
 
-需要让首页或其他消费者围绕插件对象发消息时，用 `defineSubjectContextAction(capabilityId, version, subjectKind, title, permissions)` 声明查询，把定义放入 Manifest 的 `actions`，并在 `start()` 返回对应处理器。处理器从插件自己的数据读取当前对象，以 `subjectContext({ subject: { kind, id }, revision, title, content, attached_to })` 返回正文快照和真实关联。`attached_to` 列出插件自己把它挂到的对象（如一个 Goal：`{ kind: "goal", id }`），只填实际关联，不能猜测。正文超过上限会标记节选；转述其他对象时传入原 `truncated`，不要丢掉节选标记。
+需要让首页或其他消费者围绕插件对象发消息时，用 `defineSubjectContextAction(capabilityId, version, subjectKind, title, permissions)` 声明查询，把定义放入 Manifest 的 `actions`，并在 `start()` 返回对应处理器。处理器从插件自己的数据读取当前对象，以 `subjectContext({ subject: { kind, id }, revision, title, content, attached_to })` 返回正文快照和真实关联。`attached_to` 列出插件自己把它挂到的对象（如一个 Goal：`{ kind: "goal", id }`），只填实际关联，不能猜测。转述主人提供的节选时保留原 `truncated` 标记。
 
 消费者使用 `resolveActionSubject(client, caller, subject)`，从同一个能力目录按语义类型与对象类型发现查询，并以原调用者、固定提供方调用。无需在 Home 增加插件白名单；合同不一致会在注册时拒绝，多个可用提供方则要求消除歧义。权限、安装 grant、停用及升级仍走共同服务。对象查询只提供事实，不授予消息发送权限；首页随后从 Work 目录选择关联会话，没有关联时要求用户明确选择。
 
@@ -419,8 +419,8 @@ FI-C-02：轮询集成的 `health(control)` 与 `sync(input, control)` 必须透
 
 ## Paging helpers
 
-Use `pageByKey` to publish an in-memory collection with a unique stable key and the owner’s default page size. Use `readPages(read, signal)` to consume one page at a time or `collectPages(read, signal)` when all items are needed. Both follow empty intermediate pages, propagate read failures, and stop on a repeated cursor or cancellation. Inside a registered handler, use `execution_signal` to observe caller cancellation or provider disposal. Completing a traversal leaves the provider registered. Subject readers pass the original range to `subjectContext` and use the same revision for every range of a given text. A placement picker resolves titles only for its requested page.
+Use `pageByKey(rows, request, defaultSize, key, pageCaller(caller), [collection])` to publish an in-memory collection with a unique stable key and the owner’s default page size. Use `readPages(read, signal)` to consume one page at a time or `collectPages(read, signal)` when all items are needed. Both follow empty intermediate pages, propagate read failures, and stop on a repeated cursor or cancellation. Inside a registered handler, use `execution_signal` to observe caller cancellation or provider disposal. Completing a traversal leaves the provider registered. Subject readers use `subjectContextPage(snapshot, request, caller)` to serve full text or Unicode code-point pages for the same object revision. The common SDK codec authenticates and encrypts each position under its caller, resource and query. Pass `next_cursor` back unchanged and check current access for every page. A placement picker resolves titles only for its requested page.
 
-For a workflow content station, bind its list handler to the public page contract. The exported `workflowStartPage(items, request, defaultSize)` orders in-memory items by date and ID and resumes after a deleted cursor row.
+For a workflow content station, bind its list handler to the public page contract. The exported `workflowStartPage(items, request, defaultSize, caller)` orders in-memory items by date and ID and resumes after a deleted cursor row.
 
 Plugin-owned choice lists and result fields remain complete. The shared upload decoder validates canonical Base64 and a single filename and returns the complete buffer.

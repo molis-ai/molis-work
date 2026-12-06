@@ -1,4 +1,4 @@
-import { ActionError, bindWorkflowContentHandlers, workflowStartPage, defineWorkflowContentActions, bindArtifactPreview, defineArtifactPreviewAction, bindFileEntriesHandler, bindSearchEntriesHandler, defineFileEntriesAction, defineSearchEntriesAction, defineSubjectContextAction, searchRevisionOf, searchText, type SearchEntry, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindWorkflowContentHandlers, defineWorkflowContentActions, bindArtifactPreview, defineArtifactPreviewAction, defineFileEntriesAction, defineSearchEntriesAction, defineSubjectContextAction, searchRevisionOf, searchText, type SearchEntry, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ArtifactConsumerType, ArtifactReference, ArtifactsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { ARTIFACT_FILE_IMPORT_ACTION, ARTIFACT_SUBJECT_KIND, artifactSubjectId, importedDocumentFile, parseArtifactSubjectId, type ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -11,7 +11,7 @@ import { DOCUMENT_ARTIFACT_TYPE } from "./artifact-document-type.js";
 import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { OWNED_TEXT_REF_SCHEMA, type OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 
-import { arraySchema as array, createActionDefinition, nullableSchema as nullable, objectSchema as object, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { bindFileEntriesHandler, bindSearchEntriesHandler, workflowStartPage, arraySchema as array, createActionDefinition, nullableSchema as nullable, objectSchema as object, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { text, id, version, reference, consumerTypes, record } from "./plugin-action-schemas.js";
 const selection = { selected: nullable(record), requested: nullable(reference), compatibility: nullable(object({ artifact: reference,
   consumable: { type: "boolean" }, reason: { enum: ["compatible_consumer", "consumer_missing", "artifact_unavailable", "artifact_archived"] } })) };
@@ -219,7 +219,7 @@ export function createArtifactActionHandlers(ports: ArtifactActionPorts): Action
         && edge.target.module === "artifacts" && edge.target.id === reference.artifact_id && edge.target.version === reference.version
         && currentProject(edge.target.project_id) && currentProject(edge.source.project_id) && edge.source.object_type !== undefined; })
         .map(edge => ({ kind: edge.source.object_type!, id: edge.source.id }));
-      return artifactAnalysisContext(artifact, attached, input);
+      return artifactAnalysisContext(artifact, attached, { request: input, caller });
     }),
     bindSearchEntriesHandler(artifactsActions.searchEntries, () => {
       const latest = new Map<string, ArtifactVersionRecord>();
@@ -270,8 +270,8 @@ export function createArtifactActionHandlers(ports: ArtifactActionPorts): Action
       return { plugins: await referringPlugins(ports, references, caller as ActionExecutionContext), other: edges.length - references.length } satisfies ArtifactReferences;
     }),
     ...bindWorkflowContentHandlers(artifactsContentActions, {
-      list: request => workflowStartPage(ports.artifacts.query.listArtifacts(ports.projectId, { availability: "available", lifecycle_state: "active" })
-        .map(record => ({ item_id: artifactSubjectId(record), title: `${record.title} · v${record.version}`, caption: ports.typeTitle?.(record.artifact_type_id, record) ?? record.artifact_type_id, at: record.created_at })), request, 100),
+      list: (request, caller) => workflowStartPage(ports.artifacts.query.listArtifacts(ports.projectId, { availability: "available", lifecycle_state: "active" })
+        .map(record => ({ item_id: artifactSubjectId(record), title: `${record.title} · v${record.version}`, caption: ports.typeTitle?.(record.artifact_type_id, record) ?? record.artifact_type_id, at: record.created_at })), request, 100, caller),
       read: async ({ item_id }, caller) => {
         const reference = parseArtifactSubjectId(item_id);
         const record = reference ? ports.artifacts.query.getArtifactVersion(ports.projectId, reference) : null;

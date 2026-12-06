@@ -45,7 +45,6 @@ export interface PersonSettingDeclaration {
 export interface PluginPersonSettingsDeclaration {
   readonly keys: readonly PersonSettingDeclaration[];
 }
-export const PERSON_SETTING_LIMITS = Object.freeze({ value_bytes: 16 * 1024 });
 export const PERSON_SETTING_KEY_PATTERN = /^[a-z][a-z0-9_.-]*$/u;
 
 /**

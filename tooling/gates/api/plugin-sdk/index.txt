@@ -726,7 +726,9 @@ export { bindActionHandler } from "@molis-ai/molis-work-contracts/platform/actio
 export { bindArtifactCompare } from "@molis-ai/molis-work-contracts/platform/actions";
 export { bindArtifactContinue } from "@molis-ai/molis-work-contracts/platform/actions";
 export { bindArtifactPreview } from "@molis-ai/molis-work-contracts/platform/actions";
-export { bindFileEntriesHandler } from "@molis-ai/molis-work-contracts/platform/actions";
+
+export declare function bindFileEntriesHandler(definition: ActionDefinition<FileEntriesInput, FileEntriesPage>, list: (caller: ActionCallContext) => readonly FileEntry[] | Promise<readonly FileEntry[]>, availability?: ActionHandlerBinding["availability"]): ActionHandlerBinding;
+
 export { bindHomeObjectMoveHandler } from "@molis-ai/molis-work-contracts/platform/actions";
 export { bindObjectCopyHandler } from "@molis-ai/molis-work-contracts/platform/actions";
 export { bindObjectMoveHandler } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -735,9 +737,11 @@ export declare function bindOwnerPluginAction<Input, Output>(context: PluginStar
 
 export declare function bindPluginActionRoute<Input, Output>(context: PluginStartContext, definition: ActionDefinition<Input, Output>, input: (request: PluginRouteRequest) => Input, route_id?: string): PluginRouteBinding;
 
-export { bindPresentationOverviewHandler } from "@molis-ai/molis-work-contracts/platform/presentation";
+export declare function bindPresentationOverviewHandler(definition: ActionDefinition<PageRequest, PresentationOverviewPage>, defaultSize: number, read: (input: PageRequest, caller: ActionExecutionContext) => PresentationOverview | Promise<PresentationOverview>, availability?: ActionHandlerBinding["availability"]): ActionHandlerBinding;
+
 export { bindPresentationValuesHandler } from "@molis-ai/molis-work-contracts/platform/presentation";
-export { bindSearchEntriesHandler } from "@molis-ai/molis-work-contracts/platform/actions";
+
+export declare function bindSearchEntriesHandler(definition: ActionDefinition<SearchEntriesInput, SearchEntriesPage>, list: (caller: ActionCallContext) => readonly SearchEntry[] | Promise<readonly SearchEntry[]>, availability?: ActionHandlerBinding["availability"]): ActionHandlerBinding;
 
 export declare function bindSettingsHandlers(actions: SettingsActions, declaration: SettingsDeclaration, owner: SettingsOwner | SettingsFileOwner): {
     readonly read: ActionHandlerBinding;
@@ -870,7 +874,8 @@ export declare function expandPluginSyncSelection(declaration: PluginSyncDeclara
 export declare function extractActionDelegation(action: Pick<ActionMetadata, "input_schema" | "delegation">, input: unknown): ActionDelegationExtraction;
 
 export { fileContentOf } from "@molis-ai/molis-work-contracts/platform/actions";
-export { fileEntriesPage } from "@molis-ai/molis-work-contracts/platform/actions";
+
+export declare function fileEntriesPage(entries: readonly FileEntry[], input: FileEntriesInput, reader: string): FileEntriesPage;
 
 export declare function fillMessage(text: string, values?: Readonly<Record<string, string | number>>): string;
 
@@ -995,7 +1000,14 @@ export declare function overviewRows(tx: OverviewRowsWriter | PluginDatabaseTran
     removePrefix(kind: OverviewKind, prefix: string): void;
 };
 
-export { pageByKey } from "@molis-ai/molis-work-contracts/platform/refresh";
+export declare function pageByKey<T>(rows: readonly T[], request: PageRequest, defaultSize: number, key: (row: T) => string, reader: string, resource: readonly unknown[]): Page<T>;
+
+export declare function pageCaller(caller: ActionCallContext & Partial<Pick<ActionExecutionContext, "current_action">>): string;
+
+export declare function pageCursor<const T extends readonly Field[]>(fields: T, reader: string, resource: readonly unknown[], key?: Uint8Array): {
+    encode(...position: Position<T>): string;
+    decode(token: string | null | undefined): Position<T> | null;
+};
 
 export declare function pageRouteProblems(manifest: PluginManifest): string[];
 
@@ -1079,6 +1091,8 @@ export declare function readPromptCommand(file: {
 
 export declare function readRow<C extends string>(value: unknown, columns: readonly C[], invalid: (field?: string) => never, badCell?: (field?: string) => never): Record<C, SyncPortableRow[string]>;
 
+export declare function readSubjectContext(client: Pick<ActionClient, "invoke">, caller: ActionCallContext, subject: ActionSubject, reader: ActionReference): Promise<ActionSubjectContext>;
+
 export declare function reconstructSides(ops: readonly DiffOp[]): {
     before: string;
     after: string;
@@ -1090,7 +1104,10 @@ export { referencesAction } from "@molis-ai/molis-work-contracts/platform/action
 
 export declare function refuseDeclarations(problems: ReadonlyArray<string | PluginDeclarationProblem>): never;
 
-export { resolveActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+export declare function resolveActionSubject(client: ActionClient, caller: ActionCallContext, subject: ActionSubject, directory?: readonly ActionView[]): Promise<{
+    context: ActionSubjectContext;
+    reader: ActionReference;
+}>;
 
 export declare function resolveEffectiveSetting(snapshot: SettingSnapshot): EffectiveSetting;
 
@@ -1108,7 +1125,11 @@ export { runsExpiryBounds } from "@molis-ai/molis-work-contracts/platform/action
 export { sameArtifactFields } from "@molis-ai/molis-work-contracts/platform/actions";
 export { sameCarriedRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 export { sceneConfigurationActions } from "@molis-ai/molis-work-contracts/platform/actions";
-export { searchEntriesPage } from "@molis-ai/molis-work-contracts/platform/actions";
+
+export declare function searchEntriesPage(entries: readonly SearchEntry[], input: SearchEntriesInput, reader: string): SearchEntriesPage & {
+    collection_revision: string;
+};
+
 export { searchRevisionOf } from "@molis-ai/molis-work-contracts/platform/actions";
 export { searchText } from "@molis-ai/molis-work-contracts/platform/actions";
 
@@ -1137,6 +1158,8 @@ export { subjectContext } from "@molis-ai/molis-work-contracts/platform/actions"
 export declare function subjectContextAction(manifest: PluginManifest, kind: UiSubjectContextKind): ActionDefinition | undefined;
 
 export declare function subjectContextInput(kind: UiSubjectContextKind, id: string): Readonly<Record<string, string>>;
+
+export declare function subjectContextPage(input: Parameters<typeof subjectContext>[0], request: PageRequest, caller: ActionCallContext | string): ActionSubjectContext;
 
 export declare function subjectContextProblems(parsed: PluginManifest): string[];
 
@@ -1186,7 +1209,13 @@ export declare function wallClockIn(at: number, zone: string | undefined): {
 export { withinDueReminderWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 export { withinRunsWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 export { withinWorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
-export { workflowStartPage } from "@molis-ai/molis-work-contracts/platform/actions";
+
+export declare const workflowListCursor: (caller: ActionCallContext) => {
+    encode(position_0: string | null, position_1: string): string;
+    decode(token: string | null | undefined): [string | null, string] | null;
+};
+
+export declare function workflowStartPage(items: readonly WorkflowStartItem[], request: PageRequest, defaultSize: number, caller: ActionCallContext): Page<WorkflowStartItem>;
 
 export declare function zonedParts(timeZone: string | undefined, { seconds, shortOffset }?: {
     seconds?: boolean;
@@ -1232,10 +1261,16 @@ interface DocumentState<T> {
     history: DocumentRecovery[];
 }
 
+type Field = "text" | "integer" | "number" | "nullableText" | "boolean";
+
 type LiteralSchemaDefinition<S extends ActionSchema, Output> = Omit<ActionDefinition<unknown, Output>, "action"> & {
     readonly action: Omit<ActionMetadata, "input_schema"> & {
         readonly input_schema: S & (string extends keyof S ? never : unknown);
     };
+};
+
+type Position<T extends readonly Field[]> = {
+    -readonly [K in keyof T]: T[K] extends "text" ? string : T[K] extends "nullableText" ? string | null : T[K] extends "boolean" ? boolean : number;
 };
 
 interface SettingsActionOptions {

@@ -406,7 +406,7 @@ test("F-horiz-runtime-21: stale read fold target falls back to INSERT when its p
   assert.equal(readRecords(f.db()).length, 1, "stale fold UPDATE with 0 changes must fall back to INSERT");
 });
 
-test("SLIM-20-L1s report admission charges detail and subjects before queueing, including their UTF-8 and JSON escapes", t => {
+test("SLIM-20-L1-resource SLIM-20-L1s report admission charges detail and subjects before queueing, including their UTF-8 and JSON escapes", t => {
   const f = fixture(t), caller = pluginCaller("notes", "notes-test");
   const fact = { fact: "notes.saved", outcome: "succeeded", detail: { note: '引號"🙂\n'.repeat(35) }, subjects: [{ kind: "note", id: "一".repeat(80) }] };
   const size = Buffer.byteLength(JSON.stringify({ facts: [fact] }));

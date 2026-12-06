@@ -1,8 +1,8 @@
 import { ActionError, type ActionCallContext, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction, bindPresentationOverviewHandler,
+import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction,
   type PresentationDeclaration, type PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
-import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
+import { bindPresentationOverviewHandler, actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import type { InboxActionPorts } from "./actions.js";
 import { briefsOf, inboxOrigin, sameInboxEntry, type InboxContentPorts } from "./content-actions.js";
 

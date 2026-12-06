@@ -1,4 +1,5 @@
-import { bindActionHandler, type SubjectContextRequest, bindFileEntriesHandler, bindSearchEntriesHandler, defineFileContentAction, defineFileEntriesAction, defineSearchEntriesAction, defineSubjectContextAction, fileContentOf, searchRevisionOf, searchText, subjectContext, type ActionDefinition, type ActionHandlerBinding, type ActionSubjectContext, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindFileEntriesHandler, bindSearchEntriesHandler, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { type ActionCallContext, bindActionHandler, type SubjectContextRequest, defineFileContentAction, defineFileEntriesAction, defineSearchEntriesAction, defineSubjectContextAction, fileContentOf, searchRevisionOf, searchText, type ActionDefinition, type ActionHandlerBinding, type ActionSubjectContext, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ShelfSnapshot } from "../contract.js";
 import { shelfErrors } from "../index.js";
@@ -32,13 +33,13 @@ export const shelfSubjectAction: ActionDefinition<SubjectContextRequest, ActionS
   "subject-read",
 );
 
-function shelfSubjectContext(snapshot: ShelfSnapshot, request: SubjectContextRequest): ActionSubjectContext {
+function shelfSubjectContext(snapshot: ShelfSnapshot, request: SubjectContextRequest, caller: ActionCallContext): ActionSubjectContext {
   const id = request.subject_id;
   const item = [...snapshot.materials, ...snapshot.results].find(entry => entry.item_id === id);
   if (!item) throw shelfErrors.not_found("这份材料已不在 Shelf 中");
   const content = [item.preview_text, item.failure_reason].filter(Boolean).join("\n");
-  return subjectContext({ subject: { kind: "shelf_item", id }, revision: searchRevisionOf([item.status, item.name, content]), title: item.name, content,
-    open: { surface: "shelf", id } }, request);
+  return subjectContextPage({ subject: { kind: "shelf_item", id }, revision: searchRevisionOf([item.status, item.name, content]), title: item.name, content,
+    open: { surface: "shelf", id } }, request, caller);
 }
 
 function shelfSearchEntries(snapshot: ShelfSnapshot): SearchEntry[] {
@@ -73,7 +74,7 @@ function shelfFileEntries(snapshot: ShelfSnapshot) {
 }
 
 export function createShelfSearchHandlers(snapshot: () => ShelfSnapshot | Promise<ShelfSnapshot>, readFile?: (itemId: string) => { item: ShelfSnapshot["materials"][number]; bytes: Buffer }): ActionHandlerBinding[] {
-  return [bindActionHandler(shelfSubjectAction, async input => shelfSubjectContext(await snapshot(), input)),
+  return [bindActionHandler(shelfSubjectAction, async (input, caller) => shelfSubjectContext(await snapshot(), input, caller)),
     bindSearchEntriesHandler(shelfSearchEntriesAction, async () => shelfSearchEntries(await snapshot())),
     bindSearchEntriesHandler(shelfClipboardSearchEntriesAction, async () => shelfClipboardSearchEntries(await snapshot())),
     bindFileEntriesHandler(shelfFileEntriesAction, async () => shelfFileEntries(await snapshot())),

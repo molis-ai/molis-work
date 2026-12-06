@@ -1,3 +1,4 @@
+import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
 import type { OverviewIndexStage } from "@molis-ai/molis-work-contracts/services/search";
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
@@ -367,7 +368,7 @@ export class PartitionPlatformServices {
     const page = this.overview.read(() => {
       reach = overviewReach(caller, now());
       return reach;
-    }, query);
+    }, query, pageCaller(caller));
     const visible = new Set(reach.map(entry => entry.partition_id));
     const missing = [...new Set(unavailable.map(library => library.partition_id).filter(id => visible.has(id)))];
     const refreshing = [...new Set(pending.map(library => library.partition_id).filter(id => visible.has(id)))];

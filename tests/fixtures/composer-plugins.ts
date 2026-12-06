@@ -1,7 +1,7 @@
-import { bindActionHandler, defineSubjectContextAction, subjectContext, type ActionAvailability, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionHandler, defineSubjectContextAction, type ActionAvailability, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { COMPOSER_PICK_INPUT_SCHEMA, COMPOSER_PICK_INPUT_TYPE, COMPOSER_PICK_OUTPUT_SCHEMA, COMPOSER_PICK_OUTPUT_TYPE, type ComposerMaterial, type ComposerPickInput, type ComposerPickOutput } from "@molis-ai/molis-work-contracts/platform/composer";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
+import { subjectContextPage, bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
 import { testPluginUuid } from "./plugin-uuids.js";
 
 /**
@@ -47,11 +47,11 @@ export function composerSourcePlugin(prefix = "composernotes", words?: { name_te
         return picked ?? { items: notes.filter((note) => note.title.includes(query)).slice(0, limit)
           .map((note) => ({ ref: { subject: { kind: NOTE_KIND, id: note.id }, pin: { mode: "current" as const, read_revision: "r1" } }, title: note.title, hint: "测试笔记" })) };
       } },
-      bindActionHandler(reader, input => {
+      bindActionHandler(reader, (input, caller) => {
         const { subject_id } = input;
         const note = notes.find((one) => one.id === subject_id);
         if (!note || !readable) throw Object.assign(new Error("这条笔记已经不在了"), { code: "composernotes.not_found" });
-        return subjectContext({ subject: { kind: NOTE_KIND, id: note.id }, title: note.title, revision: "r1", content: note.title }, input);
+        return subjectContextPage({ subject: { kind: NOTE_KIND, id: note.id }, title: note.title, revision: "r1", content: note.title }, input, caller);
       }, { availability }),
     ] };
   } };

@@ -287,7 +287,7 @@ test("SSC-12: “最近用过” keeps only what the caller can read now, says n
     const elsewhere: MaterialRef = { subject: { kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId("ws-other", ["a.md"]) }, pin: { mode: "current", read_revision: "size:1" } };
     const answer = await handler(materialRecentActions.record.capability_id).handle(call("plugin"), { refs: [fileRef(1), page, deleted, elsewhere, fileRef(2)] });
     assert.deepEqual(answer, {}, "no count, no reason");
-    const recent = new MaterialRecentUses(db);
+    const recent = new MaterialRecentUses(db, "test-project");
     assert.deepEqual(recent.page({ kind: "plugin", id: "goals" }).items, [fileRef(2), fileRef(1)]);
     // The person's list is their own; one recorded under a revoked call is not kept.
     refuse = true;

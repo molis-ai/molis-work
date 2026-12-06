@@ -1,4 +1,5 @@
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
+
 import { prepareFtsStatement } from "./fts-statement.js";
 import { existsSync, rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
@@ -366,28 +367,21 @@ export function openTextSearchIndex(options: TextSearchIndexOptions): SearchInde
       const row = prepareFtsStatement(db, "SELECT * FROM search_documents WHERE source_key = ? AND kind = ? AND object_id = ?").get(key, kind, objectId) as Row | undefined;
       return row ? fromDocument(row) : null;
     },
-    catalog: (projectId, cursor = "0"): SearchIndexCatalogPage => {
-      if (!/^\d+$/.test(cursor) || !Number.isSafeInteger(Number(cursor))) throw new TypeError("Invalid search catalog cursor");
+    catalog: (projectId, token, reader): SearchIndexCatalogPage => {
+      const cursor = pageCursor(["integer"], reader ?? "search.index", ["search.catalog", path, projectId]);
+      const after = cursor.decode(token)?.[0] ?? 0;
       const rows = prepareFtsStatement(db, `SELECT doc_id,source_key,kind,object_id,project_id,revision,title,summary,updated_at,open_json,content_policy,content_truncated,
         length(content) AS content_chars, length(trim(content, char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288,65279))) > 0 AS has_content
-        FROM search_documents WHERE project_id = ? AND doc_id > ? ORDER BY doc_id LIMIT 201`).all(projectId, Number(cursor)) as Row[];
+        FROM search_documents WHERE project_id = ? AND doc_id > ? ORDER BY doc_id LIMIT 201`).all(projectId, after) as Row[];
       const page = rows.slice(0, 200);
       return { entries: page.map(row => { const { content: _content, ...metadata } = fromDocument(row); return { ...metadata, content_chars: Number(row.content_chars), has_content: Boolean(row.has_content) }; }),
-        next_cursor: rows.length > 200 ? String(page.at(-1)!.doc_id) : null };
+        next_cursor: rows.length > 200 ? cursor.encode(Number(page.at(-1)!.doc_id)) : null };
     },
     search: (input: SearchIndexQuery) => {
       const plan = searchQueryPlan(input.query);
       type Position = [number, number, string, number];
-      let after: Position | undefined;
-      if (input.cursor != null) {
-        let value: unknown;
-        try { value = JSON.parse(input.cursor); } catch { /* invalid cursor */ }
-        if (!Array.isArray(value) || value.length !== 5 || value[0] !== input.query || !Number.isFinite(value[1])
-          || !Number.isFinite(value[2]) || typeof value[3] !== "string" || !Number.isSafeInteger(value[4])) {
-          throw new ActionError("actions.input_invalid", "翻页位置已失效，请从第一页重新搜索");
-        }
-        after = [value[1], value[2], value[3], value[4]];
-      }
+      const cursor = pageCursor(["number", "number", "text", "integer"], input.reader ?? "search.index", ["search.ranked", path, input.query, input.selection ?? input.sources, [...(input.kinds ?? [])].sort()]);
+      const after = cursor.decode(input.cursor);
       if (!plan || !input.sources.length) return { matches: [], next_cursor: null };
       const whole = foldSearchText(input.query.trim().replace(/\s+/gu, " "));
       const scope = JSON.stringify(input.sources), kinds = JSON.stringify(input.kinds ?? []);
@@ -426,7 +420,7 @@ export function openTextSearchIndex(options: TextSearchIndexOptions): SearchInde
       const matches: SearchIndexMatch[] = [];
       let last: Position | undefined;
       for (const row of rows) {
-        if (matches.length === input.limit) return { matches, next_cursor: JSON.stringify([input.query, ...last!]) };
+        if (matches.length === input.limit) return { matches, next_cursor: cursor.encode(...last!) };
         const document = fromDocument(row);
         const fields = { title: normalizeSearchText(document.title), summary: normalizeSearchText(document.summary), content: normalizeSearchText(document.content) };
         last = [Number(row.rank), Number(row.stamp), document.title, Number(row.doc_id)];

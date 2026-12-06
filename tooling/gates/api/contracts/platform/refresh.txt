@@ -65,4 +65,4 @@ export interface RefreshEvent {
 
 export type RefreshTrigger = "manual" | "invalidated" | "interval" | "visible" | "focus" | "event";
 
-export declare function pageByKey<T>(rows: readonly T[], request: PageRequest, defaultSize: number, key: (row: T) => string): Page<T>;
+export declare function pageSize(value: unknown, defaultSize: number): number;

@@ -1,5 +1,4 @@
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { openLocalAead, sealLocalAead } from "./local-aead.js";
+
 import { readSqliteKeysetPage } from "../sqlite-keyset-page.js";
 import { existsSync, lstatSync, realpathSync, rmSync } from "node:fs";
 import path from "node:path";
@@ -126,7 +125,7 @@ export function openOverviewIndex(options: { readonly homeDirectory: string; rea
     throw error;
   }
   // A position can contain an installation or ordering time outside the reader's grants. Keep it opaque across reads and restarts.
-  const cursorKey = { key: Buffer.from(String(db.prepare("SELECT value FROM overview_meta WHERE key = 'cursor-key'").get()!.value), "hex"), aad: Buffer.from("overview.read") };
+  const cursorKey = Buffer.from(String(db.prepare("SELECT value FROM overview_meta WHERE key = 'cursor-key'").get()!.value), "hex");
   const removeWhere = (where: string, parameters: readonly string[]) => transaction(() => {
     for (const table of ["overview_rows", "overview_libraries"]) db.prepare(`DELETE FROM ${table} WHERE ${where}`).run(...parameters);
   });
@@ -169,7 +168,7 @@ export function openOverviewIndex(options: { readonly homeDirectory: string; rea
           let cursor: string | null = null;
           do {
             const page = readSqliteKeysetPage(source, { cursor }, `SELECT * FROM ${name} WHERE ${main ? "install_id = ? AND " : ""}kind IN (SELECT value FROM json_each(?))`,
-              [...(main ? [library.install_id] : []), JSON.stringify(kinds)], ["kind", "row_id"]);
+              [...(main ? [library.install_id] : []), JSON.stringify(kinds)], ["kind", "row_id"], "overview.rebuild", [library.path, library.install_id, kinds]);
             yield { ...page, items: page.items.map(({ install_id: _install, ...columns }) => columns as OverviewTableRow) };
             cursor = page.next_cursor;
           } while (cursor !== null);
@@ -208,7 +207,7 @@ export function openOverviewIndex(options: { readonly homeDirectory: string; rea
           let cursor: string | null = null;
           do {
             const page = readSqliteKeysetPage(db, { cursor }, `SELECT kind, row_id, remind_at FROM overview_rows
-              WHERE ${scope} AND generation = ? AND remind_at IS NOT NULL`, [partition_id, install_id, generation], ["kind", "row_id"]);
+              WHERE ${scope} AND generation = ? AND remind_at IS NOT NULL`, [partition_id, install_id, generation], ["kind", "row_id"], "overview.reminders");
             if (page.items.length) yield page.items.map(row => ({ entry_key: `${row.kind}:${row.row_id}`, due_at: String(row.remind_at) }));
             cursor = page.next_cursor;
           } while (cursor !== null);
@@ -229,21 +228,16 @@ export function openOverviewIndex(options: { readonly homeDirectory: string; rea
     },
     rows(query) {
       if (!query.partitions.length || !query.kinds.length) return { items: [], next_cursor: null };
-      let cursor = query.cursor;
-      if (cursor != null) {
-        try { cursor = Buffer.from(openLocalAead("overview", { ...cursorKey, encrypted: cursor })).toString("utf8"); }
-        catch { throw new ActionError("actions.input_invalid", "总览分页游标无效"); }
-      }
       const owner = query.ownerRow;
-      const page = readSqliteKeysetPage(db, { ...query, cursor }, `SELECT overview_rows.*, coalesce(sort_at, '~') AS sort_key
+      const page = readSqliteKeysetPage(db, query, `SELECT overview_rows.*, coalesce(sort_at, '~') AS sort_key
         FROM overview_rows JOIN overview_libraries USING (partition_id, install_id)
         WHERE overview_rows.generation = overview_libraries.generation AND dirty = 0 AND partition_id IN (SELECT value FROM json_each(?)) AND kind IN (SELECT value FROM json_each(?))
         ${owner ? "AND overview_rows.install_id = ? AND row_id = ?" : ""}`,
         [JSON.stringify(query.partitions), JSON.stringify(query.kinds), ...(owner ? [owner.install_id, owner.row_id] : [])],
-        ["sort_key", "partition_id", "row_id", "install_id", "kind"]);
+        ["sort_key", "partition_id", "row_id", "install_id", "kind"], query.reader ?? "overview.index", ["overview", [...query.kinds].sort(), owner], cursorKey);
       const items = page.items.map((row): OverviewIndexStoredRow => ({ partition_id: String(row.partition_id), install_id: String(row.install_id),
         plugin_id: String(row.plugin_id), kind: row.kind as OverviewKind, row_id: String(row.row_id), fields: JSON.parse(String(row.fields_json)) }));
-      return { items, next_cursor: page.next_cursor === null ? null : sealLocalAead("overview", { ...cursorKey, plaintext: Buffer.from(page.next_cursor) }) };
+      return { items, next_cursor: page.next_cursor };
     },
     close() {
       db.close();

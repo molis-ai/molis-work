@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { bindFileEntriesHandler, defineFileContentAction, defineFileEntriesAction, fileContentOf, LOCAL_PERSON_ACTOR_ID,
+import { defineFileContentAction, defineFileEntriesAction, fileContentOf, LOCAL_PERSON_ACTOR_ID,
   type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type FileEntry, type FileContentInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
+import { bindFileEntriesHandler, actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { dateArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { writeNativePluginJsonResponse } from "../native-plugin-http.js";
 import { computerErrors } from "./computer-errors.js";

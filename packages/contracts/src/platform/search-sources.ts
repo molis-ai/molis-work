@@ -1,7 +1,6 @@
-import { ActionError } from "./action-errors.js";
-import type { ActionAudience, ActionDefinition, ActionHandlerBinding, ActionCallContext } from "./actions.js";
+import type { ActionAudience, ActionDefinition } from "./actions.js";
 import type { PluginRefreshPolicy } from "./refresh.js";
-import { bindActionHandler, inputSchemaFor } from "./action-input.js";
+import { inputSchemaFor } from "./action-input.js";
 import { ACTION_SUBJECT_SCHEMA, type ActionSubject } from "./action-subjects.js";
 
 /**
@@ -112,29 +111,4 @@ export function searchRevisionOf(parts: readonly string[]): string {
     second = Math.imul(second ^ 0x1f, 0x5bd1e995) >>> 0;
   }
   return `${parts.length.toString(36)}-${hash.toString(36)}${second.toString(36)}`;
-}
-
-/**
- * Page a complete, current list of entries. Order is stable (kind, then id), the cursor is the last key given, and the
- * collection revision covers every entry's identity and revision, so a create, change or removal always changes it.
- */
-export function searchEntriesPage(entries: readonly SearchEntry[], input: SearchEntriesInput): SearchEntriesPage & { collection_revision: string } {
-  const key = (entry: SearchEntry) => `${entry.subject.kind}\u0000${entry.subject.id}`;
-  const sorted = [...entries].sort((a, b) => key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0);
-  for (let index = 1; index < sorted.length; index += 1) {
-    if (key(sorted[index - 1]!) === key(sorted[index]!)) throw new ActionError("search.entry_duplicate", "搜索条目身份重复");
-  }
-  const collection_revision = searchRevisionOf(sorted.map(entry => `${key(entry)}\u0000${entry.revision}`));
-  const start = input.cursor === null ? 0 : sorted.findIndex(entry => key(entry) > input.cursor!);
-  const from = start < 0 ? sorted.length : start;
-  const page = sorted.slice(from, from + input.limit);
-  const last = page.at(-1);
-  return { entries: page, next_cursor: from + page.length < sorted.length && last ? key(last) : null, collection_revision };
-}
-
-/** Bind a source's handler: the plugin supplies its current entries, the helper pages them. */
-export function bindSearchEntriesHandler(definition: ActionDefinition<SearchEntriesInput, SearchEntriesPage>,
-  list: (caller: ActionCallContext) => readonly SearchEntry[] | Promise<readonly SearchEntry[]>,
-  availability?: ActionHandlerBinding["availability"]): ActionHandlerBinding {
-  return bindActionHandler(definition, async (input, caller) => searchEntriesPage(await list(caller), input), availability ? { availability } : undefined);
 }

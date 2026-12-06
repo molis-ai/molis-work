@@ -158,7 +158,7 @@ export class DueRegistry {
     return (this.db.prepare("SELECT MIN(due_at) AS next FROM due_entries").get() as { next: string | null } | undefined)?.next ?? null;
   }
 
-  entries(query: PageRequest & { readonly partition_id?: string; readonly install_id?: string; readonly source?: DueEntrySource } = {}): Page<DueEntryRecord> {
+  entries(query: PageRequest & { readonly partition_id?: string; readonly install_id?: string; readonly source?: DueEntrySource } = {}, reader = "scheduler"): Page<DueEntryRecord> {
     const filters: string[] = [], values: string[] = [];
     for (const column of ["partition_id", "install_id", "source"] as const) {
       if (query[column] !== undefined) {
@@ -166,14 +166,14 @@ export class DueRegistry {
         values.push(query[column]);
       }
     }
-    const page = readSqliteKeysetPage(this.db, query, `SELECT * FROM due_entries WHERE ${filters.join(" AND ") || "1"}`, values, DUE_ORDER);
+    const page = readSqliteKeysetPage(this.db, query, `SELECT * FROM due_entries WHERE ${filters.join(" AND ") || "1"}`, values, DUE_ORDER, reader, ["due.entries", query.partition_id, query.install_id, query.source]);
     return { ...page, items: page.items.map(rowOf) };
   }
 
   expired(query: PageRequest & { readonly partition_id?: string } = {}): Page<DueExpiredRecord> {
     const scoped = query.partition_id !== undefined;
     const page = readSqliteKeysetPage(this.db, query, `SELECT * FROM due_done WHERE outcome = 'expired'${scoped ? " AND partition_id = ?" : ""}`,
-      scoped ? [query.partition_id!] : [], DUE_ORDER);
+      scoped ? [query.partition_id!] : [], DUE_ORDER, "scheduler");
     return { ...page, items: page.items.map(row => ({ ...rowOf(row), expired_at: String(row.done_at) })) };
   }
 
@@ -185,7 +185,7 @@ export class DueRegistry {
   dueNow(request: PageRequest = {}, now = this.now()): { due: DueEntryRecord[]; expired: DueExpiredRecord[]; next_cursor: string | null } {
     const at = now.toISOString();
     return this.write(() => {
-      const page = readSqliteKeysetPage(this.db, request, "SELECT * FROM due_entries WHERE due_at <= ?", [at], DUE_ORDER);
+      const page = readSqliteKeysetPage(this.db, request, "SELECT * FROM due_entries WHERE due_at <= ?", [at], DUE_ORDER, "scheduler");
       const due: DueEntryRecord[] = [], expired: DueExpiredRecord[] = [];
       for (const raw of page.items) {
         const row = rowOf(raw);

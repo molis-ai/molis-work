@@ -1,5 +1,7 @@
+import { pageSize } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { workflowListCursor } from "@molis-ai/molis-work-plugin-sdk";
 import { createHash } from "node:crypto";
-import { bindWorkflowContentHandlers, workflowStartPosition, workflowStartCursor, defineWorkflowContentActions, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindWorkflowContentHandlers, defineWorkflowContentActions, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { jellyErrors } from "./error.js";
 import { JELLY_NOTE_SUBJECT_KIND, jellyNoteTitle } from "./search.js";
@@ -11,12 +13,13 @@ export const jellyContentActions = defineWorkflowContentActions({ id: "jelly", t
 
 export function createJellyContentHandlers(stores: JellyStores): ActionHandlerBinding[] {
   return bindWorkflowContentHandlers(jellyContentActions, {
-    list: request => stores.read(store => {
+    list: (request, caller) => stores.read(store => {
       const caption = tryUiText("jelly.content.caption") ?? "Jelly 随手记";
-      const size = request.page_size ?? 100;
-      const rows = store.notes({ after: workflowStartPosition(request.cursor), limit: size + 1 });
+      const size = pageSize(request.page_size, 100);
+      const cursor = workflowListCursor(caller), after = cursor.decode(request.cursor);
+      const rows = store.notes({ after: after ? { at: after[0], item_id: after[1] } : undefined, limit: size + 1 });
       const items = rows.slice(0, size).map(note => ({ item_id: note.id, title: jellyNoteTitle(note), caption, at: note.updated_at }));
-      return { items, next_cursor: rows.length > size ? workflowStartCursor(items[items.length - 1]!) : null };
+      return { items, next_cursor: rows.length > size ? cursor.encode(items[items.length - 1]!.at, items[items.length - 1]!.item_id) : null };
     }),
     read: ({ item_id }) => stores.read(store => {
       const note = store.get("note", item_id);

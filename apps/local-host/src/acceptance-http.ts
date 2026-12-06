@@ -10,7 +10,7 @@ import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { ACCEPTANCE_DECIDE_ACTION } from "./acceptance-review.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
-import { dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
+import { LOCAL_JSON_CONTROL_BYTES, dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
 import { homePageRequestBound } from "./home-page-authority.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { decideProjectReview, readProjectReview, type ProtectedReviewEntry } from "./project-review-commands.js";
@@ -88,7 +88,7 @@ export async function handleAcceptanceHttp(request: IncomingMessage, response: S
   try {
     return await dispatchNativePluginJsonHttp(request, response, url, {
       prefix: "/api/acceptance",
-      maxBodyBytes: 256 * 1024,
+      maxBodyBytes: LOCAL_JSON_CONTROL_BYTES,
       async handle({ method, pathname, body }) {
         const door = pathname.slice("/api/acceptance/".length);
         if (method !== "POST" || (door !== "read" && door !== "decide" && door !== "requirements")) return null;

@@ -1,15 +1,16 @@
+import { pageByKey } from "@molis-ai/molis-work-plugin-sdk";
 import { constants as bufferConstants } from "node:buffer";
 import { constants } from "node:fs";
 import { lstat, open, readdir, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative, sep } from "node:path";
 import type { PluginDirectoryEntry, PluginDirectoryReadRequest, PluginDirectoryReadResult } from "@molis-ai/molis-work-contracts/platform/plugin-directory";
 
-import { pageByKey } from "@molis-ai/molis-work-contracts/platform/refresh";
+
 const DEFAULT_TEXT_BYTES = 2_000_000;
 const DEFAULT_BYTES = 8_000_000;
 
 /** Bounded filesystem reads. The owner rechecks its captured invocation after each asynchronous operation. */
-export async function readGrantedDirectory(root: string, request: PluginDirectoryReadRequest, check: () => void): Promise<PluginDirectoryReadResult> {
+export async function readGrantedDirectory(root: string, request: PluginDirectoryReadRequest, check: () => void, reader: string): Promise<PluginDirectoryReadResult> {
       const segments = request.path ?? [];
       if (!Array.isArray(segments) || segments.some(segment => typeof segment !== "string" || !segment || segment === "." || segment === ".." || segment.includes("/") || segment.includes("\\"))) {
         return { outcome: "denied" };
@@ -31,7 +32,7 @@ export async function readGrantedDirectory(root: string, request: PluginDirector
           const info = await lstat(current); check();
           if (!info.isDirectory() || info.isSymbolicLink()) return { outcome: "unsupported" };
           const dirents = await readdir(current, { withFileTypes: true }); check();
-          const page = pageByKey(dirents, request, 100, dirent => dirent.name);
+          const page = pageByKey(dirents, request, 100, dirent => dirent.name, reader, ["directory", root, current]);
           const entries: PluginDirectoryEntry[] = [];
           for (const dirent of page.items) {
             check();

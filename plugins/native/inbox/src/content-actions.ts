@@ -1,4 +1,5 @@
-import { bindActionHandler, defineSubjectContextAction, subjectContext, bindSearchEntriesHandler, defineSearchEntriesAction, searchRevisionOf, type SearchEntry, type ActionSubject, type ActionSubjectContext, ActionError, bindWorkflowContentHandlers, workflowStartPage, defineWorkflowContentActions, type ActionCallContext,
+import { bindSearchEntriesHandler, workflowStartPage, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { bindActionHandler, defineSubjectContextAction, defineSearchEntriesAction, searchRevisionOf, type SearchEntry, type ActionSubject, type ActionSubjectContext, ActionError, bindWorkflowContentHandlers, defineWorkflowContentActions, type ActionCallContext,
   type WorkflowPayload, type WorkflowReceiveInput, type WorkflowItemRef } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
@@ -58,7 +59,7 @@ export function createInboxContentHandlers(ports: InboxContentPorts) {
           return source ? [{ item_id: attentionEntryKey(entry), title: `来源「${source.name}」需要处理`, caption: "来源故障", at: entry.updated_at }] : [];
         }
         return [];
-      }), request, 100);
+      }), request, 100, caller);
     },
     read: async ({ item_id }, caller) => {
       const entry = ports.entry(item_id);
@@ -95,7 +96,7 @@ export function createInboxContentHandlers(ports: InboxContentPorts) {
     const related = await ports.readSubject(inboxOrigin(entry), caller);
     const key = attentionEntryKey(entry), current = ports.entry(key);
     if (!sameInboxEntry(current, entry)) throw new ActionError("actions.subject_changed", "事项在读取期间已变化");
-    return subjectContext({ subject: { kind: "inbox_entry", id: key }, revision: `${entry.revision}:${related.revision}`,
-      title: related.title, content: related.content, truncated: related.truncated, open: { surface: "inbox", id: key }, ...(related.attached_to ? { attached_to: related.attached_to } : {}) }, input);
+    return subjectContextPage({ subject: { kind: "inbox_entry", id: key }, revision: `${entry.revision}:${related.revision}`,
+      title: related.title, content: related.content, truncated: related.truncated, open: { surface: "inbox", id: key }, ...(related.attached_to ? { attached_to: related.attached_to } : {}) }, input, caller);
   })];
 }

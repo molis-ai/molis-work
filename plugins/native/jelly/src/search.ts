@@ -1,4 +1,5 @@
-import { bindActionHandler, bindSearchEntriesHandler, defineSearchEntriesAction, defineSubjectContextAction, searchText, subjectContext, type ActionHandlerBinding, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindSearchEntriesHandler, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { bindActionHandler, defineSearchEntriesAction, defineSubjectContextAction, searchText, type ActionHandlerBinding, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import { JELLY_PROJECT_PLUGIN_ID, type JellyItem, type JellyNote, type JellySeries } from "./contract.js";
 import type { JellyStore } from "./store.js";
 import { jellyErrors } from "./error.js";
@@ -33,15 +34,15 @@ export function createJellySearchHandlers(withStore: <T>(run: (store: JellyStore
       return [...entries, ...store.notes().map((note): SearchEntry => ({ subject: { kind: JELLY_NOTE_SUBJECT_KIND, id: note.id }, revision: String(note.revision),
         title: noteTitle(note), summary: "", updated_at: note.updated_at, content: "context", open: open(note.id) }))];
     })),
-    bindActionHandler(jellySearchActions.item, input => withStore(store => {
+    bindActionHandler(jellySearchActions.item, (input, caller) => withStore(store => {
       const item = store.get("item", input.subject_id) ?? store.get("series", input.subject_id);
       if (!item) throw missing("日程");
-      return subjectContext({ subject: { kind: JELLY_ITEM_SUBJECT_KIND, id: item.id }, revision: String(item.revision), title: item.title, content: itemText(item), open: open(item.id) }, input);
+      return subjectContextPage({ subject: { kind: JELLY_ITEM_SUBJECT_KIND, id: item.id }, revision: String(item.revision), title: item.title, content: itemText(item), open: open(item.id) }, input, caller);
     })),
-    bindActionHandler(jellySearchActions.note, input => withStore(store => {
+    bindActionHandler(jellySearchActions.note, (input, caller) => withStore(store => {
       const note = store.get("note", input.subject_id);
       if (!note) throw missing("随手记");
-      return subjectContext({ subject: { kind: JELLY_NOTE_SUBJECT_KIND, id: note.id }, revision: String(note.revision), title: noteTitle(note), content: note.body, open: open(note.id) }, input);
+      return subjectContextPage({ subject: { kind: JELLY_NOTE_SUBJECT_KIND, id: note.id }, revision: String(note.revision), title: noteTitle(note), content: note.body, open: open(note.id) }, input, caller);
     })),
   ];
 }

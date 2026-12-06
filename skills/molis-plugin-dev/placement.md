@@ -68,6 +68,6 @@
 
 ## Attachment candidates and resume progress
 
-Implement the candidates role with the subject, an optional cursor and an optional positive `page_size`. Return `{items, next_cursor}`. Each item contains the target subject and its current attachment state. Use a unique ordering key, including the subject ID as a tie breaker. For lists already held in memory the SDK provides `pageByKey(records, request, defaultSize, key)`. A storage-backed action can issue an ordered range query with the same public result.
+Implement the candidates role with the subject, an optional cursor and an optional positive `page_size`. Return `{items, next_cursor}`. Each item contains the target subject and its current attachment state. Use a unique ordering key, including the subject ID as a tie breaker. For lists already held in memory the SDK provides `pageByKey(records, request, defaultSize, key, pageCaller(caller), [collection, subject.kind, subject.id])`. A storage-backed action can issue an ordered range query with the same public result.
 
 For a resume summary, compute focus, suggestions and progress totals over the complete collection. Return only the requested progress items in `progress.items` and include `progress.next_cursor`. A caller showing just focus and suggestions needs a single read. A caller listing all progress must continue until the cursor is null.

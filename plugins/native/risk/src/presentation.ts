@@ -1,5 +1,6 @@
+import { bindPresentationOverviewHandler } from "@molis-ai/molis-work-plugin-sdk";
 import { type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction, bindPresentationOverviewHandler,
+import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction,
   type PresentationDeclaration, type PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { RISK_READ } from "./actions.js";
 import { RISK_KIND } from "./identity.js";

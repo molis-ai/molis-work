@@ -1,8 +1,9 @@
+import { searchEntriesPage, pageCaller, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { goalsStatesAction, createGoalsStatesHandler } from "./state-batch-action.js";
 import { goalEntryActions, goalPluginActions, type GoalCreateActionInput, type GoalReadActionInput } from "./contract/goal-actions.js";
 export type { GoalCreateActionInput } from "./contract/goal-actions.js";
 export type { GoalReadActionInput } from "./contract/goal-actions.js";
-import { ActionError, bindActionHandler, defineArtifactLinkSubjectsAction, defineSearchEntriesAction, defineSubjectContextAction, searchEntriesPage, searchText, subjectContext, type ArtifactLinkSubjectsInput, type SearchEntriesInput, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, defineArtifactLinkSubjectsAction, defineSearchEntriesAction, defineSubjectContextAction, searchText, type ArtifactLinkSubjectsInput, type SearchEntriesInput, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ActionDefinition, ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type GoalEventAcknowledgementsApi, type GoalEventDirectoryQuery, type GoalEventMutationResult, type RecordGoalNoteInput, type GoalEventHistoryPage, type GoalEventHistoryQuery, type GoalEventListPage, type GoalEventListQuery, type GoalEventTimelinePage, type GoalWorkEventRecord } from "./contract/goals.js";
 import { goalAction as action, goalActor, personAsked } from "./action-contract.js";
@@ -139,13 +140,13 @@ export function createGoalsActionHandlers({ events, acknowledgements, projectId,
     ...createGoalsDeliverableActionHandlers({ ...deliverables, projectId, goalExists, boundObjects: goalId => boundGoalObjects(collection.inputs.list(), goalId) }),
     ...createGoalsInputActionHandlers(projectId, collection.inputs, goalId => Boolean(readGoal(goalId) && events.readDirectoryItem(projectId, goalId)),
       { read: deliverables.read, write: deliverables.write, ...materials }),
-    bindActionHandler(goalsActions.subject, input => {
+    bindActionHandler(goalsActions.subject, (input, caller) => {
       const id = input.subject_id;
       const goal = readGoal(id);
       if (!goal || !events.readDirectoryItem(projectId, id)) throw new ActionError("actions.subject_unavailable", "当前目标已不存在或已归档");
       const state = events.readState(projectId, id);
-      return subjectContext({ subject: { kind: "goal", id }, revision: `${goal.updated_at}:${state.goal_event_cursor}`, title: goal.title,
-        content: goalSubjectText(goal, state), open: { surface: "goals", id } }, input);
+      return subjectContextPage({ subject: { kind: "goal", id }, revision: `${goal.updated_at}:${state.goal_event_cursor}`, title: goal.title,
+        content: goalSubjectText(goal, state), open: { surface: "goals", id } }, input, caller);
     }),
     // An id that is no current Goal (gone, archived, never one) is left out; the 成果库 shows it by id. One such id never fails the rest.
     { ...goalsActions.linkSubjects, handle: (_caller, input) => ({ objects: (input as ArtifactLinkSubjectsInput).ids.flatMap(id => {
@@ -155,17 +156,17 @@ export function createGoalsActionHandlers({ events, acknowledgements, projectId,
     { ...goalsActions.fragmentOffers, handle: (_caller, input) => ({ offers: prepareGoalsFragmentOffers(input as FragmentOffersInput, { cursor: goalId => {
       try { return readGoal(goalId) && events.readDirectoryItem(projectId, goalId) ? events.readState(projectId, goalId).goal_event_cursor : null; } catch { return null; }
     } }) }) },
-    bindActionHandler(goalsActions.resumeSummary, input => goalsResumeSummary(
+    bindActionHandler(goalsActions.resumeSummary, (input, caller) => goalsResumeSummary(
       events.directoryItems(projectId),
       goalId => {
         try {
           const state = events.readState(projectId, goalId);
           return state.progress_summary && !state.progress_summary.stale ? state.progress_summary.summary : state.intent.why;
         } catch { return null; }
-      }, input,
+      }, input, pageCaller(caller),
     )),
     // Synchronous on purpose: the handler runs inside the plugin's database window, which refuses a body that returns a promise.
-    { ...goalsActions.searchEntries, handle: (_caller, input) => {
+    { ...goalsActions.searchEntries, handle: (caller, input) => {
       const entries: SearchEntry[] = [];
       let after: string | undefined;
       do {
@@ -179,7 +180,7 @@ export function createGoalsActionHandlers({ events, acknowledgements, projectId,
         }
         after = page.next_cursor ?? undefined;
       } while (after);
-      return searchEntriesPage(entries, input as SearchEntriesInput);
+      return searchEntriesPage(entries, input as SearchEntriesInput, pageCaller(caller));
     } },
     ...createGoalsBoardActionHandlers(projectId, board),
     createGoalsCollectionActionHandler(projectId, collection),

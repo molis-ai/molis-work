@@ -1,3 +1,4 @@
+import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
 import type { MolisWorkProjectRuntime } from "./project-host.js";
 import { attentionChanged } from "./attention-changes.js";
 import { announceWorkspaceSettingsChange } from "./workspace-settings-events.js";
@@ -205,7 +206,7 @@ const readable = (origin: RecentMaterial["origin"]) => origin !== null && origin
  */
 function materialHandlers(projectId: string, materials: ProjectMaterialPorts,
   withCatalog: WithCatalog): ActionHandlerBinding[] {
-  const recent = new MaterialRecentUses(materials.db);
+  const recent = new MaterialRecentUses(materials.db, projectId);
   const origins = (caller: ActionCallContext, definition: { capability_id: string; version: number }, queries: readonly MaterialOriginQuery[], compare: boolean) =>
     readMaterialOrigins(caller, queries, { compare }, {
       client: materials.client, origin: { capability_id: definition.capability_id, version: definition.version, provider_id: PROJECT_WORKSPACE_PROVIDER_ID }, projectId,
@@ -220,7 +221,7 @@ function materialHandlers(projectId: string, materials: ProjectMaterialPorts,
   };
   return [
     bindActionHandler(materialRecentActions.read, async (request, caller) => {
-      const { items: kept, next_cursor } = recent.page(recentCaller(caller), request);
+      const { items: kept, next_cursor } = recent.page(recentCaller(caller), request, pageCaller(caller));
       const answers = await origins(caller, materialRecentActions.read, kept.map(ref => ({ ref })), true);
       const items: RecentMaterial[] = kept.map((ref, index) => ({ ref, origin: answers[index]!.origin }));
       // To a plugin, only what it can read now: what it cannot is not named and not counted (SSC-12).

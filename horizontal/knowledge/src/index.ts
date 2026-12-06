@@ -1,10 +1,9 @@
-import { readPages } from "@molis-ai/molis-work-plugin-sdk";
+import { resolveActionSubject, readPages } from "@molis-ai/molis-work-plugin-sdk";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import {
   ActionError,
   isSearchEntriesSource,
   isSubjectReader,
-  resolveActionSubject,
   retainActionAuthority,
   type ActionCallContext,
   type ActionClient,
@@ -477,7 +476,7 @@ class KnowledgeSourceReader {
   }
 
   /**
-   * The piece as its owner has it now for this caller; an owner's refusal keeps its own code. A reader that takes `offset` is
+   * The piece as its owner has it now for this caller; an owner's refusal keeps its own code. A reader that returns a continuation is
    * read until the final page, all pages from one revision; one that does not gives its first page.
    */
   async read(access: KnowledgeAccess, subject: ActionSubject, origin: { capability_id: string; version: number }): Promise<ActionSubjectContext> {
@@ -488,15 +487,9 @@ class KnowledgeSourceReader {
     await this.assertActive(access, subject);
     const caller = retainActionAuthority(knowledgeReader(access), { capability_id: origin.capability_id, version: origin.version, provider_id: KNOWLEDGE_PROVIDER_ID });
     try {
-      const { context, reader } = await resolveActionSubject(access.client, caller, subject);
-      let content = context.content, page = context, characters = [...content].length;
-      while (page.truncated && page.length !== undefined && characters < page.length) {
-        page = await access.client.invoke(caller, reader, { subject_id: subject.id, offset: characters }) as ActionSubjectContext;
-        if (page.revision !== context.revision || page.offset !== characters || !page.content) throw knowledgeErrors.unreadable("这份资料在读取时变了，请重试");
-        content += page.content; characters += [...page.content].length;
-      }
+      const { context } = await resolveActionSubject(access.client, caller, subject);
       await this.assertActive(access, subject);
-      return { ...context, content, truncated: characters < (page.length ?? characters) || (page.length === undefined && context.truncated) };
+      return context;
     } catch (error) {
       throwIfAborted(access, error);
       // A subject no card knows, of a kind this caller may read, that its owner does not take is not a piece here: most often

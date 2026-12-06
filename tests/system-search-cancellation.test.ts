@@ -1,8 +1,9 @@
+import { bindSearchEntriesHandler } from "@molis-ai/molis-work-plugin-sdk";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { getEventListeners } from "node:events";
 import test, { type TestContext } from "node:test";
-import { bindSearchEntriesHandler, defineSearchEntriesAction, defineSubjectContextAction, subjectContext,
+import { defineSearchEntriesAction, defineSubjectContextAction, subjectContext,
   type ActionCallContext, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
 import { SearchService, type SearchAccess } from "@molis-ai/molis-work-service-search";

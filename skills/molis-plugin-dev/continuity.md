@@ -15,7 +15,7 @@
 
    读取动作的 `attached_to` 不是必填，对象未挂到其他对象就不写（不要补 `[]`）。
 
-   handler 用 `subjectContext({ subject, revision, title, content, attached_to, open }, input)` 返回：当前正文（不指定范围时返回完整原文。把收到的 `input` 传作第二个参数，调用方可用 `offset` 和 `page_size` 分页。偏移和页长按 Unicode 码点计算，`truncated` 表示仍有后文或主人提供的是部分正文）、`revision`（你自己的版本号或令牌，内容一变它就变）、挂接到的其他对象 `attached_to`（`ActionSubject[]`，如 Goal 或任意声明了读取器的插件对象），以及 `open: { surface, id }`——工作台打开它的位置（与 `host.openItem(surface, id)` 一致）。对象不存在时抛 `<plugin>.not_found`：助理据此显示“已不存在”，而不是“暂时读不到”。一种对象只能有一个提供方。
+   handler 用 `subjectContextPage({ subject, revision, title, content, attached_to, open }, input, caller)` 返回：当前正文（不指定范围时返回完整原文。调用方用 `page_size` 指定 Unicode 码点数，随后原样传回 `next_cursor`，直到它为 null。每页按当前调用方权限读取，`truncated` 表示仍有后文或主人提供的是部分正文）、`revision`（你自己的版本号或令牌，内容一变它就变）、挂接到的其他对象 `attached_to`（`ActionSubject[]`，如 Goal 或任意声明了读取器的插件对象），以及 `open: { surface, id }`——工作台打开它的位置（与 `host.openItem(surface, id)` 一致）。对象不存在时抛 `<plugin>.not_found`：助理据此显示“已不存在”，而不是“暂时读不到”。一种对象只能有一个提供方。
 
 2. **修改类动作说清改了哪个对象、改成了哪个版本。** `subject_kinds` 只写一种；在 `result_subject` 里声明输出中对象标识与新版本的位置，例如 `{ id: "document.id", revision: "document.version" }`（`result_subject` 必须是对象，写成字符串等别的形状会被拒绝；`id` 和 `revision` 是输出里的路径字符串，且都要在本次 `output_schema` 里写出来，没有 `output_schema` 就没有位置可指）。不声明时按下面的规则推断，只对“既不是查询也不是导航、恰好写了一种 `subject_kinds`”的动作生效：输出本身带字符串 `id` 就用它；否则用输出顶层唯一一个带字符串 `id` 的对象字段；版本取该对象的 `version`，没有就取 `revision`；输出里找不到这样的对象就看输入——输入带字符串 `id` 就指它，没有版本。平台不检查推断得对不对，所以会写东西的动作应当声明 `result_subject`。**版本前提按需使用（决定 70）**：只有明确需要防多端并发覆盖的写动作（例如跨设备同步编辑的 `etag`）才在自身输入里声明并使用 `expected_version` / `expected_revision`；平台不再用全局中间件把可选版本字段强升为所有修改动作的必填前提，也不因 `unreadable` 阻断用户归档或正常本地编辑。
 

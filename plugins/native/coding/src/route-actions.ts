@@ -50,8 +50,8 @@ const params = (input: Record<string, unknown>) => ({ ...(typeof input.session_i
 const without = (input: Record<string, unknown>, ...keys: string[]) => Object.fromEntries(Object.entries(input).filter(([key]) => !keys.includes(key)));
 const query = (input: Record<string, unknown>, keys: readonly string[]) => Object.fromEntries(keys.flatMap(key => input[key] === undefined ? [] : [[key, String(input[key])]]));
 export function subjectRange(request: PluginRouteRequest) {
-  const { offset, page_size } = request.query;
-  return { ...(offset === undefined ? {} : { offset: Number(offset) }), ...(page_size === undefined ? {} : { page_size: Number(page_size) }) };
+  const { cursor, page_size } = request.query;
+  return { ...(cursor === undefined ? {} : { cursor }), ...(page_size === undefined ? {} : { page_size: Number(page_size) }) };
 }
 const NUMERIC_QUERY_KEYS = new Set(["window", "before", "history_before", "limit", "revision"]);
 const fromRequest = (request: PluginRouteRequest, keys: readonly string[] = []) => ({ ...(request.params.sessionId ? { session_id: request.params.sessionId } : {}),
@@ -120,7 +120,7 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
   "coding.subject": { definition: withActionText(defineSubjectContextAction("coding.subject.read", 1, "coding_session", "编码会话", ["artifact:read"]),
       "coding.action.subject-read.title", "coding.action.subject-read.description"),
     toInput: request => ({ subject_id: request.params.sessionId, ...subjectRange(request) }),
-    toRequest: input => ({ method: "GET", params: { sessionId: String(input.subject_id ?? "") }, query: query(input, ["offset", "page_size"]), body: {} }) },
+    toRequest: input => ({ method: "GET", params: { sessionId: String(input.subject_id ?? "") }, query: query(input, ["cursor", "page_size"]), body: {} }) },
   // System search: every session of the project by version; its text is read back through `coding.subject`.
   "coding.search-entries": { definition: withActionText(defineSearchEntriesAction("coding.search.entries", 1, [{ kind: "coding_session", title: "编码会话", surface: "coding", glyph: "code" }], "编码会话", ["artifact:read"]),
       "coding.action.search-entries.title", "coding.action.search-entries.description"),

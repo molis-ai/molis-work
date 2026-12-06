@@ -59,13 +59,13 @@ test("file source declarations pass the manifest check only in the protocol's ex
 
 test("file entries page by kind and id with a revision over every entry; previews are bounded", () => {
   const entry = (id: string, revision = "1") => ({ subject: { kind: "memo", id }, revision, title: id, folder: [], media_type: "text/plain", size: null, updated_at: null, open: null });
-  const first = fileEntriesPage([entry("b"), entry("a"), entry("c")], { cursor: null, limit: 2 });
+  const first = fileEntriesPage([entry("b"), entry("a"), entry("c")], { cursor: null, limit: 2 }, "fixture");
   assert.deepEqual(first.entries.map(item => item.subject.id), ["a", "b"]);
-  const second = fileEntriesPage([entry("b"), entry("a"), entry("c")], { cursor: first.next_cursor, limit: 2 });
+  const second = fileEntriesPage([entry("b"), entry("a"), entry("c")], { cursor: first.next_cursor, limit: 2 }, "fixture");
   assert.deepEqual(second.entries.map(item => item.subject.id), ["c"]);
   assert.equal(second.next_cursor, null);
-  assert.notEqual(fileEntriesPage([entry("a", "2")], { cursor: null, limit: 5 }).collection_revision, fileEntriesPage([entry("a", "1")], { cursor: null, limit: 5 }).collection_revision);
-  assert.throws(() => fileEntriesPage([entry("a"), entry("a")], { cursor: null, limit: 5 }), /重复/u);
+  assert.notEqual(fileEntriesPage([entry("a", "2")], { cursor: null, limit: 5 }, "fixture").collection_revision, fileEntriesPage([entry("a", "1")], { cursor: null, limit: 5 }, "fixture").collection_revision);
+  assert.throws(() => fileEntriesPage([entry("a"), entry("a")], { cursor: null, limit: 5 }, "fixture"), /重复/u);
   const long = fileContentOf({ subject: { kind: "memo", id: "a" }, revision: "1", title: "a", media_type: "text/plain", text: "x".repeat(8 * 1024 * 1024) + "😀" });
   assert.equal(long.truncated, false);
   assert.equal(long.data, "x".repeat(8 * 1024 * 1024) + "😀");

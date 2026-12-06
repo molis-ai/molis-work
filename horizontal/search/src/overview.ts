@@ -160,10 +160,10 @@ export class OverviewService {
    * The rows `reach` allows of the asked kinds, with only the allowed fields. `reach` is asked before the read and again before the rows
    * are handed over, and the answer keeps only what both allow, so a partition or field revoked in between is not delivered.
    */
-  read(reach: () => OverviewReach, query: OverviewReadRequest = {}): OverviewReadResult {
+  read(reach: () => OverviewReach, query: OverviewReadRequest = {}, reader?: string): OverviewReadResult {
     const before = reachMap(reach());
     const kinds = (query.kinds ?? OVERVIEW_KINDS).filter(kind => (OVERVIEW_KINDS as readonly string[]).includes(kind));
-    const page = this.port.rows({ ...query, partitions: [...before.keys()], kinds });
+    const page = this.port.rows({ ...query, reader, partitions: [...before.keys()], kinds });
     const after = reachMap(reach());
     if (!after.size) return { items: [], next_cursor: null };
     const items = page.items.flatMap(row => {

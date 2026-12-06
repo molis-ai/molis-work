@@ -73,7 +73,11 @@ test("S-work-line-person-doors PWA-144: the person's doors take who is asking fr
   const f = await serveHomeRuntime(t), project = await f.project("Person doors"), other = await f.project("Elsewhere");
   const post = (projectId: string, path: string, body: unknown) => f.request(`/projects/${projectId}${path}`, { method: "POST", body });
   assert.equal((await post(project.project_id, "/api/acceptance/requirements", { subject: SUBJECT, requirements: ASKED })).status, 200);
-  // SLIM-20-L1s: charge UTF-8 transport bytes before parsing the JSON or dispatching a requirement write.
+  // SLIM-20-L1s / SLIM-20-L1-resource: the buffered reader counts UTF-8 bytes before dispatch.
+  const envelope = { subjects: [SUBJECT], padding: "界" };
+  envelope.padding += "a".repeat(256 * 1024 - Buffer.byteLength(JSON.stringify(envelope)));
+  assert.equal((await post(project.project_id, "/api/acceptance/read", envelope)).status, 200);
+  assert.equal((await post(project.project_id, "/api/acceptance/read", { ...envelope, padding: envelope.padding + "!" })).status, 413);
   const oversized = [{ ...ASKED[0], statement: "界".repeat(90_000) }];
   assert.equal((await post(project.project_id, "/api/acceptance/requirements", { subject: SUBJECT, requirements: oversized })).status, 413);
   // W1-b: extra fields that claim an identity are not part of the contract; they are dropped before the handler, so the read is the

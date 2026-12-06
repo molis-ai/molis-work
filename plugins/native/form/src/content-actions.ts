@@ -1,4 +1,5 @@
-import { bindWorkflowContentHandlers, workflowStartPage, defineWorkflowContentActions, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { workflowStartPage } from "@molis-ai/molis-work-plugin-sdk";
+import { bindWorkflowContentHandlers, defineWorkflowContentActions, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FormQuestionInput, FormRecord } from "./contract.js";
 import { formErrors } from "./error.js";
 import { type FormStores } from "./store.js";
@@ -30,7 +31,7 @@ export function questionsFromText(text: string): FormQuestionInput[] {
 
 export function createFormContentHandlers({ read, write }: FormStores): ActionHandlerBinding[] {
   return bindWorkflowContentHandlers(formContentActions, {
-    list: request => read(store => workflowStartPage(store.list().map(form => ({ item_id: form.id, title: form.title, caption: form.questions.length + " 题", at: form.updated_at })), request, 100)),
+    list: (request, caller) => read(store => workflowStartPage(store.list().map(form => ({ item_id: form.id, title: form.title, caption: form.questions.length + " 题", at: form.updated_at })), request, 100, caller)),
     read: ({ item_id }) => read(store => { const form = store.get(item_id); return { title: form.title, body: formMarkdown(form), source: "问卷" }; }),
     receive: ({ title, body, request_id }, caller) => write(caller, store => {
       const form = store.receive(request_id, title.trim(), questionsFromText(body));

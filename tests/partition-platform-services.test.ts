@@ -335,6 +335,9 @@ test("SLIM-20 overview indexes every owner row and continues from a stable posit
     const empty = services.readOverview(personalAssistant, libraries, datesOnly, { page_size: 2_001 });
     assert.deepEqual(empty.items, []);
     assert.ok(empty.next_cursor);
+    // SLIM-20-L1-cursor: an equally authorized reader cannot use another reader's position.
+    assert.throws(() => services.readOverview({ ...personalAssistant, audit_actor_id: "assistant:second" }, libraries, datesOnly,
+      { cursor: empty.next_cursor }), { code: "actions.input_invalid" });
     const visible = services.readOverview(personalAssistant, libraries, datesOnly, { cursor: empty.next_cursor });
     assert.deepEqual(visible.items.map(row => [row.row_id, row.fields]), [[rows.at(-1)!.id, { due_at: lastDue }]]);
     assert.equal(visible.next_cursor, null);

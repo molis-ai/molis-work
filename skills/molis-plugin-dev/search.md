@@ -72,4 +72,4 @@ Agent 问「挂在哪个 Goal 下」这类要人挑对象的题时，候选来�
 
 ## Long searchable content
 
-Publish the complete authorized subject text, or return a truthful range with `offset`, `length`, revision and `truncated`. Character offsets count Unicode code points. Search can read subsequent ranges under the same caller and indexes text past the first range. An owner reporting an incomplete body without a continuation keeps the partial-content flag. Source page size is a caller choice. Continue a listing until its cursor is null.
+Publish the complete authorized text or use `subjectContextPage(snapshot, request, caller)`. Search follows its opaque `next_cursor` under the original caller, checks the object and revision at every read, and indexes the joined text. Page sizes count Unicode code points. An owner reporting an incomplete body without a continuation keeps the partial-content flag. Source page size is a caller choice. Continue a listing until its cursor is null.

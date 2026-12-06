@@ -1,4 +1,5 @@
-import { retainActionAuthority, resolveActionSubject, type ActionCallContext, type ActionClient, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import { resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
+import { retainActionAuthority, type ActionCallContext, type ActionClient, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   SEARCH_PROVIDER_ID,
   searchActions,

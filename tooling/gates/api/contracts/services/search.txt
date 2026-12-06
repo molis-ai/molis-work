@@ -22,6 +22,7 @@ export interface OverviewIndexPort {
     removeInstall(installId: string, partitionId?: string): void;
     removePartition(partitionId: string): void;
     rows(query: PageRequest & {
+        readonly reader?: string;
         readonly partitions: readonly string[];
         readonly kinds: readonly string[];
         readonly ownerRow?: {
@@ -163,7 +164,7 @@ export interface SearchIndexPort {
         object_id: string;
     }[]): void;
     document(sourceKey: string, kind: string, objectId: string): SearchIndexDocument | null;
-    catalog(projectId: string, cursor?: string): SearchIndexCatalogPage;
+    catalog(projectId: string, cursor?: string, reader?: string): SearchIndexCatalogPage;
     search(query: SearchIndexQuery): {
         matches: SearchIndexMatch[];
         next_cursor: string | null;
@@ -178,6 +179,8 @@ export interface SearchIndexPort {
 }
 
 export interface SearchIndexQuery {
+    reader?: string;
+    selection?: readonly unknown[];
     query: string;
     sources: readonly {
         source_key: string;

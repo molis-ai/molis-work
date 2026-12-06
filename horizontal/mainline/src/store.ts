@@ -112,8 +112,8 @@ export class MainlineStore {
     return this.db.prepare(`${HELD_SELECT} ORDER BY ${HELD_ORDER.join(", ")}`).all(this.actorId, this.projectId, itemId).map(heldSubject);
   }
 
-  heldPage(itemId: string, request: PageRequest) {
-    const page = readSqliteKeysetPage(this.db, request, HELD_SELECT, [this.actorId, this.projectId, itemId], HELD_ORDER);
+  heldPage(itemId: string, request: PageRequest, reader: string) {
+    const page = readSqliteKeysetPage(this.db, request, HELD_SELECT, [this.actorId, this.projectId, itemId], HELD_ORDER, reader, ["mainline.held", this.actorId, this.projectId, itemId]);
     return { held: page.items.map(heldSubject), next_cursor: page.next_cursor };
   }
 

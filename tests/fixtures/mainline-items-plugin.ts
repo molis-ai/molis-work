@@ -1,10 +1,11 @@
+import { subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { molisWorkHostProjectReference, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { ActionError, bindActionHandler, subjectContext, defineItemCreateAction, defineItemNextAction, defineItemRelatedAction, defineSubjectContextAction, type ActionExecutionContext, type ActionSubject,
+import { ActionError, bindActionHandler, defineItemCreateAction, defineItemNextAction, defineItemRelatedAction, defineSubjectContextAction, type ActionExecutionContext, type ActionSubject,
   type WorkItemNextStep } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { definePresentationValuesAction, type PresentationDeclaration } from "@molis-ai/molis-work-contracts/platform/presentation";
@@ -55,14 +56,14 @@ export function notesPlugin() {
   async start() {
     const note = (id: string) => { const found = state.notes.get(id); if (!found) throw new ActionError("notes.missing", "没有这条笔记", { kind: "not_found" }); return found; };
     return { kind: "app", views: [], actions: [
-      bindActionHandler(reader, input => {
+      bindActionHandler(reader, (input, caller) => {
         const found = note(input.subject_id);
-        return subjectContext({ subject: { kind: "note", id: found.id }, revision: found.revision ?? "1", title: found.title, content: `正文：${found.title}` }, input);
+        return subjectContextPage({ subject: { kind: "note", id: found.id }, revision: found.revision ?? "1", title: found.title, content: `正文：${found.title}` }, input, caller);
       }),
-      bindActionHandler(memoReader, input => {
+      bindActionHandler(memoReader, (input, caller) => {
         const id = input.subject_id;
         if (!state.memos.has(id)) throw new ActionError("notes.missing", "没有这条便签", { kind: "not_found" });
-        return subjectContext({ subject: { kind: "memo", id }, revision: "1", title: `便签 ${id}`, content: "" }, input);
+        return subjectContextPage({ subject: { kind: "memo", id }, revision: "1", title: `便签 ${id}`, content: "" }, input, caller);
       }),
       { ...values, handle: (_caller: ActionExecutionContext, input: unknown) => {
         state.valuesCalls++;

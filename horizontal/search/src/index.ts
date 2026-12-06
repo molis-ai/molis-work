@@ -1,3 +1,5 @@
+import { pageSize } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { readSubjectContext, pageCaller } from "@molis-ai/molis-work-plugin-sdk";
 import {
   ActionError,
   SUBJECT_CONTEXT_TYPE,
@@ -247,7 +249,7 @@ export class SearchService {
   async query(access: SearchAccess, input: SearchQueryRequest): Promise<SearchQueryResponse> {
     const query = input.query.trim();
     if (!query) throw new ActionError("actions.input_invalid", "请输入要搜索的内容");
-    const limit = Math.max(1, input.limit ?? DEFAULT_LIMIT);
+    const limit = pageSize(input.limit, DEFAULT_LIMIT);
     const scoped = searchScope(access.caller, input.scope);
     const observedAt = this.changeSeq;
     const before = await this.callerSources(access, scoped, input);
@@ -263,7 +265,7 @@ export class SearchService {
     const visible = current.filter(source => before.visible.some(original => original.key === source.key));
     const allowed = visible.map(source => ({ source_key: source.key,
       readable_kinds: [...source.kinds.keys()].filter(kind => authority.canRead(source, kind, views)) }));
-    const found = this.options.index.search({ query, sources: allowed, ...(input.kinds?.length ? { kinds: input.kinds } : {}), cursor: input.cursor, limit });
+    const found = this.options.index.search({ query, reader: pageCaller(access.caller), selection: [scoped, [...(input.plugins ?? [])].sort()], sources: allowed, ...(input.kinds?.length ? { kinds: input.kinds } : {}), cursor: input.cursor, limit });
     const hits = searchHits(found.matches, visible);
     const sources = searchStatuses(this.options, all);
     const pending = sources.some(source => source.state === "indexing");
@@ -607,7 +609,7 @@ async function authorizedSearchCatalog(index: Pick<SearchIndexPort, "sources" | 
     catalog: (projectId: string, cursor?: string) => {
       assertCurrent();
       if (projectId !== project) return { entries: [], next_cursor: null };
-      const page = index.catalog(projectId, cursor);
+      const page = index.catalog(projectId, cursor, pageCaller(access.caller));
       return { ...page, entries: page.entries.flatMap(document => {
         const source = readable(document.source_key, document.kind);
         if (!source) return [];
@@ -657,18 +659,8 @@ async function readSearchDocument(source: SourceView, entry: SearchEntry, reader
     content_policy: "summary" };
   if (entry.content !== "context" || !reader) return base;
   try {
-    const context = await owner.client.invoke(nested, reader, { subject_id: entry.subject.id }) as ActionSubjectContext;
-    if (context.subject.kind !== entry.subject.kind || context.subject.id !== entry.subject.id) return base;
-    const parts = [context.content];
-    let page = context, offset = [...page.content].length;
-    while (page.truncated && page.length !== undefined && offset < page.length && page.content.length) {
-      page = await owner.client.invoke(nested, reader, { subject_id: entry.subject.id, offset }) as ActionSubjectContext;
-      if (page.subject.kind !== entry.subject.kind || page.subject.id !== entry.subject.id || page.revision !== context.revision) return base;
-      if (page.offset !== offset) return { ...base, content: parts.join(""), content_policy: "context", content_truncated: true };
-      parts.push(page.content);
-      offset += [...page.content].length;
-    }
-    return { ...base, content: parts.join(""), content_policy: "context", ...(page.truncated ? { content_truncated: true } : {}) };
+    const context = await readSubjectContext(owner.client, nested, entry.subject, reader);
+    return { ...base, content: context.content, content_policy: "context", ...(context.truncated ? { content_truncated: true } : {}) };
   } catch {
     // Unreadable now (archived, locked): index what the listing allowed; the object stays findable by title.
     return base;

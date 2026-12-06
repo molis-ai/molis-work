@@ -1,6 +1,6 @@
 import { ActionError, requireSynchronous, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionLocale, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionClient, PluginJobControl, PluginRouteBinding, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { bindOwnerPluginAction } from "@molis-ai/molis-work-plugin-sdk";
+import { pageCaller, bindOwnerPluginAction } from "@molis-ai/molis-work-plugin-sdk";
 import { codingInteractionHtml } from "./interaction-html.js";
 import { codingPageHtml } from "./rich-html.js";
 import { codingRouteActions } from "./route-actions.js";
@@ -29,7 +29,7 @@ export function codingActions(context: PluginStartContext, beforeWrite: CodingBe
 export function codingJobWrite(control: PluginJobControl): CodingBeforeWrite {
   return Object.assign(() => control.beforeEffect(), { assert_current: () => control.assert_authority_current(), signal: control.signal });
 }
-type Handler = (request: PluginRouteRequest, api: PluginActionClient, execution: CodingExecution, beforeWrite: CodingBeforeWrite, control?: Pick<ActionExecutionContext, "provideSubjectState">) => Promise<unknown>;
+type Handler = (request: PluginRouteRequest, api: PluginActionClient, execution: CodingExecution, beforeWrite: CodingBeforeWrite, control: Pick<ActionExecutionContext, "provideSubjectState"> & { reader: string }) => Promise<unknown>;
 /** What an action with no route of its own runs with. `routed` answers through one of the routes' handlers, under this action's fence. */
 export interface CodingActionCall {
   readonly api: PluginActionClient;
@@ -62,6 +62,7 @@ export function codingRouteEntry(context: PluginStartContext, execution: CodingE
   /** What a route answers Coding's own page: the words and the change drawn (`rich-html.ts`), the cards and the next-step row (`interaction-html.ts`). */
   const page = (body: unknown, request: PluginRouteRequest, route_id: string, locale: ActionLocale | undefined) =>
     codingInteractionHtml(codingPageHtml(body, { route_id, query: request.query }), context.services?.interaction, locale);
+  const routeReader = JSON.stringify([context.project_id, context.actor_id, context.install_id]);
   const handlers = new Map<string, Handler>();
   const route = (route_id: string, handle: Handler): PluginRouteBinding => {
     handlers.set(route_id, handle);
@@ -72,7 +73,7 @@ export function codingRouteEntry(context: PluginStartContext, execution: CodingE
       actions.push({ ...binding, handle: async (caller, input) => { try { return await bindOwnerPluginAction(context, action.definition, async (value, ownerCheck) => {
         const request = { ...action.toRequest(value), pathname: "", actor_id: context.actor_id! };
         const beforeWrite = check(caller, ownerCheck, action.definition.action.permissions), { api, execution } = await execute(request, beforeWrite, caller.locale);
-        return handle(request, api, execution, beforeWrite, { provideSubjectState: caller.provideSubjectState });
+        return handle(request, api, execution, beforeWrite, { provideSubjectState: caller.provideSubjectState, reader: pageCaller(caller) });
       }).handle(caller, input); } catch (error) { throw codingErrorIn(error); } } });
     }
     return { route_id, async handle(request) {
@@ -84,7 +85,7 @@ export function codingRouteEntry(context: PluginStartContext, execution: CodingE
           return { status: 200, body: await page(await context.services.actions.invoke(action.definition, action.toInput(request), request.execution), request, route_id, request.execution?.locale) };
         }
         const beforeWrite = check(request.execution), { api, execution } = await execute(request, beforeWrite, request.execution?.locale);
-        return { status: 200, body: await page(await handle(request, api, execution, beforeWrite), request, route_id, execution.locale) };
+        return { status: 200, body: await page(await handle(request, api, execution, beforeWrite, { reader: routeReader }), request, route_id, execution.locale) };
       } catch (error) { return failure(codingErrorIn(error)); }
     } };
   };
@@ -99,7 +100,7 @@ export function codingRouteEntry(context: PluginStartContext, execution: CodingE
       const routed: CodingActionCall["routed"] = (route_id, request) => {
         const handler = handlers.get(route_id);
         if (!handler) throw new ActionError("actions.unredeemed", `Coding 没有 ${route_id} 的处理`);
-        return handler({ ...request, pathname: "", actor_id: context.actor_id! }, api, execution, beforeWrite);
+        return handler({ ...request, pathname: "", actor_id: context.actor_id! }, api, execution, beforeWrite, { reader: caller ? pageCaller(caller) : routeReader });
       };
       return handle(value, { api, execution, beforeWrite, routed });
     });

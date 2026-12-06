@@ -1,6 +1,6 @@
-import { PAGE_REQUEST_PROPERTIES, pageByKey, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { pageSize, PAGE_REQUEST_PROPERTIES, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
+import { pageCursor, pageByKey, compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import { createPrologueError, type EffectOrigin, type ScenarioPack, type ToolRunner } from "@prologue/sdk";
 import { isIrreversible, ActionError, actionFieldLabelSource, actionFieldValue, exactBoundActionView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -40,10 +40,7 @@ export const HOST_GOVERNED_TOOLS: readonly string[] = [GATEWAY_TOOLS.suggest, DE
   MEMORY_TOOLS.remember, MEMORY_TOOLS.forget, MEMORY_TOOLS.propose];
 function lookupPage(args: Record<string, unknown>): PageRequest {
   if (args.cursor != null && typeof args.cursor !== "string") throw new ActionError("actions.input_invalid", "cursor");
-  if (args.page_size !== undefined && (typeof args.page_size !== "number" || !Number.isSafeInteger(args.page_size) || args.page_size < 1)) {
-    throw new ActionError("actions.input_invalid", "page_size");
-  }
-  return { cursor: args.cursor, page_size: args.page_size };
+  return { cursor: args.cursor, ...(args.page_size !== undefined ? { page_size: pageSize(args.page_size, 1) } : {}) };
 }
 
 export const isGatewayChange = (name: string) => name === GATEWAY_TOOLS.change || name === GATEWAY_TOOLS.direct;
@@ -71,7 +68,7 @@ const toolOffered = (name: string, gateway: Gateway): boolean => Boolean((name !
 
 /** The person's memory tools; each refuses when the round was not given memory, or not that tool. */
 type GatewayToolRun = (args: Record<string, unknown>, execution: ActionToolExecution, operationId: string, callId?: string) => Promise<string>;
-function memoryExecutors(given: AgentActionClient["memory"], guarded: (run: GatewayToolRun) => ToolRunner): Record<string, ToolRunner> {
+function memoryExecutors(reader: string, given: AgentActionClient["memory"], guarded: (run: GatewayToolRun) => ToolRunner): Record<string, ToolRunner> {
   const available = () => { if (!given) throw new ActionError("actions.forbidden", "Forming memories is switched off here; tell the person you did not keep it."); return given; };
   const without = (tool: string): never => { throw new ActionError("actions.forbidden", `This work has no ${tool} tool (a work handed to you by another work cannot keep or forget memories); tell the person or the work that handed it to you that nothing was kept or forgotten.`); };
   const text = (value: unknown, field: string) => {
@@ -96,7 +93,7 @@ function memoryExecutors(given: AgentActionClient["memory"], guarded: (run: Gate
     [MEMORY_TOOLS.list]: guarded(async (args, { signal }, operation_id) => {
       const request = lookupPage(args);
       const memories = await available().list({ signal, operation_id });
-      return JSON.stringify(pageByKey(memories, request, 40, memory => JSON.stringify([memory.scope, memory.memory_id])));
+      return JSON.stringify(pageByKey(memories, request, 40, memory => JSON.stringify([memory.scope, memory.memory_id]), reader, ["memories"]));
     }),
     [MEMORY_TOOLS.forget]: guarded(async (args, { signal, dispatchWrite }, operation_id) => {
       const forget = available().forget ?? without(MEMORY_TOOLS.forget);
@@ -121,24 +118,11 @@ type CapabilityRank = { available: boolean; score: number; key: string };
 const compareCapabilityRank = (a: CapabilityRank, b: CapabilityRank) =>
   Number(b.available) - Number(a.available) || b.score - a.score || compareCodeUnits(a.key, b.key);
 
-function readCapabilityCursor(cursor: unknown, query: string): CapabilityRank {
-  let fields: unknown;
-  if (typeof cursor === "string") {
-    try { fields = JSON.parse(cursor); } catch { /* The tool reports an invalid cursor below. */ }
-  }
-  if (!Array.isArray(fields) || fields[0] !== query || typeof fields[1] !== "boolean" || !Number.isSafeInteger(fields[2]) || typeof fields[3] !== "string") {
-    throw new ActionError("actions.input_invalid", "Use the next_cursor from the same query.");
-  }
-  return { available: fields[1], score: fields[2], key: fields[3] };
-}
-
-function findCapabilityPage(views: readonly ActionView[], args: Record<string, unknown>): Page<ActionView> {
+function findCapabilityPage(views: readonly ActionView[], args: Record<string, unknown>, reader: string): Page<ActionView> {
   const query = typeof args.query === "string" ? args.query.trim().toLowerCase() : "";
   const terms = query.split(/\s+/).filter(Boolean);
-  const pageSize = args.page_size ?? 8;
-  if (typeof pageSize !== "number" || !Number.isSafeInteger(pageSize) || pageSize < 1) {
-    throw new ActionError("actions.input_invalid", "page_size must be a positive integer.");
-  }
+  const request = lookupPage(args), size = pageSize(request.page_size, 8);
+  const cursor = pageCursor(["boolean", "integer", "text"], reader, ["capabilities", query]);
   const matches = views.filter(view => view.action.audiences.includes("agent")).map(view => {
     const head = `${view.provider.title} ${view.action.title}`.toLowerCase();
     const hay = `${head} ${view.capability_id} ${view.action.description} ${scenarioDescription(view)}`.toLowerCase();
@@ -146,12 +130,12 @@ function findCapabilityPage(views: readonly ActionView[], args: Record<string, u
     return { view, available: view.availability.available, score, key: offeredKey(view) };
   }).filter(row => !terms.length || row.score > 0).sort(compareCapabilityRank);
 
-  const cursor = args.cursor == null ? undefined : readCapabilityCursor(args.cursor, query);
-  const start = cursor ? matches.findIndex(row => compareCapabilityRank(row, cursor) > 0) : 0;
-  const page = start < 0 ? [] : matches.slice(start, start + pageSize);
+  const position = cursor.decode(request.cursor);
+  const start = position ? matches.findIndex(row => compareCapabilityRank(row, { available: position[0], score: position[1], key: position[2] }) > 0) : 0;
+  const page = start < 0 ? [] : matches.slice(start, start + size);
   const last = page.at(-1);
   return { items: page.map(row => row.view), total: matches.length,
-    next_cursor: last && start + page.length < matches.length ? JSON.stringify([query, last.available, last.score, last.key]) : null };
+    next_cursor: last && start + page.length < matches.length ? cursor.encode(last.available, last.score, last.key) : null };
 }
 
 /**
@@ -416,6 +400,7 @@ export function prologueActionGateway(
   pinnedRevisions?: ReadonlyMap<string, string>,
 ) {
   // Capability ids this round has seen offered (found or used), which the round's replies do not show the person.
+  const reader = globalThis.crypto.randomUUID(); // The gateway and its authenticated client belong to this round.
   const known = new Set<string>();
   // Exact identities this round has seen offered: one missing later was taken away, not guessed.
   const offered = new Set<string>();
@@ -437,7 +422,7 @@ export function prologueActionGateway(
   };
   const executors: Record<string, ToolRunner> = {
     [GATEWAY_TOOLS.find]: guarded(async args => {
-      const page = findCapabilityPage(await gateway.client.discover(), args);
+      const page = findCapabilityPage(await gateway.client.discover(), args, reader);
       for (const view of page.items) { known.add(view.capability_id); offered.add(offeredKey(view)); declared.note(view); }
       return JSON.stringify({ found: page.total, shown: page.items.length, next_cursor: page.next_cursor,
         capabilities: page.items.map(view => describe(view, mayRunDirect(view, gateway.client.direct?.(view)))),
@@ -463,7 +448,7 @@ export function prologueActionGateway(
     }),
     ...delegationExecutors(gateway.client.delegate, guarded),
     ...deliveryExecutors(gateway.client.deliver, guarded),
-    ...memoryExecutors(gateway.client.memory, guarded),
+    ...memoryExecutors(reader, gateway.client.memory, guarded),
     [GATEWAY_TOOLS.change]: change(async (args, execution, _operation, callId) => {
       if (!gateway.operate) throw new ActionError("actions.forbidden", "This role may only read.");
       const parsed = parseCapability(args);

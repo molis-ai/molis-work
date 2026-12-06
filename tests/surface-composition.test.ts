@@ -164,7 +164,7 @@ test("IUI-02 SCS-11 SCS-13 the same directory's unique reader owns the fallback 
   }), subject: async (view, input) => {
     assert.equal(view, exact);
     reads.push(input.subject_id);
-    return { subject: note(input.subject_id), title, revision, content: "sensitive body", truncated: false,
+    return { subject: note(input.subject_id), title, revision, content: "sensitive body", next_cursor: null, truncated: false,
       open: { surface: "other", id: "original-item" } };
   }, keepFallback: proof => {
     const { reader, plugin, ...display } = proof;
@@ -257,7 +257,7 @@ test("IUI-02 folds only proved fallback subjects and preserves the normal values
       reads.push(id);
       if (id === "refused") throw new ActionError("actions.forbidden", "private denied subject");
       return { subject: { kind: "fallback", id: id === "mismatch" ? "other-id" : id },
-        title: id === "raw-title" ? id : "Name " + id, revision: "1", content: "private body", truncated: false,
+        title: id === "raw-title" ? id : "Name " + id, revision: "1", content: "private body", next_cursor: null, truncated: false,
         ...(id === "five" ? { open: { surface: "foreign", id } } : {}) };
     } });
   const subjects = ["mismatch", "raw-title", "refused", "one", "two", "three", "four", "five", "six", "seven"]
@@ -279,7 +279,7 @@ test("IUI-02 Attention uses its existing list beyond fifty subject reads", async
     attention: () => subjects.map(subject => ({ subject, owner_plugin_id: pluginId, reason: "manual", revision: 1, entered_at: "2026-11-09T00:00:00Z" })),
     subject: async (_view, { subject_id }) => {
       calls++;
-      return { subject: note(subject_id), title: "Real " + subject_id, revision: "1", content: "", truncated: false };
+      return { subject: note(subject_id), title: "Real " + subject_id, revision: "1", content: "", next_cursor: null, truncated: false };
     } });
   const result = await h.compose({ slot: { kind: "attention" } });
   assert.equal(calls, 55);

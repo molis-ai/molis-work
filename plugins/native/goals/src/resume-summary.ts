@@ -1,4 +1,5 @@
-import { pageByKey, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { pageByKey } from "@molis-ai/molis-work-plugin-sdk";
+import { type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { defineResumeSummaryAction, type ResumeItem, type ResumeSummary } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { GoalEventDirectoryItem } from "./contract/goal-events.js";
 
@@ -30,7 +31,7 @@ const itemOf = (goal: GoalEventDirectoryItem, detail?: string | null): ResumeIte
 export function goalsResumeSummary(
   directory: readonly GoalEventDirectoryItem[],
   readDetail?: (goalId: string) => string | null,
-  page: PageRequest = {},
+  page: PageRequest = {}, reader = "local",
 ): ResumeSummary {
   const goals = [...directory];
   const ordered = goals.sort((left, right) => rank(left) - rank(right) || right.updated_at.localeCompare(left.updated_at) || left.goal_id.localeCompare(right.goal_id));
@@ -38,7 +39,7 @@ export function goalsResumeSummary(
   const activeBrief = goals.filter(goal => goal.work_status === "open").sort((left, right) => right.updated_at.localeCompare(left.updated_at))[0] ?? focused;
   const focusDetail = activeBrief && readDetail ? readDetail(activeBrief.goal_id) : null;
   const live = goals.filter(goal => goal.work_status !== "cancelled");
-  const progress = pageByKey(goals, page, 100, goal => goal.goal_id);
+  const progress = pageByKey(goals, page, 100, goal => goal.goal_id, reader, ["goals.resume"]);
   const done = live.filter(goal => goal.work_status === "completed").length;
   return {
     title: "目标",

@@ -416,13 +416,15 @@
               "type": "string",
               "minLength": 1
             },
-            "offset": {
-              "type": "integer",
-              "minimum": 0
-            },
             "page_size": {
               "type": "integer",
               "minimum": 1
+            },
+            "cursor": {
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
@@ -507,13 +509,11 @@
               ],
               "maxLength": 120
             },
-            "offset": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "length": {
-              "type": "integer",
-              "minimum": 0
+            "next_cursor": {
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
@@ -521,7 +521,8 @@
             "revision",
             "title",
             "content",
-            "truncated"
+            "truncated",
+            "next_cursor"
           ]
         }
       }

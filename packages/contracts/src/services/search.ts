@@ -238,6 +238,9 @@ export interface SearchIndexMatch {
 }
 /** Each source the caller may see, and the kinds whose reader-provided content it may see. */
 export interface SearchIndexQuery {
+  /** Bound by the caller-facing search service. */
+  reader?: string;
+  selection?: readonly unknown[];
   query: string;
   sources: readonly { source_key: string; readable_kinds: readonly string[] }[];
   kinds?: readonly string[];
@@ -258,7 +261,7 @@ export interface SearchIndexPort {
   remove(sourceKey: string, keys: readonly { kind: string; object_id: string }[]): void;
   document(sourceKey: string, kind: string, objectId: string): SearchIndexDocument | null;
   /** Stable keyset pages, at most 200 entries, without any document body. */
-  catalog(projectId: string, cursor?: string): SearchIndexCatalogPage;
+  catalog(projectId: string, cursor?: string, reader?: string): SearchIndexCatalogPage;
   search(query: SearchIndexQuery): { matches: SearchIndexMatch[]; next_cursor: string | null };
   /**
    * One project's documents that hold some of the words of a question (CJK adjacent pairs and words), best first: the loose
@@ -321,7 +324,7 @@ export interface OverviewIndexPort {
   stage(library: OverviewIndexLibrary): OverviewIndexStage;
   removeInstall(installId: string, partitionId?: string): void;
   removePartition(partitionId: string): void;
-  rows(query: PageRequest & { readonly partitions: readonly string[]; readonly kinds: readonly string[];
+  rows(query: PageRequest & { readonly reader?: string; readonly partitions: readonly string[]; readonly kinds: readonly string[];
     readonly ownerRow?: { readonly install_id: string; readonly row_id: string } }): Page<OverviewIndexStoredRow>;
   close(): void;
 }

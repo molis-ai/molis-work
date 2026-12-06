@@ -1,3 +1,5 @@
+import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
+import { pageSize } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { MEMORY_KINDS, MEMORY_SOURCES, type MemoryChange, type MemoryHistoryResponse, type MemoryScope, type MemoryLedgerPort, type MemoryManagementItem, type MemoryManagementKind, type MemoryPageRequest, type MemoryPageResponse } from "@molis-ai/molis-work-contracts/services/memory";
 import type { MemoryBackendPort } from "./backend.js";
 import type { MemoryCaller, MemoryService } from "./service.js";
@@ -14,7 +16,6 @@ export interface MemoryPageLimits { defaultLimit: number; scanLimit: number }
 const DEFAULT_PAGE_LIMITS: MemoryPageLimits = { defaultLimit: 40, scanLimit: 200 };
 interface PagePorts { backend: MemoryBackendPort; ledger: MemoryLedgerPort; scopes: MemoryScopeCommands; isForgotten: MemoryService["isForgotten"]; now(): Date; limits?: Partial<MemoryPageLimits>;
   sourceSession?: MemorySourceSession }
-interface Continuation { version: 1; binding: string; index: number; cursor?: string }
 
 /** One bounded page over current authorized owners; it never reads the full formal list. */
 export class MemoryManagementPages {
@@ -72,8 +73,9 @@ export class MemoryManagementPages {
     if (!["personal", "project", "character"].includes(scope)) throw memoryErrors.invalid("管理页范围不支持");
     if (characterId !== undefined && (scope !== "character" || !characterId || characterId.length > 200))
       throw memoryErrors.invalid("角色筛选需要明确角色范围");
-    const limit = request.limit ?? this.limits.defaultLimit;
-    if (!Number.isSafeInteger(limit) || limit < 1) throw memoryErrors.invalid("页大小必须为正整数");
+    let limit: number;
+    try { limit = pageSize(request.limit, this.limits.defaultLimit); }
+    catch { throw memoryErrors.invalid("页大小必须为正整数"); }
     if (request.query !== undefined && typeof request.query !== "string") throw memoryErrors.invalid("搜索内容必须是文字");
     const query = request.query?.trim().toLowerCase() ?? "";
     const filter = pageFilter(request.filter);
@@ -85,18 +87,24 @@ export class MemoryManagementPages {
     };
     const scopes = targets();
     if (characterId !== undefined && scopes.length === 0) throw memoryErrors.scope("角色不属于当前项目");
-    const binding = JSON.stringify({ actor: caller.actor_id, project: caller.project_id, consumer: caller.consumer, plugin: caller.plugin_id ?? null,
+    const view = JSON.stringify({ project: caller.project_id, consumer: caller.consumer, plugin: caller.plugin_id ?? null,
       session: caller.session_id ?? null, scene: caller.current_scene ?? null, purpose: caller.purpose ?? "management", character: caller.character?.id ?? null,
       memory_session: caller.memory_session ?? null,
-      scope, character_id: characterId ?? null, filter, query, limit, scopes });
-    const position = pagePosition(suppliedCursor, binding, scopes.length);
-    const where = scopes[position.index];
+      scope, character_id: characterId ?? null, filter, query, scopes });
+    const continuation = pageCursor(["text", "integer", "nullableText"], caller.actor_id, ["memory.management"]);
+    let position: ReturnType<typeof continuation.decode>;
+    try { position = continuation.decode(suppliedCursor); }
+    catch { throw memoryErrors.invalid("分页游标无效"); }
+    // A changed authorized owner set or filter makes the management view stale.
+    if (position && position[0] !== view) throw memoryErrors.conflict("分页范围或筛选已改变，请重新查看第一页");
+    const index = position?.[1] ?? 0, token = position?.[2];
+    const where = scopes[index];
     if (!where) return { items: [], exhausted: true, stopped: "end", total: { kind: "exact", value: 0 }, scanned: 0,
       cost: { directory_entries: 0, directory_enumerations: 0, directory_traversal: "bounded", metadata_reads: 0, body_reads: 0 } };
     const { unclassified, ...sdkFilter } = filter;
     // One SDK call owns the whole request's output/scan budget, including when physical costs are hidden.
     const result = await this.ports.backend.withCaller(caller).page({ scope: where.scope, owner: where.owner, filter: sdkFilter,
-      limit, scan_limit: this.limits.scanLimit, ...(position.cursor === undefined ? {} : { cursor: position.cursor }),
+      limit, scan_limit: this.limits.scanLimit, ...(token == null ? {} : { cursor: token }),
       ...(caller.signal ? { signal: caller.signal } : {}) });
     caller.signal?.throwIfAborted();
     if (JSON.stringify(scopes) !== JSON.stringify(targets())) throw memoryErrors.conflict("管理范围已改变，请重新查看第一页");
@@ -119,14 +127,13 @@ export class MemoryManagementPages {
       items.push({ ...projected, owner: where.owner, kind: kind as MemoryManagementKind, state: meta.state, state_reason: meta.state_reason,
         classification: entry.meta.classification ?? null, expired: isExpired(meta, now) });
     }
-    const next = result.exhausted ? { version: 1 as const, binding, index: position.index + 1 }
-      : { version: 1 as const, binding, index: position.index, cursor: result.cursor };
-    const exhausted = result.exhausted && next.index === scopes.length;
+    const next = result.exhausted ? index + 1 : index;
+    const exhausted = result.exhausted && next === scopes.length;
     // A session's page leaves out the rest of the scope by design: when the one scope was read whole, what is shown is the exact total.
     const total = scopes.length === 1 && suppliedCursor === undefined && caller.memory_session && result.exhausted ? { kind: "exact" as const, value: items.length }
       : scopes.length === 1 && suppliedCursor === undefined && !query && unclassified === undefined && !omitted ? result.total : { kind: "unknown" as const };
     return { items, exhausted, stopped: result.exhausted && !exhausted ? "unknown" : result.stopped, total,
-      scanned: result.scanned, cost: result.cost, ...(exhausted ? {} : { cursor: pageCursor(next) }) };
+      scanned: result.scanned, cost: result.cost, ...(exhausted ? {} : { cursor: continuation.encode(view, next, result.exhausted ? null : result.cursor ?? null) }) };
   }
 
 }
@@ -146,20 +153,4 @@ function pageFilter(input: MemoryPageRequest["filter"] = {}): NonNullable<Memory
     out[key] = input[key];
   }
   return out;
-}
-
-function pagePosition(value: string | undefined, binding: string, scopes: number): Continuation {
-  if (value === undefined) return { version: 1, binding, index: 0 };
-  if (typeof value !== "string") throw memoryErrors.invalid("分页游标无效");
-  let parsed: unknown;
-  try { parsed = JSON.parse(Buffer.from(value, "base64url").toString("utf8")); } catch { throw memoryErrors.invalid("分页游标无效"); }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw memoryErrors.invalid("分页游标无效");
-  const token = parsed as Partial<Continuation>;
-  if (token.version !== 1 || token.binding !== binding || !Number.isSafeInteger(token.index) || token.index === undefined || token.index < 0 || token.index >= scopes
-    || token.cursor !== undefined && (typeof token.cursor !== "string" || !token.cursor)) throw memoryErrors.conflict("分页范围或筛选已改变，请重新查看第一页");
-  return { version: 1, binding, index: token.index, ...(token.cursor === undefined ? {} : { cursor: token.cursor }) };
-}
-
-function pageCursor(value: Continuation): string {
-  return Buffer.from(JSON.stringify(value)).toString("base64url");
 }

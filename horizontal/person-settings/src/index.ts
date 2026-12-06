@@ -1,5 +1,5 @@
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PERSON_SETTING_LIMITS, type PersonSettingDeclaration, type PluginPersonSettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { type PersonSettingDeclaration, type PluginPersonSettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PersonSettingRecord } from "@molis-ai/molis-work-contracts/services/person-settings";
 import { readFields } from "@molis-ai/molis-work-plugin-sdk";
 import { assertPortableConfig, openBaselineHomeSqlite, personalConfigJournal, personalConfigReplica, type HomeStoreDeclaration, type SqliteBaseline } from "@molis-ai/molis-work-storage";
@@ -103,8 +103,8 @@ export class PersonSettingsStore {
       throw new ActionError("actions.input_invalid", "只有 preference 类型的本人设置才能标为 portable");
     }
     const json = JSON.stringify(value);
-    if (json === undefined || Buffer.byteLength(json) > PERSON_SETTING_LIMITS.value_bytes) throw new ActionError("actions.input_invalid", `设置的值要能写成 JSON，且不超过 ${PERSON_SETTING_LIMITS.value_bytes} 字节`);
-    if (declaration.portable) assertPortableConfig(value, PERSON_SETTING_LIMITS.value_bytes);
+    if (json === undefined) throw new ActionError("actions.input_invalid", "设置的值要能写成 JSON");
+    if (declaration.portable) assertPortableConfig(value);
     const current = this.db.prepare("SELECT revision FROM person_settings WHERE install_id = ? AND key = ?").get(installId, key) as { revision: number } | undefined;
     if (expectedRevision !== undefined && (current?.revision ?? null) !== expectedRevision) throw new ActionError("actions.conflict", "这项设置刚被改过，重新打开再改");
     const revision = (current?.revision ?? 0) + 1;
@@ -164,7 +164,6 @@ export function personSettingsConfigReplica(db: Parameters<typeof personalConfig
   };
   const refused = () => new ActionError("actions.forbidden", "这项设置不随本人同步");
   return personalConfigReplica(db, PERSON_SETTINGS_JOURNAL, { spaceId, authorize }, {
-    maximumBytes: PERSON_SETTING_LIMITS.value_bytes,
     key(id) { if (!portable(id)) throw refused(); },
     read(id) {
       const target = portable(id);
@@ -183,7 +182,7 @@ export function personSettingsConfigReplica(db: Parameters<typeof personalConfig
         return;
       }
       const { value } = readFields(data, ["value"], () => { throw new ActionError("actions.input_invalid", "个人配置的同步内容无效，原内容已保留"); });
-      assertPortableConfig(value, PERSON_SETTING_LIMITS.value_bytes);
+      assertPortableConfig(value);
       const current = db.prepare("SELECT revision FROM person_settings WHERE install_id = ? AND key = ?").get(target.install_id, target.key) as { revision: number } | undefined;
       db.prepare(`INSERT INTO person_settings (install_id, plugin_id, key, kind, portable, value_json, revision, updated_at) VALUES (?, ?, ?, 'preference', 1, ?, ?, ?)
         ON CONFLICT (install_id, key) DO UPDATE SET kind = excluded.kind, portable = excluded.portable, value_json = excluded.value_json, revision = excluded.revision, updated_at = excluded.updated_at`)

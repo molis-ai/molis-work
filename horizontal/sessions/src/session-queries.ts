@@ -1,8 +1,6 @@
 import { createHash } from "node:crypto";
 import {
   ActionError,
-  searchEntriesPage,
-  subjectContext,
   type ActionSubjectContext,
   type SearchEntriesInput,
   type SearchEntriesPage,
@@ -29,7 +27,7 @@ import {
   type ExternalSessionToolSearchInput,
   type ExternalSessionToolSearchOutput,
 } from "@molis-ai/molis-work-contracts/services/sessions";
-import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
+import { pageCaller, searchEntriesPage, subjectContextPage, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import { getSessionAdapter } from "./adapters/index.js";
 import { sessionKeyForIdentity, toRowSummary } from "./attribution.js";
 import type { DiscoveryCoordinator } from "./discovery.js";
@@ -444,7 +442,7 @@ export async function runSearchEntries(
       );
     }
 
-    const paged = searchEntriesPage(entries, input);
+    const paged = searchEntriesPage(entries, input, pageCaller(caller));
     return {
       ...paged,
       collection_revision: `${paged.collection_revision}-${store.scopeRevision()}-${dirDigest.slice(0, 12)}`,
@@ -481,7 +479,7 @@ export async function runSubjectRead(
       `最近活动：${session.last_activity_at}`,
     ].filter((line): line is string => line !== null);
 
-    return subjectContext(
+    return subjectContextPage(
       {
         subject: { kind: EXTERNAL_SESSION_SUBJECT_KIND, id: session.session_key },
         revision: searchRow.revision,
@@ -489,7 +487,7 @@ export async function runSubjectRead(
         content: contentLines.join("\n"),
         ...(searchRow.open ? { open: searchRow.open } : {}),
       },
-      request,
+      request, caller,
     );
   });
 }

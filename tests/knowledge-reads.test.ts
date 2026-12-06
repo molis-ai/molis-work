@@ -1,3 +1,4 @@
+import { subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -22,7 +23,7 @@ async function fixture(t: import("node:test").TestContext, budget?: RoundBudget,
   return { ...f, cards, knowledge, manage: new KnowledgeCards(cards, organizer), setNow: (value: string) => { now = value; } };
 }
 
-test("PMAT-06 a reader that takes offset is read page by page: sections past the first 32000 characters are outlined and read", async t => {
+test("PMAT-06 a reader with a continuation is read page by page: sections past the first 32000 characters are outlined and read", async t => {
   const f = await fixture(t);
   f.pages.set("p1", { id: "p1", title: "长文档", body: LONG, version: 2 });
   const access = f.access(round(undefined));
@@ -38,7 +39,7 @@ test("PMAT-06 a reader that takes offset is read page by page: sections past the
   assert.deepEqual([tail.text, tail.remaining, tail.owner_truncated], ["末尾", 0, false]);
 });
 
-test("PMAT-06 a reader without offset gives its first page, and the read says the owner gave less than the whole piece", async t => {
+test("PMAT-06 a reader without a continuation gives its first page, and the read says the owner gave less than the whole piece", async t => {
   const f = await fixture(t);
   f.goals.set("g1", { id: "g1", title: "很长的目标", body: LONG.slice(0, 32_000), truncated: true, version: 9 });
   const outline = await f.knowledge.outline(f.access(round(undefined)), { subject: { kind: "goal", id: "g1" } });
@@ -46,15 +47,26 @@ test("PMAT-06 a reader without offset gives its first page, and the read says th
   assert.deepEqual(outline.sections.map(section => section.title), ["开头"]);
 });
 
-test("PMAT-06 subjectContext pages from the offset it is given and says where the page starts and how long the text is", () => {
+test("PMAT-06 SLIM-20-L1-cursor subject continuations bind the caller, object and revision and preserve every character", () => {
   const whole = "a".repeat(40_000) + "b".repeat(10);
   const base = { subject: { kind: "page", id: "p" }, revision: "1", title: "t", content: whole };
-  assert.equal(subjectContext(base).content, whole);
-  const first = subjectContext(base, { page_size: 32_000 });
-  assert.deepEqual([first.content.length, first.truncated, first.offset], [32_000, true, 0]);
-  const second = subjectContext(base, { offset: 32_000 });
-  assert.deepEqual([second.content.length, second.truncated, second.offset, second.length, second.content.endsWith("b".repeat(10))], [8_010, false, 32_000, 40_010, true]);
-  assert.equal(subjectContext(base, { offset: 999_999 }).content, "", "past the end is an empty page, never someone else's text");
+  const caller = round("first");
+  assert.deepEqual([subjectContext(base).content, subjectContext(base).next_cursor], [whole, null]);
+  const first = subjectContextPage(base, { page_size: 32_000 }, caller);
+  assert.deepEqual([first.content.length, first.truncated], [32_000, true]);
+  assert.ok(first.next_cursor);
+  const next = { cursor: first.next_cursor };
+  const second = subjectContextPage(base, next, round("next"));
+  assert.deepEqual([second.content.length, second.truncated, second.next_cursor], [8_010, false, null]);
+  assert.equal(first.content + second.content, whole);
+  for (const read of [
+    () => subjectContextPage(base, { cursor: "999999" }, caller),
+    () => subjectContextPage(base, { cursor: next.cursor + "x" }, caller),
+    () => subjectContextPage(base, next, { ...caller, actor_id: "another-reader" }),
+    () => subjectContextPage(base, next, { ...caller, project_id: "elsewhere" }),
+    () => subjectContextPage({ ...base, subject: { ...base.subject, id: "other" } }, next, caller),
+    () => subjectContextPage({ ...base, revision: "2" }, next, caller),
+  ]) assert.throws(read, { code: "actions.input_invalid" });
 });
 
 test("PMAT-11 a round gets at most its fill of original text; the rest is left with how much remains, and another round starts fresh", async t => {
@@ -180,12 +192,16 @@ test("A4-K read and grep recheck owner state after the receipt authority wait an
 
 test("D0036 subject pages count code points and never split emoji at a boundary", () => {
   const base = { subject: { kind: "note", id: "unicode" }, revision: "1", title: "😀".repeat(1001), content: "a".repeat(31999) + "😀" + "尾😀" };
-  const first = subjectContext(base, { offset: 0 }), second = subjectContext(base, { offset: 32000 });
+  const caller = round(undefined);
+  const first = subjectContextPage(base, { page_size: 32000 }, caller);
+  assert.ok(first.next_cursor);
+  const second = subjectContextPage(base, { cursor: first.next_cursor }, caller);
   assert.equal([...first.content].length, 32000);
   assert.ok(first.content.endsWith("😀"));
   assert.equal(second.content, "尾😀");
   assert.equal(first.content + second.content, base.content);
-  assert.equal(second.length, 32002);
+  assert.equal([...first.content, ...second.content].length, 32002);
+  assert.equal(second.next_cursor, null);
   assert.equal(second.truncated, false);
   assert.equal(first.title, base.title);
 });

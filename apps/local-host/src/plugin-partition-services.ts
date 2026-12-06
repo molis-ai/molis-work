@@ -1,3 +1,4 @@
+import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { resolveConfiguredHome } from "./product-home.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -134,7 +135,9 @@ export function pluginDueFor(home: string | undefined, scope: PartitionPluginSco
     list(request) {
       assertActive();
       return withRegistry(registry => {
-        const page = registry.entries({ ...request, partition_id: owner.partition_id, install_id: owner.install_id, source: "plugin" });
+        const invocation = currentPluginInvocation();
+        const reader = invocation ? pageCaller(invocation.caller) : instance.install_id;
+        const page = registry.entries({ ...request, partition_id: owner.partition_id, install_id: owner.install_id, source: "plugin" }, reader);
         return { ...page, items: page.items.map(entry) };
       });
     },

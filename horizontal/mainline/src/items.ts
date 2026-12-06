@@ -1,6 +1,7 @@
-import { pageByKey, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { resolveActionSubject, pageCaller, pageByKey, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { createHash, randomUUID } from "node:crypto";
-import { ActionError, isItemPartAction, parseItemPartReference, requireSynchronous, resolveActionSubject, subjectContext, type ActionCallContext, type ActionClient, type ActionExecutionContext,
+import { ActionError, isItemPartAction, parseItemPartReference, requireSynchronous, type ActionCallContext, type ActionClient, type ActionExecutionContext,
   type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView, type SubjectContextRequest, type WorkItemCreateResult, type WorkItemNextResult,
   type WorkItemNextStep, type WorkItemPart, type WorkItemRelatedResult } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OwnedPresentationObject } from "@molis-ai/molis-work-contracts/platform/presentation";
@@ -165,7 +166,7 @@ export async function readItemSubject(caller: ActionExecutionContext, client: Ac
   const { item } = current;
   const source = item.source && await readable(caller, client, item.source);
   const revision = source ? JSON.stringify([current.revision, source.revision]) : current.revision;
-  return subjectContext({ subject: asTarget(item.item_id), revision, title: source?.title ?? item.name!, content: "" }, request);
+  return subjectContextPage({ subject: asTarget(item.item_id), revision, title: source?.title ?? item.name!, content: "" }, request, caller);
 }
 
 /** `mainline.items.contents@1`: what was put in, and the source's own relation asked once as the caller. */
@@ -175,7 +176,7 @@ export async function readContents(caller: ActionExecutionContext, client: Actio
     if (!item) throw mainlineErrors.item_missing("主线上没有这件事项", undefined, {
       key: "workbench.mainline.error.item-missing",
     });
-    return [item, store.heldPage(item.item_id, request)] as const;
+    return [item, store.heldPage(item.item_id, request, pageCaller(caller))] as const;
   });
   const related: MainlineContentsResult["related"] = [], issues: MainlineIssue[] = [];
   const part = request.cursor == null && item.source ? (await itemSources(caller, client, ports)).find(source => source.kind === item.source!.kind)?.parts.related : undefined;
@@ -288,7 +289,7 @@ export const holdsCandidates = async (caller: ActionExecutionContext, ports: Mai
   withStore(caller, ports, store => {
     const mainline = store.read(), open = mainline.groups.flatMap(group => group.items.map(entry => entry.item_id));
     return pageByKey(open.map(id => ({ subject: asTarget(id), current: id === mainline.current })), input, 50,
-      target => (target.current ? "0" : "1") + target.subject.id);
+      target => (target.current ? "0" : "1") + target.subject.id, pageCaller(caller), ["placement.candidates", input.subject.kind, input.subject.id]);
   });
 
 export async function holdsCreate(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, input: PlacementRelationCreateInput): Promise<PlacementRelationResult> {

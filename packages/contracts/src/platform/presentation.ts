@@ -1,4 +1,3 @@
-import { ActionError } from "./action-errors.js";
 import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "./refresh.js";
 import type { ActionAudience, ActionDefinition, ActionExecutionContext, ActionHandlerBinding } from "./actions.js";
 import { bindActionHandler, inputSchemaFor } from "./action-input.js";
@@ -170,21 +169,3 @@ export function definePresentationOverviewAction(capabilityId: string, version: 
 
 /** A page of the owner’s ordered home subjects. The first page carries its outline, opening text and start actions. */
 export type PresentationOverviewPage = Omit<PresentationOverview, "subjects"> & Page<ActionSubject>;
-
-/** For owners with a composed preview in memory. A database-backed reader can return the same page directly. */
-export function bindPresentationOverviewHandler(definition: ActionDefinition<PageRequest, PresentationOverviewPage>, defaultSize: number,
-  read: (input: PageRequest, caller: ActionExecutionContext) => PresentationOverview | Promise<PresentationOverview>,
-  availability?: ActionHandlerBinding["availability"]): ActionHandlerBinding {
-  return bindActionHandler(definition, async (request, caller) => {
-    const size = request.page_size ?? defaultSize;
-    if (!Number.isSafeInteger(size) || size < 1 || request.page_size === null) throw new ActionError("actions.input_invalid", "page_size");
-    const { subjects, summary, ...header } = await read(request, caller);
-    const key = (subject: ActionSubject) => JSON.stringify([subject.kind, subject.id]);
-    const first = request.cursor == null;
-    const after = first ? -1 : subjects.findIndex(subject => key(subject) === request.cursor);
-    if (!first && after === -1) throw new ActionError("actions.conflict", "overview cursor");
-    const items = subjects.slice(after + 1, after + 1 + size);
-    const next_cursor = after + 1 + items.length < subjects.length ? key(items[items.length - 1]!) : null;
-    return { summary, ...(first ? header : { start: [] }), items, next_cursor };
-  }, availability ? { availability } : undefined);
-}

@@ -76,7 +76,7 @@ export class KnowledgeWorkspace {
     // Read from this device's folder for the id; the reference, and the subject handed back, keep the id they were written with.
     const read = await invoke({ workspace_id: folders[0]!.workspace_id, path: named.path, kind: "text" });
     if (read.outcome !== "text") throw knowledgeErrors.unreadable(read.outcome in NOT_TEXT ? NOT_TEXT[read.outcome as keyof typeof NOT_TEXT] : "这个文件不能按文字读取");
-    return { subject, revision: read.fingerprint, title: named.path.join("/"), content: read.text, truncated: false };
+    return { subject, revision: read.fingerprint, title: named.path.join("/"), content: read.text, truncated: false, next_cursor: null };
   }
 
   /**

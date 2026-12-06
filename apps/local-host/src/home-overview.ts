@@ -1,3 +1,4 @@
+import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, requireSynchronous, BACKGROUND_TASK_DONE_STATES, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, RUN_MISSED_KEPT_MS, runExpiredUntold, type ActionCallContext,
   type RunsExpiryBounds } from "@molis-ai/molis-work-contracts/platform/actions";
 import { STATE_RING_FAMILIES, type StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -139,7 +140,7 @@ export async function overviewRowsFor(source: HomeOverviewSource, caller: Action
   // A joined HTTP response may wait for other sources. Read the clean index and held membership again at delivery, opening no source library.
   const currentPage = (request: PageRequest = query) => {
     const reach = new Map(partitionsToRead.map(({ project_id }, index) => [project_id, source.currentReach?.(project_id) ?? fallbacks[index]!]));
-    const page = services.overview.read(() => overviewReach(caller, access()), { ...query, ...request });
+    const page = services.overview.read(() => overviewReach(caller, access()), { ...query, ...request }, pageCaller(caller));
     return { ...page, items: page.items.filter(row => planned(row) && reach.get(row.partition_id)?.(row.plugin_id) !== false) };
   };
   return { ...read, items: read.items.filter(planned), manifests, currentPage };

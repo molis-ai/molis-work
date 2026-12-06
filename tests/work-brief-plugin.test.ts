@@ -603,6 +603,7 @@ test("F-plugins-rest-w2-03: offline devices creating the partition's home brief 
   for (const key of delivered) {
     const conflict = b.withReplica(replica => replica.inspectConflict!(key));
     assert.ok(conflict, `conflict on shared singleton key ${key}`);
+    assert.equal(conflict.reason, 'sync.singleton-created');
     assert.doesNotMatch(conflict.reason, /UNIQUE constraint|ERR_SQLITE_ERROR|briefs\./i);
     b.withReplica(replica => replica.resolve(key, "remote", conflict.revision, conflict.state));
   }
@@ -632,6 +633,7 @@ test("F-plugins-rest-w2-03: offline devices creating the partition's home brief 
   b.withReplica(replica => replica.receive(legacyEvent));
   const legacyConflict = b.withReplica(replica => replica.inspectConflict!(legacyKey));
   assert.ok(legacyConflict);
+  assert.equal(legacyConflict.reason, 'sync.singleton-created');
   assert.doesNotMatch(legacyConflict.reason, /UNIQUE constraint|ERR_SQLITE_ERROR|briefs\./i);
 });
 

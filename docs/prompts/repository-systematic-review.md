@@ -271,3 +271,5 @@ Deliver a traceable result with:
 Separate "confirmed, inferred, unverified" and "done, in progress, awaiting decision". A suggestion is not a fix, a handover is not closure, a green run is not product completeness. Keep going on authorized, well-evidenced work; do not stop after a first scan or partial fixes, and do not expand speculative refactoring without end.
 
 Finished means: module responsibilities are reasonable, code ownership is clear, development contracts hold, capabilities are discovered and used correctly, behaviour is consistent across features, user flows are smooth, failures recover, tests match the valid expectations, docs match code, and later development has guidance it can follow.
+
+Check that personal sync preserves existing remote selections, distinguishes continuation from failure and binds each bulk choice to an inspected revision and state. Never expose unselected owner content.

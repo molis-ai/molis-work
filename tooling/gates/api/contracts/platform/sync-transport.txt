@@ -152,6 +152,7 @@ export interface SyncReplicaAdapter {
     }[];
     retryWaiting?(): void;
     resolve(key: string, choice: 'local' | 'remote', expectedRevision?: number, expectedState?: string): void;
+    inspectCurrent?(key: string): unknown;
     inspectConflict?(key: string): SyncConflictInspection | null;
     recoveries?(): SyncRecoveryRecord[];
     inspectRecovery?(id: string): SyncRecoveryInspection | null;

@@ -435,6 +435,34 @@ for(const change of ['edit','device-stop'] as const)test('PCSYNC-15 delayed rete
   }
 });
 
+test('SYNC-UX-01 initial policy and explicit device opt-in start a first sync, and a second device reads the shared policy without overwriting it',async t=>{
+  const f=fixture(t),[first,second]=f.clients;
+  const page=f.withStore(0,s=>s.create({title:'Initial content',body:body('first')}));
+  await first.refreshConsentPolicy();
+  const initial=first.status();
+  assert.equal(initial.device.automatic,null);
+  assert.deepEqual(initial.policy.selections,[]);
+  assert.deepEqual(initial.collections.map(row=>row.dependencies),[[]]);
+  assert.equal(f.events.length,0);
+  await first.save({...initial.policy,selections:[selection]});
+  assert.equal(f.events.length,0,'saving the range alone does not upload personal content');
+  await first.setDevice(true);
+  await first.run();
+  assert.equal(first.status().progress.complete,true);
+  assert.ok(f.events.length>0);
+
+  assert.deepEqual(second.policy().selections,[],'new device starts with no cached policy');
+  await second.refreshConsentPolicy();
+  const existing=second.policy();
+  assert.deepEqual(existing,first.policy());
+  assert.deepEqual(existing.selections,[selection]);
+  await second.setDevice(true);
+  await second.run();
+  assert.deepEqual(second.policy(),existing);
+  assert.equal(second.status().progress.complete,true);
+  assert.equal(f.withStore(1,s=>s.get(page.id).title),'Initial content');
+});
+
 test('disable retains data; stale policy fails; account revocation blocks late writes',async t=>{
   const f=fixture(t);f.withStore(0,s=>s.create({title:'keep'}));await f.enable();await f.clients[1].run();
   const old=f.clients[1].policy();await f.clients[0].save({...f.clients[0].policy(),selections:[]});await f.clients[0].run();

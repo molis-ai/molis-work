@@ -170,6 +170,7 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
   protection?: import('@molis-ai/molis-work-contracts/platform/sync-transport').SyncLocalProtection;
   /** Only for personal-sync owners whose authorization covers the whole SQLite conflict journal. */
   wholeJournalConflictPages?: boolean;
+  isConcurrentSingleton?(event:SyncEvent):boolean;
   canUpload?(key: string): boolean;
   locate?(key:string):string|null;
   /** Must resolve deleted/frozen keys too; owner chooses the business scope, Storage never guesses it. */
@@ -221,7 +222,8 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
       return event;
     }
   };
-  const conflict=(event:SyncEvent,reason:string,waiting=false)=>db.prepare('INSERT INTO replica_conflicts(key,event,reason,waiting) VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET event=excluded.event,reason=excluded.reason,waiting=excluded.waiting').run(event.key,serial.write(readable(event),event.key,'conflict'),reason,waiting?1:0);
+  const conflict=(event:SyncEvent,reason:string,waiting=false)=>db.prepare('INSERT INTO replica_conflicts(key,event,reason,waiting) VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET event=excluded.event,reason=excluded.reason,waiting=excluded.waiting').run(event.key,serial.write(readable(event),event.key,'conflict'),
+    !waiting && event.base===0 && event.value!==null && owner.isConcurrentSingleton?.(event) ? 'sync.singleton-created' : reason,waiting?1:0);
   const read=(key:string,load:()=>unknown=()=>owner.read(key))=>{
     try{authorizeReplicaValue(owner,key);const value=load();authorizeReplicaValue(owner,key,value);return value;}catch(error){owner.authorize();
       const kind=error&&typeof error==='object'?(('kind' in error?error.kind:undefined)??('code' in error&&typeof error.code==='string'?platformErrorKind(error.code):undefined)):undefined;
@@ -246,6 +248,7 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
   const adapter: SqliteReplica = {
     ...replicaRecovery(db,owner,head,(key,value)=>apply({key,value}),run=>replicaTransaction(db,run),key=>queueReplicaChange(db,key),comparison,serial),
     cursor,
+    inspectCurrent: key => read(key),
     authorizeKey(key,value){owner.authorize();if(!owner.authorizeKey)throw syncError('unsupported','复制主人尚未提供独立标识授权');owner.authorizeKey(key,value);owner.authorize();},
     ...(owner.maintain?{maintain(){owner.authorize();owner.maintain!();owner.authorize();}}:{}),
     ...(owner.locate?{locate(key:string){owner.authorize();const target=owner.locate!(key);owner.authorize();return target;}}:{}),

@@ -161,6 +161,48 @@ test('sync settings: failed save retains selection and retry saves it',{timeout:
   }
 });
 
+test('SYNC-UX-01 settings selects transitive dependencies, clears dependents, and saves the resulting scope',{timeout:60000},async t=>{
+  const b=await openGoalBrowser(t,'empty',seedBoard);if(!b)return;
+  await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
+    const original=window.fetch.bind(window);
+    const selection=id=>({plugin_id:'fixture',publisher_id:'fixture',publisher_signature:'fixed',collection_id:id,schema_version:1});
+    const collection=(id,title,group,dependencies=[])=>({selection:id,title,group,dependencies,pending:0,decisionCount:0,waitingCount:0,conflicts:[],failures:[]});
+    const projects=selection('projects'),approvals=selection('approvals'),requirements=selection('requirements');
+    const collections=[collection(projects,'项目','platform'),collection(approvals,'项目审批','platform',[projects]),
+      collection(requirements,'要求与认可','platform',[approvals]),collection(selection('notes'),'笔记','plugin'),
+      collection(selection('unavailable'),'暂不可用','plugin',[selection('missing')])];
+    let policy={spaceId:'fixture',revision:0,selections:[]};
+    window.fetch=async(url,init)=>{
+      const path=new URL(String(url),location.href).pathname;
+      if(!['/api/sync','/api/sync/policy'].includes(path))return original(url,init);
+      if(path==='/api/sync/policy'){
+        policy={...JSON.parse(init.body),revision:1};
+        window.scope=policy.selections.map(row=>row.collection_id);
+      }
+      return Response.json({available:true,device:{automatic:false},policy,collections,unavailable:[],progress:{selected:policy.selections.length}});
+    };
+  })();`},b.sessionId);
+  await b.navigate(()=>b.command('Page.navigate',{url:b.origin+'/settings/sync'},b.sessionId));
+  await b.waitFor("document.querySelectorAll('[data-collection]').length===5");
+  const checked=()=>b.evaluate<string[]>("Array.from(document.querySelectorAll('[data-collection]:checked'),row=>row.dataset.collection)");
+  const notice=()=>b.evaluate<string>("document.querySelector('[data-sync-selection-notice]').textContent");
+  await b.click('[data-collection="2"]');
+  assert.deepEqual(await checked(),['0','1','2']);
+  assert.match(await notice(),/项目.*项目审批/);
+  await b.click('[data-collection="0"]');
+  assert.deepEqual(await checked(),[]);
+  assert.match(await notice(),/项目审批.*要求与认可/);
+  await b.click('[data-sync-selection="all"]');
+  assert.deepEqual(await checked(),['0','1','2','3']);
+  await b.click('[data-sync-selection="none"]');
+  assert.deepEqual(await checked(),[]);
+  await b.click('[data-sync-selection="core"]');
+  assert.deepEqual(await checked(),['0','1','2']);
+  await b.click('[data-sync-form] button[type=submit]');
+  await b.waitFor('window.scope?.length===3');
+  assert.deepEqual(await b.evaluate('window.scope'),['projects','approvals','requirements']);
+});
+
 test('waiting linked assets offers retry, not destructive conflict choices',{timeout:60000},async t=>{
   const b=await openGoalBrowser(t,'empty',seedBoard);if(!b)return;
   await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
@@ -265,11 +307,11 @@ test('PCSYNC-16 cloud history is discoverable without local history, paginated a
     window.fetch=async(input,init={})=>{const url=new URL(String(input),location.href),path=url.pathname;if(!path.startsWith('/api/sync'))return original(input,init);
       if(path==='/api/sync/history/keys'){
         keyReads++;if(keyReads===1)return Response.json({error:'synthetic history read failure'},{status:503});
-        return Response.json({items:[{key:url.searchParams.has('after')?'long-'+('x'.repeat(300)):'asset',currentRevision:current,versions:1,retainedAt:1000}],more:!url.searchParams.has('after'),next:'asset'});
+        return Response.json({items:[{key:url.searchParams.has('after')?'long-'+('x'.repeat(300)):'asset',title:url.searchParams.has('after')?undefined:'本机标题',currentRevision:current,versions:1,retainedAt:1000}],more:!url.searchParams.has('after'),next:'asset'});
       }
       if(path==='/api/sync/recoveries')return Response.json({items:[]});
       if(path==='/api/sync/history')return Response.json({items:[{revision:7,createdAt:1000,current:false,retained:true,action:'archive'}],more:false,next:null,currentRevision:current});
-      if(path==='/api/sync/history/version')return Response.json({key:'asset',revision:7,createdAt:1000,currentRevision:current,retained:true,value:{title:'云端保留正文',literal:'<img src=x onerror=window.historyInjected=true>'}});
+      if(path==='/api/sync/history/version')return Response.json({key:'asset',revision:7,createdAt:1000,currentRevision:current,retained:true,local:{title:'本机原版'},value:{title:'云端保留正文',literal:'<img src=x onerror=window.historyInjected=true>'}});
       if(path==='/api/sync/history/restore'){window.historyRestores.push(JSON.parse(init.body));if(window.historyRestores.length===1)return Response.json({error:'synthetic restore failure'},{status:503});current=9;}
       if(path==='/api/sync/history/purge')window.historyPurges.push(JSON.parse(init.body));
       return Response.json(state());
@@ -293,6 +335,8 @@ test('PCSYNC-16 cloud history is discoverable without local history, paginated a
   await b.click('[data-sync-dialog][open] .sync-row button');await b.waitFor("document.querySelectorAll('[data-sync-dialog][open]').length===2");
   await b.waitFor("[...document.querySelectorAll('[data-sync-dialog][open]')].at(-1)?.querySelector('.mw-form__body .sync-row button')");
   await b.click('[data-sync-dialog][open]:last-of-type .sync-row button');await b.waitFor("[...document.querySelectorAll('[data-sync-dialog][open] pre')].some(pre=>pre.textContent.includes('云端保留正文'))");
+  assert.equal(await b.evaluate("document.querySelector('[data-sync-dialog][open] summary')?.textContent"),'本机标题');
+  assert.equal(await b.evaluate("[...document.querySelectorAll('[data-sync-dialog][open] table')].some(table=>table.textContent.includes('本机原版')&&table.textContent.includes('云端保留正文'))"),true);
   assert.equal(await b.evaluate('window.historyInjected===undefined'),true);
   await b.evaluate("[...document.querySelectorAll('[data-sync-dialog][open]')].at(-1).querySelector('footer button').click()");await b.waitFor("[...document.querySelectorAll('[data-sync-dialog][open] [role=alert]')].some(p=>p.textContent.includes('synthetic restore failure'))");
   assert.equal(await b.evaluate("document.querySelectorAll('[data-sync-dialog][open]').length"),3,'failed restore keeps the inspected preview');
@@ -347,7 +391,7 @@ test('PCSYNC-OPT-18 grouped collections, transfer progress, and local project st
       if(path==='/api/sync/copy/execute'){window.copyExecCalls.push(JSON.parse(init.body));return Response.json({copied:true});}
       return Response.json({
         available:true,device:{automatic:true},policy:{spaceId:'opt18-space',revision:1,selections:[platformSel,pluginSel]},
-        running:true,transfer:{done:2500000,total:10000000},error:null,lastSuccess:null,
+        running:true,continuing:true,transfer:{done:2500000,total:10000000},error:null,lastSuccess:null,
         progress:{selected:2,pending:1,conflicts:0,waiting:0,failures:0,unavailable:0,complete:false},
         collections:[{selection:platformSel,title:'项目目录',group:'platform',pending:0,decisionCount:0,waitingCount:0,conflicts:[],failures:[]},{selection:pluginSel,title:'文档与文件夹',group:'plugin',pending:1,decisionCount:0,waitingCount:0,conflicts:[],failures:[]}],
         unavailable:[],
@@ -355,7 +399,7 @@ test('PCSYNC-OPT-18 grouped collections, transfer progress, and local project st
     };
   })();`},b.sessionId);
   await b.navigate(()=>b.command('Page.navigate',{url:b.origin+'/settings/sync'},b.sessionId));
-  await b.waitFor("document.querySelector('[data-sync-status]')?.textContent.includes('2.5/10.0 MB')");
+  await b.waitFor("document.querySelector('[data-sync-status]')?.textContent.includes('正在分批继续同步… · 2.5/10 MB')");
   const fieldsText=await b.evaluate<string>("document.querySelector('[data-sync-fields]').textContent");
   assert.ok(fieldsText.includes('平台与项目'),fieldsText);
   assert.ok(fieldsText.includes('插件内容'),fieldsText);
@@ -377,4 +421,34 @@ test('PCSYNC-OPT-18 grouped collections, transfer progress, and local project st
   assert.deepEqual(exec.projectIds,['p1','p2']);
   assert.equal(exec.fingerprint,'f'.repeat(64));
   assert.ok(exec.operationId.length>10);
+});
+
+test('SYNC-UX-03 paged conflict resolution confirms exact versions, skips races and never chooses waiting items',{timeout:60000},async t=>{
+ const b=await openGoalBrowser(t,'empty',seedBoard);if(!b)return;
+ await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
+   const original=window.fetch.bind(window),selection={plugin_id:'5079f23d-b962-4eb2-bc95-a97949994d1c',publisher_id:'example',publisher_signature:'test',collection_id:'records',schema_version:1};
+   window.batchWrites=[];window.batchReads=[];
+   window.fetch=async(input,init={})=>{
+     const url=new URL(String(input),location.href),path=url.pathname;
+     if(!path.startsWith('/api/sync'))return original(input,init);
+     if(path==='/api/sync/conflicts')return Response.json({conflicts:[{key:'two',reason:'changed'},{key:'wait',waiting:true,reason:'dependency'}]});
+     if(path==='/api/sync/conflict'){const key=url.searchParams.get('key');window.batchReads.push(key);return Response.json({key,revision:window.batchWrites.length?8:7,state:key==='one'?'a'.repeat(64):'b'.repeat(64)});}
+     if(path==='/api/sync/resolve'){const value=JSON.parse(init.body);window.batchWrites.push(value);if(window.batchUnavailable)return Response.json({available:false});if(value.key==='one')return Response.json({error:'stale'},{status:409});}
+     return Response.json({available:true,device:{automatic:false},policy:{spaceId:'batch',revision:1,selections:[selection]},running:false,error:null,lastSuccess:null,progress:{selected:1,pending:0,conflicts:2,waiting:1,failures:0,unavailable:0,complete:false},collections:[{selection,title:'简报',pending:0,decisionCount:2,waitingCount:1,conflicts:[{key:'one',reason:'sync.singleton-created'}],nextConflict:{key:'one',waiting:false,snapshot:'v'},failures:[]}],unavailable:[]});
+   };
+ })();`},b.sessionId);
+ await b.navigate(()=>b.command('Page.navigate',{url:b.origin+'/settings/sync'},b.sessionId));
+ await b.waitFor("document.querySelector('[data-sync-conflicts]')?.textContent.includes('两台设备各自新建')");
+ await b.evaluate("[...document.querySelectorAll('[data-sync-conflicts] button')].find(x=>x.textContent==='本集合全部使用云端').click()");
+ await b.waitFor("document.querySelector('[data-sync-dialog][open]')?.textContent.includes('2 个冲突')");
+ assert.deepEqual(await b.evaluate('window.batchReads'),['one','two']);
+ assert.equal(await b.evaluate('window.batchWrites.length'),0);
+ await b.click('[data-sync-dialog][open] footer button');
+ await b.waitFor("document.querySelector('[data-sync-dialog][open]')?.textContent.includes('已处理 1 项，跳过 1 项')");
+ assert.deepEqual(await b.evaluate('window.batchWrites.map(({key,choice,state,revision})=>[key,choice,state,revision])'),[['one','remote','a'.repeat(64),7],['two','remote','b'.repeat(64),7]]);
+ await b.evaluate("document.querySelector('[data-sync-dialog][open]').close();window.batchWrites=[];window.batchUnavailable=true;[...document.querySelectorAll('[data-sync-conflicts] button')].find(x=>x.textContent==='本集合全部保留本机').click()");
+ await b.waitFor("document.querySelector('[data-sync-dialog][open]')?.textContent.includes('2 个冲突')");
+ await b.click('[data-sync-dialog][open] footer button');
+ await b.waitFor("document.querySelector('[data-sync-dialog][open] [role=alert]')?.textContent.includes('列表已变化')");
+ assert.equal(await b.evaluate('window.batchWrites.length'),1);
 });

@@ -99,6 +99,9 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // Each panel write on an Assistant work, joined to that work; the call's content is the exit's, the rounds it started are the agent's.
   { owner: "service:assistant", fact: "assistant.work", entries: ["workbench"], state: "complete" },
   { owner: "service:home", fact: "home.selection", entries: ["workbench"], state: "complete" },
+  // Personal space replication continues an active run after a batch limit. Durable byte, cursor and
+  // item progress stays with the sync owner and is read through its status projection.
+  { owner: "service:home", fact: "home.personal_sync_batch", entries: ["background", "workbench"], state: "by_rule", reason: "owner_keeps_history" },
   // Portable person-settings sync channel (`horizontal/person-settings`, wired in `personal-config-sync.ts`): each change received and each
   // upload confirmed, never the setting's key or value (batch 108).
   { owner: "service:home", fact: "home.person_settings_sync", entries: ["background"], state: "complete" },

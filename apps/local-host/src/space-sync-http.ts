@@ -53,6 +53,7 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
       switch(url.pathname){
         case '/api/sync':
           if(query.get('view')==='indicator'){value={available:true,...service.indicatorStatus()};break;}
+          if(query.get('view')==='consent')await service.refreshConsentPolicy();
           value={available:true,...await service.settingsStatus(),device_label:hostname()};break;
         case '/api/sync/conflicts': {
           const after = query.get('after');

@@ -15,7 +15,7 @@ test('PCSYNC-14 bad incoming content is durable and does not block another asset
  const f=fixture(t);f.events.push({operationId:'a:1',key:'broken',base:0,revision:1,value:'recovered'},{operationId:'a:2',key:'healthy',base:0,revision:2,value:'good'});
  await f.client.run();assert.equal(f.db.prepare('SELECT value FROM items WHERE key=?').get('healthy')?.value,'good');assert.equal(f.db.prepare('SELECT value FROM items WHERE key=?').get('broken'),undefined);
  assert.deepEqual(f.prepared,[{key:'healthy',retry:false}]);
- assert.equal(f.replica.cursor(),2);assert.equal(f.client.status().collections[0]!.failures.length,1);assert.match(f.client.status().error??'',/1 项需要处理/);
+ assert.equal(f.replica.cursor(),2);assert.equal(f.client.status().collections[0]!.failures.length,1);assert.equal(f.client.status().progress.failures,1);assert.equal(f.client.status().error,null);
  f.restart();await f.client.run();assert.equal(f.client.status().collections[0]!.failures.length,1,'restart retains the exact quarantined item');
  f.repair();await f.client.retryItem(syncNamespace(f.selection),'broken','download');assert.equal(f.db.prepare('SELECT value FROM items WHERE key=?').get('broken')?.value,'recovered');assert.equal(f.replica.cursor(),2);assert.equal(f.client.status().collections[0]!.failures.length,0);assert.equal(f.replica.next(),null,'recovery never echoes');
  assert.ok(f.prepared.some(p=>p.key==='broken'&&p.retry),'explicit retry passes retry semantics to owner preparation');

@@ -1,3 +1,5 @@
+import { setTimeout as wait } from 'node:timers/promises';
+
 const IDLE_INTERVALS = [15_000, 30_000, 60_000, 120_000] as const;
 
 /** Opt-in scheduling only. Explicit runs can execute without creating an automatic timer. */
@@ -50,4 +52,13 @@ export function syncScheduler(run: () => void, inflight: () => boolean, retryDel
     },
     resume: schedule,
   };
+}
+
+/** Continue a run already in progress without opting the device in to background polling. */
+export async function waitForSyncContinuation(signal:AbortSignal,retryDelay:()=>number){
+  let delay=400;
+  while(delay>0){
+    await wait(Math.min(2_147_483_647,delay),undefined,{signal});
+    delay=retryDelay();
+  }
 }

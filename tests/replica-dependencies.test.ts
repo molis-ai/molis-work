@@ -176,5 +176,6 @@ test('PCSYNC-20 passive project inspection reads retained partitions without ena
  const replica=partitionedReplica({home,namespace:'passive',authorize(){},partitions:()=>[],projectPartitions:()=>['archived'],partition:()=> 'archived',projectPartition:p=>p,
   withPartition(id,run,passive){calls.push({id,passive:!!passive});if(!passive)throw new Error('DISABLED');return run(local);}});
  assert.equal(replica.next(),null);assert.equal(replica.hasProjectChanges!('archived'),true);assert.deepEqual(calls,[{id:'archived',passive:true}]);
+ assert.throws(()=>replica.inspectCurrent!('asset'),/DISABLED/,'SYNC-UX-03 local history previews must require an active partition');
  assert.throws(()=>replica.receive({key:'asset',operationId:'remote',base:0,revision:1,value:null}),/DISABLED/);
 });

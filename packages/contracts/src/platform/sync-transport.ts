@@ -66,6 +66,8 @@ export interface SyncReplicaAdapter {
   retryWaiting?(): void;
   /** User confirmations must pass the inspected state; trusted owner reconciliation may omit it. */
   resolve(key: string, choice: 'local' | 'remote', expectedRevision?:number, expectedState?:string): void;
+  /** Passive, authorized portable value for history comparison. Never freeze or acknowledge an upload. */
+  inspectCurrent?(key:string):unknown;
   inspectConflict?(key:string):SyncConflictInspection|null;
   recoveries?():SyncRecoveryRecord[];
   inspectRecovery?(id:string):SyncRecoveryInspection|null;

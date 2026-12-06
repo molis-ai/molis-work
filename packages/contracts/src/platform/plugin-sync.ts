@@ -150,6 +150,8 @@ export interface PluginSyncBusinessDatabase extends PluginSyncBusinessReader {
 }
 export type PluginSyncOwnerContext = import('./plugin-sync-registration.js').AggregateReplicaContext & { readonly actorId: string };
 export interface PluginSyncCollectionOwner {
+  /** The owner alone knows whether two independent creations share one logical slot. */
+  isConcurrentSingleton?(event: import('./sync-transport.js').SyncEvent): boolean;
   authorizeKey(key:string,value?:unknown):void;
   read(key: string): unknown | null;
   apply(key: string, value: unknown | null): void;

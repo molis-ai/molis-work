@@ -141,6 +141,7 @@ export function passivePartitionSync(
         return replica.hasProjectChanges(id);
       }),
       retryWaiting: () => use(({ replica }) => replica.retryWaiting?.()),
+      inspectCurrent: (key) => use(({ replica }) => replica.inspectCurrent?.(key)),
       inspectConflict: (key) => use(({ replica }) => replica.inspectConflict?.(key) ?? null),
       recoveries: () => use(({ replica }) => replica.recoveries?.() ?? []),
       inspectRecovery: (id) => use(({ replica }) => replica.inspectRecovery?.(id) ?? null),

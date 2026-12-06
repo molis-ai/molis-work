@@ -64,6 +64,10 @@ export function scopeRuntimeReplica(source: SyncReplicaAdapter, scope: RuntimeSy
       source.retryWaiting!();
       if (waiting && (waitingCount() ?? waiting) < waiting) committed?.();
     } } : {}),
+    ...(source.inspectCurrent ? { inspectCurrent(key: string) {
+      const value = source.inspectCurrent!(localKey(key));
+      return value == null ? value : runtimeSyncValue(scope, value);
+    } } : {}),
     ...(source.inspectConflict ? { inspectConflict(key: string) { const value = source.inspectConflict!(localKey(key)); return value ? { ...value, key, local:runtimeSyncValue(scope,value.local),remote:runtimeSyncValue(scope,value.remote) } : null; } } : {}),
     ...(source.recoveries ? { recoveries: () => source.recoveries!().map(row => ({ ...row, key: wrapKey(row.key) })) } : {}),
     ...(source.inspectRecovery ? { inspectRecovery(id: string) { const value = source.inspectRecovery!(id); return value ? { ...value, key: wrapKey(value.key),local:runtimeSyncValue(scope,value.local),remote:runtimeSyncValue(scope,value.remote) } : null; } } : {}),

@@ -53,27 +53,36 @@ test('PCSYNC-26 a server rewind is refused rather than skipping history and uplo
   assert.equal(client.status().collections[0].pending,1);assert.equal(ownerReads,0);assert.equal(received,0);assert.equal(requests,1);
 });
 
-for(const direction of ['upload','download'] as const)test('PCSYNC-13/27 bounded '+direction+' work does not claim completion and resumes without a manual-mode timer',async t=>{
+for(const direction of ['upload','download'] as const)test('PCSYNC-13/27 bounded '+direction+' work stays active across an explicit run without opting into background polling',async t=>{
   const home=mkdtempSync(join(tmpdir(),'sync-bounded-round-'));t.after(()=>rmSync(home,{recursive:true,force:true}));
   const space=personalStorageSpace('https://auth.example.test','work','alice');ensureStorageSpace(home,space);
   const selection={plugin_id:'b3aeb17c-7ece-4619-958f-9323bd6d1dec',publisher_id:'example',publisher_signature:'fixed',collection_id:'notes',schema_version:1};
   const policy={spaceId:space.spaceId,revision:1,selections:[selection]};
-  let cursor=0,uploaded=0,received=0,requests=0;
+  let cursor=0,uploaded=0,received=0,rounds=0;
+  const batchBoundary=Promise.withResolvers<void>();
   const events=Array.from({length:1000},(_,n)=>({key:'record'+n,operationId:'remote'+n,base:0,value:'preserve '+n,revision:n+1}));
   const client=new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',authority:{signal:new AbortController().signal,assertCurrent(){},accessToken:async()=>'synthetic'},registrations:[{selection,title:'Notes',async refresh(){},async prepare(){},withReplica:run=>run({cursor:()=>cursor,next:()=>direction==='upload'&&uploaded<41?{key:'local'+uploaded,operationId:'operation'+uploaded,base:0,value:'original '+uploaded}:null,acknowledge(key,operation,revision){assert.equal(key,'local'+uploaded);assert.equal(operation,'operation'+uploaded);assert.equal(revision,uploaded+1);uploaded++;},receive(event){assert.ok(event.revision>cursor);cursor=event.revision;received++;},counts:()=>({pending:direction==='upload'?41-uploaded:0,conflicts:0}),conflicts:()=>[],resolve(){}})}],fetch:async(input,init)=>{
-    requests++;const url=new URL(String(input));
-    if(url.pathname==='/v1/round')return syncRoundResponse(policy,direction==='upload'?uploaded:1000);
+    const url=new URL(String(input));
+    if(url.pathname==='/v1/round'){
+      if(++rounds===2)batchBoundary.resolve();
+      return syncRoundResponse(policy,direction==='upload'?uploaded:1000);
+    }
     if(url.pathname==='/v1/quota')return Response.json({limitBytes:100000000,usedBytes:uploaded});
     if(init?.method==='POST')return Response.json({accepted:true,revision:uploaded+1});
     const after=Number(url.searchParams.get('after')),end=direction==='upload'?uploaded:1000;
     return Response.json({events:events.slice(after,Math.min(after+20,end)),more:end>after+20});
   }});t.after(()=>client.close());
-  await client.run();assert.match(client.status().error??'',/本轮仍有内容待同步/);assert.equal(client.status().lastSuccess,null);assert.equal(client.status().progress.complete,false);
-  assert.equal(client.status().device.automatic,null);assert.equal(cursor,direction==='upload'?40:800);
+  const run=client.run();
+  await batchBoundary.promise;
+  const continuing=client.indicatorStatus();
+  assert.equal(continuing.error,null);assert.equal(continuing.lastSuccess,null);assert.equal(continuing.progress.complete,false);
+  assert.equal(continuing.running,true);assert.equal(continuing.continuing,true);
+  assert.equal(cursor,direction==='upload'?40:800);
   assert.equal(uploaded,direction==='upload'?40:0);assert.equal(received,direction==='upload'?40:800);
-  const before=requests;await client.run();assert.equal(client.status().error,null);assert.ok(client.status().lastSuccess);assert.equal(client.status().progress.complete,true);
+  await run;
+  assert.equal(client.status().error,null);assert.ok(client.status().lastSuccess);assert.equal(client.status().progress.complete,true);
   assert.equal(client.status().collections[0].pending,0);assert.equal(cursor,direction==='upload'?41:1000);
-  assert.ok(requests>before);assert.equal(client.status().device.automatic,null);
+  assert.equal(client.status().device.automatic,null);
 });
 
 test('PCSYNC-26 write follow-up consumes intervening remote events before its own receipt without another read',async t=>{
@@ -115,6 +124,7 @@ test('PCSYNC-OPT-07 incoming backlog cannot consume the upload budget',async t=>
   const selection={plugin_id:'b3aeb17c-7ece-4619-958f-9323bd6d1dec',publisher_id:'example',publisher_signature:'fixed',collection_id:'notes',schema_version:1};
   const policy={spaceId:space.spaceId,revision:1,selections:[selection]};
   const events=Array.from({length:1000},(_,i)=>({key:'remote-'+i,operationId:'remote-'+i,base:0,value:i,revision:i+1}));
+  const starts:number[]=[];
   let cursor=0,uploaded=0,firstUploadAt=0;
   const client=new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',
     authority:{signal:new AbortController().signal,assertCurrent(){},accessToken:async()=>'synthetic'},
@@ -124,7 +134,7 @@ test('PCSYNC-OPT-07 incoming backlog cannot consume the upload budget',async t=>
         counts:()=>({pending:20-uploaded,conflicts:0}),conflicts:()=>[],resolve(){}})}],
     fetch:async(input,init)=>{
       const url=new URL(String(input));
-      if(url.pathname==='/v1/round')return syncRoundResponse(policy,events.length);
+      if(url.pathname==='/v1/round'){starts.push(cursor);return syncRoundResponse(policy,events.length);}
       if(url.pathname==='/v1/quota')return Response.json({limitBytes:100000000,usedBytes:0});
       if(init?.method==='POST'){
         const mutation=JSON.parse(String(init.body)).mutation;
@@ -138,8 +148,7 @@ test('PCSYNC-OPT-07 incoming backlog cannot consume the upload budget',async t=>
   await client.run();
   assert.equal(uploaded,20);
   assert.equal(firstUploadAt,20,'an independent write is made while older downloads are still pending');
-  assert.equal(cursor,800,'the independent download budget still holds');
-  await client.run();
+  assert.deepEqual(starts,[0,800],'the independent download budget holds before automatic continuation');
   assert.equal(cursor,1020);
   assert.equal(client.status().progress.complete,true);
 });

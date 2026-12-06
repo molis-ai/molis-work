@@ -112,6 +112,13 @@ export const briefCollection = (partition: string): PluginSyncCollectionDefiniti
     return { row, high };
   };
   return {
+    isConcurrentSingleton(event) {
+      const value = event.value;
+      if (!value || typeof value !== 'object' || !('brief' in value)) return false;
+      const brief = value.brief;
+      return !!brief && typeof brief === 'object' && 'scope' in brief && brief.scope === 'home' &&
+        !!db.prepare("SELECT 1 FROM briefs WHERE scope = 'home'").get();
+    },
     authorizeKey(key) {
       const selected = decode(key);
       context.project(selected.projectId);

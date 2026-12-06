@@ -36,7 +36,8 @@ function head(w: Workshop): string {
 
 function askRow(w: Workshop): string {
   const after = w.changed !== undefined ? renderBadge({ label: improve("ask-changed", { n: w.changed }), tone: "info" }) + button(improve("see-change"), { variant: "link", attrs: act("sk-side", "compare") }) : "";
-  const failed = w.askFailure ? renderAlert({ title: improve("ask-failed"), body: w.askFailure, tone: "danger", role: "alert" }) : "";
+  const failed = w.askFailure ? renderAlert({ title: improve("ask-failed"), body: w.askFailure, tone: "danger", role: "alert" })
+    : w.askAnswer !== undefined ? renderAlert({ title: improve("ask-answer-as-is"), body: w.askAnswer, tone: "info", className: "sk-ask-answer" }) : "";
   return renderAskRow({ id: "sk-ask", label: improve("ask-label"), placeholder: improve("ask-placeholder"), value: w.ask, go: button(improve("ask-go"), { type: "submit", disabled: w.saving }),
     ...(w.asking ? { busy: renderStatusMark({ label: improve("ask-busy"), tone: "progress", state: "running" }) } : {}), ...(after ? { after } : {}),
     attrs: { "data-sk-ask": true }, inputAttrs: { "data-sk-ask-input": true, maxlength: 1000, readonly: w.saving } }) + failed;
@@ -61,6 +62,7 @@ function editor(w: Workshop, limits: SkillWritingLimits): string {
 
 function verdictMark(cell: SkillTrialCell | undefined): string {
   if (!cell) return renderStatusMark({ label: improve("verdict-none"), tone: "quiet", state: "idle" });
+  if (cell.failed) return renderStatusMark({ label: improve("verdict-failed"), tone: "attention", icon: "alert" });
   if (cell.verdict === "match") return renderStatusMark({ label: improve("verdict-match"), tone: "done", state: "done" });
   if (cell.verdict === "differs") return renderStatusMark({ label: improve("verdict-differs", { n: Math.max(1, cell.differences.length) }), tone: "attention", state: "verify" });
   return renderStatusMark({ label: improve("verdict-unknown"), tone: "quiet", icon: "question" });
@@ -73,12 +75,13 @@ function grid(w: Workshop): string {
   const consumers = [...new Set(cells.map(cell => cell.consumer))];
   const known = w.cases.find(item => item.case_id === tried.case_id);
   const stale = triedNow(w) ? "" : `<p class="sk-note">${icon("refresh")}<span>${esc(improve("replay-stale"))}</span></p>`;
+  const failedNote = cells.some(cell => cell.failed) ? `<p class="sk-note">${icon("info")}<span>${esc(improve("cell-failed-note"))}</span></p>` : "";
   const rows = consumers.map(consumer => ({ entry: entryWord(consumer), icon: consumer === "assistant" ? "message" as const : "package" as const, cells: sides.map((side): ReplayCell => {
     const cell = cells.find(item => item.consumer === consumer && item.side === side);
     return { column: sideWord(w, side), verdict: cell?.verdict ?? "none", mark: verdictMark(cell), differences: cell?.differences ?? [],
-      ...(cell ? { action: button(improve("see-result"), { variant: "link", attrs: act("sk-out", `${consumer}:${side}`) }) } : {}) };
+      ...(cell && !cell.failed ? { action: button(improve("see-result"), { variant: "link", attrs: act("sk-out", `${consumer}:${side}`) }) } : {}) };
   }) }));
-  return `<div class="sk-replay" data-sk-replay>${stale}${renderReplayGrid({ label: improve("replay-of", { c: known?.title ?? improve("replay-results") }), columns: sides.map(side => sideWord(w, side)), rows })}</div>`;
+  return `<div class="sk-replay" data-sk-replay>${stale}${failedNote}${renderReplayGrid({ label: improve("replay-of", { c: known?.title ?? improve("replay-results") }), columns: sides.map(side => sideWord(w, side)), rows })}</div>`;
 }
 
 function caseForm(w: Workshop): string {
@@ -118,6 +121,7 @@ function comparePanel(w: Workshop): string {
     const tried = w.trial, chosen = w.out ?? { consumer: consumersOf(w.fields, w.scope)[0]!, side: "editing" as const };
     const cell = tried?.result.cells.find(item => item.consumer === chosen.consumer && item.side === chosen.side), known = tried && w.cases.find(item => item.case_id === tried.case_id);
     if (!cell || !known) return `<div class="sk-compare">${pick}<p class="sk-note">${icon("info")}<span>${esc(improve("compare-out-none"))}</span></p></div>`;
+    if (cell.failed) return `<div class="sk-compare">${pick}<p class="sk-note">${icon("info")}<span>${esc(improve("cell-failed-note"))}</span></p></div>`;
     return `<div class="sk-compare">${pick}<p class="sk-what">${esc(improve("compare-out-what", { who: `${sideWord(w, chosen.side)} · ${entryWord(chosen.consumer)}` }))}</p>${diffOf(cell.output, known.expected)}</div>`;
   }
   if (!w.live) return `<div class="sk-compare">${pick}<p class="sk-note">${icon("info")}<span>${esc(improve("compare-new"))}</span></p></div>`;

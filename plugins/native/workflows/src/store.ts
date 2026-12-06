@@ -9,9 +9,9 @@ import {
   type WorkflowStep,
   advanceInstance,
   holdInstance,
-  carryUndoMarks,
+  carryStepMarks,
   nextUpdatedAt,
-  onlyUndoMarksMoved,
+  onlyStepMarksMoved,
   startInstanceSteps,
   stoppedOf,
 } from "./model.js";
@@ -197,8 +197,9 @@ export class WorkflowsStore {
    * Writes only when the stored instance is still the one the change was computed from. `updated_at` is that
    * comparison, so every write leaves a later one than it started from (`nextUpdatedAt`), and what comes back is what a
    * reload gives: the stop reason is read from the held step, not taken from `next.stopped`.
-   * Undoing a step (`undo_sent_at`, `undo_error`, `undone_at`) is the one write that does not move the run: a write that started before it is made
-   * again over the stored run, keeping the undo marks it did not change itself, so a step running meanwhile keeps what it brought back.
+   * Marking a step does not move the run: its undo (`undo_sent_at`, `undo_error`, `undone_at`), or a model answer kept beside a handoff another
+   * call fixed first (`kept_handoffs`). A write that started before such a mark is made again over the stored run, keeping the marks it did not
+   * change itself, so a step running meanwhile keeps what it brought back.
    */
   saveInstance(previous: WorkflowInstance, next: WorkflowInstance): WorkflowInstance {
     this.assertExecutableInstance(previous.instance_id);
@@ -206,8 +207,8 @@ export class WorkflowsStore {
     let updatedAt = this.#writeInstance(base, next);
     if (!updatedAt) {
       const latest = this.instance(previous.instance_id);
-      if (latest.updated_at !== previous.updated_at && onlyUndoMarksMoved(previous, latest)) {
-        next = carryUndoMarks(previous, next, latest);
+      if (latest.updated_at !== previous.updated_at && onlyStepMarksMoved(previous, latest)) {
+        next = carryStepMarks(previous, next, latest);
         base = latest;
         updatedAt = this.#writeInstance(base, next);
       }

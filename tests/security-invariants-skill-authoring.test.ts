@@ -9,7 +9,7 @@ import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILLS_PERMISSIONS, skillAuthoringActions, skillCatalogActions, type SkillAuthoredFields, type SkillAuthoredSaveResult, type SkillAuthoredSource,
-  type SkillCatalogEntry, type SkillScope } from "@molis-ai/molis-work-contracts/services/skills";
+  type SkillCatalogEntry, type SkillFieldsProposal, type SkillScope } from "@molis-ai/molis-work-contracts/services/skills";
 import { DEMO_PROJECT_ID, MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, handlePluginTrustHttp, homeAgentDefinitions, molisWorkHostProjectReference, pluginInstallActions, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { contentBundle } from "./fixtures/content-package.js";
 import { packageAuthor } from "./fixtures/code-package.js";
@@ -154,22 +154,31 @@ test("SKL-41-2-AU-02 B42-F06 B42-F07 B42-F08 removal takes only the settings doo
   } finally { await h.close(); }
 });
 
-test("SKL-41-2-AU-03 a draft is the text model's proposal cut to the form's limits and writes nothing; an answer that is not a draft, and a Home with no text model, are refused", { timeout: 90_000 }, async () => {
+test("SKL-41-2-AU-03 a draft is the text model's proposal, kept whole, and writes nothing; an answer that is not the fields as JSON is kept as the body of an empty form; a Home with no text model is refused", { timeout: 90_000 }, async () => {
   const answers: string[] = [], prompts: string[] = [];
   const h = await harness(async prompt => { prompts.push(JSON.stringify(prompt)); return answers.shift() ?? ""; });
   try {
     answers.push("```json\n" + JSON.stringify({ name: "周报  整理", description: "用户要整理周报时使用。", when_not_to_use: "", applies_to: "nobody", body: "1. 收集。\r\n2. 汇总。", extra: 1 }) + "\n```");
-    const draft = await h.post<SkillAuthoredFields>("draft", { intent: "帮我把一周的工作整理成周报" });
+    const draft = await h.post<SkillFieldsProposal>("draft", { intent: "帮我把一周的工作整理成周报" });
     assert.deepEqual(draft, { name: "周报 整理", description: "用户要整理周报时使用。", applies_to: "assistant", body: "1. 收集。\n2. 汇总。" });
     assert.ok(prompts[0]!.includes("帮我把一周的工作整理成周报"));
     assert.deepEqual(await h.mine(), [], "a draft writes nothing");
-    answers.push("我不太确定你要什么。");
-    await assert.rejects(h.post("draft", { intent: "随便" }), refused("skills.draft_unreadable"));
+
+    // Decision 70, D-34: an answer that came back is the person's to look over. Nothing is cut to the form's limits (saving checks them),
+    // a missing field stays empty for the person to fill, and an answer that is not the fields as JSON opens as the body, marked.
+    const longName = "名".repeat(120), longBody = "行。\n".repeat(SKILL_LIMITS.bodyLines + 10) + "正".repeat(SKILL_LIMITS.bodyChars);
+    answers.push(JSON.stringify({ name: longName, description: "用户要写长文时使用。", applies_to: "assistant", body: longBody }));
+    const long = await h.post<SkillFieldsProposal>("draft", { intent: "写长文" });
+    assert.deepEqual([long.name, long.body], [longName, longBody.trim()], "the draft is not cut to the form's limits");
     answers.push(JSON.stringify({ name: "只有名字" }));
-    await assert.rejects(h.post("draft", { intent: "随便" }), refused("skills.draft_unreadable"));
+    assert.deepEqual(await h.post<SkillFieldsProposal>("draft", { intent: "随便" }), { name: "只有名字", description: "", applies_to: "assistant", body: "" });
+    answers.push("我不太确定你要什么。\n可以先按周汇总。");
+    assert.deepEqual(await h.post<SkillFieldsProposal>("draft", { intent: "随便" }),
+      { name: "", description: "", applies_to: "assistant", body: "我不太确定你要什么。\n可以先按周汇总。", json_invalid: true });
+    assert.deepEqual(await h.mine(), [], "a kept draft still writes nothing");
   } finally { await h.close(); }
   const none = await harness(null);
-  try { await assert.rejects(none.post("draft", { intent: "帮我写周报" }), (error: unknown) => error instanceof ActionError && error.code !== "skills.draft_unreadable"); }
+  try { await assert.rejects(none.post("draft", { intent: "帮我写周报" }), (error: unknown) => error instanceof ActionError, "no text model, no draft"); }
   finally { await none.close(); }
 });
 

@@ -91,7 +91,7 @@ test('PPT preserves slides, notes and colors; both sides survive conflicts and r
 test('Lingguang restores completed conversation turns, ordering and workflow idempotency without generating replies',t=>{
   const f=fixture(t),a=f.open(openLingguangStore,0),b=f.open(openLingguangStore,1),ra=a.replica(f.context),rb=b.replica(f.context);
   const spark=a.create({title:'点子',body:'原文',request_id:'delivery-1'});const opened=a.openConversation([spark.id]);
-  a.addReply(opened.conversation.id,'怎么做','完成的回复',opened);f.send(ra,rb);
+  a.addReply(opened.conversation.id,'怎么做','完成的回复');f.send(ra,rb);
   assert.deepEqual(b.conversation(opened.conversation.id).messages,a.conversation(opened.conversation.id).messages);
   assert.equal(b.create({title:'点子',body:'原文',request_id:'delivery-1'}).id,spark.id);
   const stale=b.get(spark.id);a.update(spark.id,{body:'新原文'});f.send(ra,rb);assert.throws(()=>b.update(spark.id,{body:'旧输入',expected_updated_at:stale.updated_at}),/修改/);

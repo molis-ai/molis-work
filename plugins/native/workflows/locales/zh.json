@@ -67,6 +67,7 @@
     "workflows.handoff.judgment-hold-choice": "判断结果是「{choice}」，不在可以交过去的结果里",
     "workflows.handoff.judgment-hold-no-choice": "判断结果是「无」，不在可以交过去的结果里",
     "workflows.handoff.judgment-hold-review": "判断需要人确认，这一次没有交过去",
+    "workflows.handoff.kept": "这一步另有一份 AI 整理出的内容，没有交过去",
     "workflows.handoff.retry-station": "重试这一站",
     "workflows.handoff.retry-station-hint": "内容改好后可以再判断一次，判断通过就交给下一站。",
     "workflows.handoff.last-station": "这是最后一站，这一次已经走完。",

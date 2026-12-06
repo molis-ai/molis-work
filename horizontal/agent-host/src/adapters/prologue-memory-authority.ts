@@ -234,7 +234,7 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
         // switches from here to the commit, so a class closed at any point after planning leaves no suggestion. The SDK's own
         // checks before the model call are left to the extractor's dispatch boundary, which rechecks the same thing.
         const frame = calls.getStore(), validate = frame?.validateContext;
-        if (request.operation === "propose" && validate && frame.answered) { try { await validate(); } catch { return denied; } }
+        if (request.operation === "propose" && validate && frame.answered) { try { await validate(true); } catch { return denied; } }
         const requested = request.context;
         const stillCurrent = () => {
           sourceEffects.assertCurrent();

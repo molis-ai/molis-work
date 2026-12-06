@@ -7,7 +7,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILL_CASES_MAX, SKILLS_PERMISSIONS, skillAuthoringActions, skillCatalogActions, skillPlaceholders, skillWorkshopActions, type SkillAuthoredFields,
-  type SkillAuthoredSaveRequest, type SkillAuthoredSaveResult, type SkillBodyReadResult, type SkillCase, type SkillCatalogEntry, type SkillSourceFields, type SkillTrial } from "@molis-ai/molis-work-contracts/services/skills";
+  type SkillFieldsProposal, type SkillAuthoredSaveRequest, type SkillAuthoredSaveResult, type SkillBodyReadResult, type SkillCase, type SkillCatalogEntry, type SkillSourceFields, type SkillTrial } from "@molis-ai/molis-work-contracts/services/skills";
 import { currentObservationSource, readRecords } from "@molis-ai/molis-work-service-observation";
 import { homeSqlitePath, openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { DEMO_PROJECT_ID, MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, handlePluginTrustHttp, homeAgentDefinitions, molisWorkHostProjectReference, pluginInstallActions, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
@@ -208,6 +208,67 @@ test("PWA-16 PWA-83 B42-F08 a try calls only the text model, in the trial observ
   } finally { await h.close(); }
 });
 
+test("PWA-16 a try's results come back whole; a judge that fails leaves them unjudged rather than lost; a cancel still ends the try without them", mac, async () => {
+  const long = "周报：" + "按负责人分组。".repeat(2000);
+  let judgeFails: "error" | "cancel" | undefined, cancel: AbortController | undefined;
+  const model = modelDouble(prompt => {
+    if (!isJudge(prompt)) return long;
+    if (judgeFails === "cancel") { cancel!.abort(new Error("cancelled by the person")); throw new Error("cancelled by the person"); }
+    if (judgeFails === "error") throw new Error("the judge ran out of time");
+    return judge(prompt);
+  });
+  const h = await harness(model);
+  try {
+    const whole = await h.call<SkillTrial>(h.person, skillWorkshopActions.runTrial, { scope: "project", fields: fields("周报整理"), case: KNOWN });
+    assert.deepEqual(whole.cells.map(cell => [cell.output, cell.verdict]), [[long, "match"]], "a result longer than any shown limit is not cut");
+
+    judgeFails = "error";
+    const unjudged = await h.call<SkillTrial>(h.person, skillWorkshopActions.runTrial, { scope: "project", fields: fields("周报整理"), case: KNOWN });
+    assert.deepEqual(unjudged.cells.map(cell => [cell.output, cell.verdict, cell.differences]), [[long, "unknown", []]], "the paid result is kept, not judged");
+    assert.equal(unjudged.verdict, "unknown");
+
+    // C-09: a cancel ends the try; nothing of it comes back.
+    judgeFails = "cancel"; cancel = new AbortController();
+    await assert.rejects(h.call({ ...h.person, signal: cancel.signal }, skillWorkshopActions.runTrial, { scope: "project", fields: fields("周报整理"), case: KNOWN }),
+      (error: unknown) => error instanceof Error, "a cancelled try returns nothing");
+  } finally { await h.close(); }
+});
+
+test("PWA-17 one cell that fails or runs out of time keeps the other cells' results and is marked failed; a cancel in any cell ends the whole try with nothing; no cell answering fails the try", mac, async () => {
+  let coding: "error" | "cancel" | "ok" = "error", everyCell = false, cancel: AbortController | undefined;
+  const model = modelDouble(prompt => {
+    if (isJudge(prompt)) return judge(prompt);
+    if (prompt.includes("Coding：") || everyCell) {
+      if (coding === "cancel") { cancel!.abort(new Error("cancelled by the person")); throw new Error("cancelled by the person"); }
+      if (coding === "error") throw new Error("the model ran out of time");
+    }
+    return "周报：按负责人分组。";
+  });
+  const h = await harness(model);
+  try {
+    const both = fields("周报整理", { applies_to: "both" });
+    const trial = await h.call<SkillTrial>(h.person, skillWorkshopActions.runTrial, { scope: "project", fields: both, case: KNOWN });
+    const byConsumer = new Map(trial.cells.map(cell => [cell.consumer, cell]));
+    assert.deepEqual([byConsumer.get("assistant")?.output, byConsumer.get("assistant")?.verdict, byConsumer.get("assistant")?.failed], ["周报：按负责人分组。", "match", undefined],
+      "the cell that answered keeps its paid result and is judged");
+    const failed = byConsumer.get("coding")!;
+    assert.deepEqual([failed.failed, failed.output, failed.verdict, failed.differences], [true, "", "unknown", []], "the failed cell is marked, with no text");
+    assert.equal(typeof failed.error_code, "string");
+    assert.equal(trial.verdict, "unknown", "a failed cell leaves the form's verdict open");
+
+    // No cell answered: there is no result to keep, and the try fails.
+    everyCell = true;
+    await assert.rejects(h.call(h.person, skillWorkshopActions.runTrial, { scope: "project", fields: both, case: KNOWN }), (error: unknown) => error instanceof Error);
+    everyCell = false;
+
+    // C-09: a cancel in any cell ends the whole try; the other cell's result does not come back.
+    coding = "cancel"; cancel = new AbortController(); model.calls.length = 0;
+    await assert.rejects(h.call({ ...h.person, signal: cancel.signal }, skillWorkshopActions.runTrial, { scope: "project", fields: both, case: KNOWN }),
+      (error: unknown) => error instanceof Error, "a cancelled try returns nothing");
+    assert.equal(model.calls.filter(call => isJudge(call.prompt)).length, 0, "a cancelled try is not judged");
+  } finally { await h.close(); }
+});
+
 test("PWA-83 the try's own action call is recorded as a trial, not as real work", mac, async () => {
   const model = modelDouble(prompt => isJudge(prompt) ? judge(prompt) : "周报：按负责人分组。");
   const h = await harness(model);
@@ -283,7 +344,7 @@ test("QEA-107 a known answer is written only while its Skill is still there: the
   } finally { await h.close(); }
 });
 
-test("PWA-14 「告诉助理怎么改」 returns the rewritten fields and saves nothing; an answer that is no Skill and a Home without a text model are refused", mac, async () => {
+test("PWA-14 「告诉助理怎么改」 returns the rewritten fields whole and saves nothing; an answer that is no Skill is kept as it came with the form unchanged; a Home without a text model is refused", mac, async () => {
   const answers: string[] = [];
   const model = modelDouble(() => answers.shift() ?? "");
   const h = await harness(model);
@@ -294,8 +355,16 @@ test("PWA-14 「告诉助理怎么改」 returns the rewritten fields and saves 
     assert.deepEqual([revised.body, revised.applies_to], ["# 周报整理\n\n按负责人分组。", "assistant"]);
     assert.ok(model.calls[0]!.prompt.includes("按负责人分组"));
     assert.deepEqual(await h.mine(), [], "a revision is handed back to the form and saves nothing");
-    answers.push("我不太确定。");
-    await assert.rejects(h.call(h.person, skillWorkshopActions.revise, { scope: "project", fields: before, instruction: "随便" }), refused("skills.draft_unreadable"));
+    // Decision 70, D-34: the answer that came back is kept. Nothing is cut to the form's limits (saving checks them), and an answer
+    // that is not the fields as JSON leaves the form as it was and comes back as it came, marked.
+    const longBody = "按负责人分组。\n".repeat(600);
+    answers.push(JSON.stringify({ body: longBody }));
+    const long = await h.call<SkillFieldsProposal>(h.person, skillWorkshopActions.revise, { scope: "project", fields: before, instruction: "写长一点" });
+    assert.deepEqual([long.name, long.body, long.json_invalid], [before.name, longBody.trim(), undefined], "a long revision is not cut");
+    answers.push("我不太确定。\n要不要先按负责人分组？");
+    assert.deepEqual(await h.call<SkillFieldsProposal>(h.person, skillWorkshopActions.revise, { scope: "project", fields: before, instruction: "随便" }),
+      { ...before, json_invalid: true, answer: "我不太确定。\n要不要先按负责人分组？" });
+    assert.deepEqual(await h.mine(), [], "a kept answer still saves nothing");
   } finally { await h.close(); }
   const none = await harness(null);
   try {

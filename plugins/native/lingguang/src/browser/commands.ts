@@ -12,7 +12,10 @@ export function installCommands(page: LingguangPage): void {
   const discardIds = async (ids: string[]) => {
     if (!ids.length) return;
     if (!await page.ask(ids.length > 1 ? uiText.text("lingguang.discard.many") : uiText.text("lingguang.discard.one"), uiText.text("lingguang.action.discard"))) return;
+    const open = s.selected && ids.includes(s.selected.id) ? s.selected.id : null;
     await request("POST", `${api}/discard`, { ids });
+    // The person discarded the open spark: the editor closes with it, and so does a save of it still waiting or failing.
+    if (open && s.selected?.id === open) page.closeWorkspace();
     await page.loadList();
   };
   const current = () => (s.picks.size ? [...s.picks] : (s.selected ? [s.selected.id] : []));

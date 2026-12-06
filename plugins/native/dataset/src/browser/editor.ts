@@ -137,6 +137,8 @@ export function installEditor(page: DatasetPage): void {
     s.selected = s.read = null;
     el.bench.setAttribute("data-expanded", "false");
     el.workspace.hidden = true;
+    // The list stops marking the closed table at once, before any refresh of the list arrives.
+    page.renderList();
     page.publishContext();
   };
 

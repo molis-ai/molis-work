@@ -22,7 +22,7 @@
 | 1–3 | 作者写 `specs/{slug}/spec.md` | 主线设计出方案和说明书（格式见 [generated-design.md](generated-design.md)）；宿主检查自洽，能自动整理的写明整理了什么 |
 | 4 | 作者按 [ui.md](ui.md) 和 [capabilities.md](capabilities.md) 选 | 能力在写说明书之前定：方案里写的每个能力，由系统算出同一提供方、同读写类别、同样贴近这项功能的候选，Jev 选定（Jev 不可用时沿用主线设计的选择）。组件在说明书之后定：Jev 从合法候选里挑，只有一个时按规则，拿不准时问用户 |
 | 5 | 作者写 Manifest、UI、客户端、Host 接线 | UI Agent 放组件；代码 Agent 按 [generated-code.md](generated-code.md) 写每件事的代码与测试 |
-| 6 | T0/T1 隔离测试 + 类型检查 + `molis-work plugin validate`（日常 PR 不跑 `full-suite`） | 宿主关卡 G1–G6（合同冻结、类型、打包、越权、测试与例子、沙箱运行） |
+| 6 | T0/T1 隔离测试 + 类型检查 + `molis-work plugin pack`（日常 PR 不跑 `full-suite`） | 宿主关卡 G1–G6（合同冻结、类型、打包、越权、测试与例子、沙箱运行） |
 | 7 | 浏览器走一遍主路径 | 宿主用无头浏览器按验收步骤走一遍（G7） |
 | 8 | Publish by unique UUID (no plugin version; taking over an old UUID's data comes later) | `113-5` 起创作台转特化 Coding Agent + Advanced Settings + Isolated Test Sandbox，一键随时安装（无版本号/签名升级仪式） |
 

@@ -19,6 +19,6 @@
 - `pack-content.json`：发布时的选择（插件 id、版本、名称、摘要、发布者与范围）。`name_text`、`summary_text` 引用 `locales` 声明的随包语言文件。宿主读取签名包里的声明和词，不读取此源文件。
 - `locales/<语言>.json`：同一个包的显示词。技能目录按 `<主人>.skill.<skill_id>.<字段>` 读 `name`、`description`、`when-to-use`、`when-not-to-use`。没有对应词就显示技能声明的原文。参数提示沿用声明，技能正文来自它的 `SKILL.md`。
 
-打包：`molis-work-plugin pack-bundled plugins/content/<包> <输出目录> --publisher-key <私钥>`，与 `pack-content`、从本机导入同一个打包函数，同一步签名（见 [plugin-cli](../../tooling/plugin-cli/README.md#随安装包带上的包)）。没有密钥就拒绝、什么都不写。官方发布者密钥和在发版构建里把包放进 `apps/local-host/dist/bundled-plugins/` 归第 26 批（26-1），这里不放任何密钥。
+打包：应用构建时由 `packBundledContent` 把每个包写进 `apps/local-host/dist/bundled-plugins/<plugin_uuid>.json`；作者自己打一个用 `molis-work-plugin pack plugins/content/<包>`，与从本机导入同一个打包函数（见 [plugin-cli](../../tooling/plugin-cli/README.md#打包与安装)）。包不签名（决定 70）。
 
 改了正文或资源，直接改 `SKILL.md` 与 `pack-content.json`（中央版本表已随第 113 批 `113-2` 退役，Skill 版本号随 `113-6` 取消）；改完跑 `node scripts/run-tests.mjs tests/design-accessibility-pack.test.ts tests/security-invariants-bundled-packages.test.ts`。

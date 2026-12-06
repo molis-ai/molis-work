@@ -15,18 +15,17 @@ const ref = (action: { capability_id: string; version: number }): ActionReferenc
 
 /**
  * The command line's way to install a package: the person's own act at this computer, made to the resident Host (the one process
- * that runs this Home's plugins), never in the command's own process. It is the same two actions the interface uses. Without `confirm`
- * the Host only previews; with it the Host previews and confirms in this one call, so what was confirmed is what was checked.
+ * that runs this Home's plugins), never in the command's own process. It is the same two actions the interface uses, in one call: the
+ * Host previews and confirms what it previewed, so what was confirmed is what was checked (the command is the person's own act).
  The gateway's `plugin.install`, reached only after the resident service's Origin/token/one-time-key gate.
  */
 export async function servePluginInstall(request: IncomingMessage, response: ServerResponse, body: Record<string, unknown>, home: string,
   host: MolisWorkLocalHost, withCatalog: LocalWebCatalogRunner, accountCurrent?: () => void): Promise<void> {
   const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "安装调用连接已断开"));
   try {
-    const fields = ["operation", "home_id", "project_id", "bundle", "confirm"];
+    const fields = ["operation", "home_id", "project_id", "bundle"];
     if (Object.keys(body).some(key => !fields.includes(key))
-      || typeof body.project_id !== "string" || !body.project_id.trim() || typeof body.bundle !== "object" || body.bundle === null
-      || (body.confirm !== undefined && typeof body.confirm !== "boolean")) {
+      || typeof body.project_id !== "string" || !body.project_id.trim() || typeof body.bundle !== "object" || body.bundle === null) {
       throw new ActionError("actions.input_invalid", "安装传输参数无效");
     }
     if (body.home_id !== actionGatewayHomeId(home)) throw new ActionError("actions.home_mismatch", "安装调用属于另一个 Home");
@@ -41,9 +40,8 @@ export async function servePluginInstall(request: IncomingMessage, response: Ser
     const person = (step: string) => ({ ...context,
       user_action: { source: "management" as const, conversation_ref: `management:${reference.project_id}`, message_ref: `management:plugin-install:${step}` } });
     const preview = await client.invoke(person("preview"), ref(pluginInstallActions.preview), { bundle: body.bundle }) as PluginInstallPreviewResult;
-    if (body.confirm !== true) {
-      const { plugin_id } = preview.preview;
-      sendJson(response, 200, preview.already_installed_here ? { preview, installed: { plugin_id } } : { preview });
+    if (preview.already_installed_here) {
+      sendJson(response, 200, { preview, installed: { plugin_id: preview.preview.plugin_id } });
       return;
     }
     const installed = await client.invoke(person("confirm"), ref(pluginInstallActions.confirm),

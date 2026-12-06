@@ -8,7 +8,7 @@ import { refuseDeclarations } from "./declaration-problems.js";
 import { packagePathProblem, translatedBodyLocale } from "./skill-declarations.js";
 import { frontmatterWritesAppliesTo, skillDeclarationFromFrontmatter } from "./skill-frontmatter.js";
 
-// A Skills folder made into a content package (specs/skill-packs/contract-design.md §3, §4.1, §6): what CLI `pack-content` packs
+// A Skills folder made into a content package (specs/skill-packs/contract-design.md §3, §4.1, §6): what CLI `pack` packs for a Skill pack
 // from the author's folder and what the Host's Skills import packs from a local Agent's Skills folder, so both make the same package.
 // The caller reads the files (no link, nothing outside the folder); this module only turns bytes into a package and checks it.
 

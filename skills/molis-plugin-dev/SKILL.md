@@ -13,7 +13,7 @@ description: The single standard for building Molis Work plugins, hand-written o
 | --- | --- |
 | 本机试跑的 JavaScript 插件 | 用应用的 `plugin create` 建立样例（自动分配唯一 UUID），再用 `plugin dev` 保存并读回一版。[安装版开发入口](authoring.md#安装版开发入口) |
 | Installable plugin or integration | Build a package with its plugin UUID. The installer compares its full digest and asks the person to confirm changed content. [Package and install](authoring.md#package-and-install) · [Integrations](integrations.md) |
-| 供助理或 Coding 使用的方法 | 在设置里导入本机的 `SKILL.md` 文件夹，或用 `plugin pack-content` 制作可分发的包。[本机导入与内容包](skills-and-kits.md#只做技能只有声明的插件) |
+| 供助理或 Coding 使用的方法 | 在设置里导入本机的 `SKILL.md` 文件夹，或用 `plugin pack` 把带 `pack-content.json` 的技能目录做成可分发的包。[本机导入与内容包](skills-and-kits.md#只做技能只有声明的插件) |
 | 随产品构建的内置插件 | 在自己的包里登记，与外部/创作台插件走同一套统一运行时与存储模型。[宿主接线](host.md) |
 
 **所有插件逻辑完全一致（决定 70）**：官方、个人、第三方和创作台生成的插件共用同一套独立分区库（`WAL + synchronous=NORMAL` + 懒打开）、同一单扩展进程、同一按需懒加载 `srcdoc` iframe 渲染（无限分屏仅挂可见 N 格）、同一动作目录、统一轻量权限服务层与质量要求；**最多仅在展示层带可选官方标签**，运行期零基于来源或官方标识的分支，运行期与安装期零插件签名与发布者信任分级。[交付流程](process.md) · [界面质量线](ui.md#质量线所有插件) · [动作与能力](capabilities.md)
@@ -134,7 +134,7 @@ Packages carry a UUID, an author display label and files. Review changed bytes u
 - **内置插件**：workspace 包，包里 `src/registration.ts` 写目录条目（manifest、summary、workbench pack；`package.json` 声明 `exports["./registration"]` 与 `molis-work.registration`），项目级的在同一份登记写 `project_runtime: { create, package_name, factory_export }`，再 `node scripts/generate-plugin-registry.mjs` 生成 `builtin-plugins.ts` 与宿主的 `plugin-registry.generated.ts`（都不手改）；监督器按登记启动（第 113 批起合流至统一独立分区库、单扩展进程与唯一 UUID 身份，彻底去除 `trust` 信任分级与签名），`apps/local-host/src/project-plugins.ts` 与 `tests/builtin-plugin-assembly-gate.test.ts` 都不用改（+ i18n），在 `docs/system/PACKAGE-BOUNDARIES.md`「现行包清单」里补一行（`node scripts/gates/package-inventory.mjs --table` 核对机器列，保留原包的人工深度/审查与证据；表的核对 `--check` 已随 `113-2` 改为按需，缺行或状态与登记不符由评审看）。构建期 Native 的 Host HTTP 与动作装配已冻结，只许减少。清单：[host.md](host.md)。
 - **Runtime 插件**（内置与外部安装插件共用同一条路）：`createXPlugin` 加监督器 `start()`，在统一单扩展进程里兑现 Manifest 每一条 view、route、action、action_scene，以及 commands、events.subscribes、ports.inputs 对应的处理器。
 - **integration**：`definePollingIntegrationPlugin` + Connector Host（合流进统一插件注册，无内置静态绕行）；OAuth/secret 见 [integrations.md](integrations.md)。
-- **Distributable packages.** Use `plugin create`, `validate`, `dev` and `pack`. Use [pack-content](skills-and-kits.md#只做技能只有声明的插件) for a skills-only package. See the [installed CLI workflow](authoring.md#安装版开发入口).
+- **Distributable packages.** Use `plugin create`, `dev`, `pack` and `install`. A [skills-only package](skills-and-kits.md#只做技能只有声明的插件) packs with the same `pack`. See the [installed CLI workflow](authoring.md#安装版开发入口).
 
 <a id="防线前移插件性能存储与顺畅体验最佳实践"></a>
 ## 不干涉原则、防线前移与插件创作台（Coding Agent）
@@ -150,7 +150,7 @@ When a plugin offers a Character for a task, send the personal or project member
 2. **长耗时工作必须支持协作取消、绝不阻塞**：循环、批处理、文件读取、外部网络与模型调用必须透传并尊重 `signal`（`AbortSignal`），在异步边界检查取消并在写入前调用 `beforeEffect()`（插件被停用、卸载或本人撤掉它的某项授权时，宿主立即中止它在途调用的 `signal`，原因码分别是 `actions.plugin_unavailable` 与 `plugin.grant_denied`，处理器听到就该收尾，之后的写入宿主也会拒）；不在主线程写同步死循环或长耗时同步阻塞计算，单次取消及时收尾而非等待宿主强杀进程。
 3. **默认顺滑、不替用户做主、一步直存加撤销**：日常新建、编辑、整理与个人资产（规则、技能、提示词、角色、指导、记忆等）默认一步即时生效，优先声明 `undo` 配合轻提示提供「撤销」，把确认弹窗留给真正不可逆的删除与外部发送；不拒存未完成或含占位符草稿，遇到历史记录缺省字段、未知图标、外部引用来源失效或空状态时优雅降级提示，绝不因为小瑕疵整页崩溃或拒存用户已写好的内容。
 4. **审美标准管开发期，不锁插件与终端用户**：遵循 [ui.md](ui.md) 与 [molis-design-ui](../molis-design-ui/SKILL.md) 的语义令牌、排版与控件规范写出好界面，同时尊重插件自身的视觉表达与用户的自定义皮肤/配色；严禁把色彩/暖色/对比度/字面花括号等风格规则做成运行期阻断保存、拒装或拒渲的硬门槛。
-5. **状态机按需自愿声明**：简单数据表和普通 CRUD 插件直接省略 `state_machines`，不必硬凑空状态机；只有存在多方协作或需防越权流转的对象才按需声明，并在开发期通过 `molis-work plugin validate` 核对完整；运行期仅硬拦越权非法状态转移，清单展示微差只告警不阻断启动。
+5. **状态机按需自愿声明**：简单数据表和普通 CRUD 插件直接省略 `state_machines`，不必硬凑空状态机；只有存在多方协作或需防越权流转的对象才按需声明，并在开发期通过 `molis-work plugin pack` 核对完整；运行期仅硬拦越权非法状态转移，清单展示微差只告警不阻断启动。
 6. **默认长期授权 ＋ 行为即授权 ＋ 同域跨能力默认放行 ＋ 跨时间全收口**：所有授权（含定时/后台/工作流/Coding/同步等跨时间权限）一律收口至平台统一轻量权限服务层（UnifiedPermissionService）——点击安装/启用、OS 选目录、设目录可读写等自然操作属于**行为即授权**；一经授予即**默认长期有效**（跨重启、升级、切分支、插件卸载重装绝不清理），仅用户显式选「仅允许本次」或主动手动撤销（`C-09`，即时停写）才失效；**同分区已启用插件之间及调用工具/平台服务/技能/MCP 默认以插件权限为准放行（`scope_default`），除 `C-01..C-12` 安全底线外不做额外授权**，子代理/工作流/定时/技能同理继承，取消 `capabilities.consumes` 二次白名单与 25+ 微权限税；绝不在插件或适配器里私建平行授权页、私有 TTL 或重复拦截；本机目录按「OS 授权默认可读 + 项目内每目录独立只读/可读写」两层轻模型使用。
 7. **唯一 UUID ＋ 允许同名交 AI ＋ 精简契约**：插件以唯一 UUID 识别、不设版本号、允许同名，写清 `name` 与 `summary` 便于助理遇到同名插件时自然分辨；不新增无意义的插件版本检查、休眠升级链、运行期 `output_schema` 强拦或 `additionalProperties: false` 硬锁。
 8. **平台-插件彻底解耦：通过 Manifest 按需（Opt-In）适配 `S01..S22` 协作场景，自主掌控刷新与业务限额**：平台只提供统一协作协议与基础设施原语（统一 `refresh` 动作与事件、游标分页 `{ cursor, page_size }`、二进制流式与 `BlobHandle` 旁路、单条复用 SSE、精准作用域 `invalidate(target)` 及 Bucket C 与真物理/DoS 安全底线），绝不硬编码具体插件名、1-of-20 编译期私有注册钩子、固定业务刷新周期或任意业务条数/长度/载荷/速率硬顶，也不静默截断插件数据。写插件时按产品需求自愿在 Manifest 声明参与的平台协作场景（完整 22 场景 `S01..S22` 速查与类型蓝图见 [elements.md · 平台协作场景按需适配](elements.md#manifest-scenarios)）：

@@ -1,6 +1,6 @@
 # Plugin 开发与打包命令
 
-给 Plugin 作者提供 validate、create、pack、pack-content 和 pack-bundled 命令，并通过 Host 接入本地开发验证。
+给 Plugin 作者提供四条零仪式命令（BLIND-13）：`create`、`dev`、`pack`、`install`；`dev`、`install` 经 Host 运行。
 
 包名：`@molis-ai/molis-work-plugin-cli`。工作区内部包，通过仓库构建和 Host 装配使用。
 
@@ -8,7 +8,7 @@
 
 ## 一次典型调用
 
-runPluginCli 分发命令；validate 使用 公开 SDK 的 `parsePluginManifest`，并按 Plugin Runtime 的规则读 Manifest 旁边声明的语言文件（`blocking` 的失败，只缺译文的放进输出的 `locale_notes`）；pack 生成显式文件列表的 JSON bundle，声明的语言文件自动带上、不用写进 `files`，同一套规则不过就不写输出。dev 通过注入的 PluginCliHost 使用真实 Local Host；独立的 `molis-work-plugin` 没有 Host，`dev`、`install` 报 `plugin.host_required`。
+runPluginCli 分发命令；pack 边查边打包：用公开 SDK 的 `parsePluginManifest` 查清单，按 Plugin Runtime 的规则读声明的语言文件（`blocking` 的失败，只缺译文的放进输出的 `locale_notes`），生成显式文件列表的 JSON bundle，声明的语言文件自动带上、不用写进 `files`，同一套规则不过就不写输出。目录里有 `pack-content.json` 与 `skills/` 的打成只有技能的内容包。dev 通过注入的 PluginCliHost 使用真实 Local Host；独立的 `molis-work-plugin` 没有 Host，`dev`、`install` 报 `plugin.host_required`。
 
 Author tools can pass a callback to `validatePluginManifestFile(file, report)` and `packPluginProject(directory, output, report)` to receive the SDK’s refresh advisories. The callback receives the list separately from the validated manifest or the written bundle. [Author checks](../../skills/molis-plugin-dev/authoring.md#check-refresh-declarations-during-development)
 
@@ -26,7 +26,7 @@ Author tools can pass a callback to `validatePluginManifestFile(file, report)` a
 
 ## 接入与边界
 
-构建后再运行 bin。create 要求父目录已存在且目标不存在；pack 不覆盖输出，拒绝 symlink、越界路径及超过 64 MiB 的包；分发文件必须用 `package.json` 的 `files` 明确列出，不执行 glob 或生命周期脚本。安装和修复使用同一份包及其内容摘要。
+构建后再运行 bin。create 要求父目录已存在、目标不存在或为空目录；pack 不覆盖输出，拒绝 symlink、越界路径及超过 64 MiB 的包；分发文件必须用 `package.json` 的 `files` 明确列出，不执行 glob 或生命周期脚本。安装和修复使用同一份包及其内容摘要。
 
 工作区依赖：`@molis-ai/molis-work-plugin-runtime`、`@molis-ai/molis-work-contracts`。其他运行依赖见 [package.json](package.json)。
 
@@ -47,31 +47,32 @@ node scripts/run-tests.mjs tests/plugin-package.test.ts tests/plugin-authoring.t
 
 阅读测试中的输入与断言，可以看到接入方式、结果和错误分支。
 
-使用仓库自带的 Manifest 做一次只读校验：
+用仓库自带的样例打一次包（输出写到当前目录的 `plugin-sample.json`）：
 
 ```bash
-node tooling/plugin-cli/dist/main.js validate examples/plugin-sample/manifest.json
+node tooling/plugin-cli/dist/main.js pack examples/plugin-sample
 ```
 
-Validation exits with status 0 and reports the manifest identity and optional display version. Run `dev` to try the plugin, or `pack` to distribute it.
+A successful pack exits with status 0 and reports the plugin UUID and output file. Run `molis-work plugin dev` to try the plugin, or `molis-work plugin install` to install it.
 
 ## 打包与安装
 
-`create <directory> <plugin-id> <publisher-id>` creates a plugin with a UUID and an author label. `pack <directory> <output.json>` assembles its manifest, entry point, client and language files. It refuses links and existing output files.
+`create <directory> [--name <name>]` creates a plugin with a new UUID in a new or empty directory. `pack <directory> [<output.json>]` checks and assembles its manifest, entry point, client and language files; without an output it writes `<directory-name>.json` in the current directory. It refuses links and existing output files.
 
-`pack-content <skills-directory> <output.json> --plugin-id <uuid> --name <name> --publisher-id <author>` builds a content package from Skill folders. Each folder provides a `SKILL.md`, declared resources and translations. An optional `--version` supplies display text.
+A directory with `pack-content.json` (`plugin_uuid`, `name`, `publisher_id`, optional `summary`, `locales`, `scope`) and `skills/` packs into a content package. Each Skill folder provides a `SKILL.md`, declared resources and translations.
 
-`pack-bundled <pack-directory> <output-directory>` reads `pack-content.json` and writes `<plugin_uuid>.json`. The release lists the UUID and digest. `install <package.json> <project-id>` previews the package, and `--confirm` approves its installation or replacement through the resident Host. Identical content under the same UUID reuses the installation. Changed content uses the ordinary confirmation and carries over data, permissions and existing connections. The package supplies the displayed author label.
+Packs shipped with the app are built by `packBundledContent` from the same `pack-content.json`; the release lists the UUID and digest. `install <directory | package.json> [<project-id>]` installs in one step through the resident Host (the command is the person's intent; without a project it installs into the personal space). A source directory is packed in memory first. Identical content under the same UUID reuses the installation. Changed content uses the ordinary confirmation and carries over data, permissions and existing connections. The package supplies the displayed author label.
 
 ## 开发要求
 
-- 负责：插件的创建、Manifest 与合同校验、本地调试、打包命令。
+- 负责：插件的创建、本地调试、打包（含 Manifest 与合同校验）和安装命令。
 - 不负责：SDK 与插件生命周期的实现。
 - 公开入口：`@molis-ai/molis-work-plugin-cli`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/platform/tooling`。
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-runtime`、`@molis-ai/molis-work-plugin-sdk`（Manifest 解析）。方向：只依赖合同、plugin-sdk 与 plugin-runtime（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 不变量：
-  - `create` 要求父目录已存在且目标不存在；`pack` 不覆盖输出，拒绝 symlink、越界路径与超过 64 MiB 的包；分发文件必须用 `package.json` 的 `files` 明确列出，不执行 glob 或生命周期脚本。
-  - `validate` 只读校验，不启动插件。
+  - `create` 要求父目录已存在、目标不存在或为空目录；`pack` 不覆盖输出，拒绝 symlink、越界路径与超过 64 MiB 的包；分发文件必须用 `package.json` 的 `files` 明确列出，不执行 glob 或生命周期脚本。
+  - `pack` 只读源码目录，不启动插件；没有单独的 `validate` 命令。
+  - `dev` 不写 `--state` 时用新的临时状态目录，授予 Manifest 声明的全部权限。
   - `dev`、`install` 只经注入的 `PluginCliHost` 跑；独立的 `molis-work-plugin` 没有 Host，这两条报 `plugin.host_required`（`unavailable`），在建任何状态目录之前；帮助按入口列命令，独立工具把这两条写成 `molis-work plugin …`。
   - 生成的模板不给未知消费者伪造场景或业务触发。
 - 改动后必跑：`node scripts/run-tests.mjs tests/plugin-authoring.test.ts tests/plugin-package.test.ts tests/npm-package.test.ts tests/plugin-declaration-rules.test.ts tests/action-artifact-references.test.ts`

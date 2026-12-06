@@ -65,23 +65,21 @@ contracts_tgz="$plugin_dev_dir/$(npm pack ./node_modules/@molis-ai/molis-work-co
 plugin_sdk_tgz="$plugin_dev_dir/$(npm pack ./node_modules/@molis-ai/molis-work-plugin-sdk --silent --offline --ignore-scripts --pack-destination "$plugin_dev_dir")"
 ```
 
-Create the development sample in an empty directory to allocate its plugin UUID. Run `dev` with a temporary Home and state directory to check its behavior.
+Create the development sample in a new or empty directory to allocate its plugin UUID (`--name` sets its display name). Run `dev` with a temporary Home to check its behavior; it keeps its state in a new temporary directory and holds every permission the Manifest declares.
 
 ```bash
 "$molis_cli" plugin create "$plugin_dev_dir/sample"
 npm --prefix "$plugin_dev_dir/sample" install --offline --ignore-scripts --no-audit --no-fund \
   "$contracts_tgz" "$plugin_sdk_tgz"
-"$molis_cli" plugin validate "$plugin_dev_dir/sample/manifest.json"
 MOLIS_WORK_HOME="$plugin_dev_dir/home" MOLIS_WORK_SECRET_BACKEND=file \
-  "$molis_cli" plugin dev "$plugin_dev_dir/sample" "$plugin_dev_dir/state" \
-  storage:private,artifact:write,artifact:read,ui:register --locale zh
+  "$molis_cli" plugin dev "$plugin_dev_dir/sample" --locale zh
 ```
 
 如果业务代码导入 `@molis-ai/molis-work-plugin-sdk/rich-text`，还需安装它声明的三个可选 peer：`micromark`、`micromark-extension-gfm`、`sanitize-html`。基础样例只使用上面两个平台包。
 
-`dev`：真实安装、启动、poll 一次、渲染已注册 UI、卸载并撤 UI。退出码 0 只表示这次健康检查和 poll 成功，**不是**浏览器交互已验收。状态目录必须是新目录、空目录或已有 `.molis-work-plugin-development.json` 的开发目录。不要用正式项目目录。
+`dev`：真实安装、启动、poll 一次、渲染已注册 UI、卸载并撤 UI。退出码 0 只表示这次健康检查和 poll 成功，**不是**浏览器交互已验收。要跨次保留数据就加 `--state <目录>`：它必须是新目录、空目录或已有 `.molis-work-plugin-development.json` 的开发目录。不要用正式项目目录。
 
-空 grant `""` 应被拒。从目录执行本地开发源码的 `dev` 命令只在为开发造的隔离宿主里跑，不进用户的 Home。普通安装包由宿主按 UUID 与整包摘要读取，代码在独立的 ExtensionHost 里运行（`C-02`）。
+从目录执行本地开发源码的 `dev` 命令只在为开发造的隔离宿主里跑，不进用户的 Home。普通安装包由宿主按 UUID 与整包摘要读取，代码在独立的 ExtensionHost 里运行（`C-02`）。
 
 ### 从源码树构建
 
@@ -94,24 +92,24 @@ pnpm --dir packages/contracts pack --pack-destination "$plugin_packages_dir"
 pnpm --dir packages/plugin-sdk pack --pack-destination "$plugin_packages_dir"
 ```
 
-沿用上面的开发步骤，把两个压缩包路径指到这个目录，并用 `node dist/cli/main.js` 代替 `"$molis_cli"`。源码树内的独立工具 `molis-work-plugin` 提供 `validate`、`create`、`pack`，它没有 `dev` 或 `install` 所需的 Host。[源码树的完整命令](../../docs/platform/PLUGIN-DEVELOPMENT.md#创建和运行)
+沿用上面的开发步骤，把两个压缩包路径指到这个目录，并用 `node dist/cli/main.js` 代替 `"$molis_cli"`。源码树内的独立工具 `molis-work-plugin` 提供 `create`、`pack`，它没有 `dev` 或 `install` 所需的 Host。[源码树的完整命令](../../docs/platform/PLUGIN-DEVELOPMENT.md#创建和运行)
 
 <a id="package-and-install"></a>
 
 ## Package and install
 
-Run `molis-work plugin pack <source-directory> <bundle.json>` to include the manifest, built entry point, optional client, declared locales and method files. The CLI excludes npm dependencies, rejects unsafe paths and symbolic links, and writes a new output file. The package reader accepts up to 64 MiB.
+Run `molis-work plugin pack <source-directory> [<bundle.json>]` to check and include the manifest, built entry point, optional client, declared locales and method files. There is no separate validate command: `pack` checks the Manifest, files and declarations and writes nothing when they fail. The CLI excludes npm dependencies, rejects unsafe paths and symbolic links, and writes a new output file (`<directory-name>.json` in the current directory when no output is given). The package reader accepts up to 64 MiB.
 
 A package has no version number. Keep the plugin UUID when replacing its content. The Host compares the complete package digest with the installed record. Identical bytes reuse the installation. Changed bytes require the person to confirm the replacement preview once. A replacement whose `databases` declaration differs from the installed package is refused (`plugin.upgrade_validation_failed`); publish it as a new plugin with a new UUID.
 
 The package supplies its author label in `publisher.publisher_id`. When the label changes, show both labels. A replacement takes over existing data, permissions and connections, including signed-in external accounts. The person can uninstall the original before installing the new package. Only the application’s bundled catalog supplies an official badge.
 
 ```bash
-"$molis_cli" plugin validate "$plugin_dev_dir/sample/manifest.json"
 "$molis_cli" plugin pack "$plugin_dev_dir/sample" "$plugin_dev_dir/sample.bundle.json"
+"$molis_cli" plugin install "$plugin_dev_dir/sample.bundle.json"
 ```
 
-Use `plugin pack-content` for a skills-only package. [Package methods](#package-methods) · [Package format](../../docs/platform/PLUGIN-DEVELOPMENT.md#插件包格式与安装)
+`install` takes a package or the source directory itself and installs in one step through the resident Host (the command is the person's intent); without a project ID it installs into the personal space. A skills-only package packs with the same `pack` from a directory holding `pack-content.json` and `skills/`. [Package methods](#package-methods) · [Package format](../../docs/platform/PLUGIN-DEVELOPMENT.md#插件包格式与安装)
 
 ## 生命周期、长期授权与无版本升级
 

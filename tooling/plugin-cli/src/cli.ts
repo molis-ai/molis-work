@@ -1,22 +1,24 @@
-import { browserSiteDeclarations } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { validatePluginLocaleFiles, validatePluginManifestFile } from "./validate.js";
-import { createPluginProject } from "./create.js";
-import { packPluginProject } from "./package-files.js";
-import { contentPackOptions, packContentProject } from "./pack-content.js";
-import { packBundledContent } from "./pack-bundled.js";
-import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { lstat } from "node:fs/promises";
+import { basename, join, resolve } from "node:path";
+import { browserSiteDeclarations, PLUGIN_PACKAGE_FILES, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { defineErrorCodes, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDevelopmentResult } from "@molis-ai/molis-work-contracts/platform/tooling";
 import type { ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
+import { validatePluginLocaleFiles } from "./validate.js";
+import { createPluginProject } from "./create.js";
+import { bundlePluginProject, readPluginPackageFile, writePluginPackageFile } from "./package-files.js";
+import { BUNDLED_PACK_OPTIONS_FILE, bundleContentProject } from "./pack-bundled.js";
 
-/** Each command after the program name; the ones marked `host` run only through the Molis Work app's `molis-work plugin`, which brings its Host. */
+/**
+ * The four commands (BLIND-13), each without ceremony: `create` makes the UUID, `dev` keeps its state in a temporary directory and holds
+ * every permission the Manifest declares, `pack` checks as it packs (there is no separate `validate`), and `install` takes a source
+ * directory or a package and installs it in one step. Those marked `host` run only through the Molis Work app's `molis-work plugin`.
+ */
 const COMMANDS: readonly { line: string; host?: true }[] = [
-  { line: "validate <manifest.json>" },
-  { line: "create <directory> <plugin-id> <publisher-id>" },
-  { line: "pack <directory> <output.json>" },
-  { line: "pack-content <skills-directory> <output.json> --plugin-id <id> --name <name> --publisher-id <id> [--scope project|home]" },
-  { line: "pack-bundled <pack-directory> <output-directory>" },
-  { line: "dev <source-directory> <isolated-state-directory> <comma-separated-grants> [--locale <language>]", host: true },
-  { line: "install <package.json> <project-id> [--confirm]", host: true },
+  { line: "create <directory> [--name <name>]" },
+  { line: "pack <directory> [<output.json>]" },
+  { line: "dev <directory> [--state <directory>] [--locale <language>]", host: true },
+  { line: "install <directory | package.json> [<project-id>]", host: true },
 ];
 
 /** Through the app every command reads `molis-work plugin …`; the standalone tool lists its own and names the app's command for the two it cannot run. */
@@ -26,14 +28,14 @@ function usage(host: PluginCliHost | undefined): string {
   return `Usage:\n${lines("molis-work-plugin", false)}\nThese two need the Molis Work app's Host; run them with molis-work, not molis-work-plugin:\n${lines("molis-work plugin", true)}`;
 }
 
-/**
- * `host_required`: `dev` and `install` asked of the standalone `molis-work-plugin`, which has no Host to run them in.
- * `development_failed`: a `dev` run that stopped for a reason with no code of its own (the plugin's code threw, say); never a Manifest verdict.
- */
 /** Author notes never fail a command; the terminal shows where each one points so the author can act on it. */
 const authorNotes = (notes: readonly ManifestAdvisory[]) =>
   notes.length ? { advisories: notes.map(({ code, file, path }) => ({ code, file, path })) } : {};
 
+/**
+ * `host_required`: `dev` and `install` asked of the standalone `molis-work-plugin`, which has no Host to run them in.
+ * `development_failed`: a `dev` run that stopped for a reason with no code of its own (the plugin's code threw, say); never a Manifest verdict.
+ */
 const cliErrors = defineErrorCodes("plugin", {
   host_required: "unavailable",
   development_failed: "internal",
@@ -46,10 +48,51 @@ export interface PluginCliOutput {
 }
 
 export interface PluginCliHost {
-  /** `locale` is the language the run renders in, one of the plugin's `ui.locales.available`; left out, its default. */
-  runDevelopment(input: { directory: string; state_directory: string; grants: string[]; locale?: string }): Promise<PluginDevelopmentResult>;
-  /** Asks the Home's resident Host to preview a package, or with `confirm` to install it; answers what the Host answered. */
-  install(input: { bundle_path: string; project_id: string; confirm: boolean }): Promise<Record<string, unknown>>;
+  /**
+   * `state_directory` left out: a new temporary one. `grants` left out: every permission the Manifest declares (install means grant).
+   * `locale` is the language the run renders in, one of the plugin's `ui.locales.available`; left out, its default.
+   */
+  runDevelopment(input: { directory: string; state_directory?: string; grants?: string[]; locale?: string }): Promise<PluginDevelopmentResult>;
+  /** Asks the Home's resident Host to install a package (it previews and confirms in one call); answers what the Host answered. */
+  install(input: { bundle: PluginPackageBundle; project_id: string }): Promise<Record<string, unknown>>;
+}
+
+/** Positional arguments and `--name value` options; an unknown, repeated or valueless option, or too many positionals, is a usage error. */
+function readArgs(args: readonly string[], positional: { min: number; max: number }, options: readonly string[]): { positional: string[]; options: Map<string, string> } | null {
+  const found: string[] = [], given = new Map<string, string>();
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index]!;
+    if (arg.startsWith("--")) {
+      const name = arg.slice(2), value = args[index + 1];
+      if (!options.includes(name) || given.has(name) || value === undefined || value.startsWith("--")) return null;
+      given.set(name, value);
+      index += 1;
+    } else found.push(arg);
+  }
+  return found.length < positional.min || found.length > positional.max ? null : { positional: found, options: given };
+}
+
+const isDirectory = async (path: string) => (await lstat(path).catch(() => null))?.isDirectory() === true;
+
+/** A source directory as a package: a plugin with `manifest.json`, or a Skill pack with `pack-content.json` and `skills/`. */
+async function bundleDirectory(directory: string, report: (notes: readonly ManifestAdvisory[]) => void): Promise<PluginPackageBundle> {
+  if (await lstat(join(directory, PLUGIN_PACKAGE_FILES.manifest)).catch(() => null)) return bundlePluginProject(directory, report);
+  if (await lstat(join(directory, BUNDLED_PACK_OPTIONS_FILE)).catch(() => null)) return bundleContentProject(directory);
+  throw cliErrors.command_failed(`目录里没有 ${PLUGIN_PACKAGE_FILES.manifest}（插件），也没有 ${BUNDLED_PACK_OPTIONS_FILE}（技能包）：${directory}`);
+}
+
+const failure = (error: unknown, fallback: { code: string; message: string }) => {
+  const code = error && typeof error === "object" && "code" in error && typeof error.code === "string" ? error.code : fallback.code;
+  const message = error instanceof Error ? error.message : fallback.message;
+  const raw = error && typeof error === "object" && "details" in error ? error.details : undefined;
+  const details = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : undefined;
+  return { code, message, ...(details ? { details } : {}) };
+};
+
+function say(output: PluginCliOutput, stream: "stdout" | "stderr", value: Record<string, unknown>): void {
+  let serialized: string;
+  try { serialized = JSON.stringify(value); } catch { serialized = JSON.stringify({ ...value, details: undefined }); }
+  output[stream](`${serialized}\n`);
 }
 
 export async function runPluginCli(args: readonly string[], output: PluginCliOutput, host?: PluginCliHost): Promise<number> {
@@ -57,131 +100,67 @@ export async function runPluginCli(args: readonly string[], output: PluginCliOut
     output.stdout(usage(host));
     return 0;
   }
-  const arities: Record<string, number> = { validate: 2, create: 4, pack: 3 };
-  arities.dev = 4;
-  if (args[0] === "install") return runInstall(args.slice(1), output, host);
-  if (args[0] === "pack-content") {
-    try {
-      if (!args[1] || !args[2]) throw new Error('pack-content 需要技能目录与输出文件');
-      const bundle = await packContentProject(args[1], args[2], contentPackOptions(args.slice(3)));
-      output.stdout(`${JSON.stringify({ packed: true, plugin_id: bundle.payload.manifest.plugin_uuid, skills: bundle.payload.manifest.methods?.length ?? 0, output: args[2] })}\n`);
-      return 0;
-    } catch (error) {
-      const problems = error && typeof error === "object" && "details" in error ? (error.details as { problems?: unknown } | undefined)?.problems : undefined;
-      output.stderr(`${JSON.stringify({ packed: false, code: error && typeof error === "object" && "code" in error ? error.code : "plugin.package_invalid",
-        message: error instanceof Error ? error.message : String(error), ...(problems ? { problems } : {}) })}\n`);
-      return 1;
-    }
-  }
-  if (args[0] === "pack-bundled") {
-    try {
-      if (args.length !== 3 || !args[1] || !args[2]) throw new Error("pack-bundled 需要包目录和输出目录");
-      const { bundle, file } = await packBundledContent(args[1], args[2]);
-      output.stdout(`${JSON.stringify({ packed: true, plugin_id: bundle.payload.manifest.plugin_uuid, output: file })}\n`);
-      return 0;
-    } catch (error) {
-      output.stderr(`${JSON.stringify({ packed: false, code: error && typeof error === "object" && "code" in error ? error.code : "plugin.package_invalid",
-        message: error instanceof Error ? error.message : String(error) })}\n`);
-      return 1;
-    }
-  }
-  // `dev` may end with `--locale <language>`, after the arguments it reads by position.
-  const devLocale = args[0] === "dev" && args.length === 6 && args[4] === "--locale" ? args[5] : undefined;
-  if (arities[args[0]!] !== args.length && devLocale === undefined) {
+  const [command, ...rest] = args;
+  const read = command === "create" ? readArgs(rest, { min: 1, max: 1 }, ["name"])
+    : command === "pack" ? readArgs(rest, { min: 1, max: 2 }, [])
+      : command === "dev" ? readArgs(rest, { min: 1, max: 1 }, ["state", "locale"])
+        : command === "install" ? readArgs(rest, { min: 1, max: 2 }, [])
+          : null;
+  if (!read) {
     output.stderr(usage(host));
     return 2;
   }
-  try {
-    if (args[0] === "dev") {
-      if (!host) throw cliErrors.host_required("dev 要在 Molis Work 本体的命令里跑：molis-work plugin dev …（仓库里是 node dist/cli/main.js plugin dev …）；molis-work-plugin 是不带 Host 的独立工具，不另建一套数据库");
-      const result = await host.runDevelopment({ directory: args[1]!, state_directory: args[2]!,
-        grants: args[3]!.split(",").map(value => value.trim()).filter(Boolean), ...(devLocale === undefined ? {} : { locale: devLocale }) });
-      output.stdout(`${JSON.stringify(result)}\n`);
-      return result.health.ok && result.poll.ok ? 0 : 1;
+  const [first, second] = read.positional as [string, string | undefined];
+  if (command === "create") {
+    try {
+      const name = read.options.get("name");
+      const result = await createPluginProject({ directory: first, ...(name === undefined ? {} : { name }) });
+      say(output, "stdout", { created: true, ...result });
+      return 0;
+    } catch (error) {
+      say(output, "stderr", { created: false, ...failure(error, { code: cliErrors.command_failed("").code, message: "Plugin create failed" }) });
+      return 1;
     }
-    if (args[0] === "pack") {
+  }
+  if (command === "pack") {
+    try {
       const advisories: ManifestAdvisory[] = [];
-      const bundle = await packPluginProject(args[1]!, args[2]!, notes => advisories.push(...notes));
-      output.stdout(`${JSON.stringify({ packed: true, plugin_id: bundle.payload.manifest.plugin_uuid, output: args[2], ...authorNotes(advisories) })}\n`);
+      const bundle = await bundleDirectory(first, notes => advisories.push(...notes));
+      const manifest = bundle.payload.manifest, out = resolve(second ?? `${basename(resolve(first))}.json`);
+      await writePluginPackageFile(out, bundle);
+      // The websites it says it uses in the side panel browser, for the author to check what people will read; a language short of a word
+      // does not stop anything, and shows the default's word until someone adds it.
+      const sites = browserSiteDeclarations(manifest);
+      const localeNotes = manifest.kind === "content" ? [] : await validatePluginLocaleFiles(join(first, PLUGIN_PACKAGE_FILES.manifest), manifest);
+      say(output, "stdout", { packed: true, plugin_id: manifest.plugin_uuid, output: out, ...(manifest.methods?.length ? { skills: manifest.methods.length } : {}),
+        ...(manifest.state_machines?.length ? { state_machines: manifest.state_machines } : {}),
+        ...(sites.length ? { browser_sites: sites } : {}), ...(localeNotes.length ? { locale_notes: localeNotes } : {}), ...authorNotes(advisories) });
       return 0;
+    } catch (error) {
+      say(output, "stderr", { packed: false, ...failure(error, { code: "plugin.package_invalid", message: "Plugin pack failed" }) });
+      return 1;
     }
-    if (args[0] === "create") {
-      const result = await createPluginProject({ directory: args[1]!, plugin_id: args[2]!,
-        publisher_id: args[3]! });
-      output.stdout(`${JSON.stringify({ created: true, ...result })}\n`);
-      return 0;
-    }
-    const advisories: ManifestAdvisory[] = [];
-    const manifest = await validatePluginManifestFile(args[1]!, notes => advisories.push(...notes));
-    // The websites it says it uses in the side panel browser, for the author to check what people will read.
-    const sites = browserSiteDeclarations(manifest);
-    // A language short of a word does not stop anything, and shows the default's word until someone adds it.
-    const localeNotes = await validatePluginLocaleFiles(args[1]!, manifest);
-    output.stdout(`${JSON.stringify({ valid: true, plugin_id: manifest.plugin_uuid, ...(sites.length ? { browser_sites: sites } : {}), ...(localeNotes.length ? { locale_notes: localeNotes } : {}), ...authorNotes(advisories),
-      ...(manifest.state_machines?.length ? { state_machines: manifest.state_machines }
-        : { state_machine_notes: ['此 Manifest 未声明状态机；有状态的插件可填写 state_machines。'] }) })}\n`);
-    return 0;
-  } catch (error) {
-    // Only `validate` reads a Manifest and nothing else, so only its uncoded failures are a Manifest verdict.
-    const command = args[0];
-    const dev = command === "dev";
-    const validate = command === "validate";
-    const fallbackMessage = dev
-      ? "Plugin development run failed"
-      : validate
-        ? "Plugin Manifest validation failed"
-        : "Plugin CLI command failed";
-    const message = error instanceof Error ? error.message : fallbackMessage;
-    const code = error && typeof error === "object" && "code" in error && typeof error.code === "string"
-      ? error.code
-      : dev
-        ? cliErrors.development_failed(message).code
-        : validate
-          ? "plugin.manifest_invalid"
-          : cliErrors.command_failed(message).code;
-    const rawDetails = error && typeof error === "object" && "details" in error ? error.details : undefined;
-    const details = rawDetails && typeof rawDetails === "object" && !Array.isArray(rawDetails) ? rawDetails : undefined;
-    const status = dev ? { developed: false } : validate ? { valid: false } : { ok: false };
-    let serialized: string;
+  }
+  if (command === "dev") {
     try {
-      serialized = JSON.stringify({ ...status, code, message, ...(details ? { details } : {}) });
-    } catch {
-      serialized = JSON.stringify({ ...status, code, message });
-    }
-    output.stderr(`${serialized}\n`);
-    return 1;
-  }
-}
-
-/** `install <bundle.json> <project-id> [--confirm]`: without `--confirm` only shows what installing would mean. */
-async function runInstall(rest: readonly string[], output: PluginCliOutput, host?: PluginCliHost): Promise<number> {
-  const [bundle, project, ...flags] = rest;
-  if (!bundle || !project || bundle.startsWith("-") || project.startsWith("-")) {
-    output.stderr(usage(host));
-    return 2;
-  }
-  let confirm = false;
-  for (let index = 0; index < flags.length; index += 1) {
-    const flag = flags[index]!;
-    if (flag === "--confirm") {
-      if (confirm) {
-        output.stderr(usage(host));
-        return 2;
-      }
-      confirm = true;
-    } else {
-      output.stderr(usage(host));
-      return 2;
+      if (!host) throw cliErrors.host_required("dev 要在 Molis Work 本体的命令里跑：molis-work plugin dev …（仓库里是 node dist/cli/main.js plugin dev …）；molis-work-plugin 是不带 Host 的独立工具，不另建一套数据库");
+      const state = read.options.get("state"), locale = read.options.get("locale");
+      const result = await host.runDevelopment({ directory: first, ...(state === undefined ? {} : { state_directory: state }), ...(locale === undefined ? {} : { locale }) });
+      say(output, "stdout", result as unknown as Record<string, unknown>);
+      return result.health.ok && result.poll.ok ? 0 : 1;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Plugin development run failed";
+      say(output, "stderr", { developed: false, ...failure(error, { code: cliErrors.development_failed(message).code, message }) });
+      return 1;
     }
   }
   try {
     if (!host) throw cliErrors.host_required("install 要在 Molis Work 本体的命令里跑：molis-work plugin install …；molis-work-plugin 是不带 Host 的独立工具，不另建一套安装");
-    const result = await host.install({ bundle_path: bundle, project_id: project, confirm });
-    output.stdout(`${JSON.stringify(confirm || result.installed ? result : { ...result, installed: false, next: "核对插件内容和权限后，加 --confirm 安装到此项目" })}\n`);
+    const bundle = await isDirectory(first) ? await bundleDirectory(first, () => {}) : await readPluginPackageFile(first);
+    say(output, "stdout", await host.install({ bundle, project_id: second ?? PERSONAL_SPACE_PROJECT_ID }));
     return 0;
   } catch (error) {
-    output.stderr(`${JSON.stringify({ installed: false, code: error && typeof error === "object" && "code" in error ? error.code : "plugin.install_failed",
-      message: error instanceof Error ? error.message : "Plugin install failed" })}\n`);
+    say(output, "stderr", { installed: false, ...failure(error, { code: "plugin.install_failed", message: "Plugin install failed" }) });
     return 1;
   }
 }

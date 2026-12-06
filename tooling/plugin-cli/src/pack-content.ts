@@ -1,22 +1,21 @@
 import { constants } from 'node:fs';
 import { lstat, open, readdir, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
-import { pluginErrors, type PluginPackageBundle, type PluginPackagePayload, type PluginManifest, type PluginLocalesDeclaration } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { pluginErrors, type PluginPackagePayload, type PluginManifest, type PluginLocalesDeclaration } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { ContentPackageDraft } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { SKILL_LIMITS } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
 import { completeContentPackagePayload, contentPackageDraft, parsePluginManifest, skillFromFolder } from '@molis-ai/molis-work-plugin-sdk';
-import { parsePluginPackage } from '@molis-ai/molis-work-plugin-runtime';
-import { packDeclaredLocales, packageFileReader, writePluginPackageFile } from './package-files.js';
+import { packDeclaredLocales, packageFileReader } from './package-files.js';
 
-// `pack-content`: a folder of Skill folders (each `<skill_id>/SKILL.md` with its `references/`, `scripts/`, `assets/`) packed into the
-// unsigned content package of a plugin with only declarations (specs/skill-packs/contract-design.md §3, §4.1). The same packer as the
-// Host's Skills import (`skillFromFolder`, `contentPackagePayload`); sign it with `sign`, as any package.
+// A folder of Skill folders (each `<skill_id>/SKILL.md` with its `references/`, `scripts/`, `assets/`) packed into the content package
+// of a plugin with only declarations (specs/skill-packs/contract-design.md §3, §4.1): what `pack` makes of a directory with
+// `pack-content.json` and `skills/`. The same packer as the Host's Skills import (`skillFromFolder`, `contentPackagePayload`).
 
 export interface PackContentOptions {
   pluginId: string;
   name: string;
   publisherId: string;
-  /** `home`: the person's own Skill pack, a member of every partition (user decision 2026-11-28). Only `pack-content` takes it. */
+  /** `home`: the person's own Skill pack, a member of every partition (user decision 2026-11-28). Only a content pack takes it. */
   scope?: 'project' | 'home';
   nameText?: PluginManifest['name_text'];
   summary?: string;
@@ -48,12 +47,6 @@ async function folderFiles(root: string, budget: { files: number; bytes: number 
   return files;
 }
 
-/** Packs each Skill folder under `directory`; one that is not a Skill (no SKILL.md, a file out of place, a frontmatter the reading refuses) refuses the package. */
-export async function packContentProject(directory: string, output: string, options: PackContentOptions): Promise<PluginPackageBundle> {
-  const bundle = parsePluginPackage({ payload: await contentPayloadFromFolder(directory, options) });
-  await writePluginPackageFile(output, bundle);
-  return bundle;
-}
 
 /** The unsigned payload of the content package the Skill folders under `directory` make, written by nothing yet. */
 export async function contentPayloadFromFolder(directory: string, options: PackContentOptions): Promise<PluginPackagePayload> {
@@ -88,21 +81,3 @@ export async function contentDraftFromFolder(directory: string, options: PackCon
   return { ...draft, files };
 }
 
-/**
- * The publishing choices `pack-content` takes; the Manifest is written from them and from the Skills, never taken from the author.
- * `--scope home` packs the person's own Skill pack, installed once and a member of every partition (user decision 2026-11-28); a Skill-only
- * content package is the only kind that may ask for it.
- */
-export function contentPackOptions(args: readonly string[]): PackContentOptions {
-  const allowed = new Set(['plugin-id', 'name', 'publisher-id', 'scope']);
-  const fields = new Map<string, string>();
-  for (let i = 0; i < args.length; i += 2) {
-    const key = args[i]?.slice(2), value = args[i + 1];
-    if (!args[i]?.startsWith('--') || !key || !allowed.has(key) || fields.has(key) || value === undefined) invalid('pack-content 参数未知、重复或缺少值');
-    fields.set(key, value!);
-  }
-  const need = (key: string) => fields.get(key)?.trim() || invalid('pack-content 缺少 --' + key);
-  const scope = fields.get('scope') ?? 'project';
-  if (scope !== 'project' && scope !== 'home') return invalid('scope 只能是 project 或 home');
-  return { pluginId: need('plugin-id'), name: need('name'), publisherId: need('publisher-id'), scope };
-}

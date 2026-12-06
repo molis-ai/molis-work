@@ -86,6 +86,13 @@ export async function packDeclaredLocales(manifest: PluginPackageBundle["payload
  * no glob, no lifecycle script, and a link or anything that is not a plain file below the project is refused.
  */
 export async function packPluginProject(directory: string, output: string, report?: (notes: readonly ManifestAdvisory[]) => void): Promise<PluginPackageBundle> {
+  const bundle = await bundlePluginProject(directory, report);
+  await writePluginPackageFile(output, bundle);
+  return bundle;
+}
+
+/** The package `packPluginProject` writes, made in memory: what `install` hands the Host for a source directory. */
+export async function bundlePluginProject(directory: string, report?: (notes: readonly ManifestAdvisory[]) => void): Promise<PluginPackageBundle> {
   const read = await packageFileReader(directory);
   const file = async (path: string) => ({ path, content_base64: (await read(path)).toString("base64") });
   const files = [await file(PLUGIN_PACKAGE_FILES.manifest), await file(PLUGIN_PACKAGE_FILES.entry)];
@@ -99,7 +106,6 @@ export async function packPluginProject(directory: string, output: string, repor
   // The Manifest already says which language files ship; nothing has to repeat them.
   await packDeclaredLocales(manifest, files, read);
   const bundle = parsePluginPackage({ payload: { manifest, files } });
-  await writePluginPackageFile(output, bundle);
   if (report) {
     const sources = new Map<string, string>();
     for (const { path, content_base64 } of files) {

@@ -22,7 +22,7 @@ When an object has durable state, confirm capabilities and ownership first, then
 | 1–3 | The author writes `specs/{slug}/spec.md`. | Lead design proposes alternatives and writes the specification (see [generated design](generated-design.md)); the Host checks coherence and reports any automatic normalization. |
 | 4 | Choose using [UI](ui.md) and [capabilities](capabilities.md). | Select capabilities before the specification: for each proposed capability the system finds candidates from the same provider with the same read/write class and similar relevance. Jev chooses; if unavailable, retain lead design's choice. Select components afterwards. Jev chooses among legal components, applies the rule for a sole option, and asks when uncertain. |
 | 5 | Implement Manifest, UI, client and Host wiring. | The UI Agent arranges components; the code Agent implements and tests each operation using [generated code](generated-code.md). |
-| 6 | Run T0/T1 isolated tests, type checks and `molis-work plugin validate` (no routine `full-suite`). | Host gates G1–G6 check contract freeze, types, package, permissions, examples/tests and sandbox execution. |
+| 6 | Run T0/T1 isolated tests, type checks and `molis-work plugin pack` (no routine `full-suite`). | Host gates G1–G6 check contract freeze, types, package, permissions, examples/tests and sandbox execution. |
 | 7 | Click through the main path in a browser. | Host uses a headless browser to exercise the acceptance steps (G7). |
 | 8 | Unique UUID publish (no plugin version; taking over an old UUID's data comes later). | From Batch `113-5`, Studio becomes a specialized Coding Agent + Advanced Settings + Isolated Test Sandbox with one-click install (no version/signing upgrade ceremony). |
 

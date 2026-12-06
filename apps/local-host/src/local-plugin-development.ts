@@ -1,4 +1,5 @@
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createMolisWorkLocalHost, molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -41,11 +42,15 @@ const developmentErrors = defineErrorCodes("host", {
  * nothing in it was ever switched off: its Host counts every shipped plugin as a member, for the plugin under development to call.
  */
 export async function runLocalPluginDevelopment(input: {
-  directory: string; state_directory: string; grants: string[];
+  directory: string;
+  /** Where the run keeps its Home and library between runs; left out, a new temporary directory. */
+  state_directory?: string;
+  /** Left out, every permission the Manifest declares. */
+  grants?: string[];
   /** The language the run renders in (`--locale`); left out, the plugin's default. */
   locale?: string;
 }): Promise<PluginDevelopmentResult> {
-  const directory = resolve(input.state_directory);
+  const directory = resolve(input.state_directory ?? await mkdtemp(join(tmpdir(), "molis-plugin-dev-")));
   const markerName = ".molis-work-plugin-development.json";
   const marker = { kind: "molis-work-plugin-development", schema_version: 1 };
   // A state directory that is already there is judged before the plugin directory is read: a nonempty ordinary directory or an unsupported
@@ -92,7 +97,7 @@ export async function runLocalPluginDevelopment(input: {
   try {
     const reference = molisWorkHostProjectReference({ databasePath: join(directory, "development.db"), projectId });
     return await developInPrivateHost(host, reference, { directory: input.directory, project_id: projectId,
-      grants: input.grants, ...(input.locale === undefined ? {} : { locale: input.locale }) });
+      ...(input.grants === undefined ? {} : { grants: input.grants }), ...(input.locale === undefined ? {} : { locale: input.locale }) });
   } finally { await host.close(); }
 }
 

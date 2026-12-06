@@ -170,7 +170,7 @@ In the Studio, the builder works in the draft's own folder with the same file to
 
 - `ui.locales`：`{ default, available }` 声明随包提供的语言文件（`locales/<语言>.json`，推荐覆盖 `en`/`zh`/`ja` 并向 N 语种扩展；禁止写二元 `zh`/`en` 逻辑分支），详见 [text-and-appearance.md](text-and-appearance.md)。
 - `ui.contributions`：contribution id 列表。
-- `ui.views`：`view_id`、`slot`、`title`、`contribution_id`、`icon`（优先取平台图标集；未知图标名在 `molis-work plugin validate` 构建期告警，运行期优雅回退为默认 `package` 图标，不拒装整份清单）、`order`。可选 `accepts_objects`：这个插件的标签能按 id 打开一个对象，插件收 `molis-work:select-item`。工作台对象标签名单由宿主从运行中各插件 Manifest 写入页面的 `plugin_directory` 动态派生（BL-388 已落地），内置与运行时安装的插件声明后均可按对象开标签；不声明的，命中打开插件页。要在自己页面里就地打开某种记录，在视图上写 `record_kinds` 并用 `host.onOpenRecord` 接（见上文「外壳与你的页面」）；`searchRow` 是自带插件的旧登记，各插件改完后删。
+- `ui.views`：`view_id`、`slot`、`title`、`contribution_id`、`icon`（优先取平台图标集；未知图标名在 `molis-work plugin pack` 构建期告警，运行期优雅回退为默认 `package` 图标，不拒装整份清单）、`order`。可选 `accepts_objects`：这个插件的标签能按 id 打开一个对象，插件收 `molis-work:select-item`。工作台对象标签名单由宿主从运行中各插件 Manifest 写入页面的 `plugin_directory` 动态派生（BL-388 已落地），内置与运行时安装的插件声明后均可按对象开标签；不声明的，命中打开插件页。要在自己页面里就地打开某种记录，在视图上写 `record_kinds` 并用 `host.onOpenRecord` 接（见上文「外壳与你的页面」）；`searchRow` 是自带插件的旧登记，各插件改完后删。
 - **槽（合同五选一）**：`navigator` 一级入口（底栏插件切换与 Dock）、`stage` 工作区工具面、`settings` 全局设置目录、`island` 底栏右侧的个人常驻入口（项目圆钮旁）、`side` 侧栏里的一个标签（见 [ui.md](ui.md#侧栏标签side)）。不要发明第六个。
 - 没有 `ui.commands`：界面命令没有一处调用，已取消（BL-363），Manifest 写了会被拒。
 - 贡献 descriptor 的 HTML Slot：`workbench.directory` / `workbench.main` / `workbench.overlay` / `workbench.settings` / `workbench.side`。`settings-page` 只能挂 settings。

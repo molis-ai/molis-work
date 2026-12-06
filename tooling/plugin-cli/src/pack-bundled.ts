@@ -3,12 +3,13 @@ import { join } from 'node:path';
 import { pluginErrors, type PluginLocalesDeclaration, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { ContentPackageDraft } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { completeContentPackagePayload } from '@molis-ai/molis-work-plugin-sdk';
+import { parsePluginPackage } from '@molis-ai/molis-work-plugin-runtime';
 import { contentDraftFromFolder, contentPayloadFromFolder, type PackContentOptions } from './pack-content.js';
 
-/** The file beside `skills/` that writes the publishing choices `pack-content` takes as options. */
+/** The file beside `skills/` that writes a content pack's publishing choices. */
 export const BUNDLED_PACK_OPTIONS_FILE = 'pack-content.json';
-// No `scope`: a signed package is installed into a project's partition and nowhere else (batch 109-3), so the key is refused as any unknown one.
-const OPTION_KEYS = new Set(['plugin_uuid', 'name', 'name_text', 'summary', 'summary_text', 'publisher_id', 'locales', 'system']);
+// `scope: "home"` makes the person's own Skill pack, a member of every partition (user decision 2026-11-28); left out, `project`.
+const OPTION_KEYS = new Set(['plugin_uuid', 'name', 'name_text', 'summary', 'summary_text', 'publisher_id', 'locales', 'scope', 'system']);
 
 const invalid = (message: string): never => { throw pluginErrors.package_invalid(`${BUNDLED_PACK_OPTIONS_FILE}：${message}`); };
 const text = (value: unknown, key: string, required: boolean): string | undefined => {
@@ -24,11 +25,12 @@ export async function readBundledPackOptions(directory: string): Promise<PackCon
   const fields = raw as Record<string, unknown>;
   for (const key of Object.keys(fields)) if (!OPTION_KEYS.has(key)) invalid(`不认识的键 ${key}`);
   const summary = text(fields.summary, 'summary', false);
+  if (fields.scope !== undefined && fields.scope !== 'project' && fields.scope !== 'home') invalid('scope 只能是 "project" 或 "home"');
   return { pluginId: text(fields.plugin_uuid, 'plugin_uuid', true)!, name: text(fields.name, 'name', true)!,
     publisherId: text(fields.publisher_id, 'publisher_id', true)!,
     ...(fields.name_text !== undefined ? { nameText: fields.name_text as PackContentOptions['nameText'] } : {}),
     ...(fields.summary_text !== undefined ? { summaryText: fields.summary_text as PackContentOptions['summaryText'] } : {}),
-    ...(summary ? { summary } : {}),
+    ...(summary ? { summary } : {}), ...(fields.scope !== undefined ? { scope: fields.scope as 'project' | 'home' } : {}),
     ...(fields.locales !== undefined ? { localeSource: { directory, declaration: fields.locales as PluginLocalesDeclaration } } : {}) };
 }
 
@@ -64,11 +66,14 @@ export async function packSystemPack(directory: string, outputDirectory: string)
   return { draft, file };
 }
 
+/** The content package a directory with `pack-content.json` and `skills/` makes, in memory: what `pack` and `install` make of it. */
+export async function bundleContentProject(directory: string): Promise<PluginPackageBundle> {
+  return parsePluginPackage({ payload: await contentPayloadFromFolder(join(directory, 'skills'), await readBundledPackOptions(directory)) });
+}
+
 /** Builds the release's ordinary installable content package. */
 export async function packBundledContent(directory: string, outputDirectory: string): Promise<{ bundle: PluginPackageBundle; file: string }> {
-  const options = await readBundledPackOptions(directory);
-  const payload = await contentPayloadFromFolder(join(directory, 'skills'), options);
-  const bundle = { payload };
+  const bundle = await bundleContentProject(directory), payload = bundle.payload;
   const file = join(outputDirectory, `${payload.manifest.plugin_uuid}.json`);
   await mkdir(outputDirectory, { recursive: true });
   await rm(file, { force: true });

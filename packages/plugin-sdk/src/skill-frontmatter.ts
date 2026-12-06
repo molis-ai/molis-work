@@ -3,7 +3,7 @@ import { refuseDeclarations } from "./declaration-problems.js";
 import { inspectSkillDeclarations, skillBodyPath } from "./skill-declarations.js";
 import { cutHead } from "./whole-units.js";
 
-// A SKILL.md's frontmatter turned into its Skill declaration, for author tools (CLI `pack-content`) and Skills import
+// A SKILL.md's frontmatter turned into its Skill declaration, for author tools (CLI `pack` of a Skill pack) and Skills import
 // (specs/skill-packs/contract-design.md §4.1). The Host reads only the Manifest, never frontmatter.
 
 const FRONTMATTER = /^﻿?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u;

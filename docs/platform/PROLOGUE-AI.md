@@ -704,7 +704,7 @@ Evaluation is a method, not an approval: its conclusion never changes what is in
 
 | Check | Where | Result |
 | --- | --- | --- |
-| Manifest required fields, identity, permissions, and the agent, method, view and route blocks | `parsePluginManifest` in `packages/plugin-sdk`; author command `molis-work-plugin validate <manifest.json>` (`tooling/plugin-cli`, read-only) | Refuses |
+| Manifest required fields, identity, permissions, and the agent, method, view and route blocks | `parsePluginManifest` in `packages/plugin-sdk`; author command `molis-work-plugin pack <directory>` (`tooling/plugin-cli`, checks as it packs) | Refuses |
 | Role and method declarations: ids, name and summary length, method `tools` within `SKILL_TOOLS` | Manifest parsing (`packages/plugin-sdk/src/agent-declarations.ts`) | Refuses |
 | Method body: non-empty, within `MAX_SKILL_BODY_CHARS`, not registered twice in one plugin | Host registration (`apps/local-host/src/agent-definitions/agent-definitions.ts`) and again when a round reads it (`readSkill` in `horizontal/agent-host/src/index.ts`) | Refuses |
 | A Skill's tools beyond the role | Registration takes only the intersection (`inlineMethods`); the SDK's `prepareSkillIntent` bounds by the parent role | Narrowed, never widened |

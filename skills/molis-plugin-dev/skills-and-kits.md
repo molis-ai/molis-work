@@ -43,17 +43,18 @@ Distribute a Skill-only pack as a content plugin (`kind: "content"`). The packer
    - 正文：严格 UTF-8、非空白，至多 500 行、20,000 个 UTF-16 单元。正文写步骤和边界，不写死对象标识；要改数据的步骤照常经 `change-capability`，由本人确认。
    - The current compiler defaults the Skill declaration version to 1. A round uses the installed Skill reference when it reads the body. Decision 70 calls for the latest saved Skill to be the only version.
 
-3. **Package the folder.** The CLI takes the plugin UUID and an author label; a pack has no version (a content package refuses `version` and `upgrade_compatibility` keys), and a changed pack under the same UUID is a replacement the person confirms. Choose `home` for a personal Skill pack or `project` for a project pack.
+3. **Package the folder.** Put the Skill folders under `skills/` and write a `pack-content.json` beside it with the plugin UUID, a name and an author label; `"scope": "home"` makes a personal Skill pack, `"project"` (the default) a project pack. A pack has no version (a content package refuses `version` and `upgrade_compatibility` keys), and a changed pack under the same UUID is a replacement the person confirms.
 
    ```bash
-   molis-work plugin pack-content my-skills weekly.bundle.json \
-     --plugin-id "$PLUGIN_UUID" --name "Weekly review" \
-     --publisher-id "$PUBLISHER_ID" --scope home
+   cat > my-pack/pack-content.json <<JSON
+   { "plugin_uuid": "$PLUGIN_UUID", "name": "Weekly review", "publisher_id": "$PUBLISHER_ID", "scope": "home" }
+   JSON
+   molis-work plugin pack my-pack weekly.bundle.json
    ```
 
    The packer records the size and SHA-256 of each declared resource. The installer checks those resources before writing the package. See the [Skill pack spec](../../specs/skill-packs/spec.md).
 
-4. **Install the pack.** Select the file in Settings › Plugins or run `molis-work plugin install weekly.bundle.json <project-id>` to preview the pack, then add `--confirm` to install it. The preview lists the requested permissions. A local folder import uses the same installation service.
+4. **Install the pack.** Select the file in Settings › Plugins or run `molis-work plugin install weekly.bundle.json [<project-id>]` to install it in one step (`install my-pack` packs the folder in memory first). Settings shows the preview with the requested permissions before you confirm. A local folder import uses the same installation service.
 
 **`scripts/` 里的脚本今天不会执行**：宿主只把它们标成「会运行」，不跑（等操作系统沙盒，见 `specs/backlog/BL-skill-scripts-sandbox.md`）。正文不要写成「先跑某个脚本才能继续」。
 

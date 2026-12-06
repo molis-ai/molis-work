@@ -39,7 +39,7 @@
 
 ## 3. 安装命令与流程
 
-运行 `molis-work plugin install <bundle.json> <project-id>` 查看预览。加上 `--confirm` 后，常驻 Host 通过同一安装服务消费本人的预览并激活插件。界面从设置或原处安装单执行同样的操作。
+运行 `molis-work plugin install <源码目录或 bundle.json> [<project-id>]`，常驻 Host 通过同一安装服务一步完成预览与确认并激活插件（命令就是本人的意图）。界面从设置或原处安装单执行同样的操作。
 
 ## 4. 包内容与替换
 

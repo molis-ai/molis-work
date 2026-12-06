@@ -1,7 +1,7 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync, symlinkSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync, symlinkSync, rmSync, existsSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,7 +25,11 @@ test("UUID-01 the CLI packs a plugin and refuses inconsistent manifests, travers
     const cli = fileURLToPath(new URL("../tooling/plugin-cli/dist/main.js", import.meta.url));
     const invoke = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], { cwd: directory, encoding: "utf8" });
     const project = join(directory, "plugin");
-    assert.equal(invoke("create", project, "6f18896b-e522-4a26-83b0-a541151a55dc", "developer").status, 0);
+    assert.equal(invoke("create", project).status, 0);
+    // BLIND-13: with no output named, `pack` writes `<directory-name>.json` in the current directory.
+    const byDefault = invoke("pack", project);
+    assert.equal(byDefault.status, 0, byDefault.stderr);
+    assert.equal(JSON.parse(byDefault.stdout).output, join(realpathSync(directory), "plugin.json"));
     const output = join(directory, "package.json");
     const code = readFileSync(join(project, "index.mjs"), "utf8");
     const packed = invoke("pack", project, output);

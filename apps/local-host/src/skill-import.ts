@@ -1,9 +1,9 @@
 /**
  * Importing Skills from this machine (specs/skill-packs/contract-design.md §6, batch 08, 08-8): a local Agent's Skills folder, read by
  * Character import's scan (its roots, its link and size limits), made into one content package with the same packer as CLI
- * `pack-content`, and installed by confirming its ordinary preview. The package is the copy made at
- * the preview; the folder changing afterwards changes nothing installed. Importing the same source again makes the next version of the
- * same plugin, each Skill's version counted up where its body, resources or 「给谁用」 changed (§4.3).
+ * `pack` uses for a Skill pack, and installed by confirming its ordinary preview. The package is the copy made at
+ * the preview; the folder changing afterwards changes nothing installed. Importing the same source again replaces the same plugin's
+ * content under the same UUID, each Skill's version counted up where its body, resources or 「给谁用」 changed (§4.3).
  *
  * Who a Skill is for (`applies_to`) is its SKILL.md's when it writes one, kept and never overridden; otherwise the person's, chosen at
  * the confirmation, the preview only pre-selecting it from the source (spec §9, 2026-11-08 用户定). The Host never fills it in itself.

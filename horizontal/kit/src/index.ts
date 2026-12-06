@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { ActionError, type ActionCallContext, type ActionClient, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CHARACTER_PLUGIN_ID } from "@molis-ai/molis-work-contracts/modules/characters";
 import {
   KIT_REPORT_INPUT_TYPE, KIT_REPORT_OUTPUT_TYPE,
@@ -56,14 +56,26 @@ type Issue = KitCatalog["issues"][number];
 interface Reporter { view: ActionView; system?: KitSystemReporter; install?: { id: string; plugin_id: string } }
 interface Answer { reporter: Reporter; report?: KitReport; issue?: number }
 
-/** Gather the kit in the caller's scope through the caller's own client: one discovery, one call per reporter, in parallel. */
-export async function gatherKit(caller: ActionCallContext, client: ActionClient, systemWords: SystemPackWords,
+/**
+ * A client that can list only the rows a selection keeps, each with its availability read now (the Host's own clients can): the kit
+ * then projects its reporters, never the whole directory.
+ */
+export type KitClient = ActionClient & {
+  discoverMatching?(context: ActionCallContext, select: (definition: ActionDefinition) => boolean): readonly ActionView[] | Promise<readonly ActionView[]>;
+};
+
+const reports = (action: Pick<ActionView["action"], "input_type" | "output_type">) => action.input_type === KIT_REPORT_INPUT_TYPE && action.output_type === KIT_REPORT_OUTPUT_TYPE;
+
+/** Gather the kit in the caller's scope through the caller's own client: one lookup of the reporters, one call per reporter, in parallel. */
+export async function gatherKit(caller: ActionCallContext, client: KitClient, systemWords: SystemPackWords,
   providerTitle?: (view: ActionView) => string): Promise<KitCatalog> {
   caller.signal?.throwIfAborted();
   const issues: Issue[] = [];
   const titleOf = (view: ActionView) => providerTitle?.(view) ?? view.provider.title;
   const issue = (view: ActionView, message: string) => issues.push({ provider_id: view.provider.provider_id, title: titleOf(view), message }) - 1;
-  const reporters = (await client.discover(caller)).filter(view => view.action.input_type === KIT_REPORT_INPUT_TYPE && view.action.output_type === KIT_REPORT_OUTPUT_TYPE)
+  // Which reporters there are and whether each may answer is read at every call: a plugin turned off or a grant taken back shows at once.
+  const listed = client.discoverMatching ? await client.discoverMatching(caller, definition => reports(definition.action)) : await client.discover(caller);
+  const reporters = listed.filter(view => reports(view.action))
     .flatMap(view => { const reporter = reporterOf(view); return reporter ? [reporter] : []; });
   caller.signal?.throwIfAborted();
   const answers = await Promise.all(reporters.map(async (reporter): Promise<Answer> => {

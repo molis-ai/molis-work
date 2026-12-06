@@ -46,6 +46,7 @@ import { attachWebAssistant } from "./web-assistant.js";
 import { trackHostListener } from "./host-endpoints.js";
 import { attachMolisWorkBrowserSocket } from "./browser/browser-socket.js";
 import { handleBrowserHttp } from "./browser/browser-http.js";
+import { handlePluginStudioSandboxPreviewHttp } from "./plugin-studio-sandbox-http.js";
 import { createWebStorageResources } from "./web-storage-resources.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import type { createWebCatalogAccess } from "./web-catalog-access.js";
@@ -163,7 +164,8 @@ export function createLocalWebCoreFactory(platform: LocalWebPlatform) {
       serverOptions.installationDiagnostics, createWorkbenchAppearancePorts(appearance));
     const { serveWorkbenchAsset } = composition;
     const controlToken = resolveWebControlToken(serverOptions);
-    const appearanceHttp = createAppearanceHttp(appearance, localHost, controlToken, serverOptions.assertAccountCurrent);
+    const appearanceHttp = createAppearanceHttp(appearance, localHost, controlToken, storageHome, serverOptions.assertAccountCurrent);
+    resources.push(["appearance-changes", () => appearanceHttp.close()]);
     const sessions = serverOptions.webSessions ?? new WebSessions(storageHome);
     const mutationKeys = new Map<string, LocalMutationState>();
     const webViewCache: MolisWorkWebViewCache = new Map();
@@ -223,6 +225,7 @@ export function createLocalWebCoreFactory(platform: LocalWebPlatform) {
             return;
           }
           if (await handleBrowserHttp(request, response, url, { browsers: browserHost, projectExists, sites, decideSite: decision => agents.decideSurfaceSite(decision) })) return;
+          if (await handlePluginStudioSandboxPreviewHttp(request, response, url, storageHome, loopbackWebOrigin(server), webPageToken(request))) return;
           if (await computer.handleHttp(request, response, url)) return;
           if (await im.handle(request, response, url, loopbackWebOrigin(server), () => webRequestAuthenticated(request, controlToken))) return;
           if (await handleActionGatewayHttp(request, response, url, { home: storageHome, host: localHost, withCatalog,
@@ -260,7 +263,7 @@ export function createLocalWebCoreFactory(platform: LocalWebPlatform) {
     })))));
     // SSE is an active HTTP response, so stop its streams before close waits. The side panel's browser is asked to quit
     // at once, not when the last connection ends: a shutdown that is cut short still leaves its sign-ins written.
-    shutdown = awaitWebServerShutdown(server, () => { appearanceHttp.close(); im.stop(); sessions.revokeScope(controlToken); }, cleanup, async () => {
+    shutdown = awaitWebServerShutdown(server, () => { im.stop(); sessions.revokeScope(controlToken); }, cleanup, async () => {
       releaseTransport?.();
       if (ownsLocalHost) await localHost.close();
     });

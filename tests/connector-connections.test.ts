@@ -167,7 +167,7 @@ test("managed Gmail OAuth creates a named connection and refuses reauthorizing i
     const first = await start();
     const callback = await fetch(`${origin}/api/feed/connectors/gmail/oauth/callback?state=${first.state}&code=first`);
     assert.equal(callback.status, 200);
-    assert.ok(callback.url.includes(`connection=${first.connection_id}`));
+    assert.match(await callback.text(), /data-connector-authorization-ended="connected"/u);
     const list = await (await fetch(`${origin}/api/settings/connectors/connections?service_id=gmail`)).json() as {
       connections: Array<{ connection_id: string; display_name: string; account_label: string }>;
     };
@@ -179,9 +179,8 @@ test("managed Gmail OAuth creates a named connection and refuses reauthorizing i
     mailbox = "b@example.com";
     const second = await start(first.connection_id);
     const mismatch = await fetch(`${origin}/api/feed/connectors/gmail/oauth/callback?state=${second.state}&code=second`);
-    assert.equal(mismatch.status, 200);
-    assert.match(mismatch.url, /connector=gmail/);
-    assert.match(mismatch.url, /connection_error=failed/);
+    assert.equal(mismatch.status, 400);
+    assert.match(await mismatch.text(), /data-connector-authorization-ended="failed"/u);
     assert.equal(withConnectorConnections(home, store => store.resolveToken(first.connection_id, "gmail")), "access-token-a");
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));
@@ -255,7 +254,8 @@ for (const service of ["gmail", "notion"] as const) test(`S-37 ASC-19 ASC-35 ${s
   const complete = (attempt: Awaited<ReturnType<typeof start>>) => new Promise<Response>((resolve, reject) => {
     const url = new URL(attempt.callback);
     httpRequest({ host: "127.0.0.1", port: address.port, path: url.pathname + url.search, method: "GET", headers: { host: url.host } }, response => {
-      response.resume(); response.on("end", () => resolve(new Response(null, { status: response.statusCode ?? 0, headers: response.headers.location ? { location: response.headers.location } : {} })));
+      const body: Buffer[] = [];
+      response.on("data", chunk => body.push(chunk)); response.on("end", () => resolve(new Response(Buffer.concat(body), { status: response.statusCode ?? 0 })));
     }).on("error", reject).end();
   });
   const cancel = async (attempt: Awaited<ReturnType<typeof start>>) => {
@@ -264,7 +264,7 @@ for (const service of ["gmail", "notion"] as const) test(`S-37 ASC-19 ASC-35 ${s
   };
   try {
     const first = await start(); const connected = await complete(first);
-    assert.match(connected.headers.get("location") ?? "", new RegExp(`connection=${first.connection_id}`));
+    assert.match(await connected.text(), /data-connector-authorization-ended="connected"/u);
     assert.equal(withConnectorConnections(home, store => store.resolveToken(first.connection_id, service)), "fixture-access-1");
     assert.equal((await cancel(first)).status, "connected", "a committed connection is not reported as rolled back");
     const reauth = await start(first.connection_id); block();
@@ -285,12 +285,12 @@ for (const service of ["gmail", "notion"] as const) test(`S-37 ASC-19 ASC-35 ${s
       hold = false;
       const newer = await start(first.connection_id);
       const accepted = await complete(newer);
-      assert.match(accepted.headers.get("location") ?? "", /connected=/);
+      assert.match(await accepted.text(), /data-connector-authorization-ended="connected"/u);
       const current = withConnectorConnections(home, store => store.require(first.connection_id));
       const credentials = (["access", "refresh"] as const).map(kind => secret(first.connection_id, kind));
       release();
       const rejected = await (staleResponse ?? complete(stale));
-      assert.match(rejected.headers.get("location") ?? "", /connection_error=failed/, `${phase}: stale authorization must be rejected`);
+      assert.match(await rejected.text(), /data-connector-authorization-ended="failed"/u, `${phase}: stale authorization must be rejected`);
       assert.deepEqual(withConnectorConnections(home, store => store.require(first.connection_id)), current);
       assert.deepEqual((["access", "refresh"] as const).map(kind => secret(first.connection_id, kind)), credentials);
     }

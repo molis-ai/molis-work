@@ -12,7 +12,7 @@ export declare const AGENT_RUNTIME_CAPABILITIES: readonly ["session.create", "se
 
 export declare const AGENT_TEXT_MATERIAL_CHARS = 20000;
 
-export declare const AUTHORIZATION_OWNERS: readonly ["work-delegation", "run-app", "session-command", "task-grant", "mcp-client", "assistant-policy"];
+export declare const AUTHORIZATION_OWNERS: readonly ["work-delegation", "run-app", "session-command", "task-grant", "mcp-client", "assistant-policy", "uninstalled-plugin"];
 
 export interface AgentActionClient {
     discover(): Promise<readonly ActionView[]>;
@@ -2549,7 +2549,7 @@ export type AuthorizationChange = AuthorizationKey & {
     readonly kind: "narrow";
     readonly keep: readonly TaskGrantCategoryReference[];
 } | {
-    readonly owner: "run-app" | "session-command" | "mcp-client";
+    readonly owner: "run-app" | "session-command" | "mcp-client" | "uninstalled-plugin";
     readonly kind: "revoke";
 } | {
     readonly owner: "task-grant";

@@ -136,16 +136,17 @@ function watchTaskReports(ports: AssistantHttpPorts, tableOf: (projectId: string
       const reference = openNow(projectId);
       if (!reference) return { tasks: [], issues: [] };
       return host.withProject(reference, runtime => {
-        if (currentProjectPlatform(runtime.store, projectId)) {
-          // Attention also covers ordinary project edits. Only another task provider can have a row to report to the Assistant.
-          const reachable = host.currentProjectPluginReach(projectId);
-          const own = ASSISTANT_LINE_ACTIONS.tasks;
-          const sources = host.inspectActionMetadata(localPersonCaller(reference, []), reference, ({ action, capability_id }, provider) =>
-            action.output_type === BACKGROUND_TASKS_OUTPUT_TYPE && action.scope === "project"
-            && (provider.provider_id !== own.provider_id || capability_id !== own.capability_id)
-            && (!provider.plugin_id || reachable?.(provider.plugin_id) !== false));
-          if (!sources.length) return { tasks: [], issues: [] };
-        }
+        // Reading starts no plugin: a project whose plugins are not running (one only a due reminder woke, S-partition-wake-scope)
+        // has nothing running to report, and is read on the next change once the person has it open.
+        if (!currentProjectPlatform(runtime.store, projectId)) return { tasks: [], issues: [] };
+        // Attention also covers ordinary project edits. Only another task provider can have a row to report to the Assistant.
+        const reachable = host.currentProjectPluginReach(projectId);
+        const own = ASSISTANT_LINE_ACTIONS.tasks;
+        const sources = host.inspectActionMetadata(localPersonCaller(reference, []), reference, ({ action, capability_id }, provider) =>
+          action.output_type === BACKGROUND_TASKS_OUTPUT_TYPE && action.scope === "project"
+          && (provider.provider_id !== own.provider_id || capability_id !== own.capability_id)
+          && (!provider.plugin_id || reachable?.(provider.plugin_id) !== false));
+        if (!sources.length) return { tasks: [], issues: [] };
         return runBackgroundWorkIn(ports.homeDirectory, () => tableOf(projectId));
       });
     } });

@@ -364,7 +364,7 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   const addedKeys = Array.from({ length: 53 }, (_, i) => attention.commands.create({ project_id: project.project_id,
     owner_plugin_uuid: owner, subject_type: "feed_item", subject_id: "page-material-" + i, reason: "manual" }).entry.entry_id);
   const expectedIds = [...internal.items.map(entry => entry.entry_id), ...addedKeys].sort();
-  const first = await inbox.invoke(inboxActions.list, {});
+  const first = await (await webFetch(`${origin}${prefix}/api/plugins/${inboxManifest.plugin_uuid}/entries`)).json() as Page<InboxActionEntry>;
   assert.deepEqual(first.items.map(entry => entry.entry_id), expectedIds.slice(0, 50));
   assert.ok(first.next_cursor);
   const anchor = first.items.at(-1)!;

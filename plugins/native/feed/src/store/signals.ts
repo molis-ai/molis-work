@@ -108,7 +108,7 @@ export class SignalsModule implements SignalsApi {
 
   private submitDraft(draft: SignalDraft): SignalReceipt {
     assertDraft(draft);
-    const normalized = structuredClone(draft);
+    const normalized: SignalDraft = { ...structuredClone(draft), adapter: { plugin_id: draft.adapter.plugin_id } };
     const contentHash = signalContentHash(normalized);
     return this.db.transaction(() => {
       const existingRow = this.db.get(`

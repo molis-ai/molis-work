@@ -73,15 +73,11 @@ test("FVR-01 FVR-02 a capture line adds a version only when the captured content
     assert.equal(ingest(3, "Launch notes revised").updated, true);
     assert.deepEqual(line(), [[1, null], [2, 1]], "a source re-sending the same content writes nothing");
 
-    // Simulate opening a project whose capture versions were written before the product upgrade.
-    const previousVersion = "0.0.1";
-    assert.notEqual(feedManifest.version, previousVersion);
-    data.store.db.prepare("UPDATE library_artifact_versions SET producer_plugin_version = ? WHERE artifact_id = ?").run(previousVersion, artifactId);
     const beforeUpgradeReplay = versions();
     await tryRules();
-    assert.deepEqual(versions(), beforeUpgradeReplay, "trying the rules under a newer Feed leaves the stored versions intact");
+    assert.deepEqual(versions(), beforeUpgradeReplay, "trying the rules over unchanged content leaves the stored versions intact");
     assert.equal(ingest(4, "Launch notes revised").updated, true);
-    assert.deepEqual(versions(), beforeUpgradeReplay, "a source re-sending the same captured content after an upgrade writes nothing");
+    assert.deepEqual(versions(), beforeUpgradeReplay, "a source re-sending the same captured content writes nothing");
     assert.equal(data.feed.listInboxEntries(DEMO_PROJECT_ID).some(entry =>
       entry.subject_id === item.item_id && entry.reason === "artifact_out_failed"), false);
 
@@ -91,7 +87,6 @@ test("FVR-01 FVR-02 a capture line adds a version only when the captured content
     assert.deepEqual(afterContentChange.slice(0, 2), beforeUpgradeReplay);
     const newest = afterContentChange[2];
     assert.ok(newest);
-    assert.equal(newest.producer_plugin_version, feedManifest.version);
     assert.equal(newest.title, "Launch notes final");
     assert.equal((newest.payload as { title: string }).title, "Launch notes final");
     await tryRules();

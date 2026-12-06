@@ -442,23 +442,19 @@ test("source scheduler persists the next run, collapses missed slots, and preven
       const afterFirst = service.feed.sources.get(DEMO_PROJECT_ID, source.source_id);
       assert.equal(afterFirst.schedule.mode === "interval" ? afterFirst.schedule.next_pull_at : null, "2026-08-30T09:30:00.000Z");
 
-      // RES-03: after a sleep the pull is not made on its own (user 2026-11-04, 「不自动补跑」): it is written down once, for the person,
-      // and the next time comes as usual; 「现在做」 makes it the next tick's pull, with its own idempotency identity.
+      // User 12-06 §5.3 ("错过的定时任务不补"): after a sleep, missed slots are skipped without pulling or queueing for catch-up,
+      // and the schedule advances straight to the next future interval.
       now = new Date("2026-08-30T10:20:00.000Z");
       const catchup = await scheduler.tick(now);
       assert.equal(catchup.due, 1);
       assert.equal(catchup.skipped, 1);
       assert.equal(dispatches, 1, "sleep recovery makes no pull of its own, for none of the missed slots");
-      const missed = service.feed.sources.missed.list("1970-01-01T00:00:00.000Z");
-      assert.deepEqual(missed.map(entry => [entry.source_id, entry.due_at, entry.decision]), [[source.source_id, "2026-08-30T09:30:00.000Z", null]]);
+      assert.deepEqual(service.feed.sources.missed.list("1970-01-01T00:00:00.000Z"), []);
       const afterCatchup = service.feed.sources.get(DEMO_PROJECT_ID, source.source_id);
       assert.equal(afterCatchup.schedule.mode === "interval" ? afterCatchup.schedule.next_pull_at : null, "2026-08-30T10:30:00.000Z");
-      assert.deepEqual(decideMissedPull(service.feed, DEMO_PROJECT_ID, { run_id: missed[0]!.run_id, decision: "run_now" }, now), { state: "started" });
-      assert.deepEqual(decideMissedPull(service.feed, DEMO_PROJECT_ID, { run_id: missed[0]!.run_id, decision: "run_now" }, now), { state: "gone" }, "a second click finds it decided");
+      assert.deepEqual(decideMissedPull(service.feed, DEMO_PROJECT_ID, { run_id: `pull:${source.source_id}:2026-08-30T09:30:00.000Z`, decision: "run_now" }, now), { state: "gone" });
       await scheduler.tick(now);
-      assert.equal(dispatches, 2, "现在做 pulls it once, on the usual path");
-      assert.notEqual(keys[0], keys[1], "different planned slots keep different idempotency identities");
-      assert.deepEqual(service.feed.sources.missed.list("1970-01-01T00:00:00.000Z"), []);
+      assert.equal(dispatches, 1, "still no pull before the next scheduled slot");
     } finally {
       store.close();
     }

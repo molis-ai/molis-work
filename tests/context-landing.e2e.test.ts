@@ -37,7 +37,8 @@ test("W3-B1: a passage selected in the right panel is put at the cursor of the P
     const range = document.createRange(); range.setStart(text, 3); range.collapse(true);
     const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range);
   })()`, undefined, "person");
-  await waitFor("window.lastLanding?.position === 'cursor'");
+  // Wait for ProseMirror's domObserver to flush the DOM caret after focusin's initial cursor report at anchor 1.
+  await waitFor("window.lastLanding?.position === 'cursor' && window.lastLanding?.targets?.[0]?.anchor > 1");
   const landing = await evaluate<{ object: { id: string }; version: number; targets: { anchor: number; head: number }[] }>("window.lastLanding");
   assert.equal(landing.object.id, left.id);
   assert.equal(landing.targets[0]!.anchor, 4, "after 「先完成」 in the first paragraph");
@@ -98,7 +99,8 @@ test("RAC-1983: what the landing reports about the cursor and the selection neve
   type Landing = { targets: { text: string; truncated?: boolean }[]; surroundings: { before: string; after: string } };
   // The cursor after 499 units of the first paragraph: the 200 units before it start in the middle of the 150th 🟢, the 200 after it end in the middle of the last one.
   await place(first.length, 499, 499);
-  await waitFor("window.lastLanding?.position === 'cursor'");
+  // Wait for ProseMirror's domObserver to flush the DOM caret after focusin's initial cursor report at anchor 1.
+  await waitFor("window.lastLanding?.position === 'cursor' && window.lastLanding?.targets?.[0]?.anchor > 1");
   const cursor = await evaluate<Landing>("window.lastLanding");
   assert.deepEqual(shape(cursor.surroundings.before, "m".repeat(199)), { units: 199, characters: 199, same: true }, "the text before the cursor starts at the first whole character");
   assert.deepEqual(shape(cursor.surroundings.after, "n".repeat(199)), { units: 199, characters: 199, same: true }, "the text after the cursor ends at the last whole character");
@@ -110,7 +112,8 @@ test("RAC-1983: what the landing reports about the cursor and the selection neve
   assert.equal(selected.targets[0]!.truncated, true);
   // RAC-1984: the cursor after one plain character and 100 🟢: both windows are 100 whole 🟢, and are kept as they are.
   await place(second.length, 201, 201);
-  await waitFor("window.lastLanding?.position === 'cursor'");
+  // Wait for ProseMirror's domObserver to flush the DOM caret after focusin's initial cursor report at anchor 1.
+  await waitFor("window.lastLanding?.position === 'cursor' && window.lastLanding?.targets?.[0]?.anchor > 1");
   const whole = await evaluate<Landing>("window.lastLanding");
   assert.deepEqual(shape(whole.surroundings.before, wide(100)), { units: 200, characters: 100, same: true });
   assert.deepEqual(shape(whole.surroundings.after, wide(100)), { units: 200, characters: 100, same: true });

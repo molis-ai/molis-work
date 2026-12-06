@@ -3,6 +3,7 @@ import test from "node:test";
 import { DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";
+import { insertHistoricalPolicy } from "./historical-sql-fixture.js";
 
 test("event document pointer path covers the requirement review entry, concern body, note, selection and resume", { timeout: 90_000 }, async (t) => {
   const browser = await openGoalBrowser(t, true);
@@ -17,6 +18,8 @@ test("event document pointer path covers the requirement review entry, concern b
     outcome: "用户能创建项目、保存工作，并在重新打开后继续", idempotency_key: "review-ui-create",
   });
   const goalId = created.goal.goal_id;
+  // BP goals manual completion: require separate human approval so the person's closure submit exercises the blocked-closure assertion below.
+  insertHistoricalPolicy(store.db, { policy_binding_id: "review-ui-approval-policy", project_id: DEMO_PROJECT_ID, goal_id: goalId, policy: { human_approval: true }, created_by: "web-user", reason: "Review refused closure gate" });
   const base = { ...actor, goal_id: goalId };
   app.goalEvents.configure({
     ...base, idempotency_key: "review-ui-config",

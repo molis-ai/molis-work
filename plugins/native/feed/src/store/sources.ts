@@ -4,7 +4,7 @@ import { sourceDeletedAt } from "../contract/sources.js";
 import { sourceTopics } from "../refresh.js";
 import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
-import { defineErrorCodes, RUN_MISSED_KEPT_MS } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 
 import type {
   MissedPullRecord,
@@ -109,7 +109,7 @@ export class SourcesModule implements SourcesApi {
   readonly missed: SourceMissedPulls = {
     record: (entry) => this.db.transaction(() => {
       const at = Date.parse(entry.missed_at);
-      const expiredBefore = new Date(at - ENDED_KEPT_MS - RUN_MISSED_KEPT_MS).toISOString();
+      const expiredBefore = new Date(at - ENDED_KEPT_MS).toISOString();
       const forgotten = this.db.changed ? this.db.all<{ source_id: string }>("SELECT DISTINCT source_id FROM feed_missed_pulls WHERE decision IS NULL AND due_at < ?", expiredBefore) : [];
       this.db.run(`DELETE FROM feed_missed_pulls WHERE ((decision IS NOT NULL AND decided_at < ?) OR (decision IS NULL AND due_at < ?))`, new Date(at - ENDED_KEPT_MS).toISOString(), expiredBefore);
       for (const row of forgotten) this.db.changed?.("source", row.source_id, ["overview"]);

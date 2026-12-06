@@ -21,7 +21,7 @@ function fixture(){
 }
 function seed(f:ReturnType<typeof fixture>){
  const text='Saved original 🙂\n'.repeat(17000),ref=f.content.write(text).contentRef,at='2026-10-18T00:00:00.000Z';
- const draft={project_id:'project',source_id:'source',provider_dedupe_id:'event',kind:'update',occurred_at:at,observed_at:at,payload:{title:'Version one'},content_refs:[ref],raw_event_id:'raw-event',adapter:{plugin_id:'fixture',version:'1.0.0'},provenance:{source:'fixture'}};
+ const draft={project_id:'project',source_id:'source',provider_dedupe_id:'event',kind:'update',occurred_at:at,observed_at:at,payload:{title:'Version one'},content_refs:[ref],raw_event_id:'raw-event',adapter:{plugin_id:'fixture'},provenance:{source:'fixture'}};
  f.signals.commands.submitDraft(draft);const signal=f.signals.commands.submitDraft({...draft,payload:{title:'Version two'}}).signal;
  const item=f.feed.commands.ingest({project_id:'project',source_id:'source',source_kind:'fixture',source_label:'Saved source',external_id:'event',signal:{signal_id:signal.signal_id,revision:signal.revision},title:'Saved item',summary:'Saved summary',occurred_at:at,attention:false,
  material:{material_id:'material',canonical_url:'https://example.test/item',title:'Original',source_name:'Fixture',published_at:at,preview:'Saved preview',content_hash:'fixed-provider-digest',content_ref:ref,content_available:true,content_type:'text/markdown',character_count:text.length,captured_at:at,provenance:{evidence:'fixed'}}}).item;
@@ -58,7 +58,7 @@ test('D0327 Feed signal reads are bounded and all equal-timestamp rows remain re
  const f=fixture();
  try{
   const at='2026-10-18T00:00:00.000Z';
-  for(let i=0;i<235;i++)f.signals.commands.submitDraft({project_id:'project',source_id:'source',provider_dedupe_id:String(i),kind:'update',occurred_at:at,observed_at:at,payload:{title:String(i)},content_refs:[],raw_event_id:'raw-'+i,adapter:{plugin_id:'fixture',version:'1.0.0'},provenance:{}});
+  for(let i=0;i<235;i++)f.signals.commands.submitDraft({project_id:'project',source_id:'source',provider_dedupe_id:String(i),kind:'update',occurred_at:at,observed_at:at,payload:{title:String(i)},content_refs:[],raw_event_id:'raw-'+i,adapter:{plugin_id:'fixture'},provenance:{}});
   assert.equal(f.signals.query.list('project').length,100);
   // Since batch 109-1 a partition's library holds one project, so there is no other project in it to keep these rows from.
   const ids=new Set<string>();

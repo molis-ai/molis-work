@@ -5390,7 +5390,13 @@
     "workbench.settings-agent-diagnostics.text": "Text",
     "workbench.settings-agent-diagnostics.these-runs-can-t-be-replayed-after-restart": "These runs can’t be replayed after a restart.",
     "workbench.settings-agent-diagnostics.thinking": "Thinking",
-    "workbench.settings-agent-diagnostics.thinking-budget-count": "budget {count} tokens",
+    "workbench.settings-agent-diagnostics.thinking-budget-count": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "budget {count} token",
+        "other": "budget {count} tokens"
+      }
+    },
     "workbench.settings-agent-diagnostics.unavailable": "Unavailable",
     "workbench.settings-agent-diagnostics.unsaved-edits": "Unsaved edits",
     "workbench.settings-agent-diagnostics.usage": "Usage",

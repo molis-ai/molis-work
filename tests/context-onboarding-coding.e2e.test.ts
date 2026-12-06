@@ -92,6 +92,6 @@ test("BCD-17: if the take did not happen, the completion page says the project a
   });
   await navigate(() => command("Page.navigate", { url: `${origin}/onboarding?mode=new-project&journey=${id}` }, sessionId));
   await waitFor(`Boolean(document.querySelector('[data-ob-view="take-not-taken"]'))`, 20_000);
-  assert.match(String(await evaluate("document.body.textContent")), /输出文件夹变了/);
+  assert.match(String(await evaluate("document.body.textContent")), /文件夹的设置变了/);
   assert.ok(await evaluate("Boolean(document.querySelector('[data-action=take-continue]'))"));
 });

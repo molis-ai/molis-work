@@ -387,6 +387,33 @@ test("S-84 a kept package is read back with the checks it was installed with: it
   } finally { await h.done(); }
 });
 
+test("B-03 S-84 a kept package changed or removed on disk is read again at the next use and a removed one is refused", async () => {
+  const h = await harness();
+  try {
+    const bundle = codeBundle(), preview = await h.service.preview({ bundle }, who);
+    await h.service.confirm({ preview_id: preview.preview_id, consent: true }, who);
+    const store = new PluginPackageStore(h.home), digest = pluginPackageDigest(parsePluginPackage(bundle).payload);
+    const record = { plugin_id: PACKAGE_PLUGIN_ID, package_digest: digest, manifest_digest: pluginManifestDigest(parsePluginPackage(bundle).payload.manifest) };
+    const kept = store.load(PACKAGE_PLUGIN_ID, digest);
+    assert.equal(store.installedManifest(record)?.plugin_uuid, PACKAGE_PLUGIN_ID, "read once and checked");
+    const file = join(kept.directory, "bundle.json"), original = readFileSync(file, "utf8");
+    // Rewritten in place with other content under the same address: the next read sees it and refuses it.
+    const other = parsePluginPackage(codeBundle(packageAuthor("Different author")));
+    await chmod(file, 0o600); await writeFile(file, JSON.stringify(other));
+    assert.throws(() => store.load(PACKAGE_PLUGIN_ID, digest), { code: "plugin.package_invalid" });
+    assert.equal(store.installedManifest(record), undefined, "a changed package names no manifest");
+    // Put back, it is read and checked again, and holds.
+    await writeFile(file, original);
+    assert.equal(store.load(PACKAGE_PLUGIN_ID, digest).digest, digest);
+    // Removed: refused at once, by every reader.
+    await rm(kept.directory, { recursive: true, force: true });
+    assert.throws(() => store.load(PACKAGE_PLUGIN_ID, digest), { code: "plugin.package_missing" });
+    assert.throws(() => new PluginPackageStore(h.home).load(PACKAGE_PLUGIN_ID, digest), { code: "plugin.package_missing" });
+    assert.throws(() => store.keptText(PACKAGE_PLUGIN_ID, digest), { code: "plugin.package_missing" });
+    assert.equal(store.installedManifest(record), undefined, "a removed package names no manifest");
+  } finally { await h.done(); }
+});
+
 test("UUID-10 S-84 other content for an uninstalled UUID says what it takes over: kept data, agreements in force and the author change", async t => {
   const ledger = new MemoryPluginConsentLedger(), h = await harness(ledger);
   t.after(h.done);

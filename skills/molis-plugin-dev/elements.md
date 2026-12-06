@@ -139,7 +139,7 @@ The checker also points to an unsubscribed, non-host event in `refresh.triggers`
 **外壳与你的页面（S02、S11）。** 页签图标、视图、深链别名、能就地打开的记录种类、新建入口，都从你的 Manifest 现算进外壳的目录投影；外壳不进你页面的文档。视图上：
 
 - `deep_link_aliases`：别的深链名也打开这个视图。
-- `record_kinds`：这个视图就地打开哪些种类的记录。外壳打开这类记录（搜索命中、恢复页签、链接）时打开该视图并发 `open-record { kind?, id?, text?, reason }`；页面用 `host.onOpenRecord((request, signal) => …)` 接，显示出来就返回 `true`，有 `text` 时可调 SDK 的 `markRecordText(root, text)` 标出命中文字（`@molis-ai/molis-work-plugin-sdk/open-record`）。返回 `false`、抛错或没注册，外壳给一句轻提示。`reason: "restore"` 可以不理。
+- `record_kinds`：这个视图就地打开哪些种类的记录。外壳打开这类记录（搜索命中、恢复页签、链接）时打开该视图并发 `open-record { kind?, id?, text?, reason }`；页面用 `host.onOpenRecord((request, signal) => …)` 接，显示出来就返回 `true`，有 `text` 时可调 SDK 的 `markRecordText(root, text)` 标出命中文字（`@molis-ai/molis-work-plugin-sdk/open-record`）。返回 `false` 或抛错，外壳给一句轻提示。没注册时，平台把 id 当作页面的选择交给它（页面自己的 `molis-work:select-item` 处理，或声明的行），页面以当前对象报出这条记录才算显示。`reason: "restore"`（重新载入后恢复上次开着的记录）可以不理。
 - `embeddable: true`：允许别的插件按你的 UUID 在 `ui.embedded_plugins` 里嵌这个视图。
 - `keys`（只用于 `side` 视图）：从任何分区打开它的全局快捷键，宿主分配并处理冲突。
 - `keep_alive`：隐藏时尽量保留，是偏好、不保证常驻。

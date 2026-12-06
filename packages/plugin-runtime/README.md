@@ -7,7 +7,7 @@
 Host 的 `stage_scene_metadata` 只供原动作 scope 的 owner 场景服务读取；`callback-context.ts` 从处理器、可用性与场景回调视图中整个删除它。插件看不到 accepted 引用，也不能借 metadata 改变自身的发现、调用或转授权限。`tests/security-invariants-plugin-scene-client.test.ts` 的 FULL17 与 `tests/plugin-action-query.test.ts`、`tests/security-invariants-plugin-action-delegation.test.ts` 覆盖这些边界。
 
 
-Home 激活通过 `actions.home` 选择稳定插件 provider，并在启动上下文提供 `provider_id`；项目行为不变。Supervisor 条目的 `enabled: false` 登记工厂但不启动，显式 `enable` 才恢复；Host 正常关闭先 `stop(..., { preserve_enabled: true })`，再撤销监督器引用。真实 Home 生命周期验证：`tests/issue-home-runtime.test.ts`。
+Home 激活通过 `actions.home` 选择稳定插件 provider，并在启动上下文提供 `provider_id`；项目行为不变。`PluginSupervisor.start` 按依赖分层启动（B-10）：`resolvePluginActivation` 给出每个插件要等的提供方（`dependencies`），提供方启动完（运行或失败，与之前逐个启动时一样）依赖方才开始，互不依赖的插件同时启动；调用方失效（`assertCurrent`）时还没提交的启动都被拒，等全部落定后 `start` 才报这个拒绝。Supervisor 条目的 `enabled: false` 登记工厂但不启动，显式 `enable` 才恢复；Host 正常关闭先 `stop(..., { preserve_enabled: true })`，再撤销监督器引用。真实 Home 生命周期验证：`tests/issue-home-runtime.test.ts`。
 
 Host 的 Home 与项目执行器共用可信定义对象的 provider 规则：普通插件的 provider 与 install_id 都使用插件 UUID。Home 复用此包的安装、发行物、私有 KV 与模型调用规则；Local Host 在完整基线核对后才构造 Repository，旧版/坏结构不由 constructor 补表。业务库仍由插件拥有，Home 不造项目 artifacts、端口或事件。公开 Host 的组合回归是 `tests/home-plugin-platform.test.ts`、`tests/home-plugin-private-store.test.ts`、`tests/home-plugin-model-lifecycle.test.ts`；模型与 KV 的原独立回归仍须保留。
 

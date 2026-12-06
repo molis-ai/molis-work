@@ -201,11 +201,10 @@ test("QA-034: two tabs merge a stale Todo edit by line; a line both changed is k
     return note.hidden && !note.classList.contains('is-error') && !message.textContent.trim();
   })()`;
   // The workbench remembers the record last open on the Todo page and reopens it after a reload, quietly
-  // (apps/workbench/src/scripts/client/tab-workspace-plugins.ts `reopenRecord`): it clicks the row once Todo lists it, or asks Todo to
-  // open it 1.5 s later when the row is in another view. Each journey here opens the record from the list itself, so before each page
-  // load it forgets that record (the two tabs share it), as going back to the list does. Racing the reopen made the 390 journeys
-  // depend on the machine: at phone width the reopened record takes the list's place, and on CI the 1.5 s ask came before the test
-  // reached the list, so its clicks met a hidden list (QA-034 at 390).
+  // (apps/workbench/src/scripts/client/tab-workspace-plugins.ts `reopenRecord`): it asks Todo's frame to open it (`open-record`) as soon
+  // as the page is ready. Each journey here opens the record from the list itself, so before each page load it forgets that record
+  // (the two tabs share it), as going back to the list does. Racing the reopen made the 390 journeys depend on the machine: at phone
+  // width the reopened record takes the list's place, so the test's clicks met a hidden list (QA-034 at 390).
   const forgetReopenedRecord = () => b.evaluate(`localStorage.removeItem(${JSON.stringify(`molis-work-plugin-records:${projectId}`)})`);
   const openItem = async (frame: typeof primary, expectedTitle: string, beforeOpen?: () => Promise<unknown>) => {
     await frame.waitFor("document.querySelector('[data-todo-loading]')?.hidden");

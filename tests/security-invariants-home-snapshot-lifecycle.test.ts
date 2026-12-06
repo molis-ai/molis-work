@@ -285,7 +285,7 @@ test("102-2 S-07: production space-web-server serves root Home snapshots and let
   });
   const cliEnv: NodeJS.ProcessEnv = { ...process.env, MOLIS_WORK_TEST: "1" };
   delete cliEnv.MOLIS_WORK_WEB_URL;
-  // 1. Root installation Home while createSpaceWebServer is running succeeds via /api/internal/home-maintenance (no 401 login error).
+  // 1. Root installation Home while createSpaceWebServer is running succeeds via the gateway's home.snapshot (no 401 login error).
   const rootDest = join(f.area, "space-root-snapshot");
   const rootCli = await runCli(["home", "snapshot", "--home", f.home, "--to", rootDest, "--json"], cliEnv);
   assert.equal(rootCli.status, 0, rootCli.stderr);

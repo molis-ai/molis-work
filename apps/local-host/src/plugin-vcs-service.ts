@@ -17,6 +17,7 @@ import type { ObservationBackgroundOrigin, ObservationRecorder } from "@molis-ai
 import { LOCAL_SEARCH_PATH_SYNTAX } from "@molis-ai/molis-work-service-runtime-host";
 import { assertCapturedPluginActionCurrent, currentPluginInvocation, inPluginInstance, pluginInvocationOpen } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginCatalogFor } from "./home-side.js";
+import { whileStoredServiceAllowed, type StoredServiceAllowsOf } from "./plugin-service-allow.js";
 import { liveObservation } from "./observation-live.js";
 import {
   DERIVED_NAME, VCS_GIT_PREFIX, checkIndexInfo, planVcsRun, validRemoteName, validRepoPath, validScratchName, type VcsMode, type VcsPlan,
@@ -1102,6 +1103,8 @@ export function catalogVcsDirectories(home: string): VcsDirectoryPort {
 export function pluginVcsFor(options: {
   readonly home: string; readonly manifest: PluginManifest; readonly context: PluginStartContext; readonly project_id: string | null;
   readonly assertActive: () => void;
+  /** The person's lasting allows on the Host's permission service: `vcs:run` is asked there at each run (user decision 130). */
+  readonly storedAllows: StoredServiceAllowsOf;
   readonly sourceRuns?: VcsSourceRunPort; readonly process?: VcsProcessPort;
 }): { client: PluginVcsClient; install: VcsInstall; dispose(): Promise<void> } | undefined {
   const { manifest, context } = options;
@@ -1114,6 +1117,8 @@ export function pluginVcsFor(options: {
     try {
       options.assertActive();
       context.requireGrant(PLUGIN_VCS_PERMISSION);
+      // The lasting allow the person's install or enable recorded, asked at each run: taken back, the next run is refused (user decision 130).
+      whileStoredServiceAllowed(options.storedAllows, manifest.plugin_uuid, options.project_id, PLUGIN_VCS_PERMISSION, "exec", () => {})();
     }
     catch (error) { throw error instanceof ActionError && error.code.startsWith("vcs.") ? error : vcsErrors.not_given("这个插件实例已停止或不再持有 vcs:run"); }
   };

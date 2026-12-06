@@ -44,6 +44,10 @@ export const PERMISSION_WORDS: { readonly exact: Readonly<Record<string, Permiss
     "connections:use": entry("link", "blue", "use-connected-accounts", { meaning: "meaning-connections-use" }),
     // Its own line, whoever built the package (总规范 §5.9 item 69): the program runs on this computer, started by the Host (C-06).
     "terminal:run": entry("terminal", "amber", "run-programs-on-your-computer", { meaning: "meaning-terminal-run" }),
+    // Any package may use Git (user decision 130): it is its own line, agreed once at install, kept as a lasting allow the person can take back.
+    "vcs:run": entry("git-branch", "amber", "use-git", { meaning: "meaning-vcs-run" }),
+    // Reading what is scheduled is its own words, not the stronger "schedule things" (user 12-05).
+    "schedule:read": entry("clock", "plain", "see-scheduled-things"),
     // The package's own code, not a platform service, touches this computer (spec §3.4).
     "local:files": entry("folder", "amber", "use-files-on-your-computer"),
     "local:network": entry("globe", "amber", "go-online-on-its-own", { online: true }),
@@ -64,8 +68,7 @@ export const PERMISSION_WORDS: { readonly exact: Readonly<Record<string, Permiss
     secret: entry("key", "amber", "use-keys-you-save", { meaning: "meaning-secret" }),
     capabilities: entry("target", "green", "use-other-plugins"),
     background: entry("clock", "plain", "work-in-background"),
-    // The platform's scheduling service: reading what is scheduled and scheduling read as the one name of the stronger, so agreeing never
-    // reads as less than it allows.
+    // The platform's scheduling service: scheduling things; reading what is scheduled has its own line above.
     schedule: entry("clock", "plain", "schedule-things"),
     connections: entry("link", "blue", "use-connected-accounts"),
     model: entry("sparkles", "accent", "use-your-model"),

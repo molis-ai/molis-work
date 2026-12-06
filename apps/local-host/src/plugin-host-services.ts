@@ -167,7 +167,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
     // Version control by declaration and grant (S-git-plugin-command-scope); `{source_run}` reads resolve through the same checks as a
     // review's `source_run` (the reviews service's resolver over the agent host's run places).
     vcs = options.home ? pluginVcsFor({ home: options.home.directory, manifest, context, project_id: options.project_id ?? null,
-      assertActive, sourceRuns: pluginSourceRunResolver(reviewPorts) }) : undefined;
+      assertActive, storedAllows: () => options.home?.storedServiceAllows(), sourceRuns: pluginSourceRunResolver(reviewPorts) }) : undefined;
     const images = projectImageGenerationFor(options, definition, context, assertActive);
     const imageGeneration = images?.client;
     const hosted = hostedContext(options, manifest, context, { pluginCaller, artifactService, ui, assertActive, settingsLifetime: settingsLifetime.signal, isActive: () => active,

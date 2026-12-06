@@ -253,13 +253,16 @@ fn host_running_again(app: &tauri::AppHandle) {
     reload_molis_work_webviews(app);
 }
 
+/// Whether quitting asks first (D-40 B): only while something would be cut off (active work, a
+/// data upgrade, or a service that does not answer but is still running). An idle service quits
+/// at once, `⌘Q` included.
 fn quit_prompt_kind(
     answer: Result<&web_identity::Answer, ()>,
     owned_child_alive: bool,
 ) -> Option<QuitPromptKind> {
     match answer {
         Ok(web_identity::Answer::Ready(health)) => match health.active_work.unwrap_or(0) {
-            0 => Some(QuitPromptKind::OwnedIdle),
+            0 => None,
             _ => Some(QuitPromptKind::OwnedActive),
         },
         Ok(web_identity::Answer::Upgrading) => Some(QuitPromptKind::Upgrading),
@@ -278,10 +281,7 @@ fn show_native_quit_alert(locale: &NativeLanguage, kind: QuitPromptKind) -> bool
     };
     let (title, body, cancel_label, quit_label) = locale.quit_confirmation(kind);
     let alert = NSAlert::new(mtm);
-    alert.setAlertStyle(match kind {
-        QuitPromptKind::OwnedIdle => NSAlertStyle::Informational,
-        QuitPromptKind::OwnedActive | QuitPromptKind::Upgrading => NSAlertStyle::Warning,
-    });
+    alert.setAlertStyle(NSAlertStyle::Warning);
     alert.setMessageText(&NSString::from_str(title));
     alert.setInformativeText(&NSString::from_str(body));
     // First button is the safe default (Return key = Cancel); second button confirms Quit.
@@ -2001,14 +2001,15 @@ mod tests {
     }
 
     #[test]
-    fn desktop_quit_prompt_kind_and_localized_copy_match_host_state() {
+    fn d40b_desktop_quit_asks_only_while_work_would_be_cut_off_and_copy_matches_host_state() {
         let idle_health: crate::web_identity::Health =
             serde_json::from_str(r#"{"status":"ok","desktop_tui":true,"active_work":0}"#).unwrap();
         let active_health: crate::web_identity::Health =
             serde_json::from_str(r#"{"status":"ok","desktop_tui":true,"active_work":2}"#).unwrap();
         assert_eq!(
             super::quit_prompt_kind(Ok(&crate::web_identity::Answer::Ready(idle_health)), true),
-            Some(super::QuitPromptKind::OwnedIdle)
+            None,
+            "D-40 B: an idle service quits without asking"
         );
         assert_eq!(
             super::quit_prompt_kind(Ok(&crate::web_identity::Answer::Ready(active_health)), true),
@@ -2033,9 +2034,9 @@ mod tests {
 
         let en = builtin_language("en").unwrap();
         let (en_title, en_body, en_cancel, en_quit) =
-            en.quit_confirmation(super::QuitPromptKind::OwnedIdle);
+            en.quit_confirmation(super::QuitPromptKind::Upgrading);
         assert_eq!(en_title, "Quit Molis Work?");
-        assert!(en_body.contains("background service"));
+        assert!(en_body.contains("upgrade"));
         assert_eq!(en_cancel, "Cancel");
         assert_eq!(en_quit, "Quit Molis Work");
 

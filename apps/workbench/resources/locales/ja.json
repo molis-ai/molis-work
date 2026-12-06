@@ -3847,7 +3847,6 @@
     "workbench.native-tray.open-logs": "ログフォルダーを開く",
     "workbench.native-tray.quit": "Molis Workを終了",
     "workbench.native-tray.quit-confirm-active-body": "実行中のターミナルまたはバックグラウンドタスクがあります。終了するとこれらも停止します。",
-    "workbench.native-tray.quit-confirm-body": "終了するとローカルのバックグラウンドサービスが停止し、次に開くまでスケジュール実行やワークベンチが中断されます。",
     "workbench.native-tray.quit-confirm-cancel": "キャンセル",
     "workbench.native-tray.quit-confirm-title": "Molis Workを終了しますか？",
     "workbench.native-tray.quit-confirm-upgrading-body": "データをアップグレード中です。今終了すると処理が中断されます。完了してから終了することをおすすめします。",

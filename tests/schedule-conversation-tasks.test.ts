@@ -447,7 +447,7 @@ test("the stage list reads by cursor: tasks, then other plugins' alarms, then op
   await assert.rejects(read(null, 0), { code: "schedule.task_invalid" });
   // The reminders query pages the same way, over reminders alone.
   const reminders = await actions.invoke(scheduleActions.reminders, { page_size: 3 });
-  assert.deepEqual(reminders.items.map(item => item.job_id), ["j-soon", "j-late", "j-operation"]);
-  assert.deepEqual((await actions.invoke(scheduleActions.reminders, { cursor: reminders.next_cursor })).items.map(item => item.job_id), ["j-off"]);
+  assert.deepEqual(reminders.reminders.map(item => item.job_id), ["j-soon", "j-late", "j-operation"]);
+  assert.deepEqual((await actions.invoke(scheduleActions.reminders, { cursor: reminders.next_cursor })).reminders.map(item => item.job_id), ["j-off"]);
   db.close();
 });

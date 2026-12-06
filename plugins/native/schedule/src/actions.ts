@@ -1,5 +1,4 @@
 import { objectSchema as object, createActionDefinition, type ActionShape, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
-import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ScheduleJobRecord } from "@molis-ai/molis-work-contracts/services/scheduler";
 import { parseClockTime } from "./calendar.js";
@@ -89,9 +88,9 @@ export const scheduleActions = {
     "query", object({ subject, ...pageFields }, []),
     object({ jobs: { type: "array", items: job }, tasks: { type: "array", items: task }, operations: { type: "array", items: operationView },
       reads: { type: "array", items: reads }, next_cursor: nextCursor, alarm_total: { type: "integer", minimum: 0 } }, ["jobs", "tasks", "operations", "next_cursor", "alarm_total"]), read),
-  reminders: define<SchedulePageRequest, Page<ScheduleReminderItem>>("reminders.list", 1, "提醒列表",
+  reminders: define<SchedulePageRequest, { reminders: ScheduleReminderItem[]; next_cursor: string | null }>("reminders.list", 1, "提醒列表",
     "按页只读取当前项目的提醒：内容、来自哪个插件、下一次时间、是否启用与是否已跳过（已跳过的可重新定时或删除）；不含定时任务与其他插件登记的定时操作。next_cursor 不为 null 时，把它作为 cursor 再读下一页", "query", object(pageFields, []),
-    object({ items: { type: "array", items: reminderItem }, next_cursor: nextCursor }), read),
+    object({ reminders: { type: "array", items: reminderItem }, next_cursor: nextCursor }), read),
   readiness: define<Record<string, never>, ScheduleTaskReadiness>("tasks.readiness", 1, "定时任务就绪情况",
     "读取对话任务到点执行需要的条件：已配置的文字模型、项目绑定的工作区；缺任何一项都仍可创建任务，到点时才会叫醒失败", "query", object({}),
     object({ model: { type: "boolean" }, workspace: { type: "boolean" } }), read),
@@ -250,7 +249,7 @@ export function createScheduleActionHandlers(projectId: string, ports: ScheduleA
       const reminders = ports.listJobs().filter(job => job.reminder).sort((a, b) => compareKeys(jobKey(a), jobKey(b), JOB_ORDER))
         .filter(job => !after || compareKeys(jobKey(job), after, JOB_ORDER) > 0).slice(0, size + 1);
       const page = finishPage(reminders, size, jobKey);
-      return { items: page.items.map(job => ({ job_id: job.job_id, text: job.reminder!.text, plugin_id: job.reminder!.plugin_id, plugin_title: job.reminder!.plugin_title,
+      return { reminders: page.items.map(job => ({ job_id: job.job_id, text: job.reminder!.text, plugin_id: job.reminder!.plugin_id, plugin_title: job.reminder!.plugin_title,
         next_due_at: job.next_due_at, enabled: job.enabled, needs_confirmation: job.reminder!.needs_confirmation, skipped: job.reminder!.skipped })), next_cursor: page.next_cursor };
     }),
     bind(scheduleActions.readiness, () => {

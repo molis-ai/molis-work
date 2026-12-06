@@ -30,7 +30,7 @@ Host 把任务和 job 记录交给隔离页中的 UI contribution；Plugin Runti
 
 舞台的数据由打开舞台的视图声明（Manifest 的 `stage_data`，指向 `schedule.tasks.list`）：宿主按这个人、只带这个查询的权限调用，结果是 `StagePageModel.data`，[src/ui.ts](src/ui.ts) 的 `scheduleUiModel` 把它画成舞台（T-133）；运行时的装配见 [src/plugin.ts](src/plugin.ts)。
 
-列表按游标分页（[src/pagination.ts](src/pagination.ts)，每页默认 50 行，不是上限）：`schedule.tasks.list` 不带 `subject` 时按「对话任务 → 其他插件的提醒 → 定时操作」一个顺序读一页，三个数组放这一页各自的行，`next_cursor` 是最后一行的排序键（任务：是否启用、更新时间、id；提醒：是否启用、下一次时间、id；定时操作：时间、id），`alarm_total` 是提醒与定时操作的总数（折叠标题上的数）。带 `subject` 时一次给出这个对象的全部任务，不分页。`schedule.reminders.list` 同样按页返回 `{ items, next_cursor }`。视图的 `stage_data.input` 声明 `cursor` 与 `page_size`：舞台第一页由服务端画好，「显示更多」用 `host.view.readDocument({ input: { cursor } })` 读下一页，把行和详情接在已显示的后面；之后整页重读时带 `page_size`（已显示的行数），已读出的行不会缩回第一页。
+列表按游标分页（[src/pagination.ts](src/pagination.ts)，每页默认 50 行，不是上限）：`schedule.tasks.list` 不带 `subject` 时按「对话任务 → 其他插件的提醒 → 定时操作」一个顺序读一页，三个数组放这一页各自的行，`next_cursor` 是最后一行的排序键（任务：是否启用、更新时间、id；提醒：是否启用、下一次时间、id；定时操作：时间、id），`alarm_total` 是提醒与定时操作的总数（折叠标题上的数）。带 `subject` 时一次给出这个对象的全部任务，不分页。`schedule.reminders.list` 同样按页返回 `{ reminders, next_cursor }`（与 `schedule.tasks.list` 一样保留按种类命名的数组）。视图的 `stage_data.input` 声明 `cursor` 与 `page_size`：舞台第一页由服务端画好，「显示更多」用 `host.view.readDocument({ input: { cursor } })` 读下一页，把行和详情接在已显示的后面；之后整页重读时带 `page_size`（已显示的行数），已读出的行不会缩回第一页。
 
 ## 接入与边界
 

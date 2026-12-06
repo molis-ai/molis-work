@@ -49,9 +49,11 @@ const UNMARKED = [{ model_id: "fixture", label: "本机 · fixture" }];
 
 test("A3 pictures in Coding's composer: thumbnails, the too-large shrink, the viewer, the model's sight, and a send by reference", { timeout: 300_000 }, async t => {
   const opened = await openCoding(t); if (!opened) return;
-  const { owner, evaluate, waitFor, command, sessionId } = opened;
+  const { owner, evaluate, waitFor, command, sessionId, comeBack } = opened;
   await opened.start("照这张图改首屏");
+  // Models set up elsewhere reach the page when the person comes back to the window (it keeps no timer of its own).
   await evaluate(modelsAre(UNMARKED));
+  await comeBack();
   await waitFor(`document.querySelector(${JSON.stringify(CODING_MODEL)})?.value.includes('fixture')`, 30_000);
   const shot = async (name: string) => {
     const directory = join(process.cwd(), ".impeccable/qa/review/35-coding-images"); await mkdir(directory, { recursive: true });
@@ -111,6 +113,7 @@ test("A3 pictures in Coding's composer: thumbnails, the too-large shrink, the vi
 
   // A model marked as not seeing pictures: the line says so, offers a model that sees them or the words alone, and the send waits.
   await evaluate(modelsAre([{ model_id: "fixture", label: "本机 · fixture", vision: false }, { model_id: "sighted", label: "本机 · 看得见", vision: true }]));
+  await comeBack();
   await owner.waitFor(`document.querySelector(${JSON.stringify(NOTICE)})?.textContent.includes('看不到图片')`, 30_000);
   assert.deepEqual((await notice())!.buttons, ["换成能看图的模型", "不带图发"]);
   await shot("zh-light-1440-no-vision");

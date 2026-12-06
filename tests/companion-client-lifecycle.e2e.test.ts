@@ -412,10 +412,7 @@ for (const name of ["git"]) test(`${name} refreshes changed revisions, resumes a
   await page.evaluate('parentView.hidden=false');await page.wait(visible(1));
   const before=count(key);await pause(2200);
   assert.equal(count(key),before,'an idle page makes no state reads');
-  // A notice for another view reads nothing; one for the changes view reads the folder on show once.
-  await page.evaluate("fireRefresh({topics:['view:another']})");
-  revision=2;await page.evaluate("fireRefresh({topics:['view:changes']})");await page.wait(visible(2));
-  assert.equal(count(key),before+1,'only the notice for the changes view reads it');
+  revision=2;await page.evaluate('fireRefresh()');await page.wait(visible(2));
   blocked.add(key);await page.evaluate('fireRefresh()');await until(()=>pending.has(key));
   pending.get(key)![0]!.writeHead(503);pending.get(key)![0]!.end('{}');blocked.delete(key);
   await page.wait("!document.querySelector('[data-git-refresh]').disabled");

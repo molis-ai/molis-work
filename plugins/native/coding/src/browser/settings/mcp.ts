@@ -245,7 +245,7 @@ async function enable(state: Mcp, button: HTMLButtonElement, project: string, ex
     await molisWorkRequest("/api/settings/projects/" + encodeURIComponent(project) + "/plugins", {
       method: "POST", body: { plugin_id: "coding", expected_revision: expectedRevision }, fallback: uiText.text("coding.mcp-config.enable-failed"),
     });
-    button.remove();
+    // The section's status line takes the button with it once the servers are read.
     resume(state);
   } catch (error) {
     const body = (error as UiRequestFailure).body as { details?: { committed?: boolean } } | undefined;

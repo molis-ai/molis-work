@@ -35,13 +35,12 @@ test("Diff refreshes its two comparison views when the bound input changes", asy
     services: { ui: { register() {}, unregister() {}, invalidate(target) { notices.push(target); } } } };
   const app = await createDiffPlugin().start(context), signal = new AbortController().signal;
   if (app.kind !== "app") throw new Error("Diff starts as an app");
-  const views = { topics: ["view:browse", "view:comparison"] };
   const revoked = new Error("input was revoked");
   await assert.rejects(async () => app.onUpstreamReady!({}, { signal, beforeEffect() { throw revoked; } }), error => error === revoked);
   assert.deepEqual(notices, []);
   await app.onUpstreamReady!({}, { signal, beforeEffect() {} });
   await app.onUpstreamUnavailable!({ binding_id: "binding", code: "binding_removed", message: "Input removed" });
-  assert.deepEqual(notices, [views, views]);
+  assert.deepEqual(notices, [undefined, undefined], "both of Diff's views read again");
 });
 
 test("Git permission-only changes and renames remain visible in fixed comparisons", () => {

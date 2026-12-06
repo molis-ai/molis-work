@@ -40,10 +40,10 @@ export function createDiffPlugin(ports: DiffPluginPorts = {}): PluginDefinition 
         }))],
         onUpstreamReady: (_inputs, delivery) => {
           delivery.beforeEffect();
-          context.services?.ui.invalidate({ topics: ["view:browse", "view:comparison"] });
+          context.services?.ui.invalidate();
         },
         onUpstreamUnavailable: () => {
-          context.services?.ui.invalidate({ topics: ["view:browse", "view:comparison"] });
+          context.services?.ui.invalidate();
         },
       };
     },

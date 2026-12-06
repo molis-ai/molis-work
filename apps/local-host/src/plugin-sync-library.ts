@@ -111,7 +111,12 @@ export function pluginSyncLibrary(port: PluginSyncLibraryPort): PluginSyncClient
       const owner = definition.create(port.businessDatabase(context.authorize), {...context, actorId: port.actorId()});
       return run(createCollectionCopy(db, businessReader(context.authorize), owner, strategy, {...context, direction}));
     }, write);
-    return {kinds: strategy.kinds??[strategy.kind], read: reference => call(owner => owner.read(reference)), snapshot: project => call(owner => owner.snapshot(project)),
+    return {kinds: strategy.kinds??[strategy.kind],
+      artifactVersions: strategy.artifactVersions ? {
+        references: (version, projectId) => call(owner => owner.artifactVersions!.references(version, projectId)),
+        fork: (version, identity) => call(owner => owner.artifactVersions!.fork(version, identity)),
+      } : undefined,
+      read: reference => call(owner => owner.read(reference)), snapshot: project => call(owner => owner.snapshot(project)),
       references: asset => call(owner => owner.references(asset)), fork: (asset, identity) => call(owner => owner.fork(asset, identity)), apply: asset => call(owner => owner.apply(asset), true)};
   }, copy(collectionId, definitions, direction) {
     const call = <T>(run: (owner: ReturnType<typeof createAggregateCopy>) => T, write = false): T => use(collectionId, (db, context) => run(createAggregateCopy(db, dependencies(definitions, context.authorize), {...context, direction})), write);

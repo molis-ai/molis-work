@@ -340,6 +340,19 @@ test('SYNC-GAP-01 losing source authorization during target preparation leaves e
   await assertBothHidden();
 
   granted=true;
+  let targetGranted=true,preparations=0;
+  const lostTarget:LocalProjectsCopyContext={...ctx,
+    extraTarget(ownerId,check,projectId){
+      const target=ctx.extraTarget!(ownerId,check,projectId)!;
+      return {...target,authorize(){if(!targetGranted)throw new Error('TARGET_GRANT_REVOKED');},owner:{...target.owner,
+        async prepare(){await new Promise(resolve=>setImmediate(resolve));if(++preparations===2)targetGranted=false;},
+      }};
+    },
+  };
+  await assert.rejects(executeLocalProjectsCopy(lostTarget,{projectIds,fingerprint:preview.preview.fingerprint,operationId:'revocation'}),/TARGET_GRANT_REVOKED/);
+  assert.equal(applies,1,'the first owner staged safely and the second was stopped after the await');
+  await assertBothHidden();
+
   let publications=0;
   const interrupted:LocalProjectsCopyContext={...ctx,
     extraTarget(ownerId,check,projectId){

@@ -1,3 +1,5 @@
+import { databaseStamp } from './sync-status-revision.js';
+import { join } from 'node:path';
 import { realpathSync } from 'node:fs';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { AggregateCopyContext } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
@@ -39,15 +41,26 @@ function combineSourcePorts(ports:ReadonlyMap<string,CopyPort>):ProjectCopyOwner
 }
 
 /** Production copy composition. A request can see only selected local roots and its freshly reserved personal targets. */
-export function projectCopyContent(input:{sourceHome:string;targetHome:string;targetSpaceId:string;sourceWithCatalog:LocalWebCatalogRunner;targetCatalog:SyncCatalogReader}):Pick<LocalProjectsCopyContext,'extraSources'|'extraTarget'>{
+export function projectCopyContent(input:{sourceHome:string;targetHome:string;targetSpaceId:string;sourceWithCatalog:LocalWebCatalogRunner;targetCatalog:SyncCatalogReader}):Pick<LocalProjectsCopyContext,'extraSources'|'extraTarget'|'missingOwners'>{
   const {targetSpaceId,sourceWithCatalog,targetCatalog}=input;
   const sourceHome=realpathSync(input.sourceHome),targetHome=realpathSync(input.targetHome);
   let sourceTitles=new Map<string,string>();
   const targetReferences = new Map<string,NonNullable<ReturnType<typeof openPartitionProjectCopyOwner>>>();
   const targetKey=(projectId:string,ownerId:string)=>JSON.stringify([projectId,ownerId]);
+  // This memo lives for a single copy request. Recheck the committed DB and WAL identity
+  // at every authority boundary, including after materializing an attachment.
+  const reachCache=new Map<string,{stamp:string;value:ReturnType<typeof readPartitionReachSync>}>();
+  const reach=(home:string,id:string,scope:'copy-source'|'copy-target')=>{
+    const key=JSON.stringify([home,id,scope]),file=join(home,'projects','catalog.db');
+    const stamp=JSON.stringify(databaseStamp(file)),previous=reachCache.get(key);
+    if(previous?.stamp===stamp)return previous.value;
+    const value=readPartitionReachSync(home,id,scope);
+    if(stamp===JSON.stringify(databaseStamp(file)))reachCache.set(key,{stamp,value});
+    return value;
+  };
   const sourceProject=(id:string)=>{
     const title=sourceTitles.get(id);
-    if(title===undefined||!readPartitionReachSync(sourceHome,id,'copy-source'))throw denied();
+    if(title===undefined||!reach(sourceHome,id,'copy-source'))throw denied();
     return {title};
   };
   const targetProject=(id:string)=>targetCatalog(catalog=>{
@@ -78,7 +91,7 @@ export function projectCopyContent(input:{sourceHome:string;targetHome:string;ta
   const context=(home:string,spaceId:string,direction:'source'|'target',id:string,plugin:string,check:()=>void):AggregateCopyContext=>{
     const member=()=>{
       check();
-      const catalog=readPartitionReachSync(home,id,direction==='target'?'copy-target':'copy-source');
+      const catalog=reach(home,id,direction==='target'?'copy-target':'copy-source');
       const entry=reachEntry(plugin);
       if(!catalog||!entry||!pluginReachable(entry,catalog))throw denied();
     };
@@ -101,27 +114,45 @@ export function projectCopyContent(input:{sourceHome:string;targetHome:string;ta
     };
   };
   return {
+    missingOwners(content){
+      const target=existingPartitionPluginHost(targetHome);
+      return [...new Set(content.filter(row=>{
+        if(row.ownerId===artifactProjectCopyOwnerId||!reachEntry(row.ownerId))return false;
+        const record=target?.copyOwner(row.ownerId)?.record();
+        return !record||!['installed','running','stopped'].includes(record.state);
+      }).map(row=>row.title))];
+    },
     async extraSources(projectIds,check){
       check();
       const space=readStorageSpace(sourceHome);
       if(space?.kind!=='local')throw denied();
-      sourceTitles=await sourceWithCatalog({homeDirectory:sourceHome},catalog=>new Map(catalog.listProjects().filter(row=>projectIds.includes(row.project_id)&&!catalog.recycle.isRecycled(row.project_id)).map(row=>[row.project_id,row.display_name])));
+      sourceTitles=await sourceWithCatalog({homeDirectory:sourceHome},catalog=>new Map(catalog.listPartitions().filter(row=>projectIds.includes(row.project_id)&&!catalog.recycle.isRecycled(row.project_id)).map(row=>[row.project_id,row.display_name])));
       check();
       if(sourceTitles.size!==projectIds.length)throw denied();
       if(!existingPartitionPluginHost(sourceHome))declarePartitionPlugins(sourceHome);
       const platform=existingPartitionPluginHost(sourceHome);
       const opened:CopyPort[]=[];
-      const sources:ProjectCopySource[]=[{ownerId:artifactProjectCopyOwnerId,title:'Artifacts',owner:createArtifactProjectCopyOwner(artifactScope(sourceHome,space.spaceId,'source',check))}];
+      const producers=new Map<string,NonNullable<ProjectCopyOwner['artifactVersions']>>();
+      const sources:ProjectCopySource[]=[{ownerId:artifactProjectCopyOwnerId,title:'Artifacts',owner:createArtifactProjectCopyOwner({
+        ...artifactScope(sourceHome,space.spaceId,'source',check),
+        producerVersions(version,projectId){
+          check();sourceProject(projectId);
+          return producers.get(targetKey(projectId,version.producer_plugin_id));
+        },
+      })}];
       try{
         for(const id of platform?.copyPlugins()??[]){
           const registration=platform!.copyOwner(id),entry=reachEntry(id);
           if(!registration||!entry)continue;
           const ports=new Map<string,CopyPort>();
           for(const projectId of sourceTitles.keys()){
-            const catalog=readPartitionReachSync(sourceHome,projectId,'copy-source');
+            const catalog=reach(sourceHome,projectId,'copy-source');
             if(!catalog||!pluginReachable(entry,catalog))continue;
             const port=openPartitionProjectCopyOwner(sourceHome,projectId,registration,context(sourceHome,space.spaceId,'source',projectId,id,check));
-            if(port){ports.set(projectId,port);opened.push(port);}
+            if(port){
+              ports.set(projectId,port);opened.push(port);
+              if(port.owner.artifactVersions)producers.set(targetKey(projectId,id),port.owner.artifactVersions);
+            }
           }
           if(ports.size)sources.push({ownerId:id,title:registration.definition.manifest.name,owner:combineSourcePorts(ports)});
         }
@@ -143,7 +174,7 @@ export function projectCopyContent(input:{sourceHome:string;targetHome:string;ta
       if(!port)return null;
       const key=targetKey(projectId,ownerId);
       targetReferences.set(key,port);
-      return {owner:port.owner,close(){targetReferences.delete(key);port.close();}};
+      return {owner:port.owner,authorize:()=>port.authorize(),close(){targetReferences.delete(key);port.close();}};
     },
   };
 }

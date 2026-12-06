@@ -157,6 +157,22 @@ function copyRecord(asset:Parameters<PluginSyncCollectionCopy['validate']>[0],sp
   if(!projectId||kind!=='todo'||!id)invalid();
   return {projectId,id,...validate(asset.value,id,spaceId)};
 }
+function copyLink(value:unknown):TodoLink {
+  if(!plain(value)||typeof value.link_id!=='string'||!plain(value.subject)||
+    typeof value.subject.id!=='string'||typeof value.subject.kind!=='string'||
+    typeof value.title!=='string'||typeof value.added_at!=='string')invalid();
+  let open:TodoLink['open']=null;
+  if(value.open!==null){
+    if(!plain(value.open)||typeof value.open.surface!=='string'||typeof value.open.id!=='string')invalid();
+    open={surface:value.open.surface,id:value.open.id};
+  }
+  const {kind,relation,outcome}=value;
+  if(kind!=='goal'&&kind!=='material'&&kind!=='todo'&&kind!=='outcome'&&kind!=='work')invalid();
+  if(relation!==null&&relation!=='blocked_by'&&relation!=='blocks'&&relation!=='split_from'&&relation!=='merged'&&relation!=='related')invalid();
+  if(outcome!==null&&outcome!=='draft'&&outcome!=='done')invalid();
+  return {link_id:value.link_id,kind,relation,outcome,subject:{id:value.subject.id,kind:value.subject.kind},
+    title:value.title,added_at:value.added_at,open};
+}
 function linkKind(link:TodoLink){
   if(link.kind==='todo')return todoKind;
   if(link.kind==='goal')return goalKind;
@@ -194,7 +210,7 @@ const todoCopy:PluginSyncCollectionCopy={
       if(Array.isArray(state))return state.map(rebase);
       if(!plain(state))return state;
       return Object.fromEntries(Object.entries(state).map(([name,value])=>{
-        if(name==='link_added'&&plain(value))return [name,link(value as unknown as TodoLink)];
+        if(name==='link_added'&&plain(value))return [name,link(copyLink(value))];
         if(name==='links'&&Array.isArray(value))return [name,value.map(link)];
         if(name==='sources'&&Array.isArray(value))return [name,value.map(source)];
         return [name,rebase(value)];

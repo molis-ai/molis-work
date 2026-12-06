@@ -161,3 +161,5 @@ SQL 内容 owner 可声明 `ProjectReplicaTable.journalUpdateCondition`，仅决
 Module 持有的 Home 内容使用 home-store 的 path/owner，Host 从现有 HomeStoreDeclaration.replication 取得工厂并核对主人；插件目录不 import Module 实现。项目 section 墓碑在同一事务以空行集调用 owner restore，仅保留本机高水位，不恢复业务对象。
 
 For section-based project forks, opt in through SyncSectionsDefinition.copy and expose the binding through partitionSync. Return stable asset IDs, enumerate references and regenerate identities using the copy receipt. Reuse owner validation and the library transaction. Keep opaque user text unchanged. The owner must never replay approval effects.
+
+A collection that publishes fixed versions with object identities in its origin, metadata or payload can declare `copy.artifactVersions`. Report typed references from the saved version and project only the fields owned by the producer. Return null for unrelated types. Never infer identities from free text. The Artifact owner computes the digest and size of the projected payload.

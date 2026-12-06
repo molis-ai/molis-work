@@ -23,7 +23,8 @@ export interface LocalProjectsCopyContext {
   readonly sourceWithCatalog: LocalWebCatalogRunner;
   readonly targetWithCatalog: LocalWebCatalogRunner;
   readonly extraSources?: (projectIds: readonly string[], check: () => void) => Promise<{ sources: readonly ProjectCopySource[]; authorize?():void; close(): void }>;
-  readonly extraTarget?: (ownerId: string, check: () => void, projectId: string | null) => { owner: ProjectCopyOwner; close(): void } | null;
+  readonly extraTarget?: (ownerId: string, check: () => void, projectId: string | null) => { owner: ProjectCopyOwner; authorize?(): void; close(): void } | null;
+  missingOwners?(rows:ProjectCopyPreviewView['content']):readonly string[];
   quota?(): Promise<{usedBytes:number;limitBytes:number}|null>;
   authorize(): void;
 }
@@ -35,6 +36,7 @@ export interface LocalProjectsCopyPreviewResult {
   readonly preview: ProjectCopyPreviewView;
   readonly targetSpaceId: string;
   readonly projects: readonly CopyProjectView[];
+  readonly missingOwners:readonly string[];
   readonly estimatedBytes:number;
   readonly quota:{usedBytes:number;limitBytes:number;availableBytes:number;exceedsAvailable:boolean}|null;
   readonly localOnly:typeof localOnly;
@@ -168,7 +170,7 @@ export async function previewLocalProjectsCopy(
     const observed=await context.quota?.().catch(()=>null)??null;
     checkSpaces();
     const availableBytes=observed?Math.max(0,observed.limitBytes-observed.usedBytes):0;
-    return { preview:view,targetSpaceId:context.targetSpaceId,estimatedBytes,
+    return { preview:view,missingOwners:context.missingOwners?.(view.content)??[],targetSpaceId:context.targetSpaceId,estimatedBytes,
       projects:selected.map(project=>({...project,content:view.content.filter(row=>row.projectId===project.project_id).map(({projectId:_,...row})=>row)})),
       quota:observed?{...observed,availableBytes,exceedsAvailable:estimatedBytes>availableBytes}:null,
       localOnly,unsupportedPlugins:unsupportedPlugins(selected,extra.sources),
@@ -226,6 +228,7 @@ export async function executeLocalProjectsCopy(
       sources,
       authorize: checkSpaces,
     });
+    if(context.missingOwners?.(preview.view.content).length)throw new ActionError('actions.unavailable','请先在个人空间启用所需插件，再重新预览');
     const authorizeCopy=()=>{checkSpaces();extra.authorize?.();checkSpaces();};
     const receipt = await executeProjectCopy({
       operationId: input.operationId,

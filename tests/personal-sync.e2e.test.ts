@@ -453,7 +453,7 @@ test('PCSYNC-OPT-18 grouped collections, transfer progress, and portable project
       const path=new URL(String(url),location.href).pathname;
       if(!path.startsWith('/api/sync'))return original(url,init);
       if(path==='/api/sync/copy/projects')return Response.json({projects:[{project_id:'p1',display_name:'Local Alpha'},{project_id:'p2',display_name:'Local Beta'}]});
-      if(path==='/api/sync/copy/preview')return Response.json({projects:[{project_id:'p1',display_name:'Local Alpha',content:[{title:'Design documents',objectCount:3,savedBytes:330,attachmentBytes:500}]},{project_id:'p2',display_name:'Local Beta',content:[]}],quota:{availableBytes:100,exceedsAvailable:true},estimatedBytes:830,unsupportedPlugins:['Offline Tool'],preview:{assetCount:2,savedBytes:330,fingerprint:'f'.repeat(64)}});
+      if(path==='/api/sync/copy/preview')return Response.json({projects:[{project_id:'p1',display_name:'Local Alpha',content:[{title:'Design documents',objectCount:3,savedBytes:330,attachmentBytes:500}]},{project_id:'p2',display_name:'Local Beta',content:[]}],quota:{availableBytes:100,exceedsAvailable:true},estimatedBytes:830,missingOwners:[],unsupportedPlugins:['Offline Tool'],preview:{blockers:[],assetCount:2,savedBytes:330,fingerprint:'f'.repeat(64)}});
       if(path==='/api/sync/copy/execute'){window.copyExecCalls.push(JSON.parse(init.body));return Response.json({status:'local_ready_pending_sync',unsupportedPlugins:['Offline Tool']});}
       return Response.json({
         available:true,device:{automatic:true},policy:{spaceId:'opt18-space',revision:1,selections:[platformSel,pluginSel]},

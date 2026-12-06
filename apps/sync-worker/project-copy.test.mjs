@@ -35,10 +35,13 @@ test('PCSYNC-OPT-15 copied Goal content opens in a second personal Home through 
   },{activatePlugins:true});
   const [a,b]=runtimes;
   for(const runtime of runtimes)await runtime.registration.refresh();
+  const personal=await a.withCatalog({homeDirectory:targetHome},c=>c.ensurePersonalSpace('alice'));
+  await a.withCatalog({homeDirectory:targetHome},c=>c.addProjectPlugin({project_id:personal.project_id,plugin_id:'goals',actor_id:'alice'}));
+  await a.host.withProject(molisWorkHostProjectReference({databasePath:personal.database_path,projectId:personal.project_id}),async()=>{},{activatePlugins:true});
   const opts={sourceHome,targetHome,targetSpaceId:space.spaceId,sourceWithCatalog,targetCatalog:a.readCatalog};
   const ctx={...opts,...projectCopyContent(opts),actorId:'alice',targetWithCatalog:a.withCatalog,authorize:check,quota:async()=>({usedBytes:1,limitBytes:1})};
   const projectIds=[source.project_id],preview=await previewLocalProjectsCopy(ctx,projectIds);
-  assert.equal(preview.quota.exceedsAvailable,true);
+  assert.equal(preview.quota.exceedsAvailable,true);assert.deepEqual(preview.missingOwners,[]);
   assert.ok(preview.projects[0].content.some(row=>row.ownerId===goalSyncSelection.plugin_id),JSON.stringify(preview.projects));
   const request={projectIds,fingerprint:preview.preview.fingerprint,operationId:'copy-local-research'};
   await executeLocalProjectsCopy(ctx,request);

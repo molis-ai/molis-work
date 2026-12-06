@@ -102,7 +102,24 @@ export function openPartitionProjectCopyOwner(home:string,projectId:string,regis
       if(asset.kind===undefined&&rows.length===1)return rows[0]!;
       throw unavailable();
     };
+    const producers=rows.filter(row=>row.owner.artifactVersions);
+    const verifyProducer=(version:{producer_plugin_id:string;producer_binding_signature:string},id:string|null)=>{
+      if(id!==projectId||version.producer_plugin_id!==manifest.plugin_uuid||
+        version.producer_binding_signature!==manifest.publisher.signature)throw unavailable();
+    };
     const owner:ProjectCopyOwner={kinds,
+      artifactVersions:producers.length?{
+        references(version,id){
+          verifyProducer(version,id);
+          return producers.flatMap(row=>invoke(row.binding,()=>row.owner.artifactVersions!.references(version,id)));
+        },
+        fork(version,identity){
+          verifyProducer(version,identity.sourceProjectId);
+          const projections=producers.map(row=>invoke(row.binding,()=>row.owner.artifactVersions!.fork(version,identity))).filter(value=>value!==null);
+          if(projections.length>1)throw unavailable();
+          return projections[0]??null;
+        },
+      }:undefined,
       snapshot(id){if(id!==projectId)throw unavailable();return rows.flatMap(row=>invoke(row.binding,()=>row.owner.snapshot(id).map(asset=>remember(row,asset))));},
       read(reference){if(reference.projectId!==projectId)throw unavailable();const row=rows.find(candidate=>candidate.owner.kinds.includes(reference.kind));
         if(!row)return null;const asset=invoke(row.binding,()=>row.owner.read(reference));return asset?remember(row,asset):null;},

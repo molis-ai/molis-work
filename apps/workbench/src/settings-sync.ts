@@ -519,6 +519,7 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
     });
     const copyNotes=(body,res)=>{
       body.append(node('p','settings-muted',readText("workbench.settings-sync.copy-stays")));
+      body.append(node('p','settings-muted',readText("workbench.settings-sync.copy-decisions")));
       if(res.unsupportedPlugins.length){
         body.append(node('p','',readText("workbench.settings-sync.copy-unsupported")));
         for(const name of res.unsupportedPlugins)body.append(node('p','settings-muted',name));
@@ -544,6 +545,17 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
           pBody.append(node('p','settings-muted',res.quota?readText("workbench.settings-sync.copy-quota",{bytes:quantity(res.quota.availableBytes)}):readText("workbench.settings-sync.copy-offline")));
           if(res.quota?.exceedsAvailable)pBody.append(node('p','',readText("workbench.settings-sync.copy-low")));
           copyNotes(pBody,res);
+          if(res.missingOwners.length){
+            pBody.append(node('p','settings-form-error',readText("workbench.settings-sync.copy-install")));
+            for(const name of res.missingOwners)pBody.append(node('p','settings-muted',name));
+            sheet("workbench.settings-sync.copy-local-projects",pBody,[]);
+            return;
+          }
+          if(res.preview.blockers.length){
+            pBody.append(node('p','settings-form-error',readText("workbench.settings-sync.copy-blocked",{count:quantity(res.preview.blockers.length)})));
+            sheet("workbench.settings-sync.copy-local-projects",pBody,[]);
+            return;
+          }
           sheet("workbench.settings-sync.copy-local-projects",pBody,[["workbench.settings-sync.copy-confirm",async()=>{
             const receipt=await request('/copy/execute',{projectIds:ids,fingerprint:res.preview.fingerprint,operationId:op},'POST');
             const result=node('div','');

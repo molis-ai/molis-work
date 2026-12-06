@@ -10,7 +10,7 @@ import { manifestWordResolver } from "./ui-text-provider.js";
 import type { PluginDueReminder, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { LocalSqliteStorage } from "@molis-ai/molis-work-storage";
 import type { OverviewLibrary } from "@molis-ai/molis-work-service-search";
-import { isHomePluginStoreRefusal, openHomePluginStore, openReadOnlyHomePluginStore, readHomePluginInstallations } from "./home-plugin-store.js";
+import { isHomePluginStoreRefusal, openHomePluginStore, withReadOnlyHomePluginStore, readHomePluginInstallations } from "./home-plugin-store.js";
 import { hostLog } from "./host-log.js";
 import { pluginStopReason } from "./plugin-stop-words.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -351,9 +351,7 @@ export class PartitionPluginHost {
     const installId=installIdentity(definition.manifest);
     return {definition,installId,bindings:definition.partitionSync,record:()=>{
       if(this.closed)return null;
-      const db=openReadOnlyHomePluginStore(this.home);
-      if(!db)return null;
-      try{return pluginInstallRecords(db).get(installId);}finally{db.close();}
+      return withReadOnlyHomePluginStore(this.home,db=>pluginInstallRecords(db).get(installId))??null;
     }};
   }
 

@@ -101,11 +101,20 @@ pub(super) async fn purged_heads(
         400,
         "INVALID_KEYS",
     )?;
+    // Bind one bounded batch as primary-key probes, keeping policy and heads in one snapshot.
+    let mut params = vec![
+        JsValue::from_str(&namespace),
+        JsValue::from_str(space),
+        JsValue::from_f64(revision as f64),
+    ];
+    params.extend(keys.iter().map(|key| JsValue::from_str(key)));
+    params.resize(23, JsValue::NULL);
     let rows = db.prepare("SELECT h.key,h.revision,h.purged_at AS server_purged_at
         FROM sync_policy p LEFT JOIN sync_heads h ON h.space=p.space AND h.namespace=?1
-          AND h.key IN (SELECT value FROM json_each(?2)) AND h.deleted_at IS NOT NULL AND h.purged_at IS NOT NULL
-        WHERE p.space=?3 AND p.revision=?4 AND EXISTS(SELECT 1 FROM json_each(p.namespaces) WHERE value=?1)")
-        .bind(&[namespace.as_str().into(), serde_json::to_string(&keys)?.into(), space.into(), JsValue::from_f64(revision as f64)])?
+          AND h.key IN (?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23)
+          AND h.deleted_at IS NOT NULL AND h.purged_at IS NOT NULL
+        WHERE p.space=?2 AND p.revision=?3 AND EXISTS(SELECT 1 FROM json_each(p.namespaces) n WHERE n.value=?1)")
+        .bind(&params)?
         .all().await?.results::<Value>()?;
     require(!rows.is_empty(), 409, "SYNC_POLICY_CONFLICT")?;
     Ok(

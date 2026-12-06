@@ -1,6 +1,5 @@
 import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, requireSynchronous, BACKGROUND_TASK_DONE_STATES, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, RUN_MISSED_KEPT_MS, runExpiredUntold, type ActionCallContext,
-  type RunsExpiryBounds } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, requireSynchronous, BACKGROUND_TASK_DONE_STATES, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { STATE_RING_FAMILIES, type StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { OverviewIndexRow, OverviewKind, OverviewOpen, OverviewReadResult, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -297,22 +296,20 @@ export interface HomeRun { readonly run_id: string; readonly title: string; read
 export interface HomeScheduledRuns { readonly current?: () => HomeScheduledRuns; readonly refreshing?: readonly string[]; readonly unavailable?: readonly string[]; readonly updating?: boolean; readonly upcoming: HomeRun[]; readonly missed: HomeRun[]; readonly expired: ReadonlyMap<HomeRunsOwner, number>; readonly owners: readonly HomeRunsOwner[] }
 
 /**
- * The partitions' scheduled runs (V17): what comes before `until`, what was missed in the last seven days and nobody decided on, and per
- * owner how many expired since the person was last told (`bounds`, from the Home's own marks by owner).
+ * The partitions' scheduled runs (V17): upcoming runs before `until` (missed runs are never backfilled, User 2026-12-06 §5.3).
  */
-export async function homeScheduledRuns(source: HomeOverviewSource, partitions: readonly HomeOverviewPartition[], window: { readonly now: Date; readonly until: Date },
-  bounds: (owner: HomeRunsOwner) => RunsExpiryBounds): Promise<HomeScheduledRuns | null> {
+export async function homeScheduledRuns(source: HomeOverviewSource, partitions: readonly HomeOverviewPartition[], window: { readonly now: Date; readonly until: Date }): Promise<HomeScheduledRuns | null> {
   const read = await homeOverviewRows(source, partitions, ["scheduled_run"]);
   if (!read) return null;
-  const summarize = (rows: readonly OverviewIndexRow[]) => ({ ...scheduledRunsOf(rows, read.manifests, window, bounds), ...(read.unavailable && { unavailable: read.unavailable }),
+  const summarize = (rows: readonly OverviewIndexRow[]) => ({ ...scheduledRunsOf(rows, read.manifests, window), ...(read.unavailable && { unavailable: read.unavailable }),
     ...(read.refreshing && { updating: true, refreshing: read.refreshing }) });
   return { ...summarize(allOverviewRows(read, read)), current: () => summarize(allOverviewRows(read, read.currentPage())) };
 }
 
 /** The same, from rows already read: each owner is a (partition, plugin), named by its Manifest. */
 export function scheduledRunsOf(rows: readonly OverviewIndexRow[], manifests: ReadonlyMap<string, Pick<PluginManifest, "plugin_uuid" | "name">>,
-  window: { readonly now: Date; readonly until: Date }, bounds: (owner: HomeRunsOwner) => RunsExpiryBounds): HomeScheduledRuns {
-  const now = window.now.getTime(), until = window.until.getTime(), listedAfter = now - RUN_MISSED_KEPT_MS;
+  window: { readonly now: Date; readonly until: Date }): HomeScheduledRuns {
+  const now = window.now.getTime(), until = window.until.getTime();
   const owners = new Map<string, HomeRunsOwner>(), upcoming: HomeRun[] = [], missed: HomeRun[] = [], expired = new Map<HomeRunsOwner, number>();
   for (const row of rows) {
     const manifest = manifests.get(row.plugin_id), title = stringField(row, "title"), dueAt = stringField(row, "due_at");
@@ -323,13 +320,7 @@ export function scheduledRunsOf(rows: readonly OverviewIndexRow[], manifests: Re
     const needs = (Array.isArray(row.fields.needs) ? row.fields.needs : []).filter((need): need is "network" | "model" => need === "network" || need === "model");
     const run = { run_id: row.row_id, title, due_at: dueAt, needs, open: open ? { surface: open.surface, id: open.id } : null, owner };
     const missedAt = stringField(row, "missed_at"), due = Date.parse(dueAt);
-    if (missedAt === undefined) {
-      if (due > now && due <= until) upcoming.push(run);
-    } else if (due > listedAfter) {
-      missed.push({ ...run, missed_at: missedAt });
-    } else if (runExpiredUntold({ due_at: dueAt, missed_at: missedAt }, bounds(owner))) {
-      expired.set(owner, (expired.get(owner) ?? 0) + 1);
-    }
+    if (missedAt === undefined && due > now && due <= until) upcoming.push(run);
   }
   return { upcoming, missed, expired, owners: [...owners.values()] };
 }

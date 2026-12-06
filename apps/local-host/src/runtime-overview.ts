@@ -1,8 +1,8 @@
 import { networkInterfaces } from "node:os";
-import { ActionError, RUN_DECISION_INPUT_TYPE, RUN_DECISION_OUTPUT_TYPE, RUNS_OVERVIEW_INPUT_TYPE, RUNS_OVERVIEW_OUTPUT_TYPE, runsExpiryBounds, type ActionReference, type RunsExpiryBounds, type ActionView,
+import { ActionError, RUN_DECISION_INPUT_TYPE, RUN_DECISION_OUTPUT_TYPE, RUNS_OVERVIEW_INPUT_TYPE, RUNS_OVERVIEW_OUTPUT_TYPE, type ActionReference, type ActionView,
   type MissedRun, type RunDecided, type RunDecision, type RunsOverview, type RunsWindow, type ScheduledRun } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
-import type { HomeRunsOwner, HomeScheduledRuns } from "./home-overview.js";
+import type { HomeScheduledRuns } from "./home-overview.js";
 import { expiredOwnerKey, type ExpiredSeen } from "./runs-expired-seen.js";
 import type { RuntimeGap } from "./host-presence.js";
 
@@ -41,10 +41,9 @@ export interface RuntimeOverview {
 export interface RunsClient { discover(): Promise<readonly ActionView[]>; invoke(reference: Required<ActionReference>, input: unknown): Promise<unknown> }
 export interface RuntimeOverviewPorts {
   /**
-   * The partitions' runs as their plugins wrote them into the overview (`homeScheduledRuns`), up to `until`, with each owner's expired runs
-   * counted from its `bounds`; null when no overview is read here.
+   * The partitions' runs as their plugins wrote them into the overview (`homeScheduledRuns`), up to `until`; null when no overview is read here.
    */
-  projectRuns(window: { readonly now: Date; readonly until: Date }, bounds: (owner: HomeRunsOwner) => RunsExpiryBounds): Promise<HomeScheduledRuns | null>;
+  projectRuns(window: { readonly now: Date; readonly until: Date }): Promise<HomeScheduledRuns | null>;
   readableProjects?(ids: readonly string[]): readonly string[];
   within<T>(projectId: string | null, work: (client: RunsClient) => Promise<T>): Promise<T | undefined>;
   now(): Date;
@@ -121,9 +120,8 @@ export async function runtimeOverview(ports: RuntimeOverviewPorts, signal?: Abor
     if (rows.expired) expired.set(rows.title, (expired.get(rows.title) ?? 0) + rows.expired);
   };
   // The partitions' runs from the overview, and the Home's own owners, at the same time.
-  const window_ = (projectId: string, pluginId: string) => window(projectId, pluginId);
   const [collected] = await Promise.all([
-    ports.projectRuns({ now, until: new Date(now.getTime() + UPCOMING_HOURS * 3_600_000) }, owner => runsExpiryBounds(window_(owner.project_id, owner.plugin_id))),
+    ports.projectRuns({ now, until: new Date(now.getTime() + UPCOMING_HOURS * 3_600_000) }),
     ports.within(null, async client => {
       const views = (await client.discover()).filter(view => isOverview(view) && view.action.scope === "home");
       await Promise.all(views.map(async view => {

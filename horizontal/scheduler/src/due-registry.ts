@@ -1,5 +1,5 @@
 import type { OverviewIndexStage } from "@molis-ai/molis-work-contracts/services/search";
-import { ActionError, RUN_MISSED_KEPT_MS, runHasExpired } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, runIsMissed } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_REFRESH_ENTRY_KEY } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { DueEntryOwner, DueEntryRecord, DueEntrySource, DueExpiredRecord } from "@molis-ai/molis-work-contracts/services/scheduler";
@@ -12,10 +12,9 @@ export type { DueEntryOwner, DueEntryRecord, DueEntrySource, DueExpiredRecord };
  * some time, kept in the Home so that the instance need not be running until then. At the time it wakes only that plugin in that partition
  * (S-partition-wake-scope), never a whole supervisor. Entries come from two places: the plugin registers its own (`plugin`), and the
  * overview index registers each reminder time it read from the plugin's overview table (`overview`), so a reminder synced in from another
- * device rings too. An entry that is seven days past its time when it is reached is not run but kept as expired, the rule batch 95-3
- * (#2151) gave missed runs (`runHasExpired`). Each entry taken off is noted in `due_done` with its time, so an overview reminder read
- * again at the same time does not ring twice; notes older than the expiry window are dropped. Entries go with the plugin's disabling or
- * uninstalling and with the partition.
+ * device rings too. An entry reached past the missed grace period (`runIsMissed`) is never backfilled and is recorded as expired
+ * (User 2026-12-06 §5.3, replacing the 7-day backfill window). Each entry taken off is noted in `due_done` with its time, so an overview
+ * reminder read again at the same time does not ring twice. Entries go with the plugin's disabling or uninstalling and with the partition.
  */
 export const DUE_REGISTRY_STORE = "due-registry";
 export const DUE_REGISTRY_BASELINE: SqliteBaseline = { version: 1, schema: `
@@ -179,8 +178,8 @@ export class DueRegistry {
 
   /**
    * One page due by the start of this round, in time order, without taking it off: an entry goes only once its wake succeeded (`settle`), so a wake that fails
-   * or a Host that stops halfway leaves it to be tried again and no reminder is lost. An entry seven days past its time is taken off here and
-   * kept as expired (batch 95-3). A projection refresh rebuilds current data whenever the Host returns.
+   * or a Host that stops halfway leaves it to be tried again within the missed grace window. An entry past `RUN_MISSED_GRACE_MS` (`runIsMissed`) is taken off here and
+   * kept as expired without waking (User 2026-12-06 §5.3: missed runs are not backfilled). A projection refresh rebuilds current data whenever the Host returns.
    */
   dueNow(request: PageRequest = {}, now = this.now()): { due: DueEntryRecord[]; expired: DueExpiredRecord[]; next_cursor: string | null } {
     const at = now.toISOString();
@@ -189,7 +188,7 @@ export class DueRegistry {
       const due: DueEntryRecord[] = [], expired: DueExpiredRecord[] = [];
       for (const raw of page.items) {
         const row = rowOf(raw);
-        if ((row.source === "plugin" && row.entry_key === OVERVIEW_REFRESH_ENTRY_KEY) || !runHasExpired(row.due_at, now.getTime())) {
+        if ((row.source === "plugin" && row.entry_key === OVERVIEW_REFRESH_ENTRY_KEY) || !runIsMissed(row.due_at, now.getTime())) {
           due.push(row);
           continue;
         }
@@ -225,9 +224,8 @@ export class DueRegistry {
     if (!removed) return false;
     this.db.prepare("INSERT OR REPLACE INTO due_done VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
       .run(entry.install_id, entry.plugin_id, entry.partition_id, entry.entry_key, entry.source, entry.due_at, outcome, at);
-    // A plugin's own entry is never read again, so its woken note serves nothing, and its expired note is kept for the expiry window
-    // once more. An overview note lives as long as its reminder is in the table (`replaceOverview`).
-    this.db.prepare("DELETE FROM due_done WHERE source = 'plugin' AND (outcome = 'woken' OR done_at < ?)").run(new Date(Date.parse(at) - RUN_MISSED_KEPT_MS).toISOString());
+    // A plugin's own entry is never read again, so its woken note serves nothing. An overview note lives as long as its reminder is in the table (`replaceOverview`).
+    this.db.prepare("DELETE FROM due_done WHERE source = 'plugin' AND outcome = 'woken'").run();
     return true;
   }
 

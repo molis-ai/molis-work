@@ -4,9 +4,11 @@ import type { PagesPage } from "./page.js";
 const uiText = globalThis.t;
 
 /** The line under the editor: what is wrong or pending, or nothing. */
-export function showNote(page: PagesPage, text: string, isError?: boolean) {
+export function showNote(page: PagesPage, text: string, isError?: boolean, externalRevision?: number) {
   const { note } = page;
   if (!note) return;
+  if (externalRevision === undefined) delete note.dataset.externalRevision;
+  else note.dataset.externalRevision = String(externalRevision);
   if (!text && page.sel?.publication_pending) text = uiText.text("pages.note.publication-pending");
   // While the open body cannot be shown, clearing other notes leaves this one: the page is read-only for that reason.
   if (!text && page.unshowable) { text = uiText.text("pages.note.unshowable"); isError = true; }

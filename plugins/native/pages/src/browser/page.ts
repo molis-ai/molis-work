@@ -49,7 +49,7 @@ export interface PagesPage {
   readonly createMore: HTMLElement | null;
   readonly moveMenu: HTMLElement | null;
   records: PagesRecord[];
-  folders: PagesFolder[];
+  folders: Pick<PagesFolder, "id" | "title">[];
   sel: PagesRecord | null;
   editorEpoch: number;
   editor: PagesEditor | null;
@@ -59,8 +59,9 @@ export interface PagesPage {
   templateFolderId: string;
   goals: Goal[];
   movingId: string;
+  readonly closedFolders: Set<string>;
   suppressFoldToggleUntil: number;
-  listSeq: number;
+  listQueue: Promise<void>;
   selectionSeq: number;
   openingId: string | null;
   editRev: number;
@@ -98,7 +99,7 @@ export function createPage(host: PagesHost, Editor: PagesEditorApi): PagesPage |
     confirmDialog: el<HTMLDialogElement>("[data-pages-confirm]"), nameDialog: el<HTMLDialogElement>("[data-pages-name]"), templateDialog: el<HTMLDialogElement>("[data-pages-template-dialog]"),
     moreMenu: el("[data-pages-more-menu]"), moreButton: el("[data-pages-more]"), createMenu: el("[data-pages-create-menu]"), createMore: el("[data-pages-create-more]"), moveMenu: el("[data-pages-move-menu]"),
     records: [], folders: [], sel: null, editorEpoch: 0, editor: null, saveTimer: 0, filling: false, query: "", templateFolderId: "", goals: [], movingId: "",
-    suppressFoldToggleUntil: 0, listSeq: 0, selectionSeq: 0, openingId: null, editRev: 0, dirty: false, unshowable: false, saveQueue: Promise.resolve(),
+    closedFolders: new Set(), suppressFoldToggleUntil: 0, listQueue: Promise.resolve(), selectionSeq: 0, openingId: null, editRev: 0, dirty: false, unshowable: false, saveQueue: Promise.resolve(),
     publishing: new Set(), picked: new Set(), focusNow: null, focusShown: null, toolsKey: "", landing: { report() {} }, commentOpen: async () => {}, fresh: new Map(), lifetime: undefined,
     importing: { files: [], busy: false, blocked: false, finished: [], submission: null, project: "", base: "" },
   };

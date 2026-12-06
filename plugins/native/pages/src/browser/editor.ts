@@ -10,18 +10,38 @@ import type { Draft, DocumentAnswer, PagesRecord } from "./types.js";
 
 const uiText = globalThis.t;
 
-/** Keeps the open record in the list and on screen; `redraw` puts its text into the editor again. */
-export function remember(page: PagesPage, record: PagesRecord, redraw?: boolean) {
+/** Adopt an external revision in the existing EditorView. Its undo history, caret and open controls belong to this page. */
+export function remember(page: PagesPage, record: PagesRecord) {
+  const prior = page.sel;
+  if (!prior || prior.id !== record.id || record.version < prior.version) return;
+  const unsupported = Boolean(record.body && !page.Editor.canShow(record.body));
+  if (page.editor && record.version !== prior.version) {
+    const scroller = page.el(".pages-workspace"), top = scroller?.scrollTop;
+    page.filling = true;
+    try {
+      if (page.unshowable !== unsupported) page.Editor.setDoc(page.editor, unsupported ? page.Editor.emptyDoc() : record.body);
+      else if (!unsupported) page.Editor.absorb(page.editor, prior.body, record.body);
+    } finally {
+      page.filling = false;
+      if (scroller && top !== undefined) scroller.scrollTop = top;
+    }
+  }
+  page.unshowable = unsupported;
+  page.editor?.view?.setProps({ editable: () => !page.unshowable });
+  page.titleInput.disabled = unsupported;
+  if (page.titleInput.value !== record.title) {
+    const { selectionStart, selectionEnd, selectionDirection } = page.titleInput;
+    page.titleInput.value = record.title;
+    if (document.activeElement === page.titleInput && selectionStart != null && selectionEnd != null) {
+      page.titleInput.setSelectionRange(selectionStart, selectionEnd, selectionDirection ?? undefined);
+    }
+  }
   page.sel = record;
-  const index = page.records.findIndex((item) => item.id === record.id);
-  if (index >= 0) page.records[index] = record;
-  else page.records.unshift(record);
-  renderList(page);
   page.titleEl.textContent = record.title;
   page.statusEl.textContent = uiText.text("pages.status.saved"); page.statusEl.dataset.mwState = "saved";
   markSelected(page, record.id);
   syncEditorChrome(page);
-  if (redraw) fillEditor(page, record);
+  showNote(page, "", false);
 }
 
 function ensureEditor(page: PagesPage, body: unknown) {
@@ -82,6 +102,7 @@ export function draftOf(page: PagesPage): Draft | null {
 
 export function storeDocument(page: PagesPage, document: PagesRecord) {
   const index = page.records.findIndex((item) => item.id === document.id);
+  if (index >= 0 && page.records[index]!.version > document.version) return;
   if (index >= 0) page.records[index] = document;
   else page.records.unshift(document);
   renderList(page);
@@ -95,7 +116,7 @@ export function storeDocument(page: PagesPage, document: PagesRecord) {
  */
 export function adoptSaved(page: PagesPage, draft: Draft, saved: PagesRecord): PagesRecord {
   storeDocument(page, saved);
-  if (!page.sel || page.sel.id !== draft.id) return saved;
+  if (!page.sel || page.sel.id !== draft.id || saved.version < page.sel.version) return saved;
   if (page.editor && !page.unshowable && JSON.stringify(saved.body) !== JSON.stringify(draft.body)) {
     page.filling = true;
     try { page.Editor.absorb(page.editor, draft.body, saved.body); } finally { page.filling = false; }
@@ -105,6 +126,7 @@ export function adoptSaved(page: PagesPage, draft: Draft, saved: PagesRecord): P
   page.titleEl.textContent = saved.title;
   markSelected(page, saved.id);
   syncEditorChrome(page);
+  if (page.note?.dataset.externalRevision && saved.version >= Number(page.note.dataset.externalRevision)) showNote(page, "", false);
   if (page.editRev === draft.version && !page.saveTimer) { page.statusEl.textContent = uiText.text("pages.status.saved"); page.statusEl.dataset.mwState = "saved"; }
   return saved;
 }

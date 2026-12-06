@@ -185,20 +185,19 @@ export function absorbBlocks(view: EditorView, sent: unknown, saved: unknown): b
     next.splice(before + 1, 0, node);
   });
   if (next.length === current.length && next.every((node, index) => node === current[index])) return false;
-  const head = view.state.selection.head;
-  let caretId: string | null = null;
-  let caretOffset = 0;
-  doc.forEach((node, offset) => {
-    if (head >= offset && head <= offset + node.nodeSize && typeof node.attrs.id === "string") {
-      caretId = node.attrs.id;
-      caretOffset = head - offset;
-    }
-  });
   const tr = view.state.tr.replaceWith(0, doc.content.size, Fragment.from(next)).setMeta("addToHistory", false).setMeta(absorbed, true);
-  if (caretId !== null) {
-    tr.doc.forEach((node, offset) => {
-      if (node.attrs.id === caretId) tr.setSelection(TextSelection.near(tr.doc.resolve(offset + Math.min(caretOffset, node.nodeSize - 1))));
-    });
+  const selection = view.state.selection;
+  if (selection instanceof TextSelection) {
+    const position = (at: typeof selection.$head) => {
+      if (!at.depth) return tr.doc.resolve(tr.mapping.map(at.pos));
+      const id = at.node(1).attrs.id, within = at.pos - at.before(1);
+      let pos = Math.min(at.pos, tr.doc.content.size);
+      tr.doc.forEach((node, offset) => {
+        if (node.attrs.id === id) pos = offset + Math.min(within, node.nodeSize - 1);
+      });
+      return tr.doc.resolve(pos);
+    };
+    tr.setSelection(TextSelection.between(position(selection.$anchor), position(selection.$head)));
   }
   view.dispatch(tr);
   return true;

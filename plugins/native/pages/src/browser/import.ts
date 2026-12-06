@@ -1,6 +1,7 @@
+import { readDocuments } from "./library.js";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import { blankLeaving, dropBlank } from "./blank.js";
-import { loadList, openDocument, save } from "./document.js";
+import { openDocument, save } from "./document.js";
 import { firstCharacters, required, said, statusOf } from "./dom.js";
 import { closeCreate, closeMore, closeMove } from "./menus.js";
 import { noteFailure } from "./notes.js";
@@ -154,7 +155,7 @@ export function bindImport(page: PagesPage) {
       if (sameProject()) {
         page.query = ""; if (page.searchInput) page.searchInput.value = "";
         // Keep the successful receipt visible even if refreshing the library fails.
-        await loadList(page).catch(() => {});
+        await readDocuments(page, state.finished.map(document => document.id)).catch(() => {});
       }
     } catch (error) {
       const code = statusOf(error);

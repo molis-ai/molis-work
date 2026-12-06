@@ -46,7 +46,7 @@ async function openCommentBox(t: TestContext) {
     /** The comments the document keeps, by length in characters, oldest first: what the store holds, not what the page shows. */
     stored() {
       const checked = openPagesStore(homeDirectory, projectId!);
-      try { return checked.comments.list(page.id).flatMap(thread => thread.messages).filter(message => message.author === "user").map(message => [...message.body].length); }
+      try { return checked.comments.list(page.id).items.flatMap(thread => thread.messages).filter(message => message.author === "user").map(message => [...message.body].length); }
       finally { checked.close(); }
     },
   };

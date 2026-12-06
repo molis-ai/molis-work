@@ -187,7 +187,7 @@ test("W3-07-7-03 an authorized management action tool still executes through the
       } }] });
   });
   const context = { runtime_id: "management-actions", stable_work_context_id: "management-action-session", host_declares_stable: true };
-  await env.catalog.bindRuntimeContext({ context, project_id: env.project.project_id, actor_id: "user", user_confirmed: true });
+  await env.catalog.bindRuntimeContext({ context, project_id: env.project.project_id, actor_id: "user" });
   const web = new LocalHostHttpClient({ origin: env.origin, controlToken: env.token });
   const reference = { capability_id: action.capability_id, version: 1, provider_id: "management-routing" };
   await grantMcpAction(web, { clientId: actor, projectId: env.project.project_id, action: reference });

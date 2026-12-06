@@ -105,7 +105,7 @@ test("an external MCP client searches through the same action with only what it 
     const withHostCatalog = host.configurePersonalPlanning(home, withCatalog);
     await withHostCatalog({ homeDirectory: home }, catalog => catalog.bindRuntimeContext({
       context: { runtime_id: "search-client", stable_work_context_id: "search-session", host_declares_stable: true },
-      project_id: project.project_id, actor_id: "user", user_confirmed: true,
+      project_id: project.project_id, actor_id: "user",
     }));
     const transport = new StdioClientTransport({ command: process.execPath, args: ["--import", "tsx",
       fileURLToPath(new URL("../apps/desktop/launchers/mcp/server.ts", import.meta.url))], env: {

@@ -28,7 +28,7 @@ test("RAC-105-A-09: a forwarding MCP with no resident creates no Home business o
   const original = homeStorageTree(home);
   const listed = await remote.mcp.handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/list" });
   assert.ok((listed?.result as { tools: Array<{ name: string }> }).tools.some(tool => tool.name === "molis_work_v1_context_resolve"));
-  await assert.rejects(remote.mcp.callTool("molis_work_v1_context_create_and_bind", { display_name: "No fallback", user_confirmed: true, idempotency_key: "offline-create" }), { code: "actions.service_unavailable" });
+  await assert.rejects(remote.mcp.callTool("molis_work_v1_context_create_and_bind", { display_name: "No fallback", idempotency_key: "offline-create" }), { code: "actions.service_unavailable" });
   assert.equal(remote.localCatalogCalls(), 0);
   assert.deepEqual(homeStorageTree(home), original);
 });
@@ -39,7 +39,7 @@ test("RAC-105-A-09: the shipped stdio without an explicit Home refuses writes in
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const original = homeStorageTree(directory);
   assert.ok((await client.listTools()).tools.some(tool => tool.name === "molis_work_v1_context_resolve"));
-  const reply = await client.callTool({ name: "molis_work_v1_context_create_and_bind", arguments: { display_name: "No default Home", user_confirmed: true, idempotency_key: "missing-home" } });
+  const reply = await client.callTool({ name: "molis_work_v1_context_create_and_bind", arguments: { display_name: "No default Home", idempotency_key: "missing-home" } });
   assert.equal(reply.isError, true); assert.match(JSON.stringify(reply), /actions.home_required/);
   await client.close();
   assert.deepEqual(homeStorageTree(directory), original);
@@ -91,7 +91,7 @@ for (const stop of ["subject", "host"] as const) {
     resident.server.on("request", (request, response) => {
       if (request.url === "/api/internal/runtime-context") response.once("close", () => { if (!response.writableFinished) disconnected.resolve(); });
     });
-    const pending = remote.mcp.callTool("molis_work_v1_context_create_and_bind", { display_name: "Must be rolled back", user_confirmed: true, idempotency_key: `late-${stop}` });
+    const pending = remote.mcp.callTool("molis_work_v1_context_create_and_bind", { display_name: "Must be rolled back", idempotency_key: `late-${stop}` });
     const refusal = assert.rejects(pending, stop === "subject" ? /主体已变化/ : { code: "actions.host_closed" });
     await entered.promise;
     let closing: Promise<void> | undefined;

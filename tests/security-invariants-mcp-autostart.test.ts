@@ -183,7 +183,7 @@ test("RAC-625 RAC-628: tool-supplied command, Home, port, actor and invalid payl
   for (const input of [{ command: "/bin/echo" }, { home: "/another-home" }, { port: 0 }, { actor_id: "forged" }]) {
     await assert.rejects(server.callTool("molis_work_v1_context_resolve", input), { code: "mcp.unexpected_field" });
   }
-  await assert.rejects(server.callTool("molis_work_v1_context_bind", { project_id: "x", user_confirmed: "yes" }), { code: "actions.input_invalid" });
+  await assert.rejects(server.callTool("molis_work_v1_context_bind", { project_id: "x", binding_scope: "everywhere" }), { code: "actions.input_invalid" });
   await assert.rejects(stat(join(f.home, "projects")), { code: "ENOENT" });
 });
 

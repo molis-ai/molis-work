@@ -427,14 +427,12 @@ async function webProjectCatalogFixture() {
       context: alphaContext,
       display_name: "产品 Alpha",
       actor_id: "test-user",
-      user_confirmed: true,
       idempotency_key: "web-project-alpha-create",
     });
     const betaResolution = await catalog.createProjectAndBindRuntimeContext({
       context: betaContext,
       display_name: "产品 Beta",
       actor_id: "test-user",
-      user_confirmed: true,
       idempotency_key: "web-project-beta-create",
     });
     assert.ok(alphaResolution.project);

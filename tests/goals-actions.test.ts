@@ -131,7 +131,7 @@ async function openGoalsMcp(t: TestContext) {
   try {
     await host.configurePersonalPlanning(home, withCatalog)({ homeDirectory: home }, c => c.bindRuntimeContext({
       context: { runtime_id: "goals-actions", stable_work_context_id: "goals-actions-session", host_declares_stable: true },
-      project_id: project.project_id, actor_id: "user", user_confirmed: true,
+      project_id: project.project_id, actor_id: "user",
     }));
     const transport = new StdioClientTransport({ command: process.execPath, args: ["--import", "tsx", fileURLToPath(new URL("../apps/desktop/launchers/mcp/server.ts", import.meta.url))], env: {
       ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)),

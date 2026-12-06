@@ -619,7 +619,6 @@ test('PCSYNC-OPT-06 internal forwarded writes and /api/sync/copy/execute immedia
     }, undefined, origin);
     const created = await mcpServer.callTool('molis_work_v1_context_create_and_bind', {
       display_name: 'MCP转发触发同步项目',
-      user_confirmed: true,
       idempotency_key: 'mcp-notify-create',
     });
     assert.equal((JSON.parse(created) as { status: string }).status, 'bound');
@@ -632,7 +631,7 @@ test('PCSYNC-OPT-06 internal forwarded writes and /api/sync/copy/execute immedia
     now += 5 * hours; assert.equal((await (await req('/api/personal/status')).json()).identity?.userId, 'alice', "the page's own request renews it");
     for (let step = 0; step < 7; step++) {
       now += hours;
-      assert.equal((JSON.parse(await mcpServer.callTool('molis_work_v1_context_create_and_bind', { display_name: 'MCP转发触发同步项目', user_confirmed: true, idempotency_key: 'mcp-notify-create' })) as { status: string }).status, 'bound');
+      assert.equal((JSON.parse(await mcpServer.callTool('molis_work_v1_context_create_and_bind', { display_name: 'MCP转发触发同步项目', idempotency_key: 'mcp-notify-create' })) as { status: string }).status, 'bound');
     }
     now += hours + 60_000;
     assert.equal((await (await req('/api/personal/status')).json()).identity ?? null, null, "8 idle hours after the page's last request, however many sync checks ran");

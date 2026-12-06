@@ -118,7 +118,7 @@ test("RAC-105-A-09: a forwarding stdio with no resident refuses binding and dele
   const call = async (name: string, args: Record<string, unknown>) => (await server.handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) as
     { result: { isError: boolean; content: Array<{ text: string }> } }).result;
 
-  const bound = await call("molis_work_v1_context_bind", { project_id: project.project_id, user_confirmed: true });
+  const bound = await call("molis_work_v1_context_bind", { project_id: project.project_id });
   assert.equal(bound.isError, true, bound.content[0]?.text);
   assert.match(bound.content[0]?.text ?? "", /actions.service_unavailable/);
   const deleted = await call("molis_work_v1_project_delete", { project_id: project.project_id, delete_confirmed: true, idempotency_key: "mcp-forwarding-delete" });

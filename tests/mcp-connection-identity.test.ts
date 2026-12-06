@@ -45,10 +45,10 @@ test("a connection tool that is sent an actor refuses it and changes nothing", a
   const { home, withCatalog, host, call } = await fixture(t);
   const project = (await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "已有的项目", actor_id: "test-user" })));
   const arguments_: Record<string, Record<string, unknown>> = {
-    molis_work_v1_context_bind: { project_id: project.project_id, user_confirmed: true },
-    molis_work_v1_context_unbind: { user_confirmed: true },
-    molis_work_v1_context_reject_suggestion: { project_id: project.project_id, user_confirmed: true },
-    molis_work_v1_context_create_and_bind: { display_name: "不该建出来", user_confirmed: true, idempotency_key: "refused-create" },
+    molis_work_v1_context_bind: { project_id: project.project_id },
+    molis_work_v1_context_unbind: {},
+    molis_work_v1_context_reject_suggestion: { project_id: project.project_id },
+    molis_work_v1_context_create_and_bind: { display_name: "不该建出来", idempotency_key: "refused-create" },
     molis_work_v1_project_delete: { project_id: project.project_id, delete_confirmed: true, idempotency_key: "refused-delete" },
   };
   for (const name of FIVE) {
@@ -74,12 +74,12 @@ test("what the Host records is the MCP client and the Runtime Session of the cal
   const { home, withCatalog, host, call } = await fixture(t);
   const project = (await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "已有的项目", actor_id: "test-user" })));
 
-  assert.equal((await call("molis_work_v1_context_bind", { project_id: project.project_id, user_confirmed: true })).isError, false);
-  assert.equal((await call("molis_work_v1_context_unbind", { user_confirmed: true })).isError, false);
+  assert.equal((await call("molis_work_v1_context_bind", { project_id: project.project_id })).isError, false);
+  assert.equal((await call("molis_work_v1_context_unbind", {})).isError, false);
   assert.deepEqual(await withCatalog({ homeDirectory: home }, catalog => bindingActors(catalog, host.runtimeContext)), [["context.bound", "runtime:codex:identity-session"], ["context.unbound", "runtime:codex:identity-session"]]);
 
   // A host that says which Session each call is made in (the `_meta` of the call) is recorded by that Session.
-  const created = await call("molis_work_v1_context_create_and_bind", { display_name: "新建的项目", user_confirmed: true, idempotency_key: "identity-create" }, { "molis-work/sessionId": "per-call-session" });
+  const created = await call("molis_work_v1_context_create_and_bind", { display_name: "新建的项目", idempotency_key: "identity-create" }, { "molis-work/sessionId": "per-call-session" });
   assert.equal(created.isError, false, created.content[0]?.text);
   const createdId = (JSON.parse(created.content[0]!.text) as { connection: { project_id: string } }).connection.project_id;
   assert.equal((await withCatalog({ homeDirectory: home }, catalog => catalog.getProject(createdId))).display_name, "新建的项目");

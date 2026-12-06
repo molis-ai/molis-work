@@ -34,8 +34,7 @@ const value=(key:string,plugins=['goals'])=>({format:1,spaceId,project:{id:key,t
 test('PCSYNC-17/20 retained project lifecycle journals tombstone and explicit restore without allowing ordinary content to revive it', t => {
   const f=moduleFixture(t),p=f.create('project-recycle');
   const first=f.replica.next()!;f.replica.acknowledge(first.key,first.operationId,1);
-  const before=f.projects.recycle.inspect(p.project_id);
-  const input={project_id:p.project_id,actor_id:'alice',operation_id:'recycle',expected_state:before.state,recycled:true,confirmed:true};
+  const input={project_id:p.project_id,actor_id:'alice',operation_id:'recycle',recycled:true};
   const archived=f.projects.recycle.change(input,f.options.authorize);
   const tombstone=f.replica.next()!;
   assert.equal(tombstone.key,p.project_id);assert.equal(tombstone.base,1);assert.equal(tombstone.value,null);
@@ -47,7 +46,7 @@ test('PCSYNC-17/20 retained project lifecycle journals tombstone and explicit re
   assert.equal(f.replica.inspectConflict!(p.project_id)!.remote!==null,true);
   assert.deepEqual(f.projects.recycle.change(input,f.options.authorize),archived);
   assert.equal(f.replica.counts().pending,0,'receipt replay creates no new mutation');
-  f.projects.recycle.change({...input,operation_id:'restore',expected_state:archived.state,recycled:false},f.options.authorize);
+  f.projects.recycle.change({...input,operation_id:'restore',recycled:false},f.options.authorize);
   assert.equal(f.projects.query.getProject(p.project_id).display_name,p.display_name);
   assert.equal(f.replica.counts().pending,1);
   assert.equal(f.replica.next(),null,'an unresolved conflict still blocks the restored item upload');
@@ -302,9 +301,9 @@ test('PCSYNC-20 personal recycle HTTP rejects foreign space and request actor wh
  const server=createServer((req,res)=>{void handleProjectRecycleHttp(req,res,new URL(req.url!,'http://localhost'),home,withMolisWorkProjectCatalog,ports).then(handled=>{if(!handled){res.statusCode=404;res.end();}});});
  server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>new Promise<void>((resolve,reject)=>{server.close(error=>error?reject(error):resolve());server.closeAllConnections();}));
  const address=server.address();assert.ok(address&&typeof address!=='string');const origin='http://127.0.0.1:'+address.port,path='/api/settings/projects/'+p.project_id+'/recycle';
- const list=await (await fetch(origin+'/api/settings/projects/recycle')).json() as {items:{project_id:string;state:string}[]};assert.equal(list.items.length,1);assert.equal(JSON.stringify(list).includes(p.database_path),false);
+ const list=await (await fetch(origin+'/api/settings/projects/recycle')).json() as {items:{project_id:string}[]};assert.equal(list.items.length,1);assert.equal(JSON.stringify(list).includes(p.database_path),false);
  const post=(body:object,space=f.space.spaceId)=>fetch(origin+path,{method:'POST',headers:{'Content-Type':'application/json','x-molis-sync-space':space},body:JSON.stringify(body)});
- const input={operation_id:'http-recycle',expected_state:list.items[0]!.state,recycled:true,confirmed:true};
+ const input={operation_id:'http-recycle',recycled:true};
  assert.equal((await post(input,'another-space')).status,403);assert.equal((await post({...input,actor_id:'forged'})).status,400);assert.equal(releases,0);
  const response=await post(input);assert.equal(response.status,200);assert.equal(releases,1);
  await withMolisWorkProjectCatalog({homeDirectory:home},c=>assert.equal(c.recycle.isRecycled(p.project_id),true));

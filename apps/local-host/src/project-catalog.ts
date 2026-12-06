@@ -553,7 +553,7 @@ function terminalContextBinder(runtimeContexts: ReturnType<typeof createRuntimeC
     const workspace = input.cwd ? normalizeRuntimeWorkspaceContext({ canonical_path: input.cwd, realpath_verified: false }) : undefined;
     runtimeContexts.commands.bindRuntimeContextInTransaction({
       normalized: { runtime_id: input.runtime_id, stable_work_context_id: input.stable_work_context_id, ...(workspace ? { workspace } : {}) },
-      projectId: input.project_id, actorId: input.actor_id, rebindConfirmed: true, bindingScope: "session",
+      projectId: input.project_id, actorId: input.actor_id, bindingScope: "session",
     });
     notifySessionsDirectoriesChanged(homeDirectory);
   };

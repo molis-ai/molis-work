@@ -169,7 +169,7 @@ test("RAC-2918: an embedded MCP owning its Home restores a bound session and dis
     method: "tools/call",
     params: {
       name: "molis_work_v1_context_create_and_bind",
-      arguments: { display_name: "闸门重连", user_confirmed: true, binding_scope: "session", idempotency_key: "form-mcp-reconnect-1" },
+      arguments: { display_name: "闸门重连", binding_scope: "session", idempotency_key: "form-mcp-reconnect-1" },
     },
   }) as { result: { isError: boolean; content: Array<{ text: string }> } };
   assert.equal(created.result.isError, false, created.result.content[0]?.text);

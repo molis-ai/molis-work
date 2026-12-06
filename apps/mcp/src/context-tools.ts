@@ -25,14 +25,13 @@ export const CONTEXT_TOOLS: McpToolDefinition[] = [
   {
     name: "molis_work_v1_context_reject_suggestion",
     description:
-      "用户在当前 Runtime 对话明确拒绝一个宿主建议项目后，停止在当前 Session 重复建议它；不绑定、不删除项目，也不影响其他 Session。user_confirmed=true 只能用于用户在当前对话明确说出拒绝（例如「不是这个」）；沉默、超时或含糊回答不能调用本工具。",
+      "用户在当前 Runtime 对话明确拒绝一个宿主建议项目后，停止在当前 Session 重复建议它；不绑定、不删除项目，也不影响其他 Session。只在用户明确说出拒绝（例如「不是这个」）时调用；沉默、超时或含糊回答不算。",
     inputSchema: {
       type: "object",
       properties: {
         project_id: V1_STRING,
-        user_confirmed: { type: "boolean", description: "当前对话中用户已明确拒绝这个候选项目" },
       },
-      required: ["project_id", "user_confirmed"],
+      required: ["project_id"],
     },
   },
   {
@@ -43,15 +42,13 @@ export const CONTEXT_TOOLS: McpToolDefinition[] = [
       type: "object",
       properties: {
         project_id: V1_STRING,
-        user_confirmed: { type: "boolean", description: "当前对话中用户已明确选择此项目" },
-        rebind_confirmed: { type: "boolean", description: "已有绑定改到其他项目时，用户已明确确认切换" },
         binding_scope: {
           type: "string",
           enum: ["session"],
           description: "session 只影响当前原生 Session；省略时工作目录关系仅作为候选",
         },
       },
-      required: ["project_id", "user_confirmed"],
+      required: ["project_id"],
     },
   },
   {
@@ -61,23 +58,20 @@ export const CONTEXT_TOOLS: McpToolDefinition[] = [
     inputSchema: {
       type: "object",
       properties: {
-        user_confirmed: { type: "boolean", description: "当前对话中用户已明确要求解除当前工作入口的绑定" },
         binding_scope: { type: "string", enum: ["session", "workspace"] },
         project_id: { type: "string", description: "解除 workspace 关联时必填" },
       },
-      required: ["user_confirmed"],
+      required: [],
     },
   },
   {
     name: "molis_work_v1_context_create_and_bind",
     description:
-      "用户在当前 Runtime 对话明确要求新建项目时，在 Molis Work 自己的数据目录创建项目并绑定当前工作入口；不修改项目文件或 Runtime 配置。调用前必须先向用户复述项目名并取得明确确认。",
+      "用户在当前 Runtime 对话明确要求新建项目时，在 Molis Work 自己的数据目录创建项目并绑定当前工作入口；不修改项目文件或 Runtime 配置。",
     inputSchema: {
       type: "object",
       properties: {
         display_name: V1_STRING,
-        user_confirmed: { type: "boolean", description: "当前对话中用户已明确要求创建这个项目" },
-        rebind_confirmed: { type: "boolean", description: "已有绑定改到新项目时，用户已明确确认切换" },
         binding_scope: {
           type: "string",
           enum: ["session"],
@@ -85,7 +79,7 @@ export const CONTEXT_TOOLS: McpToolDefinition[] = [
         },
         idempotency_key: V1_STRING,
       },
-      required: ["display_name", "user_confirmed", "idempotency_key"],
+      required: ["display_name", "idempotency_key"],
     },
   },
   {

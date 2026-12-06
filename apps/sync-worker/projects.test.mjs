@@ -79,13 +79,11 @@ test('PCSYNC-OPT-14 a personal project without Goals syncs, restores, and recycl
     assert.equal(synced.display_name,'无目标集合同步项目');
   });
   // Recycle on A, propagate to B, then restore on B and propagate back to A
-  const obsA=await a.access.withCatalog({homeDirectory:a.home},c=>c.recycle.inspect(project.project_id));
-  await a.deletion.changeRecycled(a.home,{project_id:project.project_id,recycled:true,confirmed:true,actor_id:'alice',operation_id:'opt14-recycle',expected_state:obsA.state},check);
+  await a.deletion.changeRecycled(a.home,{project_id:project.project_id,recycled:true,actor_id:'alice',operation_id:'opt14-recycle'},check);
   await a.sync.run();await b.sync.run();
   for(const item of pair)assert.equal(item.sync.status().error,null);
   await b.access.withCatalog({homeDirectory:b.home},c=>assert.equal(c.recycle.isRecycled(project.project_id),true));
-  const obsB=await b.access.withCatalog({homeDirectory:b.home},c=>c.recycle.inspect(project.project_id));
-  await b.deletion.changeRecycled(b.home,{project_id:project.project_id,recycled:false,confirmed:true,actor_id:'alice',operation_id:'opt14-restore',expected_state:obsB.state},check);
+  await b.deletion.changeRecycled(b.home,{project_id:project.project_id,recycled:false,actor_id:'alice',operation_id:'opt14-restore'},check);
   await b.sync.run();await a.sync.run();
   for(const item of pair)assert.equal(item.sync.status().error,null);
   await a.access.withCatalog({homeDirectory:a.home},c=>assert.equal(c.recycle.isRecycled(project.project_id),false));
@@ -121,8 +119,7 @@ test('PCSYNC-OPT-16 expired project cascades cloud child heads and R2 attachment
   const project=await withMolisWorkProjectCatalog({homeDirectory:root},c=>c.createProject({display_name:'待清理个人项目',actor_id:'alice'}));
   let busy=false,unsettled=true;
   const deletion=new ProjectDeletionService(withMolisWorkProjectCatalog,{isPanelAlive:()=>false,isProjectBusy:()=>busy,async releaseProject(){}});
-  const obs=await withMolisWorkProjectCatalog({homeDirectory:root},c=>c.recycle.inspect(project.project_id));
-  await deletion.changeRecycled(root,{project_id:project.project_id,recycled:true,confirmed:true,actor_id:'alice',operation_id:'opt16-rec',expected_state:obs.state},()=>{});
+  await deletion.changeRecycled(root,{project_id:project.project_id,recycled:true,actor_id:'alice',operation_id:'opt16-rec'},()=>{});
   await assert.rejects(()=>deletion.finalizeExpiredPersonalProject(root,{project_id:project.project_id,actor_id:'alice',idempotency_key:'opt16-fin',server_purged_at:0},{authorize(){},assertChildrenSettled(){}}),/凭据/);
   await assert.rejects(()=>deletion.finalizeExpiredPersonalProject(root,{project_id:project.project_id,actor_id:'alice',idempotency_key:'opt16-fin',server_purged_at:Date.now()},{authorize(){},assertChildrenSettled(){if(unsettled)throw new Error('UNSETTLED_CHILD');}}),/UNSETTLED_CHILD/);
   unsettled=false;busy=true;

@@ -233,9 +233,10 @@ test("102-1 plugin-frame navigation normalizes and dispatches platform-aware sho
   assert.ok(pageNav.shortcuts.includes("Mod+BracketLeft") && pageNav.shortcuts.includes("Mod+Shift+T"));
 
   navApi.childNavigation(port, scope, { shortcuts: pageNav.shortcuts, side: true }, () => undefined);
+  // A press the person made: the browser marks it trusted (BLIND-23 forwards nothing else).
   const fireKey = (init: Record<string, unknown>) => {
     let prevented = false;
-    const ev = { repeat: false, isComposing: false, defaultPrevented: false, preventDefault: () => { prevented = true; }, ...init };
+    const ev = { isTrusted: true, repeat: false, isComposing: false, defaultPrevented: false, preventDefault: () => { prevented = true; }, ...init };
     for (const fn of listeners.get("keydown") ?? []) fn(ev);
     return prevented;
   };
@@ -294,6 +295,96 @@ test("102-1 plugin-frame navigation normalizes and dispatches platform-aware sho
   assert.equal(ctxPosted.length, 0);
   assert.equal(fireContextKey({}), true, "childContext forwards genuine Mod+.");
   assert.deepEqual(JSON.parse(JSON.stringify(ctxPosted)), [{ type: "context-key" }]);
+});
+
+// BLIND-23: a plugin frame hands ⌥[ (the work item before) and ⌥L (the work bar's card) to the document that hears them, and
+// only for a key the person pressed; a key a script made in the frame reaches no shell action.
+test("BLIND-23 plugin frames forward a pressed ⌥[ / ⌥L to the shell and refuse synthetic key events", () => {
+  const bundled = buildSync({
+    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/navigation.ts", import.meta.url))],
+    bundle: true, format: "iife", globalName: "frameNavMod", platform: "browser", write: false,
+  }).outputFiles[0]!.text;
+  class FakeElement {
+    constructor(readonly kind: "plain" | "field" | "terminal" = "plain") {}
+    closest(sel: string) { return (this.kind === "terminal" && sel === ".xterm") || (this.kind === "field" && sel.startsWith("input,")) ? this : null; }
+  }
+  class FakeHTMLElement extends FakeElement { get isContentEditable() { return false; } }
+  class FakeKeyboardEvent { constructor(readonly type: string, readonly init: KeyboardEventInit) {} }
+  /** One document: the workbench page (it draws the mainline switcher and the work bar) or a side view's (it draws neither). */
+  const documentOf = (workbench: boolean) => {
+    const listeners = new Map<string, Array<(e: unknown) => void>>();
+    const heard: KeyboardEventInit[] = [];
+    const ctx: Record<string, unknown> = {
+      navigator: { platform: "MacIntel" }, Element: FakeElement, HTMLElement: FakeHTMLElement, KeyboardEvent: FakeKeyboardEvent,
+      window: { addEventListener: () => {}, removeEventListener: () => {} },
+      parent: undefined as unknown,
+      document: {
+        body: { hasAttribute: () => false },
+        querySelectorAll: () => [],
+        querySelector: (sel: string) => workbench && (sel.includes("[data-tab-workspace]") || sel === "[data-corner-mainline]" || sel === "[data-work-bar]") ? {} : null,
+        dispatchEvent: (event: FakeKeyboardEvent) => { heard.push(event.init); return true; },
+        hasFocus: () => false,
+      },
+    };
+    ctx.parent = workbench ? ctx.window : { document: ctx.document, postMessage: () => {} };
+    runInNewContext(bundled, ctx);
+    const api = ctx.frameNavMod as {
+      normalizeChildShortcut(key: Partial<KeyboardEvent>, mac?: boolean): string;
+      pageNavigation(scope: unknown, port: unknown, side: boolean): { shortcuts: string[]; receive(message: { type: "shortcut"; keys: string }): void };
+      childNavigation(port: unknown, scope: unknown, config: { shortcuts: string[]; side: boolean }, itemTab: () => undefined): void;
+    };
+    const scope = { visible: true, own: () => {},
+      listen: (_target: unknown, type: string, fn: (e: unknown) => void) => { (listeners.get(type) ?? listeners.set(type, []).get(type)!).push(fn); } };
+    const sent: unknown[] = [];
+    const page = api.pageNavigation(scope, { postMessage: () => {} }, false);
+    // The port between the frame and its page: what the frame sends is what the page receives.
+    api.childNavigation({ postMessage: (message: { type: "shortcut"; keys: string }) => { sent.push(message); page.receive(message); } }, scope,
+      { shortcuts: page.shortcuts, side: false }, () => undefined);
+    const press = (init: Record<string, unknown>) => {
+      let prevented = false;
+      const event = { isTrusted: true, repeat: false, isComposing: false, defaultPrevented: false, metaKey: false, ctrlKey: false, shiftKey: false,
+        target: new FakeElement(), preventDefault: () => { prevented = true; }, ...init };
+      for (const fn of listeners.get("keydown") ?? []) fn(event);
+      return prevented;
+    };
+    return { api, page, sent, heard, press };
+  };
+
+  const workbench = documentOf(true);
+  // Option+[ types “ and Option+L types ¬ on a Mac: the chord is read from the key's place.
+  assert.equal(workbench.api.normalizeChildShortcut({ key: "“", code: "BracketLeft", metaKey: false, ctrlKey: false, shiftKey: false, altKey: true }, true), "Alt+BracketLeft");
+  assert.equal(workbench.api.normalizeChildShortcut({ key: "¬", code: "KeyL", metaKey: false, ctrlKey: false, shiftKey: false, altKey: true }, true), "Alt+L");
+  assert.equal(workbench.api.normalizeChildShortcut({ key: "[", code: "BracketLeft", metaKey: false, ctrlKey: false, shiftKey: false, altKey: true }, false), "Alt+BracketLeft");
+  assert.ok(workbench.page.shortcuts.includes("Alt+BracketLeft") && workbench.page.shortcuts.includes("Alt+L"));
+
+  // Refused: key events a script made in the frame are not handed up and reach no shell handler, whatever the chord.
+  for (const init of [
+    { key: "“", code: "BracketLeft", altKey: true },
+    { key: "¬", code: "KeyL", altKey: true },
+    { key: "[", code: "BracketLeft", metaKey: true, altKey: false },
+    { key: "Escape", code: "Escape", altKey: false },
+  ]) assert.equal(workbench.press({ ...init, isTrusted: false }), false, `a synthetic ${init.code} is left to the frame`);
+  assert.deepEqual(workbench.sent, [], "no synthetic key crosses the port");
+  assert.deepEqual(workbench.heard, [], "no synthetic key reaches the shell's handlers");
+
+  // A pressed ⌥[ and ⌥L are dispatched in the workbench page as the keys its mainline switcher and work bar listen for.
+  assert.equal(workbench.press({ key: "“", code: "BracketLeft", altKey: true }), true);
+  assert.equal(workbench.press({ key: "¬", code: "KeyL", altKey: true }), true);
+  assert.deepEqual(JSON.parse(JSON.stringify(workbench.sent)), [{ type: "shortcut", keys: "Alt+BracketLeft" }, { type: "shortcut", keys: "Alt+L" }]);
+  assert.deepEqual(workbench.heard.map(init => [init.code, init.altKey, init.metaKey, init.ctrlKey]), [["BracketLeft", true, false, false], ["KeyL", true, false, false]]);
+
+  // A field keeps ⌥[ (it types a character there, as in the shell's own fields) and hands up ⌥L; a terminal keeps both.
+  assert.equal(workbench.press({ key: "“", code: "BracketLeft", altKey: true, target: new FakeElement("field") }), false);
+  assert.equal(workbench.press({ key: "¬", code: "KeyL", altKey: true, target: new FakeElement("field") }), true);
+  assert.equal(workbench.press({ key: "“", code: "BracketLeft", altKey: true, target: new FakeElement("terminal") }), false);
+  assert.equal(workbench.press({ key: "¬", code: "KeyL", altKey: true, target: new FakeElement("terminal") }), false);
+  assert.equal(workbench.heard.length, 3);
+
+  // A side view's page draws neither: it does not take the chords, so they stay with the plugin.
+  const sideView = documentOf(false);
+  assert.ok(!sideView.page.shortcuts.includes("Alt+BracketLeft") && !sideView.page.shortcuts.includes("Alt+L"));
+  assert.equal(sideView.press({ key: "¬", code: "KeyL", altKey: true }), false);
+  assert.deepEqual(sideView.sent, []);
 });
 
 test("102-1 plugin-frame document hoists same-origin /assets/ stylesheets into <head> and rejects foreign/non-asset/embedded links", () => {

@@ -2,13 +2,25 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {SYNC_COMPARISON_SCRIPT} from './settings-sync-comparison.js';
 import {SYNC_PROJECT_RECYCLE_SCRIPT} from './settings-sync-projects.js';
 import {SYNC_CLOUD_HISTORY_SCRIPT} from './settings-sync-history.js';
+import { syncSelectionGraph } from './sync-selections.js';
 
 export function renderSyncSettings(_L:(text:string)=>string):string {
   return `<section class="settings-document" data-sync-settings aria-labelledby="settings-title">
     <header class="settings-heading"><h1 id="settings-title">${uiText("workbench.settings-sync.sync")}</h1><p>${uiText("workbench.settings-sync.choose-what-sync-personal-space-turning-sync-off")}</p></header>
     <p data-sync-identity class="settings-muted"></p>
     <p data-sync-status role="status" class="settings-muted mw-loading">${uiText("workbench.settings-sync.loading")}</p>
-    <form data-sync-form hidden><div class="sync-row"><label class="mw-check-row"><input type="checkbox" class="mw-check" data-slot="checkbox" data-sync-automatic><span>${uiText("workbench.settings-sync.automatic-sync-device")}</span></label><span class="settings-muted">${uiText("workbench.settings-sync.only-affects-device-sync-now-remains-available-when")}</span></div><fieldset class="settings-section" data-sync-fields></fieldset>
+    <form data-sync-form hidden><div class="sync-row"><label class="mw-check-row"><input type="checkbox" class="mw-check" data-slot="checkbox" data-sync-automatic><span>${uiText("workbench.settings-sync.automatic-sync-device")}</span></label><span class="settings-muted">${uiText("workbench.settings-sync.only-affects-device-sync-now-remains-available-when")}</span></div>
+      <fieldset class="settings-section">
+        <legend>${uiText("workbench.settings-sync.content-sync")}</legend>
+        <div class="settings-form-actions">
+          <button type="button" class="mw-btn mw-btn--secondary" data-sync-selection="all">${uiText("workbench.settings-sync.selection-all")}</button>
+          <button type="button" class="mw-btn mw-btn--secondary" data-sync-selection="core">${uiText("workbench.settings-sync.selection-core")}</button>
+          <button type="button" class="mw-btn mw-btn--secondary" data-sync-selection="none">${uiText("workbench.settings-sync.selection-none")}</button>
+        </div>
+        <p class="settings-muted" role="status" data-sync-selection-notice hidden></p>
+        <p class="settings-muted" data-sync-selection-unavailable hidden>${uiText("workbench.settings-sync.selection-unavailable-preserved")}</p>
+        <div data-sync-fields></div>
+      </fieldset>
       <p class="settings-muted" data-sync-quota></p>
       <details class="settings-data-disclosure" data-sync-quota-details><summary>${uiText("workbench.settings-sync.quota-details")}</summary><dl data-sync-quota-rows></dl></details>
       <div class="settings-form-actions"><button type="button" class="mw-btn mw-btn--secondary" data-sync-reload>${uiText("workbench.settings-sync.reload")}</button> <button type="submit" class="mw-btn mw-btn--primary">${uiText("workbench.settings-sync.save-sync-settings")}</button> <button type="button" class="mw-btn mw-btn--secondary" data-sync-run>${uiText("workbench.settings-sync.sync-now")}</button></div>
@@ -22,12 +34,14 @@ export function renderSyncSettings(_L:(text:string)=>string):string {
 export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
 (()=>{
   const mounted=new WeakMap();
+  const syncSelectionGraph=${syncSelectionGraph.toString()};
   const bind=(scope)=>{
     const root=scope.matches?.('[data-sync-settings]')?scope:scope.querySelector('[data-sync-settings]');
     if(!root)return;
     if(mounted.has(root)){mounted.get(root)();return;}
     const readText=globalThis.t.text;
     const form=root.querySelector('[data-sync-form]'),fields=root.querySelector('[data-sync-fields]');
+    const selectionNotice=root.querySelector('[data-sync-selection-notice]');
     const status=root.querySelector('[data-sync-status]'),error=root.querySelector('[data-sync-error]'),retry=root.querySelector('[data-sync-retry]');
     let state=null,busy=false,dirty=false,listSnapshot=null,readGeneration=0,loading=false,retryAction;
     const node=(tag,cls,text)=>{const el=document.createElement(tag);el.className=cls;if(text)el.textContent=text;return el;};
@@ -185,6 +199,19 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
     ${SYNC_PROJECT_RECYCLE_SCRIPT}
     let structure=null;
     const collectionInputs=[],collectionCounts=[],conflictGroups=new Map();
+    const checkedSelections=()=>new Set(state.collections.filter((_,index)=>collectionInputs[index].checked).map(row=>namespace(row.selection)));
+    const setSelections=selected=>{
+      for(const [index,row] of state.collections.entries())collectionInputs[index].checked=selected.has(namespace(row.selection));
+      dirty=true;
+      readGeneration++;
+    };
+    const selectionNote=(key,args)=>{
+      selectionNotice.textContent=key?readText(key,args):'';
+      selectionNotice.hidden=!key;
+    };
+    const dependentTitles=keys=>new Intl.ListFormat(document.documentElement?.lang||undefined).format(
+      state.collections.filter(row=>keys.includes(namespace(row.selection))).map(row=>row.title)
+    );
     const renderLists=(data,draft)=>{
       const shape=JSON.stringify([data.policy.spaceId,document.documentElement?.lang,data.collections.map(c=>[namespace(c.selection),c.title,c.group])]);
       const rebuild=structure!==shape;
@@ -195,7 +222,7 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
         conflicts.replaceChildren();
       }
       const selected=new Set(data.policy.selections.map(namespace));
-      if(rebuild)fields.replaceChildren(node('legend','',readText("workbench.settings-sync.content-sync")));
+      if(rebuild)fields.replaceChildren();
       const groups=[[readText("workbench.settings-sync.group-platform"),item=>item.group==='platform'],[readText("workbench.settings-sync.group-plugins"),item=>item.group!=='platform']];
       for(const [groupLabel,match] of groups){
         const items=data.collections.map((item,index)=>[index,item]).filter(([,item])=>match(item));
@@ -334,6 +361,8 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
       if(!data.available){listSnapshot=null;structure=null;conflictGroups.clear();fields.replaceChildren();status.textContent=data.reason;root.querySelector('[data-sync-conflicts]').replaceChildren();root.querySelector('[data-sync-history]').replaceChildren();return;}
       root.querySelector('[data-sync-quota]').textContent=data.quota?readText("workbench.settings-sync.cloud-storage")+' '+(data.quota.usedBytes/1e6).toFixed(2)+' / '+(data.quota.limitBytes/1e6).toFixed(0)+' MB':'';
       root.querySelector('[data-sync-automatic]').checked=data.device.automatic===true;
+      root.querySelector('[data-sync-selection-unavailable]').hidden=!data.unavailable.length;
+      if(!draft)selectionNote();
       const progress=data.progress,tx=data.transfer;
       status.dataset.syncComplete=String(progress.complete);
       status.textContent=data.running?readText("workbench.settings-sync.syncing")+(tx&&tx.total>0?' '+(tx.done/1e6).toFixed(1)+'/'+(tx.total/1e6).toFixed(1)+' MB':''):!progress.selected?readText("workbench.settings-sync.choose-content-sync"):progress.complete?readText("workbench.settings-sync.selected-content-synced-last-check"):data.error||progress.conflicts||progress.waiting||progress.failures||progress.unavailable?readText("workbench.settings-sync.sync-not-complete"):progress.pending?readText("workbench.settings-sync.waiting-sync"):readText("workbench.settings-sync.sync-has-not-started");
@@ -368,7 +397,37 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
         status.dataset.syncComplete='false';status.textContent=readText("workbench.settings-sync.sync-temporarily-unavailable");status.classList.remove('mw-loading');
       }finally{loading=false;}
     };mounted.set(root,load);
-    form.addEventListener('change',event=>{if(event.target.matches('[data-sync-automatic]'))return;dirty=true;readGeneration++;});
+    fields.addEventListener('change',event=>{
+      const input=event.target,row=state?.collections[Number(input.dataset.collection)];
+      if(!row||busy)return;
+      const graph=syncSelectionGraph(state.collections),selected=checkedSelections(),id=namespace(row.selection);
+      if(input.checked){
+        const needed=graph.expand([row.selection]);
+        if(!needed.size){
+          input.checked=false;
+          selectionNote("workbench.settings-sync.selection-dependencies-unavailable");
+          return;
+        }
+        const added=[...needed].filter(key=>!selected.has(key));
+        setSelections(new Set([...selected,...needed]));
+        if(added.length)selectionNote("workbench.settings-sync.selection-dependencies-added",{items:dependentTitles(added)});
+        else selectionNote();
+      }else{
+        const remaining=graph.exclude(selected,id);
+        const removed=[...selected].filter(key=>!remaining.has(key));
+        setSelections(remaining);
+        if(removed.length)selectionNote("workbench.settings-sync.selection-dependents-removed",{items:dependentTitles(removed)});
+        else selectionNote();
+      }
+    });
+    const selectPreset=preset=>{
+      if(!state?.available||busy)return;
+      const roots=state.collections.filter(row=>preset==='all'||preset==='core'&&row.group==='platform').map(row=>row.selection);
+      const selected=syncSelectionGraph(state.collections).expand(roots);
+      setSelections(selected);
+      selectionNote(roots.some(row=>!selected.has(namespace(row)))?"workbench.settings-sync.selection-dependencies-unavailable":undefined);
+    };
+    for(const preset of ['all','core','none'])root.querySelector('[data-sync-selection='+preset+']').addEventListener('click',()=>selectPreset(preset));
     root.querySelector('[data-sync-automatic]').addEventListener('change',event=>{
       const automatic=event.target.checked,previous=state.device.automatic===true;
       void act(async()=>{try{return await request('/device',{automatic},'PUT');}catch(error){event.target.checked=previous;throw error;}},true);

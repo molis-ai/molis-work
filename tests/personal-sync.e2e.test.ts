@@ -161,6 +161,48 @@ test('sync settings: failed save retains selection and retry saves it',{timeout:
   }
 });
 
+test('SYNC-UX-01 settings selects transitive dependencies, clears dependents, and saves the resulting scope',{timeout:60000},async t=>{
+  const b=await openGoalBrowser(t,'empty',seedBoard);if(!b)return;
+  await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
+    const original=window.fetch.bind(window);
+    const selection=id=>({plugin_id:'fixture',publisher_id:'fixture',publisher_signature:'fixed',collection_id:id,schema_version:1});
+    const collection=(id,title,group,dependencies=[])=>({selection:id,title,group,dependencies,pending:0,decisionCount:0,waitingCount:0,conflicts:[],failures:[]});
+    const projects=selection('projects'),approvals=selection('approvals'),requirements=selection('requirements');
+    const collections=[collection(projects,'项目','platform'),collection(approvals,'项目审批','platform',[projects]),
+      collection(requirements,'要求与认可','platform',[approvals]),collection(selection('notes'),'笔记','plugin'),
+      collection(selection('unavailable'),'暂不可用','plugin',[selection('missing')])];
+    let policy={spaceId:'fixture',revision:0,selections:[]};
+    window.fetch=async(url,init)=>{
+      const path=new URL(String(url),location.href).pathname;
+      if(!['/api/sync','/api/sync/policy'].includes(path))return original(url,init);
+      if(path==='/api/sync/policy'){
+        policy={...JSON.parse(init.body),revision:1};
+        window.scope=policy.selections.map(row=>row.collection_id);
+      }
+      return Response.json({available:true,device:{automatic:false},policy,collections,unavailable:[],progress:{selected:policy.selections.length}});
+    };
+  })();`},b.sessionId);
+  await b.navigate(()=>b.command('Page.navigate',{url:b.origin+'/settings/sync'},b.sessionId));
+  await b.waitFor("document.querySelectorAll('[data-collection]').length===5");
+  const checked=()=>b.evaluate<string[]>("Array.from(document.querySelectorAll('[data-collection]:checked'),row=>row.dataset.collection)");
+  const notice=()=>b.evaluate<string>("document.querySelector('[data-sync-selection-notice]').textContent");
+  await b.click('[data-collection="2"]');
+  assert.deepEqual(await checked(),['0','1','2']);
+  assert.match(await notice(),/项目.*项目审批/);
+  await b.click('[data-collection="0"]');
+  assert.deepEqual(await checked(),[]);
+  assert.match(await notice(),/项目审批.*要求与认可/);
+  await b.click('[data-sync-selection="all"]');
+  assert.deepEqual(await checked(),['0','1','2','3']);
+  await b.click('[data-sync-selection="none"]');
+  assert.deepEqual(await checked(),[]);
+  await b.click('[data-sync-selection="core"]');
+  assert.deepEqual(await checked(),['0','1','2']);
+  await b.click('[data-sync-form] button[type=submit]');
+  await b.waitFor('window.scope?.length===3');
+  assert.deepEqual(await b.evaluate('window.scope'),['projects','approvals','requirements']);
+});
+
 test('waiting linked assets offers retry, not destructive conflict choices',{timeout:60000},async t=>{
   const b=await openGoalBrowser(t,'empty',seedBoard);if(!b)return;
   await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{

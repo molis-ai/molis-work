@@ -203,6 +203,13 @@ export class PersonalSync {
     if(this.device.read().automatic===true)await this.run();
     return result;
   }
+  async refreshConsentPolicy(){
+    await this.exclusive(async()=>{
+      this.assert();
+      if(this.device.read().automatic!==null)return;
+      this.cache(parseSpaceSyncPolicy(await this.request('/v1/policy'),this.options.spaceId));
+    });
+  }
   async refreshCatalog(){await this.registry.refresh();this.assert();}
   start(){
     this.assert();
@@ -494,12 +501,12 @@ export class PersonalSync {
     });
     const collections = registrations.map(r => {
       const namespace = syncNamespace(r.selection);
-      const group = r.group ?? 'plugin';
+      const collection = { selection: r.selection, title: r.title, group: r.group ?? 'plugin', dependencies: r.dependencies ?? [] };
       return selected.has(namespace)
-        ? { selection: r.selection, title: r.title, group, ...r.withReplica(a => ({
+        ? { ...collection, ...r.withReplica(a => ({
           pending: a.counts().pending, ...(readOwnerConflictPage(a) ?? conflictPage(a.conflicts())),
         })), failures: failures.get(namespace)??[] }
-        : { selection: r.selection, title: r.title, group, pending: 0, ...conflictPage([]), failures: [] };
+        : { ...collection, pending: 0, ...conflictPage([]), failures: [] };
     });
     const running=this.isRunning,progress=syncProgress({policy,collections,running,error:this.error,lastSuccess:this.lastSuccess});
     this.lastProgress=progress;

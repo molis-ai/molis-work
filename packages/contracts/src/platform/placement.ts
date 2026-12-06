@@ -1,3 +1,4 @@
+import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "./refresh.js";
 import { ActionError } from "./action-errors.js";
 import type { ActionCallContext, ActionDefinition, ActionExecutionContext, ActionHandlerBinding } from "./actions.js";
 import { bindActionHandler, inputSchemaFor } from "./action-input.js";
@@ -27,9 +28,9 @@ const projectId = { type: "string", minLength: 1, maxLength: 120, pattern: "^[A-
 export const PLACEMENT_MOVE_INPUT_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, to_project_id: projectId },
   required: ["subject", "to_project_id"] } as const;
 export const PLACEMENT_COPY_INPUT_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, to_project_id: projectId,
-  request_id: { type: "string", minLength: 1, maxLength: 200 } }, required: ["subject", "to_project_id", "request_id"] } as const;
+  request_id: { type: "string", minLength: 1 } }, required: ["subject", "to_project_id", "request_id"] } as const;
 export const PLACEMENT_RESULT_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, project_id: projectId,
-  revision: { type: "string", minLength: 1, maxLength: 200 } }, required: ["subject", "project_id", "revision"] };
+  revision: { type: "string", minLength: 1 } }, required: ["subject", "project_id", "revision"] };
 
 /** Moving or copying changes who can read an object; only the person decides it, never an agent or a workflow. */
 const metadata = (kinds: readonly string[], title: string, permissions: readonly string[], scope: "project" | "home" = "project") => ({
@@ -81,13 +82,13 @@ export interface PlacementPutInput { kind: string; record: PlacementRecord; requ
 export interface PlacementRemoveInput { subject: ActionSubject; revision: string }
 export interface PlacementRemoved { subject: ActionSubject; removed: boolean }
 
-const revision = { type: "string", minLength: 1, maxLength: 200 } as const;
+const revision = { type: "string", minLength: 1 } as const;
 const record = { type: "object" } as const;
 export const PLACEMENT_EXPORT_INPUT_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA }, required: ["subject"] } as const;
 export const PLACEMENT_EXPORT_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, revision, record },
   required: ["subject", "revision", "record"] };
-export const PLACEMENT_PUT_INPUT_SCHEMA = { type: "object", properties: { kind: { type: "string", minLength: 1, maxLength: 200 }, record,
-  request_id: { type: "string", minLength: 1, maxLength: 200 }, target_id: { type: "string", minLength: 1, maxLength: 200 } },
+export const PLACEMENT_PUT_INPUT_SCHEMA = { type: "object", properties: { kind: { type: "string", minLength: 1 }, record,
+  request_id: { type: "string", minLength: 1 }, target_id: { type: "string", minLength: 1 } },
 required: ["kind", "record", "request_id"] } as const;
 export const PLACEMENT_REMOVE_INPUT_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, revision }, required: ["subject", "revision"] } as const;
 export const PLACEMENT_REMOVED_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, removed: { type: "boolean" } },
@@ -198,43 +199,43 @@ export interface PlacementRelationBindInput extends PlacementRelationTargetInput
 /** `request_id`: the same request makes the same target again, so a retry after a cancel or a conflict adds none. */
 export interface PlacementRelationCreateInput { subject: ActionSubject; name: string; request_id?: string; read?: PlacementRelationRead }
 export interface PlacementRelationResult { targets: ActionSubject[] }
-export interface PlacementRelationCandidates { targets: Array<{ subject: ActionSubject; current: boolean }> }
+export type PlacementRelationCandidates = Page<{ subject: ActionSubject; current: boolean }>;
 type RelationInput<R extends PlacementRelationRole> = R extends "bind" ? PlacementRelationBindInput : R extends "release" ? PlacementRelationTargetInput
-  : R extends "create" ? PlacementRelationCreateInput : PlacementRelationSubjectInput;
+  : R extends "create" ? PlacementRelationCreateInput : R extends "candidates" ? PlacementRelationSubjectInput & PageRequest : PlacementRelationSubjectInput;
 type RelationOutput<R extends PlacementRelationRole> = R extends "candidates" ? PlacementRelationCandidates : PlacementRelationResult;
-export const PLACEMENT_RELATION_LIMITS = { targets: 500, name: 120, title: 200, revision: 200, excerpt: 2000, request_id: 200 } as const;
 
 /**
  * The shapes a relation part takes and returns, built when a part is defined: top-level schema objects that read the limits would stay
  * in every page bundle that imports this module, used or not.
  */
 function relationMaterialRefSchema(): object {
-  const version = { type: "object", properties: { artifact_id: { type: "string", minLength: 1, maxLength: 200 }, version: { type: "integer", minimum: 1 } }, required: ["artifact_id", "version"] };
+  const version = { type: "object", properties: { artifact_id: { type: "string", minLength: 1 }, version: { type: "integer", minimum: 1 } }, required: ["artifact_id", "version"] };
   return { type: "object", properties: {
-    subject: { type: "object", properties: { kind: { type: "string", minLength: 1, maxLength: 200 }, id: { type: "string", minLength: 1, maxLength: 16_584 } }, required: ["kind", "id"] },
+    subject: { type: "object", properties: { kind: { type: "string", minLength: 1 }, id: { type: "string", minLength: 1 } }, required: ["kind", "id"] },
     pin: { oneOf: [
-      { type: "object", properties: { mode: { const: "current" }, read_revision: { type: "string", minLength: 1, maxLength: 1000 } }, required: ["mode", "read_revision"] },
+      { type: "object", properties: { mode: { const: "current" }, read_revision: { type: "string", minLength: 1 } }, required: ["mode", "read_revision"] },
       { type: "object", properties: { mode: { const: "fixed" }, version }, required: ["mode", "version"] },
       { type: "object", properties: { mode: { const: "snapshot" }, version }, required: ["mode", "version"] },
     ] },
-    range: { type: "object", properties: { anchor: { type: "string", minLength: 1, maxLength: 200 }, line: { type: "integer", minimum: 1 }, length: { type: "integer", minimum: 1 }, page: { type: "integer", minimum: 1 } }, minProperties: 1 },
+    range: { type: "object", properties: { anchor: { type: "string", minLength: 1 }, line: { type: "integer", minimum: 1 }, length: { type: "integer", minimum: 1 }, page: { type: "integer", minimum: 1 } }, minProperties: 1 },
   }, required: ["subject", "pin"] };
 }
 
 function relationInput(role: PlacementRelationRole): object {
-  const read = { type: "object", properties: { title: { type: "string", maxLength: PLACEMENT_RELATION_LIMITS.title },
-    revision: { type: "string", minLength: 1, maxLength: PLACEMENT_RELATION_LIMITS.revision }, excerpt: { type: "string", maxLength: PLACEMENT_RELATION_LIMITS.excerpt } },
+  const read = { type: "object", properties: { title: { type: "string" },
+    revision: { type: "string", minLength: 1 }, excerpt: { type: "string" } },
   required: ["title"] };
   if (role === "release") return { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, target: ACTION_SUBJECT_SCHEMA }, required: ["subject", "target"] };
   if (role === "bind") return { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, target: ACTION_SUBJECT_SCHEMA, read, mode: { enum: ["live", "fixed"] }, material_ref: relationMaterialRefSchema() }, required: ["subject", "target"] };
-  if (role === "create") return { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, name: { type: "string", minLength: 1, maxLength: PLACEMENT_RELATION_LIMITS.name },
-    request_id: { type: "string", minLength: 1, maxLength: PLACEMENT_RELATION_LIMITS.request_id }, read }, required: ["subject", "name"] };
-  return { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA }, required: ["subject"] };
+  if (role === "create") return { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, name: { type: "string", minLength: 1 },
+    request_id: { type: "string", minLength: 1 }, read }, required: ["subject", "name"] };
+  return { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, ...(role === "candidates" ? PAGE_REQUEST_PROPERTIES : {}) }, required: ["subject"] };
 }
 function relationOutput(role: PlacementRelationRole): object {
   const item = role === "candidates" ? { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, current: { type: "boolean" } }, required: ["subject", "current"] }
     : ACTION_SUBJECT_SCHEMA;
-  return { type: "object", properties: { targets: { type: "array", maxItems: PLACEMENT_RELATION_LIMITS.targets, items: item } }, required: ["targets"] };
+  if (role === "candidates") return { type: "object", properties: { items: { type: "array", items: item }, next_cursor: NEXT_CURSOR_SCHEMA }, required: ["items", "next_cursor"] };
+  return { type: "object", properties: { targets: { type: "array", items: item } }, required: ["targets"] };
 }
 
 export interface PlacementRelationOptions {

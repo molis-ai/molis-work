@@ -1,3 +1,4 @@
+import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
 import type { MemoryBatchRequest, MemoryChangeRequest, MemoryDisabledReason, MemoryOperationsQuery, MemoryOperationsPage, MemoryPendingOperation, MemoryCandidateRecord, MemoryForgettingSelection, MemoryForgettingDecision, MemoryLedgerPort, MemoryScope, MemorySource } from "@molis-ai/molis-work-contracts/services/memory";
 import { isDeepStrictEqual } from "node:util";
 import type { MemoryCaller } from "./service.js";
@@ -103,15 +104,12 @@ export class MemoryOperations {
   list(caller: MemoryCaller, query: MemoryOperationsQuery, scopes: readonly { scope: MemoryScope; owner: string }[]): MemoryOperationsPage {
     const limit = query.limit ?? 40;
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw memoryErrors.invalid("操作列表大小超出限额");
-    const binding = JSON.stringify([caller.actor_id, caller.project_id, query.scope, scopes, caller.memory_session]);
-    let position: { binding: string; source: "batch" | "clear" | "session" | "facts"; after: string } = { binding, source: "batch", after: "" };
-    if (query.cursor) {
-      if (typeof query.cursor !== "string" || query.cursor.length > 70000) throw memoryErrors.invalid("操作列表游标无效");
-      try { position = JSON.parse(Buffer.from(query.cursor, "base64url").toString("utf8")) as typeof position; }
-      catch { throw memoryErrors.invalid("操作列表游标无效"); }
-      if (position?.binding !== binding || typeof position?.after !== "string" || !["batch", "clear", "session", "facts"].includes(position?.source))
-        throw memoryErrors.conflict("操作列表范围已改变，请重新读取");
-    }
+    const view = JSON.stringify([query.scope, scopes, caller.memory_session]);
+    const cursor = pageCursor(["text", "text", "text"], caller.actor_id, ["memory.operations", caller.project_id, caller.consumer,
+      caller.session_id, caller.plugin_id, caller.character?.id, caller.current_scene, caller.purpose]);
+    const saved = cursor.decode(query.cursor, () => memoryErrors.invalid("操作列表游标无效"));
+    if (saved && saved[0] !== view) throw memoryErrors.conflict("操作列表范围已改变，请重新读取");
+    let position = { source: saved?.[1] ?? "batch", after: saved?.[2] ?? "" };
     const decisions = this.ledger.forgetting.read().decisions;
     const allowed = (scope: MemoryScope, owner: string) => scopes.some(one => one.scope === scope && one.owner === owner);
     const visibleSessionPlan = (value: unknown): value is MemorySessionClearPlan => isMemorySessionClearPlan(value)
@@ -122,10 +120,10 @@ export class MemoryOperations {
       && isDeepStrictEqual(decision.memories, group.memories) && isDeepStrictEqual(decision.candidates, group.candidates) && !decision.source_event_ids.length;
     const items: MemoryPendingOperation[] = [];
     const next = (source: typeof position.source, after: string): MemoryOperationsPage => ({ items, exhausted: false,
-      cursor: Buffer.from(JSON.stringify({ binding, source, after })).toString("base64url") });
+      cursor: cursor.encode(view, source, after) });
     for (const source of ["batch", "clear", "session"] as const) {
       if (["batch", "clear", "session", "facts"].indexOf(source) < ["batch", "clear", "session", "facts"].indexOf(position.source)) continue;
-      if (caller.memory_session && source !== "session") { position = { binding, source: "session", after: "" }; continue; }
+      if (caller.memory_session && source !== "session") { position = { source: "session", after: "" }; continue; }
       const prefix = source === "batch" ? "memory-batch:" : source === "clear" ? "memory-clear:" : MEMORY_SESSION_CLEAR_PREFIX, remaining = limit - items.length;
       if (!remaining) return next(source, position.after);
       const rows = this.ledger.listMarkers(caller.actor_id, { prefix, after: position.after, limit: remaining + 1 });
@@ -157,7 +155,7 @@ export class MemoryOperations {
           forgetting: !valid ? "unknown" : accepted === groups?.length ? "accepted" : accepted ? "unknown" : "not-accepted", cleanup: valid ? "pending" : "needs-reconcile" });
       }
       if (rows.length > remaining) return next(source, rows[remaining - 1]!.key);
-      position = { binding, source: source === "batch" ? "clear" : source === "clear" ? "session" : "facts", after: "" };
+      position = { source: source === "batch" ? "clear" : source === "clear" ? "session" : "facts", after: "" };
     }
     const remaining = limit - items.length;
     if (!remaining) return next("facts", "");

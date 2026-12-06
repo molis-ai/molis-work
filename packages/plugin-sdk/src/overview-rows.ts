@@ -1,19 +1,18 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  OVERVIEW_EVENT_WINDOW_DAYS, OVERVIEW_KINDS, OVERVIEW_NOTIFICATION_LEVELS, OVERVIEW_RUN_NEEDS, OVERVIEW_TABLE, OVERVIEW_TASK_STATUSES, OVERVIEW_TEXT_LIMITS,
-  type OverviewKind, type OverviewRowByKind, type PluginDatabaseTransaction, type PluginSqlValue,
+  OVERVIEW_KINDS, OVERVIEW_NOTIFICATION_LEVELS, OVERVIEW_RUN_NEEDS, OVERVIEW_TABLE, OVERVIEW_TASK_STATUSES,
+  type OverviewKind, type OverviewRowByKind, type PluginOverviewProjectionDeclaration, type PluginDatabaseTransaction, type PluginSqlValue,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { STATE_RING_FAMILIES } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isTimeZone } from "./card-values.js";
-import { exceedsCharacters } from "./whole-units.js";
 
 const RING_STATES: ReadonlySet<string> = new Set(STATE_RING_FAMILIES.flatMap(family => [...family.states]));
-const OPEN_PART = /^[A-Za-z0-9._:-]{1,200}$/u;
+const OPEN_PART = /^[A-Za-z0-9._:-]+$/u;
 
 /**
  * Keeps the platform's overview table (`OVERVIEW_TABLE_SQL`, which the plugin writes into its partition library schema) in the same
  * transaction as the business write it sums up (specs/unified-partition-plugins §6.1). Every row is checked against the kind's format
- * before it is written. The plugin decides which rows to retain. The platform reads the table read-only and stamps partition and installation itself.
+ * before it is written. The platform reads the table read-only and stamps the partition and installation.
  *
  * ```ts
  * await services.database.transaction(caller.beforeEffect, tx => {
@@ -48,14 +47,16 @@ export function overviewRows(tx: OverviewRowsWriter | PluginDatabaseTransaction)
     removePrefix(kind: OverviewKind, prefix: string): void {
       assertKind(kind);
       if (!prefix) throw overviewInvalid("前缀不能为空");
-      tx.run(`DELETE FROM ${OVERVIEW_TABLE} WHERE kind = ? AND substr(row_id, 1, ?) = ?`, [kind, prefix.length, prefix]);
+      tx.run(`DELETE FROM ${OVERVIEW_TABLE} WHERE kind = ? AND instr(row_id, ?) = 1`, [kind, prefix]);
     },
   };
 }
 
-/** Where a recurring event's laid-out occurrences end, counted from `now`: occurrences past it are not written yet. */
-export function overviewEventWindowEnd(now: Date): Date {
-  return new Date(now.getTime() + OVERVIEW_EVENT_WINDOW_DAYS * 24 * 60 * 60 * 1000);
+/** Exclusive end of the owner's declared projection window. Without a declaration the owner can publish events at any time. */
+export function overviewEventWindowEnd(now: Date, projection: Pick<PluginOverviewProjectionDeclaration, "event_window_days">): Date | null {
+  if (projection.event_window_days === undefined) return null;
+  const end = new Date(now.getTime() + projection.event_window_days * 86_400_000);
+  return Number.isNaN(end.getTime()) ? null : end;
 }
 
 function overviewInvalid(message: string): ActionError {
@@ -90,10 +91,9 @@ export function checkOverviewRow(kind: unknown, row: unknown): OverviewRowCheck 
   if (!(OVERVIEW_KINDS as readonly unknown[]).includes(kind)) return { problem: `${String(kind)} 不是平台的总览种类` };
   // Read as plain fields: a plugin written in JavaScript, or a row read back from a library, may hold anything.
   const fields: Readonly<Record<string, unknown>> = typeof row === "object" && row !== null ? { ...row } : {};
-  const text = (value: unknown, limit: number, field: string, required = false): string | null => {
+  const text = (value: unknown, field: string, required = false): string | null => {
     if (value === undefined || value === null) return required ? fail(`总览行缺少 ${field}`) : null;
-    // Counted in characters, as the table's own CHECK counts them: a title of emoji or rare CJK is as long as it reads.
-    if (typeof value !== "string" || value.length === 0 || exceedsCharacters(value, limit)) return fail(`总览行的 ${field} 要是 1 到 ${limit} 字的文字`);
+    if (typeof value !== "string" || value.length === 0) return fail(`总览行的 ${field} 要是非空文字`);
     return value;
   };
   const instant = (value: unknown, field: string, required = false): string | null => {
@@ -102,8 +102,8 @@ export function checkOverviewRow(kind: unknown, row: unknown): OverviewRowCheck 
     return value;
   };
   const base: Record<string, PluginSqlValue> = {
-    kind: kind as OverviewKind, row_id: text(fields.row_id, OVERVIEW_TEXT_LIMITS.row_id, "row_id", true),
-    title: text(fields.title, OVERVIEW_TEXT_LIMITS.title, "title", true), updated_at: instant(fields.updated_at, "updated_at", true),
+    kind: kind as OverviewKind, row_id: text(fields.row_id, "row_id", true),
+    title: text(fields.title, "title", true), updated_at: instant(fields.updated_at, "updated_at", true),
   };
   let columns: Record<string, PluginSqlValue>;
   if (kind === "task") {
@@ -111,21 +111,21 @@ export function checkOverviewRow(kind: unknown, row: unknown): OverviewRowCheck 
     const priority = fields.priority ?? null;
     if (priority !== null && !(Number.isInteger(priority) && (priority as number) >= 0 && (priority as number) <= 3)) fail("待办的 priority 是 0 到 3");
     const tags = fields.tags ?? [];
-    const tagsValid = Array.isArray(tags) && tags.length <= OVERVIEW_TEXT_LIMITS.tags && tags.every(tag => typeof tag === "string" && tag.length > 0 && tag.length <= OVERVIEW_TEXT_LIMITS.tag);
-    if (!tagsValid) fail(`待办的 tags 至多 ${OVERVIEW_TEXT_LIMITS.tags} 个，每个 1 到 ${OVERVIEW_TEXT_LIMITS.tag} 字`);
+    const tagsValid = Array.isArray(tags) && tags.every(tag => typeof tag === "string" && tag.length > 0);
+    if (!tagsValid) fail("待办的 tags 要是非空文字组成的数组");
     columns = { ...base, status: fields.status as string, due_at: instant(fields.due_at, "due_at"), remind_at: instant(fields.remind_at, "remind_at"),
       priority: priority as number | null, tags_json: tagsValid && (tags as unknown[]).length ? JSON.stringify(tags) : null };
   } else if (kind === "event") {
     const startsAt = instant(fields.starts_at, "starts_at", true), endsAt = instant(fields.ends_at, "ends_at");
     if (startsAt !== null && endsAt !== null && Date.parse(endsAt) < Date.parse(startsAt)) fail("日程的 ends_at 不能早于 starts_at");
     if (fields.all_day !== undefined && typeof fields.all_day !== "boolean") fail("日程的 all_day 只能是 true 或 false");
-    const timeZone = text(fields.time_zone, 64, "time_zone");
+    const timeZone = text(fields.time_zone, "time_zone");
     if (timeZone !== null && !isTimeZone(timeZone)) fail("日程的 time_zone 必须是合法的 IANA 时区");
     columns = { ...base, starts_at: startsAt, ends_at: endsAt, all_day: fields.all_day === undefined ? null : fields.all_day ? 1 : 0,
       time_zone: timeZone, remind_at: instant(fields.remind_at, "remind_at") };
   } else if (kind === "notification") {
     if (!(OVERVIEW_NOTIFICATION_LEVELS as readonly unknown[]).includes(fields.level)) fail("通知的 level 只能是 info、warning 或 urgent");
-    columns = { ...base, level: fields.level as string, source: text(fields.source, OVERVIEW_TEXT_LIMITS.source, "source"),
+    columns = { ...base, level: fields.level as string, source: text(fields.source, "source"),
       occurred_at: instant(fields.occurred_at, "occurred_at", true) };
   } else if (kind === "background_task") {
     if (typeof fields.state !== "string" || !RING_STATES.has(fields.state)) fail("后台任务的 state 要是平台状态环词表里的值");
@@ -142,7 +142,7 @@ export function checkOverviewRow(kind: unknown, row: unknown): OverviewRowCheck 
     const dueAt = instant(fields.due_at, "due_at", true), missedAt = instant(fields.missed_at, "missed_at");
     columns = { ...base, due_at: dueAt, missed_at: missedAt, needs_json: needsValid && (needs as unknown[]).length ? JSON.stringify(needs) : null, ...open(fields.open) };
   } else {
-    columns = { ...base, summary: text(fields.summary, OVERVIEW_TEXT_LIMITS.summary, "summary") };
+    columns = { ...base, summary: text(fields.summary, "summary") };
   }
   return problem === null ? { columns } : { problem };
 
@@ -150,7 +150,7 @@ export function checkOverviewRow(kind: unknown, row: unknown): OverviewRowCheck 
     if (value === undefined || value === null) return { open_surface: null, open_id: null };
     const target = value as { surface?: unknown; id?: unknown };
     if (typeof value !== "object" || typeof target.surface !== "string" || typeof target.id !== "string" || !OPEN_PART.test(target.surface) || !OPEN_PART.test(target.id)) {
-      fail("总览行的 open 要是 { surface, id }，各 1 到 200 个字母、数字或 ._:-");
+      fail("总览行的 open 要是 { surface, id }，仅使用字母、数字或 ._:-");
       return { open_surface: null, open_id: null };
     }
     return { open_surface: target.surface, open_id: target.id };

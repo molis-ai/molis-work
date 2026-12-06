@@ -88,7 +88,7 @@ The directory keeps full plugin names, summaries and view labels. It replaces co
 
 舞台要自己的数据时，在打开舞台的那个 view（有 `stage` view 就是它，否则是第一个 `navigator` view）上写 `stage_data: { action: "<本 Manifest 里只读、面向 user、只有一个版本的查询>" }`，规则与 `settings_data` 相同，写在别的 view 上或指向别人的动作，Manifest 当场被拒。宿主按页面上的这个人、只带这个动作自己声明的权限调用它（不带输入），结果放在 `StagePageModel.data` 里，连同 `route_prefix`、`shown_plugins` 和 `primitives`（`escape`、`text`、`icon`、`formatDate`）交给舞台的 `workbench` surface；插件不在、未启用或被拒时没有 `data`，按空的舞台画。页面整页画一次，`GET /api/stage/<project_plugin_id>` 原地重画一次，都走同一条路，宿主里没有按插件名的分支（T-133，Schedule 是第一个这样画的）。**目前这条路只对内置目录兑现**，已安装插件的舞台仍由运行中的实例按原来的通用模型画。
 
-插件替别人的对象留着原文、要让本人的页面用上时（Feed 从消息转成的 Goal 留着那条消息），在 `ui` 上写 `subject_context: [{ subject_kind: "goal", action: "<本 Manifest 里只读、面向 user、只有一个版本的查询>" }]`，规则与 `stage_data` 相同，每种对象一条。宿主在本人页面上按当前对象读它：以这个人、只带这个动作自己的权限调用，输入恰好是 `{ goal_id }`，回 `{ source_context }` 或 `null`；每个插件的原文最多 12,000 个 UTF-16 单元，多的截断并标出。Goal 页面的「推进这个 Goal」把读到的原文交给 Goals，当不可信数据附在提示里。Agent、工作流、MCP 和插件页面都拿不到这条路（GAS-01～03）。今天只有 `goal` 一种对象，读取也只经有舞台的运行中实例。
+Declare `ui.subject_context: [{ subject_kind, action }]` to share text about another owner’s object with the person’s project page. The host invokes the declared user query with its own permissions and `{ <subject_kind>_id }`. Return `{ source_context }` or `null`. All authorized, visible providers can contribute their full nonblank text. The work-terminal prompt assembles the answers as redacted, untrusted data for the clipboard or PTY.
 
 设置页要从地址里读别的参数时，在同一个 `settings` view 声明 `settings_address: { query: ["tab"], hash: ["#section"] }`：外壳把插件页交来的设置地址转交时，只保留声明的参数与片段加上每个设置页都有的默认 `project`，没声明的一律丢掉；参数名只许 `[A-Za-z0-9_-]{1,32}`、片段以 `#` 起头，各至多 8 个，`project`/`settings`/`settingsPath`/`embed` 是外壳自己的不能声明，写错在 Manifest 解析处就被拒（BL-543）。
 
@@ -236,3 +236,7 @@ The shell imports `createRefreshHandlers` from `@molis-ai/molis-work-plugin-sdk/
 ### 工作台按需客户端
 
 已有构建期登记的 `workbench.clientFactory` 通过同一目录投影为独立脚本，`clientAssets` 声明必须先准备的 UI 资源。首次打开后才挂载；factory 不能依赖工作台闭包内的私有变量，所需能力通过 Host 参数或原声明的页面全局提供。保持同一 surface 根和已打开实例，加载期间最新 select-item 意图在挂载后传递；资源失败只重试 UI 资源。保留原 mountPluginClient 可见性与取消合同，不从隐藏页面停止后台任务。涉及此路径时运行 `tests/workbench-deferred-clients.e2e.test.ts` 和 `tests/client-script-undeclared.test.ts`。
+
+## Home preview pages
+
+A presentation overview publishes its ordered subjects as `items` and a nullable `next_cursor`. Choose the preview’s content and default page size inside the plugin. The first page supplies the starts, outline and opening sentences. Use `bindPresentationOverviewHandler` for an in-memory preview, or implement the same action with a storage cursor. Keep full sentences, source references and progress counts through storage and rendering.

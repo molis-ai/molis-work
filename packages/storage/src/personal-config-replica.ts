@@ -9,12 +9,12 @@ const secretValue = /-----BEGIN [^-\r\n]*PRIVATE KEY-----|\b(?:Bearer\s+[A-Za-z0
 const physicalPath = /(?:^|[\s="'`([,:])(?:file:\/\/|~[\\/]|[a-z]:[\\/]|\\\\|\/(?!\/)[^\s/]+(?:\/[^\s]*|(?=$|[\s"'`,)])))/iu;
 
 /** The owner checks the DTO's meaning. This common guard also rejects unsafe text in otherwise valid fields. */
-export function assertPortableConfig(value: unknown, maximumBytes: number): void {
+export function assertPortableConfig(value: unknown, maximumBytes?: number): void {
   let nodes = 0;
   const inspect = (item: unknown, depth: number): void => {
     if (++nodes > 20_000 || depth > 24) throw invalid();
     if (typeof item === 'string') {
-      if (Buffer.byteLength(item) > maximumBytes || physicalPath.test(item) || secretValue.test(item)) throw invalid();
+      if ((maximumBytes !== undefined && Buffer.byteLength(item) > maximumBytes) || physicalPath.test(item) || secretValue.test(item)) throw invalid();
       return;
     }
     if (item === null || typeof item === 'boolean' || typeof item === 'number' && Number.isFinite(item)) return;
@@ -31,7 +31,7 @@ export function assertPortableConfig(value: unknown, maximumBytes: number): void
     }
   };
   inspect(value, 0);
-  if (Buffer.byteLength(JSON.stringify(value)) > maximumBytes) throw new ActionError('actions.input_invalid', '个人配置超过同步体积上限，原内容已保留');
+  if (maximumBytes !== undefined && Buffer.byteLength(JSON.stringify(value)) > maximumBytes) throw new ActionError('actions.input_invalid', '个人配置超过同步体积上限，原内容已保留');
 }
 
 /** Static SQL supplied by the same owner that declares the business table. The seed runs only in the explicit upgrade. */
@@ -46,7 +46,7 @@ export function personalConfigJournal(namespace: string, table: string, key: (ro
 }
 
 export function personalConfigReplica(db: ReplicaDatabase, namespace: string, context: { spaceId: string; authorize(): void }, owner: {
-  maximumBytes: number;
+  maximumBytes?: number;
   key(key: string): void;
   read(key: string): unknown | null;
   apply(key: string, data: unknown | null): void;

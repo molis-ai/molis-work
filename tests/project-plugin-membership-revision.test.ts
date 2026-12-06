@@ -323,10 +323,12 @@ test("UPP-21 partitions.plugins.set@1 changes several members of one partition a
   for (const audience of ["plugin", "agent", "workflow", "mcp"] as const) {
     await assert.rejects(service.invoke({ ...person, audience }, set, { changes: [{ plugin_id: "pages", enabled: true }], expected_revision: before.revision }), { code: "actions.forbidden" });
   }
-  for (const changes of [[], [{ plugin_id: "pages", enabled: true }, { plugin_id: "pages", enabled: false }],
-    Array.from({ length: 33 }, (_, index) => ({ plugin_id: `plugin-${index}`, enabled: true }))]) {
-    await assert.rejects(service.invoke(person, set, { changes, expected_revision: before.revision }), { code: "actions.input_invalid" }, "empty, repeated or over-long lists are refused");
+  for (const changes of [[], [{ plugin_id: "pages", enabled: true }, { plugin_id: "pages", enabled: false }]]) {
+    await assert.rejects(service.invoke(person, set, { changes, expected_revision: before.revision }), { code: "actions.input_invalid" }, "empty or repeated lists are refused");
   }
+  // SLIM-20-L1n: all 33 references are accepted by the batch contract and reach the owner.
+  const notInstalled = Array.from({ length: 33 }, (_, i) => ({ plugin_id: `plugin-${i}`, enabled: true }));
+  await assert.rejects(service.invoke(person, set, { changes: notInstalled, expected_revision: before.revision }), { code: "catalog.plugin_not_found" });
   assert.deepEqual(f.events(), [], "no refused call wrote anything");
 
   const saved = await service.invoke(person, set, { changes: [{ plugin_id: "pages", enabled: true }, { plugin_id: "goals", enabled: true }], expected_revision: before.revision }) as VersionedPartitionPluginMembership;

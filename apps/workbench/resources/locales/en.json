@@ -20,6 +20,7 @@
     "workbench.personal-tasks.save": "Save task",
     "workbench.personal-tasks.saved": "Saved to your personal space",
     "workbench.personal-tasks.incomplete": "Some tasks could not be loaded.",
+    "workbench.personal-tasks.load-more": "Load more tasks",
     "workbench.personal-tasks.empty": "No tasks yet",
     "workbench.personal-tasks.name": "Todo",
     "workbench.import.importing-count-name-recognizing-text-takes-moment": "Importing {at} / {count}: {name} (recognizing text takes a moment)",
@@ -3686,8 +3687,6 @@
     "workbench.immersive-shell.workspace-tabs": "Open tabs",
     "workbench.immersive-shell.write-make": "Write and make",
     "workbench.import.connection-state-cannot-be-loaded": "Connection state cannot be loaded",
-    "workbench.import.count-chosen-only-first-max-imported-time": "{count} chosen; only the first {max} are imported at a time.",
-    "workbench.import.folder-scan-truncated": "The folder was too deep or had too many files, so only part of it was scanned.",
     "workbench.import.count-count-chosen": {
       "plural_arg": "count",
       "forms": {
@@ -4627,6 +4626,7 @@
     "workbench.placement.linked-to-target": "Attached to {noun} “{target}”",
     "workbench.placement.linked-materials-used-project-still-stored-where-they": "Linked materials · used in this project, still stored where they were",
     "workbench.placement.linked-work": "Linked work",
+    "workbench.placement.load-more": "Load more targets",
     "workbench.placement.loading": "Loading…",
     "workbench.placement.location-unavailable": "Location unavailable",
     "workbench.placement.long-pin": "A long file can only be pinned by selection",

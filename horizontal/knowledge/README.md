@@ -39,7 +39,7 @@ read/outline/grep/locate、显式 subject、旧 ref 及本次有界 list/search/
   - 每次读取都向所属插件的对象读取器读，带调用者的授权（`retainActionAuthority`）；所属插件的拒绝保留它自己的错误码，不改写成别的。
   - 只读调用者自己项目里的资料；没有项目的调用者被拒绝（`knowledge.scope`），查找结果里不带个人或别的项目的内容。
   - 卡片只有标题、来源和命中附近不超过 160 字的一小段，不当作原文；原文只经 `knowledge.read` 返回，并标明 `layer: "original"` 和实际读到的版本。
-  - 逐行查找只认字面文字，不接受正则，一次最多 20 份资料，每行最多 400 字。
+  - 逐行查找只认字面文字，不接受正则，逐页查过调用方可读取的资料，每行最多 400 字。
   - 不保存任何正文或读取结果。
 - 目录只对完整列过一遍的来源下「不在了」的结论：Search 的 `unsettled()` 列出的来源（Home 恢复后索引为空、首遍未完、同步失败）里的卡原样保留，不删、不标 missing、不重新整理；没有目录可依（无所有者授权、正在关闭）时整轮不判。完整列过且条目确实不在时，原有清理照旧。打开卡片与后台整理两个入口都经 `reconcile`，回归见 `tests/knowledge-cards.test.ts`、`tests/knowledge-fresh-catalog.test.ts` 的 BL-knowledge-restore-partial-catalog。
 - 后台整理的可信目录由宿主经 Search 的公开 indexedCatalog 注入，Knowledge 不读取 Search 实现。每份材料保留原来源同步检查，模型返回后重新读取当前目录和 revision，再复核原检查；撤权、停用或重新登记后都不提交旧草稿或业务失败账。
@@ -53,3 +53,9 @@ read/outline/grep/locate、显式 subject、旧 ref 及本次有界 list/search/
 
 
 上述状态用于追踪架构实现范围；当前行为以本包公开入口、调用方和对应测试为准。
+
+The listing caller sets the page size and offset. Named card lookups pass one JSON parameter to SQLite and match the full set of subject keys, including collections larger than SQLite’s expression-depth limit.
+
+Knowledge cards keep the full title, brief, distinct keywords and section notes. A project keeps all read receipts during its 30-day retention period.
+
+`knowledge.locate` sends every named, readable outline. When supplied, `max_data_chars` measures the fenced question and complete sections in code points. `omitted` counts the unread sections in those outlines.

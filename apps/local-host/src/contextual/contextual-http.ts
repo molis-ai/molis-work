@@ -220,8 +220,8 @@ export async function handleContextualHttp(request: IncomingMessage, response: S
       // A page that names the entry by the id its owner declared (`intake_id`) instead of a key it never saw listed.
       sendJson(response, 200, await whileWaited(response, async signal => {
         const views = await actions.discover();
-        const key = body.intake_id === undefined ? readString(body.key, "key", 80) : intakeKey(views, focus, landing, readString(body.intake_id, "intake_id", 80));
-        return createChosen({ project: ports.scope, actor: ports.actor_id }, views, focus, landing, key, readString(body.request_id, "request_id", 120),
+        const key = body.intake_id === undefined ? readString(body.key, "key") : intakeKey(views, focus, landing, readString(body.intake_id, "intake_id"));
+        return createChosen({ project: ports.scope, actor: ports.actor_id }, views, focus, landing, key, readString(body.request_id, "request_id"),
           { actions, ports: draftPorts(ports.homeDirectory), signal }, ports.undoLifetime);
       }));
       return true;
@@ -229,14 +229,14 @@ export async function handleContextualHttp(request: IncomingMessage, response: S
     // The page only hands back the token: a body that names anything else (an undo, its input) is refused (S-40).
     if (route === "undo") {
       if (Object.keys(body).some(field => field !== "undo_token")) throw invalid("撤销请求");
-      const owner = { project: ports.scope, actor: ports.actor_id }, token = readString(body.undo_token, "undo_token", 80);
+      const owner = { project: ports.scope, actor: ports.actor_id }, token = readString(body.undo_token, "undo_token");
       if (dismissUndo) {
         dismissCreatedUndo(owner, token);
         sendJson(response, 200, {});
       } else sendJson(response, 200, await undoCreated(owner, token, ports.actions()));
       return true;
     }
-    const pane = `${ports.scope}\u0000${readString(body.pane_id, "pane_id", 80)}`;
+    const pane = `${ports.scope}\u0000${readString(body.pane_id, "pane_id")}`;
     if (route === "cancel") { service.cancel(pane); sendJson(response, 200, { ok: true }); return true; }
     const caller: Caller = { directory: JSON.stringify([ports.homeDirectory ?? null, ports.scope, ports.actor_id]), actions: ports.actions() };
     const ownerOf = needsOwnerPlugin(body) ? kindOwners(await caller.actions.discover()) : undefined;
@@ -248,17 +248,17 @@ export async function handleContextualHttp(request: IncomingMessage, response: S
       return true;
     }
     if (route === "signal") {
-      const signal = readString(body.signal, "signal", 20);
+      const signal = readString(body.signal, "signal");
       if (!SIGNALS.has(signal)) throw invalid("signal");
-      sendJson(response, 200, await reportSignal(judgeRequest.focus, judgeRequest.landing, readString(body.key, "key", 80), signal, readString(body.event_id, "event_id", 120), caller));
+      sendJson(response, 200, await reportSignal(judgeRequest.focus, judgeRequest.landing, readString(body.key, "key"), signal, readString(body.event_id, "event_id"), caller));
       return true;
     }
     // A confirmed 「放进左边」: the owner showed the preview and the person confirmed it there.
     sendJson(response, 200, await whileWaited(response, signal => {
       const actions: ContextualActions = { discover: () => caller.actions.discover(), invoke: (reference, input) => caller.actions.invoke(reference, input, signal) };
       return route === "attach"
-        ? runAttach(actions, ports.confirmReferences, judgeRequest.focus, judgeRequest.landing, readString(body.key, "key", 80))
-        : prepare(judgeRequest.focus, judgeRequest.landing, readString(body.key, "key", 80), readString(body.request_id, "request_id", 120), { ...caller, actions });
+        ? runAttach(actions, ports.confirmReferences, judgeRequest.focus, judgeRequest.landing, readString(body.key, "key"))
+        : prepare(judgeRequest.focus, judgeRequest.landing, readString(body.key, "key"), readString(body.request_id, "request_id"), { ...caller, actions });
     }));
   } catch (error) {
     const failure = actionErrorResponse(error);

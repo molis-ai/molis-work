@@ -10,9 +10,8 @@ import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MAX_SKILL_BODY_CHARS, SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { KNOWLEDGE_TEXT_MAX_CHARS } from "@molis-ai/molis-work-contracts/services/knowledge";
 import {
-  SKILL_BODY_READ_MAX_REFS, SKILL_READ_REFUSALS, SKILL_SETTINGS_LOCKED_REASONS, SKILL_UNAVAILABLE_REASONS, SKILLS_MANAGE_PERMISSION, SKILLS_PROVIDER_ID,
+  SKILL_READ_REFUSALS, SKILL_SETTINGS_LOCKED_REASONS, SKILL_UNAVAILABLE_REASONS, SKILLS_MANAGE_PERMISSION, SKILLS_PROVIDER_ID,
   SKILLS_READ_PERMISSION, skillCatalogActions, skillErrors, skillImportActions, type SkillCatalogEntry,
 } from "@molis-ai/molis-work-contracts/services/skills";
 
@@ -178,14 +177,12 @@ test("SKC-07: one catalog for the Assistant and Coding, filtered by who it appli
   }
 });
 
-test("SKC-08: body.read takes 1 to SKILL_BODY_READ_MAX_REFS exact references at once and nothing a caller could use to move a reference", async () => {
-  assert.equal(SKILL_BODY_READ_MAX_REFS * MAX_SKILL_BODY_CHARS, KNOWLEDGE_TEXT_MAX_CHARS);
+test("SKC-08: body.read takes the selected exact references at once and nothing a caller could use to move a reference", async () => {
   const { service, calls } = serving((_, input) => ({ results: (input as { refs: SkillRef[] }).refs.map(item => ({ ref: item, ok: true, name: "会议纪要", body: "# 正文" })) }));
   const { install_id: _install, ...noInstall } = ref;
   const { installation_generation: _generation, ...noGeneration } = ref;
   const refused: ReadonlyArray<readonly [string, unknown]> = [
     ["no references", { refs: [] }],
-    ["one reference too many", { refs: Array.from({ length: SKILL_BODY_READ_MAX_REFS + 1 }, (_, n) => refNo(n)) }],
     ["the same reference twice", { refs: [ref, ref] }],
     ["a bare id", { refs: ["meeting-notes"] }],
     ["a reference with no installation", { refs: [noInstall] }],
@@ -197,7 +194,7 @@ test("SKC-08: body.read takes 1 to SKILL_BODY_READ_MAX_REFS exact references at 
   ];
   for (const [what, input] of refused) await assert.rejects(service.invoke(agent, reference(skillCatalogActions.readBodies), input), invalid, `accepted ${what}`);
   assert.deepEqual(calls, []);
-  const most = Array.from({ length: SKILL_BODY_READ_MAX_REFS }, (_, n) => refNo(n));
+  const most = Array.from({ length: 23 }, (_, n) => refNo(n));
   const answer = await service.invoke(agent, reference(skillCatalogActions.readBodies), { refs: most }) as { results: Array<{ ref: SkillRef }> };
   assert.deepEqual(answer.results.map(item => item.ref), most);
   assert.equal(calls.length, 1);

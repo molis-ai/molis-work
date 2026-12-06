@@ -1,6 +1,5 @@
 import type { ActionDefinition } from "./actions.js";
 import type { StateRingFamily } from "./ui-state-rings.js";
-import { TEXT_REF_LIMITS } from "./ui-text.js";
 
 export interface StateMachineDeclaration<State extends string = string> {
   readonly machine_id: string;
@@ -9,14 +8,6 @@ export interface StateMachineDeclaration<State extends string = string> {
   readonly initial: State;
   readonly terminal: readonly State[];
 }
-
-export const STATE_MACHINE_DECLARATION_LIMITS = {
-  machines: 32,
-  states: 64,
-  transitions: 256,
-  id: TEXT_REF_LIMITS.owner + 1 + 64,
-  localId: 64,
-} as const;
 
 /** Platform owner of the read-only state machine registry (specs/state-machine-platform §4.4). */
 export const STATE_MACHINES_PROVIDER_ID = "system.state-machines";
@@ -54,11 +45,11 @@ export interface StateMachineGetResult {
 const MACHINE_SCHEMA = {
   type: "object", required: ["machine_id", "version", "states", "initial", "terminal"],
   properties: {
-    machine_id: { type: "string", minLength: 1, maxLength: STATE_MACHINE_DECLARATION_LIMITS.id },
+    machine_id: { type: "string", minLength: 1 },
     version: { type: "integer", minimum: 1 },
-    states: { type: "object", maxProperties: STATE_MACHINE_DECLARATION_LIMITS.states, additionalProperties: { type: "string", maxLength: 32 } },
-    initial: { type: "string", maxLength: STATE_MACHINE_DECLARATION_LIMITS.localId },
-    terminal: { type: "array", maxItems: STATE_MACHINE_DECLARATION_LIMITS.states, items: { type: "string", maxLength: STATE_MACHINE_DECLARATION_LIMITS.localId } },
+    states: { type: "object", additionalProperties: { type: "string", maxLength: 32 } },
+    initial: { type: "string" },
+    terminal: { type: "array", items: { type: "string" } },
   },
 } as const;
 
@@ -72,7 +63,7 @@ const ENTRY_SCHEMA = {
     source: { type: "string", enum: ["platform", "builtin", "installed"] },
     install_id: { type: ["string", "null"], maxLength: 200 },
     installation_state: { type: ["string", "null"], maxLength: 32 },
-    machines: { type: "array", maxItems: STATE_MACHINE_DECLARATION_LIMITS.machines, items: MACHINE_SCHEMA },
+    machines: { type: "array", items: MACHINE_SCHEMA },
     unknown: { type: "string", enum: ["manifest_unavailable", "declaration_invalid"] },
   },
 } as const;
@@ -103,7 +94,7 @@ export const stateMachineActions = {
       input_schema: {
         type: "object", required: ["machine_id"],
         properties: {
-          machine_id: { type: "string", minLength: 1, maxLength: STATE_MACHINE_DECLARATION_LIMITS.id },
+          machine_id: { type: "string", minLength: 1 },
           install_id: { type: "string", minLength: 1, maxLength: 200 },
         },
       },

@@ -69,3 +69,7 @@ Agent 问「挂在哪个 Goal 下」这类要人挑对象的题时，候选来�
 - 宿主提供的动作：Characters（不是插件；`modules/characters/src/action-bindings.ts` 的 `bindCharactersActions` 绑定，宿主在 `apps/local-host/src/characters-host.ts` 注册提供方）。
 - Runtime 插件：Coding（路由兑现）。
 - 测试：`tests/system-search.test.ts`（协议、中文与短词、增量、失败、停用、重建）、`tests/system-search-host.test.ts`（真实宿主、项目隔离、MCP 授权、未知插件仅凭声明接入）、`tests/system-search-lifecycle.test.ts`（停用/启用、重启、MCP 进程、助理消费）、`tests/search-references.test.ts`（挑对象的候选）、`tests/security-invariants-object-references.test.ts`（S-26：提交前的复核）。
+
+## Long searchable content
+
+Publish the complete authorized text or use `subjectContextPage(snapshot, request, caller)`. Search follows its opaque `next_cursor` under the original caller, checks the object and revision at every read, and indexes the joined text. Page sizes count Unicode code points. An owner reporting an incomplete body without a continuation keeps the partial-content flag. Source page size is a caller choice. Continue a listing until its cursor is null.

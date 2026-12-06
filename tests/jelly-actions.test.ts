@@ -23,7 +23,9 @@ function fixture(t: { after(fn: () => Promise<void>): void }) {
   // The partition's overview rows Jelly keeps beside its entries, as the platform reads them.
   const events = () => {
     const db = openPartitionLibraryDatabase(home, "a", JELLY_PLUGIN_ID);
-    try { return db.prepare("SELECT row_id, title, starts_at, ends_at, all_day, time_zone, remind_at FROM molis_overview_rows WHERE kind = 'event' ORDER BY row_id").all() as Array<{ row_id: string; starts_at: string }>; }
+    try { return db.prepare("SELECT row_id, title, starts_at, ends_at, all_day, time_zone, remind_at FROM molis_overview_rows WHERE kind = 'event' ORDER BY row_id").all() as Array<{
+      row_id: string; title: string; starts_at: string; ends_at: string; all_day: number; time_zone: string | null; remind_at: string | null;
+    }>; }
     finally { db.close(); }
   };
   return { home, host, caller, service, bound, month, events };
@@ -34,7 +36,7 @@ test("UPP-15 Jelly is a partition plugin with seventeen typed actions and no mod
   assert.equal(Object.keys(a).length, 17);
   assert.equal(jellyManifest.runtime, undefined, "no Home runtime: one instance per partition it is enabled in");
   assert.equal(typeof jellyManifest.databases?.partition?.schema, "string");
-  assert.deepEqual(jellyManifest.overview_projection, { kinds: ["event"], rolling_window: true, refresh: { revalidate_on_visible: true } });
+  assert.deepEqual(jellyManifest.overview_projection, { kinds: ["event"], rolling_window: true, event_window_days: 90, refresh: { revalidate_on_visible: true } });
   assert.equal(jellyManifest.routes, undefined); assert.equal(jellyManifest.settings_entries, undefined);
   assert.ok(!JELLY_ACTION_PERMISSIONS.includes("model:invoke"));
   const directory = await f.bound.discover();
@@ -199,8 +201,14 @@ test("SLIM-20 search and workflow callers can reach older records in a large Jel
     cursor = page.next_cursor;
   } while (cursor !== null && remaining.size);
   assert.deepEqual([...remaining], []);
-  const choices = await bound.invoke(jellyContentActions.list, {});
-  assert.ok(choices.some(row => row.item_id === "note-0" && row.title === "Diary 0"));
+  let reached = false;
+  cursor = null;
+  do {
+    const page: { items: readonly { item_id: string; title: string }[]; next_cursor: string | null } = await bound.invoke(jellyContentActions.list, { cursor });
+    reached ||= page.items.some(row => row.item_id === "note-0" && row.title === "Diary 0");
+    cursor = page.next_cursor;
+  } while (cursor !== null && !reached);
+  assert.ok(reached);
 });
 
 test("SLIM-20 Jelly invalidates only committed changes on redelivery, undo and a series split", async t => {
@@ -357,30 +365,28 @@ test("notes keep plain text or Markdown, pin to a day, list by day or words, mer
   assert.equal((await f.bound.invoke(a.note, { id: note.id })).note.body, "改过");
 });
 
-test("B2R-04 a calendar full of past one-offs still projects the next reminder", { timeout: 90_000 }, async t => {
+test("SLIM-20 the calendar keeps past one-offs when a new reminder is added", { timeout: 90_000 }, async t => {
   const f = fixture(t);
   const past = { start_date: "2000-01-01", end_date: "2000-01-01", time_zone: "UTC" };
-  for (let i = 0; i < 500; i++)
-    await f.bound.invoke(a.createItem, { item: { ...past, title: "Past " + i } });
-  assert.equal(f.events().length, 500);
+  const pastTitles = Array.from({ length: 500 }, (_, i) => "Past " + i);
+  for (const title of pastTitles) await f.bound.invoke(a.createItem, { item: { ...past, title } });
   const day = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
   const result = await f.bound.invoke(a.createItem, { item: { title: "Tomorrow", start_date: day, end_date: day,
     start_time: 600, end_time: 660, time_zone: "UTC", reminder_minutes: 5 } });
-  assert.equal(f.events().length, 500);
+  assert.deepEqual(new Set(f.events().map(row => row.title)), new Set([...pastTitles, "Tomorrow"]));
   assert.deepEqual(f.events().find(row => row.row_id === result.item.id), { row_id: result.item.id, title: "Tomorrow",
     starts_at: day + "T10:00:00.000Z", ends_at: day + "T11:00:00.000Z", time_zone: "UTC", all_day: 0, remind_at: day + "T09:55:00.000Z" });
 });
 
-test("B2R-04 completing a projected one-off immediately registers the omitted 501st reminder", { timeout: 90_000 }, async t => {
+test("SLIM-20 B2R-04 every one-off reminder is visible before and after a different item completes", { timeout: 90_000 }, async t => {
   const f = fixture(t), day = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
   const entry = { start_date: day, end_date: day, start_time: 600, end_time: 660, time_zone: "UTC", reminder_minutes: 5 };
   const first = (await f.bound.invoke(a.createItem, { item: { ...entry, title: "First" } })).item;
   for (let i = 1; i < 500; i++) await f.bound.invoke(a.createItem, { item: { ...entry, title: "Busy " + i } });
   const last = (await f.bound.invoke(a.createItem, { item: { ...entry, start_time: 601, title: "Next reminder" } })).item;
-  assert.equal(f.events().length, 500);
-  assert.ok(!f.events().some(row => row.row_id === last.id));
+  assert.ok(f.events().some(row => row.row_id === last.id && row.remind_at === day + "T09:56:00.000Z"));
   await f.bound.invoke(a.updateItem, { id: first.id, patch: { completed: true } });
-  assert.equal(f.events().length, 500);
+  assert.ok(!f.events().some(row => row.row_id === first.id));
   assert.deepEqual(f.events().find(row => row.row_id === last.id), { row_id: last.id, title: "Next reminder", starts_at: day + "T10:01:00.000Z",
     ends_at: day + "T11:00:00.000Z", time_zone: "UTC", all_day: 0, remind_at: day + "T09:56:00.000Z" });
 });

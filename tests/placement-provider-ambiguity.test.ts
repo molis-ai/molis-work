@@ -62,7 +62,7 @@ function fixture(t: TestContext, options: { relations?: RelationOwner[]; tools?:
           if (part === "list") return { targets: [TOPIC] };
           if (part === "bind") return { targets: [TOPIC, (input as { target: ActionSubject }).target] };
           if (part === "release") return { targets: [] };
-          if (part === "candidates") return { targets: [{ subject: TOPIC, current: true }] };
+          if (part === "candidates") return { items: [{ subject: TOPIC, current: true }], next_cursor: null };
           if (options.createFailure) throw options.createFailure;
           return { targets: [{ kind: "topic", id: "t2" }, TOPIC] };
         },

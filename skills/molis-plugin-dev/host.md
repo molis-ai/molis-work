@@ -246,7 +246,7 @@ OAuth、目录连接器：[integrations.md](integrations.md)。
 | 本机文档、问卷、数据表、灵光，以及 Todo、Jelly、Cognia、Images、Issues | 插件声明 `databases.partition`，宿主打开当前分区 `libraries/` 下的库。路径见[项目、会话与目录](../../docs/system/HOME-DATA.md#31-项目会话与目录)，示例见[分区存储](partitions.md)。 |
 | 个人置物架的材料副本与任务 | 平台部件 `modules/shelf` 拥有 Home 下的 `shelf/catalog.json`、`files/` 和 `jobs/`，经[文件客户端](../../modules/shelf/src/surface/owner-files.ts)读写。 |
 | 凭据 | secret 引用 |
-| 给别的插件的瞬时协调 | 事件总线（仅经 Plugin Runtime 启动的插件，≤16 KiB） |
+| 给别的插件的瞬时协调 | 事件总线（仅经 Plugin Runtime 启动的插件） |
 
 卸载停代码和 binding；已形成的 Goal/Artifact/Signal 引用仍可显示。私人独立分区库默认不跟卸载清掉（`uninstall --purge-user-data` 才逐分区删）；卸载插件时选不留数据、或重装时放弃保留的数据，平台按插件 UUID 逐分区删掉 `libraries/<plugin_uuid>.db`，不看当时 Manifest 是否还声明 `databases.partition`。**无论是否清除业务数据，卸载与重装同一插件 UUID 均绝不清理 `UnifiedPermissionService` 中已授予的长期权限**（仅用户主动手动撤销才失效）。
 
@@ -264,6 +264,8 @@ OAuth、目录连接器：[integrations.md](integrations.md)。
 
 
 ### 工作流内容交接
+
+Content stations implement the list role as `(PageRequest, caller) => Page<WorkflowStartItem>`. Choose the page size in the provider. The SDK offers `workflowStartPage` for in-memory rows. For database-backed lists, resume after a stable ordering key and read one extra row to determine the next cursor.
 
 内容型插件通过 SDK `defineWorkflowContentActions` / `bindWorkflowContentHandlers` 注册内容列表、读取、接收及可选空白创建。角色、输入输出及语义版本来自规范合同；Host 不再维护工作流 SUPPORTED / BLANK_START 或按插件 ID 分发。存量 Feed、Inbox、Pages、灵光已经接入，插件实现位于各自 `content-actions.ts`。
 
@@ -338,3 +340,11 @@ HTML 解析也通过既有 Host worker 生命周期执行，不能让主线程�
 使用 [公共后台服务](../../docs/platform/PLUGIN-DEVELOPMENT.md#项目后台调度与投递)：自己的业务记录用独立分区库，闹钟通过 `services.scheduler.join(transaction, writer)` 同笔提交；在 `background.wakeups` 声明向 plugin 开放的唤醒动作和理由。当前安装元数据用 `services.installations`，等待一轮已声明角色的 Agent 用 `services.agents.run`，同笔投递用 `services.notifications.deliver(transaction, input)`（写进平台的通知队列，由项目里声明了 `notifications.receive` 的插件接收；没有时留在队列里），提交后等待回执的 `settle()`。各自声明对应权限，不从业务输入拿身份或路径，不使用已移除的 typed Schedule 入口。
 
 后台动态调用用 `services.actions.dependencies`（`actions:invoke`）：权限统一经 `UnifiedPermissionService` 按稳定插件 UUID 裁决（创建定时/工作流即行为即授权、默认长期有效且卸载重装不清理，零私有权限表与 TTL 胶水）；派出和提交前仅复查当前权限与取消状态，手动撤权（`C-09`）、停用或取消后立即停止写入（不写失败账）。Schedule 的 `createSchedulePlugin` 是实际消费示例，不能在宿主另开一个以插件命名的后台入口。
+
+Choose material budgets in the plugin. The shared text port forwards complete inputs. A `knowledge.locate` caller can set `max_data_chars` and inspect `omitted` to identify a partial selection.
+
+Notification delivery preserves the producer’s full key, title, summary and body. Ordinary document uploads keep their full contents. ZIP and DOCX decoding still checks archive expansion before handing documents to the plugin.
+
+Declare only the result fields a caller should see. The platform preserves their complete text and checks result links against the trusted local destination. Editable choice fields and their options belong to the provider.
+
+The installed publisher chooses its event payload. The bus validates the declared event and isolates its serialized JSON for every subscriber. Delivery remains scoped to the authorized installation and its cursor.

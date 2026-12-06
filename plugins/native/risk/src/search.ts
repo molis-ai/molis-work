@@ -1,4 +1,5 @@
-import { bindActionHandler, bindSearchEntriesHandler, defineSearchEntriesAction, defineSubjectContextAction, searchText, subjectContext,
+import { bindSearchEntriesHandler, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { bindActionHandler, defineSearchEntriesAction, defineSubjectContextAction, searchText,
   type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { RISK_READ } from "./actions.js";
 import { riskErrors } from "./error.js";
@@ -30,10 +31,10 @@ export function createRiskSearchHandlers(read: <T>(run: (store: RiskStore) => T)
     bindSearchEntriesHandler(riskSearchActions.entries, () => read(store => store.all().map(risk => ({
       subject: { kind: RISK_KIND, id: risk.risk_id }, revision: String(risk.revision), title: risk.title, summary: searchText(risk.statement, 400),
       updated_at: risk.updated_at, content: "context" as const, open: open(risk) })))),
-    bindActionHandler(riskSearchActions.subject, (input) => read(store => {
+    bindActionHandler(riskSearchActions.subject, (input, caller) => read(store => {
       const risk = store.find(input.subject_id);
       if (!risk) throw riskErrors.not_found("这条风险已不存在", { risk_id: input.subject_id });
-      return subjectContext({ subject: { kind: RISK_KIND, id: risk.risk_id }, revision: String(risk.revision), title: risk.title, content: riskContent(risk), open: open(risk) }, input);
+      return subjectContextPage({ subject: { kind: RISK_KIND, id: risk.risk_id }, revision: String(risk.revision), title: risk.title, content: riskContent(risk), open: open(risk) }, input, caller);
     })),
   ];
 }

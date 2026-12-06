@@ -1,3 +1,4 @@
+import { workflowStartPage } from "@molis-ai/molis-work-plugin-sdk";
 import { createHash } from "node:crypto";
 import { ActionError, bindWorkflowContentHandlers, defineWorkflowContentActions, type ActionDefinition, type ActionExecutionContext, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PAGES_PLUGIN_ID } from "./contract.js";
@@ -28,7 +29,7 @@ export function createPagesContentHandlers(actions: BoundActionClient) {
   };
   const ref = (page: { id: string; title: string }) => ({ subject: { kind: PAGES_SUBJECT_KIND, id: page.id }, title: page.title });
   return bindWorkflowContentHandlers(pagesContentActions, {
-    list: async caller => {
+    list: async (request, caller) => {
       const items = [];
       let cursor: string | null = null;
       do {
@@ -36,7 +37,7 @@ export function createPagesContentHandlers(actions: BoundActionClient) {
         for (const doc of page.items) items.push({ item_id: doc.id, title: doc.title, caption: "Pages", at: doc.updated_at });
         cursor = page.next_cursor;
       } while (cursor !== null);
-      return items;
+      return workflowStartPage(items, request, 100, caller);
     },
     read: async ({ item_id }, caller) => {
       const { document: page } = await invoke(pagesActions.get, { id: item_id }, caller);

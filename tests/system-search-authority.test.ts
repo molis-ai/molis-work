@@ -1,3 +1,4 @@
+import { bindSearchEntriesHandler } from "@molis-ai/molis-work-plugin-sdk";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -10,7 +11,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { bindSearchEntriesHandler, defineSearchEntriesAction, defineSubjectContextAction, subjectContext,
+import { defineSearchEntriesAction, defineSubjectContextAction, subjectContext,
   type ActionDefinition, type ActionExecutionContext, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SEARCH_PROVIDER_ID, searchActions, type SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
 import { serveTestHost } from "./fixtures/test-home.js";

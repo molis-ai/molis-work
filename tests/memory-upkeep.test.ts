@@ -31,6 +31,26 @@ const assistant = (work = "work-1"): MemoryCaller => ({ actor_id: LOCAL_PERSON_A
 /** The Assistant's way of keeping something: the Host hands the gate the messages the person typed (the third argument), and `said` points at one of them. These tests state that message in `said`. */
 const keep = (memory: MemoryService, caller: MemoryCaller, request: MemoryWriteRequest) => memory.write(caller, request, { originals: request.said ? [request.said] : [] });
 
+test("SLIM-20-L1q upkeep considers all scoped memories and preserves the full model conflict reasons", async t => {
+  const clock = { now: new Date("2026-09-30T08:00:00.000Z") };
+  const env = await memoryHome(t, clock), memory = await env.open();
+  const expected = new Map<string, string>();
+  for (let index = 0; index < 61; index++) {
+    const text = `reference ${index}: ${String.fromCodePoint(0x4e00 + index).repeat(205)}`;
+    const { memory: saved } = await memory.write(person(), { scope: "personal", text });
+    expected.set(saved!.memory_id, text);
+  }
+  const ids = [...expected.keys()];
+  const why = "范围不同".repeat(75);
+  const found = ids.slice(1, 22).map((b, index) => ({ a: ids[0]!, b, why: `${why}${index}` }));
+  await memory.upkeep(person(), { projects: [], tidy: async entries => {
+    assert.deepEqual(new Map(entries.map(entry => [entry.memory_id, entry.text])), expected);
+    return { duplicates: [], conflicts: found };
+  } });
+  const persisted = (await memory.pairs(person(), { scope: "personal" })).filter(pair => pair.kind === "conflict");
+  assert.deepEqual(persisted.map(pair => pair.why).sort(), found.map(pair => pair.why).sort());
+});
+
 test("clearing a scope previews first; anything written after the preview makes the confirmation fail and nothing goes", { timeout: 60_000 }, async t => {
   const clock = { now: new Date("2026-09-30T08:00:00.000Z") };
   const env = await memoryHome(t, clock);

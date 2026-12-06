@@ -1,4 +1,4 @@
-import { TEXT_REF_LIMITS, UI_COMPONENT_VALUES, UI_FILE_LIMITS, UI_FILE_PATTERNS, UI_FONT_METRICS, UI_FONT_ROLE_NAMES, UI_FORMAT_VERSIONS, UI_RESOURCE_KINDS, UI_RESOURCE_LOADS, UI_ROLE_TYPES, UI_ROLE_VARIES_BY, type UiFileResult, type UiFontSchemeFile, type UiResourceRegistry, type UiRoleSpec, type UiSkinFile, type UiSpecFile } from "@molis-ai/molis-work-contracts/platform/ui";
+import { UI_COMPONENT_VALUES, UI_FILE_LIMITS, UI_FILE_PATTERNS, UI_FONT_METRICS, UI_FONT_ROLE_NAMES, UI_FORMAT_VERSIONS, UI_RESOURCE_KINDS, UI_RESOURCE_LOADS, UI_ROLE_TYPES, UI_ROLE_VARIES_BY, type UiFileResult, type UiFontSchemeFile, type UiResourceRegistry, type UiRoleSpec, type UiSkinFile, type UiSpecFile } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isRecord } from "../json-value.js";
 import { checkFormatVersion, childPath, finishFile, readObject, readStrictJson, type ProblemSink } from "./file-reader.js";
 import { PLUGIN_ICON_NAMES } from "./icon-names.js";
@@ -313,7 +313,7 @@ function checkResourceRow(sink: ProblemSink, path: string, value: unknown, ids: 
   ids.add(row.id);
   if (!isOneOf(row.kind, UI_RESOURCE_KINDS)) sink.add(childPath(path, "kind"), "ui.file_value", "kind 不认识：这张表只收随产品发行、有包内路径的文件", `写 ${UI_RESOURCE_KINDS.join("、")} 之一`);
   if (!isOneOf(row.load, UI_RESOURCE_LOADS)) sink.add(childPath(path, "load"), "ui.file_value", "load 不认识", `写 ${UI_RESOURCE_LOADS.join("、")} 之一`);
-  if (typeof row.owner !== "string" || row.owner === "" || row.owner.length > TEXT_REF_LIMITS.owner) sink.add(childPath(path, "owner"), "ui.file_value", `owner 必须是 1 到 ${TEXT_REF_LIMITS.owner} 个字符的字符串`, "写主人的名字");
+  if (typeof row.owner !== "string" || row.owner === "") sink.add(childPath(path, "owner"), "ui.file_value", `owner 必须是非空字符串`, "写主人的名字");
   checkPattern(sink, childPath(path, "package"), row.package, PACKAGE_NAME, "包名");
   checkPackagePath(sink, childPath(path, "path"), row.path);
   if (row.route !== undefined) checkPattern(sink, childPath(path, "route"), row.route, UI_FILE_PATTERNS.route, "route ");

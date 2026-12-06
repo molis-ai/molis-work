@@ -386,6 +386,16 @@ test("SRB-12 SRB-15 SRB-16 scope counts, project AI read CAS, suggestion caching
       );
       await svc.waitForDiscoveryIdle();
 
+      // SLIM-20-L1-cursor: a continuation belongs to both the reader and the session selection.
+      const first = await svc.list({ view: "all", limit: 1 }, PERSON_CALLER);
+      assert.ok(first.next_cursor);
+      const resume = { view: "all" as const, limit: 1, cursor: first.next_cursor };
+      const following = await svc.list(resume, PERSON_CALLER);
+      assert.equal(following.sessions.length, 1);
+      assert.notEqual(following.sessions[0]!.session_key, first.sessions[0]!.session_key);
+      await assert.rejects(svc.list({ ...resume, view: "unfiled" }, PERSON_CALLER), { code: "sessions.cursor_invalid" });
+      await assert.rejects(svc.list(resume, { ...PERSON_CALLER, audit_actor_id: "other-reader" }), { code: "sessions.cursor_invalid" });
+
       const countsOpen = (await svc.scopeRead({ include_counts: true }, personInProject("proj-1"))).project_ai_reads[0]!;
       assert.equal(countsOpen.current, true);
       assert.equal(countsOpen.counts?.filed, 1);

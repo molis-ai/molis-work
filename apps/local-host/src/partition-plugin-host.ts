@@ -173,7 +173,7 @@ export async function releasePartitionPlugins(store: LocalProjectDatabase, parti
  */
 export function partitionChanged(home: string, partitionId: string, installId?: string): void {
   const services = existingPartitionPluginHost(home)?.services;
-  if (services) services.partitionChanged(partitionId, installId);
+  if (services) void services.partitionChanged(partitionId, installId);
   else markPartitionChanged(home, partitionId, installId);
 }
 
@@ -402,7 +402,7 @@ export class PartitionPluginHost {
     const outcome = await platform.deliverDue(entry.plugin_id, { entry_key: entry.entry_key, due_at: entry.due_at, source: entry.source, late });
     if (entry.source === "plugin" && entry.entry_key === OVERVIEW_REFRESH_ENTRY_KEY) return false;
     // An overview reminder the plugin does not speak for shows its overview row; `null` says it no longer stands.
-    const reminder = outcome?.reminder !== undefined ? outcome.reminder : entry.source === "overview" ? this.overviewReminder(entry, manifest) : null;
+    const reminder = outcome?.reminder !== undefined ? outcome.reminder : entry.source === "overview" ? await this.overviewReminder(entry, manifest) : null;
     if (!reminder) return false;
     await tellPartitionReminder(this.home, { partition_id: entry.partition_id, plugin_id: entry.plugin_id, install_id: entry.install_id, entry_key: entry.entry_key,
       due_at: entry.due_at, late, source_title: manifest.name, title: reminder.title, open: reminder.open ?? null,
@@ -411,12 +411,12 @@ export class PartitionPluginHost {
   }
 
   /** The overview row behind a reminder time (`<kind>:<row_id>`), as the overview index read it from the plugin's table. */
-  private overviewReminder(entry: DueEntryRecord, manifest: PluginPlatformEntry["definition"]["manifest"]): PluginDueReminder | null {
+  private async overviewReminder(entry: DueEntryRecord, manifest: PluginPlatformEntry["definition"]["manifest"]): Promise<PluginDueReminder | null> {
     const at = entry.entry_key.indexOf(":");
     if (at < 1 || !this.services) return null;
     const [library] = partitionOverviewLibraries(this.home, [{ partition_id: entry.partition_id, plugins: [{ install_id: entry.install_id, manifest }] }]);
     if (!library) throw new ActionError("actions.plugin_unavailable", "暂时无法读取提醒");
-    const row = this.services.overviewRow(library, entry.entry_key.slice(0, at), entry.entry_key.slice(at + 1));
+    const row = await this.services.overviewRow(library, entry.entry_key.slice(0, at), entry.entry_key.slice(at + 1));
     return typeof row?.fields.title === "string" && typeof row.fields.remind_at === "string" && Date.parse(row.fields.remind_at) === Date.parse(entry.due_at)
       ? { title: row.fields.title } : null;
   }

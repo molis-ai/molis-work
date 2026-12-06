@@ -137,7 +137,6 @@ const CODE_KEYS: Readonly<Record<string, CommonErrorKey>> = {
   "actions.outcome_unknown": "common.error.outcome-unknown",
   "vcs.uncertain": "common.error.outcome-unknown",
   "actions.execution_failed": "common.error.internal",
-  "files.too_large": "common.error.too-large",
   // Every page and plugin that passes on the model runtime's refusal of a picture says the same: its own words stay in `details.reason`.
   "agent.material_too_large": "common.error.agent-material-too-large",
   "agent.material_batch_too_large": "common.error.agent-materials-too-large",

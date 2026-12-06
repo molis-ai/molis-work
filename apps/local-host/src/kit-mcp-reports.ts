@@ -34,9 +34,9 @@ const NONE = { tools: [], permissions: [], connector_categories: [] };
 function serverEntries(server: { owner: "project" | "connection"; id: string; label: string; version: number; label_version: string; enabled: boolean; health: Health; where: string },
   tools: ReadonlyArray<{ name: string; description: string; live: boolean }>, placed: { pack: string; scope: "home" | "project"; manage: { href: string; label: string } },
   discovered?: ConnectorMcpListingChange): KitReportedEntry[] {
-  const source = { kind: "mcp_server" as const, owner: server.owner, server_id: server.id, label: server.label.slice(0, 200) };
+  const source = { kind: "mcp_server" as const, owner: server.owner, server_id: server.id, label: server.label };
   const usable = server.enabled && server.health === "connected";
-  const common = { declares: NONE, scope: placed.scope, where: [server.where.slice(0, 200)], usage: { kind: "not_counted" as const }, manage: placed.manage, export: "reference" as const, source, pack: placed.pack };
+  const common = { declares: NONE, scope: placed.scope, where: [server.where], usage: { kind: "not_counted" as const }, manage: placed.manage, export: "reference" as const, source, pack: placed.pack };
   const id = `${placed.pack}/${server.id}`;
   // Only a connection's server entry says what its last listing changed (§4.8); its tools do not repeat it.
   const version = { label: server.label_version, ...(discovered ? { change: { kind: "discovered" as const, added: discovered.added, removed: discovered.removed, changed: discovered.changed } } : {}) };
@@ -44,7 +44,7 @@ function serverEntries(server: { owner: "project" | "connection"; id: string; la
     { ...common, kind: "mcp", entry_id: id, name: source.label, description: "", version,
       availability: usable ? { available: true } : { available: false, reason: server.enabled ? server.health : "server_disabled" },
       ref: { part: "server", owner: server.owner, server_id: server.id, configuration_version: server.version }, mcp: { server_enabled: server.enabled, health: server.health } },
-    ...tools.map((tool): KitReportedEntry => ({ ...common, kind: "mcp", entry_id: `${id}/tool:${tool.name}`, name: tool.name.slice(0, 200), description: tool.description.slice(0, 2000),
+    ...tools.map((tool): KitReportedEntry => ({ ...common, kind: "mcp", entry_id: `${id}/tool:${tool.name}`, name: tool.name, description: tool.description,
       version: { label: server.label_version }, availability: usable && tool.live ? { available: true } : { available: false, reason: usable ? "tool_unavailable" : server.enabled ? server.health : "server_disabled" },
       ref: { part: "tool", server_id: server.id, name: tool.name }, mcp: { action_available: usable && tool.live } })),
   ];
@@ -115,8 +115,8 @@ export async function mcpAccessKitEntries(home: string, caller: ActionCallContex
   return { entries: open.map((clientId): KitReportedEntry => {
     const runtime = clientId.startsWith("runtime:") ? clientId.slice("runtime:".length) as ExternalToolId : undefined;
     const known = runtime ? externalTool(runtime) as ReturnType<typeof externalTool> | undefined : undefined;
-    const title = (known?.display_name ?? (clientId === "agent:prologue" ? say.prologue : clientId)).slice(0, 200);
-    return { kind: "mcp", entry_id: `outbound/${clientId}`, name: `${say.server} → ${title}`.slice(0, 200), description: say.serverAbout, version: { label: PRODUCT_VERSION },
+    const title = (known?.display_name ?? (clientId === "agent:prologue" ? say.prologue : clientId));
+    return { kind: "mcp", entry_id: `outbound/${clientId}`, name: `${say.server} → ${title}`, description: say.serverAbout, version: { label: PRODUCT_VERSION },
       declares: NONE, scope: "home", where: [title], availability: { available: true }, usage: { kind: "none" }, manage: { href: `/settings/runtimes?client=${encodeURIComponent(clientId)}`, label: say.access },
       export: "none", ref: { part: "outbound", client_id: clientId },
       mcp: { granted_to: [{ client_id: clientId, title, ...(known ? { external_tool: known.id } : {}) }] },

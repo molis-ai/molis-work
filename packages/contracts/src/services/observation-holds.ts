@@ -1,7 +1,6 @@
 import type { ActionDefinition } from "../platform/actions.js";
 import { inputSchemaFor } from "../platform/action-input.js";
 import { objectSchema } from "../platform/object-schema.js";
-import { OBSERVATION_LIMITS } from "./observation-types.js";
 
 export interface ObservationHoldPutInput {
   readonly hold_id: string;
@@ -9,7 +8,7 @@ export interface ObservationHoldPutInput {
   readonly owner?: string;
   /** If the ID already exists, only update a hold with the same owner and exact sample reference. */
   readonly require_same_identity?: boolean;
-  /** Add this bounded batch to the same owner's exact sample hold. The default replaces its membership. */
+  /** Add these selected records to the same owner's exact sample hold. The default replaces its membership. */
   readonly append_records?: boolean;
   readonly project_id?: string | null;
   readonly record_ids: readonly string[];
@@ -65,8 +64,8 @@ export interface ObservationHoldListOutput {
   readonly summary: { readonly count: number; readonly bytes: number; readonly retention_days: number };
 }
 
-const token = { type: "string", minLength: 1, maxLength: OBSERVATION_LIMITS.ref_text } as const;
-const nullableToken = { type: ["string", "null"], maxLength: OBSERVATION_LIMITS.ref_text } as const;
+const token = { type: "string", minLength: 1 } as const;
+const nullableToken = { type: ["string", "null"] } as const;
 
 export const observationHoldActions = {
   /** Place or update an evaluation sample hold so its records and evidence snapshots are exempted from clean-up (OCL-12, batch 30). */
@@ -90,9 +89,9 @@ export const observationHoldActions = {
         require_same_identity: { type: "boolean" },
         append_records: { type: "boolean" },
         project_id: nullableToken,
-        record_ids: { type: "array", minItems: 1, maxItems: 500, items: token },
+        record_ids: { type: "array", minItems: 1, items: token },
         expires_at: nullableToken,
-        note: { type: "string", maxLength: OBSERVATION_LIMITS.detail_text },
+        note: { type: "string" },
       }, ["hold_id", "sample_id", "record_ids"])),
       output_schema: objectSchema({
         hold: { type: "object" },

@@ -1,7 +1,7 @@
-import { ActionError, bindFileEntriesHandler, bindSearchEntriesHandler, defineFileEntriesAction, defineSearchEntriesAction,
+import { ActionError, defineFileEntriesAction, defineSearchEntriesAction,
   type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginPrivateStorage } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { objectSchema } from "@molis-ai/molis-work-plugin-sdk";
+import { bindFileEntriesHandler, bindSearchEntriesHandler, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
 
 export const PROBE_READ = "probe:read", PROBE_WRITE = "probe:write";
 export const PROBE_SUBJECT_KIND = "probe_note";

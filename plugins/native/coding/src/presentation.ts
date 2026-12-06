@@ -1,5 +1,6 @@
-import { bindActionHandler, ActionError, type ActionAvailability, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction, PRESENTATION_LIMITS,
+import { bindPresentationOverviewHandler } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, type ActionAvailability, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction,
   type PresentationDeclaration, type PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { codingCreateSessionAction } from "./route-actions.js";
 import { DEFAULT_SESSION_TITLE } from "./session-title.js";
@@ -47,10 +48,10 @@ export function createCodingPresentationHandlers(projectId: string, sessions: Pi
       }
       return { subject, revision: "0", state: "deleted" };
     }) }), owner),
-    bindActionHandler(overview, () => {
-      const recent = sessions.list(projectId).slice(0, PRESENTATION_LIMITS.overview_subjects);
+    bindPresentationOverviewHandler(overview, 50, () => {
+      const recent = sessions.list(projectId).slice(0, 5);
       return { summary: { key: recent.length ? "coding.presentation.summary" : "coding.presentation.empty" },
         subjects: recent.map(session => ({ kind: "coding_session", id: session.session_id })), start: [start] };
-    }, { availability: owner }),
+    }, owner),
   ];
 }

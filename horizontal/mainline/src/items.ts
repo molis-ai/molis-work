@@ -1,5 +1,7 @@
+import { resolveActionSubject, pageCaller, pageByKey, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { createHash, randomUUID } from "node:crypto";
-import { ActionError, isItemPartAction, parseItemPartReference, requireSynchronous, resolveActionSubject, type ActionCallContext, type ActionClient, type ActionExecutionContext,
+import { ActionError, isItemPartAction, parseItemPartReference, requireSynchronous, type ActionCallContext, type ActionClient, type ActionExecutionContext,
   type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView, type SubjectContextRequest, type WorkItemCreateResult, type WorkItemNextResult,
   type WorkItemNextStep, type WorkItemPart, type WorkItemRelatedResult } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OwnedPresentationObject } from "@molis-ai/molis-work-contracts/platform/presentation";
@@ -164,24 +166,25 @@ export async function readItemSubject(caller: ActionExecutionContext, client: Ac
   const { item } = current;
   const source = item.source && await readable(caller, client, item.source);
   const revision = source ? JSON.stringify([current.revision, source.revision]) : current.revision;
-  return { subject: asTarget(item.item_id), revision, title: source?.title ?? item.name!, content: "", truncated: false };
+  return subjectContextPage({ subject: asTarget(item.item_id), revision, title: source?.title ?? item.name!, content: "" }, request, caller);
 }
 
 /** `mainline.items.contents@1`: what was put in, and the source's own relation asked once as the caller. */
 export async function readContents(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, request: MainlineContentsRequest): Promise<MainlineContentsResult> {
-  const [item, held] = await withStore(caller, ports, store => [store.item(request.item_id), store.item(request.item_id) ? store.held(request.item_id) : []] as const);
-  if (!item) {
-    throw mainlineErrors.item_missing("主线上没有这件事项", undefined, {
+  const [item, page] = withStore(caller, ports, store => {
+    const item = store.item(request.item_id);
+    if (!item) throw mainlineErrors.item_missing("主线上没有这件事项", undefined, {
       key: "workbench.mainline.error.item-missing",
     });
-  }
+    return [item, store.heldPage(item.item_id, request, pageCaller(caller))] as const;
+  });
   const related: MainlineContentsResult["related"] = [], issues: MainlineIssue[] = [];
-  const part = item.source ? (await itemSources(caller, client, ports)).find(source => source.kind === item.source!.kind)?.parts.related : undefined;
+  const part = request.cursor == null && item.source ? (await itemSources(caller, client, ports)).find(source => source.kind === item.source!.kind)?.parts.related : undefined;
   if (part) {
     try { related.push({ source: part, subjects: ((await client.invoke({ ...caller, query_only: true }, part, { subject: item.source }) as WorkItemRelatedResult).subjects) }); }
     catch (error) { caller.signal?.throwIfAborted(); issues.push({ source: part, title: part.capability_id, code: codeOf(error) }); }
   }
-  return { held, related, issues };
+  return { ...page, related, issues };
 }
 
 // ---- writing -----------------------------------------------------------------------------------------------------------------------
@@ -282,11 +285,11 @@ export async function holdsRelease(caller: ActionExecutionContext, ports: Mainli
 }
 
 /** The open items in the order of the mainline, the current one first. */
-export const holdsCandidates = async (caller: ActionExecutionContext, ports: MainlineItemPorts, _input: PlacementRelationSubjectInput): Promise<PlacementRelationCandidates> =>
+export const holdsCandidates = async (caller: ActionExecutionContext, ports: MainlineItemPorts, input: PlacementRelationSubjectInput & PageRequest): Promise<PlacementRelationCandidates> =>
   withStore(caller, ports, store => {
     const mainline = store.read(), open = mainline.groups.flatMap(group => group.items.map(entry => entry.item_id));
-    const ordered = mainline.current ? [mainline.current, ...open.filter(id => id !== mainline.current)] : open;
-    return { targets: ordered.map(id => ({ subject: asTarget(id), current: id === mainline.current })) };
+    return pageByKey(open.map(id => ({ subject: asTarget(id), current: id === mainline.current })), input, 50,
+      target => (target.current ? "0" : "1") + target.subject.id, pageCaller(caller), ["placement.candidates", input.subject.kind, input.subject.id]);
   });
 
 export async function holdsCreate(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, input: PlacementRelationCreateInput): Promise<PlacementRelationResult> {
@@ -302,7 +305,7 @@ export async function holdsCreate(caller: ActionExecutionContext, client: Action
 
 /**
  * Everything that would refuse putting `subject` into `item`, read without writing: that the caller sees it, may arrange, and that
- * the item is there with room. `mainline.place` runs it before the task's owner changes anything, so a placement the item would
+ * the destination item belongs to this mainline. `mainline.place` runs it before the task's owner changes anything, so a placement the item would
  * refuse never leaves the task moved on its owner's side (B36F-06).
  */
 export async function checkItemPlacement(caller: ActionExecutionContext, ports: MainlineItemPorts, subject: ActionSubject,

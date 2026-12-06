@@ -19,22 +19,21 @@ test("RAC-731 the Manifest's local_tools declare named tools with bare file name
   assert.deepEqual(parsePluginManifest(manifest(TOOLS)).local_tools, TOOLS);
   assert.equal(parsePluginManifest(manifest(undefined)).local_tools, undefined);
   const many = (count: number) => Array.from({ length: count }, (_, index) => ({ tool_id: `tool-${index}`, binaries: ["x"] }));
+  const expanded = { ...TOOLS, tools: [...many(33), { tool_id: "extra", binaries: ["a", "b", "c", "d", "e"] }], directories: Array.from({ length: 25 }, (_, index) => `/opt/${index}`) };
+  assert.deepEqual(parsePluginManifest(manifest(expanded)).local_tools, expanded);
   for (const [declared, mentions, permissions] of [
     [[], /local_tools 必须为对象/u],
     [{ ...TOOLS, spawn: true }, /local_tools 不认这些字段：spawn/u],
-    [{ ...TOOLS, tools: [] }, /local_tools\.tools 必须是 1 到 32 个工具/u],
-    [{ ...TOOLS, tools: many(33) }, /local_tools\.tools 必须是 1 到 32 个工具/u],
+    [{ ...TOOLS, tools: [] }, /local_tools\.tools 必须是 非空工具数组/u],
     [{ ...TOOLS, tools: [{ tool_id: "Alpha", binaries: ["a"] }] }, /tool_id 必须是小写字母开头/u],
     [{ ...TOOLS, tools: [{ tool_id: "a", binaries: ["x"] }, { tool_id: "a", binaries: ["y"] }] }, /a 重复/u],
-    [{ ...TOOLS, tools: [{ tool_id: "a", binaries: [] }] }, /binaries 必须是 1 到 4 个不含路径的文件名/u],
-    [{ ...TOOLS, tools: [{ tool_id: "a", binaries: ["bin/a"] }] }, /binaries 必须是 1 到 4 个不含路径的文件名/u],
-    [{ ...TOOLS, tools: [{ tool_id: "a", binaries: ["../a"] }] }, /binaries 必须是 1 到 4 个不含路径的文件名/u],
-    [{ ...TOOLS, tools: [{ tool_id: "a", binaries: ["a", "b", "c", "d", "e"] }] }, /binaries 必须是 1 到 4 个不含路径的文件名/u],
+    [{ ...TOOLS, tools: [{ tool_id: "a", binaries: [] }] }, /binaries 必须是 非空的文件名数组，文件名不能含路径/u],
+    [{ ...TOOLS, tools: [{ tool_id: "a", binaries: ["bin/a"] }] }, /binaries 必须是 非空的文件名数组，文件名不能含路径/u],
+    [{ ...TOOLS, tools: [{ tool_id: "a", binaries: ["../a"] }] }, /binaries 必须是 非空的文件名数组，文件名不能含路径/u],
     [{ ...TOOLS, tools: [{ tool_id: "a", binaries: ["a"], args: ["--help"] }] }, /只能写 tool_id 和 binaries/u],
-    [{ ...TOOLS, directories: ["relative/bin"] }, /local_tools\.directories 至多 24 个/u],
-    [{ ...TOOLS, directories: ["~/../etc"] }, /local_tools\.directories 至多 24 个/u],
-    [{ ...TOOLS, directories: ["/opt/$(id)/bin"] }, /local_tools\.directories 至多 24 个/u],
-    [{ ...TOOLS, directories: Array.from({ length: 25 }, (_, index) => `/opt/${index}`) }, /local_tools\.directories 至多 24 个/u],
+    [{ ...TOOLS, directories: ["relative/bin"] }, /local_tools\.directories 每个是/u],
+    [{ ...TOOLS, directories: ["~/../etc"] }, /local_tools\.directories 每个是/u],
+    [{ ...TOOLS, directories: ["/opt/$(id)/bin"] }, /local_tools\.directories 每个是/u],
     [{ ...TOOLS, custom_executables: false }, /custom_executables 只能写 true/u],
     [TOOLS, /需要这份 Manifest 在 permissions 里声明 local-tools:read/u, ["storage:private"]],
   ] as const) assert.throws(() => parsePluginManifest(manifest(declared, permissions as string[] | undefined)), mentions, JSON.stringify(declared));

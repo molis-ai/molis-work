@@ -78,6 +78,12 @@ test("receipt batches query and write sets while preserving all rows and atomic 
   observe.mock.restore();
   assert.deepEqual(ledger.uses({ receipt_id: "original", limit: 100 }).sort((a, b) => a.memory_id.localeCompare(b.memory_id)),
     uses.toSorted((a, b) => a.memory_id.localeCompare(b.memory_id)));
+  // SLIM-20-L1k. One work can consume more receipts than the old default and maximum.
+  const many = Array.from({ length: 501 }, (_, i) => ({ ...uses[0]!, receipt_id: "all-501", memory_id: `m${i}` }));
+  ledger.recordUses(many);
+  for (const limit of [undefined, 501]) {
+    assert.deepEqual(ledger.uses({ receipt_id: "all-501", limit }).map(row => row.memory_id).sort(), many.map(row => row.memory_id).sort());
+  }
   const strong = { ...uses[0]!, receipt_id: "context", source: "run-context" as const, state: "response-observed" as const,
     run: { session_id: "session", run_id: "run" } };
   ledger.recordUses([strong]);

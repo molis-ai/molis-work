@@ -8,7 +8,7 @@ import { setTimeout } from "node:timers/promises";
 import test, { type TestContext } from "node:test";
 import { homeSqlitePath, openKnowledgeCards } from "@molis-ai/molis-work-storage";
 import { knowledgeLocateData } from "@molis-ai/molis-work-service-knowledge";
-import { MODEL_DATA_MAX_CHARS } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+
 import { knowledgeActions, type KnowledgeCardsResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -119,9 +119,10 @@ test("RAC-2446: what the Host measures for knowledge.locate is exactly the data 
   t.after(async () => { model.closeAllConnections(); await new Promise<void>(resolve => model.close(() => resolve())); });
   const address = model.address(); assert.ok(address && typeof address === "object");
   await seedConfiguredModels(home.home, [{ provider_id: "fixture", model_id: "fixture-model" }], `http://127.0.0.1:${address.port}`, home.host.ensureWebCatalog(home.home, openMolisWorkProjectCatalog).withCatalog);
+  const MODEL_DATA_MAX_CHARS = 180_000;
   const caller = await home.host.localPersonContext(project.reference);
   await home.host.actionClient(project.reference).invoke(caller, { ...knowledgeActions.locate, provider_id: "system.knowledge" },
-    { question: "这份资料讲什么？", subjects: [listed.cards[0]!.subject] });
+    { question: "这份资料讲什么？", subjects: [listed.cards[0]!.subject], max_data_chars: MODEL_DATA_MAX_CHARS });
   await untilSetup(async () => locateData.length ? locateData[0] : undefined, "the locate request reaches the model");
   const data = locateData[0]!;
   const fenced = extractFencedMaterials(data);

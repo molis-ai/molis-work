@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { definePresentationOverviewAction, definePresentationValuesAction, bindPresentationValuesHandler, inspectActionDeclarations, isPresentationValuesAction,
+import { bindPresentationOverviewHandler, collectPages, definePresentationOverviewAction, definePresentationValuesAction, bindPresentationValuesHandler, inspectActionDeclarations, isPresentationValuesAction,
   parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { assertSurfaceDescription, presentationCatalog, presentationFormFields, presentationOverviewProblems, presentationText, presentationValuesProblems,
   validatePresentationDeclaration } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { installTextForTest, platformTextOwner, say, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError, defineSearchEntriesAction, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CONTEXT_RELATION_TYPES } from "@molis-ai/molis-work-contracts/modules/context-ledger";
-import { PRESENTATION_OVERVIEW_INPUT_SCHEMA, PRESENTATION_OVERVIEW_OUTPUT_SCHEMA, PRESENTATION_VALUES_INPUT_SCHEMA, PRESENTATION_VALUES_OUTPUT_SCHEMA, PRESENTATION_LIMITS, type OwnedPresentationObject, type PresentationObject,
+import { PRESENTATION_OVERVIEW_INPUT_SCHEMA, PRESENTATION_OVERVIEW_OUTPUT_SCHEMA, PRESENTATION_VALUES_INPUT_SCHEMA, PRESENTATION_VALUES_OUTPUT_SCHEMA, type OwnedPresentationObject, type PresentationObject,
   type PresentationValueItem, type PresentationValues } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { SURFACES_PROVIDER_ID, surfaceCompositionActions, type SurfaceDescription } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { DECLARATION_PLUGIN_ID, DECLARATION_TEXT_OWNER, DECLARATION_TEXT_PREFIX, DECLARATION_UI, declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
@@ -61,8 +61,9 @@ test("SSC-13 (contract half): a value the owner cannot read now comes back stale
   await assert.rejects(ask({ subjects: [note], fields: ["title"] }), code("actions.output_invalid"), "read_at is a date-time");
   answer = { items: [{ subject: note, revision: "r1", state: "unknown" as "ok" }] };
   await assert.rejects(ask({ subjects: [note], fields: [] }), code("actions.output_invalid"), "four states only");
-  const many = Array.from({ length: PRESENTATION_LIMITS.values_subjects + 1 }, (_, index) => ({ kind: "note", id: `n${index}` }));
-  await assert.rejects(ask({ subjects: many, fields: ["title"] }), code("actions.input_invalid"), "at most 50 objects a call");
+  const many = Array.from({ length: 51 }, (_, index) => ({ kind: "note", id: `n${index}` }));
+  answer = { items: many.map(subject => ({ subject, revision: "r1", state: "ok", values: { title: subject.id } })) };
+  assert.deepEqual(await ask({ subjects: many, fields: ["title"] }), answer);
   await assert.rejects(ask({ subjects: [], fields: ["title"] }), code("actions.input_invalid"), "at least one object");
   // No project in the input: one named there is dropped before the handler, and the answer is the plain one.
   answer = { items: [{ subject: note, revision: "r1", state: "ok", values: { title: "周报" } }] };
@@ -83,46 +84,51 @@ test("the values handler gives only the fields asked for, and nothing but the st
   ] });
 });
 
-test("SSC-18 (schema half): the overview action carries the platform's two schemas; a summary is bound to its own owner, and too many objects or starts are refused", async () => {
+test("SSC-18 (schema half): the overview action carries the platform's two schemas; a summary is bound to its own owner, and the owner chooses the preview size", async () => {
   assert.deepEqual([overview.action.input_schema, overview.action.output_schema], [PRESENTATION_OVERVIEW_INPUT_SCHEMA, PRESENTATION_OVERVIEW_OUTPUT_SCHEMA]);
   let answer: unknown;
   const service = serving("notes", [overview], [answering(overview, () => answer)]);
   const ask = () => service.invoke({ ...context("user"), permissions: ["notes:read"] }, reference(overview), {});
   const start = [{ capability_id: "notes.create", version: 1 }];
-  answer = { summary: { key: "notes.overview.summary", args: [{ name: "count", kind: "number", number: 3 }] }, subjects: [note], start };
+  answer = { summary: { key: "notes.overview.summary", args: [{ name: "count", kind: "number", number: 3 }] }, next_cursor: null, items: [note], start };
   assert.deepEqual(await ask(), answer);
-  answer = { summary: { literal: "三篇草稿" }, subjects: [], start: [] };
+  answer = { summary: { literal: "三篇草稿" }, next_cursor: null, items: [], start: [] };
   await ask();
   // POLISH-78, POLISH-82: a tree of the plugin's own objects with how far each has come, and a few sentences for the head of the first page.
   const outline = { title: { key: "notes.overview.outline" }, nodes: [{ subject: note, depth: 0, progress: { done: 1, total: 3 } }, { subject: { kind: "note", id: "n9" }, depth: 1 }] };
   const lede = { label: { key: "notes.overview.version" }, as_of: "2026-11-22T08:00:00.000Z", sentences: [{ text: "三篇草稿在等你看。", sources: ["notes"], mark: "yours" }] };
-  answer = { summary: { literal: "三篇草稿" }, subjects: [], start: [], outline, lede };
+  answer = { summary: { literal: "三篇草稿" }, next_cursor: null, items: [], start: [], outline, lede };
   assert.deepEqual(await ask(), answer);
-  answer = { summary: { literal: "x" }, subjects: [], start: [], lede: { label: { key: "notes.overview.title" }, sentences: [], invite: { text: { key: "notes.overview.invite" }, action: { key: "notes.overview.write" } } } };
+  answer = { summary: { literal: "x" }, next_cursor: null, items: [], start: [], lede: { label: { key: "notes.overview.title" }, sentences: [], invite: { text: { key: "notes.overview.invite" }, action: { key: "notes.overview.write" } } } };
   await ask();
   // The answer is not closed (W1-b), so a summary naming an owner passes the action; the Home's binding, which gives every text the owner
   // from its own catalog, refuses it, and the overview is left out rather than shown as another owner's words.
-  answer = { summary: { owner: "workbench", key: "notes.overview.summary" }, subjects: [], start: [] };
+  answer = { summary: { owner: "workbench", key: "notes.overview.summary" }, next_cursor: null, items: [], start: [] };
   const named = await ask() as { summary: unknown };
   assert.equal(tryOwnedTextRef(named.summary, platformTextOwner("notes")), null);
   assert.deepEqual(tryOwnedTextRef({ key: "notes.overview.summary" }, platformTextOwner("notes")), { key: "notes.overview.summary", owner: "notes" });
+  for (const [what, value] of [
+    ["six objects", { summary: { literal: "x" }, next_cursor: null, items: Array.from({ length: 6 }, (_, index) => ({ kind: "note", id: `n${index}` })), start: [] }],
+    ["four starts", { summary: { literal: "x" }, next_cursor: null, items: [], start: Array.from({ length: 4 }, () => start[0]) }],
+    ["thirteen outline nodes", { summary: { literal: "x" }, next_cursor: null, items: [], start: [], outline: { ...outline, nodes: Array.from({ length: 13 }, (_, index) => ({ subject: { kind: "note", id: `n${index}` }, depth: 0 })) } }],
+    ["nine sentences", { summary: { literal: "x" }, next_cursor: null, items: [], start: [], lede: { ...lede, sentences: Array.from({ length: 9 }, () => ({ text: "x" })) } }],
+  ] as const) {
+    answer = value;
+    assert.deepEqual(await ask(), value, what);
+  }
   const refused: ReadonlyArray<readonly [string, unknown]> = [
-    ["six objects", { summary: { literal: "x" }, subjects: Array.from({ length: 6 }, (_, index) => ({ kind: "note", id: `n${index}` })), start: [] }],
-    ["four starts", { summary: { literal: "x" }, subjects: [], start: Array.from({ length: 4 }, () => start[0]) }],
-    ["no start list", { summary: { literal: "x" }, subjects: [] }],
-    ["a start without its version", { summary: { literal: "x" }, subjects: [], start: [{ capability_id: "notes.create" }] }],
-    ["thirteen outline nodes", { summary: { literal: "x" }, subjects: [], start: [], outline: { ...outline, nodes: Array.from({ length: 13 }, (_, index) => ({ subject: { kind: "note", id: `n${index}` }, depth: 0 })) } }],
-    ["a third outline level", { summary: { literal: "x" }, subjects: [], start: [], outline: { ...outline, nodes: [{ subject: note, depth: 2 }] } }],
-    ["an outline without its title", { summary: { literal: "x" }, subjects: [], start: [], outline: { nodes: outline.nodes } }],
-    ["nine sentences", { summary: { literal: "x" }, subjects: [], start: [], lede: { ...lede, sentences: Array.from({ length: 9 }, () => ({ text: "x" })) } }],
-    ["an unknown sentence mark", { summary: { literal: "x" }, subjects: [], start: [], lede: { ...lede, sentences: [{ text: "x", mark: "urgent" }] } }],
+    ["no start list", { summary: { literal: "x" }, next_cursor: null, items: [] }],
+    ["a start without its version", { summary: { literal: "x" }, next_cursor: null, items: [], start: [{ capability_id: "notes.create" }] }],
+    ["a third outline level", { summary: { literal: "x" }, next_cursor: null, items: [], start: [], outline: { ...outline, nodes: [{ subject: note, depth: 2 }] } }],
+    ["an outline without its title", { summary: { literal: "x" }, next_cursor: null, items: [], start: [], outline: { nodes: outline.nodes } }],
+    ["an unknown sentence mark", { summary: { literal: "x" }, next_cursor: null, items: [], start: [], lede: { ...lede, sentences: [{ text: "x", mark: "urgent" }] } }],
   ];
   for (const [what, value] of refused) {
     answer = value;
     await assert.rejects(ask(), code("actions.output_invalid"), what);
   }
   // The input names no project: one named there is dropped before the handler.
-  answer = { summary: { literal: "三篇草稿" }, subjects: [], start: [] };
+  answer = { summary: { literal: "三篇草稿" }, next_cursor: null, items: [], start: [] };
   assert.deepEqual(await service.invoke({ ...context("user"), permissions: ["notes:read"] }, reference(overview), { project_id: "other" } as never), answer);
 });
 
@@ -190,7 +196,7 @@ test("SCS-09 SSC-18 readers accept extra schema fields and annotations while kee
   const valuesOutput = { ...PRESENTATION_VALUES_OUTPUT_SCHEMA, description: "Rendered values",
     properties: { ...PRESENTATION_VALUES_OUTPUT_SCHEMA.properties, more: { type: "boolean" } } };
   const overviewInput = { type: "object", properties: { locale } };
-  const overviewOutput = { ...PRESENTATION_OVERVIEW_OUTPUT_SCHEMA, required: ["start", "subjects", "summary"],
+  const overviewOutput = { ...PRESENTATION_OVERVIEW_OUTPUT_SCHEMA, required: ["start", "next_cursor", "items", "summary"],
     properties: { ...PRESENTATION_OVERVIEW_OUTPUT_SCHEMA.properties, more: { type: "boolean" } } };
   const check = (valuesInputSchema: unknown, valuesOutputSchema: unknown, overviewInputSchema: unknown, overviewOutputSchema: unknown) =>
     presenting(declaration, ownActions.map(action => action === ownValues
@@ -215,7 +221,7 @@ test("IUI-01 SSC-06: a wrong declaration is refused at install and the author is
     [declaration, `${at}.kind note 没有给值的动作：用 definePresentationValuesAction 声明一个列出这种对象的读取动作`, ownActions.filter(action => action !== ownValues)],
     [{ objects: [noteObject, noteObject] }, "presentation.objects[1].kind note 重复声明"],
     [withObject({ fields: [...fields, { key: "body", role: "body" }] }), `${at}.fields[3].role 不是平台的字段角色`],
-    [withObject({ fields: [...fields, { key: "2nd", role: "excerpt" }] }), `${at}.fields[3].key 要以小写字母开头，只用 a-z、0-9 和 _，至多 64 个字符`],
+    [withObject({ fields: [...fields, { key: "2nd", role: "excerpt" }] }), `${at}.fields[3].key 要以小写字母开头，只用 a-z、0-9 和 _`],
     [withObject({ fields: [...fields, { key: "title", role: "excerpt" }] }), `${at}.fields[3].key title 重复`],
     [withObject({ forms: { row: { fields: ["title", "body"] } } }), `${at}.forms.row.fields 列了没有声明的字段：body`],
     [withObject({ forms: { page: { fields: ["title"] } } }), `${at}.forms 不认这些字段：page`],
@@ -247,7 +253,8 @@ test("SSC-18 an overview names an own reader with the fields the caller needs an
   assert.equal(presenting(withOverview({ start: [ownStart, ownStart] })), "presentation.overview.start[1] 重复");
   assert.equal(presenting(withOverview({ start: [{ capability_id: "notes.publish", version: 1 }] })), "presentation.overview.start[0] 指向的动作要有创建入口的起点（intake.start）",
     "an own action with no starting point on its intake is not a start (contract-design §2.4)");
-  assert.equal(presenting(withOverview({ start: Array.from({ length: 4 }, () => ownStart) })), "presentation.overview.start 要列 1 到 3 个入口");
+  assert.equal(presenting(withOverview({ start: Array.from({ length: 4 }, () => ownStart) })),
+    [1, 2, 3].map(index => `presentation.overview.start[${index}] 重复`).join("；"));
   const changedValues = { ...ownValues, action: { ...ownValues.action, output_schema: { type: "object" } } };
   assert.match(presenting(declaration, ownActions.map(action => action === ownValues ? changedValues : action)), /notes\.presentation\.values.*definePresentationValuesAction/);
 });
@@ -550,7 +557,7 @@ test("IUI-06 surfaces.correct@1 commits from the corrections revision: only the 
     ["a removal of the whole place", { correction: "remove" }],
     ["a removal with a form", { correction: "remove", subject: note, form: "row" }],
     ["a pin without its position", { correction: "pin", subject: note }],
-    ["a pin past the last position", { correction: "pin", subject: note, position: PRESENTATION_LIMITS.values_subjects }],
+    ["a pin with a negative position", { correction: "pin", subject: note, position: -1 }],
     ["a reset with a form", { correction: "reset", form: "row" }],
     ["a reset with a position", { correction: "reset", subject: note, position: 0 }],
     ["an unknown correction", { correction: "hide", subject: note }],
@@ -561,4 +568,75 @@ test("IUI-06 surfaces.correct@1 commits from the corrections revision: only the 
 
 test("the platform relation types keep placement's own names and add created_from", () => {
   assert.deepEqual(CONTEXT_RELATION_TYPES, { copied_from: "placement.copied_from", derived_from: "placement.derived_from", created_from: "created_from" });
+});
+
+test("SLIM-20-L1s direct overview binding rejects invalid page sizes before invoking the owner", async () => {
+  let reads = 0;
+  const binding = bindPresentationOverviewHandler(overview, 2, () => {
+    reads++;
+    return { subjects: [note], summary: { key: "notes.summary" }, start: [] };
+  });
+  const caller = { ...context("user"), beforeEffect: async () => {} };
+  for (const page_size of [0, -1, 0.5, Infinity, NaN, null, "2"]) {
+    await assert.rejects(async () => binding.handle(caller, { page_size }), { code: "actions.input_invalid" });
+  }
+  assert.equal(reads, 0);
+  assert.deepEqual(await binding.handle(caller, { page_size: 1 }), { summary: { key: "notes.summary" }, start: [], items: [note], next_cursor: null });
+});
+
+test("SLIM-20-L1s cancel stops a sequence of distinct page cursors and discards a page cancelled during its read", async () => {
+  const stop = new AbortController(), reason = new Error("surface closed");
+  let reads = 0;
+  const request = async () => {
+    reads++;
+    if (reads === 2) setImmediate(() => stop.abort(reason));
+    assert.ok(reads < 8, "an event-loop turn must deliver the queued cancellation");
+    return { items: [], next_cursor: String(reads) };
+  };
+  await assert.rejects(collectPages(request, stop.signal), error => error === reason);
+  assert.equal(reads, 2);
+  await assert.rejects(collectPages(request, stop.signal), error => error === reason);
+  assert.equal(reads, 2);
+  const pending = new AbortController();
+  let release!: (page: { items: string[]; next_cursor: null }) => void;
+  const blocked = collectPages(() => new Promise<{ items: string[]; next_cursor: null }>(resolve => { release = resolve; }), pending.signal);
+  pending.abort(reason);
+  try { await assert.rejects(blocked, error => error === reason); }
+  finally { release({ items: [], next_cursor: null }); }
+  const late = new AbortController();
+  await assert.rejects(collectPages(async () => { late.abort(reason); return { items: ["late"], next_cursor: null }; }, late.signal), error => error === reason);
+});
+
+test("SLIM-20-L1-ci a completed page read leaves its provider usable and caller and provider cancellation retain their own reasons", async () => {
+  const service = new ActionService();
+  const action = definePresentationValuesAction("notes.values", 1, ["note"], "Notes", []);
+  const start = Promise.withResolvers<void>(), release = Promise.withResolvers<{ items: never[]; next_cursor: null }>();
+  let block = false, callerSignal: AbortSignal | undefined;
+  const dispose = service.registerProvider({ provider: { provider_id: "notes", title: "Notes", kind: "system", project_id: "p" }, definitions: [action],
+    handlers: [{ ...action, handle: async caller => {
+      callerSignal = caller.signal;
+      assert.ok(caller.execution_signal);
+      const items = await collectPages(async () => {
+        if (block) { start.resolve(); return release.promise; }
+        return { items: [], next_cursor: null };
+      }, caller.execution_signal);
+      return { items };
+    } }] });
+  const ask = (signal?: AbortSignal) => service.invoke({ ...context("user"), signal }, reference(action), { subjects: [{ kind: "note", id: "n" }], fields: ["title"] });
+  const person = new AbortController(), reason = new Error("closed");
+  try {
+    assert.deepEqual(await ask(), { items: [] });
+    assert.equal(callerSignal, undefined);
+    assert.deepEqual(await ask(person.signal), { items: [] });
+    assert.equal(callerSignal, person.signal);
+    person.abort(reason);
+    await assert.rejects(ask(person.signal), error => error === reason);
+    assert.deepEqual(await ask(), { items: [] });
+    block = true;
+    const activeCaller = new AbortController(), reading = ask(activeCaller.signal);
+    await start.promise;
+    dispose();
+    await assert.rejects(reading, { code: "actions.provider_changed" });
+    assert.equal(activeCaller.signal.aborted, false);
+  } finally { release.resolve({ items: [], next_cursor: null }); dispose(); }
 });

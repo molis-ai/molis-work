@@ -81,7 +81,7 @@ async function fixture(t: TestContext) {
     reads++;
     const paused = wait;
     if (paused) { paused.entered.resolve(); await paused.release.promise; }
-    return { summary: { key: `${dual.id}.project-summary`, args: [{ name: "project", kind: "text", text: caller.project_id! }] }, subjects: [], start: [start] };
+    return { summary: { key: `${dual.id}.project-summary`, args: [{ name: "project", kind: "text", text: caller.project_id! }] }, items: [], next_cursor: null, start: [start] };
   })] }));
   const counted: PluginDefinition = { ...projectHalf, start(context) { starts++; return projectHalf.start(context); } };
   const crashing = probePlugin("surface-crashing");

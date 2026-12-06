@@ -17,46 +17,38 @@ export type DirectoryWordManifest = NameFields & {
   readonly artifacts?: Pick<PluginManifest["artifacts"], "produces">;
 };
 
-export const DIRECTORY_WORD_LIMITS = {
-  permissionReason: 200,
-  readGroupTitle: 80,
-  readGroupDescription: 200,
-  actionTitle: 80,
-  actionDescription: 400,
-} as const;
-
 const fields = (manifest: DirectoryWordManifest) => [
-  ["name_text", manifest.name_text, 80],
-  ["summary_text", manifest.summary_text, 120],
+  ["name_text", manifest.name_text],
+  ["summary_text", manifest.summary_text],
   ...(manifest.ui?.views ?? []).flatMap(view => {
     const place = "视图 " + view.view_id + " 的 ";
     return [
-      [place + "title_text", view.title_text, 80],
+      [place + "title_text", view.title_text],
     ] as const;
   }),
   ...(manifest.actions ?? []).flatMap(({ action, capability_id }) => {
     const intake = action.intake as { title_text?: TextRef; start?: { title_text?: TextRef; hint_text?: TextRef } } | undefined;
     const place = "动作 " + capability_id + " 的 intake.";
-    return intake ? [[place + "title_text", intake.title_text, 40], [place + "start.title_text", intake.start?.title_text, 80], [place + "start.hint_text", intake.start?.hint_text, 200]] as const : [];
+    return intake ? [[place + "title_text", intake.title_text], [place + "start.title_text", intake.start?.title_text], [place + "start.hint_text", intake.start?.hint_text]] as const : [];
   }),
   ...(manifest.actions ?? []).flatMap(({ action, capability_id }) => action.composer_source?.title_text === undefined ? []
-    : [["动作 " + capability_id + " 的 composer_source.title_text", action.composer_source.title_text, 80] as const]),
-] satisfies ReadonlyArray<readonly [string, TextRef | undefined, number]>;
+    : [["动作 " + capability_id + " 的 composer_source.title_text", action.composer_source.title_text] as const]),
+] satisfies ReadonlyArray<readonly [string, TextRef | undefined]>;
 
 const localizedDeclarationFields = (manifest: DirectoryWordManifest) => [
   ...(manifest.permissions ?? []).flatMap(({ permission, reason_text }) =>
-    reason_text === undefined ? [] : [[`权限 ${permission} 的 reason_text`, reason_text, DIRECTORY_WORD_LIMITS.permissionReason] as const]),
+    reason_text === undefined ? [] : [[`权限 ${permission} 的 reason_text`, reason_text] as const]),
   ...(manifest.read_groups ?? []).flatMap(({ group_id, title_text, description_text }) => [
-    ...(title_text === undefined ? [] : [[`读取分组 ${group_id} 的 title_text`, title_text, DIRECTORY_WORD_LIMITS.readGroupTitle] as const]),
-    ...(description_text === undefined ? [] : [[`读取分组 ${group_id} 的 description_text`, description_text, DIRECTORY_WORD_LIMITS.readGroupDescription] as const]),
+    ...(title_text === undefined ? [] : [[`读取分组 ${group_id} 的 title_text`, title_text] as const]),
+    ...(description_text === undefined ? [] : [[`读取分组 ${group_id} 的 description_text`, description_text] as const]),
   ]),
   ...(manifest.actions ?? []).flatMap(({ capability_id, action }) => [
-    ...(action.title_text === undefined ? [] : [[`动作 ${capability_id} 的 title_text`, action.title_text, DIRECTORY_WORD_LIMITS.actionTitle] as const]),
-    ...(action.description_text === undefined ? [] : [[`动作 ${capability_id} 的 description_text`, action.description_text, DIRECTORY_WORD_LIMITS.actionDescription] as const]),
+    ...(action.title_text === undefined ? [] : [[`动作 ${capability_id} 的 title_text`, action.title_text] as const]),
+    ...(action.description_text === undefined ? [] : [[`动作 ${capability_id} 的 description_text`, action.description_text] as const]),
   ]),
   ...(typeof manifest.overview_projection === "object" && manifest.overview_projection !== null && manifest.overview_projection.title_text !== undefined
-    ? [["overview_projection.title_text", manifest.overview_projection.title_text, DIRECTORY_WORD_LIMITS.actionTitle] as const] : []),
-] satisfies ReadonlyArray<readonly [string, TextRef | undefined, number]>;
+    ? [["overview_projection.title_text", manifest.overview_projection.title_text] as const] : []),
+] satisfies ReadonlyArray<readonly [string, TextRef | undefined]>;
 
 const deletionField = "databases.partition.deletion.label";
 function deletionRef(manifest: DirectoryWordManifest): TextRef | undefined {
@@ -64,17 +56,17 @@ function deletionRef(manifest: DirectoryWordManifest): TextRef | undefined {
   return typeof label === "object" ? label : undefined;
 }
 
-const oneLine = (value: string, limit: number) => value.trim() !== "" && value === value.trim()
-  && !/[\u0000-\u001f\u007f]/u.test(value) && [...value].length <= limit;
+const oneLine = (value: string) => value.trim() !== "" && value === value.trim()
+  && !/[\u0000-\u001f\u007f]/u.test(value);
 
 /** Static-line TextRef check for the Manifest's localized declaration fields. */
-export function staticDirectoryTextRefProblem(field: string, input: unknown, owner: TextOwner, limit: number, hasLocales: boolean): string | null {
+export function staticDirectoryTextRefProblem(field: string, input: unknown, owner: TextOwner, hasLocales: boolean): string | null {
   const ref = tryOwnedTextRef(input, owner);
   // Without ui.locales there is no text prefix, so no key can be the plugin's own yet: name the missing declaration.
   const key = typeof input === "object" && input !== null && "key" in input ? (input as { key: unknown }).key : undefined;
   if (!ref && !hasLocales && typeof key === "string" && !key.startsWith("common.")) return `${field} 引用本插件的词须声明 ui.locales`;
   if (!ref) return `${field} 必须是本插件的键、通用键或原文`;
-  if ("literal" in ref) return oneLine(ref.literal, limit) ? null : `${field} 必须为一行，不超过 ${limit} 字`;
+  if ("literal" in ref) return oneLine(ref.literal) ? null : `${field} 必须为一行`;
   if (ref.args !== undefined || ref.fallback !== undefined) return `${field} 不接收参数或另一份后备文字`;
   if (!ref.key.startsWith("common.") && !hasLocales) return `${field} 引用本插件的词须声明 ui.locales`;
   return null;
@@ -96,9 +88,9 @@ export function directoryWordProblems(manifest: PluginManifest): string[] {
   const problems = artifactTitleProblems(manifest, owner);
   if (manifest.summary_text !== undefined && manifest.summary === undefined) problems.push("summary_text 须同时保留 summary 原文");
   const hasLocales = Boolean(manifest.ui.locales);
-  for (const [field, input, limit] of [...fields(manifest), ...localizedDeclarationFields(manifest)]) {
+  for (const [field, input] of [...fields(manifest), ...localizedDeclarationFields(manifest)]) {
     if (input === undefined) continue;
-    const problem = staticDirectoryTextRefProblem(field, input, owner, limit, hasLocales);
+    const problem = staticDirectoryTextRefProblem(field, input, owner, hasLocales);
     if (problem !== null) problems.push(problem);
   }
   const deletion = deletionRef(manifest);
@@ -119,33 +111,33 @@ function artifactTitlePackProblems(manifest: DirectoryWordManifest, pack: UiLoca
     const present = Object.hasOwn(pack.messages, key);
     if (!present && pack.locale !== manifest.ui?.locales?.default) return [];
     const value = staticUiMessage(present ? pack.messages[key] : undefined);
-    return value !== null && oneLine(value, 80) ? [] : [{
+    return value !== null && oneLine(value) ? [] : [{
       file, locale: pack.locale, key, code: "ui.locale_directory_word",
-      reason: `${field} 要取一行不超过 80 字的无参短句，默认语言不能缺词`,
+      reason: `${field} 要取一行的无参短句，默认语言不能缺词`,
       fix: "在默认语言文件里声明这条短句；不写参数或复数", blocking: true,
     }];
   });
 }
 
 export function directoryPackProblems(manifest: DirectoryWordManifest, pack: UiLocalePack, file: string, sharedDefault?: string): readonly LocaleSetProblem[] {
-  const ordinary = fields(manifest).flatMap(([field, ref, limit]) => {
+  const ordinary = fields(manifest).flatMap(([field, ref]) => {
     if (ref === undefined || !("key" in ref) || !Object.hasOwn(pack.messages, ref.key)) return [];
     const value = staticUiMessage(pack.messages[ref.key]);
-    return value !== null && oneLine(value, limit) ? [] : [{
-      file, locale: pack.locale, key: ref.key, code: "ui.locale_directory_word", reason: `${field} 只能取一行不超过 ${limit} 字的无参短句`,
+    return value !== null && oneLine(value) ? [] : [{
+      file, locale: pack.locale, key: ref.key, code: "ui.locale_directory_word", reason: `${field} 只能取一行的无参短句`,
       fix: "在语言文件里给它写完整短句，不含参数或复数", blocking: true,
     }];
   });
-  const declared = localizedDeclarationFields(manifest).flatMap(([field, ref, limit]) => {
+  const declared = localizedDeclarationFields(manifest).flatMap(([field, ref]) => {
     if (ref === undefined || !("key" in ref)) return [];
     const shared = ref.key.startsWith("common.");
     if (shared ? sharedDefault === undefined : pack.owner !== manifest.plugin_uuid) return [];
     const present = Object.hasOwn(pack.messages, ref.key);
     if (!present && pack.locale !== (shared ? sharedDefault : manifest.ui?.locales?.default)) return [];
     const value = staticUiMessage(present ? pack.messages[ref.key] : undefined);
-    return value !== null && oneLine(value, limit) ? [] : [{
+    return value !== null && oneLine(value) ? [] : [{
       file, locale: pack.locale, key: ref.key, code: "ui.locale_directory_word",
-      reason: `${field} 要取一行不超过 ${limit} 字的无参短句，默认语言不能缺词`,
+      reason: `${field} 要取一行的无参短句，默认语言不能缺词`,
       fix: "在默认语言文件里声明这条短句；不写参数或复数", blocking: true,
     }];
   });
@@ -166,7 +158,7 @@ export function directoryPackProblems(manifest: DirectoryWordManifest, pack: UiL
     const present = Object.hasOwn(pack.messages, label.key), message = staticUiMessage(pack.messages[label.key]);
     if ((present || pack.locale === manifest.ui?.locales?.default) && (message === null || !projectDeletionLine(message))) {
       return [...words, { file, locale: pack.locale, key: label.key, code: "ui.locale_directory_word",
-        reason: `${deletionField} 要取一行不超过 200 字的无参短句，默认语言不能缺词`,
+        reason: `${deletionField} 要取一行的无参短句，默认语言不能缺词`,
         fix: "在默认语言文件里声明这条短句；不写参数或复数", blocking: true }];
     }
   }

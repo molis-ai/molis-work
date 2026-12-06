@@ -144,15 +144,18 @@ test("UPP-15 S-person-settings-private sync carries only the portable preference
   assert.doesNotThrow(() => replica.authorizeKey!(`${PLUGIN}/default_service`));
 }));
 
-test("UPP-15 SLIM-08 S-person-settings-private an incoming portable preference too large, naming a path or looking like a credential is refused and nothing is kept; a field it does not know is ignored", async () => withSettings(settings => {
-  settings.set(person, owner, declarations, "default_service", { provider: "fal" });
+test("UPP-15 SLIM-08 SLIM-20-L1-resource S-person-settings-private large preferences round-trip; paths and credentials are refused without writes and unknown fields are ignored", async () => withSettings(settings => {
+  const local = { provider: "a".repeat(64 * 1024) };
+  settings.set(person, owner, declarations, "default_service", local);
+  assert.deepEqual(settings.get(person, INSTALL, declarations, "default_service")?.value, local);
   const installed = (pluginId: string) => pluginId === PLUGIN ? { install_id: INSTALL, declarations } : null;
   const replica = personSettingsConfigReplica(settings.db, "space-1", () => {}, installed);
   const mutation = replica.next();
   assert.ok(mutation?.value);
+  assert.deepEqual((mutation.value as { data: { value: unknown } }).data.value, local);
   const before = JSON.stringify(settings.list(person, INSTALL));
   const cases: Array<[string, (value: Record<string, unknown>) => void]> = [
-    ["a value past its limit", value => { (value.data as { value: unknown }).value = { provider: "x".repeat(1024 * 1024) }; }],
+    ["a secret after a long preference", value => { (value.data as { value: unknown }).value = { provider: "x".repeat(1024 * 1024), api_key: "hidden" }; }],
     ["a path on this machine", value => { (value.data as { value: unknown }).value = { provider: "/private/tmp/only-on-source" }; }],
     ["a value that looks like a credential", value => { (value.data as { value: unknown }).value = { provider: ["token", "dummy-payload-value"].join("=") }; }],
   ];
@@ -166,12 +169,13 @@ test("UPP-15 SLIM-08 S-person-settings-private an incoming portable preference t
   // The same event with a plain preference is taken: the refusals above are about the value, not the event. A field this
   // version does not know is ignored (D-03), not a reason to refuse.
   const plain = structuredClone(mutation.value) as Record<string, unknown>;
+  const remote = { provider: "b".repeat(1024 * 1024) };
   plain.foreign = "unrecognized";
-  (plain.data as { value: unknown }).value = { provider: "replicate" };
+  (plain.data as { value: unknown }).value = remote;
   replica.receive({ ...mutation, value: plain, revision: cases.length + 2, operationId: "plain" });
   assert.equal(replica.counts().conflicts, 1, "a plain preference meeting this device's unsent change is held as a conflict to choose");
   replica.resolve(replica.conflicts()[0]!.key, "remote");
-  assert.deepEqual(settings.get(person, INSTALL, declarations, "default_service")?.value, { provider: "replicate" });
+  assert.deepEqual(settings.get(person, INSTALL, declarations, "default_service")?.value, remote);
   assert.doesNotMatch(JSON.stringify(settings.list(person, INSTALL)), /foreign|unrecognized/u, "the unknown field is not kept");
 }));
 

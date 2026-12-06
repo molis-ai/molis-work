@@ -7,7 +7,7 @@ import { ActionError, type ActionCallContext, type ActionDefinition } from "@mol
 import { materialOriginActions, materialRecentActions, PROJECT_WORKSPACE_PROVIDER_ID, projectDirectoryActions, projectDirectoryErrors } from "@molis-ai/molis-work-contracts/modules/projects";
 import { FILE_PATH_MAX_SEGMENTS, FILE_SEGMENT_MAX_LENGTH, WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
-import { MATERIAL_ORIGINS_MAX, MATERIAL_RECENT_KEEP, MATERIAL_RECENT_RECORD_MAX, MATERIAL_REF_LIMITS, type MaterialOrigin, type MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import { type MaterialOrigin, type MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
 // specs/shared-sources-and-surfaces §2, §2.1, §3, §7: the contract alone. The provider here is a stand-in that answers what each test gives it,
@@ -40,7 +40,6 @@ const malformed: ReadonlyArray<readonly [string, unknown]> = [
   ["no subject", { pin: currentFile.pin }],
   ["no pin", { subject: currentFile.subject }],
   ["an empty subject id", { ...currentFile, subject: { kind: "artifact", id: "" } }],
-  ["a subject id over the limit", { ...currentFile, subject: { kind: "artifact", id: "x".repeat(MATERIAL_REF_LIMITS.subject_id + 1) } }],
   ["an unknown pin mode", { ...currentFile, pin: { mode: "latest", read_revision: "sha:1" } }],
   ["a current pin without a revision", { ...currentFile, pin: { mode: "current" } }],
   ["a current pin carrying a version", { ...currentFile, pin: { mode: "current", read_revision: "sha:1", version: { artifact_id: "a", version: 1 } } }],
@@ -49,7 +48,6 @@ const malformed: ReadonlyArray<readonly [string, unknown]> = [
   ["a snapshot pin with version zero", { ...selection, pin: { mode: "snapshot", version: { artifact_id: "p9", version: 0 } } }],
   ["an empty range", { ...selection, range: {} }],
   ["a range with an unknown key", { ...selection, range: { offset: 1 } }],
-  ["an anchor over the limit", { ...selection, range: { anchor: "x".repeat(MATERIAL_REF_LIMITS.anchor + 1) } }],
   ["a line that is not 1-based", { ...selection, range: { line: 0 } }],
   ["a fractional page", { ...selection, range: { page: 1.5 } }],
 ];
@@ -95,7 +93,7 @@ test("SSC-01: a workspace file id has to name a path inside its folder, which th
   }
   // The limit is the longest id a real folder and path can make: exactly that fits, one more does not.
   const longest = `${"w".repeat(200)}:${Array.from({ length: FILE_PATH_MAX_SEGMENTS }, () => "s".repeat(FILE_SEGMENT_MAX_LENGTH)).join("/")}`;
-  assert.equal(longest.length, MATERIAL_REF_LIMITS.subject_id);
+  assert.doesNotThrow(() => assertMaterialRef({ ...currentFile, subject: { kind: "pages.page", id: "x".repeat(longest.length + 1) } }));
   assert.doesNotThrow(() => assertMaterialRef({ ...currentFile, subject: { kind: WORKSPACE_FILE_SUBJECT_KIND, id: longest } }));
   // The same id under a plugin's own kind is that plugin's to read: it is an opaque string, not a path.
   assert.doesNotThrow(() => assertMaterialRef({ ...currentFile, subject: { kind: "pages.page", id: "../not-a-path" } }));
@@ -110,10 +108,10 @@ test("SSC-28: a local file's current pin carries its content's sha256 or its siz
   assert.doesNotThrow(() => assertMaterialRef(pinned("pages.page", "page-1", "sha:1")));
 });
 
-test("SSC-01: an anchor is bounded as knowledge.read bounds it, so one that fits a reference can be read back", async () => {
-  const readInput = knowledgeActions.read.action.input_schema as { properties: { anchor: { maxLength: number } } };
-  assert.equal(MATERIAL_REF_LIMITS.anchor, readInput.properties.anchor.maxLength);
-  const longest = { ...selection, range: { anchor: "x".repeat(MATERIAL_REF_LIMITS.anchor) } };
+test("SSC-01: a long anchor fits both the owner reference and the knowledge reader", async () => {
+  const readInput = knowledgeActions.read.action.input_schema as { properties: { anchor: { type: string; maxLength?: number } } };
+  assert.equal(readInput.properties.anchor.maxLength, undefined);
+  const longest = { ...selection, range: { anchor: "x".repeat(2001) } };
   assert.doesNotThrow(() => assertMaterialRef(longest));
   const { service, calls } = serving();
   await service.invoke(person, reference(materialRecentActions.record), { refs: [longest] });
@@ -153,20 +151,16 @@ test("who may call each: reading directories is open to five audiences, changing
   for (const audience of ["agent", "mcp", "workflow"] as const) assert.deepEqual(offered(context(audience)), ["projects.directories.get"], audience);
 });
 
-test("SSC-30: materials.origins takes 1 to 20 references or subjects and answers each in order; agent, mcp and workflow are refused", async () => {
+test("SSC-30: materials.origins takes the requested references or subjects and answers each in order; agent, mcp and workflow are refused", async () => {
   const { service, calls } = serving(() => ({ items: [{ origin: null }] }));
   const ask = (caller: ActionCallContext, items: unknown[]) => service.invoke(caller, reference(materialOriginActions.read), { items });
   await assert.rejects(ask(person, []), invalid);
-  await assert.rejects(ask(person, Array.from({ length: MATERIAL_ORIGINS_MAX + 1 }, () => ({ ref: currentFile }))), invalid, "21 is one too many");
   await assert.rejects(ask(person, [{ ref: currentFile, subject: currentFile.subject }]), invalid, "a reference or a subject, not both");
   for (const audience of ["agent", "mcp", "workflow"] as const) await assert.rejects(ask(context(audience), [{ ref: currentFile }]), code("actions.forbidden"), audience);
   assert.deepEqual(calls, []);
   assert.deepEqual(await ask(context("plugin"), [{ ref: currentFile }]), { items: [{ origin: null }] });
-  await ask(person, Array.from({ length: MATERIAL_ORIGINS_MAX }, () => ({ subject: fixedArtifact.subject })));
+  await ask(person, Array.from({ length: 21 }, () => ({ subject: fixedArtifact.subject })));
   assert.equal(calls.length, 2);
-  // An answer longer than any question is refused at the gateway, so a provider cannot add origins nobody asked for.
-  const padding = serving(() => ({ items: Array.from({ length: MATERIAL_ORIGINS_MAX + 1 }, () => ({ origin: null })) })).service;
-  await assert.rejects(padding.invoke(person, reference(materialOriginActions.read), { items: [{ ref: currentFile }] }));
 });
 
 test("a plugin cannot change a project's directories, even with a legal input and the settings permission", async () => {
@@ -284,23 +278,22 @@ test("SSC-26: the answer always lists the source links, and a link holds two ids
   await assert.rejects(links([{ source_workspace_id: "s" }]));
 });
 
-test("SSC-12: one record call takes 1 to 10 references", async () => {
+test("SSC-12: one record call takes the complete nonempty set of references", async () => {
   const { service, calls } = serving();
   const record = (refs: unknown[]) => service.invoke(person, reference(materialRecentActions.record), { refs });
   await assert.rejects(record([]), invalid);
-  await assert.rejects(record(Array.from({ length: MATERIAL_RECENT_RECORD_MAX + 1 }, () => currentFile)), invalid);
   assert.deepEqual(calls, []);
-  assert.deepEqual(await record(Array.from({ length: MATERIAL_RECENT_RECORD_MAX }, () => currentFile)), {});
+  assert.deepEqual(await record(Array.from({ length: 25 }, () => currentFile)), {});
 });
 
-test("SSC-12, SSC-25: recent materials come back with an origin read just now, at most 20 of them", async () => {
+test("SSC-12, SSC-25: recent materials come back with an origin read just now and a continuation", async () => {
   const origin: MaterialOrigin = { source: "directory", owner: { kind: "system", id: PROJECT_WORKSPACE_PROVIDER_ID, title: "项目工作目录" },
     directory: { workspace_id: "ws1", display_name: "docs", roles: ["input"] }, state: "ok" };
-  const read = (items: unknown[]) => serving(() => ({ items })).service.invoke(person, reference(materialRecentActions.read), {});
+  const read = (items: unknown[]) => serving(() => ({ items, next_cursor: null })).service.invoke(person, reference(materialRecentActions.read), {});
   const item = { ref: currentFile, origin };
-  assert.deepEqual(await read([item]), { items: [item] });
-  await read(Array.from({ length: MATERIAL_RECENT_KEEP }, () => item));
-  await assert.rejects(read(Array.from({ length: MATERIAL_RECENT_KEEP + 1 }, () => item)));
+  assert.deepEqual(await read([item]), { items: [item], next_cursor: null });
+  const batch = Array.from({ length: 25 }, () => item);
+  assert.deepEqual(await read(batch), { items: batch, next_cursor: null });
   await assert.rejects(read([{ ref: currentFile }]), code("actions.output_invalid"), "the origin is part of the answer");
   // SSC-02's wording of a lost material rests on these states.
   await read([{ ref: fixedArtifact, origin: { source: "object", owner: origin.owner, state: "forbidden" } }]);

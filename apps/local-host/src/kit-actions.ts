@@ -104,7 +104,7 @@ export async function pluginKitHeaders(home: string, source: ProjectPluginHost, 
   const live = installations.map(row => {
     const { record, manifest } = row, { name, summary } = kitPluginWords(row, caller.locale);
     const upgraded = lastUpgrade(record);
-    return { source: kitPluginSource(record, manifest, context, name), description: (summary ?? "").slice(0, 2000),
+    return { source: kitPluginSource(record, manifest, context, name), description: summary ?? "",
       status: row.kitEnabled ? "enabled" as const : "disabled" as const,
       ...(record.execution === "sandbox" && manifest?.kind === "content" ? { exportable: true as const } : {}),
       ...(upgraded ? { upgraded } : {}) };
@@ -116,7 +116,7 @@ export async function pluginKitHeaders(home: string, source: ProjectPluginHost, 
   const system = systemSkillPacks(systemSkillsDirectory).map(pack => {
     const { name, summary } = systemSkillPackWords(pack, caller.locale), { plugin_uuid: plugin_id, version } = pack.manifest;
     return { source: { kind: "plugin" as const, plugin_id, title: name, version, install_id: systemPackInstallId(plugin_id), publisher_label: "Molis Work", trust: "host" as const },
-      description: (summary ?? "").slice(0, 2000), status: "enabled" as const };
+      description: (summary ?? ""), status: "enabled" as const };
   });
   return { entries: [], packs: [...live, ...gone, ...system] };
 }

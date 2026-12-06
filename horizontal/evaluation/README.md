@@ -59,3 +59,5 @@ node scripts/run-tests.mjs tests/evaluation-service.test.ts tests/security-invar
   - 普通 Home 不装配评测（`BLIND-26`）：没有 `system.evaluation` 提供方、不列 `evaluation.*` 动作、不为评测建任何东西；装配后存储也只在首次调用 `evaluation.*@1` 时借用 `observation` 块。删除项目时清除该项目关联的样本、运行与人工复查记录（没装配时由 `observation` 块的通用删项目步骤清）。
 - 改动后必跑：`node scripts/run-tests.mjs tests/evaluation-service.test.ts tests/security-invariants-evaluation.test.ts`
 - 相关手册：[docs/horizontal/evaluation.md](../../docs/horizontal/evaluation.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
+
+Evaluation samples retain the complete expectations, variations, candidate references and pinned record IDs supplied by the caller. Observation reads follow their continuation until the requested window is complete.

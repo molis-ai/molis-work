@@ -72,7 +72,11 @@ The project's folders come from the [current-project settings protocol](../../..
 
 ## 开发要求
 
+每个需要在后台列表展示的会话保留自己的总览行。会话变更只更新它自己的行。
+
 环境检查只展示成功读取的事实；公开读取的失败outcome、目录截断或实际异常使该分区为unavailable，不能代入零值或空集合。取消仍沿原调用拒绝。检查结果类型由`environment-state.ts`一处定义，页面原位重试复用state读取；非仓库和无HEAD仓库不请求不适用的工作树检查。环境卡安装由`drawEnvironmentReadiness`一处负责，轮次和环境读取顺序均可恢复控件。本地公共renderer输出保持交互属性，模型正文仍走内容净化。
+
+Coding 从 `package.json` 独立读取脚本和依赖。独立目录只有脚本时可以直接准备基线测试。有依赖声明、锁文件或工作区配置时，缺少 `node_modules` 会提示安装依赖。
 
 Coding 的 `coding.subject.state@1` 只读当前原记录的 active / archived / deleted，不读 Run、不启动 SDK。通用 subject reader 在读取前后核归档和原映射；已归档原件仍由本人原详情入口查看。Search 的更新版本保留原 updated_at/state；资料内容版本只由原有界 title/summary/content 生成 `content-v1:` token。下一轮方式存在 Coding 自己分区库的 `coding_next_configuration` 表里（只在本机，不随同步传输）；方式改变时，配置与 updated_at 在这个库的同一写事务内提交，原 record guard 失败或写入失败不留下新的方式。直接回归：`tests/coding-subject-source.test.ts`、`tests/knowledge-source-retention.test.ts`。
 

@@ -3,7 +3,7 @@ import { MAX_SKILL_BODY_CHARS, type AgentManifest, type AgentSkillDefinition } f
 import { agentBodyIn } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { AgentRoundSkill } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { SKILL_BODY_READ_MAX_REFS, type SkillBodyReadResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
+import type { SkillBodyReadResult, SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { namedSkillsRefused, skillRefKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { agentErrors } from "./errors.js";
 
@@ -54,7 +54,7 @@ export interface RoundSkillsInput {
 export async function freezeRoundSkills(input: RoundSkillsInput): Promise<AgentRoundSkill[]> {
   const { selected } = input;
   const keys = selected.map(skillRefKey);
-  if (selected.length > SKILL_BODY_READ_MAX_REFS || new Set(keys).size !== keys.length) throw agentErrors.capability_unavailable("技能选择重复或超过数量限制");
+  if (new Set(keys).size !== keys.length) throw agentErrors.capability_unavailable("技能选择重复");
   if (!selected.length) return [];
   if (input.unsupported) throw agentErrors.capability_unavailable("当前运行时不能使用技能");
   const named = new Set((input.catalog?.named ?? []).map(skillRefKey));

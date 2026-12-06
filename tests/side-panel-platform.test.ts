@@ -21,10 +21,10 @@ import { createServer as createTcpServer, type AddressInfo } from "node:net";
 import { WebSocketServer } from "ws";
 import { fileURLToPath } from "node:url";
 import { mkdir, realpath, writeFile } from "node:fs/promises";
-import { readWorkspaceFile } from "../apps/local-host/dist/workspace-files.js";
-import { WORKSPACE_BYTES_LIMIT, workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { checkWorkspaceFile, readWorkspaceFile } from "../apps/local-host/dist/workspace-files.js";
+import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import {
-  bindFileEntriesHandler, defineFileContentAction, defineFileEntriesAction, definePlugin, fileContentOf, fileEntriesPage, FILE_CONTENT_MAX_BYTES,
+  bindFileEntriesHandler, defineFileContentAction, defineFileEntriesAction, definePlugin, fileContentOf, fileEntriesPage,
 } from "@molis-ai/molis-work-plugin-sdk";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { browserAddress, safeFilename } from "../apps/local-host/dist/browser/browser-host.js";
@@ -59,19 +59,21 @@ test("file source declarations pass the manifest check only in the protocol's ex
 
 test("file entries page by kind and id with a revision over every entry; previews are bounded", () => {
   const entry = (id: string, revision = "1") => ({ subject: { kind: "memo", id }, revision, title: id, folder: [], media_type: "text/plain", size: null, updated_at: null, open: null });
-  const first = fileEntriesPage([entry("b"), entry("a"), entry("c")], { cursor: null, limit: 2 });
+  const first = fileEntriesPage([entry("b"), entry("a"), entry("c")], { cursor: null, limit: 2 }, "fixture");
   assert.deepEqual(first.entries.map(item => item.subject.id), ["a", "b"]);
-  const second = fileEntriesPage([entry("b"), entry("a"), entry("c")], { cursor: first.next_cursor, limit: 2 });
+  const second = fileEntriesPage([entry("b"), entry("a"), entry("c")], { cursor: first.next_cursor, limit: 2 }, "fixture");
   assert.deepEqual(second.entries.map(item => item.subject.id), ["c"]);
   assert.equal(second.next_cursor, null);
-  assert.notEqual(fileEntriesPage([entry("a", "2")], { cursor: null, limit: 5 }).collection_revision, fileEntriesPage([entry("a", "1")], { cursor: null, limit: 5 }).collection_revision);
-  assert.throws(() => fileEntriesPage([entry("a"), entry("a")], { cursor: null, limit: 5 }), /重复/u);
-  const long = fileContentOf({ subject: { kind: "memo", id: "a" }, revision: "1", title: "a", media_type: "text/plain", text: "x".repeat(FILE_CONTENT_MAX_BYTES) });
-  assert.equal(long.truncated, true);
-  assert.ok(long.data.length < FILE_CONTENT_MAX_BYTES);
+  assert.notEqual(fileEntriesPage([entry("a", "2")], { cursor: null, limit: 5 }, "fixture").collection_revision, fileEntriesPage([entry("a", "1")], { cursor: null, limit: 5 }, "fixture").collection_revision);
+  assert.throws(() => fileEntriesPage([entry("a"), entry("a")], { cursor: null, limit: 5 }, "fixture"), /重复/u);
+  const long = fileContentOf({ subject: { kind: "memo", id: "a" }, revision: "1", title: "a", media_type: "text/plain", text: "x".repeat(8 * 1024 * 1024) + "😀" });
+  assert.equal(long.truncated, false);
+  assert.equal(long.data, "x".repeat(8 * 1024 * 1024) + "😀");
   const image = fileContentOf({ subject: { kind: "memo", id: "i" }, revision: "1", title: "i", media_type: "image/png", bytes: new Uint8Array([137, 80, 78, 71]) });
   assert.deepEqual({ encoding: image.encoding, data: image.data }, { encoding: "base64", data: "iVBORw==" });
-  assert.throws(() => fileContentOf({ subject: { kind: "memo", id: "big" }, revision: "1", title: "big", media_type: "image/png", bytes: new Uint8Array(FILE_CONTENT_MAX_BYTES + 1) }), /太大/u);
+  const bytes = new Uint8Array(8 * 1024 * 1024 + 1);
+  bytes[bytes.length - 1] = 253;
+  assert.deepEqual(Buffer.from(fileContentOf({ subject: image.subject, revision: "2", title: "large", media_type: "image/png", bytes }).data, "base64"), Buffer.from(bytes));
 });
 
 test("PAS-08: the side slot places a plugin's tab only while the plugin is enabled, and the panel renders it as a frame", () => {
@@ -324,7 +326,7 @@ test("a Plugin names the websites it uses in the side panel browser as exact ori
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
-test("a workspace file is read whole for a preview (plugins only), still inside the linked folder and within the limit", async () => {
+test("SLIM-20-L1k a workspace file is read whole for a preview inside the linked folder", async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "side-panel-bytes-")));
   try {
     await mkdir(join(root, "docs"));
@@ -335,9 +337,22 @@ test("a workspace file is read whole for a preview (plugins only), still inside 
     assert.equal(whole.outcome, "bytes");
     assert.deepEqual(Buffer.from((whole as { data: string }).data, "base64"), png);
     assert.equal((await readWorkspaceFile({ workspace_id: "w1", path: ["docs", "chart.png"], kind: "text" }, workspaces)).outcome, "binary", "a text read still refuses it");
-    await writeFile(join(root, "docs", "large.pdf"), Buffer.alloc(WORKSPACE_BYTES_LIMIT + 1));
-    assert.deepEqual(await readWorkspaceFile({ workspace_id: "w1", path: ["docs", "large.pdf"], kind: "bytes" }, workspaces),
-      { outcome: "too-large", bytes: WORKSPACE_BYTES_LIMIT + 1, limit: WORKSPACE_BYTES_LIMIT });
+    const large = Buffer.alloc(8 * 1024 * 1024 + 1, 0x61);
+    // SLIM-20-L1s: the read must keep its byte buffers bounded and preserve a split UTF-8 code point and base64 triplet.
+    large.write("🙂", 256 * 1024 - 1);
+    large[large.length - 1] = 0x7a;
+    const path = ["docs", "large.txt"], selection = { workspace_id: "w1", path };
+    await writeFile(join(root, ...path), large);
+    const allocate = t.mock.method(Buffer, "alloc");
+    const bytes = await readWorkspaceFile({ ...selection, kind: "bytes" }, workspaces);
+    assert.ok(bytes.outcome === "bytes");
+    assert.deepEqual(Buffer.from(bytes.data, "base64"), large);
+    const text = await readWorkspaceFile({ ...selection, kind: "text" }, workspaces);
+    assert.ok(text.outcome === "text");
+    assert.equal(text.text, large.toString());
+    assert.ok(allocate.mock.calls.every(call => Number(call.arguments[0]) < large.length / 2), "no file-sized buffer");
+    allocate.mock.restore();
+    assert.deepEqual(await checkWorkspaceFile(selection, workspaces, true), { outcome: "file", size: large.length, fingerprint: text.fingerprint });
     assert.equal((await readWorkspaceFile({ workspace_id: "w1", path: ["..", "outside.png"], kind: "bytes" }, workspaces).catch(() => ({ outcome: "refused" }))).outcome !== "bytes", true);
     // The one read action names the whole-file mode, and says in its text who may use it: a plugin the Host runs, by its Manifest.
     // The Host refuses it to the person, the Agent, workflows, MCP clients and generated plugins (tests/workspace-read-one-id.test.ts

@@ -23,13 +23,13 @@ test("RAC-568 the market's line is read from the Manifest, and no registration s
   }
 });
 
-test("RAC-568 the SDK takes a summary of at most 120 characters once trimmed, and refuses anything else", () => {
-  const longest = "字".repeat(120);
+test("RAC-568 the SDK preserves the owner’s trimmed summary and rejects empty or non-text values", () => {
+  const longest = "字".repeat(251);
   for (const parts of [{}, { summary: `  ${longest}  ` }, { summary: "一句话。" }]) {
     assert.equal(manifestProblems(declarationManifest(parts)), "", JSON.stringify(parts));
   }
-  for (const summary of ["", "   ", `${longest}字`, 42, null, ["一句话"]]) {
-    assert.match(manifestProblems(declarationManifest({ summary })), /summary 必须是不超过 120 字的非空文字/, JSON.stringify(summary));
+  for (const summary of ["", "   ", 42, null, ["一句话"]]) {
+    assert.match(manifestProblems(declarationManifest({ summary })), /summary 必须是非空文字/, JSON.stringify(summary));
   }
 });
 

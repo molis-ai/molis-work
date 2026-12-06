@@ -248,9 +248,9 @@ test("BSH-05 a file longer than one read is read whole in windows that never cut
   // A cursor is this person's, for this file, as signed: another person, a forged one and another file are refused.
   const next = windows[0]!.window!.next_cursor!;
   await assert.rejects(m.call(materialsActions.read, { ref, mode: "text", cursor: next }, { ...person(reading, m.project.project_id), actor_id: "someone-else" }), code("actions.input_invalid"));
-  const [body, tag] = next.split(".");
-  const moved = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(body!, "base64url").toString()), o: 0 })).toString("base64url");
-  await assert.rejects(m.call(materialsActions.read, { ref, mode: "text", cursor: `${moved}.${tag}` }), code("actions.input_invalid"));
+  const damaged = Buffer.from(next, "base64url");
+  damaged[damaged.length - 1] = damaged.at(-1)! ^ 1;
+  await assert.rejects(m.call(materialsActions.read, { ref, mode: "text", cursor: damaged.toString("base64url") }), code("actions.input_invalid"));
   await writeFile(join(m.folder, "other.md"), long);
   const other: MaterialRef = { ...ref, subject: { kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId(m.output.workspace_id, ["other.md"]) } };
   await assert.rejects(m.call(materialsActions.read, { ref: other, mode: "text", cursor: next }), code("actions.input_invalid"));

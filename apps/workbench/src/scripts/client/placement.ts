@@ -16,7 +16,7 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
   const node = (tag, text, className) => { const value = document.createElement(tag); if (text !== undefined && text !== null) value.textContent = text; if (className) value.className = className; return value; };
   const ghost = (text) => { const value = node("button", text, "mw-btn mw-btn--ghost mw-btn--sm"); value.type = "button"; return value; };
   ${SIDE_FILE_SOURCES_CLIENT_SCRIPT}
-  const api=(path,body,page)=>molisWorkRequest(route("/api/placement/"+path),{body,...(page?{headers:{"x-molis-context-page":page}}:{}),fallback:readText("workbench.placement.couldn-t-do-that-right-now-try-again")});
+  const api=(path,body,page,signal)=>molisWorkRequest(route("/api/placement/"+path),{body,signal,...(page?{headers:{"x-molis-context-page":page}}:{}),fallback:readText("workbench.placement.couldn-t-do-that-right-now-try-again")});
   let spaces = null;
   let mainlineSourceKinds = new Set();
   document.addEventListener("molis-work:work-item-changed", (event) => {
@@ -509,19 +509,42 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
       const space = spaces.find((entry) => entry.project_id === projectId);
       return !space ? "" : space.kind === "personal" ? readText("workbench.placement.personal-space") : readText("workbench.placement.project-name", { name: space.title });
     };
-    const found = [];
+    const found = [], continuations = [], lifetime = new AbortController();
+    const add = (projectId, kinds) => {
+      const added = [];
+      for (const kind of kinds) {
+        if (kind.next_cursor != null) continuations.push({ project_id: projectId, target_kind: kind.kind, cursor: kind.next_cursor });
+        for (const target of kind.targets) added.push({ ...target, kind: kind.kind, noun: kind.noun, open_view: kind.open_view, project_id: projectId });
+      }
+      for (const target of added) found.push(target);
+      return added;
+    };
     for (const projectId of places) {
-      try { for (const kind of (await api("attach-targets", { project_id: projectId, object: view.object })).kinds || []) for (const target of kind.targets) found.push({ kind: kind.kind, noun: kind.noun, open_view: kind.open_view || "", id: target.id, title: target.title, project_id: projectId }); }
+      try { add(projectId, (await api("attach-targets", { project_id: projectId, object: view.object }, null, lifetime.signal)).kinds); }
       catch (error) { if (projectId === home) { card(readText("workbench.placement.couldn-t-read-targets"), error, [], "error"); return; } }
     }
-    if (!found.length) { card(readText("workbench.placement.nothing-to-attach-yet"), readText("workbench.placement.create-target-first-then-link"), [], "error"); return; }
+    if (!found.length && !continuations.length) { card(readText("workbench.placement.nothing-to-attach-yet"), readText("workbench.placement.create-target-first-then-link"), [], "error"); return; }
     const key = (target) => [target.project_id, target.kind, target.id].join("|");
     const bound = new Set(view.associations.filter((link) => link.type === "attached").map((link) => [link.target.project_id, link.target.object.kind, link.target.object.id].join("|")));
-    const several = new Set(found.map((target) => target.project_id)).size > 1, kinds = new Set(found.map((target) => target.kind)).size > 1;
-    const rows = found.slice(0, 60).map((target, index) => choice("target", key(target), kinds ? target.noun + " · " + target.title : target.title,
-      [several ? nameOf(target.project_id) : "", bound.has(key(target)) ? readText("workbench.placement.already-linked") : ""].filter(Boolean).join(" · "), index === 0));
+    const several = places.length > 1, kinds = new Set([...found.map(t => t.kind), ...continuations.map(p => p.target_kind)]).size > 1;
+    const row = (target) => choice("target", key(target), kinds ? target.noun + " · " + target.title : target.title,
+      [several ? nameOf(target.project_id) : "", bound.has(key(target)) ? readText("workbench.placement.already-linked") : ""].filter(Boolean).join(" · "), target === found[0]);
+    const more = ghost(readText("workbench.placement.load-more"));
+    more.hidden = !continuations.length;
+    const rows = [...found.map(row), more];
+    more.onclick = async () => {
+      more.disabled = true;
+      const page = continuations.shift();
+      try {
+        const result = await api("attach-targets", { ...page, object: view.object }, null, lifetime.signal);
+        for (const target of add(page.project_id, result.kinds)) more.before(row(target));
+      } catch (error) {
+        continuations.unshift(page);
+        if (!lifetime.signal.aborted) card(readText("workbench.placement.couldn-t-read-targets"), error, [], "error");
+      } finally { more.disabled = false; more.hidden = !continuations.length; }
+    };
     const where = home === "personal" ? readText("workbench.placement.personal-space") : readText("workbench.placement.project");
-    dialog(readText("workbench.placement.link-title-to", { title: view.title }), readText("workbench.placement.listed-as-input-stays-place", { place: view.location ? view.location.title : where }), [...rows, inputMode()], readText("workbench.placement.link"), async (data) => {
+    const chooser = dialog(readText("workbench.placement.link-title-to", { title: view.title }), readText("workbench.placement.listed-as-input-stays-place", { place: view.location ? view.location.title : where }), [...rows, inputMode()], readText("workbench.placement.link"), async (data) => {
       const target = found.find((entry) => key(entry) === String(data.get("target") || ""));
       if (!target) throw new Error(readText("workbench.placement.choose-one-first"));
       await takeAsInput(target.project_id, target.kind, target.id, view.object, data.get("mode") === "fixed");
@@ -541,6 +564,7 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
       card(readText("workbench.placement.linked-to-target", { noun: target.noun, target: target.title }), readText("workbench.placement.open-from-inputs"),
         [{ label: readText("workbench.placement.open-target", { noun: target.noun }), primary: true, run: () => { void openTarget(); } }], "done");
     });
+    chooser.addEventListener("close", () => lifetime.abort(), { once: true });
   };
   const paintMaterials = () => {
     document.querySelectorAll("[data-placement-material]:not([data-placement-filled])").forEach((row) => {

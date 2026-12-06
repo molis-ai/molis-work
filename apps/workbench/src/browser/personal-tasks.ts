@@ -43,40 +43,59 @@ export function bindPersonalTasks(root: HTMLElement): () => void {
           if (!signal.aborted) request.show(body, error);
         };
         const refresh = async () => {
-          const result = await request<OverviewReadResult>("/api/runtime/overview/read", {
-            method: "POST",
-            body: { kinds: ["task"], limit: 2000 },
-            signal,
-          });
-          signal.throwIfAborted();
           const list = document.createElement("ul");
-          for (const row of result.rows) {
-            if (row.plugin_id !== taskOwner || typeof row.fields.title !== "string" || !names.has(row.partition_id)) continue;
-            const link = document.createElement("a"),
-              li = document.createElement("li");
-            const url = new URL("/projects/" + encodeURIComponent(row.partition_id) + "/", location.origin);
-            url.searchParams.set("openPlugin", taskMember);
-            url.searchParams.set("openItem", row.row_id);
-            link.href = url.pathname + url.search;
-            link.textContent = names.get(row.partition_id) + " · " + row.fields.title;
-            li.append(link);
-            list.append(li);
-          }
-          lastPaint = undefined;
-          body.replaceChildren();
-          if (list.childElementCount) body.append(list);
-          if (result.updating) {
-            const status = document.createElement("p");
-            status.setAttribute("role", "status");
-            show(() => { status.textContent = t.text("workbench.home.refreshing"); });
-            body.append(status);
-            retry = window.setTimeout(() => void refresh().catch(showError), 750);
-          } else if (result.incomplete) {
-            const status = document.createElement("p");
-            status.setAttribute("role", "status");
-            show(() => { status.textContent = t.text("workbench.personal-tasks.incomplete"); });
-            body.append(status);
-          } else if (!list.childElementCount) show(() => { body.textContent = t.text("workbench.personal-tasks.empty"); });
+          const more = button(), status = document.createElement("p");
+          status.setAttribute("role", "status");
+          let incomplete = false;
+          const load = async (cursor: string | null) => {
+            const result = await request<OverviewReadResult>("/api/runtime/overview/read", {
+              method: "POST",
+              body: { kinds: ["task"], cursor },
+              signal,
+            });
+            signal.throwIfAborted();
+            for (const row of result.items) {
+              if (row.plugin_id !== taskOwner || typeof row.fields.title !== "string" || !names.has(row.partition_id)) continue;
+              const link = document.createElement("a"), li = document.createElement("li");
+              const url = new URL("/projects/" + encodeURIComponent(row.partition_id) + "/", location.origin);
+              url.searchParams.set("openPlugin", taskMember);
+              url.searchParams.set("openItem", row.row_id);
+              link.href = url.pathname + url.search;
+              link.textContent = names.get(row.partition_id) + " · " + row.fields.title;
+              li.append(link);
+              list.append(li);
+            }
+            incomplete ||= Boolean(result.incomplete);
+            const next = result.next_cursor;
+            more.disabled = false;
+            show(() => {
+              body.replaceChildren();
+              if (list.childElementCount) body.append(list);
+              if (result.updating || incomplete) {
+                status.textContent = result.updating ? t.text("workbench.home.refreshing") : t.text("workbench.personal-tasks.incomplete");
+                body.append(status);
+              } else if (!list.childElementCount && next === null) body.textContent = t.text("workbench.personal-tasks.empty");
+              if (next !== null && !result.updating) {
+                more.textContent = t.text("workbench.personal-tasks.load-more");
+                body.append(more);
+              }
+            });
+            if (result.updating) {
+              retry = window.setTimeout(() => void refresh().catch(showError), 750);
+            } else if (next !== null) {
+              more.onclick = async () => {
+                more.disabled = true;
+                try { await load(next); }
+                catch (error) {
+                  if (signal.aborted) return;
+                  more.disabled = false;
+                  body.append(status);
+                  request.show(status, error);
+                }
+              };
+            }
+          };
+          await load(null);
         };
         await refresh();
         return;

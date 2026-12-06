@@ -5,6 +5,7 @@ import { runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { overviewRows } from "@molis-ai/molis-work-plugin-sdk";
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { beforeOverviewResponds, observeOverviewRows } from "./fixtures/overview-rows.js";
 import { codingLibrary, noEffect } from "./fixtures/coding-sessions.js";
 import type { HomeBackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-home.js";
@@ -42,18 +43,13 @@ test("B2R-02 removing one installation while Home attention waits drops only its
       }));
     } finally { library.close(); }
   }
-  const release = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>(), projected = Promise.withResolvers<void>();
-  const index = runningPartitionPlatformServices(home.home)!.overview, readIndex = index.read.bind(index);
-  t.mock.method(index, "read", (...args: Parameters<typeof readIndex>) => {
-    const rows = readIndex(...args);
-    if ([a, b].every(p => rows.some(row => row.row_id === p.project_id && row.kind === "background_task"))) projected.resolve();
-    return rows;
-  });
+  const release = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>();
+  const projected = observeOverviewRows(t, home.home, "background_task", [a.project_id, b.project_id]);
   const provider = hostTaskSource(home, [a, b]);
   provider.answer = async id => { entered.resolve(); await release.promise; return answer(id); };
   const pending = home.web.get<{ background_tasks: HomeBackgroundTasksReadResult }>("/api/attention");
   try {
-    await Promise.all([entered.promise, projected.promise]);
+    await beforeOverviewResponds(pending, entered.promise, projected);
     await home.web.delete(`/api/settings/projects/${a.project_id}/plugins`, { plugin_id: "coding", expected_revision: await projectPluginRevision(home.web, a.project_id) });
   } finally { release.resolve(); }
   const tasks = (await pending).background_tasks.tasks;
@@ -124,7 +120,10 @@ test("QEA-14/16 Home attention keeps partial failure, invalid-answer and timeout
     return progress;
   });
   const pending = read();
-  try { await Promise.all([entered.promise, scheduled.promise]); denied = a.project_id; } finally { resume.resolve(); }
+  try {
+    await beforeOverviewResponds(pending, entered.promise, scheduled.promise);
+    denied = a.project_id;
+  } finally { resume.resolve(); }
   const filtered = await pending;
   assert.deepEqual(filtered.issues, []);
   assert.equal(filtered.updating, undefined, "A was the only project refreshing");

@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 import { ActionError, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MAINLINE_LIMITS, WORK_ITEM_KIND, mainlineErrors, type Mainline, type MainlineGroup, type MainlineGroupDefault, type MainlineGroupEditRequest,
+import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { WORK_ITEM_KIND, mainlineErrors, type Mainline, type MainlineGroup, type MainlineGroupDefault, type MainlineGroupEditRequest,
   type WorkItem } from "@molis-ai/molis-work-contracts/services/mainline";
-import { homeTransaction, type HomeDatabaseResult, type HomeTables } from "@molis-ai/molis-work-storage";
+import { homeTransaction, readSqliteKeysetPage, type HomeDatabaseResult, type HomeTables } from "@molis-ai/molis-work-storage";
 
 // The mainline's own store (specs/work-mainline/contract-design.md §6): each person's work items in each project, how they are
 // arranged and what each holds. Only names of light items, references and the arrangement are kept (MLN-12): never an object's title,
@@ -21,6 +22,7 @@ CREATE TABLE IF NOT EXISTS mainline_arrangements (owner_actor_id TEXT NOT NULL, 
 CREATE TABLE IF NOT EXISTS mainline_holds (owner_actor_id TEXT NOT NULL, project_id TEXT NOT NULL, item_id TEXT NOT NULL, subject_kind TEXT NOT NULL, subject_id TEXT NOT NULL, added_at TEXT NOT NULL,
   PRIMARY KEY (owner_actor_id, project_id, item_id, subject_kind, subject_id));
 CREATE INDEX IF NOT EXISTS mainline_holds_subject ON mainline_holds (owner_actor_id, project_id, subject_kind, subject_id);
+CREATE INDEX IF NOT EXISTS mainline_holds_order ON mainline_holds (owner_actor_id, project_id, item_id, added_at, subject_kind, subject_id);
 `,
   // The work items of the project's mainline (specs/work-mainline §6): containers and references only; what they held stays with its owners.
   forgetProject: { id: "mainline", label: { key: "workbench.project-deletion.mainline" }, forget: (db, projectId) => purgeMainlineProject(db, projectId) } };
@@ -40,10 +42,11 @@ interface Arrangement {
 const DEFAULT_GROUPS: readonly MainlineGroupDefault[] = ["now", "next", "waiting"];
 const fresh = (): Arrangement => ({ groups: DEFAULT_GROUPS.map(name => ({ group_id: name, default: name, items: [] })), completed: [], current: null, recent: [] });
 const missing = () => mainlineErrors.item_missing("主线上没有这件事项");
+const HELD_SELECT = "SELECT added_at, subject_kind, subject_id FROM mainline_holds WHERE owner_actor_id = ? AND project_id = ? AND item_id = ?";
+const HELD_ORDER = ["added_at", "subject_kind", "subject_id"];
+const heldSubject = (row: Record<string, SQLOutputValue>): ActionSubject => ({ kind: String(row.subject_kind), id: String(row.subject_id) });
 
 function placeInGroup(arrangement: Arrangement, itemId: string, groupId?: string): void {
-  const open = arrangement.groups.reduce((total, group) => total + group.items.length, 0);
-  if (open >= MAINLINE_LIMITS.open_items) throw mainlineErrors.limit(`一条主线最多 ${MAINLINE_LIMITS.open_items} 件未完成的事项`);
   const group = groupId === undefined ? arrangement.groups[0] : arrangement.groups.find(candidate => candidate.group_id === groupId);
   if (!group) throw mainlineErrors.item_missing("主线上没有这一组");
   group.items.push({ item_id: itemId, pinned: false });
@@ -96,7 +99,7 @@ export class MainlineStore {
   /** The mainline as a reader gets it: the default three groups on a first read, nothing written. */
   read(): Mainline {
     const { revision, arrangement } = this.arrangement();
-    const completed = arrangement.completed.slice(0, MAINLINE_LIMITS.completed_read).map(entry => entry.item_id);
+    const completed = arrangement.completed.map(entry => entry.item_id);
     const named = new Set([...arrangement.groups.flatMap(group => group.items.map(entry => entry.item_id)), ...completed]);
     const items = (this.db.prepare("SELECT item_id, name, source_kind, source_id, created_at FROM mainline_items WHERE owner_actor_id = ? AND project_id = ? ORDER BY created_at, item_id")
       .all(this.actorId, this.projectId) as ItemRow[]).filter(row => named.has(row.item_id)).map(itemOf);
@@ -106,8 +109,12 @@ export class MainlineStore {
   /** The objects an item holds, in the order they went in. */
   held(itemId: string): ActionSubject[] {
     if (!this.item(itemId)) throw missing();
-    return (this.db.prepare("SELECT subject_kind, subject_id FROM mainline_holds WHERE owner_actor_id = ? AND project_id = ? AND item_id = ? ORDER BY added_at, subject_kind, subject_id")
-      .all(this.actorId, this.projectId, itemId) as Array<{ subject_kind: string; subject_id: string }>).map(row => ({ kind: row.subject_kind, id: row.subject_id }));
+    return this.db.prepare(`${HELD_SELECT} ORDER BY ${HELD_ORDER.join(", ")}`).all(this.actorId, this.projectId, itemId).map(heldSubject);
+  }
+
+  heldPage(itemId: string, request: PageRequest, reader: string) {
+    const page = readSqliteKeysetPage(this.db, request, HELD_SELECT, [this.actorId, this.projectId, itemId], HELD_ORDER, reader, ["mainline.held", this.actorId, this.projectId, itemId]);
+    return { held: page.items.map(heldSubject), next_cursor: page.next_cursor };
   }
 
   /** The items an object is in. */
@@ -239,7 +246,6 @@ export class MainlineStore {
       // never taken as the last group.
       if (request.op !== "add" && at < 0) throw mainlineErrors.item_missing("主线上没有这一组");
       if (request.op === "add") {
-        if (arrangement.groups.length >= MAINLINE_LIMITS.groups) throw mainlineErrors.limit(`一条主线最多 ${MAINLINE_LIMITS.groups} 组`);
         arrangement.groups.splice(Math.min(request.index ?? arrangement.groups.length, arrangement.groups.length), 0, { group_id: randomUUID(), name: checkedName(request.name), items: [] });
       } else if (request.op === "rename") {
         arrangement.groups[at] = { ...arrangement.groups[at]!, name: checkedName(request.name) };
@@ -263,7 +269,7 @@ export class MainlineStore {
         if (!arrangement.groups.some(group => group.items.some(entry => entry.item_id === itemId))) {
           throw this.item(itemId) ? new ActionError("actions.input_invalid", "已完成的事项要先放回，才能切到它") : missing();
         }
-        arrangement.recent = [itemId, ...arrangement.recent.filter(id => id !== itemId)].slice(0, MAINLINE_LIMITS.recent);
+        arrangement.recent = [itemId, ...arrangement.recent.filter(id => id !== itemId)];
       }
       arrangement.current = itemId;
     });
@@ -276,19 +282,16 @@ export class MainlineStore {
     homeTransaction(this.db, () => this.insertHold(itemId, subject));
   }
 
-  /** Throws what putting `subject` into `itemId` would throw, without writing; true when it is already there. */
-  checkHold(itemId: string, subject: ActionSubject): boolean {
+  /** Validate the destination before either the mainline or the task owner writes. */
+  checkHold(itemId: string, subject: ActionSubject): void {
     if (subject.kind === WORK_ITEM_KIND) throw new ActionError("actions.input_invalid", "事项不能装进事项");
     if (!this.item(itemId)) throw missing();
-    if (this.holding(subject).includes(itemId)) return true;
-    const count = (this.db.prepare("SELECT COUNT(*) AS n FROM mainline_holds WHERE owner_actor_id = ? AND project_id = ? AND item_id = ?").get(this.actorId, this.projectId, itemId) as { n: number }).n;
-    if (count >= MAINLINE_LIMITS.held) throw mainlineErrors.limit(`一件事项最多装 ${MAINLINE_LIMITS.held} 个对象`);
-    return false;
   }
 
   private insertHold(itemId: string, subject: ActionSubject): void {
-    if (this.checkHold(itemId, subject)) return;
-    this.db.prepare("INSERT INTO mainline_holds (owner_actor_id, project_id, item_id, subject_kind, subject_id, added_at) VALUES (?, ?, ?, ?, ?, ?)")
+    this.checkHold(itemId, subject);
+    this.db.prepare(`INSERT INTO mainline_holds (owner_actor_id, project_id, item_id, subject_kind, subject_id, added_at) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT (owner_actor_id, project_id, item_id, subject_kind, subject_id) DO NOTHING`)
       .run(this.actorId, this.projectId, itemId, subject.kind, subject.id, this.now());
   }
 
@@ -319,6 +322,5 @@ export function nonblankName(name: string): string {
 
 function checkedName(name: string): string {
   const trimmed = nonblankName(name);
-  if (trimmed.length > MAINLINE_LIMITS.name) throw mainlineErrors.limit(`名字最多 ${MAINLINE_LIMITS.name} 字`);
   return trimmed;
 }

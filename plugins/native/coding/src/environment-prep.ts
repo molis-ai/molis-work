@@ -1,4 +1,5 @@
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { isRecord, parseJson } from "@molis-ai/molis-work-plugin-sdk";
 import { GIT_ACTIONS, gitAnswers } from "./git-actions.js";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { CodingBeforeWrite } from "./route-entry.js";
@@ -9,7 +10,7 @@ export type { CodingEnvironmentReadiness } from "./environment-state.js";
 /**
  * Environment readiness inspection for the authorized Coding workspace (`CHO-13`, `spec.md:188-200,334`):
  * - Inspects Git repository / branch / uncommitted state and parallel worktrees (including cleanup hints when idle).
- * - Checks dependency readiness (`package.json` / lockfile vs `node_modules`, Python `.venv`, Rust `Cargo.toml`) without executing code.
+ * - Checks dependency readiness (declared Node dependencies or lockfile vs `node_modules`, Python `.venv`, Rust `Cargo.toml`) without executing code.
  * - Extracts declared scripts and port hints (`package.json` scripts) and checks `.env.example` / `.env.sample` key names
  *   against directory presence of `.env` / `.env.local` **without ever reading `.env` or secret values**.
  * - Returns structured facts only; UI wording is rendered on the client via `buildEnvironmentChecklistHtml`.
@@ -98,17 +99,24 @@ async function inspectRootDirectory(
   found.hasLocalEnv = [...ENV_FILES].some(name => entryMap.get(name) === "file");
   const lockfile = LOCKFILES.find(name => entryMap.get(name) === "file");
   if (entryMap.get("package.json") === "file") {
-    found.depsManager = lockfile?.startsWith("pnpm") ? "pnpm" : lockfile?.startsWith("yarn") ? "yarn" : lockfile?.startsWith("bun") ? "bun" : "npm";
-    found.depsInstalled = entryMap.get("node_modules") === "directory";
     const pkgRead = await actions.invoke(workspaceReadActions.file, { workspace_id: workspaceId, path: ["package.json"], kind: "text" }, control);
     if (pkgRead.outcome !== "text") return null;
-    try {
-      const parsed = JSON.parse(pkgRead.text) as { scripts?: Record<string, unknown> };
-      const pkgScripts = parsed.scripts && typeof parsed.scripts === "object" ? parsed.scripts : {};
+    const pkg = parseJson<unknown>(pkgRead.text, null);
+    found.depsInstalled = entryMap.get("node_modules") === "directory";
+    let expectsPackages = true;
+    if (isRecord(pkg)) {
+      const pkgScripts = isRecord(pkg.scripts) ? pkg.scripts : {};
       found.scriptNames = ["test", "build", "typecheck", "lint", "dev", "start"].filter(key => typeof pkgScripts[key] === "string");
       found.ports = detectPortHints(pkgScripts);
-    } catch {
+      const workspaces = isRecord(pkg.workspaces) ? pkg.workspaces.packages : pkg.workspaces;
+      const dependencyGroups = [pkg.dependencies, pkg.devDependencies, pkg.optionalDependencies, pkg.peerDependencies];
+      expectsPackages = (Array.isArray(workspaces) && workspaces.length > 0)
+        || dependencyGroups.some(group => group !== undefined && (!isRecord(group) || Object.keys(group).length > 0));
+    } else {
       found.packageJsonInvalid = true;
+    }
+    if (expectsPackages || lockfile || entryMap.get("pnpm-workspace.yaml") === "file" || found.depsInstalled) {
+      found.depsManager = lockfile?.startsWith("pnpm") ? "pnpm" : lockfile?.startsWith("yarn") ? "yarn" : lockfile?.startsWith("bun") ? "bun" : "npm";
     }
   } else if (entryMap.get("Cargo.toml") === "file") {
     found.depsManager = "cargo";

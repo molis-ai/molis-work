@@ -1,3 +1,5 @@
+import { pageSize } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { readSubjectContext, pageCaller } from "@molis-ai/molis-work-plugin-sdk";
 import {
   ActionError,
   SUBJECT_CONTEXT_TYPE,
@@ -6,7 +8,6 @@ import {
   platformErrorKind,
   retainActionAuthority,
   requireSynchronous,
-  SEARCH_ENTRIES_PAGE_LIMIT,
   type ActionCallContext,
   type ActionClient,
   type ActionReference,
@@ -158,7 +159,7 @@ function searchHits(matches: readonly SearchIndexMatch[], sources: readonly Sour
 async function findEntry(client: ActionClient, caller: ActionCallContext, source: SourceView, kind: string, id: string): Promise<SearchEntry | null> {
   let cursor: string | null = null;
   do {
-    const page = await client.invoke(caller, source.reference, { cursor, limit: SEARCH_ENTRIES_PAGE_LIMIT }) as SearchEntriesPage;
+    const page = await client.invoke(caller, source.reference, { cursor, limit: 500 }) as SearchEntriesPage;
     const found = page.entries.find(entry => entry.subject.kind === kind && entry.subject.id === id);
     if (found) return found;
     cursor = page.next_cursor;
@@ -179,15 +180,7 @@ export function decodeSearchHitId(value: string) {
     return { project_id: project || null, provider_id, capability_id, version, kind, id };
   } catch { throw new ActionError("actions.input_invalid", "搜索结果标识无效，请重新搜索"); }
 }
-const cursorOf = (query: string, offset: number) => JSON.stringify(["search-cursor-v1", query, offset]);
-function offsetOf(cursor: string | null | undefined, query: string): number {
-  if (!cursor) return 0;
-  try {
-    const [tag, forQuery, offset] = JSON.parse(cursor) as [unknown, unknown, unknown];
-    if (tag === "search-cursor-v1" && forQuery === query && Number.isSafeInteger(offset) && Number(offset) >= 0) return Number(offset);
-  } catch { /* falls through */ }
-  throw new ActionError("actions.input_invalid", "翻页位置已失效，请从第一页重新搜索");
-}
+
 
 /**
  * The system search (specs/archive/system-search): discovers sources through the shared action directory, keeps the index
@@ -256,8 +249,7 @@ export class SearchService {
   async query(access: SearchAccess, input: SearchQueryRequest): Promise<SearchQueryResponse> {
     const query = input.query.trim();
     if (!query) throw new ActionError("actions.input_invalid", "请输入要搜索的内容");
-    const limit = Math.min(50, Math.max(1, input.limit ?? DEFAULT_LIMIT));
-    const offset = offsetOf(input.cursor, query);
+    const limit = pageSize(input.limit, DEFAULT_LIMIT);
     const scoped = searchScope(access.caller, input.scope);
     const observedAt = this.changeSeq;
     const before = await this.callerSources(access, scoped, input);
@@ -273,13 +265,13 @@ export class SearchService {
     const visible = current.filter(source => before.visible.some(original => original.key === source.key));
     const allowed = visible.map(source => ({ source_key: source.key,
       readable_kinds: [...source.kinds.keys()].filter(kind => authority.canRead(source, kind, views)) }));
-    const found = this.options.index.search({ query, sources: allowed, ...(input.kinds?.length ? { kinds: input.kinds } : {}), offset, limit });
+    const found = this.options.index.search({ query, reader: pageCaller(access.caller), selection: [scoped, [...(input.plugins ?? [])].sort()], sources: allowed, ...(input.kinds?.length ? { kinds: input.kinds } : {}), cursor: input.cursor, limit });
     const hits = searchHits(found.matches, visible);
     const sources = searchStatuses(this.options, all);
     const pending = sources.some(source => source.state === "indexing");
     const degraded = sources.some(source => ["failed", "stale", "unavailable", "indexing"].includes(source.state));
     return { status: !hits.length && pending ? "indexing" : degraded ? "partial" : "complete", hits: hits.slice(0, limit),
-      next_cursor: offset + limit < found.total ? cursorOf(query, offset + limit) : null, sources };
+      next_cursor: found.next_cursor, sources };
   }
 
   open(access: SearchAccess, input: SearchOpenRequest): Promise<SearchOpenResponse> {
@@ -617,7 +609,7 @@ async function authorizedSearchCatalog(index: Pick<SearchIndexPort, "sources" | 
     catalog: (projectId: string, cursor?: string) => {
       assertCurrent();
       if (projectId !== project) return { entries: [], next_cursor: null };
-      const page = index.catalog(projectId, cursor);
+      const page = index.catalog(projectId, cursor, pageCaller(access.caller));
       return { ...page, entries: page.entries.flatMap(document => {
         const source = readable(document.source_key, document.kind);
         if (!source) return [];
@@ -667,9 +659,8 @@ async function readSearchDocument(source: SourceView, entry: SearchEntry, reader
     content_policy: "summary" };
   if (entry.content !== "context" || !reader) return base;
   try {
-    const context = await owner.client.invoke(nested, reader, { subject_id: entry.subject.id }) as ActionSubjectContext;
-    if (context.subject.kind !== entry.subject.kind || context.subject.id !== entry.subject.id) return base;
-    return { ...base, content: context.content, content_policy: "context" };
+    const context = await readSubjectContext(owner.client, nested, entry.subject, reader);
+    return { ...base, content: context.content, content_policy: "context", ...(context.truncated ? { content_truncated: true } : {}) };
   } catch {
     // Unreadable now (archived, locked): index what the listing allowed; the object stays findable by title.
     return base;
@@ -712,7 +703,7 @@ async function syncSearchSource(options: SearchServiceOptions, state: { syncedSe
     if (!live) throw new ActionError("actions.missing", "来源已从当前项目撤下");
     if (!live.availability.available) throw new ActionError(live.availability.code, live.availability.reason);
     const nested = retainActionAuthority(owner.caller, source.reference);
-    const list = (cursor: string | null) => owner.client.invoke(nested, source.reference, { cursor, limit: SEARCH_ENTRIES_PAGE_LIMIT }) as Promise<SearchEntriesPage>;
+    const list = (cursor: string | null) => owner.client.invoke(nested, source.reference, { cursor, limit: 500 }) as Promise<SearchEntriesPage>;
     let first = await list(null);
     if (isCleared()) return;
     if (first.collection_revision !== undefined && previous?.state === "ready" && !previous.error && previous.collection_revision === first.collection_revision) {

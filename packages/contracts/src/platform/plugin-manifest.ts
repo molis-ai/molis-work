@@ -145,18 +145,12 @@ export interface PluginRuntimeDeclaration {
   readonly scope: "home";
 }
 /** A bad list costs one message per entry, and a language is a file in the package: far more than any plugin translates into, so the author's mistake, not a real need. */
-export const PLUGIN_LOCALE_LIMITS = { available: 32 } as const;
 
 /** The pattern of an object kind a plugin may give context text for in the person's page (GAS-01). */
 export const UI_SUBJECT_CONTEXT_KIND_PATTERN = "^[a-z][a-z0-9_-]{0,63}$";
 export const isUiSubjectContextKind = (value: unknown): value is UiSubjectContextKind =>
   typeof value === "string" && new RegExp(UI_SUBJECT_CONTEXT_KIND_PATTERN, "u").test(value);
 export type UiSubjectContextKind = string;
-/** The longest text one plugin gives for one object, in UTF-16 code units; the Host cuts a longer answer without splitting a character and marks the cut. */
-export const UI_SUBJECT_CONTEXT_LIMIT = 12_000;
-/** The most plugins whose text the person's page receives for one object, in the order the Host lists the project's plugins. */
-export const UI_SUBJECT_CONTEXT_PLUGINS = 4;
-
 /**
  * Text a plugin keeps about an object another plugin owns (GAS-01), declared so that the person's own page can read it without the
  * owner naming the plugin: Feed's original message of a Goal made from it, for the prompt that advances that Goal. `action` is the
@@ -173,7 +167,7 @@ export interface UiSubjectContextDeclaration {
 /** Where the person's page reads it: `GET` with exactly `kind` and `id` in the query, under the project's route prefix. */
 export const SUBJECT_CONTEXT_PATH = "/api/host/subject-context";
 
-/** What the person's page receives for one object: each answering plugin's text, at most {@link UI_SUBJECT_CONTEXT_PLUGINS}. */
+/** What the person's page receives for one object: each answering plugin's text in discovery order. */
 export interface SubjectContextAnswer {
   readonly contexts: ReadonlyArray<{ readonly plugin_id: string; readonly source_context: string }>;
 }

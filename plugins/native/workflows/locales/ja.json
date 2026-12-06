@@ -139,7 +139,6 @@
     "workflows.ready.no-template": "引き継ぎルールがまだ入力されていません",
     "workflows.ready.rule-gone": "選択した判定ルールが利用できなくなったか、バージョンが変わりました",
     "workflows.ready.rule-unavailable": "選択した判定ルールは現在利用できません",
-    "workflows.result.excerpt-full": "本文は抜粋のみ表示しています。返却値の全文は技術詳細を確認してください。",
     "workflows.result.input": "アクションに渡した内容",
     "workflows.result.returned": "アクションの返却結果",
     "workflows.result.technical": "技術詳細",

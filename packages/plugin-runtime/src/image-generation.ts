@@ -2,7 +2,6 @@ import { ActionError, defineErrorCodes, requireSynchronous, type ActionExecution
 import type { PluginImageConnectionState, PluginImageGenerationClient, PluginImageGenerationDeclaration, PluginImageGenerationRequest, PluginImageTarget, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { currentPluginAction, inPluginInstance, type PluginInstance } from "./action-scope.js";
-import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 const errors = defineErrorCodes("plugin", {
   image_action_required: "forbidden", image_permission_undeclared: "forbidden", image_concurrent_required: "forbidden", image_input_invalid: "invalid", image_connection_changed: "conflict",
@@ -67,13 +66,13 @@ export function createPluginImageGenerationClient(manifest: Pick<PluginManifest,
     connections() { read(); return port.connections(); },
     inspect(target: PluginImageTarget) { read(true); return port.inspect(copyTarget(target)); },
     async bind(target: PluginImageTarget, connectionId: string) {
-      const copied = copyTarget(target), id = text(connectionId, 160);
+      const copied = copyTarget(target), id = text(connectionId);
       const { caller } = action([permissions.write], true);
       await caller.beforeEffect(); current(caller, [permissions.write]);
       port.bind(copied, id);
     },
     async unbind(slotId: string) {
-      const id = text(slotId, 128), { caller } = action([permissions.write], true);
+      const id = text(slotId), { caller } = action([permissions.write], true);
       await caller.beforeEffect(); current(caller, [permissions.write]);
       port.unbind(id);
     },
@@ -95,18 +94,18 @@ export function createPluginImageGenerationClient(manifest: Pick<PluginManifest,
     },
   });
 }
-function text(value: unknown, max: number): string {
-  if (typeof value !== "string" || !value.trim() || exceedsCharacters(value, max)) throw errors.image_input_invalid("图片服务参数无效");
+function text(value: unknown): string {
+  if (typeof value !== "string" || !value.trim()) throw errors.image_input_invalid("图片服务参数无效");
   return value.trim();
 }
 function copyTarget(target: PluginImageTarget): PluginImageTarget {
   if (!target || typeof target !== "object") throw errors.image_input_invalid("缺少图片服务目标");
-  return { slot_id: text(target.slot_id, 128), base_url: text(target.base_url, 2048) };
+  return { slot_id: text(target.slot_id), base_url: text(target.base_url) };
 }
 function copyRequest(request: PluginImageGenerationRequest): PluginImageGenerationRequest {
   if (request?.protocol !== "openai-images" && request?.protocol !== "gemini") throw errors.image_input_invalid("不支持这个图片协议");
   if (request.protocol === "gemini" && request.size || request.protocol === "openai-images" && request.aspect_ratio) throw errors.image_input_invalid("尺寸与图片协议不匹配");
-  return { ...copyTarget(request), expected_revision: text(request.expected_revision, 128), protocol: request.protocol,
-    model: text(request.model, 200), prompt: text(request.prompt, 32_000),
-    ...(request.size ? { size: text(request.size, 64) } : {}), ...(request.aspect_ratio ? { aspect_ratio: text(request.aspect_ratio, 32) } : {}) };
+  return { ...copyTarget(request), expected_revision: text(request.expected_revision), protocol: request.protocol,
+    model: text(request.model), prompt: text(request.prompt),
+    ...(request.size ? { size: text(request.size) } : {}), ...(request.aspect_ratio ? { aspect_ratio: text(request.aspect_ratio) } : {}) };
 }

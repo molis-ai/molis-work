@@ -9,7 +9,7 @@ import {
   type WorkItem,
 } from "@molis-ai/molis-work-contracts/services/mainline";
 import { placementActions, type PlacementDescription } from "@molis-ai/molis-work-contracts/services/placement";
-import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorResponse, readPages } from "@molis-ai/molis-work-plugin-sdk";
 import { homePageRequestBound } from "./home-page-authority.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
@@ -246,6 +246,7 @@ async function handleContentsView(
   client: BoundActionClient,
   projectId: string,
   forms: ReadForms,
+  signal: AbortSignal,
 ): Promise<void> {
   const body = await readLocalWebBody(request, 16_000);
   const itemId = typeof body.item_id === "string" ? body.item_id.trim() : "";
@@ -266,7 +267,20 @@ async function handleContentsView(
     seen.add(key);
     queued.push({ subject, origin });
   };
-  for (const subject of contents.held) pushUnique(subject, "held");
+  const entries: MainlineContentEntry[] = [];
+  const describeQueued = async () => {
+    signal.throwIfAborted();
+    const batch = await Promise.all(queued.map(({ subject, origin }) => describeEntry(client, projectId, subject, origin)));
+    for (const entry of batch) entries.push(entry);
+    queued.length = 0;
+  };
+  for await (const page of readPages<ActionSubject>(async pageRequest => {
+    const batch = pageRequest.cursor == null ? contents : await client.invoke(mainlineItemActions.contents, { item_id: itemId, ...pageRequest });
+    return { items: batch.held, next_cursor: batch.next_cursor };
+  }, signal)) {
+    for (const subject of page.items) pushUnique(subject, "held");
+    await describeQueued();
+  }
   for (const group of contents.related) {
     for (const subject of group.subjects) pushUnique(subject, "related");
   }
@@ -288,7 +302,7 @@ async function handleContentsView(
       /* Source placement associations are optional when unavailable. */
     }
   }
-  const entries = await Promise.all(queued.map(({ subject, origin }) => describeEntry(client, projectId, subject, origin)));
+  await describeQueued();
   const rows = await forms(entries.filter(entry => entry.state === "ok").map(entry => entry.subject));
   sendLocalWebJson(response, 200, { item_id: itemId, entries: entries.map(entry =>
     ({ ...entry, presentation: rows.get(subjectKey(entry.subject)) })), issues: contents.issues });
@@ -329,7 +343,7 @@ export async function handleMainlineViewHttp(
     };
     const forms: ReadForms = subjects => host.mainlinePresentations(project.project_id, client, subjects, controller.signal);
     if (isItems) await handleItemsView(response, host, project, client, forms);
-    else await handleContentsView(request, response, client, project.project_id, forms);
+    else await handleContentsView(request, response, client, project.project_id, forms, controller.signal);
   } catch (error) {
     const failure = actionErrorResponse(error);
     sendLocalWebJson(response, failure.status, failure.body);

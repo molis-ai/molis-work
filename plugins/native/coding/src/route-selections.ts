@@ -4,7 +4,6 @@ import type { PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-wor
 import type { AgentMcpToolRef, AgentMcpSourceRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { skillRefKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
-import { SKILL_BODY_READ_MAX_REFS } from "@molis-ai/molis-work-contracts/services/skills";
 import { codingFailure } from "./words.js";
 
 /** What Coding's routes read from a request and from the session's saved choices, checked before it reaches the Host. */
@@ -26,10 +25,9 @@ function skillRef(item: unknown): SkillRef {
   return { source: { kind, plugin_id, plugin_version, publisher_signature }, skill_id, version, install_id, installation_generation };
 }
 /** The whole reference, so two versions or two installations of one Skill are two choices. */
-/** The Skills a round or a session names: at most `SKILL_BODY_READ_MAX_REFS`, none twice. */
+/** The Skills a round or a session names: each exact reference once. */
 export function skillSelection(value: unknown): SkillRef[] {
   if (!Array.isArray(value)) throw codingFailure("coding.server.skill-shape");
-  if (value.length > SKILL_BODY_READ_MAX_REFS) throw codingFailure("coding.server.skill-count", { max: SKILL_BODY_READ_MAX_REFS });
   const refs = value.map(skillRef);
   if (new Set(refs.map(skillRefKey)).size !== refs.length) throw codingFailure("coding.server.skill-repeat");
   return refs;

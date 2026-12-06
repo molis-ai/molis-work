@@ -1,24 +1,10 @@
+import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "./refresh.js";
 import type { ActionAudience, ActionDefinition, ActionExecutionContext, ActionHandlerBinding } from "./actions.js";
 import { bindActionHandler, inputSchemaFor } from "./action-input.js";
 import { ACTION_SUBJECT_SCHEMA, type ActionSubject } from "./action-subjects.js";
 import { TEXT_REF_SCHEMA, type TextRef } from "./ui-text.js";
 
 export * from "./presentation-declaration.js";
-
-/** Upper bounds a declaration and the two actions are held to. A field key is also checked in code for its form (`[a-z][a-z0-9_]*`). */
-export const PRESENTATION_LIMITS = {
-  objects: 32, fields: 32, field_key: 64, status_values: 32, actions: 8, text_lines: 8,
-  /** Objects one values call reads. */
-  values_subjects: 50,
-  revision: 200, capability_id: 200,
-  /** `capability_id@version`. */
-  action_ref: 212,
-  overview_subjects: 5, overview_start: 3, start_view_id: 200, start_panel: 100,
-  /** The objects of one overview's `outline`, parents and children together. */
-  outline_nodes: 12,
-  /** An overview's `lede`: a few sentences, each as long as a plugin keeps one, standing on a few sources. */
-  lede_sentences: 8, lede_sentence: 600, lede_sources: 4,
-} as const;
 
 /** A `judgment` value: the owner's call on the thing. `reason` may be a `literal`: a sentence the owner writes (a-section §2.4). */
 export interface PresentationJudgment {
@@ -52,14 +38,14 @@ export interface PresentationValueItem {
 }
 export interface PresentationValues { items: PresentationValueItem[] }
 
-const SUBJECTS = { type: "array", items: ACTION_SUBJECT_SCHEMA, minItems: 1, maxItems: PRESENTATION_LIMITS.values_subjects } as const;
-const FIELD_KEYS = { type: "array", items: { type: "string", minLength: 1, maxLength: PRESENTATION_LIMITS.field_key }, maxItems: PRESENTATION_LIMITS.fields } as const;
+const SUBJECTS = { type: "array", items: ACTION_SUBJECT_SCHEMA, minItems: 1 } as const;
+const FIELD_KEYS = { type: "array", items: { type: "string", minLength: 1 } } as const;
 export const PRESENTATION_VALUES_INPUT_SCHEMA = { type: "object", properties: { subjects: SUBJECTS, fields: FIELD_KEYS }, required: ["subjects", "fields"] } as const;
 const VALUE_ITEM = { type: "object", required: ["subject", "revision", "state"], properties: {
-  subject: ACTION_SUBJECT_SCHEMA, revision: { type: "string", minLength: 1, maxLength: PRESENTATION_LIMITS.revision }, state: { type: "string", enum: PRESENTATION_VALUE_STATES },
+  subject: ACTION_SUBJECT_SCHEMA, revision: { type: "string", minLength: 1 }, state: { type: "string", enum: PRESENTATION_VALUE_STATES },
   values: { type: "object" }, read_at: { type: "string", format: "date-time" } } } as const;
 export const PRESENTATION_VALUES_OUTPUT_SCHEMA = { type: "object", required: ["items"],
-  properties: { items: { type: "array", maxItems: PRESENTATION_LIMITS.values_subjects, items: VALUE_ITEM } } } as const;
+  properties: { items: { type: "array", items: VALUE_ITEM } } } as const;
 
 /** Who may read the values unless the owner narrows it: the composition service and a page ask as the caller, an external Agent reads the text form. */
 export const PRESENTATION_VALUES_AUDIENCES: readonly ActionAudience[] = ["user", "plugin", "agent", "mcp"];
@@ -144,28 +130,28 @@ export interface PresentationOutlineNode {
 }
 
 const ACTION_TARGET = { type: "object", required: ["capability_id", "version"], properties: {
-  capability_id: { type: "string", minLength: 1, maxLength: PRESENTATION_LIMITS.capability_id }, version: { type: "integer", minimum: 1 } } } as const;
+  capability_id: { type: "string", minLength: 1 }, version: { type: "integer", minimum: 1 } } } as const;
 const OUTLINE_PROGRESS = { type: "object", required: ["done", "total"], properties: {
-  done: { type: "integer", minimum: 0, maximum: 9999 }, total: { type: "integer", minimum: 1, maximum: 9999 } } } as const;
+  done: { type: "integer", minimum: 0 }, total: { type: "integer", minimum: 1 } } } as const;
 export const PRESENTATION_OUTLINE_NODE_SCHEMA = { type: "object", required: ["subject", "depth"], properties: {
   subject: ACTION_SUBJECT_SCHEMA, depth: { enum: [0, 1] }, progress: OUTLINE_PROGRESS } } as const;
 const PRESENTATION_OUTLINE_SCHEMA = { type: "object", required: ["title", "nodes"], properties: {
-  title: TEXT_REF_SCHEMA, nodes: { type: "array", maxItems: PRESENTATION_LIMITS.outline_nodes, items: PRESENTATION_OUTLINE_NODE_SCHEMA } } } as const;
+  title: TEXT_REF_SCHEMA, nodes: { type: "array", items: PRESENTATION_OUTLINE_NODE_SCHEMA } } } as const;
 const LEDE_SENTENCE = { type: "object", required: ["text"], properties: {
-  text: { type: "string", minLength: 1, maxLength: PRESENTATION_LIMITS.lede_sentence, pattern: "\\S" },
-  sources: { type: "array", maxItems: PRESENTATION_LIMITS.lede_sources, uniqueItems: true, items: { type: "string", minLength: 1, maxLength: 200 } },
+  text: { type: "string", minLength: 1, pattern: "\\S" },
+  sources: { type: "array", uniqueItems: true, items: { type: "string", minLength: 1 } },
   mark: { enum: ["yours", "changed", "gap"] } } } as const;
-export const PRESENTATION_LEDE_SENTENCES_SCHEMA = { type: "array", maxItems: PRESENTATION_LIMITS.lede_sentences, items: LEDE_SENTENCE } as const;
+export const PRESENTATION_LEDE_SENTENCES_SCHEMA = { type: "array", items: LEDE_SENTENCE } as const;
 const PRESENTATION_LEDE_SCHEMA = { type: "object", required: ["label", "sentences"], properties: {
   label: TEXT_REF_SCHEMA, as_of: { type: "string", format: "date-time" }, sentences: PRESENTATION_LEDE_SENTENCES_SCHEMA,
   invite: { type: "object", required: ["text", "action"], properties: { text: TEXT_REF_SCHEMA, action: TEXT_REF_SCHEMA } } } } as const;
 /** Fixed by the platform: the action a declaration's `overview` names carries exactly these two schemas (SSC-18). */
-export const PRESENTATION_OVERVIEW_INPUT_SCHEMA = { type: "object", properties: {} } as const;
-export const PRESENTATION_OVERVIEW_OUTPUT_SCHEMA = { type: "object", required: ["summary", "subjects", "start"], properties: {
+export const PRESENTATION_OVERVIEW_INPUT_SCHEMA = { type: "object", properties: PAGE_REQUEST_PROPERTIES } as const;
+export const PRESENTATION_OVERVIEW_OUTPUT_SCHEMA = { type: "object", required: ["summary", "items", "next_cursor", "start"], properties: {
   revision: { type: "string" },
   summary: TEXT_REF_SCHEMA,
-  subjects: { type: "array", maxItems: PRESENTATION_LIMITS.overview_subjects, items: ACTION_SUBJECT_SCHEMA },
-  start: { type: "array", maxItems: PRESENTATION_LIMITS.overview_start, items: ACTION_TARGET },
+  items: { type: "array", items: ACTION_SUBJECT_SCHEMA }, next_cursor: NEXT_CURSOR_SCHEMA,
+  start: { type: "array", items: ACTION_TARGET },
   outline: PRESENTATION_OUTLINE_SCHEMA, lede: PRESENTATION_LEDE_SCHEMA } } as const;
 
 /**
@@ -174,9 +160,12 @@ export const PRESENTATION_OVERVIEW_OUTPUT_SCHEMA = { type: "object", required: [
  * the `workflow` audience, with the person's permissions as they are.
  */
 export function definePresentationOverviewAction(capabilityId: string, version: number, title: string, permissions: readonly string[],
-  scope: "project" | "home" = "project"): ActionDefinition<Record<string, never>, PresentationOverview> {
+  scope: "project" | "home" = "project"): ActionDefinition<PageRequest, PresentationOverviewPage> {
   return { capability_id: capabilityId, version, operation: "query", action: { title, kind: "query", scope, effect: "read", audiences: ["user", "workflow"],
     description: "这个插件现在怎么样：一句概况、前几个对象和开始的入口，还可以带一棵进展树和它存下的开头几句话；只读，不调用模型。", permissions: [...permissions], subject_kinds: [],
     execution: { cost: "none" }, output_type: PRESENTATION_OVERVIEW_OUTPUT_TYPE,
     input_schema: PRESENTATION_OVERVIEW_INPUT_SCHEMA, output_schema: PRESENTATION_OVERVIEW_OUTPUT_SCHEMA } };
 }
+
+/** A page of the owner’s ordered home subjects. The first page carries its outline, opening text and start actions. */
+export type PresentationOverviewPage = Omit<PresentationOverview, "subjects"> & Page<ActionSubject>;

@@ -192,9 +192,9 @@ test("configured image input goes to an unmarked or vision model, is refused for
   assert.equal(f.requests.length, 3);
 }));
 
-test("RAC-1880 the configured-model entrance counts a prompt in characters too: 180000 two-unit characters reach the model, a prompt over the limit and a blank one are refused", async () => fixture(async f => {
+test("SLIM-20-L1q the configured-model entrance delivers the full long prompt and rejects a blank one", async () => fixture(async f => {
   configure(f);
-  const seen: string[] = [], limit = 180_000 + AGENT_PROMPT_MAX_CHARS + 100, refusal = { message: "写作输入为空或过长，请减少材料后重试" };
+  const seen: string[] = [], limit = 180_000 + AGENT_PROMPT_MAX_CHARS + 100;
   const complete = hostCompleteText({ homeDirectory: f.home, selection: { provider_id: "configured", model_id: "configured-model" },
     resolveInference: (async () => ({ completeTextResult: async (input: { prompt: string; model: string }) => {
       seen.push(input.prompt);
@@ -203,9 +203,10 @@ test("RAC-1880 the configured-model entrance counts a prompt in characters too: 
   const sent = "\u{1F7E2}".repeat(180_000);
   assert.equal(await complete(sent), "ok");
   assert.ok(seen.length === 1 && seen[0] === sent, "the model got the prompt as written");
-  await assert.rejects(complete("a".repeat(limit + 1)), refusal);
-  await assert.rejects(complete(" \n"), refusal);
-  assert.equal(seen.length, 1);
+  const longer = "a".repeat(limit + 1);
+  assert.equal(await complete(longer), "ok");
+  await assert.rejects(complete(" \n"), { message: "写作输入为空" });
+  assert.deepEqual(seen, [sent, longer]);
 }));
 
 test("production settings HTTP -> shared connection -> Lingguang action actually calls the configured server", async () => fixture(async f => {

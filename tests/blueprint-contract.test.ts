@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BLUEPRINT_LIMITS, type Blueprint, type BlueprintPart, type BlueprintProposal } from "@molis-ai/molis-work-contracts/platform/blueprints";
+import { type Blueprint, type BlueprintPart, type BlueprintProposal } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import type { RoleTemplate } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { inspectBlueprint, inspectBlueprintLocales } from "@molis-ai/molis-work-plugin-sdk";
@@ -139,28 +139,17 @@ test("SPC-C03: each proposal checks its own fields and reuses role and bounded J
   rejectAt(blueprint, "$.parts[0].proposal.requires.optional", /相反/);
 });
 
-test("SPC-C03: declaration limits and reference array limits are enforced", () => {
-  assert.deepEqual(BLUEPRINT_LIMITS, { parts: 128, steps: 128 });
-  const { blueprint, editor } = fixture();
-  while (blueprint.parts.length < BLUEPRINT_LIMITS.parts) {
+test("SPC-C03: all declared parts and steps can be referenced", () => {
+  const { blueprint } = fixture();
+  while (blueprint.parts.length < 130) {
     blueprint.parts.push({ ...blueprint.parts[5], part_id: `part-${blueprint.parts.length}` });
   }
-  while (blueprint.steps.length < BLUEPRINT_LIMITS.steps) {
+  while (blueprint.steps.length < 131) {
     blueprint.steps.push({ ...blueprint.steps[0], step_id: `step-${blueprint.steps.length}` });
   }
   blueprint.steps[0].part_ids = blueprint.parts.map(part => part.part_id);
   blueprint.example_task.step_ids = blueprint.steps.map(step => step.step_id);
   assert.deepEqual(inspectBlueprint(blueprint, packageOptions), []);
-  rejectAt({ ...blueprint, parts: [...blueprint.parts, blueprint.parts[0]] }, "$.parts", /128/);
-  rejectAt({ ...blueprint, steps: [...blueprint.steps, blueprint.steps[0]] }, "$.steps", /128/);
-  blueprint.steps[0].part_ids.push("extra");
-  rejectAt(blueprint, "$.steps[0].part_ids", /128/);
-  blueprint.steps[0].part_ids.pop();
-  blueprint.example_task.step_ids.push("extra");
-  rejectAt(blueprint, "$.example_task.step_ids", /128/);
-  blueprint.example_task.step_ids.pop();
-  editor.works_with = Array.from({ length: BLUEPRINT_LIMITS.parts }, (_, index) => `role-${index}`);
-  rejectAt(blueprint, "$.parts[2].proposal.template.works_with", /127/);
 });
 
 test("SPC-C03: ids and references are unique and resolve within their declared sets", () => {

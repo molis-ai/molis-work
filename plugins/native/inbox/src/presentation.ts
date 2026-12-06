@@ -1,8 +1,8 @@
-import { ActionError, bindActionHandler, type ActionCallContext, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction, PRESENTATION_LIMITS,
+import { ActionError, type ActionCallContext, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction,
   type PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
-import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
+import { bindPresentationOverviewHandler, actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import type { InboxActionPorts } from "./actions.js";
 import { briefsOf, sameInboxEntry, type InboxContentPorts } from "./content-actions.js";
 import { inboxOrigin } from "./projection.js";
@@ -77,9 +77,9 @@ export function createInboxPresentationHandlers(ports: InboxContentPorts, recomm
           ...(judgment ? { judgment: { label: { key: "inbox.presentation.judgment" } } } : {}) } };
       }) };
     }),
-    bindActionHandler(overview, async (_input, caller) => {
+    bindPresentationOverviewHandler(overview, 50, async (_input, caller) => {
       const entries = ports.entries().filter(isOpen).sort((a, b) => b.updated_at.localeCompare(a.updated_at) || a.entry_id.localeCompare(b.entry_id));
-      const readable = (await visibleEntries(ports, caller, entries)).slice(0, PRESENTATION_LIMITS.overview_subjects);
+      const readable = (await visibleEntries(ports, caller, entries)).slice(0, 5);
       return { summary: { key: readable.length ? "inbox.presentation.summary" : "inbox.presentation.empty" },
         subjects: readable.map(({ entry }) => ({ kind: "inbox_entry", id: attentionEntryKey(entry) })), start: [] };
     }),

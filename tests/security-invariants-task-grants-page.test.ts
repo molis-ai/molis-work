@@ -1,3 +1,4 @@
+import { pageCaller, searchEntriesPage } from "@molis-ai/molis-work-plugin-sdk";
 // SECURITY-INVARIANTS S-task-grants-page (specs/proactive-assistant/task-grants-platform-area.md §5, §5.3): the route behind 授权与放行 in a
 // project's settings is the person's own. A plugin page reaches it with neither of its headers, a request names nothing beyond its mode's
 // keys, every call is the person's in the route's project, and a task's title comes from its installation's own search source, shown and
@@ -6,7 +7,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { readMcpToolPreference } from "@molis-ai/molis-work-app-local-host";
 import { knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
-import { defineSearchEntriesAction, LOCAL_PERSON_ACTOR_ID, searchEntriesPage, type ActionDefinition, type SearchEntriesInput, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, defineSearchEntriesAction, LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type SearchEntriesInput, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
@@ -31,7 +32,7 @@ function plugin(plugin_id: string, name: string, titled: boolean) {
     read_groups: [{ group_id: "notes", title: "笔记", description: "这个插件的笔记", actions: [notes.capability_id] }],
     ...(titled ? { task_subjects: { kind: "grants_task" } } : {}) },
   async start(context) { contexts.push(context); return { kind: "app", actions: [{ ...notes, handle: () => ({ notes: [] }) },
-    ...(titled ? [{ ...search, handle: (_caller: unknown, input: unknown) => { listed.push(input as SearchEntriesInput); return searchEntriesPage(entries, input as SearchEntriesInput); } }] : [])] }; } };
+    ...(titled ? [{ ...search, handle: (caller: ActionCallContext, input: unknown) => { listed.push(input as SearchEntriesInput); return searchEntriesPage(entries, input as SearchEntriesInput, pageCaller(caller)); } }] : [])] }; } };
   return { definition, contexts, listed };
 }
 
@@ -171,7 +172,7 @@ test("R-06 F-hc2-43 task-grants titles skips an empty filtered first page instea
     read_groups: [{ group_id: "notes", title: "笔记", description: "这个插件的笔记", actions: [notes.capability_id] }],
     task_subjects: { kind: "grants_task" } },
   async start(context) { contexts.push(context); return { kind: "app", actions: [{ ...notes, handle: () => ({ notes: [] }) },
-    { ...search, handle: (_caller: unknown, input: unknown) => searchEntriesPage(entries, input as SearchEntriesInput) }] }; } };
+    { ...search, handle: (caller: ActionCallContext, input: unknown) => searchEntriesPage(entries, input as SearchEntriesInput, pageCaller(caller)) }] }; } };
 
   const f = await serveHomeRuntime(t, { pluginFixtures: { project: [definition] } });
   const project = await f.project("Grants empty page");

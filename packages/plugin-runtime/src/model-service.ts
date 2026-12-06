@@ -117,7 +117,8 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
       const selection = selectedModel(request.selection);
       const images = copiedImages(request.images);
       const checked = checkRequest(manifest.plugin_uuid, prompt, request);
-      const signal = AbortSignal.any([caller.signal, request.signal].filter(item => item !== undefined)), onText = request.onText;
+      // The call's own signal (C-09): its caller's and its activation's, so stopping or revoking the plugin aborts a request already sent.
+      const signal = AbortSignal.any([scope.signal ?? caller.signal, request.signal].filter(item => item !== undefined)), onText = request.onText;
       const validateAuthority = (activeCaller = caller) => {
         if (activeCaller === caller) signal.throwIfAborted();
         else { activeCaller.signal?.throwIfAborted(); request.signal?.throwIfAborted(); }

@@ -2,7 +2,7 @@
 
 状态：既有交付入口与已核证据已汇总；最终交付、整线完成及归档未验收。负责人：Codex 根统筹，沿原 W6-06 接续，不改变专门事实的 owner。
 
-文档基准为 `8315c6936745c992d75b4ef21f800baeffa81f8e` / tree `cc6654467265d7764fc26d0a469451773fa3a902`，不是最终共同树 F。要求沿[原任务书 §6](../../../../docs/prompts/repository-anti-corruption.md#6-交付)；映射采用 `/tmp/codex-w6-closeout/w6-06-deliverable-index-draft.md` 及其 `w6-06-index-review.md`／`w6-06-index-reply.md`，第9项漏列插件版本回放的 P1 已在原稿修正。历史代码头、执行者、失败与替身边界保留，本次没有重跑或重审各 owner。
+文档基准为 `8315c6936745c992d75b4ef21f800baeffa81f8e` / tree `cc6654467265d7764fc26d0a469451773fa3a902`，不是最终共同树 F。要求沿[原任务书 §6](../../../../docs/prompts/repository-anti-corruption.md#6-delivery)；映射采用 `/tmp/codex-w6-closeout/w6-06-deliverable-index-draft.md` 及其 `w6-06-index-review.md`／`w6-06-index-reply.md`，第9项漏列插件版本回放的 P1 已在原稿修正。历史代码头、执行者、失败与替身边界保留，本次没有重跑或重审各 owner。
 
 表中入口表示可复用文档／既有记录，不代表本基准已独立动态通过；复合项沿[主 spec §12](../spec.md)汇总，专门结论仍回原文件。当前规则和机器输入已由 T404 迁出到下列现行入口，不重复迁出旧归档计划的第一片。
 

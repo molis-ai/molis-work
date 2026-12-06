@@ -14,6 +14,7 @@ for (let s = 0; s < 4; s++) {
   const space = 'space-' + s;
   const namespaces = ['["records"]', '["files"]'];
   insertPolicy.run(space, '{}', JSON.stringify(namespaces));
+  db.prepare('INSERT INTO sync_quota VALUES (?,100000000)').run(space);
   for (let i = 0; i < 256; i++)
     insertEvent.run(space, namespaces[i % 2], 'op-' + i, 'key-' + i, 'hash-' + i);
   for (let i = 0; i < 32; i++) {

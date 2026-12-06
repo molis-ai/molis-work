@@ -13,7 +13,8 @@
     "APPLICATION_ID": "molis-work-staging-app",
     "DEPLOYMENT_MODE": "cloud",
     "SYNC_READ_AUTH": "signed",
-    "SYNC_WRITE_MODE": "read-write"
+    "SYNC_WRITE_MODE": "read-write",
+    "SYNC_QUOTA_BYTES": "100000000"
   },
   // Enable hourly maintenance only after cloud Auth and attachment acceptance.
   "triggers": {"crons": []},

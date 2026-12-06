@@ -223,8 +223,9 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
     const before=entries;
     let reopened=false;const stopReopen=browser.on('Page.frameNavigated',(params,session)=>{const frame=params.frame as {parentId?:string;url:string};if(session===page.sessionId&&!frame.parentId&&new URL(frame.url).searchParams.get('accountEntry')==='1')reopened=true;});
     await page.command('Page.navigate',{url:origin+'/'});await until(()=>reopened);stopReopen();
-    await page.wait("Boolean(document.querySelector('.account-dialog input[name=address]'))");
-    await new Promise(resolve=>setTimeout(resolve,1000));
+    await page.wait("document.readyState === 'complete' && Boolean(document.querySelector('.account-dialog input[name=address]'))");
+    // Flush render frames and confirm a live /api/personal/state check completes without triggering another entry reload.
+    await page.evaluate("(async () => { await fetch('/api/personal/state', { cache: 'no-store' }); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); })()");
     assert.equal(entries,before+2,'a stale-cookie entry opens the login form once and remains stable');
     unlisten();
   } catch(error) {

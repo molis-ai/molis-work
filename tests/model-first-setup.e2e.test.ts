@@ -202,8 +202,8 @@ test("settings reached by address (a new tab from onboarding) stay where they ar
   await navigate(() => command("Page.navigate", { url: `${origin}/settings/models` }, sessionId));
   await waitFor("document.querySelector('[data-cover-chip=settings]') && document.querySelector('[data-model-settings] [data-model-template]')", 15_000);
   await saveFirstModel(browser, standIn.baseUrl);
-  await waitFor("/连接检查通过/.test(document.querySelector('[data-model-status]')?.textContent || '')", 15_000);
-  await new Promise(resolve => setTimeout(resolve, 600));
+  await waitFor("/连接检查通过/.test(document.querySelector('[data-model-status]')?.textContent || '') && !document.querySelector('[data-model-settings] button[type=submit]')?.disabled", 15_000);
+  await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   assert.deepEqual(await evaluate(`({ cover: document.querySelector('[data-cover-chip]')?.dataset.coverChip, toast: document.querySelector('[data-toast]')?.textContent || '' })`),
     { cover: "settings", toast: "" }, "the cover is still open and says nothing about carrying on: the page that waits is in the other tab");
   assert.equal(((await (await fetch(origin + "/api/settings/models")).json()) as { providers: unknown[] }).providers.length, 1);

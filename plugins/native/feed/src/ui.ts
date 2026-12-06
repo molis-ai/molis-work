@@ -120,10 +120,8 @@ export interface FeedUiOutRule {
 }
 
 export interface FeedUiModel {
-  readonly source_panel?: boolean;
   readonly facets?: readonly { source_id: string; label: string; count: number }[];
   readonly page?: { next_cursor: string | null };
-  readonly order?: { items: readonly string[]; sources: readonly string[]; other_count: number };
   readonly route_prefix: string;
   readonly preset: FeedUiPreset;
   readonly entries: readonly FeedUiEntry[];
@@ -221,7 +219,6 @@ export function renderFeedDirectory(_model: FeedUiModel): string {
 }
 
 export function renderFeedWorkbench(model: FeedUiModel): string {
-  if (model.source_panel) return renderSourceWorkbench(model);
   const p = model.primitives;
   const assetInput = (cursor?: string) => p.escape(JSON.stringify({ cursor, filter: JSON.stringify({ status: "all" }) }));
   const assets = model.page ? ` data-frame-assets-input="${assetInput()}"${model.page.next_cursor == null ? "" : ` data-frame-assets-next-input="${assetInput(model.page.next_cursor)}"`}` : "";
@@ -245,7 +242,7 @@ function renderFeedSourceRail(model: FeedUiModel): string {
   return `<aside class="feed-source-rail" data-feed-source-rail aria-label="${uiText("feed.ui.feed-sources")}">
     <header><span>${uiText("feed.ui.source")}</span><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-feed-add-toggle>${p.icon("plus")}${uiText("feed.ui.add-source")}</button></header>
     <button class="feed-source-nav is-selected" type="button" data-feed-task="all" data-feed-task-toggle="all" aria-current="page"><span class="feed-source-nav-icon">${p.icon("rss")}</span><span><strong>${uiText("feed.ui.all-messages")}</strong><small>${uiText("feed.ui.latest-updates-all-sources")}</small></span><em>${model.facets?.reduce((sum, row) => sum + row.count, 0) ?? model.entries.length}</em></button>
-    <div class="feed-rail-label"${(model.order ? model.order.sources.length + model.order.other_count : groups.length) ? "" : " hidden"}>${uiText("feed.ui.my-sources")}</div>
+    ${groups.length ? `<div class="feed-rail-label">${uiText("feed.ui.my-sources")}</div>` : ""}
     <nav>${groups.map(group => { const source = model.sources.find(s => s.source_id === group.sourceId); const mark = feedTaskStatusMark(group.statusKind); return `<button class="feed-source-nav" type="button" data-feed-task="${p.escape(group.sourceId)}" data-feed-task-toggle="${p.escape(group.sourceId)}" data-feed-source-name="${p.escape(group.label)}" data-feed-source-summary="${p.escape(source ? [source.account_label, source.status_label, source.last_fetch_label].filter(Boolean).join(" · ") : '')}" data-feed-source-state="${p.escape(group.statusKind)}" data-feed-source-can-sync="${Boolean(source && source.enabled && source.status !== "disconnected")}"><span class="feed-source-nav-icon">${p.icon(sourceIconName(group.provider))}</span><span><strong>${p.escape(group.label)}</strong><small class="is-${mark.tone}">${renderStateRing({ state: source?.status === "disconnected" ? "disconnected" : mark.state })}${p.escape(source?.status_label || uiText.text("feed.ui.saved-messages"))}${source ? ` · ${p.escape(source.account_label || source.schedule_label)}` : ''}</small></span><em>${model.facets?.filter(row => group.sourceId === "other" ? !model.sources.some(source => source.source_id === row.source_id) : row.source_id === group.sourceId).reduce((sum, row) => sum + row.count, 0) ?? group.entries.length}</em></button>`; }).join('')}</nav>
   </aside>`;
 }
@@ -269,9 +266,9 @@ function renderFeedStageDirectory(model: FeedUiModel): string {
   const total = entries.length;
   const rows = entries.map((entry) => renderFeedStageItem(entry, model)).join("");
   const details = entries.map((entry) => renderFeedStageDetailPane(entry, model)).join("");
-  return `<div class="feed-column" data-feed-column${model.order ? ` data-feed-order="${p.escape(JSON.stringify(model.order))}"` : ""}>
+  return `<div class="feed-column" data-feed-column>
     ${renderFeedColumnHead(model)}${renderFeedStageToolbar(model, total)}
-    <div class="plugin-stage-list mw-stage-list mw-stage-tree" data-feed-list><div class="feed-stage-rows" role="list" aria-label="${uiText("feed.ui.messages")}" data-feed-rows>${rows}</div><div class="feed-list-empty mw-empty" data-feed-empty${total ? " hidden" : ""}><span class="mw-empty__mark">${p.icon("rss")}</span><strong data-feed-empty-title>${uiText((model.order?.sources.length ?? model.sources.length) ? "feed.ui.messages-will-appear-here-after-first-pull" : "feed.ui.no-sources-yet")}</strong><button class="mw-btn mw-btn--secondary" type="button" data-feed-clear-filters hidden>${uiText("feed.ui.show-all")}</button><button class="mw-btn mw-btn--secondary" type="button" data-feed-add-toggle>${p.icon("plus")}${uiText("feed.ui.add-source")}</button></div></div>
+    <div class="plugin-stage-list mw-stage-list mw-stage-tree" data-feed-list><div class="feed-stage-rows" role="list" aria-label="${uiText("feed.ui.messages")}" data-feed-rows>${rows}</div><div class="feed-list-empty mw-empty" data-feed-empty${total ? " hidden" : ""}><span class="mw-empty__mark">${p.icon("rss")}</span><strong data-feed-empty-title>${uiText(model.sources.length ? "feed.ui.messages-will-appear-here-after-first-pull" : "feed.ui.no-sources-yet")}</strong><button class="mw-btn mw-btn--secondary" type="button" data-feed-clear-filters hidden>${uiText("feed.ui.show-all")}</button><button class="mw-btn mw-btn--secondary" type="button" data-feed-add-toggle>${p.icon("plus")}${uiText("feed.ui.add-source")}</button></div></div>
     <footer class="feed-column-foot">${model.page ? `<button class="mw-btn mw-btn--secondary" type="button" data-feed-page="${p.escape(model.page.next_cursor ?? "")}"${model.page.next_cursor == null ? " hidden" : ""}>${uiText("feed.ui.show-more")}</button>` : ""}${p.icon("check")}<span data-feed-result-count>${uiText("feed.ui.count-count", { count: total })}</span></footer>
   </div>
   <div class="feed-reader-idle mw-empty" data-feed-reader-idle><span class="mw-empty__mark">${p.icon("rss")}</span><h2>${uiText("feed.ui.pick-message-read")}</h2><p>${uiText("feed.ui.opening-marks-read-keep-what-matters-save-material")}</p></div>

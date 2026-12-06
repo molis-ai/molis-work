@@ -25,7 +25,6 @@ export class FeedModule implements FeedApi {
     const ingest = new FeedIngest(records, attention);
     const dispositions = new FeedDispositions(records, attention);
     this.query = {
-      window: page => records.window(page),
       list: (projectId, page) => records.list(projectId, page),
       materials: (projectId, itemId, cursor, limit) => records.materials(projectId, itemId, cursor, limit),
       hasPackage: (sourceId, externalId, hash) => records.hasPackage(sourceId, externalId, hash),

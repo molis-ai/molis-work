@@ -338,7 +338,7 @@ test("FBR-07 the real Feed page reaches later messages and materials and keeps i
     host.onRefresh=handler=>{window.pagingNotice=handler; return subscribe(handler);};
     const read=host.view.readDocument;
     host.view.readDocument=async query=>{
-      pagingReads.push({part:query?.input?.part, cursor:query?.input?.cursor, object:query?.object?.id}); pagingPending++;
+      pagingReads.push({object:query?.object?.id}); pagingPending++;
       try { return await read(query); } finally { pagingPending--; }
     };
     return value(host);
@@ -410,9 +410,9 @@ test("FBR-07 the real Feed page reaches later messages and materials and keeps i
   const readsForOther = await child.evaluate<string[]>(`(async () => {
     const before = pagingReads.length;
     await pagingNotice({trigger:'invalidated',target:{topics:['self'],subjects:[{kind:'feed_item',id:${JSON.stringify(otherId)}}]}, signal:pagingHost.scope.signal});
-    return pagingReads.slice(before).map(read=>read.object || read.part);
+    return pagingReads.slice(before).map(read=>read.object || "page");
   })()`);
-  assert.deepEqual(readsForOther, ["index", "item:" + otherId], "an unrelated message rereads its row and the ordering keys without reopening the reader");
+  assert.deepEqual(readsForOther, ["page"], "an unrelated message reads the page again without reopening the reader");
   assert.deepEqual(await child.evaluate("[...document.querySelectorAll('.feed-materials > ul > li')].map(node => node.textContent).filter((_, i) => i===0 || i===204).map(text => /Material (\\d+)/.exec(text)?.[1])"), ["0", "204"]);
   await b.setViewport(1440, 960);
   await child.evaluate(`(() => {const search=document.querySelector('[data-feed-search]'); search.value='Page message 000';search.dispatchEvent(new Event('input',{bubbles:true}));})()`);

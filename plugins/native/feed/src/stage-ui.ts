@@ -46,8 +46,6 @@ function buildFeedModel(
     preset,
     facets: view.data.snapshot.facets,
     page: { next_cursor: view.data.snapshot.next_cursor },
-    order: view.data.order,
-    source_panel: view.data.source_panel,
     entries: feedEntries(view, text.readText),
     sources,
     source_catalog: (view.data.source_catalog ?? []).map((source) => ({

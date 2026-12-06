@@ -43,7 +43,6 @@ export interface SourceRecord {
 }
 
 export interface SourceQuery {
-  ids(): string[];
   list(projectId: string): SourceRecord[];
   get(projectId: string, sourceId: string): SourceRecord;
   find(

@@ -61,7 +61,6 @@ export class FeedReads {
 
   facets() { return this.ports.feed.query.facets(); }
 
-  window(page: FeedItemPage) { return this.ports.feed.query.window(page); }
 
   hasPackage(sourceId: string, externalId: string, hash: string) {
     return this.ports.feed.query.hasPackage(sourceId, externalId, hash);

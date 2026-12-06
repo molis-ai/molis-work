@@ -74,7 +74,7 @@ test('real Rust WASM + isolated D1: two-device sync, authentication, CAS and iso
     const mutation={operationId:'stale',key:JSON.stringify([project.project_id,JSON.stringify([project.project_id,'document',page.id])]),base:0,value:null};
     assert.equal((await call('/v1/changes','alice',{namespace,policyRevision:1,mutation,attachments:[]})).status,409);
     withStore(0,s=>s.delete(page.id));await clients[0].run();await clients[1].run();
-    assert.equal(withStore(1,s=>s.list(project.project_id).length),0);
+    assert.equal(withStore(1,s=>s.list().length),0);
     // Actual artifact owner -> WASM/D1 opaque transport -> another owner, not a JSON-only mock.
     const artifactSelection={plugin_id:'system.artifacts',publisher_id:'molis',publisher_signature:'official-artifacts-binding',collection_id:'versions',schema_version:1};
     const artifactNamespace=JSON.stringify([artifactSelection.plugin_id,artifactSelection.publisher_id,artifactSelection.publisher_signature,artifactSelection.collection_id,1]);

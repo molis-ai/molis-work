@@ -109,7 +109,7 @@ test("RAC-2516 RAC-2518 trusted Feed and Inbox drag handles reach the actual Goa
   const sourcePane = await b.evaluate<string>("document.querySelector('[data-tab-pane][data-t403-feed-pane]').dataset.tabPane");
   const goalPane = await b.evaluate<string>("document.querySelector('[data-tab-pane][data-t403-goal-pane]').dataset.tabPane");
   const focusSource = () => b.click(`[data-tab-pane="${sourcePane}"] .tab-item[aria-current] .tab-item-trigger`);
-  await child.waitFor(`window.t403Port && t403Reads.total>0 && t403Reads.pending===0 && document.querySelector('[data-feed-item-id="${item.item_id}"]')`);
+  await child.waitFor(`window.t403Port && t403Reads.pending===0 && document.querySelector('[data-feed-item-id="${item.item_id}"]')`);
   const count = () => b.evaluate<number>("document.querySelector('[data-tab-pane][data-t403-goal-pane] [data-goal-frame-surface]:not([hidden])').querySelectorAll('[data-frame-block]').length");
   // The rest of the row still receives an actual owner click; only its new small slot belongs to the Host.
   await child.click(`[data-frame-asset-id="${item.item_id}"] strong`);
@@ -421,7 +421,7 @@ test("Goal Frames use outer tabs, preserve references, and isolate project state
   // RAC-2516/2517: a cold picker reads every authorized owner without mounting either opaque client.
   assert.equal(await evaluate("document.querySelector('iframe[data-plugin-frame=feed],iframe[data-plugin-frame=inbox]')"), null);
   // FBR-05/FBR-06: refusal on a later owner page cannot leave first-page candidates available.
-  await evaluate(`{const original=window.fetch;window.__refuseFeedPage=true;window.fetch=(url,options)=>window.__refuseFeedPage&&String(url).includes('/api/stage/feed?')&&new URL(String(url),location.href).searchParams.get('offset')==='200'?Promise.resolve(new Response(JSON.stringify({error:'Owner page refused',code:'actions.forbidden'}),{status:403,headers:{'content-type':'application/json'}})):original(url,options);}`);
+  await evaluate(`{const original=window.fetch;window.__refuseFeedPage=true;window.fetch=(url,options)=>window.__refuseFeedPage&&String(url).includes('/api/stage/feed?')&&new URL(String(url),location.href).searchParams.has('cursor')?Promise.resolve(new Response(JSON.stringify({error:'Owner page refused',code:'actions.forbidden'}),{status:403,headers:{'content-type':'application/json'}})):original(url,options);}`);
   await click('.frame-goal-actions [data-frame-add-content]');
   await waitFor("document.querySelector('[data-frame-picker]').open");
   assert.equal(await evaluate("document.querySelectorAll('[data-frame-picker-asset^=\"feed:\"]').length"), 0, "a later refusal discards this owner's entire candidate projection");

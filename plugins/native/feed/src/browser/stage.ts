@@ -41,6 +41,8 @@ export function feedStage(page: FeedPage) {
   const { host, q, all } = page;
   let depth = FEED_PAGE_SIZE, materialDepth = FEED_PAGE_SIZE, focusedItem = "";
   let selected = "", quick = "all", detailRequest: AbortController | null = null;
+  // An opened item is marked read once its detail is shown. A refresh that takes its reading over keeps that promise.
+  let readOwed = "";
   const query = new URLSearchParams(host.search), preferences = "feed:filters:" + (host.mount?.surface || "workbench") + ":" + (query.get("workbenchPane") || "main") + ":" + (query.get("paneItem") || "default");
   try {
     const saved = JSON.parse(sessionStorage.getItem(preferences) || "null") as { quick?: string; fields?: Record<string, string> } | null;
@@ -60,7 +62,8 @@ export function feedStage(page: FeedPage) {
     signal.throwIfAborted();
     const row = all(ENTRY).find(row => row.dataset.feedEntryId === id && shown(row));
     if (!row) return;
-    if (id !== selected) { page.change(); signal = page.signal(); materialDepth = FEED_PAGE_SIZE; } selected = id;
+    if (id !== selected) { page.change(); signal = page.signal(); materialDepth = FEED_PAGE_SIZE; readOwed = ""; } selected = id;
+    if (read) readOwed = id;
     const check = page.guard(); detailRequest?.abort(); detailRequest = null;
     all(ENTRY).forEach(node => { const active = node === row; node.classList.toggle("is-selected", active); node.classList.toggle("is-open", active); node.setAttribute("aria-selected", String(active)); node.setAttribute("aria-expanded", String(active)); node.tabIndex = active ? 0 : -1; });
     all("[data-feed-entry-detail]").forEach(node => node.hidden = node.dataset.feedEntryDetail !== id); expanded(true);
@@ -106,9 +109,11 @@ export function feedStage(page: FeedPage) {
       finally { if (detailRequest === controller) detailRequest = null; }
     }
     check(); if (detail) detail.hidden = false; const empty = q("[data-feed-detail-empty]"); if (empty) empty.hidden = Boolean(detail);
-    if (read && persisted && row.dataset.feedEntryRead !== "read" && row.dataset.feedReadPending !== "true") {
+    if (readOwed !== id) return;
+    if (!persisted || row.dataset.feedEntryRead === "read") { readOwed = ""; return; }
+    if (row.dataset.feedReadPending !== "true") {
       row.dataset.feedReadPending = "true";
-      try { await page.api("/items/" + encodeURIComponent(itemId) + "/read", "POST", {}); check(); row.dataset.feedEntryRead = "read"; all("[data-feed-read-state]", detail ?? host.root).forEach(label => { label.textContent = uiText.text("feed.stage.read"); label.dataset.mwState = "read"; }); void page.refreshSubject("feed_item", itemId).catch(page.error); }
+      try { await page.api("/items/" + encodeURIComponent(itemId) + "/read", "POST", {}); check(); if (readOwed === id) readOwed = ""; row.dataset.feedEntryRead = "read"; all("[data-feed-read-state]", detail ?? host.root).forEach(label => { label.textContent = uiText.text("feed.stage.read"); label.dataset.mwState = "read"; }); void page.refreshSubject("feed_item", itemId).catch(page.error); }
       catch (error) { try { check(); page.error(error); } catch { /* No late UI write. */ } }
       finally { try { check(); delete row.dataset.feedReadPending; } catch { /* The old reader is inactive. */ } }
     }

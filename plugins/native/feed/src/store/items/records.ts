@@ -1,5 +1,4 @@
-import { feedPageSelection, feedSortColumn, type FeedItemPage } from "./page.js";
-import { pageOf } from "../../pagination.js";
+import { feedPageSelection, type FeedItemPage } from "./page.js";
 import type { InvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { randomUUID } from "node:crypto";
 import { feedErrors } from "../../contract/feed.js";
@@ -24,14 +23,6 @@ export class FeedRecords {
 
   now(): Date {
     return this.options.now?.() ?? new Date();
-  }
-
-  window(page: FeedItemPage) {
-    const { where, values, order } = feedPageSelection(page);
-    const column = feedSortColumn[page.sort ?? "newest"];
-    const rows = this.db.all<{ item_id: string; value: string }>(`SELECT item_id, ${column} AS value FROM feed_items${where} ORDER BY ${order} LIMIT ?`, ...values, page.limit + 1);
-    const result = pageOf(rows, page.limit, row => JSON.stringify([row.value, row.item_id]));
-    return { items: result.items.map(row => row.item_id), next_cursor: result.next_cursor };
   }
 
   list(projectId: string, page: FeedItemPage): FeedItemRecord[] {

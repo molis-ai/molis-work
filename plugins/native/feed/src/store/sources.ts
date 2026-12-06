@@ -80,8 +80,6 @@ const ENDED_KEPT_MS = 30 * 86_400_000;
 
 export class SourcesModule implements SourcesApi {
   readonly query = {
-    ids: () => this.db.all<{ source_id: string }>(`SELECT source_id FROM feed_sources
-      WHERE COALESCE(json_extract(config_json, '$._molis_work_lifecycle.deleted_at'), '') = '' ORDER BY updated_at DESC, name COLLATE NOCASE, source_id`).map(row => row.source_id),
     list: (projectId: string) => this.list(projectId),
     get: (projectId: string, sourceId: string) => this.get(projectId, sourceId),
     find: (

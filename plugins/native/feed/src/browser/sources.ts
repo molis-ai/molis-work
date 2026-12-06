@@ -205,10 +205,13 @@ export function feedSources(page: FeedPage) {
     finally { try { check(); release(); } catch { /* No old-finally DOM writes. */ } }
   };
   const changed = (id?: string) => id ? page.refreshSubject("source", id) : page.refresh();
-  /** A source's earlier pulls, read from where the shown ones end and added under them; the button moves on, or goes after the last. */
+  /**
+   * A source's earlier pulls: the page read again with that source's runs continuing where the shown ones end, and added under them;
+   * the button moves on, or goes after the last.
+   */
   const moreRuns = async (button: HTMLButtonElement) => {
     const id = button.dataset.feedRunSource!, ledger = button.previousElementSibling;
-    const html = await host.view.readDocument({ input: { part: (host.mount?.surface === "workbench" ? "source:" : "source-panel:") + id, run_cursor: button.dataset.feedRunPage! }, signal: page.signal() });
+    const html = await host.view.readDocument({ input: { ...page.input(), runs: JSON.stringify({ source_id: id, cursor: button.dataset.feedRunPage! }) }, signal: page.signal() });
     const earlier = new DOMParser().parseFromString(html, "text/html").querySelector(`[data-feed-run-ledger="${CSS.escape(id)}"]`);
     if (!ledger?.isConnected) return;
     ledger.append(...earlier?.children ?? []);
@@ -274,7 +277,9 @@ export function feedSources(page: FeedPage) {
   });
   const click = async (target: Element, event: MouseEvent): Promise<boolean> => {
     const pick = target.closest<HTMLButtonElement>("[data-feed-account-picker]");
-    if (pick) { const region = pick.closest<HTMLElement>("[data-plugin-record-slot]"); if (!region) return true; await run(pick, async () => { const check = page.guard(), id = page.selection; const slot = JSON.parse(region.dataset.pluginRecordSlot!) as { slot_id: string; record_key: string }; const choice = await host.connectionSlot({ ...slot, mode: "choose", anchor: pick, signal: page.signal() }); check(); if (id !== page.selection || !choice) return; await changed(id); page.select(id, "restore", "settings"); host.showToast(uiText.text(region.hasAttribute("data-feed-source-disconnected") ? "feed.sources.account-saved-source-disconnected-choose-resume-source-before" : "feed.sources.account-saved")); }); return true; }
+    // The account lives with the trusted Host, not in the page document: after a choice its slot is read again, also when the
+    // document reads back unchanged and is not redrawn.
+    if (pick) { const region = pick.closest<HTMLElement>("[data-plugin-record-slot]"); if (!region) return true; await run(pick, async () => { const check = page.guard(), id = page.selection; const slot = JSON.parse(region.dataset.pluginRecordSlot!) as { slot_id: string; record_key: string }; const choice = await host.connectionSlot({ ...slot, mode: "choose", anchor: pick, signal: page.signal() }); check(); if (id !== page.selection || !choice) return; delete region.dataset.feedChoiceLoaded; await changed(id); page.select(id, "restore", "settings"); host.showToast(uiText.text(region.hasAttribute("data-feed-source-disconnected") ? "feed.sources.account-saved-source-disconnected-choose-resume-source-before" : "feed.sources.account-saved")); }); return true; }
     const task = target.closest<HTMLElement>("[data-feed-task],[data-feed-task-toggle],[data-open-source-record]");
     if (task) { const id = task.dataset.feedTask || task.dataset.feedTaskToggle || task.dataset.openSourceRecord || "all"; page.select(id, "open"); host.openView({ surface: "workbench", id, intent: "open" }); return true; }
     const source = target.closest<HTMLElement>(SOURCE_ROW); if (source) { openSource(source); return true; }

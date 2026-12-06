@@ -20,20 +20,25 @@ export function installEvents(page: PptPage): void {
       if (s.selected && s.editRev === s.savedRev && !s.saveError && !s.saveRun) page.closeEditor();
       return;
     }
-    if (typeof id !== "string" || !id) return;
-    event.preventDefault();
-    if (s.selected?.id === id) return;
+    if (typeof id !== "string" || !id || s.selected?.id === id) return;
+    // A deck the list shows is the platform's row selection, as a click on it. Once the list has read its page, a deck beyond it
+    // is opened here, held busy like a row click.
+    const row = () => page.el.list.querySelector(`[data-ppt-id="${CSS.escape(id)}"]`);
+    if (row()) return;
     const mine = selection = new AbortController();
     const current = AbortSignal.any([signal, mine.signal]);
-    // A click command already running keeps its own hold.
-    if (!s.busy || holding) { holding = mine; page.setBusy(true); }
-    void openDeck(page, id, current).catch((error: unknown) => {
-      if (current.aborted) return;
-      if (!(detail.quiet || detail.intent === "restore") || statusOf(error) !== 404) page.showNote(messageOf(error), true);
-    }).finally(() => {
-      if (holding !== mine) return;
-      holding = undefined;
-      if (!signal.aborted) page.setBusy(false);
+    void s.directory.read(async () => {}).then(() => {
+      if (current.aborted || row() || s.selected?.id === id) return;
+      // A click command already running keeps its own hold.
+      if (!s.busy || holding) { holding = mine; page.setBusy(true); }
+      return openDeck(page, id, current).catch((error: unknown) => {
+        if (current.aborted) return;
+        if (!(detail.quiet || detail.intent === "restore") || statusOf(error) !== 404) page.showNote(messageOf(error), true);
+      }).finally(() => {
+        if (holding !== mine) return;
+        holding = undefined;
+        if (!signal.aborted) page.setBusy(false);
+      });
     });
   }, { signal });
   document.addEventListener("molis-work:model-ready", () => {

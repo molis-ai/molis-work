@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { resolveActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isSurfaceFallbackReader } from "@molis-ai/molis-work-service-surfaces";
+import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import type { HomeBackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { sendLocalWebJson } from "./web-http.js";
@@ -77,9 +78,12 @@ export async function handleAttentionHttp(request: IncomingMessage, response: Se
   return true;
 }
 
-/** Resolve subjects once under the publishing Home’s local person and the installation’s own read action. */
+/**
+ * Resolve subjects once under the publishing Home’s local person and the installation’s own read action. The proof is the platform
+ * checking who may hear a change, not the person’s work: its reads are recorded as a system check, apart from real work.
+ */
 export function shellSubjectReader(host: MolisWorkLocalHost): CheckSubjects {
-  return async (frame, signal) => {
+  return (frame, signal) => withObservationSource("system_check", async () => {
     const partition = frame.partition_id;
     const project = partition === null ? undefined : host.projects().find(item => item.project_id === partition && item.state === "ready");
     if (partition !== null && !project) return [];
@@ -97,7 +101,7 @@ export function shellSubjectReader(host: MolisWorkLocalHost): CheckSubjects {
       if (!answer) return [];
       try { caller.assert_authority_current?.(answer.reader); return [answer.subject]; } catch { return []; }
     });
-  };
+  });
 }
 
 /** Every delivery checks the Home session again, including history replay. The cursor is host transport metadata. */

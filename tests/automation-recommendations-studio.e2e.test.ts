@@ -22,7 +22,7 @@ test("AUT-07: a suggestion saves one editable Pages document and opens it", { ti
   const saved = await fixture.web.get<{ items: Array<{ id: string }> }>(base + "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages");
   assert.equal(saved.items.length, 1);
   await navigate(() => page.click("[data-automation-save]"));
-  await page.wait("document.querySelector('iframe[data-plugin-frame=pages]')?.checkVisibility() || new URL(location.href).searchParams.get('openItem') === " + JSON.stringify(saved.documents[0]!.id));
+  await page.wait("document.querySelector('iframe[data-plugin-frame=pages]')?.checkVisibility() || new URL(location.href).searchParams.get('openItem') === " + JSON.stringify(saved.items[0]!.id));
 });
 
 // A signed package runs only in the macOS sandbox: the macOS CI job runs this case.

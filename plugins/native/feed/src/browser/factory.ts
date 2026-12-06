@@ -1,6 +1,7 @@
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { FEED_PAGE_SIZE } from "../contract/feed-page.js";
 import { readFeedDocument } from "./refresh.js";
 import { feedStage, FILTER_FIELDS } from "./stage.js";
 import { feedSources } from "./sources.js";
@@ -23,6 +24,8 @@ export interface FeedPage {
   api<T = Record<string, unknown>>(path: string, method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE", body?: unknown): Promise<T>;
   selection: string;
   panel: string;
+  /** What the person has chosen for this surface's list: every read of the page carries it. */
+  input(): Record<string, string>;
   refresh(notice?: RefreshEvent | "more"): Promise<void>;
   refreshSubject(kind: "feed_item" | "source", id: string): Promise<void>;
   select(id: string, intent?: string, panel?: string): void;
@@ -53,10 +56,11 @@ export function feedClient(host: FeedHost): void {
       return result;
     },
     refreshSubject: (kind, id) => page.refresh({ trigger: "invalidated", target: { subjects: [{ kind, id }] }, signal: page.signal() }),
-    refresh: async () => {}, select: () => {},
+    input: () => ({}), refresh: async () => {}, select: () => {},
     error: (error, element) => { if (!scope.alive || !scope.visible || error instanceof DOMException && error.name === "AbortError") return; if (element?.isConnected) molisWorkRequest.show(element, error); else host.showToast(molisWorkRequest.text(error), true); },
   };
   const stage = feedStage(page), sources = feedSources(page), rules = feedRules(page);
+  page.input = () => host.mount?.surface === "workbench" ? stage.queryInput() : {};
   let activeRefresh = Promise.resolve(), drawn = root.outerHTML;
   page.refresh = notice => {
     const event = typeof notice === "object" ? notice : undefined;
@@ -65,10 +69,12 @@ export function feedClient(host: FeedHost): void {
     const refresh = async () => {
       check();
       const subjects = event?.target?.subjects;
-      const more = notice === "more" ? page.q("[data-feed-page]")?.dataset.feedPage : undefined;
-      if (notice === "more" && !more) return;
-      const input = host.mount?.surface === "workbench" ? stage.queryInput() : {};
-      const next = await readFeedDocument(page, input, signal, drawn, subjects, more).catch(error => {
+      // More messages read the page one page deeper; the depth is kept once they are drawn.
+      const more = notice === "more";
+      if (more && !page.q("[data-feed-page]")?.dataset.feedPage) return;
+      const input = page.input();
+      if (more) input.page_size = String(Number(input.page_size) + FEED_PAGE_SIZE);
+      const next = await readFeedDocument(page, input, signal).catch(error => {
         check();
         const reason = molisWorkRequest.text(error);
         if (reason && error instanceof Error) error.message = uiText.text("feed.factory.list-refresh-failed-input-kept") + " " + reason;
@@ -104,6 +110,11 @@ export function feedClient(host: FeedHost): void {
           const composer = previous.querySelector("[data-feed-rule-composer]");
           const newComposer = replacement.querySelector("[data-feed-rule-composer]");
           if (composer && newComposer) newComposer.replaceWith(composer);
+          // An account slot whose connection card is still open keeps its place, card and all, until the card ends.
+          for (const region of previous.querySelectorAll<HTMLElement>("[data-plugin-record-slot]")) {
+            if (!region.querySelector("[data-feed-connection-need]")) continue;
+            replacement.querySelector('[data-plugin-record-slot="' + CSS.escape(region.dataset.pluginRecordSlot!) + '"]')?.replaceWith(region);
+          }
           for (const previousRow of previous.querySelectorAll<HTMLElement>("[data-feed-out-rule-row]")) {
             const previousForm = previousRow.querySelector<HTMLElement>("[data-feed-out-rule-rechoose-form]");
             if (!previousForm || previousForm.hidden) continue;

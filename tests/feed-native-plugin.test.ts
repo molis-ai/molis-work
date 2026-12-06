@@ -732,9 +732,6 @@ test("RAC-2507 RAC-2512 Feed stage and reader keep instance data, current sugges
   const filtered = await service.invoke(caller, feedQueryActions.stage, { filter: JSON.stringify({ search: "no-matching-message" }) });
   assert.equal(filtered.snapshot.items.length, 0);
   assert.deepEqual(filtered.source_messages[source.source_id], ["Preview 3", "Preview 2", "Preview 1"]);
-  const scoped = await service.invoke(caller, feedQueryActions.stage, { part: "item:" + item.item_id });
-  assert.deepEqual(scoped.snapshot.items.map(row => row.item_id), [item.item_id]);
-  assert.deepEqual([scoped.snapshot.sources, scoped.snapshot.runs, scoped.source_catalog], [[], [], []]);
   const materialIds = ["material-a", "material-b", "material-c"];
   for (const id of materialIds) database.db.prepare("INSERT INTO feed_materials (material_id,item_id,title,source_name,preview,imported_at,updated_at) VALUES (?,?,?,?,?,?,?)")
     .run(id, item.item_id, id, "source", "", item.imported_at, item.updated_at);
@@ -755,9 +752,11 @@ test("RAC-2507 RAC-2512 Feed stage and reader keep instance data, current sugges
   assert.deepEqual(latestRuns.snapshot.runs.map(run => run.run_id), runIds.slice(0, 20));
   const runCursor = latestRuns.snapshot.run_cursors[source.source_id];
   assert.ok(runCursor);
-  const earlierRuns = await service.invoke(caller, feedQueryActions.stage, { part: "source:" + source.source_id, run_cursor: runCursor });
+  // The whole page is read again, with this source's runs continuing from its cursor.
+  const earlierRuns = await service.invoke(caller, feedQueryActions.stage, { runs: JSON.stringify({ source_id: source.source_id, cursor: runCursor }) });
   assert.deepEqual(earlierRuns.snapshot.runs.map(run => run.run_id), runIds.slice(20));
-  assert.deepEqual(earlierRuns.snapshot.run_cursors, { [source.source_id]: null });
+  assert.equal(earlierRuns.snapshot.run_cursors[source.source_id], null);
+  assert.deepEqual(earlierRuns.snapshot.items.map(row => row.item_id), latestRuns.snapshot.items.map(row => row.item_id));
   const before = feed.getFeedItem(projectId, item.item_id);
   recommendationsFailure = new Error("the real recommendation service failed");
   await assert.rejects(service.invoke(caller, feedQueryActions.stage, {}), error => error === recommendationsFailure);

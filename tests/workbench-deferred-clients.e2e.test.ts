@@ -38,7 +38,7 @@ test("RAC-2516 RAC-2517 RAC-2519 in-place membership owns every Feed mount, sour
   const mounts = () => b.evaluate<string[]>("[...document.querySelectorAll('[data-plugin-owner=\"04e96c4f-993a-405f-8b01-d65d1b47ef51\"]')].map(root=>root.dataset.pluginSurface).sort()");
   assert.deepEqual(await mounts(), ["source-directory", "source-workbench", "workbench"]);
   await b.click('[data-plugin-strip] [data-plugin-id=feed]');
-  await feed.waitFor("window.t403Host && t403Reads.total>0 && t403Reads.pending===0");
+  await feed.waitFor("window.t403Host && t403Reads.pending===0");
   assert.equal(await feed.evaluate(`molisWorkRequest(t403Host.route('/api/stage/feed/objects/${item.item_id}?surface=persisted-detail')).then(()=>0,error=>error.status)`), 403, "the child cannot fetch the old Host-only stage URL");
   assert.equal(await feed.evaluate(`t403Host.view.readDocument({object:{id:${JSON.stringify(item.item_id)},surface:'foreign-surface'}}).then(()=>false,()=>true)`), true, "an undeclared object surface is refused");
   await feed.evaluate("for(const [name,value] of [['search','Membership live'],['sort','title']]){const field=document.querySelector('[data-feed-'+name+']');field.value=value;field.dispatchEvent(new Event(name==='search'?'input':'change',{bubbles:true}))}");
@@ -86,7 +86,7 @@ test("RAC-2516 RAC-2517 RAC-2519 in-place membership owns every Feed mount, sour
   assert.equal(await b.evaluate("t403OldFeedFrames.every(frame=>!frame.isConnected)"), true);
   await toggle(true); assert.deepEqual(await mounts(), ["source-directory", "source-workbench", "workbench"]);
   await b.click('[data-plugin-strip] [data-plugin-id=feed]');
-  await feed.waitFor("window.t403Host && t403Reads.total>0 && t403Reads.pending===0");
+  await feed.waitFor("window.t403Host && t403Reads.pending===0");
   assert.equal(await feed.evaluate("t403Mounts"), 1, "re-enable creates one new client and no duplicate listeners");
 });
 
@@ -103,7 +103,7 @@ test("RAC-2518 RAC-2519 a replaced or hidden account picker cannot return a late
   await pluginFrameInitScript(t, browser, `window.t403Reads={total:0,pending:0};window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='feed'?host=>{window.t403Host=host;window.t403Mounts=(window.t403Mounts||0)+1;const read=host.view.readDocument;host.view.readDocument=async(...args)=>{t403Reads.total++;t403Reads.pending++;try{return await read(...args)}finally{t403Reads.pending--}};return value(host)}:value;return true}});`);
   const feed = await pluginFrameBrowser(t, browser, "feed");
   await browser.navigate(() => command("Page.navigate", { url: browser.origin + prefix + "/?openPlugin=feed" }, sessionId));
-  await feed.waitFor("window.t403Host && t403Reads.total>0 && t403Reads.pending===0");
+  await feed.waitFor("window.t403Host && t403Reads.pending===0");
   const select = async (id: string) => {
     await feed.evaluate(`t403Host.openView({surface:'workbench',id:${JSON.stringify(id)},panel:'settings',intent:'open'})`);
     await feed.waitFor(`document.querySelector('[data-feed-workbench]').dataset.selectedSource===${JSON.stringify(id)} && !document.querySelector('[data-feed-sources-dialog]').hidden && !!document.querySelector('[data-feed-task-config="${id}"] [data-feed-account-picker]:not(:disabled)')`);

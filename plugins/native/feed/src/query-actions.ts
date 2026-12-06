@@ -1,10 +1,8 @@
-import { feedPageSchema, feedPageInput, routePage, stagePageFields, type FeedPageRequest } from "./page-input.js";
+import { earlierRunsInput, feedPageSchema, feedPageInput, routePage, stagePageFields, type FeedPageRequest } from "./page-input.js";
 import { cursorSchema } from "./pagination.js";
-import { FEED_SOURCE_RUN_PAGE_SIZE } from "./contract/feed-page.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { sourceDeletedAt } from "./contract/sources.js";
 import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, bindActionHandler as bind, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionHandler as bind, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FeedApplication } from "./application.js";
 import { INBOX_PLUGIN_ID, GOALS_PLUGIN_ID } from "./identity.js";
 import type { ConnectorAuthStatus } from "./connector-auth-status.js";
@@ -27,11 +25,10 @@ function define<I, O>(id: string, version: number, title: string, description: s
 /** `run_cursors`: where each listed source's earlier runs continue (`null` once its history is all shown). */
 export type FeedDirectorySnapshot = Pick<FeedSnapshot, "sources" | "runs" | "out_rules"> & Page<FeedItemRecord> & { facets: { source_id: string; label: string; count: number }[];
   run_cursors: Record<string, string | null> };
-type StageRequest = Omit<FeedPageRequest, "page_size"> & { page_size?: number | string; part?: string; run_cursor?: string | null };
+/** `runs`: the page read with one listed source's earlier runs, from that source's run cursor (see `earlierRunsInput`). */
+type StageRequest = Omit<FeedPageRequest, "page_size"> & { page_size?: number | string; runs?: string };
 /** Data for Feed's own stage; Inbox's attention facts arrive through its public read. */
 export interface FeedStageData {
-  readonly source_panel?: boolean;
-  readonly order?: { items: readonly string[]; sources: readonly string[]; other_count: number };
   readonly snapshot: FeedDirectorySnapshot;
   readonly source_messages: Readonly<Record<string, readonly string[]>>;
   readonly source_catalog: readonly FeedSourceCatalogView[];
@@ -62,8 +59,8 @@ const linkedContext = define<{ goal_id: string; item_id?: string }, { source_con
   { anyOf: [{ type: "object", properties: { source_context: { type: "string" } }, required: ["source_context"] }, { type: "null" }] });
 
 export const feedQueryActions = {
-  stage: define<StageRequest, FeedStageData>("feed.stage.read", 1, "读取 Feed 舞台", "分页读取本实例的来源目录、消息、捕捉建议、连接与 Inbox 活跃事实", { type: "object", properties: { ...feedPageSchema.properties, ...stagePageFields, part: { type: "string" }, run_cursor: cursorSchema } },
-    { type: "object", properties: { snapshot: snapshotSchema, order: { type: "object" }, source_panel: { type: "boolean" }, source_catalog: rows(["id", "name", "feed_url", "category", "category_label", "limitations"]),
+  stage: define<StageRequest, FeedStageData>("feed.stage.read", 1, "读取 Feed 舞台", "分页读取本实例的来源目录、消息、捕捉建议、连接与 Inbox 活跃事实", { type: "object", properties: { ...feedPageSchema.properties, ...stagePageFields, runs: { type: "string", maxLength: 2000 } } },
+    { type: "object", properties: { snapshot: snapshotSchema, source_catalog: rows(["id", "name", "feed_url", "category", "category_label", "limitations"]),
       source_messages: { type: "object", additionalProperties: { type: "array", items: { type: "string" } } }, connector_auth: connectionsSchema, attention_entries: rows(["entry_id", "subject_type", "subject_id", "status"]), source_presentations: { type: "object" } },
       required: ["snapshot", "source_messages", "source_catalog", "connector_auth", "attention_entries", "source_presentations"] },
     ["feed:read", "inbox:read", "evidence:read", "sources:pull_public_feed", "sources:pull_connector"]),
@@ -99,48 +96,20 @@ export function createFeedQueryHandlers(feed: FeedApplication, projectId: string
   authStatus(): ConnectorAuthStatus | Promise<ConnectorAuthStatus>;
   linkedContext(input: { goal_id: string; item_id?: string }, caller: ActionExecutionContext): Promise<{ source_context: string } | null>;
 }): ActionHandlerBinding[] {
-  const snapshot = (input: FeedPageRequest): FeedDirectorySnapshot => ({ ...feed.directory(projectId, feedPageInput(input)), facets: feed.reads.facets() });
+  const snapshot = (input: FeedPageRequest, earlierRuns?: { source_id: string; cursor: string }): FeedDirectorySnapshot =>
+    ({ ...feed.directory(projectId, feedPageInput(input), earlierRuns), facets: feed.reads.facets() });
   return [
     bind(feedQueryActions.stage, async (input, caller) => {
-      const request = routePage({ ...input, filter: input.filter ?? JSON.stringify({ status: "active" }) });
-      const page = feedPageInput(request);
-      const current: FeedDirectorySnapshot = input.part ? { items: [], next_cursor: null, sources: [], runs: [], run_cursors: {}, out_rules: [], facets: [] } : snapshot(request);
-      let order: FeedStageData["order"], messages: Page<FeedItemRecord> = current;
-      const sourcePanel = input.part?.startsWith("source-panel:");
-      if (input.part === "index") {
-        const window = feed.reads.window(page);
-        const sources = feed.sources.ids(), active = new Set(sources);
-        current.facets = feed.reads.facets();
-        order = { items: window.items, sources, other_count: current.facets.reduce((sum, row) => sum + (active.has(row.source_id) ? 0 : row.count), 0) };
-        messages = { items: [], next_cursor: window.next_cursor };
-      } else if (input.part === "messages" || input.part?.startsWith("item:")) {
-        messages = feed.reads.messagePage(projectId, input.part === "messages" ? page : { ...page, item_id: input.part.slice(5), cursor: null });
-      } else if (input.part && (sourcePanel || input.part.startsWith("source:"))) {
-        const id = input.part.slice(input.part.indexOf(":") + 1);
-        try {
-          const source = feed.sources.get(projectId, id);
-          if (!sourceDeletedAt(source)) {
-            current.sources.push(source);
-            const runs = feed.runPage(projectId, { cursor: input.run_cursor ?? null, page_size: FEED_SOURCE_RUN_PAGE_SIZE }, id);
-            current.runs = [...runs.items];
-            current.run_cursors = { [id]: runs.next_cursor };
-            current.out_rules = feed.outRules.forSource(projectId, id);
-            current.facets = [{ source_id: id, label: source.name, count: source.item_count }];
-          }
-        } catch (error) { if (!(error instanceof ActionError) || error.code !== "feed.source_not_found") throw error; }
-      }
-      const source_catalog = !input.part || current.sources.some(source => source.kind === "rss") ? ports.stage.sourceCatalog() : [];
+      const current = snapshot(routePage({ ...input, filter: input.filter ?? JSON.stringify({ status: "active" }) }), earlierRunsInput(input.runs));
       const [connector_auth, { recommendations }, attention_entries] = await Promise.all([
-        input.part ? { github: { bound: false }, gmail: { bound: false } } : ports.authStatus(),
-        messages.items.length || !input.part ? ports.stage.recommendations(caller, new Set(messages.items.map(row => row.item_id))) : { recommendations: [] },
-        input.part ? [] : ports.stage.inboxEntries(caller),
+        ports.authStatus(), ports.stage.recommendations(caller, new Set(current.items.map(row => row.item_id))), ports.stage.inboxEntries(caller),
       ]);
       const source_presentations = current.sources.length ? await ports.stage.sourcePresentations?.(current.sources) ?? {} : {};
       await caller.beforeEffect();
       const suggested = new Map(recommendations.map(row => [row.item_id, row.suggested_behavior_ids]));
-      return { ...(order && { order }), ...(sourcePanel && { source_panel: true }), snapshot: { ...current, next_cursor: messages.next_cursor, items: messages.items.map(entry => ({ ...entry, suggested_behavior_ids: suggested.get(entry.item_id) ?? [] })) },
+      return { snapshot: { ...current, items: current.items.map(entry => ({ ...entry, suggested_behavior_ids: suggested.get(entry.item_id) ?? [] })) },
         source_messages: Object.fromEntries(current.sources.map(source => [source.source_id, feed.reads.page(projectId, { source_id: source.source_id, limit: 3, offset: 0, sort: "newest" }).map(item => item.title)])),
-        source_catalog, connector_auth, attention_entries, source_presentations };
+        source_catalog: ports.stage.sourceCatalog(), connector_auth, attention_entries, source_presentations };
     }),
     bind(feedQueryActions.reader, async (input, caller) => {
       const detail = feed.reads.detail(projectId, input.object_id, routePage(input));

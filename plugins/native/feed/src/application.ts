@@ -52,13 +52,15 @@ export class FeedApplication {
     return { ...directory, feed_items: [...items], attention_entries: this.listInboxEntries(projectId) };
   }
 
-  directory(projectId: string, page: FeedItemPage) {
+  /** `earlierRuns` names one source whose runs continue from a cursor; every other source shows its latest runs. */
+  directory(projectId: string, page: FeedItemPage, earlierRuns?: { source_id: string; cursor: string }) {
     const sources = this.ports.sources.query.list(projectId).map((source) => this.sources.record(source));
     const feedItems = this.reads.messagePage(projectId, page);
     // Each source's latest runs; its earlier runs are read from `run_cursors[source_id]` when the person asks for them.
     const runs: FeedSourceRunRecord[] = [], run_cursors: Record<string, string | null> = {};
     for (const source of sources) {
-      const latest = this.runPage(projectId, { page_size: FEED_SOURCE_RUN_PAGE_SIZE }, source.source_id);
+      const cursor = earlierRuns?.source_id === source.source_id ? earlierRuns.cursor : null;
+      const latest = this.runPage(projectId, { cursor, page_size: FEED_SOURCE_RUN_PAGE_SIZE }, source.source_id);
       runs.push(...latest.items);
       run_cursors[source.source_id] = latest.next_cursor;
     }

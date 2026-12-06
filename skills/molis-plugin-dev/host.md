@@ -8,6 +8,8 @@ Manifest 写完不等于底栏插件切换里有入口：内置插件还要在�
 
 自动记忆形成的来源主人协议是 `memory.learning.enqueue/run/form@1`（定义经 contracts 的 services/memory 导出）。它仅面向 plugin，JSON 只传引用，不开放模型工具或 MCP。当前 Host executor 通过真实 session.context.services.actions.invoke 重新进入当前安装；不直调 handler，不自动 enable。owner 在尚未返回的嵌套 form 内提供 `assert_memory_sources_current` 同步收紧检查，Memory 选定实际来源并集后绑定。旧、新检查求交，Promise/thenable 拒绝；不把它放入 payload、后台作业或插件 callback view。原 beforeEffect、grant、issued 身份和最终 Storage/ledger 围栏仍全部成立。queued 重启用当前正常装配，running 未知结果不自动重放。
 
+A plugin's memory namespace uses its verified plugin UUID. Managing the person's existing memories uses the person's actions and a separate `asset:edit:memory:<id>` check for each target.
+
 ## Refresh delivery
 
 The trusted shell shares one authenticated `/api/events` stream across tabs. Frames and shell-rendered pages register `host.onRefresh` on their page port. The host checks each reader’s partition access on live delivery and replay. The page grant binds an invalidation to the sending installation, partition and page. The sender reads its own change immediately. Other pages of that installation receive matching topics. A captured embedded installation can send object references (`kind` and `id`) to its containing page within the same partition. A large subject list becomes a whole-topic invalidation. Other plugins coordinate through their declared event subscriptions and refresh triggers.

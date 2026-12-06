@@ -4,16 +4,16 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
-import { LOCAL_OWNER_PERMISSIONS } from "@molis-ai/molis-work-app-local-host";
+import { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS } from "@molis-ai/molis-work-app-local-host";
 import { LocalHost, LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference, resolveWebControlToken, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { feedItemActions, feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import type { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionViewFor, LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PROJECT_WORKSPACE_PROVIDER_ID, projectDirectoryActions, projectPluginActions, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo/contract";
-import { CHARACTER_PLUGIN_ID } from "@molis-ai/molis-work-contracts/modules/characters";
+import { MATERIALS_PROVIDER_ID, materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { definePlugin, defineSubjectContextAction, subjectContext } from "@molis-ai/molis-work-plugin-sdk";
 import { COGNIA_PLUGIN_ID } from "@molis-ai/molis-work-plugin-cognia";
 import { INBOX_NEXT_SCENE_ID, INBOX_PLUGIN_ID } from "@molis-ai/molis-work-plugin-inbox";
@@ -383,7 +383,7 @@ test("S-15 with todo:write revoked from its installation, Todo's web route refus
   assert.equal(await listed(), before);
 
   // PG-007 stage 4 (RAC-338): over a provider the Host registers itself, the person holds only what is declared for that provider. The
-  // person holds artifact:write over Characters; a Host provider that is not Characters and asks for it is neither offered nor reached.
+  // materials route lets the person capture a file with artifact:write. Another provider asking for that permission stays out of reach.
   const { reference } = await project("宿主自己的提供方");
   let handled = 0;
   const hostWrite: ActionDefinition<Record<string, never>, string> = { capability_id: "hostowned.write", version: 1, operation: "query", action: { title: "宿主写入",
@@ -393,9 +393,13 @@ test("S-15 with todo:write revoked from its installation, Todo's web route refus
     definitions: [hostWrite], handlers: [{ ...hostWrite, handle: () => { handled += 1; return "host"; } }] });
   try {
     assert.ok(LOCAL_OWNER_PERMISSIONS.includes("artifact:write"), "the permission is one the person may carry");
-    const person = await localWebActionContext(host, reference, LOCAL_OWNER_PERMISSIONS);
+    const person = await localWebActionContext(host, reference, [...LOCAL_OWNER_PERMISSIONS, ...MATERIALS_OWNER_PERMISSIONS]);
+    const capture = { provider_id: MATERIALS_PROVIDER_ID, capability_id: materialsActions.capture.capability_id, version: materialsActions.capture.version };
     const views = await host.actionClient(reference).discover(person);
-    assert.ok(views.some(view => view.provider.provider_id === CHARACTER_PLUGIN_ID && view.action.permissions.includes("artifact:write")), "it is held over Characters");
+    assert.ok(actionViewFor(views, capture)?.action.permissions.includes("artifact:write"), "the materials provider offers capture with artifact:write");
+    assert.ok(person.allowed_actions?.some(entry => entry.provider_id === capture.provider_id && entry.capability_id === capture.capability_id && entry.version === capture.version),
+      "the materials route grants that exact capture action");
+    await person.validate_authority!(capture);
     assert.ok(!(person.allowed_actions ?? []).some(entry => entry.provider_id === "host-owned"), "the other Host provider is not offered");
     await assert.rejects(person.validate_authority!({ ...hostWrite, provider_id: "host-owned" }), { code: "actions.forbidden" });
     await assert.rejects(host.actionClient(reference).invoke(person, hostWrite, {}), { code: "actions.forbidden" });

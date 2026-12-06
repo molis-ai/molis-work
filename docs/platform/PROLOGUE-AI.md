@@ -85,7 +85,7 @@ SDK 的 schema 支持明确的类型、nullable/anyOf、必填、enum、对象�
 Coding 页面 → plugins/native/coding/src/routes.ts
   → agent.run.start@1 → AgentHost.start（horizontal/agent-host/src/index.ts）
       冻结角色（调用者这次激活的 Manifest 与定义里的 `agent_prompts`；没有调用者就没有角色，PG-051）→ 核对目录授权 → 核对原会话归属（project/plugin/install/actor）
-      → 解析 Character 固定版本 → 组装宿主工具与动作工具（精确引用）
+      → 按稳定 ID 读取本轮 Character 的当前内容 → 组装宿主工具与动作工具（精确引用）
   → Prologue 适配器（adapters/prologue-node.ts 组合，adapters/prologue-run.ts 起跑）运行工具循环
       写文件/跑命令/调用写入动作 → AgentReviewQueue（reviews.ts）等人批准
   → 报告、变更集作为 Artifact 发布

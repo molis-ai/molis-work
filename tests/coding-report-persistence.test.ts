@@ -85,7 +85,7 @@ test("AC-09: formal report routes freeze real Artifact versions, distinguish mis
     assert.equal(preview.body.report.frozen.directory, undefined);
     assert.match(preview.body.report.body_markdown, /未使用 Character/);
     // The role as the Host pinned it for the round: a member of this project at its own version, built on the original's.
-    run.frozen.character = { version: { kind: "project", member_id: "profile", member_version: 2, original: { kind: "personal", character_id: "profile", version: 1 } },
+    run.frozen.character = { ref: { kind: "project", member_id: "profile", original: { kind: "personal", character_id: "profile" } },
       character_id: "profile", title: "旧角色 <script>bad()</script>", instructions: "原要求\n```\n不可变", host_tools: [],
       project_id: DEMO_PROJECT_ID, owner_actor_id: "web-user", saved_at: "2026-09-21T00:00:00Z" };
     const saves = await Promise.all([request("app", "failed", "POST"), request("app", "failed", "POST")]);
@@ -93,7 +93,7 @@ test("AC-09: formal report routes freeze real Artifact versions, distinguish mis
     const saved = saves[0].body;
     assert.equal(saved.reference.version, 1);
     assert.deepEqual(saved.report.frozen.character, run.frozen.character);
-    assert.match(saved.report.body_markdown, /本项目第 2 版 · 原件第 1 版/);assert.match(saved.report.body_markdown, /保存时间：2026-09-21T00:00:00Z/);
+    assert.match(saved.report.body_markdown, /旧角色/); assert.match(saved.report.body_markdown, /保存时间：2026-09-21T00:00:00Z/);
     assert.doesNotMatch(saved.html, /<script>/);
     run.frozen.character.instructions = "来源改变后的新要求";
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
-import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginErrors, type PluginActionDirectory, type PluginDatabase, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { charactersActions } from "@molis-ai/molis-work-module-characters";
@@ -257,21 +257,28 @@ test("S-irreversible-callers an MCP client granted a delete-class step does not 
 test("S-irreversible-callers characters.state tombstoned is refused to a workflow call and to an MCP client that was not granted it; the role stays as it was", async t => {
   const s = await setup(t);
   const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: s.projectId, permissions: ["artifact:read", "artifact:write"] };
-  const { draft } = await s.client.invoke(person, charactersActions.create, { title: "核对员", instructions: "先验证再下结论。", host_tools: null });
-  const tombstone = { id: draft.character_id, expected_revision: draft.revision, state: "tombstoned" as const };
-  const roles = async () => (await s.client.invoke(person, charactersActions.rolesList, {})).originals.map((row: { title: string; state: string; draft_revision: number }) => [row.title, row.state, row.draft_revision]);
-  const before = await roles();
-  assert.deepEqual(before, [["核对员", "active", draft.revision]]);
+  const owner = bindActionClient(s.client, () => person);
+  const input = { title: "核对员", instructions: "先验证再下结论。", host_tools: null };
+  const { character } = await owner.invoke(charactersActions.create, input);
+  const role = { kind: "personal" as const, character_id: character.character_id };
+  const tombstone = { id: character.character_id, state: "tombstoned" as const };
+  const readRole = async () => ({
+    catalog: await owner.invoke(charactersActions.rolesList, {}),
+    content: await owner.invoke(charactersActions.content, { role }),
+  });
+  const before = await readRole();
+  assert.deepEqual(before.catalog.originals.map(({ ref, title, state }) => ({ ref, title, state })), [{ ref: role, title: input.title, state: "active" }]);
+  assert.deepEqual(before.content, input);
 
   // A workflow call as the same person (a station, or a plugin's actions:delegate call): the directory says why, and the call is refused.
   const workflow: ActionCallContext = { ...person, audience: "workflow", principal: simulatedPrincipal("workflow") };
   const [view] = (await s.client.discover(workflow)).filter((row: ActionView) => row.capability_id === charactersActions.state.capability_id);
   assert.deepEqual(view!.availability, { available: false, code: "actions.unavailable", reason: STOPS_AT_DELETE });
   await assert.rejects(s.client.invoke(workflow, charactersActions.state, tombstone), { code: "actions.unavailable", message: STOPS_AT_DELETE });
-  assert.deepEqual(await roles(), before);
+  assert.deepEqual(await readRole(), before);
 
   // An MCP client: the state change needs no permission, yet it is no longer open without the person's grant (mcp-action-grants openByDefault).
   const mcp = await s.mcp("client-roles", s.projectId);
   await assert.rejects(mcp.client.invoke(mcp.caller, ref(charactersActions.state), tombstone), { code: "mcp.action_revoked" });
-  assert.deepEqual(await roles(), before);
+  assert.deepEqual(await readRole(), before);
 });

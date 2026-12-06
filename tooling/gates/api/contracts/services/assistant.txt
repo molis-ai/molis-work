@@ -531,9 +531,7 @@ export type AssistantRequestResult = AssistantSendResult | {
 export interface AssistantRound {
     run_id: string;
     executor?: "assistant" | "plugin";
-    character?: AssistantCharacter & {
-        version?: CharacterRoleVersionRef;
-    };
+    character?: AssistantCharacter;
     text: string;
     written_by?: "host";
     materials: Array<Pick<AssistantMaterial, "material_id" | "kind" | "title" | "explicit" | "draft" | "source" | "object">>;
@@ -589,7 +587,7 @@ export interface AssistantRoundDiagnostics {
         };
         execution: string;
         character: {
-            version: CharacterRoleVersionRef;
+            ref: CharacterRoleRef;
             title: string;
         } | null;
         prompts: Array<{

@@ -8,8 +8,7 @@ import { randomUUID } from "node:crypto";
 import { LocalProjectDatabase, seedDemoBoard, DEMO_PROJECT_ID, attachMolisWorkPtySocket, charactersProvider, handleCharactersHttp, type CharactersInvoke } from "@molis-ai/molis-work-app-local-host";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
-import { CHARACTER_ACTION_PERMISSIONS, openCharacterRuns, openCharacters, type CharactersActionPorts } from "@molis-ai/molis-work-module-characters";
+import { CHARACTER_ACTION_PERMISSIONS, openCharacterRuns, openCharacters, type CharactersActionPorts, type CharacterNativeRun } from "@molis-ai/molis-work-module-characters";
 import type { CharacterContent } from "@molis-ai/molis-work-contracts/modules/characters";
 import { characterNativeExecution, characterNativeArgs } from "../apps/local-host/dist/character-native-execution.js";
 
@@ -22,21 +21,21 @@ const storedRuns = (home: string, actorId: string, projectId: string) => {
 test("native preparation saves exact files and provenance in Characters' own runs, validates directories and never relaunches a repeated request", async t => {
   const home = mkdtempSync(join(tmpdir(), "character-native-")); t.after(() => rmSync(home, { recursive: true, force: true }));
   const content: CharacterContent = { character_id: "c", title: "Verifier", instructions: "Keep my edits", host_tools: null,
-    source: { owner_actor_id: "user", draft_revision: 2 }, import_snapshot: { runtime_id: "codex", config_root: "/config", captured_at: "2026-09-23T00:00:00Z",
+    import_snapshot: { runtime_id: "codex", config_root: "/config", captured_at: "2026-09-23T00:00:00Z",
       rules: [{ path: "/config/AGENTS.md", scope: "global", content: "exact rule" }], skills: [{ id: "s", name: "s", description: "test", path: "/config/skills/s", compatibility: "native-only",
         files: [{ path: "SKILL.md", encoding: "utf8", content: "Read refs/guide.md" }, { path: "refs/guide.md", encoding: "utf8", content: "complete resource" }, { path: "asset.bin", encoding: "base64", content: "AAEC/w==" }] }] } };
   const spawned: any[] = [];
   const options = { home, actorId: "user", projectId: "board", spawn: (request: unknown) => { spawned.push(request); return {attached:false,started:true,replay:""}; }, workspaces: async () => [{ workspace_id: "ws", canonical_path: home, realpath_verified: true, display_name: "Test" }], executable: () => "/known/codex",
     output: async () => ({ workspace_id: "ws", canonical_path: home, realpath_verified: true, display_name: "Test" }) };
-  const ports = characterNativeExecution(options), ref = { artifact_id: "character:board:c", version: 1 };
+  const ports = characterNativeExecution(options);
   const input = { task: "Use my verifier", workspace_id: "ws", request_id: "b9a2b3d4-4333-4222-b555-987654321012" };
-  await assert.rejects(ports.launch(content, ref, { ...input, workspace_id: "unknown" }), /已添加的目录/);
+  await assert.rejects(ports.launch(content, { ...input, workspace_id: "unknown" }), /已添加的目录/);
   assert.deepEqual(await ports.runs("c"), []);
-  const first = await ports.launch(content, ref, input);
+  const first = await ports.launch(content, input);
   assert.equal(spawned[0].command, "/known/codex"); assert.equal(spawned[0].sessionId, undefined, "the process is not tied to a recorded session");
   assert.deepEqual(first.spawn, { panelId: `character-${input.request_id}`, attachOnly: true });
   assert.equal(spawned[0].args?.length, 1); assert.match(spawned[0].args![0]!, /CHARACTER.md/); assert.match(spawned[0].args![0]!, /Use my verifier/);
-  assert.equal(first.run.status, "dispatched"); assert.match(first.run.status_message!, /已派发/); assert.deepEqual(first.run.reference, ref);
+  assert.equal(first.run.status, "dispatched"); assert.match(first.run.status_message!, /已派发/); assert.equal(first.run.character_id, content.character_id);
   assert.equal(existsSync(join(home, "sessions")), false, "nothing creates the retired sessions store");
   const stored = storedRuns(home, "user", "board"), record = stored.byPanel(first.run.panel_id)!; stored.close();
   assert.deepEqual({ ...record, bundle_path: undefined }, { run: first.run, owner_actor_id: "user", project_id: "board", character_id: "c", task: "Use my verifier",
@@ -46,19 +45,19 @@ test("native preparation saves exact files and provenance in Characters' own run
   assert.equal(readFileSync(join(path, "skills/1/refs/guide.md"), "utf8"), "complete resource");
   assert.deepEqual(readFileSync(join(path, "skills/1/asset.bin")), Buffer.from([0, 1, 2, 255]));
   assert.match(readFileSync(join(path, "CHARACTER.md"), "utf8"), /Keep my edits/);
-  const reopened = characterNativeExecution(options), replay = await reopened.launch(content, ref, input);
+  const reopened = characterNativeExecution(options), replay = await reopened.launch(content, input);
   assert.equal(spawned.length, 1); assert.deepEqual(replay, first, "a lost response only reattaches the same run");
   assert.deepEqual(await reopened.runs("c"), [first.run]);
-  await assert.rejects(reopened.launch(content, ref, { ...input, task: "different task" }), /其他任务/);
-  await assert.rejects(characterNativeExecution({ ...options, actorId: "other" }).launch(content, ref, input), /其他任务/, "another person cannot take over a panel");
+  await assert.rejects(reopened.launch(content, { ...input, task: "different task" }), /其他任务/);
+  await assert.rejects(characterNativeExecution({ ...options, actorId: "other" }).launch(content, input), /其他任务/, "another person cannot take over a panel");
   assert.deepEqual(await characterNativeExecution({ ...options, actorId: "other" }).runs("c"), []);
   assert.deepEqual(await characterNativeExecution({ ...options, projectId: "elsewhere" }).runs("c"), []);
-  await assert.rejects(characterNativeExecution({ ...options, executable: () => null }).launch(content, ref, input), /未检测到对应的外部 AI 工具/);
+  await assert.rejects(characterNativeExecution({ ...options, executable: () => null }).launch(content, input), /未检测到对应的外部 AI 工具/);
   // A terminal that refuses the process leaves the run marked failed; the person starts a new request.
   const failing = characterNativeExecution({ ...options, spawn: () => { throw new Error("pty refused"); } });
   const refused = { ...input, request_id: "c1a2b3d4-4333-4222-b555-987654321013" };
-  await assert.rejects(failing.launch(content, ref, refused), /pty refused/);
-  const failed = (await ports.runs("c")).find(run => run.panel_id === `character-${refused.request_id}`)!;
+  await assert.rejects(failing.launch(content, refused), /pty refused/);
+  const failed = (await ports.runs("c")).find((run: CharacterNativeRun) => run.panel_id === `character-${refused.request_id}`)!;
   assert.equal(failed.status, "failed"); assert.match(failed.status_message!, /原生进程启动失败：pty refused/);
   assert.equal((await ports.runs("c")).length, 2); assert.equal(spawned.length, 1);
 });
@@ -77,11 +76,11 @@ test("server-dispatched native PTY reads the saved bundle, shows its output, rea
   const pty=attachMolisWorkPtySocket(server,'fixture-control-token-123456789');
   t.after(async()=>{pty.killAll();await new Promise<void>(resolve=>server.close(()=>resolve()));rmSync(home,{recursive:true,force:true});});
   await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
-  const ports=characterNativeExecution({home,actorId:'user',projectId:'b',workspaces:async()=>[{workspace_id:'w',canonical_path:home,display_name:'fixture',realpath_verified:true}],spawn:request=>pty.spawn(request),executable:()=>command,
+  const ports=characterNativeExecution({home,actorId:'user',projectId:'b',workspaces:async()=>[{workspace_id:'w',canonical_path:home,display_name:'fixture',realpath_verified:true}],spawn:(request: Parameters<typeof pty.spawn>[0])=>pty.spawn(request),executable:()=>command,
     output:async()=>({workspace_id:'w',canonical_path:home,display_name:'fixture',realpath_verified:true})});
-  const content:CharacterContent={character_id:'c',title:'test',instructions:'',host_tools:null,source:{owner_actor_id:'user',draft_revision:1},import_snapshot:{runtime_id:'codex',config_root:home,captured_at:'2026-09-23T00:00:00Z',rules:[{path:join(home,'AGENTS.md'),scope:'global',content:'EXACT_FROZEN_RULE'}],skills:[]}};
-  const input={workspace_id:'w',task:'fixture',request_id:'5e74e4c2-b296-476d-b52e-613ce3e1af76'},ref={artifact_id:'character:b:c',version:1};
-  const started=await ports.launch(content,ref,input);assert.equal(started.run.status,'dispatched');
+  const content:CharacterContent={character_id:'c',title:'test',instructions:'',host_tools:null,import_snapshot:{runtime_id:'codex',config_root:home,captured_at:'2026-09-23T00:00:00Z',rules:[{path:join(home,'AGENTS.md'),scope:'global',content:'EXACT_FROZEN_RULE'}],skills:[]}};
+  const input={workspace_id:'w',task:'fixture',request_id:'5e74e4c2-b296-476d-b52e-613ce3e1af76'};
+  const started=await ports.launch(content, input);assert.equal(started.run.status,'dispatched');
   // The terminal holds what the process printed while it runs: reattaching shows it.
   let replay='';
   for(const deadline=Date.now()+10_000;!replay.includes('FIXTURE_OUTPUT:EXACT_FROZEN_RULE');){
@@ -89,9 +88,9 @@ test("server-dispatched native PTY reads the saved bundle, shows its output, rea
     await new Promise(resolve=>setTimeout(resolve,50));replay=pty.spawn(started.spawn).replay;
   }
   assert.equal(pty.alive(started.run.panel_id),true);
-  const again=await ports.launch(content,ref,input);assert.deepEqual(again,started);assert.equal(pty.spawn(again.spawn).attached,true);
+  const again=await ports.launch(content, input);assert.deepEqual(again,started);assert.equal(pty.spawn(again.spawn).attached,true);
   pty.kill(started.run.panel_id);assert.equal(pty.alive(started.run.panel_id),false);
-  const after=await ports.launch(content,ref,input);assert.deepEqual(pty.spawn(after.spawn),{attached:false,started:false,replay:''});
+  const after=await ports.launch(content, input);assert.deepEqual(pty.spawn(after.spawn),{attached:false,started:false,replay:''});
   assert.deepEqual(await ports.runs('c'),[started.run],'the run stays listed after its process is gone');
 });
 
@@ -101,41 +100,38 @@ for (const phase of ["workspace", "final-check"] as const) test(`native Characte
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); let valid = true, holding = true, spawned = 0;
   const barrier = async () => { if (holding) { entered.resolve(); await release.promise; } };
   const content: CharacterContent = { character_id: "guarded", title: "Verifier", instructions: "Original fixed instructions", host_tools: null,
-    source: { owner_actor_id: "owner", draft_revision: 1 }, import_snapshot: { runtime_id: "codex", config_root: home, captured_at: "2026-10-12T00:00:00Z", rules: [], skills: [] } };
+    import_snapshot: { runtime_id: "codex", config_root: home, captured_at: "2026-10-12T00:00:00Z", rules: [], skills: [] } };
   const ports = characterNativeExecution({ home, actorId: "owner", projectId: "project", executable: () => "/fixture/codex",
     workspaces: async () => { if (phase === "workspace") await barrier(); return [{ workspace_id: "work", canonical_path: home, realpath_verified: true, display_name: "Fixture" }]; },
     spawn: () => { spawned++; return { attached: false, started: true, replay: "" }; },
     output: async () => ({ workspace_id: "work", canonical_path: home, realpath_verified: true, display_name: "Fixture" }) });
-  const reference = { artifact_id: "character:project:guarded", version: 1 }, input = { workspace_id: "work", task: "Use fixed instructions", request_id: "cbd7c047-773a-4382-81c2-8ad37ec691f6" };
+  const input = { workspace_id: "work", task: "Use fixed instructions", request_id: "cbd7c047-773a-4382-81c2-8ad37ec691f6" };
   const assert_current = () => { if (!valid) throw new Error("original publication or provider withdrawn"); };
-  const pending = ports.launch(content, reference, input, { beforeStart: async () => { assert_current(); if (phase === "final-check") await barrier(); }, assert_current });
+  const pending = ports.launch(content, input, { beforeStart: async () => { assert_current(); if (phase === "final-check") await barrier(); }, assert_current });
   const rejected = assert.rejects(pending, /withdrawn/); await entered.promise; valid = false; holding = false; release.resolve(); await rejected;
   assert.equal(spawned, 0); assert.equal(existsSync(join(home, "characters", "runs")), false);
   const stored = storedRuns(home, "owner", "project"); try { assert.deepEqual(stored.list("guarded"), [], "no run is recorded"); } finally { stored.close(); }
-  valid = true; const accepted = await ports.launch(content, reference, input, { beforeStart: async () => {}, assert_current });
-  assert.equal(spawned, 1); assert.equal((await ports.launch(content, reference, input, { beforeStart: async () => {}, assert_current })).run.run_id, accepted.run.run_id);
+  valid = true; const accepted = await ports.launch(content, input, { beforeStart: async () => {}, assert_current });
+  assert.equal(spawned, 1); assert.equal((await ports.launch(content, input, { beforeStart: async () => {}, assert_current })).run.run_id, accepted.run.run_id);
   assert.equal(spawned, 1, "lost response reattaches the original run");
 });
 
 // W2-18-CHARACTER-LAUNCH-01: the Host's door and the Module's bound actions in the action service (CHR-1), actual publication/store/native owner, and recovery.
-for (const invalidation of ["cancel", "revoke", "publication", "provider"] as const) test(`Character HTTP launch has no late native effects after ${invalidation}`, { timeout: 30_000 }, async t => {
+for (const invalidation of ["cancel", "revoke", "role-disabled", "provider"] as const) test(`Character HTTP launch has no late native effects after ${invalidation}`, { timeout: 30_000 }, async t => {
   const home = mkdtempSync(join(tmpdir(), "character-action-tail-")), file = join(home, "project.db"); seedDemoBoard(file);
   const store = new LocalProjectDatabase(file), opened = openCharacters(home, "user"), personal = opened.service;
-  const imported = personal.import({ runtime_id: "codex", config_root: "/fixture", captured_at: new Date().toISOString(), rules: [{ path: "/fixture/AGENTS.md", scope: "global", content: "Fixed imported instructions" }], skills: [] }, { rule_paths: ["/fixture/AGENTS.md"], skill_ids: [] }).draft;
-  const artifacts = new ArtifactsModule({ db: store.db, homeOwner: "user", appendEvent: event => store.appendEvent(event), eventCursor: id => store.eventCursor(id) });
-  const processItems = new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: id => store.eventCursor(id) });
+  const imported = personal.import({ runtime_id: "codex", config_root: "/fixture", captured_at: new Date().toISOString(), rules: [{ path: "/fixture/AGENTS.md", scope: "global", content: "Fixed imported instructions" }], skills: [] }, { rule_paths: ["/fixture/AGENTS.md"], skill_ids: [] }).character;
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), finished = Promise.withResolvers<void>(); let holding = true, valid = true, spawns = 0;
   const native = characterNativeExecution({ home, actorId: "user", projectId: DEMO_PROJECT_ID, executable: () => "/fixture/codex",
     workspaces: async () => { if (holding) { entered.resolve(); await release.promise; } return [{ workspace_id: "work", canonical_path: home, realpath_verified: true, display_name: "Fixture" }]; },
     spawn: () => { spawns++; return { attached: false, started: true, replay: "" }; },
     output: async () => ({ workspace_id: "work", canonical_path: home, realpath_verified: true, display_name: "Fixture" }) });
   const actionPorts: CharactersActionPorts = { actorId: "user", open: () => ({ service: personal, close: () => {} }),
-    references: () => artifacts.query.listArtifacts(DEMO_PROJECT_ID).map(record => ({ artifact_id: record.artifact_id, version: record.version })),
-    imports: { ...native, discover: () => [], previewFile: () => { throw new Error("not used"); }, import: () => { throw new Error("not used"); } } };
+    imports: { ...native, discover: () => [], previewFile: () => { throw new Error("not used"); }, source: () => { throw new Error("not used"); } } };
   // The Host's last synchronous check before each effect: a revoked caller is refused there.
   const service = new ActionService(undefined, { assertCurrent: () => { if (!valid) throw new ActionError("actions.forbidden", "original Character caller revoked"); } });
   // RAC-63: the handlers are the Module's, built from these ports; the Host's provider binds them and writes the 成果库 for each call.
-  const registration = charactersProvider({ project_id: DEMO_PROJECT_ID, artifacts, processItems }, actionPorts);
+  const registration = charactersProvider({ project_id: DEMO_PROJECT_ID }, actionPorts);
   const handlers = registration.handlers!.map(binding => binding.capability_id !== "characters.launch" ? binding : {
     ...binding, handle: async (caller: ActionExecutionContext, input: unknown) => { try { return await binding.handle(caller, input); } finally { finished.resolve(); } } });
   const register = () => service.registerProvider({ ...registration, handlers });
@@ -149,9 +145,8 @@ for (const invalidation of ["cancel", "revoke", "publication", "provider"] as co
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve)); const address = server.address(); assert.ok(address && typeof address === "object");
   const call = async (path: string, input: unknown, signal?: AbortSignal) => { const response = await fetch(`http://127.0.0.1:${address.port}/api/platform/characters` + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input), signal }); return { status: response.status, body: await response.json() }; };
   t.after(async () => { release.resolve(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); withdraw(); opened.close(); store.close(); rmSync(home, { recursive: true, force: true }); });
-  const published = await call(`/drafts/${imported.character_id}/publish`, { expected_revision: imported.revision }); assert.equal(published.status, 200, JSON.stringify(published.body));
   const leaving = new AbortController();
-  const pending = call("/execution/native", { reference: published.body.reference, workspace_id: "work", task: "Use the fixed Character", request_id: randomUUID() }, leaving.signal)
+  const pending = call("/execution/native", { character_id: imported.character_id, workspace_id: "work", task: "Use the fixed Character", request_id: randomUUID() }, leaving.signal)
     .then(reply => reply.status, () => "left");
   await entered.promise;
   if (invalidation === "cancel") {
@@ -159,14 +154,14 @@ for (const invalidation of ["cancel", "revoke", "publication", "provider"] as co
     leaving.abort(); const signal = launchSignal!;
     if (!signal.aborted) await new Promise(resolve => signal.addEventListener("abort", resolve, { once: true }));
   } else if (invalidation === "revoke") valid = false;
-  else if (invalidation === "publication") personal.setState(imported.character_id, personal.get(imported.character_id)!.revision, "disabled"); else withdraw();
+  else if (invalidation === "role-disabled") personal.setState(imported.character_id, "disabled"); else withdraw();
   holding = false; release.resolve();
   const settled = await pending; assert.ok(invalidation === "cancel" ? settled === "left" : typeof settled === "number" && settled >= 400, String(settled)); await finished.promise;
   assert.equal(spawns, 0); assert.equal(existsSync(join(home, "characters", "runs")), false); assert.deepEqual(await native.runs(imported.character_id), []);
   valid = true;
-  if (invalidation === "publication") personal.setState(imported.character_id, personal.get(imported.character_id)!.revision, "active");
+  if (invalidation === "role-disabled") personal.setState(imported.character_id, "active");
   // A withdrawn provider answers again only once it is registered again.
   if (invalidation === "provider") withdraw = register();
-  const fresh = await call("/execution/native", { reference: published.body.reference, workspace_id: "work", task: "Fresh authorized launch", request_id: randomUUID() });
+  const fresh = await call("/execution/native", { character_id: imported.character_id, workspace_id: "work", task: "Fresh authorized launch", request_id: randomUUID() });
   assert.equal(fresh.status, 200, JSON.stringify(fresh.body)); assert.equal(spawns, 1); assert.equal((await native.runs(imported.character_id)).length, 1);
 });

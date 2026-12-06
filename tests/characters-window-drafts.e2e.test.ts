@@ -9,15 +9,9 @@ import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { putInput, sendBrowser, waitWork } from "./fixtures/assistant-send-journey.js";
 import { CURRENT_WORK, OPEN_DETAILS } from "./fixtures/assistant-current-work.js";
 
-// The role drawer (apps/workbench/src/browser/characters/drawer.ts, plan C): an edit stays in this tab's session storage until it is
-// saved, keyed by the version it was typed over, so a version saved elsewhere is neither overwritten nor lets the edit go; the edit is
-// given up only when the person chooses 丢掉我的改动, and 在新内容上保留我的改动 lays it over the newer content to save.
-const DRAWER_READ = "document.querySelector('[data-character-drawer]')?.open === true && document.querySelector('[data-character-versions-fold]')?.hidden === false"
-  + " && !document.querySelector('[data-character-drawer-foot] button')?.disabled";
-const CONFLICT = "document.querySelector('[data-roles-drawer=merge]') !== null";
+const DRAWER_READ = "document.querySelector('[data-character-drawer]')?.open === true && document.querySelector('[data-roles-drawer=close]') && !document.querySelector('[data-character-drawer-foot] button')?.disabled";
 
-// QEA-148 follows the role settings in an isolated Home through save, conflict and retry.
-test("RAC-1607 RAC-1608: Characters keeps a tab's unsaved edit across a reload, and a version saved elsewhere is neither overwritten nor lets the edit go", { timeout: 180_000 }, async t => {
+test("RAC-1607 RAC-1608: a tab recovers its unsaved role edit, saves it directly, and undoes it", { timeout: 180_000 }, async t => {
   const b = await openGoalBrowser(t, true); if (!b) return;
   const { click, evaluate, waitFor } = b;
   const personal = openCharacters(b.homeDirectory, "web-user"); t.after(() => personal.close());
@@ -47,43 +41,40 @@ test("RAC-1607 RAC-1608: Characters keeps a tab's unsaved edit across a reload, 
   assert.equal(await text("[data-character-notice]"), "已恢复这个窗口未保存的修改。");
   assert.equal(await evaluate("document.querySelector('[data-roles-drawer=save]').disabled"), false, "RAC-1607: the edit brought back can be saved");
 
-  // RAC-1608: another window saves version 2 while this tab's edit was typed over version 1.
-  personal.service.update(draft.character_id, kept()!.revision, { title: "另一个窗口的名字", instructions: "另一个窗口的做法", host_tools: null });
-  await openPage(); await openRow(); await waitFor(CONFLICT);
-  assert.equal(await value("[data-character-title]"), "窗口里的名字", "RAC-1608: the edit is still shown");
-  assert.equal(await text("[data-character-notice]"), "其他窗口已更新；你的修改仍保留。请核对后重新读取，不能直接覆盖新修订。",
-    "RAC-1608: the page says a newer version was saved elsewhere");
-  assert.ok((await text("[data-character-drawer-notices]")).includes("你的「另一个窗口的名字」刚在另一个窗口改过"));
-  assert.equal(await evaluate("document.querySelector('[data-roles-drawer=save]').disabled"), true, "RAC-1608: saving over the newer version is not offered");
-  await click("[data-roles-drawer=diff]"); await waitFor("document.querySelector('[data-roles-drawer=diff]')?.getAttribute('aria-expanded') === 'true'");
-  assert.ok((await text("[data-character-drawer-notices] .roles-diff")).includes("另一个窗口的做法"), "RAC-1608: theirs is shown beside the edit");
-  assert.deepEqual({ revision: kept()?.revision, title: kept()?.title }, { revision: 2, title: "另一个窗口的名字" }, "RAC-1608: the newer version is not overwritten");
-
-  // 丢掉我的改动 gives the edit up for the saved version; nothing unsaved is left in this tab.
-  await click("[data-roles-drawer=reload]"); await waitFor("document.querySelector('[data-character-notice]')?.textContent === '已读取新内容'");
-  assert.equal(await value("[data-character-title]"), "另一个窗口的名字", "RAC-1608: 丢掉我的改动 shows the newer version");
-  assert.equal(await evaluate(CONFLICT), false);
+  personal.service.update(draft.character_id, { title: "另一个窗口的名字", instructions: "另一个窗口的做法", host_tools: null });
   await openPage(); await openRow();
-  assert.equal(await value("[data-character-title]"), "另一个窗口的名字", "RAC-1608: a dropped edit does not come back");
-  assert.notEqual(await text("[data-character-notice]"), "已恢复这个窗口未保存的修改。");
-
-  // A save that meets a newer version saved while the drawer was open is refused by the Host: the edit stays, nothing is overwritten.
-  await fill("[data-character-instructions]", "抽屉里的做法");
-  personal.service.update(draft.character_id, kept()!.revision, { title: "第三个窗口的名字", instructions: "第三个窗口的做法", host_tools: null });
-  await click("[data-roles-drawer=save]"); await waitFor(CONFLICT);
-  assert.equal(await value("[data-character-instructions]"), "抽屉里的做法", "RAC-1608: a refused save keeps the edit");
-  assert.deepEqual({ revision: kept()?.revision, instructions: kept()?.instructions }, { revision: 3, instructions: "第三个窗口的做法" });
-
-  // 在新内容上保留我的改动 lays the edit over the newer version; saving then writes it as the next version.
-  await click("[data-roles-drawer=merge]"); await waitFor(`!(${CONFLICT}) && document.querySelector('[data-roles-drawer=save]')?.disabled === false`);
-  assert.equal(await text("[data-character-notice]"), "已读取那边的新内容，你的改动叠在上面，还没保存");
-  await click("[data-roles-drawer=save]"); await waitFor("document.querySelector('[data-roles-drawer=save]') === null");
-  assert.deepEqual({ revision: kept()?.revision, instructions: kept()?.instructions }, { revision: 4, instructions: "抽屉里的做法" }, "RAC-1608: the kept edit is saved over the newer version");
-  const savedNotice = await text("[data-character-drawer-notices]");
-  assert.ok(savedNotice.includes("已保存，原件成为 v4"), savedNotice);
+  assert.equal(await value("[data-character-title]"), "窗口里的名字");
+  assert.equal(kept()?.instructions, "另一个窗口的做法", "a recovered draft has no effect until saved");
+  await click("[data-roles-drawer=save]");
+  await waitFor("document.querySelector('[data-toast-action]') && !document.querySelector('[data-roles-drawer=save]')");
+  assert.equal(kept()?.character_id, draft.character_id);
+  assert.equal(kept()?.title, "窗口里的名字"); assert.equal(kept()?.instructions, "窗口里的做法");
+  await click("[data-roles-drawer=close]"); await click("[data-toast-action]");
+  await waitFor(`document.querySelector(${JSON.stringify(row)})?.closest('[data-roles-row], .settings-record')?.textContent.includes('另一个窗口的名字') || document.body.innerText.includes('另一个窗口的名字')`);
+  assert.equal(kept()?.title, "另一个窗口的名字"); assert.equal(kept()?.instructions, "另一个窗口的做法");
+  await openPage(); await openRow();
+  assert.equal(await value("[data-character-title]"), "另一个窗口的名字", "a saved draft does not come back");
+  await fill("[data-character-title]", "放弃这次输入");
+  await click("[data-roles-drawer=close]"); await click("[data-roles-drawer=ask-drop]");
+  await openRow(); assert.equal(await value("[data-character-title]"), "另一个窗口的名字");
+  await click("[data-roles-drawer=close]");
+  await click('[data-roles-act="open"][data-roles-arg="new"]');
+  await waitFor(DRAWER_READ);
+  await fill("[data-character-title]", "可恢复的新角色");
+  await click("[data-roles-drawer=save]");
+  await waitFor("document.querySelector('[data-toast-action]') && !document.querySelector('[data-roles-drawer=save]')");
+  const created = personal.service.list().find(role => role.title === "可恢复的新角色");
+  assert.ok(created);
+  await click("[data-roles-drawer=close]"); await click("[data-toast-action]");
+  const enable = `[data-roles-act="original-on"][data-roles-arg="${created.character_id}"]`;
+  await waitFor(`Boolean(document.querySelector(${JSON.stringify(enable)}))`);
+  assert.equal(personal.service.get(created.character_id)?.state, "disabled");
+  await click(enable);
+  await waitFor(`!document.querySelector(${JSON.stringify(enable)})`);
+  assert.equal(personal.service.get(created.character_id)?.state, "active");
 });
 
-test("RAC-1608: a member's edit saved to the original after a conflict keeps what the original's other section says now", { timeout: 180_000 }, async t => {
+test("RAC-1608: a member can save one section to the original and undo it while preserving unrelated edits", { timeout: 180_000 }, async t => {
   const b = await openGoalBrowser(t, true); if (!b) return;
   const { click, evaluate, waitFor } = b;
   const personal = openCharacters(b.homeDirectory, "web-user"); t.after(() => personal.close());
@@ -94,39 +85,29 @@ test("RAC-1608: a member's edit saved to the original after a conflict keeps wha
   await waitFor(`Boolean(document.querySelector(${JSON.stringify(row)}))`, 60_000);
   await click(row); await waitFor(DRAWER_READ);
   await evaluate(`(()=>{const node=document.querySelector('[data-character-instructions]');node.value='抽屉里的做法';node.dispatchEvent(new Event('input',{bubbles:true}));})()`);
-  // Meanwhile the original's tools change elsewhere; this edit goes to the original, so the save meets the newer version.
-  personal.service.update(original.character_id, original.revision, { title: "核对者", instructions: "原来的做法", host_tools: ["read-file", "search"] });
+  personal.service.update(original.character_id, { title: "核对者", instructions: "原来的做法", host_tools: ["read-file", "search"] });
   await click('[data-roles-drawer=where][data-roles-where=mine]');
-  await click("[data-roles-drawer=save]"); await waitFor(CONFLICT);
-  assert.deepEqual(personal.service.get(original.character_id)?.host_tools, ["read-file", "search"], "the refused save wrote nothing");
-  await click("[data-roles-drawer=merge]"); await waitFor(`!(${CONFLICT}) && document.querySelector('[data-roles-drawer=save]')?.disabled === false`);
-  await click("[data-roles-drawer=save]"); await waitFor("document.querySelector('[data-roles-drawer=save]') === null");
+  await click("[data-roles-drawer=save]");
+  await waitFor("document.querySelector('[data-toast-action]') && !document.querySelector('[data-roles-drawer=save]')");
   const saved = personal.service.get(original.character_id)!;
   assert.equal(saved.instructions, "抽屉里的做法", "the edited section goes to the original");
   assert.deepEqual(saved.host_tools, ["read-file", "search"], "the section not edited here keeps what the original says now");
-  await click("[data-roles-drawer=undo]");
-  await waitFor("document.querySelector('[data-character-notice]')?.textContent.includes('已撤销')");
+  await click("[data-roles-drawer=close]"); await click("[data-toast-action]");
+  await click(row); await waitFor(DRAWER_READ);
+  await waitFor("document.querySelector('[data-character-instructions]')?.value === '原来的做法'");
   assert.equal(personal.service.get(original.character_id)?.instructions, "原来的做法", "B36F-05 undo restores the previous original");
   assert.deepEqual(personal.service.get(original.character_id)?.host_tools, ["read-file", "search"]);
   assert.deepEqual(personal.service.roles.memberRole(b.projectId!, member.current.member_id)?.sections.work_style, { mode: "follow" });
-  // The member version is unchanged when a followed original changes, so reopen must compare the original version as well.
-  personal.service.update(original.character_id, personal.service.get(original.character_id)!.revision, {
-    title: "核对者", instructions: "原来的做法", host_tools: ["search"],
-  });
-  await b.reloadPage();
-  await waitFor(`Boolean(document.querySelector(${JSON.stringify(row)}))`, 60_000);
-  await click(row); await waitFor(DRAWER_READ); await waitFor(CONFLICT);
-  await click("[data-roles-drawer=merge]");
-  await waitFor(`!(${CONFLICT}) && document.querySelector('[data-roles-drawer=save]')?.disabled === false`);
-  assert.equal(await evaluate("document.querySelector('[data-character-instructions]').value"), "抽屉里的做法");
+  personal.service.update(original.character_id, { title: "核对者", instructions: "原来的做法", host_tools: ["search"] });
+  await b.reloadPage(); await waitFor(`Boolean(document.querySelector(${JSON.stringify(row)}))`, 60_000);
+  await click(row); await waitFor(DRAWER_READ);
+  assert.equal(await evaluate("document.querySelector('[data-character-instructions]').value"), "原来的做法");
   assert.equal(await evaluate("document.querySelector('[data-character-tools]').value"), "search");
-
-  const savedMember = personal.service.roles.memberRole(b.projectId!, member.current.member_id)!;
-  personal.service.roles.saveMember(b.projectId!, member.current.member_id, savedMember.revision, savedMember.current.original.version, {
+  personal.service.roles.saveMember(b.projectId!, member.current.member_id, {
     work_style: { instructions: "不要显示这节的差异" }, capabilities: { host_tools: ["read-file"], action_tools: [] },
   });
   const beforeUpstream = personal.service.get(original.character_id)!;
-  personal.service.update(original.character_id, beforeUpstream.revision, { title: beforeUpstream.title, instructions: beforeUpstream.instructions, host_tools: ["search", "read-file"] });
+  personal.service.update(original.character_id, { title: beforeUpstream.title, instructions: beforeUpstream.instructions, host_tools: ["search", "read-file"] });
   await b.reloadPage();
   const diff = `[data-roles-act=diff][data-roles-arg="${member.current.member_id}"]`;
   await waitFor(`Boolean(document.querySelector(${JSON.stringify(diff)}))`, 60_000);
@@ -206,7 +187,7 @@ test("B36F-04 the task role picker uses the shared editor and sets defaults in p
     }
   })()`);
   await click("[data-roles-drawer=save]");
-  await waitFor("document.querySelector('[data-character-drawer-notices]')?.textContent.includes('已保存')");
+  await waitFor("document.querySelector('[data-toast-action]')?.parentElement.textContent.includes('已保存')");
   await click("[data-roles-drawer=close]");
   await waitFor(`document.querySelector("${pick}")?.selectedOptions[0]?.textContent === "本次新角色"`);
   await action("apply");

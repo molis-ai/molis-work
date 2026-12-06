@@ -28,8 +28,8 @@ export declare const DOM_EVENTS: readonly [{
     readonly kind: "announcement";
     readonly owner: "character-run";
     readonly on: "window";
-    readonly detail: "{ reference, title, task, workspace_id, skill_ids }";
-    readonly summary: "The person asked the Characters page to open a Character run (the fixed role package and the task) in a workspace; a plugin surface that offers workspaces (data-character-run-target) opens a new session prepared from it.";
+    readonly detail: "{ character_id, title, task, workspace_id, skill_ids }";
+    readonly summary: "The person asked the Characters page to open a Character run (the selected personal role and task) in a workspace; a plugin surface that offers workspaces (data-character-run-target) opens a new session prepared from it.";
 }, {
     readonly name: "molis-work:character-terminal";
     readonly kind: "request";

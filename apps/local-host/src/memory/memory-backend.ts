@@ -37,7 +37,7 @@ export function prologueMemoryBackend(source: () => Promise<AgentMemoryCapabilit
       if (!memory.purgeSessionTarget) throw memoryErrors.unavailable("当前运行时不能按原会话决定清理");
       return memory.purgeSessionTarget({ ...input, scope: prologueScope(input.scope) });
     },
-    withCaller: next => prologueMemoryBackend(source, control, Object.freeze(structuredClone(next))),
+    withCaller: ({ signal, ...identity }) => prologueMemoryBackend(source, control, Object.freeze({ ...structuredClone(identity), ...(signal ? { signal } : {}) })),
     observeWrites: async () => (await store()).observeWrites(),
     list: async (scope, owner) => (await (await store()).list(prologueScope(scope), owner)).map(view),
     page: async input => {

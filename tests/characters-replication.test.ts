@@ -15,7 +15,7 @@ function personalScope(spaceId: string) {
   };
 }
 
-test("personal Character draft transfers with target-local revision, without publishing an Artifact", () => {
+test("personal Character draft transfers with its stable identity, without publishing an Artifact", () => {
   const root = mkdtempSync(join(tmpdir(), "character-sync-"));
   try {
     const space = personalStorageSpace("http://127.0.0.1:8787", "work", "alice");
@@ -23,7 +23,7 @@ test("personal Character draft transfers with target-local revision, without pub
     homes.forEach(home => ensureStorageSpace(home, space));
     const owner = openCharacters(homes[0]!, LOCAL_PERSON_ACTOR_ID);
     const initial = owner.service.create({ title: "初稿", instructions: "", host_tools: null });
-    const saved = owner.service.update(initial.character_id, initial.revision, {
+    const saved = owner.service.update(initial.character_id, {
       title: "跨设备角色", instructions: "先核对事实", host_tools: null,
     });
     owner.close();
@@ -37,12 +37,13 @@ test("personal Character draft transfers with target-local revision, without pub
       try {
         const draft = received.service.get(saved.character_id);
         assert.equal(draft?.title, "跨设备角色");
-        assert.equal(draft?.revision, saved.revision);
-        assert.throws(() => received.service.update(saved.character_id, initial.revision, {
-          title: "旧窗口", instructions: "旧版本", host_tools: null,
-        }), { code: "characters.conflict" });
+        assert.deepEqual(draft, saved);
       } finally { received.close(); }
       assert.equal(b.replica(context).next(), null);
+      const local = openCharacters(homes[1]!, LOCAL_PERSON_ACTOR_ID);
+      try { assert.equal(local.service.update(saved.character_id, { ...saved, instructions: "本机修改" }).instructions, "本机修改"); }
+      finally { local.close(); }
+      assert.ok(b.replica(context).next(), "a subsequent local edit is available for sync");
     } finally { a.close(); b.close(); }
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

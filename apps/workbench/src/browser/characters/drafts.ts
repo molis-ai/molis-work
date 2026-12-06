@@ -1,7 +1,7 @@
 import type { CharacterRoleContent } from "@molis-ai/molis-work-contracts/modules/characters";
 
-/** An unsaved edit of one role in this window: what was typed, and the version it was typed over. */
-export interface StoredDraft { content: CharacterRoleContent; version: number; original_version?: number; base?: CharacterRoleContent }
+/** An unsaved edit of one role in this window: what was typed. */
+export interface StoredDraft { content: CharacterRoleContent }
 
 function isContent(value: unknown): value is CharacterRoleContent {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
@@ -12,9 +12,7 @@ function isContent(value: unknown): value is CharacterRoleContent {
 
 function isStoredDraft(value: unknown): value is StoredDraft {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-  const { content, version, original_version, base } = value as Record<string, unknown>;
-  return isContent(content) && Number.isSafeInteger(version)
-    && (original_version === undefined || Number.isSafeInteger(original_version)) && (base === undefined || isContent(base));
+  return isContent((value as Record<string, unknown>).content);
 }
 
 /**

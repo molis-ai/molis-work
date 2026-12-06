@@ -246,7 +246,8 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
     if (operation === "accept" || !all.every(({ place, prefs }) => (forms(prefs) || disabling) && access(caller, prefs, place, "explicit").allowed)) return deny;
     // A direct write or class change names what it stores (`target`): a plugin stores only in its own namespace and only the
     // kinds the person granted it, and that class's forming switch (live and the Run's frozen one) must be on.
-    if (target && (caller.person !== true && !!target.meta.namespace && target.meta.namespace !== caller.plugin_id
+    const ownNamespaceRequired = caller.consumer === "plugin" && operation === "save";
+    if (target && (caller.person !== true && (ownNamespaceRequired || Boolean(target.meta.namespace)) && target.meta.namespace !== caller.plugin_id
       || !all.every(({ place, prefs }) => { const kinds = access(caller, prefs, place, "explicit").kinds; return !kinds || kinds.some(kind => kind === target.meta.kind); })
       || !disabling && !all.every(({ place, prefs }) => callerClassAllowed(prefs, caller, spaceOf(place), target.meta, "formation")))) return deny;
     // The memory service checks each class's forming switch before it writes. A model's own proposal carries no class here,

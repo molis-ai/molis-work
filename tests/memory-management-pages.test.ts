@@ -5,7 +5,7 @@ import type { MemoryPageRequest, MemoryPageResponse } from "@molis-ai/molis-work
 import { MemoryService, characterOwner, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { memoryServiceHome, observeMemoryBackend } from "./fixtures/memory-service-home.js";
 
-const person: MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui", person: true, purpose: "management" };
+const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui", person: true, purpose: "management" } satisfies MemoryCaller;
 const meta = { kind: "convention", source: "manual", classification: { scenes: ["common"], lifecycle: "long-term" } };
 async function pages(service: MemoryService, request: MemoryPageRequest) {
   const result: MemoryPageResponse[] = [];

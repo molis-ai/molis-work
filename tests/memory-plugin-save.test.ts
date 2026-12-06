@@ -70,16 +70,18 @@ test("trusted plugin saves and replaces directly, retaining its namespace, deadl
   assert.equal(f.ledger.revisions(id).length, 1);
   const replaced = await f.service.write(plugin("replace"), { ...input("Use structured project notes"), replaces: id });
   assert.equal(replaced.outcome, "replaced"); assert.equal(replaced.memory!.memory_id, id); assert.equal(replaced.memory!.version, 2);
-  assert.deepEqual(f.ledger.revisions(id).map(row => [row.version, row.by]), [[1, "policy"], [2, "policy"]]);
+  const author = { kind: "plugin", plugin_uuid: PLUGIN };
+  assert.deepEqual(f.ledger.revisions(id).map(row => [row.version, row.by]), [[1, author], [2, author]]);
   const change = (await f.service.changes(person("changes"))).find(row => row.change_id === replaced.change_id)!;
-  assert.equal(change.kind, "auto_replaced"); assert.equal(change.undoable, true); assert.equal(change.by, "policy");
+  assert.equal(change.kind, "auto_replaced"); assert.equal(change.undoable, true); assert.deepEqual(change.by, author);
   await f.reopen();
   const entry = (await f.raw().list("project", "project-a"))[0]!;
   assert.equal(entry.meta.namespace, PLUGIN); assert.equal(entry.meta.source, "plugin");
   assert.equal(entry.meta.expires_at_ms, Date.parse(EXPIRES));
   assert.deepEqual(entry.meta.classification, { scenes: ["common"], lifecycle: "short-term" });
   assert.deepEqual(entry.meta.approved_by, { by: "policy", policy: `plugin:${PLUGIN}`, version: 1 });
-  await f.service.undo(person("undo-replacement"), replaced.change_id!);
+  const undone = await f.service.undo(person("undo-replacement"), replaced.change_id!);
+  assert.deepEqual([undone.change.by, undone.change.undone_by], [author, "person"]);
   await f.reopen();
   const restored = (await f.raw().list("project", "project-a"))[0]!;
   assert.equal(restored.memory_id, id); assert.equal(restored.version, 3); assert.equal(restored.text, "Use concise project notes");
@@ -134,6 +136,15 @@ test("missing plugin identity, current denial and foreign namespaces never acqui
   await assert.rejects(f.raw(plugin("escape-namespace")).update({ scope: "project", owner: "project-a", memory_id: canonical.memory_id,
     expected_version: canonical.version, operation_id: "escape-namespace", change: { text: canonical.text, meta: { ...canonical.meta, namespace: OTHER } } }));
   await f.reopen(); assert.deepEqual((await f.raw().list("project", "project-a")).map(row => [row.memory_id, row.version, row.text]), [[canonical.memory_id, 1, canonical.text]]);
+  const personal = (await f.service.write(person("user-original"), input("Share my notes on Monday"))).memory!;
+  const before = await f.service.history(person("before"), personal.memory_id);
+  await assert.rejects(f.service.write(plugin("target-user"), { ...input("Replace the person's text"), replaces: personal.memory_id }), { code: "memory.forbidden" });
+  const entries = await f.raw().list("project", "project-a");
+  const shared = entries.find(entry => entry.memory_id === personal.memory_id)!;
+  await assert.rejects(f.raw(plugin("shared-save")).write({ scope: "project", owner: "project-a", text: "Shared entry", origin: "plugin",
+    operation_id: "shared-save", meta: shared.meta }));
+  assert.deepEqual(await f.raw().list("project", "project-a"), entries);
+  assert.deepEqual(await f.service.history(person("after"), personal.memory_id), before);
   assert.equal(memoryActions.write.action.plugin, false, "this Service seam does not open the public Action to plugins");
 });
 

@@ -229,7 +229,7 @@ export interface UnifiedPermissionService {
    * 4. 目录内的命令执行按项目信任档给默认（via: "tier_default"）：高效工作区 -> ALLOW；谨慎 -> PROMPT。
    *    目录内的文件写不看信任档：目录有本人写下的「可读写」（dir:write:<dir_id>）就 ALLOW，没有就按只读拒（§5.9 第 38 条）
    * 5. C-08 真实不可逆外部/破坏写（external_send / destructive）且无第 2 步授权 -> PROMPT（主按钮长期有效）
-   * Skill / Character / 判断规则「谁能修改」：capability 形如 "asset:edit:skill:<id>" / "asset:edit:character:<id>" /
+   * Skill / Character / 记忆 / 判断规则「谁能修改」：capability 形如 "asset:edit:skill:<id>" / "asset:edit:character:<id>" / "asset:edit:memory:<id>" /
    *   "asset:edit:judgment-rule:<id>"，默认仅 human 为 ALLOW；
    * 其他主体没有授权记录时直接 DENY（只读、不弹窗），模型的修改建议走本人一步采纳。
    */
@@ -478,6 +478,12 @@ export interface UnifiedPermissionService {
 | **6. 页面与 SDK 服务** | 30m 强制 403 + `grantText` + 500ms 吞点 + 404 KiB `pty-client.js` 盲注 + 6 全局 DOM 劫持（`A-01`/`02`）；`offersSources: !framed`（`A-12`）；14 插件 80+ 非核心 `required:true`；3 套分裂 UI 渲染轨 | `C-01` 回环/CSRF、`C-05` XSS、`C-10` 统一 `srcdoc` iframe 隔离 | 迁 `goals` 入 `clientFactory`，**全员插件 100% 统一按需懒加载 `srcdoc` iframe**（无限分屏仅挂可见 N 格，零全局 DOM 劫持），创作台/外部插件共享同一完整前端渲染能力 |
 
 ### 5.3 `D-16` 12 类用户自有资产一步直存清零清单（`113-6`）
+
+第 113 批 A2 的角色与记忆验收补充如下。
+
+- **A2-M1**　记忆编辑、撤销和批量管理只向本人入口开放。宿主用统一权限服务核对每条目标记忆的 `asset:edit:memory:<id>`，撤销从原收据取目标。未获授权的调用不改变正文、版本、状态或变动记录。本人单次保存后可撤销，已到期记忆的续期（MEM-15）除外。续期立即生效，历史记录本人和所选新期限。锁定 SDK 只接受未来期限，因此续期返回 `undoable: false`。D-18 保留助理依据本人原话新增记忆，替换指定旧正文须经本人认可，目标和新正文共同区分纠正建议；插件私有保存只写自己的命名空间。
+- **A2-M2**　历史和变动记录从可信调用上下文记录实际执行者，插件保留 UUID。认可来源与执行者分别记录，撤销保留原执行者和撤销人。
+- **A2-ROLE**　添加项目成员须核对原角色的编辑权。宿主按角色动作声明的副作用类别核权。选中角色的指令在基础与执行角色之后、项目与任务以及回复语言之前，有独立的组装位置。
 
 全部 12 类用户自有资产统一改为**一步直存秒生效（行动即授权）＋ 一键撤销 Toast**，清零 11 处 `window.confirm` 与全屏 `inert`：
 ① 判断规则（去草稿/发布双轨、保存即生效只留最新版，直接编辑/删除，试跑可选不再是生效前置，删 `client-keep.ts`）；② 技能（轻量文件夹直导直编，兼容连字符/多行 YAML/软链，去签名/LLM 回放/先删 `preview_id`/工坊 CAS 反锁）；③ 提示词（面向用户的全开放覆写，删 `prompt-sections.ts` 正则锁；不面向用户的内部提示词不在设置里展示，见 §5.9）；④ 角色（删三套 CAS，缺 1 工具不禁用整角色）；⑤ 项目指导（去必填 `reason`）；⑥ 记忆（去两步 `preview→apply` 与 7 下拉矩阵）；⑦ 项目与目录（去建项强勾 `user_confirmed` 与裸 `confirm()`）；⑧ 模型与连接器（去保存强联网探活、8 位密钥拦与 Key 死绑 `base_url.origin`）；⑨ AI 首页（并入单一声明式布局首页引擎，删 `home-page-merge.ts`）；⑩ 皮肤与外观（删 328 行 `appearance-sync.ts`，一点生效＋一键恢复默认）；⑪ 知识库/会话/工作记录（直存直删免多步确认）；⑫ 插件管理（删发布者信任区、8+ 红色警告框与连点 409）。

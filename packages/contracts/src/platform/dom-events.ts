@@ -233,8 +233,8 @@ export const DOM_EVENTS = [
   },
   {
     name: "molis-work:character-run-open", kind: "announcement", owner: "character-run", on: "window",
-    detail: "{ reference, title, task, workspace_id, skill_ids }",
-    summary: "The person asked the Characters page to open a Character run (the fixed role package and the task) in a workspace; a plugin surface that offers workspaces (data-character-run-target) opens a new session prepared from it.",
+    detail: "{ character_id, title, task, workspace_id, skill_ids }",
+    summary: "The person asked the Characters page to open a Character run (the selected personal role and task) in a workspace; a plugin surface that offers workspaces (data-character-run-target) opens a new session prepared from it.",
   },
   {
     name: "molis-work:character-terminal", kind: "request", owner: "character-terminal", on: "window",

@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { ActionError, platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { MemoryForgettingDecision, MemoryLedgerPort, MemoryScope, MemorySessionBinding, MemorySessionClearItem, MemorySessionClearPreview,
+import type { MemoryForgettingDecision, MemoryLedgerPort, MemoryScope, MemorySessionBinding, MemorySessionClearItem,
   MemorySessionClearResult, MemorySessionPurgeSelection, MemorySessionPurgeTarget } from "@molis-ai/molis-work-contracts/services/memory";
 import type { MemoryBackendPort } from "./backend.js";
 import type { MemoryCaller } from "./service.js";
@@ -36,7 +36,7 @@ export function isMemorySessionClearPlan(value: unknown): value is MemorySession
     || !id(plan.actor_id) || !id(plan.operation_id) || !binding || !isMemorySessionScene(binding.current_scene)
     || !binding.session || !id(binding.session.session_id) || binding.session.runtime_id !== "prologue"
     || !isMemorySessionTarget(binding.target) || binding.target.kind !== binding.current_scene
-    || !Array.isArray(plan.targets) || !plan.targets.length || !Array.isArray(plan.groups) || !plan.groups.length
+    || !Array.isArray(plan.targets) || !Array.isArray(plan.groups)
     || typeof plan.started !== "boolean" || typeof plan.complete !== "boolean" || !Number.isSafeInteger(plan.done) || plan.done < 0 || plan.done > plan.targets.length
     || plan.complete && plan.done !== plan.targets.length) return false;
   const seen = new Set<string>(), operations = new Set<string>();
@@ -94,11 +94,11 @@ export class MemorySessionClear {
       throw memoryErrors.forbidden("会话清理需要原业务入口的当前绑定");
     return caller.memory_session;
   }
-  private load(actor: string, preview_id: string, binding: MemorySessionBinding): MemorySessionClearPlan {
-    const value = this.ports.ledger.marker(actor, MEMORY_SESSION_CLEAR_PREFIX + preview_id)?.body;
-    if (!id(preview_id) || !isMemorySessionClearPlan(value) || value.actor_id !== actor || value.operation_id !== preview_id)
+  private load(actor: string, operationId: string, binding: MemorySessionBinding): MemorySessionClearPlan {
+    const value = this.ports.ledger.marker(actor, MEMORY_SESSION_CLEAR_PREFIX + operationId)?.body;
+    if (!id(operationId) || !isMemorySessionClearPlan(value) || value.actor_id !== actor || value.operation_id !== operationId)
       throw memoryErrors.conflict("原会话清理计划不可核验，请核对原操作", { cleanup: "needs-reconcile" });
-    if (!isDeepStrictEqual(value.binding, binding)) throw memoryErrors.forbidden("这份预览不属于当前业务会话");
+    if (!isDeepStrictEqual(value.binding, binding)) throw memoryErrors.forbidden("这项清理不属于当前业务会话");
     return value;
   }
   private accepted(plan: MemorySessionClearPlan): Map<string, boolean> {
@@ -113,9 +113,10 @@ export class MemorySessionClear {
     return decision.selection_mode === "exact-identities" && decision.scope === group.scope && decision.owner === group.owner
       && isDeepStrictEqual(decision.memories, group.memories) && isDeepStrictEqual(decision.candidates, group.candidates) && decision.source_event_ids.length === 0;
   }
-  acceptedBinding(actor: string, preview_id: string, binding: MemorySessionBinding): boolean {
-    const plan = this.load(actor, preview_id, binding);
-    return plan.started && [...this.accepted(plan).values()].every(Boolean);
+  acceptedBinding(actor: string, operationId: string, binding: MemorySessionBinding): boolean {
+    if (!this.ports.ledger.marker(actor, MEMORY_SESSION_CLEAR_PREFIX + operationId)) return false;
+    const plan = this.load(actor, operationId, binding);
+    return plan.targets.length > 0 && plan.started && [...this.accepted(plan).values()].every(Boolean);
   }
   /** Every named entry is one this started plan found for the Session (not one it learned), in one of the operation's scopes. */
   authorizePurge(caller: Pick<MemoryCaller, "actor_id" | "memory_session">, request: {
@@ -127,12 +128,12 @@ export class MemorySessionClear {
         && request.scopes.some(place => place.scope === item.scope && place.owner === item.owner)))
       && [...this.accepted(plan).values()].every(Boolean);
   }
-  async preview(caller: MemoryCaller): Promise<MemorySessionClearPreview> {
+  private async select(caller: MemoryCaller, operationId: string): Promise<MemorySessionClearPlan> {
     const binding = this.binding(caller), backend = this.ports.backend.withCaller(caller);
     if (!backend.previewSessionPurge || !backend.purgeSessionTarget) throw memoryErrors.unavailable("当前运行时不能完整清理会话记忆");
-    await this.ports.beforeEffect?.(); caller.signal?.throwIfAborted();
-    const unchanged = await backend.observeWrites(), preview_id = this.ports.newId();
-    const selection = selectionFor(binding, preview_id);
+    await this.ports.beforeEffect?.(); caller.signal?.throwIfAborted(); this.ports.assertCurrent?.();
+    const unchanged = await backend.observeWrites();
+    const selection = selectionFor(binding, operationId);
     const scopes = this.ports.scopes.scopesFor(caller, undefined, true), targets: ClearTarget[] = [], seen = new Set<string>();
     // One SDK scan covers memories and suggestions alike; each item says which it is.
     {
@@ -160,8 +161,6 @@ export class MemorySessionClear {
       seen.add(key(target)); targets.push(target);
     }
     await this.ports.beforeEffect?.(); caller.signal?.throwIfAborted(); unchanged(); this.ports.assertCurrent?.();
-    const counts = { memory_count: targets.filter(item => item.kind === "memory").length, candidate_count: targets.filter(item => item.kind === "memory-candidate").length };
-    if (!targets.length) return { preview_id: null, ...counts };
     targets.sort(order);
     const groups: Group[] = [];
     for (const item of targets) {
@@ -170,10 +169,8 @@ export class MemorySessionClear {
       if (item.kind === "memory") group.memories.push({ memory_id: item.id, version: item.version });
       else group.candidates.push({ candidate_id: item.id, version: item.version });
     }
-    const plan: MemorySessionClearPlan = { version: 1, actor_id: caller.actor_id, operation_id: preview_id, binding: structuredClone(binding),
-      groups, targets, started: false, complete: false, done: 0 };
-    this.ports.ledger.setMarker(caller.actor_id, MEMORY_SESSION_CLEAR_PREFIX + preview_id, plan, this.ports.now().toISOString());
-    return { preview_id, ...counts };
+    return { version: 1, actor_id: caller.actor_id, operation_id: operationId, binding: structuredClone(binding),
+      groups, targets, started: true, complete: !targets.length, done: 0 };
   }
   private result(plan: MemorySessionClearPlan, accepted: Map<string, boolean>, failed?: number, conflict = false): MemorySessionClearResult {
     return { complete: plan.complete, items: plan.targets.map((target, index): MemorySessionClearItem => {
@@ -183,16 +180,25 @@ export class MemorySessionClear {
         forgetting: accepted.get(group.operation_id) ? "accepted" : "not-accepted", cleanup: index < plan.done ? "complete" : "pending" };
     }) };
   }
-  async apply(caller: MemoryCaller, preview_id: string): Promise<MemorySessionClearResult> {
-    const plan = this.load(caller.actor_id, preview_id, this.binding(caller)), backend = this.ports.backend.withCaller(caller);
+  async clear(caller: MemoryCaller): Promise<MemorySessionClearResult> {
+    const binding = this.binding(caller), operationId = caller.operation_id ?? this.ports.newId();
+    const key = MEMORY_SESSION_CLEAR_PREFIX + operationId;
+    if (!this.ports.ledger.marker(caller.actor_id, key)) {
+      const selected = await this.select(caller, operationId);
+      await this.ports.beforeEffect?.(); caller.signal?.throwIfAborted(); this.ports.assertCurrent?.();
+      this.ports.ledger.transaction(() => {
+        if (!this.ports.ledger.marker(caller.actor_id, key)) this.ports.ledger.setMarker(caller.actor_id, key, selected, this.ports.now().toISOString());
+      });
+    }
+    const plan = this.load(caller.actor_id, operationId, binding), backend = this.ports.backend.withCaller(caller);
+    if (plan.complete) return this.result(plan, this.accepted(plan));
+
     if (!backend.purgeSessionTarget) throw memoryErrors.unavailable("当前运行时不能继续原会话清理");
     const scopes = this.ports.scopes.scopesFor(caller, undefined, true);
     if (plan.groups.some(group => !scopes.some(where => where.scope === group.scope && where.owner === group.owner)))
       throw memoryErrors.forbidden("原清理计划包含不再授权的记忆范围");
     const ordinary = this.ports.backend.withCaller({ ...caller, memory_session: undefined, session_id: undefined });
-    const save = () => this.ports.ledger.setMarker(caller.actor_id, MEMORY_SESSION_CLEAR_PREFIX + preview_id, plan, this.ports.now().toISOString());
-    await this.ports.beforeEffect?.(); caller.signal?.throwIfAborted();
-    if (!plan.started) { plan.started = true; save(); }
+    await this.ports.beforeEffect?.(); caller.signal?.throwIfAborted(); this.ports.assertCurrent?.();
     let currentGroup: Group | undefined;
     try {
       for (const group of plan.groups) {
@@ -205,7 +211,7 @@ export class MemorySessionClear {
       try { accepted = this.accepted(plan); }
       catch (readError) {
         if (readError instanceof ActionError && readError.details?.cleanup === "needs-reconcile") throw readError;
-        throw memoryErrors.unavailable("原会话清理接受结果不可确认，请保留原预览核对", { operation_id: preview_id, forgetting: "unknown", cleanup: "pending" });
+        throw memoryErrors.unavailable("原会话清理接受结果不可确认，请用原操作号核对", { operation_id: operationId, forgetting: "unknown", cleanup: "pending" });
       }
       const failed = plan.targets.findIndex(target => target.scope === currentGroup?.scope && target.owner === currentGroup.owner);
       return this.result(plan, accepted, failed, error instanceof ActionError && error.kind === "conflict");
@@ -214,17 +220,17 @@ export class MemorySessionClear {
     for (let index = plan.done; index < plan.targets.length; index++) {
       const target = plan.targets[index]!;
       try {
-        await this.ports.beforeEffect?.(); caller.signal?.throwIfAborted();
+        await this.ports.beforeEffect?.(); caller.signal?.throwIfAborted(); this.ports.assertCurrent?.();
         const { learned, ...identity } = target;
         const { scope, owner, operation_id, version, id } = identity;
         const signal = caller.signal ? { signal: caller.signal } : {};
-        if (!learned) await backend.purgeSessionTarget({ ...identity, selection: selectionFor(plan.binding, preview_id), ...signal });
+        if (!learned) await backend.purgeSessionTarget({ ...identity, selection: selectionFor(plan.binding, operationId), ...signal });
         else {
           const condition = { scope, owner, operation_id, expected_version: version, ...signal };
           // One table: a waiting suggestion is an entry too, removed the same way.
           await ordinary.remove({ ...condition, memory_id: id });
         }
-        await this.ports.beforeEffect?.(); caller.signal?.throwIfAborted();
+        await this.ports.beforeEffect?.(); caller.signal?.throwIfAborted(); this.ports.assertCurrent?.();
         this.ports.ledger.transaction(() => {
           if (target.kind === "memory") {
             this.ports.ledger.forget(target.id, "exact-identities");
@@ -232,7 +238,7 @@ export class MemorySessionClear {
           }
           else this.ports.ledger.dropCandidate(target.id);
           const next = { ...plan, done: index + 1, complete: index + 1 === plan.targets.length };
-          this.ports.ledger.setMarker(caller.actor_id, MEMORY_SESSION_CLEAR_PREFIX + preview_id, next, this.ports.now().toISOString());
+          this.ports.ledger.setMarker(caller.actor_id, MEMORY_SESSION_CLEAR_PREFIX + operationId, next, this.ports.now().toISOString());
         });
         plan.done = index + 1; plan.complete = plan.done === plan.targets.length;
       } catch (error) {

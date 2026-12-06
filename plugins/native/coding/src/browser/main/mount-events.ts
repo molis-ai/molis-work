@@ -19,7 +19,7 @@ const detailOf = <Detail>(event: Event): Detail | undefined => (event as CustomE
 
 interface SelectDetail { readonly itemId?: string | null }
 interface AssistantEffectDetail { readonly capability_id?: unknown; readonly session_id?: unknown }
-interface CharacterCodingDetail { readonly reference?: unknown; readonly title: string; readonly task?: string; readonly skill_ids?: string[]; readonly workspace_id?: string }
+interface CharacterCodingDetail { readonly character_id: string; readonly title: string; readonly task?: string; readonly skill_ids?: string[]; readonly workspace_id?: string }
 
 /** A tab of Coding is chosen or closed: the page shows that session, or the directory again. */
 function listenSelect(page: Page) {
@@ -63,8 +63,8 @@ function listenAssistant(page: Page) {
 async function bringCharacter(page: Page, selected: CharacterCodingDetail) {
   const { readText, host, refs, s } = page;
   const result = await api<{ session: { session_id: string } }>(page, "/sessions", "POST", { title: selected.title }), id = result.session.session_id;
-  // Persist the exact publication and task before navigation; never start a paid run automatically.
-  await page.refs.inputEditor.write(id, { draft: selected.task || "", character: selected.reference, character_skill_ids: selected.skill_ids || [] }, 0);
+  // Persist the selected role and task before navigation; never start a paid run automatically.
+  await page.refs.inputEditor.write(id, { draft: selected.task || "", character: { kind: "personal", character_id: selected.character_id }, character_skill_ids: selected.skill_ids || [] }, 0);
   page.refs.draft.remember(id, selected.task || "");
   page.s.questionDrafts.set(id, {});
   await refreshState(page);
@@ -85,7 +85,7 @@ function listenCharacter(page: Page) {
   const { lifetime, s } = page;
   lifetime.listen(window, "molis-work:character-run-open", event => {
     const selected = detailOf<CharacterCodingDetail>(event);
-    if (s.creatingCharacterSession || !selected?.reference) return;
+    if (s.creatingCharacterSession || !selected?.character_id) return;
     s.creatingCharacterSession = true;
     void bringCharacter(page, selected)
       .catch(error => status(page, uiText.text("coding.character.session-failed", { reason: errorMessage(error) }), true))

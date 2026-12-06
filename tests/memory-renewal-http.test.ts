@@ -44,7 +44,12 @@ test("HTTP renewal keeps the original decision after a lost response, rejects in
     assert.equal(named.status, 200, JSON.stringify(result)); assert.deepEqual(result.memory, replay.memory, "the same renewal, the person's own");
     assert.doesNotMatch(JSON.stringify(result), /other-person|foreign-plugin|untrusted-session/u);
   }
-  assert.equal((await client.invoke(memoryActions.history, { memory_id: saved.memory_id })).revisions.length, 2);
+  const history = await client.invoke(memoryActions.history, { memory_id: saved.memory_id });
+  assert.deepEqual(history.revisions.map(row => [row.version, row.by, row.expires_at]), [
+    [saved.version, "person", saved.expires_at],
+    [disabled.version, "person", saved.expires_at],
+    [disabled.version + 1, "person", body.expires_at],
+  ]);
   const changedExpiry = await post({ ...body, expires_at: new Date(START + 2 * DAY).toISOString() }); assert.equal(changedExpiry.status, 409);
   const changedAction = await post({ memory_id: saved.memory_id, expected_version: disabled.version, action: "remove", operation_id: body.operation_id });
   assert.equal(changedAction.status, 409);

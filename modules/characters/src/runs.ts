@@ -1,12 +1,11 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 
 /** Where a native launch stands: written before the terminal is asked for a process, then whether it took the request. */
 export type CharacterRunStatus = "starting" | "dispatched" | "failed";
 
-/** One native launch of a published Character as the page lists it. The terminal's output is not kept: the terminal shows it while the process runs. */
+/** One native launch of a saved Character as the page lists it. The terminal's output is not kept: the terminal shows it while the process runs. */
 export interface CharacterNativeRun {
-  run_id: string; panel_id: string; title: string; created_at: string; reference: ArtifactReference;
+  run_id: string; panel_id: string; title: string; created_at: string; character_id: string;
   workspace_path: string; status: CharacterRunStatus; status_message: string | null;
 }
 
@@ -18,7 +17,7 @@ export interface CharacterRunRecord {
 
 /** What a launch writes before it asks for a process; the store adds the id, the time, the owner, the project and the first status. */
 export interface CharacterRunStart {
-  panel_id: string; title: string; reference: ArtifactReference; workspace_path: string;
+  panel_id: string; title: string; workspace_path: string;
   character_id: string; task: string; workspace_id: string; runtime_id: string; bundle_path: string;
 }
 
@@ -35,13 +34,13 @@ export interface CharacterRuns {
 
 /** A type literal, not an interface, so a row SQLite returns can be read as one. */
 type Row = {
-  run_id: string; panel_id: string; owner_actor_id: string; project_id: string; character_id: string; artifact_id: string; artifact_version: number;
+  run_id: string; panel_id: string; owner_actor_id: string; project_id: string; character_id: string;
   title: string; task: string; workspace_id: string; workspace_path: string; runtime_id: string; bundle_path: string;
   status: CharacterRunStatus; status_message: string | null; created_at: string; updated_at: string;
 };
 
 const record = (row: Row): CharacterRunRecord => ({
-  run: { run_id: row.run_id, panel_id: row.panel_id, title: row.title, created_at: row.created_at, reference: { artifact_id: row.artifact_id, version: row.artifact_version },
+  run: { run_id: row.run_id, panel_id: row.panel_id, title: row.title, created_at: row.created_at, character_id: row.character_id,
     workspace_path: row.workspace_path, status: row.status, status_message: row.status_message },
   owner_actor_id: row.owner_actor_id, project_id: row.project_id, character_id: row.character_id, task: row.task, workspace_id: row.workspace_id,
   runtime_id: row.runtime_id, bundle_path: row.bundle_path });
@@ -62,12 +61,12 @@ export class CharacterRunsRepository implements CharacterRuns {
 
   start(start: CharacterRunStart): CharacterRunRecord {
     const at = this.now(), runId = crypto.randomUUID();
-    this.db.prepare(`INSERT INTO character_runs (run_id, panel_id, owner_actor_id, project_id, character_id, artifact_id, artifact_version, title, task,
-      workspace_id, workspace_path, runtime_id, bundle_path, status, status_message, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'starting', NULL, ?, ?)`)
-      .run(runId, start.panel_id, this.actorId, this.projectId, start.character_id, start.reference.artifact_id, start.reference.version, start.title, start.task,
+    this.db.prepare(`INSERT INTO character_runs (run_id, panel_id, owner_actor_id, project_id, character_id, title, task,
+      workspace_id, workspace_path, runtime_id, bundle_path, status, status_message, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'starting', NULL, ?, ?)`)
+      .run(runId, start.panel_id, this.actorId, this.projectId, start.character_id, start.title, start.task,
         start.workspace_id, start.workspace_path, start.runtime_id, start.bundle_path, at, at);
     return { run: { run_id: runId, panel_id: start.panel_id, title: start.title, created_at: at,
-      reference: { artifact_id: start.reference.artifact_id, version: start.reference.version },
+      character_id: start.character_id,
       workspace_path: start.workspace_path, status: "starting", status_message: null },
     owner_actor_id: this.actorId, project_id: this.projectId, character_id: start.character_id, task: start.task, workspace_id: start.workspace_id,
     runtime_id: start.runtime_id, bundle_path: start.bundle_path };

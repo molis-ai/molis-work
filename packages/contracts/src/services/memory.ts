@@ -1,3 +1,5 @@
+import type { CallPrincipal } from "../platform/permissions.js";
+import { isPluginUuid, PLUGIN_UUID_PATTERN } from "../platform/plugin-identity.js";
 import type { MemoryPrefs, MemoryPrefsView, MemoryPrefsWriteRequest } from "./memory-preferences.js";
 export { memoryPreferenceMarkerPrefix, type MemoryPrefs, type MemoryPrefsView, type MemoryPrefsWriteRequest, type MemoryPreset } from "./memory-preferences.js";
 export { memoryLearningActions } from "./memory-learning.js";
@@ -8,7 +10,7 @@ import { memoryPageAction } from "./memory-queries.js";
 import { isMemorySessionTarget, memorySessionActions, memorySessionOperationSchemas } from "./memory-session.js";
 import { isMemoryScene, MEMORY_SCENE_SCHEMA, type MemoryScene } from "./memory-scene.js";
 export { isMemorySessionTarget };
-export type { MemorySessionTarget, MemorySessionBinding, MemorySessionClearPreview, MemorySessionClearItem, MemorySessionClearResult, MemorySessionPendingOperation } from "./memory-session.js";
+export type { MemorySessionTarget, MemorySessionBinding, MemorySessionClearItem, MemorySessionClearResult, MemorySessionPendingOperation } from "./memory-session.js";
 export type { MemorySessionPurgeSelection, MemorySessionPurgeTarget, MemorySessionPurgePage } from "./memory-session.js";
 export type { MemoryManagementKind, MemoryManagementItem, MemoryPageFilter, MemoryPageRequest, MemoryPageResponse } from "./memory-queries.js";
 
@@ -140,9 +142,25 @@ export interface MemoryUse {
   work_id?: string;
 }
 
+/** Who performed a change, independent of who approved forming the memory. */
+const memoryActorKinds = ["person", "assistant", "agent", "policy", "maintenance", "unknown"] as const;
+export type MemoryActor = typeof memoryActorKinds[number] | Extract<CallPrincipal, { kind: "plugin" | "mcp_client" | "workflow" | "scheduled_task" }>;
+
+export function isMemoryActor(value: unknown): value is MemoryActor {
+  if (typeof value === "string") return memoryActorKinds.some(kind => kind === value);
+  if (!value || typeof value !== "object" || !("kind" in value) || Object.keys(value).length !== 2) return false;
+  switch (value.kind) {
+    case "plugin": return "plugin_uuid" in value && isPluginUuid(value.plugin_uuid);
+    case "mcp_client": return "client_id" in value && typeof value.client_id === "string";
+    case "workflow": return "workflow_id" in value && typeof value.workflow_id === "string";
+    case "scheduled_task": return "task_id" in value && typeof value.task_id === "string";
+    default: return false;
+  }
+}
+
 export interface MemoryRevision {
   version: number; change: "created" | "edited" | "replaced" | "restored" | "merged";
-  by: "person" | "policy" | "maintenance"; at: string;
+  by: MemoryActor; at: string;
 }
 
 /** Safe historical facts for a person's decision; canonical snapshots stay with Prologue Memory. */
@@ -187,8 +205,9 @@ export interface MemoryChange {
   project_id: string | null;
   /** The memory's text at the change; empty once the memory is deleted. */
   text: string;
-  /** Who made it: the person, the write gate's policy, upkeep, or the Assistant on the person's request. */
-  by: "person" | "policy" | "maintenance" | "assistant";
+  by: MemoryActor;
+  /** Who took back the original change. */
+  undone_by?: MemoryActor;
   /** The gate or upkeep rule behind an automatic change, e.g. "自动记住 · 规则 v1" or "整理 · 规则 v1". */
   rule: string | null;
   /** Structured policy name and version behind an automatic change (`by: "policy" | "maintenance"`). */
@@ -300,7 +319,7 @@ export interface MemoryWriteRequest {
   /** An object it rests on: when that object is deleted or no longer readable, the memory is switched off as `basis-gone` and comes back on by itself when it is readable again (spec §6.4). */
   rests_on?: { kind: string; id: string };
   expires_at?: string | null;
-  /** A memory this one corrects: the old version stays in its history. */
+  /** An existing memory to correct. The Assistant proposes its replacement for the person to accept. */
   replaces?: string;
 }
 
@@ -422,8 +441,7 @@ interface MemoryScopedPendingOperation {
   forgetting: "accepted" | "not-accepted" | "unknown";
   cleanup: "pending" | "needs-reconcile";
   request?: { action: "remove"; memory_id: string; expected_version: number };
-  fingerprint?: string;
-  preview_id?: string;
+  batch?: MemoryBatchRequest;
   action?: "disable" | "remove";
 }
 export type MemoryPendingOperation = MemoryScopedPendingOperation | import("./memory-session.js").MemorySessionPendingOperation;
@@ -435,20 +453,11 @@ export interface MemoryBatchRequest {
   action: "disable" | "remove";
   items: readonly { memory_id: string; expected_version: number }[];
 }
-export interface MemoryBatchPreview { preview_id: string; action: "disable" | "remove"; count: number }
 export interface MemoryBatchResult {
   complete: boolean;
   items: Array<{ memory_id: string; outcome: "completed" | "already-absent" | "conflict" | "not-executed" | "unknown";
-    forgetting: "accepted" | "not-accepted"; cleanup: "complete" | "pending" | "needs-reconcile" }>;
+    forgetting: "accepted" | "not-accepted"; cleanup: "complete" | "pending" | "needs-reconcile"; change_id?: string }>;
 }
-export interface MemoryScopePreview {
-  scope: MemoryScope;
-  project_id: string | null;
-  count: number;
-  /** The Host's fixed, no-body preview; retries keep its exact item versions and operation ids. */
-  fingerprint: string;
-}
-
 export interface MemoryClearResult {
   removed: number;
   complete: boolean;
@@ -509,8 +518,15 @@ const candidateSchema = { type: "object", properties: {
   state: { enum: ["pending", "accepted", "discarded", "expired", "cancelled"] }, created_at: text, memory_id: nullableText },
   required: ["candidate_id", "version", "scope", "project_id", "kind", "text", "applies", "basis", "why", "from", "work", "hold_reason", "supersedes", "state", "created_at", "memory_id"],
   };
+const actorSchema = { anyOf: [
+  { enum: [...memoryActorKinds] },
+  { type: "object", properties: { kind: { const: "plugin" }, plugin_uuid: { type: "string", pattern: PLUGIN_UUID_PATTERN } }, required: ["kind", "plugin_uuid"] },
+  { type: "object", properties: { kind: { const: "mcp_client" }, client_id: text }, required: ["kind", "client_id"] },
+  { type: "object", properties: { kind: { const: "workflow" }, workflow_id: text }, required: ["kind", "workflow_id"] },
+  { type: "object", properties: { kind: { const: "scheduled_task" }, task_id: text }, required: ["kind", "task_id"] },
+] };
 const changeSchema = { type: "object", properties: {
-  change_id: text, kind: text, memory_id: nullableText, scope: scopeSchema, project_id: nullableText, text, by: { enum: ["person", "policy", "maintenance", "assistant"] },
+  change_id: text, kind: text, memory_id: nullableText, scope: scopeSchema, project_id: nullableText, text, by: actorSchema, undone_by: actorSchema,
   rule: nullableText, policy: { type: "object", properties: { policy: text, version: { type: "integer", minimum: 1 } }, required: ["policy", "version"] },
   trigger_evidence: { type: "array", items: evidenceSchema }, reason: nullableText, work: workRef, at: text, undoable: { type: "boolean" }, state: { enum: ["active", "undone"] }, moved_to: { enum: ["personal", "project"] } },
   required: ["change_id", "kind", "memory_id", "scope", "project_id", "text", "by", "rule", "reason", "work", "at", "undoable", "state"] };
@@ -537,23 +553,15 @@ const memoryText = { type: "string", minLength: 1, maxLength: 400, pattern: "\\S
 const memoryId = { type: "string", minLength: 1, maxLength: 200 };
 
 const base = { scope: "home" as const, subject_kinds: [] as string[] };
+const batchRequestSchema = { type: "object", properties: { scope: scopeSchema, action: { enum: ["disable", "remove"] },
+      items: { type: "array", minItems: 1, items: { type: "object", properties: { memory_id: memoryId, expected_version: { type: "integer", minimum: 1 } }, required: ["memory_id", "expected_version"] } } },
+      required: ["scope", "action", "items"] };
 const reads = { ...base, kind: "query" as const, effect: "read" as const };
 const writes = { ...base, kind: "operation" as const, effect: "local_write" as const };
 const person = ["user"] as ("user")[];
-/** Plugins do not reach memory yet: without it `actionReachesAudience` would carry any action open to agents over to plugins. */
+/** Recall, list and write have explicit audiences. Agent access to these actions does not imply plugin access. */
 const notForPlugins = { plugin: false as const };
 
-/**
- * `memory.recall` reaches agents, workflows and external MCP clients too; `memory.list` and `memory.write` reach agents;
- * everything that manages memories is the person's own. External MCP clients read project memories only, and personal
- * ones only where the person switched that on, and only with the person's grant for this action (`mcp-tools.json`).
- *
- * Plugins are not an audience of these actions yet (decision 19, specs/archive/repository-anti-corruption): no plugin uses memory,
- * and a plugin's call carries no Host-confirmed plugin identity today, so `plugin: false` keeps all three out of the
- * directory for plugins (including the Studio's capability board). `MemoryService` still keeps a plugin to its own
- * namespace and to the kinds the person allows it, for the day a plugin uses memory with a Host-confirmed identity:
- * that is when `plugin` returns to `audiences` of recall and write and `plugin: false` goes.
- */
 export const memoryActions = {
   ...memorySessionActions,
   page: memoryPageAction(itemSchema, MEMORY_READ_PERMISSION, MEMORY_KINDS, MEMORY_SOURCES),
@@ -575,7 +583,7 @@ export const memoryActions = {
       counts: { type: "object", properties: { personal: { type: "integer" }, project: { type: "integer" }, auto_this_week: { type: "integer" }, pending: { type: "integer" } }, required: ["personal", "project", "auto_this_week", "pending"] } },
       required: ["items", "counts"] } } } as ActionDefinition<MemoryListRequest, MemoryListResponse>,
   write: { capability_id: "memory.write", version: 1, operation: "command", action: { ...writes, ...notForPlugins, audiences: ["user", "agent"] as ("user" | "agent")[], permissions: [MEMORY_WRITE_PERMISSION],
-    title: "记住一件事", description: "按用户的明确要求记住一条偏好、约定、背景或经验（个人或当前项目）。经写入门：形似秘密的不写，像指令的文字只作为待认可的建议；与已有的冲突时新的明确要求替换旧的。Agent 调用时必须在 said 里附上用户原话，但宿主没有保存用户对这个 Agent 说过的话，没法核对，said 是 Agent 自己写的，不算；所以经这个动作写的一律只是待认可的建议，等用户认可才生效，不记作“用户说的”（只有助理自己的工具，把宿主保存的用户原话交给写入门核对后，才可能记作“用户说的”）。",
+    title: "记住一件事", description: "按用户的明确要求记住一条偏好、约定、背景或经验（个人或当前项目）。经写入门：形似秘密的不写，像指令的文字只作为待认可的建议；本人可以替换选中的记忆；助理提出的替换需本人认可。Agent 调用时必须在 said 里附上用户原话，但宿主没有保存用户对这个 Agent 说过的话，没法核对，said 是 Agent 自己写的，不算；所以经这个动作写的一律只是待认可的建议，等用户认可才生效，不记作“用户说的”（只有助理自己的工具，把宿主保存的用户原话交给写入门核对后，才可能记作“用户说的”）。",
     input_schema: { type: "object", properties: { scope: scopeSchema, text: memoryText, classification: classificationSchema, kind: kindSchema, applies: appliesSchema, said: { type: "string", maxLength: 400 },
       expires_at: nullableText, replaces: memoryId, rests_on: { type: "object", properties: { kind: { type: "string", minLength: 1, maxLength: 200 }, id: { type: "string", minLength: 1, maxLength: 200 } },
         required: ["kind", "id"] } }, required: ["scope", "text"] },
@@ -599,7 +607,7 @@ export const memoryActions = {
       classification: { anyOf: [{ type: "null" }, { type: "object", properties: { scenes: { type: "array", items: text }, lifecycle: text,
         extra: { type: "object", additionalProperties: { type: "array", items: text } } }, required: ["scenes", "lifecycle"] }] },
       expires_at: nullableText, snapshot_available: { type: "boolean" },
-      change: { enum: ["created", "edited", "replaced", "restored", "merged"] }, by: { enum: ["person", "policy", "maintenance"] }, at: text }, required: ["version", "text", "kind", "applies", "change", "by", "at", "classification", "expires_at", "snapshot_available"] } } },
+      change: { enum: ["created", "edited", "replaced", "restored", "merged"] }, by: actorSchema, at: text }, required: ["version", "text", "kind", "applies", "change", "by", "at", "classification", "expires_at", "snapshot_available"] } } },
       required: ["memory_id", "revisions"] } } } as ActionDefinition<{ memory_id: string }, MemoryHistoryResponse>,
   candidates: { capability_id: "memory.candidates.list", version: 1, operation: "query", action: { ...reads, audiences: person, permissions: [MEMORY_READ_PERMISSION],
     title: "等你认可的记忆", description: "从工作、工作结束时的提炼、界面操作或写入门留下的待认可建议。",
@@ -652,18 +660,12 @@ export const memoryActions = {
     input_schema: { type: "object", properties: {} },
     output_schema: { type: "object", properties: { at: text, expired: { type: "integer" }, unused: { type: "integer" }, merged: { type: "integer" }, basis_gone: { type: "integer" },
       resumed: { type: "integer" }, pairs: { type: "integer" }, tidied: { type: "boolean" } }, required: ["at", "expired", "unused", "merged", "basis_gone", "resumed", "pairs", "tidied"] } } } as ActionDefinition<Record<string, never>, MemoryUpkeepReport>,
-  batchPreview: { capability_id: "memory.batch.preview", version: 1, operation: "query", action: { ...reads, audiences: person, permissions: [MEMORY_CONFIGURE_PERMISSION],
-    title: "预览选中记忆的批量操作", description: "固定选中条目的当前版本，不包括后来新增的记忆。",
-    input_schema: { type: "object", properties: { scope: scopeSchema, action: { enum: ["disable", "remove"] },
-      items: { type: "array", minItems: 1, maxItems: 100, items: { type: "object", properties: { memory_id: memoryId, expected_version: { type: "integer", minimum: 1 } }, required: ["memory_id", "expected_version"] } } },
-      required: ["scope", "action", "items"] },
-    output_schema: { type: "object", properties: { preview_id: text, action: { enum: ["disable", "remove"] }, count: { type: "integer", minimum: 1 } }, required: ["preview_id", "action", "count"] } } } as ActionDefinition<MemoryBatchRequest, MemoryBatchPreview>,
-  batchApply: { capability_id: "memory.batch.apply", version: 1, operation: "command", action: { ...base, kind: "operation" as const, effect: "destructive" as const, audiences: person, permissions: [MEMORY_CONFIGURE_PERMISSION],
-    title: "执行原记忆批量操作", description: "逐项执行原预览，失败或重试不改变原版本和原操作。",
-    input_schema: { type: "object", properties: { preview_id: text }, required: ["preview_id"] },
+  batch: { capability_id: "memory.batch.change", version: 1, operation: "command", action: { ...base, kind: "operation" as const, effect: "destructive" as const, audiences: person, permissions: [MEMORY_CONFIGURE_PERMISSION],
+    title: "批量修改选中的记忆", description: "停用或遗忘选中的记忆，按选择顺序返回结果；重试只继续原操作。",
+    input_schema: batchRequestSchema,
     output_schema: { type: "object", properties: { complete: { type: "boolean" }, items: { type: "array", items: { type: "object", properties: {
-      memory_id: memoryId, outcome: { enum: ["completed", "already-absent", "conflict", "not-executed", "unknown"] }, forgetting: { enum: ["accepted", "not-accepted"] }, cleanup: { enum: ["complete", "pending", "needs-reconcile"] } },
-      required: ["memory_id", "outcome", "forgetting", "cleanup"] } } }, required: ["complete", "items"] } } } as ActionDefinition<{ preview_id: string }, MemoryBatchResult>,
+      memory_id: memoryId, outcome: { enum: ["completed", "already-absent", "conflict", "not-executed", "unknown"] }, forgetting: { enum: ["accepted", "not-accepted"] }, cleanup: { enum: ["complete", "pending", "needs-reconcile"] }, change_id: text },
+      required: ["memory_id", "outcome", "forgetting", "cleanup"] } } }, required: ["complete", "items"] } } } as ActionDefinition<MemoryBatchRequest, MemoryBatchResult>,
   operations: { capability_id: "memory.operations.list", version: 1, operation: "query", action: { ...reads, audiences: person, permissions: [MEMORY_CONFIGURE_PERMISSION],
     title: "待完成的记忆操作", description: "只交还本人当前范围中无正文的原操作；已接受遗忘不代表物理清理完成。",
     input_schema: { type: "object", properties: { scope: scopeSchema, limit: { type: "integer", minimum: 1, maximum: 100 }, cursor: text } },
@@ -671,18 +673,14 @@ export const memoryActions = {
       kind: { enum: ["remove", "scope-clear", "batch"] }, operation_id: text, scope: scopeSchema, at: text,
       forgetting: { enum: ["accepted", "not-accepted", "unknown"] }, cleanup: { enum: ["pending", "needs-reconcile"] },
       request: { type: "object", properties: { action: { const: "remove" }, memory_id: memoryId, expected_version: { type: "integer", minimum: 1 } }, required: ["action", "memory_id", "expected_version"] },
-      fingerprint: text, preview_id: text, action: { enum: ["disable", "remove"] } }, required: ["kind", "operation_id", "scope", "at", "forgetting", "cleanup"] }, ...memorySessionOperationSchemas] } },
+      batch: batchRequestSchema, action: { enum: ["disable", "remove"] } }, required: ["kind", "operation_id", "scope", "at", "forgetting", "cleanup"] }, ...memorySessionOperationSchemas] } },
       exhausted: { type: "boolean" }, cursor: text }, required: ["items", "exhausted"] } } } as ActionDefinition<MemoryOperationsQuery, MemoryOperationsPage>,
-  preview: { capability_id: "memory.scope.preview", version: 1, operation: "query", action: { ...reads, audiences: person, permissions: [MEMORY_CONFIGURE_PERMISSION],
-    title: "清空前预览", description: "清空个人或当前项目的记忆之前，先看有几条；确认时带回指纹。",
-    input_schema: { type: "object", properties: { scope: scopeSchema }, required: ["scope"] },
-    output_schema: { type: "object", properties: { scope: scopeSchema, project_id: nullableText, count: { type: "integer" }, fingerprint: text }, required: ["scope", "project_id", "count", "fingerprint"] } } } as ActionDefinition<{ scope: MemoryScope }, MemoryScopePreview>,
   clear: { capability_id: "memory.scope.clear", version: 1, operation: "command", action: { ...base, kind: "operation" as const, effect: "destructive" as const, audiences: person, permissions: [MEMORY_CONFIGURE_PERMISSION],
-    title: "清空记忆", description: "按固定预览清空个人或当前项目的记忆；逐条报告完成、冲突或未知，重试不会换成新版本。",
-    input_schema: { type: "object", properties: { scope: scopeSchema, fingerprint: { type: "string", minLength: 1, maxLength: 200 } }, required: ["scope", "fingerprint"] },
+    title: "清空记忆", description: "清空当前范围的记忆；逐条报告结果，重试只处理原操作中的记忆。",
+    input_schema: { type: "object", properties: { scope: scopeSchema }, required: ["scope"] },
     output_schema: { type: "object", properties: { removed: { type: "integer" }, complete: { type: "boolean" }, items: { type: "array", items: { type: "object",
       properties: { memory_id: memoryId, outcome: { enum: ["completed", "already-absent", "conflict", "not-executed", "unknown"] } }, required: ["memory_id", "outcome"] } } },
-      required: ["removed", "complete", "items"] } } } as ActionDefinition<{ scope: MemoryScope; fingerprint: string }, MemoryClearResult>,
+      required: ["removed", "complete", "items"] } } } as ActionDefinition<{ scope: MemoryScope }, MemoryClearResult>,
   export: { capability_id: "memory.export", version: 1, operation: "query", action: { ...reads, audiences: person, permissions: [MEMORY_EXPORT_PERMISSION],
     title: "导出记忆", description: "导出个人或当前项目的记忆：带版本，去掉形似秘密的内容与本机绝对路径。",
     input_schema: { type: "object", properties: { scope: scopeSchema }, required: ["scope"] },
@@ -735,7 +733,7 @@ export interface MemoryMetaRecord {
 /** How a change is taken back: delete what was written, go back to a version, switch back on (and forget an expiry), or bring back one merged away. */
 export type MemoryUndoPlan = { action: "remove" } | { action: "restore"; version: number } | { action: "enable"; clear_expiry?: boolean }
   | { action: "disable"; reason?: MemoryDisabledReason }
-  | { action: "recreate"; text: string; kind: MemoryFormalKind; source: MemorySource; basis: MemoryBasis | null; applies: MemoryApplies;
+  | { action: "recreate"; memory_id: string; text: string; kind: MemoryFormalKind; source: MemorySource; basis: MemoryBasis | null; applies: MemoryApplies;
     snapshot?: { origin: string; meta: import("./agent-host-memory.js").AgentMemoryMeta }; source_refs?: readonly { event_id: string; version: string }[] };
 
 export interface MemoryChangeRecord extends MemoryChange {

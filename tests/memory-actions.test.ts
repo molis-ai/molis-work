@@ -207,7 +207,7 @@ test("memory is one system.memory provider in the shared directory: the person m
   cancelled.abort(new ActionError("actions.cancelled", "the person stopped it"));
   await assert.rejects(stopped, (error: { code?: string }) => { assert.equal(error.code, "actions.cancelled"); return true; });
   await unchanged("a cancelled erase");
-  const erased = await client.invoke(person, memoryActions.erase, erasing);
+  const erased = await asPerson.invoke(memoryActions.erase, erasing);
   assert.equal(erased.change.by, "person");
   assert.deepEqual((await asPerson.invoke(memoryActions.list, {})).items.map(item => [item.memory_id, item.text]), [[erased.memory!.memory_id, "家里门锁密码 ••••"]]);
   assert.deepEqual((await asPerson.invoke(memoryActions.history, { memory_id: erased.memory!.memory_id })).revisions.map(item => [item.change, item.by]), [["created", "person"]]);

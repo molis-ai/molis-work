@@ -2262,7 +2262,7 @@ test("decision 61: erase-from-memory runs the person's own memory erase at once,
       erase: async input => { erased.push(input); return { erased: true, memory_id: "m-new", text: "路由器密码 ••••" }; } } };
   const gateway = prologueActionGateway({ client, operate: true });
   assert.ok(gateway.names.includes("erase-from-memory"));
-  const result = JSON.parse(await gateway.executors["erase-from-memory"]!({ args: { memory_id: "m-router", passage: "Tr0ub4dor" } } as never));
+  const result = JSON.parse(String(await gateway.executors["erase-from-memory"]!({ args: { memory_id: "m-router", passage: "Tr0ub4dor" } } as never)));
   assert.deepEqual(erased, [{ memory_id: "m-router", passage: "Tr0ub4dor" }]);
   assert.deepEqual([result.erased, result.memory_id, result.text], [true, "m-new", "路由器密码 ••••"], "the reply says which memory it was");
   // A work handed over by another, or a round without memory, has no erase.

@@ -501,7 +501,7 @@ test("decision 61: erasing a passage keeps the memory without it, and leaves the
   const nowhere = async (label: string) => {
     assert.deepEqual((await memory.list(person())).items.map(item => item.text), [erased.memory!.text], `${label}: only the erased copy is listed`);
     for (const item of (await memory.history(person(), erased.memory!.memory_id)).revisions) assert.doesNotMatch(item.text, /Tr0ub4dor/, `${label}: not in its versions`);
-    await assert.rejects(memory.history(person(), kept.memory_id), `${label}: the old memory has no history to read`);
+    await assert.rejects(memory.history(person(), kept.memory_id), { code: "memory.not_found" }, `${label}: the old memory has no history to read`);
     assert.deepEqual(env.ledger().revisions(kept.memory_id), [], `${label}: no ledger revision of the old one`);
     assert.deepEqual(env.ledger().uses({ memory_id: kept.memory_id }), [], `${label}: no use of the old one`);
     assert.ok((await memory.changes(person())).every(change => !change.text.includes(passage)), `${label}: not in recent changes`);

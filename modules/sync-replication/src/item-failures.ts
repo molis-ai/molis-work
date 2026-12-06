@@ -40,7 +40,17 @@ export function syncItemFailures(home:string,authorize:()=>void,protection?:Sync
       return {count:Number(rows[0]?.total??0),reasons:rows.map(row=>String(row.reason))};
     }),
     deferred:(namespace:string,dependencyChanged=false):SyncEvent[]=>{pin(namespace);return db(c=>c.prepare("SELECT key,event FROM sync_failures WHERE namespace=? AND direction='download' AND automatic=1 AND (? OR next_retry_at<=?) ORDER BY revision LIMIT 20").all(namespace,dependencyChanged?1:0,Date.now()).map(row=>serialization.read(row.event,binding(namespace,String(row.key)),'deferred_event') as SyncEvent));},
-    save(namespace:string,key:string,direction:'upload'|'download',error:unknown,event?:SyncEvent,automatic=false){pin(namespace);return db(c=>{
+    attempted:(namespace:string,key:string,operation:string)=>db(c=>
+      !!c.prepare('SELECT 1 FROM sync_write_attempts WHERE namespace=? AND key=? AND operation=?').get(namespace,key,operation)),
+    recordAttempt:(namespace:string,key:string,operation:string)=>db(c=>
+      Number(c.prepare('INSERT OR IGNORE INTO sync_write_attempts VALUES (?,?,?)').run(namespace,key,operation).changes)>0),
+    forgetAttempt:(namespace:string,key:string,operation:string)=>db(c=>
+      c.prepare('DELETE FROM sync_write_attempts WHERE namespace=? AND key=? AND operation=?').run(namespace,key,operation)),
+    recoverableUpload:(namespace:string,key:string)=>db(c=>{
+      const row=c.prepare("SELECT recovery_operation FROM sync_failures WHERE namespace=? AND key=? AND direction='upload'").get(namespace,key);
+      return typeof row?.recovery_operation==='string'?row.recovery_operation:null;
+    }),
+    save(namespace:string,key:string,direction:'upload'|'download',error:unknown,event?:SyncEvent,automatic=false,recoveryOperation?:string){pin(namespace);return db(c=>{
       c.exec('BEGIN IMMEDIATE');try{
         const reason=protection?'同步资产暂时不可用，原内容已保留':error instanceof SyntaxError?'同步内容格式无效，原内容已保留':error instanceof Error?error.message.slice(0,1000):'同步资产校验失败';
         const size=isSyncItemTooLarge(error)?error.details?.sizeBytes:undefined;
@@ -50,7 +60,7 @@ export function syncItemFailures(home:string,authorize:()=>void,protection?:Sync
         const priorAttempts=previous?.revision===revision&&previous.automatic===1?Number(previous.attempts):0;
         const attempts=automatic?Math.min(priorAttempts+1,RETRY_DELAYS.length):0;
         const next=attempts?Date.now()+RETRY_DELAYS[attempts-1]!:0;
-        c.prepare('INSERT INTO sync_failures(namespace,key,direction,event,reason,payload_bytes,revision,automatic,attempts,next_retry_at) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(namespace,key,direction) DO UPDATE SET event=excluded.event,reason=excluded.reason,payload_bytes=excluded.payload_bytes,revision=excluded.revision,automatic=excluded.automatic,attempts=excluded.attempts,next_retry_at=excluded.next_retry_at WHERE excluded.revision>=sync_failures.revision').run(namespace,key,direction,event?serialization.write(event,binding(namespace,key),'deferred_event'):null,reason,payloadBytes,revision,automatic?1:0,attempts,next);
+        c.prepare('INSERT INTO sync_failures(namespace,key,direction,event,reason,payload_bytes,recovery_operation,revision,automatic,attempts,next_retry_at) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(namespace,key,direction) DO UPDATE SET event=excluded.event,reason=excluded.reason,payload_bytes=excluded.payload_bytes,recovery_operation=excluded.recovery_operation,revision=excluded.revision,automatic=excluded.automatic,attempts=excluded.attempts,next_retry_at=excluded.next_retry_at WHERE excluded.revision>=sync_failures.revision').run(namespace,key,direction,event?serialization.write(event,binding(namespace,key),'deferred_event'):null,reason,payloadBytes,recoveryOperation??null,revision,automatic?1:0,attempts,next);
         if(event)advance(c,namespace,event.revision);authorize();c.exec('COMMIT');
         return !previous;
       }catch(error){rollbackPreservingError(error, () => c.exec('ROLLBACK'));throw error;}

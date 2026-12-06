@@ -409,12 +409,13 @@ export class PersonalSync {
       let prefetched:WriteFollowup|undefined;
       let pulls=40,pushes=40,first=true,more=false;
       let singleWrites=false,uploadsPaused=false;
-      const handleUploadError=(key:string,error:unknown)=>{
+      const handleUploadError=(key:string,error:unknown,operationId?:string)=>{
         check();
         if(isTransportBackoff(error))throw error;
         if(isSyncQuotaError(error)){quotaFull=true;return;}
         if(isPermanentItemFailure(error)){
-          if(failures.save(namespace,key,'upload',error))progressed=true;
+          const recovery=isSyncItemTooLarge(error)&&operationId&&!failures.attempted(namespace,key,operationId)?operationId:undefined;
+          if(failures.save(namespace,key,'upload',error,undefined,false,recovery))progressed=true;
           return;
         }
         if(itemFailureKey(error)!==key && !isTemporaryOwnerFailure(error))throw error;
@@ -508,7 +509,7 @@ export class PersonalSync {
               hasMoreWork=true;
               break;
             }
-            handleUploadError(key,error);
+            handleUploadError(key,error,operationId);
           }
           pushes--;
         }
@@ -537,6 +538,11 @@ export class PersonalSync {
           }
         } catch(error) {
           for(const item of batch)blobs.forget(namespace,item.operationId);
+          // The Worker checks ITEM_TOO_LARGE before committing any batch member. Older attempts
+          // remain pinned because their result may have been lost.
+          if(isSyncItemTooLarge(error)||(error instanceof RejectedChangeBatch&&error.status===413&&error.responseCode==='ITEM_TOO_LARGE')){
+            for(const item of firstAttempts)failures.forgetAttempt(namespace,item.key,item.operationId);
+          }
           if(error instanceof RejectedChangeBatch && batch.length>1){
             // The server rolled back the whole transaction. Diagnose one frozen item at a time.
             singleWrites=true;
@@ -544,7 +550,7 @@ export class PersonalSync {
             continue;
           }
           if(batch.length!==1)throw error;
-          handleUploadError(firstChange.key,isSyncItemTooLarge(error)?syncItemTooLarge(firstChange.valueBytes):error);
+          handleUploadError(firstChange.key,isSyncItemTooLarge(error)?syncItemTooLarge(firstChange.valueBytes):error,firstChange.operationId);
           continue;
         }
         if(!Array.isArray(receipts)||receipts.length!==batch.length||batch.some((item,i)=>{
@@ -556,6 +562,7 @@ export class PersonalSync {
           check();
           registration.withReplica(r=>r.acknowledge(item.key,item.operationId,revision));
           confirm(item.operationId);
+          failures.forgetAttempt(namespace,item.key,item.operationId);
           blobs.forget(namespace,item.operationId);
           if(item.attached)attachmentReceipts.set(revision,{key:item.key,operationId:item.operationId});
         }
@@ -684,6 +691,13 @@ export class PersonalSync {
           try{blobTransfer(this.options.home,channel).release(namespace,attachments);}
           catch{check();/* A cache cleanup failure does not undo committed owner data. */}
         }finally{finish();}
+      }else{
+        const operation=failures.recoverableUpload(namespace,key);
+        if(operation&&!failures.attempted(namespace,key,operation)){
+          check();
+          registration.withReplica(replica=>replica.discardUnsubmitted?.(key,operation));
+          check();
+        }
       }
       failures.clear(namespace,key,direction);
     });

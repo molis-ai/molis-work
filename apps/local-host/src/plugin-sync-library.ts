@@ -80,6 +80,7 @@ export function pluginSyncLibrary(port: PluginSyncLibraryPort): PluginSyncClient
       statusRevision, conflictWindow: query => window(query, visible),
       authorizeKey:(key,value)=>call(a=>{if(!a.authorizeKey)throw new ActionError('actions.forbidden','同步主人尚未声明标识授权');a.authorizeKey(key,value);}),
       next: options => call(a => a.next(options)), acknowledge: (key, operation, revision) => call(a => a.acknowledge(key, operation, revision)),
+      discardUnsubmitted: (key, operation) => call(a => a.discardUnsubmitted?.(key, operation), true),
       receive: (event, options) => call(a => a.receive(event, options), true), cursor: () => call(a => a.cursor()), counts: () => call(a => a.counts()),
       conflicts: visible, resolve: (key, choice, revision, state) => call(a => a.resolve(key, choice, revision, state), true),
       retryWaiting: () => call(a => a.retryWaiting!(), true), hasProjectChanges: project => call(a => a.hasProjectChanges!(project)),

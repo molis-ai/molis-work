@@ -20,7 +20,9 @@ function untilAborted<T>(pending:Promise<T>,signal:AbortSignal):Promise<T>{
 }
 
 // A rejected atomic batch has no committed members. Isolate its item-level error on retry.
-export class RejectedChangeBatch extends Error {}
+export class RejectedChangeBatch extends Error {
+  constructor(readonly responseCode:unknown,readonly status:number){super(syncResponseMessage(responseCode));}
+}
 
 export function syncTransport(ports:{
   endpoint():string;
@@ -111,11 +113,11 @@ export function syncTransport(ports:{
       result=parsed as Record<string,unknown>;
     }catch{throw syncError('invalid','同步响应格式无效');}
     if(!response.ok){
-      if(isolateRejection && [400,409,413].includes(response.status))throw new RejectedChangeBatch(syncResponseMessage(result.error));
+      if(isolateRejection && [400,409,413].includes(response.status))throw new RejectedChangeBatch(result.error,response.status);
       if(result.error==='SYNC_ITEM_PURGED'||result.error==='SYNC_ITEM_EXPIRED')throw syncError('invalid','云端内容已过保留期或永久删除，本机原件仍保留');
       if(result.error==='SYNC_BLOB_MISSING'||result.error==='SYNC_BLOB_CORRUPT')throw syncError('invalid',syncResponseMessage(result.error));
       if(result.error==='SYNC_QUOTA_EXCEEDED')throw syncQuotaError();
-      if(result.error==='ITEM_TOO_LARGE')throw syncItemTooLarge();
+      if(result.error==='ITEM_TOO_LARGE'&&response.status===413)throw syncItemTooLarge();
       throw new Error(response.status===409?'同步版本已变化，请重试':response.status===401?'登录已失效，请重新登录':syncResponseMessage(result.error));
     }
     return result as T;

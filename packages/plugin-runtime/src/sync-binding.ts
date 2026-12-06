@@ -71,6 +71,7 @@ function guardBinding(binding: PluginSyncBinding, check: () => void, grants: () 
     }) } : {}),
     authorizeKey:(key,value)=>invoke(()=>{if(!source.authorizeKey)throw new ActionError('actions.forbidden','同步主人尚未声明标识授权');source.authorizeKey(key,value);}),
     next: options => invoke(() => source.next(options)), acknowledge: (key, id, revision) => invoke(() => source.acknowledge(key, id, revision)),
+    ...(source.discardUnsubmitted?{discardUnsubmitted:(key:string,id:string)=>invoke(()=>source.discardUnsubmitted!(key,id))}:{}),
     receive: (event, options) => invoke(() => source.receive(event, options)), cursor: () => invoke(() => source.cursor()),
     counts: () => invoke(() => source.counts()), conflicts: () => invoke(() => source.conflicts()),
     resolve: (key, choice, revision, state) => invoke(() => source.resolve(key, choice, revision, state)),

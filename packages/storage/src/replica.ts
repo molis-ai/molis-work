@@ -269,6 +269,16 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
       db.prepare('DELETE FROM replica_outbox WHERE key=?').run(key);settleReassert(key,Number(out.through_seq));settleDeletion(key,mutation.value);
       db.prepare('INSERT INTO replica_heads VALUES (?,?) ON CONFLICT(key) DO UPDATE SET revision=MAX(revision,excluded.revision)').run(key,revision);owner.authorize();
     });},
+    discardUnsubmitted(key,operationId){replicaTransaction(db,()=>{
+      authorizeReplicaValue(owner,key);
+      const row=db.prepare('SELECT operation FROM replica_outbox WHERE key=?').get(key);
+      if(!row)return;
+      const frozen=serial.read(row.operation,key,'outbox') as SyncMutation;
+      if(frozen.key!==key||frozen.operationId!==operationId)return;
+      authorizeReplicaValue(owner,key,frozen.value);
+      db.prepare('DELETE FROM replica_outbox WHERE key=?').run(key);
+      owner.authorize();
+    });},
     next(options) { return replicaTransaction(db,()=>{
       owner.authorize();
       const eligible=(row:Record<string,SQLOutputValue>)=>!options?.excludeKeys?.includes(String(row.key))&&owner.canUpload?.(String(row.key))!==false;

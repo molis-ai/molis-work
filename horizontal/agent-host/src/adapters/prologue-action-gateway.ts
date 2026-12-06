@@ -1,8 +1,10 @@
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
-import { createPrologueError, DEFAULT_TOOL_LIMITS, type EffectOrigin, type ScenarioPack, type ToolRunner } from "@prologue/sdk";
+import { createPrologueError, type EffectOrigin, type ScenarioPack, type ToolRunner } from "@prologue/sdk";
 import { isIrreversible, ActionError, actionFieldLabelSource, actionFieldValue, exactBoundActionView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
@@ -11,6 +13,7 @@ import { agentErrors } from "../errors.js";
 import { presentToolReview, reviewField, reviewText, type ToolReviewField } from "../review-presentation.js";
 import type { AgentActionClient, AgentActionOffer, AgentFrozenRole } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
+import { runActionTool, type ActionToolExecution } from "./prologue-action-invocation.js";
 import { actionReads, mayRunDirect, scenarioDescription, CAPABILITY_PARAMETERS, declaredCapabilities, SUGGEST_PARAMETERS } from "./prologue-gateway-declared.js";
 
 export const GATEWAY_TOOLS = { find: "find-capabilities", read: "read-capability", change: "change-capability", suggest: "suggest-action", direct: "change-reversible" } as const;
@@ -34,7 +37,6 @@ const PACK_ID = "molis-action-gateway";
  */
 export const HOST_GOVERNED_TOOLS: readonly string[] = [GATEWAY_TOOLS.suggest, DELEGATION_TOOLS.start, DELEGATION_TOOLS.follow, DELEGATION_TOOLS.stop, DELIVERY_TOOLS.report,
   MEMORY_TOOLS.remember, MEMORY_TOOLS.forget, MEMORY_TOOLS.propose];
-const FIND_LIMIT = 8;
 /** Bound the amount of stored memory returned to the model by an explicit lookup. */
 const LIST_LIMIT = 40;
 const LIST_CHARS = 6_000;
@@ -75,13 +77,13 @@ const toolOffered = (name: string, gateway: Gateway): boolean => Boolean((name !
   && (!(Object.values(DELEGATION_TOOLS) as string[]).includes(name) || gateway.client.delegate) && (name !== DELIVERY_TOOLS.report || gateway.client.deliver) && memoryToolOffered(name, gateway.client.memory));
 
 /** The person's memory tools; each refuses when the round was not given memory, or not that tool. */
-type GatewayToolRun = (args: Record<string, unknown>, signal: AbortSignal, operationId: string, callId?: string) => Promise<string>;
+type GatewayToolRun = (args: Record<string, unknown>, execution: ActionToolExecution, operationId: string, callId?: string) => Promise<string>;
 function memoryExecutors(given: AgentActionClient["memory"], guarded: (run: GatewayToolRun) => ToolRunner): Record<string, ToolRunner> {
   const available = () => { if (!given) throw new ActionError("actions.forbidden", "Forming memories is switched off here; tell the person you did not keep it."); return given; };
   const without = (tool: string): never => { throw new ActionError("actions.forbidden", `This work has no ${tool} tool (a work handed to you by another work cannot keep or forget memories); tell the person or the work that handed it to you that nothing was kept or forgotten.`); };
   const text = (value: unknown, field: string, max: number) => { if (typeof value !== "string" || !value.trim() || value.length > max) throw new ActionError("actions.reference_invalid", `"${field}" must be 1–${max} characters.`); return value.trim(); };
   return {
-    [MEMORY_TOOLS.remember]: guarded(async (args, signal, operation_id) => {
+    [MEMORY_TOOLS.remember]: guarded(async (args, { signal, dispatchWrite }, operation_id) => {
       const scope = args.scope === "project" ? "project" : args.scope === "personal" ? "personal" : args.scope === "character" ? "character" : null;
       if (!scope) throw new ActionError("actions.reference_invalid", "\"scope\" must be personal, project or character.");
       const kind = args.kind === undefined ? undefined : ["preference", "convention", "fact", "experience"].includes(String(args.kind)) ? args.kind as "preference" | "convention" | "fact" | "experience" : null;
@@ -90,19 +92,22 @@ function memoryExecutors(given: AgentActionClient["memory"], guarded: (run: Gate
       if (expires !== undefined && (!Number.isFinite(expires) || expires <= Date.now()))
         throw new ActionError("actions.reference_invalid", "\"expires_at\" must be a future ISO 8601 time with its offset, e.g. the end of today in the person's time zone.");
       const remember = available().remember ?? without(MEMORY_TOOLS.remember);
-      return JSON.stringify(await remember({ text: text(args.text, "text", 400), scope, said: text(args.said, "said", 400),
+      return JSON.stringify(await dispatchWrite(MEMORY_TOOLS.remember, () => remember({ text: text(args.text, "text", 400), scope, said: text(args.said, "said", 400),
         ...(kind ? { kind } : {}), ...(args.replaces !== undefined ? { replaces: text(args.replaces, "replaces", 200) } : {}),
-        ...(expires === undefined ? {} : { expires_at: new Date(expires).toISOString() }) }, { signal, operation_id }));
+        ...(expires === undefined ? {} : { expires_at: new Date(expires).toISOString() }) }, { signal, operation_id })));
     }),
     // What is kept comes back as this tool's output only: it is not put into the Run's memory Context, so listing never counts as using them.
-    [MEMORY_TOOLS.list]: guarded(async (_args, signal, operation_id) => JSON.stringify(listed(await available().list({ signal, operation_id })))),
-    [MEMORY_TOOLS.forget]: guarded(async (args, signal, operation_id) => { const forget = available().forget ?? without(MEMORY_TOOLS.forget); return JSON.stringify(await forget(text(args.memory_id, "memory_id", 200), { signal, operation_id })); }),
-    [MEMORY_TOOLS.propose]: guarded(async (args, signal, operation_id) => {
+    [MEMORY_TOOLS.list]: guarded(async (_args, { signal }, operation_id) => JSON.stringify(listed(await available().list({ signal, operation_id })))),
+    [MEMORY_TOOLS.forget]: guarded(async (args, { signal, dispatchWrite }, operation_id) => {
+      const forget = available().forget ?? without(MEMORY_TOOLS.forget);
+      return JSON.stringify(await dispatchWrite(MEMORY_TOOLS.forget, () => forget(text(args.memory_id, "memory_id", 200), { signal, operation_id })));
+    }),
+    [MEMORY_TOOLS.propose]: guarded(async (args, { signal, dispatchWrite }, operation_id) => {
       const scope = args.scope === "project" ? "project" : args.scope === "personal" ? "personal" : null;
       if (!scope) throw new ActionError("actions.reference_invalid", "\"scope\" must be personal or project.");
       const propose = available().propose;
       if (!propose) throw new ActionError("actions.forbidden", "The person has not allowed suggestions to keep things; do not suggest, and do not say you kept anything.");
-      return JSON.stringify(await propose({ text: text(args.text, "text", 400), scope, why: text(args.why, "why", 300), applies: text(args.applies, "applies", 200) }, { signal, operation_id }));
+      return JSON.stringify(await dispatchWrite(MEMORY_TOOLS.propose, () => propose({ text: text(args.text, "text", 400), scope, why: text(args.why, "why", 300), applies: text(args.applies, "applies", 200) }, { signal, operation_id })));
     }),
   };
 }
@@ -111,6 +116,43 @@ type Identity = Pick<CapabilityArgs, "capability_id" | "version" | "provider_id"
 /** One exact identity as the round saw it offered: capability, version and provider together. */
 const identityKey = (args: Identity) => JSON.stringify([args.provider_id, args.capability_id, args.version]);
 const offeredKey = (view: ActionView) => identityKey({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
+
+type CapabilityRank = { available: boolean; score: number; key: string };
+const compareCapabilityRank = (a: CapabilityRank, b: CapabilityRank) =>
+  Number(b.available) - Number(a.available) || b.score - a.score || compareCodeUnits(a.key, b.key);
+
+function readCapabilityCursor(cursor: unknown, query: string): CapabilityRank {
+  let fields: unknown;
+  if (typeof cursor === "string") {
+    try { fields = JSON.parse(cursor); } catch { /* The tool reports an invalid cursor below. */ }
+  }
+  if (!Array.isArray(fields) || fields[0] !== query || typeof fields[1] !== "boolean" || !Number.isSafeInteger(fields[2]) || typeof fields[3] !== "string") {
+    throw new ActionError("actions.input_invalid", "Use the next_cursor from the same query.");
+  }
+  return { available: fields[1], score: fields[2], key: fields[3] };
+}
+
+function findCapabilityPage(views: readonly ActionView[], args: Record<string, unknown>): Page<ActionView> {
+  const query = typeof args.query === "string" ? args.query.trim().toLowerCase() : "";
+  const terms = query.split(/\s+/).filter(Boolean);
+  const pageSize = args.page_size ?? 8;
+  if (typeof pageSize !== "number" || !Number.isSafeInteger(pageSize) || pageSize < 1) {
+    throw new ActionError("actions.input_invalid", "page_size must be a positive integer.");
+  }
+  const matches = views.filter(view => view.action.audiences.includes("agent")).map(view => {
+    const head = `${view.provider.title} ${view.action.title}`.toLowerCase();
+    const hay = `${head} ${view.capability_id} ${view.action.description} ${scenarioDescription(view)}`.toLowerCase();
+    const score = terms.filter(term => hay.includes(term)).length * 10 + terms.filter(term => head.includes(term)).length * 5;
+    return { view, available: view.availability.available, score, key: offeredKey(view) };
+  }).filter(row => !terms.length || row.score > 0).sort(compareCapabilityRank);
+
+  const cursor = args.cursor == null ? undefined : readCapabilityCursor(args.cursor, query);
+  const start = cursor ? matches.findIndex(row => compareCapabilityRank(row, cursor) > 0) : 0;
+  const page = start < 0 ? [] : matches.slice(start, start + pageSize);
+  const last = page.at(-1);
+  return { items: page.map(row => row.view), total: matches.length,
+    next_cursor: last && start + page.length < matches.length ? JSON.stringify([query, last.available, last.score, last.key]) : null };
+}
 
 /**
  * Why a named capability cannot run now, and what the round may do about it. Upgraded: the same capability at another
@@ -128,11 +170,6 @@ function notOffered(views: readonly ActionView[], args: Identity, offered: Reado
   if (providers.length) return `Provider ${JSON.stringify(args.provider_id.slice(0, 120))} offers no capability with that id; nothing ran. It is offered here by provider ${providers.slice(0, 3).join(", ")}. Look it up with find-capabilities and use the exact identity (capability_id, version, provider_id) it returns.`;
   return "No capability with that exact identity is offered here (this round never found it; it may not exist under that name); nothing ran. Look it up with find-capabilities and use the identity it returns.";
 }
-
-const abortedBy = (signal: AbortSignal) => new Promise<never>((_resolve, reject) => {
-  if (signal.aborted) reject(signal.reason);
-  else signal.addEventListener("abort", () => reject(signal.reason), { once: true });
-});
 
 function parseCapability(args: Record<string, unknown>): CapabilityArgs {
   for (const field of ["capability_id", "provider_id"] as const) {
@@ -179,55 +216,27 @@ async function inputRefusal(error: unknown, schema: ActionView["action"]["input_
   return createPrologueError("TOOL_ARGUMENTS_INVALID", `输入不符合能力合同。The input must be a JSON value matching this schema: ${JSON.stringify(schema).slice(0, 2000)}. For object schemas, put every required capability field inside input, not in the button title or summary. Correct the arguments before calling again; do not repeat the same invalid input.`);
 }
 
-function guardGatewayTool(run: GatewayToolRun, runSignal?: AbortSignal): ToolRunner {
+function guardGatewayTool(run: GatewayToolRun, runSignal?: AbortSignal, reviews?: PrologueActionReviews): ToolRunner {
   return async call => {
-    const abort = new AbortController();
-    const stop = () => abort.abort(new ActionError("actions.cancelled", "Agent action cancelled"));
-    const unsubscribe = call.abort?.subscribe(stop);
-    call.signal?.addEventListener("abort", stop, { once: true });
-    runSignal?.addEventListener("abort", stop, { once: true });
-    if (runSignal?.aborted || call.signal?.aborted || call.abort?.requested()) stop();
-    try { abort.signal.throwIfAborted(); return await run(call.args as Record<string, unknown>, abort.signal, randomUUID(), call.callId); }
+    try { return await runActionTool(call, runSignal, execution => run(call.args as Record<string, unknown>, execution, randomUUID(), call.callId)); }
     catch (error) {
-      if (error instanceof ActionError && error.code === "actions.outcome_unknown") {
-        throw createPrologueError("EFFECT_RECONCILE_REQUIRED", `${error.code}: ${error.message}`);
-      }
-      if (error instanceof ActionError && !abort.signal.aborted) {
-        throw createPrologueError("HOST_RESPONSE_INVALID", `${error.code}: ${error.message}`);
-      }
+      if (error instanceof ActionError) throw createPrologueError("HOST_RESPONSE_INVALID", `${error.code}: ${error.message}`);
       throw error;
-    }
-    finally { unsubscribe?.(); call.signal?.removeEventListener("abort", stop); runSignal?.removeEventListener("abort", stop); }
+    } finally { reviews?.release(call.callId); }
   };
 }
 
-/** Wait for the original action owner, keeping an interrupted write eligible for receipt reconciliation. */
-async function invokeGatewayAction(client: AgentActionClient, args: CapabilityArgs, view: ActionView, signal: AbortSignal, timeoutMs: number, write = false,
+async function invokeGatewayAction(client: AgentActionClient, args: CapabilityArgs, view: ActionView, execution: ActionToolExecution,
   review?: ReturnType<PrologueActionReviews["forCall"]>, pinnedRevisions?: ReadonlyMap<string, string>): Promise<string> {
-  // A change stops being waited on before the SDK deadline, so the original uncertainty reaches the ledger.
-  const local = new AbortController();
-  const follow = () => local.abort(signal.reason);
-  if (signal.aborted) follow(); else signal.addEventListener("abort", follow, { once: true });
-  const deadline = write && timeoutMs > 10_000 ? setTimeout(() => local.abort(new ActionError("actions.timeout", "ran out of time")), timeoutMs - 5_000) : undefined;
-  let call: Promise<unknown> | undefined;
   try {
     const reference = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
-    const rawInput = gatewayInput(view, args);
-    const preparedInput = write ? rawInput : withPinnedKnowledgeRevision(reference, rawInput, pinnedRevisions);
-    call = client.invoke(reference, preparedInput, local.signal, undefined, review?.control);
-    call.catch(() => undefined);
-    const result = write ? await Promise.race([call, abortedBy(local.signal)]) : await call;
-    local.signal.throwIfAborted();
-    if (!write) assertPinnedMaterialResult(reference, preparedInput, result, pinnedRevisions);
+    const input = withPinnedKnowledgeRevision(reference, gatewayInput(view, args), pinnedRevisions);
+    const result = await execution.invoke(client, view, input, review);
+    assertPinnedMaterialResult(reference, input, result, pinnedRevisions);
     return JSON.stringify(result) ?? "null";
   } catch (error) {
-    const code = (error as { code?: unknown })?.code;
-    if (write && (local.signal.aborted || code === "actions.output_invalid_after_effect")) {
-      if (call && local.signal.aborted) review?.keepLateResult?.(call);
-      throw new ActionError("actions.outcome_unknown", `"${view.provider.title} · ${view.action.title}" was sent but did not finish (${local.signal.aborted ? "it ran out of time or was stopped" : "its result was invalid"}); it may or may not have taken effect. Do not submit it again: first read the object back with ${GATEWAY_TOOLS.read} and tell the person what actually happened.`);
-    }
     throw await inputRefusal(error, view.action.input_schema, fitsContract(client, view, args));
-  } finally { clearTimeout(deadline); signal.removeEventListener("abort", follow); }
+  }
 }
 
 /**
@@ -353,8 +362,9 @@ function gatewayToolDefinitions(timeoutMs: number) {
     registration: { name, description, parameters, effectKind, timeoutMs },
   });
   return [
-    tool(GATEWAY_TOOLS.find, "Search available capabilities in this scope by provider or name (e.g. \"Pages 新建\"). Returns exact identity, read/change effect, and input schema; unavailable matches appear last with their reason.",
-      { type: "object", properties: { query: { type: "string", description: "Words from the provider or capability name, separated by spaces." } }, required: ["query"] }, "read"),
+    tool(GATEWAY_TOOLS.find, "Search capabilities in this scope by provider or name. Returns identities, effects and input schemas, with unavailable matches last. Pass next_cursor with the same query to read the next page. A null next_cursor ends the results.",
+      { type: "object", properties: { query: { type: "string", description: "Words from the provider or capability name, separated by spaces." },
+        cursor: { type: ["string", "null"] }, page_size: { type: "integer", minimum: 1, description: "Number of matches to return on this page." } }, required: ["query"] }, "read"),
     tool(GATEWAY_TOOLS.read, `Run a read-only capability with its exact identity from find-capabilities or a catalog. For auto skills listed in the methods catalog, call ${SKILLS_PROVIDER_ID} / ${skillCatalogActions.readBodies.capability_id}@${skillCatalogActions.readBodies.version} with {"refs":["s1"]} (or complete SkillRef) and ${skillCatalogActions.readResource.capability_id}@${skillCatalogActions.readResource.version} with {"ref":"s1","path":"..."}; weigh description, when_to_use, and when_not_to_use, read only what fits this task (at most ${SKILL_ROUND_AUTO_LIMIT} auto skills per round; user-named skills are already loaded and do not count).`, CAPABILITY_PARAMETERS, "read"),
     tool(GATEWAY_TOOLS.change, "Run a capability that changes data with its exact identity. The person reviews the exact capability and input before execution; do not ask separately.", CAPABILITY_PARAMETERS, "external_send"),
     tool(GATEWAY_TOOLS.direct, "Run a change marked 可撤销 (use: change-reversible) directly without confirmation when the person asked for that exact effect; it can be undone from the work. Use change-capability for all other changes.", CAPABILITY_PARAMETERS, "external_send"),
@@ -400,7 +410,7 @@ function gatewayToolDefinitions(timeoutMs: number) {
 /** One pack for the Host capability directory, re-read for each operation. Every change keeps its exact review. */
 export function prologueActionGateway(
   gateway: Gateway,
-  timeoutMs = DEFAULT_TOOL_LIMITS.maxTimeoutMs,
+  timeoutMs = Number.MAX_SAFE_INTEGER,
   runSignal?: AbortSignal,
   reviews?: PrologueActionReviews,
   pinnedRevisions?: ReadonlyMap<string, string>,
@@ -411,6 +421,7 @@ export function prologueActionGateway(
   const offered = new Set<string>();
   const declared = declaredCapabilities(gateway);
   const guarded = (run: GatewayToolRun) => guardGatewayTool(run, runSignal);
+  const change = (run: GatewayToolRun) => guardGatewayTool(run, runSignal, reviews);
   const current = async (args: CapabilityArgs, write: boolean): Promise<ActionView> => {
     const view = await exactBoundActionView(gateway.client, { capability_id: args.capability_id, version: args.version, provider_id: args.provider_id });
     if (!view || !view.action.audiences.includes("agent")) {
@@ -426,25 +437,18 @@ export function prologueActionGateway(
   };
   const executors: Record<string, ToolRunner> = {
     [GATEWAY_TOOLS.find]: guarded(async args => {
-      const query = typeof args.query === "string" ? args.query.trim().toLowerCase() : "";
-      const terms = query.split(/\s+/).filter(Boolean);
-      const views = (await gateway.client.discover()).filter(view => view.action.audiences.includes("agent"));
-      const scored = views.map(view => {
-        const hay = `${view.provider.title} ${view.action.title} ${view.capability_id} ${view.action.description} ${scenarioDescription(view)}`.toLowerCase();
-        const head = `${view.provider.title} ${view.action.title}`.toLowerCase();
-        const hits = terms.filter(term => hay.includes(term)).length;
-        return { view, score: hits * 10 + terms.filter(term => head.includes(term)).length * 5 };
-      }).filter(row => terms.length === 0 || row.score > 0).sort((a, b) => Number(b.view.availability.available) - Number(a.view.availability.available) || b.score - a.score);
-      if (!scored.length) return JSON.stringify({ found: 0, note: "Nothing matches; try the provider's name or a shorter word from the capability directory." });
-      for (const row of scored.slice(0, FIND_LIMIT)) { known.add(row.view.capability_id); offered.add(offeredKey(row.view)); declared.note(row.view); }
-      return JSON.stringify({ found: scored.length, shown: Math.min(scored.length, FIND_LIMIT), capabilities: scored.slice(0, FIND_LIMIT).map(row => describe(row.view, mayRunDirect(row.view, gateway.client.direct?.(row.view)))) });
+      const page = findCapabilityPage(await gateway.client.discover(), args);
+      for (const view of page.items) { known.add(view.capability_id); offered.add(offeredKey(view)); declared.note(view); }
+      return JSON.stringify({ found: page.total, shown: page.items.length, next_cursor: page.next_cursor,
+        capabilities: page.items.map(view => describe(view, mayRunDirect(view, gateway.client.direct?.(view)))),
+        ...(page.total === 0 ? { note: "Nothing matches; try the provider's name or a shorter word from the capability directory." } : {}) });
     }),
-    [GATEWAY_TOOLS.read]: guarded(async (args, signal) => {
+    [GATEWAY_TOOLS.read]: guarded(async (args, execution) => {
       const parsed = parseCapability(args);
-      return invokeGatewayAction(gateway.client, parsed, await current(parsed, false), signal, timeoutMs, false, undefined, pinnedRevisions);
+      return invokeGatewayAction(gateway.client, parsed, await current(parsed, false), execution, undefined, pinnedRevisions);
     }),
     // A proposal for the person: recorded by the caller, checked against the capability as it is now; runs nothing.
-    [GATEWAY_TOOLS.suggest]: guarded(async args => {
+    [GATEWAY_TOOLS.suggest]: guarded(async (args, { signal, dispatchWrite }) => {
       if (!gateway.client.offer) throw new ActionError("actions.forbidden", "This round cannot offer actions.");
       // The button's own words sit beside the identity; anything else there is refused with the capability's contract.
       const { title: _title, summary: _summary, editable: _editable, missing: _missing, ...call } = args;
@@ -452,36 +456,32 @@ export function prologueActionGateway(
       const view = await exactBoundActionView(gateway.client, { capability_id: parsed.capability_id, version: parsed.version, provider_id: parsed.provider_id });
       if (!view || !view.action.audiences.includes("agent") || !view.availability.available) throw new ActionError("actions.missing", "That capability is not available here; nothing was suggested. Search again with find-capabilities.");
       try {
-        const recorded = await gateway.client.offer!({ ...offerWords(args),
-          reference: { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, input: gatewayInput(view, parsed) });
+        const recorded = await dispatchWrite(GATEWAY_TOOLS.suggest, () => gateway.client.offer!({ ...offerWords(args),
+          reference: { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, input: gatewayInput(view, parsed) }, signal));
         return JSON.stringify({ offered: recorded.offer_id, note: "Shown to the person as a button; nothing has run. Do not call change-capability for the same thing unless they ask you to." });
       } catch (error) { throw await inputRefusal(error, view.action.input_schema, fitsContract(gateway.client, view, parsed)); }
     }),
     ...delegationExecutors(gateway.client.delegate, guarded),
     ...deliveryExecutors(gateway.client.deliver, guarded),
     ...memoryExecutors(gateway.client.memory, guarded),
-    [GATEWAY_TOOLS.change]: guarded(async (args, signal, _operation, callId) => {
+    [GATEWAY_TOOLS.change]: change(async (args, execution, _operation, callId) => {
       if (!gateway.operate) throw new ActionError("actions.forbidden", "This role may only read.");
       const parsed = parseCapability(args);
       const held = reviews?.forCall(callId, GATEWAY_TOOLS.change, args);
-      try {
-        await held?.control.beforeEffect(); held?.control.assertCurrent();
-        return await invokeGatewayAction(gateway.client, parsed, held?.view ?? await current(parsed, true), signal, timeoutMs, true, held);
-      } finally { reviews?.release(callId); }
+      await held?.control.beforeEffect(); held?.control.assertCurrent();
+      return invokeGatewayAction(gateway.client, parsed, held?.view ?? await current(parsed, true), execution, held);
     }),
     // A change that says how it is undone, which the person lets run without asking: it runs now and can be taken back.
-    [GATEWAY_TOOLS.direct]: guarded(async (args, signal, _operation, callId) => {
+    [GATEWAY_TOOLS.direct]: change(async (args, execution, _operation, callId) => {
       if (!gateway.operate) throw new ActionError("actions.forbidden", "This role may only read.");
       const parsed = parseCapability(args);
       const held = reviews?.forCall(callId, GATEWAY_TOOLS.direct, args);
-      try {
-        const view = held?.view ?? await current(parsed, true);
-        if (!mayRunDirect(view, gateway.client.direct?.(view))) throw new ActionError("actions.gateway_mismatch", `This change is not one the person lets run without asking; call it with ${GATEWAY_TOOLS.change}, which asks them first.`);
-        await held?.control.beforeEffect();
-        held?.control.assertCurrent();
-        const output = await invokeGatewayAction(gateway.client, parsed, view, signal, timeoutMs, true, held);
-        return JSON.stringify({ result: JSON.parse(output), note: "It can be undone. Tell the person what changed and that they can undo it from this work's panel." });
-      } finally { reviews?.release(callId); }
+      const view = held?.view ?? await current(parsed, true);
+      if (!mayRunDirect(view, gateway.client.direct?.(view))) throw new ActionError("actions.gateway_mismatch", `This change is not one the person lets run without asking; call it with ${GATEWAY_TOOLS.change}, which asks them first.`);
+      await held?.control.beforeEffect();
+      held?.control.assertCurrent();
+      const output = await invokeGatewayAction(gateway.client, parsed, view, execution, held);
+      return JSON.stringify({ result: JSON.parse(output), note: "It can be undone. Tell the person what changed and that they can undo it from this work's panel." });
     }),
   };
   const tools = gatewayToolDefinitions(timeoutMs);
@@ -522,7 +522,7 @@ const DELEGATE_PLACEMENT = {
 } as const;
 
 /** A delegated work's delivery report: a thin call into the caller's own record of it (which names the object, the version and the round). */
-function deliveryExecutors(given: Gateway["client"]["deliver"], guarded: (run: (args: Record<string, unknown>, signal: AbortSignal) => Promise<string>) => ToolRunner): Record<string, ToolRunner> {
+function deliveryExecutors(given: Gateway["client"]["deliver"], guarded: (run: GatewayToolRun) => ToolRunner): Record<string, ToolRunner> {
   const text = (value: unknown, field: string, max: number) => {
     if (typeof value !== "string" || !value.trim() || value.length > max) throw new ActionError("actions.reference_invalid", `"${field}" must be 1–${max} characters.`);
     return value.trim();
@@ -533,7 +533,7 @@ function deliveryExecutors(given: Gateway["client"]["deliver"], guarded: (run: (
     return value.map((item, index) => text(item, `${field}[${index}]`, 200));
   };
   return {
-    [DELIVERY_TOOLS.report]: guarded(async (args, signal) => {
+    [DELIVERY_TOOLS.report]: guarded(async (args, { signal, dispatchWrite }) => {
       if (!given) throw new ActionError("actions.forbidden", "This work was handed no requirements to report against; say what you did in your reply.");
       // The object, the version and the round are the Host's to name (S-assistant-delivery-own-object): the tool's declared input has no
       // field for any of them, the runtime refuses a call that carries one, and nothing below reads one.
@@ -551,13 +551,13 @@ function deliveryExecutors(given: Gateway["client"]["deliver"], guarded: (run: (
           ...(item.hands_on === true ? { hands_on: true } : {}), ...(artifacts?.length ? { artifacts } : {}), ...(calls?.length ? { command_call_ids: calls } : {}) };
       });
       const touched = ids(args.touched, "touched");
-      return JSON.stringify({ delivery: await given.report({ summary: text(args.summary, "summary", 2000), ...(touched ? { touched } : {}), checks }, signal) });
+      return JSON.stringify({ delivery: await dispatchWrite(DELIVERY_TOOLS.report, () => given.report({ summary: text(args.summary, "summary", 2000), ...(touched ? { touched } : {}), checks }, signal)) });
     }),
   };
 }
 
 /** The delegation tools, each a thin call into the caller's delegation (which owns limits and the works themselves). */
-function delegationExecutors(given: Gateway["client"]["delegate"], guarded: (run: (args: Record<string, unknown>, signal: AbortSignal) => Promise<string>) => ToolRunner): Record<string, ToolRunner> {
+function delegationExecutors(given: Gateway["client"]["delegate"], guarded: (run: GatewayToolRun) => ToolRunner): Record<string, ToolRunner> {
   const available = () => { if (!given) throw new ActionError("actions.forbidden", "This work cannot hand out sub-tasks (a delegated work does not delegate further)."); return given; };
   const delegate = { start: (...args: Parameters<NonNullable<typeof given>["start"]>) => available().start(...args), status: (...args: Parameters<NonNullable<typeof given>["status"]>) => available().status(...args),
     follow_up: (...args: Parameters<NonNullable<typeof given>["follow_up"]>) => available().follow_up(...args), stop: (...args: Parameters<NonNullable<typeof given>["stop"]>) => available().stop(...args) };
@@ -566,7 +566,7 @@ function delegationExecutors(given: Gateway["client"]["delegate"], guarded: (run
     return value.trim();
   };
   return {
-    [DELEGATION_TOOLS.start]: guarded(async args => {
+    [DELEGATION_TOOLS.start]: guarded(async (args, { signal, dispatchWrite }) => {
       // Passed whole: the delegation says when there are too many, and each text keeps the rule for brought text where it lands.
       const materials = Array.isArray(args.materials) ? args.materials.flatMap(item => item && typeof item === "object" && typeof (item as { title?: unknown }).title === "string" && typeof (item as { text?: unknown }).text === "string"
         ? [{ title: (item as { title: string }).title, text: (item as { text: string }).text }] : []) : [];
@@ -579,17 +579,19 @@ function delegationExecutors(given: Gateway["client"]["delegate"], guarded: (run
         const item = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
         return { statement: text(item.statement, `requirements[${index}].statement`, 1000), ...(item.expected === undefined ? {} : { expected: text(item.expected, `requirements[${index}].expected`, 1000) }), ...(item.requires_person === true ? { requires_person: true } : {}) };
       });
-      const started = await delegate.start({ title: text(args.title, "title", 80), brief: text(args.brief, "brief", 8000), acceptance: text(args.acceptance, "acceptance", 2000), ...(materials.length ? { materials } : {}), ...(character ? { character } : {}),
-        ...(for_event ? { for_event } : {}), ...(args.track === true ? { track: true } : {}), ...(requirements.length ? { requirements } : {}) });
+      const started = await dispatchWrite(DELEGATION_TOOLS.start, () => delegate.start({ title: text(args.title, "title", 80), brief: text(args.brief, "brief", 8000), acceptance: text(args.acceptance, "acceptance", 2000), ...(materials.length ? { materials } : {}), ...(character ? { character } : {}),
+        ...(for_event ? { for_event } : {}), ...(args.track === true ? { track: true } : {}), ...(requirements.length ? { requirements } : {}) }, signal));
       return JSON.stringify({ delegated: started, note: "It runs in the background now and you will be told when it ends or needs the person: answer the person now and end this round; do not wait for it with check-delegated-work, and do not redo its part yourself meanwhile." });
     }),
-    [DELEGATION_TOOLS.check]: guarded(async (args, signal) => {
+    [DELEGATION_TOOLS.check]: guarded(async (args, { signal }) => {
       const ids = Array.isArray(args.work_ids) ? args.work_ids.filter((id): id is string => typeof id === "string").slice(0, 20) : undefined;
       const wait = typeof args.wait_seconds === "number" ? Math.max(0, Math.min(50, Math.floor(args.wait_seconds))) * 1000 : 0;
       return JSON.stringify({ works: await delegate.status({ ...(ids ? { work_ids: ids } : {}), wait_ms: wait }, signal) });
     }),
-    [DELEGATION_TOOLS.follow]: guarded(async args => JSON.stringify({ work: await delegate.follow_up(text(args.work_id, "work_id", 200), text(args.text, "text", 8000)) })),
-    [DELEGATION_TOOLS.stop]: guarded(async args => JSON.stringify({ work: await delegate.stop(text(args.work_id, "work_id", 200)) })),
+    [DELEGATION_TOOLS.follow]: guarded(async (args, { signal, dispatchWrite }) => JSON.stringify({ work: await dispatchWrite(DELEGATION_TOOLS.follow,
+      () => delegate.follow_up(text(args.work_id, "work_id", 200), text(args.text, "text", 8000), signal)) })),
+    [DELEGATION_TOOLS.stop]: guarded(async (args, { signal, dispatchWrite }) => JSON.stringify({ work: await dispatchWrite(DELEGATION_TOOLS.stop,
+      () => delegate.stop(text(args.work_id, "work_id", 200), signal)) })),
   };
 }
 

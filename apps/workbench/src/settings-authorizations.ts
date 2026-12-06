@@ -2,6 +2,7 @@ import { escapeHtml, renderButton, renderInput, t as uiText } from "@molis-ai/mo
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AUTHORIZATION_OWNERS } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { WebProjectNavigation } from "./settings-navigation.js";
+import { renderLocalDirectorySection } from "./settings-local-directories.js";
 
 export function renderAuthorizationSettings(projects: readonly WebProjectNavigation[], current: string | null, rules = false) {
   const userProjects = projects.filter(project => project.project_id !== PERSONAL_SPACE_PROJECT_ID);
@@ -11,7 +12,7 @@ export function renderAuthorizationSettings(projects: readonly WebProjectNavigat
   const option = (id: string, title: string, selected?: boolean, hidden?: boolean) =>
     `<option value="${escapeHtml(id)}"${selected ? " selected" : ""}${hidden ? " hidden" : ""}>${escapeHtml(title)}</option>`;
   return `<section class="settings-document" data-authorization-settings data-view="${rules ? "rules" : "grants"}" aria-labelledby="settings-title">
-    <header class="settings-heading"><h1 id="settings-title">${text("manage")}</h1></header>
+    <header class="settings-heading"><h1 id="settings-title">${uiText("workbench.settings-sections.permissions-and-allowances")}</h1></header>
     <div class="authorization-view" role="group" aria-label="${text("manage")}">
       ${renderButton({ variant: "secondary", size: "sm", label: text("manage"), attrs: { "data-authorization-view": "grants", "aria-pressed": String(!rules) } })}
       ${renderButton({ variant: "secondary", size: "sm", label: text("review-history"), attrs: { "data-authorization-view": "reviews", "aria-pressed": "false" } })}
@@ -33,6 +34,7 @@ export function renderAuthorizationSettings(projects: readonly WebProjectNavigat
         </section>
       </div>
     </div>
+    ${renderLocalDirectorySection()}
   </section>`;
 }
 

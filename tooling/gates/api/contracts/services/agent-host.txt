@@ -21,7 +21,7 @@ export interface AgentActionClient {
     delegate?: AgentDelegation;
     deliver?: AgentDelivery;
     memory?: AgentMemoryTools;
-    offer?(offer: AgentActionOffer): Promise<{
+    offer?(offer: AgentActionOffer, signal?: AbortSignal): Promise<{
         offer_id: string;
     }>;
     check?(reference: ExactActionReference, input: unknown): Promise<void>;
@@ -236,13 +236,13 @@ export interface AgentDelegation {
         };
         track?: true;
         requirements?: AgentDelegatedRequirement[];
-    }): Promise<AgentDelegatedWork>;
+    }, signal?: AbortSignal): Promise<AgentDelegatedWork>;
     status(input: {
         work_ids?: string[];
         wait_ms?: number;
     }, signal?: AbortSignal): Promise<AgentDelegatedWork[]>;
-    follow_up(workId: string, text: string): Promise<AgentDelegatedWork>;
-    stop(workId: string): Promise<AgentDelegatedWork>;
+    follow_up(workId: string, text: string, signal?: AbortSignal): Promise<AgentDelegatedWork>;
+    stop(workId: string, signal?: AbortSignal): Promise<AgentDelegatedWork>;
 }
 
 export type AgentDelegationActionChoice = {
@@ -521,6 +521,7 @@ export interface AgentFrozenRole {
     directories?: RunDirectories;
     subagents?: AgentFrozenSubagentRole[];
     character?: AgentFrozenCharacter;
+    character_instructions?: string;
     role_id: string;
     version: number;
     execution: AgentRoleExecution;
@@ -532,7 +533,9 @@ export interface AgentFrozenRole {
     ending_review?: {
         prompt: AgentPromptText;
     };
-    prompts: AgentPromptText[];
+    prompts: Array<AgentPromptText & {
+        position?: "after_character";
+    }>;
     skills?: AgentRoundSkill[];
     reply_locale?: UiLanguageTag;
     instructions_trusted?: true;
@@ -571,7 +574,7 @@ export interface AgentHostApi {
 
 export type AgentHostCapabilityId = (typeof agentHostCapabilities)[keyof typeof agentHostCapabilities]["capability_id"];
 
-export type AgentHostErrorCode = "agent.runtime_unknown" | "agent.runtime_duplicate" | "agent.capability_unavailable" | "agent.role_not_declared" | "agent.role_not_frozen" | "agent.role_execution_exceeded" | "agent.directory_unauthorized" | "agent.model_not_configured" | "agent.session_unknown" | "agent.session_busy" | "agent.run_unknown" | "agent.review_unknown" | "agent.review_already_decided" | "agent.review_expired" | "agent.review_not_approved" | "agent.pending_unknown" | "agent.pending_not_open" | "agent.answer_invalid" | "agent.pinned_revision_mismatch";
+export type AgentHostErrorCode = "agent.runtime_unknown" | "agent.runtime_duplicate" | "agent.capability_unavailable" | "agent.role_not_declared" | "agent.role_not_frozen" | "agent.role_execution_exceeded" | "agent.directory_unauthorized" | "agent.model_not_configured" | "agent.material_too_large" | "agent.material_batch_too_large" | "agent.material_capacity_full" | "agent.session_unknown" | "agent.session_busy" | "agent.run_unknown" | "agent.review_unknown" | "agent.review_already_decided" | "agent.review_not_approved" | "agent.pending_unknown" | "agent.pending_not_open" | "agent.answer_invalid" | "agent.pinned_revision_mismatch";
 
 export interface AgentImageMaterial {
     material_id: string;
@@ -1673,7 +1676,6 @@ export interface AgentReviewRequest {
     kind: AgentReviewKind;
     document: AgentReviewDocument;
     requested_at: string;
-    expires_at: string | null;
 }
 
 export interface AgentReviewRow {
@@ -1684,7 +1686,7 @@ export interface AgentReviewRow {
     work_permission_available?: true;
 }
 
-export type AgentReviewStatus = "pending" | "approved" | "rejected" | "cancelled" | "expired";
+export type AgentReviewStatus = "pending" | "approved" | "rejected" | "cancelled";
 
 export interface AgentRewindReviewDocument {
     kind: "rewind";

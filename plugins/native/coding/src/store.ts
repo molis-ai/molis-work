@@ -1,7 +1,8 @@
 import {CODING_HISTORY_SCHEMA_SQL,readCodingSavedHistory} from './saved-history.js';
-import { OVERVIEW_ROW_LIMIT, type PluginDatabase, type PluginDatabaseReader, type PluginDatabaseTransaction, type PluginOverviewClient } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_ROW_LIMIT, type PluginDatabase, type PluginDatabaseReader, type PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { codingOverviewRow } from "./home-background.js";
 import { codingStoreErrors } from "./store-errors.js";
+import { overviewRows } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingLocalFailure } from "./words.js";
 import {CodingInputStore,CODING_INPUTS_SCHEMA_SQL} from './inputs.js';
@@ -44,7 +45,7 @@ export interface CreateCodingSessionInput {
   at: string;
 }
 
-/** The Coding session tables, as one current schema; Coding declares them as its project database (`CODING_PROJECT_DATABASE`). */
+/** The Coding session tables, as one current schema; Coding declares them, with the overview table, as its partition library (`CODING_DATABASE`). */
 export const CODING_SCHEMA_SQL = `
     CREATE TABLE IF NOT EXISTS coding_sessions (
       session_id TEXT PRIMARY KEY,
@@ -71,6 +72,12 @@ export const CODING_SCHEMA_SQL = `
     CREATE TABLE IF NOT EXISTS coding_plan_versions (
       session_id TEXT PRIMARY KEY,
       revision INTEGER NOT NULL CHECK (revision > 0)
+    );
+    -- The settings the session's next round starts with (intent, model, workspace), as JSON. They are this Home's own: the table is not
+    -- among the synced ones (session-replication.ts), and it has no foreign key, so a session row a sync restore rewrites keeps them.
+    CREATE TABLE IF NOT EXISTS coding_next_configuration (
+      session_id TEXT PRIMARY KEY,
+      configuration_json TEXT NOT NULL
     );
 
 
@@ -109,7 +116,19 @@ export type CodingBeforeEffect = () => Promise<void>;
  * transaction body, after `BEGIN` and in the same turn as `COMMIT`, so nothing that happened while `beforeEffect` waited slips past
  * it. A throw writes nothing.
  */
-export type CodingWriteGuard = () => void;
+export type CodingWriteGuard = (tx: PluginDatabaseTransaction) => void;
+
+/** The session's next-round settings as saved (JSON), or null when none were chosen. */
+export const configurationIn = (reader: PluginDatabaseReader, sessionId: string): string | null => {
+  const row = reader.get("SELECT configuration_json FROM coding_next_configuration WHERE session_id = ?", [sessionId]);
+  return row ? String(row.configuration_json) : null;
+};
+
+/** Saves the session's next-round settings in the caller's transaction, so they land with (or roll back with) the rest of its write. */
+export const writeConfigurationIn = (tx: PluginDatabaseTransaction, sessionId: string, configuration: string): void => {
+  tx.run("INSERT INTO coding_next_configuration (session_id, configuration_json) VALUES (?, ?) ON CONFLICT(session_id) DO UPDATE SET configuration_json = excluded.configuration_json",
+    [sessionId, configuration]);
+};
 
 const sessionIn = (reader: PluginDatabaseReader, projectId: string, sessionId: string): CodingSessionRecord => {
   const row = reader.get("SELECT * FROM coding_sessions WHERE session_id = ?", [sessionId]);
@@ -124,50 +143,57 @@ const planIn = (reader: PluginDatabaseReader, projectId: string, sessionId: stri
 };
 
 /**
- * The session tables, over the project library the platform lends the plugin (`services.project_database`). Reads are
+ * The session tables, over the partition library the platform lends the plugin (`services.database`). Reads are
  * synchronous. Every write is one transaction that first waits for `beforeEffect`; the platform checks the original call again at
  * its start, before each statement and at the commit, so a call cancelled or revoked before the commit writes nothing. A write
  * that touches several rows or tables (a plan with its session, a round's name with its state) is one transaction.
  */
 export class CodingSessionStore {
   readonly inputs: CodingInputStore;
-  /** `overview` is the platform's summary table in the partition's main database (V17); without it (a test's bare store) no row is kept. */
-  constructor(private readonly db: PluginDatabase, private readonly overview?: PluginOverviewClient) {
+  constructor(private readonly db: PluginDatabase) {
     this.inputs = new CodingInputStore(db);
   }
 
   /** Writes the session's overview row, or removes it when the list of background work has nothing to show for it, in the session's transaction. */
   private summed(tx: PluginDatabaseTransaction, sessionId: string): void {
-    if (!this.overview) return;
-    // The partition's main database holds this one project, so the session id alone finds the row.
+    // The library holds this one partition, so the session id alone finds the row.
     const row = tx.get("SELECT session_id, runtime_session_id, title, state, updated_at, steps_json, background_json, archived FROM coding_sessions WHERE session_id = ?", [sessionId]);
     const session = row && Number(row.archived) === 0 ? backgroundSessionsOf([row])[0] : undefined;
-    this.overview.join(tx, rows => {
-      if (!session) {
-        rows.remove("background_task", sessionId);
-        return;
-      }
-      const activeMarks = CODING_ACTIVE_STATES.map(() => "?").join(", ");
-      const total = Number((tx.get(
-        `SELECT count(*) AS total FROM coding_sessions WHERE archived = 0 AND (state IN (${activeMarks}) OR steps_json IS NOT NULL OR background_json IS NOT NULL)`,
+    const rows = overviewRows(tx);
+    if (!session) {
+      rows.remove("background_task", sessionId);
+      return;
+    }
+    const activeMarks = CODING_ACTIVE_STATES.map(() => "?").join(", ");
+    const total = Number((tx.get(
+      `SELECT count(*) AS total FROM coding_sessions WHERE archived = 0 AND (state IN (${activeMarks}) OR steps_json IS NOT NULL OR background_json IS NOT NULL)`,
+      [...CODING_ACTIVE_STATES],
+    ) as { total: number }).total);
+    if (total > OVERVIEW_ROW_LIMIT) {
+      // Bound background_task rows to OVERVIEW_ROW_LIMIT: keep active sessions first, then newest updated_at, evicting older overflow rows before upserting.
+      const all = backgroundSessionsOf(tx.all(
+        `SELECT session_id, runtime_session_id, title, state, updated_at, steps_json, background_json FROM coding_sessions WHERE archived = 0 AND (state IN (${activeMarks}) OR steps_json IS NOT NULL OR background_json IS NOT NULL)`,
         [...CODING_ACTIVE_STATES],
-      ) as { total: number }).total);
-      if (total > OVERVIEW_ROW_LIMIT) {
-        // Bound background_task rows to OVERVIEW_ROW_LIMIT: keep active sessions first, then newest updated_at, evicting older overflow rows before upserting.
-        const all = backgroundSessionsOf(tx.all(
-          `SELECT session_id, runtime_session_id, title, state, updated_at, steps_json, background_json FROM coding_sessions WHERE archived = 0 AND (state IN (${activeMarks}) OR steps_json IS NOT NULL OR background_json IS NOT NULL)`,
-          [...CODING_ACTIVE_STATES],
-        )).sort((a, b) => Number(b.active) - Number(a.active) || b.updated_at.localeCompare(a.updated_at) || a.session_id.localeCompare(b.session_id));
-        const evicted = all.slice(OVERVIEW_ROW_LIMIT);
-        let evictedCurrent = false;
-        for (const dropped of evicted) {
-          rows.remove("background_task", dropped.session_id);
-          if (dropped.session_id === sessionId) evictedCurrent = true;
-        }
-        if (evictedCurrent) return;
+      )).sort((a, b) => Number(b.active) - Number(a.active) || b.updated_at.localeCompare(a.updated_at) || a.session_id.localeCompare(b.session_id));
+      const evicted = all.slice(OVERVIEW_ROW_LIMIT);
+      let evictedCurrent = false;
+      for (const dropped of evicted) {
+        rows.remove("background_task", dropped.session_id);
+        if (dropped.session_id === sessionId) evictedCurrent = true;
       }
-      rows.upsert("background_task", codingOverviewRow(session));
-    });
+      if (evictedCurrent) return;
+    }
+    rows.upsert("background_task", codingOverviewRow(session));
+  }
+
+  /** The session's next-round settings as saved (JSON), or null when none were chosen. */
+  configuration(sessionId: string): string | null {
+    return configurationIn(this.db, sessionId);
+  }
+
+  /** Saves the session's next-round settings on their own (no other row changes with them). */
+  async saveConfiguration(beforeEffect: CodingBeforeEffect, sessionId: string, configuration: string): Promise<void> {
+    await this.db.transaction(beforeEffect, tx => writeConfigurationIn(tx, sessionId, configuration));
   }
 
   savedHistory(projectId:string,sessionId:string):string[] {const record=this.get(projectId,sessionId);return readCodingSavedHistory(this.db,sessionId,record.runtime_session_id);}
@@ -185,7 +211,7 @@ export class CodingSessionStore {
   async savePlan(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, expected: number, draft: CodingPlanDraft,
     guard?: CodingWriteGuard): Promise<CodingPlanDraft> {
     return this.db.transaction(beforeEffect, tx => {
-      guard?.();
+      guard?.(tx);
       sessionIn(tx, projectId, sessionId);
       if (!Number.isSafeInteger(expected) || expected < 0 || draft.revision !== expected + 1) throw codingLocalFailure("coding.server.plan-revision", "计划修订无效");
       const clock = tx.get("SELECT revision FROM coding_plan_versions WHERE session_id=?", [sessionId]);
@@ -205,7 +231,7 @@ export class CodingSessionStore {
   async confirmPlan(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, draft: CodingPlanDraft,
     guard?: CodingWriteGuard): Promise<CodingPlanDraft> {
     return this.db.transaction(beforeEffect, tx => {
-      guard?.();
+      guard?.(tx);
       const result = tx.run("UPDATE coding_plan_drafts SET draft_json = ? WHERE session_id = ? AND revision = ?",
         [JSON.stringify(draft), sessionId, draft.revision]);
       if (Number(result.changes) !== 1) throw codingStoreErrors.plan_conflict(tryUiText("coding.server.plan-changed-confirm") ?? "计划已变化，请重新查看并确认当前修订");
@@ -297,7 +323,7 @@ export class CodingSessionStore {
 
   async setState(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, state: CodingSessionState, at: string, guard?: CodingWriteGuard): Promise<CodingSessionRecord> {
     return this.db.transaction(beforeEffect, tx => {
-      guard?.();
+      guard?.(tx);
       sessionIn(tx, projectId, sessionId);
       tx.run("UPDATE coding_sessions SET state = ?, updated_at = ? WHERE session_id = ?", [state, at, sessionId]);
       this.summed(tx, sessionId);
@@ -331,7 +357,7 @@ export class CodingSessionStore {
 
   async archive(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, at: string, guard?: CodingWriteGuard, archived = true): Promise<CodingSessionRecord> {
     return this.db.transaction(beforeEffect, tx => {
-      guard?.();
+      guard?.(tx);
       // Archiving an archived session (or restoring an active one) is refused, never a silent success.
       if (sessionIn(tx, projectId, sessionId).archived === archived) throw codingStoreErrors.session_unknown(archived ? "会话已归档" : "会话没有归档");
       tx.run("UPDATE coding_sessions SET archived = ?, updated_at = ? WHERE session_id = ?", [archived ? 1 : 0, at, sessionId]);
@@ -344,7 +370,7 @@ export class CodingSessionStore {
   async setGoal(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, goalId: string | null, at: string,
     guard?: CodingWriteGuard): Promise<CodingSessionRecord> {
     return this.db.transaction(beforeEffect, tx => {
-      guard?.();
+      guard?.(tx);
       sessionIn(tx, projectId, sessionId);
       tx.run("UPDATE coding_sessions SET goal_id = ?, updated_at = ? WHERE session_id = ?", [goalId, at, sessionId]);
       this.summed(tx, sessionId);

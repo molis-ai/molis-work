@@ -293,7 +293,7 @@ test("a Runtime that returns wider authority than the Manifest froze has its run
   assert.equal(cancelled, true, "越权的 Run 必须被取消，不能放着继续跑");
 });
 
-function reviewRequest(reviewId: string, expiresAt: string | null = null): AgentReviewRequest {
+function reviewRequest(reviewId: string): AgentReviewRequest {
   return {
     reference: { owner: { kind: "agent-review" as const, project_id: BOARD, plugin_id: PLUGIN, install_id: "install" }, id: reviewId, version: "proposal-1" }, review_id: reviewId,
     run: { run_id: "run-1", session_id: "session-1" },
@@ -308,7 +308,6 @@ function reviewRequest(reviewId: string, expiresAt: string | null = null): Agent
       after_text: "new",
     },
     requested_at: "2026-09-19T00:00:00.000Z",
-    expires_at: expiresAt,
   };
 }
 
@@ -371,20 +370,19 @@ test("a rejected review can never be turned into permission", async () => {
   assert.equal(queue.receipt("review-2")?.note, "先别改");
 });
 
-test("an expired review is refused rather than silently approved", async () => {
+test("APR-13: a review remains visible and unapproved until the reviewer acts", async () => {
   let now = Date.parse("2026-09-19T00:00:00.000Z");
   const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store, now: () => new Date(now) });
   queue.observe(review => queue.registerDecisionHandler(review.review_id, async (_input, commit) => commit()));
-  queue.request(reviewRequest("review-3", "2026-09-19T00:01:00.000Z"));
+  queue.request(reviewRequest("review-3"));
   assert.deepEqual(queue.list(BOARD, "pending").map((item) => item.review_id), ["review-3"]);
 
-  now = Date.parse("2026-09-19T00:02:00.000Z");
-  assert.equal(queue.receipt("review-3")?.status, "expired");
+  now = Date.parse("2026-09-21T00:02:00.000Z");
+  assert.deepEqual(queue.list(BOARD, "pending").map(item => item.review_id), ["review-3"]);
+  assert.throws(() => queue.consumeApproval("review-3"), { code: "agent.review_not_approved" });
+  await queue.respond({ review_id: "review-3", version: "proposal-1", decision: "approve", actor_id: "tester" });
+  assert.equal(queue.receipt("review-3")?.decided_by, "tester");
   assert.deepEqual(queue.list(BOARD, "pending"), []);
-  await assert.rejects(
-    () => queue.respond({ review_id: "review-3", version: "proposal-1", decision: "approve", actor_id: "tester" }),
-    (error: unknown) => error instanceof ActionError && error.code === "agent.review_expired",
-  );
 });
 
 test("stopping a run withdraws everything still pending for it", async () => {

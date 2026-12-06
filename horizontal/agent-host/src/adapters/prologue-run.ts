@@ -1,3 +1,5 @@
+import { addMaterialBytes } from "./prologue-frozen.js";
+import { markDispatchRefusal } from "../inference.js";
 import { bindBusinessSubagent } from "./prologue-business-child.js";
 import { childSetup } from "./prologue-child-setup.js";
 import { sessionOpeningReader, canonicalCallerOpening } from "./prologue-session-opening.js";
@@ -146,7 +148,7 @@ async function roundChecks(deps: RunDeps, input: PrologueStartInput, index: Sess
  * What the round is given to read beside its task: the person's text materials, where its plan stands, where its boards
  * are, and in a main round the messages left for it.
  */
-async function roundMaterials(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, session: Session, none: boolean, onBoard: boolean, plan: PrologueStartInput["provenance"]["frozen"]["execution_plan"], textResources: Array<{ ref: ExactRef<"resource">; as: "original" }>) {
+async function roundMaterials(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, session: Session, none: boolean, onBoard: boolean, plan: PrologueStartInput["provenance"]["frozen"]["execution_plan"]) {
   const { runtime, stepBoards, conversationBoards, messages } = deps;
   const continued = input.provenance.frozen.continues_plan_of;
   // A confirmed plan's steps become cells on the conversation's board; a continued plan keeps its cells — with every
@@ -159,19 +161,33 @@ async function roundMaterials(deps: RunDeps, input: PrologueStartInput, index: S
   const earlier = earlierAttempt ? placeOf(earlierAttempt, await conversationBoards.open(session.ref.id)) : undefined;
   // The plan as it stands travels with this round's task, where it reads as newer than the conversation before it.
   const digest = stepBoard ? await stepBoards.digest(stepBoard, session.ref.id) : earlier ? await stepBoards.standing(earlier, session.ref.id) : "";
-  if (digest) textResources.push({ ref: await stageTextResource(runtime, digest, "agent-board-digest"), as: "original" });
+  const blocks = (input.text_materials ?? []).map(item => ({ text: agentTextMaterialContent(item), label: "agent-material" }));
+  if (digest) blocks.push({ text: digest, label: "agent-board-digest" });
   // Where this conversation's board and its project's board are: the project board has a cell for every conversation with
   // unfinished work, and that cell's id is the conversation's board, which a round names to hand work to it.
   if (onBoard && !index.parent_run) {
     const ids = await conversationBoards.ids(session.ref.id);
-    textResources.push({ ref: await stageTextResource(runtime, `本对话的任务板：${ids.conversation}。所在项目的任务板：${ids.project}（只读；每段还有事没办完的对话在上面有一格，格的编号就是那段对话的任务板）。`, "agent-boards"), as: "original" });
+    blocks.push({ text: `本对话的任务板：${ids.conversation}。所在项目的任务板：${ids.project}（只读；每段还有事没办完的对话在上面有一格，格的编号就是那段对话的任务板）。`, label: "agent-boards" });
   }
   const project = index.owner.project_id;
   const projectDirectory = !none && !index.parent_run ? input.root_path : undefined;
   if (projectDirectory) {
     // Messages other sessions left for this one while it was not running.
     const inbox = await messages.inbox(session.ref.id, project).catch(() => "");
-    if (inbox) textResources.push({ ref: await stageTextResource(runtime, inbox, "agent-session-inbox"), as: "original" });
+    if (inbox) blocks.push({ text: inbox, label: "agent-session-inbox" });
+  }
+  const textResources: Array<{ ref: ExactRef<"resource">; as: "original" }> = [];
+  try {
+    // The board and inbox can add text after the submitted materials passed the first check.
+    let bytes = 0;
+    for (const block of blocks) bytes = addMaterialBytes(bytes, block.text);
+    for (const { text, label } of blocks) textResources.push({ ref: await stageTextResource(runtime, text, label), as: "original" });
+  } catch (error) {
+    await Promise.allSettled(textResources.map(item => runtime.resources.revoke(item.ref)));
+    const code = (error as { code?: string })?.code;
+    if (code === "RESOURCE_CAPACITY_FULL") throw markDispatchRefusal(agentErrors.material_capacity_full("正在处理的材料已占满空间，请等其他工作结束后再发"));
+    if (error instanceof Error && (code === "agent.material_too_large" || code === "agent.material_batch_too_large")) throw markDispatchRefusal(error);
+    throw error;
   }
   return { textResources, stepBoard, projectDirectory };
 }
@@ -791,15 +807,13 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const resolveHostTool = (tool: string) => toolOverrides.get(tool) ?? prologueToolName(tool);
     const methods = inlineMethods(runtime, state.registeredMethods, input.skills ?? [],
       hostSystemTools(input).filter(tool => !excludedHostTools.has(tool) || toolOverrides.has(tool)), resolveHostTool);
-    const textResources: Array<{ ref: ExactRef<"resource">; as: "original" }> = [];
-    for (const material of input.text_materials ?? []) textResources.push({ ref: await stageTextResource(runtime, agentTextMaterialContent(material), "agent-material"), as: "original" });
     const { childRoots, childRoles, childInstructions } = await childSetup(deps, input, actionTools?.names ?? [], work);
     const plan = input.provenance.frozen.execution_plan;
     // A round works on the board when it carries a plan, may hand out sub-tasks, or holds any tool the catalog marks as
     // working on the board (a delegation tool of the capability gateway included): it stands on its conversation's board,
     // and is told once how the board is used.
     const onBoard = Boolean(plan) || childRoles.size > 0 || worksOnBoard([...input.character.tools, ...(actionTools?.names ?? [])]);
-    const materials = await roundMaterials(deps, input, index, session, mode.none, onBoard, plan, textResources);
+    const materials = await roundMaterials(deps, input, index, session, mode.none, onBoard, plan);
     surface = await roundSurface(deps, input, index, session, mode.business, surfaceControl);
     // A round the person queued and starts now anyway: its queue cell is settled by the person and its wait goes with it,
     // so nothing starts it a second time and the cell does not keep the conversation waiting on them. A start revoked or

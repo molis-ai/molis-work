@@ -6,7 +6,7 @@ import type { UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
 import { requireSynchronous, type ActionReference, type ActionSkillRound, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { skillRefKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { currentCharacterMatches } from "./character-import.js";
-import { characterVersionMatchesSelection } from "@molis-ai/molis-work-contracts/modules/characters";
+import { characterMatchesSelection } from "@molis-ai/molis-work-contracts/modules/characters";
 import type {
   AgentManifest,
   AgentPromptText,
@@ -18,6 +18,7 @@ import type {
   AgentActionClient,
   AgentActionOffer,
   AgentFrozenCharacter,
+  AgentFrozenRole,
   AgentFrozenSubagentRole,
   AgentMcpLibrary,
   AgentRunHandle,
@@ -82,9 +83,7 @@ function declaredSidePrompt(authority: PromptAuthority, promptId: string | undef
 export function composeRolePrompts(
   role: AgentRoleDeclaration,
   authority: PromptAuthority,
-  character?: AgentFrozenCharacter,
-  characterInstructions?: string,
-): AgentPromptText[] {
+): AgentFrozenRole["prompts"] {
   const available = authority.prompts ?? [];
   const named = role.prompts;
   const own = named === undefined
@@ -102,12 +101,12 @@ export function composeRolePrompts(
     // arrives on the project channel is the project layer.
     layer: "project" as const,
   }));
-  // A member's text is its own version (its sections over the original's), so it is its own prompt line.
-  const characterPrompt: AgentPromptText[] = character ? [character.version.kind === "personal"
-    ? { prompt_id: `character-${character.character_id}`, version: character.version.version, layer: "role", body: characterInstructions ?? character.instructions }
-    : { prompt_id: `character-member-${character.version.member_id}`, version: character.version.member_version, layer: "role", body: characterInstructions ?? character.instructions }] : [];
   // Last, after the layers: whatever language the texts before it are written in, this is what the reply follows.
-  return [...orderPromptsByLayer([...own, ...characterPrompt, ...project]), ...(authority.reply_language ? [{ ...authority.reply_language.prompt }] : [])];
+  const prompts: AgentFrozenRole["prompts"] = orderPromptsByLayer([...own, ...project]).map(prompt => ({
+    ...prompt, position: prompt.layer === "project" || prompt.layer === "task" ? "after_character" : undefined,
+  }));
+  if (authority.reply_language) prompts.push({ ...authority.reply_language.prompt, position: "after_character" });
+  return prompts;
 }
 
 /**
@@ -249,24 +248,21 @@ export function checkStartSession(session: AgentSessionView, request: AgentStart
  * The Character the round runs as, at the exact version the person picked and resolved by the Host, and the built-in tools
  * it leaves the round (never more than the role's). Only the Run's selected imported Skills travel with it.
  */
-export function selectStartCharacter(role: AgentRoleDeclaration, request: AgentStartRequest, authority: AgentStartAuthority, previous?: AgentFrozenCharacter) {
+export function selectStartCharacter(role: AgentRoleDeclaration, request: AgentStartRequest, authority: AgentStartAuthority) {
   let character: AgentFrozenCharacter | undefined;
   let hostTools = [...(role.host_tools ?? [])];
   const choice = request.character;
   if (choice !== undefined && choice !== null && choice.kind !== "assistant") {
     const declared = authority.manifest.characters;
     if (!declared || declared.selection !== "optional-role" || declared.scope !== "owner"
-      || !declared.role_ids.includes(role.role_id) || !authority.resolveCharacter || !authority.characterVersion) {
+      || !declared.role_ids.includes(role.role_id) || !authority.resolveCharacter || !authority.readCharacter) {
       throw agentErrors.capability_unavailable("当前调用方或执行方式未开放角色选择");
     }
     const id = choice.kind === "personal" ? (choice as { character_id?: unknown }).character_id : choice.kind === "project" ? (choice as { member_id?: unknown }).member_id : undefined;
     if (typeof id !== "string" || !id.trim() || id.length > 200 || Object.keys(choice).length !== 2) throw agentErrors.capability_unavailable("角色选择无效");
-    // The same choice as the session's last round keeps that round's version (the task stays as it started); a new choice is
-    // resolved by Characters now, which refuses one turned off. The caller never names a version.
-    const same = previous && characterVersionMatchesSelection(previous.version, choice);
-    character = structuredClone(same ? authority.characterVersion(previous.version, request.actor_id) : authority.resolveCharacter(choice, request.actor_id));
-    if (!characterVersionMatchesSelection(character.version, choice) || (same && !currentCharacterMatches(previous, character, request.project_id, request.actor_id))
-      || character.owner_actor_id !== request.actor_id || (character.version.kind === "project" ? character.project_id !== request.project_id : character.project_id !== null)) {
+    character = structuredClone(authority.resolveCharacter(choice, request.actor_id));
+    if (!characterMatchesSelection(character.ref, choice)
+      || character.owner_actor_id !== request.actor_id || (character.ref.kind === "project" ? character.project_id !== request.project_id : character.project_id !== null)) {
       throw agentErrors.capability_unavailable("角色来源与本轮项目、所有者或选择不一致");
     }
     if (character.host_tools !== null) {
@@ -276,7 +272,7 @@ export function selectStartCharacter(role: AgentRoleDeclaration, request: AgentS
   }
   if (character && request.character_skill_ids !== undefined) {
     const ids = request.character_skill_ids;
-    if (!Array.isArray(ids) || ids.length > 200 || new Set(ids).size !== ids.length || ids.some(id => typeof id !== "string" || !character!.import_snapshot?.skills.some(skill => skill.id === id))) throw new Error("本轮选择的 Skill 不在角色固定版本中");
+    if (!Array.isArray(ids) || ids.length > 200 || new Set(ids).size !== ids.length || ids.some(id => typeof id !== "string" || !character!.import_snapshot?.skills.some(skill => skill.id === id))) throw new Error("本轮选择的 Skill 不在本轮角色中");
     // Keep only selected skill bodies in this Run's immutable record.
     if (character.import_snapshot) character.import_snapshot.skills = character.import_snapshot.skills.filter(skill => ids.includes(skill.id));
   }
@@ -284,16 +280,16 @@ export function selectStartCharacter(role: AgentRoleDeclaration, request: AgentS
 }
 
 /**
- * The authority checks the round runs under, each also checking the role's frozen version can still be read: a member removed or an
+ * The authority checks the round runs under, each also checking the selected role still belongs to the caller and project: a member removed or an
  * original deleted stops the round where it is; a role turned off does not (it only stops new choices).
  */
 export function startGuards(authority: AgentStartAuthority, character: AgentFrozenCharacter | undefined, request: AgentStartRequest) {
   const validateCharacter = character ? () => {
     let current: AgentFrozenCharacter;
-    try { current = authority.characterVersion!(character.version, request.actor_id); }
-    catch { throw agentErrors.capability_unavailable("这一轮所用的角色版本已移出或删除，请另选角色后继续"); }
+    try { current = authority.readCharacter!(character.ref, request.actor_id); }
+    catch { throw agentErrors.capability_unavailable("这一轮所用的角色已移出或删除，请另选角色后继续"); }
     if (!currentCharacterMatches(character, current, request.project_id, request.actor_id)) {
-      throw agentErrors.capability_unavailable("角色版本与本轮固定的不一致，请另选角色后继续");
+      throw agentErrors.capability_unavailable("角色来源与本轮固定的不一致，请另选角色后继续");
     }
   } : undefined;
   const assertBeforeStart = () => { requireSynchronous(authority.assertBeforeStart?.(), "最终授权检查必须同步完成"); validateCharacter?.(); };

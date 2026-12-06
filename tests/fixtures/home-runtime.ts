@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
+import { IncomingMessage, ServerResponse } from "node:http";
+import { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer } from "./local-web-core.js";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, recordInstallConsent, runningPluginPlatform, type WebServerOptions } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, recordInstallConsent, runningPluginPlatform, type WebServerOptions, type WebSessions } from "@molis-ai/molis-work-app-local-host";
 import { capability, permissionScopeKey, type PermissionScope } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -20,6 +22,21 @@ import { testPluginUuid } from "./plugin-uuids.js";
 export const deferred = () => { let resolve!: () => void; return { promise: new Promise<void>(done => { resolve = done; }), resolve }; };
 export const person = (permissions: readonly string[], projectId: string | null = null): ActionCallContext =>
   ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions });
+
+/** A fresh browser navigation or a request authenticated with the test Host's control credential. */
+export function pageIssuer(sessions: WebSessions, kind: "browser" | "native", control = "workbench"): IncomingMessage {
+  const request = new IncomingMessage(new Socket());
+  request.headers.host = "127.0.0.1";
+  if (kind === "browser") {
+    request.method = "GET"; request.url = "/";
+    sessions.bind(request, control, new ServerResponse(request));
+  } else {
+    request.method = "POST"; request.url = "/api/host/plugin-pages";
+    request.headers["x-molis-work-control-token"] = control;
+    sessions.bind(request, control);
+  }
+  return request;
+}
 
 async function within(name: string, operation: Promise<unknown>) {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -109,7 +126,7 @@ export function homeProbe(name = "homeprobe", version = "1.0.0", scope: "home" |
   const contexts: PluginStartContext[] = [], stopped: unknown[] = [];
   const routed: Array<string | null> = [];
   const instruction = defineInstructionPrompt({ owner_id: id, prompt_id: "summarize", version: 1, title: "Home 摘要", purpose: "概括本次材料",
-    used_by: ["Home 探针"], body: "用一句话概括材料。" });
+    used_by: [{ literal: "Home 探针" }], body: "用一句话概括材料。" });
   const action = <Input, Output>(suffix: string, declared: "home" | "project", required: string[], operation: "query" | "command", input: ActionSchema): ActionDefinition<Input, Output> =>
     ({ capability_id: `${name}.${suffix}`, version: 1, operation, action: { title: suffix, description: "Home 实例的真实动作", scope: scope === "project" ? "project" : declared, permissions: required,
       kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", audiences: ["user", "mcp"], subject_kinds: [], input_schema: input } });

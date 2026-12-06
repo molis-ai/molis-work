@@ -102,13 +102,26 @@ for (const { boundary, action } of scenarios) {
     assert.equal((await formal()).length, 0);
     assert.equal((await candidates()).length, 0);
     if (action === "stop" || action === "pause") {
+      const workDelegation = async () => (await system.agentHost.workDelegations?.("prologue")?.list())?.find(entry =>
+        entry.subject.kind === "work" && entry.subject.work.id === sent.work.work_id);
+      let lifecycleAtStop: string | undefined;
+      if (action === "stop") {
+        const control = adapter.control.bind(adapter);
+        t.mock.method(adapter, "control", async (...args: Parameters<typeof control>) => {
+          if (args[0].run_id === sent.run_id && args[1].kind === "stop") lifecycleAtStop = (await workDelegation())?.lifecycle;
+          return control(...args);
+        });
+      }
       const controlled = await home.web.post<AssistantWorkView>(`/api/assistant/works/${sent.work.work_id}/control`, { kind: action });
       assert.equal(controlled.work.state, action === "stop" ? "stopped" : "paused");
       assert.equal(current.store.get(LOCAL_PERSON_ACTOR_ID, sent.work.work_id).continuation_hold, action === "stop" ? "stopped" : "paused");
       if (action === "stop") {
-        const delegations = await system.agentHost.workDelegations?.("prologue")?.list();
-        const workDelegation = delegations?.find(entry => entry.subject.kind === "work" && entry.subject.work.id === sent.work.work_id);
-        assert.equal(workDelegation?.lifecycle, "ending", "work delegation stays in ending while the in-flight remember tool has not unwound yet");
+        assert.equal(lifecycleAtStop, "ending", "the delegation is ending before the original Run processes Stop");
+        await untilSetup(async () => (await workDelegation())?.lifecycle === "ended" || undefined, "the delegation ends on the Run receipt while the memory owner is still held");
+        const receipt = await adapter.read({ session_id: sent.work.session_id!, run_id: sent.run_id! });
+        assert.equal(receipt.phase, "reconcile-required", "the dispatched write has no owner result at Stop");
+        assert.ok(receipt.ended_at, "the original Run has ended");
+        assert.equal(captured?.[0].signal?.aborted, true, "the held owner can no longer commit");
       }
     } else if (action === "withdraw" || action === "withdraw-unrelated") {
       const withdrawnId = action === "withdraw" ? inputId! : unrelatedId!;
@@ -134,17 +147,14 @@ for (const { boundary, action } of scenarios) {
     if (action === "pause") await home.web.post(`/api/assistant/works/${sent.work.work_id}/control`, { kind: "stop" });
     const ended = await untilSetup(async () => {
       const run = await adapter.read({ session_id: sent.work.session_id!, run_id: sent.run_id! });
-      return ["completed", "failed", "stopped", "cancelled"].includes(run.phase) ? run : undefined;
+      const settled = action === "stop" ? run.phase === "reconcile-required" && run.ended_at !== null
+        : ["completed", "failed", "stopped", "cancelled"].includes(run.phase);
+      return settled ? run : undefined;
     }, "the actual Run settles after the tool returns");
-    if (action === "stop") {
-      await untilSetup(async () => {
-        const delegations = await system.agentHost.workDelegations?.("prologue")?.list();
-        const workDelegation = delegations?.find(entry => entry.subject.kind === "work" && entry.subject.work.id === sent.work.work_id);
-        return workDelegation?.lifecycle === "ended" ? workDelegation : undefined;
-      }, "deferred finishEnd transitions work delegation from ending to ended after Run settles");
-    }
-    if (action === "withdraw-unrelated" || action === "revoke") {
+    if (action === "stop") assert.ok(writeResult.error, "the released owner reports its actual refusal");
+    if (action === "none" || action === "withdraw-unrelated" || action === "revoke")
       assert.equal(captured?.[0].signal?.aborted, false, "success or permission failure did not abort this completed invocation");
+    if (action === "withdraw-unrelated" || action === "revoke") {
       // The public withdrawal still reaches its validated owner seam, even when
       // SDK refuses an already-read input. Completed/failed tools have unbound.
       await home.web.post(`/api/assistant/works/${sent.work.work_id}/control`, { kind: "withdraw", run_id: sent.run_id!, input_id: inputId! }).catch(() => undefined);

@@ -47,7 +47,7 @@ export function createAppearanceOwner<Locale extends string>(home: string, optio
     provider(): ActionProviderRegistration {
       const { get, apply } = appearanceSelectionActions;
       return {
-        provider: { provider_id: APPEARANCE_PROVIDER_ID, kind: "system", title: "外观" },
+        provider: { provider_id: APPEARANCE_PROVIDER_ID, kind: "system", title: "外观", title_text: { owner: "workbench", key: "workbench.provider.appearance" } },
         definitions: [get, apply],
         handlers: [
           bindActionHandler(get, () => selection.get()),

@@ -53,7 +53,7 @@ export function homePagesPorts(
       });
     },
     openPreviewSession: (caller: ActionExecutionContext, version: HomePageVersion) => {
-      const { page_session_id } = pluginPagesFor(homeDirectory).homePages.openPreview(caller.project_id!, caller.actor_id, version);
+      const { page_session_id } = pluginPagesFor(homeDirectory).homePages.openPreview(caller.project_id!, caller.actor_id, version, caller.signal);
       return { page_session_id };
     },
     recordSelection: (caller, stage, page, revision, requestId) => {

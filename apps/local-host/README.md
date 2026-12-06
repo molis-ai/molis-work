@@ -102,7 +102,9 @@ Schedule 的提醒在项目动作目录直接注册，Scheduler 装配时绑定�
 
 ## 公共搜索与证据
 
-`createSearchEvidenceRuntime` 装配 SEL 的公共 web query、可信身份、intent 持久化和 Storage 正文端口；关闭时取消并等待在途操作和传输，再由数据库所有者关闭连接。`createSourcePullRuntime` 注入 RSS Runtime、来源路由、条件请求游标和 receipt。到 AnySearch 的出站只有一条：`anysearch-transport.ts`，由 `createSearchEvidenceRuntime` 默认装配，Feed 的网页搜索用它；平台默认网页搜索的内置来源也直接经它发一次 search（`connector-web-search.ts`，不建 SEL 运行时）（固定主机、只连公网地址并钉住、请求 64 KiB 与响应 1 MiB 上限、不跟随跳转；主机名经 `resolveModelHostname`，系统解析返回 198.18/15 假地址且设了代理变量时改由公共 DNS 核验）。SEL 自带的钉死 HTTPS 宿主不再使用，`tests/anysearch-single-owner.test.ts` 守着这一点。搜索意图只用 `search-store-v1` 一个命名空间；现有账本缺少原密钥或认证失败即拒绝，不切换命名空间绕过。正文只认 Storage 的现行目录与单密钥，不就地迁移。
+`createSearchEvidenceRuntime` 装配 SEL 的公共 web query、可信身份、intent 持久化和 Storage 正文端口；关闭时取消并等待在途操作和传输，再由数据库所有者关闭连接。`createSourcePullRuntime` 注入 RSS Runtime、来源路由、条件请求游标和 receipt。到 AnySearch 的出站只有一条：`anysearch-transport.ts`，由 `createSearchEvidenceRuntime` 默认装配，Feed 的网页搜索用它；平台默认网页搜索的内置来源也直接经它发一次 search（`connector-web-search.ts`，不建 SEL 运行时）（固定主机、只连公网地址并钉住、请求 64 KiB 与响应 1 MiB 上限、不跟随跳转；主机名经 `resolveModelHostname`，系统解析返回 198.18/15 假地址且设了代理变量时向本机配置的 DNS 核验目标的 A 和 AAAA 记录）。SEL 自带的钉死 HTTPS 宿主不再使用，`tests/anysearch-single-owner.test.ts` 守着这一点。搜索意图只用 `search-store-v1` 一个命名空间；现有账本缺少原密钥或认证失败即拒绝，不切换命名空间绕过。正文只认 Storage 的现行目录与单密钥，不就地迁移。
+
+The workbench paste field binds one exact URL to its installation and direct human call. The Host queue preserves the registered user action for that request. The reader pins every hop, accepts loopback answers only for explicit loopback hosts, and returns the upstream HTTP status. Plugin self-calls and discovered links use the public-address policy. Material reads and AnySearch honor the system HTTP(S) proxy and `NO_PROXY`. A SOCKS-only route returns a localized proxy configuration error before dispatch. See [Network access](../../docs/platform/NETWORK.en.md).
 
 ## 本地开发
 
@@ -150,7 +152,7 @@ Knowledge 状态薄桥在本次目录中固定同 provider/plugin/project/当前
 Memory 自动学习共享原 `memory.learn` kind 和 runner。Coding 任务只保存 canonical refs、当前安装身份及持久 installation_generation；queued 重启经正常项目装配重新进入当前安装的自有 Action，running 重启仍由 SDK 标为需对账，不重放。当前 owner 在尚未返回的嵌套形成内同步核完整来源并集，原 Run 冻结配方与当前 Memory 策略求交；缺少持久队列、来源证明或当前 owner 时明确拒绝。
 
 
-工作台页面由 `web-sessions.ts` 签发有界、精确 origin 和空间修订绑定的传输会话；HTML 与页面可读账号状态不返回宿主控制凭据。账号身份仍由既有账号会话独占，传输会话只拥有认证与 CSRF 证明。HTTP、三个 socket、插件页面和动作尾检查捕获原会话，撤销不借后继会话；受信进程认证独立，携带私有控制头的请求不签发浏览器会话。验证 `tests/security-invariants-web-sessions.test.ts`，完整范围见 [D0038 spec](../../specs/archive/daily-quality-d0038/spec.md)。
+工作台页面由 `web-sessions.ts` 签发有界、精确 origin 和空间修订绑定的传输会话。HTML 与页面可读账号状态不返回宿主控制凭据。账号身份仍由既有账号会话独占，传输会话只拥有认证与 CSRF 证明。HTTP、三个 socket 和动作尾检查捕获原会话。插件页面、页面文案、生成首页及其预览从签发时就归原 WebSession 所有，包括仅带 cookie 的 HTML 导航。原会话有效时页面可持续闲置，页面 HTTP 调用、文案释放和关页时都核对签发会话。会话到期、登出或撤销会收回页面并中止在途调用。受信本机调用方通过私有控制头开页，同一宿主下持有同一有效凭据的请求可换连接继续使用页面。凭据作用域撤销或宿主关闭时，回收该调用方的页面并中止在途调用。每个 WebSession、每个本机控制凭据作用域各自最多持有 256 项插件页面与文案授权，以及 128 项生成首页与预览。关闭页面、释放文案或取消预览会归还对应名额。进程内直接调用共用宿主自己的名额。本人在进程内打开首页预览时，调用方传入自身的取消信号，取消会阻止后续查询和在途副作用（C-09、C-11）。验证见 `tests/security-invariants-web-sessions.test.ts`、`tests/security-invariants-plugin-pages.test.ts`、`tests/home-pages-service.test.ts` 和 [D0038 spec](../../specs/archive/daily-quality-d0038/spec.md)。
 
 首次 Host 或独立 Catalog 取得 Home 所有权前，先以只读检查拒绝非空且缺少 Memory ledger 的 Home，避免拒绝后新增 owner 目录。已有 owner 的借用路径不变。早检查不授予初始化许可，取得锁后仍重新判定完整 Memory 状态。回归：`tests/cross-device-continuity.test.ts`、`tests/memory-initialization.test.ts`、`tests/security-invariants-home-storage-owner.test.ts`。
 

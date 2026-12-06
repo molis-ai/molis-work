@@ -7,6 +7,8 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionAudience, type ActionCal
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
+import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
+import { LOCAL_OWNER_PERMISSIONS } from "@molis-ai/molis-work-app-local-host";
 import { openTestHome } from "./fixtures/test-home.js";
 import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
@@ -594,6 +596,33 @@ test("WBR-06 PW-6 PW-4 S-43 from the page's action gateway, an installation with
   assert.notEqual(refused.status, 200, await refused.clone().text());
   assert.equal((await refused.json() as { code?: string }).code, "actions.plugin_permission");
   assert.equal(ran.length, 1);
+});
+
+test("113 P3 C-08 C-11 S-15 S-43 a hand-on a plugin's own page sets off answers for the held services it reaches: the page's plugin holding no connections:use is refused before the target runs; the same hand-on the person sets off outside any plugin page passes", async t => {
+  // 统筹 12-05 security review (not the user's words): option 1 (a hand-on asks the plugin only what the person turned off for it) is for the
+  // person's own act in the Host's trusted UI. A plugin's page is the plugin's own script, so the Host cannot prove the person clicked: a
+  // hand-on it sets off is asked as the plugin's own call, and the plugin must hold the held service the target names (here the person's
+  // connected accounts, which it was never given).
+  const probe = pageProbe("pagedheld", true);
+  const s = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [probe.definition] } } });
+  const project = await s.createProject("Page hand-on", []);
+  // A connection's tools name the person's connected account (`connections:use`); the person holds it over such a provider, the plugin never.
+  const uses = target("delegate.page_uses_connection", ["user", "workflow"], [PLUGIN_CONNECTIONS_PERMISSION]);
+  const ran: string[] = [];
+  t.after(s.host.actionRegistry(project.reference).registerProvider({ provider: { provider_id: "system.connectors#mcp:held-fixture", title: "Held service target", kind: "system" },
+    definitions: [uses], handlers: [{ ...uses, handle: async () => { ran.push(uses.capability_id); return "done"; } }] }));
+  const page = await openedPage(s, project.project_id, probe);
+  const refused = await page.run(uses);
+  assert.notEqual(refused.status, 200, await refused.clone().text());
+  assert.ok(["actions.plugin_permission", "actions.dependency_missing"].includes((await refused.json() as { code?: string }).code ?? ""),
+    "refused at the target, or the target is not in the directory for this hand-on at all");
+  assert.deepEqual(ran, [], "the target never ran"); assert.equal(probe.delivered(), null);
+  // The person's own act, not a plugin page's: the same action of the plugin handing on the same call passes, the plugin asked only whether
+  // the person turned the service off for it.
+  const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", project_id: project.project_id, audience: "user",
+    principal: { kind: "human", entry: "workbench" }, permissions: [...LOCAL_OWNER_PERMISSIONS, "storage:private"] };
+  assert.equal(await s.host.actionClient(project.reference).invoke(person, ref(probe.action), { op: "invoke", reference: ref(uses) }), "done");
+  assert.deepEqual(ran, [uses.capability_id]);
 });
 
 test("WBR-06 S-43 from the page's action gateway, a page opened in one project is nobody's page in another: the same page id under another project's address is refused and nothing runs", async t => {

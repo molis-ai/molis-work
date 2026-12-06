@@ -490,6 +490,19 @@ test("unknown Runtime scene exposes actual configuration targets and preserves o
     assert.equal(current()?.enabled, true, "disable also rechecks its originating management grant");
     await service.bind(context, { ...current()!, enabled: false }, { provider_id: target.provider_id, expected_revision: "concurrent-edit" });
     assert.equal(current()?.enabled, false);
+    // D-16 / C-12: a caller can use the latest target, while the owner's write still detects a racing edit.
+    const latest = { provider_id: target.provider_id };
+    await service.bind(context, value, latest);
+    assert.equal(current()?.enabled, true);
+    const pause = { ...current()!, enabled: false };
+    await assert.rejects(service.bind(context, pause, { ...latest, expected_revision: "concurrent-edit" }), { code: "actions.binding_changed" });
+    await assert.rejects(service.bind(context, pause, { ...latest, before_write: () => {
+      db.prepare("UPDATE config SET revision = 'edit-during-pause' WHERE id = 'real-slot' AND revision = ?").run(pause.revision!);
+    } }), { code: "fixture.conflict" });
+    assert.equal(current()?.revision, "edit-during-pause");
+    assert.equal(current()?.enabled, true);
+    await service.bind(context, pause, latest);
+    assert.equal(current()?.enabled, false);
     repository.save({ ...runtime.get(installed.install_id), grants: [] });
     assert.equal((await service.targets(context, fn))[0]!.availability.available, false);
     await runtime.stop(installed.install_id);

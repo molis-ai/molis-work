@@ -73,6 +73,7 @@ test("off blocks saving accepting restoring moving and importing but keeps histo
   const undo = (await service.changes(person, { scope: "personal" })).find(item => item.undoable)!;
   const candidate = await service.propose(worker, { ...proposal, text: "周报使用短段落" });
   const pack = await service.exportScope(person, "personal");
+  const historyBeforeOff = await service.history(person, kept.memory_id);
   service.savePrefs(person, "personal", "off");
   const changes = ledger.changes(person.actor_id, 100).length;
   for (const action of [
@@ -94,7 +95,13 @@ test("off blocks saving accepting restoring moving and importing but keeps histo
   assert.equal((await service.signal(person, { event_id: "off-signal-1", signal: "accepted", subject: { capability_id: "notes.write", label: "做笔记" } })).state, "off");
   assert.equal((await service.list(worker, { scope: "personal" })).items.length, 0);
   assert.equal((await service.recall(person, { scopes: ["personal"] }, { readMode: "explicit" })).state, "off");
-  assert.equal((await service.history(person, kept.memory_id)).revisions.length, 2);
+  const history = await service.history(person, kept.memory_id);
+  assert.deepEqual(history, historyBeforeOff);
+  assert.deepEqual(history.revisions.map(row => [row.version, row.by, row.text]), [
+    [kept.version, "person", kept.text],
+    [kept.version + 1, "person", "周报先写结论"],
+    [kept.version + 2, "assistant", "周报先写结论"],
+  ]);
   assert.equal((await service.exportScope(person, "personal")).entries.length, 1);
   await service.discard(person, candidate.candidate_id);
   await service.change(person, { memory_id: kept.memory_id, action: "remove" });
@@ -181,8 +188,9 @@ test("character preset resolves the existing project profile and survives restar
   assert.equal(service.prefs(character, "character").prefs.task_recall, false);
   assert.equal((await service.forRun({ ...character, person: false }, { scopes: ["character"], query: "周报" }))?.skip, true);
   service.savePrefs(character, "character", "off");
-  const preview = await service.previewScope(person, "project"); assert.equal(preview.count, 1);
-  assert.deepEqual(await service.clearScope(person, "project", preview.fingerprint), {
+  const memories = await service.list(person, { scope: "character" });
+  assert.deepEqual(memories.items.map(item => item.memory_id), [held.memory!.memory_id]);
+  assert.deepEqual(await service.clearScope(person, "project"), {
     removed: 1, complete: true, items: [{ memory_id: held.memory!.memory_id, outcome: "completed" }],
   });
 });

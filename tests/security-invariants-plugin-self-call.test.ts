@@ -87,7 +87,8 @@ for (const audience of ["user", "agent", "mcp", "workflow"] as const) {
 
 test("113 W1-e C-05 S-73 a delegated or scene call stays delegated or a scene call through the plugin's own action, never the person acting directly", async t => {
   const probe = selfCallProbe("handedin");
-  const s = await setup(t, [probe]);
+  // The plugin that hands the call in is a real one, enabled in the project (batch 113 #2627: what a handed-on call reaches is asked of it too).
+  const s = await setup(t, [probe, selfCallProbe("delegator")]);
   probe.behavior.outer = (context, caller) => context.services!.actions!.invoke(probe.actions.inner, {}, caller) as Promise<unknown>;
   const delegated: ActionCallContext = { ...s.caller("user"), delegated_by: testPluginUuid("com.example.delegator"), delegated_audience: "user" };
   const scene: ActionCallContext = { ...s.caller("user"), scene_binding: { scene_id: "scene-1", binding_id: "binding-1" } };

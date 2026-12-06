@@ -28,11 +28,19 @@ export function revisionOf(version: string | number | undefined): string | null 
   return version === undefined || version === null || version === "" ? null : String(version);
 }
 
-/** What a Send started from and brought along: the work keeps a relation to each, read from its owner later. */
-export function linkSent(relations: AssistantRelations, work: { work_id: string; scope: AssistantScope }, materials: AssistantMaterial[], context: AssistantContextSnapshot | null): void {
+/** The work has a source as soon as it exists, even if its first round cannot start. */
+export function linkWorkOrigin(relations: AssistantRelations, work: { work_id: string; scope: AssistantScope }, context: AssistantContextSnapshot | null, delegated?: AssistantMaterial): void {
+  const object = delegated?.explicit && delegated.object && !isExternalSessionMaterial(delegated) ? delegated.object
+    : context?.object && !hasExternalSessionContext(context) ? context.object : undefined;
+  if (!object) return;
+  try { relations.link(identity(work), "origin", { kind: object.kind, id: object.id, revision: revisionOf(object.version) }, "工作从这个对象开始"); }
+  catch (error) { hostLog.warn("assistant", "relation_unrecorded", error, { step: "send" }); }
+}
+
+/** Record materials only once their Send has been accepted. */
+export function linkSentMaterials(relations: AssistantRelations, work: { work_id: string; scope: AssistantScope }, materials: AssistantMaterial[]): void {
   const id = identity(work);
   try {
-    if (context?.object && !hasExternalSessionContext(context)) relations.link(id, "origin", { kind: context.object.kind, id: context.object.id, revision: revisionOf(context.object.version) }, "工作从这个对象开始");
     for (const material of materials) {
       if (!material.object || isExternalSessionMaterial(material)) continue;
       relations.link(id, "material", { kind: material.object.kind, id: material.object.id, revision: material.draft ? null : revisionOf(material.object.version) },

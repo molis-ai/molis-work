@@ -7,6 +7,7 @@ import test, { type TestContext } from "node:test";
 import { isHostEndpointPort, readMaterialLocalPage, trackHostChildEndpoint, trackHostPort } from "@molis-ai/molis-work-app-local-host";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { grantPartitionFixture, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { createExtractablePdf } from "@molis-ai/molis-work-module-shelf";
 import { grantLocalOriginal, localOriginalProbe } from "./fixtures/materials-local-original.js";
 
 /** The probes run in each partition (batch 109-3: no Home runtime runs an ordinary plugin); their actions are called as the person in one project. */
@@ -19,7 +20,7 @@ async function serve(t: TestContext, definitions: PluginDefinition[]) {
 const PAGE = `<html><head><title>本机页面</title></head><body><article><p>${"这是一个只在本机提供的页面，正文足够长，用来检查读取。".repeat(6)}</p></article></body></html>`;
 
 /** A page server on this machine's loopback that counts every request it receives. */
-async function listen(t: TestContext, route: (path: string) => { status?: number; headers?: Record<string, string>; body?: string } = () => ({})) {
+async function listen(t: TestContext, route: (path: string) => { status?: number; headers?: Record<string, string>; body?: string | Buffer } = () => ({})) {
   const hits: string[] = [];
   const server = createServer((request, response) => {
     hits.push(request.url ?? "");
@@ -160,4 +161,54 @@ test("S-44 a cancelled call, or one the Runtime stops at the last check, sends n
   await assert.rejects(readMaterialLocalPage(url, { signal: aborted.signal }), { name: "AbortError" });
   await assert.rejects(readMaterialLocalPage(url, { beforeDispatch: () => { throw Object.assign(new Error("revoked"), { code: "actions.forbidden" }); } }), { code: "actions.forbidden" });
   assert.deepEqual(page.hits, []);
+});
+
+test("C-04 D-19 only a trusted paste reads the exact local document and returns its HTTP status", async t => {
+  const probe = localOriginalProbe("pastedlinks", { permissions: ["materials:fetch"] });
+  const { host, origin, space, request, client, as } = await serve(t, [probe.definition]);
+  await grantLocalOriginal(host, space, probe);
+  const pluginActions = probe.contexts.findLast(context => context.project_id === space.project_id)!.services!.actions!;
+  const page = await listen(t, path => {
+    if (path === "/guide.md") return { status: 203, headers: { "content-type": "application/octet-stream" }, body: "# Local guide" };
+    if (path === "/data.json") return { headers: { "content-type": "application/json" }, body: '{"team":"local"}' };
+    if (path === "/report.pdf") return { headers: { "content-type": "application/pdf" }, body: createExtractablePdf("Local PDF evidence") };
+    return { status: 404 };
+  });
+  const root = `http://127.0.0.1:${page.port}`, route = `/projects/${space.project_id}/api/plugins/${probe.id}/source`;
+  const submit = (body: object, field?: string) => request(route, { method: "POST", body, headers: field ? { "x-molis-work-pasted-field": field } : {} });
+  for (const [path, text, status] of [["/guide.md", "# Local guide", 203], ["/data.json", '{"team":"local"}', 200], ["/report.pdf", "Local PDF evidence", 200]] as const) {
+    const result = await submit({ url: root + path }, "url");
+    const contents = await result.json();
+    assert.equal(result.status, 200, `${path}: ${contents.code ?? result.statusText}`);
+    assert.equal(contents.status, status);
+    assert.ok(contents.text.includes(text));
+  }
+  const missing = await submit({ url: root + "/missing" }, "url");
+  assert.equal((await missing.json()).details.status, 404);
+  const url = root + "/guide.md", fake = { url, principal: { kind: "human", entry: "workbench" }, pastedLink: url, material_link: url };
+  const own = await submit({ url: origin + "/health" }, "url");
+  assert.equal((await own.json()).code, "material.source.private_address");
+  const caller = as(probe.permissions);
+  const refusal = { code: "material.source.invalid_url" };
+  for (const input of [{ url }, fake]) {
+    await assert.rejects(client.invoke({ ...caller, audience: "agent", principal: { kind: "assistant" } }, probe.source, input), refusal);
+    await assert.rejects(pluginActions.invoke(probe.source, input), refusal);
+    await assert.rejects(client.invoke(caller, probe.source, input), refusal);
+  }
+  for (const response of [await submit(fake), await submit({ ...fake, picked: root + "/data.json" }, "picked")]) {
+    assert.equal((await response.json()).code, refusal.code);
+  }
+  const readSource = probe.behavior[probe.source.capability_id]!;
+  let nestedParent: string | undefined;
+  probe.behavior[probe.source.capability_id] = (context, input, caller) => {
+    if (input.key === "nested") {
+      nestedParent = caller.parent_action?.capability_id;
+      return readSource(context, input, caller);
+    }
+    return context.services!.actions!.invoke(probe.source, { url: input.url, key: "nested" }, caller);
+  };
+  const nested = await submit({ url }, "url");
+  assert.equal((await nested.json()).code, refusal.code);
+  assert.equal(nestedParent, probe.source.capability_id);
+  assert.deepEqual(page.hits, ["/guide.md", "/data.json", "/report.pdf", "/missing"]);
 });

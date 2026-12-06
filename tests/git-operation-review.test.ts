@@ -9,7 +9,7 @@ test("the review queue takes a Git operation only as a declared plugin operation
   const queue = new AgentReviewQueue();
   const base = { reference: { owner: { kind: "agent-review" as const, project_id: "b", plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", install_id: "install" }, id: "r1", version: "proposal-1" }, review_id: "r1", run: null, project_id: "b", plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", kind: "operation" as const,
     operation: { kind: "git-operation", operation_id: "op-12345678", workspace_id: "w", writes_workspace: true, directory: "/w", plugin_text: { owner: "920e5488-c8d1-41dc-a336-5bcfd3581a69", key: "git.plugin.name" } },
-    document: { kind: "operation" as const, title_text: { owner: "920e5488-c8d1-41dc-a336-5bcfd3581a69", key: "git.review.title.operation" }, action_text: { owner: "920e5488-c8d1-41dc-a336-5bcfd3581a69", key: "git.review.commit.action" }, fields: [] }, requested_at: "2026-09-25T00:00:00Z", expires_at: null };
+    document: { kind: "operation" as const, title_text: { owner: "920e5488-c8d1-41dc-a336-5bcfd3581a69", key: "git.review.title.operation" }, action_text: { owner: "920e5488-c8d1-41dc-a336-5bcfd3581a69", key: "git.review.commit.action" }, fields: [] }, requested_at: "2026-09-25T00:00:00Z" };
   const held = { plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", install_id: "install", kind: "git-operation", holds: () => true };
   assert.equal(queue.request(base, held).review_id, "r1");
   assert.throws(() => queue.request({ ...base, review_id: "r2", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, held), { code: "agent.review_not_permitted" }, "the review names the installation that asked");
@@ -26,7 +26,7 @@ test("QEA-21 review choices follow current owner facts without writing decisions
   const request = { reference: { owner: { kind: "agent-review" as const, project_id: "project", plugin_id: "9aaae7c5-f386-4244-9b53-b144fb058dd5", install_id: "original" }, id: "current", version: "proposal-1" }, review_id: "current", run: null, project_id: "project", plugin_id: "9aaae7c5-f386-4244-9b53-b144fb058dd5", kind: "operation" as const,
     operation: { kind: "git-operation", operation_id: "operation-123", workspace_id: "main", writes_workspace: true, directory: "/main", plugin_text: { owner: "9aaae7c5-f386-4244-9b53-b144fb058dd5", key: "example.git.name" } },
     document: { kind: "operation" as const, title_text: { owner: "9aaae7c5-f386-4244-9b53-b144fb058dd5", key: "example.git.review.operation" }, action_text: { owner: "9aaae7c5-f386-4244-9b53-b144fb058dd5", key: "example.git.review.commit" }, fields: [] },
-    requested_at: now.toISOString(), expires_at: "2026-11-16T10:10:00Z" };
+    requested_at: now.toISOString() };
   queue.request(request, { plugin_id: request.plugin_id, install_id: "original", kind: "git-operation", holds: () => held });
   assert.equal((await queue.decisions(request.review_id)).approve.available, false);
   assert.equal((await queue.decisions(request.review_id)).reject.available, false);
@@ -37,20 +37,23 @@ test("QEA-21 review choices follow current owner facts without writing decisions
   });
   assert.deepEqual(await queue.decisions(request.review_id), { approve: { available: true }, reject: { available: true } });
   held = false;
-  assert.deepEqual(await queue.decisions(request.review_id), { approve: { available: false, code: "agent.review_not_permitted", reason: { owner: "workbench", key: "workbench.agent-review.authority-ended" } }, reject: { available: true } });
+  const rejectionOnly = { approve: { available: false, code: "agent.review_not_permitted", reason: { owner: "workbench", key: "workbench.agent-review.authority-ended" } }, reject: { available: true } };
+  assert.deepEqual(await queue.decisions(request.review_id), rejectionOnly);
   assert.equal(queue.receipt(request.review_id)?.status, "pending");
   assert.equal(effects, 0);
   await assert.rejects(queue.respond({ version: "proposal-1", review_id: request.review_id, decision: "approve", actor_id: "user" }), { code: "agent.review_not_permitted" });
   now = new Date("2026-11-16T10:10:00Z");
-  assert.equal((await queue.decisions(request.review_id)).approve.code, "agent.review_expired");
-  assert.equal((await queue.decisions(request.review_id)).reject.available, false);
-  assert.equal(queue.receipt(request.review_id)?.status, "expired");
-  await assert.rejects(queue.respond({ version: "proposal-1", review_id: request.review_id, decision: "reject", actor_id: "user" }), { code: "agent.review_expired" });
+  assert.deepEqual(await queue.decisions(request.review_id), rejectionOnly);
+  assert.equal(queue.receipt(request.review_id)?.status, "pending");
+  const declined = await queue.respond({ version: "proposal-1", review_id: request.review_id, decision: "reject", actor_id: "user" });
+  assert.equal(declined.status, "rejected");
   assert.equal(effects, 0);
-  assert.equal((await queue.decisions("missing")).approve.code, "agent.review_unknown");
+  const missing = (await queue.decisions("missing")).approve;
+  assert.ok(!missing.available);
+  assert.equal(missing.code, "agent.review_unknown");
 
   held = true;
-  const next = { ...request, reference: { ...request.reference, id: "next", owner: { ...request.reference.owner, install_id: "next" } }, review_id: "next", expires_at: null };
+  const next = { ...request, reference: { ...request.reference, id: "next", owner: { ...request.reference.owner, install_id: "next" } }, review_id: "next" };
   queue.request(next, { plugin_id: request.plugin_id, install_id: "next", kind: "git-operation", holds: () => held });
   queue.registerDecisionHandler(next.review_id, async (input, commit) => {
     const receipt = await commit(); queue.consumeApproval(input.review_id); effects++; return receipt;
@@ -61,7 +64,7 @@ test("QEA-21 review choices follow current owner facts without writing decisions
   assert.equal(effects, 1);
   await assert.rejects(queue.respond({ version: "proposal-1", review_id: next.review_id, decision: "approve", actor_id: "user" }), { code: "agent.review_already_decided" });
   assert.equal(effects, 1);
-  const cancelled = { ...request, reference: { ...request.reference, id: "cancelled", owner: { ...request.reference.owner, install_id: "next" } }, review_id: "cancelled", expires_at: null };
+  const cancelled = { ...request, reference: { ...request.reference, id: "cancelled", owner: { ...request.reference.owner, install_id: "next" } }, review_id: "cancelled" };
   queue.request(cancelled, { plugin_id: request.plugin_id, install_id: "next", kind: "git-operation", holds: () => held });
   queue.cancel(cancelled.review_id, "Stopped by owner");
   assert.equal((await queue.decisions(cancelled.review_id)).approve.available, false);

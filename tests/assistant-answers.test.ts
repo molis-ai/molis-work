@@ -458,7 +458,7 @@ test("AssistantOutcomes.decide surfaces delivery_error instead of returning 200 
     review_id: "rev-deliv",
     reference: { owner: { kind: "agent-review", project_id: ASSISTANT_PERSONAL_OWNER, plugin_id: "assistant", install_id: "assistant" }, id: "rev-deliv", version: "v1" },
     project_id: ASSISTANT_PERSONAL_OWNER, plugin_id: "assistant", kind: "text-edit", run,
-    requested_at: new Date().toISOString(), expires_at: null,
+    requested_at: new Date().toISOString(),
     document: { kind: "text-edit", target_path: "a.md", exists: true, before_text: "a", after_text: "b" },
   });
   queue.registerDecisionHandler(review.review_id, async (_input, commit) => {

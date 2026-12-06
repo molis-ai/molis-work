@@ -9,10 +9,11 @@ test("A4-K changing next intent invalidates the source atomically; a KV failure 
   const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const f = await codingSdkRuntime(t, { wrapCoding: definition => ({ ...definition, start: context => {
     const services = context.services!;
-    const storage = services.storage!, database = services.project_database!;
+    // Coding keeps the next-round settings in its own library (`services.database`): the fault comes after the transaction's SQL ran.
+    const database = services.database!;
     return definition.start({ ...context, services: { ...services,
-      storage: { ...storage, set: (key, value) => { storage.set(key, value); if (fail && key.startsWith("configuration:")) throw new Error("configuration write fault after SQL"); } },
-      project_database: { ...database, transaction: (beforeEffect, write) => database.transaction(async () => { await beforeEffect(); if (hold) { hold = false; started.resolve(); await release.promise; } }, write) },
+      database: { ...database, transaction: (beforeEffect, write) => database.transaction(async () => { await beforeEffect(); if (hold) { hold = false; started.resolve(); await release.promise; } },
+        tx => { const result = write(tx); if (fail) throw new Error("configuration write fault after SQL"); return result; }) },
     } });
   } }) });
   const created = await f.create("s1"), pid = created.project_id;

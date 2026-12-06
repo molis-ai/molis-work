@@ -174,14 +174,15 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
   /**
    * The plugin (its Manifest `plugin_id`) whose running action made this call through its action directory (`actions:delegate`), on its
    * original caller's behalf. Set only by the Host while it builds that nested caller; the call log keeps it beside the actor. It grants
-   * nothing and narrows nothing. Never business input.
+   * nothing; it narrows only by what the person turned off for that plugin (the call is the person's, the plugin spends nothing of its own).
+   * Never business input.
    */
   readonly delegated_by?: string;
   /**
    * Host-only: the other plugins (their `plugin_uuid`s, outermost first) whose running actions this plugin call is made inside, when a
    * plugin's action calls another provider's action as itself. Each platform service the called action names is asked of them as of the
    * caller (C-11: the intersection only narrows), so a plugin does not reach, one call deeper, a service it does not hold or the person
-   * turned off for it. Set only by the Host while it builds that nested caller (a plugin's own call, its dynamic dependency, a job it kept
+   * turned off for it; on a person's call a plugin only hands on, they are asked only what the person turned off for them. Set only by the Host while it builds that nested caller (a plugin's own call, its dynamic dependency, a job it kept
    * in another plugin's call, a call its directory hands on); never business input.
    */
   readonly enclosing_plugins?: readonly string[];
@@ -459,10 +460,15 @@ export interface ActionProvider {
   readonly provider_id: string;
   readonly title: string;
   /**
-   * Set only by the Plugin Runtime's registration, from the Manifest's `name_text` bound to the plugin: the name to keep where it is
-   * shown later, so it reads in the language shown then. `title` is the Manifest's `name` as written.
+   * Localized provider display name bound to its trusted owner: a plugin's Manifest `name_text` (bound to the plugin by the
+   * Plugin Runtime), or a platform text key bound to the workbench owner for `kind: "system"` providers. Falls back to `title`.
    */
   readonly title_text?: OwnedTextRef;
+  /**
+   * Localized arguments whose own `OwnedTextRef` values are resolved in the active language and supplied to `title_text`
+   * when shown (for example, `{ plugin }` on a per-plugin system provider such as `sdk.artifacts.<install>`).
+   */
+  readonly title_args?: Readonly<Record<string, OwnedTextRef>>;
   /**
    * Set only by the Plugin Runtime's registration, from the Manifest (`pluginTextOwner`): the first segment of the plugin's keys, so whoever reads
    * its answers (a page, the Host, another plugin) binds their words to it without its Manifest (batch 113 W1-c2).
@@ -649,7 +655,8 @@ export interface ActionSceneTarget extends ActionSceneTargetDefinition {
 /** Optimistic configuration writes must be checked atomically by the original owner. */
 export interface ActionSceneConfigureOptions {
   readonly provider_id: string;
-  readonly expected_revision: string | null;
+  /** Omit to use the current target, or pass null for an unbound slot. The service passes the observed revision to the owner's atomic write. */
+  readonly expected_revision?: string | null;
   /** Filled by the common service for the owner's final installation-grant check; caller values are ignored. */
   readonly required_permissions?: readonly string[];
   /** Trusted transport check, never accepted as business input or persisted. Runs for enable and disable. */

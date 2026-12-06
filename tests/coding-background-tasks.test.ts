@@ -1,6 +1,7 @@
 import type { BackgroundTasksReadResult, HomeBackgroundTaskRow, HomeBackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import test, { type TestContext } from "node:test";
 import { homeBackgroundTaskOf, LOCALE_COOKIE, LocalProjectDatabase, REPORTED_ENDED_SHOWN_MS } from "@molis-ai/molis-work-app-local-host";
@@ -11,7 +12,7 @@ import { PENDING_REVIEW_SESSIONS_PER_QUERY } from "@molis-ai/molis-work-contract
 import * as codingPackage from "@molis-ai/molis-work-plugin-coding";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { checkOverviewRow, isProjectReadQuery } from "@molis-ai/molis-work-plugin-sdk";
-import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
+import { codingLibrary, codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { startProjectPlugins } from "./fixtures/plugin-callers.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
@@ -41,7 +42,7 @@ async function openCodingReviewProject(t: TestContext) {
   const owner = { kind: "agent-review" as const, project_id, plugin_id: view.provider.plugin_id, install_id: view.provider.plugin_install_id };
   function queueEdit(id: string, session_id: string, install_id = owner.install_id) {
     queue.request({ review_id: id, reference: { owner: { ...owner, install_id }, id, version: "proposal-1" }, project_id, plugin_id: owner.plugin_id,
-      kind: "text-edit", run: { session_id, run_id: "test-run" }, requested_at: new Date().toISOString(), expires_at: null,
+      kind: "text-edit", run: { session_id, run_id: "test-run" }, requested_at: new Date().toISOString(),
       document: { kind: "text-edit", target_path: id + ".md", exists: true, before_text: "Before", after_text: "New quote" } });
     queue.registerDecisionHandler(id, async (_input, commit) => await commit());
   }
@@ -49,22 +50,22 @@ async function openCodingReviewProject(t: TestContext) {
 }
 
 test("SUP-09 Coding includes held reviews from both ends of a project with more than one batch of waiting sessions", { timeout: 60_000 }, async t => {
-  const { project, queueEdit, readTasks } = await openCodingReviewProject(t);
-  const { project_id, database_path } = project;
+  const { home, project, queueEdit, readTasks } = await openCodingReviewProject(t);
+  const { project_id } = project;
   // Coding reads newest first. Distinct update times put the first and last sessions in different batches.
   const start = Date.now();
   const waiting = Array.from({ length: PENDING_REVIEW_SESSIONS_PER_QUERY + 1 }, (_, index) => ({
     id: `coding-${index}`, runtimeId: `runtime-${index}`, at: new Date(start + index).toISOString(),
   }));
-  const store = new LocalProjectDatabase(database_path);
+  const library = codingLibrary(home.home, project_id);
   try {
-    const sessions = codingSessions(store);
+    const sessions = library.sessions;
     for (const { id, runtimeId, at } of waiting) {
       await sessions.create(noEffect, { project_id, session_id: id, title: id, runtime_id: "prologue", at });
       await sessions.setRuntimeSession(noEffect, project_id, id, runtimeId, at);
       await sessions.setState(noEffect, project_id, id, "waiting-approval", at);
     }
-  } finally { store.close(); }
+  } finally { library.close(); }
 
   const first = waiting[0]!, last = waiting.at(-1)!;
   const expected = new Map([
@@ -82,13 +83,13 @@ test("SUP-09 Coding includes held reviews from both ends of a project with more 
 
 test("WLHR-01: Coding reports pending IDs for its bound Agent session; the workbench gets the original review from the Host", { timeout: 60_000 }, async t => {
   const { home, project, queueEdit, readTasks } = await openCodingReviewProject(t);
-  const { project_id, database_path } = project, sessionId = "coding-session", runtimeSessionId = "runtime-session";
-  const store = new LocalProjectDatabase(database_path), sessions = codingSessions(store, { home: home.home, project_id }), at = new Date().toISOString();
+  const { project_id } = project, sessionId = "coding-session", runtimeSessionId = "runtime-session";
+  const library = codingLibrary(home.home, project_id), sessions = library.sessions, libraryPath = library.path, at = new Date().toISOString();
   try {
     await sessions.create(noEffect, { project_id, session_id: sessionId, title: "Revise the quote", runtime_id: "prologue", at });
     await sessions.setRuntimeSession(noEffect, project_id, sessionId, runtimeSessionId, at);
     await sessions.setState(noEffect, project_id, sessionId, "waiting-approval", at);
-  } finally { store.close(); }
+  } finally { library.close(); }
   queueEdit("edit-quote", runtimeSessionId);
   queueEdit("edit-other", "other-session");
   queueEdit("edit-old", runtimeSessionId, "other-install");
@@ -105,9 +106,9 @@ test("WLHR-01: Coding reports pending IDs for its bound Agent session; the workb
   const summary = overview.background_tasks.tasks.find(one => one.subject.id === sessionId);
   assert.ok(summary, "the session still appears in the Home summary");
   assert.doesNotMatch(JSON.stringify(summary), /held_reviews|edit-quote|New quote/);
-  // The overview row is the session's state alone: no review, no proposal, no command.
-  const reread = new LocalProjectDatabase(database_path);
-  const kept = JSON.stringify(reread.db.prepare("SELECT * FROM plugin_overview_rows").all());
+  // The overview row is the session's state alone: no review, no proposal, no command. Coding keeps it in its own library.
+  const reread = new DatabaseSync(libraryPath, { readOnly: true });
+  const kept = JSON.stringify(reread.prepare("SELECT * FROM molis_overview_rows").all());
   reread.close();
   assert.match(kept, /Revise the quote/);
   assert.doesNotMatch(kept, /held_reviews|edit-quote|New quote|coding\.background\.stop/);
@@ -142,7 +143,7 @@ test("W5-01-CODING-33 UPP-37 the Home lists the Coding sessions under way or wai
   for (const project of [alpha, beta, without]) await startProjectPlugins(home.host, project.reference);
   const later = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
   const seed = async (project: { project_id: string; database_path: string }, sessions: Array<[id: string, state: string, at: string, options?: { steps?: { mine: number; subtasks: number; unowned: number }; commands?: string[] }]>) => {
-    const store = new LocalProjectDatabase(project.database_path), coding = codingSessions(store, { home: home.home, project_id: project.project_id });
+    const library = codingLibrary(home.home, project.project_id), coding = library.sessions;
     try {
       for (const [id, state, at, options] of sessions) {
         await coding.create(noEffect, { project_id: project.project_id, session_id: id, title: `${id} 的任务`, runtime_id: "prologue", at });
@@ -150,7 +151,7 @@ test("W5-01-CODING-33 UPP-37 the Home lists the Coding sessions under way or wai
         if (options?.steps) await coding.setSteps(noEffect, id, options.steps);
         if (options?.commands) await coding.setBackground(noEffect, id, options.commands.map((task_id, index) => ({ task_id, summary: `命令 ${task_id}`, started_at_ms: index + 1 })));
       }
-    } finally { store.close(); }
+    } finally { library.close(); }
   };
   await seed(alpha, [
     ["a1", "running", later(10), { steps: { mine: 0, subtasks: 2, unowned: 0 } }],
@@ -218,9 +219,7 @@ test("W5-01-CODING-51 stopping and starting Coding again is not a Home restart: 
   const home = await openTestHome(t);
   const project = await home.createProject("Reopened", ["coding"]);
   await startProjectPlugins(home.host, project.reference);
-  const store = new LocalProjectDatabase(project.database_path);
-  t.after(() => store.close());
-  const coding = codingSessions(store, { home: home.home, project_id: project.project_id }), at = new Date().toISOString();
+  const coding = codingSessions(home.home, project.project_id), at = new Date().toISOString();
   await coding.create(noEffect, { project_id: project.project_id, session_id: "r1", title: "在跑的任务", runtime_id: "prologue", at });
   await coding.setState(noEffect, project.project_id, "r1", "running", at);
   // The person closes the project and opens it again: Coding stops and starts, with a new activation; the Home process does not restart.
@@ -238,9 +237,8 @@ test("W5-01-CODING-51 stopping and starting Coding again is not a Home restart: 
 test("W5-01-CODING-34 Coding's reader lists the sessions that are active or hold the person's open steps, tolerates a column it cannot parse, and writes nothing", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t);
   const project = await home.createProject("Reader", ["coding"]);
-  const store = new LocalProjectDatabase(project.database_path);
-  t.after(() => store.close());
-  const coding = codingSessions(store), projectId = project.project_id;
+  const library = codingLibrary(home.home, project.project_id), coding = library.sessions, projectId = project.project_id;
+  t.after(() => library.close());
   const add = async (id: string, state: string, at: string) => {
     await coding.create(noEffect, { project_id: projectId, session_id: id, title: `session ${id}`, runtime_id: "prologue", at });
     await coding.setState(noEffect, projectId, id, state as never, at);
@@ -255,8 +253,10 @@ test("W5-01-CODING-34 Coding's reader lists the sessions that are active or hold
   await coding.setSteps(noEffect, "done-subtask-only", { mine: 0, subtasks: 3, unowned: 0 });
   await coding.setBackground(noEffect, "running", [{ task_id: "t1", summary: "dev server", started_at_ms: 1 }]);
   await coding.archive(noEffect, projectId, "archived", "2026-10-01T13:30:00.000Z");
-  store.db.prepare("UPDATE coding_sessions SET steps_json = 'not json', background_json = '{' WHERE session_id = 'bad-json'").run();
-  const everything = () => JSON.stringify(store.db.prepare("SELECT * FROM coding_sessions ORDER BY session_id").all());
+  // A column the store would never write, put there behind its back on the library's own file.
+  const raw = new DatabaseSync(library.path);
+  try { raw.prepare("UPDATE coding_sessions SET steps_json = 'not json', background_json = '{' WHERE session_id = 'bad-json'").run(); } finally { raw.close(); }
+  const everything = () => JSON.stringify(library.database.all("SELECT * FROM coding_sessions ORDER BY session_id"));
   const before = everything();
 
   const sessions = coding.backgroundSessions();
@@ -316,10 +316,12 @@ test("W5-01-CODING-39 UPP-07 reading the list writes nothing in a project and op
   const project = await home.createProject("Quiet", ["coding"]);
   const store = new LocalProjectDatabase(project.database_path);
   t.after(() => store.close());
-  const projectId = project.project_id, coding = codingSessions(store, { home: home.home, project_id: projectId });
+  const projectId = project.project_id, library = codingLibrary(home.home, projectId), coding = library.sessions;
+  t.after(() => library.close());
   await coding.create(noEffect, { project_id: projectId, session_id: "q1", title: "q", runtime_id: "prologue", at: "2020-01-01T00:00:00.000Z" });
   await coding.setState(noEffect, projectId, "q1", "queued", "2020-01-01T00:00:00.000Z");
-  const snapshot = () => JSON.stringify({ sessions: store.db.prepare("SELECT * FROM coding_sessions ORDER BY session_id").all(),
+  const snapshot = () => JSON.stringify({ sessions: library.database.all("SELECT * FROM coding_sessions ORDER BY session_id"),
+    own: library.database.all("SELECT * FROM molis_overview_rows ORDER BY row_id"),
     rows: store.db.prepare("SELECT * FROM plugin_overview_rows ORDER BY row_id").all(),
     objects: store.db.prepare("SELECT type, name FROM sqlite_master ORDER BY name").all(), journal: store.db.prepare("SELECT count(*) AS n FROM events").get() });
   const before = snapshot();

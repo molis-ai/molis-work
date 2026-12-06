@@ -51,7 +51,8 @@ test("W3-07-9-01: the assembled Host registers no typed entry and exposes Goals 
       assert.ok(!host.status().capabilities.some(row => row.capability_id === definition.capability_id), `${definition.capability_id} is the Git plugin's, not the Host's`);
     }
     const user = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user" as const, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const },
-      project_id: ref.project_id, permissions: ["goals:read", "goals:write", "projects:settings", "workspace:read"] };
+      // Git's reads run git on its vcs:run, so git.inspect names vcs:run and the person's call carries it as Git's enable gave it (#2627, 统筹 12-05).
+      project_id: ref.project_id, permissions: ["goals:read", "goals:write", "projects:settings", "workspace:read", "vcs:run"] };
     const workspaceDirectory = await host.actionClient(ref).discover(user);
     for (const definition of [...workspaceEntries, gitActions.inspect, ...directoryEntries]) {
       assert.ok(workspaceDirectory.some(row => row.capability_id === definition.capability_id && row.availability.available), definition.capability_id);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { createServer, type ServerResponse } from "node:http";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT } from "@molis-ai/molis-work-ui-host";
@@ -10,9 +10,10 @@ import { pluginSurfaceClients, renderAgentReviewSurface } from "@molis-ai/molis-
 import type { AgentReviewRow } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AGENT_REVIEW_CLIENT_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/agent-review.js";
 import { openStudioChrome } from "./fixtures/plugin-builder-browser.js";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, openHomePluginStore, partitionPluginScope, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { MemoryPluginConsentLedger, installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
-import { createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
+import { codingManifest, createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { createDiffPlugin, DIFF_LABELS, type DiffView } from "@molis-ai/molis-work-plugin-diff";
 import { renderDiff } from "@molis-ai/molis-work-plugin-sdk/diff-view";
@@ -138,9 +139,11 @@ test("GITREF-01 GITREF-03 Git refresh keeps current row identity and focus, upda
 });
 
 test("W2-18-DIFF-FILE-01: a real Coding frozen output selects distinct files and repeated paths; refresh, reopen and late responses keep the chosen index", { timeout: 60_000 }, async t => {
-  const directory = await mkdtemp(join(tmpdir(), "coding-fixed-diff-")), path = join(directory, "project.db");
+  const directory = await realpath(await mkdtemp(join(tmpdir(), "coding-fixed-diff-"))), path = join(directory, "project.db");
   seedDemoBoard(path);
-  const store = new LocalProjectDatabase(path), sessions = codingSessions(store);
+  const store = new LocalProjectDatabase(path), sessions = codingSessions(directory, DEMO_PROJECT_ID);
+  // Coding keeps its sessions in its own library in the partition, so it starts as the per-partition assembly starts it.
+  const installs = openHomePluginStore(directory), partitionScope = partitionPluginScope(directory, DEMO_PROJECT_ID, codingManifest.plugin_uuid, installIdentity(codingManifest));
   const at = "2026-09-28T10:00:00.000Z", ref = { session_id: "runtime-session", run_id: "run-one" };
   await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "coding-one", title: "Fixed changes", runtime_id: "prologue", at });
   await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, "coding-one", ref.session_id, at);
@@ -162,11 +165,13 @@ test("W2-18-DIFF-FILE-01: a real Coding frozen output selects distinct files and
   } } });
   const platform = createPluginPlatform({ project_id: DEMO_PROJECT_ID, actor_id: "tester", db: store.db, actions: agentHost.actions,
     artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: id => store.eventCursor(id) }),
-    processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: id => store.eventCursor(id) }), ui: new UiHost(), home: null,
+    processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: id => store.eventCursor(id) }), ui: new UiHost(),
+    home: { directory, completeText: () => undefined, consents: new MemoryPluginConsentLedger(),
+      assertStorageOwner: () => { throw new Error("this platform holds no Home storage owner"); }, storedServiceAllows: () => undefined }, installDatabase: installs.db, partitionScope,
     privateStorageFor: () => ({ get: key => privateValues.get(key) ?? null, set: (key, value) => { privateValues.set(key, value); }, delete: key => privateValues.delete(key) }),
   });
   const started = await platform.start([{ definition: registerHostCode(createCodingPlugin()) }, { definition: registerHostCode(createDiffPlugin()) }]);
-  t.after(async () => { await platform.closeCoordination(); store.close(); await rm(directory, { recursive: true, force: true }); });
+  t.after(async () => { await platform.closeCoordination(); store.close(); installs.db.close(); await rm(directory, { recursive: true, force: true }); });
   assert.deepEqual(started.failed, []); assert.deepEqual(started.blocked, []);
   const dispatch = async (pathname: string, method: "GET" | "POST" = "GET", body?: unknown, query: Record<string, string> = {}) => {
     const restore = installTextForTest({ locale: "zh", packs: [pagePack("coding", "zh"), pagePack("diff", "zh")] });
@@ -275,7 +280,7 @@ for (const name of ["git", "diff"]) {
 test("BL-360: the Host review surface keeps drafts, details and focus when current choices disappear", { timeout: 30_000 }, async t => {
   let available = true;
   const row: AgentReviewRow = { request: { reference: { owner: { kind: "agent-review" as const, project_id: "p", plugin_id: "plugin", install_id: "install" }, id: "current", version: "proposal-1" }, review_id: "current", project_id: "p", plugin_id: "plugin", run: { session_id: "s", run_id: "r" }, kind: "text-edit",
-    document: { kind: "text-edit", target_path: "note.md", exists: true, before_text: "before", after_text: "after" }, requested_at: new Date().toISOString(), expires_at: null },
+    document: { kind: "text-edit", target_path: "note.md", exists: true, before_text: "before", after_text: "after" }, requested_at: new Date().toISOString() },
     decisions: { approve: { available: true }, reject: { available: true } } };
   const f = await fixture(t, '<section id="owner"><section id="reviews"></section></section>', `
     window.owner=document.querySelector('#owner');window.container=document.querySelector('#reviews');

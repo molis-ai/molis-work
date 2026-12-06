@@ -146,7 +146,7 @@ export type AgentReviewDocument =
   | AgentPluginReviewDocument
   | AgentRewindReviewDocument;
 
-export type AgentReviewStatus = "pending" | "approved" | "rejected" | "cancelled" | "expired";
+export type AgentReviewStatus = "pending" | "approved" | "rejected" | "cancelled";
 
 /** A current owner projection, never permission to execute or a replacement for checking at decision time. */
 export type AgentReviewDecisionAvailability = ReviewDecisionAvailability;
@@ -168,7 +168,6 @@ export interface AgentReviewRequest {
   kind: AgentReviewKind;
   document: AgentReviewDocument;
   requested_at: string;
-  expires_at: string | null;
 }
 
 export interface AgentReviewDecisionInput {

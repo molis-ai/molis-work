@@ -31,7 +31,7 @@ import { simulatedPrincipal, UNNAMED_TEST_PLUGIN } from "./fixtures/principals.j
 // plugin, so the generic proofs ask through a plugin's own `services.reviews`; the Git proofs ask through Git's actions.
 
 const GIT = "920e5488-c8d1-41dc-a336-5bcfd3581a69";
-const refused = { code: "agent.review_not_permitted" };
+const refused = { code: "agent.review_not_permitted" }, WITHDRAWN = { code: "agent.review_already_decided" };
 const STOPPED_WHILE_ASKED = { code: "actions.forbidden", message: /已停止/u }, CALLER_STOPPED = { code: "actions.forbidden", message: /已停止/u };
 const READ = "workspace:read", VCS = "vcs:run";
 const pluginId = (name: string) => testPluginUuid(`com.example.${name}`);
@@ -57,7 +57,7 @@ async function openHost(t: TestContext) {
   const plugins = reviewPlugins(host, reference, join(f.root, "plugins.sqlite"), { reviewPorts: () => composition.pluginReviews });
   return {
     runtime: plugins.runtime, projectId, workspaceId,
-    reviews: composition.agentHost.reviews,
+    reviews: composition.agentHost.reviews, permissions: host.permissions!.service,
     start(name: string, permissions: PluginManifest["permissions"], grants: string[], provided?: ProvidedActions) {
       return plugins.start(pluginId(name), permissions, grants, provided);
     },
@@ -225,21 +225,22 @@ test("S-50 PG-009 a review whose installation stopped while it was asked, or sto
     // W5-01-CODING-45: a review waiting for a person is not an approval, and the operation has not run.
     assert.throws(() => host.reviews.consumeApproval(first.review_id), { code: "agent.review_not_approved" });
     // W5-01-CODING-44: the installation stops; what it asked for can no longer be approved, not even once it runs again, since the new
-    // activation is not the one that asked. The person can still reject it.
+    // activation is not the one that asked. Batch 113 P1 (coordinator ruling, C-09): the stop withdraws the waiting review at once, so
+    // neither decision stays open and the folder it held is free for a new request.
     await host.runtime.stop(holder, { preserve_enabled: true });
-    await assert.rejects(respond(first.review_id, "approve"), refused);
+    assert.equal(host.reviews.receipt(first.review_id)?.status, "cancelled");
+    await assert.rejects(respond(first.review_id, "approve"), WITHDRAWN);
     await host.runtime.start(holder);
-    await assert.rejects(respond(first.review_id, "approve"), refused);
-    assert.equal(host.reviews.receipt(first.review_id)?.status, "pending");
-    assert.equal((await respond(first.review_id, "reject")).status, "rejected");
+    await assert.rejects(respond(first.review_id, "approve"), WITHDRAWN);
+    await assert.rejects(respond(first.review_id, "reject"), WITHDRAWN);
     // The grant taken back: the person stops the plugin, withdraws review:holder-op and starts it again.
     const second = await ask("operation-withdrawn");
     await host.runtime.stop(holder, { preserve_enabled: true });
     host.runtime.grant(holder, ["holder:ask"]);
     await host.runtime.start(holder);
-    await assert.rejects(respond(second.review_id, "approve"), refused);
+    await assert.rejects(respond(second.review_id, "approve"), WITHDRAWN);
     await assert.rejects(ask("operation-after-withdrawal"), refused);
-    assert.equal((await respond(second.review_id, "reject")).status, "rejected");
+    assert.equal(host.reviews.receipt(second.review_id)?.status, "cancelled");
     assert.deepEqual(executed, [], "nothing ran");
   } finally {
     await host.close();
@@ -553,6 +554,38 @@ function askerActions(name: string, executed: string[], workspaceId: string): Pr
 }
 const asker = (name: string, kind: string) => [{ permission: `${name}:ask`, reason: "发起审查" }, { permission: `review:${kind}`, reason: "人审查的操作" }];
 
+test("P1AH4-04 revocation withdraws only the pending review of the affected kind in its partition", async t => {
+  const host = await openHost(t);
+  try {
+    const executed: string[] = [], own = askerActions("holder", executed, host.workspaceId);
+    const declared = [...asker("holder", "first"), { permission: "review:second", reason: "Review the second kind" },
+      { permission: READ, reason: "Read the workspace" }];
+    await host.start("holder", declared, declared.map(item => item.permission), own);
+    const person = { principal: { kind: "human", entry: "workbench" }, project_id: null } as const;
+    const grant = async (capability: string, partitionId = host.projectId) => (await host.permissions.recordGrant(person, {
+      scope: { kind: "partition", partitionId }, subjectKey: `plugin:${pluginId("holder")}`, capability, origin: "explicit_grant",
+    })).grantId;
+    const ask = (kind: string) => host.asPerson(own.ask, { kind, operation_id: `operation-${kind}` }, ["holder:ask"]);
+    const approve = (id: string) => host.reviews.respond({ review_id: id, version: host.reviews.get(id)!.reference.version, actor_id: "person", decision: "approve" });
+    const first = await grant("review:first"), read = await grant(READ);
+    const { review_id: secondCard } = await ask("second");
+    await host.permissions.revoke(person, read);
+    assert.equal(host.reviews.receipt(secondCard)?.status, "pending");
+    await host.permissions.revoke(person, first);
+    assert.equal(host.reviews.receipt(secondCard)?.status, "pending");
+    assert.equal((await approve(secondCard)).effect_settled, true);
+
+    const renewed = await grant("review:first"), elsewhere = await grant("review:first", "other-project");
+    const { review_id: firstCard } = await ask("first");
+    await host.permissions.revoke(person, elsewhere);
+    assert.equal(host.reviews.receipt(firstCard)?.status, "pending");
+    await host.permissions.revoke(person, renewed);
+    assert.equal(host.reviews.receipt(firstCard)?.status, "cancelled");
+    await assert.rejects(approve(firstCard), WITHDRAWN);
+    assert.deepEqual(executed, ["operation-second"]);
+  } finally { await host.close(); }
+});
+
 test("S-50 PG-009 services.reviews refuses a kind its own Manifest does not declare, and one it no longer holds", { timeout: 60_000 }, async t => {
   const host = await openHost(t);
   try {
@@ -575,7 +608,9 @@ test("S-50 PG-009 services.reviews refuses a kind its own Manifest does not decl
     host.runtime.grant(holder, ["asker:ask"]);
     await host.runtime.start(holder);
     await assert.rejects(host.asPerson(own.ask, { kind: "asker-op", operation_id: "operation-ungranted" }, ["asker:ask"]), refused);
-    await assert.rejects(host.reviews.respond({ review_id: asked.review_id, version: review.reference.version, decision: "approve", actor_id: "web-user" }), refused);
+    // The stop already withdrew the waiting review (batch 113 P1, C-09), so approving it is refused as decided.
+    assert.equal(host.reviews.receipt(asked.review_id)?.status, "cancelled");
+    await assert.rejects(host.reviews.respond({ review_id: asked.review_id, version: host.reviews.get(asked.review_id)!.reference.version, decision: "approve", actor_id: "web-user" }), WITHDRAWN);
     assert.deepEqual(executed, [], "nothing ran for a kind the installation does not hold");
   } finally {
     await host.close();
@@ -590,13 +625,14 @@ test("S-50 PG-009 another installation's review is not approved or run as this o
     const alpha = await host.start("alpha", asker("alpha", "shared-op"), ["alpha:ask", "review:shared-op"], a);
     await host.start("beta", asker("beta", "shared-op"), ["beta:ask", "review:shared-op"], b);
     const asked = await host.asPerson(a.ask, { kind: "shared-op", operation_id: "operation-alpha" }, ["alpha:ask"]);
-    const review = host.reviews.get(asked.review_id)!;
+    assert.ok(host.reviews.get(asked.review_id));
     // Beta declares and holds the same kind; Alpha's review is still Alpha's activation's, and Beta does not see it.
     assert.deepEqual(await host.asPerson(b.list, {}, ["beta:ask"]), []);
     await host.runtime.stop(alpha, { preserve_enabled: true });
-    await assert.rejects(host.reviews.respond({ review_id: asked.review_id, version: review.reference.version, decision: "approve", actor_id: "web-user" }), refused);
+    // Alpha's stop withdraws its waiting review (batch 113 P1); Beta, holding the same kind, cannot take it over.
+    assert.equal(host.reviews.receipt(asked.review_id)?.status, "cancelled");
+    await assert.rejects(host.reviews.respond({ review_id: asked.review_id, version: host.reviews.get(asked.review_id)!.reference.version, decision: "approve", actor_id: "web-user" }), WITHDRAWN);
     assert.deepEqual([first, second], [[], []], "neither installation's execute ran");
-    assert.equal((await host.reviews.respond({ review_id: asked.review_id, version: review.reference.version, decision: "reject", actor_id: "web-user" })).status, "rejected");
   } finally {
     await host.close();
   }

@@ -52,7 +52,7 @@ export function assistantSettingsProvider(store: () => AssistantStore): ActionPr
   const handlers: ActionHandlerBinding[] = Object.values(bound).map(binding => ({
     ...binding, availability, handle(caller, input) { if (!availability(caller).available) throw assistantErrors.scope(refusal.message); return binding.handle(caller, input); },
   }));
-  return { provider: { provider_id: assistantSettingOwner.provider_id, kind: "system", title: "助理偏好" },
+  return { provider: { provider_id: assistantSettingOwner.provider_id, kind: "system", title: "助理偏好", title_text: { owner: "workbench", key: "workbench.provider.assistant-settings" } },
     definitions: Object.values(assistantSettingActions), handlers };
 }
 

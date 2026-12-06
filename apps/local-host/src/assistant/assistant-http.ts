@@ -50,7 +50,7 @@ import type { AssistantPersonDecision } from "./assistant-executor.js";
 import { assistantPersonActions } from "./assistant-person-actions.js";
 import { assistantWorkConnections, prepareWorkConnectionAnswer, readWorkSkills } from "./assistant-work-connections.js";
 import type { AssistantStore } from "./assistant-store.js";
-import { readRoleVersion, resolveRoleCharacter } from "../characters-host.js";
+import { readCurrentRole, resolveRoleCharacter } from "../characters-host.js";
 import { assistantResolveRole, assistantRoleCatalog } from "./assistant-characters.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assistantContributions } from "./assistant-contributions.js";
@@ -188,7 +188,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
       void memoryHostFor(ports.localHost)?.learnLater({ actor_id: WEB_ACTOR, work_id: work.work_id, run_id, session_id: work.session_id, sources })
         .catch(error => hostLog.warn("memory", "learning_not_queued", error));
     },
-    authority: async (work, origin, locale, namedSkills, autoSkills, categories) => work.reply_target ? { manifest: ASSISTANT_AGENT, prompts: ASSISTANT_PROMPTS, authorizedDirectories: [], beforeDispatch: () => threads.authorize(work), assertBeforeDispatch: () => threads.assertAuthority(work) } : ({ ...assistantAuthority(ports.localHost, work, () => store.disabledActions(WEB_ACTOR), (offer, views) => service.offers.recordOffer(work, offer, views),
+    authority: async (work, origin, locale, namedSkills, autoSkills, categories) => work.reply_target ? { manifest: ASSISTANT_AGENT, prompts: ASSISTANT_PROMPTS, authorizedDirectories: [], beforeDispatch: () => threads.authorize(work), assertBeforeDispatch: () => threads.assertAuthority(work) } : ({ ...assistantAuthority(ports.localHost, work, () => store.disabledActions(WEB_ACTOR), (offer, views, signal) => service.offers.recordOffer(work, offer, views, undefined, () => signal?.throwIfAborted()),
       (view, input, output) => service.outcomes.recordResult(work, view, input, output, origin?.source !== "card"), service.delegation(work),
       (view, call) => service.dispatcher.trackUnsettled(work, `${view.provider.title} · ${view.action.title}`, call), service.memory.memoryTools(work), () => store.confirmAlways(WEB_ACTOR),
       view => service.dispatcher.noteDispatched(work, view), () => {
@@ -283,10 +283,10 @@ function personMaterialReader(host: MolisWorkLocalHost): NonNullable<AssistantSe
  * The role resolvers a round of this work is given: in project work its project, in personal work the personal space (where only the
  * person's originals are). Characters resolves a new choice now and reads a pinned version; the Host checks it again at dispatch.
  */
-async function roleResolvers(ports: AssistantHttpPorts, project: LocalHostProjectReference | undefined): Promise<Pick<AgentStartAuthority, "resolveCharacter" | "characterVersion">> {
+async function roleResolvers(ports: AssistantHttpPorts, project: LocalHostProjectReference | undefined): Promise<Pick<AgentStartAuthority, "resolveCharacter" | "readCharacter">> {
   const board = project ? await ports.localHost.withProject(project, async runtime => runtime.project_id) : PERSONAL_SPACE_PROJECT_ID;
   return { resolveCharacter: (choice, actorId) => resolveRoleCharacter(ports.homeDirectory, actorId, board, choice),
-    characterVersion: (version, actorId) => readRoleVersion(ports.homeDirectory, actorId, board, version) };
+    readCharacter: (version, actorId) => readCurrentRole(ports.homeDirectory, actorId, board, version) };
 }
 
 /**
@@ -442,7 +442,7 @@ export const assistantPanelActions = {
       () => { caller.signal?.throwIfAborted(); return true; });
   }, true),
 };
-export const assistantPanelProvider = () => webEntryProvider("system.assistant-panel", "助理面板", Object.values(assistantPanelActions));
+export const assistantPanelProvider = () => webEntryProvider("system.assistant-panel", "助理面板", Object.values(assistantPanelActions), { owner: "workbench", key: "workbench.provider.assistant-panel" });
 
 type Panel<S> = { readonly definition: ActionDefinition<InferActionInput<S>, unknown> };
 const named = <T>(table: Readonly<Record<string, T>>, key: string | undefined): T | undefined => key !== undefined && Object.hasOwn(table, key) ? table[key] : undefined;

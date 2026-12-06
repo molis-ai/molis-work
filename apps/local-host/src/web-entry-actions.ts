@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionReference, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding,
   type ActionProviderRegistration, type ActionSchema, type ActionUserAction, type EffectClass, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { entryUserAction, webEntryMessage } from "./entry-user-action.js";
 import { captureWebSessionAuthority } from "./web-sessions.js";
@@ -127,7 +128,8 @@ export function webEntryDoor<Entry>(scope: string, refusal: () => string): WebEn
 const doorProviders = new WeakMap<object, string>();
 
 /** One `system` provider for a door's actions, registered with the Host's platform providers (`project-host.ts`). */
-export function webEntryProvider(provider_id: string, title: string, actions: readonly { readonly definition: ActionDefinition; readonly handler: ActionHandlerBinding }[]): ActionProviderRegistration {
+export function webEntryProvider(provider_id: string, title: string, actions: readonly { readonly definition: ActionDefinition; readonly handler: ActionHandlerBinding }[],
+  title_text?: OwnedTextRef): ActionProviderRegistration {
   for (const action of actions) doorProviders.set(action.definition, provider_id);
-  return { provider: { provider_id, title, kind: "system" }, definitions: actions.map(action => action.definition), handlers: actions.map(action => action.handler) };
+  return { provider: { provider_id, title, ...(title_text ? { title_text } : {}), kind: "system" }, definitions: actions.map(action => action.definition), handlers: actions.map(action => action.handler) };
 }

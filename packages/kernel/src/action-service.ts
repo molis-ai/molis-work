@@ -115,8 +115,8 @@ export class ActionService implements ActionClient, ActionRegistryPort {
       /** Host policy, before anything is resolved or dispatched. Asynchronous, so a synchronous call is never offered to it. */
       admit?(context: CallContext, reference: ActionReference): void | Promise<void>;
       /**
-       * Whether the plugin calling as itself (`pluginPrincipalCall`), or the plugin whose action directory handed this call on (`delegated_by`),
-       * may call this action now: the Host's one permission service, asked
+       * Whether the plugin calling as itself (`pluginPrincipalCall`), the plugin whose action directory handed this call on (`delegated_by`),
+       * and the plugins whose calls this one is made inside (`enclosing_plugins`) may call this action now: the Host's one permission service, asked
        * synchronously on admission and again before every effect (C-09). Only `true` lets the call through; a Host that gives no answer
        * refuses every such call, and an answer that throws is a refusal (batch 113 P 0a).
        */
@@ -201,10 +201,16 @@ export class ActionService implements ActionClient, ActionRegistryPort {
           const source = sourceAvailability(context);
           if (!source.available) return source;
           if (!(metadata ? metadataVisible(definition, provider, context) : visibleAction(definition, provider, context))) return unavailable("actions.forbidden", "当前调用者不可使用此能力");
-          // A plugin calling as itself, and, where the Host answers, a call a plugin's action directory handed on (`delegated_by`): the Host's
-          // permission service also asks the delegating plugin about what the action names (C-11, 统筹 12-05 security review).
-          const asks = pluginPrincipalCall(context) || context.delegated_by !== undefined && this.effects.pluginPermits !== undefined;
+          // A plugin calling as itself, a call a plugin's action directory handed on (`delegated_by`), and any call made inside other plugins'
+          // calls (`enclosing_plugins`): the Host's permission service also asks those plugins about what the action names (C-11, 统筹 12-05
+          // security review). With no answer each is refused.
+          const asks = pluginPrincipalCall(context) || context.delegated_by !== undefined || (context.enclosing_plugins?.length ?? 0) > 0;
           if (!metadata && asks && !this.pluginPermits(context, definition, provider)) {
+            // A kernel given no port at all (one built without a Host: tests, a bare dispatcher) cannot ask the plugins a person's, Agent's or
+            // workflow's call passed through, so it refuses that call outright, as forbidden: no plugin's grant was asked (S-home-page-approval:
+            // such a call is refused either way). Where the Host gave the port, every refusal is the port's answer, `actions.plugin_permission`,
+            // a Host whose permission service is not there among them.
+            if (!this.effects.pluginPermits && !pluginPrincipalCall(context)) return unavailable("actions.forbidden", "没有权限服务，经插件转交的调用不能放行");
             return unavailable("actions.plugin_permission", "插件没有获得调用这项动作的授权");
           }
           const waits = context.audience === "workflow" ? workflowIrreversibleRefusal(definition.action.effect) : undefined;
@@ -560,6 +566,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     const scene = this.requireScene(context, named, purpose);
     if (!bindingBelongsTo(binding, scene, context)) throw new ActionError("actions.scope_mismatch", "绑定作用域与当前场景不符");
     const requiredPermissions = [...(purpose === "execute" ? scene.definition.permissions : []), ...(options ? scene.definition.configuration_permissions ?? [] : [])];
+    let targetRevision: string | null | undefined;
     if (options) {
       assertAvailable(scene.configurationAvailability(context));
       if (scene.provider.provider_id !== options.provider_id) throw new ActionError("actions.provider_changed", "消费场景的提供方已变化");
@@ -573,7 +580,9 @@ export class ActionService implements ActionClient, ActionRegistryPort {
         requiredPermissions.push(...target.activation_permissions ?? []);
         if (!requiredPermissions.every(permission => context.permissions.includes(permission))) throw new ActionError("actions.forbidden", "缺少启用此位置所需的权限");
       }
-      if (target.revision !== options.expected_revision) throw new ActionError("actions.binding_changed", "配置已变化，请刷新后再试");
+      if (options.expected_revision !== undefined && target.revision !== options.expected_revision) throw new ActionError("actions.binding_changed", "配置已变化，请刷新后再试");
+      // Even without a caller precondition, the owner must detect edits made after this read.
+      targetRevision = target.revision;
       if (this.requireScene(context, named, purpose) !== scene) throw new ActionError("actions.provider_changed", "消费场景已重新加载");
       binding = { ...binding, title: target.title, ...(target.href ? { href: target.href } : { href: undefined }) };
     }
@@ -615,7 +624,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
         if (binding.enabled) this.requireCompatible(context, scene, saved.function);
       } }, async caller => {
         await scene.handler.bind(caller, structuredClone(saved), options ? { provider_id: options.provider_id,
-          expected_revision: options.expected_revision, required_permissions: [...new Set(requiredPermissions)] } : undefined);
+          expected_revision: targetRevision, required_permissions: [...new Set(requiredPermissions)] } : undefined);
         this.sceneGeneration += 1;
       });
   }

@@ -9,8 +9,8 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { buildSync } from "esbuild";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { pluginPageRequest, pluginPagesFor, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
-import { deferred, homeProbe, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { pluginPageRequest, pluginPagesFor, projectDeletedHooksFor, WebSessions, withWebSessionRequest } from "@molis-ai/molis-work-app-local-host";
+import { deferred, homeProbe, pageIssuer, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { partitionProbe, servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 import { backgroundProbe } from "./fixtures/plugin-background.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
@@ -541,40 +541,146 @@ test("RAC-2442 a plugin page cancels its in-flight requests when the person leav
   }
 });
 
-// B12 (specs/plugin-builder-upgrade/reproduction-2026-11.md): a studio page that only held its build's progress stream for more than
-// thirty minutes had its next request refused. A page with a request still in flight has not been left; idle time counts from the end
-// of its last request, and a page that really lapsed is refused with what to do next.
-test("B12 S-47 a page holding its own stream open keeps its authority; an idle page lapses thirty minutes after its last request ended and is refused", async t => {
+test("P1FX3-01 plugin pages and word grants share slots only within the issuing session or credential", t => {
+  const home = mkdtempSync(join(tmpdir(), "plugin-page-slots-"));
+  const sessions = new WebSessions(home), pages = pluginPagesFor(home);
+  const { definition: { manifest } } = homeProbe();
+  const instance = { install_id: "inst-slots", installation_generation: "generation" };
+  const source = { ...instance, plugin_id: manifest.plugin_uuid, project_id: null, actor_id: "web-user" };
+  const disconnect = pages.connect({ ...source, manifest, instance, assertCurrent() {} });
+  t.after(() => { sessions.close(); disconnect(); rmSync(home, { recursive: true, force: true }); });
+
+  const open = () => pages.open(manifest.plugin_uuid, null, source.actor_id);
+  const grant = () => pages.grantText(null, source, new Set(["title"]), () => {});
+  const full = { code: "actions.unavailable", message: /打开的插件页面过多/u };
+  for (const kind of ["native", "browser"] as const) {
+    const issuer = pageIssuer(sessions, kind);
+    withWebSessionRequest(issuer, () => {
+      const first = open();
+      const text = grant();
+      assert.ok(text);
+      for (let i = 2; i < 256; i++) open();
+      assert.throws(open, full);
+      assert.equal(grant(), undefined);
+      pages.releaseText([text], null);
+      open();
+      assert.throws(open, full);
+      pages.close(first.page_id);
+      assert.ok(grant());
+      assert.throws(open, full);
+    });
+  }
+  assert.throws(() => withWebSessionRequest(pageIssuer(sessions, "native"), open), full, "the same credential on another socket shares its slots");
+  assert.ok(withWebSessionRequest(pageIssuer(sessions, "browser"), open).page_id, "a second WebSession still has room");
+  assert.ok(withWebSessionRequest(pageIssuer(sessions, "native", "other-control"), open).page_id, "another control scope still has room");
+});
+
+test("B12 S-47 S-web-sessions an idle plugin page follows its original WebSession and refuses effects after logout or session expiry", async t => {
   t.mock.timers.enable({ apis: ["Date"] });
   const home = mkdtempSync(join(tmpdir(), "molis-work-page-authority-"));
+  const lifetime = 2 * 60 * 60_000;
+  const sessions = new WebSessions(home, () => Date.now(), lifetime);
+  const authority = pluginPagesFor(home);
+  const { definition: { manifest }, save } = homeProbe("registered");
+  const closingAction = { reference: { capability_id: save.capability_id, version: save.version }, input: { text: "saved on close" } };
+  const writes: unknown[] = [];
+  const disconnect = authority.connect({ manifest, install_id: "inst-stream", project_id: null, actor_id: "web-user", assertCurrent() {},
+    async invoke(call) { await call.beforeEffect(); writes.push(call.input); } });
   try {
-    const authority = pluginPagesFor(home);
-    const { manifest } = homeProbe("registered").definition;
-    authority.connect({ manifest, install_id: "inst-stream", project_id: null, actor_id: "web-user", assertCurrent() {} });
-    const page = authority.open(manifest.plugin_uuid, null, "web-user");
-    const send = async () => {
-      const request = new IncomingMessage(new Socket()), response = new ServerResponse(request);
-      request.method = "POST";
-      request.headers["x-molis-plugin-page"] = page.page_id;
-      await authority.bind(request, new URL("http://127.0.0.1/api/host/plugin-page-check"), response);
-      return () => { response.emit("close"); };
+    const open = (cookie?: string) => {
+      const document = new IncomingMessage(new Socket()), response = new ServerResponse(document);
+      document.method = "GET"; document.url = "/"; document.headers.host = "127.0.0.1";
+      if (cookie) document.headers.cookie = cookie;
+      sessions.bind(document, "workbench", response);
+      const page = withWebSessionRequest(document, () => authority.open(manifest.plugin_uuid, null, "web-user"));
+      return { document, id: page.page_id, cookie: cookie ?? String(response.getHeader("set-cookie")).split(";")[0]!, proof: sessions.pageToken(document) };
     };
-    const minutes = (count: number) => t.mock.timers.tick(count * 60_000);
-
-    const endStream = await send();
-    minutes(45);
-    const endAction = await send();
-    endAction();
-    minutes(45);
-    (await send())();
-    endStream();
-
-    minutes(29);
-    (await send())();
-    minutes(31);
-    await assert.rejects(send(), (error: { code?: string; message?: string }) => error.code === "actions.forbidden" && /刷新/.test(error.message ?? ""),
-      "an idle page is refused, and told to refresh");
+    const send = async (page: ReturnType<typeof open>, reader = page) => {
+      const request = new IncomingMessage(new Socket()), response = new ServerResponse(request);
+      request.method = "POST"; request.url = "/api/host/plugin-page-check";
+      request.headers = { host: "127.0.0.1", cookie: reader.cookie, "x-molis-work-page-session": reader.proof, "x-molis-plugin-page": page.id };
+      sessions.bind(request, "workbench");
+      await authority.bind(request, new URL(request.url, "http://127.0.0.1"), response);
+      const bound = pluginPageRequest(request)!;
+      return { request, signal: bound.signal, end: () => response.emit("close"), beforeEffect: bound.beforeEffect };
+    };
+    const native = (socket: Socket, page?: string, control = "workbench") => {
+      const request = new IncomingMessage(socket);
+      request.method = "POST"; request.url = page ? "/api/host/plugin-page-check" : "/api/host/plugin-pages";
+      request.headers = { host: "127.0.0.1", "x-molis-work-control-token": control, ...(page ? { "x-molis-plugin-page": page } : {}) };
+      sessions.bind(request, control);
+      return request;
+    };
+    const issuerSocket = new Socket(), readerSocket = new Socket();
+    t.after(() => { issuerSocket.destroy(); readerSocket.destroy(); });
+    const nativeId = withWebSessionRequest(native(issuerSocket), () => authority.open(manifest.plugin_uuid, null, "web-user")).page_id;
+    const nativeRead = native(readerSocket, nativeId);
+    await authority.bind(nativeRead, new URL(nativeRead.url!, "http://127.0.0.1"));
+    const nativeBound = pluginPageRequest(nativeRead)!;
+    const otherCaller = native(readerSocket, nativeId, "other-control");
+    await assert.rejects(authority.bind(otherCaller, new URL(otherCaller.url!, "http://127.0.0.1")), { code: "actions.forbidden" });
+    sessions.revokeScope("other-control");
+    await nativeBound.beforeEffect();
+    const closed = new Promise<void>(resolve => issuerSocket.once("close", () => resolve()));
+    issuerSocket.destroy();
+    await closed;
+    assert.equal(nativeBound.signal.aborted, false, "the issuing request's socket can close while its caller is still authorized");
+    // Ending the native caller's credential scope withdraws its pages and their pending effects.
+    sessions.revokeScope("workbench");
+    assert.ok(nativeBound.signal.aborted, "C-09: revoking the issuing control credential's scope closes its pages and aborts in-flight work");
+    await assert.rejects(nativeBound.beforeEffect(), { code: "actions.forbidden" });
+    await assert.rejects(authority.bind(nativeRead, new URL(nativeRead.url!, "http://127.0.0.1")), { code: "actions.forbidden" });
+    const active = open(), idle = open(), leaving = open();
+    const unused = open(active.cookie);
+    const neverRead = open(active.cookie);
+    const closeFrom = (page: typeof unused, reader: typeof unused) => {
+      const request = new IncomingMessage(new Socket());
+      request.method = "DELETE"; request.url = "/api/host/plugin-pages/" + page.id;
+      request.headers = { host: "127.0.0.1", cookie: reader.cookie, "x-molis-work-page-session": reader.proof };
+      sessions.bind(request, "workbench");
+      return withWebSessionRequest(request, () => authority.finish(page.id, undefined));
+    };
+    await assert.rejects(closeFrom(unused, idle), { code: "actions.forbidden" });
+    const nativeReader = native(readerSocket, unused.id);
+    await assert.rejects(authority.bind(nativeReader, new URL(nativeReader.url!, "http://127.0.0.1")), { code: "actions.forbidden" });
+    await closeFrom(unused, active);
+    await assert.rejects(send(unused), { code: "actions.forbidden" });
+    const terminal = authority.terminalAccess(active.id);
+    const stream = await send(active);
+    await assert.rejects(send(active, idle), { code: "actions.forbidden" }, "C-11: both sessions are live, only the issuer can use the page");
+    await assert.rejects(withWebSessionRequest(idle.document, () => authority.finish(active.id, closingAction)), { code: "actions.forbidden" });
+    stream.request.headers["x-molis-work-page-session"] = idle.proof;
+    await assert.rejects(stream.beforeEffect(), { code: "actions.forbidden" }, "C-11: effect checks retain the original reader and its proof");
+    stream.request.headers["x-molis-work-page-session"] = active.proof;
+    await stream.beforeEffect();
+    (await send(idle)).end();
+    t.mock.timers.tick(45 * 60_000);
+    (await send(active)).end();
+    (await send(idle)).end();
+    await authority.terminalAccess(leaving.id).assertCurrent();
+    await withWebSessionRequest(leaving.document, () => authority.finish(leaving.id, closingAction));
+    assert.deepEqual(writes, [closingAction.input]);
+    stream.end();
+    t.mock.timers.tick(45 * 60_000);
+    const pending = await send(active);
+    sessions.revoke(active.document);
+    assert.ok(pending.signal.aborted, "revocation closed the outstanding request before another page opened");
+    // A repeated close succeeds only for a missing page. No reader or sweep ran between logout and this close.
+    await closeFrom(neverRead, idle);
+    await assert.rejects(pending.beforeEffect(), { code: "actions.forbidden" });
+    await assert.rejects(send(active), { code: "actions.forbidden" });
+    await assert.rejects(send(active, idle), { code: "actions.forbidden" }, "another live WebSession cannot revive the page");
+    await assert.rejects(terminal.assertCurrent(), { code: "actions.forbidden" });
+    pending.end();
+    await assert.rejects(authority.finish(active.id, closingAction), { code: "actions.forbidden" });
+    assert.deepEqual(writes, [closingAction.input], "logout prevented a second closing write");
+    const other = await send(idle);
+    t.mock.timers.tick(lifetime);
+    await assert.rejects(other.beforeEffect(), { code: "actions.forbidden" });
+    await assert.rejects(send(idle), { code: "actions.forbidden" });
+    other.end();
   } finally {
+    disconnect(); sessions.close();
     rmSync(home, { recursive: true, force: true });
   }
 });
@@ -704,19 +810,19 @@ test("RAC-2412 S-47 a settings address keeps only the parameters and fragment it
   assert.equal(openSettingsAddress("/settings/models?setup=1&template=balanced&provider=second&new=1&x=1#frag"),
     "/settings/models?setup=1&template=balanced&provider=second&new=1", "models keeps setup, template, provider and new; drops x and #frag");
   assert.equal(openSettingsAddress("/settings/connectors?connector=image-api&connected=notion&connection_error=cancelled&setup=s-1&x=1"),
-    "/capabilities/connections?connector=image-api&connected=notion&connection_error=cancelled&setup=s-1", "connectors (opened as the 能力 connections page) keeps connector, connected, connection_error and setup; drops x");
-  assert.equal(openSettingsAddress("/capabilities/library?kind=action&action=feed.list@1&version=2&provider=not-read&x=1"),
-    "/capabilities/library?kind=action&action=feed.list%401&version=2", "library keeps kind, action and version; drops provider (only models reads it) and x");
+    "/settings/connections?connector=image-api&connected=notion&connection_error=cancelled&setup=s-1", "connectors (opened as the 能力 connections page) keeps connector, connected, connection_error and setup; drops x");
+  assert.equal(openSettingsAddress("/settings/library?kind=action&action=feed.list@1&version=2&provider=not-read&x=1"),
+    "/settings/library?kind=action&action=feed.list%401&version=2", "library keeps kind, action and version; drops provider (only models reads it) and x");
   assert.equal(openSettingsAddress("/settings/diagnostics?call=c-1#agent-diagnostics"),
     "/settings/diagnostics?call=c-1#agent-diagnostics", "diagnostics keeps its call and its fragment");
   assert.equal(openSettingsAddress("/settings/diagnostics?call=c-1#elsewhere"),
     "/settings/diagnostics?call=c-1", "diagnostics drops a fragment it does not read");
-  assert.equal(openSettingsAddress("/capabilities/access?client=agent:prologue&client_custom=acme&q=feed&filter=all&format=html&bad=1"),
-    "/capabilities/access?client=agent%3Aprologue&client_custom=acme&q=feed&filter=all", "the access page keeps its client selector, q and filter; drops format (the page does not read it) and bad");
-  assert.equal(openSettingsAddress("/capabilities/access?client=agent:prologue&client_custom=acme&project=desk-1&q=feed&filter=all&format=html&bad=1", [], "link"),
-    "/capabilities/access?client=agent%3Aprologue&client_custom=acme&project=desk-1&q=feed&filter=all", "the same retention on the full address when a plugin page's link clicks through to the access page");
-  assert.equal(openSettingsAddress("/capabilities/rules?project=p1&rule=r-1&key=k-1&x=1"),
-    "/capabilities/rules?project=p1&rule=r-1&key=k-1", "the rules page keeps project, rule and key, drops x");
+  assert.equal(openSettingsAddress("/settings/runtimes?client=agent:prologue&client_custom=acme&q=feed&filter=all&format=html&bad=1"),
+    "/settings/runtimes?client=agent%3Aprologue&client_custom=acme&q=feed&filter=all", "the access page keeps its client selector, q and filter; drops format (the page does not read it) and bad");
+  assert.equal(openSettingsAddress("/settings/runtimes?client=agent:prologue&client_custom=acme&project=desk-1&q=feed&filter=all&format=html&bad=1", [], "link"),
+    "/settings/runtimes?client=agent%3Aprologue&client_custom=acme&project=desk-1&q=feed&filter=all", "the same retention on the full address when a plugin page's link clicks through to the access page");
+  assert.equal(openSettingsAddress("/settings/judgment-rules?project=p1&rule=r-1&key=k-1&x=1"),
+    "/settings/judgment-rules?project=p1&rule=r-1&key=k-1", "the rules page keeps project, rule and key, drops x");
   assert.equal(openSettingsAddress("/settings/coding-settings?project=p1&desktop=1&x=1", ["coding-settings"]),
     "/settings/coding-settings?project=p1&desktop=1", "a plugin settings page keeps project and desktop, drops x");
   // A plugin section may be named like an Object property: only the table's own keys count, so it gets the plugin defaults and no hash.
@@ -747,7 +853,7 @@ test("RAC-2412 S-47 the Home model dialog keeps only the parameters its page rea
   assert.equal(models.searchParams.get("x"), null, "an undeclared parameter is dropped");
   assert.equal(models.searchParams.get("embed"), "1", "the dialog still asks for the embedded document");
   assert.equal(models.hash, "", "the fragment is dropped");
-  const connectors = new URL(await homeModelAddress("/capabilities/connections?setup=s-1&connector=notion&x=1"));
+  const connectors = new URL(await homeModelAddress("/settings/connections?setup=s-1&connector=notion&x=1"));
   assert.equal(connectors.searchParams.get("setup"), "s-1");
   assert.equal(connectors.searchParams.get("connector"), "notion");
   assert.equal(connectors.searchParams.get("x"), null);
@@ -770,7 +876,7 @@ test("RAC-2412 S-47 the access declaration lists exactly what the access page re
   assert.ok(read.has("client") && read.has("client_custom"), "the reader reads the client selector");
   const shared = new Set(SETTINGS_ADDRESS_DEFAULTS.global.split(" "));
   const expected = [...read].filter(key => !shared.has(key)).sort();
-  const declared = (GLOBAL_SETTINGS_QUERY_EXTRAS.access ?? "").split(" ").filter(Boolean).sort();
+  const declared = (GLOBAL_SETTINGS_QUERY_EXTRAS.runtimes ?? "").split(" ").filter(Boolean).sort();
   assert.deepEqual(declared, expected, "the access declaration is exactly the reader's own parameters");
 });
 
@@ -866,7 +972,7 @@ test("P1-D2 S-47 declared project page route surfaces stageErrorsOf HTTP status 
   assert.equal(body.code, "actions.forbidden");
 });
 
-test("F-hc2-08 S-47 an expired or closing ordinary plugin page is refused and never resurrected across async scope validation", async () => {
+test("F-hc2-08 S-47 closing an ordinary plugin page during async scope validation refuses the pending request", async () => {
   const home = mkdtempSync(join(tmpdir(), "page-lapse-"));
   const manifest: PluginManifest = Object.assign(Object.create(null), {
     plugin_uuid: "b90db226-2af2-4fcf-b323-ecaeba979d83",

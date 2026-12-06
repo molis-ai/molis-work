@@ -7,14 +7,13 @@ import { codingLocalFailure } from "./words.js";
 const UNAVAILABLE_CHARACTER_REASON: Readonly<Record<CharacterRoleUnavailable, readonly [key: string, fallback: string]>> = {
   disabled: ["coding.server.character-disabled", "所选角色已停用，请另选"],
   original_disabled: ["coding.server.character-original-disabled", "所选角色的原件已停用，请另选"],
-  unsaved: ["coding.server.character-unsaved", "所选角色还没保存成版本，请先保存或另选"],
 };
 
 function unavailableCharacterError(reason: string | undefined): Error {
   const pair = reason && Object.hasOwn(UNAVAILABLE_CHARACTER_REASON, reason)
     ? UNAVAILABLE_CHARACTER_REASON[reason as CharacterRoleUnavailable]
     : undefined;
-  const [key, fallback] = pair ?? ["coding.server.character-unavailable", "所选角色已停用或还没保存成版本，请另选"];
+  const [key, fallback] = pair ?? ["coding.server.character-unavailable", "这个角色当前不可用，请另选"];
   return Object.assign(codingLocalFailure(key, fallback), reason ? { details: { reason } } : {});
 }
 
@@ -47,8 +46,8 @@ const same = (a: CodingRoleRef, b: CodingRoleRef) => a.kind === "personal" ? b.k
 /**
  * The person's roles as Coding runs a round with them (role-service-design §5): read through Characters' public actions, one
  * `characters.roles.list` for the picker and the checks before a round, one `characters.roles.resolve` for a session's first round
- * with no choice of its own. Both are called through the platform; Coding
- * opens no role record of its own and holds no Host port, and never names a version: the Host pins it.
+ * with no choice of its own. Both are called through the platform; Coding opens no role record of its own and holds no Host port.
+ * The Host resolves the selected role when the round starts.
  */
 export function codingCharacters(context: PluginStartContext) {
   const actions = () => {
@@ -64,7 +63,7 @@ export function codingCharacters(context: PluginStartContext) {
     },
     /**
      * The exact action tools a round with this role would be started with, checked before a session is created: a role that cannot be
-     * chosen now is refused here with Characters' reason. The Host resolves the role again at start and pins the version.
+     * chosen now is refused here with Characters' reason. The Host reads the role’s current content at the start of the round.
      */
     async actionTools(ref: CodingRoleRef, control?: Control): Promise<ExactActionReference[] | null | undefined> {
       const found = lookup(await catalog(control), ref);

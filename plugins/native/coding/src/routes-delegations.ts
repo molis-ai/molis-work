@@ -24,10 +24,10 @@ import { codingFailure, codingText } from "./words.js";
 const DELEGATION_TTL_MS = 365 * 24 * 60 * 60 * 1000;
 /** Letters for a delegation go between runtime sessions: a session that has not run yet gets its own now. */
 export const runtimeSessionOf = async (a: CodingActivation, record: CodingSessionRecord, api: Capabilities, execution: CodingExecution, beforeWrite: CodingBeforeWrite) => {
-  const { context, projectId } = a;
+  const { projectId } = a;
   if (record.runtime_session_id) return record.runtime_session_id;
-  const saved = context.services?.storage?.get(`configuration:${record.session_id}`);
-  const chosen = typeof saved === "string" ? (JSON.parse(saved) as { workspace_id?: string }).workspace_id : undefined;
+  const saved = execution.sessions.configuration(record.session_id);
+  const chosen = saved === null ? undefined : (JSON.parse(saved) as { workspace_id?: string }).workspace_id;
   const workspaces = await projectFolders(api);
   const workspace = workspaces.find(entry => entry.workspace_id === chosen && entry.realpath_verified) ?? workspaces.find(entry => entry.realpath_verified);
   if (!workspace) throw codingFailure("coding.server.authorize-workspace");

@@ -1,5 +1,8 @@
 # Memory
 
+An edit takes effect in one call. Batch changes, scope clears and session clears retain the first selection under the caller's operation ID for recovery. Reversible edits return a change ID for the platform undo toast. Forgetting erases the selected records and their history.
+
+
 **白话：** 记住用户明确要求保留的偏好、约定和事实，在助理、Agent 和界面做事时按情境带出来，并让用户看得见、撤得回。它不替插件决定业务结果，也不保存第二份正文。
 
 **类别：** 平台产品服务（[系统架构 §3](../system/ARCHITECTURE.md)），不是技术性的横向运行服务。哪些内容可以记、怎样从工作里提出建议、召回时先带哪些，是跨插件的产品策略；这类策略可以放在这里，但记忆不拥有任何插件或 Module 的业务事实：业务对象的事实永远向所有者读取，记忆只记「用户想让系统记住什么」。位置暂不变动，仍在 `horizontal/memory`。
@@ -14,7 +17,7 @@
 
 **提供：**
 
-- 系统动作 `memory.*`（提供方 `system.memory`，Host 装配在 `apps/local-host/src/memory/memory-host.ts`）：`memory.recall`、`memory.list`、`memory.page`、`memory.write`、`memory.change`、`memory.history`、`memory.candidates.list`、`memory.candidates.accept`、`memory.candidates.discard`、`memory.changes.list`、`memory.changes.undo`、`memory.prefs.read`、`memory.prefs.write`、`memory.signals.report`、`memory.pairs.list`、`memory.pairs.resolve`、`memory.upkeep.run`、`memory.scope.preview`、`memory.scope.clear`、`memory.batch.preview`、`memory.batch.apply`、`memory.operations.list`、`memory.export`、`memory.import`。使用方（助理、Agent、界面、插件、MCP）由可信调用上下文的受众得出，不从输入读；`memory.recall` 声明了界面、Agent、工作流和 MCP，`memory.write` 与 `memory.list` 声明了界面和 Agent，MCP 只能召回，其余动作（含批量预览/执行 `memory.batch.preview`/`memory.batch.apply` 与操作记录 `memory.operations.list`）只对界面本人开放。外部 MCP 客户端要先有本人在 `config/mcp-tools.json` 里给它的 `memory.recall` 授权才看得到、调得了，默认只读项目记忆，个人记忆要本人单独打开（`tests/memory-mcp.test.ts`）。插件受众「未启用」（决定 19，W2-03）：没有插件用记忆，生成插件的调用也不带宿主确认的插件身份，所以这三个动作都带 `plugin: false`，目录和创作台的「能力板」都不向插件提供；有插件要用记忆时，连同宿主确认的插件身份一起重新打开，服务里按插件命名空间和类别的规则一直保留。逐项核对见 [CALL-CHAINS §8](../system/CALL-CHAINS.md)。
+- `system.memory` 在 `apps/local-host/src/memory/memory-host.ts` 登记动作。召回、列表、写入、历史、候选、最近变动、偏好、维护及导入导出的受众见 `packages/contracts/src/services/memory.ts`。宿主从可信调用上下文识别调用者。本人可经 `memory.change` 编辑、经 `memory.changes.undo` 撤销可逆编辑，批量停用使用 `memory.batch.change`。这三个动作只向本人开放；宿主逐条核对 `asset:edit:memory:<id>`，按原收据定位撤销目标。历史记录实际执行者，另记撤销人。助理可以依据本人原话新建记忆，替换指定旧记忆需本人认可。插件私有保存只能改本插件命名空间的记忆。本人在工作台永久遗忘所选内容、清空空间或清除会话时确认一次，随后分别调用 `memory.remove`、批量命令的 `remove`、`memory.scope.clear` 或 `memory.session.clear`。重试使用原操作 ID。`memory.operations.list` 供本人找回未完成操作。召回面向界面、Agent、工作流与 MCP，列表和新写入面向界面与 Agent。这三个动作均声明 `plugin: false`。外部 MCP 客户端在本人授权 `memory.recall` 后默认只读项目记忆，读取个人记忆需另行开启。召回范围见 `tests/memory-mcp.test.ts`。[调用链 §8](../system/CALL-CHAINS.md)
 - 开关与使用方权限：个人范围和每个项目各有一组开关（允许记住、自动记住低风险内容、从工作里提建议、从界面操作里学习），角色记忆沿用所在项目的开关；每个使用方（助理、Agent、界面、插件、MCP）单独开关，插件还可以逐个设置能读哪些类别；MCP 默认读不到个人记忆。
 - 确定性写入门：开关、秘密形状、像指令的文字、范围、重复与冲突，以及自动写入的决定表。模型只提议不批准，规则版本记进来源与最近变动。
 - 记作「你说过」（来源 `said`）只看一条规则：要记的内容就是你发的某一整条消息的全文（只容许大小写、全角半角、空格、引号样式和最后一个句号的差别，不做 Unicode 归一化），记下来的是那条消息本身。改写、删减、只取其中一句、拼接都不算，只作为建议等你认可。只有你自己打的消息才是你的原话：定时安排拼出的一轮、助理给子任务写的话、页面自己写的话（浏览器交还的那一句、请助理重新准备卡片的那一句、插件页替你发出的交办）写入时就标了出处，不算；经 `memory.write` 动作调用的 Agent（Coding 会话、插件里的 Agent）宿主没有保存你对它说的话，没法核对，它写的一律只是建议（细则与理由见 [horizontal/memory/README.md](../../horizontal/memory/README.md)）。

@@ -87,7 +87,7 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, enab
   try {
     await mkdir(captures, { recursive: true });
     await command("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
-    await navigate(() => command("Page.navigate", { url: origin + "/capabilities/rules?project=" + projectId + "&rule=" + draft.id }, sessionId));
+    await navigate(() => command("Page.navigate", { url: origin + "/settings/judgment-rules?project=" + projectId + "&rule=" + draft.id }, sessionId));
     await waitFor(`!!document.querySelector('[data-functions-destination="${sceneId}"]')`);
     await click(`[data-functions-destination="${sceneId}"][data-scene-version="2"]`);
     await saved(); assert.equal(record().scene_version, 2); assert.equal(record().scene_provider_id, install.plugin_id);
@@ -154,7 +154,7 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, enab
     assert.equal(note().state, "ack"); assert.equal(inputs.at(-1), "真实插件待审笔记");
     // The rules page opened from Home sees only Home's bindings, not this project's. A save that would leave a rule that evaluates now
     // unable to evaluate is refused for every rule, so the last saved rule stays in effect for the binding here all the same.
-    await navigate(() => command("Page.navigate", { url: origin + "/capabilities/rules?rule=" + draft.id }, sessionId));
+    await navigate(() => command("Page.navigate", { url: origin + "/settings/judgment-rules?rule=" + draft.id }, sessionId));
     await waitFor("!!document.querySelector('[data-functions-step=\"fn\"]')");
     await click('[data-functions-step="fn"]');
     await fill('[data-functions-instructions]', "");
@@ -163,7 +163,7 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, enab
     assert.deepEqual(await evaluate(`[document.querySelector('[data-functions-note]').textContent, document.querySelector('[data-functions-instructions]').getAttribute('aria-invalid')]`),
       ["判断说明还没填，生效的仍是上次保存的内容。", "true"]);
     assert.deepEqual(record(), published);
-    await navigate(() => command("Page.navigate", { url: origin + "/capabilities/rules?project=" + projectId + "&rule=" + draft.id }, sessionId));
+    await navigate(() => command("Page.navigate", { url: origin + "/settings/judgment-rules?project=" + projectId + "&rule=" + draft.id }, sessionId));
     await waitFor(`!!document.querySelector('[data-functions-destination="${sceneId}"]')`);
     const manager = { ...caller, permissions: [...caller.permissions, "functions:manage"] };
     const actions = localHost.actionClient(reference);
@@ -255,7 +255,7 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, enab
     const earlier = record();
     await command("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
     const oneStep = withFunctionsService(homeDirectory, service => service.create({ primitive: "noul", name: "一步启用审核", function_key: "review_note_one_step" }), functions);
-    await navigate(() => command("Page.navigate", { url: origin + "/capabilities/rules?project=" + projectId + "&rule=" + oneStep.id }, sessionId));
+    await navigate(() => command("Page.navigate", { url: origin + "/settings/judgment-rules?project=" + projectId + "&rule=" + oneStep.id }, sessionId));
     await waitFor(`!!document.querySelector('[data-functions-destination="${sceneId}"][data-scene-version="1"]')`);
     await click(`[data-functions-destination="${sceneId}"][data-scene-version="1"]`);
     await saved();
@@ -366,7 +366,7 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, enab
     await runtime.start(twinInstall.install_id);
     try {
       const shared = withFunctionsService(homeDirectory, service => service.create({ primitive: "noul", name: "同名场景", function_key: "review_note_same_name" }), functions);
-      await navigate(() => command("Page.navigate", { url: origin + "/capabilities/rules?project=" + projectId + "&rule=" + shared.id }, sessionId));
+      await navigate(() => command("Page.navigate", { url: origin + "/settings/judgment-rules?project=" + projectId + "&rule=" + shared.id }, sessionId));
       const twinButton = `[data-functions-destination="${sceneId}"][data-scene-version="1"][data-scene-provider="${twinInstall.plugin_id}"]`;
       await waitFor(`!!document.querySelector('${twinButton}')`);
       const card = (selector: string) => evaluate<{ provider: string; title: string; from: string | null }[]>(`[...document.querySelectorAll('${selector}')]
@@ -385,7 +385,7 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, enab
       assert.equal(chosen.scene_provider_id, twinInstall.plugin_id, "the rule keeps the plugin the person picked");
       assert.equal(await evaluate("document.querySelector('[data-functions-destination].is-current')?.dataset.sceneProvider"), twinInstall.plugin_id);
       // The capability page lists the same scenes and tells them apart the same way.
-      await navigate(() => command("Page.navigate", { url: origin + "/capabilities/library?action=functions.rule.review_note_one_step&version=1&project=" + projectId }, sessionId));
+      await navigate(() => command("Page.navigate", { url: origin + "/settings/library?action=functions.rule.review_note_one_step&version=1&project=" + projectId }, sessionId));
       await waitFor(`[...document.querySelectorAll('.capability-scene-from')].some(n => n.textContent.includes('团队审核'))`);
       const listed = await evaluate<string[]>(`[...document.querySelectorAll('.capability-uses li')].filter(li => /审核/.test(li.querySelector('strong')?.textContent ?? ''))
         .map(li => li.querySelector('strong').textContent + ' | ' + (li.querySelector('.capability-scene-from')?.textContent ?? '-'))`);

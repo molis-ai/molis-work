@@ -60,7 +60,7 @@ export interface PluginMaterialsClient {
    * before it offers image import). It reads nothing and runs no action: the answer is a fact about the machine, not about a material.
    */
   imageTextAvailable?(): boolean;
-  /** Present for materials:fetch. Every request and redirect must resolve to public HTTP(S) addresses. */
+  /** Present for materials:fetch. The Host checks each HTTP(S) hop. A direct workbench paste can read its exact local document; calls made by a plugin or an agent require public destinations. */
   readSource?(url: string, request?: PluginMaterialSourceRequest): Promise<MaterialSourceContent>;
   /**
    * Present for materials:fetch_local. Reads one page on this machine as text: plain HTTP to 127.0.0.1, [::1] or `localhost` only, never

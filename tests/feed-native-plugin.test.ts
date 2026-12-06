@@ -1,9 +1,11 @@
 // QEA-09: these calls exercise the shared binding through real Feed actions, including owner rules and persistence.
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ownedContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  FEED_PROJECT_PLUGIN_ID,
   FEED_STYLES,
   FEED_UI_CONTRIBUTION_ID,
   createFeedRouteHandlers,
@@ -27,11 +29,11 @@ import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginRouteMatcher } from "@molis-ai/molis-work-plugin-runtime";
 import { pageText } from "./fixtures/page-text.js";
 
-function drawFeed(host: UiHost, request: Parameters<UiHost["render"]>[0]): string {
+function drawFeed(host: UiHost, request: Parameters<UiHost["render"]>[0], locale: "zh" | "en" | "ja" = "zh"): string {
   installHostUiText();
   const words = registeredBuiltinText(feedManifest);
   assert.ok(words);
-  return runWithLocale("zh", () => runWithRegisteredText(words, () => host.render(request)));
+  return runWithLocale(locale, () => runWithRegisteredText(words, () => host.render(request)));
 }
 
 const primitives: FeedUiModel["primitives"] = {
@@ -357,7 +359,7 @@ test("Feed capture rule selector loads the shared directory instead of embedding
   });
   const panel = taskConfigPanel(overlays, "source-a");
   assert.match(panel, /data-feed-out-rule-function-key/);
-  assert.match(panel, /请选择判断能力/);
+  assert.match(panel, /选一条判断规则/);
   assert.doesNotMatch(panel, /value="system_admit_inbox"/);
   assert.doesNotMatch(panel, /placeholder="system_admit_inbox"/);
   assert.match(panel, /data-feed-rule-instructions/);
@@ -368,7 +370,7 @@ test("outside the personal space Feed does not offer writing a rule by descripti
   // A rule by description writes one of the person's judgment rules, which live in the personal space (统筹 12-05 ruling 2), so a project's
   // Feed offers no way to write one that can never work: keyword rules and judgments already there stay, with an entry to the personal space.
   const host = new UiHost();
-  host.register(feedUiContribution);
+  host.register(ownedContribution(feedUiContribution, FEED_PROJECT_PLUGIN_ID));
   const panel = (here: boolean) => taskConfigPanel(drawFeed(host, { contribution_id: FEED_UI_CONTRIBUTION_ID, surface: "workbench",
     model: model({ sources: [source()], rule_authoring_here: here }) }), "source-a");
   const project = panel(false);
@@ -378,6 +380,60 @@ test("outside the personal space Feed does not offer writing a rule by descripti
   const personal = panel(true);
   for (const present of [/data-feed-rule-mode="natural"/, /data-feed-rule-mode="existing"/, /data-feed-rule-instructions/, /data-feed-out-rule-function-key/]) assert.match(personal, present);
   assert.doesNotMatch(personal, /data-feed-rule-elsewhere/);
+});
+
+test("Feed judgment capture rule row renders in-place re-selection controls and trilingual plain copy while keyword rows omit them", () => {
+  const host = new UiHost();
+  host.register(ownedContribution(feedUiContribution, FEED_PROJECT_PLUGIN_ID));
+  const rules: FeedUiModel["out_rules"] = [
+    {
+      rule_id: "rule-judgment",
+      name: "需要判断的规则",
+      enabled: true,
+      contains: "",
+      source_id: "source-a",
+      source_kind: null,
+      admission: "inbox",
+      judgment: { capability_id: "functions.rule.deleted_one", version: 1, provider_id: "system.functions" },
+    },
+    {
+      rule_id: "rule-keyword",
+      name: "关键词规则",
+      enabled: true,
+      contains: "release",
+      source_id: "source-a",
+      source_kind: null,
+      admission: "suggest",
+      judgment: null,
+    },
+  ];
+  for (const [locale, words] of [
+    ["zh", { bound: "使用判断规则", rechoose: "重新选规则", use: "改用这条", empty: "还没有能用的判断规则" }],
+    ["en", { bound: "Uses a judgment rule", rechoose: "Choose another rule", use: "Use this rule", empty: "No judgment rule is available yet" }],
+    ["ja", { bound: "判定ルールを使用", rechoose: "ルールを選び直す", use: "このルールを使う", empty: "使える判定ルールがまだありません" }],
+  ] as const) {
+    const html = taskConfigPanel(drawFeed(host, {
+      contribution_id: FEED_UI_CONTRIBUTION_ID,
+      surface: "workbench",
+      model: model({ sources: [source()], out_rules: rules }),
+    }, locale), "source-a");
+    const judgmentRow = html.match(/<article[^>]*data-feed-out-rule-row="rule-judgment"[\s\S]*?<\/article>/)?.[0] ?? "";
+    const keywordRow = html.match(/<article[^>]*data-feed-out-rule-row="rule-keyword"[\s\S]*?<\/article>/)?.[0] ?? "";
+    assert.ok(judgmentRow, `${locale}: judgment row rendered`);
+    assert.ok(keywordRow, `${locale}: keyword row rendered`);
+    assert.match(judgmentRow, /data-feed-rule-judgment-part/);
+    assert.ok(judgmentRow.includes(words.bound), `${locale}: plain judgment label`);
+    assert.match(judgmentRow, /data-feed-rule-status-wrap/);
+    assert.match(judgmentRow, /data-feed-rule-attention-icon[^>]*hidden/);
+    assert.match(judgmentRow, /data-feed-out-rule-rechoose="rule-judgment"[^>]*hidden/);
+    assert.ok(judgmentRow.includes(words.rechoose), `${locale}: rechoose button`);
+    assert.match(judgmentRow, /data-feed-out-rule-rechoose-form[^>]*hidden/);
+    assert.match(judgmentRow, /data-feed-out-rule-rechoose-select/);
+    assert.match(judgmentRow, /data-feed-out-rule-rechoose-save="rule-judgment"/);
+    assert.ok(judgmentRow.includes(words.use), `${locale}: save replacement button`);
+    assert.ok(judgmentRow.includes(words.empty), `${locale}: empty replacement note`);
+    assert.doesNotMatch(keywordRow, /data-feed-out-rule-rechoose|data-feed-rule-judgment-part/);
+  }
 });
 
 test("the reader has no promotion button where promotion cannot run, and the other entries stay", () => {

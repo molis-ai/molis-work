@@ -142,6 +142,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
   readonly #pending = new Map<string, number>();
   readonly #gates = new Map<string, Promise<void>>();
   readonly #activationListeners = new Set<(pluginId: string) => void>();
+  readonly #peerSources?: (pluginId: string) => { readonly definition: PluginDefinition } | undefined;
   #generation = 0;
 
   constructor(
@@ -149,9 +150,15 @@ export class PluginSupervisor implements PluginHostLifecycle {
     options: {
       hostCapabilities?: readonly PluginCapabilityProvider[];
       releaseArtifacts?: PluginRuntimeReleaseArtifactRepository;
+      /**
+       * The definitions the partition's other instances may run (a plugin with a library in each partition runs as its own): a default
+       * wiring's source among them is named, for the Host's consent on its build's behalf, as one of this start list's would be.
+       */
+      peerSources?: (pluginId: string) => { readonly definition: PluginDefinition } | undefined;
     } = {},
   ) {
     this.#runtime = runtime;
+    this.#peerSources = options.peerSources;
     this.#hostCapabilities = options.hostCapabilities ?? [];
     this.#releaseArtifacts = options.releaseArtifacts;
   }
@@ -570,7 +577,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
         if (entry.definition.execution === "sandbox" && entry.grants === undefined) throw new Error("生成插件必须先确认安装权限，不能自动授予全部必需权限");
         await persistReleaseArtifact(entry, this.#owns, this.#releaseArtifacts, assertCurrent);
         assertCurrent?.();
-        const installed = this.#runtime.install(startInstallInput(entry, this.#runtime.list(), this.#entries, this.#owns));
+        const installed = this.#runtime.install(startInstallInput(entry, this.#runtime.list(), pluginId => this.#entries.get(pluginId) ?? this.#peerSources?.(pluginId), this.#owns));
         installId = installed.install.install_id;
         if (this.#revoked.has(pluginId) || (this.#epochs.get(pluginId) ?? 0) !== epoch) {
           return this.#revokedState(pluginId, installId);

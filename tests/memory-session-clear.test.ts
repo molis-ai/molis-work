@@ -31,10 +31,8 @@ test("Session clear independently inspects disabled (by the person or for a gone
   const keep = (await service.write({ ...other, operation_id: "other" }, { scope: "personal", text: "Other session survives", kind: "preference", classification: sessionClass })).memory!;
   const long = (await service.write(person("long"), { scope: "personal", text: "Unselected long term survives", kind: "preference" })).memory!;
   now = new Date("2026-11-05T02:00:00.000Z");
-  const preview = await service.sessionClear.preview(who);
-  assert.equal(preview.memory_count, 6); assert.equal(preview.candidate_count, 0); assert.ok(preview.preview_id);
-  assert.deepEqual(service.listOperations(who, {}).items, [], "unstarted preview is not a pending operation");
-  const result = await service.sessionClear.apply(who, preview.preview_id!);
+  assert.deepEqual(service.listOperations(who, {}).items, [], "an unstarted clear has no pending operation");
+  const result = await service.sessionClear.clear(who);
   assert.equal(result.complete, true, JSON.stringify(result));
   assert.deepEqual(result.items.map(one => one.outcome), Array(6).fill("completed"));
   assert.equal(f.ledger().forgetting.read().decisions.length, 2);
@@ -43,23 +41,23 @@ test("Session clear independently inspects disabled (by the person or for a gone
   assert.ok((await f.raw(other).list(scoped.scope, scoped.owner)).some(one => one.memory_id === keep.memory_id));
   assert.ok((await f.raw().list(scoped.scope, scoped.owner)).some(one => one.memory_id === long.memory_id));
   await f.close(); const reopened = await f.open();
-  assert.deepEqual(await reopened.sessionClear.apply(who, preview.preview_id!), result);
+  assert.deepEqual(await reopened.sessionClear.clear(who), result);
   assert.deepEqual(reopened.listOperations(who, {}).items, []);
 });
 
 test("Session clear requires every group accepted before physical purge and resumes original plan after reopen", async t => {
   const f = await memoryServiceHome(t, { projects: ["project-a"] }); const base = await f.open(), who = await binding(f);
   for (const scope of ["personal", "project"] as const) await base.write({ ...who, operation_id: scope }, { scope, text: `Fixed ${scope} identity`, kind: "preference", classification: sessionClass });
-  const preview = await base.sessionClear.preview(who), accept = f.ledger().forgetting.accept.bind(f.ledger().forgetting); let count = 0;
+  const accept = f.ledger().forgetting.accept.bind(f.ledger().forgetting); let count = 0;
   const fault = t.mock.method(f.ledger().forgetting, "accept", (...args: Parameters<typeof accept>) => { if (++count === 2) throw new Error("second durable acceptance interrupted"); return accept(...args); });
-  const partial = await base.sessionClear.apply(who, preview.preview_id!); fault.mock.restore();
+  const partial = await base.sessionClear.clear(who); fault.mock.restore();
   assert.equal(partial.complete, false); assert.equal(partial.items.some(one => one.cleanup === "complete"), false);
   assert.equal(f.ledger().forgetting.read().decisions.length, 1);
   for (const scope of ["personal", "project"] as const) assert.equal((await f.raw(who).previewSessionPurge!({ selection: {
-    session_ref: { kind: "session", id: who.session_id!, revision: 1 }, operation_id: preview.preview_id! } })).items.filter(one => one.scope === scope).length, 1);
+    session_ref: { kind: "session", id: who.session_id!, revision: 1 }, operation_id: who.operation_id! } })).items.filter(one => one.scope === scope).length, 1);
   const pending = base.listOperations(who, {}); assert.equal(pending.items.length, 1); assert.equal(pending.items[0]!.kind, "session-clear"); assert.equal(pending.items[0]!.forgetting, "unknown");
-  await assert.rejects(base.sessionClear.apply({ ...who, memory_session: { ...who.memory_session!, target: { ...who.memory_session!.target, id: "different" } } }, preview.preview_id!), { code: "memory.forbidden" });
-  await f.close(); const reopened = await f.open(); assert.equal((await reopened.sessionClear.apply(who, preview.preview_id!)).complete, true);
+  await assert.rejects(base.sessionClear.clear({ ...who, memory_session: { ...who.memory_session!, target: { ...who.memory_session!.target, id: "different" } } }), { code: "memory.forbidden" });
+  await f.close(); const reopened = await f.open(); assert.equal((await reopened.sessionClear.clear(who)).complete, true);
 });
 
 test("Session clear preserves accepted long-term candidate and candidate-only plans are discoverable; unknown durable acceptance is an error", async t => {
@@ -68,16 +66,15 @@ test("Session clear preserves accepted long-term candidate and candidate-only pl
   const accepted = await service.accept(person("accept"), candidate.candidate_id);
   await service.change({ ...who, operation_id: "classify" }, { action: "reclassify", kind: "preference", memory_id: accepted.memory!.memory_id, expected_version: accepted.memory!.version, classification: sessionClass });
   const note = f.ledger().candidates(LOCAL_PERSON_ACTOR_ID).find(one => one.candidate_id === candidate.candidate_id)!;
-  const preview = await service.sessionClear.preview(who); assert.equal(preview.memory_count, 1); assert.equal(preview.candidate_count, 0);
-  assert.equal((await service.sessionClear.apply(who, preview.preview_id!)).complete, true);
+  assert.equal((await service.sessionClear.clear(who)).complete, true);
   assert.deepEqual(f.ledger().candidates(LOCAL_PERSON_ACTOR_ID).find(one => one.candidate_id === candidate.candidate_id), note);
   // One table: the accepted suggestion became the memory the clear removed; only its ledger note keeps the history.
   assert.equal((await f.raw().candidates.list(scoped.scope, scoped.owner)).some(one => one.candidate_id === candidate.candidate_id), false);
   const only = await service.propose({ ...who, operation_id: "candidate-only" }, { scope: "personal", text: "Only selected Session candidate", kind: "preference", basis: "inferred", from: "gate", why: "Selected Session candidate explanation" },
     { classificationMeta: { classification: sessionClass, session_ref: { kind: "session", id: who.session_id!, revision: 1 } } });
-  const next = await service.sessionClear.preview(who); assert.equal(next.memory_count, 0); assert.equal(next.candidate_count, 1);
+  const next = { ...who, operation_id: "clear-candidate" };
   const fail = t.mock.method(f.ledger().forgetting, "accept", () => { throw new Error("known not accepted"); });
-  assert.equal((await service.sessionClear.apply(who, next.preview_id!)).complete, false); fail.mock.restore();
+  assert.equal((await service.sessionClear.clear(next)).complete, false); fail.mock.restore();
   assert.equal(service.listOperations(who, {}).items[0]!.kind, "session-clear");
   const sync = fs.fsyncSync, homeIdentity = fs.lstatSync(f.home); let reached = false;
   const fault = t.mock.method(fs, "fsyncSync", (fd: number) => {
@@ -88,13 +85,13 @@ test("Session clear preserves accepted long-term candidate and candidate-only pl
     return sync(fd);
   });
   syncBuiltinESMExports();
-  try { await assert.rejects(service.sessionClear.apply(who, next.preview_id!), error => {
+  try { await assert.rejects(service.sessionClear.clear(next), error => {
     assert.equal((error as { details?: { forgetting?: string } }).details?.forgetting, "unknown"); return true;
   }); } finally { fault.mock.restore(); syncBuiltinESMExports(); }
   assert.equal(reached, true);
   assert.equal((await f.raw(who).previewSessionPurge!({ selection: {
-    session_ref: { kind: "session", id: who.session_id!, revision: 1 }, operation_id: next.preview_id! } })).items.some(one => one.id === only.candidate_id), true);
-  assert.equal((await service.sessionClear.apply(who, next.preview_id!)).complete, true);
+    session_ref: { kind: "session", id: who.session_id!, revision: 1 }, operation_id: next.operation_id } })).items.some(one => one.id === only.candidate_id), true);
+  assert.equal((await service.sessionClear.clear(next)).complete, true);
   assert.equal(f.ledger().candidates(LOCAL_PERSON_ACTOR_ID).some(one => one.candidate_id === only.candidate_id), false);
   assert.deepEqual(f.ledger().candidates(LOCAL_PERSON_ACTOR_ID).find(one => one.candidate_id === candidate.candidate_id), note);
 });
@@ -102,12 +99,12 @@ test("Session clear preserves accepted long-term candidate and candidate-only pl
 test("Session clear keeps a known accepted-plan tuple conflict as needs-reconcile without reinterpreting it as unknown durability", async t => {
   const f = await memoryServiceHome(t, { projects: ["project-a"] }), service = await f.open(), who = await binding(f);
   await service.write({ ...who, operation_id: "mismatch-seed" }, { scope: "personal", text: "Original accepted fixed identity", kind: "preference", classification: sessionClass });
-  const preview = await service.sessionClear.preview(who); assert.equal((await service.sessionClear.apply(who, preview.preview_id!)).complete, true);
-  const key = "memory-session-clear:" + preview.preview_id, marker = f.ledger().marker(who.actor_id, key)!;
+  assert.equal((await service.sessionClear.clear(who)).complete, true);
+  const key = "memory-session-clear:" + who.operation_id!, marker = f.ledger().marker(who.actor_id, key)!;
   const plan = structuredClone(marker.body) as { targets: Array<{ version: number }>; groups: Array<{ memories: Array<{ version: number }> }> };
   plan.targets[0]!.version++; plan.groups[0]!.memories[0]!.version++;
   const facts = f.ledger().forgetting.read(); f.ledger().setMarker(who.actor_id, key, plan, marker.at);
-  await assert.rejects(service.sessionClear.apply(who, preview.preview_id!), error => {
+  await assert.rejects(service.sessionClear.clear(who), error => {
     assert.equal((error as { code?: string }).code, "memory.conflict");
     assert.equal((error as { details?: { cleanup?: string } }).details?.cleanup, "needs-reconcile"); return true;
   });
@@ -120,19 +117,19 @@ test(`Session clear preserves ${failure} after acceptance and does not purge whi
   const f = await memoryServiceHome(t, { projects: ["project-a"] }), base = await f.open(), who = await binding(f), abort = new AbortController(); let revoked = false;
   const saved = (await base.write({ ...who, operation_id: "control-seed" }, { scope: "personal", text: `Retained until original ${failure} control returns`, kind: "preference", classification: sessionClass })).memory!;
   const service = new MemoryService({ ledger: f.ledger(), backend: f.raw(), beforeEffect() { if (revoked) throw new ActionError("actions.forbidden", "original management authority revoked"); } });
-  const preview = await service.sessionClear.preview(who), accept = f.ledger().forgetting.accept.bind(f.ledger().forgetting);
+  const accept = f.ledger().forgetting.accept.bind(f.ledger().forgetting);
   const fault = t.mock.method(f.ledger().forgetting, "accept", (...args: Parameters<typeof accept>) => { const result = accept(...args);
     if (failure === "forbidden") revoked = true; else abort.abort(new Error("original request cancelled")); return result; });
-  try { await assert.rejects(service.sessionClear.apply({ ...who, signal: abort.signal }, preview.preview_id!), error => {
+  try { await assert.rejects(service.sessionClear.clear({ ...who, signal: abort.signal }), error => {
     if (failure === "forbidden") assert.equal((error as { code?: string }).code, "actions.forbidden");
     else { assert.equal(abort.signal.aborted, true); assert.equal((error as { details?: { forgetting?: string } }).details?.forgetting, "accepted"); }
     return true;
   }); }
   finally { fault.mock.restore(); }
   assert.equal(f.ledger().forgetting.read().decisions.length, 1);
-  const rows = await f.raw(who).previewSessionPurge!({ selection: { session_ref: { kind: "session", id: who.session_id!, revision: 1 }, operation_id: preview.preview_id! } });
+  const rows = await f.raw(who).previewSessionPurge!({ selection: { session_ref: { kind: "session", id: who.session_id!, revision: 1 }, operation_id: who.operation_id! } });
   assert.ok(rows.items.some(one => one.id === saved.memory_id));
-  await f.close(); const reopened = await f.open(); assert.equal((await reopened.sessionClear.apply(who, preview.preview_id!)).complete, true);
+  await f.close(); const reopened = await f.open(); assert.equal((await reopened.sessionClear.clear(who)).complete, true);
 });
 
 for (const ownerFault of ["original", "missing", "corrupt", "wrong-owner"] as const)
@@ -151,12 +148,12 @@ test(`accepted fixed Session clear after public SDK purge validates the real ${o
   assert.equal(started.status, 200, JSON.stringify(started.body)); await f.ended(started.body.run.ref);
   const saved = await f.call<import("@molis-ai/molis-work-contracts/services/memory").MemoryWriteResult>(project, base + "/items", { scope: "project", text: "Fixed exact identity retained after original Session ends", kind: "preference", classification: { scenes: ["coding"], lifecycle: "session" }, operation_id: crypto.randomUUID() });
   assert.equal(saved.status, 200, JSON.stringify(saved.body)); const memory = saved.body.memory!;
-  const preview = await f.call<{ preview_id: string; memory_count: number }>(project, base + "/clear/preview", {}); assert.equal(preview.status, 200, JSON.stringify(preview.body)); assert.equal(preview.body.memory_count, 1);
+  const clearOperation = crypto.randomUUID();
   const capability = ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue").memory!, bind = capability.withCaller.bind(capability); let failed = false;
   type Capability = import("@molis-ai/molis-work-contracts/services/agent-host").AgentMemoryCapability;
   const interrupted = (bound: Capability): Capability => ({ ...bound, withExecution: control => { assert.ok(bound.withExecution); return interrupted(bound.withExecution(control)); }, purgeSessionTarget: async () => { failed = true; throw new Error("fixed SDK physical cleanup interrupted"); } });
   const fault = t.mock.method(capability, "withCaller", (...args: Parameters<typeof bind>) => interrupted(bind(...args)));
-  const partial = await f.call<{ complete: boolean }>(project, base + "/clear/apply", { preview_id: preview.body.preview_id }); fault.mock.restore();
+  const partial = await f.call<{ complete: boolean }>(project, base + "/clear", { operation_id: clearOperation }); fault.mock.restore();
   assert.equal(partial.status, 200, JSON.stringify(partial.body)); assert.equal(partial.body.complete, false); assert.equal(failed, true);
   assert.ok(inspectMemoryForgetting(f.home).decisions.some(one => one.selection_mode === "exact-identities" && one.memories.some(ref => ref.memory_id === memory.memory_id && ref.version === memory.version)));
   await f.close();
@@ -208,11 +205,11 @@ test(`accepted fixed Session clear after public SDK purge validates the real ${o
     assert.deepEqual(JSON.parse(overviewBody), { error: "原执行会话不可核验，请核对原清理操作", code: "memory.conflict", details: { cleanup: "needs-reconcile" } });
     await assert.rejects(web.post(prefix + base + "/items", { scope: "project", text: "Must not revive a purged Session", kind: "preference", classification: { scenes: ["coding"], lifecycle: "session" }, operation_id: crypto.randomUUID() }));
     if (ownerFault === "original") {
-      const done = await web.post<{ complete: boolean; items: Array<{ outcome: string; cleanup: string }> }>(prefix + base + "/clear/apply", { preview_id: preview.body.preview_id });
+      const done = await web.post<{ complete: boolean; items: Array<{ outcome: string; cleanup: string }> }>(prefix + base + "/clear", { operation_id: clearOperation });
       assert.equal(done.complete, true); assert.deepEqual(done.items.map(one => [one.outcome, one.cleanup]), [["completed", "complete"]]);
     } else {
-      const refusal = await fetch(web.origin + prefix + base + "/clear/apply", { method: "POST", headers: { origin: web.origin, "content-type": "application/json",
-        "x-molis-work-control-token": token, "x-molis-work-idempotency-key": crypto.randomUUID() }, body: JSON.stringify({ preview_id: preview.body.preview_id }) });
+      const refusal = await fetch(web.origin + prefix + base + "/clear", { method: "POST", headers: { origin: web.origin, "content-type": "application/json",
+        "x-molis-work-control-token": token, "x-molis-work-idempotency-key": crypto.randomUUID() }, body: JSON.stringify({ operation_id: clearOperation }) });
       const error = await refusal.json() as { code: string; details?: { cleanup?: string } };
       assert.notEqual(refusal.status, 200); assert.equal(error.details?.cleanup, "needs-reconcile", JSON.stringify(error));
       if (ownerFault === "wrong-owner") assert.equal(error.code, "memory.forbidden");
@@ -245,11 +242,9 @@ test("Session view and clear include what was learned in the session: long-term 
   const page = await service.page({ ...who, purpose: "management" }, { scope: "personal", limit: 20 });
   assert.deepEqual(page.items.map(item => item.text).sort(), ["This session only", "周报先写风险"].sort());
   assert.deepEqual(page.total, { kind: "exact", value: 2 });
-  const preview = await service.sessionClear.preview(who);
-  assert.equal(preview.memory_count, 2); assert.equal(preview.candidate_count, 1); assert.ok(preview.preview_id);
   const later = await service.propose(person("later"), { scope: "personal", text: "周报附项目进度", kind: "preference", basis: "inferred",
     why: "在另一个会话里建议修改这条记忆", from: "extraction", supersedes: learned.memory_id }, { sources: [elsewhere] });
-  const result = await service.sessionClear.apply(who, preview.preview_id!);
+  const result = await service.sessionClear.clear(who);
   assert.equal(result.complete, true, JSON.stringify(result));
   const left = (await service.list(person("after"), { scope: "personal" })).items.map(item => item.memory_id);
   assert.ok(!left.includes(learned.memory_id), "the long-term memory learned in this session is forgotten with it");
@@ -270,16 +265,13 @@ test(`MEM-09 MEM-18 Session clear resumes a source-linked ${kind} after physical
     ? (await service.write(person("learned"), { scope: "personal", text: "周报先写本周做完的事", kind: "preference" }, { sources: [source] })).memory!.memory_id
     : (await service.propose(person("suggested"), { scope: "personal", text: "周报先写本周做完的事", kind: "preference", basis: "inferred",
       why: "来自本会话", from: "extraction" }, { sources: [source] })).candidate_id;
-  const preview = await service.sessionClear.preview(who);
-  assert.ok(preview.preview_id);
-  assert.deepEqual([preview.memory_count, preview.candidate_count], kind === "memory" ? [1, 0] : [0, 1]);
   let attempted = 0;
   const interrupted = async () => { attempted++; throw new Error("physical removal interrupted after acceptance"); };
   const deleting = new MemoryService({ ledger: f.ledger(), sourceSession, backend: observeMemoryBackend(f.raw(), bound => ({ ...bound,
     // One table: a waiting suggestion is removed like any entry.
     remove: interrupted,
   })) });
-  const partial = await deleting.sessionClear.apply(who, preview.preview_id);
+  const partial = await deleting.sessionClear.clear(who);
   assert.equal(attempted, 1);
   assert.equal(partial.complete, false);
   assert.equal(partial.items[0]?.forgetting, "accepted");
@@ -292,11 +284,11 @@ test(`MEM-09 MEM-18 Session clear resumes a source-linked ${kind} after physical
   assert.equal(await canonicalPresent(), true);
   await f.close();
   const reopened = await f.open();
-  assert.equal(reopened.listOperations(who, {}).items.some(item => item.kind === "session-clear" && item.cleanup === "pending" && item.preview_id === preview.preview_id), true);
-  const retried = await reopened.sessionClear.apply(who, preview.preview_id);
+  assert.equal(reopened.listOperations(who, {}).items.some(item => item.kind === "session-clear" && item.cleanup === "pending" && item.operation_id === who.operation_id!), true);
+  const retried = await reopened.sessionClear.clear(who);
   assert.equal(retried.complete, true);
   assert.equal(retried.items[0]?.outcome, "completed");
   assert.equal(await canonicalPresent(), false);
-  assert.deepEqual(await reopened.sessionClear.apply(who, preview.preview_id), retried);
+  assert.deepEqual(await reopened.sessionClear.clear(who), retried);
   assert.deepEqual(reopened.listOperations(who, {}).items, []);
 });

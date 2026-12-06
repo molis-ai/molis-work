@@ -90,7 +90,9 @@ test("SCS-11 the fixed presentation protocol refuses a values action that writes
   check("outward", action => ({ ...action, external: true }));
   check("a model", action => ({ ...action, permissions: ["model:invoke"] }));
   check("a cost", action => ({ ...action, execution: { cost: "unknown" } }));
-  check("a wider output", action => ({ ...action, output_schema: { ...action.output_schema, additionalProperties: true } }));
+  // An output that may carry more fields is not a wider grant (decision 70 D-03 drops the additionalProperties: false lock): it still reads.
+  const wider = { ...manifest, actions: manifest.actions!.map(definition => definition.capability_id === READS.values ? { ...definition, action: { ...definition.action, output_schema: { ...definition.action.output_schema, additionalProperties: true } } } : definition) };
+  assert.doesNotThrow(() => readKeptPackage(payloadOf(wider, files)), "a values action whose output may carry more fields still reads");
 });
 
 test("SCS-11 one signed code package installs, answers its fixed read protocols, then composes and keeps corrections across Host restart", mac, async t => {

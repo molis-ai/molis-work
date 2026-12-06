@@ -33,7 +33,7 @@ export interface PluginOriginalFileKey {
  */
 export interface PluginMaterialsPort {
   extract(source: MaterialSource, options: PluginMaterialsDispatch): Promise<MaterialExtraction>;
-  readSource(url: string, options: PluginMaterialsDispatch): Promise<MaterialSourceContent>;
+  readSource(url: string, options: PluginMaterialsDispatch, caller: ActionExecutionContext): Promise<MaterialSourceContent>;
   readDocuments(files: readonly MaterialUpload[], options: PluginMaterialsDispatch): Promise<MaterialDocumentBatch>;
   /** Whether `extract` can read an image's text now. Reads nothing; asked outside any action. */
   imageTextAvailable?(): boolean;
@@ -118,7 +118,7 @@ export function createPluginMaterialsClient(manifest: Pick<PluginManifest, "plug
     ...(port.readAttachment ? { readAttachment: (ref: MaterialRef, request: ConversationAttachmentRequest) =>
       run("materials:read", { signal: request?.signal }, options => port.readAttachment!(attachmentOwner(), ref, { as: request?.as === "image" ? "image" : "text" }, options)) } : {}),
     readSource: (url: string, request: PluginMaterialRequest & Pick<PluginMaterialSourceRequest, "allowedDomains"> = {}) =>
-      run("materials:fetch", request, options => port.readSource(url, options)),
+      run("materials:fetch", request, (options, caller) => port.readSource(url, options, caller)),
     ...(port.readLocalPage ? { readLocalPage: (url: string, request: PluginLocalPageRequest = {}) =>
       run("materials:fetch_local", { signal: request.signal }, options => port.readLocalPage!(url, options)) } : {}),
     ...(port.claimOriginal ? { claimOriginal: async (record_key: string) => {

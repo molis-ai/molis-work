@@ -1,7 +1,7 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabase, PluginManifest, PluginScheduleClient, PluginScheduleWriter, PluginScheduleJob, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ScheduleJobRecord } from "@molis-ai/molis-work-contracts/services/scheduler";
-import { assertCapturedPluginActionCurrent, currentPluginInvocation, pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
+import { assertCapturedPluginActionCurrent, currentPluginInvocation, enclosingPluginsOf, pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
 import type { ScheduleService } from "@molis-ai/molis-work-service-scheduler";
 import { joinPluginTransaction } from "./plugin-transaction.js";
 import { pluginSchedulerOwner, type PluginSchedulerPorts } from "./plugin-scheduler-owner.js";
@@ -43,8 +43,10 @@ export function pluginSchedulerFor(manifest: PluginManifest, context: PluginStar
         register: input => {
           permit(); activation.definitionFor(input.action);
           const { action, ...fields } = input;
+          // The plugins the call it registers in came through stay with the wakeup (C-11, 统筹 12-05 security review).
           return view(schedule.registerAction({ ...fields, capability_id: action.capability_id, plugin_id: owner },
-            { install_id: context.install_id, installation_generation: activation.generation, action_version: action.version }, afterCommit));
+            { install_id: context.install_id, installation_generation: activation.generation, action_version: action.version,
+              ...enclosingPluginsOf(currentPluginInvocation()?.caller, owner) }, afterCommit));
         },
         cancel: jobId => { permit(); return schedule.cancel(jobId, owner, afterCommit); },
         setEnabled: (jobId, enabled) => {

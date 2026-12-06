@@ -35,13 +35,13 @@ test("packed SDK consumes the Host-frozen Character instructions and narrowed to
     adapter = await make(); const host = new AgentHost(); host.register(adapter);
     const owner = { project_id: "b", plugin_id: "caller", install_id: "i", actor_id: "u" }, directory = { canonical_path: root, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: "Character freeze" });
-    const original: AgentFrozenCharacter = { version: { kind: "personal", character_id: "profile", version: 2 }, character_id: "profile", title: "Verifier",
+    const original: AgentFrozenCharacter = { ref: { kind: "personal", character_id: "profile" }, character_id: "profile", title: "Verifier",
       instructions: "CHARACTER_FIXED_V2: cite actual evidence.", host_tools: ["read-file"], project_id: null, owner_actor_id: "u", saved_at: "2026-09-22T00:00:00Z" };
     const expected = structuredClone(original), resolved = Promise.withResolvers<void>();
     const authority: AgentStartAuthority = { manifest: { roles: [{ role_id: "reader", version: 1, name: "Reader", prompts: ["base", "reader"], host_tools: ["read-file", "search"] }],
       prompts: [{ prompt_id: "base", version: 1 }, { prompt_id: "reader", version: 1 }], characters: { selection: "optional-role", scope: "owner", role_ids: ["reader"] } },
       authorizedDirectories: [root], prompts: [{ prompt_id: "base", version: 1, layer: "base", body: "BASE_MARKER" }, { prompt_id: "reader", version: 1, layer: "role", body: "ROLE_MARKER" }],
-      project_prompts: [{ prompt_id: "project", version: 1, body: "PROJECT_MARKER" }], resolveCharacter: () => { resolved.resolve(); return original; }, characterVersion: () => structuredClone(expected) };
+      project_prompts: [{ prompt_id: "project", version: 1, body: "PROJECT_MARKER" }], resolveCharacter: () => { resolved.resolve(); return original; }, readCharacter: () => structuredClone(expected) };
     const task = "Inspect the repository without changing files.";
     const starting = host.start("prologue", { ...owner, session, directory, task, role_id: "reader", character: { kind: "personal", character_id: "profile" } }, authority);
     await resolved.promise;
@@ -94,14 +94,13 @@ test("packed SDK sends full Coding prompts and the current Character on consecut
     ];
     const tail = "长角色末尾：只依据实际回执报告结果。";
     instructions.push("角色说明。".repeat(4_000).slice(0, 20_000 - tail.length) + tail);
-    // Each run names another of the person's roles, so each run resolves that role's current version (the same role again would keep
-    // the version its last round froze, ROLE-07).
-    const profile = (version: number): AgentFrozenCharacter => ({ version: { kind: "personal", character_id: `profile-${version}`, version }, character_id: `profile-${version}`,
+    // Each choice resolves at the start of its round.
+    const profile = (version: number): AgentFrozenCharacter => ({ ref: { kind: "personal", character_id: `profile-${version}` }, character_id: `profile-${version}`,
       title: "Verifier", instructions: instructions[version - 1]!, host_tools: null, project_id: null, owner_actor_id: "u", saved_at: "2026-09-22T00:00:00Z" });
     const choice = (version: number) => ({ kind: "personal" as const, character_id: `profile-${version}` });
     const numberOf = (id: string) => Number(id.slice("profile-".length));
     const authority: AgentStartAuthority = { manifest: codingAgentManifest, authorizedDirectories: [root], prompts: [...codingPrompts],
-      resolveCharacter: selection => profile(numberOf((selection as { character_id: string }).character_id)), characterVersion: version => profile(version.version) };
+      resolveCharacter: selection => profile(numberOf((selection as { character_id: string }).character_id)), readCharacter: ref => { assert.ok(ref.kind === "personal"); return profile(numberOf(ref.character_id)); } };
     const task = "请检查 shipping.mjs 是否符合 README 的要求，完成这次代码检查。";
     for (const version of [null, 1, 2, 3, null]) {
       const before = requests.length;
@@ -118,7 +117,7 @@ test("packed SDK sends full Coding prompts and the current Character on consecut
       for (const id of ["coding-base", "coding-builder"]) assert.ok(system.includes(codingPrompts.find(prompt => prompt.prompt_id === id)!.body), `missing full ${id}`);
       for (let i = 0; i < instructions.length; i++) assert.equal(system.includes(instructions[i]!), version === i + 1, `wrong Character body on run ${before + 1}`);
       assert.ok(!system.includes("[truncated:"));
-      assert.equal(view.frozen.character?.version.version ?? null, version);
+      assert.equal(view.frozen.character?.character_id ?? null, version ? choice(version).character_id : null);
       // A round without a plan keeps its role's board tools; the Host's board hook bounds what they reach.
       assert.deepEqual(view.frozen.host_tools, codingAgentManifest.roles.find(role => role.role_id === "builder")!.host_tools);
       assert.ok(["board-read", "board-report"].every(name => requests.at(-1).tools.some((tool: { name: string }) => tool.name === name)), "ordinary Character runs keep the board tools");

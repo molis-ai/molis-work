@@ -19,7 +19,7 @@ async function clientPiece(file: string, name: string): Promise<string> {
 for (const mode of ["work", "sdk"] as const) test(`SAI-06/08/10/11: ${mode} original review mount keeps its owner through close and A→B→A`, { timeout: 90_000 }, async t => {
   const forms = Object.fromEntries(["a", "b"].map(target => {
     const review: AssistantPendingReview = { review_id: "review-" + target, version: "proposal-" + target, kind: ASSISTANT_NEXT_STEP_REVIEW, run_id: "run-" + target,
-      summary: "Continue " + target, fields: [], requested_at: "2026-11-17T00:00:00Z", expires_at: null };
+      summary: "Continue " + target, fields: [], requested_at: "2026-11-17T00:00:00Z" };
     return [target, { ...review, html: assistantReviewHtml(review, pageText("en")) }];
   }));
   const bundle = await build({ entryPoints: ["tests/fixtures/subtask-review-probe.ts"], bundle: true, write: false, format: "iife", globalName: "ReviewProbe", platform: "browser" });

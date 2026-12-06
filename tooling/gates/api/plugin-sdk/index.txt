@@ -290,7 +290,7 @@ export declare const MATERIAL_EXTENSIONS: {
 export declare const MATERIAL_UPLOAD_MAX_BYTES: number;
 
 export interface ManifestAdvisory extends Pick<UiFileProblem, "file" | "path"> {
-    readonly code: "query-invalidates" | "unsubscribed-trigger" | "undeclared-refresh-action" | "short-refresh-interval" | "invalidate-without-receiver" | "unknown-invalidate-topic";
+    readonly code: "query-invalidates" | "unsubscribed-trigger" | "undeclared-refresh-action" | "short-refresh-interval" | "invalidate-without-receiver" | "unknown-invalidate-topic" | "unknown-agent-field";
     readonly message: Extract<OwnedTextRef, {
         key: string;
     }>;
@@ -469,6 +469,8 @@ export type { ProjectCopyAsset } from "@molis-ai/molis-work-contracts/services/p
 export type { ProjectCopyIdentity } from "@molis-ai/molis-work-contracts/services/placement";
 export type { ProjectCopyOwner } from "@molis-ai/molis-work-contracts/services/placement";
 export type { ProjectCopyReference } from "@molis-ai/molis-work-contracts/services/placement";
+export type { PromptPlaceArg } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+export type { PromptPlaceText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 
 export declare const QUESTION_LIMITS: Readonly<{
     maxQuestions: 10;

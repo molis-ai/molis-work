@@ -9,7 +9,7 @@ import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions } from "@molis-ai
 import type { AgentMemoryCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_STORE_NAME, AssistantStore, MolisWorkLocalHost, memoryRuntimePolicy, memorySources, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_PLUGIN_ID, ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import { acquireStorageOwner, initializeMemoryForgetting, openHomeSqliteDatabase, openMemoryLedger } from "@molis-ai/molis-work-storage";
+import { inspectMemoryForgetting, acquireStorageOwner, initializeMemoryForgetting, openHomeSqliteDatabase, openMemoryLedger } from "@molis-ai/molis-work-storage";
 import { MEMORY_GATE_POLICY, MEMORY_GATE_VERSION } from "@molis-ai/molis-work-service-memory";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { memoryHostFor, registerMemoryHost } from "../apps/local-host/dist/memory/memory-host.js";
@@ -113,11 +113,12 @@ test("memory is one system.memory provider in the shared directory: the person m
   const currentAgent = await agentFor(host, home);
   const views = await client.discover(person);
   const memoryViews = views.filter(view => view.provider.provider_id === MEMORY_PROVIDER_ID);
-  assert.deepEqual(memoryViews.map(view => view.capability_id).sort(), ["memory.batch.apply", "memory.batch.preview", "memory.candidates.accept", "memory.candidates.discard", "memory.candidates.list", "memory.change", "memory.changes.list",
+  assert.deepEqual(memoryViews.map(view => view.capability_id).sort(), ["memory.batch.change", "memory.candidates.accept", "memory.candidates.discard", "memory.candidates.list", "memory.change", "memory.changes.list",
     "memory.changes.undo", "memory.export", "memory.history", "memory.import", "memory.list", "memory.operations.list", "memory.page", "memory.pairs.list", "memory.pairs.resolve", "memory.preferences.read", "memory.preferences.write", "memory.prefs.read", "memory.prefs.write",
-    "memory.recall", "memory.remove", "memory.scope.clear", "memory.scope.preview", "memory.session.clear.apply", "memory.session.clear.preview", "memory.signals.report", "memory.upkeep.run", "memory.write"]);
+    "memory.recall", "memory.remove", "memory.scope.clear", "memory.session.clear", "memory.signals.report", "memory.upkeep.run", "memory.write"]);
   const agentViews = (await client.discover(currentAgent)).filter(view => view.provider.provider_id === MEMORY_PROVIDER_ID).map(view => view.capability_id).sort();
-  assert.deepEqual(agentViews, ["memory.list", "memory.preferences.read", "memory.recall", "memory.write"], "the settings read is listed alongside ordinary memory actions");
+  assert.deepEqual(agentViews, ["memory.list", "memory.preferences.read", "memory.recall", "memory.write"],
+    "agents can read and submit memories through the write gate");
 
   const asPerson = bindActionClient(client, () => person), asAgent = bindActionClient(client, () => currentAgent);
   // An agent must bring a quote of the person's words, but the Host holds none of the person's messages for it to be checked against: what an agent writes is a suggestion, never "you said".
@@ -137,8 +138,18 @@ test("memory is one system.memory provider in the shared directory: the person m
   const off = await asAgent.invoke(memoryActions.recall, { query: "总结一下" });
   assert.equal(off.state, "off");
   assert.match(off.reason ?? "", /AI 任务执行/);
-  // Management is the person's own: an agent cannot reach it at all.
+  // Permanent forgetting requires the person's own decision.
   await assert.rejects(client.invoke(currentAgent, memoryActions.remove, { memory_id: kept.memory!.memory_id, expected_version: kept.memory!.version }));
+  const fixed = { memory_id: kept.memory!.memory_id, expected_version: kept.memory!.version };
+  const delegated: ActionCallContext = { ...person, delegated_by: "assistant" };
+  const beforeForgetting = inspectMemoryForgetting(home).decisions;
+  for (const indirect of [currentAgent, delegated, { ...person, actor_id: "another-person" }]) {
+    await assert.rejects(client.invoke(indirect, memoryActions.remove, fixed));
+    await assert.rejects(client.invoke(indirect, memoryActions.batch, { scope: "personal", action: "remove", items: [fixed] }));
+    await assert.rejects(client.invoke(indirect, memoryActions.clear, { scope: "personal" }));
+    assert.deepEqual((await asPerson.invoke(memoryActions.list, {})).items.map(item => [item.memory_id, item.version]), [[fixed.memory_id, fixed.expected_version]]);
+    assert.deepEqual(inspectMemoryForgetting(home).decisions, beforeForgetting);
+  }
   // Undo and history by the person.
   const history = await asPerson.invoke(memoryActions.history, { memory_id: kept.memory!.memory_id });
   assert.equal(history.revisions.length, 1);

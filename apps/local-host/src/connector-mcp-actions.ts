@@ -121,7 +121,7 @@ export function createConnectorMcpDirectory(options: { localHost: MolisWorkLocal
     // MCP does not promise list ordering, and a refresh that finds the same tool says the same thing: only a tool whose
     // registration differs is replaced, so a call in flight on any other is not withdrawn.
     for (const { definition, handler } of entries) current.set.ensure(definition.capability_id, JSON.stringify([label, definition]), () => options.localHost.actionRegistry().registerProvider({
-      provider: { provider_id: providerId, title: label, kind: "system" },
+      provider: { provider_id: providerId, title: label, title_text: { literal: label }, kind: "system" },
       availability: () => {
         const present = connection(connectionId);
         if (!present) return { available: false, code: "actions.connection_unavailable", reason: `连接「${label}」已删除` };

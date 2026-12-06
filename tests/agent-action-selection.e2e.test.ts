@@ -60,7 +60,7 @@ test("Character and Coding discover authorized unknown actions, preserve exact s
   await command("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
   await b.navigate(() => command("Page.navigate", { url: `${b.origin}/projects/${projectId}/` }, sessionId));
   // The list buttons are enabled once the page script has read the list; a click before that would do nothing.
-  // Plan C: a new role is written in the drawer and saved as its first version; there is no separate publish step. Written from
+  // A new role takes effect in the drawer. Written from
   // 项目设置 › 角色 it also joins this project, and the actions it can be limited to are this project's (where the plugin runs).
   const drawerOpen = "document.querySelector('[data-character-drawer]')?.open && !document.querySelector('[data-character-title]').disabled";
   const savedNow = "document.querySelector('[data-character-drawer]')?.open && !document.querySelector('[data-roles-drawer=save]')";
@@ -83,8 +83,8 @@ test("Character and Coding discover authorized unknown actions, preserve exact s
   await evaluate("document.querySelector('[data-character-actions-field]').scrollIntoView({block:'center'})"); await capture("character-desktop");
   await click('[data-roles-drawer="save"]'); await waitFor(savedNow);
   const personal = openCharacters(homeDirectory, "web-user"); t.after(() => personal.close());
-  let draft = personal.service.list().find(row => row.title === "仅查询笔记")!; assert.ok(draft); assert.deepEqual(draft.action_tools, [ref]);
-  assert.equal(personal.service.roles.latestVersion(draft.character_id)?.version, 1);
+  const draft = personal.service.list().find(row => row.title === "仅查询笔记")!; assert.ok(draft); assert.deepEqual(draft.action_tools, [ref]);
+  assert.equal(personal.service.roles.personalRole(draft.character_id)?.current.character_id, draft.character_id);
   assert.equal(await evaluate(`document.querySelectorAll('${projectRoles} [data-roles-act="open"][data-roles-arg^="member:"]').length`), 1, "saved here, the role joined this project");
   await click('[data-roles-drawer="close"]');
   // Coding offers this project's roles, so the role just written here is one of its choices.
@@ -126,11 +126,11 @@ test("Character and Coding discover authorized unknown actions, preserve exact s
   await open("characters");
   const adjust = `[data-characters] [data-roles-act="open"][data-roles-arg="original:${draft.character_id}"]`;
   await waitFor(`Boolean(document.querySelector(${JSON.stringify(adjust)}))`, 60_000);
-  // MR19-08: hold the real version read so the editor cannot appear ready while edits would be discarded.
+  // MR19-08: hold the real content read so the editor cannot appear ready while edits would be discarded.
   await evaluate(`(() => {
     const original = window.fetch;
     window.fetch = async (...args) => {
-      if (String(args[0]).endsWith('/roles/versions')) {
+      if (String(args[0]).endsWith('/roles/content')) {
         window.fetch = original;
         await new Promise(resolve => { window.releaseRoleRead = resolve; });
       }
@@ -142,10 +142,12 @@ test("Character and Coding discover authorized unknown actions, preserve exact s
   assert.equal(await evaluate("document.querySelector('[data-character-title]').disabled"), true);
   await evaluate("window.releaseRoleRead(); delete window.releaseRoleRead");
   await waitFor(drawerOpen);
-  // Saving is a new version that runs: with its chosen action withdrawn, the save is refused and the person's edit stays in the drawer.
-  await fill('[data-character-title]', "保留失效能力的角色"); await click('[data-roles-drawer="save"]');
-  await waitFor("[...document.querySelectorAll('[data-character-drawer-notices], [data-character-notice]')].some(node => node.textContent.includes('不可用'))");
-  assert.equal(await evaluate("document.querySelector('[data-character-title]').value"), "保留失效能力的角色", "a refused save keeps the edit");
-  draft = personal.service.get(draft.character_id)!; assert.deepEqual([draft.title, draft.action_tools], ["仅查询笔记", [ref]]);
-  assert.equal(personal.service.roles.latestVersion(draft.character_id)?.version, 1, "no version is saved over a withdrawn action");
+  // Saving the role retains the unavailable reference. An edit cannot restore its provider's grant.
+  await waitFor("document.querySelector('[data-character-actions-field]')?.textContent.includes('不可用')");
+  await fill('[data-character-title]', "保留失效能力的角色"); await click('[data-roles-drawer="save"]'); await waitFor(savedNow);
+  const stored = personal.service.get(draft.character_id)!;
+  assert.equal(stored.character_id, draft.character_id); assert.equal(stored.title, "保留失效能力的角色");
+  assert.deepEqual(stored.action_tools, [ref]);
+  await assert.rejects(localHost.actionClient(project).invoke(await localHost.localPersonContext(project), ref, {}));
+
 });

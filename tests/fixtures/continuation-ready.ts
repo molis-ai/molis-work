@@ -1,5 +1,5 @@
 import type { AgentCollaborationPort, AgentCollaborationSessionView, AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { runningProjectPlatform, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { runningPluginPlatform, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 
 const READY = ["eligible", "blocked", "needs-reconciliation"];
 
@@ -25,7 +25,7 @@ export function continuationEvents(store: LocalProjectDatabase, projectId: strin
   return {
     observeContinuations: (listener: (request: AgentContinuationStartRequest) => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     async tell(view: Pick<AgentCollaborationSessionView, "session_id" | "wait" | "continuation">, runtimeId = "prologue"): Promise<boolean> {
-      const install_id = (await runningProjectPlatform(store, projectId))?.supervisor.state(pluginId)?.install_id;
+      const install_id = (await runningPluginPlatform(store, projectId, pluginId))?.supervisor.state(pluginId)?.install_id;
       if (!install_id || !view.wait || !view.continuation) return false;
       const request: AgentContinuationStartRequest = { runtime_id: runtimeId, project_id: projectId, session_id: view.session_id, owner: { plugin_id: pluginId, install_id },
         request_key: view.continuation.request_key, wait_id: view.wait.wait_id, taskboard_id: view.continuation.taskboard_id, node_id: view.continuation.node_id };

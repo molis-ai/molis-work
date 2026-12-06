@@ -8,7 +8,7 @@ const request = (id: string, command = "pwd"): AgentReviewRequest => ({
   review_id: id, reference: { owner, id, version: reviewProposalVersion({ command, args: [], run_id: id }) },
   project_id: owner.project_id, plugin_id: owner.plugin_id, run: { session_id: "session", run_id: id }, kind: "command",
   document: { kind: "command", command, args: [], cwd: ".", timeout_ms: 1000, escalate: false },
-  requested_at: new Date().toISOString(), expires_at: null,
+  requested_at: new Date().toISOString(),
 });
 const input = (review: AgentReviewRequest, actor = "person") => ({ review_id: review.review_id, version: review.reference.version, decision: "approve" as const, actor_id: actor });
 const gate = () => { let release!: () => void; const promise = new Promise<void>(resolve => { release = resolve; }); return { promise, release }; };

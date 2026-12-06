@@ -27,7 +27,7 @@ export type {
 } from "./release-artifacts.js";
 
 export { assertPluginActionCurrent, assertPluginReadCurrent, currentTurn, advanceReadCheckGeneration, currentReadCheckGeneration, assertCapturedPluginActionCurrent, inPluginInstance, markPluginActionChecked, pluginActionBeforeEffect, reservePluginInvocationPlace, pluginSceneEffectPassed, currentPluginAction, currentPluginInvocation, insideOpenPluginCall, lastBegunPluginInvocation, pluginInvocationOpen, pluginInvocationReadOnly, outsidePluginAction, runInPluginAction, withPluginPermissionChecks, assertPluginRoutePermissions } from "./action-scope.js";
-export { abortPluginActivationCalls, currentPluginTextCall, pluginActivationOpen } from "./action-scope.js";
+export { abortPluginActivationCalls, currentPluginTextCall, pluginActivationOpen, pluginCallSignal } from "./action-scope.js";
 export { enclosingPluginsOf } from "./enclosing-plugins.js";
 export type { PluginInstance } from "./action-scope.js";
 export { inertAfterStop, StoppedServiceCalls, type StoppedServiceCall } from "./stopped-services.js";
@@ -68,7 +68,7 @@ export type { PluginRouteDispatchInput, PluginRouteMatch } from "./routes.js";
 export { createPluginInputsClient, createPluginOutputsClient, pluginRequiredPorts, portArtifactId } from "./services.js";
 export type { PluginWiringServicesInput } from "./services.js";
 export { PluginInputGraph } from "./wiring.js";
-export type { PluginArtifactReaderPort, PluginInputFailure } from "./wiring.js";
+export type { PluginArtifactReaderPort, PluginInputFailure, PluginWiringPeers } from "./wiring.js";
 export { MemoryPluginWiringRepository, SqlitePluginWiringRepository, PLUGIN_WIRING_SCHEMA_SQL } from "./wiring-repository.js";
 export type { PluginWiringDatabase } from "./wiring-repository.js";
 export { PluginSupervisor } from "./supervisor.js";

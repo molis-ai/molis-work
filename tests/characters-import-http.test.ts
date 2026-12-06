@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
-test("HTTP import previews lazily, rejects forged input and preserves old published resources across a confirmed source update", async t => {
+test("HTTP import previews lazily, rejects forged input and preserves the content read before a source update", async t => {
   const home=mkdtempSync(join(tmpdir(),"character-import-http-")),config=join(home,"codex"),skill=join(config,"skills","guide");
   const catalog=await openMolisWorkProjectCatalog({homeDirectory:home});
   mkdirSync(skill,{recursive:true});writeFileSync(join(config,"AGENTS.md"),"RULE");writeFileSync(join(skill,"SKILL.md"),"---\nname: Guide\ndescription: Fixture\n---\nRead guide.txt");writeFileSync(join(skill,"guide.txt"),"OLD_ATTACHMENT");
@@ -24,16 +24,16 @@ test("HTTP import previews lazily, rejects forged input and preserves old publis
   // RAC-71: the Host's door answers the action's own refusal: a path outside the scanned skill and a forged candidate are 400 characters.invalid.
   const outside=await request("/imports/file",{candidate_id:candidate.candidate_id,skill_id:s.id,path:"../AGENTS.md"});assert.deepEqual([outside.status,outside.body.code],[400,"characters.invalid"]);
   const forged=await request("/imports",{candidate_id:"forged",snapshot:candidate.snapshot,selection});assert.deepEqual([forged.status,forged.body.code],[400,"characters.invalid"]);
-  const imported=await request("/imports",{candidate_id:candidate.candidate_id,selection});assert.equal(imported.status,200);const id=imported.body.draft.character_id;
-  const repeated=await request("/imports",{candidate_id:candidate.candidate_id,selection});assert.equal(repeated.body.replayed,true);assert.equal(repeated.body.draft.character_id,id);
-  const original=await request(`/drafts/${id}/publish`,{expected_revision:1});assert.equal(original.status,200);
+  const imported=await request("/imports",{candidate_id:candidate.candidate_id,selection});assert.equal(imported.status,200);const id=imported.body.character.character_id;
+  const repeated=await request("/imports",{candidate_id:candidate.candidate_id,selection});assert.equal(repeated.body.replayed,true);assert.equal(repeated.body.character.character_id,id);
+  const original=await request(`/originals/${id}/file`,{skill_id:s.id,path:"guide.txt"});assert.equal(original.status,200);
   writeFileSync(join(skill,"guide.txt"),"NEW_ATTACHMENT");const rescanned=(await request("/imports/discover",{runtime_id:"codex",config_root:config})).body.candidates[0];
-  const updated=await request("/imports",{candidate_id:rescanned.candidate_id,selection,existing:{character_id:id,expected_revision:1}});assert.equal(updated.status,200);assert.equal(updated.body.draft.revision,2);
-  assert.equal((await request("/imports",{candidate_id:rescanned.candidate_id,selection,existing:{character_id:id,expected_revision:1}})).status,409);
-  assert.equal((await request(`/drafts/${id}/file`,{skill_id:s.id,path:"guide.txt"})).body.content,"NEW_ATTACHMENT");
-  assert.equal((await request("/publication/file",{reference:original.body.reference,skill_id:s.id,path:"guide.txt"})).body.content,"OLD_ATTACHMENT");
+  const updated=await request("/imports",{candidate_id:rescanned.candidate_id,selection,existing:{character_id:id}});assert.equal(updated.status,200);assert.equal(updated.body.character.character_id,id);
+  assert.equal((await request("/imports",{candidate_id:rescanned.candidate_id,selection,existing:{character_id:"missing"}})).status,400);
+  assert.equal((await request(`/originals/${id}/file`,{skill_id:s.id,path:"guide.txt"})).body.content,"NEW_ATTACHMENT");
+  assert.equal(original.body.content,"OLD_ATTACHMENT");
   // The role list names the imported Skills and carries none of their files' contents.
   const list=await request("/roles");assert.equal(list.body.originals.length,1);assert.deepEqual(list.body.originals[0].imported_skills.map((k:{id:string})=>k.id),[s.id]);assert.doesNotMatch(JSON.stringify(list.body),/_ATTACHMENT/u);
-  await request(`/drafts/${id}/state`,{expected_revision:2,state:"tombstoned"});
-  const fresh=await request("/imports",{candidate_id:rescanned.candidate_id,selection});assert.equal(fresh.status,200);assert.notEqual(fresh.body.draft.character_id,id);
+  await request(`/originals/${id}/state`,{state:"tombstoned"});
+  const fresh=await request("/imports",{candidate_id:rescanned.candidate_id,selection});assert.equal(fresh.status,200);assert.notEqual(fresh.body.character.character_id,id);
 });

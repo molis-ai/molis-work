@@ -9,6 +9,7 @@ import { LocalProjectDatabase, MolisWorkLocalHost, characterNativeExecution, com
 import { ARTIFACTS_PROVIDER_ID, artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import type { CharacterContent } from "@molis-ai/molis-work-contracts/modules/characters";
+import type { PtySpawnRequest } from "@molis-ai/molis-work-contracts/services/runtime-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentHostCapabilities, type AgentRuntimeAdapter, type AgentSessionOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
@@ -144,16 +145,15 @@ test("SSC-24 Git in a default output directory not made yet: staging and committ
 
 test("SSC-24 a native Character starts in a new project's default output directory, which is made for it once the folder is checked", async t => {
   const f = await newProject(t);
-  const spawned: Array<{ cwd?: string }> = [];
+  const spawned: PtySpawnRequest[] = [];
   const ports = characterNativeExecution({ home: f.home, actorId: "user", projectId: f.projectId, workspaces: () => f.ports.workspacesFor(), output: async () => f.ports.workspaceFor(),
     prepare: async workspaceId => { f.ports.prepareDirectory(f.projectId, workspaceId, "write"); },
     spawn: request => { spawned.push(request); return { attached: false, started: true, replay: "" }; }, executable: () => "/known/codex" });
-  const content: CharacterContent = { character_id: "c", title: "Fixer", instructions: "", host_tools: null, source: { owner_actor_id: "user", draft_revision: 1 },
+  const content: CharacterContent = { character_id: "c", title: "Fixer", instructions: "", host_tools: null,
     import_snapshot: { runtime_id: "codex", config_root: "/config", captured_at: "2026-11-08T00:00:00Z", rules: [], skills: [] } };
-  const reference = { artifact_id: `character:${f.projectId}:c`, version: 1 };
-  await assert.rejects(ports.launch(content, reference, { task: "改一下", workspace_id: f.input.workspace_id, request_id: "c1a2b3d4-4333-4222-b555-987654321012" }), INPUT_ONLY);
+  await assert.rejects(ports.launch(content, { task: "改一下", workspace_id: f.input.workspace_id, request_id: "c1a2b3d4-4333-4222-b555-987654321012" }), INPUT_ONLY);
   assert.deepEqual([f.prepared, f.made(), spawned], [[], false, []], "a refused launch makes nothing");
-  const started = await ports.launch(content, reference, { task: "改一下", workspace_id: f.output.workspace_id, request_id: "d1a2b3d4-4333-4222-b555-987654321012" });
+  const started = await ports.launch(content, { task: "改一下", workspace_id: f.output.workspace_id, request_id: "d1a2b3d4-4333-4222-b555-987654321012" });
   assert.equal(started.run.status, "dispatched");
   assert.deepEqual(f.prepared, [`write ${f.output.workspace_id}`]);
   assert.deepEqual(spawned.map(request => request.cwd), [await realpath(f.output.canonical_path)]);

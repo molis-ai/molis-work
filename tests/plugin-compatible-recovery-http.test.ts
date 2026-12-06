@@ -54,7 +54,8 @@ for (const quarantined of [false, true]) test(`SYS-15-S8 authorized retry restor
     const lifecycle = (installId: string) => existingPartitionPluginHost(root)?.platform("4195638c-0ef3-4d89-9f95-e97baad5e8c8", projectId)?.installRecords.get(installId);
     const ordinaryRetry = `${base}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/restart`;
     const retry = quarantined ? `${base}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/release-quarantine` : ordinaryRetry;
-    assert.match(await (await request(base)).text(), /Plugin 当前状态 (crashed|quarantined) 不能直接启动/);
+    // The page says it in the platform's words for a failed start or a quarantine, not the message the start threw (12-05 security review).
+    assert.match(await (await request(base)).text(), quarantined ? /插件多次没能启动，已被隔离/ : /插件没能启动。可以点「重启」再试一次/);
     assert.equal((await request(retry, "POST", {}, false)).status, 403);
     assert.equal((await request(retry)).status, 405);
     if (quarantined) assert.equal((await request(ordinaryRetry, "POST", {})).status, 409);

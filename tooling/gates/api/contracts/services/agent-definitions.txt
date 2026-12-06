@@ -52,18 +52,9 @@ export interface AgentPromptRegistration extends LocalizedAgentBody {
     override_policy?: PromptOverridePolicy;
     title: string;
     purpose: string;
-    used_by: string[];
+    used_by: readonly PromptPlaceText[];
     role_id?: string;
     body: string;
-}
-
-export interface AgentPromptRevision {
-    revision: number;
-    body: string | null;
-    base_version: number;
-    at: string;
-    actor_id: string;
-    action: "save" | "reset";
 }
 
 export interface AgentPromptUse {
@@ -166,6 +157,20 @@ export interface PromptOverridesFile {
         body: string;
     }>;
 }
+
+export type PromptPlaceArg = TextArg | {
+    readonly name: string;
+    readonly kind: "ref";
+    readonly ref: TextRef;
+};
+
+export type PromptPlaceText = {
+    readonly key: string;
+    readonly args?: readonly PromptPlaceArg[];
+    readonly fallback?: string;
+} | {
+    readonly literal: string;
+};
 
 export interface SkillRef {
     source: {

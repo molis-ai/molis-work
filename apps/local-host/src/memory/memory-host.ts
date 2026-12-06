@@ -1,3 +1,4 @@
+import { capability, permissionSubjectOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { openMemoryLedger, type StorageOwner } from "@molis-ai/molis-work-storage";
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
@@ -33,7 +34,7 @@ import { pluginMemoryLearning } from "./memory-learning-owner.js";
 import { learnFromQueuedWork } from "./memory-learning.js";
 import { assistantMemorySources, assistantMemorySourceWork, type AssistantMemoryLearningRequest } from "../assistant/assistant-memory-sources.js";
 import { objectTitles, queueMemoryUpkeep, runMemoryUpkeepTask, runUpkeep } from "./memory-upkeep.js";
-import { controlledMemoryService, memoryCallService, memoryCaller, memoryCommandBody } from "./memory-effect.js";
+import { controlledMemoryService, isMemoryPerson, memoryCallService, memoryCaller, memoryCommandBody, memoryPrincipal } from "./memory-effect.js";
 import { bindMemorySession, type AssistantMemoryBindingReader, type MemorySessionOwnerView } from "./memory-session-binding.js";
 import { memorySources } from "./memory-sources.js";
 import { hostLog } from "../host-log.js";
@@ -57,7 +58,7 @@ interface MemoryHost {
   readonly service: MemoryService;
   bindSession(input: { caller: ActionCallContext; kind: string; id: string; pluginId?: string; providerId?: string;
     mode: "read" | "write" | "delete";
-    projectRef?: LocalHostProjectReference; assistantBinding?: AssistantMemoryBindingReader; preview_id?: string }): ReturnType<typeof bindMemorySession>;
+    projectRef?: LocalHostProjectReference; assistantBinding?: AssistantMemoryBindingReader; operation_id?: string }): ReturnType<typeof bindMemorySession>;
   readonly policy: MemoryRuntimePolicyOwner;
   withExecution(control: AgentMemoryExecutionControl, bindChangeTarget: NonNullable<MemoryServicePorts["bindChangeTarget"]>): MemoryService;
   /** The same SourcePort, restricted to the Assistant's fixed Host installation. */
@@ -233,6 +234,7 @@ export function logMemoryLearning(outcome: { ran: boolean; learned: readonly unk
 export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
   const existing = hosts.get(ports.localHost);
   if (existing && existing.home === ports.homeDirectory) return existing.host;
+  const permissions = ports.localHost.ensureHomePermissions(ports.homeDirectory, ports.storageOwner).service;
   let stopped = false, closed = false;
   const businessAlive = () => !stopped && !closed && ports.localHost.lifecycle() === "running";
   const assertBusiness = () => { if (!businessAlive()) throw memoryErrors.unavailable("原记忆服务已关闭"); };
@@ -252,8 +254,15 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
   const projection = new MemoryService(servicePorts);
   const service = controlledMemoryService(servicePorts, control => prologueMemoryBackend(store, control),
     { beforeEffect: async () => assertBusiness(), assert_current: assertBusiness });
-  const forCall = (context: ActionExecutionContext) => memoryCallService(context, { backend, ledger, sourceSession, ...(ports.projectTitle ? { projectTitle: ports.projectTitle } : {}) },
-    control => prologueMemoryBackend(store, control), businessAlive);
+  const forCall = (context: ActionExecutionContext) => memoryCallService(context, servicePorts, control => prologueMemoryBackend(store, control), businessAlive,
+    id => {
+      const principal = memoryPrincipal(context);
+      if (context.actor_id !== LOCAL_PERSON || (principal.kind === "human" && !isMemoryPerson(context)))
+        throw memoryErrors.forbidden("当前调用方没有修改这条记忆的权限");
+      const decision = permissions.check({ scope: context.project_id ? { kind: "partition", partitionId: context.project_id } : { kind: "home" },
+        subject: permissionSubjectOf(principal), caller: context, capability: capability.assetEdit("memory", id), effect: "local_write" });
+      if (decision.verdict !== "allow") throw memoryErrors.forbidden("当前调用方没有修改这条记忆的权限");
+    });
   const caller = memoryCaller;
   const input = <T>(value: unknown) => (value ?? {}) as T;
   const { upkeepNow, learnLater, pluginLearning } = memoryBackgroundWork({ ports, service, servicePorts, store, businessAlive, assertBusiness });
@@ -284,25 +293,21 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     { ...memoryActions.resolvePair, handle: async (context, value) => { await context.beforeEffect(); const request = input<{ pair_id: string; keep: "a" | "b" | "both" }>(value);
       return forCall(context).resolvePair(caller(context), request.pair_id, request.keep); } },
     { ...memoryActions.upkeep, handle: async context => { if (context.audience !== "user") throw memoryErrors.forbidden("只有本人能立即整理"); await context.beforeEffect(); return upkeepNow(forCall(context)); } },
-    { ...memoryActions.batchPreview, handle: (context, value) => forCall(context).previewBatch(caller(context), input(value)) },
-    { ...memoryActions.batchApply, handle: async (context, value) => { await context.beforeEffect(); return forCall(context).applyBatch(caller(context), input<{ preview_id: string }>(value).preview_id); } },
-    { ...memoryActions.sessionClearPreview, handle: (context) => forCall(context).sessionClear.preview(caller(context)) },
-    { ...memoryActions.sessionClearApply, handle: (context, value) => forCall(context).sessionClear.apply(caller(context), input<{ preview_id: string }>(value).preview_id) },
+    { ...memoryActions.batch, handle: async (context, value) => { await context.beforeEffect(); return forCall(context).changeBatch(caller(context), input(value)); } },
+    { ...memoryActions.sessionClear, handle: async context => { await context.beforeEffect(); return forCall(context).sessionClear.clear(caller(context)); } },
     { ...memoryActions.operations, handle: (context, value) => forCall(context).listOperations(caller(context), input(value)) },
-    { ...memoryActions.preview, handle: async (context, value) => { return forCall(context).previewScope(caller(context), input<{ scope: MemoryScope }>(value).scope); } },
-    { ...memoryActions.clear, handle: async (context, value) => { await context.beforeEffect(); const request = input<{ scope: MemoryScope; fingerprint: string }>(value);
-      return forCall(context).clearScope(caller(context), request.scope, request.fingerprint); } },
+    { ...memoryActions.clear, handle: async (context, value) => { await context.beforeEffect(); return forCall(context).clearScope(caller(context), input<{ scope: MemoryScope }>(value).scope); } },
     { ...memoryActions.export, handle: async (context, value) => { return { package: await forCall(context).exportScope(caller(context), input<{ scope: MemoryScope }>(value).scope) }; } },
     { ...memoryActions.import, handle: async (context, value) => { await context.beforeEffect(); const request = input<{ scope: MemoryScope; package: unknown }>(value);
       return forCall(context).importScope(caller(context), request.scope, request.package); } },
   ];
-  const dispose = ports.localHost.actionRegistry().registerProvider({ provider: { provider_id: MEMORY_PROVIDER_ID, title: "记忆", kind: "system" },
+  const dispose = ports.localHost.actionRegistry().registerProvider({ provider: { provider_id: MEMORY_PROVIDER_ID, title: "记忆", title_text: { owner: "workbench", key: "workbench.provider.memory" }, kind: "system" },
     definitions: [...Object.values(memoryActions), ...Object.values(memorySettingActions), memoryLearningActions.enqueue, memoryLearningActions.form], handlers: bindings });
   const deletion = registerMemoryProjectDeletion({ ...ports, backend, ledger, alive: businessAlive });
   const host: MemoryHost = {
     service,
     bindSession: input => bindMemorySession({ ...input, localHost: ports.localHost, agentHost: ports.agentHost, assertBusiness,
-      acceptedPlan: binding => !!input.preview_id && service.sessionClear.acceptedBinding(input.caller.actor_id, input.preview_id, binding) }),
+      acceptedPlan: binding => !!input.operation_id && service.sessionClear.acceptedBinding(input.caller.actor_id, input.operation_id, binding) }),
     withExecution: (control, bindChangeTarget) => controlledMemoryService({ ...servicePorts, bindChangeTarget },
       current => prologueMemoryBackend(store, current), {
         beforeEffect: () => control.beforeEffect(),
@@ -400,15 +405,15 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
         const parsed = parseMemorySessionRoute(parts, url);
         parts = parsed.rest;
         if (!parts.length && method === "GET") parts = ["overview"];
-        const reading = method === "GET" || parts[0] === "recall" || parts[0] === "clear" && parts[1] === "preview";
-        const deleting = parts[0] === "clear" && parts[1] === "apply" || parts[0] === "change" && body.action === "remove";
+        const reading = method === "GET" || parts[0] === "recall";
+        const deleting = parts[0] === "clear" && parts.length === 1 || parts[0] === "change" && body.action === "remove";
         const held = await memoryHostFor(ports.localHost)!.bindSession({
           caller: await baseContext(), kind: parsed.kind, id: parsed.id,
           ...(parsed.pluginId !== undefined ? { pluginId: parsed.pluginId } : {}),
           ...(parsed.providerId !== undefined ? { providerId: parsed.providerId } : {}),
           projectRef: ports.projectRef,
           mode: reading ? "read" : deleting ? "delete" : "write",
-          ...(deleting && parts[0] === "clear" && typeof body.preview_id === "string" ? { preview_id: body.preview_id } : {}),
+          ...(deleting && parts[0] === "clear" && operation_id ? { operation_id } : {}),
           ...(ports.assistantBinding ? { assistantBinding: ports.assistantBinding } : {}),
         });
         session = held.context;
@@ -462,18 +467,10 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
         body: await call(memoryActions.pairs, { scope: url.searchParams.get("scope") ?? (ports.projectRef ? "project" : "personal") }) };
       if (method === "GET" && parts.length === 3 && parts[0] === "items" && parts[2] === "history") return { status: 200, body: await call(memoryActions.history, { memory_id: parts[1] }) };
       if (method !== "POST") return null;
-      if (parts.length === 2 && parts[0] === "clear" && parts[1] === "preview") {
-        if (!session) throw memoryErrors.forbidden("清除本会话记忆需要原业务入口");
-        return { status: 200, body: await call(memoryActions.sessionClearPreview, rawBody) };
-      }
-      if (parts.length === 2 && parts[0] === "clear" && parts[1] === "apply") {
-        if (!session) throw memoryErrors.forbidden("清除本会话记忆需要原业务入口");
-        return { status: 200, body: await call(memoryActions.sessionClearApply, rawBody) };
-      }
+      if (session && parts.length === 1 && parts[0] === "clear") return { status: 200, body: await call(memoryActions.sessionClear, body) };
       if (parts.length === 1 && parts[0] === "recall") return { status: 200, body: await call(memoryActions.recall, body) };
       if (parts.length === 1 && parts[0] === "items") return { status: 200, body: await call(memoryActions.write, body) };
-      if (parts.length === 2 && parts[0] === "batch" && parts[1] === "preview") return { status: 200, body: await call(memoryActions.batchPreview, body) };
-      if (parts.length === 2 && parts[0] === "batch" && parts[1] === "apply") return { status: 200, body: await call(memoryActions.batchApply, body) };
+      if (parts.length === 1 && parts[0] === "batch") return { status: 200, body: await call(memoryActions.batch, body) };
       // One page route for every change of a memory; deleting is its own action (`memory.remove`, destructive).
       if (parts.length === 1 && parts[0] === "change") return { status: 200, body: await call(body.action === "remove" ? memoryActions.remove : memoryActions.change, body) };
       if (parts.length === 1 && parts[0] === "prefs") {
@@ -485,7 +482,6 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
       if (parts.length === 3 && parts[0] === "candidates" && parts[2] === "discard") return { status: 200, body: await call(memoryActions.discard, { candidate_id: parts[1], expected_version: body.expected_version }) };
       if (parts.length === 3 && parts[0] === "changes" && parts[2] === "undo") return { status: 200, body: await call(memoryActions.undo, { change_id: parts[1] }) };
       if (parts.length === 1 && parts[0] === "signals") return { status: 200, body: await call(memoryActions.signal, body) };
-      if (parts.length === 1 && parts[0] === "preview") return { status: 200, body: await call(memoryActions.preview, body) };
       if (parts.length === 3 && parts[0] === "pairs" && parts[2] === "resolve") return { status: 200, body: await call(memoryActions.resolvePair, { pair_id: parts[1], keep: body.keep }) };
       if (parts.length === 1 && parts[0] === "upkeep") return { status: 200, body: await call(memoryActions.upkeep, {}) };
       if (parts.length === 1 && parts[0] === "clear") return { status: 200, body: await call(memoryActions.clear, body) };

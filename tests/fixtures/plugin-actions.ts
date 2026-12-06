@@ -18,13 +18,14 @@ const services = new WeakMap<object, Map<string, ActionService>>();
  * provider passes unless the test has the person deny that action with `denyToPlugins` (PW-4).
  */
 const denials = new WeakMap<ActionService, Set<string>>();
-export function pluginActions(owner: object, project_id: string, settled?: CallSettled) {
+/** `permits` narrows the port further (it can only refuse more): a test's stand-in for what the Host's permission service answers. */
+export function pluginActions(owner: object, project_id: string, settled?: CallSettled, permits?: (caller: ActionCallContext, definition: ActionDefinition) => boolean) {
   let projects = services.get(owner);
   if (!projects) { projects = new Map(); services.set(owner, projects); }
   let service = projects.get(project_id);
   if (!service) {
     const denied = new Set<string>();
-    service = new ActionService(undefined, { pluginPermits: (_caller, definition) => !denied.has(definition.capability_id), ...settled ? { settled } : {} });
+    service = new ActionService(undefined, { pluginPermits: (caller, definition) => !denied.has(definition.capability_id) && (permits?.(caller, definition) ?? true), ...settled ? { settled } : {} });
     denials.set(service, denied);
     projects.set(project_id, service);
   }
@@ -58,7 +59,7 @@ const readers = new WeakSet<object>();
  * Goals suites). `titles` maps a Goal id to its title; the answer lists them in that order, `pageSize` to a page.
  * This read-only stand-in offers none of `goals.attach.*`, so it claims no 「挂到…」 relation (RAC-634-MIG-02).
  */
-export function fakeGoalDirectory(actions: ReturnType<typeof pluginActions>, titles: () => Readonly<Record<string, string>>, pageSize = 100, seen?: ActionCallContext[]) {
+export function fakeGoalDirectory<T extends { registry: Pick<ActionService, "registerProvider"> }>(actions: T, titles: () => Readonly<Record<string, string>>, pageSize = 100, seen?: ActionCallContext[]) {
   if (directories.has(actions.registry)) return actions;
   const list = goalPluginActions.list;
   actions.registry.registerProvider({ provider: { provider_id: "goals-fixture", title: "目标", kind: "system" }, definitions: [list],

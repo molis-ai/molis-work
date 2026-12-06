@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gitActions, writerId } from "@molis-ai/molis-work-plugin-git";
 import type { CharacterContent } from "@molis-ai/molis-work-contracts/modules/characters";
+import type { PtySpawnRequest } from "@molis-ai/molis-work-contracts/services/runtime-host";
 import { projectDirectoryActions, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { agentHostCapabilities, type AgentRuntimeAdapter, type AgentSessionOwner, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { LocalProjectDatabase, MolisWorkLocalHost, characterNativeExecution, composeAgentHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
@@ -133,18 +134,17 @@ async function twoFolders(t: TestContext, prefix: string) {
 
 test("S-directory-output-only SSC-15 a native Character does not start in a folder that is only an input: no run recorded, no process", async t => {
   const f = await twoFolders(t, "output-only-character-");
-  const spawned: Array<{ cwd?: string }> = [];
+  const spawned: PtySpawnRequest[] = [];
   const ports = characterNativeExecution({ home: f.root, actorId: "user", projectId: "project", workspaces: async () => f.folders, output: async () => f.output,
     spawn: request => { spawned.push(request); return { attached: false, started: true, replay: "" }; }, executable: () => "/known/codex" });
-  const content: CharacterContent = { character_id: "c", title: "Fixer", instructions: "", host_tools: null, source: { owner_actor_id: "user", draft_revision: 1 },
+  const content: CharacterContent = { character_id: "c", title: "Fixer", instructions: "", host_tools: null,
     import_snapshot: { runtime_id: "codex", config_root: "/config", captured_at: "2026-11-08T00:00:00Z", rules: [], skills: [] } };
-  const reference = { artifact_id: "character:project:c", version: 1 };
-  await assert.rejects(ports.launch(content, reference, { task: "改一下", workspace_id: "input", request_id: "a1a2b3d4-4333-4222-b555-987654321012" }),
+  await assert.rejects(ports.launch(content, { task: "改一下", workspace_id: "input", request_id: "a1a2b3d4-4333-4222-b555-987654321012" }),
     { ...INPUT_ONLY, details: { workspace_id: "input" } });
-  assert.deepEqual(spawned, [], "no process was started");
+  assert.deepEqual([...spawned], [], "no process was started");
   assert.deepEqual(await ports.runs("c"), [], "no run was recorded");
   // The same launch in the output starts: the refusal is the folder's role, not the fixture.
-  const started = await ports.launch(content, reference, { task: "改一下", workspace_id: "output", request_id: "b1a2b3d4-4333-4222-b555-987654321012" });
+  const started = await ports.launch(content, { task: "改一下", workspace_id: "output", request_id: "b1a2b3d4-4333-4222-b555-987654321012" });
   assert.equal(started.run.status, "dispatched");
   assert.deepEqual(spawned.map(request => request.cwd), [f.output.canonical_path]);
 });
@@ -195,7 +195,7 @@ test("S-directory-output-only SSC-15 an Agent round does not run in a folder tha
   const h = await openAgentHost(t);
   const session = await h.actions.invoke(agentHostCapabilities.createSession, ["fixture", { title: "在输出目录里", directory: h.at(h.output) }]);
   await assert.rejects(h.actions.invoke(agentHostCapabilities.startRun, ["fixture", { session, task: "改代码", role_id: "reader", directory: h.at(h.input) }]), INPUT_ONLY);
-  assert.deepEqual(h.starts, [], "the Runtime was not asked");
+  assert.deepEqual([...h.starts], [], "the Runtime was not asked");
   // The same start in the output reaches the Runtime, with the folders it was read under frozen into the round (says where, not whether).
   await assert.rejects(h.actions.invoke(agentHostCapabilities.startRun, ["fixture", { session, task: "改代码", role_id: "reader", directory: h.at(h.output) }]), /runs nothing/u);
   assert.deepEqual(h.starts.map(request => request.role?.directories), [{ directories_revision: "directories-1", output: "output", inputs: ["input"], execution: { kind: "output" } }]);

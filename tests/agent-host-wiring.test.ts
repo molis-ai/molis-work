@@ -46,7 +46,7 @@ test("Run review reads refresh original receipts and isolate project, session, r
   const handler = handlers.get(agentHostCapabilities.readRunReviews.capability_id)!, invocation = ownerInvocation();
   const read = (source: object, input: unknown[]) => handler(source, input, invocation), context = { project_id: "project-a" };
   const base = { reference: { owner: { kind: "agent-review" as const, project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "install-1" }, id: "owned", version: "proposal-1" }, review_id: "owned", project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", run,
-    kind: "text-edit" as const, document: { kind: "text-edit" as const, target_path: "a.txt", exists: true, before_text: "before", after_text: "after" }, requested_at: "2026-09-22T00:00:00Z", expires_at: null };
+    kind: "text-edit" as const, document: { kind: "text-edit" as const, target_path: "a.txt", exists: true, before_text: "before", after_text: "after" }, requested_at: "2026-09-22T00:00:00Z" };
   for (const request of [base, { ...base, review_id: "other-session", run: { ...run, session_id: "elsewhere" } },
     { ...base, review_id: "other-run", run: { ...run, run_id: "elsewhere" } }, { ...base, review_id: "other-plugin", plugin_id: "foreign" }, { ...base, review_id: "other-board", project_id: "foreign" }]) host.reviews.request({ ...request, reference: { ...base.reference, id: request.review_id, owner: { ...base.reference.owner, project_id: request.project_id, plugin_id: request.plugin_id } } });
   host.reviews.request({ ...base, review_id: "other-install", reference: { ...base.reference, id: "other-install", owner: { ...base.reference.owner, install_id: "install-2" } } });
@@ -83,9 +83,9 @@ test("DEL-07 S-50: run reviews carry only the round's own reviews, never a plugi
     kind: "file-changes" as const,
     document: { kind: "file-changes" as const, title_text: { owner: plugin_id, key: "git.review.integrate.title" }, action_text: { owner: plugin_id, key: "git.review.integrate.action" },
       files: [{ path: "gone.ts", before_text: "was\n", after_text: null, before_mode: "100644" as const, after_mode: null }] },
-    requested_at: "2026-11-21T00:00:00Z", expires_at: null });
+    requested_at: "2026-11-21T00:00:00Z" });
   host.reviews.request({ reference: { owner, id: "edit", version: "proposal-1" }, review_id: "edit", project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", run,
-    kind: "text-edit", document: { kind: "text-edit", target_path: "a.txt", exists: true, before_text: "before", after_text: "after" }, requested_at: "2026-11-21T00:00:00Z", expires_at: null });
+    kind: "text-edit", document: { kind: "text-edit", target_path: "a.txt", exists: true, before_text: "before", after_text: "after" }, requested_at: "2026-11-21T00:00:00Z" });
   // Git's integration of this very round, another round's, and one recorded for the round's own plugin and installation: none is the round's.
   for (const request of [integration("ours", run), integration("other-run", { ...run, run_id: "earlier" }), integration("as-coding", run, "4195638c-0ef3-4d89-9f95-e97baad5e8c8", "install-1")])
     host.reviews.request(request, { plugin_id: request.plugin_id, install_id: request.reference.owner.install_id, kind: "git-integration", holds: () => true });

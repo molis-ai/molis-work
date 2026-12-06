@@ -47,7 +47,7 @@ export async function handleConnectorMethodsHttp(request: IncomingMessage, respo
         assertCurrent();
         const result = await completeMcpAuthorization(home, { state: url.searchParams.get("state") ?? "", code: url.searchParams.get("code") ?? "", error: url.searchParams.get("error") ?? undefined, origin });
         if (!("awaiting_intent" in result)) remember(result.connectionId, result.tools, result.resources);
-        response.writeHead(302, { location: "awaiting_intent" in result ? `/capabilities/connections?setup=${result.authorization_id}`
+        response.writeHead(302, { location: "awaiting_intent" in result ? `/settings/connections?setup=${result.authorization_id}`
           : `/settings/connectors?connected=${encodeURIComponent(result.serviceId)}&connection=${encodeURIComponent(result.connectionId)}`, "cache-control": "no-store" });
         response.end();
         return true;

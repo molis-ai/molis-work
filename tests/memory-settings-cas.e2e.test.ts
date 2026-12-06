@@ -44,7 +44,7 @@ async function open(t: TestContext, answer: (request: Request) => { status?: num
   };
   const guidance = { entries: [], inactive_entries: [], revisions: [], virtual_document: "", runtime_prompt_prefix: "" };
   let pageLocale: "zh" | "en" = "zh";
-  const htmlFor = (locale: "zh" | "en") => runWithLocale(locale, () => renderer.renderMolisWorkProjectSettingsHub(view, guidance, "", false, section));
+  const htmlFor = (locale: "zh" | "en") => runWithLocale(locale, () => renderer.renderMolisWorkProjectSettingsHub(view, guidance, "", section));
   const guidanceHtmlFor = (locale: "zh" | "en") => guidanceFlow ? runWithLocale(locale, () => renderer.renderMolisWorkProjectGuidanceSettings(view, guidance)) : htmlFor(locale);
   const server = createServer(async (request, response) => {
     requests.push({ method: request.method ?? "GET", url: request.url ?? "/" }); visits.push(request.url ?? "/");

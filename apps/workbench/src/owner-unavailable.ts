@@ -18,7 +18,6 @@ export function renderOwnerUnavailablePage(input: {
   project: { project_id: string; display_name: string } | null;
   card: OwnerUnavailableCard;
   membership?: ProjectPluginMembership;
-  desktopShell: boolean;
 }, locale: { readText(text: string, values?: Record<string, string | number>): string; htmlLang(): string; desktop: WorkbenchRendererPorts["desktop"] }): string {
   const { readText } = locale, membership = input.membership;
   const members = membership ? [...new Set(membership.plugins)].map(pluginId => {
@@ -32,18 +31,17 @@ export function renderOwnerUnavailablePage(input: {
     }, readText, false)}</section>`).join("") : "";
   const saved = membership && input.project ? `<section><h2>${escapeHtml(uiText.text("workbench.plugin-store-unavailable.saved-project-plugins"))}</h2>${members ? `<ul>${members}</ul>` : `<p>${escapeHtml(uiText.text("workbench.plugin-store-unavailable.no-saved-project-plugins"))}</p>`}</section>` : "";
   const back = uiText.text("workbench.plugin-store-unavailable.back-projects");
-  const html = renderWorkbenchDocument({
+  return renderWorkbenchDocument({
     lang: locale.htmlLang(), title: uiText.text("workbench.owner-unavailable.title", { part: input.card.title }),
     head_html: `<script>${THEME_BOOTSTRAP_SCRIPT}${locale.desktop.bootstrapScript}${OWNER_UNAVAILABLE_COPY_CLIENT_SCRIPT}</script><link rel="stylesheet" href="/assets/molis-work-settings.css"><style>body[data-owner-unavailable-page] .mw-btn { min-height: var(--control-h); min-width: var(--control-h); }</style>`,
     body_attributes: { class: "settings-page project-preferences-page global-preferences-page", "data-owner-unavailable-page": true,
       ...(membership ? { "data-home-plugin-store-unavailable": true } : {}),
-      "data-desktop-shell": "false", "data-native-desktop": input.desktopShell ? "true" : false, style: "--control-h:44px" },
-    body_html: `${renderIconSprite()}<header class="project-preferences-chrome"${input.desktopShell ? ' data-tauri-drag-region="deep"' : ""}><span>${escapeHtml(input.project?.display_name ?? "Molis Work")}</span><a class="mw-btn mw-btn--ghost mw-btn--icon-only" href="/" aria-label="${escapeHtml(back)}" title="${escapeHtml(back)}">${icon("x")}</a></header>
+      "data-desktop-shell": "false", style: "--control-h:44px" },
+    body_html: `${renderIconSprite()}<header class="project-preferences-chrome" data-tauri-drag-region="deep"><span>${escapeHtml(input.project?.display_name ?? "Molis Work")}</span><a class="mw-btn mw-btn--ghost mw-btn--icon-only" href="/" aria-label="${escapeHtml(back)}" title="${escapeHtml(back)}">${icon("x")}</a></header>
       <main class="settings-shell settings-shell--standalone"><div class="settings-content" style="overflow-wrap:anywhere;min-width:0">
         ${renderOwnerUnavailableCard(input.card)}
         ${saved}
         ${statuses}
       </div></main>`,
   }, { languageScript: false });
-  return input.desktopShell ? locale.desktop.appendDesktopQueryToLocalHrefs(html) : html;
 }

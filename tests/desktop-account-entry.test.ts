@@ -6,7 +6,7 @@ import type {WorkbenchAppearance} from '@molis-ai/molis-work-ui-host';
 import {withPageText} from './fixtures/page-text.js';
 
 async function openEntry(desktop:boolean, state:Record<string,unknown>, browserState:Record<string,unknown>={identity:null}, failAttach=false) {
-  const html=withPageText('zh',[],()=>renderPersonalAccountEntry('test-page-token',desktop));
+  const html=withPageText('zh',[],()=>renderPersonalAccountEntry('test-page-token'));
   const script=html.slice(html.lastIndexOf('(() => {'),html.lastIndexOf('</script>'));
   const calls:string[]=[], destinations:string[]=[],status={},retry:{hidden:boolean;onclick?:()=>void}={hidden:true};
   let finish!:()=>void;
@@ -22,7 +22,7 @@ async function openEntry(desktop:boolean, state:Record<string,unknown>, browserS
     return {loginUrl:'http://localhost/?accountLogin=test'};
   },{show:()=>finish()});
   runInNewContext(script,{
-    document:{body:{dataset:{nativeDesktop:String(desktop)}},querySelector:(selector:string)=>selector.includes('status')?status:retry},
+    document:{documentElement:{dataset:desktop?{nativeDesktop:'true'}:{}},querySelector:(selector:string)=>selector.includes('status')?status:retry},
     molisWorkRequest:request,navigator:{},URL,
     location:{origin:'http://localhost',replace:(url:string)=>{destinations.push(url);finish();},reload:()=>destinations.push('reload')},
   });
@@ -34,13 +34,13 @@ test('desktop entry attaches the native session before opening the workbench, wi
   const result=await openEntry(true,{identity:{userId:'alice'},ready:true,browserSessionTicket:'one/use'});
   assert.deepEqual(result.calls,['/api/personal/status','/api/personal/status?browser=1','/api/personal/native-attach?ticket=one%2Fuse'],
     'the entry compares the WebView browser session before spending the one-use ticket');
-  assert.deepEqual(result.destinations,['/?desktop=1']);
+  assert.deepEqual(result.destinations,['/']);
 });
 test('desktop entry with the same browser session skips the attachment but still opens the workbench',async()=>{
   const result=await openEntry(true,{identity:{userId:'alice',applicationId:'work'},ready:true,browserSessionTicket:'one/use'},
     {identity:{userId:'alice',applicationId:'work'}});
   assert.deepEqual(result.calls,['/api/personal/status','/api/personal/status?browser=1']);
-  assert.deepEqual(result.destinations,['/?desktop=1']);
+  assert.deepEqual(result.destinations,['/']);
 });
 test('anonymous desktop entry opens login; ordinary browser entry never requests native attachment',async()=>{
   for(const desktop of [true,false]){
@@ -57,11 +57,11 @@ test('failed native attachment stays retryable and never starts another account 
   result.retry.onclick?.();
   assert.deepEqual(result.destinations,['reload'],'retry obtains a fresh document and page proof instead of reusing a revoked entry');
 });
-test('upgrade opening page honors desktopShell inset flag and personal account entry emits optional appearance head',()=>{
-  const desktopUpgrade=withPageText('zh',[],()=>renderUpgradeOpeningPage('zh-CN',undefined,true));
-  const browserUpgrade=withPageText('zh',[],()=>renderUpgradeOpeningPage('zh-CN'));
-  assert.match(desktopUpgrade,/<body[^>]*data-native-desktop="true"/);
-  assert.doesNotMatch(browserUpgrade,/data-native-desktop="true"/);
+test('upgrade opening page is one document for desktop and browser and personal account entry emits optional appearance head',()=>{
+  // D6-01: the desktop window marks <html> itself; the server never renders a desktop variant.
+  const upgrade=withPageText('zh',[],()=>renderUpgradeOpeningPage('zh-CN'));
+  assert.doesNotMatch(upgrade,/data-native-desktop/);
+  assert.match(upgrade,/data-tauri-drag-region="deep"/);
   const appearance:WorkbenchAppearance={
     snapshot:{
       revision:'rev-1',
@@ -79,7 +79,7 @@ test('upgrade opening page honors desktopShell inset flag and personal account e
     },
     stylesheet:'/assets/ui-skin/warm-atelier-1.css',
   };
-  const accountHtml=withPageText('zh',[],()=>renderPersonalAccountEntry('token',false,undefined,undefined,'',false,undefined,appearance));
+  const accountHtml=withPageText('zh',[],()=>renderPersonalAccountEntry('token',undefined,undefined,'',false,undefined,appearance));
   assert.match(accountHtml,/data-ui-appearance-sheet href="\/assets\/ui-skin\/warm-atelier-1\.css"/);
   assert.match(accountHtml,/"uiSkin":"warm-atelier@1"/);
 });

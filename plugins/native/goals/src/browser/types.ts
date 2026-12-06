@@ -8,7 +8,6 @@ declare global {
   /** The page's one request helper (packages/ui-host). */
   var molisWorkRequest: UiRequest;
   /** Turns an address inside the project into the one the page navigates to (the desktop shell adds its own marks). */
-  var molisWorkNavigationUrl: (url: string) => string;
 }
 
 /** A Goal as the page's data lists it. */

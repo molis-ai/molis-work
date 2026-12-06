@@ -53,7 +53,7 @@ test("ISSUE-45 image drafts survive full navigation, removal, sending and undo b
   const original = await v.ask<Array<{ name: string; bytes: number; hash: string }>>(thumbnails);
   const bytes = original.reduce((sum, item) => sum + item.bytes, 0);
   assert.ok(bytes > 5 * 1024 * 1024 && bytes <= 8 * 1024 * 1024, `representative large draft: ${bytes}`);
-  for (const path of [`/projects/${b.projectId}/?desktop=1`, "/"]) {
+  for (const path of [`/projects/${b.projectId}/`, "/"]) {
     await v.go(path); await v.chord(); await v.composerFocused();
     await v.until("d.querySelectorAll('[data-issue-thumbs] img').length === 4");
     assert.deepEqual(await v.ask(thumbnails), original);

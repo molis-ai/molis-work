@@ -24,7 +24,7 @@ test("W2-18-HOME-LOCALE-01: Home and project Issue controls follow locale while 
   // These are also UI dictionary keys: a broad text-node translation would corrupt them.
   await v.type("问题描述");
   const record = await v.api<Issue>("/projects/personal/api/plugins/1af96624-4c5a-46a1-a53e-e5e5c6fdb973/create", { title: "删除", description: "我的 Issue", type: "experience" });
-  await v.go(`/projects/${b.projectId}/?desktop=1`); await b.click(issueGlyph); await b.waitFor(sideOpen); await v.composerFocused();
+  await v.go(`/projects/${b.projectId}/`); await b.click(issueGlyph); await b.waitFor(sideOpen); await v.composerFocused();
   assert.deepEqual(await controls(), english);
   assert.equal(await v.ask(`$('${composer}').value`), "问题描述");
   await v.press(`[data-issue-id="${record.id}"]`);
@@ -90,7 +90,7 @@ test("issue-home-locale side focus: a remounted Issue frame takes the focus back
     try { await v.composerFocused(); }
     catch (error) { throw new Error(`${step}: ${await trace()}`, { cause: error }); }
   };
-  await v.viewport(1440); await v.go(`/projects/${b.projectId}/?desktop=1`);
+  await v.viewport(1440); await v.go(`/projects/${b.projectId}/`);
   await b.click(issueGlyph); await b.waitFor(sideOpen); await composerFocused("first open");
   await reloadSide();
   await composerFocused("remounted");
@@ -133,7 +133,7 @@ test("issue-home-locale side focus: a handoff the person moved away from before 
   const v = await issueView(t, b, "issue-home-locale");
   const side = `document.querySelector(${JSON.stringify(ISSUE_FRAME)})`;
   b.setFrameInitScript(HANDOFF_HOLD);
-  await v.viewport(1440); await v.go(`/projects/${b.projectId}/?desktop=1`);
+  await v.viewport(1440); await v.go(`/projects/${b.projectId}/`);
   await b.click(issueGlyph); await b.waitFor(sideOpen); await v.composerFocused();
   // The side document hands the focus over; the Issue frame counts it on arrival and its frame is held.
   const handOver = async () => {

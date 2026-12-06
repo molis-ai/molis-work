@@ -57,8 +57,6 @@ export function bindPersonalTasks(root: HTMLElement): () => void {
             const url = new URL("/projects/" + encodeURIComponent(row.partition_id) + "/", location.origin);
             url.searchParams.set("openPlugin", taskMember);
             url.searchParams.set("openItem", row.row_id);
-            const desktop = new URLSearchParams(location.search).get("desktop");
-            if (desktop) url.searchParams.set("desktop", desktop);
             link.href = url.pathname + url.search;
             link.textContent = names.get(row.partition_id) + " · " + row.fields.title;
             li.append(link);

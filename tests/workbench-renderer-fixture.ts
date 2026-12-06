@@ -62,13 +62,13 @@ export const renderMolisWorkWorkbenchWithPluginStylesheets = (): string => rende
   + [...BUILTIN_PLUGIN_CATALOG, ...HOST_FRAMED_SURFACES].map((entry) => pluginOnDemandStylesheet(entry.project_plugin_id) ?? "").join("");
 
 /** Existing fixtures supply the owner-read collection; production obtains it through the declared stage action. */
-export function renderMolisWorkWeb(view: MolisWorkWebView, goalId?: string, archive = false, trash = false, token = "", desktop = false, cli: Record<string, boolean> = {}): string {
+export function renderMolisWorkWeb(view: MolisWorkWebView, goalId?: string, archive = false, trash = false, token = "", cli: Record<string, boolean> = {}): string {
   view = ownerStageFacts(view);
   const selection = trash ? "trash" : archive ? "archive" : "current";
   return renderer.renderMolisWorkWeb({ ...view, page_owner: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", cli_availability: cli,
     stage_request: { ...view.stage_request, goals: { collection: selection, ...(goalId ? { goal_id: goalId } : {}) } },
     stage_data: { ...view.stage_data, goals: { collection: view, selection, selected: null, presentation_states: [] } },
-  }, token, desktop);
+  }, token);
 }
 function fragment(surface: string, view: MolisWorkWebView, goalId: string | undefined, selection: "current" | "archive" | "trash"): string {
   return renderer.declaredPageSurface("1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", surface, view, { collection: view, selection, selected: null, presentation_states: [] }, goalId ? { goal_id: goalId } : {});

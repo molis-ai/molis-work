@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog, desktopWorkbenchRendererPorts,
-  isDesktopShellRequest, NATIVE_DESKTOP_BOOTSTRAP_SCRIPT } from "@molis-ai/molis-work-app-desktop";
+  NATIVE_DESKTOP_BOOTSTRAP_SCRIPT } from "@molis-ai/molis-work-app-desktop";
 import { createLocalWebCoreFactory } from "@molis-ai/molis-work-app-local-host";
 import { LocalHostHttpClient, createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
@@ -115,7 +115,7 @@ test("RAC-2918: a Web factory without openCatalog reuses its actual Host owner f
   // This exercises the already selected Home's real Catalog owner, without an installation login wrapper.
   const create = createLocalWebCoreFactory({
     withCatalog: withMolisWorkProjectCatalog, desktopRenderer: desktopWorkbenchRendererPorts,
-    cliAvailability: async () => ({}), isDesktopShellRequest, nativeDesktopBootstrapScript: NATIVE_DESKTOP_BOOTSTRAP_SCRIPT,
+    cliAvailability: async () => ({}), nativeDesktopBootstrapScript: NATIVE_DESKTOP_BOOTSTRAP_SCRIPT,
     ptyClientFilePath: () => "unused.js",
   });
   const server = create({ homeDirectory: home, controlToken: token });

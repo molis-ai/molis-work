@@ -16,9 +16,6 @@ export const CHOOSER_CLIENT_SCRIPT = String.raw`
   const $$ = (selector, scope = document) => [...scope.querySelectorAll(selector)];
   const detail = $('#chooser-detail'), list = $('#chooser-dir'), search = $('#chooser-q'), bar = $('.arrival-bar'), none = $('[data-chooser-none]');
   const PERSONAL = 'personal';
-  const desktop = document.body.dataset.nativeDesktop === 'true';
-  // A link the page already carries into the desktop shell (the rows do) is left as it is.
-  const route = (path) => desktop && !/[?&]desktop=1(&|$)/.test(path) ? path + (path.includes('?') ? '&' : '?') + 'desktop=1' : path;
   const storage = {
     session: { get(key) { try { return sessionStorage.getItem(key); } catch { return null; } }, set(key, value) { try { sessionStorage.setItem(key, value); } catch { /* per-viewer convenience only */ } } },
     local: { get(key) { try { return localStorage.getItem(key); } catch { return null; } }, set(key, value) { try { localStorage.setItem(key, value); } catch { /* per-viewer convenience only */ } } },
@@ -87,7 +84,7 @@ export const CHOOSER_CLIENT_SCRIPT = String.raw`
     $('strong', context).textContent = nameOf(id);
     $('small', context).textContent = globalThis.t.text("workbench.chooser-client.previewing-enter-open");
     enter.removeAttribute('aria-disabled');
-    enter.setAttribute('href', route(row.dataset.href));
+    enter.setAttribute('href', row.dataset.href);
     $('[data-slot="button-label"]', enter).textContent = id === PERSONAL ? globalThis.t.text("workbench.chooser-client.open-personal-space") : globalThis.t.text("workbench.chooser-client.open-project");
     arrival.arrive(context.firstElementChild, [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 250 });
   };
@@ -117,8 +114,6 @@ export const CHOOSER_CLIENT_SCRIPT = String.raw`
   const setBrief = (html, id, options) => {
     const holder = document.createElement('template');
     holder.innerHTML = html;
-    // Links into the project keep the desktop shell.
-    $$('a[href^="/projects/"]', holder.content).forEach((link) => link.setAttribute('href', route(link.getAttribute('href'))));
     show(holder.content, options);
   };
   /** The row says what the brief found: how far along, what is current, what waits. */
@@ -200,7 +195,7 @@ export const CHOOSER_CLIENT_SCRIPT = String.raw`
     const row = id ? rowOf(id) : null;
     if (!row) return;
     storage.session.set('molis-work:arrived', '1');
-    location.assign(route(row.dataset.href));
+    location.assign(row.dataset.href);
   };
   const showNone = (query) => {
     state.controller?.abort();
@@ -240,7 +235,7 @@ export const CHOOSER_CLIENT_SCRIPT = String.raw`
     if (act === 'enter') { event.preventDefault(); if (target.getAttribute('aria-disabled') !== 'true') enterSelected(); }
     else if (act === 'enter-item' || act === 'new') storage.session.set('molis-work:arrived', '1');
     else if (act === 'clear-search') { search.value = ''; state.query = ''; applySearch(); search.focus(); }
-    else if (act === 'new-named') { event.preventDefault(); location.assign(route('/onboarding?mode=new-project&name=' + encodeURIComponent(state.query.trim()))); }
+    else if (act === 'new-named') { event.preventDefault(); location.assign('/onboarding?mode=new-project&name=' + encodeURIComponent(state.query.trim())); }
     else if (act === 'retry-brief') { if (state.selected) loadBrief(state.selected, { force: true }); }
     else if (act === 'reload') location.reload();
     else if (act === 'dismiss-upgrade-notice') {

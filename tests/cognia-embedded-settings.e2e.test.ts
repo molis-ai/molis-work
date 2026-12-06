@@ -9,7 +9,7 @@ test("Cognia's model settings link in a pane opens the settings of the Workbench
   const browser = await openGoalBrowser(t, "seeded"); if (!browser) return;
   const child = await pluginFrameBrowser(t, browser, "cognia", "#cognia-pane");
   const { command, sessionId, navigate, evaluate, waitFor, origin, projectId } = browser;
-  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?desktop=1` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
   await waitFor("!!document.querySelector('[data-tab-workspace]') && !!document.querySelector('#side-panel')", 15_000);
   await evaluate(`(() => {
     window.heardFromPane = [];

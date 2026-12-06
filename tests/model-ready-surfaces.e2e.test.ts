@@ -19,7 +19,7 @@ async function open(t: Parameters<typeof openGoalBrowser>[0], plugin: string): P
   const child=await pluginFrameBrowser(t,browser,plugin), cognia=await pluginFrameBrowser(t,browser,"cognia");
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 960, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
-  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?desktop=1&openPlugin=${plugin}` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${plugin}` }, sessionId));
   await waitFor(`document.body.dataset.desktopSurface === ${JSON.stringify(plugin)}`, 15_000);
   await browser.surfaceReady(plugin);
   return {...browser,child,cognia};
@@ -106,7 +106,7 @@ test("schedule: the new-task form's model hint goes when the first model is read
   const {projectId}=browser;
   const {evaluate,waitFor}=browser.child;
   await openScheduleDialog(browser.child, browser);
-  // The desktop page adds ?desktop=1 to the links it serves; where each one goes is the path.
+  // Where each link goes is the path.
   const linkPath = (kind: string) => evaluate<string | null>(`(() => { const link = document.querySelector('[data-schedule-hint=${kind}] a'); return link && new URL(link.getAttribute('href'), ${JSON.stringify(browser.origin)}).pathname; })()`);
   assert.equal(await linkPath("model"), "/settings/models", "a plain link to the model settings");
   assert.equal(await linkPath("workspace"), `/projects/${projectId}/settings/workspaces`, "and to where this project's folder is bound");

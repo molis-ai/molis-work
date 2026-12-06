@@ -310,7 +310,7 @@ export const TAB_WORKSPACE_STRIP_PART = `  const tabShareWidth = ${tabShareWidth
         const spacer = document.createElement("div");
         spacer.className = "tab-strip-spacer";
         spacer.setAttribute("aria-hidden", "true");
-        if (document.documentElement.dataset.nativeDesktop === "true" || document.body.dataset.nativeDesktop === "true") {
+        if (document.documentElement.dataset.nativeDesktop === "true") {
           spacer.dataset.tauriDragRegion = "";
         }
         fragment.append(spacer);

@@ -268,11 +268,6 @@
     "type": "text/html",
     "title": "Molis Work"
   },
-  "GET <project>/?desktop=1 (page)": {
-    "status": 200,
-    "type": "text/html",
-    "title": "Molis Work"
-  },
   "GET <project>/settings (page)": {
     "status": 200,
     "type": "text/html",

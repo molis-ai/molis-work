@@ -11,8 +11,8 @@ import { readErrorWord, type CommonErrorKey } from "./ui-error-words.js";
 import { PersonalWebSessions, type AccountNavigation, type WebAccountSession, WEB_ACCOUNT_COOKIE } from './personal-web-sessions.js';
 
 /** Only real local work surfaces can be resumed; never redirect to a caller's origin. */
-export function personalReturnPath(raw:string|null, desktop=false):string {
-  const fallback=desktop?'/?desktop=1':'/';
+export function personalReturnPath(raw:string|null):string {
+  const fallback='/';
   if(!raw || raw.length>4096 || !raw.startsWith('/') || raw.startsWith('//') || /[\\\r\n]/.test(raw))return fallback;
   const path = raw.split(/[?#]/u, 1)[0];
   try {
@@ -21,7 +21,6 @@ export function personalReturnPath(raw:string|null, desktop=false):string {
   } catch { return fallback; }
   const url=new URL(raw,'http://local.invalid');
   if(url.origin!=='http://local.invalid' || !(/^\/$|^\/projects(?:\/|$)|^\/settings(?:\/|$)|^\/onboarding$/.test(url.pathname)))return fallback;
-  if(desktop)url.searchParams.set('desktop','1');
   return url.pathname+url.search+url.hash;
 }
 
@@ -218,7 +217,7 @@ export function createPersonalAccountHttp(isNativeRequest: (request:IncomingMess
   });
   async function handle(request:IncomingMessage,response:ServerResponse,url:URL,origin:string,_controlToken:string,_desktopScript:string):Promise<boolean> {
     const desktop=isNativeRequest(request);
-    const home=personalReturnPath(url.searchParams.get('returnTo'),desktop || url.searchParams.get('desktop')==='1');
+    const home=personalReturnPath(url.searchParams.get('returnTo'));
     if(request.method==='GET' && url.pathname==='/')return false;
     // Compatibility only: old bookmarks must not bring back an extra account page.
     if(request.method==='GET' && ['/welcome','/account'].includes(url.pathname)){

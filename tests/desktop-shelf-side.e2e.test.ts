@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { markNativeWindow } from "./fixtures/native-window.js";
 
 // W2'-3 (specs/context-program §21.6, specs/context-program/side-shelf.md §6): the desktop's Shelf entries after Shelf moved into the side panel.
 // The page runs the shell's real bootstrap (`NATIVE_DESKTOP_BOOTSTRAP_SCRIPT`, inlined in every page) against a stand-in Tauri
@@ -18,7 +19,8 @@ test("ONB-22/29 Desktop receives adopted wheel and hotkeys from the active Shelf
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, evaluate, waitFor } = browser;
   await command("Page.addScriptToEvaluateOnNewDocument", {source:BRIDGE}, sessionId);
-  await navigate(() => command("Page.navigate", {url:origin + "/projects/" + projectId + "/?desktop=1"}, sessionId));
+  await markNativeWindow(command, sessionId);
+  await navigate(() => command("Page.navigate", {url:origin + "/projects/" + projectId + "/"}, sessionId));
   const bridge = "window.__invokes?.filter(event=>event.command==='shelf_sync_device_preferences').at(-1)?.args.settings";
   await waitFor(bridge + "?.drop_wheel_enabled === true");
   const idle = "performance.getEntriesByType('resource').filter(row=>new URL(row.name).pathname.endsWith('/api/platform/shelf/preferences/read')).length";
@@ -51,7 +53,8 @@ test("ONB-22: a late Shelf settings reply cannot rebind an older desktop shortcu
   await web.post(api + "/preferences/write", { key, layer: "personal", expected_revision: initial!.revision, request_id: "seed-shortcuts",
     change: { set: { ...hotkeys, toggle: { ...hotkeys.toggle, key_code: initialCode } } } });
   await command("Page.addScriptToEvaluateOnNewDocument", { source: BRIDGE }, sessionId);
-  await navigate(() => command("Page.navigate", { url: origin + "/projects/" + projectId + "/?desktop=1" }, sessionId));
+  await markNativeWindow(command, sessionId);
+  await navigate(() => command("Page.navigate", { url: origin + "/projects/" + projectId + "/" }, sessionId));
   const calls = "window.__invokes.filter(e=>e.command==='shelf_sync_device_preferences')";
   const boundCode = calls + ".at(-1)?.args.settings?.hotkeys.toggle.key_code";
   await waitFor(boundCode + "===" + initialCode);
@@ -93,8 +96,9 @@ test("DESK-SHELF-01 DESK-SHELF-02 the hotkey's Shelf opens its side tab, and the
   const { evaluate, waitFor, command, sessionId, navigate, origin, projectId } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Page.addScriptToEvaluateOnNewDocument", { source: BRIDGE }, sessionId);
+  await markNativeWindow(command, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
-  await waitFor("document.querySelector('[data-side-tabs] [data-side-tab]') && new URLSearchParams(location.search).get('desktop') === '1'", 15_000);
+  await waitFor("document.querySelector('[data-side-tabs] [data-side-tab]') && document.documentElement.dataset.nativeDesktop === 'true'", 15_000);
   const reports = "(window.__invokes || []).filter((call) => call.command === 'shelf_surface_changed')";
   const last = `${reports}.at(-1)?.args`;
   await waitFor(`${reports}.length > 0`);
@@ -127,6 +131,7 @@ for (const locale of ["zh", "en"] as const) test(`PG-026-S1-S3-5 PG-026-S1-S3-7 
   if (!browser) return;
   const { evaluate, waitFor, command, sessionId, navigate, origin, projectId } = browser;
   await command("Page.addScriptToEvaluateOnNewDocument", { source: BRIDGE }, sessionId);
+  await markNativeWindow(command, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=${locale}&next=${encodeURIComponent(`/projects/${projectId}/`)}` }, sessionId));
   await waitFor("typeof globalThis.molisWorkShelfNotice === 'function' && globalThis.molisWorkRequest?.toast && document.querySelector('[data-plugin-picker-toggle]')");
   assert.equal(await evaluate("document.documentElement.lang.startsWith(" + JSON.stringify(locale) + ")"), true);

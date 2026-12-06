@@ -232,11 +232,7 @@ test("work-line CSS keeps static fallbacks before CSS Anchor Positioning overrid
       listJoin: items => items.join("、"),
       localeSwitchHref: () => "/",
     },
-    desktop: {
-      appendDesktopQueryToLocalHrefs: html => html,
-      withDesktopQuery: path => path,
-      bootstrapScript: "",
-    },
+    desktop: { bootstrapScript: "" },
     catalogTextPacks: () => [],
   }).renderMolisWorkWorkbenchStylesheet();
   assert.match(css, /\.work-event-page-facts>dd\[data-g="you"\]\{color:var\(--amber\)\}/u, "POLISH-41: event page state fact uses amber only for your-turn glyph");

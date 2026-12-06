@@ -70,7 +70,7 @@ test("FSS-33 FSS-35 the first Settings HTML marks the actual language preference
   // A normal settings navigation opens inside a project once the Home has one.
   const { project_id } = await createProject(b.web, "Language preference first paint");
   const project = `/projects/${encodeURIComponent(project_id)}/`;
-  const projectAppearance = project + "?desktop=1&settings=appearance";
+  const projectAppearance = project + "?settings=appearance";
   await go(projectAppearance);
   await assertFirstPaint(project, "zh", "explicit", "zh");
   await b.navigate(() => b.click(`${options} a[data-ui-language=system]`));
@@ -424,7 +424,7 @@ async function applyDiscussionFolio(b: LanguageBrowser): Promise<void> {
 test("FSS-07 the first visible discussion uses the already selected appearance", { timeout: 90_000 }, async t => {
   const b = await openGoalBrowser(t, "user", undefined, null); if (!b?.projectId) return;
   await b.setViewport(1440, 900);
-  const settings = "/projects/" + b.projectId + "/?desktop=1&settings=appearance";
+  const settings = "/projects/" + b.projectId + "/?settings=appearance";
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=zh&next=" + encodeURIComponent(settings) }, b.sessionId));
   await b.waitFor("document.querySelector('[data-look-card=folio] .mw-look-card__pick')?.checkVisibility()");
   await applyDiscussionFolio(b);

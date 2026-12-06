@@ -68,7 +68,7 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
       const template = name => box.querySelector('[data-connector-template="' + name + '"]')?.content.firstElementChild?.cloneNode(true);
       const pageUrl = id => {
         const next = new URL('/settings/connections', location.origin);
-        for (const key of ['desktop', 'project']) { const value = page.address().searchParams.get(key); if (value) next.searchParams.set(key, value); }
+        const project = page.address().searchParams.get('project'); if (project) next.searchParams.set('project', project);
         if (id) next.searchParams.set('connector', id);
         if (box.dataset.setupId) next.searchParams.set('setup', box.dataset.setupId);
         return next.pathname + next.search;
@@ -672,7 +672,6 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
         const plugin = link.dataset.connectorNextLink; const next = new URL(link.getAttribute('href'), location.origin);
         if (project && plugin) { next.pathname = '/projects/' + encodeURIComponent(project) + '/'; next.searchParams.set('openPlugin', plugin); if (link.dataset.connectorProjectLabel) link.textContent = link.dataset.connectorProjectLabel; }
         else if (project && next.pathname.startsWith('/settings/')) next.searchParams.set('project', project);
-        if (params.get('desktop')) next.searchParams.set('desktop', params.get('desktop'));
         link.href = next.pathname + next.search;
       });
       const preparedWait = box.querySelector('[data-pending-setup]');

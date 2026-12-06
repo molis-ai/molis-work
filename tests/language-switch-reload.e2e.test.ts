@@ -40,7 +40,7 @@ test("FSS-35 FSS-38 switching language reloads the project at the same address, 
   // A project named exactly like a UI word: the reload draws every UI word in English and this name as written.
   const project = await createProject(b.web, "删除");
   const v = await issueView(t, b, "language-switch-reload");
-  const address = `/projects/${project.project_id}/?desktop=1`;
+  const address = `/projects/${project.project_id}/`;
   await v.go(address);
   await b.waitFor("document.body?.dataset.projectId && document.documentElement?.lang === 'zh-CN'");
   await v.chord(); await v.composerFocused();
@@ -293,7 +293,7 @@ test("FSS-35 QEA-168 typed text in a split pane asks once; going ahead reloads t
   const shelf = await pluginFrameBrowser(t, b, "shelf", '[data-side-body="plugin:shelf/side"] iframe');
   await addProjectPlugin(b.web, b.projectId, "issues");
   await b.setViewport(1440, 960);
-  await b.navigate(() => command("Page.navigate", { url: origin + "/locale?lang=zh&next=" + encodeURIComponent(`/projects/${b.projectId}/?desktop=1&openPlugin=issues`) }, sessionId));
+  await b.navigate(() => command("Page.navigate", { url: origin + "/locale?lang=zh&next=" + encodeURIComponent(`/projects/${b.projectId}/?openPlugin=issues`) }, sessionId));
   await waitFor("document.documentElement?.lang === 'zh-CN' && document.querySelector('[data-tab-pane]') && document.querySelector('[data-side-tabs]') && document.readyState === 'complete'", 25_000);
   await b.click("[data-layout-open]");
   await b.click("[data-layout-split=right]");
@@ -479,7 +479,7 @@ test("FSS-35 a standalone discussion window stays put for its own language, asks
   const b = await openGoalBrowser(t, "user", undefined, null); if (!b) return;
   assert.ok(b.projectId);
   const { command, sessionId, origin, waitFor, evaluate } = b;
-  await b.navigate(() => command("Page.navigate", { url: origin + "/locale?lang=zh&next=" + encodeURIComponent(`/projects/${b.projectId}/?desktop=1`) }, sessionId));
+  await b.navigate(() => command("Page.navigate", { url: origin + "/locale?lang=zh&next=" + encodeURIComponent(`/projects/${b.projectId}/`) }, sessionId));
   await waitFor("document.documentElement?.lang === 'zh-CN' && document.querySelector('[data-side-tabs]') && document.readyState === 'complete'", 25_000);
   await evaluate("document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'discussion' }, cancelable: true }))");
   await waitFor("document.querySelector('[data-side-body=\"discussion\"] iframe')?.src", 25_000);

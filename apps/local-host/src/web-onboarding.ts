@@ -19,7 +19,6 @@ interface OnboardingHttpPorts {
   cliAvailability(): Promise<Record<string, boolean>>;
   withCatalog: LocalWebCatalogRunner;
   renderOnboarding: ReturnType<typeof createLocalHostWorkbenchRenderer>["renderMolisWorkOnboarding"];
-  isDesktopShellRequest(request: IncomingMessage, url: URL): boolean;
   pageCsp: string;
 }
 
@@ -109,7 +108,6 @@ export function createLocalOnboardingHttp(ports: OnboardingHttpPorts) {
         mode,
         currentVersion: status.current_version,
         controlToken,
-        desktopShell: ports.isDesktopShellRequest(request, url),
         cliAvailability: await ports.cliAvailability(),
       }));
       return true;

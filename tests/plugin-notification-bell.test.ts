@@ -14,7 +14,7 @@ const primitives = { readText: pageText("zh"), escapeHtml: (value: unknown) => S
 // One place holds what needs the person: the dock's "需要你看看" bell. Plugin notifications waiting for a decision
 // join it instead of a second bell in the title bar (decision 2026-10-01, specs/post-merge-review §9).
 test("the title bar has no bell of its own", () => {
-  const header = runWithLocale("zh", () => renderImmersiveHeader(primitives, false));
+  const header = runWithLocale("zh", () => renderImmersiveHeader(primitives));
   assert.doesNotMatch(header, /data-plugin-notifications/);
   assert.doesNotMatch(header, /href="#icon-bell"/);
   assert.doesNotMatch(renderMolisWorkWorkbenchStylesheet(), /plugin-notifications-button/);

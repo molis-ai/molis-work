@@ -790,11 +790,11 @@ test("RAC-2412 S-47 a settings address keeps only the parameters and fragment it
     "/settings/runtimes?client=agent%3Aprologue&client_custom=acme&project=desk-1&q=feed&filter=all", "the same retention on the full address when a plugin page's link clicks through to the access page");
   assert.equal(openSettingsAddress("/settings/judgment-rules?project=p1&rule=r-1&key=k-1&x=1"),
     "/settings/judgment-rules?project=p1&rule=r-1&key=k-1", "the rules page keeps project, rule and key, drops x");
-  assert.equal(openSettingsAddress("/settings/coding-settings?project=p1&desktop=1&x=1", ["coding-settings"]),
-    "/settings/coding-settings?project=p1&desktop=1", "a plugin settings page keeps project and desktop, drops x");
+  assert.equal(openSettingsAddress("/settings/coding-settings?project=p1&x=1", ["coding-settings"]),
+    "/settings/coding-settings?project=p1", "a plugin settings page keeps project, drops x");
   // A plugin section may be named like an Object property: only the table's own keys count, so it gets the plugin defaults and no hash.
-  assert.equal(openSettingsAddress("/settings/constructor?project=p1&desktop=1&function=not-declared#frag", ["constructor"]),
-    "/settings/constructor?project=p1&desktop=1", "a plugin section named constructor keeps project and desktop, drops an undeclared parameter and the fragment");
+  assert.equal(openSettingsAddress("/settings/constructor?project=p1&function=not-declared#frag", ["constructor"]),
+    "/settings/constructor?project=p1", "a plugin section named constructor keeps project, drops an undeclared parameter and the fragment");
   // Projects reads the picked project's id from the fragment; only a project-id-shaped value is kept, and the page's own project
   // parameter stays while an undeclared one does not.
   assert.equal(openSettingsAddress("/settings/projects?project=p1&x=1#p1.2_x~y-3"),
@@ -865,8 +865,8 @@ test("RAC-2743 S-47 a plugin settings page keeps what its Manifest declares, and
   const declared = [{ id: "roles", query: "tab filter", hash: "#section #members" }];
   assert.equal(openSettingsAddress("/settings/roles?tab=members&filter=active&evil=1#section", declared),
     "/settings/roles?tab=members&filter=active#section", "the declared query names and fragment stay; the undeclared one goes");
-  assert.equal(openSettingsAddress("/settings/roles?project=p1&desktop=1&tab=members&evil=1#members", declared),
-    "/settings/roles?project=p1&desktop=1&tab=members#members", "the defaults stay beside the declared names");
+  assert.equal(openSettingsAddress("/settings/roles?project=p1&tab=members&evil=1#members", declared),
+    "/settings/roles?project=p1&tab=members#members", "the defaults stay beside the declared names");
   assert.equal(openSettingsAddress("/settings/roles?tab=members#other", declared),
     "/settings/roles?tab=members", "a fragment the page did not declare is dropped");
   assert.equal(openSettingsAddress("/settings/plain?tab=members&evil=1#section", ["plain"]),
@@ -879,11 +879,11 @@ test("RAC-2743 S-47 a plugin settings page keeps what its Manifest declares, and
 
 test("RAC-2743 RAC-2744 S-47 the same factory follows replaced, added, removed and reappearing settings rows", () => {
   const shell = createSettingsAddressHarness([{ id: "shelf", query: "tab", hash: "#old" }]);
-  assert.equal(shell.open("/settings/shelf?project=p1&desktop=1&tab=old&filter=new#old"),
-    "/settings/shelf?project=p1&desktop=1&tab=old#old");
+  assert.equal(shell.open("/settings/shelf?project=p1&tab=old&filter=new#old"),
+    "/settings/shelf?project=p1&tab=old#old");
   shell.replaceNavigation([{ id: "shelf", query: "filter", hash: "#new" }]);
-  assert.equal(shell.open("/settings/shelf?project=p1&desktop=1&tab=old&filter=new#new"),
-    "/settings/shelf?project=p1&desktop=1&filter=new#new", "replacement uses the current row, not the cached declaration");
+  assert.equal(shell.open("/settings/shelf?project=p1&tab=old&filter=new#new"),
+    "/settings/shelf?project=p1&filter=new#new", "replacement uses the current row, not the cached declaration");
   assert.equal(shell.open("/settings/shelf?tab=old&filter=new#old"), "/settings/shelf?filter=new", "old hash is no longer declared");
   shell.replaceNavigation([{ id: "shelf", query: "filter", hash: "#new" }, { id: "added", query: "tab", hash: "#added" }]);
   assert.equal(shell.open("/settings/added?tab=active&evil=1#added"), "/settings/added?tab=active#added", "new row is discovered");
@@ -891,8 +891,8 @@ test("RAC-2743 RAC-2744 S-47 the same factory follows replaced, added, removed a
   assert.equal(shell.open("/settings/shelf?filter=new#new"), null, "a removed row does not open");
   assert.equal(shell.open("/settings/added?tab=active#added"), null, "the other removed row does not open");
   shell.replaceNavigation(["shelf"]);
-  assert.equal(shell.open("/settings/shelf?project=p1&desktop=1&tab=old&filter=new#new"),
-    "/settings/shelf?project=p1&desktop=1", "a reappearing row without declarations keeps only defaults");
+  assert.equal(shell.open("/settings/shelf?project=p1&tab=old&filter=new#new"),
+    "/settings/shelf?project=p1", "a reappearing row without declarations keeps only defaults");
 });
 
 

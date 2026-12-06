@@ -68,7 +68,6 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
     url.searchParams.set("openPlugin", open.surface);
     if (byRow) url.searchParams.set("openRecord", open.id);
     else { url.searchParams.set("openItem", open.id); if (title) url.searchParams.set("openTitle", title); }
-    const desktop = new URLSearchParams(location.search).get("desktop"); if (desktop) url.searchParams.set("desktop", desktop);
     location.assign(url.pathname + url.search);
   };
 

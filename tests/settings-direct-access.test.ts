@@ -44,14 +44,14 @@ interface Answer { status: number; location: string | null; text: string }
 const landing = (answer: Answer) => {
   assert.equal(answer.status, 302);
   const url = new URL(answer.location!, "http://x");
-  return { pathname: url.pathname, settingsPath: url.searchParams.get("settingsPath"), desktop: url.searchParams.get("desktop") };
+  return { pathname: url.pathname, settingsPath: url.searchParams.get("settingsPath") };
 };
 
 test("a project's settings page opened directly opens its workbench on that page; fetches still get the page", async t => {
   const { projects: [project], open } = await server(t, 1);
   const prefix = `/projects/${project!.project_id}`;
-  assert.deepEqual(landing(await open(`${prefix}/settings/guidance`)), { pathname: `${prefix}/`, settingsPath: `${prefix}/settings/guidance`, desktop: null });
-  assert.deepEqual(landing(await open(`${prefix}/settings/planning/new?desktop=1`)), { pathname: `${prefix}/`, settingsPath: `${prefix}/settings/planning/new`, desktop: "1" });
+  assert.deepEqual(landing(await open(`${prefix}/settings/guidance`)), { pathname: `${prefix}/`, settingsPath: `${prefix}/settings/guidance` });
+  assert.deepEqual(landing(await open(`${prefix}/settings/planning/new`)), { pathname: `${prefix}/`, settingsPath: `${prefix}/settings/planning/new` });
   const fetched = await open(`${prefix}/settings/guidance`, {});
   assert.equal(fetched.status, 200);
   assert.match(fetched.text, /data-guidance-form/);
@@ -64,11 +64,11 @@ test("a project's settings page opened directly opens its workbench on that page
 
 test("a global settings page opened directly opens the named project's workbench, or else one there is", async t => {
   const { projects: [first, second], open } = await server(t, 2);
-  assert.deepEqual(landing(await open(`/settings/appearance?project=${second!.project_id}&desktop=1`)),
-    { pathname: `/projects/${second!.project_id}/`, settingsPath: "/settings/appearance", desktop: "1" });
+  assert.deepEqual(landing(await open(`/settings/appearance?project=${second!.project_id}`)),
+    { pathname: `/projects/${second!.project_id}/`, settingsPath: "/settings/appearance" });
   // The personal space every Home has (batch 106) is a place a settings page may name too; one nobody named or opened is not the landing.
   assert.deepEqual(landing(await open(`/settings/appearance?project=${PERSONAL_SPACE_PROJECT_ID}`)),
-    { pathname: `/projects/${PERSONAL_SPACE_PROJECT_ID}/`, settingsPath: "/settings/appearance", desktop: null });
+    { pathname: `/projects/${PERSONAL_SPACE_PROJECT_ID}/`, settingsPath: "/settings/appearance" });
   const unnamed = landing(await open("/settings/runtimes"));
   assert.equal(unnamed.settingsPath, "/settings/runtimes", "a global page stays global inside the project's workbench");
   assert.ok([first, second].some((project) => unnamed.pathname === `/projects/${project!.project_id}/`));
@@ -76,7 +76,7 @@ test("a global settings page opened directly opens the named project's workbench
   assert.equal(fetched.status, 200);
   // 全部能力 is a settings page too; its `project` is the scope the page shows, so it stays in the page's address.
   assert.deepEqual(landing(await open(`/settings/library?project=${first!.project_id}&q=functions`)),
-    { pathname: `/projects/${first!.project_id}/`, settingsPath: `/settings/library?project=${first!.project_id}&q=functions`, desktop: null });
+    { pathname: `/projects/${first!.project_id}/`, settingsPath: `/settings/library?project=${first!.project_id}&q=functions` });
 });
 
 test("with no project yet, a global settings page is shown as it is", async t => {

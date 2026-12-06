@@ -60,10 +60,8 @@ export function createWorkbenchProjectChooserRenderer(p: ArrivalPrimitives) {
   function renderMolisWorkProjectIndex(
     allProjects: readonly WebProjectNavigation[],
     controlToken = "",
-    desktopShell = false,
     arrival: ChooserArrival = { now: new Date().toISOString(), last_project_id: null, opened: {} },
   ): string {
-    const href = (path: string) => shell.href(desktopShell, path);
     const time = createBriefTime({ readText, dateTimeLocale: p.dateTimeLocale }, arrival.now);
     const now = new Date(arrival.now);
     // The personal space is a location, not a project: it is always offered first and made when first opened.
@@ -74,7 +72,7 @@ export function createWorkbenchProjectChooserRenderer(p: ArrivalPrimitives) {
       .sort((a, b) => (b.at ? 1 : 0) - (a.at ? 1 : 0) || b.at.localeCompare(a.at) || a.index - b.index).map(entry => entry.project);
     const last = ordered.find(project => project.project_id === arrival.last_project_id) ?? ordered[0] ?? null;
     const selected = last ? last.project_id : PERSONAL;
-    const entryPath = (id: string) => href(`/projects/${encodeURIComponent(id)}/`);
+    const entryPath = (id: string) => `/projects/${encodeURIComponent(id)}/`;
 
     const row = (entry: { project_id: string; display_name: string; data_class?: string }, caption: string) => {
       const on = entry.project_id === selected;
@@ -123,14 +121,14 @@ export function createWorkbenchProjectChooserRenderer(p: ArrivalPrimitives) {
     const personalSelected = selected === PERSONAL;
     const context = renderBarContext({ mark: mark(entry), title: entry.display_name, caption: uiText.text("workbench.chooser.previewing-enter-open") });
     const enter = `<a class="mw-btn mw-btn--primary mw-btn--lg" data-slot="button" data-act="enter" href="${entryPath(selected)}" aria-keyshortcuts="Enter"><span data-slot="button-label">${personalSelected ? uiText("workbench.chooser.open-personal-space") : uiText("workbench.chooser.open-project")}</span><kbd class="mw-btn__key" aria-hidden="true">↵</kbd></a>`;
-    const create = `<a class="mw-btn mw-btn--secondary mw-btn--lg" data-slot="button" data-act="new" aria-label="${uiText("workbench.chooser.new-project")}" href="${href("/onboarding?mode=new-project")}">${icon("plus")}<span data-slot="button-label">${uiText("workbench.chooser.new-project")}</span></a>`;
+    const create = `<a class="mw-btn mw-btn--secondary mw-btn--lg" data-slot="button" data-act="new" aria-label="${uiText("workbench.chooser.new-project")}" href="/onboarding?mode=new-project">${icon("plus")}<span data-slot="button-label">${uiText("workbench.chooser.new-project")}</span></a>`;
     const bar = shell.bar({ kind: "chooser", start: context, center: renderAssistantDock({ readText, icon }), end: `${create}${enter}` });
 
     // Fragments the chooser cannot make without the person's words: what to say when nothing matches, and when nothing exists yet.
     const none = renderEmpty({ icon: "search", title: uiText.text("workbench.chooser.no-project-called-q"), body: uiText.text("workbench.chooser.try-another-word-start-new-project-anything-that"),
       action: `<div class="brief-none__actions">${renderButton({ variant: "secondary", size: "lg", icon: "x", label: uiText.text("workbench.chooser.clear-search"), attrs: { "data-act": "clear-search" } })}${renderButton({ variant: "primary", size: "lg", icon: "plus", label: uiText.text("workbench.chooser.new-q"), attrs: { "data-act": "new-named" } })}</div>` });
     const nobody = renderEmpty({ icon: "folder", title: uiText.text("workbench.chooser.start-real-project"), body: uiText.text("workbench.chooser.bring-files-pages-chats-working-sort-them-into"),
-      action: `<div class="brief-none__actions"><a class="mw-btn mw-btn--primary mw-btn--lg" data-slot="button" href="${href("/onboarding?mode=new-project")}">${icon("plus")}<span data-slot="button-label">${uiText("workbench.chooser.new-materials")}</span></a><a class="mw-btn mw-btn--secondary mw-btn--lg" data-slot="button" href="${href("/onboarding?mode=new-project&start=blank")}"><span data-slot="button-label">${uiText("workbench.chooser.start-blank")}</span></a></div>` });
+      action: `<div class="brief-none__actions"><a class="mw-btn mw-btn--primary mw-btn--lg" data-slot="button" href="/onboarding?mode=new-project">${icon("plus")}<span data-slot="button-label">${uiText("workbench.chooser.new-materials")}</span></a><a class="mw-btn mw-btn--secondary mw-btn--lg" data-slot="button" href="/onboarding?mode=new-project&start=blank"><span data-slot="button-label">${uiText("workbench.chooser.start-blank")}</span></a></div>` });
     const templates = `<template data-tpl="loading">${brief.renderProjectBriefLoading("{name}", "{id}")}</template>
       <template data-tpl="error">${brief.renderProjectBriefError("{name}", "{id}", "")}</template>
       <template data-tpl="none"><article class="mw-brief brief-none">${none}</article></template>
@@ -148,8 +146,8 @@ globalThis.__ARRIVAL_ASSISTANT__ = (${arrivalAssistantFactory})({ translate: glo
 ${CHOOSER_SEARCH_LOADER_SCRIPT}
 ${CHOOSER_CLIENT_SCRIPT}${RUNTIME_PANEL_CLIENT_SCRIPT}${CAPABILITY_ASSET_LOADER}${AUTOMATION_RECOMMENDATIONS_LOADER}`;
     return shell.document({
-      title: uiText.text("workbench.chooser.choose-project-molis-work"), screen: "chooser", desktopShell, controlToken, eventCursor: arrival.eventCursor,
-      titlebar: shell.titlebar(desktopShell, { caption: true, tasks: true, account: true }), stage, bar,
+      title: uiText.text("workbench.chooser.choose-project-molis-work"), screen: "chooser", controlToken, eventCursor: arrival.eventCursor,
+      titlebar: shell.titlebar({ caption: true, tasks: true, account: true }), stage, bar,
       after: `${renderGlobalSearchOverlay({ icon }, { personal: true })}${renderPluginDirectoryData(pluginDirectoryFor(arrival.plugin_directory))}${templates}<script type="application/json" id="arrival-data">${data}</script>`,
       scripts,
     });

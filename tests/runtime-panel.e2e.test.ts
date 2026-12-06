@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { markNativeWindow } from "./fixtures/native-window.js";
 
 /**
  * specs/proactive-assistant/resident-runtime-design.md §4, §5: what runs on its own here, on the pages that show it.
@@ -33,7 +34,7 @@ const EXPIRED = { count: 3, through: at(0), sources: [{ title: "定时任务", c
 
 /** The desktop, faked: every command is recorded; the next settings write can be refused. */
 const FAKE_DESKTOP = `(() => {
-  if (new URLSearchParams(location.search).get("desktop") !== "1") return;
+  if (globalThis.molisWorkNativeDesktop !== true) return;
   const calls = []; let refuseNextSet = false;
   let settings = { launch_at_login: false, keep_running: true };
   Object.assign(globalThis, { __calls: calls, __refuseNextSet: () => { refuseNextSet = true; } });
@@ -89,7 +90,7 @@ const calls = (name: string) => `globalThis.__calls.filter(([command]) => comman
 test("RES-10 RES-11 the Home's missed notice and 设置 › 运行", { timeout: 180_000 }, async (t) => {
   const browser = await openGoalBrowser(t, true); if (!browser) return;
   const { command, sessionId, evaluate, waitFor, navigate, origin } = browser;
-  await command("Page.addScriptToEvaluateOnNewDocument", { source: `${FAKE_DESKTOP}\n${STUB_HOME_ROUTES}` }, sessionId);
+  await command("Page.addScriptToEvaluateOnNewDocument", { source: STUB_HOME_ROUTES }, sessionId);
   const text = (key: string, values: Record<string, string | number> = {}) => evaluate<string>(`globalThis.t.text(${JSON.stringify(`workbench.runtime-panel.${key}`)}, ${JSON.stringify(values)})`);
 
   // ---- RES-10: the Home's notice of what was missed, through the Host's routes ----
@@ -123,7 +124,9 @@ test("RES-10 RES-11 the Home's missed notice and 设置 › 运行", { timeout: 
   const shown = (selector: string) => `!document.querySelector('[data-update-settings] ${selector}').closest('[hidden]')`;
   await waitFor(`document.querySelector('[data-update-settings]')`);
   assert.equal(await evaluate(shown("[data-running-setting]")), false, "in a browser the page has no running switches");
-  await navigate(() => command("Page.navigate", { url: `${origin}/settings/update?desktop=1` }, sessionId));
+  await markNativeWindow(command, sessionId);
+  await command("Page.addScriptToEvaluateOnNewDocument", { source: FAKE_DESKTOP }, sessionId);
+  await navigate(() => command("Page.navigate", { url: `${origin}/settings/update` }, sessionId));
   await waitFor(`document.querySelector('[data-running-setting=keep_running]')?.disabled === false`);
   assert.equal(await evaluate(shown("[data-running-setting]")), true, "the desktop shows them");
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-running-setting]')].map(toggle => [toggle.dataset.runningSetting, toggle.checked])`),

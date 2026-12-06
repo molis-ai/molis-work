@@ -8,7 +8,7 @@ import { clearCopyMark, fillOptions } from "./questions.js";
 import { formRequest } from "./request.js";
 import { importAnswers, submitPreview } from "./results.js";
 import { queueSave, save } from "./save.js";
-import { draftNote, showNote } from "./status.js";
+import { draftNote, setBusy, showNote } from "./status.js";
 import type { FormClientHost } from "./types.js";
 
 /** Answers typed in the preview: remembered as unsent, and a required-field note goes once nothing required is empty. */
@@ -49,6 +49,8 @@ const listen = (page: FormPage) => {
   const { host } = page, { signal } = host.scope;
   if (host.onRefresh) host.scope.own(host.onRefresh(event => refreshForm(page, event)));
   let selection: AbortController | undefined;
+  // Opening a selected form is a command like a row click: it holds the editor busy for its whole length.
+  let holding: AbortController | undefined;
   bench.addEventListener("molis-work:select-item", event => {
     const detail = (event as CustomEvent<{ itemId?: string | null; panel?: string; intent?: string; quiet?: boolean }>).detail;
     if (!detail) return;
@@ -60,11 +62,17 @@ const listen = (page: FormPage) => {
     if (typeof id !== "string" || !id) return;
     event.preventDefault();
     if (page.sel?.id === id && (!panel || page.tab === panel)) return;
-    selection = new AbortController();
-    const current = AbortSignal.any([signal, selection.signal]);
+    const mine = selection = new AbortController();
+    const current = AbortSignal.any([signal, mine.signal]);
+    // A click command already running keeps its own hold.
+    if (!page.busy || holding) { holding = mine; setBusy(page, true); }
     void selectForm(page, id, panel ?? "editor", current).catch((error: Error) => {
       if (current.aborted) return;
       if (!(detail.quiet || detail.intent === "restore") || statusOf(error) !== 404) showNote(page, error.message, true);
+    }).finally(() => {
+      if (holding !== mine) return;
+      holding = undefined;
+      if (!signal.aborted) setBusy(page, false);
     });
   }, { signal });
   // Before the bar moves this form, store the editor. Preview answers stay unsent. A failed save cancels the move.

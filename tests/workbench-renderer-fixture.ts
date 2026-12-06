@@ -48,7 +48,7 @@ function ownerStageFacts(view: MolisWorkWebView & { feed?: FeedSnapshot; feed_so
 export function renderPersistedFeedItemDetail(item: FeedItemRecord, routePrefix = "") {
   return runWithLocale(currentLocale(), () => runWithRegisteredText(registeredBuiltinText(feedManifest)!, () => {
     const stage = renderer.stageFragmentModel("feed", { route_prefix: routePrefix, shown_plugins: ["feed"], project: null, demo: false },
-      { item, inbox_active: false, promote_available: true }, { id: item.item_id, surface: "persisted-detail" });
+      { item, materials: { items: item.materials, next_cursor: null }, inbox_active: false, promote_available: true }, { id: item.item_id, surface: "persisted-detail" });
     return feedUiContribution.render({ contribution_id: FEED_UI_CONTRIBUTION_ID, surface: "persisted-detail", model: buildFeedReaderUiModel(stage) });
   }));
 }

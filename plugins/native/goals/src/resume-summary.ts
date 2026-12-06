@@ -25,7 +25,7 @@ const itemOf = (goal: GoalEventDirectoryItem, detail?: string | null): ResumeIte
   ...(detail ? { detail } : {}),
 });
 
-/** The summary over the project's first page of Goals. */
+/** The summary over all pages of the project's current Goals. */
 export function goalsResumeSummary(
   directory: readonly GoalEventDirectoryItem[],
   readDetail?: (goalId: string) => string | null,

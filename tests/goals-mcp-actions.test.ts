@@ -127,7 +127,7 @@ test("Goals MCP action tools use client grants and the shared Host, and record t
     assert.equal(eventPage.events.length, 1); assert.ok(eventPage.next_cursor);
     const read = await call<typeof stored>(aliases.event, { goal_id: input.goal_id, event_id: note.event_id });
     assert.deepEqual(read, stored);
-    const configuredInput = { goal_id: input.goal_id, expected_version: 0, idempotency_key: "mcp-config", types: [{ type_id: "work", version: 1,
+    const configuredInput = { goal_id: input.goal_id, idempotency_key: "mcp-config", types: [{ type_id: "work", version: 1,
       name: "工作", purpose: "保留原文", fields: [{ field_id: "body", name: "正文", purpose: "历史", format: "text", required: true }] }] };
     const configured = await call<{ event_id: string; replayed: boolean }>("molis_work_v1_action_goals.events.configure__v1", configuredInput);
     assert.deepEqual(await call("molis_work_v1_action_goals.events.configure__v1", configuredInput), { ...configured, replayed: true });

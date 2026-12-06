@@ -94,7 +94,11 @@ export class GoalsModule {
       getGoal: (projectId: string, goalId: string) => query.getGoal(projectId, goalId),
       hasGoalIdentity: goalId => query.hasGoalIdentity(goalId),
       listGoals: (projectId: string, queryOptions) => query.listGoals(projectId, queryOptions),
+      searchHeaders: projectId => query.searchHeaders(projectId),
+      directoryWindow: (projectId, after, size) => query.directoryWindow(projectId, after, size),
       listRelations: (projectId: string, goalId?: string) => query.listRelations(projectId, goalId),
+      relationPage: (projectId, goalId, request) => query.relationPage(projectId, goalId, request),
+      trashedPage: (projectId, request) => query.trashedPage(projectId, request),
       listTrashedGoals: (projectId: string) => query.listTrashedGoals(projectId),
       snapshot: (projectId: string) => query.snapshot(projectId),
       resolvePolicy: (projectId: string, goalId: string, strengthen?: Partial<GoalPolicy>) =>

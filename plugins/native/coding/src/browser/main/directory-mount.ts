@@ -4,6 +4,10 @@ import { sessionTitle } from "../session-title.js";
 import type { CodingWorkbenchHost } from "../workbench.js";
 import { hostRequest } from "./request.js";
 import type { SessionRecord } from "./shapes.js";
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+
+/** How many sessions one read brings; the person pages on from there. */
+const PAGE = 50;
 
 /** The already declared directory surface reads its own owner, with the same filter and explicit restore as the workbench. */
 export function mountCodingDirectory(host: CodingWorkbenchHost): void {
@@ -42,14 +46,15 @@ export function mountCodingDirectory(host: CodingWorkbenchHost): void {
     if (!visible.length) list.append(el("p", needle ? uiText.text("coding.directory.no-match") : uiText.text("coding.directory.empty"), "mw-empty"));
     more.hidden = cursor === null; more.disabled = loading;
   };
+  /** The first page, the next one (`append`), or on a refresh the rows already shown, in one read so the list keeps its length. */
   const read = async (append = false, signal?: AbortSignal) => {
     const ticket = ++readTicket, started = generation; loading = true;
     try {
-      const value = await request<{ sessions: SessionRecord[]; next_cursor: string | null }>("/sessions?archived=" + archived + "&limit=50"
+      const value = await request<Page<SessionRecord>>("/sessions?archived=" + archived + "&page_size=" + (append ? PAGE : Math.max(PAGE, rows.length))
         + (append && cursor ? "&cursor=" + encodeURIComponent(cursor) : ""), "GET", undefined, signal);
       lifetime.assertCurrent(signal);
       if (started !== generation || ticket !== readTicket) return;
-      rows = append ? [...rows, ...value.sessions] : value.sessions; cursor = value.next_cursor; notice.textContent = ""; render();
+      rows = append ? [...rows, ...value.items] : [...value.items]; cursor = value.next_cursor; notice.textContent = ""; render();
     } finally { if (ticket === readTicket) { loading = false; more.disabled = false; } }
   };
   const fail = (error: unknown) => { if (lifetime.alive) notice.textContent = errorMessage(error); };
@@ -57,7 +62,7 @@ export function mountCodingDirectory(host: CodingWorkbenchHost): void {
     const mouse = event as MouseEvent, target = (event.target as Element | null)?.closest<HTMLElement>("button,a");
     if (!target) return;
     const action = async () => {
-      if (target === archivedButton) { archived = !archived; generation++; await read(); }
+      if (target === archivedButton) { archived = !archived; generation++; rows = []; await read(); }
       else if (target === more) await read(true);
       else if (target.dataset.codingRestore || target.dataset.codingDirectoryArchive) {
         const archive = Boolean(target.dataset.codingDirectoryArchive), id = target.dataset.codingRestore ?? target.dataset.codingDirectoryArchive!;
@@ -80,7 +85,8 @@ export function mountCodingDirectory(host: CodingWorkbenchHost): void {
     void action().catch(fail);
   });
   const search = root.querySelector("[data-coding-search]"); if (search) lifetime.listen(search, "input", render);
-  const unsubscribe = host.onRefresh?.(({ signal }) => read(false, signal));
+  // Changes arrive as the Host's notices; coming back into view reads again too (the view's `refresh` in the Manifest).
+  const unsubscribe = host.onRefresh?.(({ signal }) => read(false, signal).catch(error => { if (!signal.aborted) fail(error); }));
   if (unsubscribe) lifetime.own(unsubscribe);
-  lifetime.whenVisible(signal => { void read(false, signal).catch(fail); });
+  void read().catch(fail);
 }

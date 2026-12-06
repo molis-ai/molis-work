@@ -5,6 +5,7 @@ import test from "node:test";
 import { openCogniaStore } from "./fixtures/plugin-home-stores.js";
 import { openJellyStore } from "./fixtures/plugin-home-stores.js";
 import { TODO_ACTION_PERMISSIONS, todoOrganizeActions } from "@molis-ai/molis-work-plugin-todo";
+import { jellyActions } from "@molis-ai/molis-work-plugin-jelly";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
@@ -58,6 +59,16 @@ async function holdReads(browser: Browser, patterns: string[], stage: "Request" 
 }
 
 const typed = (selector: string, text: string) => `(() => { const input = document.querySelector(${JSON.stringify(selector)}); input.value = ${JSON.stringify(text)}; input.dispatchEvent(new Event('input', { bubbles: true })); })()`;
+/** The window goes behind others and comes back: views that revalidate on becoming visible read again (no timer). */
+const showAgain = (browser: Browser) => browser.evaluate(`(() => {
+  const show = shown => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => !shown });
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => shown ? 'visible' : 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+  show(false); show(true);
+  delete document.hidden; delete document.visibilityState;
+})()`);
 const wide = (browser: Browser) => browser.command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 950, deviceScaleFactor: 1, mobile: false }, browser.sessionId);
 const openPlugin = async (browser: Browser, plugin: string) => browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${plugin}` }, browser.sessionId));
 
@@ -107,13 +118,14 @@ test("VUX-31: Todo shows the search typed last when an earlier search answers la
   try {
     await evaluate(typed("[data-todo-search]", "甲")); await hold.next("q=%E7%94%B2");
     await evaluate(typed("[data-todo-search]", "乙")); await hold.next("q=%E4%B9%99");
-    await hold.answer("view=all&q=%E4%B9%99"); await hold.answer("view=closed&q=%E4%B9%99");
+    // A search reads open and closed todos in one paged read.
+    await hold.answer("view=search&q=%E4%B9%99");
     await waitFor("document.querySelectorAll('[data-todo-row]').length === 1", 10_000);
     assert.deepEqual(await shown(), ["乙"]);
     await hold.answer("q=%E7%94%B2"); await pause(800);
     assert.deepEqual(await shown(), ["乙"], "the first search's late answer does not replace the rows");
     assert.equal(await evaluate("document.querySelector('[data-todo-search]').value"), "乙", "the box keeps what was typed last");
-    assert.equal(hold.seen.length, 3, "the late answer started nothing more: two reads for the last search, one for the first: " + JSON.stringify(hold.seen));
+    assert.equal(hold.seen.length, 2, "the late answer started nothing more: one read for each search: " + JSON.stringify(hold.seen));
   } finally { await hold.close(); }
 });
 
@@ -413,7 +425,11 @@ test("VUX-31: Jelly keeps what a command returned when the re-read after the Ass
   // Every Jelly read and write is one action call on the same address: the Host answers each at once, and the answers are held on their way to the page.
   const hold = await holdReads(browser, ["*/api/host/plugin-page-actions"], "Response");
   try {
-    await browser.evaluate("window.dispatchEvent(new CustomEvent('molis:assistant-effect', { detail: { work_id: 'w-1', capability_id: 'jelly.item.create' } }))");
+    // The Assistant adds an item for another day: Jelly's change notice makes the open calendar read again.
+    assert.ok(browser.localHost);
+    await browser.localHost.actionClient(molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId: browser.projectId! })).invoke(
+      { actor_id: "assistant", project_id: browser.projectId, audience: "agent", principal: { kind: "assistant" }, permissions: [...jellyActions.createItem.action.permissions] },
+      jellyActions.createItem, { item: { title: "下个月的事", start_date: "2099-01-01" } });
     const stale = await hold.next("jelly.calendar.list");
     /** Lets every held answer but the stale read through until `ready` holds. */
     const until = async (ready: string) => {
@@ -462,7 +478,7 @@ test("VUX-31: Todo's organize results keep the decision made when an earlier rea
   const hold = await holdReads(browser, ["*e09bb1cc-e709-492a-a1f8-b27ed89514c8/organize"], "Response");
   try {
     // A read of the results begins (the page was shown again); its answer is the results before any decision.
-    await evaluate("document.dispatchEvent(new Event('visibilitychange'))");
+    await showAgain(browser);
     const stale = await hold.next("e09bb1cc-e709-492a-a1f8-b27ed89514c8/organize");
     await evaluate("document.querySelector('[data-todo-candidate-ignore]').click()");
     // Ignoring reads the results again, and that answer is the one that shows the decision.
@@ -485,7 +501,7 @@ test("VUX-31: Todo's reminders keep the one just acknowledged when an earlier re
   await waitFor("document.querySelectorAll('[data-todo-reminder]').length === 2", 20_000);
   const hold = await holdReads(browser, ["*e09bb1cc-e709-492a-a1f8-b27ed89514c8/reminders"], "Response");
   try {
-    await evaluate("document.dispatchEvent(new Event('visibilitychange'))");
+    await showAgain(browser);
     const stale = await hold.next("e09bb1cc-e709-492a-a1f8-b27ed89514c8/reminders");
     await evaluate("document.querySelector('[data-todo-reminder-ack]').click()");
     const [, fresh] = await hold.every("e09bb1cc-e709-492a-a1f8-b27ed89514c8/reminders", 2);

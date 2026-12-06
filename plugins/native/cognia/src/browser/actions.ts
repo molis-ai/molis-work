@@ -91,6 +91,7 @@ const HANDLERS: Record<string, Handler> = {
   close: (page) => closeDialog(page),
   back: async (page) => fold(page),
   reload: (page) => reload(page),
+  more: (page) => load(page, undefined, true),
   link: async (page, element) => { if (page.dialog.open) page.dialog.close(); await openMaterial(page, idOf(element), element.dataset.revision); },
   reference: async (page, element) => { if (page.dialog.open) page.dialog.close(); await openMaterial(page, idOf(element), element.dataset.revision); },
   draft: async (page, element) => showDraft(page, (await page.api<{ draft: Draft }>(`/drafts/${idOf(element)}`)).draft),

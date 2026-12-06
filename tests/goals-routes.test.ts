@@ -16,7 +16,8 @@ function stubPorts(answers: Record<string, unknown> = {}) {
     discoverOne: async () => undefined, discover: async () => [],
     invoke: async <Input, Output>(definition: ActionDefinition<Input, Output>, input: Input) => {
       invocations.push({ capability_id: definition.capability_id, input: input as Record<string, unknown> });
-      return (Object.hasOwn(answers, definition.capability_id) ? answers[definition.capability_id] : { ok: true }) as Output;
+      const answer = Object.hasOwn(answers, definition.capability_id) ? answers[definition.capability_id] : { ok: true };
+      return (typeof answer === "function" ? answer(input) : answer) as Output;
     },
   };
   // The plugin prefix carries no Host page address and no Host cache: the page joins its own prefix and reads its view on its next
@@ -122,6 +123,26 @@ test("PG094-09: a Goals write reads its path parameter and its retry key from th
   const timeline = await binding("goals.event-timeline", ports).handle(request("GET", { goalId: "goal 1" }, null, { before_cursor: "c-1", limit: "500" }));
   assert.equal(timeline.status, 200);
   assert.deepEqual(invocations.at(-1), { capability_id: "goals.history.list", input: { goal_id: "goal 1", before_cursor: "c-1", limit: 100 } });
+});
+
+test("the Goal chooser includes titles beyond the first directory page", async () => {
+  const first = Array.from({ length: 100 }, (_, i) => ({ goal_id: "g-" + i, title: "Goal " + i }));
+  const last = { goal_id: "after-the-first-page", title: "The previously missing choice" };
+  const { ports } = stubPorts({ "goals.list": ({ after_cursor }: { after_cursor?: string }) => {
+    if (!after_cursor) return { goals: first, next_cursor: "next" };
+    assert.equal(after_cursor, "next");
+    return { goals: [last], next_cursor: null };
+  } });
+  const result = await binding("goals.directory", ports).handle(request("GET", {}));
+  assert.deepEqual(result.body, { goals: [...first, last] });
+});
+
+test("the closure form can request the remaining candidates independently of the recorded versions", async () => {
+  const choice = { subject: { kind: "pages_document", id: "later" }, title: "Later material" };
+  const { ports, invocations } = stubPorts({ "goals.deliverables.candidates": { items: [choice], next_cursor: null } });
+  const result = await binding("goals.deliverables-read", ports).handle(request("GET", { goalId: "G" }, null, { kind: "candidates", cursor: "next", page_size: "1" }));
+  assert.deepEqual(invocations, [{ capability_id: "goals.deliverables.candidates", input: { goal_id: "G", cursor: "next", page_size: 1 } }]);
+  assert.deepEqual(result.body, { items: [choice], next_cursor: null });
 });
 
 // T-233 / RAC-2210 to RAC-2212: a new Goal's title is at most 120 characters and its outcome, why and business_logic at most

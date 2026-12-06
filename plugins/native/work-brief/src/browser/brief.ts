@@ -12,18 +12,24 @@ import type { BriefChange, BriefPage, BriefProposal, BriefVersion, BriefView, Ci
 const ownerNames = (version: BriefVersion | null) => new Map(version?.sources.map(row => [row.plugin_id, said.text(row.name)]));
 
 /** The version shown: an older one the person opened, else the current one. */
-export const shownOf = (page: BriefPage): BriefView | null => page.state.old ?? page.state.head;
+const shownOf = (page: BriefPage): BriefView | null => page.state.old ?? page.state.head;
 
-function versionControl(page: BriefPage, view: BriefView): string {
-  const { state } = page, shown = view.version!, open = state.pop === "ver", head = state.head!;
-  const current = head.brief!.current_version;
-  const tag = shown.fixed ? text("version.fixed") : shown.version === current ? text("version.current") : "";
-  const rows = head.versions.length < 2 ? `<p class="wb-pop-note">${esc(text("version.none"))}</p>` : `<ul class="mw-items">${[...head.versions].sort((a, b) => b.version - a.version).map(row =>
+function versionHistory(page: BriefPage, shown: BriefVersion): string {
+  const { history, historyLoading, busy } = page.state;
+  if (!history) return historyLoading ? `<p class="wb-pop-note" aria-busy="true">${esc(text("page.loading"))}</p>` : act(text("page.retry"), "versions-retry");
+  const rows = history.items.length < 2 && !history.next_cursor ? `<p class="wb-pop-note">${esc(text("version.none"))}</p>` : `<ul class="mw-items">${history.items.map(row =>
     `<li class="mw-item">${plainMark("history")}<span><strong>${esc(text("version.label", { version: row.version }))}</strong><small>${esc(`${when(row.as_of)} · ${text(`version.by.${row.produced_by.kind}`)}`)}</small></span><span class="mw-item__end">${
       row.fixed ? renderBadge({ label: text("version.fixed"), tone: "neutral" }) : ""}${row.version === shown.version ? renderBadge({ label: text("version.shown"), tone: "info" })
       : act(text("version.open"), "version", { variant: "ghost", value: String(row.version) })}</span></li>`).join("")}</ul>`;
-  const fix = shown.fixed ? "" : `<div class="wb-pop-foot"><p class="wb-pop-note">${esc(text("version.fix-note"))}</p>${act(text("version.fix"), "fix", { icon: "pin", value: String(shown.version), disabled: Boolean(state.busy) })}</div>`;
-  const pop = open ? renderPopover({ preview: true, className: "wb-pop wb-pop--end", body: rows + fix }) : "";
+  const more = history.next_cursor ? act(text("version.earlier"), "versions-more", { disabled: historyLoading, attrs: { "data-wb-focus": "versions-more" } }) : "";
+  const fix = shown.fixed ? "" : `<div class="wb-pop-foot"><p class="wb-pop-note">${esc(text("version.fix-note"))}</p>${act(text("version.fix"), "fix", { icon: "pin", value: String(shown.version), disabled: Boolean(busy) })}</div>`;
+  return rows + more + fix;
+}
+
+function versionControl(page: BriefPage, view: BriefView): string {
+  const shown = view.version!, open = page.state.pop === "ver", current = page.state.head!.brief!.current_version;
+  const tag = shown.fixed ? text("version.fixed") : shown.version === current ? text("version.current") : "";
+  const pop = open ? renderPopover({ preview: true, className: "wb-pop wb-pop--end", body: versionHistory(page, shown) }) : "";
   return `<span class="wb-anchor">${act(`${text("version.label", { version: shown.version })}${tag ? " · " + tag : ""}`, "pop", { icon: "history", value: "ver",
     attrs: { "aria-expanded": String(open), "aria-haspopup": "dialog" } })}${pop}</span>`;
 }
@@ -153,7 +159,7 @@ function changes(view: BriefView): string {
   if (version.base_version === null) return `<p class="wb-muted">${esc(text("change.first"))}</p>`;
   if (!view.changes) return `<p class="wb-muted" aria-busy="true">${esc(text("page.loading"))}</p>`;
   if (!view.changes.length) return `<p class="wb-muted">${esc(text("change.none"))}</p>`;
-  return `<ul class="mw-items">${view.changes.slice(0, 12).map(change => changeRow(change, version)).join("")}</ul>`;
+  return `<ul class="mw-items">${view.changes.map(change => changeRow(change, version)).join("")}</ul>`;
 }
 
 function nextCard(page: BriefPage, option: NextOption, mark: NextMark | undefined, primary: boolean): string {

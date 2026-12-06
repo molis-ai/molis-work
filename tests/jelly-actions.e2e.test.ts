@@ -77,7 +77,7 @@ for (const width of [1440, 390]) test(`Jelly ${width}px: quick add, a new event,
   await click('[data-jelly-tab="notes"]');
   await waitFor("document.querySelectorAll('[data-jelly-note]').length === 2");
   assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
-  if (width === 1440) await t.test("B112-05/13 the month marks a note older than the recent list of 500", async () => {
+  if (width === 1440) await t.test("B112-05/13 the month marks a note older than the first page of recent notes", async () => {
     const store = openJellyStore(homeDirectory, projectId!);
     const stamp = new Date().toISOString();
     try {
@@ -85,7 +85,7 @@ for (const width of [1440, 390]) test(`Jelly ${width}px: quick add, a new event,
         for (let i = 0; i < 500; i++) s.insert("note", { id: "recent-" + i, title: "", body: "Recent note",
           day: null, revision: 1, created_at: stamp, updated_at: stamp, other_title: null, body_marks: [] });
       });
-      assert.ok(!store.read(s => s.notes()).some(note => note.id === dayNote.id));
+      assert.ok(!store.read(s => s.notesPage({})).items.some(note => note.id === dayNote.id), "the day note is past the first page of recent notes");
     } finally { store.close(); }
     await reloadPage(); await open();
     await waitFor(`!!document.querySelector('[data-jelly-day="${dayNote.day}"] .jelly-day-note')`);

@@ -725,6 +725,8 @@ test('P1-3 /api/sync/copy/* gates on account.preparing() and cold-starts surface
     //    /api/sync/copy/* MUST be refused with 409 immediately.
     assert.equal((await rawReq(origin, '/api/personal/status?page=prep-page-a', 'GET', undefined, nativeHeaders)).status, 200);
     assert.equal((await rawReq(origin, '/api/personal/status?page=prep-page-b', 'GET')).status, 200);
+    const health = async () => await (await rawReq(origin, '/health')).json() as { active_work: number; space_transitioning: boolean };
+    const idleWork = (await health()).active_work;
     const startPrep = await rawReq(origin, '/api/personal/prepare?action=start&page=prep-page-a&intent=switch', 'POST', {}, nativeHeaders);
     assert.equal(startPrep.status, 200);
     const { id: prepId } = await startPrep.json() as { id: string };
@@ -737,8 +739,13 @@ test('P1-3 /api/sync/copy/* gates on account.preparing() and cold-starts surface
       const blocked = await rawReq(origin, path, method, payload);
       assert.equal(blocked.status, 409, `${method} ${path} must return 409 while account.preparing() is true`);
     }
+    // D-40 B: an account change in progress is active work, so the desktop asks before quitting instead of stopping it.
+    const preparing = await health();
+    assert.equal(preparing.space_transitioning, true);
+    assert.ok(preparing.active_work >= 1, `active_work ${preparing.active_work} must count the account change in progress`);
     // Cancel preparation cleanly before closing server 1.
     assert.equal((await rawReq(origin, `/api/personal/prepare?action=cancel&page=prep-page-a&id=${encodeURIComponent(prepId)}`, 'POST', {}, nativeHeaders)).status, 200);
+    assert.equal((await health()).active_work, idleWork, 'the account change no longer counts once it is cancelled');
     const port = Number(new URL(origin).port);
     await close(server);
     server = undefined;

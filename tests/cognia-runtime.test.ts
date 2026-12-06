@@ -21,15 +21,15 @@ test("RAC-37 RAC-40 RAC-41: a 32 MB batch previews, cancels and commits through 
   assert.equal((await post(second + "/import/cancel", { preview_id: cancelled.id })).status, 200, "cancelling what another project's library does not have changes nothing");
   assert.equal((await post(first + "/import/cancel", { preview_id: cancelled.id })).status, 200);
   assert.equal((await post(first + "/import/commit", { preview_id: cancelled.id })).status, 404);
-  assert.deepEqual((await (await f.request(first)).json()).materials, []);
+  assert.deepEqual((await (await f.request(first)).json()).items, []);
   const preview = (await (await post(first + "/import/preview", input)).json()).preview;
   assert.equal((await post(second + "/import/commit", { preview_id: preview.id })).status, 404);
   const response = await post(first + "/import/commit", { preview_id: preview.id });
   assert.equal(response.status, 200, await response.clone().text()); const receipt = await response.json(); assert.equal(receipt.receipt.added, 4);
   assert.deepEqual(await (await post(first + "/import/commit", { preview_id: preview.id })).json(), receipt);
   const view = await (await f.request(first)).json();
-  assert.equal(view.materials.length, 4); assert.deepEqual((await (await f.request(second)).json()).materials, []);
-  const downloaded = await f.request(first + `/materials/${view.materials[0].id}/download`);
+  assert.equal(view.items.length, 4); assert.deepEqual((await (await f.request(second)).json()).items, []);
+  const downloaded = await f.request(first + `/materials/${view.items[0].id}/download`);
   assert.equal(downloaded.status, 200); assert.equal(downloaded.headers.get("content-type"), "application/octet-stream");
   assert.deepEqual(Buffer.from(await downloaded.arrayBuffer()), binary);
   const reopened = openCogniaStore(f.home, one.project_id), other = openCogniaStore(f.home, two.project_id);
@@ -71,10 +71,10 @@ for (const mode of ["stop", "revoke", "restart", "caller-revoke", "cancel", "del
       allowed = true;
       const { draft } = await bound.invoke(actions.synthesize, { material_ids: [material.id] });
       assert.equal(draft.references[0]!.body, "Fixed evidence");
-      assert.equal((await bound.invoke(actions.workspace, {})).materials.length, 1, "generation leaves a draft until explicit adoption");
+      assert.equal((await bound.invoke(actions.workspace, {})).items.length, 1, "generation leaves a draft until explicit adoption");
       const saved = await bound.invoke(actions.saveDraft, { id: draft.id });
       assert.deepEqual(await bound.invoke(actions.saveDraft, { id: draft.id }), saved);
-      assert.equal((await bound.invoke(actions.workspace, {})).materials.length, 2);
+      assert.equal((await bound.invoke(actions.workspace, {})).items.length, 2);
     } finally { release.resolve(); await refused; }
   });
 }

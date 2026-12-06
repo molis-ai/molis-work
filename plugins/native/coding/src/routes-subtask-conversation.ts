@@ -11,7 +11,7 @@ export function subtaskConversationRoutes(a: CodingActivation): PluginRouteBindi
   const target = (request: PluginRouteRequest, execution: CodingExecution) => {
     const record = selected(a, request, execution);
     if (!record.runtime_session_id) throw codingFailure("coding.server.no-subtasks");
-    return { session: { runtime_id: record.runtime_id, session_id: record.runtime_session_id },
+    return { sessionId: record.session_id, session: { runtime_id: record.runtime_id, session_id: record.runtime_session_id },
       run: { session_id: record.runtime_session_id, run_id: text(request.params.runId, "coding.field.original-run") },
       child: text(request.params.childId, "coding.field.subtask") };
   };
@@ -29,9 +29,10 @@ export function subtaskConversationRoutes(a: CodingActivation): PluginRouteBindi
       return api.invoke(agent.checkSubagentRequest, [session, run, child, text(request.query.request_id, "coding.field.original-run")]);
     }),
     a.route("coding.command-subtask", async (request, api, execution) => {
-      const { session, run, child } = target(request, execution);
+      const { sessionId, session, run, child } = target(request, execution);
       // The public Host Action validates this payload. Its original input is the protected route envelope, never this cast.
       const command = bodyOf(request) as AgentSubagentCommand, result = await api.invoke(agent.commandSubagent, [session, run, child, command]);
+      if (result.state === "applied") a.subtasks.follow(sessionId, session, run, child);
       if (result.state !== "not-applied" || !result.problems || command.kind !== "answer") return result;
       const questions = await api.invoke(agent.readSubagentConversation, [session, run, child]).then(value => value.questions.find(question => question.pending_id === command.pending_id)?.questions).catch(() => undefined);
       return { ...result, details: { problems: result.problems, ...(questions ? { questions } : {}) } };

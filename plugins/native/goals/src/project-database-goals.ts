@@ -31,6 +31,7 @@ export const GOALS_TABLES_SQL = `
   );
 
   CREATE INDEX goals_ready_idx ON goals(definition_state, decomposition_state, validity_state, fulfillment_state);
+  CREATE INDEX goals_current_directory_idx ON goals(updated_at DESC, goal_id) WHERE archived_at IS NULL AND trashed_at IS NULL;
   CREATE INDEX goals_trash_idx ON goals(trashed_at);
   CREATE INDEX goals_archive_idx ON goals(archived_at);
 
@@ -116,4 +117,5 @@ export const GOALS_INPUT_BINDINGS_SQL = `
     created_by TEXT NOT NULL,
     created_at TEXT NOT NULL
   );
+  CREATE INDEX input_bindings_active_goal_idx ON input_bindings(goal_id, created_at, binding_id) WHERE state != 'inactive';
 `;

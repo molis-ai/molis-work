@@ -118,10 +118,10 @@ test("RAC-2681 a stage is given the parameters its stage_data.input names and no
   assert.deepEqual(stageRequestParams(["toString", "constructor"], {}), {}, "inherited names are not parameters");
 });
 
-/** Schedule's real registration, with a Manifest that declares a route and names its parameters as the stage's input. */
+/** Schedule's real registration, with a Manifest that declares a route and names its parameters as the stage's input (or none). */
 function registrationNaming(input?: string[]) {
   const schedule = BUILTIN_PLUGIN_CATALOG.find(entry => entry.project_plugin_id === "schedule")!;
-  const views = (schedule.manifest.ui.views ?? []).map(view => view.stage_data && input ? { ...view, stage_data: { ...view.stage_data, input } } : view);
+  const views = (schedule.manifest.ui.views ?? []).map(view => view.stage_data ? { ...view, stage_data: { ...view.stage_data, input } } : view);
   const page_routes: UiPageRouteDeclaration[] = [{ route_id: "task-page", path: "/tasks/:task_id", query: ["tab"] }];
   const manifest = { ...schedule.manifest, ui: { ...schedule.manifest.ui, views, page_routes } };
   return { registration: { ...schedule, manifest }, manifest };

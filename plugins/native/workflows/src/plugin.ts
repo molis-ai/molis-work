@@ -30,12 +30,13 @@ export function createWorkflowsPlugin(): PluginDefinition {
         run: () => { throw new ActionError("actions.execution_failed", "流程的读取不写入"); } }, projectId)),
       write: (caller, run) => database.transaction(() => caller.beforeEffect(), transaction => run(new WorkflowsStore(transaction, projectId))),
     };
-    const model = context.services?.model;
+    const model = context.services?.model, ui = context.services?.ui;
     const ports: WorkflowsActionPorts = { ...stores,
       content: caller => createWorkflowContentPorts(delegated(directory, caller)),
       actions: caller => ({ discover: () => directory.discover(), invoke: (reference, input) => directory.invoke(reference, input, controlOf(caller)),
         check: (reference, input) => directory.check(reference, input) }),
       textModel: (): ActionAvailability => model?.availability() ?? { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型" },
+      ...(ui ? { invalidate: target => ui.invalidate(target) } : {}),
       ...(context.services?.actions ? { report: stepReport(context.services.actions) } : {}),
       ...(model ? { complete: async (prompt, options) => { await options.beforeDispatch(); return model.complete(prompt, { signal: options.signal }); } } : {}) };
     return { kind: "app", sync: syncBindings(context), views: [workflowsUiContribution], actions: createWorkflowsActionHandlers(projectId, ports), routes: workflowsRoutes(context) };
@@ -75,10 +76,13 @@ function workflowsRoutes(context: PluginStartContext) {
   const text = (value: unknown) => typeof value === "string" ? value : undefined;
   const integer = (value: unknown) => value === undefined || value === null || value === "" ? undefined : Number(value);
   const id = (request: PluginRouteRequest) => request.params.id ?? "";
+  /** A list read's page, from the query: `cursor` as given, `page_size` as a number. */
+  const page = (request: PluginRouteRequest) => ({ ...(request.query.cursor ? { cursor: request.query.cursor } : {}),
+    ...(integer(request.query.page_size) !== undefined ? { page_size: integer(request.query.page_size) } : {}) });
   const route = <Input, Output>(definition: ActionDefinition<Input, Output>, routeId: string, input: (request: PluginRouteRequest, body: Record<string, unknown>) => Input) =>
     bindPluginActionRoute(context, definition, request => input(request, fields(request)), routeId);
   return [
-    route(workflowsActions.list, "workflows.list", () => ({})),
+    route(workflowsActions.list, "workflows.list", request => page(request)),
     route(workflowsActions.create, "workflows.create", (_, body) => ({ ...(text(body.title) !== undefined ? { title: text(body.title) } : {}),
       ...(body.chain !== undefined ? { chain: body.chain } : {}) })),
     route(workflowsActions.judgments, "workflows.judgments", () => ({})),
@@ -96,6 +100,7 @@ function workflowsRoutes(context: PluginStartContext) {
     route(workflowsActions.stop, "workflows.instance_stop", request => ({ id: id(request) })),
     route(workflowsActions.undoStep, "workflows.instance_undo_step", (request, body) => ({ id: id(request), step: Number(body.step), ...(body.retry === true ? { retry: true } : {}) })),
     route(workflowsActions.get, "workflows.get", request => ({ id: id(request) })),
+    route(workflowsActions.instances, "workflows.instances", request => ({ id: id(request), ...page(request) })),
     route(workflowsActions.update, "workflows.update", (request, body) => ({ id: id(request), revision: Number(body.revision),
       ...(text(body.title) !== undefined ? { title: text(body.title) } : {}),
       ...(body.chain !== undefined ? { chain: body.chain } : {}) })),

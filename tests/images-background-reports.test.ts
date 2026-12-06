@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import test from "node:test";
-import { OVERVIEW_ROW_LIMIT, OVERVIEW_TABLE } from "@molis-ai/molis-work-contracts/platform/plugin";
+import test, { type TestContext } from "node:test";
+import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { OVERVIEW_TABLE } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ENDED_SHOWN_MS, IMAGES_DATABASE, ImagesService, imagesBackgroundTasksOf, imagesOverviewRow } from "@molis-ai/molis-work-plugin-images";
 import type { ImageJob } from "@molis-ai/molis-work-plugin-images/contract";
@@ -46,26 +47,72 @@ test("UPP-37 Images' overview rows: a running generation and one ended in the la
   assert.equal(rows[1]!.updated_at, ago(60_000));
 });
 
-test("AP-14 writeImagesOverview bounds plugin_overview_rows to OVERVIEW_ROW_LIMIT by evicting oldest rows instead of throwing", async () => {
+function localGenerations(t: TestContext) {
   const database = memoryPluginDatabase(IMAGES_DATABASE.schema);
-  try {
-    const insert = database.raw.prepare(`INSERT INTO jobs
-      (id, request_id, input_hash, connection_id, connection_name, api_format, model, prompt, size, aspect_ratio, status, images_json, error, created_at, finished_at)
-      VALUES (?, ?, ?, 'c', '厂商', 'openai-images', 'm1', ?, '1024x1024', '1:1', 'running', '[]', '', ?, NULL)`);
-    const baseMs = Date.now() - 120_000;
-    for (let i = 0; i <= OVERVIEW_ROW_LIMIT; i += 1) {
-      const id = `job-${String(i).padStart(4, "0")}`;
-      insert.run(id, `req-${id}`, `hash-${id}`, `画 ${id}`, new Date(baseMs + i * 100).toISOString());
-    }
-    const service = new ImagesService({
-      projectId: "p", installationGeneration: "images-test-generation", database, connections: {} as never, files: {} as never, imageGeneration: {} as never, background: {} as never,
-    });
-    await service.recover({ beforeEffect: async () => {} });
-    const rows = database.raw.prepare(`SELECT row_id FROM ${OVERVIEW_TABLE} WHERE kind = 'background_task' ORDER BY row_id`).all() as Array<{ row_id: string }>;
-    assert.equal(rows.length, OVERVIEW_ROW_LIMIT, "overview rows stay bounded at OVERVIEW_ROW_LIMIT");
-    assert.equal(rows.some(row => row.row_id === "job-0000"), false, "oldest ended row is evicted");
-    assert.equal(rows.some(row => row.row_id === `job-${String(OVERVIEW_ROW_LIMIT).padStart(4, "0")}`), true, "501st row is persisted");
-  } finally {
-    database.close();
-  }
+  t.after(() => database.close());
+  const notices: InvalidateTarget[] = [];
+  const service = new ImagesService({
+    projectId: "p", installationGeneration: "images-test-generation", database,
+    connections: {} as never, imageGeneration: {} as never, background: {} as never,
+    files: { rootPath: () => "", stat: () => null, read: () => null, list: () => [], async write() { throw new Error("image file cleanup failed"); } },
+    ui: { invalidate(target) { if (target) notices.push(target); } },
+  });
+  const insert = database.raw.prepare(`INSERT INTO jobs
+    (id, request_id, input_hash, connection_id, connection_name, api_format, model, prompt, size, aspect_ratio, status, images_json, error, created_at, finished_at)
+    VALUES (?, ?, 'hash', 'c', 'fixture', 'openai-images', 'm1', ?, '', '', 'running', '[]', '', ?, NULL)`);
+  const add = (id: string, created = new Date().toISOString()) => insert.run(id, `req-${id}`, `draw ${id}`, created);
+  return { database, notices, service, add };
+}
+
+test("S03 Images recovery keeps every reportable generation in the overview", async t => {
+  const { database, service, add } = localGenerations(t);
+  const ids = Array.from({ length: 501 }, (_, i) => `job-${i}`);
+  for (const id of ids) add(id);
+  await service.recover({ beforeEffect: async () => {} });
+  const rows = database.raw.prepare(`SELECT row_id FROM ${OVERVIEW_TABLE} WHERE kind = 'background_task' AND state = 'failed'`).all();
+  assert.deepEqual(new Set(rows.map(row => row.row_id)), new Set(ids));
+});
+
+test("S11 Images history cursor survives tied timestamps, a deleted boundary and a newer generation", t => {
+  const { database, service, add } = localGenerations(t);
+  const tied = new Date(NOW).toISOString();
+  add("c", tied); add("a", tied); add("b", tied); add("old", ago(1000));
+  const first = service.historyPage("p", { cursor: null, page_size: 2 });
+  assert.deepEqual(first.items.map(item => item.id), ["c", "b"]);
+  assert.ok(first.next_cursor);
+  database.raw.prepare("DELETE FROM jobs WHERE id = ?").run("b");
+  add("new", new Date(NOW + 1000).toISOString());
+  const next = service.historyPage("p", { cursor: first.next_cursor, page_size: 2 });
+  assert.deepEqual(next.items.map(item => item.id), ["a", "old"]);
+  assert.equal(next.next_cursor, null);
+  assert.deepEqual(service.historyPage("p", {}).items.map(item => item.id), ["new", "c", "a", "old"]);
+  assert.throws(() => service.historyPage("p", { cursor: "bad cursor" }), { code: "images.invalid" });
+});
+
+test("S12 Images publishes the changed job subjects only after recovery commits", async t => {
+  const { database, notices, service, add } = localGenerations(t);
+  add("blocked");
+  database.raw.exec(`CREATE TRIGGER refuse_report BEFORE INSERT ON ${OVERVIEW_TABLE}
+    BEGIN SELECT RAISE(ABORT, 'refused report'); END`);
+  const control = { beforeEffect: async () => {} };
+  await assert.rejects(service.recover(control));
+  assert.equal(service.getJob("p", "blocked").status, "running");
+  assert.deepEqual(notices, []);
+  database.raw.exec("DROP TRIGGER refuse_report");
+  await service.recover(control);
+  await service.recover(control);
+  assert.equal(service.getJob("p", "blocked").status, "interrupted");
+  assert.deepEqual(notices, [{ topics: ["view:directory", "overview", "search", "mainline"], subjects: [{ kind: "image_job", id: "blocked" }] }]);
+});
+
+test("S12 Images reports a committed deletion even if removing its image file fails afterwards", async t => {
+  const { database, notices, service, add } = localGenerations(t);
+  add("gone");
+  const images = [{ id: "picture", filename: "picture.png", mime_type: "image/png", byte_length: 10 }];
+  database.raw.prepare("UPDATE jobs SET status = 'succeeded', images_json = ?, finished_at = created_at WHERE id = ?").run(JSON.stringify(images), "gone");
+  const control = { beforeEffect: async () => {} };
+  await assert.rejects(service.deleteJob("p", "gone", control), { message: "image file cleanup failed" });
+  assert.deepEqual(service.historyPage("p", {}), { items: [], next_cursor: null });
+  await assert.rejects(service.deleteJob("p", "gone", control), { code: "images.not_found" });
+  assert.deepEqual(notices, [{ topics: ["view:directory", "overview", "search", "mainline"], subjects: [{ kind: "image_job", id: "gone" }] }]);
 });

@@ -3,7 +3,8 @@
  * B). A scope's own Skills are one content package (`SKILL_AUTHORED_PLUGIN_UUIDS`), made by the packer an import uses, signed by
  * `plugins.local_packages.sign` with this Home's publisher identity and installed through the install service's own preview and
  * confirmation: a Skill written here is treated exactly as one imported from this machine. Saving one makes the package's next version
- * with every other Skill as it was; taking the last one away takes the package off. Only text: no resources, no scripts.
+ * with every other Skill as it was, and takes effect at once (decision 70); taking the last one away takes the package off. Only text:
+ * no resources, no scripts.
  */
 import { randomBytes, randomUUID } from 'node:crypto';
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionExecutionContext } from '@molis-ai/molis-work-contracts/platform/actions';
@@ -11,8 +12,8 @@ import { fencedMaterials, instructed, composeInstructedPrompt, type InstructedPr
 import { CONTENT_PACKAGE_FILES, type PluginAgentBody } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { SKILL_LIMITS, type PluginMethodDeclaration, type SkillAppliesTo } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
 import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILL_DRAFT_INTENT_CHARS, skillErrors, type SkillAuthoredFields, type SkillAuthoredRemoveRequest, type SkillAuthoredRemoveResult,
-  type SkillAuthoredSaveResult, type SkillDraftAdoptRequest, type SkillDraftAdoptResult, type SkillScope } from '@molis-ai/molis-work-contracts/services/skills';
-import { draftCases, untriedCases, type SkillDraftStore } from './agent-definitions/skill-drafts.js';
+  type SkillAuthoredSaveRequest, type SkillAuthoredSaveResult, type SkillScope } from '@molis-ai/molis-work-contracts/services/skills';
+import type { SkillCaseStore } from './agent-definitions/skill-cases.js';
 import { builtinActiveSkillScenes, skillAudienceActive } from './memory/memory-plugin-scene.js';
 import { contentPackageDraft, type FolderSkill } from '@molis-ai/molis-work-plugin-sdk';
 import { t } from '@molis-ai/molis-work-plugin-sdk/ui';
@@ -69,7 +70,7 @@ function checkedFields(input: SkillAuthoredFields): SkillAuthoredFields {
   return { name, description, applies_to: input.applies_to, body, ...(whenNot ? { when_not_to_use: whenNot } : {}), ...(hint ? { argument_hint: hint } : {}) };
 }
 
-/** Use the name's letters and digits when free. A deleted Skill's id still belongs to its drafts and usage history. */
+/** Use the name's letters and digits when free. A deleted Skill's id still belongs to its usage history. */
 function newSkillId(name: string, taken: ReadonlySet<string>): string {
   const slug = name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/gu, '-').replace(/^-+|-+$/gu, '').slice(0, 40).replace(/-+$/u, '');
   if (slug && /^[a-z0-9]/u.test(slug) && !taken.has(slug)) return slug;
@@ -131,8 +132,8 @@ export class SkillAuthoringService {
 
   /**
    * A new Skill at version 1, or the next version of one of the person's own after the version in use now; every other Skill of the
-   * scope stays as it was. Since batch 42 only adopting a draft calls this: the person compared the draft with the version in use, so a
-   * version adopted elsewhere in between is followed by the next one, not refused.
+   * scope stays as it was. The later save wins: a version saved elsewhere in between is followed by the next one, not refused.
+   * `complete` settles what goes with the save inside the install's own commit (`saveOwnSkill`'s source record).
    */
   async save(input: SkillSave, who: Who, caller: ActionExecutionContext, complete?: (skillId: string) => void): Promise<SkillAuthoredSaveResult> {
     assertScopeInPartition(input.scope, who);
@@ -174,37 +175,18 @@ export class SkillAuthoringService {
 }
 
 /**
- * Adopting a draft (batch 42): the draft as read, checked, and — when it has known answers — replayed at this revision, with any
- * difference accepted by the person; then saved as above. The draft is then closed: its known answers become the Skill's, and a copy
- * remembers its source and the placeholders it replaced. Only the person's own act reaches this (`skills.drafts.adopt`).
+ * Saving the form (`skills.authored.save`, the person's own act alone): the fields as the Skill's content now. A copy's source, and the
+ * placeholders it replaced, are recorded in the same commit as the install, so a refused record leaves the Skill as it was.
  */
-export async function adoptDraft(service: SkillAuthoringService, drafts: SkillDraftStore, input: SkillDraftAdoptRequest, who: Who, caller: ActionExecutionContext): Promise<SkillDraftAdoptResult> {
-  const draft = drafts.draft(input.draft_id);
-  if (!draft || draft.discarded_at || (draft.scope_ref !== 'home' && draft.scope_ref !== who.project_id)) throw skillErrors.draft_unknown('这份草稿已经不在了，可能已被采用或放弃');
-  if (draft.revision !== input.expected_revision) throw skillErrors.draft_conflict('草稿在别处改过了，请重新打开再采用', { revision: draft.revision });
-  const cases = drafts.cases(draftCases(draft.draft_id));
-  if (cases.length) {
-    const trials = drafts.trialsOf(draft.draft_id, draft.revision);
-    if (untriedCases(cases, trials).length) throw skillErrors.trial_required('这份草稿有已知答案还没在这一版上回放，先回放再采用');
-    const differences = cases.reduce((sum, known) => {
-      const trial = trials.find(item => item.case_id === known.case_id);
-      if (trial?.verdict !== 'differs') return sum;
-      return sum + trial.cells.filter(cell => cell.side === 'draft' && cell.verdict === 'differs').reduce((count, cell) => count + Math.max(1, cell.differences.length), 0);
-    }, 0);
-    if (differences > 0 && !input.accept_differences) throw skillErrors.trial_differs('回放的结果和你认可的结果还有出入：仍然采用，还是回去改', { differences });
-  }
-  const scope: SkillScope = draft.scope_ref === 'home' ? 'home' : 'project', target = draft.target;
-  return drafts.withAdoption(draft.draft_id, async () => {
-    const source = target.kind === 'custom' ? target.source : target.kind === 'own' ? target.rebase : undefined;
-    const result = await service.save({ ...draft.fields, scope, ...(target.kind === 'own' ? { skill_id: target.skill_id } : {}) }, who, caller, skillId => {
-      try { drafts.adopted(draft.draft_id, draft.scope_ref, skillId, source && { source, replacements: draft.replacements, seen_version: source.version }); }
-      catch (error) {
-        hostLog.error('skills', 'adoption_settlement_failed', error, { draft_id: draft.draft_id });
-        throw new ActionError('actions.execution_failed', t.text('workbench.http.request-could-not-be-completed-please-try-again'), { cause: error });
-      }
-    });
-    return { ...result, ...(target.kind === 'custom' ? { source: target.source } : {}) };
-  });
+export async function saveOwnSkill(service: SkillAuthoringService, cases: SkillCaseStore, input: SkillAuthoredSaveRequest, who: Who, caller: ActionExecutionContext): Promise<SkillAuthoredSaveResult> {
+  const lineage = input.lineage, scopeRef = input.scope === 'home' ? 'home' : who.project_id;
+  return service.save({ ...input.fields, scope: input.scope, ...(input.skill_id !== undefined ? { skill_id: input.skill_id } : {}) }, who, caller, lineage && (skillId => {
+    try { cases.recordLineage(scopeRef, skillId, lineage); }
+    catch (error) {
+      hostLog.error('skills', 'lineage_record_failed', error, { skill_id: skillId });
+      throw new ActionError('actions.execution_failed', t.text('workbench.http.request-could-not-be-completed-please-try-again'), { cause: error });
+    }
+  }));
 }
 
 /**

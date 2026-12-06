@@ -13,7 +13,7 @@ const PERSONAL: Record<string, Shipped> = {
     titles: async (web, routes) => titlesOf((await web.get<{ items: Array<{ title: string }> }>(`${routes}/list`)).items) },
   cognia: { key: "cognia", plugin_id: "1057ecf4-58a6-4c70-9d49-8f55c16483f6", scope: "project", joins: true,
     write: (web, routes, title) => web.post(`${routes}/library/materials`, { title, body: "材料" }),
-    titles: async (web, routes) => titlesOf((await web.get<{ materials: Array<{ title: string }> }>(`${routes}/library`)).materials) },
+    titles: async (web, routes) => titlesOf((await web.get<{ items: Array<{ title: string }> }>(`${routes}/library`)).items) },
   // What the walk writes of Images is a generation service (the person's own setting); the name is what the list shows. Images takes
   // only HTTPS services (decision 98); the walk never calls this one, and the reserved `.example` name would reach nothing if it did.
   images: { key: "images", plugin_id: "9be7b865-e8f0-45b5-9a69-56d79237ad94", scope: "project", joins: true,

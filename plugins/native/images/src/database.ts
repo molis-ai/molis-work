@@ -18,6 +18,6 @@ export const IMAGES_DATABASE: PartitionPluginDatabaseDeclaration = {
     images_json TEXT NOT NULL, error TEXT NOT NULL,
     created_at TEXT NOT NULL, finished_at TEXT, runner_id TEXT
   );
-  CREATE INDEX jobs_created ON jobs(created_at DESC);
+  CREATE INDEX jobs_created ON jobs(created_at DESC, id DESC);
   ${OVERVIEW_TABLE_SQL}
 ` };

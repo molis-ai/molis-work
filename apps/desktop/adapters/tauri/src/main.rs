@@ -253,13 +253,16 @@ fn host_running_again(app: &tauri::AppHandle) {
     reload_molis_work_webviews(app);
 }
 
+/// Whether quitting asks first (D-40 B): only while something would be cut off (active work, a
+/// data upgrade, or a service that does not answer but is still running). An idle service quits
+/// at once, `⌘Q` included; a service that does not say how much work it has is asked about.
 fn quit_prompt_kind(
     answer: Result<&web_identity::Answer, ()>,
     owned_child_alive: bool,
 ) -> Option<QuitPromptKind> {
     match answer {
-        Ok(web_identity::Answer::Ready(health)) => match health.active_work.unwrap_or(0) {
-            0 => Some(QuitPromptKind::OwnedIdle),
+        Ok(web_identity::Answer::Ready(health)) => match health.active_work.unwrap_or(u32::MAX) {
+            0 => None,
             _ => Some(QuitPromptKind::OwnedActive),
         },
         Ok(web_identity::Answer::Upgrading) => Some(QuitPromptKind::Upgrading),
@@ -278,10 +281,7 @@ fn show_native_quit_alert(locale: &NativeLanguage, kind: QuitPromptKind) -> bool
     };
     let (title, body, cancel_label, quit_label) = locale.quit_confirmation(kind);
     let alert = NSAlert::new(mtm);
-    alert.setAlertStyle(match kind {
-        QuitPromptKind::OwnedIdle => NSAlertStyle::Informational,
-        QuitPromptKind::OwnedActive | QuitPromptKind::Upgrading => NSAlertStyle::Warning,
-    });
+    alert.setAlertStyle(NSAlertStyle::Warning);
     alert.setMessageText(&NSString::from_str(title));
     alert.setInformativeText(&NSString::from_str(body));
     // First button is the safe default (Return key = Cancel); second button confirms Quit.
@@ -298,9 +298,10 @@ fn show_native_quit_alert(_locale: &NativeLanguage, _kind: QuitPromptKind) -> bo
     true
 }
 
-/// Quitting asks for native confirmation when this desktop owns the running Host so active work or
-/// background tasks are not stopped by an accidental `⌘Q` or tray click. A bounded `<=400ms` probe
-/// runs off the main thread; a Host started outside the desktop keeps running and exits immediately.
+/// Quitting a desktop that owns the running Host asks first only while something would be cut off
+/// (`quit_prompt_kind`): active work, a data upgrade, or a Host that does not answer while its
+/// process is alive. An idle Host quits at once. A bounded `<=400ms` probe runs off the main
+/// thread; a Host started outside the desktop keeps running and the desktop exits immediately.
 pub(crate) fn request_quit(app: &tauri::AppHandle) {
     let runtime = app.state::<runtime::RuntimeState>();
     if runtime.quit_confirmed.load(Ordering::Acquire) {
@@ -1620,7 +1621,8 @@ fn main() {
         if let tauri::RunEvent::Reopen { .. } = event {
             open_molis_work(app);
         }
-        // ⌘Q and every other way out ask first when this desktop owns the running Host.
+        // ⌘Q and every other way out go through `request_quit`: an idle Host quits at once; active
+        // work, a data upgrade or a Host that does not answer while its process is alive asks first.
         if let tauri::RunEvent::ExitRequested { api, .. } = &event {
             if let Some(main) = app.get_webview_window("main") {
                 save_window_placement(&main.as_ref().window());
@@ -2001,14 +2003,15 @@ mod tests {
     }
 
     #[test]
-    fn desktop_quit_prompt_kind_and_localized_copy_match_host_state() {
+    fn d40b_desktop_quit_asks_only_while_work_would_be_cut_off_and_copy_matches_host_state() {
         let idle_health: crate::web_identity::Health =
             serde_json::from_str(r#"{"status":"ok","desktop_tui":true,"active_work":0}"#).unwrap();
         let active_health: crate::web_identity::Health =
             serde_json::from_str(r#"{"status":"ok","desktop_tui":true,"active_work":2}"#).unwrap();
         assert_eq!(
             super::quit_prompt_kind(Ok(&crate::web_identity::Answer::Ready(idle_health)), true),
-            Some(super::QuitPromptKind::OwnedIdle)
+            None,
+            "D-40 B: an idle service quits without asking"
         );
         assert_eq!(
             super::quit_prompt_kind(Ok(&crate::web_identity::Answer::Ready(active_health)), true),
@@ -2023,6 +2026,16 @@ mod tests {
             Some(super::QuitPromptKind::OwnedActive)
         );
         assert_eq!(super::quit_prompt_kind(Err(()), false), None);
+        let unknown_health: crate::web_identity::Health =
+            serde_json::from_str(r#"{"status":"ok","desktop_tui":true}"#).unwrap();
+        assert_eq!(
+            super::quit_prompt_kind(
+                Ok(&crate::web_identity::Answer::Ready(unknown_health)),
+                true
+            ),
+            Some(super::QuitPromptKind::OwnedActive),
+            "a service that does not say how much work it has is asked about"
+        );
 
         let zh = builtin_language("zh").unwrap();
         let (title, body, cancel, quit) = zh.quit_confirmation(super::QuitPromptKind::OwnedActive);
@@ -2033,9 +2046,9 @@ mod tests {
 
         let en = builtin_language("en").unwrap();
         let (en_title, en_body, en_cancel, en_quit) =
-            en.quit_confirmation(super::QuitPromptKind::OwnedIdle);
+            en.quit_confirmation(super::QuitPromptKind::Upgrading);
         assert_eq!(en_title, "Quit Molis Work?");
-        assert!(en_body.contains("background service"));
+        assert!(en_body.contains("upgrade"));
         assert_eq!(en_cancel, "Cancel");
         assert_eq!(en_quit, "Quit Molis Work");
 

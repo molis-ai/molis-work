@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
+import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
-import { GoalProjectApplication } from "./fixtures/goal-application.js";
+
+async function createGoal(browser: NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>, id: string, title: string, outcome: string) {
+  await browser.web.post(`/projects/${browser.projectId}/api/plugins/${GOALS_PLUGIN_ID}/goals`, { goal_id: id, title, outcome, priority: 10 });
+  return id;
+}
 
 test("a desktop Kanban opens its columns after data refreshes while the board is hidden", { timeout: 60_000 }, async t => {
   const browser = await openGoalBrowser(t, true); if (!browser) return;
@@ -20,11 +24,8 @@ test("a desktop Kanban opens its columns after data refreshes while the board is
   await waitFor("document.querySelector('[data-titlebar-tabs] [data-tab-kind=plugin][aria-current][data-plugin=goals]')");
   await click('[data-board-view-tab="list"]');
   await waitFor("document.querySelector('[data-goal-kanban]').clientWidth === 0");
-  const app = new GoalProjectApplication(browser.store);
-  const created = app.goalEvents.createIntent({ project_id: DEMO_PROJECT_ID, title: "隐藏期间新增的工作", outcome: "显示看板后可以读到卡片",
-    actor_id: "kanban-test", actor_kind: "user", idempotency_key: "hidden-desktop" }).goal;
-  const selector = `[data-goal-kanban] [data-goal-id="${created.goal_id}"]`;
-  // The real visible-page poll reloads the graph and hidden Kanban from the changed project.
+  const created = await createGoal(browser, "HIDDEN-DESKTOP", "隐藏期间新增的工作", "显示看板后可以读到卡片");
+  const selector = `[data-goal-kanban] [data-goal-id="${created}"]`;
   await waitFor(`document.querySelector(${JSON.stringify(selector)})`, 15_000);
   assert.equal(await evaluate("document.querySelector('[data-goal-kanban]').clientWidth"), 0);
   await click('[data-board-view-tab="kanban"]');
@@ -40,9 +41,7 @@ test("a desktop Kanban opens its columns after data refreshes while the board is
 test("a phone Kanban preserves a person's folded column through hidden refresh and reopening", { timeout: 60_000 }, async t => {
   const browser = await openGoalBrowser(t, true); if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, click, evaluate, waitFor } = browser;
-  const app = new GoalProjectApplication(browser.store);
-  app.goalEvents.createIntent({ project_id: DEMO_PROJECT_ID, title: "手机上待处理的工作", outcome: "保留人选的折叠状态",
-    actor_id: "kanban-test", actor_kind: "user", idempotency_key: "phone-before" });
+  await createGoal(browser, "PHONE-BEFORE", "手机上待处理的工作", "保留人选的折叠状态");
   await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
   await click('[data-plugin-id="goals"]');
@@ -55,15 +54,14 @@ test("a phone Kanban preserves a person's folded column through hidden refresh a
   await waitFor(`!document.querySelector(${JSON.stringify(group)}).open`);
   await click('[data-board-view-tab="list"]');
   await waitFor("document.querySelector('[data-goal-kanban]').clientWidth === 0");
-  const created = app.goalEvents.createIntent({ project_id: DEMO_PROJECT_ID, title: "折叠后新增的工作", outcome: "刷新不替人展开",
-    actor_id: "kanban-test", actor_kind: "user", idempotency_key: "phone-after" }).goal;
-  await waitFor(`document.querySelector('[data-goal-kanban] [data-goal-id="${created.goal_id}"]')`, 15_000);
+  const created = await createGoal(browser, "PHONE-AFTER", "折叠后新增的工作", "刷新不替人展开");
+  await waitFor(`document.querySelector('[data-goal-kanban] [data-goal-id="${created}"]')`, 15_000);
   await click('[data-board-view-tab="kanban"]');
   await waitFor("document.querySelector('[data-goal-kanban]').clientWidth > 0");
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(group)}).open`), false);
   await click(`${group} > summary`);
   await waitFor(`document.querySelector(${JSON.stringify(group)}).open`);
-  assert.equal(await evaluate(`document.querySelector('[data-goal-kanban] [data-goal-id="${created.goal_id}"]').getBoundingClientRect().height > 0`), true);
+  assert.equal(await evaluate(`document.querySelector('[data-goal-kanban] [data-goal-id="${created}"]').getBoundingClientRect().height > 0`), true);
 });
 
 

@@ -573,8 +573,8 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
   readonly search?: string;
   readonly view: UiPageView<Element>;
   openView(selection: UiViewSelection): void;
-  /** Subscribe to refreshes for this surface. Returns the unsubscribe function. */
-  onRefresh?(handler: (event: RefreshEvent) => void | Promise<void>): () => void;
+  /** Views declaring refresh register their handler at mount and release the subscription with the view. */
+  onRefresh(handler: (event: RefreshEvent) => void | Promise<void>): () => void;
   /** Invalidate this plugin's own views or aggregate slices, skipping the originating page. */
   invalidate?(target?: InvalidateTarget): void;
   /**

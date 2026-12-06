@@ -1,5 +1,6 @@
 import { onWorkbenchClick } from "./actions.js";
 import { wireForm } from "./form.js";
+import { wireMore } from "./more.js";
 import { wireOperation } from "./operation.js";
 import { createPage } from "./page.js";
 import { wireReads } from "./reads.js";
@@ -22,10 +23,12 @@ export function scheduleClient(host: ScheduleHost): void {
   wireOperation(page);
   wireForm(page);
   wireReads(page);
-  // Keep a notice received during editing. Closing the editor or completing the write releases it.
+  wireMore(page);
+  // Keep a notice received during editing. Closing the editor or completing the write releases it. A notice while the page is
+  // hidden is held by the host until it shows again.
   let pendingRefresh: AbortSignal | undefined, observer: MutationObserver | undefined;
   const apply = async () => {
-    if (!pendingRefresh || pendingRefresh.aborted || !host.scope.visible) return;
+    if (!pendingRefresh || pendingRefresh.aborted) return;
     const open = openNow(page);
     if (open.kind === "form" || page.creating || page.recovering || page.operationBusy || page.changing > 0 || page.recoveryDialog.open || page.operationDialog.open) {
       if (!observer) {
@@ -40,7 +43,6 @@ export function scheduleClient(host: ScheduleHost): void {
     await refreshStage(page, open.id, open.kind === "none" ? "task" : open.kind, true, false, signal);
   };
   const retry = () => { void apply().catch(error => host.showToast(molisWorkRequest.text(error), true)); };
-  host.scope.whenVisible(retry);
   const off = host.onRefresh?.(({ signal }) => { pendingRefresh = signal; return apply(); });
   host.scope.signal.addEventListener("abort", () => { observer?.disconnect(); off?.(); }, { once: true });
   list.addEventListener("click", event => {

@@ -1,9 +1,10 @@
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { wireClicks } from "./click.js";
 import { wireDrag } from "./drag.js";
-import { required, statusOf } from "./dom.js";
+import { statusOf } from "./dom.js";
 import { drawList } from "./list.js";
-import { loadList, onModelReady, openRun, recalled, remember, setMode, showFlow } from "./nav.js";
+import { leaveUnreadable, loadList, onModelReady, openRun, recalled, remember, setMode, showFlow } from "./nav.js";
+import { wireRefresh } from "./refresh.js";
 import { cameBack } from "./returns.js";
 import { createPage } from "./page.js";
 import type { WorkflowsPage } from "./page.js";
@@ -17,17 +18,14 @@ const uiText = globalThis.t;
 
 /** Opens what the shell asked for; a workflow the person cannot read leaves the list with a note saying so. */
 async function selectFlow(page: WorkflowsPage, id: string | null, revision: number) {
-  const { ui, root } = page;
+  const { ui } = page;
   if (id) {
     try { await showFlow(page, id, { revision }); }
     catch (error) {
       if (revision !== page.navId) return;
       const status = statusOf(error);
       if (status !== 404 && status !== 403) { if (!page.pickedQuiet) toast(page, messageOf(error), "error"); return; }
-      root.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
-      ui.workflow = null; ui.instance = null; ui.returnTo = null; remember(page); setMode(page, "list"); drawList(page);
-      const note = required(root, "[data-wf-gone]");
-      if (!page.pickedQuiet || status === 403) { note.textContent = status === 403 ? messageOf(error) : uiText.text("workflows.flow.gone"); note.hidden = false; }
+      leaveUnreadable(page, id, page.pickedQuiet && status !== 403 ? null : status === 403 ? messageOf(error) : uiText.text("workflows.flow.gone"));
     }
     return;
   }
@@ -63,6 +61,7 @@ export function workflowsClient(host: WorkflowsHost) {
   wirePopover(page);
   wireRoot(page);
   wireDrag(page);
+  wireRefresh(page);
   void cameBack(page);
 
   new MutationObserver(() => { void start(page); }).observe(root, { attributes: true, attributeFilter: ["hidden"] });

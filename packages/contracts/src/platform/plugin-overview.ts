@@ -21,8 +21,6 @@ export const OVERVIEW_TABLE = "molis_overview_rows";
  * (`services.overview.join`). A plugin never names it and reaches only its own rows.
  */
 export const OVERVIEW_MAIN_TABLE = "plugin_overview_rows";
-/** The most rows one installation keeps of one kind in one partition; a recurring event counts each occurrence in the window. */
-export const OVERVIEW_ROW_LIMIT = 500;
 /** How far ahead a recurring event is laid out as occurrences; the plugin rolls the window forward before it ends. */
 export const OVERVIEW_EVENT_WINDOW_DAYS = 90;
 /** The longest title, summary and source, in UTF-16 code units. */

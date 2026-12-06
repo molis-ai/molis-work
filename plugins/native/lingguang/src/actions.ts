@@ -1,3 +1,4 @@
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { objectSchema as object, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { randomUUID } from "node:crypto";
@@ -27,9 +28,12 @@ interface LingguangMaterial { text: string; title?: string; file_name?: string; 
 /** What the Host's reader returns; only the text and what it says about its coverage are kept. */
 interface LingguangHostMaterial { text: string; title?: string; file_name?: string; source_url?: string; status?: number; coverage?: string | { status?: string; issues?: string[] } }
 const material = object({ text, title: text, file_name: text, source_url: text, status: { type: "integer" }, partial: { type: "boolean" }, issues: { type: "array", items: text } }, ["text"]);
+const sparkTopics = ["self", "search"] as const;
 function define<I, O>(name: string, version: number, title: string, description: string, operation: ActionShape, input: ActionSchema,
   output: ActionSchema, permissions: readonly string[], execution?: ActionDefinition["action"]["execution"]): ActionDefinition<I, O> {
   return createActionDefinition<I, O>(`lingguang.${name}`, operation, { title, description, ...(execution ? { execution } : {}),
+    ...(operation === "query" ? {} : { invalidates: name.startsWith("conversation.") ? ["self"] : name === "material.read" || name === "source.read" ? [] : sparkTopics,
+      ...(name === "create" || name === "update" ? { result_subject: { id: "spark.id", revision: "spark.updated_at" } } : {}) }),
     audiences: ["user", "workflow", "agent", "mcp"],
     permissions, subject_kinds: ["lingguang_spark"], input_schema: input, output_schema: output,
     // A reply waits on a model, and reading a file or page on its source: neither holds the project's queue.
@@ -48,7 +52,7 @@ const LINGGUANG_INTAKE = { intake_id: "capture", item_kind: "lingguang_spark", t
   start: { title: "记下一点灵感", hint: "还没想清楚，也可以先留下。", title_text: { key: "lingguang.directory.start-title" }, hint_text: { key: "lingguang.directory.start-hint" } } } as const;
 
 export const lingguangActions = {
-  list: define<Record<string, never>, { sparks: LingguangSparkSummary[] }>("list", 1, "灵光列表", "列出当前项目尚未丢弃的全部灵光：每条只带标题与正文的第一行（summary），正文用 get 读", "query", object({}), object({ sparks: { type: "array", items: sparkSummary } }), read),
+  list: define<PageRequest, Page<LingguangSparkSummary>>("list", 1, "灵光列表", "按游标列出当前项目尚未丢弃的灵光。每条带标题与正文的第一行（summary），正文用 get 读", "query", object({ cursor: { type: ["string", "null"] }, page_size: { type: "integer", minimum: 1 } }, []), object({ items: { type: "array", items: sparkSummary }, next_cursor: { type: ["string", "null"] } }), read),
   get: define<{ id: string }, { spark: LingguangSpark }>("get", 1, "读取灵光", "读取当前项目的一条灵光，包括已丢弃记录", "query", object({ id }), object({ spark }), read),
   // Noting a spark is taken back by discarding it (kept as a discarded record, not erased), only while it is as it was noted:
   // A replay keeps created_at even after edits, so it cannot bless a later revision for undo.
@@ -72,8 +76,8 @@ export const lingguangActions = {
    * (export here, put there, then remove here for a move); the platform rolls the carry back if a step fails.
    */
   placementExport: defineObjectExportAction("lingguang.placement.export", 1, ["lingguang_spark"], "灵光", read),
-  placementPut: defineObjectPutAction("lingguang.placement.put", 1, ["lingguang_spark"], "灵光", [...read, ...write]),
-  placementRemove: defineObjectRemoveAction("lingguang.placement.remove", 1, ["lingguang_spark"], "灵光", [...read, ...write]),
+  placementPut: declaring(defineObjectPutAction("lingguang.placement.put", 1, ["lingguang_spark"], "灵光", [...read, ...write]), { invalidates: sparkTopics, result_subject: { id: "subject.id" } }),
+  placementRemove: declaring(defineObjectRemoveAction("lingguang.placement.remove", 1, ["lingguang_spark"], "灵光", [...read, ...write]), { invalidates: sparkTopics }),
   readFile: define<MaterialUpload, LingguangMaterial>("material.read", 1, "读取文件内容", "提取上传文件的文字（含图片里的文字），不保存灵光；音视频不转写", "local_write",
     object({ file_name: { type: "string", minLength: 1, maxLength: 240 }, data_base64: { type: "string", minLength: 1 } }, ["file_name", "data_base64"]), material, [...write, "materials:read"]),
   readSource: define<MaterialSource, LingguangMaterial>("source.read", 1, "读取链接内容", "读取网页、文档或视频字幕中的文字。在工作台粘贴的链接也可以指向内网或本机。", "local_write",
@@ -116,7 +120,7 @@ export function createLingguangActionHandlers(ports: LingguangActionPorts): Acti
       });
     }),
     bind(lingguangActions.placementRemove, (input, caller) => ports.write(caller, store => ({ subject: input.subject, removed: store.removeCarried(input.subject.id, input.revision) }))),
-    bind(lingguangActions.list, () => ports.read(store => ({ sparks: store.list() }))),
+    bind(lingguangActions.list, input => ports.read(store => store.listPage(input))),
     bind(lingguangActions.get, (input) => ports.read(store => ({ spark: store.get(input.id) }))),
     bind(lingguangActions.fragmentOffers, input => ({ offers: prepareLingguangFragmentOffers(input) })),
     bind(lingguangActions.readFile, async (input, caller) => {

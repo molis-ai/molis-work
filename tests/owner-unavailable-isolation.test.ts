@@ -53,12 +53,15 @@ test("UPG3-04 the diagnostic number is the same for one store every time, anothe
   assert.equal(owner.diagnostic_id.includes("catalog"), false);
   const library = describeUnavailable({ code: "storage.schema_structure_mismatch", path: join("projects", "p1", "molis-work.db") });
   assert.deepEqual(library && { block: library.block, reason: library.reason, project_id: library.project_id }, { block: { kind: "project" }, reason: "structure_mismatch", project_id: "p1" });
+  assert.equal(describeUnavailable({ ...refusalAt(catalog), newer: true })?.reason, "store_too_new", "a store from a newer version is named as such");
+  assert.equal(describeUnavailable({ ...refusalAt(catalog), newer: true })?.diagnostic_id, owner.diagnostic_id, "the number follows the store, not the reason");
 });
 
 test("UPG3-01 RAC-403 a refusal of anything that is not one of this Home's stores gets no explanation, whatever its code", async t => {
   const home = await mkdtemp(join(tmpdir(), "owner-unavailable-")); t.after(() => rm(home, { recursive: true, force: true }));
   const unrelated = sqliteVersionRefusal("unrelated.db", 2, 1);
-  assert.deepEqual(storeRefusal(unrelated), { code: "storage.schema_version_mismatch", path: "unrelated.db" });
+  assert.deepEqual(storeRefusal(unrelated), { code: "storage.schema_version_mismatch", path: "unrelated.db", newer: true });
+  assert.equal(storeRefusal(sqliteVersionRefusal("older.db", 1, 2))?.newer, false, "an older store is not a newer one");
   assert.equal(describeUnavailable(storeRefusal(unrelated)!), undefined);
   assert.equal(storeRefusal(new Error("storage.schema_version_mismatch")), undefined);
   assert.equal(storeRefusal(new ActionError("storage.schema_version_mismatch", "no path")), undefined, "a refusal that names no path names no store");
@@ -86,7 +89,7 @@ test("UPG3-02 the card gives each reason its own sentence and a reload only wher
   assert.equal(sentences.size, 4, "each reason says its own sentence");
 });
 
-test("UPG3-03 UPG3-02 a catalog at another version stops the project list in place: the Home's own pages still open, reads say unavailable, writes are refused, its bytes stay", { timeout: 60_000 }, async t => {
+test("UPG3-03 UPG3-02 a catalog from a newer version stops the project list in place: the Home's own pages still open, reads say unavailable, writes are refused, its bytes stay", { timeout: 60_000 }, async t => {
   const f = await serveHomeRuntime(t);
   const project = await f.project("Kept as it is");
   const file = join(f.home, "projects", "catalog.db");
@@ -98,8 +101,11 @@ test("UPG3-03 UPG3-02 a catalog at another version stops the project list in pla
     assert.equal(page.status, 200, path);
     const html = await page.text();
     assert.match(html, /data-owner-unavailable-page/u, path);
-    assert.match(html, /data-owner-unavailable="structure_mismatch"/u, path);
+    assert.match(html, /data-owner-unavailable="store_too_new"/u, path);
     assert.match(html, /项目列表暂不可用/u, path);
+    assert.match(html, /更新版本/u, `${path}: it says the data is from a newer version`);
+    const actions = /data-owner-unavailable="store_too_new"[\s\S]*?<div class="mw-empty__actions">([\s\S]*?)<\/div>/u.exec(html)?.[1];
+    assert.ok(actions !== undefined && !actions.includes("<a "), `${path}: no reload, which could not help`);
     assert.match(html, /data-copy-value="D-[0-9A-F]{8}"/u, path);
   }
   const appearance = await f.request("/settings/appearance", { headers: { accept: "text/html" } });

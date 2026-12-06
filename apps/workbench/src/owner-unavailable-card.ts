@@ -1,9 +1,9 @@
 import { t as uiText, escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
- * Why one part of the product cannot be used. `structure_mismatch` is a Home store at another version or shape (zero migration: refused,
- * never converted); the `upgrade_*` and `store_too_new` reasons come from a plugin's own tables. `unreadable` is a store that refused for a
- * reason of its own, which the Home plugin ledger has had its own page for.
+ * Why one part of the product cannot be used. `store_too_new` is a store from a newer version; `structure_mismatch` is one at an older
+ * version or another shape (zero migration: refused, never converted); the `upgrade_*` reasons come from a plugin's own tables. `unreadable`
+ * is a store that refused for a reason of its own, which the Home plugin ledger has had its own page for.
  */
 export type OwnerUnavailableReason = "upgrade_failed" | "upgrade_activation_failed" | "store_too_new" | "structure_mismatch" | "unreadable";
 

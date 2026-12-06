@@ -159,6 +159,8 @@ const CODE_KEYS: Readonly<Record<string, CommonErrorKey>> = {
   "space.unavailable": "common.error.account-not-ready",
   // Storage, host, IM, sandbox, connector, sync codes
   "storage.owner.busy": "common.error.storage-busy",
+  "storage.schema_version_mismatch": "common.error.storage-unavailable",
+  "storage.schema_structure_mismatch": "common.error.storage-unavailable",
   "storage.secret_entry_invalid": "common.error.secret-entry-unreadable",
   "storage.secret_entry_decryption_failed": "common.error.secret-entry-unreadable",
   "host.request_path_invalid": "common.error.invalid",

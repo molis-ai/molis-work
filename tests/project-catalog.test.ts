@@ -1,15 +1,16 @@
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import test from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { type MolisWorkProjectCatalog, type RuntimeWorkContext } from "@molis-ai/molis-work-app-local-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, projectDatabases } from "@molis-ai/molis-work-app-local-host";
+import { readSqliteStore } from "@molis-ai/molis-work-storage";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { GoalProjectApplication, boardSnapshot } from "./fixtures/goal-application.js";
 
@@ -55,6 +56,22 @@ test("catalog session closes its catalog when work fails", async () => {
 
     assert.ok(scopedCatalog);
     assert.throws(() => scopedCatalog.listProjects(), /database connection is not open/i);
+  });
+});
+
+// C-12: listing a Home's project libraries runs before anything takes the Home to write (cross-library recovery, backups), so it reads with
+// no lock and must leave a closed catalog and library as they were: no `-wal` or `-shm` beside them for a later owner to find.
+test("listing a Home's project libraries with no lock leaves no side files beside a closed catalog or library", async () => {
+  await withTemporaryDirectory(async (directory) => {
+    const home = join(directory, ".molis-work");
+    const created = await withMolisWorkProjectCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "Listed", actor_id: "user" }));
+    const catalogDirectory = join(home, "projects"), libraryDirectory = dirname(created.database_path);
+    const sideFiles = (names: readonly string[]) => names.filter(name => name.endsWith("-wal") || name.endsWith("-shm"));
+    const before = { catalog: (await readdir(catalogDirectory)).sort(), library: (await readdir(libraryDirectory)).sort() };
+    assert.deepEqual(sideFiles([...before.catalog, ...before.library]), [], "the catalog and library are closed");
+    assert.ok(projectDatabases(home).includes(relative(home, created.database_path)), "the project's library is listed");
+    assert.equal(readSqliteStore(created.database_path, db => (db.prepare("SELECT count(*) AS n FROM project_root").get() as { n: number }).n), 1);
+    assert.deepEqual({ catalog: (await readdir(catalogDirectory)).sort(), library: (await readdir(libraryDirectory)).sort() }, before);
   });
 });
 

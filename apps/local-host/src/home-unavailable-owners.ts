@@ -24,8 +24,9 @@ export type UnavailableBlock =
   | { readonly kind: "home" };
 
 /**
- * Why a part of the product cannot be used. A Home store at another version or shape is `structure_mismatch` (zero migration: refused,
- * never converted). The `upgrade_*` and `store_too_new` reasons come from a plugin's own tables, which its own steps change.
+ * Why a part of the product cannot be used. A Home store from a newer version is `store_too_new`, which no reload or moving aside on this
+ * version mends; one at an older version or another shape is `structure_mismatch` (zero migration: refused, never converted, and moving it
+ * aside lets it be created again). The `upgrade_*` reasons come from a plugin's own tables, which its own steps change.
  */
 export type UnavailableReason = "upgrade_failed" | "upgrade_activation_failed" | "store_too_new" | "structure_mismatch";
 
@@ -43,11 +44,21 @@ const REASON_OF_CODE: Readonly<Record<string, UnavailableReason>> = {
   "storage.schema_structure_mismatch": "structure_mismatch",
 };
 
+/** A store refusal as the explanation needs it: what refused, which store (relative to the Home), and whether it came from a newer version. */
+export interface StoreRefusal { readonly code: string; readonly path: string; readonly newer?: boolean }
+
+/** Whether a refusal's details say the store is from a newer version: the platform's `found`/`expected`, or a plugin's recorded/declared. */
+function fromNewerVersion(details: Readonly<Record<string, unknown>> | undefined): boolean {
+  const { found, expected, recorded_version: recorded, declared_version: declared } = details ?? {};
+  return (typeof found === "number" && typeof expected === "number" && found > expected)
+    || (typeof recorded === "number" && typeof declared === "number" && recorded > declared);
+}
+
 /** The refusal an open raised for a store of this Home, by its code and the path it names (relative to the Home, never absolute). */
-export function storeRefusal(error: unknown): { readonly code: string; readonly path: string } | undefined {
+export function storeRefusal(error: unknown): StoreRefusal | undefined {
   if (!(error instanceof ActionError) || !(error.code in REASON_OF_CODE)) return undefined;
-  const path = (error.details as { path?: unknown } | undefined)?.path;
-  return typeof path === "string" && path.length > 0 ? { code: error.code, path } : undefined;
+  const details = error.details as Readonly<Record<string, unknown>> | undefined, path = details?.path;
+  return typeof path === "string" && path.length > 0 ? { code: error.code, path, newer: fromNewerVersion(details) } : undefined;
 }
 
 /** The number a person can quote and the log can be searched by. It is a digest, so it carries neither the path nor anything in the store. */
@@ -105,11 +116,11 @@ function pluginLibraryBlock(path: string): UnavailableBlock | undefined {
  * listed and no store is opened. A path that is none of this Home's stores gets no explanation: the caller lets its error through as it is
  * (RAC-403).
  */
-export function describeUnavailable(refusal: { readonly code: string; readonly path: string }): UnavailableOwner | undefined {
+export function describeUnavailable(refusal: StoreRefusal): UnavailableOwner | undefined {
   const block = pluginLibraryBlock(refusal.path) ?? storeBlocks().find(([pattern]) => matchesPartitionPattern(pattern, refusal.path))?.[1];
   if (!block) return undefined;
   return { block, project_id: block.kind === "project" || block.kind === "plugin" ? partitionOfRelativePath(refusal.path) : null,
-    reason: REASON_OF_CODE[refusal.code] ?? "structure_mismatch", diagnostic_id: diagnosticId(refusal.path) };
+    reason: refusal.newer ? "store_too_new" : REASON_OF_CODE[refusal.code] ?? "structure_mismatch", diagnostic_id: diagnosticId(refusal.path) };
 }
 
 /** A plugin's own tables, refused by the plugin's own version and upgrade checks (`packages/plugin-runtime`). */
@@ -136,8 +147,7 @@ export function describePluginTablesRefusal(home: string, pluginId: string, libr
   if (!isPluginTableRefusal(refusal.code)) return undefined;
   let reason = Object.hasOwn(PLUGIN_TABLE_REASON, refusal.code) ? PLUGIN_TABLE_REASON[refusal.code] : REASON_OF_CODE[refusal.code];
   if (!reason) return undefined;
-  const { recorded_version: recorded, declared_version: declared } = refusal.details ?? {};
-  if (typeof recorded === "number" && typeof declared === "number" && recorded > declared) reason = "store_too_new";
+  if (fromNewerVersion(refusal.details)) reason = "store_too_new";
   let path = `${library ?? "home"}#${pluginId}`;
   try { if (library) path = `${relative(realpathSync(home), realpathSync(library))}#${pluginId}`; }
   catch { /* A library whose path cannot be resolved is named by what was given; the refusal itself still says what is wrong. */ }

@@ -4,6 +4,7 @@
  * an installed plugin runs from bytes whose signature, form and publisher the Host has checked again, not from a record of having checked;
  * a content package whose files no longer match its declarations (a body, a resource's digest) is not read back, and does not run.
  */
+import { isStudioSandboxEntry } from "./plugin-studio-sandbox-folder.js";
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { atomicWriteFileSync, readSnapshotFile } from "@molis-ai/molis-work-storage";
@@ -97,6 +98,7 @@ export class PluginPackageStore {
     const root = join(this.home, 'plugin-packages');
     if (!existsSync(root)) return undefined;
     for (const name of readdirSync(root)) {
+      if (isStudioSandboxEntry(name)) continue;
       const path = join(root, name, BUNDLE_FILE);
       try {
         if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) continue;
@@ -120,6 +122,7 @@ export class PluginPackageStore {
     if (!existsSync(root)) return [];
     const versions: Array<{ version: string; saved_at: string }> = [];
     for (const name of readdirSync(root)) {
+      if (isStudioSandboxEntry(name)) continue;
       const path = join(root, name, BUNDLE_FILE);
       try {
         if (!lstatSync(path, { throwIfNoEntry: false })) continue;
@@ -137,6 +140,7 @@ export class PluginPackageStore {
     if (!existsSync(root)) return [];
     const releases: NonNullable<InstalledRelease['packaged']>[] = [];
     for (const name of readdirSync(root)) {
+      if (isStudioSandboxEntry(name)) continue;
       const dir = join(root, name);
       if (!lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) continue;
       const path = join(dir, BUNDLE_FILE);
@@ -158,6 +162,7 @@ export class PluginPackageStore {
     if (!existsSync(root)) return [];
     const releases: NonNullable<InstalledRelease['packaged']>[] = [];
     for (const name of readdirSync(root)) {
+      if (isStudioSandboxEntry(name)) continue;
       const dir = join(root, name);
       if (!lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) continue;
       const path = join(dir, BUNDLE_FILE);

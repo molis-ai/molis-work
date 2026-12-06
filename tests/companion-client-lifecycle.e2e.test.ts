@@ -53,7 +53,7 @@ async function fixture(t: TestContext, markup: string, script: string, reply: (p
         ${UI_REQUEST_CLIENT_SCRIPT}
         const actualMount=(${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})();window.mountedScopes=new WeakMap();
         window.mount=root=>{const scope=actualMount(root);if(scope)mountedScopes.set(root,scope);return scope;};window.parentView=document.querySelector('#parent');
-        const refreshHandlers=new Set();window.fireRefresh=()=>{for(const handler of refreshHandlers)void handler({trigger:"invalidated"});};
+        const refreshHandlers=new Set();window.fireRefresh=target=>{for(const handler of refreshHandlers)void handler({trigger:"invalidated",...(target?{target}:{})});};
         ${script}
       </script>`);return;
     }
@@ -91,14 +91,15 @@ const companionHost = (name: string) => `onRefresh:handler=>{refreshHandlers.add
 }}`;
 const gitMarkup = () => withPageText("zh", ["git"], () => renderGitBrowserDirectory() + renderGitBrowserResult());
 const fixedMarkup = '<button data-companion-refresh><span class="mw-spinner" hidden></span>刷新</button><p data-companion-status></p><div data-companion-content></div>';
-const state = (name: string) => name === "git" ? { workspace: { workspace_id: "ws" }, selected: null, view: { phase: "ready", head: "current", conflicts: [], staged: [], changes: [] } }
-  : { html: '<p data-current>current fixed content</p>' };
+const gitState = (workspace: string, changes: string[] = [], staged: string[] = [], head = "current") => ({
+  workspace: { workspace_id: workspace }, selected: null, next_cursor: null,
+  items: [...staged.map(path => ({ kind: "staged", path: [path], label: path })), ...changes.map(path => ({ kind: "changes", path: [path], label: path }))],
+  view: { phase: "ready", head, counts: { conflicts: 0, changes: changes.length, staged: staged.length } },
+});
+const state = (name: string) => name === "git" ? gitState("ws") : { html: '<p data-current>current fixed content</p>' };
 
 test("GITREF-01 GITREF-03 Git refresh keeps current row identity and focus, updates order and clears invalid scopes", { timeout: 30_000 }, async t => {
-  const view = (workspace: string, changes: string[], staged: string[] = []) => ({
-    ...state("git"), workspace: { workspace_id: workspace },
-    view: { phase: "ready", head: "current", conflicts: [], staged: staged.map(path => ({ path: [path], label: path })), changes: changes.map(path => ({ path: [path], label: path })) },
-  });
+  const view = gitState;
   let current = view("ws", ["note.md"]);
   const gates: Array<{ entered(): void; response: Promise<ReturnType<typeof view>> }> = [];
   const f = await fixture(t, `<section data-work-surface="git" data-companion="git">${gitMarkup()}</section>`, `
@@ -135,6 +136,62 @@ test("GITREF-01 GITREF-03 Git refresh keeps current row identity and focus, upda
   const failed = refresh(); await failed.entered; failed.fail(); await page.wait(ready);
   assert.equal(await page.evaluate("document.querySelectorAll('[data-git-path]').length"), 0, "a refused state read cannot leave an old scope interactive");
   assert.equal(await page.evaluate("document.querySelector('[data-git-history]').disabled"), true);
+  assert.deepEqual(await page.evaluate("errors"), []);
+});
+
+test("Git follows the cursors for files, operations and results, and a refresh rereads every row on show", { timeout: 30_000 }, async t => {
+  const workspace = { workspace_id: "ws" };
+  // The fixture pages like Git does: after the cursor (the last key shown), at most `page_size` rows.
+  const paged = <T>(rows: T[], url: URL, key: (row: T) => string) => {
+    const cursor = url.searchParams.get("cursor"), size = Number(url.searchParams.get("page_size"));
+    const after = cursor === null ? rows : rows.slice(rows.findIndex(row => key(row) === cursor) + 1), items = after.slice(0, size);
+    return { items, next_cursor: items.length < after.length ? key(items.at(-1)!) : null };
+  };
+  const files = Array.from({ length: 31 }, (_, n) => `file-${String(n).padStart(2, "0")}.md`);
+  const operations = Array.from({ length: 7 }, (_, n) => ({ review_id: "review-" + n, operation_id: "op-" + n, tool: "git-push", outcome: n === 6 ? "denied" : "succeeded" }));
+  const results = Array.from({ length: 31 }, (_, n) => ({ saved: null,
+    result: { outcome: "succeeded", review: { review_id: "result-" + n, requested_at: "2026-12-01T00:00:00Z", action: "stage", paths: [n + ".md"] } } }));
+  const asked: string[] = [];
+  const f = await fixture(t, `<section data-companion="git">${gitMarkup()}</section>`, `
+    const host={${companionHost("git")},reviews:{show:async()=>{}}};
+    window.boot=()=>(${pageFactory("git")})(host);boot();
+  `, (path, url) => {
+    asked.push(path + url.search);
+    if (path === "/git/state") {
+      const state = gitState("ws", files);
+      return { ...state, ...paged(state.items, url, row => row.label) };
+    }
+    if (path === "/git/summary") return { workspace, summary: {
+      branch: "main", remotes: [], branches: ["main"], staged: [], conflicted: [], merging: false, revision: "one",
+    } };
+    if (path === "/git/operations") return { workspace, ...paged(operations, url, row => row.review_id) };
+    assert.equal(path, "/git/results");
+    return { workspace, ...paged(results, url, row => row.result.review.review_id) };
+  }); if (!f) return;
+  const { page } = f, ready = "!document.querySelector('[data-git-refresh]').disabled";
+  const shown = {
+    files: "document.querySelectorAll('[data-git-path]').length", operations: "document.querySelectorAll('[data-git-operations] li').length",
+    results: "document.querySelector('[data-git-result-choice]').options.length",
+  };
+  await page.evaluate("parentView.hidden=false");
+  await page.wait("document.querySelector('[data-git-path]') && " + ready);
+  assert.deepEqual([await page.evaluate(shown.files), await page.evaluate(shown.operations)], [30, 6]);
+  assert.equal(await page.evaluate("document.querySelector('[data-git-group=unstaged] h4').textContent.endsWith('31')"), true, "the group counts every file, not the page");
+  await page.click("[data-git-changes-more]"); await page.wait("document.querySelector('[data-git-changes-more]').hidden");
+  await page.click("[data-git-operations-more]"); await page.wait("document.querySelector('[data-git-operations-more]').hidden");
+  assert.deepEqual(await page.evaluate("[...document.querySelectorAll('[data-git-operations] li')].map(e=>e.dataset.outcome).at(-1)"), "denied");
+  await page.click("[data-git-history]");
+  await page.wait("!document.querySelector('[data-git-results-more]').hidden");
+  await page.click("[data-git-results-more]"); await page.wait("document.querySelector('[data-git-results-more]').hidden");
+  await page.evaluate("{const choice=document.querySelector('[data-git-result-choice]');choice.value='result-30';choice.dispatchEvent(new Event('change'));}");
+  const before = asked.length;
+  // The open history is read last, inside the same refresh: once it is asked for, a released Refresh button means the reread is done.
+  await page.evaluate("fireRefresh()"); await until(() => asked.slice(before).some(query => query.startsWith("/git/results"))); await page.wait(ready);
+  assert.deepEqual(asked.slice(before).filter(query => !query.startsWith("/git/summary")).map(query => query.replace(/workspace_id=ws&?/u, "")),
+    ["/git/state?page_size=31", "/git/operations?page_size=7", "/git/results?page_size=31"], "each list rereads from its start, as many rows as are on show");
+  assert.deepEqual([await page.evaluate(shown.files), await page.evaluate(shown.operations), await page.evaluate(shown.results)], [31, 7, 31],
+    "a refresh does not fold any list back to its first page");
+  assert.equal(await page.evaluate("document.querySelector('[data-git-result-choice]').value"), "result-30", "the chosen result stays chosen");
   assert.deepEqual(await page.evaluate("errors"), []);
 });
 
@@ -347,7 +404,8 @@ for (const name of ["git"]) test(`${name} refreshes changed revisions, resumes a
     if(path.endsWith('/directory'))return {result:{outcome:'directory',entries:[{name:'version-'+revision,kind:'file',path:['version-'+revision]}]}};
     if(path.endsWith('/summary'))return {summary:null,workspace:{workspace_id:'ws'}};
     if(path.endsWith('/reviews'))return {reviews:[],html:'',omitted:0};
-    const value=state(path.split('/')[1]!);return name==='git' && path==='/git/state'?{...value,view:{...value.view,head:'version-'+revision}}:value;
+    if(name==='git' && path==='/git/state'){const value=gitState('ws');return {...value,view:{...value.view,head:'version-'+revision}};}
+    return state(path.split('/')[1]!);
   });if(!f)return;
   const {page,count,blocked,pending,aborted}=f, key=`GET /${name}/state`;
   const visible=(n:number)=>`document.querySelector('[data-git-status]').textContent==='version-${n}'`;
@@ -376,7 +434,7 @@ test("SYS-50: a Git refresh waits for the open difference, then refreshes withou
     if (path.endsWith("/reviews")) return { reviews: [], html: "", omitted: 0 };
     if (path === "/api/host/plugin-page-actions") return { html: '<p class=current-diff>fixed difference</p>' };
     if (path === "/git/prepare-index") return {};
-    return { ...state("git"), view: { phase: "ready", head: "version-" + revision, conflicts: [], staged: [], changes: [{ path: ["note.md"], label: "note.md" }] } };
+    return gitState("ws", ["note.md"], [], "version-" + revision);
   }); if (!f) return;
   const { page, count, blocked, pending } = f, diff = "POST /git/diff";
   await page.evaluate("parentView.hidden=false");
@@ -414,7 +472,7 @@ test("SSC-15 Git offers 「设为输出」 beside a refusal that the folder is o
       if (prepared === 2) throw refusal("projects.directory_input_only", "这个目录只作输入，设为输出目录后才能写入或在里面运行");
       return {};
     }
-    return { ...state("git"), view: { phase: "ready", head: "current", conflicts: [], staged: [], changes: [{ path: ["note.md"], label: "note.md" }] } };
+    return gitState("ws", ["note.md"]);
   }); if (!f) return;
   const { page, count } = f;
   await page.evaluate("parentView.hidden=false");
@@ -446,7 +504,7 @@ test("T405-GIT-01 a late index decision cannot consume a preparing or pending co
     if (path.endsWith("/summary")) return { workspace: { workspace_id: "ws" }, summary: {
       branch: "main", head_commit: "head", remotes: [], branches: ["main"], staged: ["note.md"], conflicted: [], merging: false, revision: "one",
     } };
-    if (path.endsWith("/operations")) return { workspace: { workspace_id: "ws" }, operations: [{ operation_id: operationId, review_id: "commit-current", tool: "git-commit", outcome }] };
+    if (path.endsWith("/operations")) return { workspace: { workspace_id: "ws" }, next_cursor: null, items: [{ operation_id: operationId, review_id: "commit-current", tool: "git-commit", outcome }] };
     return state("git");
   }); if (!f) return;
   const { page, count, blocked, pending } = f, post = "POST /git/operations";
@@ -488,7 +546,7 @@ test("T405-GIT-02 a failed or hidden commit-result read preserves its identity a
     } };
     if (path.endsWith("/operations")) {
       if (fail) return Promise.reject(new Error("controlled result read failure"));
-      return { review_id: "commit-current", workspace: { workspace_id: "ws" }, operations: [{ operation_id: operationId, review_id: "commit-current", tool: "git-commit", outcome }] };
+      return { review_id: "commit-current", workspace: { workspace_id: "ws" }, next_cursor: null, items: [{ operation_id: operationId, review_id: "commit-current", tool: "git-commit", outcome }] };
     }
     return state("git");
   }); if (!f) return;
@@ -505,7 +563,7 @@ test("T405-GIT-02 a failed or hidden commit-result read preserves its identity a
   blocked.add(read); await page.evaluate("void decide('settled');true");
   await until(() => pending.has(read));
   await page.evaluate("parentView.hidden=true"); await until(() => aborted.includes(read));
-  pending.get(read)![0]!.end(JSON.stringify({ workspace: { workspace_id: "ws" }, operations: [{ operation_id: operationId, review_id: "commit-current", tool: "git-commit", outcome: "succeeded" }] }));
+  pending.get(read)![0]!.end(JSON.stringify({ workspace: { workspace_id: "ws" }, next_cursor: null, items: [{ operation_id: operationId, review_id: "commit-current", tool: "git-commit", outcome: "succeeded" }] }));
   assert.equal(await page.evaluate("document.querySelector('[data-git-commit-message]').value"), "retained draft", "a hidden late read cannot clear a draft");
   blocked.delete(read); await page.evaluate("parentView.hidden=false");
   await page.wait("!document.querySelector('[data-git-refresh]').disabled");
@@ -527,7 +585,7 @@ test("T405-GIT-03 a commit settled before its prepare response arrives is reconc
     if (path.endsWith("/summary")) return { workspace: { workspace_id: "ws" }, summary: {
       branch: "main", head_commit: "head", remotes: [], branches: ["main"], staged: ["note.md"], conflicted: [], merging: false, revision: "one",
     } };
-    if (path.endsWith("/operations")) return { workspace: { workspace_id: "ws" }, operations: [{ operation_id: operationId, review_id: "commit-current", tool: "git-commit", outcome }] };
+    if (path.endsWith("/operations")) return { workspace: { workspace_id: "ws" }, next_cursor: null, items: [{ operation_id: operationId, review_id: "commit-current", tool: "git-commit", outcome }] };
     return state("git");
   }); if (!f) return;
   const { page, count, blocked, pending } = f, post = "POST /git/operations";
@@ -564,7 +622,7 @@ for (const phase of ["reading", "shown"]) test(`SYS-51: a late Git decision pres
     if (path === "/api/host/plugin-page-actions") return { html: '<p class=current-diff>fixed difference</p>' };
     if (path === "/git/prepare-index") return {};
     if (path === "/git/diff") return { result: { outcome: "diff" }, selected: selected(++reads) };
-    return { ...state("git"), view: { phase: "ready", head: "current", conflicts: [], staged: [], changes: [{ path: ["note.md"], label: "note.md" }] } };
+    return gitState("ws", ["note.md"]);
   }); if (!f) return;
   const { page, count, blocked, pending } = f, diff = "POST /git/diff";
   await page.evaluate("parentView.hidden=false");
@@ -598,7 +656,7 @@ test("QEA-78 a known Git review retries its failed presentation without preparin
     if (path === "/git/diff") return { result: { outcome: "diff" }, selected };
     if (path === "/api/host/plugin-page-actions") return { html: '<p class=current-diff>fixed difference</p>' };
     if (path === "/git/prepare-index") return { review_id: "existing-review" };
-    return { ...state("git"), view: { phase: "ready", head: "current", conflicts: [], staged: [], changes: [{ path: ["note.md"], label: "note.md" }] } };
+    return gitState("ws", ["note.md"]);
   }); if (!f) return;
   const { page, count } = f;
   await page.evaluate("parentView.hidden=false");

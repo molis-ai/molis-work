@@ -7,7 +7,7 @@
 本机的安全边界写成一张表：每条不变量写清**被拒绝的是什么**、**守住它的代码在哪**、**断言拒绝本身的测试是哪几个**。设计来源：[specs/archive/repository-anti-corruption](../../specs/archive/repository-anti-corruption/spec.md) §6（初稿）与 §4.18（W2-19）。
 
 - 一条不变量的测试必须断言**拒绝**（状态码、错误码、没有被写的记录），不能只证明正常路径能走通。
-- 表由门禁看住：`pnpm health:check` 的 `security invariants` 规则（`scripts/gates/security-invariants.mjs`）检查每一行严格保持五列（防止未转义 `|` 静默错列）、点名的测试文件存在、每一个「标题片段」（一个文件后面可以连写几个，一个都不漏）确在文件里、「CI 里跑」一列的文件确实被 CI 跑到（`test:security`、`test:security:macos`、`test:contracts`、`ci.yml`，或 Verify 产品子集里列着、不在隔离表里的用例；子集清单本身有错时一条都不算），且标有 `@requires-platform darwin` 或带 darwin-only `skip` 的用例若列在「CI 里跑」一列，必须真正由 `.github/workflows/ci.yml` 中的 `macos-latest` 作业（`security-invariants-macos`）运行，不允许 Linux-only 作业下 0 执行报绿；每个 `tests/security-invariants-*.test.ts` 与 `*.e2e.test.ts` 都被某一行点名；「代码位置」一列反引号里的每个 `.ts` 路径都是从仓库根写起的已跟踪文件（可带行号，行号不查），简称、越出根或别处同名文件都报记录与行。上游来源写成指向具体提交的 Markdown 链接，已删的文件用文字说明，不写成代码路径。改了测试名或搬了文件就改对应独立记录。
+- 表由门禁看住：`pnpm health:check` 的 `security invariants` 规则（`scripts/gates/security-invariants.mjs`）检查每一行严格保持五列（防止未转义 `|` 静默错列）、点名的测试文件存在、每一个「标题片段」（一个文件后面可以连写几个，一个都不漏）确在文件里、「CI 里跑」一列的文件确实被 CI 跑到（`test:security`、`test:security:macos`、`test:contracts`、`ci.yml`，或 Verify 产品子集里列着、不在隔离表里的用例；子集清单本身有错时一条都不算），且标有 `@requires-platform darwin` 或带 darwin-only `skip` 的用例若列在「CI 里跑」一列，必须真正由 `.github/workflows/ci.yml` 中的 `macos-latest` 作业（`security-invariants-macos`）运行，不允许 Linux-only 作业下 0 执行报绿；桌面壳的 Rust 用例写成 `apps/desktop/…/文件.rs`「#[test] 函数名」，函数名必须是那个文件里一个 `#[test]` 函数的名字，列在「CI 里跑」一列时还要求 CI 有一个拦合并的作业跑 `node scripts/gates/native-checks.mjs rust`（它跑 `cargo test`；用户 2026-12-06 定，不再需要另挂一条查 Rust 源码的 TS 用例）；每个 `tests/security-invariants-*.test.ts` 与 `*.e2e.test.ts` 都被某一行点名；「代码位置」一列反引号里的每个 `.ts` 路径都是从仓库根写起的已跟踪文件（可带行号，行号不查），简称、越出根或别处同名文件都报记录与行。上游来源写成指向具体提交的 Markdown 链接，已删的文件用文字说明，不写成代码路径。改了测试名或搬了文件就改对应独立记录。
 - CI 里跑的集合是四处：根 `package.json` 的 `test:security`（Linux `security-invariants` 作业）、`test:security:macos`（macOS `security-invariants-macos` 作业，覆盖 `@requires-platform darwin` 及含 darwin-only 用例的安全不变量文件）、`test:contracts` 里已有的几条（动作网关、`beforeEffect`、MCP 授权），以及 `ci.yml` 其它作业/步骤单独跑的几条（例如 `checks` 作业的「Build product contracts hold」步骤跑 `tests/secret-scan.test.ts`）；门禁按这四处核对「CI 里跑」一列。尚未纳入 CI 的整机或浏览器用例列在「只在本机跑」一列。
 - **这一步挡合并**（决定 #14，本次按只许变严合同落实）：`ci.yml` 的 `security-invariants` 与 `security-invariants-macos` 作业均在 `Verify` 的必过结果里。含代码的合并组跑完整安全不变量清单。PR 上 Linux 读 `security_mode`，macOS 读 `macos_mode`。各自选择成功时，`some` 运行选中文件，`none` 跳过。安全不变量改动、`whole` 或选择失败均跑整套。Verify 直接读取选择器结果和对应 mode，逐项核合法 skipped；失败或取消的作业不放行。选择器本身是辅助依赖，不替代实际测试结果。直推、每晚、手动整套跑，可信已验 push 按原队列证明复用。
 - Computer Use 已在 main：助理电脑 socket 在 S-04，桌面动作的拒绝在 S-25。
@@ -69,7 +69,7 @@ node scripts/run-tests.mjs tests/security-invariants-local-entry.test.ts   # 单
 
 1. 写清它拒绝什么，写一个**会失败的**测试（先在没有这条保护的代码上看它红）。
 2. 找不到拒绝的代码，就是安全缺陷：补最小的拒绝，在提交说明和 PR 里写明这是补洞。
-3. 在 `docs/system/security-invariants/` 新建 `S-<语义名称>.md`（不复用已有 ID），写一行代码位置和测试（路径加「标题片段」）。测试能在 Linux 上稳定跑过，就放进 `test:security`，并写进“CI 里跑”一列；否则放“只在本机跑”并说明原因。
+3. 在 `docs/system/security-invariants/` 新建 `S-<语义名称>.md`（不复用已有 ID），写一行代码位置和测试（路径加「标题片段」；桌面 Rust 用例写 `.rs` 路径加「#[test] 函数名」）。测试能在 Linux 上稳定跑过，就放进 `test:security`，并写进“CI 里跑”一列；否则放“只在本机跑”并说明原因。
 4. 门禁红了就按它说的改对应记录。
 
 ## 4. 开放项（没有守住，或守住的范围有限）

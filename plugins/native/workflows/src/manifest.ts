@@ -44,6 +44,7 @@ export const workflowsManifest: PluginManifest = {
     { route_id: "workflows.instance_stop", method: "POST", path: "/workflows/instances/:id/stop", max_body_bytes: WORKFLOWS_BODY_BYTES },
     { route_id: "workflows.instance_undo_step", method: "POST", path: "/workflows/instances/:id/undo-step", max_body_bytes: WORKFLOWS_BODY_BYTES },
     { route_id: "workflows.get", method: "GET", path: "/workflows/:id" },
+    { route_id: "workflows.instances", method: "GET", path: "/workflows/:id/instances" },
     { route_id: "workflows.update", method: "POST", path: "/workflows/:id", max_body_bytes: WORKFLOWS_BODY_BYTES },
     { route_id: "workflows.delete", method: "POST", path: "/workflows/:id/delete", max_body_bytes: WORKFLOWS_BODY_BYTES },
     { route_id: "workflows.instance_start", method: "POST", path: "/workflows/:id/instances", max_body_bytes: WORKFLOWS_BODY_BYTES },

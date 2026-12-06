@@ -123,7 +123,7 @@ pnpm --dir packages/plugin-sdk pack --pack-destination "$plugin_packages_dir"
 平台恪守**【不干涉原则】**，运行期只强制守住 `C-01..C-12` 硬安全底线与 `UnifiedPermissionService`（含同域跨能力默认放行），不再干涉插件的行为、决定与表现，不再以 60 秒累计 CPU SIGKILL、3 秒 SQL 强杀、进程组强杀、插件签名仪式或字面风格拦截惩罚插件与用户（决定 70）。发布与打包前请区分两类检查：
 
 - **硬门禁（必过）**：仅限真安全边界（无密钥泄露 `C-02`、无 `..` 路径逃逸 `C-03`、禁 npm 安装脚本、统一单扩展进程与 `srcdoc` 隔离及独立分区库边界 `C-10`）与包体可正常加载启停。
-- **Development guidance.** Choose the Manifest integrations and refresh policies that suit the plugin. Page lists, stream large objects, let CSS handle visual overflow, and support cancellation for long-running work. Check indexing, state transitions, language coverage and reversible edits where relevant. Studio’s planned Advanced Settings carry the author’s preferences into the Builder prompt and isolated sandbox. Build advisories are already available in `warnings`. [Platform integration settings](elements.md#4-plugin-studio-advanced-settings)
+- **Development guidance.** Choose the Manifest integrations and refresh policies that suit the plugin. Page lists, stream large objects, let CSS handle visual overflow, and support cancellation for long-running work. Check indexing, state transitions, language coverage and reversible edits where relevant. Studio’s Advanced Settings carry the author’s preferences into the Builder prompt as soft guidance. Build advisories are already available in `warnings`. [Platform integration settings](elements.md#4-plugin-studio-advanced-settings)
 
 ## 测试
 

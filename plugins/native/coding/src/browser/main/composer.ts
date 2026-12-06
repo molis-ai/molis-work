@@ -1,4 +1,3 @@
-import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { format, renderCodingRoundMaterials, type MwCodingRoundMaterialItem, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { el, errorMessage } from "../dom.js";
 import { refreshState } from "./configuration.js";
@@ -225,10 +224,3 @@ export async function recoverAndContinue(page: Page, runId: string) {
   if (recovered && lifetime.alive && s.current === id) await continueRound(page, runId);
 }
 
-/** How soon the conversation reads again: quickly while a round works, slowly when nothing runs. */
-export function conversationDelay(page: Page): number {
-  const { s } = page, run = s.lastRun;
-  if (!run) return 2500;
-  if (["starting", "running", "compacting", "pausing"].includes(run.phase)) return s.liveRun ? 1200 : 350;
-  return isTerminalOrReconcilingAgentPhase(run.phase) ? 2500 : 1000;
-}

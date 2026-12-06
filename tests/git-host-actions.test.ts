@@ -42,7 +42,7 @@ test("Git's actions keep fixed ownership and reject impersonation", { timeout: 3
   await assert.rejects(client.invoke(foreign, gitActions.state, {}), { code: "actions.owner_mismatch" });
   assert.equal(reads, 0);
   const git = await bound.invoke(gitActions.state, {});
-  assert.equal(git.view.phase, "ready"); assert.equal(git.view.staged[0]?.path[0], "note.txt");
+  assert.equal(git.view.phase, "ready"); assert.equal(git.items.find(item => item.kind === "staged")?.path[0], "note.txt");
   const diff = await bound.invoke(gitActions.selectDiff, { workspace_id: workspaceId, path: ["note.txt"], side: "index" });
   assert.equal(diff.result.outcome, "diff"); assert.ok(diff.selected?.reference);
   const published = await host.withProject(reference, runtime => runtime.processItems.query.getArtifactVersion(f.projectId, diff.selected!.reference));

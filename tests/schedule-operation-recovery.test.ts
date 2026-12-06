@@ -55,13 +55,13 @@ test('operation recovery is a public authorized Host/HTTP action; plugin callers
   assert.deepEqual([other.operation.state, other.operation.occurrences.map(item => item.state)], [view.state, view.occurrences.map(item => item.state)]);
   assert.deepEqual(rows(), held);
   // The ownership lookup has yielded to discovery. Replace the installation at the write's permission check.
-  let switched = false, changes = 0;
+  let switched = false;
   const atCommit = bindActionClient(f.client, () => ({ ...caller, validate_permissions() {
     if (!switched) { switched = true; repository.save({ ...installed, installation_generation: 'next-install' }); }
   } }));
-  const routes = new SchedulePluginRouteTable(createScheduleRouteHandlers({ actions: atCommit, changed() { changes++; } }));
+  const routes = new SchedulePluginRouteTable(createScheduleRouteHandlers({ actions: atCommit }));
   const response = await routes.handle({ method: 'POST', pathname: `/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/operations/${id}/recover`, query: new URLSearchParams(), body: input });
-  assert.equal(response?.status, 200); assert.equal(changes, 1);
+  assert.equal(response?.status, 200);
   assert.equal((response?.body as { operation: ScheduledOperationView }).operation.state, 'completed');
   assert.equal(getScheduledOperation(db, id)?.installationGeneration, 'next-install');
   await assert.rejects(bound.invoke(scheduleActions.recoverOperation, input), /已经完成/);

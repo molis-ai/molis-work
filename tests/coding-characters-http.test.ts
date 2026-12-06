@@ -5,9 +5,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
-import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { openCharacters } from "@molis-ai/molis-work-module-characters";
-import { CHARACTER_ARTIFACT_TYPE, characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
+import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
 import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, charactersProvider, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { AGENT_RUNTIME_CAPABILITIES, agentHostCapabilities as agent, type AgentFrozenCharacter, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -23,9 +22,7 @@ test("ROLE-07 ROLE-13 Coding saves a stable role choice, blocks an unavailable o
   const member = personal.service.roles.addMember(DEMO_PROJECT_ID, draft.character_id); personal.service.roles.addMember(DEMO_PROJECT_ID, other.character_id);
   const ref = { kind: "project" as const, member_id: member.current.member_id };
   // A newer version of the original after the choice: the choice stays the member, never a version.
-  personal.service.update(draft.character_id, draft.revision, { title: "原角色", instructions: "新要求", host_tools: null });
-  const ports = () => ({ db: store.db, appendEvent: (event: Parameters<LocalProjectDatabase["appendEvent"]>[0]) => store.appendEvent(event), eventCursor: (projectId: string) => store.eventCursor(projectId) });
-  const artifacts = () => new ArtifactsModule(ports());
+  personal.service.update(draft.character_id, { title: "原角色", instructions: "新要求", host_tools: null });
   const sessions = codingSessions(home, DEMO_PROJECT_ID);
   for (const id of ["app", "new", "fresh"]) await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: id, title: id, runtime_id: "prologue", at: new Date().toISOString() });
   const starts: AgentStartRequest[] = []; let created = 0;
@@ -44,10 +41,8 @@ test("ROLE-07 ROLE-13 Coding saves a stable role choice, blocks an unavailable o
     if (withCharacters.has(project.registry)) return project;
     withCharacters.add(project.registry);
     servesRoles(project);
-    const library = artifacts();
-    const provider = charactersProvider({ project_id: DEMO_PROJECT_ID, artifacts: library, processItems: new ProcessItemsModule(ports()) }, {
-      actorId: "web-user", open: () => ({ service: personal.service, close: () => {} }),
-      references: () => library.query.listArtifacts(DEMO_PROJECT_ID, { artifact_type_id: CHARACTER_ARTIFACT_TYPE, schema_version: 1 }).map(({ artifact_id, version }) => ({ artifact_id, version })) });
+    const provider = charactersProvider({ project_id: DEMO_PROJECT_ID }, {
+      actorId: "web-user", open: () => ({ service: personal.service, close() {} }) });
     // ROLE-13: each role read is counted where Characters answers it.
     project.registry.registerProvider({ ...provider, handlers: provider.handlers.map(handler => handler.capability_id in roleCalls
       ? { ...handler, handle: (...args: Parameters<typeof handler.handle>) => { roleCalls[handler.capability_id]++; return handler.handle(...args); } } : handler) });
@@ -100,17 +95,18 @@ test("ROLE-07 ROLE-13 Coding saves a stable role choice, blocks an unavailable o
     await ok(request("", "PATCH", { character: ref }, "new"));
     const current = personal.service.roles.memberRole(DEMO_PROJECT_ID, ref.member_id)!;
     pinned = personal.service.roles.snapshot(DEMO_PROJECT_ID, current.current);
-    personal.service.update(draft.character_id, 2, { title: "原角色", instructions: "后来的要求", host_tools: null, action_tools: [] });
+    personal.service.update(draft.character_id, { title: "原角色", instructions: "后来的要求", host_tools: null, action_tools: [] });
     const afterChange = await counted(() => ok(start()));
-    assert.equal(afterChange.list, 0, "B36F-01: a continuation prepares tools from the already frozen role after its original changes");
-    personal.service.roles.setMemberState(DEMO_PROJECT_ID, ref.member_id, member.revision, "disabled");
-    const continuation = await counted(() => ok(start()));
-    assert.equal(continuation.list, 0, "B36F-01: the pinned role is still used when choosing it anew is forbidden");
+    assert.equal(afterChange.list, 1, "a new round reads the current role and tool selection");
+    personal.service.roles.setMemberState(DEMO_PROJECT_ID, ref.member_id, "disabled");
+    const continuation = await counted(() => start());
+    assert.equal(continuation.result.status, 400);
+    assert.equal(continuation.list, 1, "a disabled member cannot start the next round");
     assert.deepEqual(starts.at(-1)?.character, ref);
     // Plan C: a turned-off role is not chosen anew, but the session that already holds it keeps its task draft.
     assert.equal((await request("", "PATCH", { character: ref }, "new")).status, 400);
     await ok(request("", "PATCH", { draft: "来源停用仍能保存",expected_input_revision:0 }, "new"));
-    assert.equal((await start({}, "new")).status, 400);assert.equal(created, 1);assert.equal(starts.length, 3);
+    assert.equal((await start({}, "new")).status, 400);assert.equal(created, 1);assert.equal(starts.length, 2);
     assert.equal((await request("", "GET", undefined, "new")).body.draft, "来源停用仍能保存");
     const turnedOff = (await request("/characters")).body.characters.find((item: any) => item.ref.member_id === ref.member_id);
     assert.deepEqual([turnedOff.available, turnedOff.reason], [false, "disabled"]);

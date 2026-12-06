@@ -16,10 +16,10 @@ export function subagentExecution(authority: AgentStartAuthority, runtimeId: str
     const character = parent.character;
     if (character) {
       const declared = authority.manifest.characters;
-      if (declared?.selection !== "optional-role" || declared.scope !== "owner" || !declared.role_ids.includes(parent.role_id) || !authority.characterVersion) {
+      if (declared?.selection !== "optional-role" || declared.scope !== "owner" || !declared.role_ids.includes(parent.role_id) || !authority.readCharacter) {
         throw agentErrors.role_execution_exceeded("原角色已不可用");
       }
-      const current = authority.characterVersion(character.version, owner.actor_id);
+      const current = authority.readCharacter(character.ref, owner.actor_id);
       if (!currentCharacterMatches(character, current, owner.project_id, owner.actor_id)) {
         throw agentErrors.role_execution_exceeded("原角色已不可用");
       }

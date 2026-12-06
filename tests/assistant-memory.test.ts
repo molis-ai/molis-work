@@ -372,14 +372,14 @@ test("memory switches hold the same when a Character carries the round; turning 
   host.register(adapter);
   // The role this project added: chosen by its stable member id, frozen at the member's saved version when the round starts.
   const editorRef = { kind: "project" as const, member_id: "editor" };
-  const editor = { version: { kind: "project", member_id: "editor", member_version: 2, original: { kind: "personal", character_id: "editor", version: 1 } },
+  const editor = { ref: { kind: "project", member_id: "editor", original: { kind: "personal", character_id: "editor" } },
     character_id: "editor", title: "严格的编辑", instructions: "你是严格的编辑：每次回答先列出三处可改进的地方。", host_tools: null,
     project_id: "project-a", owner_actor_id: LOCAL_PERSON_ACTOR_ID, saved_at: "2026-09-28T00:00:00.000Z" };
   const catalog = { in_project: true, originals: [], defaults: { personal: null, project: null }, effective: { kind: "assistant", source: "assistant" },
-    members: [{ title: editor.title, availability: { available: true }, role: { current: editor.version } }] };
+    members: [{ title: editor.title, availability: { available: true }, role: { current: editor.ref } }] };
   const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
     authority: async work => ({ ...assistantAuthority(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
-      memory: (task: string) => service.memory.memoryForRound(work, task), resolveCharacter: () => structuredClone(editor) as never, characterVersion: () => structuredClone(editor) as never }),
+      memory: (task: string) => service.memory.memoryForRound(work, task), resolveCharacter: () => structuredClone(editor) as never, readCharacter: () => structuredClone(editor) as never }),
     characters: async () => structuredClone(catalog) as never,
     projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources }, LOCAL_PERSON_ACTOR_ID);
   const tools = (body: any) => (body.tools as Array<{ name: string }>).map(tool => tool.name);

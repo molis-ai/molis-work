@@ -6,7 +6,7 @@ import type { MemoryCaller, MemoryService } from "./service.js";
 import type { MemoryOperations } from "./operations.js";
 import type { MemoryPromotion } from "./promotion.js";
 import type { Located, MemoryScopeCommands } from "./scope-commands.js";
-import { disownAutomatic, visibleTo } from "./places.js";
+import { disableEarlierContentUndo, visibleTo } from "./places.js";
 import { memoryErrors } from "./errors.js";
 import { sameWords } from "./text.js";
 import { toEntryMeta } from "./facts.js";
@@ -94,7 +94,7 @@ export class MemoryDuplicates {
       throw memoryErrors.conflict("原重复项已经接受遗忘，不能补入来源或返回旧正文");
     ledger.transaction(() => {
       const result = { outcome: "duplicate" as const, memory_id: current.entry.memory_id, version: current.entry.version };
-      if (adopting) disownAutomatic(ledger, current.entry.memory_id);
+      if (adopting) disableEarlierContentUndo(ledger, current.entry.memory_id, current.entry.version);
       if (!unsaid) this.ports.promotions.link(caller.actor_id, current.entry.memory_id, input.sources ?? []);
       operations.committed(caller, mark, result);
       operations.committed(caller, operations.find(caller, "commit")!, result);

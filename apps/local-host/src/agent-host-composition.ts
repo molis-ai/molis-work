@@ -23,7 +23,7 @@ import {
 } from "@molis-ai/molis-work-service-agent-host";
 import { shippedOwnerManifest } from "./host-surfaces.js";
 import { CHARACTER_PLUGIN_ID } from "@molis-ai/molis-work-contracts/modules/characters";
-import { readRoleVersion, resolveRoleCharacter } from "./characters-host.js";
+import { readCurrentRole, resolveRoleCharacter } from "./characters-host.js";
 import type { ProjectDirectories, ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { PrepareProjectDirectory } from "./project-capabilities.js";
 import type { ProjectGuidanceView } from "@molis-ai/molis-work-contracts/modules/project-guidance";
@@ -406,7 +406,7 @@ async function startAuthority(
       };
     },
     ...(takesRoles ? { resolveCharacter: (choice, actorId) => resolveRoleCharacter(homeDirectory, actorId, runtime.project_id, choice),
-      characterVersion: (version, actorId) => readRoleVersion(homeDirectory, actorId, runtime.project_id, version) } : {}),
+      readCharacter: (version, actorId) => readCurrentRole(homeDirectory, actorId, runtime.project_id, version) } : {}),
     project_prompts: await projectPrompts(runtime, localHost),
     // The platform memory under the Agent work switch: the person's and this project's, where they apply.
     memory: (task, context) => memoryForAgentRun(localHost, { project_id: runtime.project_id, task, plugin_id: pluginId,

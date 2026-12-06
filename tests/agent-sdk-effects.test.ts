@@ -327,15 +327,15 @@ for (const invalidation of ["plugin-stopped", "character-removed"] as const)
       resolveCredential: async () => "fixture-only" });
     const directory = { canonical_path: home, realpath_verified: true };
     // The person's original at a fixed version, as Characters pins it (role-service-design §5).
-    const character: AgentFrozenCharacter = { version: { kind: "personal", character_id: "verifier", version: 1 }, character_id: "verifier", title: "Verifier",
+    const character: AgentFrozenCharacter = { ref: { kind: "personal", character_id: "verifier" }, character_id: "verifier", title: "Verifier",
       instructions: "Verify before answering.", host_tools: null, project_id: null, owner_actor_id: "person", saved_at: "2026-10-15T00:00:00Z" };
     const resolveCharacter = () => { if (!characterAvailable) throw new Error("Character removed"); return structuredClone(character); };
-    const characterVersion = () => { if (!characterAvailable) throw new Error("Character version removed"); return structuredClone(character); };
+    const readCharacter = () => { if (!characterAvailable) throw new Error("Character removed"); return structuredClone(character); };
     const host = new AgentHost(); host.register(adapter);
     const permits = hostPluginPermits(testPluginUuid("com.example.switcher"));
     const local = new LocalHost<null>({ runtimeFactory: { open: () => null, close: () => {} }, pluginPermits: permits.pluginPermits });
     registerAgentHostCapabilities<null>({ register: (definition, handler) => local.registerAction(definition, handler) }, { agentHost: () => host, projectId: () => "project",
-      authority: () => ({ manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [home], resolveCharacter, characterVersion }) });
+      authority: () => ({ manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [home], resolveCharacter, readCharacter }) });
     const reference = { project_id: "project", storage_key: join(home, "project.db") }, client = local.actionClient(reference);
     // The plugin instance that starts the round, started by the Host for the person: its calls present the caller the Host issued
     // its session (S-15), and that caller refuses once the instance stops (apps/local-host/src/plugin-host-services.ts).
@@ -356,7 +356,7 @@ for (const invalidation of ["plugin-stopped", "character-removed"] as const)
     for (;;) { view = await adapter.read(handle.ref); if (["completed", "failed", "stopped", "cancelled"].includes(view.phase)) break;
       assert.ok(Date.now() < deadline, "the round did not end"); await new Promise(resolve => setTimeout(resolve, 10)); }
     assert.deepEqual(requests, [{ endpoint: modelEndpoint, model: "START" }], "the new endpoint received nothing");
-    const reason = invalidation === "plugin-stopped" ? "此插件实例已停止，请重新打开" : "这一轮所用的角色版本已移出或删除，请另选角色后继续";
+    const reason = invalidation === "plugin-stopped" ? "此插件实例已停止，请重新打开" : "这一轮所用的角色已移出或删除，请另选角色后继续";
     assert.equal(view.phase, "failed");
     assert.equal(view.stop_reason, `EFFECT_NOT_AUTHORIZED: The App refused this network dispatch before sending: ${reason}`, "the round says why it ended");
     // The switch took effect at that call boundary (the SDK's model-switched), and the call it took effect for was refused before

@@ -242,10 +242,14 @@ export function actionPermission(service: () => UnifiedPermissionService | undef
     // ones whose running actions it is made inside (`enclosing_plugins`). Each is asked about what the action names (C-11: only narrows).
     const through = [...new Set([caller.delegated_by, ...(caller.enclosing_plugins ?? [])])]
       .filter((id): id is string => id !== undefined && id !== plugin && id !== provider.plugin_id);
-    // A person's, Agent's or workflow's call (one a plugin handed on, or one made inside a plugin's call) is the original caller's to hold; it is
-    // asked here only of the plugins it passes through. Handed back into the delegating plugin's own actions (its scene, its page through its
-    // directory) there is no other plugin to ask, so the original caller's own permissions decide, as before (C-11 only narrows).
-    if (plugin === undefined && through.length === 0) return true;
+    if (plugin === undefined) {
+      // This port answers a plugin's own call and a call a plugin handed on (`delegated_by`). Any other call (a person's, an Agent's or a
+      // workflow's own, even one that names outer plugins, which the Host never builds) is not one it answers for, so it is refused (PW-7).
+      if (caller.delegated_by === undefined) return false;
+      // Handed on: the original caller's to hold, asked here only of the plugins it passes through. Handed back into the delegating plugin's
+      // own actions (its scene, its page through its directory) there is no other plugin to ask: the caller's own permissions decide (C-11).
+      if (through.length === 0) return true;
+    }
     const own = plugin !== undefined && provider.plugin_id === plugin;
     if (own && through.length === 0) return true;
     const permissions = service();

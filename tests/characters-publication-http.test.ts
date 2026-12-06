@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { readRoleVersion, resolveRoleCharacter } from "../apps/local-host/dist/characters-host.js";
+import { readCurrentRole, resolveRoleCharacter } from "../apps/local-host/dist/characters-host.js";
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import { renderCharacters, platformSurfaceClientScript } from "@molis-ai/molis-work-app-workbench";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -41,60 +41,49 @@ test("ROLE-01 ROLE-04 ROLE-07 ROLE-08 roles are saved, added to a project, froze
   const a = (method: string, path: string, body?: unknown, authorized = true) => request(first.project_id, method, path, body, authorized);
   const b = (method: string, path: string, body?: unknown) => request(second.project_id, method, path, body);
   const patch = { title: "证据核对 <script>", instructions: "先验证实际结果。\n未验证项目保留 UNVERIFIED。", host_tools: ["read-file", "search"] };
-  assert.equal((await a("POST", "/drafts", patch, false)).status, 403);
-  // ROLE-01: creating a role saves its first version at once.
-  const created = await a("POST", "/drafts", { ...patch, owner_actor_id: "other" }); assert.equal(created.status, 200, JSON.stringify(created.body));
-  assert.equal(created.body.version, 1);
-  const id = created.body.draft.character_id, path = `/drafts/${id}`;
+  assert.equal((await a("POST", "/originals", patch, false)).status, 403);
+  // ROLE-01: creating a role makes it available at once.
+  const created = await a("POST", "/originals", { ...patch, owner_actor_id: "other" }); assert.equal(created.status, 200, JSON.stringify(created.body));
+  assert.equal(created.body.character.instructions, patch.instructions);
+  const id = created.body.character.character_id, path = `/originals/${id}`;
   // RAC-71: the Host's door answers what the person's action answers: a role that is not there and a body that is no object are 400.
-  const missing = await a("POST", "/drafts/missing/state", { expected_revision: 1, state: "disabled" });
+  const missing = await a("POST", "/originals/missing/state", { state: "disabled" });
   assert.deepEqual([missing.status, missing.body.code], [400, "characters.not_found"]);
   const shapeless = await a("POST", path + "/state", [1]);
   assert.deepEqual([shapeless.status, shapeless.body.code], [400, "actions.input_invalid"]);
   // ROLE-04: a member in this project, both sections following the original.
   const added = await a("POST", "/members", { character_id: id }); assert.equal(added.status, 200, JSON.stringify(added.body));
   const member = added.body.role.current.member_id as string, choice = { kind: "project", member_id: member } as const;
-  assert.equal(added.body.role.current.original.version, 1);
+  assert.deepEqual(added.body.role.current.original, { kind: "personal", character_id: id });
   const frozen = resolveRoleCharacter(home, "web-user", first.project_id, choice);
   assert.deepEqual([frozen.instructions, frozen.owner_actor_id, frozen.project_id], [patch.instructions, "web-user", first.project_id]);
   assert.throws(() => resolveRoleCharacter(home, "other-user", first.project_id, choice), /角色|不在/u, "another person never resolves this member");
   assert.throws(() => resolveRoleCharacter(home, "web-user", second.project_id, choice), /角色|不在/u, "a member of one project is not another project's role");
-  // ROLE-07: editing the original saves version 2; the version a round froze reads back unchanged.
-  const edited = await a("PUT", path, { ...patch, instructions: "新的做事方式", expected_revision: created.body.draft.revision });
-  assert.equal(edited.status, 200, JSON.stringify(edited.body)); assert.equal(edited.body.version, 2);
-  assert.equal((await a("PUT", path, { ...patch, expected_revision: created.body.draft.revision })).status, 409);
-  assert.deepEqual(readRoleVersion(home, "web-user", first.project_id, frozen.version), frozen, "a saved version is never rewritten by a later edit");
+  // ROLE-07: the running round retains its admitted content across an edit.
+  const edited = await a("PUT", path, { ...patch, instructions: "新的做事方式" });
+  assert.equal(edited.status, 200, JSON.stringify(edited.body)); assert.equal(edited.body.character.instructions, "新的做事方式");
+  assert.equal(frozen.instructions, patch.instructions);
   assert.equal(resolveRoleCharacter(home, "web-user", first.project_id, choice).instructions, "新的做事方式", "a new choice follows the original's newest version");
   // The picker lists the original and this project's member; another project has the original and no member.
   const offered = await choices(first.project_id);
   assert.deepEqual(offered.members.map(item => [item.role.current.member_id, item.title, item.availability.available]), [[member, patch.title, true]]);
   const elsewhere = await choices(second.project_id);
   assert.deepEqual([elsewhere.members.length, elsewhere.originals.map(item => item.ref.character_id)], [0, [id]]);
-  // ROLE-08: a turned-off member is offered with Characters' reason and refused as a new choice, while a frozen version still reads.
-  const turnedOff = await a("POST", `/members/${member}/state`, { expected_revision: added.body.role.revision, state: "disabled" });
+  // ROLE-08: a turned-off member is offered with Characters' reason and refused as a new choice, while the current content remains readable.
+  const turnedOff = await a("POST", `/members/${member}/state`, { state: "disabled" });
   assert.equal(turnedOff.status, 200, JSON.stringify(turnedOff.body));
   assert.throws(() => resolveRoleCharacter(home, "web-user", first.project_id, choice));
   assert.deepEqual((await choices(first.project_id)).members.map(item => item.availability), [{ available: false, reason: "disabled" }]);
-  assert.equal(readRoleVersion(home, "web-user", first.project_id, frozen.version).instructions, patch.instructions, "a running round keeps its version");
-  // A fixed 成果 version is still the person's to publish from the role page, and survives a reopen.
-  const published = await a("POST", path + "/publish", { expected_revision: edited.body.draft.revision, instructions: "forged", owner_actor_id: "other" });
-  assert.equal(published.status, 200, JSON.stringify(published.body));
-  assert.equal(published.body.publication.payload.instructions, "新的做事方式");
-  assert.equal(published.body.publication.owner_actor_id, "web-user");
-  assert.equal(published.body.publication.producer_plugin_id, "system.characters");
-  // RAC-72: the Host writes the publication as the person, with the product version as producer version (CHR-1 D4).
-  assert.equal(published.body.publication.producer_plugin_version, JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version);
-  const repeat = await a("POST", path + "/publish", { expected_revision: edited.body.draft.revision });
-  assert.equal(repeat.status, 200); assert.equal(repeat.body.replayed, true);
-  const publishedB = await b("POST", path + "/publish", { expected_revision: edited.body.draft.revision }); assert.equal(publishedB.status, 200, JSON.stringify(publishedB.body));
-  assert.notEqual(publishedB.body.reference.artifact_id, published.body.reference.artifact_id);
+  assert.equal(readCurrentRole(home, "web-user", first.project_id, frozen.ref).instructions, "新的做事方式");
+  const fromOtherProject = await b("POST", "/roles/content", { role: choice });
+  assert.deepEqual([fromOtherProject.status, fromOtherProject.body.code], [400, "characters.not_found"]);
   await new Promise<void>(resolve => server.close(() => resolve()));
   server = createMolisWorkWebServer({ homeDirectory: home, controlToken: token }); origin = await start();
   const reopened = await a("GET", "/roles"); assert.equal(reopened.status, 200);
-  assert.deepEqual([reopened.body.originals[0].version, reopened.body.members[0].availability.available], [2, false]);
-  // Deleting the original removes its versions from new and running rounds alike.
-  assert.equal((await a("POST", path + "/state", { expected_revision: edited.body.draft.revision, state: "tombstoned" })).status, 200);
-  assert.throws(() => readRoleVersion(home, "web-user", first.project_id, frozen.version), /已不在/u);
+  assert.deepEqual([reopened.body.originals[0].ref.character_id, reopened.body.members[0].availability.available], [id, false]);
+  // Deleting the original ends access for new and running rounds alike.
+  assert.equal((await a("POST", path + "/state", { state: "tombstoned" })).status, 200);
+  assert.throws(() => readCurrentRole(home, "web-user", first.project_id, frozen.ref), /找不到|已删除/u);
   // Plan C: the project's roles page is 项目设置 › 角色, embedded in project settings.
   const page = await fetch(`${origin}/projects/${first.project_id}/settings/characters?embed=1`, { headers: { "x-molis-work-control-token": token } }); assert.equal(page.status, 200);
   const html = await page.text(); assert.ok(html.includes('data-settings-panel="characters"')); assert.ok(html.includes('data-character-api="/projects/' + first.project_id));

@@ -55,12 +55,12 @@ export function applies(limit: MemoryApplies, situation: MemoryRecallRequest["si
 }
 
 /**
- * The person has made this memory their own (said it again, accepted a suggestion for it, replaced or edited it): the
- * automatic writes behind it stop offering to be taken back, because taking them back would delete or overwrite the
- * person's own words. An automatic change that only switched it off or merged another into it stays as it was.
+ * Once new content is saved or adopted, undoing an earlier write could remove or overwrite it.
+ * Compare the committed versions so replaying a write preserves its own Undo and any later one.
  */
-export function disownAutomatic(ledger: MemoryLedgerPort, memoryId: string): void {
+export function disableEarlierContentUndo(ledger: MemoryLedgerPort, memoryId: string, appliedVersion: number): void {
   for (const record of ledger.changesOf(memoryId)) {
+    if (record.applied_version !== undefined && record.applied_version >= appliedVersion) continue;
     if (record.state === "active" && record.undoable && (record.undo?.action === "remove" || record.undo?.action === "restore"))
       ledger.saveChange({ ...record, undoable: false, undo: null } satisfies MemoryChangeRecord);
   }

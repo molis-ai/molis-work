@@ -4,11 +4,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { PluginRuntime, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import { CODING_PLUGIN_ID, CODING_UI_CONTRIBUTION_ID, codingManifest, type CodingUiHostModel } from "@molis-ai/molis-work-plugin-coding";
+import { CODING_PLUGIN_ID, CODING_UI_CONTRIBUTION_ID, codingManifest, type CodingCharacterChoice, type CodingUiHostModel } from "@molis-ai/molis-work-plugin-coding";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, PluginHostExecutor, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { characterRoleActions, type CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import { charactersActions } from "@molis-ai/molis-work-module-characters";
@@ -17,9 +16,9 @@ import { ActionError, type ActionCallContext, type ActionDefinition } from "@mol
 import { defineInstructionPrompt, instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginDefinition, PluginManifest, PluginModelClient, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { codingSdkRuntime } from "./fixtures/coding-sdk-runtime.js";
-import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
+import { noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
-import { fakeGoalDirectory } from "./fixtures/plugin-actions.js";
+import { fakeGoalDirectory, pluginActions } from "./fixtures/plugin-actions.js";
 import { deferred } from "./fixtures/home-runtime.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
@@ -31,7 +30,7 @@ import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 /** What the page's own routes answer (`/state`, `/sessions/:id/characters`), as far as these tests read it. */
 type Reply = { status: number; body: { models: Array<{ provider_id: string; model_id: string; label: string }>; sessions: Array<{ session_id: string; goal_title: string | null }>;
-  characters: Array<{ reference: { artifact_id: string }; available: boolean; reason?: string }> } };
+  characters: CodingCharacterChoice[] } };
 const callOf = (call: (path: string) => Promise<unknown>) => async (path: string) => await call(path) as Reply;
 const pick = ({ provider_id, model_id, label }: { provider_id: string; model_id: string; label: string }) => ({ provider_id, model_id, label });
 const at = "2026-10-21T00:00:00Z";
@@ -52,17 +51,17 @@ type DirectoryView = { descriptor: { contribution_id: string }; render(request: 
 function directoryHtml(platform: { supervisor: { contribution(pluginId: string): unknown } }): string {
   const views = (platform.supervisor.contribution(CODING_PLUGIN_ID) as { views?: DirectoryView[] } | null)?.views ?? [];
   const view = views.find(entry => entry.descriptor.contribution_id === CODING_UI_CONTRIBUTION_ID) ?? assert.fail("Coding registers its page");
-  return view.render({ surface: "workbench", model: { route_prefix: "", face: "sessions", filter: "all", tools: [], workspace_path: null, companion_directory: "", companion_result: "",
+  return view.render({ surface: "workbench", model: { route_prefix: "",
     primitives: { escape: value => String(value), icon: () => "", text: value => value, formatDate: value => value.slice(0, 10) } } });
 }
 const until = async (done: () => boolean, ms = 5_000) => { for (const end = Date.now() + ms; !done() && Date.now() < end;) await new Promise(resolve => setTimeout(resolve, 50)); assert.ok(done(), "the awaited step happened"); };
-const registration = (service: Pick<ActionService, "registerProvider" | "invoke" | "discover">) => ({ registry: service, client: service, project_id: DEMO_PROJECT_ID });
 
 test("W5-01-CODING-23 PG035-07 Coding declares model:read, model:invoke only as optional for its two explicit drafts", () => {
   const modelPermissions = codingManifest.permissions.filter(declared => declared.permission.startsWith("model:"));
   assert.deepEqual(modelPermissions.map(({ permission }) => ({ permission })), [{ permission: "model:read" }, { permission: "model:invoke" }]);
   // model:invoke is for the platform's draft action alone (the commit message, the digest of earlier rounds); no action of Coding's
   // asks the model for text itself: a call to complete() needs an own action that declares model:invoke.
+  assert.ok(codingManifest.actions);
   for (const action of codingManifest.actions) assert.equal(action.action.permissions.includes("model:invoke"), false, `${action.capability_id} does not declare model:invoke`);
   assert.ok(characterRoleActions.list.action.audiences.includes("plugin") && characterRoleActions.resolve.action.audiences.includes("plugin"), "a plugin reads the roles and the role a new task gets");
   assert.deepEqual(charactersActions.execution.action.audiences, ["user"], "the local program and folders stay the person's");
@@ -104,12 +103,13 @@ test("W5-01-CODING-26 SYS-15-Q1 SYS-15-Q2 a Goal title is read without persisten
   let services: PluginStartContext["services"];
   const s = await codingSdkRuntime(t, { wrapCoding: definition => ({ ...definition, async start(context) {
     services = context.services;
-    const background = context.services!.background!;
+    assert.ok(context.services?.background);
+    const background = context.services.background;
     return definition.start({ ...context, services: { ...context.services, background: { ...background,
       keep: (id, work) => background.keep(id, async control => { await release.promise; return work(control); }),
     } } });
   } }) }), titles: Record<string, string> = { g1: "让首次使用不再卡住" }, seen: ActionCallContext[] = [];
-  fakeGoalDirectory(registration(s.service), () => titles, 100, seen);
+  fakeGoalDirectory({ registry: s.service }, () => titles, 100, seen);
   await s.sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "with-goal", title: "带目标的会话", runtime_id: "prologue", goal_id: "g1", at });
   // The directory is drawn at once and cannot wait for an action: before any read it shows the Goal's id.
   assert.doesNotMatch(directoryHtml(s.platform), /让首次使用不再卡住/);
@@ -132,7 +132,7 @@ test("W5-01-CODING-26 SYS-15-Q1 SYS-15-Q2 a Goal title is read without persisten
 
 test("W5-01-CODING-27 a Goal the directory does not list (archived or discarded) is read by its id through Goals' contract action, once", { timeout: 60_000 }, async t => {
   const s = await codingSdkRuntime(t), reads: string[] = [];
-  fakeGoalDirectory(registration(s.service), () => ({}));
+  fakeGoalDirectory({ registry: s.service }, () => ({}));
   // The directory answers for open Goals only; this stand-in answers the by-id read, whose full schema is Goals' own to test.
   const relaxed: ActionDefinition<{ goal_id: string }, unknown> = { ...goalPluginActions.contract, action: { ...goalPluginActions.contract.action, output_schema: { type: "object" } } };
   s.service.registerProvider({ provider: { provider_id: "goals-contract-fixture", title: "目标", kind: "system" }, definitions: [relaxed],
@@ -154,7 +154,7 @@ test("W5-01-CODING-27 a Goal the directory does not list (archived or discarded)
 
 test("W5-01-CODING-28 Characters are read through characters.roles.list as a plugin caller; why a role cannot be chosen is Characters' own", { timeout: 60_000 }, async t => {
   const s = await codingSdkRuntime(t, { ownRoles: true }), seen: Array<{ capability_id: string; caller: ActionCallContext }> = [];
-  const original = (character_id: string, title: string, state: "active" | "disabled") => ({ ref: { kind: "personal" as const, character_id }, title, state, draft_revision: 1, version: 1,
+  const original = (character_id: string, title: string, state: "active" | "disabled") => ({ ref: { kind: "personal" as const, character_id }, title, state,
     origin: null, use: { projects: 0, changed: 0 }, host_tools: null, availability: state === "active" ? { available: true as const } : { available: false as const, reason: "disabled" as const } });
   const catalog: CharacterRoleCatalog = { in_project: false, originals: [original("c-ok", "可用角色", "active"), original("c-off", "已停用角色", "disabled")], members: [],
     defaults: { personal: null, project: null }, effective: { kind: "assistant", source: "assistant" } };
@@ -166,7 +166,10 @@ test("W5-01-CODING-28 Characters are read through characters.roles.list as a plu
   await s.create("s1");
   const reply = await callOf(s.call)("/sessions/s1/characters");
   assert.equal(reply.status, 200, JSON.stringify(reply.body));
-  const byId = new Map((reply.body.characters as Array<{ ref: { character_id: string }; available: boolean; reason?: string }>).map(entry => [entry.ref.character_id, entry]));
+  const byId = new Map(reply.body.characters.map(entry => {
+    assert.equal(entry.ref.kind, "personal");
+    return [entry.ref.character_id, entry] as const;
+  }));
   assert.equal(byId.get("c-ok")?.available, true);
   assert.equal(byId.get("c-off")?.available, false);
   assert.equal(byId.get("c-off")?.reason, "disabled", "the reason is the one Characters gave");
@@ -184,18 +187,18 @@ async function consumers() {
   seedDemoBoard(file);
   const store = new LocalProjectDatabase(file), denied = new Set<string>(), reached: string[] = [];
   // The Host's permission service as it answers inside one space: same-space reads pass (113 P 0a PW-6), what the person denied is refused (PW-4).
-  const service = new ActionService(undefined, { pluginPermits: (caller, definition) => !denied.has(`${caller.host_plugin?.plugin_id}|${definition.capability_id}`) });
-  service.registerProvider({ provider: { provider_id: "characters-fixture", title: "角色", kind: "system" },
-    definitions: [characterRoleActions.list, characterRoleActions.resolve, characterRoleActions.versions, characterRoleActions.memberSave, charactersActions.execution],
+  const actions = pluginActions(store, DEMO_PROJECT_ID, undefined, (caller, definition) => !denied.has(`${caller.host_plugin?.plugin_id}|${definition.capability_id}`));
+  actions.registry.registerProvider({ provider: { provider_id: "characters-fixture", title: "角色", kind: "system" },
+    definitions: [characterRoleActions.list, characterRoleActions.resolve, characterRoleActions.content, characterRoleActions.memberSave, charactersActions.execution],
     handlers: [
       { ...characterRoleActions.list, handle: () => { reached.push("list"); return EMPTY_CATALOG; } },
       { ...characterRoleActions.resolve, handle: () => { reached.push("resolve"); return RESOLVED; } },
-      { ...characterRoleActions.versions, handle: () => { reached.push("versions"); return { versions: [] }; } },
+      { ...characterRoleActions.content, handle: () => { reached.push("content"); return { title: "编辑", instructions: "校对正文", host_tools: null }; } },
       { ...characterRoleActions.memberSave, handle: () => { reached.push("member-save"); return { role: null }; } },
       { ...charactersActions.execution, handle: () => { reached.push("execution"); return { executable: "/usr/local/bin/agent", workspaces: [] }; } },
     ] });
-  const actions = registration(service);
-  const artifacts = new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event) }), processItems = new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event) });
+  const artifacts = new ArtifactsModule({ db: store.db, homeOwner: "owner", appendEvent: event => store.appendEvent(event), eventCursor: id => store.eventCursor(id) });
+  const processItems = new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: id => store.eventCursor(id) });
   const privateStorage = new SqlitePluginPrivateStorage(store.db);
   const runtime = new PluginRuntime(undefined, new PluginHostExecutor({ actions, project_id: DEMO_PROJECT_ID, actor_id: "owner", artifacts, processItems,
     ui: new UiHost(), privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest) }), { owners: ISOLATED_OWNERS, actions });
@@ -215,7 +218,6 @@ async function consumers() {
   const deny = (name: string, capability_id: string) => { denied.add(`${testPluginUuid(`com.example.${name}`)}|${capability_id}`); };
   return { runtime, reached, start, client, deny, close: () => { store.close(); rmSync(home, { recursive: true, force: true }); } };
 }
-const reference = { artifact_id: "c-ok", version: 1 };
 const EMPTY_CATALOG: CharacterRoleCatalog = { in_project: false, originals: [], members: [], defaults: { personal: null, project: null }, effective: { kind: "assistant", source: "assistant" } };
 const RESOLVED = { effective: EMPTY_CATALOG.effective, selection: { kind: "assistant" as const } };
 
@@ -225,7 +227,7 @@ test("113 P 0a PW-6 PW-4 S-15 W5-01-CODING-29 in one space a plugin reads charac
     await item.start("lists-both", ["artifact:read"]);
     await item.start("lists-none", ["artifact:read"]);
     await item.start("lists-execution", ["artifact:read"]);
-    await item.start("lists-versions", ["artifact:read"]);
+    await item.start("lists-content", ["artifact:read"]);
     // PW-6: same space, read effect: the permission service's scope default lets it through.
     assert.deepEqual(await item.client("lists-both").invoke(characterRoleActions.resolve, {}), RESOLVED);
     assert.deepEqual(await item.client("lists-both").invoke(characterRoleActions.list, {}), EMPTY_CATALOG);
@@ -238,10 +240,10 @@ test("113 P 0a PW-6 PW-4 S-15 W5-01-CODING-29 in one space a plugin reads charac
     assert.deepEqual(await item.client("lists-both").invoke(characterRoleActions.resolve, {}), RESOLVED);
     // The launch details are the person's: the action is not offered to plugins, so for this plugin it does not exist in the project
     // (it is not told the action is there and refused).
-    await assert.rejects(item.client("lists-execution").invoke(charactersActions.execution, { reference }), { code: "actions.dependency_missing" });
-    // So is every version's full text and imported files: a plugin reads roles through list and resolve only.
-    await assert.rejects(item.client("lists-versions").invoke(characterRoleActions.versions, { role: { kind: "personal", character_id: "c" } }), { code: "actions.dependency_missing" });
-    await assert.rejects(item.client("lists-versions").invoke(characterRoleActions.memberSave, { member_id: "m", expected_revision: "1", expected_original_version: 1 }), { code: "actions.dependency_missing" });
+    await assert.rejects(item.client("lists-execution").invoke(charactersActions.execution, { character_id: "c-ok" }), { code: "actions.dependency_missing" });
+    // A plugin can list or resolve roles. Their full instructions, imported files and edits stay private.
+    await assert.rejects(item.client("lists-content").invoke(characterRoleActions.content, { role: { kind: "personal", character_id: "c" } }), { code: "actions.dependency_missing" });
+    await assert.rejects(item.client("lists-content").invoke(characterRoleActions.memberSave, { member_id: "m", work_style: { instructions: "修改正文" } }), { code: "actions.dependency_missing" });
     assert.deepEqual(item.reached, ["resolve", "list", "resolve", "list", "resolve"], "the refused calls never reached Characters");
   } finally { item.close(); }
 });

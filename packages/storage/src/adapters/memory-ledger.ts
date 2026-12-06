@@ -9,7 +9,7 @@ import type {
   MemoryScope,
   MemoryUseRecord,
 } from "@molis-ai/molis-work-contracts/services/memory";
-import { isCompleteMemoryPrefs } from "@molis-ai/molis-work-contracts/services/memory";
+import { isCompleteMemoryPrefs, isMemoryActor } from "@molis-ai/molis-work-contracts/services/memory";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { lstatSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -77,7 +77,6 @@ const parse = <T>(row: Record<string, unknown> | undefined): T | null => row ? J
 
 const inspectionErrors = defineErrorCodes("storage.memory", { invalid: "invalid", changed: "conflict" });
 const REVISION_CHANGES: ReadonlySet<string> = new Set(["created", "edited", "replaced", "restored", "merged"]);
-const REVISION_ACTORS: ReadonlySet<string> = new Set(["person", "policy", "maintenance"]);
 
 function parseRevisionBody(body: string): MemoryRevision {
   const raw = JSON.parse(body) as Record<string, unknown>;
@@ -85,11 +84,11 @@ function parseRevisionBody(body: string): MemoryRevision {
     || Object.keys(raw).some(key => key !== "version" && key !== "change" && key !== "by" && key !== "at")
     || typeof raw.version !== "number" || !Number.isSafeInteger(raw.version) || raw.version < 1
     || typeof raw.change !== "string" || !REVISION_CHANGES.has(raw.change)
-    || typeof raw.by !== "string" || !REVISION_ACTORS.has(raw.by)
+    || !isMemoryActor(raw.by)
     || typeof raw.at !== "string" || !raw.at) {
     throw inspectionErrors.invalid("记忆版本账本不是完整的现行结构");
   }
-  return { version: raw.version, change: raw.change as MemoryRevision["change"], by: raw.by as MemoryRevision["by"], at: raw.at };
+  return { version: raw.version, change: raw.change as MemoryRevision["change"], by: raw.by, at: raw.at };
 }
 export type MemoryLedgerInspection = { readonly state: "absent" } | { readonly state: "complete";
   readonly personal: MemoryPrefs; readonly project_default: MemoryPrefs };

@@ -56,6 +56,10 @@ export declare const MEMORY_SOURCES: readonly MemorySource[];
 
 export declare const MEMORY_WRITE_PERMISSION = "memory:write";
 
+export type MemoryActor = typeof memoryActorKinds[number] | Extract<CallPrincipal, {
+    kind: "plugin" | "mcp_client" | "workflow" | "scheduled_task";
+}>;
+
 export interface MemoryApplies {
     plugin_ids?: string[];
     object_kinds?: string[];
@@ -81,12 +85,6 @@ export interface MemoryAssociatedObject {
 
 export type MemoryBasis = "explicit" | "repeated" | "inferred";
 
-export interface MemoryBatchPreview {
-    preview_id: string;
-    action: "disable" | "remove";
-    count: number;
-}
-
 export interface MemoryBatchRequest {
     scope: MemoryScope;
     action: "disable" | "remove";
@@ -103,6 +101,7 @@ export interface MemoryBatchResult {
         outcome: "completed" | "already-absent" | "conflict" | "not-executed" | "unknown";
         forgetting: "accepted" | "not-accepted";
         cleanup: "complete" | "pending" | "needs-reconcile";
+        change_id?: string;
     }>;
 }
 
@@ -148,7 +147,8 @@ export interface MemoryChange {
     scope: MemoryScope;
     project_id: string | null;
     text: string;
-    by: "person" | "policy" | "maintenance" | "assistant";
+    by: MemoryActor;
+    undone_by?: MemoryActor;
     rule: string | null;
     policy?: {
         policy: string;
@@ -633,7 +633,7 @@ export interface MemoryRecalled {
 export interface MemoryRevision {
     version: number;
     change: "created" | "edited" | "replaced" | "restored" | "merged";
-    by: "person" | "policy" | "maintenance";
+    by: MemoryActor;
     at: string;
 }
 
@@ -649,13 +649,6 @@ export interface MemoryRevisionView extends MemoryRevision {
 export type MemoryScene = string;
 
 export type MemoryScope = "personal" | "project" | "character";
-
-export interface MemoryScopePreview {
-    scope: MemoryScope;
-    project_id: string | null;
-    count: number;
-    fingerprint: string;
-}
 
 export interface MemorySessionBinding {
     readonly session: AgentSessionRef;
@@ -675,12 +668,6 @@ export type MemorySessionClearItem = ({
     cleanup: "complete" | "pending" | "needs-reconcile";
 };
 
-export interface MemorySessionClearPreview {
-    preview_id: string | null;
-    memory_count: number;
-    candidate_count: number;
-}
-
 export interface MemorySessionClearResult {
     complete: boolean;
     items: MemorySessionClearItem[];
@@ -693,7 +680,6 @@ export type MemorySessionPendingOperation = {
     forgetting: "accepted" | "not-accepted" | "unknown";
 } & ({
     cleanup: "pending";
-    preview_id: string;
     target: MemorySessionTarget;
 } | {
     cleanup: "needs-reconcile";
@@ -788,6 +774,7 @@ export type MemoryUndoPlan = {
     reason?: MemoryDisabledReason;
 } | {
     action: "recreate";
+    memory_id: string;
     text: string;
     kind: MemoryFormalKind;
     source: MemorySource;
@@ -868,6 +855,8 @@ export interface MemoryWriteResult {
 
 export declare function isCompleteMemoryPrefs(value: unknown): value is MemoryPrefs;
 
+export declare function isMemoryActor(value: unknown): value is MemoryActor;
+
 export declare function isMemoryClassRestrictions(value: unknown): value is MemoryClassRestriction[];
 
 export declare const isMemoryDisabledReason: (value: unknown) => value is MemoryDisabledReason;
@@ -945,17 +934,10 @@ export declare const memoryActions: {
         resolved: boolean;
     }>;
     upkeep: ActionDefinition<Record<string, never>, MemoryUpkeepReport>;
-    batchPreview: ActionDefinition<MemoryBatchRequest, MemoryBatchPreview>;
-    batchApply: ActionDefinition<{
-        preview_id: string;
-    }, MemoryBatchResult>;
+    batch: ActionDefinition<MemoryBatchRequest, MemoryBatchResult>;
     operations: ActionDefinition<MemoryOperationsQuery, MemoryOperationsPage>;
-    preview: ActionDefinition<{
-        scope: MemoryScope;
-    }, MemoryScopePreview>;
     clear: ActionDefinition<{
         scope: MemoryScope;
-        fingerprint: string;
     }, MemoryClearResult>;
     export: ActionDefinition<{
         scope: MemoryScope;
@@ -966,10 +948,7 @@ export declare const memoryActions: {
         scope: MemoryScope;
         package: MemoryExportPackage;
     }, MemoryImportResult>;
-    sessionClearPreview: ActionDefinition<Record<string, never>, import("services/memory-session").MemorySessionClearPreview>;
-    sessionClearApply: ActionDefinition<{
-        preview_id: string;
-    }, import("services/memory-session").MemorySessionClearResult>;
+    sessionClear: ActionDefinition<Record<string, never>, import("services/memory-session").MemorySessionClearResult>;
 };
 
 export declare function memoryAppliesText(scope: MemoryScope, applies: MemoryApplies, projectTitle?: string | null, characterTitle?: string | null): string;
@@ -1062,7 +1041,8 @@ interface MemoryScopedPendingOperation {
         memory_id: string;
         expected_version: number;
     };
-    fingerprint?: string;
-    preview_id?: string;
+    batch?: MemoryBatchRequest;
     action?: "disable" | "remove";
 }
+
+declare const memoryActorKinds: readonly ["person", "assistant", "agent", "policy", "maintenance", "unknown"];

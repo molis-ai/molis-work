@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createCharactersActionHandlers, openCharacters } from "@molis-ai/molis-work-module-characters";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -108,14 +112,16 @@ test("a deck is searchable by its slide bullets and notes, not by slide ids or c
   assert.doesNotMatch(entry!.summary, /slide-c0ffee|#1a73e8/);
 });
 
-test("a character is searchable by its instructions", async t => {
-  const f = fixture(); t.after(f.close);
-  f.publish("character-1", "严格的评审员", "character.definition.v1", {
-    character_id: "char-0b7d", title: "严格的评审员", instructions: "逐条核对验收标准，缺证据就退回",
-    host_tools: null, source: { owner_actor_id: "web-user", draft_revision: 3 } });
-  const [entry] = await f.summaries();
-  assert.match(entry!.summary, /逐条核对验收标准，缺证据就退回/);
-  assert.doesNotMatch(entry!.summary, /char-0b7d|web-user/);
+test("a character is searchable by the instructions its owner supplies to system search", t => {
+  const home = mkdtempSync(join(tmpdir(), "character-search-")), store = openCharacters(home, person.actor_id);
+  const handlers = createCharactersActionHandlers({ actorId: person.actor_id, open: () => store }, { projectId });
+  t.after(() => { handlers.dispose(); rmSync(home, { recursive: true, force: true }); });
+  const role = store.service.create({ title: "严格的评审员", instructions: "逐条核对验收标准，缺证据就退回", host_tools: null });
+  const [entry] = handlers.searchEntries({ cursor: null, limit: 10 }).entries;
+  assert.ok(entry); assert.deepEqual(entry.subject, { kind: "character", id: role.character_id }); assert.equal(entry.content, "context");
+  const { content } = handlers.subject({ subject_id: entry.subject.id });
+  assert.match(content, /逐条核对验收标准，缺证据就退回/);
+  assert.ok(!content.includes(role.character_id) && !content.includes(person.actor_id));
 });
 
 test("a captured Feed message keeps its summary, tags and source name searchable, not its source ids", async t => {

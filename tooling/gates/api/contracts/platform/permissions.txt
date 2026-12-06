@@ -25,7 +25,7 @@ export type CallPrincipal = {
     readonly kind: "system";
 };
 
-export declare const EDITABLE_ASSET_KINDS: readonly ["skill", "character", "judgment-rule"];
+export declare const EDITABLE_ASSET_KINDS: readonly ["skill", "character", "judgment-rule", "memory"];
 
 export declare const EFFECT_CLASSES: readonly ["read", "local_write", "exec", "external_send", "destructive"];
 
@@ -202,7 +202,7 @@ export declare const capability: {
     readonly localNetwork: "local:network";
     readonly spaceCross: "space:cross";
     readonly spaceUse: (partitionId: string | "all") => `space:use:${string}`;
-    readonly assetEdit: (kind: EditableAssetKind, assetId: string) => `asset:edit:skill:${string}` | `asset:edit:character:${string}` | `asset:edit:judgment-rule:${string}`;
+    readonly assetEdit: (kind: EditableAssetKind, assetId: string) => `asset:edit:skill:${string}` | `asset:edit:character:${string}` | `asset:edit:judgment-rule:${string}` | `asset:edit:memory:${string}`;
 };
 
 export declare function editableAssetKindOf(capabilityId: string): EditableAssetKind | undefined;

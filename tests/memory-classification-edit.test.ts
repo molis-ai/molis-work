@@ -50,6 +50,49 @@ test("pure and combined corrections use one canonical CAS and preserve namespace
   assert.equal(last.text, "Updated concise notes"); assert.equal(last.meta.applies_when?.task, "Release notes"); assert.deepEqual(last.disabled, disabled.disabled);
 });
 
+test("D-16 reclassification Undo restores the original classification and edited fields across reopen, and preserves later writes", async t => {
+  const f = await memoryServiceHome(t, { projects: ["project-a"], now: () => new Date(START) });
+  let service = await f.open();
+  const saved = (await service.write(caller("seed"), { scope: "project", text: "Weekly notes", kind: "preference",
+    applies: { task: "Review" }, classification: { scenes: ["common"], lifecycle: "long-term" } })).memory!;
+  const original = (await service.page(caller("before"), { scope: "project" })).items[0]!;
+  const request: MemoryChangeRequest = { ...target(saved.memory_id, saved.version), text: "Daily notes", applies: { task: "Coding" },
+    classification: { scenes: ["coding"], lifecycle: "short-term" }, expires_at: new Date(START + DAY).toISOString() };
+  const changed = await service.change(caller("classify"), request);
+  assert.equal(changed.change.undoable, true);
+  assert.deepEqual((await f.raw().list("project", "project-a"))[0]!.meta.classification, request.classification);
+  await f.close(); service = await f.open();
+  const undone = await service.undo(caller("undo-classify"), changed.change.change_id);
+  assert.equal(undone.change.state, "undone");
+  assert.deepEqual(await service.undo(caller("undo-classify"), changed.change.change_id), undone);
+  const restored = (await service.page(caller("read"), { scope: "project" })).items[0]!;
+  assert.equal(restored.memory_id, saved.memory_id); assert.equal(restored.version, changed.memory!.version + 1);
+  for (const field of ["classification", "kind", "text", "applies", "expires_at"] as const) assert.deepEqual(restored[field], original[field], field);
+  const another = await service.change(caller("another"), { ...request, expected_version: restored.version });
+  await service.change(caller("later"), { action: "update", memory_id: saved.memory_id, expected_version: another.memory!.version, text: "Later notes" });
+  const superseded = f.ledger().change(another.change.change_id);
+  assert.equal(superseded?.undoable, false);
+  await assert.rejects(service.undo(caller("stale-undo"), another.change.change_id), { code: "memory.invalid" });
+  assert.equal((await f.raw().list("project", "project-a"))[0]!.text, "Later notes");
+});
+
+test("D-16 disabling and enabling each return Undo for the original state", async t => {
+  const f = await memoryServiceHome(t, { projects: ["project-a"] }); const service = await f.open();
+  const saved = (await service.write(caller("seed"), { scope: "project", text: "Weekly review" })).memory!;
+  const toggle = (id: string, action: "disable" | "enable", version: number) =>
+    service.change(caller(id), { action, memory_id: saved.memory_id, expected_version: version });
+  const read = async () => (await service.page(caller("read"), { scope: "project" })).items[0]!;
+  const disabled = await toggle("disable", "disable", saved.version);
+  const enabled = await toggle("enable", "enable", disabled.memory!.version);
+  assert.equal(enabled.change.undoable, true);
+  await service.undo(caller("undo-enable"), enabled.change.change_id);
+  const back = await read(); assert.equal(back.state, "disabled"); assert.equal(back.state_reason, disabled.memory!.state_reason);
+  const active = await toggle("reactivate", "enable", back.version);
+  const off = await toggle("off", "disable", active.memory!.version); assert.equal(off.change.undoable, true);
+  await service.undo(caller("undo-disable"), off.change.change_id);
+  assert.equal((await read()).state, "active");
+});
+
 test("one change identity rejects changed targets, actions, class, text and deadline before and after restart", async t => {
   const f = await memoryServiceHome(t, { projects: ["project-a"] }); let service = await f.open();
   const a = (await service.write(caller("a"), { scope: "project", text: "Original preference a" })).memory!;
@@ -211,4 +254,16 @@ test(`Session to ${lifecycle} repairs only the original canonical CAS after post
   assert.equal(repaired.memory!.text, saved.text); assert.equal(repaired.memory!.state, saved.state);
   assert.equal(f.ledger().revisions(saved.memory_id).filter(one => one.version === canonical.version).length, 1);
   assert.equal((await reopened.change(who, request)).change.change_id, repaired.change.change_id);
+  await assert.rejects(reopened.undo(caller("outside-session"), repaired.change.change_id), { code: "memory.forbidden" });
+  await assert.rejects(reopened.undo({ ...who, session_id: "other-session", operation_id: "other-undo",
+    memory_session: { ...who.memory_session!, session: { ...session, session_id: "other-session" } } }, repaired.change.change_id), { code: "memory.forbidden" });
+  assert.equal((await f.raw().list("project", "project-a"))[0]!.version, canonical.version);
+  assert.equal((await reopened.undo({ ...who, operation_id: "undo-classification" }, repaired.change.change_id)).change.state, "undone");
+  const restored = (await f.raw().list("project", "project-a"))[0]!;
+  assert.equal(restored.version, canonical.version + 1);
+  assert.deepEqual(restored.meta.classification, { scenes: ["coding"], lifecycle: "session" });
+  assert.equal(restored.meta.session_ref?.id, session.session_id);
+  assert.equal(restored.meta.expires_at_ms, Date.parse(saved.expires_at!));
+  assert.equal((await reopened.page(who, { scope: "project" })).items[0]!.memory_id, saved.memory_id);
+  await assert.rejects(reopened.undo(caller("outside-session-replay"), repaired.change.change_id), { code: "memory.forbidden" });
 });

@@ -44,7 +44,7 @@ function describeRefs(rows: ActionRow[], value: ActionRef[] | null | undefined):
   }).join(globalThis.t.text("common.list.separator"));
 }
 
-/** A view of the common Agent catalog; selected references remain in the original Character draft. */
+/** The catalog keeps selected references visible while the person edits a Character. */
 export function characterActionClient(host: ActionHost): ActionClient {
   const { q, request, changed } = host;
   const part = <T extends HTMLElement = HTMLElement>(name: string): T => {

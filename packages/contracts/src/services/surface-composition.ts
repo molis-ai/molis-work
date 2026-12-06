@@ -110,6 +110,7 @@ export type SurfaceHomeEnable =
   | { kind: "home_plugin_settings"; installation: SurfaceInstallationRef & { scope: "home" } };
 
 export interface SurfacePluginCard {
+  revision?: string;
   summary?: OwnedTextRef;
   note?: OwnedTextRef;
   start?: SurfaceHomeStart[];
@@ -243,6 +244,7 @@ const ENABLE_SCHEMA = { oneOf: [
     properties: { kind: { const: "home_plugin_settings" }, installation: HOME_INSTALLATION } },
 ] };
 const PLUGIN_CARD_SCHEMA = { type: "object", properties: {
+  revision: { type: "string" },
   summary: OWNED_TEXT_REF_SCHEMA, note: OWNED_TEXT_REF_SCHEMA,
   start: { type: "array", minItems: 1, uniqueItems: true, items: START_SCHEMA },
   open: { type: "object", required: ["kind", "installation", "view_id"],

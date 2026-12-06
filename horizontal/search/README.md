@@ -40,6 +40,8 @@ pnpm --filter @molis-ai/molis-work-service-search build
 
 总览每页分别复核分区与字段授权。即使本页的候选行全部被过滤，调用方仍可用非空游标继续翻页。
 
+- A collection revision permits reuse until a search invalidation from that provider and partition. An unversioned source or one that has not opted into search invalidation is listed again on the next read. Elapsed wall time does not make a versioned source stale.
+
 - 负责：搜索来源发现、索引首次构建与增量比对、删除清理、失败与重启恢复、查询排序去重与聚合、按调用者权限过滤、打开前核对。
 - 不负责：插件的存储与业务规则、对象正文的解释、权限的授予、可信身份的来源、会话与助理交互。
 - 公开入口：`@molis-ai/molis-work-service-search`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/services/search`。

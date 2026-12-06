@@ -1,4 +1,5 @@
 import { PLUGIN_OFFERS } from "@molis-ai/molis-work-ui-host";
+import { stageOpeningView } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { UI_VIEW_GROUPS, UI_VIEW_HUES, UI_VIEW_RAILS, UI_VIEW_SLOTS } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { DirectoryView, PluginDirectory, PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
 import { registeredIconNames } from "@molis-ai/molis-work-design-system";
@@ -126,11 +127,6 @@ export interface ClientSidePlaces {
   readonly items: Readonly<Record<string, string>>;
 }
 
-/** The first stage in Manifest order, or the first navigator when there is no stage. */
-export function openingView<V extends { slot: string }>(views: readonly V[]): V | undefined {
-  return views.find(view => view.slot === "stage") ?? views.find(view => view.slot === "navigator");
-}
-
 export function clientPluginDirectory(directory: PluginDirectory, offered: readonly string[] = [], places?: ClientSidePlaces): ClientDirectoryEntry[] {
   const place = (id: string) => { const at = offered.indexOf(id); return at < 0 ? {} : { order: at }; };
   const side = (id: string) => {
@@ -143,7 +139,7 @@ export function clientPluginDirectory(directory: PluginDirectory, offered: reado
     ...PLATFORM_NAVIGATION.map(({ id, glyph, accepts_objects, hue }) => ({ id, icon: glyph, keep_alive_views: [], accepts_objects, hue, ...place(id) })),
     ...directory.map((entry): ClientDirectoryEntry => {
       const views = entry.ui.views;
-      const opening = openingView(views);
+      const opening = stageOpeningView(entry);
       const navigator = views.find(view => view.slot === "navigator");
       return {
         id: entry.id,

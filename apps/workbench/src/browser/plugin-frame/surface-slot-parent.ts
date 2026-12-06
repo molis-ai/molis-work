@@ -139,7 +139,7 @@ function acceptSlotRead(entry: Entry, result?: Rendered) {
 
 /** One sibling area per declared mount. Only the size and the fixed reservation result cross back into the child. */
 export function pageSurfaceSlots(port: MessagePort, scope: FrameScope, areas: PageFramedAreas, pageId: string, positionScope: string,
-  route: (path: string) => string, host: FrameHost, root: HTMLElement) {
+  route: (path: string) => string, host: FrameHost, root: HTMLElement, subscribe: (active: boolean) => void) {
   const entries = new Map<number, Entry>(), unsettled = unsettledSurfaceActions(route("/api/contextual/surface-slot") + ":" + positionScope);
   let last = 0, reservation = 0;
   const send = (message: SurfaceSlotDown) => port.postMessage(message);
@@ -149,7 +149,8 @@ export function pageSurfaceSlots(port: MessagePort, scope: FrameScope, areas: Pa
   const shown = (entry: Entry) => current(entry) && scope.visible && visibleArea(entry, root.ownerDocument);
 
   const close = (entry: Entry) => {
-    entries.delete(entry.id); forgetSlot(entry); entry.area?.close();
+    entries.delete(entry.id); if (!entries.size) subscribe(false);
+    forgetSlot(entry); entry.area?.close();
     if (entry.slot) void api({ intent: "close", slot: entry.slot }).catch(() => { /* The page closing releases its slots. */ });
   };
   const draw = (entry: Entry, confirmation?: Parameters<typeof drawSurfaceSlot>[2]) => drawSurfaceSlot(entry, unsettled, confirmation);
@@ -278,9 +279,8 @@ export function pageSurfaceSlots(port: MessagePort, scope: FrameScope, areas: Pa
   scope.listen(root.ownerDocument, "molis-work:plugins-changed", () => {
     for (const entry of entries.values()) { forgetSlot(entry); void read(entry); }
   });
-  scope.listen(root, "molis-work:select-item", event => {
-    if ((event as CustomEvent<{ invalidate?: boolean }>).detail?.invalidate)
-      for (const entry of entries.values()) void read(entry);
+  scope.listen(root, "molis-work:view-refresh", () => {
+    for (const entry of entries.values()) void read(entry);
   });
   return (message: SurfaceSlotUp) => {
     if (message.type === "surface-slot-open") {
@@ -289,7 +289,8 @@ export function pageSurfaceSlots(port: MessagePort, scope: FrameScope, areas: Pa
       }
       last = message.id;
       const entry: Entry = { id: message.id, slot_id: message.slot_id, subjects: message.subjects, box: null, corrections: new Map() };
-      entries.set(entry.id, entry); void reserve(entry); return;
+      entries.set(entry.id, entry); if (entries.size === 1) subscribe(true);
+      void reserve(entry); return;
     }
     const entry = entries.get(message.id);
     if (!entry) return;

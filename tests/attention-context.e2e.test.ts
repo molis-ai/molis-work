@@ -108,9 +108,9 @@ test("56-1 BL-attention-404-by-code the attention stream connects again after a 
   const b = await openAuditBrowser(t);
   assert.ok(b, "56-1 needs the isolated test browser");
   const page = `${b.origin}/projects/${encodeURIComponent(b.projectId!)}/`;
-  const streams = `window.__auditRequests.filter(row => row.path === '/api/attention/events').length`;
+  const streams = `window.__auditRequests.filter(row => row.path === '/api/events').length`;
   // The first connection of a freshly opened page meets a 404 that names no project.
-  const passing = await b.command<{ identifier: string }>("Page.addScriptToEvaluateOnNewDocument", { source: COUNT_ATTENTION + answer404("/api/attention/events", null) }, b.sessionId);
+  const passing = await b.command<{ identifier: string }>("Page.addScriptToEvaluateOnNewDocument", { source: COUNT_ATTENTION + answer404("/api/events", null) }, b.sessionId);
   await b.navigate(() => b.command("Page.navigate", { url: page }, b.sessionId));
   await b.command("Page.removeScriptToEvaluateOnNewDocument", { identifier: passing.identifier }, b.sessionId);
   await b.waitFor("window.__fake404 === 1 && window.__attentionFailures >= 1", 15_000);
@@ -118,7 +118,7 @@ test("56-1 BL-attention-404-by-code the attention stream connects again after a 
   await b.waitFor(`${streams} > 0`, 45_000);
   await b.waitFor("window.__attentionEvents > 0", 15_000);
   // The stream says the project is gone: no retry, nothing said unreachable, and the reads of that address stop with it.
-  const gone = await b.command<{ identifier: string }>("Page.addScriptToEvaluateOnNewDocument", { source: COUNT_ATTENTION + answer404("/api/attention/events", GONE) }, b.sessionId);
+  const gone = await b.command<{ identifier: string }>("Page.addScriptToEvaluateOnNewDocument", { source: COUNT_ATTENTION + answer404("/api/events", GONE) }, b.sessionId);
   await b.navigate(() => b.command("Page.navigate", { url: page }, b.sessionId));
   await b.command("Page.removeScriptToEvaluateOnNewDocument", { identifier: gone.identifier }, b.sessionId);
   await b.waitFor("window.__fake404 === 1", 15_000);

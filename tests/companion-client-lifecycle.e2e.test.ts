@@ -53,6 +53,7 @@ async function fixture(t: TestContext, markup: string, script: string, reply: (p
         ${UI_REQUEST_CLIENT_SCRIPT}
         const actualMount=(${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})();window.mountedScopes=new WeakMap();
         window.mount=root=>{const scope=actualMount(root);if(scope)mountedScopes.set(root,scope);return scope;};window.parentView=document.querySelector('#parent');
+        const refreshHandlers=new Set();window.fireRefresh=()=>{for(const handler of refreshHandlers)void handler({trigger:"invalidated"});};
         ${script}
       </script>`);return;
     }
@@ -83,7 +84,7 @@ async function fixture(t: TestContext, markup: string, script: string, reply: (p
 /** A plugin's client as the page mounts it on its own surface: each companion is a bundle of its own. */
 const pageFactory = (id: string) => pluginSurfaceClients().find(client => client.id === id)!.factory;
 // A companion's reads go to its own plugin's routes (`host.pluginRoute`); the fixture serves them at `/<plugin>/…`.
-const companionHost = (name: string) => `root:document.querySelector('[data-companion]'),drafts:{read:async key=>(window.fixtureDrafts??=new Map()).get(key)??null,write:async(key,value)=>{const drafts=window.fixtureDrafts??=new Map();if(value===null)drafts.delete(key);else drafts.set(key,value);},compareAndSwap:async(key,expected,value)=>{const drafts=window.fixtureDrafts??=new Map();if((drafts.get(key)??null)!==expected)return false;if(value===null)drafts.delete(key);else drafts.set(key,value);return true;}},mountPluginClient:mount,translate:globalThis.t.text,route:path=>path,pluginId:'${testPluginUuid('io.molis.work.' + name)}',pluginRoute:path=>'/${name}'+path,headers:()=>({}),openPlugin:()=>{} ,reviews:{show:(element,query,options)=>{
+const companionHost = (name: string) => `onRefresh:handler=>{refreshHandlers.add(handler);return ()=>refreshHandlers.delete(handler);},root:document.querySelector('[data-companion]'),drafts:{read:async key=>(window.fixtureDrafts??=new Map()).get(key)??null,write:async(key,value)=>{const drafts=window.fixtureDrafts??=new Map();if(value===null)drafts.delete(key);else drafts.set(key,value);},compareAndSwap:async(key,expected,value)=>{const drafts=window.fixtureDrafts??=new Map();if((drafts.get(key)??null)!==expected)return false;if(value===null)drafts.delete(key);else drafts.set(key,value);return true;}},mountPluginClient:mount,translate:globalThis.t.text,route:path=>path,pluginId:'${testPluginUuid('io.molis.work.' + name)}',pluginRoute:path=>'/${name}'+path,headers:()=>({}),openPlugin:()=>{} ,reviews:{show:(element,query,options)=>{
   window.fixtureReviewShow ??= (${AGENT_REVIEW_CLIENT_FACTORY_SCRIPT})({mountPluginClient:mount,route:path=>path,headers:()=>({})});
   return fixtureReviewShow(element,query.runIds.map(run_id=>({run_id})),query.sessionId,query.workspaceId,query,
     {lifetime:mountedScopes.get(element.closest('[data-companion]')),signal:options?.signal});
@@ -98,12 +99,11 @@ test("GITREF-01 GITREF-03 Git refresh keeps current row identity and focus, upda
     ...state("git"), workspace: { workspace_id: workspace },
     view: { phase: "ready", head: "current", conflicts: [], staged: staged.map(path => ({ path: [path], label: path })), changes: changes.map(path => ({ path: [path], label: path })) },
   });
-  let revision = 1, current = view("ws", ["note.md"]);
+  let current = view("ws", ["note.md"]);
   const gates: Array<{ entered(): void; response: Promise<ReturnType<typeof view>> }> = [];
   const f = await fixture(t, `<section data-work-surface="git" data-companion="git">${gitMarkup()}</section>`, `
     const host={${companionHost("git")}};window.boot=()=>(${pageFactory("git")})(host);boot();
   `, path => {
-    if (path.endsWith("/view-revision")) return { revision: String(revision) };
     if (path.endsWith("/summary")) return { summary: null, workspace: current.workspace };
     if (path.endsWith("/reviews")) return { reviews: [], html: "", omitted: 0 };
     if (path === "/git/state") { const gate = gates.shift(); gate?.entered(); return gate?.response ?? current; }
@@ -113,7 +113,7 @@ test("GITREF-01 GITREF-03 Git refresh keeps current row identity and focus, upda
   const refresh = () => {
     const entered = Promise.withResolvers<void>(), response = Promise.withResolvers<ReturnType<typeof view>>();
     gates.push({ entered: entered.resolve, response: response.promise });
-    t.after(() => response.resolve(current)); revision++;
+    t.after(() => response.resolve(current)); void page.evaluate("fireRefresh()").catch(entered.reject);
     return { entered: entered.promise, respond(value: ReturnType<typeof view>) { current = value; response.resolve(value); }, fail() { response.reject(new Error("controlled state read failure")); } };
   };
   await page.evaluate("parentView.hidden=false");
@@ -229,7 +229,6 @@ for (const name of ["git", "diff"]) {
       const host={${companionHost(name)}};
       window.root=host.root;window.boot=()=>(${pageFactory(name)})(host);boot();
     `, path => {
-      if (path.endsWith("/view-revision")) return { revision: "initial" };
       if (path.endsWith("/directory")) return { result: { outcome: "directory", entries: [{ name: "note.txt", kind: "file", path: ["note.txt"] }] } };
       if (path.endsWith("/summary")) return { summary: null, workspace: { workspace_id: "ws" } };
       if (path.endsWith("/reviews")) return { reviews: [], html: "", omitted: 0 };
@@ -345,35 +344,34 @@ for (const name of ["git"]) test(`${name} refreshes changed revisions, resumes a
     const host={${companionHost(name)}};
     window.boot=()=>(${pageFactory(name)})(host);boot();
   `, path => {
-    if(path.endsWith('/view-revision'))return {revision:String(revision)};
     if(path.endsWith('/directory'))return {result:{outcome:'directory',entries:[{name:'version-'+revision,kind:'file',path:['version-'+revision]}]}};
     if(path.endsWith('/summary'))return {summary:null,workspace:{workspace_id:'ws'}};
     if(path.endsWith('/reviews'))return {reviews:[],html:'',omitted:0};
     const value=state(path.split('/')[1]!);return name==='git' && path==='/git/state'?{...value,view:{...value.view,head:'version-'+revision}}:value;
   });if(!f)return;
-  const {page,count,blocked,pending,aborted}=f, key=`GET /${name}/view-revision`;
+  const {page,count,blocked,pending,aborted}=f, key=`GET /${name}/state`;
   const visible=(n:number)=>`document.querySelector('[data-git-status]').textContent==='version-${n}'`;
   await page.evaluate('parentView.hidden=false');await page.wait(visible(1));
-  const before=count(`GET /${name}/state`);await pause(2200);
-  assert.equal(count(`GET /${name}/state`),before,'unchanged revision makes no expensive state reads');
-  revision=2;await page.wait(visible(2));
-  blocked.add(key);await until(()=>pending.has(key));
+  const before=count(key);await pause(2200);
+  assert.equal(count(key),before,'an idle page makes no state reads');
+  revision=2;await page.evaluate('fireRefresh()');await page.wait(visible(2));
+  blocked.add(key);await page.evaluate('fireRefresh()');await until(()=>pending.has(key));
   pending.get(key)![0]!.writeHead(503);pending.get(key)![0]!.end('{}');blocked.delete(key);
-  revision=3;await page.wait(visible(3));
-  blocked.add(key);await until(()=>(pending.get(key)?.length??0)===2);
+  await page.wait("!document.querySelector('[data-git-refresh]').disabled");
+  revision=3;await page.evaluate('fireRefresh()');await page.wait(visible(3));
+  blocked.add(key);await page.evaluate('fireRefresh()');await until(()=>(pending.get(key)?.length??0)===2);
   await page.evaluate('parentView.hidden=true');await until(()=>aborted.includes(key));
-  const hidden=f.requests.length;await pause(2200);assert.equal(f.requests.length,hidden,'no hidden polling or business writes');
+  const hidden=f.requests.length;await page.evaluate('fireRefresh()');await pause(2200);assert.equal(f.requests.length,hidden,'a hidden notice does not initiate requests');
   blocked.delete(key);revision=4;await page.evaluate('parentView.hidden=false');await page.wait(visible(4));
   assert.deepEqual(await page.evaluate('errors'),[]);
 });
 
-test("SYS-50: a Git revision waits for the open difference, then refreshes without stranding its action", { timeout: 30_000 }, async t => {
+test("SYS-50: a Git refresh waits for the open difference, then refreshes without stranding its action", { timeout: 30_000 }, async t => {
   let revision = 1;
   const f = await fixture(t, `<section data-work-surface="git" data-companion="git">${gitMarkup()}</section>`, `
     const host={${companionHost("git")}};
     window.boot=()=>(${pageFactory("git")})(host);boot();
   `, path => {
-    if (path.endsWith("/view-revision")) return { revision: String(revision) };
     if (path.endsWith("/summary")) return { summary: null, workspace: { workspace_id: "ws" } };
     if (path.endsWith("/reviews")) return { reviews: [], html: "", omitted: 0 };
     if (path === "/api/host/plugin-page-actions") return { html: '<p class=current-diff>fixed difference</p>' };
@@ -384,11 +382,9 @@ test("SYS-50: a Git revision waits for the open difference, then refreshes witho
   await page.evaluate("parentView.hidden=false");
   await page.wait("document.querySelector('[data-git-path]') && !document.querySelector('[data-git-refresh]').disabled");
   blocked.add(diff); await page.click("[data-git-path]"); await until(() => pending.has(diff));
-  const reads = count("GET /git/state"), polls = count("GET /git/view-revision");
-  revision = 2;
-  await until(() => count("GET /git/view-revision") > polls);
-  await until(() => count("GET /git/view-revision") > polls + 1);
-  assert.equal(count("GET /git/state"), reads, "the revision refresh does not invalidate the unfinished difference");
+  const reads = count("GET /git/state");
+  revision++; await page.evaluate("fireRefresh()");
+  assert.equal(count("GET /git/state"), reads, "the requested refresh does not invalidate the unfinished difference");
   pending.get(diff)![0]!.end(JSON.stringify({ result: { outcome: "diff" }, selected: {
     workspace_id: "ws", path: ["note.md"], side: "worktree", revision: "one", reference: { artifact_id: "fixed", version: 1 },
   } }));
@@ -407,7 +403,6 @@ test("SSC-15 Git offers 「设为输出」 beside a refusal that the folder is o
     const host={${companionHost("git")},workspaces:{setOutput:id=>{setOutputCalls.push(id);return Promise.resolve();}}};
     window.boot=()=>(${pageFactory("git")})(host);boot();
   `, async path => {
-    if (path.endsWith("/view-revision")) return { revision: "1" };
     if (path.endsWith("/summary")) return { summary: null, workspace: { workspace_id: "ws" } };
     if (path.endsWith("/reviews")) return { reviews: [], html: "", omitted: 0 };
     if (path === "/api/host/plugin-page-actions") return { html: "<p class=current-diff>fixed difference</p>" };
@@ -442,13 +437,12 @@ test("SSC-15 Git offers 「设为输出」 beside a refusal that the folder is o
 });
 
 test("T405-GIT-01 a late index decision cannot consume a preparing or pending commit review", { timeout: 30_000 }, async t => {
-  let revision = 1, outcome = "pending", operationId = "";
+  let outcome = "pending", operationId = "";
   const f = await fixture(t, `<section data-work-surface="git" data-companion="git">${gitMarkup()}</section>`, `
     window.shows=0;
     const host={${companionHost("git")},reviews:{show:async(element,query,options)=>{window.decide=options.onDecision;window.shows++;}}};
     window.boot=()=>(${pageFactory("git")})(host);boot();
   `, path => {
-    if (path.endsWith("/view-revision")) return { revision: String(revision) };
     if (path.endsWith("/summary")) return { workspace: { workspace_id: "ws" }, summary: {
       branch: "main", head_commit: "head", remotes: [], branches: ["main"], staged: ["note.md"], conflicted: [], merging: false, revision: "one",
     } };
@@ -462,12 +456,10 @@ test("T405-GIT-01 a late index decision cannot consume a preparing or pending co
   await page.evaluate("{ const editor=document.querySelector('[data-git-commit-message]');editor.value='current draft';editor.dispatchEvent(new Event('input')); }");
   await page.click("[data-git-commit]"); await until(() => pending.has(post));
   operationId = String(f.bodies.get(post)![0]!.operation_id);
-  const reads = count("GET /git/state"), polls = count("GET /git/view-revision"), shows = await page.evaluate<number>("shows");
-  revision++;
+  const reads = count("GET /git/state"), shows = await page.evaluate<number>("shows");
+  await page.evaluate("fireRefresh()");
   await page.evaluate("decide('rejected')");
-  await until(() => count("GET /git/view-revision") > polls);
-  await until(() => count("GET /git/view-revision") > polls + 1);
-  assert.equal(count("GET /git/state"), reads, "neither the old receipt nor revision polling invalidates an operation being prepared");
+  assert.equal(count("GET /git/state"), reads, "the old receipt and a refresh notice preserve an operation being prepared");
   pending.get(post)![0]!.end(JSON.stringify({ review_id: "commit-current" }));
   await page.wait(`shows>${shows} && document.querySelector('[data-git-sc-status]').textContent.includes('操作审查')`);
   await page.evaluate("decide('settled')");
@@ -491,7 +483,6 @@ test("T405-GIT-02 a failed or hidden commit-result read preserves its identity a
     const host={${companionHost("git")},reviews:{show:async(element,query,options)=>{window.decide=options.onDecision;}}};
     window.boot=()=>(${pageFactory("git")})(host);boot();
   `, path => {
-    if (path.endsWith("/view-revision")) return { revision: "one" };
     if (path.endsWith("/summary")) return { workspace: { workspace_id: "ws" }, summary: {
       branch: "main", head_commit: "head", remotes: [], branches: ["main"], staged: ["note.md"], conflicted: [], merging: false, revision: "one",
     } };
@@ -525,7 +516,7 @@ test("T405-GIT-02 a failed or hidden commit-result read preserves its identity a
 });
 
 test("T405-GIT-03 a commit settled before its prepare response arrives is reconciled from its own record", { timeout: 30_000 }, async t => {
-  let outcome = "pending", revision = 1, operationId = "";
+  let outcome = "pending", operationId = "";
   const f = await fixture(t, `<section data-work-surface="git" data-companion="git">${gitMarkup()}</section>`, `
     const host={${companionHost("git")},reviews:{show:async(element,query,options)=>{
       window.decide=options.onDecision;
@@ -533,7 +524,6 @@ test("T405-GIT-03 a commit settled before its prepare response arrives is reconc
     }}};
     window.boot=()=>(${pageFactory("git")})(host);boot();
   `, path => {
-    if (path.endsWith("/view-revision")) return { revision: String(revision) };
     if (path.endsWith("/summary")) return { workspace: { workspace_id: "ws" }, summary: {
       branch: "main", head_commit: "head", remotes: [], branches: ["main"], staged: ["note.md"], conflicted: [], merging: false, revision: "one",
     } };
@@ -553,7 +543,7 @@ test("T405-GIT-03 a commit settled before its prepare response arrives is reconc
   await page.evaluate("window.holdNextShow=true");
   pending.get(post)![0]!.end(JSON.stringify({ review_id: "commit-current" }));
   await page.wait("window.showBlocked===true");
-  const reads = count("GET /git/state"); revision++;
+  const reads = count("GET /git/state"); await page.evaluate("fireRefresh()");
   await until(() => count("GET /git/state") > reads);
   await page.wait("!document.querySelector('[data-git-refresh]').disabled");
   await page.wait("document.querySelector('[data-git-commit-message]').value===''");
@@ -570,7 +560,6 @@ for (const phase of ["reading", "shown"]) test(`SYS-51: a late Git decision pres
     const host={${companionHost("git")},reviews:{show:async(element,query,options)=>{window.decide=options.onDecision;}}};
     window.boot=()=>(${pageFactory("git")})(host);boot();
   `, path => {
-    if (path.endsWith("/view-revision")) return { revision: "one" };
     if (path.endsWith("/summary")) return { summary: null, workspace: { workspace_id: "ws" } };
     if (path === "/api/host/plugin-page-actions") return { html: '<p class=current-diff>fixed difference</p>' };
     if (path === "/git/prepare-index") return {};
@@ -604,7 +593,6 @@ test("QEA-78 a known Git review retries its failed presentation without preparin
     host.reviews.show = async (...args) => { await show(...args); if (window.failReviewPresentation) { window.failReviewPresentation = false; throw Error('review presentation unavailable'); } };
     window.boot=()=>(${pageFactory("git")})(host);boot();
   `, path => {
-    if (path.endsWith("/view-revision")) return { revision: "1" };
     if (path.endsWith("/summary")) return { summary: null, workspace: { workspace_id: "ws" } };
     if (path.endsWith("/reviews")) return { reviews: [], html: "", omitted: 0 };
     if (path === "/git/diff") return { result: { outcome: "diff" }, selected };

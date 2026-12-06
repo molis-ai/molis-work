@@ -76,7 +76,7 @@ export function renderSideViewDocument(input: SideViewDocumentInput): string | n
     routePrefix: input.routePrefix,
     projectId: input.projectId,
     surfaceClient: surfaceClient
-      ? { id: surfaceClient.id, plugin_id: surfaceClient.plugin_id, bundle: surfaceClient.bundle, assets: surfaceClient.assets }
+      ? { id: surfaceClient.id, view_id: view.view_id, plugin_id: surfaceClient.plugin_id, bundle: surfaceClient.bundle, assets: surfaceClient.assets }
       : null,
   };
   const client = surfaceClient

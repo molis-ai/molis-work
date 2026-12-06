@@ -1,10 +1,10 @@
-import type { OwnedTextRef, UiClientScope, UiClientTranslate, UiPageDrafts, UiPageReviews, UiPageWorkspaces } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { OwnedTextRef, UiPluginClientHost, UiClientScope, UiClientTranslate, UiPageDrafts, UiPageReviews, UiPageWorkspaces } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { WorkspaceGitResult } from "../types.js";
 
 export type Translate = UiClientTranslate;
 
 /** The mounted root's lifetime (packages/ui-host client-lifecycle): what Git uses of it. */
-export interface GitLifetime extends Pick<UiClientScope, "alive" | "visible" | "whenVisible" | "assertCurrent" | "signal" | "watchRevision"> {
+export interface GitLifetime extends Pick<UiClientScope, "alive" | "visible" | "whenVisible" | "assertCurrent" | "signal"> {
   listen(target: EventTarget, name: string, callback: (event: Event) => void): void;
 }
 
@@ -12,7 +12,7 @@ export interface GitLifetime extends Pick<UiClientScope, "alive" | "visible" | "
 export interface DecisionOutcome { readonly workspaceId?: string | null; readonly sessionId?: string | null; readonly state: string }
 
 /** What the Git bundle's factory gets: the page's host, or Coding's with the ports of the panel Coding mounts Git in. */
-export interface GitFactoryHost {
+export interface GitFactoryHost extends Pick<UiPluginClientHost, "onRefresh"> {
   readonly drafts: UiPageDrafts;
   readonly root?: ParentNode;
   mountPluginClient(root: Element): GitLifetime | null;
@@ -34,7 +34,7 @@ export interface GitFactoryHost {
 }
 
 /** What Git's client uses: the factory's host with the requests Git makes and the ports of the page it is mounted in. */
-export interface GitHost {
+export interface GitHost extends Pick<UiPluginClientHost, "onRefresh"> {
   readonly drafts: UiPageDrafts;
   readonly root?: ParentNode;
   mountPluginClient(root: Element): GitLifetime | null;

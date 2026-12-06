@@ -416,7 +416,7 @@ export { markProjectOpened, PROJECT_ARRIVAL_FILE, readProjectArrival, setProject
 export { lastUsedLocale, readUiLocale, rememberUiLocale, UI_LOCALE_RELATIVE_PATH } from "./ui-locale-memory.js";
 export { replyLanguage, replyLanguagePrompt } from "./reply-language.js";
 export { hostTextProblems, installHostUiText } from "./ui-text-provider.js";
-export { handleAttentionHttp, type AttentionSources } from "./attention-http.js";
+export { handleAttentionHttp, serveShellEvents, type AttentionSources } from "./attention-http.js";
 export { attentionChanged, onAttentionChange, onAttentionChangeOf } from "./attention-changes.js";
 export { handleBrowserHttp } from "./browser/browser-http.js";
 export { attachMolisWorkBrowserSocket } from "./browser/browser-socket.js";

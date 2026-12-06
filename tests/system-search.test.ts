@@ -10,6 +10,7 @@ import { setImmediate } from "node:timers/promises";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import {
   ActionError,
+  bindActionHandler,
   bindSearchEntriesHandler,
   defineSearchEntriesAction,
   defineSubjectContextAction,
@@ -57,7 +58,8 @@ function source(notes: Note[] = []): Source {
 function register(service: ActionService, state: Source, provider: { provider_id: string; project_id?: string; plugin_id?: string },
   capabilities: { entries?: string; reader?: string } = {}) {
   // A second provider in the same project needs its own capability ids: the registry holds one provider per (id, version, project).
-  const ownEntries = capabilities.entries ? defineSearchEntriesAction(capabilities.entries, 1, kinds, "笔记", ["notes:read"]) : entries;
+  const listed = capabilities.entries ? defineSearchEntriesAction(capabilities.entries, 1, kinds, "笔记", ["notes:read"]) : entries;
+  const ownEntries = { ...listed, action: { ...listed.action, search_source: { ...listed.action.search_source!, list_action: listed.capability_id } } };
   const ownReader = capabilities.reader ? defineSubjectContextAction(capabilities.reader, 1, "note", "笔记", ["notes:read"]) : reader;
   // RAC-2738: the spread comes after the default, so a caller that passes `plugin_id: undefined` explicitly overrides `"notes"` with
   // undefined instead of keeping it. That is how the tests write a provider without its own plugin id, and why the discarded reader's
@@ -98,12 +100,12 @@ function registerPersonal(service: ActionService, memos: Note[]) {
 
 const owner = (project_id: string | null): ActionCallContext => ({ actor_id: "web-user", project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:read", "memos:read", "todo:read", "search:read"] });
 
-async function fixture(t: import("node:test").TestContext, options: { freshMs?: number; clock?: () => number; personalSpace?: string; onError?: (error: unknown, where: string) => void } = {}) {
+async function fixture(t: import("node:test").TestContext, options: { clock?: () => number; personalSpace?: string; onError?: (error: unknown, where: string) => void } = {}) {
   const home = await mkdtemp(join(tmpdir(), "system-search-"));
   const actions = new ActionService();
   let now = 1_000_000;
   let index = openTextSearchIndex({ homeDirectory: home });
-  const make = () => new SearchService({ index, clock: options.clock ?? (() => now), freshMs: options.freshMs ?? 60_000, budgetMs: 5_000, refreshDelayMs: 5,
+  const make = () => new SearchService({ index, clock: options.clock ?? (() => now), budgetMs: 5_000, refreshDelayMs: 5,
     indexer: async project_id => ({ client: actions, caller: owner(project_id) }), personalSpace: options.personalSpace, ...(options.onError ? { onError: options.onError } : {}) });
   let search = make();
   t.after(async () => { await search.close(); index.close(); await rm(home, { recursive: true, force: true }); });
@@ -141,6 +143,25 @@ test("SLIM-20-L1d exact search returns every matching document and matches past 
   assert.equal(rest.next_cursor, null);
   assert.deepEqual([...ids(page), ...ids(rest)].sort(), notes.map(row => row.id).sort());
   assert.deepEqual(ids(await ask(f, owner("a"), "amberquartz")), ["n406"]);
+});
+
+test("X1-08 search relists an unversioned source and a source without refresh participation on every open", async t => {
+  for (const versioned of [true, false]) {
+    const f = await fixture(t);
+    const definition = versioned ? entries : { ...entries, action: { ...entries.action,
+      search_source: { ...entries.action.search_source!, list_action: entries.capability_id } } };
+    let generation = 0, calls = 0;
+    f.actions.registerProvider({ provider: { kind: "plugin", plugin_id: "notes", provider_id: "notes", project_id: "a", title: "Notes" },
+      definitions: [definition], handlers: [bindActionHandler(definition, () => {
+        calls++;
+        return { entries: [{ subject: { kind: "note", id: String(generation) }, revision: String(generation), title: "quartz", summary: "",
+          updated_at: null, content: "summary" as const, open: null }], next_cursor: null, ...(versioned ? { collection_revision: String(generation) } : {}) };
+      })] });
+    assert.deepEqual(ids(await ask(f, owner("a"), "quartz")), ["0"]);
+    generation++;
+    assert.deepEqual(ids(await ask(f, owner("a"), "quartz")), ["1"]);
+    assert.equal(calls, 2);
+  }
 });
 
 test("QEA-12 a cancelled query does not cancel the shared index or duplicate the next query's reads", async t => {
@@ -275,10 +296,13 @@ test("create, change and delete are reflected after the owner's command settles,
   f.search.markChanged("notes-a", "a");
   assert.deepEqual(ids(await ask(f, owner("a"), "支付")), []);
   assert.equal(notes.reads, readsBefore, "a removal reads no bodies");
-  // A change nobody announced (a background writer) is still picked up once the source is no longer fresh.
+  // X1-08 elapsed time cannot invalidate a revisioned source. Only its own partition and search revision can.
   notes.notes.set("n3", { id: "n3", title: "后台写入", body: "同步来的对账单", version: 1 });
   assert.deepEqual(ids(await ask(f, owner("a"), "对账单")), []);
-  f.tick(61_000);
+  const lists = notes.lists, revision = f.index.sources().find(record => record.provider_id === "notes-a")!.collection_revision!;
+  f.tick(61_000); f.search.markChanged("notes-a", "a", revision); f.search.markChanged("notes-a", "b", "other");
+  assert.deepEqual(ids(await ask(f, owner("a"), "对账单")), []); assert.equal(notes.lists, lists);
+  f.search.markChanged("notes-a", "a", "next");
   assert.deepEqual(ids(await ask(f, owner("a"), "对账单")), ["n3"]);
 });
 
@@ -394,7 +418,7 @@ test("open on a listed object whose reader refuses reports it unavailable and ke
   const lists = notes.lists;
   f.tick(61_000);
   const later = await ask(f, owner("a"), "预算");
-  assert.ok(notes.lists > lists, "the source was checked again after the fresh window");
+  assert.equal(notes.lists, lists, "elapsed time keeps the same revision");
   assert.deepEqual(ids(later), ["locked", "open"], "a refusal never removes a listed object from the shared index");
   assert.equal(later.status, "complete");
   // Once the owner stops listing it, opening confirms the deletion and the object leaves the index.
@@ -494,7 +518,8 @@ test("BRC-04 · background refresh keeps scope fanout, live refusal and unregist
   healthy.notes.set("healthy", next("healthy"));
   shared.notes.set("shared", next("shared"));
   memos[0] = next("memo");
-  for (const provider of ["denied", "healthy", "shared", "memos"]) f.search.markChanged(provider, "a");
+  for (const provider of ["denied", "healthy", "shared"]) f.search.markChanged(provider, "a");
+  f.search.markChanged("memos", null);
   t.mock.timers.tick(5);
   const projectBodies = (project: string) => Object.fromEntries(indexedDocuments(f.index, project).map(row => [row.object_id, row.content]));
   const memo = f.index.sources().find(row => row.provider_id === "memos");
@@ -587,6 +612,7 @@ test("BRC-04 · an older directory preserves newly registered sources and a re-r
 
   f.tick(60_001);
   a.notes.set("a", note("a", 2));
+  f.search.markChanged("notes-a", "a");
   const held = holdNextProjectListing(t, f.actions, "a");
   const earlier = ask(f, owner("a"), "Indexed", { scope: "project", plugins: ["notes"] });
   try {
@@ -624,6 +650,7 @@ test("BRC-04 · a background window replaces an older foreground listing before 
 
   f.tick(60_001);
   a.notes.set("note", note(2));
+  f.search.markChanged("notes-a", "a");
   const held = holdNextProjectListing(t, f.actions, "a");
   const earlier = ask(f, owner("a"), "Indexed", { scope: "project" });
   try {
@@ -881,7 +908,7 @@ test("D0244-02 indexed catalogs omit unavailable, failed and foreign sources and
   notes.availability = { available: false, code: "actions.plugin_disabled", reason: "disabled" };
   assert.deepEqual((await f.search.indexedCatalog(access)).catalog("a").entries, [], "stale indexed bytes are never catalog material");
   notes.availability = { available: true }; notes.fail = true;
-  f.tick(60_001); await ask(f, caller, "试用");
+  f.search.markChanged("notes", "a"); await ask(f, caller, "试用");
   assert.deepEqual((await f.search.indexedCatalog(access)).catalog("a").entries, [], "failed catch-up does not give stale content to a model");
 });
 

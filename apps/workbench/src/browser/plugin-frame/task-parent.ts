@@ -1,5 +1,5 @@
 import { closeTaskFloatContent, forgetTaskFloatContent, openTaskFloatContent } from "../task-float-content.js";
-import type { FrameDown, FramePack, FrameScope, FrameUp } from "./types.js";
+import type { FrameDown, FrameScope, FrameUp } from "./types.js";
 import { readOwnPageDocument, validStageInput } from "./view.js";
 
 export interface TaskFrame {
@@ -12,11 +12,11 @@ export interface TaskFrameContext { input(): Readonly<Record<string, string>>; c
 
 /** The source grant locates its contribution; the independently granted projection never joins the main composer. */
 export function pageTaskFloat(options: {
-  root: HTMLElement; frame: HTMLIFrameElement; pack: FramePack; scope: FrameScope; port: MessagePort; pageId: string;
+  root: HTMLElement; frame: HTMLIFrameElement; scope: FrameScope; port: MessagePort; pageId: string;
   route(path: string): string;
   mount(root: HTMLElement, context: TaskFrameContext): Promise<TaskFrame>;
 }) {
-  const { root, frame, pack, scope, port, pageId, route } = options, owner = {};
+  const { root, frame, scope, port, pageId, route } = options, owner = {};
   let cached: TaskFrame | undefined, intent = 0, latest: Readonly<Record<string, string>> = {};
   const denied = (error: unknown) => Boolean(error && typeof error === "object" && "status" in error && [401, 403, 404].includes(Number(error.status)));
   scope.own(() => { intent++; forgetTaskFloatContent(owner); });
@@ -53,7 +53,7 @@ export function pageTaskFloat(options: {
       }, {
         onClose: returnFocus => { intent++; if (scope.alive && scope.visible && returnFocus) { frame.focus(); port.postMessage({ type: "task-return-focus", id: message.id } satisfies FrameDown); } },
         async prepare(signal) {
-          try { html = await readOwnPageDocument(root, route, pack.plugin_id, pageId, scope, signal); }
+          try { html = await readOwnPageDocument(root, route, pageId, scope, signal); }
           catch (error) { current(signal); if (denied(error)) forgetTaskFloatContent(owner); throw error; }
           current(signal);
           if (cached) {

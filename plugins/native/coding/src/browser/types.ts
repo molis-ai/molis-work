@@ -3,7 +3,7 @@ import type { UiClientScope, UiClientTranslate } from "@molis-ai/molis-work-cont
 export type Translate = UiClientTranslate;
 
 /** The page's own lifetime (packages/ui-host client-lifecycle): its timers, listeners and requests end with the page. */
-export interface Lifetime extends Pick<UiClientScope, "alive" | "visible" | "assertCurrent" | "signal" | "own" | "whenVisible" | "watchRevision"> {
+export interface Lifetime extends Pick<UiClientScope, "alive" | "visible" | "assertCurrent" | "signal" | "own" | "whenVisible"> {
   listen(target: EventTarget, name: string, callback: (event: Event) => void, options?: boolean | AddEventListenerOptions): void;
   timeout(job: () => void, delay: number): number;
   clearTimeout(timer: number | undefined): void;

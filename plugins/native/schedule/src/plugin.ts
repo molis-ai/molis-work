@@ -5,7 +5,7 @@ import { createScheduleRouteHandlers } from "./route-handlers.js";
 import { scheduleManifest } from "./manifest.js";
 import { scheduleUiContribution } from "./ui.js";
 import { schedulePrompts } from "./roles.js";
-import { SCHEDULE_RECONCILE_JOB, scheduleWakeupActions } from "./background-actions.js";
+import { SCHEDULE_RECONCILE_JOB, SCHEDULE_TASK_WAKEUP_CAPABILITY, scheduleWakeupActions } from "./background-actions.js";
 import { scheduleRuntimeDatabase } from "./runtime-database.js";
 import { scheduleRuntimeActions } from "./runtime-actions.js";
 import { scheduleRuntimeWakeup, tellOpenPages } from "./runtime-wakeups.js";
@@ -24,7 +24,7 @@ export function createSchedulePlugin(): PluginDefinition {
     const runtime = scheduleRuntimeDatabase(services.project_database, services.scheduler, services.notifications,
       services.overview ? { client: services.overview } : undefined), grants = createScheduleTaskGrants(actions);
     services.background.keep(SCHEDULE_RECONCILE_JOB, control => reconcileSchedule(runtime, services.installations!, grants, control, value => { problem = value; },
-      () => services.ui.invalidate()));
+      () => services.ui.invalidate({ topics: ["self", "search"] })));
     const wakeups = new Set(Object.values(scheduleWakeupActions).map(item => item.capability_id));
     return { kind: "app", sync: syncBindings(context), views: [scheduleUiContribution], actions: scheduleManifest.actions!.map(definition => ({ ...definition,
       handle: async (caller, input) => {
@@ -34,7 +34,7 @@ export function createSchedulePlugin(): PluginDefinition {
           try {
             return await scheduleRuntimeWakeup(services, runtime, grants, context.install_id, caller, input as ScheduleWakeupInput);
           } finally {
-            tellOpenPages(services.ui, caller);
+            tellOpenPages(services.ui, caller, definition.capability_id === SCHEDULE_TASK_WAKEUP_CAPABILITY ? { topics: ["self", "search"] } : undefined);
           }
         }
         const bindings = await scheduleRuntimeActions(projectId, services, runtime, grants, caller, definition.capability_id);

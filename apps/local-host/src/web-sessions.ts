@@ -94,7 +94,8 @@ export class WebSessions {
     for (const session of this.sessions.values()) if (!this.valid(session)) this.remove(session);
     if (this.sessions.size >= 256) throw new Error("Web session capacity exceeded");
     const scope = webPageScope(control), id = randomBytes(32).toString("base64url");
-    const session: Session = { id, origin, scope, proof: randomBytes(32).toString("base64url") + "." + scope,
+    // The two halves of the transport tag separately name the shared cursor/lock and the channel. Neither authenticates a request.
+    const session: Session = { id, origin, scope, proof: [randomBytes(32).toString("base64url"), scope, randomBytes(32).toString("hex")].join("."),
       expires: this.now() + this.ttl, abort: new AbortController(), live: 0 };
     this.expireAt(session, this.ttl); this.sessions.set(id, session); return session;
   }
@@ -198,6 +199,12 @@ export function webRequestAuthenticated(request: IncomingMessage, control: strin
   if (proof !== undefined) return !!context && context.expected === control && context.owner.accepts(context, proof, context.statusRead);
   if (request.headers["sec-fetch-site"] !== undefined || request.headers.cookie?.includes(COOKIE_PREFIX)) return false;
   return controlTokenMatches(control, request.headers["x-molis-work-control-token"]);
+}
+
+/** Verify the request against the control credential captured by WebSessions.bind. */
+export function boundWebRequestAuthenticated(request: IncomingMessage): boolean {
+  const bound = requestSessions.get(request);
+  return !!bound && webRequestAuthenticated(request, bound.expected);
 }
 
 /** The request's transport credential was captured before the renderer received its page proof. */

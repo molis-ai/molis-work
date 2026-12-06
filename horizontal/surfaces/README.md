@@ -4,6 +4,8 @@
 
 ## 开发要求
 
+- The project home returns the slices available in three seconds. Up to four provider reads continue under the original reader and installation authority. Late results notify only their home slice. A result without a revision is handed off once.
+
 - 负责：确定组合规则与用户对位置的纠正。
 - 不负责：插件对象的值和正文、动作授权、「等你」条目、对象关系与页面绘制。
 - 公开入口：`@molis-ai/molis-work-service-surfaces`（`src/index.ts` 经 `dist` 导出），合同 `@molis-ai/molis-work-contracts/services/surface-composition`。

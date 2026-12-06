@@ -135,7 +135,7 @@ Coding 的目标目录、当前约定/状态、进展保存和回执按 id 和�
 
 本人归档/恢复继续使用 `coding.sessions.update` 的 archive 布尔值：原忙碌/恢复检查后先 SDK archive 再业务归档；恢复先业务位再原 SDK restore。草稿没有 Runtime 映射时只改业务位。两侧失败保留实际状态，由本人明确再选，不反向补偿。`coding.sessions.list@1`/`GET /sessions` 是本人严格分页目录，游标绑定项目、归档选择和原排序位置，不读取 Run 正文；原目录的已归档切换和恢复使用同一 owner 入口。
 
-原独立目录 surface 由同一 workbench client 挂载，沿既有 ui.invalidate/viewRevision 刷新，使用同一 bounded query、owner PATCH 和归档确认框；恢复保持原 Session 身份。行内链接与操作按钮为并列交互元素。定向回归为 tests/session-lifecycle.test.ts、tests/memory-source-owner.test.ts、tests/memory-learning.test.ts 与 tests/coding-memory-learning.test.ts。
+原独立目录 surface 由同一 workbench client 挂载，沿既有 services.ui.invalidate → SSE → host.onRefresh 刷新，使用同一 bounded query、owner PATCH 和归档确认框；恢复保持原 Session 身份。行内链接与操作按钮为并列交互元素。定向回归为 tests/session-lifecycle.test.ts、tests/memory-source-owner.test.ts、tests/memory-learning.test.ts 与 tests/coding-memory-learning.test.ts。
 
 
 ## 选中资料的派发边界

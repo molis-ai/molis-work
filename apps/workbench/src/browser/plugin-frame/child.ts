@@ -1,3 +1,5 @@
+import { createRefreshHandlers } from "@molis-ai/molis-work-plugin-sdk/refresh";
+import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pluginRouteBase } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -114,10 +116,11 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
     if (oldest !== undefined) undos.delete(oldest);
     return Object.fromEntries([...fields, ["undo", token]]);
   };
-  const host = { root, scope, mountPluginClient: ui.mountPluginClient, side: config.side,
+  const refresh = createRefreshHandlers(scope.signal, active => send({ type: "refresh-subscribe", active }), error => intent("showToast", [globalThis.molisWorkRequest.text(error), true]));
+  refresh.setVisible(scope.visible);
+  const host = { root, scope, onRefresh: refresh.onRefresh, invalidate: (target?: InvalidateTarget) => send({ type: "invalidate", target }), mountPluginClient: ui.mountPluginClient, side: config.side,
     mount: config.mount, search: config.search, connectionSlot: childConnectionSlot(port, scope), connectionNeed: childConnectionNeed(port, scope), packageInstall: childPackageInstall(port, scope),
     openView: (selection: import("@molis-ai/molis-work-contracts/platform/ui").UiViewSelection) => send({ type: "view-open", selection }),
-    invalidateView: () => send({ type: "view-invalidate" }),
     ...pageDialogs(scope, uiText.text), pickMaterialText: childMaterialPaste(port, scope), confirmBox: pageConfirmBox(scope, uiText.text), drafts: childDrafts(port, scope),
     reviews: childReviews(port, scope), view: childView(port, scope, config.task), workspaces: childWorkspaces(port, scope),
     taskGrants: childTaskGrants(port, scope), returns: childReturns(port, scope),
@@ -151,9 +154,11 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
   scope.listen(window, "blur", () => { blurs++; });
   port.addEventListener("message", (event: MessageEvent<FrameDown>) => {
     const message = event.data;
-    if (message.type === "state") {
+    if (message.type === "refresh") { const { trigger, target } = message; refresh.receive({ trigger, ...(target ? { target } : {}) }); }
+    else if (message.type === "refresh-revoke") refresh.revoke();
+    else if (message.type === "state") {
       const prior = document.documentElement.dataset.resolvedTerminalTheme;
-      document.body.hidden = !message.visible; Object.assign(document.documentElement.dataset, message.theme);
+      document.body.hidden = !message.visible; refresh.setVisible(message.visible); Object.assign(document.documentElement.dataset, message.theme);
       if (prior !== document.documentElement.dataset.resolvedTerminalTheme) dispatchEvent(new CustomEvent("molis-work:terminal-theme-change"));
       if (!message.visible) updateAppearance(undefined);
     }

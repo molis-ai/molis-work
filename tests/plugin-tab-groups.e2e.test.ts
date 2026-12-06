@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
+import { notifyPluginPage, pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
-import { runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
+import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
 
 /** WCAG contrast of every tab title in a group against the tint it sits on, composited over the desk. */
 const GROUP_CONTRAST = `(() => {
@@ -137,7 +137,7 @@ test("RAC2804 RAC2805 RAC2806: the right Goals page stays readable beside CORE",
 
 test("RAC-2515 FULL16: revision updates and a hidden refresh retain the item tab of a real structured frame", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null); if (!browser) return;
-  const { projectId, store, localHost, origin, command, sessionId, navigate, evaluate, waitFor, click } = browser;
+  const { projectId, store, origin, command, sessionId, navigate, evaluate, waitFor, click } = browser;
   const source = createLocalFeedSourceService(store.db, projectId!).register({ kind: "web_query", query: "frame item binding", name: "Frame binding" }).source;
   const feedLibrary = createLocalFeedApplication(store.db);
   const make = (name: string) => feedLibrary.ingestItem({ source, externalId: "frame-binding-" + name, title: "Binding " + name, summary: "Item navigation after a display update", body: "Body " + name, occurredAt: new Date().toISOString(), attention: false }).item;
@@ -151,7 +151,7 @@ test("RAC-2515 FULL16: revision updates and a hidden refresh retain the item tab
     };
     const descriptor=Object.getOwnPropertyDescriptor(MessagePort.prototype,'onmessage');
     Object.defineProperty(MessagePort.prototype,'onmessage',{...descriptor,set(handler){const port=this;descriptor.set.call(port,typeof handler!=='function'?handler:event=>{if(event.data?.type==='ui'&&event.data.name==='openItem')window.t403Tagged.push({tab:event.data.itemTabId,id:event.data.args[1]});handler.call(port,event);});}});
-    let frameApi;Object.defineProperty(globalThis,'molisPluginFrames',{configurable:true,get:()=>frameApi,set(api){const mount=api.mount;api.mount=(root,host,pack)=>{if(pack.id==='feed'){const request=globalThis.molisWorkRequest;let pollingSignal,polls=0;globalThis.molisWorkRequest=Object.assign(async(...args)=>{const own=root.dataset.pluginSurface==='workbench'&&String(args[0]).endsWith('/04e96c4f-993a-405f-8b01-d65d1b47ef51/view-revision')&&args[1]?.signal&&args[1].headers?.['x-molis-plugin-page']===root.dataset.pluginPage;if(own){if(pollingSignal!==args[1].signal){pollingSignal=args[1].signal;polls=0;}window.t403OwningPolls=++polls;window.t403PollingPage=root.dataset.pluginPage;}const value=await request(...args);if(own&&!args[1].signal.aborted)window.t403PolledRevision=value.revision;return value;},request);window.t403TrustedRefresh=()=>host.invalidateView(root);root.addEventListener('molis-work:select-item',event=>{if(event.detail?.invalidate&&!root.checkVisibility())window.t403HiddenSignals++;});}return mount(root,host,pack);};frameApi=api;}});
+    document.addEventListener('molis-work:view-refresh',event=>{if(!event.target.checkVisibility())window.t403HiddenSignals++;},true);
     globalThis.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,factory){target[key]=host=>{if(key==='feed'){
       window.t403Host=host;window.t403Invalidations=0;window.t403PendingReads=0;window.t403ReadTrace=[];
       // Hold actual read results: the initial selected detail stays pending until a real refresh has taken it over.
@@ -161,7 +161,7 @@ test("RAC-2515 FULL16: revision updates and a hidden refresh retain the item tab
       host.view.readDocument=async(...args)=>{
         const object=args[0]?.object,entry={id:++sequence,object,phase:'start'};
         const initial=object?.surface==='persisted-detail'&&!handoff.initial;
-        const refresh=!object&&!handoff.refreshReleased;
+        const refresh=!object&&handoff.armed&&!handoff.refreshReleased;
         if(initial)handoff.initial={request:entry.id,itemId:object.id};
         if(refresh&&!handoff.refresh)handoff.refresh={request:entry.id};
         if(object?.surface==='persisted-detail'&&!initial&&handoff.refreshReleased&&!handoff.initialReleased&&!handoff.takeover)handoff.takeover={request:entry.id,itemId:object.id};
@@ -177,7 +177,7 @@ test("RAC-2515 FULL16: revision updates and a hidden refresh retain the item tab
         }catch(error){entry.phase='error';entry.error={name:error?.name,code:error?.code,message:String(error?.message||error).slice(0,160)};throw error;}
         finally{t403PendingReads--;}
       };
-      host.root.addEventListener('molis-work:select-item',event=>{if(event.detail?.invalidate)window.t403Invalidations++;});
+      const onRefresh=host.onRefresh;host.onRefresh=handler=>onRefresh(event=>{window.t403Invalidations++;return handler(event);});
     }return factory(host);};return true;}});
   `);
   const feed = await pluginFrameBrowser(t, browser, "feed");
@@ -188,8 +188,10 @@ test("RAC-2515 FULL16: revision updates and a hidden refresh retain the item tab
   assert.equal(initial.itemId, a.item_id);
   await feed.waitFor("Boolean(t403ReadHandoff.initialSettled)");
   assert.equal(await feed.evaluate("t403ReadHandoff.initial.itemId"), a.item_id, "the held result is the actual initial A detail read");
-  // Use the existing owning page's real invalidation path while the initial A result is held.
-  await evaluate("t403TrustedRefresh()");
+  const notifyFeed = () => notifyPluginPage(browser, FEED_PLUGIN_ID);
+  // Let bootstrap reads finish. Holding one in an earlier serialized onRefresh would block the peer notice being tested.
+  await feed.evaluate("t403ReadHandoff.armed=true");
+  notifyFeed();
   await feed.waitFor("t403ReadTrace.some(entry=>!entry.object && entry.id>t403ReadHandoff.initial.request && entry.phase==='held' && entry.outcome==='ok')");
   await feed.evaluate("t403ReadHandoff.releaseRefresh()");
   try { await feed.waitFor("Boolean(t403ReadHandoff.takeover)"); }
@@ -202,13 +204,6 @@ test("RAC-2515 FULL16: revision updates and a hidden refresh retain the item tab
   assert.equal(takeoverRead.refreshReleased, true); assert.notEqual(takeoverRead.initialReleased, true);
   t.diagnostic("FULL16 real read handoff " + JSON.stringify(takeoverRead));
   await feed.evaluate("t403ReadHandoff.releaseInitial()");
-  await waitFor("t403OwningPolls>=2 && t403PollingPage===document.querySelector('[data-plugin-owner=\"04e96c4f-993a-405f-8b01-d65d1b47ef51\"][data-plugin-surface=workbench]').dataset.pluginPage");
-  assert.ok(localHost);
-  // Feed runs in the project since batch 109-1: its page reads the project platform's Feed revision.
-  const reference = localHost.projects().find(project => project.project_id === projectId);
-  assert.ok(reference);
-  const platform = await localHost.withProject(reference, runtime => runningPluginPlatform(runtime.store, projectId!, "04e96c4f-993a-405f-8b01-d65d1b47ef51"));
-  assert.ok(platform);
   // An open item takes the whole Feed page (36A-3): the list, and this row in it, stays behind 返回 through a revision.
   const rowState = () => feed.evaluate<{ visible: boolean }>(`(()=>{const target=document.querySelector('[data-frame-asset=feed][data-frame-asset-id="${b.item_id}"]');return{visible:Boolean(target?.isConnected),workbench:{...document.querySelector('[data-feed-workbench]').dataset},filters:[...document.querySelectorAll('[data-feed-search],[data-feed-source-filter],[data-feed-type-filter],[data-feed-time-filter],[data-feed-status-filter]')].map(field=>({name:[...field.attributes].find(a=>a.name.startsWith('data-feed-')).name,value:field.value})),rows:[...document.querySelectorAll('[data-feed-entry-id]')].map(row=>({id:row.dataset.feedEntryId,type:row.dataset.feedEntryType,source:row.dataset.feedEntrySourceId,status:row.dataset.feedEntryStatus,visible:row.checkVisibility(),hidden:row.closest('[data-feed-item-wrap]')?.hidden})),ancestors:(()=>{const nodes=[];for(let node=target;node;node=node.parentElement)nodes.push({tag:node.tagName,class:node.className,hidden:node.hidden,display:getComputedStyle(node).display});return nodes;})()};})()`);
   const beforeRevision = await rowState();
@@ -218,14 +213,8 @@ test("RAC-2515 FULL16: revision updates and a hidden refresh retain the item tab
     t.diagnostic('revision owner read state '+JSON.stringify(await feed.evaluate(`({pending:t403PendingReads,trace:t403ReadTrace,row:{...document.querySelector('[data-feed-entry-id="${a.item_id}"]')?.dataset},expanded:document.querySelector('[data-feed-stage-shell]')?.dataset.expanded,retry:document.querySelector('[data-retry-feed-detail]')?.checkVisibility(),placeholder:document.querySelector('[data-feed-detail-empty]')?.textContent})`).catch(observation=>({observation:String(observation)}))));
     throw error;
   }
-  const revision = platform.viewRevision("04e96c4f-993a-405f-8b01-d65d1b47ef51");
-  await waitFor(`t403PolledRevision===${JSON.stringify(revision)}`);
-  assert.equal(await evaluate("t403PolledRevision"), revision, "the actual owning page reads its project's Feed revision");
   const beforeInvalidation = await feed.evaluate<number>("t403Invalidations");
-  platform.invalidateView("04e96c4f-993a-405f-8b01-d65d1b47ef51");
-  const nextRevision = platform.viewRevision("04e96c4f-993a-405f-8b01-d65d1b47ef51");
-  assert.notEqual(nextRevision, revision);
-  await waitFor(`t403PolledRevision===${JSON.stringify(nextRevision)}`);
+  notifyFeed();
   await feed.waitFor(`t403Invalidations>${beforeInvalidation} && t403PendingReads===0`);
   const afterRevision = await rowState();
   assert.equal(afterRevision.visible, true, JSON.stringify(afterRevision));
@@ -237,7 +226,7 @@ test("RAC-2515 FULL16: revision updates and a hidden refresh retain the item tab
   await click("[data-plugin-picker-toggle]"); await click('[data-plugin-strip] [data-plugin-id=goals]');
   await waitFor("document.body.dataset.desktopSurface==='goals'");
   const invalidations = await feed.evaluate<number>("t403Invalidations");
-  await evaluate("t403TrustedRefresh()");
+  notifyFeed();
   await waitFor("t403HiddenSignals>0");
   assert.equal(await feed.evaluate("t403Invalidations"), invalidations, "the hidden root queues its refresh instead of sending it to the child");
   await click(`[data-titlebar-tabs] .tab-item[data-tab-id="${bTab}"] .tab-item-trigger`);

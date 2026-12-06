@@ -51,6 +51,7 @@ interface ArrivalTitlebarOptions {
 }
 
 interface ArrivalDocumentOptions {
+  eventCursor?: string;
   ownerText?: readonly InlinePageText[];
   title: string;
   screen: ArrivalScreen;
@@ -106,7 +107,7 @@ export function createArrivalShell(p: ArrivalShellPrimitives) {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   ${NO_FAVICON_LINK}
-  ${p.controlTokenMeta(options.controlToken)}
+  ${p.controlTokenMeta(options.controlToken)}${options.eventCursor ? `<meta name="molis-work-event-cursor" content="${escapeHtml(options.eventCursor)}">` : ""}
   <title>${escapeHtml(options.title)}</title>
   ${renderInlinePageText(options.ownerText ?? [])}${renderLanguageHead(p.htmlLang())}
   <script>${p.themeBootstrapScript}</script>

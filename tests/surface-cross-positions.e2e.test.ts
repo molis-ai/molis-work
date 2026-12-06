@@ -8,7 +8,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
-import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 import { openWork, sendBrowser, waitWork } from "./fixtures/assistant-send-journey.js";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
 import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -41,6 +41,19 @@ async function nativeInboxSurface(t: TestContext, late: boolean) {
   }
   const b = await openGoalBrowser(t, "seeded", undefined, null);
   if (!b) return;
+  if (late) await pluginFrameInitScript(t, b, `
+    window.molisWorkbenchPluginFactories = new Proxy({}, { set(target, key, factory) {
+      target[key] = key !== "inbox" ? factory : host => {
+        const subscribe = host.onRefresh;
+        host.onRefresh = handler => subscribe(event => {
+          if (window.keepInboxDetailForSlotRead) { window.keepInboxDetailForSlotRead = false; return; }
+          return handler(event);
+        });
+        return factory(host);
+      };
+      return true;
+    } });
+  `);
   const { projectId, store } = b;
   assert.ok(projectId);
   const feed = createLocalFeedApplication(store.db), sources = createLocalFeedSourceService(store.db, projectId);
@@ -152,11 +165,9 @@ async function nativeInboxSurface(t: TestContext, late: boolean) {
     assert.equal(committed, 1);
     feed.setDisposition(projectId, material.item_id, "archived");
     // Refresh the same trusted mount; prevent the child's independent Inbox list refresh from replacing this detail.
-    await inbox.evaluate(`document.addEventListener("molis-work:select-item", event => {
-      if (event.detail?.invalidate) event.stopPropagation();
-    }, { capture: true, once: true })`);
+    await inbox.evaluate("window.keepInboxDetailForSlotRead = true");
     await b.evaluate(`document.querySelector(${quoted(area)}).dataset.failedRead = "true";
-      document.querySelector('iframe[data-plugin-frame="inbox"]').parentElement.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { invalidate: true } }));`);
+      document.querySelector('iframe[data-plugin-frame="inbox"]').parentElement.dispatchEvent(new CustomEvent("molis-work:view-refresh", { detail: { trigger: "invalidated" } }));`);
     await b.waitFor(`document.documentElement.dataset.slotTestRead === "200" && !document.querySelector(${quoted(area + '[data-failed-read]')}) && ${scrubbed}`);
     const restored = feed.restoreToFeed(projectId, material.item_id);
     await b.command("Network.setCookie", { name: "molis_work_locale", value: "en", url: b.origin }, b.sessionId);

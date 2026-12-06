@@ -18,8 +18,12 @@ export interface SurfaceHomeRowDisplay {
  * Which shown positions take their words from one exact source, by an opaque grant the shell reads only through the locale entry
  * (surface-composition §14.6). It is not a page, an action or a form credential.
  */
-export interface SurfaceHomeText { ref: string; owner: string; positions: readonly string[] }
+export interface SurfaceHomeText { ref: string; owner: string; positions: readonly string[]; partition_id?: string | null }
 export interface SurfaceHomeDisplay extends SurfaceDescription {
+  /** The actual installation partitions represented by the visible plugin cards. */
+  slice_partitions?: Readonly<Record<string, readonly (string | null)[]>>;
+  /** The unique overview reader, including one still finishing after the first screen. */
+  overview_partitions?: Readonly<Record<string, string | null>>;
   surface_text?: readonly SurfaceHomeText[];
   position?: { kind: SurfaceSlot["kind"]; forms: readonly FormKind[]; pin: boolean; reasons?: readonly (OwnedTextRef | null | undefined)[] };
   object_restore_available?: true;

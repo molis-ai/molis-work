@@ -1,3 +1,4 @@
+import { watchSelfRefresh } from "./fixtures/home-runtime.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
@@ -215,16 +216,15 @@ test("BL-schedule-view-refresh-followups the open page follows changes made thro
   }));
   t.after(() => browser.command("Fetch.disable", {}, browser.sessionId).then(() => undefined, () => undefined));
 
-  // ② The page is drawn; its first check of Schedule's version is held before it reaches the Host, and Alpha is renamed meanwhile.
-  // The check then answers the version after the rename: the page was drawn before it, so it reads the page again.
-  await browser.command("Fetch.enable", { patterns: [{ urlPattern: "*/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/view-revision*", requestStage: "Request" }] }, browser.sessionId);
-  const checked = holding(url => url.pathname.endsWith("/view-revision"));
+  // Hold the sole stream before the Host receives its cursor. The page has already drawn Alpha when the action renames it.
+  await browser.command("Fetch.enable", { patterns: [{ urlPattern: "*/api/events", requestStage: "Request" }] }, browser.sessionId);
+  const checked = holding(url => url.pathname === "/api/events");
   const loading = browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=schedule` }, browser.sessionId));
   await loading;
   await browser.surfaceReady("schedule");
   await child.waitFor(`document.querySelector('${row(alpha.task_id)}')?.getClientRects().length > 0`, 20_000);
   await child.evaluate("window.__scheduleStayed = true");
-  const first = await within(checked, "the page did not check Schedule's version");
+  const first = await within(checked, "the shell did not attach its event stream");
   assert.equal(await child.evaluate<string>(`document.querySelector('${row(alpha.task_id)} strong').textContent`), "Alpha", "the page was drawn before the rename");
   await rename(alpha, "Alpha renamed");
   await release(first);
@@ -272,10 +272,10 @@ test("BL-schedule-view-refresh-followups the open page follows changes made thro
   assert.equal((await actions.invoke(caller, scheduleActions.list, {})).tasks.find(task => task.task_id === alpha.task_id)!.unread, true, "and Alpha is still unread");
   assert.equal(await child.evaluate("window.__scheduleStayed"), true, "every change showed in place: the page was not loaded again");
 
-  // ⑤ Failed ordinary command does not bump view-revision; open recoveryDialog pauses background refresh until closed;
-  // opening Schedule when SSR data-view-revision matches /view-revision performs zero redundant readDocument fetches.
-  const revBeforeFail = await child.evaluate<string>("document.querySelector('[data-schedule-workbench]')?.dataset.viewRevision ?? ''");
-  assert.ok(revBeforeFail.includes(":"), `SSR stamped data-view-revision (${revBeforeFail})`);
+  // A failed ordinary command publishes no self invalidation for Schedule.
+  const count = watchSelfRefresh(t, browser.homeDirectory, browser.projectId!);
+  const schedule = "4bf2ba62-9fbf-4992-afb8-a439d8224336";
+  const beforeFail = await count(schedule);
   await assert.rejects(actions.invoke(caller, scheduleActions.updateTask, {
     task_id: "missing-task-id",
     title: "Nope",
@@ -283,8 +283,7 @@ test("BL-schedule-view-refresh-followups the open page follows changes made thro
     time: "08:00",
     notify_important: false,
   }));
-  const revAfterFail = await child.evaluate<string>(`fetch('/projects/${browser.projectId}/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/view-revision').then(r => r.json()).then(d => d.revision)`);
-  assert.equal(revAfterFail, revBeforeFail, "failed ordinary command must not invalidate view revision");
+  assert.equal(await count(schedule), beforeFail, "a failed ordinary command publishes no refresh");
 
   await child.evaluate("document.querySelector('[data-schedule-recovery-dialog]').showModal()");
   await rename(beta, "Beta while dialog open");
@@ -293,27 +292,27 @@ test("BL-schedule-view-refresh-followups the open page follows changes made thro
   await child.evaluate("document.querySelector('[data-schedule-recovery-dialog]').close()");
   await child.waitFor(titled(beta.task_id, "Beta while dialog open"), 10_000);
 
-  // Reopen with no changes: watchRevision observes matching data-view-revision and triggers zero redundant readDocument fetches.
+  // Observe the actual stream handshake and document reads when reopening unchanged server-rendered content.
   let redundantPageReads = 0;
-  let revisionPolls = 0;
+  const connected = Promise.withResolvers<void>();
+  const stopStream = browser.on("Network.responseReceived", (event, session) => {
+    const url = (event as { response?: { url?: string } }).response?.url;
+    if (session === browser.sessionId && url && new URL(url).pathname === "/api/events") connected.resolve();
+  });
+  await browser.command("Network.enable", {}, browser.sessionId);
   await browser.command("Fetch.enable", { patterns: [{ urlPattern: `*/projects/${browser.projectId}/*`, resourceType: "Fetch", requestStage: "Request" }] }, browser.sessionId);
   const stopCounting = browser.on("Fetch.requestPaused", (event, session) => {
     if (session !== browser.sessionId) return;
     const url = new URL((event as { request: { url: string } }).request.url);
-    if (url.pathname.endsWith("/view-revision")) revisionPolls += 1;
-    else if (pageDocument(url)) redundantPageReads += 1;
+    if (pageDocument(url)) redundantPageReads += 1;
   });
   try {
     await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=schedule` }, browser.sessionId));
     await browser.surfaceReady("schedule");
     await child.waitFor(`document.querySelector('${row(alpha.task_id)}')?.getClientRects().length > 0`, 20_000);
-    const deadline = Date.now() + 8_000;
-    while (revisionPolls < 2 && Date.now() < deadline) {
-      await new Promise(resolve => setTimeout(resolve, 200));
-    }
-    assert.ok(revisionPolls >= 2, `expected at least 2 view-revision checks, got ${revisionPolls}`);
-    assert.equal(redundantPageReads, 0, "matching SSR data-view-revision avoids redundant readDocument fetches");
+    await within(connected.promise.then(() => "open"), "the shell did not reconnect");
+    assert.equal(redundantPageReads, 0, "unchanged server-rendered Schedule opens without rereading its document");
   } finally {
-    stopCounting();
+    stopStream(); stopCounting();
   }
 });

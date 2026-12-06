@@ -4582,7 +4582,7 @@ export interface SearchEntriesInput {
 export interface SearchEntriesPage {
     entries: SearchEntry[];
     next_cursor: string | null;
-    collection_revision: string;
+    collection_revision?: string;
 }
 
 export interface SearchEntry {
@@ -4754,6 +4754,9 @@ export declare const WORK_EVENTS_OUTPUT_TYPE = "molis.work-events.collection.v1"
 export declare const WORK_EVENT_COLLECTION_SCHEMA: {
     type: string;
     properties: {
+        revision: {
+            type: string;
+        };
         source: {
             type: string;
             properties: {
@@ -5504,6 +5507,7 @@ export interface WorkEvent {
 }
 
 export interface WorkEventCollection {
+    revision?: string;
     source: {
         surface: string;
         title: string;
@@ -6163,7 +6167,9 @@ export declare function sceneConfigurationActions(scene: ActionSceneDefinition):
 
 export declare const sceneMismatchTextKey: (mismatch: ActionSceneMismatch) => string;
 
-export declare function searchEntriesPage(entries: readonly SearchEntry[], input: SearchEntriesInput): SearchEntriesPage;
+export declare function searchEntriesPage(entries: readonly SearchEntry[], input: SearchEntriesInput): SearchEntriesPage & {
+    collection_revision: string;
+};
 
 export declare function searchRevisionOf(parts: readonly string[]): string;
 

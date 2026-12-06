@@ -13,7 +13,7 @@
     "tests/action-availability-kind.test.ts": 3,
     "tests/action-call-id.test.ts": 2,
     "tests/action-concurrency.test.ts": 1,
-    "tests/action-cross-entry.test.ts": 6,
+    "tests/action-cross-entry.test.ts": 5,
     "tests/action-cross-references.test.ts": 3,
     "tests/action-directory-pass.test.ts": 3,
     "tests/action-service.test.ts": 2,

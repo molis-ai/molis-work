@@ -47,7 +47,7 @@ export interface SearchEntriesPage {
   entries: SearchEntry[];
   next_cursor: string | null;
   /** Changes whenever any entry of the collection is created, changed or removed. Fresh every call when unknown. */
-  collection_revision: string;
+  collection_revision?: string;
 }
 
 export const SEARCH_SURFACE_SCHEMA = { type: "string", minLength: 1, pattern: "^[a-zA-Z0-9_-]+(?:\\.[a-zA-Z0-9_-]+)*$" } as const;
@@ -61,7 +61,7 @@ export const SEARCH_ENTRIES_INPUT_SCHEMA = { type: "object", properties: { curso
 export const SEARCH_ENTRY_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, revision: { ...id }, title: text, summary: text,
   updated_at: nullableText, content: { enum: ["context", "summary"] }, open }, required: ["subject", "revision", "title", "summary", "updated_at", "content", "open"] };
 export const SEARCH_ENTRIES_OUTPUT_SCHEMA = { type: "object", properties: { entries: { type: "array", items: SEARCH_ENTRY_SCHEMA },
-  next_cursor: nullableText, collection_revision: { ...id } }, required: ["entries", "next_cursor", "collection_revision"] };
+  next_cursor: nullableText, collection_revision: { ...id } }, required: ["entries", "next_cursor"] };
 
 /**
  * Who may list a source unless the owner narrows it. A source never reaches further than the owner's own reads:
@@ -118,7 +118,7 @@ export function searchRevisionOf(parts: readonly string[]): string {
  * Page a complete, current list of entries. Order is stable (kind, then id), the cursor is the last key given, and the
  * collection revision covers every entry's identity and revision, so a create, change or removal always changes it.
  */
-export function searchEntriesPage(entries: readonly SearchEntry[], input: SearchEntriesInput): SearchEntriesPage {
+export function searchEntriesPage(entries: readonly SearchEntry[], input: SearchEntriesInput): SearchEntriesPage & { collection_revision: string } {
   const key = (entry: SearchEntry) => `${entry.subject.kind}\u0000${entry.subject.id}`;
   const sorted = [...entries].sort((a, b) => key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0);
   for (let index = 1; index < sorted.length; index += 1) {

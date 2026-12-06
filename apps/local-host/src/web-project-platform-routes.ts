@@ -33,7 +33,6 @@ import { assistantNotices, assistantServiceFor, handleAssistantHttp } from "./as
 import { assistantWords } from "./assistant/assistant-saved-text.js";
 import { handleAutomationRecommendationsHttp } from "./automation-recommendations-http.js";
 import { handleAttentionHttp } from "./attention-http.js";
-import { onAttentionChange } from "./attention-changes.js";
 import { backgroundTaskAttention } from "./home-overview.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { handleMemoryHttp } from "./memory/memory-host.js";
@@ -341,7 +340,6 @@ export const projectAssistantRoutes: readonly WebRoute<ProjectRuntimeContext>[] 
       notices: surface => assistantNotices(assistant!, surface),
       ...(home ? backgroundTaskAttention(localHost)
         : { boardCursor: () => store.eventCursor(options.projectId), mainline: mainlineAttention(request, localHost, hostReference, true) }),
-      changes: listener => onAttentionChange(options.projectId, listener),
       ...(options.project ? { pluginEventsPending: () => pluginEventsPending(pluginPorts) } : {}) });
   } },
 ];

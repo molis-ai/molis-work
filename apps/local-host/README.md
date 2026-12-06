@@ -60,7 +60,7 @@ Web 和进程内嵌入式 MCP 通过 `ensureSystemAgentService` 装配 Agent/Git
 | [src/plugin-host-services.ts](src/plugin-host-services.ts) | 一个插件启动时宿主交给它的身份和服务（动作、私人存储、成果、事件、输入输出）；`PluginHostExecutor` 只管启停 |
 | [src/project-plugin-enablement.ts](src/project-plugin-enablement.ts) | 每个项目的 Runtime 监督器按项目插件名单启用与停用插件；和 Home 监督器一样，关闭项目时先停、保留启用，再撤监督器（`preserve_enabled`），启动时跳过已卸载的、以及名单不管的已停用的安装，名单也不把已卸载的装回来（BL-755，`tests/shipped-plugin-lifecycle.test.ts` RAC-1032～1034） |
 | [src/plugin-interaction.ts](src/plugin-interaction.ts) | `services.interaction`（PG-062）：插件自己的页面要的问题卡、操作卡与下一步行，用助理同一套画法、按调用的语言画；只画不写、不要权限，交来的值形状不对就拒（S-56） |
-| [src/plugin-route-operations.ts](src/plugin-route-operations.ts) | Runtime 插件 HTTP 共用的那一段：拒绝应答（含流式拒绝行）经 `ui-error-words.ts` 的 `withPluginRefusalWords` 用这次分发的插件自己的词包解析其前缀下的 `text_key`（与动作出口 `resolveActionErrorText` 同一个 `pluginRefusalWords`，动作出口的词包来自插件运行时门口记下的激活 `refusingActivation`；MCP 两个网关 `action-gateway-http.ts`、`mcp-context-gateway.ts` 经 `gatewayActionErrorResponse` 按 Home 最近用的语言给插件自己的话，其余失败照旧只去路径与堆栈）；重启、解除隔离、升级、已卸载的 404（`actions.missing`，与 Home 插件同一个答复）、未运行的 503、视图版本号、已声明路由的分发；不认识任何插件，属于某个插件或项目输入图的部分由调用方经钩子给（项目一侧的调用方是 `project-plugin-http.ts`） |
+| [src/plugin-route-operations.ts](src/plugin-route-operations.ts) | Runtime 插件 HTTP 共用的那一段：拒绝应答（含流式拒绝行）经 `ui-error-words.ts` 的 `withPluginRefusalWords` 用这次分发的插件自己的词包解析其前缀下的 `text_key`（与动作出口 `resolveActionErrorText` 同一个 `pluginRefusalWords`，动作出口的词包来自插件运行时门口记下的激活 `refusingActivation`；MCP 两个网关 `action-gateway-http.ts`、`mcp-context-gateway.ts` 经 `gatewayActionErrorResponse` 按 Home 最近用的语言给插件自己的话，其余失败照旧只去路径与堆栈）；重启、解除隔离、升级、已卸载的 404（`actions.missing`，与 Home 插件同一个答复）、未运行的 503、已声明路由的分发；不认识任何插件，属于某个插件或项目输入图的部分由调用方经钩子给（项目一侧的调用方是 `project-plugin-http.ts`） |
 | [src/project-plugin-http.ts](src/project-plugin-http.ts) | 项目插件的 HTTP 入口，与 Home 一侧的 `home-plugin-http.ts` 对称：升级候选、事件的恢复与跳过、`/api/plugins/<插件 id>/…` 都在这里，交给 `plugin-route-operations.ts`；不认识任何插件，路由前后也没有调用方塞进来的步骤（读工作区产物的插件先刷新一次的钩子随 BL-521 删掉：工作区设置的变化经 `host.workspace.changed@1` 通知 Git）；插件回答之后不再加料（PG-062） |
 | [src/project-plugin-ports.ts](src/project-plugin-ports.ts) | 项目里内置插件和已安装插件用到的端口（`MolisWorkLocalHost` 的两个入口转到这里） |
 | [src/home-side.ts](src/home-side.ts) | 宿主与它的 Home 的登记：宿主构造时绑定（`bindHomeSide`，Agent 服务照旧在这里装配）、关闭时撤下；项目的插件平台经它拿到本宿主的 Home（模型注入在调用时读，不在启动时拷）和测试夹具，`PluginPlatformOptions.home` 的值（`pluginHomeFor`）也由它给 |
@@ -140,6 +140,8 @@ Surface 的浏览器和电脑驱动按原 `HostSurfaceContext` 保留观察与�
 ## 开发要求
 
 总览动作以当前读者授权读取一页。后台任务与定时运行需要整份清单时，逐页读取并在交付前重查授权。插件的到期列表在数据库分页前按本次安装、分区和来源筛选。
+
+- Shell refresh uses the authenticated `GET /api/events` bus and its replay cursor. Derive the UUID, partition and echo identifier from the installation or page grant. Resolve named objects through the publishing installation’s local read action. Send the verified IDs together. If any object cannot be verified, send one whole-topic notice for that installation and partition with `subjects` omitted. Recheck the session, account, partition and activation for each delivery and replay. Late slice notices belong to the requesting web session and partition. The page grant names the mounted view. A direct page invocation owns its echo identifier only for that invocation. A stopped or revoked activation cannot complete a refresh or publish a late slice. See [Shell refresh delivery](#shell-refresh-delivery) for replay limits.
 
 Skill 回放结果在 Agent definitions 原事务同时复核草稿修订和本次模型使用的案例任务/材料/答案；等待中变化拒绝写结果。每条案例保留最近结果，采用按每条案例最新有效回放判断，不因其他案例重复回放要求重跑。回归 `tests/skill-drafts.test.ts`（QEA-103）包含真实公开动作交错、拒绝后的实际未写入与恢复采用。
 
@@ -232,7 +234,7 @@ MCP 连接池（`connector-mcp-pool.ts`，D5-01 第 1 刀）：服务连接的�
   - 有 Artifact 输入的 PluginPlatform 观察同一项目连接的领域 journal，每秒核对已提交的 Artifact 游标；其他连接的提交也能触发既有输入图重算，不读取未提交的外层事务。启动读取当前固定事实，关闭先调用 `closeCoordination()` 停止观察、输入处理与事件，再停插件和关数据库。此路径刷新投影，不重放业务操作。
   - 默认接线（`plugin-default-bindings.ts` 的 `bindDeclaredDefaults`，每次项目插件启动及放回某个输入口时都会跑）按运行中插件 Manifest 的声明（输入口的 `default_source`、输入组的 `default`，W4-03）只给什么也没读的输入口装默认来源，而且只在同意账本里有站得住的同意时（S-76：宿主构建拥有的代码由宿主代为同意，其余要人同意，同意带来源插件当时的发布者签名）；来源插件没在跑、没有那个输出口或类型不同就不接：已读着另一个插件输出或人给它的固定成果版本的口保持原样（装默认来源会连带清掉固定版本）。放回输入口只在它仍读着那一版时生效，过期页面的点击不撤销后来的选择。
   - 安装器准备 npm 与 Desktop 资产但不自动发布；vendored 依赖的传递依赖必须能从标准 ancestor 解析。
-  - 系统搜索只在这里装配：`system.search` 注册一次；建索引用本机用户上下文，调用者按自己的项目或 Home 客户端访问；成功的命令与提供方注册/撤下都通知搜索，不另建能力名单或权限。
+  - 系统搜索只在这里装配：`system.search` 注册一次；建索引用本机用户上下文，调用者按自己的项目或 Home 客户端访问；成功的提供方注册、撤下及面向 search 主题的失效帧通知搜索，不另建能力名单或权限。
   - 后台出的错写 Host 日志（`host-log.ts` 的 `hostLog`，Host 侧唯一的实现，W5-13），不写 `console`：一条一行 JSON，用稳定的区域加事件名和错误码定位，带调用编号（`call_id`，与页面上可复制的诊断编号同一个）；只记键，错误不留消息和调用栈，字段只留数字、布尔和像键的字符串，其余写成 `[omitted]`。像键只是形状检查，不是密钥识别：邮箱、`sk-` 开头的令牌形状像键，会照写，所以调用处只给自己定的编号、枚举和计数，不给从人、文件或服务商那里读来的值。一直重复的失败（定时轮次、轮询、每次写入后的索引更新）只在开始失败时记一条（`repeatingFailure`）。常驻服务的 LaunchAgent 把它写进 Home 的日志文件；开发用的跟踪写 `hostLog.debug`，只在 `MOLIS_WORK_DEBUG` 列出该区域时写（逗号分隔，`*` 为全部）。命令行的文字输出走 `@molis-ai/molis-work-app-cli` 的 `printCliLine`、`printCliJson`。
   - Web 服务的周期任务只经 `periodic-tasks.ts` 登记（W4-09）：项目定时任务、项目删除的收尾、助理找新资料与到期提醒、桌面截图清理都由它起计时器，不再各自 `setInterval`。上一次还没做完时到点的那一次跳过；「设置 › 诊断」的「后台任务」列出每一项的间隔、上次完成时间和上次的错误；服务关闭时全部停下并等进行中的那一次做完。新增的周期任务也登记在这里，`tests/host-periodic-tasks.test.ts` 守住反复启停不留计时器。
   - 平台的环境变量、符号和资源路由里不放插件名（PG-097、PEQ-09）：素材助手（`material-home.ts`）只读 `MOLIS_MATERIAL_NATIVE_HELPER`，不读按插件命名的旧变量；原生程序叫 `molis-material`；Home 级密钥库、锁、证据内容库的目录函数叫 `resolveHomeSecurityDirectory`（`packages/storage`），返回的目录现行仍是 `{home}/feed`；`/assets/` 同源路由只发宿主构建里的客户端包（含内置插件登记的 `clientAssetSpecifiers`），非宿主插件的客户端代码不进这个路由（它们走隔离框）。
@@ -428,3 +430,9 @@ Text inference forwards complete prompts and system messages to the selected mod
 Ordinary material uploads may exceed the archive budget. ZIP and DOCX imports count expanded bytes and decoded output across their archive entries. Notification delivery preserves producer fields through its transaction and deduplicates by sender, generation and key.
 
 The acceptance JSON transport buffers up to 256 KiB. Workspace text reads hash and decode fixed-size chunks, preserving multibyte characters across chunk boundaries.
+
+### Shell refresh delivery
+
+A Home publishes attention, directory changes and installation invalidations through `GET /api/events`. Scoped proofs run independently at publication. Every live and replay write rechecks the receiver and the source. SSE IDs pair the Host startup UUID with a sequence assigned when the frame is ready. The ring holds 256 frames with at most 16 KiB each of topics, revision and subjects (4 MiB total for those fields). Oversized or empty subject lists invalidate the matching topic in the local cache and notify the whole topic in the same partition. An expired cursor yields one reset.
+
+Search subscribes to the local delivery of the `search` topic. It updates the publishing provider and partition once per frame. The artifact journal uses the direct change hook for its system-owned source. On a project attention notice, Assistant task reports check the registered task providers and project membership before reading the mainline task table with the person's authority.

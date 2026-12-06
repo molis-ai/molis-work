@@ -44,8 +44,6 @@ export interface SearchServiceOptions {
    */
   indexer(projectId: string | null): Promise<SearchAccess>;
   clock?: () => number;
-  /** A source checked this recently, and not marked changed since, is not re-listed before a query. */
-  freshMs?: number;
   /** How long a query waits for sources to catch up before answering with what is indexed. */
   budgetMs?: number;
   /** Delay before a changed source is refreshed in the background. */
@@ -71,6 +69,7 @@ interface SourceView {
   view: ActionView;
   reference: ActionReference & { provider_id: string };
   kinds: Map<string, { title: string; surface: string }>;
+  announcesChanges: boolean;
 }
 type Scoped = { project: boolean; personal: boolean };
 /** The local person's access to one scope and its directory, read once per round of syncs. */
@@ -188,7 +187,6 @@ export function decodeSearchHitId(value: string) {
  */
 export class SearchService {
   private readonly clock: () => number;
-  private readonly freshMs: number;
   private readonly budgetMs: number;
   private readonly refreshDelayMs: number;
   private readonly inflight = new Map<string, Promise<void>>();
@@ -208,13 +206,18 @@ export class SearchService {
 
   constructor(private readonly options: SearchServiceOptions) {
     this.clock = options.clock ?? Date.now;
-    this.freshMs = options.freshMs ?? 3_000;
     this.budgetMs = options.budgetMs ?? 1_500;
     this.refreshDelayMs = options.refreshDelayMs ?? 800;
   }
 
-  /** Called by the Host whenever a command of a provider succeeded, from any entry. Known sources refresh shortly after. */
-  markChanged(providerId: string, projectId: string | null): void { this.announce(providerId, projectId, false); }
+  /** A search invalidation names exactly one provider partition. An equal collection revision already describes the indexed rows. */
+  markChanged(providerId: string, projectId: string | null, revision?: string): void {
+    if (revision !== undefined) {
+      const records = this.options.index.sources().filter(record => record.provider_id === providerId && record.project_id === projectId);
+      if (records.length && records.every(record => record.state === "ready" && !record.error && record.collection_revision === revision)) return;
+    }
+    this.announce(providerId, projectId, false);
+  }
 
   /** Drop indexed entries for a provider immediately when its read scope may have narrowed, then refresh in the background. */
   clearProvider(providerId: string, projectId: string | null): void {
@@ -230,8 +233,12 @@ export class SearchService {
     const seq = ++this.changeSeq;
     if (registration) setProviderSequence(this.registrations, projectId, providerId, seq);
     this.changed.set(`${projectId ?? ""}|${providerId}`, seq);
-    // Home-scoped providers are called with a project context too; their content is personal.
-    if (projectId) this.changed.set(`|${providerId}`, seq);
+    if (registration && projectId === null) {
+      for (const record of this.options.index.sources()) if (record.provider_id === providerId && record.project_id !== null) {
+        this.changed.set(`${record.project_id}|${providerId}`, seq);
+        this.scheduleRefresh(providerId, record.project_id, seq);
+      }
+    }
     this.reconciled.delete(projectId ?? "");
     this.reconciled.delete("");
     this.scheduleRefresh(providerId, projectId, seq);
@@ -362,8 +369,7 @@ export class SearchService {
     if (changed !== undefined && changed > (this.syncedSeq.get(source.key) ?? 0)) return true;
     const checked = record.checked_at ?? 0;
     if (record.error) return this.clock() - checked >= RETRY_MS;
-    if (record.state !== "ready" || record.collection_revision === null) return true;
-    return this.clock() - checked >= this.freshMs;
+    return record.state !== "ready" || record.collection_revision === null || !source.announcesChanges;
   }
 
   private owner(projectId: string | null): () => Promise<Owner> {
@@ -555,19 +561,11 @@ function queueScopeRefresh(active: Map<string | null, Promise<void>>, scope: str
   return task;
 }
 
-/** Registrations without a project fan out; a project command can also change its provider's Home content. */
+/** Refresh only already indexed slices in the partition named by the event. */
 function refreshScopes(records: readonly SearchIndexSourceRecord[], pending: ProviderSequences): ProviderSequences {
-  const allProjects = pending.get(null);
-  const home = new Map<string, number>();
-  for (const providers of pending.values()) {
-    for (const [provider, sequence] of providers) {
-      home.set(provider, Math.max(home.get(provider) ?? 0, sequence));
-    }
-  }
   const scopes: ProviderSequences = new Map();
   for (const { project_id: project, provider_id: provider } of records) {
-    const sequence = project === null ? home.get(provider) ?? 0
-      : Math.max(allProjects?.get(provider) ?? 0, pending.get(project)?.get(provider) ?? 0);
+    const sequence = pending.get(project)?.get(provider);
     if (sequence) setProviderSequence(scopes, project, provider, sequence);
   }
   return scopes;
@@ -631,6 +629,10 @@ function entrySources(views: readonly ActionView[], caller: ActionCallContext): 
     const project_id = view.provider.project_id ?? (view.action.scope === "project" ? caller.project_id : null);
     const reference = referenceOf(view);
     return { key: searchSourceKey({ project_id, ...reference }), project_id, view, reference,
+      // A Home registration projecting a project action has no installation in that partition to announce a change.
+      announcesChanges: (view.provider.project_id ?? null) === project_id && Boolean(view.action.search_source?.list_action || view.action.search_source?.refresh
+        || views.some(action => action.provider.provider_id === view.provider.provider_id && action.provider.project_id === view.provider.project_id
+          && action.operation === "command" && action.action.invalidates?.includes("search"))),
       kinds: new Map(view.action.search_source!.kinds.map(entry => [entry.kind, { title: entry.title, surface: entry.surface }])) };
   });
 }
@@ -683,7 +685,7 @@ function searchStatuses(options: SearchServiceOptions, sources: readonly SourceV
       entries: record ? options.index.count(source.key) : 0 };
     const availability = source.view.availability;
     if (!availability.available) return { ...base, state: availability.code === "actions.plugin_disabled" ? "disabled" as const : "unavailable" as const, reason: availability.reason, entries: 0 };
-    if (!record || record.collection_revision === null) return { ...base, state: record?.state === "failed" ? "failed" as const : "indexing" as const, reason: record?.error ?? null };
+    if (!record || record.state !== "ready") return { ...base, state: record?.state === "failed" ? "failed" as const : "indexing" as const, reason: record?.error ?? null };
     if (record.error) return { ...base, state: "stale" as const, reason: record.error };
     return { ...base, state: "ready" as const, reason: null };
   });
@@ -712,7 +714,7 @@ async function syncSearchSource(options: SearchServiceOptions, state: { syncedSe
     const list = (cursor: string | null) => owner.client.invoke(nested, source.reference, { cursor, limit: 500 }) as Promise<SearchEntriesPage>;
     let first = await list(null);
     if (isCleared()) return;
-    if (previous?.state === "ready" && !previous.error && previous.collection_revision === first.collection_revision) {
+    if (first.collection_revision !== undefined && previous?.state === "ready" && !previous.error && previous.collection_revision === first.collection_revision) {
       save({ checked_at: startedAt });
       return;
     }
@@ -759,7 +761,7 @@ async function syncSearchSource(options: SearchServiceOptions, state: { syncedSe
       return { kind, object_id };
     });
     if (removed.length) index.remove(source.key, removed);
-    save({ collection_revision: first.collection_revision, state: "ready", error: null, synced_at: clock(), checked_at: startedAt });
+    save({ collection_revision: first.collection_revision ?? null, state: "ready", error: null, synced_at: clock(), checked_at: startedAt });
   } catch (error) {
     if (isCleared()) return;
     // Keep what was indexed; removals wait for a complete pass. The next query retries after a pause.

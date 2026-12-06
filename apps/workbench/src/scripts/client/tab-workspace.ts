@@ -670,7 +670,6 @@ ${TAB_WORKSPACE_DRAG_PART}
   window.addEventListener("message", (event) => {
     if (embedded) {
       if (!panes.fromParent(event)) return;
-      if (event.data.type === "workbench-view-invalidate") { const surface = topLevelSurface(ops.shownPlugin(ops.focused(state))); if (surface) invalidateView(surface, false); return; }
       // The parent's ask for one record of a plugin here (its jump to a record), after this page's own start; its shape is
       // checked with its source (S-30), and one that fails is dropped below.
       const ask = panes.recordAsk(event);
@@ -693,17 +692,12 @@ ${TAB_WORKSPACE_DRAG_PART}
       document.dispatchEvent(new CustomEvent("molis-work:open-settings-path", { detail: molisWorkSettingsReturn.relay(event.data, paneId, surface) }));
       return;
     }
-    if (!["workbench-pane-invalidate", "workbench-pane-focus", "workbench-pane-open", "workbench-pane-open-beside", "workbench-pane-view", "workbench-pane-history", "workbench-pane-solo", "workbench-pane-reopen"].includes(event.data?.type)) return;
+    if (!["workbench-pane-focus", "workbench-pane-open", "workbench-pane-open-beside", "workbench-pane-view", "workbench-pane-history", "workbench-pane-solo", "workbench-pane-reopen"].includes(event.data?.type)) return;
     // A main tab moved to the right side (07-S2): its page keeps the tab's view, and what it opens opens in the main area.
     if (frame?.dataset.paneOwner === "side") {
       const tab = state.side.tabs.find((candidate) => candidate.kind === "pane" && frame.closest("[data-side-body]")?.dataset.sideBody === candidate.itemId);
       if (event.data.type === "workbench-pane-focus") { column = "side"; syncHistoryButtons(); markFocus(); }
-      else if (event.data.type === "workbench-pane-invalidate") {
-        invalidateLocal();
-        document.querySelectorAll('#side-panel iframe[data-pane-owner="side"]').forEach((other) => {
-          if (other !== frame) other.contentWindow?.postMessage({ type: "workbench-view-invalidate" }, location.origin);
-        });
-      } else if (event.data.type === "workbench-pane-view" && tab) {
+      else if (event.data.type === "workbench-pane-view" && tab) {
         if (event.data.view === undefined) delete tab.view; else tab.view = event.data.view;
         persist();
       } else if (event.data.type === "workbench-pane-open" && event.data.background && event.data.itemId) {
@@ -835,7 +829,7 @@ ${TAB_WORKSPACE_DRAG_PART}
     }
     persist();
   });
-  return { apply, readView, writeView, openView, focusPane, syncHomeClones, homeNavigationFrom, positionNavigationFrom, invalidateView, openPlugin, openPluginRecord, openItem, openBeside, openBehind: pluginGroups.openBehind, setItemView, closeItem, setExclusive, restore, landAtProjectRoot,
+  return { apply, readView, writeView, openView, focusPane, syncHomeClones, homeNavigationFrom, positionNavigationFrom, openPlugin, openPluginRecord, openItem, openBeside, openBehind: pluginGroups.openBehind, setItemView, closeItem, setExclusive, restore, landAtProjectRoot,
     pluginTitle: ops.pluginTitle, startPage, leavePlugin, closeCover, openCover, registerCover, noteCover, coverPlace: restoredCoverPlace, goHistory,
     shownPlugin: () => state.exclusive ? null : ops.shownPlugin(ops.focused(state)),
     // The plugin whose own page the focused pane shows: none while a tab or a cover is what shows.

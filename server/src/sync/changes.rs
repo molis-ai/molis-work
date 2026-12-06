@@ -22,6 +22,7 @@ pub(crate) async fn page(
 /// Opt-in post-write read from the caller's consumed cursor. Concurrent operations
 /// between that cursor and the receipt must still pass through normal owner admission.
 pub(super) async fn followup(
+    limit: i64,
     db: &D1Database,
     space: &str,
     namespace: &str,
@@ -37,7 +38,7 @@ pub(super) async fn followup(
         return Err(Failure(503, "INVALID_STORAGE"));
     };
     let page = encode_page(&change_store::selected_rows(rows.results()?)?)?;
-    let quota = quota::decode(usage.results::<Value>()?.first())?;
+    let quota = quota::decode(usage.results::<Value>()?.first(), limit)?;
     Ok(json!({"after":after,"page":page,"quota":quota}))
 }
 

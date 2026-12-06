@@ -8,6 +8,14 @@ The Rust library in `server/Cargo.toml` owns personal sync. Its `fetch` and `sch
 
 In signed mode, GET requests to `/v1/round`, `/v1/changes`, `/v1/quota`, `/v1/blobs/status` and `/v1/blobs/chunk` may use an Auth read proof. The Worker verifies issuer, audience, scope, token hash, time window and Ed25519 signature before caching the subject and expiry by issuer, application and token hash. The cache expires at the proof's expiry (maximum lifetime 30 seconds). A JWKS refresh that retires a key invalidates cached identities. Other routes use live Auth. Both modes derive the database space from the verified subject. Blob reads also require the current collection selection.
 
+## Billing and storage
+
+Only Auth's verified subject selects the personal WORK / USER entitlement. The server forwards the bearer token to the configured Billing origin with redirect following disabled. It reads `POST /api/v1/entitlements/check` for quota, round, reservations and event-producing operations, once per request including a batch. A cached Auth proof never caches capacity. Catalog prices, tenant seats and client parameters cannot grant personal capacity.
+
+Inactive plans, unassigned seats and disabled sync yield zero new capacity. Existing usage remains visible even above the limit. Missing or malformed upstream responses fail closed without inventing a plan. Available downloads, cleanup and zero-byte tombstones do not consume additional capacity. A reservation charges the full attachment before any part upload. Completing that generation does not charge it again.
+
+`admission_limit` records the verified byte ceiling on each insert. Both D1 guards compare against the same per-space ledger inside the transaction. Old rows never authorize another insert. Replays do not re-charge, and a reduced limit does not erase retained data.
+
 ## Changes and receipts
 
 `POST /v1/changes` accepts a single mutation object, or an envelope with one field `changes` containing 1–20 such objects. A single request retains its 530,000-byte limit and optional `x-molis-sync-after` followup. Batch bodies may occupy up to 2 MiB of UTF-8 including whitespace. Each value retains the 512 KiB limit. Oversized bodies or batches return 413. Empty or malformed batches and a followup cursor on a batch return 400.

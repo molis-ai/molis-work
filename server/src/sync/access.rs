@@ -7,6 +7,7 @@ use worker::{D1Database, Env, Method, Request, Url};
 pub(super) struct Access {
     pub db: D1Database,
     pub space: String,
+    pub limit: i64,
     pub cleanup: bool,
 }
 
@@ -27,7 +28,9 @@ pub(super) async fn authorize(
         schema::validate(&db).await?;
     }
     trace.enter("auth");
-    let space = identity::identity(req, env).await?;
+    let credentials = crate::auth::Credentials::from_request(req, env)?;
+    let subject = identity::identity(req, env, &credentials).await?;
+    let space = crate::auth::space_id(&credentials.origin, &credentials.application, &subject)?;
     trace.enter("account");
     admission::account(env, &space).await?;
     trace.enter("write_mode");
@@ -46,7 +49,24 @@ pub(super) async fn authorize(
         trace.enter("maintenance.admission");
         maintenance::admit_maintenance(&db, &format!("maintenance:{space}")).await?;
     }
+    // Fetch once per admission, including a whole batch. No cached entitlement survives a downgrade.
+    let limit = match (req.method(), url.path()) {
+        (Method::Get, "/v1/quota" | "/v1/round")
+        | (
+            Method::Post,
+            "/v1/changes"
+            | "/v1/history/archive"
+            | "/v1/history/restore"
+            | "/v1/trash/restore"
+            | "/v1/blobs/reserve",
+        ) => {
+            trace.enter("billing");
+            super::billing::limit(env, credentials.bearer(), &subject).await?
+        }
+        _ => 0,
+    };
     Ok(Access {
+        limit,
         db,
         space,
         cleanup: writable && permanent_cleanup,

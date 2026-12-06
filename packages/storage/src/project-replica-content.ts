@@ -5,7 +5,7 @@ import {createProjectReplicaSection,receiveProjectReplicaRows,withProjectReplica
 import {createSqliteReplica,namespacedReplicaDatabase,readReplicaExtras,writeReplicaExtras,type ReplicaDatabase} from './replica.js';
 import {readDatabaseSpace} from './space.js';
 
-const errors=defineErrorCodes('storage',{sync_sections_invalid:'invalid',sync_sections_scope:'forbidden',sync_sections_limit:'too_large'});
+const errors=defineErrorCodes('storage',{sync_sections_invalid:'invalid',sync_sections_scope:'forbidden'});
 /**
  * A project's sections as they are stored and carried inline. `format` tells this encoding apart from the chunked one the Host's
  * project content codec uses: two values of one field, chosen by size, not a version. Neither moves on its own.
@@ -55,7 +55,7 @@ export function withProjectSectionsExtras<T extends {project:{id:string;title:st
 
 /** Pure check before a Host creates a missing project: envelope, scope and every present cell. Owner validation runs on apply, on the completed rows. */
 export function validateProjectContentReplication(value:unknown,definitions:readonly ProjectReplicaDefinition[],context:{spaceId:string;projectId:string;authorize():void}){
- context.authorize();size(value);const received=receiveProjectSections(value,definitions,context,{invalid,mismatch:invalid});
+ context.authorize();const received=receiveProjectSections(value,definitions,context,{invalid,mismatch:invalid});
  context.authorize();return received;
 }
 /** Transactional project replication of explicit owner sections, without discovery or execution. */
@@ -69,7 +69,7 @@ export function createProjectContentReplicaFactory(definitions:readonly ProjectR
   const check=(input:string)=>{if(input!==key)throw errors.sync_sections_scope('项目同步资产不匹配');};
   const wire=(title:string,facts:Record<string,ProjectReplicaRows>)=>({...PROJECT_SECTIONS_INLINE_ENCODING,spaceId:context.spaceId,project:{id:context.projectId,title},facts});
   return createSqliteReplica(replica,{authorize:context.authorize,conflictState:context.conflictState,
-   read(input){check(input);const facts=Object.fromEntries(definitions.map((d,i)=>[d.id,sections[i]!.validate(sections[i]!.read())]));if(!Object.values(facts).some(part=>Object.values(part).some(rows=>rows.length)))return null;const value=withProjectSectionsExtras(wire(context.title,facts),definitions,readReplicaExtras(replica,key) as ProjectSectionsExtras|undefined);size(value);return value;},
+   read(input){check(input);const facts=Object.fromEntries(definitions.map((d,i)=>[d.id,sections[i]!.validate(sections[i]!.read())]));if(!Object.values(facts).some(part=>Object.values(part).some(rows=>rows.length)))return null;const value=withProjectSectionsExtras(wire(context.title,facts),definitions,readReplicaExtras(replica,key) as ProjectSectionsExtras|undefined);return value;},
    readReceived(input,value){check(input);const received=validateProjectContentReplication(value,definitions,context);return withProjectSectionsExtras(wire(received.title,received.facts),definitions,received.extras);},
    apply(input,value){check(input);db.exec('PRAGMA defer_foreign_keys=ON');
     if(value===null){[...sections].reverse().forEach((section,i)=>section.write(empty(definitions[definitions.length-1-i]!)));writeReplicaExtras(replica,key,undefined);return;}
@@ -85,5 +85,4 @@ export function createProjectContentReplicaFactory(definitions:readonly ProjectR
 /** Every declared table empty: writing it removes the section. */
 export function emptyProjectReplicaRows(definition:ProjectReplicaDefinition):ProjectReplicaRows{return Object.fromEntries(definition.tables.map(table=>[table.name,[]]));}
 const empty=emptyProjectReplicaRows;
-function size(value:unknown):void{if(Buffer.byteLength(JSON.stringify(value))>100000000)throw errors.sync_sections_limit('项目内容超过同步容量上限');}
 function invalid():never{throw errors.sync_sections_invalid('项目同步内容、归属或关联无效');}

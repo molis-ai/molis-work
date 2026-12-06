@@ -136,7 +136,7 @@ The checker also points to an unsubscribed, non-host event in `refresh.triggers`
 | **S10** | 设置与偏好面板 | `settings`（schema 声明式自动表单 / entries / person_keys / view_id 自定义 `srcdoc` 页） | 对齐 Device / Home / Project 三层，统一 `services.settings`（去 64 键 / 16KB 限额与 `settingsClient` 内置特例） |
 | **S11** | 分屏、标签、深链、图标与顶栏动作 | `ui`（icon 支持内置名或包内清洗 SVG；views 支持 refresh / keep_alive / toolbar_actions / deep_link_aliases；assets / locales / help） | 全员统一按需懒加载 `srcdoc` iframe（无限分屏仅挂可见 N 格并尊重 `keep_alive`），Tab/图标/深链 100% 运行期动态目录驱动，零静态烘焙表 |
 | **S12** | 助理工具发现、同名消歧与角色技能 | `actions`（去 `@1` / `output_schema` / `additionalProperties: false`）＋ `methods` ＋ `agent`（无签名角色模板）＋ 热注册 `memory_scene` | 目录按 `(plugin_uuid, capability_id, partition_id)` 索引，同名全返 `{ plugin_uuid, name, official?, summary, capabilities }` 交 AI 消歧，模型预算动态派生 |
-| **S13** | 跨分区推送与云同步 | `sync`（collections，命名空间 `{ plugin_uuid, collection_id }`）＋ `push`（kinds，去 16/32/16 顶） | 全员独立分库平权接入增量 Delta 同步与跨库星型推送，大对象走 `BlobHandle`，删除客户端 100MB 硬顶 |
+| **S13** | 跨分区推送与云同步 | `sync`（collections，命名空间 `{ plugin_uuid, collection_id }`）＋ `push`（kinds，去 16/32/16 顶） | 全员独立分库平权接入增量 Delta 同步与跨库星型推送，大对象走 `BlobHandle`，按 Billing 的套餐权益执行云端配额 |
 | **S14** | 可选数据自迁移 | `supersedes`（前代 `plugin_uuid`）＋ `migration_action`（普通插件省略） | 平台按需提供轻量只读迁移工具访问前代分库与 `owner_files` 并可选复制长期授权，旧库保留作天然备份，零 SemVer 与重型升级引擎 |
 | **S15** | 插件间事件总线与精准失效广播 | `events`（publishes / subscribes，去版本锁、支持宽容来源订阅与 `BlobHandle` 大载荷） | 统一精准作用域 `invalidate(target)` 打通服务端事件 → 壳层单 SSE → 目标前端帧/首页切片，消除全局失效风暴 |
 | **S16** | 插件间类型化端口连线 | `ports`（inputs / outputs / input_groups） | 取消 `default_source` 内置特权与签名锁，按类型与 `plugin_uuid` 对等连线，同分区默认放行 `scope_default` |

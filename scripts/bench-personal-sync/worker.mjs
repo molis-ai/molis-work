@@ -86,7 +86,9 @@ export async function openWorker(auth, origin, application, { signed = false, su
   const context = createContext({
     Request, Response, Headers, ReadableStream, WritableStream, TransformStream, URL, URLSearchParams,
     TextEncoder, TextDecoder, ArrayBuffer, Uint8Array, WebAssembly, AbortController, atob, btoa,
-    Date: clock, crypto: { DigestStream, subtle }, console, queueMicrotask, addEventListener() {}, fetch: auth,
+    Date: clock, crypto: { DigestStream, subtle }, console, queueMicrotask, addEventListener() {}, fetch: async (req,init) => new URL(req.url ?? req).origin === 'https://billing.example.test'
+      ? Response.json({data:{active:true,seatAssigned:true,entitlements:{syncEnabled:true,storageLimitBytes:5*2**30}}})
+      : auth(req,init),
   });
   const dist = new URL('../../apps/sync-worker/dist/', import.meta.url);
   const module = new SourceTextModule(readFileSync(new URL('index.js', dist), 'utf8'), { context });
@@ -99,7 +101,7 @@ export async function openWorker(auth, origin, application, { signed = false, su
   });
   await module.evaluate();
   const worker = new module.namespace.default({ DB: new D1Database(), FILES: new R2Bucket(), SYNC_RATE_LIMIT: new Ratelimit(),
-    DEPLOYMENT_MODE: 'local', AUTH_ORIGIN: origin, APPLICATION_ID: application, SYNC_READ_AUTH: signed ? 'signed' : 'live' });
+    DEPLOYMENT_MODE: 'local', AUTH_ORIGIN: origin, BILLING_ORIGIN: 'https://billing.example.test', APPLICATION_ID: application, SYNC_READ_AUTH: signed ? 'signed' : 'live' });
   const request = async (url, init) => {
     const headers = new Headers(init.headers);
     if (init.body instanceof Uint8Array) headers.set('content-length', String(init.body.byteLength));

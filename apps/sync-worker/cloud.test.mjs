@@ -246,3 +246,40 @@ test('F-modules-server-27 upstream Auth 5xx and 429 return transient availabilit
  assert.equal(signed429.status,503);
  assert.equal((await signed429.json()).error,'SYNC_AUTH_UNAVAILABLE');
 });
+
+test('Billing governs new bytes, including >4 GiB reservations, expiry, replays and outages',async t=>{
+  const plan=5*2**30;
+  let limit=plan,fail=false,calls=0;
+  const f=await cloudFixture(t,{billing:(_request,Response)=>{
+    calls++;
+    if(fail)return Response.redirect('https://elsewhere.example.test/leak',302);
+    return Response.json({data:limit===0?{active:false,seatAssigned:false,entitlements:null}:
+      {active:true,seatAssigned:true,entitlements:{syncEnabled:true,storageLimitBytes:limit}}});
+  }});
+  await f.enable();
+  const quota=async()=> (await f.call('/v1/quota?ownerKind=TENANT&limitBytes=999999999999')).json();
+  const reserve=size=>f.call('/v1/blobs/reserve','alice',{namespace:f.namespace,digest:'b'.repeat(64),size});
+  assert.deepEqual(await quota(),{limitBytes:plan,usedBytes:0});
+  assert.equal((await reserve(plan+1)).status,413);
+  assert.equal((await reserve(plan-3)).status,200);
+  const item=key=>({namespace:f.namespace,policyRevision:1,mutation:{operationId:key,key,base:0,value:12},attachments:[]});
+  const before=calls;
+  assert.equal((await f.call('/v1/changes','alice',{changes:[item('a'),item('b')]})).status,413);
+  assert.equal(calls,before+1);
+  assert.equal((await quota()).usedBytes,plan-3);
+  const accepted=await f.write('a','a',12);
+  assert.equal(accepted.status,200);
+  const {revision}=await accepted.json();
+  limit=0;
+  assert.deepEqual((await (await f.call('/v1/round')).json()).quota,{usedBytes:plan-1,limitBytes:0});
+  assert.equal((await f.write('a','a',12)).status,200);
+  assert.equal((await f.write('b','b',12)).status,413);
+  assert.equal((await f.write('delete','a',null,{base:revision})).status,200);
+  limit=plan*4;
+  assert.equal((await f.write('b','b',12)).status,200);
+  fail=true;
+  assert.equal((await f.call('/v1/quota')).status,503);
+  assert.equal((await f.write('c','c',1)).status,503);
+  fail=false;
+  assert.deepEqual(await quota(),{limitBytes:limit,usedBytes:plan+1});
+});

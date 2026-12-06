@@ -96,6 +96,7 @@ pub(super) fn prepare_insert(
     db: &D1Database,
     space: &str,
     m: &Mutation<'_>,
+    limit: i64,
 ) -> ApiResult<worker::D1PreparedStatement> {
     let statement = db.prepare(include_str!("insert_event.sql")).bind(&[
         space.into(),
@@ -110,6 +111,7 @@ pub(super) fn prepare_insert(
         m.action.into(),
         m.source
             .map_or(JsValue::NULL, |r| JsValue::from_f64(r as f64)),
+        JsValue::from_f64(limit as f64),
     ])?;
     Ok(statement)
 }

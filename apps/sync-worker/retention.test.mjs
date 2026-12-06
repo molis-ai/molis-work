@@ -119,7 +119,7 @@ test('PCSYNC-19/26 active transport compaction preserves head, fixed owner conte
  // Controlled server-clock fixture: seed the original timestamp on INSERT, with every production trigger intact.
  const seedOld=async(user,operation,key,value,attachments=[])=>{
   const fingerprint=createHash('sha256').update(JSON.stringify([key,0,value,attachments,'write'])).digest('hex');
-  await f.db.prepare("INSERT INTO sync_events(space,namespace,operation,key,base,value,attachments,policy_revision,fingerprint,action,created_at) VALUES (?,?,?,?,0,?,?,1,?,'write',unixepoch()*1000-2678400000)").bind(f.space(user),f.namespace,operation,key,JSON.stringify(value),JSON.stringify(attachments),fingerprint).run();
+  await f.db.prepare("INSERT INTO sync_events(admission_limit,space,namespace,operation,key,base,value,attachments,policy_revision,fingerprint,action,created_at) VALUES (5368709120,?,?,?,?,0,?,?,1,?,'write',unixepoch()*1000-2678400000)").bind(f.space(user),f.namespace,operation,key,JSON.stringify(value),JSON.stringify(attachments),fingerprint).run();
   return f.db.prepare('SELECT revision FROM sync_heads WHERE space=? AND namespace=? AND key=?').bind(f.space(user),f.namespace,key).first();
  };
  const original=await seedOld('alice','old','asset',{saved:'old'},[ref]);assert.ok(original.revision>0);
@@ -206,7 +206,7 @@ test('PCSYNC-17/18 nested removal retains the complete old graph and file from r
  const f=await cloudFixture(t);await f.enable();await f.enable('bob');const ref=await file(f,'nested child original bytes');
  const original={parent:{id:'parent',title:'完整父项'},children:[{id:'child',parent:'parent',text:'完整子项',file:ref.digest}],history:[{reason:'original'}]};
  const fingerprint=createHash('sha256').update(JSON.stringify(['graph',0,original,[ref],'write'])).digest('hex');
- await f.db.prepare("INSERT INTO sync_events(space,namespace,operation,key,base,value,attachments,policy_revision,fingerprint,created_at) VALUES (?,?,?,'graph',0,?,?,1,?,unixepoch()*1000-2678400000)").bind(f.space('alice'),f.namespace,'old-graph',JSON.stringify(original),JSON.stringify([ref]),fingerprint).run();
+ await f.db.prepare("INSERT INTO sync_events(admission_limit,space,namespace,operation,key,base,value,attachments,policy_revision,fingerprint,created_at) VALUES (5368709120,?,?,?,'graph',0,?,?,1,?,unixepoch()*1000-2678400000)").bind(f.space('alice'),f.namespace,'old-graph',JSON.stringify(original),JSON.stringify([ref]),fingerprint).run();
  const previous=(await f.db.prepare("SELECT revision FROM sync_heads WHERE space=? AND key='graph'").bind(f.space('alice')).first()).revision;
  const current=await(await f.write('remove-nested','graph',{parent:original.parent,children:[],history:original.history},{base:previous})).json();await oldBlobs(f);
  await f.call('/v1/maintenance','alice',{});assert.equal((await f.bucket.list()).objects.length,1);
@@ -292,7 +292,7 @@ test('PCSYNC-OPT-10 cross-day independent milestone version keeps full 30-day re
  const now=Date.now();
  const seedAt=async(operation,base,value,createdAt)=>{
   const fingerprint=createHash('sha256').update(JSON.stringify(['milestone-doc',base,value,[],'write'])).digest('hex');
-  await f.db.prepare("INSERT INTO sync_events(space,namespace,operation,key,base,value,attachments,policy_revision,fingerprint,action,created_at) VALUES (?,?,?,?,?,?,?,1,?,'write',?)")
+  await f.db.prepare("INSERT INTO sync_events(admission_limit,space,namespace,operation,key,base,value,attachments,policy_revision,fingerprint,action,created_at) VALUES (5368709120,?,?,?,?,?,?,?,1,?,'write',?)")
    .bind(f.space('alice'),f.namespace,operation,'milestone-doc',base,JSON.stringify(value),'[]',fingerprint,createdAt).run();
   return (await f.db.prepare("SELECT revision FROM sync_heads WHERE space=? AND namespace=? AND key='milestone-doc'").bind(f.space('alice'),f.namespace).first()).revision;
  };

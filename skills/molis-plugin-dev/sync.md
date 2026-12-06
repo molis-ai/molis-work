@@ -1,10 +1,10 @@
 # 插件同步接入（个人空间本机联调阶段）
 
-> **决定 70 终态口径（随 `113-4`/`113-5`/`110-2`/`SRV-1..8` 落地，`113-5`/`113-8` 全文重写）**：① 全员有状态插件统一独立分库 `<partition>/libraries/<plugin_uuid>.db`（零内置 vs 第三方双轨），同步命名空间统一迁为 `{ plugin_uuid, collection_id }` 并遵循 Postel 宽容读取（彻底删除运行期 `publisher_id`、`publisher_signature` 与插件版本号/`schema_version` 强制校验）；② 客户端删除 `100 MB` 硬配额断言，配额改由服务端按套餐动态下发，大对象统一走 `BlobHandle` 流式分片；③ 成果与过程项于 `113-4` 合并为单表加 `visibility` 字段，新启用插件默认加入同步且支持事件驱动＋空闲退避。以下为过渡期现役实现记录。
+> **决定 70 终态口径（随 `113-4`/`113-5`/`110-2`/`SRV-1..8` 落地，`113-5`/`113-8` 全文重写）**：① 全员有状态插件统一独立分库 `<partition>/libraries/<plugin_uuid>.db`（零内置 vs 第三方双轨），同步命名空间统一迁为 `{ plugin_uuid, collection_id }` 并遵循 Postel 宽容读取（彻底删除运行期 `publisher_id`、`publisher_signature` 与插件版本号/`schema_version` 强制校验）；② 客户端不设固定账号容量，配额改由服务端按套餐动态下发，大对象统一走 `BlobHandle` 流式分片；③ 成果与过程项于 `113-4` 合并为单表加 `visibility` 字段，新启用插件默认加入同步且支持事件驱动＋空闲退避。以下为过渡期现役实现记录。
 
 `SyncReplicaAdapter.hasProjectChanges(projectId)` 是 owner 对指定项目未结算内容的只读判断，覆盖待提交变化、冻结上传及保留冲突（包括等待依赖）；删除后的键仍须可判定归属，其他项目不能误计。缺少此端口或归属不可知必须报告不支持/不可用，不能返回 false 冒充已同步；它不确认上传，也不授权回收。SQLite owner 通过可信 `belongsToProject(key,projectId)` 投影现有日志键的业务归属，共同 Storage 不猜键、不跨 owner 查表，查询不受上传启用筛选影响。当前 Aggregate、Pages、Images、Workflows 及已有项目分区已兑现；分区映射由可信组合根显式提供，不从输入猜测，失效分区拒绝观察。Todo 已按当前/删除后归属及未确认保留内容判断；Home 文档以 owner 明确的当前/保留内容归属判断；未启用原分区可被动读取，未知归属继续拒绝。常驻项目生命周期已通过实际组合的本地隔离用例，真实云端另行验收。
 
-当前有公共契约、内置 owner 增量适配、Runtime 发现接线、SQLite 持久队列、空间配置页，以及 Rust Worker/D1/R2 隔离实测链路。默认关闭；可信 Host 可配置规范 HTTPS 来源，或显式启用固定 localhost 联调。Worker 的结构化记录与 R2 预留共用 100 MB 原子配额，但尚未部署公网。不要把 Manifest 声明当成上线承诺。
+当前有公共契约、内置 owner 增量适配、Runtime 发现接线、SQLite 持久队列、空间配置页，以及 Rust Worker/D1/R2 隔离实测链路。默认关闭；可信 Host 可配置规范 HTTPS 来源，或显式启用固定 localhost 联调。Worker 的结构化记录与 R2 预留共用 Billing 下发的个人套餐额度，服务端在写入事务中原子校验。不要把 Manifest 声明当成上线承诺。
 
 ## 作者提供什么
 
@@ -119,11 +119,11 @@ Attention entries sync with their owner's library: an owner lists `ATTENTION_SYN
 
 Module 的项目内容可通过 `ProjectReplicaDefinition` 明确 `assetKind`、表/字段/范围与语义校验，由 App 组合到既有目录。`project` 是 owner 的纯导出投影，`restore` 只能合并同事务捕获的目标本机状态；例如 Sources 不上传连接配置，在恢复业务描述时保留目标端已有连接。清理和写入必须在同一事务里，不能把本机凭据放进网络快照后再让 Host 猜哪些字段需要删。没有自身项目根表的 owner，由可信组合根向 `installProjectReplicaJournal` 明确传入项目 ID，不跨 owner 申明或遍历根表。事件键来自显式 `assetKind`，不再假定每份内容都是 Goal。
 
-Goals 的 `project_goals` 集合由 Goals、Governance 和 ContextLedger 各自声明可移植字段，Host 组合、Storage 原子恢复。目标关系、决定、约定与工作历史作为项目一致性单元；历史序号在传输中改用稳定事件 ID，恢复时重新映射。不能复制本机 seq，也不能调用执行或批准动作来恢复历史。Goal 引用边只带定位与精确版本，内容仍经被引用 owner 授权读取。聚合不超过 64 KiB 时 inline，较大聚合经同一 `SyncContentCodec` 按 1 MiB 字节块投影到私有 R2，D1 仅存空间、项目与完整摘要清单；完整聚合最多 100000000 字节，最终仍受账号剩余额度限制。所有块及整体验证后才创建目标项目、事务应用全部事实，失败不恢复半份项目。它只分传输块，不拆业务冲突单元；并发修改仍由用户明确选择。
+Goals 的 `project_goals` 集合由 Goals、Governance 和 ContextLedger 各自声明可移植字段，Host 组合、Storage 原子恢复。目标关系、决定、约定与工作历史作为项目一致性单元；历史序号在传输中改用稳定事件 ID，恢复时重新映射。不能复制本机 seq，也不能调用执行或批准动作来恢复历史。Goal 引用边只带定位与精确版本，内容仍经被引用 owner 授权读取。聚合不超过 64 KiB 时 inline，较大聚合经同一 `SyncContentCodec` 按 1 MiB 字节块投影到私有 R2，D1 仅存空间、项目与完整摘要清单；完整聚合按实际云端占用计入个人套餐额度。所有块及整体验证后才创建目标项目、事务应用全部事实，失败不恢复半份项目。它只分传输块，不拆业务冲突单元；并发修改仍由用户明确选择。
 
 表结构稳定、业务对象可聚合的 owner 可使用 storage 的 `initializeAggregateReplication` / `createAggregateReplica`：明确列出可移植字段、子记录及顺序、语义验证、发布阻塞字段、编辑版本及关联依赖。它不是任意 SQLite 导出；SQL 名称仅来自 owner 常量，网络输入不决定表名。必须在 Store schema 建好后安装事务触发器；不要等第一次同步才开始监听删除。普通本地空间不安装同步日志。
 
-问卷以一份问卷及其答卷为冲突单元；数据表携带保存版本；演示稿保留全部页和备注；灵光按想法/对话分别记录，对话等待关联想法。同一聚合两端同时修改保留双方，当前不自动合并答卷或行。数字编辑版本使用目标端高水位，删除后恢复不回退；灵光时间版本在目标端递增。D1 元信息上限 512 KiB，已接入 owner 的可携带内容通过公共 codec 切片，仍受领域边界、100000000 字节聚合上限及账号剩余额度限制。超限保留本机数据，不截断；没有 owner 字节投影的文件不能据此声称已同步。
+问卷以一份问卷及其答卷为冲突单元；数据表携带保存版本；演示稿保留全部页和备注；灵光按想法/对话分别记录，对话等待关联想法。同一聚合两端同时修改保留双方，当前不自动合并答卷或行。数字编辑版本使用目标端高水位，删除后恢复不回退；灵光时间版本在目标端递增。D1 元信息上限 512 KiB，已接入 owner 的可携带内容通过公共 codec 切片，仍受领域边界及账号剩余额度限制。超限保留本机数据，不截断；没有 owner 字节投影的文件不能据此声称已同步。
 
 回归：`node scripts/run-tests.mjs tests/plugin-sync-foundation.test.ts tests/personal-sync.test.ts tests/personal-sync.e2e.test.ts`。真实 WASM/D1 测试和启动边界见 `apps/sync-worker/README.md`；隔离测试不等于公网生产验收。
 

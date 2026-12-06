@@ -46,7 +46,7 @@ for(const concurrent of [false,true])test('PCSYNC-10 full quota keeps uploads qu
   const pending=f.withStore(0,s=>s.create({title:'retained locally'}));
   f.withStore(0,s=>s.delete(old.id));
   if(concurrent)f.afterQuotaSnapshot(()=>f.used(100000000));else f.used(100000000);
-  await f.clients[0].run();assert.match(f.clients[0].status().error??'',/100 MB/);
+  await f.clients[0].run();assert.match(f.clients[0].status().error??'',/套餐上限/);
   assert.equal(f.clients[0].status().collections[0].pending,1);
   assert.equal(f.withStore(0,s=>s.get(pending.id).title),'retained locally');
   await f.clients[1].run();assert.equal(f.withStore(1,s=>s.list().length),0);
@@ -464,7 +464,7 @@ test('D1 schema: atomic CAS, owner isolation, idempotency constraint, disabled p
     assert.equal(schemaCheck.get(JSON.stringify({...guards,missing_guard:'missing'}))?.valid,0);
     const ns=syncNamespace(selection);
     db.prepare('INSERT INTO sync_policy VALUES (?,1,?,?)').run('alice','{}',JSON.stringify([ns]));
-    const insert=db.prepare("INSERT INTO sync_events(space,namespace,operation,key,base,value,attachments,policy_revision,fingerprint) VALUES (?,?,?,?,?,?,'[]',?,'schema-fixture')");
+    const insert=db.prepare("INSERT INTO sync_events(space,namespace,operation,key,base,value,attachments,policy_revision,fingerprint,admission_limit) VALUES (?,?,?,?,?,?,'[]',?,'schema-fixture',4096)");
     insert.run('alice',ns,'one','doc',0,'{}',1);
     assert.throws(()=>insert.run('alice',ns,'two','doc',0,'{}',1),/SYNC_VERSION_CONFLICT/);
     assert.throws(()=>insert.run('bob',ns,'one','doc',0,'{}',1),/SYNC_POLICY_CONFLICT/);
@@ -479,7 +479,7 @@ test('D1 schema: atomic CAS, owner isolation, idempotency constraint, disabled p
     assert.deepEqual(read('bob',0),[]);
     const guarded=db.prepare(readFileSync('server/src/sync/insert_event.sql','utf8'));
     for(let i=0;i<20;i++){
-      const args=['alice',ns,'write'+i,'item'+i,0,'{}','[]',1,'fp','write',null];
+      const args=['alice',ns,'write'+i,'item'+i,0,'{}','[]',1,'fp','write',null,4096];
       assert.equal(guarded.get(...args)?.revision,i+2);
       assert.equal(guarded.get(...args),undefined);
     }
@@ -493,7 +493,7 @@ test('D1 schema: atomic CAS, owner isolation, idempotency constraint, disabled p
     assert.equal(small[1]?.value,null);
     db.exec("DELETE FROM sync_events WHERE revision>1");
     assert.equal(head.get('alice')?.revision,21);
-    assert.equal(guarded.get('alice',ns,'write19','item19',0,'{}','[]',1,'fp','write',null),undefined);
+    assert.equal(guarded.get('alice',ns,'write19','item19',0,'{}','[]',1,'fp','write',null,4096),undefined);
     db.exec("UPDATE sync_policy SET revision=2,namespaces='[]'");
     assert.throws(()=>insert.run('alice',ns,'three','doc',1,'{}',1),/SYNC_POLICY_CONFLICT/);
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM sync_events').get()!.n,1);

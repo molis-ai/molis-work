@@ -9,5 +9,5 @@
   "build": {"command": "node build.mjs", "watch_dir": ["src", "../../server/src"]},
   "d1_databases": [{"binding":"DB","database_name":"molis-work-sync-local","database_id":"00000000-0000-0000-0000-000000000000","migrations_dir":"../../server/migrations"}],
   "r2_buckets": [{"binding":"FILES","bucket_name":"molis-work-sync-local"}],
-  "vars": {"DEPLOYMENT_MODE":"local","AUTH_ORIGIN":"http://127.0.0.1:8787","APPLICATION_ID":"configure-molis-work-application-id","SYNC_WRITE_MODE":"read-write"}
+  "vars": {"DEPLOYMENT_MODE":"local","BILLING_ORIGIN":"http://127.0.0.1:8789","AUTH_ORIGIN":"http://127.0.0.1:8787","APPLICATION_ID":"configure-molis-work-application-id","SYNC_WRITE_MODE":"read-write"}
 }

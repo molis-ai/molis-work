@@ -37,5 +37,5 @@ function validatedGraph(value:unknown):KnowledgeGraph {
   unique(entry.draft.references,r=>r.label);
   for(const reference of entry.draft.references){exact(syncObject(reference),['label','material_id','revision','title','path','body']);const fixed=versions.get(JSON.stringify([reference.material_id,reference.revision]));requireCognia(/^S[1-5]$/.test(reference.label)&&fixed&&reference.title===fixed.title&&reference.path===fixed.path&&reference.body===fixed.body,'知识草稿缺少准确的固定来源');}
  }
- if(Buffer.byteLength(JSON.stringify(value))>100000000)throw cogniaErrors.too_large('知识内容超过账号容量上限');return g;
+ return g;
 }

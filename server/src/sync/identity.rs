@@ -1,10 +1,13 @@
-use crate::auth::{Credentials, space_id};
+use crate::auth::Credentials;
 use crate::error::{ApiResult, Failure, require};
 use sha2::{Digest, Sha256};
 use worker::*;
 
-pub(crate) async fn identity(req: &Request, env: &Env) -> ApiResult<String> {
-    let credentials = Credentials::from_request(req, env)?;
+pub(crate) async fn identity(
+    req: &Request,
+    env: &Env,
+    credentials: &Credentials,
+) -> ApiResult<String> {
     let origin = credentials.origin.as_str();
     let application = credentials.application.as_str();
     let authorization = credentials.bearer();
@@ -38,10 +41,10 @@ pub(crate) async fn identity(req: &Request, env: &Env) -> ApiResult<String> {
         .map_err(|_| Failure(503, "SYNC_AUTH_UNAVAILABLE"))?
         .as_string()
         .ok_or(Failure(401, "UNAUTHORIZED"))?;
-        return space_id(origin, application, &user);
+        return Ok(user);
     }
     let user = credentials
         .user("/api/v1/users/me", "SYNC_AUTH_UNAVAILABLE")
         .await?;
-    space_id(origin, application, &user.id)
+    Ok(user.id)
 }

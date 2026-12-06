@@ -14,7 +14,7 @@ export function blobPartsDigest(size:number,checksums:readonly string[]):string 
 }
 
 export function blobReference(input:unknown):SyncBlobReference {
-  if(!input||typeof input!=='object'||!('digest' in input)||!('size' in input)||typeof input.digest!=='string'||!/^[a-f0-9]{64}$/.test(input.digest)||!Number.isSafeInteger(input.size)||Number(input.size)<1||Number(input.size)>100000000)throw syncError('invalid','同步附件引用无效');
+  if(!input||typeof input!=='object'||!('digest' in input)||!('size' in input)||typeof input.digest!=='string'||!/^[a-f0-9]{64}$/.test(input.digest)||!Number.isSafeInteger(input.size)||Number(input.size)<1)throw syncError('invalid','同步附件引用无效');
   return {digest:input.digest,size:Number(input.size)};
 }
 interface Receipt extends SyncBlobReference {ready:boolean;parts:{part:number;checksum:string}[]}
@@ -35,7 +35,7 @@ export function blobTransfer(home:string,channel:BlobChannel,budget:{remaining:n
   const db=<T>(run:(db:import('node:sqlite').DatabaseSync)=>T)=>{channel.assert();return withSyncDatabase(home,run);};
   const status=async(namespace:string,reference:SyncBlobReference,reserve:boolean,signal?:AbortSignal)=>{
     take();const receipt=reserve?await channel.json<Receipt>('/v1/blobs/reserve',{namespace,...reference},signal):await channel.json<Receipt>('/v1/blobs/status?'+new URLSearchParams({namespace,digest:reference.digest}),undefined,signal);signal?.throwIfAborted();channel.assert();
-    if(receipt.digest!==reference.digest||receipt.size!==reference.size||typeof receipt.ready!=='boolean'||!Array.isArray(receipt.parts)||receipt.parts.length>24)throw syncError('invalid','同步附件响应无效');
+    if(receipt.digest!==reference.digest||receipt.size!==reference.size||typeof receipt.ready!=='boolean'||!Array.isArray(receipt.parts)||receipt.parts.length>Math.ceil(reference.size/CHUNK))throw syncError('invalid','同步附件响应无效');
     const seen=new Set<number>();for(const part of receipt.parts){if(!Number.isSafeInteger(part.part)||part.part<0||part.part>=Math.ceil(reference.size/CHUNK)||seen.has(part.part)||!/^[a-f0-9]{64}$/.test(part.checksum))throw syncError('invalid','同步附件响应无效');seen.add(part.part);}
     return receipt;
   };

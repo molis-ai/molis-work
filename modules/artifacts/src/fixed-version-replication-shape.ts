@@ -72,7 +72,6 @@ export function validateFixedVersionBundle<R extends FixedVersionRecord>(input: 
     } else if (record.archived_at !== null || record.archived_by !== null) fixedVersionInvalid('固定版本归档状态不一致');
     normalizeRegistration(fixedVersionRegistration(value as Omit<R, 'project_id'>, context.projectId, library), { library, readOwner: owner => owner });
   }
-  if (Buffer.byteLength(JSON.stringify(row), 'utf8') > 100000000) fixedVersionInvalid('固定版本超过当前传输上限');
   return input as PortableVersionBundle<R>;
 }
 /** The ordinary owner registration validator and importer consume exactly the same fields. */

@@ -511,7 +511,7 @@ test("12-06 §5.1 C-08 Schedule browser delete requires danger host.confirm with
     assert.equal(confirms.length, 1);
     assert.deepEqual(confirms[0], {
       title: "删除这条定时任务？",
-      body: "删除后会永久移除这条任务和它的全部对话记录，并取消尚未到点的唤醒，无法恢复。",
+      body: "删除后会永久移除这条任务和它的全部对话记录，并取消还没到点的唤醒，无法恢复。",
       confirmLabel: "删除任务",
       cancelLabel: "取消",
       tone: "danger",

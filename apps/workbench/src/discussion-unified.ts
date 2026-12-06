@@ -7,7 +7,7 @@ import { escapeHtml, renderButton, t as uiText, type PluginIconName } from "@mol
  * - Supports docking to the right rail (View E) while the bottom unified conversation stays on Assistant, and returning back.
  * - Quiet mist-blue (`var(--accent)`) unread dot on expand key + unread count in 「发给」 (zero system notification, zero amber).
  * - Amber pending approval card ("轮到你") always retains the page's sole `mw-btn--primary` over discussion Send.
- * - No standalone discussion window, no multi-group directory UI, and zero `@molis-ai/molis-work-im-ui` imports.
+ * - No standalone discussion window, no multi-group directory UI, and zero legacy IM-UI package imports.
  */
 
 export interface DiscussionTopicSummary {

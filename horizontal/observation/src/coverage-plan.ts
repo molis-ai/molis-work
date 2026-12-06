@@ -36,6 +36,9 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // Jelly reads note dates for the month through jelly.note.days; the query and each undo use the same action exit.
   // The action exit also covers the work line's `mainline.line.contains` and `background.tasks.decide` and Coding's `agent.reviews.pending-ids` and `agent.write-checks.read`.
   // The Studio's drafts (`plugin_builder.drafts.create`, `.list`, `.get`, `.delete`, batch 113 K2-a) and `plugin_builder.build` use this catalog exit.
+  // So do its Advanced Settings (`plugin_builder.settings.get`, `.save`, `.reset`), its builder's conversation (`plugin_builder.session.send`,
+  // `.get`, `.control`; the rounds themselves are the Agent Host's runs, recorded as every round is) and its sandbox (`plugin_builder.sandbox.test`,
+  // `.invoke`, `.reset`; the sandboxed plugin's own calls are feedback inside that action, not the person's records).
   // Author advisories are part of the build result.
   // A plugin's evidence holds (`services.evidence`, batch 109-1, in place of a plugin's own content-ledger actions) are part of its own
   // action or kept background job that makes them: releasing and reclaiming run only inside its own action (S-98), and the ledger keeps

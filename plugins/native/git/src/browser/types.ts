@@ -1,4 +1,5 @@
 import type { OwnedTextRef, UiPluginClientHost, UiClientScope, UiClientTranslate, UiPageDrafts, UiPageReviews, UiPageWorkspaces } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { WorkspaceGitResult } from "../types.js";
 
 export type Translate = UiClientTranslate;
@@ -56,14 +57,12 @@ declare global {
 }
 
 export interface Upstream { readonly name: string; readonly ahead: number; readonly behind: number }
-export interface ListItem { readonly path: string[]; readonly label: string }
+export interface ListItem { readonly kind: "conflicts" | "staged" | "changes"; readonly path: string[]; readonly label: string }
 export interface View {
   readonly phase: string;
+  readonly counts: Readonly<Record<ListItem["kind"], number>>;
   readonly head: string;
   readonly upstream: Upstream | null;
-  readonly staged: readonly ListItem[];
-  readonly changes: readonly ListItem[];
-  readonly conflicts: readonly ListItem[];
   readonly message: string;
   readonly reason?: "directory_not_created";
 }
@@ -77,7 +76,7 @@ export interface Selected {
   readonly revision: string;
   readonly reference: { readonly artifact_id: string; readonly version: number };
 }
-export interface StateAnswer { readonly workspace: { readonly workspace_id: string }; readonly selected?: Selected | null; readonly view: View }
+export interface StateAnswer extends Page<ListItem> { readonly workspace: { readonly workspace_id: string }; readonly selected?: Selected | null; readonly view: View }
 export interface DiffAnswer { readonly result: { readonly outcome: string; readonly message?: string }; readonly selected: Selected }
 export interface HtmlAnswer { readonly html?: string }
 
@@ -94,8 +93,8 @@ export interface ReviewRecord {
 }
 export interface ReviewResult { readonly review: ReviewRecord; readonly outcome: string }
 /** One result of a decided review, whether it is kept in the project yet, and why it cannot be. */
-export interface ResultRow { readonly result: ReviewResult; saved?: { readonly result: ReviewResult; readonly reference: { readonly version: number } }; readonly unavailable?: string }
-export interface ResultsAnswer { readonly results: ResultRow[] }
+export interface ResultRow { readonly result: ReviewResult; saved?: { readonly result: ReviewResult; readonly reference: { readonly version: number } } | null; readonly unavailable?: string }
+export type HistoryPage<T> = Page<T> & { readonly workspace: { readonly workspace_id: string } };
 
 export interface OperationRecord { readonly operation_id: string; readonly review_id: string; readonly tool: string; readonly outcome: string; readonly detail_text?: OwnedTextRef; readonly failure_reason?: string; readonly summary_text?: OwnedTextRef }
 export interface Remote { readonly name: string }

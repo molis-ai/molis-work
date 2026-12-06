@@ -112,7 +112,10 @@ async function drawStage(page: SchedulePage, turn: number, openId: string | unde
   const { list, workbench, host } = page;
   try {
     const scrollTop = list.scrollTop, template = document.createElement("template"), asked = openNow(page);
-    const html = await host.view.readDocument(signal ? { signal } : undefined);
+    // Rows read with 「显示更多」 stay: the page is read again with as many rows as it shows.
+    const shown = page.extended ? list.querySelectorAll("[data-schedule-row]").length : 0;
+    const query = { ...shown ? { input: { page_size: String(shown) } } : {}, ...signal ? { signal } : {} };
+    const html = await host.view.readDocument(Object.keys(query).length ? query : undefined);
     if (turn !== page.refreshing) return superseded(page, preserveConfirmation);
     if (signal?.aborted) return false;
     template.innerHTML = html.trim();

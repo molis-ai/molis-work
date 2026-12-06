@@ -40,6 +40,11 @@ function goalTreeProposalItemCopy(
   proposal: GoalTreeProposalRecord,
 ): { title: string; detail: string; facts: string[] } {
   const payload = item.payload;
+  // What the assistant left out is said, not hidden (BP goals proposal provenance).
+  const unstated = [
+    ...(item.reason.trim() ? [] : [uiText.text("goals.proposal-presentation.no-reason")]),
+    ...(item.source_refs.length ? [] : [uiText.text("goals.proposal-presentation.no-source")]),
+  ];
   const operation = item.operation === "create" ? uiText.text("goals.proposal-presentation.add") : uiText.text("goals.proposal-presentation.stop-using");
   if (item.kind === "goal") {
     const goal = payload;
@@ -52,6 +57,7 @@ function goalTreeProposalItemCopy(
       facts: [
         ...(why ? [uiText.text("goals.proposal-presentation.why-why", { why })] : []),
         ...(outcome ? [uiText.text("goals.proposal-presentation.outcome-outcome", { outcome })] : []),
+        ...unstated,
       ],
     };
   }
@@ -65,7 +71,7 @@ function goalTreeProposalItemCopy(
   return {
     title: uiText.text("goals.proposal-presentation.operation-count-goal-relationships", { operation, count: facts.length || 1 }),
     detail: item.reason,
-    facts,
+    facts: [...facts, ...unstated],
   };
 }
 return { proposedGoalName, goalTreeRelationPayloads, goalTreeProposalItemCopy };

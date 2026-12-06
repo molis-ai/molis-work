@@ -316,10 +316,10 @@ export interface SkillAuthoredSaveResult extends SkillImportConfirmResult {
   skill_id: string;
   skill_version: number;
 }
+/** The person's own act on one machine: no version is compared (single-machine saves and deletes are never refused for one; 113 D-16). */
 export interface SkillAuthoredRemoveRequest {
   scope: SkillScope;
   skill_id: string;
-  expected_version: number;
 }
 export interface SkillAuthoredRemoveResult {
   skill_id: string;
@@ -603,8 +603,8 @@ export const skillAuthoringActions = {
       lineage: object({ source: sourceRef, replacements }) }, ["scope", "fields"])),
     output_schema: object({ plugin_id: text, version: text, publisher_key_id: text, skill_id: skillIdText, skill_version: skillVersion }) } } as ActionDefinition<SkillAuthoredSaveRequest, SkillAuthoredSaveResult>,
   remove: { capability_id: "skills.authored.remove", version: 1, operation: "command", action: { ...person, effect: "destructive",
-    title: "删除自己写的技能", description: "本人在设置里删除自己写的一个技能，按读到的 expected_version 提交：这个范围里「我的技能」包出下一个不含它的版本；删到一个不剩时卸载这个包。别人的包和装来的技能不能这样删。",
-    input_schema: inputSchemaFor<SkillAuthoredRemoveRequest>()(object({ scope, skill_id: skillIdText, expected_version: skillVersion })),
+    title: "删除自己写的技能", description: "本人在设置里删除自己写的一个技能，一步生效、可从提示里恢复：这个范围里「我的技能」包出下一个不含它的版本；删到一个不剩时卸载这个包。别人的包和装来的技能不能这样删。",
+    input_schema: inputSchemaFor<SkillAuthoredRemoveRequest>()(object({ scope, skill_id: skillIdText })),
     output_schema: object({ skill_id: skillIdText, remaining: count }) } } as ActionDefinition<SkillAuthoredRemoveRequest, SkillAuthoredRemoveResult>,
   draft: { capability_id: "skills.authored.draft", version: 1, operation: "query", action: { ...person, kind: "query" as const, effect: "read" as const,
     scheduling: "concurrent" as const, execution: { cost: "metered" as const }, permissions: [SKILLS_MANAGE_PERMISSION, "model:invoke"],

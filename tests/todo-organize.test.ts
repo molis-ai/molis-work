@@ -313,7 +313,7 @@ test("B2 T3 (Q4): when one part's replies stay unusable or its model call fails,
   let calls = 0;
   const f = fixture(t, () => ++calls === 1 ? JSON.stringify({ candidates: [], reference_only: [{ summary: "甲只是参考", material: 1 }] }) : "没有 JSON");
   const { batch } = await f.me.invoke(organize.extract, { materials });
-  assert.equal(f.prompts.length, 3, "the second part was asked once more, then marked");
+  assert.equal(f.prompts.length, 2, "C12: one call per part; the second part's unusable reply is kept and marked, not paid for again");
   assert.deepEqual(batch.materials.map(material => material.read), ["read", "failed"]);
   assert.deepEqual(batch.materials.map(material => [material.note, material.failure]), [["", null], ["", "other"]],
     "the unorganized material stores why as a code, no wording: the page says it, and that it can be organized again, in the person's language");

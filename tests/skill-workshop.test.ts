@@ -107,7 +107,9 @@ test("SKP-11 S-skill-authoring saving takes effect at once; the known answers st
     const first = await h.save({ scope: "project", fields: fields("周报整理") });
     assert.deepEqual([first.plugin_id, first.skill_version], [SKILL_AUTHORED_PLUGIN_UUIDS.project, 1]);
     const [skill] = await h.mine();
-    assert.deepEqual([skill?.name, skill?.state, skill?.ref.version], ["周报整理", "auto", 1]);
+    // The catalog names it by installation and id alone: a Skill keeps only its latest form, so no version is part of it (decision 70).
+    assert.deepEqual([skill?.name, skill?.state, skill?.ref], ["周报整理", "auto",
+      { source: { kind: "plugin", plugin_id: SKILL_AUTHORED_PLUGIN_UUIDS.project }, skill_id: first.skill_id, install_id: skill?.ref.install_id }]);
 
     // Known answers are kept with the saved Skill; a Skill that is not one of the person's own has none.
     const kept = await h.call<SkillCase>(h.person, skillWorkshopActions.putCase, { scope: "project", skill_id: first.skill_id, ...KNOWN });
@@ -136,7 +138,8 @@ test("SKP-11 S-skill-authoring saving takes effect at once; the known answers st
       }
     }
     assert.equal(model.calls.length, 0, "a refused try or revise calls no model");
-    assert.deepEqual((await h.mine()).map(item => [item.name, item.ref.version]), [["周报整理", 2]]);
+    const [unchanged] = await h.mine();
+    assert.deepEqual([unchanged?.name, (await h.call<{ body: string }>(h.person, skillAuthoringActions.read, { ref: unchanged!.ref })).body], ["周报整理", "# 周报整理\n\n按负责人分组。"]);
     assert.deepEqual((await h.cases(first.skill_id)).map(item => item.case_id), [kept.case_id]);
 
     // At most SKILL_CASES_MAX known answers, checked where they are written; removing one makes room again.
@@ -149,7 +152,7 @@ test("SKP-11 S-skill-authoring saving takes effect at once; the known answers st
   } finally { await h.close(); }
 });
 
-test("PWA-16 PWA-83 B42-F08 a try calls only the text model, in the trial observation source, keeps nothing, and only real uses of the saved version appear in the directory", mac, async () => {
+test("PWA-16 PWA-83 B42-F08 a try calls only the text model, in the trial observation source, keeps nothing, and only real uses of the Skill appear in the directory", mac, async () => {
   const model = modelDouble(prompt => isJudge(prompt) ? judge(prompt) : prompt.includes("新做法") ? "按负责人分组的周报" : "没分组的周报（differs）");
   const h = await harness(model);
   try {
@@ -175,7 +178,7 @@ test("PWA-16 PWA-83 B42-F08 a try calls only the text model, in the trial observ
     assert.ok(model.calls.every(item => !isJudge(item.prompt) ? item.prompt.includes("没有任何工具") : true), "the try's instructions say it has no tools");
     assert.ok(model.calls.filter(item => !isJudge(item.prompt)).every(item => item.prompt.includes(KNOWN.material)), "the known answer's material is the try's input");
     const read = await h.call<{ results: SkillBodyReadResult[] }>({ ...h.person, skill_round: { consumer: "assistant", named: [skill.ref] } }, skillCatalogActions.readBodies, { refs: [skill.ref] });
-    assert.deepEqual([skill.ref.version, (read.results[0] as { body?: string }).body?.includes("旧做法")], [1, true], "a try is no round's and changes nothing");
+    assert.equal((read.results[0] as { body?: string }).body?.includes("旧做法"), true, "a try is no round's and changes nothing");
     assert.deepEqual(await h.cases(first.skill_id), [], "the known answer given to a try is not kept");
     const db = openSqliteConnection(homeSqlitePath(h.home, "agent-definitions"), { fileMustExist: true });
     try {
@@ -183,19 +186,16 @@ test("PWA-16 PWA-83 B42-F08 a try calls only the text model, in the trial observ
         ["skill_cases", "skill_lineage", "skill_settings", "skill_uses"], "no table keeps drafts or tries");
     } finally { db.close(); }
 
-    // Saving the change is the Skill's next version; older uses cannot vouch for it.
-    const saved = await h.save({ scope: "project", skill_id: first.skill_id, fields: editing });
-    assert.equal(saved.skill_version, 2, "saving a change is the Skill's next version");
+    // Saving the change is the Skill itself from now on (decision 70: only the latest is kept): the same installation and id, no
+    // version to tell an old use from a new one, so its uses stay its own and keep counting; a use in another space is not this one's.
+    await h.save({ scope: "project", skill_id: first.skill_id, fields: editing });
     const [current] = await h.mine();
-    assert.equal(current!.ref.install_id, skill.ref.install_id, "the older uses have the same installation and skill");
-    assert.equal(current!.recent_uses, undefined, "old runs cannot vouch for a new version");
-    assert.equal(current!.last_used?.at !== undefined, true, "history can still report the previous use");
+    assert.deepEqual(current!.ref, skill.ref, "the saved Skill keeps its installation and id");
+    assert.deepEqual(current!.recent_uses, { assistant: 1, coding: 1 }, "its uses stay with it across a save");
     record(current!, "coding");
     record(current!, "assistant", "other-project");
-    assert.deepEqual((await h.mine())[0]!.recent_uses, { coding: 1 });
-    record(current!, "assistant");
-    assert.deepEqual((await h.mine())[0]!.recent_uses, { assistant: 1, coding: 1 });
-    assert.equal(uses.uses(skill.ref.install_id, skill.ref.skill_id).filter(use => use.ref.version === 1).length, 2);
+    assert.deepEqual((await h.mine())[0]!.recent_uses, { assistant: 1, coding: 2 });
+    assert.equal(uses.uses(skill.ref.install_id, skill.ref.skill_id).length, 4);
 
     // A new Skill is tried alone; one that is no own Skill of this scope is refused before any model call.
     model.calls.length = 0;
@@ -301,7 +301,7 @@ test("BL-166 SKP-11 a copy of a general Skill remembers its source and the place
     await h.install(contentBundle(publisher, { pluginId, version: "2.0.0", compatibleFrom: ["1.0.0"],
       skills: [{ id: "weekly", version: 2, name: "周报", applies_to: "assistant", body: "# 周报\n\n把进展记进 ~~project tracker，再按负责人分组。\n" }] }));
     assert.equal((await own()).based_on?.newer_version, 2);
-    assert.equal((await own()).ref.version, 1, "the copy in use is not changed");
+    assert.doesNotMatch((await h.call<{ body: string }>(h.person, skillAuthoringActions.read, { ref: (await own()).ref })).body, /再按负责人分组/u, "the copy in use is not changed");
     // The capability pack's version line says it as it does of an edited prompt whose default moved on (design §2.5).
     const kit = await h.call<{ entries: Array<{ entry_id: string; version: { change?: unknown } }> }>(h.person, { capability_id: "skills.kit.report", version: 1 }, {});
     assert.deepEqual(kit.entries.find(item => item.entry_id.endsWith(`/${saved.skill_id}`))?.version.change, { kind: "default_updated", base_version: 1, default_version: 2 });
@@ -338,7 +338,7 @@ test("QEA-107 a known answer is written only while its Skill is still there: the
     assert.throws(() => store.putCase(owner, KNOWN, undefined, () => { throw new ActionError("skills.authored_unknown", "gone"); }), refused("skills.authored_unknown"));
     assert.deepEqual(store.cases(owner), [], "nothing is written when the owner is gone");
     const [skill] = (await h.mine()).filter(item => item.ref.skill_id === first.skill_id);
-    await h.post("skills/authored/remove", { scope: "project", skill_id: first.skill_id, expected_version: skill!.ref.version });
+    await h.post("skills/authored/remove", { scope: "project", skill_id: first.skill_id });
     await assert.rejects(h.call(h.person, skillWorkshopActions.putCase, { scope: "project", skill_id: first.skill_id, ...KNOWN }), refused("skills.authored_unknown"));
     assert.deepEqual(store.cases(owner), [], "no answer is left for the removed Skill");
   } finally { await h.close(); }

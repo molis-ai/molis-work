@@ -107,14 +107,13 @@ test("SKL-41-2-AU-02 B42-F06 B42-F07 B42-F08 removal takes only the settings doo
   const h = await harness();
   try {
     const a = await h.save({ ...fields("alpha"), scope: "project" }), b = await h.save({ ...fields("beta"), scope: "project" });
-    await assert.rejects(h.post("remove", { scope: "project", skill_id: a.skill_id, expected_version: 2 }), refused("skills.authored_conflict"));
     // Outside the settings door — the action called directly, even by the person — nothing is removed.
-    await assert.rejects(h.client.invoke(h.person, ref(skillAuthoringActions.remove), { scope: "project", skill_id: a.skill_id, expected_version: 1 }), refused("actions.forbidden"));
+    await assert.rejects(h.client.invoke(h.person, ref(skillAuthoringActions.remove), { scope: "project", skill_id: a.skill_id }), refused("actions.forbidden"));
     // Every authored action is the person's alone: no Agent, plugin, workflow or MCP caller can save, remove or draft.
     for (const audience of ["agent", "plugin", "workflow", "mcp"] as const) {
       for (const [action, input] of [
         [skillAuthoringActions.save, { scope: "project", fields: fields("别人写的") }],
-        [skillAuthoringActions.remove, { scope: "project", skill_id: a.skill_id, expected_version: 1 }],
+        [skillAuthoringActions.remove, { scope: "project", skill_id: a.skill_id }],
         [skillAuthoringActions.draft, { intent: "帮我写一个技能" }],
       ] as const) {
         await assert.rejects(h.client.invoke({ ...h.person, audience }, ref(action), input), (error: unknown) => error instanceof ActionError,
@@ -128,7 +127,7 @@ test("SKL-41-2-AU-02 B42-F06 B42-F07 B42-F08 removal takes only the settings doo
     uses.recordUse({ ref: old.ref, name: old.name, scope_ref: DEMO_PROJECT_ID, caller: "assistant", at: new Date().toISOString() });
     assert.deepEqual((await h.mine()).find(skill => skill.ref.skill_id === a.skill_id)!.recent_uses, { assistant: 1 });
 
-    assert.deepEqual(await h.post("remove", { scope: "project", skill_id: a.skill_id, expected_version: 1 }), { skill_id: a.skill_id, remaining: 1 });
+    assert.deepEqual(await h.post("remove", { scope: "project", skill_id: a.skill_id }), { skill_id: a.skill_id, remaining: 1 });
     assert.deepEqual((await h.mine()).map(skill => skill.ref.skill_id), [b.skill_id]);
     const written = fields("alpha", { body: "恢复的正文。" });
     const rebuilt = await h.save({ ...written, scope: "project" });
@@ -142,10 +141,10 @@ test("SKL-41-2-AU-02 B42-F06 B42-F07 B42-F08 removal takes only the settings doo
     await assert.rejects(h.save({ ...written, scope: "project", skill_id: a.skill_id }), refused("skills.authored_unknown"));
     assert.equal((await h.source(fresh)).body, written.body);
 
-    await h.post("remove", { scope: "project", skill_id: rebuilt.skill_id, expected_version: 1 });
-    assert.deepEqual(await h.post("remove", { scope: "project", skill_id: b.skill_id, expected_version: 1 }), { skill_id: b.skill_id, remaining: 0 });
+    await h.post("remove", { scope: "project", skill_id: rebuilt.skill_id });
+    assert.deepEqual(await h.post("remove", { scope: "project", skill_id: b.skill_id }), { skill_id: b.skill_id, remaining: 0 });
     assert.deepEqual([await h.mine(), await h.installed()], [[], []]);
-    await assert.rejects(h.post("remove", { scope: "project", skill_id: b.skill_id, expected_version: 1 }), refused("skills.authored_unknown"));
+    await assert.rejects(h.post("remove", { scope: "project", skill_id: b.skill_id }), refused("skills.authored_unknown"));
 
     // After the package was taken off the person writes again: a new package, the Skill in use at once (user decision 12-05).
     const again = await h.save({ ...fields("alpha"), scope: "project" });
@@ -223,7 +222,7 @@ test("SKL-41-2-AU-05 the project's own Skills and the personal space's are two p
     const listed = (await h.client.invoke(h.person, ref(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] }).skills.filter(skill => skill.pack.authored_here);
     assert.deepEqual(listed.map(skill => [skill.name, skill.pack.scope, skill.pack.plugin_id]).sort(), [["个人空间的", "home", SKILL_AUTHORED_PLUGIN_UUIDS.home], ["项目里的", "project", SKILL_AUTHORED_PLUGIN_UUIDS.project]]);
     for (const entry of listed) assert.equal((await h.source(entry)).mine, true, entry.name);
-    await h.post("remove", { scope: "home", skill_id: atHome.skill_id, expected_version: 1 });
+    await h.post("remove", { scope: "home", skill_id: atHome.skill_id });
     assert.deepEqual((await h.mine()).map(skill => skill.name), ["项目里的"], "taking the personal one off leaves the project's");
   } finally { await h.close(); }
 });

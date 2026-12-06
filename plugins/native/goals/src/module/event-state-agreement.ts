@@ -41,15 +41,18 @@ export class GoalEventStateAgreement {
       cited_decision_id: input.cited_decision_id ?? null,
     });
     return this.core.mutate(input, "set_goal_event_agreement", hash, (goal, actorKind) => {
-      const expectedAgreement = requiredVersion(
-        input.expected_agreement_version,
-        "goals.event_agreement.expected_agreement_version_required",
-        "约定更新需要 expected_agreement_version",
-      );
-      const expectedConfig = requiredVersion(
+      // Both versions are optional (BP goals agreement versions optional): given, a stale one is refused; left out, the later write wins.
+      const expectedAgreement = input.expected_agreement_version == null
+        ? this.records.owner.latestAgreement(goal.goal_id)?.version ?? 0
+        : requiredVersion(
+          input.expected_agreement_version,
+          "goals.event_agreement.expected_agreement_version_required",
+          "约定更新的 expected_agreement_version 必须是非负整数",
+        );
+      const expectedConfig = input.expected_config_version == null ? this.host.configVersion(goal.goal_id) : requiredVersion(
         input.expected_config_version,
         "goals.event_agreement.expected_config_version_required",
-        "约定更新需要 expected_config_version",
+        "约定更新的 expected_config_version 必须是非负整数",
       );
       this.core.assertAgreementVersion(goal, expectedAgreement, "goals.event_agreement.stale_version");
       const currentConfig = this.host.configVersion(goal.goal_id);

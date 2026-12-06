@@ -52,7 +52,7 @@ test("images: only HTTPS endpoints are accepted, with no credentials or secret-b
 });
 
 // The public job stores the provider failure's message. Observe the real error factory as well to retain the exact code check.
-async function expectProviderFailure(t: TestContext, f: Awaited<ReturnType<typeof providerFixture>>, reason: "no_image" | "invalid_image" | "response_too_large") {
+async function expectProviderFailure(t: TestContext, f: Awaited<ReturnType<typeof providerFixture>>, reason: "no_image" | "invalid_image") {
   const before = f.files.list("assets");
   const raise = t.mock.method(imagesErrors, reason);
   try {
@@ -67,28 +67,30 @@ async function expectProviderFailure(t: TestContext, f: Awaited<ReturnType<typeo
   } finally { raise.mock.restore(); }
 }
 
-test("images: empty output, unsupported signatures and MIME mismatches never become saved assets", async t => {
+test("images: empty output and unsupported signatures never become saved assets", async t => {
   let output: Awaited<ReturnType<ImageGeneration>> = [];
   const f = await providerFixture(t, async () => output);
   for (const [images, reason] of [
     [[], "no_image"],
     [[{ bytes: Buffer.from("<svg onload='steal()' />") }], "invalid_image"],
-    [[{ bytes: PNG, mime: "image/jpeg" }], "invalid_image"],
   ] as const) {
     output = images;
     await expectProviderFailure(t, f, reason);
   }
 });
 
-test("images: bounds and magic-byte checks remain enforced after the Host returns, and every returned image is kept (B2 I1)", async t => {
-  const large = Buffer.alloc(10 * 1024 * 1024); PNG.copy(large);
-  let output: Awaited<ReturnType<ImageGeneration>> = [{ bytes: large }];
+// 113-6 ③ C15: the pictures were paid for. A large one is kept, one the provider labelled with the wrong type is kept as what its
+// bytes are, and one file that is not a picture is left out without taking the others with it. The magic-byte check stays.
+test("C15 images: every real picture that came back is kept, however large or mislabelled; a file that is not one is left out alone", async t => {
+  const huge = Buffer.alloc(20 * 1024 * 1024 + 1); PNG.copy(huge);
+  let output: Awaited<ReturnType<ImageGeneration>> = [{ bytes: huge }];
   const f = await providerFixture(t, async () => output);
   const saved = await f.finish((await f.start()).id);
-  assert.equal(f.files.read(`assets/${saved.images[0]!.filename}`)?.byteLength, large.length);
-  const huge = Buffer.alloc(20 * 1024 * 1024 + 1); PNG.copy(huge);
-  output = [{ bytes: huge }];
-  await expectProviderFailure(t, f, "response_too_large");
+  assert.equal(f.files.read(`assets/${saved.images[0]!.filename}`)?.byteLength, huge.length);
+  output = [{ bytes: PNG, mime: "image/jpeg" }, { bytes: Buffer.from("<svg onload='steal()' />") }, { bytes: PNG }];
+  const mixed = await f.finish((await f.start()).id);
+  assert.equal(mixed.status, "succeeded");
+  assert.deepEqual(mixed.images.map(image => image.mime_type), ["image/png", "image/png"]);
   output = Array.from({ length: 8 }, () => ({ bytes: PNG }));
   const batch = await f.finish((await f.start()).id);
   assert.equal(batch.images.length, 8);

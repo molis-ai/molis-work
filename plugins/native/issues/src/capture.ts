@@ -86,7 +86,9 @@ export class IssueCaptures {
     return null;
   }
   private async save(input: IssueCapture, held: HeldDraft, caller: ActionExecutionContext, named?: () => void): Promise<Issue> {
-    const current = () => { if (this.drafts.get(input.draft_id) !== held || held.expires < Date.now()) throw missing(); };
+    // Only a draft cancelled or replaced meanwhile stops the save. Its lifetime running out while the model wrote does not: the answer
+    // was paid for, and a draft being named or saved is never swept (113-6 ③ C11).
+    const current = () => { if (this.drafts.get(input.draft_id) !== held) throw missing(); };
     // A model's answer is checked once more right before the synchronous commit, as the model service asks.
     const validate = () => { current(); named?.(); };
     const page = held.input.page ? { ...held.input.page, provenance: "client_reported" as const } : caller.page_context;

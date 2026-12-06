@@ -1,7 +1,7 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { randomUUID } from "node:crypto";
 import type { ResolvedModelSelection } from "@molis-ai/molis-work-service-agent-host";
-import type { ModelProviderRecord } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { sameThinkingMode, type ModelProviderRecord } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { withConnectorConnections, type ConnectorConnectionStore } from "./connector-connection-store.js";
 import type { ModelProviderInput } from "./model-provider-store.js";
 import type { ModelSettingsModel } from "@molis-ai/molis-work-app-workbench";
@@ -123,7 +123,7 @@ export function planConnectionCheck(catalog: MolisWorkProjectCatalog, home: stri
   const credentialChanged = Boolean(save.api_key) || (picked !== undefined && picked.connection_id !== current?.connection_id);
   const unchanged = existing?.enabled === true && !credentialChanged && added === undefined
     && existing.base_url === record.base_url && existing.api_format === record.api_format
-    && existing.thinking === record.thinking && existing.prompt_cache === record.prompt_cache;
+    && sameThinkingMode(existing.thinking, record.thinking) && existing.prompt_cache === record.prompt_cache;
   if (unchanged) return null;
   const connection = picked ?? current;
   let apiKey = save.api_key;

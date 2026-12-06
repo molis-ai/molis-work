@@ -343,9 +343,14 @@ function renderPromptCacheField(
 }
 
 /**
- * Whether the model thinks before answering. It costs more tokens and time, so it is off until the user turns it on.
- * A format with no thinking field shows why instead of an option that could never be saved.
+ * Whether the model thinks before answering. It costs more tokens and time, so it is off until the user turns it on: adaptive (the
+ * model decides how much) or within a budget the person sets (BLIND-19). The budget box starts from a suggestion, not a limit; the
+ * protocol's own floor is the model runtime's to meet. A format with no thinking field shows why instead of an option that could
+ * never be saved.
  */
+/** Where the budget box starts when thinking within a budget is first chosen: a suggestion the person changes, not a limit. */
+const SUGGESTED_THINKING_BUDGET = 8_192;
+
 function renderThinkingField(provider: ModelProviderRecord, p: ModelSettingsPrimitives): string {
   const current: ModelThinkingMode = provider.thinking ?? "off";
   if (provider.api_format !== "anthropic-messages") return `<div class="model-field">
@@ -353,12 +358,19 @@ function renderThinkingField(provider: ModelProviderRecord, p: ModelSettingsPrim
       <select class="mw-select" id="model-thinking" data-model-thinking="${p.escape(provider.provider_id)}" disabled><option value="off" selected>${p.escape(uiText.text("common.control.close"))}</option></select>
       <p class="model-field-note">${p.escape(uiText.text("workbench.settings-models.format-has-no-thinking-level-turn"))}</p>
     </div>`;
-  const options = ([["off", "common.control.close"], ["adaptive", "workbench.settings-models.thinking-adaptive"]] as const)
-    .map(([value, label]) => `<option value="${value}"${value === current ? " selected" : ""}>${p.escape(uiText.text(label))}</option>`).join("");
+  const chosen = typeof current === "object" ? "budget" : current;
+  const options = ([["off", "common.control.close"], ["adaptive", "workbench.settings-models.thinking-adaptive"], ["budget", "workbench.settings-models.thinking-budget"]] as const)
+    .map(([value, label]) => `<option value="${value}"${value === chosen ? " selected" : ""}>${p.escape(uiText.text(label))}</option>`).join("");
+  const tokens = typeof current === "object" ? current.budget_tokens : SUGGESTED_THINKING_BUDGET;
   return `<div class="model-field">
       <label for="model-thinking">${uiText("workbench.settings-models.thinking")}</label>
       <select class="mw-select" id="model-thinking" data-model-thinking="${p.escape(provider.provider_id)}">${options}</select>
       <p class="model-field-note">${p.escape(uiText.text("workbench.settings-models.when-model-thinks-before-answering-usage-waiting-time"))}</p>
+    </div>
+    <div class="model-field" data-model-thinking-budget-field${chosen === "budget" ? "" : " hidden"}>
+      <label for="model-thinking-budget">${uiText("workbench.settings-models.thinking-budget-tokens")}</label>
+      <input class="mw-input" id="model-thinking-budget" type="number" inputmode="numeric" min="1" step="1" value="${tokens}" data-model-thinking-budget>
+      <p class="model-field-note">${p.escape(uiText.text("workbench.settings-models.thinking-budget-note"))}</p>
     </div>`;
 }
 

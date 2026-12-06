@@ -3,6 +3,7 @@ import type { UiLanguageTag } from "../platform/ui-text.js";
 import { ActionError } from "../platform/action-errors.js";
 import type { ActionCallOrigin, ActionReference, ActionSubject, ExactActionReference, ActionView } from "../platform/actions.js";
 import type { ArtifactReference } from "../modules/artifacts.js";
+import type { ModelThinking } from "../modules/model-providers.js";
 import type { MaterialRef } from "../platform/project-materials.js";
 import type { CharacterRoleSnapshot, CharacterTaskSelection } from "../modules/characters.js";
 import type { RunDirectories } from "../modules/projects.js";
@@ -311,8 +312,8 @@ interface AgentFrozenStartFields {
   model_context?: { window_tokens: number; prompt_includes_cache: boolean; stated_window_tokens?: number; window_unknown?: true };
   /** Present when this Run started from the Host's digest of earlier rounds instead of their verbatim history. */
   history?: "digest";
-  /** Present when the model was asked to think before answering (the provider's setting when the Run started). */
-  thinking?: "adaptive";
+  /** Present when the model was asked to think before answering (the provider's setting when the Run started): adaptive, or a budget. */
+  thinking?: ModelThinking;
   /** The reasoning effort every model call of this Run was sent with; absent when none was chosen. */
   reasoning_effort?: AgentReasoningEffort;
   /**

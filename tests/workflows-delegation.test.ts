@@ -1,3 +1,4 @@
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
@@ -10,6 +11,7 @@ import { WORKFLOWS_ACTION_PERMISSIONS, WORKFLOWS_PLUGIN_ID, createWorkflowsPlugi
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
+import { workflowChoices } from "./fixtures/workflows-actions.js";
 
 /**
  * Workflows on the Plugin Runtime reaches every station, action step and judgment rule through the action directory (`actions:delegate`) as the
@@ -136,15 +138,25 @@ test("W5-01-WORKFLOWS-01 the Manifest asks for the permissions the plugin needs,
 test("W5-01-WORKFLOWS-01 a project runs the plugin, and every Workflows action is still registered under its plugin id", async t => {
   const s = await setup(t);
   const views = (await s.client.discover(s.agent())).filter(view => view.capability_id.startsWith("workflows."));
-  assert.deepEqual(views.map(view => view.capability_id).sort(), Object.values(workflowsActions).map(definition => definition.capability_id).sort());
+  assert.deepEqual(
+    views.map(view => view.capability_id).sort(),
+    Object.values(workflowsActions).filter(definition => definition.action.audiences.includes("agent")).map(definition => definition.capability_id).sort(),
+  );
   assert.ok(views.every(view => view.provider.provider_id === WORKFLOWS_PLUGIN_ID), "the provider identity did not change with the move");
+  const personViews = (await s.client.discover({
+    actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: s.projectId, permissions: WORKFLOWS_ACTION_PERMISSIONS,
+  })).filter((view: ActionView) => view.capability_id.startsWith("workflows."));
+  assert.deepEqual(personViews.map((view: ActionView) => view.capability_id).sort(), Object.values(workflowsActions).map(definition => definition.capability_id).sort());
+  assert.ok(personViews.some((view: ActionView) => view.capability_id === workflowsActions.retry.capability_id), "user discovery includes user-only workflows.instances.retry");
+  assert.ok(personViews.every((view: ActionView) => view.provider.provider_id === WORKFLOWS_PLUGIN_ID));
   assert.equal((await s.call("GET", "/workflows")).status, 200);
 });
 
 test("W5-01-WORKFLOWS-03 from the page, a station and a step are reached as the person: what the person holds and the plugin does not, not what the person lacks", async t => {
   const s = await setup(t);
   // The directory the editor offers is the person's: the step needing `projects:settings` is there, the one needing `delegate:admin` is not.
-  const offered = (await s.call("GET", "/workflows/steps/actions")).body.actions as Array<{ ref: ActionReference }>;
+  const offered = await workflowChoices(async cursor =>
+    (await s.call("GET", "/workflows/steps/actions" + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""))).body as unknown as Page<{ ref: ActionReference }>);
   assert.ok(offered.some(row => row.ref.capability_id === SETTINGS.capability_id));
   assert.ok(offered.some(row => row.ref.capability_id === NOTE.capability_id));
   assert.equal(offered.some(row => row.ref.capability_id === ADMIN.capability_id), false);
@@ -230,7 +242,8 @@ for (const [effect, stops] of [["destructive", STOPS_AT_DELETE], ["external_send
     assert.notEqual((await s.instance(id)).status, "done");
     assert.equal(s.log(step.capability_id).length, 0);
 
-    const offered = (await s.call("GET", "/workflows/steps/actions")).body.actions as Array<{ ref: ActionReference }>;
+    const offered = await workflowChoices(async cursor =>
+      (await s.call("GET", "/workflows/steps/actions" + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""))).body as unknown as Page<{ ref: ActionReference }>);
     assert.ok(offered.some(row => row.ref.capability_id === NOTE.capability_id));
     for (const hidden of [step.capability_id, charactersActions.state.capability_id]) assert.equal(offered.some(row => row.ref.capability_id === hidden), false, `${hidden} is not offered as a step`);
     const saved = await s.call("POST", "/workflows", { title: "交出去", chain: s.chain(step) });

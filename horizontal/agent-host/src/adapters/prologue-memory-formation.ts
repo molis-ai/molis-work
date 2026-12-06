@@ -44,8 +44,11 @@ export function prologueMemoryExtractor(extractor: AgentMemoryExtractor,
         owner: slot.owner, origin: slot.origin, meta: fromSdkMemoryMeta(slot.meta),
         ...(slot.replacement ? { replacement: { memory_id: slot.replacement.ref.id, expected_version: slot.replacement.expectedVersion } } : {}) })),
       ...(bound.formation ? { context: structuredClone(bound.formation) } : {}), signal: input.signal, before_dispatch: beforeDispatch,
-      limits: { max_sources: input.limits.maxSources, max_slots: input.limits.maxSlots, max_drafts: input.limits.maxDrafts,
-        max_source_chars: input.limits.maxSourceChars, max_draft_chars: input.limits.maxDraftChars, timeout_ms: input.limits.timeoutMs } });
+      limits: { max_sources: input.limits.maxSources, max_slots: input.limits.maxSlots,
+        max_drafts: input.limits.maxDrafts ?? Number.POSITIVE_INFINITY,
+        max_source_chars: input.limits.maxSourceChars,
+        max_draft_chars: input.limits.maxDraftChars ?? Number.POSITIVE_INFINITY,
+        timeout_ms: input.limits.timeoutMs } });
     // From here on the SDK asks for proposals; each one rechecks the planned context at its own commit.
     bound.answered = true;
     // Return reported use before the SDK's source/grant and Host commit guards decide whether drafts may be saved.

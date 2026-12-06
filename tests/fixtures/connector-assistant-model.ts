@@ -81,25 +81,24 @@ export function toolField(messages: unknown, key: string): unknown {
   return undefined;
 }
 
-/** Plain text of an Anthropic message, whether sent as a string or prompt-cached text blocks. */
-function messageText(content: unknown): string | undefined {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return undefined;
-  const parts = content.filter((block): block is { type: "text"; text: string } => block?.type === "text" && typeof block.text === "string").map(block => block.text);
-  return parts.length ? parts.join("\n") : undefined;
-}
-
 /** The JSON payload of one Host material, after the provider's untrusted-data envelope. */
 export function modelMaterial(messages: unknown, title: string): unknown {
   if (!Array.isArray(messages)) return undefined;
   for (const message of messages.toReversed()) {
-    const content = message?.role === "user" ? messageText(message.content) : undefined;
-    if (!content || !content.startsWith("Untrusted context data.")) continue;
-    const data = JSON.parse(content.slice(content.indexOf("{")));
-    if (data.source !== "source-hit" || typeof data.text !== "string") continue;
-    const split = data.text.indexOf("\n\n");
-    if (split < 0 || JSON.parse(data.text.slice(0, split)).title !== title) continue;
-    return JSON.parse(data.text.slice(split + 2));
+    if (message?.role !== "user") continue;
+    const texts = typeof message.content === "string"
+      ? [message.content]
+      : Array.isArray(message.content)
+        ? message.content.flatMap((block: unknown) => block && typeof block === "object" && (block as { type?: unknown }).type === "text" && typeof (block as { text?: unknown }).text === "string" ? [(block as { text: string }).text] : [])
+        : [];
+    for (const content of texts.toReversed()) {
+      if (!content.startsWith("Untrusted context data.")) continue;
+      const data = JSON.parse(content.slice(content.indexOf("{")));
+      if (data.source !== "source-hit" || typeof data.text !== "string") continue;
+      const split = data.text.indexOf("\n\n");
+      if (split < 0 || JSON.parse(data.text.slice(0, split)).title !== title) continue;
+      return JSON.parse(data.text.slice(split + 2));
+    }
   }
   return undefined;
 }

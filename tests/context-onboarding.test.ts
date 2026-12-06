@@ -575,7 +575,7 @@ test("QEA-130 a finished onboarding summary cannot become reviewable after its m
 });
 
 test("QEA-132 a model change during real onboarding note staging prevents publication and permits retry", { timeout: 60_000 }, async t => {
-  const dir = await mkdtemp(join(tmpdir(), "molis-context-note-model-")), id = randomUUID();
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "molis-context-note-model-"))), id = randomUUID();
   const marker = "QEA132_NOTES";
   let notes = 0;
   const model = await recordingTextModel(t, dir, request => {

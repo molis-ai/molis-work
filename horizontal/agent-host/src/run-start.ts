@@ -352,12 +352,12 @@ export async function frozenActions(source: ActionSource, actionRefs: readonly E
   return { tools, client };
 }
 
-/** The gateway replaces per-action tools for business roles: the directory is read at each call, never frozen here. */
+/** The gateway replaces per-action tools for business roles and read-only project roles (D-23): the directory is read at each call, never frozen here. */
 export async function frozenGateway(source: ActionSource, workspace: string): Promise<FrozenRole["action_gateway"]> {
-  if (workspace !== "business") throw agentErrors.capability_unavailable("能力网关只用于业务角色");
+  if (workspace !== "business" && source.execution !== "read-only") throw agentErrors.capability_unavailable("能力网关只用于业务角色或只读角色");
   const { validateCharacter } = source;
   const granted = await grantedActions(source);
-  return { operate: source.execution === "operate", client: {
+  return { operate: workspace === "business" && source.execution === "operate", client: {
     ...frozenActionClient(granted, validateCharacter),
     ...(granted.offer ? { offer: (offer: AgentActionOffer) => { validateCharacter?.(); return granted.offer!(offer); } } : {}),
     ...(granted.delegate ? { delegate: granted.delegate } : {}),

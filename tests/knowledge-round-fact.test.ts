@@ -14,10 +14,15 @@ interface States { states: Array<{ kind: string; id: string; excluded: boolean }
 /** The text of one of the round's materials in a model request. */
 function material(messages: unknown, title: string): string {
   for (const message of Array.isArray(messages) ? messages : []) {
-    if (message?.role !== "user" || typeof message.content !== "string" || !message.content.startsWith("Untrusted context data.")) continue;
-    const data = JSON.parse(message.content.slice(message.content.indexOf("{"))) as { text?: string };
-    const split = data.text?.indexOf("\n\n") ?? -1;
-    if (split >= 0 && JSON.parse(data.text!.slice(0, split)).title === title) return data.text!.slice(split + 2);
+    if (message?.role !== "user") continue;
+    const parts = typeof message.content === "string" ? [message.content]
+      : Array.isArray(message.content) ? message.content.flatMap((part: unknown) => typeof (part as { text?: unknown })?.text === "string" ? [(part as { text: string }).text] : []) : [];
+    for (const content of parts) {
+      if (!content.startsWith("Untrusted context data.")) continue;
+      const data = JSON.parse(content.slice(content.indexOf("{"))) as { text?: string };
+      const split = data.text?.indexOf("\n\n") ?? -1;
+      if (split >= 0 && JSON.parse(data.text!.slice(0, split)).title === title) return data.text!.slice(split + 2);
+    }
   }
   return "";
 }

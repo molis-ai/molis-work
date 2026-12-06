@@ -54,6 +54,7 @@ const review = object({ task_id: id, at: nullableSchema({ type: "string" }), sta
 const define = <O>() => <const S extends ActionSchema>(name: string, version: number, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema) =>
   createActionDefinition<InferActionInput<S>, O>(`risk.review.${name}`, operation, {
     title, description, audiences: ["user", "agent", "workflow", "mcp", "plugin"], subject_kinds: [RISK_KIND], input_schema: input, output_schema: output,
+    ...(operation === "query" ? {} : { invalidates: ["view:record"], result_subject: { id: "risk_id" } }),
     // Every one waits on Schedule, so none holds the action queue while it does.
     permissions: operation === "query" ? ["risk:read"] : ["risk:read", "risk:write"], scheduling: "concurrent",
   }, version);
@@ -62,14 +63,14 @@ export const riskReviewActions = {
   get: define<{ state: "ok" | "unavailable"; review: RiskReview | null }>()("get", 1, "读风险的复查",
     "读这条风险在 Schedule 里的复查：什么时候、开着还是暂停、上一轮的结果或没跑成的原因，以及这个任务能读什么（没开读取授权的任务读不到风险）。没安排过时 review 为 null；项目没启用 Schedule 或调用者够不到它时 state 为 unavailable。",
     "query", object({ risk_id: id }), object({ state: { enum: ["ok", "unavailable"] }, review: nullableSchema(review) })),
-  schedule: define<{ review: RiskReview }>()("schedule", 1, "安排或改期风险复查",
+  schedule: define<{ risk_id: string; review: RiskReview }>()("schedule", 1, "安排或改期风险复查",
     "在 Schedule 里给这条风险安排一次复查（at：带时区的具体时刻，一年以内）；已有复查时改到新时间并重新打开。focus 写这次要看什么，缺省用风险的描述。到点那一轮要读风险，需要人在任务授权页给这个任务开读取授权。",
-    "local_write", object({ risk_id: id, at: { type: "string", maxLength: 64 }, focus: { type: "string" } }, ["risk_id", "at"]), object({ review })),
-  enabled: define<{ review: RiskReview }>()("enabled", 1, "暂停或恢复风险复查",
-    "暂停后到点不跑；恢复只对还没到时间的复查有效，过了时间的请重新安排。", "local_write", object({ risk_id: id, enabled: { type: "boolean" } }), object({ review })),
-  cancel: define<{ cancelled: boolean }>()("cancel", 1, "取消风险复查",
+    "local_write", object({ risk_id: id, at: { type: "string", maxLength: 64 }, focus: { type: "string" } }, ["risk_id", "at"]), object({ risk_id: id, review })),
+  enabled: define<{ risk_id: string; review: RiskReview }>()("enabled", 1, "暂停或恢复风险复查",
+    "暂停后到点不跑；恢复只对还没到时间的复查有效，过了时间的请重新安排。", "local_write", object({ risk_id: id, enabled: { type: "boolean" } }), object({ risk_id: id, review })),
+  cancel: define<{ risk_id: string; cancelled: boolean }>()("cancel", 1, "取消风险复查",
     "取消这条风险的复查：Schedule 归档任务、不再唤醒，已有的结果留在 Schedule 的记录里。没有复查时 cancelled 为 false。", "local_write", object({ risk_id: id }),
-    object({ cancelled: { type: "boolean" } })),
+    object({ risk_id: id, cancelled: { type: "boolean" } })),
 };
 
 interface RiskReviewPorts {
@@ -177,21 +178,21 @@ export function createRiskReviewHandlers(ports: RiskReviewPorts): ActionHandlerB
       else await ask(ports, SCHEDULE_TASKS.create, fields);
       const review = await current(risk_id);
       if (!review) throw riskErrors.review_unavailable("Schedule 没有留下这次复查");
-      return { review };
+      return { risk_id, review };
     })),
     bindActionHandler(riskReviewActions.enabled, async ({ risk_id, enabled }, caller) => oneAtATime(risk_id, async () => {
       const found = await existing(risk_id);
       await beforeEffect(caller);
       await ask(ports, SCHEDULE_TASKS.enabled, { task_id: found.task_id, enabled });
-      return { review: (await current(risk_id)) ?? found };
+      return { risk_id, review: (await current(risk_id)) ?? found };
     })),
     bindActionHandler(riskReviewActions.cancel, async ({ risk_id }, caller) => oneAtATime(risk_id, async () => {
       ports.read(store => store.get(risk_id));
       const found = await current(risk_id);
-      if (!found) return { cancelled: false };
+      if (!found) return { risk_id, cancelled: false };
       await beforeEffect(caller);
       await ask(ports, SCHEDULE_TASKS.archive, { task_id: found.task_id });
-      return { cancelled: true };
+      return { risk_id, cancelled: true };
     })),
   ];
 }

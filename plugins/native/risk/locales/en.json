@@ -174,7 +174,7 @@
     "risk.actions.notes-add.title": "Add risk progress note",
     "risk.actions.notes-add.description": "Adds a note to the risk’s progress timeline, keeping your exact wording.",
     "risk.actions.links-find.title": "Find items to link",
-    "risk.actions.links-find.description": "For the pickers on your own page: searches this project for items you can read, to link to a risk or filter by. Give kinds to search only those; returns as many as the page asks for (a picker shows up to 8).",
+    "risk.actions.links-find.description": "Search the project items you can read by keyword and optional kind. Page through matches to link an item or filter risks.",
     "risk.actions.review-get.title": "Read risk review",
     "risk.actions.review-get.description": "Reads this risk’s review in Schedule, including its time, pause state, last run result, and read access.",
     "risk.actions.review-schedule.title": "Schedule or reschedule risk review",

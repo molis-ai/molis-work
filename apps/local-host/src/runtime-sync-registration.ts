@@ -1,6 +1,7 @@
 import { pagedPartitionedReplica } from './sync-partition-pages.js';
-import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
+import { ActionError, isSearchEntriesSource } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
+import type { InvalidateTopic } from '@molis-ai/molis-work-contracts/platform/refresh';
 import { installIdentity, type RuntimeSyncCollection } from '@molis-ai/molis-work-plugin-runtime';
 import { syncNamespace, type SyncRegistration } from '@molis-ai/molis-work-module-sync-replication';
 import { readRuntimeSyncValue, runtimeSyncKey, runtimeSyncValue, scopeRuntimeReplica } from './runtime-sync-scope.js';
@@ -68,7 +69,7 @@ export function runtimeSyncRegistration(home: string, spaceId: string, owners: r
           if (current.projectId !== null) partitionChanged(home, current.projectId, installId);
           const pages = pluginPagesFor(home);
           const live = pages.refreshOwner(selection.plugin_id, current.projectId);
-          if (live && current.binding.available()) pages.events.invalidate(live.owner, { topics: ["self"] });
+          if (live && current.binding.available()) pages.events.invalidate(live.owner, { topics: syncedTopics(live.manifest) });
         }));
       },
     });return run(Object.assign(replica,{authorizeKey(key: string,value?: unknown){const current=scope(key);if(!current.binding.replica.authorizeKey)throw new ActionError('actions.forbidden','同步主人尚未声明标识授权');current.binding.replica.authorizeKey(current.key,value===undefined?undefined:readRuntimeSyncValue(current,value));},hasProjectChanges(projectId: string){
@@ -114,6 +115,11 @@ export function runtimeSyncRegistration(home: string, spaceId: string, owners: r
     },
     async prepare(event) { const current = scope(event.key); readRuntimeSyncValue(current, event.value); authorize(); },
   };
+}
+/** Synced rows change what an installation lists into search as much as its own commands do, so the next search re-lists it. */
+function syncedTopics(manifest: PluginManifest): InvalidateTopic[] {
+  const listsIntoSearch = manifest.actions?.some(({ action }) => isSearchEntriesSource(action) && Boolean(action.search_source?.kinds.length));
+  return listsIntoSearch ? ["self", "search"] : ["self"];
 }
 function dependencies(binding: RuntimeSyncCollection): string {
   return JSON.stringify(binding.dependencies.map(row => [row.id, row.schema_version]).sort(([a], [b]) => String(a).localeCompare(String(b))));

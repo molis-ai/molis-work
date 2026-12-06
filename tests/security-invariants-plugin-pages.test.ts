@@ -1020,7 +1020,8 @@ test("X1-04 C-11 a page invalidates only its own installation and cannot supply 
   const { page_id, refresh } = await opened.json();
   assert.notEqual(refresh.origin_page, page_id);
   const frames: import("@molis-ai/molis-work-contracts/platform/shell-events").ShellEventFrame[] = [];
-  t.after(pluginPagesFor(f.home).events.listen(frame => { if (frame.kind === "invalidate") frames.push(frame); }));
+  const events = pluginPagesFor(f.home).events;
+  t.after(events.subscribe(events.cursor, frame => { if (frame.kind === "invalidate") frames.push(frame); }));
   const invalidate = (plugin: string, body: unknown, headers?: Record<string, string>) =>
     f.request(`/api/plugins/${plugin}/invalidate`, { method: "POST", body, headers });
   const headers = { "x-molis-plugin-page": page_id };
@@ -1030,13 +1031,13 @@ test("X1-04 C-11 a page invalidates only its own installation and cannot supply 
   assert.equal((await invalidate(one.id, { partition_id: null }, headers)).status, 403);
   assert.equal((await invalidate(one.id, { topics: ["search"] }, { ...headers, origin: "null" })).status, 403);
   const received = Promise.withResolvers<void>();
-  t.after(pluginPagesFor(f.home).events.listen(frame => { if (frame.kind === "invalidate" && frame.origin_page === refresh.origin_page) received.resolve(); }));
+  t.after(events.subscribe(events.cursor, frame => { if (frame.kind === "invalidate" && frame.origin_page === refresh.origin_page) received.resolve(); }));
   assert.equal((await invalidate(one.id, { topics: ["search"] }, headers)).status, 200);
   await received.promise;
   assert.deepEqual(frames.map(frame => ({ ...frame, seq: 0 })), [{ seq: 0, kind: "invalidate", topics: ["search"],
     plugin_uuid: one.id, partition_id: f.space.project_id, origin_page: refresh.origin_page }]);
   const wide = Promise.withResolvers<Extract<(typeof frames)[number], { kind: "invalidate" }>>();
-  t.after(pluginPagesFor(f.home).events.listen(frame => { if (frame.kind === "invalidate" && frame.revision === "wide") wide.resolve(frame); }));
+  t.after(events.subscribe(events.cursor, frame => { if (frame.kind === "invalidate" && frame.revision === "wide") wide.resolve(frame); }));
   assert.equal((await invalidate(one.id, { topics: ["search"], subjects: [{ kind: "note", id: "界".repeat(6000) }], revision: "wide" }, headers)).status, 200);
   const broad = await wide.promise;
   assert.deepEqual([broad.topics, broad.subjects, broad.partition_id, broad.plugin_uuid], [["search"], undefined, f.space.project_id, one.id]);
@@ -1094,7 +1095,7 @@ test("X1-06 X1-11 C-09 revocation aborts a running page refresh and refuses late
   }));
   const subjects = [{ kind: "note", id: "unreadable" }];
   const published = Promise.withResolvers<number>();
-  const stopHistory = pages.events.listen(frame => { if (frame.kind === "invalidate") published.resolve(frame.seq); });
+  const stopHistory = pages.events.subscribe(pages.events.cursor, frame => { if (frame.kind === "invalidate") published.resolve(frame.seq); });
   pages.events.invalidate(live.owner, { topics: ["view:panel"], subjects });
   const cursor = await published.promise - 1;
   stopHistory();
@@ -1102,7 +1103,7 @@ test("X1-06 X1-11 C-09 revocation aborts a running page refresh and refuses late
   t.after(pages.events.subscribe(pages.events.epoch + ":" + cursor, frame => delivered.push(frame)));
   assert.deepEqual(delivered, [{ kind: "invalidate", topics: ["view:panel"], partition_id: "p", plugin_uuid: probe.id, seq: cursor + 1 }]);
   const frames: string[] = [];
-  t.after(pages.events.listen(frame => frames.push(frame.kind)));
+  t.after(pages.events.subscribe(pages.events.cursor, frame => frames.push(frame.kind)));
   const permissions = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, homePlugins: () => undefined }));
   t.after(permissions.close);
   const me = { principal: { kind: "human", entry: "workbench" }, project_id: null } as const;

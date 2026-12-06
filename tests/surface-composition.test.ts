@@ -301,7 +301,7 @@ test("X1-09 the home returns after three seconds and hands off a late unversione
   const deadline = startSurfaceRead(session.signal, "home"), slow = Promise.withResolvers<{ value: string; revision?: string }>();
   t.after(() => { deadline.dispose(); session.abort(); });
   const frames: Extract<ShellEventFrame, { kind: "invalidate" }>[] = [];
-  t.after(pages.events.listen(frame => { if (frame.kind === "invalidate") frames.push(frame); }));
+  t.after(pages.events.subscribe(pages.events.cursor, frame => { if (frame.kind === "invalidate") frames.push(frame); }, session.signal));
   let calls = 0;
   const read = (owner: typeof a, load: () => Promise<{ value: string; revision?: string }>, late = () => false) =>
     pages.events.slices.read(owner, "home", session.signal, "overview", "{}", () => {}, () => { calls++; return load(); }, late,

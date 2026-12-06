@@ -1,3 +1,4 @@
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { createHash } from "node:crypto";
 import { sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
@@ -63,6 +64,14 @@ export function ownLingguangStores(withStore: <T>(run: (store: LingguangStore) =
   return { read: withStore, async write(caller, run) { await caller.beforeEffect(); return withStore(run); } };
 }
 
+function sparkCursor(cursor: string): [string, number] {
+  try {
+    const value: unknown = JSON.parse(cursor);
+    if (Array.isArray(value) && value.length === 2 && typeof value[0] === "string" && Number.isSafeInteger(value[1])) return [value[0], value[1]];
+  } catch { /* invalid cursor */ }
+  throw lingguangErrors.invalid("分页游标无效");
+}
+
 /** One partition's sparks: the library is that partition's own, so a record's `project_id` is the partition this store was opened for. */
 export class LingguangStore {
   constructor(private readonly db: LingguangSql, readonly partition: string, private readonly transaction: <T>(run: () => T) => T = run => run(), private readonly release: () => void = () => {}) {}
@@ -73,13 +82,28 @@ export class LingguangStore {
 
   /** The kept sparks, newest first, each with its first line instead of its body: a list never reads whole bodies. */
   list(): LingguangSparkSummary[] {
-    // A first line sits at the start, after at most a few blank lines; the head read is enough to find it.
-    const rows = this.db.all(`SELECT id, title, substr(body, 1, ${LINGGUANG_SUMMARY_CHARS * 4}) AS body, source_kind, status, created_at, updated_at
-      FROM sparks WHERE status = 'inbox' ORDER BY created_at DESC, rowid DESC`) as unknown as SparkRow[];
-    return rows.map(row => {
+    const items: LingguangSparkSummary[] = [];
+    let cursor: string | null = null;
+    do {
+      const page = this.listPage({ cursor });
+      for (const spark of page.items) items.push(spark);
+      cursor = page.next_cursor;
+    } while (cursor !== null);
+    return items;
+  }
+
+  listPage(page: PageRequest): Page<LingguangSparkSummary> {
+    const after = page.cursor == null ? null : sparkCursor(page.cursor);
+    const size = Math.min(page.page_size ?? 50, Number.MAX_SAFE_INTEGER - 1);
+    const rows = this.db.all(`SELECT id, rowid AS position, title, substr(body, 1, ${LINGGUANG_SUMMARY_CHARS * 4}) AS body, source_kind, status, created_at, updated_at
+      FROM sparks WHERE status = 'inbox' ${after ? "AND (created_at, rowid) < (?, ?)" : ""}
+      ORDER BY created_at DESC, rowid DESC LIMIT ?`, [...after ?? [], size + 1]) as unknown as (SparkRow & { position: number })[];
+    const items = rows.slice(0, size).map(row => {
       const { body, ...spark } = fromSparkRow(row, this.partition);
       return { ...spark, summary: sparkSummaryText(body) };
     });
+    const last = rows[size - 1];
+    return { items, next_cursor: rows.length > size && last ? JSON.stringify([last.created_at, last.position]) : null };
   }
 
   get(id: string): LingguangSpark {

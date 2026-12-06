@@ -51,11 +51,13 @@ async function textEntry(vcs: PluginVcsClient, workspaceId: string, name: string
 /** Whether a file's bytes stage as they are: no content filter and no line-ending conversion between the reviewed text and the index. */
 export async function rawStagingAllowed(vcs: PluginVcsClient, workspaceId: string, names: readonly string[], sources: readonly (readonly string[])[] = [[]]): Promise<void> {
   const where = folder(workspaceId);
+  // Read once for every batch (B-07).
+  let autocrlf: string | undefined;
   // Paths go after `--`, in batches; the platform refuses `--stdin` (S-git-plugin-command-scope).
   for (const source of sources) for (let at = 0; at < names.length; at += 200) {
     const attrs = (await runGit(vcs, where, ["check-attr", ...source, "-z", "filter", "text", "eol", "working-tree-encoding", "--", ...names.slice(at, at + 200)])).split("\0");
     for (let i = 2; i < attrs.length; i += 3) if (!["unspecified", "unset"].includes(attrs[i]!)) throw new Error("该文件使用 Git 内容转换；当前不能保证预览与暂存字节一致，暂存未执行");
-    const autocrlf = (await optionalGit(vcs, where, ["config", "--get", "core.autocrlf"], 1))?.trim() ?? "false";
+    autocrlf ??= (await optionalGit(vcs, where, ["config", "--get", "core.autocrlf"], 1))?.trim() ?? "false";
     if (!["", "false"].includes(autocrlf) && !attrs.some((value, i) => value === "text" && attrs[i + 1] === "unset")) throw new Error("仓库启用了换行转换；当前无法固定转换后的暂存预览，暂存未执行");
   }
 }

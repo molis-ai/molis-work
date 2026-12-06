@@ -1,5 +1,5 @@
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { readFileSync, renameSync } from "node:fs";
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { readFileSync, renameSync, statSync, type BigIntStats } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -63,15 +63,49 @@ export function actionGrantKey(grant: McpGrantIdentity): string {
   return JSON.stringify([grant.client_id, grant.project_id, grant.capability_id, grant.version, grant.provider_id]);
 }
 
+/**
+ * The file as last read, by path, while it stays the same file (B-03): every check still looks at the file itself (`stat`), and reads and
+ * parses it again only when it changed. Each write publishes a new file by rename, here or in any other MCP process, so a grant taken
+ * away is seen by the very next check (C-09). A file that does not parse is never kept.
+ */
+const readPreferences = new Map<string, { readonly identity: string; readonly preference: McpToolPreference }>();
+const fileIdentity = (stats: BigIntStats) => [stats.dev, stats.ino, stats.size, stats.mtimeNs, stats.ctimeNs].join(":");
+
+function rememberedPreference(filePath: string, stats: BigIntStats): McpToolPreference | undefined {
+  const known = readPreferences.get(filePath);
+  return known?.identity === fileIdentity(stats) ? known.preference : undefined;
+}
+
+function rememberPreference(filePath: string, stats: BigIntStats, text: string): McpToolPreference {
+  readPreferences.delete(filePath);
+  const preference = deepFreeze(parsePreferenceText(text));
+  readPreferences.set(filePath, { identity: fileIdentity(stats), preference });
+  return preference;
+}
+
 export async function readMcpToolPreference(homeDirectory: string): Promise<McpToolPreference> {
-  try { return parsePreferenceText(await readFile(mcpToolPreferencePath(homeDirectory), "utf8")); }
-  catch (error) { return unreadablePreference(error); }
+  const filePath = mcpToolPreferencePath(homeDirectory);
+  try {
+    const stats = await stat(filePath, { bigint: true });
+    return rememberedPreference(filePath, stats) ?? rememberPreference(filePath, stats, await readFile(filePath, "utf8"));
+  } catch (error) { readPreferences.delete(filePath); return unreadablePreference(error); }
 }
 
 /** The final effect check reads the same atomic file and current-version parser without yielding. */
 export function readMcpToolPreferenceSync(homeDirectory: string): McpToolPreference {
-  try { return parsePreferenceText(readFileSync(mcpToolPreferencePath(homeDirectory), "utf8")); }
-  catch (error) { return unreadablePreference(error); }
+  const filePath = mcpToolPreferencePath(homeDirectory);
+  try {
+    const stats = statSync(filePath, { bigint: true });
+    return rememberedPreference(filePath, stats) ?? rememberPreference(filePath, stats, readFileSync(filePath, "utf8"));
+  } catch (error) { readPreferences.delete(filePath); return unreadablePreference(error); }
+}
+
+function deepFreeze<T>(value: T): T {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const child of Object.values(value)) deepFreeze(child);
+  }
+  return value;
 }
 
 /** `config/mcp-tools.json` for the upgrade process. An upgraded file has to pass the same strict reading as any other. */

@@ -89,6 +89,22 @@ test("two processes sharing a Home keep each other's records, and a repeat rewri
   }
 });
 
+test("B-06 the last line is read from the end of the file, however long it is: a repeat after another process wrote it still folds into it", () => {
+  const home = mkdtempSync(join(tmpdir(), "action-call-log-tail-"));
+  const first = new ActionCallLog(home), second = new ActionCallLog(home);
+  try {
+    first.record(callBy(), action("a.run"), { ok: true });
+    const long = "失败".repeat(20_000);
+    second.record(callBy(), action("b.run"), { ok: false, message: long });
+    first.record(callBy(), action("b.run"), { ok: false, message: long });
+    assert.deepEqual(first.list(null).map(row => [row.capability_id, row.count ?? 1]), [["b.run", 2], ["a.run", 1]]);
+    assert.equal(lines(home).length, 2, "the long line was rewritten in place, none torn");
+    assert.equal(first.list(null)[0]!.message, long);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test("a command turned away before its handler ran leaves a 「未执行」 row, one whose handler ran and failed leaves a row without the mark, and neither hides the other", () => logOf("refused", (home, log) => {
   log.record(callBy(), action("a.disabled"), refusal("actions.plugin_disabled", "插件已停用"));
   log.record(callBy(), action("b.failed"), { ok: false, code: "b.failed", message: "处理器失败" });

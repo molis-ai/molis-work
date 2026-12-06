@@ -30,7 +30,7 @@ import { prepareIsolatedTestEnv } from "./ci-linux-probe/run.mjs";
 // MOLIS_WORK_HOME and secret store (this script again, with that one file), several at once (scripts/run-tests/pool.mjs).
 // All local batches share the machine slot with builds and health checks.
 // --gate-rules <JSON> runs the selected CI self-tests. An empty string requests the complete gate suite.
-const USAGE = "usage: run-tests.mjs [--jobs <n>] [--browser-jobs <n>] [--timeout-seconds <n>] [--verbose] [--retries <n>] [--bail] [--shard <k>/<n>] [--skip-macos-only] [--with-macos-cases] [--gate-rules <JSON>] [--gate-rule-group <source|health|budgets>] [--exclude-gate-meta] [--exclude-visual-audit] [node --test options] [files…]";
+const USAGE = "usage: run-tests.mjs [--jobs <n>] [--browser-jobs <n>] [--timeout-seconds <n>] [--verbose] [--retries <n>] [--bail] [--shard <k>/<n>] [--skip-macos-only] [--with-macos-cases] [--gate-rules <JSON>] [--exclude-gate-meta] [--exclude-visual-audit] [node --test options] [files…]";
 const die = (message) => { console.error(`run-tests: ${message}\n${USAGE}`); process.exit(2); };
 const whole = (name, value, least) => {
   const number = Number(value);
@@ -51,7 +51,6 @@ const options = {
   withMacosCases: false,
   excludeGateMeta: false,
   gateRules: undefined,
-  gateRuleGroup: undefined,
   excludeVisualAudit: false,
 };
 const targets = [], testArgs = [];
@@ -71,11 +70,6 @@ for (let index = 0; index < args.length; index++) {
   else if (name === "--with-macos-cases") options.withMacosCases = true;
   else if (name === "--exclude-gate-meta") options.excludeGateMeta = true;
   else if (name === "--gate-rules") options.gateRules = value() ?? die("--gate-rules needs a selection");
-  else if (name === "--gate-rule-group") {
-    const group = value();
-    if (!["source", "health", "budgets"].includes(group)) die("--gate-rule-group needs source, health or budgets");
-    options.gateRuleGroup = group;
-  }
   else if (name === "--exclude-visual-audit") options.excludeVisualAudit = true;
   else if (name === "--bail") options.bail = true;
   else if (name === "--shard") {
@@ -87,7 +81,6 @@ for (let index = 0; index < args.length; index++) {
   else targets.push(args[index]);
 }
 if (options.gateRules !== undefined && targets.length) die("--gate-rules takes its files from the gate suite");
-if (options.gateRuleGroup !== undefined && options.gateRules === undefined) die("--gate-rule-group requires --gate-rules");
 if (options.withMacosCases && (options.skipMacosOnly || options.gateRules !== undefined)) die("--with-macos-cases takes neither --skip-macos-only nor --gate-rules");
 if (options.withMacosCases) {
   const { hasMacOnlyCases } = await import("./ci-linux-probe/select.mjs");
@@ -111,11 +104,7 @@ if (!targets.length) {
   if (options.gateRules === undefined) targets.push(...files);
   else {
     const { gateRuleFiles } = await import("./run-tests/strata.mjs");
-    targets.push(...gateRuleFiles(files, options.gateRules, options.gateRuleGroup));
-    if (!targets.length) {
-      console.log(`run-tests: no selected gate self-tests in ${options.gateRuleGroup}`);
-      process.exit(0);
-    }
+    targets.push(...gateRuleFiles(files, options.gateRules));
   }
 }
 const root = fileURLToPath(new URL("..", import.meta.url));

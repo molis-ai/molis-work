@@ -17,11 +17,8 @@ export const platformDomEventsContract = {
  * page-events section of docs/platform/UI-PLATFORM.md lists the known gaps ("现状与例外"); this list does not claim they
  * are closed.
  *
- * The browser programs are template-literal strings, so they cannot import this file. It is checked against their source
- * instead: `scripts/gates/dom-events.mjs` (in `pnpm health:check`) fails when a `CustomEvent` is created, or a
- * prefixed event is listened to, under a name that is not listed here, when a listed name is neither sent nor heard
- * anywhere, and when an owner does not hold what it claims to own. An event is added by listing it here in the same
- * change that dispatches it.
+ * The browser programs are template-literal strings, so they cannot import this file. An event is added by listing it here
+ * in the same change that dispatches it; reviewers hold that (113-2 retired the automatic registration check).
  *
  * Not in scope: events created by the browser itself, `postMessage` types between the shell and its frames, the
  * `data-assistant-context` attribute, the `host` object handed to plugin client scripts, storage keys, `BroadcastChannel`
@@ -211,9 +208,8 @@ export interface DomEventDeclaration {
 }
 
 /**
- * Every page event, in name order: 62 names at the time of listing, 159 dispatch sites and 149 listener sites on a page
- * prefix. Who dispatches and who listens is not written down here:
- * `node scripts/gates/dom-events.mjs --report` computes both from the source, so it cannot go stale.
+ * Every page event, in name order. Who dispatches and who listens is not written down here: search the sources for the
+ * name, so the answer cannot go stale.
  */
 export const DOM_EVENTS = [
   {

@@ -1,18 +1,14 @@
-import type { InvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { isInvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { isRecord } from "./json-value.js";
 
 const MAX_TIMER_MS = 2 ** 31 - 1;
-const topics = {
-  self: true, home: true, overview: true, search: true, mainline: true, badges: true,
-} satisfies Record<Exclude<InvalidateTopic, `view:${string}`>, true>;
 
 type Reader = (value: unknown) => unknown;
 const string = (value: unknown) => typeof value === "string" ? value : undefined;
 const boolean = (value: unknown) => typeof value === "boolean" ? value : undefined;
-/** Author checks and the effective manifest recognize exactly the same topics. */
-export function isInvalidateTopic(value: unknown): value is InvalidateTopic {
-  return typeof value === "string" && (Object.hasOwn(topics, value) || value.startsWith("view:"));
-}
+const yes = (value: unknown) => value === true ? true : undefined;
+/** Author checks and the effective manifest recognize exactly the same topics: the contracts' one recognizer. */
+export { isInvalidateTopic };
 
 /** Read only the optional refresh controls. Preserve extension fields and share unchanged declarations with the original manifest. */
 function fields(value: unknown, readers: Readonly<Record<string, Reader>>): Record<string, unknown> | undefined {
@@ -52,8 +48,9 @@ function refresh(value: unknown) {
   });
 }
 
+/** The optional shell-facing view fields (S11): an unusable value is dropped on its own, the view stays. */
 function view(value: unknown) {
-  return fields(value, { refresh, keep_alive: boolean, deep_link_aliases: strings });
+  return fields(value, { refresh, keep_alive: boolean, deep_link_aliases: strings, record_kinds: strings, embeddable: yes, keys: string });
 }
 
 function searchKind(value: unknown) {
@@ -63,12 +60,7 @@ function searchKind(value: unknown) {
 
 function searchSource(value: unknown) {
   if (!isRecord(value) || !Array.isArray(value.kinds)) return undefined;
-  return fields(value, { refresh, list_action: string, query_action: string, kinds: kinds => list(kinds, searchKind) });
-}
-
-function search(value: unknown) {
-  if (!isRecord(value) || !Array.isArray(value.sources)) return undefined;
-  return fields(value, { sources: sources => list(sources, searchSource) });
+  return fields(value, { refresh, kinds: kinds => list(kinds, searchKind) });
 }
 
 /** Existing view/action/overview requirements have already been checked by parsePluginManifest. */
@@ -77,9 +69,8 @@ export function readManifestRefreshFields(manifest: Record<string, unknown>): un
     ui: ui => fields(ui, { views: views => list(views, view) }),
     home: home => fields(home, { refresh }),
     overview_projection: overview => fields(overview, { refresh }),
-    search,
-    mainline: mainline => fields(mainline, { refresh, events_action: string, tasks_action: string }),
-    badges: badges => fields(badges, { refresh, query_action: string }),
+    mainline: mainline => fields(mainline, { refresh }),
+    badges: badges => fields(badges, { refresh }),
     actions: actions => list(actions, definition => fields(definition, {
       action: action => fields(action, {
         invalidates: targets => list(targets, target => isInvalidateTopic(target) ? target : undefined),

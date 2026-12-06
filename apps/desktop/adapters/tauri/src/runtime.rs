@@ -3,15 +3,13 @@
 //! 设置 › 运行 reads and changes its two switches here, only from that page in the main window (S-14's
 //! rule). The menu-bar popover that showed what runs, missed runs and the quit confirmation was removed
 //! with the capsule (batch 44, PEQ-13); it comes back with the capsule's redo (BL-capsule-redo).
+use crate::desktop_config::keep_running;
 use crate::host_port;
-use crate::native_language::{active_builtin, tr, BuiltinLocale};
+use crate::native_language::tr;
 use serde::{Deserialize, Serialize};
-use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32};
 use tauri::Url;
 use tauri_plugin_autostart::ManagerExt;
-
-const DESKTOP_CONFIG_VERSION: u32 = 1;
 
 #[derive(Default)]
 pub(crate) struct RuntimeState {
@@ -42,95 +40,6 @@ pub(crate) fn running_settings_source(label: &str, url: Option<&Url>) -> bool {
 pub(crate) struct RunningSettings {
     launch_at_login: bool,
     keep_running: bool,
-}
-
-#[derive(Deserialize, Serialize)]
-struct DesktopConfig {
-    schema_version: u32,
-    keep_running: bool,
-}
-
-/// 「关掉窗口后继续运行」, from `config/desktop.json` (the desktop's own file). On unless the file says off; a file
-/// this version did not write counts as none.
-pub(crate) fn keep_running(home: &Path) -> bool {
-    std::fs::read(home.join("config").join("desktop.json"))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<DesktopConfig>(&bytes).ok())
-        .filter(|config| config.schema_version == DESKTOP_CONFIG_VERSION)
-        .is_none_or(|config| config.keep_running)
-}
-
-/// The version a `config/desktop.json` says it is in, when it says one.
-#[derive(Deserialize)]
-struct VersionOnly {
-    schema_version: u32,
-}
-
-fn write_keep_running(home: &Path, keep_running: bool) -> Result<(), String> {
-    use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
-    let directory = home.join("config");
-    let save_err = || {
-        tr(
-            "没能保存这项设置，请稍后再试。",
-            "Couldn’t save this setting. Please try again.",
-            "この設定を保存できませんでした。もう一度お試しください。",
-        )
-        .to_string()
-    };
-    // A newer version's file is that version's to change: refused before anything is made or written
-    // (upgrade-chain-design §2.6). A file that is not one at all is replaced.
-    if let Some(found) = std::fs::read(directory.join("desktop.json"))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<VersionOnly>(&bytes).ok())
-        .map(|file| file.schema_version)
-        .filter(|version| *version != DESKTOP_CONFIG_VERSION)
-    {
-        return Err(match active_builtin() {
-            BuiltinLocale::Zh => format!(
-                "这项设置由其他版本的 Molis Work 保存（格式第 {found} 版），当前版本不会改动它。"
-            ),
-            BuiltinLocale::En => format!(
-                "This setting was saved by another version of Molis Work (format v{found}), so this version won’t change it."
-            ),
-            BuiltinLocale::Ja => format!(
-                "この設定は別バージョンの Molis Work（形式 v{found}）で保存されているため、現在のバージョンでは変更しません。"
-            ),
-        });
-    }
-    std::fs::create_dir_all(&directory).map_err(|error| {
-        eprintln!("runtime desktop.json mkdir error: {error}");
-        save_err()
-    })?;
-    let config = DesktopConfig {
-        schema_version: DESKTOP_CONFIG_VERSION,
-        keep_running,
-    };
-    let text = serde_json::to_string(&config).map_err(|error| {
-        eprintln!("runtime desktop.json serialize error: {error}");
-        save_err()
-    })?;
-    let partial = directory.join(format!("desktop.json.{}.tmp", std::process::id()));
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(&partial)
-        .map_err(|error| {
-            eprintln!("runtime desktop.json open error: {error}");
-            save_err()
-        })?;
-    file.write_all(format!("{text}\n").as_bytes())
-        .and_then(|()| file.sync_all())
-        .map_err(|error| {
-            eprintln!("runtime desktop.json write error: {error}");
-            save_err()
-        })?;
-    std::fs::rename(&partial, directory.join("desktop.json")).map_err(|error| {
-        eprintln!("runtime desktop.json rename error: {error}");
-        save_err()
-    })
 }
 
 fn running_settings(app: &tauri::AppHandle) -> RunningSettings {
@@ -189,7 +98,11 @@ pub(crate) fn runtime_settings_set(
                 .to_string()
             })?;
         }
-        "keep_running" => write_keep_running(&crate::web_service::molis_work_home(), value)?,
+        "keep_running" => crate::desktop_config::write_key(
+            &crate::web_service::molis_work_home(),
+            "keep_running",
+            value.into(),
+        )?,
         _ => {
             return Err(tr(
                 "没有这项设置。",
@@ -205,19 +118,6 @@ pub(crate) fn runtime_settings_set(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn home() -> std::path::PathBuf {
-        let directory = std::env::temp_dir().join(format!(
-            "molis-desktop-config-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir_all(&directory).unwrap();
-        directory
-    }
 
     // RES-08 / S-14: the settings commands answer 设置 › 运行与更新 in the main window only.
     #[test]
@@ -236,36 +136,5 @@ mod tests {
                 "{address}"
             );
         }
-    }
-
-    #[test]
-    fn res11_keep_running_is_on_until_the_desktop_file_says_off() {
-        let home = home();
-        assert!(keep_running(&home), "no file: on");
-        write_keep_running(&home, false).unwrap();
-        assert!(!keep_running(&home));
-        let written = std::fs::read_to_string(home.join("config").join("desktop.json")).unwrap();
-        assert_eq!(written, "{\"schema_version\":1,\"keep_running\":false}\n");
-        std::fs::write(
-            home.join("config").join("desktop.json"),
-            "{\"schema_version\":2,\"keep_running\":false}",
-        )
-        .unwrap();
-        assert!(
-            keep_running(&home),
-            "a shape this version did not write is none"
-        );
-        assert!(
-            write_keep_running(&home, true).is_err(),
-            "another version's file is not overwritten"
-        );
-        assert_eq!(
-            std::fs::read_to_string(home.join("config").join("desktop.json")).unwrap(),
-            "{\"schema_version\":2,\"keep_running\":false}"
-        );
-        std::fs::write(home.join("config").join("desktop.json"), "not json").unwrap();
-        write_keep_running(&home, true).unwrap();
-        assert!(keep_running(&home), "a file that is not one is replaced");
-        std::fs::remove_dir_all(&home).unwrap();
     }
 }

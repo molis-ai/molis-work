@@ -632,7 +632,7 @@ function entrySources(views: readonly ActionView[], caller: ActionCallContext): 
     const reference = referenceOf(view);
     return { key: searchSourceKey({ project_id, ...reference }), project_id, view, reference,
       // A Home registration projecting a project action has no installation in that partition to announce a change.
-      announcesChanges: (view.provider.project_id ?? null) === project_id && Boolean(view.action.search_source?.list_action || view.action.search_source?.refresh
+      announcesChanges: (view.provider.project_id ?? null) === project_id && Boolean(view.action.search_source?.refresh
         || views.some(action => action.provider.provider_id === view.provider.provider_id && action.provider.project_id === view.provider.project_id
           && action.operation === "command" && action.action.invalidates?.includes("search"))),
       kinds: new Map(view.action.search_source!.kinds.map(entry => [entry.kind, { title: entry.title, surface: entry.surface }])) };

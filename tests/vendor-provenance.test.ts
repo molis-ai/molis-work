@@ -10,9 +10,9 @@ import { vendoredProvenanceProblems } from "../scripts/gates/vendored-provenance
 
 // specs/archive/repository-anti-corruption, decision 2026-10-08 "Prologue SDK 收敛与私有包" (W1-23): every vendored package archive has
 // a `.sha256` and a `.provenance.json` that match it, and vendor/prologue-sdk/patch-history.json records the patches deleted
-// from that folder. The rule lives in scripts/gates/vendored-provenance.mjs and is plugged into scripts/check-health-gates.mjs;
-// like tests/health-gates-merge-base.test.ts, each rule is mutation-verified on a small scratch repository: one violation
-// added on a branch makes `--base main` fail, and `--update` on that branch (the laundering move) does not change that.
+// from that folder. The rule lives in scripts/gates/vendored-provenance.mjs and is an absolute refusal of
+// scripts/check-health-gates.mjs; each rule is mutation-verified on a small scratch repository: one violation added on a branch
+// makes `check-health-gates.mjs --root <repo>` fail.
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const script = path.join(repoRoot, "scripts/check-health-gates.mjs");
 let repo = "";
@@ -23,8 +23,8 @@ const put = (file: string, text: string) => { mkdirSync(path.dirname(path.join(r
 const drop = (file: string) => rmSync(path.join(repo, file), { force: true });
 const read = (file: string) => readFileSync(path.join(repo, file), "utf8");
 const commit = (message: string) => { git("add", "-A"); git("commit", "-q", "--allow-empty", "-m", message); };
-const gate = (...args: string[]) => {
-  const run = spawnSync(process.execPath, [script, "--root", repo, ...args], { encoding: "utf8" });
+const gate = () => {
+  const run = spawnSync(process.execPath, [script, "--root", repo], { encoding: "utf8" });
   return { code: run.status, out: `${run.stdout}${run.stderr}` };
 };
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -67,15 +67,12 @@ const history = () => ({
 before(() => {
   repo = mkdtempSync(path.join(tmpdir(), "molis-vendor-provenance-"));
   git("init", "-q", "-b", "main");
-  put("tooling/gates/limits.json", JSON.stringify({ file: 20, classLines: 10, classMethods: 3, functionLines: 8, vendoredPrologueSdk: 2 }, null, 2) + "\n");
   put("packages/alpha/src/index.ts", "export const alpha = 1;\n");
   put("specs/demo/spec.md", "# Demo\n\n状态：进行中\n");
   put(PATCH, "the patch\n");
   archive(CURRENT, "current archive", { alsoBuildableFrom: { patch: { file: "current.patch", bytes: Buffer.byteLength("the patch\n"), sha256: sha256("the patch\n") } } });
   archive(OTHER, "other archive");
   put(HISTORY, `${JSON.stringify(history(), null, 2)}\n`);
-  git("add", "-A");
-  assert.equal(gate("--update").code, 0);
   commit("base");
 });
 after(() => { if (repo) rmSync(repo, { recursive: true, force: true }); });
@@ -89,10 +86,10 @@ const branch = (name: string, mutate: () => void) => {
 };
 
 describe("the gate on a scratch repository", () => {
-  test("consistent records pass, with and without --base", () => {
+  test("consistent records pass", () => {
     git("checkout", "-q", "-f", "main");
-    assert.equal(gate("--base", "main").code, 0, gate("--base", "main").out);
-    assert.equal(gate().code, 0, gate().out);
+    const run = gate();
+    assert.equal(run.code, 0, run.out);
     assert.deepEqual(vendoredProvenanceProblems(repo), []);
   });
 
@@ -176,23 +173,11 @@ describe("the gate on a scratch repository", () => {
   for (const { name, mutate, expect } of cases) {
     test(`fails on ${name}`, () => {
       branch("mutation", mutate);
-      const attempt = gate("--base", "main");
+      const attempt = gate();
       assert.equal(attempt.code, 1, attempt.out);
       for (const pattern of expect) assert.match(attempt.out, pattern);
     });
   }
-
-  test("rewriting the baseline on the branch does not hide it, and the quick check without --base fails too", () => {
-    branch("laundering", () => put(CURRENT, "a longer archive"));
-    // The rule is an invariant of the tree, not a count: --update only rewrites counts.
-    gate("--update");
-    const again = gate("--base", "main");
-    assert.equal(again.code, 1, again.out);
-    assert.match(again.out, /current\.tgz\.sha256 says/);
-    const quick = gate();
-    assert.equal(quick.code, 1, quick.out);
-    assert.match(quick.out, /current\.tgz\.sha256 says/);
-  });
 
   test("a repository without any vendored archive or patch history has nothing to complain about", () => {
     branch("empty", () => { rmSync(path.join(repo, "vendor"), { recursive: true, force: true }); });

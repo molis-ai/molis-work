@@ -1,6 +1,6 @@
 import { runRefreshAction } from "./refresh-action.js";
 import { actionResultSubject, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginContribution, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { contributionPolicies, type PluginContribution, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { InvalidateTopic, PluginRefreshInput, PluginRefreshOutput, PluginRefreshPolicy } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { CallDescription, CallObservation } from "@molis-ai/molis-work-kernel";
 import { commandFromPluginPage } from "./plugin-actions-client.js";
@@ -8,8 +8,7 @@ import type { PluginPageAuthority } from "./plugin-page-authority.js";
 import { refreshAfterScheduledAction } from "./plugin-scheduler-owner.js";
 
 export function refreshCapability(manifest: PluginManifest, capability: string): boolean {
-  return [manifest.home, manifest.overview_projection, manifest.mainline, manifest.badges,
-    ...manifest.ui.views ?? [], ...manifest.search?.sources ?? []].some(slice => slice?.refresh?.action === capability);
+  return contributionPolicies(manifest).some(policy => policy.refresh?.action === capability);
 }
 
 export function settledPluginRefresh(pages: PluginPageAuthority, caller: ActionCallContext, action: CallDescription, observation: CallObservation): void {
@@ -36,12 +35,8 @@ export function settledPluginRefresh(pages: PluginPageAuthority, caller: ActionC
 export function refreshOnDelivery(contribution: PluginContribution,
   manifest: PluginManifest, context: PluginStartContext, partition: string | null, pages?: PluginPageAuthority) {
   if (!pages || contribution.kind !== "app") return contribution;
-  const bindings: { topic: InvalidateTopic; policy: PluginRefreshPolicy }[] = [];
-  for (const view of manifest.ui.views ?? []) if (view.refresh?.triggers?.length) bindings.push({ topic: `view:${view.view_id}`, policy: view.refresh });
-  for (const topic of ["home", "mainline", "badges", "overview", "search"] as const) {
-    const slices = topic === "overview" ? [manifest.overview_projection] : topic === "search" ? manifest.search?.sources ?? [] : [manifest[topic]];
-    for (const slice of slices) if (slice?.refresh?.triggers?.length) bindings.push({ topic, policy: slice.refresh });
-  }
+  const bindings: { topic: InvalidateTopic; policy: PluginRefreshPolicy }[] = contributionPolicies(manifest)
+    .flatMap(({ topic, refresh }) => refresh?.triggers?.length ? [{ topic, policy: refresh }] : []);
   if (!bindings.length) return contribution;
   const original = contribution.onEvent;
   return { ...contribution, async onEvent(event, delivery) {

@@ -1,9 +1,8 @@
+use crate::loopback_http;
 use crate::native_language::{active_builtin, tr, BuiltinLocale, ShelfNoticeCode};
 use crate::web_identity::control_token;
 use serde::Deserialize;
 use std::fs;
-use std::io::{Read, Write};
-use std::net::TcpStream;
 use std::path::Path;
 use std::sync::Mutex;
 use std::thread;
@@ -569,38 +568,43 @@ fn post_json_offering(
     body: &serde_json::Value,
     original: Option<&str>,
 ) -> Result<String, String> {
-    let offered = original
-        .map(|file| format!("{ORIGINAL_PATH_HEADER}: {}\r\n", percent_encode_path(file)))
-        .unwrap_or_default();
-    post_json_with(path, body, &offered)
+    let offered = original.map(percent_encode_path);
+    let headers: Vec<(&str, &str)> = offered
+        .as_deref()
+        .map(|file| (ORIGINAL_PATH_HEADER, file))
+        .into_iter()
+        .collect();
+    post_json_with(path, body, &headers)
 }
 
-/// `headers` is zero or more complete `Name: value\r\n` lines; the caller has already checked their values.
+/// `headers` are extra `(name, value)` pairs; the caller has already checked their values.
 pub(crate) fn post_json_with(
     path: &str,
     body: &serde_json::Value,
-    headers: &str,
+    headers: &[(&str, &str)],
 ) -> Result<String, String> {
     let token = control_token()?;
     let encoded = body.to_string();
     let key = idempotency_key();
+    let mut all = vec![
+        ("x-molis-work-control-token", token.as_str()),
+        ("x-molis-work-idempotency-key", key.as_str()),
+    ];
+    all.extend_from_slice(headers);
     let (host, origin) = (crate::host_port::host(), crate::host_port::origin());
-    let request = format!(
-        "POST {path} HTTP/1.1\r\n\
-         Host: {host}\r\n\
-         Origin: {origin}\r\n\
-         Content-Type: application/json\r\n\
-         Content-Length: {}\r\n\
-         Connection: close\r\n\
-         x-molis-work-control-token: {token}\r\n\
-         x-molis-work-idempotency-key: {key}\r\n\
-         {headers}\
-         \r\n\
-         {encoded}",
-        encoded.len()
-    );
+    let head = loopback_http::Head {
+        method: "POST",
+        target: path,
+        host: &host,
+        origin: &origin,
+        content_type: Some("application/json"),
+        content_length: Some(encoded.len() as u64),
+        headers: &all,
+    };
     exchange_http(
-        &request,
+        &token,
+        &head,
+        encoded.as_bytes(),
         Duration::from_millis(800),
         Duration::from_secs(if path.ends_with("/jobs") { 620 } else { 30 }),
     )
@@ -620,80 +624,76 @@ fn percent_encode_path(path: &str) -> String {
 }
 
 pub(crate) fn get_json(path: &str) -> Result<String, String> {
-    get_json_within(path, Duration::from_secs(3))
-}
-
-/// A read the Host answers only after asking others (each owner has two seconds, `beforeDeadline`).
-pub(crate) fn get_json_within(path: &str, read: Duration) -> Result<String, String> {
     let token = control_token()?;
     let (host, origin) = (crate::host_port::host(), crate::host_port::origin());
-    let request = format!(
-        "GET {path} HTTP/1.1\r\n\
-         Host: {host}\r\n\
-         Origin: {origin}\r\n\
-         Connection: close\r\n\
-         x-molis-work-control-token: {token}\r\n\
-         \r\n"
-    );
-    exchange_http(&request, Duration::from_millis(400), read)
+    let head = loopback_http::Head {
+        method: "GET",
+        target: path,
+        host: &host,
+        origin: &origin,
+        content_type: None,
+        content_length: None,
+        headers: &[("x-molis-work-control-token", token.as_str())],
+    };
+    exchange_http(
+        &token,
+        &head,
+        b"",
+        Duration::from_millis(400),
+        Duration::from_secs(3),
+    )
 }
 
-fn exchange_http(request: &str, connect: Duration, read: Duration) -> Result<String, String> {
-    let unreachable = || {
-        tr(
-            "暂时连不上 Shelf 服务，请稍后再试。",
-            "Can’t reach Shelf right now. Please try again in a moment.",
-            "現在 Shelf に接続できません。少し待ってからもう一度お試しください。",
-        )
-        .to_string()
-    };
-    let addr = crate::host_port::address();
-    let mut stream = TcpStream::connect_timeout(&addr, connect).map_err(|error| {
-        eprintln!("shelf_http connect error: {error}");
-        unreachable()
-    })?;
-    crate::web_identity::authenticate(&mut stream, &control_token()?)?;
-    let _ = stream.set_read_timeout(Some(read));
-    let _ = stream.set_write_timeout(Some(read));
-    stream.write_all(request.as_bytes()).map_err(|error| {
-        eprintln!("shelf_http write error: {error}");
-        unreachable()
-    })?;
-    let mut response = Vec::new();
-    stream.read_to_end(&mut response).map_err(|error| {
-        eprintln!("shelf_http read error: {error}");
-        unreachable()
-    })?;
-    http_payload(&response)
+fn unreachable_message() -> String {
+    tr(
+        "暂时连不上 Shelf 服务，请稍后再试。",
+        "Can’t reach Shelf right now. Please try again in a moment.",
+        "現在 Shelf に接続できません。少し待ってからもう一度お試しください。",
+    )
+    .to_string()
 }
 
-fn http_payload(raw: &[u8]) -> Result<String, String> {
-    let bad_response = || {
-        tr(
-            "Shelf 返回的数据不完整，请稍后再试。",
-            "Shelf returned an incomplete response. Please try again.",
-            "Shelf からの応答が不完全でした。もう一度お試しください。",
-        )
-        .to_string()
-    };
-    let Some((head, body)) = split_http(raw) else {
-        return Err(bad_response());
-    };
-    let head_text = std::str::from_utf8(head).unwrap_or("");
-    let payload = if head_text
-        .to_ascii_lowercase()
-        .contains("transfer-encoding: chunked")
-    {
-        let joined = decode_chunked(body).ok_or_else(bad_response)?;
-        String::from_utf8(joined).map_err(|_| bad_response())?
-    } else {
-        String::from_utf8(body.to_vec()).map_err(|_| bad_response())?
-    };
-    let ok = head_text.starts_with("HTTP/1.1 2")
-        || head_text.starts_with("HTTP/1.0 2")
-        || head_text.contains(" 200 ")
-        || head_text.contains(" 201 ");
-    if !ok {
+fn bad_response_message() -> String {
+    tr(
+        "Shelf 返回的数据不完整，请稍后再试。",
+        "Shelf returned an incomplete response. Please try again.",
+        "Shelf からの応答が不完全でした。もう一度お試しください。",
+    )
+    .to_string()
+}
+
+fn exchange_http(
+    token: &str,
+    head: &loopback_http::Head<'_>,
+    body: &[u8],
+    connect: Duration,
+    total: Duration,
+) -> Result<String, String> {
+    loopback_http::exchange(
+        crate::host_port::address(),
+        token,
+        head,
+        body,
+        connect,
+        total,
+        None,
+    )
+    .map_err(|failure| match failure {
+        loopback_http::Failure::Refused(message) => message,
+        loopback_http::Failure::Unreachable | loopback_http::Failure::Invalid => {
+            unreachable_message()
+        }
+        loopback_http::Failure::Incomplete | loopback_http::Failure::TooLarge => {
+            bad_response_message()
+        }
+    })
+    .and_then(http_payload)
+}
+
+fn http_payload(response: loopback_http::Response) -> Result<String, String> {
+    let success = response.success();
+    let payload = String::from_utf8(response.body).map_err(|_| bad_response_message())?;
+    if !success {
         return Err(json_error(&payload).unwrap_or_else(|| {
             tr(
                 "没能把这份材料放进 Shelf，请稍后再试。",
@@ -704,40 +704,6 @@ fn http_payload(raw: &[u8]) -> Result<String, String> {
         }));
     }
     Ok(payload)
-}
-
-pub(crate) fn split_http(raw: &[u8]) -> Option<(&[u8], &[u8])> {
-    let pos = raw.windows(4).position(|window| window == b"\r\n\r\n")?;
-    Some((&raw[..pos], &raw[pos + 4..]))
-}
-
-/// A chunked HTTP body put back together; None when it is cut short or a chunk size cannot be read.
-pub(crate) fn decode_chunked(body: &[u8]) -> Option<Vec<u8>> {
-    let mut out = Vec::new();
-    let mut index = 0;
-    while index < body.len() {
-        let line_end = body[index..]
-            .windows(2)
-            .position(|window| window == b"\r\n")
-            .map(|offset| index + offset)?;
-        let size_line = std::str::from_utf8(&body[index..line_end]).ok()?;
-        let size =
-            usize::from_str_radix(size_line.split(';').next().unwrap_or("").trim(), 16).ok()?;
-        index = line_end + 2;
-        if size == 0 {
-            break;
-        }
-        if index + size > body.len() {
-            return None;
-        }
-        out.extend_from_slice(&body[index..index + size]);
-        index += size;
-        if body.get(index..index + 2) != Some(b"\r\n".as_ref()) {
-            return None;
-        }
-        index += 2;
-    }
-    Some(out)
 }
 
 fn idempotency_key() -> String {
@@ -1015,7 +981,7 @@ mod tests {
                 "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{json}",
                 json.len()
             );
-            let receipt = http_payload(raw.as_bytes())
+            let receipt = http_payload(crate::loopback_http::parse(raw.as_bytes(), None).unwrap())
                 .and_then(parse_admit_receipt)
                 .unwrap();
             assert_eq!(receipt.original_registered, registration);
@@ -1043,7 +1009,7 @@ mod tests {
         }
         let raw = "HTTP/1.1 403 Forbidden\r\n\r\n{\"error\":\"没有权限\"}";
         assert_eq!(
-            http_payload(raw.as_bytes())
+            http_payload(crate::loopback_http::parse(raw.as_bytes(), None).unwrap())
                 .and_then(parse_admit_receipt)
                 .unwrap_err(),
             "没有权限"
@@ -1150,7 +1116,8 @@ mod tests {
         let json = r#"{"recipes":[{"recipe":"to_markdown","available":true}]}"#;
         let chunk = format!("{:x}\r\n{}\r\n0\r\n\r\n", json.len(), json);
         let raw = format!("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{chunk}");
-        let body = http_payload(raw.as_bytes()).expect("decode chunked shelf body");
+        let body = http_payload(crate::loopback_http::parse(raw.as_bytes(), None).unwrap())
+            .expect("decode chunked shelf body");
         assert_eq!(parse_wheel_gates(&body), Some(true));
         assert!(parse_wheel_gates(&chunk).is_none());
     }
@@ -1162,7 +1129,8 @@ mod tests {
             "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{json}",
             json.len()
         );
-        let body = http_payload(raw.as_bytes()).expect("read identity shelf body");
+        let body = http_payload(crate::loopback_http::parse(raw.as_bytes(), None).unwrap())
+            .expect("read identity shelf body");
         assert_eq!(parse_wheel_gates(&body), Some(true));
     }
 

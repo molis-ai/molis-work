@@ -603,14 +603,14 @@ test("shared core (contracts, kernel, plugin-sdk, a module) recommends the full 
   assert.deepEqual(rulesOf(select(["modules/goals/src/main.ts"])), ["shared-core"]);
 });
 
-// RAC-2401: docs/system/PARALLEL-DEVELOPMENT.md:66 counts packages/plugin-runtime as shared core (the Plugin Runtime's assembly and
+// RAC-2401: docs/system/PARALLEL-DEVELOPMENT.md section 6 counts packages/plugin-runtime as shared core (the Plugin Runtime's assembly and
 // lifecycle), so a source change there recommends the full suite exactly as contracts, kernel and plugin-sdk do.
 test("RAC-2401 only a source change under packages/plugin-runtime recommends the full suite", () => {
   workspacePackage("packages/plugin-runtime", "@molis-ai/molis-work-plugin-runtime");
   assert.deepEqual(rulesOf(select(["packages/plugin-runtime/src/main.ts"])), ["shared-core"]);
 });
 
-// RAC-2403: docs/system/PARALLEL-DEVELOPMENT.md:66 and the PR template count horizontal/agent-host as shared core too — it is the
+// RAC-2403: docs/system/PARALLEL-DEVELOPMENT.md section 6 and the PR template count horizontal/agent-host as shared core too — it is the
 // one place model calls go through, the only package that depends on @prologue/sdk — so a source change there recommends the full suite.
 test("RAC-2403 only a source change under horizontal/agent-host recommends the full suite", () => {
   workspacePackage("horizontal/agent-host", "@molis-ai/molis-work-service-agent-host");
@@ -1025,9 +1025,9 @@ test("the line about files no test reads says what is true: the package-wide tes
 
 test("the checks that go with the tests: boundaries, health gates and the secret scan for any change; a build for source; page resources for UI; release versions for a package.json or a schema", () => {
   const source = cli("plugins/native/alpha/src/main.ts").out;
-  for (const command of ["pnpm build", "pnpm boundary:check", "node scripts/check-health-gates.mjs --base origin/main", "node scripts/check-secrets.mjs"]) assert.ok(source.includes(command), command);
+  for (const command of ["pnpm build", "pnpm boundary:check", "pnpm health:check", "node scripts/check-secrets.mjs"]) assert.ok(source.includes(command), command);
   const docs = cli("docs/system/NOTE.md").out;
-  for (const command of ["pnpm boundary:check", "node scripts/check-health-gates.mjs --base origin/main", "node scripts/check-secrets.mjs"]) assert.ok(docs.includes(command), `${command} for a document too`);
+  for (const command of ["pnpm boundary:check", "pnpm health:check", "node scripts/check-secrets.mjs"]) assert.ok(docs.includes(command), `${command} for a document too`);
   assert.equal(docs.includes("pnpm build"), false);
   for (const file of ["plugins/native/alpha/bin/run.ts", "plugins/native/alpha/tooling/make.ts", "scripts/run-tests.mjs"]) {
     put(file, "export const X = 1;\n");
@@ -1196,8 +1196,8 @@ test("every path the rules name exists in this repository, so a rename cannot le
   assert.ok(files.has(I18N_TEST), I18N_TEST);
 });
 
-// RAC-2427: docs/system/PARALLEL-DEVELOPMENT.md section 6 names the shared core in two places — the must-run table row and the
-// full-suite condition bullet — and both must carry exactly the packages FULL_REGRESSION.corePackages counts (plus the modules/ prefix).
+// RAC-2427: docs/system/PARALLEL-DEVELOPMENT.md names the shared core in two places — the must-run table row of section 6 and the
+// full-suite condition of section 3 — and both must carry exactly the packages FULL_REGRESSION.corePackages counts (plus the modules/ prefix).
 // RAC-2444 pins the same parse against three in-memory mutations, and the PR template's checkbox and the selector's group label too.
 const SHARED_CORE_AREAS = new Set(["horizontal/agent-host"]);
 
@@ -1207,7 +1207,7 @@ const sharedCoreNames = (paths: readonly string[], prefixes: readonly string[]) 
   ...prefixes.map((prefix) => prefix.replace(/\/$/u, "")),
 ]);
 
-/** Names in a 、-separated cell or bullet, ignoring descriptive parts such as "local-host 的装配" that are not package names. */
+/** Names in a comma-separated cell, ignoring descriptive parts such as "the local-host assembly" that are not package names. */
 const writtenNames = (text: string) => new Set(text.split(/[、，,]/u).map((part) => part.trim()).filter((part) => part && !/\s/u.test(part)));
 
 const compareSharedCore = (label: string, actual: ReadonlySet<string>, expected: ReadonlySet<string>) => {
@@ -1220,27 +1220,35 @@ const compareSharedCore = (label: string, actual: ReadonlySet<string>, expected:
 const sharedCoreDocumentLines = () => {
   const guide = readFileSync(path.join(realRoot, "docs/system/PARALLEL-DEVELOPMENT.md"), "utf8").split("\n");
   return {
-    mustRun: guide.find((line) => line.startsWith("| 共享核心（")),
-    condition: guide.find((line) => line.startsWith("- 改了 contracts、kernel、plugin-sdk、plugin-runtime")),
+    mustRun: guide.find((line) => line.startsWith("| Shared core (")),
+    condition: guide.find((line) => line.includes("Changes to the shared core (")),
   };
 };
 
-/** The must-run row's shared-core cell: the names between its full-width parentheses, before the other categories in that cell. */
+/** The must-run row's shared-core cell: the names between its parentheses, before the other categories in that cell. */
 const mustRunNames = (line: string | undefined) => {
   assert.ok(line, "section 6's must-run table has the shared-core row");
-  const cell = /共享核心（([^）]+)）/u.exec(line)?.[1];
+  const cell = /Shared core \(([^)]+)\)/u.exec(line)?.[1];
   assert.ok(cell, "the shared-core row names its packages in parentheses");
   return writtenNames(cell);
 };
 
-/** The full-suite condition bullet: packages after "改了 ", and the modules/ prefix it writes as a glob. */
+/**
+ * Section 3's full-suite condition: the package paths in code spans inside "Changes to the shared core (…)", each read by the name the
+ * rule means (an area-qualified path whole, any other package by its own name, a prefix without its slash). The assembly and shell
+ * written after them ("the `apps/local-host` assembly") are categories, not packages.
+ */
 const conditionNames = (line: string | undefined) => {
-  assert.ok(line, "section 6's full-suite condition names the shared-core packages");
-  const listed = /^- 改了 (.+?)(?: 或任一| |；|$)/u.exec(line)?.[1];
-  assert.ok(listed, "the condition lists the packages after 改了");
-  const names = writtenNames(listed);
-  // Read every glob the bullet writes, not only the first one: a second prefix in the same bullet is part of the rule too.
-  for (const glob of [...line.matchAll(/`([a-z0-9-]+)\/\*`/gu)]) names.add(glob[1]!);
+  assert.ok(line, "section 3's full-suite condition names the shared-core packages");
+  const listed = /Changes to the shared core \((.+?)\) run the full suite/u.exec(line)?.[1];
+  assert.ok(listed, "the condition lists the packages in parentheses");
+  const names = new Set<string>();
+  // Read every path the condition writes, not only the first prefix: a second prefix in the same list is part of the rule too.
+  for (const match of listed.matchAll(/`([^`]+)`( (?:assembly|shell))?/gu)) {
+    if (match[2]) continue;
+    const entry = match[1]!.replace(/\/\*?$/u, "");
+    names.add(SHARED_CORE_AREAS.has(entry) ? entry : entry.split("/").pop()!);
+  }
   return names;
 };
 
@@ -1260,25 +1268,25 @@ test("RAC-2444 the shared-core parse rejects an extra name, a missing one and on
   // The old check: one direction, substring anywhere in the line. Both mutations below pass it — the hole this test closes.
   const oldIncludesLoop = (line: string) => { for (const name of expected) assert.ok(line.includes(name), `${name} is missing from: ${line}`); };
   // An extra package the rule does not count: the old `line.includes(name)` loop could not see one.
-  const extra = mustRun!.replace("contracts、", "contracts、left-pad、");
+  const extra = mustRun!.replace("contracts, ", "contracts, left-pad, ");
   oldIncludesLoop(extra);
   assert.throws(() => compareSharedCore("the table with an extra", mustRunNames(extra), expected), /left-pad/u);
   // A rule package dropped from the list: the old loop would catch this one too, kept so the guard is known to still see it.
-  const missing = mustRun!.replace("kernel、", "");
+  const missing = mustRun!.replace("kernel, ", "");
   assert.throws(() => compareSharedCore("the table without kernel", mustRunNames(missing), expected), /missing \[kernel\]/u);
   // A name moved into the row's trailing explanation: still a substring of the line, so the old loop stayed green.
-  const moved = mustRun!.replace("kernel、", "");
+  const moved = mustRun!.replace("kernel, ", "");
   assert.throws(() => compareSharedCore("the table with kernel moved out of the cell", mustRunNames(moved), expected), /missing \[kernel\]/u);
-  const movedLine = `${moved}（kernel 见 rules.mjs）`;
+  const movedLine = `${moved} (kernel: see rules.mjs)`;
   oldIncludesLoop(movedLine);
   assert.throws(() => compareSharedCore("the table with kernel in the explanation", mustRunNames(movedLine), expected), /missing \[kernel\]/u);
-  // The full-suite condition bullet is parsed by the same set, so the in-memory mutations hit it too: a name dropped from the bullet and
+  // The full-suite condition is compared with the same set, so the in-memory mutations hit it too: a name dropped from it and
   // an extra name written beside the shared-core ones are both seen.
-  const conditionMissing = condition!.replace("kernel、", "");
+  const conditionMissing = condition!.replace("`packages/kernel`, ", "");
   assert.throws(() => compareSharedCore("the condition without kernel", conditionNames(conditionMissing), expected), /missing \[kernel\]/u);
-  const conditionExtra = condition!.replace("contracts、", "contracts、left-pad、");
+  const conditionExtra = condition!.replace("`packages/contracts`, ", "`packages/contracts`, `packages/left-pad`, ");
   assert.throws(() => compareSharedCore("the condition with an extra", conditionNames(conditionExtra), expected), /left-pad/u);
-  const conditionGlob = condition!.replace("`modules/*`", "`modules/*` 或 `tools/*`");
+  const conditionGlob = condition!.replace("`modules/`", "`modules/`, `tools/`");
   assert.throws(() => compareSharedCore("the condition with a second glob", conditionNames(conditionGlob), expected), /tools/u);
 });
 
@@ -1416,22 +1424,16 @@ test("the assembly list is the README-named files, the hub-table files and the o
   assert.deepEqual([...FULL_REGRESSION.assemblyFiles].sort(), [...ASSEMBLY].sort());
   // The hub table of section 2 lists the hub files; project-plugins is the one the text beneath it adds because AGENTS.md points to it.
   const guide = readFileSync(path.join(realRoot, "docs/system/PARALLEL-DEVELOPMENT.md"), "utf8");
-  const hubRow = guide.split("\n").find((line) => line.startsWith("| 工作台聚合"))!;
-  const hostRow = guide.split("\n").find((line) => line.startsWith("| 宿主聚合"))!;
+  const hubRow = guide.split("\n").find((line) => line.startsWith("| Workbench aggregation"))!;
+  const hostRow = guide.split("\n").find((line) => line.startsWith("| Host aggregation"))!;
   for (const file of NOT_NAMED.hub) {
     if (file.endsWith("/project-plugins.ts")) continue;
     assert.ok((file.startsWith("apps/workbench") ? hubRow : hostRow).includes(`\`${file.replace(/^apps\/[^/]+\/src\//, "")}\``), `${file} is in the hub table`);
   }
   assert.match(readFileSync(path.join(realRoot, "AGENTS.md"), "utf8"), /apps\/local-host\/src\/project-plugins\.ts/);
-  // The account in section 6.1 and open point 1 of section 12 use these numbers.
+  // The account in the rules.mjs comment uses these numbers.
   const named = NAMED_BY_README.length, hub = NOT_NAMED.hub.length, hosts = ASSEMBLY.filter((file) => file.startsWith("apps/local-host")).length;
   assert.deepEqual([named, hub, NOT_NAMED.judgment.length, ASSEMBLY.length, hosts], [20, 7, 1, 28, 14]);
-  assert.ok(guide.includes(`共 ${ASSEMBLY.length} 个文件`), "section 6.1 gives the size of the list");
-  assert.ok(guide.includes(`两个包 README 按文件名点到的 ${named} 个`), "section 6.1 gives the README-named count");
-  assert.ok(guide.includes(`第 2 节枢纽表里把东西接在一起的 ${hub} 个`), "section 6.1 gives the hub-table count");
-  assert.ok(guide.includes(`名单是 ${hosts} 个文件`), "section 12 gives the size of the local-host half");
-  const workbench = ASSEMBLY.length - hosts, workbenchNamed = NAMED_BY_README.filter((entry) => entry.file.startsWith("apps/workbench")).length;
-  assert.ok(guide.includes(`workbench 的 ${workbench} 个里，README 按文件名点到 ${workbenchNamed} 个`), "section 12 gives the workbench split");
 });
 
 test("every README line that points to a caller to read the assembly from names a file that is on the list, or one that is excluded on purpose", () => {

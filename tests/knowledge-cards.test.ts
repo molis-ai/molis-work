@@ -149,6 +149,34 @@ test("D2-04 the cards' words live in the rebuildable search.db and are filled ag
   } finally { reopened.close(); }
 });
 
+test("D2-04 a card home.db changed or forgot while the index write did not happen is made right on the next open", async t => {
+  const f = await fixture(t);
+  await f.indexAll();
+  await f.organizer.kick("a");
+  const found = (store: ReturnType<typeof openKnowledgeCards>, project: string, words: string) => store.search(project, words, 10).map(match => match.subject.id).sort();
+  // A second project's card, written through the store: in home.db and in the index.
+  f.cards.put({ ...f.cards.get("a", { kind: "page", id: "p1" })!, project_id: "b", title: "白鹭计划" });
+  assert.deepEqual(found(f.cards, "b", "白鹭计划"), ["p1"]);
+  // As if `put` and `removeProject` wrote home.db and their index writes then failed (or another process wrote home.db): one card's body
+  // changed under the same id, so the count and the ids stay the same, and project b is gone from home.db only.
+  const home = new DatabaseSync(homeSqlitePath(f.home, "home"));
+  try {
+    home.prepare("UPDATE knowledge_cards SET body = json_set(body, '$.title', '雪豹计划') WHERE project_id = 'a' AND object_id = 'p1'").run();
+  } finally { home.close(); }
+  forgetHomeProject(f.home, KNOWLEDGE_HOME_TABLES, "b");
+  assert.deepEqual(found(f.cards, "a", "雪豹计划"), [], "the running store's index did not see the change");
+  assert.deepEqual(found(f.cards, "b", "白鹭计划"), ["p1"], "nor the forgotten project");
+  const reopened = openKnowledgeCards({ homeDirectory: f.home });
+  try {
+    assert.deepEqual(found(reopened, "a", "雪豹计划"), ["p1"], "the card's words are the body home.db holds now");
+    assert.deepEqual(found(reopened, "b", "白鹭计划"), [], "a project home.db forgot leaves no words behind");
+  } finally { reopened.close(); }
+  const index = new DatabaseSync(homeSqlitePath(f.home, "search"));
+  try {
+    assert.equal((index.prepare("SELECT COUNT(*) AS n FROM knowledge_card_index WHERE project_id = 'b'").get() as { n: number }).n, 0);
+  } finally { index.close(); }
+});
+
 test("PMAT-04 a piece whose owner lets out only its title and summary is listed, never sent to a model", async t => {
   const f = await fixture(t);
   const secrets = defineSearchEntriesAction("vault.search.entries", 1, [{ kind: "secret", title: "保险箱", surface: "vault" }], "保险箱", []);

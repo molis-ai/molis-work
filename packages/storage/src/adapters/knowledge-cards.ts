@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { rollbackPreservingError } from "../transaction-errors.js";
 import { prepareFtsStatement } from "./fts-statement.js";
 import type { DatabaseSync } from "node:sqlite";
@@ -32,17 +33,20 @@ CREATE INDEX IF NOT EXISTS knowledge_receipts_subject ON knowledge_receipts (pro
 
 /**
  * The cards' words in `search.db`: a cache of `knowledge_cards`, keyed by its `card_id`, holding the title and the card's own text
- * (brief, keywords, section notes) and nothing else. Deleted with the file like everything there, and filled again from `home.db`.
+ * (brief, keywords, section notes) and the hash of the card body they were made from, nothing else. Deleted with the file like
+ * everything there, and filled again from `home.db`.
  */
 const CARD_INDEX_SCHEMA = `
 CREATE TABLE IF NOT EXISTS knowledge_card_index (
-  card_id INTEGER PRIMARY KEY, project_id TEXT NOT NULL, kind TEXT NOT NULL, object_id TEXT NOT NULL, title TEXT NOT NULL, text TEXT NOT NULL
+  card_id INTEGER PRIMARY KEY, project_id TEXT NOT NULL, kind TEXT NOT NULL, object_id TEXT NOT NULL, title TEXT NOT NULL, text TEXT NOT NULL,
+  body_hash TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS knowledge_card_index_project ON knowledge_card_index (project_id);
 CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_card_fts USING fts5(title, body, content='', contentless_delete=1, tokenize='unicode61 remove_diacritics 0', prefix='2 3');
 `;
 
 type Row = Record<string, unknown>;
+const bodyHash = (body: string) => createHash("sha256").update(body).digest("hex");
 const cardText = (record: KnowledgeCardRecord) => [record.brief, record.keywords.join(" "), ...record.outline.map(note => `${note.title} ${note.summary}`)].join("\n");
 
 /** D0234: selection and pagination happen before JSON bodies leave SQLite. */
@@ -89,15 +93,16 @@ export function openKnowledgeCards(options: { homeDirectory: string }): Knowledg
     }),
     list: projectId => read(db => (db.prepare("SELECT body FROM knowledge_cards WHERE project_id = ? ORDER BY card_id").all(projectId) as Row[]).map(row => JSON.parse(String(row.body)) as KnowledgeCardRecord)),
     put: record => {
+      const body = JSON.stringify(record);
       const cardId = write(db => {
-        const existing = idOf(db, record.project_id, record.subject), body = JSON.stringify(record);
+        const existing = idOf(db, record.project_id, record.subject);
         if (existing === undefined) {
           return Number(db.prepare("INSERT INTO knowledge_cards (project_id, kind, object_id, body) VALUES (?, ?, ?, ?)").run(record.project_id, record.subject.kind, record.subject.id, body).lastInsertRowid);
         }
         db.prepare("UPDATE knowledge_cards SET body = ? WHERE card_id = ?").run(body, Number(existing));
         return Number(existing);
       });
-      indexTransaction(() => indexCard(index, cardId, record));
+      indexTransaction(() => indexCard(index, cardId, body));
     },
     remove: (projectId, subject) => {
       const cardId = write(db => {
@@ -134,11 +139,12 @@ export function openKnowledgeCards(options: { homeDirectory: string }): Knowledg
   };
 }
 
-function indexCard(index: DatabaseSync, cardId: number, record: KnowledgeCardRecord): void {
+/** One card's words, from the body exactly as `home.db` keeps it, with that body's hash. */
+function indexCard(index: DatabaseSync, cardId: number, body: string): void {
   unindexCard(index, cardId);
-  const text = cardText(record);
-  index.prepare("INSERT INTO knowledge_card_index (card_id, project_id, kind, object_id, title, text) VALUES (?, ?, ?, ?, ?, ?)")
-    .run(cardId, record.project_id, record.subject.kind, record.subject.id, record.title, text);
+  const record = JSON.parse(body) as KnowledgeCardRecord, text = cardText(record);
+  index.prepare("INSERT INTO knowledge_card_index (card_id, project_id, kind, object_id, title, text, body_hash) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .run(cardId, record.project_id, record.subject.kind, record.subject.id, record.title, text, bodyHash(body));
   prepareFtsStatement(index, "INSERT INTO knowledge_card_fts (rowid, title, body) VALUES (?, ?, ?)").run(cardId, searchTokens(record.title), searchTokens(text));
 }
 
@@ -153,26 +159,29 @@ function unindexProject(index: DatabaseSync, projectId: string): void {
 }
 
 /**
- * The index holds exactly the cards `home.db` holds, or it is filled again from them: after `search.db` was deleted or rebuilt, after a
- * Home restore, or after another process forgot a deleted project in `home.db` (`forgetProject`). Compared by count and by the sum of
- * the card ids, which any added, removed or replaced card changes.
+ * The index holds exactly the cards `home.db` holds, each made from the body it holds now, or it is filled again from them: after
+ * `search.db` was deleted or rebuilt, after a Home restore, after another process forgot a deleted project in `home.db`
+ * (`forgetProject`), or after a write to `home.db` whose index write then failed (`put`, `remove`, `removeProject` write `home.db`
+ * first). The cards are read in one statement, so the comparison and the refill use one snapshot of `home.db`; each card is compared
+ * by its id and the hash of its body. A card changed in `home.db` while the refill ran is found by the check that follows it.
  */
 function fillIndexWhenBehind(index: DatabaseSync, read: <T>(work: (db: DatabaseSync) => HomeDatabaseResult<T>) => T): void {
-  const signature = (db: DatabaseSync, table: string) => {
-    const row = db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(card_id), 0) AS total FROM ${table}`).get() as Row;
-    return `${Number(row.n)}:${Number(row.total)}`;
-  };
-  if (read<string>(db => signature(db, "knowledge_cards")) === signature(index, "knowledge_card_index")) return;
-  const rows = read<Row[]>(db => db.prepare("SELECT card_id, body FROM knowledge_cards").all() as Row[]);
-  index.exec("BEGIN IMMEDIATE");
-  try {
-    prepareFtsStatement(index, "INSERT INTO knowledge_card_fts (knowledge_card_fts) VALUES ('delete-all')").run();
-    index.exec("DELETE FROM knowledge_card_index");
-    for (const row of rows) indexCard(index, Number(row.card_id), JSON.parse(String(row.body)) as KnowledgeCardRecord);
-    index.exec("COMMIT");
-  } catch (error) {
-    rollbackPreservingError(error, () => index.exec("ROLLBACK"));
-    throw error;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const cards = read<Row[]>(db => db.prepare("SELECT card_id, body FROM knowledge_cards ORDER BY card_id").all() as Row[]);
+    const indexed = index.prepare("SELECT card_id, body_hash FROM knowledge_card_index ORDER BY card_id").all() as Row[];
+    const same = cards.length === indexed.length
+      && cards.every((card, at) => Number(card.card_id) === Number(indexed[at]!.card_id) && bodyHash(String(card.body)) === indexed[at]!.body_hash);
+    if (same) return;
+    index.exec("BEGIN IMMEDIATE");
+    try {
+      prepareFtsStatement(index, "INSERT INTO knowledge_card_fts (knowledge_card_fts) VALUES ('delete-all')").run();
+      index.exec("DELETE FROM knowledge_card_index");
+      for (const card of cards) indexCard(index, Number(card.card_id), String(card.body));
+      index.exec("COMMIT");
+    } catch (error) {
+      rollbackPreservingError(error, () => index.exec("ROLLBACK"));
+      throw error;
+    }
   }
 }
 

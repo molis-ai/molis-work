@@ -15,7 +15,7 @@ const owner = "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c";
 // The notes owner keys its words with `notes`: its Manifest's ui.locales.text_prefix, which the Host reads into its catalog entry.
 const NOTES_LOCALES = { default: "zh", available: ["zh"], text_prefix: "notes" };
 const words = pluginTextOwner({ plugin_uuid: owner, ui: { locales: NOTES_LOCALES } });
-const release = { scope: "project", install_id: "notes-project", installation_generation: "gen-2", version: "1.2.0", manifest_digest: "notes-digest" } satisfies SurfaceInstallationRef;
+const release = { scope: "project", install_id: "notes-project", installation_generation: "gen-2", manifest_digest: "notes-digest" } satisfies SurfaceInstallationRef;
 const overview = definePresentationOverviewAction("notes.overview", 1, "Overview", []);
 const open = { view_id: "stage", panel: "create-dialog" };
 // The start form is the start action's own (contract-design §2.4): its intake's `start.open`, and the overview names only the action.
@@ -231,7 +231,7 @@ test("SCS-09 SCS-17 the Kernel binds the original directory row across a same-re
   const startProvider = "notes-start", overviewProvider = "notes-overview";
   const plugin: SurfacePlugin = { plugin_id: owner, text_owner: words, install_id: release.install_id, scope: release.scope, revision: "release-r1", state: "running", slots: [],
     presentation: { objects: [], overview: { ...declaration, start: [capability] } },
-    home: { installation_generation: release.installation_generation, version: release.version, manifest_digest: release.manifest_digest, order: 0 } };
+    home: { installation_generation: release.installation_generation, manifest_digest: release.manifest_digest, order: 0 } };
   for (const selected of [true, false]) {
     const actions = new ActionService();
     const replaced = Promise.withResolvers<void>();
@@ -293,7 +293,7 @@ test("SCS-09 SCS-17 only displayed object operations retain registrations after 
   } as const;
   const plugin: SurfacePlugin = { plugin_id: owner, text_owner: words, install_id: release.install_id, scope: release.scope, revision: "release-r1", state: "running", slots: [],
     presentation: { objects: [noteDeclaration], overview: { capability_id: overview.capability_id, version: overview.version } },
-    home: { installation_generation: release.installation_generation, version: release.version, manifest_digest: release.manifest_digest, order: 0 } };
+    home: { installation_generation: release.installation_generation, manifest_digest: release.manifest_digest, order: 0 } };
   const operations = [conversation, draft, accepted, placementActions.link];
   for (const scenario of [
     { replace: placementActions.link, rejects: false }, { replace: conversation, rejects: false }, { replace: draft, rejects: false },

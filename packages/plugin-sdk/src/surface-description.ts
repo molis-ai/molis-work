@@ -179,12 +179,10 @@ function cardWord(value: unknown, owner: string, at: string, literal: boolean): 
 }
 
 function checkInstallation(value: unknown, at: string, expectedScope?: SurfaceInstallationRef["scope"]): void {
-  const record = closed(value, at, ["scope", "install_id", "installation_generation", "version", "manifest_digest"]);
+  const record = closed(value, at, ["scope", "install_id", "installation_generation", "manifest_digest"]);
   const scope = oneOf(record.scope, ["project", "home"], `${at}.scope`);
   if (expectedScope && scope !== expectedScope) throw malformed(`${at}.scope`);
   for (const key of ["install_id", "installation_generation", "manifest_digest"]) text(record[key], at + "." + key);
-  // A Manifest's version is display text only (decision 70) and may be empty, as the contract's schema allows.
-  if (typeof record.version !== "string") throw malformed(at + ".version");
 }
 
 function checkedCardAction(value: unknown, at: string) {

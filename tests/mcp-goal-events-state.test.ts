@@ -160,7 +160,7 @@ test("Runtime state tools record progress and close without applying user identi
   }
 });
 
-test("Runtime agree with an unknown field and close with an omitted version are refused with no write", async () => {
+test("Runtime agree with an unknown field and close with an omitted kind are refused with no write", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-mcp-goal-events-unknown-"));
   const homeDirectory = join(directory, "home");
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory });
@@ -199,14 +199,19 @@ test("Runtime agree with an unknown field and close with an omitted version are 
       { code: "goals.event_agreement.unauthorized_change" },
     );
     await assert.rejects(
-      () => runtime!.callTool("molis_work_v1_action_goals.closure.submit__v1", { goal_id, idempotency_key: "close-omit", kind: "complete",
-        reason: "漏掉约定版本", expected_config_version: state.config.version,
+      () => runtime!.callTool("molis_work_v1_action_goals.closure.submit__v1", { goal_id, idempotency_key: "close-omit-kind",
+        reason: "缺少收尾类型", expected_config_version: state.config.version,
       }),
       { code: "actions.input_invalid" },
     );
     const after = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.state.read__v1", { goal_id })) as GoalEventStateView;
     assert.equal(after.agreement.outcome, "原结果");
     assert.equal(after.observed_event_cursor, state.observed_event_cursor);
+    // Decision 70 (b2-bp-goals dc212537ec): expected_agreement_version is optional on closure submit (last-write-wins when omitted).
+    const closedWithoutVersion = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.closure.submit__v1", { goal_id, idempotency_key: "close-omit-version", kind: "complete",
+      reason: "省略约定版本仍可提交", expected_config_version: state.config.version,
+    })) as GoalEventClosureResult;
+    assert.equal(closedWithoutVersion.recorded, true);
   } finally {
     await runtime?.close();
     await served?.close();

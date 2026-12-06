@@ -599,7 +599,7 @@
     "workbench.account-menu.reading-account-status": "アカウント状態を読み込み中…",
     "workbench.account-menu.sign": "サインイン",
     "workbench.account-menu.sign-manage-molis-account": "サインインするとMolisアカウントを管理できます",
-    "workbench.account-menu.sign-sign-up-molis-ai": "molis AIにサインイン / 新規登録",
+    "workbench.account-menu.sign-sign-up-molis-ai": "Molis AIにサインイン / 新規登録",
     "workbench.account-menu.switching-accounts-please-wait": "アカウントを切り替えています。しばらくお待ちください。",
     "workbench.account.no-operations-recorded": "操作履歴はありません。",
     "workbench.account-registration.account-status-unavailable-right-now": "現在アカウント状態を読み込めません。",

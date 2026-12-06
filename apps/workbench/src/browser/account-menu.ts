@@ -36,7 +36,45 @@ function createAccountToast(): (text: string) => void {
 }
 function createAccountMenu() {
   const style = document.createElement('style');
-  style.textContent = '.mw-account-popover{position:fixed;z-index:10000;width:264px;max-width:calc(100vw - 24px);box-sizing:border-box;padding:8px;border:0;border-radius:12px;background:var(--popover);color:var(--ink);box-shadow:var(--lift-2);font:13px/1.5 var(--font)}.mw-account-popover[hidden]{display:none}.mw-account-popover :is(button:not(.mw-btn),.mw-account-sync){display:flex;align-items:center;width:100%;box-sizing:border-box;min-height:40px;padding:8px 10px;border:0;border-radius:6px;background:transparent;color:inherit;text-decoration:none;font:inherit;cursor:pointer;text-align:left}.mw-account-popover .mw-account-sync[hidden]{display:none}.mw-account-popover .mw-account-sync{gap:6px;font-size:12px;color:var(--muted)}.mw-account-popover .mw-account-sync:is([data-sync-phase=conflict],[data-sync-phase=failed]){color:var(--red)}.mw-account-popover :is(button:not(.mw-btn),.mw-account-sync):hover{background:var(--nav-hover)}.mw-account-popover :is(button:not(.mw-btn),.mw-account-sync):focus-visible{outline:var(--focus-stroke);outline-offset:-2px}@media (pointer:coarse),(max-width:760px){.mw-account-popover :is(button:not(.mw-btn),.mw-account-sync),.mw-account-popover .mw-account-renew .mw-btn{min-height:44px}}.mw-account-popover button:disabled{opacity:.5;cursor:wait}.mw-account-summary{padding:8px 10px 12px;margin-bottom:4px;border-bottom:1px solid var(--line)}.mw-account-summary strong,.mw-account-summary small{display:block;overflow-wrap:anywhere}.mw-account-summary small{color:var(--muted);font-size:12px}.mw-account-note{margin:0;color:var(--muted);font-size:12px;overflow-wrap:anywhere}.mw-account-note[hidden]{display:none}.mw-account-renew[data-expired]{display:grid;gap:10px;padding:4px 10px 12px;margin-bottom:4px;border-bottom:1px solid var(--line)}.mw-account-renew .mw-btn{width:100%;justify-content:center}.mw-account-popover[data-expired] .mw-account-sync{display:none}.mw-account-feedback{margin:8px 10px;font-size:12px;overflow-wrap:anywhere}.mw-account-feedback:empty{display:none}.mw-account-feedback[role=alert]{color:var(--red)}.project-directory-topbar [data-account-link]{max-width:240px;gap:8px}.project-directory-topbar [data-personal-name]{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.project-directory-topbar [data-personal-status]{color:var(--muted);font-size:12px;white-space:nowrap}';
+  style.textContent = [
+    '@keyframes mw-account-pop{from{opacity:0;transform:translateY(-4px)}}',
+    '.mw-account-popover{position:fixed;z-index:10000;width:248px;max-width:calc(100vw - 24px);box-sizing:border-box;padding:8px;border:1px solid var(--control-border,var(--line));border-radius:var(--r-card,12px);background:var(--popover,var(--paper));color:var(--ink);box-shadow:inset 0 1px 0 var(--edge-highlight,transparent),var(--lift-2);font:13px/1.5 var(--font);animation:mw-account-pop var(--dur-hover,130ms) var(--ease-quint)}',
+    '@media (prefers-reduced-motion:reduce){.mw-account-popover{animation:none}}',
+    '.mw-account-popover[hidden]{display:none}',
+    '.mw-account-popover[data-anonymous]{padding:12px}',
+    '.mw-account-popover :is(button:not(.mw-btn),.mw-account-sync){display:flex;align-items:center;gap:8px;width:100%;box-sizing:border-box;min-height:40px;padding:8px 10px;border:0;border-radius:var(--r-control,8px);background:transparent;color:inherit;text-decoration:none;font:inherit;cursor:pointer;text-align:left;transition:background-color var(--dur-hover,130ms) var(--ease-quint),color var(--dur-hover,130ms) var(--ease-quint)}',
+    '.arrival-tools [data-account-link][aria-expanded=true]{background:var(--nav-hover);color:var(--ink);border-color:var(--line-strong)}',
+    '.mw-account-popover .mw-account-sync[hidden]{display:none}',
+    '.mw-account-popover .mw-account-sync{gap:6px;font-size:12px;color:var(--muted)}',
+    '.mw-account-popover .mw-account-sync:is([data-sync-phase=conflict],[data-sync-phase=failed]){color:var(--red)}',
+    '.mw-account-popover :is(button:not(.mw-btn),.mw-account-sync):hover{background:var(--nav-hover)}',
+    '.mw-account-popover [data-personal-action=logout]:hover:not(:disabled){color:var(--red)}',
+    '.mw-account-popover :is(button:not(.mw-btn),.mw-account-sync):focus-visible{outline:var(--focus-stroke);outline-offset:-2px}',
+    '@media (pointer:coarse),(max-width:760px){.mw-account-popover :is(button:not(.mw-btn),.mw-account-sync),.mw-account-popover .mw-account-renew .mw-btn{min-height:44px}}',
+    '.mw-account-popover button:disabled{opacity:.5;cursor:wait}',
+    '.mw-account-summary{display:flex;align-items:center;gap:10px;padding:6px 8px 12px;margin-bottom:4px;border-bottom:1px solid var(--line)}',
+    '.mw-account-popover[data-anonymous] .mw-account-summary{padding:2px 2px 12px;margin-bottom:0;border-bottom:0}',
+    '.mw-account-avatar{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:999px;background:var(--surface-soft,var(--wash));border:1px solid var(--line);color:var(--ink-soft)}',
+    '.mw-account-avatar svg{width:16px;height:16px}',
+    '.mw-account-summary-copy{min-width:0;flex:1}',
+    '.mw-account-summary strong,.mw-account-summary small{display:block;overflow-wrap:anywhere}',
+    '.mw-account-summary strong{font-size:13px;font-weight:600;line-height:1.35;color:var(--ink)}',
+    '.mw-account-summary small{margin-top:2px;color:var(--muted);font-size:12px;line-height:1.45}',
+    '.mw-account-note{margin:0;color:var(--muted);font-size:12px;line-height:1.5;overflow-wrap:anywhere}',
+    '.mw-account-note[hidden]{display:none}',
+    '.mw-account-renew[data-expired]{display:grid;gap:10px;padding:6px 8px 12px;margin-bottom:4px;border-bottom:1px solid var(--line)}',
+    '.mw-account-renew[data-anonymous]{display:grid;gap:8px;padding:0}',
+    '.mw-account-popover[data-anonymous] [data-unified-account-link]{margin-top:6px}',
+    '.mw-account-renew .mw-btn{width:100%;min-height:40px;justify-content:center}',
+    '.mw-account-popover[data-expired] .mw-account-sync{display:none}',
+    '.mw-account-feedback{margin:8px 8px 2px;font-size:12px;line-height:1.45;overflow-wrap:anywhere}',
+    '.mw-account-popover[data-anonymous] .mw-account-feedback{margin:10px 2px 0}',
+    '.mw-account-feedback:empty{display:none}',
+    '.mw-account-feedback[role=alert]{color:var(--red)}',
+    '.project-directory-topbar [data-account-link]{max-width:240px;gap:8px}',
+    '.project-directory-topbar [data-personal-name]{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '.project-directory-topbar [data-personal-status]{color:var(--muted);font-size:12px;white-space:nowrap}',
+  ].join('');
   document.head.append(style);
   style.textContent += '.mw-account-toast{position:fixed;z-index:10001;inset-inline:0;bottom:28px;margin-inline:auto;pointer-events:none}';
   const announce = createAccountToast();
@@ -44,7 +82,8 @@ function createAccountMenu() {
   const menu = document.createElement('div');
   menu.className = 'mw-account-popover'; menu.hidden = true; menu.id = 'mw-account-menu';
   menu.setAttribute('role', 'region'); menu.setAttribute('aria-label', uiText.text("workbench.account-menu.account"));
-  menu.innerHTML = '<div class="mw-account-summary"><strong data-menu-name></strong><small data-menu-email></small></div><div class="mw-account-renew" data-account-renew><p class="mw-account-note" data-account-expired-note hidden></p><button type="button" data-personal-action="login"></button></div><a class="mw-account-sync" data-sync-indicator hidden><span data-sync-indicator-label></span></a><button type="button" data-personal-action="switch"></button><button type="button" data-personal-action="logout"></button><button type="button" data-unified-account-link><span data-unified-account-name></span></button><p class="mw-account-feedback" role="status"></p><p class="mw-account-feedback" role="alert"></p>';
+  const avatarIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>';
+  menu.innerHTML = `<div class="mw-account-summary"><span class="mw-account-avatar" aria-hidden="true">${avatarIcon}</span><div class="mw-account-summary-copy"><strong data-menu-name></strong><small data-menu-email></small></div></div><div class="mw-account-renew" data-account-renew><p class="mw-account-note" data-account-expired-note hidden></p><button type="button" data-personal-action="login"></button></div><a class="mw-account-sync" data-sync-indicator hidden><span data-sync-indicator-label></span></a><button type="button" data-personal-action="switch"></button><button type="button" data-personal-action="logout"></button><button type="button" data-unified-account-link><span data-unified-account-name></span></button><p class="mw-account-feedback" role="status"></p><p class="mw-account-feedback" role="alert"></p>`;
   for (const [action, label] of [['login', 'workbench.account.sign-in-register'], ['switch', 'workbench.account.switch-account'], ['logout', 'workbench.account.sign-out']]) {
     requiredElement(menu, '[data-personal-action=' + action + ']').textContent = uiText.text(label);
   }
@@ -126,11 +165,16 @@ export function createAccountMenuController(state: () => AccountMenuState, refre
     login.textContent = uiText.text(expired ? 'workbench.account.sign-in-again' : 'workbench.account.sign-in-register');
     // Expired, 重新登录 is the one thing to do: the note and a bounded primary button form one block above the other rows,
     // and the sync row stays out of the menu (the note already says sync is paused; the avatar's dot still shows it).
+    const anonymous = !identity && !expired;
+    const primaryLogin = expired || anonymous;
     menu.toggleAttribute('data-expired', expired);
-    requiredElement(menu,'[data-account-renew]').toggleAttribute('data-expired', expired);
-    login.classList.toggle('mw-btn', expired);
-    login.classList.toggle('mw-btn--primary', expired);
-    login.classList.toggle('mw-btn--md', expired);
+    menu.toggleAttribute('data-anonymous', anonymous);
+    const renew = requiredElement(menu,'[data-account-renew]');
+    renew.toggleAttribute('data-expired', expired);
+    renew.toggleAttribute('data-anonymous', anonymous);
+    login.classList.toggle('mw-btn', primaryLogin);
+    login.classList.toggle('mw-btn--primary', primaryLogin);
+    login.classList.toggle('mw-btn--md', primaryLogin);
     requiredElement(menu,'[data-personal-action=switch]').hidden = !identity;
     requiredElement(menu,'[data-personal-action=logout]').hidden = !identity;
     // Explicit hidden override because menu buttons use display:flex.
@@ -144,7 +188,8 @@ export function createAccountMenuController(state: () => AccountMenuState, refre
       if (!menu.hidden && trigger === link) { close(); return; }
       trigger = link; paint(); menu.hidden = false; link.setAttribute('aria-expanded', 'true');
       const rect = link.getBoundingClientRect();
-      menu.style.left = Math.max(12, Math.min(rect.left, innerWidth - menu.offsetWidth - 12)) + 'px';
+      const preferredLeft = rect.left + rect.width / 2 > innerWidth / 2 ? rect.right - menu.offsetWidth : rect.left;
+      menu.style.left = Math.max(12, Math.min(preferredLeft, innerWidth - menu.offsetWidth - 12)) + 'px';
       menu.style.top = Math.max(12, rect.top > innerHeight / 2 ? rect.top - menu.offsetHeight - 8 : Math.min(rect.bottom + 8, innerHeight - menu.offsetHeight - 12)) + 'px';
       if (!state().loaded) { feedback(uiText.text("workbench.account-menu.reading-account-status")); showingLoading = true; }
       [...menu.querySelectorAll<HTMLButtonElement>('button:not([hidden])')].find(button => button.getClientRects().length)?.focus(); refresh();

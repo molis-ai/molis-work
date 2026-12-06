@@ -49,7 +49,7 @@ body[data-account-entry] .arrival-stage > * { margin:auto; }
 .account-dialog>.mw-disclosure { margin-top:16px; font-size:13px; line-height:1.6; color:var(--muted); }
 .account-dialog>.mw-disclosure summary { cursor:pointer; }
 .account-dialog>.mw-disclosure p { margin:8px 0 0; }
-.account-form [data-loading]:before { content:""; width:12px; height:12px; border:2px solid currentColor; border-inline-end-color:transparent; border-radius:50%; animation:account-spin .8s linear infinite; }
+.account-form [data-loading]:before { content:""; width:12px; height:12px; border:2px solid currentColor; border-inline-end-color:transparent; border-radius:50%; animation:account-spin var(--dur-slow,640ms) var(--ease-quint) infinite; }
 @keyframes account-spin { to { transform:rotate(1turn); } }
 @media(prefers-reduced-motion:reduce){ .account-form [data-loading]:before {animation:none;} }
 @media(max-width:460px){

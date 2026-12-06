@@ -83,7 +83,7 @@ export function showEdit(page: CogniaPage): void {
 /** The draft the model wrote, to read before it is saved: its text, the sources it cites, and a way to drop it. */
 export function showDraft(page: CogniaPage, draft: Draft): void {
   page.draft = draft;
-  show(page, "cognia.draft.title", "review", `<h3>${esc(draft.title)}</h3><p class="cognia-hint">${tx(page, "cognia.draft.review-hint")}</p><article class="cognia-body">${renderMarkdown(draft.body, uiText.text, [], draft.references)}</article>`
+  show(page, "cognia.draft.title", "review", `<h3>${esc(draft.title)}</h3><p class="cognia-hint">${tx(page, "cognia.draft.review-hint")}</p>${draft.uncited ? `<p class="cognia-hint">${tx(page, "cognia.draft.uncited")}</p>` : ""}<article class="cognia-body">${renderMarkdown(draft.body, uiText.text, [], draft.references)}</article>`
     + renderReferences(draft.references, uiText.text) + button(uiText.text("cognia.draft.remove"), "delete-draft", `data-id="${esc(draft.id)}"`),
   draft.saved_id ? "cognia.draft.open-saved" : "cognia.draft.save");
 }

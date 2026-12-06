@@ -1,4 +1,5 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterials, instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelClient, PluginModelImage } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -8,7 +9,8 @@ import { ISSUE_TYPES, type IssueType } from "./store.js";
 
 export const issueNamingErrors = defineErrorCodes("issues", { model_reply_invalid: "upstream" });
 
-export type IssueNaming = { status: "named"; title: string; type: IssueType } | { status: "needs_input"; question: string };
+/** `type: null`: the model named no type Issue knows, and the person chooses it. */
+export type IssueNaming = { status: "named"; title: string; type: IssueType | null } | { status: "needs_input"; question: string };
 export interface IssueNamingInput { description: string; images?: readonly IssueImage[]; page?: { title: string | null } | null }
 
 // Within the page's own wait, so the action answers before the page gives up on it.
@@ -25,13 +27,21 @@ const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hang
 export const titleLanguage = (description: string): "zh" | "en" | "ja" =>
   KANA.test(description) ? "ja" : !CJK.test(description) && /[A-Za-z]/.test(description) ? "en" : "zh";
 
-const line = (value: unknown, max: number): value is string => typeof value === "string" && value.trim().length > 0 && [...value.trim()].length <= max && !/[\r\n]/.test(value.trim());
+/** Titles and questions are one line of at most 200 characters (what a record and a page hold): the first line of a longer answer, cut to fit. */
+const LINE_MAX = 200;
+const firstLine = (value: unknown): string => typeof value === "string" ? cutCharacters(value.trim().split(/\r?\n|\r/u)[0]!.trim(), LINE_MAX).trim() : "";
 
-/** The model's answer as Issue accepts it; anything else is refused, never repaired into a record. */
+/**
+ * The model's answer as Issue takes it: a paid answer is kept wherever it gives something usable. The title is its first line; a type
+ * that is not one of Issue's three is left empty for the person to choose. Only an answer with neither a title nor a question is refused.
+ */
 export function issueNaming(value: unknown): IssueNaming {
-  const reply = value && typeof value === "object" ? value as Record<string, unknown> : {};
-  if (reply.status === "named" && line(reply.title, 200) && ISSUE_TYPES.includes(reply.type as IssueType)) return { status: "named", title: reply.title.trim(), type: reply.type as IssueType };
-  if (reply.status === "needs_input" && line(reply.question, 200)) return { status: "needs_input", question: reply.question.trim() };
+  // A bare line of text is a title too.
+  const reply = typeof value === "string" ? { title: value } : value && typeof value === "object" ? value as Record<string, unknown> : {};
+  const title = firstLine(reply.title), question = firstLine(reply.question);
+  if (reply.status === "needs_input" && question) return { status: "needs_input", question };
+  if (title) return { status: "named", title, type: ISSUE_TYPES.includes(reply.type as IssueType) ? reply.type as IssueType : null };
+  if (question) return { status: "needs_input", question };
   throw issueNamingErrors.model_reply_invalid(uiText.text("issues.naming.incomplete-answer"));
 }
 

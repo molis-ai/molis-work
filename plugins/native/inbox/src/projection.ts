@@ -26,8 +26,11 @@ export interface InboxSubjectRef {
   readonly open: InboxOpenTarget | null;
 }
 
+/** A judgment as Inbox gives it: one of content that has changed since the model read it is kept and says so. */
+export type InboxJudgment = JudgmentRecord & { readonly based_on_earlier_version?: true };
+
 export interface InboxUiEntry {
-  readonly next_judgment?: JudgmentRecord | null;
+  readonly next_judgment?: InboxJudgment | null;
   /** Inbox's key for the entry (`attentionEntryKey`): what the page, its routes and links name it by. */
   readonly entry_key: string;
   readonly entry_id: string;
@@ -98,7 +101,7 @@ function fromWorkflow(entry: AttentionEntryRecord): boolean {
 }
 
 export type InboxEntryProjectionRecord = AttentionEntryRecord & {
-  next_judgment?: JudgmentRecord | null;
+  next_judgment?: InboxJudgment | null;
   suggested_behavior_ids?: readonly string[];
 };
 

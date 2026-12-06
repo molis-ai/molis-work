@@ -230,7 +230,7 @@ test("FI-1 RAC-482 binding a saved rule goes through the plugin's own scene and 
   }
 });
 
-test("QEA-147 Inbox consumes a registered judgment, retains the original binding and history across restart, and rejects stale results", async () => {
+test("QEA-147 Inbox consumes a registered judgment, retains the original binding and history across restart, rejects results of a changed binding and keeps those of a changed entry", async () => {
   const home = await mkdtemp(join(tmpdir(), "inbox-action-scene-"));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const databasePath = join(home, "project.db"); seedDemoBoard(databasePath);
@@ -335,7 +335,8 @@ test("QEA-147 Inbox consumes a registered judgment, retains the original binding
     assert.equal(history().length, 3);
     assert.deepEqual(await recommendations(), [consumed]);
     await host.withProject(reference, runtime => runtime.store.db.prepare("UPDATE feed_items SET body = ? WHERE item_id = ?").run("原文已更正", entry.subject_id));
-    assert.deepEqual(await recommendations(), [], "changing the underlying material also withdraws advice without changing the Inbox entry");
+    // BP inbox judgment kept: advice on material that changed since is kept, marked as based on an earlier version.
+    assert.deepEqual(await recommendations(), [{ ...consumed, based_on_earlier_version: true }], "changing the underlying material marks the advice without changing the Inbox entry");
     assert.ok(history().some(record => record.judgment_id === consumed.judgment_id));
     assert.ok(history().some(record => record.judgment_id === legacy.judgment_id));
     for (const recommendation of ["inbox.compose", "inbox.verify"]) {
@@ -347,7 +348,7 @@ test("QEA-147 Inbox consumes a registered judgment, retains the original binding
     const review = await actions.invoke(caller, inboxActions.evaluateJudgment, { entry_keys: [attentionEntryKey(entry)] }) as { judgments: JudgmentRecord[] };
     assert.equal(review.judgments[0]!.outcome, "needs_review");
     assert.deepEqual(review.judgments[0]!.suggested_behavior_ids, [], "uncertain judgments cannot recommend an action");
-    const count = history().length;
+    let count = history().length;
     let revoked = false;
     unknownEffect = () => { revoked = true; };
     const revocableCaller: ActionCallContext = { ...caller, validate_authority: reference => {
@@ -360,9 +361,11 @@ test("QEA-147 Inbox consumes a registered judgment, retains the original binding
     // Change the actual entry while the provider is executing, through its business owner.
     const feed = await host.withProject(reference, runtime => createLocalFeedApplication(runtime.store.db));
     unknownEffect = () => feed.setInboxEntryStatus(reference.project_id, entry.entry_id, "in_progress", entry.revision);
-    await assert.rejects(actions.invoke(caller, inboxActions.evaluateJudgment, { entry_keys: [attentionEntryKey(entry)] }), { code: "actions.subject_changed" });
-    assert.equal(history().length, count);
-    assert.deepEqual(await recommendations(), [], "an edited entry invalidates previously saved advice");
+    // BP inbox judgment kept: a status change while the model answered saves the paid result normally.
+    const meanwhile = (await actions.invoke(caller, inboxActions.evaluateJudgment, { entry_keys: [attentionEntryKey(entry)] }) as { judgments: JudgmentRecord[] }).judgments[0]!;
+    count += 1; assert.equal(history().length, count);
+    unknownEffect = undefined;
+    assert.deepEqual(await recommendations(), [meanwhile], "a new status alone keeps the advice as it is");
     bodyUnavailable = true;
     await assert.rejects(recommendations(), { code: "actions.execution_failed" });
     await actions.invoke(caller, inboxActions.setStatus, { entry_key: attentionEntryKey(entry), status: "dismissed" });

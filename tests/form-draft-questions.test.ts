@@ -95,11 +95,21 @@ test("AC-26 B-F1 a form changed while the person answered still gets the questio
   assert.equal(f.heard.length, 2);
 });
 
-test("AC-26 the model is asked once: after an answer it must draft, and a reply Form cannot hold writes nothing", async t => {
-  const again = await fixture(t, [ASK, ASK]);
-  const { interaction } = await again.call({});
-  await assert.rejects(again.call({ interaction: { interaction_id: interaction.interaction_id, values: { q0: ["0"], q1: ["0"] } } }), /仍没有拟出题目/);
-  for (const reply of ["随便写的文字", { status: "done", questions: [{ title: "选一个", type: "singleChoice", options: ["只有一个"] }] },
+test("AC-26 BP form drafted questions kept: a second follow-up after an answer is shown like the first, and earlier answers go along", async t => {
+  const again = await fixture(t, [ASK, ASK, DONE]);
+  const first = (await again.call({})).interaction;
+  const second = await again.call({ interaction: { interaction_id: first.interaction_id, values: { q0: { picked: [], other: "合作伙伴" }, q1: ["0"] } } });
+  assert.equal(second.status, "needs_input", "asked again after an answer: shown, not refused");
+  assert.notEqual(second.interaction.interaction_id, first.interaction_id);
+  assert.equal(again.forms.get(again.form.id).questions.length, 0, "asking writes nothing");
+  const done = await again.call({ interaction: { interaction_id: second.interaction.interaction_id, values: { q0: ["1"], q1: ["1"] } } });
+  assert.equal(done.status, "done"); assert.equal(done.form.questions.length, 3);
+  assert.match(again.heard[2]!, /合作伙伴/, "the first answer goes along with the second"); assert.match(again.heard[2]!, /外部客户/);
+  assert.match(again.heard[2]!, /做一份试用反馈问卷/, "the original request goes on");
+});
+
+test("AC-26 BP form drafted questions kept: a reply with nothing Form can hold writes nothing", async t => {
+  for (const reply of ["随便写的文字", { status: "done", questions: [] }, { status: "done", questions: [{}, null] },
     { status: "needs_input", questions: [{ prompt: "问什么？", options: [] }] }, { status: "maybe" }]) {
     const f = await fixture(t, [reply]);
     await assert.rejects(f.call({}), (error: { code?: string }) => error.code === "form.invalid", JSON.stringify(reply));
@@ -107,8 +117,28 @@ test("AC-26 the model is asked once: after an answer it must draft, and a reply 
   }
 });
 
+test("BP form drafted questions kept: valid questions are kept as written, and one Form cannot hold becomes a text question to finish", async t => {
+  const f = await fixture(t, [{ status: "partial", questions: [
+    { title: "你最常用的工具是什么？", type: "text" },
+    { title: "选一个", type: "singleChoice", options: ["只有一个"] },
+    { title: "未知题型", type: "slider" },
+    { type: "dropdown", options: ["甲", "乙"] },
+    "直接写成一句话的题",
+    {},
+  ] }]);
+  const done = await f.call({});
+  assert.equal(done.status, "done", "a status other than done keeps what was drafted so far");
+  assert.deepEqual(done.form.questions.map((question: { type: string; title: string; options?: Array<{ label: string }> }) => [question.type, question.title, question.options?.map(option => option.label)]), [
+    ["text", "你最常用的工具是什么？", undefined],
+    ["text", "选一个", undefined],
+    ["text", "未知题型", undefined],
+    ["dropdown", "问题 4", ["甲", "乙"]],
+    ["text", "直接写成一句话的题", undefined],
+  ], "a choice with one option and an unknown type become text questions; a question without a title gets the form's own name to finish");
+});
+
 test("LOGIC-05 questions the form cannot store leave the answers in place, so the same card can be sent again", async t => {
-  const bad = { status: "done", questions: [{ title: "选一个", type: "singleChoice", options: ["只有一个"] }] };
+  const bad = { status: "done", questions: [] };
   const f = await fixture(t, [ASK, bad, DONE]);
   const { interaction } = await f.call({});
   const values = { q0: ["0"], q1: ["0"] };

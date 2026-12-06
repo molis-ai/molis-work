@@ -49,7 +49,10 @@ export interface EditorData { title: string; type: string; description: string; 
 export interface FillData { title?: string; type?: string; text?: string; description?: string; images?: IssueImage[] }
 
 export interface ReviewJob { readonly target: Current | null; readonly data: EditorData; readonly at: number }
-export interface NamedResult { status: "named"; title: string; type: string }
+/** `type: null`: the model named no type Issue knows; the person keeps or picks one. */
+export interface NamedResult { status: "named"; title: string; type: string | null }
+/** The model gave a title but no type Issue knows: nothing was saved, and the person picks the type. */
+export interface TitledResult { status: "needs_type"; title: string }
 export interface QuestionResult { status: "needs_input"; question: string }
 export interface SavedResult { status: "saved"; issue: Issue }
 

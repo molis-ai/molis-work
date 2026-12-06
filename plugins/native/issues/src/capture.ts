@@ -8,7 +8,8 @@ import type { Issue, IssueStore, IssueType } from "./store.js";
 interface IssuePage { url: string | null; title: string | null }
 export interface IssueDraft { draft_id: string; description: string; images?: IssueImage[]; page?: IssuePage }
 export interface IssueCapture { draft_id: string; title: string; type: IssueType }
-export type IssueNamed = { status: "saved"; issue: Issue } | { status: "needs_input"; question: string };
+/** `needs_type`: the model gave a title but no type Issue knows; nothing is saved, and the person picks the type for that title. */
+export type IssueNamed = { status: "saved"; issue: Issue } | { status: "needs_input"; question: string } | { status: "needs_type"; title: string };
 interface HeldDraft { input: IssueDraft; expires: number; saved?: string; pending?: Promise<Issue>; naming?: Promise<IssueNamed> }
 // Long enough to come back to a capture that could not be named while the person was elsewhere.
 const lifetime = 2 * 60 * 60_000;
@@ -73,6 +74,7 @@ export class IssueCaptures {
     const run = (async (): Promise<IssueNamed> => {
       const { naming, validate } = await nameIssue(model, held.input, caller.signal);
       if (naming.status === "needs_input") { await caller.beforeEffect(); return naming; }
+      if (naming.type === null) { await caller.beforeEffect(); return { status: "needs_type", title: naming.title }; }
       return { status: "saved", issue: await this.capture({ draft_id: draftId, title: naming.title, type: naming.type }, caller, validate) };
     })();
     held.naming = run;

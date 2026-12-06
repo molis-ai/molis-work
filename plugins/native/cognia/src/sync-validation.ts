@@ -11,8 +11,8 @@ const stamp=(value:unknown)=>typeof value==='string'&&Number.isFinite(Date.parse
 const strings=(value:unknown)=>Array.isArray(value)&&value.length<=10000&&value.every(v=>text(v,1000));
 function unique<T>(values:T[],identity:(v:T)=>string){const keys=values.map(identity);requireCognia(new Set(keys).size===keys.length,'知识同步有重复记录');}
 function material(value:unknown):Material {
- const m=syncObject(value);exact(m,['id','source_id','path','domain_id','role','revision','hash','bytes','updated_at','mime','body','title','tags','aliases','frontmatter']);
- requireCognia(id(m.id)&&id(m.source_id)&&(m.domain_id===null||id(m.domain_id))&&['material','wiki','index','log','attachment'].includes(String(m.role))&&Number.isSafeInteger(m.revision)&&Number(m.revision)>0&&Number.isSafeInteger(m.bytes)&&Number(m.bytes)>=0&&text(m.hash,64)&&/^[a-f0-9]{64}$/.test(String(m.hash))&&stamp(m.updated_at)&&text(m.title,10000)&&strings(m.tags)&&strings(m.aliases)&&text(m.frontmatter,2000000)&&text(m.mime,200)&&text(m.body,2000000),'知识材料字段无效');safeRelativePath(m.path);return value as Material;
+ const m=syncObject(value);exact(m,['id','source_id','path','domain_id','role','revision','hash','bytes','updated_at','mime','body','title','tags','aliases','frontmatter',...(m.edited===undefined?[]:['edited'])]);
+ requireCognia(id(m.id)&&id(m.source_id)&&(m.domain_id===null||id(m.domain_id))&&['material','wiki','index','log','attachment'].includes(String(m.role))&&Number.isSafeInteger(m.revision)&&Number(m.revision)>0&&Number.isSafeInteger(m.bytes)&&Number(m.bytes)>=0&&text(m.hash,64)&&/^[a-f0-9]{64}$/.test(String(m.hash))&&stamp(m.updated_at)&&text(m.title,10000)&&strings(m.tags)&&strings(m.aliases)&&text(m.frontmatter,2000000)&&text(m.mime,200)&&text(m.body,2000000)&&(m.edited===undefined||m.edited===true),'知识材料字段无效');safeRelativePath(m.path);return value as Material;
 }
 /** One owner-consistent graph: fixed citations, deleted-material versions and draft adoption share identities. */
 export function validateKnowledgeGraph(value:unknown):KnowledgeGraph {
@@ -32,8 +32,8 @@ function validatedGraph(value:unknown):KnowledgeGraph {
  unique(g.materials,m=>JSON.stringify([m.source_id,m.path]));
  for(const m of g.materials){material(m);const fixed=versions.get(JSON.stringify([m.id,m.revision]));requireCognia(fixed&&JSON.stringify(fixed)===JSON.stringify(m)&&sources.has(m.source_id)&&(m.domain_id===null||domains.has(m.domain_id)),'知识当前材料缺少固定版本或来源');}
  for(const entry of g.drafts){exact(syncObject(entry),['draft','archived']);const d=syncObject(entry.draft);
-  const fields=['id','title','body','domain_id','references','mode','saved_id','created_at',...(d.earlier_ids===undefined?[]:['earlier_ids'])];exact(d,fields);
-  requireCognia([0,1].includes(entry.archived)&&id(d.id)&&text(d.title,500)&&text(d.body,100000)&&stamp(d.created_at)&&['synthesize','query'].includes(String(d.mode))&&(d.domain_id===null||domains.has(String(d.domain_id)))&&(d.saved_id===null||id(d.saved_id))&&(d.earlier_ids===undefined||Array.isArray(d.earlier_ids)&&d.earlier_ids.every(id))&&Array.isArray(d.references)&&d.references.length<=5,'知识草稿无效');
+  const fields=['id','title','body','domain_id','references','mode','saved_id','created_at',...(d.earlier_ids===undefined?[]:['earlier_ids']),...(d.uncited===undefined?[]:['uncited'])];exact(d,fields);
+  requireCognia([0,1].includes(entry.archived)&&id(d.id)&&text(d.title,500)&&text(d.body,100000)&&stamp(d.created_at)&&['synthesize','query'].includes(String(d.mode))&&(d.domain_id===null||domains.has(String(d.domain_id)))&&(d.saved_id===null||id(d.saved_id))&&(d.earlier_ids===undefined||Array.isArray(d.earlier_ids)&&d.earlier_ids.every(id))&&(d.uncited===undefined||d.uncited===true)&&Array.isArray(d.references)&&d.references.length<=5,'知识草稿无效');
   unique(entry.draft.references,r=>r.label);
   for(const reference of entry.draft.references){exact(syncObject(reference),['label','material_id','revision','title','path','body']);const fixed=versions.get(JSON.stringify([reference.material_id,reference.revision]));requireCognia(/^S[1-5]$/.test(reference.label)&&fixed&&reference.title===fixed.title&&reference.path===fixed.path&&reference.body===fixed.body,'知识草稿缺少准确的固定来源');}
  }

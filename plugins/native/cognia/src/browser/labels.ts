@@ -5,7 +5,7 @@ export const ROLE_KEY: Record<Material["role"], string> = {
   material: "cognia.role.material", wiki: "cognia.role.wiki", index: "cognia.role.index", log: "cognia.role.log", attachment: "cognia.role.attachment",
 };
 export const STATUS_KEY = {
-  new: "cognia.status.new", update: "cognia.status.update", unchanged: "cognia.status.unchanged", skipped: "cognia.status.skipped",
+  new: "cognia.status.new", update: "cognia.status.update", unchanged: "cognia.status.unchanged", kept: "cognia.status.kept", skipped: "cognia.status.skipped",
 } as const;
 
 export const SKIP_REASON_KEY: Readonly<Record<string, string>> = {

@@ -144,7 +144,7 @@ test("S-32 the round's list reaches the model bounded; the Host asks for it as t
   t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
   const owner = { project_id: "questions", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
   const session = await adapter.createSession({ ...owner, workspace: "business", title: "Questions" });
-  const role = { role_id: "helper", version: 1, workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
+  const role = { role_id: "helper", workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
   const smuggled = { askUserReferenceKinds: [{ kind: "smuggled", title: "夹带的" }], reference_kinds: [{ kind: "smuggled", title: "夹带的" }] };
   const handle = await adapter.start({ ...owner, session, workspace: "business", role_id: "helper", role, task: "看看", ...smuggled } as never);
   for (const deadline = Date.now() + 20_000; !["completed", "failed", "cancelled"].includes((await adapter.read(handle.ref)).phase);) {

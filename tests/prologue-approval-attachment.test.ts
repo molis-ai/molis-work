@@ -32,9 +32,9 @@ const DIRECTORY = { canonical_path: "/tmp/workspace", realpath_verified: true } 
 
 const MANIFEST: AgentManifest = {
   roles: [
-    { role_id: "reader", version: 1, execution: "read-only", prompts: ["p"], host_tools: [] },
-    { role_id: "writer", version: 1, execution: "text-edit", prompts: ["p"], host_tools: [] },
-    { role_id: "builder", version: 1, execution: "workspace-write", prompts: ["p"], host_tools: [] },
+    { role_id: "reader", execution: "read-only", prompts: ["p"], host_tools: [] },
+    { role_id: "writer", execution: "text-edit", prompts: ["p"], host_tools: [] },
+    { role_id: "builder", execution: "workspace-write", prompts: ["p"], host_tools: [] },
   ],
   prompts: [{ prompt_id: "p", version: 1 }],
 };

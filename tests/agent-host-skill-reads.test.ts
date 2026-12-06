@@ -21,7 +21,7 @@ import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 
 const PLUGIN = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 const DIRECTORY = "/Users/tester/code/project";
-const manifest: AgentManifest = { directory_input_port: "project", roles: [{ role_id: "reader", version: 1, name: "Reader", host_tools: ["read-file"] }], prompts: [] };
+const manifest: AgentManifest = { directory_input_port: "project", roles: [{ role_id: "reader", name: "Reader", host_tools: ["read-file"] }], prompts: [] };
 
 const ref = (n: number): SkillRef => ({ source: { kind: "plugin", plugin_id: "fa7e1fbf-0390-47e5-858a-02820dd16f03", plugin_version: "2.0.0", publisher_signature: "sig" },
   skill_id: `skill-${n}`, version: 1, install_id: "writing-install", installation_generation: "g1" });
@@ -55,7 +55,7 @@ function recordingAdapter() {
     },
     async start(request: AgentStartRequest): Promise<AgentRunHandle> {
       seen.push(request);
-      return { ref: { run_id: "run-1", session_id: request.session.session_id }, frozen: { role_id: "reader", role_version: 1, execution: "read-only", model_id: "m",
+      return { ref: { run_id: "run-1", session_id: request.session.session_id }, frozen: { role_id: "reader", execution: "read-only", model_id: "m",
         prompts: [], skills: (request.role?.skills ?? []).map(({ body: _body, ...skill }) => skill), mcp_tools: [], host_tools: [...(request.role?.host_tools ?? [])],
         ...(request.action_tools?.length ? { action_tools: request.action_tools } : {}),
         text_materials: [], budget: null, directory: { canonical_path: DIRECTORY, realpath_verified: true }, ...(request.role?.reply_locale ? { reply_locale: request.role.reply_locale } : {}) } };
@@ -151,7 +151,7 @@ test("SKC-13: the Prologue registration of a catalog Skill names only the role's
   const owner = { project_id: "skills", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
   const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Skills" });
   const skill = { ref: ref(1), origin: "catalog" as const, name: "Write a weekly review", tools: ["ask-user", "change-capability"], named: false, body: "Use the review template." };
-  const role = { role_id: "helper", version: 1, workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: ["ask-user"], skills: [skill] };
+  const role = { role_id: "helper", workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: ["ask-user"], skills: [skill] };
   // Before 9-5 the registration carried the Skill's own tools and the SDK refused it (SKILL_PERMISSION_ESCALATION): the round never started.
   const handle = await adapter.start({ ...owner, session, workspace: "business", role_id: "helper", role, skills: [skill.ref], task: "写周报" });
   for (const deadline = Date.now() + 20_000; !offered.length;) { assert.ok(Date.now() < deadline, "the model was never called"); await new Promise(resolve => setTimeout(resolve, 20)); }

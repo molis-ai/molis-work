@@ -111,7 +111,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
       const ports={labels:{},text:key=>key,drafts:{
         read:async key=>storage.get(key)??null,write:async(key,value)=>value===null?storage.delete(key):storage.set(key,value),
         compareAndSwap:async(key,expected,value)=>{if((storage.get(key)??null)!==expected)return false;if(value===null)storage.delete(key);else storage.set(key,value);return true;}
-      },read:async target=>({parent:{target:"parent",title:"Parent"},conversation:{child:{subagent_id:target,parent_run:{session_id:"parent",run_id:"parent-run"},child_run:original,role_id:"reader",role_version:1,execution:"read-only",task:"Read",state:"completed",result:"Original result",workspace_path:null},phase:"completed",messages:[],questions:[],approvals:[]}}),
+      },read:async target=>({parent:{target:"parent",title:"Parent"},conversation:{child:{subagent_id:target,parent_run:{session_id:"parent",run_id:"parent-run"},child_run:original,role_id:"reader",execution:"read-only",task:"Read",state:"completed",result:"Original result",workspace_path:null},phase:"completed",messages:[],questions:[],approvals:[]}}),
       command:async(target,input)=>{sent++;last=input;throw new Error("transport lost");},
       check:async(target,id)=>accepted&&id===last.request_id?{state:"applied",run:original}:{state:"unknown"}};
       const view=async source=>{const result=await source.read("child",signal);assert.equal(result.state,"available");return result.view;};

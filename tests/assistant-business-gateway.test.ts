@@ -497,7 +497,7 @@ test("activity and review read in the person's terms", () => {
 });
 
 test("business roles are declared narrowly and the Host keeps directories, MCP and per-action tools out of them", { timeout: 30_000 }, async t => {
-  const role = { role_id: "helper", version: 1, name: "Helper", workspace: "business" as const, execution: "operate" as const, prompts: ["base"], host_tools: ["ask-user"] };
+  const role = { role_id: "helper", name: "Helper", workspace: "business" as const, execution: "operate" as const, prompts: ["base"], host_tools: ["ask-user"] };
   const declare = (roles: unknown[]) => manifestProblems(declarationManifest({ agent: { prompts: [{ prompt_id: "base", version: 1 }], roles } }));
   assert.equal(declare([role]), "");
   assert.match(declare([{ ...role, host_tools: ["read-file"] }]), /业务角色/, "a file tool is not a business tool");
@@ -1325,7 +1325,7 @@ async function registeredAction(t: TestContext, sdk: () => ObservedSdk, mode: "g
   const binding = mode === "gateway" ? { workspace: "business" as const, execution: "operate" as const, action_gateway: { client, operate: true } }
     : { execution: "workspace-write" as const, actions: { tools: [view], client } };
   const finished = assert.rejects(adapter.start({ ...owner, ...place, session, task: "Use the notes tool", role_id: "writer",
-    role: { role_id: "writer", version: 1, host_tools: [], prompts: [], ...binding } }), error => error === stopped);
+    role: { role_id: "writer", host_tools: [], prompts: [], ...binding } }), error => error === stopped);
   const stop = () => { release.resolve(); return finished; };
   // A startup refusal must fail immediately, even if the SDK never receives a tool.
   const tool = await Promise.race([registered.promise, finished.then(() => assert.fail("round ended before tool registration"))]);

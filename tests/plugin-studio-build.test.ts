@@ -52,9 +52,9 @@ test("SLIM-20 K1 the Studio build action returns localized warnings and persists
     const { build_uuid } = await drafts.create("Notes");
     const folders = drafts.folders(build_uuid);
     // RAC-2637 / S-105: each ignored Agent field points the author to its own location.
-    const agent = { execution: "custom", roles: [{ role_id: "review", version: 1, name: "Review", grants: "all" }],
+    const agent = { execution: "custom", roles: [{ role_id: "review", name: "Review", grants: "all" }],
       prompts: [{ prompt_id: "review", version: 1, body: "custom" }, { prompt_id: "check", version: 1 }],
-      subagents: { parent_role_ids: ["review"], budget: 0, roles: [{ role_id: "check", version: 1, name: "Check", sandbox: "off" }] } };
+      subagents: { parent_role_ids: ["review"], budget: 0, roles: [{ role_id: "check", name: "Check", sandbox: "off" }] } };
     const manifest = { ...JSON.parse(readFileSync(join(folders.draft, "manifest.json"), "utf8")), agent, actions: [
       { capability_id: "sample.save", operation: "command", action: { invalidates: ["unlisted"] } },
     ] };

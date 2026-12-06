@@ -38,7 +38,7 @@ test("packed SDK consumes the Host-frozen Character instructions and narrowed to
     const original: AgentFrozenCharacter = { ref: { kind: "personal", character_id: "profile" }, character_id: "profile", title: "Verifier",
       instructions: "CHARACTER_FIXED_V2: cite actual evidence.", host_tools: ["read-file"], project_id: null, owner_actor_id: "u", saved_at: "2026-09-22T00:00:00Z" };
     const expected = structuredClone(original), resolved = Promise.withResolvers<void>();
-    const authority: AgentStartAuthority = { manifest: { roles: [{ role_id: "reader", version: 1, name: "Reader", prompts: ["base", "reader"], host_tools: ["read-file", "search"] }],
+    const authority: AgentStartAuthority = { manifest: { roles: [{ role_id: "reader", name: "Reader", prompts: ["base", "reader"], host_tools: ["read-file", "search"] }],
       prompts: [{ prompt_id: "base", version: 1 }, { prompt_id: "reader", version: 1 }], characters: { selection: "optional-role", scope: "owner", role_ids: ["reader"] } },
       authorizedDirectories: [root], prompts: [{ prompt_id: "base", version: 1, layer: "base", body: "BASE_MARKER" }, { prompt_id: "reader", version: 1, layer: "role", body: "ROLE_MARKER" }],
       project_prompts: [{ prompt_id: "project", version: 1, body: "PROJECT_MARKER" }], resolveCharacter: () => { resolved.resolve(); return original; }, readCharacter: () => structuredClone(expected) };

@@ -47,11 +47,11 @@ globalThis.molisWorkBindPromptSettings = (container = document, context = null) 
     const json = root.querySelector("script[data-agent-display-model]")?.textContent || "{}";
     if (json !== displayJson) { displayJson = json; displayModel = JSON.parse(json); }
     const owner = displayModel[record.owner_id], row = owner?.[kind][kind === "roles" ? record.role_id : record.prompt_id];
-    return owner && row && row.version === (kind === "roles" ? record.version : record.default_version) && JSON.stringify(owner.source) === JSON.stringify(record.source) ? row[field] : record[field];
+    return owner && row && (kind === "roles" || row.version === record.default_version) && JSON.stringify(owner.source) === JSON.stringify(record.source) ? row[field] : record[field];
   };
   const bindDisplay = (node, kind, record) => {
     Object.assign(node.dataset, { agentDisplayOwner: record.owner_id, agentDisplayKind: kind, agentDisplayId: kind === "roles" ? record.role_id : record.prompt_id,
-      agentDisplayVersion: String(kind === "roles" ? record.version : record.default_version), agentDisplaySource: JSON.stringify(record.source) });
+      ...(kind === "roles" ? {} : { agentDisplayVersion: String(record.default_version) }), agentDisplaySource: JSON.stringify(record.source) });
     return node;
   };
   const displayField = (tag, className, kind, record, field) => {

@@ -39,7 +39,7 @@ async function originalWork(memory: MemoryService, adapter: Awaited<ReturnType<t
   work = store.update(owner.actor_id, work.work_id, null, { session_id: session.session_id });
   const original_input = { input_id: crypto.randomUUID(), text, written_by: "person" as const, occurred_at: new Date().toISOString() };
   const run = await adapter.start({ ...owner, session, workspace: "none", task: text, role_id: "assistant", original_input,
-    role: { role_id: "assistant", workspace: "none", version: 1, execution: "read-only", prompts: [], host_tools: [],
+    role: { role_id: "assistant", workspace: "none", execution: "read-only", prompts: [], host_tools: [],
       memory: await memory.forRun({ actor_id: owner.actor_id, project_id: owner.project_id, consumer: "assistant" }, { query: text }) } });
   await until(async () => (await adapter.read(run.ref)).phase === "completed", "accepted canonical original");
   store.addRound(work.work_id, { run_id: run.ref.run_id, text, materials: [], context: null, started_at: original_input.occurred_at });

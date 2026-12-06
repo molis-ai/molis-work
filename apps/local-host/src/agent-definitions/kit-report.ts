@@ -6,7 +6,6 @@ import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/ass
 import { KIT_AGENT_DEFINITIONS_PROVIDER_ID, KIT_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/kit";
 import { ASSISTANT_AGENT, ASSISTANT_ROLE_ID } from "../assistant/assistant-agent.js";
 import { localPublisherKeyId } from "../installed-plugin-publisher.js";
-import { PRODUCT_VERSION } from "../product-version.js";
 import type { ProjectPluginHost } from "../project-plugin-ports.js";
 import { kitPluginSource, kitPluginWords, scopeInstallations } from "../scope-installations.js";
 import { PROMPT_USES_KEPT, type AgentDefinitions } from "./agent-definitions.js";
@@ -65,7 +64,7 @@ function ownerEntries(definitions: AgentDefinitions, owner: AgentDefinitionRegis
     const tools = placed.tools(role).slice(0, 64);
     const copy = display?.roles[role.role_id];
     return { ...common, kind: "role", entry_id: `${placed.pack}/${owner.owner_id}/role:${role.role_id}`, name: (copy?.name ?? role.name).slice(0, 200), description: (copy?.purpose ?? role.purpose).slice(0, 2000),
-      version: { label: say.version(role.version) }, declares: { ...common.declares, tools }, where: [], usage: usage(role.prompt_ids.map(id => `${owner.owner_id}/${id}`)),
+      declares: { ...common.declares, tools }, where: [], usage: usage(role.prompt_ids.map(id => `${owner.owner_id}/${id}`)),
       manage: { href: "/settings/characters", label: say.characters }, export: "reference", ref: roleRef(role),
       role: { subagent: Boolean(role.subagent), execution: role.execution, host_tools: tools } };
   });
@@ -74,7 +73,7 @@ function ownerEntries(definitions: AgentDefinitions, owner: AgentDefinitionRegis
 
 function assistantEntry(owner: AgentDefinitionRegistration, common: Common, usage: (keys: string[]) => KitUsage, say: ReturnType<typeof words>): KitReportedEntry {
   const tools = [...new Set(ASSISTANT_AGENT.roles.flatMap(role => role.host_tools ?? []))].slice(0, 64);
-  return { ...common, kind: "role", entry_id: "assistant", name: say.assistant, description: say.assistantAbout, version: { label: PRODUCT_VERSION },
+  return { ...common, kind: "role", entry_id: "assistant", name: say.assistant, description: say.assistantAbout,
     declares: { ...common.declares, tools }, where: [], usage: usage(owner.prompts.map(prompt => `${owner.owner_id}/${prompt.prompt_id}`)),
     manage: { href: "/settings/assistant", label: say.assistant }, export: "reference", ref: ASSISTANT,
     role: { subagent: false, execution: ASSISTANT_AGENT.roles.find(role => role.role_id === ASSISTANT_ROLE_ID)?.execution ?? "read-only", host_tools: tools } };

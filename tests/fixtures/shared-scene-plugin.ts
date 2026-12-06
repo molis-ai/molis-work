@@ -166,7 +166,7 @@ export function createSharedScenePlugin(options: { pluginId?: string; name?: str
     events: { publishes: [], subscribes: [] },
     ui: { contributions: [] },
     agent: {
-      roles: [{ role_id: "reader", version: 1, name: "Alt Coder Reader", execution: "read-only" }],
+      roles: [{ role_id: "reader", name: "Alt Coder Reader", execution: "read-only" }],
       prompts: [{ prompt_id: "reader", version: 1 }],
     },
     actions: [bindingAction, runAction, enqueueAction, learningRunAction],

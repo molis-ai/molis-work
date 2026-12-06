@@ -431,7 +431,7 @@ test("agentRegistration propagates override_policy: protected on kind: agent pro
   const reg = agentRegistration(
     "system:protected-agent-test",
     { kind: "system", module: "protected-agent-test", title: "受保护角色测试" },
-    { prompts: [{ prompt_id: "guard-role", version: 1, layer: "base", override_policy: "protected" }], roles: [{ role_id: "guard", version: 1, name: "护栏", workspace: "none", execution: "read-only", prompts: ["guard-role"], host_tools: [] }] },
+    { prompts: [{ prompt_id: "guard-role", version: 1, layer: "base", override_policy: "protected" }], roles: [{ role_id: "guard", name: "护栏", workspace: "none", execution: "read-only", prompts: ["guard-role"], host_tools: [] }] },
     [{ prompt_id: "guard-role", version: 1, layer: "base", body: "固定护栏规则" }],
   );
   assert.equal(reg.prompts[0]?.override_policy, "protected");

@@ -96,7 +96,7 @@ export function agentDisplayModel(registrations: readonly AgentDefinitionRegistr
       const source = sources.get(role);
       if (!source || !sameSource(source.source, owner.source)) continue;
       const shown = words(source, "role", role.role_id, { name: role.name, purpose: role.purpose }, locale);
-      roles[role.role_id] = { version: role.version, name: shown.name!, purpose: shown.purpose! };
+      roles[role.role_id] = { name: shown.name!, purpose: shown.purpose! };
     }
     if (kind !== "role") for (const prompt of owner.prompts) {
       const source = sources.get(prompt);
@@ -143,7 +143,7 @@ export function agentSourceTitle(owner: AgentDefinitionRegistration, locale?: st
 
 export function displayAgentRole(role: AgentRoleView, model: DisplayModel): AgentRoleView {
   const owner = model[role.owner_id], words = owner?.roles[role.role_id];
-  return owner && words?.version === role.version && sameSource(owner.source, role.source) ? { ...role, name: words.name, purpose: words.purpose } : role;
+  return owner && words && sameSource(owner.source, role.source) ? { ...role, name: words.name, purpose: words.purpose } : role;
 }
 
 export function displayAgentPrompt(prompt: AgentPromptView, model: DisplayModel): AgentPromptView {

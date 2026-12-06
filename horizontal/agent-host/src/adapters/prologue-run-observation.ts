@@ -67,8 +67,8 @@ export function observeRun(recorder: ObservationRecorder, ref: AgentRunRef, froz
   };
   const end = (outcome: ObservationOutcome, detail: ObservationDetail = {}) => { flushReply(); record("agent.run", outcome, { stage: "ended", detail }); };
 
-  record("agent.run", "succeeded", { stage: "started", conditions, evidence: [text("task", start.task)],
-    detail: { role_id: frozen.role_id, role_version: frozen.role_version, execution: frozen.execution, ...(frozen.history ? { history: frozen.history } : {}) } });
+  record("agent.run", "succeeded", { stage: "started", conditions: { ...conditions, tools: [...frozen.host_tools] }, evidence: [text("task", start.task)],
+    detail: { role_id: frozen.role_id, execution: frozen.execution, ...(frozen.history ? { history: frozen.history } : {}) } });
   // The bodies in force are kept here because their owners keep only the current one (D1): what the model was told, not what it says now.
   if (start.prompts.length) record("agent.instructions", "succeeded", { conditions: { prompts: conditions.prompts }, evidence: start.prompts.map(prompt => text(`prompt:${prompt.prompt_id}`, prompt.body)) });
   // The materials the Host put into the round: the very text the model could read, and where each came from at the version read.

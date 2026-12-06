@@ -369,7 +369,7 @@ test("RAC-197 F-horiz-runtime-01: dual-plugin same-project isolation on real Pro
   const ownerB = { project_id: PROJECT, plugin_id: pluginB.id, install_id: pluginB.context(PROJECT).install_id, actor_id: "web-user" };
   const authority = {
     manifest: {
-      roles: [{ role_id: "worker", version: 1, execution: "workspace-write" as const, prompts: ["worker"], host_tools: ["start-command"] }],
+      roles: [{ role_id: "worker", execution: "workspace-write" as const, prompts: ["worker"], host_tools: ["start-command"] }],
       prompts: [{ prompt_id: "worker", version: 1 }],
     },
     prompts: [{ prompt_id: "worker", version: 1, body: "Work on the requested file.", layer: "role" as const }],
@@ -500,7 +500,7 @@ async function roundsSetup(t: TestContext, home = false, additionalConsumedIds: 
   return { localHost, reference, seen, owner, consumer, bystander, observers, consumerRuntime };
 }
 const ROUND_VIEW = { ref: { session_id: "s1", run_id: "r1" }, phase: "running", turns: [],
-  frozen: { role_id: "reader", role_version: 1, execution: "read-only", model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null }, activity: [], usage: { tokens: { input: 0, output: 0 } }, awaiting_input: [],
+  frozen: { role_id: "reader", execution: "read-only", model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null }, activity: [], usage: { tokens: { input: 0, output: 0 } }, awaiting_input: [],
   original_input: { ref: { session_id: "s1", input_id: "original-1", version: 1 }, text: "Use pnpm", written_by: "person", occurred_at: "2026-10-23T00:00:00.000Z" },
   memory_recalled: { method: "recall", injected: [{ memory_id: "m1", version: 1 }], omitted: [{ memory_id: "m2", version: 2 }], unavailable: [],
     selected: [{ memory_id: "m1", version: 1 }], retrievals: [{ receipt_id: "retrieval-1", outcome: "ready" }],
@@ -759,7 +759,7 @@ test("RAC-181 a wait under way when the person revokes a permission is refused o
 const DIRECTORY = [agent.listRuntimes, agent.availableRoles, agent.listActions];
 const MCP = [agent.listMcp, agent.saveMcp, agent.controlMcp];
 const LIBRARY = "fixture-library";
-const READER = { roles: [{ role_id: "reader", version: 1, name: "Reader", execution: "read-only" as const, prompts: ["reader"], host_tools: [] }], prompts: [{ prompt_id: "reader", version: 1 }], mcp: true };
+const READER = { roles: [{ role_id: "reader", name: "Reader", execution: "read-only" as const, prompts: ["reader"], host_tools: [] }], prompts: [{ prompt_id: "reader", version: 1 }], mcp: true };
 const server = (id: string) => ({ id, version: 1, label: id, enabled: true, transport: "http" as const, timeout_ms: 1000, credential: "none" as const, health: "connected" as const, tools: [], resources: [] });
 
 async function librarySetup(t: TestContext, home = false) {

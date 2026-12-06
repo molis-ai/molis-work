@@ -55,7 +55,6 @@ export interface OfferedRoleView {
   owner_id: string;
   source: AgentDefinitionSource;
   role_id: string;
-  version: number;
   name: string;
   purpose: string;
 }
@@ -237,7 +236,7 @@ export class AgentDefinitions {
     return installationScopes(this.scopes).filter(([, owner]) => owner.source.kind === "plugin").flatMap(([install_id, owner]) => owner.roles.flatMap(role => {
       const prompt = ownPrompt(owner, role);
       return prompt ? [{ install_id, owner_id: owner.owner_id, source: structuredClone(owner.source), role_id: role.role_id,
-        version: role.version, name: role.name, purpose: role.purpose }] : [];
+        name: role.name, purpose: role.purpose }] : [];
     }));
   }
 
@@ -268,7 +267,7 @@ export class AgentDefinitions {
         return Boolean(prompt && !isProtectedPrompt(prompt) && this.override(keyOf(owner.owner_id, id)) !== null);
       });
       return { key: keyOf(owner.owner_id, `role:${role.role_id}`), owner_id: owner.owner_id, source: structuredClone(owner.source), role_id: role.role_id,
-        version: role.version, name: role.name, purpose: role.purpose, execution: role.execution, workspace: role.workspace, subagent: Boolean(role.subagent),
+        name: role.name, purpose: role.purpose, execution: role.execution, workspace: role.workspace, subagent: Boolean(role.subagent),
         prompt_keys, edited };
     }));
   }
@@ -454,7 +453,7 @@ export function agentRegistration(ownerId: string, source: AgentDefinitionSource
   const roles: AgentRoleRegistration[] = manifest.roles.map(role => {
     const prompt_ids = role.prompts ?? manifest.prompts.map(prompt => prompt.prompt_id).filter(id => id !== manifest.compaction?.prompt_id && id !== manifest.ending_review?.prompt_id);
     const execution = role.execution ?? "read-only";
-    return { role_id: role.role_id, version: role.version, name: role.name, purpose: `${role.name}（${EXECUTION_WORDS[execution]}）`, execution,
+    return { role_id: role.role_id, name: role.name, purpose: `${role.name}（${EXECUTION_WORDS[execution]}）`, execution,
       workspace: role.workspace ?? "required", prompt_ids };
   });
   for (const child of manifest.subagents?.roles ?? []) {
@@ -465,7 +464,7 @@ export function agentRegistration(ownerId: string, source: AgentDefinitionSource
       businessRole.subagent = true;
       continue;
     }
-    roles.push({ role_id: child.role_id, version: child.version, name: child.name, purpose: `子任务：${child.name}（${EXECUTION_WORDS[execution]}）`, execution,
+    roles.push({ role_id: child.role_id, name: child.name, purpose: `子任务：${child.name}（${EXECUTION_WORDS[execution]}）`, execution,
       workspace: "required", prompt_ids: texts.some(text => text.prompt_id === child.role_id) ? [child.role_id] : [], subagent: true });
   }
   const declared = new Map(manifest.prompts.map(prompt => [prompt.prompt_id, prompt]));

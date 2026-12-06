@@ -36,7 +36,6 @@ export const SKILL_TOOLS = ["find-capabilities", "read-capability", "change-capa
 
 export interface AgentRoleDeclaration {
   role_id: string;
-  version: number;
   name: string;
   execution?: AgentRoleExecution;
   /**
@@ -62,7 +61,6 @@ export interface AgentSubagentRoleDeclaration {
   /** Explicit child tools; omission grants none. */
   host_tools?: string[];
   role_id: string;
-  version: number;
   name: string;
   execution?: AgentRoleExecution;
   /** Narrows which declared parent roles may dispatch this child. */

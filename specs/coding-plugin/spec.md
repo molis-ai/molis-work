@@ -309,7 +309,7 @@ TaskBoard/SubAgent/Plan/协同、Prompt Cache）。每条先写**今天是什么
 - **接线是真的。** `prologue-node.ts` 每次起 Run 都 `sdk.characters.create(...)` + `publish`，
   把 `characterRef` 挂到 Run 上。Prologue 的 Character 机制**在用**。
 - **管理一点没有。** 那个 character 是**从冻结角色现造的一次性投影**
-  （`id = role_id`、`version = role.version`、`tools = host_tools`），一 Run 一个，用完就扔。
+  （`id = role_id`、`tools = host_tools`），一 Run 一个，用完就扔。
   Prologue `character` 模块支持的东西——人设 CRUD、`active / disabled / tombstoned` 状态、
   skill / tool / mcp-server 绑定、按版本 CAS 写入、从目录安装、`BUILT_IN_CHARACTERS`——**一个都没接**。
 - 用户这边：6 个角色**编译进包**，加不了、改不了、也不能绑自己的工具集。

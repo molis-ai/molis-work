@@ -42,7 +42,7 @@ function codingHostFixture(root: string) {
   host.registerAction(agent.startRun, (_runtime, [, input]) => {
     starts.push(structuredClone(input));
     const run: AgentRunView = { ref: { session_id: input.session.session_id, run_id: `run-${runs.length + 1}` }, phase: "completed", started_at: "2026-09-22T00:00:00Z", ended_at: "2026-09-22T00:00:01Z",
-      frozen: { role_id: "reader", role_version: 1, execution: "read-only", model_id: "m", directory: input.directory, budget: null, skills: [], prompts: [], mcp_tools: [], host_tools: [], text_materials: (input.text_materials ?? []).map(({ text: _text, ...material }) => material) },
+      frozen: { role_id: "reader", execution: "read-only", model_id: "m", directory: input.directory, budget: null, skills: [], prompts: [], mcp_tools: [], host_tools: [], text_materials: (input.text_materials ?? []).map(({ text: _text, ...material }) => material) },
       turns: [{ turn_id: "u", kind: "user", text: input.task, at: null }, { turn_id: "a", kind: "assistant", text: "只读取了本轮目标", at: null }], activity: [], usage: { tokens: { input: 0, output: 0 } }, awaiting_input: [], command_outputs: [] };
     runs.push(run); return { ref: run.ref, frozen: run.frozen } as any;
   });

@@ -62,7 +62,7 @@ for (const change of ["unchanged", "remove", "class-off"] as const) test(`C1 act
     expanding = true; return result;
   } };
   const owner = { ...caller, install_id: "c1-install" }, session = await adapter.createSession({ ...owner, workspace: "business", title: "Omitted authority" });
-  const handle = await adapter.start({ ...owner, session, workspace: "business", role_id: "reader", task: "Inspect saved material", role: { role_id: "reader", version: 1,
+  const handle = await adapter.start({ ...owner, session, workspace: "business", role_id: "reader", task: "Inspect saved material", role: { role_id: "reader",
     workspace: "business", execution: "read-only", host_tools: [], prompts: [], memory: { ...chosen, skip: true, task: false, budget_chars: 100 }, actions: { tools: [view], client } } });
   await Promise.race([inB.promise, new Promise<never>((_resolve, reject) => { const timer = setTimeout(() => reject(new Error(`canonical B barrier not reached; seen=${seen.length}; joint=${recalledBoth}`)), 5000); timer.unref(); })]);
   if (change === "remove") await service.change(person, { memory_id: aId, expected_version: a.memory.version, action: "remove" });

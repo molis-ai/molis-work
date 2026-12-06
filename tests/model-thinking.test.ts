@@ -85,7 +85,7 @@ test("packed SDK: 开着时请求带上思考档、这一轮记下它；关着�
     resolveCredential: () => "test-only" });
   try {
     const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "user" }, directory = { canonical_path: project, realpath_verified: true };
-    const role = { role_id: "reader", version: 1, execution: "read-only" as const, prompts: [], host_tools: [] };
+    const role = { role_id: "reader", execution: "read-only" as const, prompts: [], host_tools: [] };
     const session = await adapter.createSession({ ...owner, directory, title: "thinking" });
     const done = async (ref: never) => { for (let i = 0; i < 200; i++) { const view = await adapter.read(ref); if (view.phase === "completed") return view; await new Promise(r => setTimeout(r, 25)); } throw new Error("run did not complete"); };
     const on = await done((await adapter.start({ ...owner, directory, session, task: "说一句话。", role_id: "reader", role })).ref as never);
@@ -129,7 +129,7 @@ test("packed SDK: 回答被输出上限截断时接着写，几段连成一条�
     resolveCredential: () => "test-only" });
   try {
     const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "user" }, directory = { canonical_path: project, realpath_verified: true };
-    const role = { role_id: "planner", version: 1, execution: "read-only" as const, prompts: [], host_tools: [] };
+    const role = { role_id: "planner", execution: "read-only" as const, prompts: [], host_tools: [] };
     const session = await adapter.createSession({ ...owner, directory, title: "continue" });
     const handle = await adapter.start({ ...owner, directory, session, task: "写一份计划。", role_id: "planner", role });
     let view = await adapter.read(handle.ref);

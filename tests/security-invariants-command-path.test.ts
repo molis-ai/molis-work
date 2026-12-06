@@ -67,7 +67,7 @@ async function approvedFakecheck(t: TestContext, path: (dirs: { outside: string 
     const directory = { canonical_path: project, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: "Command path" });
     const handle = await adapter.start({ ...owner, directory, session, task: "Run the check.", role_id: "builder",
-      role: { role_id: "builder", version: 1, execution: "workspace-write", prompts: [], host_tools: ["read-file", "run-command"] } } as never);
+      role: { role_id: "builder", execution: "workspace-write", prompts: [], host_tools: ["read-file", "run-command"] } } as never);
     const asked = await until(async () => {
       const review = queue.list("test", "pending")[0];
       const view = await adapter.read(handle.ref);

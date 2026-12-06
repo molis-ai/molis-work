@@ -43,11 +43,11 @@ export const codingAgentManifest: AgentManifest = {
   // A named child role brings the tools it declares, as far as its parent holds them (the user's "just give the tools"):
   // a parent that leaves one out of its dispatch list no longer fails the dispatch, and a child never exceeds its parent.
   subagents: { parent_role_ids: ["coordinator", "writers"], roles: [
-    { role_id: "coding-reader", version: 3, name: "代码调查", parent_role_ids: ["coordinator"], execution: "read-only", host_tools: ["ask-user", "read-file", "list", "search"] },
+    { role_id: "coding-reader", name: "代码调查", parent_role_ids: ["coordinator"], execution: "read-only", host_tools: ["ask-user", "read-file", "list", "search"] },
     // The independent reviewer may run checks such as tests in the main workspace; each command is a Host review and it has no file-writing tool.
     // It may read and wait on a background command its parent started (a long test run, say), without asking again and again.
-    { role_id: "coding-reviewer", version: 3, name: "独立评审", parent_role_ids: ["coordinator"], execution: "workspace-write", host_tools: ["ask-user", "read-file", "list", "search", "run-command", "command-output", "await-commands"] },
-    { role_id: "coding-builder", version: 3, name: "独立实现", parent_role_ids: ["writers"], execution: "workspace-write", host_tools: ["ask-user", "read-file", "list", "search", "write", "edit-file", "run-command"] },
+    { role_id: "coding-reviewer", name: "独立评审", parent_role_ids: ["coordinator"], execution: "workspace-write", host_tools: ["ask-user", "read-file", "list", "search", "run-command", "command-output", "await-commands"] },
+    { role_id: "coding-builder", name: "独立实现", parent_role_ids: ["writers"], execution: "workspace-write", host_tools: ["ask-user", "read-file", "list", "search", "write", "edit-file", "run-command"] },
   ] },
   mcp: true,
   compaction: { prompt_id: "coding-compaction", above_tokens: 12_000, window_ratio: 0.4 },
@@ -55,17 +55,14 @@ export const codingAgentManifest: AgentManifest = {
   // 2026-09-28 decision to continue an ending that only announces covers Coding too.
   ending_review: { prompt_id: "coding-ending-review" },
   skills: codingSkills.map(({ body: _body, body_by_locale: _localizedBodies, ...declaration }) => declaration),
-  // 3: the runtime swap took acknowledge-inputs away from every role; the coordinator, builder and writers gained board-open and
-  // board-plan, and the writers also write, edit-file and run-command to hand to their children (#2536).
   roles: [
     {
-      role_id: CODING_PLANNER_ROLE, version: 3, name: "规划者", execution: "read-only",
+      role_id: CODING_PLANNER_ROLE, name: "规划者", execution: "read-only",
       prompts: ["coding-base", "coding-planner"],
       host_tools: ["context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "read-file", "list", "search", "find-symbol"],
     },
     {
       role_id: CODING_READER_ROLE,
-      version: 3,
       name: "阅读者",
       execution: "read-only",
       prompts: ["coding-base", "coding-reader"],
@@ -74,7 +71,6 @@ export const codingAgentManifest: AgentManifest = {
     },
     {
       role_id: CODING_REVIEWER_ROLE,
-      version: 3,
       name: "评审者",
       // Reviewing is reading with a different question in mind, so it stays
       // read-only: a reviewer that could edit would be fixing, not reviewing.
@@ -84,7 +80,6 @@ export const codingAgentManifest: AgentManifest = {
     },
     {
       role_id: CODING_COORDINATOR_ROLE,
-      version: 3,
       name: "协作",
       // It holds run-command only so its independent reviewer can be given it: a subagent gets no tool its parent lacks.
       execution: "workspace-write",
@@ -98,7 +93,6 @@ export const codingAgentManifest: AgentManifest = {
     },
     {
       role_id: CODING_WRITERS_ROLE,
-      version: 3,
       name: "并行写入",
       // Parallel writers work in their own worktrees; the parent itself only
       // reads and reports; integration is a separate reviewed Host operation.
@@ -111,7 +105,6 @@ export const codingAgentManifest: AgentManifest = {
     },
     {
       role_id: CODING_BUILDER_ROLE,
-      version: 3,
       name: "构建者",
       // Edits and runs commands. Needs a Runtime that supports both under Host
       // approval, so it stays unavailable until one does.
@@ -123,7 +116,6 @@ export const codingAgentManifest: AgentManifest = {
     },
     {
       role_id: CODING_WRITER_ROLE,
-      version: 3,
       name: "改写者",
       // File-only work does not request command permission.
       execution: "text-edit",

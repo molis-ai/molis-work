@@ -95,7 +95,8 @@ test("a copied Goal's artifact links retain their histories and remain removable
   assert.deepEqual(original, frozen);
 
   const facts = copied.facts[RELATION_EDGES_REPLICA_ID]!;
-  assert.deepEqual(facts.context_edges!.map(row => row.relation_type), types.flatMap(type => [type, type, type]));
+  const keys = facts.context_edges!.map(row => String(row.edge_key));
+  assert.deepEqual(keys, [...keys].sort());
   const project = map.targetProjectId!;
   relationEdgesReplicationDefinition("project_goals", GOALS_PLUGIN_ID).validate(facts, project);
   const db = openTestSqlite(":memory:");

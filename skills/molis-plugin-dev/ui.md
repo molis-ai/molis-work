@@ -140,7 +140,7 @@ Feed / Inbox：随迁到 Plugin Runtime（FI-6）后，列表、详情、来源�
 
 要做：打开列表、点一行、主按钮、返回、空态、错误、搜索。只服务端渲 HTML、不写客户端，主路径点不动。
 
-搜索：内容来自系统搜索，插件声明搜索来源即可（见 [search.md](search.md)）。打开到对象时，用 `searchRow: { selector, idDataset }`（例如 `[data-page-id]`）让工作台点那一行；按标签打开（`molis-work:select-item`）的插件在打开舞台的视图上声明 `accepts_objects: true`。隔离页面若完整负责本次选择的读取、保存与打开，在处理器首次等待前同步 `event.preventDefault()` 接管；框架的可取消派发因此不再找行代点。只观察事件、仅处理其他分支时不接管；接管不是成功回执，也不表示撤销业务写入。没有完整处理器的行驱动页面继续按 `searchRow` 打开。工作台的对象标签名单（`apps/workbench/src/scripts/client/initialization.ts` 的 `itemTabs`）由宿主从运行中各插件 Manifest 写入页面的 `plugin_directory` 动态派生，内置与运行时安装的插件声明 `accepts_objects: true` 后均可按对象开标签（BL-388 已落地）。
+搜索：内容来自系统搜索，插件声明搜索来源即可（见 [search.md](search.md)）。打开到对象时，在视图上声明 `record_kinds`，页面用 `host.onOpenRecord` 接外壳的 `open-record`（有命中文字时用 SDK 的 `markRecordText` 标出，见 [elements.md](elements.md)）；自带插件旧的 `searchRow: { selector, idDataset }` 登记在各插件改完后删，新写的插件不要用；按标签打开（`molis-work:select-item`）的插件在打开舞台的视图上声明 `accepts_objects: true`。隔离页面若完整负责本次选择的读取、保存与打开，在处理器首次等待前同步 `event.preventDefault()` 接管；框架的可取消派发因此不再找行代点。只观察事件、仅处理其他分支时不接管；接管不是成功回执，也不表示撤销业务写入。没有完整处理器的行驱动页面继续按 `searchRow` 打开。工作台的对象标签名单（`apps/workbench/src/scripts/client/initialization.ts` 的 `itemTabs`）由宿主从运行中各插件 Manifest 写入页面的 `plugin_directory` 动态派生，内置与运行时安装的插件声明 `accepts_objects: true` 后均可按对象开标签（BL-388 已落地）。
 
 确认用 `dialog.mw-dialog`，不要 `window.confirm` / `alert` / `prompt`。异步失败 `showNote`。
 

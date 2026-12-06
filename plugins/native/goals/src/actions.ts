@@ -44,13 +44,16 @@ export type GoalNoteActionInput = Omit<RecordGoalNoteInput, "project_id" | "acto
 const limit = { type: "integer", minimum: 1, maximum: 100 };
 
 export const goalSearchKinds = [{ kind: "goal", title: "目标", surface: "goals", glyph: "target" }];
+/** Goals' search source rereads when the page becomes visible again; the policy is declared on the listing action (`search_source`). */
+const withSearchRefresh = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> =>
+  ({ ...definition, action: { ...definition.action, search_source: { kinds: goalSearchKinds, refresh: { revalidate_on_visible: true } } } });
 
 const goalSubjectReader = defineSubjectContextAction("goals.subject.read", 1, "goal", "目标上下文", ["goals:read"]);
 
 export const goalsActions = {
   subject: { ...goalSubjectReader, action: { ...goalSubjectReader.action, execution: { cost: "none" as const } } },
   /** System search: every current Goal with the same revision its context reader reports. */
-  searchEntries: defineSearchEntriesAction("goals.search.entries", 1, goalSearchKinds, "目标", ["goals:read"]),
+  searchEntries: withSearchRefresh(defineSearchEntriesAction("goals.search.entries", 1, goalSearchKinds, "目标", ["goals:read"])),
   /** What part of anything the person has in hand can do for Goals (specs/archive/contextual-interaction). */
   fragmentOffers: goalsFragmentOffersAction,
   /** 「被谁引用」 in the 成果库 (BL-646): the current Goals behind the link kinds Goals declares, by title; others are left out. */

@@ -136,7 +136,7 @@ Agent 会话等平台审批时，任务行用 `held_reviews: { session_id, ids }
 | `agent` | 正文放在插件定义（`PluginDefinition`）的 `agent_prompts` / `agent_skills`，模型指令放 `instructions`、方法正文放 `methods`，不放在 `registration` 上；插件运行时由 Host 登记（PG-051）。Manifest 声明不等于已经提供正文，缺失由 `tests/builtin-plugin-agent-texts.test.ts` 拒绝 |
 | 重编辑器 IIFE | `apps/local-host/src/web-assets.ts` 挂 `/assets/…`，页面再引 script。只打 bundle、不挂路径，浏览器 404 |
 | 项目启用连带 | Manifest `dependencies` 里写对方插件 id 并给 `enable_with: true`（今天有 Feed→Inbox）；必选输入口的同伴由端口自动推出，不用写；宿主把两者合成目录上的 `companions` |
-| 全局搜索 | 内容一律经系统搜索：声明搜索来源（[search.md](search.md)），不改 `global-search.ts`。打开到具体对象：在 `registration` 的 `workbench` 声明 `searchRow`；按标签打开（`molis-work:select-item`）的插件在打开舞台的视图上声明 `accepts_objects: true`（[elements.md](elements.md#ui)），不改 `global-search.ts` |
+| 全局搜索 | 内容一律经系统搜索：声明搜索来源（[search.md](search.md)），不改 `global-search.ts`。打开到具体对象：在视图上声明 `record_kinds` 并实现 `host.onOpenRecord`（`registration.workbench.searchRow` 是待删的旧登记）；按标签打开（`molis-work:select-item`）的插件在打开舞台的视图上声明 `accepts_objects: true`（[elements.md](elements.md#ui)），不改 `global-search.ts` |
 | SSOT | `docs/SSOT-MATRIX.md` 加一行 owner |
 
 ## 接到统一判断场景

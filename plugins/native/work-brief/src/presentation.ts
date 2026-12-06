@@ -13,8 +13,10 @@ const values = definePresentationValuesAction("work-brief.presentation.values", 
 const overview = definePresentationOverviewAction("work-brief.presentation.overview", 1, "简报首页概况", [...WORK_BRIEF_READ]);
 const subjectReader = defineSubjectContextAction("work-brief.subject.read", 1, BRIEF_KIND, "简报", [...WORK_BRIEF_READ]);
 const searchKinds = [{ kind: BRIEF_KIND, title: "简报", surface: WORK_BRIEF_PROJECT_PLUGIN_ID }];
-const entries = defineSearchEntriesAction("work-brief.search.entries", 1, searchKinds, "简报", [...WORK_BRIEF_READ]);
-export const workBriefSearchSource = { kinds: searchKinds, list_action: entries.capability_id, refresh: {} };
+const listed = defineSearchEntriesAction("work-brief.search.entries", 1, searchKinds, "简报", [...WORK_BRIEF_READ]);
+// The source announces its own changes (an empty policy), so the index trusts a listed revision until it is invalidated.
+const entries = { ...listed, action: { ...listed.action, search_source: { kinds: searchKinds, refresh: {} } } };
+export const WORK_BRIEF_SEARCH_ENTRIES = entries.capability_id;
 const subject = { ...subjectReader, action: { ...subjectReader.action, execution: { cost: "none" as const } } };
 export const workBriefPresentationActions = [values, overview, entries, subject];
 

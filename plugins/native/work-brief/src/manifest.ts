@@ -6,7 +6,7 @@ import { BRIEF_ARTIFACT_SCHEMA_VERSION, BRIEF_ARTIFACT_TYPE_ID, WORK_BRIEF_PLUGI
 import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT } from "./manifest-action-text.js";
 import { workBriefSync } from "./replication.js";
-import { workBriefPresentation, workBriefPresentationActions, workBriefSearchSource } from "./presentation.js";
+import { WORK_BRIEF_SEARCH_ENTRIES, workBriefPresentation, workBriefPresentationActions } from "./presentation.js";
 import { WORK_BRIEF_UI_CONTRIBUTION_ID } from "./ui.js";
 
 const PROJECT_ACTIONS = [...Object.values(workBriefActions), ...workBriefPresentationActions, briefArtifactPreview];
@@ -38,12 +38,11 @@ export const workBriefManifest: PluginManifest = {
   actions: localizeManifestActions(PROJECT_ACTIONS, ACTION_TEXT),
   read_groups: [{ group_id: "work-brief", title: "简报", title_text: { key: "work-brief.read-group.work-brief.title" },
     description: "项目的简报、它的版本与依据", description_text: { key: "work-brief.read-group.work-brief.description" },
-    actions: [workBriefActions.list.capability_id, workBriefActions.get.capability_id, workBriefActions.versions.capability_id, "work-brief.subject.read", workBriefSearchSource.list_action] }],
+    actions: [workBriefActions.list.capability_id, workBriefActions.get.capability_id, workBriefActions.versions.capability_id, "work-brief.subject.read", WORK_BRIEF_SEARCH_ENTRIES] }],
   databases: { partition: WORK_BRIEF_DATABASE },
   // The partition's own brief, as the personal space's overview shows it across partitions (§6.1).
   overview_projection: { kinds: ["brief"], refresh: {} },
   home: { refresh: {} },
-  search: { sources: [workBriefSearchSource] },
   sync: workBriefSync,
   capabilities: { provides: [], consumes: ["search.references"] },
   artifacts: {

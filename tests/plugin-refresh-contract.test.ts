@@ -2,10 +2,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { defineSearchEntriesAction } from "@molis-ai/molis-work-contracts/platform/actions";
+import { contributionPolicies } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_CONTRIBUTION_POINTS, isInvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { OVERVIEW_TABLE_SQL } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import { manifestAdvisories, parsePluginManifest, parsePluginPackageManifest, type InvalidateTarget, type ManifestAdvisory, type PluginRefreshPolicy, type RefreshEvent, type UiPluginClientHost } from "@molis-ai/molis-work-plugin-sdk";
 import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createOpenRecordHandler } from "@molis-ai/molis-work-plugin-sdk/open-record";
 import { DECLARATION_PLUGIN_ID, declarationManifest } from "./fixtures/declaration-manifest.js";
 
 // SLIM-20 / C-11. Adding either key to the public SDK type makes this constraint fail at compile time.
@@ -36,10 +39,9 @@ test("SLIM-20 C1 parses refresh declarations on views and aggregate slices throu
     permissions: ["notes:read", "notes:write"].map(permission => ({ permission, reason: "Store notes" })),
     databases: { partition: { version: 1, schema: OVERVIEW_TABLE_SQL, read_permission: "notes:read", write_permission: "notes:write" } },
     overview_projection: { kinds: ["task"], refresh },
-    ui: { contributions, views: [{ ...view, refresh, keep_alive: true, deep_link_aliases: ["notebook", "recent-notes"] }] },
-    home: { refresh }, mainline: { events_action: "notes.events", tasks_action: "notes.tasks", refresh },
-    badges: { query_action: "notes.unread", refresh },
-    search: { sources: [{ kinds, list_action: "notes.index", query_action: "notes.find", refresh }] },
+    ui: { contributions, views: [{ ...view, refresh, keep_alive: true, deep_link_aliases: ["notebook", "recent-notes"],
+      record_kinds: ["note"], embeddable: true }] },
+    home: { refresh }, mainline: { refresh }, badges: { refresh },
     actions: [
       { ...indexNotes, action: { ...indexNotes.action, search_source: { kinds, refresh } } },
       { ...saveNote, action: { ...saveNote.action, invalidates: ["view:notes", "home", "search"] } },
@@ -55,7 +57,6 @@ test("SLIM-20 C1 clamps only overflowing intervals and preserves the authored ma
   const parsed = parsePluginManifest(declarationManifest({
     ui: { contributions, views: [{ ...view, refresh: oversized, deep_link_aliases: ["recent-notes"] }] },
     home: { refresh: oversized }, mainline: { refresh: { interval_ms: 0 } }, badges: { refresh: { interval_ms: 1 } },
-    search: { sources: [{ kinds, refresh: oversized }, { kinds, refresh: { interval_ms: ceiling } }, { kinds }] },
     actions: [{ ...indexNotes, action: { ...indexNotes.action, search_source: { kinds, refresh: oversized } } }],
   }));
   assert.deepEqual(parsed.ui.views?.[0]?.refresh, capped);
@@ -63,7 +64,6 @@ test("SLIM-20 C1 clamps only overflowing intervals and preserves the authored ma
   assert.deepEqual(parsed.home?.refresh, capped);
   assert.equal(parsed.mainline?.refresh?.interval_ms, 0);
   assert.equal(parsed.badges?.refresh?.interval_ms, 1);
-  assert.deepEqual(parsed.search?.sources, [{ kinds, refresh: capped }, { kinds, refresh: { interval_ms: ceiling } }, { kinds }]);
   assert.deepEqual(parsed.actions?.[0]?.action.search_source, { kinds, refresh: capped });
   assert.equal(oversized.interval_ms, ceiling + 123);
 });
@@ -81,10 +81,13 @@ test("SLIM-20 C1 preserves omitted command invalidation and an explicit empty li
 test("SLIM-20 C1 an unusable refresh option leaves the source, its sibling and development-only references readable", () => {
   const source = { kinds, owner_data: { labels: ["alpha", "beta"] } };
   const other = { kinds, refresh: { action: "notes.not-yet-implemented" } };
-  const parsed = parsePluginManifest(declarationManifest({ search: { sources: [
-    { ...source, refresh: { interval_ms: "soon", triggers: ["notes.not-yet-subscribed"], revalidate_on_visible: true } }, other,
-  ] } }));
-  assert.deepEqual(parsed.search?.sources, [
+  const listing = (search_source: object, capability_id = indexNotes.capability_id) =>
+    ({ ...indexNotes, capability_id, action: { ...indexNotes.action, search_source } });
+  const parsed = parsePluginManifest(declarationManifest({ actions: [
+    listing({ ...source, refresh: { interval_ms: "soon", triggers: ["notes.not-yet-subscribed"], revalidate_on_visible: true } }),
+    listing(other, "notes.index.other"),
+  ] }));
+  assert.deepEqual(parsed.actions?.map(definition => definition.action.search_source), [
     { ...source, refresh: { triggers: ["notes.not-yet-subscribed"], revalidate_on_visible: true } }, other,
   ]);
 });
@@ -133,13 +136,13 @@ test("SLIM-20 K1 checks the policy where each view or aggregate declares it", ()
     permissions: ["notes:read", "notes:write"].map(permission => ({ permission, reason: "Store notes" })),
     databases: { partition: { version: 1, schema: OVERVIEW_TABLE_SQL, read_permission: "notes:read", write_permission: "notes:write" } },
     home: { refresh }, overview_projection: { kinds: ["task"], refresh }, mainline: { refresh }, badges: { refresh },
-    ui: { contributions, views: [{ ...view, refresh }] }, search: { sources: [{ kinds }, { kinds, refresh }] },
+    ui: { contributions, views: [{ ...view, refresh }] },
     actions: [saveNote, { ...indexNotes, action: { ...indexNotes.action, search_source: { kinds, refresh } } }],
   });
   const parsed = parsePluginManifest(declarationManifest(parts(bad)));
   const notes = locations(manifestAdvisories(parsed));
   // Every policy gets the same references checked, including the action form of a search source.
-  const paths = ["ui.views[0]", "home", "overview_projection", "mainline", "badges", "search.sources[1]", "actions[1].action.search_source"];
+  const paths = ["ui.views[0]", "home", "overview_projection", "mainline", "badges", "actions[1].action.search_source"];
   const expected = paths.flatMap(path => [
     ["undeclared-refresh-action", path + ".refresh.action"], ["unsubscribed-trigger", path + ".refresh.triggers[2]"],
     ["short-refresh-interval", path + ".refresh.interval_ms"],
@@ -161,7 +164,7 @@ test("SLIM-20 K1 checks direct invalidate calls only when there is code and no r
     ["README.md", "host.invalidate()"],
   ])), []);
   for (const receiver of [{ ui: { contributions, views: [view] } }, { home: {} }, { mainline: {} }, { badges: {} },
-    { search: { sources: [{ kinds }] } }, { actions: [indexNotes] }]) {
+    { actions: [indexNotes] }]) {
     assert.deepEqual(manifestAdvisories(parsePluginManifest(declarationManifest(receiver)), sources), []);
   }
 });
@@ -181,4 +184,68 @@ test("SLIM-20 K1 author notes resolve through the platform language packs", () =
       assert.equal(text, pack.messages[message.key]);
     }
   }
+});
+
+test("SLIM-20 C3 one list of contribution points drives the topics and every surface a Manifest opts into", () => {
+  const topics = PLUGIN_CONTRIBUTION_POINTS.flatMap(point => point.topic ? [point.topic] : []);
+  for (const topic of ["self", ...topics, "view:notes"]) assert.equal(isInvalidateTopic(topic), true, topic);
+  for (const topic of ["view:", "overveiw", "", 1]) assert.equal(isInvalidateTopic(topic), false, String(topic));
+  const refresh = { revalidate_on_visible: true };
+  const manifest = parsePluginManifest(declarationManifest({
+    permissions: ["notes:read", "notes:write"].map(permission => ({ permission, reason: "Store notes" })),
+    databases: { partition: { version: 1, schema: OVERVIEW_TABLE_SQL, read_permission: "notes:read", write_permission: "notes:write" } },
+    ui: { contributions, views: [{ ...view, refresh }] }, home: {}, overview_projection: { kinds: ["task"], refresh }, mainline: { refresh },
+    actions: [saveNote, { ...indexNotes, action: { ...indexNotes.action, search_source: { kinds, refresh } } }],
+  }));
+  assert.deepEqual(contributionPolicies(manifest).map(({ point, topic, path, refresh: policy }) => [point, topic, path, Boolean(policy)]), [
+    ["home", "home", "home", false],
+    ["search", "search", "actions[1].action.search_source", true],
+    ["overview", "overview", "overview_projection", true],
+    ["mainline", "mainline", "mainline", true],
+    ["views", "view:notes", "ui.views[0]", true],
+  ]);
+  // An authored Manifest of the wrong shape is read, never thrown on.
+  assert.deepEqual(contributionPolicies({ ui: { views: [null, { view_id: 3 }] }, actions: "x", home: [] }), []);
+});
+
+test("SLIM-20 C3 taking part is declared on an action: the removed block pointers are no longer read", () => {
+  const parsed = parsePluginManifest(declarationManifest({
+    mainline: { events_action: "notes.events", tasks_action: "notes.tasks" }, badges: { query_action: "notes.unread" },
+    search: { sources: [{ kinds, list_action: indexNotes.capability_id }] }, actions: [indexNotes],
+  }));
+  assert.deepEqual(contributionPolicies(parsed).map(policy => policy.point), ["search", "mainline", "badges"]);
+  assert.deepEqual(parsed.actions?.[0]?.action.search_source, indexNotes.action.search_source);
+});
+
+test("SLIM-20 C3 view fields for the shell's directory drop an unusable value and keep the view", () => {
+  const parsed = parsePluginManifest(declarationManifest({ ui: { contributions: [...contributions, `${DECLARATION_PLUGIN_ID}.side`], views: [
+    { ...view, record_kinds: ["note", 7], embeddable: "yes", keys: 4 },
+    { ...view, view_id: "side", slot: "side", title: "Side", record_kinds: ["memo"], embeddable: true, keys: "Mod+Shift+N" },
+  ] } }));
+  const [first, second] = parsed.ui.views ?? [];
+  assert.deepEqual(first?.record_kinds, ["note"]);
+  assert.equal(Object.hasOwn(first ?? {}, "embeddable"), false);
+  assert.equal(Object.hasOwn(first ?? {}, "keys"), false);
+  assert.deepEqual([second?.record_kinds, second?.embeddable, second?.keys], [["memo"], true, "Mod+Shift+N"]);
+});
+
+test("SLIM-20 C3 open-record reaches one page handler, and only a shown record counts", async () => {
+  const page = new AbortController();
+  const records = createOpenRecordHandler(page.signal);
+  const request = { kind: "note", id: "n1", text: "quartz", reason: "search" } as const;
+  assert.equal(await records.receive(request), false, "no handler");
+  const seen: string[] = [];
+  let firstSignal: AbortSignal | undefined;
+  records.onOpenRecord((asked, signal) => { firstSignal = signal; seen.push(`first:${asked.id}`); return true; });
+  assert.equal(await records.receive(request), true);
+  const off = records.onOpenRecord(asked => { seen.push(`second:${asked.reason}`); return false; });
+  assert.equal(firstSignal?.aborted, true, "a later handler replaces the earlier one");
+  assert.equal(await records.receive({ ...request, reason: "restore" }), false, "the page may decline");
+  off();
+  records.onOpenRecord(() => { throw new Error("broken page"); });
+  assert.equal(await records.receive(request), false, "a throw reads as not shown");
+  records.onOpenRecord(() => true);
+  page.abort();
+  assert.equal(await records.receive(request), false, "nothing after the page's port is gone");
+  assert.deepEqual(seen, ["first:n1", "second:restore"]);
 });

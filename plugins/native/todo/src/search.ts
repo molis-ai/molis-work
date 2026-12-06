@@ -15,7 +15,8 @@ const composerPick: ActionDefinition<ComposerPickInput, ComposerPickOutput> = {
 };
 
 const searchEntries = defineSearchEntriesAction("todo.search.entries", 1, [{ kind: TODO_SUBJECT_KIND, title: "待办", surface: TODO_PROJECT_PLUGIN_ID, glyph: "check" }], "待办", ["todo:read"]);
-export const todoSearchSource = { kinds: searchEntries.action.search_source!.kinds, list_action: searchEntries.capability_id, refresh: { revalidate_on_visible: true } };
+/** The source and its refresh policy are declared on the listing action (`search_source`). */
+const todoSearchSource = { kinds: searchEntries.action.search_source!.kinds, refresh: { revalidate_on_visible: true } };
 
 /** Todo's part in the system search and in object reading (the Assistant's "this todo"). */
 export const todoSearchActions = {

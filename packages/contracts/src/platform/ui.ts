@@ -550,6 +550,20 @@ export interface UiPageInteraction {
   destroy(): void;
 }
 
+/**
+ * What the shell asks a plugin page to show (replaces the registration's `searchRow`, `recordRow` and the shell's DOM search highlight).
+ * The shell never reads the page's document: the page finds the record and, given `text`, marks it itself.
+ */
+export interface OpenRecordRequest {
+  /** The record's kind, one of the view's `record_kinds`; omitted when the link names only an id. */
+  readonly kind?: string;
+  readonly id?: string;
+  /** Plain text to find and mark inside the record (a search hit). Never markup. */
+  readonly text?: string;
+  /** Why the shell asks. A page may ignore `restore` (reopening the record last shown before a reload). */
+  readonly reason: "search" | "restore" | "link";
+}
+
 /** The public client factory input. DOM types are supplied by browser consumers, never imported by this package. */
 export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media = Element> extends UiPageFiles<Media>, UiPageDialogs, UiPageActions {
   readonly root: Element;
@@ -563,6 +577,11 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
   onRefresh(handler: (event: RefreshEvent) => void | Promise<void>): () => void;
   /** Invalidate this plugin's own views or aggregate slices, skipping the originating page. */
   invalidate?(target?: InvalidateTarget): void;
+  /**
+   * Answer the shell's `open-record` for a kind this view lists in `record_kinds`. Resolve `true` once the record is shown; `false`,
+   * a throw or no handler makes the shell say so in one quiet line. One handler per page; a later one replaces it. Returns the unsubscribe.
+   */
+  onOpenRecord?(handler: (request: OpenRecordRequest, signal: AbortSignal) => boolean | Promise<boolean>): () => void;
   connectionSlot(request: UiConnectionSlotRequest<Element>): Promise<UiConnectionSlotChoice | null>;
   /**
    * The platform's connection card at `place`, an empty element the page leaves where the account is missing. The shell draws it

@@ -4371,6 +4371,13 @@ export interface PluginContextLedgerWriter {
 
 export type PluginContribution = PluginIntegrationContribution | PluginAppContribution;
 
+export interface PluginContributionPolicy {
+    readonly point: PluginContributionPoint["id"];
+    readonly topic: InvalidateTopic;
+    readonly path: string;
+    readonly refresh?: PluginRefreshPolicy;
+}
+
 export interface PluginDataExportResult {
     readonly format: typeof PLUGIN_DATA_EXPORT_FORMAT;
     readonly version: typeof PLUGIN_DATA_EXPORT_VERSION;
@@ -5203,17 +5210,14 @@ export interface PluginManifest {
     home?: {
         readonly refresh?: PluginRefreshPolicy;
     };
-    search?: {
-        readonly sources: readonly SearchSourceDeclaration[];
-    };
     mainline?: {
-        readonly events_action?: string;
-        readonly tasks_action?: string;
         readonly refresh?: PluginRefreshPolicy;
     };
     badges?: {
-        readonly query_action?: string;
         readonly refresh?: PluginRefreshPolicy;
+    };
+    observation?: {
+        readonly coverage?: readonly import("@molis-ai/molis-work-contracts/platform/plugin-registration").PluginObservationCoverageDeclaration[];
     };
     push?: import("platform/plugin-partition").PluginPushDeclaration;
     market?: import("platform/plugin-partition").PluginMarketDeclaration;
@@ -7313,8 +7317,6 @@ export interface SearchOpenTarget {
 
 export interface SearchSourceDeclaration {
     readonly kinds: readonly SearchSourceKind[];
-    readonly list_action?: string;
-    readonly query_action?: string;
     readonly refresh?: PluginRefreshPolicy;
 }
 
@@ -8803,6 +8805,8 @@ export declare function bindWorkflowContentHandlers(definitions: WorkflowContent
 export declare function browserSiteDeclarations(manifest: {
     readonly permissions: readonly PluginPermissionDeclaration[];
 }): readonly string[];
+
+export declare function contributionPolicies(manifest: PluginManifest | Readonly<Record<string, unknown>>): PluginContributionPolicy[];
 
 export declare function declaredUndo(view: ActionView, output: unknown): DeclaredUndo | null;
 

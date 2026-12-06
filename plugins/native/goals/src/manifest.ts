@@ -1,7 +1,7 @@
 import { goalApprovalOutcomes, goalSectionsDeclaration, goalSectionsTracking } from "./sync-sections.js";
 import { PLUGIN_ATTENTION_READ_PERMISSION, PLUGIN_ATTENTION_WRITE_PERMISSION, PLUGIN_CONTEXT_LEDGER_READ_PERMISSION, PLUGIN_CONTEXT_LEDGER_WRITE_PERMISSION, PROJECT_JOURNAL_PERMISSION, type PluginManifest, type PluginRouteDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { GOALS_TREE_UI_CONTRIBUTION_ID } from "./tree-ui.js";
-import { GOALS_ACTIONS, goalsActions, goalSearchKinds } from "./actions.js";
+import { GOALS_ACTIONS } from "./actions.js";
 import { goalsDemoSeedAction } from "./demo-seed.js";
 import { GOALS_PROJECT_DATABASE } from "./project-database.js";
 import { goalsPresentation, goalsPresentationActions } from "./presentation.js";
@@ -84,7 +84,6 @@ export const goalsManifest: PluginManifest = {
   actions: localizeManifestActions([...GOALS_ACTIONS, goalsDemoSeedAction, ...goalsPresentationActions], ACTION_TEXT),
   presentation: goalsPresentation,
   home: { refresh: { revalidate_on_visible: true } },
-  search: { sources: [{ kinds: goalSearchKinds, list_action: goalsActions.searchEntries.capability_id, refresh: { revalidate_on_visible: true } }] },
   mainline: { refresh: { revalidate_on_visible: true } },
   // What another plugin's background task may be let read, one switch per group (specs/proactive-assistant/schedule-task-reads.md §3.2).
   read_groups: [{ group_id: "goals", title: "目标", title_text: { key: "goals.read-group.goals.title" },

@@ -12,12 +12,12 @@ const kinds = [
 ];
 const itemReader = defineSubjectContextAction("jelly.item.subject.read", 1, JELLY_ITEM_SUBJECT_KIND, "Jelly 日程", ["jelly:read"]);
 const noteReader = defineSubjectContextAction("jelly.note.subject.read", 1, JELLY_NOTE_SUBJECT_KIND, "Jelly 随手记", ["jelly:read"]);
+const searchEntries = defineSearchEntriesAction("jelly.search.entries", 1, kinds, "Jelly 日程与随手记", ["jelly:read"]);
 export const jellySearchActions = {
-  entries: defineSearchEntriesAction("jelly.search.entries", 1, kinds, "Jelly 日程与随手记", ["jelly:read"]),
+  entries: { ...searchEntries, action: { ...searchEntries.action, search_source: { kinds, refresh: { revalidate_on_visible: true } } } },
   item: { ...itemReader, action: { ...itemReader.action, execution: { cost: "none" as const } } },
   note: { ...noteReader, action: { ...noteReader.action, execution: { cost: "none" as const } } },
 };
-export const jellySearchSource = { kinds, list_action: jellySearchActions.entries.capability_id, refresh: { revalidate_on_visible: true } };
 
 const itemText = (item: JellyItem | JellySeries) => [item.notes, item.start_date === item.end_date ? item.start_date : `${item.start_date} — ${item.end_date}`].filter(Boolean).join("\n");
 const noteTitle = (note: JellyNote) => note.title.trim() || [...note.body.trim().split("\n", 1)[0]!.replace(/^#+\s*/u, "")].slice(0, 80).join("") || "随手记";

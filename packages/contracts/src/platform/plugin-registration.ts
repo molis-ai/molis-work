@@ -133,7 +133,7 @@ export interface PluginWorkbenchRegistration {
  * specs/archive/repository-anti-corruption/privileges.md).
  */
 /** One decision outcome digest computed from the owning plugin's immutable rows. */
-/** One observation coverage fact declared by a built-in plugin package for the platform's coverage register. */
+/** One observation coverage fact a plugin declares for the platform's coverage register, in its Manifest's `observation.coverage`. */
 export interface PluginObservationCoverageDeclaration {
   readonly fact: string;
   readonly entries: readonly ("plugin" | "workbench" | "cli" | "mcp" | "agent" | "workflow" | "schedule" | "background" | "host" | "desktop")[];

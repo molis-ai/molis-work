@@ -8,7 +8,6 @@ import { IMAGES_DATABASE } from "./database.js";
 import { IMAGES_IMAGE_GENERATION } from "./image-generation.js";
 import { imagesSync } from './replication.js';
 import { IMAGES_PERSON_SETTINGS } from "./connections.js";
-import { imageSearchSource } from "./search.js";
 
 export const IMAGES_UI_CONTRIBUTION_ID = "io.molis.work.native.images.ui.v1";
 const routes: PluginRouteDeclaration[] = [
@@ -38,8 +37,7 @@ export const imagesManifest: PluginManifest = {
   databases: { partition: IMAGES_DATABASE },
   // Its generations in the Home's list of background work, read from its own library without starting it (V17, batch 108).
   overview_projection: { kinds: ["background_task"], refresh: { revalidate_on_visible: true } },
-  search: { sources: [imageSearchSource] },
-  mainline: { tasks_action: imagesActions.backgroundTasks.capability_id, refresh: { revalidate_on_visible: true } },
+  mainline: { refresh: { revalidate_on_visible: true } },
   person_settings: { keys: IMAGES_PERSON_SETTINGS },
   owner_files: IMAGES_OWNER_FILES,
   image_generation: IMAGES_IMAGE_GENERATION,

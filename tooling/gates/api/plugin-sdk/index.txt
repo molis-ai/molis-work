@@ -302,6 +302,7 @@ export type { MaterialSourceContent } from "@molis-ai/molis-work-contracts/servi
 export type { MaterialUpload } from "@molis-ai/molis-work-contracts/services/materials";
 export type { MissedRun } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { ObjectLinkPlace } from "@molis-ai/molis-work-contracts/platform/object-link";
+export type { OpenRecordRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 export type { OpenTarget } from "@molis-ai/molis-work-contracts/platform/actions";
 
 export interface OtherEditMark {

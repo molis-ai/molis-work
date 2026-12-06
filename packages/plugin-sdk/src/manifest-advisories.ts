@@ -1,5 +1,5 @@
 import { HOST_EVENT_TYPES } from "@molis-ai/molis-work-contracts/platform/plugin-events";
-import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_PACKAGE_FILES, contributionPolicies } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentManifest, AgentPromptDeclaration, AgentRoleDeclaration, AgentSubagentRoleDeclaration, AgentSubagentsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { OwnedTextRef, UiFileProblem } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isRecord } from "./json-value.js";
@@ -70,35 +70,28 @@ export function manifestAdvisories(manifest: unknown, files?: ReadonlyMap<string
     if (isRecord(entry) && typeof entry.event_type_id === "string") events.add(entry.event_type_id);
   }
 
-  const search = record(manifest.search);
-  let hasReceiver = Array.isArray(search?.sources);
-  function inspectSurface(value: unknown, path: string): void {
-    if (!isRecord(value)) return;
-    hasReceiver = true;
-    const refresh = record(value.refresh);
-    if (!refresh) return;
+  // Every surface the Manifest opts into, from the platform's one list of contribution points (views, aggregates, search sources).
+  const policies = contributionPolicies(manifest);
+  for (const { path, refresh: value } of policies) {
+    const refresh = record(value);
+    if (!refresh) continue;
     for (const [index, trigger] of list(refresh.triggers).entries()) {
       if (typeof trigger === "string" && !events.has(trigger)) note("unsubscribed-trigger", `${path}.refresh.triggers[${index}]`);
     }
     if (typeof refresh.action === "string" && !actionIds.has(refresh.action)) note("undeclared-refresh-action", `${path}.refresh.action`);
     if (typeof refresh.interval_ms === "number" && refresh.interval_ms < SUGGESTED_MIN_INTERVAL_MS) note("short-refresh-interval", `${path}.refresh.interval_ms`);
   }
-
-  for (const key of ["home", "overview_projection", "mainline", "badges"]) inspectSurface(manifest[key], key);
-  for (const [index, view] of list(record(manifest.ui)?.views).entries()) inspectSurface(view, `ui.views[${index}]`);
-  for (const [index, source] of list(search?.sources).entries()) inspectSurface(source, `search.sources[${index}]`);
   for (const [index, definition] of actions.entries()) {
     if (!isRecord(definition) || !isRecord(definition.action)) continue;
     const { action } = definition;
     const path = `actions[${index}].action`;
-    inspectSurface(action.search_source, `${path}.search_source`);
     if (definition.operation === "query" && Object.hasOwn(action, "invalidates")) note("query-invalidates", `${path}.invalidates`);
     if (!Array.isArray(action.invalidates)) continue;
     for (const [i, topic] of action.invalidates.entries()) {
       if (!isInvalidateTopic(topic)) note("unknown-invalidate-topic", `${path}.invalidates[${i}]`);
     }
   }
-  if (!hasReceiver && files) {
+  if (!policies.length && files) {
     for (const [file, source] of files) {
       if (/\.[cm]?[jt]sx?$/iu.test(file) && callsInvalidate(source)) note("invalidate-without-receiver", file, file);
     }

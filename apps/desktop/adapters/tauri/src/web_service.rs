@@ -1,5 +1,5 @@
 use crate::native_language::tr;
-use crate::runtime_env::service_environment;
+use crate::runtime_env::{service_environment, set_service_environment};
 use crate::web_identity::Answer;
 use semver::Version;
 use serde::Deserialize;
@@ -804,10 +804,9 @@ pub(crate) fn start_molis_work_web(
         }
     };
     let mut command = Command::new(&bin);
-    command
-        .args(["--home", home.to_str().unwrap_or_default()])
-        .envs(service_environment())
-        .env("MOLIS_WORK_HOME", &home);
+    command.args(["--home", home.to_str().unwrap_or_default()]);
+    // C-06: the service gets only the allowed names, not everything the App was started with.
+    set_service_environment(&mut command, service_environment()).env("MOLIS_WORK_HOME", &home);
     let child = command
         .stdin(Stdio::null())
         .stdout(stdout)

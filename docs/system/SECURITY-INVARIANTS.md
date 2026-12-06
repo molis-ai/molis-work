@@ -22,6 +22,8 @@
 
 Manifest 的 Agent 声明忽略未知字段并在开发期提醒，`databases`、`owner_files` 等安全块继续拒绝未知字段。依据为用户 12-05：忽略，开发时提醒（总规范 §5.9 第 126 条）。[S-105](security-invariants/S-105.md)
 
+桌面起本机服务时先清空环境，只放回 `runtime_env.rs` 里 `ALLOWED` 这一份白名单。App 启动时带着的密钥和加载代码的变量不会传给服务（C-06）。[S-desktop-host-environment](security-invariants/S-desktop-host-environment.md)
+
 每条不变量独立放在 [security-invariants/](security-invariants/)。旧 ID 保留；新增使用 `S-<语义名称>.md`，例如 `S-plugin-route-origin.md`，不再争用连续编号。文件里保留一行五列记录；修改只触及该不变量的文件。跨边界同一事实仍须共同评审，不能通过拆文件放宽断言。
 
 查阅完整表：运行 `node scripts/gates/security-invariants.mjs --report`（直接读这些记录，不提交第二份总表）。

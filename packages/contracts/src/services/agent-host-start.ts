@@ -521,6 +521,12 @@ export interface AgentActionClient {
   direct?(view: ActionView): boolean;
   invoke(reference: ExactActionReference, input: unknown, signal?: AbortSignal,
     memorySelection?: { assert_current(): void }, review?: AgentActionReviewControl): Promise<unknown>;
+  /**
+   * Trusted Host composition only: the frozen model's text budget for the `auto` Skills this round reads of its own choice
+   * (`skillAutoChars` of its context window, user decision D-15). The client writes it into the `skill_round.auto_chars` of its
+   * later calls. Absent: the client's calls carry no budget.
+   */
+  budgetSkills?(autoChars: number): void;
 }
 
 export interface AgentFrozenRole {

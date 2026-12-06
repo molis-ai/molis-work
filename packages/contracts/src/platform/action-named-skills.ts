@@ -27,11 +27,17 @@ export interface ActionSkillRound {
   /** `local`: a local Agent engine runs the round, so a `native_only` Skill may be read. */
   readonly engine?: "builtin" | "local";
   /**
-   * The round these reads belong to, as its owner numbers it. Only a call that carries it is a round's own pick: the catalog lets a
-   * round read at most `SKILL_ROUND_AUTO_LIMIT` different `auto` Skills the person did not name (the next is `over_limit`) and
-   * records each as used. A read without it (the freeze of the named list, the person's preview) counts and records nothing.
+   * The round these reads belong to, as its owner numbers it. Only a call that carries it is a round's own pick: the catalog adds up
+   * the `auto` Skills the person did not name against `auto_chars` (one past it is `over_limit`) and records each as used. A read
+   * without it (the freeze of the named list, the person's preview) counts and records nothing.
    */
   readonly round?: string;
+  /**
+   * The text budget, in code points, of the `auto` Skill bodies this round reads of its own choice: `skillAutoChars` of the round's
+   * model context window, written by the round's own client once the model is frozen (user decision D-15). Absent while the window
+   * is not known: no budget.
+   */
+  readonly auto_chars?: number;
   /** `false`: the person asked for this round without automatic Skills, so an `auto` Skill outside `named` is `not_named`. */
   readonly auto?: false;
 }

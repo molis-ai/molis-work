@@ -165,6 +165,7 @@ function frozenActionClient(source: AgentActionClient, validateCharacter: (() =>
         assertCurrent: () => { validateCharacter?.(); held.assertCurrent(); } };
     } } : {}),
     invoke: async (ref, input, signal, memorySelection, review) => { validateCharacter?.(); return source.invoke(ref, input, signal, memorySelection, review); },
+    ...(source.budgetSkills ? { budgetSkills: source.budgetSkills.bind(source) } : {}),
   };
 }
 

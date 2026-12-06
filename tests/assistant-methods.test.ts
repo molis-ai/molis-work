@@ -220,6 +220,13 @@ test("B1 B3 SKP-10: an Assistant round reads an auto assistant-only Skill throug
     };
     const auto = await readBody([]);
     assert.deepEqual([auto.ok, auto.body?.includes("先读 references/template.md")], [true, true], "the round reads its own auto Skill's body");
+    // SKL-02 D-15: once the Runtime hands the round its model's budget, the round's own reads are held to it, and the answer says how many were cut.
+    const budgeted = await assistantAuthority(h.host, work, () => new Set(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, []).actions?.("prologue");
+    assert.ok(budgeted?.budgetSkills, "the Assistant's round client takes its model's budget");
+    budgeted.budgetSkills(1);
+    const cut = await budgeted.invoke({ capability_id: skillCatalogActions.readBodies.capability_id, version: skillCatalogActions.readBodies.version, provider_id: SKILLS_PROVIDER_ID },
+      { refs: [offer.ref] }) as { results: Array<{ ok: boolean; reason?: string }>; cut?: number };
+    assert.deepEqual([cut.results[0]?.reason, cut.cut], ["over_limit", 1]);
     await setState("manual", 1);
     assert.equal((await readBody([])).reason, "not_named", "a manual Skill nobody named is not readable");
     assert.equal((await readBody([offer.ref])).ok, true, "the person's named list makes it readable");

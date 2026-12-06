@@ -30,7 +30,7 @@ const NAMED_SKILL_REFUSED: Record<SkillReadRefusal, string> = {
   not_current: "它已经更新或移除，要重新选一次",
   off: "它已停用，在设置的「技能」里打开后再用",
   not_named: "这一轮没有点名它",
-  over_limit: "这一轮自动选的技能已满三个",
+  over_limit: "这一轮自动选的技能已占满能给技能的篇幅",
 };
 
 /**

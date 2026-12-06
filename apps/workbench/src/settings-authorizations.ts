@@ -249,17 +249,18 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
       ["change-reason", rule.change_reason || rule.reason],
     ] : []);
     if (rule && rule.state !== "active") return;
-    const revision = policy.revision, why = text("change-reason"), form = el("form", "authorization-scope"); form.dataset.authorizationRuleForm = "";
+    const revision = policy.revision, why = text("change-reason-optional"), form = el("form", "authorization-scope"); form.dataset.authorizationRuleForm = "";
     const required = el("input", "", "", { type: "checkbox", name: "requires_person", checked: policy.project_default_requires_person });
     if (!rule) { const choice = el("label", "settings-check"); choice.append(required, text("person-required")); form.append(choice); }
-    const reason = el("input", "mw-input", "", { name: "reason", maxLength: 2000, required: true, placeholder: why, ariaLabel: why });
+    const reason = el("input", "mw-input", "", { name: "reason", maxLength: 2000, placeholder: why, ariaLabel: why });
     const submit = el("button", "mw-btn mw-btn--secondary", text(rule ? "withdraw-rule" : "save-rule"), { type: "submit" });
     const message = errorMessage(); form.append(reason, submit, message); detail.append(form);
     form.onsubmit = event => {
       event.preventDefault();
-      if (saving || !reason.value.trim() || revision !== policy?.revision) return;
+      if (saving || revision !== policy?.revision) return;
       const change = rule ? { kind: "withdraw", id: rule.id } : { kind: "set", scope: { kind: "project_default" }, requires_person: required.checked };
-      void saveRule(form, message, { ...change, reason: reason.value.trim(), expected_revision: revision });
+      const why = reason.value.trim();
+      void saveRule(form, message, { ...change, ...(why ? { reason: why } : {}), expected_revision: revision });
     };
   }
   async function loadRules(control) {

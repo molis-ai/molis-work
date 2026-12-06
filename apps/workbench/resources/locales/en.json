@@ -1443,6 +1443,7 @@
     "workbench.authorization.replaced": "Replaced",
     "workbench.authorization.withdrawn": "Withdrawn",
     "workbench.authorization.change-reason": "Reason",
+    "workbench.authorization.change-reason-optional": "Reason (optional)",
     "workbench.authorization.rule-scope": "Applies to",
     "workbench.authorization.withdraw-rule": "Withdraw rule",
     "workbench.authorization.save-rule": "Save rule",

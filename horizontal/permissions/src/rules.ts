@@ -80,13 +80,15 @@ export function projectApprovalRules(db: SqliteDatabase, projectId: string) {
     if (!db.inTransaction) throw new ActionError("actions.forbidden", "审批规则需要在当前项目事务中保存");
     const current = read(false, owner);
     if (change.expected_revision !== current.revision) throw new ActionError("actions.conflict", "项目审批规则已变化，请刷新后再改");
-    if (!actorId.trim() || !change.reason.trim()) throw new ActionError("actions.input_invalid", "保存审批规则需要操作者和原因");
+    if (!actorId.trim()) throw new ActionError("actions.input_invalid", "保存审批规则需要操作者");
+    // The reason is optional (user 2026-12-06): a rule saved without one keeps an empty reason and no change reason.
+    const reason = change.reason?.trim() ?? "";
     requireSynchronous(assertCurrent());
     if (change.kind === "withdraw") {
       const row = current.rules.find(rule => rule.id === change.id && active(rule));
       if (!row) throw new ActionError("actions.missing", "找不到有效的审批规则");
       db.prepare(`UPDATE project_approval_rules SET state = 'withdrawn', revision = revision + 1,
-        changed_by = ?, changed_at = ?, change_reason = ? WHERE project_id = ? AND id = ?`).run(actorId, at, change.reason, projectId, change.id);
+        changed_by = ?, changed_at = ?, change_reason = ? WHERE project_id = ? AND id = ?`).run(actorId, at, reason || null, projectId, change.id);
     } else {
       if (!isApprovalRuleScope(change.scope)) throw new ActionError("actions.input_invalid", "审批规则的范围不明");
       const scope = scopeKey(change.scope);
@@ -95,11 +97,11 @@ export function projectApprovalRules(db: SqliteDatabase, projectId: string) {
       if (!Number.isSafeInteger(last + 1)) throw new ActionError("actions.conflict", "项目审批规则已达到可保存数量上限");
       db.prepare(`UPDATE project_approval_rules SET state = 'replaced', revision = revision + 1,
         changed_by = ?, changed_at = ?, change_reason = ? WHERE project_id = ? AND scope_json = ? AND state = 'active'`)
-        .run(actorId, at, change.reason, projectId, scope);
+        .run(actorId, at, reason || null, projectId, scope);
       db.prepare(`INSERT INTO project_approval_rules
         (id, project_id, scope_json, rule_order, requires_person, revision, state, created_by, created_at, reason)
         VALUES (?, ?, ?, ?, ?, 1, 'active', ?, ?, ?)`)
-        .run(randomUUID(), projectId, scope, last + 1, change.requires_person ? 1 : 0, actorId, at, change.reason);
+        .run(randomUUID(), projectId, scope, last + 1, change.requires_person ? 1 : 0, actorId, at, reason);
     }
     requireSynchronous(assertCurrent());
     return read(false, owner);

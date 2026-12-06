@@ -1409,6 +1409,7 @@
     "workbench.authorization.replaced": "已替换",
     "workbench.authorization.withdrawn": "已撤回",
     "workbench.authorization.change-reason": "原因",
+    "workbench.authorization.change-reason-optional": "原因（可不填）",
     "workbench.authorization.rule-scope": "适用范围",
     "workbench.authorization.withdraw-rule": "撤回规则",
     "workbench.authorization.save-rule": "保存规则",

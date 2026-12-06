@@ -1389,6 +1389,7 @@
     "workbench.authorization.replaced": "置換済み",
     "workbench.authorization.withdrawn": "取り下げ済み",
     "workbench.authorization.change-reason": "理由",
+    "workbench.authorization.change-reason-optional": "理由（任意）",
     "workbench.authorization.rule-scope": "適用範囲",
     "workbench.authorization.withdraw-rule": "ルールを取り下げ",
     "workbench.authorization.save-rule": "ルールを保存",

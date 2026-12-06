@@ -35,8 +35,8 @@ async function harness(offered: readonly string[] = []) {
   const service = new PluginInstallService({ recordInstallConsent: async () => undefined, ledger, packages: new PluginPackageStore(home), now: () => AT,
     installInProject: async (_project, release) => {
       const manifest = release.packaged!.manifest;
-      installed.push(`${manifest.plugin_uuid}@${manifest.version}`);
-      records.splice(0, records.length, { install_id: manifest.plugin_uuid, package_digest: release.digest, installation_generation: "1", plugin_id: manifest.plugin_uuid, version: manifest.version,
+      installed.push(manifest.plugin_uuid);
+      records.splice(0, records.length, { install_id: manifest.plugin_uuid, package_digest: release.digest, installation_generation: "1", plugin_id: manifest.plugin_uuid, 
         publisher_id: manifest.publisher.publisher_id, manifest_digest: "digest", deployment: "local", selected_entrypoint: "",
         grants: [], execution: "sandbox", state: "running", recovery_count: 0, last_error_code: null, installed_at: AT, updated_at: AT,
         uninstalled_at: null, retain_private_data: false });
@@ -162,7 +162,7 @@ test("SKP-01 S-content-package a Host that cannot say whether a requirement is o
   const home = await mkdtemp(join(tmpdir(), "molis-work-content-"));
   try {
     const service = new PluginInstallService({ recordInstallConsent: async () => undefined, ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore(home), now: () => AT,
-      installInProject: async () => undefined, installInHome: async () => undefined, installed: async () => [], control: async () => ({ state: "disabled" }) });
+      installInProject: async () => undefined, installed: async () => [], control: async () => ({ state: "disabled" }) });
     const publisher = packageAuthor();
     await assert.rejects(service.preview({ bundle: contentBundle(publisher, { requires: [{ capability_id: "records.search", version: 1, reason: "检索" }] }) }, who), refused("plugin.state_invalid"));
     assert.equal((await service.preview({ bundle: contentBundle(publisher) }, who)).skills?.length, 1, "without requirements it previews");
@@ -174,20 +174,19 @@ test("SKP-01 S-content-package a Host that cannot say whether a requirement is o
 test("SKC-04 SKP-01 a Skill pack's preview says what changed in each Skill whatever its Skills' versions say, and its confirmation replaces the pack installed now", async () => {
   const h = await harness();
   const publisher = packageAuthor();
-  const pkg = (version: string, skills: ContentPackageOptions["skills"], compatibleFrom?: string[]) => contentBundle(publisher, { version, skills, ...(compatibleFrom ? { compatibleFrom } : {}) });
+  const pkg = (version: string, skills: ContentPackageOptions["skills"]) => contentBundle(publisher, { version, skills });
   const notes = (version: number, body = MEETING_NOTES.body, template = MEETING_NOTES.resources!["references/template.md"]!) => ({ ...MEETING_NOTES, version, body, resources: { "references/template.md": template } });
   try {
     await h.install(pkg("1.0.0", [notes(1), { id: "agenda" }, { id: "follow-up" }]));
-    const upgrade = await h.service.preview({ bundle: pkg("1.1.0", [notes(2, "# 会议纪要 v2\n"), { id: "agenda", version: 2, resources: { "references/x.md": "新附件\n" } }, { id: "minutes" }], ["1.0.0"]) }, who);
+    const upgrade = await h.service.preview({ bundle: pkg("1.1.0", [notes(2, "# 会议纪要 v2\n"), { id: "agenda", version: 2, resources: { "references/x.md": "新附件\n" } }, { id: "minutes" }]) }, who);
     assert.deepEqual(upgrade.skills?.map(skill => [skill.skill_id, skill.version, skill.change, skill.state]), [
       ["meeting-notes", 2, "body_changed", "off"], ["agenda", 2, "resources_changed", "off"], ["minutes", 1, "added", "off"], ["follow-up", 1, "removed", "off"]]);
-    const unchanged = await h.service.preview({ bundle: pkg("1.1.0", [notes(1), { id: "agenda" }], ["1.0.0"]) }, who);
+    const unchanged = await h.service.preview({ bundle: pkg("1.1.0", [notes(1), { id: "agenda" }]) }, who);
     assert.deepEqual(unchanged.skills?.map(skill => [skill.skill_id, skill.change]), [["meeting-notes", undefined], ["agenda", undefined], ["follow-up", "removed"]], "a Skill that did not change says nothing");
 
     const edits: Array<[string, PluginPackageBundle, string]> = [
       ["body changed, version kept", pkg("1.1.0", [notes(1, "# 改过的正文\n"), { id: "agenda" }]), "body_changed"],
       ["resource changed, version kept", pkg("1.1.0", [notes(1, MEETING_NOTES.body, "## 新模板\n"), { id: "agenda" }]), "resources_changed"],
-      ["an earlier pack version", pkg("0.9.0", [notes(1, "# 更早的正文\n"), { id: "agenda" }]), "body_changed"],
     ];
     for (const [label, bundle, change] of edits) {
       const preview = await h.service.preview({ bundle }, who);
@@ -199,7 +198,7 @@ test("SKC-04 SKP-01 a Skill pack's preview says what changed in each Skill whate
     await h.install(pkg("1.1.0", [notes(3, "# v3\n"), { id: "agenda" }]));
     await assert.rejects(h.service.confirm({ preview_id: waiting.preview_id, consent: true }, who), { code: "plugin.preview_unknown" });
     await h.install(pkg("1.2.0", [notes(2, "# v2\n"), { id: "agenda" }]));
-    assert.deepEqual(h.installed, [`${CONTENT_PLUGIN_ID}@1.0.0`, `${CONTENT_PLUGIN_ID}@1.1.0`, `${CONTENT_PLUGIN_ID}@1.2.0`]);
+    assert.deepEqual(h.installed, [CONTENT_PLUGIN_ID, CONTENT_PLUGIN_ID, CONTENT_PLUGIN_ID]);
   } finally { await h.done(); }
 });
 
@@ -225,13 +224,13 @@ test("SKC-02 SKP-01 S-content-package in a real Host a content package installs 
   try {
     const publisher = packageAuthor();
     const ours = async () => (await h.client.invoke(h.person, { capability_id: pluginInstallActions.installed.capability_id, version: pluginInstallActions.installed.version }, {}) as
-      { plugins: Array<{ plugin_id: string; version: string; state: string; recovery_error: string | null }> }).plugins.filter(item => item.plugin_id === CONTENT_PLUGIN_ID);
+      { plugins: Array<{ plugin_id: string; state: string; recovery_error: string | null }> }).plugins.filter(item => item.plugin_id === CONTENT_PLUGIN_ID);
     const skills = () => homeAgentDefinitions(h.home).methods().filter(item => item.owner_id === CONTENT_PLUGIN_ID);
     const actions = async () => { await h.host.inspectActions(caller, h.reference); return (await h.client.discover(caller)).map(item => `${item.provider_id} ${item.capability_id}`).sort(); };
     const before = await actions();
 
     await h.install(contentBundle(publisher));
-    assert.deepEqual((await ours()).map(item => [item.version, item.state]), [["1.0.0", "running"]]);
+    assert.deepEqual((await ours()).map(item => item.state), ["running"]);
     // The Home's one install table keeps the installation (batch 109-3): no project library has one.
     const installs = new DatabaseSync(homeSqlitePath(h.home, "plugin-runtime"));
     const record = (() => { try { return new SqlitePluginRuntimeRepository(installs).list().find(item => item.plugin_id === CONTENT_PLUGIN_ID); } finally { installs.close(); } })();
@@ -308,13 +307,13 @@ test("SKC-04 SKC-05 an upgrade preview reads a pack's Skill state from the proje
     await h.client.invoke(person, { capability_id: skillCatalogActions.setState.capability_id, version: skillCatalogActions.setState.version },
       { scope: "project", install_id: entry.ref.install_id, skill_id: entry.ref.skill_id, state: "manual", expected_revision: entry.settings_revision });
     const skills = [{ ...MEETING_NOTES, version: 2, body: `# ${MEETING_NOTES.id} v2\n` }];
-    const upgrade = contentBundle(publisher, { version: "2.0.0", compatibleFrom: ["1.0.0"], skills });
+    const upgrade = contentBundle(publisher, { version: "2.0.0", skills });
     const preview = (await h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version }, { bundle: upgrade })) as
       { runtime_scope: string; skills?: Array<{ skill_id: string; state: string }> };
     assert.equal(preview.runtime_scope, "project");
     assert.equal(preview.skills?.find(skill => skill.skill_id === MEETING_NOTES.id)?.state, "manual", "the project's manual state is what the upgrade preview shows");
     // Skill packs have no versions (user decision 2026-11-28): installing the same plugin id again replaces the installed pack, here with one for
-    // the person's own space that declares no upgrade compatibility and edits a Skill without moving its version. The old installation comes off.
+    // the person's own space that edits a Skill without moving its version. The old installation comes off.
     const list = async (client: typeof h.client, caller: Parameters<typeof h.client.invoke>[0]) => ((await client.invoke(caller, { capability_id: skillCatalogActions.list.capability_id, version: skillCatalogActions.list.version }, {}) as
       { skills: SkillCatalogEntry[] }).skills.filter(row => row.ref.source.plugin_id === CONTENT_PLUGIN_ID));
     const replacement = contentBundle(publisher, { scope: "home", version: "2.0.0", skills: [{ ...MEETING_NOTES, body: `# ${MEETING_NOTES.id} edited\n` }] });
@@ -336,21 +335,21 @@ test("SKC-04 SKC-05 an upgrade preview reads a pack's Skill state from the proje
       return Promise.all(directories.map(async directory => {
         const bundle = JSON.parse(await readFile(join(h.home, "plugin-packages", CONTENT_PLUGIN_ID, directory, "bundle.json"), "utf8")) as PluginPackageBundle;
         const body = bundle.payload.files.find(file => file.path === BODY)!;
-        return [bundle.payload.manifest.version, Buffer.from(body.content_base64, "base64").toString("utf8")];
+        return Buffer.from(body.content_base64, "base64").toString("utf8");
       }));
     };
-    assert.deepEqual(await kept(), [["2.0.0", `# ${MEETING_NOTES.id} edited\n`]], "the replaced 1.0.0 package is no longer kept");
+    assert.deepEqual(await kept(), [`# ${MEETING_NOTES.id} edited\n`], "the replaced package is no longer kept");
     // The same version again with other content replaces it as well, and takes the kept package's place.
     const sameVersion = contentBundle(publisher, { scope: "home", version: "2.0.0", skills: [{ ...MEETING_NOTES, body: `# ${MEETING_NOTES.id} edited again\n` }] });
     const again = (await h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version }, { bundle: sameVersion })) as
       { skills?: Array<{ skill_id: string; change?: string }> };
-    assert.equal(again.skills?.find(skill => skill.skill_id === MEETING_NOTES.id)?.change, "body_changed", "compared with the pack installed under the same version");
+    assert.equal(again.skills?.find(skill => skill.skill_id === MEETING_NOTES.id)?.change, "body_changed", "compared with the pack installed now");
     await h.install(sameVersion);
     const rereplaced = await list(h.client, person);
     assert.deepEqual(rereplaced.map(row => [row.ref.skill_id, row.excerpt.trimEnd(), row.pack.scope]), [[MEETING_NOTES.id, `# ${MEETING_NOTES.id} edited again`, "home"]], "still one installation");
     assert.equal(rereplaced[0]!.ref.install_id, replaced[0]!.ref.install_id, "a confirmed replacement keeps the installation");
     assert.equal(homeAgentDefinitions(h.home).installation(CONTENT_PLUGIN_ID, rereplaced[0]!.ref.install_id)?.methods?.find(item => item.skill_id === MEETING_NOTES.id)?.body,
       `# ${MEETING_NOTES.id} edited again\n`, "its Skills are the new content's");
-    assert.deepEqual(await kept(), [["2.0.0", `# ${MEETING_NOTES.id} edited again\n`]], "the kept package is the new one");
+    assert.deepEqual(await kept(), [`# ${MEETING_NOTES.id} edited again\n`], "the kept package is the new one");
   } finally { await h.close(); }
 });

@@ -68,7 +68,7 @@ test("PW-6 PW-4 a Runtime plugin reaches another provider's action as the Host's
     const own: ActionDefinition = { capability_id: `${name}.list`, version: 1, operation: "query", action: { title: name, description: "Lists through the workspace read", kind: "query", effect: "read", scope: "project",
       audiences: ["user"], permissions: ["workspace:read"], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "object" },
       required_actions: [{ capability_id: readFile.capability_id, version: readFile.version }] } };
-    return { manifest: { plugin_uuid: testPluginUuid(`com.example.${name}`), version: "1.0.0", name, kind: "app",
+    return { manifest: { plugin_uuid: testPluginUuid(`com.example.${name}`), name, kind: "app",
         publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
         permissions: [{ permission: "workspace:read", reason: "Reads the linked folder" }], capabilities: { provides: [] },
         artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: ownAction ? [own] : [], routes: [] },

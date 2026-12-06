@@ -68,7 +68,7 @@ function probe() {
   const define = (operation: string, title: string): ActionDefinition<{ target: Target; name: string }, boolean> => ({
     capability_id: `${ID}.${operation}`, version: 1, operation: "command", action: { ...shape, title, description: title, kind: "operation", effect: "local_write" } });
   const writeAction = define("write", "等测试放行后写一项"), leave = define("leave", "返回之后再写一项"), announce = define("announce", "发一个事件就返回"), output = define("output", "更新输出端口就返回");
-  const manifest: PluginManifest = { plugin_uuid: ID, version: "1.0.0", name: ID, kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: ID, name: ID, kind: "app",
     publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", READ, WRITE, "artifact:read", "artifact:write"].map(permission => ({ permission, reason: "写自己的数据" })),
     capabilities: { provides: [] }, artifacts: { produces: [preview.type], consumes: [{ artifact_type_id: preview.type.artifact_type_id, schema_version: 1 }] },
@@ -77,7 +77,7 @@ function probe() {
     events: { publishes: [{ event_type_id: ANNOUNCED, type_version: 1 }, { event_type_id: WRITTEN, type_version: 1 }], subscribes: [] },
     ports: { inputs: [], outputs: [{ port: "item", artifact_type_id: ITEM, schema_version: 1 },
       { port: "fixed", artifact_type_id: preview.type.artifact_type_id, schema_version: 1 }] },
-    upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } };
+ };
   const held = () => { gate.entered.resolve(); return gate.release.promise; };
   const alterView = (caller: ActionCallContext) => {
     if (!gate.corrupt) return;
@@ -131,14 +131,14 @@ function listener(probeServices: () => PluginHostServices) {
     action: { scope: "project", audiences: ["user"], permissions: [], subject_kinds: [], scheduling: "concurrent", title: "用探针的服务写一项",
       description: "用探针的服务写一项", kind: "operation", effect: "local_write", input_schema: { type: "object", required: ["target", "name"],
         properties: { target: { type: "string", enum: [...TARGETS] }, name: { type: "string" } } }, output_schema: { type: "boolean" } } };
-  const manifest: PluginManifest = { plugin_uuid: LISTENER, version: "1.0.0", name: LISTENER, kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: LISTENER, name: LISTENER, kind: "app",
     publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", "artifact:read"].map(permission => ({ permission, reason: "记下听到的" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     process_items: { produces: [], consumes: [{ artifact_type_id: ITEM, schema_version: 1 }] },
     ports: { inputs: [{ port: "item", artifact_type_id: ITEM, schema_version: 1 }], outputs: [] },
     events: { publishes: [], subscribes: [{ event_type_id: ANNOUNCED, type_version: 1, from_plugin_ids: [ID] }] },
-    actions: [borrow], upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } };
+    actions: [borrow] };
   const definition: PluginDefinition = { manifest, start(context) {
     services = context.services;
     const hear = async (key: string) => { heard.resolve(); await release.promise; services!.storage!.set(key, "heard"); };

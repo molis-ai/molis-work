@@ -57,11 +57,12 @@ export default {
 
 export interface PackageFiles { [path: string]: string | undefined }
 
+/** `version` is only a label that makes a package's content differ from another under the same UUID: a plugin has no version. */
 export interface PackageOptions { pluginId?: string; version?: string; name?: string; memoryScene?: PluginManifest["memory_scene"]; scope?: "home" | "project" }
 
 /** The fixture's Manifest. */
 export function packageManifest(publisher: string, options: PackageOptions = {}): PluginManifest {
-  return { plugin_uuid: options.pluginId ?? PACKAGE_PLUGIN_ID, version: options.version ?? "1.0.0", name: options.name ?? "Example notes", kind: "app",
+  return { plugin_uuid: options.pluginId ?? PACKAGE_PLUGIN_ID, ...(options.version ? { summary: "Revision " + options.version } : {}), name: options.name ?? "Example notes", kind: "app",
     publisher: { publisher_id: publisher }, entrypoints: [{ deployment: "local", entrypoint: "./" + PLUGIN_PACKAGE_FILES.entry }],
     permissions: [{ permission: "storage:private", reason: "Keep the notes" }], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: declaredActions(),

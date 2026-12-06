@@ -21,7 +21,7 @@ test("CPK-06: a content package exports as kept and installs in another Home wit
   const file = await a.invoke<PluginPackageExport>(pluginPackageExport, { install_id: content.source!.install_id });
   assert.deepEqual(JSON.parse(file.content), bundle, "the bundle as installed");
   const installed = await b.install(JSON.parse(file.content));
-  assert.deepEqual([installed.plugin_id, installed.version], [file.plugin_id, file.version]);
+  assert.equal(installed.plugin_id, file.plugin_id);
   const coding = packs.find(pack => pack.source?.plugin_id === "4195638c-0ef3-4d89-9f95-e97baad5e8c8")!;
   assert.equal(coding.export.package, false);
   await assert.rejects(a.invoke(pluginPackageExport, { install_id: coding.source!.install_id }), rejects("plugin.export_unavailable", error => error.details?.reason === "host_build"));

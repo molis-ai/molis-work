@@ -137,7 +137,7 @@ test("S-31 a plugin cannot name the project itself: a project on a control the H
   const where: ActionDefinition<Record<string, never>, string | null> = { capability_id: "relay.where", version: 1, operation: "query",
     action: { title: "在哪个项目", description: "说出这次调用所在的项目", scope: "home", permissions: ["relay:read"], kind: "query", effect: "read",
       audiences: ["user"], subject_kinds: [], input_schema: { type: "object" } } };
-  const relay: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name: "relay", kind: "app",
+  const relay: PluginDefinition = { manifest: { plugin_uuid: id, name: "relay", kind: "app",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "storage:private", reason: "探针" }, { permission: "relay:read", reason: "探针" }],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [where],

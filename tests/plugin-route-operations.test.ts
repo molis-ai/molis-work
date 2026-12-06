@@ -52,7 +52,7 @@ async function withCrashedCoding(run: (api: {
     const repository = installRecordsOf(db);
     const current = createCodingPlugin();
     const failing = { ...current, async start(): Promise<never> { throw new Error("fixture startup failure"); },
-      manifest: { ...current.manifest, version: "1.30.0", upgrade_compatibility: undefined } };
+      manifest: { ...current.manifest, name: "Coding (failing build)" } };
     // The seeded older Coding declares a presentation; this bare runtime has no Host catalog to check it against, and the test is about recovery.
     const runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS, maxRecoveryAttempts: 1, assertPresentation: () => undefined });
     const installed = runtime.install({ definition: registerHostCode(failing), deployment: "local", grants: failing.manifest.permissions.map(p => p.permission) }).install;
@@ -105,11 +105,10 @@ test("an upgrade that does not happen answers 409 with the supervisor's reason a
     assert.equal((await request(upgrade, "POST", {}, false)).status, 403, "the control token comes first");
     const before = repository.get(installId)!;
     // The Host's own build is the only target a bundled plugin has, and a bundled plugin follows it when it is restarted rather than
-    // when somebody asks for an upgrade, so this install's version is not below the build's: nothing to move up to.
+    // when somebody asks for an upgrade: nothing to move up to.
     const refused = await request(upgrade, "POST", {});
     assert.equal(refused.status, 409);
     assert.deepEqual(await refused.json(), { error: "升级目标必须高于当前安装版本", code: "plugin.upgrade_required" });
-    assert.equal(repository.get(installId)!.version, before.version);
     assert.equal(repository.get(installId)!.manifest_digest, before.manifest_digest);
   });
 });

@@ -24,7 +24,7 @@ const PROBE = "b5eac135-88f5-4316-b5b3-682fbf9f1817";
 const filesSignature = SNAPSHOT_SOURCE.signature;
 
 function probe(inputs: PluginInputPortDeclaration[], groups?: PluginInputGroupDeclaration[]): PluginDefinition {
-  const manifest: PluginManifest = { plugin_uuid: PROBE, version: "1.0.0", name: "字数", kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: PROBE, name: "字数", kind: "app",
     publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "artifact:read", reason: "读绑来的快照" }], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [{ artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION }] }, ui: { contributions: [] },
@@ -153,7 +153,7 @@ test("RAC-389-T4-SWITCH S-78 a bound default follows the source UUID through an 
   assert.deepEqual([port(platform, "text")?.source, port(platform, "text")?.origin], [{ source_plugin_id: FILES, source_port: "before" }, "default"]);
 
   const replacement: PluginDefinition = registerHostCode({ ...snapshotSourcePlugin(), manifest: { ...source.definition.manifest,
-    publisher: { ...source.definition.manifest.publisher, publisher_id: "Another author" }, version: "2.0.0", upgrade_compatibility: { compatible_from_versions: [source.definition.manifest.version] } } });
+    publisher: { ...source.definition.manifest.publisher, publisher_id: "Another author" } } });
   let current = await restart([{ ...source, definition: replacement }, reader]);
   assert.equal(current.supervisor.state(FILES)?.status, "running");
   assert.equal(current.supervisor.manifest(FILES)?.publisher.publisher_id, "Another author");

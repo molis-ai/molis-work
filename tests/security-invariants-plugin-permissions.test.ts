@@ -15,7 +15,7 @@ import { PACKAGE_PLUGIN_ID, packageManifest } from "./fixtures/code-package.js";
 const AT = "2026-10-25T00:00:00.000Z";
 const NETWORK = "network:api.example.com";
 const record = (grants: string[]): PluginInstanceRecord => ({
-  install_id: "install-1", installation_generation: "g1", plugin_id: PACKAGE_PLUGIN_ID, version: "1.0.0", publisher_id: "example", manifest_digest: "digest", deployment: "local", selected_entrypoint: "./plugin.mjs", grants, execution: "sandbox", state: "running",
+  install_id: "install-1", installation_generation: "g1", plugin_id: PACKAGE_PLUGIN_ID, publisher_id: "example", manifest_digest: "digest", deployment: "local", selected_entrypoint: "./plugin.mjs", grants, execution: "sandbox", state: "running",
   recovery_count: 0, last_error_code: null, installed_at: AT, updated_at: AT, uninstalled_at: null, retain_private_data: false });
 
 function fixture() {

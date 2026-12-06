@@ -160,7 +160,7 @@ test("real Host: the file tab lists and previews plugin files through the action
   // A plugin nobody told the Host about but a test fixture (batch 109-3: fixtures run in each partition): its declarations alone put its files in the panel.
   const entries = defineFileEntriesAction("newcomer.files.entries", 1, [{ kind: "newcomer-file", title: "新插件文件", surface: "newcomer" }], "新插件文件", ["newcomer:read"]);
   const content = defineFileContentAction("newcomer.files.content", 1, [{ kind: "newcomer-file", title: "新插件文件", surface: "newcomer" }], "新插件文件", ["newcomer:read"]);
-  const plugin = definePlugin({ manifest: { plugin_uuid: "b59617e6-ba5e-4a4e-a07e-440406988be4", version: "1.0.0", name: "新插件",
+  const plugin = definePlugin({ manifest: { plugin_uuid: "b59617e6-ba5e-4a4e-a07e-440406988be4", name: "新插件",
     kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "newcomer:read", reason: "读取文件" }], actions: [entries, content], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
     async start() { return { kind: "app", actions: [
@@ -250,7 +250,7 @@ test("BSH-13 one request answers every source's first page: a failing source doe
   const fixtures = (["good", "broken", "unset"] as const).map(name => {
     const sourceKinds = [{ kind: `${name}-file`, title: name, surface: name }];
     const entries = defineFileEntriesAction(`${name}.files.entries`, 1, sourceKinds, `${name} 来源`, [`${name}:read`]);
-    const plugin = definePlugin({ manifest: { plugin_uuid: testPluginUuid(`com.example.${name}-files`), version: "1.0.0", name,
+    const plugin = definePlugin({ manifest: { plugin_uuid: testPluginUuid(`com.example.${name}-files`), name,
       kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [{ permission: `${name}:read`, reason: "读取文件" }], actions: [entries], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
       async start() { return { kind: "app", actions: [{ ...entries, ...bindFileEntriesHandler(entries, () => {

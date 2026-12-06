@@ -1,12 +1,10 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import type { PluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
-import { LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
-import { pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { connectionsProbe } from "./fixtures/connections-runtime.js";
 import { partitionInstallation, serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { mac, person } from "./fixtures/home-sandbox.js";
-import { SHEET_KEY_VALUE as KEY_VALUE, SHEET_PLUGIN_ID as ID, retainedSheetNotes, sheetPackage } from "./fixtures/install-sheet.js";
+import { mac } from "./fixtures/home-sandbox.js";
+import { SHEET_KEY_VALUE as KEY_VALUE, SHEET_PLUGIN_ID as ID, sheetPackage } from "./fixtures/install-sheet.js";
 import { packageAuthor, codeBundle } from "./fixtures/code-package.js";
 
 // S-package-install-sheet (docs/system/security-invariants/S-package-install-sheet.md), the Host's half of the in-place install sheet
@@ -33,7 +31,7 @@ async function sheetHome(t: TestContext) {
     return await response.json() as { plugins: PluginInstalledView[] };
   };
   /** Everything a sheet could write: the project's installations with their grants. */
-  const state = async () => { const { plugins } = await overview(); return JSON.stringify(plugins.map(row => [row.plugin_id, row.version, row.state, row.permissions.map(item => item.permission)])); };
+  const state = async () => { const { plugins } = await overview(); return JSON.stringify(plugins.map(row => [row.plugin_id, row.state, row.permissions.map(item => item.permission)])); };
   return { f, project, other, prefix, open, sheet, overview, state, owner, second };
 }
 
@@ -43,7 +41,7 @@ async function refusedWith(response: Response, status: number, code: string) {
   assert.equal((JSON.parse(text) as { code?: string }).code, code, text);
 }
 
-interface View { kept_data_incompatible: boolean; preview_id: string; plugin_id: string; version: string; from_version: string | null; runtime_scope: string; replacing_author?: string; publisher: { label: string };
+interface View { preview_id: string; plugin_id: string; replacing: boolean; runtime_scope: string; replacing_author?: string; publisher: { label: string };
   permissions: Array<{ permission: string; reason: string; fresh: boolean }>; network: string[]; agent_prompts?: Array<{ prompt_id: string; title: string; excerpt: string; change?: string }> }
 const previewed = async (response: Response): Promise<View> => { const text = await response.text(); assert.equal(response.status, 200, text); return JSON.parse(text) as View; };
 
@@ -70,7 +68,7 @@ test("S-package-install-sheet PBU-47-1 only the outer document's page header rea
 test("S-package-install-sheet PBU-47-2 the sheet shows the package requests and its listed author", { timeout: 120_000 }, async t => {
   const c = await sheetHome(t), page = await c.open();
   const view = await previewed(await c.sheet(page, { operation: "preview", bundle: sheetPackage() }));
-  assert.deepEqual([view.plugin_id, view.version, view.from_version, view.replacing_author, view.runtime_scope], [ID, "1.0.0", null, undefined, "project"]);
+  assert.deepEqual([view.plugin_id, view.replacing, view.replacing_author, view.runtime_scope], [ID, false, undefined, "project"]);
   // Decision 70: no signatures and no trust tiers; the sheet names the author the Manifest declares, as display text only.
   assert.deepEqual(view.publisher, { label: "Example" });
   // Install means grant: the sheet lists every permission the package asks for, with no switch; agreeing allows them all.
@@ -126,48 +124,19 @@ test("S-package-install-sheet PBU-47-4 the person's one consent installs with ev
   const confirmed = await c.sheet(page, { operation: "confirm", preview_id: view.preview_id });
   const text = await confirmed.text();
   assert.equal(confirmed.status, 200, text);
-  // What the page may hear is the plugin and its version; where it opens (`open_surface`) is for the shell's own 「打开」.
+  // What the page may hear is the plugin; where it opens (`open_surface`) is for the shell's own 「打开」.
   const { open_surface: _open, ...done } = JSON.parse(text) as Record<string, unknown>;
-  assert.deepEqual(done, { plugin_id: ID, version: "1.0.0" });
+  assert.deepEqual(done, { plugin_id: ID });
   const granted = async () => [...(await partitionInstallation(c.f.host, c.project, ID)).install.grants].sort();
   assert.deepEqual(await granted(), ["network:api.example.test", "storage:private"]);
 
-  // The next version asks for nothing new. Its sheet lists the same permissions; upgrading keeps every one.
+  // The replacement asks for nothing new. Its sheet lists the same permissions; upgrading keeps every one.
   const next = await previewed(await c.sheet(page, { operation: "preview", bundle: sheetPackage(packageAuthor("Calendar Studio"), "1.1.0") }));
-  assert.deepEqual([next.version, next.from_version, next.replacing_author, next.publisher.label], ["1.1.0", "1.0.0", "Example", "Calendar Studio"]);
+  assert.deepEqual([next.replacing, next.replacing_author, next.publisher.label], [true, "Example", "Calendar Studio"]);
   assert.deepEqual(next.permissions.map(row => [row.permission, row.fresh]), [["storage:private", false], ["network:api.example.test", false]]);
   const upgraded = await c.sheet(page, { operation: "confirm", preview_id: next.preview_id });
   assert.equal(upgraded.status, 200, await upgraded.clone().text());
   const { open_surface: _again, ...moved } = await upgraded.json() as Record<string, unknown>;
-  assert.deepEqual(moved, { plugin_id: ID, version: "1.1.0" });
+  assert.deepEqual(moved, { plugin_id: ID });
   assert.deepEqual(await granted(), ["network:api.example.test", "storage:private"]);
-  assert.equal((await c.overview()).plugins.find(row => row.plugin_id === ID)!.version, "1.1.0");
-});
-
-test("B47-K1 B47-K2 only the person can discard the retained generation shown by their preview", mac, async t => {
-  const c = await sheetHome(t), page = await c.open(), { f, project } = c;
-  const rig = await retainedSheetNotes(f.host, project.reference, new LocalHostHttpClient({ origin: f.origin, controlToken: f.token }));
-  const old = await rig.uninstallKeepingNote();
-  const preview = () => c.sheet(page, { operation: "preview", bundle: old.next }).then(previewed);
-  const confirm = (view: View, choice: object) => c.sheet(page, { operation: "confirm", preview_id: view.preview_id, ...choice });
-  for (const choice of [{}, { discard_kept_data: false }]) {
-    const shown = await preview();
-    assert.equal(shown.kept_data_incompatible, true);
-    await refusedWith(await confirm(shown, choice), 400, "plugin.kept_data_incompatible");
-    assert.deepEqual(await old.saved(), old.before);
-  }
-  const shown = await preview(), client = f.host.actionClient(project.reference);
-  const caller = person(project.project_id);
-  for (const denied of [caller, { ...caller, audience: "agent" as const }, { ...caller, user_action: undefined }]) {
-    await assert.rejects(client.invoke(denied, pluginInstallActions.confirm,
-      { preview_id: shown.preview_id, consent: true, discard_kept_data: true }), (error: { code?: string }) => error.code === "actions.forbidden" || error.code === "actions.audience_denied");
-    assert.deepEqual(await old.saved(), old.before);
-  }
-  const stale = await preview();
-  const ok = await confirm(shown, { discard_kept_data: true });
-  assert.equal(ok.status, 200, await ok.text());
-  assert.deepEqual(await rig.notes("notes.list"), []);
-  const replacement = await rig.uninstallKeepingNote();
-  await refusedWith(await confirm(stale, { discard_kept_data: true }), 404, "plugin.preview_unknown");
-  assert.deepEqual(await replacement.saved(), replacement.before);
 });

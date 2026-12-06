@@ -160,7 +160,7 @@ test("UPP-21 a use waiting for an instance that is stopped while it starts gets 
 
 function partitionNotes(): PluginDefinition {
   return {
-    manifest: { plugin_uuid: PLUGIN, version: "1.0.0", name: "Partition notes", kind: "app",
+    manifest: { plugin_uuid: PLUGIN, name: "Partition notes", kind: "app",
       publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [{ permission: "storage:private", reason: "分区里的笔记库" }, { permission: "notes:read", reason: "读笔记" },
         { permission: "notes:write", reason: "写笔记" }],
@@ -943,7 +943,7 @@ function partitionSettingsPackage(version: string, keys: readonly string[]) {
       databases: { partition: declaration },
       actions: [read, write], settings_entries: { entries: keys.map(key => ({ key, title: { key: `${PARTITION_PACKAGE}.settings.${key.replace(".", "-")}` }, layers: ["project"], schema: { type: "string" } })),
         read: { capability_id: read.capability_id, version: read.version }, write: { capability_id: write.capability_id, version: write.version } },
-      ...(version === "2.0.0" ? { upgrade_compatibility: { compatible_from_versions: ["1.0.0"] } } : {}) };
+      };
   }, { pluginId: PARTITION_PACKAGE, version }));
 }
 
@@ -975,11 +975,10 @@ test("UPP-21 batch 107 a code package with a library in each partition installs 
       assert.deepEqual(previousManifest.settings_entries?.entries.map(entry => entry.key), ["notes.style", "notes.width"]);
       const state = await instance.platform.upgrade(PARTITION_PACKAGE, next, { previousManifest });
       assert.equal(state?.status, "running");
-      assert.equal(homeRows.get(scope.install_id)?.version, "2.0.0", "the installation is the new version");
       assert.equal(homeRows.get(scope.install_id)?.execution, "sandbox", "the replacement keeps the same execution boundary");
       assert.equal(homeRows.get(scope.install_id)?.package_digest, replacement.digest);
       assert.equal(homeRows.get(scope.install_id)?.state, "installed", "and the Home row still holds no lifecycle");
-      assert.equal(instance.platform.runtime.get(scope.install_id)?.state, "running", "the partition's instance runs the new version");
+      assert.equal(instance.platform.runtime.get(scope.install_id)?.state, "running", "the partition's instance runs the new content");
       assert.equal(existsSync(join(partitionRoot(home, a), "libraries", `${PARTITION_PACKAGE}.db`)), true, "on A's own library");
     } finally { await instance.stop(); }
   } finally { await extension.stop(); installs.db.close(); store.close(); }
@@ -1191,7 +1190,7 @@ test("UPP-06 S-partition-isolation S-64 real sandbox ownerFiles and project_data
   };
   const projDef: PluginDefinition = {
     manifest: {
-      plugin_uuid: "ee026aed-7932-416d-8406-34027162ad58", version: "1.0.0", name: "PItems", kind: "app",
+      plugin_uuid: "ee026aed-7932-416d-8406-34027162ad58", name: "PItems", kind: "app",
       publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [
         { permission: "storage:private", reason: "private" },
@@ -1249,7 +1248,7 @@ test("UPP-06 S-82 S-147 per-partition plugin declaring settings_entries starts i
     });
     return {
       manifest: {
-        kind: "app", plugin_uuid: pluginId, name: pluginId, version,
+        kind: "app", plugin_uuid: pluginId, name: version === "1.0.0" ? pluginId : `${pluginId} (${version})`,
         publisher: { publisher_id: "example" },
         entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
         permissions: [
@@ -1273,17 +1272,14 @@ test("UPP-06 S-82 S-147 per-partition plugin declaring settings_entries starts i
     };
   };
   const v1 = makeSettingsPlugin("22e1d958-e830-4aef-a384-57cae077ff25", "1.0.0", "pnotes.mode");
-  const v2 = makeSettingsPlugin("22e1d958-e830-4aef-a384-57cae077ff25", "2.0.0", "pnotes.mode", { upgrade_compatibility: { compatible_from_versions: ["1.0.0"] } });
+  const v2 = makeSettingsPlugin("22e1d958-e830-4aef-a384-57cae077ff25", "2.0.0", "pnotes.mode");
   const rival = makeSettingsPlugin("8080ac74-1f40-4b93-a6fe-817c0bef6e39", "1.0.0", "pnotes.mode");
-  const badUpgrade = makeSettingsPlugin("119a86cd-297c-4e98-b433-78cbfdf87448", "2.0.0", "pnotes.bad", {
-    databases: { partition: { ...declaration, version: 2, upgrades: [{ from: 1, sql: "PRAGMA journal_mode = OFF;" }] } },
-  });
   const installId = installIdentity(v1.manifest);
   const scopeA = partitionPluginScope(home, a, v1.manifest.plugin_uuid, installId);
   const scopeB = partitionPluginScope(home, b, v1.manifest.plugin_uuid, installId);
   const storageA = new SqlitePluginPrivateStorage(storeA.db), storageB = new SqlitePluginPrivateStorage(storeB.db);
   const homePort = { directory: home, completeText: () => null, consents: new HomeConsentLedger(home), assertStorageOwner: () => ({} as never), storedServiceAllows: () => undefined };
-  const platA = createPluginPlatform({ project_id: a, actor_id: LOCAL_PERSON_ACTOR_ID, db: storeA.db, journal: storeA, ...openProjectVersionStores(storeA), ui: new UiHost(), privateStorageFor: (c, m) => storageA.forPlugin(c, m), actions: pluginActions(storeA, a), home: homePort, inProcess: { admit: new Set([v1, v2, rival, badUpgrade]) }, installDatabase: installs.db, partitionScope: scopeA });
+  const platA = createPluginPlatform({ project_id: a, actor_id: LOCAL_PERSON_ACTOR_ID, db: storeA.db, journal: storeA, ...openProjectVersionStores(storeA), ui: new UiHost(), privateStorageFor: (c, m) => storageA.forPlugin(c, m), actions: pluginActions(storeA, a), home: homePort, inProcess: { admit: new Set([v1, v2, rival]) }, installDatabase: installs.db, partitionScope: scopeA });
   const platB = createPluginPlatform({ project_id: b, actor_id: LOCAL_PERSON_ACTOR_ID, db: storeB.db, journal: storeB, ...openProjectVersionStores(storeB), ui: new UiHost(), privateStorageFor: (c, m) => storageB.forPlugin(c, m), actions: pluginActions(storeB, b), home: homePort, inProcess: { admit: new Set([v1, v2]) }, installDatabase: installs.db, partitionScope: scopeB });
   try {
     const repA = await platA.start([{ definition: v1, releaseArtifact: { capture: () => "export {};", restore: () => v1 } }]);
@@ -1298,12 +1294,6 @@ test("UPP-06 S-82 S-147 per-partition plugin declaring settings_entries starts i
     // S-82 keeps the Home-wide owners of artifact types and link kinds, which this plugin declares none of.
     assert.doesNotThrow(
       () => platA.runtime.install({ definition: rival, deployment: "local", grants: ["storage:private", "notes:read", "notes:write"] }),
-    );
-
-    // Illegal SQL in databases.partition.upgrades must be refused at install (S-147).
-    assert.throws(
-      () => platA.runtime.install({ definition: badUpgrade, deployment: "local", grants: ["storage:private", "notes:read", "notes:write"] }),
-      { code: "plugin.project_database.upgrade_out_of_scope" },
     );
   } finally {
     await platB.runtime.stop(installId, { preserve_enabled: true }).catch(() => {});
@@ -1519,7 +1509,7 @@ test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced
   const thirdPartyDecl: PartitionPluginDatabaseDeclaration = { version: 1, schema: `CREATE TABLE items (id TEXT PRIMARY KEY);\n${OVERVIEW_TABLE_SQL}`,
     read_permission: "dormant:read", write_permission: "dormant:write" };
   const thirdPartyManifest: PluginManifest = {
-    plugin_uuid: thirdPartyId, version: "1.0.0", name: "Dormant Tasks", kind: "app",
+    plugin_uuid: thirdPartyId, name: "Dormant Tasks", kind: "app",
     publisher: { publisher_id: "third" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "storage:private", reason: "db" }, { permission: "dormant:read", reason: "r" }, { permission: "dormant:write", reason: "w" }],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
@@ -1531,7 +1521,7 @@ test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced
     const installsRepo = new SqlitePluginRuntimeRepository(homeStore.db);
     const releasesRepo = new SqlitePluginRuntimeReleaseArtifactRepository(homeStore.db);
     installsRepo.save({
-      install_id: thirdInstallId, plugin_id: thirdPartyId, version: "1.0.0", deployment: "local", selected_entrypoint: "./index.js",
+      install_id: thirdInstallId, plugin_id: thirdPartyId, deployment: "local", selected_entrypoint: "./index.js",
       execution: "sandbox", state: "installed", publisher_id: "third", manifest_digest: pluginManifestDigest(thirdPartyManifest), grants: ["storage:private", "dormant:read", "dormant:write"], installed_at: "2026-11-26T00:00:00.000Z", updated_at: "2026-11-26T00:00:00.000Z",
       uninstalled_at: null, retain_private_data: false, installation_generation: "gen-1", recovery_count: 0, last_error_code: null,
     });

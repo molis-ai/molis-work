@@ -35,7 +35,7 @@ function fixture(t: test.TestContext) {
   const ledger = createContextLedger(db, { authorize: access => access.scope.kind === "personal" && access.scope.id === projectId });
   const publish = (override: Partial<RegisterArtifactVersionInput> = {}) => artifacts.commands.registerVersion({
     project_id: projectId, actor_id: caller.actor_id, ...reference, artifact_type_id: "5b6d4ada-8f56-47ab-956e-67c31a7a37c4", schema_version: 7,
-    producer: { plugin_id: "2928756a-7e80-4a35-92a1-824bc72b30c8", plugin_version: "1.0.0", binding_signature: "original-binding" },
+    producer: { plugin_id: "2928756a-7e80-4a35-92a1-824bc72b30c8", binding_signature: "original-binding" },
     content: { kind: "inline", payload: { title: "第一版原文", content: "仍需核验的旧判断", goal_id: "not-a-relation", session_id: "not-a-session" } },
     metadata: { producer: { plugin_id: "forged-metadata" } }, ...pinnedArtifact("第一版原文"), ...override,
   }).artifact;
@@ -64,7 +64,7 @@ test("Artifact subject IDs retain exact versions and delimiter-containing IDs, r
 
 test("resolveActionSubject discovers the original provider and reads an exact inline version with original provenance", async t => {
   const f = fixture(t), first = f.publish();
-  f.publish({ version: 2, producer: { plugin_id: first.producer_plugin_id, plugin_version: "9.0.0", binding_signature: first.producer_binding_signature },
+  f.publish({ version: 2, producer: { plugin_id: first.producer_plugin_id, binding_signature: first.producer_binding_signature },
     content: { kind: "inline", payload: { title: "第二版", content: "不能替换第一版" } } });
   const before = f.artifacts.query.listArtifacts(projectId);
   assert.equal(f.reads(), 0);

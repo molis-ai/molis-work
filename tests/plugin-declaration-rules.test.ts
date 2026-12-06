@@ -5,7 +5,6 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 // then confirmed against the code as it stood before the move, and is written out in full on purpose: a check that is
 // dropped, reworded or reordered fails here, not somewhere downstream.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import {
@@ -622,43 +621,6 @@ test("Manifest shape: a current Manifest with every optional block spelled out p
   assert.deepEqual(parsePluginManifest(input), input);
 });
 
-// ---- (e) upgrade sources are ordered by SemVer precedence: the rule `comparePluginVersions` decides -----------------------
-
-const UPGRADE_NEEDS_EARLIER = "升级来源版本必须早于当前 Manifest 版本";
-const UPGRADE_BAD_SOURCE = "升级来源必须是不重复的精确 SemVer；每个来源只能声明为兼容或可迁移之一";
-const UPGRADES: ReadonlyArray<{ rule: string; version: string; compatibility: unknown; message: string | null }> = [
-  { rule: "an earlier release", version: "1.0.0", compatibility: { compatible_from_versions: ["0.9.0"] }, message: null },
-  { rule: "numeric parts compared as numbers", version: "1.0.0", compatibility: { compatible_from_versions: ["0.9.0", "0.10.0"], migratable_from_versions: ["0.2.0"] }, message: null },
-  { rule: "a core part past the safe integer range", version: "1.0.0", compatibility: { compatible_from_versions: ["0.0.99999999999999999999"] }, message: null },
-  { rule: "the next major above ten", version: "10.0.0", compatibility: { compatible_from_versions: ["9.0.0"] }, message: null },
-  { rule: "a prerelease before its release", version: "1.0.0", compatibility: { compatible_from_versions: ["1.0.0-rc.1"] }, message: null },
-  { rule: "the release as a source of its own prerelease", version: "1.0.0-rc.1", compatibility: { compatible_from_versions: ["1.0.0"] }, message: UPGRADE_NEEDS_EARLIER },
-  { rule: "prerelease identifiers compared as text", version: "1.0.0-rc.1", compatibility: { compatible_from_versions: ["1.0.0-beta.11"] }, message: null },
-  { rule: "prerelease identifiers that are numbers compared as numbers", version: "1.0.0-beta.10", compatibility: { compatible_from_versions: ["1.0.0-beta.2"] }, message: null },
-  { rule: "the larger number as a source", version: "1.0.0-beta.2", compatibility: { compatible_from_versions: ["1.0.0-beta.10"] }, message: UPGRADE_NEEDS_EARLIER },
-  { rule: "a numeric identifier before a text one", version: "1.0.0-alpha", compatibility: { compatible_from_versions: ["1.0.0-1"] }, message: null },
-  { rule: "the longer prerelease as a source", version: "1.0.0-beta", compatibility: { compatible_from_versions: ["1.0.0-beta.1"] }, message: UPGRADE_NEEDS_EARLIER },
-  { rule: "the shorter prerelease as a source", version: "1.0.0-beta.1", compatibility: { compatible_from_versions: ["1.0.0-beta"] }, message: null },
-  { rule: "build metadata ignored: the same release is not earlier", version: "1.0.0+build.2", compatibility: { compatible_from_versions: ["1.0.0"] }, message: UPGRADE_NEEDS_EARLIER },
-  { rule: "the later release", version: "1.0.0", compatibility: { compatible_from_versions: ["1.0.1"] }, message: UPGRADE_NEEDS_EARLIER },
-  { rule: "the same version, directly compatible", version: "1.0.0", compatibility: { compatible_from_versions: ["1.0.0"] }, message: null },
-  { rule: "the same version, to be migrated", version: "1.0.0", compatibility: { migratable_from_versions: ["1.0.0"] }, message: "同版本 Manifest 只能声明为直接兼容，不能声明为可迁移" },
-  { rule: "a source that is not an exact SemVer", version: "1.0.0", compatibility: { compatible_from_versions: ["0.9"] }, message: UPGRADE_BAD_SOURCE },
-  { rule: "a source that is not a string", version: "1.0.0", compatibility: { compatible_from_versions: [9] }, message: UPGRADE_BAD_SOURCE },
-  { rule: "a source listed twice", version: "1.0.0", compatibility: { compatible_from_versions: ["0.9.0", "0.9.0"] }, message: UPGRADE_BAD_SOURCE },
-  { rule: "a source both compatible and migratable", version: "1.0.0", compatibility: { compatible_from_versions: ["0.9.0"], migratable_from_versions: ["0.9.0"] }, message: UPGRADE_BAD_SOURCE },
-  { rule: "sources that are not a list", version: "1.0.0", compatibility: { compatible_from_versions: "0.9.0" }, message: "upgrade_compatibility.compatible_from_versions 必须为数组" },
-  { rule: "migratable sources that are not a list", version: "1.0.0", compatibility: { migratable_from_versions: {} }, message: "upgrade_compatibility.migratable_from_versions 必须为数组" },
-  { rule: "no source at all", version: "1.0.0", compatibility: {}, message: "upgrade_compatibility 至少要声明一个兼容或可迁移来源版本" },
-  { rule: "the declaration is not an object", version: "1.0.0", compatibility: "0.9.0", message: "upgrade_compatibility 必须为对象" },
-];
-
-for (const { rule, version, compatibility, message } of UPGRADES) {
-  test(`upgrade compatibility: ${rule}`, () => {
-    const failure = parseFailure(declarationManifest({ version, upgrade_compatibility: compatibility }));
-    assert.deepEqual(failure, message === null ? null : { code: "plugin.manifest_invalid", message });
-  });
-}
 
 test("every bundled Manifest passes the same contract a new plugin must meet, including declared action permissions", () => {
   const failures = BUILTIN_PLUGIN_CATALOG.flatMap(entry => {
@@ -670,13 +632,4 @@ test("every bundled Manifest passes the same contract a new plugin must meet, in
     }
   });
   assert.deepEqual(failures, []);
-});
-
-// REL-03: also check the runtime catalog, independently of the source-level release check.
-test("every Manifest in the built-in catalog has the product version", () => {
-  const product = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
-  assert.ok(BUILTIN_PLUGIN_CATALOG.length > 0);
-  for (const entry of BUILTIN_PLUGIN_CATALOG) {
-    assert.equal(entry.manifest.version, product.version, entry.manifest.plugin_uuid);
-  }
 });

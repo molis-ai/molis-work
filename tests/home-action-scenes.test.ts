@@ -226,7 +226,7 @@ test("BCC-07 Home judgment resolves a formally installed plugin's own subjects a
     let marker = "original", available = true;
     const now = new Date().toISOString();
     let onRead: (() => void) | undefined;
-    const plugin = definePlugin({ manifest: { plugin_uuid: "9024bd66-b8b6-472b-b3e4-f4a6666ef14d", version: "1.0.0", name: "笔记事项",
+    const plugin = definePlugin({ manifest: { plugin_uuid: "9024bd66-b8b6-472b-b3e4-f4a6666ef14d", name: "笔记事项",
       kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: ["notes:read", "notes:write"].map(permission => ({ permission, reason: "读写原始笔记" })), capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [reader, events, offerQuery, write] },
       async start() { return { kind: "app", actions: [{ ...write, handle: (_caller, value) => {

@@ -31,7 +31,7 @@ const diffPrimitives = (locale: ActionLocale) => ({ ...pagePrimitives(locale), t
 
 const source: PluginDefinition & { outputs?: PluginOutputsClient } = {
   manifest: {
-    plugin_uuid: SOURCE, version: "1.0.0", name: SOURCE, kind: "app",
+    plugin_uuid: SOURCE, name: SOURCE, kind: "app",
     publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "artifact:write", reason: "Hand on a snapshot" }],
@@ -70,7 +70,7 @@ async function withPlatform(run: (project: Platform) => Promise<void>) {
       publish: (text, workspaceId) => { source.outputs!.publish({ port: "after", content: { kind: "inline", payload: snapshot(text, workspaceId) } }); },
       pinBefore: text => {
         const artifact = artifacts.commands.registerVersion({ ...pinnedArtifact("before"), project_id: DEMO_PROJECT_ID, actor_id: ACTOR, artifact_id: "before", version: 1, ...type,
-          producer: { plugin_id: "4d58cf59-d69d-4fb8-8bfe-246a66520f93", plugin_version: "1.0.0", binding_signature: "official-files-binding" },
+          producer: { plugin_id: "4d58cf59-d69d-4fb8-8bfe-246a66520f93", binding_signature: "official-files-binding" },
           content: { kind: "inline", payload: snapshot(text) } }).artifact;
         platform.wiring.bindArtifact({ target_plugin_id: DIFF_PLUGIN_ID, target_port: "before", actor_id: ACTOR, artifact_id: artifact.artifact_id, version: artifact.version });
       },

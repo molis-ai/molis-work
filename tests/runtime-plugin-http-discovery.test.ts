@@ -113,8 +113,8 @@ for (const invalidation of ["disconnect", "stop", "revoke", "upgrade"] as const)
       finally { finished.resolve(); }
     };
     // BL-588: the upgrade candidate is a definition this test installs by hand, so the Host is told of it.
-    const upgraded: PluginDefinition = { ...probe.definition, manifest: { ...probe.definition.manifest, version: "1.1.0",
-      upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } } };
+    const upgraded: PluginDefinition = { ...probe.definition, manifest: { ...probe.definition.manifest, 
+} };
     const { host, request, project } = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition], installed: new Set([upgraded]) } });
     const current = await project("Cancel a streamed action");
     const path = `/projects/${current.project_id}/api/plugins/${probe.id}/run`;
@@ -173,7 +173,7 @@ test("formal Runtime HTTP entry discovers a new registered plugin without a Host
   const result = (value: number) => ({ doubled: value * 2, report: { title: "Opaque data", body_markdown: "**unchanged**", run_id: "unrelated" } });
   let starts = 0;
   const definition: PluginDefinition = {
-    manifest: { plugin_uuid: pluginId, version: "1.0.0", name: "Unfamiliar",
+    manifest: { plugin_uuid: pluginId, name: "Unfamiliar",
       kind: "app", publisher: { publisher_id: "example" },
       entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
@@ -264,7 +264,7 @@ test("product Web server mounts a registered unfamiliar plugin with control-toke
       actions: { registry: host.actionRegistry(reference), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, scenes: host.sceneClient(reference), project_id: project.project_id } });
     assert.ok(started.platform);
     const definition: PluginDefinition = {
-      manifest: { plugin_uuid: pluginId, version: "1.0.0", name: "Web Note",
+      manifest: { plugin_uuid: pluginId, name: "Web Note",
         kind: "app", publisher: { publisher_id: "example" },
         entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
         capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },

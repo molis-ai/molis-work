@@ -47,18 +47,18 @@ async function homeProject(directory: string) {
     close: () => { store.close(); installs.db.close(); } };
 }
 
-test("other content does not start over an installation, declared compatible or not; the person's confirmed replacement switches the same installation", async () => {
+test("other content does not start over an installation; the person's confirmed replacement switches the same installation", async () => {
   const original = createGithubIntegrationPlugin({ providerFor: () => provider });
   const repository = new MemoryPluginRuntimeRepository();
   let v1Starts = 0, v2Starts = 0;
   const old: PluginDefinition = {
     ...original,
-    manifest: { ...original.manifest, version: "1.0.0" },
+    manifest: { ...original.manifest },
     async start(context) { v1Starts += 1; return original.start(context); },
   };
   const next: PluginDefinition = {
     ...original,
-    manifest: { ...original.manifest, version: "2.0.0", upgrade_compatibility: { compatible_from_versions: ["1.0.0"] } },
+    manifest: { ...original.manifest, summary: "Other content under the same UUID" },
     async start(context) { v2Starts += 1; return original.start(context); },
   };
 
@@ -73,34 +73,30 @@ test("other content does not start over an installation, declared compatible or 
   const reopenedRuntime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS });
   const reopenedSupervisor = new PluginSupervisor(reopenedRuntime);
   const reopened = await reopenedSupervisor.start([{ definition: next }]);
-  // Decision 70: other content is a replacement to confirm; a declared compatible source opens no way round it.
+  // Decision 70: other content is a replacement to confirm.
   assert.deepEqual(reopened.running, []);
   assert.equal(reopened.failed[0]?.code, "plugin.upgrade_required");
   assert.equal(v2Starts, 0, "the other content's code does not run before the person confirms it");
-  assert.equal(reopenedRuntime.get(installId).version, "1.0.0", "opening a project does not replace its install record");
+  assert.equal(reopenedRuntime.get(installId).manifest_digest, pluginManifestDigest(old.manifest), "opening a project does not replace its install record");
   assert.deepEqual(reopenedRuntime.get(installId).grants, firstRuntime.get(installId).grants);
   assert.deepEqual(reopenedSupervisor.upgradeCandidates(), [{
     plugin_id: next.manifest.plugin_uuid,
     install_id: installId,
-    installed_version: "1.0.0",
-    target_version: "2.0.0",
-    mode: "compatible",
-    can_upgrade: true,
   }]);
 
   const upgraded = await reopenedSupervisor.upgrade(next.manifest.plugin_uuid);
   assert.equal(upgraded.status, "running");
-  assert.equal(reopenedRuntime.get(installId).version, "2.0.0");
+  assert.equal(reopenedRuntime.get(installId).manifest_digest, pluginManifestDigest(next.manifest));
   assert.equal(reopenedRuntime.get(installId).installation_generation, generation, 'a code upgrade does not transfer task ownership to a new installation');
   assert.deepEqual(reopenedSupervisor.upgradeCandidates(), []);
   await reopenedRuntime.stop(installId);
 });
 
-test("an undeclared newer Manifest cannot start or alter the older installation", async () => {
+test("other content under the same UUID cannot start or alter the installation until the person confirms it", async () => {
   const original = createGithubIntegrationPlugin({ providerFor: () => provider });
   const repository = new MemoryPluginRuntimeRepository();
-  const old: PluginDefinition = { ...original, manifest: { ...original.manifest, version: "1.0.0" } };
-  const next: PluginDefinition = { ...original, manifest: { ...original.manifest, version: "2.0.0" } };
+  const old: PluginDefinition = { ...original, manifest: { ...original.manifest } };
+  const next: PluginDefinition = { ...original, manifest: { ...original.manifest, summary: "Other content under the same UUID" } };
   const first = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS });
   const installed = first.install({ definition: old, deployment: "local", grants: ["network:github.com", "secret:github"] });
   await first.start(installed.install.install_id);
@@ -110,21 +106,20 @@ test("an undeclared newer Manifest cannot start or alter the older installation"
   const report = await supervisor.start([{ definition: next }]);
   assert.deepEqual(report.running, []);
   assert.equal(report.failed[0]?.code, "plugin.upgrade_required");
-  assert.equal(reopened.get(installed.install.install_id).version, "1.0.0");
+  assert.equal(reopened.get(installed.install.install_id).manifest_digest, pluginManifestDigest(old.manifest));
   assert.equal(reopened.get(installed.install.install_id).state, "running");
   // Decision 70: it is offered as a replacement the person may confirm.
-  assert.equal(supervisor.upgradeCandidates()[0]?.mode, "compatible");
-  assert.equal(supervisor.upgradeCandidates()[0]?.can_upgrade, true);
+  assert.equal(supervisor.upgradeCandidates()[0]?.install_id, installed.install.install_id);
 });
 
-test("a bundled plugin's older install moves up when the project starts, so the market has no update pending for it", async () => {
+test("a bundled plugin's earlier install moves to the build when the project starts, so the market has no update pending for it", async () => {
   const directory = mkdtempSync(join(tmpdir(), "plugin-market-upgrade-"));
   const project = await homeProject(directory), { store } = project;
   try {
     const currentDefinition = createCodingPlugin();
     const olderDefinition: PluginDefinition = {
       ...currentDefinition,
-      manifest: { ...currentDefinition.manifest, version: "0.9.0", upgrade_compatibility: undefined },
+      manifest: { ...currentDefinition.manifest, name: "An earlier build" },
     };
     const oldRuntime = new PluginRuntime(project.records, undefined, { owners: HOST_CODE_OWNERS, assertPresentation: admitPresentation });
     const oldInstall = oldRuntime.install({ definition: registerHostCode(olderDefinition),
@@ -145,10 +140,10 @@ test("a bundled plugin's older install moves up when the project starts, so the 
     const handled = await handleProjectPluginHttp(request, response, new URL("http://localhost/api/plugins/runtime/updates"), ports);
     assert.equal(handled, true);
     assert.equal(recorded.statusCode, 200);
-    const updates = JSON.parse(recorded.body).updates as Array<{ plugin_id: string; installed_version: string; target_version: string; mode: string; can_upgrade: boolean; project_plugin_id: string }>;
-    // Coding ships with the Host (2026-10-04): its 0.9.0 install moved up to the Host's version when the project started.
+    const updates = JSON.parse(recorded.body).updates as Array<{ plugin_id: string; project_plugin_id: string }>;
+    // Coding ships with the Host (2026-10-04): its earlier install moved to the Host's build when the project started.
     assert.equal(updates.find(item => item.plugin_id === CODING_PLUGIN_ID), undefined);
-    assert.equal(new PluginRuntime(project.records, undefined, { owners: HOST_CODE_OWNERS }).get(oldInstall.install.install_id).version, currentDefinition.manifest.version);
+    assert.equal(new PluginRuntime(project.records, undefined, { owners: HOST_CODE_OWNERS }).get(oldInstall.install.install_id).manifest_digest, pluginManifestDigest(currentDefinition.manifest));
   } finally {
     await releaseProjectPlugins(store, DEMO_PROJECT_ID);
     project.close();
@@ -157,19 +152,17 @@ test("a bundled plugin's older install moves up when the project starts, so the 
 });
 
 // docs/releases/POLICY.md section 7 (decision A, 2026-10-08): the Host's build wins in every direction. The records below are what a
-// development Home can hold after the built-in Manifest versions were reset or a Manifest changed under the same version, and no
+// development Home can hold after a built-in Manifest changed under the same UUID, and no
 // stored release exists for them, so before this rule the plugin did not start (`plugin_release_artifact_missing`).
-for (const shape of ["above the build's version", "at the build's version with another Manifest"] as const) {
-  test(`a bundled plugin's install ${shape} is moved to the build when the project starts: same install, no market update, no stored release needed`, async () => {
+{
+  test("a bundled plugin's install with another Manifest is moved to the build when the project starts: same install, no market update, no stored release needed", async () => {
     const directory = mkdtempSync(join(tmpdir(), "plugin-bundled-follow-"));
     const project = await homeProject(directory), { store } = project;
     try {
       const currentDefinition = createCodingPlugin();
       const earlierDefinition: PluginDefinition = {
         ...currentDefinition,
-        manifest: shape === "above the build's version"
-          ? { ...currentDefinition.manifest, version: "99.0.0", upgrade_compatibility: undefined }
-          : { ...currentDefinition.manifest, name: "An earlier build of the same version", upgrade_compatibility: undefined },
+        manifest: { ...currentDefinition.manifest, name: "An earlier build" },
       };
       assert.notEqual(pluginManifestDigest(earlierDefinition.manifest), pluginManifestDigest(currentDefinition.manifest));
       const earlier = new PluginRuntime(project.records, undefined, { owners: HOST_CODE_OWNERS, assertPresentation: admitPresentation }).install({ definition: registerHostCode(earlierDefinition),
@@ -194,7 +187,6 @@ for (const shape of ["above the build's version", "at the build's version with a
       const record = installs[0]!;
       // Running is the instance's state; the install row keeps the installation (batch 109-3).
       assert.equal(project.lifecycle(record.install_id)?.state, "running", "the plugin starts on the Host's build");
-      assert.equal(record.version, currentDefinition.manifest.version);
       assert.equal(record.manifest_digest, pluginManifestDigest(currentDefinition.manifest), "the record equals the build, which docs/releases/CHECKLIST.md 4.5 checks");
       assert.equal(record.installation_generation, earlier.installation_generation, "still the same installation");
     } finally {
@@ -205,28 +197,28 @@ for (const shape of ["above the build's version", "at the build's version with a
   });
 }
 
-test("SKC-10 S-skill-import cancellation during Runtime upgrade validation restores the old release without recording a failed new version", async () => {
+test("SKC-10 S-skill-import cancellation during a Runtime replacement restores the old release without recording a failed new package", async () => {
   const original = createGithubIntegrationPlugin({ providerFor: () => provider });
   const repository = new MemoryPluginRuntimeRepository(), runtime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS });
-  const old: PluginDefinition = { ...original, manifest: { ...original.manifest, version: "1.0.0" } };
+  const old: PluginDefinition = { ...original, manifest: { ...original.manifest } };
   const supervisor = new PluginSupervisor(runtime);
   await supervisor.start([{ definition: old }]);
-  const before = runtime.list()[0]!, writes: Array<{ version: string; error: string | null }> = [];
+  const before = runtime.list()[0]!, writes: Array<{ error: string | null }> = [];
   const save = repository.save.bind(repository);
-  repository.save = record => { writes.push({ version: record.version, error: record.last_error_code }); save(record); };
+  repository.save = record => { writes.push({ error: record.last_error_code }); save(record); };
   let entered!: () => void, resume!: () => void;
   const reached = new Promise<void>(resolve => { entered = resolve; }), held = new Promise<void>(resolve => { resume = resolve; });
   const controller = new AbortController(), cancelled = new Error("cancelled upgrade");
-  const next: PluginDefinition = { ...original, manifest: { ...original.manifest, version: "2.0.0", upgrade_compatibility: { compatible_from_versions: ["1.0.0"] } },
-    async validateUpgrade() { entered(); await held; } };
+  const next: PluginDefinition = { ...original, manifest: { ...original.manifest, summary: "Other content under the same UUID" },
+    async start(context) { entered(); await held; return original.start(context); } };
   try {
     const pending = supervisor.upgrade(old.manifest.plugin_uuid, next, { assertCurrent: () => controller.signal.throwIfAborted() });
     const rejected = assert.rejects(pending, error => error === cancelled);
     await reached; controller.abort(cancelled); resume(); await rejected;
     const restored = runtime.get(before.install_id);
-    assert.equal(restored.version, "1.0.0"); assert.equal(restored.state, "running"); assert.equal(restored.last_error_code, before.last_error_code);
+    assert.equal(restored.manifest_digest, pluginManifestDigest(old.manifest)); assert.equal(restored.state, "running"); assert.equal(restored.last_error_code, before.last_error_code);
     assert.equal(restored.installation_generation, before.installation_generation);
-    assert.ok(writes.every(row => row.version === "1.0.0" && row.error === null), "no candidate version or cancellation failure accounting was saved");
+    assert.ok(writes.every(row => row.error === null), "no cancellation failure accounting was saved");
   } finally { resume(); await runtime.stop(before.install_id); }
 });
 

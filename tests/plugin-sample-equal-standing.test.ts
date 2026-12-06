@@ -522,9 +522,9 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
   await home.web.post(installed + "/installed/disable", { plugin_id: SIGNED_SANDBOX_ID });
   assert.ok(!(await projectActions()).some(item => item.capability_id === standing("artifact.save")));
   const disabled = (await home.web.get<{ plugins: import("@molis-ai/molis-work-contracts/platform/plugin-trust").ProjectPluginInstalledView[] }>(installed + "/overview")).plugins.find(row => row.plugin_id === SIGNED_SANDBOX_ID)!;
-  const { install_id, installation_generation, version, manifest_digest } = disabled;
+  const { install_id, installation_generation, manifest_digest } = disabled;
   await home.web.post(installed + "/installed/enable", { plugin_id: SIGNED_SANDBOX_ID,
-    expected_installation: { scope: "project", install_id, installation_generation, version, manifest_digest } });
+    expected_installation: { scope: "project", install_id, installation_generation, manifest_digest } });
   assert.ok((await projectActions()).some(item => item.capability_id === standing("artifact.save")));
 
 });

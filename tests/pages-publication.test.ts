@@ -65,7 +65,7 @@ function seedUntrackedHead(artifacts: ProjectVersionStores["artifacts"], project
     project_id: projectId, actor_id: "owner", owner_actor_id: LOCAL_PERSON_ACTOR_ID,
     artifact_id: "pages-" + document.id, version: 1,
     artifact_type_id: PAGES_ARTIFACT_TYPE_ID, schema_version: PAGES_ARTIFACT_SCHEMA_VERSION,
-    producer: { plugin_id: pagesManifest.plugin_uuid, plugin_version: pagesManifest.version, binding_signature: pagesManifest.plugin_uuid },
+    producer: { plugin_id: pagesManifest.plugin_uuid, binding_signature: pagesManifest.plugin_uuid },
     content: { kind: "inline", payload: { title: document.title, page_id: document.id, goal_id: "old-goal", body: document.body } },
     origin: { kind: "pinned", subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, revision: "opaque-revision" },
     metadata: { page_id: document.id, goal_id: "old-goal", title: document.title }, title: document.title,
@@ -121,7 +121,7 @@ test("BSH-01 a prior immutable Artifact for a different document cannot start a 
   await f.host.withProject(f.ref, runtime => runtime.artifacts.commands.registerVersion({
     project_id: f.projectId, actor_id: "owner", owner_actor_id: LOCAL_PERSON_ACTOR_ID, artifact_id: "pages-" + original.id, version: 1,
     artifact_type_id: PAGES_ARTIFACT_TYPE_ID, schema_version: PAGES_ARTIFACT_SCHEMA_VERSION,
-    producer: { plugin_id: pagesManifest.plugin_uuid, plugin_version: pagesManifest.version, binding_signature: pagesManifest.plugin_uuid },
+    producer: { plugin_id: pagesManifest.plugin_uuid, binding_signature: pagesManifest.plugin_uuid },
     content: { kind: "inline", payload: { title: "Conflicting", page_id: original.id, goal_id: "", body: body("Different content") } },
     metadata: { page_id: original.id, goal_id: "", title: "Conflicting" },
     origin: { kind: "pinned", subject: { kind: PAGES_SUBJECT_KIND, id: "another-document" }, revision: String(original.version) },

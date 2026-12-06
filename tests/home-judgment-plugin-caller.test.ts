@@ -68,7 +68,7 @@ async function fixture(t: import("node:test").TestContext) {
     const command: ActionDefinition = { capability_id: name + ".run", version: 1, operation: "command", action: { title: name, description: "Runs a dock judgment as the plugin", kind: "operation", effect: "local_write", scope: "project",
       audiences: ["user"], permissions: [], scheduling: "concurrent", subject_kinds: [], input_schema: { type: "object" }, output_schema: {} } };
     let work: (directory: PluginActionDirectory) => Promise<unknown> = async () => null, directory: PluginActionDirectory | undefined;
-    const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, version: "1.0.0", kind: "app",
+    const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, kind: "app",
       publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: permissions.map(permission => ({ permission, reason: "Run the Home dock's judgment" })),
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [command] },

@@ -30,7 +30,8 @@ async function editor(t: TestContext, cover = false) {
   const body = async () => {
     const [skill] = await mine();
     const read = await f.request(`${prefix}/api/skills/source`, { method: "POST", body: { ref: skill!.ref } });
-    return { version: skill!.ref.version, body: (await read.json() as SkillAuthoredSource).body };
+    const source = await read.json() as SkillAuthoredSource;
+    return { version: source.version, body: source.body };
   };
   assert.ok(skill_id);
   // The plain Kit address: a linked item would make the settings shell read the page again on coming back (it is no cached place).

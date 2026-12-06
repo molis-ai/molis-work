@@ -47,14 +47,14 @@ function probe(short: string, options: ProbeOptions = {}) {
   // `wait` declares the write permission, `bare` is concurrent without it, `serial` declares it but does not wait, `look` is a query.
   const wait = define("wait", "command", write ? [JW] : [], "concurrent"), bare = define("bare", "command", [], "concurrent");
   const serial = define("serial", "command", write ? [JW] : []), look = define("look", "query", []);
-  const manifest: PluginManifest = { plugin_uuid: id, version: "1.0.0", name: id, kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: id, name: id, kind: "app",
     publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", `${short}:read`, `${short}:write`, ...grants].map(permission => ({ permission, reason: "记自己场景的判断" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [wait, bare, serial, look],
     ...(hasScene ? { action_scenes: [scene] } : {}),
     databases: { project: { version: 1, read_permission: `${short}:read`, write_permission: `${short}:write`,
       schema: `CREATE TABLE ${short}_notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);` } satisfies PluginDatabaseDeclaration },
-    upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } };
+};
   const record = (input: Pick<StepInput, "scene" | "kind" | "project" | "subject" | "forged"> = {}, outcome: "ok" | "needs_review" = "ok", error_code: string | null = null) =>
     state.services!.judgments!.record({ function: judgmentRef, subject: { kind: input.kind ?? "feedback", id: input.subject ?? "subject-1", project_id: input.project ?? DEMO_PROJECT_ID },
       scene_id: input.scene ?? scene.scene_id, scene_provenance: { binding_id: "binding", binding_revision: "r1", function: judgmentRef, subject_revision: "s1" },
@@ -354,7 +354,7 @@ test("RAC-851 S-90 uninstalling the plugin deletes its judgments with its data, 
   await env.running.runtime.uninstall(mine, { retain_private_data: true });
   assert.deepEqual(remaining(), all, "kept data keeps the rows");
   // Discarding the kept data (a reinstall that drops it) deletes this project's rows of that installation, not another project's, the Host's or another plugin's.
-  env.running.runtime.install({ definition: registerHostCode(env.main.definition), deployment: "local", discard_kept_data: true });
+  env.running.runtime.install({ definition: registerHostCode(env.main.definition), deployment: "local"});
   assert.deepEqual(remaining(), all.filter(row => !row.endsWith("/mine")), "the discarded installation's rows in this project are gone");
   // An uninstall that does not keep the data deletes the rows with it.
   await env.running.runtime.stop(theirs);

@@ -83,7 +83,7 @@ test("RAC-382 S-84 through the route a preview changes nothing, and confirming i
   await env.nothingWritten();
   const installed = await env.send({ bundle, confirm: true });
   assert.equal(installed.status, 200, JSON.stringify(installed.body));
-  assert.deepEqual(installed.body.installed, { plugin_id: PACKAGE_PLUGIN_ID, version: "1.0.0" });
+  assert.deepEqual(installed.body.installed, { plugin_id: PACKAGE_PLUGIN_ID });
   assert.deepEqual((await env.records()).map(item => [item.install_id, item.state]), [[PACKAGE_PLUGIN_ID, "running"]]);
 });
 
@@ -159,10 +159,10 @@ test("QRF-08 QRF-09 S-84 plugin install attaches to the signed-in installation a
   assert.equal(before.plugins.some(row => row.plugin_id === PACKAGE_PLUGIN_ID), false);
   const confirmed = await installCli(home, origin, [file, project.project_id, ...confirm]);
   assert.equal(confirmed.code, 0, confirmed.stderr);
-  assert.deepEqual(json(confirmed.stdout).installed, { plugin_id: PACKAGE_PLUGIN_ID, version: "1.0.0" });
+  assert.deepEqual(json(confirmed.stdout).installed, { plugin_id: PACKAGE_PLUGIN_ID });
   const rows = (await overview()).plugins.filter(row => row.plugin_id === PACKAGE_PLUGIN_ID);
-  assert.deepEqual(rows.map(row => [row.version, row.plugin_id, row.state]),
-    [["1.0.0", PACKAGE_PLUGIN_ID, "running"]]);
+  assert.deepEqual(rows.map(row => [row.plugin_id, row.state]),
+    [[PACKAGE_PLUGIN_ID, "running"]]);
 });
 
 test("F-btd-02 S-84 plugin install strictly validates flags and refuses unknown ones", async () => {
@@ -172,7 +172,7 @@ test("F-btd-02 S-84 plugin install strictly validates flags and refuses unknown 
     install: async (input) => {
       calls.push(input);
       return input.bundle_path === "current.json"
-        ? { preview: { already_installed_here: true }, installed: { plugin_id: PACKAGE_PLUGIN_ID, version: "1.0.0" } }
+        ? { preview: { already_installed_here: true }, installed: { plugin_id: PACKAGE_PLUGIN_ID } }
         : { ok: true };
     },
   };

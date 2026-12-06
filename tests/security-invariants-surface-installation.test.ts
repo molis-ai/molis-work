@@ -161,7 +161,7 @@ test("QEA-82 SCS-16 an unreadable package installation only refuses its actual r
     title: "Read restored notes", description: "The next pending edition", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [],
     subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "array" },
   } };
-  pending.push({ manifest: { ...unsigned, version: "1.1.0", actions: [pendingAction] },
+  pending.push({ manifest: { ...unsigned, actions: [pendingAction] },
     start: async () => assert.fail("the next edition has only been declared, not activated") });
   await assert.rejects(previewOf(client, caller, denied), { code: "plugin.declaration_invalid" }, "a future declaration cannot supply a missing installed edition");
   assertAbsent(h.home, deniedId, () => recordOf(deniedId));

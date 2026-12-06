@@ -144,7 +144,7 @@ test('Artifact tabs restore the exact item after switching, reload and split', {
   for (const id of ['polish/a', 'polish-b']) app.artifacts.commands.registerVersion({ ...pinnedArtifact(`验证 ${id}`),
     project_id: projectId!, actor_id: 'polish-test', artifact_id: id, version: 1,
     artifact_type_id: 'io.molis.work.document', schema_version: 1,
-    producer: { plugin_id: 'db155760-96b5-4c7f-aa1c-ce05ad88f8c4', plugin_version: '1.0.0', binding_signature: 'polish-fixture' },
+    producer: { plugin_id: 'db155760-96b5-4c7f-aa1c-ce05ad88f8c4', binding_signature: 'polish-fixture' },
     content: { kind: 'inline', payload: { title: `验证 ${id}`, content: `内容 ${id}` } }, metadata: {},
   });
   const prefix = `/projects/${projectId}`;

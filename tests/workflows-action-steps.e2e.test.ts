@@ -198,7 +198,7 @@ test('FSS-36 unknown plugin results keep their original words beside English con
     output_schema: { type: 'object', properties: { note: { type: 'string' } }, required: ['note'] },
     result_view: { summary: '长结果已保存', text_pointer: '/note' },
   } }, () => ({ note }));
-  const plugin = definePlugin({ manifest: { plugin_uuid: 'd9b07811-c9df-482f-b931-2afa909aac46', version: '1.0.0', name: '长结果', kind: 'app',
+  const plugin = definePlugin({ manifest: { plugin_uuid: 'd9b07811-c9df-482f-b931-2afa909aac46', name: '长结果', kind: 'app',
     publisher: { publisher_id: 'test' }, entrypoints: [{ deployment: 'local', entrypoint: './index.js' }], permissions: [],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action.definition] },
     async start() { return { kind: 'app', actions: [action.handler] }; } });
@@ -306,7 +306,7 @@ test('the run page undoes one action step with its owner\'s own undo and leaves 
     output_schema: { type: 'object', properties: { note_id: { type: 'integer' } }, required: ['note_id'] },
     result_view: { summary: '已记一笔' },
   } }, () => ({ note_id: 3 }));
-  const plugin = definePlugin({ manifest: { plugin_uuid: '5b0d6f1e-8a43-4c1f-9a5e-2f7c3e8d41a6', version: '1.0.0', name: '工单', kind: 'app',
+  const plugin = definePlugin({ manifest: { plugin_uuid: '5b0d6f1e-8a43-4c1f-9a5e-2f7c3e8d41a6', name: '工单', kind: 'app',
     publisher: { publisher_id: 'test' }, entrypoints: [{ deployment: 'local', entrypoint: './index.js' }], permissions: [],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     actions: [create.definition, discard.definition, note.definition] },

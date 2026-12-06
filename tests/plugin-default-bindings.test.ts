@@ -30,7 +30,7 @@ const FILES = SNAPSHOT_SOURCE.plugin_id;
 const PROBE = "b5eac135-88f5-4316-b5b3-682fbf9f1817";
 
 function probe(inputs: PluginInputPortDeclaration[], groups?: PluginInputGroupDeclaration[], pluginId = PROBE): PluginDefinition {
-  const manifest: PluginManifest = { plugin_uuid: pluginId, version: "1.0.0", name: "字数", kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: pluginId, name: "字数", kind: "app",
     publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "artifact:read", reason: "读绑来的快照" }], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [{ artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION }] }, ui: { contributions: [] },

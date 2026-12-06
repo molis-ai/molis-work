@@ -130,7 +130,7 @@ test("RAC2880 signed data-MCP is refused by the real preview and attach, includi
   const install = new PluginInstallService({ recordInstallConsent: async () => undefined, ledger, packages: new PluginPackageStore(home),
     assertIntegrationsFree: async value => registry.assertFree(value),
     installed: async () => [], control: async () => ({ state: "disabled" }),
-    installInProject: async () => { installs.push("project"); }, installInHome: async () => { installs.push("home"); } });
+    installInProject: async () => { installs.push("project"); } });
   let contributions = 0;
   try {
     assert.ok(parsePluginManifest(manifest), "shape validation permits Host data; admission is the registry's boundary");
@@ -185,7 +185,7 @@ const service = (id: string, extra: Partial<PluginConnectionServiceDeclaration> 
 
 function manifestOf(pluginId: string, services: readonly PluginConnectionServiceDeclaration[], integrations: readonly PluginIntegrationDeclaration[]): PluginManifest {
   return {
-    plugin_uuid: pluginId, version: "1.0.0", name: pluginId, kind: "integration",
+    plugin_uuid: pluginId, name: pluginId, kind: "integration",
     publisher: { publisher_id: "io.example" },
     entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
     permissions: [{ permission: "network:api.example.com", reason: "read the fixture service" }],
@@ -640,8 +640,8 @@ test("FSS-36 a signed connection service projects only its exact Home and curren
   const publisher = packageAuthor(), original = integrationPackage(publisher);
   const manifest = original.payload.manifest as PluginManifest;
   const service = manifest.connection_services![0]!, prefix = pluginTextOwner(manifest).prefix, key = prefix + ".card.title";
-  const localized = (version: string, words: Partial<Record<"zh" | "en", unknown>>, title: PluginConnectionServiceDeclaration["title"] = { key }) => {
-    const changed: PluginManifest = { ...manifest, version, ui: { ...manifest.ui, locales: { default: "en", available: ["en", "zh"], text_prefix: prefix } },
+  const localized = (words: Partial<Record<"zh" | "en", unknown>>, title: PluginConnectionServiceDeclaration["title"] = { key }) => {
+    const changed: PluginManifest = { ...manifest, ui: { ...manifest.ui, locales: { default: "en", available: ["en", "zh"], text_prefix: prefix } },
       connection_services: [{ ...service, title }] };
     const file = (path: string, body: unknown) => ({ path, content_base64: Buffer.from(JSON.stringify(body)).toString("base64") });
     const files = original.payload.files.map(entry => entry.path === "manifest.json" ? file(entry.path, changed) : entry);
@@ -651,8 +651,8 @@ test("FSS-36 a signed connection service projects only its exact Home and curren
   };
   const words = (zh: string, en: string) => ({ zh: { [key]: zh }, en: { [key]: en } });
   const homeA = new IntegrationRegistry(), homeB = new IntegrationRegistry();
-  const first = localized("1.0.0", words("甲的连接", "A’s connection"));
-  const second = localized("1.0.0", words("乙的连接", "B’s connection"));
+  const first = localized(words("甲的连接", "A’s connection"));
+  const second = localized(words("乙的连接", "B’s connection"));
   let liveA = true;
   assert.equal(await homeA.attach(first.manifest, "same-install", () => null, () => liveA, first.localePacks), true);
   assert.equal(await homeB.attach(second.manifest, "same-install", () => null, () => true, second.localePacks), true);
@@ -661,11 +661,11 @@ test("FSS-36 a signed connection service projects only its exact Home and curren
   assert.deepEqual(titles("en"), ["A’s connection", "B’s connection"]);
   assert.deepEqual(titles("zh"), ["甲的连接", "乙的连接"]);
   assert.deepEqual(old.declaration, first.manifest.connection_services![0], "projecting words did not write to the declaration");
-  assert.throws(() => localized("1.1.0", { en: {}, zh: {} }), { code: "plugin.declaration_invalid", message: /默认语言/ });
-  assert.throws(() => localized("1.1.0", words("错误 {value}", "Bad {value}")), { code: "plugin.declaration_invalid", message: /无参/ });
-  assert.throws(() => localized("1.1.0", words("错误", "Bad"), { key: "other.card.title" }), /本插件|文字/u);
-  assert.throws(() => localized("1.1.0", words("错误", "Bad"), { key, args: [{ name: "value", kind: "text", text: "x" }] }), { code: "plugin.declaration_invalid", message: /无参键/ });
-  const next = localized("1.1.0", words("新的连接", "New connection"));
+  assert.throws(() => localized({ en: {}, zh: {} }), { code: "plugin.declaration_invalid", message: /默认语言/ });
+  assert.throws(() => localized(words("错误 {value}", "Bad {value}")), { code: "plugin.declaration_invalid", message: /无参/ });
+  assert.throws(() => localized(words("错误", "Bad"), { key: "other.card.title" }), /本插件|文字/u);
+  assert.throws(() => localized(words("错误", "Bad"), { key, args: [{ name: "value", kind: "text", text: "x" }] }), { code: "plugin.declaration_invalid", message: /无参键/ });
+  const next = localized(words("新的连接", "New connection"));
   const bad = pluginLocaleReader(next.manifest, () => null);
   await assert.rejects(homeA.attach(next.manifest, "same-install", () => null, () => true, bad), { code: "plugin.declaration_invalid" });
   assert.equal(homeA.connectionServices()[0], old, "a rejected replacement keeps the prior registration");

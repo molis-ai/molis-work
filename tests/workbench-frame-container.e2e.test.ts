@@ -383,7 +383,7 @@ test("Goal Frames use outer tabs, preserve references, and isolate project state
   for (const version of [1, 2]) openProjectVersionStores(store).artifacts.commands.registerVersion({ ...pinnedArtifact("Frame artifact", undefined, String(version)),
     project_id: projectId, actor_id: "frame-container", artifact_id: "frame-note", version,
     artifact_type_id: "example.note", schema_version: 1,
-    producer: { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f", plugin_version: "1.0.0", binding_signature: "fixture" },
+    producer: { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f", binding_signature: "fixture" },
     content: { kind: "inline", payload: { text: "Frame artifact" } }, metadata: {},
   });
   const before = boardSnapshot(store, projectId);

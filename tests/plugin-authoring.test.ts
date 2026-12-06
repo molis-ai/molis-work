@@ -97,35 +97,6 @@ test("SLIM-20 K1 author checks and packing report the same notes and preserve th
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
-test("Manifest upgrade declarations use exact older source versions with one disposition each", () => {
-  const compatible = { ...manifest(), version: "1.1.0", upgrade_compatibility: {
-    compatible_from_versions: ["1.0.0"],
-  } };
-  assert.deepEqual(parsePluginManifest(compatible), compatible);
-  const migratable = { ...manifest(), version: "2.0.0", upgrade_compatibility: {
-    compatible_from_versions: ["1.1.0"], migratable_from_versions: ["1.0.0"],
-  } };
-  assert.deepEqual(parsePluginManifest(migratable), migratable);
-  const sameVersionCompatible = { ...manifest(), upgrade_compatibility: {
-    compatible_from_versions: ["1.0.0"],
-  } };
-  assert.deepEqual(parsePluginManifest(sameVersionCompatible), sameVersionCompatible);
-  for (const upgrade_compatibility of [
-    { compatible_from_versions: ["2.0.0"] },
-    { compatible_from_versions: ["1.0"] },
-    { compatible_from_versions: ["01.0.0"] },
-    { compatible_from_versions: ["1.0.0", "1.0.0"] },
-    { compatible_from_versions: ["1.0.0"], migratable_from_versions: ["1.0.0"] },
-    { migratable_from_versions: [] },
-  ]) {
-    assert.throws(() => parsePluginManifest({ ...manifest(), version: "1.1.0", upgrade_compatibility }), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.entrypoint_missing","plugin.permission_invalid","plugin.declaration_invalid"].includes(error.code) && error.kind === "invalid"));
-  }
-  assert.throws(() => parsePluginManifest({ ...manifest(), upgrade_compatibility: {
-    migratable_from_versions: ["1.0.0"],
-  } }), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.entrypoint_missing","plugin.permission_invalid","plugin.declaration_invalid"].includes(error.code) && error.kind === "invalid"));
-  assert.equal(parsePluginManifest({ ...manifest(), version: "01.0.0" }).version, "01.0.0");
-});
-
 test("wire Manifest rejects missing shapes, invalid permissions and incompatible Artifact declarations", () => {
   for (const input of [null, [], { ...manifest(), publisher: null },
     { ...manifest(), capabilities: { provides: [false] } },

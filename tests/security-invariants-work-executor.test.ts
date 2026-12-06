@@ -57,7 +57,7 @@ function executorPlugin() {
     if (name === "run.start") { runs.push(String(input.task)); return { run_id: `run-${runs.length}` }; }
     return { accepted: true };
   };
-  const definition = definePlugin({ manifest: { plugin_uuid: EXECUTOR_ID, version: "1.0.0", name: "执行方样例",
+  const definition = definePlugin({ manifest: { plugin_uuid: EXECUTOR_ID, name: "执行方样例",
     kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: USE, reason: "接手助理交来的工作" }], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: [] }, actions: definitions },

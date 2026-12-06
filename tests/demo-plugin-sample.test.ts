@@ -107,10 +107,10 @@ async function assertDemoPluginFacts(input: {
     const article = snapshot.feed_items.find((item) => item.title === "第一次把模糊想法收成目标树");
     assert.ok(rule && article);
     const captures = artifacts.filter((artifact) => artifact.artifact_type_id === FEED_CAPTURE_ARTIFACT_TYPE_ID).map((capture) => ({
-      item: capture.metadata.feed_item_id, rule: capture.metadata.rule_id, plugin: capture.producer_plugin_id, version: capture.producer_plugin_version,
+      item: capture.metadata.feed_item_id, rule: capture.metadata.rule_id, plugin: capture.producer_plugin_id,
       signature: capture.producer_binding_signature, versions: query.listArtifactVersions(input.projectId, capture.artifact_id).length,
     }));
-    assert.deepEqual(captures, [{ item: article.item_id, rule: rule.rule_id, plugin: feedManifest.plugin_uuid, version: feedManifest.version,
+    assert.deepEqual(captures, [{ item: article.item_id, rule: rule.rule_id, plugin: feedManifest.plugin_uuid,
       signature: feedManifest.plugin_uuid, versions: 1 }]);
   } finally {
     store.close();
@@ -205,7 +205,7 @@ test("an existing demo project written by another producer version is kept, not 
       const kept = new LocalProjectDatabase(databasePath);
       try {
         const { query } = openProjectVersionStores(kept).artifacts;
-        assert.deepEqual([1, 2].map(version => query.getArtifactVersion(projectId, { artifact_id: DEMO_CORE_ARTIFACT_ID, version })?.producer_plugin_version), ["0.0.1", "0.0.1"]);
+        assert.deepEqual([1, 2].map(version => query.getArtifactVersion(projectId, { artifact_id: DEMO_CORE_ARTIFACT_ID, version })?.producer_plugin_id).map(Boolean), [true, true]);
       } finally { kept.close(); }
     } finally {
       catalog.close();

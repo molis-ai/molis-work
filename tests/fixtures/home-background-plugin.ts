@@ -53,7 +53,7 @@ export function backgroundPlugin(answer: (projectId: string) => unknown, { reade
     scope: "project" as const, effect: "local_write" as const, audiences: ["agent" as const], permissions: [READ], subject_kinds: [],
     input_schema: { type: "object" as const }, output_schema: { type: "object" as const } } };
   const relation = (["list", "bind", "release", "create"] as const).map(role => defineTaskServesAction(role, `homebg.serves.${role}`, 1, ["homebg_task"], `示例任务的去处（${role}）`, [READ]));
-  const definition: PluginDefinition = { manifest: { plugin_uuid: BACKGROUND_PLUGIN_ID, version: "1.0.0", name: "homebg", kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: BACKGROUND_PLUGIN_ID, name: "homebg", kind: "app",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: READ, reason: "读自己的后台任务" },
       ...(relay ? [{ permission: ACCEPTANCE_REPORT_PERMISSION, reason: "把要求交给平台" }] : [])],

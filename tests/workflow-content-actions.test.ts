@@ -32,8 +32,7 @@ async function fixture(run: (f: {
   const register = async (version?: number) => {
     const actions = Object.fromEntries(Object.entries(declarations).map(([role, definition]) => [role, version === undefined ? definition : { ...definition, version }])) as unknown as WorkflowContentActions;
     const plugin = definePlugin({ manifest: {
-      upgrade_compatibility: { compatible_from_versions: ["1.0.0"] },
-      plugin_uuid: "ea45cdae-7498-4460-a999-81e0c3d1b998", version: `${version ?? 1}.0.0`, name: "未知草稿",
+      plugin_uuid: "ea45cdae-7498-4460-a999-81e0c3d1b998", name: "未知草稿",
       kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: caller.permissions.map(permission => ({ permission, reason: "读取和保存草稿" })),
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: Object.values(actions),

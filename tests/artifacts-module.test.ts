@@ -89,7 +89,6 @@ function registration(
     schema_version: 1,
     producer: {
       plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4",
-      plugin_version: "1.0.0",
       binding_signature: "publisher-signature-a",
     },
     content: {
@@ -168,7 +167,6 @@ test("Artifacts Module owns exact id + version, opaque content, scope and produc
       version: 3,
       producer: {
         plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4",
-        plugin_version: "2.0.0",
         binding_signature: "publisher-signature-a",
       },
       content: { kind: "inline", payload: { result: { score: 9 }, extension: [1, 2, 3] } },
@@ -178,7 +176,6 @@ test("Artifacts Module owns exact id + version, opaque content, scope and produc
     });
     const third = module.commands.registerVersion(thirdInput);
     assert.equal(third.artifact.version, 3);
-    assert.equal(third.artifact.producer_plugin_version, "2.0.0");
     assert.equal(third.artifact.scope, "team_project");
     assert.equal(third.artifact.supersedes_version, 1);
     assert.deepEqual(module.query.listArtifactVersions("board-artifacts", "artifact-report")
@@ -200,7 +197,6 @@ test("Artifacts Module owns exact id + version, opaque content, scope and produc
         version: 4,
         producer: {
           plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4",
-          plugin_version: "3.0.0",
           binding_signature: "different-binding-signature",
         },
       })),

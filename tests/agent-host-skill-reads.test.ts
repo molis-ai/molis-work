@@ -27,7 +27,7 @@ const ref = (n: number): SkillSelection => ({ source: { kind: "plugin", plugin_i
   skill_id: `skill-${n}`, install_id: "writing-install" });
 const entry = (skill: SkillSelection, tools: string[] = ["read-file"]): SkillCatalogEntry => ({ ref: skill, name: skill.skill_id, description: "", applies_to: "both",
   user_invocable: true, tools, resources: [], connector_categories: [], runs_scripts: false, excerpt: "", state: "manual", settings_revision: 1,
-  pack: { plugin_id: skill.source.plugin_id, title: "Writing", version: "2.0.0", publisher_label: "Example", scope: "project" }, availability: { available: true } });
+  pack: { plugin_id: skill.source.plugin_id, title: "Writing", publisher_label: "Example", scope: "project" }, availability: { available: true } });
 const body = (skill: SkillSelection): SkillBodyReadResult => ({ ok: true, ref: skill, name: skill.skill_id, body: `Body of ${skill.skill_id}` });
 
 /** A catalog that counts what a round asks of it: one `list` and one `readBodies` per round, never one per reference (§3.4). */

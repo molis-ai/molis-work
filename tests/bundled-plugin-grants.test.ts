@@ -29,7 +29,7 @@ const USE_EXTRA: ActionDefinition<Record<string, never>, string> = {
 
 function build(version: string, permissions: PluginManifest["permissions"]): PluginDefinition {
   const manifest: PluginManifest = {
-    plugin_uuid: PLUGIN_ID, version, name: "Bundled grants fixture", kind: "app",
+    plugin_uuid: PLUGIN_ID, name: `Bundled grants fixture ${version}`, kind: "app",
     publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions, capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [USE_EXTRA],
   };
@@ -38,7 +38,7 @@ function build(version: string, permissions: PluginManifest["permissions"]): Plu
 
 /** A start-list entry for a plugin that ships with the Host, with the release adapter every such entry has, so each start archives its build. */
 function bundled(definition: PluginDefinition, grants?: string[]) {
-  return { definition: registerHostCode(definition), ...grants ? { grants } : {}, releaseArtifact: { capture: () => `fixture-${definition.manifest.version}`, restore: () => definition } };
+  return { definition: registerHostCode(definition), ...grants ? { grants } : {}, releaseArtifact: { capture: () => `fixture-${definition.manifest.name}`, restore: () => definition } };
 }
 
 /** One Host process over the project database in `directory`: the platform the way a start builds it. */

@@ -18,7 +18,7 @@ export function scheduledOwnerPlugin(options: OwnerOptions = {}) {
   } };
   const contexts: PluginStartContext[] = [];
   let calls = 0, execute: (caller: ActionExecutionContext, input: unknown) => Promise<unknown> = async (_caller, input) => input;
-  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name: options.name ?? "定时笔记", version: "1.0.0", kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name: options.name ?? "定时笔记", kind: "app",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: options.reschedule ? [{ permission: "schedule:write", reason: "Reschedule a skipped reminder" }] : [],
     capabilities: { provides: [] },

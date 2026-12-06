@@ -255,13 +255,13 @@ fn host_running_again(app: &tauri::AppHandle) {
 
 /// Whether quitting asks first (D-40 B): only while something would be cut off (active work, a
 /// data upgrade, or a service that does not answer but is still running). An idle service quits
-/// at once, `⌘Q` included.
+/// at once, `⌘Q` included; a service that does not say how much work it has is asked about.
 fn quit_prompt_kind(
     answer: Result<&web_identity::Answer, ()>,
     owned_child_alive: bool,
 ) -> Option<QuitPromptKind> {
     match answer {
-        Ok(web_identity::Answer::Ready(health)) => match health.active_work.unwrap_or(0) {
+        Ok(web_identity::Answer::Ready(health)) => match health.active_work.unwrap_or(u32::MAX) {
             0 => None,
             _ => Some(QuitPromptKind::OwnedActive),
         },
@@ -298,9 +298,10 @@ fn show_native_quit_alert(_locale: &NativeLanguage, _kind: QuitPromptKind) -> bo
     true
 }
 
-/// Quitting asks for native confirmation when this desktop owns the running Host so active work or
-/// background tasks are not stopped by an accidental `⌘Q` or tray click. A bounded `<=400ms` probe
-/// runs off the main thread; a Host started outside the desktop keeps running and exits immediately.
+/// Quitting a desktop that owns the running Host asks first only while something would be cut off
+/// (`quit_prompt_kind`): active work, a data upgrade, or a Host that does not answer while its
+/// process is alive. An idle Host quits at once. A bounded `<=400ms` probe runs off the main
+/// thread; a Host started outside the desktop keeps running and the desktop exits immediately.
 pub(crate) fn request_quit(app: &tauri::AppHandle) {
     let runtime = app.state::<runtime::RuntimeState>();
     if runtime.quit_confirmed.load(Ordering::Acquire) {
@@ -1620,7 +1621,8 @@ fn main() {
         if let tauri::RunEvent::Reopen { .. } = event {
             open_molis_work(app);
         }
-        // ⌘Q and every other way out ask first when this desktop owns the running Host.
+        // ⌘Q and every other way out go through `request_quit`: an idle Host quits at once; active
+        // work, a data upgrade or a Host that does not answer while its process is alive asks first.
         if let tauri::RunEvent::ExitRequested { api, .. } = &event {
             if let Some(main) = app.get_webview_window("main") {
                 save_window_placement(&main.as_ref().window());
@@ -2024,6 +2026,16 @@ mod tests {
             Some(super::QuitPromptKind::OwnedActive)
         );
         assert_eq!(super::quit_prompt_kind(Err(()), false), None);
+        let unknown_health: crate::web_identity::Health =
+            serde_json::from_str(r#"{"status":"ok","desktop_tui":true}"#).unwrap();
+        assert_eq!(
+            super::quit_prompt_kind(
+                Ok(&crate::web_identity::Answer::Ready(unknown_health)),
+                true
+            ),
+            Some(super::QuitPromptKind::OwnedActive),
+            "a service that does not say how much work it has is asked about"
+        );
 
         let zh = builtin_language("zh").unwrap();
         let (title, body, cancel, quit) = zh.quit_confirmation(super::QuitPromptKind::OwnedActive);

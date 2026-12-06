@@ -1380,8 +1380,10 @@ test("F-hc2-18: releasing a partition while refresh is in flight leaves zero lea
 
 test("UPP-06 S-partition-isolation overview.read@1: the person reads every partition's waiting entries, the assistant only what the person granted in its settings, revoked at once; other callers are refused", { timeout: 60_000 }, async t => {
   const { openTestHome } = await import("./fixtures/test-home.js");
-  const { ATTENTION_OVERVIEW_SOURCE, assistantSettingActions, assistantSettingOwner } = await import("@molis-ai/molis-work-app-local-host");
+  const { ATTENTION_OVERVIEW_SOURCE } = await import("@molis-ai/molis-work-app-local-host");
   const { OVERVIEW_PROVIDER_ID, overviewReadAction } = await import("@molis-ai/molis-work-contracts/platform/plugin");
+  const { PERSONAL_SPACE_PROJECT_ID } = await import("@molis-ai/molis-work-contracts/platform/actions");
+  const { capability } = await import("@molis-ai/molis-work-contracts/platform/permissions");
   let inaccessible: string | undefined;
   const home = await openTestHome(t, { host: { overviewProjectAccess: (_caller, id) => id !== inaccessible } });
   const a = await home.createProject("总览 A", ["todo", "goals"]), b = await home.createProject("总览 B", ["todo", "goals"]);
@@ -1412,23 +1414,34 @@ test("UPP-06 S-partition-isolation overview.read@1: the person reads every parti
   assert.deepEqual(byPerson.map(([partition, id]) => [partition, id]), [[a.project_id, `${goals}:wait-a`], [b.project_id, `${goals}:wait-b`]].sort(),
     "the person reads both projects' open entries; a done one is not listed");
   assert.equal(byPerson[0]![2].title, "goal_decision", "the row carries the owner's reason word, not a copy of the object");
-  assert.deepEqual(await rows(assistant), [], "the assistant reads nothing until the person grants it a project");
+  assert.deepEqual(await rows(assistant), [], "D-13/C-11: the assistant reads nothing until Personal Space cross-space switch enables a project");
 
-  const write = (expected_revision: string, grants: unknown) => client.invoke(person, { ...assistantSettingActions.write, provider_id: assistantSettingOwner.provider_id },
-    { key: "assistant.overview_grants", layer: "personal", expected_revision, change: { set: { grants } }, request_id: `grant-${expected_revision}` });
-  await write("0", [{ partition_id: a.project_id, fields: ["title"] }]);
-  assert.deepEqual(await rows(assistant), [[a.project_id, `${goals}:wait-a`, { title: "goal_decision" }]], "granted A's titles: A's entry, only its title, nothing of B");
-  await write("1", []);
-  assert.deepEqual(await rows(assistant), [], "a withdrawn grant takes effect on the next read");
+  // D-13: Personal Space › Space Settings cross-space switch stored in UnifiedPermissionService.
+  const permissions = home.host.permissions!.service;
+  const toggleCross = (cap: string, enabled: boolean) => permissions.patchToggle(
+    { principal: { kind: "human", entry: "workbench" }, project_id: PERSONAL_SPACE_PROJECT_ID },
+    { scope: { kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID }, subjectKey: `space:${PERSONAL_SPACE_PROJECT_ID}`, capability: cap, enabled },
+  );
+  // Ticking A alone without turning on master space:cross still grants nothing (default blind).
+  await toggleCross(capability.spaceUse(a.project_id), true);
+  assert.deepEqual(await rows(assistant), [], "ticking a space without space:cross stays blind");
+  await toggleCross(capability.spaceCross, true);
+  const gotA = await rows(assistant);
+  assert.deepEqual(gotA.map(([partition, id]) => [partition, id]), [[a.project_id, `${goals}:wait-a`]], "enabled A: A's entry is returned, nothing of B");
+  assert.equal(gotA[0]![2].title, "goal_decision");
+  await toggleCross(capability.spaceUse(a.project_id), false);
+  assert.deepEqual(await rows(assistant), [], "C-09: unchecking A takes effect on the next read");
 
-  await write("2", [a, b].map(project => ({ partition_id: project.project_id, fields: ["title"] })));
-  assert.equal((await rows(assistant)).length, 2);
+  await toggleCross(capability.spaceUse("all"), true);
+  assert.equal((await rows(assistant)).length, 2, "space:use:all covers both A and B");
   const tasks = async () => (await readKind(assistant, "task")).map(task => task.fields.title).sort();
   assert.deepEqual(await tasks(), [a.project_id, b.project_id].sort());
   inaccessible = a.project_id;
   assert.deepEqual(await tasks(), [b.project_id], "the same live deny removes A from plugin summaries as from platform notifications");
-  assert.deepEqual((await rows(assistant)).map(([id]) => id), [b.project_id], "live project access narrows an unchanged two-project grant on a warm cache");
+  assert.deepEqual((await rows(assistant)).map(([id]) => id), [b.project_id], "live project access narrows an unchanged cross-space grant on a warm cache");
   assert.deepEqual((await rows(person)).map(([id]) => id), [b.project_id]);
+  await toggleCross(capability.spaceCross, false);
+  assert.deepEqual(await rows(assistant), [], "C-09: turning off space:cross immediately revokes all cross-space overview reads");
 
   for (const [label, caller] of [
     ["an Agent of its own (not the person)", { ...assistant, actor_id: "agent:runtime-1" }],

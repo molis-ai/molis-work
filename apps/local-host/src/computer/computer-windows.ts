@@ -3,8 +3,6 @@
  * choosing one with the existing typed `menu` action makes it the window the next look reads. Only titles that match
  * the app's own windows are offered, so commands such as Minimize are not mistaken for another window.
  */
-import { showsMolis } from "./app-tiers.js";
-
 type Helper = { call<T>(op: string, payload?: Record<string, unknown>): Promise<T> };
 
 const WINDOW_MENU = /^(window|窗口)$/iu;
@@ -12,7 +10,7 @@ const MAX_WINDOWS = 12;
 
 export async function windowMenuHint(helper: Helper, pid: number, menus: readonly string[], windows: readonly string[]): Promise<string> {
   const menu = menus.find(title => WINDOW_MENU.test(title.trim()));
-  const titles = new Set(windows.map(title => title.trim()).filter(title => title.length > 0 && !showsMolis(title)));
+  const titles = new Set(windows.map(title => title.trim()).filter(title => title.length > 0));
   if (!menu || titles.size < 2) return "";
   const opened = await helper.call<{ items?: readonly { title?: string; enabled?: boolean }[] }>("observe.menus", { pid, path: [menu] }).catch(() => null);
   const items = (opened?.items ?? [])

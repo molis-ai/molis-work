@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostSurfaceContext, HostSurfaceDriver, HostSurfaceRefusal, HostSurfaceRoundEnd } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import type { ComputerActivity, ComputerControlMode, ComputerState } from "@molis-ai/molis-work-contracts/services/computer";
-import { showsMolis, tierOf } from "./app-tiers.js";
+import { defaultSelfPids, isMolisApp, isSelfProcess } from "./app-tiers.js";
 import { refused } from "./computer-errors.js";
 import { ComputerDriver, type AppState, type DeskContext, type Target } from "./computer-driver.js";
 import type { ComputerRecords } from "./computer-records.js";
@@ -13,15 +13,14 @@ import { eachListener } from "../host-log.js";
 /** The helper methods the desk calls. A real connection satisfies this, and a test can stand in without starting one. */
 type ComputerHelper = Pick<HelperConnection, "on" | "ensure" | "call" | "status" | "unsupported" | "problem" | "ready" | "generation">;
 
-/** No input for this long while nothing is locked: the person is away, and the Assistant does not act. */
-const AWAY_SECONDS = 10 * 60;
-
 interface ComputerDeskOptions {
   readonly helper: ComputerHelper;
   readonly settings: ComputerSettings;
   readonly records: ComputerRecords;
   /** Whether a session's round is still running (a lease a finished round left behind is free again). */
   readonly live?: (sessionId: string) => boolean;
+  /** Additional real OS PIDs belonging to Molis Work itself (C-07). */
+  readonly selfPids?: () => readonly number[];
 }
 
 /**
@@ -137,7 +136,6 @@ export class ComputerDesk implements DeskContext {
     if (presence.screensaver) return { locked: true, away: false, reason: "屏幕保护程序在运行" };
     if (presence.displays_asleep) return { locked: true, away: false, reason: "显示器在睡眠" };
     if (!presence.on_console) return { locked: true, away: false, reason: "这台 Mac 现在是别的用户在用" };
-    if (presence.idle_seconds > AWAY_SECONDS) return { locked: false, away: true, reason: "用户已经十分钟没有动过鼠标键盘" };
     return { locked: false, away: false, reason: null };
   }
 
@@ -148,9 +146,24 @@ export class ComputerDesk implements DeskContext {
 
   // ── the person's controls ────────────────────────────────────────────────
 
+  selfPids = (): readonly number[] => [...new Set([...defaultSelfPids(), ...(this.options.selfPids?.() ?? [])])];
+
   /** The person pauses the Assistant's use of the computer; every look and action is refused until they hand it back. */
   pause(): void { this.mode = "paused"; this.pausedReason = "person"; this.activityNow = null; this.changed(); }
   takeOver(): void { this.mode = "taken-over"; this.pausedReason = "person"; this.takeoverCount += 1; this.activityNow = null; this.changed(); }
+  /** C-07 panic stop: immediately interrupts desktop control, invalidates prior observations, and stops helper monitoring. */
+  panicStop(): void {
+    this.mode = "taken-over";
+    this.pausedReason = "person";
+    this.takeoverCount += 1;
+    this.activityNow = null;
+    if (this.lease) this.lease.monitoredGeneration = undefined;
+    const generation = ++this.monitorGeneration;
+    void this.options.helper.call("monitor", { on: false }, undefined, () => {
+      if (this.monitorGeneration !== generation) throw refused("driver-unavailable", "原监视已结束");
+    }).catch(() => undefined);
+    this.changed();
+  }
 
   /** Back to the Assistant; what it saw before no longer counts, so it looks again first. */
   handBack(): void {
@@ -295,9 +308,10 @@ export class ComputerDesk implements DeskContext {
   }
 
   private async isMolisFront(pid: number): Promise<boolean> {
+    if (isSelfProcess(pid, this.selfPids())) return true;
     try {
       const state = await this.options.helper.call<AppState>("app.state", { pid });
-      return tierOf({ bundle_id: state.bundle_id, name: state.name }).reason.startsWith("Molis Work") || showsMolis(state.window?.title ?? "");
+      return isMolisApp({ bundle_id: state.bundle_id, name: state.name });
     } catch { return false; }
   }
 

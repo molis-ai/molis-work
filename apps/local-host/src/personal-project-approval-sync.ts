@@ -71,10 +71,10 @@ export function projectPlatformSyncRegistration(owner: {
     if (owner.keyLength === undefined ? found.length !== 3 || found[0] !== found[2] : found.length !== owner.keyLength || !found.slice(2).every(part => typeof part === "string" && part)) throw denied();
     return found[0];
   };
-  const requireSelected = (revision: number) => {
+  const requireSelected = () => {
     check();
     const current = selected();
-    if (current.revision !== revision || !current.selections.some(row => syncNamespace(row) === namespace)) throw denied();
+    if (!current.selections.some(row => syncNamespace(row) === namespace)) throw denied();
   };
   const project = (id: string, passive = false) => {
     const row = catalog().get(id);
@@ -83,12 +83,11 @@ export function projectPlatformSyncRegistration(owner: {
   };
   return {
     selection, title, ...(owner.dependencies ? { dependencies: owner.dependencies } : {}),
-    content: createSyncJsonContent({ spaceId, authorize: () => requireSelected(selected().revision) }),
+    content: createSyncJsonContent({ spaceId, authorize: requireSelected }),
     locate: key => owner.locate(keyProject(key)),
     async refresh() { check(); await withCatalog({ homeDirectory: home }, () => undefined); check(); },
     withReplica(run) {
       check();
-      const revision = selected().revision;
       return run(pagedPartitionedReplica({
         home, namespace, authorize: check, partition: keyProject, projectPartition: id => id,
         projectPartitions: () => [...catalog().keys()], projectAbsent: id => !catalog().has(id),
@@ -98,7 +97,7 @@ export function projectPlatformSyncRegistration(owner: {
           const before = project(id, passive);
           const authorize = () => {
             check();
-            if (!passive) requireSelected(revision);
+            if (!passive) requireSelected();
             if (project(id, passive).database_path !== before.database_path) throw denied();
           };
           authorize();
@@ -134,10 +133,9 @@ export function projectPlatformSyncRegistration(owner: {
       }));
     },
     async prepare(event) {
-      const revision = selected().revision;
-      requireSelected(revision);
+      requireSelected();
       project(keyProject(event.key));
-      requireSelected(revision);
+      requireSelected();
     },
   };
 }

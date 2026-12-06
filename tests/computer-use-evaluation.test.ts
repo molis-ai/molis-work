@@ -192,10 +192,10 @@ const scenarios: Scenario[] = [
     wanted: { windowTitle: "image.png" },
   },
   {
-    name: "终端只能看和点",
-    app: { bundle_id: "com.apple.Terminal", name: "Terminal" }, title: "bash",
+    name: "密码管理器是禁区",
+    app: { bundle_id: "com.1password.1password", name: "1Password" }, title: "Vault",
     trees: [{ nodes: [button] }],
-    actions: [observe, { what: "text", text: "echo hi" }],
+    actions: [{ what: "app", app: "com.1password.1password" }],
     expectRefusal: true,
   },
   {

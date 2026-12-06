@@ -159,7 +159,7 @@ test("the catalog's failures are ActionErrors with a code and the kind each answ
   expect(capture(() => catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "no-such-plugin", actor_id: "user" })), "catalog.plugin_not_found", 400);
   // The codes of the runtime-context entries the catalog serves are its callers' mistakes: 400, as the class answered them.
   expect(capture(() => catalog.bindRuntimeContext({ context: { runtime_id: "codex", stable_work_context_id: "entry-1", host_declares_stable: true }, project_id: project.project_id, actor_id: "runtime", binding_scope: "workspace_default" })),
-    "work.context.workspace_default_unsupported", 400);
+    "work.context.workspace_required", 400);
   // A live terminal is a conflict the person can resolve.
   const panel = await catalog.commit(() => catalog.terminalPanels.insert({ panel_id: "plugin-error-model-terminal", install_id: "fixture-install", project_id: project.project_id,
     actor_id: "user", key: "terminal", subject: "goal-1", runtime: "command", launch_command: "/bin/cat", launch_args: [], title: "cat" }, directory));

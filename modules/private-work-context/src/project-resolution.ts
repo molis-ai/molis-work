@@ -7,7 +7,7 @@ import { normalizeRuntimeProjectSuggestionClues, scoreProjectSuggestion } from "
 export class RuntimeProjectResolution {
   constructor(
     private readonly projects: Pick<ProjectsQueryApi, "getProject" | "listProjects" | "selections" | "workspaceIdAt" | "workspaceProjectSelections">,
-    private readonly workContexts: Pick<RuntimeContextBindingRepository, "find" | "rejectedProjectIds" | "hasUnboundEvent" | "confirmedProjectIdsForOtherSessions">,
+    private readonly workContexts: Pick<RuntimeContextBindingRepository, "find" | "findWorkspaceDefault" | "rejectedProjectIds" | "hasUnboundEvent" | "confirmedProjectIdsForOtherSessions">,
   ) {}
 resolveRuntimeContext(
     normalized: NormalizedRuntimeWorkContext,
@@ -20,6 +20,10 @@ resolveRuntimeContext(
     const binding = this.findRuntimeContextBinding(normalized);
     if (binding) {
       return boundResolution(normalized, this.projects.getProject(binding.project_id));
+    }
+    const workspaceDefault = this.findWorkspaceDefaultProject(normalized);
+    if (workspaceDefault) {
+      return boundResolution(normalized, workspaceDefault);
     }
     const workspaceSuggestions = this.workspaceMemberSuggestions(normalized.workspace);
     if (workspaceSuggestions.length > 0) {
@@ -107,7 +111,16 @@ private latestConfirmedProjectIdForOtherSession(context: NormalizedRuntimeWorkCo
     return projectIds.find((projectId) => currentProjectIds.has(projectId)) ?? null;
   }
 
-findRuntimeContextBinding(
+  private findWorkspaceDefaultProject(context: NormalizedRuntimeWorkContext): MolisWorkProjectRecord | null {
+    if (!context.workspace) return null;
+    // An explicit session unbind ("stop using Molis Work in this current Session") stays unbound instead of falling back to the directory default.
+    if (this.hasRuntimeContextUnboundEvent(context)) return null;
+    const saved = this.workContexts.findWorkspaceDefault(context.workspace.canonical_path);
+    if (!saved) return null;
+    return this.projects.listProjects().find((project) => project.project_id === saved.project_id) ?? null;
+  }
+
+  findRuntimeContextBinding(
     context: NormalizedRuntimeWorkContext,
   ): MolisWorkRuntimeContextBinding | null {
     if (!context.stable_work_context_id) return null;

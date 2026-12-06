@@ -37,15 +37,15 @@ export const CONTEXT_TOOLS: McpToolDefinition[] = [
   {
     name: "molis_work_v1_context_bind",
     description:
-      "用户在当前 Runtime 对话明确选择项目后建立关联。普通选择会记录当前目录用过这个项目，但新 Session 仍需询问；有 Session ID 时同时只绑定当前 Session。不保存工作目录默认项目。",
+      "用户在当前 Runtime 对话明确选择项目后建立关联。binding_scope=workspace_default 会把当前工作目录的默认项目记为所选项目（以后在该目录的新 Session 自动命中，单次 session 绑定仍可覆盖）；session 只绑定当前原生 Session；省略时有 Session ID 绑定当前 Session，工作目录关系作为候选。",
     inputSchema: {
       type: "object",
       properties: {
         project_id: V1_STRING,
         binding_scope: {
           type: "string",
-          enum: ["session"],
-          description: "session 只影响当前原生 Session；省略时工作目录关系仅作为候选",
+          enum: ["session", "workspace_default"],
+          description: "session 只影响当前原生 Session；workspace_default 设为当前工作目录的默认项目；省略时工作目录关系仅作为候选",
         },
       },
       required: ["project_id"],
@@ -74,8 +74,8 @@ export const CONTEXT_TOOLS: McpToolDefinition[] = [
         display_name: V1_STRING,
         binding_scope: {
           type: "string",
-          enum: ["session"],
-          description: "只在当前原生 Session 使用；省略时工作目录关系仅作为候选",
+          enum: ["session", "workspace_default"],
+          description: "session 只在当前原生 Session 使用；workspace_default 同时设为当前工作目录的默认项目；省略时工作目录关系仅作为候选",
         },
         idempotency_key: V1_STRING,
       },

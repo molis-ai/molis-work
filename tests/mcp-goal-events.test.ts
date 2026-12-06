@@ -477,11 +477,8 @@ test("no-config note and combined report progress persist; implicit focus, illeg
     assert.equal(closed.completion_applied, true);
     await mcp.callTool("molis_work_v1_action_goals.note__v1", { goal_id, body: "完成后的历史补充", idempotency_key: "history-note" });
     assert.equal((JSON.parse(await mcp.callTool("molis_work_v1_action_goals.state.read__v1", { goal_id })) as GoalEventStateView).work_status, "completed");
-    await assert.rejects(
-      () => mcp!.callTool("molis_work_v1_action_goals.work.resume__v1", { goal_id, idempotency_key: "missing-reason" }),
-      { code: "actions.input_invalid" },
-    );
-    const resume = { goal_id, reason: "明确开始新一轮", idempotency_key: "resume-done" };
+    // Decision 70 (b2-bp-goals dc212537ec): resume reason is optional; omitting reason still explicitly resumes work.
+    const resume = { goal_id, idempotency_key: "resume-done" };
     const resumed = JSON.parse(await mcp.callTool("molis_work_v1_action_goals.work.resume__v1", resume));
     assert.equal(resumed.work_status, "open");
     const replayResume = JSON.parse(await mcp.callTool("molis_work_v1_action_goals.work.resume__v1", resume));

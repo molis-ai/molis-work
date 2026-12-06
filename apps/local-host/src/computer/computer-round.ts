@@ -39,7 +39,7 @@ export function scopedDeskContext(desk: DeskContext, context: HostSurfaceContext
         requireSynchronous(onDispatch?.());
       }).catch(error => {
         if (sent && isHelperFailure(error) && (error.partial === false
-          || ["landing.covered", "capture.password", "field.password", "field.none", "input.look_only", "presence.unavailable"].includes(error.code)
+          || ["landing.covered", "capture.password", "field.password", "field.none", "presence.unavailable"].includes(error.code)
           || error.code.startsWith("permission."))) dispatches--;
         throw error;
       });
@@ -68,6 +68,7 @@ export function scopedDeskContext(desk: DeskContext, context: HostSurfaceContext
     noteRun: (_context, runId) => use(() => desk.noteRun(context, runId)),
     release: (_context, ended) => desk.release(context, ended),
     ...(desk.now ? { now: () => use(() => desk.now!()) } : {}),
+    ...(desk.selfPids ? { selfPids: () => use(() => desk.selfPids!()) } : {}),
   };
   return { ctx, assertCurrent, dispatches: () => dispatches, acknowledged: () => acknowledged,
     useWindow(expected: ComputerWindowTarget | null) { assertCurrent(); window = expected; },

@@ -152,6 +152,6 @@ test("SCS-08 settings enable sends the displayed project release; a Home row has
   await page.wait("document.querySelector('[data-plugin-trust-error]')?.hidden === false");
   assert.deepEqual(seen, [{ url: prefix + "/api/plugin-trust/installed/enable", body: {
     plugin_id: projectPlugin.plugin_id, expected_installation: { scope: "project", install_id: "project-install",
-      installation_generation: "shown-generation", version: "1.0.0", manifest_digest: "a".repeat(64) },
+      installation_generation: "shown-generation", manifest_digest: "a".repeat(64) },
   } }], "the refused request cannot read a newer row and retry");
 });

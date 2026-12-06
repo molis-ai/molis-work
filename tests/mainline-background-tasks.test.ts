@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ComputerDesk } from "@molis-ai/molis-work-app-local-host";
 import { backgroundTaskRow, backgroundTaskRows } from "@molis-ai/molis-work-service-mainline";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MAINLINE_CONTROL_PERMISSION, MAINLINE_PROVIDER_ID, MAINLINE_READ_PERMISSION, mainlineActions, type BackgroundTaskDecideRequest, type BackgroundTaskRow, type BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
@@ -78,8 +77,6 @@ test("S-49 WLHR-01 WLHR-02: only the page gets the original proposal and only th
   ] as const;
   let beforeCommit: { entered: ReturnType<typeof deferred>; release: ReturnType<typeof deferred> } | undefined;
   t.after(() => beforeCommit?.release.resolve());
-  let injected = false;
-  t.mock.method(ComputerDesk.prototype, "holding", () => ({ sessionId: "original-session", projectId: project.project_id, lastInjectAt: injected ? Date.now() : null }));
   const delivered: string[] = [];
   for (const [id, reviewOwner, session_id] of cases) {
     queue.request({ review_id: id, reference: { owner: reviewOwner, id, version: "proposal-1" }, project_id: reviewOwner.project_id, plugin_id: reviewOwner.plugin_id,
@@ -150,8 +147,6 @@ test("S-49 WLHR-01 WLHR-02: only the page gets the original proposal and only th
   };
   await refuseAfterOwnerWaits(() => { session = "a-new-session"; }, "mainline.decision_changed");
   session = "original-session";
-  await refuseAfterOwnerWaits(() => { injected = true; }, "computer.self_approval");
-  injected = false;
   await post(answer);
   await assert.rejects(post(answer), { code: "mainline.decision_changed" });
   reportedIds = ids;

@@ -292,12 +292,12 @@ class StudioSandbox implements StudioSandboxPort {
     const handler = handlers.find(item => item.capability_id === call.capability_id && (call.version === undefined || item.version === call.version));
     if (!handler) return { ok: false, error: { code: "action-missing", text: `The plugin did not contribute ${call.capability_id}.` }, invalidated: [] };
     const from = running.invalidated.length;
-    const context = {
+    const context: ActionExecutionContext = {
       actor_id: LOCAL_PERSON_ACTOR_ID, project_id: STUDIO_SANDBOX_PARTITION, audience: "user", principal: { kind: "system" },
       permissions: [...running.context.grants], call_id: randomUUID(), ...(locale ? { locale } : {}), ...(signal ? { signal } : {}),
       current_action: { provider_id: running.context.provider_id, capability_id: handler.capability_id, version: handler.version },
       beforeEffect: async () => { signal?.throwIfAborted(); if (!running.active) throw stopped(); },
-    } as unknown as ActionExecutionContext;
+    };
     // The caller's cancellation also ends this call's turn in the draft's queue, so the calls behind it are not held up by a call nobody waits
     // for; the plugin's own call ends with its worker when the sandbox is reset.
     try {

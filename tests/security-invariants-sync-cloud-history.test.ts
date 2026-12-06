@@ -16,7 +16,7 @@ async function fixture(t:TestContext){
  const content=createSyncJsonContent({spaceId:space.spaceId,authorize(){if(!available)throw new Error('OWNER_STOPPED');}}),original={text:'complete history'.repeat(7000)},encoded=content.encode('asset',original);
  const version={event:{operationId:'archive',key:'asset',base:1,revision:2,value:encoded.value,attachments:encoded.blobs.map(({digest,size})=>({digest,size}))},createdAt:1000,currentRevision:1,retained:true};
  let versionHook:()=>Promise<void>=async()=>{},versionValue:unknown=version,rawResponse:string|undefined,keysValue:unknown={items:[{key:'asset',currentRevision:1,versions:1,retainedAt:1000}],more:false,next:null},versionsValue:unknown={items:[{revision:2,createdAt:1000,action:'archive',retained:true,current:false}],more:false,next:null,currentRevision:1};
- const registration:SyncRegistration={selection,title:'Content',available:()=>available,content,refresh:async()=>{},prepare:async()=>{prepared++;},withReplica:run=>run({next:()=>null,acknowledge(){applied++;},receive(){applied++;},cursor:()=>0,counts:()=>({pending:0,conflicts:0}),conflicts:()=>[],resolve(){applied++;}})};
+ const registration:SyncRegistration={selection,title:'Content',available:()=>available,content,refresh:async()=>{},prepare:async()=>{prepared++;},withReplica:run=>run({inspectCurrent:key=>key==='asset'?{title:'Local title',text:'local text'}:undefined,next:()=>null,acknowledge(){applied++;},receive(){applied++;},cursor:()=>0,counts:()=>({pending:0,conflicts:0}),conflicts:()=>[],resolve(){applied++;}})};
  const client=new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',authority:{signal:new AbortController().signal,assertCurrent(){},accessToken:async()=>'synthetic-only'},registrations:[registration],fetch:async(input,init)=>{
   const url=new URL(String(input));calls.push(url.pathname);assert.equal(url.origin,'https://sync.example.test');assert.equal(new Headers(init?.headers).get('Authorization'),'Bearer synthetic-only');assert.equal(init?.redirect,'error');
   if(url.pathname==='/v1/round')return syncRoundResponse({spaceId:space.spaceId,revision:1,selections:[selection]},0);
@@ -33,9 +33,9 @@ async function fixture(t:TestContext){
 }
 
 test('S-127 PCSYNC-11/16 cloud inspection decodes full declared bytes without owner preparation, head writes or execution',async t=>{
- const f=await fixture(t);assert.equal((await f.client.history.keys(f.namespace)).items[0]!.key,'asset');
+ const f=await fixture(t);const item=(await f.client.history.keys(f.namespace)).items[0]!;assert.equal(item.key,'asset');assert.equal(item.title,'Local title');
  assert.equal((await f.client.history.versions(f.namespace,'asset')).items[0]!.revision,2);
- const view=await f.client.history.inspect(f.namespace,'asset',2);assert.deepEqual(view.value,f.original);assert.equal(view.currentRevision,1);
+ const view=await f.client.history.inspect(f.namespace,'asset',2);assert.deepEqual(view.local,{title:'Local title',text:'local text'});assert.deepEqual(view.value,f.original);assert.equal(view.currentRevision,1);
  assert.deepEqual(f.counts(),{prepared:0,applied:0});assert.ok(f.calls.includes('/v1/blobs/chunk'));assert.ok(!f.calls.includes('/v1/changes'));
 });
 

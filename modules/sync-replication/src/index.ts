@@ -57,7 +57,7 @@ import {assertSyncDependencies,unavailableSyncSelections} from './selection-depe
 import {syncRegistrations,assertSyncRegistration} from './registrations.js';
 import {retainConflict} from './conflict-retention.js';
 import {decodeContent} from './decode-content.js';
-import {cloudHistory} from './cloud-history.js';
+import {cloudHistory,currentValue,portableTitle} from './cloud-history.js';
 import {parseSyncRound} from './round.js';
 import {conflictPage, syncProgress} from './progress.js';
 import {syncScheduler} from './scheduler.js';
@@ -580,7 +580,21 @@ export class PersonalSync {
     await this.run();
   }
 
-  async trash(before?:number){this.assert();return this.request('/v1/trash'+(before===undefined?'':'?before='+encodeURIComponent(String(before))));}
+  async trash(before?:number){
+    this.assert();
+    const page=await this.request<{items:{namespace:string;key:string;title?:string}[]}>('/v1/trash'+(before===undefined?'':'?before='+encodeURIComponent(String(before))));
+    this.assert();
+    const selected=new Set(this.policy().selections.map(syncNamespace));
+    for(const item of page.items){
+      delete item.title;
+      if(!selected.has(item.namespace))continue;
+      const registration=this.registry.current().find(r=>syncNamespace(r.selection)===item.namespace);
+      if(!registration)continue;
+      const title=portableTitle(currentValue(registration,item.key));
+      if(title)item.title=title;
+    }
+    this.assert();return page;
+  }
   quotaBreakdown=()=>this.request('/v1/quota/breakdown');
   async restoreTrash(namespace:string,key:string,revision:number,operationId:string){
     await this.exclusive(async()=>{

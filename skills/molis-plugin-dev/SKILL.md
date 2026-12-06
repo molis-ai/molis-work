@@ -205,3 +205,5 @@ ln -snf "$HOME/.molis-work/<release>/skills/molis-plugin-dev" "$HOME/.cursor/ski
 `<release>` 来自 `~/.molis-work/config/installation.json` 的 `release_path`。npm 包在 `node_modules/@molis-ai/molis-work/skills/molis-plugin-dev`。
 
 插件包内的角色资料与方法统一按 Manifest 与包内资源文件读取（方法写完整声明，`description`、`applies_to` 必填），参见 [authoring.md](authoring.md#签名-app-包的文字资料)；纯文字声明不授予执行、目录或工具权限。
+
+Sync owners may declare isConcurrentSingleton for independently created singletons. Classify only matching owner-side collisions. Never apply a resolution from this hint.

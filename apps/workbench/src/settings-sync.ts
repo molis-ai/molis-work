@@ -113,6 +113,56 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
         stop();
       }
     };
+    const batchResolve=async(collection,choice,stillHere)=>{
+      if(busy||!stillHere())return;
+      if(dirty)throw new Error(readText("workbench.settings-sync.save-before-syncing"));
+      const ns=namespace(collection.selection),space=state.policy.spaceId,policy=state.policy.revision;
+      const check=()=>{
+        if(!root.isConnected||state?.policy?.spaceId!==space||state.policy.revision!==policy)
+          throw new Error(readText("workbench.settings-sync.account-has-changed-please-reopen-view"));
+      };
+      const keys=new Set(),frozen=[];
+      let page=collection;const seen=new Set();
+      for(;;){
+        check();
+        if(!stillHere()||page.restarted||page.available===false)throw new Error(readText("workbench.settings-sync.batch-changed"));
+        for(const item of page.conflicts)if(!item.waiting)keys.add(item.key);
+        const cursor=page.nextConflict;
+        if(!cursor||cursor.waiting||keys.size===collection.decisionCount)break;
+        if(seen.has(cursor.key))throw new Error(readText("workbench.settings-sync.batch-changed"));
+        seen.add(cursor.key);
+        const query=new URLSearchParams({namespace:ns,after:cursor.key,waiting:'false',snapshot:cursor.snapshot});
+        page=await request('/conflicts?'+query);
+      }
+      if(keys.size!==collection.decisionCount)throw new Error(readText("workbench.settings-sync.batch-changed"));
+      for(const key of keys){
+        check();
+        const view=await request('/conflict?'+new URLSearchParams({namespace:ns,key}));
+        if(view&&view.state&&Number.isSafeInteger(view.revision))frozen.push({key,revision:view.revision,state:view.state});
+      }
+      check();
+      if(!stillHere()||frozen.length!==keys.size)throw new Error(readText("workbench.settings-sync.batch-changed"));
+      const label=choice==='local'?"workbench.settings-sync.batch-local":"workbench.settings-sync.batch-remote";
+      const question=node('p','',readText("workbench.settings-sync.batch-confirm",{collection:collection.title,count:{kind:'number',number:frozen.length}}));
+      const dialog=sheet(label,question,[[label,async()=>{
+        check();
+        if(dirty||busy)throw new Error(readText("workbench.settings-sync.batch-changed"));
+        let applied=0;
+        await act(async()=>{
+          for(const item of frozen){
+            check();
+            if(!dialog.open)break;
+            try{await request('/resolve',{namespace:ns,choice,...item},'POST');applied++;}
+            catch{check();} // Never retry a stale choice with a newer revision or state.
+          }
+          check();return request('');
+        },false,true);
+        check();
+        if(dialog.open)sheet("workbench.settings-sync.batch-result",node('p','',readText("workbench.settings-sync.batch-summary",{
+          applied:{kind:'number',number:applied},skipped:{kind:'number',number:frozen.length-applied}
+        })),[]);
+      }]]);
+    };
     const compare=async(collection,item,recovery=false)=>{
       try{
         const ns=namespace(collection.selection),spaceId=state?.policy?.spaceId,path=recovery?'/recovery?id='+encodeURIComponent(item.id):'/conflict?key='+encodeURIComponent(item.key);
@@ -168,7 +218,7 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
         }
       }
       const conflictRow=(collection,item)=>{
-        const row=node('section','settings-section');row.append(node('h2','',collection.title+' · '+(item.title||readText("workbench.settings-sync.object-id",{id:String(item.key).slice(-24)}))),node('p','',item.reason));
+        const row=node('section','settings-section');row.append(node('h2','',collection.title+' · '+(item.title||readText("workbench.settings-sync.object-id",{id:String(item.key).slice(-24)}))),node('p','',item.reason==='sync.singleton-created'?readText("workbench.settings-sync.singleton-created",{collection:collection.title}):item.reason));
         const details=node('details','settings-data-disclosure');details.append(node('summary','',readText("workbench.settings-sync.asset-identity")),node('code','',item.key));row.append(details);
         if(item.waiting){
           const b=node('button','mw-btn mw-btn--secondary',readText("workbench.settings-sync.retry-sync"));b.type='button';
@@ -180,7 +230,7 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
       let previous;
       for(const collection of data.collections){
         const ns=namespace(collection.selection);
-        const signature=JSON.stringify([collection.conflicts,collection.nextConflict,collection.partitions,collection.failures,selected.has(ns),data.policy.revision]);
+        const signature=JSON.stringify([collection.decisionCount,collection.conflicts,collection.nextConflict,collection.partitions,collection.failures,selected.has(ns),data.policy.revision]);
         const old=conflictGroups.get(ns);
         if(old?.signature===signature){previous=old.nodes.at(-1)||previous;continue;}
         for(const element of old?.nodes||[])element.remove();
@@ -225,6 +275,15 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
           nodes.push(more);
           return nodes;
         };
+        let batchActions;
+        if(collection.decisionCount>=2){
+          const actions=node('div','settings-form-actions');
+          const current=()=>conflictGroups.get(ns)===group&&!partition;
+          actions.append(node('strong','',collection.title),
+            button("workbench.settings-sync.batch-local",()=>batchResolve(collection,'local',current)),
+            button("workbench.settings-sync.batch-remote",()=>batchResolve(collection,'remote',current)));
+          batchActions=actions;
+        }
         if(partitions.length>1){
           const label=node('label','mw-check-row',collection.title+' · '+readText("workbench.sessions.filter-projects"));
           filter=node('select','');
@@ -234,7 +293,7 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
           body=node('div','');label.append(filter);rows.push(label,body);body.append(...pageNodes(collection));
           filter.addEventListener('change',async()=>{
             const token=++pageRead,generation=++readGeneration;
-            partition=filter.value;body.hidden=true;
+            partition=filter.value;body.hidden=true; if(batchActions)batchActions.hidden=!!partition;
             try{
               const page=await queryPage();
               if(!live(token,generation))return;
@@ -244,9 +303,10 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
               group.displayedPartition=partition;
             }catch(failure){
               if(live(token,generation)){partition=filter.value=group.displayedPartition||'';error.hidden=false;error.textContent=failure.message;}
-            }finally{if(pageRead===token){body.hidden=false;if(!live(token,generation))partition=filter.value=group.displayedPartition||'';}}
+            }finally{if(pageRead===token){body.hidden=false;if(!live(token,generation))partition=filter.value=group.displayedPartition||'';if(batchActions)batchActions.hidden=!!partition;}}
           });
         }else rows.push(...pageNodes(collection));
+        if(batchActions)rows.push(batchActions);
         for(const item of collection.failures||[]){const row=node('section','settings-section');row.append(node('h2','',readText("workbench.settings-sync.items-needing-attention")),node('p','',item.reason),node('code','',item.key),button("workbench.settings-sync.retry-item",()=>act(()=>request('/retry-item',{namespace:ns,key:item.key,direction:item.direction},'POST'))));rows.push(row);}
         if(rows.length){
           if(rebuild||!conflicts.firstChild)conflicts.append(...rows);
@@ -350,8 +410,8 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
         const body=node('div',''),dialog=sheet("workbench.settings-sync.trash",body,[]);let before;
         const load=async()=>{const response=await request('/trash'+(before===undefined?'':'?before='+before));if(!dialog.isConnected)return;
           if(!response.items.length&&!body.children.length)body.append(node('p','settings-muted',readText("workbench.settings-sync.trash-empty")));
-          for(const item of response.items){const row=node('section','settings-section');row.append(node('p','',item.key),node('p','settings-muted',readText("workbench.settings-sync.keep-until")+' '+readText("common.generated.formatted",{value:{kind:"date",at:item.expiresAt,style:"datetime-with-seconds"}})));
-            row.append(button("workbench.settings-sync.restore",()=>act(()=>request('/restore-trash',{...item,operationId:crypto.randomUUID()},'POST'),false,true).then(()=>{row.remove();})));
+          for(const item of response.items){const row=node('section','settings-section');row.append(historyKey(item.key,item.title),node('p','settings-muted',readText("workbench.settings-sync.keep-until")+' '+readText("common.generated.formatted",{value:{kind:"date",at:item.expiresAt,style:"datetime-with-seconds"}})));
+            row.append(button("workbench.settings-sync.restore",()=>act(()=>request('/restore-trash',{namespace:item.namespace,key:item.key,revision:item.revision,operationId:crypto.randomUUID()},'POST'),false,true).then(()=>{row.remove();})));
             if(response.permanentCleanup===true)row.append(button("workbench.settings-sync.permanent-cleanup",()=>confirmPermanent(async()=>{
               const {namespace,key,revision}=item;
               await act(()=>request('/purge-trash',{namespace,key,revision,confirm:true},'POST'),false,true);row.remove();

@@ -77,6 +77,7 @@ function guardBinding(binding: PluginSyncBinding, check: () => void, grants: () 
     ...(source.locate ? { locate: key => invoke(() => source.locate!(key)) } : {}),
     ...(source.hasProjectChanges ? { hasProjectChanges: id => invoke(() => source.hasProjectChanges!(id)) } : {}),
     ...(source.retryWaiting ? { retryWaiting: () => invoke(() => source.retryWaiting!()) } : {}),
+    ...(source.inspectCurrent ? { inspectCurrent: key => invoke(() => source.inspectCurrent!(key)) } : {}),
     ...(source.inspectConflict ? { inspectConflict: key => invoke(() => source.inspectConflict!(key)) } : {}),
     ...(source.recoveries ? { recoveries: () => invoke(() => source.recoveries!()) } : {}),
     ...(source.inspectRecovery ? { inspectRecovery: id => invoke(() => source.inspectRecovery!(id)) } : {}),

@@ -14,18 +14,26 @@ export const SYNC_CLOUD_HISTORY_SCRIPT=String.raw`
       };
       void load();return dialog;
     };
-    const historyKey=(key,compact=false)=>{const label=node('code','',key);label.style.cssText='overflow-wrap:anywhere;min-width:0'+(compact?';white-space:nowrap;overflow:hidden;text-overflow:ellipsis':'');if(compact)label.title=key;return label;};
+    const historyKey=(key,title)=>{
+      const detail=node('details','settings-data-disclosure');
+      detail.style.minWidth='0';
+      const summary=node('summary','',title||readText("workbench.settings-sync.object-id",{id:Array.from(key).slice(-8).join('')}));
+      summary.style.cssText='overflow-wrap:anywhere;white-space:normal';
+      const id=node('code','',key);id.style.overflowWrap='anywhere';
+      detail.append(summary,id);return detail;
+    };
     const cloudHistory=(collection)=>{
       const ns=namespace(collection.selection),spaceId=state?.policy?.spaceId,query='?namespace='+encodeURIComponent(ns);
       const keys=historyList("workbench.settings-sync-history.cloud-history",after=>request('/history/keys'+query+(after===undefined?'':'&after='+encodeURIComponent(after))),item=>{
-        const entry=node('div','sync-row');entry.append(historyKey(item.key,true),button("workbench.settings-sync-history.view-versions",()=>{
+        const entry=node('div','sync-row');entry.append(historyKey(item.key,item.title),button("workbench.settings-sync-history.view-versions",()=>{
           const versions=historyList("workbench.settings-sync-history.cloud-history",before=>request('/history'+query+'&key='+encodeURIComponent(item.key)+(before===undefined?'':'&before='+before)),version=>{
             const row=node('div','sync-row'),label=readText(version.current?"workbench.settings-sync-history.current-version-at":"workbench.settings-sync-history.version-at",{revision:version.revision,date:{kind:"date",at:version.createdAt,style:"datetime-with-seconds"}});
             row.append(node('span','',label),button("workbench.settings-sync-history.details",async()=>{
               try{
               const view=await request('/history/version'+query+'&key='+encodeURIComponent(item.key)+'&revision='+version.revision);
               if(!versions.isConnected||state?.policy?.spaceId!==spaceId)return;
-              const body=node('div',''),text=JSON.stringify(view.value,null,2)||'null';body.append(historyKey(view.key),node('pre','settings-connection-output',text.length>20000?text.slice(0,20000)+'\n… '+readText("workbench.settings-sync-history.long-content-shortened-preview"):text));
+              const body=comparison({local:view.local,remote:view.value,revision:view.revision,history:true},collection);
+              body.prepend(historyKey(view.key,item.title||view.value?.title));
               const value={namespace:ns,key:view.key,sourceRevision:view.revision,revision:view.currentRevision},operationId=crypto.randomUUID();
               const close=()=>{versions.close();keys.close();requestAnimationFrame(()=>{if(root.isConnected&&!document.querySelector('[data-sync-dialog][open]'))root.querySelector('[data-sync-run]')?.focus();});};
               const actions=view.revision===view.currentRevision?[]:[["workbench.settings-sync-history.restore-current",async()=>{await act(()=>request('/history/restore',{...value,operationId},'POST'),false,true);close();}]];

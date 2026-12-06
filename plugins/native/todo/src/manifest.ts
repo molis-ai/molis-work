@@ -1,5 +1,5 @@
 import { todoSync } from "./replication.js";
-import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { HOST_ASSISTANT_WORK_CHANGED_EVENT, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { TODO_PLUGIN_ID, TODO_PROJECT_PLUGIN_ID } from "./contract.js";
 import { TODO_ACTIONS, TODO_ACTION_PERMISSIONS } from "./actions.js";
 import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
@@ -27,6 +27,8 @@ export const todoManifest: PluginManifest = {
     ...TODO_ACTION_PERMISSIONS.map(permission => ({ permission, reason: "按你的权限读取、新建或整理待办", reason_text: { key: "todo.permission.action.reason" } })),
   ],
   capabilities: { provides: [], consumes: ["assistant.works.related"] },
+  // The open todo lists the Assistant's works related to it: they change outside Todo, and the Host says so for Todo's own objects.
+  events: { publishes: [], subscribes: [{ event_type_id: HOST_ASSISTANT_WORK_CHANGED_EVENT, type_version: 1 }] },
   artifacts: { produces: [], consumes: [] },
   actions: localizeManifestActions(TODO_ACTIONS, ACTION_TEXT), sync:todoSync,
   // What another plugin's background task may be let read, one switch per group (specs/proactive-assistant/schedule-task-reads.md §3.2).
@@ -75,7 +77,7 @@ export const todoManifest: PluginManifest = {
     },
     contributions: [TODO_UI_CONTRIBUTION_ID],
     views: [
-      { view_id: "todo", slot: "navigator", refresh: { revalidate_on_visible: true }, title: "待办", title_text: { key: "todo.directory.view-todo" }, contribution_id: TODO_UI_CONTRIBUTION_ID, icon: "list", hue: "green", order: 25, group: "personal" },
+      { view_id: "todo", slot: "navigator", refresh: { revalidate_on_visible: true, triggers: [HOST_ASSISTANT_WORK_CHANGED_EVENT] }, title: "待办", title_text: { key: "todo.directory.view-todo" }, contribution_id: TODO_UI_CONTRIBUTION_ID, icon: "list", hue: "green", order: 25, group: "personal" },
     ],
   },
 };

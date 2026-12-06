@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PERSONAL_SPACE_PROJECT_ID, actionFieldOptions, isIrreversible, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { HOST_ASSISTANT_WORK_CHANGED_EVENT } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { ActionService } from "@molis-ai/molis-work-kernel";
@@ -50,7 +51,9 @@ test("manifest parses, every action runs in its partition and delete is the only
   // Taking part is declared on the actions (C3): the listing action carries the search policy, the work-events type tags the mainline source.
   assert.deepEqual(manifest.actions?.find(definition => definition.capability_id === actions.searchEntries.capability_id)?.action.search_source?.refresh, { revalidate_on_visible: true });
   assert.deepEqual(manifest.mainline, { refresh: { interval_ms: 60_000, revalidate_on_visible: true } });
-  assert.deepEqual(manifest.ui.views?.find(view => view.view_id === "todo")?.refresh, { revalidate_on_visible: true });
+  // The open todo lists the Assistant's related works, so the view also rereads when the Host says one of them changed.
+  assert.deepEqual(manifest.ui.views?.find(view => view.view_id === "todo")?.refresh, { revalidate_on_visible: true, triggers: [HOST_ASSISTANT_WORK_CHANGED_EVENT] });
+  assert.deepEqual(manifest.events?.subscribes, [{ event_type_id: HOST_ASSISTANT_WORK_CHANGED_EVENT, type_version: 1 }]);
   assert.deepEqual(actions.remove.action.invalidates, ["self", "search"]);
   for (const definition of todoManifest.actions!) assert.equal(definition.action.scope, "project", definition.capability_id);
   const irreversible = todoManifest.actions!.filter(definition => isIrreversible(definition.action.effect)).map(definition => definition.capability_id);

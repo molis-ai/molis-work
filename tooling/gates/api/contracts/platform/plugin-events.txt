@@ -4,6 +4,8 @@
 
 export declare const HOST_AGENT_CONTINUATION_READY_EVENT = "host.agent.continuation.ready";
 
+export declare const HOST_ASSISTANT_WORK_CHANGED_EVENT = "host.assistant.work.changed";
+
 export declare const HOST_CONNECTIONS_OBSERVE_PERMISSION = "connections:observe";
 
 export declare const HOST_CONNECTION_CHANGED_EVENT = "host.connection.changed";
@@ -21,6 +23,14 @@ export interface HostAgentContinuationReadyPayload {
     session_id: string;
     request_key: string;
     wait_id: string;
+}
+
+export interface HostAssistantWorkChangedPayload {
+    work_id: string;
+    subject: {
+        kind: string;
+        id: string;
+    };
 }
 
 export interface HostConnectionChangedPayload {

@@ -361,7 +361,7 @@ test("RAC-1764 ci.yml: only a successful none skips a PR job; whole and untruste
   const none: Expected = { runs: false };
   const all = (expected: Expected) => ({ security: expected, product: expected, macos: expected });
   type Case = [string, string, Record<string, string>, ReturnType<typeof all>];
-  const cases: Case[] = [
+  const listed: Case[] = [
     ["pull_request", "success", NONE, all(none)],
     ["pull_request", "success", SOME, all(some)],
     ["pull_request", "success", { ...SOME, macos_shards: "[1,2]" }, { ...all(some), macos: { ...some, shards: [1, 2] } }],
@@ -375,7 +375,6 @@ test("RAC-1764 ci.yml: only a successful none skips a PR job; whole and untruste
       [NONE, SOME, WHOLE, EMPTY, UNKNOWN, SECURITY_NONE, PRODUCT_NONE, MACOS_NONE].map((left): Case =>
         ["pull_request", result, left, everything])),
     ...["merge_group", "push", "schedule", "workflow_dispatch"].flatMap(event => {
-      // The merge queue never runs the macOS shards (user 2026-12-06); the pull request ran them on its own head.
       const expected = event === "merge_group" ? { ...everything, macos: none } : everything;
       return [
         [event, "skipped", EMPTY, expected] as Case,
@@ -385,6 +384,9 @@ test("RAC-1764 ci.yml: only a successful none skips a PR job; whole and untruste
       ];
     }),
   ];
+  // Neither pull requests nor the merge queue run the macOS shards (user 2026-12-06); only pushes, the nightly and manual runs do.
+  const cases: Case[] = listed.map(([event, result, outputs, expected]): Case =>
+    [event, result, outputs, event === "pull_request" || event === "merge_group" ? { ...expected, macos: none } : expected]);
   for (const [name, key, env, files] of [
     ["security-invariants", "security", "SELECTED", "security_files"],
     ["product-subset", "product", "ONLY", "product_only"],

@@ -9,6 +9,9 @@ import { writeTodoOverview, removeTodoOverview } from "./overview.js";
 import { changeFromRow, conflict, fromRow, itemRows, toRow, type ChangeRow, type ItemRow } from "./store-support.js";
 import type { TodoAccess, TodoSql } from "./store-types.js";
 
+type ViewRow = Pick<ItemRow, keyof Omit<ViewItem, "waiting"> | "waiting_json">;
+type SearchRow = ViewRow & Pick<ItemRow, "title" | "notes" | "sources_json">;
+
 /** The todo store's connection and plumbing: reading, and the three statements every write is made of. */
 export abstract class TodoStoreBase {
   /** `atomically` runs a write that takes several statements as one: a transaction of its own, or nothing more inside one. */
@@ -29,11 +32,11 @@ export abstract class TodoStoreBase {
   listPage(_access: TodoAccess, view: ListView, query: string, day: string, request: PageRequest) {
     const words = query.trim().toLocaleLowerCase();
     const rows = this.db.all(`SELECT id, status, archived_at, important, due_date, planned_date, waiting_json, completed_at, updated_at, created_at
-      ${words ? ", title, notes, sources_json" : ""} FROM todo_items`) as unknown as Pick<ItemRow, keyof Omit<ViewItem, "waiting"> | "waiting_json" | "title" | "notes" | "sources_json">[];
+      ${words ? ", title, notes, sources_json" : ""} FROM todo_items`) as readonly (ViewRow | SearchRow)[];
     const candidates: ViewItem[] = [];
     for (const row of rows) {
       const waiting: TodoItem["waiting"] = row.waiting_json ? JSON.parse(row.waiting_json) : null;
-      if (words) {
+      if ("sources_json" in row) {
         const sources: TodoItem["sources"] = JSON.parse(row.sources_json);
         if (![row.title, row.notes, waiting?.who ?? "", waiting?.what ?? "", ...sources.map(source => source.title)]
           .some(value => value.toLocaleLowerCase().includes(words))) continue;
@@ -75,7 +78,7 @@ export abstract class TodoStoreBase {
     const rows = this.db.all(`SELECT *, rowid AS position FROM todo_changes WHERE item_id = ?
       ${cursor ? "AND (revision_after, at, rowid) < (?, ?, ?)" : ""}
       ORDER BY revision_after DESC, at DESC, rowid DESC LIMIT ?`,
-    [id, ...(cursor ? [Number(cursor[0]), cursor[1]!, Number(cursor[2])] : []), size + 1]) as unknown as (ChangeRow & { position: number })[];
+    [id, ...(cursor ? [Number(cursor[0]), cursor[1]!, Number(cursor[2])] : []), size + 1]) as readonly (ChangeRow & { position: number })[];
     const total = Number(this.db.get("SELECT count(*) AS total FROM todo_changes WHERE item_id = ?", [id])!.total);
     return { ...finishPage(rows, size, row => [String(row.revision_after), row.at, String(row.position)], changeFromRow), total };
   }

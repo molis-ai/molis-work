@@ -1,4 +1,4 @@
-import { defineArtifactPreviewAction, parseExactActionReferences, type ActionDefinition, type ActionSchema, type ExactActionReference } from "../platform/actions.js";
+import { parseExactActionReferences, type ActionDefinition, type ActionSchema, type ExactActionReference } from "../platform/actions.js";
 import { ACTION_REFERENCE_SCHEMA } from "../platform/action-offers.js";
 import { inputSchemaFor, type InferActionInput } from "../platform/action-input.js";
 import { BLUEPRINT_PART_ORIGIN_SCHEMA, type BlueprintPartOrigin } from "../platform/blueprint-source.js";
@@ -8,11 +8,11 @@ import { TEXT_REF_SCHEMA, type TextRef } from "../platform/ui-text.js";
 import { parseCharacterImportSnapshot, type CharacterImportSnapshot } from "./character-import.js";
 import {
   CHARACTER_ROLE_READ_INPUT_SCHEMA, CHARACTER_ROLE_READ_OUTPUT_SCHEMA, CHARACTER_ROLE_SCHEMAS, CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA,
-  personalVersion, projectRef, type CharacterDefaultSelection, type CharacterDefaults, type CharacterMemberAddInput, type CharacterMemberResult,
-  type CharacterMemberSaveInput, type CharacterMemberSaveResult, type CharacterMemberSectionInput, type CharacterMemberStateInput, type CharacterRestoreInput, type CharacterRole,
+  personalRef, projectRef, type CharacterDefaultSelection, type CharacterDefaults, type CharacterMemberAddInput, type CharacterMemberResult,
+  type CharacterMemberSaveInput, type CharacterMemberSectionInput, type CharacterMemberStateInput,
   type CharacterRoleCatalog, type CharacterRoleListInput, type CharacterRoleReadInput, type CharacterRoleReadOutput, type CharacterRoleResolution,
-  type CharacterRoleResolveInput, type CharacterRoleVersionEntry, type CharacterTemplateAdoptionResult, type CharacterVersionsReadInput,
-  type EffectiveCharacterSelection, type PersonalCharacterVersionRef, type ProjectCharacterMemberRef,
+  type CharacterRoleResolveInput, type CharacterTemplateAdoptionResult, type CharacterContentReadInput,
+  type EffectiveCharacterSelection, type PersonalCharacterRef, type ProjectCharacterMemberRef,
 } from "./character-role-scope.js";
 export * from "./character-import.js";
 export {
@@ -32,11 +32,9 @@ export {
   type CharacterMemberEntry,
   type CharacterMemberResult,
   type CharacterMemberSaveInput,
-  type CharacterMemberSaveResult,
   type CharacterMemberSectionInput,
   type CharacterMemberStateInput,
   type CharacterOriginalEntry,
-  type CharacterRestoreInput,
   type CharacterRoleAvailability,
   type CharacterRoleCatalog,
   type CharacterRoleContent,
@@ -45,16 +43,15 @@ export {
   type CharacterRoleResolveInput,
   type CharacterRoleSnapshot,
   type CharacterRoleUnavailable,
-  type CharacterRoleVersionEntry,
-  type CharacterVersionsReadInput,
+  type CharacterContentReadInput,
   CHARACTER_DEFAULT_SELECTION_SCHEMA,
   CHARACTER_EFFECTIVE_SELECTION_SCHEMA,
   CHARACTER_ROLE_READ_INPUT_SCHEMA,
   CHARACTER_ROLE_READ_OUTPUT_SCHEMA,
   CHARACTER_ROLE_READ_RESULT_SCHEMA,
-  CHARACTER_ROLE_VERSION_REF_SCHEMA,
+  CHARACTER_ROLE_REF_SCHEMA,
   CHARACTER_TASK_SELECTION_SCHEMA,
-  characterVersionMatchesSelection,
+  characterMatchesSelection,
   CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA,
   type CharacterDefaultSelection,
   type CharacterRole,
@@ -63,15 +60,15 @@ export {
   type CharacterRoleReadQuery,
   type CharacterRoleReadResult,
   type CharacterRoleSection,
-  type CharacterRoleVersionRef,
+  type CharacterRoleRef,
+  type CharacterSectionPatch,
   type CharacterSectionStatus,
   type CharacterTaskSelection,
   type CharacterTemplateAdoptionResult,
   type EffectiveCharacterSelection,
   type PersonalCharacterRef,
-  type PersonalCharacterVersionRef,
   type ProjectCharacterMemberRef,
-  type ProjectCharacterVersionRef,
+  type ProjectCharacterRef,
 } from "./character-role-scope.js";
 export { characterErrors } from "./characters-errors.js";
 import type { ContractDescriptor } from "../platform/package.js";
@@ -81,22 +78,7 @@ export const modulesCharactersContract = {
   maturity: "partial", ssot: "specs/coding-plugin/spec.md",
 } as const satisfies ContractDescriptor;
 
-export const CHARACTER_ARTIFACT_TYPE = "character.definition.v1";
 export const CHARACTER_PLUGIN_ID = "system.characters";
-export const CHARACTER_PUBLISHER_SIGNATURE = "official-characters-binding";
-
-/** How a published Character reads in the 成果库; Characters answers it, the 成果库 and the Host's producer table name it. */
-export const characterArtifactPreviewAction = defineArtifactPreviewAction("characters.artifacts.preview", 1, "角色", ["artifact:read"]);
-
-/**
- * What Characters writes to the 成果库, declared the way a Manifest's `artifacts.produces` would be: Characters is part of the
- * Host, not a plugin, so it has no Manifest, and the Host's table of producers that are not plugins carries this instead.
- */
-export const CHARACTER_ARTIFACT_PRODUCER = {
-  plugin_id: CHARACTER_PLUGIN_ID, name: "Characters", binding_signature: CHARACTER_PUBLISHER_SIGNATURE,
-  produces: [{ artifact_type_id: CHARACTER_ARTIFACT_TYPE, schema_version: 1, title: "角色", searchable_fields: ["instructions"],
-    preview: { capability_id: characterArtifactPreviewAction.capability_id, version: characterArtifactPreviewAction.version } }],
-} as const;
 
 export type CharacterState = "active" | "disabled" | "tombstoned";
 
@@ -146,8 +128,8 @@ export const ROLE_TEMPLATE_SCHEMA = {
 
 type CharacterTemplateSelection<Template> =
   | { layer: "personal" | "project"; selection: { kind: "create" }; template: Template }
-  | { layer: "personal"; selection: { kind: "reuse"; role: PersonalCharacterVersionRef } }
-  | { layer: "project"; selection: { kind: "reuse"; role: ProjectCharacterMemberRef; expected_revision: string; expected_original_version: number } };
+  | { layer: "personal"; selection: { kind: "reuse"; role: PersonalCharacterRef } }
+  | { layer: "project"; selection: { kind: "reuse"; role: ProjectCharacterMemberRef } };
 
 type CharacterTemplateRequest = { origin: BlueprintPartOrigin; request_id: string };
 
@@ -155,9 +137,10 @@ type CharacterTemplateRequest = { origin: BlueprintPartOrigin; request_id: strin
 export type CharacterTemplateAdoptionInput = CharacterTemplateRequest & CharacterTemplateSelection<RoleTemplate>;
 
 const observation = { type: "string", pattern: "\\S" } as const;
-export interface SignedCharacterTemplateRef { install_id: string; generation: string; role_id: string }
-export interface SignedCharacterTemplate extends SignedCharacterTemplateRef { name: string; purpose: string }
-const signedTemplateRef = { install_id: observation, generation: observation, role_id: observation };
+/** A role a Plugin running in this project offers as a template: the Plugin's id (its `plugin_uuid`) and the role's id name it. */
+export interface PluginRoleTemplateRef { plugin_id: string; role_id: string }
+export interface PluginRoleTemplate extends PluginRoleTemplateRef { name: string; purpose: string; plugin_title: string }
+const pluginTemplateRef = { plugin_id: observation, role_id: observation };
 const templateRequest = { origin: BLUEPRINT_PART_ORIGIN_SCHEMA, request_id: observation };
 // TextRef's combinations are checked by the SDK after the gateway checks the wire envelope.
 type CharacterTemplateAdoptionEnvelope = CharacterTemplateRequest & CharacterTemplateSelection<InferActionInput<typeof ROLE_TEMPLATE_SCHEMA>>;
@@ -167,27 +150,28 @@ export const CHARACTER_TEMPLATE_ADOPTION_INPUT_SCHEMA = inputSchemaFor<Character
     template: ROLE_TEMPLATE_SCHEMA,
   }),
   objectSchema({
-    ...templateRequest, layer: { const: "personal" }, selection: objectSchema({ kind: { const: "reuse" }, role: personalVersion }),
+    ...templateRequest, layer: { const: "personal" }, selection: objectSchema({ kind: { const: "reuse" }, role: personalRef }),
   }),
   objectSchema({
     ...templateRequest, layer: { const: "project" }, selection: objectSchema({
-      kind: { const: "reuse" }, role: projectRef, expected_revision: observation, expected_original_version: personalVersion.properties.version,
+      kind: { const: "reuse" }, role: projectRef,
     }),
   }),
 ] });
 
 const READERS = ["user", "agent", "workflow", "mcp", "plugin"] as const;
 const WRITERS = ["user", "agent", "mcp"] as const;
-/** Each version's full text and the files it imported: the person's own, not offered to plugins (Coding reads roles through `list` and `resolve`). */
-const VERSION_READERS = ["user", "agent", "workflow", "mcp"] as const;
+/** The role's current text and the files it imported: the person's own, not offered to plugins (Coding reads roles through `list` and `resolve`). */
+const CONTENT_READERS = ["user", "agent", "workflow", "mcp"] as const;
 /**
  * A role action. Plugins reach only the ones that name them (`roles.list`, `roles.resolve`): the rest are `plugin: false`, so the
- * rule that lets plugins reach agent actions does not hand them a person's versions or a way to change their roles (S-15).
+ * rule that lets plugins reach agent actions does not hand them a person's role content or a way to change their roles (S-15).
  */
 function roleAction<I, O>(capabilityId: string, version: number, operation: "query" | "command", title: string, description: string,
-  audiences: readonly ("user" | "agent" | "workflow" | "mcp" | "plugin")[], schemas: { input: ActionSchema; output: ActionSchema }): ActionDefinition<I, O> {
+  audiences: readonly ("user" | "agent" | "workflow" | "mcp" | "plugin")[], schemas: { input: ActionSchema; output: ActionSchema },
+  commandEffect: "local_write" | "destructive" = "local_write"): ActionDefinition<I, O> {
   return { capability_id: capabilityId, version, operation, action: { title, description, kind: operation === "query" ? "query" : "operation",
-    effect: operation === "query" ? "read" : "local_write", scope: "project", audiences: [...audiences], ...(audiences.includes("plugin") ? {} : { plugin: false }), permissions: [], subject_kinds: ["character"],
+    effect: operation === "query" ? "read" : commandEffect, scope: "project", audiences: [...audiences], ...(audiences.includes("plugin") ? {} : { plugin: false }), permissions: [], subject_kinds: ["character"],
     input_schema: schemas.input, output_schema: schemas.output } };
 }
 
@@ -197,51 +181,47 @@ function roleAction<I, O>(capabilityId: string, version: number, operation: "que
  * work there is no project layer. Choosing a role grants nothing: a role only narrows what a task already opens.
  */
 export const characterRoleActions: {
-  signedTemplates: ActionDefinition<Record<string, never>, { templates: SignedCharacterTemplate[] }>;
-  adoptSigned: ActionDefinition<SignedCharacterTemplateRef & { request_id: string }, CharacterTemplateAdoptionResult>;
+  pluginTemplates: ActionDefinition<Record<string, never>, { templates: PluginRoleTemplate[] }>;
+  adoptPluginTemplate: ActionDefinition<PluginRoleTemplateRef & { request_id: string }, CharacterTemplateAdoptionResult>;
   fromTemplate: ActionDefinition<CharacterTemplateAdoptionInput, CharacterTemplateAdoptionResult>;
   read: ActionDefinition<CharacterRoleReadInput, CharacterRoleReadOutput>;
   list: ActionDefinition<CharacterRoleListInput, CharacterRoleCatalog>;
   resolve: ActionDefinition<CharacterRoleResolveInput, CharacterRoleResolution>;
-  versions: ActionDefinition<CharacterVersionsReadInput, { versions: CharacterRoleVersionEntry[] }>;
+  content: ActionDefinition<CharacterContentReadInput, import("./character-role-scope.js").CharacterRoleContent>;
   memberAdd: ActionDefinition<CharacterMemberAddInput, CharacterMemberResult>;
-  memberSave: ActionDefinition<CharacterMemberSaveInput, CharacterMemberSaveResult>;
+  memberSave: ActionDefinition<CharacterMemberSaveInput, CharacterMemberResult>;
   memberSection: ActionDefinition<CharacterMemberSectionInput, CharacterMemberResult>;
   memberState: ActionDefinition<CharacterMemberStateInput, { role: CharacterMemberResult["role"] | null }>;
-  restore: ActionDefinition<CharacterRestoreInput, { role: CharacterRole }>;
   defaults: ActionDefinition<CharacterDefaultSelection, { defaults: CharacterDefaults; effective: EffectiveCharacterSelection }>;
 } = {
-  signedTemplates: roleAction("characters.roles.templates.list", 1, "query", "随包角色", "列出此项目可采用的签名插件角色", ["user"], {
-    input: objectSchema({}), output: objectSchema({ templates: { type: "array", items: objectSchema({ ...signedTemplateRef, name: observation, purpose: observation }) } }) }),
-  adoptSigned: roleAction("characters.roles.templates.adopt", 1, "command", "采用随包角色", "从选定安装的签名正文创建项目角色", ["user"], {
-    input: objectSchema({ ...signedTemplateRef, request_id: observation }), output: CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA }),
+  pluginTemplates: roleAction("characters.roles.templates.list", 1, "query", "随包角色", "列出此项目运行中的插件提供的角色", ["user"], {
+    input: objectSchema({}), output: objectSchema({ templates: { type: "array", items: objectSchema({ ...pluginTemplateRef, name: observation, purpose: observation, plugin_title: observation }) } }) }),
+  adoptPluginTemplate: roleAction("characters.roles.templates.adopt", 1, "command", "采用随包角色", "按插件与角色找到随包角色，用插件提供的正文创建项目角色", ["user"], {
+    input: objectSchema({ ...pluginTemplateRef, request_id: observation }), output: CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA }),
   fromTemplate: roleAction("characters.from_template", 1, "command", "采用角色模板", "按已确认的选择创建或复用角色；同一请求重放原回执",
     ["user"], { input: CHARACTER_TEMPLATE_ADOPTION_INPUT_SCHEMA, output: CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA }),
   read: roleAction("characters.roles.read", 1, "query", "批读角色与采用回执", "按角色引用或采用请求读取角色及回执",
     ["user"], { input: CHARACTER_ROLE_READ_INPUT_SCHEMA, output: CHARACTER_ROLE_READ_OUTPUT_SCHEMA }),
   list: roleAction("characters.roles.list", 1, "query", "角色列表",
-    "一次读出我的角色（当前版本、几个项目在用）、本项目的角色（跟随或改过哪一节）、两层默认、新任务默认用哪个角色，以及每个角色现在能不能选", READERS, CHARACTER_ROLE_SCHEMAS.list),
+    "一次读出我的角色（几个项目在用）、本项目的角色（跟随或改过哪一节）、两层默认、新任务默认用哪个角色，以及每个角色现在能不能选", READERS, CHARACTER_ROLE_SCHEMAS.list),
   resolve: roleAction("characters.roles.resolve", 1, "query", "新任务由哪个角色来做",
     "按「这一次 → 项目默认 → 我的默认 → 助理自己」得出新任务的角色和要存在任务上的稳定选择；这一次另选的角色不能用时拒绝并说原因，不换成别的", READERS, CHARACTER_ROLE_SCHEMAS.resolve),
-  versions: roleAction("characters.versions.read", 1, "query", "角色的版本", "读一个角色保存过的固定版本与各版内容，最新的在前", VERSION_READERS, CHARACTER_ROLE_SCHEMAS.versions),
+  content: roleAction("characters.content.read", 1, "query", "读取角色内容", "读取当前原件或项目成员的内容", CONTENT_READERS, CHARACTER_ROLE_SCHEMAS.content),
   memberAdd: roleAction("characters.members.add", 1, "command", "把角色加进本项目", "把我的一个角色加进当前项目，两节都跟随原件", WRITERS, CHARACTER_ROLE_SCHEMAS.memberAdd),
   memberSave: roleAction("characters.members.save", 1, "command", "保存项目角色的修改",
-    "仅保存给出的节。提供已确认的原件草稿修订号时，同时修改原件并恢复这些节的跟随；否则只改本项目", WRITERS, CHARACTER_ROLE_SCHEMAS.memberSave),
+    "保存选中的部分。选择同时修改原件时，项目中的这些部分会恢复跟随原件", WRITERS, CHARACTER_ROLE_SCHEMAS.memberSave),
   memberSection: roleAction("characters.members.section", 1, "command", "恢复跟随或保持本项目的",
-    "本项目改过的一节：恢复跟随原件（存成新的一版），或确认保持本项目的写法（不再提示原件的这次改动）", WRITERS, CHARACTER_ROLE_SCHEMAS.memberSection),
+    "选中的部分可以恢复跟随原件，也可以保留本项目的写法", WRITERS, CHARACTER_ROLE_SCHEMAS.memberSection),
   memberState: roleAction("characters.members.state", 1, "command", "启用、停用或移出本项目的角色",
-    "只改本项目里的这个角色；移出不删原件；已开始的任务照旧用原来的版本", WRITERS, CHARACTER_ROLE_SCHEMAS.memberState),
-  restore: roleAction("characters.versions.restore", 1, "command", "恢复角色的某一版",
-    "把某一版存成新的一版；提供已确认的原件草稿修订号时，一并恢复成员与原件", WRITERS, CHARACTER_ROLE_SCHEMAS.restore),
+    "只改本项目里的这个角色。移出后保留原件，已开始的任务继续使用启动时的内容", WRITERS, CHARACTER_ROLE_SCHEMAS.memberState, "destructive"),
   defaults: roleAction("characters.defaults.set", 1, "command", "设默认角色",
     "设我的默认或本项目的默认；本项目可选「助理自己」，不选就沿用我的默认", WRITERS, CHARACTER_ROLE_SCHEMAS.defaults),
 };
 
-/** A personal draft. Its revision is NOT an Artifact publication version. */
-export interface CharacterDraft {
+/** The current personal original. */
+export interface CharacterRecord {
   character_id: string;
   owner_actor_id: string;
-  revision: number;
   state: CharacterState;
   title: string;
   instructions: string;
@@ -255,18 +235,9 @@ export interface CharacterDraft {
 }
 
 /** Immutable Artifact body, without credentials, execution state or approval. */
-export interface CharacterContent {
-  character_id: string;
-  title: string;
-  instructions: string;
-  host_tools: string[] | null;
-  /** null/absent inherits the explicit run selection; [] excludes every action. */
-  action_tools?: ExactActionReference[] | null;
-  source: { owner_actor_id: string; draft_revision: number };
-  import_snapshot?: CharacterImportSnapshot;
-}
+export type CharacterContent = import("./character-role-scope.js").CharacterRoleContent & { character_id: string };
 
-export interface CharacterDraftPatch {
+export interface CharacterPatch {
   title: string;
   instructions: string;
   host_tools: string[] | null;
@@ -275,30 +246,26 @@ export interface CharacterDraftPatch {
 }
 
 export interface CharactersQuery {
-  list(): CharacterDraft[];
-  get(characterId: string): CharacterDraft | null;
+  list(): CharacterRecord[];
+  get(characterId: string): CharacterRecord | null;
 }
 
 export interface CharactersCommand {
-  create(patch: CharacterDraftPatch): CharacterDraft;
-  update(characterId: string, expectedRevision: number, patch: CharacterDraftPatch): CharacterDraft;
-  setState(characterId: string, expectedRevision: number, state: CharacterState): CharacterDraft;
+  create(patch: CharacterPatch): CharacterRecord;
+  update(characterId: string, patch: CharacterPatch): CharacterRecord;
+  setState(characterId: string, state: CharacterState): CharacterRecord;
 }
 
 export function parseCharacterContent(value: unknown): CharacterContent {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Character 内容无效");
   const x = value as Record<string, unknown>;
-  const source = x.source as Record<string, unknown> | undefined;
   if (typeof x.character_id !== "string" || !x.character_id.trim() || x.character_id.length > 200
     || typeof x.title !== "string" || !x.title.trim() || x.title.length > 120
-    || typeof x.instructions !== "string" || !x.instructions.trim() || x.instructions.length > 20_000
-    || !source || typeof source.owner_actor_id !== "string" || !source.owner_actor_id.trim() || source.owner_actor_id.length > 200
-    || !Number.isSafeInteger(source.draft_revision) || Number(source.draft_revision) < 1) throw new Error("Character 正文或来源不完整");
+    || typeof x.instructions !== "string" || x.instructions.length > 20_000) throw new Error("Character 正文或来源不完整");
   return { character_id: x.character_id, title: x.title, instructions: x.instructions,
     host_tools: parseCharacterTools(x.host_tools),
     ...(x.action_tools === undefined ? {} : { action_tools: x.action_tools === null ? null : parseExactActionReferences(x.action_tools) }),
-    ...(x.import_snapshot === undefined ? {} : { import_snapshot: parseCharacterImportSnapshot(x.import_snapshot) }),
-    source: { owner_actor_id: source.owner_actor_id, draft_revision: source.draft_revision as number } };
+    ...(x.import_snapshot === undefined ? {} : { import_snapshot: parseCharacterImportSnapshot(x.import_snapshot) }) };
 }
 
 export function parseCharacterTools(value: unknown): string[] | null {

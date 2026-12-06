@@ -1,3 +1,4 @@
+import { MEMORY_CONFIRMATION_SCRIPT } from "../../memory-confirmation.js";
 import { ASSISTANT_MAX_FACTORY, ASSISTANT_ELEMENT_SCRIPT, ASSISTANT_PLACER_SCRIPT } from "./assistant-stage.js";
 import { codeLanguage, codeTokens, growCodeTokens } from "@molis-ai/molis-work-plugin-sdk/highlight";
 import { say as uiSay } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -77,6 +78,7 @@ ${ASSISTANT_BROWSER_HANDBACK_PART}
   const api=(path,method,body,route=host.route("/api/assistant"+path))=>molisWorkRequest(route,{method:method||"GET",body,fallback:readText("workbench.assistant-island.assistant-could-not-finish-right-now")});
   loadExecutors();
   const el = ${ASSISTANT_ELEMENT_SCRIPT}, receipts = (${ASSISTANT_RECEIPTS_FACTORY_SCRIPT})({ readText, shared: host.receipts, chip: compose.querySelector("[data-assistant-answer]"), api, work: () => curId, reload: () => reload() });
+  const confirmMemoryRemoval = (${MEMORY_CONFIRMATION_SCRIPT})(document.body, el, readText, trigger => trigger?.focus());
   const stateLabel = (state) => STATE_LABELS[state] ? readText(STATE_LABELS[state]) : state || ""; const ringState = state => ({ "waiting-input": "answer", "waiting-review": "approval", "needs-check": "verify", unreadable: "unavailable", completed: "round-ended" })[state] || state;
   const SUB_RING = { completed: "round-ended", "reconcile-required": "verify", cancelled: "stopped", "awaiting-input": "answer", "awaiting-review": "approval", compacting: "running", pausing: "paused" }; // a sub-agent's states the ring has no name for, as the ring's (one that waits for the person, in amber)
   const scopeLabel = (scope, title) => !scope ? "" : scope.kind === "personal" ? readText("workbench.assistant-island.personal")
@@ -84,8 +86,8 @@ ${ASSISTANT_BROWSER_HANDBACK_PART}
   const getWork = () => works.find((work) => work.work_id === curId) || (view && view.work.work_id === curId ? view.work : null);
 ${ASSISTANT_PERMISSIONS_PART}
   const isLive = (state) => state === "running" || state === "waiting-input" || state === "waiting-review" || state === "paused";
-  let presentation, stepRow;
-  const setPanel = (open) => { if (!open) { closeSubtask(); presentation?.set(false); } if (panel) panel.hidden = !open; };
+  let presentation, stepRow, seeOpenWork;
+  const setPanel = (open) => { if (!open) { closeSubtask(); presentation?.set(false); } if (panel && panel.hidden === open) { panel.hidden = !open; if (open) seeOpenWork?.(); } };
   /* ─── Where the next Send goes: the composer's receiver tag, its controls and the placeholder ─── */
   const paintAim = (sync = true) => {
     const work = getWork();
@@ -119,7 +121,7 @@ ${ASSISTANT_LAYOUT_PART}
     thread.querySelectorAll(":scope > [data-review]").forEach(removeReview);
     render(); paintLayout();
     if (panel) { panel.removeAttribute("data-arrive"); void panel.offsetWidth; panel.setAttribute("data-arrive", ""); }
-    if (id) { await reload(); poll(); }
+    if (id) { seeOpenWork?.(); await reload(); poll(); }
   };
 
   const { bindMore, growCode, paint: paintCode } = (${createAssistantCodeGrow.toString()})(globalThis.t.text);
@@ -207,6 +209,8 @@ ${ASSISTANT_SIDE_PATH_PART}
         const undone = change.state === "undone";
         const actions = [];
         if (change.undoable && !undone) actions.push(sideAct(readText("workbench.assistant-island.undo"), change.text, async () => {
+          if ((change.kind === "auto_kept" || change.kind === "kept") && !await confirmMemoryRemoval(readText("workbench.settings-memory.delete-memory"),
+            globalThis.t.text("workbench.settings-memory.nothing-will-use-text-anywhere-once-deleted-its", { text: change.text }), readText("workbench.settings-memory.delete"), document.activeElement)) return;
           await molisWorkRequest(host.route("/api/memory/changes/"+encodeURIComponent(change.change_id)+"/undo"),{method:"POST",fallback:readText("workbench.assistant-island.could-not-undo")});
           await reload();
         }, false, "secondary", "undo"));

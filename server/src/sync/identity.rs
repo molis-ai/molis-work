@@ -41,7 +41,7 @@ pub(crate) async fn identity(req: &Request, env: &Env) -> ApiResult<String> {
         return space_id(origin, application, &user);
     }
     let user = credentials
-        .user("/api/v2/users/me", "SYNC_AUTH_UNAVAILABLE")
+        .user("/api/v1/users/me", "SYNC_AUTH_UNAVAILABLE")
         .await?;
     space_id(origin, application, &user.id)
 }

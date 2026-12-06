@@ -30,7 +30,7 @@ test("SAI-07: Assistant renders empty peer notices in its page language", () => 
 
 test("BL-360: Assistant review cards show only decisions the original owner still accepts", () => {
   const blocked = { available: false as const, code: "agent.review_not_permitted", reason: { owner: "workbench", key: "workbench.agent-review.authority-ended" } };
-  const review = { review_id: "r", version: "v1", decisions: { approve: blocked, reject: { available: true as const } }, run_id: "run", kind: "change", summary: "保存页面", fields: [], requested_at: "", expires_at: null };
+  const review = { review_id: "r", version: "v1", decisions: { approve: blocked, reject: { available: true as const } }, run_id: "run", kind: "change", summary: "保存页面", fields: [], requested_at: "" };
   const rejectOnly = withPageText("zh", [], () => assistantReviewHtml(review, say));
   assert.doesNotMatch(rejectOnly, /data-assistant-decision="approve"/);
   assert.match(rejectOnly, /data-assistant-decision="reject"/);
@@ -89,10 +89,10 @@ const card = (status: AssistantCard["status"], fields: AssistantCard["fields"] =
   effect: "local_write", fields, missing: [], status, created_at: "2026-10-13T00:00:00.000Z", updated_at: "2026-10-13T00:00:00.000Z" });
 
 test("ASC-08 ASC-36: a completed operation exposes its protected result as navigation without an execution hook", () => {
-  const presentation = { summary: "接入方案已准备", title: "知识库 <工作>", link: { label: "继续接入", href: "/capabilities/connections?setup=request-1&from=assistant" } };
+  const presentation = { summary: "接入方案已准备", title: "知识库 <工作>", link: { label: "继续接入", href: "/settings/connections?setup=request-1&from=assistant" } };
   const html = assistantCardHtml({ ...card("done"), presentation }, say);
   assert.match(html, /知识库 &lt;工作&gt;/);
-  assert.match(html, /<a href="\/capabilities\/connections\?setup=request-1&amp;from=assistant"[^>]*class="mw-btn mw-btn--primary mw-btn--sm"/);
+  assert.match(html, /<a href="\/settings\/connections\?setup=request-1&amp;from=assistant"[^>]*class="mw-btn mw-btn--primary mw-btn--sm"/);
   assert.doesNotMatch(html, /data-ix-action="result"|data-ix-action="run"/);
   const frozen = assistantCardHtml({ ...card("done"), presentation: { summary: "提供方结果 <raw>", link: { ...presentation.link, label: "workbench.assistant-card-view.dismiss" } } }, pageText("en"));
   assert.match(frozen, /提供方结果 &lt;raw&gt;/);
@@ -216,7 +216,7 @@ test("SLOT-01: the outcome slot follows whatever waits on the person; the row st
   const done = view("completed", { cards: [card("ready")], objects: [made("a"), made("b"), made("c")] });
   assert.deepEqual(ids(assistantStepRow(done, say).next_all_html), ["card:card-1:run", "open:page:a", "open:page:b"], "the card that waits first, then two outcomes");
   const crowded = view("completed", { cards: done.cards, objects: done.objects,
-    reviews: [{ review_id: "r1", version: "v1", decisions: { approve: { available: true }, reject: { available: true } }, run_id: "run-1", kind: "change", summary: "删除「报销」", fields: [], requested_at: "", expires_at: null }] });
+    reviews: [{ review_id: "r1", version: "v1", decisions: { approve: { available: true }, reject: { available: true } }, run_id: "run-1", kind: "change", summary: "删除「报销」", fields: [], requested_at: "" }] });
   const row = assistantStepRow(crowded, say);
   assert.deepEqual(ids(row.next_html), ["review:r1", "card:card-1:run", "open:page:a"]);
   assert.match(row.next_html, /data-ix-steps-more="1" data-secondary>还有 1 项</, "an outcome never pushes what waits out of the first three");
@@ -230,7 +230,7 @@ test("SLOT-01: the outcome slot follows whatever waits on the person; the row st
 });
 
 // specs/ai-interaction-experience §15.11: the card that ran last puts its result in the outcome slot.
-const RESULT = { summary: "接入方案已准备", title: "知识库", link: { label: "继续接入", href: "/capabilities/connections?setup=request-1" } };
+const RESULT = { summary: "接入方案已准备", title: "知识库", link: { label: "继续接入", href: "/settings/connections?setup=request-1" } };
 const ranCard = (id: string, status: AssistantCard["status"], at: string, extra: Partial<AssistantCard> = {}): AssistantCard =>
   ({ ...card(status), card_id: id, updated_at: at, ...(status === "done" ? { presentation: RESULT } : {}), ...extra });
 const roundMade: AssistantWorkView["objects"][number] = { relation: "result", open: { surface: "pages", id: "a" }, state: "current", subject: { kind: "page", id: "a" }, title: "周报",
@@ -245,7 +245,7 @@ const afterCards = (cards: AssistantCard[], phase = "completed"): AssistantWorkV
 test("AC-06-1: the card's result offers its 「打开」 to the row, and the step presses exactly that control", () => {
   const done = ranCard("c1", "done", "2026-10-13T01:05:00.000Z");
   assert.deepEqual(assistantOutcomeSteps(afterCards([done]), say), [{ id: "card:c1:open", label: "打开「知识库」", source: "来自操作卡" }]);
-  assert.match(assistantCardHtml(done, say), /<a href="\/capabilities\/connections\?setup=request-1"[^>]*data-ix-press="open"[^>]*>[\s\S]*?继续接入/,
+  assert.match(assistantCardHtml(done, say), /<a href="\/settings\/connections\?setup=request-1"[^>]*data-ix-press="open"[^>]*>[\s\S]*?继续接入/,
     "the card draws the control the step names, on the result's own link");
   const plain = assistantOutcomeSteps(afterCards([{ ...done, presentation: { ...RESULT, title: undefined } }]), say);
   assert.equal(plain[0]?.label, "打开「新建待办」", "a result without a title of its own is named by its card");
@@ -278,7 +278,7 @@ test("AC-06-3, SLOT-01: the card's result takes the outcome slot alone, after wh
 
 test("FLOW-04, FLOW-05: the row above the input puts what waits first, shows three and folds the rest; nothing in it re-runs an unknown result", () => {
   const busy = view("needs-check", { work: { work_id: "w1", state: "needs-check", executor: { kind: "assistant" } } as AssistantWorkView["work"],
-    reviews: [{ review_id: "r1", version: "v1", decisions: { approve: { available: true }, reject: { available: true } }, run_id: "run-1", kind: "change", summary: "删除「报销」", fields: [], requested_at: "", expires_at: null }],
+    reviews: [{ review_id: "r1", version: "v1", decisions: { approve: { available: true }, reject: { available: true } }, run_id: "run-1", kind: "change", summary: "删除「报销」", fields: [], requested_at: "" }],
     cards: [card("ready"), { ...card("unknown"), card_id: "card-2" }, { ...card("done"), card_id: "card-3" }],
     delegated: [{ work_id: "child-1", title: "查价格", state: "waiting-input", follow_ups: 0, created_at: "2026-10-02T09:00:00.000Z" }, { work_id: "child-2", title: "已收回", state: "waiting-input", follow_ups: 0, taken_back: true }] });
   const { next_html, next_all_html } = assistantStepRow(busy, say);
@@ -347,7 +347,7 @@ test("AC-03, R4: among other questions, a questionnaire's one text question is m
 test("PAS-15: reply projection redraws text and reviews in direct and wrapped views without trusting supplied HTML", () => {
   const raw = view("running");
   raw.rounds[0]!.turns = [{ turn_id: "t1", kind: "assistant", text: "**first**", at: "" }, { turn_id: "u1", kind: "user", text: "<b>person</b>", at: "" }];
-  raw.reviews = [{ review_id: "r1", version: "v1", decisions: { approve: { available: true }, reject: { available: true } }, run_id: "run-1", kind: "file", summary: "<not markup>", fields: [{ label: "改动", value: "+ saved" }], requested_at: "", expires_at: null }];
+  raw.reviews = [{ review_id: "r1", version: "v1", decisions: { approve: { available: true }, reject: { available: true } }, run_id: "run-1", kind: "file", summary: "<not markup>", fields: [{ label: "改动", value: "+ saved" }], requested_at: "" }];
   const drawn = structuredClone(raw), ports = { say, drafts: () => ({}), card: () => "" };
   Object.assign(drawn.rounds[0]!.turns[0]!, { html: "<script>untrusted</script>" });
   drawAssistantReply(drawn, ports);

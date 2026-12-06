@@ -51,6 +51,7 @@ interface ArrivalTitlebarOptions {
 }
 
 interface ArrivalDocumentOptions {
+  eventCursor?: string;
   ownerText?: readonly InlinePageText[];
   title: string;
   screen: ArrivalScreen;
@@ -81,7 +82,7 @@ export function createArrivalShell(p: ArrivalShellPrimitives) {
       ? `<span class="arrival-theme"><button class="mw-btn mw-btn--ghost mw-btn--md" data-slot="button" type="button" id="cx-theme" aria-label="${uiText("workbench.shell.switch-theme")}">${icon("switch")}<span data-slot="button-label">${uiText("workbench.shell.switch-theme")}</span></button></span>` : "";
     // The right side's tabs end the bar, as on a project page: the Home's side views, and the background tasks where they are read.
     const side = renderSideStrip(p, homePluginSideTabs(), { projectTools: false, tasks: options.tasks === true });
-    const global = options.tools === false ? "" : `<span class="arrival-global">${link("/capabilities/library", "sparkles", uiText.text("workbench.shell.capabilities"), uiText.text("workbench.shell.open-capabilities"))}${link("/settings/appearance", "settings", uiText.text("workbench.shell.settings"), uiText.text("workbench.shell.open-system-settings"))}${side.includes("data-side-tab=") ? side : ""}</span>`;
+    const global = options.tools === false ? "" : `<span class="arrival-global">${link("/settings/kit", "sparkles", uiText.text("workbench.shell.capabilities"), uiText.text("workbench.shell.open-capabilities"))}${link("/settings/appearance", "settings", uiText.text("workbench.shell.settings"), uiText.text("workbench.shell.open-system-settings"))}${side.includes("data-side-tab=") ? side : ""}</span>`;
     const account = options.account ? `<button class="mw-btn mw-btn--ghost mw-btn--md" data-slot="button" type="button" data-account-link aria-label="${uiText("workbench.shell.account")}">${icon("user")}<span data-slot="button-label" data-personal-name>${uiText("workbench.shell.not-signed")}</span></button>` : "";
     return `<nav class="arrival-tools" aria-label="${uiText("workbench.shell.everywhere")}">${theme}${account}${global}</nav>`;
   }
@@ -106,7 +107,7 @@ export function createArrivalShell(p: ArrivalShellPrimitives) {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   ${NO_FAVICON_LINK}
-  ${p.controlTokenMeta(options.controlToken)}
+  ${p.controlTokenMeta(options.controlToken)}${options.eventCursor ? `<meta name="molis-work-event-cursor" content="${escapeHtml(options.eventCursor)}">` : ""}
   <title>${escapeHtml(options.title)}</title>
   ${renderInlinePageText(options.ownerText ?? [])}${renderLanguageHead(p.htmlLang())}
   <script>${p.themeBootstrapScript}</script>

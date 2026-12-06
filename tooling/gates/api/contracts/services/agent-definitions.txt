@@ -45,7 +45,6 @@ export interface AgentDefinitionsDiagnostics {
 export type AgentPromptKind = "agent" | "instruction";
 
 export interface AgentPromptRegistration extends LocalizedAgentBody {
-    default_ref?: SignedAgentReference;
     prompt_id: string;
     version: number;
     kind: AgentPromptKind;
@@ -53,23 +52,12 @@ export interface AgentPromptRegistration extends LocalizedAgentBody {
     override_policy?: PromptOverridePolicy;
     title: string;
     purpose: string;
-    used_by: string[];
+    used_by: readonly PromptPlaceText[];
     role_id?: string;
     body: string;
 }
 
-export interface AgentPromptRevision {
-    default_ref?: SignedAgentReference;
-    revision: number;
-    body: string | null;
-    base_version: number;
-    at: string;
-    actor_id: string;
-    action: "save" | "reset";
-}
-
 export interface AgentPromptUse {
-    source_ref?: SignedAgentReference;
     key: string;
     version: number;
     user_revision: number | null;
@@ -88,7 +76,6 @@ export interface AgentPromptView {
     title: string;
     purpose: string;
     used_by: string[];
-    default_ref?: SignedAgentReference;
     default_version: number;
     default_body: string;
     effective: "default" | "user";
@@ -96,12 +83,10 @@ export interface AgentPromptView {
     user?: {
         revision: number;
         base_version: number;
-        default_ref?: SignedAgentReference;
         updated_at: string;
     };
     default_updated: boolean;
     last_used?: {
-        source_ref?: SignedAgentReference;
         at: string;
         version: number;
         user_revision: number | null;
@@ -173,29 +158,19 @@ export interface PromptOverridesFile {
     }>;
 }
 
-export interface SignedAgentInstallation {
-    install_id: string;
-    installation_generation: string;
-    project_id: string | null;
-}
+export type PromptPlaceArg = TextArg | {
+    readonly name: string;
+    readonly kind: "ref";
+    readonly ref: TextRef;
+};
 
-export interface SignedAgentMaterial {
-    default_ref: SignedAgentReference;
-    effective: "default" | "user";
-    user_revision: number | null;
-    body: string;
-}
-
-export interface SignedAgentReference {
-    source: {
-        kind: "plugin";
-        plugin_id: string;
-        plugin_version: string;
-        publisher_signature: string;
-    };
-    kind: "role";
-    entry_id: string;
-}
+export type PromptPlaceText = {
+    readonly key: string;
+    readonly args?: readonly PromptPlaceArg[];
+    readonly fallback?: string;
+} | {
+    readonly literal: string;
+};
 
 export interface SkillRef {
     source: {

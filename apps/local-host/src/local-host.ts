@@ -85,7 +85,7 @@ export class LocalHost<Runtime> {
   /** An action of the Host's own (the workspace reads, a model draft), called as every action is; its runtime is the Host's active project scope, never the caller's. */
   registerAction<Input, Output>(definition: ActionDefinition<Input, Output>, handler: HostCapabilityHandler<Runtime, Input, Output>): () => void {
     this.assertRunning(); return this.actionService.registerProvider({
-      provider: definition.action_provider ?? { provider_id: HOST_PROVIDER_ID, title: "Molis Work", kind: "system" }, definitions: [definition],
+      provider: definition.action_provider ?? { provider_id: HOST_PROVIDER_ID, title: "Molis Work", title_text: { owner: "workbench", key: "workbench.provider.host" }, kind: "system" }, definitions: [definition],
       handlers: [{ ...definition, handle: (caller, input) => {
         const scope = this.line.currentScope();
         if (!scope?.active || scope.entry.reference.project_id !== caller.project_id) throw new ActionError("actions.host_context_missing", "此能力需要 Host 的项目运行环境");
@@ -163,8 +163,8 @@ export class LocalHost<Runtime> {
   }
 
   /** System capabilities share the registry but do not create a fictitious project Runtime. */
-  inspectActionMetadata(caller: ActionCallContext, reference?: LocalHostProjectReference) {
-    return registeredActionMetadata(this.capabilities, this.metadataCaller(caller, reference));
+  inspectActionMetadata(caller: ActionCallContext, reference?: LocalHostProjectReference, select?: ActionSelection) {
+    return registeredActionMetadata(this.capabilities, this.metadataCaller(caller, reference), select);
   }
 
   /** O(1) metadata lookup for one registered action; never grants execution or opens a Runtime. */

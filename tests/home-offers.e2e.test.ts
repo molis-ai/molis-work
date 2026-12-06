@@ -12,6 +12,8 @@ import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
+import { AttentionDispositions } from "@molis-ai/molis-work-module-attention-resumption";
 const captures = reviewEvidenceUrl("home-offer-actions/");
 
 test("RAC-214: Home renders and executes unknown plugin offers and Inbox status without restoring the retired Talk entry", { timeout: 120_000 }, async t => {
@@ -53,10 +55,12 @@ test("RAC-214: Home renders and executes unknown plugin offers and Inbox status 
   const taggedEntry = feed.ensureInboxEntryForFeedItem(projectId, item.item_id, "manual").entry;
   const inboxItem = feed.ingestItem({ source, externalId: "inbox-offer", title: "完成这条 Inbox 事项", summary: "更新原始 Inbox 状态", body: "Inbox 正文", occurredAt: new Date().toISOString(), attention: false }).item;
   const entry = feed.ensureInboxEntryForFeedItem(projectId, inboxItem.item_id, "manual").entry;
+  // Home names an Inbox entry by its owner's key (the owner plugin's UUID and the entry's id).
+  const taggedKey = attentionEntryKey(taggedEntry), entryKey = attentionEntryKey(entry);
   await feed.flushPendingJudgments();
   store.db.exec("CREATE TABLE fixture_home_tags (id TEXT PRIMARY KEY, tag TEXT NOT NULL, revision INTEGER NOT NULL)");
   store.db.prepare("INSERT INTO fixture_home_tags VALUES (?, '', 1)").run(item.item_id);
-  material = { db: store.db, projectId, itemId: item.item_id, entryId: taggedEntry.entry_id };
+  material = { db: store.db, projectId, itemId: item.item_id, entryId: taggedKey };
   const { platform, install: installed } = await grantPartitionFixture(localHost, { project_id: projectId, reference }, plugin.manifest.plugin_uuid);
   // Withdrawn in this project the way switching it off does (revoked, then stopped), so no call starts it again until it is enabled.
   const withdraw = async () => { platform.supervisor.revoke(plugin.manifest.plugin_uuid); await platform.runtime.stop(installed.install_id); };
@@ -75,7 +79,7 @@ test("RAC-214: Home renders and executes unknown plugin offers and Inbox status 
       return service.update(created.id, { instructions: "保留原条件", scene_id: "home.dock", subject_kinds: ["inbox_entry"],
         criteria: [{ key: "yes", description: "需要核查" }, { key: "no", description: "稍后核查" }], scene_map: { yes: choiceKey, no: choiceKey } });
     });
-    await navigate(() => command("Page.navigate", { url: origin + "/capabilities/rules?project=" + projectId + "&rule=" + draft.id }, sessionId));
+    await navigate(() => command("Page.navigate", { url: origin + "/settings/judgment-rules?project=" + projectId + "&rule=" + draft.id }, sessionId));
     await waitFor(`document.querySelector('[data-map-key="yes"]')?.value === '${choiceKey}'`);
     assert.ok(await evaluate(`Array.from(document.querySelector('[data-map-key="yes"]').options).some(option => option.value === '${choiceKey}' && option.textContent === '标记待核查')`));
     await click('[data-functions-step="fn"]');
@@ -94,8 +98,8 @@ test("RAC-214: Home renders and executes unknown plugin offers and Inbox status 
     await restore();
     await command("Page.addScriptToEvaluateOnNewDocument", { source: "window.__homeRequests=[]; const originalFetch=window.fetch; window.fetch=(url,options)=>{window.__homeRequests.push(String(url));return originalFetch(url,options)}" }, sessionId);
     await navigate(() => command("Page.navigate", { url: origin + "/projects/" + projectId + "/" }, sessionId));
-    await waitForHomeRow(browser, `[data-home-subject-kind="inbox_entry"][data-home-subject-id="${taggedEntry.entry_id}"] .mw-presentation__row-title`, "41df8c2c-f1c7-4cd6-8f20-e59848760bc1");
-    await click(`[data-home-subject-kind="inbox_entry"][data-home-subject-id="${taggedEntry.entry_id}"] .mw-presentation__row-title`);
+    await waitForHomeRow(browser, `[data-home-subject-kind="inbox_entry"][data-home-subject-id="${taggedKey}"] .mw-presentation__row-title`, "41df8c2c-f1c7-4cd6-8f20-e59848760bc1");
+    await click(`[data-home-subject-kind="inbox_entry"][data-home-subject-id="${taggedKey}"] .mw-presentation__row-title`);
     await waitFor("document.querySelector('[data-home-offers]')?.textContent.includes('正在查找')");
     assert.equal(await evaluate("!!document.querySelector('[data-home-open-talk]')"), false, "The retired Talk entry stays absent while offers load");
     releaseOffers();
@@ -134,7 +138,7 @@ test("RAC-214: Home renders and executes unknown plugin offers and Inbox status 
     await click('[data-home-close]');
     await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }, sessionId);
     await command("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 }, sessionId);
-    await click(`[data-home-subject-kind="inbox_entry"][data-home-subject-id="${entry.entry_id}"] .mw-presentation__row-title`);
+    await click(`[data-home-subject-kind="inbox_entry"][data-home-subject-id="${entryKey}"] .mw-presentation__row-title`);
     await waitFor("document.querySelectorAll('[data-home-offer]').length===3 && !document.querySelector('[data-home-offer]').disabled");
     assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-home-offer]')].map(e=>e.textContent)"), ["做完了", "忽略", "整理成文稿"]);
     // Inbox's own drafting offer is listed with the real reason it cannot run here (this fixture has no text model). Pages asks the
@@ -145,9 +149,11 @@ test("RAC-214: Home renders and executes unknown plugin offers and Inbox status 
     assert.equal(await evaluate("[...document.querySelectorAll('[data-home-offer]')].every(button=>button.getBoundingClientRect().height>=44)"), true);
     await capture("mobile-inbox-actions");
     await click('[data-home-offer="0"]');
-    await waitFor(`!document.querySelector('[data-home-subject-kind="inbox_entry"][data-home-subject-id="${entry.entry_id}"]') && !document.querySelector('[data-home-peek]').open`);
-    assert.equal(feed.getInboxEntry(projectId, entry.entry_id).status, "done");
-    assert.equal(feed.getInboxEntry(projectId, entry.entry_id).revision, entry.revision + 1);
+    await waitFor(`!document.querySelector('[data-home-subject-kind="inbox_entry"][data-home-subject-id="${entryKey}"]') && !document.querySelector('[data-home-peek]').open`);
+    // The person's handling is the platform's record; the owner's row is not written (S-attention-handling).
+    const ownerRow = feed.getInboxEntry(projectId, entry.entry_id), handled = new AttentionDispositions(store.db).get(projectId, entry.owner_plugin_uuid, entry.entry_id);
+    assert.deepEqual([ownerRow.status, ownerRow.revision], [entry.status, entry.revision], "the owner's row is as it was");
+    assert.deepEqual([handled?.status, handled?.seen_revision], ["done", entry.revision], "the platform records the person's handling of the revision they saw");
     const requests = await evaluate<string[]>("window.__homeRequests");
     assert.ok(requests.some(path => path.endsWith('/api/home/actions/execute')));
     assert.ok(!requests.some(path => path.includes('/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/') && path.endsWith('/status')));
@@ -156,8 +162,8 @@ test("RAC-214: Home renders and executes unknown plugin offers and Inbox status 
     // The owner makes this material actionable again. Lose the next response after the real write.
     store.db.prepare("UPDATE fixture_home_tags SET tag = '', revision = revision + 1 WHERE id = ?").run(item.item_id);
     await reloadPage();
-    await waitForHomeRow(browser, `[data-home-subject-kind="inbox_entry"][data-home-subject-id="${taggedEntry.entry_id}"] .mw-presentation__row-title`, "41df8c2c-f1c7-4cd6-8f20-e59848760bc1");
-    await click(`[data-home-subject-kind="inbox_entry"][data-home-subject-id="${taggedEntry.entry_id}"] .mw-presentation__row-title`);
+    await waitForHomeRow(browser, `[data-home-subject-kind="inbox_entry"][data-home-subject-id="${taggedKey}"] .mw-presentation__row-title`, "41df8c2c-f1c7-4cd6-8f20-e59848760bc1");
+    await click(`[data-home-subject-kind="inbox_entry"][data-home-subject-id="${taggedKey}"] .mw-presentation__row-title`);
     await waitFor(`!!${TAG} && !${TAG}.disabled`);
     // Hold the committed response until the owner is offline. An ordinary background refresh may
     // otherwise reconcile the write while the owner is still available, before the reload under test.
@@ -182,8 +188,8 @@ test("RAC-214: Home renders and executes unknown plugin offers and Inbox status 
     assert.equal(await evaluate("!!document.querySelector('[data-home-offer]:not(:disabled)')"), false);
     await capture("mobile-response-unknown");
     await reloadPage();
-    await waitForHomeRow(browser, `[data-home-subject-kind="inbox_entry"][data-home-subject-id="${taggedEntry.entry_id}"] .mw-presentation__row-title`, "41df8c2c-f1c7-4cd6-8f20-e59848760bc1");
-    await click(`[data-home-subject-kind="inbox_entry"][data-home-subject-id="${taggedEntry.entry_id}"] .mw-presentation__row-title`);
+    await waitForHomeRow(browser, `[data-home-subject-kind="inbox_entry"][data-home-subject-id="${taggedKey}"] .mw-presentation__row-title`, "41df8c2c-f1c7-4cd6-8f20-e59848760bc1");
+    await click(`[data-home-subject-kind="inbox_entry"][data-home-subject-id="${taggedKey}"] .mw-presentation__row-title`);
     await waitFor("document.querySelector('[data-home-offers]')?.textContent.includes('执行结果还没确认') && !document.querySelector('[data-home-offers]').textContent.includes('正在查找')");
     assert.equal(writes, 2, "stopping the provider never converts uncertainty into a retry");
     assert.equal(await evaluate("!!document.querySelector('[data-home-offers-reload]')"), true, "while the result is unconfirmed the Peek offers to read the item again");

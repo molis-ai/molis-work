@@ -44,7 +44,7 @@ export class TodoStore extends TodoStoreWrites {
     const rows = this.db.all(`SELECT *, ${instant} AS due_key FROM todo_items WHERE reminder_acknowledged_at IS NULL AND archived_at IS NULL
       AND status IN ('open','doing','waiting') AND ${instant} <= ?
       ${cursor ? `AND (${instant}, id) > (?, ?)` : ""} ORDER BY ${instant}, id LIMIT ?`,
-    [now.toISOString(), ...(cursor ?? []), size + 1]) as unknown as (ItemRow & { due_key: string })[];
+    [now.toISOString(), ...(cursor ?? []), size + 1]) as readonly (ItemRow & { due_key: string })[];
     return finishPage(rows, size, row => [row.due_key, row.id],
       row => ({ item: fromRow(row), late: Date.parse(row.remind_at!) < now.getTime() - 30 * 60_000 }));
   }

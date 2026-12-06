@@ -48,8 +48,7 @@ for (const [width,height] of [[1440,900],[390,640]]) {
       await b.reloadPage();
       await waitFor("document.querySelector('[data-goal-frame-surface]')?.hidden===false && document.querySelector('[data-goal-frame-surface]').dataset.frameGoal==="+JSON.stringify(goalId));
     }
-    await click('[data-frame-goal-work]');
-    if(await evaluate("document.querySelector('[data-goal-details-toggle]').getAttribute('aria-expanded')==='false'"))await click('[data-goal-details-toggle]');
+    await b.openGoalWork(goalId);
     await click('[data-record-menu] > summary');await click('[data-record-menu] [data-event-form-open=note]');
     await fill('[data-event-form=note] [name=note]','已经从项目主页创建目标，接下来核对信息处理路径。');
     await click('[data-event-form=note] button[type=submit]');
@@ -107,11 +106,11 @@ for (const [width,height] of [[1440,900],[390,640]]) {
     await plugin('inbox');
     if (width < 760 && await evaluate("document.querySelector('[data-workspace]').classList.contains('is-directory-drawer-open')")) await click('[data-directory-toggle]');
     await inbox.evaluate("[...document.querySelectorAll('[data-inbox-row]')].find(row=>row.textContent.includes('评审工作区的用户动线'))?.click()");
-    const entryId=await inbox.evaluate<string>("document.querySelector('[data-inbox-detail]:not([hidden])').dataset.inboxDetail");
+    const entryKey=await inbox.evaluate<string>("document.querySelector('[data-inbox-detail]:not([hidden])').dataset.inboxDetail");
     await inbox.click('[data-inbox-detail]:not([hidden]) [data-inbox-action=done]');
-    await inbox.waitFor(`document.querySelector('[data-inbox-stage-group="history"] [data-inbox-entry-id="${entryId}"]') && !document.querySelector('[data-inbox-stage-group="active"] [data-inbox-entry-id="${entryId}"]') && document.querySelector('[data-inbox-stage-shell]').dataset.expanded === 'false'`);
+    await inbox.waitFor(`document.querySelector('[data-inbox-stage-group="history"] [data-inbox-entry-key="${entryKey}"]') && !document.querySelector('[data-inbox-stage-group="active"] [data-inbox-entry-key="${entryKey}"]') && document.querySelector('[data-inbox-stage-shell]').dataset.expanded === 'false'`);
     const history=await (await fetch(prefix+'/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries?filter=history')).json();
-    assert.equal(history.entries.find((e:{entry_id:string})=>e.entry_id===entryId)?.status,'done');
+    assert.equal(history.entries.find((e:{entry_key:string})=>e.entry_key===entryKey)?.status,'done');
     assert.equal(feed.getItem(DEMO_PROJECT_ID,item.item_id).body,item.body);
     await b.reloadPage();assert.equal(await evaluate('document.scrollingElement.scrollHeight<=innerHeight+1'),true);
     assert.match(JSON.stringify(app.goalEvents.listEvents(DEMO_PROJECT_ID,goalId, {limit: 20})),/已经从项目主页创建目标/);

@@ -22,11 +22,10 @@
  */
 import { rankWorkLineEvents, placedWorkLineEvent, workLineTasksBySubject, WORK_LINE_UNDER_WAY_STATES } from "@molis-ai/molis-work-contracts/services/mainline";
 import { subscribeShellEvents } from "../../browser/shell-event-stream.js";
-import { pageSessionScope } from "../../account-cache-key.js";
 import { objectLinkAt } from "@molis-ai/molis-work-contracts/platform/object-link";
 
 export const ATTENTION_FACTORY_SCRIPT = `(host) => {
-  const { translate: readText, projectId, openItem, route: contextRoute, home = false, eventsPath = "/api/events" } = host;
+  const { translate: readText, projectId, openItem, route: contextRoute, home = false } = host;
   const route = (path) => { const address = contextRoute(path); return home ? address + (address.includes("?") ? "&" : "?") + "view=home" : address; };
   if (document.body.dataset.paneEmbedded === "true") return;
   const tab = document.querySelector('[data-side-tab="tasks"]');
@@ -134,8 +133,9 @@ export const ATTENTION_FACTORY_SCRIPT = `(host) => {
     clearTimeout(scheduled?.timer); scheduled = null; again = false;
   };
   const pendingLine = new Map(), dirtyLine = new Set();
-  const linePartition = id => id === null || (home
-    ? contextRoute("/api/attention") === "/projects/" + encodeURIComponent(id) + "/api/attention" : id === projectId);
+  const readerPartition = id => home
+    ? contextRoute("/api/attention") === (id === null ? "/api/attention" : "/projects/" + encodeURIComponent(id) + "/api/attention")
+    : id === projectId;
   let lastAttention, patching = false, lineController;
   const patchLine = async () => {
     if (patching || reading || document.hidden || !lastAttention) return;
@@ -167,6 +167,7 @@ export const ATTENTION_FACTORY_SCRIPT = `(host) => {
     } catch { /* A closed or revoked slice leaves the other providers' display alone. */ }
     finally { patching = false; lineController = undefined; }
   };
+  let requestedAddress;
   const read = async (immediate = false) => {
     if (document.hidden || gone.has(route("/api/attention"))) return;
     const address = readAddress();
@@ -174,6 +175,7 @@ export const ATTENTION_FACTORY_SCRIPT = `(host) => {
     if (immediate && scheduled) { clearTimeout(scheduled.timer); scheduled = null; }
     if (reading || scheduled) { again = true; return; }
     const current = { address, controller: new AbortController() };
+    requestedAddress = address;
     lineController?.abort(); reading = current; again = false;
     const started = performance.now(), sequence = ++readSequence;
     try {
@@ -193,8 +195,13 @@ export const ATTENTION_FACTORY_SCRIPT = `(host) => {
     // Let the Host do other work between passive reads. Changes during the read or the next half second share one follow-up.
     finally {
       if (reading === current) {
-        reading = null; void patchLine();
-        scheduled = { address, timer: setTimeout(() => { scheduled = null; if (again) void read(); }, 500) };
+        reading = null;
+        // A different surface may have been selected while this request was in flight.
+        if (address !== readAddress()) void read(true);
+        else {
+          void patchLine();
+          scheduled = { address, timer: setTimeout(() => { scheduled = null; if (again) void read(); }, 500) };
+        }
       }
     }
   };
@@ -203,23 +210,26 @@ export const ATTENTION_FACTORY_SCRIPT = `(host) => {
   const listen = () => {
     if (document.hidden || gone.has(route("/api/attention"))) { discardRead(); return; }
     if (stream) { void read(true); return; }
-    const account = (${pageSessionScope.toString()})(document.querySelector('meta[name="molis-work-page-session"]')?.content);
     stream = (${subscribeShellEvents.toString()})({
       frame(frame) {
         if (frame.kind === "reset") {
+          void read(true);
           for (const slice of lastAttention?.line?.slices ?? []) if (slice.revision !== undefined) dirtyLine.add(JSON.stringify([slice.plugin_uuid, slice.partition_id]));
         }
-        if (frame.kind === "invalidate" && frame.topics.includes("mainline") && linePartition(frame.partition_id)) {
+        if (frame.kind === "invalidate" && frame.topics.includes("mainline") && (frame.partition_id === null || readerPartition(frame.partition_id))
+          && (frame.reader_partition_id === undefined || readerPartition(frame.reader_partition_id))) {
           pendingLine.set(JSON.stringify([frame.plugin_uuid, frame.partition_id]), frame); void patchLine();
         }
-        if (frame.kind === "attention" && (home || frame.partition_id === null || frame.partition_id === projectId)) { lost = false; void read(); }
+        // The chooser reads notices and background tasks. Opening its selected project also starts plugins and announces
+        // their directory, which only the project work line needs to rediscover.
+        if ((frame.kind === "attention" || (!home && frame.kind === "directory")) && (home || frame.partition_id === null || frame.partition_id === projectId)) { lost = false; void read(); }
       },
       status(state) {
         if (state === "gone") { gone.add(route("/api/attention")); discardRead(); close(); }
         else if (state === "lost") unreachable();
         else if (state === "open" && lost) { lost = false; void read(true); }
       },
-    }, eventsPath, account);
+    });
     void read(true);
   };
   document.addEventListener("molis-work:attention-refresh", (event) => {
@@ -232,10 +242,17 @@ export const ATTENTION_FACTORY_SCRIPT = `(host) => {
   // A hidden page hears nothing (N54); coming back it connects again, and the stream's first word reads. A page told it is shown
   // while its stream is still open reads once: what changed outside the Host's word (a store a crash left) shows when it is looked at.
   document.addEventListener("visibilitychange", () => listen());
-  document.querySelector(".plugin-rail-items")?.addEventListener("click", () => setTimeout(read, 300));
+  // The rail reflects the selected plugin for both tab and rail navigation.
+  const rail = document.querySelector(".plugin-rail-items");
+  if (rail) new MutationObserver(() => {
+    if (readAddress() !== requestedAddress) void read(true);
+  }).observe(rail, { subtree: true, attributes: true, attributeFilter: ["aria-current"], childList: true });
   // The chooser reads the new project at once, independent of the shared stream.
   const chooser = document.querySelector(".chooser");
+  let selected = chooser?.dataset.selected;
   if (chooser) new MutationObserver(() => {
+    if (selected === chooser.dataset.selected) return;
+    selected = chooser.dataset.selected;
     discardRead(); lineController?.abort(); pendingLine.clear(); dirtyLine.clear(); lastAttention = undefined;
     heard = null; listen();
   }).observe(chooser, { attributes: true, attributeFilter: ["data-selected"] });

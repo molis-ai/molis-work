@@ -36,7 +36,6 @@ export interface HookParts {
   readonly loadGoalDocument: (goalId: string) => Promise<boolean | null>;
   readonly loadGoalDocumentInto: (targetPane: HTMLElement, goalId: string) => Promise<unknown>;
   readonly ensureCopiedEventDocument: (targetPane: HTMLElement) => void;
-  readonly announceSelection: (goalId: string, item: GoalListItem | undefined, tui: HTMLElement | null) => void;
   readonly eventDocument: ReturnType<typeof eventDocumentClient>;
   readonly panels: ReturnType<typeof panelsClient>;
   readonly dialogs: ReturnType<typeof dialogsClient>;
@@ -56,8 +55,8 @@ const FOCUS_KEYS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "
 export function pageHooks(parts: HookParts) {
   const { host, page, documentPane, treeScroll, collectionView, documentCollection, directGoalRequested, storageKey, goalMoveReceiptKey,
     frameContainer, workFrame, stageList, visibleGoals, applySelection, restoreLastGoal, activateFocusSection, revealFocusTarget, loadGoalDocument,
-    loadGoalDocumentInto, ensureCopiedEventDocument, announceSelection, eventDocument, panels, dialogs, lifecycle, momentum, tree, relation, navigation, refresh } = parts;
-  const { workspace, directoryPane: treePane, terminalPane: tuiPane, showToast, lifetime, getSurface, setWorkSurface, setDirectory, setWorkspaceMode,
+    loadGoalDocumentInto, ensureCopiedEventDocument, eventDocument, panels, dialogs, lifecycle, momentum, tree, relation, navigation, refresh } = parts;
+  const { workspace, directoryPane: treePane, showToast, lifetime, getSurface, setWorkSurface, setDirectory, setWorkspaceMode,
     setMobileView, applyMobilePanePresence, tabs, queueSave, saveUiState, localPathname, openEntryItem, surfaceScroll } = host;
   const { bindGoalEventDocument, openEventReader } = eventDocument;
   const { openEventReaderFromHash, eventReaderFromTargetId, setGoalFactor, goalFactorFromTargetId, goalFactorFromHash } = panels;
@@ -71,9 +70,8 @@ export function pageHooks(parts: HookParts) {
   const titleForGoal = (goalId: string, fallback?: string) => visibleGoals().find((item) => item.goal.goal_id === goalId)?.goal.title || fallback || goalId;
   const declareGoal = (goalId: string | null | undefined, fallback?: string, targetNode?: Element | null) => {
     const title = goalId ? titleForGoal(goalId, fallback) : "";
-    const surface = q('[data-work-surface="goals"]'), tui = q("[data-tui-pane]");
-    const pluginId = tui?.dataset.tuiPluginId || GOALS_PLUGIN_ID;
-    const subjectKind = tui?.dataset.tuiSubjectKind || "goal";
+    const surface = q('[data-work-surface="goals"]');
+    const pluginId = GOALS_PLUGIN_ID, subjectKind = "goal";
     const surfaceTitle = surface?.dataset.workSurfaceLabel || "";
     // A pane names its own Goal (102-1); otherwise the page's frame and document name the open one.
     const nodes = targetNode ? [targetNode] : document.querySelectorAll("[data-goal-frame-surface]:not([data-pane-clone]), [data-document-pane]:not([data-pane-clone])");
@@ -88,12 +86,6 @@ export function pageHooks(parts: HookParts) {
     const collapse = q("[data-goal-collapse]");
     collapse?.setAttribute("aria-label", globalThis.t.text(key));
     return collapse;
-  };
-  const announceSubject = (goalId: string) => {
-    const tui = q("[data-tui-pane]");
-    const pluginId = tui?.dataset.tuiPluginId || GOALS_PLUGIN_ID;
-    const subjectKind = tui?.dataset.tuiSubjectKind || "goal";
-    document.dispatchEvent(new CustomEvent("molis-work:work-terminal-subject-ready", { detail: { pluginId, subjectKind, subjectId: goalId } }));
   };
   const applyUiState = (ui: SavedUi | null | undefined, phase: UiPhase, scroll: Record<string, number | undefined>) => {
     if (phase === "start") {
@@ -186,7 +178,6 @@ export function pageHooks(parts: HookParts) {
     const docPane = shellNode.querySelector<HTMLElement>("[data-document-pane]");
     if (work) {
       work.hidden = false;
-      if (!work.dataset.detailsOpen) work.dataset.detailsOpen = "true";
       const titleEl = work.querySelector("[data-workspace-goal-title]");
       if (titleEl) titleEl.textContent = titleForGoal(goalId);
       const statusEl = work.querySelector<HTMLElement>("[data-workspace-goal-status]");
@@ -196,10 +187,9 @@ export function pageHooks(parts: HookParts) {
         statusEl.dataset.craftFocal = goalId ? "goal:" + goalId : "";
         statusEl.innerHTML = source.innerHTML;
       }
-      work.querySelector("[data-goal-details-toggle]")?.setAttribute("aria-expanded", String(work.dataset.detailsOpen === "true"));
     }
     if (docPane) {
-      docPane.hidden = work ? work.dataset.detailsOpen !== "true" : false;
+      docPane.hidden = false;
       docPane.dataset.paneGoalId = goalId;
       docPane.setAttribute("data-pane-clone", "true");
       const shown = docPane.querySelector<HTMLElement>("[data-goal-view]")?.dataset.goalView;
@@ -251,10 +241,7 @@ export function pageHooks(parts: HookParts) {
       if ((documentGoalId !== itemId || loadingGoalId) && loadingGoalId !== itemId) {
         loadingGoalId = itemId;
         void loadGoalDocument(itemId).then((loaded) => {
-          if (loaded) {
-            workFrame?.syncGoalMode();
-            announceSubject(itemId);
-          }
+          if (loaded) workFrame?.syncGoalMode();
         }).finally(() => { if (loadingGoalId === itemId) loadingGoalId = null; });
       }
       setWorkspaceMode("focus", false, true);
@@ -318,11 +305,6 @@ export function pageHooks(parts: HookParts) {
     } catch {
       sessionStorage.removeItem("molis-work-decision-receipt");
     }
-    if (page.selected && tuiPane) {
-      try {
-        announceSelection(page.selected, visibleGoals().find((entry) => entry.goal.goal_id === page.selected), tuiPane);
-      } catch { /* a listener that fails does not stop the selection */ }
-    }
   };
   const run = () => {
     relation.updateRelationPreviews();
@@ -356,7 +338,6 @@ export function pageHooks(parts: HookParts) {
     mode: (nextMode: string, { persist, preserveMobile, syncNavigator }: { persist?: boolean; preserveMobile?: boolean; syncNavigator: () => void }) => {
       if (canvasShell() && getSurface() === "goals") {
         documentPane.hidden = false;
-        if (tuiPane) tuiPane.hidden = false;
         momentum.syncGoalWorkspace(nextMode, true);
         momentum.graphElement()?.removeAttribute("hidden");
         workFrame?.syncGoalMode();
@@ -386,12 +367,10 @@ export function pageHooks(parts: HookParts) {
       treePane.toggleAttribute("inert", isNarrow && view !== "tree");
       canvas.toggleAttribute("inert", isNarrow && view === "tree");
       documentPane.removeAttribute("inert");
-      tuiPane?.toggleAttribute("inert", Boolean(documentPane.querySelector(".goal-event-document.is-editing-goal")));
       graph?.toggleAttribute("inert", canvas.dataset.expanded === "true");
       return true;
     },
     panes: () => ({ document: documentPane, graph: workspace.querySelector("[data-goal-momentum]") }),
-    immersivePresence: () => workFrame?.presence(),
     layout: () => momentum.scheduleGoalGraphLayout(),
     selected: () => page.selected,
     reveal: (target: Element) => revealFocusTarget(target),

@@ -112,12 +112,14 @@ interface Entry { readonly id: number; readonly key: string; readonly area: Fram
 
 /** Replay the feedback only when its text changes, so a write's busy state does not make it flicker. */
 function drawTaskGrantEntry(entry: Entry, t: Translate, owner: string): void {
+  const surface = entry.area.surface;
+  if (!surface) return;
   const rows = entry.reads ? taskGrantRows(entry.reads) : [];
   const { key, category, name, ...line } = entry.line;
   const title = category ? rows.find(row => row.name === category)?.title ?? name : name;
   const text = t(key, title === undefined ? undefined : { name: title }), fresh = entry.drawn !== undefined && entry.drawn !== text;
   entry.drawn = text;
-  entry.area.surface.setAttribute("aria-label", t("workbench.task-grants-area.permission-owner") + " · " + owner);
+  surface.setAttribute("aria-label", t("workbench.task-grants-area.permission-owner") + " · " + owner);
   entry.area.redraw(taskGrantsAreaHtml(t, owner, rows, { ...line, text }, entry.busy, fresh));
 }
 
@@ -184,7 +186,7 @@ export function pageTaskGrants(port: MessagePort, scope: FrameScope, areas: Page
   /** A press on one of the area's controls: the six checks of §3.3, then at most one write. */
   const press = (entry: Entry, event: MouseEvent) => {
     const control = (event.target as Element).closest<HTMLElement>("[data-framed-control]");
-    if (!control || !entry.area.surface.contains(control)) return;
+    if (!control || !entry.area.surface?.contains(control)) return;
     const name = control.dataset.framedControl!, act = name.split(":", 1)[0];
     // A switch shows the answer, not the press: the browser does not flip it. A scripted click that cannot be cancelled flips it
     // anyway, so a refused press draws the area again from what the task holds (an area already closed is drawn to nothing seen).
@@ -241,18 +243,20 @@ export function pageTaskGrants(port: MessagePort, scope: FrameScope, areas: Page
     const visible = shaped && (scope.visible || await wait(message.id));
     if (shaped && !visible) return;
     const valid = visible && scope.alive && scope.visible && !entries.has(message.id);
-    const area = valid ? areas.open({ heights: TASK_GRANTS_AREA_HEIGHTS, onHeight: height => send({ type: "task-grants-size", id: message.id, height }) }) : null;
-    if (!area) { if (Number.isSafeInteger(message.id) && !entries.has(message.id)) unshown(message.id); return; }
-    const { surface, holder } = area;
-    surface.className = "mw-platform-area";
-    surface.dataset.taskGrantsArea = "";
-    // Shown again (its page back in view, a dialog closed, its frame wide enough again), the area fades in with the shared
-    // `craft-fade-in` (DESIGN「Motion」), not its first reveal's `craft-rise`. It is marked as it hides, never while in sight.
+    if (!valid) { if (Number.isSafeInteger(message.id) && !entries.has(message.id)) unshown(message.id); return; }
     let seen = false;
-    new MutationObserver(() => { if (!holder.hidden) seen = true; else if (seen) surface.dataset.shown = ""; }).observe(holder, { attributeFilter: ["hidden"] });
+    const area = areas.open({ heights: TASK_GRANTS_AREA_HEIGHTS, onHeight: height => send({ type: "task-grants-size", id: message.id, height }),
+      mount(surface) {
+        surface.className = "mw-platform-area";
+        surface.dataset.taskGrantsArea = "";
+        surface.toggleAttribute("data-shown", seen);
+        seen = true;
+        surface.addEventListener("click", event => press(entry, event));
+        if (entry.reads) draw(entry);
+      },
+    });
     const entry: Entry = { id: message.id, key: message.key, area, reads: null, line: idle(), busy: false, last: null };
     entries.set(entry.id, entry);
-    surface.addEventListener("click", event => press(entry, event));
     try {
       entry.reads = await read(entry);
       if (entries.get(entry.id) !== entry) return;
@@ -281,7 +285,7 @@ export function childTaskGrants(port: MessagePort, scope: FrameScope): UiPageTas
     entries.delete(id); places.untrack(id); entry.stop?.(); entry.pending?.reject(error);
     entry.element.style.removeProperty("height"); send({ type: "task-grants-close", id });
   };
-  const places = childPlaces(scope, (id, box) => send({ type: "task-grants-layout", id, box }), id => close(id));
+  const places = childPlaces(scope, (id, box) => send({ type: "task-grants-layout", id, box }), id => close(id), "framed");
   scope.own(() => { for (const id of [...entries.keys()]) close(id); });
   port.addEventListener("message", (event: MessageEvent<TaskGrantsDown>) => {
     const message = event.data, entry = entries.get(message.id);

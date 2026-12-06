@@ -14,12 +14,11 @@ import type { ImageJob } from "@molis-ai/molis-work-plugin-images/contract";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { builtinMarketDirectory, installHostUiText, runWithLocale, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
-import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 
 // Since batch 108 Images is a partition plugin like any other: added to the personal space or a project, not marked personal.
 test("图片插件通过Manifest进入导航和市场（分区插件），客户端可解析", () => {
   assert.equal(parsePluginManifest(imagesManifest).plugin_uuid, "9be7b865-e8f0-45b5-9a69-56d79237ad94");
-  assert.equal(imagesManifest.databases?.partition?.store_name, "images");
+  assert.equal(typeof imagesManifest.databases?.partition?.schema, "string");
   installHostUiText();
   runWithLocale("zh", () => {
     assert.equal(pluginMarketCards(builtinMarketDirectory()).find(card => card.id === "images")?.runtime_id, imagesManifest.plugin_uuid);
@@ -96,6 +95,6 @@ test("W5-01-IMGPORT-02 HTTP Runtime binds project identity, reads bytes and save
   assert.equal((await post(second + imagePath + "/shelf", {})).status, 404);
   assert.equal((await f.request(second + `/jobs/${job.id}`, { method: "DELETE" })).status, 404);
   assert.equal((await f.request(first + `/jobs/${job.id}`, { method: "DELETE" })).status, 200);
-  assert.equal(existsSync(join(partitionRoot(f.home, one.project_id), "plugin-files", installIdentity(imagesManifest), "images", "assets", job.images[0]!.filename)), false);
+  assert.equal(existsSync(join(partitionRoot(f.home, one.project_id), "plugin-files", imagesManifest.plugin_uuid, "assets", job.images[0]!.filename)), false);
   assert.equal((await f.request(first + `/jobs/${job.id}`)).status, 404);
 });

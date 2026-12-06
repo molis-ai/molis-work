@@ -21,17 +21,9 @@ export const CLIENT_DOCUMENTS_STATE_SCRIPT = `    const isAbortError = (error) =
       return target;
     };
 
-    const setTuiWidth = (value, persist = true) => {
-      if (!tuiResizer || !workspace.classList.contains("is-desktop-tui")) return;
-      const width = Math.round(Math.min(720, Math.max(280, Number(value) || 480)));
-      workspace.style.setProperty("--tui-width", width + "px");
-      tuiResizer.setAttribute("aria-valuenow", String(width));
-      if (persist) queueSave();
-    };
-
     const setTreeWidth = (value, persist = true) => {
       const immersive = document.body.classList.contains("immersive-workbench");
-      if (immersive ? matchMedia("(max-width: 600px)").matches : matchMedia("(max-width: 760px)").matches && !workspace.classList.contains("is-desktop-tui")) return;
+      if (immersive ? matchMedia("(max-width: 600px)").matches : matchMedia("(max-width: 760px)").matches) return;
       if (!treeResizer) return;
       const { minimum, maximum, width } = (${directoryWidth.toString()})(value, innerWidth, immersive);
       workspace.style.setProperty("--tree-width", width + "px");
@@ -68,9 +60,6 @@ export const CLIENT_DOCUMENTS_STATE_SCRIPT = `    const isAbortError = (error) =
       workSurface: activeDesktopSurface,
       surfaceScroll: { ...desktopSurfaceScroll, [activeDesktopSurface]: scrollPaneOf(activeDesktopSurface)?.scrollTop || 0 },
       treeWidth: parseFloat(workspace.style.getPropertyValue("--tree-width")) || (treePane.getBoundingClientRect().width > 44 ? treePane.getBoundingClientRect().width : 240),
-      tuiWidth: workspace.classList.contains("is-tui-collapsed")
-        ? parseFloat(workspace.style.getPropertyValue("--tui-width")) || undefined
-        : tuiPane?.getBoundingClientRect().width,
       mobileView: workspace.dataset.mobileView || "tree",
       navigatorView,
       navigationVersion: desktopNavigationStateVersion,
@@ -92,7 +81,6 @@ export const CLIENT_DOCUMENTS_STATE_SCRIPT = `    const isAbortError = (error) =
         ? requestedDesktopSurface
         : "home";
       if (ui?.treeWidth) setTreeWidth(ui.treeWidth, false);
-      if (ui?.tuiWidth) setTuiWidth(ui.tuiWidth, false);
       setDirectoryCollapsed(ui?.directoryCollapsed === true, false);
       if (desktopDirectoryPanels.length) {
         const restoredDirectoryRaw = ui?.navigationVersion === desktopNavigationStateVersion
@@ -107,10 +95,9 @@ export const CLIENT_DOCUMENTS_STATE_SCRIPT = `    const isAbortError = (error) =
       setWorkspaceMode(ui?.workspaceMode || "graph", false, true);
       if (desktopWorkSurfaces.length) setDesktopWorkSurface(nextDesktopSurface, false, false, "restore");
       pages.forEach((page) => page.applyUiState?.(ui, "surface", desktopSurfaceScroll));
-      const restoredMobileView = ui?.mobileView === "tui" || ui?.mobileView === "document" || ui?.mobileView === "tree"
+      const restoredMobileView = ui?.mobileView === "document" || ui?.mobileView === "tree"
         ? ui.mobileView
         : "tree";
       if (matchMedia("(max-width: 760px)").matches) {
-        if (restoredMobileView === "tui") setWorkspaceMode("runtime", false, true);
-        else if (restoredMobileView === "document" && workspace.dataset.workspaceMode !== "graph") setWorkspaceMode("focus", false, true);
+        if (restoredMobileView === "document" && workspace.dataset.workspaceMode !== "graph") setWorkspaceMode("focus", false, true);
 `;

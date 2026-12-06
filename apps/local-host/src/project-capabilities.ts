@@ -91,6 +91,6 @@ export function registerProjectCapabilities(
     return new ProjectRuntimeSettings(runtime.store.db).select(runtime.project_id, runtimeId);
   });
   if (!ports.workspacesFor && !workspaceFor) return [];
-  return [{ provider: { provider_id: HOST_PROVIDER_ID, title: "Molis Work", kind: "system" },
+  return [{ provider: { provider_id: HOST_PROVIDER_ID, title: "Molis Work", title_text: { owner: "workbench", key: "workbench.provider.host" }, kind: "system" },
     definitions: [workspaceReadActions.file, projectPromptCommandsCapability], handlers: [readFile, readCommands] }];
 }

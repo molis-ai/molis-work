@@ -1,7 +1,7 @@
 
 /** Plugin pages and the records on them: which surface a plugin shows, opening a plugin, a record or an item (here or beside), and closing an item. A part of TAB_WORKSPACE_FACTORY_SCRIPT, joined in place. */
 export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in settings (it marks the page it renders here) is not a place a pane can show.
-  const settingsPageOf = (plugin) => plugin && !embedded && !Object.hasOwn(PLUGIN_TAB_ICON, plugin) && document.querySelector('[data-settings-page="' + CSS.escape(plugin) + '"]') ? plugin : "";
+  const settingsPageOf = (plugin) => plugin && !embedded && !placeOf(plugin) && document.querySelector('[data-settings-page="' + CSS.escape(plugin) + '"]') ? plugin : "";
   const removeSettingsPages = () => {
     for (const pane of state.panes || []) {
       if (settingsPageOf(pane.viewPlugin)) pane.viewPlugin = null;
@@ -259,16 +259,6 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
   // The mount names its owner and surface. Layout remains the only owner of pane/tab selection.
   const ownSurfaces = (origin) => origin.dataset.pluginOwner && origin.dataset.pluginContribution
     ? [...document.querySelectorAll('[data-plugin-owner][data-plugin-contribution]')].filter(node => node.dataset.pluginOwner === origin.dataset.pluginOwner && node.dataset.pluginContribution === origin.dataset.pluginContribution) : [];
-  const invalidateLocal = () => { host.refreshHome?.(); return [...document.querySelectorAll('[data-plugin-contribution][data-ui-client-state="ready"]')].forEach(node => node.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { invalidate: true } }))); };
-  const invalidateView = (origin, relay = true) => {
-    if (!origin?.isConnected) return;
-    invalidateLocal();
-    if (!relay) return;
-    if (embedded) { notifyParent("workbench-pane-invalidate"); return; }
-    document.querySelectorAll('#side-panel iframe[data-pane-owner="side"]').forEach(frame => {
-      frame.contentWindow?.postMessage({ type: "workbench-view-invalidate" }, location.origin);
-    });
-  };
   const projectOwnSurface = (pane, plugin, selection, tab) => {
     const base = paneSurface(pane, plugin) || topLevelSurface(plugin);
     if (!base) return false;

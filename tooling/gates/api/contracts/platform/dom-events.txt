@@ -28,8 +28,8 @@ export declare const DOM_EVENTS: readonly [{
     readonly kind: "announcement";
     readonly owner: "character-run";
     readonly on: "window";
-    readonly detail: "{ reference, title, task, workspace_id, skill_ids }";
-    readonly summary: "The person asked the Characters page to open a Character run (the fixed role package and the task) in a workspace; a plugin surface that offers workspaces (data-character-run-target) opens a new session prepared from it.";
+    readonly detail: "{ character_id, title, task, workspace_id, skill_ids }";
+    readonly summary: "The person asked the Characters page to open a Character run (the selected personal role and task) in a workspace; a plugin surface that offers workspaces (data-character-run-target) opens a new session prepared from it.";
 }, {
     readonly name: "molis-work:character-terminal";
     readonly kind: "request";
@@ -108,7 +108,7 @@ export declare const DOM_EVENTS: readonly [{
     readonly on: "document";
     readonly cancelable: true;
     readonly detail: "{ href, return_id?, need?, from?, carry? }; return_id only from a plugin frame's host, with from a page's (specs/draft-and-return §2.1)";
-    readonly summary: "Open the settings page at a settings address, global or of the project, and open a return trip from where it was asked (the settings-return owner checks need, from and carry and keeps them; only a frame host's return_id makes a trip a page claims; a request while the settings are open opens none). The settings directory calls preventDefault() when it opens the target cover, letting callers such as the Assistant's project-memory link fall back to navigation when no settings cover is mounted. The standalone Home host accepts only same-origin /settings/models, /settings/connectors and /capabilities/connections in its existing dialog; invalid detail, foreign origins and other paths open nothing, send no request and never navigate the owner document.";
+    readonly summary: "Open the settings page at a settings address, global or of the project, and open a return trip from where it was asked (the settings-return owner checks need, from and carry and keeps them; only a frame host's return_id makes a trip a page claims; a request while the settings are open opens none). The settings directory calls preventDefault() when it opens the target cover, letting callers such as the Assistant's project-memory link fall back to navigation when no settings cover is mounted. The standalone Home host accepts only same-origin /settings/models, /settings/connectors and /settings/connections in its existing dialog; invalid detail, foreign origins and other paths open nothing, send no request and never navigate the owner document.";
 }, {
     readonly name: "molis-work:open-settings-section";
     readonly kind: "request";
@@ -159,14 +159,6 @@ export declare const DOM_EVENTS: readonly [{
     readonly on: "document";
     readonly detail: "{ plugin, itemId }";
     readonly summary: "A record a tab opens is no longer there: strike its tab through and say so in its pane, with a way to close it. Sent by a plugin's page when its read of the record answers 404.";
-}, {
-    readonly name: "molis-work:record-panel-presence";
-    readonly kind: "request";
-    readonly owner: "immersive-navigation";
-    readonly on: "element";
-    readonly bubbles: true;
-    readonly detail: "none";
-    readonly summary: "An editing or detail panel inside an open record document changed presence; the shell re-reads panel layout.";
 }, {
     readonly name: "molis-work:record-selected";
     readonly kind: "request";
@@ -287,20 +279,6 @@ export declare const DOM_EVENTS: readonly [{
     readonly on: "document";
     readonly detail: "{ item_id?, open_switcher?, previous?, open_organize? }";
     readonly summary: "Ask the mainline switcher to switch to another work item (or project home), jump back to the previous item, open the top-left switcher, or open 「整理主线」.";
-}, {
-    readonly name: "molis-work:work-terminal-subject-changed";
-    readonly kind: "request";
-    readonly owner: "work-terminal";
-    readonly on: "document";
-    readonly detail: "{ pluginId, subjectKind, subjectId, title?, status?, statusLabel?, statusMeaning?, statusIconMarkup?, readOnly? }";
-    readonly summary: "A plugin surface switched the object shown beside the platform work terminal pane: reset its panels and paint the new owner title, status and read-only guard.";
-}, {
-    readonly name: "molis-work:work-terminal-subject-ready";
-    readonly kind: "request";
-    readonly owner: "work-terminal";
-    readonly on: "document";
-    readonly detail: "{ pluginId, subjectKind, subjectId }";
-    readonly summary: "The object shown beside the platform work terminal pane finished loading: load its work terminals if it is still the pane's current object.";
 }, {
     readonly name: "molis:acceptance-review-requested";
     readonly kind: "request";
@@ -649,10 +627,6 @@ export declare const PAGE_STATE_OWNERS: {
         readonly files: readonly ["apps/workbench/src/scripts/client/plugin-membership.ts"];
         readonly state: "Which plugins the project has, brought in line in place when one is added or removed.";
     };
-    readonly "immersive-navigation": {
-        readonly files: readonly ["apps/workbench/src/scripts/client/immersive-navigation.ts"];
-        readonly state: "The application chrome around the work area, including the object work mode.";
-    };
     readonly "acceptance-column": {
         readonly files: readonly ["apps/workbench/src/browser/work-acceptance.ts"];
         readonly state: "The requirement column beside the work surface: whose requirements it shows, read from the platform's acceptance, and what the person is writing in it.";
@@ -680,10 +654,6 @@ export declare const PAGE_STATE_OWNERS: {
     readonly "character-terminal": {
         readonly files: readonly ["apps/workbench/src/browser/characters/terminal.ts"];
         readonly state: "The terminal that shows a Character run: which process it is attached to.";
-    };
-    readonly "work-terminal": {
-        readonly files: readonly ["apps/workbench/src/terminal/client-subject-events.ts"];
-        readonly state: "The object work terminal pane: which plugin object it is bound to, whether that object is read-only for terminal work, and its panels.";
     };
     readonly "surface-landing": {
         readonly files: readonly ["apps/workbench/src/browser/plugin-frame/context.ts"];

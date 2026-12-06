@@ -5,9 +5,9 @@ import { pluginPageRequest } from "../plugin-page-authority.js";
 import { computerHolderFor } from "../computer/computer-surfaces.js";
 import { assertHumanReview } from "../computer/computer-policy.js";
 import { pluginInstallRecords } from "../plugin-install-records.js";
-import { bindSignedRoleInstallations } from "../signed-role-installations.js";
+import { scopedRoles } from "../plugin-role-offers.js";
 import { assistantLineAcceptance } from "../acceptance-review.js";
-import { assistantLineRegistration, assistantLineSource, personTaskTable } from "./assistant-line-actions.js";
+import { ASSISTANT_LINE_ACTIONS, assistantLineRegistration, assistantLineSource, personTaskTable } from "./assistant-line-actions.js";
 import { AssistantTaskReports, type AssistantReportRounds } from "./assistant-task-reports.js";
 import { onAttentionChangeOf } from "../attention-changes.js";
 import { assistantRelatedRegistration, relatedWorks, type RelatedWorksSource } from "./assistant-related-action.js";
@@ -27,11 +27,12 @@ import { readText, pageLocale, type WebLocale } from "../web-locale.js";
 import { modelRoundLocale } from "../reply-language.js";
 import { lastUsedLocale, rememberUiLocale, runBackgroundWorkIn } from "../ui-locale-memory.js";
 import { existingPartitionPluginHost } from "../partition-plugin-host.js";
-import { bindLocalWebActions, localWebActionContext } from "../local-web-actions.js";
+import { bindLocalWebActions, localPersonCaller, localWebActionContext } from "../local-web-actions.js";
+import { currentProjectPlatform } from "../project-plugins.js";
 import { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS } from "../local-owner-permissions.js";
 import { MATERIALS_PROVIDER_ID, materialsActions as materialsContract } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { MolisWorkLocalHost } from "../project-host.js";
-import { ActionError, bindActionClient, pinProvider, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionSchema, type EffectClass, type InferActionInput, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, BACKGROUND_TASKS_OUTPUT_TYPE, bindActionClient, pinProvider, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionSchema, type EffectClass, type InferActionInput, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_PROVIDER_ID, MEMORY_WRITE_PERMISSION, memoryActions as memoryContract } from "@molis-ai/molis-work-contracts/services/memory";
 import { responseAbortSignal, webEntryDoor, webEntryProvider, type WebEntryCall } from "../web-entry-actions.js";
 import { assistantCandidate } from "./assistant-memory-tools.js";
@@ -50,7 +51,7 @@ import type { AssistantPersonDecision } from "./assistant-executor.js";
 import { assistantPersonActions } from "./assistant-person-actions.js";
 import { assistantWorkConnections, prepareWorkConnectionAnswer, readWorkSkills } from "./assistant-work-connections.js";
 import type { AssistantStore } from "./assistant-store.js";
-import { readRoleVersion, resolveRoleCharacter } from "../characters-host.js";
+import { readCurrentRole, resolveRoleCharacter } from "../characters-host.js";
 import { assistantResolveRole, assistantRoleCatalog } from "./assistant-characters.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assistantContributions } from "./assistant-contributions.js";
@@ -133,8 +134,20 @@ function watchTaskReports(ports: AssistantHttpPorts, tableOf: (projectId: string
     table: async projectId => {
       // Checked and entered in the same turn: a project closing is not read, and reading never reopens one.
       const reference = openNow(projectId);
-      const read = reference && await host.withProject(reference, () => runBackgroundWorkIn(ports.homeDirectory, () => tableOf(projectId)));
-      return read ?? { tasks: [], issues: [] };
+      if (!reference) return { tasks: [], issues: [] };
+      return host.withProject(reference, runtime => {
+        if (currentProjectPlatform(runtime.store, projectId)) {
+          // Attention also covers ordinary project edits. Only another task provider can have a row to report to the Assistant.
+          const reachable = host.currentProjectPluginReach(projectId);
+          const own = ASSISTANT_LINE_ACTIONS.tasks;
+          const sources = host.inspectActionMetadata(localPersonCaller(reference, []), reference, ({ action, capability_id }, provider) =>
+            action.output_type === BACKGROUND_TASKS_OUTPUT_TYPE && action.scope === "project"
+            && (provider.provider_id !== own.provider_id || capability_id !== own.capability_id)
+            && (!provider.plugin_id || reachable?.(provider.plugin_id) !== false));
+          if (!sources.length) return { tasks: [], issues: [] };
+        }
+        return runBackgroundWorkIn(ports.homeDirectory, () => tableOf(projectId));
+      });
     } });
   reports.start();
   return reports;
@@ -188,7 +201,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
       void memoryHostFor(ports.localHost)?.learnLater({ actor_id: WEB_ACTOR, work_id: work.work_id, run_id, session_id: work.session_id, sources })
         .catch(error => hostLog.warn("memory", "learning_not_queued", error));
     },
-    authority: async (work, origin, locale, namedSkills, autoSkills, categories) => work.reply_target ? { manifest: ASSISTANT_AGENT, prompts: ASSISTANT_PROMPTS, authorizedDirectories: [], beforeDispatch: () => threads.authorize(work), assertBeforeDispatch: () => threads.assertAuthority(work) } : ({ ...assistantAuthority(ports.localHost, work, () => store.disabledActions(WEB_ACTOR), (offer, views) => service.offers.recordOffer(work, offer, views),
+    authority: async (work, origin, locale, namedSkills, autoSkills, categories) => work.reply_target ? { manifest: ASSISTANT_AGENT, prompts: ASSISTANT_PROMPTS, authorizedDirectories: [], beforeDispatch: () => threads.authorize(work), assertBeforeDispatch: () => threads.assertAuthority(work) } : ({ ...assistantAuthority(ports.localHost, work, () => store.disabledActions(WEB_ACTOR), (offer, views, signal) => service.offers.recordOffer(work, offer, views, undefined, () => signal?.throwIfAborted()),
       (view, input, output) => service.outcomes.recordResult(work, view, input, output, origin?.source !== "card"), service.delegation(work),
       (view, call) => service.dispatcher.trackUnsettled(work, `${view.provider.title} · ${view.action.title}`, call), service.memory.memoryTools(work), () => store.confirmAlways(WEB_ACTOR),
       view => service.dispatcher.noteDispatched(work, view), () => {
@@ -209,17 +222,17 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
       actor_id, audit_actor_id: "assistant:" + workId, actor_kind: "runtime", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [],
     }, candidates),
     // Role material from the Home's registry of Agent definitions; Skills from the shared catalog, read as the person.
-    methods: { roles: () => definitions().signedRoles(),
-      readSigned: (install, ref) => definitions().signedMaterial(install, ref, modelRoundLocale(ports.homeDirectory)),
-      recordSignedUse: (material, caller) => definitions().recordSignedUse(material, caller),
-      recordSkillUse: use => definitions().skills.recordUse(use),
-      bindSigned: async (project, installs) => {
-        // One read of each record source for every installation a list names (09 §3.4), never one per role.
+    methods: {
+      roles: async project => {
+        // One read of each record source for every role offered (09 §3.4), never one per role.
         const projectRows = project ? await ports.localHost.withProject(project, runtime => pluginInstallRecords(runtime.store.db)) : undefined;
         const homeRows = () => ports.localHost.homePlugins?.installations() ?? [];
-        return bindSignedRoleInstallations(project?.project_id ?? null, projectRows, homeRows, installs,
-          () => assistantErrors.invalid("角色资料的安装来源已失效，请重新选择"));
+        return scopedRoles(project?.project_id ?? null, projectRows, homeRows, definitions().offeredRoles(),
+          () => assistantErrors.invalid("这个角色已不再提供，请重新选择"));
       },
+      readRole: (install, pluginId, roleId) => definitions().roleMaterial(install, pluginId, roleId, modelRoundLocale(ports.homeDirectory)),
+      recordRoleUse: (material, caller) => definitions().recordRoleUse(material, caller),
+      recordSkillUse: use => definitions().skills.recordUse(use),
       skills: async project => (await skillReader(project, [])).invoke(skillCatalogActions.list, { applies_to: "assistant", states: ["auto", "manual"] }).then(found => found.skills),
       readSkills: (work, refs, categories) => readWorkSkills(store, work, categories, async () =>
         (await skillReader(work.project_ref, refs)).invoke(skillCatalogActions.readBodies, { refs: [...refs] }).then(read => read.results)) },
@@ -283,10 +296,10 @@ function personMaterialReader(host: MolisWorkLocalHost): NonNullable<AssistantSe
  * The role resolvers a round of this work is given: in project work its project, in personal work the personal space (where only the
  * person's originals are). Characters resolves a new choice now and reads a pinned version; the Host checks it again at dispatch.
  */
-async function roleResolvers(ports: AssistantHttpPorts, project: LocalHostProjectReference | undefined): Promise<Pick<AgentStartAuthority, "resolveCharacter" | "characterVersion">> {
+async function roleResolvers(ports: AssistantHttpPorts, project: LocalHostProjectReference | undefined): Promise<Pick<AgentStartAuthority, "resolveCharacter" | "readCharacter">> {
   const board = project ? await ports.localHost.withProject(project, async runtime => runtime.project_id) : PERSONAL_SPACE_PROJECT_ID;
   return { resolveCharacter: (choice, actorId) => resolveRoleCharacter(ports.homeDirectory, actorId, board, choice),
-    characterVersion: (version, actorId) => readRoleVersion(ports.homeDirectory, actorId, board, version) };
+    readCharacter: (version, actorId) => readCurrentRole(ports.homeDirectory, actorId, board, version) };
 }
 
 /**
@@ -442,7 +455,7 @@ export const assistantPanelActions = {
       () => { caller.signal?.throwIfAborted(); return true; });
   }, true),
 };
-export const assistantPanelProvider = () => webEntryProvider("system.assistant-panel", "助理面板", Object.values(assistantPanelActions));
+export const assistantPanelProvider = () => webEntryProvider("system.assistant-panel", "助理面板", Object.values(assistantPanelActions), { owner: "workbench", key: "workbench.provider.assistant-panel" });
 
 type Panel<S> = { readonly definition: ActionDefinition<InferActionInput<S>, unknown> };
 const named = <T>(table: Readonly<Record<string, T>>, key: string | undefined): T | undefined => key !== undefined && Object.hasOwn(table, key) ? table[key] : undefined;

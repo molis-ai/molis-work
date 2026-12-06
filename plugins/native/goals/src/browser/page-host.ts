@@ -37,7 +37,6 @@ export type SavedUi = Record<string, unknown> & { readonly disclosures?: unknown
 export interface PageHost extends Pick<UiPluginClientHost, "onRefresh"> {
   readonly workspace: HTMLElement;
   readonly directoryPane: HTMLElement;
-  readonly terminalPane: HTMLElement | null;
   readonly route: (path: string) => string;
   readonly showToast: ShowToast;
   readonly isAbortError: (error: unknown) => boolean;

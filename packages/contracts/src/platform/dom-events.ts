@@ -125,10 +125,6 @@ export const PAGE_STATE_OWNERS = {
     files: ["apps/workbench/src/scripts/client/plugin-membership.ts"],
     state: "Which plugins the project has, brought in line in place when one is added or removed.",
   },
-  "immersive-navigation": {
-    files: ["apps/workbench/src/scripts/client/immersive-navigation.ts"],
-    state: "The application chrome around the work area, including the object work mode.",
-  },
   "acceptance-column": {
     files: ["apps/workbench/src/browser/work-acceptance.ts"],
     state: "The requirement column beside the work surface: whose requirements it shows, read from the platform's acceptance, and what the person is writing in it.",
@@ -156,10 +152,6 @@ export const PAGE_STATE_OWNERS = {
   "character-terminal": {
     files: ["apps/workbench/src/browser/characters/terminal.ts"],
     state: "The terminal that shows a Character run: which process it is attached to.",
-  },
-  "work-terminal": {
-    files: ["apps/workbench/src/terminal/client-subject-events.ts"],
-    state: "The object work terminal pane: which plugin object it is bound to, whether that object is read-only for terminal work, and its panels.",
   },
   "surface-landing": {
     files: ["apps/workbench/src/browser/plugin-frame/context.ts"],
@@ -241,8 +233,8 @@ export const DOM_EVENTS = [
   },
   {
     name: "molis-work:character-run-open", kind: "announcement", owner: "character-run", on: "window",
-    detail: "{ reference, title, task, workspace_id, skill_ids }",
-    summary: "The person asked the Characters page to open a Character run (the fixed role package and the task) in a workspace; a plugin surface that offers workspaces (data-character-run-target) opens a new session prepared from it.",
+    detail: "{ character_id, title, task, workspace_id, skill_ids }",
+    summary: "The person asked the Characters page to open a Character run (the selected personal role and task) in a workspace; a plugin surface that offers workspaces (data-character-run-target) opens a new session prepared from it.",
   },
   {
     name: "molis-work:character-terminal", kind: "request", owner: "character-terminal", on: "window",
@@ -297,7 +289,7 @@ export const DOM_EVENTS = [
   {
     name: "molis-work:open-settings-path", kind: "request", owner: "settings-directory", on: "document", cancelable: true,
     detail: "{ href, return_id?, need?, from?, carry? }; return_id only from a plugin frame's host, with from a page's (specs/draft-and-return §2.1)",
-    summary: "Open the settings page at a settings address, global or of the project, and open a return trip from where it was asked (the settings-return owner checks need, from and carry and keeps them; only a frame host's return_id makes a trip a page claims; a request while the settings are open opens none). The settings directory calls preventDefault() when it opens the target cover, letting callers such as the Assistant's project-memory link fall back to navigation when no settings cover is mounted. The standalone Home host accepts only same-origin /settings/models, /settings/connectors and /capabilities/connections in its existing dialog; invalid detail, foreign origins and other paths open nothing, send no request and never navigate the owner document.",
+    summary: "Open the settings page at a settings address, global or of the project, and open a return trip from where it was asked (the settings-return owner checks need, from and carry and keeps them; only a frame host's return_id makes a trip a page claims; a request while the settings are open opens none). The settings directory calls preventDefault() when it opens the target cover, letting callers such as the Assistant's project-memory link fall back to navigation when no settings cover is mounted. The standalone Home host accepts only same-origin /settings/models, /settings/connectors and /settings/connections in its existing dialog; invalid detail, foreign origins and other paths open nothing, send no request and never navigate the owner document.",
   },
   {
     name: "molis-work:open-settings-section", kind: "request", owner: "settings-directory", on: "document", cancelable: true,
@@ -333,11 +325,6 @@ export const DOM_EVENTS = [
     name: "molis-work:record-gone", kind: "request", owner: "tab-workspace", on: "document",
     detail: "{ plugin, itemId }",
     summary: "A record a tab opens is no longer there: strike its tab through and say so in its pane, with a way to close it. Sent by a plugin's page when its read of the record answers 404.",
-  },
-  {
-    name: "molis-work:record-panel-presence", kind: "request", owner: "immersive-navigation", on: "element", bubbles: true,
-    detail: "none",
-    summary: "An editing or detail panel inside an open record document changed presence; the shell re-reads panel layout.",
   },
   {
     name: "molis-work:record-selected", kind: "request", owner: "tab-workspace", on: "document",
@@ -421,16 +408,6 @@ export const DOM_EVENTS = [
     name: "molis-work:work-item-switch", kind: "request", owner: "mainline-switcher", on: "document",
     detail: "{ item_id?, open_switcher?, previous?, open_organize? }",
     summary: "Ask the mainline switcher to switch to another work item (or project home), jump back to the previous item, open the top-left switcher, or open 「整理主线」.",
-  },
-  {
-    name: "molis-work:work-terminal-subject-changed", kind: "request", owner: "work-terminal", on: "document",
-    detail: "{ pluginId, subjectKind, subjectId, title?, status?, statusLabel?, statusMeaning?, statusIconMarkup?, readOnly? }",
-    summary: "A plugin surface switched the object shown beside the platform work terminal pane: reset its panels and paint the new owner title, status and read-only guard.",
-  },
-  {
-    name: "molis-work:work-terminal-subject-ready", kind: "request", owner: "work-terminal", on: "document",
-    detail: "{ pluginId, subjectKind, subjectId }",
-    summary: "The object shown beside the platform work terminal pane finished loading: load its work terminals if it is still the pane's current object.",
   },
   {
     name: "molis:acceptance-review-requested", kind: "request", owner: "acceptance-column", on: "document",

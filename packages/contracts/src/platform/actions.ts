@@ -4,6 +4,7 @@ import type { CallPrincipal } from "./permissions.js";
 export { EFFECT_CLASSES, type EffectClass } from "./effect-class.js";
 export * from "./action-scene-configuration.js";
 export * from "./action-result.js";
+export * from "./action-undo.js";
 export * from "./action-input.js";
 export { actionFieldInput, actionFieldLabel, actionFieldLabelKey, actionFieldLabelSource, actionFieldOptions, actionFieldValue, COMMON_ACTION_FIELD_KEYS, type ActionFieldTextReader } from "./action-field-presentation.js";
 export * from "./action-execution.js";
@@ -46,7 +47,6 @@ export * from "./local-person.js";
 export * from "./placement.js";
 export * from "./work-items.js";
 export * from "./work-executors.js";
-export * from "./work-terminal.js";
 export * from "./plugin-role-protocols.js";
 
 export type { ActionSchema } from "./action-schema.js";
@@ -445,10 +445,15 @@ export interface ActionProvider {
   readonly provider_id: string;
   readonly title: string;
   /**
-   * Set only by the Plugin Runtime's registration, from the Manifest's `name_text` bound to the plugin: the name to keep where it is
-   * shown later, so it reads in the language shown then. `title` is the Manifest's `name` as written.
+   * Localized provider display name bound to its trusted owner: a plugin's Manifest `name_text` (bound to the plugin by the
+   * Plugin Runtime), or a platform text key bound to the workbench owner for `kind: "system"` providers. Falls back to `title`.
    */
   readonly title_text?: OwnedTextRef;
+  /**
+   * Localized arguments whose own `OwnedTextRef` values are resolved in the active language and supplied to `title_text`
+   * when shown (for example, `{ plugin }` on a per-plugin system provider such as `sdk.artifacts.<install>`).
+   */
+  readonly title_args?: Readonly<Record<string, OwnedTextRef>>;
   /**
    * Set only by the Plugin Runtime's registration, from the Manifest (`pluginTextOwner`): the first segment of the plugin's keys, so whoever reads
    * its answers (a page, the Host, another plugin) binds their words to it without its Manifest (batch 113 W1-c2).
@@ -634,7 +639,8 @@ export interface ActionSceneTarget extends ActionSceneTargetDefinition {
 /** Optimistic configuration writes must be checked atomically by the original owner. */
 export interface ActionSceneConfigureOptions {
   readonly provider_id: string;
-  readonly expected_revision: string | null;
+  /** Omit to use the current target, or pass null for an unbound slot. The service passes the observed revision to the owner's atomic write. */
+  readonly expected_revision?: string | null;
   /** Filled by the common service for the owner's final installation-grant check; caller values are ignored. */
   readonly required_permissions?: readonly string[];
   /** Trusted transport check, never accepted as business input or persisted. Runs for enable and disable. */

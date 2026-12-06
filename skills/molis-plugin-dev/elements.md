@@ -141,7 +141,7 @@ The checker also points to an unsubscribed, non-host event in `refresh.triggers`
 | **S15** | 插件间事件总线与精准失效广播 | `events`（publishes / subscribes，去版本锁、支持宽容来源订阅与 `BlobHandle` 大载荷） | 统一精准作用域 `invalidate(target)` 打通服务端事件 → 壳层单 SSE → 目标前端帧/首页切片，消除全局失效风暴 |
 | **S16** | 插件间类型化端口连线 | `ports`（inputs / outputs / input_groups） | 取消 `default_source` 内置特权与签名锁，按类型与 `plugin_uuid` 对等连线，同分区默认放行 `scope_default` |
 | **S17** | 对象放置与跨项目搬运/复制/转成 | `placement`（convertible_from / copy_adapter / relations） | 复用推送/同步对象导出原语，流式项目复制零 50K / 512MiB 硬顶与静默标题截断，遇未启目标插件支持原地一键启用 |
-| **S18** | Terminals | Plugins use `services.terminals` with `terminal:run` (decision 77). | The assistant can invoke a plugin’s terminal-backed action. |
+| **S18** | Terminals and object context (decision 77) | No `work_terminals`. Object context goes through `ui.subject_context` (`S06`); plugins run terminals with `services.terminal` (`terminal:run`). | The assistant can invoke a plugin's terminal-backed action; plugin and assistant terminals share one underlying host. |
 | **S19** | 项目引导与场景蓝图采纳 | 通用 `onboarding_intakes` ＋ `adopts`（删除 `demo_seed` / `regenerable_demo` 特殊种姓） | 去 30/80 硬顶与封闭 Schema 锁，引导文案按发现的 `manifest.name` 动态插值，绝不硬写具体插件名 |
 | **S20** | 判断规则消费场景与成果验收 | `action_scenes`（含可选默认规则，全员平权无 `host` 保留键）＋ `acceptance`（subject_kinds） | 统一经标准事件挂接平台逐项审阅栏，去硬编码条数上限与 `home_dock_default` 特例 |
 | **S21** | 外部账号连接、集成驱动与本机工具 | `integrations`（开放 source / document_import / web_search / mailbox / repository 全驱动类型）＋ `connection_services` ＋ `local_tools` | 移除平台封闭服务表与沙箱禁令（按 `C-04` 源策略校验），流式代理零 256KB/512KB 硬顶，OAuth 完成走单 SSE，生图并入统一模型提供方 |
@@ -156,7 +156,7 @@ export interface UnifiedPluginManifestSkeleton {
   readonly entrypoints: readonly { readonly deployment: "local" | "server"; readonly entrypoint: string }[];
   readonly permissions?: readonly PluginPermissionDeclaration[];
   readonly databases?: { readonly partition?: PluginPartitionDatabaseDeclaration };
-  readonly owner_files?: { readonly store_name: string };
+  readonly owner_files?: PluginOwnerFilesDeclaration; // entries + read/write permissions; the folder is named for plugin_uuid
   readonly routes?: readonly PluginRouteDeclaration[];
   readonly lifecycle?: { readonly keep_warm?: boolean; readonly idle_timeout_ms?: number; readonly stop_timeout_ms?: number };
   readonly background?: { readonly jobs?: readonly PluginJobDeclaration[]; readonly concurrency?: number };
@@ -201,7 +201,7 @@ export interface UnifiedPluginManifestSkeleton {
 
 The planned `platformIntegration` settings let authors choose and edit guidance for the Builder prompt. Studio builds already return the refresh advisories described above.
 
-- **`manifestCapabilities`**：引导 Coding Agent 按插件真实需求主动选用 `S01..S22` 标准 Opt-In Manifest 块（如首页卡片与 `refresh`、搜索、总览、快捷新建、徽标、设置、成果、定时、推送同步、可选 `supersedes` 迁移），绝不绕过平台标准协议自造平行入口。
+- **`manifestCapabilities`**：引导 Coding Agent 按插件真实需求主动选用 `S01..S22` 标准 Opt-In Manifest 块（如首页卡片与 `refresh`、搜索、总览、快捷新建、徽标、设置、成果、定时、终端的对象上下文（`ui.subject_context`）、推送同步、可选 `supersedes` 迁移），绝不绕过平台标准协议自造平行入口。
 - **`refreshDiscipline`** should guide the Builder to use recognized command `invalidates` topics, subscribed or host events, and a refresh action declared by the plugin itself. Suggest an interval of a second or more when appropriate, and a receiving view or aggregate for explicit invalidation calls. Leave each choice with the author.
 - **`paginationAndStreaming`**：引导 Agent 为列表/查询实现 `{ cursor, page_size }` 游标分页、为大文件/媒体/导出使用流式与 `BlobHandle` 旁路、在 UI 交由 CSS 处理溢出而不截断业务数据，并配合 **Isolated Test Sandbox** 一键模拟平台触发 `refresh`、校验分页游标与实时验证 `srcdoc` 预览更新。
 
@@ -292,7 +292,7 @@ Manifest 里没有 `behaviors`、`function_scenes`、`judgment_subjects`（2026-
 - `PluginDefinition.event_types` 的 `validate` 必须覆盖自己 publishes 的每一种；Host 只存校验通过的。
 - 发布：`context.services.events.publish({ event_type_id, type_version, payload })`。没声明 publishes 就没有 `services.events`。
 - 接收：`start()` 返回的 contribution 上写 `onEvent(event, delivery)`（Git 用来刷工作区）。使用订阅安装自己的身份及 `delivery.signal`，每次异步等待后、写入前调用 `delivery.beforeEffect()`；传给 Host 端口时继续传该控制，不能长期保留原发布 Action 的临时授权。
-- 落分区库，按 (订阅者 UUID, 来源 UUID) 串行。重启续接未派出的工作，重装同一插件不清理其 `UnifiedPermissionService` 长期权限。
+- 落分区库，按 (订阅者 UUID, 来源 UUID) 串行。同一分区里跑在不同实例的插件（比如有自己分区库的 Coding 与主库组里的 Git）照样互通：一个实例接受的事件由宿主递给同分区的其他实例，各用各的游标；不跨分区。重启续接未派出的工作，重装同一插件不清理其 `UnifiedPermissionService` 长期权限。
 - 处理前持久记录 delivering，确认前重查实例与订阅。处理器已开始但崩溃或被手动撤销，结果未知则隔离，不能自动重试；启动失败且没有派出处理器时可以恢复。普通处理器异常记录后不自动重投，不能声称任意副作用 exactly-once。Host 关闭先 `await events.close()` 再关闭数据库。
 - 隔离事件由人从项目「插件 → 待核对的插件通知」核对后明确 retry/skip（重试存在重复副作用的可能，须在确认中说明）。插件不能给自己恢复；手动撤权（`C-09`）立即生效并阻断后续写入。
 

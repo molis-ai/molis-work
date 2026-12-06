@@ -23,7 +23,7 @@
 | 项 | 现在在哪 | 规模 |
 | --- | --- | --- |
 | 插件身份 | `PluginManifest.plugin_id`（反向域名，`PLUGIN_ID_PATTERN` 在 `packages/contracts/src/platform/plugin-manifest.ts`，SDK 的 `PLUGIN_ID` 在 `packages/plugin-sdk/src/plugin-id.ts`）；另有 `project_plugin_id` 短名、`install_id`、`installation_generation`、`manifest_digest`、`publisher.signature` 共六套 | `plugin_id` 字段名出现在仓内约 1,760 个文件（测试约 1,070）；`"io.molis.work.*"` 字面量出现在 777 个测试文件、约 150 个源码文件；`plugin_uuid` 0 处 |
-| 存储键与路由 | 分区库按 `store_name` 命名（`<partition>/libraries/<store_name>.db`，注释在 `plugin-database.ts`）；路由 `pluginRouteBase()` 给 `/api/plugins/<plugin_id>` | `/api/plugins/` 字面量在 365 个文件（测试 343） |
+| 存储键与路由 | 分区库与 Home 库都按插件 UUID 命名（`<root>/libraries/<plugin_uuid>.db`，contracts 的 `pluginLibraryPath`，第 113 批 S 线落地，`store_name` 已删）；路由 `pluginRouteBase()` 给 `/api/plugins/<plugin_id>` | `/api/plugins/` 字面量在 365 个文件（测试 343） |
 | 动作身份 | `capability_id` + `version`，提供方 `provider_id`；快照 `tooling/gates/actions/*.tsv` 1,257 行 | `"x@N"` 引用 546 个文件（代码约 190 处，其余在文档与测试） |
 | 权限 | 无统一类型；碎片在 `services/agent-authorizations.ts`、`agent-task-grants.ts`、`agent-delegations.ts`、`agent-delegation-actions.ts`、`platform/action-delegation.ts`、`services/project-approvals.ts`、`platform/plugin-trust.ts`（同意账本）、`platform/plugin-directory.ts` 等；`HOST_SERVICE_PERMISSIONS` 在 `apps/local-host/src/plugin-service-permissions.ts` | `PermissionScope` 等总规范 §2.4 的类型 0 处 |
 | 调用主体与效应 | `ActionCallContext`（`platform/actions.ts`）里的 `actor_kind`、`audience`、`direct_person_entry`；`ActionMetadata.effect?: "read" \| "write" \| "irreversible"` 加私有 `IRREVERSIBLE_ID` 正则猜测 | `ActionCallContext` 被 588 个文件引用；非测试构造点约 40 处（几乎全在 `apps/local-host`），测试约 534 处 |
@@ -63,7 +63,7 @@ SDK 新文件 `packages/plugin-sdk/src/plugin-uuid.ts`：`mintPluginUuid()`（`c
 | 动作提供方 | `provider_id` 的值就是 `plugin_uuid`；`ActionProvider.plugin_id` 并入 `provider_id`。今天 `resolveActionProviderId` 按信任级别给插件号、沙箱提供方号或 `install_id`，授权管理按它匹配，所以这一步会改运行期身份，不是机械改名 | X，波 3，与删安装号同一个 PR；同时改 `CapabilityRegistry` 主键为 `[provider_id, capability_id, project_id]` |
 | 调用上下文 | `calling_plugin_uuid` 改名 `calling_plugin_uuid` | C，M-ID |
 | 权限主体键 | `plugin:<plugin_uuid>` | P，波 2 起写入时直接用 |
-| 分区库 | `<partition>/libraries/<plugin_uuid>.db`，取代按 `store_name` | S，波 2 分库原语 |
+| 分区库 | `<partition>/libraries/<plugin_uuid>.db`，取代按 `store_name`（已落地：Home 库同为 `<Home>/libraries/<plugin_uuid>.db`，主人文件 `plugin-files/<plugin_uuid>/`） | S，波 2 分库原语 |
 | 路由 | `/api/plugins/<plugin_uuid>/...`（`pluginRouteBase` 不改写法，值变了自然跟着变） | M-ID 后自动生效；U 线外壳里写死的路径在波 3 动态目录时清 |
 | 同步命名空间 | `{ plugin_uuid, collection_id }`；Rust `server/src/sync/protocol.rs` 今天要求命名空间里非空的 `publisher_id`、`publisher_signature` | 去发布者字段随 X 波 2 去签名 PR 一起改（否则去签名当天同步就断）；改成 `plugin_uuid` 在 X 波 3（`BLIND-11`）。`server/src/sync` 在批次文件里没有主人，开闸前在 #1743 登记给 X |
 | `project_plugin_id` 短名 | 删除，内置登记改按 `plugin_uuid` 键 | X，波 3 |
@@ -414,7 +414,7 @@ SDK 的 `plugin-uuid.ts` 一并给 `mintAssetUuid()`。`113-3A` 合入后没人�
 | 15 | Skill、角色、判断规则的版本与草稿 / 发布：`modules/characters.ts`、`services/skills.ts`、`skill-ref` 的 `id@version`、`modules/functions.ts` 的发布态 | 同左 | 只留最新版 + `asset:edit:*` | A，波 3（`113-5`/`113-6`） | A 的模块；U 的版本界面（波 4 下线） |
 | 16 | `SUP-01`/`SUP-03`/`SUP-07` 点名的合同字段：项目说明长度上限、`user_confirmed`、审批规则必填原因与修订比对 | `modules/project-guidance.ts`、`modules/runtime-project-context.ts`、`services/project-approvals.ts` | 去掉 | A（`SUP-01`）、P（`SUP-03`、`SUP-07`） | 各自模块与测试 |
 | 17 | 跨库同提交的固定成果：`artifact-pins.ts` 的 `ArtifactLineHead`、`artifactLineHeadOf`、`nextPinnedVersion` 与其中的 `actions.subject_ambiguous` 分支；`PluginPinnedRowsDeclaration` 与 `pinned_rows`（SDK `database-declarations.ts` 的校验）；`PluginArtifactClient.join`、`PluginArtifactWriter`、`transactionProjectRow`/`PluginProjectRowTransaction`；插件行上的 `artifact_id`、`artifact_version`、待完成列 | `platform/artifact-pins.ts`、`platform/plugin-database.ts`、`platform/plugin.ts`、`plugin-sdk/src/database-declarations.ts`；实现在 `apps/local-host/src/plugin-artifact-row-{sql,library,transaction}.ts`、`plugin-home-database-client.ts` 的 `pinnedJournal`、`packages/storage/src/sqlite-library-transaction.ts` | 主人在自己库里存固定版本，成果库按 `AssetRef` 登记引用（第 11 节）；`defineArtifactPinAction` 留下，输入改成资产 UUID、输出改成 `AssetRef` | A 出最后一个 PR，在 B 改完五个插件之后（第 11.5 节第 ⑤ 步）；X（`plugin-*` 文件）、S（storage）合审 | B：form、dataset、pages、ppt、work-brief（`pinned_rows`）；feed（摘录固定经 `artifacts.join`：`plugin.ts`、`runtime-ports.ts`、`out-rules.ts`）；A：`modules/artifacts/src/plugin-client.ts`、`plugin-operations.ts`；X：`apps/local-host` 约 6 个文件（含 `plugin-artifact-join.ts`）；S：`packages/storage` 2 个；`nextPinnedVersion` 由 SDK 转出（`plugin-sdk/src/index.ts`）|
-| 18 | 旧成果引用 `ArtifactReference`（`{ artifact_id, version }`） | `modules/artifacts.ts` 与各处引用 | `AssetRef` | A，与第 17 行同一串步骤；先并存，最后一个消费者换完再删 | 非测试约 52 个文件，按线：A（`modules/artifacts` 7、`modules/characters` 5、`modules/shelf` 3）、X（`apps/local-host` 8、`packages/plugin-runtime` 3）、U（`apps/workbench` 6：`artifacts/` 下 3 个、`index.ts`、`stage-renderers.ts`、`ui-composition.ts`）、B（`plugins/native/coding` 7，随 coding 迁库 PR 一起换；`goals` 3；`git` 1）、Z（`server/src/continuity` 1，随删除消失）、C（合同 8、SDK 1）；测试 13。`horizontal/agent-host` 里只有同名字段 `artifact_id`，不是这个类型，R 不必动 |
+| 18 | 旧成果引用 `ArtifactReference`（`{ artifact_id, version }`） | `modules/artifacts.ts` 与各处引用 | `AssetRef` | A，与第 17 行同一串步骤；先并存，最后一个消费者换完再删 | 非测试约 52 个文件，按线：A（`modules/artifacts` 7、`modules/characters` 5、`modules/shelf` 3）、X（`apps/local-host` 8、`packages/plugin-runtime` 3）、U（`apps/workbench` 6：`artifacts/` 下 3 个、`index.ts`、`stage-renderers.ts`、`ui-composition.ts`）、B（`plugins/native/coding` 7，随 coding 迁库 PR 一起换；`goals` 3；`git` 1）、Z（`modules/local-collab/src/continuity/types.ts` 的 `ProjectScope.artifacts` 随本行改用 `AssetRef[]`。按 `BLIND-25`（统筹口径，非用户原话）清理同目录 `service.ts` 对 Goals 的专用调用及连带死代码，保留 `apps/server/` 本机启动器与 `server/` 的云端个人同步和团队讨论服务）、C（合同 8、SDK 1）；测试 13。`horizontal/agent-host` 里只有同名字段 `artifact_id`，不是这个类型，R 不必动 |
 | 19 | 插件写别人的库：`services.project_database.journal`（共享流水的写口 `PluginJournalWriter`）、`PluginAttentionClient` 的 `join`/写口、`PluginContextLedgerClient` 的写口 | `platform/plugin-database.ts`、`platform/plugin-attention.ts`、`platform/plugin-host-services.ts` | 流水与幂等记录进主人自己的库；待你处理与上下文关联改由平台按来源登记、可从主人重建（第 11.3 节第 12 条） | B 在 goals、feed、inbox 迁库前或同 PR 改完，A 删 Attention 与上下文写口，S 只删插件写流水的那条路（`apps/local-host/src/plugin-project-journal.ts`、`PluginJournalWriter`）；`events`、`idempotency_records` 两张表是存储的、平台模块还在用，保留 | B：goals（共享流水写口，109 后只剩它）；goals、feed、inbox（待你处理与上下文关联的写口）；X：`apps/local-host` 约 6 个文件；A：`modules/attention-resumption`；platform 模块自己写流水的（artifacts、projects、shelf、private-work-context）不受影响 |
 | 20 | 验收证据分档：`AcceptanceTier`、`AcceptanceCheckKind`、证据的 `kind`/`tier`、`acceptance_checks` 的 `tier`/`kind` 约束；共享审查合同 `ReviewEvidence` 的三档 `tier` | `modules/acceptance.ts`、`platform/reviews.ts`、`modules/acceptance` 的建表 | 证据只记谁报的、跑了什么、结果如何；本人逐项认可留作「决定引用」，不再叫一档 | A，波 3（`113-6`，`D-35`）；T 合审拒绝测试 | 约 20 个文件：`modules/acceptance` 5、`apps/local-host` 约 7、`apps/workbench` 3、`horizontal/project-approvals` 1、插件 2、`modules/sync-replication` 1 |
 | 21 | 提示词未用类型 `AgentPromptRevision`（注：`override_policy`/`PromptOverridePolicy` 与 `version` 本批不动，留第 `127-1` 批按[决定 74](../post-anticorruption-roadmap/reference/decisions.md#decision-74)一次切为三类 `class` 与正文哈希） | `platform/model-prompts.ts`、`services/agent-definitions.ts` | 本批 U 线只落行为（`override_policy: "protected"` 从设置页与导出隐藏、保留四路写入拒绝），不引临时 `internal?: true`（第 12.2 节） | U（资产 ③ 提示词整片归 U：设置里的提示词页与 `apps/local-host/src/agent-definitions/`），R、T、合同台合审 | `apps/local-host/src/agent-definitions/` 4 个文件、`apps/workbench` 2 个（都是 U）、测试 3 个（含 `security-invariants-protected-prompts.test.ts`，T 合审） |
@@ -456,13 +456,13 @@ W1-d、W1-e 并进波 1 已定（第 9 节第 2 点）；P 线主会话没能在
 
 | 类 | 动作 | 归到 | 依据 |
 | --- | --- | --- | --- |
-| A 确定是真实删除（15 个） | `pages.delete`、`todo.items.delete`、`dataset.delete`、`form.delete`、`ppt.delete`、`images.jobs.delete`、`cognia.material.delete`、`cognia.source.delete`、`pages.discard`、`connectors.connection.remove`、`images.connections.delete`、`shelf.items.delete`、`shelf.clipboard.delete`、`memory.scope.clear`、`memory.session.clear.apply` | `destructive` | 动作说明写明删了不能撤回，或者确实删了文件或凭据。`pages.discard` 撤回的是刚建、没改过的文档，确实删掉 |
+| A 确定是真实删除（15 个） | `pages.delete`、`todo.items.delete`、`dataset.delete`、`form.delete`、`ppt.delete`、`images.jobs.delete`、`cognia.material.delete`、`cognia.source.delete`、`pages.discard`、`connectors.connection.remove`、`images.connections.delete`、`shelf.items.delete`、`shelf.clipboard.delete`、`memory.scope.clear`、`memory.session.clear` | `destructive` | 动作说明写明删了不能撤回，或者确实删了文件或凭据。`pages.discard` 撤回的是刚建、没改过的文档，确实删掉 |
 | B 只是解除关联（3 个） | `goals.deliverables.remove`、`goals.artifact_inputs.remove`、`risk.links.remove` | `local_write` | 成果和记录都保留，可以重新关联。今天被标成不可逆，只是因为名字里有 `remove`、被按名字推了出来。统筹同意，P 线逐条确认后才合 |
-| C 拿不准，按更严的一类（8 个） | `memory.batch.apply`、`cognia.domain.delete`、`pages.folders.delete`、`workflows.delete`、`feed.rules.delete`、`feed.sources.delete`、`issues.delete`、`functions.authoring.delete` | `destructive` | 后 4 个的处理器要在 W1-d 的 PR 之前看完，看完仍拿不准就留在 `destructive` |
+| C 拿不准，按更严的一类（8 个） | `memory.batch.change`、`cognia.domain.delete`、`pages.folders.delete`、`workflows.delete`、`feed.rules.delete`、`feed.sources.delete`、`issues.delete`、`functions.authoring.delete` | `destructive` | 后 4 个的处理器要在 W1-d 的 PR 之前看完，看完仍拿不准就留在 `destructive` |
 
 - 「是否不可逆」改为 `isIrreversible(effect) = effect === "external_send" \|\| effect === "destructive"`。A、C 两类与今天按 `irreversible` 判的范围相同，C-08 没有放宽任何一个；只有 B 类 3 个变成普通写。
 - 现有动作里没有 `external_send`。外发在 MCP、连接器驱动、插件自己联网（`local:network`）那几层判。
-- `form.publish`、`characters.publish` 是发布到本机，归 `local_write`（`functions.authoring.publish` 已随第 113 批 D-16 删除）。
+- `form.publish` 发布到本机，归 `local_write`（`functions.authoring.publish` 已随第 113 批 D-16 删除）。
 - **`exec` 候选，要 P 线逐个看处理器：**
   - 连接器：`connectors.cli.install`、`connectors.cli.connect`、`connectors.local.execute`、`connectors.setup.execute`；
   - 终端：`shelf.terminal.open`；
@@ -477,6 +477,8 @@ W1-d、W1-e 并进波 1 已定（第 9 节第 2 点）；P 线主会话没能在
   - `memory.change` 里的删除拆成 `memory.remove`（`destructive`），`plugins.publishers.revoke` 改为 `destructive`。
   - `exec` 定为 7 个：上面的连接器前三个、`shelf.terminal.open`，加上同样起本机进程的 `characters.launch`、`work_terminals.open`、`connectors.connection.check`（改为命令）。其余候选归 `local_write`。
   - 外部 MCP 工具按服务自己的标注定效果（用户 2026-12-02 定），见[动作架构](../action-architecture/spec.md)。
+- 第 113 批 A2 将批量记忆操作和会话清空改为一步。上表使用现行名称。两个动作都能永久删除记忆，继续归 `destructive`。
+- `characters.members.state` 可以把成员移出本项目，归 `destructive`。移出后新任务不能再选用这名成员。个人原件的状态由 `characters.state` 管理。
 - 机械做法：
   - 每个动作定义写明 `effect`；
   - 删掉按名字推的 `IRREVERSIBLE_ID`；

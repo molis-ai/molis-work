@@ -18,7 +18,7 @@ test("IUI-21 IUI-26: the real board keeps names, state and consequences visible 
     const label = `${width}/${lang}/${theme}`;
     await setViewport(width, 900);
     await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] }, sessionId);
-    await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?lang=${lang}&presentation-check=${width}-${theme}${selector}` }, sessionId));
+    await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all&lang=${lang}&presentation-check=${width}-${theme}${selector}` }, sessionId));
     await waitFor(`document.readyState === "complete" && !!document.querySelector("${selector}")`, 15_000);
     const result = await evaluate<{
       text: string; theme: string; status: boolean; outside: string[]; name: string; titleClipped: boolean;
@@ -117,7 +117,7 @@ test("IUI-21 IUI-26: Tab and Enter reach one peek, menu Escape restores focus, a
   let desktopPeek = "";
   for (const width of [1024, 390]) {
     await setViewport(width, 900);
-    await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?lang=en&keyboard-width=${width}${selector}` }, sessionId));
+    await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all&lang=en&keyboard-width=${width}${selector}` }, sessionId));
     await waitFor(`document.readyState === "complete" && !!document.querySelector("${selector}")`, 15_000);
     // Establish the keyboard origin explicitly; clicking a non-focusable heading does not reliably reset it.
     await evaluate(`(() => {
@@ -125,9 +125,16 @@ test("IUI-21 IUI-26: Tab and Enter reach one peek, menu Escape restores focus, a
       header.tabIndex = -1; header.focus({ preventScroll: true });
     })()`);
     assert.equal(await active(`${selector} h2`), true, "the heading owns the starting focus");
+    const copyButtons = `${selector} [data-catalog-name]`;
+    const names = await evaluate<string[]>(`Array.from(document.querySelectorAll("${copyButtons}"), el => el.dataset.catalogName)`);
+    assert.ok(names.length > 0, "the section offers class names to copy before its specimens");
+    for (const name of names) {
+      await key("Tab");
+      assert.equal(await evaluate("document.activeElement.dataset.catalogName"), name, "Tab reaches each copy button in order");
+    }
     await key("Tab");
     const focus = await evaluate<string>("document.activeElement.outerHTML.slice(0, 200)");
-    assert.equal(await active("[data-presentation-peek]"), true, `Tab enters the name chip at ${width} from the heading; focus ${focus}`);
+    assert.equal(await active("[data-presentation-peek]"), true, `Tab enters the name chip at ${width} after the copy buttons; focus ${focus}`);
     if (width === 1024) await waitFor('document.querySelector("#presentation-popover:popover-open") !== null', 3000);
     await key("Enter");
     const layer = width === 390 ? "#presentation-sheet[open]" : "#presentation-popover:popover-open";

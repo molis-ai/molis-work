@@ -10,14 +10,14 @@ export interface PluginSchedulerPorts {
   readonly record: () => PluginInstanceRecord | null;
 }
 
-interface PendingRefresh { action: ActionReference; refresh?: () => void; invalidate?: () => void }
+interface PendingRefresh { action: ActionReference; invalidate?: () => void }
 const pendingRefresh = new WeakMap<NonNullable<ActionCallContext["validate_authority"]>, PendingRefresh>();
 
 /** Only the scheduler's own call can defer its refresh until the owner's receipt is checked. Nested commands keep theirs. */
-export function refreshAfterScheduledAction(caller: ActionCallContext, action: ActionReference, refresh: () => void, channel: "refresh" | "invalidate" = "refresh"): void {
+export function refreshAfterScheduledAction(caller: ActionCallContext, action: ActionReference, refresh: () => void): void {
   const pending = caller.validate_authority && pendingRefresh.get(caller.validate_authority);
   if (pending && pending.action.provider_id === action.provider_id && pending.action.capability_id === action.capability_id
-    && pending.action.version === action.version) pending[channel] = refresh;
+    && pending.action.version === action.version) pending.invalidate = refresh;
   else refresh();
 }
 
@@ -81,16 +81,13 @@ export function pluginSchedulerOwner(manifest: PluginManifest, context: PluginSt
           throw new ActionError("actions.output_invalid", "定时动作回执的内容或状态无效");
         }
         accepted = status === "ok" || status === undefined;
-        if (reply.view_changed === false && (status === "ok" || status === undefined)) pending.refresh = undefined;
+        if (reply.view_changed === false && (status === "ok" || status === undefined)) pending.invalidate = undefined;
         return { ...(typeof reply.detail === "string" ? { detail: reply.detail } : {}),
           ...(status ? { status } : {}) };
       } finally {
         pendingRefresh.delete(check);
         // A wakeup cancelled or revoked after its write tells no page (BL-schedule-view-refresh-followups): product behaviour, not a security floor.
         if (accepted && pending.invalidate && stillCurrent(check)) pending.invalidate();
-        if (pending.refresh && stillCurrent(check)) {
-          try { pending.refresh(); } catch { /* A failed refresh hint does not change the wakeup receipt. */ }
-        }
       }
     },
   };

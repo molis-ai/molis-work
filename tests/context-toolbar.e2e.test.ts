@@ -29,7 +29,7 @@ for (const [width, height, touch, actions] of [[1440, 900, false, 3], [390, 844,
     if (!browser) return;
     const { command, sessionId, evaluate, waitFor, navigate, origin } = browser;
     await command("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: touch }, sessionId);
-    await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog` }, sessionId));
+    await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all` }, sessionId));
     await waitFor("document.querySelector('[data-ctx-demo-text]') !== null", 20_000);
     const key = (name: string, extra: Record<string, unknown> = {}) => command("Input.dispatchKeyEvent", { type: "keyDown", key: name, code: name, ...extra }, sessionId);
     const click = async (selector: string) => {

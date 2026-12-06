@@ -69,7 +69,7 @@ async function chooser(browser: AuditBrowser) {
 
 function review(browser: AuditBrowser, id: string, scope: string): AgentReviewRequest {
   return { reference: { owner: { kind: "agent-review" as const, project_id: browser.projectId!, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "install" }, id: id, version: "proposal-1" }, review_id: id, run: { run_id: "audit-browser-run", session_id: "audit-browser-session" }, project_id: browser.projectId!,
-    plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", kind: "tool-operation", requested_at: new Date().toISOString(), expires_at: null,
+    plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", kind: "tool-operation", requested_at: new Date().toISOString(),
     document: { kind: "tool-operation", tool: "surface-act", summary: id, fields: [{ label: "网站", value: scope }] } };
 }
 

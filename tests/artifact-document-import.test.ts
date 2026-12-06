@@ -18,6 +18,7 @@ import { GoalProjectApplication, boardSnapshot, seedBoard } from "./fixtures/goa
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { writeProjectRoot } from "@molis-ai/molis-work-module-projects";
+import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 
 const controlToken = "artifact-import-test-control-token-0123456789";
 const markdown = "# 导入验收\n\n保留中文正文和 **Markdown**。\n\n<script>importAttack()</script>\n";
@@ -130,6 +131,30 @@ test("document file HTTP import registers, previews, exports, reuses and survive
   assert.deepEqual(await importedAgain.json(), { ...imported, reused: true });
   const after = boardSnapshot(store, DEMO_PROJECT_ID);
   for (const field of ["goals", "evidence", "runs", "reviews"] as const) assert.deepEqual(after[field], before[field]);
+});
+
+test("SLIM-20 file imports keep the full title on text and original-file versions", async t => {
+  const { library, post, projectId } = await fixture(t);
+  const files = [
+    { title: "文".repeat(501), filename: "notes.md", content: markdown },
+    { title: "📚".repeat(251), filename: "sample.bin",
+      original_file: { filename: "sample.bin", mime: "application/octet-stream", data_base64: "AQI=" } },
+  ];
+  for (const { title, ...file } of files) {
+    const response = await post({ source: "file", ...file, title: `  ${title}\t` });
+    assert.equal(response.status, 201, await response.clone().text());
+    const imported = await response.json() as ArtifactImportResult;
+    assert.equal(imported.title, title);
+    const version = library.artifacts.query.getArtifactVersion(projectId, imported);
+    assert.ok(version);
+    assert.equal(version.title, title);
+    assert.equal((version.payload as Record<string, unknown>).title, title);
+  }
+  for (const [index, blank] of ["", " \t "].entries()) {
+    const response = await post({ source: "file", filename: `blank-title-${index}.md`, content: `${markdown}\n${index}`, title: blank });
+    assert.equal(response.status, 201, "a blank title is named after the file, not refused");
+    assert.equal((await response.json() as ArtifactImportResult).title, `blank-title-${index}`);
+  }
 });
 
 test("QEA-79: HTML import extracts readable content, preserves its source and never executes its markup", async t => {
@@ -513,7 +538,7 @@ test("any file imports as a 成果 with its original bytes and real media type; 
   const result = await continued.json() as { open: { surface: string; id: string; title: string } };
   assert.deepEqual([result.open.surface, result.open.title], ["pages", "接着写"]);
   // Read in the project's own Pages library (batch 107): this single-database server serves no project's plugin routes by name.
-  const library = openSqliteConnection(partitionLibraryFile(directory, projectId, "pages"), { readonly: true });
+  const library = openSqliteConnection(partitionLibraryFile(directory, projectId, PAGES_PLUGIN_ID), { readonly: true });
   try {
     assert.deepEqual(library.prepare("SELECT id FROM pages WHERE title = ?").all("接着写").map(row => (row as { id: string }).id), [result.open.id], "exactly one document, the one that opens");
   } finally { library.close(); }

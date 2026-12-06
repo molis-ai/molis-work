@@ -1,5 +1,4 @@
-import { pluginPagesFor } from "./plugin-page-authority.js";
-import { realpathSync } from "node:fs";
+import { lstatSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import type { PermissionCheckRequest, PermissionDenyFloor, PermissionScope, PermissionSubject, UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -7,6 +6,7 @@ import { abortPluginActivationCalls } from "@molis-ai/molis-work-plugin-runtime"
 import { createPermissionService, PERMISSIONS_HOME_TABLES, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
 import { onHeldHomeSqliteReleased, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { pluginPagesFor } from "./plugin-page-authority.js";
 import { heldPermissions } from "./plugin-callers.js";
 import { currentProjectPluginPlatforms } from "./project-plugins.js";
 import type { LocalProjectDatabase } from "./project-database.js";
@@ -86,6 +86,8 @@ function isPlainRealPath(path: string): boolean {
   if (!path || path.includes("\0") || !isAbsolute(path) || resolve(path) !== path) return false;
   for (let current = path; ; current = dirname(current)) {
     try {
+      // A dangling link is not a missing name whose parent can authorize a future file.
+      if (lstatSync(current, { throwIfNoEntry: false })?.isSymbolicLink()) return false;
       return realpathSync.native(current) === current;
     } catch (error) {
       const code = (error as NodeJS.ErrnoException | null)?.code;
@@ -118,7 +120,7 @@ export function createHostPermissions(home: string, enabled: HostEnabledPlugins)
     if (event.subjectKey.startsWith("plugin:")) {
       const plugin = event.subjectKey.slice("plugin:".length);
       pluginPagesFor(home).revokeRefresh(plugin, event.scopeKey === "home" ? null : event.scopeKey.slice("partition:".length));
-      abortPluginActivationCalls(plugin, pluginErrors.grant_denied("插件的授权已撤销"));
+      abortPluginActivationCalls(plugin, pluginErrors.grant_denied("插件的授权已撤销"), event);
     }
   });
   const close = () => {

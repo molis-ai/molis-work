@@ -7,7 +7,6 @@ import { wireRecovery } from "./recovery.js";
 import { detailOf } from "./dom.js";
 import { openNow, refreshStage, select } from "./stage.js";
 import type { ScheduleHost } from "./types.js";
-import { read } from "./request.js";
 
 const OPEN_KEY = "mw-schedule-open";
 
@@ -23,28 +22,27 @@ export function scheduleClient(host: ScheduleHost): void {
   wireOperation(page);
   wireForm(page);
   wireReads(page);
-  // Schedule says when what its page shows has changed behind it (a round, reminder or operation ended, a task stopped or was set for
-  // its next time, or anyone changed a task through its actions): while the page is on screen it reads the page again only when
-  // `/view-revision` differs from the drawn `data-view-revision`, keeping open what is open without marking a task read (PG-061, 96-2).
-  // While the form, recovery/operation dialog, or a write is active, it waits and tries again on the next check.
-  let observedRevision = "";
-  host.scope.watchRevision(async signal => {
-    observedRevision = "";
-    const result = await read<{ revision?: string }>(host, "/view-revision", signal);
-    if (typeof result?.revision === "string") observedRevision = result.revision;
-    return result;
-  }, async signal => {
-    const currentRevision = page.workbench.dataset.viewRevision;
-    if (observedRevision && currentRevision && observedRevision === currentRevision) return true;
+  // Keep a notice received during editing. Closing the editor or completing the write releases it.
+  let pendingRefresh: AbortSignal | undefined, observer: MutationObserver | undefined;
+  const apply = async () => {
+    if (!pendingRefresh || pendingRefresh.aborted || !host.scope.visible) return;
     const open = openNow(page);
-    if (open.kind === "form" || page.creating || page.recovering || page.operationBusy || page.changing > 0 || page.recoveryDialog.open || page.operationDialog.open) return false;
-    // A page that could not be read this time keeps the change for the next check.
-    const drawn = await refreshStage(page, open.id, open.kind === "none" ? "task" : open.kind, true, false, signal).then(() => true, () => false);
-    if (drawn && observedRevision && !page.workbench.dataset.viewRevision) {
-      page.workbench.dataset.viewRevision = observedRevision;
+    if (open.kind === "form" || page.creating || page.recovering || page.operationBusy || page.changing > 0 || page.recoveryDialog.open || page.operationDialog.open) {
+      if (!observer) {
+        observer = new MutationObserver(retry);
+        observer.observe(workbench, { subtree: true, attributes: true, attributeFilter: ["open", "hidden", "disabled", "aria-busy"] });
+      }
+      return;
     }
-    return drawn;
-  });
+    observer?.disconnect(); observer = undefined;
+    const signal = pendingRefresh;
+    pendingRefresh = undefined;
+    await refreshStage(page, open.id, open.kind === "none" ? "task" : open.kind, true, false, signal);
+  };
+  const retry = () => { void apply().catch(error => host.showToast(molisWorkRequest.text(error), true)); };
+  host.scope.whenVisible(retry);
+  const off = host.onRefresh?.(({ signal }) => { pendingRefresh = signal; return apply(); });
+  host.scope.signal.addEventListener("abort", () => { observer?.disconnect(); off?.(); }, { once: true });
   list.addEventListener("click", event => {
     const target = event.target as Element;
     if (target.closest("[data-schedule-new]")) return;

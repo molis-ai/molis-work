@@ -25,7 +25,8 @@ function warning(_page: SchedulePage, decision: string): string {
 function readOperation(page: SchedulePage, id: string, decision: string): void {
   const { workbench, operationForm } = page, detail = detailOf(workbench, "operation:" + id);
   const button = [...(detail?.querySelectorAll<HTMLElement>("[data-schedule-operation-decision]") ?? [])].find(item => item.dataset.scheduleOperationDecision === decision);
-  page.operationReview = { id, decision, input: button ? { ...(JSON.parse(button.dataset.confirmation ?? "{}") as Record<string, string>), decision } : null };
+  const dueAt = button?.dataset.occurrenceDueAt;
+  page.operationReview = { id, decision, input: button ? { decision, ...(dueAt === undefined ? {} : { occurrence_due_at: dueAt }) } : null };
   required(operationForm, "[data-operation-review-title]").textContent = detail?.querySelector("h1")?.textContent ?? "";
   required(operationForm, "[data-operation-review-target]").textContent = detail?.querySelector("[data-schedule-operation-target]")?.textContent ?? "";
   required(operationForm, "[data-operation-review-input]").textContent = detail?.querySelector("[data-schedule-operation-input]")?.textContent ?? "";

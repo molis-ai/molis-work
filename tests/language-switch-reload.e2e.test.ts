@@ -10,7 +10,8 @@ import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { issueView } from "./fixtures/issue-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { completeInstallationLogin } from "./fixtures/installation-login.js";
-import { v2AccountPeer } from "./fixtures/v2-account-peer.js";
+import { accountPeer } from "./fixtures/account-peer.js";
+import { pageConfirmAnswerer } from "./fixtures/page-dialog-answers.js";
 
 // 总规范第 93 条 (user 2026-12-04): choosing another language saves drafts, then reloads the whole page at the same address.
 
@@ -28,6 +29,8 @@ const watchAccountNotice = (target = "window") => `(win => {
   new win.MutationObserver(shown).observe(doc.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden'] });
 })(${target})`;
 const LANGUAGE_ASK = "有还没保存的输入。切换语言会重新加载页面，这些输入可能会丢失。仍要切换吗？";
+/** No page confirm dialog is open any more: the answer has been given and the switch has gone on. */
+const NO_DIALOG = "!document.querySelector('dialog[data-page-dialog=confirm]')";
 /** Visible elements whose whole text is exactly this, outside the hidden page data. */
 const exactly = (words: string) => `[...document.querySelectorAll('body *:not(script):not(template):not(style)')]
   .filter(node => node.childElementCount === 0 && node.textContent.trim() === ${JSON.stringify(words)} && node.getClientRects().length).length`;
@@ -74,12 +77,13 @@ test("FSS-35 typed text that would not survive asks once; keeping the page leave
     document.querySelector('.settings-content').append(draft);
     draft.value = '还没保存的正文'; draft.dispatchEvent(new Event('input', { bubbles: true }));
     window.asked = []; window.answer = false;
-    window.confirm = message => { asked.push(message); return answer; };
+    window.pageConfirmAnswer = title => { asked.push(title); return answer; };
+    ${pageConfirmAnswerer}
     window.saves = 0; const original = window.fetch;
     window.fetch = (input, init) => { if (new URL(String(input?.url || input), location.href).pathname === '/api/ui/locale' && init?.method === 'POST') saves++; return original(input, init); };
   })()`);
   await evaluate(choose("en"));
-  await waitFor("asked.length === 1");
+  await waitFor(`asked.length === 1 && ${NO_DIALOG} && !globalThis.molisWorkAccountTransition?.preparing`);
   assert.deepEqual(await evaluate("[asked[0], document.documentElement.lang, saves, languageDraft.value, window.beforeLanguageSwitch]"),
     ["有还没保存的输入。切换语言会重新加载页面，这些输入可能会丢失。仍要切换吗？", "zh-CN", 0, "还没保存的正文", true]);
   assert.notEqual(await evaluate<string>("molisWorkRequest('/api/ui/locale', { control: true }).then(value => value.preference)"), "en", "the preference is not saved");
@@ -96,11 +100,66 @@ test("FSS-35 typed text that would not survive asks once; keeping the page leave
     document.querySelector('.settings-content').append(find);
     find.value = 'typed words to look for'; find.dispatchEvent(new Event('input', { bubbles: true }));
     sessionStorage.removeItem('languageAsked');
-    window.confirm = message => { sessionStorage.setItem('languageAsked', message); return false; };
+    window.pageConfirmAnswer = title => { sessionStorage.setItem('languageAsked', title); return false; };
+    ${pageConfirmAnswerer}
   })()`);
   await b.navigate(() => evaluate(choose("zh")));
   await waitFor(reloadedIn("zh-CN"), 30_000);
   assert.equal(await evaluate<string | null>("sessionStorage.getItem('languageAsked')"), null, "typing in a search box does not count as unsaved input");
+});
+
+test("FSS-35 while a language switch saves drafts the page refuses clicks and typing, an owner clearing inert does not unlock it, and declining gives the page back", { timeout: 90_000 }, async t => {
+  const b = await openGoalBrowser(t, "empty", undefined, null); if (!b) return;
+  const { command, sessionId, origin, waitFor, evaluate } = b;
+  await b.navigate(() => command("Page.navigate", { url: origin + "/locale?lang=zh&next=%2Fsettings%2Fappearance" }, sessionId));
+  await waitFor("typeof molisWorkRequest === 'function' && globalThis.molisWorkAccountTransition && document.querySelector('a[data-ui-language=en]') && document.readyState === 'complete'");
+
+  // A view of its own, the way a pane or plugin frame joins: its root is inert until its owner is ready, and its draft save is held
+  // open here so the page stays in the switch's draft-saving step for as long as the test needs.
+  await evaluate(`(() => {
+    const owner = window.ownerNode = document.createElement('div');
+    owner.style.cssText = 'position:fixed;inset:0 auto auto 0;z-index:2147483647;display:flex;gap:8px;padding:8px;background:canvas';
+    const button = window.probeButton = document.createElement('button'); button.type = 'button'; button.textContent = 'probe';
+    window.clicks = 0; button.onclick = () => { clicks++; };
+    const field = window.probeField = document.createElement('textarea');
+    owner.append(button, field); owner.inert = true; document.body.append(owner);
+    window.flushes = 0; window.asked = 0; window.pageConfirmAnswer = () => { asked++; return false; };
+    ${pageConfirmAnswerer}
+    molisWorkAccountTransition.page(owner, () => { flushes++; return new Promise(resolve => { window.releaseFlush = resolve; }); }, () => {}, () => {});
+  })()`);
+  const rects = await evaluate<{ button: { x: number; y: number }; field: { x: number; y: number } }>(`(() => {
+    const centre = node => { const r = node.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; };
+    return { button: centre(probeButton), field: centre(probeField) };
+  })()`);
+  const click = async (point: { x: number; y: number }) => {
+    await command("Input.dispatchMouseEvent", { type: "mouseMoved", ...point }, sessionId);
+    await command("Input.dispatchMouseEvent", { type: "mousePressed", button: "left", clickCount: 1, ...point }, sessionId);
+    await command("Input.dispatchMouseEvent", { type: "mouseReleased", button: "left", clickCount: 1, ...point }, sessionId);
+  };
+
+  // The page as it stands when the switch begins: the lock covers each of these.
+  await evaluate("window.pageParts = [...document.body.children].filter(node => node instanceof HTMLElement && !node.matches('.mw-account-popover, .mw-account-toast, [data-account-transition-notice]'))");
+  await evaluate(choose("en"));
+  await waitFor("molisWorkAccountTransition.preparing && flushes === 1");
+  // The owner becomes ready while the page is locked and clears its root's inert: the lock holds.
+  await evaluate("ownerNode.inert = false");
+  assert.equal(await evaluate<boolean>("new Promise(resolve => setTimeout(() => resolve(ownerNode.inert), 0))"), true, "the owner clearing inert does not unlock the page");
+  assert.equal(await evaluate<boolean>("pageParts.length > 0 && pageParts.every(node => node.inert)"), true, "every part of the page is locked");
+  await click(rects.button);
+  await click(rects.field);
+  await command("Input.insertText", { text: "锁着时打的字" }, sessionId);
+  assert.deepEqual(await evaluate("[clicks, probeField.value, document.activeElement === probeField, asked, document.documentElement.lang]"),
+    [0, "", false, 0, "zh-CN"], "a locked page takes no click, focus or typing, and nothing is asked yet");
+
+  // The view reports typed text, the person keeps the page: the lock ends with the owner's last value, and the page takes input again.
+  await evaluate("releaseFlush(true)");
+  await waitFor("asked === 1 && !molisWorkAccountTransition.preparing");
+  assert.equal(await evaluate<boolean>("ownerNode.inert"), false, "declined, the owner's own last value comes back, not the value at lock");
+  await click(rects.button);
+  await click(rects.field);
+  await command("Input.insertText", { text: "解锁后打的字" }, sessionId);
+  assert.deepEqual(await evaluate("[clicks, probeField.value, document.activeElement === probeField, document.documentElement.lang]"),
+    [1, "解锁后打的字", true, "zh-CN"], "the same clicks and typing reach the page once it is given back, in its language");
 });
 
 test("FSS-35 text whose owner's save never settles is asked about once at the page's deadline, then the switch goes ahead", { timeout: 90_000 }, async t => {
@@ -116,8 +175,9 @@ test("FSS-35 text whose owner's save never settles is asked about once at the pa
     draft.value = '自己存的正文'; draft.dispatchEvent(new Event('input', { bubbles: true })); draft.setAttribute('data-draft-kept', '');
     document.addEventListener('molis-work:draft-flush', event => event.detail.waitUntil(new Promise(() => {})));
     const later = window.setTimeout; window.setTimeout = (job, wait, ...rest) => later(job, wait === 10000 ? 0 : wait, ...rest);
-    window.confirm = message => { sessionStorage.setItem('asks', String(Number(sessionStorage.getItem('asks') || 0) + 1));
-      sessionStorage.setItem('askedBeforeReload', message); return true; };
+    window.pageConfirmAnswer = title => { sessionStorage.setItem('asks', String(Number(sessionStorage.getItem('asks') || 0) + 1));
+      sessionStorage.setItem('askedBeforeReload', title); return true; };
+    ${pageConfirmAnswerer}
   })()`);
   await b.navigate(() => evaluate(choose("en")));
   await waitFor(reloadedIn("en"), 30_000);
@@ -136,7 +196,8 @@ test("FSS-35 a preference the Host does not save leaves the page unlocked in its
     const draft = window.languageDraft = document.createElement('textarea');
     document.querySelector('.settings-content').append(draft);
     draft.value = '还没保存的正文'; draft.dispatchEvent(new Event('input', { bubbles: true }));
-    window.confirm = () => true;
+    window.pageConfirmAnswer = () => true;
+    ${pageConfirmAnswerer}
     const original = window.restoreFetch = window.fetch;
     window.fetch = (input, init) => new URL(String(input?.url || input), location.href).pathname === '/api/ui/locale' && init?.method === 'POST'
       ? Promise.resolve(Response.json({ message: 'unavailable' }, { status: 503 })) : original(input, init);
@@ -206,11 +267,12 @@ test("FSS-35 another window holding typed text asks in that window and keeps its
     document.querySelector('.settings-content').append(draft);
     draft.value = '另一个窗口里还没保存的正文'; draft.dispatchEvent(new Event('input', { bubbles: true }));
     window.asked = []; window.answer = false;
-    window.confirm = message => { asked.push(message); return answer; };
+    window.pageConfirmAnswer = title => { asked.push(title); return answer; };
+    ${pageConfirmAnswerer}
   })()`);
   await b.navigate(() => evaluate(choose("en")));
   await waitFor(reloadedIn("en"), 30_000);
-  await inOtherUntil("asked.length === 1", "the other window did not ask");
+  await inOtherUntil(`asked.length === 1 && ${NO_DIALOG} && !globalThis.molisWorkAccountTransition?.preparing`, "the other window did not ask");
   assert.deepEqual(await inOther("[asked[0], document.documentElement.lang, languageDraft.value, window.beforeLanguageSwitch, languageDraft.isConnected]"),
     ["有还没保存的输入。切换语言会重新加载页面，这些输入可能会丢失。仍要切换吗？", "zh-CN", "另一个窗口里还没保存的正文", true, true],
     "declined, the other window stays in its language with the text as typed and goes on working");
@@ -230,6 +292,7 @@ test("FSS-35 QEA-168 typed text in a split pane asks once; going ahead reloads t
   const pane = await pluginFrameBrowser(t, b, "issues", undefined, '[data-tab-pane].is-focused iframe[data-plugin-frame="issues"]');
   const shelf = await pluginFrameBrowser(t, b, "shelf", '[data-side-body="plugin:shelf/side"] iframe');
   await addProjectPlugin(b.web, b.projectId, "issues");
+  await b.setViewport(1440, 960);
   await b.navigate(() => command("Page.navigate", { url: origin + "/locale?lang=zh&next=" + encodeURIComponent(`/projects/${b.projectId}/?desktop=1&openPlugin=issues`) }, sessionId));
   await waitFor("document.documentElement?.lang === 'zh-CN' && document.querySelector('[data-tab-pane]') && document.querySelector('[data-side-tabs]') && document.readyState === 'complete'", 25_000);
   await b.click("[data-layout-open]");
@@ -254,12 +317,12 @@ test("FSS-35 QEA-168 typed text in a split pane asks once; going ahead reloads t
     loose.value = '没进草稿的字'; loose.dispatchEvent(new Event('input', { bubbles: true }));
   })()`, undefined, "person");
   const address = await evaluate<string>("location.pathname + location.search");
-  await evaluate(`(() => { window.asked = []; window.answer = false; window.confirm = message => { asked.push(message); return answer; }; })()`);
+  await evaluate(`(() => { window.asked = []; window.answer = false; window.pageConfirmAnswer = title => { asked.push(title); return answer; }; ${pageConfirmAnswerer} })()`);
   assert.ok(await evaluate<number>("document.querySelectorAll('[data-account-transition-notice]').length"), "the page has the account notice a language change must not show");
   await evaluate(watchAccountNotice());
 
   await evaluate(choose("ja"));
-  await waitFor("asked.length === 1", 20_000);
+  await waitFor(`asked.length === 1 && ${NO_DIALOG} && !globalThis.molisWorkAccountTransition?.preparing`, 20_000);
   assert.deepEqual(await evaluate("[asked[0], document.documentElement.lang, window.beforeLanguageSwitch, accountNoticeShown]"),
     [LANGUAGE_ASK, "zh-CN", true, 0], "the split pane's typed text is asked about once, in the page's language, with no account notice");
   assert.deepEqual(await pane.evaluate("[document.querySelector('[data-issue-composer] [name=description]').value, looseField.value, looseField.isConnected]"),
@@ -285,7 +348,7 @@ test("FSS-35 typed text in a signed-in side view asks once in the language's wor
   // A same-origin side page (a carrier document) joins the top window's preparation (account-frame-cohort.ts), and a signed-in
   // page also has the account notice and confirm a language change must never show: sign in, open one, type in it, then choose another language.
   const home = mkdtempSync(join(tmpdir(), "molis-language-carrier-"));
-  const previous = process.env.MOLIS_WORK_ACCOUNT_CONFIG, auth = v2AccountPeer();
+  const previous = process.env.MOLIS_WORK_ACCOUNT_CONFIG, auth = accountPeer();
   await new Promise<void>(resolve => auth.server.listen(0, "127.0.0.1", resolve));
   const server = createDesktopWebHost({ ptyClientFilePath: () => join(process.cwd(), "dist/web/pty-client.js") })({ homeDirectory: home, controlToken: "synthetic-language-carrier-control" });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -318,9 +381,11 @@ test("FSS-35 typed text in a signed-in side view asks once in the language's wor
     await page.evaluate(`(() => { const win = (${carrier}).contentWindow, doc = win.document;
       const loose = win.looseField = doc.createElement('textarea'); doc.body.append(loose);
       loose.value = '右侧栏里没保存的字'; loose.dispatchEvent(new win.Event('input', { bubbles: true }));
-      win.asked = []; win.confirm = message => { win.asked.push(message); return false; };
+      win.asked = [];
       ${watchAccountNotice("win")};
-      window.asked = []; window.confirm = message => { asked.push(message); return false; };
+      // Answers dialogs in this page and its same-origin side page, each recorded in the window that asked.
+      window.asked = []; window.pageConfirmAnswer = (title, body, label, dialog) => { dialog.ownerDocument.defaultView.asked.push(title); return false; };
+      ${pageConfirmAnswerer}
     })()`);
     assert.ok(await page.evaluate<number>("document.querySelectorAll('[data-account-transition-notice]').length"), "the page has the account notice a language change must not show");
     await page.evaluate(watchAccountNotice());
@@ -362,9 +427,11 @@ test("FSS-35 typed text in a signed-out side view, in the side page or in its pl
   await evaluate(`(() => { const win = (${carrier}).contentWindow, doc = win.document;
     const loose = win.looseField = doc.createElement('textarea'); doc.body.append(loose);
     loose.value = '右侧栏里没保存的字'; loose.dispatchEvent(new win.Event('input', { bubbles: true }));
-    win.asked = []; win.confirm = message => { win.asked.push(message); return false; };
+    win.asked = [];
     ${watchAccountNotice("win")};
-    window.asked = []; window.confirm = message => { asked.push(message); return false; };
+    // Answers dialogs in this page and its same-origin side page, each recorded in the window that asked.
+    window.asked = []; window.pageConfirmAnswer = (title, body, label, dialog) => { dialog.ownerDocument.defaultView.asked.push(title); return false; };
+    ${pageConfirmAnswerer}
   })()`);
   await evaluate(watchAccountNotice());
   const outcome = `(() => { const win = (${carrier}).contentWindow;

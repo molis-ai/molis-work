@@ -34,6 +34,7 @@ const page = window as Page;
 const one = <T extends Element = HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const data = JSON.parse(one("#mw-asst-data").textContent ?? "{}") as { samples: Samples; current: string | null; answer: "ok" | "refused" };
 const S = data.samples;
+const epoch = crypto.randomUUID();
 const PREFIX = "/projects/" + encodeURIComponent(S.project.id);
 const simulated = () => uiText.text("workbench.assistant-frame.sample-does-not-carry-out-simulated");
 
@@ -130,9 +131,9 @@ window.molisWorkUiTransport = (input, init) => {
   }
   // The Host's word that something here may have changed (WLN-27): the page reads its attention on each word and on none else, so
   // the stand-in says it once on connecting and then stays quiet until the page closes the stream.
-  if (url.origin === location.origin && url.pathname === PREFIX + "/api/events" && method === "GET") {
+  if (url.origin === location.origin && url.pathname === "/api/events" && method === "GET") {
     const body = new ReadableStream<Uint8Array>({ start(controller) {
-      controller.enqueue(new TextEncoder().encode(`id: 1\nevent: attention\ndata: ${JSON.stringify({ seq: 1, kind: "attention", partition_id: S.project.id })}\n\n`));
+      controller.enqueue(new TextEncoder().encode(`id: ${epoch}:1\nevent: attention\ndata: ${JSON.stringify({ seq: 1, kind: "attention", partition_id: S.project.id })}\n\n`));
       init?.signal?.addEventListener("abort", () => { try { controller.close(); } catch { /* already closed */ } });
     } });
     return Promise.resolve(new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } }));

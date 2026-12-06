@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ComputerDesk } from "@molis-ai/molis-work-app-local-host";
-import { backgroundTaskRow } from "@molis-ai/molis-work-service-mainline";
+import { backgroundTaskRow, backgroundTaskRows } from "@molis-ai/molis-work-service-mainline";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MAINLINE_CONTROL_PERMISSION, MAINLINE_PROVIDER_ID, MAINLINE_READ_PERMISSION, mainlineActions, type BackgroundTaskDecideRequest, type BackgroundTaskRow, type BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
@@ -29,6 +29,25 @@ test("SUP-09 a task waiting on more than ten held reviews keeps every one of the
   const row = backgroundTaskRow(task("held", { waiting: true, state: "approval", held_reviews: { session_id: "s-1", ids } }),
     { capability_id: "homebg.tasks", version: 1, provider_id: "plugin:homebg" }, SOURCE, ["homebg_task"]);
   assert.deepEqual(row?.held_reviews, { session_id: "s-1", ids }, "none is dropped and the row is not hidden for having more than ten");
+});
+
+test("SUP-09 the task table keeps every decision, change and detail in the provider’s own words", () => {
+  const words = "Full proposal and explanation. ".repeat(80);
+  const details = Array.from({ length: 12 }, (_, i) => ({ text: `${i}. ${words}` }));
+  const serves = Array.from({ length: 24 }, (_, i) => ({ kind: "note", id: `note-${i}` }));
+  const changes = serves.map(subject => ({ label: words, value: subject.id + words }));
+  const decisions = details.map((detail, i) => ({ id: `proposal-${i}`, ask: detail.text, why: words, changes, answers: [] }));
+  const command = { ...stopCommand("held"), summary: words };
+  const executor = { kind: "plugin", label: words };
+  const open = { kind: "item", surface: "example", id: "held", title: words, label: words };
+  const report = { title: words, step: details[0], details, waiting: true, serves, decisions, executor, open };
+  const origin = { ...SOURCE, title: words };
+  const source = { capability_id: "homebg.tasks", version: 1, provider_id: "plugin:homebg" };
+  const rows = backgroundTaskRows({ source: origin, tasks: [task("held", report, [command])] }, source, ["homebg_task"]);
+  assert.ok(rows);
+  const expectedCommand = { ...command, action: { ...command.action, provider_id: source.provider_id } };
+  assert.deepEqual(rows, [{ ...task("held", report, [expectedCommand]), source, origin,
+    id: JSON.stringify([source.provider_id, source.capability_id, "homebg_task", "held"]) }]);
 });
 
 test("S-49 WLHR-01 WLHR-02: only the page gets the original proposal and only the current task can answer it outside the quiet period", { timeout: 90_000 }, async t => {
@@ -64,7 +83,7 @@ test("S-49 WLHR-01 WLHR-02: only the page gets the original proposal and only th
   const delivered: string[] = [];
   for (const [id, reviewOwner, session_id] of cases) {
     queue.request({ review_id: id, reference: { owner: reviewOwner, id, version: "proposal-1" }, project_id: reviewOwner.project_id, plugin_id: reviewOwner.plugin_id,
-      kind: "text-edit", run: { session_id, run_id: "test-run" }, requested_at: new Date().toISOString(), expires_at: null,
+      kind: "text-edit", run: { session_id, run_id: "test-run" }, requested_at: new Date().toISOString(),
       document: { kind: "text-edit", target_path: `${id}.md`, exists: true, before_text: "old", after_text: "review content from the queue" } });
     queue.registerDecisionHandler(id, async (_input, commit) => {
       if (id === "owned" && beforeCommit) { beforeCommit.entered.resolve(); await beforeCommit.release.promise; }

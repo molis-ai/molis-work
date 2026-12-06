@@ -13,14 +13,14 @@ import { agentBodyIn, type InstructionPrompt, type PromptOverridePolicy } from "
 import { hostLog } from "../host-log.js";
 import { readWorkbenchText } from "../ui-error-words.js";
 import { activeLocale } from "../web-locale.js";
-import { agentDisplayModel, cloneAgentRegistration, displayAgentPrompt, rememberComposedRoles } from "./display-words.js";
+import { agentDisplayModel, cloneAgentRegistration, displayAgentPrompt, promptPlaces, rememberComposedRoles } from "./display-words.js";
 import { isTrustedReplyLanguagePrompt } from "../reply-language.js";
 import { promptConfigJournal } from './prompt-overrides-replica.js';
 import {
   AGENT_PROMPT_MAX_CHARS, agentDefinitionErrors,
-  type AgentDefinitionRegistration, type AgentDefinitionSource, type AgentPromptRegistration, type AgentPromptRevision, type AgentPromptUse,
+  type AgentDefinitionRegistration, type AgentDefinitionSource, type AgentPromptRegistration, type AgentPromptUse,
   type AgentPromptView, type AgentRoleRegistration, type AgentRoleView, type AgentDefinitionsDiagnostics,
-  type AgentSkillRegistration, type AgentSkillView, type SignedAgentReference, type SignedAgentMaterial,
+  type AgentSkillRegistration, type AgentSkillView,
 } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 
 /** The Home SQLite handle, as the storage package opens it (the App boundary does not import `node:sqlite`). */
@@ -33,21 +33,24 @@ export const PROMPT_USES_KEPT = 200;
 /** The current schema covers prompt definitions, Skill settings and activity, and the prompt override sync journal. */
 export const AGENT_DEFINITIONS_BASELINE: SqliteBaseline = { version: 1, schema: `
 CREATE TABLE prompt_overrides (
-  key TEXT PRIMARY KEY, revision INTEGER NOT NULL, base_version INTEGER NOT NULL, body TEXT NOT NULL, updated_at TEXT NOT NULL, actor_id TEXT NOT NULL, default_ref TEXT
+  key TEXT PRIMARY KEY, revision INTEGER NOT NULL, base_version INTEGER NOT NULL, body TEXT NOT NULL, updated_at TEXT NOT NULL, actor_id TEXT NOT NULL
 );
 CREATE TABLE prompt_history (
-  key TEXT NOT NULL, revision INTEGER NOT NULL, action TEXT NOT NULL, body TEXT, base_version INTEGER NOT NULL, at TEXT NOT NULL, actor_id TEXT NOT NULL, default_ref TEXT,
+  key TEXT NOT NULL, revision INTEGER NOT NULL, action TEXT NOT NULL, body TEXT, base_version INTEGER NOT NULL, at TEXT NOT NULL, actor_id TEXT NOT NULL,
   PRIMARY KEY (key, revision)
 );
 CREATE TABLE prompt_uses (
-  key TEXT NOT NULL, at TEXT NOT NULL, version INTEGER NOT NULL, user_revision INTEGER, caller TEXT NOT NULL, source_ref TEXT
+  key TEXT NOT NULL, at TEXT NOT NULL, version INTEGER NOT NULL, user_revision INTEGER, caller TEXT NOT NULL
 );
 CREATE INDEX prompt_uses_by_key ON prompt_uses(key, at);${SKILL_TABLES_SQL}${SKILL_WORK_TABLES_SQL}` + promptConfigJournal.schema };
 
-export const agentDefinitionsErrors = defineErrorCodes("agent_definitions", { not_found: "not_found", invalid: "invalid", conflict: "conflict" });
+export const agentDefinitionsErrors = defineErrorCodes("agent_definitions", { not_found: "not_found", invalid: "invalid" });
 
-/** A running signed package's role in one installation, with the signed default its material is read by. */
-export interface SignedRoleView {
+/**
+ * A role one installation of a running Plugin offers, named by the Plugin's id (its `plugin_uuid`) and the role's id. The installation
+ * stays inside the Host: it only tells which project or Home install row the role belongs to.
+ */
+export interface OfferedRoleView {
   install_id: string;
   owner_id: string;
   source: AgentDefinitionSource;
@@ -55,18 +58,32 @@ export interface SignedRoleView {
   version: number;
   name: string;
   purpose: string;
-  default_ref: SignedAgentReference;
 }
 
-interface Override { default_ref: string | null; key: string; revision: number; base_version: number; body: string; updated_at: string; actor_id: string }
+/** An offered role's material as one read gives it: its own prompt, in the person's version when they edited it. */
+export interface RoleMaterial {
+  plugin_id: string;
+  role_id: string;
+  prompt_id: string;
+  /** The prompt's shipped version. */
+  version: number;
+  effective: "default" | "user";
+  user_revision: number | null;
+  body: string;
+}
+
+interface Override { key: string; revision: number; base_version: number; body: string; updated_at: string; actor_id: string }
 
 const keyOf = (ownerId: string, promptId: string) => `${ownerId}/${promptId}`;
 const isProtectedPrompt = (prompt: { override_policy?: PromptOverridePolicy }): boolean => prompt.override_policy === "protected";
 const MULTI_INSTALL_NOTE = "此插件有多个安装：优先显示启用安装中的最新 Prompt 默认版本；各次调用仍使用自己的发布版本，你的修改由这些安装共享。";
 
-const storedRef = (value: string | null | undefined): SignedAgentReference | undefined => value ? JSON.parse(value) as SignedAgentReference : undefined;
-const sameRef = (left: SignedAgentReference | undefined, right: SignedAgentReference | undefined) => left?.kind === right?.kind && left?.entry_id === right?.entry_id
-  && left?.source.plugin_id === right?.source.plugin_id && left?.source.plugin_version === right?.source.plugin_version && left?.source.publisher_signature === right?.source.publisher_signature;
+/**
+ * The prompt a role's material is: the first of its prompts that no later role of the same owner also composes. A role whose prompts all
+ * belong to later roles has none and is not offered.
+ */
+const ownPrompt = (owner: AgentDefinitionRegistration, role: AgentRoleRegistration): AgentPromptRegistration | undefined =>
+  owner.prompts.find(prompt => role.prompt_ids.includes(prompt.prompt_id) && [...owner.roles].reverse().find(item => item.prompt_ids.includes(prompt.prompt_id)) === role);
 
 /**
  * The Host's register of Agent definitions and the person's edits of them.
@@ -179,13 +196,12 @@ export class AgentDefinitions {
       key, owner_id: owner.owner_id, source: structuredClone(owner.source), prompt_id: prompt.prompt_id, kind: prompt.kind,
       ...(prompt.layer ? { layer: prompt.layer } : {}),
       ...(prompt.override_policy ? { override_policy: prompt.override_policy } : {}),
-      title: prompt.title, purpose: prompt.purpose, used_by: [...prompt.used_by],
-      ...(prompt.default_ref ? { default_ref: structuredClone(prompt.default_ref) } : {}),
+      title: prompt.title, purpose: prompt.purpose, used_by: promptPlaces(owner, prompt, locale),
       default_version: prompt.version, default_body: body,
       effective: edited ? "user" : "default", body: edited?.body ?? body,
-      ...(edited ? { user: { revision: edited.revision, base_version: edited.base_version, ...(edited.default_ref ? { default_ref: storedRef(edited.default_ref) } : {}), updated_at: edited.updated_at } } : {}),
-      default_updated: Boolean(edited && (prompt.default_ref ? !sameRef(prompt.default_ref, storedRef(edited.default_ref)) : prompt.version > edited.base_version)),
-      ...(used ? { last_used: { ...(used.source_ref ? { source_ref: used.source_ref } : {}), at: used.at, version: used.version, user_revision: used.user_revision, caller: used.caller } } : {}),
+      ...(edited ? { user: { revision: edited.revision, base_version: edited.base_version, updated_at: edited.updated_at } } : {}),
+      default_updated: Boolean(edited && prompt.version > edited.base_version),
+      ...(used ? { last_used: { at: used.at, version: used.version, user_revision: used.user_revision, caller: used.caller } } : {}),
     };
   }
 
@@ -208,36 +224,40 @@ export class AgentDefinitions {
     const view = (owner: AgentDefinitionRegistration, method: AgentSkillRegistration, install_id?: string): AgentSkillView => ({ key: keyOf(owner.owner_id, method.skill_id),
       owner_id: owner.owner_id, source: structuredClone(owner.source), skill_id: method.skill_id, version: method.version, name: method.name, summary: method.summary,
       tools: [...method.tools], ...(install_id ? { install_id } : {}) });
-    const native = [...this.owners.values()].filter(owner => offering(owner) && !signedSourceOf(owner)).flatMap(owner => (owner.methods ?? []).map(method => view(owner, method)));
-    return [...native, ...signedScopes(this.scopes).flatMap(([install_id, owner]) => (owner.methods ?? []).map(method => view(owner, method, install_id)))];
+    const native = [...this.owners.values()].filter(owner => offering(owner) && !signedPackage(owner)).flatMap(owner => (owner.methods ?? []).map(method => view(owner, method)));
+    const perInstallation = installationScopes(this.scopes).filter(([, owner]) => signedPackage(owner));
+    return [...native, ...perInstallation.flatMap(([install_id, owner]) => (owner.methods ?? []).map(method => view(owner, method, install_id)))];
   }
 
-  /** Each running signed package's roles, per installation: the role material a round may be handed (`signedMaterial`). */
-  signedRoles(): SignedRoleView[] {
-    return signedScopes(this.scopes).flatMap(([install_id, owner]) => owner.roles.map(role => ({ install_id, owner_id: owner.owner_id, source: structuredClone(owner.source),
-      role_id: role.role_id, version: role.version, name: role.name, purpose: role.purpose, default_ref: { source: signedSourceOf(owner)!, kind: "role" as const, entry_id: role.role_id } })));
+  /**
+   * The roles each installation of a running Plugin offers, by Plugin id and role id: those with an own prompt (`ownPrompt`). Which
+   * installations count is the caller's scope (the project's and the Home's running install rows).
+   */
+  offeredRoles(): OfferedRoleView[] {
+    return installationScopes(this.scopes).filter(([, owner]) => owner.source.kind === "plugin").flatMap(([install_id, owner]) => owner.roles.flatMap(role => {
+      const prompt = ownPrompt(owner, role);
+      return prompt ? [{ install_id, owner_id: owner.owner_id, source: structuredClone(owner.source), role_id: role.role_id,
+        version: role.version, name: role.name, purpose: role.purpose }] : [];
+    }));
   }
 
-  /** Read the selected installation's role, never the settings aggregation or a newer default. No use is recorded here. */
-  signedMaterial(installId: string, ref: SignedAgentReference, locale?: string, edition: "effective" | "package" = "effective"): SignedAgentMaterial {
-    const owner = this.scopes.get(ref.source.plugin_id)?.get(installId), source = owner?.source;
-    if (!owner || !offering(owner) || source?.kind !== "plugin" || source.plugin_version !== ref.source.plugin_version
-      || source.publisher_signature !== ref.source.publisher_signature) throw agentDefinitionsErrors.not_found("签名正文来源已变化，请重新选择");
-    const role = owner.roles.find(item => item.role_id === ref.entry_id);
-    const prompt = role && owner.prompts.find(item => role.prompt_ids.includes(item.prompt_id) && sameRef(item.default_ref, ref));
-    if (!prompt) throw agentDefinitionsErrors.not_found("没有登记这个角色资料版本");
-    const edited = edition === "package" || isProtectedPrompt(prompt) ? null : this.override(keyOf(owner.owner_id, prompt.prompt_id));
-    return { default_ref: structuredClone(ref), effective: edited ? "user" : "default", user_revision: edited?.revision ?? null, body: edited?.body ?? agentBodyIn(prompt, locale) };
+  /**
+   * One installation's role material, never the settings aggregation's: `effective` is what a round is handed (the person's version
+   * when they edited it and the prompt is not protected), `package` what the Plugin ships. No use is recorded here.
+   */
+  roleMaterial(installId: string, pluginId: string, roleId: string, locale?: string, edition: "effective" | "package" = "effective"): RoleMaterial {
+    const owner = this.scopes.get(pluginId)?.get(installId);
+    const role = owner && offering(owner) && owner.source.kind === "plugin" ? owner.roles.find(item => item.role_id === roleId) : undefined;
+    const prompt = role && ownPrompt(owner!, role);
+    if (!prompt) throw agentDefinitionsErrors.not_found("这个角色已不再提供，请重新选择");
+    const edited = edition === "package" || isProtectedPrompt(prompt) ? null : this.override(keyOf(pluginId, prompt.prompt_id));
+    return { plugin_id: pluginId, role_id: roleId, prompt_id: prompt.prompt_id, version: prompt.version, effective: edited ? "user" : "default",
+      user_revision: edited?.revision ?? null, body: edited?.body ?? agentBodyIn(prompt, locale) };
   }
 
-  /** Called only after an accepted handoff; a later withdrawal does not erase the accepted historical fact. */
-  recordSignedUse(material: SignedAgentMaterial, caller: string): void {
-    const ref = material.default_ref;
-    // The role's own prompt, as `signedMaterial` found it: a role's prompt ids are what its Manifest declares, never derived from the role id.
-    const prompt = [...this.scopes.get(ref.source.plugin_id)?.values() ?? []].flatMap(owner => owner.prompts).find(item => sameRef(item.default_ref, ref));
-    if (!prompt) return;
-    this.uses.record({ key: keyOf(ref.source.plugin_id, prompt.prompt_id), source_ref: ref,
-      version: 1, user_revision: material.user_revision, caller, at: this.now().toISOString() });
+  /** Called only after an accepted handoff, as a use of the role's own prompt; a later withdrawal does not erase the accepted historical fact. */
+  recordRoleUse(material: RoleMaterial, caller: string): void {
+    this.uses.record({ key: keyOf(material.plugin_id, material.prompt_id), version: material.version, user_revision: material.user_revision, caller, at: this.now().toISOString() });
   }
 
   roles(): AgentRoleView[] {
@@ -253,45 +273,36 @@ export class AgentDefinitions {
     }));
   }
 
-  history(key: string): AgentPromptRevision[] {
-    this.registered(key);
-    return (this.db.prepare("SELECT revision, body, base_version, at, actor_id, action, default_ref FROM prompt_history WHERE key = ? ORDER BY revision DESC").all(key) as unknown as Array<Omit<AgentPromptRevision, "default_ref"> & { default_ref: string | null }>)
-      .map(({ default_ref, ...row }) => ({ ...row, ...(default_ref ? { default_ref: storedRef(default_ref) } : {}) }));
-  }
-
-  /** Save the person's version. `expected` is the revision they edited (null when they edited the default). */
-  save(key: string, body: string, expected: number | null, actorId: string, locale?: string): AgentPromptView {
+  /** Save the person's version: the last save wins, as on any one-person machine (no revision check). */
+  save(key: string, body: string, actorId: string, locale?: string): AgentPromptView {
     const { owner, prompt } = this.registered(key);
     if (isProtectedPrompt(prompt)) {
       throw agentDefinitionErrors.prompt_override_protected("这段 Prompt 受安全策略保护，不能改写", { key });
     }
     if (typeof body !== "string" || !body.trim()) throw agentDefinitionsErrors.invalid("Prompt 不能为空；要回到原来的文字请用“恢复默认”");
     if (body.length > AGENT_PROMPT_MAX_CHARS) throw agentDefinitionsErrors.invalid(`Prompt 最长 ${AGENT_PROMPT_MAX_CHARS} 字`);
-    const current = this.override(key);
-    if ((current?.revision ?? null) !== expected) throw agentDefinitionsErrors.conflict("这段 Prompt 已在别处修改，请刷新后再改");
     const revision = this.nextRevision(key);
     const at = this.now().toISOString();
     this.transaction(() => {
-      this.db.prepare("INSERT INTO prompt_overrides(key,revision,base_version,body,updated_at,actor_id,default_ref) VALUES (?,?,?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET revision=excluded.revision, base_version=excluded.base_version, body=excluded.body, updated_at=excluded.updated_at, actor_id=excluded.actor_id, default_ref=excluded.default_ref")
-        .run(key, revision, prompt.version, body, at, actorId, prompt.default_ref ? JSON.stringify(prompt.default_ref) : null);
-      this.db.prepare("INSERT INTO prompt_history(key,revision,action,body,base_version,at,actor_id,default_ref) VALUES (?,?,?,?,?,?,?,?)").run(key, revision, "save", body, prompt.version, at, actorId, prompt.default_ref ? JSON.stringify(prompt.default_ref) : null);
+      this.db.prepare("INSERT INTO prompt_overrides(key,revision,base_version,body,updated_at,actor_id) VALUES (?,?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET revision=excluded.revision, base_version=excluded.base_version, body=excluded.body, updated_at=excluded.updated_at, actor_id=excluded.actor_id")
+        .run(key, revision, prompt.version, body, at, actorId);
+      this.db.prepare("INSERT INTO prompt_history(key,revision,action,body,base_version,at,actor_id) VALUES (?,?,?,?,?,?,?)").run(key, revision, "save", body, prompt.version, at, actorId);
     });
     return this.view(owner, prompt, locale);
   }
 
   /** Back to the shipped default. The person's versions stay in the history. */
-  reset(key: string, expected: number | null, actorId: string, locale?: string): AgentPromptView {
+  reset(key: string, actorId: string, locale?: string): AgentPromptView {
     const { owner, prompt } = this.registered(key);
     if (isProtectedPrompt(prompt)) {
       throw agentDefinitionErrors.prompt_override_protected("这段 Prompt 受安全策略保护，不能改写或重置", { key });
     }
     const current = this.override(key);
     if (!current) return this.view(owner, prompt, locale);
-    if (current.revision !== expected) throw agentDefinitionsErrors.conflict("这段 Prompt 已在别处修改，请刷新后再改");
     const revision = this.nextRevision(key);
     this.transaction(() => {
       this.db.prepare("DELETE FROM prompt_overrides WHERE key = ?").run(key);
-      this.db.prepare("INSERT INTO prompt_history(key,revision,action,body,base_version,at,actor_id,default_ref) VALUES (?,?,?,?,?,?,?,?)").run(key, revision, "reset", null, prompt.version, this.now().toISOString(), actorId, prompt.default_ref ? JSON.stringify(prompt.default_ref) : null);
+      this.db.prepare("INSERT INTO prompt_history(key,revision,action,body,base_version,at,actor_id) VALUES (?,?,?,?,?,?,?)").run(key, revision, "reset", null, prompt.version, this.now().toISOString(), actorId);
     });
     return this.view(owner, prompt, locale);
   }
@@ -404,13 +415,13 @@ class PromptUses {
 
   record(use: AgentPromptUse): void {
     try {
-      this.db.prepare("INSERT INTO prompt_uses(key,at,version,user_revision,caller,source_ref) VALUES (?,?,?,?,?,?)").run(use.key, use.at, use.version, use.user_revision, use.caller, use.source_ref ? JSON.stringify(use.source_ref) : null);
+      this.db.prepare("INSERT INTO prompt_uses(key,at,version,user_revision,caller) VALUES (?,?,?,?,?)").run(use.key, use.at, use.version, use.user_revision, use.caller);
       this.db.prepare("DELETE FROM prompt_uses WHERE key = ? AND rowid NOT IN (SELECT rowid FROM prompt_uses WHERE key = ? ORDER BY at DESC LIMIT ?)").run(use.key, use.key, PROMPT_USES_KEPT);
     } catch (error) { const [owner, prompt] = use.key.split("/"); hostLog.warn("agents", "prompt_use_unrecorded", error, { owner, prompt }); } // Written as owner and prompt, since a key has no `/`.
   }
 
   list(key: string, limit = 20): AgentPromptUse[] {
-    return (this.db.prepare("SELECT * FROM prompt_uses WHERE key = ? ORDER BY at DESC LIMIT ?").all(key, limit) as unknown as Array<Omit<AgentPromptUse, "source_ref"> & { source_ref: string | null }>).map(({ source_ref, ...row }) => ({ ...row, ...(source_ref ? { source_ref: storedRef(source_ref) } : {}) }));
+    return this.db.prepare("SELECT * FROM prompt_uses WHERE key = ? ORDER BY at DESC LIMIT ?").all(key, limit) as unknown as AgentPromptUse[];
   }
 
   /** How many uses each prompt has on record and the last one, by key: one read for a whole list. */
@@ -422,8 +433,14 @@ class PromptUses {
 
 /** The prompts an Agent sends on the side of its rounds, never composed into a role: what the person reads them as. */
 const SIDE_PROMPTS = {
-  compaction: { title: "上下文整理", purpose: "长任务接近上下文上限时，整理较早的内容" },
-  ending_review: { title: "收尾核对", purpose: "可写的一轮什么也没改就要结束时，对照这一轮的事实核对它最后说的话" },
+  compaction: {
+    title: "上下文整理", purpose: "长任务接近上下文上限时，整理较早的内容",
+    used_by: { key: "common.agent-prompt.compaction", fallback: "上下文整理" },
+  },
+  ending_review: {
+    title: "收尾核对", purpose: "可写的一轮什么也没改就要结束时，对照这一轮的事实核对它最后说的话",
+    used_by: { key: "common.agent-prompt.ending-review", fallback: "收尾核对" },
+  },
 } as const;
 const EXECUTION_WORDS: Record<AgentRoleExecution, string> = { "read-only": "只读", "text-edit": "可改文字", "workspace-write": "可改文件、运行命令", operate: "可调用业务能力" };
 
@@ -463,7 +480,7 @@ export function agentRegistration(ownerId: string, source: AgentDefinitionSource
     const overridePolicy = declared.get(text.prompt_id)?.override_policy ?? text.override_policy;
     const prompt: AgentPromptRegistration = { prompt_id: text.prompt_id, version: text.version, kind: "agent", layer, title,
       purpose: purpose ?? (users.length ? `组成角色：${users.join("、")}` : "未被任何角色使用"),
-      used_by: side ? [side.title] : users,
+      used_by: side ? [side.used_by] : users.map(literal => ({ literal })),
       ...(overridePolicy ? { override_policy: overridePolicy } : {}),
       body: text.body, ...(text.body_by_locale ? { body_by_locale: text.body_by_locale } : {}) };
     if (purpose === undefined && composed.length) rememberComposedRoles(prompt, composed.map(role => role.role_id));
@@ -486,12 +503,11 @@ function selectedBody<T extends { body: string; body_by_locale?: Readonly<Record
   return { ...selected, body: agentBodyIn({ body: selected.body, body_by_locale }, locale) };
 }
 
-/** A signed package's source, as its role material names it; none for the system and an unsigned Plugin. */
-const signedSourceOf = ({ source }: AgentDefinitionRegistration): SignedAgentReference["source"] | undefined => source.kind === "plugin" && source.publisher_signature
-  ? { kind: "plugin", plugin_id: source.plugin_id, plugin_version: source.plugin_version, publisher_signature: source.publisher_signature } : undefined;
-/** Running signed installations across scopes, each with its install id. */
-const signedScopes = (scopes: ReadonlyMap<string, ReadonlyMap<string, AgentDefinitionRegistration>>): Array<[string, AgentDefinitionRegistration]> =>
-  [...scopes.values()].flatMap(scope => [...scope].filter(([, owner]) => offering(owner) && signedSourceOf(owner)));
+/** A signed package's Skills are listed per installation, since the Skill catalog's `SkillRef` names one; the system's and other Plugins' once. */
+const signedPackage = ({ source }: AgentDefinitionRegistration): boolean => source.kind === "plugin" && Boolean(source.publisher_signature);
+/** Running installations across scopes, each with its install id; the Host's own registrations (scope `""`) are none. */
+const installationScopes = (scopes: ReadonlyMap<string, ReadonlyMap<string, AgentDefinitionRegistration>>): Array<[string, AgentDefinitionRegistration]> =>
+  [...scopes.values()].flatMap(scope => [...scope].filter(([installId, owner]) => installId !== "" && offering(owner)));
 
 /** The Home's remembered installation declarations (PG-051 Q1 b), opened once. */
 export function agentDeclarationsFor(homeDirectory: string): AgentDeclarations {
@@ -545,7 +561,8 @@ export function withInstructions(registrations: readonly AgentDefinitionRegistra
 /** One instruction as its owner registers it, with the role it works for when it names one. */
 export function instructionRegistration(instruction: InstructionPrompt): AgentPromptRegistration {
   return { prompt_id: instruction.prompt_id, version: instruction.version, kind: "instruction", title: instruction.title, purpose: instruction.purpose,
-    used_by: [...instruction.used_by], ...(instruction.role_id ? { role_id: instruction.role_id } : {}),
+    used_by: structuredClone(instruction.used_by),
+    ...(instruction.role_id ? { role_id: instruction.role_id } : {}),
     ...(instruction.override_policy ? { override_policy: instruction.override_policy } : {}),
     body: instruction.body,
     ...(instruction.body_by_locale ? { body_by_locale: instruction.body_by_locale } : {}) };

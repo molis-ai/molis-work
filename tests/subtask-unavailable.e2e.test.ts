@@ -9,7 +9,7 @@ test("old subtask descriptions use localized placeholders while replies and pers
   const bundled = await build({ entryPoints: ["tests/fixtures/subtask-unavailable.ts"], bundle: true, write: false, format: "iife", globalName: "UnavailableSubtask", platform: "browser" });
   const b = await openBoardBrowser(t, "empty"); if (!b) return;
   for (const [locale, words] of [["en", "Original task description unavailable"], ["zh", "原任务说明不可用"]] as const) {
-    await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/__ui/catalog?lang=${locale}` }, b.sessionId));
+    await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/__ui/catalog?chapter=all&lang=${locale}` }, b.sessionId));
     await b.waitFor("globalThis.molisComposerProgram && window.molisFollow");
     await b.evaluate(bundled.outputFiles[0]!.text);
     await b.evaluate("(async()=>{window.unavailableProbe = await UnavailableSubtask.mountUnavailable()})()");

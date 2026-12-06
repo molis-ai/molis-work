@@ -5,7 +5,6 @@ import { mkdir, rename, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { imagesManifest } from "@molis-ai/molis-work-plugin-images";
-import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   PLUGIN_DATA_EXPORT_FORMAT, PLUGIN_DATA_EXPORT_PERMISSION, PLUGIN_PACKAGE_FILES, pluginDataActions,
@@ -33,8 +32,8 @@ const operate = (client: ActionClient, caller: ActionCallContext, views: readonl
 const THIRD_PARTY_ID = "5e66b395-880b-4d92-bfcc-971e584be24b";
 const SCHEMA = "CREATE TABLE tp_items (id INTEGER PRIMARY KEY, label TEXT NOT NULL);";
 const ACTIONS = { add: "exportable.items.add", list: "exportable.items.list" } as const;
-const DATABASE = { store_name: "tp", version: 1, schema: SCHEMA, read_permission: "tp:read", write_permission: "tp:write" };
-const FILES = { store_name: "files", entries: [{ name: "notes", kind: "directory" as const }], read_permission: "owner-files:read", write_permission: "owner-files:write" };
+const DATABASE = { version: 1, schema: SCHEMA, read_permission: "tp:read", write_permission: "tp:write" };
+const FILES = { entries: [{ name: "notes", kind: "directory" as const }], read_permission: "owner-files:read", write_permission: "owner-files:write" };
 const CODE = `const ADD = ${JSON.stringify(ACTIONS.add)}, LIST = ${JSON.stringify(ACTIONS.list)};
 const bytesOf = base64 => Uint8Array.from(atob(base64), char => char.charCodeAt(0));
 export default {
@@ -194,7 +193,7 @@ test("UPP-06 B2R-06 Images data export reads owner files only from the requested
   const client = home.host.homeActionClient();
   const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: [PLUGIN_DATA_EXPORT_PERMISSION] };
   for (const partition of ["personal", project.project_id]) {
-    const dir = join(partitionRoot(home.home, partition), "plugin-files", installIdentity(imagesManifest), "images", "assets");
+    const dir = join(partitionRoot(home.home, partition), "plugin-files", imagesManifest.plugin_uuid, "assets");
     await mkdir(dir, { recursive: true });
     await writeFile(join(dir, "same-name.png"), partition);
     const db = openImagesDatabase(home.home, partition);

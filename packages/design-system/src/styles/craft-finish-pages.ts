@@ -54,41 +54,27 @@ export const CRAFT_PAGES_STYLES = `  /* A phone: two rows at the foot, the Assis
     ${SHELL} .bar-start .plugin-picker-all { display: inline-grid; place-items: center; color: var(--ink-soft); }
   }
 
-  /* Prompt 与 Character settings: grouped by source, each prompt expandable to edit, the default beside the person's version. */
-  .prompt-settings-notice { margin: 0 0 16px; padding: 12px 12px; border-radius: 8px; box-shadow: 0 0 0 1px var(--line); color: var(--ink-soft); font-size: 13px; }
+  /* 能力包 › 提示词: two groups of object rows (the system's, the plugins'); 编辑 opens one textarea in place under the row. */
   .prompt-settings-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 12px; }
   .prompt-settings-search { flex: 1 1 220px; min-width: 0; }
-  .prompt-group-title { margin: 0 0 8px; font-size: 15px; }
-  .prompt-roles-label { margin: 0 0 4px; font-size: 12px; color: var(--muted); }
-  .prompt-roles { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
-  .prompt-role { display: inline-flex; flex-direction: column; align-items: flex-start; padding: 4px 8px; border: 0; border-radius: 8px; background: transparent; color: inherit; box-shadow: 0 0 0 1px var(--line); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
-  .prompt-role:hover { background: var(--nav-hover); }
-  .prompt-role[aria-pressed="true"] { box-shadow: 0 0 0 1.5px var(--accent); }
   .prompt-role-focus { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 16px; padding: 12px 12px; border-radius: 8px; background: var(--nav-hover); font-size: 13px; }
   .prompt-role-focus p { margin: 4px 0 0; color: var(--muted); }
+  .prompt-row-hint { display: flex; min-width: 0; }
+  .prompt-row-where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .prompt-row-state { flex: none; white-space: pre; }
+  .prompt-editor { display: grid; gap: 8px; }
+  .prompt-editor-text { width: 100%; line-height: 1.6; }
+  .prompt-editor-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+  .prompt-editor-actions > [data-prompt-reset] { margin-right: auto; }
+  .prompt-settings-foot { display: flex; align-items: flex-start; gap: 8px; margin: 24px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+  .prompt-settings-foot > svg { flex: none; width: 14px; height: 14px; margin-top: 2px; }
+  /* The registers' developer account, on 诊断 (and the assistant's own diagnostics reuse it). */
   .prompt-diagnostics-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
   .prompt-diagnostics-owner { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
   .prompt-diagnostics-issues { margin: 4px 0 0; padding-left: 16px; font-size: 12px; }
   .prompt-diagnostics-issue--warning { color: var(--tone-attention, var(--amber)); }
   .prompt-diagnostics-issue--info { color: var(--muted); }
   .prompt-diagnostics-heading { margin: 16px 0 0; font-size: 13px; font-weight: 500; }
-  .prompt-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-  .prompt-row { padding: 8px 12px; border-radius: 8px; box-shadow: 0 0 0 1px var(--line); }
-  .prompt-row-head { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px; }
-  .prompt-row-copy { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-  .prompt-row-copy > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
-  .prompt-row-meta { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
-  .prompt-tag, .prompt-state { font-size: 11px; padding: 1px 8px; border-radius: 6px; box-shadow: 0 0 0 1px var(--line); color: var(--muted); white-space: nowrap; }
-  .prompt-state--user { color: var(--ink); background: var(--nav-active); }
-  .prompt-state--updated { color: var(--amber); }
-  .prompt-editor { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
-  .prompt-editor-text { width: 100%; font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; line-height: 1.55; }
-  .prompt-editor-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .prompt-editor-count { margin-left: auto; font-size: 11px; }
-  .prompt-default summary, .prompt-history summary { cursor: pointer; font-size: 12px; color: var(--muted); }
-  .prompt-default-text { max-height: 260px; overflow: auto; margin: 8px 0 0; padding: 8px; border-radius: 6px; box-shadow: 0 0 0 1px var(--line); white-space: pre-wrap; font-size: 12px; }
-  .prompt-history-list { margin: 8px 0 0; padding-left: 16px; font-size: 12px; color: var(--ink-soft); }
-  @media (max-width: 600px) { .prompt-row-head { grid-template-columns: minmax(0, 1fr); } .prompt-row-meta { justify-content: flex-start; } }
 
   /* The project is its own mark: a letter on the copper of the brand (one hue for every project; the letter tells them apart). */
   .project-monogram {
@@ -217,8 +203,7 @@ export const CRAFT_PAGES_STYLES = `  /* A phone: two rows at the foot, the Assis
   /* Dark reads as three layers: whatever floats (menus, popovers, dialogs, the Assistant panel) sits a step above the
      work surface on --popover, edged by the light ring in its lift rather than by a darker shadow. */
   html[data-resolved-theme="dark"] ${PAGES} :is(.mw-menu, .mw-popover, .navigator-project-menu-popover, .plugin-market-project-popover,
-    .tree-filter, .tui-menu,
-    [data-plugin-picker-popover], .account-global-popover, ${CENTRED_DIALOG},
+    .tree-filter, [data-plugin-picker-popover], .account-global-popover, ${CENTRED_DIALOG},
     dialog.mw-sheet, .assistant-panel) { background-color: var(--popover); }
   ${PAGES} .mw-menu :is([role="menuitem"], [role="option"], button) { transition: background-color 130ms var(--ease-quint), color 130ms var(--ease-quint); }
 
@@ -239,22 +224,22 @@ export const CRAFT_PAGES_STYLES = `  /* A phone: two rows at the foot, the Assis
   }
   /* Empty states draw one picture everywhere: the plugin's glyph on a sheet of paper lying across another,
      the Home card's papers in miniature. No plugin draws its own illustration. */
-  ${PAGES} :is(.mw-empty__mark, .tui-empty-mark) {
+  ${PAGES} .mw-empty__mark {
     position: relative; isolation: isolate; display: grid; place-items: center; box-sizing: border-box; flex: none;
     width: 56px; height: 56px; margin: 0 0 16px; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; color: var(--ink-soft);
   }
-  ${PAGES} :is(.mw-empty__mark, .tui-empty-mark)::before,
-  ${PAGES} :is(.mw-empty__mark, .tui-empty-mark)::after {
+  ${PAGES} .mw-empty__mark::before,
+  ${PAGES} .mw-empty__mark::after {
     content: ""; position: absolute; left: 9px; top: 4px; width: 36px; height: 46px; border-radius: 6px;
   }
-  ${PAGES} :is(.mw-empty__mark, .tui-empty-mark)::after {
+  ${PAGES} .mw-empty__mark::after {
     z-index: 0; background: var(--surface-soft); box-shadow: 0 0 0 1px var(--line); transform: translate(8px, 2px) rotate(9deg);
   }
-  ${PAGES} :is(.mw-empty__mark, .tui-empty-mark)::before {
+  ${PAGES} .mw-empty__mark::before {
     z-index: 1; transform: rotate(-4deg); box-shadow: 0 0 0 1px var(--line), var(--lift-1);
     background: linear-gradient(var(--line) 0 0) 8px 30px / 18px 2px no-repeat, linear-gradient(var(--line) 0 0) 8px 36px / 12px 2px no-repeat, var(--popover);
   }
-  ${PAGES} :is(.mw-empty__mark, .tui-empty-mark) > svg {
+  ${PAGES} .mw-empty__mark > svg {
     position: relative; z-index: 2; width: 20px; height: 20px; stroke-width: 1.6; transform: translate(-1px, -8px) rotate(-4deg); color: var(--ink-soft);
   }
   /* A list that could not be read uses the same picture, marked in the error colour, and always offers Retry. */
@@ -318,7 +303,6 @@ export const CRAFT_PAGES_STYLES = `  /* A phone: two rows at the foot, the Assis
   ${WORKBENCH} [data-kanban-card]:hover { border-color: var(--line-strong); }
   ${WORKBENCH} [data-kanban-card]:is(.is-selected, [aria-current="true"], [aria-selected="true"]) { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
 
-  ${WORKBENCH} .tui-empty { border-radius: var(--r-card); }
 
   /* ─── Arrival ─── */
   /* A surface rises a few pixels the first time it appears (is-arriving, once); shown again it only cross-fades. */

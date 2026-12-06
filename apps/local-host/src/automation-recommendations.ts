@@ -1,6 +1,6 @@
 import { ActionError, bindActionClient, requireSynchronous, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { AUTOMATION_PROVIDER_ID, automationRecommendationActions } from "@molis-ai/molis-work-contracts/services/automation-recommender";
+import { AUTOMATION_PROVIDER_ID, automationRecommendationActions, type AutomationReportSaveResult } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AutomationRecommender, AutomationScanPorts } from "@molis-ai/molis-work-service-automation-recommender";
 import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
@@ -76,19 +76,25 @@ export const automationRecommendationProvider = () => webEntryProvider(AUTOMATIO
   }),
   door.bind(a.preference, (entry, input, caller) => entry.service.change(subject(entry, caller), input, control(entry, caller))),
   door.bind(a.save, (entry, input, caller) => entry.service.save(subject(entry, caller), input.save_token, control(entry, caller),
-    (document, guard) => createReport(entry, caller, document, guard))),
-]);
+    (document, guard) => createReport(entry, caller, document, guard, input.plugin_uuid))),
+], { owner: "workbench", key: "workbench.provider.automation-adoption" });
 
 export const invokeAutomationRecommendation = door.invoke;
 
 async function createReport(entry: RecommendationEntry, original: ActionExecutionContext,
-  input: { title: string; markdown: string; request_id: string }, control: { beforeEffect(): void | Promise<void>; assertCurrent(): void }) {
-  // Save is a fresh person action. The token chooses the frozen draft. The plugin that keeps it, by its `documents` declaration,
-  // still supplies the current write authority; with none, or more than one, in the project there is no telling where it goes.
+  input: { title: string; markdown: string; request_id: string }, control: { beforeEffect(): void | Promise<void>; assertCurrent(): void },
+  pluginUuid?: string): Promise<AutomationReportSaveResult> {
   const takers = await entry.documentTakers();
-  if (takers.length !== 1) throw new ActionError("actions.service_unavailable", takers.length
-    ? "项目里有不止一个能保存文档的插件，暂时不能确定存到哪一个" : "当前项目没有能保存文档的插件，请在项目里启用一个后重试");
-  const definition = takers[0]!.take as ActionDefinition<OnboardingDocumentsInput, OnboardingDocumentsResult>;
+  control.assertCurrent();
+  if (!takers.length) throw new ActionError("actions.service_unavailable", "No document plugin is enabled in this project",
+    { text_key: "common.error.document-plugin-required" });
+  if (pluginUuid === undefined && takers.length > 1) {
+    return { status: "selection_required", candidates: takers.map(taker => ({ plugin_uuid: taker.plugin_id, name: taker.name })) };
+  }
+  const taker = pluginUuid === undefined ? takers[0]! : takers.find(candidate => candidate.plugin_id === pluginUuid);
+  if (!taker) throw new ActionError("actions.input_invalid", "The selected document plugin is unavailable in this project",
+    { text_key: "common.error.document-plugin-unavailable" });
+  const definition = taker.take as ActionDefinition<OnboardingDocumentsInput, OnboardingDocumentsResult>;
   const keeper = bindLocalWebAction(entry.host, entry.project, definition, { signal: original.signal, assertCurrent: control.assertCurrent });
   // The same report always has the same request: its id from the frozen draft, its hash from the text, so a repeat finds the first.
   const request_hash = createHash("sha256").update(JSON.stringify({ title: input.title, markdown: input.markdown })).digest("hex");
@@ -96,6 +102,7 @@ async function createReport(entry: RecommendationEntry, original: ActionExecutio
   const output = await keeper.invoke(definition, { request_id: input.request_id, request_hash, title: input.title, markdown: input.markdown },
     { beforeEffect: async () => { await control.beforeEffect(); }, assert_authority_current: control.assertCurrent });
   const first = output.parts?.[0];
-  if (!first?.subject.id || !first.open.id) throw new ActionError("actions.output_invalid", "文稿已请求保存，暂时无法读取文稿编号");
+  if (!first?.subject?.id || !first.open?.id) throw new ActionError("actions.output_invalid", "The document plugin did not return a document link",
+    { text_key: "common.error.document-link-unavailable" });
   return { document_id: first.subject.id, open: { surface: first.open.surface, id: first.open.id, title: first.open.title } };
 }

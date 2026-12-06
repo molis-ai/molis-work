@@ -62,16 +62,16 @@ AGENTS.md 的硬约束同时有效：新的内置插件只走 Plugin Runtime；�
 
 | 插件 | 目录 `personal` | 实例 | 数据在哪 | 项目分区的 Home 数据 | 宿主适配文件（行数） |
 | --- | --- | --- | --- | --- | --- |
-| Form | 是 | 每个项目一个 | 每个分区一份：`<分区根>/libraries/form.db`（第 107 批起；之前是 `{home}/form/form.db`） | 没有：表里不再有 `project_id`，删项目时整份库随分区目录删掉（`databases.partition.deletion`） | `form-actions.ts` 29、`form-native-plugin-http.ts` 19 |
-| Dataset | 是 | 每个项目一个 | 每个分区一份：`<分区根>/libraries/dataset.db`（第 107 批起；之前是 `{home}/dataset/dataset.db`） | 没有：表里不再有 `project_id`，删项目时整份库随分区目录删掉（`databases.partition.deletion`） | 29、19 |
-| PPT | 是 | 每个项目一个 | 每个分区一份：`<分区根>/libraries/ppt.db`（第 107 批起；之前是 `{home}/ppt/ppt.db`） | 没有：表里不再有 `project_id`，删项目时整份库随分区目录删掉（`databases.partition.deletion`） | 39、19 |
-| Pages | 是 | 每个项目一个 | 每个分区一份：`<分区根>/libraries/pages.db`（第 107 批起；之前是 `{home}/pages/pages.db`） | 没有：表里不再有 `project_id`，删项目时整份库随分区目录删掉（`databases.partition.deletion`） | 39、22 |
-| 灵光 | 是 | 每个项目一个 | 每个分区一份：`<分区根>/libraries/lingguang.db`（第 107 批起；之前是 `{home}/lingguang/lingguang.db`） | 没有：表里不再有 `project_id`，删项目时整份库随分区目录删掉（`databases.partition.deletion`） | 30、38 |
-| Workflows | 是 | 每个项目一个 | 每个分区一份：`<分区根>/libraries/workflows.db`（第 107 批起；之前是 `{home}/workflows/workflows.db`） | 没有：表里不再有 `project_id`，删项目时整份库随分区目录删掉（`databases.partition.deletion`） | 30、23 |
-| Todo | 是 | 每个分区一个 | 每个分区一份：`<分区根>/libraries/todo.db`（第 108 批起；之前是 `{home}/todo/todo.db`） | 没有：表里不再有 `project_id` | 26、22 |
-| Jelly | 是 | 每个分区一个 | 每个分区一份：`<分区根>/libraries/jelly.db`（第 108 批起；之前是 `{home}/jelly/jelly.db`） | 没有：表里不再有 `project_id` | 36、32 |
-| Cognia | 是 | 每个分区一个 | 每个分区一份：`<分区根>/libraries/cognia.db`（第 108 批起；之前是 `{home}/cognia/cognia.db`） | 没有：表里不再有 `project_id` | 21、14 |
-| Images | 是 | 每个分区一个 | 每个分区一份：`<分区根>/libraries/images.db`（第 108 批起；之前是 `{home}/images/images.db`） | 没有：表里不再有 `project_id` | 7、61；另有 `ImagesHostService` |
+| Form | 是 | 每个项目一个 | 每个分区一份：`<分区根>/libraries/<plugin_uuid>.db`（第 107 批起；之前是 `{home}/form/form.db`） | 没有：表里不再有 `project_id`，删项目时整份库随分区目录删掉（`databases.partition.deletion`） | `form-actions.ts` 29、`form-native-plugin-http.ts` 19 |
+| Dataset | 是 | 每个项目一个 | 每个分区一份：`<分区根>/libraries/<plugin_uuid>.db`（第 107 批起；之前是 `{home}/dataset/dataset.db`） | 没有：表里不再有 `project_id`，删项目时整份库随分区目录删掉（`databases.partition.deletion`） | 29、19 |
+| PPT | 是 | 每个项目一个 | 每个分区一份：`<分区根>/libraries/<plugin_uuid>.db`（第 107 批起；之前是 `{home}/ppt/ppt.db`） | 没有：表里不再有 `project_id`，删项目时整份库随分区目录删掉（`databases.partition.deletion`） | 39、19 |
+| Pages | 是 | 每个项目一个 | 每个分区一份：`<分区根>/libraries/<plugin_uuid>.db`（第 107 批起；之前是 `{home}/pages/pages.db`） | 没有：表里不再有 `project_id`，删项目时整份库随分区目录删掉（`databases.partition.deletion`） | 39、22 |
+| 灵光 | 是 | 每个项目一个 | 每个分区一份：`<分区根>/libraries/<plugin_uuid>.db`（第 107 批起；之前是 `{home}/lingguang/lingguang.db`） | 没有：表里不再有 `project_id`，删项目时整份库随分区目录删掉（`databases.partition.deletion`） | 30、38 |
+| Workflows | 是 | 每个项目一个 | 每个分区一份：`<分区根>/libraries/<plugin_uuid>.db`（第 107 批起；之前是 `{home}/workflows/workflows.db`） | 没有：表里不再有 `project_id`，删项目时整份库随分区目录删掉（`databases.partition.deletion`） | 30、23 |
+| Todo | 是 | 每个分区一个 | 每个分区一份：`<分区根>/libraries/<plugin_uuid>.db`（第 108 批起；之前是 `{home}/todo/todo.db`） | 没有：表里不再有 `project_id` | 26、22 |
+| Jelly | 是 | 每个分区一个 | 每个分区一份：`<分区根>/libraries/<plugin_uuid>.db`（第 108 批起；之前是 `{home}/jelly/jelly.db`） | 没有：表里不再有 `project_id` | 36、32 |
+| Cognia | 是 | 每个分区一个 | 每个分区一份：`<分区根>/libraries/<plugin_uuid>.db`（第 108 批起；之前是 `{home}/cognia/cognia.db`） | 没有：表里不再有 `project_id` | 21、14 |
+| Images | 是 | 每个分区一个 | 每个分区一份：`<分区根>/libraries/<plugin_uuid>.db`（第 108 批起；之前是 `{home}/images/images.db`） | 没有：表里不再有 `project_id` | 7、61；另有 `ImagesHostService` |
 | Inbox | 否 | 每个项目一个 | 项目库，表由 Attention 模块建（`ATTENTION_SCHEMA_SQL`） | 不需要：项目库随项目目录一起移走 | 70、92 |
 | Schedule | 否 | 每个项目一个 | 项目库，表由插件在 Manifest 的 `databases.project` 声明（`plugins/native/schedule/src/database.ts`），宿主开库时按声明建 | 不需要 | 26、92；另有 `scheduleReminderActionProvider` |
 | Feed | 否 | 每个项目一个 | 项目库，12 张表都由插件在 Manifest 的 `databases.project` 声明（`plugins/native/feed/src/database.ts`；FI-5 起条目、来源、信号和 Listener 的表也在这里，原先建它们的 Feed、Sources、Signals 模块已删） | 项目库部分不需要；Home 里的 Feed 安全目录（`resolveHomeSecurityDirectory`，`packages/storage/src/adapters/local-security-paths.ts`）放密钥文件，有没有按项目分区的内容由 Feed 自己的计划核 | 已迁（FI-4～7）：宿主不再有 Feed 的适配文件（`feed-native-plugin-http.ts` 在 `e5d3cdaeb` 删，页面路由进了 Feed 的 Manifest），也不在 `content-action-providers.ts` 的 `nativeContentProviders` 里登记；仍 import Feed 的宿主文件 12 个（`git grep -l "@molis-ai/molis-work-plugin-feed" -- apps/local-host/src`，本表原记 29 个），其中按 Feed 命名的页面投影（`feed_source_catalog`、舞台的 `feedItem` 端口）归 PG-060 |
@@ -92,7 +92,7 @@ AGENTS.md 的硬约束同时有效：新的内置插件只走 Plugin Runtime；�
 
 | 插件 | 为什么现在不能是 Runtime 插件（代码事实） | 例外期间仍要守的 |
 | --- | --- | --- |
-| Goals | 已于第 44 批完成插件同等地位收口（PEQ-01～17）：不再声明 `always_on`，新项目不默认装，可移除且移除后数据保留；Goal 的表由 Goals 在 Manifest `databases.project` 声明；项目指导、可信决定、要求与认可、对象工作终端均已迁回平台能力；CLI、MCP、工作台与宿主已清空对 Goals 包的直接依赖（仅留项目库 5→6/6→7 两处已登记的历史数据迁移例外），由 PEQ-03 门禁守住；样式随包按需加载（`goals.css`） | 不新增平台对原生插件包的直接 import（`scripts/gates/platform-plugin-imports.mjs`）；历史迁移例外待删除条件满足后连段清除；动作仍在统一目录里 |
+| Goals | 已于第 44 批完成插件同等地位收口（PEQ-01～17）：不再声明 `always_on`，新项目不默认装，可移除且移除后数据保留；Goal 的表由 Goals 在 Manifest `databases.project` 声明；项目指导、可信决定、要求与认可均已迁回平台能力，Goals 不再用终端（决定 77）；CLI、MCP、工作台与宿主已清空对 Goals 包的直接依赖（仅留项目库 5→6/6→7 两处已登记的历史数据迁移例外），由 PEQ-03 门禁守住；样式随包按需加载（`goals.css`） | 不新增平台对原生插件包的直接 import（`scripts/gates/platform-plugin-imports.mjs`）；历史迁移例外待删除条件满足后连段清除；动作仍在统一目录里 |
 | Artifacts | `project-plugins.ts`（已装插件也跑在它这套平台上，第 47 批）先构造 `ArtifactsModule`、`ProcessItemsModule`，再交给 `createPluginPlatform`，Runtime 给所有插件的 `services.artifacts`、`services.processItems` 就建在它上面；它自己再当 Runtime 插件，就要靠自己提供的服务启动自己（推断）。`artifact-native-plugin-http.ts` 208 行 | 同上；成果库规则不变（`artifacts.produces` 声明，宿主拒绝未声明的写入） |
 | Sessions | 宿主持有会话注册表（`project-host.ts` 的 `this.sessions`），传给 `workActionProvider` 和 `projectWorkspaceActionProvider` | 同上 |
 | 插件创作台 | 它创建并管理其他插件的安装：`installed-plugin-host.ts` 依赖 `AgentBuilderStore`；宿主侧 `apps/local-host/src/plugin-builder/` 有 16 个文件 2,181 行 | 同上；生成插件仍走统一目录与沙箱 |

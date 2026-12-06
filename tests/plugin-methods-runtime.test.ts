@@ -17,7 +17,7 @@ import type { PluginMethodDeclaration, PluginMethodDefinition } from "@molis-ai/
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { ensureStorageSpace, readStorageSpace, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, homeAgentDefinitions, homeStores, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, homeAgentDefinitions, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { pagesManifest, pagesSkills } from "@molis-ai/molis-work-plugin-pages";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
@@ -53,7 +53,7 @@ function platformIn(home: string) {
     artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
     processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
     ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
-    home: { directory: home, completeText: () => undefined, stores: homeStores(), consents: new MemoryPluginConsentLedger(),
+    home: { directory: home, completeText: () => undefined, consents: new MemoryPluginConsentLedger(),
       assertStorageOwner: () => { throw new Error("this platform holds no Home storage owner"); } } });
   const installId = (pluginId = PLUGIN_ID) => platform.runtime.list().find(record => record.plugin_id === pluginId)!.install_id;
   return { store, platform, installId };
@@ -180,7 +180,7 @@ test("RAC-191 PG-051 V-05 a running definition's Agent block registers its roles
       assert.deepEqual(registry.roles().filter(role => role.owner_id === AGENT_ID).map(role => [role.role_id, role.name, role.prompt_keys]), [["checker", "核对员", [`${AGENT_ID}/probe-role`]]]);
       const [prompt] = registry.prompts().filter(view => view.owner_id === AGENT_ID);
       assert.equal(prompt?.kind, "agent");
-      registry.save(prompt!.key, "按清单逐项核对，先列出缺的", null, "tester");
+      registry.save(prompt!.key, "按清单逐项核对，先列出缺的", "tester");
       assert.equal(registry.effective(AGENT_ID, text).body, "按清单逐项核对，先列出缺的", "a run gets the person's version");
       await first.platform.runtime.stop(first.installId(AGENT_ID));
       // Stopped, it stays in the person's settings as not running (PG-051 Q1 b), with the edit kept.
@@ -218,7 +218,7 @@ test("RAC-193 PG-051 two installations side by side: one stopping leaves the oth
       const notes = () => registry.registrations().find(row => row.owner_id === AGENT_PROBE)?.notes ?? [];
       assert.ok(notes().some(note => note.includes("此插件有多个安装")), JSON.stringify(notes()));
       const [view] = registry.prompts().filter(item => item.owner_id === AGENT_PROBE);
-      registry.save(view!.key, "先列出缺的", null, "tester");
+      registry.save(view!.key, "先列出缺的", "tester");
       await first.platform.runtime.stop(ids(first)[0]!);
       assert.deepEqual(listed(home, AGENT_PROBE), ["triage@1"], "the other installation still runs: its method stays");
       assert.deepEqual(promptsOf(home), ["probe-role:enabled"]);

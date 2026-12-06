@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
 import { ActionService } from "@molis-ai/molis-work-kernel";
@@ -26,8 +26,16 @@ test("BRC-04 · one background search directory refreshes the two changed source
   const page = (await call(pagesActions.create, { title: "Refresh document", body: document("heliotrope") })).document;
   const form = (await call(formActions.create, { title: "Refresh form" })).form;
   const editedForm = (await call(formActions.update, { id: form.id, read_version: form.version, description: "heliotrope" })).form;
+  const bus = pluginPagesFor(home.home).events;
+  const seed = Promise.withResolvers<void>();
+  const stopSeed = bus.listen(frame => {
+    if (frame.kind === "attention" && frame.partition_id === project.project_id) seed.resolve();
+  });
+  t.after(stopSeed);
   await call(goalsActions.create, { title: "heliotrope", idempotency_key: "search-refresh-goal" });
 
+  await seed.promise;
+  stopSeed();
   // Expire registration and seed command timers while no sources are indexed. The first search builds all three.
   t.mock.timers.tick(800);
   assert.deepEqual((await search("heliotrope")).hits.map(hit => hit.plugin_id).sort(), [...plugins].sort());
@@ -61,8 +69,19 @@ test("BRC-04 · one background search directory refreshes the two changed source
     return invoke.apply(this, args);
   });
 
+  // The debounce starts on delivery of the two search invalidations.
+  const sources = new Set([PAGES_PLUGIN_ID, FORM_PLUGIN_ID]);
+  const delivered = Promise.withResolvers<void>();
+  const stop = bus.listen(frame => {
+    if (frame.kind !== "invalidate" || frame.partition_id !== project.project_id || !frame.topics.includes("search")) return;
+    sources.delete(frame.plugin_uuid);
+    if (!sources.size) delivered.resolve();
+  });
+  t.after(stop);
   await call(pagesActions.update, { id: page.id, body: document("vermillion") });
   await call(formActions.update, { id: form.id, read_version: editedForm.version, description: "vermillion" });
+  await delivered.promise;
+  stop();
   measuring = true;
   try {
     // Fire search's 800ms timer. The independent Knowledge timer is due at 2s and stays pending.

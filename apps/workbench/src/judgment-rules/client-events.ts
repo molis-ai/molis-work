@@ -30,7 +30,6 @@ export const FUNCTIONS_CLIENT_EVENTS_PART = `  const getRule = async (id) => (aw
   };
   bench.addEventListener("molis-work:select-item", (event) => {
     const id = event.detail?.itemId;
-    if (event.detail?.invalidate && id === undefined) return;
     if (!id) { selectSeq++; openingId = null; return; }
     if (sel?.id === id) {
       bench.setAttribute("data-expanded", "true"); workspace.hidden = false; return;
@@ -289,7 +288,7 @@ export const FUNCTIONS_CLIENT_EVENTS_PART = `  const getRule = async (id) => (aw
         showNote(error, true);
         if (error.code === "functions.provider_not_configured" || error.code === "actions.connection_required") {
           const link = document.createElement("a");
-          const connection = new URL("/capabilities/connections", location.origin);
+          const connection = new URL("/settings/connections", location.origin);
           connection.searchParams.set("connector", "typesafe");
           const current = page.address();
           for (const key of ["project", "desktop"]) if (current.searchParams.has(key)) connection.searchParams.set(key, current.searchParams.get(key));

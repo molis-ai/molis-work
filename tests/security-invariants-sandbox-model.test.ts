@@ -10,7 +10,7 @@ import { PLUGIN_MODEL_LIMITS, type PluginDefinition, type PluginManifest, type P
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { MemoryPluginConsentLedger, PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, homeStores, seedDemoBoard, type HostCompleteText, type HostTextRequestOptions } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, seedDemoBoard, type HostCompleteText, type HostTextRequestOptions } from "@molis-ai/molis-work-app-local-host";
 import { codePackageServices, servicesCode, type StartedPackage } from "./fixtures/code-package-services.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { setInstallGrant } from "./fixtures/runtime-grants.js";
@@ -26,9 +26,9 @@ import { setInstallGrant } from "./fixtures/runtime-grants.js";
 const MODEL_INVOKE = "model:invoke";
 const PLUGIN_ID = "f01fa9ec-2cea-4986-ba5f-544135b3c26d";
 
-const summarize = defineInstructionPrompt({ owner_id: PLUGIN_ID, prompt_id: "summarize", version: 1, title: "摘要", purpose: "把材料压成一句话", used_by: ["探针"], body: "把下面的材料压成一句话。" });
-const tone = defineInstructionPrompt({ owner_id: PLUGIN_ID, prompt_id: "tone", version: 1, title: "语气", purpose: "让回答保持平实", used_by: ["探针"], body: "回答要平实、简短。" });
-const foreign = defineInstructionPrompt({ owner_id: "d81a4999-98b8-4591-b491-d0ab858a3f9c", prompt_id: "summarize", version: 1, title: "别人的", purpose: "不是本插件的", used_by: ["探针"], body: "别人的指令正文。" });
+const summarize = defineInstructionPrompt({ owner_id: PLUGIN_ID, prompt_id: "summarize", version: 1, title: "摘要", purpose: "把材料压成一句话", used_by: [{ literal: "探针" }], body: "把下面的材料压成一句话。" });
+const tone = defineInstructionPrompt({ owner_id: PLUGIN_ID, prompt_id: "tone", version: 1, title: "语气", purpose: "让回答保持平实", used_by: [{ literal: "探针" }], body: "回答要平实、简短。" });
+const foreign = defineInstructionPrompt({ owner_id: "d81a4999-98b8-4591-b491-d0ab858a3f9c", prompt_id: "summarize", version: 1, title: "别人的", purpose: "不是本插件的", used_by: [{ literal: "探针" }], body: "别人的指令正文。" });
 /** One of the plugin's own ids that its definition does not register. */
 const freeform = { ...summarize, prompt_id: "freeform" };
 
@@ -96,7 +96,7 @@ async function rig(t: TestContext, model = standIn(), options: { instructions?: 
     artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
     processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
     ui: new UiHost(), privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest),
-    home: { directory, completeText: () => model.complete, stores: homeStores(), consents: new MemoryPluginConsentLedger(),
+    home: { directory, completeText: () => model.complete, consents: new MemoryPluginConsentLedger(),
       assertStorageOwner: () => { throw new Error("this platform holds no Home storage owner"); } } });
   t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
   const outcomes: Outcome[] = [], refused: string[][] = [];

@@ -66,7 +66,6 @@ export interface ConfigureGoalEventsApplicationInput {
     goal_id: string;
     actor_id: string;
     actor_kind?: "user" | "runtime";
-    expected_version: number;
     idempotency_key: string;
     types?: GoalEventTypeDefinitionInput[];
     requirement_bindings?: GoalEventRequirementBinding[];
@@ -78,7 +77,6 @@ export interface ConfigureGoalEventsInput {
     goal_id: string;
     actor_id: string;
     actor_kind?: "user" | "runtime";
-    expected_version: number;
     idempotency_key: string;
     types?: GoalEventTypeDefinitionInput[];
     requirement_bindings?: GoalEventRequirementBinding[];
@@ -987,7 +985,11 @@ export interface GoalInputBindingRecord {
 }
 
 export interface GoalInputBindingsApi {
-    list(): GoalInputBindingRecord[];
+    list(page?: {
+        goal_id?: string | null;
+        after?: readonly [string, string];
+        limit: number;
+    }): GoalInputBindingRecord[];
     register(input: GoalInputBindingRecord): void;
     deactivate?(bindingId: string): boolean;
     acknowledgeSourceChange?(bindingId: string, expectedOldDigest: string, nextDigest: string | null, reason: string): boolean;
@@ -1506,7 +1508,16 @@ export interface GoalsQueryApi {
         include_archived?: boolean;
         include_trashed?: boolean;
     }): GoalRecord[];
+    searchHeaders(projectId: string): {
+        goal_id: string;
+        title: string;
+        updated_at: string;
+        goal_event_cursor: number;
+    }[];
+    directoryWindow(projectId: string, after: Pick<GoalRecord, "updated_at" | "goal_id"> | null, size: number): Pick<GoalRecord, "goal_id" | "title" | "updated_at">[];
     listRelations(projectId: string, goalId?: string): GoalRelationRecord[];
+    relationPage(projectId: string, goalId: string | undefined, request: PageRequest): Page<GoalRelationRecord>;
+    trashedPage(projectId: string, request: PageRequest): Page<GoalRecord>;
     listTrashedGoals(projectId: string): GoalRecord[];
     snapshot(projectId: string): GoalsQuerySnapshot;
     resolvePolicy(projectId: string, goalId: string, strengthen?: Partial<GoalPolicy>): GoalPolicy;
@@ -1911,97 +1922,7 @@ export declare const goalEntryActions: {
     }>;
     readonly treeRead: ActionDefinition<Business<GoalTreeProposalListQuery>, GoalTreeProposalListResult>;
     readonly treeCheck: ActionDefinition<Business<GoalTreeProposalCheckInput>, GoalTreeProposalCheckResult>;
-    readonly treeDecide: {
-        action: {
-            subject_kinds: string[];
-            requires_trusted_decision: true;
-            trusted_decision_request: {
-                capability_id: string;
-                version: number;
-            };
-            invalidates?: readonly import("@molis-ai/molis-work-plugin-sdk").InvalidateTopic[];
-            agent_scenario?: import("@molis-ai/molis-work-contracts/platform/actions").AgentActionScenario;
-            title: string;
-            title_text?: import("@molis-ai/molis-work-contracts/platform/ui").TextRef;
-            description: string;
-            description_text?: import("@molis-ai/molis-work-contracts/platform/ui").TextRef;
-            local_id?: string;
-            kind: "query" | "judgment" | "operation" | "navigation";
-            scope: "home" | "project";
-            effect: import("@molis-ai/molis-work-contracts/platform/actions").EffectClass;
-            external?: true;
-            draft?: true;
-            plugin?: false;
-            scheduling?: "concurrent";
-            authorship?: "session";
-            execution?: import("@molis-ai/molis-work-contracts/platform/actions").ActionExecutionPolicy;
-            audiences: readonly import("@molis-ai/molis-work-contracts/platform/actions").ActionAudience[];
-            permissions: readonly string[];
-            delegation?: import("@molis-ai/molis-work-contracts/platform/actions").ActionDelegationDeclaration | "confirmation-only";
-            trusted_decision_row?: import("@molis-ai/molis-work-contracts/services/project-approvals").TrustedReviewRow;
-            input_schema: import("@molis-ai/molis-work-contracts/platform/actions").ActionSchema;
-            output_schema?: import("@molis-ai/molis-work-contracts/platform/actions").ActionSchema;
-            result_view?: ActionResultView;
-            input_type?: string;
-            output_type?: string;
-            workflow_content?: import("@molis-ai/molis-work-contracts/platform/actions").WorkflowContentStation;
-            search_source?: import("@molis-ai/molis-work-contracts/platform/actions").SearchSourceDeclaration;
-            file_source?: import("@molis-ai/molis-work-contracts/platform/actions").FileSourceDeclaration;
-            composer_source?: import("@molis-ai/molis-work-contracts/platform/composer").ComposerSourceDeclaration;
-            thread_source?: {
-                readonly role: "context" | "reply";
-                readonly subject_kind: string;
-            };
-            placement_relation?: import("@molis-ai/molis-work-contracts/platform/actions").PlacementRelationDeclaration;
-            subject_offer_choices?: readonly import("@molis-ai/molis-work-contracts/platform/actions").SubjectOfferChoice[];
-            fragment_offer_choices?: readonly import("@molis-ai/molis-work-contracts/platform/actions").FragmentOfferChoice[];
-            intake?: ActionIntake;
-            attach?: import("@molis-ai/molis-work-contracts/platform/actions").ActionAttach;
-            required_scene?: {
-                readonly scene_id: string;
-                readonly version: number;
-            };
-            result_scene?: import("@molis-ai/molis-work-contracts/platform/actions").ActionSceneReference;
-            required_actions?: readonly import("@molis-ai/molis-work-contracts/platform/actions").ActionReference[];
-            required_roles?: readonly {
-                readonly input_type: string;
-                readonly output_type: string;
-            }[];
-            input_subject?: {
-                readonly id: string;
-                readonly expected_revision?: string;
-            };
-            result_subject?: {
-                readonly id: string;
-                readonly revision?: string;
-            };
-            background_job?: {
-                readonly status: {
-                    readonly capability_id: string;
-                    readonly version: number;
-                };
-                readonly id: string;
-                readonly input: string;
-                readonly state: string;
-                readonly done: readonly string[];
-                readonly failed: readonly string[];
-            };
-            undo?: {
-                readonly capability_id: string;
-                readonly version: number;
-                readonly input: Readonly<Record<string, string | readonly [string]>>;
-            };
-        };
-        __types__?: {
-            input: Business<GoalTreeProposalDecideInput>;
-            output: GoalTreeProposalDecisionResult<never>;
-        } | undefined;
-        operation: "query" | "command";
-        provider_id?: string;
-        capability_id: string;
-        version: number;
-        action_provider?: import("@molis-ai/molis-work-contracts/platform/actions").ActionProvider;
-    };
+    readonly treeDecide: ActionDefinition<Business<GoalTreeProposalDecideInput>, GoalTreeProposalDecisionResult<never>>;
     readonly treeReview: {
         action: {
             audiences: readonly ["user"];
@@ -2103,97 +2024,7 @@ export declare const goalEntryActions: {
         observed_event_cursor: number;
     }>;
     readonly snapshot: ActionDefinition<Record<string, never>, BoardSnapshot>;
-    readonly decide: {
-        action: {
-            subject_kinds: string[];
-            requires_trusted_decision: true;
-            trusted_decision_request: {
-                capability_id: string;
-                version: number;
-            };
-            invalidates?: readonly import("@molis-ai/molis-work-plugin-sdk").InvalidateTopic[];
-            agent_scenario?: import("@molis-ai/molis-work-contracts/platform/actions").AgentActionScenario;
-            title: string;
-            title_text?: import("@molis-ai/molis-work-contracts/platform/ui").TextRef;
-            description: string;
-            description_text?: import("@molis-ai/molis-work-contracts/platform/ui").TextRef;
-            local_id?: string;
-            kind: "query" | "judgment" | "operation" | "navigation";
-            scope: "home" | "project";
-            effect: import("@molis-ai/molis-work-contracts/platform/actions").EffectClass;
-            external?: true;
-            draft?: true;
-            plugin?: false;
-            scheduling?: "concurrent";
-            authorship?: "session";
-            execution?: import("@molis-ai/molis-work-contracts/platform/actions").ActionExecutionPolicy;
-            audiences: readonly import("@molis-ai/molis-work-contracts/platform/actions").ActionAudience[];
-            permissions: readonly string[];
-            delegation?: import("@molis-ai/molis-work-contracts/platform/actions").ActionDelegationDeclaration | "confirmation-only";
-            trusted_decision_row?: import("@molis-ai/molis-work-contracts/services/project-approvals").TrustedReviewRow;
-            input_schema: import("@molis-ai/molis-work-contracts/platform/actions").ActionSchema;
-            output_schema?: import("@molis-ai/molis-work-contracts/platform/actions").ActionSchema;
-            result_view?: ActionResultView;
-            input_type?: string;
-            output_type?: string;
-            workflow_content?: import("@molis-ai/molis-work-contracts/platform/actions").WorkflowContentStation;
-            search_source?: import("@molis-ai/molis-work-contracts/platform/actions").SearchSourceDeclaration;
-            file_source?: import("@molis-ai/molis-work-contracts/platform/actions").FileSourceDeclaration;
-            composer_source?: import("@molis-ai/molis-work-contracts/platform/composer").ComposerSourceDeclaration;
-            thread_source?: {
-                readonly role: "context" | "reply";
-                readonly subject_kind: string;
-            };
-            placement_relation?: import("@molis-ai/molis-work-contracts/platform/actions").PlacementRelationDeclaration;
-            subject_offer_choices?: readonly import("@molis-ai/molis-work-contracts/platform/actions").SubjectOfferChoice[];
-            fragment_offer_choices?: readonly import("@molis-ai/molis-work-contracts/platform/actions").FragmentOfferChoice[];
-            intake?: ActionIntake;
-            attach?: import("@molis-ai/molis-work-contracts/platform/actions").ActionAttach;
-            required_scene?: {
-                readonly scene_id: string;
-                readonly version: number;
-            };
-            result_scene?: import("@molis-ai/molis-work-contracts/platform/actions").ActionSceneReference;
-            required_actions?: readonly import("@molis-ai/molis-work-contracts/platform/actions").ActionReference[];
-            required_roles?: readonly {
-                readonly input_type: string;
-                readonly output_type: string;
-            }[];
-            input_subject?: {
-                readonly id: string;
-                readonly expected_revision?: string;
-            };
-            result_subject?: {
-                readonly id: string;
-                readonly revision?: string;
-            };
-            background_job?: {
-                readonly status: {
-                    readonly capability_id: string;
-                    readonly version: number;
-                };
-                readonly id: string;
-                readonly input: string;
-                readonly state: string;
-                readonly done: readonly string[];
-                readonly failed: readonly string[];
-            };
-            undo?: {
-                readonly capability_id: string;
-                readonly version: number;
-                readonly input: Readonly<Record<string, string | readonly [string]>>;
-            };
-        };
-        __types__?: {
-            input: GoalDecisionActionInput;
-            output: GoalEventDecisionResult;
-        } | undefined;
-        operation: "query" | "command";
-        provider_id?: string;
-        capability_id: string;
-        version: number;
-        action_provider?: import("@molis-ai/molis-work-contracts/platform/actions").ActionProvider;
-    };
+    readonly decide: ActionDefinition<GoalDecisionActionInput, GoalEventDecisionResult>;
     readonly eventReview: {
         action: {
             audiences: readonly ["user"];
@@ -2384,118 +2215,28 @@ export declare const goalEntryActions: {
         readonly version: number;
         readonly action_provider?: import("@molis-ai/molis-work-contracts/platform/actions").ActionProvider;
     };
-    readonly inputsReviewChange: {
-        readonly action: {
-            readonly scheduling: "concurrent";
-            readonly subject_kinds: string[];
-            readonly requires_trusted_decision: true;
-            readonly trusted_decision_request: {
-                capability_id: string;
-                version: number;
-            };
-            readonly invalidates?: readonly import("@molis-ai/molis-work-plugin-sdk").InvalidateTopic[];
-            readonly agent_scenario?: import("@molis-ai/molis-work-contracts/platform/actions").AgentActionScenario;
-            readonly title: string;
-            readonly title_text?: import("@molis-ai/molis-work-contracts/platform/ui").TextRef;
-            readonly description: string;
-            readonly description_text?: import("@molis-ai/molis-work-contracts/platform/ui").TextRef;
-            readonly local_id?: string;
-            readonly kind: "query" | "judgment" | "operation" | "navigation";
-            readonly scope: "home" | "project";
-            readonly effect: import("@molis-ai/molis-work-contracts/platform/actions").EffectClass;
-            readonly external?: true;
-            readonly draft?: true;
-            readonly plugin?: false;
-            readonly authorship?: "session";
-            readonly execution?: import("@molis-ai/molis-work-contracts/platform/actions").ActionExecutionPolicy;
-            readonly audiences: readonly import("@molis-ai/molis-work-contracts/platform/actions").ActionAudience[];
-            readonly permissions: readonly string[];
-            readonly delegation?: import("@molis-ai/molis-work-contracts/platform/actions").ActionDelegationDeclaration | "confirmation-only";
-            readonly trusted_decision_row?: import("@molis-ai/molis-work-contracts/services/project-approvals").TrustedReviewRow;
-            readonly input_schema: import("@molis-ai/molis-work-contracts/platform/actions").ActionSchema;
-            readonly output_schema?: import("@molis-ai/molis-work-contracts/platform/actions").ActionSchema;
-            readonly result_view?: ActionResultView;
-            readonly input_type?: string;
-            readonly output_type?: string;
-            readonly workflow_content?: import("@molis-ai/molis-work-contracts/platform/actions").WorkflowContentStation;
-            readonly search_source?: import("@molis-ai/molis-work-contracts/platform/actions").SearchSourceDeclaration;
-            readonly file_source?: import("@molis-ai/molis-work-contracts/platform/actions").FileSourceDeclaration;
-            readonly composer_source?: import("@molis-ai/molis-work-contracts/platform/composer").ComposerSourceDeclaration;
-            readonly thread_source?: {
-                readonly role: "context" | "reply";
-                readonly subject_kind: string;
-            };
-            readonly placement_relation?: import("@molis-ai/molis-work-contracts/platform/actions").PlacementRelationDeclaration;
-            readonly subject_offer_choices?: readonly import("@molis-ai/molis-work-contracts/platform/actions").SubjectOfferChoice[];
-            readonly fragment_offer_choices?: readonly import("@molis-ai/molis-work-contracts/platform/actions").FragmentOfferChoice[];
-            readonly intake?: ActionIntake;
-            readonly attach?: import("@molis-ai/molis-work-contracts/platform/actions").ActionAttach;
-            readonly required_scene?: {
-                readonly scene_id: string;
-                readonly version: number;
-            };
-            readonly result_scene?: import("@molis-ai/molis-work-contracts/platform/actions").ActionSceneReference;
-            readonly required_actions?: readonly import("@molis-ai/molis-work-contracts/platform/actions").ActionReference[];
-            readonly required_roles?: readonly {
-                readonly input_type: string;
-                readonly output_type: string;
-            }[];
-            readonly input_subject?: {
-                readonly id: string;
-                readonly expected_revision?: string;
-            };
-            readonly result_subject?: {
-                readonly id: string;
-                readonly revision?: string;
-            };
-            readonly background_job?: {
-                readonly status: {
-                    readonly capability_id: string;
-                    readonly version: number;
-                };
-                readonly id: string;
-                readonly input: string;
-                readonly state: string;
-                readonly done: readonly string[];
-                readonly failed: readonly string[];
-            };
-            readonly undo?: {
-                readonly capability_id: string;
-                readonly version: number;
-                readonly input: Readonly<Record<string, string | readonly [string]>>;
-            };
-        };
-        readonly __types__?: {
-            input: {
-                readonly binding_id: string;
-                readonly decision: "adopt_latest";
-                readonly goal_id: string;
-                readonly expected_old_digest: string;
-                readonly observed_new_digest: string;
-                readonly note?: string | undefined;
-            } | {
-                readonly binding_id: string;
-                readonly decision: "remove";
-                readonly goal_id: string;
-                readonly expected_old_digest: string;
-                readonly note?: string | undefined;
-                readonly observed_new_digest?: string | undefined;
-            };
-            output: {
-                decision: "adopt_latest";
-                binding_id: string;
-                snapshot_digest: string;
-            } | {
-                decision: "remove";
-                binding_id: string;
-            };
-        } | undefined;
-        readonly operation: "query" | "command";
-        readonly provider_id?: string;
-        readonly capability_id: string;
-        readonly version: number;
-        readonly action_provider?: import("@molis-ai/molis-work-contracts/platform/actions").ActionProvider;
-    };
+    readonly inputsReviewChange: ActionDefinition<{
+        readonly binding_id: string;
+        readonly decision: "adopt_latest";
+        readonly goal_id: string;
+        readonly expected_old_digest: string;
+        readonly observed_new_digest: string;
+        readonly note?: string | undefined;
+    } | {
+        readonly binding_id: string;
+        readonly decision: "remove";
+        readonly goal_id: string;
+        readonly expected_old_digest: string;
+        readonly note?: string | undefined;
+        readonly observed_new_digest?: string | undefined;
+    }, {
+        decision: "adopt_latest";
+        binding_id: string;
+        snapshot_digest: string;
+    } | {
+        decision: "remove";
+        binding_id: string;
+    }>;
     readonly inputsConfirm: ActionDefinition<{
         goal_id: string;
         source: {

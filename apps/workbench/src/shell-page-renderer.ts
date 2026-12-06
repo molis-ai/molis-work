@@ -232,7 +232,7 @@ function renderShellMainBody<TView extends WorkbenchShellPageView>(input: ShellM
   const { readText, escapeHtml, icon, renderIconSprite, renderDesktopProjectChrome, renderProjectCorner } = owners;
   const { page, parts, offered, initialDesktopDirectory, directoryEmpty } = selection;
   const appearance = owners.appearance?.current();
-  const settingsDirectory = `${renderSettingsDirectorySection(primitives, enabledPlugins, desktopShell)}${view.project ? renderProjectSettingsDirectorySection(primitives) : ""}`;
+  const settingsDirectory = `${renderSettingsDirectorySection(primitives, enabledPlugins)}${view.project ? renderProjectSettingsDirectorySection(primitives) : ""}`;
   const settingsSurfaces = `${renderSettingsWorkSurface(primitives, `${view.route_prefix || ""}/?settings=appearance`,
     appearance && owners.appearance ? { current: appearance, choices: owners.appearance.choices() } : undefined)}${view.project ? renderProjectSettingsWorkSurface({ ...primitives, projectDeletionLabels: owners.projectDeletionLabels }, view.project, desktopShell) : ""}`;
   const defer = deferredSurfaces(enabledPlugins, view, directory);
@@ -244,7 +244,7 @@ function renderShellMainBody<TView extends WorkbenchShellPageView>(input: ShellM
   ${renderPluginDirectoryData([...directory, ...hostSurfaceDirectory().filter(surface => !directory.some(entry => entry.id === surface.id))], offered.map(entry => entry.id), places)}
   ${renderPluginTabTitlesData(pluginTabTitles(directory))}
   <div class="app">
-    <main class="immersive-workspace${parts?.workspace_classes?.length ? ` ${escapeHtml(parts.workspace_classes.join(" "))}` : ""}${directoryEmpty ? " is-plugin-directory-empty" : ""}" data-workspace data-mobile-view="document" data-workspace-mode="graph">
+    <main class="immersive-workspace${directoryEmpty ? " is-plugin-directory-empty" : ""}" data-workspace data-mobile-view="document" data-workspace-mode="graph">
       ${renderImmersiveHeader(primitives, desktopShell, sideTabs, {
         enabled: enabledPlugins,
         rail: renderPluginRail(primitives, enabledPlugins, directory),
@@ -285,8 +285,7 @@ function renderShellMainBody<TView extends WorkbenchShellPageView>(input: ShellM
   ${page?.after_global_search ?? ""}
   <div class="mw-toast toast" data-toast data-settings-toast role="status" aria-live="polite"></div>${renderProjectReferenceDialog(readText)}${renderAppearanceNotice(appearance)}
   ${bootstrap ? `<script id="${escapeHtml(bootstrap.id)}" type="application/json">${JSON.stringify(bootstrap.value).replaceAll("<", "\\u003c")}</script>` : ""}
-  <script src="/assets/molis-work-mainline.js"></script><script src="/assets/molis-work-workbench.js"></script>${knowledgeClientTag()}
-  ${parts?.terminal_client ? '<script src="/desktop/pty-client.js"></script>' : ""}`;
+  <script src="/assets/molis-work-mainline.js"></script><script src="/assets/molis-work-workbench.js"></script>${knowledgeClientTag()}`;
 }
 
 const SHELL_DOCUMENT_PREAMBLE = `<!--
@@ -305,7 +304,7 @@ export function createWorkbenchShellPageRenderer<TView extends WorkbenchShellPag
   const { readText, escapeHtml, icon, htmlLang, controlTokenMeta, themeBootstrapScript, prefixLocalLinks, renderWorkbenchDocument, stageModel } = owners;
   const primitives = { readText, escapeHtml, icon, htmlLang };
 
-  function renderMolisWorkWeb(view: TView, controlToken = "", desktopShell = false): string {
+  function renderMolisWorkWeb(view: TView, controlToken = "", desktopShell = false, eventCursor?: string): string {
     const enabledPlugins = shownPagePlugins(view);
     const declared = renderDeclaredStages({
       enabled: enabledPlugins,
@@ -334,7 +333,7 @@ export function createWorkbenchShellPageRenderer<TView extends WorkbenchShellPag
       preamble_html: SHELL_DOCUMENT_PREAMBLE,
       lang: htmlLang(),
       title,
-      head_before_title_html: controlTokenMeta(controlToken) + projectedPageText(view, owners.catalogTextPacks),
+      head_before_title_html: controlTokenMeta(controlToken) + (eventCursor ? `<meta name="molis-work-event-cursor" content="${escapeHtml(eventCursor)}">` : "") + projectedPageText(view, owners.catalogTextPacks),
       head_html: `<script>${themeBootstrapScript};${homeToolKeysScript()};${widthPreference}</script>
   <link rel="stylesheet" href="__WORKBENCH_CSS__">${pluginShellStyleLinks(enabledPlugins)}${appearanceHead(appearance)}`,
       body_attributes: {

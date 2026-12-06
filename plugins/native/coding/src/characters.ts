@@ -2,7 +2,7 @@ import { codingFailure } from "./words.js";
 import type { CharacterImportedSkillEntry, PersonalCharacterRef, ProjectCharacterMemberRef } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 
-/** A role as a session keeps it: one of the person's originals or a member of this project, never a version (the Host pins that). */
+/** A role as a session keeps it: one of the person's originals or a member of this project, resolved when the round starts. */
 export type CodingRoleRef = PersonalCharacterRef | ProjectCharacterMemberRef;
 
 /** A role the person may choose for a session, as the picker shows it, and whether it can be chosen now. */
@@ -30,7 +30,7 @@ export interface SavedCharacter { ref: CodingRoleRef; title: string }
 
 /**
  * The session's chosen role: undefined before any choice, null for none (the Assistant's own role). A saved value that is not a current
- * choice (written before roles had their own versions) is `unreadable`: the person chooses again; it is never swapped for another.
+ * choice without a readable role reference is `unreadable`: the person chooses again; it is never swapped for another.
  */
 export function savedCharacter(context: PluginStartContext, sessionId: string): SavedCharacter | "unreadable" | null | undefined {
   const stored = context.services?.storage?.get(`character:${sessionId}`);

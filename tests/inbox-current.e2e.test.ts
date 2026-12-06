@@ -1,4 +1,4 @@
-import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
+import { notifyPluginPage, pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
@@ -6,13 +6,14 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { definePlugin, type PluginDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import type { ActionDefinition, ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { inboxActions, inboxNextScene, inboxSceneBindingId, INBOX_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-inbox";
+import { INBOX_PLUGIN_ID, inboxActions, inboxNextScene, inboxSceneBindingId, INBOX_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-inbox";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { withFunctionsService } from "../apps/local-host/dist/judgment-rules-host.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { projectPluginRuntime } from "./fixtures/plugin-installations.js";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 
 test("Inbox shows and runs an installed plugin judgment, then withdraws advice while preserving its stopped binding and history", { timeout: 90000 }, async t => {
   // Its plugin is installed by hand into the project's Runtime, which runs it only as an object it was told of (S-75 ⑥).
@@ -64,7 +65,7 @@ test("Inbox shows and runs an installed plugin judgment, then withdraws advice w
     // (a board refresh that lands in the same window adds about four), so the default four seconds is no budget when the machine is busy.
     await waitFor("document.querySelector('[data-inbox-evaluate-status]')?.textContent.includes('已更新')", 15_000);
     assert.ok(inputs.some(input => input.includes("研究原文需要人工确认")));
-    const history = withFunctionsService(homeDirectory, service => service.listJudgments().filter(record => record.scene_id === inboxNextScene.scene_id && record.subject.id === entry.entry_id));
+    const history = withFunctionsService(homeDirectory, service => service.listJudgments().filter(record => record.scene_id === inboxNextScene.scene_id && record.subject.id === attentionEntryKey(entry)));
     assert.equal(history.length, 1); assert.ok(history[0]!.scene_provenance);
     assert.ok(await evaluate("Array.from(document.querySelectorAll('.inbox-next-suggestion')).some(node => node.textContent.includes('先核查'))"));
     assert.equal(feed.getInboxEntry(projectId, entry.entry_id).status, "open");
@@ -104,7 +105,6 @@ test("B27-FF05 Inbox keeps its selected item and the compose draft when a list r
       target[key] = key === "inbox" ? host => {
         const read = host.view.readDocument, toast = host.showToast;
         // A change made elsewhere: the notice another view's invalidation delivers (a page's own invalidation is not sent back to it).
-        inboxFeedback.refresh = () => host.root.dispatchEvent(new CustomEvent('molis-work:select-item',{detail:{invalidate:true}}));
         host.view.readDocument = async (...args) => {
           inboxFeedback.reads++; inboxFeedback.pending++;
           try { return await read(...args); } finally { inboxFeedback.pending--; }
@@ -118,7 +118,7 @@ test("B27-FF05 Inbox keeps its selected item and the compose draft when a list r
   const child = await pluginFrameBrowser(t, b, "inbox");
   await b.navigate(() => b.command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=inbox` }, sessionId));
   await child.waitFor("inboxFeedback.reads > 0 && inboxFeedback.pending === 0");
-  const row = `[data-inbox-row][data-inbox-entry-id="${first.entry_id}"]`;
+  const row = `[data-inbox-row][data-inbox-entry-key="${attentionEntryKey(first)}"]`;
   await child.click(row);
   await child.click("[data-inbox-detail]:not([hidden]) [data-inbox-compose-open]");
   const name = "[data-inbox-compose] [name=title]", instructions = "[data-inbox-compose] [name=instructions]";
@@ -128,12 +128,12 @@ test("B27-FF05 Inbox keeps its selected item and the compose draft when a list r
     await b.command("Input.insertText", { text: words }, sessionId);
   }
   const state = () => child.evaluate(`({
-    selected: document.querySelector("[data-inbox-row].is-selected").dataset.inboxEntryId,
+    selected: document.querySelector("[data-inbox-row].is-selected").dataset.inboxEntryKey,
     title: document.querySelector(${JSON.stringify(name)}).value,
     instructions: document.querySelector(${JSON.stringify(instructions)}).value,
     material: document.querySelector("[data-inbox-compose] input:checked").value
   })`);
-  const original = { selected: first.entry_id, title: "Unsaved inbox title", instructions: "Keep these instructions", material: first.entry_id };
+  const original = { selected: attentionEntryKey(first), title: "Unsaved inbox title", instructions: "Keep these instructions", material: attentionEntryKey(first) };
   assert.deepEqual(await state(), original);
   await b.evaluate(`(() => {
     const fetchOriginal = window.fetch;
@@ -148,7 +148,7 @@ test("B27-FF05 Inbox keeps its selected item and the compose draft when a list r
     };
   })()`);
   const count = await child.evaluate<number>("inboxFeedback.toasts.length");
-  await child.evaluate("inboxFeedback.refresh()");
+  notifyPluginPage(b, INBOX_PLUGIN_ID);
   await child.waitFor(`inboxFeedback.toasts.length > ${count} && inboxFeedback.pending === 0`);
   assert.deepEqual(await state(), original);
   const feedback = await child.evaluate<Array<[string, boolean]>>(`inboxFeedback.toasts.slice(${count})`);
@@ -158,8 +158,8 @@ test("B27-FF05 Inbox keeps its selected item and the compose draft when a list r
   await b.evaluate("window.failInboxList = false");
   const reads = await child.evaluate<number>("inboxFeedback.reads");
   const next = admit("Inbox refresh recovered");
-  await child.evaluate("inboxFeedback.refresh()");
-  await child.waitFor(`inboxFeedback.reads > ${reads} && inboxFeedback.pending === 0 && document.querySelector('[data-inbox-row][data-inbox-entry-id="${next.entry_id}"]')`);
+  notifyPluginPage(b, INBOX_PLUGIN_ID);
+  await child.waitFor(`inboxFeedback.reads > ${reads} && inboxFeedback.pending === 0 && document.querySelector('[data-inbox-row][data-inbox-entry-key="${attentionEntryKey(next)}"]')`);
   assert.deepEqual(await state(), original);
   const requests = await b.evaluate<number>("inboxListRequests");
   t.diagnostic(JSON.stringify({ requests, feedback }));

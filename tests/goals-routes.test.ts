@@ -82,7 +82,7 @@ test("PG094-09: each plugin-prefix path reaches the route the Manifest declares 
     ["GET", "/goals/goal%201/terminals"], ["POST", "/goals/goal%201/terminals"],
     ["DELETE", "/goals/goal%201/terminals/k-1"], ["POST", "/goals/goal%201/advance-prompt"],
   ] as const) {
-    assert.equal(at(method, path), null, `${method} ${path} retired by PEQ-17 in favor of /api/work-terminals`);
+    assert.equal(at(method, path), null, `${method} ${path} retired: Goals has no terminal of its own (decision 77)`);
   }
   for (const path of ["/policy-bindings", "/goal-tree-proposals/p-1/decision", "/goals/goal%201/event-decision"]) {
     assert.equal(at("POST", path), null, `${path} was retired in APR-17/19`);

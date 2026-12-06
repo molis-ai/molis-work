@@ -69,17 +69,12 @@
   "GET /settings/connectors (page)": {
     "status": 302,
     "type": "",
-    "location": "/capabilities/connections"
-  },
-  "GET /settings/mcp (page)": {
-    "status": 302,
-    "type": "",
-    "location": "/capabilities/access"
+    "location": "/settings/connections"
   },
   "GET /settings/functions (page)": {
     "status": 302,
     "type": "",
-    "location": "/capabilities/connections?connector=typesafe"
+    "location": "/settings/connections?connector=typesafe"
   },
   "GET /__ui/catalog (page)": {
     "status": 404,
@@ -874,8 +869,7 @@
   "GET <project>/api/work-terminals/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goal/no-such-goal": {
     "status": 404,
     "type": "application/json",
-    "code": "actions.missing",
-    "error": "找不到这个 Goal"
+    "error": "页面或接口不存在"
   },
   "GET <project>/api/home/events": {
     "status": 404,

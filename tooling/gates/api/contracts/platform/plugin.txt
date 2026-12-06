@@ -373,6 +373,16 @@ export declare const ARTIFACT_REFERRERS_INPUT_TYPE = "molis.artifacts.referrers.
 
 export declare const ARTIFACT_REFERRERS_OUTPUT_TYPE = "molis.artifacts.referrers.v1";
 
+export declare const ATTENTION_ENTRIES_TABLE = "molis_attention_entries";
+
+export declare const ATTENTION_ENTRY_COLUMNS: readonly ["entry_id", "subject_type", "subject_id", "reason", "status", "detail_json", "revision", "incarnation", "created_at", "updated_at", "completed_at"];
+
+export declare const ATTENTION_SYNC_COLLECTION: PluginSyncCollection;
+
+export declare const ATTENTION_SYNC_COLLECTION_ID = "molis_attention_entries";
+
+export declare const ATTENTION_TABLE_SQL = "CREATE TABLE molis_attention_entries (\n  entry_id TEXT PRIMARY KEY CHECK (length(entry_id) BETWEEN 1 AND 500),\n  subject_type TEXT NOT NULL,\n  subject_id TEXT NOT NULL,\n  reason TEXT NOT NULL,\n  status TEXT NOT NULL CHECK (status IN ('open', 'in_progress', 'done', 'dismissed')),\n  detail_json TEXT NOT NULL DEFAULT '{}',\n  revision INTEGER NOT NULL CHECK (revision >= 1),\n  incarnation TEXT NOT NULL CHECK (length(incarnation) BETWEEN 1 AND 500),\n  created_at TEXT NOT NULL,\n  updated_at TEXT NOT NULL,\n  completed_at TEXT,\n  UNIQUE (subject_type, subject_id, reason)\n);\nCREATE INDEX molis_attention_entries_status ON molis_attention_entries(status, entry_id);";
+
 export interface ActionAttach extends DestinationDeclaration {
     readonly attach_id: string;
     readonly item_kind: string;
@@ -678,6 +688,7 @@ export interface ActionProvider {
     readonly provider_id: string;
     readonly title: string;
     readonly title_text?: OwnedTextRef;
+    readonly title_args?: Readonly<Record<string, OwnedTextRef>>;
     readonly text_prefix?: string;
     readonly kind: "system" | "plugin" | "mcp";
     readonly project_id?: string;
@@ -762,7 +773,7 @@ export interface ActionSceneClient {
 
 export interface ActionSceneConfigureOptions {
     readonly provider_id: string;
-    readonly expected_revision: string | null;
+    readonly expected_revision?: string | null;
     readonly required_permissions?: readonly string[];
     readonly before_write?: () => void | Promise<void>;
 }
@@ -1165,6 +1176,17 @@ export interface ArtifactReferrersResult {
     referrers: ArtifactReferrer[];
 }
 
+export interface AttentionHandling {
+    readonly status: AttentionStatus;
+    readonly seen_revision: number;
+    readonly by: string;
+    readonly at: string;
+}
+
+export interface AttentionPage<T> extends Page<T> {
+    readonly unavailable?: readonly string[];
+}
+
 export declare const BACKGROUND_TASKS_INPUT_TYPE = "molis.background-tasks.query.v1";
 
 export declare const BACKGROUND_TASKS_OUTPUT_TYPE = "molis.background-tasks.collection.v1";
@@ -1194,7 +1216,6 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
         };
         tasks: {
             type: string;
-            maxItems: number;
             items: {
                 type: string;
                 properties: {
@@ -1213,7 +1234,6 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                         readonly required: readonly ["kind", "id"];
                     };
                     title: {
-                        maxLength: number;
                         type: string;
                     };
                     state: {
@@ -1223,7 +1243,6 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                         type: string;
                         properties: {
                             text: {
-                                maxLength: number;
                                 minLength: number;
                                 type: string;
                             };
@@ -1232,12 +1251,10 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                     };
                     details: {
                         type: string;
-                        maxItems: number;
                         items: {
                             type: string;
                             properties: {
                                 text: {
-                                    maxLength: number;
                                     minLength: number;
                                     type: string;
                                 };
@@ -1250,14 +1267,14 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                     };
                     started_at: {
                         format: string;
-                        minLength: number;
                         maxLength: number;
+                        minLength: number;
                         type: string;
                     };
                     updated_at: {
                         format: string;
-                        minLength: number;
                         maxLength: number;
+                        minLength: number;
                         type: string;
                     };
                     executor: {
@@ -1267,7 +1284,6 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                                 enum: string[];
                             };
                             label: {
-                                maxLength: number;
                                 minLength: number;
                                 type: string;
                             };
@@ -1276,7 +1292,6 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                     };
                     serves: {
                         type: string;
-                        maxItems: number;
                         items: {
                             readonly type: "object";
                             readonly properties: {
@@ -1297,7 +1312,6 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                     };
                     commands: {
                         type: string;
-                        maxItems: number;
                         items: {
                             type: string;
                             properties: {
@@ -1326,7 +1340,6 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                                     type: string;
                                 };
                                 summary: {
-                                    maxLength: number;
                                     type: string;
                                 };
                             };
@@ -1335,13 +1348,12 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                     };
                     decisions: {
                         type: string;
-                        maxItems: number;
                         items: {
                             type: string;
                             properties: {
                                 id: {
-                                    minLength: number;
                                     maxLength: number;
+                                    minLength: number;
                                     type: string;
                                 };
                                 reference: {
@@ -1450,28 +1462,23 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                                     readonly required: readonly ["owner", "id", "version"];
                                 };
                                 ask: {
-                                    maxLength: number;
                                     minLength: number;
                                     type: string;
                                 };
                                 why: {
-                                    maxLength: number;
                                     minLength: number;
                                     type: string;
                                 };
                                 changes: {
                                     type: string;
-                                    maxItems: number;
                                     items: {
                                         type: string;
                                         properties: {
                                             label: {
-                                                maxLength: number;
                                                 minLength: number;
                                                 type: string;
                                             };
                                             value: {
-                                                maxLength: number;
                                                 type: string;
                                             };
                                         };
@@ -1480,7 +1487,6 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                                 };
                                 answers: {
                                     type: string;
-                                    maxItems: number;
                                     items: {
                                         type: string;
                                         properties: {
@@ -1509,7 +1515,6 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                                                 type: string;
                                             };
                                             summary: {
-                                                maxLength: number;
                                                 type: string;
                                             };
                                         };
@@ -1531,10 +1536,9 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                             ids: {
                                 type: string;
                                 minItems: number;
-                                maxItems: number;
                                 items: {
-                                    minLength: number;
                                     maxLength: number;
+                                    minLength: number;
                                     type: string;
                                 };
                             };
@@ -1606,8 +1610,8 @@ export declare const BACKGROUND_TASK_DECISION_SCHEMA: {
     type: string;
     properties: {
         id: {
-            minLength: number;
             maxLength: number;
+            minLength: number;
             type: string;
         };
         reference: {
@@ -1716,28 +1720,23 @@ export declare const BACKGROUND_TASK_DECISION_SCHEMA: {
             readonly required: readonly ["owner", "id", "version"];
         };
         ask: {
-            maxLength: number;
             minLength: number;
             type: string;
         };
         why: {
-            maxLength: number;
             minLength: number;
             type: string;
         };
         changes: {
             type: string;
-            maxItems: number;
             items: {
                 type: string;
                 properties: {
                     label: {
-                        maxLength: number;
                         minLength: number;
                         type: string;
                     };
                     value: {
-                        maxLength: number;
                         type: string;
                     };
                 };
@@ -1746,7 +1745,6 @@ export declare const BACKGROUND_TASK_DECISION_SCHEMA: {
         };
         answers: {
             type: string;
-            maxItems: number;
             items: {
                 type: string;
                 properties: {
@@ -1775,7 +1773,6 @@ export declare const BACKGROUND_TASK_DECISION_SCHEMA: {
                         type: string;
                     };
                     summary: {
-                        maxLength: number;
                         type: string;
                     };
                 };
@@ -1787,8 +1784,6 @@ export declare const BACKGROUND_TASK_DECISION_SCHEMA: {
 };
 
 export declare const BACKGROUND_TASK_DONE_STATES: ReadonlySet<StateRingState>;
-
-export declare const BACKGROUND_TASK_MAX_HELD_REVIEWS = 10;
 
 export declare const BACKGROUND_TASK_SCHEMA: {
     type: string;
@@ -1808,7 +1803,6 @@ export declare const BACKGROUND_TASK_SCHEMA: {
             readonly required: readonly ["kind", "id"];
         };
         title: {
-            maxLength: number;
             type: string;
         };
         state: {
@@ -1818,7 +1812,6 @@ export declare const BACKGROUND_TASK_SCHEMA: {
             type: string;
             properties: {
                 text: {
-                    maxLength: number;
                     minLength: number;
                     type: string;
                 };
@@ -1827,12 +1820,10 @@ export declare const BACKGROUND_TASK_SCHEMA: {
         };
         details: {
             type: string;
-            maxItems: number;
             items: {
                 type: string;
                 properties: {
                     text: {
-                        maxLength: number;
                         minLength: number;
                         type: string;
                     };
@@ -1845,14 +1836,14 @@ export declare const BACKGROUND_TASK_SCHEMA: {
         };
         started_at: {
             format: string;
-            minLength: number;
             maxLength: number;
+            minLength: number;
             type: string;
         };
         updated_at: {
             format: string;
-            minLength: number;
             maxLength: number;
+            minLength: number;
             type: string;
         };
         executor: {
@@ -1862,7 +1853,6 @@ export declare const BACKGROUND_TASK_SCHEMA: {
                     enum: string[];
                 };
                 label: {
-                    maxLength: number;
                     minLength: number;
                     type: string;
                 };
@@ -1871,7 +1861,6 @@ export declare const BACKGROUND_TASK_SCHEMA: {
         };
         serves: {
             type: string;
-            maxItems: number;
             items: {
                 readonly type: "object";
                 readonly properties: {
@@ -1892,7 +1881,6 @@ export declare const BACKGROUND_TASK_SCHEMA: {
         };
         commands: {
             type: string;
-            maxItems: number;
             items: {
                 type: string;
                 properties: {
@@ -1921,7 +1909,6 @@ export declare const BACKGROUND_TASK_SCHEMA: {
                         type: string;
                     };
                     summary: {
-                        maxLength: number;
                         type: string;
                     };
                 };
@@ -1930,13 +1917,12 @@ export declare const BACKGROUND_TASK_SCHEMA: {
         };
         decisions: {
             type: string;
-            maxItems: number;
             items: {
                 type: string;
                 properties: {
                     id: {
-                        minLength: number;
                         maxLength: number;
+                        minLength: number;
                         type: string;
                     };
                     reference: {
@@ -2045,28 +2031,23 @@ export declare const BACKGROUND_TASK_SCHEMA: {
                         readonly required: readonly ["owner", "id", "version"];
                     };
                     ask: {
-                        maxLength: number;
                         minLength: number;
                         type: string;
                     };
                     why: {
-                        maxLength: number;
                         minLength: number;
                         type: string;
                     };
                     changes: {
                         type: string;
-                        maxItems: number;
                         items: {
                             type: string;
                             properties: {
                                 label: {
-                                    maxLength: number;
                                     minLength: number;
                                     type: string;
                                 };
                                 value: {
-                                    maxLength: number;
                                     type: string;
                                 };
                             };
@@ -2075,7 +2056,6 @@ export declare const BACKGROUND_TASK_SCHEMA: {
                     };
                     answers: {
                         type: string;
-                        maxItems: number;
                         items: {
                             type: string;
                             properties: {
@@ -2104,7 +2084,6 @@ export declare const BACKGROUND_TASK_SCHEMA: {
                                     type: string;
                                 };
                                 summary: {
-                                    maxLength: number;
                                     type: string;
                                 };
                             };
@@ -2126,10 +2105,9 @@ export declare const BACKGROUND_TASK_SCHEMA: {
                 ids: {
                     type: string;
                     minItems: number;
-                    maxItems: number;
                     items: {
-                        minLength: number;
                         maxLength: number;
+                        minLength: number;
                         type: string;
                     };
                 };
@@ -2461,6 +2439,13 @@ export declare const DUE_REMINDER_WINDOW_SCHEMA: {
     };
     readonly required: readonly ["from", "to"];
 };
+
+export interface DeclaredUndo {
+    readonly reference: ActionReference & {
+        readonly provider_id: string;
+    };
+    readonly input: Record<string, unknown>;
+}
 
 export interface DeliveredIntake {
     readonly intake_id: string;
@@ -3450,6 +3435,7 @@ export interface MaterialSourceContent {
     text: string;
     title?: string;
     source_url: string;
+    status?: number;
     provider: string;
     extractor: string;
     coverage: MaterialExtraction["coverage"];
@@ -4286,14 +4272,14 @@ export interface PluginArtifactWriter {
 }
 
 export interface PluginAttentionClient {
-    list(): PluginAttentionEntryRecord[];
-    get(entryId: string): PluginAttentionEntryRecord;
-    listWaiting(): AttentionEntryRecord[];
-    getWaiting(entryId: string): AttentionEntryRecord;
+    list(page?: PageRequest): AttentionPage<PluginAttentionEntryRecord>;
+    get(entry: PluginAttentionEntryReference): PluginAttentionEntryRecord;
+    listWaiting(page?: PageRequest): AttentionPage<PluginAttentionEntryRecord>;
+    getWaiting(entry: PluginAttentionEntryReference): PluginAttentionEntryRecord;
     findActiveForSubject(subject: PluginAttentionSubjectReference): PluginAttentionEntryRecord | null;
     findForSubject(subject: PluginAttentionSubjectReference): PluginAttentionEntryRecord[];
-    events(entryId?: string): PluginAttentionEvent[];
-    join<T>(transaction: PluginDatabaseTransaction, write: (writer: PluginAttentionWriter) => T): T;
+    setStatus(entry: PluginAttentionEntryReference, status: AttentionStatus, seenRevision: number): Promise<PluginAttentionEntryRecord>;
+    readonly join?: <T>(transaction: PluginDatabaseTransaction, write: (writer: PluginAttentionEntriesWriter<AttentionEntryRecord>) => T) => T;
 }
 
 export interface PluginAttentionDeclaration {
@@ -4301,20 +4287,35 @@ export interface PluginAttentionDeclaration {
     readonly waiting?: readonly AttentionSubjectType[];
 }
 
-export interface PluginAttentionEntryInput extends PluginAttentionSubjectReference {
+export interface PluginAttentionEntriesWriter<Entry extends PluginAttentionOwnedEntry = PluginAttentionOwnedEntry> {
+    create(input: PluginAttentionEntryInput): {
+        entry: Entry;
+        created: boolean;
+    };
+    setStatus(entryId: string, status: AttentionStatus, expectedRevision?: number): Entry;
+    deleteSubject(subjectType: AttentionSubjectType, subjectId: string): number;
+}
+
+export interface PluginAttentionEntryInput {
+    readonly subject_type: AttentionSubjectType;
+    readonly subject_id: string;
     readonly reason: AttentionReason;
     readonly detail?: Record<string, unknown>;
     readonly entry_id?: string;
     readonly at?: string;
 }
 
-export type PluginAttentionEntryRecord = AttentionEntryRecord & {
-    owner_plugin_id: string;
-};
+export interface PluginAttentionEntryRecord extends AttentionEntryRecord {
+    readonly owner_status: AttentionStatus;
+    readonly handling: AttentionHandling | null;
+}
 
-export type PluginAttentionEvent = AttentionEvent & {
-    owner_plugin_id: string;
-};
+export interface PluginAttentionEntryReference {
+    readonly owner_plugin_uuid: string;
+    readonly entry_id: string;
+}
+
+export type PluginAttentionOwnedEntry = AttentionOwnedEntry;
 
 export interface PluginAttentionReasonDeclaration {
     readonly id: AttentionReason;
@@ -4328,18 +4329,9 @@ export interface PluginAttentionSubjectDeclaration {
 }
 
 export interface PluginAttentionSubjectReference {
-    readonly owner_plugin_id: string;
+    readonly owner_plugin_uuid: string;
     readonly subject_type: AttentionSubjectType;
     readonly subject_id: string;
-}
-
-export interface PluginAttentionWriter {
-    create(input: PluginAttentionEntryInput): {
-        entry: PluginAttentionEntryRecord;
-        created: boolean;
-    };
-    setStatus(entryId: string, status: AttentionStatus, expectedRevision?: number): AttentionEntryRecord;
-    deleteSubject(subject: PluginAttentionSubjectReference): number;
 }
 
 export interface PluginBackgroundClient {
@@ -4423,7 +4415,6 @@ export interface PluginDatabase extends PluginDatabaseReader {
 }
 
 export interface PluginDatabaseDeclaration {
-    readonly store_name: string;
     readonly version: number;
     readonly schema: string;
     readonly read_permission: string;
@@ -4740,10 +4731,10 @@ export interface PluginExecutor {
     commitDatabaseUpgrade?(definition: PluginDefinition, change: PluginDatabaseVersionSwitch): Promise<void>;
     capturePrivateData?(installId: string): Promise<unknown> | unknown;
     restorePrivateData?(installId: string, snapshot: unknown): Promise<void> | void;
-    uninstalled?(record: PluginInstanceRecord): Promise<void> | void;
+    uninstalled?(record: PluginInstanceRecord, cleanup: PluginInstallationCleanup): Promise<void> | void;
     prepareReinstall?(record: PluginInstanceRecord): void;
     prepareNewInstall?(installId: string): void;
-    keptDataDiscarded?(record: PluginInstanceRecord): void;
+    keptDataDiscarded?(record: PluginInstanceRecord, cleanup: PluginInstallationCleanup): void;
 }
 
 export interface PluginExecutorHandle {
@@ -4930,6 +4921,10 @@ export interface PluginInputsClient {
     selectedGroup(): string | undefined;
 }
 
+export interface PluginInstallationCleanup {
+    readonly owner_files: boolean;
+}
+
 export interface PluginInstallationClient {
     list(): readonly PluginInstallationView[];
     get(installId: string): PluginInstallationView | null;
@@ -4971,6 +4966,7 @@ export interface PluginInstanceRecord {
     updated_at: string;
     uninstalled_at: string | null;
     retain_private_data: boolean;
+    holds_owner_files?: boolean;
 }
 
 export interface PluginIntegrationContribution {
@@ -5252,7 +5248,6 @@ export interface PluginManifest {
     read_groups?: readonly import("platform/plugin-read-groups").PluginReadGroupDeclaration[];
     task_subjects?: import("platform/plugin-task-subjects").PluginTaskSubjectsDeclaration;
     presentation?: import("@molis-ai/molis-work-contracts/platform/presentation").PresentationDeclaration;
-    work_terminals?: readonly import("platform/work-terminal").WorkTerminalObjectDeclaration[];
     memory_scene?: string;
 }
 
@@ -5468,7 +5463,6 @@ export interface PluginOwnerFilesClient extends PluginOwnerFilesReader {
 }
 
 export interface PluginOwnerFilesDeclaration {
-    readonly store_name: string;
     readonly entries: readonly PluginOwnerFileEntry[];
     readonly read_permission: string;
     readonly write_permission: string;
@@ -6550,9 +6544,7 @@ export interface ResumeSummary {
     };
 }
 
-export interface ResumeSummaryInput {
-    focus?: ActionSubject;
-}
+export type ResumeSummaryInput = Record<string, never>;
 
 export interface RetainedActionAuthority {
     (): Promise<void>;
@@ -7277,7 +7269,7 @@ export declare const SURFACE_BROWSER_PERMISSION = "surface:browser";
 
 export type SceneConfigurationInput = {
     binding_id: string;
-    expected_revision: string | null;
+    expected_revision?: string | null;
     judgment: ActionReference & {
         provider_id: string;
     };
@@ -7303,7 +7295,7 @@ export interface SearchEntriesInput {
 export interface SearchEntriesPage {
     entries: SearchEntry[];
     next_cursor: string | null;
-    collection_revision: string;
+    collection_revision?: string;
 }
 
 export interface SearchEntry {
@@ -7678,6 +7670,9 @@ export declare const WORK_EVENTS_OUTPUT_TYPE = "molis.work-events.collection.v1"
 export declare const WORK_EVENT_COLLECTION_SCHEMA: {
     type: string;
     properties: {
+        revision: {
+            type: string;
+        };
         source: {
             type: string;
             properties: {
@@ -8435,27 +8430,6 @@ export declare const WORK_PROGRESS_CONTINUITY_PROTOCOL: Record<WorkProgressConti
 
 export declare const WORK_PROGRESS_CONTINUITY_ROLES: readonly ["states.read", "progress.record", "progress.receipt"];
 
-export declare const WORK_TERMINAL_ACTIONS: readonly ActionDefinition[];
-
-export declare const WORK_TERMINAL_PATH = "/api/work-terminals";
-
-export declare const WORK_TERMINAL_PERMISSIONS: readonly string[];
-
-export declare const WORK_TERMINAL_PROMPT_INPUT_TYPE = "molis.work-terminal.prompt.query.v1";
-
-export declare const WORK_TERMINAL_PROMPT_OUTPUT_TYPE = "molis.work-terminal.prompt.view.v1";
-
-export declare const WORK_TERMINAL_PROMPT_SCHEMAS: {
-    readonly input: Readonly<Record<string, unknown>>;
-    readonly output: ActionSchema;
-};
-
-export declare const WORK_TERMINAL_PROVIDER_ID = "system.work-terminal";
-
-export declare const WORK_TERMINAL_READ_PERMISSION = "work_terminals:read";
-
-export declare const WORK_TERMINAL_WRITE_PERMISSION = "work_terminals:write";
-
 export interface WorkEvent {
     event_id: string;
     subject: ActionSubject;
@@ -8473,6 +8447,7 @@ export interface WorkEvent {
 }
 
 export interface WorkEventCollection {
+    revision?: string;
     source: {
         surface: string;
         title: string;
@@ -8667,85 +8642,6 @@ export interface WorkItemRelatedResult {
 
 export type WorkProgressContinuityRole = (typeof WORK_PROGRESS_CONTINUITY_ROLES)[number];
 
-export interface WorkTerminalCloseInput {
-    readonly plugin_id: string;
-    readonly subject: ActionSubject;
-    readonly key: string;
-}
-
-export interface WorkTerminalListInput {
-    readonly plugin_id: string;
-    readonly subject: ActionSubject;
-}
-
-export interface WorkTerminalListResult {
-    readonly panels: WorkTerminalPanelRow[];
-    readonly read_only: boolean;
-    readonly read_only_reason?: string;
-}
-
-export interface WorkTerminalObjectDeclaration {
-    readonly subject_kind: string;
-    readonly prompt_action: string;
-}
-
-export interface WorkTerminalOpenInput {
-    readonly plugin_id: string;
-    readonly subject: ActionSubject;
-    readonly key?: string;
-    readonly runtime?: string;
-    readonly resume_session_id?: string;
-    readonly command?: string;
-    readonly args?: string[];
-    readonly workspace_id?: string;
-}
-
-export interface WorkTerminalOpenResult {
-    readonly panel_id: string;
-    readonly key: string;
-    readonly started: boolean;
-    readonly folder_busy?: import("@molis-ai/molis-work-contracts/platform/plugin-reviews").PluginFolderBusyNotice;
-}
-
-export interface WorkTerminalPanelRow {
-    readonly key: string;
-    readonly panel_id: string;
-    readonly title: string;
-    readonly runtime: string;
-    readonly program: PluginTerminalProgram;
-    readonly running: boolean;
-    readonly created_at: string;
-}
-
-export interface WorkTerminalPromptActionInput {
-    readonly plugin_id: string;
-    readonly subject: ActionSubject;
-    readonly onboarding?: boolean;
-    readonly source_contexts?: SubjectContextAnswer["contexts"];
-}
-
-export interface WorkTerminalPromptActionResult {
-    readonly plugin_id: string;
-    readonly subject: ActionSubject;
-    readonly title: string;
-    readonly prompt: string;
-}
-
-export interface WorkTerminalPromptInput {
-    readonly subject_id: string;
-    readonly onboarding?: boolean;
-}
-
-export interface WorkTerminalPromptView {
-    readonly subject: ActionSubject;
-    readonly title: string;
-    readonly read_only: boolean;
-    readonly read_only_reason?: string;
-    readonly instruction?: string;
-    readonly instruction_with_untrusted_source?: string;
-    readonly current_facts?: string;
-}
-
 export interface WorkflowContentActions {
     readonly list: ActionDefinition<Record<string, never>, readonly WorkflowStartItem[]>;
     readonly read: ActionDefinition<{
@@ -8815,6 +8711,8 @@ export type WorkflowStationCreate = boolean | {
     readonly title_text?: TextRef;
 };
 
+export declare function actionDotPathValue(value: unknown, path: string): unknown;
+
 export declare function actionFieldInput(declared?: unknown): "date" | "datetime" | null;
 
 export declare function actionFieldLabel(key: string, declared?: {
@@ -8869,6 +8767,10 @@ export declare function assertRunsWindow(window: RunsWindow): void;
 
 export declare function assertWorkEventWindow(window: WorkEventWindow): void;
 
+export declare function attentionEntryKey(entry: PluginAttentionEntryReference): string;
+
+export declare function attentionEntryOfKey(key: string): PluginAttentionEntryReference | undefined;
+
 export declare function bindActionClient(client: ActionClient, context: () => ActionCallContext): BoundActionClient;
 
 export declare function bindActionHandler<I, O>(definition: ActionDefinition<I, O>, run: (input: I, caller: ActionExecutionContext) => O | Promise<O>, extra?: Pick<ActionHandlerBinding, "execution" | "availability">): ActionHandlerBinding;
@@ -8903,6 +8805,8 @@ export declare function bindWorkflowContentHandlers(definitions: WorkflowContent
 export declare function browserSiteDeclarations(manifest: {
     readonly permissions: readonly PluginPermissionDeclaration[];
 }): readonly string[];
+
+export declare function declaredUndo(view: ActionView, output: unknown): DeclaredUndo | null;
 
 export declare function defineActionUsagesAction(capabilityId: string, version: number, title: string, permissions: string[], scope?: "project" | "home"): ActionDefinition<ActionUsagesInput, {
     usages: ActionUsage[];
@@ -8975,8 +8879,6 @@ export declare function defineWorkExecutorAction<R extends WorkExecutorRole>(nam
 export declare function defineWorkExecutorActions(options: Readonly<Record<WorkExecutorRole, WorkExecutorActionOptions>>): {
     readonly [R in WorkExecutorRole]: ActionDefinition<WorkExecutorCalls[R]["input"], WorkExecutorCalls[R]["output"]>;
 };
-
-export declare function defineWorkTerminalPromptAction(capability_id: string, version: number, kind: string, title: string, permissions: string[]): ActionDefinition<WorkTerminalPromptInput, WorkTerminalPromptView>;
 
 export declare function defineWorkflowContentActions(station: WorkflowStationSpec & {
     receive: false;
@@ -9147,11 +9049,6 @@ export declare function isValidEventTypeId(value: unknown): value is string;
 export declare function isValidEventTypeVersion(value: unknown): value is number;
 
 export declare function isValidPortName(value: unknown): value is string;
-
-export declare const isWorkTerminalPromptAction: (action: {
-    input_type?: string;
-    output_type?: string;
-}) => boolean;
 
 export declare function linkedArtifactVersion(href: string): ArtifactReference | null;
 
@@ -9359,13 +9256,21 @@ export declare function sceneConfigurationActions(scene: ActionSceneDefinition):
 
 export declare const sceneMismatchTextKey: (mismatch: ActionSceneMismatch) => string;
 
-export declare function searchEntriesPage(entries: readonly SearchEntry[], input: SearchEntriesInput): SearchEntriesPage;
+export declare function searchEntriesPage(entries: readonly SearchEntry[], input: SearchEntriesInput): SearchEntriesPage & {
+    collection_revision: string;
+};
 
 export declare function searchRevisionOf(parts: readonly string[]): string;
 
 export declare function searchText(value: unknown, max?: number): string;
 
 export declare const skillEntriesOf: (appliesTo: SkillAppliesTo, pluginScenes: readonly string[]) => string[];
+
+export declare function stageOpeningView(manifest: PluginManifest | {
+    readonly ui: {
+        readonly views: readonly UiViewDeclaration[];
+    };
+}): UiViewDeclaration | undefined;
 
 export declare const stateMachineActions: {
     readonly list: ActionDefinition<{
@@ -9403,15 +9308,6 @@ export declare function workExecutorRoleOf(action: {
 export declare function workItemPromotionRoleOf(action: TypedActionShape): WorkItemPromotionRole | null;
 
 export declare function workProgressContinuityRoleOf(action: TypedActionShape): WorkProgressContinuityRole | null;
-
-export declare const workTerminalActions: {
-    readonly list: ActionDefinition<WorkTerminalListInput, WorkTerminalListResult>;
-    readonly open: ActionDefinition<WorkTerminalOpenInput, WorkTerminalOpenResult>;
-    readonly close: ActionDefinition<WorkTerminalCloseInput, {
-        closed: true;
-    }>;
-    readonly prompt: ActionDefinition<WorkTerminalPromptActionInput, WorkTerminalPromptActionResult>;
-};
 
 // Declarations the exports above refer to, which no entry exports itself:
 

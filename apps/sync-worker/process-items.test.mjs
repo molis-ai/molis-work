@@ -3,11 +3,11 @@
 import {createStaticPersonalSync as createPersonalSync} from '../../tests/fixtures/static-personal-sync.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { personalStorageSpace, ensureStorageSpace } from '@molis-ai/molis-work-storage';
-import { LocalProjectDatabase, openProjectVersionStores } from '@molis-ai/molis-work-app-local-host';
+import { LocalProjectDatabase, openProjectVersionStores, partitionPluginScope } from '@molis-ai/molis-work-app-local-host';
 import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import { CODING_PLAN_TYPE, codingManifest } from '@molis-ai/molis-work-plugin-coding';
 import { cloudFixture } from './testing.mjs';
@@ -50,7 +50,8 @@ test('PCSYNC-11/13/22/23 complete process versions use the actual Host collectio
   const restored = openProjectVersionStores(target);
   assert.deepEqual(restored.processItems.query.getArtifactVersion(project.project_id, { artifact_id: id, version: 1 }).payload, { text });
   assert.deepEqual(restored.artifacts.query.listArtifacts(project.project_id), []);
-  assert.equal(target.db.prepare('SELECT COUNT(*) AS n FROM coding_sessions').get().n, 0);
+  // Coding's own facts stay with Coding: its library in the target partition was never made.
+  assert.equal(existsSync(partitionPluginScope(homes[1], project.project_id, codingManifest.plugin_uuid, 'coding-target').libraryPath('coding')), false);
   assert.ok((await cloud.bucket.list()).objects.length > 0, 'the full process body, not a preview, traversed R2');
   publish(2);
   app.processItems.commands.archiveVersion({ project_id: project.project_id, artifact_id: id, version: 1, actor_id: 'plugin:coding' });

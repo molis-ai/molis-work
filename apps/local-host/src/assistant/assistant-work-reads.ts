@@ -1,10 +1,10 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AssistantMethodSelection } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { SignedAgentInstallation, SignedAgentReference, SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillCatalogEntry, SkillPick } from "@molis-ai/molis-work-contracts/services/skills";
 import { namedSkillsRefused, skillRefKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
-import type { SignedRoleView } from "../agent-definitions/agent-definitions.js";
-import type { MethodHandoff, ReadRoleMaterial } from "./assistant-signed-materials.js";
+import { pickScopedRole, pluginTitleOf, type ScopedRole } from "../plugin-role-offers.js";
+import type { MethodHandoff, ReadRoleMaterial } from "./assistant-method-materials.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AssistantContinuations } from "./assistant-continuations.js";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
@@ -24,19 +24,16 @@ import type { PersonActions } from "./assistant-executor.js";
 import { queuedInputs, readAssistantInputs } from "./assistant-inputs.js";
 import { ownerOf } from "./assistant-round-start.js";
 import { sessionProblem } from "./assistant-parked-answer.js";
-import { RUNTIME, sessionRef, belongsElsewhere, HANDOVER_MARK, whereNow, type AssistantServicePorts, type AssistantCaller, type SignedBinding } from "./assistant-service-shared.js";
+import { RUNTIME, sessionRef, belongsElsewhere, HANDOVER_MARK, whereNow, type AssistantServicePorts, type AssistantCaller } from "./assistant-service-shared.js";
 import { stateOf, spokenTurns, roundDiagnostics, stopInWords, presentActivity, type CapabilityTitles } from "./assistant-present.js";
 import type { AssistantDispatch } from "./assistant-dispatch.js";
 import type { AssistantOutcomes } from "./assistant-outcomes.js";
 import type { AssistantMaterialAccess } from "./assistant-attachments.js";
 import { stepReview } from "./assistant-step-gate.js";
 
-/** A signed role in one installation, as a work offers it. */
-const roleMethod = (role: SignedRoleView, installation: SignedAgentInstallation): Extract<AssistantMethod, { kind: "role" }> => ({ kind: "role", method_id: `signed/${role.role_id}`,
-  plugin_id: role.owner_id, plugin_title: role.source.kind === "plugin" ? role.source.title : role.owner_id, version: role.version, name: role.name, summary: role.purpose,
-  default_ref: role.default_ref, installation });
-const sameSigned = (left: SignedAgentReference, right: SignedAgentReference) => left.kind === right.kind && left.entry_id === right.entry_id
-  && left.source.plugin_id === right.source.plugin_id && left.source.plugin_version === right.source.plugin_version && left.source.publisher_signature === right.source.publisher_signature;
+/** A role a Plugin running in the scope offers, as a work lists it: by the Plugin's id and the role's id. */
+const roleMethod = ({ role }: ScopedRole): Extract<AssistantMethod, { kind: "role" }> => ({ kind: "role", plugin_id: role.owner_id, role_id: role.role_id,
+  plugin_title: pluginTitleOf(role), name: role.name, summary: role.purpose });
 
 export type AssistantWorkReadsLinks = Pick<AssistantOutcomes, "capabilityTitles" | "rememberTitle" | "rememberedTitle"> & Pick<AssistantDispatch, "executorOf"> & Pick<AssistantMaterialAccess, "holdsImage"> & { continuations: Pick<AssistantContinuations, "state">; delegations: Pick<AssistantDelegations, "shown"> };
 
@@ -153,48 +150,47 @@ export class AssistantWorkReads {
 
   /**
    * What a work in this scope may follow: the Skills the shared catalog offers the Assistant here and the person turned on, whoever
-   * declares them (a package with only content too), and the role material of the signed installations in this scope. One catalog read
+   * declares them (a package with only content too), and the role material of the Plugins running in this scope. One catalog read
    * and one read of the install records, whatever the count (09 §3.4). Listed is not adopted: a round takes one when the person
    * chooses it or the round reads it, and only for that round.
    */
   async methods(work: StoredWork | null, caller: AssistantCaller = {}): Promise<AssistantMethod[]> {
-    return (await this.offered(work?.project_ref ?? caller.project_ref)).map(item => item.method);
+    return (await this.offered(work?.project_ref ?? caller.project_ref)).methods;
   }
 
   /**
-   * What the scope offers, each role with its binding. The catalog is read first: reading it as the person brings the scope's plugins
-   * up, so a signed installation's declarations are registered before its roles are listed (after a Host restart too).
+   * What the scope offers. The catalog is read first: reading it as the person brings the scope's plugins up, so a Plugin's
+   * declarations are registered before its roles are listed (after a Host restart too). A role id two Plugins share is two roles,
+   * both listed for the person or the Assistant to choose.
    */
-  private async offered(project: LocalHostProjectReference | undefined): Promise<Array<{ method: AssistantMethod; binding?: SignedBinding }>> {
+  private async offered(project: LocalHostProjectReference | undefined): Promise<{ methods: AssistantMethod[]; roles: ScopedRole[] }> {
     const port = this.ports.methods;
-    if (!port) return [];
-    const skills = await port.skills(project).catch(() => [] as SkillCatalogEntry[]), roles = port.roles();
-    const bound = await port.bindSigned(project, roles.map(role => ({ install_id: role.install_id, source: role.default_ref.source })));
-    const offered: Array<{ method: AssistantMethod; binding?: SignedBinding }> = skills.filter(skill => skill.availability.available).map(skill => ({ method: { kind: "skill", skill } }));
-    for (const role of roles) {
-      const binding = bound.get(role.install_id);
-      if (binding) offered.push({ method: roleMethod(role, binding.installation), binding });
-    }
-    return offered;
+    if (!port) return { methods: [], roles: [] };
+    const skills = await port.skills(project).catch(() => [] as SkillCatalogEntry[]), roles = await port.roles(project);
+    return { methods: [...skills.filter(skill => skill.availability.available).map(skill => ({ kind: "skill" as const, skill })), ...roles.map(roleMethod)], roles };
   }
 
-  /** The exact selected role material, as this scope offers it now; client text and effective-revision claims never enter this read. */
+  /**
+   * The selected role's material, as a Plugin running in this scope offers it now; client text and effective-revision claims never enter
+   * this read. The same Plugin's role found twice (the Plugin runs both in the project and in the Home) is one identity in two places
+   * and refused; the person stops one of them.
+   */
   async readRole(work: StoredWork | null, selection: Extract<AssistantMethodSelection, { kind: "role" }>): Promise<ReadRoleMaterial> {
-    const port = this.ports.methods, picked = selection.default_ref, installed = selection.installation;
-    const found = (await this.offered(work?.project_ref)).find(item => item.method.kind === "role" && item.method.installation.install_id === installed.install_id
-      && sameSigned(item.method.default_ref, picked));
-    const role = found?.method.kind === "role" ? found.method : undefined, binding = found?.binding;
-    if (!port || !role || !binding || role.installation.installation_generation !== installed.installation_generation || role.installation.project_id !== installed.project_id
-      || selection.version !== undefined && selection.version !== role.version) throw assistantErrors.invalid("角色资料版本已变化，请重新选择");
-    binding.assertCurrent();
-    const material = port.readSigned(installed.install_id, role.default_ref);
+    const port = this.ports.methods;
+    if (!port) throw assistantErrors.invalid("这个角色已不再提供，请重新选择");
+    const { roles } = await this.offered(work?.project_ref);
+    const scoped = pickScopedRole(roles, selection.plugin_id, selection.role_id, { gone: () => assistantErrors.invalid("这个角色已不再提供，请重新选择"),
+      twice: () => assistantErrors.conflict("这个插件的同一角色出现了两份，请先停用其中一处安装") });
+    scoped.assertCurrent();
+    const { install_id } = scoped.role;
+    const material = port.readRole(install_id, selection.plugin_id, selection.role_id);
     const assertCurrent = () => {
-      binding.assertCurrent();
-      const current = port.readSigned(installed.install_id, role.default_ref);
+      scoped.assertCurrent();
+      const current = port.readRole(install_id, selection.plugin_id, selection.role_id);
       if (current.user_revision !== material.user_revision || current.body !== material.body) throw assistantErrors.invalid("角色资料的用户修订已变化，请重新选择");
     };
-    return { ...role, body: material.body, effective: material.effective, user_revision: material.user_revision,
-      handoff: { assertCurrent, accepted: () => port.recordSignedUse(material, `assistant:${work?.work_id ?? "read"}`) } };
+    return { ...roleMethod(scoped), body: material.body, effective: material.effective, user_revision: material.user_revision,
+      handoff: { assertCurrent, accepted: () => port.recordRoleUse(material, `assistant:${work?.work_id ?? "read"}`) } };
   }
 
   /**
@@ -350,7 +346,7 @@ export class AssistantWorkReads {
 
   private roundView(round: StoredRound, view: AgentRunView | undefined, titles: CapabilityTitles | undefined): AssistantRound {
     const character = storedCharacter(round.character);
-    return { run_id: round.run_id, text: round.text, context: round.context, started_at: round.started_at, ...(character ? { character: { ...character, ...(view?.frozen.character ? { version: view.frozen.character.version } : {}) } } : {}), ...(round.written_by === "host" ? { written_by: "host" as const } : {}),
+    return { run_id: round.run_id, text: round.text, context: round.context, started_at: round.started_at, ...(character ? { character } : {}), ...(round.written_by === "host" ? { written_by: "host" as const } : {}),
       materials: round.materials.map(({ text: _text, ...rest }) => rest.kind === "image" && rest.image && !this.link.holdsImage(rest.image) ? { ...rest, expired: true } : rest),
       phase: view?.phase ?? "unknown", turns: spokenTurns(view?.turns ?? []), activity: presentActivity(view?.activity ?? [], titles, view ? isTerminalAgentPhase(view.phase) : false), awaiting_input: view?.awaiting_input ?? [],
       ...(view?.usage ? { usage: view.usage } : {}), ...roundModel(view), ...(view?.stop_reason ? { stop_reason: stopInWords(view.stop_reason, round.work_budget) } : {}),

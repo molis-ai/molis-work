@@ -2,7 +2,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { errorMessage } from "./dom.js";
 import type { PagePorts } from "./types.js";
 
-/** A role as a session keeps it: one of the person's originals or a member of this project (never a version: the Host pins it). */
+/** A role as a session keeps it: one of the person's originals or a member of this project (resolved at the start of each turn). */
 export type CharacterRef = { readonly kind: "personal"; readonly character_id: string } | { readonly kind: "project"; readonly member_id: string };
 
 interface ImportedSkill { readonly id: string; readonly name: string; readonly compatibility: string }
@@ -28,7 +28,7 @@ interface CharactersRead {
 /** Why a role cannot be picked, in the person's words; Characters gives the reason as a code (none: the row says it is unavailable). */
 const reasonText = (reason: string | undefined) => reason === "disabled" ? uiText.text('coding.character.reason-disabled')
   : reason === "original_disabled" ? uiText.text('coding.character.reason-original_disabled')
-  : reason === "unsaved" ? uiText.text('coding.character.reason-unsaved') : reason;
+  : reason;
 
 export interface CharacterPorts extends PagePorts {
   /** The Character each session's next round names, and the title it was picked under. */
@@ -41,7 +41,7 @@ export interface CharacterPorts extends PagePorts {
   readonly controls: () => void;
 }
 
-/** The role for the session's next round, as a stable choice; history shows the version each round froze, never this. */
+/** The role for the session's next round, as a stable choice; each completed round shows its own admitted content. */
 export function characterChoice(ports: CharacterPorts) {
   const { lifetime, q, api, current, selections, titles, skillSelections, save, controls, status } = ports;
   const dialog = q<HTMLDialogElement>('[data-coding-character-dialog]'), list = q('[data-coding-character-list]'), error = q('[data-coding-character-error]'), submit = q<HTMLButtonElement>('[data-coding-character-save]');

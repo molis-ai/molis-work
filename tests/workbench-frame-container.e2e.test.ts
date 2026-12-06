@@ -12,6 +12,7 @@ import { installProducers } from "./fixtures/installed-producers.js";
 import { boardSnapshot, GoalProjectApplication } from "./fixtures/goal-application.js";
 import { AttentionModule } from "@molis-ai/molis-work-module-attention-resumption";
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 
 /** A separate same-origin Window writes storage; the receiver runs its real storage listener. */
 async function syncFrameStorage(browser: NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>, change: string, receiver = "window", redundant = false) {
@@ -128,7 +129,7 @@ test("RAC-2516 RAC-2518 trusted Feed and Inbox drag handles reach the actual Goa
   // A fresh owner document can gain B while this still-current handle's original projection contains only A.
   const originalHandle = await child.evaluate<string>("t403Handle");
   const originalProjection = await b.evaluate<string>("document.querySelector('[data-tab-pane][data-t403-feed-pane] [data-plugin-owner=\"04e96c4f-993a-405f-8b01-d65d1b47ef51\"][data-plugin-surface=workbench] script[data-plugin-document]').textContent");
-  const revisionHold = await sendBarrier(b,[{urlPattern:"*/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/view-revision",requestStage:"Request"}]);
+  const revisionHold = await sendBarrier(b,[{urlPattern:"*/api/host/plugin-page-check",requestStage:"Request"}]);
   try {
     const added = feed.ingestItem({source,externalId:"fresh-outside-drag-projection",title:"Fresh owner material outside the old handle",summary:"A later real record outside the original drag projection",occurredAt:new Date(Date.parse(now)-20000).toISOString(),attention:false}).item;
     assert.equal(originalProjection.includes(added.item_id),false);
@@ -267,7 +268,7 @@ test("RAC-2516 RAC-2518 trusted Feed and Inbox drag handles reach the actual Goa
   };
   // FCS-03: changing the identity or deleting the pressed block must still invalidate its real gesture.
   for (const change of [
-    `Object.assign(value.blocks[0],{kind:'inbox',itemId:${JSON.stringify(inboxEntry.entry_id)},itemRef:${JSON.stringify(inboxEntry.entry_id)},entryId:${JSON.stringify(inboxEntry.entry_id)}})`,
+    `Object.assign(value.blocks[0],{kind:'inbox',itemId:${JSON.stringify(attentionEntryKey(inboxEntry))},itemRef:${JSON.stringify(attentionEntryKey(inboxEntry))},entryId:${JSON.stringify(attentionEntryKey(inboxEntry))}})`,
     "value.blocks=[]",
   ]) {
     const point = await pressBlock();
@@ -304,10 +305,10 @@ test("RAC-2516 RAC-2518 trusted Feed and Inbox drag handles reach the actual Goa
   };
   await focusSource(); await sourceHandle(); await capture("feed-goal-pane");
   await b.click('[data-plugin-strip] [data-plugin-id=inbox]'); await markSource("inbox");
-  await inboxChild.waitFor("t403Reads.total>0 && t403Reads.pending===0"); await sourceHandle(inboxEntry.entry_id);
-  await drop(await drag({kind:"inbox_entry",id:inboxEntry.entry_id}));
+  await inboxChild.waitFor("t403Reads.total>0 && t403Reads.pending===0"); await sourceHandle(attentionEntryKey(inboxEntry));
+  await drop(await drag({kind:"inbox_entry",id:attentionEntryKey(inboxEntry)}));
   await b.waitFor("document.querySelector('[data-tab-pane][data-t403-goal-pane] [data-goal-frame-surface]:not([hidden])').querySelectorAll('[data-frame-block]').length===2");
-  const before = await stored(); assert.equal(before.blocks[1]!.kind,"inbox"); assert.equal(before.blocks[1]!.itemId,inboxEntry.entry_id); assert.equal(before.blocks[1]!.title,item.title);
+  const before = await stored(); assert.equal(before.blocks[1]!.kind,"inbox"); assert.equal(before.blocks[1]!.itemId,attentionEntryKey(inboxEntry)); assert.equal(before.blocks[1]!.title,item.title);
   await capture("inbox-goal-pane");
   await b.click('[data-plugin-strip] [data-plugin-id=feed]'); await markSource("feed");
   // Back on Feed the child context can be a fresh document: wait until it has been handed its source handle before reading it.
@@ -424,12 +425,12 @@ test("Goal Frames use outer tabs, preserve references, and isolate project state
   await click('.frame-goal-actions [data-frame-add-content]');
   await waitFor("document.querySelector('[data-frame-picker]').open");
   assert.equal(await evaluate("document.querySelectorAll('[data-frame-picker-asset^=\"feed:\"]').length"), 0, "a later refusal discards this owner's entire candidate projection");
-  assert.equal(await evaluate(`!!document.querySelector('[data-frame-picker-asset="inbox:${history.entry_id}"]')`), true, "other authorized owners remain available");
+  assert.equal(await evaluate(`!!document.querySelector('[data-frame-picker-asset="inbox:${attentionEntryKey(history)}"]')`), true, "other authorized owners remain available");
   await click('[data-frame-picker-close]');
   await evaluate("window.__refuseFeedPage=false");
   await click('.frame-goal-actions [data-frame-add-content]');
   await waitFor("document.querySelector('[data-frame-picker]').open");
-  for (const value of ['feed:' + archived.item_id, 'inbox:' + history.entry_id, 'inbox:' + decision.entry_id]) {
+  for (const value of ['feed:' + archived.item_id, 'inbox:' + attentionEntryKey(history), 'inbox:' + attentionEntryKey(decision)]) {
     assert.equal(await evaluate(`!!document.querySelector('[data-frame-picker-asset="${value}"]')`), true, value + " remains in the original picker range");
   }
   assert.equal(await evaluate("document.querySelector('iframe[data-plugin-frame=feed],iframe[data-plugin-frame=inbox]')"), null, "opening the picker does not start a factory");
@@ -453,7 +454,7 @@ test("Goal Frames use outer tabs, preserve references, and isolate project state
   await waitFor("document.querySelector('[data-frame-picker]').open");
   assert.equal(await evaluate(`document.querySelector('[data-frame-picker-asset="feed:${feedItem.item.item_id}"]').disabled`), true, "already added references remain disabled");
   await evaluate("document.querySelector('[data-frame-picker-kind]').value='inbox';document.querySelector('[data-frame-picker-kind]').dispatchEvent(new Event('change',{bubbles:true}))");
-  await click(`[data-frame-picker-asset="inbox:${inbox.entry.entry_id}"]`);
+  await click(`[data-frame-picker-asset="inbox:${attentionEntryKey(inbox.entry)}"]`);
   await waitFor("document.querySelectorAll('[data-frame-block]').length === 3");
   await click('[data-plugin-strip] [data-plugin-id="feed"]');
   await waitFor("document.body.dataset.desktopSurface === 'feed' && !document.querySelector('[data-work-surface=feed]').hidden");

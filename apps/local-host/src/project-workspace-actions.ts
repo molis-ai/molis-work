@@ -1,4 +1,5 @@
 import type { MolisWorkProjectRuntime } from "./project-host.js";
+import { attentionChanged } from "./attention-changes.js";
 import { announceWorkspaceSettingsChange } from "./workspace-settings-events.js";
 import { ActionError, bindActionHandler, requireSynchronous, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialOriginActions, materialRecentActions, PROJECT_WORKSPACE_PROVIDER_ID, partitionPluginActions, projectDirectoryActions as a, projectPluginActions, type VersionedProjectPluginMembership, type DirectoryChange, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -13,8 +14,8 @@ import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { checkWorkspaceFile } from "./workspace-files.js";
 import { changedProjectPluginEnablement, type ProjectPluginRefreshResult } from "./project-plugin-enablement.js";
 import { builtinPluginByManifestId, builtinPluginByProjectKey } from "./plugin-registry.js";
-import { disposeWorkTerminalsForHomePluginInProject } from "./work-terminal-service.js";
 import { partitionPluginMembershipChanged } from "./partition-plugin-host.js";
+import { endPluginTerminalsInProject } from "./plugin-terminal-service.js";
 import { hostErrors } from "./host-errors.js";
 import { hostLog } from "./host-log.js";
 
@@ -24,7 +25,7 @@ export { PROJECT_WORKSPACE_PROVIDER_ID };
 export type ProjectCatalogOwner = () => { home: string; run: LocalWebCatalogRunner } | undefined;
 type WithCatalog = <Result>(caller: ActionCallContext, operation: (value: MolisWorkProjectCatalog) => Result | Promise<Result>) => Promise<Result>;
 const catalogUnavailable = { available: false, code: "actions.service_unavailable", reason: "项目目录服务尚未装配" } as const;
-const workspaceProvider = { provider_id: PROJECT_WORKSPACE_PROVIDER_ID, title: "项目工作目录", kind: "system" } as const;
+const workspaceProvider = { provider_id: PROJECT_WORKSPACE_PROVIDER_ID, title: "项目工作目录", title_text: { owner: "workbench", key: "workbench.provider.project-workspaces" }, kind: "system" } as const;
 
 function withProjectCatalog<Result>(owner: ProjectCatalogOwner, operation: (catalog: MolisWorkProjectCatalog) => Result | Promise<Result>): Promise<Result> {
   const catalog = owner();
@@ -115,7 +116,8 @@ export function projectWorkspaceActionProvider(projectId: string, catalogOwner: 
 
 /**
  * What follows a partition's members changing, wherever the write was made (the membership actions, a signed package installed with its
- * `enable_with` companions): a member taken out ends its work terminals there, and each member that moved tells the partition assembly.
+ * `enable_with` companions): a member taken out ends the terminals it opened in this project (a Home instance keeps running, so nothing else
+ * ends them), and each member that moved tells the partition assembly.
  * Answers which kinds moved: built-in plugins, which the open project's plugin platform re-reads, and signed packages (members that are no
  * built-in plugin), which only its installed plugins re-read.
  */
@@ -128,9 +130,11 @@ export function partitionMembersMoved(home: string, projectId: string, before: r
     const entry = builtinPluginByProjectKey(key) ?? builtinPluginByManifestId(key);
     if (entry) builtins = true; else packages = true;
     const pluginId = entry?.manifest.plugin_uuid ?? key;
-    if (!enabled) disposeWorkTerminalsForHomePluginInProject(home, pluginId, projectId);
+    if (!enabled) endPluginTerminalsInProject(home, pluginId, projectId);
     partitionPluginMembershipChanged(home, pluginId, projectId, enabled);
   }
+  // The chooser's background tasks come from the committed membership, including resting projects.
+  if (builtins || packages) attentionChanged(projectId);
   return { builtins, packages };
 }
 

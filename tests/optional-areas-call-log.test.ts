@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,12 +7,14 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, projectActionAvailability, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
+import { SUBJECT_CONTEXT_PATH } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { feedQueryActions } from "@molis-ai/molis-work-plugin-feed";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { inboxActions, INBOX_ACTION_PERMISSIONS, INBOX_PLUGIN_ID } from "@molis-ai/molis-work-plugin-inbox";
 import { ruleFunctionAction } from "@molis-ai/molis-work-module-judgment-rules";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 
 /**
  * Optional plugins (Feed, Inbox, Schedule) are looked for on every page of a project; a project without them must not be
@@ -50,12 +51,6 @@ const withProject = async (plugins: string[], run: (fixture: Fixture) => Promise
   }
 };
 const get = async (url: string) => { const response = await fetch(url); const text = await response.text(); return { status: response.status, text }; };
-/** A POST of the person's page: same origin, the control token and a one-time key (the advance prompt is a POST, GAS-01). */
-const post = async (url: string, body: unknown) => {
-  const response = await fetch(url, { method: "POST", body: JSON.stringify(body), headers: { origin: new URL(url).origin, "content-type": "application/json",
-    "x-molis-work-control-token": "optional-areas-test-control-token", "x-molis-work-idempotency-key": randomUUID() } });
-  return { status: response.status, text: await response.text() };
-};
 const rowsOf = (host: MolisWorkLocalHost, projectId: string) => host.callLog!.list(projectId).map(row => [row.capability_id, row.code ?? "ok", row.refused === true]);
 
 test("OPTAREA-01 loading the pages of a project that has no Feed, Inbox or Schedule leaves nothing in the call log", { timeout: 90_000 }, async () => {
@@ -128,17 +123,18 @@ test("OPTAREA-05 a Goal reads the platform Artifacts with or without its project
   });
 });
 
-test("OPTAREA-06 advancing a Goal in a project without Feed leaves no row about the Feed context it looked for", { timeout: 60_000 }, async () => {
+test("OPTAREA-06 reading a Goal's kept source text in a project without Feed leaves no row about the Feed context it looked for", { timeout: 60_000 }, async () => {
   await withProject([], async ({ base, host, projectId, reference }) => {
     const goals = bindActionClient(host.actionClient(reference), () => ({ actor_id: "web-user", project_id: projectId, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["goals:read", "goals:write"] }));
     await goals.invoke(goalsActions.create, { goal_id: "G1", title: "一个目标", idempotency_key: "create" });
-    // The prompt is a Goals route: the project's plugin platform is opened by an earlier route first, so the rows its one-time opening
-    // announcement may leave (`announceProjectOpened`; this Host has no folders) are not counted against the prompt.
+    // The project's plugin platform is opened by an earlier route first, so the rows its one-time opening announcement may leave
+    // (`announceProjectOpened`; this Host has no folders) are not counted against the read.
     assert.equal((await get(`${base}/projects/${projectId}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/directory`)).status, 200);
     const before = rowsOf(host, projectId);
     assert.ok(before.some(row => row[0] === goalsActions.create.capability_id));
-    const advanced = await post(`${base}/projects/${projectId}/api/work-terminals/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goal/G1/prompt`, {});
-    assert.equal(advanced.status, 200, advanced.text);
+    const read = await get(`${base}/projects/${projectId}${SUBJECT_CONTEXT_PATH}?kind=goal&id=G1`);
+    assert.equal(read.status, 200, read.text);
+    assert.deepEqual(JSON.parse(read.text), { contexts: [] });
     assert.deepEqual(rowsOf(host, projectId), before);
   });
 });
@@ -159,7 +155,7 @@ test("RAC-483 a project whose Feed went after Inbox judged one of its items stil
     });
     const rule = withFunctionsService(home, service => service.list().find(row => row.function_key === "system_pick_inbox_next")!, functions);
     await actions.invoke(caller, inboxActions.writeJudgment, { function_key: rule.function_key });
-    const judged = (await actions.invoke(caller, inboxActions.evaluateJudgment, { entry_ids: [entry.entry_id] }) as { judgments: JudgmentRecord[] }).judgments;
+    const judged = (await actions.invoke(caller, inboxActions.evaluateJudgment, { entry_keys: [attentionEntryKey(entry)] }) as { judgments: JudgmentRecord[] }).judgments;
     const recommendations = async (who: ActionCallContext) => (await actions.invoke(who, inboxActions.recommendations, {}) as { judgments: JudgmentRecord[] }).judgments;
     assert.deepEqual(await recommendations(caller), judged);
     // Feed is in the project: a client granted the advice and the rule but not the item's text is refused, not shown fewer judgments.

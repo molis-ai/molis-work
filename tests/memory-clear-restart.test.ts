@@ -46,8 +46,7 @@ for (const mode of ["clear", "purge"] as const) test(`${mode}: completed project
   const first = await seed("seed-project", "project", "Prefer concise summaries");
   const second = await seed("seed-character", "character", "Prefer numbered examples");
   const kept = await seed("seed-kept", "project", "Prefer Friday planning", "project-kept");
-  const preview = mode === "clear" ? await env.service.previewScope(who, "project") : undefined;
-  const run = () => mode === "clear" ? env.service.clearScope(who, "project", preview!.fingerprint)
+  const run = () => mode === "clear" ? env.service.clearScope(who, "project")
     : purgeProjectMemories({ backend: env.backend, ledger: setup.ledger(), caller: who }, project);
   if (mode === "clear") {
     assert.deepEqual(await run(), { removed: 1, complete: false, items: [

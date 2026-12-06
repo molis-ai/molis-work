@@ -142,7 +142,8 @@ const measureSnapshot = (snapshot, { isSource }) => {
 // starts with the short id and `.`, `:` or `_` (a type `coding.report.v1`, an action `goals.create`, a permission `feed:read`,
 // a subject kind `pages_document`, a prefix test `startsWith("goals.")`; user 2026-11-24, 44B review P-08, tightened in PR #2),
 // targeted legacy compound tokens (`"goal_id"`, `"goal_ids"`, `"feed_item"`, `"inbox_entry"`, `UNTRUSTED_FEED_ITEM_DATA`),
-// a `.<id>-…` class and a `data-<id>-…` attribute; a file named after a plugin
+// a `.<id>-…` class and a `data-<id>-…` attribute; a file named after a plugin. A short id quoted as the element name of
+// `createElement(…)` / `createElementNS(ns, …)` is an HTML tag name and does not count (user 2026-12-05, §5.9 item 109)
 // (`<id>-….ts`, `<id>.ts`) counts one more. An official integration counts
 // by its package `@molis-ai/molis-work-integration-<id>` and `io.molis.work.<id>` (its short ids, such as `catalog`, are platform words
 // too). The ids are read from the plugin directories of the same snapshot (plugins/native, plugins/content and
@@ -246,7 +247,9 @@ export const countPlatformPluginNames = (file, text, { plugins, integrations, uu
       new RegExp(`\\bio\\.molis\\.work\\.(?:${all})(?![a-z0-9-])`, "g"),
       new RegExp(`@molis-ai/molis-work-plugin-(?:${alternatives})(?![a-z0-9-])`, "g"),
       ...(integrations.length ? [new RegExp(`@molis-ai/molis-work-integration-(?:${either(integrations)})(?![a-z0-9-])`, "g")] : []),
-      new RegExp(`(["'\`])(?:${alternatives})\\1`, "g"),
+      // A quoted short id in a DOM element-name position (`createElement("form")`, the name after `createElementNS(ns, …)`) names an
+      // HTML element, not a plugin (user 2026-12-05, §5.9 item 109); every other position still counts.
+      new RegExp(`(?<!\\bcreateElement\\(\\s*|\\bcreateElementNS\\(\\s*[^,()]*,\\s*)(["'\`])(?:${alternatives})\\1`, "g"),
       new RegExp(`(["'\`])(?:(?:${alternatives})[.:_](?:[a-z]|\\1)|(?:goal_ids?|feed_item|inbox_entry)\\1)`, "g"),
       /\bUNTRUSTED_FEED_ITEM_DATA\b/g,
       new RegExp(`(?<![\\w.-])\\.(?:${alternatives})-[a-z]`, "g"),

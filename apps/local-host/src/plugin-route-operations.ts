@@ -1,10 +1,11 @@
+import { MATERIAL_PASTED_FIELD_HEADER } from "@molis-ai/molis-work-contracts/services/materials";
 import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginExecutionControl, PluginRouteResponse } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginPlatform } from "./plugin-platform.js";
-import { offerRoutedNamedSkills, offerRoutedOriginalFile, offerRoutedOriginalInput } from "./plugin-actions-client.js";
+import { offerRoutedMaterialLink, offerRoutedNamedSkills, offerRoutedOriginalFile, offerRoutedOriginalInput } from "./plugin-actions-client.js";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { SKILL_BODY_READ_MAX_REFS, SKILL_REF_SCHEMA } from "@molis-ai/molis-work-contracts/services/skills";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -13,6 +14,8 @@ import { withPluginInteraction } from "./plugin-interaction-answer.js";
 import { answerPluginRouteStream } from "./plugin-route-stream.js";
 import { hostErrors } from "./host-errors.js";
 import { readLocalWebJson, sendLocalWebJson } from "./web-http.js";
+import { runningPluginText } from "./running-plugin-text.js";
+import { withPluginRefusalWords } from "./ui-error-words.js";
 
 /** Host lifecycle entries are never provided by a plugin page, even if its Manifest reuses one of these paths. */
 export const PLUGIN_MANAGEMENT_OPERATIONS = new Set(["retry", "enable", "disable", "uninstall", "restart", "release-quarantine", "upgrade"]);
@@ -101,13 +104,13 @@ export function matchPluginRoute<Match extends { readonly plugin_id: string }>(
 }
 
 /**
- * The HTTP operations every Runtime plugin shares: restart and release-quarantine, upgrade, "not running", the view revision, then
+ * The HTTP operations every Runtime plugin shares: restart and release-quarantine, upgrade, "not running", then
  * the plugin's own declared route. Runtime registration, not a list of plugin ids, decides whose route this is: returns false
  * (the caller falls through to the next handler) for a plugin the platform never registered and for a path the plugin did not
  * declare, true once it has answered.
  */
 export async function dispatchRuntimePluginRoute(
-  platform: Pick<PluginPlatform, "runtime" | "supervisor" | "router" | "upgrade" | "viewRevision" | "waitForView">,
+  platform: Pick<PluginPlatform, "runtime" | "supervisor" | "router" | "upgrade">,
   pluginId: string, operation: string, request: IncomingMessage, response: ServerResponse,
   url: URL, actorId: string, hooks: RuntimePluginRouteHooks = {}, controls: RuntimePluginRouteControls = {},
 ): Promise<boolean> {
@@ -145,16 +148,6 @@ export async function dispatchRuntimePluginRoute(
   }
   const router = platform.router();
   if (active.status !== "running") { sendLocalWebJson(response, 503, { error: active.message ?? "插件未能启动" }); return true; }
-  if (operation === "view-revision" && request.method === "GET") {
-    response.setHeader("cache-control", "no-store");
-    const after = url.searchParams.get("after"), control = controls.execution;
-    let revision: string;
-    try { revision = after && control?.signal ? await platform.waitForView(pluginId, after, control.signal) : platform.viewRevision(pluginId); }
-    catch (error) { if (response.destroyed || response.writableEnded) return true; throw error; }
-    control?.assert_authority_current?.(); control?.signal?.throwIfAborted();
-    sendLocalWebJson(response, 200, { revision });
-    return true;
-  }
   // Bad percent-encoding in the path is answered by `matchPluginRoute`: 400 for this plugin's declared shape, otherwise not its route.
   const match = matchPluginRoute((method, pathname) => router.match(method, pathname), pluginId, request.method ?? "GET", url.pathname);
   if (!match) return false;
@@ -165,6 +158,12 @@ export async function dispatchRuntimePluginRoute(
   if (!["GET", "HEAD"].includes(request.method ?? "GET")) {
     try {
       body = await (controls.readBody ?? ((request, maxBytes) => readLocalWebJson(request, maxBytes)))(request, match.max_body_bytes ?? PLUGIN_ROUTE_DEFAULT_BODY_BYTES);
+      // The isolated frame bridge strips this header. Only the workbench can attach it after its own paste field was submitted.
+      const field = request.headers[MATERIAL_PASTED_FIELD_HEADER];
+      if (request.method === "POST" && typeof field === "string" && active.install_id && controls.execution && body && typeof body === "object" && Object.hasOwn(body, field)) {
+        const text = (body as Record<string, unknown>)[field];
+        if (typeof text === "string") offerRoutedMaterialLink(controls.execution, active.install_id, text.trim());
+      }
       body = takeNamedSkills(takeOriginalInput(body, active.install_id, controls.execution), active.install_id, controls.execution);
     }
     catch (error) {
@@ -180,13 +179,16 @@ export async function dispatchRuntimePluginRoute(
   const input = { method: request.method ?? "GET", pathname: url.pathname, actor_id: actorId,
     query: Object.fromEntries(url.searchParams), body, granted, execution: controls.execution };
   const stop = () => controls.stop?.();
+  // The plugin whose route this is refuses in its own words: the reader is this installation's running activation, found from the route
+  // the Host called, never from what the answer says (`withPluginRefusalWords`).
+  const words = () => runningPluginText(platform, { plugin_id: pluginId, ...(active.install_id ? { install_id: active.install_id } : {}) })?.reader;
   if (match.stream) return answerPluginRouteStream(response, async emit => {
     const result = await router.dispatch({ ...input, emit, stopped: stop });
     controls.execution?.assert_authority_current?.();
     if (result) await hooks.afterDispatch?.(result);
     controls.execution?.assert_authority_current?.();
     return result;
-  }, stop);
+  }, stop, words);
   const result = await router.dispatch(input);
   if (!result) return false;
   controls.execution?.assert_authority_current?.();
@@ -201,7 +203,7 @@ export async function dispatchRuntimePluginRoute(
       "content-disposition": disposition + "; filename*=UTF-8''" + encodeURIComponent(result.filename ?? "material"),
       "x-content-type-options": "nosniff", "content-security-policy": "sandbox", "cache-control": "no-store" });
     response.end(bytes);
-  } else sendLocalWebJson(response, result.status, withPluginInteraction(result.body));
+  } else sendLocalWebJson(response, result.status, withPluginInteraction(withPluginRefusalWords(result.status, result.body, words())));
   return true;
 }
 

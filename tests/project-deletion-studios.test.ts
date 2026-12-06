@@ -8,8 +8,8 @@ import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { createMolisWorkLocalHost, projectDeletedHooksFor, studioPublisherIdentity } from "@molis-ai/molis-work-app-local-host";
-import { IMAGES_DATABASE } from "@molis-ai/molis-work-plugin-images";
+import { createMolisWorkLocalHost, pluginPagesFor, projectDeletedHooksFor, studioPublisherIdentity } from "@molis-ai/molis-work-app-local-host";
+import { IMAGES_DATABASE, IMAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-images";
 import { peekSealedEntry, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 
 type Catalog = Awaited<ReturnType<typeof openMolisWorkProjectCatalog>>;
@@ -49,7 +49,7 @@ test("a running Host's owners clear what only they can: pictures being made, the
   await withHost(async ({ home, catalog, host }) => {
     const project = await catalog.createProject({ display_name: "图片项目", actor_id: "test-user" });
     // Images keeps its jobs in the project's own library and its pictures in the project's plugin files (batch 108).
-    const library = partitionLibraryFile(home, project.project_id, "images"), assets = join(partitionRoot(home, project.project_id), "plugin-files", "images-install", "images", "assets");
+    const library = partitionLibraryFile(home, project.project_id, IMAGES_PLUGIN_ID), assets = join(partitionRoot(home, project.project_id), "plugin-files", IMAGES_PLUGIN_ID, "assets");
     mkdirSync(dirname(library), { recursive: true }); mkdirSync(assets, { recursive: true });
     writeFileSync(join(assets, "aaaa-0001.png"), "png");
     const images = new DatabaseSync(library);
@@ -79,7 +79,20 @@ test("owners of a Host that has been closed are dropped from the Home's registry
     const before = projectDeletedHooksFor(home).owners().map(owner => owner.id);
     const host = createMolisWorkLocalHost({ homeDirectory: home, completeText: null });
     assert.ok(projectDeletedHooksFor(home).owners().some(owner => owner.id === "project-runtime"));
+    // X1-14: closing the Host ends the stream and detaches both kinds of listener.
+    const events = pluginPagesFor(home).events;
+    let delivered = 0, ended = 0;
+    events.listen(() => delivered++);
+    events.subscribe(events.cursor, () => delivered++, undefined, () => ended++);
+    events.attention(null);
+    const beforeClose = delivered;
     await host.close();
+    assert.equal(ended, 1);
+    const atClose = delivered;
+    assert.equal(beforeClose, 2);
+    events.attention(null);
+    assert.equal(delivered, atClose);
+    assert.notEqual(pluginPagesFor(home).events.epoch, events.epoch);
     const after = projectDeletedHooksFor(home).owners().map(owner => owner.id);
     assert.deepEqual(after.filter(id => !before.includes(id)), [], "nothing of the closed Host stays registered");
     assert.ok(after.includes("search"), "the file-level owner of the same data is back");

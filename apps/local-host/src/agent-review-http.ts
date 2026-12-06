@@ -8,7 +8,6 @@ import type { BackgroundTaskHeldReview } from "@molis-ai/molis-work-contracts/se
 import { isDecidable, isReviewDocumentReadable, renderAgentReviewDocument, renderAgentReviewSurface, renderAgentReviewRecovery, reviewSourceSummary } from "@molis-ai/molis-work-app-workbench";
 export { isReviewDocumentReadable, reviewSourceSummary };
 import { escapeHtml, format, icon, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 
 import { ActionError, requireSynchronous, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -73,7 +72,7 @@ const door = webEntryDoor<ReviewEntry>("agent:reviews", () => uiText.text("workb
 const reviewId = { type: "string", minLength: 1, maxLength: 200 } as const;
 const missing = (message: string) => new ActionError("actions.missing", message);
 const REVIEW_CONFLICT = "agent.review_conflict";
-/** A decision or a check that cannot be recorded (decided, expired, cancelled, too soon, nothing to check against) is a conflict, not a fault. */
+/** A decision or a check that cannot be recorded (decided, cancelled, too soon, nothing to check against) is a conflict, not a fault. */
 const conflict = (error: unknown, fallback: string) => {
   if (
     ["forbidden", "not_found", "cancelled"].includes(actionErrorKind(error))
@@ -160,13 +159,13 @@ export const agentReviewActions = {
     } catch (error) { throw conflict(error, uiText.text("workbench.agent-review.check-failed")); }
   }),
 };
-export const agentReviewProvider = () => webEntryProvider("system.agent-reviews", "审批", Object.values(agentReviewActions));
+export const agentReviewProvider = () => webEntryProvider("system.agent-reviews", "审批", Object.values(agentReviewActions), { owner: "workbench", key: "workbench.provider.agent-reviews" });
 
 /** Give an authorized event card the same original document and available answers as the review surface. */
 export function projectReviewForTask(row: AgentReviewRow): BackgroundTaskHeldReview | null {
   if (!isDecidable(row)) return null;
   const { request, decisions } = row;
-  const summary = cutHead(reviewSourceSummary(row).title.trim(), 1000);
+  const summary = reviewSourceSummary(row).title.trim();
   return { id: request.review_id, reference: request.reference, ask: summary || uiText.text("workbench.agent-review.tool"),
     ...(!decisions.approve.available ? { why: say.text(decisions.approve.reason) } : {}),
     changes: [], review_html: renderAgentReviewDocument(request.document, { escape: value => escapeHtml(String(value)), icon }),
@@ -198,7 +197,7 @@ async function exactReviewPermission(ports: AgentReviewHttpPorts, id: string, ve
 }
 
 const STATUSES: readonly AgentReviewStatus[] = [
-  "pending", "approved", "rejected", "cancelled", "expired",
+  "pending", "approved", "rejected", "cancelled",
 ];
 
 const REVIEW_FIELD_KEY_PREFIX = "workbench.assistant-review.field.";

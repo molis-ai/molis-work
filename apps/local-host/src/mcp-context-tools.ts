@@ -1,5 +1,5 @@
 import { createMcpContextPresenter, createMcpRuntimeContextHandlers, type McpToolCallContext } from "@molis-ai/molis-work-app-mcp";
-import { ActionError, isResumeSummaryAction, type ActionDefinition, type ActionSubject, type BoundActionClient, type ResumeSummary, type ResumeSummaryInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, isResumeSummaryAction, type ActionDefinition, type BoundActionClient, type ResumeSummary, type ResumeSummaryInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { McpResumeSection, McpRuntimeContextPorts } from "@molis-ai/molis-work-app-mcp";
 import { homeHostUrl } from "./host-endpoint.js";
 import { createPresentationError } from "./mcp-v1-tool.js";
@@ -13,7 +13,7 @@ export function localMcpContextTools(ports: Omit<McpRuntimeContextPorts, "create
   const present = createMcpContextPresenter({ connection: ports.connection, createError: createPresentationError,
     contextSignal: ports.contextSignal,
     readGuidance: async () => (await ports.contextActions()).invoke(pinnedProjectGuidanceRead, {}),
-    readResumeSections: async (_connection, focus) => readResumeSections(await ports.contextActions(), focus),
+    readResumeSections: async () => readResumeSections(await ports.contextActions()),
   });
   return createMcpRuntimeContextHandlers({ ...ports, createError: createPresentationError,
     // A Runtime host that did not name its URL still points at this Home's Host, which may be on a
@@ -29,16 +29,15 @@ export function lookupContextTool(tools: ReturnType<typeof localMcpContextTools>
 }
 
 /**
- * Every resume summary in the project's directory (batch 44 C7), one section a plugin: none is named here. A plugin is told the host's
- * focus only when it names that kind; one that cannot answer shows its refusal in its own section and the others still answer.
+ * Every resume summary in the project's directory (batch 44 C7), one section a plugin: none is named here. One that cannot answer
+ * shows its refusal in its own section and the others still answer.
  */
-async function readResumeSections(actions: BoundActionClient, focus: ActionSubject | null): Promise<McpResumeSection[]> {
+async function readResumeSections(actions: BoundActionClient): Promise<McpResumeSection[]> {
   const views = (await actions.discover()).filter(view => view.availability.available && isResumeSummaryAction(view.action));
   return Promise.all(views.map(async (view): Promise<McpResumeSection> => {
     const plugin = { plugin_id: view.provider.plugin_id ?? view.provider.provider_id, plugin: view.provider.title };
     try {
-      const summary = await actions.invoke({ ...view, provider_id: view.provider.provider_id } as ActionDefinition<ResumeSummaryInput, ResumeSummary>,
-        focus && view.action.subject_kinds.includes(focus.kind) ? { focus } : {});
+      const summary = await actions.invoke({ ...view, provider_id: view.provider.provider_id } as ActionDefinition<ResumeSummaryInput, ResumeSummary>, {});
       return { ...plugin, summary };
     } catch (error) {
       if (!(error instanceof ActionError) || ["actions.cancelled", "actions.scope_mismatch", "actions.transport_invalid"].includes(error.code)) throw error;

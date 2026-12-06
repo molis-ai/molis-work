@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { commitDraftMaterial, commitMessageFrom, createCodingPlugin, CODING_COMMIT_DRAFT, CODING_INSTRUCTIONS } from "@molis-ai/molis-work-plugin-coding";
 import { createFormPlugin } from "@molis-ai/molis-work-plugin-form";
-import { draftText, homeAgentDefinitions, homeStores, rememberUiLocale } from "@molis-ai/molis-work-app-local-host";
+import { draftText, homeAgentDefinitions, rememberUiLocale } from "@molis-ai/molis-work-app-local-host";
 import { registerPluginAgentDefinitions } from "../apps/local-host/dist/plugin-instructions.js";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -55,7 +55,7 @@ test("packed SDK: drafts share their owning Runtime, have no tools and leave no 
   const options = { homeDirectory: home, env: { MOLIS_WORK_TEXT_API_KEY: "test-only", MOLIS_WORK_TEXT_BASE_URL: `http://127.0.0.1:${address.port}`,
     MOLIS_WORK_TEXT_API_FORMAT: "anthropic-messages", MOLIS_WORK_TEXT_MODEL: "fixture" }, resolveInference: async () => adapter.inference };
   // A draft's instruction is always one its plugin registered, while it runs (PG-051): here Form's, so Coding's own prompts stay unused below.
-  const running = (directory: string) => { for (const definition of [createFormPlugin(), createCodingPlugin()]) registerPluginAgentDefinitions({ directory, completeText: () => undefined, stores: homeStores() }, definition, `${definition.manifest.plugin_uuid}-install`); };
+  const running = (directory: string) => { for (const definition of [createFormPlugin(), createCodingPlugin()]) registerPluginAgentDefinitions({ directory, completeText: () => undefined }, definition, `${definition.manifest.plugin_uuid}-install`); };
   running(home);
   const fixturePlugin = "320281a5-951e-4d88-8059-982a0578e75e", fixturePrompt = "form.draft-questions";
   const rules = homeAgentDefinitions(home).prompt(`${fixturePlugin}/${fixturePrompt}`).default_body.split("\n")[0]!.slice(0, 20);
@@ -101,7 +101,7 @@ test("packed SDK: drafts share their owning Runtime, have no tools and leave no 
       const promptKey = `${pluginId}/${prompt.prompt_id}`;
       assert.equal(definitions.prompt(promptKey).default_body, prompt.body);
       const edited = `User instructions for ${prompt.prompt_id}: ` + "Preserve evidence. ".repeat(240);
-      definitions.save(promptKey, edited, null, "owner");
+      definitions.save(promptKey, edited, "owner");
       await draftText(options, { ...named, prompt: prompt.prompt_id }, { pluginId });
       assert.match(JSON.stringify(bodies.at(-1).system), new RegExp(prompt.prompt_id));
       assert.ok(JSON.stringify(bodies.at(-1).system).includes(edited));
@@ -123,7 +123,7 @@ test("packed SDK: drafts share their owning Runtime, have no tools and leave no 
     await entered.promise;
     assert.equal(fresh.uses.list(key).length, 1, "preparation records no use while authorization is pending");
     rememberUiLocale(otherHome, "zh");
-    fresh.save(key, "A later prompt edit", null, "owner");
+    fresh.save(key, "A later prompt edit", "owner");
     held.resolve(); await draft;
     const frozen = JSON.stringify(bodies.at(-1).system);
     assert.match(frozen, /Write a Git commit message/);

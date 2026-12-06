@@ -129,7 +129,6 @@ test("MEM-09 forgetting retains suppression through a failed deletion and restar
   const originals = [snapshot("prepare-1", text), snapshot("prepare-2", text)];
   const result = await env.learn("prepare-retry", originals);
   assert.equal(result[0]!.outcome, "written");
-  const preview = await env.memory().previewScope(person, "project");
   const capability = env.capability(), bound = capability.withCaller.bind(capability);
   let refuseClear = true;
   t.mock.method(capability, "withCaller", (...args: Parameters<AgentMemoryCapability["withCaller"]>) => {
@@ -140,7 +139,7 @@ test("MEM-09 forgetting retains suppression through a failed deletion and restar
     } };
   });
   const deletion = { ...person, operation_id: "forget-prepared-originals" };
-  await assert.rejects(env.memory().clearScope(deletion, "project", preview.fingerprint), error => {
+  await assert.rejects(env.memory().clearScope(deletion, "project"), error => {
     const refusal = error as { code?: string; details?: { operation_id?: string; forgetting?: string; cleanup?: string } };
     assert.equal(refusal.code, "memory.unavailable"); assert.equal(refusal.details?.forgetting, "accepted"); assert.equal(refusal.details?.cleanup, "pending");
     const fact = env.ledger().forgetting.read().decisions.find(one => one.operation_id === refusal.details?.operation_id);
@@ -148,7 +147,7 @@ test("MEM-09 forgetting retains suppression through a failed deletion and restar
   });
   assert.equal(env.memory().sourceAllowed(actor, "project", "project-a", originals), false, "forgetting is durable before the deletion");
   assert.equal((await env.raw(person).list("project", "project-a")).length, 1, "failed cleanup did not claim formal removal");
-  await env.memory().clearScope(deletion, "project", preview.fingerprint);
+  await env.memory().clearScope(deletion, "project");
   await env.reopen();
   await assert.rejects(env.learn("relearn-old-source", originals), { code: "MEMORY_PROMOTION_HELD" }, "a suppressed original cannot regain automatic approval");
   assert.equal((await env.raw(person).list("project", "project-a")).length, 0);

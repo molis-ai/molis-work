@@ -62,7 +62,6 @@ import { DIRECTORY_READ_PERMISSION } from "./plugin-service-permissions.js";
 import { servicesUntilStopped } from "./plugin-stopped-services.js";
 import { pluginTerminalFor } from "./plugin-terminal-service.js";
 import { createVcsWriteClient, pluginVcsFor, pluginVcsInstall } from "./plugin-vcs-service.js";
-import { disposeWorkTerminalsForOwner, hasLiveWorkTerminals, registerWorkTerminalOwner } from "./work-terminal-service.js";
 import { pluginTextReader, registerPluginText } from "@molis-ai/molis-work-ui-host";
 import type { PluginContribution } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { runWithPluginText } from "./web-locale.js";
@@ -104,7 +103,6 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
         const live = pages.refreshOwner(context.plugin_id, options.project_id);
         if (live) pages.events.invalidate(live.owner, target, commandFromPluginPage(currentPluginInvocation()?.caller ?? {}, context.plugin_id)?.origin_page);
       }
-      if (definition.manifest.ui.views?.length) options.invalidateView?.(context.plugin_id);
     }, active: () => active, draw: draw => runWithPluginText(context, draw) });
   let disposeArtifacts = () => {};
   let library: ReturnType<typeof openPluginDatabase> | undefined;
@@ -125,7 +123,6 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
     try {
       terminal?.dispose();
       void vcs?.dispose();
-      if (options.home) disposeWorkTerminalsForOwner({ home: options.home.directory, install_id: context.install_id, project_id: options.project_id });
     } finally {
       try {
         withdrawPages?.(); directory?.dispose(); scheduler?.dispose(); agents?.dispose(); background?.close(); withdrawCaller?.();
@@ -202,21 +199,9 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       invoke: pluginPageActions(manifest, context, { client: options.actions.client, actions: hosted.services?.actions, caller: pluginCaller, provider: providerId }),
       // A page whose installation does not hold the permission it uses has lost its authority: the same 403 a Home instance's page answers.
       assertCurrent: permission => { assertActive(); if (permission) pageGrant(context, permission); } }) : undefined;
-    if (options.home) {
-      registerWorkTerminalOwner({
-        home: options.home.directory, install_id: context.install_id, project_id: options.project_id,
-        installation_generation: context.installation_generation, plugin_id: manifest.plugin_uuid,
-        assertActive: () => {
-          assertActive();
-          if (!pluginActivationOpen(context)) throw new ActionError("actions.forbidden", "此插件实例已停止，请重新打开");
-        },
-        requireGrant: permission => { assertActive(); context.requireGrant(permission); },
-      });
-    }
     return { context: servicesUntilStopped(hosted, () => stopped, stoppedCalls), starting: run => background ? background.starting(run) : run(),
       stopProjectJobs: async projectId => { await background?.stopProjectJobs(projectId); },
-      hasProjectWork: projectId => !!background?.hasProjectWork(projectId) || !!terminal?.live()
-        || (!!options.home && hasLiveWorkTerminals({ home: options.home.directory, install_id: context.install_id, project_id: projectId })),
+      hasProjectWork: projectId => !!background?.hasProjectWork(projectId) || !!terminal?.live(),
       activeWorkCount: () => background?.activeWorkCount() ?? 0,
       revoke: () => {
         active = false;
@@ -225,7 +210,6 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
         try {
           terminal?.dispose();
           void vcs?.dispose();
-          if (options.home) disposeWorkTerminalsForOwner({ home: options.home.directory, install_id: context.install_id, project_id: options.project_id });
         } finally {
           withdrawPages?.();
           directory?.dispose();
@@ -297,9 +281,9 @@ function openDeclaredLibrary(options: PluginHostExecutorOptions, definition: Plu
   const library = homeLibraryFor(definition, options.databaseFor?.(definition), options.record?.(context.install_id) ?? null);
   if (library === undefined) return undefined;
   if (!options.home) throw new Error(`插件 ${definition.manifest.plugin_uuid} 声明了 Home 库，但这个插件平台没有 Home`);
-  const { directory, stores } = options.home;
-  const open = () => openPluginDatabase(directory, library.declaration, permission => { assertActive(); context.requireGrant(permission); }, context, definition.manifest);
-  return library.installed ? openInstalledPluginLibrary(directory, library.installed, library.declaration, stores, open) : open();
+  const { directory } = options.home;
+  const open = () => openPluginDatabase(directory, library.plugin_uuid, library.declaration, permission => { assertActive(); context.requireGrant(permission); }, context, definition.manifest);
+  return library.installed ? openInstalledPluginLibrary(directory, library.installed, library.declaration, open) : open();
 }
 
 /**
@@ -313,14 +297,14 @@ function openProjectTables(options: PluginHostExecutorOptions, definition: Plugi
   return openPluginProjectLibrary(options.projectLibrary, definition.manifest, permission => { assertActive(); context.requireGrant(permission); }, context, options.home?.directory);
 }
 
-/** `services.attention` and `services.contextLedger` (PG-087, S9-0b): the project's Inbox entries and reference edges, joined to the plugin's own transaction. */
+/** `services.attention` and `services.contextLedger` (PG-087, S9-0b): the partition's Attention, read from each owner, and the project's reference edges. */
 function projectServices(options: PluginHostExecutorOptions, manifest: PluginManifest, context: PluginStartContext,
   database: PluginProjectDatabase | undefined, assertActive: () => void) {
   const ports = { project_id: options.project_id, actor_id: options.actor_id, connection: options.projectLibrary?.db, journal: options.projectLibrary?.journal?.writer };
   const record = () => options.record?.(context.install_id) ?? null;
-  const attention = pluginAttentionFor(manifest, context, database, ports, assertActive, record);
-  const contextLedger = pluginContextLedgerFor(manifest, context, database, ports, assertActive, record);
   const home = options.home?.directory;
+  const attention = pluginAttentionFor(manifest, context, database, ports, home, assertActive, record);
+  const contextLedger = pluginContextLedgerFor(manifest, context, database, ports, assertActive, record);
   // The rows are the instance's own installation's (`pluginOverviewFor` checks it on every write), so one joiner serves them all.
   const joiner = home ? overviewWriteJoiner(home, options.project_id, context.install_id,
     () => mainOverviewLibrary(home, options.project_id, context.install_id, manifest)) : undefined;

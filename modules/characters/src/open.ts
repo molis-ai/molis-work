@@ -14,16 +14,10 @@ import { CharacterRunsRepository, type CharacterRuns } from "./runs.js";
 import { CHARACTER_ROLE_TABLES_SQL } from "./role-schema.js";
 import { CharacterRoles } from "./roles.js";
 
-/**
- * The one current schema of `characters/characters.sqlite`; any other version, or tables without one, is refused (repository-anti-corruption §4.1).
- * The current schema includes `character_runs`, the native runs Characters records itself (Sessions cleanup SC-2, D3), and the role
- * tables (role-service-design §2). Clean Homes start at the current baseline; 1 → 2 only creates the role tables, empty, and is run by
- * the upgrade process, not on open.
- */
-export const CHARACTERS_STORE_BASELINE: SqliteBaseline = { version: 1, schema: (`CREATE TABLE character_drafts (
+/** Current personal originals, project memberships, native runs and sync records. */
+export const CHARACTERS_STORE_BASELINE: SqliteBaseline = { version: 1, schema: (`CREATE TABLE character_records (
   character_id TEXT PRIMARY KEY,
   owner_actor_id TEXT NOT NULL,
-  revision INTEGER NOT NULL,
   updated_at TEXT NOT NULL,
   record TEXT NOT NULL
 );
@@ -33,8 +27,6 @@ CREATE TABLE character_runs (
   owner_actor_id TEXT NOT NULL,
   project_id TEXT NOT NULL,
   character_id TEXT NOT NULL,
-  artifact_id TEXT NOT NULL,
-  artifact_version INTEGER NOT NULL,
   title TEXT NOT NULL,
   task TEXT NOT NULL,
   workspace_id TEXT NOT NULL,
@@ -85,13 +77,13 @@ function openStore(homeDirectory: string, actorId: string): DatabaseSync {
   } catch (error) { db.close(); throw error; }
 }
 
-/** Installation-level personal drafts. No production credential store is opened. */
+/** Open the person's current original roles and their project memberships. */
 export function openCharacters(homeDirectory: string, actorId: string): { service: CharactersService; close(): void } {
   const db = openStore(homeDirectory, actorId), repository = new CharactersRepository(db, actorId);
   return { service: new CharactersService(repository, actorId, new CharacterRoles(db, actorId, repository)), close: () => db.close() };
 }
 
-/** One person's native Character runs in one project, in the same store as the drafts. */
+/** Open one person's native Character runs in a project. */
 export function openCharacterRuns(homeDirectory: string, actorId: string, projectId: string): { runs: CharacterRuns; close(): void } {
   if (!projectId.trim()) throw characterErrors.invalid("角色执行记录缺少项目");
   const db = openStore(homeDirectory, actorId);

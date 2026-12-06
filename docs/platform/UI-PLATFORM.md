@@ -1,7 +1,7 @@
 # UI Platform
 
 > **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
-> 核心收口：全员插件 UI 100% 统一为按需懒加载 `srcdoc` iframe（无限分屏仅挂可见 N 格，`A2`，废除 `pageClient` 与 `FRAMED_AREA_LIMIT=4`），Tab/图标/深链/侧栏 100% 改由运行期动态目录与 `S01..S22` Opt-In Manifest 驱动，单一声明式项目首页（`D6-03`）与统一聊天底座（`D6-04`）接入单条 leader-elected 复用 SSE（`B-09`），组件板 `/__ui/catalog` 仅限开发态并从生产构建剥离（`BLIND-27`）。
+> 核心收口：全员插件 UI 100% 统一为按需懒加载 `srcdoc` iframe（无限分屏仅挂可见 N 格，`A2`，废除 `pageClient`）。插件页面可按需预留框区，只有进入可见范围的框区才挂载。Tab/图标/深链/侧栏 100% 改由运行期动态目录与 `S01..S22` Opt-In Manifest 驱动，单一声明式项目首页（`D6-03`）与统一聊天底座（`D6-04`）接入单条 leader-elected 复用 SSE（`B-09`），组件板 `/__ui/catalog` 仅限开发态并从生产构建剥离（`BLIND-27`）。
 > 本文中涉及旧 `plugin-styles` 硬拦、静态插件表与常驻生产组件板的旧述仅为过渡期现役记录，将于 `113-2`～`113-8` 随代码同步更新。
 
 ## 1. 分工
@@ -125,9 +125,9 @@ Planning contribution 通过显式 renderPage 原语使用原设置页外框，�
 
 UI Host 的 `UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT` 由 Workbench 或独立页面实例化，提供 `mountPluginClient(root)`。它拥有挂载去重、文档/祖先 hidden 变化、卸载取消与资源清理；不拥有插件状态。Images、Coding 及子面板、Git 伴随面板和独立 Diff、Host 审查视图、Builder 两套界面、Shelf 及结果面板已接入，Pages 与灵光在离开时收回空白项这一处也用它（`whenVisible` 与 `own`）。同源 iframe 还观察父页面的隐藏与移除。API、隐藏/卸载差异及异步响应检查见 [UI Host README](../../packages/ui-host/README.md#浏览器生命周期)。浏览器回归覆盖真实请求中止、SSE 断开重连、隐藏轮询停止及同一 DOM 重新挂载。
 
-轻量刷新通过 `@molis-ai/molis-work-contracts/platform/ui` 的 `UiClientScope.watchRevision(read, refresh)` 接入。可见时每两秒查询一次，`read` 返回含字符串 `revision` 的回复，首次进入、变化及断线恢复后由 `refresh` 重读。忙碌时 `refresh` 返回 false，保留未消费的 revision 待下次读取。隐藏时暂停，卸载时释放，也可调用返回的函数主动停止。Git、Coding、Schedule 已接入。Host 按项目提供当前运行插件的 `/api/plugins/<id>/view-revision`，只返回不透明 revision，进程更换时更新 epoch。固定 Artifact 差异仍保留原版本。
+Visible tabs of a Home session elect one reader for `GET /api/events`. Each SSE ID contains the Host startup UUID and its sequence. A restarted Host or expired replay window sends `reset`. The project chooser and project pages resume from their rendered cursors. A follower checks its first live frame against the startup UUID in its document. The shell forwards matching notifications to registered `host.onRefresh` handlers and queues a hidden view’s work until it becomes visible. Git and Schedule keep pending changes while an edit or review is active. Fixed artifacts retain their selected version.
 
-revision 由插件自己推动：服务端在改了页面显示的内容以后调 `services.ui.invalidate()`（PG-061）。它不带参数，只推自己这一个安装，插件 id 取自启动上下文。不要权限，只要 Manifest 声明了 `ui.views`，没声明就以 `ui_host.plugin_denied` 拒绝。动作、随激活的作业、事件回调、定时器里都能调；它不进调用记录，页面重读用的是读的人自己的授权。`start()` 里调用不做任何事：插件还没运行，启动完页面本来就会读一次。停用或重启开始以后，这次激活拿到的 client 再调一律被拒，版本号不动。`stop` 钩子还在跑时，被拒照常同步抛错（激活在钩子之前就已撤下）；钩子返回以后，插件留下的定时器、监听器再调，什么也不做也不抛错（返回 `undefined`），宿主按安装与世代计数，每个方法第一次写一行 `stopped_service_call` 日志（BL-411，所有平台服务都这样，见 `skills/molis-plugin-dev/host.md`）。只有一种例外：调用发生在某个处理器还没返回的动作、消费场景、作业，或还没答复的路由里（BL-403）（停止前就在跑的那次调用，或重启后的新激活拿旧 client 调），被拒照常抛错，那次调用的发起方会收到。所以漏清的回调不会让宿主进程退出，但仍要在 `stop` 一开始清掉：它们白跑，日志里留下这个插件。Home 实例推的是 Home 路由的 revision；双实例两半各推各的。宿主自己只剩一处在推：Home 插件的命令成功以后推一次。Git 在事件回调里自己调，另在宿主的操作回执监听里调，这个监听在 `stop` 一开始就清掉。沙箱插件的 SDK 还没有 `ui`。
+A running installation publishes changes with `services.ui.invalidate(target)`. Its UUID and partition come from the activation. Commands use their declared invalidations, with `self` as the default. The publisher can address a view or an aggregate directly. Empty subjects or metadata exceeding 16 KiB cause a whole-topic refresh in the same partition. For a bounded list, the Host sends verified objects together and sends a whole-topic hint if any object cannot be read. A page showing a deleted object can then reread through its grant. Each receiver checks its authority at delivery. A stopped activation cannot notify current pages.
 
 ### 浏览器请求
 
@@ -148,7 +148,7 @@ revision 由插件自己推动：服务端在改了页面显示的内容以后�
 
 页面手里有一个签名包、想请用户装到这里时，调用 `host.packageInstall(place, { bundle }, { signal })`：外壳在 `place` 所在位置画安装单（一屏：包名与版本、发布者、装到哪里、它要的全部权限（安装即授权，没有逐项开关）；不收密钥，密钥只在连接卡片里填，S-57），预览、用户的选择和每一次写入都在外壳与 Host 里完成，页面的脚本读不到也按不到。页面只拿到结果：`installed`（插件编号与版本）、`cancelled` 或 `failed`（拒绝的错误码）。Host 像对待设置里导入的包一样验签；装什么、要什么权限只看包本身。合同在 `@molis-ai/molis-work-contracts/platform/ui` 的 `UiPackageInstallTarget` 与 `UiPackageInstallOutcome`，边界见 `docs/system/security-invariants/S-package-install-sheet.md`。插件创作台发布后的「安装」页签就是这样装的，没有自己的安装、升级或卸载界面；停用、启用、卸载在「设置」的「插件」里。模型设置更新的通知由外壳传给各视图，再由插件按自身权限重读状态。
 
-页面终端有两样平台件，都在 `dist/web/pty-client.js`（`apps/workbench/src/terminal-client.ts`）：`molisTerminalRenderer` 画一个面板的屏幕（xterm、键盘、回放、主题、尺寸），`molisPageTerminal` 是页面拿到的通道。插件框架里的页面由框架经父页的受限通道给；工作台自己画的页面（Characters 的执行记录等）由 `terminal/page-terminal.ts` 的 `createPageTerminal` 在外壳自己的 `/pty` 通道上给出同一个 `UiPageTerminal`。页面只能 `attach` / `write` / `resize` / `kill` 后端已经建好的面板：通道在入口处拒绝别的命令（`spawn`、认证、缺 `panelId`、空命令），并按字段重建消息，页面不能起进程，也带不出额外字段；框架里已有 `molisPageTerminal` 时不覆盖（`tests/page-terminal.test.ts`）。终端客户端随各自的客户端包发，工作台的终端入口与 `terminal/` 不 import 任何插件包、不含插件 id；对象工作终端已泛化为平台统一的 `system.work-terminal`（PEQ-17，支持任意声明了 `work_terminals` 的内置或签名第三方插件对象，经受保护路由与 `/pty` 附着通道运行，`startWorkTerminalClient`）。
+页面终端有两样平台件，都在 `dist/web/pty-client.js`（`apps/workbench/src/terminal-client.ts`）：`molisTerminalRenderer` 画一个面板的屏幕（xterm、键盘、回放、主题、尺寸），`molisPageTerminal` 是页面拿到的通道。插件框架里的页面由框架经父页的受限通道给；工作台自己画的页面（Characters 的执行记录等）由 `terminal/page-terminal.ts` 的 `createPageTerminal` 在外壳自己的 `/pty` 通道上给出同一个 `UiPageTerminal`。页面只能 `attach` / `write` / `resize` / `kill` 后端已经建好的面板：通道在入口处拒绝别的命令（`spawn`、认证、缺 `panelId`、空命令），并按字段重建消息，页面不能起进程，也带不出额外字段；框架里已有 `molisPageTerminal` 时不覆盖（`tests/page-terminal.test.ts`）。终端客户端随各自的客户端包发，工作台的终端入口与 `terminal/` 不 import 任何插件包、不含插件 id；按对象开的工作终端这一层已按决定 77 删除，人用的工作终端入口以后在个人助理里（`117-10`）。
 
 隔离页面的 `host.terminal.mount(element, { panelId, onEvent })` 按需加载平台已有终端资源。返回的视图提供 `focus()`、`fit()` 和 `dispose()`；卸载视图不停止已接受的进程，停止须显式发送 `kill`。共享滚动、流式文字与复制反馈在子页面中初始化；`navigator.clipboard.writeText` 也接到同一受限复制通道，宿主仍检查真实用户激活，不提供剪贴板读取。
 

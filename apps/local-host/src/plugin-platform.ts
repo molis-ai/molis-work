@@ -1,10 +1,10 @@
+import { pluginPagesFor } from "./plugin-page-authority.js";
 import { initializeDemoPlugins, type DemoAcceptanceRequest } from "./plugin-demo-seed.js";
 import { SYSTEM_OUTPUT_SOURCES } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { openPluginInstallationDirectory } from "./plugin-installation-directory.js";
 import { installedArtifacts, supervisedArtifacts } from "./artifact-type-registry.js";
 import { declarationOwnersFor } from "./declaration-owners.js";
 import { bindProjectArtifacts } from "./declared-types.js";
-import { PluginViewRevisions } from "./plugin-view-revisions.js";
 import { homelessInstallDatabase, partitionHomeOf, pluginInstallRecords } from "./plugin-install-records.js";
 import { openHomePluginStore } from "./home-plugin-store.js";
 import type { ArtifactsApplicationApi, ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -144,6 +144,11 @@ export interface PluginPlatformOptions {
   installDatabase?: import("@molis-ai/molis-work-plugin-runtime").PluginRuntimeDatabase;
   /** The (plugin, partition) instance's scope when this platform runs one plugin for the per-partition assembly; its libraries are the scope's. */
   partitionScope?: import("./partition-plugin-assembly.js").PartitionPluginScope;
+  /**
+   * The definitions the partition's other instances may run: a default wiring's source among them is one the Host agrees to on its build's
+   * behalf when it installs a plugin here, as for a source in this platform's own start list (`PluginSupervisor` `peerSources`).
+   */
+  peerSources?: (pluginId: string) => PluginPlatformEntry | undefined;
 }
 
 export interface PluginPlatform {
@@ -167,10 +172,6 @@ export interface PluginPlatform {
   /** What the Host itself tells one running installation (X-6, S-54): not stored, never replayed. */
   readonly hostEvents: PluginHostEvents;
   readonly wiring: PluginInputGraph;
-  /** Ephemeral projection hints, never business delivery acknowledgements. */
-  invalidateView(pluginId: string): void;
-  viewRevision(pluginId: string): string;
-  waitForView: PluginViewRevisions["waitForView"];
   /** Stop input refresh/delivery and events before stopping plugins or closing storage. */
   closeCoordination(): Promise<void>;
   /** Cancel this project's activation jobs and wait for their actual cleanup before storage is released. */
@@ -253,11 +254,9 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
   }
   const records = homeInstalls ? partitionInstanceInstallRecords(installDb) : pluginInstallRecords(installDb);
   let closed = false;
-  const views = new PluginViewRevisions(id => !closed && supervisor.state(id)?.status === "running");
-  const { invalidateView, viewRevision, waitForView } = views;
   const installations = openPluginInstallationDirectory(installDb, records, pluginId => supervisor.manifest(pluginId));
   const executor = new PluginHostExecutor({
-    installations: installations.client, record: installId => records.get(installId), invalidateView,
+    installations: installations.client, record: installId => records.get(installId),
     localePacks: identity.localePacks, databaseFor: identity.databaseFor,
     projectLibrary: projectLibraryOf(options), scheduler: options.scheduler,
     // A version switch that moves a package's library writes its new edition into this platform's install table (ruling (a), batch 109-3).
@@ -277,6 +276,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
       actions: options.actions });
   const supervisor = new PluginSupervisor(runtime, {
     releaseArtifacts: new SqlitePluginRuntimeReleaseArtifactRepository(installDb),
+    ...options.peerSources ? { peerSources: options.peerSources } : {},
   });
   const artifactView = supervisedArtifacts(supervisor, runtime, () => !closed && options.db.open !== false, options.partitionScope ? null : options.project_id);
   const unwatchArtifacts = installedArtifacts.watch(artifactView), unbindArtifacts = bindProjectArtifacts(options.db, artifactView);
@@ -293,7 +293,9 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
   executor.attach({ events, hostEvents, wiring, ...(options.dependencyCheck === undefined ? {} : { dependencyCheck: options.dependencyCheck }), scopeKey: options.scopeKey ?? options.project_id });
   let stopArtifactRefresh: (() => void) | undefined;
   const rememberedScenes = new Set<string>();
+  const shell = options.home && pluginPagesFor(options.home.directory).events;
   const detachActivation = supervisor.observeActivation(pluginId => {
+    shell?.directory(options.project_id);
     if (!builtinPluginByManifestId(pluginId)) {
       const scene = supervisor.manifest(pluginId)?.memory_scene;
       rememberInstalledMemoryScene(options.project_id, pluginId, scene);
@@ -308,12 +310,12 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
   return {
     runtime, installRecords: records,
     invokeOwnedAction: (expected, reference, input, control) => executor.invokeOwnedAction(expected, reference, input, control),
-    supervisor, events, hostEvents, wiring, invalidateView, viewRevision, waitForView,
+    supervisor, events, hostEvents, wiring,
     stopProjectJobs: projectId => executor.stopProjectJobs(projectId),
     hasProjectWork: projectId => executor.hasProjectWork(projectId),
     activeWorkCount: () => executor.activeWorkCount(),
     async closeCoordination() {
-      closed = true; views.close(); installations.dispose(); unwatchArtifacts(); unbindArtifacts();
+      closed = true; installations.dispose(); unwatchArtifacts(); unbindArtifacts();
       stopArtifactRefresh?.(); detachActivation();
       for (const pluginId of rememberedScenes) forgetInstalledMemoryScene(options.project_id, pluginId);
       rememberedScenes.clear();
@@ -385,6 +387,7 @@ function durableInstallFieldsChanged(stored: PluginInstanceRecord, next: PluginI
     || stored.installed_at !== next.installed_at
     || stored.uninstalled_at !== next.uninstalled_at
     || stored.retain_private_data !== next.retain_private_data
+    || (stored.holds_owner_files === true) !== (next.holds_owner_files === true)
     || stored.grants.length !== next.grants.length
     || stored.grants.some((grant, index) => grant !== next.grants[index]);
 }

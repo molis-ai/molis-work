@@ -1,3 +1,4 @@
+import { observePageRefresh } from "./fixtures/plugin-frame-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -31,7 +32,7 @@ async function page(b: Browser, t: TestContext) {
   await b.setViewport(390, 640, false);
   await b.command('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }, b.sessionId);
   b.setFrameInitScript(`window.t403Reads={total:0,pending:0,holdNext:false,held:false};
-    window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='feed'?host=>{
+    window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='feed'?host=>{${observePageRefresh}
       const read=host.view.readDocument;host.view.readDocument=async(...args)=>{
         const hold=t403Reads.holdNext;t403Reads.holdNext=false;t403Reads.total++;t403Reads.pending++;
         const released=hold?new Promise(resolve=>t403Reads.release=resolve):null;
@@ -56,7 +57,7 @@ async function page(b: Browser, t: TestContext) {
     window.__feedMenuTest={snapshot(){return {same:root===document.querySelector('[data-feed-workbench]')&&menu===root.querySelector('[data-feed-source-menu]')&&add===root.querySelector(${JSON.stringify(railAdd)})&&dialog===root.querySelector('[data-feed-sources-dialog]')&&[root,menu,add,dialog].every(x=>x.isConnected),
       task:root.dataset.selectedSource,menuOpen:menu.open,expanded:menu.querySelector('summary').getAttribute('aria-expanded'),railOpen:root.dataset.railOpen,dialogHidden:dialog.hidden,choicesHidden:dialog.querySelector('[data-feed-source-choices]').hidden,setupHidden:dialog.querySelector('[data-feed-source-setup]').hidden};},
       selectedTask(id){return root.querySelector('[data-feed-task-toggle="'+CSS.escape(id)+'"]').getAttribute('aria-current');},
-      refresh(){if(t403Reads.pending)throw Error('A Feed read is already pending');previousColumn=root.querySelector('[data-feed-column]');readAt=t403Reads.total;t403Reads.holdNext=true;root.dispatchEvent(new CustomEvent('molis-work:select-item',{detail:{invalidate:true}}));},
+      refresh(){if(t403Reads.pending)throw Error('A Feed read is already pending');previousColumn=root.querySelector('[data-feed-column]');readAt=t403Reads.total;t403Reads.holdNext=true;window.notifyPageRefresh();},
       refreshState(){return {reads:t403Reads.total-readAt,pending:t403Reads.pending,held:t403Reads.held,replaced:!!previousColumn&&!previousColumn.isConnected&&previousColumn!==root.querySelector('[data-feed-column]'),documentFocused:document.hasFocus(),control:document.activeElement===summary?'summary':document.activeElement===add?'add':null};},
       stop(){t403Reads.holdNext=false;t403Reads.release?.();delete window.__feedMenuTest;}};
   })()`);
@@ -224,7 +225,7 @@ test('T405-17B5-UI-01: a real Feed refresh preserves retained menu focus and nev
     for (const type of ['rawKeyDown', 'keyUp'] as const) await b.command('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code }, b.sessionId);
   };
   const refresh = async (whilePending?: () => Promise<void>) => {
-    // Feed redraws only when its read brings a change: a source is added in the store first (no view revision, so no second read).
+    // Feed redraws only when its read brings a change: a source is added in the store first (the page has received no change notice yet).
     createLocalFeedSourceService(b.store.db, b.projectId!).register({ kind: 'web_query', query: 'refresh ' + randomUUID() });
     await child(b).evaluate('window.__feedMenuTest.refresh()');
     await child(b).waitFor('window.__feedMenuTest.refreshState().held', limits.hold);

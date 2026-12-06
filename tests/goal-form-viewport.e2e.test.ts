@@ -34,7 +34,6 @@ for (const [width, height] of [[1024, 400], [390, 500]]) {
       await writeFile(`${dir}/${name}-${width}.png`, Buffer.from(png.data, 'base64'));
     };
     const openConcern = async () => {
-      if (await evaluate("document.querySelector('[data-goal-details-toggle]').getAttribute('aria-expanded')==='false'")) await click('[data-goal-details-toggle]');
       await click('[data-record-menu] > summary');
       await click('[data-record-menu] [data-event-form-open=concern]');
       await waitFor(`document.activeElement.closest('${form}') && document.activeElement.name==='title'`);
@@ -53,7 +52,7 @@ for (const [width, height] of [[1024, 400], [390, 500]]) {
       };
     })()`},sessionId);
     await navigate(() => command('Page.navigate', { url: origin + prefix + '/goals/' + goalId }, sessionId));
-    if (await evaluate("document.querySelector('[data-frame-goal-work]')?.getBoundingClientRect().width>0")) await click('[data-frame-goal-work]');
+    await b.openGoalWork();
     await waitFor(`document.querySelector('[data-goal-event-document]')?.dataset.goalView==='${goalId}' && !document.querySelector('[data-goal-node-workspace]').hidden`);
     await openConcern();
     const header = await contained(`${form} > header`);

@@ -21,7 +21,7 @@ const catalog: PluginRegistration[] = PLATFORM_PLUGIN_REGISTRATIONS as PluginReg
 function declaringEntry(id: string, deletion: { label: string; order?: number }): PluginRegistration {
   const template = catalog.find(entry => entry.project_plugin_id === "work-brief");
   assert.ok(template);
-  const library = { store_name: `${id}-probe`, version: 1, read_permission: "storage:private", write_permission: "storage:private",
+  const library = { version: 1, read_permission: "storage:private", write_permission: "storage:private",
     schema: "CREATE TABLE probe_rows (id TEXT PRIMARY KEY);", deletion };
   return { ...template, project_plugin_id: id,
     manifest: { ...template.manifest, databases: { partition: library } } } as PluginRegistration;
@@ -42,16 +42,17 @@ test("RAC-563 a plugin's project data is what it declares, and the confirmation 
     // Cognia and Jelly, whose library in each partition goes with it; they declare no words of their own, so the platform names them.
     // Batch 109-3 removes `plugin-project-reach`: no Home package reads or writes a project any more, so there is no consent of that kind to clear.
     // Batch 113 B1 adds Risk, whose library in each partition goes with it (after Todo, its declared order 70).
+    // Batch 113 B1 adds Coding, whose library in each partition goes with it (its declared order 75).
     // Batch 113-5 K1 removes `plugin-builder`: the old Studio and its project data are gone.
     // 113-4 ② item 9: the steps of the Home's blocks come from the owners' `forgetProject` in the Host's list, adding `context-onboarding`;
     // the `observation` block's two steps (work records, then their evaluation) run last of all (`WORK_RECORDS_PRIORITY`).
     assert.deepEqual(owners.map(owner => owner.id), [
-      "pages", "form", "dataset", "ppt", "work-brief", "workflows", "todo", "risk", "functions", "lingguang", "images",
+      "pages", "form", "dataset", "ppt", "work-brief", "workflows", "todo", "risk", "functions", "coding", "lingguang", "images",
       "characters", "issues", "cognia", "jelly", "artifacts", "assistant", "mainline", "home-pages", "context-onboarding", "knowledge", "plugin-originals", "conversation-attachments", "plugin-connections", "task-grants", "automation-recommendations", "blueprints", "partition-platform", "external-sessions", "memory", "agent-sessions", "search", "observation", "evaluation",
     ]);
     assert.deepEqual(runWithLocale("zh", () => owners.flatMap(owner => owner.label ? [ownerLabel(owner)] : [])), [
       "Pages 文稿与文件夹", "Forms 问卷及收到的全部回答", "Dataset 数据表", "PPT 演示稿", "简报、它的版本与修改", "工作流程及其运行记录", "这里的待办与修改记录", "这里的风险、关联与变更记录",
-      "判断规则在这个项目里的场景绑定和判断记录", "灵光里的想法与对话", "图片生成记录和已生成的图片",
+      "判断规则在这个项目里的场景绑定和判断记录", "Coding 会话、计划草稿与保存的历史", "灵光里的想法与对话", "图片生成记录和已生成的图片",
       "这个项目的角色、默认角色与角色的执行记录", "Issue 在这个项目里的数据", "Cognia 在这个项目里的数据", "Jelly 在这个项目里的数据", "成果库保存的大文件原件", "助理在这个项目里的工作", "这个项目主线上的事项与排列", "项目资料的卡片与整理记录", "这个项目的外部会话 AI 读取许可与归属建议", "这个项目及其角色的记忆", "这个项目里和 AI 的对话、它们的子任务与存下的输出", "这个项目的工作记录与核验备份",
     ]);
     // No catalog entry carries code that clears a project's data (the 成果库's originals are its module's, which the Host names).
@@ -60,7 +61,7 @@ test("RAC-563 a plugin's project data is what it declares, and the confirmation 
       const label = entry.manifest.databases?.partition?.deletion?.label;
       return label ? [{ id: entry.project_plugin_id, label }] : [];
     });
-    assert.deepEqual(declared.map(entry => entry.id).sort(), ["dataset", "form", "images", "lingguang", "pages", "ppt", "risk", "todo", "work-brief", "workflows"]);
+    assert.deepEqual(declared.map(entry => entry.id).sort(), ["coding", "dataset", "form", "images", "lingguang", "pages", "ppt", "risk", "todo", "work-brief", "workflows"]);
     assert.deepEqual(catalog.filter(entry => "project_data" in entry).map(entry => entry.project_plugin_id), []);
     for (const entry of declared) assert.equal(owners.find(owner => owner.id === entry.id)?.label, entry.label, entry.id);
   });

@@ -331,7 +331,6 @@ export interface StagePageDrawing {
         readonly label?: string;
         readonly plugin_id: string;
     }[];
-    renderTerminalPane: (model: StageTerminalPaneModel) => string;
     renderHint: (options: {
         id: string;
         label: string;
@@ -370,8 +369,6 @@ export interface StagePageModel<Data = unknown> {
 export interface StagePagePresentation {
     readonly title?: string;
     readonly body_attributes?: Readonly<Record<string, string | boolean | null | undefined>>;
-    readonly workspace_classes?: readonly string[];
-    readonly terminal_client?: boolean;
     readonly open_stage?: boolean;
     readonly bootstrap?: {
         readonly id: string;
@@ -392,37 +389,6 @@ export interface StagePagePrimitives {
 
 export interface StagePagePublisher {
     publish(parts: StagePagePresentation): void;
-}
-
-export interface StageTerminalChoice {
-    readonly href: string;
-    readonly title: string;
-    readonly subtitle: string;
-    readonly action_label: string;
-}
-
-export interface StageTerminalPaneModel {
-    readonly plugin_id: string;
-    readonly subject_kind: string;
-    readonly selected?: {
-        readonly id: string;
-        readonly title: string;
-        readonly status_html?: string;
-    };
-    readonly read_only?: StageTerminalReadOnlyGuard;
-    readonly cliAvailability: Record<string, boolean>;
-    readonly text: (value: string, vars?: Record<string, string | number>) => string;
-    readonly icon: (name: "chevron-right" | "target" | "plus" | "tree" | "play" | "copy" | "refresh" | "terminal") => string;
-}
-
-export interface StageTerminalReadOnlyGuard {
-    readonly reason: string;
-    readonly heading: string;
-    readonly summary: string;
-    readonly empty_summary: string;
-    readonly add_disabled_title: string;
-    readonly empty_choices_text: string;
-    readonly choices: readonly StageTerminalChoice[];
 }
 
 export type StateRingFamily = typeof STATE_RING_FAMILIES[number]["key"];
@@ -648,7 +614,6 @@ export interface UiClientScope extends UiRequestScope {
     dispose(): void;
     frame(callback: () => void): number;
     whenVisible(start: (signal: AbortSignal) => (() => void) | void): () => void;
-    watchRevision(read: (signal: AbortSignal) => Promise<unknown>, refresh: (signal: AbortSignal) => Promise<boolean | void>): () => void;
 }
 
 export type UiClientTranslate = (key: string, values?: Record<string, string | number>) => string;
@@ -975,6 +940,7 @@ export interface UiPageFiles<Element = unknown> {
         pick(query: string): Promise<readonly File[]>;
     };
     copyText(text: string): Promise<void>;
+    pickMaterialText?(): Promise<string | null>;
     download(blob: Blob, filename: string): Promise<void>;
     printDocument(html: string): void;
     loadMedia(element: Element, path: string): void;
@@ -1104,7 +1070,6 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
     openView(selection: UiViewSelection): void;
     onRefresh?(handler: (event: RefreshEvent) => void | Promise<void>): () => void;
     invalidate?(target?: InvalidateTarget): void;
-    invalidateView(): void;
     connectionSlot(request: UiConnectionSlotRequest<Element>): Promise<UiConnectionSlotChoice | null>;
     connectionNeed(place: Element, target: UiConnectionNeedTarget, options?: {
         signal?: AbortSignal;

@@ -8,7 +8,7 @@ import { feedFocusReplacement } from "./focus.js";
 const uiText = globalThis.t;
 type FeedField = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 
-export type FeedHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "scope" | "pluginRoute" | "route" | "mount" | "search" | "view" | "openView" | "openItem" | "openPlugin" | "showToast" | "invalidateView" | "connectionSlot" | "connectionNeed" | "invokeAction" | "actionAvailability" | "confirm">;
+export type FeedHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "scope" | "pluginRoute" | "route" | "mount" | "search" | "view" | "openView" | "openItem" | "openPlugin" | "showToast" | "invalidate" | "onRefresh" | "connectionSlot" | "connectionNeed" | "invokeAction" | "actionAvailability" | "confirm">;
 export interface FeedPage {
   host: FeedHost;
   q<T extends HTMLElement = HTMLElement>(selector: string, within?: ParentNode): T | null;
@@ -59,12 +59,12 @@ export function feedClient(host: FeedHost): void {
     error: (error, element) => { if (!scope.alive || !scope.visible || error instanceof DOMException && error.name === "AbortError") return; if (element?.isConnected) molisWorkRequest.show(element, error); else host.showToast(molisWorkRequest.text(error), true); },
   };
   const stage = feedStage(page), sources = feedSources(page), rules = feedRules(page);
-  let refreshSequence = 0, activeRefresh = Promise.resolve(), drawn = "", redraw = false, reading = 0;
+  let refreshSequence = 0, activeRefresh = Promise.resolve(), drawn = "", redraw = false, noticePending = false, reading = 0;
   page.refresh = reason => {
     // This page's own operations always redraw: what they change can live outside the page document (the open item's detail,
     // a source's account), and only a redraw reads those again. A notice coalesced with one of them redraws too. The read after a
     // save (`saved`) keeps the list's page and, like a notice, redraws only what reads back changed.
-    if (reason === "notice") stage.resetPage();
+    if (reason === "notice") { stage.resetPage(); noticePending = true; }
     else if (reason !== "saved") redraw = true;
     const check = page.guard(), sequence = ++refreshSequence;
     const refresh = async () => {
@@ -79,9 +79,14 @@ export function feedClient(host: FeedHost): void {
       }).finally(() => reading--);
       check();
       if (sequence !== refreshSequence) { await activeRefresh; check(); return; }
-      // A notice that reads back what is already drawn (the poll after this page's own save) leaves the page alone:
-      // redrawing it would only swap out the controls in use and the result a person was just shown.
-      if (html === drawn && !redraw) return;
+      // An overlapping local save can finish the newest list read on behalf of a notice. The selected detail and
+      // rule choices are separate owner reads, so equal list HTML does not establish that either is current.
+      const refreshDetails = noticePending;
+      noticePending = false;
+      if (html === drawn && !redraw) {
+        if (refreshDetails) { stage.refreshSelectedDetail(); rules.hydrate(true); }
+        return;
+      }
       redraw = false;
       const controls = page.all<FeedField>("[data-feed-search]," + FILTER_FIELDS).map(field => ({ attr: [...field.attributes].find(attr => attr.name.startsWith("data-feed-"))!.name, field, value: field.value }));
       const filterOpen = page.q("[data-feed-filter-panel]")?.hidden === false;
@@ -97,7 +102,16 @@ export function feedClient(host: FeedHost): void {
         const composer = previous.querySelector("[data-feed-rule-composer]");
         const newComposer = replacement.querySelector("[data-feed-rule-composer]");
         if (composer && newComposer) newComposer.replaceWith(composer);
+        for (const previousRow of previous.querySelectorAll<HTMLElement>("[data-feed-out-rule-row]")) {
+          const previousForm = previousRow.querySelector<HTMLElement>("[data-feed-out-rule-rechoose-form]");
+          if (!previousForm || previousForm.hidden) continue;
+          const nextRow = replacement.querySelector<HTMLElement>('[data-feed-out-rule-row="' + CSS.escape(previousRow.dataset.feedOutRuleRow!) + '"]');
+          const nextForm = nextRow?.querySelector<HTMLElement>("[data-feed-out-rule-rechoose-form]");
+          const nextOpen = nextRow?.querySelector<HTMLElement>("[data-feed-out-rule-rechoose]");
+          if (nextRow && nextForm) { nextForm.replaceWith(previousForm); if (nextOpen) nextOpen.hidden = true; nextRow.dataset.attention = previousRow.dataset.attention; }
+        }
         for (const field of previous.querySelectorAll<FeedField>("input,select,textarea")) {
+          if (field.closest("[data-feed-out-rule-rechoose-form]")) continue;
           const key = [...field.attributes].find(attr => attr.name.startsWith("data-"));
           const dirty = field instanceof HTMLSelectElement ? [...field.options].some(option => option.selected !== option.defaultSelected) : field instanceof HTMLInputElement && field.type === "checkbox" ? field.checked !== field.defaultChecked : field.value !== field.defaultValue;
           const control = key && replacement.querySelector<FeedField>("[" + key.name + '="' + CSS.escape(key.value) + '"]');
@@ -154,10 +168,10 @@ export function feedClient(host: FeedHost): void {
     // Opening a view without naming a panel shows its messages, also when it was already selected with a panel open.
     if (panel || intent !== "restore" || page.panel !== "messages") sources.show(page.panel); rules.hydrate();
   };
+  host.onRefresh?.(() => page.refresh("notice").catch(page.error));
   page.listen("molis-work:select-item" as keyof HTMLElementEventMap, event => {
-    const detail = (event as CustomEvent<{ itemId?: string | null; view?: string; panel?: string; intent?: string; invalidate?: boolean }>).detail;
+    const detail = (event as CustomEvent<{ itemId?: string | null; view?: string; panel?: string; intent?: string }>).detail;
     if (!detail) return;
-    if (detail.invalidate) { if (scope.visible) void page.refresh("notice").catch(error => page.error(error)); return; }
     event.preventDefault();
     page.select(detail.view ?? "all", detail.intent, detail.panel);
     if (typeof detail.itemId === "string") void stage.open(detail.itemId).catch(error => page.error(error));
@@ -165,7 +179,7 @@ export function feedClient(host: FeedHost): void {
   });
   page.listen("click", event => {
     const target = event.target instanceof Element ? event.target : null; if (!target) return;
-    void (async () => { if (await rules.click(target)) return; if (await sources.click(target, event)) return; await stage.click(target, event); })().catch(error => page.error(error));
+    void (async () => { if (await rules.click(target)) return; if (await sources.click(target, event)) { if (target.closest('button[data-feed-view="rules"]')) rules.hydrate(true); return; } await stage.click(target, event); })().catch(error => page.error(error));
   });
   scope.whenVisible(() => { page.change(); page.all("[data-feed-rule-composer][aria-busy]").forEach(composer => { composer.inert = false; composer.removeAttribute("aria-busy"); }); scope.frame(() => { if (scope.visible) void page.refresh().catch(error => page.error(error)); }); return () => page.change(); });
   scope.own(() => page.change());

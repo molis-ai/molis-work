@@ -38,7 +38,6 @@
 | 安装与发行清单 | `config/installation.json、releases/molis-work-<version>/release.json` | 1 | `schema_version` | `apps/local-host/src/installer/home-contract.ts#SCHEMA_VERSION` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建（高版本在修改前拒绝并保留文件） |
 | 项目库（每个分区一份：`projects/<project_id>/` 或个人空间 `personal-space/`） | `<partition>/molis-work.db` | 1 | `user_version` | `apps/local-host/src/project-database-schema.ts#PROJECT_DATABASE_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
 | 场景草稿与采用记录 | `blueprints/blueprints.db` | 1 | `user_version` | `horizontal/blueprints/src/schema.ts#BLUEPRINTS_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| 项目库里 Coding 的表 | `<partition>/molis-work.db#coding` | 1 | `plugin_project_databases.version` | `plugins/native/coding/src/database.ts#CODING_PROJECT_DATABASE` | 开发前阶段固定 v1，不兼容拒绝（只停 Coding，旧开发库直接清空重建） |
 | 项目库里 Feed 的表 | `<partition>/molis-work.db#feed` | 1 | `plugin_project_databases.version` | `plugins/native/feed/src/database.ts#FEED_PROJECT_DATABASE` | 开发前阶段固定 v1，不兼容拒绝（只停 Feed，旧开发库直接清空重建） |
 | 项目库里 Goals 的表 | `<partition>/molis-work.db#goals` | 1 | `plugin_project_databases.version` | `plugins/native/goals/src/project-database.ts#GOALS_PROJECT_DATABASE` | 开发前阶段固定 v1，不兼容拒绝（只停 Goals，旧开发库直接清空重建） |
 | 项目库里 Inbox 的表 | `<partition>/molis-work.db#inbox` | 1 | `plugin_project_databases.version` | `plugins/native/inbox/src/database.ts#INBOX_PROJECT_DATABASE` | 开发前阶段固定 v1，不兼容拒绝（只停 Inbox，旧开发库直接清空重建） |
@@ -52,30 +51,31 @@
 | 插件的本机目录授权 | `plugin-directories/plugin-directories.db` | 1 | `user_version` | `apps/local-host/src/plugin-directory-store.ts#DIRECTORY_GRANTS_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
 | 插件原文件登记 | `plugin-originals/plugin-originals.db` | 1 | `user_version` | `apps/local-host/src/material-original-files.ts#ORIGINAL_FILES_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
 | 对话附件 | `conversation-attachments/conversation-attachments.db` | 1 | `user_version` | `apps/local-host/src/material-attachments.ts#ATTACHMENTS_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| Issue | `<partition>/libraries/issues.db` | 1 | `user_version` | `plugins/native/issues/src/database.ts#ISSUES_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
+| Issue | `<partition>/libraries/<plugin_uuid>.db` | 1 | `user_version` | `plugins/native/issues/src/database.ts#ISSUES_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
+| Coding | `<partition>/libraries/<plugin_uuid>.db` | 1 | `user_version` | `plugins/native/coding/src/database.ts#CODING_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
 | 分区到期登记 | `due-registry/due-registry.db` | 1 | `user_version` | `horizontal/scheduler/src/due-registry.ts#DUE_REGISTRY_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
 | 证据正文持有账 | `evidence/evidence.db` | 1 | `user_version` | `horizontal/evidence/src/index.ts#EVIDENCE_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建（第 109 批起也记 Feed 来源的正文持有） |
 | 随本人设置 | `person-settings/person-settings.db` | 1 | `user_version` | `horizontal/person-settings/src/index.ts#PERSON_SETTINGS_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
 | 记忆 | `memory/memory.db` | 1 | `user_version` | `packages/storage/src/adapters/memory-ledger.ts#MEMORY_LEDGER_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
 | 项目资料 | `knowledge/knowledge.db` | 1 | `user_version` | `packages/storage/src/adapters/knowledge-cards.ts#KNOWLEDGE_CARDS_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
 | 外部会话 | `external-sessions/external-sessions.db` | 1 | `user_version` | `horizontal/sessions/src/schema.ts#EXTERNAL_SESSIONS_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| Form | `<partition>/libraries/form.db` | 1 | `user_version` | `plugins/native/form/src/database.ts#FORM_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
+| Form | `<partition>/libraries/<plugin_uuid>.db` | 1 | `user_version` | `plugins/native/form/src/database.ts#FORM_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
 | 放置 | `placement/placement.db` | 1 | `user_version` | `apps/local-host/src/placement-actions.ts#PLACEMENT_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
 | Agent 定义 | `agent-definitions/agent-definitions.db` | 1 | `user_version` | `apps/local-host/src/agent-definitions/agent-definitions.ts#AGENT_DEFINITIONS_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
 | 插件的 Agent 声明 | `agent-declarations/agent-declarations.db` | 1 | `user_version` | `apps/local-host/src/agent-definitions/agent-declarations.ts#AGENT_DECLARATIONS_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
 | 连接 | `connectors/connectors.db` | 1 | `user_version` | `apps/local-host/src/connectors-store.ts#CONNECTORS_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
 | 网页搜索设置 | `web-search/web-search.db` | 1 | `user_version` | `apps/local-host/src/web-search-store.ts#WEB_SEARCH_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| Cognia | `<partition>/libraries/cognia.db` | 1 | `user_version` | `plugins/native/cognia/src/database.ts#COGNIA_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| Dataset | `<partition>/libraries/dataset.db` | 1 | `user_version` | `plugins/native/dataset/src/database.ts#DATASET_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| Images | `<partition>/libraries/images.db` | 1 | `user_version` | `plugins/native/images/src/database.ts#IMAGES_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| Jelly | `<partition>/libraries/jelly.db` | 1 | `user_version` | `plugins/native/jelly/src/database.ts#JELLY_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| 灵光 | `<partition>/libraries/lingguang.db` | 1 | `user_version` | `plugins/native/lingguang/src/database.ts#LINGGUANG_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| Pages | `<partition>/libraries/pages.db` | 1 | `user_version` | `plugins/native/pages/src/database.ts#PAGES_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| PPT | `<partition>/libraries/ppt.db` | 1 | `user_version` | `plugins/native/ppt/src/database.ts#PPT_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| Risk | `<partition>/libraries/risk.db` | 1 | `user_version` | `plugins/native/risk/src/database.ts#RISK_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| Todo | `<partition>/libraries/todo.db` | 1 | `user_version` | `plugins/native/todo/src/database.ts#TODO_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| Work Brief | `<partition>/libraries/work-brief.db` | 1 | `user_version` | `plugins/native/work-brief/src/database.ts#WORK_BRIEF_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建（每个分区一份，第 109 批起） |
-| Workflows | `<partition>/libraries/workflows.db` | 1 | `user_version` | `plugins/native/workflows/src/database.ts#WORKFLOWS_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
+| Cognia | `<partition>/libraries/<plugin_uuid>.db` | 1 | `user_version` | `plugins/native/cognia/src/database.ts#COGNIA_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
+| Dataset | `<partition>/libraries/<plugin_uuid>.db` | 1 | `user_version` | `plugins/native/dataset/src/database.ts#DATASET_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
+| Images | `<partition>/libraries/<plugin_uuid>.db` | 1 | `user_version` | `plugins/native/images/src/database.ts#IMAGES_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
+| Jelly | `<partition>/libraries/<plugin_uuid>.db` | 1 | `user_version` | `plugins/native/jelly/src/database.ts#JELLY_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
+| 灵光 | `<partition>/libraries/<plugin_uuid>.db` | 1 | `user_version` | `plugins/native/lingguang/src/database.ts#LINGGUANG_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
+| Pages | `<partition>/libraries/<plugin_uuid>.db` | 1 | `user_version` | `plugins/native/pages/src/database.ts#PAGES_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
+| PPT | `<partition>/libraries/<plugin_uuid>.db` | 1 | `user_version` | `plugins/native/ppt/src/database.ts#PPT_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
+| Risk | `<partition>/libraries/<plugin_uuid>.db` | 1 | `user_version` | `plugins/native/risk/src/database.ts#RISK_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
+| Todo | `<partition>/libraries/<plugin_uuid>.db` | 1 | `user_version` | `plugins/native/todo/src/database.ts#TODO_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
+| Work Brief | `<partition>/libraries/<plugin_uuid>.db` | 1 | `user_version` | `plugins/native/work-brief/src/database.ts#WORK_BRIEF_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建（每个分区一份，第 109 批起） |
+| Workflows | `<partition>/libraries/<plugin_uuid>.db` | 1 | `user_version` | `plugins/native/workflows/src/database.ts#WORKFLOWS_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
 | server（讨论） | `server/server.sqlite` | 1 | `user_version` | `modules/local-collab/src/database.ts#SERVER_DATABASE_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
 | 角色 | `characters/characters.sqlite` | 1 | `user_version` | `modules/characters/src/open.ts#CHARACTERS_STORE_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
 | Home 共用库（权限、主线、首页、新建项目引导的表） | `home/home.db` | 无 | 每张登记表的结构（`homeDatabaseMismatch`） | `apps/local-host/src/home-stores.ts#HOME_DATABASE_TABLES` | 开发前阶段不迁移；登记表与登记结构不同即拒绝打开、备份与恢复，旧开发库直接清空重建 |

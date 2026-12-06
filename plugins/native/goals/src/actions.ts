@@ -31,6 +31,7 @@ import { goalsBoardActions, createGoalsBoardActionHandlers } from "./library-act
 import { goalsInputActions, createGoalsInputActionHandlers, type GoalsInputPorts } from "./input-actions.js";
 import { goalsAttachActions } from "./attach-actions.js";
 import { goalsResumeSummary, goalsResumeSummaryAction } from "./resume-summary.js";
+import { goalSubjectText } from "./subject-text.js";
 import { goalsDeliverableActions, goalsArtifactInputActions, createGoalsDeliverableActionHandlers, type GoalDeliverablePorts } from "./deliverable-actions.js";
 import { boundGoalObjects } from "./input-actions.js";
 export { goalsDeliverableActions, goalsArtifactInputActions, createGoalsDeliverableActionHandlers, type GoalDeliverable, type GoalDeliverablePorts } from "./deliverable-actions.js";
@@ -44,8 +45,10 @@ const limit = { type: "integer", minimum: 1, maximum: 100 };
 
 export const goalSearchKinds = [{ kind: "goal", title: "目标", surface: "goals", glyph: "target" }];
 
+const goalSubjectReader = defineSubjectContextAction("goals.subject.read", 1, "goal", "目标上下文", ["goals:read"]);
+
 export const goalsActions = {
-  subject: defineSubjectContextAction("goals.subject.read", 1, "goal", "目标上下文", ["goals:read"]),
+  subject: { ...goalSubjectReader, action: { ...goalSubjectReader.action, execution: { cost: "none" as const } } },
   /** System search: every current Goal with the same revision its context reader reports. */
   searchEntries: defineSearchEntriesAction("goals.search.entries", 1, goalSearchKinds, "目标", ["goals:read"]),
   /** What part of anything the person has in hand can do for Goals (specs/archive/contextual-interaction). */
@@ -149,8 +152,7 @@ export function createGoalsActionHandlers({ events, acknowledgements, projectId,
       if (!goal || !events.readDirectoryItem(projectId, id)) throw new ActionError("actions.subject_unavailable", "当前目标已不存在或已归档");
       const state = events.readState(projectId, id);
       return subjectContext({ subject: { kind: "goal", id }, revision: `${goal.updated_at}:${state.goal_event_cursor}`, title: goal.title,
-        content: [state.intent.title, state.intent.why, state.intent.business_logic, goal.outcome, `当前工作状态：${state.work_status}`, state.progress_summary?.summary, state.progress_summary?.next_step].filter(Boolean).join("\n\n"),
-        open: { surface: "goals", id } });
+        content: goalSubjectText(goal, state), open: { surface: "goals", id } });
     } },
     // An id that is no current Goal (gone, archived, never one) is left out; the 成果库 shows it by id. One such id never fails the rest.
     { ...goalsActions.linkSubjects, handle: (_caller, input) => ({ objects: (input as ArtifactLinkSubjectsInput).ids.flatMap(id => {
@@ -160,7 +162,7 @@ export function createGoalsActionHandlers({ events, acknowledgements, projectId,
     { ...goalsActions.fragmentOffers, handle: (_caller, input) => ({ offers: prepareGoalsFragmentOffers(input as FragmentOffersInput, { cursor: goalId => {
       try { return readGoal(goalId) && events.readDirectoryItem(projectId, goalId) ? events.readState(projectId, goalId).goal_event_cursor : null; } catch { return null; }
     } }) }) },
-    bindActionHandler(goalsActions.resumeSummary, input => {
+    bindActionHandler(goalsActions.resumeSummary, () => {
       const directory = [];
       let cursor: string | undefined;
       do {
@@ -168,7 +170,7 @@ export function createGoalsActionHandlers({ events, acknowledgements, projectId,
         directory.push(...page.goals);
         cursor = page.next_cursor ?? undefined;
       } while (cursor);
-      return goalsResumeSummary(directory, input.focus, goalId => events.readDirectoryItem(projectId, goalId), goalId => {
+      return goalsResumeSummary(directory, goalId => {
         try {
           const state = events.readState(projectId, goalId);
           return state.progress_summary && !state.progress_summary.stale ? state.progress_summary.summary : state.intent.why;

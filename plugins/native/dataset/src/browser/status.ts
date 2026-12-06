@@ -25,6 +25,8 @@ export function installStatus(page: DatasetPage): void {
     if (!scope.alive) return;
     if (s.selected && s.selected.id === record.id) page.publishContext();
     const ready = record.status === "ready";
+    // The title, description and table save themselves, so a reload (a language switch) loses nothing there, unless a save failed.
+    for (const box of el.workspace.querySelectorAll("[data-dataset-kept]")) box.toggleAttribute("data-draft-kept", !s.saveError);
     el.statusEl.className = "mw-status mw-status--" + (s.saveError ? "blocked" : ready ? "done" : "quiet");
     el.statusEl.dataset.mwState = stateOf();
     el.statusEl.textContent = wordOf();

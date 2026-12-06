@@ -90,7 +90,7 @@ test("ASC-08 ASC-23 ASC-36 ASC-37: open, leave, reopen, fill and cancel a protec
   assert.equal(JSON.stringify(completed).includes(fixtureValue), false);
   const conversation = await (await fetch(origin + "/api/assistant/works/" + placed.work_id)).text();
   assert.equal(conversation.includes(fixtureValue), false, "the actual persisted conversation never receives the protected input");
-  await navigate(() => command("Page.navigate", { url: origin + "/capabilities/connections?connector=model-api" }, sessionId));
+  await navigate(() => command("Page.navigate", { url: origin + "/settings/connections?connector=model-api" }, sessionId));
   await waitFor("document.querySelector('[data-connectors-settings]')?.dataset.connectorsBound === '1'");
   // Diagnostics are under the service's 高级 (§13.1 ②), in the account's own box there.
   const statusSelector = `[data-connection-scope="${completed.connection_id}"] [data-connection-status]`;
@@ -138,7 +138,7 @@ test("ASC-08 ASC-23 ASC-36 ASC-37: open, leave, reopen, fill and cancel a protec
   assert.equal(await evaluate("document.querySelector('[data-connector-auth] [data-connector-token]').getAttribute('aria-invalid')"), "true");
   assert.equal(await evaluate(`document.documentElement.outerHTML.includes(${JSON.stringify(fixtureValue)})`), false);
   assert.equal(withConnectorConnections(homeDirectory, store => store.list()).length, 1);
-  await click("[data-setup-id] a[href='/capabilities/connections']");
+  await click("[data-setup-id] a[href='/settings/connections']");
   await waitFor("document.querySelector('[data-connectors-settings]:not([data-setup-id])')");
   // ASC-34: a real form submission reports the intent hold, keeps secrets out of the DOM, then observes owner activation.
   const held = await prepare("等待最新要求");

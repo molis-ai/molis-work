@@ -925,7 +925,7 @@ Molis 第 86 轮新增 ASC-11/ASC-26/ASC-34 三条真实资源到 Pages 的业�
 | 平台在插件框外贴着画：审查卡 `host.reviews.show(element, …)`（`review-slots.ts`、`reviews.ts`）、嵌入 | `apps/workbench/src/browser/plugin-frame/` | 卡照这种叠法画：插件页在不透明来源的沙箱 iframe 里（[UI 平台](../../docs/platform/UI-PLATFORM.md)），外壳进不去它的 DOM。但这两处**没有防遮盖**，高度还随内容回告插件，不能照搬 |
 | 第 18 批 P3 的「插件页面里的平台区域」（#1860 已合，用户 11-06 定 D1～D3） | [task-grants-platform-area.md](../proactive-assistant/task-grants-platform-area.md) §3.1～§3.3 | **本稿照的是它**：位置同步、高与内容脱钩、层级 2、六条点按规则、藏起规则、几块之间相交都藏起。它的 `host.taskGrants.place(element, key, options)` 与本稿改同一个合同文件 |
 | 平台画、插件放的交互部件（问题卡、操作卡） | `services.interaction`（`packages/contracts/src/platform/plugin-interaction.ts`，PG-062） | 不适用：html 塞进插件自己的文档，按钮在插件文档里；连接卡要填密钥、开登录窗口，必须在可信文档里 |
-| 接入准备与授权记录：`connectors.setup.prepare@1`、`connectors.authorization.read@1`、`connectors.authorization.cancel@1`；助理先登记 `molis.connector-setup@1` 的等待再给入口，授权完成后运行时回到同一件工作 | `apps/local-host/src/connector-setup.ts`、`connector-management-actions.ts`；助理提示在 `apps/local-host/src/assistant/assistant-agent.ts` | 卡里「连接」「取消」调这几个动作。`prepare` 只给受保护表单的入口（`/capabilities/connections?setup=<授权号>`），存密钥走的是连接页同一条设置路由，不是动作（见三第 4 条） |
+| 接入准备与授权记录：`connectors.setup.prepare@1`、`connectors.authorization.read@1`、`connectors.authorization.cancel@1`；助理先登记 `molis.connector-setup@1` 的等待再给入口，授权完成后运行时回到同一件工作 | `apps/local-host/src/connector-setup.ts`、`connector-management-actions.ts`；助理提示在 `apps/local-host/src/assistant/assistant-agent.ts` | 卡里「连接」「取消」调这几个动作。`prepare` 只给受保护表单的入口（`/settings/connections?setup=<授权号>`），存密钥走的是连接页同一条设置路由，不是动作（见三第 4 条） |
 | 绑定与换用：`connectors.plugin_slot.bind@1`、`connectors.plugin_slot.record.bind@1`、`connectors.plugin_slot.switch@1`（S-108，按 `usage_id` 只换这一处），都只对 `user` | `apps/local-host/src/connector-plugin-slot-actions.ts`、`connector-usage-switch.ts` | 卡里选定账号、换账号经 C2 以本人身份调它们；声明核对（BL-350）、T-134 的钉都不另写 |
 | 连接可用与否的变化通知：`host.connection.changed@1` 加 `connectors.connection.availability@1` | `packages/contracts/src/platform/plugin-events.ts` | 插件的后台作业用它知道「连上了」；卡不靠它 |
 
@@ -952,7 +952,7 @@ Molis 第 86 轮新增 ASC-11/ASC-26/ASC-34 三条真实资源到 Pages 的业�
    - **卡上的字**：服务名、平台标头「Molis Work · 连接」、插件显示名由外壳从目录取。槽的 `reason` 是插件 Manifest 里的文字，在卡里标成引用（「Feed 说：…」），限 80 个字符、超出截断，和平台自己的话分开排，不当作平台的说明。图像目标的地址只显示外壳规范化出的 origin（第 3 条）。
    - 可信身份：安装、项目、本人都从页面授权来，插件给不出；卡里每一次写之前，C2 都核这份页面授权仍是当前的，写前 `beforeEffect`。
    - 插件要卡这一步**不写任何记录**：卡只是画出来。授权记录要等人在卡里点「连接」才由 `connectors.setup.prepare@1` 以本人身份建，所以「被取消、撤权、停用的调用不写记录」天然成立。
-   - **限量与防刷**：同一页面同一个目标只有一张卡，再要就复用并请框把空元素滚进视野。连接卡与 18 P3 的平台区域合计一页至多 4 块（共用一个上限），审查卡的 8、嵌入的 4 各自不变。人取消之后，同一页同一目标再要，只出收起的那一行「没有连上 · 再连一次」，人点开才展开。页面不可见、视图换了、页面授权撤了就不出。
+   - **限量与防刷**：同一页面同一个目标只有一张卡，再要就复用并请框把空元素滚进视野。连接卡与 18 P3 的平台区域合计一页至多 4 块（共用一个上限），审查卡的 8、嵌入的 4 各自不变。[第 113 批第 127 条已取消该上限](../slimming-and-unified-permissions/spec.md#decisions-2026-12-05)。人取消之后，同一页同一目标再要，只出收起的那一行「没有连上 · 再连一次」，人点开才展开。页面不可见、视图换了、页面授权撤了就不出。
    - 目标已经接着可用的账号：不出卡，直接答 `connected`。
    - Feed 的记录键：新加 GitHub 来源时，Feed 先建这条来源（没有账号的来源拉取时得到 `needs_auth` 回执、不交事件，S-97），再用它的来源号要卡。`connectionNeed` 不像 `connectionSlot` 那样用 `renderedRecord` 核记录键出自服务端文档：绑定的键是（安装、插件、槽、项目、记录键），项目与安装取自页面授权，插件随便写一个键，也只是把本人亲手选的账号接到本安装自己名下的一条记录上，到不了别的安装或项目（S-71）；而绑定本身要本人在卡里点。
 2. **平台怎样画：照 18 P3 §3.1～§3.3，与它共用一个外壳模块**
@@ -1034,7 +1034,7 @@ C2 调这些动作都以本人身份（页面授权里的 actor），和现在�
 - **请求体**：`{ operation, target, connection_id? | api_key? }`，`operation` 是 `read`（读目标现状）、`prepare`（就地连或用原账号重新登录，经 `connectors.setup.prepare@1`）、`bind`（选账号接上）、`switch`（换用）、`enable`（启用这里接着的那条）、`save_key`（图像目标存密钥、钉地址、接上）。每种操作只收自己的那几个字段，多一个就 `actions.input_invalid`。答复只给可信外壳：服务、图像目标的 origin、这里接着的账号（`connection_id`、显示名、方式、状态，和 `connectionSlot` 同一种形状）；`prepare` 另给授权号与受保护表单的入口。外壳不把它们原样交给框，框只拿 `UiConnectionNeedOutcome`。
 - **开始登录也经 C2**：设计稿第三节第 4 条的表原把「开始登录、重新登录」写成外壳直接调动作（表已随 ④c-1 改正）；现在由 C2 以本人身份调同一个 `connectors.setup.prepare@1`，好处是服务由宿主从 Manifest 取、外壳不必自己写服务 id，重新登录只许这里正在用的那个账号（页面给的 `connection_id` 与绑定的不同即拒）。代价是页面授权撤了之后不能再从这张卡开始新的登录——卡已经收起，本来也不该再开始。读授权进度、取消仍照表直接调动作，授权记录的发起人是本人、本项目，`requireConnectorInitiator` 照旧兜住。登录方式由宿主按目录选：可在应用内登录的 OAuth 优先，其次可粘贴的密钥。
 - **按记录的槽换用只重绑这一条记录**：`connectors.plugin_slot.switch@1` 的 `usage_id` 是（安装、插件、槽、项目），一处按记录的使用代表这个项目里这个槽的全部记录，按它换会把同一个槽的别的记录一起换走，与「只换这一处」不符。所以按安装的槽经 `switch@1`（`usage_id` 由宿主按安装、插件、槽算出），按记录的槽经 `connectors.plugin_slot.record.bind@1` 只重绑这一条记录；两条路都先核要换成的账号是这个服务的、连通的、不是为别的包的安装建的（T-134）。要不要给 `switch@1` 加精确到记录的使用处，交统筹另定。
-- **不出卡的情况在宿主就拒**：目标没声明、按记录与按安装的形状不合、没获授予 `connections:use` 或图像写权限，连 `read` 都拒（`host.connection_need.target_undeclared`、`host.connection_need.not_granted`），外壳据此不画卡。`connectionSlot` 的选账号路由同样补上授予核对（传输守卫给的 `connectionSlot` 里查 `connections:use`）。图像目标的命名空间取实例自己拿到的图片生成服务：原生插件是 Manifest 的 `image_generation.store_name`，沙箱包是 `sandboxImageDeclaration` 推导出的（S-91）；实例没拿到这项服务就是没声明。
+- **不出卡的情况在宿主就拒**：目标没声明、按记录与按安装的形状不合、没获授予 `connections:use` 或图像写权限，连 `read` 都拒（`host.connection_need.target_undeclared`、`host.connection_need.not_granted`），外壳据此不画卡。`connectionSlot` 的选账号路由同样补上授予核对（传输守卫给的 `connectionSlot` 里查 `connections:use`）。图像目标的命名空间取实例自己拿到的图片生成服务：由宿主按插件 UUID 推导（`pluginImageNamespace`，S-91），插件不自己命名；实例没拿到这项服务就是没声明。
 - **图像的密钥现在不先验证**：存、钉、接一次做完，和连接页「先存再查」一致；「用候选密钥检查、不存」的入口是 ④d（BL-1058），落地后 C2 的 `save_key` 改成先查后存。还能用的密钥不在卡里替换（`host.connection_need.account_bound`），被拒的才填一把新的。
 
 不新增：动作、Manifest 字段、表、Error 子类。合同 PR 不新增错误码（占位只用固定的 `Error("Unavailable")`）；C2 要的错误码（如目标没声明、未获授予、页面已不是当前的）随实现 PR 用 `defineErrorCodes` 声明，码的前缀是所在文件在 `tooling/gates/error-owners.json` 里的主人：`plugin-connection-slots-http.ts`、`plugin-page-authority.ts` 现在归 `host`（`host.*`），`apps/local-host/src/connector*` 归 `connector`（`connector.*`）；文件的主人给出后不在功能 PR 里改，所以 C2 的码按落在哪个文件取前缀，不为它改表。
@@ -1042,7 +1042,7 @@ C2 调这些动作都以本人身份（页面授权里的 actor），和现在�
 **C3 的拒绝测试**（随实现 PR 落；浏览器的放 `tests/security-invariants-connection-card.e2e.test.ts`，宿主路由的放 `tests/security-invariants-connection-card.test.ts`；每条都断言绑定、连接、授权记录不变）：
 
 1. **目标不合**：没声明的槽；别的安装的槽；按记录的槽不带记录键，或按安装的槽带了；没声明 `image_generation` 却要图像目标；`connections:use` 或图像写权限没获授予。都不出卡、不写。
-2. **框里伪造上行消息**：带连接 id、带服务名或文字、像绑定那样的、超过上限、非法 id。都不建卡、不写。
+2. **框里伪造上行消息**：带连接 id、带服务名或文字、像绑定那样的、超过上限、非法 id。都不建卡、不写。第 113 批第 127 条已取消该上限。
 3. **路由**：框里经取数桥（带 `x-molis-plugin-page`）调 C2，拒；外层调 C2 时输入里带安装、插件、服务、地址字段，`actions.input_invalid`。
 4. **点击劫持**（对应 18 P3 的 TGA-02～06、15、16）：点按前 100 ms 挪位置；卡刚出现就点；只露按钮、标头在框外或被裁；嵌入或审查卡叠在标头上；合成的 `click` 或 `.click()`；Tab 进来 100 ms 内按空格；连点三下。都不写，或只写一次。
 5. **高度**：同一宽度下，0 个、1 个、5 个账号以及失效、停用几种起点，下行的高度都相同；下行消息里没有账号目录、没有密钥字段的内容。
@@ -1071,7 +1071,7 @@ C2 调这些动作都以本人身份（页面授权里的 actor），和现在�
 
 **七、和在途的几处会不会撞**
 
-- **18 P3（平台区域，#1860 已合设计）**：同一个合同文件（`ui.ts`）、同一种签名，18 P3 的合同 PR 先；防遮盖的外壳模块只有一份，18 P3 先落，本片接上；一页 4 块的上限两者合计，相交都藏起。18 P3 的合同 PR 是 #1884（P3-0a），本片的合同 PR 从它的头开出、叠在它之上；#1884 合入后合 main。要是本片合同 PR 审完时 #1884 还没合，按 MERGE-QUEUE §1a 两边合成一个批合同 PR 一起落，不干等（合同台第二轮小修 1，统筹 11-06 记给合同 PR）。#1884 已于 11-06 合入 main（4e0cbaa941），本片合同 PR 照统筹意见合 main、不变基；插件框资源 `molis-work-plugin-frame.js` 的一次性放行条目按 #1884 之后的预算 188418 重登，只剩本片的 +14 B。
+- **18 P3（平台区域，#1860 已合设计）**：同一个合同文件（`ui.ts`）、同一种签名，18 P3 的合同 PR 先；防遮盖的外壳模块只有一份，18 P3 先落，本片接上；一页 4 块的上限两者合计，相交都藏起。第 113 批第 127 条已取消该上限。18 P3 的合同 PR 是 #1884（P3-0a），本片的合同 PR 从它的头开出、叠在它之上；#1884 合入后合 main。要是本片合同 PR 审完时 #1884 还没合，按 MERGE-QUEUE §1a 两边合成一个批合同 PR 一起落，不干等（合同台第二轮小修 1，统筹 11-06 记给合同 PR）。#1884 已于 11-06 合入 main（4e0cbaa941），本片合同 PR 照统筹意见合 main、不变基；插件框资源 `molis-work-plugin-frame.js` 的一次性放行条目按 #1884 之后的预算 188418 重登，只剩本片的 +14 B。
 - **#1870（反复失败只提醒一次，ASC-58）**：不撞。提醒管后台调用的连续失败、经助理的「等你处理」带人去连接页；卡管有人在场时的缺连接。卡里重新登录成功会让连接换版本，#1870 照它的规则清掉这条连接未处理的提醒；插件因没有绑定而没发出的请求属于「发出前就被拒」，本来就不计数；人在卡里取消不算失败。
 - **#1881（模型设置与 Images 对话框，ASC-60～63）**：不撞语义，撞文件。卡用 #1881 已用的「填密钥 · 验证密钥 · 能用了」进度部件与密钥说法；Images 的接法改 `plugins/native/images/src/ui.ts`、`browser/connections.ts`，排在 #1881 合入之后。模型提供方（Cognia、工作流程等「先去设置模型」）不在来处里，仍走模型设置与 `molis-work:model-ready`，本片不给模型出卡。
 - **④a（连接页按 A 改）**：#1865 已合入，④a 不再等它。同一套「连接过程」（开登录、读授权记录、存密钥、检查、限流再查）只能有一份：④a 把它从连接页抽成外壳的浏览器模块，卡直接用；先合 ④a，再做卡的外壳实现。连接页上「谁在用它」照旧经 `connectors.usages.read@1`，卡接好的位置自然出现在那里。`connection-slot.ts` 的空状态改成卡，要和 ④a 的写手对一下。

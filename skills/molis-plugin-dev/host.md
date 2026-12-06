@@ -8,11 +8,13 @@ Manifest 写完不等于底栏插件切换里有入口：内置插件还要在�
 
 自动记忆形成的来源主人协议是 `memory.learning.enqueue/run/form@1`（定义经 contracts 的 services/memory 导出）。它仅面向 plugin，JSON 只传引用，不开放模型工具或 MCP。当前 Host executor 通过真实 session.context.services.actions.invoke 重新进入当前安装；不直调 handler，不自动 enable。owner 在尚未返回的嵌套 form 内提供 `assert_memory_sources_current` 同步收紧检查，Memory 选定实际来源并集后绑定。旧、新检查求交，Promise/thenable 拒绝；不把它放入 payload、后台作业或插件 callback view。原 beforeEffect、grant、issued 身份和最终 Storage/ledger 围栏仍全部成立。queued 重启用当前正常装配，running 未知结果不自动重放。
 
+A plugin's memory namespace uses its verified plugin UUID. Managing the person's existing memories uses the person's actions and a separate `asset:edit:memory:<id>` check for each target.
+
 ## Refresh delivery
 
 The trusted shell shares one authenticated `/api/events` stream across tabs. Frames and shell-rendered pages register `host.onRefresh` on their page port. The host checks each reader’s partition access on live delivery and replay. The page grant binds an invalidation to the sending installation, partition and page. The sender reads its own change immediately. Other pages of that installation receive matching topics. A captured embedded installation can send object references (`kind` and `id`) to its containing page within the same partition. A large subject list becomes a whole-topic invalidation. Other plugins coordinate through their declared event subscriptions and refresh triggers.
 
-A successful command defaults to `["self"]`. An explicit empty list suppresses the notification. Only the command directly invoked by the page carries its echo identifier. A committed sync change invalidates the affected installation and partition. Scheduled commands wait for the accepted receipt. A running plugin without views can call `services.ui.invalidate()` silently. Stopping a plugin or revoking its authority aborts in-flight refreshes and discards pending output.
+A successful command defaults to `["self"]`. Declare the `search` topic on writes that change your indexed rows or their revisions. A command can identify the changed object with `result_subject`. The shell checks that object before publishing its identity. A page keeps its `onRefresh` subscription after a failed read so that the next matching notice can retry. An explicit empty list suppresses the notification. Only the command directly invoked by the page carries its echo identifier. A committed sync change invalidates the affected installation and partition. Scheduled commands wait for the accepted receipt. A running plugin without views can call `services.ui.invalidate()` silently. Stopping a plugin or revoking its authority aborts in-flight refreshes and discards pending output.
 
 ## 内置插件：经 Plugin Runtime 装配
 
@@ -28,7 +30,7 @@ A successful command defaults to `["self"]`. An explicit empty list suppresses t
 
 ### 统一分区与 Home 范围插件
 
-**所有有状态插件统一走独立分区库与单扩展进程（决定 70）**：第 109 批起构建内已无普通 Home 级插件与双实例插件，全部有状态插件（含最后 6 个原留主库的内置插件、创作台与外部插件）一律在 Manifest 声明 `databases.partition`（写法与现役 `databases.project` 相同：`store_name`、`version`、`schema`、`read_permission`、`write_permission`；没有 `databases.home`；按插件唯一 UUID 建独立分区 SQLite 文件，开启 `WAL + synchronous=NORMAL` + 懒打开长连接），彻底淘汰 `databases.project`、内置并回 `molis-work.db` 特例、发布者签名账本、`HOST_BUILD_TRUST` 信任档位与双宿主分裂。
+**所有有状态插件统一走独立分区库与单扩展进程（决定 70）**：第 109 批起构建内已无普通 Home 级插件与双实例插件，全部有状态插件（含最后 6 个原留主库的内置插件、创作台与外部插件）一律在 Manifest 声明 `databases.partition` (fields: `version`, `schema`, `read_permission`, `write_permission`; there is no library name to pick and no `databases.home`. The platform names the file for the plugin's UUID alone, `<partition root>/libraries/<plugin_uuid>.db`, and opens it in `WAL + synchronous=NORMAL`, lazily, on a long-lived connection)，彻底淘汰 `databases.project`、内置并回 `molis-work.db` 特例、发布者签名账本、`HOST_BUILD_TRUST` 信任档位与双宿主分裂。
 
 个人数据（跨项目一致、没有项目也能用）放在个人空间这个分区（`personal`）里，和项目里的数据同一种写法：插件在每个启用它的分区各跑一个实例，实例只拿到自己分区的库与文件（[partitions.md](partitions.md)、S-partition-isolation）。插件不写 `runtime: { scope: "home" }`，也没有 Home 库、Home 实例或「双实例」：这些已随第 109-3 批删除；Home 范围只留给平台自己的用途（集成包的来源登记、本人的个人技能包）。随宿主发布的内置插件只写 `registration` 的 `project_runtime`，由每分区装配按登记启动。实际例子是 `plugins/native/issues`。删项目时平台删掉这个分区的整份库，插件不写清除代码，也没有 `project_rows`（确认框那一行写 `databases.partition.deletion.label`）。
 
@@ -46,7 +48,7 @@ A successful command defaults to `["self"]`. An explicit empty list suppresses t
 
 ### 主人文件树
 
-在 Manifest 里声明 `owner_files: { store_name, entries, read_permission, write_permission }`（宿主条目上不再写），其中 entries 固定顶层文件或目录；文件夹在实例所在分区的 `<分区根>/plugin-files/<安装>/<store_name>/`，路径只由平台求，删分区随之删除，别的分区的文件夹拿不到（S-partition-isolation）。条目不能叫库文件（`<库名>.db*`）。`services.ownerFiles` 提供 `stat/read/list` 与 `await write(writer => …)`；写回调可以是异步的，writer 活到回调落定为止，动作之内每个原语重查原动作和原调用者的权限，原调用结束、取消、撤权、停用或卸载后即拒，回调落定后保存下来的 writer 也一律失效；动作之外（`start`、`start` 里设的定时器、路由）凭当前授权决定，手动撤权、停用、卸载后拒绝，别的实例的动作里和场景里一律拒绝。Writer 支持 mkdir、独占 create/copy、存在文件 replace、原子替换、树删除与固定访问模式（只读 0o400/0o500、读写 0o600/0o700，不留组和其他人的位），接受 Unicode 相对路径但拒绝链接、硬链接和特殊节点。声明目录顶层不能删除。
+Declare `owner_files: { entries, read_permission, write_permission }` in the Manifest (never on a Host entry); `entries` fixes the top-level files or folders. Your folder is `<partition root>/plugin-files/<plugin_uuid>/` of the partition the instance runs in, with the entries directly inside: the platform alone works the path out from your UUID, makes the folder on your first write, deletes it with the partition, and never hands you another partition's (S-partition-isolation). There is no folder name to pick.`services.ownerFiles` 提供 `stat/read/list` 与 `await write(writer => …)`；写回调同步完成，动作之内每个原语重查原动作和原调用者的权限，不能保存 writer 或跨 await 使用；动作之外（`start`、`start` 里设的定时器、路由）凭当前授权决定，手动撤权、停用、卸载后拒绝，别的实例的动作里和场景里一律拒绝。Writer 支持 mkdir、独占 create/copy、存在文件 replace、原子替换、树删除与固定访问模式（只读 0o400/0o500、读写 0o600/0o700，不留组和其他人的位），接受 Unicode 相对路径但拒绝链接、硬链接和特殊节点。声明目录顶层不能删除。
 
 没有启动钩子：初始文件由插件在自己的 `start` 里用 `await services.ownerFiles.write(…)` 写（写 grant 有效才写）。Writer 的每次调用各自是一笔写入，失败或在等待中被结束都不回滚之前已写的字节：异步回调可能在两步之间被取消、撤权或停用打断，要紧的写用 `replaceFileAtomic` 一步完成，或放在等待之前。原子替换在 rename 前失败保留原文件，树删除先预检；没有多文件事务或抵御同 OS 用户并发替换父目录的承诺。平台置物架也使用此服务，Home 实例在自己的 `start` 里放一次首次示例（见[置物架的 Home 实例](../../modules/shelf/src/surface/home-plugin.ts)）；Images 用它存生成的图片（`images:files:write`），在自己的 `start` 里回收没人引用的图片。详情见 [开发手册](../../docs/platform/PLUGIN-DEVELOPMENT.md#home-主人的私有文件树)。
 
@@ -60,10 +62,11 @@ A successful command defaults to `["self"]`. An explicit empty list suppresses t
 
 插件不自己起进程（`C-06`）：要跑程序时交给宿主的服务——交互终端用下面的 `services.terminal`，版本管理命令用声明 `vcs:run` 得到的版本管理服务，集成驱动读仓库用 `RepositoryDriver.read` 收到的 `git` 端口。宿主按「谁能决定命令与变量」给进程环境：命令与参数平台写死的去掉 Host 自己的 `MOLIS_WORK_*`、`*_SECRET` 与 Host 自己读的供应商密钥；受插件、助理或调用方影响的再去掉 C-06 名单的 `launch` 组与相对 `PATH` 段，本人自己的 `redirect` 组设置（Git 全局配置、npm/pnpm 配置、`HOME`/`XDG_CONFIG_HOME` 等主目录与配置目录）照传；插件给的变量两组都拒（所以插件不能给子进程换主目录或配置目录）。名单与分组见合同 `@molis-ai/molis-work-contracts/platform/local-process`，各启动处见 [本机运行宿主手册](../../docs/horizontal/runtime-host.md)。
 
-### 启动终端与对象工作终端
+### 启动终端
 
-1. **对象工作终端（平台统一能力，PEQ-17，所有插件同等可用）**：插件的某类业务对象需要「按对象开、列、关工作终端并生成推进提示」时，不自己写终端动作与路由，在 Manifest 声明 `work_terminals`（指明 `subject_kind` 与提示组装规则），平台经 `system.work-terminal` 与 `/api/work-terminals/<plugin_id>/<subject_kind>/<subject_id>` 提供开、列、关与提示组装，并在每次 `await`、手动撤权（`C-09`）、插件停用/卸载/移除与对象删除时自动结束存活终端进程。
-2. **直接启动终端服务（`services.terminal`）**：插件要在这台电脑上起一个交互终端（例如在工作目录里跑终端 Agent），在 Manifest 里声明 `terminal:run` 权限（S-103）。得到 `services.terminal`，由宿主经 `UnifiedPermissionService` 统一授控。`open({ key, title?, program, subject?, directory })`：`program` 是平台认识的编程 Agent `{ runtime: "codex" }`（还有 `claude-code`、`opencode`、`pi-agent`、`grok-build`，命令与续接参数由平台定），或 `{ command, args? }`：`command` 是绝对路径（常和 `services.localTools.find()` 一起用）或命令名（平台在自己的 PATH 上找，找不到答 `actions.unavailable`），不经 shell（`C-06`），`args` 至多 32 项；`subject` 是这个终端属于的对象标识，终端里的 `MOLIS_WORK_FOCUS_ID` 就是它；`directory` 是 `{ root: "workspace", workspace_id?, path? }`（本次调用所在项目已关联的工作目录，另要 `workspace:read`）或 `{ root: "owner_files", path? }`（本插件声明的主人文件目录），`path` 是根下用 `/` 分隔的相对路径；程序和解析后的目录首尾都不能有空白（终端宿主会 trim 它们）。只能在本插件自己的、受众为 `user`、声明了 `terminal:run` 的 command 里调；身份、项目与人都取自这次调用。回 `{ panelId, started }`：平台按插件 UUID、项目、人与 `key` 记下这个终端，同一 `key` 在跑就附着同一个进程（`started: false`），停了就按记下的程序重起，换了程序答 `actions.conflict`（先 `close`）。`list({ subject? })` 在查询里也能调，列出本人在这里的终端和是否在跑；`close({ key })` 结束并忘掉它，别人的 key 答 `actions.missing`。页面用页面终端（`molisPageTerminal`）附着、写入、改大小、结束。停用、手动撤权、卸载或分区实例停止时，这次激活起的进程全部结束。对象工作终端优先走上面的平台 `work_terminals` 声明。
+没有「对象工作终端」这一层（决定 77 已删）：Manifest 不写 `work_terminals`，平台不替插件按对象开终端或组装推进提示。现在没有给人用的终端入口（第 113 批已接受），个人助理的终端入口随 117-10 落地后才有；要让助理知道你某个对象的上下文，用 `ui.subject_context` 申报（`S06`）。
+
+**启动终端服务（`services.terminal`）**：插件要在这台电脑上起一个交互终端（例如在工作目录里跑终端 Agent），在 Manifest 里声明 `terminal:run` 权限（S-103）。得到 `services.terminal`，由宿主经 `UnifiedPermissionService` 统一授控。`open({ key, title?, program, subject?, directory })`：`program` 是平台认识的编程 Agent `{ runtime: "codex" }`（还有 `claude-code`、`opencode`、`pi-agent`、`grok-build`，命令与续接参数由平台定），或 `{ command, args? }`：`command` 是绝对路径（常和 `services.localTools.find()` 一起用）或命令名（平台在自己的 PATH 上找，找不到答 `actions.unavailable`），不经 shell（`C-06`），`args` 至多 32 项；`subject` 是这个终端属于的对象标识，只用来归类、供 `list` 过滤，不传进终端；`directory` 是 `{ root: "workspace", workspace_id?, path? }`（本次调用所在项目已关联的工作目录，另要 `workspace:read`）或 `{ root: "owner_files", path? }`（本插件声明的主人文件目录），`path` 是根下用 `/` 分隔的相对路径；程序和解析后的目录首尾都不能有空白（终端宿主会 trim 它们）。只能在本插件自己的、受众为 `user`、声明了 `terminal:run` 的 command 里调；身份、项目与人都取自这次调用。回 `{ panelId, started }`：平台按插件 UUID、项目、人与 `key` 记下这个终端，同一 `key` 在跑就附着同一个进程（`started: false`），停了就按记下的程序重起，换了程序答 `actions.conflict`（先 `close`）。`list({ subject? })` 在查询里也能调，列出本人在这里的终端和是否在跑；`close({ key })` 结束并忘掉它，别人的 key 答 `actions.missing`。页面用页面终端（`molisPageTerminal`）附着、写入、改大小、结束。停用、手动撤权、卸载或分区实例停止时，这次激活起的进程全部结束。个人助理和 AI 不直接接插件开的终端，要用就调这个插件自己的动作。
 
 插件自己存了项目 id（例如副本的出处）、要知道那个项目还在不在，在 Manifest 里声明 `projects:exist` 权限（没问到就当「不知道」，不要当「已删除」），得到 `services.projects.exist(ids)`：只回你传进来的 id 的 `{id: boolean}`，不列项目、不返回名字（S-96，BL-680）；每个分区的实例都有。
 
@@ -154,13 +157,13 @@ Inbox 的显式判断与 Feed 入箱事件已这样接通，参考 `plugins/nati
 
 一次展示多个候选时，用 `services.scenes.discoverScenesFor` 传各自的动作 id、版本和提供方。每个输入位置得到一组自己的声明场景，保留输入顺序和重复项；读取前后都检查原调用者和安装权限。展示结果不授予绑定、预览或执行权限，后续操作仍走各自的实时检查。
 
-要让用户在系统判断编辑器里直接启用，场景声明 `configuration_permissions` 并提供 `targets(caller)`，返回原配置位置、名称、链接和 revision。系统绑定会携带准确场景提供方及 `expected_revision`，原 `bind` 必须在同一存储中原子核对；null 只代表业务已提供但尚未绑定的固定位置。发现过程不新建规则，停用保留原引用。仅启用所需的额外权限用 `activation_permissions` 声明，详见 SDK。
+要让用户在系统判断编辑器里直接启用，场景声明 `configuration_permissions` 并提供 `targets(caller)`，返回原配置位置、名称、链接和 revision。调用 `functions.authoring.configure` 或对应场景的启用、停用动作时，指定场景提供方。省略 `expected_revision` 会基于当前配置保存。传入 `targets` 给出的修订号会核对原配置，显式传 `null` 表示预期该位置尚未绑定。消费方按本次读取的修订号原子写入，以识别读取后发生的并发修改。发现过程不新建规则，停用保留原引用。仅启用所需的额外权限用 `activation_permissions` 声明，详见 SDK。
 
 迁移边界：Home、Inbox、Feed、工作流、角色与内置 Agent 及系统规则编辑器都经同一目录和共同场景；Manifest 不再有 `behaviors`、`function_scenes`、`judgment_subjects`；不要用 `requires: functions.evaluate` 作为接入方法。各消费者的现状与证据见迁移清单。
 
 ## 接到插件事件总线
 
-只给经 Plugin Runtime 启动的插件。总线在 `apps/local-host/src/plugin-platform.ts` 的 `createPluginPlatform`，由 `project-plugins.ts`（内置，按登记的 `project_runtime`）与 `installed-plugin-host.ts`（已安装）启动。
+只给经 Plugin Runtime 启动的插件。总线在 `apps/local-host/src/plugin-platform.ts` 的 `createPluginPlatform`，每个实例一条，由 `project-plugins.ts` 按分区装配启动。同一分区的实例共用分区主库里的事件日志，一个实例接受的事件由分区插件宿主在起实例时注入的同分区 `PartitionPeers`（`partition-plugin-host.ts`）递给同分区的其他实例（`PluginEventBus.offer`）；不要为某个插件另开投递路。端口同理：同一份 `PartitionPeers` 让同分区另一个实例里插件的输出端口也是你输入端口的来源（含 Manifest 的 `default_source`），插件照常声明 `ports`，不用知道对方在哪个实例里跑。
 
 发布者：
 
@@ -189,7 +192,7 @@ Workbench 标签选中是另一种纯 UI 通知：Host 在当前插件根节点�
 
 ## 信息整理的 Host 组合
 
-Inbox 的 `GET/POST /api/plugins/<plugin_uuid>/pages` 由 Plugin Runtime 的路由层注入当前项目（路由写在 Inbox 的 Manifest `routes`，处理器只把 HTTP 转成插件自己的动作）。POST 接收 `request_id`、`entry_ids`、`title`、`instructions`；Host 从 Attention 解析 Feed 正文，再调用 Pages 包的 `generatePagesFromMaterials`。Pages 自己保存输入快照、生成收据和文档，同一请求不能替换要求或覆盖后续编辑。失败可恢复，生成成功不自动完成 Inbox。
+Inbox 的 `GET/POST /api/plugins/<plugin_uuid>/pages` 由 Plugin Runtime 的路由层注入当前项目（路由写在 Inbox 的 Manifest `routes`，处理器只把 HTTP 转成插件自己的动作）。POST 接收 `request_id`、`entry_keys`（Inbox 对事项的键，由 contracts 的 `attentionEntryKey` 拼出：主人插件 UUID 加主人自己的 `entry_id`，只用 `attentionEntryOfKey` 拆）、`title`、`instructions`；Host 从 Attention 解析 Feed 正文，再调用 Pages 包的 `generatePagesFromMaterials`。Pages 自己保存输入快照、生成收据和文档，同一请求不能替换要求或覆盖后续编辑。失败可恢复，生成成功不自动完成 Inbox。
 
 `POST /api/assistant/plan` 只产生规则或写作方案。Workbench 确认按钮调用既有判断规则 / Feed / Inbox 动作；不是外部 MCP，也没有第二份规则或文稿状态。真实写作模型由 `hostCompleteText` 提供；缺配置或网络失败明确报错，不能返回占位文稿。具体配置、实操与边界见 [闭环规格](../../specs/archive/feed-inbox-pages-loop/spec.md)。
 
@@ -244,7 +247,7 @@ OAuth、目录连接器：[integrations.md](integrations.md)。
 | 凭据 | secret 引用 |
 | 给别的插件的瞬时协调 | 事件总线（仅经 Plugin Runtime 启动的插件，≤16 KiB） |
 
-卸载停代码和 binding；已形成的 Goal/Artifact/Signal 引用仍可显示。私人独立分区库默认不跟卸载清掉（`uninstall --purge-user-data` 才逐分区删）。**无论是否清除业务数据，卸载与重装同一插件 UUID 均绝不清理 `UnifiedPermissionService` 中已授予的长期权限**（仅用户主动手动撤销才失效）。
+卸载停代码和 binding；已形成的 Goal/Artifact/Signal 引用仍可显示。私人独立分区库默认不跟卸载清掉（`uninstall --purge-user-data` 才逐分区删）；卸载插件时选不留数据、或重装时放弃保留的数据，平台按插件 UUID 逐分区删掉 `libraries/<plugin_uuid>.db`，不看当时 Manifest 是否还声明 `databases.partition`。**无论是否清除业务数据，卸载与重装同一插件 UUID 均绝不清理 `UnifiedPermissionService` 中已授予的长期权限**（仅用户主动手动撤销才失效）。
 
 ## 验证这一步
 
@@ -274,6 +277,8 @@ OAuth、目录连接器：[integrations.md](integrations.md)。
 ### 已授权材料的提取
 
 插件需要文字/HTML/PDF/OCR 材料时（音视频不转写，第 112 批），Host 执行的 Runtime 插件声明 `materials:read`，用 `context.services.materials.extract({ file_name, bytes }, options)`（上传的文档文件一批读出用 `readDocuments`，同属 `materials:read`）；取公开链接另声明 `materials:fetch`，用 `readSource(url, options)`（`options.allowedDomains` 可以把整次读取限在最多 20 个精确的小写域名内：首个请求、每次重定向、来源的接口、字幕与图片请求都只许这些主机，别的主机在查找和连接之前就以 `material.source.domain_not_allowed` 拒绝，列表不合格以 `plugin.materials_domains_invalid` 拒绝；不给就是所有公网主机）；`imageTextAvailable()` 随 `materials:read`，只回答本机能不能识别图片文字。读本机页面声明 `materials:fetch_local`，用 `readLocalPage(url)`（只到 `127.0.0.1`、`[::1]`、`localhost` 的 HTTP，宿主自己的端口不行）；需要再读一次用户导入的原文件，声明 `materials:original`，导入的动作里 `claimOriginal(recordKey)`，之后 `readOriginal(recordKey, { maxBytes })`、`releaseOriginal(recordKey)`，路径只由宿主入口交来、插件给不出。各项方法独立暴露，升级预检没有材料服务。只能在自己安装的、声明对应权限且 `scheduling: "concurrent"` 的动作内使用；身份、signal 和 beforeEffect 由运行时取，不从业务参数提供。上传的 Base64 用 SDK `decodeMaterialUpload` 解成已授权字节，不在插件再写校验。合同为 `contracts/services/materials`。输入已授权字节，系统解析器/原生进程归 Host；原件、SHA 引用、业务转换和引用规则留给消费者。检查 coverage 和 truncated，不能把扫描空页或截断当作全文。传递取消，异步返回后与业务写入前复查 beforeEffect。灵光的 Host 适配与 onboarding 是当前接入示例，不在插件复制解析器或绕过 Prologue 生成摘要。
+
+For intentional document imports, use `host.pickMaterialText()` in the view and post the returned value to the plugin’s route. Set `x-molis-work-pasted-field` to the body field containing the URL. The workbench bridge forwards this header only for the exact text submitted in its own picker. Inside the action, call `materials.readSource(url)`. It returns the upstream HTTP status on a successful read and includes the status in the error details on HTTP failure. Only a direct call for that paste may read a private destination. Loopback requires an explicit loopback host with exclusively loopback answers. AI and plugin self-calls use the public-address policy. Surface the Host’s proxy configuration error so the person can change their proxy and retry.
 
 Shelf 的 PDF 预览和 OCR 同样复用公共提取口。语言放在 `ocrLanguages`，逐行置信度读取页面的 `lines`；不能拿页平均值冒充每行置信度。用户提示与结果命名留在消费者，多选材料逐项提取，不按第一项忽略其他内容。异步提取完成后先复查原执行与输入 hash，再写结果；取消/撤权也不能被 catch 成失败成果。已终止执行的历史 running 标签不代表进程仍在运行，不自动恢复外部工作。
 

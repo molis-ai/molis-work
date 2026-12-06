@@ -46,6 +46,10 @@
       "types": "./dist/browser.d.ts",
       "import": "./dist/browser.js"
     },
+    "./refresh": {
+      "types": "./dist/ui/refresh.d.ts",
+      "import": "./dist/ui/refresh.js"
+    },
     "./subtask-conversation": {
       "types": "./dist/subtask-conversation.d.ts",
       "import": "./dist/subtask-conversation.js"

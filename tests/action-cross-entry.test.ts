@@ -2,9 +2,11 @@ import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import test from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { LocalMcpServer, PluginHostExecutor } from "@molis-ai/molis-work-app-local-host";
+import { LocalMcpServer, PluginHostExecutor, pluginPagesFor, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import type { BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -73,9 +75,17 @@ test("W3-09-1-01 T1: page, actual MCP tool and the bound plugin SDK action clien
   const home = await openTestHome(t), project = await home.createProject("Cross entry", ["schedule"]);
   await home.grant(clientId, project.project_id, [subject.create, subject.archive, subject.list]);
   const mcp = mcpFor(home, project); t.after(() => mcp.close());
-  assert.ok(home.host.search);
-  const changed = t.mock.method(home.host.search, "changed");
-  const assertChanged = (expected: number) => assert.equal(changed.mock.calls.filter(call => call.arguments[0] === "4bf2ba62-9fbf-4992-afb8-a439d8224336" && call.arguments[1] === project.project_id).length, expected);
+  const search: MolisWorkLocalHost["search"] = home.host.search;
+  assert.ok(search);
+  const changed = t.mock.method(search, "changed");
+  const invalidate = t.mock.method(pluginPagesFor(home.home).events, "invalidate");
+  const schedule = "4bf2ba62-9fbf-4992-afb8-a439d8224336";
+  const assertChanged = (expected: number) => {
+    const calls = invalidate.mock.calls.filter(({ arguments: [owner] }) => owner.plugin_uuid === schedule && owner.partition_id === project.project_id);
+    assert.equal(calls.length, expected);
+    for (const { arguments: [, target] } of calls) assert.deepEqual(object(target).topics, ["self", "search"]);
+    assert.equal(changed.mock.calls.filter(({ arguments: [id, partition] }) => id === schedule && partition === project.project_id).length, 0);
+  };
   const target = new Date(Date.now() + 12 * 60 * 60_000);
   const time = `${String(target.getHours()).padStart(2, "0")}:${String(target.getMinutes()).padStart(2, "0")}`;
   const input = subject.input("同一个真实任务", time), results: Array<{ task: Record<string, unknown>; callId: unknown; actor: string; audience: string }> = [];
@@ -156,16 +166,19 @@ test("W3-09-1-01 T4: the Agent service records refusals, requires its original p
   assert.equal(changed.mock.calls.length, 0, "the Agent service creates no plugin owner-change signal");
 });
 
-test("W3-09-1-01 T2: an owner refusal preserves its literal error and each page/MCP/SDK action diagnostic row without changing tasks", { timeout: 60_000 }, async t => {
+test("W3-09-1-01 T2: an owner refusal keeps its code and each page/MCP/SDK action diagnostic row without changing tasks; page and MCP show it in the owner's own words", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t), project = await home.createProject("Cross entry refusals", ["schedule"]);
   await home.grant(clientId, project.project_id, [subject.create, subject.archive, subject.list]);
   const mcp = mcpFor(home, project); t.after(() => mcp.close());
   const path = subject.path(project.project_id), before = await home.web.get(path);
+  // A keyed refusal reaches the page and MCP in the owner's own words for the Home's language (one translation for both); the SDK keeps the thrown error.
+  const ownWords = JSON.parse(await readFile(join(import.meta.dirname, "../plugins/native/schedule/locales/zh.json"), "utf8")).messages["schedule.error.task-missing"];
+  assert.equal(typeof ownWords, "string");
   const refusedPage = await page(home, path + "/tasks/missing/archive", {});
-  assert.equal(refusedPage.status, 404); assert.equal(refusedPage.body.code, subject.missing.code); assert.equal(refusedPage.body.error, subject.missing.message);
+  assert.equal(refusedPage.status, 404); assert.equal(refusedPage.body.code, subject.missing.code); assert.equal(refusedPage.body.error, ownWords);
   assert.equal(refusedPage.callId, refusedPage.body.call_id);
   const refusedMcp = await mcpCall(mcp, subject.archive.capability_id, { task_id: "missing" });
-  assert.equal(refusedMcp.result.isError, true); assert.equal(refusedMcp.body.code, subject.missing.code); assert.equal(refusedMcp.body.error, subject.missing.message);
+  assert.equal(refusedMcp.result.isError, true); assert.equal(refusedMcp.body.code, subject.missing.code); assert.equal(refusedMcp.body.error, ownWords);
   const typedId = newCallId();
   const sdk = await scheduleSdk(t, home, project);
   await withCallId(typedId, () => assert.rejects(sdk.invoke(subject.archive, { task_id: "missing" }), subject.missing));

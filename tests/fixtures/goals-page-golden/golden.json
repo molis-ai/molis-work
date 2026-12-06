@@ -64,68 +64,68 @@
   "length": 168854
  },
  "page-archive-none.en": {
-  "sha256": "326158346b93675b46ee691d5ae4cc1935afb5debaa17eceb1d2952bd2d18788",
-  "length": 301787
+  "sha256": "25829591bec6b48b9095fe18d48a9527dc9031aabff3f2a30c10396c76cf454c",
+  "length": 299986
  },
  "page-archive-none.zh": {
-  "sha256": "08f112020aa1ea432c9b1733dd53ddcf1a11fffe4a6607df5c1fb610611a63b9",
-  "length": 288959
+  "sha256": "dd9e94c77b06677dff90fb9037cea2964d199ed1034b571af83ee8e7201de423",
+  "length": 287268
  },
  "page-archive.en": {
-  "sha256": "46e7914f4e034da87c0424621ab4b9a6b80a3923ce251b3662dea2e0c0ee82de",
-  "length": 329358
+  "sha256": "5e7ff601170deb51b0d0604690c6bc8fb60edc6057f2dc148f7a5fcc02081a84",
+  "length": 327557
  },
  "page-archive.zh": {
-  "sha256": "be51cb2dbfb9032472ca1000ec4a9281296f508087f941f027ddccdde4820da8",
-  "length": 314251
+  "sha256": "3f38ee18d371ae75528340893dabcd4e912a054c1cdc8de2333c8816cc004373",
+  "length": 312560
  },
  "page-current-decision.en": {
-  "sha256": "9adae8de816c7b17d04684c0bbffbf01640a789fb3535e6c57bef047da459365",
-  "length": 471815
+  "sha256": "e2d37c558971a5590dabe4ab18206d2f4dd181cc37a5df492a0ed7ccb6afd747",
+  "length": 460815
  },
  "page-current-decision.zh": {
-  "sha256": "9e1b83a4850105cc4d8c34dcb99761f1e14af064c4cf2e538c3dfd3344e2b9b9",
-  "length": 454196
+  "sha256": "b2f8b587cc96d5c7aadd5b2e5f323260d303e91e3250b403a5ef9c9876594e24",
+  "length": 443825
  },
  "page-current-desktop.en": {
-  "sha256": "2cc5d791336f07afb5a4057570217a9b96ad7b9ae679c3cd7254b438995f47e0",
-  "length": 473695
+  "sha256": "fa6006af0a4c738398329d1f1d7b9d29d5117ffb9da0448c180005d5dce4d4a3",
+  "length": 462378
  },
  "page-current-desktop.zh": {
-  "sha256": "f91c8ff3740a78578692a63779aac0aaf2974a68c40cac00efc71771494b5939",
-  "length": 456073
+  "sha256": "808a02133aeffea57cdb73dc45f7f335b32ddb55557cc8d33384b891bb117118",
+  "length": 445381
  },
  "page-current-none.en": {
-  "sha256": "6a24fdc2b627a0f682d3374e27b8e24c492e44209906d2c9ca7711de0d3456f5",
-  "length": 472996
+  "sha256": "5e2052205be30eeaea6cc3b34e79dbe18c216a970db7e72c936afc78b096fe44",
+  "length": 462044
  },
  "page-current-none.zh": {
-  "sha256": "61cd21839f37e89a6944ce512d984a1c9b1ef465f4856f2fa0c3c8180de8bfa3",
-  "length": 455384
+  "sha256": "a56e002bdedf72dfc43117c6bc0f20df050f66411b1dbf918b172c66bddfee2a",
+  "length": 445047
  },
  "page-current.en": {
-  "sha256": "9c5f77beccce572ef8fb3395f10facb74e5f10d1328c7031e6cbeb3d1185760b",
-  "length": 472997
+  "sha256": "7a4b9df500220390aaad1c7218b35aacfb334b2c4d5e2ea34c927f0c9c7e60ed",
+  "length": 462045
  },
  "page-current.zh": {
-  "sha256": "5635cf04fd20c2d44500af88eb44c73b39a2ae3ccf22c9d1ec5ab35eea667c6e",
-  "length": 455385
+  "sha256": "0274fa1b4ed29cb3d8f6367c5c812ff0251652167529c0a621db7db2b38093d1",
+  "length": 445048
  },
  "page-trash-none.en": {
-  "sha256": "0840ac28ef8da3dd00c103ce53dc08dfa1141574dc360c51e62c40ce849b3733",
-  "length": 302614
+  "sha256": "5f92e87e9dd9e3c7871ea4a4567d966b6f2fe06cd72726243caeac73cd4b4738",
+  "length": 300813
  },
  "page-trash-none.zh": {
-  "sha256": "0d7fdd61cd3140f111ea32d061db7209f27eccbef930fbb4d0738429fee291f0",
-  "length": 289674
+  "sha256": "0f63bd637c4ea4518542fd6a08944f88dab691d97ba43ef036165dcf1f9e9790",
+  "length": 287983
  },
  "page-trash.en": {
-  "sha256": "759cc1882a930d13d0e3dedc80f49d3cb56ea6d2988d6ca13ab7705d8c599e51",
-  "length": 314967
+  "sha256": "5d39ba0fcbc7ac472752ab715026e38d9a557497d6c2f8c9a69ba70c9ee37e4a",
+  "length": 313166
  },
  "page-trash.zh": {
-  "sha256": "0050235241c19c823e552781bb62e477b678e3f624982e78371adbc03b3f0ad5",
-  "length": 301492
+  "sha256": "2abcd1fe736c6d798eba67e22cfd491027542768fc5c30eee17f1e4538b5a0b0",
+  "length": 299801
  },
  "refresh-archive.en": {
   "sha256": "478f954f953cd73a2b985cde6218c0477475ce1808127e741ef1415cad1c7d09",
@@ -168,12 +168,12 @@
   "length": 9563
  },
  "settings-general.en": {
-  "sha256": "1c909975f6007726dbaf78b858e10937e9c1fe6f4ac60b85e564d991709067d4",
-  "length": 14476
+  "sha256": "f165e268ede2d1fd4d8833be09300ab41da8ff63c8e1663810ed35d82ba7cbe2",
+  "length": 14455
  },
  "settings-general.zh": {
-  "sha256": "d18840514fec8a97a081173ed4bade2f6b85f270cbe8bf4b0462db9f02ce8cec",
-  "length": 13273
+  "sha256": "892efe2f9ddda5422566425a6ef23c8bff84e35844f4ed2d23c708ff6ca2c093",
+  "length": 13269
  },
  "settings-guidance-embedded.en": {
   "sha256": "2e539b3a17e81995495eece19be56168bd5bace77869d9dd5d7338953ebb351a",
@@ -184,12 +184,12 @@
   "length": 6866
  },
  "settings-guidance.en": {
-  "sha256": "b46bc078a5aac04b965732c0085327efa3f0c7c551b874eaca09c0c0ffd22719",
-  "length": 11626
+  "sha256": "35ddfaff8eda985ae4d1e8dd2604698e9069cee7c2c5f45498b32cfc9ed2a355",
+  "length": 11605
  },
  "settings-guidance.zh": {
-  "sha256": "d01ce1284df7001fafefa07b357a1d0f91c3909738c926373e89bcebe7471932",
-  "length": 10577
+  "sha256": "566f8693a18562385aee07420ddd2b10f435a26e724fe7c0ae4c2f9c232aaae1",
+  "length": 10573
  },
  "settings-rules-embedded.en": {
   "sha256": "dcf2311c11e63b235b3bf52842168b37f7f8bea62b502888843fea31e13627dd",
@@ -200,11 +200,11 @@
   "length": 1156
  },
  "settings-rules.en": {
-  "sha256": "71d07487228f73660c4829f54be761702754a6f8d0195a10cb61a39beef807bd",
-  "length": 5098
+  "sha256": "4c638ea6a25b293f6b6d35b30ccf9af4ed4a11529d2da3c491de2aad348730cc",
+  "length": 5077
  },
  "settings-rules.zh": {
-  "sha256": "7e15d2e9213188477504163397d9af15df6c21c200a5f6108e3e8cac1471128b",
-  "length": 4844
+  "sha256": "cfbcd1611fb5a25aa69423401cf6b22bdb9eb5137c6aa873711fbed806827914",
+  "length": 4840
  }
 }

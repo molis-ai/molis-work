@@ -11,7 +11,6 @@ import { DEMO_ACTOR, goalsDemoSeedAction, seedGoalsDemo, type GoalsDemoAct } fro
 import { createGoalSourceReviewHandlers, type GoalsInputPorts } from "./input-actions.js";
 import { createGoalsAttachActionHandlers } from "./attach-actions.js";
 import { confirmedGoalDeliverables } from "./deliverable-actions.js";
-import { createGoalsWorkPromptHandler } from "./work-prompt.js";
 import { readMolisWorkSnapshot } from "./snapshot-query.js";
 import { goalsRoutes } from "./http/index.js";
 import { GOALS_CATCH_UP_JOB, goalsManifest } from "./manifest.js";
@@ -176,15 +175,6 @@ export function createGoalsPlugin(): PluginDefinition {
       id => application.goalTree.readNative(projectId, id), id => goalForDecisionRequest(sqlite, id),
       { kind: "plugin", scope: "project", project_id: projectId, plugin_id: context.plugin_id,
         install_id: context.install_id, installation_generation: context.installation_generation, provider_id: context.provider_id ?? context.plugin_id }));
-    handlers.push(createGoalsWorkPromptHandler(goalId => {
-      try {
-        const record = application.goalQueries.getGoal(projectId, goalId), state = application.goalEvents.readState(projectId, goalId);
-        return { record, state: state.owner ? state : null };
-      } catch (error) {
-        if (error instanceof ActionError && error.code === "goals.not_found") return null;
-        throw error;
-      }
-    }));
 
     // What drifted while the project was closed catches up once: the board of a library the platform made with its root row alone,
     // and the decision reminders. It runs as the installation's own job, the one place a write outside an action may reach Attention.

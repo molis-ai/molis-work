@@ -1,4 +1,4 @@
-import { createRefreshHandlers } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createRefreshHandlers } from "@molis-ai/molis-work-plugin-sdk/refresh";
 import type { InvalidateTarget, PluginRefreshOutput, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PageRefreshScope, ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import { subscribeShellEvents } from "../shell-event-stream.js";
@@ -17,8 +17,7 @@ export function pageSelection(root: HTMLElement, scope: FrameScope, row: FramePa
   return (detail: unknown) => {
     const selection = detail && typeof detail === "object" ? detail : null;
     const itemId = selection && "itemId" in selection ? selection.itemId : undefined;
-    const invalidation = selection && "invalidate" in selection && selection.invalidate === true && itemId === undefined;
-    if (!invalidation) stop();
+    stop();
     const request = new CustomEvent("molis-work:select-item", { detail, cancelable: true });
     root.dispatchEvent(request);
     if (request.defaultPrevented) return;
@@ -86,9 +85,9 @@ export function childView(port: MessagePort, scope: FrameScope, task?: Readonly<
 
 /** Address and contribution come from the trusted mount; a child supplies neither. No owner document reaches the port. */
 export async function readOwnPageDocument(root: HTMLElement, route: (path: string) => string,
-  pluginId: string, pageId: string, scope?: FrameScope, signal?: AbortSignal): Promise<string> {
+  pageId: string, scope?: FrameScope, signal?: AbortSignal): Promise<string> {
     const language = document.documentElement.lang;
-    const check = () => molisWorkRequest(route(pluginRouteBase(pluginId) + "/view-revision"), { scope, signal, headers: { "x-molis-plugin-page": pageId } });
+    const check = () => molisWorkRequest(route("/api/host/plugin-page-check"), { body: {}, scope, signal, headers: { "x-molis-plugin-page": pageId } });
     await check();
     const source = await molisWorkRequest<string>(location.pathname + location.search, { as: "text", scope, signal });
     const rendered = new DOMParser().parseFromString(source, "text/html");
@@ -120,7 +119,7 @@ async function readStageDocument(path: string, language: string, current: () => 
 }
 
 /** A parameterized page remains bound to the same owner and language before and after the read. */
-export async function readInputPageDocument(root: HTMLElement, route: (path: string) => string, pluginId: string, pageId: string,
+export async function readInputPageDocument(root: HTMLElement, route: (path: string) => string, pageId: string,
   input: Readonly<Record<string, string>>, scope?: FrameScope, signal?: AbortSignal): Promise<string> {
   if (!root.dataset.pluginProducer || !root.dataset.pluginClient || !validStageInput(input)) throw new Error("View unavailable");
   const language = document.documentElement.lang;
@@ -128,17 +127,17 @@ export async function readInputPageDocument(root: HTMLElement, route: (path: str
     scope?.assertCurrent(signal);
     if (!root.isConnected || signal?.aborted) throw new Error("View unavailable");
   };
-  await readOwnPageDocument(root, route, pluginId, pageId, scope, signal);
+  await readOwnPageDocument(root, route, pageId, scope, signal);
   current();
   const path = route("/api/stage/" + encodeURIComponent(root.dataset.pluginClient)) + "?" + new URLSearchParams(input);
   const html = await readStageDocument(path, language, current, scope, signal);
-  await readOwnPageDocument(root, route, pluginId, pageId, scope, signal);
+  await readOwnPageDocument(root, route, pageId, scope, signal);
   current();
   return html;
 }
 
 export async function readPageDocument(port: MessagePort, id: number, root: HTMLElement, route: (path: string) => string,
-  pack: FramePack, pageId: string, scope: FrameScope, object?: { id: string; surface: string }, signal?: AbortSignal, input?: Readonly<Record<string, string>>): Promise<void> {
+  pageId: string, scope: FrameScope, object?: { id: string; surface: string }, signal?: AbortSignal, input?: Readonly<Record<string, string>>): Promise<void> {
   const language = document.documentElement.lang;
   const current = () => scope.assertCurrent(signal);
   try {
@@ -154,11 +153,11 @@ export async function readPageDocument(port: MessagePort, id: number, root: HTML
         + "?" + new URLSearchParams({ ...input, surface: object.surface });
       html = await readStageDocument(path, language, current, scope, signal);
       // Re-read the exact producer after the fragment: a new half or installation cannot supply this old page's result.
-      await readOwnPageDocument(root, route, pack.plugin_id, pageId, scope, signal);
+      await readOwnPageDocument(root, route, pageId, scope, signal);
     } else if (input !== undefined) {
-      html = await readInputPageDocument(root, route, pack.plugin_id, pageId, input, scope, signal);
+      html = await readInputPageDocument(root, route, pageId, input, scope, signal);
     } else {
-      html = await readOwnPageDocument(root, route, pack.plugin_id, pageId, scope, signal);
+      html = await readOwnPageDocument(root, route, pageId, scope, signal);
     }
     current();
     // Parameterized pages also replace the trusted document used to authorize their rendered connection slots.
@@ -229,7 +228,7 @@ export function pageRefreshTransport(root: HTMLElement, scope: FrameScope, plugi
     const unbind = scope.listen(root, "molis-work:view-refresh", event => handlers.receive((event as CustomEvent<Notice>).detail));
 
     let delivery = Promise.resolve();
-    const stream = subscribeShellEvents({ frame(frame) {
+    const stream = subscribeShellEvents({ visible, frame(frame) {
       if (frame.kind === "directory" && frame.partition_id === permissions.partition_id) {
         void verify().catch((error: { status?: number }) => {
           if (error.status === 403 && scope.alive && !signal.aborted) { revoke(); stop?.(); }
@@ -244,7 +243,7 @@ export function pageRefreshTransport(root: HTMLElement, scope: FrameScope, plugi
         if (frame.kind === "invalidate") sources.add(frame.plugin_uuid);
         dispatch(notice);
       }).catch(() => { /* The source or page closed before DOM delivery. */ });
-    } });
+    } }, true);
     const focus = () => { if (visible() && view?.refresh?.revalidate_on_focus) dispatch({ trigger: "focus" }); };
     const blur = scope.listen(window, "focus", focus);
     let first = true;

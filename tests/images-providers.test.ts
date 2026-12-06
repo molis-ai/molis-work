@@ -121,8 +121,10 @@ async function providerFixture(t: TestContext, generate: ImageGeneration, hooks:
   const unexpected = () => assert.fail("a generation does not change its binding or write through the read handle");
   const runtime = await imageRuntimeFixture(t, { ...inProcessProvider, context(context) {
     if (context.project_id !== "project-a") return context;
-    const { background, database, ownerFiles } = context.services!;
-    return { ...context, services: { ...context.services,
+    const services = context.services;
+    assert.ok(services);
+    const { background, database, ownerFiles } = services;
+    return { ...context, services: { ...services,
       imageGeneration: {
         connections: () => [], inspect: () => ({ ...binding }), bind: unexpected, unbind: unexpected,
         async generate(input, options) { return { revision: input.expected_revision, images: await generate(input, options!.signal!) }; },

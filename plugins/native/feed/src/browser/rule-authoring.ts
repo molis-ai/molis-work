@@ -26,20 +26,41 @@ export function feedRules(page: FeedPage) {
   const action = async <T>(name: Parameters<typeof authoring>[0], version: number, input: unknown): Promise<T> => { const check = page.guard(); const result = await host.invokeAction<T>(authoring(name, version), input); check(); return result; };
   const catalog = async (section: HTMLElement) => {
     const select = q<HTMLSelectElement>("[data-feed-out-rule-function-key]", section); if (!select) return;
-    const check = page.guard(), sequence = String(Number(select.dataset.catalogRequest || 0) + 1); select.dataset.catalogRequest = sequence;
+    const check = page.guard(), sequence = String(Number(select.dataset.catalogRequest || 0) + 1);
+    select.dataset.catalogRequest = sequence; section.dataset.catalogState = "loading";
     try {
-      const result = await page.api<Catalog>("/out-rules/judgments"); check(); if (!select.isConnected || select.dataset.catalogRequest !== sequence) return;
+      const result = await page.api<Catalog>("/out-rules/judgments"); check(); if (!section.isConnected || !select.isConnected || select.dataset.catalogRequest !== sequence) return;
+      section.dataset.catalogState = "loaded";
       const selected = select.value || state(section).fields?.["data-feed-out-rule-function-key"] || "";
-      select.replaceChildren(new Option(uiText.text("feed.rule-authoring.choose-judgment"), ""));
+      select.replaceChildren(new Option(uiText.text("feed.ui.choose-a-rule"), ""));
       result.choices.forEach(choice => { const option = new Option(choice.title + (choice.available ? "" : " · " + (choice.text_key ? uiText.text(choice.text_key, choice.text_args) : choice.reason)), JSON.stringify(choice.reference)); option.disabled = !choice.available; select.append(option); });
       if (selected && ![...select.options].some(option => option.value === selected)) { const option = new Option(uiText.text("feed.rule-authoring.original-judgment-capability-unavailable-choose-again"), selected); option.disabled = true; select.append(option); } select.value = selected;
-      all("[data-feed-out-rule-row]", section).forEach(row => { const usage = result.usages.find(usage => usage.binding_id === "feed.capture:" + row.dataset.feedOutRuleRow), label = q("[data-feed-rule-binding-status]", row); if (label && usage) label.textContent = !usage.enabled ? uiText.text("feed.rule-authoring.disabled") : usage.availability.available ? uiText.text("feed.rule-authoring.enabled") : usage.availability.text_key ? uiText.text(usage.availability.text_key, usage.availability.text_args) : usage.availability.reason || uiText.text("feed.rule-authoring.original-judgment-capability-unavailable-configure-again"); });
-    } catch (error) { try { check(); status(section, error); } catch { /* Old editor. */ } }
+      const usable = result.choices.filter(choice => choice.available);
+      all("[data-feed-out-rule-row]", section).forEach(row => {
+        const usage = result.usages.find(usage => usage.binding_id === "feed.capture:" + row.dataset.feedOutRuleRow), label = q("[data-feed-rule-binding-status]", row); if (!label || !usage) return;
+        label.textContent = !usage.enabled ? uiText.text("feed.rule-authoring.disabled") : usage.availability.available ? uiText.text("feed.rule-authoring.enabled") : usage.availability.text_key ? uiText.text(usage.availability.text_key, usage.availability.text_args) : usage.availability.reason || uiText.text("feed.rule-authoring.original-judgment-capability-unavailable-configure-again");
+        // A turned-on use whose judgment cannot serve it stands out and offers to point the rule at another judgment.
+        const stuck = usage.enabled && !usage.availability.available; row.dataset.attention = String(stuck);
+        const statusWrap = q("[data-feed-rule-status-wrap]", row), icon = q("[data-feed-rule-attention-icon]", row), judgmentPart = q("[data-feed-rule-judgment-part]", row);
+        if (statusWrap) { statusWrap.classList.toggle("mw-status", stuck); statusWrap.classList.toggle("mw-status--plain", stuck); statusWrap.classList.toggle("mw-status--attention", stuck); }
+        if (icon) icon.hidden = !stuck;
+        if (judgmentPart) judgmentPart.hidden = stuck;
+        const open = q<HTMLButtonElement>("[data-feed-out-rule-rechoose]", row), form = q("[data-feed-out-rule-rechoose-form]", row), pick = q<HTMLSelectElement>("[data-feed-out-rule-rechoose-select]", row), save = q<HTMLButtonElement>("[data-feed-out-rule-rechoose-save]", row);
+        if (open && form) { if (!stuck) form.hidden = true; open.hidden = !stuck || !form.hidden; }
+        if (pick) { const kept = pick.value; pick.replaceChildren(new Option(uiText.text("feed.ui.choose-a-rule"), ""), ...usable.map(choice => new Option(choice.title, JSON.stringify(choice.reference)))); pick.value = usable.some(choice => JSON.stringify(choice.reference) === kept) ? kept : ""; pick.disabled = !usable.length; }
+        if (save && !save.dataset.saving) save.disabled = !usable.length;
+        const empty = q("[data-feed-out-rule-rechoose-empty]", row); if (empty) empty.hidden = usable.length > 0;
+      });
+    } catch (error) {
+      if (section.isConnected && select.dataset.catalogRequest === sequence) delete section.dataset.catalogState;
+      try { check(); status(section, error); } catch { /* Old editor. */ }
+    }
   };
-  const hydrate = () => all("[data-feed-out-rules]").forEach(section => {
+  const hydrate = (force = false) => all("[data-feed-out-rules]").forEach(section => {
     const composer = q("[data-feed-rule-composer]", section); if (!composer || section.closest("[hidden]")) return;
     const saved = state(section); mode(section, saved.mode || "keyword");
-    if (!composer.dataset.hydrated) { for (const [attr, text] of Object.entries(saved.fields || {})) { const field = q<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("[" + attr + "]", section); if (field) field.value = text; } composer.dataset.hydrated = "true"; void catalog(section); }
+    if (!composer.dataset.hydrated) { for (const [attr, text] of Object.entries(saved.fields || {})) { const field = q<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("[" + attr + "]", section); if (field) field.value = text; } composer.dataset.hydrated = "true"; }
+    if (force || !section.dataset.catalogState) void catalog(section);
   });
   const read = (section: HTMLElement): RuleInput => {
     const current = section.dataset.ruleMode || "keyword", instructions = value(section, "data-feed-rule-instructions"), contains = current === "keyword" ? value(section, "data-feed-out-rule-contains") : "", selected = current === "existing" ? value(section, "data-feed-out-rule-function-key") : "";
@@ -64,8 +85,26 @@ export function feedRules(page: FeedPage) {
   for (const type of ["input", "change"] as const) page.listen(type, event => { const target = event.target instanceof Element ? event.target : null, section = target?.closest<HTMLElement>("[data-feed-out-rules]"); if (section && target?.closest("[data-feed-rule-composer]")) remember(section); });
   const click = async (target: Element): Promise<boolean> => {
     const modeButton = target.closest<HTMLElement>("[data-feed-rule-mode]"); if (modeButton) { const section = modeButton.closest<HTMLElement>("[data-feed-out-rules]"); if (section) { mode(section, modeButton.dataset.feedRuleMode!); remember(section); const preview = q("[data-feed-rule-preview]", section); if (preview) preview.hidden = true; status(section, ""); if (modeButton.dataset.feedRuleMode === "existing") await catalog(section); } return true; }
+    const rechoose = target.closest<HTMLButtonElement>("[data-feed-out-rule-rechoose],[data-feed-out-rule-rechoose-cancel]");
+    if (rechoose) {
+      const row = rechoose.closest<HTMLElement>("[data-feed-out-rule-row]"), form = row && q("[data-feed-out-rule-rechoose-form]", row), open = row && q<HTMLButtonElement>("[data-feed-out-rule-rechoose]", row);
+      if (!form || !open) return true;
+      const opening = rechoose === open, pick = q<HTMLSelectElement>("[data-feed-out-rule-rechoose-select]", form), cancel = q<HTMLButtonElement>("[data-feed-out-rule-rechoose-cancel]", form);
+      form.hidden = !opening; open.hidden = opening;
+      (opening ? (pick && !pick.disabled ? pick : cancel) : open)?.focus();
+      return true;
+    }
+    const use = target.closest<HTMLButtonElement>("[data-feed-out-rule-rechoose-save]");
+    if (use) {
+      const row = use.closest<HTMLElement>("[data-feed-out-rule-row]"), pick = row && q<HTMLSelectElement>("[data-feed-out-rule-rechoose-select]", row); if (!row || !pick) return true;
+      if (!pick.value) { (pick.disabled ? use : pick).focus(); page.error(new Error(uiText.text("feed.rule-authoring.choose-rule"))); return true; }
+      const check = page.guard(); use.dataset.saving = "true"; use.disabled = true; const release = page.pending(() => { if (use.isConnected) { delete use.dataset.saving; use.disabled = pick.disabled; } });
+      try { await page.api("/out-rules/" + encodeURIComponent(use.dataset.feedOutRuleRechooseSave!), "PATCH", { judgment: JSON.parse(pick.value) as ActionReference }); check(); const form = q("[data-feed-out-rule-rechoose-form]", row); if (form) form.hidden = true; host.invalidate?.(); await page.refresh(); host.showToast(uiText.text("feed.rule-authoring.rule-rechosen")); }
+      catch (error) { try { check(); page.error(error); } catch { /* Old mount. */ } } finally { try { check(); release(); } catch { /* Old mount. */ } }
+      return true;
+    }
     const manage = target.closest<HTMLButtonElement>("[data-feed-out-rule-toggle],[data-feed-out-rule-delete],[data-feed-out-rules-evaluate]");
-    if (manage) { const check = page.guard(); manage.disabled = true; const release = page.pending(() => { if (manage.isConnected) manage.disabled = false; }); try { if (manage.dataset.feedOutRulesEvaluate) { const snapshot = await page.api<{ feed_items: Array<{ source_id: string; item_id: string }> }>("/snapshot"); const items = snapshot.feed_items.filter(item => item.source_id === manage.dataset.feedOutRulesEvaluate).slice(0, 20); if (!items.length) throw new Error(uiText.text("feed.rule-authoring.collect-source-content-first")); await page.api("/out-rules/evaluate", "POST", { item_ids: items.map(item => item.item_id) }); } else await page.api("/out-rules/" + encodeURIComponent(manage.dataset.feedOutRuleToggle || manage.dataset.feedOutRuleDelete!), manage.dataset.feedOutRuleDelete ? "DELETE" : "PATCH", manage.dataset.feedOutRuleDelete ? undefined : { enabled: manage.dataset.enabled !== "true" }); host.invalidateView(); await page.refresh(); } catch (error) { try { check(); page.error(error); } catch { /* Old mount. */ } } finally { try { check(); release(); } catch { /* Old mount. */ } } return true; }
+    if (manage) { const check = page.guard(); manage.disabled = true; const release = page.pending(() => { if (manage.isConnected) manage.disabled = false; }); try { if (manage.dataset.feedOutRulesEvaluate) { const snapshot = await page.api<{ feed_items: Array<{ source_id: string; item_id: string }> }>("/snapshot"); const items = snapshot.feed_items.filter(item => item.source_id === manage.dataset.feedOutRulesEvaluate).slice(0, 20); if (!items.length) throw new Error(uiText.text("feed.rule-authoring.collect-source-content-first")); await page.api("/out-rules/evaluate", "POST", { item_ids: items.map(item => item.item_id) }); } else await page.api("/out-rules/" + encodeURIComponent(manage.dataset.feedOutRuleToggle || manage.dataset.feedOutRuleDelete!), manage.dataset.feedOutRuleDelete ? "DELETE" : "PATCH", manage.dataset.feedOutRuleDelete ? undefined : { enabled: manage.dataset.enabled !== "true" }); host.invalidate?.(); await page.refresh(); } catch (error) { try { check(); page.error(error); } catch { /* Old mount. */ } } finally { try { check(); release(); } catch { /* Old mount. */ } } return true; }
     const button = target.closest<HTMLButtonElement>("[data-feed-rule-preview-run],[data-feed-out-rule-create]"); if (!button) return false;
     const section = button.closest<HTMLElement>("[data-feed-out-rules]"), composer = section && q("[data-feed-rule-composer]", section); if (!section || !composer || composer.inert) return true;
     const check = page.guard(), preview = button.hasAttribute("data-feed-rule-preview-run"); composer.inert = true; composer.setAttribute("aria-busy", "true"); const release = page.pending(() => { if (composer.isConnected) { composer.inert = false; composer.removeAttribute("aria-busy"); } });
@@ -91,7 +130,7 @@ export function feedRules(page: FeedPage) {
       } else {
         // Natural mode writes the rule, so it saves only while the installation may manage rules, even when nothing in it changed.
         if (rule.mode === "natural") { await requireAuthoring("update"); const fn = await ensureDraft(section, rule); rule.judgment = { capability_id: "functions.rule." + fn.function_key, version: 1, provider_id: "system.functions" }; }
-        await page.api("/out-rules", "POST", { name: rule.name || uiText.text("feed.rule-authoring.source-capture-rule"), contains: rule.contains, source_id: section.dataset.feedOutRules, admission: rule.admission, judgment: rule.judgment }); check(); drafts.delete(key(section)); sessionStorage.removeItem(key(section)); composer.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input,textarea").forEach(field => field.value = ""); delete composer.dataset.hydrated; host.invalidateView(); await page.refresh(); host.showToast(uiText.text("feed.rule-authoring.rule-enabled-new-updated-messages"));
+        await page.api("/out-rules", "POST", { name: rule.name || uiText.text("feed.rule-authoring.source-capture-rule"), contains: rule.contains, source_id: section.dataset.feedOutRules, admission: rule.admission, judgment: rule.judgment }); check(); drafts.delete(key(section)); sessionStorage.removeItem(key(section)); composer.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input,textarea").forEach(field => field.value = ""); delete composer.dataset.hydrated; host.invalidate?.(); await page.refresh(); host.showToast(uiText.text("feed.rule-authoring.rule-enabled-new-updated-messages"));
       }
     };
     try { await run(true); } catch (error) { try { check(); status(section, error); } catch { /* Preserve the last committed draft, without stale writes. */ } }

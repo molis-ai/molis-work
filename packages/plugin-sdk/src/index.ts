@@ -70,9 +70,6 @@ export { bindActionHandler, inputSchemaFor, type FlatUnion, type InferActionInpu
 /** The two binders: an HTTP route over an action, and an action over the local owner's personal state. A route answers a failure by its kind. */
 export { PLUGIN_ROUTE_STREAM_LIMITS, bindPluginActionRoute, bindOwnerPluginAction, projectRouteFields } from "./routes.js";
 export { subjectContextAction, subjectContextInput, subjectContextProblems, subjectContextText } from "./subject-context.js";
-export { assembleWorkTerminalPrompt, workTerminalDeclarationFor, workTerminalDeclarationProblems } from "./work-terminal.js";
-export { defineWorkTerminalPromptAction, isWorkTerminalPromptAction, workTerminalActions, WORK_TERMINAL_PATH, WORK_TERMINAL_PROVIDER_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-export type { WorkTerminalObjectDeclaration, WorkTerminalPromptInput, WorkTerminalPromptView, WorkTerminalPanelRow } from "@molis-ai/molis-work-contracts/platform/actions";
 export { PAGE_ROUTE_LIMITS, matchDeclaredPageRoute, matchPageRoute, pageRouteProblems, stageRequestParams, type DeclaredPageRouteMatch, type PageRouteMatch } from "./page-routes.js";
 /** One error model: raise `ActionError`s whose codes your plugin declares once with `defineErrorCodes`; the Host's edge answers them by kind. */
 export { ActionError, defineErrorCodes, type ActionErrorKind, type ActionErrorOptions } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -125,7 +122,7 @@ export type {
 /** The Host's text model for a plugin it runs itself: `context.services.model`, with the instructions the plugin registers (`PluginDefinition.instructions`). */
 export { PLUGIN_MODEL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin";
 export { defineInstructionPrompt, instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-export type { InstructionPrompt, InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+export type { InstructionPrompt, InstructedPrompt, PromptPlaceArg, PromptPlaceText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 export type { ArtifactReference, ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 export type { UiPluginClientHost, UiClientScope, UiClientTranslate, UiRequest, UiContribution, UiContributionDeclaration, UiContributionDescriptor, UiRenderRequest, UiPageActions, UiPageView, UiPageWorkspaces, UiPageReviewQuery, UiPageReviewOutcome, UiPageReviews, UiPageDrafts, UiPageDialogs, UiPageMessage, UiPageMessages, UiPageFiles, UiTerminalCommand, UiTerminalEvent, UiTerminalView, UiTerminalMountOptions, UiPageTerminal, UiPageTaskGrants, UiTaskGrantsAreaState, UiConnectionNeedTarget, UiConnectionNeedOutcome, UiReturnNeed, UiReturnCarry, UiReturnOutcome, UiPageReturns } from "@molis-ai/molis-work-contracts/platform/ui";
 
@@ -356,7 +353,7 @@ export type { PluginNotificationClient, PluginNotificationDelivery, PluginNotifi
 export { PLUGIN_NOTIFICATION_DELIVERY_ACTOR, PLUGIN_NOTIFICATION_DELIVERY_INPUT_SCHEMA, PLUGIN_NOTIFICATION_DELIVERY_RECEIPT_SCHEMA } from "@molis-ai/molis-work-contracts/platform/plugin";
 export { arraySchema, nullableSchema, objectSchema } from "./action-schemas.js";
 export { canonicalJsonText, canonicalJsonValue, compareCodeUnits, isRecord, parseJson } from "./json-value.js";
-export { readFields, readRow } from "./portable-fields.js";
+export { portableCell, readFields, readRow, splitFields } from "./portable-fields.js";
 
 export { controlledConnectorFetch } from "./connector-call.js";
 
@@ -368,5 +365,6 @@ export { syncAggregateDeclaration, parseSyncTracking, parseSyncAggregates } from
 export { syncSection, syncSectionsDeclaration, syncSectionsTracking } from './sync-sections.js';
 
 export { readLocalizedMarkdown } from "./localized-markdown.js";
+export { assertAttentionEntryInput, attentionEntries, checkAttentionEntry, type AttentionEntriesWriter, type AttentionEntryCheck } from "./attention-entries.js";
 export { checkOverviewRow, overviewRows, overviewEventWindowEnd, overviewColumns, type OverviewRowCheck, type OverviewRowsWriter } from "./overview-rows.js";
 export { partitionDeclarationProblems, type PartitionDeclarationFields } from "./partition-declarations.js";

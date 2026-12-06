@@ -98,7 +98,7 @@ export function renderMolisWorkAssistantSpecimen(options: AssistantFrameOptions,
     showToast: board.toast, openItem: board.openItem, pluginTitle: (plugin) => plugin, receipts: (${INPUT_RECEIPTS_CLIENT_SCRIPT})(globalThis.t.text),
     interaction: (client => (root, host) => client(root, { references: () => Promise.resolve({ items: [] }), ...host }))((${INTERACTION_CLIENT_SCRIPT_TYPED_DATES})) })))(globalThis.molisBoardAssistant);
   (board => (${ATTENTION_FACTORY_SCRIPT})({ translate: globalThis.t.text, projectId: board.project.id, openItem: board.openItem,
-    route: board.route, eventsPath: board.route("/api/events") }))(globalThis.molisBoardAssistant);</script>
+    route: board.route }))(globalThis.molisBoardAssistant);</script>
 </body>
 </html>`;
 }

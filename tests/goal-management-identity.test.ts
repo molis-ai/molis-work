@@ -165,7 +165,7 @@ test("W3-07-5-01 / W3-07-8-02: all fourteen retired Goals literals refuse Host a
     }
     assert.deepEqual(await management.invoke(goalsActions.snapshot, {}), before, "retired entries write no Goal, active selection or proposal");
     assert.deepEqual(Object.values(goalsPlugin).filter(value => value && typeof value === "object" && "capability_id" in value
-      && RETIRED_GOALS_ENTRIES.some(([id]) => id === value.capability_id)), [], "the package exports no retired descriptor");
+      && RETIRED_GOALS_ENTRIES.some(([id]) => id === (value as { capability_id: unknown }).capability_id)), [], "the package exports no retired descriptor");
     const second = () => host.withProject(ref, runtime => goalApplicationOf(runtime).goalQueries.getGoal(project_id, "PLUGIN-SECOND"));
     await assert.rejects(second(), { code: "goals.not_found" }, "the retired create entry left no record");
 

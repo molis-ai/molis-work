@@ -9,6 +9,7 @@ import {
   FEED_PLUGIN_ID,
   FeedOutRuleStore,
   feedManifest,
+  feedOwnedAttention,
   feedQueryActions,
   feedSourceActions,
 } from '@molis-ai/molis-work-plugin-feed';
@@ -18,7 +19,7 @@ import {
   createLazyFileSecretStore,
   runWithMolisWorkHome,
 } from '@molis-ai/molis-work-storage';
-import { feedLedgerPort, unassignedFeedAttention } from './fixtures/feed-ledger.js';
+import { feedLedgerPort } from './fixtures/feed-ledger.js';
 import { personalSyncFixture } from './fixtures/personal-sync-coordinator.js';
 import { runtimePersonalSync } from './fixtures/runtime-personal-sync.js';
 
@@ -205,7 +206,7 @@ test('P0-08 personal sync round-trips Feed and Gmail Attention references withou
       attention.commands.create({
         project_id: project.project_id,
         entry_id: row.entry_id,
-        owner_plugin_id: FEED_PLUGIN_ID,
+        owner_plugin_uuid: FEED_PLUGIN_ID,
         subject_type: row.subject_type,
         subject_id: row.subject_id,
         reason: row.reason,
@@ -317,7 +318,7 @@ test('P0-09 synced Feed evidence registers Home ledger holds so another project 
         updated_at: at,
       });
       const attention = new AttentionModule(db.db, { exists: () => true });
-      const feed = new FeedModule(sql, unassignedFeedAttention(attention), {
+      const feed = new FeedModule(sql, feedOwnedAttention(attention), {
         ledger: feedLedgerPort(createContextLedger(db.db, { authorize: () => true })),
       });
       return feed.commands.ingest({

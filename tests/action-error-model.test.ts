@@ -11,11 +11,12 @@ import {
   ActionError,
   defineErrorCodes,
   pluginMayNameTextKey,
+  type ActionCallContext,
   type ActionDefinition,
   type ActionErrorKind,
   type BoundActionClient,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import { handleAgentReviewHttp, handleFunctionsHttp, installHostUiText, MolisWorkLocalHost, runWithLocale, sendLocalWebJson, sendUnhandledWebError } from "@molis-ai/molis-work-app-local-host";
+import { bindLocalWebActions, changeMcpClientCredential, handleAgentReviewHttp, handleFunctionsHttp, installHostUiText, LocalActionGatewayClient, MolisWorkLocalHost, rememberUiLocale, runWithLocale, sendLocalWebJson, sendUnhandledWebError } from "@molis-ai/molis-work-app-local-host";
 import { AgentHost, AgentReviewQueue, classifyPrologueStopReason, presentToolReview, reviewField, reviewText } from "@molis-ai/molis-work-service-agent-host";
 import {
   actionErrorBody,
@@ -25,11 +26,14 @@ import {
   actionHttpStatus,
   bindPluginActionRoute,
 } from "@molis-ai/molis-work-plugin-sdk";
+import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { grantMcpActions } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { todoErrors } from "@molis-ai/molis-work-plugin-todo";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 import { serveNativeHttp } from "./fixtures/native-http.js";
+import { hostErrorResponse } from "./fixtures/host-error-response.js";
 
 // specs/archive/repository-anti-corruption W3-02-A: one error model. An error is a code, a message, and optionally a kind and details; the code
 // says whose it is (`<owner>.<reason>`), the kind says what sort of failure it is, and the transport derives the status from the kind.
@@ -338,6 +342,131 @@ test("a Runtime route answers a failure with the status of its kind: the platfor
   }
 });
 
+// Batch 113 B2 (coordinator 12-04, option A; 12-05 ruling): a plugin's refusal may name the plugin's own words, at its route and at the action
+// exit alike. Who refused is the plugin whose route the Host called, or whose action the runtime's door ran, never what the failure says; only
+// its declared prefix and its own file for the current language count, else the kind's shared words.
+test("a Runtime route and a plugin action refuse in their plugin's own words in that plugin's languages, and in no other owner's words", { timeout: 60_000 }, async t => {
+  const ownId = "7d0f3c52-41a6-4f0e-9a0b-2c7f5e1d9a11", otherId = "b8a1e6c4-0f2d-4e37-8c55-91d3a7b2e604";
+  const own = "refusing.error.too-late";
+  const words: Record<string, Record<string, string>> = {
+    zh: { [own]: "请选一个比 {when} 晚的时间", "refusing.error.zh-only": "只有中文" },
+    en: { [own]: "Pick a time later than {when}" },
+  };
+  const probe = (id: string, prefix: string) => {
+    const run: ActionDefinition<{ key: string; owner?: string }, never> = { capability_id: `${prefix}.run`, version: 1, operation: "command",
+      action: { title: "拒绝", description: "按给定的词拒绝", scope: "project", permissions: [`${prefix}:write`], kind: "operation", effect: "local_write", audiences: ["user", "mcp"], subject_kinds: [],
+        input_schema: { type: "object", required: ["key"], properties: { key: { type: "string" }, owner: { type: "string" } } } } };
+    const manifest = { plugin_uuid: id, version: "1.0.0", name: prefix, kind: "app" as const,
+      publisher: { publisher_id: "example", signature: `home-${prefix}` }, entrypoints: [{ deployment: "local" as const, entrypoint: "./entry.mjs" }],
+      permissions: [{ permission: "storage:private", reason: "探针" }, { permission: `${prefix}:write`, reason: "探针" }],
+      capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+      ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: prefix } }, actions: [run],
+      routes: [{ route_id: "run", method: "POST" as const, path: "/run", permission: `${prefix}:write` }] };
+    const definition: PluginDefinition = { manifest,
+      async start(context) {
+        return { kind: "app", actions: [{ ...run, handle: (_caller, input) => {
+          const { key, owner } = input as { key: string; owner?: string };
+          // A forged identity rides in the failure itself: an `owner` and a `plugin_uuid` naming the other plugin.
+          throw new ActionError("actions.input_invalid", "时间已经过了", { details: { ...(owner ? { owner, plugin_uuid: owner } : {}) },
+            text_key: key, text_args: { when: "9:00" } });
+        } }], routes: [bindPluginActionRoute(context, run, request => request.body as { key: string; owner?: string }, "run")] };
+      } };
+    const files = prefix === "refusing" ? words : { zh: { [`${prefix}.error.other`]: "别的插件" }, en: { [`${prefix}.error.other`]: "Another plugin" } };
+    return { definition, run, localePacks: () => pluginLocaleReader(manifest, path => {
+      const locale = /locales\/(\w+)\.json$/u.exec(path)?.[1];
+      return locale && files[locale] ? JSON.stringify({ format_version: 1, owner: id, locale, messages: files[locale] }) : null;
+    }) };
+  };
+  const probes = [probe(ownId, "refusing"), probe(otherId, "forging")];
+  const { request, grant, host, space, home, web, origin, token } = await servePartition(t, probes as never, {}, "Refusing");
+  await grant({ id: ownId, permissions: ["storage:private", "refusing:write"] });
+  await grant({ id: otherId, permissions: ["storage:private", "forging:write"] });
+  const refuse = async (id: string, locale: string, body: { key: string; owner?: string }) => {
+    const answer = await request(`/api/plugins/${id}/run`, { method: "POST", body, headers: { "accept-language": locale } });
+    const read = await answer.json() as { code: string; error: string; text_key?: string };
+    assert.equal(answer.status, 400);
+    assert.equal(read.code, "actions.input_invalid");
+    return read.error;
+  };
+  const han = /\p{Script=Han}/u;
+  assert.equal(await refuse(ownId, "en", { key: own }), "Pick a time later than 9:00", "its own words, in the page's language, with the argument set in");
+  assert.equal(await refuse(ownId, "zh", { key: own }), "请选一个比 9:00 晚的时间");
+  assert.equal(await refuse(ownId, "en", { key: ` ${own} ` }), "Pick a time later than 9:00", "the key is read trimmed");
+  const sharedEn = await refuse(ownId, "en", { key: "common.error.forbidden" });
+  assert.notEqual(sharedEn, "时间已经过了", "the shared error words read as before");
+  // A language its files lack, or a word its file for this language lacks, falls back to the kind's shared words: never another language's.
+  const ja = await refuse(ownId, "ja", { key: own });
+  assert.doesNotMatch(ja, /Pick a time|请选一个/u);
+  assert.match(ja, /[\p{Script=Hiragana}\p{Script=Katakana}]/u);
+  const zhOnly = await refuse(ownId, "en", { key: "refusing.error.zh-only" });
+  assert.doesNotMatch(zhOnly, han, "a word only its Chinese file has is not shown on an English page");
+  assert.notEqual(zhOnly, "只有中文");
+  // Refused: another owner's words, the platform's own, a prefix it did not declare, and the other plugin's words with a forged identity.
+  for (const key of ["forging.error.other", "workbench.mainline.error.item-missing", "notdeclared.error.too-late"]) {
+    const answer = await refuse(ownId, "en", { key });
+    assert.doesNotMatch(answer, /Another plugin|Pick a time/u, key);
+    assert.doesNotMatch(answer, han, key);
+  }
+  const forged = await refuse(otherId, "en", { key: own, owner: ownId });
+  assert.doesNotMatch(forged, /Pick a time/u, "naming the other plugin in the failure does not make its words this plugin's");
+  assert.equal(await refuse(otherId, "en", { key: "forging.error.other" }), "Another plugin", "the forging plugin's own words are its to use");
+
+  // The action exit (a page, the assistant): the same action invoked through the Host action service, its failure answered by the Host's web edge.
+  const person = bindLocalWebActions(host, space.reference, ["storage:private", "refusing:write", "forging:write"]);
+  const edge = await serveNativeHttp(async (incoming, response, url) => {
+    const run = probes[Number(url.searchParams.get("probe"))]!.run;
+    const failure = await person.invoke(run, JSON.parse(String(url.searchParams.get("body")))).then(() => assert.fail("the action refuses"), (error: unknown) => error);
+    runWithLocale(url.searchParams.get("locale") as "zh" | "en" | "ja", () => sendUnhandledWebError(response, failure, incoming));
+    return true;
+  });
+  t.after(() => edge.close());
+  const act = async (index: number, locale: string, body: { key: string; owner?: string }) => {
+    const answer = await edge.post(`/act?probe=${index}&locale=${locale}&body=${encodeURIComponent(JSON.stringify(body))}`, "{}");
+    assert.equal(answer.status, 400);
+    assert.equal(answer.body.code, "actions.input_invalid");
+    return String(answer.body.error);
+  };
+  assert.equal(await act(0, "en", { key: own }), "Pick a time later than 9:00", "its own words at the action exit too");
+  assert.equal(await act(0, "zh", { key: own }), "请选一个比 9:00 晚的时间");
+  const actJa = await act(0, "ja", { key: own });
+  assert.doesNotMatch(actJa, /Pick a time|请选一个/u, "a language its files lack falls back to the shared words");
+  assert.match(actJa, /[\p{Script=Hiragana}\p{Script=Katakana}]/u);
+  assert.doesNotMatch(await act(0, "en", { key: "refusing.error.zh-only" }), han, "a word only its Chinese file has is not shown on an English page");
+  for (const key of ["forging.error.other", "workbench.mainline.error.item-missing", "notdeclared.error.too-late"]) {
+    const answer = await act(0, "en", { key });
+    assert.doesNotMatch(answer, /Another plugin|Pick a time/u, key);
+    assert.doesNotMatch(answer, han, key);
+  }
+  assert.doesNotMatch(await act(1, "en", { key: own, owner: ownId }), /Pick a time/u, "a forged owner at the action exit is not the refusing plugin");
+  assert.equal(await act(1, "en", { key: "forging.error.other" }), "Another plugin");
+
+  // The MCP gateway (user 12-05, "also show the plugin's words"): an MCP tool calling the same action through the real gateway gets the
+  // plugin's own sentence in the Home's language, and the same refusals of other owners' words, with the code kept.
+  const clientId = "refusing-tool";
+  changeMcpClientCredential(home, clientId, "connect");
+  const tool = new LocalActionGatewayClient({ url: origin, homeDirectory: home, clientId, projectId: space.project_id, controlToken: token });
+  const mcpCaller: ActionCallContext = { actor_id: clientId, project_id: space.project_id, audience: "mcp", principal: { kind: "mcp_client", client_id: clientId }, permissions: [] };
+  const offered = (await host.inspectActions(mcpCaller, space.reference)).filter(view => probes.some(item => item.run.capability_id === view.capability_id));
+  assert.equal(offered.length, 2, "both probes' actions are offered to the tool");
+  await grantMcpActions(web, { clientId, projectId: space.project_id, actions: offered });
+  await tool.discover(mcpCaller);
+  const viaMcp = async (index: number, locale: "zh" | "en" | "ja", body: { key: string; owner?: string }) => {
+    rememberUiLocale(home, locale);
+    const failure = await tool.invoke(mcpCaller, probes[index]!.run, body).then(() => assert.fail("the action refuses"), (error: unknown) => error);
+    assert.ok(failure instanceof ActionError);
+    assert.equal(failure.code, "actions.input_invalid");
+    return failure.message;
+  };
+  assert.equal(await viaMcp(0, "en", { key: own }), "Pick a time later than 9:00", "its own words through the MCP gateway");
+  assert.equal(await viaMcp(0, "zh", { key: own }), "请选一个比 9:00 晚的时间");
+  assert.doesNotMatch(await viaMcp(0, "ja", { key: own }), /Pick a time|请选一个/u, "a language its files lack is not answered in another one");
+  for (const key of ["forging.error.other", "workbench.mainline.error.item-missing"]) {
+    assert.doesNotMatch(await viaMcp(0, "en", { key }), /Another plugin|Pick a time/u, key);
+  }
+  assert.doesNotMatch(await viaMcp(1, "en", { key: own, owner: ownId }), /Pick a time/u, "a forged owner through MCP is not the refusing plugin");
+  assert.equal(await viaMcp(1, "en", { key: "forging.error.other" }), "Another plugin");
+});
+
 test("Host error edge localizes account.*, technical leaks, and opposite-language strings in zh/en/ja while preserving code and details", async () => {
   const cases: Record<string, (response: import("node:http").ServerResponse, request: import("node:http").IncomingMessage) => void> = {
     "/bilibili-subtitles": (response, request) => sendUnhandledWebError(response, new ActionError("material.source.subtitles_missing", "请粘贴字幕。"), request),
@@ -523,6 +652,20 @@ test("Host error, assistant-error, and assistant-stop keys resolve from single-s
   }
 });
 
+test("RAC-2920 material size refusals tell the person how to continue in the requested language", t => {
+  installHostUiText();
+  const cases = [
+    ["agent.material_too_large", [/较小|片段/u, /smaller excerpt/u, /必要な部分/u]],
+    ["agent.material_batch_too_large", [/分几次/u, /separate messages/u, /何回かに分けて/u]],
+    ["agent.material_capacity_full", [/等其他工作完成/u, /other work finishes/u, /他の作業が終わって/u]],
+  ] as const;
+  for (const [code, words] of cases) for (const [i, locale] of (["zh", "en", "ja"] as const).entries()) {
+    const { status, body } = hostErrorResponse(t, new ActionError(code, "Internal resource intake refusal", { kind: "too_large" }), locale);
+    assert.equal(status, 413); assert.equal(body.code, code);
+    assert.match(body.error, words[i]!);
+  }
+});
+
 test("classifyPrologueStopReason is the single canonical stop-category classifier", () => {
   const cases: Array<[string, string | null]> = [
     ["MEMORY_SCOPE_DENIED: forbidden", "memory-permission"],
@@ -584,7 +727,6 @@ test("GET /api/agent/reviews guarantees stable structured field.key on tool-oper
     kind: "tool-operation",
     document: browserDoc,
     requested_at: "2026-11-24T00:00:00.000Z",
-    expires_at: null,
   });
   queue.request({
     review_id: "rev-legacy-fixture",
@@ -595,7 +737,6 @@ test("GET /api/agent/reviews guarantees stable structured field.key on tool-oper
     kind: "tool-operation",
     document: { kind: "tool-operation", tool: "surface-act", summary: "legacy", fields: [{ label: "网站", value: "https://legacy.test" }, { label: "注意", value: "上传提醒" }, { label: "应用", value: "Test App" }] },
     requested_at: "2026-11-24T00:00:01.000Z",
-    expires_at: null,
   });
 
   const server = createServer((request, response) => {

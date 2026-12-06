@@ -87,6 +87,10 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   { owner: "service:home", fact: "home.plugin_start_notice", entries: ["host"], state: "complete" },
   // Team discussion content and delivery receipts belong to the room. The Host keeps its offline cache per account.
   { owner: "service:home", fact: "home.cloud_discussion", entries: ["workbench", "host"], state: "by_rule", reason: "owner_keeps_history" },
+  // The merged Attention read (batch 113 item 20) leaves out an owner's row that does not match what it declared, and an owner whose
+  // installed build cannot be read; it says so in the Host's diagnostic log, without the row's content, and records no fact of its own.
+  { owner: "service:home", fact: "home.attention_entry_dropped", entries: ["host"], state: "by_rule", reason: "host_diagnostic_only" },
+  { owner: "service:home", fact: "home.attention_owner_unreadable", entries: ["host"], state: "by_rule", reason: "host_diagnostic_only" },
   // A deferred overview rebuild records how many sources refreshed or failed, without rows, fields or grants.
   { owner: "service:home", fact: "home.overview_rebuild", entries: ["background"], state: "complete" },
   // The background pass that settles a carry a cut left half done (`placement-actions.ts`): the move that started it is the action exit's

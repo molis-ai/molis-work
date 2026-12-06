@@ -4,12 +4,12 @@ const BRIEF_EDITOR_VERSIONS = "CREATE TABLE brief_editor_versions (id TEXT PRIMA
 
 /**
  * Work Brief's library in each partition it is enabled in, the personal space as well as each project (`databases.partition`,
- * specs/unified-partition-plugins §5, batch 109): `<partition>/libraries/work-brief.db`, so no row names its partition and deleting a project
+ * specs/unified-partition-plugins §5, batch 109): `<partition>/libraries/<plugin_uuid>.db`, so no row names its partition and deleting a project
  * takes the whole file. Only this plugin reads and writes these tables. Versions are append-only; a brief's `version` is its row revision
  * (the pin's compare-and-set). A fixed version is pinned to the partition's 成果库 in the same transaction as the row (`pinned_rows`). The
  * partition's own brief keeps a `brief` row in the platform's overview table, which the personal space's overview reads across partitions.
  */
-export const WORK_BRIEF_DATABASE: PartitionPluginDatabaseDeclaration = { store_name: "work-brief", deletion: { label: { key: "work-brief.project-deletion.data" }, order: 45 },
+export const WORK_BRIEF_DATABASE: PartitionPluginDatabaseDeclaration = { deletion: { label: { key: "work-brief.project-deletion.data" }, order: 45 },
   version: 1,
   read_permission: "work-brief:read", write_permission: "work-brief:write",
   pinned_rows: { table: "briefs", id_column: "id", version_column: "version", artifact_id_column: "artifact_id",

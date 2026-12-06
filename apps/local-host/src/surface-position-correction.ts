@@ -3,8 +3,7 @@ import { PRESENTATION_FORM_KINDS, type FormKind, type PresentationValues, type P
 import { SURFACES_PROVIDER_ID, surfaceCompositionActions, type SurfaceCorrectionInput, type SurfaceGroup, type SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { isPresentationValuesReader, presentationValuesProblems } from "@molis-ai/molis-work-plugin-sdk/presentation";
-import { AttentionModule } from "@molis-ai/molis-work-module-attention-resumption";
-import { attentionDeclarationsOf } from "./plugin-inbox-declarations.js";
+import { attentionSurfaceEntries } from "./attention-reader.js";
 import { displayedFallback, homeChanged, homeOwnsView, type HomeReadSample } from "./surface-home-display.js";
 import type { SurfaceProjectContext } from "./surface-project-read.js";
 import { withSlotCorrectionCatalog } from "./surface-read-sample.js";
@@ -37,12 +36,12 @@ export function positionCorrection(value: unknown): Correction | null {
 }
 
 /** Capture the actual item from this read, then query only that owner/subject to recheck its membership and revision. */
-export function attentionPositionGuard(sample: HomeReadSample, { runtime }: Pick<SurfaceProjectContext, "runtime">, owner: string, subject: ActionSubject) {
-  const { project_id: projectId, store } = runtime, attention = new AttentionModule(store.db, { exists: () => true });
+export function attentionPositionGuard(sample: HomeReadSample, { runtime, homeDirectory }: Pick<SurfaceProjectContext, "runtime" | "homeDirectory">, owner: string, subject: ActionSubject) {
+  const { project_id: projectId, store } = runtime;
   const original = sample.attention?.find(entry => entry.owner_plugin_id === owner && same(entry.subject, subject));
   if (!original) throw homeChanged();
   return () => {
-    const [entry] = attention.listSurfaceEntries(projectId, attentionDeclarationsOf(store.db), original);
+    const [entry] = attentionSurfaceEntries(store.db, homeDirectory, projectId, original);
     if (!entry || entry.revision !== original.revision || entry.entered_at !== original.entered_at || entry.reason !== original.reason) throw homeChanged();
   };
 }

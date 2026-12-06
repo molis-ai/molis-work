@@ -12,7 +12,7 @@ import {
 } from "@molis-ai/molis-work-storage";
 import { createIntelligenceCollectAdapter, type IntelligenceCollectAdapter } from "./search-intelligence-client.js";
 import { createWebQueryRouteResolver } from "./search-query-routes.js";
-import { ANYSEARCH_TRANSPORT_PROFILE_ID, createAnySearchTransport } from "./anysearch-transport.js";
+import { ANYSEARCH_TRANSPORT_PROFILE_ID, createAnySearchTransport, type AnySearchTransportControl } from "./anysearch-transport.js";
 import { PRODUCT_VERSION } from "./product-version.js";
 
 const APP_ID = "molis-work";
@@ -24,10 +24,8 @@ export interface SearchEvidenceRuntime {
 }
 
 /** Host composition over SEL. An optional source contributes its own routes and provider runtime. */
-export function createSearchEvidenceRuntime(options: {
+export function createSearchEvidenceRuntime(options: AnySearchTransportControl & {
   db: SqliteDatabase;
-  beforeDispatch?: () => Promise<void>;
-  assertCurrent?: () => void;
   secretStore?: SecretStore;
   content?: EvidenceContentStore;
   /** Told each evidence body's reference before the body is written; see `createSearchContentPort`. */

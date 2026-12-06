@@ -24,7 +24,7 @@ const REPORT = artifactSubjectId({ artifact_id: "report:1", version: 2 });
 test("RAC-2923 PMAT-18 Coding keeps fixed knowledge versions and live Page revisions without fake artifact sources", async () => {
   const root = mkdtempSync(join(tmpdir(), "coding-materials-http-")), dbPath = join(root, "board.db");
   await seedConfiguredModels(root); seedDemoBoard(dbPath); let store = new LocalProjectDatabase(dbPath);
-  await codingSessions(store).create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "app", title: "项目资料", runtime_id: "prologue", at: new Date().toISOString() });
+  await codingSessions(root, DEMO_PROJECT_ID).create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "app", title: "项目资料", runtime_id: "prologue", at: new Date().toISOString() });
   // The project's knowledge, as the knowledge service answers for it (its own reads, refusals and receipts are tested in tests/knowledge-*.test.ts).
   const pieces = new Map<string, Piece>([
     ["page:p1", { title: "试用说明", text: "试用期两周。", revision: "4" }],

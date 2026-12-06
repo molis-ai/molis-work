@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import type {ServerResponse} from 'node:http';
 import {createDesktopWebHost} from '@molis-ai/molis-work-app-desktop';
 import {ChromeHarness} from '@molis-ai/molis-work-test-kit/browser';
-import {v2AccountPeer} from './fixtures/v2-account-peer.js';
+import {accountPeer} from './fixtures/account-peer.js';
 import {completeInstallationLogin} from './fixtures/installation-login.js';
 import {openGoalBrowser} from './fixtures/goal-browser.js';
 import {pageConfirmAnswerer} from './fixtures/page-dialog-answers.js';
@@ -18,7 +18,7 @@ async function until(check: () => boolean | Promise<boolean>) {
 
 test('WUA-32 WUA-35 logout clears account browser caches while preserving unrelated local data and single-window reconnect', {timeout:90_000}, async () => {
   const home=mkdtempSync(join(tmpdir(),'molis-account-cache-'));
-  const previous=process.env.MOLIS_WORK_ACCOUNT_CONFIG,auth=v2AccountPeer();
+  const previous=process.env.MOLIS_WORK_ACCOUNT_CONFIG,auth=accountPeer();
   await new Promise<void>(resolve=>auth.server.listen(0,'127.0.0.1',resolve));
   const server=createDesktopWebHost({ptyClientFilePath:()=>join(process.cwd(),'dist/web/pty-client.js')})({homeDirectory:home,controlToken:'synthetic-reconnect-owner-control'});
   await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -140,11 +140,19 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
       'WUA-32: native cache events expose only this account logical keys and retain their trusted marker');
     await second.evaluate(`sessionStorage.setItem('molis-review-feedback:/api/agent/reviews:second','account-A-second')`);
     await page.command('Page.bringToFront');
+    // S-account-refresh / WUA-32: the same plugin selection can belong to two account scopes.
+    const shellKey = 'molis-work-notebook-selection:board';
+    const frameKey = 'molis-plugin-page:home:notebook:board:selection';
+    const otherShellKey = 'molis-account-cache:another-lease:' + shellKey;
+    const readSelections = `[localStorage.getItem(${JSON.stringify(shellKey)}), sessionStorage.getItem(${JSON.stringify(frameKey)})]`;
     await page.evaluate(`(async()=>{
       localStorage.setItem('molis-work-plugin-records:board', JSON.stringify({secret:'account-A-only'}));
       sessionStorage.setItem('molis-review-feedback:/api/agent/reviews:synthetic', 'account-A-feedback');
+      localStorage.setItem(${JSON.stringify(shellKey)}, 'shell selection');
+      sessionStorage.setItem(${JSON.stringify(frameKey)}, 'frame selection');
+      localStorage.setItem('molis-work:theme', 'dark');
       localStorage.setItem('unrelated-test-data', 'preserve');
-      localStorage.setItem('molis-account-cache:another-lease:molis-review-feedback:test','other-account-copy');
+      localStorage.setItem(${JSON.stringify(otherShellKey)}, 'other-account-copy');
       await caches.open('molis-account-cache:another-lease:molis-plugin-page:test:drafts');
       sessionStorage.setItem('unrelated-test-data', 'preserve');
       const cache=await caches.open('molis-plugin-page:synthetic-account-A:drafts');
@@ -169,6 +177,7 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
     await clickLogout();
     await page.wait("window.draftConfirmations>0 && !molisWorkAccountTransition.preparing && !document.querySelector('[data-personal-action=logout]').disabled");
     assert.ok((await (await request('/api/personal/status')).json()).identity,'cancel preserves the current account');
+    assert.deepEqual(await page.evaluate(readSelections), ['shell selection', 'frame selection'], 'cancelling keeps both plugin selections');
     assert.equal(await page.evaluate(`sessionStorage.getItem('molis-review-feedback:/api/agent/reviews:synthetic')`),'account-A-feedback');
     assert.equal(await page.evaluate(`(async()=>{const cache=await caches.open('molis-plugin-page:synthetic-account-A:drafts');return await(await cache.match('/.molis-draft/synthetic')).text();})()`),'account-A-draft');
     await page.evaluate(`window.pageConfirmAnswer=()=>{window.draftConfirmations++;return true;};`);
@@ -185,12 +194,14 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
     const retained=await page.evaluate<{local:string|null;session:string|null;caches:string[];unrelated:string|null;other:string|null;accountKeys:string[]}>(`(async()=>({
       local:localStorage.getItem('molis-work-plugin-records:board'),
       session:sessionStorage.getItem('molis-review-feedback:/api/agent/reviews:synthetic'),
-      other:localStorage.getItem('molis-account-cache:another-lease:molis-review-feedback:test'),accountKeys:[...Object.keys(localStorage),...Object.keys(sessionStorage)].filter(key=>key.startsWith('molis-account-cache:')&&!key.startsWith('molis-account-cache:another-lease:')),caches:await caches.keys(),unrelated:localStorage.getItem('unrelated-test-data')
+      other:localStorage.getItem(${JSON.stringify(otherShellKey)}),accountKeys:[...Object.keys(localStorage),...Object.keys(sessionStorage)].filter(key=>key.startsWith('molis-account-cache:')&&!key.startsWith('molis-account-cache:another-lease:')),caches:await caches.keys(),unrelated:localStorage.getItem('unrelated-test-data')
     }))()`);
     assert.deepEqual(retained.accountKeys,[],'physical account cache must be deleted, not only hidden');
     assert.ok(!retained.caches.some(name=>name.startsWith('molis-account-cache:')&&!name.startsWith('molis-account-cache:another-lease:')),'physical draft cache must be deleted');
     assert.equal(retained.local,null,'old account record cache must be removed on logout');
     assert.equal(retained.session,null,'old account feedback must be removed on logout');
+    assert.deepEqual(await page.evaluate(readSelections), [null, null], 'logout clears both plugin selections');
+    assert.equal(await page.evaluate(`localStorage.getItem('molis-work:theme')`), 'dark', 'the device keeps its appearance');
     assert.ok(!retained.caches.includes('molis-plugin-page:synthetic-account-A:drafts'),'old account draft cache must be removed');
     assert.equal(retained.unrelated,'preserve');
     assert.equal(retained.other,'other-account-copy','old scope cleanup cannot delete a newer account scope');

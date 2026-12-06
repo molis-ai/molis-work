@@ -1,5 +1,5 @@
 import type {
-  CharacterMemberEntry, CharacterOriginalEntry, CharacterRoleCatalog, CharacterRoleContent, CharacterRoleSection, SignedCharacterTemplate,
+  CharacterMemberEntry, CharacterOriginalEntry, CharacterRoleCatalog, CharacterRoleContent, CharacterRoleSection, PluginRoleTemplate,
 } from "@molis-ai/molis-work-contracts/modules/characters";
 import {
   escapeHtml as esc, icon, renderAlert, renderAvatar, renderBadge, renderButton, renderEmpty, renderSettingRow, renderSettingsSection, renderSourceLadder,
@@ -12,13 +12,13 @@ const say = (key: string, values?: Record<string, string | number>): string => u
 /** What is open in place on the page: the add panel, one row's menu, one row's turn-off question, one difference. */
 export interface PageUi {
   add: boolean;
-  templates?: SignedCharacterTemplate[];
+  templates?: PluginRoleTemplate[];
   menu: string | null;
   stopAsk: string | null;
   diff: string | null;
   flash: string | null;
   /** The difference shown under an upstream note: this project's section next to the original's current one. */
-  diffText?: { ours: CharacterRoleContent; theirs: CharacterRoleContent; version: number };
+  diffText?: { ours: CharacterRoleContent; theirs: CharacterRoleContent };
 }
 
 export type Member = CharacterMemberEntry;
@@ -112,10 +112,10 @@ function projectDefault(catalog: CharacterRoleCatalog): string {
 
 /** What a member follows and what this project changed, in one line under its name. */
 function memberCaption(member: Member): string {
-  const version = member.role.current.original.version, changed = overridden(member);
-  if (!changed.length) return say("workbench.roles.follows-all", { version });
-  if (changed.length === 2) return say("workbench.roles.changed-both", { version });
-  return say(changed[0] === "work_style" ? "workbench.roles.changed-way" : "workbench.roles.changed-tools", { version });
+  const changed = overridden(member);
+  if (!changed.length) return say("workbench.roles.follows-all");
+  if (changed.length === 2) return say("workbench.roles.changed-both");
+  return say(changed[0] === "work_style" ? "workbench.roles.changed-way" : "workbench.roles.changed-tools");
 }
 
 /** A row's "more" menu (the board's mw-menu), anchored under its button. */
@@ -144,7 +144,7 @@ function memberRow(catalog: CharacterRoleCatalog, ui: PageUi, member: Member): s
     : state("neutral", say("workbench.roles.following"));
   const adjust = act("open", "member:" + id, { label: say("workbench.roles.adjust"), attrs: { "aria-label": say("workbench.roles.adjust-named", { name: title }) } });
   const more = off ? "" : moreMenu(ui, "member:" + id, title, [["stop-ask", "pause", say("workbench.roles.turn-off-ask")], ["member-remove", "x", say("workbench.roles.remove")]]);
-  const facts: [string, string][] = [[say("workbench.roles.fact-default-here"), say("workbench.roles.fact-assistant-does")], [say("workbench.roles.fact-running"), say("workbench.roles.fact-keeps-version")],
+  const facts: [string, string][] = [[say("workbench.roles.fact-default-here"), say("workbench.roles.fact-assistant-does")], [say("workbench.roles.fact-running"), say("workbench.roles.fact-kept")],
     [say("workbench.roles.fact-records"), say("workbench.roles.fact-kept")]];
   const ask = ui.stopAsk === "member:" + id ? stopQuestion("member:" + id, title, facts) : "";
   const isDefault = catalog.defaults.project?.kind === "project" && catalog.defaults.project.member_id === id;
@@ -154,16 +154,16 @@ function memberRow(catalog: CharacterRoleCatalog, ui: PageUi, member: Member): s
 }
 
 /** The note under a member whose original also changed a section this project keeps: look, follow, or keep this project's. */
-function upstream(catalog: CharacterRoleCatalog, ui: PageUi, member: Member): string {
+function upstream(ui: PageUi, member: Member): string {
   const changed = originalChanged(member);
   if (!changed.length) return "";
-  const id = memberKey(member), version = originalOf(catalog, member)?.version ?? member.role.current.original.version;
+  const id = memberKey(member);
   const both = changed.length === 2;
-  const title = both ? [member.title, say("workbench.roles.original-version", { version }), say("workbench.roles.way"), say("workbench.roles.tools")].join(" · ")
-    : say(changed[0] === "work_style" ? "workbench.roles.upstream-way" : "workbench.roles.upstream-tools", { name: member.title, version });
+  const title = both ? [member.title, say("workbench.roles.original-label"), say("workbench.roles.way"), say("workbench.roles.tools")].join(" · ")
+    : say(changed[0] === "work_style" ? "workbench.roles.upstream-way" : "workbench.roles.upstream-tools", { name: member.title });
   const open = ui.diff === id ? ui.diffText : undefined;
   const diff = open ? inset(renderRoleDiff(open.ours, open.theirs,
-    [say("workbench.roles.this-project"), say("workbench.roles.original-version", { version: open.version })], changed), { label: title }) : "";
+    [say("workbench.roles.this-project"), say("workbench.roles.original-label")], changed), { label: title }) : "";
   const alert = renderAlert({ tone: "warning", title, ...(both ? {} : { body: say("workbench.roles.upstream-body") }), actions: [
       { size: "sm", label: say(open ? "workbench.roles.hide-difference" : "workbench.roles.see-difference"), attrs: { "data-roles-act": "diff", "data-roles-arg": id, "aria-expanded": String(Boolean(open)) } },
       { size: "sm", label: say("workbench.roles.follow-original"), attrs: { "data-roles-act": "refollow-changed", "data-roles-arg": id } },
@@ -173,12 +173,13 @@ function upstream(catalog: CharacterRoleCatalog, ui: PageUi, member: Member): st
 }
 
 /** The add panel under 添加角色: the person's roles not yet here, and writing a new one. */
-function addPanel(catalog: CharacterRoleCatalog, templates: readonly SignedCharacterTemplate[]): string {
+function addPanel(catalog: CharacterRoleCatalog, templates: readonly PluginRoleTemplate[]): string {
   const here = new Set(catalog.members.map(member => member.role.current.original.character_id));
-  const candidates = catalog.originals.filter(original => !here.has(original.ref.character_id) && original.state === "active" && original.version !== null);
-  const rows = candidates.map(original => `<div class="roles-row"><div class="settings-record-title">${renderAvatar({ label: original.title })}<div><h3><span translate="no">${esc(original.title)}</span></h3><p>${esc(say("workbench.roles.version-used", { version: original.version ?? 0, count: original.use.projects }))}</p></div></div>
+  const candidates = catalog.originals.filter(original => !here.has(original.ref.character_id) && original.state === "active");
+  const rows = candidates.map(original => `<div class="roles-row"><div class="settings-record-title">${renderAvatar({ label: original.title })}<div><h3><span translate="no">${esc(original.title)}</span></h3><p>${esc(originalCaption(original))}</p></div></div>
     <div class="roles-row__acts">${act("member-add", original.ref.character_id, { variant: "primary", label: say("workbench.roles.add"), attrs: { "aria-label": say("workbench.roles.add-named", { name: original.title }) } })}</div></div>`).join("");
-  const offered = templates.map(({ name, purpose }, index) => setRow(name, purpose,
+  // Two Plugins may offer a role of the same name: each row says whose it is, so the person can tell them apart.
+  const offered = templates.map(({ name, purpose, plugin_title }, index) => setRow(name, purpose ? `${plugin_title} · ${purpose}` : plugin_title,
     act("adopt-template", String(index), { label: say("workbench.roles.adopt-template") }))).join("");
   return inset(`<p class="roles-inset__title" id="roles-add-title">${esc(say("workbench.roles.add-about"))}</p>${rows || `<p class="roles-hint">${esc(say("workbench.roles.all-here"))}</p>`}
     ${offered ? `<h3>${esc(say("workbench.roles.plugin-templates"))}</h3>${offered}` : ""}
@@ -188,15 +189,13 @@ function addPanel(catalog: CharacterRoleCatalog, templates: readonly SignedChara
 /** Project settings › 角色: who does it by default here, and this project's roles. */
 export function projectBody(catalog: CharacterRoleCatalog, ui: PageUi): string {
   const add = act("add", "", { icon: ui.add ? "x" : "plus", label: say(ui.add ? "workbench.roles.close" : "workbench.roles.add-role"), attrs: { "aria-expanded": String(ui.add) } });
-  const rows = catalog.members.map(member => upstream(catalog, ui, member) + memberRow(catalog, ui, member)).join("");
+  const rows = catalog.members.map(member => upstream(ui, member) + memberRow(catalog, ui, member)).join("");
   return projectDefault(catalog) + section("roles-members-title", say("workbench.roles.members-title"),
     `<p class="roles-hint">${esc(say("workbench.roles.members-hint"))}</p>${ui.add ? addPanel(catalog, ui.templates ?? []) : ""}${rows || `<p class="roles-hint">${esc(say("workbench.roles.no-members"))}</p>`}`, add);
 }
 
 function originalCaption(original: Original): string {
-  if (original.version === null) return say("workbench.roles.never-saved");
-  if (!original.use.projects) return say("workbench.roles.version-only", { version: original.version });
-  return say(original.use.changed ? "workbench.roles.version-used-changed" : "workbench.roles.version-used", { version: original.version, count: original.use.projects, changed: original.use.changed });
+  return say("workbench.roles.original-caption", { count: original.use.projects });
 }
 
 function originalRow(catalog: CharacterRoleCatalog, ui: PageUi, original: Original): string {
@@ -206,7 +205,7 @@ function originalRow(catalog: CharacterRoleCatalog, ui: PageUi, original: Origin
   const adjust = act("open", "original:" + id, { label: say("workbench.roles.adjust"), attrs: { "aria-label": say("workbench.roles.adjust-named", { name: title }) } });
   const more = off ? "" : moreMenu(ui, "original:" + id, title, [["copy", "copy", say("workbench.roles.duplicate")], ["stop-ask", "pause", say("workbench.roles.turn-off-ask")]]);
   const facts: [string, string][] = [[say("workbench.roles.fact-default-projects"), say("workbench.roles.fact-assistant-does")],
-    [say("workbench.roles.fact-used-in", { count: original.use.projects }), say("workbench.roles.fact-keeps-version")], [say("workbench.roles.fact-records"), say("workbench.roles.fact-kept")]];
+    [say("workbench.roles.fact-used-in", { count: original.use.projects }), say("workbench.roles.fact-kept")], [say("workbench.roles.fact-records"), say("workbench.roles.fact-kept")]];
   const ask = ui.stopAsk === "original:" + id ? stopQuestion("original:" + id, title, facts) : "";
   return `<div class="roles-row${ui.flash === "original:" + id ? " is-flash" : ""}" id="roles-row-original-${esc(id)}" data-character-id="${esc(id)}" tabindex="-1" aria-labelledby="roles-name-original-${esc(id)}">
     <div class="settings-record-title">${renderAvatar({ label: title })}<div><h3 id="roles-name-original-${esc(id)}"><span translate="no">${esc(title)}</span>${isDefault ? renderBadge({ label: say("workbench.roles.my-default") }) : ""}${original.origin ? renderBadge({ label: say("workbench.roles.from-template") }) : ""}</h3><p>${esc(originalCaption(original))}</p></div></div>

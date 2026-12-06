@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { jellyActions, JELLY_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-jelly";
+import { jellyActions, JELLY_ACTION_PERMISSIONS, JELLY_PLUGIN_ID } from "@molis-ai/molis-work-plugin-jelly";
 import { DEMO_PROJECT_ID, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { openJellyStore, partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
@@ -61,7 +61,7 @@ test("B112-06 Clean v1 names a structure mismatch and can restart after the pers
   let original: Buffer | undefined;
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { prepareHome(home) {
     openJellyStore(home, DEMO_PROJECT_ID).close();
-    const file = partitionLibraryFile(home, DEMO_PROJECT_ID, "jelly");
+    const file = partitionLibraryFile(home, DEMO_PROJECT_ID, JELLY_PLUGIN_ID);
     const db = new DatabaseSync(file);
     try { db.exec("ALTER TABLE jelly_notes RENAME TO old_notes"); } finally { db.close(); }
     original = readFileSync(file);
@@ -69,7 +69,7 @@ test("B112-06 Clean v1 names a structure mismatch and can restart after the pers
   if (!browser) return;
   assert.ok(browser.localHost);
   const projectId = browser.projectId!;
-  const file = partitionLibraryFile(browser.homeDirectory, projectId, "jelly");
+  const file = partitionLibraryFile(browser.homeDirectory, projectId, JELLY_PLUGIN_ID);
   assert.ok(original);
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=jelly` }, browser.sessionId));
   const recovery = `[data-project-plugin-unavailable] [data-owner-unavailable="structure_mismatch"] a[href="/projects/${encodeURIComponent(projectId)}/?openPlugin=jelly"]`;
@@ -86,6 +86,6 @@ test("B112-06 Clean v1 names a structure mismatch and can restart after the pers
   const reference = molisWorkHostProjectReference({ projectId, databasePath: browser.databasePath });
   const client = bindActionClient(browser.localHost.actionClient(reference), () => ({ actor_id: "owner", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: JELLY_ACTION_PERMISSIONS }));
   const result = await client.invoke(jellyActions.notes, {});
-  assert.deepEqual(result.notes, []);
+  assert.deepEqual(result, { items: [], next_cursor: null });
   assert.deepEqual(readFileSync(file + ".backup"), original);
 });

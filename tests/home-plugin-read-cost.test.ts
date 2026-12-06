@@ -1,14 +1,17 @@
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { homeStores, openHomePluginStore, readHomePluginInstallations } from "@molis-ai/molis-work-app-local-host";
+import { homeStores, openHomePluginStore, PluginPackageStore, readHomePluginInstallations, readKeptPackage } from "@molis-ai/molis-work-app-local-host";
+import { PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { bindDatabaseSpace, ensureStorageSpace, personalStorageSpace, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
+import { signedPackage } from "./fixtures/code-package.js";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 
 const pluginRuntimeSchema = () => `${homeStores().stores.find(store => store.path === "plugin-runtime")!.library!.baseline.schema};\nPRAGMA user_version = 1;`;
 
@@ -139,4 +142,23 @@ test("MEM-42 ASR-12 the next read-only read sees a Home's own installation and i
   write(a, "uninstalled");
   assert.deepEqual(seen(a), [], "the removal is read at once");
   assert.deepEqual(seen(b), []);
+});
+
+test("BLIND-28 reads a package's installed action declarations with no running project", async t => {
+  const home = await realpath(await mkdtemp(join(tmpdir(), "home-package-declarations-")));
+  t.after(async () => { releaseHeldHomeSqlite(home); await rm(home, { recursive: true, force: true }); });
+  const bundle = signedPackage(), pkg = readKeptPackage(bundle.payload);
+  new PluginPackageStore(home).save(bundle, pkg);
+  const { db } = openHomePluginStore(home);
+  try {
+    const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(db), undefined, { owners: ISOLATED_OWNERS, scope: "project" });
+    const { install } = runtime.install({
+      definition: { manifest: pkg.manifest, execution: "sandbox", start() { assert.fail("reading declarations must not start the plugin"); } },
+      deployment: "local", grants: ["storage:private"],
+    });
+    const [found] = readHomePluginInstallations(home, undefined, { availableOnly: true });
+    assert.ok(found);
+    assert.equal(found.install_id, install.install_id);
+    assert.deepEqual(found.manifest.actions, pkg.manifest.actions);
+  } finally { db.close(); }
 });

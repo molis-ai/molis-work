@@ -62,7 +62,7 @@ export function mainlineProvider(clientFor: (caller: ActionCallContext) => Actio
       const check = () => { caller.signal?.throwIfAborted(); requireSynchronous(caller.assert_authority_current?.({ ...view, provider_id: view.provider.provider_id }, view.action.permissions)); };
       const signal = AbortSignal.any([session, live.owner.lifetime.signal, ...(caller.signal ? [caller.signal] : [])]);
       return pages.events.slices.read(live.owner, "mainline", session, JSON.stringify([caller.actor_id, caller.project_id, caller.locale, view.capability_id, view.version]),
-        JSON.stringify(window), check, () => read(signal), late, revision => pages.events.late(live.owner, "mainline", revision));
+        JSON.stringify(window), check, () => read(signal), late, revision => pages.events.late(live.owner, "mainline", session, caller.project_id, revision));
     };
   };
   const items = host ? mainlineItemPorts(host) : undefined;
@@ -85,7 +85,7 @@ export function mainlineProvider(clientFor: (caller: ActionCallContext) => Actio
     bindActionHandler(mainlineItemActions.holdsCandidates, (input, caller) => holdsCandidates(caller, items, input)),
     bindActionHandler(mainlineItemActions.holdsCreate, (input, caller) => holdsCreate(caller, clientFor(caller), items, input)),
   ] : [];
-  return { provider: { provider_id: MAINLINE_PROVIDER_ID, title: "事项线与后台任务", kind: "system" },
+  return { provider: { provider_id: MAINLINE_PROVIDER_ID, title: "事项线与后台任务", title_text: { owner: "workbench", key: "workbench.provider.mainline" }, kind: "system" },
     definitions: [mainlineActions.line, mainlineActions.contains, mainlineActions.waiting, mainlineActions.place, mainlineActions.tasks, mainlineActions.command, mainlineActions.decide, mainlineActions.open,
       ...(items ? Object.values(mainlineItemActions) : [])],
     handlers: [

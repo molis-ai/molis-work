@@ -10,6 +10,7 @@
     "dataset.action.reload": "重新读取",
     "dataset.agent-prompt.dataset-name-column.purpose": "按你的描述为数据表拟一个简洁的列名",
     "dataset.agent-prompt.dataset-name-column.title": "拟列名",
+    "dataset.agent-prompt.dataset-name-column.used-by-1": "Dataset 生成列",
     "dataset.ai.by-name": "按列名加列",
     "dataset.ai.no-model": "还没有可用的文字模型，到「设置 › 模型」或「设置 › 服务连接」检查一下就可以继续。",
     "dataset.ai.open-settings": "打开模型设置",

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
-import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -9,9 +9,9 @@ import { HOST_PLUGIN_IDS, pluginInstallActions, withFunctionsService, type Local
 import { MolisWorkServer } from "../apps/desktop/launchers/mcp/server.js";
 import { defineSettingsActions, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import {
-  defineArtifactPreviewAction, defineWorkflowContentActions, defineSubjectContextAction, definePlacementRelationAction, defineSearchEntriesAction, defineResumeSummaryAction, defineWorkTerminalPromptAction,
-  intakeMaterial, isPlacementRelationPart, isResumeSummaryAction, isWorkTerminalPromptAction,
-  LOCAL_PERSON_ACTOR_ID, PLACEMENT_RELATION_ROLES, workTerminalActions, type ActionView, type ActionSceneView,
+  defineArtifactPreviewAction, defineWorkflowContentActions, defineSubjectContextAction, definePlacementRelationAction, defineSearchEntriesAction, defineResumeSummaryAction,
+  intakeMaterial, isPlacementRelationPart, isResumeSummaryAction,
+  LOCAL_PERSON_ACTOR_ID, PLACEMENT_RELATION_ROLES, type ActionView, type ActionSceneView,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginDefinition, type PluginManifest, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { functionContextActions } from "@molis-ai/molis-work-module-judgment-rules";
@@ -58,11 +58,6 @@ test("PEQ-05: the sample imports only contracts and the plugin SDK, and its Mani
     "「挂到…」 not only for Goals");
   const blank = action("notes.create").intake;
   assert.ok(blank && "start" in blank && blank.start && blank.accepts?.length === 0, "a blank starting point");
-  // PEQ-17: any plugin can declare an object work terminal with only a read-only user prompt query and zero terminal/workspace permissions.
-  assert.deepEqual(manifest.work_terminals, [{ subject_kind: "sample_note", prompt_action: id("work_prompt") }], "an object work terminal declaration");
-  assert.ok(isWorkTerminalPromptAction(action("work_prompt")), "the prompt action matches the work-terminal contract");
-  assert.deepEqual(manifest.permissions.filter(item => ["terminal:run", "workspace:read", "projects:guidance-read"].includes(item.permission)), [],
-    "object work terminals require no terminal, workspace or guidance permissions on the plugin");
 });
 
 test("PEQ-05: in a project the sample's declarations are the person's to use, and MCP reads its resume summary like any plugin's", { timeout: 60_000 }, async t => {
@@ -257,10 +252,6 @@ export default {
             pending_decision_count: 0, updated_at: '2026-11-20T12:00:00Z' })) },
         };
       },
-      'standing.work.prompt': (_caller, input) => {
-        const item = card(readState(), input.subject_id);
-        return { subject: { kind: 'sandbox_card', id: item.id }, title: item.title, read_only: false, instruction: 'Advance sandbox card ' + item.id };
-      },
       'standing.attach.list': (_caller, input) => attachedTo(readState(), input.subject.kind + ':' + input.subject.id),
       'standing.attach.bind': (_caller, input) => {
         const state = readState(), key = input.subject.kind + ':' + input.subject.id, item = card(state, input.target.id);
@@ -326,7 +317,6 @@ function signedStandingPackage(publisher = newPublisher()): PluginPackageBundle 
   const { receive } = defineWorkflowContentActions({ id: STANDING_RECEIVE_STATION, title: "Card collection", icon: "bookmark", subject_kind: kind.kind, read_permissions: [], write_permissions: ["storage:private"] });
   const search = defineSearchEntriesAction(standing("cards.search"), 1, [{ ...kind, surface: SIGNED_SANDBOX_ID }], "Cards", ["storage:private"]);
   const resume = defineResumeSummaryAction(standing("resume.summary"), 1, [kind.kind], "Sandbox cards", ["storage:private"]);
-  const prompt = defineWorkTerminalPromptAction(standing("work.prompt"), 1, kind.kind, "Sandbox card", ["storage:private"]);
   const relations = PLACEMENT_RELATION_ROLES.map(role => definePlacementRelationAction("card", role, standing("attach." + role), 1, {
     kinds: [], title: role, description: role, permissions: ["storage:private"],
     ...(role === "list" ? { target: { kind: kind.kind, noun: "Sandbox card" } } : {}),
@@ -341,7 +331,7 @@ function signedStandingPackage(publisher = newPublisher()): PluginPackageBundle 
         { permission: "storage:private", reason: "Keep the cards" }, { permission: "scenes:use", reason: "Ask the proofreading rule" },
         { permission: "artifact:read", reason: "Preview notebook records" }, { permission: "artifact:write", reason: "Keep notebook records" },
       ],
-      actions: [choose, save, preview, reader, receive, search, resume, prompt, ...relations, settings.read, settings.write],
+      actions: [choose, save, preview, reader, receive, search, resume, ...relations, settings.read, settings.write],
       action_scenes: [{ scene_id: STANDING_SCENE.scene_id, version: 1, title: STANDING_SCENE.title, description: "Choose an editorial next step",
         trigger: "When the writer requests a review", scope: "project", subject_kinds: [kind.kind], permissions: ["scenes:use"], configuration_permissions: ["storage:private"],
         input_schema: content, result_type: "molis.behavior-recommendation.v1", result_schema: { type: "object", properties: recommendation, required: ["status", "suggested_behavior_ids"] },
@@ -355,7 +345,6 @@ function signedStandingPackage(publisher = newPublisher()): PluginPackageBundle 
         entries: [{ key: "greeting", title: { key: "sandbox-standing.greeting" }, summary: { key: "sandbox-standing.greeting-summary" }, layers: ["project"], schema: { type: "string", maxLength: 80 } }],
         read: { capability_id: settings.read.capability_id, version: 1 }, write: { capability_id: settings.write.capability_id, version: 1 },
       },
-      work_terminals: [{ subject_kind: kind.kind, prompt_action: prompt.capability_id }],
       methods: [packageMethod("review-role", "Review notebook", "Review a fixed notebook card")],
     });
     files["skills/review-role/SKILL.md"] = "Compare the proposed wording with the original.";
@@ -367,7 +356,7 @@ function signedStandingPackage(publisher = newPublisher()): PluginPackageBundle 
   }, { pluginId: SIGNED_SANDBOX_ID });
 }
 
-test("P1-1 & P0-5: signed third-party sandbox package gets settings_entries (Workbench UI), resume_summary (MCP), placement_relation, and work_terminals (switching it off kills the live PID)", { ...mac, timeout: 90_000 }, async t => {
+test("P1-1: signed third-party sandbox package gets settings_entries (Workbench UI), resume_summary (MCP) and placement_relation", { ...mac, timeout: 90_000 }, async t => {
   const sendTitle = "Notebook delivery", sendBody = "Content delivered from the open card";
   const home = await openTestHome(t, { host: { functions: { env: { TYPESAFE_API_KEY: "fixture-only" }, provider: { async evaluate(_credential, record) {
     return { primitive: record.primitive, choice: "revise", noul: null, score: null, legend: null, probabilities: {}, confidence: null, model: record.model };
@@ -538,35 +527,6 @@ test("P1-1 & P0-5: signed third-party sandbox package gets settings_entries (Wor
     expected_installation: { scope: "project", install_id, installation_generation, version, manifest_digest } });
   assert.ok((await projectActions()).some(item => item.capability_id === standing("artifact.save")));
 
-  // 4. work_terminals + P0-5: switching the plugin off ends its live OS process.
-  const promptOut = await projectClient.invoke(person, workTerminalActions.prompt, {
-    plugin_id: SIGNED_SANDBOX_ID, subject: { kind: "sandbox_card", id: "card-1" },
-  }) as { prompt: string };
-  assert.match(promptOut.prompt, /Advance sandbox card card-1/);
-
-  const pidFile = join(folder, "signed-wt.pid");
-  const opened = await projectClient.invoke(person, workTerminalActions.open, {
-    plugin_id: SIGNED_SANDBOX_ID, subject: { kind: "sandbox_card", id: "card-1" },
-    command: "/bin/sh", args: ["-c", `echo $$ > '${pidFile}'; exec /bin/sleep 60`], key: "sbx-live",
-  }) as { panel_id: string; started: boolean };
-  assert.equal(opened.started, true);
-  let pid = 0;
-  for (let i = 0; i < 100 && !pid; i += 1) {
-    if (existsSync(pidFile)) pid = Number((await readFile(pidFile, "utf8")).trim());
-    if (!pid) await new Promise(resolve => setTimeout(resolve, 25));
-  }
-  assert.ok(pid > 0, "signed sandbox work terminal spawned a real OS process");
-  // B2R-08 (a Home member removed from the project kept the project installation's terminal) is gone with batch 109-3: a signed package has
-  // one installation, the Home's, run in the projects it is added to, so there is no separate Home member to take out.
-  assert.doesNotThrow(() => process.kill(pid, 0), "the project terminal's process is running");
-
-  // P0-5 (C-09): switching the plugin off immediately kills the live OS process.
-  await home.web.post(installed + "/installed/disable", { plugin_id: SIGNED_SANDBOX_ID });
-  let alive = true;
-  for (let i = 0; i < 60 && alive; i += 1) {
-    try { process.kill(pid, 0); await new Promise(resolve => setTimeout(resolve, 25)); } catch { alive = false; }
-  }
-  assert.equal(alive, false, "P0-5: switching the plugin off immediately kills its live work-terminal OS process");
 });
 
 // 44C-3 (PSD-03, PSD-04a; BL-b44-psd03-sample-plugin): a third-party package under its own UUID and a plugin studio package under

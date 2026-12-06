@@ -21,7 +21,7 @@ Local Host 提供页面模型和操作端口；Workbench renderer 组合公共�
 | [src/home-plugin-page.ts](src/home-plugin-page.ts) | 无项目时的 Home 工作台；复用文档壳和 UI Host 生命周期，装配 Runtime 提供的内容片段 |
 | [src/scripts/client/initialization.ts](src/scripts/client/initialization.ts) | 客户端初始化与恢复 |
 | [src/browser-assets.ts](src/browser-assets.ts) | 浏览器资产入口 |
-| [src/terminal/index.ts](src/terminal/index.ts) | 平台对象工作终端：面板、xterm 画面与连接（`./terminal` 子路径），请求都走共同 UiRequest；开、列、关、重开与推进提示词走平台路由 `/api/work-terminals/:pluginId/:kind/:id`（由页面 `data-tui-plugin-id`/`subject-kind`/`subject-id` 给出，客户端不点名插件），`/pty` 只附着（S-103 ⑦，PEQ-17） |
+| [src/terminal/index.ts](src/terminal/index.ts) | 平台终端零件：`/pty` 连接与页面终端（`./terminal` 子路径），只附着服务端已建好的面板（S-103 ⑦）；按对象开的工作终端已按决定 77 删除 |
 | [src/write-checkers-section.ts](src/write-checkers-section.ts) | 项目设置「写后检查」的宿主标记：每句话都由宿主按页面语言写出（`data-say`、三个 `<template>` 带 `{槽}`、catalog 的表单对话框与删除用的警示对话框），页面程序不带任何中文 |
 | [src/browser/write-checkers.ts](src/browser/write-checkers.ts) | 项目设置「写后检查」的页面程序：有类型的 TypeScript（`tsconfig.browser.json` 按 DOM 检查），构建时 esbuild 从 `write-checkers-factory.ts` 打成 `dist/write-checkers-client.js`（页面全局 `molisWorkWriteCheckers = (host) => {…}`），`src/scripts/write-checkers-client.ts` 读这份包；只有画这一段的两处（工作台脚本、项目设置页）带它，全局设置页不带，`project-settings.ts` 有它才绑定 |
 | [src/browser/page-dialog.ts](src/browser/page-dialog.ts) | 页内确认框（catalog 的警示对话框）：插件页的 `host.confirm`/`prompt` 与工作台自己的确认（账号区、切换账号前的未存提醒）共用这一份；取消为默认焦点，`⌘+Enter` 提交，`Escape` 关闭并归还焦点，传入的 `signal` 中止时不作答关闭。不用浏览器原生 `confirm()` |
@@ -110,7 +110,7 @@ Skill 草稿的未存输入归当前编辑对象：保存失败保持编辑区�
   - chooser 和插件切换后的 attention 回答只交给原地址与 surface；切换释放旧读取，迟到成功、404 和连接失败不更新新上下文或关闭新订阅。Home 的完整性重试沿同一读取，不另加轮询。回归：`tests/attention-context.e2e.test.ts`、`tests/home-background-completeness.e2e.test.ts`。
   - 导航与区域从 Manifest 派生（`BUILTIN_PLUGIN_CATALOG`），不按插件名写分支。
   - 公开入口 `src/index.ts` 不转出任何 `@molis-ai/molis-work-plugin-*` 包的名字（含经 `browser-assets` 转出的），没有 `export *`（含 `export type *`、`export * as`）：新增的 helper 不会自动变成公开面，宿主与测试要插件的名字就从该插件的公开入口取。没有文本使用者、只因宿主的声明文件生成必须点名而留在入口的类型只有 `ChooserArrival`、`ProjectSettingsFoldId`、`SideViewDocumentInput` 三个（`tests/workbench-entry-exports.test.ts` 的 RAC-1115 钉住，多一个就要在那里写理由）。平台成果的绘制（`artifactWorkbench`）与工作台自己的目录是工作台的东西，不算转出。
-  - 终端用 xterm 的命名空间导入并兼容 default 导出，两种打包形态都能加载；终端的请求走共同 UiRequest，不直接 `fetch`。改 `src/terminal/` 加跑 `node scripts/run-tests.mjs tests/work-terminal-client.test.ts tests/desktop-tui.test.ts`。
+  - 终端用 xterm 的命名空间导入并兼容 default 导出，两种打包形态都能加载；终端的请求走共同 UiRequest，不直接 `fetch`。改 `src/terminal/` 加跑 `node scripts/run-tests.mjs tests/page-terminal.test.ts tests/desktop-tui.test.ts`。
   - 目录条目的浏览器脚本发出去时，`registration.workbench` 设 `clientServed: true` 即可去掉整行 `//` 注释、独占行的 `/* */` 注释和每行行首的缩进（页面资源预算只许减少；`/* */` 与代码共用一行的不动；脚本里有跨行字符串或模板时缩进是内容，不能用它）：作者在源码里保留注释和缩进，`tests/plugin-client-served.test.ts` 证明发出去的是同一段程序；用它的条目要进这个测试的名单。
   - 内置 build 只在各包 `src/registration.ts` 的 `registration` 绑定一次 Manifest、目录信息、Agent 正文与 UI/静态资源；`builtin-plugins.ts` 的 `BUILTIN_PLUGIN_CATALOG` 由 `node scripts/generate-plugin-registry.mjs` 从它们生成，不手改（`pnpm health:check` 跑它的 `--check`），宿主加载时 `catalogProblems`（`apps/local-host/src/plugin-registry.ts`）自检重复的 id 与位置、悬空的 `clientUses` 与指向构建外插件的 `enable_with` 依赖。哪些插件是个人插件、连带什么、项目显示哪些，都是宿主的事实：它写在页面视图的 `shown_plugins` 与 `plugin_directory` 各项的 `personal`、`companions` 上，外壳只读这些（W5-02 B1）；没有宿主画页面的测试用 `tests/fixtures/host-plugin-facts.ts` 拿同样的事实。构建期装配第 44B 批起已没有（`tests/builtin-plugin-assembly-gate.test.ts` 的 `APPROVED_BUILD_TIME_EXCEPTIONS` 为空）；内置插件只走 Plugin Runtime 装配，但仍在自己的 `registration` 登记一条（该测试要求每个 Runtime 装配的 id 都有目录条目），所以目录本身不是例外名单；`plugin-catalog.ts` 和 `plugin-workbench.ts` 派生外壳的投影（导航、资源），不派生平台事实。资源 order 保持 CSS 与客户端初始化顺序，不改变 Manifest 的导航 order。公共动作发现与授权仍归 Kernel/Host。
   - 插件的 Agent 提示词、方法正文与模型指令随插件定义（`PluginDefinition` 的 `agent_prompts`、`agent_skills`、`methods`、`instructions`）走，不在 `registration` 上；Manifest 只写声明（PG-051）。
@@ -183,7 +183,7 @@ Memory 设置的正式条目经 `/api/memory/page` 分页查询；筛选变化�
 
 WORK-06 的个人/租户选择、定向邀请、角色管理、交接与平台租户操作经现有账号入口和同一动作目录接入，中央负责权限与版本；不切换本地 Home。专项验证：`MOLIS_AUTH_SOURCE=/absolute/path/to/auth node scripts/account-tenants.test.mjs`（临时 Home/D1、Chrome，外部服务 mock）。
 
-WORK-07 的订阅、席位与平台变更专项联调：构建后以 `MOLIS_AUTH_SOURCE=/absolute/path/to/auth node scripts/account-billing.test.mjs` 运行（按机器 browser 时段包裹）。使用真实 Auth/Host、临时 Home/D1 和 Chrome，外部服务 mock。平台库存只读合同为 Auth 1.1.0，席位写操作仍由租户管理角色授权。
+订阅与席位由 Billing 管理。Work 只打开当前已校验的 Auth 来源下的 `/console`，不携带凭据、用户或租户参数。浏览器需要自己的登录会话。用 `scripts/account-tenants.test.mjs` 检查跳转，用 `tests/security-invariants-account-host.test.ts` 验证退役路径不再转发。
 
 ### 内容选择器的 owner 分页
 
@@ -192,3 +192,7 @@ WORK-07 的订阅、席位与平台变更专项联调：构建后以 `MOLIS_AUTH
 审查按钮取自 AgentReviewQueue 的 `decisions/readMany`，pending 本身不表示仍可批准或拒绝。原安装授权失效仅给拒绝，无执行处理器则说明暂不能提交；已批准但结果未知保持原核对路径。必跑：`tests/agent-review-surface.test.ts`、`tests/agent-review-http.test.ts`、`tests/agent-review-availability.e2e.test.ts`、`tests/plugin-page-reviews.e2e.test.ts`。
 
 父页临时遮住插件时，子页留住当前审查空占位的实测高度，可信控件和旧请求随原可见期释放。重新可见后，新的审查槽从 Host 当前回答重算内容和高度。离开挂载与断开元素沿原清理路径。
+
+### Workbench refresh
+
+One visible tab per Home session holds the event stream. The chooser and project pages resume from their rendered cursors. A follower that first hears a different Host startup ID revalidates its visible subscribers. The project work bar first reads attention for the plugin selected after tab restoration. Switching plugins reads the new address once. Moving between tabs of the same plugin keeps the current read. A relevant stream change or reset during a read still triggers a follow-up. Plugin frames receive their own and explicitly embedded sources through the granted page’s `onRefresh` handler. Closing the page releases the subscription.

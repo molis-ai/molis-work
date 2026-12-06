@@ -1,4 +1,4 @@
-import { ActionError, type ActionExecutionContext, type ActionHandlerBinding, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginHostServices } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { createScheduleActionHandlers, scheduleActions } from "./actions.js";
@@ -19,17 +19,31 @@ export type ScheduleRuntime = ReturnType<typeof scheduleRuntimeDatabase>;
 
 export async function scheduleRuntimeActions(projectId: string, services: PluginHostServices, runtime: ScheduleRuntime, grants: ScheduleTaskGrants,
   caller: ActionExecutionContext, capabilityId: string): Promise<ActionHandlerBinding[]> {
-  const { db, schedule } = runtime, observed = services.installations!.list();
+  const { db, schedule } = runtime, installations = services.installations!;
   const listedOperations = capabilityId === scheduleActions.list.capability_id ? listScheduledOperations(db) : undefined;
   // Only saved plans need the installation's list of operations for their recovery view.
   const needOperations = Boolean(listedOperations?.length) || capabilityId.startsWith("schedule.operations.") || capabilityId.startsWith("schedules.");
-  const views: readonly ActionView[] = needOperations ? await services.actions!.dependencies!.discover() : [];
-  const owners = scheduleInstallations(services.installations!, observed, views);
-  const write = <T>(context: ActionExecutionContext, operation: () => T) => runtime.write(context.beforeEffect, operation);
+  const readOwners = async () => {
+    const observed = installations.list();
+    return scheduleInstallations(installations, observed, needOperations ? await services.actions!.dependencies!.discover() : []);
+  };
+  let owners = await readOwners();
+  // Discovery can yield before the transaction. If it described a previous install, roll back and read the new one's own actions.
+  const rediscover = Symbol();
+  const refresh = capabilityId === scheduleActions.recoverOperation.capability_id ? () => { throw rediscover; } : undefined;
+  const write = async <T>(context: ActionExecutionContext, operation: () => T) => {
+    for (;;) {
+      try { return await runtime.write(context.beforeEffect, operation); }
+      catch (error) {
+        if (error !== rediscover) throw error;
+        owners = await readOwners();
+      }
+    }
+  };
   const link = (pluginId: string) => `/projects/${encodeURIComponent(projectId)}/plugins/${encodeURIComponent(pluginId)}`;
   const reminders = createScheduleReminders({ db, projectId, schedule, describe: identity => {
     const current = owners.reminder(identity.pluginId);
-    if (!current || current.installation_id !== identity.installationId) throw scheduleErrors.job_invalid("提醒的插件安装当前没有运行");
+    if (!current || current.installation_id !== identity.installationId) throw scheduleErrors.job_invalid("提醒的插件安装当前没有运行", undefined, { key: "schedule.error.reminder-plugin-not-running" });
     return { title: current.title, link: link(identity.pluginId), generation: current.generation };
   } });
   const operations = createScheduledOperations({ db, projectId, schedule, describe: identity => {
@@ -37,7 +51,8 @@ export async function scheduleRuntimeActions(projectId: string, services: Plugin
   }, link });
   const ports = createScheduleActionPorts({ db, schedule,
     reminders: createScheduleReminderManagement({ db, projectId, schedule, currentInstallation: owners.reminder }),
-    operations: createScheduledOperationManagement({ db, schedule, currentInstallation: owners.operation, listedOperations }),
+    operations: createScheduledOperationManagement({ db, schedule, listedOperations,
+      currentInstallation: id => owners.operation(id, refresh) }),
     readiness: async () => {
       // A round runs in the project's output (SSC-17). A project without directory services is not ready; refused or failed reads remain errors.
       const directories = await services.actions!.invoke(projectDirectoryActions.get, {}).catch(error => {

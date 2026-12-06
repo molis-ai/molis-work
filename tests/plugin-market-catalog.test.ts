@@ -1,11 +1,10 @@
-import ts from "typescript";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { registration as feedRegistration } from "@molis-ai/molis-work-plugin-feed/registration";
 import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderPickerExtend, renderPluginMarket } from "../apps/workbench/dist/immersive-shell.js";
-import { CLIENT_SCRIPT, builtinPluginDirectory } from "@molis-ai/molis-work-app-workbench";
+import { builtinPluginDirectory, clientPluginDirectory } from "@molis-ai/molis-work-app-workbench";
 import { PLUGIN_WORKBENCH_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/plugin-workbench.js";
 import { renderMolisWorkWorkbenchClientScript } from "./workbench-renderer-fixture.js";
 import { pageText } from "./fixtures/page-text.js";
@@ -75,24 +74,9 @@ test("plugin market client script stays valid JavaScript inside the workbench bu
   assert.match(script, /data-market-scope/);
   assert.match(script, /plugin-market-installed-item/);
   assert.match(script, /grey:\s*"var\(--hue-gray\)"/);
-  // Inspect the tab map before string pooling substitutes literal values.
-  let tabIcons: Record<string, string> | undefined;
-  const visit = (node: ts.Node) => {
-    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === "PLUGIN_TAB_ICON" && node.initializer && ts.isObjectLiteralExpression(node.initializer)) {
-      const fields: Record<string, string> = {};
-      for (const property of node.initializer.properties) {
-        if (ts.isPropertyAssignment(property) && (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name))
-          && ts.isStringLiteral(property.initializer)) fields[property.name.text] = property.initializer.text;
-      }
-      if (fields.feed && fields.inbox && fields.jelly) tabIcons = fields;
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(ts.createSourceFile('workbench.js', CLIENT_SCRIPT, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS));
-  assert.ok(tabIcons, 'the shipped bundle contains the plugin icon mapping');
-  assert.equal(tabIcons.feed, "rss");
-  assert.equal(tabIcons.inbox, "inbox");
-  // No plugin borrows the AI mark: every plugin has its own glyph (spec → 第三轮 · 图标).
+  const tabs = clientPluginDirectory(builtinPluginDirectory());
+  assert.equal(tabs.find(entry => entry.id === "feed")?.icon, "rss");
+  assert.equal(tabs.find(entry => entry.id === "inbox")?.icon, "inbox");
   // Soft Workbench: Feed sorts one timeline inside its row list (the per-source folds became a source menu).
   const feed = feedRegistration.workbench!.clientFactory!;
   const timeline = readFileSync(new URL("../plugins/native/feed/src/browser/stage.ts", import.meta.url), "utf8");

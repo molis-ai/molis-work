@@ -58,7 +58,7 @@ export type BuiltinSyncBinding = ({
     readonly scope: 'home-document';
     readonly path: string;
     readonly statusScope?: 'document';
-    open(home: string, context: {
+    open(root: string, context: {
         spaceId: string;
         storage: SyncDocumentStorage;
         authorize(): void;
@@ -110,7 +110,7 @@ export type BuiltinSyncBinding = ({
     readonly locate?: (key: string) => string | null;
 };
 
-export type HostSurfaceRegistration = Pick<PluginRegistration, "project_plugin_id" | "manifest" | "workbench" | "sync" | "project_runtime" | "home_store" | "observation"> & {
+export type HostSurfaceRegistration = Pick<PluginRegistration, "project_plugin_id" | "manifest" | "workbench" | "sync" | "project_runtime" | "observation"> & {
     readonly runtime?: HostSurfaceRuntime;
 };
 
@@ -170,7 +170,6 @@ export interface PluginRegistration {
         readonly factory_export: string;
         readonly keys?: string;
     };
-    readonly home_store?: HomeStoreDeclaration;
     readonly workbench: PluginWorkbenchRegistration;
 }
 

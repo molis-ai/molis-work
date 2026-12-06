@@ -16,7 +16,7 @@ export async function renderPlatformTenants(panel: TenantPanel, capabilities: re
   for (const tenant of tenants) { const row = node('div', '', 'account-method'); row.append(node('strong', tenant.name), node('p', uiText.text(tenant.status === 'ACTIVE' ? "workbench.account-tenant-platform.active" : "workbench.account-tenant-platform.switched-off")), node('p', uiText.text("workbench.account-tenant-platform.owner") + ' · ' + tenant.ownerUserId));
     if (capabilities.includes('TENANT_STATUS')) button(tenant.status === 'ACTIVE' ? 'workbench.account.disable-tenant' : 'workbench.account.restore-tenant', () => {
       begin(tenant.status === 'ACTIVE' ? 'workbench.account.disable-tenant' : 'workbench.account.restore-tenant'); form.append(node('p', tenant.name));
-      if (tenant.status === 'ACTIVE') form.append(node('p', uiText.text("workbench.account-tenant-platform.disabling-blocks-member-access-keeps-records-does-not")));
+      if (tenant.status === 'ACTIVE') form.append(node('p', uiText.text("workbench.account-tenant-platform.disable-notice")));
       const reason = field('workbench.account.operation-reason', 'reason', 'text', 'off'); reason.maxLength = 500;
       submit('workbench.account.confirm-operation', () => change('/platform/tenants/' + encodeURIComponent(tenant.tenantId) + (tenant.status === 'ACTIVE' ? '/disable' : '/enable'), { expectedVersion: tenant.version, reason: reason.value.trim() }, 'workbench.account.tenant-updated', false, reload)); button('common.control.cancel', () => perform(reload));
     }, row); form.append(row);

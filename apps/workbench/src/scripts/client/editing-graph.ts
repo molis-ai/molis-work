@@ -73,12 +73,10 @@ export const CLIENT_EDITING_GRAPH_SCRIPT = `
         ? null
         : mode === "graph" && view !== "tree"
           ? graph
-          : view === "tui"
-            ? tuiPane
-            : view === "document"
-              ? documentPane
-              : treePane;
-      const panes = [treePane, documentPane, tuiPane, graph].filter(Boolean);
+          : view === "document"
+            ? documentPane
+            : treePane;
+      const panes = [treePane, documentPane, graph].filter(Boolean);
       const active = document.activeElement;
       const shouldMoveFocus = Boolean(active && narrow && visiblePane && panes.some((pane) => pane !== visiblePane && pane.contains(active)));
       panes.forEach((pane) => {
@@ -106,28 +104,23 @@ export const CLIENT_EDITING_GRAPH_SCRIPT = `
     };
     const setWorkspaceMode = (view, persist = true, preserveMobile = false) => {
       const graph = pages.map((page) => page.graph?.()).find(Boolean) || null;
-      const nextMode = view === "graph" && graph
-        ? "graph"
-        : view === "runtime" && tuiPane
-          ? "runtime"
-          : "focus";
+      const nextMode = view === "graph" && graph ? "graph" : "focus";
       navigatorView = nextMode === "graph" ? "graph" : "list";
       treePane.dataset.navigatorView = navigatorView;
       workspace.dataset.navigatorView = navigatorView;
       workspace.dataset.workspaceMode = nextMode;
       workspace.classList.toggle("is-graph-view", nextMode === "graph");
       if (pages.some((page) => page.mode?.(nextMode, { persist, preserveMobile, syncNavigator: syncNavigatorButtons }))) return;
-      if (tuiPane) tuiPane.hidden = nextMode !== "runtime";
       syncNavigatorButtons();
       pages.forEach((page) => page.modeShown?.(nextMode));
       if (matchMedia("(max-width: 760px)").matches) {
-        if (!preserveMobile) setMobileView(nextMode === "runtime" ? "tui" : "document");
+        if (!preserveMobile) setMobileView("document");
       } else applyMobilePanePresence();
       if (persist) queueSave();
     };
 
     const pageHost = {
-      workspace, directoryPane: treePane, terminalPane: tuiPane, route, translate: readText, showToast, requireFormFacts,
+      workspace, directoryPane: treePane, route, translate: readText, showToast, requireFormFacts,
       isAbortError: (...args) => isAbortError(...args),
       lifetime: () => pageLifetime, getSurface: () => activeDesktopSurface,
       setWorkSurface: (...args) => setDesktopWorkSurface(...args), setDirectory: (...args) => setDesktopDirectory(...args),
@@ -175,7 +168,6 @@ export const CLIENT_EDITING_GRAPH_SCRIPT = `
     try {
       tabWorkspace = (${TAB_WORKSPACE_FACTORY_SCRIPT})({
         prepareSurface: (surface, intent) => deferredClients?.prepare(surface, intent),
-        refreshHome: () => { projectHome?.sync(); tabWorkspace?.syncHomeClones?.(); },
         mountMaterialsClone: (surface) => materialsStage?.mountClone?.(surface) || null,
         mountHomeClone: (surface) => globalThis.molisWorkHomeView?.mountHome({
           root: surface,

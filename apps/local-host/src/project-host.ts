@@ -32,8 +32,7 @@ import { projectSurfaceHome } from "./surface-home-http.js";
 import { projectSurfaceContext, projectSurfacePosition, projectSurfaceSearch } from "./surface-project-read.js";
 import type { SurfaceInstallRegistry } from "./surface-installation.js";
 import { openProjectSchedulers, closeProjectSchedulers } from "./project-schedulers.js";
-import { refreshAfterScheduledAction } from "./plugin-scheduler-owner.js";
-import { precompileActionSchemas, refuseCall, type CallReports } from "@molis-ai/molis-work-kernel";
+import { precompileActionSchemas, refuseCall, type ActionSelection, type CallReports } from "@molis-ai/molis-work-kernel";
 import { createConnectorMcpDirectory, type ConnectorMcpDirectory } from "./connector-mcp-actions.js";
 import { projectPluginMembershipActionProvider, openProjectWorkspaceProvider, type ProjectCatalogOwner } from "./project-workspace-actions.js";
 import type { PtySpawnRequest, PtySpawnResult } from "@molis-ai/molis-work-contracts/services/runtime-host";
@@ -83,7 +82,8 @@ import path from "node:path";
 import { preflightMemoryHome, prepareMemoryHome } from "./memory/memory-initialization.js";
 import { closeConnectorResources } from "./connector-lifecycle.js";
 import { randomUUID } from "node:crypto";
-import { LocalSqliteJournal } from "@molis-ai/molis-work-storage";
+import { assertStorageOwner, LocalSqliteJournal, type StorageOwner } from "@molis-ai/molis-work-storage";
+import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import { LocalHost, type HostCapabilityHandler, type LocalHostOptions } from "./local-host.js";
 import { ARTIFACTS_PROVIDER_ID } from "@molis-ai/molis-work-module-artifacts";
@@ -91,7 +91,6 @@ import { openProjectVersionStores, type ProjectVersionStores } from "./project-v
 import { LocalProjectDatabase } from "./project-database.js";
 import { hostBlueprints } from "./blueprint-host.js";
 import { projectRuntimeSettingProvider } from "./project-runtime-setting-actions.js";
-import { workTerminalActionProvider } from "./work-terminal-service.js";
 import { pluginDataActionProvider } from "./plugin-data-export.js";
 import { stateMachineRegistryProvider } from "./state-machine-registry.js";
 import { registerProjectCapabilities, type PrepareProjectDirectory } from "./project-capabilities.js";
@@ -104,7 +103,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type Action
 import type { HostActionClient, HostSceneClient } from "./local-host-types.js";
 import type { AgentHostComposition } from "./agent-host-composition.js";
 import { createSearchHost, type SearchHost } from "./search-actions.js";
-import { existingPartitionPluginHost, partitionCommandCompleted, partitionPluginHostFor } from "./partition-plugin-host.js";
+import { existingPartitionPluginHost, partitionPluginHostFor } from "./partition-plugin-host.js";
 import { createPlacementHost, type PlacementHost, type PlacementProjectRecord } from "./placement-actions.js";
 import { isPersonalSpace } from "./personal-space.js";
 import { registerProjectRuntimeOwner } from "./project-deleted-runtime.js";
@@ -113,10 +112,11 @@ import { pluginInstallRecords } from "./plugin-install-records.js";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { localWebActionContext } from "./local-web-actions.js";
 import { HomePluginHost } from "./home-plugins.js";
-import { pluginPagesFor } from "./plugin-page-authority.js";
+import { pluginPagesFor, retainHostPluginPages } from "./plugin-page-authority.js";
+import { shellSubjectReader } from "./attention-http.js";
 import { onAttentionChangeOf } from "./attention-changes.js";
 import { settledPluginRefresh } from "./plugin-refresh.js";
-import { commandFromPluginPage, homePluginActions, withPreparedActions } from "./plugin-actions-client.js";
+import { homePluginActions, withPreparedActions } from "./plugin-actions-client.js";
 import { homePluginEntries } from "./plugin-registry.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { hostLog, logSearchIndexFailure, repeatingFailure } from "./host-log.js";
@@ -238,8 +238,9 @@ export class MolisWorkLocalHost {
   readonly search?: SearchHost;
   readonly placement?: PlacementHost;
   readonly homePlugins?: HomePluginHost;
-  /** The Home's one permission service (113-3); Host-internal, never handed to plugins. Absent without a Home directory. */
-  readonly permissions?: HostPermissions;
+  private permissionHome?: { home: string; permissions: HostPermissions };
+  /** The Home's one permission service, available once a Home is bound to the Host. */
+  get permissions(): HostPermissions | undefined { return this.permissionHome?.permissions; }
   private readonly callReports = hostCallReports(this, () => this.personalPlanningHome);
   /** Partitions opened solely by a single-plugin due wakeup without starting their project platform (S-partition-wake-scope). */
   private readonly dueWokenPartitions = new Set<string>();
@@ -293,7 +294,7 @@ export class MolisWorkLocalHost {
             add(openProjectWorkspaceProvider(runtime, catalogOwner, this.actionClient(reference), clock, options.directoriesFor));
             add(artifactActionProvider(runtime, options, this.actionClient(reference))); add(projectMaterialsProvider(runtime, this.actionClient(reference), options));
             add(projectGuidanceActionProvider(reference.project_id, store.db, clock));
-            if (options.homeDirectory) add(charactersActionProvider(runtime, { ...options, homeDirectory: options.homeDirectory }, () => this.agents?.service.charactersCatalog(runtime), () => this.homePlugins?.installations() ?? []));
+            if (options.homeDirectory) add(charactersActionProvider(runtime, { ...options, homeDirectory: options.homeDirectory }, () => this.agents?.service.charactersCatalog(runtime), () => this.homePlugins?.installations() ?? [], this.permissions?.service));
             if (options.homeDirectory) add(homeActionProvider(options.homeDirectory, reference.project_id,
               { actions: this.actionClient(reference), scenes: this.sceneClient(reference), functions: options.functions, readFunctions: this.systemFunctions?.read, pageDrafts: this.draftReferences,
                 homePages: homePagesPorts(options.homeDirectory, caller => this.inspectActions(caller, reference), clock),
@@ -323,21 +324,17 @@ export class MolisWorkLocalHost {
     this.surfaceSearch = projectSurfaceSearch(position);
     const home = options.homeDirectory;
     if (home) {
-      const pages = pluginPagesFor(home);
+      const { pages, release } = retainHostPluginPages(home);
+      const unbind = pages.events.bindSubjectReader(shellSubjectReader(this));
       const attention = onAttentionChangeOf(project => pages.events.attention(project));
-      const search = pages.events.listen(frame => {
-        if (frame.kind !== "invalidate" || !frame.topics.includes("search")) return;
-        const live = pages.refreshOwner(frame.plugin_uuid, frame.partition_id);
-        if (live) this.search?.changed(live.owner.provider_id, frame.partition_id, frame.revision);
-      });
-      this.stopShellEvents = () => { attention(); search(); };
+      this.stopShellEvents = () => { attention(); unbind(); release(); };
     }
     if (home) this.assistantStore = assistantStoreFor(home);
     if (home) this.homePlugins = new HomePluginHost({ home, actorId: LOCAL_PERSON_ACTOR_ID, ownerClosing: () => !!this.closing.started,
       registry: this.host.actionRegistry(), client: homePluginActions(this.host), entries: homePluginEntries(),
       projectArtifacts: projectId => { const open = this.host.openRuntimes().find(runtime => runtime.project_id === projectId);
         return open ? { api: open.artifacts, process: open.processItems } : undefined; } });
-    if (home) this.permissions = createHostPermissions(home, hostEnabledPlugins({ projects: this.host, homePlugins: () => this.homePlugins }));
+    if (homeStorage) this.ensureHomePermissions(homeStorage.home, homeStorage.owner);
     if (options.homeDirectory) this.systemFunctions = new SystemFunctionsActions(this.host.actionRegistry(), options.homeDirectory, options.functions ?? {}, caller => {
       const project = caller.project_id ? this.host.projects().find(row => row.project_id === caller.project_id) : undefined;
       if (caller.project_id && !project) throw new ActionError("actions.scope_mismatch", "判断目录缺少当前项目运行环境");
@@ -357,7 +354,7 @@ export class MolisWorkLocalHost {
       ...(this.assistantStore ? [assistantSettingsProvider(this.assistantStore), assistantDelegationProvider({ host: this, works: this.assistantStore,
         permissions: async () => (await readyAgentHost(this.plugins))?.workDelegations("prologue") })] : []),
       stateMachineRegistryProvider(options.homeDirectory ? { homeDirectory: options.homeDirectory, resolveProject: projectId => resolveHostProjectReference(this.host.projects(), options.homeDirectory!, this.catalogRunner, molisWorkHostProjectReference, projectId) } : undefined),
-      ...(options.homeDirectory ? [acceptanceProvider(callerClient, this, projectId => resolveHostProjectReference(this.host.projects(), options.homeDirectory!, this.catalogRunner, molisWorkHostProjectReference, projectId)), workTerminalActionProvider({ homeDirectory: options.homeDirectory, clientFor: callerClient, localHost: this, resolveProject: projectId => resolveHostProjectReference(this.host.projects(), options.homeDirectory!, this.catalogRunner, molisWorkHostProjectReference, projectId) }), pluginDataActionProvider({ homeDirectory: options.homeDirectory, resolveProject: projectId => resolveHostProjectReference(this.host.projects(), options.homeDirectory!, this.catalogRunner, molisWorkHostProjectReference, projectId) }), appearanceForHome(options.homeDirectory).provider(), evaluationForHome(options.homeDirectory, callerClient).provider(), pluginStudioActionProvider(options.homeDirectory, () => ownerFilesRoot(options.homeDirectory!, PERSONAL_SPACE_PROJECT_ID)), skillCatalogProviderFor(options.homeDirectory, this.plugins, options.systemSkillsDirectory, options.completeText), taskGrantActionProvider(taskGrantHostPorts(options.homeDirectory, this)), pluginConsentProvider(new HomeConsentLedger(options.homeDirectory)), pluginInstallProviderFor(options.homeDirectory, this.plugins, projectId => this.catalogRunner ? this.catalogRunner({ homeDirectory: options.homeDirectory }, async catalog => {
+      ...(options.homeDirectory ? [acceptanceProvider(callerClient, this, projectId => resolveHostProjectReference(this.host.projects(), options.homeDirectory!, this.catalogRunner, molisWorkHostProjectReference, projectId)), pluginDataActionProvider({ homeDirectory: options.homeDirectory, resolveProject: projectId => resolveHostProjectReference(this.host.projects(), options.homeDirectory!, this.catalogRunner, molisWorkHostProjectReference, projectId) }), appearanceForHome(options.homeDirectory).provider(), evaluationForHome(options.homeDirectory, callerClient).provider(), pluginStudioActionProvider(options.homeDirectory, () => ownerFilesRoot(options.homeDirectory!, PERSONAL_SPACE_PROJECT_ID)), skillCatalogProviderFor(options.homeDirectory, this.plugins, options.systemSkillsDirectory, options.completeText), taskGrantActionProvider(taskGrantHostPorts(options.homeDirectory, this)), pluginConsentProvider(new HomeConsentLedger(options.homeDirectory)), pluginInstallProviderFor(options.homeDirectory, this.plugins, projectId => this.catalogRunner ? this.catalogRunner({ homeDirectory: options.homeDirectory }, async catalog => {
         const project = catalog.getProject(projectId);
         return project ? molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path }) : null;
       }) : Promise.resolve(null), options.completeText, options.systemSkillsDirectory), withConnectorsKitReport(connectorAccountActionProvider(options.homeDirectory, (...args) => this.connectorMcp!.remember(...args), { library: async () => this.agents?.service.mcpLibrary(), refresh: async owner => { if (!this.agents) throw new Error("项目 MCP 运行服务未装配"); await this.agents.service.refreshExternalMcp(owner); } }, caller => this.inspectActions(caller, this.host.projects().find(project => project.project_id === caller.project_id)), caller => caller.project_id ? this.actionClient(this.host.projects().find(project => project.project_id === caller.project_id)!) : this.homeActionClient(), { manifest: (installId, pluginId, projectId) => installedPluginManifestFor(installId, pluginId, this.homePlugins, reference => this.withProject(reference, runtime => installedPluginManifest(runtime.store.db, installId)), this.host.projects().find(project => project.project_id === projectId)), projectNames: async () => new Map(this.catalogRunner ? await this.catalogRunner({ homeDirectory: options.homeDirectory }, catalog => catalog.listPartitions().map(project => [project.project_id, project.display_name] as const)) : []) }), options.homeDirectory, this.plugins)] : []),
@@ -424,6 +421,20 @@ export class MolisWorkLocalHost {
       // The failed object is never published. Close everything already constructed before relinquishing its lock.
       throw retainInitializationCleanup(error, () => this.close(), "initialization_cleanup_failed");
     }
+  }
+
+  /** A service can bind its owned Home after construction. Its actions share the Host's grant index and revocations. */
+  ensureHomePermissions(homeDirectory: string, owner: StorageOwner): HostPermissions {
+    if (this.closing.started || this.host.lifecycle() !== "running") throw hostErrors.closed("Local Host 已关闭");
+    const home = resolveConfiguredHome(homeDirectory);
+    if (this.permissionHome) {
+      if (this.permissionHome.home !== home) throw new ActionError("actions.home_mismatch", "权限服务与 Host 必须属于同一个 Home");
+      return this.permissionHome.permissions;
+    }
+    assertStorageOwner(agentRuntimeDirectory(home), owner);
+    const permissions = createHostPermissions(home, hostEnabledPlugins({ projects: this.host, homePlugins: () => this.homePlugins }));
+    this.permissionHome = { home, permissions };
+    return permissions;
   }
 
   /** A borrowed Web transport keeps the shared connection alive until its external Host closes. */
@@ -495,7 +506,9 @@ export class MolisWorkLocalHost {
   }
 
   /** Registered declarations only: no Runtime preparation, availability policy or execution authority. */
-  inspectActionMetadata(caller: ActionCallContext, reference?: LocalHostProjectReference) { return this.host.inspectActionMetadata(caller, reference); }
+  inspectActionMetadata(caller: ActionCallContext, reference?: LocalHostProjectReference, select?: ActionSelection) {
+    return this.host.inspectActionMetadata(caller, reference, select);
+  }
 
   inspectOneActionMetadata(caller: ActionCallContext, action: ActionReference, reference?: LocalHostProjectReference) {
     return this.host.inspectOneActionMetadata(caller, action, reference);
@@ -531,7 +544,8 @@ export class MolisWorkLocalHost {
     };
     return { service, host: this, project: reference, incarnation: seen.incarnation, home: catalog.home, ...(assistant ? { assistant } : {}),
       source: { directories: seen.folders, assertCurrent }, files: this.projectCatalogActions.passiveClient(reference),
-      candidates: caller => automationCandidates(catalog.home, this.plugins, reference, caller, allows), documentTakers: () => catalog.access.withCatalog({ homeDirectory: catalog.home }, current => projectDocumentTakers(current.projectPluginMembership(reference.project_id))) };
+      candidates: caller => automationCandidates(catalog.home, this.plugins, reference, caller, allows),
+      documentTakers: () => catalog.access.withCatalog({ homeDirectory: catalog.home }, current => projectDocumentTakers(current, reference.project_id)) };
   }
 
   /** Keeps an original project incarnation and any current Runtime lease across a management write. */
@@ -796,7 +810,7 @@ function hostCatalogOwner(host: MolisWorkLocalHost, home: string) {
   return {canonicalHome, storageOwner: ensureHomeStorageOwner(host, canonicalHome, preflightMemoryHome)};
 }
 
-function hostCallReports(host: Pick<MolisWorkLocalHost, "callLog" | "search" | "homePlugins" | "observation">, home: () => string | undefined): Required<CallReports> {
+function hostCallReports(host: Pick<MolisWorkLocalHost, "callLog" | "observation">, home: () => string | undefined): Required<CallReports> {
   return { observed: (caller, action, observation) => {
     try { host.observation?.observed(caller, action, observation); }
     finally {
@@ -806,19 +820,6 @@ function hostCallReports(host: Pick<MolisWorkLocalHost, "callLog" | "search" | "
     }
   }, settled: (caller, action, outcome) => {
     host.callLog?.record(caller, action, outcome);
-    // Only a completed business command invalidates its views; a refusal or a cancelled call has no effect to refresh. The plugin's pages read
-    // again wherever it ran: a Home instance's, and its instance in the call's project (batch 109, user 2026-11-28), with no `services.ui.invalidate`.
-    // In the project, a command that plugin's own page sent is left to that page, which reads itself again (BL-131; batch 113 coordinating session, 2026-11-29): the
-    // view revision is one per plugin, so its other open windows follow through the page's own `invalidateView()` until batch 113's refresh protocol.
-    const provider = action.provider_id, projectId = caller.project_id, askedByPage = caller.user_action && commandFromPluginPage(caller, action.plugin?.uuid);
-    if (outcome.ok && action.operation === "command" && provider) {
-      // A scheduled wakeup has its pages told only once its owner's receipt is checked, and none if it was revoked or cancelled meanwhile
-      // (plugin-scheduler-owner.ts); every other command that succeeded tells them.
-      refreshAfterScheduledAction(caller, action, () => {
-        host.homePlugins?.invalidateView(provider);
-        if (projectId) partitionCommandCompleted(home(), projectId, provider, askedByPage?.plugin_id);
-      });
-    }
   } };
 }
 

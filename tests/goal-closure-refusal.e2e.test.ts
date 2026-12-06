@@ -67,7 +67,7 @@ test("BL-135 refused closure keeps unmet reasons beside the form after the docum
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}${prefix}/goals/${encodeURIComponent(goalId)}` }, sessionId));
-  if (await evaluate("document.querySelector('[data-frame-goal-work]')?.getBoundingClientRect().width > 0")) await click("[data-frame-goal-work]");
+  await browser.openGoalWork();
   await waitFor(`document.querySelector('[data-goal-event-document]')?.dataset.goalView === ${JSON.stringify(goalId)}`, 15_000);
   await click('[data-event-reader="requirements"]');
   await click('[data-event-panel="requirements"] [data-event-form-open="closure"]');

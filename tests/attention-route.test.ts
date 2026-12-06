@@ -1,8 +1,10 @@
+import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import type { HomeBackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { noticeText } from "./fixtures/assistant-saved-text.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { createServer } from "node:http";
+import { createServer, IncomingMessage, ServerResponse } from "node:http";
+import { Socket } from "node:net";
 import test, { type TestContext } from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { setTimeout as pause } from "node:timers/promises";
@@ -10,13 +12,16 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { attentionChanged, captureHostLog, DEMO_PROJECT_ID, handleAttentionHttp, serveShellEvents, pluginPagesFor, LocalProjectDatabase, onAttentionChange, openPluginProjectLibrary, seedDemoBoard, type AttentionSources, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
-import { CODING_FILE_CHANGED_EVENT, CodingSessionStore, codingManifest } from "@molis-ai/molis-work-plugin-coding";
+import { CODING_FILE_CHANGED_EVENT } from "@molis-ai/molis-work-plugin-coding";
+import { pagesActions, PAGES_PLUGIN_ID, PAGES_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-pages";
+import { scheduleManifest } from "@molis-ai/molis-work-plugin-schedule";
 import { LOCAL_JOURNAL_SCHEMA_SQL, LocalSqliteJournal } from "@molis-ai/molis-work-storage";
 import { SqlitePluginEventsRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { openTestHome } from "./fixtures/test-home.js";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
-import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { installRecordsOf } from "./fixtures/plugin-installations.js";
+import { fixture as withPagesHost } from "./fixtures/pages-action-host.js";
 
 /**
  * W4-10: what waits on the person is one read, `GET /api/attention`, on the Home page and on each project page. It answers
@@ -193,7 +198,7 @@ test("WLN-27 the attention stream says changed once on opening and on each chang
   const counted = (project: string | null): Parameters<typeof serveShellEvents>[2] => ({ subscribe(_cursor, listener) {
     listening++;
     let seq = 0;
-    const send = () => listener({ seq: ++seq, kind: "attention", partition_id: project });
+    const send = () => listener({ seq: ++seq, kind: "attention", partition_id: project }, () => true, "fixture:" + seq);
     const off = onAttentionChange(project, send); send();
     return () => { off(); listening--; };
   } });
@@ -235,17 +240,16 @@ test("WLN-27 a plugin library transaction says changed only when it changed a ro
   t.after(() => rm(root, { recursive: true, force: true }));
   seedDemoBoard(dbPath);
   const store = new LocalProjectDatabase(dbPath);
-  const library = openPluginProjectLibrary({ db: store.db, path: store.path }, codingManifest, () => {}, { install_id: "wln27", installation_generation: "1" });
+  const library = openPluginProjectLibrary({ db: store.db, path: store.path }, scheduleManifest, () => {}, { install_id: "wln27", installation_generation: "1" });
   t.after(async () => { await library.close(); store.close(); });
   let heard = 0;
   const stop = onAttentionChange(DEMO_PROJECT_ID, () => { heard++; });
   t.after(stop);
   const settle = () => new Promise<void>(resolve => setImmediate(resolve));
-  await library.client.transaction(async () => {}, tx => tx.run("UPDATE coding_inputs SET draft=draft WHERE session_id=?", ["no-such-session"]));
+  await library.client.transaction(async () => {}, tx => tx.run("UPDATE schedule_operations SET record_json=record_json WHERE id=?", ["no-such-operation"]));
   await settle();
   assert.equal(heard, 0, "a transaction that touched no row");
-  const sessions = new CodingSessionStore(library.client);
-  await sessions.create(async () => {}, { project_id: DEMO_PROJECT_ID, session_id: "wln27", title: "说一次", runtime_id: "prologue", at: new Date().toISOString() });
+  await library.client.transaction(async () => {}, tx => tx.run("INSERT INTO schedule_operations(id, job_id, record_json) VALUES (?, ?, ?)", ["wln27", "wln27-job", "{}"]));
   await settle();
   assert.equal(heard, 1, "a transaction that wrote a row");
 });
@@ -258,26 +262,26 @@ async function serveAttentionStream(t: TestContext, events: Parameters<typeof se
   const address = server.address();
   assert.ok(address && typeof address === "object");
   return {
-    async open(after?: number) {
+    async open(after?: string) {
       const control = new AbortController();
       const response = await fetch(`http://127.0.0.1:${address.port}/api/events`, { signal: control.signal, headers: after === undefined ? {} : { "last-event-id": String(after) } });
       assert.equal(response.status, 200);
       assert.match(response.headers.get("content-type") ?? "", /^text\/event-stream/);
       let count = 0, consumed = 0, buffer = "";
-      const frames: { id: number; event: import("@molis-ai/molis-work-contracts/platform/shell-events").ShellEventFrame }[] = [];
+      const frames: { id: string; event: import("@molis-ai/molis-work-contracts/platform/shell-events").ShellEventFrame }[] = [];
       void (async () => {
         const reader = response.body!.getReader(), decoder = new TextDecoder();
         try { for (;;) { const part = await reader.read(); if (part.done) break; buffer += decoder.decode(part.value, { stream: true });
           for (let end = buffer.indexOf("\n\n"); end >= 0; end = buffer.indexOf("\n\n")) { const block = buffer.slice(0, end); buffer = buffer.slice(end + 2);
             const data = block.split("\n").find(line => line.startsWith("data: "));
-            if (data) { const event = JSON.parse(data.slice(6)); frames.push({ id: Number(/^id: (.+)$/m.exec(block)?.[1]), event }); if (event.kind === "attention") count++; } } } }
+            if (data) { const event = JSON.parse(data.slice(6)); frames.push({ id: /^id: (.+)$/m.exec(block)?.[1] ?? "", event }); if (event.kind === "attention") count++; } } } }
         catch { /* closed */ }
       })();
       return {
         heard: () => count,
         async frame() {
           for (let i = 0; i < 200 && !frames.length; i++) await pause(5);
-          const next = frames.shift(); assert.ok(next, "an SSE frame arrived"); assert.equal(next.id, next.event.seq);
+          const next = frames.shift(); assert.ok(next, "an SSE frame arrived"); assert.match(next.id, new RegExp("^.+:" + next.event.seq + "$"));
           return next.event;
         },
         async next(what: string) { for (let i = 0; i < 200 && count <= consumed; i++) await pause(5); assert.ok(count > consumed, what); consumed = count; },
@@ -311,6 +315,24 @@ test("56-1 BL-attention-404-by-code a deleted or unknown project answers its att
   assert.ok(Array.isArray((await home.web.get<Attention>("/api/attention")).notices));
 });
 
+async function shellFramesThrough(response: Response, last: number): Promise<ShellEventFrame[]> {
+  const reader = response.body!.getReader(), decoder = new TextDecoder(), frames: ShellEventFrame[] = [];
+  let buffer = "";
+  try {
+    while (!frames.some(frame => frame.seq === last)) {
+      const chunk = await reader.read();
+      assert.equal(chunk.done, false);
+      buffer += decoder.decode(chunk.value, { stream: true });
+      for (let end = buffer.indexOf("\n\n"); end >= 0; end = buffer.indexOf("\n\n")) {
+        const block = buffer.slice(0, end); buffer = buffer.slice(end + 2);
+        const data = block.split("\n").find(line => line.startsWith("data: "));
+        if (data) frames.push(JSON.parse(data.slice(6)));
+      }
+    }
+    return frames;
+  } finally { reader.releaseLock(); }
+}
+
 test("X1-02 C-11 the shell sends only readable partitions on replay and after a live access change", { timeout: 60_000 }, async t => {
   const allowed = new Set<string>();
   const home = await openTestHome(t, { host: { overviewProjectAccess: (caller, id) => caller.actor_id === LOCAL_PERSON_ACTOR_ID && allowed.has(id) } });
@@ -325,27 +347,179 @@ test("X1-02 C-11 the shell sends only readable partitions on replay and after a 
   const replay = seq;
   const control = new AbortController(); t.after(() => control.abort());
   const response = await fetch(home.origin + "/api/events", { signal: control.signal,
-    headers: { origin: home.origin, "x-molis-work-control-token": home.controlToken, "last-event-id": String(cursor) } });
+    headers: { origin: home.origin, "x-molis-work-control-token": home.controlToken, "last-event-id": bus.epoch + ":" + cursor } });
   assert.equal(response.status, 200);
   allowed.clear(); allowed.add(second);
   bus.directory(first); bus.directory(second);
   const live = seq, seen: { seq: number; partition: string }[] = [];
-  const reader = response.body!.getReader(), decoder = new TextDecoder();
-  let buffer = "";
-  while (!seen.some(frame => frame.seq === live)) {
-    const chunk = await reader.read();
-    assert.equal(chunk.done, false);
-    buffer += decoder.decode(chunk.value, { stream: true });
-    for (let end = buffer.indexOf("\n\n"); end >= 0; end = buffer.indexOf("\n\n")) {
-      const block = buffer.slice(0, end); buffer = buffer.slice(end + 2);
-      const data = block.split("\n").find(line => line.startsWith("data: "));
-      if (data) {
-        const frame = JSON.parse(data.slice(6));
-        if (frame.kind === "directory") seen.push({ seq: frame.seq, partition: frame.partition_id });
-      }
-    }
+  for (const frame of await shellFramesThrough(response, live)) {
+    if (frame.kind === "directory") seen.push({ seq: frame.seq, partition: frame.partition_id! });
   }
   assert.deepEqual(seen, [{ seq: replay, partition: first }, { seq: live, partition: second }]);
+});
+
+function subjectPublisher(bus: ReturnType<typeof pluginPagesFor>["events"], owner: Parameters<typeof bus.invalidate>[0]) {
+  return (subjects: readonly ActionSubject[], revision: string) => {
+    const sent = Promise.withResolvers<number>();
+    const stop = bus.listen(frame => {
+      if (frame.kind === "invalidate" && frame.origin_page === "object-read" && frame.revision === revision) { stop(); sent.resolve(frame.seq); }
+    });
+    bus.invalidate(owner, { topics: ["self"], subjects, revision }, "object-read");
+    return sent.promise;
+  };
+}
+
+test("X1-02 X1-11 C-11 object grants filter the live stream and history through the publishing installation", async t => {
+  const home = await openTestHome(t);
+  const first = await home.createProject("Reader's space", ["ppt"]), other = await home.createProject("Other space", ["ppt"]);
+  const uuid = "a1be8c16-c50b-45ea-9235-3bc9a4df9e89";
+  const deck = async (partition: string) => {
+    const { presentation } = await home.web.post<{ presentation: { id: string } }>(`/projects/${partition}/api/plugins/${uuid}/ppt`, { title: "An object" });
+    return { kind: "presentation", id: presentation.id };
+  };
+  const visible = await deck(first.project_id), foreign = await deck(other.project_id);
+  const pages = pluginPagesFor(home.home), bus = pages.events, { owner } = pages.refreshOwner(uuid, first.project_id)!;
+  const publish = subjectPublisher(bus, owner);
+  const replay = await publish([foreign, visible], "mixed-replay");
+  await publish([foreign], "denied-replay");
+  const control = new AbortController(); t.after(() => control.abort());
+  const response = await fetch(home.origin + "/api/events", { signal: control.signal,
+    headers: { origin: home.origin, "x-molis-work-control-token": home.controlToken, "last-event-id": bus.epoch + ":" + (replay - 1) } });
+  assert.equal(response.status, 200);
+  await publish([foreign, visible], "mixed-live");
+  await publish([{ kind: "presentation", id: randomUUID() }], "missing-live");
+  // Oversize and explicitly empty lists notify this topic without exposing any object identities.
+  await publish([{ kind: "presentation", id: "界".repeat(6000) }], "unprovable-live");
+  await publish([], "empty-live");
+  let marker = 0;
+  const stop = bus.listen(frame => { if (frame.kind === "directory") marker = frame.seq; });
+  bus.directory(first.project_id); stop();
+  const seen = (await shellFramesThrough(response, marker)).flatMap(frame => frame.kind === "invalidate" && frame.origin_page === "object-read"
+    ? [[frame.revision, frame.subjects, frame.topics, frame.partition_id]] : []);
+  assert.deepEqual(seen, [
+    ["mixed-replay", [visible], ["self"], first.project_id], ["mixed-replay", undefined, ["self"], first.project_id],
+    ["denied-replay", undefined, ["self"], first.project_id],
+    ["mixed-live", [visible], ["self"], first.project_id], ["mixed-live", undefined, ["self"], first.project_id],
+    ["missing-live", undefined, ["self"], first.project_id],
+    ["unprovable-live", undefined, ["self"], first.project_id], ["empty-live", undefined, ["self"], first.project_id],
+  ]);
+});
+
+test("X1-11 deleting an open document or naming a kind with no reader still refreshes its topic", () =>
+  withPagesHost(async ({ home, bound, ref }) => {
+    const { document } = await bound.invoke(pagesActions.create, { title: "Open document" });
+    const { document: other } = await bound.invoke(pagesActions.create, { title: "Remaining document" });
+    const open = { kind: PAGES_SUBJECT_KIND, id: document.id }, kept = { kind: PAGES_SUBJECT_KIND, id: other.id };
+    const pages = pluginPagesFor(home), bus = pages.events;
+    const publish = subjectPublisher(bus, pages.refreshOwner(PAGES_PLUGIN_ID, ref.project_id)!.owner);
+    const frames: Extract<ShellEventFrame, { kind: "invalidate" }>[] = [];
+    const stop = bus.subscribe(bus.cursor, frame => {
+      if (frame.kind === "invalidate" && frame.origin_page === "object-read") frames.push(frame);
+    });
+    try {
+      await publish([open], "before-delete");
+      await bound.invoke(pagesActions.delete, { id: open.id });
+      await publish([open], "deleted");
+      const mixed = await publish([open, kept], "mixed");
+      await publish([{ kind: "no-reader", id: other.id }], "undeclared");
+      assert.deepEqual(frames.map(frame => [frame.revision, frame.subjects]), [
+        ["before-delete", [open]], ["deleted", undefined], ["mixed", [kept]], ["mixed", undefined], ["undeclared", undefined],
+      ]);
+      for (const frame of frames) assert.deepEqual([frame.topics, frame.partition_id, frame.plugin_uuid], [["self"], ref.project_id, PAGES_PLUGIN_ID]);
+      const replay: ShellEventFrame[] = [];
+      bus.subscribe(bus.epoch + ":" + mixed, frame => replay.push(frame))();
+      assert.deepEqual(replay, frames.slice(3), "resuming after the scoped frame still delivers the whole-topic frame");
+    } finally { stop(); }
+  }));
+
+test("X1-02 X1-09 C-09 one held object proof leaves other frames live and rechecks each receiver before writing", async t => {
+  const home = await mkdtemp(join(tmpdir(), "shell-object-read-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const events = pluginPagesFor(home).events;
+  function connect(allowed: () => boolean) {
+    const request = new IncomingMessage(new Socket()), response = new ServerResponse(request);
+    const frames: ShellEventFrame[] = [];
+    t.mock.method(response, "write", (chunk: string) => { frames.push(JSON.parse(chunk.split("data: ")[1]!)); return true; });
+    serveShellEvents(request, response, events, id => id === "other" || allowed());
+    const close = () => { response.emit("close"); request.destroy(); };
+    t.after(close);
+    return { frames, close };
+  }
+  let allowed = true, reads = 0;
+  const entered = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
+  t.after(events.bindSubjectReader(async frame => {
+    reads++;
+    if (frame.partition_id === "first") { entered.resolve(); await finish.promise; return frame.subjects!.slice(0, 1); }
+    return frame.subjects!;
+  }));
+  const kept = connect(() => true), revoked = connect(() => allowed), closed = connect(() => true);
+  const owner = { plugin_uuid: randomUUID(), provider_id: "test", partition_id: "first", current: () => true };
+  const peer = { ...owner, plugin_uuid: randomUUID(), partition_id: "other" };
+  const slow = Promise.withResolvers<void>(), fast = Promise.withResolvers<void>();
+  t.after(events.listen(frame => { if (frame.kind === "invalidate") (frame.plugin_uuid === peer.plugin_uuid ? fast : slow).resolve(); }));
+  const readable = { kind: "note", id: "readable" };
+  events.invalidate(owner, { subjects: [readable, { kind: "note", id: "private" }] });
+  await entered.promise;
+  events.directory("other");
+  events.invalidate(peer, { subjects: [{ kind: "note", id: "peer" }] });
+  await fast.promise;
+  const ready = ["attention", "directory", "invalidate"];
+  for (const connection of [kept, revoked, closed]) assert.deepEqual(connection.frames.map(f => f.kind), ready);
+  allowed = false; closed.close(); finish.resolve();
+  await slow.promise;
+  assert.deepEqual(kept.frames.map(f => f.kind), [...ready, "invalidate", "invalidate"]);
+  assert.deepEqual(kept.frames.slice(ready.length).map(f => f.kind === "invalidate" && [f.partition_id, f.subjects]),
+    [["first", [readable]], ["first", undefined]]);
+  assert.deepEqual(revoked.frames.map(f => f.kind), ready);
+  assert.deepEqual(closed.frames.map(f => f.kind), ready);
+  const replay: ShellEventFrame[] = [];
+  events.subscribe(events.epoch + ":" + kept.frames[1]!.seq, frame => replay.push(frame))();
+  assert.deepEqual(replay, kept.frames.slice(2));
+  assert.equal(reads, 2, "one proof per publication, including live fan-out and replay");
+});
+
+test("X1-11 topics, revision and subjects share the replay budget and preserve every matching topic", async t => {
+  const home = await mkdtemp(join(tmpdir(), "shell-topic-budget-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const events = pluginPagesFor(home).events, frames: ShellEventFrame[] = [];
+  const owner = { plugin_uuid: randomUUID(), provider_id: "test", partition_id: "p", current: () => true };
+  const topics = Array.from({ length: 120 }, (_, i) => "view:" + i + "界".repeat(60));
+  t.after(events.subscribe(undefined, frame => frames.push(frame)));
+  for (const target of [
+    { topics, revision: "x".repeat(16000), subjects: [{ kind: "private", id: "never published" }] },
+    { topics: ["mainline"], revision: "界".repeat(6000) },
+    { topics: ["badges"], subjects: [] },
+    { topics: ["view:notes"], subjects: [{ kind: "note", id: "no-bound-reader" }] },
+  ]) {
+    events.invalidate(owner, target);
+    await new Promise<void>(resolve => setImmediate(resolve));
+  }
+  const notices = frames.filter(f => f.kind === "invalidate");
+  assert.deepEqual(notices.flatMap(frame => frame.topics), [...topics, "mainline", "badges", "view:notes"]);
+  for (const { topics, subjects, revision, partition_id } of notices) {
+    assert.equal(partition_id, "p"); assert.equal(subjects, undefined);
+    assert.ok(Buffer.byteLength(JSON.stringify({ topics, subjects, revision })) <= 16 * 1024);
+  }
+  const replay: ShellEventFrame[] = [];
+  events.subscribe(events.epoch + ":0", frame => replay.push(frame))();
+  assert.deepEqual(replay, notices);
+});
+
+test("X1-02 a cursor from a previous Host start resets even when its sequence is in the new history", async t => {
+  const home = await mkdtemp(join(tmpdir(), "shell-host-epoch-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const events = pluginPagesFor(home).events;
+  const stopFirst = events.bindSubjectReader(async () => []);
+  events.attention("p");
+  let cursor = "";
+  events.subscribe(undefined, (_, __, id) => { cursor = id; })();
+  stopFirst();
+  t.after(events.bindSubjectReader(async () => []));
+  events.directory("p");
+  const seen: ShellEventFrame[] = [];
+  t.after(events.subscribe(cursor, frame => seen.push(frame)));
+  events.attention("p");
+  assert.deepEqual(seen, [{ kind: "reset", seq: 1 }, { kind: "attention", partition_id: "p", seq: 2 }]);
 });
 
 test("S-home-page-authority generated home-page session header is refused with 403 on GET /api/events", async t => {
@@ -372,12 +546,12 @@ test("X1-02 Last-Event-ID replays retained frames and a missed window produces o
   assert.deepEqual(await initial.frame(), { kind: "attention", partition_id: null, seq: 0 });
   bus.attention("one"); const cursor = (await initial.frame()).seq; initial.close();
   bus.attention("two"); bus.directory("three");
-  const resumed = await route.open(cursor); t.after(resumed.close);
+  const resumed = await route.open(bus.epoch + ":" + cursor); t.after(resumed.close);
   assert.deepEqual(await resumed.frame(), { kind: "attention", partition_id: "two", seq: cursor + 1 });
   assert.deepEqual(await resumed.frame(), { kind: "directory", partition_id: "three", seq: cursor + 2 });
   resumed.close();
   for (let i = 0; i < 300; i++) bus.attention("project");
-  const gap = await route.open(cursor); t.after(gap.close);
+  const gap = await route.open(bus.epoch + ":" + cursor); t.after(gap.close);
   const recovery = await gap.frame(); assert.equal(recovery.kind, "reset");
   bus.attention("back");
   assert.deepEqual(await gap.frame(), { kind: "attention", partition_id: "back", seq: recovery.seq + 1 });

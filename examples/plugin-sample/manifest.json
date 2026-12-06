@@ -1831,112 +1831,16 @@
           ]
         }
       }
-    },
-    {
-      "capability_id": "com.example.notes.work_prompt",
-      "version": 1,
-      "operation": "query",
-      "action": {
-        "title": "Read sample note work-terminal prompt",
-        "description": "Read a sample note's read-only state and instruction for a platform work terminal.",
-        "kind": "query",
-        "effect": "read",
-        "scope": "project",
-        "audiences": [
-          "user"
-        ],
-        "permissions": [
-          "storage:private"
-        ],
-        "subject_kinds": [
-          "sample_note"
-        ],
-        "input_type": "molis.work-terminal.prompt.query.v1",
-        "output_type": "molis.work-terminal.prompt.view.v1",
-        "input_schema": {
-          "type": "object",
-          "properties": {
-            "subject_id": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 200
-            },
-            "onboarding": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "subject_id"
-          ]
-        },
-        "output_schema": {
-          "type": "object",
-          "properties": {
-            "subject": {
-              "type": "object",
-              "properties": {
-                "kind": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "id": {
-                  "type": "string",
-                  "minLength": 1
-                }
-              },
-              "required": [
-                "kind",
-                "id"
-              ]
-            },
-            "title": {
-              "type": "string",
-              "maxLength": 500
-            },
-            "read_only": {
-              "type": "boolean"
-            },
-            "read_only_reason": {
-              "type": "string",
-              "maxLength": 500
-            },
-            "instruction": {
-              "type": "string",
-              "maxLength": 8000
-            },
-            "instruction_with_untrusted_source": {
-              "type": "string",
-              "maxLength": 8000
-            },
-            "current_facts": {
-              "type": "string",
-              "maxLength": 8000
-            }
-          },
-          "required": [
-            "subject",
-            "title",
-            "read_only"
-          ]
-        }
-      }
     }
   ],
   "databases": {
     "project": {
-      "store_name": "sample-notes",
       "version": 1,
       "schema": "CREATE TABLE sample_notes_state (id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER NOT NULL DEFAULT 0, notes_json TEXT NOT NULL DEFAULT '[]');",
       "read_permission": "storage:private",
       "write_permission": "storage:private"
     }
   },
-  "work_terminals": [
-    {
-      "subject_kind": "sample_note",
-      "prompt_action": "com.example.notes.work_prompt"
-    }
-  ],
   "settings_entries": {
     "entries": [
       {

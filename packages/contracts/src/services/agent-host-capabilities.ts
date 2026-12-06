@@ -1,6 +1,6 @@
 import type { ActionDefinition, ActionView } from "../platform/actions.js";
 import { MATERIAL_REF_SCHEMA } from "../platform/project-materials.js";
-import { BACKGROUND_TASK_MAX_HELD_REVIEWS, REVIEW_REFERENCE_SCHEMA } from "../platform/reviews.js";
+import { REVIEW_REFERENCE_SCHEMA } from "../platform/reviews.js";
 import { LOCALE_TAG } from "../platform/ui-text.js";
 import { CHARACTER_TASK_SELECTION_SCHEMA } from "../modules/character-role-scope.js";
 import { memoryClassRestrictionsSchema } from "./memory.js";
@@ -170,9 +170,9 @@ const sessionViewOutput = { type: "object", required: ["owner", "session", "titl
   owner: { type: "object", required: ["project_id", "plugin_id", "install_id"], properties: { project_id: { type: "string" }, plugin_id: { type: "string" }, install_id: { type: "string" }, actor_id: { type: "string" } } },
   session: sessionRefOutput, title: { type: "string" }, runs: { type: "array", items: runRefOutput }, latest_run: { anyOf: [runViewOutput, { type: "null" }] },
   queued_inputs: list(shape(["input_id", "text", "source"], { input_id: string, text: string, source: { enum: ["person", "host", "peer"] }, key: string, about: string })) } } as const;
-const reviewRequestOutput = { type: "object", required: ["review_id", "reference", "run", "project_id", "plugin_id", "kind", "document", "requested_at", "expires_at"], properties: {
+const reviewRequestOutput = { type: "object", required: ["review_id", "reference", "run", "project_id", "plugin_id", "kind", "document", "requested_at"], properties: {
   review_id: { type: "string" }, reference: REVIEW_REFERENCE_SCHEMA, run: { anyOf: [runRefOutput, { type: "null" }] }, operation: object, project_id: { type: "string" }, plugin_id: { type: "string" }, install_id: { type: "string" }, kind: { type: "string" },
-  document: object, requested_at: { type: "string" }, expires_at: { type: ["string", "null"] } } } as const;
+  document: object, requested_at: { type: "string" } } } as const;
 const subagentState = { enum: ["running", "completed", "failed", "cancelled", "reconcile-required"] } as const;
 const subagentRetrySource = { enum: ["check-failed", "model-error", "user-requested"] } as const;
 const subagentBudgetOutput = shape(["attempt", "max_attempts"], {
@@ -266,6 +266,9 @@ const subagentConversationOutput = shape(["child", "messages", "phase", "questio
         phase: { enum: RUN_PHASES }, questions: list(questionOutput), queued_answer: shape(["pending_id", "pending_revision"], { pending_id: string, pending_revision: number }),
         approvals: list(shape(["pending_id"], { pending_id: string, pending_revision: number })), input_unavailable: string,
         extend_budget_available: { const: true } });
+
+/** Session IDs in one pending-review lookup. Each session returns all of its held reviews. */
+export const PENDING_REVIEW_SESSIONS_PER_QUERY = 500;
 
 export const agentHostCapabilities = {
   readSubagentConversation: {
@@ -593,9 +596,9 @@ export const agentHostCapabilities = {
     capability_id: "agent.reviews.pending-ids", version: 1, operation: "query",
     action: { title: "列出会话待审记录编号", description: "只读本安装在本项目的指定 Agent 会话的待审记录编号。",
       kind: "query", effect: "read", ...pluginOnly,
-      input_schema: { type: "array", minItems: 1, maxItems: 1, items: [ids(500)], additionalItems: false },
-      output_schema: { type: "array", maxItems: 500, items: shape(["session_id", "ids"], { session_id: entryId,
-        ids: { type: "array", maxItems: BACKGROUND_TASK_MAX_HELD_REVIEWS, items: text(200) } }) } },
+      input_schema: { type: "array", minItems: 1, maxItems: 1, items: [ids(PENDING_REVIEW_SESSIONS_PER_QUERY)], additionalItems: false },
+      output_schema: { type: "array", maxItems: PENDING_REVIEW_SESSIONS_PER_QUERY, items: shape(["session_id", "ids"], { session_id: entryId,
+        ids: { type: "array", items: text(200) } }) } },
   } as ActionDefinition<[sessionIds: string[]], Array<{ session_id: string; ids: string[] }>>,
   /**
    * Read the approval queue: what a round submitted, and the reviewed integrations that brought that round's result back to the

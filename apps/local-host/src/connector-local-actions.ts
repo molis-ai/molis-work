@@ -15,7 +15,7 @@ export const connectorLocalActions = {
       source: { type: "object", properties: { kind: { const: "executable" }, executable: text }, required: ["kind", "executable"] }, args: { type: "array", maxItems: 64, items: { type: "string", maxLength: 8192 } }, cwd: text,
       environment_names: { type: "array", maxItems: 32, uniqueItems: true, items: { type: "string", pattern: "^[A-Z_][A-Z0-9_]{0,99}$" } },
     }, required: ["display_name", "source", "args", "cwd", "environment_names"] },
-    output_schema: { type: "object" }, result_view: { summary: "本地接入方案已准备", title_pointer: "/setup/display_name", link: { label: "继续接入", href_template: "/capabilities/connections?setup={/authorization_id}" } },
+    output_schema: { type: "object" }, result_view: { summary: "本地接入方案已准备", title_pointer: "/setup/display_name", link: { label: "继续接入", href_template: "/settings/connections?setup={/authorization_id}" } },
   } } as ActionDefinition,
   execute: { capability_id: "connectors.local.execute", version: 1, operation: "command", action: { ...metadata, effect: "exec",
     title: "验证并注册已准备的本地 MCP", description: "按已准备且明确获准的程序、参数与目录启动并验证 MCP，成功后注册到共同目录。只接受方案 id；程序已不在这台电脑上时请求保持待办，请本人先装好再用同一 id 检查；需要凭据时返回本人页面，不在工具参数收密钥。更新先验证候选，失败保留原连接。不会执行业务工具。",
@@ -30,7 +30,7 @@ export function connectorLocalHandlers(home: string, remember: ConnectorMcpDirec
       await caller.beforeEffect();
       const request = prepareConnectorAuthorization(home, setup, { actor_id: caller.actor_id, project_id: caller.project_id,
         ...(caller.runtime_session_id ? { runtime_session_id: caller.runtime_session_id } : {}) });
-      return { authorization_id: request.id, status: request.status, setup, url: `/capabilities/connections?setup=${request.id}` };
+      return { authorization_id: request.id, status: request.status, setup, url: `/settings/connections?setup=${request.id}` };
     } },
     { capability_id: connectorLocalActions.execute.capability_id, version: connectorLocalActions.execute.version, handle: (caller, input) => {
       const id = (input as { authorization_id: string }).authorization_id;

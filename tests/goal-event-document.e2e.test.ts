@@ -82,7 +82,7 @@ test("event document writes planning, report, concern, decision and closure thro
   // The board's real 4-second refresh: since #150 it is a polled timeout (the UI lifecycle's poll), not an interval.
   await command("Page.addScriptToEvaluateOnNewDocument", { source: `(()=>{const original=window.setTimeout;window.setTimeout=function(fn,ms,...args){if(ms===4000&&typeof fn==='function')window.__refreshTick=fn;return original.call(this,fn,ms,...args);};})()` }, sessionId);
   await navigate(() => command("Page.navigate", { url: origin + prefix + "/goals/" + encodeURIComponent(goalId) }, sessionId));
-    if (await evaluate("document.querySelector('[data-frame-goal-work]')?.getBoundingClientRect().width > 0")) await click("[data-frame-goal-work]");
+    await browser.openGoalWork();
   await waitDom(`document.querySelector('[data-goal-event-document]')?.dataset.goalView === ${JSON.stringify(goalId)}`);
   const headerBeforeHistory = await evaluate("document.querySelector('[data-current-summary]')?.textContent");
   await openPlanning();
@@ -421,7 +421,7 @@ test("a Goal without event work stays readable without writing an owner or offer
   assert.equal(beforeGoal.outcome, originalOutcome);
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false }, sessionId);
   await navigate(() => command("Page.navigate", { url: origin + prefix + "/goals/" + encodeURIComponent(goalId) }, sessionId));
-    if (await evaluate("document.querySelector('[data-frame-goal-work]')?.getBoundingClientRect().width > 0")) await click("[data-frame-goal-work]");
+    await browser.openGoalWork();
   await waitFor(`document.querySelector('[data-goal-event-document]')?.dataset.goalView === ${JSON.stringify(goalId)}`);
   const page = await evaluate("document.querySelector('[data-goal-event-document]:not([hidden])')?.outerHTML || ''") as string;
   assert.match(page, new RegExp(originalTitle));
@@ -471,8 +471,7 @@ test("timeline pagination retries in place and preserves dates, type markers and
   await command("Network.enable", {}, sessionId);
   await command("Emulation.setTimezoneOverride", { timezoneId: "Asia/Shanghai" }, sessionId);
   await navigate(() => command("Page.navigate", { url: origin + prefix + "/goals/" + encodeURIComponent(goal.goal_id) }, sessionId));
-    if (await evaluate("document.querySelector('[data-frame-goal-work]')?.getBoundingClientRect().width > 0")) await click("[data-frame-goal-work]");
-  if (await evaluate("document.querySelector('[data-document-pane]').hidden")) await click("[data-goal-details-toggle]");
+    await browser.openGoalWork();
   await waitFor("document.querySelector('[data-load-more-timeline]') && !document.querySelector('[data-load-more-timeline]').hidden");
   await command("Network.setBlockedURLs", { urls: [origin + prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/" + goal.goal_id + "/event-timeline*"] }, sessionId);
   await click("[data-load-more-timeline]");

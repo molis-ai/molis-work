@@ -91,7 +91,6 @@ function pending(reviewId: string, projectId: string, sessionId: string): AgentR
     kind: "text-edit",
     document: { kind: "text-edit", target_path: "a.ts", exists: true, before_text: "old", after_text: "new" },
     requested_at: "2026-10-10T00:00:00Z",
-    expires_at: null,
   };
 }
 

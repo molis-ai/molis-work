@@ -30,7 +30,7 @@ test("SLIM-20 C1 parses refresh declarations on views and aggregate slices throu
   };
   const input = declarationManifest({
     permissions: ["notes:read", "notes:write"].map(permission => ({ permission, reason: "Store notes" })),
-    databases: { partition: { store_name: "notes", version: 1, schema: OVERVIEW_TABLE_SQL, read_permission: "notes:read", write_permission: "notes:write" } },
+    databases: { partition: { version: 1, schema: OVERVIEW_TABLE_SQL, read_permission: "notes:read", write_permission: "notes:write" } },
     overview_projection: { kinds: ["task"], refresh },
     ui: { contributions, views: [{ ...view, refresh, keep_alive: true, deep_link_aliases: ["notebook", "recent-notes"] }] },
     home: { refresh }, mainline: { events_action: "notes.events", tasks_action: "notes.tasks", refresh },
@@ -127,7 +127,7 @@ test("SLIM-20 K1 checks the policy where each view or aggregate declares it", ()
     capabilities: { provides: [], consumes: ["external.refresh"] },
     events: { publishes: [], subscribes: [{ event_type_id: subscribed, type_version: 1, from_plugin_ids: [external] }] },
     permissions: ["notes:read", "notes:write"].map(permission => ({ permission, reason: "Store notes" })),
-    databases: { partition: { store_name: "notes", version: 1, schema: OVERVIEW_TABLE_SQL, read_permission: "notes:read", write_permission: "notes:write" } },
+    databases: { partition: { version: 1, schema: OVERVIEW_TABLE_SQL, read_permission: "notes:read", write_permission: "notes:write" } },
     home: { refresh }, overview_projection: { kinds: ["task"], refresh }, mainline: { refresh }, badges: { refresh },
     ui: { contributions, views: [{ ...view, refresh }] }, search: { sources: [{ kinds }, { kinds, refresh }] },
     actions: [saveNote, { ...indexNotes, action: { ...indexNotes.action, search_source: { kinds, refresh } } }],
@@ -153,7 +153,7 @@ test("SLIM-20 K1 checks direct invalidate calls only when there is code and no r
     ["invalidate-without-receiver", "index.mjs"], ["invalidate-without-receiver", "client.mjs"],
   ]);
   assert.deepEqual(manifestAdvisories(empty, new Map([
-    ["client.ts", "/* host.invalidate() */ const help = 'services.ui.invalidate()'; // host.invalidate()\noutputs.invalidate(); host.invalidateView();"],
+    ["client.ts", "/* host.invalidate() */ const help = 'services.ui.invalidate()'; // host.invalidate()\noutputs.invalidate(); host.revalidate();"],
     ["README.md", "host.invalidate()"],
   ])), []);
   for (const receiver of [{ ui: { contributions, views: [view] } }, { home: {} }, { mainline: {} }, { badges: {} },

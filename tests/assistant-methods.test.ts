@@ -13,8 +13,10 @@ import { AGENT_TEXT_MATERIAL_CHARS, agentTextMaterialContent, type AgentTextMate
 import type { AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 import { MAX_SKILL_BODY_CHARS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { AssistantService, AssistantStore, assistantAuthority, assistantServiceFor, homeAgentDefinitions, homeStores } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore, assistantAuthority, assistantServiceFor, homeAgentDefinitions, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { registerPluginAgentDefinitions } from "../apps/local-host/dist/plugin-instructions.js";
+import { hostErrorResponse } from "./fixtures/host-error-response.js";
+import { withObservedSdk } from "./fixtures/observed-prologue-sdk.js";
 import { createPagesPlugin } from "@molis-ai/molis-work-plugin-pages";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
@@ -23,6 +25,8 @@ import { newPublisher } from "./fixtures/code-package.js";
 import { CONTENT_PLUGIN_ID, MEETING_NOTES, signedContentPackage } from "./fixtures/content-package.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+
+installHostUiText();
 
 async function until<T>(read: () => T | Promise<T>, what = "state"): Promise<NonNullable<T>> {
   for (let i = 0; i < 600; i++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 25)); }
@@ -75,7 +79,7 @@ test("a method a Plugin offers for business work is declared with business tools
   try {
     const registry = homeAgentDefinitions(home);
     assert.equal(registry.methods().find(method => method.owner_id === PAGES_ID), undefined, "nothing of Pages' until it runs (PG-051)");
-    registerPluginAgentDefinitions({ directory: home, completeText: () => undefined, stores: homeStores() }, createPagesPlugin(), "pages-install");
+    registerPluginAgentDefinitions({ directory: home, completeText: () => undefined }, createPagesPlugin(), "pages-install");
     const listed = registry.methods().find(method => method.key === `${PAGES_ID}/meeting-notes`);
     assert.ok(listed, "Pages' method is registered with the Host, from its running definition");
     assert.equal(listed.source.kind, "plugin");
@@ -175,14 +179,12 @@ test("SKC-07 reading 20 offered roles and Skills reads the install records once 
   const counts = { bind: 0, bound: 0, skills: 0, readSkills: 0, refs: 0 };
   const skills = Array.from({ length: 20 }, (_, index) => entry(index));
   const roles = Array.from({ length: 20 }, (_, index) => ({ install_id: `r${index}`, owner_id: `o${index}`, source: { kind: "plugin" as const, plugin_id: `o${index}`, plugin_version: "1.0.0", title: "包", publisher_signature: "sig" },
-    role_id: `role-${index}`, version: 1, name: `角色 ${index}`, purpose: "p", default_ref: { kind: "role" as const, entry_id: `role-${index}`, source: { kind: "plugin" as const, plugin_id: `o${index}`, plugin_version: "1.0.0", publisher_signature: "sig" } } }));
+    role_id: `role-${index}`, version: 1, name: `角色 ${index}`, purpose: "p" }));
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service = new AssistantService(store, { pages: async () => [], host: async () => { throw new Error("no round"); }, authority: async () => { throw new Error("no round"); },
     methods: {
-      roles: () => roles,
-      bindSigned: async (_project, installs) => { counts.bind++; counts.bound += installs.length;
-        return new Map(installs.map(item => [item.install_id, { installation: { install_id: item.install_id, installation_generation: "g", project_id: null }, assertCurrent: () => {} }])); },
-      readSigned: () => { throw new Error("not read"); }, recordSignedUse: () => {}, recordSkillUse: () => {},
+      roles: async () => { counts.bind++; counts.bound += roles.length; return roles.map(role => ({ role, project_id: null, assertCurrent: () => {} })); },
+      readRole: () => { throw new Error("not read"); }, recordRoleUse: () => {}, recordSkillUse: () => {},
       skills: async () => { counts.skills++; return skills; },
       readSkills: async (_project, refs) => { counts.readSkills++; counts.refs += refs.length; return refs.map(ref => ({ ref, ok: true as const, name: ref.skill_id, body: "做法" })); },
     } }, "web-user");
@@ -224,7 +226,7 @@ test("B1 B3 SKP-10: an Assistant round reads an auto assistant-only Skill throug
   } finally { await h.close(); }
 });
 
-test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot ordering, minute timestamp, and pinned situation", async () => {
+test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot ordering, minute timestamp, and pinned situation", async t => {
   const skills = Array.from({ length: 37 }, (_, index) => ({
     ...entry(index),
     ref: { ...entry(index).ref, skill_id: index >= 30 ? `work-skill-${index}` : index >= 24 ? `overlay-skill-${index}` : `domain-skill-${index}` },
@@ -239,10 +241,9 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
     authority: async () => { throw new Error("no round"); },
     timeZone: "Asia/Shanghai",
     methods: {
-      roles: () => [],
-      bindSigned: async () => new Map(),
-      readSigned: () => { throw new Error("not read"); },
-      recordSignedUse: () => {},
+      roles: async () => [],
+      readRole: () => { throw new Error("not read"); },
+      recordRoleUse: () => {},
       recordSkillUse: () => {},
       skills: async () => [...skills, manualSkill],
       readSkills: async () => [],
@@ -279,24 +280,41 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
   clock = new Date("2026-11-23T09:15:58.999Z");
   const second = await roundMaterials([]);
   assert.equal(second.materials.find(m => m.material_id === "situation")!.text, firstSituation, "situation stays cache-identical within the same minute");
-  // Decision 58: sent materials filling every dynamic slot (29 with no roles) never truncate pinned `situation`
-  // under the 30-item cap; the other dynamic context gives way and every sent material arrives whole.
-  const flood = Array.from({ length: 29 }, (_, i) => ({ material_id: `extra-${i}`, kind: "text" as const, title: `材料 ${i}`, explicit: true, text: `正文 ${i}` }));
-  const capped = await roundMaterials(flood);
-  assert.equal(capped.materials.length, 30, "total materials stay within the 30-item cap");
-  assert.ok(capped.materials.some(m => m.material_id === "situation"), "situation is pinned and never truncated");
-  assert.equal(capped.materials.filter(m => m.material_id.startsWith("material-extra-")).length, 29, "every sent material arrives");
-  // U-LIM: a chosen role is read from its signed installation and goes to the runtime as one whole material it cannot split, so its
-  // limit is that one material (`AGENT_TEXT_MATERIAL_CHARS`, header included), not brought text's `material_text_chars`.
   const role = (text: string): AssistantMaterial => ({ material_id: "r1", kind: "method", title: "角色", explicit: true, text,
-    method: { kind: "role", method_id: "signed/r1", installation: { install_id: "i1" } } as AssistantMaterial["method"] });
-  const roleRoom = AGENT_TEXT_MATERIAL_CHARS - JSON.stringify({ title: "角色", material_id: "signed-r1" }).length - 2;
-  const signedWhole = (await roundMaterials([role("角".repeat(roleRoom))])).materials.find(m => m.material_id === "signed-r1");
-  assert.equal(signedWhole?.text.length, roleRoom, "a role that fills one material goes whole");
-  assert.doesNotThrow(() => agentTextMaterialContent(signedWhole!), "and the runtime takes it as it is");
+    method: { kind: "role", plugin_id: "p1", role_id: "r1" } });
+  // Decision 58 / S-skill-delegation: the catalog and its handles travel together, even with many explicit materials.
+  const flood = Array.from({ length: 32 }, (_, i) => ({ material_id: `extra-${i}`, kind: "text" as const, title: `材料 ${i}`, explicit: true, text: `正文 ${i}` }));
+  const complete = await roundMaterials([role("完整角色"), ...flood]);
+  assert.deepEqual(complete.materials.map(item => item.material_id),
+    [...first.materials.map(item => item.material_id), ...flood.map(item => `material-${item.material_id}`), "role-r1"]);
+  assert.deepEqual(complete.materials.filter(item => item.material_id.startsWith("material-extra-")).map(item => item.text.split("\n\n").at(-1)), flood.map(item => item.text));
+  assert.equal(complete.materials.at(-1)?.text, "完整角色");
+  assert.deepEqual(complete.skillHandles, first.skillHandles);
+  // U-LIM: a plugin role and its header must still fit one runtime material.
+  const roleRoom = AGENT_TEXT_MATERIAL_CHARS - JSON.stringify({ title: "角色", material_id: "role-r1" }).length - 2;
+  const roleWhole = (await roundMaterials([role("角".repeat(roleRoom))])).materials.find(m => m.material_id === "role-r1");
+  assert.equal(roleWhole?.text.length, roleRoom, "a role that fills one material goes whole");
+  assert.doesNotThrow(() => agentTextMaterialContent(roleWhole!), "and the runtime takes it as it is");
   assert.ok(roleRoom + 1 < CONVERSATION_ATTACHMENT_LIMITS.material_text_chars, "a role longer than one material is still within brought text's bound");
-  await assert.rejects(roundMaterials([role("角".repeat(roleRoom + 1))]), (e: unknown) => e instanceof ActionError && e.code === "assistant.invalid",
-    "one unit more is refused as it is, not cut and not left to fail in the runtime");
+  // P1AH4-05: the same rejection is translated at the exit, including when the reader changes language.
+  await assert.rejects(roundMaterials([role("角".repeat(roleRoom + 1))]), (e: unknown) => {
+    assert.ok(e instanceof ActionError);
+    assert.deepEqual([e.code, e.kind], ["agent.material_too_large", "too_large"]);
+    for (const [locale, advice] of [["zh", /片段/u], ["en", /smaller excerpt/u], ["ja", /必要な部分/u]] as const) {
+      const { status, body } = hostErrorResponse(t, e, locale);
+      assert.equal(status, 413);
+      assert.match(body.error, advice);
+    }
+    return true;
+  }, "one unit more is refused as it is, not cut and not left to fail in the runtime");
+  await assert.rejects(roundMaterials([role("")]), (e: unknown) => {
+    assert.ok(e instanceof ActionError);
+    assert.deepEqual([e.code, e.text_key], ["assistant.invalid", "workbench.brought-text.empty-role"]);
+    for (const [locale, advice] of [["zh", /没有正文/u], ["en", /no instructions/u], ["ja", /指示がありません/u]] as const) {
+      assert.match(hostErrorResponse(t, e, locale).body.error, advice);
+    }
+    return true;
+  });
 
   // Gateway handle translation boundary: translates sN on check & invoke, passes full SkillRef through, rejects unknown handles, never wraps offer.
   const handles = first.skillHandles!;
@@ -407,10 +425,9 @@ test("M3 S-skill-delegation: assistant-dispatch isolates per-round skill handles
       }),
     }),
     methods: {
-      roles: () => [],
-      bindSigned: async () => new Map(),
-      readSigned: () => { throw new Error("not read"); },
-      recordSignedUse: () => {},
+      roles: async () => [],
+      readRole: () => { throw new Error("not read"); },
+      recordRoleUse: () => {},
       recordSkillUse: () => {},
       skills: async () => [autoSkill],
       readSkills: async () => [],
@@ -436,8 +453,8 @@ test("M3 S-skill-delegation: assistant-dispatch isolates per-round skill handles
   }
 });
 
-test("P1 #4: 30-item cap prioritizes dynamic safety context over semi-static catalogs and clears told when truncated", { timeout: 60_000 }, async t => {
-  const home = await mkdtemp(join(tmpdir(), "assistant-overflow-cap-"));
+test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person undid, and every chosen material", { timeout: 60_000 }, t => withObservedSdk(t, import.meta.url, async sdk => {
+  const home = await mkdtemp(join(tmpdir(), "assistant-round-materials-"));
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const longLine = "说明内容".repeat(120);
   const manyMethods: SkillCatalogEntry[] = Array.from({ length: 450 }, (_, idx) => ({
@@ -449,6 +466,9 @@ test("P1 #4: 30-item cap prioritizes dynamic safety context over semi-static cat
     pack: { ...entry(idx).pack, title: `扩展包-${idx}` },
   }));
   let capturedMaterials: AgentTextMaterial[] = [];
+  const joinedParts = (id: string) => capturedMaterials.filter(item => item.material_id === id || item.material_id.startsWith(id + ".")).map(item => item.text).join("");
+  const deliveredUndoTitles = () => Array.from(joinedParts("undone").matchAll(/^- 「([^」]+)」/gmu), match => match[1]);
+  const methodBody = (ref: SkillRef) => ref.skill_id.padEnd(MAX_SKILL_BODY_CHARS, "做");
   let currentMethods: SkillCatalogEntry[] = manyMethods;
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(text), async () => reply("收到。")));
   const queue = new AgentReviewQueue(), agentHost = new AgentHost({ reviews: queue });
@@ -470,18 +490,16 @@ test("P1 #4: 30-item cap prioritizes dynamic safety context over semi-static cat
       actions: async () => ({ discover: async () => [], invoke: async () => ({ results: [] }) }),
     }),
     methods: {
-      roles: () => [],
-      bindSigned: async () => new Map(),
-      readSigned: () => { throw new Error("not read"); },
-      recordSignedUse: () => {},
+      roles: async () => [],
+      readRole: () => { throw new Error("not read"); },
+      recordRoleUse: () => {},
       recordSkillUse: () => {},
       skills: async () => currentMethods,
-      // A chosen Skill's body at the longest a round takes whole: two parts each (Case E).
-      readSkills: async (_project, refs) => refs.map(ref => ({ ref, ok: true as const, name: ref.skill_id, body: "做".repeat(MAX_SKILL_BODY_CHARS) })),
+      readSkills: async (_project, refs) => refs.map(ref => ({ ref, ok: true as const, name: ref.skill_id, body: methodBody(ref) })),
     },
   }, "web-user");
   try {
-    // Case A: semi-static catalogs exceed 30 items; dynamic safety context (`undone`, `material-*`) and `situation` must survive.
+    // Case A: read every advertised handle from the method chunks that reached the runtime.
     const workA = store.create({ actor_id: "web-user", scope: { kind: "personal" }, title: "超额半静态测试", origin: null });
     store.saveUndo("web-user", {
       undo_id: "undo-a", work_id: workA.work_id, title: "已撤销的改动", state: "undone",
@@ -493,19 +511,17 @@ test("P1 #4: 30-item cap prioritizes dynamic safety context over semi-static cat
       materials: [{ material_id: "m1", kind: "text", title: "用户补充材料", text: "必须看到的本轮材料", explicit: true }],
     }, {});
     await until(async () => (await service.read(sentA.work.work_id)).work.state === "completed", "case A");
-    assert.equal(capturedMaterials.length, 30);
     const idsA = capturedMaterials.map(item => item.material_id);
     const situationIdx = idsA.indexOf("situation");
-    const undoneIdx = idsA.indexOf("undone");
-    const matIdx = idsA.indexOf("material-m1");
-    assert.ok(idsA.some(id => id.startsWith("methods.")), "semi-static methods fill the prefix before situation");
-    assert.ok(situationIdx > 0, "situation remains pinned after semi-static prefix");
-    assert.ok(undoneIdx > situationIdx, "undone safety context is preserved after situation");
-    assert.ok(matIdx > situationIdx, "user material is preserved after situation");
+    const catalog = capturedMaterials.slice(0, situationIdx).filter(item => item.material_id.startsWith("methods."));
+    const rows = catalog.flatMap(item => JSON.parse(item.text.split("\n").at(-1)!) as Array<{ name: string; handle: string }>);
+    assert.deepEqual(rows.map(row => [row.name, row.handle]), manyMethods.map((method, index) => [method.name, `s${index + 1}`]));
+    assert.ok(situationIdx >= 0 && idsA.indexOf("undone") > situationIdx && idsA.indexOf("material-m1") > idsA.indexOf("undone"));
+    assert.deepEqual(deliveredUndoTitles(), ["已撤销的改动"]);
+    assert.ok(joinedParts("material-m1").endsWith("\n\n必须看到的本轮材料"));
     assert.equal(store.undos("web-user", workA.work_id).find(u => u.undo_id === "undo-a")?.told, true, "undo is marked told when actually included");
 
-    // Case B: dynamic `undone` itself chunks past the 29-slot budget (`30 - 1` pinned `situation`),
-    // so the partially truncated `undone` series MUST NOT be marked told.
+    // Case B: every undo is delivered in order, including those in the last chunk.
     currentMethods = [];
     const workB = store.create({ actor_id: "web-user", scope: { kind: "personal" }, title: "超额动态测试", origin: null });
     const longUndoTitle = "undo-detail-".repeat(45);
@@ -516,14 +532,19 @@ test("P1 #4: 30-item cap prioritizes dynamic safety context over semi-static cat
         reference: { capability_id: "demo.undo", version: 1, provider_id: "a017e66d-2e5b-4708-a2c6-c8fbd3599ff9" }, input: {},
       });
     }
+    for (const state of ["pending", "completed"] as const) {
+      store.saveUnsettled("web-user", { change_id: `change-${state}`, work_id: workB.work_id, title: `变更 ${state}`,
+        started_at: "2026-11-24T00:00:00.000Z", state });
+    }
     const sentB = await service.send({ work_id: workB.work_id, text: "继续处理", request_id: "overflow-dynamic-1" }, {});
     await until(async () => (await service.read(sentB.work.work_id)).work.state === "completed", "case B");
-    assert.equal(capturedMaterials.length, 30);
-    assert.equal(capturedMaterials.filter(item => item.material_id.startsWith("undone.")).length, 29, "only 29 of the >29 undone chunks fit beside pinned situation");
-    assert.ok(store.undos("web-user", workB.work_id).every(u => u.told !== true), "partially truncated undone safety context must not be marked told");
+    assert.deepEqual(deliveredUndoTitles(), Array.from({ length: 1100 }, (_, idx) => `${longUndoTitle}-${idx}`));
+    assert.ok(store.undos("web-user", workB.work_id).every(u => u.told), "all delivered undos are marked told");
+    assert.match(joinedParts("unsettled"), /变更 pending/u);
+    assert.match(joinedParts("unsettled"), /变更 completed/u);
+    assert.deepEqual(store.unsettled("web-user", workB.work_id, true).map(change => change.change_id), ["change-pending"]);
 
-    // Case C (U-LIM): a Send at its limits — `round_materials` texts, `round_text_chars` in all, some split in two — keeps every
-    // part of what it sent beside a flood of other context; the other context is what gives way, never a sent material in silence.
+    // Case C: split attachments and undo notices arrive together.
     const workC = store.create({ actor_id: "web-user", scope: { kind: "personal" }, title: "满额材料测试", origin: null });
     for (let idx = 0; idx < 300; idx++) {
       store.saveUndo("web-user", {
@@ -536,12 +557,9 @@ test("P1 #4: 30-item cap prioritizes dynamic safety context over semi-static cat
     const full = Array.from({ length: most }, (_, i) => ({ material_id: `c${i}`, kind: "text" as const, title: `材料 ${i}`, explicit: true, text: i < 5 ? "长".repeat(18_000) : `短 ${i}` }));
     const sentC = await service.send({ work_id: workC.work_id, text: "继续处理", request_id: "overflow-sent-1", materials: full }, {});
     await until(async () => (await service.read(sentC.work.work_id)).work.state === "completed", "case C");
-    assert.equal(capturedMaterials.length, 30);
-    const sentParts = capturedMaterials.filter(item => item.material_id.startsWith("material-"));
-    assert.equal(sentParts.length, 5 * 2 + (most - 5), "every part of every sent material reaches the round");
-    for (const material of full) assert.ok(sentParts.some(item => item.material_id === `material-${material.material_id}` || item.material_id.startsWith(`material-${material.material_id}.`)), `${material.material_id} is kept`);
-    assert.ok(capturedMaterials.some(item => item.material_id === "situation"), "situation stays pinned");
-    assert.ok(store.undos("web-user", workC.work_id).every(u => u.told !== true), "the undone context that gave way is not marked told");
+    for (const material of full) assert.ok(joinedParts(`material-${material.material_id}`).endsWith("\n\n" + material.text), material.material_id);
+    assert.deepEqual(deliveredUndoTitles(), Array.from({ length: 300 }, (_, idx) => `${longUndoTitle}-${idx}`));
+    assert.ok(store.undos("web-user", workC.work_id).every(u => u.told));
 
     // Case D (U-LIM): a text past one material's bound sent straight to the Send entry keeps the one rule every way in keeps:
     // its beginning, and a title that says so.
@@ -553,19 +571,14 @@ test("P1 #4: 30-item cap prioritizes dynamic safety context over semi-static cat
     assert.equal(kept!.text!.length, one, "the text is cut to one material's bound");
     assert.ok(kept!.title !== "长文" && kept!.title.includes("长文"), "its title says only the beginning came along");
 
-    // Case E (U-LIM): a chosen method's body is outside the text total, so methods chosen with “/” can outgrow a round. As many as
-    // fit go whole; one more and the Send is refused before anything starts — never sent with the later methods' parts left out.
-    const methodsOf = (count: number) => Array.from({ length: count }, (_, i) => ({ material_id: `e${i}`, kind: "method" as const, title: "方法", explicit: true,
-      method: { kind: "skill" as const, ref: manyMethods[i]!.ref } }));
-    const fits = Math.floor(29 / 2);
-    const sentE = await service.send({ text: "按这些方法做", request_id: "overflow-methods-1", materials: methodsOf(fits) }, {});
+    // Case E: these chosen methods span more than 30 parts. Each distinct body reaches the original round whole.
+    const chosen = manyMethods.slice(0, 16).map(({ ref }, i) => ({ material_id: `e${i}`, kind: "method" as const, title: "方法", explicit: true,
+      method: { kind: "skill" as const, ref } }));
+    const sentE = await service.send({ text: "按这些方法做", request_id: "overflow-methods", materials: chosen }, {});
     await until(async () => (await service.read(sentE.work.work_id)).work.state === "completed", "case E");
-    const methodParts = capturedMaterials.filter(item => item.material_id.startsWith("material-"));
-    assert.equal(methodParts.length, fits * 2, "every part of every chosen method reaches the round");
-    const workE = store.create({ actor_id: "web-user", scope: { kind: "personal" }, title: "方法过多", origin: null });
-    await assert.rejects(service.send({ work_id: workE.work_id, text: "按这些方法做", request_id: "overflow-methods-2", materials: methodsOf(fits + 1) }, {}),
-      (error: unknown) => error instanceof ActionError && error.code === "assistant.limit", "one method more is refused at the Send");
-    assert.equal(store.rounds(workE.work_id).length, 0, "no round started with some methods left out");
+    for (const material of chosen) assert.ok(joinedParts(`material-${material.material_id}`).endsWith("\n" + methodBody(material.method.ref)), material.material_id);
+    const [round] = store.rounds(sentE.work.work_id);
+    assert.deepEqual(round?.materials.map(material => material.material_id), chosen.map(material => material.material_id));
 
     // U-LIM: the person's own words are not brought text. Words as long as a whole file's material are refused as they are, never
     // cut; the same text brought as a material goes with its beginning (Case D).
@@ -573,7 +586,41 @@ test("P1 #4: 30-item cap prioritizes dynamic safety context over semi-static cat
     await assert.rejects(service.send({ work_id: workF.work_id, text: "字".repeat(CONVERSATION_ATTACHMENT_LIMITS.material_text_chars + 1), request_id: "long-words" }, {}),
       (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid" && /附件/u.test(error.message), "long words are refused and pointed to an attachment");
     assert.equal(store.rounds(workF.work_id).length, 0, "nothing of the words was sent cut");
+
+    // RAC-2920: the SDK can refuse a text stage after hand-off but before opening a run.
+    const work = store.create({ actor_id: "web-user", scope: { kind: "personal" }, title: "材料暂存", origin: null });
+    const send = { work_id: work.work_id, text: "读取材料", request_id: "refused-text-stage", materials: [
+      { material_id: "source", kind: "text" as const, title: "来源", text: "材料正文", explicit: true, object: { kind: "note", id: "source", title: "来源" } },
+    ] };
+    const resources = sdk().resources, stage = resources.stage.bind(resources);
+    const refuse = t.mock.method(resources, "stage", (declaration: Parameters<typeof stage>[0]) => {
+      if (declaration.label === "agent-material") throw Object.assign(new Error("Resource staging failed"), { code: "RESOURCE_CAPACITY_FULL" });
+      return stage(declaration);
+    });
+    await assert.rejects(service.send(send, {}), { code: "agent.material_capacity_full" });
+    assert.equal(store.get("web-user", work.work_id).draft, send.text);
+    assert.deepEqual(store.rounds(work.work_id), []);
+    const links = () => store.relations.forWork({ work_id: work.work_id, project_id: null }).filter(row => row.relation === "material");
+    assert.deepEqual(links(), []);
+
+    // AC-T21 / QRF-06: the work already exists, but the refused round has received none of its materials.
+    const source = send.materials[0]!;
+    for (const [name, origin] of [["delegated", source.object.id], ["page", "page-id"], ["attachment", null]] as const) {
+      const text = "保留草稿 " + name;
+      await assert.rejects(service.send({ text, request_id: "new-draft-" + name, materials: [source],
+        ...(name === "delegated" ? { origin_material_id: source.material_id } : {}),
+        ...(name === "page" ? { context: { source: { surface: "notes" }, object: { kind: "note", id: "page-id" }, captured_at: new Date().toISOString() } } : {}) }, {}), { code: "agent.material_capacity_full" });
+      const draft = store.list("web-user").find(row => row.draft === text);
+      assert.ok(draft);
+      assert.deepEqual(store.rounds(draft.work_id), []);
+      assert.deepEqual(store.relations.forWork({ work_id: draft.work_id, project_id: null }).map(row => [row.relation, row.object.id]),
+        origin ? [["origin", origin]] : []);
+    }
+    refuse.mock.restore();
+    await service.send(send, {});
+    assert.equal(store.rounds(work.work_id).length, 1, "a confirmed refusal frees the original request id for the person's next send");
+    assert.deepEqual(links().map(row => row.object.id), ["source"]);
   } finally {
     service.continuations.close(); await adapter.close(); await rm(home, { recursive: true, force: true });
   }
-});
+}));

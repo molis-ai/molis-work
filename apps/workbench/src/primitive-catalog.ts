@@ -8,9 +8,12 @@ import {
   COMPOSER_LOADER_CLIENT_SCRIPT,
   THEME_BOOTSTRAP_SCRIPT,
   VISUAL_FOUNDATION_CLIENT_SCRIPT,
-  registeredIconNames,
   renderIconSprite,
   renderPrimitiveCatalog,
+  type CatalogChapterId,
+  type CatalogHostSections,
+  type CatalogOptions,
+  type CatalogPage,
   type CatalogPluginIcon,
   type CatalogSay,
   renderProjectMonogram,
@@ -28,7 +31,7 @@ import { CONNECTION_NEED_SECTION_STYLES, renderConnectionNeedSection } from "./c
 import { PACKAGE_INSTALL_SECTION_STYLES, renderPackageInstallSection } from "./package-install-specimens.js";
 import { COLLAB_SECTION_SCRIPT, COLLAB_SECTION_STYLES, renderCollabSection } from "./collab-specimens.js";
 import { NAVIGATION_SECTION_STYLES, renderNavigationSection } from "./navigation-specimens.js";
-import { renderWorkLineIndexLink, renderWorkLineSection } from "./work-line-specimens.js";
+import { renderWorkLineSection } from "./work-line-specimens.js";
 import { renderSessionSourceSection, SESSION_SOURCE_SECTION_STYLES } from "./session-source-specimens.js";
 import { renderSubtaskConversationSection, SUBTASK_SPECIMEN_STYLES } from "./subtask-conversation-specimen.js";
 import { ON_DEMAND_HELP_SPECIMEN_STYLES, renderOnDemandHelpSection } from "./on-demand-help-specimens.js";
@@ -36,8 +39,8 @@ import { SUBTASK_CONVERSATION_STYLES } from "@molis-ai/molis-work-design-system"
 import { ENVIRONMENT_SECTION_SCRIPT, ENVIRONMENT_SECTION_STYLES } from "./environment-specimens.js";
 import { renderImmersiveHeader, renderPluginRail, renderWorkbenchBar, renderWorkspaceChrome } from "./immersive-shell.js";
 import { renderPersonalMenuItems } from "./settings-directory.js";
-import { builtinPluginDirectory, manifestFor, hostSurfaceDirectory, pluginTabGlyphs, railEntries, shippedDefaultPlugins } from "./plugin-catalog.js";
-import { PLATFORM_NAVIGATION } from "./platform-surfaces.js";
+import { builtinPluginDirectory, manifestFor, hostSurfaceDirectory, railEntries, shippedDefaultPlugins } from "./plugin-catalog.js";
+import { clientPluginDirectory } from "./plugin-directory.js";
 import type { PlatformSurfaceId } from "@molis-ai/molis-work-ui-host";
 import { appearanceHead, type WorkbenchAppearance } from "./appearance-document.js";
 
@@ -61,29 +64,17 @@ function htmlLangFor(lang: WebLocale): string {
 }
 
 const SURFACE_NAMES = {
-  artifacts: "workbench.catalog-board.core.surface-artifacts", characters: "workbench.catalog-board.core.surface-characters", sessions: "workbench.catalog-board.core.surface-sessions",
-} as const satisfies Readonly<Record<PlatformSurfaceId, string>>;
+  home: "workbench.catalog-board.core.surface-home", characters: "workbench.catalog-board.core.surface-characters",
+  market: "workbench.catalog-board.core.surface-market", artifacts: "workbench.catalog-board.core.surface-artifacts", sessions: "workbench.catalog-board.core.surface-sessions",
+} as const satisfies Readonly<Record<PlatformSurfaceId | "home" | "market", string>>;
 
-/** The workbench's own surfaces that draw a glyph without being a plugin: they are not in any Manifest, so the board names them here. */
-function surfaceGlyphs(say: CatalogSay): readonly CatalogPluginIcon[] {
-  return [
-    { id: "home", name: say("workbench.catalog-board.core.surface-home"), icon: "home" },
-    { id: "characters", name: say(SURFACE_NAMES.characters), icon: "user" },
-    { id: "market", name: say("workbench.catalog-board.core.surface-market"), icon: "grid" },
-    ...PLATFORM_NAVIGATION.map(({ id, glyph }) => ({ id, name: say(SURFACE_NAMES[id]), icon: glyph })),
-  ];
-}
-
-/**
- * The icon inventory's plugin rows: the glyph each built-in plugin's Manifest declares (the one the rail, tabs and market draw), and
- * the platform's framed surfaces' (the plugin studio, 47-1 C), after the workbench's own surfaces.
- */
+/** The board draws the same tab icons as the shell, plus the Characters settings page. */
 function iconInventoryPlugins(say: CatalogSay): CatalogPluginIcon[] {
-  const glyphs = pluginTabGlyphs(), registered = registeredIconNames();
-  return [...surfaceGlyphs(say), ...[...builtinPluginDirectory(), ...hostSurfaceDirectory()].flatMap(entry => {
-    const glyph = registered.find(name => name === glyphs[entry.id]);
-    return glyph ? [{ id: entry.id, name: entry.name, icon: glyph }] : [];
-  })];
+  const directory = [...builtinPluginDirectory(), ...hostSurfaceDirectory()];
+  const icons = new Map(clientPluginDirectory(directory).map(({ id, icon }) => [id, icon]));
+  icons.set("characters", "user");
+  const surfaces = Object.entries(SURFACE_NAMES).map(([id, key]) => ({ id, name: say(key) }));
+  return [...surfaces, ...directory].map(({ id, name }) => ({ id, name, icon: icons.get(id)! }));
 }
 
 /**
@@ -232,14 +223,24 @@ const SPECIMEN_SCRIPT = `
  * held to the area's height (`cqh` of `.mw-catalog`, whose content box leaves out its 32px and 96px padding).
  */
 const BOARD_PAGE_STYLES = "body.mw-catalog-page .mw-catalog{position:relative;container-type:size}"
+  + ".mw-catalog-top h1 a{display:inline-flex;align-items:center;color:inherit;text-decoration:none}"
+  + "@media (max-width:760px),(pointer:coarse){.mw-catalog-top h1 a{min-height:44px}}"
   + "body.mw-catalog-page .mw-catalog__index{top:16px;max-height:calc(100cqh + 64px);overflow-y:auto;overscroll-behavior:contain}";
 
+/** The board's address for a chapter's page, and for a section on it, in a language (`/__ui/catalog?chapter=<id>&lang=<tag>#<section>`). */
+function catalogPageHref(lang: WebLocale, chapter?: CatalogChapterId | "all", section?: string): string {
+  const query = new URLSearchParams({ ...(chapter ? { chapter } : {}), lang });
+  return `/__ui/catalog?${query}${section ? `#${encodeURIComponent(section)}` : ""}`;
+}
+
 /**
+ * `page` is which page of the board is drawn: the overview, one chapter, or every chapter on one page (the default; the
+ * Host's board opens on the overview).
  * `say` is the page's translator and `lang` its language, which the board's own switch picks: the conditions, Assistant and
  * plugin-row sections are written through it and their frames start in it (the sections keep the same sample structure). `environment` is the
  * 语言与文字 section (`renderEnvironmentSection`), drawn by the Host, which has the language scopes its two renders need; without it the board has none. This entry also supplies the text environment for the presentation forms.
  */
-export function renderMolisWorkPrimitiveCatalog(say: (text: string, values?: Record<string, string | number>) => string = t, lang: WebLocale = DEFAULT_WEB_LOCALE, environment = "", appearance?: WorkbenchAppearance, delivery?: string): string {
+export function renderMolisWorkPrimitiveCatalog(say: (text: string, values?: Record<string, string | number>) => string = t, lang: WebLocale = DEFAULT_WEB_LOCALE, environment = "", appearance?: WorkbenchAppearance, delivery?: string, page: CatalogPage | { readonly section: string } = "all"): string {
   const boardSay: CatalogSay = say === t ? catalogBoardSay(lang) : say;
   const languages = renderToggleGroup({
     label: say("workbench.primitive-catalog.language"),
@@ -254,45 +255,19 @@ export function renderMolisWorkPrimitiveCatalog(say: (text: string, values?: Rec
     ],
   });
   const directory = builtinPluginDirectory();
-  const extraLinks = `<a href="#foundation" title="${t("workbench.primitive-catalog.foundation")}">${t("workbench.primitive-catalog.foundation")}</a>`
-    + `<a href="#conditions" title="${say("workbench.primitive-catalog.conditions-states")}">${say("workbench.primitive-catalog.conditions-states")}</a>`
-    + `<a href="#assistant" title="${say("workbench.primitive-catalog.assistant-information-works")}">${say("workbench.primitive-catalog.assistant-information-works")}</a>`
-    + `<a href="#plugin-rows" title="${say("workbench.primitive-catalog.plugin-rows")}">${say("workbench.primitive-catalog.plugin-rows")}</a>`
-    + `<a href="#service-connections" title="${say("workbench.primitive-catalog.service-connections")}">${say("workbench.primitive-catalog.service-connections")}</a>`
-    + `<a href="#return-trips" title="${say("workbench.primitive-catalog.back-where-were")}">${say("workbench.primitive-catalog.back-where-were")}</a>`
-    + `<a href="#settings-rows" title="${say("workbench.settings-row-specimens.title")}">${say("workbench.settings-row-specimens.title")}</a>`
-    + `<a href="#platform-area" title="${say("workbench.primitive-catalog.platform-area")}">${say("workbench.primitive-catalog.platform-area")}</a>`
-    + `<a href="#connection-need" title="${say("workbench.primitive-catalog.connection-card-place-platform-area")}">${say("workbench.primitive-catalog.connection-card-place-platform-area")}</a>`
-    + `<a href="#install-sheet" title="${say("workbench.package-install-specimens.install-sheet-in-place-platform-area")}">${say("workbench.package-install-specimens.install-sheet-in-place-platform-area")}</a>`
-    + `<a href="#bar" title="${t("workbench.primitive-catalog.bar-and-overlays")}">${t("workbench.primitive-catalog.bar-and-overlays")}</a>`
-    + `<a href="#collab" title="${say("workbench.primitive-catalog.collaboration-parts")}">${say("workbench.primitive-catalog.collaboration-parts")}</a>`
-    + `<a href="#session-sources" title="${t("workbench.session-source-specimens.title")}">${t("workbench.session-source-specimens.title")}</a>`
-    + `<a href="#navigation" title="${say("workbench.primitive-catalog.workbench-navigation")}">${say("workbench.primitive-catalog.workbench-navigation")}</a>`
-    + renderWorkLineIndexLink()
-    + `<a href="#subtask-conversation">${t("workbench.subtask-conversation.title")}</a>`
-    + `<a href="#on-demand-help" title="${t("workbench.on-demand-help-specimens.title")}">${t("workbench.on-demand-help-specimens.title")}</a>`
-    + (environment ? `<a href="#environment" title="${t("workbench.env.title")}">${t("workbench.env.title")}</a>` : "");
-  const extraSections = [
-    renderFoundationSection(boardSay),
-    renderConditionsSection(say, lang),
-    renderAssistantBoardSection(say, lang),
-    renderPluginRowsSection(say, lang),
-    renderServiceConnectionSection(say),
-    renderReturnTripSection(say),
-    renderSettingsRowsSection(),
-    renderPlatformAreaSection(say, lang),
-    renderConnectionNeedSection(boardSay),
-    renderPackageInstallSection(say),
-    renderBarSection(boardSay, lang),
-    renderCollabSection(boardSay),
-    renderSessionSourceSection(),
-    renderNavigationSection(say, lang),
-    renderWorkLineSection(lang),
-    renderSubtaskConversationSection(),
-    renderOnDemandHelpSection(say),
-    environment,
-  ].filter(Boolean).join("\n    ");
-  const catalog = renderPrimitiveCatalog({
+  // The workbench's own surfaces, each in the chapter whose question it answers; the board reads its directory and counts from them.
+  const hostSections: CatalogHostSections[] = [
+    { chapter: "language", html: [renderConditionsSection(say, lang), environment].filter(Boolean).join("\n") },
+    { chapter: "feedback", html: renderOnDemandHelpSection(say) },
+    { chapter: "lists", html: [renderSettingsRowsSection(), renderPluginRowsSection(say, lang)].join("\n") },
+    { chapter: "motion", html: renderFoundationSection(boardSay) },
+    { chapter: "platform", html: [
+      renderAssistantBoardSection(say, lang), renderSubtaskConversationSection(), renderServiceConnectionSection(say), renderConnectionNeedSection(boardSay),
+      renderPackageInstallSection(say), renderPlatformAreaSection(say, lang), renderReturnTripSection(say), renderCollabSection(boardSay), renderSessionSourceSection(),
+    ].join("\n") },
+    { chapter: "shell", html: [renderBarSection(boardSay, lang), renderNavigationSection(say, lang), renderWorkLineSection(lang)].join("\n") },
+  ];
+  const options: CatalogOptions = {
     plugins: iconInventoryPlugins(boardSay),
     say: boardSay,
     delivery,
@@ -302,13 +277,11 @@ export function renderMolisWorkPrimitiveCatalog(say: (text: string, values?: Rec
         id: entry.plugin_id, name: entry.name, declared: (manifestFor(entry.id)?.presentation?.objects.length ?? 0) > 0,
       })),
     } : {}),
-    extraChapters: [{
-      title: say("workbench.primitive-catalog.platform-area"),
-      linksHtml: extraLinks,
-      sectionsHtml: extraSections,
-      count: environment ? 18 : 17,
-    }],
-  });
+    hostSections,
+    ...(typeof page === "string" ? { page } : { section: page.section }),
+    href: (chapter, section) => catalogPageHref(lang, chapter, section),
+  };
+  const catalog = renderPrimitiveCatalog(options);
   return `<!doctype html>
 <html lang="${htmlLangFor(lang)}">
 <head>
@@ -324,7 +297,7 @@ export function renderMolisWorkPrimitiveCatalog(say: (text: string, values?: Rec
 <body class="mw-catalog-page settings-page">
   ${renderIconSprite()}
   <header class="mw-catalog-top">
-    <h1>Molis Work ${t("workbench.primitive-catalog.component-board")}</h1>
+    <h1><a href="${catalogPageHref(lang)}">Molis Work ${t("workbench.primitive-catalog.component-board")}</a></h1>
     <div class="mw-catalog-top__tools">${languages}${themes}</div>
   </header>
   ${catalog}

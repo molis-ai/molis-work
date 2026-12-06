@@ -7,7 +7,7 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LocalActionGatewayClient, LocalProjectDatabase, MolisWorkLocalHost, openProjectVersionStores, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
 import { createActionMcpPorts, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { parseCsv } from "@molis-ai/molis-work-plugin-dataset";
+import { parseCsv, DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
 import { datasetContent } from "@molis-ai/molis-work-plugin-dataset/contract";
 import { openDatasetStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { serveTestHost, type TestHostServer } from "./fixtures/test-home.js";
@@ -82,7 +82,7 @@ test("W5-01-DATASET-02: Dataset standard MCP preserves tables and publications a
   dataset = (await call(writer, "rollback", { id: dataset.id, version_id: version.id })).dataset;
   assert.deepEqual(dataset.columns, original.columns); assert.deepEqual(dataset.rows, original.rows);
   assert.equal((await call(reader, "versions", { id: dataset.id })).versions[0].id, version.id);
-  const db = openPartitionLibraryDatabase(home, a.project_id, "dataset");
+  const db = openPartitionLibraryDatabase(home, a.project_id, DATASET_PLUGIN_ID);
   try {
     const sentinel = (await call(writer, "create", { title: "Constraint fixture" })).dataset;
     const fixedSentinel = (await call(writer, "promote", { id: sentinel.id })).dataset;

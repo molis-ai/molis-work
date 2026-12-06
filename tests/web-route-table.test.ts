@@ -35,7 +35,6 @@ const HOME_PROBES: Probe[] = [
   { method: "GET", path: "/functions", html: true },
   { method: "GET", path: "/settings", html: true },
   { method: "GET", path: "/settings/connectors", html: true },
-  { method: "GET", path: "/settings/mcp", html: true },
   { method: "GET", path: "/settings/functions", html: true },
   { method: "GET", path: "/__ui/catalog", html: true },
   { method: "GET", path: "/api/agent-definitions/" },
@@ -160,7 +159,7 @@ const PROJECT_PROBES: Probe[] = [
   { method: "GET", path: "/api/stage/feed" },
   { method: "GET", path: "/api/panels" },
   { method: "GET", path: "/api/panels/no-such-panel" },
-  // RAC-2561 / PEQ-17: work terminals live at the platform route `/api/work-terminals/:pluginId/:kind/:id`; the old panel and Goals terminal routes are gone.
+  // RAC-2561, decision 77: the old panel and Goals terminal routes and the object work-terminal route are all gone.
   { method: "GET", path: "/api/goals/no-such-goal/panels" },
   { method: "POST", path: "/api/goals/no-such-goal/panels", body: { runtime_kind: "generic", command: "/bin/sh" } },
   { method: "POST", path: "/api/panels/no-such-panel/reopen", body: {} },
@@ -272,13 +271,11 @@ test("W5-07: every address reaches the same handler, in the same order, and the 
   assert.equal(capsule.status, 404, "PEQ-13: /desktop/capsule route is removed");
 });
 
-test("RAC-2561 PEQ-17 retired panel and Goals terminal routes are gone; the platform work-terminals route answers for any object", () => {
+test("RAC-2561 decision 77 retired panel, Goals terminal and object work-terminal routes are gone", () => {
   const routes = JSON.parse(readFileSync(SNAPSHOT, "utf8")) as Record<string, { status: number; error?: string }>;
   const gone = ["GET <project>/api/panels", "GET <project>/api/panels/no-such-panel", "GET <project>/api/goals/no-such-goal/panels",
     "POST <project>/api/goals/no-such-goal/panels", "POST <project>/api/panels/no-such-panel/reopen",
-    "GET <project>/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/no-such-goal/terminals"];
+    "GET <project>/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/no-such-goal/terminals",
+    "GET <project>/api/work-terminals/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goal/no-such-goal"];
   for (const key of gone) assert.deepEqual([key, routes[key]?.status, routes[key]?.error], [key, 404, "页面或接口不存在"]);
-  const terminals = routes["GET <project>/api/work-terminals/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goal/no-such-goal"];
-  assert.ok(terminals, "the platform work-terminals probe is pinned");
-  assert.notEqual(terminals.error, "页面或接口不存在", "the platform work-terminals route answers, not the missing-route fallback");
 });

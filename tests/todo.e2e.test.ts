@@ -156,9 +156,10 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
 });
 
 test("113-B2 Todo continues the list and history, and an Assistant edit reaches the open detail", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome });
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, homeDirectory, localHost } = browser;
+  assert.ok(localHost);
   const { click, evaluate, waitFor } = await pluginFrameBrowser(t, browser, "todo");
   const store = openTodoStore(homeDirectory, undefined, projectId!);
   const access = { actor: "user" as const, actorId: "test" };

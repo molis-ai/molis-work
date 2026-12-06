@@ -2,8 +2,8 @@
  * A plugin's own files in the Home: the root and top-level entries are what its Manifest declares (`owner_files`, PG-102), like any
  * plugin's; the Host gives the service to a definition on its start list, whose root its store registry holds as this plugin's
  * (the root may also be the directory of the plugin's own library; the library's files are not among the entries), and to an installed
- * code package, whose root is that installation's own folder: in a project, `<Home>/projects/<project>/plugin-files/<install>/<store_name>`;
- * on the Home Runtime, `<Home>/plugin-files/<install>/<store_name>` (S-64).
+ * code package, whose root is that installation's own folder: in a project, `<Home>/projects/<project>/plugin-files/<owner>/`; on the Home
+ * Runtime, `<Home>/plugin-files/<owner>/` (S-64). The owner key is the plugin's UUID; the plugin names no folder.
  * A code package in the ExtensionHost gets the same client with no location: its `rootPath()` is refused (RAC-354).
  *
  * Inside the plugin's own action (or a background job that action started) the call needs the action to declare the file permission
@@ -33,7 +33,6 @@ export interface PluginOwnerFilesClient extends PluginOwnerFilesReader {
   write<Result>(run: (writer: PluginOwnerFilesWriter) => Result | PromiseLike<Result>): Promise<Result>;
 }
 export interface PluginOwnerFilesDeclaration {
-  readonly store_name: string;
   readonly entries: readonly PluginOwnerFileEntry[];
   readonly read_permission: string;
   readonly write_permission: string;

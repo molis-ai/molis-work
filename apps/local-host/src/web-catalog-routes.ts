@@ -1,3 +1,4 @@
+import { pluginPagesFor } from "./plugin-page-authority.js";
 import { liftRollbackHold } from "./installer/home-rollback.js";
 import { hostErrors } from "./host-errors.js";
 import { dismissUpgradeNotice, upgradeNoticeFor } from "./home-unavailable-owners.js";
@@ -88,12 +89,6 @@ function projectPluginSetter({ localHost, composition, serverOptions }: CatalogR
 export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
   { id: "settings-address", handle: ({ request, response, url, serverOptions, composition }) => redirectSettingsAddress(request, response, url, serverOptions.homeDirectory,
     () => composition.projectSettings.settingsProjects(serverOptions.homeDirectory), composition.isDesktopShellRequest(request, url), MOVED_SETTINGS_ADDRESSES) },
-  { id: "capabilities-redirect", handle: ({ request, response, url }) => {
-    if (!(request.method === "GET" && url.pathname === "/capabilities")) return false;
-    response.writeHead(302, { location: `/capabilities/library${url.search}`, ...noStore });
-    response.end();
-    return true;
-  } },
   // What the project chooser shows of a project it is only looking at.
   { id: "project-arrival", handle: ({ request, response, url, serverOptions, localHost, composition }) => {
     if (!serverOptions.homeDirectory) return false;
@@ -189,6 +184,7 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
       opened: Object.fromEntries(Object.entries(remembered.projects).flatMap(([id, record]) => record.last_opened_at ? [[id, record.last_opened_at]] : [])),
       ...(notice ? { upgrade_notice: notice } : {}),
       plugin_directory: await pagePluginDirectory(localHost.homePlugins),
+      eventCursor: serverOptions.homeDirectory ? pluginPagesFor(serverOptions.homeDirectory).events.cursor : undefined,
     }));
     return true;
   } },

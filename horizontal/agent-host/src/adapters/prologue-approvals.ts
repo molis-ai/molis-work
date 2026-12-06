@@ -163,7 +163,6 @@ export class PrologueApprovalBridge {
       kind: input.kind,
       document: input.document,
       requested_at: this.#queue.get(reviewId)?.requested_at ?? this.#now().toISOString(),
-      expires_at: deadline === undefined ? null : new Date(deadline).toISOString(),
     });
     if (!this.#pendingByReview.has(request.review_id)) {
       const pendingRef = { ...input.pending.ref };

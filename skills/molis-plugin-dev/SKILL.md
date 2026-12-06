@@ -104,7 +104,7 @@ description: The single standard for building Molis Work plugins, hand-written o
 16. 接到运行处：本仓库产品走 [host.md](host.md)；仓库外样例走 [authoring.md](authoring.md)。**Manifest 写完不等于能看见。**
     通用到点提醒使用公共目录的 `reminders.add/cancel`，由 Schedule 持久化和投递 Inbox；不要在 Builder 或插件里另建提醒计时器。安装身份来自调用上下文（稳定插件 UUID）；daily/weekly 是固定间隔。运行插件 operation 的 `schedules.*` 是另一条调用链，不能把提醒当作代码执行。
     定时任务、提醒与后台唤醒等跨时间权限统一收口至平台轻量权限服务层（UnifiedPermissionService），以稳定插件 UUID 为键——**用户创建定时任务/工作流本身即行为即授权（默认长期有效，卸载重装同一插件不清理既有权限）**，不再使用随机 `installation_generation` 或私有权限快照导致重装静默丢权；只有用户显式选择「仅允许本次」或主动手动撤销（`C-09`）才停止执行。
-    启动或注册执行器不能自行清空队列补跑，只能由新的 Scheduler lease 唤醒持久 pending；**已派出但结果未知的外部动作仍停止后续排期，先核对真实外部结果，绝不假定失败而自动重试**。旧定时 operation 与未知结果可在 Schedule 查看原输入和历史，用 `schedule.reminders.recover` / `schedule.operations.recover` 明确 resume/retry/skip。
+    启动或注册执行器不能自行清空队列补跑，只能由新的 Scheduler lease 唤醒持久 pending；**已派出但结果未知的外部动作仍停止后续排期，先核对真实外部结果，绝不假定失败而自动重试**。管理者用 `schedule.reminders.recover` 恢复旧提醒，用 `schedule.operations.recover` 恢复定时操作或决定 retry/skip。两者都在写入时解析当前运行的安装。retry/skip 可用 `occurrence_due_at` 指明要处理的那一次。
 17. **不设插件版本号，升级视作安装新插件（决定 70）**：插件不再声明 SemVer `version` 或 `upgrade_compatibility` / `upgrades` 原地升级链；发布新版即分配新 UUID、以独立新插件安装并拥有独立分区库，旧插件原样保留不破坏。仅当新插件确有数据迁移需求时，由新插件主动声明所替代的旧插件 UUID（`supersedes`）并调用平台提供的轻量可选迁移工具（受控只读访问旧插件分库/文件并可选引导用户一键继承旧权限）。卸载或重装同一插件 UUID 绝不清理既有的长期授权。细则见 [elements.md · 升级与可选迁移](elements.md#版本升级)。
 
 ## 要素怎么选（别全要）
@@ -135,6 +135,9 @@ description: The single standard for building Molis Work plugins, hand-written o
 
 <a id="防线前移插件性能存储与顺畅体验最佳实践"></a>
 ## 不干涉原则、防线前移与插件创作台（Coding Agent）
+
+When a plugin offers a Character for a task, send the personal or project member ID through the public role contract. The Host resolves its current content for each round. The plugin can keep the stable selection for the next round.
+
 
 **【不干涉原则 / 不越俎代庖】（决定 70）**：平台在运行期只强制守住 `C-01..C-12` 12 条真正的安全底线（密钥隔离、敏感路径红线、AI/插件 SSRF、防注入、跨项目隔离、不可逆外部发送/真实删除确认、撤权即停写、统一单扩展进程与 `srcdoc` 隔离及独立分区库边界与禁 npm lifecycle scripts、单写主人）与 `UnifiedPermissionService`（含同域跨能力默认放行）。**平台不干涉插件的使用过程、行为、决定与表现**（不盲注全局 DOM/滚动条劫持脚本、不以审美/颜色/文案/多语全等拒装拒渲、不以 `query` 纯洁性封杀 `POST`/GraphQL/模型调用/缓存、不以微限额或 `output_schema` 强杀或弃果）；**插件也不替用户做判断**（不拒存未完成草稿、不阻断归档/删除/编辑、不强迫填理由或叠冗余弹窗、不以单人 CAS 阻断保存）。
 
@@ -186,7 +189,7 @@ description: The single standard for building Molis Work plugins, hand-written o
 - 对象上下文读取、`result_subject`、版本前提、`data-assistant-context` 与助理通知（[continuity.md](continuity.md)）
 - 选区动作（`fragment_offer_choices`）、创建入口 `intake`、追加 `attach`、选项的 `places`、侧栏视图的 `objects`（[contextual.md](contextual.md)）
 - 技能声明（`methods`、`SKILL.md` frontmatter）、内容包打包、技能目录的三档，以及能力包的条目、上报与导出导回（[skills-and-kits.md](skills-and-kits.md)）
-- 统一工作分区的 Manifest 字段：`databases.partition`、`overview_projection` 与 SDK `overviewRows`、`push`、`market`、`dependencies`、`person_settings`（[partitions.md](partitions.md)）
+- 统一工作分区的 Manifest 字段：`databases.partition`、`overview_projection` 与 SDK `overviewRows`、`attention` 与 `ATTENTION_TABLE_SQL`、SDK `attentionEntries`、`push`、`market`、`dependencies`、`person_settings`（[partitions.md](partitions.md)）
 - 平台聚合与协作协议（`S01..S22` Opt-In Manifest 块、统一 `refresh` 策略与动作、前端 `onRefresh`、精准作用域 `invalidate(target)`、游标分页/流式/`BlobHandle` 原语及 Plugin Studio `Advanced Settings` 平台适配指引，[elements.md](elements.md#manifest-scenarios)）
 
 只改实现、合同没变：不必改 Skill。合同变了只改代码：任务没完。

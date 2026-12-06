@@ -3,7 +3,7 @@ import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { readProductEnv, readStorageSpace, resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import { resolveConfiguredHome } from "./product-home.js";
-import { bindStandaloneReviewActions, catalogManagementProject, residentManagementActions, reviewOnly, upgradeOlderCatalog } from "./management-action-client.js";
+import { bindStandaloneReviewActions, catalogManagementProject, catalogManagementProjects, residentManagementActions, reviewOnly, upgradeOlderCatalog } from "./management-action-client.js";
 import {connectResidentAccount,type ResidentAccountConnection} from "./resident-account-connection.js";
 import {NATIVE_SESSION_FILE} from "./personal-native-session.js";
 import {WEB_CONTROL_TOKEN_RELATIVE_PATH} from "./web-control-token.js";
@@ -29,11 +29,14 @@ export async function runV1CliScoped(args: string[], options: V1CliOptions): Pro
     printV1Help();
     return 0;
   }
-  // A flag right after a valueless --db would be read as its value and name a database after the flag (`--json`).
-  const flagValue = value(args, "--db");
-  const location = flagValue?.startsWith("--") ? undefined : namedDatabasePath(flagValue);
-  if (!location) throw new Error(cliText("workbench.cli.protocol-db-required"));
+  // A flag right after a valueless --db or --project would be read as its value and name a database after the flag (`--json`).
+  const flagValue = value(args, "--db"), projectValue = value(args, "--project")?.trim();
   let home = options.homeDirectory ?? resolveConfiguredHome();
+  const named = projectValue && !projectValue.startsWith("--") ? catalogProjectNamed(home, projectValue) : undefined;
+  const typed = flagValue?.startsWith("--") ? undefined : namedDatabasePath(flagValue);
+  const location = named?.database_path ?? typed;
+  if (!location) throw new Error(cliText("workbench.cli.protocol-db-required"));
+  if (named && typed && !sameFile(named.database_path, typed)) throw new ActionError("actions.scope_mismatch", cliText("workbench.cli.protocol-project-mismatch"));
   const origin=options.actionServiceUrl??readProductEnv("WEB_URL")??homeHostUrl(home);
   let connected:ResidentAccountConnection|undefined;
   let allowLocalFallback=!!options.localHost||options.homeDirectory!==undefined;
@@ -56,7 +59,7 @@ export async function runV1CliScoped(args: string[], options: V1CliOptions): Pro
   const ownsLocalHost = !options.localHost;
   let reference = molisWorkHostProjectReference({
     databasePath,
-    projectId: String(input.project_id ?? value(args, "--project-id") ?? `database:${databasePath}`),
+    projectId: String(input.project_id ?? value(args, "--project-id") ?? named?.project_id ?? `database:${databasePath}`),
   });
   let homeProject = false;
   const fallback = () => {
@@ -82,6 +85,24 @@ export async function runV1CliScoped(args: string[], options: V1CliOptions): Pro
     });
   } finally { if (ownsLocalHost) await localHost?.close(); }
 }
+
+/**
+ * `--project <id|name>` (BLIND-15): the Home's catalog names the project's library, so nobody types its path. An id is taken before a name;
+ * a name that several projects share is refused with each of their ids, for the person to pick one.
+ */
+function catalogProjectNamed(home: string, wanted: string): { readonly project_id: string; readonly database_path: string } {
+  const projects = catalogManagementProjects(home);
+  const byId = projects.find(project => project.project_id === wanted);
+  const matches = byId ? [byId] : projects.filter(project => project.display_name === wanted);
+  if (matches.length === 0) throw new ActionError("actions.missing", cliText("workbench.cli.protocol-project-unknown", { project: wanted }));
+  if (matches.length > 1) {
+    throw new ActionError("actions.subject_ambiguous", cliText("workbench.cli.protocol-project-ambiguous",
+      { project: wanted, candidates: matches.map(project => `\n  ${project.project_id}`).join("") }));
+  }
+  return { project_id: matches[0]!.project_id, database_path: matches[0]!.database_path };
+}
+
+const sameFile = (a: string, b: string) => existsSync(a) && existsSync(b) ? realpathSync(a) === realpathSync(b) : path.resolve(a) === path.resolve(b);
 
 /** Resolve the existing ancestor too: an alias outside Home can still name a Home database that does not exist yet. */
 function databaseInHome(home: string, database: string): boolean {

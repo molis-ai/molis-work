@@ -88,7 +88,7 @@ test('S-110 PCSYNC-01 identical blob digests in separate namespaces retain indep
 test('S-110 PCSYNC-01 cross-namespace cached ciphertext is rejected without redownload or owner writes',async t=>{
   const f=fixture(t,true),a=f.create();await a.run();a.close();const saved=f.snapshot();
   f.db(c=>c.prepare('UPDATE sync_blob_parts SET bytes=? WHERE namespace=?').run(saved.parts[0]!.bytes,saved.parts[1]!.namespace));
-  const before=f.snapshot();f.healthy();const b=f.create();await b.run();assert.match(b.status().error??'',/需要处理/);
+  const before=f.snapshot();f.healthy();const b=f.create();await b.run();assert.equal(b.status().error,null);assert.equal(b.status().progress.failures,1);
   assert.equal(f.commits,1,'only the untampered namespace may commit');assert.equal(f.chunks,2,'corrupted protected parts do not fall back to a fresh plaintext download');
   const other=String(saved.parts[1]!.namespace);assert.deepEqual(f.snapshot().parts,before.parts.filter(row=>row.namespace===other));
 });

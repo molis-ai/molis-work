@@ -3,6 +3,7 @@ import {SYNC_COMPARISON_SCRIPT} from './settings-sync-comparison.js';
 import {SYNC_PROJECT_RECYCLE_SCRIPT} from './settings-sync-projects.js';
 import {SYNC_CLOUD_HISTORY_SCRIPT} from './settings-sync-history.js';
 import { syncSelectionGraph } from './sync-selections.js';
+import {SYNC_TRANSFER_TEXT_SCRIPT} from './sync-indicator.js';
 
 export function renderSyncSettings(_L:(text:string)=>string):string {
   return `<section class="settings-document" data-sync-settings aria-labelledby="settings-title">
@@ -40,10 +41,12 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
     if(!root)return;
     if(mounted.has(root)){mounted.get(root)();return;}
     const readText=globalThis.t.text;
+    ${SYNC_TRANSFER_TEXT_SCRIPT}
+    const runningText=data=>transferText(data.continuing?"workbench.settings-sync.continuing":"workbench.settings-sync.syncing",data.transfer);
     const form=root.querySelector('[data-sync-form]'),fields=root.querySelector('[data-sync-fields]');
     const selectionNotice=root.querySelector('[data-sync-selection-notice]');
     const status=root.querySelector('[data-sync-status]'),error=root.querySelector('[data-sync-error]'),retry=root.querySelector('[data-sync-retry]');
-    let state=null,busy=false,dirty=false,listSnapshot=null,readGeneration=0,loading=false,retryAction;
+    let state=null,busy=false,dirty=false,listSnapshot=null,readGeneration=0,loading=false,retryAction,manualRun=false;
     const node=(tag,cls,text)=>{const el=document.createElement(tag);el.className=cls;if(text)el.textContent=text;return el;};
     const namespace=(s)=>JSON.stringify([s.plugin_id,s.publisher_id,s.publisher_signature,s.collection_id,s.schema_version]);
     const request=(path,body,method,base='/api/sync')=>molisWorkRequest(base+path,{method:method||'GET',headers:state?.policy?.spaceId?{'x-molis-sync-space':state.policy.spaceId}:{},...(body===undefined?{}:{body}),fallback:readText("workbench.settings-sync.sync-temporarily-unavailable")});
@@ -363,9 +366,9 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
       root.querySelector('[data-sync-automatic]').checked=data.device.automatic===true;
       root.querySelector('[data-sync-selection-unavailable]').hidden=!data.unavailable.length;
       if(!draft)selectionNote();
-      const progress=data.progress,tx=data.transfer;
+      const progress=data.progress;
       status.dataset.syncComplete=String(progress.complete);
-      status.textContent=data.running?readText("workbench.settings-sync.syncing")+(tx&&tx.total>0?' '+(tx.done/1e6).toFixed(1)+'/'+(tx.total/1e6).toFixed(1)+' MB':''):!progress.selected?readText("workbench.settings-sync.choose-content-sync"):progress.complete?readText("workbench.settings-sync.selected-content-synced-last-check"):data.error||progress.conflicts||progress.waiting||progress.failures||progress.unavailable?readText("workbench.settings-sync.sync-not-complete"):progress.pending?readText("workbench.settings-sync.waiting-sync"):readText("workbench.settings-sync.sync-has-not-started");
+      status.textContent=data.running?runningText(data):!progress.selected?readText("workbench.settings-sync.choose-content-sync"):progress.complete?readText("workbench.settings-sync.selected-content-synced-last-check"):data.error||progress.conflicts||progress.waiting||progress.failures||progress.unavailable?readText("workbench.settings-sync.sync-not-complete"):progress.pending?readText("workbench.settings-sync.waiting-sync"):readText("workbench.settings-sync.sync-has-not-started");
       const counts=[[readText("workbench.settings-sync.pending-upload"),progress.pending],[readText("workbench.settings-sync.conflict"),progress.conflicts],[readText("workbench.settings-sync.waiting-linked-assets"),progress.waiting],[readText("workbench.settings-sync.items-needing-attention"),progress.failures],[readText("workbench.settings-sync.unavailable-collections"),progress.unavailable]].filter(([,count])=>count).map(([label,count])=>label+' '+count);
       if(counts.length)status.textContent+=' · '+counts.join(' · ');
       if(data.lastSuccess)status.textContent+=' · '+readText("workbench.settings-sync.last-completed")+' '+readText("common.generated.formatted",{value:{kind:"date",at:data.lastSuccess,style:"datetime-with-seconds"}});
@@ -374,7 +377,8 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
         renderLists(data,draft);
         listSnapshot=snapshot;
       }
-      error.hidden=!data.error;error.textContent=data.error?data.error:'';
+      error.hidden=!data.error;
+      error.textContent=data.continuationStalled?readText("workbench.settings-sync.continuation-stalled"):data.error||'';
     };
     const act=async(work,deviceOnly=false,propagate=false,onRetry=()=>dirty?form.requestSubmit():load())=>{
       if(busy){if(propagate)throw new Error(readText("workbench.settings-sync.syncing"));return;}busy=true;retryAction=onRetry;readGeneration++;error.hidden=true;retry.hidden=true;
@@ -439,7 +443,11 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
     const runNow=()=>{
       if(dirty){error.textContent=readText("workbench.settings-sync.save-before-syncing");error.hidden=false;return;}
       if(!busy){status.dataset.syncComplete='false';status.textContent=readText("workbench.settings-sync.syncing");}
-      void act(()=>request('/run',{},'POST'),false,false,runNow);
+      void act(async()=>{
+        manualRun=true;
+        try{return await request('/run',{},'POST');}
+        finally{manualRun=false;}
+      },false,false,runNow);
     };
     root.querySelector('[data-sync-run]').addEventListener('click',runNow);
     const reload=()=>act(()=>request(''),false,false,reload);
@@ -495,7 +503,19 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
       }catch(failure){error.hidden=false;error.textContent=failure.message;}
     });
     retry.addEventListener('click',()=>retryAction?.());load();
-    const timer=setInterval(()=>{if(!root.isConnected){clearInterval(timer);return;}if(!document.hidden&&root.getClientRects().length&&!busy&&!dirty&&retry.hidden&&!root.contains(document.activeElement))load();},5000);
+    const timer=setInterval(async()=>{
+      if(!root.isConnected){clearInterval(timer);return;}
+      if(document.hidden||!root.getClientRects().length)return;
+      if(manualRun){
+        const generation=readGeneration;
+        try{
+          const value=await request('?view=indicator');
+          if(root.isConnected&&manualRun&&generation===readGeneration&&value.running)status.textContent=runningText(value);
+        }catch{
+          // The manual request reports its own outcome.
+        }
+      }else if(!busy&&!dirty&&retry.hidden&&!root.contains(document.activeElement))void load();
+    },5000);
   };
   bind(document);document.addEventListener('molis-work:settings-embed',event=>bind(event.detail?.root||document));
 })();`;

@@ -1,11 +1,12 @@
 import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { ACCOUNT_CLIENT_SCRIPT } from "../scripts/account.js";
 import { t as uiText, escapeHtml, icon, renderEmpty, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { renderCaption, renderIconSprite, renderWordmark, THEME_BOOTSTRAP_SCRIPT } from "@molis-ai/molis-work-design-system";
+import { renderCaption, renderIconSprite, renderWordmark, THEME_BOOTSTRAP_SCRIPT, MOLIS_WORK_THEME_STORAGE_KEY } from "@molis-ai/molis-work-design-system";
 import { homePluginSideTabs } from "../home-plugin-navigation.js";
 import { renderSidePanel, renderSideStrip, SIDE_PANEL_SCRIPT, SIDE_PANEL_STYLES } from "../side-panel.js";
 import { ACCOUNT_REGISTRATION_BODY, NO_FAVICON_LINK, renderShellEnvironmentBadge, renderWorkbenchDocument } from "../document-shell.js";
-import { createWorkbenchLocale } from "../i18n.js";
+import { WORKBENCH_LANGUAGES } from "../platform-languages.js";
+import { createWorkbenchLocale, LOCALE_COOKIE } from "../i18n.js";
 import { renderInlinePageText, renderLanguageHead, type InlinePageText } from "../language-resource.js";
 import { appearanceClientTag, appearanceHead, type WorkbenchAppearance, type WorkbenchAppearancePorts } from "../appearance-document.js";
 import { renderAppearanceNotice } from "../settings-appearance.js";
@@ -134,10 +135,16 @@ export function createArrivalShell(p: ArrivalShellPrimitives) {
 /** The same workbench document and account controls, without opening an anonymous business Home. */
 export function renderPersonalAccountEntry(controlToken: string, desktop: boolean, message?: string,
   locale: Pick<ReturnType<typeof createWorkbenchLocale>, "htmlLang"> = createWorkbenchLocale(() => "zh"), nativeBootstrap = "", installationLogin = false, environmentName?: "dev" | "test", appearance?: WorkbenchAppearance, methods?: readonly string[]): string {
+  const direct=installationLogin && !message;
+  const tools=direct?`<div class="account-tools">
+    <button class="mw-btn mw-btn--ghost" type="button" data-account-theme="${MOLIS_WORK_THEME_STORAGE_KEY}" aria-label="${escapeHtml(uiText.text("workbench.account.appearance"))}">${icon("sun")}${icon("moon")}</button>
+    <select data-account-language="${LOCALE_COOKIE}" aria-label="${escapeHtml(uiText.text("workbench.i18n.language"))}">
+      ${WORKBENCH_LANGUAGES.languages.map(language=>`<option value="${escapeHtml(language.tag)}" lang="${escapeHtml(language.html_lang)}"${language.html_lang===locale.htmlLang()?' selected':''}>${escapeHtml(language.name)}</option>`).join('')}
+    </select></div>`:"";
   return renderWorkbenchDocument({lang: locale.htmlLang(), title: "Molis Work",
     body_attributes: {class: "arrival-page immersive-workbench", "data-arrival": "welcome", "data-account-entry": true, "data-login-methods": methods ? JSON.stringify(methods) : null, "data-native-desktop": desktop ? "true" : null},
     head_html: `<meta name="molis-work-page-session" content="${escapeHtml(controlToken)}"><script>${THEME_BOOTSTRAP_SCRIPT}${desktop ? nativeBootstrap : ""}</script><link rel="stylesheet" href="/assets/molis-work-arrival.css">${appearanceHead(appearance)}${renderLanguageHead(locale.htmlLang())}`,
-    body_html: `${renderIconSprite()}<div class="arrival" data-screen="welcome"><header class="arrival-titlebar"${desktop ? ' data-tauri-drag-region="deep"' : ""}><span class="arrival-brand">${icon("brand")}${renderWordmark()}</span></header>
+    body_html: `${renderIconSprite()}<div class="arrival" data-screen="welcome"><header class="arrival-titlebar"${desktop ? ' data-tauri-drag-region="deep"' : ""}><span class="arrival-brand">${icon("brand")}${renderWordmark()}</span>${tools}</header>
       <main class="arrival-stage"><section class="mw-empty">
       <button type="button" data-unified-account-link hidden></button>
       <p role="status" data-account-entry-status>${escapeHtml(message ?? (installationLogin ? "" : uiText.text("workbench.shell.opening-sign-in")))}</p><button class="mw-btn mw-btn--secondary" type="button" data-account-entry-retry${message ? "" : " hidden"}>${escapeHtml(uiText.text("common.control.retry"))}</button></section></main></div>${renderShellEnvironmentBadge(environmentName)}

@@ -97,6 +97,10 @@ try {
     const nonce = new URL(login.loginUrl).searchParams.get('accountLogin');
     const { data: tx } = await submit('/api/account/auth/transactions', { purpose: 'LOGIN', method: 'GITHUB' }, nonce);
     const { data: started } = await submit('/api/account/auth/transactions/' + tx.handle + '/submit', { step: 'START_PROVIDER' }, nonce);
+    // LOGIN-08 The waiting page keeps its original cookie while the callback adopts a new one.
+    const waiting = fetch(origin + '/api/account/auth/transactions/' + tx.handle + '/wait', {
+      headers: { Origin: origin, Cookie: cookie, 'x-molis-work-control-token': control, 'x-molis-account-login': nonce },
+    });
     const url = await authorizeMockProvider(started.browserStartUrl, 'GITHUB', 'SUCCESS', 'mock-github-local');
     const reply = await new Promise((resolve, reject) => {
       http.get(url, { headers: { Cookie: cookie, 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' } }, resolve).on('error', reject);
@@ -105,6 +109,11 @@ try {
     for await (const chunk of reply) message += chunk;
     assert.equal(reply.statusCode, 200, message);
     assert.match(message, /验证完成/);
+    const event = await waiting;
+    assert.equal(event.status, 200);
+    const { data: consumed } = await event.json();
+    assert.equal(consumed.status, 'CONSUMED');
+    assert.equal(consumed.account.state, 'AUTHENTICATED');
     const sessionCookie = reply.headers['set-cookie'].find(value => value.startsWith('molis-work-session=')).split(';')[0];
     const status = await fetch(origin + '/api/personal/status', { headers: { Connection: 'close', Cookie: sessionCookie } });
     assert.ok((await status.json()).identity?.userId);

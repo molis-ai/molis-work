@@ -14,7 +14,7 @@ interface InstallationLogin {
   expires:number;
   complete:boolean;
   assertCurrent():void;
-  completeLogin(response:ServerResponse, verified?:AccountView):Promise<AccountView>;
+  completeLogin(response:ServerResponse, verified:AccountView|undefined, opening:()=>void):Promise<AccountView>;
   fail():void;
   accepts(request:IncomingMessage):boolean;
 }
@@ -22,6 +22,7 @@ interface InstallationLogin {
 export function createPersonalAccountProtocol(current:()=>InstallationLogin|null) {
   // An attach-only verification retires its candidate before the original tab receives the event.
   let completion: { nonce:string; handle:string; account:AccountView } | undefined;
+  const progress = new EventTarget();
   const owns=(request:IncomingMessage,url:URL)=>{
     const login=current();
     if(!login||login.expires<=Date.now()||!login.accepts(request))return false;
@@ -49,6 +50,25 @@ export function createPersonalAccountProtocol(current:()=>InstallationLogin|null
       const control:AccountCallControl={signal,assertCurrent:()=>{check();if(signal.aborted)throw accountErrors.cancelled('Installation login cancelled');}};
       try{const result=await operation(login.auth.sessions,control);control.assertCurrent();return result;}catch(error){if(error instanceof Error&&'code' in error&&error.code==='account.forbidden')throw error;control.assertCurrent();throw error;}
     };
+    // One local notification per submission, scoped to the verified page and attempt.
+    // It carries no identity and never reads the session or contacts Auth.
+    if(request.method==='GET'&&url.pathname==='/api/account/auth/login/opening'){
+      check();
+      const finish=()=>{
+        response.off('close',finish);
+        clearTimeout(timeout);
+        progress.removeEventListener(login.nonce,finish);
+        if (!response.destroyed) {
+          const attempt=current();
+          sendLocalWebJson(response,200,{data:{opening:attempt?.nonce===login.nonce&&attempt.complete}});
+        }
+      };
+      const timeout=setTimeout(finish,Math.min(60000,login.expires-Date.now()));
+      response.once('close',finish);
+      progress.addEventListener(login.nonce,finish,{once:true});
+      if(login.complete)finish();
+      return true;
+    }
     const binding:AccountHostBinding={home:'installation',configuration:JSON.stringify(login.auth.config),storage:undefined,fetch:undefined,assertAccountCurrent:check,
       session:()=>login.auth.sessions,run,matchesNativeCallback:(callback,origin)=>login.native&&login.auth.authentication.matchesNativeCallback(callback,origin),
       read:(origin,signal)=>run(origin,signal,async(manager,control)=>login.complete?manager.readSession(control):{state:'ANONYMOUS'}),
@@ -58,7 +78,7 @@ export function createPersonalAccountProtocol(current:()=>InstallationLogin|null
         const adopt=async (verified?:AccountView)=>{
           control.assertCurrent();
           try {
-            const account=await login.completeLogin(response,verified);
+            const account=await login.completeLogin(response,verified,()=>progress.dispatchEvent(new Event(login.nonce)));
             control.assertCurrent();
             return account;
           }catch(error){login.fail();throw error;}

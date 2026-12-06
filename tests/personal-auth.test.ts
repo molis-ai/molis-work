@@ -19,6 +19,20 @@ async function login(auth:PersonalAuth,email='alice@example.test'){
  await auth.authentication.submit(tx.handle,{step:'PASSWORD_LOGIN',email,password:'synthetic-fixture-password'},control);
  const result=await auth.authentication.submit(tx.handle,{step:'COMPLETE'},control);await auth.adoptLogin(false);auth.finishLogin();return result;
 }
+test('LOGIN-01 rejects a verified view for another user or login session before persistence',async()=>{
+ const {auth,values}=fixture();
+ await auth.begin(config.productOrigin+'/account/callback');
+ const tx=await auth.authentication.create({purpose:'LOGIN',method:'EMAIL_PASSWORD'},control);
+ await auth.authentication.submit(tx.handle,{step:'PASSWORD_LOGIN',email:'alice@example.test',password:'synthetic-fixture-password'},control);
+ const {account}=await auth.authentication.submit(tx.handle,{step:'COMPLETE'},control);
+ assert.ok(account?.state==='AUTHENTICATED');
+ const before=[...values];
+ await assert.rejects(auth.adoptLogin(false,{...account,user:{...account.user,userId:'someone-else'}}),{code:'account.forbidden'});
+ await assert.rejects(auth.adoptLogin(false,{...account,session:{...account.session,loginSessionId:'different-session'}}),{code:'account.forbidden'});
+ assert.deepEqual([...values],before);
+ assert.equal(auth.identity(),null);
+ auth.cancelLogin();
+});
 test('V2U-04 installation requires the complete Auth v1 environment, with one registered client',()=>{
  assert.deepEqual(personalCloudConfig({MOLIS_WORK_ACCOUNT_CONFIG:JSON.stringify(config)}),config);
  assert.equal(personalCloudConfig({MOLIS_WORK_AUTH_ORIGIN:config.authOrigin,MOLIS_WORK_AUTH_CLIENT_ID:config.clientId}),null);

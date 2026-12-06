@@ -247,6 +247,7 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
       await page.evaluate(`(() => {
         const form=document.querySelector('.account-dialog form');
         form.elements.address.value='alice@example.test';
+        form.elements.remember.checked=true;
         form.elements.password.value='synthetic-disposable-password';
         form.requestSubmit();
       })()`);
@@ -254,6 +255,9 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
       assert.equal(loginResponses.at(-1),'POST /api/account/auth/login/password 200',loginResponses.join(', '));
       await until(()=>returned);
       await page.wait("Boolean(document.querySelector('#mw-account-menu'))");
+      // LOGIN-07 Only the explicitly remembered display identifier survives the navigation.
+      assert.equal(await page.evaluate("localStorage.getItem('molis-work:remembered-identifier')"),'alice@example.test');
+      assert.equal(await page.evaluate("JSON.stringify(localStorage).includes('synthetic-disposable-password')"),false);
       assert.equal(entryStarts,1,'the first submit begins exactly one fresh login after 22 idle minutes');
       assert.equal(await page.evaluate("document.querySelector('.account-message')?.textContent || ''"),'',loginResponses.join(', '));
       assert.equal(await page.evaluate("Boolean(document.querySelector('#mw-account-menu'))"),true);

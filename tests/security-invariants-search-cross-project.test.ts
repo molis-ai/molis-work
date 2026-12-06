@@ -7,12 +7,12 @@ import test, { type TestContext } from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import {
   ActionError,
-  bindSearchEntriesHandler,
   defineSearchEntriesAction,
   defineSubjectContextAction,
   subjectContext,
   type ActionCallContext,
 } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindSearchEntriesHandler } from "@molis-ai/molis-work-plugin-sdk";
 import { openTextSearchIndex } from "@molis-ai/molis-work-storage";
 import { SearchService } from "@molis-ai/molis-work-service-search";
 

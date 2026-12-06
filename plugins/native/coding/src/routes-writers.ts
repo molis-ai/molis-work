@@ -96,6 +96,7 @@ const ROUTES: RouteMaker[] = [
         }]);
         if (result.state === "unknown") throw codingFailure("coding.subtask.unknown");
         if (result.state === "not-applied") throw codingFailure("coding.subtask.unavailable");
+        a.subtasks.follow(record.session_id, session, run, child.subagent_id);
         return { ok: true, result };
       } else {
         if (!["accepted", "needs-work"].includes(String(body.action)) || child.state !== "completed") throw codingFailure("coding.server.rate-ended-only");

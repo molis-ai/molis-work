@@ -29,6 +29,8 @@ Reads every record under `docs/system/security-invariants/` and fails when:
 - a test in the CI column is not run by CI: it must be named (or matched by a glob) in the root `package.json` scripts
   `test:security` or `test:contracts`, in `.github/workflows/ci.yml`, or be an entry of `tests/ci-product-subset.txt` that is
   not in `tests/quarantine.json` (a subset list with a problem of its own counts for nothing);
+- a Rust test of the desktop crate (`apps/desktop/…/file.rs「fn_name」`) names no `#[test]` fn of that name in the file, or sits
+  in the CI column while no blocking `ci.yml` job runs `node scripts/gates/native-checks.mjs rust` (which runs `cargo test`);
 - a `tests/security-invariants-*.test.ts` or `*.e2e.test.ts` file is named by no record;
 - a `.ts` path in the code column is not a tracked file written from the repository root.
 

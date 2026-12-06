@@ -1,4 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { isStudioSandboxEntry } from "../plugin-studio-sandbox-folder.js";
 import { join } from "node:path";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { MemoryPluginScene } from "@molis-ai/molis-work-contracts/services/memory";
@@ -89,6 +90,8 @@ function keptPackageScenes(home: string): Array<{ scene: string; name: string }>
   if (!existsSync(root)) return [];
   const scenes: Array<{ scene: string; name: string }> = [];
   for (const entry of readdirSync(root)) {
+    // A build staged in the Studio's sandbox is not a kept package.
+    if (isStudioSandboxEntry(entry)) continue;
     try {
       const manifest = (JSON.parse(readFileSync(join(root, entry, BUNDLE_FILE), "utf8")) as { payload?: { manifest?: { memory_scene?: unknown; name?: unknown } } }).payload?.manifest;
       if (isPluginSceneName(manifest?.memory_scene)) scenes.push({ scene: manifest.memory_scene, name: typeof manifest.name === "string" ? manifest.name : manifest.memory_scene });

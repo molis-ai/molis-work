@@ -107,7 +107,7 @@ test("a handler that fails is settled once and is not a refusal, whichever way i
     { ...asynchronous, handle: async () => { throw new ActionError("fixture.async_failed", "rejected"); } },
     { ...throws, handle: () => { throw new ActionError("fixture.throw_failed", "thrown"); } },
     { ...synchronous, execution: "sync", handle: () => { throw new ActionError("fixture.sync_failed", "thrown while synchronous"); } },
-    // These two have already done their work when the result turns out not to match the contract.
+    // These two have already done their work when the result turns out not to match the contract: the result is still theirs (decision 70).
     { ...lateAsync, handle: async () => "not an integer" },
     { ...lateSync, execution: "sync", handle: () => "not an integer" },
   ] });
@@ -115,12 +115,11 @@ test("a handler that fails is settled once and is not a refusal, whichever way i
   await assert.rejects(service.invoke(caller, throws, 1), { code: "fixture.throw_failed" });
   await assert.rejects(service.invoke(caller, synchronous, 1), { code: "fixture.sync_failed" });
   assert.throws(() => service.invokeSync(caller, synchronous, 1), { code: "fixture.sync_failed" });
-  await assert.rejects(service.invoke(caller, lateAsync, 1), { code: "actions.output_invalid_after_effect" });
-  await assert.rejects(service.invoke(caller, lateSync, 1), { code: "actions.output_invalid_after_effect" });
-  assert.throws(() => service.invokeSync(caller, lateSync, 1), { code: "actions.output_invalid_after_effect" });
+  assert.equal(await service.invoke(caller, lateAsync, 1), "not an integer");
+  assert.equal(await service.invoke(caller, lateSync, 1), "not an integer");
+  assert.equal(service.invokeSync(caller, lateSync, 1), "not an integer");
   assert.deepEqual(rows.map(row => [row.code, row.refused]), [["fixture.async_failed", undefined], ["fixture.throw_failed", undefined],
-    ["fixture.sync_failed", undefined], ["fixture.sync_failed", undefined], ["actions.output_invalid_after_effect", undefined],
-    ["actions.output_invalid_after_effect", undefined], ["actions.output_invalid_after_effect", undefined]]);
+    ["fixture.sync_failed", undefined], ["fixture.sync_failed", undefined], [undefined, undefined], [undefined, undefined], [undefined, undefined]]);
 });
 
 test("a finished call is settled once with who, what and how it ended, and the caller's id", async () => {

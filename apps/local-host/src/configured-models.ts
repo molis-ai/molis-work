@@ -9,7 +9,8 @@ import { withConnectorConnections, type ConnectorConnectionStore } from "./conne
 import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 
 export interface TextModelSelection { provider_id: string; model_id: string }
-export interface ConfiguredTextModel { provider: ModelProviderRecord; model: ModelRecord; connection_revision: string | null }
+/** `connection_id`: the `model-api` connection whose credential the provider uses; its revocations are counted by `connectorChangeMark`. */
+export interface ConfiguredTextModel { provider: ModelProviderRecord; model: ModelRecord; connection_id: string | null }
 
 /**
  * Shared secret port for `ModelProviderStore`: requires an active, unremoved `model-api` connection
@@ -100,12 +101,12 @@ function currentModelConnection(store: ConnectorConnectionStore, connection: Con
 }
 
 /** Metadata inspection never decrypts a credential or probes a provider. */
-export function modelCredentialMetadata(home: string, provider: CredentialProvider): { available: boolean; revision: string | null } {
-  const absent = { available: false, revision: null };
+export function modelCredentialMetadata(home: string, provider: CredentialProvider): { available: boolean; connection_id: string | null } {
+  const absent = { available: false, connection_id: null };
   if (!hasSealedCredential(home, provider)) return absent;
   return withConnectorConnections(home, store => {
     const connection = store.list("model-api").find(row => row.credential_ref === provider.credential_ref);
-    return connection && currentModelConnection(store, connection, provider) ? { available: true, revision: connection.updated_at } : absent;
+    return connection && currentModelConnection(store, connection, provider) ? { available: true, connection_id: connection.connection_id } : absent;
   }, true) ?? absent;
 }
 
@@ -116,9 +117,9 @@ export function selectConfiguredTextModel(home: string, store: ModelProviderStor
     const model = provider.models.find(row => row.enabled && (!selection || row.model_id === selection.model_id));
     if (!model) continue;
     // Reached without a key (D-30): there is no key to find, and none is sent.
-    if (provider.auth_mode === "none") return { provider, model, connection_revision: null };
+    if (provider.auth_mode === "none") return { provider, model, connection_id: null };
     const credential = modelCredentialMetadata(home, provider);
-    if (credential.available) return { provider, model, connection_revision: credential.revision };
+    if (credential.available) return { provider, model, connection_id: credential.connection_id };
   }
   return undefined;
 }

@@ -137,7 +137,7 @@ test("RAC-190 an input the schemas refuse never reaches the Runtime; the limits 
 });
 
 
-test("RAC-190 Runtime message and background output errors are refused by the actual action dispatcher", async t => {
+test("RAC-190 Runtime message and background reads with malformed output are refused by the actual action dispatcher; a send or an act that already happened hands its answer over (decision 70)", async t => {
   const { consumer, runtime } = await lettersSetup(t), actions = consumer.actions(PROJECT);
   const malformed = [
     { ...letter("m1"), from_title: undefined },
@@ -149,10 +149,11 @@ test("RAC-190 Runtime message and background output errors are refused by the ac
     await assert.rejects(actions.invoke(agent.readMessages, [RUNTIME, "s1"]), { code: "actions.output_invalid" });
   }
   runtime.messages!.sendForPeople = async () => ({ ...letter("m2"), kind: "other" } as never);
-  await assert.rejects(actions.invoke(agent.sendPeopleMessage, [RUNTIME, { from_session: "s1", to_session: "s2", kind: "request", body: "Hi" }]), { code: "actions.output_invalid_after_effect" });
+  // A sent letter whose answer is outside the declared shape is still sent, and its answer handed over (decision 70, D-34).
+  assert.equal((await actions.invoke(agent.sendPeopleMessage, [RUNTIME, { from_session: "s1", to_session: "s2", kind: "request", body: "Hi" }]) as { kind: string }).kind, "other");
   runtime.messages!.read = async () => [letter("m2")];
   runtime.messages!.act = async () => ({ ...letter("m2"), history: [{ event: "done", state: "completed" }] } as never);
-  await assert.rejects(actions.invoke(agent.actOnPeopleMessage, [RUNTIME, "m2", "record", {}]), { code: "actions.output_invalid_after_effect" });
+  assert.deepEqual((await actions.invoke(agent.actOnPeopleMessage, [RUNTIME, "m2", "record", {}]) as { history: unknown }).history, [{ event: "done", state: "completed" }]);
   runtime.background!.read = async () => [{ task_id: "t1", session_id: "s1", summary: "command", state: "done", started_at_ms: 1 } as never];
   await assert.rejects(actions.invoke(agent.readBackground, [RUNTIME]), { code: "actions.output_invalid" });
 });

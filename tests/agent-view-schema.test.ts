@@ -178,7 +178,7 @@ test("F-cf-09 F-TEST-11 frozenOutput.reply_locale accepts ja and BCP-47 locale t
   }
 });
 
-test("F-cf-08 prepareRewind output schema accepts reference and install_id and rejects missing reference", async () => {
+test("F-cf-08 prepareRewind output schema accepts reference and install_id; an answer missing reference is handed over as it is (decision 70)", async () => {
   const prepareRewind = forUser(agentHostCapabilities.prepareRewind);
   const validReview = {
     review_id: "rev-1",
@@ -211,5 +211,6 @@ test("F-cf-08 prepareRewind output schema accepts reference and install_id and r
   const missingReference = { ...validReview };
   delete (missingReference as { reference?: unknown }).reference;
   response = missingReference;
-  await assert.rejects(service.invoke(caller, prepareRewind, [ref[0], "cp-1", "role-1"]), { code: "actions.output_invalid_after_effect" });
+  // A command's result outside its declared shape is still its result (decision 70, D-34): handed over, noted in the call log.
+  assert.deepEqual(await service.invoke(caller, prepareRewind, [ref[0], "cp-1", "role-1"]), missingReference);
 });

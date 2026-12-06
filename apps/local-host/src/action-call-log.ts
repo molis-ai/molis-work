@@ -31,6 +31,8 @@ export interface ActionCallRecord {
   delegated_by?: string;
   /** Fields the input carried that the action does not declare, dropped before its handler (batch 113 W1-b): names only, for whoever wrote the call. */
   undeclared_fields?: string[];
+  /** Where a command's result did not fit its `output_schema`; the result was handed over as it is (decision 70). Paths and constraints, never values. */
+  output_mismatch?: string[];
   /** The generated homepage or preview subject (`home-page:...` / `home-page-preview:...`) that made this call via the page gateway. */
   home_page?: string;
   /** Identical consecutive outcomes (a page polling the same command) are one entry: how many, and the latest time. */
@@ -126,6 +128,7 @@ export class ActionCallLog {
         ...(operation === "command" && !outcome.refused ? { message: reasonOf(outcome) } : {}) }),
       ...(caller.delegated_by ? { delegated_by: caller.delegated_by } : {}),
       ...(outcome.undeclared_fields?.length ? { undeclared_fields: [...outcome.undeclared_fields] } : {}),
+      ...(outcome.output_mismatch?.length ? { output_mismatch: [...outcome.output_mismatch] } : {}),
       ...(caller.home_page ? { home_page: formatHomePageSubject(caller.home_page) } : {}) });
     // Only now that the row is in the file may the operation that is waiting for its answer show its number to a person.
     if (currentCallId() === caller.call_id) markCallRecorded();

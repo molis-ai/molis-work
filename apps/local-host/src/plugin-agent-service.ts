@@ -31,7 +31,7 @@ export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, man
       if (!role) throw new ActionError("actions.forbidden", "插件没有声明这个 Agent 角色");
       if (typeof input.task !== "string" || !input.task.trim() || input.task.length > 200_000 || typeof input.title !== "string" || !input.title.trim() || input.title.length > 240
         || input.workspace_id !== undefined && (typeof input.workspace_id !== "string" || !input.workspace_id)
-        || input.timeout_ms !== undefined && (!Number.isSafeInteger(input.timeout_ms) || input.timeout_ms <= 0 || input.timeout_ms > 600_000)) {
+        || input.timeout_ms !== undefined && (!Number.isSafeInteger(input.timeout_ms) || input.timeout_ms <= 0)) {
         throw new ActionError("actions.input_invalid", "Agent 任务、标题、工作区或时限无效");
       }
       const subject = grantSubjectOf(input, role, caller);
@@ -45,8 +45,13 @@ export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, man
       };
       check();
       const controller = new AbortController(); controllers.add(controller);
+      // Cancellation, stopping and revocation end the run and discard its answer (C-09). The plugin's own clock, if it gave one (D-30: no
+      // clock of the platform's), ends only the wait for an answer: a run that has answered is the plugin's (decision 70).
       const lifetime = createExecutionLifetime({ signal: scope.signal ? AbortSignal.any([scope.signal, controller.signal]) : controller.signal,
-        timeout: { milliseconds: input.timeout_ms ?? 600_000, reason: new ActionError("actions.timeout", "后台 Agent 执行超时") }, monitor: { intervalMs: 100, check } });
+        monitor: { intervalMs: 100, check } });
+      const clock = input.timeout_ms === undefined ? undefined
+        : createExecutionLifetime({ timeout: { milliseconds: input.timeout_ms, reason: new ActionError("actions.timeout", "后台 Agent 在插件给的时限内没有答完") } });
+      const waiting = clock ? AbortSignal.any([lifetime.signal, clock.signal]) : lifetime.signal;
       const assertCurrent = () => { lifetime.assertActive(); check(); };
       const beforeEffect = async () => {
         assertCurrent();
@@ -68,8 +73,8 @@ export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, man
           if (!chosen?.realpath_verified) throw new ActionError("actions.forbidden", "这个项目没有授权的工作区");
           workspace = { directory: { canonical_path: chosen.canonical_path, realpath_verified: true } };
         }
-        return await runPreparedAgent(runtime, caller, input, workspace, { ...prepared.authority, beforeStart: beforeEffect, assertBeforeStart: assertCurrent, beforeDispatch: beforeEffect, assertBeforeDispatch: assertCurrent }, lifetime.signal, assertCurrent, subject !== undefined);
-      } finally { controllers.delete(controller); lifetime.dispose(); }
+        return await runPreparedAgent(runtime, caller, input, workspace, { ...prepared.authority, beforeStart: beforeEffect, assertBeforeStart: assertCurrent, beforeDispatch: beforeEffect, assertBeforeDispatch: assertCurrent }, waiting, assertCurrent, subject !== undefined);
+      } finally { controllers.delete(controller); lifetime.dispose(); clock?.dispose(); }
     },
   });
   return { client, dispose() { active = false; for (const controller of controllers) controller.abort(new ActionError("actions.forbidden", "插件已停止")); controllers.clear(); } };

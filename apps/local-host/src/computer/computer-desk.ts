@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostSurfaceContext, HostSurfaceDriver, HostSurfaceRefusal, HostSurfaceRoundEnd } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import type { ComputerActivity, ComputerControlMode, ComputerState } from "@molis-ai/molis-work-contracts/services/computer";
-import { defaultSelfPids, isMolisApp, isSelfProcess, showsMolis } from "./app-tiers.js";
+import { defaultSelfPids, isMolisApp, isSelfProcess } from "./app-tiers.js";
 import { refused } from "./computer-errors.js";
 import { ComputerDriver, type AppState, type DeskContext, type Target } from "./computer-driver.js";
 import type { ComputerRecords } from "./computer-records.js";
@@ -12,9 +12,6 @@ import { eachListener } from "../host-log.js";
 
 /** The helper methods the desk calls. A real connection satisfies this, and a test can stand in without starting one. */
 type ComputerHelper = Pick<HelperConnection, "on" | "ensure" | "call" | "status" | "unsupported" | "problem" | "ready" | "generation">;
-
-/** No input for this long while nothing is locked: the person is away, and the Assistant does not act. */
-const AWAY_SECONDS = 10 * 60;
 
 interface ComputerDeskOptions {
   readonly helper: ComputerHelper;
@@ -139,7 +136,6 @@ export class ComputerDesk implements DeskContext {
     if (presence.screensaver) return { locked: true, away: false, reason: "屏幕保护程序在运行" };
     if (presence.displays_asleep) return { locked: true, away: false, reason: "显示器在睡眠" };
     if (!presence.on_console) return { locked: true, away: false, reason: "这台 Mac 现在是别的用户在用" };
-    if (presence.idle_seconds > AWAY_SECONDS) return { locked: false, away: true, reason: "用户已经十分钟没有动过鼠标键盘" };
     return { locked: false, away: false, reason: null };
   }
 
@@ -315,7 +311,7 @@ export class ComputerDesk implements DeskContext {
     if (isSelfProcess(pid, this.selfPids())) return true;
     try {
       const state = await this.options.helper.call<AppState>("app.state", { pid });
-      return isMolisApp({ bundle_id: state.bundle_id, name: state.name }) || showsMolis(state.window?.title ?? "");
+      return isMolisApp({ bundle_id: state.bundle_id, name: state.name });
     } catch { return false; }
   }
 

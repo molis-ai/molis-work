@@ -39,7 +39,7 @@ export function scopedDeskContext(desk: DeskContext, context: HostSurfaceContext
         requireSynchronous(onDispatch?.());
       }).catch(error => {
         if (sent && isHelperFailure(error) && (error.partial === false
-          || ["landing.covered", "capture.password", "field.password", "field.none", "input.look_only", "presence.unavailable"].includes(error.code)
+          || ["landing.covered", "capture.password", "field.password", "field.none", "presence.unavailable"].includes(error.code)
           || error.code.startsWith("permission."))) dispatches--;
         throw error;
       });

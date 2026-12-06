@@ -1,13 +1,10 @@
 // Security invariant S-25 (docs/system/SECURITY-INVARIANTS.md):
-// 1. A window that shows Molis Work (its confirm cards, in the desktop app or in the person's browser) is off limits
-//    to the desktop assistant: menu paths that would bring it forward are refused before injection, and neither the
-//    Window menu hint nor `window-metadata` offers it.
+// 1. Real OS PID and bundle-id self-window isolation (C-07): Molis Work's own OS processes and bundle id are off limits
+//    regardless of window title, while ordinary apps whose window title merely mentions "Molis Work" are not falsely blocked.
 // 2. A model-supplied node selector is never compiled into a RegExp (preventing catastrophic backtracking over the tree).
-// 3. C-07 (specs/slimming-and-unified-permissions/spec.md §1.3): the refusals that hold whatever a window is called — password
-//    managers, Keychain, system authorization, payment and banking apps and Molis Work's own app by its bundle id, a password
-//    field, a capture that shows another process or an uncovered password field, a pointer landing on another process — and a
-//    person's settings cannot take a built-in one away. No title in these cases says "Molis Work": they must survive the switch
-//    from the title rule to real process identity.
+// 3. C-07 (specs/slimming-and-unified-permissions/spec.md §1.3): password managers, Keychain, system authorization, payment and
+//    banking apps, Molis Work's own app and OS PIDs, password fields, captures showing another process or uncovered password
+//    fields, pointer landings on another process, and panic stop — and a person's settings cannot take a built-in refusal away.
 // The shipped driver runs here on a fake helper (no macOS needed). Public entries only.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -25,62 +22,11 @@ type Call = { op: string; payload?: Record<string, unknown> };
 type Step = { kind?: string; summary?: string };
 type Node = { role: string; name: string; depth: number; frame: [number, number, number, number] };
 
-const MOLIS_WINDOW = "确认 · Molis Work";
 const PATHOLOGICAL = "(a+)+$";
 /** Exponential for a backtracking engine: every split of the run of `a`s is tried before the `!` fails the anchor. */
 const LONG_NAME = `${"a".repeat(40)}!`;
 /** The 600 nodes the driver reads at most, each a clickable button whose name a backtracking pattern would choke on. */
 const crowded: Node[] = Array.from({ length: 600 }, (_, index) => ({ role: "AXButton", name: LONG_NAME, depth: 0, frame: [index, 10, 1, 1] }));
-
-function ownWindowDesk(calls: Call[], steps: Step[]): DeskContext {
-  const frame: [number, number, number, number] = [0, 0, 120, 80];
-  const state = desktopState({
-    bundle_id: "com.apple.TextEdit", name: "TextEdit", pid: 4, active: true, hidden: false, front_pid: 4,
-    window: { title: "Notes", frame, window_id: 1, document: "" },
-    windows: ["Notes", "Ideas", MOLIS_WINDOW].map(title => ({ title, frame, focused: title === "Notes", minimized: false })),
-  });
-  const target = { bundle_id: state.bundle_id, name: state.name, pid: state.pid, verdict: { tier: "ask" as const, reason: "", built_in: true } };
-  return {
-    helper: {
-      async call<T>(op: string, payload?: Record<string, unknown>, _timeout?: number, beforeSend?: () => void, onDispatch?: () => void): Promise<T> {
-        beforeSend?.();
-        onDispatch?.();
-        calls.push({ op, ...(payload ? { payload } : {}) });
-        if (op === "app.state" || op === "app.open") return state as T;
-        if (op === "apps.installed" || op === "apps.running") return { apps: [{ bundle_id: state.bundle_id, name: state.name }] } as T;
-        if (op === "observe.screenshot") return { png: Buffer.from("png").toString("base64"), included_pids: [4], password_fields: 0, masked: 0 } as T;
-        if (op === "observe.tree") {
-          return { window: { title: "Notes", frame }, nodes: [{ role: "AXButton", name: "保存", depth: 0, frame: [10, 10, 40, 20] }], truncated: false, menus: ["文件", "窗口", "帮助"] } as T;
-        }
-        if (op === "observe.menus") return { items: [{ title: "Notes" }, { title: "Ideas" }, { title: "Minimize" }, { title: MOLIS_WINDOW }] } as T;
-        if (op === "probe.point") return { window: { id: 1, pid: 4, title: "Notes" }, element: { pid: 4, name: "保存", window_title: "Notes" } } as T;
-        if (op.startsWith("input.")) return { done: true } as T;
-        throw new Error(op);
-      },
-    },
-    settings: { forbiddenIds: () => [] },
-    noteInjected: () => undefined,
-    target: () => target,
-    setTarget: () => undefined,
-    takeovers: () => 0,
-    assertCurrent: () => undefined,
-    assertReady: () => undefined,
-    ready: async () => undefined,
-    readiness: async () => null,
-    mark: () => undefined,
-    activity: () => null,
-    recordStep: step => { steps.push(step); },
-    emitFrame: () => undefined,
-    rememberProduced: () => undefined,
-    masked: () => false,
-    pauseForPerson: () => undefined,
-    pendingPersonMove: () => false,
-    changed: () => undefined,
-    describeRound: () => undefined,
-    noteRun: () => undefined,
-    release: () => undefined,
-  } as DeskContext;
-}
 
 function selectorDesk(nodes: Node[], calls: Call[]): DeskContext {
   const state = desktopState({
@@ -160,22 +106,15 @@ async function compiledDuring(run: () => Promise<unknown>): Promise<string[]> {
   return sources;
 }
 
-test("S-25 a menu path to a window that shows Molis Work is refused before it is injected, and no look offers that window", async () => {
-  const calls: Call[] = [];
-  const steps: Step[] = [];
-  const surface = new ComputerDriver(ownWindowDesk(calls, steps)).surface();
+test("C-07 S-25 a benign window whose title mentions Molis Work is not falsely blocked when its OS process is not Molis Work", async () => {
+  // Decision 70 (C-07): title-substring "Molis Work" blocking is removed; real OS PID & com.molis.work* bundle-id isolation applies instead.
+  const docTab = { bundle_id: "com.apple.Safari", name: "Safari", title: "Molis Work Architecture Doc", pid: 4 };
+  const desk = guardedDesk(docTab, { selfPids: [7777] });
+  const surface = new ComputerDriver(desk).surface();
   const tree = new TextDecoder().decode(await observeSurface(surface, "accessibility-tree", TEST_CONTEXT));
-  assert.match(tree, /Ideas/, "the Window menu hint still lists the app's other windows");
-  assert.doesNotMatch(tree, /Molis Work/, "the Window menu hint does not offer a window that shows Molis Work");
-  const metadata = JSON.parse(new TextDecoder().decode(await observeSurface(surface, "window-metadata", TEST_CONTEXT))) as { windows: { title: string }[] };
-  assert.equal(metadata.windows.some(one => one.title.includes("Molis Work")), false, "window-metadata does not list it either");
-
-  const injectedBefore = calls.filter(call => call.op.startsWith("input.")).length;
-  await assert.rejects(() => performSurface(surface, { what: "menu", path: ["窗口", MOLIS_WINDOW] }, TEST_CONTEXT),
-    (error: unknown) => isRefused(error) && /Molis Work/.test(error.message));
-  assert.equal(calls.filter(call => call.op.startsWith("input.")).length, injectedBefore, "nothing reaches the input helper");
-  assert.equal(steps.at(-1)?.kind, "refused");
-  assert.match(steps.at(-1)?.summary ?? "", /Molis Work/);
+  assert.match(tree, /Molis Work Architecture Doc/);
+  await performSurface(surface, POINT, TEST_CONTEXT);
+  assert.equal(desk.inputs(), 1, "non-self process whose window title mentions Molis Work is allowed");
 });
 
 test("S-25 a model-supplied node selector is never compiled into a RegExp: /(a+)+$/ over 600 long names is refused at once", async () => {

@@ -66,7 +66,8 @@ export class ComputerRecords {
   private readonly root: string;
 
   constructor(homeDirectory: string) {
-    this.root = path.join(homeDirectory, "computer", "records");
+    const resolved = fs.existsSync(homeDirectory) ? fs.realpathSync(homeDirectory) : homeDirectory;
+    this.root = path.join(resolved, "computer", "records");
   }
 
   private folder(id: string): string {

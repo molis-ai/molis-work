@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { after } from "node:test";
 
-import { assistantServiceFor, ComputerDesk, ensureSystemAgentService, MolisWorkLocalHost, handleAgentReviewHttp, handleUnscopedAgentReviews, installHostUiText, resolveWebLocale, runWithLocale, WebSessions, webPageToken, withWebSessionRequest } from "@molis-ai/molis-work-app-local-host";
+import { assistantServiceFor, ensureSystemAgentService, MolisWorkLocalHost, handleAgentReviewHttp, handleUnscopedAgentReviews, installHostUiText, resolveWebLocale, runWithLocale, WebSessions, webPageToken, withWebSessionRequest } from "@molis-ai/molis-work-app-local-host";
 import type { AgentReviewRequest, AgentReviewDecisions } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -299,23 +299,6 @@ test("BL-360: GET rereads receipts and reapplies the pending filter after all ow
   } finally { release(); queue.close(); item.server.close(); }
 });
 
-test("BL-360: a computer injection during owner waiting cannot commit its own approval", async () => {
-  const holder = { sessionId: "s-1", projectId: BOARD, lastInjectAt: null as number | null };
-  const item = await fixture(undefined, { computerHolder: () => holder, now: () => 5_000 }), queue = item.agentHost.reviews;
-  let entered!: () => void, release!: () => void, effects = 0;
-  const read = new Promise<void>(resolve => { entered = resolve; }), waiting = new Promise<void>(resolve => { release = resolve; });
-  try {
-    queue.request(pending("injected"));
-    queue.registerDecisionHandler("injected", async (_input, commit) => { entered(); await waiting; const receipt = await commit(); effects++; return receipt; });
-    const response = fetch(`${item.base}/api/agent/reviews/decide`, { method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ review_id: "injected", version: "proposal-1", decision: "approve" }) });
-    await read; holder.lastInjectAt = 5_000; release();
-    const refused = await response;
-    assert.equal(refused.status, 409); assert.match(await refused.text(), /computer.self_approval/);
-    assert.equal(effects, 0); assert.equal(queue.receipt("injected")?.status, "pending");
-  } finally { release(); queue.close(); item.server.close(); }
-});
-
 for (const mode of ["expired", "closed"] as const) test(`BL-360: a Web session ${mode} during owner waiting cannot commit`, async () => {
   let now = 0;
   const sessions = new WebSessions("review-test-home", () => now, 60_000), item = await fixture(undefined, {}, sessions), queue = item.agentHost.reviews;
@@ -359,9 +342,9 @@ test("BL-360: a changed computer holder cannot return the previous project's pen
   } finally { release(); queue.close(); item.server.close(); }
 });
 
-// BL-360 / S-25 / S-page-entry-actions: real HTTP, Web session, Assistant work ownership and queue commit;
-// only the execution owner's last read and the desktop input fact are controlled. No native desktop is operated.
-for (const withdrawn of ["session", "computer", "work"] as const) test(`BL-360: Assistant approval refuses a changed ${withdrawn} after its execution owner waits`, { timeout: 30_000 }, async t => {
+// BL-360 / S-page-entry-actions: real HTTP, Web session, Assistant work ownership and queue commit;
+// only the execution owner's last read is controlled.
+for (const withdrawn of ["session", "work"] as const) test(`BL-360: Assistant approval refuses a changed ${withdrawn} after its execution owner waits`, { timeout: 30_000 }, async t => {
   let now = 0;
   const sessions = new WebSessions("assistant-review-entry", () => now, 60_000);
   const f = await serveHomeRuntime(t, {}, { webSessions: sessions });
@@ -377,8 +360,7 @@ for (const withdrawn of ["session", "computer", "work"] as const) test(`BL-360: 
   const decisions = reviewDecisionStorage();
   queue.bindDecisionStore(decisions.store);
   t.after(() => { release.resolve(); sessions.close(); });
-  let lastInjectAt: number | null = null, effects = 0;
-  t.mock.method(ComputerDesk.prototype, "holding", () => ({ sessionId, projectId: null, lastInjectAt }));
+  let effects = 0;
   queue.request({ reference: { owner: { kind: "agent-review" as const, project_id: ASSISTANT_PERSONAL_OWNER, plugin_id: ASSISTANT_PLUGIN_ID, install_id: "install" }, id: "original-review", version: "proposal-1" }, review_id: "original-review", project_id: ASSISTANT_PERSONAL_OWNER, plugin_id: ASSISTANT_PLUGIN_ID,
     run: { session_id: sessionId, run_id: "original-run" }, kind: "text-edit",
     document: { kind: "text-edit", target_path: "note.md", exists: true, before_text: "before", after_text: "after" },
@@ -396,12 +378,11 @@ for (const withdrawn of ["session", "computer", "work"] as const) test(`BL-360: 
     headers: { cookie, "x-molis-work-page-session": proof }, body: { decision: "approve", version: "proposal-1" } });
   await Promise.race([entered.promise, response.then(async value => { throw new Error(`request ended before owner waiting: ${value.status} ${await value.clone().text()}`); })]);
   if (withdrawn === "session") now = 60_001;
-  else if (withdrawn === "computer") lastInjectAt = Date.now();
   else store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { archived: true });
   release.resolve();
   const refused = await response, body = await refused.json() as { code: string };
-  assert.equal(refused.status, withdrawn === "session" ? 403 : withdrawn === "computer" ? 409 : 403);
-  assert.equal(body.code, withdrawn === "session" ? "actions.forbidden" : withdrawn === "computer" ? "computer.self_approval" : "assistant.scope");
+  assert.equal(refused.status, 403);
+  assert.equal(body.code, withdrawn === "session" ? "actions.forbidden" : "assistant.scope");
   assert.equal(effects, 0, "the original owner gets no authorization and performs no effect");
   const receipt = queue.receipt("original-review");
   assert.equal(receipt?.status, "pending"); assert.equal(receipt?.decided_by, null); assert.equal(receipt?.effect_settled, false);

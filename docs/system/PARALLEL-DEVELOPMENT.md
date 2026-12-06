@@ -22,17 +22,32 @@ Do not serialize unrelated work, and do not gamble on unagreed interfaces ("swap
 ### Quick-start rules
 
 - Check active PRs so you do not collide on a hub or directory: `git fetch -q origin main`, `git worktree list`, `gh pr list --state open`. (Manual double-entry on GitHub issue #1743 is retired under Decision 85; open/merged PRs and the automated panorama are the SSOT.)
-- Always work in your own worktree, never in the main checkout:
+- Always work in your own worktree, never in the main checkout. Prefer `pnpm worktree:new` (offline install + build-cache reuse so new worktrees start warm in seconds):
 
   ```sh
-  git fetch -q origin main
-  git worktree add -b lane/<name> .claude/worktrees/<name> origin/main
+  pnpm worktree:new <name>                         # branches lane/<name> from origin/main
+  pnpm worktree:new <lane-b> --from lane/<lane-a>  # stacked worktree off an unmerged lane
+  pnpm worktree:new <name> --filter <pkg>          # also pre-builds the target package
   ```
+
+  (Plain `git fetch -q origin main && git worktree add -b lane/<name> .claude/worktrees/<name> origin/main` still works when creating manually.)
 
 - The main checkout often serves the real Home or holds uncommitted work. Never edit, reset, or overwrite anything there.
 - The stash stack (`refs/stash`) is shared across all worktrees. Never use bare `git stash` / `git stash pop`; use a temporary commit on your branch.
 - Keep lane briefs under 50 lines (frozen contract refs, exclusive write directories, ≤3 acceptance criteria). Do not write hundred-kilobyte coordination logs.
 - Ask the user before pushing, opening a pull request, changing CI/guardrails, or releasing. Before pushing, run `git fetch origin main` and `pnpm secrets:check`.
+
+### 1.1 Known trade-offs and mandatory guardrails
+
+Speed comes with five explicit trade-offs; every lane must obey the matching hard guardrail:
+
+| Known trade-off | Mandatory guardrail |
+| --- | --- |
+| **Delayed implicit regression (nightly net)** | The introducing lane fixes any nightly `main` failure within **1 working day** (or quarantines it with owner and `<= 30`-day expiry). Changes involving dynamic imports, string-built routes, or runtime reflection must explicitly run affected consumer tests at T1 rather than relying blindly on static `affected-tests`. |
+| **Wave 0 contract blast radius** | Wave 0 PRs freeze only the minimal stable public outline (`< 200` lines of pure types/interfaces, carefully reviewed). Once parallel lanes start, evolve via **additive optional fields** — never casually rename or delete frozen fields mid-wave. |
+| **Merge Queue batching (`min=3`, `HEADGREEN`, 5 min wait)** | Never sit idle polling during the 5-minute batch window — switch immediately to the next lane or stacked branch. If a batch bisects on failure, inspect your own failure log before requeuing. Urgent `main`-red or security hotfixes may ask an admin to temporarily lower `min_entries_to_merge` to `1`. |
+| **Cohesive PR review depth** | Structure cohesive lane PRs as **clean step-by-step commits** (e.g., data/contract → logic → UI → isolated tests) — never one 2,000-line squash blob — so reviewers can inspect commit-by-commit against the 3 hard blockers. |
+| **Brittle-test anti-slippage** | Only modify or delete white-box brittle tests (hardcoded localized copy, exact counts, private DOM, pointless full-host boots). **Never weaken or delete `C-01..C-12` refusal assertions or public contract tests**, and explicitly list every modified/deleted brittle test and rationale in the PR body for review. |
 
 ## 2. Hub files (Strict Ownership Lock)
 
@@ -108,6 +123,7 @@ Follow the strict **three-tier testing discipline (`T0` / `T1` / `T2`)** to elim
 - **Parallel writer subagents allowed on disjoint directories (Decision 85, superseding Decision 34).** An autonomous lane owner may spawn parallel writer subagents on **non-overlapping subdirectories** (for example, updating several independent plugins inside one lane) and land their combined work in one cohesive lane PR.
 - **No full suite locally or inside a subagent.** Subagents execute **T0 only** (single-package build + single-file unit test); the lane owner runs **T1 once** before opening the PR.
 - **Zero cross-session coordination spam.** Because lanes own disjoint directories and never touch hub files casually, avoid multi-session message ping-pong (`SendMessage` scheduling loops).
+- **Session-length hygiene by role (Coordinator vs. Writer).** Writer/lane sessions stay short, own one cohesive lane PR, and close once the PR is merged or queued. The Coordinator session stays persistent across waves by staying thin — keep only concise status summaries and `#seq` references (never dump whole files or multi-hundred-line test logs inline) and run `/compact` at wave boundaries.
 - **Stop only your own processes, by pid** (section 5).
 
 ### 5.2 Periodic efficiency self-check (`pnpm dev:efficiency`)
@@ -124,7 +140,7 @@ Run `pnpm dev:efficiency` (`scripts/dev-efficiency-audit.mjs`, non-blocking, `<1
 
 1. **Default to in-memory isolated host (`createIsolatedPluginHarness`).** New plugin and module unit tests must use `createIsolatedPluginHarness` from `@molis-ai/molis-work-test-kit`, which boots in `<5 ms` with **zero unrelated built-in plugins mounted** and throws `ISOLATED_HOST_CROSS_PLUGIN_DENIED` on accidental cross-plugin calls. Never boot the full `local-host` + 20 built-in plugins for a single-plugin unit test.
 2. **No cross-plugin or brittle white-box assertions.** Plugin A's tests must never assert Plugin B's presence, total built-in plugin counts, exact localized copy strings, or private CSS/DOM internals. Golden E2E tests locate elements via `data-testid` or ARIA roles with zero `≥500 ms` sleeps.
-3. **Brittle-test accountability.** When a clean domain change breaks an unrelated test, inspect the failing test first: if it fails due to hardcoded copy, exact counts, private DOM structure, or needlessly booting unrelated built-in plugins, **fix or delete that brittle test immediately** rather than hacking around it in product code.
+3. **Boy Scout legacy-test migration & anti-slippage brittle-test rule.** Whenever a post-113 lane edits a plugin, migrate that plugin's heavy full-host unit tests to `createIsolatedPluginHarness` and remove duplicates. When a clean domain change breaks an unrelated test, inspect the failing test first: only modify or delete **brittle white-box tests** (hardcoded localized copy, exact built-in counts, private CSS/DOM internals, or needless full-host boots) — **never weaken or delete `C-01..C-12` refusal assertions or public contract tests**, and always list every modified/deleted brittle test with its rationale in the PR description for reviewer verification.
 
 | What changed | What to run |
 | --- | --- |

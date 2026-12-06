@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { after } from "node:test";
 import { fileURLToPath } from "node:url";
-import { decideJob, decideNative, FULL_WHEN, NATIVE_RUN_WHEN, outputLines, securityList } from "../scripts/ci-test-selection.mjs";
+import { ciYmlTouchesNative, decideJob, decideNative, extractNativeCiSlice, FULL_WHEN, NATIVE_RUN_WHEN, outputLines, securityList } from "../scripts/ci-test-selection.mjs";
 import { decideChecks } from "../scripts/ci-check-selection.mjs";
 import { blockingJobs, blockingTestRuns, evaluateExpression, jobBlock, stepScript, workflow } from "./fixtures/ci-workflow.js";
 
@@ -493,4 +493,72 @@ test("RAC-1766 the Rust and Swift checks run when a changed file is one they rea
   const wholeJob = (job: keyof typeof wholeShards) => decideJob({ job, list: LIST, affected: null });
   assert.deepEqual(outputLines({ security: wholeJob("security"), product: wholeJob("product"), macos: wholeJob("macos"), native: none }).filter((line: string) => line.startsWith("native")), ["native_mode=none"]);
   assert.ok(NATIVE_RUN_WHEN.extensions.includes(".rs") && NATIVE_RUN_WHEN.extensions.includes(".swift"));
+});
+
+test("D85 native-checks skips Linux-only ci.yml edits and fails closed on header, native-checks, or unreadable base", () => {
+  const baseWorkflow = [
+    "name: CI",
+    "on: [pull_request, merge_group]",
+    "",
+    "jobs:",
+    "  checks:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: echo checks",
+    "",
+    "  native-checks:",
+    "    name: Rust and Swift checks",
+    "    runs-on: macos-latest",
+    "    steps:",
+    "      - run: node scripts/gates/native-checks.mjs rust",
+    "",
+    "  # comment before linux job",
+    "  product-subset:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: echo subset",
+    "",
+  ].join("\n");
+  const linuxOnlyEdit = baseWorkflow.replace("echo subset", "echo subset-scoped").replace("echo checks", "echo checks-v2");
+  const nativeJobEdit = baseWorkflow.replace("native-checks.mjs rust", "native-checks.mjs swift");
+  const headerEdit = baseWorkflow.replace("name: CI", "name: CI v2");
+  const trailingTopLevelEdit = `${baseWorkflow}\nenv:\n  FOO: bar\n`;
+  const missingNativeBlock = baseWorkflow.replace("  native-checks:", "  other-job:");
+
+  assert.equal(ciYmlTouchesNative(baseWorkflow, linuxOnlyEdit), false);
+  assert.equal(ciYmlTouchesNative(baseWorkflow, nativeJobEdit), true);
+  assert.equal(ciYmlTouchesNative(baseWorkflow, headerEdit), true);
+  assert.equal(ciYmlTouchesNative(baseWorkflow, trailingTopLevelEdit), true);
+  assert.equal(ciYmlTouchesNative(baseWorkflow, missingNativeBlock), true);
+  assert.equal(ciYmlTouchesNative(null as unknown as string, baseWorkflow), true);
+  assert.equal(extractNativeCiSlice("name: CI\n"), null);
+
+  const ciOnlyAffected = affected({ changes: [{ path: ".github/workflows/ci.yml" }, { path: "tests/ci-test-selection.test.ts" }] });
+  // (a) Linux-only ci.yml edit skips native-checks so macos-latest is not starved.
+  assert.equal(decideNative({ affected: ciOnlyAffected, ciYmlBase: baseWorkflow, ciYmlHead: linuxOnlyEdit }).mode, "none");
+  // (b) Edits inside native-checks: or top-level header trigger whole fail-closed.
+  assert.equal(decideNative({ affected: ciOnlyAffected, ciYmlBase: baseWorkflow, ciYmlHead: nativeJobEdit }).mode, "whole");
+  assert.equal(decideNative({ affected: ciOnlyAffected, ciYmlBase: baseWorkflow, ciYmlHead: headerEdit }).mode, "whole");
+  // (c) Unreadable base or missing base/root fails closed to whole.
+  assert.equal(decideNative({ affected: ciOnlyAffected }).mode, "whole");
+  assert.equal(decideNative({ affected: ciOnlyAffected, root: repoRoot, base: "refs/heads/no-such-base-ref" }).mode, "whole");
+  // (d) Any co-changed native trigger alongside a Linux-only ci.yml edit still runs whole.
+  const withRust = affected({ changes: [{ path: ".github/workflows/ci.yml" }, { path: "apps/desktop/src-tauri/src/lib.rs" }] });
+  assert.equal(decideNative({ affected: withRust, ciYmlBase: baseWorkflow, ciYmlHead: linuxOnlyEdit }).mode, "whole");
+
+  // End-to-end via real git repository + ci-test-selection.mjs CLI.
+  const { root, put, commit } = scratch();
+  put(".github/workflows/ci.yml", baseWorkflow);
+  commit("add workflow");
+  put(".github/workflows/ci.yml", linuxOnlyEdit);
+  commit("linux-only workflow tweak");
+  const linuxRun = select(root);
+  assert.equal(linuxRun.code, 0, linuxRun.text);
+  assert.equal(linuxRun.outputs.native_mode, "none", linuxRun.text);
+
+  put(".github/workflows/ci.yml", nativeJobEdit);
+  commit("edit native-checks block");
+  const nativeRun = select(root);
+  assert.equal(nativeRun.code, 0, nativeRun.text);
+  assert.equal(nativeRun.outputs.native_mode, "whole", nativeRun.text);
 });

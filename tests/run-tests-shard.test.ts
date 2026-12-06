@@ -134,3 +134,25 @@ test("the mixed shard projects the queue it will run, including delayed browser 
   // The units occupy both workers initially. The browser lane then runs 8 s and 7 s from t=9.
   assert.equal(result.loads[0]?.seconds, 24);
 });
+
+test("CIP-20 a product file that runs alone fills its runner: the planner adds its seconds whole and spreads such files across shards", () => {
+  // Four product files at four jobs a runner: three short ones and one that declares `// @runs-alone:` (it starts its own processes).
+  const entries = [
+    { file: "tests/alone-a.test.ts", browser: false, alone: true },
+    { file: "tests/alone-b.test.ts", browser: false, alone: true },
+    ...Array.from({ length: 8 }, (_, i) => ({ file: `tests/short-${i}.test.ts`, browser: false, alone: false })),
+  ];
+  const table: Record<string, number> = { "tests/alone-a.test.ts": 100, "tests/alone-b.test.ts": 100, ...Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`tests/short-${i}.test.ts`, 40])) };
+  const options = { count: 2, jobs: 4, browserJobs: 1, separateBrowser: true };
+  const fileOf = (e: { file: string }) => e.file, browserOf = (e: { browser: boolean }) => e.browser;
+  const shared = planShards(entries, options, table, fileOf, browserOf);
+  const alone = planShards(entries, { ...options, aloneOf: (e: { alone: boolean }) => e.alone }, table, fileOf, browserOf);
+  // Shared, a 100-second file is one slot of four; alone it holds the whole runner for its 100 seconds.
+  assert.deepEqual(shared.loads.map((load: { alone: number }) => load.alone), [0, 0]);
+  assert.deepEqual(alone.loads.map((load: { alone: number }) => load.alone), [100, 100], "one runs-alone file on each shard, not both on one");
+  for (const load of alone.loads) assert.equal(load.seconds, 100 + Math.max((load.total - load.alone) / 4, 40), "its seconds are added whole before the shared files");
+  assert.ok(Math.max(...alone.loads.map((load: { seconds: number }) => load.seconds)) > Math.max(...shared.loads.map((load: { seconds: number }) => load.seconds)), "the prediction no longer hides the time the runner is held");
+  // A browser file never counts as alone, and without the product layout the option changes nothing.
+  assert.deepEqual(planShards([{ file: "tests/x.e2e.test.ts", browser: true, alone: true }], { ...options, count: 1, aloneOf: () => true }, {}, fileOf, browserOf).loads[0]!.alone, 0);
+  assert.deepEqual(planShards(entries, { count: 2, jobs: 4, aloneOf: () => true }, table, fileOf).loads.map((load: { alone: number }) => load.alone), [0, 0]);
+});

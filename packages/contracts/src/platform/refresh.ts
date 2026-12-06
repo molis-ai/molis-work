@@ -1,7 +1,33 @@
 import type { ActionSubject } from "./action-subject.js";
 
+/**
+ * The surfaces plugins opt into with a refresh policy (specs/slimming-and-unified-permissions S01..S22). Host bindings, Manifest
+ * readers, author advisories and the plugin Skill derive from this list; a new aggregate is one more row, never a new hand-written list.
+ * `participation` says how the host finds a plugin's part: an action role in the action directory, rows the plugin writes into its own
+ * library (read without starting it), or the plugin's own views. `policy` is where the plugin writes its `refresh` for this point.
+ */
+export const PLUGIN_CONTRIBUTION_POINTS = [
+  { id: "home", topic: "home", participation: "action-role", policy: "home" },
+  { id: "search", topic: "search", participation: "action-role", policy: "actions[].action.search_source" },
+  { id: "overview", topic: "overview", participation: "projection-rows", policy: "overview_projection" },
+  { id: "mainline", topic: "mainline", participation: "action-role", policy: "mainline" },
+  { id: "badges", topic: "badges", participation: "action-role", policy: "badges" },
+  { id: "views", topic: null, participation: "views", policy: "ui.views[]" },
+] as const;
+
+export type PluginContributionPoint = (typeof PLUGIN_CONTRIBUTION_POINTS)[number];
+/** The topic of one aggregate surface: a plugin's slice of it is reread when this topic is invalidated. */
+export type AggregateTopic = NonNullable<PluginContributionPoint["topic"]>;
+
 /** "self" reaches this plugin's views in the calling partition. Other topics name one view or the plugin's slice of an aggregate. */
-export type InvalidateTopic = "self" | "home" | "overview" | "search" | "mainline" | "badges" | `view:${string}`;
+export type InvalidateTopic = "self" | AggregateTopic | `view:${string}`;
+
+const AGGREGATE_TOPICS: ReadonlySet<string> = new Set(PLUGIN_CONTRIBUTION_POINTS.flatMap(point => point.topic ? [point.topic] : []));
+
+/** The one recognizer for topics, shared by the Host, the shell and the SDK's Manifest reader. */
+export function isInvalidateTopic(value: unknown): value is InvalidateTopic {
+  return typeof value === "string" && (value === "self" || AGGREGATE_TOPICS.has(value) || (value.startsWith("view:") && value.length > 5));
+}
 
 export type RefreshTrigger = "manual" | "invalidated" | "interval" | "visible" | "focus" | "event";
 

@@ -40,7 +40,7 @@ the published surface (contracts, plugin-sdk) is the lowest layer
   → plugin-sdk depends on contracts only (`public-sdk-private-dependency`); every other layer may use its runtime tools
 ```
 
-内核（`packages/kernel`）有两半：核心（目录、分发、可用性、授权、场景兼容）只读 `contracts/platform/*`；放在内核里的平台产品服务「情境排序」（`contextual.ts`，纯函数，N-03：位置不变）另可读 `contracts/services/contextual`，也只许这一份，由 `pnpm health:check` 的 K2 守着（§6）。平台包读 `contracts/services/*` 在内核之外还有三处（`packages/storage` 的记忆账本与搜索索引适配、`packages/im-ui`），不属于内核这条例外，记在 BL-123。
+内核（`packages/kernel`）有两半：核心（目录、分发、可用性、授权、场景兼容）只读 `contracts/platform/*`；放在内核里的平台产品服务「情境排序」（`contextual.ts`，纯函数，N-03：位置不变）另可读 `contracts/services/contextual`，也只许这一份（原 `pnpm health:check` 的 K2 已随 `113-2` 退役，评审时看，§6）。平台包读 `contracts/services/*` 在内核之外还有三处（`packages/storage` 的记忆账本与搜索索引适配、`packages/im-ui`），不属于内核这条例外，记在 BL-123。
 
 `modules/local-collab/`（身份、设备、接续回执与群聊领域）按 Module 规则检查，不算平台包：它有自己的业务事实（2026-10-08 决定第 4 项）。分类以 `scripts/workspace-packages.mjs` 的 `kind` 为准。
 
@@ -60,7 +60,7 @@ the published surface (contracts, plugin-sdk) is the lowest layer
 - App 导入另一个 App，列出的启动器边之外都拒绝（`app-dependency-not-allowed`）：产品根的启动器 → desktop / local-host / mcp / server，desktop → local-host，local-host → cli / mcp / workbench。2026-11-09 用户批准 server 组合入口迁至产品 CLI：移除 server 的两个反向边，只在组合根引入 server 公共端口；具体 App import 点逐文件计数，见 `docs/reviews/daily-quality/2026-11-08-medium-supplement.md`。
 - App Shell、CLI、MCP、Workbench 或 Desktop 直接写业务数据库。
 - Horizontal Service 或平台产品服务（记忆、放置、搜索、情境排序）拥有或决定 Goal、Signal、Action、Session 等插件或 Module 的业务事实。
-- 内核核心调用情境排序（核心文件导入它，或经入口转手导入它的名字）；情境排序做 I/O、持有模块级可变状态，或在代码里点名插件或能力 id（`pnpm health:check` 的 K1–K5，§6）。
+- 内核核心调用情境排序（核心文件导入它，或经入口转手导入它的名字）；情境排序做 I/O、持有模块级可变状态，或在代码里点名插件或能力 id（原 K1–K5 检查已随 `113-2` 退役，规矩照旧、评审时看，§6）。
 - Server Core 导入 Plugin payload schema 或完整 Local Module 状态机。
 - `packages/contracts` 依赖 App、Module implementation、Plugin implementation、数据库或网络客户端。
 - 通过 deep import 绕过 package public entrypoint。
@@ -101,9 +101,9 @@ F2 创建目标地图里的全部 package。每个 package 必须有：
 2. 在 `scripts/workspace-packages.mjs` 加一条 `entry(路径, 包名, "horizontal", 合同子路径, 迁移目标, 一句话, 不负责什么, 旧来源, 状态)`。归属由 `scripts/package-owners.mjs` 的规则算出：`node scripts/package-owners.mjs --write` 刷新 SSOT 的「归属」列与 `.github/CODEOWNERS`。
 3. 包 README 写「开发要求」（写法见 `docs/system/DEVELOPMENT-REQUIREMENTS.md`），并在 `docs/horizontal/` 加手册。
 4. 要给页面、工作流、Agent、MCP、插件用的，都写成动作：动作定义写 `audiences`；Host 的装配点是 `apps/local-host/src/<名>-actions.ts`，返回 `registration: { provider, definitions, handlers }`（样例 `knowledge-actions.ts`）。插件直接经 `services.actions.invoke` 调它，能不能调只问统一权限服务，Manifest 不列名单。
-5. 改了公开合同就跑 `pnpm api:update`，提交 `tooling/gates/api/`。
+5. 改了公开合同就在 PR 里写对调用方的影响（公开 API 快照与 `pnpm api:update` 已随 `113-2` 退役）。
 6. 用 `node scripts/gates/package-inventory.mjs --table` 核对本文「现行包清单」的机器列，补入新增包；保留原包的「计划深度」「审查」及证据，不用生成器默认的「待审」覆盖人工结论。
-7. `pnpm boundary:check` 与 `node scripts/check-health-gates.mjs --base origin/main` 都要过。
+7. `pnpm boundary:check` 与 `pnpm health:check` 都要过。
 
 ### 不另建包的横向能力：技能目录
 
@@ -140,13 +140,13 @@ pnpm boundary:check  # 扫描当前实际 workspace package
 pnpm workspace:verify # 门禁 + 所有目标 package 的 build（每个包的 tsc 同时做类型检查，类型错误在这里就失败）
 ```
 
-2026-11-06 CI P0/P1：`scripts/ci-test-selection.mjs` 统一选择检查，普通 Markdown 文档（明确的根文档或 docs/specs 路径，排除 AGENTS、Skill、包 README、机器读取规范与发布资料）在 PR 和整个纯文档合并组上只保留健康门禁、版本检查、验收编号报告和密钥扫描，省去构建及运行测试。混入代码、未知路径或选择失败保留正常检查。代码构建固定验证 S-19 的密钥扫描和 S-48 的插件双实例约束。PR 和合并组按改动选择其余门禁自测。公开 API 快照会触发检查整目录的 API 自测，存储版本登记会触发版本自测。产品代码与这些数据一起变化时，保留直接读取文件、使用夹具、依赖同包和包 README 要求的自测。改动规则实现时仍使用更宽的依赖查找。公共执行框架或未映射的输入运行整组，缺失或无效的文件选择也回到整组。产品源码照常经过实际健康门禁。夜间、手动和未复用的 main push 完整运行。`Verify` 只接受选择成功且明确允许的 skipped，失败和取消不能冒充跳过；名字及必需检查身份不变。
+2026-11-06 CI P0/P1：`scripts/ci-test-selection.mjs` 统一选择检查，普通 Markdown 文档（明确的根文档或 docs/specs 路径，排除 AGENTS、Skill、包 README、机器读取规范与发布资料）在 PR 和整个纯文档合并组上只保留护栏与密钥扫描，省去构建及运行测试。混入代码、未知路径或选择失败保留正常检查。代码构建固定验证 S-19 的密钥扫描和 S-48 的插件双实例约束。PR 和合并组按改动选择其余护栏与 CI 脚本自测；公共执行框架或未映射的输入运行整组，缺失或无效的文件选择也回到整组。夜间、手动和未复用的 main push 完整运行。`Verify` 只接受选择成功且明确允许的 skipped，失败和取消不能冒充跳过；名字及必需检查身份不变。
 
-完整 Linux 安全测试 8 片、macOS 测试 2 片、产品子集 6 片。局部 PR 按预计时长选择片数，目标每片测试不超过 6 分钟（长单文件不可拆）。非纯文档合并组仍跑完整核心清单。合并组比较 `merge_group.base_sha`，不只看最后一个父提交。shell/Python 按自身输入触发，不因普通 shell/Python 文件变动占用 macOS；Rust/Swift、原生辅助程序和相关配置仍触发。同一作业的各片使用相同的平台耗时表，按总 worker 与浏览器容量分配。Full 配置和刷新命令见 [并行开发](PARALLEL-DEVELOPMENT.md) 第 7 节。下列作业细节在对应检查被选择时适用。
+完整 Linux 安全测试 5 片、macOS 测试 2 片、产品子集 3 片（`113-2` 前是 8 片、2 片、6 片）。局部 PR 按预计时长选择片数，目标每片测试不超过 6 分钟（长单文件不可拆）。非纯文档合并组仍跑完整核心清单。合并组比较 `merge_group.base_sha`，不只看最后一个父提交。shell/Python 按自身输入触发，不因普通 shell/Python 文件变动占用 macOS；Rust/Swift、原生辅助程序和相关配置仍触发。同一作业的各片使用相同的平台耗时表，按总 worker 与浏览器容量分配。Full 配置和刷新命令见 [并行开发](PARALLEL-DEVELOPMENT.md) 第 7 节。下列作业细节在对应检查被选择时适用。
 
-Linux 先构建一次，`gates` 和 `gate-rules` 并行使用同一次构建的产物。`gates` 在真实工作树上检查健康、版本、资源预算、包边界、类型和合同，并运行固定的安全回归。动作与插件合同同时跑两个文件，其他批次至多四个。选中门禁自测时，`gate-rules` 在临时仓库构造违规变更，验证工具会拒绝；同一作业的 Node 子进程复用编译结果。两个作业的结果都交给 `Verify`。安全不变量（`pnpm test:security`）是单独的 `security-invariants` 作业，和下面的 `product-subset` 一样在 `Verify` 的 `needs` 里（决定 #14，本次按只许变严合同落实）：非纯文档合并队列里跑整张清单；PR 的 some 跑选中项，whole 或选择故障仍跑整套，只有成功且明确 none 才跳过（见「产品子集作业」的 PR 选择规则）。两者是挡合并的作业里最长的（T-128 统计窗口里最长一次成功运行 21.9 和 15.7 分钟，原来最长的 `action-contracts` 是 15.4），合并队列里一组要多等一些。全量产品测试在 CI 跑（见并行开发第 7 节），但这些定向行为回归和 package 边界检查持续执行；用户动线上的一部分产品用例由下面的 `product-subset` 作业在 Linux 上跑。
+Linux 先构建一次，各作业共用同一次构建的产物。`113-2`（决定 70）把原来的 `gates`、`gates-built`、两片 `gate-rules`、`secret-scan` 与 `shell-checks` 合成一个 `checks` 作业：密钥扫描、shell/Python 检查、护栏（`node scripts/check-health-gates.mjs`）、包边界、产品启动器类型检查、产品合同用例、`pnpm test:contracts`，以及改动碰到时的护栏与 CI 脚本自测（在临时仓库构造违规，验证工具会拒绝）。能挡合并的护栏只守 `C-01..C-12` 或防真实损毁，每道只看当前工作树，口径见 [tooling/gates/README.md](../../tooling/gates/README.md)。安全不变量（`pnpm test:security`）是单独的 `security-invariants` 作业，和下面的 `product-subset` 一样在 `Verify` 的 `needs` 里（决定 #14）：非纯文档合并队列里跑整张清单；PR 的 some 跑选中项，whole 或选择故障仍跑整套，只有成功且明确 none 才跳过（见「产品子集作业」的 PR 选择规则）。全量产品测试在 CI 跑（见并行开发第 7 节），但这些定向行为回归和 package 边界检查持续执行；用户动线上的一部分产品用例由下面的 `product-subset` 作业在 Linux 上跑。
 
-健康门禁里还有静态检查（Biome：空 `catch`、`as unknown as`、没处理的 promise、显式 `any`、`console`、`debugger`，按文件计数、只许减少，口径与按包开新规则见 `tooling/gates/README.md`「静态检查」）。非 TypeScript 的代码由两个作业查，都在 `Verify` 的 `needs` 里，不看数字、有告警就失败：`native-checks`（macOS：`apps/desktop`、`apps/sync-worker` 与 `server/src` 的 `rustfmt --check` 与 `cargo clippy -D warnings`，Rust 版本固定，同步 Worker 用 `wasm32-unknown-unknown` 目标；Swift 的 `swiftc -typecheck`）和 `shell-checks`（Linux：被跟踪的 `.sh` 的 `shellcheck`，被跟踪的 `.py` 能解析）。脚本是 `scripts/gates/native-checks.mjs`，规则的测试是 `tests/native-checks.test.mjs`。
+静态检查（Biome：空 `catch`、`as unknown as`、没处理的 promise、显式 `any`、`console`、`debugger`）留作 `pnpm lint` 与编辑器提醒，`113-2` 起不进 CI、没有按文件计数（规则表见 `tooling/gates/README.md`「Static checks」）。非 TypeScript 的代码不看数字、有告警就失败：`native-checks` 作业（macOS：`apps/desktop`、`apps/sync-worker` 与 `server/src` 的 `rustfmt --check`、`cargo clippy -D warnings` 与 `cargo test`，Rust 版本固定，同步 Worker 用 `wasm32-unknown-unknown` 目标；Swift 的 `swiftc -typecheck`）和 `checks` 作业里的 shell/Python 一步（被跟踪的 `.sh` 的 `shellcheck`，被跟踪的 `.py` 能解析），都经 `Verify` 挡合并。脚本是 `scripts/gates/native-checks.mjs`，规则的测试是 `tests/native-checks.test.mjs`。
 
 `ci.yml` 原先另有不挡合并的 `linux-probe` 定时作业，已由每晚的 `.github/workflows/full-suite.yml` 全量替代并从 `ci.yml` 移除；本地仍保留 `scripts/ci-linux-probe.mjs` 及共享分类/执行模块（`scripts/ci-linux-probe/{select,run}.mjs`），按需执行 `--list`、`--only` 或 `--shard`：
 
@@ -156,19 +156,20 @@ Linux 先构建一次，`gates` 和 `gate-rules` 并行使用同一次构建的�
 - 写出三个文件，作为名为 `linux-probe-<k>` 的产物保留 30 天（k 为 1 到 6，每片一份；上传步骤是 `if: always()`），摘要在运行结束时每片各附一次到作业摘要里，被排除的浏览器文件只由第 1 片报告：`report.json`（每个文件的标记、计数、耗时、尝试次数和失败信息节选，`endedBy` 记这次怎么结束）、`pass.txt`（通过的文件，一行一个，将成为 W2-16 的 `tests/ci-product-subset.txt` 的底稿）、`summary.md`（没有 darwin 或 live 标记却失败的文件列在最前，那些先看）。
 - 被取消也有结果。`ci.yml` 的 `concurrency` 是 `cancel-in-progress: true`（同一个 PR 或 `main` 上有更新的推送，正在跑的 CI 就被取消），作业到 `timeout-minutes` 也被停掉，约 100 分钟的运行常遇到这种事。所以三个文件在每个文件跑完后都重写一次（先写临时文件再改名，被杀在写的当口留下的是上一份完整的）；收到 SIGINT、SIGTERM、SIGHUP（取消和超时发的就是这些）时，探针先停掉正在跑的测试进程，写一份部分报告并附到作业摘要，再以 128 加信号号退出（130、143、129）；没出结果的文件记 `not-run`，`endedBy` 写信号名，摘要最上面写明「Incomplete」。被 `kill -9` 这类拦不住的方式杀掉时，留下最后一次逐文件报告（`endedBy: "running"`），没有作业摘要。部分报告只覆盖已跑到的文件（顺序固定，按文件名）；要完整的一份，等一次没被取消的运行，或勾上 `linux_probe` 手动触发（`workflow_dispatch`，选 `main` 以外的分支：并发组按分支，`main` 上的合并取消不到它）。
 
-本地：`node scripts/ci-linux-probe.mjs --list` 只列选择和标记、什么都不跑；`--only <正则>` 限定文件，`--shard <k>/<n>` 只跑其中一片。本机跑出来的结果不是 Linux 结果，摘要里会写明。规则的测试是 `tests/ci-linux-probe.test.ts`，在 CI 的 `gates` 作业里跑。探针本身一直只记录、不挡合并（一片跑不完全部文件，所以分六片跑）；它第一次在 main 上的运行（run 37895261962）是产品子集清单的底稿，并入 `Verify` 的是下面的产品子集作业。
+本地：`node scripts/ci-linux-probe.mjs --list` 只列选择和标记、什么都不跑；`--only <正则>` 限定文件，`--shard <k>/<n>` 只跑其中一片。本机跑出来的结果不是 Linux 结果，摘要里会写明。规则的测试是 `tests/ci-linux-probe.test.ts`，在 CI `checks` 作业的护栏与 CI 脚本自测一步里跑。探针本身一直只记录、不挡合并（一片跑不完全部文件，所以分六片跑）；它第一次在 main 上的运行（run 37895261962）是产品子集清单的底稿，并入 `Verify` 的是下面的产品子集作业。
 
 
 ### 产品子集作业（W2-16，决定 #14）
 
-`ci.yml` 的 `product-subset` 作业把用户动线上的产品用例放进 CI。依据同一个决定：先单独作为一个作业跑了约两周，不挡合并；本次落实决定 #14 后，它在 `Verify` 的 `needs` 里，红了 `Verify` 就红。必需检查仍只有 `Verify`，分支保护不动。它在两个独立 ubuntu runner 上分别先 `pnpm build`，再用 `scripts/ci-product-subset.mjs` 把 `tests/ci-product-subset.txt` 里的文件逐个跑一遍。`--shard 1/2` 与 `--shard 2/2` 按清单序号分配，互斥且合起来覆盖完整清单；完整清单与隔离规则在分片之前校验，不要求单片再次包含全部冒烟。两个分片都必须通过才算完整子集通过，`fail-fast: false` 保留另一片的结果。逐个跑的做法和探针共用一份（`scripts/ci-linux-probe/run.mjs`：每个文件经 `scripts/run-tests.mjs` 单独跑，各有一份 `MOLIS_WORK_HOME`，非浏览器文件 4 个同时跑（`--jobs 4`，2026-10-14 从 2 提上来，趁作业还不挡合并看负载会不会让文件变得不稳定），失败的文件重跑一次，重跑通过的记 `flaky`，超时的杀掉整个进程组）；和探针不同，它有结论，会让作业变红。
+`ci.yml` 的 `product-subset` 作业把用户动线上的产品用例放进 CI。依据同一个决定：先单独作为一个作业跑了约两周，不挡合并；本次落实决定 #14 后，它在 `Verify` 的 `needs` 里，红了 `Verify` 就红。必需检查仍只有 `Verify`，分支保护不动。它在三个独立 ubuntu runner 上（`113-2` 前是六个）解开共用的构建，再用 `scripts/ci-product-subset.mjs` 把 `tests/ci-product-subset.txt` 里的文件逐个跑一遍。`--shard k/3` 按耗时权重分配，互斥且合起来覆盖完整清单；完整清单与隔离规则在分片之前校验，不要求单片再次包含全部冒烟。各分片都必须通过才算完整子集通过，`fail-fast: false` 保留另一片的结果。逐个跑的做法和探针共用一份（`scripts/ci-linux-probe/run.mjs`：每个文件经 `scripts/run-tests.mjs` 单独跑，各有一份 `MOLIS_WORK_HOME`，非浏览器文件 4 个同时跑（`--jobs 4`，2026-10-14 从 2 提上来，趁作业还不挡合并看负载会不会让文件变得不稳定），失败的文件重跑一次，重跑通过的记 `flaky`，超时的杀掉整个进程组）；和探针不同，它有结论，会让作业变红。
 
 - **清单** `tests/ci-product-subset.txt`：一行一个文件，`#` 开头是注释，开头那段注释写着取舍的规矩。第一版（377 个文件；`pnpm test:security` 进了阻塞作业之后，去掉与它重复的 11 个，再因 `CliAgentAdapter` 删除（W2-18 决定 1）去掉它的三个测试文件 `tests/cli-agent-adapter.test.ts`、`tests/cli-command-receipts.test.ts`、`tests/cli-node-process.test.ts`，剩 363 个；此后陆续增加；原候选从 434 个去重 27 个，本次在当前 main 的 436 个中去掉 SI 已承接的 28 个，剩 408 个，安全与产品并集不减少）取自探针在 main 上的那次运行：在 Linux 上通过、没有 darwin 或 live 标记、不在阻塞作业里已经跑的合同与门禁用例之列（包括它经 `pnpm workspace:verify` 里的 `boundary:test`、`pnpm test:contracts` 这类脚本跑的）、当时用时不超过 5 秒的文件，加上各产品领域的主流程（每个当时不超过 60 秒）、`tests/i18n.test.ts`（W2-16 要求翻译测试进 CI）和 5 个浏览器冒烟。清单是产品用例里「快而稳、走用户动线」的那部分，不是全量；浏览器用例的全量、慢用例和 macOS 专有的用例仍在本机跑。
 - **浏览器冒烟**：3 到 5 个（清单里被探针规则认作浏览器文件的就是冒烟），分别从新建项目、直接地址进工作台、Goal 页跟随外部改动、离开 Coding 会话回项目选择器、助理底栏收消息进去。先于其他文件跑，一次一个，不与别的测试争 CPU；每个有自己的时限（`--browser-timeout-seconds 240`）和一份整体预算（`--browser-budget-minutes 8`）。作业用 runner 镜像里的 Chrome，经 `MOLIS_WORK_TEST_CHROME` 指向一个加了 `--no-sandbox` 的包装脚本（内核限制非特权用户命名空间的 runner 上需要）。没有 Chrome 时冒烟全部跳过，而整个文件都跳过的算失败：什么也没验证过。冒烟在 Linux 上还没有跑过，作业的第一次运行就是验证。
 - **时间预算**：每片其余文件 15 分钟（`--budget-minutes 15`），每个文件 180 秒；到点不再开始新文件，也不再重试失败的文件（重试是新的一次开始），没轮到的记 `not-run`，算失败（清单比预算长了：缩短清单，或在评审里调预算）；作业总上限 35 分钟，装得下最坏的情形：安装与构建约 2 分钟，冒烟预算 8 分钟加最后一个冒烟的一次尝试 4 分钟，其余文件预算 15 分钟加最长的一次尝试（隔离的冒烟排在最后，也是 4 分钟），共 33 分钟（`tests/ci-product-subset.test.ts` 里有一条断言按参数算这个数）。原定目标是作业和当时的 `architecture-boundaries`（约 20 分钟）一样长；挡合并的检查拆成几组并行作业后（`ci.yml` 里 T-128 统计的最长一次成功运行：`gates` 6.8 分钟、`health-gate-rules` 5.2、`architecture-boundaries` 5.8；`action-contracts` 的 15.4 是合并队列里一台慢 runner 上的那次），这个作业约 15 分钟（T-128 统计窗口里最长一次 15.7 分钟），并入 `Verify` 后和 `security-invariants`（21.9）是合并队列里最长的两个；本次按观察后并入的决定将两项纳入 `Verify`，保留现有预算；PR 仅对成功选择的 `some` 定向、合法 `none` 跳过，`whole` 或选择故障仍完整运行，非纯文档队列同样整套执行，以保留完整回退和合并前的实际检查结果。摘要里列出各阶段用了多少、最慢的文件。
 - **结论**：被计入的文件里有失败、超时、整个文件都跳过、或没轮到的，退出 1；`flaky`（重跑通过）不算失败，在摘要里单列并附一条可贴的隔离条目，重跑时整个文件都跳过的不算重跑通过，文件仍记为失败；退出 2 是起不来（参数、平台不是 `--expect-platform`、清单或隔离文件违反规则、隔离项的 `since` 比当天晚一天以上）；被信号取消时退出 128 加信号号，先停掉正在跑的测试、写一份部分报告并附到作业摘要（和探针一样；`report.json`、`summary.md` 分别作为名为 `product-subset-1`、`product-subset-2` 的产物保留 30 天）。
 - **隔离名单** `tests/quarantine.json`（`{ "entries": [...] }`）：不稳定的文件记一条，写 `file`、`owner`（`.github/CODEOWNERS` 里的账号）、`since`、`expires`、`reason`。被隔离的文件仍在清单里，仍然会被跑（排在计入的文件之后，用剩下的预算，不重试），结果显示在摘要里，但不计入结论；不跳过、不放宽任何断言，CI Full 和探针也照跑，本机按文件定向复验。`expires` 当天仍有效，过了那天文件自动重新计入，摘要里单列「Quarantine ended」；到期日不能超过 `since` 之后 30 天，而 `since` 不能比运行当天晚（晚一天以内按时区放过，更晚的运行器退出 2、什么也不跑），所以不能靠把日期写到将来来拉长。续期只有一种办法：把 `since` 改成较新的日期，那是对一个看得见的文件的改动，要过评审；规则分不出它和新开一条隔离的区别。要么修好，要么在评审里把它从清单拿掉。最多 10 条，且仍计入的冒烟不少于 3 个。
-- **规则的检查**：清单和隔离文件的规则（行格式、文件存在、不重复、不含 live 与 macOS 专有的文件、冒烟 3 到 5 个、i18n 测试在内、隔离项的字段、账号、日期、30 天、条数）在 `scripts/ci-product-subset/plan.mjs`，运行器和 `pnpm health:check` 读同一份（`scripts/gates/product-subset.mjs`，没有基线，出一处就失败）。这些规则随挡合并的 `gates` 作业检查，产品子集作业本身也在 `Verify` 里：清单里的用例重命名、删除，或被加上 macOS 专有、live 的用法，要在同一个 PR 里改清单（W2-16 实现时加的，决定 #14 说的是作业不挡合并；记在 spec §1 同一行）。要日期才能判断的两条（隔离到期、`since` 不在将来）不在门禁里，由运行器按当天日期判断。「清单里没有阻塞作业已经跑的用例」这一条由 `tests/ci-product-subset-plan.test.ts` 查：读 `ci.yml` 里阻塞作业（`verify` 的 `needs`）各步点名的测试文件，和这些步骤经 `pnpm <脚本>` 走到的根 `package.json` 脚本点名的（一层层往下跟，`pnpm --filter` 的包脚本不算）；某个脚本文件自己再启动的测试看不到，那种情形要在清单头部的取舍里手工核对。变异用例是 `tests/ci-product-subset-plan.test.ts`（这些规则）和 `tests/ci-product-subset.test.ts`（运行器的每种结果、两份预算、隔离到期、阶段顺序、取消、拒绝启动、`ci.yml` 里这个作业的形状），都在 `gates` 作业里跑。
+- **独占一台机器的文件**：自己会起子进程、和别的文件同时跑会抢 CPU 的测试，在文件头写一行 `// @runs-alone: <原因>`（`scripts/ci-product-subset/plan.mjs` 的 `RUNS_ALONE`）。分片规划把它的时长整段算进所在片，运行器在冒烟之后、其余文件之前一次只跑一个这样的文件；不按文件名开名单（`113-2`，`tests/home-upgrade.test.ts` 两次在 4 个文件同跑时超时后加）。
+- **规则的检查**：清单和隔离文件的规则（行格式、文件存在、不重复、不含 live 与 macOS 专有的文件、冒烟 3 到 5 个、i18n 测试在内、隔离项的字段、账号、日期、30 天、条数）在 `scripts/ci-product-subset/plan.mjs`，由运行器自己检查：清单或隔离文件有错，运行器退出 2、作业失败（`113-2` 起不再另在 `pnpm health:check` 里查）。产品子集作业在 `Verify` 里，所以：清单里的用例重命名、删除，或被加上 macOS 专有、live 的用法，要在同一个 PR 里改清单（W2-16 实现时加的，决定 #14 说的是作业不挡合并；记在 spec §1 同一行）。要日期才能判断的两条（隔离到期、`since` 不在将来）由运行器按当天日期判断。「清单里没有阻塞作业已经跑的用例」这一条由 `tests/ci-product-subset-plan.test.ts` 查：读 `ci.yml` 里阻塞作业（`verify` 的 `needs`）各步点名的测试文件，和这些步骤经 `pnpm <脚本>` 走到的根 `package.json` 脚本点名的（一层层往下跟，`pnpm --filter` 的包脚本不算）；某个脚本文件自己再启动的测试看不到，那种情形要在清单头部的取舍里手工核对。变异用例是 `tests/ci-product-subset-plan.test.ts`（这些规则）和 `tests/ci-product-subset.test.ts`（运行器的每种结果、两份预算、隔离到期、阶段顺序、取消、拒绝启动、`ci.yml` 里这个作业的形状），都在 `checks` 作业的护栏与 CI 脚本自测一步里跑。
 - **PR 按改动挑选，必要时整套**（T-130，2026-10-29，CI 拥堵时统筹定）：
   - 怎么挑：pull request 上先跑一个不装依赖的小作业 `test-selection`（`scripts/ci-test-selection.mjs`）。它用 `scripts/affected-tests.mjs --base HEAD^1 --json --wide` 选出改动碰到的用例，取其中在本清单里的文件，交给运行器的 `--only`。隔离的文件被选中了照样跑、照样不计。
   - 起几片：选中的不超过一片的量（冒烟单独算）就只起一片；一个都没选中就跳过作业。
@@ -177,63 +178,38 @@ Linux 先构建一次，`gates` 和 `gate-rules` 并行使用同一次构建的�
   - 其他事件：合并队列、直推 main、每晚和手动运行不挑，整张清单两片；合并队列已验过的 push main 和别的挡合并作业一样跳过（`queue-check`）。
   - `security-invariants` 作业按同一个办法挑 `test:security` 的文件。
   - `native-checks`（macOS 的 Rust 和 Swift 检查）读同一个选择的 `native_mode`：`none` 才跳过，PR 和合并队列条目都适用（用户 2026-11-04 批准，规则与触发路径见 `tooling/gates/README.md`「Rust、Swift、shell 与 Python」；`tests/ci-test-selection.test.ts` RAC-1766、`tests/ci-queue-verified.test.ts` RAC-1907）。
-  - 规则钉在 `tests/ci-test-selection.test.ts`（`gates` 作业里跑）。
+  - 规则钉在 `tests/ci-test-selection.test.ts`（`checks` 作业里跑）。
 - **本机**：`node scripts/ci-product-subset.mjs --list` 只列会跑什么、哪些被隔离、哪些已到期，什么也不跑；`--only <正则>` 限定文件，可以在本机试一两个文件（本机的结果不是 Linux 结果，摘要里会写明）。
 - **并入 `Verify`**（决定 #14，本次窄合同）：`product-subset` 和 `security-invariants` 在 `verify` 作业的 `needs` 和它最后一步的检查里，没有 `continue-on-error`，作业名不再写「not required yet」；`tests/ci-product-subset.test.ts` 和 `tests/ci-queue-verified.test.ts`（RAC-1901 到 RAC-1903）钉住这个状态。必需检查仍然只有 `Verify`，名字与分支保护都不变。`test-selection` 和 `queue-check` 是辅助 needs，不算九项必须成功的测试结果；失败的选择器不妨碍整套实际成功的结果通过。
 
 门禁由两层组成：
 
 - `packages/test-kit` 的根入口提供纯规则：输入“谁在 import 谁”，返回具体违规；不读取数据库，也不复制业务判断。子路径 `/browser` 是与业务无关的无头 Chrome 驱动（找 Chrome、启动与关闭、DevTools 命令、页内等待与点击），只用 Node 内置的 `WebSocket` 与 `node:child_process` 等内置模块；产品选择器与产品诊断留在 `tests/fixtures/`（`goal-browser.ts`、`plugin-builder-browser.ts`），在它之上加。子路径 `/local-host-http` 是访问本机 Host HTTP 管理接口的客户端（闸门要的请求头、被拒绝的状态与代码，授权、撤权、建项目、装插件，一组授权按声明的依赖排序），只用 Node 内置的 `fetch` 与 `node:crypto`，类型只来自合同包的 `platform/actions`；宿主装配（`serveTestHost`、`openTestHome`）留在 `tests/fixtures/test-home.ts`，在它之上加。例外名单 `APP_IMPORT_ALLOWLIST`、`PLUGIN_MODULE_IMPORT_ALLOWLIST`（`packages/test-kit/src/boundaries.ts`）按包路径记边，只许减少，`packages/test-kit/tests/boundaries.test.mjs` 把它们逐项钉死；`unusedLayerExceptions` 找出名单里没有被用到的边。
-- `scripts/check-package-boundaries.mjs` 读取 workspace manifest 与源码 import，把实际仓库信息交给纯规则，并检查依赖环和 Contract/README 清单。它记下每个 import 和 manifest 依赖实际有的边，名单里列了而仓库里没有任何 import 或依赖用到的边会报 `layer-exception-unused`：一条已经不存在的边不会留在名单里等着悄悄回来。 平台模块的「主人文件必须存在、合同必须含某几个名字」锁（Artifacts、Private Work Context、Runtime Host）已在 `113-2` 删除（用户 12-03），点名 Goals、Feed 的历史扫描与命令行/MCP 形状扫描已按用户 11-29 第一堆与 12-01 决定 ① 删除；模块边界由 deep import、层方向（horizontal 不引 module/app/plugin）、依赖成环与平台不 import 插件几项检查兜住，模块入口不导出 Repository/Store 由 `pnpm health:check` 的 `moduleRepositoryExports` 兜住，表的读写归属由 `tooling/gates/table-owners.json` 兜住（逐项对照见 PR #2553 描述）。仍在的 Integration 一段只做反向核对：宿主与工作台除生成的驱动清单外不写集成包名与提供方端点，退役的按提供方文件不许回来。回归：`tests/package-boundary-must-contain.test.mjs`。插件包完整性（`scripts/gates/plugin-package-integrity.mjs`，用户 12-01 决定 ②）对 `plugins/`、`examples/` 下每个随包带 `manifest.json` 的插件统一检查：Manifest 能解析、`plugin_uuid` 是 UUID、`entrypoints` 非空、`package.json` 的 `files` 含 `manifest.json`，`src/index.ts` 若写了 `plugin_uuid` 字面值须与 Manifest 一致；不点名任何插件。
+- `scripts/check-package-boundaries.mjs` 读取 workspace manifest 与源码 import，把实际仓库信息交给纯规则，并检查依赖环和 Contract/README 清单。它记下每个 import 和 manifest 依赖实际有的边，名单里列了而仓库里没有任何 import 或依赖用到的边会报 `layer-exception-unused`：一条已经不存在的边不会留在名单里等着悄悄回来。 平台模块的「主人文件必须存在、合同必须含某几个名字」锁（Artifacts、Private Work Context、Runtime Host）已在 `113-2` 删除（用户 12-03），点名 Goals、Feed 的历史扫描与命令行/MCP 形状扫描已按用户 11-29 第一堆与 12-01 决定 ① 删除；模块边界由 deep import、层方向（horizontal 不引 module/app/plugin）、依赖成环与平台不 import 插件几项检查兜住，模块入口不新增 Repository/Store 导出由评审把关（原 `moduleRepositoryExports` 计数已随 `113-2` 退役），表的读写归属由护栏 `tooling/gates/table-owners.json` 兜住（逐项对照见 PR #2553 描述）。仍在的 Integration 一段只做反向核对：宿主与工作台除生成的驱动清单外不写集成包名与提供方端点，退役的按提供方文件不许回来。回归：`tests/package-boundary-must-contain.test.mjs`。插件包完整性（`scripts/gates/plugin-package-integrity.mjs`，用户 12-01 决定 ②）对 `plugins/`、`examples/` 下每个随包带 `manifest.json` 的插件统一检查：Manifest 能解析、`plugin_uuid` 是 UUID、`entrypoints` 非空、`package.json` 的 `files` 含 `manifest.json`，`src/index.ts` 若写了 `plugin_uuid` 字面值须与 Manifest 一致；不点名任何插件。
 - 动作合同的公共入口 `platform/actions` 另有包内检查。若它导出的协议经静态运行时导入又回到入口，`action-contract-cycle` 打出整条回路。协议可从错误类、动作客户端等定义文件取值；纯类型依赖与延迟导入继续按原规则使用。
 
-结构数字另由 `pnpm health:check` 对照 merge-base 只许减少（模块在 `scripts/gates/`，测试 `tests/health-gates-structure.test.ts`，规则与取数口径见各模块文件头）：
+原先由 `pnpm health:check` 对照 merge-base 只许减少的结构数字（`contractsPurity`、`hostEntryExports`、`moduleRepositoryExports`、`typedCapabilities`、`layerExceptions` 计数、`hostPluginFiles`、`registerProviderSites`、`hybridPlugins`、`pluginOutsideMentions`）和内核两半的 K1–K5 规则（`scripts/gates/kernel-contextual.mjs`）已随 `113-2` 退役（决定 70）。它们守的规矩照旧，作者自查、评审时看：
 
-| 数字 | 量什么 | 为什么 |
-| --- | --- | --- |
-| `contractsPurity` | `packages/contracts/src` 里：定时器与 `AbortController`/`fetch`/`process`/`globalThis`，`Date.now()`、`new Date()`、`Math.random()`；Node 内置模块导入；模块级可变状态——`let`/`var`、`new Map/Set/WeakMap/WeakSet`，以及同一文件里被写入的模块级对象或数组字面量（成员赋值、`++`/`--`、`delete`、`push` 一类修改数组的方法、`Object.assign` 等；`as const` 和 `Readonly…` 类型的不算）；字面 HTTP 状态码；20 行以上的函数，不管写成声明、变量里的箭头或函数表达式、类和对象字面量的方法/访问器/构造函数/函数属性，还是交给某个调用的回调（逐个记行数，名字如 `validators.validateThing`；嵌套在别的函数里的算在外层里，匿名的按出现顺序叫 `<anonymous#N>`） | 合同包只放类型、Schema 与无副作用的小函数（N-11）；现有的运行时代码是基线，搬到所有者那里（W3-03）后数字下降 |
-| `hostEntryExports` | `apps/local-host/src/index.ts` 的 `export *` 个数 | 宿主入口过宽，每个新 helper 都变成公开面（N-11）。另有只报告、不挡的「有效宽度」一行（R4，第 27 批）：用编译器顺着每个 `export *`、别名与 namespace 解析出入口实际可导入的名字数与 namespace 成员数，merge-base 与当前各量一遍；整批组合头核过在途变化后再定是否改成只许减少 |
-| `moduleRepositoryExports` | 各 Module 入口（`src/index.ts`）导出的 `…Repository`/`…Store` 名字，和导出的类、接口上公开的 `repository` 成员；顺着 `export *`、`export {…} from`、对 import 的 `export {…}` 找到声明，命名空间再导出（`export * as ns from "./x.js"`，或 `import * as ns` 后 `export { ns }`）里的每个名字按 `ns.<名>` 记（嵌套按 `a.b.<名>`）。没有追的：别名声明（`export const repo = GoalsRepository`、`export type R = GoalsRepository`）和把命名空间包进对象（`export const api = { ns }`），靠评审。Module 指 `scripts/workspace-packages.mjs` 里 `kind` 为 `module` 的包（`modules/*`），另加任何 `modules/<名>` 目录；对照 merge-base 时两边都读这份清单 | Repository 仅内部可见（§3）；去掉导出是下一步，这一步先不让它变多 |
-| `typedCapabilities` | 按文件三项：①对 `HostCapabilityDefinition` 和包装它的类型别名的引用（别名由扫描仓库发现，R8 删除前是 `HostMethodCapability`，含 `import { 别名 as 本地名 }`；只读取定义类型的 `HostCapabilityInput` 一类不算）；②没有 `action` 的描述符字面量（转成上述类型的；同时带 `capability_id`、`version`、`operation` 的任何字面量，不管有没有转型；以及展开一个基础描述符、又给 `capability_id` 一个字符串字面量新 id 的，如 `{ ...base, capability_id: "x.y.v1" }`）；③typed 注册调用：`registerCapability(…)`；对“注册型”接收者的 `.register(…)` 或 `["register"]` 索引调用——接收者在本文件里声明为注册型类型（`LocalHost`、`CapabilityRegistry`、Agent 与 Schedule 的 registrar 等：凡有一个 `register`/`registerCapability` 方法且第一个参数是 typed 定义的类或接口，也由扫描发现）、用 `new` 造出、是这类接收者的 `typeof`，或经一个声明了返回类型为注册型的函数取得（`getHost().register(…)`，本文件里的或导出的）；对这类接收者的 `register` 的非调用引用（`.bind(host)`、`.call(…)`、`.apply(…)`、`const add = host.register`、`const { register } = host`、`list.forEach(host.register)`，每处记一次，绑定出的名字再按下一条追）；调用第一个参数是 typed 定义的函数（本文件里的，如 `horizontal/agent-host/src/capability-registration.ts` 的局部 `register` 助手，它有 40 多处调用；或别的文件导出的，含 import 改名）；调用把自己的第一个参数原样交给上述任一种注册的本地函数（不论参数类型，逐层追到不再增加）；以及名为 `register`/`registerCapability` 的调用，第一个参数是内联的描述符字面量（有 `capability_id`，有 `operation` 或展开，无 `action`），不管接收者是什么类型 | 2026-10-07 N-12 决定：对外的只走动作，不再新增 typed 条目；R8「删 typed 通道」删掉了定义类型、注册口与插件的 `services.capabilities`，三项现在都是 0。三项里任何一项变多都会失败，所以新的 typed 描述符（用类型名或别名）、新的注册点、新写出这些的文件都放不过；已有的 typed 能力被调用不在其内（见下面「看不到的」） |
-| `layerExceptions` | `APP_IMPORT_ALLOWLIST`、`PLUGIN_MODULE_IMPORT_ALLOWLIST` 里的条目，一条边一条记录 | 名单和钉死它的测试可以在同一个 PR 里一起改；这里对照 merge-base，新增条目放不过，只能删。名单读不出来时也失败（合入前的 merge-base 还没有这两个名单，那一次不比）：读得出来指两个名单各是一个同名变量，初值是只含字符串字面量的数组；改名、挪走，或往里放展开（`...EXTRA_EDGES`）、标识符、函数调用、带替换的模板，都算读不出来 |
-| `hostPluginFiles`、`registerProviderSites` | 宿主里以内置插件命名的 `<插件>-actions.ts`、`<插件>-native-plugin-http.ts`；`apps/local-host/src` 里每个文件的 `registerProvider(` 调用 | 第 44B 批删除旧 Alchemist 后构建期装配例外已归零（`tests/builtin-plugin-assembly-gate.test.ts` 的 `APPROVED_BUILD_TIME_EXCEPTIONS` 与 `NATIVE_PLUGIN_HTTP_FILES` 均为空）；名单测试之外，这里对照 merge-base，改名单放不过 |
-| `hybridPlugins` | 已由 Plugin Runtime 启动、宿主却还有同名文件或手工 `registerProvider(<插件>…Provider(…))` 的插件（门禁 `tests/builtin-plugin-assembly-gate.test.ts` 的 `HYBRID_RUNTIME_PLUGINS` 现为空），报告里标出 | 混合装配既不是 Runtime 形状也不是构建期形状，名单看不出来。Goals 已随第 44 批复核与第 44B 批清零宿主私路并离开名单；Shelf 已收归纯平台模块 `modules/shelf`，Coding、Git 已收拢，Characters 并进了宿主和 `modules/characters`，不再是 Runtime 插件 |
-| `pluginOutsideMentions` | 每个内置插件的包名在它自己的包之外出现在多少个源码或配置文件里（import、`package.json` 依赖、工作区清单） | 加一个插件除了它自己的包还要改几处。新插件的额度是 0（W5-02 PR-C，统筹 10-23 定）：生成器写的两份文件不算，两个应用与根的 `package.json` 只在插件依赖正好等于生成文件 import 的那一组（根是两份的并集）时不算 |
+- 合同包只放类型、Schema 与无副作用的小函数（N-11）。
+- 宿主入口 `apps/local-host/src/index.ts` 不新增 `export *`。
+- Module 入口不新增 `…Repository`/`…Store` 导出（§3）。
+- 对外只走动作，不再新增 typed 能力定义或注册口（N-12）。
+- `APP_IMPORT_ALLOWLIST`、`PLUGIN_MODULE_IMPORT_ALLOWLIST` 只删不加；名单里用不到的边仍由 `pnpm boundary:check` 的 `layer-exception-unused` 拒绝。
+- 新的内置插件只经 Plugin Runtime 装配，包名不出现在它自己的包和生成的登记表之外（`tests/plugin-registry-generation.test.ts` 仍会核对）。
+- 内核核心不导入、不转出情境排序（情境排序走子入口 `@molis-ai/molis-work-kernel/contextual`）；情境排序只读 `contracts/platform/actions`、`contracts/services/contextual` 与 `node:crypto`，不做 I/O、不持有模块级可变状态，不点名插件或能力 id。
 
-这些数字**看不到**的（没有类型检查器和跨文件数据流，靠评审；每个模块的文件头写得更细）：
+旧根 `src/` 与 0.1.x 的根 SDK 都已退出产品实现，根包 `@molis-ai/molis-work` 只发布命令行入口，不导出代码。`pnpm boundary:check` 拒绝任何根目录 `src/`（不再有兼容白名单）；文件、类与函数的长度是评审建议（[包的开发要求](DEVELOPMENT-REQUIREMENTS.md)「写法」）。
 
-- 所有结构数字按文件记录，只扫 `apps`、`horizontal`、`modules`、`packages`、`plugins`、`server`、`tooling` 下的 `.ts`/`.mts` 源码，不含声明文件、`dist/`、`node_modules/`、`tests/` 目录和 `*.test.ts`；`tests/` 之外的 `fixtures/` 目录会扫，生产代码躲不进名叫 fixtures 的目录。**拆文件会红**：把带记录的文件拆成两个，只有 git 认作改名的那一半带着记录走，另一半里搬来的条目算新增。W2/W3 里拆 `apps/local-host/src/project-capabilities.ts`（49 处注册）这类文件的重构，要么让带记录的那部分留在被判为改名的文件里，要么在同一个 PR 里改门禁（过评审）。
-- `typedCapabilities`：只数定义和注册，不数使用者。R8 删掉 typed 通道后已经没有 typed 能力可调（`host.invoke(…)` 只收动作定义）；规则留着，防的是定义、注册口回来。新文件里这样的调用若同时按包名点名了插件，由 `pluginOutsideMentions` 拦。也看不到：展开基础描述符、又没写字符串字面量 id（`{ ...base, capability_id: id }`），并经一个在本文件里没写出类型名的接收者（或只是别处导入的某物的 `typeof`）按变量注册；`host[name]` 这类计算键调用、`Reflect.apply(host.register, …)`、放在数组或 Map 里的 registrar、解构出来的参数（`({ register }) => register(…)`）；另一个文件里的、第一个参数没有类型的包装函数；签名里没写返回类型的注册型函数。
-- `contractsPurity`：看不到经别名写入的字面量（`const alias = cache; alias.x = 1`）、交给别的函数去写（`fill(cache)`）、被别的文件导入后写入；函数里只要声明了与模块级字面量同名的局部，整个函数跳过这项检查；类的静态字段和闭包里的状态（`const counter = makeCounter()`）；经对象取的全局（`window.setTimeout`、`self.fetch`）；名字不像状态码的变量里的字面状态码（`const code = 404`）。
-- `moduleRepositoryExports`：别名声明和把命名空间包进对象，见上表该行。
-- `pluginOutsideMentions` 数的是包名字符串出现在多少个文件里；用相对路径指到另一个插件源码的 import 不在其内（那条路径由 `pnpm boundary:check` 的 import 规则管）。
+Goals 的十四个 typed 桥已删除；`tests/goal-management-identity.test.ts` 验旧 literal 经公开 Host/SDK 一律被拒绝；`tests/typed-registry-inventory.test.ts` 核实际 Host 剩余宿主内注册和 Goals 动作目录。CLI 与管理 MCP 只经宿主造的审阅端口调平台的两个审阅操作（`bindStandaloneReviewActions`／`residentManagementActions`；插件声明的管理动作已于第 44B 批删除；MCP 只接审阅端口或 null）。越权、绕路与身份丢失由 `tests/cli-goals-actions.test.ts`、`tests/mcp-management-actions.test.ts`、`tests/resident-management-actions.test.ts` 的拒绝用例证明（原 `checkGoalTransportCallers` 等形状扫描按用户 12-01 决定 ① 删除）。Host 只对未登记到当前 Home 的项目保留原 `client(reference).withScope(() => undefined)` 空 scope；已登记项目从目录取得原路径与项目身份，避免转发进程先打开项目，Apps MCP 不持有客户端，标准 MCP 按 Action 目录发现，不要求恢复已退出的旧 MCP snapshot 分支。它们仍不得越过 Host 直接读写领域 owner。不再新增 typed 能力（原 `typedCapabilities` 计数已退役，评审时看）。
 
-内核的两半（`scripts/gates/kernel-contextual.mjs`，W3-04，测试 `tests/health-gates-kernel-contextual.test.ts`）不是数字，而是没有基线的规则，出现一处就失败，和 `tableOwnerProblems`、`domEventProblems` 同类：
-
-| 规则 | 查什么 | 为什么 |
-| --- | --- | --- |
-| K1 | 核心文件（`packages/kernel/src` 里不是 `contextual.ts` 或 `contextual/` 的文件）不导入、不转出、不动态加载情境排序，也不从别的核心文件取它转出的名字；包入口也不转出它：情境排序走自己的子入口 `@molis-ai/molis-work-kernel/contextual`（`export *` 一律不许） | 核心保留目录、分发、可用性，不调用产品策略；加载核心的导入闭包里没有情境排序 |
-| K2 | 内核里只有情境排序读 `contracts/services/*`，且只读 `services/contextual` | 把本文 §1 的规则落到内核，例外写在一处 |
-| K3 | 情境排序的包导入只能是 `contracts/platform/actions`、`contracts/services/contextual`、`node:crypto`；相对导入可指向内核里的任何文件，但不能出 `packages/kernel/src`，也不能指向 `index.ts` | 不读 storage、agent-host、其他 Node 内置模块：I/O 留在宿主 |
-| K4 | 情境排序按 `contracts-purity.mjs` 的口径数：副作用与模块级可变状态都是 0 | 同样输入同样陈列；缓存、计时、取消、模型调用留在宿主 |
-| K5 | 情境排序和 `subject-offer-choices.ts` 里没有形如能力 id 的小写带点字符串、以 `io.molis.work.` 开头的字符串和插件包名；只豁免内核自己的错误码（`new ActionError(…)` 的第一个参数、`code:` 的值） | 基本合同 C1「注册一次」的**部分**守卫：候选只从目录来 |
-
-按目录认文件：把 `contextual.ts` 拆成 `contextual/*.ts` 不用改规则；新增的核心文件情境排序可以直接导入。看不到的：拼出来的能力 id（`"pages" + ".discard"`）、不带点的前缀比较、从合同包导入的能力 id 常量、动态拼出的模块名（核心里的不报，情境排序里的会报）、不经 import 的依赖。新的合同子路径要加进 `CONTEXTUAL_PACKAGES`，那是一次有意的评审。
-
-typed 条目的新增、Repository 导出的新增、宿主入口的变宽、合同包里新副作用的出现、层间例外的新增，都不是加数字能放过的事：改动门禁本身要过评审。
-
-旧根 `src/` 与 0.1.x 的根 SDK 都已退出产品实现，根包 `@molis-ai/molis-work` 只发布命令行入口，不导出代码。`pnpm boundary:check` 拒绝任何根目录 `src/`（不再有兼容白名单）；各包的大文件由 `pnpm health:check` 的巨大单元门禁只许变小。
-
-Goals 的十四个 typed 桥已删除；`tests/goal-management-identity.test.ts` 验旧 literal 经公开 Host/SDK 一律被拒绝；`tests/typed-registry-inventory.test.ts` 核实际 Host 剩余宿主内注册和 Goals 动作目录。CLI 与管理 MCP 只经宿主造的审阅端口调平台的两个审阅操作（`bindStandaloneReviewActions`／`residentManagementActions`；插件声明的管理动作已于第 44B 批删除；MCP 只接审阅端口或 null）。越权、绕路与身份丢失由 `tests/cli-goals-actions.test.ts`、`tests/mcp-management-actions.test.ts`、`tests/resident-management-actions.test.ts` 的拒绝用例证明（原 `checkGoalTransportCallers` 等形状扫描按用户 12-01 决定 ① 删除）。Host 只对未登记到当前 Home 的项目保留原 `client(reference).withScope(() => undefined)` 空 scope；已登记项目从目录取得原路径与项目身份，避免转发进程先打开项目，Apps MCP 不持有客户端，标准 MCP 按 Action 目录发现，不要求恢复已退出的旧 MCP snapshot 分支。它们仍不得越过 Host 直接读写领域 owner。`typedCapabilities` 只许减少，不许新增。
-
-Repository 仅内部可见是目标约束；当前 Goals/Artifacts 等 public entrypoint 仍导出构造类型，尚待将 Host 装配与普通消费者接口分清。`moduleRepositoryExports` 把现有导出冻结住，只许减少。不能将现有导出视为任意调用 Store 的许可，也不能通过删除此约束宣称边界已完成收口。
+Repository 仅内部可见是目标约束；当前 Goals/Artifacts 等 public entrypoint 仍导出构造类型，尚待将 Host 装配与普通消费者接口分清。现有导出不再新增（原 `moduleRepositoryExports` 计数已随 `113-2` 退役，评审时看）。不能将现有导出视为任意调用 Store 的许可，也不能把计数退役当成边界已完成收口。
 
 
 ## 7. 现行包清单
 
 状态词汇的 contracts 子路径是 `/platform/state-vocabulary`；SDK 的 `/state-machine` 依赖此层的状态声明与家族合同。插件库、状态转换和写入归事实主人。
 
-包登记的唯一事实源是 `scripts/workspace-packages.mjs`；本表记录层、代码判定的状态及人工审查。`node scripts/gates/package-inventory.mjs --check` 与健康门禁读取本表，作为不比较 merge-base 的绝对规则：每个登记包恰好一行，层、状态与代码一致，各列符合取值规则。增删包、插件迁到 Plugin Runtime 或 import 可达性改变后，同一 PR 更新对应行。
+包登记的唯一事实源是 `scripts/workspace-packages.mjs`；本表记录层、代码判定的状态及人工审查。本表的核对门禁已随 `113-2` 退役（决定 70）；`node scripts/gates/package-inventory.mjs --check` 仍可按需核对：每个登记包恰好一行，层、状态与代码一致，各列符合取值规则。增删包、插件迁到 Plugin Runtime 或 import 可达性改变后，同一 PR 更新对应行。
 
 `node scripts/gates/package-inventory.mjs --table` 重新量机器列，也重新建议计划深度，并默认输出「待审」。更新时须按包路径保留既有「计划深度」「审查」及审查证据，不能整表覆盖人工结论。数字列只检查写法，不逐次比较实测值；要刷新数字时才重测。
 

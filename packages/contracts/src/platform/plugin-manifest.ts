@@ -1,7 +1,6 @@
 import type { UiPageRouteDeclaration, UiViewDeclaration } from "./ui.js";
 import type { UiHelpDeclaration } from "./ui-help.js";
-import type { PluginRefreshPolicy } from "./refresh.js";
-import type { SearchSourceDeclaration } from "./search-sources.js";
+import { PLUGIN_CONTRIBUTION_POINTS, type InvalidateTopic, type PluginContributionPoint, type PluginRefreshPolicy } from "./refresh.js";
 import type { PluginEventsDeclaration } from "./plugin-events.js";
 import type { PluginPortsDeclaration } from "./plugin-wiring.js";
 import type { AgentManifest } from "./plugin-agent.js";
@@ -272,11 +271,16 @@ export interface PluginManifest {
    * the name the overview shows; no columns, no SQL. The table is `OVERVIEW_TABLE_SQL`, kept with the SDK's `overviewRows`.
    */
   overview_projection?: import("./plugin-overview.js").PluginOverviewProjectionDeclaration;
-  /** Refresh policy for this plugin's slice of the home page. */
+  /**
+   * Policy blocks of aggregate surfaces (`PLUGIN_CONTRIBUTION_POINTS`). Taking part is declared on an action (its role or type tag), never
+   * by a pointer here; these blocks only carry how the plugin's slice refreshes. A search source carries its own policy on the action's
+   * `search_source`, because one plugin may list several.
+   */
   home?: { readonly refresh?: PluginRefreshPolicy };
-  search?: { readonly sources: readonly SearchSourceDeclaration[] };
-  mainline?: { readonly events_action?: string; readonly tasks_action?: string; readonly refresh?: PluginRefreshPolicy };
-  badges?: { readonly query_action?: string; readonly refresh?: PluginRefreshPolicy };
+  mainline?: { readonly refresh?: PluginRefreshPolicy };
+  badges?: { readonly refresh?: PluginRefreshPolicy };
+  /** Facts this plugin reports to the observation layer, collected into the coverage plan (specs S22; replaces the registration field). */
+  observation?: { readonly coverage?: readonly import("./plugin-registration.js").PluginObservationCoverageDeclaration[] };
   /** What this plugin can push from the personal space into a project (§7.1); the push itself arrives in batch 111. */
   push?: import("./plugin-partition.js").PluginPushDeclaration;
   /** The one market group the plugin is listed under (user 2026-11-24, eight groups). */
@@ -349,4 +353,40 @@ export interface PluginManifest {
    * for none of its own. Memory and Skills use the name; plugins that declare the same one share it (BL-b44-coding-scene-enum).
    */
   memory_scene?: string;
+}
+
+/** One surface a Manifest opts into, with the policy written there and the Manifest path an author tool points at. */
+export interface PluginContributionPolicy {
+  readonly point: PluginContributionPoint["id"];
+  readonly topic: InvalidateTopic;
+  readonly path: string;
+  readonly refresh?: PluginRefreshPolicy;
+}
+
+type Loose = Record<string, unknown>;
+const loose = (value: unknown): Loose | undefined => typeof value === "object" && value !== null && !Array.isArray(value) ? value as Loose : undefined;
+const entries = (value: unknown): readonly unknown[] => Array.isArray(value) ? value : [];
+const policy = (point: PluginContributionPoint["id"], topic: InvalidateTopic, path: string, owner: Loose): PluginContributionPolicy => {
+  const refresh = loose(owner.refresh) as PluginRefreshPolicy | undefined;
+  return { point, topic, path, ...(refresh ? { refresh } : {}) };
+};
+
+/**
+ * Every surface this Manifest takes part in, in `PLUGIN_CONTRIBUTION_POINTS` order. Reads an authored (unchecked) Manifest as safely as
+ * a parsed one: an entry of the wrong shape is skipped, never thrown on.
+ */
+export function contributionPolicies(manifest: PluginManifest | Readonly<Record<string, unknown>>): PluginContributionPolicy[] {
+  const root = manifest as Loose;
+  return PLUGIN_CONTRIBUTION_POINTS.flatMap((point): PluginContributionPolicy[] => {
+    if (point.id === "views") return entries(loose(root.ui)?.views).flatMap((value, index) => {
+      const view = loose(value);
+      return view && typeof view.view_id === "string" && view.view_id ? [policy(point.id, `view:${view.view_id}`, `ui.views[${index}]`, view)] : [];
+    });
+    if (point.id === "search") return entries(root.actions).flatMap((value, index) => {
+      const source = loose(loose(loose(value)?.action)?.search_source);
+      return source ? [policy(point.id, point.topic, `actions[${index}].action.search_source`, source)] : [];
+    });
+    const block = loose(root[point.policy]);
+    return block ? [policy(point.id, point.topic, point.policy, block)] : [];
+  });
 }

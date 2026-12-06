@@ -1025,9 +1025,9 @@ test("the line about files no test reads says what is true: the package-wide tes
 
 test("the checks that go with the tests: boundaries, health gates and the secret scan for any change; a build for source; page resources for UI; release versions for a package.json or a schema", () => {
   const source = cli("plugins/native/alpha/src/main.ts").out;
-  for (const command of ["pnpm build", "pnpm boundary:check", "node scripts/check-health-gates.mjs --base origin/main", "node scripts/check-secrets.mjs"]) assert.ok(source.includes(command), command);
+  for (const command of ["pnpm build", "pnpm boundary:check", "pnpm health:check", "node scripts/check-secrets.mjs"]) assert.ok(source.includes(command), command);
   const docs = cli("docs/system/NOTE.md").out;
-  for (const command of ["pnpm boundary:check", "node scripts/check-health-gates.mjs --base origin/main", "node scripts/check-secrets.mjs"]) assert.ok(docs.includes(command), `${command} for a document too`);
+  for (const command of ["pnpm boundary:check", "pnpm health:check", "node scripts/check-secrets.mjs"]) assert.ok(docs.includes(command), `${command} for a document too`);
   assert.equal(docs.includes("pnpm build"), false);
   for (const file of ["plugins/native/alpha/bin/run.ts", "plugins/native/alpha/tooling/make.ts", "scripts/run-tests.mjs"]) {
     put(file, "export const X = 1;\n");

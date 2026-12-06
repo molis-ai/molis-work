@@ -91,7 +91,7 @@ export function macosList(packageJsonText, testFiles, readText) {
 }
 
 /** How many runners each job spreads its whole list over (the matrix of the whole run in .github/workflows/ci.yml). */
-export const LEGS = { security: 8, product: 6, macos: 2 };
+export const LEGS = { security: 5, product: 3, macos: 2 };
 /** Test files each runner of a job runs at once (MOLIS_WORK_TEST_JOBS / --jobs in the workflow). */
 export const JOBS = { security: 4, product: 4, macos: 2 };
 const legsOf = (job) => Array.from({ length: LEGS[job] }, (_, index) => index + 1);
@@ -151,7 +151,7 @@ export function decideJob({ job, list, affected, failure, weights = {} }) {
   const targetSeconds = Math.max(360, ...selected.map((entry) => weights[entry.file] ?? 0));
   let count = 1;
   for (; count < maximum; count++) {
-    const plan = planShards(selected, { count, jobs: JOBS[job], browserJobs: job === "macos" ? JOBS.macos : 1, separateBrowser: job === "product" }, weights, (entry) => entry.file, (entry) => entry.browser);
+    const plan = planShards(selected, { count, jobs: JOBS[job], browserJobs: job === "macos" ? JOBS.macos : 1, separateBrowser: job === "product", aloneOf: (entry) => entry.alone === true }, weights, (entry) => entry.file, (entry) => entry.browser);
     if (Math.max(...plan.loads.map((load) => load.seconds)) <= targetSeconds) break;
   }
   return {

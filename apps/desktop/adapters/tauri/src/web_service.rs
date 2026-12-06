@@ -1,5 +1,5 @@
 use crate::native_language::tr;
-use crate::runtime_env::login_shell_path;
+use crate::runtime_env::service_environment;
 use crate::web_identity::Answer;
 use semver::Version;
 use serde::Deserialize;
@@ -793,16 +793,25 @@ pub(crate) fn start_molis_work_web(
     // writes `run/endpoint.json`, which `wait_for_owned_web` verifies before adopting.
     let expected_port =
         start_port(crate::host_port::occupied)?.unwrap_or(crate::host_port::DEFAULT_PORT);
-    let path = login_shell_path();
+    // The service writes its own output to the Home's log (BLIND-01); without one it still starts.
+    let (stdout, stderr) = match crate::host_log::open_for_service(&home)
+        .and_then(|log| Ok((log.try_clone()?, log)))
+    {
+        Ok((out, err)) => (Stdio::from(out), Stdio::from(err)),
+        Err(error) => {
+            eprintln!("desktop host log unavailable: {error}");
+            (Stdio::null(), Stdio::null())
+        }
+    };
     let mut command = Command::new(&bin);
     command
         .args(["--home", home.to_str().unwrap_or_default()])
-        .env("MOLIS_WORK_HOME", &home)
-        .env("PATH", &path);
+        .envs(service_environment())
+        .env("MOLIS_WORK_HOME", &home);
     let child = command
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stdout(stdout)
+        .stderr(stderr)
         .process_group(0)
         .spawn()
         .map_err(|error| {

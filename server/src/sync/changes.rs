@@ -26,6 +26,7 @@ pub(super) async fn followup(
     space: &str,
     namespace: &str,
     after: i64,
+    limit: i64,
 ) -> ApiResult<Value> {
     let batch = db
         .batch(vec![
@@ -37,7 +38,7 @@ pub(super) async fn followup(
         return Err(Failure(503, "INVALID_STORAGE"));
     };
     let page = encode_page(&change_store::selected_rows(rows.results()?)?)?;
-    let quota = quota::decode(usage.results::<Value>()?.first())?;
+    let quota = quota::decode(usage.results::<Value>()?.first(), limit)?;
     Ok(json!({"after":after,"page":page,"quota":quota}))
 }
 

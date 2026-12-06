@@ -1,0 +1,176 @@
+// Platform code names no plugin (AGENTS.md「平台-插件彻底解耦」, decision 70; user 2026-12-05: kept as a pass/fail guardrail that
+// must reach zero). Platform sources are apps/, packages/, horizontal/, modules/ and server/ (TypeScript that is not a test, fixture
+// or declaration; the two generated plugin registries are not counted). A place names a plugin when it writes a plugin's id
+// (`io.molis.work.<id>`), its package, its quoted short id, an id-prefixed permission/type/action, a class or data attribute named
+// after it, its `plugin_uuid`, or when the file itself is named after it. The ids are read from the plugin directories and their
+// Manifests, never written here.
+//
+// tooling/gates/platform-plugin-names.json lists every place on main that still names a plugin, one line per file, with its count
+// and the item or lane that removes it. Any other platform file that names a plugin fails at once, a listed file that names more
+// than its line fails, and a line that no longer matches its file (fewer, or none) fails until it is lowered or deleted, so the
+// list only ever describes what is still there. No merge-base comparison and no baseline: the list is reviewed like code.
+import path from "node:path";
+import ts from "typescript";
+
+export const PLATFORM_PLUGIN_NAMES_FILE = "tooling/gates/platform-plugin-names.json";
+const PLATFORM_SOURCE = /^(?:apps|packages|horizontal|modules|server)\//;
+const GENERATED_PLUGIN_REGISTRIES = new Set(["apps/local-host/src/plugin-registry.generated.ts", "apps/workbench/src/builtin-plugins.ts"]);
+const PLUGIN_PACKAGE_FILE = /^plugins\/(native|official-integrations|content)\/([a-z0-9-]+)\/package\.json$/;
+
+const PLUGIN_UUID_TEXT = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const PLUGIN_JSON_MANIFEST = /^plugins\/(?:native|official-integrations|content)\/[^/]+\/(?:manifest|pack-content)\.json$/;
+const PLUGIN_TS_SOURCE = /^plugins\/(?:native|official-integrations|content)\/[^/]+\/src\/.+\.ts$/;
+/**
+ * The UUIDs the plugin directories' Manifests declare as `plugin_uuid`: a JSON Manifest's own field, and in a plugin's TypeScript
+ * every Manifest-shaped object (`plugin_uuid` beside `name`). Its value is followed through what it names (a constant, a function and
+ * the table it reads, in the same file or one imported by a relative path), and every UUID literal reached counts, so a Manifest
+ * built per connector by a function names each UUID its table holds. Nothing here names a plugin (user 2026-12-01).
+ */
+const pluginUuidsOf = (files, read) => {
+  const uuids = new Set(), known = new Set(files), sources = new Map();
+  const sourceAt = (file) => {
+    if (!sources.has(file)) {
+      const text = known.has(file) ? read(file) : null;
+      sources.set(file, typeof text === "string" ? ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true) : null);
+    }
+    return sources.get(file);
+  };
+  const declarationOf = (file, name) => {
+    const source = sourceAt(file);
+    if (!source) return null;
+    for (const statement of source.statements) {
+      if (ts.isVariableStatement(statement)) {
+        const found = statement.declarationList.declarations.find((item) => ts.isIdentifier(item.name) && item.name.text === name);
+        if (found) return { file, node: found.initializer };
+      }
+      if (ts.isFunctionDeclaration(statement) && statement.name?.text === name) return { file, node: statement.body };
+      const from = (ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement)) && statement.moduleSpecifier
+        && ts.isStringLiteral(statement.moduleSpecifier) && statement.moduleSpecifier.text.startsWith(".") ? statement.moduleSpecifier.text : null;
+      if (!from) continue;
+      const bindings = ts.isImportDeclaration(statement) ? statement.importClause?.namedBindings : statement.exportClause;
+      const element = bindings && (ts.isNamedImports(bindings) || ts.isNamedExports(bindings)) ? bindings.elements.find((item) => item.name.text === name) : null;
+      if (element) return declarationOf(path.posix.join(path.posix.dirname(file), from).replace(/\.js$/u, ".ts"), (element.propertyName ?? element.name).text);
+    }
+    return null;
+  };
+  const followed = new Set();
+  const collect = (file, node, depth) => {
+    if (!node || depth > 6) return;
+    if (ts.isStringLiteralLike(node)) { if (PLUGIN_UUID_TEXT.test(node.text)) uuids.add(node.text); return; }
+    if (ts.isIdentifier(node)) {
+      const key = file + "#" + node.text;
+      if (followed.has(key)) return;
+      followed.add(key);
+      const found = declarationOf(file, node.text);
+      if (found) collect(found.file, found.node, depth + 1);
+      return;
+    }
+    if (ts.isPropertyAccessExpression(node)) { collect(file, node.expression, depth); return; }
+    ts.forEachChild(node, (child) => collect(file, child, depth));
+  };
+  const property = (object, name) => object.properties.find((item) => (ts.isPropertyAssignment(item) || ts.isShorthandPropertyAssignment(item))
+    && (ts.isIdentifier(item.name) || ts.isStringLiteral(item.name)) && item.name.text === name);
+  for (const file of files) {
+    if (PLUGIN_JSON_MANIFEST.test(file)) {
+      try {
+        const uuid = JSON.parse(read(file) ?? "null")?.plugin_uuid;
+        if (typeof uuid === "string" && PLUGIN_UUID_TEXT.test(uuid)) uuids.add(uuid);
+      } catch { /* a file that is not JSON declares nothing */ }
+      continue;
+    }
+    if (!PLUGIN_TS_SOURCE.test(file) || /\.(?:test|d)\.ts$/u.test(file) || !(read(file) ?? "").includes("plugin_uuid")) continue;
+    const visit = (node) => {
+      if (ts.isObjectLiteralExpression(node) && property(node, "name")) {
+        const uuid = property(node, "plugin_uuid");
+        if (uuid) collect(file, ts.isShorthandPropertyAssignment(uuid) ? uuid.name : uuid.initializer, 0);
+      }
+      ts.forEachChild(node, visit);
+    };
+    const source = sourceAt(file);
+    if (source) visit(source);
+  }
+  return [...uuids].sort();
+};
+
+/** The plugin and integration ids of a snapshot: the directory names of its packages, and with a reader the plugins' UUIDs. Exported for tests. */
+export const pluginIdsOf = (files, read) => {
+  const found = files.map((file) => PLUGIN_PACKAGE_FILE.exec(file)).filter(Boolean);
+  const of = (integration) => [...new Set(found.filter((match) => (match[1] === "official-integrations") === integration).map((match) => match[2]))].sort();
+  return { plugins: of(false), integrations: of(true), uuids: read ? pluginUuidsOf(files, read) : [] };
+};
+
+const namePatterns = new Map();
+/** Counts the plugin names one platform source carries (G1). Exported for tests. */
+export const countPlatformPluginNames = (file, text, { plugins, integrations, uuids = [] }) => {
+  if (!PLATFORM_SOURCE.test(file) || GENERATED_PLUGIN_REGISTRIES.has(file) || !plugins.length || typeof text !== "string") return 0;
+  const either = (ids) => ids.map((id) => id.replace(/[-.]/g, "\\$&")).join("|");
+  const key = `${plugins.join(",")};${integrations.join(",")};${uuids.join(",")}`, alternatives = either(plugins), all = either([...plugins, ...integrations]);
+  let patterns = namePatterns.get(key);
+  if (!patterns) {
+    patterns = [
+      new RegExp(`\\bio\\.molis\\.work\\.(?:${all})(?![a-z0-9-])`, "g"),
+      new RegExp(`@molis-ai/molis-work-plugin-(?:${alternatives})(?![a-z0-9-])`, "g"),
+      ...(integrations.length ? [new RegExp(`@molis-ai/molis-work-integration-(?:${either(integrations)})(?![a-z0-9-])`, "g")] : []),
+      // A quoted short id in a DOM element-name position (`createElement("form")`, the name after `createElementNS(ns, …)`) names an
+      // HTML element, not a plugin (user 2026-12-05, §5.9 item 109); every other position still counts.
+      new RegExp(`(?<!\\bcreateElement\\(\\s*|\\bcreateElementNS\\(\\s*[^,()]*,\\s*)(["'\`])(?:${alternatives})\\1`, "g"),
+      new RegExp(`(["'\`])(?:(?:${alternatives})[.:_](?:[a-z]|\\1)|(?:goal_ids?|feed_item|inbox_entry)\\1)`, "g"),
+      /\bUNTRUSTED_FEED_ITEM_DATA\b/g,
+      new RegExp(`(?<![\\w.-])\\.(?:${alternatives})-[a-z]`, "g"),
+      new RegExp(`\\bdata-(?:${alternatives})-[a-z]`, "g"),
+      ...(uuids.length ? [new RegExp(`(?<![0-9a-f-])(?:${uuids.join("|")})(?![0-9a-f-])`, "g")] : []),
+    ];
+    namePatterns.set(key, patterns);
+  }
+  const base = file.slice(file.lastIndexOf("/") + 1);
+  return patterns.reduce((count, pattern) => count + (text.match(pattern) ?? []).length, 0)
+    + (plugins.some((id) => base.startsWith(`${id}-`) || base.startsWith(`${id}.`)) ? 1 : 0);
+};
+
+// G3, the path half (specs/plugin-specials-demotion §8, user 2026-11-24 「106 先加路径半」): a platform loop over partitions takes them from
+// `listPartitions()` (the personal space first, its root from `partitionRoot()`), never by listing the `projects/` directory itself or by
+
+/** Plugin names per platform source file: { file: count }, only files with at least one. */
+export function measurePlatformPluginNames(snapshot, isSource) {
+  const ids = pluginIdsOf(snapshot.files, (file) => snapshot.read(file));
+  const counts = {};
+  for (const file of snapshot.files) {
+    if (!isSource(file) || !PLATFORM_SOURCE.test(file)) continue;
+    const count = countPlatformPluginNames(file, snapshot.read(file), ids);
+    if (count) counts[file] = count;
+  }
+  return counts;
+}
+
+const HINT = "make it a public declaration any plugin can make (specs/plugin-specials-demotion §5), or move it into the plugin";
+
+/** The guardrail: every platform place that names a plugin is listed with its exact count; anything else is a problem line. */
+export function platformPluginNameProblems(snapshot, isSource) {
+  const counts = measurePlatformPluginNames(snapshot, isSource);
+  const text = snapshot.read(PLATFORM_PLUGIN_NAMES_FILE);
+  let places = {};
+  if (text !== null) {
+    try {
+      places = JSON.parse(text).places ?? {};
+    } catch {
+      return [`${PLATFORM_PLUGIN_NAMES_FILE} is not valid JSON`];
+    }
+  }
+  const problems = [];
+  for (const [file, entry] of Object.entries(places)) {
+    if (!Number.isInteger(entry?.count) || entry.count < 1 || typeof entry?.remove_by !== "string" || !entry.remove_by.trim()) {
+      problems.push(`${PLATFORM_PLUGIN_NAMES_FILE}: ${file} needs a positive "count" and the item or lane that removes it ("remove_by")`);
+    }
+  }
+  for (const [file, count] of Object.entries(counts)) {
+    const listed = places[file]?.count ?? 0;
+    if (count > listed) problems.push(`${file} names a plugin ${count} time${count === 1 ? "" : "s"}${listed ? ` (listed: ${listed})` : ""}; ${HINT}`);
+  }
+  for (const [file, entry] of Object.entries(places)) {
+    const count = counts[file] ?? 0;
+    if (Number.isInteger(entry?.count) && count < entry.count) {
+      problems.push(`${PLATFORM_PLUGIN_NAMES_FILE}: ${file} now names a plugin ${count} time${count === 1 ? "" : "s"}, not ${entry.count}; ${count ? "lower" : "delete"} its line`);
+    }
+  }
+  return problems;
+}

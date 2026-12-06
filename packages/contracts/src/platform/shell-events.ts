@@ -34,10 +34,8 @@ export function mergeInvalidateTargets(first: InvalidateTarget, next: Invalidate
   return { topics, ...(subjects ? { subjects } : {}), ...(first.revision !== undefined && first.revision === next.revision ? { revision: first.revision } : {}) };
 }
 
-export function isInvalidateTopic(value: unknown): value is InvalidateTopic {
-  return typeof value === "string" && (["self", "home", "overview", "search", "mainline", "badges"].includes(value)
-    || (value.startsWith("view:") && value.length > 5));
-}
+/** Kept on this path for the shell and Host; the recognizer itself lives with the contribution points in `refresh.ts`. */
+export { isInvalidateTopic } from "./refresh.js";
 
 /** Trusted shell metadata returned with a page grant. The echo identifier cannot authorize a request. */
 export interface PageRefreshScope {

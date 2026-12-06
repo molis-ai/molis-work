@@ -60,7 +60,7 @@ function register(service: ActionService, state: Source, provider: { provider_id
   capabilities: { entries?: string; reader?: string } = {}) {
   // A second provider in the same project needs its own capability ids: the registry holds one provider per (id, version, project).
   const listed = capabilities.entries ? defineSearchEntriesAction(capabilities.entries, 1, kinds, "笔记", ["notes:read"]) : entries;
-  const ownEntries = { ...listed, action: { ...listed.action, search_source: { ...listed.action.search_source!, list_action: listed.capability_id } } };
+  const ownEntries = { ...listed, action: { ...listed.action, search_source: { ...listed.action.search_source!, refresh: {} } } };
   const ownReader = capabilities.reader ? defineSubjectContextAction(capabilities.reader, 1, "note", "笔记", ["notes:read"]) : reader;
   // RAC-2738: the spread comes after the default, so a caller that passes `plugin_id: undefined` explicitly overrides `"notes"` with
   // undefined instead of keeping it. That is how the tests write a provider without its own plugin id, and why the discarded reader's
@@ -136,7 +136,7 @@ test("X1-08 search relists an unversioned source and a source without refresh pa
   for (const versioned of [true, false]) {
     const f = await fixture(t);
     const definition = versioned ? entries : { ...entries, action: { ...entries.action,
-      search_source: { ...entries.action.search_source!, list_action: entries.capability_id } } };
+      search_source: { ...entries.action.search_source!, refresh: {} } } };
     let generation = 0, calls = 0;
     f.actions.registerProvider({ provider: { kind: "plugin", plugin_id: "notes", provider_id: "notes", project_id: "a", title: "Notes" },
       definitions: [definition], handlers: [bindActionHandler(definition, () => {

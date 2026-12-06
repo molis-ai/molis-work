@@ -4,11 +4,8 @@ const ROOT_DOCUMENTS = new Set(["README.md", "PRODUCT.md", "DESIGN.md", "CHANGEL
 const PROTECTED_DOCUMENTS = ["docs/system/", "docs/releases/", "docs/platform/", "docs/prompts/", "docs/SSOT-MATRIX.md"];
 const GATE_RULE_TEST_INPUTS = [
   "tests/health-gates-", "tests/ci-", "tests/run-tests-", "tests/first-screen-",
-  "tests/doc-reference-gates.test.ts", "tests/doc-reference-gates-", "tests/fixtures/doc-reference-gates.ts",
-  "tests/translation-check.test.ts", "tests/package-inventory-gate.test.ts",
-  "tests/vendor-provenance.test.ts", "tests/verify-release-versions.test.ts",
-  "tests/secret-scan.test.ts", "tests/cursor-skill-links.test.ts", "tests/native-checks.test.mjs",
-  "tests/page-assets-budget.test.ts", "tests/dom-events-contract.test.ts",
+  "tests/translation-check.test.ts", "tests/vendor-provenance.test.ts", "tests/verify-release-versions.test.ts",
+  "tests/secret-scan.test.ts", "tests/native-checks.test.mjs", "tests/page-assets-budget.test.ts",
   "tests/storage-baseline.test.ts", "tests/home-store-baselines.test.ts", "tests/release-assets.test.ts",
   "tests/installer-symlink-dependencies.test.ts", "tests/shell-page-gate.test.ts", "tests/artifact-type-gate.test.ts",
   "tests/artifact-declaration-gate.test.ts", "tests/artifact-host-writers.test.ts",
@@ -44,41 +41,33 @@ const accountLoginInput = (file) => rootConfig(file) || packageConfig(file) || s
 
 // The wide affected-test index follows explicit readers. These groups also cover indirect
 // imports and data that the rules open at runtime. Other tooling/fixtures keep the full suite.
-const DOC_REFERENCE_TESTS = [
-  "tests/doc-reference-gates.test.ts",
-  "tests/doc-reference-gates-violations-1.test.ts",
-  "tests/doc-reference-gates-violations-2.test.ts",
-];
 const GATE_INPUTS = [
   // The security invariant regressions exercise these on every code build.
   { inputs: ["scripts/check-secrets.mjs", "tooling/gates/secret-allowlist.txt"], tests: [] },
-  { inputs: ["scripts/gates/lint.mjs", "tooling/gates/lint/"], tests: ["tests/health-gates-lint.test.ts"] },
   { inputs: ["scripts/gates/spec-coverage.mjs", "scripts/check-spec-coverage.mjs"], tests: ["tests/health-gates-spec-coverage.test.ts"] },
   { inputs: ["scripts/gates/translations.mjs"], tests: ["tests/translation-check.test.ts"] },
-  { inputs: ["scripts/gates/browser-bundles.mjs", "scripts/gates/browser-graph.mjs", "scripts/gates/browser-programs.mjs"],
-    tests: ["tests/document-plugins-error-model.test.ts"] },
-  { inputs: ["scripts/verify-release-versions.mjs", "docs/releases/"], tests: ["tests/verify-release-versions.test.ts", ...DOC_REFERENCE_TESTS] },
-  { inputs: ["scripts/gates/page-assets.mjs", "scripts/gates/page-assets-", "scripts/gates/first-screen.mjs",
-    "scripts/first-screen/", "scripts/first-screen-report.mjs",
-    "tooling/gates/page-asset-budgets.json", "tooling/gates/page-asset-allowances/", "tooling/gates/first-screen.json"],
-    tests: ["tests/page-assets-budget.test.ts", "tests/first-screen-budget.test.mjs", "tests/first-screen-report.test.mjs"] },
+  { inputs: ["scripts/verify-release-versions.mjs", "docs/releases/"], tests: ["tests/verify-release-versions.test.ts"] },
+  { inputs: ["scripts/gates/table-owners.mjs", "tooling/gates/table-owners.json"], tests: ["tests/health-gates-table-owners.test.ts"] },
+  { inputs: ["scripts/gates/vendored-provenance.mjs"], tests: ["tests/vendor-provenance.test.ts"] },
+  { inputs: ["scripts/gates/test-import-splits.mjs", "scripts/test-imports.mjs", "scripts/test-imports/"], tests: ["tests/health-gates-test-imports-tool.test.ts"] },
+  { inputs: ["scripts/gates/platform-plugin-names.mjs", "tooling/gates/platform-plugin-names.json"], tests: ["tests/health-gates-platform-plugin-names.test.ts"] },
+  { inputs: ["scripts/gates/test-assert-matchers.mjs"], tests: ["tests/health-gates-test-assert-matchers.test.ts"] },
+  { inputs: ["scripts/gates/security-invariants.mjs"], tests: ["tests/health-gates-ci-conflict-records.test.ts"] },
+  { inputs: ["scripts/check-health-gates.mjs"], tests: ["tests/health-gates-table-owners.test.ts", "tests/vendor-provenance.test.ts", "tests/health-gates-test-imports-tool.test.ts"] },
 ];
 const packageContent = /^(?:apps|packages|plugins|modules|horizontal|server)\/(?:.*\/)?(?:README\.md|locales\/[^/]+\.json|tests\/.+\.test\.(?:m?js|ts))$/;
 const accountTestScript = /^scripts\/(?:account-[\w-]+|central-account)\.test\.mjs$/;
 // These are inputs to running checks. The PR still checks the real data. Register self-tests
 // that also open it (including directory walks that the literal-path index cannot resolve).
 const GATE_DATA = [
-  { inputs: ["docs/system/CONTRACT-CHANGES.md", "docs/system/HOME-DATA.md"], tests: DOC_REFERENCE_TESTS },
   { inputs: ["tests/home-store-baselines.test.ts"], tests: [] },
   { inputs: ["tests/ci-shard-weights.json"], tests: ["tests/ci-shard-weights.test.ts", "tests/run-tests-shard.test.ts", "tests/ci-product-subset-plan.test.ts", "tests/ci-test-selection.test.ts"] },
-  { inputs: ["docs/system/DEVELOPMENT-REQUIREMENTS.md"], tests: ["tests/affected-tests.test.ts", "tests/package-inventory-gate.test.ts"] },
-  { inputs: ["tooling/gates/README.md"], tests: [...DOC_REFERENCE_TESTS, "tests/health-gates-action-input-counts.test.ts"] },
+  { inputs: ["docs/system/DEVELOPMENT-REQUIREMENTS.md"], tests: ["tests/affected-tests.test.ts"] },
   { inputs: ["docs/platform/UI-PLATFORM.md", "tests/fixtures/web-route-table.snapshot.json", "tests/fixtures/goals-page-golden/golden.json"], tests: [] },
 ];
-const apiSnapshot = /^tooling\/gates\/api\/.+\.txt$/;
-const apiSource = /^packages\/(?:contracts|plugin-sdk)\/src\/.+\.ts$/;
-const skillDocument = /^skills\/[^/]+\/.+\.md$/;
 const designPrototype = /^docs\/design\/.+\.(?:html|css|js|svg)$/;
+// Machine-read documents that no guardrail test opens since 113-2 retired the document gates.
+const readOnlyDocument = (file) => /^skills\/[^/]+\/.+\.md$/.test(file) || /^docs\/.+\.md$/.test(file);
 const readerReasons = new Set(["reads-file", "uses-changed-helper", "package", "readme", "readme-ui"]);
 
 function decideGateRules(changed, affectedTests) {
@@ -102,22 +91,11 @@ function decideGateRules(changed, affectedTests) {
     const group = GATE_INPUTS.find(group => starts(file, group.inputs)) ?? GATE_DATA.find(group => starts(file, group.inputs) || group.pattern?.test(file));
     if (group) {
       for (const test of group.tests) files.add(test);
-    } else if (/^scripts\/gates\/[\w-]+\.mjs$/.test(file) && files.has(`tests/health-gates-${file.slice("scripts/gates/".length, -4)}.test.ts`)) {
-      // A dedicated self-test was found by the index. Keep the shared entry point's integration checks as well.
-      files.add("tests/health-gates-merge-base.test.ts");
-    } else if (apiSnapshot.test(file) || apiSource.test(file)) {
-      files.add("tests/health-gates-api-snapshot.test.ts");
-    } else if (skillDocument.test(file) && !file.endsWith("/AGENTS.md")) {
-      files.add("tests/cursor-skill-links.test.ts");
     } else if (file.endsWith("/README.md") && packageContent.test(file)) {
-      files.add("tests/package-inventory-gate.test.ts");
       files.add("tests/affected-tests.test.ts");
-    } else if (file === "docs/SSOT-MATRIX.md" || file === "docs/system/PACKAGE-BOUNDARIES.md") {
-      for (const test of DOC_REFERENCE_TESTS) files.add(test);
-      files.add("tests/package-inventory-gate.test.ts");
     } else if (file.includes("/locales/") && packageContent.test(file)) {
       files.add("tests/translation-check.test.ts");
-    } else if (!(ordinaryDocument(file) || productSource(file) || productTest(file) || packageContent.test(file) || designPrototype.test(file) || accountTestScript.test(file))) {
+    } else if (!(ordinaryDocument(file) || readOnlyDocument(file) || productSource(file) || productTest(file) || packageContent.test(file) || designPrototype.test(file) || accountTestScript.test(file))) {
       return { mode: "whole", reasons: [`shared or unmapped gate input: ${file}`] };
     }
   }
@@ -140,7 +118,7 @@ export function decideChecks({ affected, failure }) {
   };
   return {
     documentation: { mode: documentation ? "only" : "code", reasons: [documentation
-      ? "only ordinary documentation changed; current health gates, versions and secret scan still run"
+      ? "only ordinary documentation changed; the secret scan and the guardrails still run"
       : "the change includes code, protected documentation or an unknown path"] },
     gate_rules: documentation ? { mode: "none", reasons: ["ordinary documentation only"] }
       : decideGateRules(changed, affected.tests),

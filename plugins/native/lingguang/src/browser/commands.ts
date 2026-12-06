@@ -4,7 +4,7 @@ import type { LingguangPage, Spark } from "./types.js";
 
 const uiText = globalThis.t;
 
-type Detail = { from?: { kind?: string; id?: string }; to?: { kind?: string }; mode?: string };
+type Detail = { from?: { kind?: string; id?: string } };
 
 /** What a click on the workbench means, in the order the buttons are tried; the first match answers. */
 export function installCommands(page: LingguangPage): void {
@@ -117,14 +117,13 @@ export function installCommands(page: LingguangPage): void {
     }
   });
 
-  // Moved or copied from the placement bar: this list changed; a spark moved away is no longer here to edit.
-  window.addEventListener("molis:placement-changed", (event) => {
-    const detail = ((event as CustomEvent<Detail | null>).detail || {}) as Detail;
-    if (![detail.from && detail.from.kind, detail.to && detail.to.kind].includes("lingguang_spark")) return;
-    if (detail.mode === "move" && detail.from && s.selected && s.selected.id === detail.from.id) page.closeWorkspace();
-    s.fates.clear();
-    void page.loadList().catch((error: unknown) => page.showNote(messageOf(error), true));
-  });
+  // Placement owns the destination label. A derived object can change it without changing the spark.
+  window.addEventListener("molis:placement-changed", event => {
+    const from = (event as CustomEvent<Detail | null>).detail?.from;
+    if (from?.kind !== "lingguang_spark" || !from.id) return;
+    s.fates.delete(from.id);
+    page.renderList();
+  }, { signal: page.life.signal });
 
   // A tab or a workflow step can ask for one spark; it opens as soon as the list knows it.
   const params = new URLSearchParams(location.search);

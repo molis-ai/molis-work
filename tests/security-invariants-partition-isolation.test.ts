@@ -201,7 +201,7 @@ test("UPP-06 S-31 S-partition-isolation the project platform gives a plugin with
   await assert.rejects(f.host.homeActionClient().invoke({ ...caller, project_id: null }, datasetActions.create, { title: "不在任何项目" }), { code: "actions.missing" },
     "a call in no project reaches no project's instance");
   assert.equal(existsSync(bLibrary), before, "B's library was not made by A's call");
-  if (before) assert.deepEqual((await f.host.actionClient(b.reference).invoke(runtimePerson(DATASET_ACTION_PERMISSIONS, b.project_id), datasetActions.list, {}) as { datasets: unknown[] }).datasets, [], "and holds nothing of A's");
+  if (before) assert.deepEqual((await f.host.actionClient(b.reference).invoke(runtimePerson(DATASET_ACTION_PERMISSIONS, b.project_id), datasetActions.list, {}) as { items: unknown[] }).items, [], "and holds nothing of A's");
   assert.equal(existsSync(join(f.home, "dataset")), false, "nor a library in the Home");
   assert.equal(existsSync(partitionLibraryFile(f.home, PERSONAL_SPACE_PROJECT_ID, DATASET_PLUGIN_ID)), false, "nor in the personal space");
 });

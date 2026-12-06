@@ -43,7 +43,7 @@ test("official stdio MCP clients share Lingguang Runtime, scoped grants and pers
     // A project named in the arguments is dropped before the handler (W1-b): the spark is made in the connection's own project, never in B.
     const { spark } = await call(a, "lingguang.create", { title: "External", body: "Written through MCP", project_id: "b" });
     assert.equal((await call(reader, "lingguang.get", { id: spark.id })).spark.body, "Written through MCP");
-    assert.deepEqual((await call(b, "lingguang.list", {})).sparks, []);
+    assert.deepEqual((await call(b, "lingguang.list", {})).items, []);
     assert.equal((await b.callTool({ name: "lingguang.get__v1", arguments: { id: spark.id } })).isError, true);
     assert.equal((await reader.callTool({ name: "lingguang.create__v1", arguments: { title: "Denied" } })).isError, true);
     await call(a, "lingguang.update", { id: spark.id, body: "Updated", expected_updated_at: spark.updated_at });
@@ -61,6 +61,6 @@ test("official stdio MCP clients share Lingguang Runtime, scoped grants and pers
     assert.deepEqual((await call(restarted, "lingguang.conversation.get", { id: conversation.id })).messages, result.messages);
     const latest = (await call(restarted, "lingguang.get", { id: spark.id })).spark;
     await call(restarted, "lingguang.discard", { ids: [spark.id], expected_updated_at: { [spark.id]: latest.updated_at } });
-    assert.deepEqual((await call(readerAgain, "lingguang.list", {})).sparks, []);
+    assert.deepEqual((await call(readerAgain, "lingguang.list", {})).items, []);
   } finally { await Promise.all(clients.map(client => client.close())); await stop(); await rm(home, { recursive: true, force: true }); }
 });

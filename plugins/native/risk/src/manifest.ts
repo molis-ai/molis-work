@@ -8,7 +8,7 @@ import { riskMethods } from "./methods.js";
 import { riskPresentation, riskPresentationActions } from "./presentation.js";
 import { riskSync } from "./replication.js";
 import { riskReviewActions, SCHEDULE_TASKS } from "./review.js";
-import { riskSearchActions } from "./search.js";
+import { riskSearchActions, riskSearchSource } from "./search.js";
 import { RISK_UI_CONTRIBUTION_ID } from "./ui.js";
 
 const RISK_ACTIONS = [...Object.values(riskActions), ...Object.values(riskReviewActions), ...riskPresentationActions, riskSearchActions.entries, riskSearchActions.subject];
@@ -32,6 +32,7 @@ export const riskManifest: PluginManifest = {
     { permission: "storage:private", reason: "保存这个项目里的风险、关联内容和进展记录", reason_text: { key: "risk.permission.storage-private.reason" } },
     { permission: "actions:delegate", reason: "按你的权限核对要关联的内容，并在 Schedule 里安排或归档风险复查", reason_text: { key: "risk.permission.actions-delegate.reason" } },
   ],
+  home: { refresh: {} },
   presentation: riskPresentation,
   actions: localizeManifestActions(RISK_ACTIONS, ACTION_TEXT),
   methods: riskMethods.map(({ body: _body, body_by_locale: _localized, ...declared }) => ({ ...declared, tools: [...declared.tools] })),
@@ -39,6 +40,7 @@ export const riskManifest: PluginManifest = {
   read_groups: [{ group_id: "risk", title: "风险", title_text: { key: "risk.read-group.risk.title" },
     description: "项目里的风险、它们的关联与进展", description_text: { key: "risk.read-group.risk.description" },
     actions: [riskActions.list.capability_id, riskActions.get.capability_id, riskSearchActions.subject.capability_id, riskSearchActions.entries.capability_id] }],
+  search: { sources: [riskSearchSource] },
   databases: { partition: RISK_DATABASE },
   sync: riskSync,
   // A risk's review is a Schedule task (review.ts); called as the risk action's caller.
@@ -60,10 +62,10 @@ export const riskManifest: PluginManifest = {
     },
     contributions: [RISK_UI_CONTRIBUTION_ID],
     views: [
-      { view_id: "overview", slot: "navigator", title: "风险", title_text: { key: "risk.view.overview" }, contribution_id: RISK_UI_CONTRIBUTION_ID, icon: "shield", hue: "orange",
+      { view_id: "overview", refresh: { revalidate_on_visible: true }, slot: "navigator", title: "风险", title_text: { key: "risk.view.overview" }, contribution_id: RISK_UI_CONTRIBUTION_ID, icon: "shield", hue: "orange",
         order: 44, accepts_objects: true },
       // An open that names one risk (from a Goal's concern, the Assistant, search) lands here first (§4.3); 展开 opens it on the stage.
-      { view_id: "record", slot: "side", title: "风险", title_text: { key: "risk.view.record" }, contribution_id: RISK_UI_CONTRIBUTION_ID, icon: "shield", opens_items: true },
+      { view_id: "record", refresh: { revalidate_on_visible: true }, slot: "side", title: "风险", title_text: { key: "risk.view.record" }, contribution_id: RISK_UI_CONTRIBUTION_ID, icon: "shield", opens_items: true },
     ],
   },
 };

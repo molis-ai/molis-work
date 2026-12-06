@@ -5,9 +5,10 @@ import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { COGNIA_ACTIONS, COGNIA_ACTION_PERMISSIONS, cogniaActions as actions } from "@molis-ai/molis-work-plugin-cognia";
+import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
+import { COGNIA_PLUGIN_ID, COGNIA_ACTIONS, COGNIA_ACTION_PERMISSIONS, cogniaActions as actions } from "@molis-ai/molis-work-plugin-cognia";
 import { openCogniaStore } from "./fixtures/plugin-home-stores.js";
-import { MolisWorkLocalHost, directoryForHome, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, directoryForHome, molisWorkHostProjectReference, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
 import type { HostCompleteText } from "@molis-ai/molis-work-app-local-host";
 function fixture(t: { after(fn: () => Promise<void>): void }, completeText: HostCompleteText | null = null) {
   const home = mkdtempSync(join(tmpdir(), "cognia-actions-"));
@@ -34,6 +35,60 @@ test("S-34 PCSYNC-15 Cognia requires the read etag and refuses stale content wit
   assert.equal(current.material.body, "Changed elsewhere"); assert.equal(current.material.revision, 2); assert.notEqual(current.etag, opened.etag);
 });
 
+test("BCDR-01 Cognia publishes the material to the view and search, and a domain change only to the view", async t => {
+  const f = fixture(t);
+  await f.read();
+  const pages = pluginPagesFor(f.home);
+  assert.ok(pages.refreshOwner(COGNIA_PLUGIN_ID, "a"));
+  type Change = Extract<ShellEventFrame, { kind: "invalidate" }>;
+  let next = Promise.withResolvers<Change>();
+  t.after(pages.events.listen(frame => {
+    if (frame.kind === "invalidate" && frame.plugin_uuid === COGNIA_PLUGIN_ID && frame.partition_id === "a") next.resolve(frame);
+  }));
+  const { material } = await f.bound.invoke(actions.createMaterial, { title: "Scoped material", body: "Contents" });
+  const added = await next.promise;
+  assert.deepEqual(added.topics, ["view:cognia", "search"]);
+  assert.deepEqual(added.subjects, [{ kind: "cognia_material", id: material.id }]);
+  next = Promise.withResolvers<Change>();
+  await f.bound.invoke(actions.createDomain, { name: "Metadata" });
+  const domain = await next.promise;
+  assert.deepEqual(domain.topics, ["view:cognia"]);
+  assert.equal(domain.subjects, undefined);
+  next = Promise.withResolvers<Change>();
+  await f.bound.invoke(actions.deleteMaterial, { id: material.id });
+  const removed = await next.promise;
+  assert.deepEqual(removed.topics, ["view:cognia", "search"]);
+  assert.equal(removed.subjects, undefined, "a deleted material can no longer pass a subject read");
+});
+
+test("BCDR-02 Cognia pages every Unicode match and keeps paging directories when materials are exhausted", async t => {
+  const f = fixture(t);
+  const domain = (await f.bound.invoke(actions.createDomain, { name: "A" })).domain;
+  for (const name of ["B", "C"]) await f.bound.invoke(actions.createDomain, { name });
+  const input = { kind: "markdown" as const, name: "Library", domain_id: domain.id,
+    files: Array.from({ length: 34 }, (_, i) => file(`entry-${i}.md`, i === 33 ? "unrelated" : `ÜBER 文件 ${i}`)) };
+  const { preview } = await f.bound.invoke(actions.preview, input);
+  const { receipt } = await f.bound.invoke(actions.commit, { preview_id: preview.id });
+  const query = { query: "über 文件", source_id: receipt.source_id, domain_id: domain.id, page_size: 30 };
+  const first = await f.bound.invoke(actions.search, query);
+  assert.equal(first.items.length, 30);
+  assert.ok(first.next_cursor);
+  const second = await f.bound.invoke(actions.search, { ...query, cursor: first.next_cursor });
+  assert.equal(second.next_cursor, null);
+  assert.deepEqual([...first.items, ...second.items].map(row => row.path).sort(), input.files.slice(0, 33).map(row => row.path).sort());
+  const domains: string[] = [];
+  let cursor: string | null = null;
+  do {
+    const page: Awaited<ReturnType<typeof f.read>> = await f.bound.invoke(actions.workspace, { page_size: 1, query: "no matching material", cursor });
+    assert.deepEqual(page.items, []);
+    domains.push(...page.domains.map(d => d.name));
+    cursor = page.next_cursor;
+    assert.equal(page.context_complete, cursor === null);
+  } while (cursor !== null);
+  assert.deepEqual(domains, ["A", "B", "C"]);
+  await assert.rejects(f.bound.invoke(actions.search, { ...query, cursor: "invalid" }), { code: "cognia.invalid" });
+});
+
 test("PRR-02 the Cognia directory actions stay user-only with the platform directory service", () => {
   assert.deepEqual(actions.scan.action.audiences, ["user"]);
   assert.deepEqual(actions.previewDirectory.action.audiences, ["user"]);
@@ -52,7 +107,7 @@ test("Cognia capabilities are discovered in its partition without UI; grants and
   await assert.rejects(agent.invoke(actions.scan, { grant_id: "denied", path: "." }), { code: "actions.forbidden" }, "the audience, not just the permission, keeps a non-person out");
   const { material } = await f.bound.invoke(actions.createMaterial, { title: "Stored", body: "Original Home data" });
   assert.equal((await readonly.invoke(actions.read, { id: material.id })).material.body, "Original Home data");
-  assert.equal((await other.read()).materials.length, 0);
+  assert.equal((await other.read()).items.length, 0);
   // An identity named in the input is dropped before the handler: the material is the caller's own.
   const spoof = (await f.bound.invoke(actions.createMaterial, { title: "spoof", body: "x", actor_id: "spoofed-actor" } as never)).material;
   assert.equal((await f.bound.invoke(actions.read, { id: spoof.id })).material.body, "x");
@@ -69,11 +124,11 @@ test("uploaded and directory imports use original preview receipts, bytes and fi
   const { domain } = await f.bound.invoke(actions.createDomain, { name: "资料" });
   const input = { kind: "markdown" as const, name: "Upload", domain_id: domain.id, files: [file("source.md", "# Source\nEvidence"), file("active.svg", '<svg onload="alert(1)"></svg>')] };
   const { preview } = await uploaded.invoke(actions.preview, input);
-  assert.equal((await f.read()).materials.length, 0);
+  assert.equal((await f.read()).items.length, 0);
   const [a, b] = await Promise.all([uploaded.invoke(actions.commit, { preview_id: preview.id }), uploaded.invoke(actions.commit, { preview_id: preview.id })]);
   assert.deepEqual(a, b); assert.equal(a.receipt.added, 2);
-  const material = (await f.read()).materials.find(m => m.path === "source.md")!;
-  const svg = (await f.read()).materials.find(m => m.path === "active.svg")!;
+  const material = (await f.read()).items.find(m => m.path === "source.md")!;
+  const svg = (await f.read()).items.find(m => m.path === "active.svg")!;
   assert.equal(Buffer.from((await uploaded.invoke(actions.download, { id: svg.id })).data, "base64").toString(), '<svg onload="alert(1)"></svg>');
   const next = await uploaded.invoke(actions.preview, { ...input, source_id: a.receipt.source_id, files: [file("source.md", "Changed")] });
   await uploaded.invoke(actions.commit, { preview_id: next.preview.id });
@@ -101,7 +156,7 @@ test("uploaded and directory imports use original preview receipts, bytes and fi
   assert.equal(again.preview.entries.find(entry => entry.path === "local.md")!.status, "unchanged", "and the same file is unchanged, not imported again");
   await assert.rejects(f.bound.invoke(actions.scan, { grant_id: "missing", path: "." }), /授权|目录/);
   await f.bound.invoke(actions.deleteSource, { id: a.receipt.source_id });
-  assert.ok(!(await f.read()).materials.some(m => m.id === material.id));
+  assert.ok(!(await f.read()).items.some(m => m.id === material.id));
   assert.equal((await f.bound.invoke(actions.read, { id: material.id, revision: 2 })).material.body, "Changed");
 });
 
@@ -115,7 +170,7 @@ test("conflicting previews roll back all files, cancellation removes preview, an
   const next = await f.bound.invoke(actions.preview, { ...importInput, files: [file("a.md", "latest")] });
   await f.bound.invoke(actions.commit, { preview_id: next.preview.id });
   await assert.rejects(f.bound.invoke(actions.commit, { preview_id: stale.preview.id }), { code: "cognia.conflict" });
-  assert.equal((await f.read()).materials.length, 1);
+  assert.equal((await f.read()).items.length, 1);
   await f.bound.invoke(actions.cancel, { preview_id: stale.preview.id });
   await assert.rejects(f.bound.invoke(actions.commit, { preview_id: stale.preview.id }), { code: "cognia.not_found" });
   await f.bound.invoke(actions.deleteDomain, { id: domain.id });

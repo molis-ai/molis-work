@@ -18,7 +18,7 @@ test("reading a file streams its progress and text; nothing is kept until the pe
   const events = await lines(response);
   assert.equal(events[0]!.type, "progress");
   assert.deepEqual(events.at(-1), { type: "result", result: { text: "验证素材来源与笔记之间的联系。", file_name: "检查.txt" } });
-  assert.deepEqual((await f.bound.invoke(actions.list, {})).sparks, [], "reading keeps no spark");
+  assert.deepEqual((await f.bound.invoke(actions.list, {})).items, [], "reading keeps no spark");
   // Nothing of the upload is kept: no raw copy under 灵光 (or Jelly) that no one reads and nothing cleans up. 灵光 keeps only its library
   // in the project's partition (U2), and nothing in the Home.
   assert.equal(existsSync(join(f.home, "lingguang")), false);

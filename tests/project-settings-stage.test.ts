@@ -280,7 +280,7 @@ test("91-0b settings navigation ships scope switch, project settings filter, mol
     diagnostics,
   });
   assert.match(globalWithProject, /class="mw-toggle-group settings-scope-switch"/);
-  assert.match(globalWithProject, /href="\/projects\/project-1\/settings"[^>]*>本项目</);
+  assert.match(globalWithProject, /href="\/projects\/project-1\/settings"[^>]*>本空间</);
   assert.match(globalWithProject, /data-settings-nav-filter/);
 
   const projectHtml = renderMolisWorkProjectGuidanceSettings({

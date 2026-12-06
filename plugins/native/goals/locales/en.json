@@ -586,7 +586,7 @@
     "goals.policy-ui.need-approve-final-result": "You need to approve the final result.",
     "goals.policy-ui.no-final-user-approval-required": "No final user approval required",
     "goals.policy-ui.not-required": "Not required",
-    "goals.policy-ui.open-project-settings": "Open project settings",
+    "goals.policy-ui.open-project-settings": "Open space settings",
     "goals.policy-ui.project-rules-checked-closure-goal-s-completion-requirements": "Shared project rules are checked at closeout; this Goal’s completion requirements are maintained in its events.",
     "goals.policy-ui.required": "Required",
     "goals.policy-ui.view-completion-requirements": "View completion requirements",

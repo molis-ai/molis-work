@@ -26,7 +26,7 @@ For document link imports, use the workbench paste field (`host.pickMaterialText
 | 工作台方案 C 顶栏、第十三版底栏、11 视图右侧栏、到达/IM/独立插件壳、桌面红绿灯安全区 | [shell-and-surfaces.md](shell-and-surfaces.md) |
 | 把零件拼成一页：一张纸、一个主角、四条轨、四个高度、每屏预算、平的单色数据图（简约现代） | [composition.md](composition.md) |
 | `mw-*` 组件选型、**对齐六律**、区块/内嵌分组容器（`.mw-section-well` / `.mw-inset-group`）、三层标签栏、**图示优先与列表副信息换行规则**、9 大共享机制与 `@container` | [components-and-mechanisms.md](components-and-mechanisms.md) |
-| 新增或修改全局设置（6 组）/ 项目设置（9 页）/ 插件设置页（228px 左轨 + 侧栏筛选 + 250ms 防闪） | [settings-pages.md](settings-pages.md) |
+| 新增或修改全局设置（6 组）/ 空间配置（9 页，个人空间另有「跨空间使用」）/ 插件设置页（228px 左轨 + 侧栏筛选 + 250ms 防闪） | [settings-pages.md](settings-pages.md) |
 | **无刷新连续动效**、动效语法「一变一动」、流式浸润 v2 与微阻尼追底、`molisBusy` / `molisToast` / `molisAutosave` / `molisOptimisticToggle` | [motion-and-feedback.md](motion-and-feedback.md) |
 | 跨表面串联（`host.returns.go`、`dom-events.ts`、`presentation`、单一审批流）、插件布局选型与白话文案 | [flows-and-plugins.md](flows-and-plugins.md) |
 | 给 `/__ui/catalog` 加标本（`hostSections`）、用唯一 `docs/design/kit/` 画原型或归档设计稿 | [catalog-and-prototypes.md](catalog-and-prototypes.md) |

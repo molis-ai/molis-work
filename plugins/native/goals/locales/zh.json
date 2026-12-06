@@ -562,7 +562,7 @@
     "goals.policy-ui.need-approve-final-result": "最后需要你确认结果。",
     "goals.policy-ui.no-final-user-approval-required": "不需要你的最终确认",
     "goals.policy-ui.not-required": "不需要",
-    "goals.policy-ui.open-project-settings": "打开项目设置",
+    "goals.policy-ui.open-project-settings": "打开空间配置",
     "goals.policy-ui.project-rules-checked-closure-goal-s-completion-requirements": "项目共同规则在收尾时核对；当前目标的完成要求在事件记录中维护。",
     "goals.policy-ui.required": "需要",
     "goals.policy-ui.view-completion-requirements": "查看完成要求",

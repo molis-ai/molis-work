@@ -359,6 +359,9 @@ test("RAC-382 S-84 a preview needs the person's consent, belongs to its project,
     assert.equal(preview.publisher.key_id, publisher.identity);
     await assert.rejects(h.service.confirm({ preview_id: preview.preview_id, consent: false }, who), refused("plugin.consent_required"));
     h.nothingWritten();
+    // B-13: the refusal leaves the preview to its owner: another project still cannot use it.
+    await assert.rejects(h.service.confirm({ preview_id: preview.preview_id, consent: true }, { ...who, project_id: "another-project" }), refused("plugin.preview_unknown"));
+    h.nothingWritten();
     const other = await h.service.preview({ bundle }, who);
     await assert.rejects(h.service.confirm({ preview_id: other.preview_id, consent: true }, { ...who, project_id: "another-project" }), refused("plugin.preview_unknown"), "a preview belongs to its project");
     h.nothingWritten();

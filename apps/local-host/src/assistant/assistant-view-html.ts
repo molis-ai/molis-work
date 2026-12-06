@@ -11,6 +11,33 @@ import { composerQuestion } from "./assistant-inputs.js";
 import { assistantOutcomeSteps } from "./assistant-outcome.js";
 import { deliveryNote, deliveryNoteHtml, type DeliveryNote } from "./assistant-delivery.js";
 import { assistantReviewDisplay } from "./assistant-review-words.js";
+import { activeLocale } from "../web-locale.js";
+
+/**
+ * A reply's text drawn as HTML, by language, the work's objects and the text itself (B-08): every read of a view drew every reply
+ * of every round again. Without a request language the text is drawn each time.
+ */
+const DRAWN_TEXT_MAX = 512;
+const drawnText = new Map<string, string>();
+function replyHtml(text: string, objects: AssistantWorkView["objects"], objectsKey: string, say: (text: string, values?: Record<string, string | number>) => string): string {
+  const locale = activeLocale();
+  if (!locale) return assistantTextHtml(text, objects, say);
+  const key = `${locale}\0${objectsKey}\0${text}`;
+  const drawn = drawnText.get(key);
+  if (drawn !== undefined) {
+    drawnText.delete(key);
+    drawnText.set(key, drawn);
+    return drawn;
+  }
+  const html = assistantTextHtml(text, objects, say);
+  drawnText.set(key, html);
+  while (drawnText.size > DRAWN_TEXT_MAX) {
+    const oldest = drawnText.keys().next().value;
+    if (oldest === undefined) break;
+    drawnText.delete(oldest);
+  }
+  return html;
+}
 
 interface NextWord { readonly value: string; readonly ref: { key: string; args?: Record<string, string | number> } }
 
@@ -78,9 +105,10 @@ export function drawAssistantReply(body: unknown, ports: { say: (text: string, v
           used: ports.say("workbench.skill-picks.used"), auto: ports.say("workbench.skill-picks.auto"), named: ports.say("workbench.skill-picks.named"),
           none: ports.say("workbench.skill-picks.none"), choose: ports.say("workbench.skill-picks.choose") } }) });
       }
+      const objectsKey = JSON.stringify(candidate.objects);
       for (const round of candidate.rounds) for (const turn of round.turns) {
         if (turn.kind === "notice" && !turn.text && turn.notice) turn.text = ports.say(`workbench.subtask-conversation.notice.${turn.notice}`);
-        if (turn.kind === "assistant") Object.assign(turn, { html: assistantTextHtml(turn.text, candidate.objects, ports.say) });
+        if (turn.kind === "assistant") Object.assign(turn, { html: replyHtml(turn.text, candidate.objects, objectsKey, ports.say) });
       }
       for (const review of candidate.reviews) Object.assign(review, { html: assistantReviewHtml(review, ports.say, assistantReviewDisplay(review)) });
       candidate.cards.forEach(drawCard);

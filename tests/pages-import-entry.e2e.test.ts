@@ -66,7 +66,7 @@ for (const width of [1440, 1024, 390]) {
     const {projectId, homeDirectory, store: project} = browser;
     // D0041: start the demo Runtime (including Feed's own seed) before measuring what the Pages import writes.
     await browser.web.get(`/projects/${projectId}/api/board/refresh`);
-    const artifactsBefore = (project.db.prepare("SELECT COUNT(*) AS n FROM library_artifact_versions").get() as { n: number }).n;
+    const artifactsBefore = (project.db.prepare("SELECT COUNT(*) AS n FROM artifact_versions WHERE visibility = 'library'").get() as { n: number }).n;
 
     await openImportPreview(browser, child, width);
     const alignment = await evaluate<Record<string, boolean>>(`(() => {
@@ -97,7 +97,7 @@ for (const width of [1440, 1024, 390]) {
       const documents = pages.list();
       assert.deepEqual(documents.map(document => document.title), ["迁移来的周报"], "the file became one Pages document");
     } finally { pages.close(); }
-    assert.equal((project.db.prepare("SELECT COUNT(*) AS n FROM library_artifact_versions").get() as { n: number }).n, artifactsBefore, "Pages' import writes nothing to the 成果库");
+    assert.equal((project.db.prepare("SELECT COUNT(*) AS n FROM artifact_versions WHERE visibility = 'library'").get() as { n: number }).n, artifactsBefore, "Pages' import writes nothing to the 成果库");
     assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
   });
 }

@@ -279,7 +279,7 @@ test("BSH-03 · cold Host opens the registered pair and retries the same pin aft
       try {
         return {
           form: library.prepare("SELECT version, artifact_id, artifact_version, publication_pending_json FROM forms WHERE id=?").get(form.id),
-          versions: main.prepare< [string], { version: number }>("SELECT version FROM library_artifact_versions WHERE artifact_id=? ORDER BY version").all(artifactId).map(row => row.version),
+          versions: main.prepare< [string], { version: number }>("SELECT version FROM artifact_versions WHERE visibility = 'library' AND artifact_id=? ORDER BY version").all(artifactId).map(row => row.version),
           events: main.prepare("SELECT object_id FROM events WHERE object_id GLOB ? ORDER BY seq").all(artifactId + "@*"),
           projectChanges: main.prepare<[], { n: number }>("SELECT count(*) AS n FROM artifacts_replica_changes").get()!.n,
           homeChanges: library.prepare<[], { n: number }>(`SELECT count(*) AS n FROM ${sync}`).get()!.n,

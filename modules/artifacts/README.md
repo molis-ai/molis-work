@@ -31,7 +31,7 @@ ArtifactsModule（成果库）与 ProcessItemsModule（过程项）通过 query/
 
 平台不解释 Plugin 自定义 payload，也不凭旧字符串虚构 Artifact。个人范围是默认路径，Team 共享需要授权；缺少兼容消费者时仍可作为 opaque 数据读取。
 
-个人同步按身份打包全部固定 inline 版本。`createArtifactReplication` 与 `createProcessItemReplication` 复用同一个私有版本引擎，分别读写成果库和过程项的原 owner 表；过程项不因同步进入成果库。`validateArtifactReplication` / `validateProcessItemReplication` 为可信 Host 在创建目标项目之前校验完整内容，校验本身不写库。两集合各自选择、各有日志和游标，不使用生产者名单猜测覆盖。
+个人同步按身份打包全部固定 inline 版本。`createArtifactReplication` 与 `createProcessItemReplication` 复用同一个私有版本引擎，按 `visibility`（`'library'` / `'internal'`）读写合一的 `artifacts` / `artifact_versions` 表（D2-01）；过程项不因同步进入成果库。`validateArtifactReplication` / `validateProcessItemReplication` 为可信 Host 在创建目标项目之前校验完整内容，校验本身不写库。两集合各自选择、各有日志和游标，不使用生产者名单猜测覆盖。
 
 成果的 `createArtifactSyncContent` 把导入文件原始字节和较大正文投影为私有 R2 引用；过程项经共同 JSON/R2 codec 携带完整正文，最终均交回本 owner 事务恢复。同版本正文、来源身份和历史时间不能覆盖，归档/不可用变更经过 owner 命令并记录事件。外部内容引用和设备 file/blob 链接仍拒绝；完整聚合最多 100000000 字节，网络元信息仍受 512 KiB 限制。恢复不安装或启动生产者，不为固定计划补审批。数据库收发游标与队列仍归通用同步层；本 Module 不发网络请求，也不解释插件私有草稿。
 

@@ -95,6 +95,56 @@ CREATE TABLE acceptance_subjects (
     UNIQUE (project_id, provider_id, subject_kind, subject_id)
   );
 CREATE TABLE acceptance_sync_resolving (marker INTEGER PRIMARY KEY CHECK (marker = 1));
+CREATE TABLE artifact_versions (
+    artifact_id TEXT NOT NULL,
+    visibility TEXT NOT NULL CHECK (visibility IN ('library', 'internal')),
+    version INTEGER NOT NULL CHECK (version > 0),
+    artifact_type_id TEXT NOT NULL,
+    schema_version INTEGER NOT NULL CHECK (schema_version > 0),
+    content_kind TEXT NOT NULL CHECK (content_kind IN ('inline', 'reference')),
+    payload_json TEXT,
+    content_ref TEXT,
+    content_digest TEXT NOT NULL,
+    size_bytes INTEGER NOT NULL CHECK (size_bytes >= 0),
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    scope TEXT NOT NULL CHECK (scope IN ('personal', 'team_project')),
+    availability TEXT NOT NULL CHECK (availability IN ('available', 'unavailable')),
+    unavailable_reason TEXT,
+    lifecycle_state TEXT NOT NULL CHECK (lifecycle_state IN ('active', 'archived')),
+    supersedes_version INTEGER,
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    archived_at TEXT,
+    archived_by TEXT,
+    origin_json TEXT,
+    title TEXT,
+    media_type TEXT,
+    trace_json TEXT NOT NULL DEFAULT '[]',
+    PRIMARY KEY (artifact_id, visibility, version),
+    FOREIGN KEY (artifact_id, visibility)
+      REFERENCES artifacts(artifact_id, visibility) ON DELETE CASCADE,
+    FOREIGN KEY (artifact_id, visibility, supersedes_version)
+      REFERENCES artifact_versions(artifact_id, visibility, version),
+    CHECK (
+      (content_kind = 'inline' AND payload_json IS NOT NULL AND content_ref IS NULL)
+      OR (content_kind = 'reference' AND payload_json IS NULL AND content_ref IS NOT NULL)
+    ),
+    CHECK (
+      visibility = 'internal'
+      OR (origin_json IS NOT NULL AND title IS NOT NULL AND length(title) > 0 AND media_type IS NOT NULL)
+    )
+  );
+CREATE TABLE artifacts (
+    artifact_id TEXT NOT NULL,
+    visibility TEXT NOT NULL CHECK (visibility IN ('library', 'internal')),
+    project_id TEXT NOT NULL REFERENCES project_root(project_id) ON DELETE CASCADE,
+    owner_actor_id TEXT NOT NULL,
+    producer_plugin_id TEXT NOT NULL,
+    producer_binding_signature TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (artifact_id, visibility),
+    UNIQUE (artifact_id, visibility, project_id)
+  );
 CREATE TABLE artifacts_replica_changes (seq INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL);
 CREATE TABLE artifacts_replica_conflicts (key TEXT PRIMARY KEY, event TEXT NOT NULL, reason TEXT NOT NULL, waiting INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE artifacts_replica_extras (key TEXT PRIMARY KEY, json TEXT NOT NULL);
@@ -648,47 +698,6 @@ CREATE TABLE input_bindings (
     created_by TEXT NOT NULL,
     created_at TEXT NOT NULL
   );
-CREATE TABLE library_artifact_versions (
-    artifact_id TEXT NOT NULL REFERENCES library_artifacts(artifact_id) ON DELETE CASCADE,
-    version INTEGER NOT NULL CHECK (version > 0),
-    artifact_type_id TEXT NOT NULL,
-    schema_version INTEGER NOT NULL CHECK (schema_version > 0),
-    content_kind TEXT NOT NULL CHECK (content_kind IN ('inline', 'reference')),
-    payload_json TEXT,
-    content_ref TEXT,
-    content_digest TEXT NOT NULL,
-    size_bytes INTEGER NOT NULL CHECK (size_bytes >= 0),
-    metadata_json TEXT NOT NULL DEFAULT '{}',
-    scope TEXT NOT NULL CHECK (scope IN ('personal', 'team_project')),
-    availability TEXT NOT NULL CHECK (availability IN ('available', 'unavailable')),
-    unavailable_reason TEXT,
-    lifecycle_state TEXT NOT NULL CHECK (lifecycle_state IN ('active', 'archived')),
-    supersedes_version INTEGER,
-    created_by TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    archived_at TEXT,
-    archived_by TEXT,
-    origin_json TEXT NOT NULL,
-    title TEXT NOT NULL CHECK (length(title) > 0),
-    media_type TEXT NOT NULL,
-    trace_json TEXT NOT NULL DEFAULT '[]',
-    PRIMARY KEY (artifact_id, version),
-    FOREIGN KEY (artifact_id, supersedes_version)
-      REFERENCES library_artifact_versions(artifact_id, version),
-    CHECK (
-      (content_kind = 'inline' AND payload_json IS NOT NULL AND content_ref IS NULL)
-      OR (content_kind = 'reference' AND payload_json IS NULL AND content_ref IS NOT NULL)
-    )
-  );
-CREATE TABLE library_artifacts (
-    artifact_id TEXT PRIMARY KEY,
-    project_id TEXT NOT NULL REFERENCES project_root(project_id) ON DELETE CASCADE,
-    owner_actor_id TEXT NOT NULL,
-    producer_plugin_id TEXT NOT NULL,
-    producer_binding_signature TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    UNIQUE (artifact_id, project_id)
-  );
 CREATE TABLE listener_deliveries (
       source_id TEXT NOT NULL,
       operation_id TEXT NOT NULL,
@@ -861,43 +870,6 @@ CREATE TABLE plugin_project_databases (
       tables_json TEXT NOT NULL,
       created_at TEXT NOT NULL
     );
-CREATE TABLE process_item_versions (
-    artifact_id TEXT NOT NULL REFERENCES process_items(artifact_id) ON DELETE CASCADE,
-    version INTEGER NOT NULL CHECK (version > 0),
-    artifact_type_id TEXT NOT NULL,
-    schema_version INTEGER NOT NULL CHECK (schema_version > 0),
-    content_kind TEXT NOT NULL CHECK (content_kind IN ('inline', 'reference')),
-    payload_json TEXT,
-    content_ref TEXT,
-    content_digest TEXT NOT NULL,
-    size_bytes INTEGER NOT NULL CHECK (size_bytes >= 0),
-    metadata_json TEXT NOT NULL DEFAULT '{}',
-    scope TEXT NOT NULL CHECK (scope IN ('personal', 'team_project')),
-    availability TEXT NOT NULL CHECK (availability IN ('available', 'unavailable')),
-    unavailable_reason TEXT,
-    lifecycle_state TEXT NOT NULL CHECK (lifecycle_state IN ('active', 'archived')),
-    supersedes_version INTEGER,
-    created_by TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    archived_at TEXT,
-    archived_by TEXT,
-    PRIMARY KEY (artifact_id, version),
-    FOREIGN KEY (artifact_id, supersedes_version)
-      REFERENCES process_item_versions(artifact_id, version),
-    CHECK (
-      (content_kind = 'inline' AND payload_json IS NOT NULL AND content_ref IS NULL)
-      OR (content_kind = 'reference' AND payload_json IS NULL AND content_ref IS NOT NULL)
-    )
-  );
-CREATE TABLE process_items (
-    artifact_id TEXT PRIMARY KEY,
-    project_id TEXT NOT NULL REFERENCES project_root(project_id) ON DELETE CASCADE,
-    owner_actor_id TEXT NOT NULL,
-    producer_plugin_id TEXT NOT NULL,
-    producer_binding_signature TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    UNIQUE (artifact_id, project_id)
-  );
 CREATE TABLE process_items_replica_changes (seq INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL);
 CREATE TABLE process_items_replica_conflicts (key TEXT PRIMARY KEY, event TEXT NOT NULL, reason TEXT NOT NULL, waiting INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE process_items_replica_extras (key TEXT PRIMARY KEY, json TEXT NOT NULL);
@@ -1154,6 +1126,10 @@ CREATE TABLE sync_c84d4c4e5cf33c0cd25515d359db_replica_outbox (key TEXT PRIMARY 
 CREATE TABLE sync_c84d4c4e5cf33c0cd25515d359db_replica_reasserts (key TEXT PRIMARY KEY, through_seq INTEGER NOT NULL, held INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE sync_c84d4c4e5cf33c0cd25515d359db_replica_resolutions (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL, choice TEXT NOT NULL, local_json TEXT NOT NULL, remote_json TEXT NOT NULL);
 CREATE TABLE sync_c84d4c4e5cf33c0cd25515d359db_replica_state (id INTEGER PRIMARY KEY CHECK(id=1), device TEXT NOT NULL, cursor INTEGER NOT NULL DEFAULT 0, applying INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX artifact_versions_type_idx
+    ON artifact_versions(visibility, artifact_type_id, schema_version, scope, lifecycle_state);
+CREATE INDEX artifacts_project_idx
+    ON artifacts(project_id, visibility, created_at DESC, artifact_id);
 CREATE INDEX acceptance_checks_by_subject ON acceptance_checks (subject_no, requirement_id, clock);
 CREATE INDEX acceptance_decisions_by_subject ON acceptance_decisions (subject_no, requirement_id, clock);
 CREATE INDEX acceptance_goal_idx ON acceptance_criteria(goal_id);
@@ -1225,10 +1201,6 @@ CREATE INDEX guidance_proposals_project_idx ON guidance_proposals(project_id, cr
 CREATE INDEX guidance_revisions_project_idx ON guidance_revisions(project_id, guidance_id, revision DESC);
 CREATE INDEX home_layouts_replica_changes_key ON home_layouts_replica_changes(key);
 CREATE INDEX input_bindings_active_goal_idx ON input_bindings(goal_id, created_at, binding_id) WHERE state != 'inactive';
-CREATE INDEX library_artifact_versions_type_idx
-    ON library_artifact_versions(artifact_type_id, schema_version, scope, lifecycle_state);
-CREATE INDEX library_artifacts_project_idx
-    ON library_artifacts(project_id, created_at DESC, artifact_id);
 CREATE INDEX listener_deliveries_recovery_idx
       ON listener_deliveries(source_id, state, updated_at, raw_event_id);
 CREATE INDEX material_recent_uses_caller_idx
@@ -1238,10 +1210,6 @@ CREATE INDEX plugin_events_board_type_source
       ON plugin_events (project_id, event_type_id, type_version, source_plugin_id, sequence);
 CREATE INDEX plugin_notifications_pending ON plugin_notifications (project_id, created_at) WHERE delivered_at IS NULL;
 CREATE INDEX plugin_overview_rows_remind ON plugin_overview_rows(remind_at) WHERE remind_at IS NOT NULL;
-CREATE INDEX process_item_versions_type_idx
-    ON process_item_versions(artifact_type_id, schema_version, scope, lifecycle_state);
-CREATE INDEX process_items_project_idx
-    ON process_items(project_id, created_at DESC, artifact_id);
 CREATE INDEX process_items_replica_changes_key ON process_items_replica_changes(key);
 CREATE INDEX project_approval_rules_order ON project_approval_rules(project_id, rule_order, id);
 CREATE INDEX project_approval_rules_scope ON project_approval_rules(project_id, scope_json, state, id);
@@ -1289,12 +1257,18 @@ CREATE TRIGGER acceptance_requirements_no_delete BEFORE DELETE ON acceptance_req
   WHEN NOT EXISTS (SELECT 1 FROM acceptance_sync_resolving) BEGIN SELECT RAISE(ABORT, 'acceptance records are append-only'); END;
 CREATE TRIGGER acceptance_requirements_no_update BEFORE UPDATE ON acceptance_requirements
   WHEN NOT EXISTS (SELECT 1 FROM acceptance_sync_resolving) BEGIN SELECT RAISE(ABORT, 'acceptance records are append-only'); END;
-CREATE TRIGGER artifacts_sync_identity_delete AFTER DELETE ON library_artifacts BEGIN INSERT INTO artifacts_replica_changes(key) SELECT json_array(OLD.project_id,'artifact',OLD.artifact_id) WHERE (SELECT applying FROM artifacts_replica_state WHERE id=1)=0 AND (1=1); END;
-CREATE TRIGGER artifacts_sync_identity_insert AFTER INSERT ON library_artifacts BEGIN INSERT INTO artifacts_replica_changes(key) SELECT json_array(NEW.project_id,'artifact',NEW.artifact_id) WHERE (SELECT applying FROM artifacts_replica_state WHERE id=1)=0 AND (1=1); END;
-CREATE TRIGGER artifacts_sync_identity_update AFTER UPDATE ON library_artifacts BEGIN INSERT INTO artifacts_replica_changes(key) SELECT json_array(NEW.project_id,'artifact',NEW.artifact_id) WHERE (SELECT applying FROM artifacts_replica_state WHERE id=1)=0 AND (1=1); END;
-CREATE TRIGGER artifacts_sync_version_delete AFTER DELETE ON library_artifact_versions WHEN (SELECT project_id FROM library_artifacts WHERE artifact_id=OLD.artifact_id) IS NOT NULL BEGIN INSERT INTO artifacts_replica_changes(key) SELECT json_array((SELECT project_id FROM library_artifacts WHERE artifact_id=OLD.artifact_id),'artifact',OLD.artifact_id) WHERE (SELECT applying FROM artifacts_replica_state WHERE id=1)=0 AND (1=1); END;
-CREATE TRIGGER artifacts_sync_version_insert AFTER INSERT ON library_artifact_versions WHEN (SELECT project_id FROM library_artifacts WHERE artifact_id=NEW.artifact_id) IS NOT NULL BEGIN INSERT INTO artifacts_replica_changes(key) SELECT json_array((SELECT project_id FROM library_artifacts WHERE artifact_id=NEW.artifact_id),'artifact',NEW.artifact_id) WHERE (SELECT applying FROM artifacts_replica_state WHERE id=1)=0 AND (1=1); END;
-CREATE TRIGGER artifacts_sync_version_update AFTER UPDATE ON library_artifact_versions WHEN (SELECT project_id FROM library_artifacts WHERE artifact_id=NEW.artifact_id) IS NOT NULL BEGIN INSERT INTO artifacts_replica_changes(key) SELECT json_array((SELECT project_id FROM library_artifacts WHERE artifact_id=NEW.artifact_id),'artifact',NEW.artifact_id) WHERE (SELECT applying FROM artifacts_replica_state WHERE id=1)=0 AND (1=1); END;
+CREATE TRIGGER artifacts_sync_identity_delete AFTER DELETE ON artifacts WHEN OLD.visibility='library' BEGIN INSERT INTO artifacts_replica_changes(key) SELECT json_array(OLD.project_id,'artifact',OLD.artifact_id) WHERE (SELECT applying FROM artifacts_replica_state WHERE id=1)=0 AND (1=1); END;
+CREATE TRIGGER artifacts_sync_identity_insert AFTER INSERT ON artifacts WHEN NEW.visibility='library' BEGIN INSERT INTO artifacts_replica_changes(key) SELECT json_array(NEW.project_id,'artifact',NEW.artifact_id) WHERE (SELECT applying FROM artifacts_replica_state WHERE id=1)=0 AND (1=1); END;
+CREATE TRIGGER artifacts_sync_identity_update AFTER UPDATE ON artifacts WHEN NEW.visibility='library' BEGIN INSERT INTO artifacts_replica_changes(key) SELECT json_array(NEW.project_id,'artifact',NEW.artifact_id) WHERE (SELECT applying FROM artifacts_replica_state WHERE id=1)=0 AND (1=1); END;
+CREATE TRIGGER artifacts_sync_version_delete AFTER DELETE ON artifact_versions WHEN OLD.visibility='library' AND (SELECT project_id FROM artifacts WHERE artifact_id=OLD.artifact_id AND visibility='library') IS NOT NULL BEGIN INSERT INTO artifacts_replica_changes(key) SELECT json_array((SELECT project_id FROM artifacts WHERE artifact_id=OLD.artifact_id AND visibility='library'),'artifact',OLD.artifact_id) WHERE (SELECT applying FROM artifacts_replica_state WHERE id=1)=0 AND (1=1); END;
+CREATE TRIGGER artifacts_sync_version_insert AFTER INSERT ON artifact_versions WHEN NEW.visibility='library' AND (SELECT project_id FROM artifacts WHERE artifact_id=NEW.artifact_id AND visibility='library') IS NOT NULL BEGIN INSERT INTO artifacts_replica_changes(key) SELECT json_array((SELECT project_id FROM artifacts WHERE artifact_id=NEW.artifact_id AND visibility='library'),'artifact',NEW.artifact_id) WHERE (SELECT applying FROM artifacts_replica_state WHERE id=1)=0 AND (1=1); END;
+CREATE TRIGGER artifacts_sync_version_update AFTER UPDATE ON artifact_versions WHEN NEW.visibility='library' AND (SELECT project_id FROM artifacts WHERE artifact_id=NEW.artifact_id AND visibility='library') IS NOT NULL BEGIN INSERT INTO artifacts_replica_changes(key) SELECT json_array((SELECT project_id FROM artifacts WHERE artifact_id=NEW.artifact_id AND visibility='library'),'artifact',NEW.artifact_id) WHERE (SELECT applying FROM artifacts_replica_state WHERE id=1)=0 AND (1=1); END;
+CREATE TRIGGER process_items_sync_identity_delete AFTER DELETE ON artifacts WHEN OLD.visibility='internal' BEGIN INSERT INTO process_items_replica_changes(key) SELECT json_array(OLD.project_id,'process_item',OLD.artifact_id) WHERE (SELECT applying FROM process_items_replica_state WHERE id=1)=0 AND (1=1); END;
+CREATE TRIGGER process_items_sync_identity_insert AFTER INSERT ON artifacts WHEN NEW.visibility='internal' BEGIN INSERT INTO process_items_replica_changes(key) SELECT json_array(NEW.project_id,'process_item',NEW.artifact_id) WHERE (SELECT applying FROM process_items_replica_state WHERE id=1)=0 AND (1=1); END;
+CREATE TRIGGER process_items_sync_identity_update AFTER UPDATE ON artifacts WHEN NEW.visibility='internal' BEGIN INSERT INTO process_items_replica_changes(key) SELECT json_array(NEW.project_id,'process_item',NEW.artifact_id) WHERE (SELECT applying FROM process_items_replica_state WHERE id=1)=0 AND (1=1); END;
+CREATE TRIGGER process_items_sync_version_delete AFTER DELETE ON artifact_versions WHEN OLD.visibility='internal' AND (SELECT project_id FROM artifacts WHERE artifact_id=OLD.artifact_id AND visibility='internal') IS NOT NULL BEGIN INSERT INTO process_items_replica_changes(key) SELECT json_array((SELECT project_id FROM artifacts WHERE artifact_id=OLD.artifact_id AND visibility='internal'),'process_item',OLD.artifact_id) WHERE (SELECT applying FROM process_items_replica_state WHERE id=1)=0 AND (1=1); END;
+CREATE TRIGGER process_items_sync_version_insert AFTER INSERT ON artifact_versions WHEN NEW.visibility='internal' AND (SELECT project_id FROM artifacts WHERE artifact_id=NEW.artifact_id AND visibility='internal') IS NOT NULL BEGIN INSERT INTO process_items_replica_changes(key) SELECT json_array((SELECT project_id FROM artifacts WHERE artifact_id=NEW.artifact_id AND visibility='internal'),'process_item',NEW.artifact_id) WHERE (SELECT applying FROM process_items_replica_state WHERE id=1)=0 AND (1=1); END;
+CREATE TRIGGER process_items_sync_version_update AFTER UPDATE ON artifact_versions WHEN NEW.visibility='internal' AND (SELECT project_id FROM artifacts WHERE artifact_id=NEW.artifact_id AND visibility='internal') IS NOT NULL BEGIN INSERT INTO process_items_replica_changes(key) SELECT json_array((SELECT project_id FROM artifacts WHERE artifact_id=NEW.artifact_id AND visibility='internal'),'process_item',NEW.artifact_id) WHERE (SELECT applying FROM process_items_replica_state WHERE id=1)=0 AND (1=1); END;
 CREATE TRIGGER attention_attention_dispositions_delete AFTER DELETE ON attention_dispositions BEGIN INSERT INTO attention_replica_changes(key) SELECT json_array(OLD.project_id,'project_attention',OLD.project_id) WHERE (SELECT applying FROM attention_replica_state WHERE id=1)=0 AND (1=1); END;
 CREATE TRIGGER attention_attention_dispositions_insert AFTER INSERT ON attention_dispositions BEGIN INSERT INTO attention_replica_changes(key) SELECT json_array(NEW.project_id,'project_attention',NEW.project_id) WHERE (SELECT applying FROM attention_replica_state WHERE id=1)=0 AND (1=1); END;
 CREATE TRIGGER attention_attention_dispositions_update AFTER UPDATE ON attention_dispositions BEGIN INSERT INTO attention_replica_changes(key) SELECT json_array(NEW.project_id,'project_attention',NEW.project_id) WHERE (SELECT applying FROM attention_replica_state WHERE id=1)=0 AND (1=1); END;
@@ -1307,12 +1281,6 @@ CREATE TRIGGER attention_attention_events_update AFTER UPDATE ON attention_event
 CREATE TRIGGER home_layouts_delete AFTER DELETE ON home_layouts BEGIN INSERT INTO home_layouts_replica_changes(key) SELECT json_array((SELECT project_id FROM project_root),'home_layouts',(SELECT project_id FROM project_root)) WHERE (SELECT applying FROM home_layouts_replica_state WHERE id=1)=0 AND ((SELECT count(*) FROM project_root)=1); END;
 CREATE TRIGGER home_layouts_insert AFTER INSERT ON home_layouts BEGIN INSERT INTO home_layouts_replica_changes(key) SELECT json_array((SELECT project_id FROM project_root),'home_layouts',(SELECT project_id FROM project_root)) WHERE (SELECT applying FROM home_layouts_replica_state WHERE id=1)=0 AND ((SELECT count(*) FROM project_root)=1); END;
 CREATE TRIGGER home_layouts_update AFTER UPDATE ON home_layouts BEGIN INSERT INTO home_layouts_replica_changes(key) SELECT json_array((SELECT project_id FROM project_root),'home_layouts',(SELECT project_id FROM project_root)) WHERE (SELECT applying FROM home_layouts_replica_state WHERE id=1)=0 AND ((SELECT count(*) FROM project_root)=1); END;
-CREATE TRIGGER process_items_sync_identity_delete AFTER DELETE ON process_items BEGIN INSERT INTO process_items_replica_changes(key) SELECT json_array(OLD.project_id,'process_item',OLD.artifact_id) WHERE (SELECT applying FROM process_items_replica_state WHERE id=1)=0 AND (1=1); END;
-CREATE TRIGGER process_items_sync_identity_insert AFTER INSERT ON process_items BEGIN INSERT INTO process_items_replica_changes(key) SELECT json_array(NEW.project_id,'process_item',NEW.artifact_id) WHERE (SELECT applying FROM process_items_replica_state WHERE id=1)=0 AND (1=1); END;
-CREATE TRIGGER process_items_sync_identity_update AFTER UPDATE ON process_items BEGIN INSERT INTO process_items_replica_changes(key) SELECT json_array(NEW.project_id,'process_item',NEW.artifact_id) WHERE (SELECT applying FROM process_items_replica_state WHERE id=1)=0 AND (1=1); END;
-CREATE TRIGGER process_items_sync_version_delete AFTER DELETE ON process_item_versions WHEN (SELECT project_id FROM process_items WHERE artifact_id=OLD.artifact_id) IS NOT NULL BEGIN INSERT INTO process_items_replica_changes(key) SELECT json_array((SELECT project_id FROM process_items WHERE artifact_id=OLD.artifact_id),'process_item',OLD.artifact_id) WHERE (SELECT applying FROM process_items_replica_state WHERE id=1)=0 AND (1=1); END;
-CREATE TRIGGER process_items_sync_version_insert AFTER INSERT ON process_item_versions WHEN (SELECT project_id FROM process_items WHERE artifact_id=NEW.artifact_id) IS NOT NULL BEGIN INSERT INTO process_items_replica_changes(key) SELECT json_array((SELECT project_id FROM process_items WHERE artifact_id=NEW.artifact_id),'process_item',NEW.artifact_id) WHERE (SELECT applying FROM process_items_replica_state WHERE id=1)=0 AND (1=1); END;
-CREATE TRIGGER process_items_sync_version_update AFTER UPDATE ON process_item_versions WHEN (SELECT project_id FROM process_items WHERE artifact_id=NEW.artifact_id) IS NOT NULL BEGIN INSERT INTO process_items_replica_changes(key) SELECT json_array((SELECT project_id FROM process_items WHERE artifact_id=NEW.artifact_id),'process_item',NEW.artifact_id) WHERE (SELECT applying FROM process_items_replica_state WHERE id=1)=0 AND (1=1); END;
 CREATE TRIGGER project_approvals_decisions_insert AFTER INSERT ON project_review_decisions BEGIN INSERT INTO project_approvals_replica_changes(key) SELECT json_array(NEW.project_id,'project_approvals',NEW.project_id) WHERE (SELECT applying FROM project_approvals_replica_state WHERE id=1)=0 AND (1=1); END;
 CREATE TRIGGER project_approvals_rules_insert AFTER INSERT ON project_approval_rules BEGIN INSERT INTO project_approvals_replica_changes(key) SELECT json_array(NEW.project_id,'project_approvals',NEW.project_id) WHERE (SELECT applying FROM project_approvals_replica_state WHERE id=1)=0 AND (1=1); END;
 CREATE TRIGGER project_approvals_rules_update AFTER UPDATE ON project_approval_rules BEGIN INSERT INTO project_approvals_replica_changes(key) SELECT json_array(NEW.project_id,'project_approvals',NEW.project_id) WHERE (SELECT applying FROM project_approvals_replica_state WHERE id=1)=0 AND (1=1); END;

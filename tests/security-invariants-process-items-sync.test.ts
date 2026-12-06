@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import {
-  ArtifactsModule, ProcessItemsModule, createArtifactsSchema, createProcessItemsSchema,
+  ArtifactsModule, ProcessItemsModule, createArtifactsSchema,
   createProcessItemReplication, validateProcessItemReplication, installProcessItemReplicationJournal, type ArtifactsSqliteDatabase, type PortableProcessItem,
 } from '@molis-ai/molis-work-module-artifacts';
 import {
@@ -16,7 +16,7 @@ function fixture(t: TestContext, projectId = 'project-shared') {
   db.exec('CREATE TABLE project_root(project_id TEXT PRIMARY KEY); CREATE TABLE events(seq INTEGER PRIMARY KEY AUTOINCREMENT,project_id TEXT);');
   db.prepare('INSERT INTO project_root VALUES (?)').run(projectId);
   const borrowed = db as ArtifactsSqliteDatabase;
-  createArtifactsSchema(borrowed); createProcessItemsSchema(borrowed);
+  createArtifactsSchema(borrowed);
   let active = true;
   const options = {
     eventCursor: () => Number((db.prepare('SELECT COALESCE(MAX(seq),0) AS cursor FROM events').get() as { cursor: number }).cursor),

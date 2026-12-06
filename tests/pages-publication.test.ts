@@ -29,7 +29,7 @@ for (const failure of ["artifact write", "root update"] as const) {
       const sentinel = (await f.bound.invoke(pagesActions.create, { title: "Published constraint fixture" })).document;
       await f.bound.invoke(pagesActions.promote, { id: sentinel.id });
       alterLibrary("CREATE UNIQUE INDEX fail_publication ON pages ((1)) WHERE artifact_version > 0");
-    } else await alterProject("CREATE TRIGGER fail_publication BEFORE INSERT ON library_artifact_versions BEGIN SELECT RAISE(ABORT, 'fixture artifact write interrupted'); END");
+    } else await alterProject("CREATE TRIGGER fail_publication BEFORE INSERT ON artifact_versions BEGIN SELECT RAISE(ABORT, 'fixture artifact write interrupted'); END");
     await assert.rejects(f.bound.invoke(pagesActions.promote, { id: original.id, goal_id: "refused-goal" }),
       failure === "artifact write" ? /fixture artifact write interrupted/u : /UNIQUE constraint failed/u);
     const failed = (await f.bound.invoke(pagesActions.get, { id: original.id })).document;

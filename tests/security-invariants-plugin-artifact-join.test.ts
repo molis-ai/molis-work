@@ -145,7 +145,7 @@ async function platform(t: TestContext) {
   assert.deepEqual((await running.start(probes.map(item => ({ definition: registerHostCode(item.definition) })))).running.toSorted(), probes.map(item => item.id).toSorted());
   const noted = (name: string) => probes.some(item => store.db.prepare(`SELECT 1 FROM ${item.short}_notes WHERE text = ?`).get(name) !== undefined);
   const pinned = (name: string) => store.db.prepare(`SELECT i.project_id, i.producer_plugin_id AS plugin, i.producer_binding_signature AS signature,
-    v.created_by AS author, v.scope FROM library_artifacts i JOIN library_artifact_versions v USING (artifact_id) WHERE artifact_id = ?`).all(`pin-${name}`);
+    v.created_by AS author, v.scope FROM artifacts i JOIN artifact_versions v USING (artifact_id, visibility) WHERE i.visibility = 'library' AND i.artifact_id = ?`).all(`pin-${name}`);
   // The journal names a version `<artifact_id>@<version>`.
   const announced = (name: string) => (store.db.prepare("SELECT count(*) AS n FROM events WHERE object_id = ?").get(`pin-${name}@1`) as { n: number }).n;
   /** Nothing of this name in any probe's table, the 成果库 or the journal. */

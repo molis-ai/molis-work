@@ -34,9 +34,7 @@ function harness(run: (input: { subject?: { kind: string; id: string } | null })
   const installation = wakeupInstallation(SCHEDULE_PLUGIN_ID);
   const schedule = installation.scheduler(db, { now: () => clock.now });
   installation.action(SCHEDULE_TASK_WAKEUP_CAPABILITY, (input, control) => handleScheduleTaskWakeup(db, input.object_ref, { run }, () => clock.now, control));
-  const ports = createScheduleActionPorts({ db, schedule, now: () => clock.now,
-    taskReads: async () => [{ task_id: "sct_other", categories: 1, granted: 1, needs_confirmation: 0, unavailable: 0, removed: 0,
-      groups: [{ provider_id: "other", group_id: null, status: "granted" }] }] });
+  const ports = createScheduleActionPorts({ db, schedule, now: () => clock.now });
   return { db, clock, schedule, ports, actions: directScheduleActions(ports) };
 }
 
@@ -181,7 +179,7 @@ test("RISK-07 a round whose one-off time changed while it ran saves nothing", as
   } finally { gate.resolve(); h.db.close(); }
 });
 
-test("RISK-07 tasks.list with a subject lists only that object's tasks and what each may read; without one it is unchanged", async () => {
+test("RISK-07 tasks.list with a subject lists only that object's tasks, whole; without one it is the paged list", async () => {
   const h = harness(async () => ({ text: "", important: false }));
   try {
     const mine = await h.actions.invoke(scheduleActions.createTask, { title: "复查", instructions: "看", repeat: "none", at: inAnHour(), subject });
@@ -189,14 +187,13 @@ test("RISK-07 tasks.list with a subject lists only that object's tasks and what 
     await h.actions.invoke(scheduleActions.createTask, { title: "每天", instructions: "看", time: "09:00" });
     const listed = await h.actions.invoke(scheduleActions.list, { subject });
     assert.deepEqual(listed.tasks.map(task => task.task_id), [mine.task.task_id]);
-    assert.deepEqual(listed.reads, [], "only the listed tasks' reads, and this one has none turned on");
+    assert.deepEqual([listed.next_cursor, listed.jobs, listed.operations], [null, [], []], "one object's tasks come whole, and only tasks");
     const all = await h.actions.invoke(scheduleActions.list, {});
     assert.equal(all.tasks.length, 3);
-    assert.equal(all.reads, undefined);
   } finally { h.db.close(); }
 });
 
-test("RISK-07 the round's words name the object; reading it still goes by the task's own grant", () => {
+test("RISK-07 the round's words name the object", () => {
   const prompt = composeScheduledTaskPrompt({ title: "复查", instructions: "看", history: [], subject });
   assert.match(prompt, /任务关心的对象：risk risk_1/);
   assert.doesNotMatch(composeScheduledTaskPrompt({ title: "每天", instructions: "看", history: [] }), /任务关心的对象/);

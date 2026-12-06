@@ -230,11 +230,6 @@ export function restoreScheduleConversationTask(db: ScheduleTaskDatabase, taskId
   return mustGet(db, taskId);
 }
 
-/** Every task this library holds, archived ones too: their read grants stay with them until the task itself is gone. */
-export function scheduleConversationTaskIds(db: ScheduleTaskDatabase): Set<string> {
-  return new Set((db.prepare("SELECT task_id FROM schedule_conversation_tasks").all() as Array<{ task_id: string }>).map(row => row.task_id));
-}
-
 export function openScheduleConversationTask(
   db: ScheduleTaskDatabase,
   taskId: string,

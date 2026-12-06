@@ -254,7 +254,7 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 | 写后检查器：每个项目、每个已授权工作区一份，带版本 | `horizontal/agent-host` | Prologue Runtime 的存储，kind `molis-write-checkers`；动作 `agent.write_checkers.list`、`agent.write_checkers.save`，受众只有人（`specs/prologue-adoption/spec.md` §6.0p.2） |
 | 本次工作和持续授权，原审查决定及来源 | `horizontal/agent-host` | Prologue 的加密记录；统一管理从同一 owner 读取，运行时仍逐次核对原授权、安装和操作版本 |
 
-Agent Host 经 Prologue 的存储读写。工作区授权由 Home 的项目目录提供（`projects.directories.get`）。现有 MCP 客户端和任务授权继续归原 MCP 设置 owner。
+Agent Host 经 Prologue 的存储读写。工作区授权由 Home 的项目目录提供（`projects.directories.get`）。外部 MCP 客户端每个空间的开关与单个动作的允许存在统一权限服务（`horizontal/permissions`）；任务授权已在第 113 批 P3a 删去。
 
 ## 图片生成插件
 

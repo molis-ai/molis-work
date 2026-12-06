@@ -4,6 +4,7 @@ import { bindActionHandler, type ActionCallContext, type ActionClient, type Acti
 import { defineKitReportAction, type KitReport, type KitReportedEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { KIT_AGENT_TOOLS_PROVIDER_ID, KIT_PROVIDER_ID, KIT_READ_PERMISSION, kitCatalogActions } from "@molis-ai/molis-work-contracts/services/kit";
 import type { AgentMcpLibrary } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { agentDefinitionsActionProvider } from "./agent-definitions/kit-report.js";
 import { systemSkillPackWords } from "./agent-definitions/skill-catalog-host.js";
 import { systemPackInstallId, systemSkillPacks } from "./agent-definitions/system-skill-packs.js";
@@ -20,9 +21,9 @@ import { actionProviderReaders, resolveActionProviderTitle, workbenchDisplayRead
 // caller's own client, and the Host's own reporters that are not another owner's — the Agent tools and the plugin pack headers.
 
 /** The kit's query and the Host's own reporters, registered once with the Host's platform providers (the connectors' rides on its own provider). */
-export function kitProviders(ports: { clientFor: (caller: ActionCallContext) => ActionClient; library: () => Promise<AgentMcpLibrary | undefined>; plugins: ProjectPluginHost; home?: string }): ActionProviderRegistration[] {
+export function kitProviders(ports: { clientFor: (caller: ActionCallContext) => ActionClient; library: () => Promise<AgentMcpLibrary | undefined>; plugins: ProjectPluginHost; home?: string; permissions?: () => UnifiedPermissionService | undefined }): ActionProviderRegistration[] {
   return [kitProvider(ports.clientFor, ports.plugins), agentToolsKitProvider(), agentMcpKitProvider(ports.library, ports.plugins),
-    ...(ports.home ? [agentDefinitionsActionProvider(ports.home, ports.plugins), mcpAccessKitProvider(ports.home)] : [])];
+    ...(ports.home ? [agentDefinitionsActionProvider(ports.home, ports.plugins), mcpAccessKitProvider(ports.permissions ?? (() => undefined))] : [])];
 }
 
 /** `kit.catalog.list@1`, registered once at Home as `system.kit`: the person's own, gathered on every call through their own client. */

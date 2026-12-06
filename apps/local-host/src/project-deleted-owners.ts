@@ -26,7 +26,6 @@ import { forgetProjectOriginalFiles } from "./material-original-files.js";
 import { forgetProjectAttachments } from "./material-attachments.js";
 import { forgetProjectConnectionBindings } from "./connector-plugin-requests.js";
 import { forgetOrphanedInstallationBindings } from "./plugin-installation-cleanup.js";
-import { forgetTaskGrantSubjects } from "./task-grant-subjects.js";
 
 /** The two owners whose data sits in a running service: what each says in the deletion receipt and, if it has one, in the dialog. */
 export const MEMORY_OWNER = { id: "memory", label: { key: "workbench.project-deletion.memory" } } as const;
@@ -171,8 +170,6 @@ export function homeProjectOwners(home: string): ProjectDeletedOwner[] {
     { id: "conversation-attachments", label: null, clear: projectId => forgetProjectAttachments(home, projectId) },
     // Which account a plugin uses for each of its records in the project (`per_record` slots); the accounts are the person's and stay.
     { id: "plugin-connections", label: null, clear: projectId => { forgetProjectConnectionBindings(home, projectId); forgetOrphanedInstallationBindings(home); } },
-    // What the person let the project's background tasks read (task grant subjects of this project, in the Home's action grants).
-    { id: "task-grants", label: null, clear: async projectId => { await forgetTaskGrantSubjects(home, subject => subject.project_id === projectId, "project_deleted"); } },
     { id: "automation-recommendations", label: null, clear: projectId => { forgetAutomationPreferences(home, projectId); forgetAutomationOffers(home, projectId); } },
     { id: "blueprints", label: null, clear: projectId => new AdoptionStore(home).clearProject(projectId) },
     // The platform's records of the partition (batch 106): its due entries, its overview rows and its evidence holds; the bodies stay in the pool.

@@ -1,12 +1,10 @@
 import { ITEM_ROW_STYLES } from "@molis-ai/molis-work-design-system";
 
 /**
- * The platform's area on a plugin page (src/browser/plugin-frame/framed-area.ts; specs/proactive-assistant/task-grants-platform-area.md
- * §3): a quiet card on its own ground with the platform's header, so it reads apart from the page's own content. Its height is the
+ * The platform's area on a plugin page (src/browser/plugin-frame/framed-area.ts): a quiet card on its own ground with the platform's header, so it reads apart from the page's own content. Its height is the
  * shell's (two steps by width, no taller than the room the frame and the page show), so the parts are fixed: header and foot hold their place and only the middle scrolls. The narrow
  * step (under 480px, a container query on the area itself) lets the lead and the change line take two lines. The area's own parts
- * are generic (`mw-platform-area__*`); what the reads area adds is `task-grants-area__*`. Controls not ready yet (§3.3, carrying
- * `aria-disabled` from the shell) are faded. The change line stays put (D2): a persistent status line, not a passing toast, so it is
+ * are generic (`mw-platform-area__*`). Controls not ready yet (carrying `aria-disabled` from the shell) are faded. The change line stays put (D2): a persistent status line, not a passing toast, so it is
  * the design system's `mw-alert` (`mw-alert--danger` for a failure) with a ghost button for its act, and the foot sets only its
  * layout: one line cut short, two lines on the narrow step. A line that has just changed (`is-fresh`) fades in with the shared
  * `craft-fade-in`; a redraw that says the same does not. The area arrives with the shared `craft-rise` (DESIGN「Motion」:
@@ -35,14 +33,5 @@ export const PLATFORM_AREA_STYLES = `${ITEM_ROW_STYLES}
 @container (max-width:479.98px){.mw-platform-area__lead{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}.mw-platform-area__foot{height:76px}.mw-platform-area__foot .mw-alert{flex-wrap:wrap;align-content:center}.mw-platform-area__foot .mw-alert>span{flex-basis:100%;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}}
 .mw-platform-area [data-framed-control]{transition:opacity var(--dur-hover,130ms) var(--ease-quint)}
 .mw-platform-area .mw-btn[aria-disabled="true"],.mw-platform-area .mw-switch:has(>[aria-disabled="true"]){opacity:.45}
-.task-grants-area__rows{width:100%;background:var(--paper)}
-.task-grants-area__row>span:first-child{display:grid;gap:1px;flex:1 1 0;min-width:0}
-.task-grants-area__row>span.mw-item__end{flex:none;justify-content:flex-end}
-.task-grants-area__row[data-status="off"] strong{color:var(--ink-soft)}
-.task-grants-area__note{font-style:normal;font-size:12px;line-height:18px;color:var(--muted)}
-.task-grants-area__row[data-status="needs_confirmation"] .task-grants-area__note{color:color-mix(in srgb,var(--amber) 72%,var(--ink))}
-.task-grants-area__row .mw-item__end{gap:10px}
-@container (max-width:479.98px){.task-grants-area__row small{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}}
-.task-grants-area__empty{margin:0;padding:14px 12px;border-radius:var(--r-card,12px);background:var(--paper);box-shadow:inset 0 0 0 1px var(--line);color:var(--muted);font-size:12px;line-height:1.6}
 @media (prefers-reduced-motion:reduce){.mw-platform-area,.mw-platform-area[data-shown],.mw-platform-area__foot .is-fresh{animation:none}}
 `;

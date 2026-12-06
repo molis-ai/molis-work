@@ -2,8 +2,8 @@ import { overFrame } from "./over-frame.js";
 import type { FrameBox, FrameScope, Translate } from "./types.js";
 
 /**
- * A platform area drawn outside an opaque plugin page, over a place the page keeps for it (specs/proactive-assistant/
- * task-grants-platform-area.md §3.1–§3.3). The page only reports where its empty element is; the trusted document draws the
+ * A platform area drawn outside an opaque plugin page, over a place the page keeps for it (a connection card, an install sheet, a
+ * surface slot). The page only reports where its empty element is; the trusted document draws the
  * area as a sibling of the frame while the place is in view. All kinds share the page's registry and its checks for a
  * real, deliberate press.
  */

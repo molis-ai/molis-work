@@ -67,9 +67,9 @@ test("AC-25: a Coding round's suggestion is a card the person runs once, with th
   const {click, evaluate, waitFor} = child;
   const { command, sessionId, homeDirectory, projectId } = b;
 
-  // The person's protected settings entry owns the current grant format, permissions and generation.
+  // The person's protected settings entry turns the action on for the built-in Agent (a lasting allow in the permission service).
   await b.web.post("/api/settings/mcp/actions", { client_id: "agent:prologue", project_id: projectId,
-    capability_id: "goals.create", version: 1, provider_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", enabled: true, expected: { expected_absent: true } });
+    capability_id: "goals.create", version: 1, provider_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", enabled: true });
   const workspace = join(homeDirectory, "coding-card-fixture");
   await mkdir(workspace, { recursive: true });
   const fill = (selector: string, value: string, page: Pick<typeof child, "evaluate"> = child) => page.evaluate(`(()=>{const node=document.querySelector(${JSON.stringify(selector)});node.value=${JSON.stringify(value)};node.dispatchEvent(new Event('input',{bubbles:true}));node.dispatchEvent(new Event('change',{bubbles:true}));})()`);

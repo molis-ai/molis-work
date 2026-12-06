@@ -4,7 +4,7 @@ import { withCallId } from "@molis-ai/molis-work-kernel";
 import { ACTION_GATEWAY_OPERATION_HEADER, ACTION_GATEWAY_OPERATIONS, ACTION_GATEWAY_PATH, actionGatewayHomeId, isGatewayCallId, type ActionGatewayOperation } from "./action-gateway.js";
 import { recordedCallIdField } from "./call-id-response.js";
 import { authorizeMcpAction, authorizeMcpActions } from "./mcp-action-client.js";
-import { actionClientAudience } from "./mcp-action-grants.js";
+import { actionClientAudience } from "./mcp-client-calls.js";
 import { authenticateMcpClientProof } from "./mcp-client-credentials.js";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
@@ -107,12 +107,12 @@ async function serveActions(request: IncomingMessage, response: ServerResponse, 
         await runBackgroundWork(locale, async () => {
           if (body.operation === "discoverOne") {
             const capability = parseGatewayCapability(body.capability);
-            const { context, service } = await authorizeMcpAction(host, caller, capability, home, reference, checkTransport, checkTransport);
+            const { context, service } = await authorizeMcpAction(host, caller, capability, reference, checkTransport, checkTransport);
             sendJson(response, 200, { instance_id: instance, action: await service.discoverOne(context, capability) ?? null });
             return;
           }
           const capability = body.operation === "invoke" ? parseGatewayCapability(body.capability) : undefined;
-          const { context, service } = await authorizeMcpActions(host, caller, home, reference, checkTransport, checkTransport, () => {
+          const { context, service } = await authorizeMcpActions(host, caller, reference, checkTransport, checkTransport, () => {
             if (host.instanceId !== instance || host.lifecycle() !== "running") throw new ActionError("actions.host_closed", "原系统服务已关闭");
           });
           if (body.operation === "discover") { sendJson(response, 200, { instance_id: instance, actions: await service.discover(context) }); return; }

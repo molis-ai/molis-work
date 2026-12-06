@@ -17,7 +17,7 @@ import {
 } from "@molis-ai/molis-work-module-judgment-rules";
 import { feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { inboxManifest } from "@molis-ai/molis-work-plugin-inbox";
-import { liveHostJudgmentRuleAuthoringCatalog, recordShippedEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, liveHostJudgmentRuleAuthoringCatalog, recordShippedEnabledConsentAtHome, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID, defineSubjectOffersAction, type ActionProvider, type ActionSceneView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
@@ -239,6 +239,17 @@ async function openHomeWithRules(t: TestContext) {
   await home.inspect("owner", project.project_id);
   return home.home;
 }
+
+// F-hc2-27 (moved here from the task grant tests, whose list is gone): the authoring catalog's destination words follow the caller's language.
+test("F-hc2-27: the judgment rule authoring catalog's destinations localize in en and ja", () => {
+  installHostUiText();
+  const enDest = runWithLocale("en", () => liveHostJudgmentRuleAuthoringCatalog([], [])).destinations[0]!;
+  const jaDest = runWithLocale("ja", () => liveHostJudgmentRuleAuthoringCatalog([], [])).destinations[0]!;
+  for (const text of [enDest.when, enDest.configure_at, enDest.effect, jaDest.when, jaDest.configure_at, jaDest.effect]) {
+    assert.doesNotMatch(text, /发布后|系统里建好的|每次拿到结果/u);
+  }
+  assert.notEqual(enDest.configure_at, jaDest.configure_at);
+});
 
 test("built-in function keys exist in the Module store once the scenes that declare them have registered", async (t) => {
   const home = await openHomeWithRules(t);

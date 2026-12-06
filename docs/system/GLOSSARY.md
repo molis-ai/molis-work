@@ -40,8 +40,8 @@
 | 错过的事 | 事实主人（Schedule、Feed、助理定时）记下的一行：到点晚过宽限（10 分钟）没有自动跑的那一次；平台只按类型汇总展示，点「现在做／跳过」回到主人执行 | 菜单栏「运行」、首页错过提示 | 漏掉的任务、未跑的任务；没在运行（那是宿主停了，不是某一件错过） |
 | 地址文件 | Home 里的 `run/endpoint.json`：宿主监听后写的端口、进程号和开始时间，不含令牌；桌面与命令行／MCP 读它，读的人照旧核身份，核不过就当没有 | 无（文件） | 端点文件、端口文件 |
 | 诊断号 | 某个库或文件被拒（版本或结构不同、插件自己的表被拒等）时说明卡给的 `D-` 加 8 位十六进制：由这个库在 Home 里的相对路径算出，同一个库每次相同，不含路径本身；拿它在宿主日志里找原因（发行批 REL-3 接「发送诊断」） | 说明卡上的「复制诊断号」 | 错误编号（指调用记录那类时）、调用编号 |
-| 读取分组 | 插件在 Manifest `read_groups` 里声明的一组自己的只读动作，带显示名和一句「包含什么」；是本人让后台任务读数据时的一个开关（一「类」） | 能读的数据里的一类（如「日历」「待办」） | 读取类别（指声明时）、按插件授权（没声明分组的插件才整个算一类） |
-| 任务主体 | 一个后台任务在动作授权里的身份 `agent:task:<项目>:<安装>:<key>`：项目与安装由宿主从调用上下文填，插件只给 key；没有默认放开的动作，只读本人为这个任务打开的类别 | 无（界面上是任务的「能读的数据」） | 任务客户端、任务授权（指主体时） |
+| 读取分组 | 插件在 Manifest `read_groups` 里声明的一组自己的只读动作，带显示名和一句「包含什么」；只是声明，不是授权开关（第 113 批 P3a 删去任务授权后，后台任务按空间默认只读） | 无 | 读取类别、能读的数据（已删的界面） |
+| 对外接入开关 | 本人在「对外接入」里为一个外部 MCP 客户端在一个空间设的开关（统一权限服务里的 `client:use`）：开着时它是这个空间启用的一员，读与普通写按空间默认放行，对外发送与删除仍要本人对那一个动作的允许；关掉后它的每个调用在下一次检查被拒。内置 Agent 没有这个开关 | 设置 › 对外接入 | 逐客户端授权、动作授权（`action_grants`，已删）；任务授权（已删） |
 | 宿主能力（typed capability） | 已删除（R8「删 typed 通道」）：注册表里曾经不带 `action` 的条目；宿主的服务现在都登记成动作 | 无 | 裸写的「能力」「Capability」 |
 | 插件私有文件（`ownerFiles` / `owner_files`） | 插件在自己 Manifest 的 `owner_files` 里声明、放在 Home 的文件树（顶层条目、读写权限），只经 `services.ownerFiles` 读写；只有这一套 | 无 | `files`（旧的启动条目声明与 `services.files`，PG-022 P2b 已删，现在只叫 `ownerFiles`）、`initialize_owner_files`（启动钩子，已删，由插件在自己的 `start` 里写） |
 | 判断规则 | 保存即生效的判断（D-16）：给一段内容，返回选择、是非概率或分数 | 判断规则 | 判断函数、Function、Functions |
@@ -137,7 +137,7 @@
 
 - 定义：一项已注册的操作。它有稳定身份（`capability_id` 加 `version`，要固定提供方时再加 `provider_id`）、类别、作用域、可调用者、所需权限、输入 schema 和可选的输出 schema，由一个提供方的处理器兑现。同一份定义供所有入口使用，入口之间只有可见范围和名称适配的差别。
 - 类别（`ActionMetadata.kind`）：`query` 查询、`judgment` 判断、`operation` 操作、`navigation` 打开页面。作用域：`home` 或 `project`。可调用者（`audiences`）：`user`、`agent`、`workflow`、`mcp`、`plugin`。
-- 声明不授予权限。`permissions` 只写需要什么；实际授权来自安装授权，以及「对外接入」里逐个客户端（外部 MCP 客户端和内置 Agent 都算一个客户端）授予的 `action_grants`（`docs/modules/actions.md`）。
+- 声明不授予权限。`permissions` 只写需要什么；实际授权来自安装授权与统一权限服务：外部 MCP 客户端要本人在「对外接入」里为它打开所在空间的开关，对外发送与删除另要本人对那一个动作的允许；内置 Agent 没有开关，按空间默认放行。
 - 提供方（`ActionProvider`）是 `system`、`plugin` 或 `mcp`（接入的外部 MCP 服务）。「提供方」只指这个；模型厂商叫「供应商」。
 - 代码：`ActionDefinition`、`ActionMetadata`、`ActionReference`（`packages/contracts/src/platform/actions.ts`）；插件在 Manifest 的 `actions` 里声明。
 - MCP 工具是动作在 MCP 客户端上的呈现，工具名由动作身份派生，通常是 `molis_work_v1_action_<capability_id>__v<version>`（`apps/mcp/src/action-tools.ts` 的 `molisWorkActionToolName`，前缀常量 `MOLIS_WORK_ACTION_TOOL_PREFIX` 也在那里）。它不是另一种对象。
@@ -172,15 +172,13 @@
 **读取分组**
 
 - 定义：提供方在自己 Manifest 的 `read_groups` 里声明的一组动作（`PluginReadGroupDeclaration`，`packages/contracts/src/platform/plugin-read-groups.ts`）：组 id、显示名、一句「包含什么」、本插件自己的几个动作。组里只能放对 `agent` 开放的只读查询（`operation` 为 `query`、`actionEffect` 为 `read`），一个动作至多在一组里；不符的 Manifest 读入时被拒（`packages/plugin-sdk/src/read-group-declarations.ts`）。
-- 一组就是本人给后台任务打开的一「类」。没声明分组的提供方（含宿主自己的提供方，如项目资料）整个算一类；声明了分组的，不在任何组里的动作不给任务。
-- 授权仍按动作逐条记（与 MCP 客户端的授权同一份记录，形状不变）；一条记录属于哪一类，按提供方此刻的分组读出，不另存（`apps/local-host/src/task-grant-categories.ts`）。分组被删、或原来不分组的提供方开始分组，原来那一类显示「已不再提供」（`removed`），读不到。
+- 第 113 批 P3a 删去任务授权（D-23、决定 70）后，它不再是本人给后台任务打开的一「类」：插件的只读 Agent 角色按空间默认读所在项目的只读查询（`docs/system/security-invariants/S-task-grant-subjects.md`），不另记授权。
 - 不是：动作的类别（`ActionMetadata.kind`）。
 
-**任务主体**
+**对外接入开关**
 
-- 定义：一个后台任务在动作授权里的客户端身份，`agent:task:<project_id>:<plugin_install_id>:<key>`（`apps/local-host/src/task-grant-subjects.ts`）。项目与安装由宿主从当次调用上下文取，插件只给 `key`（合同 `TASK_GRANT_SUBJECT_KEY_PATTERN`，不含 `:`）；同一个 key 在别的安装或项目里是另一个主体。前缀 `agent:` 让它用 Agent 受众，动作网关拒绝任何转发进程自称它（S-08）。
-- 只有本人经 `agent.task_grants.set@1` 为它写授权；它没有默认放开的动作（项目资料也要打开），只读、只在自己的项目里；插件的只读业务角色带 `grant_subject` 起跑时，这一轮的动作身份就是它（`docs/system/security-invariants/S-task-grant-subjects.md`）。
-- 不是：内置 Agent 的 `agent:<runtime>`，也不是外部 Runtime 的 `runtime:<id>`；「对外接入」一页不列它。
+- 定义：本人在「对外接入」里为一个外部 MCP 客户端在一个空间设的开关（第 113 批 P3a，用户 2026-12-06 定「每个空间一个开关（推荐）」），存在统一权限服务里（能力 `client:use`，主体 `mcp_client:<id>`）。开着时客户端是这个空间启用的一员：读与普通写按空间默认放行，对外发送与删除仍要本人对那一个动作的长期允许（C-08），本人关掉的单个动作是明确拒绝。关掉后它的每个调用（排队中的、已在路上的）在下一次检查被拒（C-09）（`docs/system/security-invariants/S-08.md`）。
+- 不是：内置 Agent 的 `agent:<runtime>`（它没有开关）；也不是项目文件夹的「只读 / 可读写」开关。
 
 **宿主能力（typed capability）与 Capability**
 
@@ -652,7 +650,7 @@ B　说工作者本身的（做事、用自己的权限、请求授权和提问�
 
 ### 第 33 批：Coding 与材料恢复闭环的词
 
-- **估点（Story Point）**：Coding 对任务相对工作量、复杂度与不确定性的估计；现行取值为正整数斐波那契（1、2、3、5、8、13、21、34、55、89、144……，无硬封顶），不是小时、token 或费用。未估点写「未估点」，不当作 0 或 1。
+- **估点（Story Point）**：Coding 对任务相对工作量、复杂度与不确定性的估计；Coding 的取值为正整数斐波那契（1、2、3、5、8、13、21、34、55、89、144……，无硬封顶），这是 Coding 自己的规则；平台只要求是正数（第 113 批 A-63）。不是小时、token 或费用。未估点写「未估点」，不当作 0 或 1。
 - **已估算部分**：Board 里只有部分叶子有估点时，只对已有估点的部分算出的进度；不能说成整个范围的进度，也不能显示 100%。
 - **结果未知（unknown outcome）**：命令或外部写入已经发出，但没有拿到可核对的退出结果；所在步骤标「结果未知，待核对」，先核对，不自动重跑，也不计入完成数或加权进度。
 - **跳过（skip）**：本人决定不做这一步，但这一步仍在需求范围内；它保留在分母里，不冒充完成，也不等于「移出范围」。

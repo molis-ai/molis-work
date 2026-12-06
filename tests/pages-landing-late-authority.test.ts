@@ -6,10 +6,10 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { ActionError, bindActionClient, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { withCallId } from "@molis-ai/molis-work-kernel";
-import { readMcpToolPreference } from "@molis-ai/molis-work-app-local-host";
 import { pagesActions, PAGES_ACTION_PERMISSIONS, PAGES_PROJECT_PLUGIN_ID, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { clientGrants } from "./fixtures/mcp-client-grants.js";
 
 // QA-015 (AC-P03, Q05; context-program §21.8 B1; AGENTS, a call cancelled or revoked writes no business record): an MCP
 // client's 「放进左边」 into Pages passes its first authority check, Pages starts, and inside the handler's beforeEffect the
@@ -95,8 +95,8 @@ for (const withdrawn of ["revoked", "cancelled", null] as const) test(withdrawn 
   recording = false;
   if (withdrawn === "revoked") {
     await home.revoke(CLIENT, project.project_id, [view]);
-    const grant = (await readMcpToolPreference(home.home)).action_grants.find(row => row.client_id === CLIENT && row.capability_id === TARGET);
-    assert.equal(grant?.enabled, false, "turned off in the access settings");
+    const grant = (await clientGrants(home.host, CLIENT)).find(row => row.capability === `action:${TARGET}`);
+    assert.equal(grant?.effect, "deny", "turned off in the access settings");
   }
   if (withdrawn === "cancelled") {
     leave.abort();

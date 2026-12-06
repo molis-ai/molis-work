@@ -9,7 +9,7 @@ import { buildSync } from "esbuild";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MATERIALS_PROVIDER_ID, materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { artifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import type { AgentRunRef, AgentRunView, AgentStepBoard, AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isValidStoryPoints, type AgentRunRef, type AgentRunView, type AgentStepBoard, type AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { ensureSystemAgentService, ModelProviderStore, molisWorkHostProjectReference, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { createFileSecretStore, LocalSqliteStorage, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
@@ -597,6 +597,9 @@ test("BP coding plan answer: the last valid JSON block is the proposal, and an a
 test("CHO-29, CHO-30, CHO-31, CHO-32, CHO-33: Fibonacci story points validation and leaf-only weighted progress", () => {
   for (const valid of [1, 2, 3, 5, 8, 13, 21, 34, 55]) assert.equal(isValidFibonacciStoryPoints(valid), true, `valid=${valid}`);
   for (const invalid of [0, -1, 4, 6, 7, 9, 10, 12, 1.5, Number.NaN]) assert.equal(isValidFibonacciStoryPoints(invalid), false, `invalid=${invalid}`);
+  // Batch 113 A-63: the Fibonacci scale is Coding's; the platform takes any finite positive number for its weighted progress.
+  for (const shape of [1, 4, 1.5, 100]) assert.equal(isValidStoryPoints(shape), true, `shape=${shape}`);
+  for (const invalid of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, "3"]) assert.equal(isValidStoryPoints(invalid), false, `invalid=${String(invalid)}`);
   // BP coding plan story points: a value off the Fibonacci scale keeps the plan and the value (the page notes it); the task
   // board, which weighs only Fibonacci points, runs that step as not yet estimated.
   const offScale = parseCodingPlan({ title: "非斐波那契点数", steps: [{ title: "步骤", acceptance: "通过", story_points: 4 }, { title: "下一步", acceptance: "通过", story_points: 5 }], blockers: "", change_reason: "" }, "agent");

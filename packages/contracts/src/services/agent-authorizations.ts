@@ -2,9 +2,8 @@ import type { ActionDefinition, ActionSchema, ExactActionReference } from "../pl
 import type { ReviewDecisionSource } from "../platform/reviews.js";
 import type { AgentDelegationMode } from "./agent-delegations.js";
 import type { AgentDelegationCandidate, AgentDelegationNarrowInput } from "./agent-delegation-actions.js";
-import type { TaskGrantCategoryReference, TaskGrantCategoryState } from "./agent-task-grants.js";
 
-export const AUTHORIZATION_OWNERS = ["work-delegation", "run-app", "session-command", "task-grant", "mcp-client", "assistant-policy", "uninstalled-plugin"] as const;
+export const AUTHORIZATION_OWNERS = ["work-delegation", "run-app", "session-command", "mcp-client", "assistant-policy", "uninstalled-plugin"] as const;
 export type AuthorizationOwner = typeof AUTHORIZATION_OWNERS[number];
 export type AuthorizationChangeKind = "narrow" | "revoke" | "confirm" | "read-only" | "disable" | "settle";
 export type AuthorizationStatus = "active" | "restricted" | "revoked" | "expired" | "ended" | "unavailable" | "settling";
@@ -18,7 +17,7 @@ export interface AuthorizationEntry extends AuthorizationKey {
   readonly actor: string;
   readonly scope: readonly string[];
   readonly mode: AgentDelegationMode;
-  readonly lifetime: "work" | "ongoing" | "run" | "session" | "task";
+  readonly lifetime: "work" | "ongoing" | "run" | "session";
   readonly expires_at: string | null;
   readonly status: AuthorizationStatus;
   readonly source: ReviewDecisionSource | null;
@@ -35,14 +34,11 @@ export type AuthorizationDetail = AuthorizationEntry & {
   readonly availability?: "available" | "unavailable" | "unknown";
   readonly action?: ExactActionReference;
   readonly candidates?: readonly (Pick<AgentDelegationCandidate, "title" | "state" | "reason" | "exact_parameters" | "operations"> & { scope_index: number })[];
-  readonly categories?: readonly TaskGrantCategoryState[];
 };
 export type AuthorizationChange = AuthorizationKey & { readonly expected: string } & (
   | { readonly owner: "work-delegation"; readonly kind: "narrow"; readonly keep: AgentDelegationNarrowInput["keep"] }
   | { readonly owner: "work-delegation"; readonly kind: "revoke" | "confirm" | "read-only" | "settle" }
-  | { readonly owner: "task-grant"; readonly kind: "narrow"; readonly keep: readonly TaskGrantCategoryReference[] }
   | { readonly owner: "run-app" | "session-command" | "mcp-client" | "uninstalled-plugin"; readonly kind: "revoke" }
-  | { readonly owner: "task-grant"; readonly kind: "revoke" }
   | { readonly owner: "assistant-policy"; readonly kind: "confirm" | "disable" }
 );
 
@@ -58,7 +54,6 @@ const index = { type: "integer", minimum: 0, maximum: 23 } as const;
 const targets = { type: "array", minItems: 1, maxItems: 16, items: object({ key: id, ids: { type: "array", minItems: 1, maxItems: 50,
   uniqueItems: true, items: { type: "string", maxLength: 300 } } }) } as const;
 const scope = object({ scope_index: index, operations: { type: "array", minItems: 1, maxItems: 24, items: object({ row_index: index, targets }) } }, ["scope_index"]);
-const category = object({ provider_id: id, group_id: id, installation: id }, ["provider_id"]);
 
 export const AGENT_AUTHORIZATIONS_PROVIDER_ID = "system.agent-authorizations";
 function action<I, O>(name: string, version: number, title: string, operation: "command" | "query", input_schema: ActionSchema): ActionDefinition<I, O> {
@@ -74,8 +69,7 @@ export const agentAuthorizationActions = {
     { oneOf: [
       mutation({ const: "work-delegation" }, { const: "narrow" }, { keep: { type: "array", maxItems: 24, items: scope } }),
       mutation({ const: "work-delegation" }, { enum: ["revoke", "confirm", "read-only", "settle"] }),
-      mutation({ const: "task-grant" }, { const: "narrow" }, { keep: { type: "array", maxItems: 100, items: category } }),
-      mutation({ enum: ["run-app", "session-command", "task-grant", "mcp-client", "uninstalled-plugin"] }, { const: "revoke" }),
+      mutation({ enum: ["run-app", "session-command", "mcp-client", "uninstalled-plugin"] }, { const: "revoke" }),
       mutation({ const: "assistant-policy" }, { enum: ["confirm", "disable"] }),
     ] }),
 };

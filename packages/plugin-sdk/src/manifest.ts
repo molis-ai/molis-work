@@ -20,7 +20,6 @@ import { backgroundDeclarationProblems } from "./background-declarations.js";
 import { demoSeedDeclarationProblems } from "./demo-seed-declarations.js";
 import { attentionDeclarationProblems, attentionSyncDeclarationProblems } from "./attention-declarations.js";
 import { readGroupDeclarationProblems } from "./read-group-declarations.js";
-import { taskSubjectDeclarationProblems } from "./task-subject-declarations.js";
 import { validatePresentationDeclaration } from "./presentation-declaration.js";
 import { connectionDeclarationProblems } from "./connection-declarations.js";
 import { databaseDeclarationProblems } from "./database-declarations.js";
@@ -242,7 +241,6 @@ function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>)
   problems.push(...integrationDeclarationProblems(parsed));
   problems.push(...attentionDeclarationProblems(parsed.attention, declaredPermissions), ...attentionSyncDeclarationProblems(parsed));
   problems.push(...readGroupDeclarationProblems(parsed.read_groups, parsed.actions));
-  problems.push(...taskSubjectDeclarationProblems(parsed.task_subjects, parsed.actions));
   problems.push(...validatePresentationDeclaration(parsed));
   problems.push(...partitionDeclarationProblems(parsed));
   if (problems.length) refuseDeclarations(problems);

@@ -140,7 +140,6 @@ test("FSS-61 /__ui/catalog switches across zh | en | ja with zero leftover Chine
     "#zones",
     "#palette",
     "#buttons",
-    "#platform-area",
     "#conditions",
     "#assistant",
     "#plugin-rows",

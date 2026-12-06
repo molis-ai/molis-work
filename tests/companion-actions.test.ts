@@ -13,9 +13,8 @@ import { diffActions } from "@molis-ai/molis-work-plugin-diff";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, recordInstallConsent } from "@molis-ai/molis-work-app-local-host";
 import { projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
-import { createMcpActionGrant } from "../apps/local-host/dist/mcp-action-grants.js";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
-import { readMcpToolPreference, writeMcpActionGrant } from "../apps/local-host/dist/mcp-settings-store.js";
+import { allowClientActions, clientGrants } from "./fixtures/mcp-client-grants.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 
 test("headless runtime companions are discovered and called by the official MCP client with live project and client grants", { timeout: 120_000 }, async () => {
@@ -61,11 +60,12 @@ test("headless runtime companions are discovered and called by the official MCP 
         const reader = await connect("reader"), stranger = await connect("stranger");
         const compareName = molisWorkActionToolName(diffActions.compare);
         assert.equal((await reader.listTools()).tools.some(tool => tool.name === compareName), false, "discovery does not grant execution");
-        for (const row of rows) await writeMcpActionGrant(home, createMcpActionGrant(caller.actor_id, project.project_id, row, true), { host_reason: "fixture" });
+        // The person turns the reader on in this space and allows its actions; the stranger's switch stays off.
+        await allowClientActions(host, caller.actor_id, project.project_id, rows);
         assert.ok((await reader.listTools()).tools.some(tool => tool.name === compareName));
         const fileAction = (await host.inspectActions(caller, reference)).find(row => row.capability_id === gitActions.selectDiff.capability_id)!;
         assert.equal(fileAction.availability.available, false, "legacy owner-bound actions must disclose their current identity limit");
-        await writeMcpActionGrant(home, createMcpActionGrant(caller.actor_id, project.project_id, fileAction, true), { host_reason: "fixture" });
+        await allowClientActions(host, caller.actor_id, project.project_id, [fileAction]);
         const foreignWrite = await reader.callTool({ name: molisWorkActionToolName(gitActions.selectDiff), arguments: { workspace_id: "unknown", path: ["note.txt"], side: "index" } });
         assert.equal(foreignWrite.isError, true, "an explicit action grant cannot impersonate the local Artifact owner");
         const compared = await reader.callTool({ name: compareName, arguments: { before: "a\r\nb\n", after: "a\r\nc" } });
@@ -82,10 +82,10 @@ test("headless runtime companions are discovered and called by the official MCP 
         const named = await reader.callTool({ name: compareName, arguments: { ...tiny, actor_id: "owner" } });
         assert.equal(named.isError, false, JSON.stringify(named));
         assert.deepEqual(named.structuredContent, (await reader.callTool({ name: compareName, arguments: tiny })).structuredContent);
-        const compareGrant = createMcpActionGrant(caller.actor_id, project.project_id, rows.find(row => row.capability_id === diffActions.compare.capability_id)!, true);
-        await writeMcpActionGrant(home, { ...compareGrant, enabled: false }, { host_reason: "fixture" });
-        assert.equal((await reader.callTool({ name: compareName, arguments: tiny })).isError, true);
-        await writeMcpActionGrant(home, compareGrant, { host_reason: "fixture" });
+        const compareRow = rows.find(row => row.capability_id === diffActions.compare.capability_id)!;
+        await allowClientActions(host, caller.actor_id, project.project_id, [compareRow], false);
+        assert.equal((await reader.callTool({ name: compareName, arguments: tiny })).isError, true, "the person turned this one action off");
+        await allowClientActions(host, caller.actor_id, project.project_id, [compareRow]);
         // Taking Git out of the project withdraws the actions of the plugins only it brought (Diff).
         catalog.removeProjectPlugin({ project_id: project.project_id, plugin_id: "git", actor_id: "owner" });
         assert.equal((await reader.callTool({ name: compareName, arguments: tiny })).isError, true);
@@ -93,12 +93,14 @@ test("headless runtime companions are discovered and called by the official MCP 
           "the resident Host withdraws the disabled Runtime's actions");
         // RAC-105-A-GW-03: the resident has withdrawn this disabled provider; the MCP caller sees missing, not plugin_unavailable.
         await assert.rejects(client.invoke(caller, diffActions.compare, tiny), { code: "actions.missing" });
-        assert.equal((await readMcpToolPreference(home)).action_grants?.length, 3, "disabling retains exact references");
+        const kept = (await clientGrants(host, caller.actor_id)).filter(row => row.effect === "allow").map(row => row.capability).sort();
+        assert.deepEqual(kept, [`action:${diffActions.compare.capability_id}`, `action:${diffActions.state.capability_id}`,
+          `action:${gitActions.selectDiff.capability_id}`, "client:use"].sort(), "taking the plugin out keeps what the person allowed");
         catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "git", actor_id: "owner" });
         await reader.close();
         await host.closeProject(reference);
         const reopened = await client.discover(caller);
-        assert.equal(reopened.find(row => row.capability_id === diffActions.compare.capability_id)!.provider.provider_id, compareGrant.provider_id);
+        assert.equal(reopened.find(row => row.capability_id === diffActions.compare.capability_id)!.provider.provider_id, compareRow.provider.provider_id);
         const restarted = await connect("reader");
         assert.equal((await restarted.callTool({ name: compareName, arguments: { before: "", after: "" } })).isError, false);
       } finally { await Promise.all(clients.map(client => client.close())); await served.close();  }

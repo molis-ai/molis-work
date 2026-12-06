@@ -39,8 +39,7 @@ export {
   SCHEDULE_TASK_WAKEUP_CAPABILITY,
   scheduleManifest,
 } from "./manifest.js";
-export { SCHEDULE_BRIEF_ROLE, SCHEDULE_READER_ROLE, scheduleAgentManifest, schedulePrompts } from "./roles.js";
-export { createScheduleTaskGrants, roundRole, scheduleTaskReads, type ScheduleTaskGrants, type ScheduleTaskReads } from "./task-grants.js";
+export { SCHEDULE_READER_ROLE, scheduleAgentManifest, schedulePrompts } from "./roles.js";
 export {
   nextDailyLocalDue,
   parseClockTime,

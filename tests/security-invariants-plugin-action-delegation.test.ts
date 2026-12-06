@@ -322,7 +322,7 @@ test("W5-01-DELEGATE-05 S-43 the target's audience is checked against workflow o
 
 /**
  * A caller shaped like the one `apps/local-host/src/mcp-action-client.ts` makes: `audience: "mcp"`, `allowed_actions` only the actions this client was granted
- * (`mcp-action-grants.ts` `resolveMcpActionContext`), and `validate_authority` / `assert_authority_current` that refuse an action outside that table with
+ * (`mcp-client-calls.ts` `resolveMcpActionContext`), and `validate_authority` / `assert_authority_current` that refuse an action outside that table with
  * `mcp.action_revoked` (`assertMcpActionAuthority`). The delegated call inherits both, so the client reaches what it was granted and no more.
  */
 function mcpShaped(base: ActionCallContext, granted: () => readonly ActionReference[]): ActionCallContext {
@@ -641,7 +641,9 @@ test("113 P3 C-08 C-09 S-15 S-43 Inbox's page drafting a document reads the Feed
   const item = feed.ingestItem({ source, externalId: "inbox-compose-held", title: "保留原材料边界", summary: "保留原材料边界", occurredAt: new Date().toISOString(), attention: false }).item;
   const entry = feed.ensureInboxEntryForFeedItem(project.project_id, item.item_id, "manual").entry;
   const permissions = s.host.permissions!.service, subjectKey = pluginSubjectKey(INBOX_PLUGIN_ID);
-  const [agreed] = (await permissions.listGrants({ subjectKey, capabilityPrefix: capability.service(PLUGIN_CONNECTIONS_PERMISSION) })).items;
+  // Only the person lists grants (C-11): the reader is the person at the workbench.
+  const reader: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
+  const [agreed] = (await permissions.listGrants(reader, { subjectKey, capabilityPrefix: capability.service(PLUGIN_CONNECTIONS_PERMISSION) })).items;
   assert.ok(agreed, "enabling Inbox recorded the person's agreement to connections:use, as its Manifest declares it");
   const post = (path: string, body: unknown, headers: Record<string, string> = {}) => fetch(`${s.origin}/projects/${project.project_id}${path}`, { method: "POST",
     headers: { origin: s.origin, "content-type": "application/json", "x-molis-work-control-token": s.controlToken, "x-molis-work-idempotency-key": randomUUID(), ...headers }, body: JSON.stringify(body) });

@@ -1,11 +1,11 @@
-import { lstatSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionDefinition, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, permissionScopeKey, permissionSubjectOf, type PermissionCaller, type PermissionCheckRequest, type PermissionDenyFloor, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginErrors, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { abortPluginActivationCalls } from "@molis-ai/molis-work-plugin-runtime";
-import { createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TABLES, THIS_COMPUTER_SERVICES, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
+import { createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TABLES, THIS_COMPUTER_SERVICES, type LocalPermissionService, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
 import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { onHeldHomeSqliteReleased, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { bindHomeDirectoryAccess } from "./directory-access.js";
@@ -138,11 +138,17 @@ export interface HostPermissions {
   close(): void;
 }
 
-const activeHomePermissions = new Map<string, UnifiedPermissionService>();
+const activeHomePermissions = new Map<string, LocalPermissionService>();
+
+function homeKey(home: string): string {
+  const resolved = resolve(home);
+  if (!existsSync(resolved)) return resolved;
+  try { return realpathSync(resolved); } catch { return resolved; }
+}
 
 /** The active `UnifiedPermissionService` registered for `home` by its running Host, if any. */
-export function activePermissionService(home: string): UnifiedPermissionService | undefined {
-  return activeHomePermissions.get(home);
+export function activePermissionService(home: string): LocalPermissionService | undefined {
+  return activeHomePermissions.get(homeKey(home));
 }
 
 /**
@@ -175,9 +181,10 @@ export function createHostPermissions(home: string | undefined, enabled: HostEna
   // A Home's folder switches are read through this service while it is open (D-10); a service with no Home has none.
   const unbindDirectories = home ? bindHomeDirectoryAccess(home, service) : () => {};
   const registered = Boolean(home && options?.register !== false);
-  if (registered) activeHomePermissions.set(home!, service);
+  const key = home ? homeKey(home) : undefined;
+  if (registered && key) activeHomePermissions.set(key, service);
   const close = () => {
-    if (registered && activeHomePermissions.get(home!) === service) activeHomePermissions.delete(home!);
+    if (registered && key && activeHomePermissions.get(key) === service) activeHomePermissions.delete(key);
     storedAllows.close();
     unbindDirectories();
     stopAborts();

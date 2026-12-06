@@ -104,6 +104,8 @@ export interface CopyGrantsOptions {
 
 export type LocalPermissionService = UnifiedPermissionService & {
   copyGrantsFrom(caller: PermissionCaller, fromPluginUuid: PluginUuid, toPluginUuid: PluginUuid, options?: CopyGrantsOptions): Promise<number>;
+  /** Synchronous in-memory read of matching stored grants for same-process Host adapters (zero disk hit once loaded). */
+  listGrantsSync(query: PermissionGrantQuery): readonly PermissionGrantRecord[];
 };
 
 export function createPermissionService(options: PermissionServiceOptions): LocalPermissionService {
@@ -320,11 +322,11 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
         // Turning local file or network access, or a held platform service (batch 113 P3), off is kept as an explicit deny, so a reinstall,
         // re-enable or re-add never turns it back on by itself. So is one action the person turned off (batch 113 P3, U8): only that item is
         // refused, every other action in the space still passes on the space default, and only the person turning it back on lifts it.
-        if (keptOff(input.capability) || input.capability.startsWith(capabilities.action(""))) {
+        if (keptOff(input.capability) || input.capability.startsWith(capabilities.action("")) || input.capability.startsWith("assistant:")) {
           const denied = store(db, { scope: input.scope, subjectKey: input.subjectKey, capability: input.capability, origin: "explicit_grant", source: "ui_toggle" }, "deny");
-          // Turning off a platform service or this computer's access that only the space's default let through takes no stored allow away, yet
-          // it is a revocation all the same (C-09): the calls under way on it are told at once, as when an allow goes (统筹 12-05 security review).
-          if (!slot?.allow && keptOff(input.capability)) revoking!.push(denied);
+          // Turning off a platform service, this computer's access, or an action/assistant policy that was allowed by default takes no stored
+          // allow away, yet it is a revocation all the same (C-09): in-flight calls relying on it are told at once.
+          if (!slot?.allow && !slot?.deny) revoking!.push(denied);
         } else if (slot?.allow) remove(db, slot.allow);
       });
     },
@@ -361,6 +363,18 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
       });
       done?.addEventListener("abort", stop, { once: true });
       return controller.signal;
+    },
+    listGrantsSync: (query: PermissionGrantQuery): readonly PermissionGrantRecord[] => {
+      current();
+      const rows: PermissionGrantRecord[] = [];
+      for (const row of byId.values()) {
+        if (query.scopeKey !== undefined && row.scope_key !== query.scopeKey) continue;
+        if (query.subjectKey !== undefined && row.subject_key !== query.subjectKey) continue;
+        if (query.capabilityPrefix !== undefined && !row.capability.startsWith(query.capabilityPrefix)) continue;
+        if (query.effect !== undefined && row.effect !== query.effect) continue;
+        rows.push(record(row));
+      }
+      return rows;
     },
     listGrants: async (caller: ActionCallContext, query: PermissionGrantQuery, page?: PageRequest): Promise<Page<PermissionGrantRecord>> => withDb(db => {
       if (!isDirectHuman(caller)) throw forbidden("C-11", "只有本人可读取权限清单");

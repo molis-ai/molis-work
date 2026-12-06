@@ -54,10 +54,10 @@ export function personalConfigRegistrations(context: { home: string; spaceId: st
     const { selection, title } = PLATFORM_SYNC_COLLECTIONS.find(row => row.owner === owner)!;
     const namespace = syncNamespace(selection);
     const validateJournal = stableScopeConflictPages();
-    const authority = (revision: number) => {
+    const authority = () => {
       check();
       const policy = selected();
-      if (policy.revision !== revision || !policy.selections.some(row => syncNamespace(row) === namespace))
+      if (!policy.selections.some(row => syncNamespace(row) === namespace))
         throw new ActionError('actions.forbidden', '个人配置同步未授权或授权已变化');
     };
     const settingsRevision = () => {
@@ -69,19 +69,18 @@ export function personalConfigRegistrations(context: { home: string; spaceId: st
         : owner === 'prompt-overrides' ? homeAgentDefinitions(home).promptPermissionRevision : '';
       return grants == null ? null : JSON.stringify([grants, databaseStamp(homeSqlitePath(home, store))]);
     };
-    return versionedSyncRegistration({ selection, title, content: createSyncJsonContent({ spaceId, authorize: () => authority(selected().revision) }),
+    return versionedSyncRegistration({ selection, title, content: createSyncJsonContent({ spaceId, authorize: authority }),
       async refresh() { check(); },
-      async prepare() { authority(selected().revision); },
+      async prepare() { authority(); },
       withReplica(run) {
-        const revision = selected().revision;
-        const authorize = () => authority(revision);
+        const authorize = () => authority();
         authorize();
         return open(authorize, replica => {
           if (owner === 'blueprints' || owner === 'judgment-rules') validateJournal(namespace, replica);
           return run(replica);
         });
       },
-    }, settingsRevision, () => authority(selected().revision));
+    }, settingsRevision, authority);
   }
   return [
     homeConfig('appearance', (authorize, run) => run(appearanceForHome(home).replica(spaceId, actor, authorize))),

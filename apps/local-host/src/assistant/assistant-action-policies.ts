@@ -1,60 +1,144 @@
 import { createHash } from "node:crypto";
-import { rollbackPreservingError, type openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
+import { subjectKeyOf, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import { assistantErrors } from "./assistant-errors.js";
 
-type DatabaseSync = ReturnType<typeof openHomeSqliteDatabase>;
+const HOME_SCOPE = { kind: "home" } as const;
+const ASSISTANT_SUBJECT = subjectKeyOf({ kind: "assistant" });
+const DISABLED_PREFIX = "assistant:disabled:";
+const CONFIRM_PREFIX = "assistant:confirm:";
+const PERSON_CALLER: PermissionCaller = { principal: { kind: "human", entry: "workbench" }, project_id: null };
 
-/** Per-action Assistant access and confirmation switches stored in `assistant_settings`, with in-memory revocation fences. */
+/** Capability key stored in `UnifiedPermissionService` (`effect: "deny"`) when the person turns an action off for the Assistant. */
+export const assistantDisabledCapability = (actionKey: string): string => `${DISABLED_PREFIX}${actionKey}`;
+/** Capability key stored in `UnifiedPermissionService` (`effect: "deny"`) when the person requires per-call confirmation for a reversible action. */
+export const assistantConfirmCapability = (actionKey: string): string => `${CONFIRM_PREFIX}${actionKey}`;
+
+/**
+ * Per-action Assistant access and confirmation switches backed solely by `UnifiedPermissionService`
+ * (`permission_grants`, scope `home`, subject `assistant`) with `onRevoked` (C-09) invalidation fences.
+ * Zero parallel policy tables or `assistant_settings` rows (Batch 113 P3b).
+ */
 export class AssistantActionPolicies {
-  readonly #changes = new Map<string, { access?: object; confirmation?: object }>();
+  readonly #revocations = new Map<string, number>();
+  readonly #epochs = new Map<string, number>();
+  #subscribedTo: LocalPermissionService | undefined;
+  #unsubscribe: (() => void) | undefined;
 
-  constructor(private readonly db: DatabaseSync, private readonly setSetting: (actorId: string, key: string, value: string) => void) {}
+  constructor(private readonly resolvePermissions: () => LocalPermissionService) {}
+
+  private service(): LocalPermissionService {
+    const current = this.resolvePermissions();
+    if (this.#subscribedTo !== current) {
+      this.#unsubscribe?.();
+      this.#subscribedTo = current;
+      this.#unsubscribe = current.onRevoked(event => {
+        if (event.scopeKey !== "home" || event.subjectKey !== ASSISTANT_SUBJECT) return;
+        if (!event.capability.startsWith(DISABLED_PREFIX) && !event.capability.startsWith(CONFIRM_PREFIX)) return;
+        this.#revocations.set(event.capability, (this.#revocations.get(event.capability) ?? 0) + 1);
+      });
+    }
+    return current;
+  }
+
+  close(): void {
+    this.#unsubscribe?.();
+    this.#unsubscribe = undefined;
+    this.#subscribedTo = undefined;
+  }
+
+  private grants(service: LocalPermissionService) {
+    const disabled = new Map<string, string>();
+    const confirmation = new Map<string, string>();
+    for (const row of service.listGrantsSync({ scopeKey: "home", subjectKey: ASSISTANT_SUBJECT, effect: "deny" })) {
+      if (row.capability.startsWith(DISABLED_PREFIX)) disabled.set(row.capability.slice(DISABLED_PREFIX.length), row.grantId);
+      else if (row.capability.startsWith(CONFIRM_PREFIX)) confirmation.set(row.capability.slice(CONFIRM_PREFIX.length), row.grantId);
+    }
+    return { disabled, confirmation };
+  }
 
   read(actorId: string) {
-    const rows = this.db.prepare("SELECT key, value, revision FROM assistant_settings WHERE actor_id=? AND key IN ('disabled_actions', 'confirm_always')").all(actorId);
-    const values = (name: string) => {
-      const row = rows.find(item => item.key === name);
-      return { keys: new Set(JSON.parse(String(row?.value ?? "[]")) as string[]), revision: Number(row?.revision ?? 0) };
+    const { disabled, confirmation } = this.grants(this.service());
+    return {
+      disabled: new Set(disabled.keys()),
+      confirmation: new Set(confirmation.keys()),
+      forAction: (key: string) => ({
+        enabled: !disabled.has(key),
+        confirm_always: confirmation.has(key),
+        expected: createHash("sha256")
+          .update(JSON.stringify([actorId, key, disabled.get(key) ?? "", confirmation.get(key) ?? "", this.#epochs.get(key) ?? 0]))
+          .digest("hex"),
+      }),
     };
-    const disabled = values("disabled_actions"), confirmation = values("confirm_always");
-    return { disabled: disabled.keys, confirmation: confirmation.keys, forAction: (key: string) => ({
-      enabled: !disabled.keys.has(key), confirm_always: confirmation.keys.has(key),
-      expected: createHash("sha256").update(JSON.stringify([actorId, key, disabled.revision, confirmation.revision])).digest("hex"),
-    }) };
   }
 
-  /** Both switches belong to this exact action and change under one check on the original settings rows. */
+  private applyToggle(service: LocalPermissionService, capability: string, existingDenyId: string | undefined, deny: boolean): void {
+    if (deny) {
+      if (!existingDenyId) void service.patchToggle(PERSON_CALLER, { scope: HOME_SCOPE, subjectKey: ASSISTANT_SUBJECT, capability, enabled: false });
+    } else if (existingDenyId) {
+      void service.revoke(PERSON_CALLER, existingDenyId);
+    }
+  }
+
+  /** Both switches belong to this exact action and change under one CAS check on the current permission grants. */
   change(actorId: string, key: string, input: { expected: string; enabled?: boolean; confirm_always?: boolean }, assertCurrent: () => void) {
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
-      const policies = this.read(actorId), current = policies.forAction(key);
-      if (input.expected !== current.expected) throw assistantErrors.conflict("这项能力的授权已变化，请刷新后再决定", { current });
-      const enabled = input.enabled ?? current.enabled, confirm = input.confirm_always ?? current.confirm_always;
-      assertCurrent();
-      const update = (name: string, keys: Set<string>, add: boolean) => {
-        if (add) keys.add(key); else keys.delete(key);
-        this.setSetting(actorId, name, JSON.stringify([...keys].sort()));
-      };
-      if (enabled !== current.enabled) update("disabled_actions", policies.disabled, !enabled);
-      if (confirm !== current.confirm_always) update("confirm_always", policies.confirmation, confirm);
-      this.db.exec("COMMIT");
-      if (enabled !== current.enabled) this.recordChange(actorId, key, "access");
-      if (confirm !== current.confirm_always) this.recordChange(actorId, key, "confirmation");
-      return this.read(actorId).forAction(key);
-    } catch (error) { rollbackPreservingError(error, () => this.db.exec("ROLLBACK")); throw error; }
+    const service = this.service();
+    const { disabled, confirmation } = this.grants(service);
+    const current = {
+      enabled: !disabled.has(key),
+      confirm_always: confirmation.has(key),
+      expected: createHash("sha256")
+        .update(JSON.stringify([actorId, key, disabled.get(key) ?? "", confirmation.get(key) ?? "", this.#epochs.get(key) ?? 0]))
+        .digest("hex"),
+    };
+    if (input.expected !== current.expected) throw assistantErrors.conflict("这项能力的授权已变化，请刷新后再决定", { current });
+    const enabled = input.enabled ?? current.enabled, confirm = input.confirm_always ?? current.confirm_always;
+    assertCurrent();
+    if (enabled !== current.enabled) this.applyToggle(service, assistantDisabledCapability(key), disabled.get(key), !enabled);
+    if (confirm !== current.confirm_always) this.applyToggle(service, assistantConfirmCapability(key), confirmation.get(key), confirm);
+    if (enabled !== current.enabled || confirm !== current.confirm_always) {
+      this.#epochs.set(key, (this.#epochs.get(key) ?? 0) + 1);
+    }
+    return this.read(actorId).forAction(key);
   }
 
-  recordChange(actorId: string, key: string, field: "access" | "confirmation"): void {
-    const id = JSON.stringify([actorId, key]);
-    this.#changes.set(id, { ...this.#changes.get(id), [field]: {} });
+  /** Direct toggle for the Assistant's access to one action (`enabled: false` stores an explicit deny and fires `onRevoked` C-09). */
+  setEnabled(key: string, enabled: boolean): Set<string> {
+    const service = this.service();
+    const { disabled } = this.grants(service);
+    const currentlyEnabled = !disabled.has(key);
+    if (enabled !== currentlyEnabled) {
+      this.applyToggle(service, assistantDisabledCapability(key), disabled.get(key), !enabled);
+      this.#epochs.set(key, (this.#epochs.get(key) ?? 0) + 1);
+    }
+    return new Set(this.grants(service).disabled.keys());
   }
 
-  /** An old action approval remains revoked even after the person turns the same switch back on. */
-  hold(actorId: string, key: string, includeConfirmation = false): () => void {
-    const id = JSON.stringify([actorId, key]), previous = this.#changes.get(id);
+  /** Direct toggle for requiring confirmation on a reversible action (`on: true` stores an explicit deny and fires `onRevoked` C-09). */
+  setConfirmAlways(key: string, on: boolean): void {
+    const service = this.service();
+    const { confirmation } = this.grants(service);
+    if (on !== confirmation.has(key)) {
+      this.applyToggle(service, assistantConfirmCapability(key), confirmation.get(key), on);
+      this.#epochs.set(key, (this.#epochs.get(key) ?? 0) + 1);
+    }
+  }
+
+  /** An old action approval remains revoked via `UnifiedPermissionService.onRevoked` even if turned back on later (C-09). */
+  hold(_actorId: string, key: string, includeConfirmation = false): () => void {
+    this.service();
+    const accessCap = assistantDisabledCapability(key), confirmCap = assistantConfirmCapability(key);
+    const accessBefore = this.#revocations.get(accessCap) ?? 0;
+    const confirmBefore = this.#revocations.get(confirmCap) ?? 0;
     return () => {
-      const current = this.#changes.get(id);
-      if (current?.access !== previous?.access || includeConfirmation && current?.confirmation !== previous?.confirmation) {
+      const current = this.service();
+      const accessChanged = (this.#revocations.get(accessCap) ?? 0) !== accessBefore;
+      const confirmChanged = includeConfirmation && (this.#revocations.get(confirmCap) ?? 0) !== confirmBefore;
+      const disabledNow = current.listGrantsSync({ scopeKey: "home", subjectKey: ASSISTANT_SUBJECT, capabilityPrefix: accessCap, effect: "deny" })
+        .some(row => row.capability === accessCap);
+      const confirmNow = includeConfirmation && current.listGrantsSync({ scopeKey: "home", subjectKey: ASSISTANT_SUBJECT, capabilityPrefix: confirmCap, effect: "deny" })
+        .some(row => row.capability === confirmCap);
+      if (accessChanged || confirmChanged || disabledNow || confirmNow) {
         throw assistantErrors.action_revoked("原操作的权限已变化，旧确认不能继续使用");
       }
     };

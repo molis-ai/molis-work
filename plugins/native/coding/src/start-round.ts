@@ -6,7 +6,6 @@ import { parseExactActionReferences, type ActionView, type ExactActionReference 
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { characterVersionMatchesSelection } from "@molis-ai/molis-work-contracts/modules/characters";
 import { GIT_ACTIONS, gitAnswers } from "./git-actions.js";
 import { projectFolders } from "./project-folders.js";
 import { isTerminalOrReconcilingAgentPhase, agentHostCapabilities as agent, type AgentRunView, type AgentSessionView, type AgentSubagentWorkspace } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -177,10 +176,7 @@ async function roundCharacter(context: PluginStartContext, record: CodingSession
   }
   if (character) {
     if (!await limited()) throw codingFailure("coding.server.character-unverified");
-    const previous = (await priorSession())?.latest_run?.frozen.character;
-    // Host resolves and checks the fixed version at admission. Use that same snapshot to prepare a continuation's tools.
-    characterTools = previous && characterVersionMatchesSelection(previous.version, character)
-      ? previous.action_tools : await execution.characters.actionTools(character, control);
+    characterTools = await execution.characters.actionTools(character, control);
   }
   return { character, character_skill_ids, characterTools, pinCharacter };
 }

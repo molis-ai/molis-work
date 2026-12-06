@@ -38,14 +38,16 @@ export interface CatalogSkill {
 }
 export interface SkillCatalogPorts {
   definitions: AgentDefinitions;
-  /** After asynchronous preparation, read the current grants once and call the consumer synchronously with them. */
-  withSkills<Result>(caller: ActionCallContext, use: (skills: readonly CatalogSkill[], scenes?: ReadonlyMap<string, ActiveSkillScene>) => Result): Promise<Result>;
+  /** Read current grants once, then call the consumer synchronously. The display view uses the partition's enablement for browsing. */
+  withSkills<Result>(caller: ActionCallContext, use: (skills: readonly CatalogSkill[], scenes?: ReadonlyMap<string, ActiveSkillScene>) => Result,
+    view?: "display"): Promise<Result>;
   resource(skill: CatalogSkill, path: string): Uint8Array;
   /** The person's view adds each own Skill's source and each Skill's open draft (batch 42, `SkillWorkshop.decorate`). */
   decorate?(caller: ActionCallContext, skills: readonly CatalogSkill[], entries: SkillCatalogEntry[]): SkillCatalogEntry[];
 }
 
 const settingKey = (install: string, skill: string) => `${install}\0${skill}`;
+const catalogView = (caller: ActionCallContext) => caller.audience === "user" && !caller.skill_round ? "display" as const : undefined;
 /** Two Skill settings layers (R22): global `"home"` (used by both Home and the personal space partition) and each project's own id. */
 const scopeOf = (caller: ActionCallContext) => !caller.project_id || caller.project_id === PERSONAL_SPACE_PROJECT_ID ? "home" : caller.project_id;
 /**
@@ -160,15 +162,16 @@ export class SkillCatalog {
     return undefined;
   }
 
-  private withSnapshot<Result>(caller: ActionCallContext, use: (skills: readonly CatalogSkill[], settings: ReadonlyMap<string, SkillSetting>, scenes: ReadonlyMap<string, ActiveSkillScene>) => Result): Promise<Result> {
+  private withSnapshot<Result>(caller: ActionCallContext, use: (skills: readonly CatalogSkill[], settings: ReadonlyMap<string, SkillSetting>, scenes: ReadonlyMap<string, ActiveSkillScene>) => Result,
+    view?: "display"): Promise<Result> {
     return this.ports.withSkills(caller, (skills, scenes) => {
       const settings = new Map(this.ports.definitions.skills.settings(scopeOf(caller)).map(row => [settingKey(row.install_id, row.skill_id), row]));
       return use(skills, settings, scenes ?? builtinActiveSkillScenes());
-    });
+    }, view);
   }
 
   list(caller: ActionCallContext, input: SkillCatalogListRequest): Promise<{ skills: SkillCatalogEntry[]; scenes?: SkillSceneChoice[] }> {
-    return this.withSnapshot(caller, (skills, settings, scenes) => this.listFrom(caller, input, skills, settings, scenes));
+    return this.withSnapshot(caller, (skills, settings, scenes) => this.listFrom(caller, input, skills, settings, scenes), catalogView(caller));
   }
 
   private listFrom(caller: ActionCallContext, input: SkillCatalogListRequest, skills: readonly CatalogSkill[],
@@ -181,7 +184,7 @@ export class SkillCatalog {
       })
       .filter(row => (caller.audience === "user" || row.state !== "off") && (!input.states || input.states.includes(row.state)));
     const listed = this.ports.decorate ? this.ports.decorate(caller, skills, rows) : rows;
-    return caller.audience === "user" && !caller.skill_round ? { skills: listed, scenes: skillSceneChoicesOf(scenes) } : { skills: listed };
+    return catalogView(caller) ? { skills: listed, scenes: skillSceneChoicesOf(scenes) } : { skills: listed };
   }
 
   private refusal(skill: CatalogSkill | undefined, ref: SkillSelection, caller: ActionCallContext, setting: SkillSetting | undefined): SkillReadRefusal | undefined {
@@ -257,7 +260,7 @@ export class SkillCatalog {
     const { skills, scenes, exportable } = await this.withSnapshot(caller, (items, settings, scenes) => ({
       ...this.listFrom(caller, {}, items, settings, scenes),
       exportable: new Set(items.filter(item => item.exportable).map(item => item.ref.install_id)),
-    }));
+    }), catalogView(caller));
     const counts = this.ports.definitions.skills.useCounts();
     const locale = caller.locale ?? DEFAULT_WEB_LOCALE;
     const assistantLabel = readWorkbenchText("workbench.skill-catalog.assistant", locale);

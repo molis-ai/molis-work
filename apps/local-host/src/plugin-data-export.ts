@@ -473,7 +473,7 @@ function resolveRequestedProjectId(caller: ActionCallContext, requested?: string
 
 export function pluginDataActionProvider(ports: PluginDataExportPorts): ActionProviderRegistration {
   return {
-    provider: { provider_id: PLUGIN_DATA_PROVIDER_ID, title: "插件数据分段与导出", kind: "system" },
+    provider: { provider_id: PLUGIN_DATA_PROVIDER_ID, title: "插件数据分段与导出", title_text: { owner: "workbench", key: "workbench.provider.plugin-data" }, kind: "system" },
     definitions: [pluginDataActions.sections, pluginDataActions.export],
     availability: caller => {
       if (caller.audience !== "user" || caller.host_plugin || caller.delegated_by || caller.calling_plugin_uuid) {

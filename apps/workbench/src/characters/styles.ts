@@ -73,8 +73,6 @@ export const CHARACTERS_STYLES = `
   .roles-drawer__title h2 { margin: 0; font-size: 18px; overflow-wrap: anywhere; }
   .roles-drawer__title p { margin: 2px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
   .roles-drawer__body { display: flex; flex-direction: column; gap: 20px; }
-  .roles-drawer__notices:empty { display: none; }
-  .roles-drawer__notices { display: grid; gap: 8px; }
   .roles-dsec { display: grid; gap: 8px; min-width: 0; }
   .roles-dsec[hidden] { display: none; }
   .roles-dsec__head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 28px; }
@@ -84,11 +82,6 @@ export const CHARACTERS_STYLES = `
   .roles-field__k { display: block; margin-bottom: 4px; color: var(--muted); font-size: 12px; }
   .roles-field :is(input, textarea) { width: 100%; }
   .roles-field textarea { min-height: 140px; resize: vertical; line-height: 1.6; }
-  .roles-versions .mw-collapsible__body { display: grid; gap: 4px; }
-  .roles-ver { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 10px; border-radius: var(--r-row); }
-  .roles-ver > span { display: grid; gap: 2px; min-width: 0; }
-  .roles-ver strong { font-size: 13px; font-variant-numeric: tabular-nums; }
-  .roles-ver small { color: var(--muted); font-size: 12px; }
   .roles-drawer__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; }
   .roles-drawer__foot.is-asking { background: color-mix(in srgb, var(--amber) 8%, var(--paper)); }
   .roles-impact { display: flex; align-items: flex-start; gap: 6px; flex: 1 1 100%; margin: 0; color: var(--ink-soft); font-size: 12px; line-height: 1.5; }

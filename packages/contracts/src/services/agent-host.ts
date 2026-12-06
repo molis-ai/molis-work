@@ -206,6 +206,9 @@ export type AgentHostErrorCode =
   | "agent.role_execution_exceeded"
   | "agent.directory_unauthorized"
   | "agent.model_not_configured"
+  | "agent.material_too_large"
+  | "agent.material_batch_too_large"
+  | "agent.material_capacity_full"
   // Session and run lookup
   | "agent.session_unknown"
   | "agent.session_busy"
@@ -213,7 +216,6 @@ export type AgentHostErrorCode =
   // Host-owned review queue
   | "agent.review_unknown"
   | "agent.review_already_decided"
-  | "agent.review_expired"
   | "agent.review_not_approved"
   // Approval bridge between a Runtime's pending effect and the queue
   | "agent.pending_unknown"

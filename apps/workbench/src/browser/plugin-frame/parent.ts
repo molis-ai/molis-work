@@ -1,3 +1,4 @@
+import { pageDialogs } from "./dialogs.js";
 import { pluginRouteBase } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageTaskFloat, type TaskFrame, type TaskFrameContext } from "./task-parent.js";
@@ -378,8 +379,16 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     if (key === "assertCurrent") return () => { target.assertCurrent(); if (transition.preparing) throw new Error("Account is switching"); };
     return Reflect.get(target, key);
   }});
-  const port = channel.port1, requests = frameRequests(port, grant.page_id, businessScope,
-    { root, pluginId: pack.plugin_id, actionPath: new URL(route("/api/host/plugin-page-actions"), location.origin).pathname });
+  const port = channel.port1, pasteDialog = pageDialogs(businessScope, uiText.text, true);
+  let pasted: string | null = null;
+  businessScope.whenVisible(() => () => { pasted = null; });
+  const requests = frameRequests(port, grant.page_id, businessScope,
+    { root, pluginId: pack.plugin_id, actionPath: new URL(route("/api/host/plugin-page-actions"), location.origin).pathname },
+    value => {
+      if (!businessScope.visible || !value || value !== pasted) return false;
+      pasted = null;
+      return true;
+    });
   let flushSequence = 0;
   let draftsPrepared = false;
   const draftWork = new Set<Promise<void>>();
@@ -570,6 +579,18 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
         if (paneId) host.focusPane?.(paneId);
       }
       void contextMessage(message);
+      return;
+    }
+    if (message.type === "material-paste") {
+      void (async () => {
+        pasted = null;
+        const text = businessScope.visible && document.activeElement === frame
+          ? await pasteDialog.prompt(uiText.text("workbench.plugin-frame.paste-material")) : null;
+        if (!businessScope.alive) return;
+        const value = text?.trim() || null;
+        pasted = value && /^https?:\/\//iu.test(value) ? value : null;
+        port.postMessage({ type: "material-pasted", id: message.id, text: value } satisfies FrameDown);
+      })();
       return;
     }
     if (message.type === "native-files") { void handoffPageFiles(port, scope, grant.page_id, route, message); return; }

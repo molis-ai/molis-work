@@ -9,8 +9,9 @@ import type { PluginPlatform } from "./plugin-platform.js";
  * Bind what the running plugins' Manifests declare as defaults (BL-087, W4-03): each input port's `default_source` and each
  * plugin's default input group. Only where nothing was previously chosen: a port that already reads another plugin's output or a
  * fixed 成果 version the person gave it keeps what it reads (installing a default would also drop that fixed version), and a
- * plugin whose group was selected keeps it. A default whose source is not running here, has no such output, or offers another
- * type is left unbound, as the person would find it.
+ * plugin whose group was selected keeps it. A default whose source is not running here (in this platform or another instance of the same
+ * partition), has no such output, or offers another type is left unbound, as the person would find it; the source's instance joining the
+ * partition binds it then.
  *
  * Apply an agreed default to its declared source UUID and port (S-76). Revocation removes an automatic binding.
  * The person's own port choice and an already selected input group keep their existing behavior.
@@ -25,7 +26,8 @@ export function bindDeclaredDefaults(platform: PluginPlatform, projectId: string
   const sourceOf = (pluginId: string) => {
     const system = systemOutputSource(pluginId);
     if (system) return { outputs: system.outputs };
-    const manifest = platform.supervisor.manifest(pluginId);
+    // A plugin of this platform, or one another instance of the same partition runs (`PartitionPeers`).
+    const manifest = platform.wiring.sourceManifest(pluginId);
     return manifest ? { outputs: manifest.ports?.outputs ?? [] } : undefined;
   };
   const wiring = (target: PluginManifest, port: string, source: { plugin_id: string; port: string }): boolean => {
@@ -37,6 +39,8 @@ export function bindDeclaredDefaults(platform: PluginPlatform, projectId: string
     if (!manifest) continue;
     for (const input of manifest.ports?.inputs ?? []) {
       const current = target.ports.find(port => port.port === input.port);
+      // A source that runs nowhere here now takes its default off (S-78); its plugin's start in this platform or another instance of the
+      // partition binds it again (`PartitionPeers`: each plugin's activation has the others bind their defaults again).
       if (current?.origin === "default" && current.source && !wiring(manifest, input.port, { plugin_id: current.source.source_plugin_id, port: current.source.source_port })) {
         platform.wiring.unbind(target.plugin_id, input.port);
         continue;

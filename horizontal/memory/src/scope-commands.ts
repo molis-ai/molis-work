@@ -43,12 +43,13 @@ export function isMemoryClearPlan(value: unknown, scopes: readonly { scope: Memo
   });
 }
 interface ScopePorts {
+  beforeEffect?(): void | Promise<void>;
+  assertCurrent?(): void;
   backend: MemoryBackendPort;
   ledger: MemoryLedgerPort;
   preferences: MemoryPreferences;
   operations: MemoryOperations;
   now: () => Date;
-  newId: () => string;
   timeZone?: string;
   locale?: string | (() => string | undefined);
   importEntry(caller: MemoryCaller, scope: MemoryScope, entry: MemoryExportPackage["entries"][number], origin: string): Promise<MemoryWriteResult>;
@@ -150,43 +151,33 @@ export class MemoryScopeCommands {
 
   /* ---- clearing, export and import (spec §6, §8.1, §10.1 数据) ---- */
 
-  /** The existing marker holds only the fixed SDK decision, never memory contents. */
-  async previewScope(caller: MemoryCaller, scope: MemoryScope): Promise<{ scope: MemoryScope; project_id: string | null; count: number; fingerprint: string }> {
-    personOnly(caller, "只有本人能清空记忆");
-    const where = placeOf(caller, scope), parts = await this.clearPreviews(caller, scope);
-    const fingerprint = `clear-${this.ports.newId()}`;
-    this.ports.ledger.setMarker(caller.actor_id, `memory-clear:${fingerprint}`, { scope, owner: where.owner, parts, started: false }, this.ports.now().toISOString());
-    return { scope, project_id: scope === "project" ? where.owner : null, count: parts.reduce((sum, part) => sum + part.count, 0), fingerprint };
-  }
-
-  /** Retry exactly the confirmed versions; an unknown or conflicting item never becomes a successful whole clear. */
-  async clearScope(caller: MemoryCaller, scope: MemoryScope, fingerprint: string): Promise<MemoryClearResult> {
+  /** Select the current entries once. A retry continues only that operation's original SDK mutations. */
+  async clearScope(caller: MemoryCaller, scope: MemoryScope): Promise<MemoryClearResult> {
     caller = this.ports.operations.caller(caller);
     personOnly(caller, "只有本人能清空记忆");
-    const where = placeOf(caller, scope), key = `memory-clear:${fingerprint}`;
-    const marker = this.ports.ledger.marker(caller.actor_id, key);
-    const preview = marker?.body;
-    const scopes = this.scopesFor(caller, scope === "project" ? ["project", "character"] : [scope]);
-    if (!marker || !isMemoryClearPlan(preview, scopes) || preview.scope !== scope || preview.owner !== where.owner) throw memoryErrors.conflict("没有这次清空预览，请重新预览后确认");
-    const backend = this.ports.backend.withCaller(caller);
-    if (!preview.started) {
-      // Preserve the pre-confirmation changed-scope refusal, but never rebuild the SDK decisions after a partial attempt.
-      const targetKeys = (targets: readonly { scope: MemoryScope; owner: string }[]) => targets.map(target => `${target.scope}:${target.owner}`).sort();
-      if (JSON.stringify(targetKeys(this.clearTargets(caller, scope))) !== JSON.stringify(targetKeys(preview.parts)))
-        throw memoryErrors.conflict("预览之后范围内又有记忆变动，没有删除任何一条；请重新预览后再确认");
-      for (const part of preview.parts) {
-        const current = (await backend.list(part.scope, part.owner)).map(item => [item.memory_id, item.version]).sort();
-        const original = part.items.map(item => [item.memory_id, item.version]).sort();
-        if (JSON.stringify(current) !== JSON.stringify(original)) throw memoryErrors.conflict("预览之后又有记忆变动，没有删除任何一条；请重新预览后再确认");
-      }
-      this.ports.ledger.setMarker(caller.actor_id, key, { ...preview, started: true }, marker.at);
+    const where = placeOf(caller, scope), key = `memory-clear:${caller.operation_id}`;
+    let marker = this.ports.ledger.marker(caller.actor_id, key);
+    if (!marker) {
+      const parts = await this.clearPreviews(caller, scope);
+      await this.ports.beforeEffect?.(); caller.signal?.throwIfAborted(); this.ports.assertCurrent?.();
+      marker = this.ports.ledger.transaction(() => {
+        const existing = this.ports.ledger.marker(caller.actor_id, key);
+        if (existing) return existing;
+        const at = this.ports.now().toISOString(), body: ClearPlan = { scope, owner: where.owner, parts, started: true };
+        this.ports.ledger.setMarker(caller.actor_id, key, body, at);
+        return { at, body };
+      });
     }
+    const preview = marker.body, scopes = this.scopesFor(caller, scope === "project" ? ["project", "character"] : [scope]);
+    if (!isMemoryClearPlan(preview, scopes) || preview.scope !== scope || preview.owner !== where.owner)
+      throw memoryErrors.conflict("清空操作与原来的范围不一致");
+    const backend = this.ports.backend.withCaller(caller);
+    const items: MemoryClearResult["items"] = [];
     for (const part of preview.parts) {
       const child = { ...caller, operation_id: part.operation_id };
       try { await this.ports.acceptForget(child, part.scope, part.owner, part.items); }
       catch (error) { this.ports.forgetFailed(child, error); }
     }
-    const items: MemoryClearResult["items"] = [];
     for (const [index, part] of preview.parts.entries()) {
       const child = { ...caller, operation_id: part.operation_id };
       try {
@@ -194,7 +185,7 @@ export class MemoryScopeCommands {
       const result = await backend.clearScope({ scope: part.scope, owner: part.owner, preview: part,
         operation_id: part.operation_id, ...(caller.signal ? { signal: caller.signal } : {}) });
       items.push(...result.items.map(item => ({ memory_id: item.memory_id, outcome: item.outcome })));
-      caller.signal?.throwIfAborted();
+      await this.ports.beforeEffect?.(); caller.signal?.throwIfAborted(); this.ports.assertCurrent?.();
       this.ports.ledger.transaction(() => {
         for (const item of result.items) if (item.outcome === "completed" || item.outcome === "already-absent") this.ports.ledger.forget(item.memory_id, "related");
       });
@@ -207,7 +198,7 @@ export class MemoryScopeCommands {
     }
     const removed = items.filter(item => item.outcome === "completed" || item.outcome === "already-absent").length;
     const complete = removed === items.length;
-    caller.signal?.throwIfAborted();
+    await this.ports.beforeEffect?.(); caller.signal?.throwIfAborted(); this.ports.assertCurrent?.();
     this.ports.ledger.transaction(() => {
       this.ports.recordClear(caller, scope, where.owner, removed, complete);
       if (complete) this.ports.ledger.setMarker(caller.actor_id, key, { ...preview, started: true, complete: true }, marker.at);

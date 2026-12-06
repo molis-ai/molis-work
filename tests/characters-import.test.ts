@@ -7,7 +7,6 @@ import test from "node:test";
 import { openCharacters } from "@molis-ai/molis-work-module-characters";
 import { CHARACTER_IMPORT_LIMITS, parseCharacterImportSnapshot, parseCharacterContent, type CharacterImportSnapshot } from "@molis-ai/molis-work-contracts/modules/characters";
 import { createCharacterDiscovery } from "../apps/local-host/src/character-import-discovery.js";
-import { eventCursorOf, pinnedArtifact } from "./fixtures/artifacts.js";
 const put = (path: string, body: string | Buffer) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, body); };
 function fixture(t: { after(callback: () => void): void }) {
   const home = mkdtempSync(join(tmpdir(), "molis-character-import-")); t.after(() => rmSync(home, { recursive: true, force: true }));
@@ -38,7 +37,7 @@ test("discovery snapshots preserve original rules, resource paths and binary con
   assert.equal(discover.get("unknown"), null);
 });
 
-test("selected imported contents persist, publish immutably and refresh only on an explicit confirmed revision", t => {
+test("selected imported contents persist, stay fixed in an admitted round and refresh on an explicit import", t => {
   const { home, discover } = fixture(t);
   put(join(home, ".codex/AGENTS.md"), "exact rule\n" + "x".repeat(22_000));
   put(join(home, ".codex/skills/check/SKILL.md"), "---\nname: check\n---\nRead guide.md.");
@@ -48,9 +47,9 @@ test("selected imported contents persist, publish immutably and refresh only on 
   const db = openCharacters(join(home, "store"), "actor"), service = db.service;
   const imported = service.import(snapshot, all(snapshot));
   assert.equal(imported.replayed, false);
-  const edited = service.update(imported.draft.character_id, 1, { title: "我的角色", instructions: "我的手动补充", host_tools: [] });
+  const edited = service.update(imported.character.character_id, { title: "我的角色", instructions: "我的手动补充", host_tools: [] });
   assert.deepEqual(edited.import_snapshot, snapshot);
-  const frozen = service.publish(edited.character_id, edited.revision, content => content);
+  const frozen = parseCharacterContent(service.roles.snapshot(null, { kind: "personal", character_id: edited.character_id }));
   assert.deepEqual(frozen.import_snapshot, snapshot);
   assert.deepEqual(parseCharacterContent(frozen), frozen);
   db.close();
@@ -58,13 +57,12 @@ test("selected imported contents persist, publish immutably and refresh only on 
   assert.deepEqual(reopened.service.get(edited.character_id), edited);
   const changed = { ...snapshot, captured_at: "2026-09-23T01:00:00Z", rules: [{ ...snapshot.rules[0]!, content: "新规则" }] };
   const replay = reopened.service.import(changed, all(changed));
-  assert.equal(replay.replayed, true); assert.deepEqual(replay.draft, edited); assert.equal(reopened.service.list().length, 1);
-  assert.throws(() => reopened.service.import(changed, all(changed), { character_id: edited.character_id, expected_revision: 1 }), errorCode("characters.conflict"));
-  const refreshed = reopened.service.import(changed, all(changed), { character_id: edited.character_id, expected_revision: 2 }).draft;
-  assert.equal(refreshed.revision, 3); assert.equal(refreshed.instructions, "我的手动补充"); assert.equal(refreshed.title, "我的角色");
+  assert.equal(replay.replayed, true); assert.deepEqual(replay.character, edited); assert.equal(reopened.service.list().length, 1);
+  const refreshed = reopened.service.import(changed, all(changed), { character_id: edited.character_id }).character;
+  assert.equal(refreshed.character_id, edited.character_id); assert.equal(refreshed.instructions, "我的手动补充"); assert.equal(refreshed.title, "我的角色");
   assert.equal(refreshed.import_snapshot!.rules[0]!.content, "新规则");
   assert.equal(frozen.import_snapshot!.rules[0]!.content, snapshot.rules[0]!.content);
-  assert.throws(() => reopened.service.import({ ...changed, config_root: "/different" }, all(changed), { character_id: edited.character_id, expected_revision: 3 }), errorCode("characters.invalid"));
+  assert.throws(() => reopened.service.import({ ...changed, config_root: "/different" }, all(changed), { character_id: edited.character_id }), errorCode("characters.invalid"));
 });
 
 test("all five runtimes retain project scope and conditional rules, and shared Skills keep real source identity", t => {
@@ -164,34 +162,22 @@ test("Claude plugin defaults and custom Skill paths respect effective enabled st
   assert.equal(discover.discover({ runtime_id: "claude-code" })[0]!.snapshot.skills.length, 0);
 });
 
-test("large imported resources publish through the real Artifact store and survive reopening", async t => {
+test("large imported resources survive reopening the role store and admission into a round", t => {
   const { home } = fixture(t);
-  const { openTestSqlite } = await import("@molis-ai/molis-work-test-kit/sqlite");
-  const { ArtifactsModule, createArtifactsSchema } = await import("@molis-ai/molis-work-module-artifacts");
-  const filename = join(home, "artifacts.sqlite"), db = openTestSqlite(filename);
-  db.exec("CREATE TABLE project_root (project_id TEXT PRIMARY KEY); INSERT INTO project_root VALUES ('board'); CREATE TABLE events (seq INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT);");
-  createArtifactsSchema(db);
-  const artifacts = new ArtifactsModule({ db, now: () => "2026-09-23T00:00:00Z", appendEvent: event => Number(db.prepare("INSERT INTO events (project_id) VALUES (?)").run(event.projectId).lastInsertRowid), eventCursor: eventCursorOf(db) });
   const characterDb = openCharacters(join(home, "personal"), "actor");
   const binary = Buffer.alloc(7 * 1024 * 1024, 0xff).toString("base64");
   const snapshot: CharacterImportSnapshot = { runtime_id: "codex", config_root: "/fixture/codex", captured_at: "2026-09-23T00:00:00Z", rules: [],
     skills: [{ id: "large", name: "large", path: "/fixture/codex/skills/large", description: "Large complete resource package", compatibility: "native-only",
       files: [{ path: "SKILL.md", encoding: "utf8", content: "Use the six bundled fixtures." }, ...Array.from({ length: 6 }, (_, index) => ({ path: `assets/${index}.bin`, encoding: "base64" as const, content: binary }))] }] };
+  let id: string;
   try {
-    const { draft } = characterDb.service.import(snapshot, all(snapshot));
-    const result = characterDb.service.publish(draft.character_id, draft.revision, content => artifacts.commands.registerVersion({ ...pinnedArtifact(content.title, { kind: "character", id: content.character_id }),
-      project_id: "board", artifact_id: "large-character", version: 1, actor_id: "actor", artifact_type_id: "character.definition.v1", schema_version: 1,
-      producer: { plugin_id: "system.characters", plugin_version: "1", binding_signature: "official-characters-binding" },
-      content: { kind: "inline", payload: JSON.parse(JSON.stringify(content)) },
-    }));
-    assert.ok(result.artifact.size_bytes > 56_800_000);
-  } finally { characterDb.close(); db.close(); }
-  const reopened = openTestSqlite(filename);
+    const { character } = characterDb.service.import(snapshot, all(snapshot));
+    id = character.character_id;
+    assert.ok(Buffer.byteLength(JSON.stringify(character.import_snapshot)) > 56_800_000);
+  } finally { characterDb.close(); }
+  const reopened = openCharacters(join(home, "personal"), "actor");
   try {
-    const records = new ArtifactsModule({ db: reopened, appendEvent: () => { throw new Error("read only"); }, eventCursor: eventCursorOf(reopened) });
-    const stored = records.query.getArtifactVersion("board", { artifact_id: "large-character", version: 1 });
-    assert.ok(stored);
-    const content = parseCharacterContent(stored.payload);
+    const content = reopened.service.roles.snapshot(null, { kind: "personal", character_id: id });
     assert.equal(content.import_snapshot!.skills[0]!.files.length, 7);
     for (const file of content.import_snapshot!.skills[0]!.files.slice(1)) assert.equal(file.content, binary);
   } finally { reopened.close(); }

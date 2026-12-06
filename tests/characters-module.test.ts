@@ -5,11 +5,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { openCharacters } from "@molis-ai/molis-work-module-characters";
+import { createCharactersActionHandlers, openCharacters } from "@molis-ai/molis-work-module-characters";
 import { parseCharacterContent, parseCharacterTools } from "@molis-ai/molis-work-contracts/modules/characters";
 
 const patch = { title: "核对者", instructions: "先核对证据，再给结论。\n保留未验证项。", host_tools: ["read-file", "search"] };
-/** A role created with a name and nothing written yet: it is saved as v1 when created (role-service-design §3). */
+/** A role created with a name and nothing written yet: it can be edited after creation (role-service-design §3). */
 const blank = { title: "未定", instructions: "", host_tools: null };
 function home(t: { after(callback: () => void): void }) {
   const directory = mkdtempSync(join(tmpdir(), "molis-characters-"));
@@ -19,12 +19,12 @@ function home(t: { after(callback: () => void): void }) {
 }
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
 
-test("personal Character drafts survive reopening, isolate actors and do not expose mutable stored objects", t => {
+test("personal Characters survive reopening, isolate actors and do not expose mutable stored objects", t => {
   const fixture = home(t), first = fixture.open(), other = fixture.open("actor-b");
   const created = first.create(blank);
-  assert.equal(created.revision, 1);
+  assert.equal(Object.hasOwn(created, "revision"), false);
   assert.equal(created.host_tools, null);
-  const edited = first.update(created.character_id, created.revision, patch);
+  const edited = first.update(created.character_id, patch);
   const reopened = fixture.open();
   assert.deepEqual(reopened.get(created.character_id), edited);
   edited.host_tools!.push("run-command");
@@ -32,7 +32,7 @@ test("personal Character drafts survive reopening, isolate actors and do not exp
   assert.deepEqual(other.list(), []);
   assert.equal(other.get(created.character_id), null);
   const unchanged = reopened.get(created.character_id);
-  assert.throws(() => other.update(created.character_id, 2, patch), (error: unknown) => {
+  assert.throws(() => other.update(created.character_id, patch), (error: unknown) => {
     // CHAR-01: another actor still cannot see or modify this draft.
     assert.ok(error instanceof ActionError);
     assert.equal(error.code, "characters.not_found");
@@ -44,75 +44,54 @@ test("personal Character drafts survive reopening, isolate actors and do not exp
   assert.deepEqual(first.get(created.character_id), unchanged);
 });
 
-test("stale windows cannot overwrite, disable or publish a newer Character draft", t => {
-  const fixture = home(t), first = fixture.open(), second = fixture.open();
-  const created = first.create(blank);
-  const edited = second.update(created.character_id, 1, patch);
-  let published = false;
-  assert.throws(() => first.update(created.character_id, 1, { ...patch, title: "过期窗口" }), code("characters.conflict"));
-  assert.throws(() => first.setState(created.character_id, 1, "disabled"), code("characters.conflict"));
-  assert.throws(() => first.publish(created.character_id, 1, () => { published = true; return "unexpected"; }), code("characters.conflict"));
-  assert.equal(published, false);
-  assert.deepEqual(first.get(created.character_id), edited);
-});
-
-test("Character writes require a confirmed positive revision even from an untyped caller", t => {
-  const service = home(t).open(), created = service.create(blank);
-  for (const revision of [undefined, null, 0, -1, NaN, 1.5, "1"]) {
-    assert.throws(() => service.update(created.character_id, revision as number, patch), code("characters.invalid"));
-    assert.throws(() => service.setState(created.character_id, revision as number, "disabled"), code("characters.invalid"));
-    assert.throws(() => service.publish(created.character_id, revision as number, () => "unexpected"), code("characters.invalid"));
-  }
-  assert.deepEqual(service.get(created.character_id), created);
-});
-
-test("a role without a name is not created; empty Character drafts cannot publish; publisher failure releases the transaction for a later edit", t => {
-  const service = home(t).open(), created = service.create(blank);
-  assert.throws(() => service.create({ ...blank, title: " " }), code("characters.invalid"));
-  let calls = 0;
-  assert.throws(() => service.publish(created.character_id, 1, () => { calls++; return "unexpected"; }), code("characters.invalid"));
-  assert.equal(calls, 0);
-  const edited = service.update(created.character_id, 1, patch);
-  const failure = new Error("Artifact unavailable");
-  assert.throws(() => service.publish(created.character_id, edited.revision, () => { throw failure; }), error => error === failure);
-  assert.deepEqual(service.get(created.character_id), edited);
-  assert.equal(service.update(created.character_id, edited.revision, { ...patch, title: "可继续编辑" }).revision, 3);
-});
-
-test("published Character body is a fixed draft snapshot, and disabling or deleting blocks new publication", t => {
-  const service = home(t).open(), created = service.create(blank);
-  let current = service.update(created.character_id, 1, patch);
-  const frozen = service.publish(current.character_id, current.revision, content => content);
-  assert.deepEqual(frozen, { character_id: current.character_id, ...patch, source: { owner_actor_id: "actor-a", draft_revision: 2 } });
-  current = service.update(current.character_id, current.revision, { ...patch, instructions: "新的正文", host_tools: [] });
-  current = service.setState(current.character_id, current.revision, "disabled");
-  assert.throws(() => service.requireActive(current.character_id), code("characters.disabled"));
-  assert.throws(() => service.publish(current.character_id, current.revision, content => content), code("characters.disabled"));
-  assert.equal(frozen.instructions, patch.instructions);
-  assert.deepEqual(frozen.host_tools, patch.host_tools);
-  current = service.setState(current.character_id, current.revision, "active");
-  assert.deepEqual(service.publish(current.character_id, current.revision, content => content).host_tools, []);
-  current = service.setState(current.character_id, current.revision, "tombstoned");
-  assert.equal(service.get(current.character_id)?.state, "tombstoned");
-  assert.throws(() => service.setState(current.character_id, current.revision, "active"), code("characters.deleted"));
-  assert.throws(() => service.update(current.character_id, current.revision, patch), code("characters.deleted"));
-  assert.throws(() => service.publish(current.character_id, current.revision, content => content), code("characters.deleted"));
-  assert.notEqual(service.create(blank).character_id, current.character_id);
-  assert.equal(frozen.instructions, patch.instructions);
+test("SLIM-08: saving a Character changes the next read through the same member and personal references", t => {
+  const store = home(t).open(), original = store.create(blank);
+  assert.throws(() => store.create({ ...blank, title: " " }), code("characters.invalid"));
+  const member = store.roles.addMember("project-a", original.character_id);
+  const personal = { kind: "personal", character_id: original.character_id } as const;
+  const admitted = store.roles.snapshot("project-a", member.current);
+  store.update(original.character_id, patch);
+  assert.equal(store.roles.snapshot(null, personal).instructions, patch.instructions);
+  assert.deepEqual(store.roles.snapshot("project-a", member.current).host_tools, patch.host_tools);
+  assert.equal(admitted.instructions, "");
+  assert.deepEqual(store.roles.personalRole(original.character_id)?.current, personal);
+  assert.deepEqual(member.current, { kind: "project", member_id: member.current.member_id, original: personal });
+  store.setState(original.character_id, "disabled");
+  assert.throws(() => store.requireActive(original.character_id), code("characters.disabled"));
+  store.setState(original.character_id, "tombstoned");
+  assert.equal(store.get(original.character_id)?.state, "tombstoned");
+  assert.throws(() => store.setState(original.character_id, "active"), code("characters.deleted"));
+  assert.throws(() => store.update(original.character_id, patch), code("characters.deleted"));
+  assert.throws(() => store.roles.snapshot("project-a", member.current), code("characters.not_found"));
+  assert.notEqual(store.create(blank).character_id, original.character_id);
+  assert.equal(admitted.instructions, "");
 });
 
 test("Character payload validation distinguishes inherited tools from no tools and strips non-contract authority", () => {
-  const source = { owner_actor_id: "actor-a", draft_revision: 1 };
-  const input = { character_id: "character-a", ...patch, source, approved: true, workspace: "/private" };
+  const input = { character_id: "character-a", ...patch, approved: true, workspace: "/private" };
   const parsed = parseCharacterContent(input);
   assert.equal("approved" in parsed, false);
   assert.equal("workspace" in parsed, false);
   parsed.host_tools!.push("run-command");
-  parsed.source.draft_revision = 99;
-  assert.equal(source.draft_revision, 1);
   assert.deepEqual(input.host_tools, patch.host_tools);
   assert.equal(parseCharacterTools(null), null);
   assert.deepEqual(parseCharacterTools([]), []);
   for (const tools of [undefined, "inherit", ["read-file", "read-file"], ["mcp:*"], [42]]) assert.throws(() => parseCharacterTools(tools));
-  for (const value of [null, {}, { ...input, instructions: "  " }, { ...input, source: { ...source, draft_revision: 0 } }]) assert.throws(() => parseCharacterContent(value));
+  for (const value of [null, {}, { ...input, instructions: 2 }]) assert.throws(() => parseCharacterContent(value));
+});
+
+
+test("SLIM-08 C-09: losing the edit grant before commit rolls back the saved Character", async t => {
+  const store = home(t).open(), original = store.create(patch);
+  let permitted = true;
+  const scoped = Object.create(store) as typeof store;
+  scoped.update = (id, next) => {
+    const saved = store.update(id, next);
+    permitted = false;
+    return saved;
+  };
+  const handlers = createCharactersActionHandlers({ actorId: "actor-a", open: () => ({ service: scoped, close() {} }), mayEdit: id => permitted && id === original.character_id }, { projectId: "project-a" });
+  await assert.rejects(handlers.update({ ...patch, title: "已失去权限", id: original.character_id }), code("actions.forbidden"));
+  assert.deepEqual(store.get(original.character_id), original);
+  handlers.dispose();
 });

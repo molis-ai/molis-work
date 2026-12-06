@@ -67,7 +67,7 @@ test('Host exposes and transfers all registered creative collections through the
   }finally{scheduleStore.close();}
   await a.run();await b.run();
   const selections=[formManifest,datasetManifest,pptManifest,lingguangManifest,workflowsManifest,jellyManifest,todoManifest,scheduleManifest,feedManifest].flatMap(m=>m.sync!.collections.map(c=>({plugin_id:m.plugin_uuid,collection_id:c.id,schema_version:c.schema_version})));
-  selections.push({plugin_id:CHARACTER_PLUGIN_ID,collection_id:'drafts',schema_version:1});
+  selections.push({plugin_id:CHARACTER_PLUGIN_ID,collection_id:'records',schema_version:1});
   for(const selection of selections){const available=a.status().collections.find(row=>row.selection.plugin_id===selection.plugin_id&&row.selection.collection_id===selection.collection_id);assert.ok(available,selection.plugin_id+' '+selection.collection_id+' '+JSON.stringify(a.status().collections));assert.deepEqual(available.selection,selection);}assert.ok(a.status().collections.some(c=>c.selection.plugin_id==='io.molis.work.module.projects.v1'));assert.equal(a.policy().selections.length,0,'all current owner collections are opt-in');
   await a.save({...a.policy(),selections});for(let round=0;round<4;round++){await a.run();await b.run();}assert.equal(a.status().error,null);assert.equal(b.status().error,null);
   factories.forEach((open,i)=>{const s=open(f.homes[1],project.project_id);try{assert.equal(s.get(ids[i]!).title,'跨设备业务内容');}finally{s.close();}});

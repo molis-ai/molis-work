@@ -3,16 +3,13 @@ import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { pageConfirmAnswerer } from "./fixtures/page-dialog-answers.js";
 
 test("PG-026-S4-03 demo sample warning remains visible until manual refresh and normal success still reloads", { timeout: 60_000 }, async t => {
   const browser = await openGoalBrowser(t, "empty");
   if (!browser) return;
   const { origin, homeDirectory, sessionId, command, evaluate, waitFor, click, navigate, setViewport } = browser;
   await setViewport(1280, 900);
-  t.after(browser.on("Page.javascriptDialogOpening", (event, session) => {
-    assert.equal(event.type, "confirm");
-    void command("Page.handleJavaScriptDialog", { accept: true }, session).catch(() => undefined);
-  }));
   const shelf = await fetch(origin + "/api/platform/shelf/");
   assert.equal(shelf.status, 200); await shelf.text();
   const catalog = resolve(homeDirectory, "plugin-files", "system.shelf", "catalog.json"), saved = await readFile(catalog);
@@ -38,6 +35,8 @@ test("PG-026-S4-03 demo sample warning remains visible until manual refresh and 
     assert.ok((await (await fetch(origin + "/api/settings/projects")).json() as { projects: Array<{ project_id: string }> }).projects.some(project => project.project_id === projectId));
     await navigate(() => command("Page.navigate", { url: origin + "/settings/projects#" + encodeURIComponent(projectId) }, sessionId));
     await waitFor("document.querySelector('[data-demo-action=reset]')?.dataset.bound === '1'");
+    // Rebuilding throws the demo's contents away, so the page asks first; the person goes ahead.
+    await evaluate(`window.pageConfirmAnswer = () => true; ${pageConfirmAnswerer}`);
     await navigate(() => click('[data-demo-action="reset"]'));
     await waitFor("document.querySelector('[data-demo-action=reset]')?.dataset.bound === '1'");
     assert.equal(await evaluate("document.querySelector('[data-demo-error]').hidden"), true);
@@ -441,13 +440,13 @@ test("B27-UI-03 · BL-958 / VUX-30 / VUX-40: narrow settings links stay single-l
     assert.equal(geometry.overflow, false);
     assert.equal(geometry.scrollable, true);
     await evaluate(`document.querySelector('${links}').focus()`);
-    const toConnections = await evaluate<number>(`[...document.querySelectorAll('${links}')].findIndex(link => new URL(link.href).pathname === '/capabilities/connections')`);
+    const toConnections = await evaluate<number>(`[...document.querySelectorAll('${links}')].findIndex(link => new URL(link.href).pathname === '/settings/connections')`);
     assert.ok(toConnections > 0);
     for (let count = 0; count < toConnections; count++) await press("Tab", 9);
-    assert.equal(await evaluate("new URL(document.activeElement.href).pathname"), "/capabilities/connections");
+    assert.equal(await evaluate("new URL(document.activeElement.href).pathname"), "/settings/connections");
     assert.equal(await evaluate("document.querySelector('.settings-nav-body').scrollLeft > 0"), true);
     await navigate(() => press("Enter", 13));
-    assert.equal(await evaluate("location.pathname"), "/capabilities/connections");
+    assert.equal(await evaluate("location.pathname"), "/settings/connections");
     assert.equal(await evaluate("document.querySelector('.settings-content h1').textContent.trim()"), language === "en" ? "Service connections" : "服务连接");
   }
 });

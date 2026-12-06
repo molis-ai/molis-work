@@ -14,6 +14,7 @@ import { ensureStorageSpace } from "@molis-ai/molis-work-storage";
 import { projectReplicationOwner } from "@molis-ai/molis-work-module-projects";
 import { PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { ownersOf } from "./fixtures/isolated-host.js";
+import { pageConfirmAnswerer } from "./fixtures/page-dialog-answers.js";
 import { githubIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 
 /** 项目设置 in the first place's list: from 960px the right end has no project, so this is where a person opens it (POLISH-05 as rewritten, POLISH-71). */
@@ -440,7 +441,8 @@ for (const mode of ["A", "B"] as const) test(`RAC-2848 RAC-2849 FSS-35 ${mode}: 
   if (mode === "B") {
     // FSS-35: choosing a language reloads the page, so with a typed draft it asks first; declining keeps the page, the draft and its focus.
     await b.evaluate(`(() => { window.mcpDraftInput = document.querySelector('[data-mcp-config] [name=label]'); mcpDraftInput.focus();
-      window.asked = []; window.confirm = message => { asked.push(message); return false; };
+      window.asked = []; window.pageConfirmAnswer = title => { asked.push(title); return false; };
+      ${pageConfirmAnswerer}
       const link = document.createElement('a'); link.dataset.uiLanguage = 'en'; link.href = '/locale?lang=en'; document.body.append(link); link.click(); link.remove(); })()`);
     await b.waitFor("window.asked.length === 1 && !globalThis.molisWorkAccountTransition?.preparing");
     assert.deepEqual(await b.evaluate("[document.documentElement.dataset.uiLanguageTag, document.activeElement === mcpDraftInput, mcpDraftInput.value]"), ["zh", true, "PG070 saved server B"]);

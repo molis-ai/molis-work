@@ -123,7 +123,7 @@ export async function automationCandidates(home: string, source: ProjectPluginHo
         || !technical.test(row.name + " " + row.description) || row.source?.kind !== "plugin" || !track(row.source.install_id)) continue;
       rows.push({ category: "roles", key: JSON.stringify([row.ref.owner_id, row.ref.role_id]), title: row.name, names: [row.ref.role_id], match: ["tests", "format", "ci", "frontend"],
         reason: row.description, effect: candidateWord("workbench.automation-candidates.role-effect", locale),
-        requirements: [row.source.title + " · " + row.version.label, row.source.publisher_label, ...row.declares.tools],
+        requirements: [row.version ? row.source.title + " · " + row.version.label : row.source.title, row.source.publisher_label, ...row.declares.tools],
         risk: candidateWord("workbench.automation-candidates.role-risk", locale),
         next: { kind: "role", owner_id: row.ref.owner_id, role_id: row.ref.role_id } });
     }

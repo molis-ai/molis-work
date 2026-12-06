@@ -534,7 +534,7 @@ test("FSS-35 approved library titles and Assistant settings words preserve exact
   ];
   const ids = cases.map(([id, provider]) => `library-index-${provider}:${id}@1`);
   const detail = `library-detail-${cases[1][1]}:dataset.create@1`;
-  const library = `/capabilities/library?project=${encodeURIComponent(b.projectId)}`;
+  const library = `/settings/library?project=${encodeURIComponent(b.projectId)}`;
   await go(library + "&action=dataset.create&version=1");
   await b.waitFor(`!!document.getElementById(${JSON.stringify(detail)})`);
   const libraryTitles = `[...${JSON.stringify(ids)}, ${JSON.stringify(detail)}].map(id => document.getElementById(id)?.textContent)`;

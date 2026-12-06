@@ -24,9 +24,20 @@ export const ASSISTANT_PAGE_MESSAGES_PART = String.raw`  /* ─── What plugi
     return { message_id: raw.message_id, purpose: raw.purpose, source, object, text: typeof raw.text === "string" ? whole(raw.text.trim(), 8000) : "", materials:mats,
       work_id: typeof raw.work_id === "string" && raw.work_id ? raw.work_id : null, executor: typeof raw.executor === "string" && raw.executor ? raw.executor.slice(0, 200) : null, thread: tidyThread(raw.thread) };
   };
+  const delegatedMaterials = new WeakSet();
   const bring = (message) => {
-    (message.materials.length || !message.object ? message.materials : [{ kind: "object", title: message.object.title || message.object.id }]).forEach((item, index) => files.some((file) => file.title === item.title && file.text === item.text) || files.push(Object.assign({ material_id: "msg-" + message.message_id.slice(0, 40) + "-" + index, kind: item.kind || "text", title: item.title, text: item.text,
-      explicit: true, source: { surface: message.source.surface, title: message.source.title } }, message.object ? { object: message.object } : {})));
+    const items = message.materials.length || !message.object ? message.materials : [{ kind: "object", title: message.object.title || message.object.id }];
+    items.forEach((item, index) => {
+      let material = files.find(file => file.title === item.title && file.text === item.text
+        && file.object?.kind === message.object?.kind && file.object?.id === message.object?.id && file.object?.version === message.object?.version
+        && file.source?.surface === message.source.surface && file.source?.plugin_id === message.source.plugin_id);
+      if (!material) {
+        material = { material_id: "msg-" + message.message_id.slice(0, 40) + "-" + index, kind: item.kind || "text", title: item.title, text: item.text,
+          explicit: true, source: message.source, ...(message.object ? { object: message.object } : {}) };
+        files.push(material);
+      }
+      if (message.purpose === "delegate" && message.object) delegatedMaterials.add(material);
+    });
     paintMats();
   };
   const showOffer = (message, unconfirmed) => stepRow?.offer(message, unconfirmed); ${ASSISTANT_THREAD_REPLY_SCRIPT}

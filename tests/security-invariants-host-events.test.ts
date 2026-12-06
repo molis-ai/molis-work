@@ -107,17 +107,17 @@ async function platform(t: TestContext, extra: ReturnType<typeof probe>[] = [], 
   const installOf = (pluginId: string) => running.runtime.list().find(install => install.plugin_id === pluginId)!;
   let counter = 0;
   /** A plugin operation `who` asks for now, still waiting for a person. */
-  const request = (who: ReturnType<typeof probe>, projectId = DEMO_PROJECT_ID, expiresAt: string | null = null, writes = true) => {
+  const request = (who: ReturnType<typeof probe>, projectId = DEMO_PROJECT_ID, writes = true) => {
     const reviewId = `review-${++counter}`, pluginId = who.definition.manifest.plugin_uuid, asked = who.state.activation;
     queue.request({ reference: { owner: { kind: "agent-review" as const, project_id: projectId, plugin_id: pluginId, install_id: installOf(pluginId).install_id }, id: reviewId, version: "proposal-1" }, review_id: reviewId, run: null, project_id: projectId, plugin_id: pluginId, kind: "operation",
       operation: { kind: "git-operation", operation_id: `operation-${counter}`, workspace_id: "w", writes_workspace: writes, directory: "/repo", plugin_text: { literal: "Probe" } },
-      document: { kind: "operation", title_text: { literal: "Commit" }, action_text: { literal: "提交暂存区" }, fields: [] }, requested_at: "2026-10-22T00:00:00Z", expires_at: expiresAt },
+      document: { kind: "operation", title_text: { literal: "Commit" }, action_text: { literal: "提交暂存区" }, fields: [] }, requested_at: "2026-10-22T00:00:00Z" },
     { plugin_id: pluginId, install_id: installOf(pluginId).install_id, kind: "git-operation", holds: () => asked.live });
     return reviewId;
   };
   /** A plugin operation `who` asks for now, approved by a person and handed to its execution owner. */
   const ask = async (who: ReturnType<typeof probe>, projectId = DEMO_PROJECT_ID, writes = true) => {
-    const reviewId = request(who, projectId, null, writes);
+    const reviewId = request(who, projectId, writes);
     await queue.respond({ review_id: reviewId, version: "proposal-1", decision: "approve", actor_id: "owner" });
     queue.consumeApproval(reviewId);
     return reviewId;
@@ -277,13 +277,13 @@ test("X6-06 S-54 an Agent's own change sends no settlement to anyone, and a revi
   const watching = watcher(W);
   const { queue, asker, bystander, deaf, settled } = await platform(t, [watching], places({ "run-1": "/repo" }));
   queue.request({ reference: { owner: { kind: "agent-review" as const, project_id: DEMO_PROJECT_ID, plugin_id: A, install_id: "install" }, id: "agent-own", version: "proposal-1" }, review_id: "agent-own", run: { run_id: "run-1", session_id: "s-1" }, project_id: DEMO_PROJECT_ID, plugin_id: A, kind: "command",
-    document: { kind: "command", command: "npm", args: ["test"], cwd: ".", timeout_ms: 30000, env_allowlist: ["PATH"] }, requested_at: "2026-10-22T00:00:00Z", expires_at: null });
+    document: { kind: "command", command: "npm", args: ["test"], cwd: ".", timeout_ms: 30000, env_allowlist: ["PATH"] }, requested_at: "2026-10-22T00:00:00Z" });
   await queue.respond({ review_id: "agent-own", version: "proposal-1", decision: "approve", actor_id: "owner" });
   queue.consumeApproval("agent-own");
   queue.settle("agent-own", { ok: true });
   const restored = { reference: { owner: { kind: "agent-review" as const, project_id: DEMO_PROJECT_ID, plugin_id: A, install_id: "install" }, id: "restored", version: "proposal-1" }, review_id: "restored", run: null, project_id: DEMO_PROJECT_ID, plugin_id: A, kind: "operation" as const,
     operation: { kind: "git-operation", operation_id: "operation-restored", workspace_id: "w", writes_workspace: true, directory: "/repo", plugin_text: { literal: "Probe" } },
-    document: { kind: "operation" as const, title_text: { literal: "Commit" }, action_text: { literal: "提交暂存区" }, fields: [] }, requested_at: "2026-10-22T00:00:00Z", expires_at: null };
+    document: { kind: "operation" as const, title_text: { literal: "Commit" }, action_text: { literal: "提交暂存区" }, fields: [] }, requested_at: "2026-10-22T00:00:00Z" };
   queue.restoreDecision(restored, { status: "approved", decided_by: "owner", decided_at: "2026-10-22T00:00:00Z", note: null });
   queue.settle("restored", { ok: true }, { restored: true });
   queue.restoreDecision({ ...restored, review_id: "restored-later", reference: { ...restored.reference, id: "restored-later" } }, { status: "approved", decided_by: "owner", decided_at: "2026-10-22T00:00:00Z", note: null });
@@ -314,7 +314,7 @@ test("RAC-331 BL-366 S-54 an Agent's approved write is announced to the workspac
   const agent = (document: Parameters<AgentReviewQueue["request"]>[0]["document"], options: { run?: string; project?: string } = {}) => {
     const reviewId = `agent-${++counter}`;
     queue.request({ reference: { owner: { kind: "agent-review" as const, project_id: options.project ?? DEMO_PROJECT_ID, plugin_id: A, install_id: "install" }, id: reviewId, version: "proposal-1" }, review_id: reviewId, run: { run_id: options.run ?? "run-1", session_id: "s-1" }, project_id: options.project ?? DEMO_PROJECT_ID, plugin_id: A,
-      kind: document.kind, document, requested_at: "2026-10-23T00:00:00Z", expires_at: null });
+      kind: document.kind, document, requested_at: "2026-10-23T00:00:00Z" });
     return reviewId;
   };
   const approve = async (reviewId: string) => { await queue.respond({ review_id: reviewId, version: "proposal-1", decision: "approve", actor_id: "owner" }); queue.consumeApproval(reviewId); return reviewId; };
@@ -359,7 +359,7 @@ test("RAC-331 BL-366 S-54 an Agent's write still being placed when the Host stop
   const forwarder = reviewSettlementForwarder(running.hostEvents);
   forwarder.update(listener => observeReviewSettlements(queue, DEMO_PROJECT_ID, listener, places({ "run-1": "/repo" }, gate)));
   queue.request({ reference: { owner: { kind: "agent-review" as const, project_id: DEMO_PROJECT_ID, plugin_id: A, install_id: "install" }, id: "late", version: "proposal-1" }, review_id: "late", run: { run_id: "run-1", session_id: "s-1" }, project_id: DEMO_PROJECT_ID, plugin_id: A, kind: "text-edit",
-    document: { kind: "text-edit", target_path: "a.ts", exists: true, before_text: "a", after_text: "b" }, requested_at: "2026-10-23T00:00:00Z", expires_at: null });
+    document: { kind: "text-edit", target_path: "a.ts", exists: true, before_text: "a", after_text: "b" }, requested_at: "2026-10-23T00:00:00Z" });
   await queue.respond({ review_id: "late", version: "proposal-1", decision: "approve", actor_id: "owner" });
   queue.consumeApproval("late");
   queue.settle("late", { ok: true });
@@ -549,12 +549,12 @@ test("X6-12 S-54 every settled workspace operation is announced, whatever its ou
   await settled();
   assert.equal(watching.heard().length, 3, "a failed or unknown operation may have written part of its change");
   assert.equal(asker.heard().length, 3, "and the asker hears each of its own settlements");
-  // Rejected, withdrawn or expired: decided without running, so never settled.
-  const rejected = request(asker), cancelled = request(asker), expired = request(asker, DEMO_PROJECT_ID, "2000-01-01T00:00:00Z");
+  // S-54: only execution can produce a settlement, including when a request has been waiting for a person.
+  const rejected = request(asker), cancelled = request(asker), pending = request(asker);
   await queue.respond({ review_id: rejected, version: "proposal-1", decision: "reject", actor_id: "owner" });
   queue.cancel(cancelled, "已撤回");
-  assert.equal(queue.receipt(expired)?.status, "expired");
-  for (const reviewId of [rejected, cancelled, expired]) assert.throws(() => queue.settle(reviewId, { ok: true }), { message: /没有消费过批准的操作不能记录执行结果/ });
+  assert.equal(queue.receipt(pending)?.status, "pending");
+  for (const reviewId of [rejected, cancelled, pending]) assert.throws(() => queue.settle(reviewId, { ok: true }), { message: /没有消费过批准的操作不能记录执行结果/ });
   await settled();
   assert.equal(watching.heard().length, 3);
   // The asker stopped after asking: the operation ran all the same, so the others still hear of it, and the asker does not.

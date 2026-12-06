@@ -102,7 +102,7 @@ export function createSearchHost(ports: SearchHostPorts): SearchHost {
   const knowledge = createKnowledgeHost({ homeDirectory: ports.homeDirectory, index, clientFor, ownerContext, backgroundReady: projectId => Boolean(backgroundProject(projectId)), sessionLifecycle: ports.sessionLifecycle,
     search: { query: (access, input) => service.query({ ...access, client: searchClient(access.client) }, input), indexedCatalog: access => service.indexedCatalog(access) },
     ...(ports.onError ? { onError: ports.onError } : {}) });
-  const disposers = [{ provider: { provider_id: SEARCH_PROVIDER_ID, title: "搜索", kind: "system" as const }, definitions: Object.values(searchActions), handlers },
+  const disposers = [{ provider: { provider_id: SEARCH_PROVIDER_ID, title: "搜索", title_text: { owner: "workbench", key: "workbench.provider.search" }, kind: "system" as const }, definitions: Object.values(searchActions), handlers },
     knowledge.registration].map(registration => ports.registry.registerProvider(registration));
   let closed = false;
   // A deleted project's entries leave the index with it; the index is derived, so this needs no label in the dialog.

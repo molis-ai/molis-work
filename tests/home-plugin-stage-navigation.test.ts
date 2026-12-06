@@ -69,7 +69,7 @@ const entryOf = (html: string, pluginId: string) => {
 };
 /** The switcher group its tile is in. */
 const groupOf = (html: string, pluginId: string) => new RegExp(`data-plugin-tile="${escaped(pluginId)}"(?: data-rail-group="([^"]+)")?`, "u").exec(html)?.[1];
-const directoryEntry = (html: string, pluginId: string) => (JSON.parse(/<script type="application\/json" data-plugin-directory>(.*?)<\/script>/su.exec(html)?.[1] ?? "[]") as { id: string }[])
+const directoryEntry = (html: string, pluginId: string) => (JSON.parse(/<script type="application\/json" data-plugin-directory>(.*?)<\/script>/su.exec(html)?.[1] ?? "[]") as { id: string; icon: string }[])
   .find(entry => entry.id === pluginId);
 const surfaceOf = (entry: string) => /data-work-surface-open="([^"]+)"/u.exec(entry)?.[1];
 const stagesOf = (html: string) => [...html.matchAll(/<section class="desktop-work-surface plugin-stage-shell" data-work-surface="([^"]+)"[^>]* data-installed-plugin="([^"]+)" data-plugin-page-source="([^"]+)"[^>]* data-deferred-surface hidden><script type="application\/json" data-plugin-document>/gu)]
@@ -96,17 +96,15 @@ test("RAC-2620 B2R-08 the switcher gives each package installed in the project i
   assert.ok(first && second, "both packages are in the project's switcher");
   assert.ok(first.includes(icon("book")) && !first.includes(icon("package")), "the icon the package picked");
   assert.ok(second.includes(icon("package")), "no icon picked, the default");
-  for (const id of [PACKAGE_PLUGIN_ID, SECOND_PLUGIN_ID]) {
+  for (const [id, expectedIcon] of [[PACKAGE_PLUGIN_ID, "book"], [SECOND_PLUGIN_ID, "package"]] as const) {
     const surface = packageSurface(project.text, id)!;
     assert.notEqual(groupOf(project.text, surface), "personal");
     const entry = directoryEntry(project.text, surface);
     assert.ok(entry && !Object.hasOwn(entry, "personal"));
+    assert.equal(entry.icon, expectedIcon, "BL-912: the tab directory carries the package's stage icon or the default");
     // A package installed in the project supplies its own stage: its tile has no membership toggle (the Home's went in batch 109-3).
     assert.ok(!project.text.includes(`data-plugin-toggle="${surface}"`) && !project.text.includes(`data-plugin-toggle="${id}"`));
   }
-  const stageTag = (pluginId: string) => new RegExp(`<section [^>]*data-installed-plugin="${pluginId.replaceAll(".", "\\.")}"[^>]*>`, "u").exec(project.text)?.[0];
-  assert.ok(stageTag(PACKAGE_PLUGIN_ID)?.includes('data-installed-plugin-icon="book"'), "BL-912: the stage tells the tab strip the icon the package picked");
-  assert.ok(stageTag(SECOND_PLUGIN_ID) && !stageTag(SECOND_PLUGIN_ID)!.includes("data-installed-plugin-icon"), "BL-912: no icon picked, the tab keeps the default");
 });
 
 test("RAC-2621 a package that has only a stage view has no side tab; its entry opens its stage, which is a page of its own, and two packages open two stages", mac, async t => {

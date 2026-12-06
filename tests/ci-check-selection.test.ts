@@ -116,7 +116,7 @@ test("CIP-05 shell and account-login checks follow their own inputs", () => {
   assert.equal(decideChecks({ affected: change("docs/guide.md") }).account_login.mode, "none");
 });
 
-const modes = { documentation_mode: "only", gate_rules_mode: "none", shell_mode: "none", account_login_mode: "none", native_mode: "none", security_mode: "none", product_mode: "none" };
+const modes = { documentation_mode: "only", gate_rules_mode: "none", shell_mode: "none", account_login_mode: "none", native_mode: "none", security_mode: "none", macos_mode: "none", product_mode: "none" };
 const scope = (event: string, result = "success", extra: Record<string, string> = {}) => ({ "github.event_name": event, "needs.queue-check.result": "skipped", "needs.queue-check.outputs.verified": "", "needs.build.result": "success", "needs.test-selection.result": result, ...Object.fromEntries(Object.entries({ ...modes, ...extra }).map(([k, v]) => [`needs.test-selection.outputs.${k}`, v])) });
 const skipped = ["build", "account-login", "gate-rules", "native-checks", "shell-checks", "security-invariants", "security-invariants-macos", "product-subset"];
 test("CIP-01 CIP-02 CIP-04 workflow skips only successful scoped work, retains health gates and secrets, and uses the merge-group base", () => {

@@ -161,14 +161,9 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
   return {
     async read(ref) {
       const pending = await runtime.effects.pendings.read(ref);
-      if (!pending) return undefined;
+      if (!pending || pending.expiresAtMs === undefined) return pending;
       const clock = await host.readClock();
-      let expiresAtWallMs = state.deadlines.get(ref.id);
-      if (expiresAtWallMs === undefined && pending.expiresAtMs !== undefined) {
-        expiresAtWallMs = clock.wallTimeMs + Math.max(0, pending.expiresAtMs - clock.monotonicMs);
-        state.deadlines.set(ref.id, expiresAtWallMs);
-      }
-      return { ...pending, ...(expiresAtWallMs === undefined ? {} : { expiresAtWallMs }) };
+      return { ...pending, expiresAtWallMs: clock.wallTimeMs + pending.expiresAtMs - clock.monotonicMs };
     },
     canAnswer(ref) {
       // EffectChain.whenSettled and ordinary Pending waits have different
@@ -277,7 +272,7 @@ export function createReviewMemory(deps: Pick<ReviewDeps, "index" | "options">) 
     const request = deps.options.reviewQueue!.get(receipt.review_id);
     if (!request) throw new Error("原审查请求不可读取，不能保存决定");
     const saved = { status: receipt.status, decided_by: receipt.decided_by, decided_at: receipt.decided_at, note: receipt.note,
-      requested_at: request.requested_at, expires_at: request.expires_at };
+      requested_at: request.requested_at };
     if (isDeepStrictEqual((await deps.index.read(sessionId))?.review_decisions?.[pendingId], saved)) return;
     await deps.index.update(sessionId, index => {
       if (saved.status === "pending") assertPending?.();
@@ -370,7 +365,7 @@ export function restoreReviewHistory(deps: ReviewDeps, pendings: ProloguePending
         const document = await pendings.document(restored), previous = current.review_decisions?.[pending.ref.id];
         const request = { review_id: reference.id, reference, run: { session_id: pending.origin!.session!, run_id: pending.origin!.run! },
           project_id: projectId, plugin_id: current.owner.plugin_id, kind: document.kind, document,
-          requested_at: previous?.requested_at ?? new Date(effect.preparedAtMs).toISOString(), expires_at: previous?.expires_at ?? null };
+          requested_at: previous?.requested_at ?? new Date(effect.preparedAtMs).toISOString() };
         const decision = previous && previous.status !== "pending" ? previous : { status: "cancelled" as const, decided_by: null, decided_at: null,
           note: "历史操作没有可恢复的批准；保留原提案供核对，不会重新执行" };
         return { request, decision };
@@ -381,7 +376,7 @@ export function restoreReviewHistory(deps: ReviewDeps, pendings: ProloguePending
         const subject = effect.proposal.subject;
         const document = presentToolReview({ kind: "tool-operation", tool: subject.what === "tool" ? subject.name : effect.proposal.kind, summary: effect.proposal.summary }, []);
         queue.restoreUnreadableDecision({ review_id: reference.id, reference, run: { session_id: pending.origin.session, run_id: pending.origin.run },
-          project_id: projectId, plugin_id: index.owner.plugin_id, kind: document.kind, document, requested_at: new Date(effect.preparedAtMs).toISOString(), expires_at: null }, readPrevious);
+          project_id: projectId, plugin_id: index.owner.plugin_id, kind: document.kind, document, requested_at: new Date(effect.preparedAtMs).toISOString() }, readPrevious);
         deps.state.reviewEffects.set(reference.id, effect.ref);
         continue;
       }
@@ -422,7 +417,7 @@ export function restoreReviewHistory(deps: ReviewDeps, pendings: ProloguePending
       if (receipt?.status === "rejected" && ["denied", "cancelled", "failed"].includes(effect.state)) queue.confirmDecisionClosed(request.review_id);
       if (["denied", "cancelled", "failed", "completed"].includes(effect.state)) deps.state.actionReviews.get(effect.proposal.origin?.session ?? "")?.releaseEffect(effect);
       const latest = queue.receipt(request.review_id);
-      if (latest && ["cancelled", "expired"].includes(latest.status) && effect.pending?.origin?.session) {
+      if (latest?.status === "cancelled" && effect.pending?.origin?.session) {
         await remember(effect.pending.origin.session, effect.pending.ref.id, latest);
       }
     }

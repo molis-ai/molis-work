@@ -1,4 +1,6 @@
 import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
+import { draftTextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pluginArtifactErrors } from "./plugin-errors.js";
 import type {
   PluginArtifactClient, PluginArtifactWriter, PluginStartContext, PluginProcessItemClient,
@@ -46,8 +48,16 @@ export function createPluginArtifactClient(input: Omit<PluginArtifactOperationsI
     plugin_install_id: context.install_id, permissions: manifest.permissions.map(item => item.permission), allowed_actions: definitions };
   const readAccess = { execution: "sync", availability: () => available("artifact:read") } as const;
   const writeAccess = { execution: "sync", availability: () => available("artifact:write") } as const;
+  const pluginOwner = manifest.name_text !== undefined ? draftTextOwner(manifest) : null;
+  const boundName = pluginOwner && manifest.name_text !== undefined ? tryOwnedTextRef(manifest.name_text, pluginOwner) : null;
+  const pluginNameRef: OwnedTextRef = boundName
+    ? ("literal" in boundName ? boundName : { ...boundName, fallback: boundName.fallback ?? manifest.name })
+    : { literal: manifest.name };
   const dispose = input.actions.registry.registerProvider({
-    provider: { provider_id: providerId, title: `${manifest.name} · 成果 SDK`, kind: "system", project_id: input.actions.project_id },
+    provider: { provider_id: providerId, title: `${manifest.name} · 成果`,
+      title_text: { owner: "workbench", key: "workbench.provider.artifacts-plugin-sdk" },
+      title_args: { plugin: pluginNameRef },
+      kind: "system", project_id: input.actions.project_id },
     definitions,
     availability: call => call.actor_id === actor_id && call.plugin_install_id === context.install_id
       ? { available: true } : denied("成果 SDK 属于其他安装实例或用户"),

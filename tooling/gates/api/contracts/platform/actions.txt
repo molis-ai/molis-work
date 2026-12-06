@@ -666,7 +666,7 @@ export interface ActionNamedSkills {
     readonly install_id: string;
     readonly action: ExactActionReference;
     readonly from: "page" | "host";
-    readonly refs: readonly SkillSelection[];
+    readonly refs: readonly SkillRef[];
 }
 
 export type ActionProgressEvent = Parameters<NonNullable<ActionCallContext["on_progress"]>>[0];
@@ -676,6 +676,7 @@ export interface ActionProvider {
     readonly provider_id: string;
     readonly title: string;
     readonly title_text?: OwnedTextRef;
+    readonly title_args?: Readonly<Record<string, OwnedTextRef>>;
     readonly text_prefix?: string;
     readonly kind: "system" | "plugin" | "mcp";
     readonly project_id?: string;
@@ -760,7 +761,7 @@ export interface ActionSceneClient {
 
 export interface ActionSceneConfigureOptions {
     readonly provider_id: string;
-    readonly expected_revision: string | null;
+    readonly expected_revision?: string | null;
     readonly required_permissions?: readonly string[];
     readonly before_write?: () => void | Promise<void>;
 }
@@ -884,7 +885,7 @@ export type ActionSchema = Readonly<Record<string, unknown>>;
 
 export interface ActionSkillRound {
     readonly consumer?: string;
-    readonly named: readonly SkillSelection[];
+    readonly named: readonly SkillRef[];
     readonly engine?: "builtin" | "local";
     readonly round?: string;
     readonly auto?: false;
@@ -4692,7 +4693,7 @@ export declare const SUBJECT_STATE_TYPE = "molis.subject-state.v1";
 
 export type SceneConfigurationInput = {
     binding_id: string;
-    expected_revision: string | null;
+    expected_revision?: string | null;
     judgment: ActionReference & {
         provider_id: string;
     };
@@ -5750,7 +5751,7 @@ export interface WorkExecutorRunStart {
     session_id: string;
     task: string;
     resume_answer?: import("services/agent-host-start").AgentStartRequest["resume_answer"];
-    skills?: SkillSelection[];
+    skills?: SkillRef[];
 }
 
 export interface WorkExecutorRunStarted {

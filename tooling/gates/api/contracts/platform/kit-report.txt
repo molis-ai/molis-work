@@ -142,7 +142,8 @@ export type KitReportedEntry = (KitReportedCommon & {
         edited: boolean;
         roles: KitRoleRef[];
     };
-}) | (KitReportedCommon & {
+}) | (Omit<KitReportedCommon, "version"> & {
+    version?: KitVersion;
     kind: "role";
     ref: KitRoleRef;
     role: {
@@ -194,6 +195,7 @@ export type KitSource = {
     version: string;
     install_id: string;
     publisher_label: string;
+    trust: SkillPackTrust;
 } | {
     kind: "system";
     module: string;
@@ -206,7 +208,6 @@ export type KitSource = {
     kind: "character";
     role: PersonalCharacterRef | ProjectCharacterMemberRef;
     title: string;
-    revision: number;
 } | {
     kind: "mcp_server";
     owner: "project" | "connection";
@@ -254,4 +255,6 @@ export interface KitVersion {
 export declare function defineKitReportAction(capabilityId: string, version: number, title: string, permissions: string[], options?: {
     scope?: "project" | "home";
     audiences?: ActionAudience[];
+    title_text?: TextRef;
+    description_text?: TextRef;
 }): ActionDefinition<KitReportInput, KitReport>;

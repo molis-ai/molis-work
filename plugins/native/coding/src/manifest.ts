@@ -31,7 +31,7 @@ import { codingSync } from './session-replication.js';
 import { codingBackgroundTasks } from "./home-background.js";
 import { codingWorkEventsAction } from "./work-events.js";
 import { codingResultDocument } from "./contract.js";
-import { CODING_PROJECT_DATABASE } from "./database.js";
+import { CODING_DATABASE } from "./database.js";
 
 import { codingPresentation, codingPresentationActions } from "./presentation.js";
 export const CODING_PLUGIN_ID = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
@@ -154,8 +154,8 @@ export const codingManifest: PluginManifest = {
     subscribes: [{ event_type_id: HOST_AGENT_CONTINUATION_READY_EVENT, type_version: 1 }],
   },
   agent: codingAgentManifest,
-  databases: { project: CODING_PROJECT_DATABASE },
-  // Its sessions in the list of background work, as rows of the platform's summary table in the partition's main database (V17).
+  databases: { partition: CODING_DATABASE },
+  // Its sessions in the list of background work, as rows of the overview table in its own library (`overviewRows`, store.ts).
   overview_projection: { kinds: ["background_task"] },
   // What runs on after the call that set it off, each stopping with the activation. PG-038: an accepted round is followed until it
   // settles, and a step's wait, once over, starts the session's next round (start-round.ts, wake-loop.ts). The session state and goal

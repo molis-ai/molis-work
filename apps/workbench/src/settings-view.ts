@@ -11,7 +11,7 @@ import type { AgentDefinitionSource } from "@molis-ai/molis-work-contracts/servi
 /** Transient UI words from verified registrations; language previews omit prompt bodies and user content. */
 export type AgentDisplayModel = Record<string, { source: AgentDefinitionSource;
   roles: Record<string, { version: number; name: string; purpose: string }>;
-  prompts: Record<string, { version: number; title: string; purpose: string }> }>;
+  prompts: Record<string, { version: number; title: string; purpose: string; used_by?: string[] }> }>;
 export interface WebSettingsProject extends WebProjectNavigation {
   database_path: string;
   source: "created";
@@ -55,7 +55,7 @@ export interface DynamicPluginSettingsNavItem {
 export interface MolisWorkSettingsView {
   agent_display_model?: AgentDisplayModel;
   section: WebSettingsSection | string;
-  capabilities?: import("./capabilities.js").CapabilitiesView;
+  capabilities?: import("./settings-capability-library.js").CapabilitiesView;
   functions_settings?: Omit<import("./judgment-rules/settings-ui.js").FunctionsSettingsUiModel, "primitives">;
   plugin_settings_html?: string;
   /** Settings sections declared dynamically by running third-party / installed plugins (`settings_entries`). */

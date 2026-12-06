@@ -11,7 +11,7 @@ import { PluginInstallService, PluginPackageStore, readCodePackage } from "@moli
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { packageAuthor, packageFiles, packageMethod, payloadOf, type PackageFiles } from "./fixtures/code-package.js";
 
-// S-105: a signed package's methods (SKP-08, SKC-03) are complete Skill declarations whose bodies are the package's own files. A code
+// S-105: a package's methods (SKP-08, SKC-03) are complete Skill declarations whose bodies are the package's own files. A code
 // package (batch 113 X-2a) ships its methods under `skills/<skill_id>/SKILL.md` and nothing else of an Agent's text: what it declares
 // wrongly is refused by the install preview before anything is written.
 
@@ -34,7 +34,7 @@ function rawPackage(payload: PluginPackagePayload): PluginPackageBundle {
 }
 
 async function previewHarness() {
-  const home = await mkdtemp(join(tmpdir(), "signed-text-preview-")), ledger = new MemoryPluginConsentLedger();
+  const home = await mkdtemp(join(tmpdir(), "package-text-preview-")), ledger = new MemoryPluginConsentLedger();
   const writes: string[] = [];
   const service = new PluginInstallService({ ledger, packages: new PluginPackageStore(home), installed: async () => [], control: async () => ({ state: "disabled" }),
     installInProject: async () => { writes.push("project"); } });
@@ -58,7 +58,7 @@ test("SKP-08 SKC-03 a code package method declares its tools as any plugin's met
   assert.deepEqual(readCodePackage(payload).manifest.methods![0]!.tools, ["find-capabilities"]);
 });
 
-// RAC-2637 S-105, SKP-08, SKC-03: a signed method is a complete Skill declaration; any other key, a tool outside the business tools, a missing body
+// RAC-2637 S-105, SKP-08, SKC-03: a packaged method is a complete Skill declaration; any other key, a tool outside the business tools, a missing body
 // path or a missing `description` / `applies_to` is refused before anything is written.
 for (const [label, change, refusal] of [
   ["an unknown key", { unknown: "forbidden" }, /不能写 "unknown"/],
@@ -113,10 +113,7 @@ test("SKP-08 SKC-03 a packaged method whose body file is missing is refused nami
   });
 });
 
-// RAC-2637 S-105: the Agent block of a code package is read by the one Manifest parser every plugin's is read by; a field the contracts do
-// not know, in the block, a role or prompt entry, the sub-Agent block or a sub-Agent role entry, is refused before anything is written, for a
-// built-in plugin's Manifest alike.
-test("RAC-2637 S-105 an Agent block field the contracts do not know is refused before any install effect, for every plugin alike", async () => {
+test("RAC-2637 S-105 extra Agent fields permit preview and supply neither prompt bodies nor permissions", async () => {
   const agent = (stray: boolean) => ({
     roles: [{ role_id: "reviewer", version: 1, name: "审阅", ...(stray ? { grants: "all" } : {}) }],
     prompts: [{ prompt_id: "reviewer", version: 1, ...(stray ? { body: "agent/reviewer.md" } : {}) }, { prompt_id: "checker", version: 1 }],
@@ -124,19 +121,29 @@ test("RAC-2637 S-105 an Agent block field the contracts do not know is refused b
       ...(stray ? { budget: 0 } : {}) },
     ...(stray ? { execution: "anything" } : {}),
   });
-  const stray = ["agent.execution", "agent.prompts[0].body", "agent.roles[0].grants", "agent.subagents.budget", "agent.subagents.roles[0].sandbox"];
-  const strayProblems = (problems: unknown) => ((problems ?? []) as Array<{ path?: string; reason: string }>)
-    .filter(problem => problem.reason.startsWith("不认识字段")).map(problem => problem.path).sort();
-  const clean = textPackage(undefined, manifest => { Object.assign(manifest, { agent: agent(false) }); });
-  assert.deepEqual(readCodePackage(clean.payload).manifest.agent!.roles.map(role => role.role_id), ["reviewer"]);
-  const { payload } = textPackage(undefined, manifest => { Object.assign(manifest, { agent: agent(true) }); });
-  assert.deepEqual(strayProblems(refusalOf(() => readCodePackage(payload)).problems), stray);
+  const author = packageAuthor();
+  const clean = textPackage(author, manifest => { Object.assign(manifest, { agent: agent(false) }); });
+  const { payload } = textPackage(author, manifest => { Object.assign(manifest, { agent: agent(true) }); });
+  const read = readCodePackage(payload), cleanRead = readCodePackage(clean.payload);
+  assert.deepEqual(cleanRead.manifest.agent!.roles.map(role => role.role_id), ["reviewer"]);
+  assert.deepEqual(read.agentBodies, cleanRead.agentBodies);
+  assert.deepEqual(read.agentBodies.map(body => body.entry_id), [METHOD]);
+  const parsed = parsePluginManifest(payload.manifest);
+  assert.deepEqual(parsed.agent!.roles.map(role => role.role_id), ["reviewer"]);
+  assert.deepEqual(parsed.agent!.subagents!.roles.map(role => role.role_id), ["checker"]);
   const h = await previewHarness();
   try {
-    await assert.rejects(h.service.preview({ bundle: rawPackage(payload) }, previewWho), /不认识字段/); h.unchanged();
+    const preview = await h.service.preview({ bundle: rawPackage(payload) }, previewWho);
+    const baseline = await h.service.preview({ bundle: rawPackage(clean.payload) }, previewWho);
+    assert.deepEqual(preview.preview.permissions, baseline.preview.permissions);
+    assert.deepEqual(preview.preview.declarations, baseline.preview.declarations);
+    h.unchanged();
   } finally { await h.close(); }
-  // The same Manifest, as a built-in plugin's registration hands it over: the same parser, the same refusal.
-  assert.deepEqual(strayProblems(refusalOf(() => parsePluginManifest({ ...readCodePackage(clean.payload).manifest, agent: agent(true) })).problems), stray);
+  assert.throws(() => parsePluginManifest({ ...payload.manifest, agent: { ...agent(true), prompts: [{ prompt_id: "reviewer", version: 1, layer: "task" }] } }), /不能声明为 task 层/);
+  assert.throws(() => parsePluginManifest({ ...payload.manifest, databases: { foreign: {} } }), /databases.*foreign/);
+  const ownerFiles = { read_permission: "storage:private", write_permission: "storage:private", entries: [{ name: "notes", kind: "directory" }] };
+  assert.doesNotThrow(() => parsePluginManifest({ ...payload.manifest, owner_files: ownerFiles }));
+  assert.throws(() => parsePluginManifest({ ...payload.manifest, owner_files: { ...ownerFiles, foreign: true } }), /owner_files.*foreign/);
 });
 
 test("RAC-383 S-84 every file outside the code package format is named, quoted and cut to 200 units", async () => {

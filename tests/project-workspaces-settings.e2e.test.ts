@@ -44,10 +44,10 @@ test("SSC-03 SSC-24 SSC-26 SSC-27 inputs and output: add, make output, refuse a 
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false }, sessionId);
   await navigate(() => command("Page.navigate", { url: origin + prefix + "/" }, sessionId));
   assert.equal(await evaluate("!!document.querySelector('[data-plugin-strip] [data-plugin-id=workspace]')"), false);
-  t.diagnostic("open 输入与输出 in the workbench's settings");
+  t.diagnostic("open 文件夹 in the workbench's settings");
   await click(".navigator-project-settings");
   await waitFor("!!document.querySelector('[data-directory-panel=project-settings] [data-settings-section=workspaces]')");
-  assert.match(await evaluate<string>("document.querySelector('[data-directory-panel=project-settings] [data-settings-section=workspaces]').textContent"), /输入与输出/);
+  assert.match(await evaluate<string>("document.querySelector('[data-directory-panel=project-settings] [data-settings-section=workspaces]').textContent"), /文件夹/);
   await click("[data-directory-panel=project-settings] [data-settings-section=workspaces]");
   await waitFor(ready);
   // The one output is the default output directory, named so; it is made only when first used (SSC-24).

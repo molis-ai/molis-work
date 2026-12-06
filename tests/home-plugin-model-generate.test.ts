@@ -83,7 +83,7 @@ const askOf = (pluginId: string) => prefixOf(pluginId) + "ask";
  * the instruction it names, by id and owner, and the notes as data. An id it did not register is sent as the author would forge it.
  */
 function askingPackage(pluginId: string, prompts = [{ id: "summary", body: "Summarize the notes." }]) {
-  const instructions = prompts.map(prompt => ({ owner_id: pluginId, prompt_id: prompt.id, version: 1, title: prompt.id, purpose: "Ask the model", used_by: ["Ask"], body: prompt.body }));
+  const instructions = prompts.map(prompt => ({ owner_id: pluginId, prompt_id: prompt.id, version: 1, title: prompt.id, purpose: "Ask the model", used_by: [{ literal: "Ask" }], body: prompt.body }));
   const ask = { capability_id: "fixture.notes.ask", version: 1, operation: "command", action: { title: "Ask", description: "Ask the model about the notes.", scope: "project", kind: "operation",
     effect: "local_write", scheduling: "concurrent", audiences: ["user"], permissions: ["storage:private", "model:invoke"], subject_kinds: [],
     input_schema: { type: "object", properties: { prompt: { type: "string", maxLength: 40 }, owner: { type: "string" } }, required: ["prompt"] }, output_schema: { type: "string" } } };

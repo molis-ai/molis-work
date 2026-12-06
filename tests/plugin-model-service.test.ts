@@ -58,8 +58,8 @@ interface ProbeOptions {
 function probe(options: ProbeOptions = {}) {
   const { name = "modelprobe", version = "1.0.0", declares = true, execution, atStart } = options;
   const pluginId = options.pluginId ?? idOf(name);
-  const summarize = defineInstructionPrompt({ owner_id: pluginId, prompt_id: "summarize", version: 1, title: "摘要", purpose: "把材料压成一句话", used_by: ["探针"], body: "把下面的材料压成一句话。" });
-  const tone = defineInstructionPrompt({ owner_id: pluginId, prompt_id: "tone", version: 1, title: "语气", purpose: "让回答保持平实", used_by: ["探针"], body: "回答要平实、简短。" });
+  const summarize = defineInstructionPrompt({ owner_id: pluginId, prompt_id: "summarize", version: 1, title: "摘要", purpose: "把材料压成一句话", used_by: [{ literal: "探针" }], body: "把下面的材料压成一句话。" });
+  const tone = defineInstructionPrompt({ owner_id: pluginId, prompt_id: "tone", version: 1, title: "语气", purpose: "让回答保持平实", used_by: [{ literal: "探针" }], body: "回答要平实、简短。" });
   const instructions = options.instructions?.(pluginId) ?? [summarize, tone];
   const shape = { scope: "project" as const, audiences: ["user" as const], subject_kinds: [], kind: "operation" as const, effect: "local_write" as const,
     input_schema: { type: "object" } as const, output_schema: { type: "string" } as const };
@@ -218,7 +218,7 @@ test("FSS-74 a direct model action uses the exact declaration's language, never 
   withDirectory(async directory => {
     const model = standIn(), item = platformIn(directory, { current: model.complete });
     const plugin = probe({ instructions: owner_id => [
-      defineInstructionPrompt({ owner_id, prompt_id: "summarize", version: 2, title: "摘要", purpose: "摘要", used_by: ["测试"],
+      defineInstructionPrompt({ owner_id, prompt_id: "summarize", version: 2, title: "摘要", purpose: "摘要", used_by: [{ literal: "测试" }],
         body: "只发送声明的正文。", body_by_locale: { en: "Send the declaration's exact English body." } }),
     ] });
     plugin.on.ask = ({ model }) => model.complete(instructed({ ...plugin.summarize, body: "偽造正文" }, "用户原文"));
@@ -239,8 +239,8 @@ test("a call that breaks the rules is refused before anything is sent: a raw str
     const model = standIn(), item = platformIn(directory, { current: model.complete }), plugin = probe();
     try {
       await item.platform.start([{ definition: plugin.definition, ...GRANTED }]);
-      const foreign = defineInstructionPrompt({ owner_id: idOf("someone-else"), prompt_id: "summarize", version: 1, title: "别人的", purpose: "别人的指令", used_by: [], body: "别人的指令。" });
-      const unregistered = defineInstructionPrompt({ owner_id: plugin.id, prompt_id: "never-registered", version: 1, title: "没登记", purpose: "没登记的指令", used_by: [], body: "没登记。" });
+      const foreign = defineInstructionPrompt({ owner_id: idOf("someone-else"), prompt_id: "summarize", version: 1, title: "别人的", purpose: "别人的指令", used_by: [{ literal: "摘要" }], body: "别人的指令。" });
+      const unregistered = defineInstructionPrompt({ owner_id: plugin.id, prompt_id: "never-registered", version: 1, title: "没登记", purpose: "没登记的指令", used_by: [{ literal: "摘要" }], body: "没登记。" });
       const attempts: Array<[string, Behavior, keyof typeof CODES]> = [
         ["a raw string", ({ model: client }) => client.complete("直接写的一句话" as never), "instruction_refused"],
         ["another owner's instruction", ({ model: client }) => client.complete(instructed(foreign, "材料")), "instruction_refused"],
@@ -271,7 +271,7 @@ test("the model is for an action: not for start(), not for a handler of another 
     const model = standIn(), item = platformIn(directory, { current: model.complete });
     const kept: { atStart?: Promise<unknown> } = {};
     const plugin = probe({ atStart: client => client.complete(instructed(defineInstructionPrompt({ owner_id: idOf("modelprobe"), prompt_id: "summarize", version: 1, title: "摘要",
-      purpose: "把材料压成一句话", used_by: ["探针"], body: "把下面的材料压成一句话。" }), "start")) });
+      purpose: "把材料压成一句话", used_by: [{ literal: "探针" }], body: "把下面的材料压成一句话。" }), "start")) });
     const other = probe({ name: "otherprobe" });
     try {
       await item.platform.start([{ definition: plugin.definition, ...GRANTED }, { definition: other.definition, ...GRANTED }]);
@@ -519,7 +519,7 @@ test("instructions a definition carries are registered while it runs and only th
     // A definition cannot register instructions under another owner's name, nor for an owner the platform registers itself (PG-051 Q2).
     // What the supervisor shows of a start that failed is a generic line, so the check is that the plugin never started and nothing ran.
     const wrong = platformIn(directory), strange = probe({ name: "strange", instructions: () => [defineInstructionPrompt({ owner_id: idOf("someone-else"), prompt_id: "x",
-      version: 1, title: "x", purpose: "x", used_by: [], body: "x" })] });
+      version: 1, title: "x", purpose: "x", used_by: [{ literal: "摘要" }], body: "x" })] });
     const duplicate = platformIn(directory), shadow = probe({ pluginId: "0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca" });
     try {
       const refused = await wrong.platform.start([{ definition: strange.definition, ...GRANTED }]);

@@ -76,6 +76,11 @@ async function checkRoundStartable(context: RunStartContext, request: AgentStart
 function startInput(request: AgentStartRequest, role: FrozenRole, model: PrologueModelConfiguration, mode: "plan" | "build",
   materials: Pick<PrologueStartInput, "text_materials" | "image_materials">, provenance: PrologueStartInput["provenance"],
   execution: AgentStartExecution | undefined): PrologueStartInput {
+  const instructionBodies = role.character_instructions ? [
+    ...role.prompts.filter(prompt => !prompt.position).map(prompt => prompt.body),
+    role.character_instructions,
+    ...role.prompts.filter(prompt => prompt.position === "after_character").map(prompt => prompt.body),
+  ] : role.prompts.map(prompt => prompt.body);
   return {
     beforeStart: execution?.beforeStart,
     assertBeforeStart: execution?.assertBeforeStart,
@@ -94,7 +99,7 @@ function startInput(request: AgentStartRequest, role: FrozenRole, model: Prologu
       version: role.version,
       name: role.role_id,
       // Pictures for a model not marked either way go with a line telling it not to guess (decision 51 ③); one marked as not seeing them never starts.
-      instructions: [...role.prompts.map((prompt) => prompt.body), ...(materials.image_materials?.length && model.vision === undefined ? [UNMARKED_IMAGES_NOTE] : [])].join("\n\n"),
+      instructions: [...instructionBodies, ...(materials.image_materials?.length && model.vision === undefined ? [UNMARKED_IMAGES_NOTE] : [])].join("\n\n"),
       tools: [...role.host_tools],
     },
     ...(role.compaction ? { compaction: { prompt: role.compaction.prompt.body, above_tokens: provenance.frozen.compaction?.above_tokens ?? role.compaction.above_tokens } } : {}), ...(role.ending_review ? { ending_review: { prompt: role.ending_review.prompt.body } } : {}),

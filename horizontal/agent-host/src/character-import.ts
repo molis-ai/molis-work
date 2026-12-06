@@ -3,7 +3,7 @@ import type { CharacterRoleContent } from "@molis-ai/molis-work-contracts/module
 import { isDeepStrictEqual } from "node:util";
 import { isAbsolute, relative } from "node:path";
 
-/** Only the frozen version is read. Original files never change an admitted Run. */
+/** The run reads its admitted role content and selected files. */
 export function importedCharacterInstructions(character: CharacterRoleContent, directory: string | undefined, selectedIds?: string[]): string {
   const snapshot = character.import_snapshot;
   if (!snapshot) return character.instructions;
@@ -12,7 +12,7 @@ export function importedCharacterInstructions(character: CharacterRoleContent, d
     const path = relative(snapshot.project_root, directory);
     if (path === ".." || path.startsWith("../") || isAbsolute(path)) throw new Error("此 Character 包含项目范围的导入内容，请使用原项目目录或重新导入全局配置");
   }
-  if (selectedIds !== undefined && (!Array.isArray(selectedIds) || new Set(selectedIds).size !== selectedIds.length || selectedIds.some(id => !snapshot.skills.some(skill => skill.id === id)))) throw new Error("本轮选择的 Skill 不在 Character 固定版本中");
+  if (selectedIds !== undefined && (!Array.isArray(selectedIds) || new Set(selectedIds).size !== selectedIds.length || selectedIds.some(id => !snapshot.skills.some(skill => skill.id === id)))) throw new Error("本轮选择的 Skill 不在启动时读取的角色中");
   const selected = selectedIds === undefined ? snapshot.skills : snapshot.skills.filter(skill => selectedIds.includes(skill.id));
   const unsupported = selected.filter(skill => skill.compatibility !== "portable" || skill.files.some(file => file.encoding !== "utf8"));
   if (unsupported.length) throw new Error(`内置 AI 无法完整运行这些技能：${unsupported.map(skill => skill.name).join("、")}。请改用外部 AI 工具启动，或取消勾选这些技能后再试。`);
@@ -28,6 +28,6 @@ export function importedCharacterInstructions(character: CharacterRoleContent, d
  * changes, so its content is not compared again; one that cannot be read any more (removed, deleted) never reaches here.
  */
 export function currentCharacterMatches(frozen: AgentFrozenCharacter, current: AgentFrozenCharacter, projectId: string, actorId: string): boolean {
-  return isDeepStrictEqual(current.version, frozen.version) && current.owner_actor_id === actorId && current.character_id === frozen.character_id
-    && (current.version.kind === "personal" ? current.project_id === null : current.project_id === projectId);
+  return isDeepStrictEqual(current.ref, frozen.ref) && current.owner_actor_id === actorId && current.character_id === frozen.character_id
+    && (current.ref.kind === "personal" ? current.project_id === null : current.project_id === projectId);
 }

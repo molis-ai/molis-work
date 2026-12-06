@@ -24,6 +24,7 @@
     "account.tenant.update"
   ],
   "destructive": [
+    "characters.members.state",
     "characters.state",
     "cognia.domain.delete",
     "cognia.material.delete",
@@ -39,10 +40,10 @@
     "images.jobs.delete",
     "issues.delete",
     "mainline.items.remove",
-    "memory.batch.apply",
+    "memory.batch.change",
     "memory.remove",
     "memory.scope.clear",
-    "memory.session.clear.apply",
+    "memory.session.clear",
     "observation.cleanup.apply",
     "observation.preferences.write",
     "pages.delete",

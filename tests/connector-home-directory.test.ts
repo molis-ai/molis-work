@@ -87,7 +87,7 @@ test("RAC-2469 none of the readers keeps the built-in list or reads the built-in
 
 test("RAC-2470 the connections page offers a package's service while it is attached", async t => {
   const home = await openTestHome(t);
-  const page = async () => { const response = await fetch(`${home.origin}/capabilities/connections`); assert.equal(response.status, 200); return response.text(); };
+  const page = async () => { const response = await fetch(`${home.origin}/settings/connections`); assert.equal(response.status, 200); return response.text(); };
   assert.doesNotMatch(await page(), new RegExp(`data-connector-item="${SERVICE}"`, "u"));
   await attach(home);
   assert.match(await page(), new RegExp(`data-connector-item="${SERVICE}"`, "u"));
@@ -97,7 +97,7 @@ test("RAC-2470 the connections page offers a package's service while it is attac
 
 // RAC-2471 to RAC-2475 (BL-740, T-119 fix): a package author chooses the service id, and a package can go while the person's connection stays.
 const connectionsPage = async (home: TestHome) => {
-  const response = await fetch(`${home.origin}/capabilities/connections`);
+  const response = await fetch(`${home.origin}/settings/connections`);
   assert.equal(response.status, 200, "the connections page renders");
   return response.text();
 };

@@ -17,11 +17,12 @@ import { CODING_OPENED, CODING_UNAVAILABLE, codingView } from "./fixtures/coding
 
 /**
  * PLIB-04 (the Host half, L1b; specs/archive/plugin-project-database/spec.md §2.3): when the Host opens a project's library, a plugin
- * whose tables there no longer match its ledger row (another publisher, another version, a changed shape) is refused, and only
+ * whose tables there no longer match its ledger row (a different schema version or a changed table shape) is refused, and only
  * that plugin stops: its actions are not in the project's directory, its page says why, and the project, Goals and the other
  * plugins open as usual. Nothing in the library is repaired, recreated or recorded anew; the refusal stays until the plugin or
  * the library is put right. Each case changes one plugin's row or table in a one-off Home, the way a different build or a hand
- * edit would.
+ * edit would. Coding keeps its own library in the partition (`databases.partition`), so it has nothing in the project's library and
+ * opens whichever plugin there is refused.
  */
 const PLUGINS = [CODING_PLUGIN_ID, FEED_PLUGIN_ID, SCHEDULE_PLUGIN_ID];
 const GOALS_PLUGIN_ID = "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891";
@@ -46,7 +47,7 @@ const library = (path: string) => withDatabase(path, db => ({
   shape: describeSqliteSchema(db),
 }));
 
-/** A Home with one project, made by this build: its library has the three plugins' tables and ledger rows. */
+/** A Home with one project, made by this build: the shared and per-partition plugins open their own tables. */
 async function project(directory: string) {
   const home = join(directory, "home");
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
@@ -66,30 +67,30 @@ async function pluginsInDirectory(home: string, projectId: string, databasePath:
   } finally { await host.close(); }
 }
 
-/** The Coding panel of the project's page, from the library as the Host opens it. */
-async function codingPanel(databasePath: string, projectId: string): Promise<string> {
+/** The Coding panel of the project's page, as the Host opens the project in its Home. */
+async function codingPanel(home: string, databasePath: string, projectId: string): Promise<string> {
   const store = new LocalProjectDatabase(databasePath);
   try {
-    const panel = await codingView({ store, ...openProjectVersionStores(store), projectId, actions: pluginActions(store, projectId), actorId: "web-user",
+    const panel = await codingView({ store, ...openProjectVersionStores(store), projectId, actions: pluginActions(store, projectId), actorId: "web-user", homeDirectory: home, membersWithoutCatalog: "every shipped plugin",
       escapeHtml: value => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;") });
     await releaseProjectPlugins(store, projectId);
     return panel;
   } finally { store.close(); }
 }
 
-test("PLIB-04: a library this build made opens every plugin that declares tables in it", async t => {
+test("PLIB-04: a library this build made opens every plugin, those that declare tables in it among them", async t => {
   const { home, projectId, databasePath } = await project(await scratch(t));
   const open = await pluginsInDirectory(home, projectId, databasePath);
   assert.deepEqual([...open.plugins].sort(), [...PLUGINS].sort());
   assert.equal(open.goals, true);
-  const panel = await codingPanel(databasePath, projectId);
+  const panel = await codingPanel(home, databasePath, projectId);
   assert.doesNotMatch(panel, CODING_UNAVAILABLE);
   assert.match(panel, CODING_OPENED);
 });
 
 const cases = [
   { plugin: SCHEDULE_PLUGIN_ID, change: "its ledger row says another version", sql: `UPDATE plugin_project_databases SET version = version + 1 WHERE plugin_id = '${SCHEDULE_PLUGIN_ID}'` },
-  { plugin: CODING_PLUGIN_ID, change: "one of its tables gained a column", sql: "ALTER TABLE coding_plan_drafts ADD COLUMN added_by_hand TEXT" },
+  { plugin: FEED_PLUGIN_ID, change: "one of its tables gained a column", sql: "ALTER TABLE feed_out_rules ADD COLUMN added_by_hand TEXT" },
 ];
 
 for (const { plugin, change, sql } of cases) {
@@ -103,16 +104,9 @@ for (const { plugin, change, sql } of cases) {
     assert.deepEqual([...open.plugins].sort(), PLUGINS.filter(id => id !== plugin).sort(), "the other plugins' actions are");
     assert.equal(open.goals, true, "and the project opens: Goals' actions are there");
 
-    const panel = await codingPanel(databasePath, projectId);
-    if (plugin === CODING_PLUGIN_ID) {
-      assert.match(panel, CODING_UNAVAILABLE, "the Coding page says it did not open");
-      assert.doesNotMatch(panel, CODING_OPENED, "and draws nothing of itself");
-      assert.match(panel, /4195638c-0ef3-4d89-9f95-e97baad5e8c8/, "and names the plugin it refused");
-      assert.match(panel, /的表和索引与声明不同/, "the reason is the platform's refusal, not a failure further on");
-    } else {
-      assert.doesNotMatch(panel, CODING_UNAVAILABLE, "Coding opens while another plugin is refused");
-      assert.match(panel, CODING_OPENED, "and draws its page");
-    }
+    const panel = await codingPanel(home, databasePath, projectId);
+    assert.doesNotMatch(panel, CODING_UNAVAILABLE, "Coding opens while another plugin is refused");
+    assert.match(panel, CODING_OPENED, "and draws its page");
 
     assert.deepEqual(library(databasePath), before, "the refusal repairs nothing, recreates nothing and records nothing");
   });

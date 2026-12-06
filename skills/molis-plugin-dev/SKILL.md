@@ -139,6 +139,9 @@ Packages carry a UUID, an author display label and files. Review changed bytes u
 <a id="防线前移插件性能存储与顺畅体验最佳实践"></a>
 ## 不干涉原则、防线前移与插件创作台（Coding Agent）
 
+When a plugin offers a Character for a task, send the personal or project member ID through the public role contract. The Host resolves its current content for each round. The plugin can keep the stable selection for the next round.
+
+
 **【不干涉原则 / 不越俎代庖】（决定 70）**：平台在运行期只强制守住 `C-01..C-12` 12 条真正的安全底线（密钥隔离、敏感路径红线、AI/插件 SSRF、防注入、跨项目隔离、不可逆外部发送/真实删除确认、撤权即停写、统一单扩展进程与 `srcdoc` 隔离及独立分区库边界与禁 npm lifecycle scripts、单写主人）与 `UnifiedPermissionService`（含同域跨能力默认放行）。**平台不干涉插件的使用过程、行为、决定与表现**（不盲注全局 DOM/滚动条劫持脚本、不以审美/颜色/文案/多语全等拒装拒渲、不以 `query` 纯洁性封杀 `POST`/GraphQL/模型调用/缓存、不以微限额或 `output_schema` 强杀或弃果）；**插件也不替用户做判断**（不拒存未完成草稿、不阻断归档/删除/编辑、不强迫填理由或叠冗余弹窗、不以单人 CAS 阻断保存）。
 
 **插件创作台（Plugin Studio）= 特殊形态的 Coding Agent ＋ Advanced Settings ＋ Isolated Test Sandbox**：创作台直接复用标准 Prologue Agent Loop 与工作区工具编写与官方插件完全同构的标准插件代码（不再走封闭 JSON 组件树 DSL、Seatbelt 或双遍 Chrome 审丑拒发）；下方全部工程质量标准在创作台以 **Advanced Settings** 形式透明暴露并允许用户自由开关、调整与追加自定义规则，直接进入 Builder System Prompt 作为软指引，并由隔离测试沙箱（临时分库 + `ExtensionHost` + 实时 `srcdoc` 预览）辅助 Agent 自测验证——**告警永不阻断用户试装与安装**。每位插件作者（手写或由 Coding Agent 生成）按以下软指引追求高质量：

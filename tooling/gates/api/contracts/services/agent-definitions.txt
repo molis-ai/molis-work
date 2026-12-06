@@ -20,7 +20,9 @@ export type AgentDefinitionSource = {
 } | {
     kind: "plugin";
     plugin_id: string;
+    plugin_version: string;
     title: string;
+    publisher_signature?: string;
     state?: "enabled" | "disabled";
 };
 
@@ -50,18 +52,9 @@ export interface AgentPromptRegistration extends LocalizedAgentBody {
     override_policy?: PromptOverridePolicy;
     title: string;
     purpose: string;
-    used_by: string[];
+    used_by: readonly PromptPlaceText[];
     role_id?: string;
     body: string;
-}
-
-export interface AgentPromptRevision {
-    revision: number;
-    body: string | null;
-    base_version: number;
-    at: string;
-    actor_id: string;
-    action: "save" | "reset";
 }
 
 export interface AgentPromptUse {
@@ -165,15 +158,28 @@ export interface PromptOverridesFile {
     }>;
 }
 
+export type PromptPlaceArg = TextArg | {
+    readonly name: string;
+    readonly kind: "ref";
+    readonly ref: TextRef;
+};
+
+export type PromptPlaceText = {
+    readonly key: string;
+    readonly args?: readonly PromptPlaceArg[];
+    readonly fallback?: string;
+} | {
+    readonly literal: string;
+};
+
 export interface SkillRef {
     source: {
         kind: "plugin";
         plugin_id: string;
+        plugin_version: string;
+        publisher_signature: string;
     };
     skill_id: string;
-}
-
-export interface SkillSelection extends SkillRef {
     version: number;
     install_id: string;
     installation_generation: string;

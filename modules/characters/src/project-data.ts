@@ -8,8 +8,8 @@ import { CHARACTERS_HOME_STORE, CHARACTERS_STORE_BASELINE } from "./open.js";
 import { purgeRoleProjectRows } from "./roles.js";
 
 /**
- * The project is deleted: the native runs Characters recorded in it go, whoever launched them, and so do its role members, their
- * versions, its default role and its adoption receipts. The originals and their versions are the person's and name no project, so
+ * The project is deleted: the native runs Characters recorded in it go, whoever launched them, and so do its role members,
+ * its default role and its adoption receipts. The originals are the person's and name no project, so
  * they stay. Works on the library's file, so any process on the Home can run it; a Home with no
  * library has nothing to clear and gets none, a store at another version is refused like anywhere else, and running it again
  * finds nothing.

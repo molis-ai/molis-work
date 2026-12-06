@@ -39,10 +39,10 @@ test("where a capability is used comes from each owner of saved references: work
     const { workflow } = await actions.invoke(w.create, { title: "完成事项", chain: { stations: [{ plugin: "feed" },
       { plugin: "action", action: { ref: step.ref, title: step.title, group: step.group, mapping: { entry_key: { from: "title" }, status: { value: "done" } } } }],
       links: [{ kind: "function", title_template: "", body_template: "{正文}", instructions: "" }] } });
-    // Saving a role is a version that runs, so the action it is limited to must be granted to the built-in Agent first (as the access page grants it).
+    // A saved role takes effect immediately, so grant its action to the built-in Agent first, as the access page does.
     await served.grant("agent:prologue", project.project_id, [status]);
-    const { draft } = await actions.invoke(c.create, { title: "收尾员", instructions: "只做收尾", host_tools: null });
-    await actions.invoke(c.update, { id: draft.character_id, expected_revision: draft.revision, title: "收尾员", instructions: "只做收尾", host_tools: null, action_tools: [target] });
+    const { character } = await actions.invoke(c.create, { title: "收尾员", instructions: "只做收尾", host_tools: null });
+    await actions.invoke(c.update, { id: character.character_id, title: "收尾员", instructions: "只做收尾", host_tools: null, action_tools: [target] });
     await served.grant("client-x", project.project_id, [status]);
 
     const { usages, issues } = await usagesOf();
@@ -54,7 +54,7 @@ test("where a capability is used comes from each owner of saved references: work
     assert.equal(byReporter["Characters"]?.enabled, true);
     const grant = usages.find(usage => usage.title === "MCP 客户端「client-x」")!;
     assert.equal(grant.enabled, true);
-    assert.equal(grant.href, `/capabilities/access?client=client-x&project=${project.project_id}`);
+    assert.equal(grant.href, `/settings/runtimes?client=client-x&project=${project.project_id}`);
     assert.ok(usages.some(usage => usage.title === "内置 AI（Prologue）" && usage.enabled), "the built-in Agent's grant is a saved reference too");
     assert.ok(usages.every(usage => usage.source.provider_id && usage.usage_id));
 

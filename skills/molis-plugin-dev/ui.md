@@ -43,22 +43,31 @@
 
 视图上还有几项可选的声明，宿主照着放，不另写名单（W5-06 第 2b 片，合同在 `packages/contracts/src/platform/ui.ts`）：
 
-- `icon`：图标名，优先取平台图标集（SDK `/ui` 的 `PLUGIN_ICON_NAMES`，设计系统逐个画）；集合外的名字在 `molis-work plugin validate` 构建期给出告警，运行期优雅回退为默认 `package` 图标（不再因此拒装整份清单）。`settings` 视图的 `icon` 是设置目录里这一页的图标；没写就用 `settings`。
 - `hue`（任何槽的视图都可以写，插件取它第一个写了 `hue` 的视图）：这个插件在标签条上那一组的颜色，取设计系统的颜色名之一（`gray`、`brown`、`orange`、`yellow`、`green`、`mint`、`cyan`、`blue`、`indigo`、`purple`、`pink`、`red`、`steel`、`slate`；清单在 `UI_VIEW_HUES`）。只有标签条的分组用它，其余各处插件都是同一个中性色；不写，宿主按插件 id 在备用色里挑一个，同一个插件总是同一个。随宿主发布的插件和运行时装进项目的插件**待遇一样**，宿主不留插件名单。
 - Manifest 的 `name_text`、`summary_text`，视图的 `title_text`、动作 `composer_source` 的 `title_text`，以及创建入口的 `intake.title_text`、`intake.start.title_text`、`intake.start.hint_text`，都可引用自己的语言文件，例如 `{ "key": "notes.directory.name" }`。保留同字段的原文：缺词时显示它。导航与岛视图用自己的标题，只有舞台的入口用 Manifest 名；两个来源不互相补。目录短句写成一行，不接参数、复数或另一份后备文字；原样显示的品牌名可不写引用。旧 `name_en` 和 `title_en` 被拒。
 - `group`（只用于 `navigator`、`island`）：插件切换列表里归哪一组，取 `advance`（推进）、`make`（写与做）、`personal`（个人）、`research`（研究）、`code`（编码）之一。组名和组的顺序归宿主；组内先是 `island` 视图，再按视图的 `order`；同 `order` 的依次按视图标题、插件名、视图 id 排，插件 UUID 只在这些都相同时兜底。要固定在某个位置，就写一个别人没用的 `order`。平台自带的页面和插件一起排：导航条里，平台页排在同 `order` 的插件之后；设置里，平台的设置页排在所有插件的设置页之后。不写就在「更多」里。
 - 视图不再写 `creates`、`start`（写了 `parsePluginManifest` 拒绝）。「从目标新建…」与项目首页的起点都读动作上的创建入口（`specs/plugin-equal-standing/contract-design.md` §2.3、§2.4）：
   - 内容站 `defineWorkflowContentActions({ …, create: { title, title_text? } })` 的空白入口（`<站>.content.create`，`accepts: []`）就是目标「材料」里「新建」的一种；新建出来的默认标题是「未命名」加 `title`（如「未命名文档」）。
   - 创建入口带 `start: { title, hint, title_text?, hint_text?, icon?, open? }` 的，是项目首页当天没有事件时给的一个起点，放在这个插件的第一个 `navigator` 或 `island` 视图上；`icon` 不写就用视图的 `icon`；`open: { view_id, panel }` 写了就在本插件的舞台上打开那张表单，不写就直接调用这个动作。概况的 `presentation.overview.start` 只写 `{ capability_id, version }`，指向带 `start` 的动作。
-  - 创作台与外部插件同为代码包，统一走标准 `PluginDefinition` 与 Manifest 动作创建入口（无 `@version` 后缀）。
+  - 创作台与外部插件同为代码包，统一走标准 `PluginDefinition` 与 Manifest 动作创建入口。概况与启动入口都用 `capability_id` 和 `version` 两个字段匹配本插件的动作。
 
 写错的（不认识的组、视图上写 `creates` 或 `start`、起点缺 `title` 或 `hint`、`open` 不是两项）`parsePluginManifest` 当场拒绝（`molis-work plugin validate` 同一套检查），每一种都有拒绝用例（`tests/view-placement-declarations.test.ts`）。工作台读这些声明的函数在 `apps/workbench/src/plugin-catalog.ts`。
 
-这些声明对所有插件**完全一致、同样生效**（运行期与安装期零签名、零官方/第三方双标，最多仅在展示层带可选官方标签）：宿主每次读页面时，从运行中的 Manifest 现取 `ui.views` 的 `slot`、`group`、`icon`、`order`、`accepts_objects`，连同动作上的空白创建入口与起点，写进页面的插件目录（`plugin_directory`），外壳（插件切换列表、目标里的「新建」、项目首页的起点、按对象开标签）都读它。停用或卸载的插件下一次读页面就没有入口（但卸载与重装绝不清理 `UnifiedPermissionService` 中已授予的长期权限）。插件的名称和这些视图文字是你写的文字：页面一律当文本转义显示，名称和标题只取一行（名称、标题与起点名称 80 字，创建入口名称 40 字，起点提示 200 字），视图的 `icon` 在构建期经 `molis-work plugin validate` 核对平台图标集，运行期对缺失或未知图标名优雅回退为默认 `package` 图标；`start.icon` 只认设计系统里登记的名字，URL、SVG 或别的写法都用默认图标。
+这些声明对所有插件**完全一致、同样生效**（运行期与安装期零签名、零官方/第三方双标，最多仅在展示层带可选官方标签）：宿主每次读页面时，从运行中的 Manifest 现取 `ui.views` 的 `slot`、`group`、`icon`、`order`、`accepts_objects`，连同动作上的空白创建入口与起点，写进页面的插件目录（`plugin_directory`），外壳（插件切换列表、目标里的「新建」、项目首页的起点、按对象开标签）都读它。停用或卸载的插件下一次读页面就没有入口（但卸载与重装绝不清理 `UnifiedPermissionService` 中已授予的长期权限）。
 
 **全员统一按需懒加载 `srcdoc` iframe 渲染（决定 70）**：官方内置插件（含迁入 `clientFactory` 后的 `goals`）、创作台生成插件与外部安装插件一律在统一的按需懒加载 `srcdoc` iframe 容器中渲染（彻底废止官方同源 vs 第三方双轨），**支持无限分屏且只挂载屏幕上当前可见的 N 个窗格**（后台/隐藏标签不预建 iframe，取消 30 分钟空闲 403 与 500ms 吞点）。 全局只有一处导航与对话入口：底部常驻栏（左侧 Dock 菜单与常驻插件，中间插件切换 + Assistant 输入，右侧 Shelf、灵光、侧栏按钮与项目）。侧栏在工作右边打开，放讨论、浏览器、文件和插件声明的 `side` 标签。插件不要再做全局侧栏、第二个对话入口或自己的顶栏导航；插件内部的目录、树、列表与详情可以分栏。
 
 Workbench HTML Slot（贡献挂载，不是 views.slot）：`workbench.directory`、`workbench.main`、`workbench.overlay`、`workbench.settings`、`workbench.side`。不能往未声明 Slot 塞 HTML。舞台页照 Manifest 挂：打开舞台的那个视图（有 `stage` 视图就是它，否则是 `navigator` 入口）用 `contribution_id` 指向一个贡献，工作台把这个贡献的 `workbench` surface 挂到它声明的 `workbench.main`（`apps/workbench/src/declared-stages.ts`），model 是 `{ primitives: { escape, text } }`；没有这个 surface 就没有舞台，宿主和工作台里不另写按插件名的行。不要把内部组件实例或 Store handle 传过边界。详情里嵌别人的内容，对方必须显式开放 Slot。
+
+### Icons and views
+
+The plugin opens the first `stage` view in `ui.views`, or the first `navigator` view if there is no stage. The tab uses the opening view's `icon`, then the first `navigator` view's `icon`, then `package`, skipping missing or unknown names. The plugin switcher also uses the icon declared on each `navigator` view.
+
+Choose icons for views and `start.icon` from the SDK’s `PLUGIN_ICON_NAMES`. At build time, `molis-work plugin validate` flags view icon names outside this set. A settings page uses its own view's icon and defaults to `settings`.
+
+Set `keep_alive: true` on a view to request that its hidden pane be retained. The shell can still evict it when the frame budget fills. Save any state the view needs when it opens again.
+
+The directory keeps full plugin names, summaries and view labels. It replaces control characters with spaces and escapes the text for display. CSS handles overflow where space is tight.
 
 ### 侧栏标签（`side`）
 
@@ -178,7 +187,7 @@ Feed / Inbox：随迁到 Plugin Runtime（FI-6）后，列表、详情、来源�
 ## 文案与 i18n
 
 - 一句话一个稳定键，词包按主人和语言独立放（支持 `zh` / `en` / `ja` 及 N 语种扩展，禁写二元 `zh`/`en` 分支）；代码用 SDK 的 `t`、`say` 和 `format` / `dateTimeLocale` / `htmlLang`，参数含人名、链接和数字时写完整句，不裸拼接半句或写死中文顿号 `.join("、")`。HTML 用转义后的结果，DOM 文本和会转义的控件用 `.text`。文件和参数写法见 [文字与外观](text-and-appearance.md)。
-- 切语言时平台先存草稿、再整页重新加载，插件不监听语言变化；正文类输入（提交前要写的正文、标题、名称、回复、规则文字）接 `host.drafts`，重新加载后取回，一律经 SDK `/page-drafts`：每页一个 `new DraftStore(host.drafts)`，提交才存的表单用 `formDraft(store, key, root)`（写法、基线与两个视图同键的规则见 `ui.en.md`「Unsubmitted text survives a reload」）；离开页面只在 `store.unsaved` 时问。草稿的界面文字读页面的 `globalThis.t`（每个插件框在客户端运行前都已装好）；平台外自己写的测试里没有它时显示键名，要看真词先 `Reflect.set(globalThis, "t", t)`（`t` 取自 `/ui`）。已由插件自己逐字存下的字段，在它或容器上写 `data-draft-kept`；停手一会儿才存的输入在 `document` 上听 `molis-work:draft-flush`，收到立即存，并把这次保存交给 `event.detail.waitUntil(...)`（截止时间只由顶层页面定，最多 10 秒，过时按没存下处理：切语言、切换账号与退出登录都先问一次，取消就不离开；自己不设计时器；插件框里的 `host.drafts` 在框回话前一直开着、回话后拒写，等计时器或另发请求之后才写的交给 `waitUntil`，写失败或 `compareAndSwap` 碰上别的视图的字时这次切换不进行、可重试：切换账号与退出登录提示「草稿保存未完成」，切语言提示「界面语言未能切换」）；存失败就去掉 `data-draft-kept`（统一输入框已自带）。查找、筛选这类瞬时输入框写 `type="search"`，`formDraft` 不存它，离开页面也不因它而问。禁止在闭包里缓存译文标签。
+- 切语言时平台先存草稿、再整页重新加载，插件不监听语言变化；正文类输入（提交前要写的正文、标题、名称、回复、规则文字）接 `host.drafts`，重新加载后取回，一律经 SDK `/page-drafts`：每页一个 `new DraftStore(host.drafts)`，提交才存的表单用 `formDraft(store, key, root)`（写法、基线与两个视图同键的规则见 `ui.en.md`「Unsubmitted text survives a reload」）；离开页面只在 `store.unsaved` 时问。草稿的界面文字读页面的 `globalThis.t`（每个插件框在客户端运行前都已装好）；平台外自己写的测试里没有它时显示键名，要看真词先 `Reflect.set(globalThis, "t", t)`（`t` 取自 `/ui`）。已由插件自己逐字存下的字段，在它或容器上写 `data-draft-kept`；停手一会儿才存的输入在 `document` 上听 `molis-work:draft-flush`，收到立即存，并把这次保存交给 `event.detail.waitUntil(...)`（SDK `/page-drafts` 的 `saveOnDraftFlush(document, save, signal)` 就做这件事）（截止时间只由顶层页面定，最多 10 秒，过时按没存下处理：切语言、切换账号与退出登录都先问一次，取消就不离开；自己不设计时器；插件框里的 `host.drafts` 在框回话前一直开着、回话后拒写，等计时器或另发请求之后才写的交给 `waitUntil`，写失败或 `compareAndSwap` 碰上别的视图的字时这次切换不进行、可重试：切换账号与退出登录提示「草稿保存未完成」，切语言提示「界面语言未能切换」）；存失败就去掉 `data-draft-kept`（统一输入框已自带）。查找、筛选这类瞬时输入框写 `type="search"`，`formDraft` 不存它，离开页面也不因它而问。禁止在闭包里缓存译文标签。
 - 需要稍后显示的状态、通知存 `OwnedTextRef`（键和参数）；业务失败抛结构化 `ActionError` 由平台出口统一转译。用户内容保留原文。不要按译好的字找按钮或决定状态。
 - 按钮说用户要做的事；空态说明下一步。
 
@@ -198,7 +207,7 @@ Git 的目录子树独立挂载，避免和 Coding 根节点争用同一个挂�
 
 ## 对象的呈现
 
-给插件已经拥有的对象写 `presentation.objects`。例如 `note` 已由本插件的对象读取动作声明，名字片显示标题，行还显示更新时间。要加操作时，`actions[].ref` 指向动作目录中的 `capability_id`（`113-2` 落地前现役合同暂写作 `capability_id@version`，`113-2` 后统一去除 `@version` 后缀），`input_from` 写成动作输入键到呈现字段键的映射。实际执行由位置层经动作网关与 `UnifiedPermissionService` 核当前授权。
+给插件已经拥有的对象写 `presentation.objects`。例如 `note` 已由本插件的对象读取动作声明，名字片显示标题，行还显示更新时间。把 `actions[].ref` 和事项部件的动作写成 `capability_id@version`，引用动作声明中的版本。`unavailable.next` 引用本对象声明的另一个完整动作引用。用 `input_from` 把动作输入键映射到呈现字段键。给值的读取动作接收 `subjects` 和 `fields`、返回 `items`，概况动作接收空对象、返回 `summary`、`subjects` 和 `start`。两者可声明额外的可选输入和输出字段。实际执行由位置层经动作网关与 `UnifiedPermissionService` 核当前授权。
 
 ```json
 {
@@ -216,7 +225,7 @@ Git 的目录子树独立挂载，避免和 Coding 根节点争用同一个挂�
 
 **预览。** 用 SDK `/presentation` 的 `presentationFormFields` 选形态与字段，再用 `/ui` 的 `renderPresentationForm(object, form, values)` 画 `chip`、`row`、`card` 或 `peek`。`object.owner` 从可信目录或自己的 Manifest 取。第三参给 `locale`（`null` 用主人默认语言）、`ownerDisplay` 和本次读取结果 `read`。只有位置已经绑定的控件才传给 `actions` 或 `notices` 的下一步。控件 `key` 是这次渲染的局部句柄，由位置层绑定。
 
-**创作台与外部插件包。** 全部插件同为代码包，统一使用标准 `PluginDefinition` 与 Manifest `presentation` 声明（按唯一 UUID `provider_id` 与无 `@version` 的能力 ID 路由）。
+**创作台与外部插件包。** 全部插件同为代码包，统一使用标准 `PluginDefinition` 与 Manifest `presentation` 声明。提供方由唯一 UUID `provider_id` 标识。
 
 挂载位置写在实际页面贡献的 `slots` 里，例如 `{ slot_id: "related", accepts: [], accepts_forms: ["chip", "row"] }`。把一个空元素留在页内，调用 `host.view.surfaceSlot(element, { slot_id: "related", subjects })`；`subjects` 最多 50 个 `{ kind, id }` 引用。返回的 `ready` 只报告能否预留，元素高度只随声明形态及宽度变化。工作台在隔离页之外读取、绘制并接收人的操作；对象值、数量和结果不回到插件。选择变化时先 `dispose()`，再挂新元素；同元素再次挂载也会释放旧位置，页面关闭时自动释放。此 API 与嵌入整张插件页的 `embed` 各管自己的用途。
 

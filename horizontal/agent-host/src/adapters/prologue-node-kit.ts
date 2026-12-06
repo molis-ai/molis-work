@@ -93,7 +93,7 @@ export type HeldKind = "memory" | "written" | "button" | "ids" | "saved" | "anno
 
 // This resource combines base/role/Character/project instructions, selected
 // methods and recovery context. The SDK default is for one instruction file;
-// it must not silently cut a valid 20,000-character published Character.
+// it must not silently cut a valid 20,000-character Character instruction.
 export const MAX_COMPOSED_INSTRUCTION_CHARS = 64_000;
 
 /** What the rounds of this runtime keep beside the SDK, in memory, by session or by run. */
@@ -133,7 +133,6 @@ export interface RoundState {
   readonly runSessions: Map<string, string>;
   readonly runRefs: Map<string, ExactRef<"run">>;
   readonly reviewEffects: Map<string, ExactRef<"effect">>;
-  readonly deadlines: Map<string, number>;
   readonly commandEvents: Map<string, CommandEvent[]>;
   readonly subagentBridgeErrors: Map<string, Record<string, string>>;
   /** Each session's main round running now, for messages that should reach it at once. */
@@ -153,7 +152,7 @@ export function createRoundState(): RoundState {
     registeredMethods: new Map(), sessions: new Map(), actionToolSessions: new Set(), gatewayRuns: new Map(), gatewayKnown: new Map(), gatewayOffered: new Map(),
     gatewayHooks: new Set(), actionReviews: new Map(), writeChecks: new Map(), heldLabels: new Map(), memoryRounds: new Map(), changeRounds: new Map(),
     stopGuards: new Map(), stopHooks: new Set(), roundFacts: new Map(), actionControllers: new Map(), runRoots: new Map(), activeRuns: new Map(), sessionRuns: new Set(), runSessions: new Map(),
-    runRefs: new Map(), reviewEffects: new Map(), deadlines: new Map(), commandEvents: new Map(), subagentBridgeErrors: new Map(),
+    runRefs: new Map(), reviewEffects: new Map(), commandEvents: new Map(), subagentBridgeErrors: new Map(),
     liveSessions: new Map(), dispatchChecks: new Map(), childAdmissions: new Map(), subagentListeners: new Set(), childActionControllers: new Map(), modelRequests: new Set(),
   };
 }

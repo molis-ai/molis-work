@@ -39,7 +39,7 @@ test("a new-tab link or window.open to Molis Work's own page opens it in this wo
   await click("#probe-own-page");
   await waitFor("document.querySelector('[data-tab-workspace]')?.dataset.exclusive === 'settings' && !!document.querySelector('[data-work-surface=settings] [data-settings-panel=models]')", 15_000);
   assert.equal(await evaluate("location.pathname"), prefix + "/");
-  assert.equal(await evaluate("window.open('/capabilities/library')"), null, "no second window");
-  await waitFor("!!document.querySelector('[data-work-surface=settings] [data-settings-panel=library]')", 15_000);
+  assert.equal(await evaluate("window.open('/settings/library')"), null, "no second window");
+  await waitFor("!!document.querySelector('[data-work-surface=settings] [data-settings-panel=kit][data-settings-address^=\"/settings/library\"]')", 15_000);
   assert.equal(await evaluate("location.pathname"), prefix + "/");
 });

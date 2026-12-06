@@ -233,8 +233,8 @@ export const DOM_EVENTS = [
   },
   {
     name: "molis-work:character-run-open", kind: "announcement", owner: "character-run", on: "window",
-    detail: "{ reference, title, task, workspace_id, skill_ids }",
-    summary: "The person asked the Characters page to open a Character run (the fixed role package and the task) in a workspace; a plugin surface that offers workspaces (data-character-run-target) opens a new session prepared from it.",
+    detail: "{ character_id, title, task, workspace_id, skill_ids }",
+    summary: "The person asked the Characters page to open a Character run (the selected personal role and task) in a workspace; a plugin surface that offers workspaces (data-character-run-target) opens a new session prepared from it.",
   },
   {
     name: "molis-work:character-terminal", kind: "request", owner: "character-terminal", on: "window",
@@ -289,7 +289,7 @@ export const DOM_EVENTS = [
   {
     name: "molis-work:open-settings-path", kind: "request", owner: "settings-directory", on: "document", cancelable: true,
     detail: "{ href, return_id?, need?, from?, carry? }; return_id only from a plugin frame's host, with from a page's (specs/draft-and-return §2.1)",
-    summary: "Open the settings page at a settings address, global or of the project, and open a return trip from where it was asked (the settings-return owner checks need, from and carry and keeps them; only a frame host's return_id makes a trip a page claims; a request while the settings are open opens none). The settings directory calls preventDefault() when it opens the target cover, letting callers such as the Assistant's project-memory link fall back to navigation when no settings cover is mounted. The standalone Home host accepts only same-origin /settings/models, /settings/connectors and /capabilities/connections in its existing dialog; invalid detail, foreign origins and other paths open nothing, send no request and never navigate the owner document.",
+    summary: "Open the settings page at a settings address, global or of the project, and open a return trip from where it was asked (the settings-return owner checks need, from and carry and keeps them; only a frame host's return_id makes a trip a page claims; a request while the settings are open opens none). The settings directory calls preventDefault() when it opens the target cover, letting callers such as the Assistant's project-memory link fall back to navigation when no settings cover is mounted. The standalone Home host accepts only same-origin /settings/models, /settings/connectors and /settings/connections in its existing dialog; invalid detail, foreign origins and other paths open nothing, send no request and never navigate the owner document.",
   },
   {
     name: "molis-work:open-settings-section", kind: "request", owner: "settings-directory", on: "document", cancelable: true,

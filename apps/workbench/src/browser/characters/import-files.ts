@@ -1,9 +1,9 @@
-import { el, messageOf, type ArtifactVersionRef, type CharacterRequest, type ImportSnapshot, type SnapshotFile, type SnapshotSkill } from "./common.js";
+import { el, messageOf, type CharacterRequest, type ImportSnapshot, type SnapshotFile, type SnapshotSkill } from "./common.js";
 
 const uiText = globalThis.t;
 
-/** Whose files are read: a scanned candidate, a published version, or a saved draft. */
-export type FileOwner = { candidate_id: string } | { reference: ArtifactVersionRef } | { character_id: string };
+/** Whose files are read: a scanned candidate or a saved role. */
+export type FileOwner = { candidate_id: string } | { character_id: string };
 
 interface FileResult { encoding: string; content: string; bytes: number }
 
@@ -16,8 +16,7 @@ export function detail(title: string, content: string): HTMLDetailsElement {
 
 function filePath(owner: FileOwner): string {
   if ("candidate_id" in owner) return "/imports/file";
-  if ("reference" in owner) return "/publication/file";
-  return "/drafts/" + encodeURIComponent(owner.character_id) + "/file";
+  return "/originals/" + encodeURIComponent(owner.character_id) + "/file";
 }
 
 /** One skill file: read from the Host when the person opens it, once. */

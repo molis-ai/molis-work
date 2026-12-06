@@ -132,7 +132,7 @@ for (const service of ["gmail", "notion"]) test(`S-37 ASC-34: ${service} OAuth p
   const consent = new URL(started.authorization_url), redirect = consent.searchParams.get("redirect_uri")!;
   hold(home.home, "latest");
   const response = await arrive(home, `${redirect}?state=${consent.searchParams.get("state")}&code=fixture-code`);
-  assert.equal(response.location, `/capabilities/connections?setup=${prepared.authorization_id}`);
+  assert.equal(response.location, `/settings/connections?setup=${prepared.authorization_id}`);
   assert.equal((await read(home, prepared.authorization_id)).completion_ready, true);
   assert.deepEqual(withConnectorConnections(home.home, store => store.list()), []);
   const result = await decide(home, prepared.authorization_id, "latest", service === "gmail" ? "retain" : "cancel");

@@ -26,7 +26,7 @@ const LOCAL_PUBLISHER_ID = "molis-home";
 /** The Host's own provider of installing a plugin from a package, and of importing Skills as one; it grants nothing to a plugin. */
 export function pluginInstallProvider(service: PluginInstallService, imports?: SkillImportService, authoring?: SkillAuthoring): ActionProviderRegistration {
   const definitions = pluginInstallDefinitions(imports, authoring), handlers = pluginInstallHandlers(service, imports, authoring);
-  return { provider: { provider_id: PLUGIN_INSTALL_PROVIDER_ID, title: "插件的安装", kind: "system" }, definitions, handlers };
+  return { provider: { provider_id: PLUGIN_INSTALL_PROVIDER_ID, title: "插件的安装", title_text: { owner: "workbench", key: "workbench.provider.plugin-install" }, kind: "system" }, definitions, handlers };
 }
 
 /** Read the selected local Skills and install the confirmed content package in this Home. */
@@ -81,7 +81,7 @@ export function pluginInstallProviderFor(home: string, source: ProjectPluginHost
   const provider = pluginInstallProvider(service, skillImportFor(home, source, service), skillAuthoringFor(home, source, service, completion));
   // The AI kit's pack headers and a content package's export come from the install records and packages this provider owns (§4.6, §4.9).
   return { ...provider, definitions: [...provider.definitions, pluginsKitReport, pluginPackageExport],
-    handlers: [...provider.handlers, bindActionHandler(pluginsKitReport, (_input, caller) => pluginKitHeaders(source, caller, systemSkillsDirectory)), pluginPackageExportHandler(home, source)] };
+    handlers: [...provider.handlers, bindActionHandler(pluginsKitReport, (_input, caller) => pluginKitHeaders(home, source, caller, systemSkillsDirectory)), pluginPackageExportHandler(home, source)] };
 }
 
 function pluginInstallServiceFor(home: string, source: ProjectPluginHost): PluginInstallService {

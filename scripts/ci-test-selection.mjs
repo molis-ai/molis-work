@@ -1,27 +1,22 @@
 #!/usr/bin/env node
-// CIP-01/06: which files of the two test jobs of .github/workflows/ci.yml (`security-invariants`, `product-subset`) a pull request runs (T-130),
-// and whether the macOS job `native-checks` (Rust and Swift) runs at all, on a pull request and in the merge queue (用户 2026-11-04).
-// Both block (decision #14). On a PR, some runs selected files, whole runs both complete shards, and only a successful none
-// skips the corresponding job. Verify reads the selector result and both modes to authorize those skips. Selector faults retain
-// the complete runs. Only ordinary-document merge groups may skip runtime checks; other merge groups, direct pushes, nightly and manual runs run both lists whole.
+// CIP-01/06/18: select Linux security, macOS and product tests for a PR, and scope the native checks on PRs and merge groups.
+// Verify reads each job's mode. Only a successful none skips it. Code merge groups, direct pushes, nightly and manual runs use the whole lists.
 //
 // For a pull request it asks scripts/affected-tests.mjs which tests the change touches (`--json --wide`: every limit lifted, so a
 // test that reaches a changed file only through a shared helper is selected too) and keeps, for each job, the files of that job's
-// own list that are among them: the files `test:security` of the root package.json names (globs expanded over tests/), and the
-// files of tests/ci-product-subset.txt. A job runs:
+// own list that are among them: test:security, test:security:macos with --with-macos-cases, or tests/ci-product-subset.txt. A job runs:
 //   whole   when affected-tests recommends the full suite (shared core, assembly, storage, three or more packages, a block of old
 //           code deleted), when a changed source file is read by no test (it cannot say who is affected), when a file the job or the
 //           selection itself depends on changed (FULL_WHEN below), when more than all but one file would be selected anyway, or when
 //           anything here fails: no base, affected-tests exits non-zero or prints something that is not its JSON;
-//   some    the selected files only, on enough runners for the selected duration (LEGS: eight security, six product), at least one;
+//   some    the selected files only, on enough runners for the selected duration (LEGS), at least one;
 //   none    when none of its files is selected: the job is skipped.
 // When in doubt it runs more, never less: every way out of this script that is not a clean answer is `whole`.
 //
 //   node scripts/ci-test-selection.mjs --base <ref> [--root <dir>]     print the decision; in CI also write it to $GITHUB_OUTPUT
 //                                                                      and $GITHUB_STEP_SUMMARY
-// Outputs, per job (`security_…`, `product_…`): `mode` (whole, some, none), `shards` (the matrix as JSON: from [1] up to every leg of the job); and the
-// files of `some`: `security_files` (space-separated, for scripts/run-tests.mjs) and `product_only` (an anchored regular expression
-// of the files, for `scripts/ci-product-subset.mjs --only`). Both are empty unless the mode is `some`, so an empty value means
+// Each test job outputs mode and shards. security_files and macos_files are space-separated paths for scripts/run-tests.mjs.
+// product_only is an anchored regular expression for scripts/ci-product-subset.mjs --only. All are empty unless the mode is some, so an empty value means
 // "the whole list" to the jobs; only a successful some on a PR supplies a selected list or shard count.
 // Exit: 0 whenever a decision was written (a `whole` that comes from a failure included), 2 on a usage error.
 import { execFileSync } from "node:child_process";
@@ -31,7 +26,10 @@ import { fileURLToPath } from "node:url";
 import { isMainScript } from "./script-paths.mjs";
 import { readPlan } from "./ci-product-subset/plan.mjs";
 import { changedPaths, decideChecks } from "./ci-check-selection.mjs";
-import { planShards, readWeights } from "./run-tests/shard.mjs";
+import { MACOS_WEIGHTS_FILE, planShards, readWeights } from "./run-tests/shard.mjs";
+import { createTestReader, hasMacOnlyCases } from "./ci-linux-probe/select.mjs";
+
+const securityInputs = ["docs/system/SECURITY-INVARIANTS.md", "docs/system/security-invariants/", "tests/security-invariants-", "scripts/gates/security-invariants.mjs"];
 
 /**
  * Changed paths that make a job run whole whatever affected-tests says: what the job runs with (its runner, its list, the workflow,
@@ -47,7 +45,8 @@ export const FULL_WHEN = {
     // the READMEs' test lists, the browser marks and the probe's runner, the product list's rules, the machine slot.
     "scripts/package-dev-requirements.mjs", "scripts/ci-linux-probe/", "scripts/ci-product-subset/plan.mjs", "scripts/machine-slot.mjs", "scripts/script-paths.mjs",
   ],
-  security: ["docs/system/SECURITY-INVARIANTS.md", "docs/system/security-invariants/", "tests/security-invariants-", "scripts/gates/security-invariants.mjs"],
+  security: securityInputs,
+  macos: [...securityInputs, MACOS_WEIGHTS_FILE],
   product: ["tests/ci-product-subset.txt", "tests/quarantine.json", "scripts/ci-product-subset.mjs", "scripts/ci-product-subset/", "scripts/ci-linux-probe.mjs"],
 };
 /** A file at the root of the repository that is not a Markdown document (a config of the install, the build or the tests). */
@@ -68,9 +67,9 @@ export const NATIVE_RUN_WHEN = {
 
 const matches = (file, entry) => (entry.endsWith("/") || entry.endsWith("-") ? file.startsWith(entry) : file === entry);
 
-/** The test files the root package.json `test:security` names, its globs expanded over `testFiles`. */
-export function securityList(packageJsonText, testFiles) {
-  const script = String(JSON.parse(packageJsonText).scripts?.["test:security"] ?? "");
+/** The test files a package.json security script names, its globs expanded over `testFiles`. */
+export function securityList(packageJsonText, testFiles, scriptName = "test:security") {
+  const script = String(JSON.parse(packageJsonText).scripts?.[scriptName] ?? "");
   const tokens = [...script.matchAll(/tests\/[A-Za-z0-9_.*\-/]+\.test\.(?:ts|mjs)/g)].map((match) => match[0]);
   const files = new Set();
   for (const token of tokens) {
@@ -81,8 +80,20 @@ export function securityList(packageJsonText, testFiles) {
   return [...files].sort();
 }
 
+/**
+ * The macOS job's whole list, as `test:security:macos --with-macos-cases` builds it: the files `test:security:macos` names plus every
+ * top-level test file with a case only macOS runs (hasMacOnlyCases, the same reading as scripts/run-tests.mjs).
+ */
+export function macosList(packageJsonText, testFiles, readText) {
+  const files = new Set(securityList(packageJsonText, testFiles, "test:security:macos"));
+  for (const file of testFiles) if (!files.has(file) && /^tests\/[^/]+\.test\.(?:ts|mjs)$/.test(file) && hasMacOnlyCases(readText(file))) files.add(file);
+  return [...files].sort();
+}
+
 /** How many runners each job spreads its whole list over (the matrix of the whole run in .github/workflows/ci.yml). */
-export const LEGS = { security: 8, product: 6 };
+export const LEGS = { security: 8, product: 6, macos: 2 };
+/** Test files each runner of a job runs at once (MOLIS_WORK_TEST_JOBS / --jobs in the workflow). */
+export const JOBS = { security: 4, product: 4, macos: 2 };
 const legsOf = (job) => Array.from({ length: LEGS[job] }, (_, index) => index + 1);
 
 /**
@@ -135,12 +146,12 @@ export function decideJob({ job, list, affected, failure, weights = {} }) {
   if (!selected.length) return { mode: "none", shards: [1], files: [], reasons: [`none of its ${entries.length} files is among the ${wanted.size} tests this change touches`] };
   if (selected.length >= entries.length - 1) return whole([`${selected.length} of its ${entries.length} files are selected`]);
   // CIP-06: target six minutes of tests per runner. A few slow files can need more runners than many short files.
-  // Product smokes run before the other files; both security and product run four workers with at most one browser at a time.
+  // Product smokes run before the other files. The Mac runner can use both workers for browsers.
   const maximum = Math.min(LEGS[job], selected.length);
   const targetSeconds = Math.max(360, ...selected.map((entry) => weights[entry.file] ?? 0));
   let count = 1;
   for (; count < maximum; count++) {
-    const plan = planShards(selected, { count, jobs: 4, browserJobs: 1, separateBrowser: job === "product" }, weights, (entry) => entry.file, (entry) => entry.browser);
+    const plan = planShards(selected, { count, jobs: JOBS[job], browserJobs: job === "macos" ? JOBS.macos : 1, separateBrowser: job === "product" }, weights, (entry) => entry.file, (entry) => entry.browser);
     if (Math.max(...plan.loads.map((load) => load.seconds)) <= targetSeconds) break;
   }
   return {
@@ -154,17 +165,18 @@ export function decideJob({ job, list, affected, failure, weights = {} }) {
 /** The outputs the workflow reads, as `name=value` lines. */
 export function outputLines(decisions) {
   const lines = [];
-  for (const job of ["security", "product"]) lines.push(`${job}_mode=${decisions[job].mode}`, `${job}_shards=${JSON.stringify(decisions[job].shards)}`);
+  for (const job of ["security", "product", "macos"]) lines.push(`${job}_mode=${decisions[job].mode}`, `${job}_shards=${JSON.stringify(decisions[job].shards)}`);
   for (const job of ["native", "documentation", "gate_rules", "shell", "account_login"]) if (decisions[job]) lines.push(`${job}_mode=${decisions[job].mode}`);
   if (decisions.gate_rules) lines.push(`gate_rule_files=${decisions.gate_rules.mode === "some" ? JSON.stringify(decisions.gate_rules.files) : ""}`);
   lines.push(`security_files=${decisions.security.mode === "some" ? decisions.security.files.join(" ") : ""}`);
+  lines.push(`macos_files=${decisions.macos.mode === "some" ? decisions.macos.files.join(" ") : ""}`);
   lines.push(`product_only=${decisions.product.mode === "some" ? `^(?:${decisions.product.files.map(escape).join("|")})$` : ""}`);
   return lines;
 }
 
 function summary(decisions, base) {
   const out = [`## CI test selection`, "", `Compared with \`${base}\`. On a pull request \`some\` runs selected files, \`whole\` runs the complete list, and only successful \`none\` skips it. Only an ordinary-document-only merge group skips the security, product and account-login jobs; other merge groups run them whole.`, ""];
-  const titles = { security: "Security invariants", product: "Product subset", native: "Rust and Swift checks", documentation: "Documentation scope", gate_rules: "Gate-rule tests", shell: "Shell and Python checks", account_login: "P1 login contract and regression" };
+  const titles = { security: "Security invariants", macos: "Security invariants (macOS)", product: "Product subset", native: "Rust and Swift checks", documentation: "Documentation scope", gate_rules: "Gate-rule tests", shell: "Shell and Python checks", account_login: "P1 login contract and regression" };
   for (const [job, decision] of Object.entries(decisions)) {
     out.push(`### ${titles[job]}: ${decision.mode}${decision.mode === "none" ? " (skipped)" : !decision.shards ? "" : `, ${decision.shards.length} runner${decision.shards.length === 1 ? "" : "s"}`}`, "");
     for (const reason of decision.reasons) out.push(`- ${reason}`);
@@ -202,28 +214,37 @@ if (isMainScript(import.meta.url)) {
     const testFiles = readdirSync(path.join(root, "tests")).map((name) => `tests/${name}`);
     const plan = readPlan(root);
     if (!plan.applies || plan.problems.length) throw new Error(`${plan.applies ? plan.problems[0] : "tests/ci-product-subset.txt is missing"}`);
-    lists = { security: securityList(readFileSync(path.join(root, "package.json"), "utf8"), testFiles), product: plan.entries.map(({ file, browser }) => ({ file, browser })) };
+    const packageJson = readFileSync(path.join(root, "package.json"), "utf8");
+    const reader = createTestReader(root);
+    lists = {
+      security: securityList(packageJson, testFiles),
+      product: plan.entries.map(({ file, browser }) => ({ file, browser })),
+      macos: macosList(packageJson, testFiles, (file) => readFileSync(path.join(root, file), "utf8"))
+        .map(file => ({ file, browser: reader.classify(file).marks.includes("browser") })),
+    };
     if (!lists.security.length) throw new Error("package.json test:security names no test file");
   } catch (error) {
     affected = null;
     failure = `the job lists could not be read: ${error instanceof Error ? error.message : String(error)}`;
   }
   const checks = decideChecks({ affected, failure });
-  const weights = readWeights(root);
+  const weights = readWeights(root, { platform: "linux" });
   const decisions = {
     security: decideJob({ job: "security", list: lists?.security ?? [], affected, failure, weights }),
     product: decideJob({ job: "product", list: lists?.product ?? [], affected, failure, weights }),
+    // Planned with the macOS timings: the Linux ones undercount these files about fourfold.
+    macos: decideJob({ job: "macos", list: lists?.macos ?? [], affected, failure, weights: readWeights(root, { platform: "darwin" }) }),
     // The native checks read no test list: only whether the change touches what they check, so a list that could not be read does not change it.
     native: decideNative({ affected: nativeAnswer, failure: nativeFailure }),
     ...checks,
   };
-  if (checks.documentation.mode === "only") for (const job of ["security", "product"]) {
+  if (checks.documentation.mode === "only") for (const job of ["security", "product", "macos"]) {
     decisions[job] = { mode: "none", shards: [1], files: [], reasons: ["only ordinary documentation changed; no product build or runtime test is needed"] };
   }
   const lines = outputLines(decisions);
   const text = summary(decisions, base);
   console.log(text);
-  console.log(lines.filter((line) => !/^(?:security_files|product_only)=/.test(line)).join("\n"));
+  console.log(lines.filter((line) => !/^(?:security_files|macos_files|product_only)=/.test(line)).join("\n"));
   // The summary is only for people: it cannot fail the step. The outputs are written last, so nothing can fail after them; the jobs
   // read them only when this job succeeded (needs.test-selection.result), so a step that fails while writing them leaves them unread.
   if (process.env.GITHUB_STEP_SUMMARY) {

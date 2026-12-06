@@ -5,6 +5,7 @@ import { shelfErrors } from './errors.js';
 import type { CatalogFile } from './catalog.js';
 import type { PluginOwnerFilesClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type {
+  ShelfWebsiteReceipt,
   ShelfAdmitFolderInput,
   ShelfAdmitInput,
   ShelfClipboardRecord,
@@ -106,7 +107,8 @@ export class ShelfStore {
   admit(input: ShelfAdmitInput, preparedPreview?: string | null): Promise<ShelfItemRecord> { return this.admissions.admit(input, preparedPreview); }
   admitFolder(input: ShelfAdmitFolderInput): Promise<ShelfItemRecord> { return this.admissions.admitFolder(input); }
   admitText(body: string, title = "粘贴文字", capture = true, control?: ShelfExecutionControl): Promise<ShelfItemRecord> { return this.admissions.admitText(body, title, capture, control); }
-  admitUrl(url: string, control?: ShelfExecutionControl): Promise<ShelfItemRecord> { return this.admissions.admitUrl(url, control); }
+  async admitUrl(url: string, control?: ShelfExecutionControl): Promise<ShelfItemRecord> { return (await this.captureUrl(url, control)).item; }
+  captureUrl(url: string, control?: ShelfExecutionControl): Promise<ShelfWebsiteReceipt> { return this.admissions.captureUrl(url, control); }
   initialize(): Promise<void> { return this.access.files.write(writer => initializeShelfFiles(writer, this.access.from(writer))); }
   seedSample(): Promise<ShelfItemRecord> { return this.admissions.seedSample(); }
   useAsMaterial(itemId: string): Promise<ShelfItemRecord> { return this.admissions.useAsMaterial(itemId); }

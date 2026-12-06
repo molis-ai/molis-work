@@ -1721,11 +1721,11 @@ test("S-37 ASC-08 ASC-14: anonymous execution does not collect credentials or re
   const client = local.host.homeActionClient();
   for (const method of ["token", "oauth", "cli", "mcp"] as const) {
     const prepared = { authorization_id: (await client.invoke(caller, connectorSetupAction, { service_id: "github", method, display_name: method, ...(method === "mcp" ? { authentication: "bearer" } : {}) }) as { authorization_id: string }).authorization_id };
-    assert.deepEqual(await client.invoke(caller, connectorSetupExecuteAction, prepared), { status: "needs_person", ...prepared, url: `/capabilities/connections?setup=${prepared.authorization_id}` });
+    assert.deepEqual(await client.invoke(caller, connectorSetupExecuteAction, prepared), { status: "needs_person", ...prepared, url: `/settings/connections?setup=${prepared.authorization_id}` });
     // W1-b: a token written into the input is not in the contract, so it is dropped (C-02: a secret only enters through the protected
     // form). The anonymous call is told to hand over to the person exactly as without it, and the token is written nowhere.
     assert.deepEqual(await client.invoke(caller, connectorSetupExecuteAction, { authorization_id: prepared.authorization_id, token: "forbidden-input-value" }),
-      { status: "needs_person", ...prepared, url: `/capabilities/connections?setup=${prepared.authorization_id}` });
+      { status: "needs_person", ...prepared, url: `/settings/connections?setup=${prepared.authorization_id}` });
   }
   assertWrittenNowhere(local.home, "forbidden-input-value");
   const prepared = { authorization_id: (await client.invoke(caller, connectorSetupAction, { service_id: "mcp-bearer", method: "mcp", display_name: "Held anonymous", endpoint: remote.endpoint, authentication: "none", transport: "http" }) as { authorization_id: string }).authorization_id };

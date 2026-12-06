@@ -28,8 +28,8 @@ export declare const DOM_EVENTS: readonly [{
     readonly kind: "announcement";
     readonly owner: "character-run";
     readonly on: "window";
-    readonly detail: "{ reference, title, task, workspace_id, skill_ids }";
-    readonly summary: "The person asked the Characters page to open a Character run (the fixed role package and the task) in a workspace; a plugin surface that offers workspaces (data-character-run-target) opens a new session prepared from it.";
+    readonly detail: "{ character_id, title, task, workspace_id, skill_ids }";
+    readonly summary: "The person asked the Characters page to open a Character run (the selected personal role and task) in a workspace; a plugin surface that offers workspaces (data-character-run-target) opens a new session prepared from it.";
 }, {
     readonly name: "molis-work:character-terminal";
     readonly kind: "request";
@@ -108,7 +108,7 @@ export declare const DOM_EVENTS: readonly [{
     readonly on: "document";
     readonly cancelable: true;
     readonly detail: "{ href, return_id?, need?, from?, carry? }; return_id only from a plugin frame's host, with from a page's (specs/draft-and-return §2.1)";
-    readonly summary: "Open the settings page at a settings address, global or of the project, and open a return trip from where it was asked (the settings-return owner checks need, from and carry and keeps them; only a frame host's return_id makes a trip a page claims; a request while the settings are open opens none). The settings directory calls preventDefault() when it opens the target cover, letting callers such as the Assistant's project-memory link fall back to navigation when no settings cover is mounted. The standalone Home host accepts only same-origin /settings/models, /settings/connectors and /capabilities/connections in its existing dialog; invalid detail, foreign origins and other paths open nothing, send no request and never navigate the owner document.";
+    readonly summary: "Open the settings page at a settings address, global or of the project, and open a return trip from where it was asked (the settings-return owner checks need, from and carry and keeps them; only a frame host's return_id makes a trip a page claims; a request while the settings are open opens none). The settings directory calls preventDefault() when it opens the target cover, letting callers such as the Assistant's project-memory link fall back to navigation when no settings cover is mounted. The standalone Home host accepts only same-origin /settings/models, /settings/connectors and /settings/connections in its existing dialog; invalid detail, foreign origins and other paths open nothing, send no request and never navigate the owner document.";
 }, {
     readonly name: "molis-work:open-settings-section";
     readonly kind: "request";
@@ -502,8 +502,8 @@ export declare const DOM_EVENTS: readonly [{
     readonly kind: "announcement";
     readonly owner: "skill-picks";
     readonly on: "document";
-    readonly detail: "{ reply, named: Array<{ ref: SkillSelection, name }> }";
-    readonly summary: "The person asked for the round marked reply to run again with these Skills (plugin UUID and Skill ID) and no automatic ones (an empty list: without Skills). The page that asked starts the round; nothing was changed in the Skill settings by this.";
+    readonly detail: "{ reply, named: Array<{ ref: SkillRef, name }> }";
+    readonly summary: "The person asked for the round marked reply to run again with exactly these Skills and no automatic ones (an empty list: without Skills). The page that asked starts the round; nothing was changed in the Skill settings by this.";
 }, {
     readonly name: "molis:surface-focus";
     readonly kind: "request";

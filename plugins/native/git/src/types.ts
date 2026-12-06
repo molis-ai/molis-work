@@ -73,7 +73,7 @@ export interface GitOperationRecord {
   tool: string;
   /** What the operation does, in Git's words (a key with its arguments), drawn in the viewer's language. */
   summary_text: OwnedTextRef;
-  outcome: "pending" | "running" | "succeeded" | "failed" | "denied" | "cancelled" | "expired" | "unknown";
+  outcome: "pending" | "running" | "succeeded" | "failed" | "denied" | "cancelled" | "unknown";
   /** What the operation produced (a commit, a push, a PR address), in Git's words, when it succeeded and this was recorded. */
   detail_text?: OwnedTextRef;
   failure_reason?: string;
@@ -88,8 +88,6 @@ export type GitResultOutcome =
   /** A required approval was refused. */
   | "denied"
   | "cancelled"
-  /** The approval was granted but expired before the operation ran. */
-  | "expired"
   /** Git and the platform disagree about what happened and a person must settle it; folding it into `failed` would hide a partial write. */
   | "reconcile"
   | "conflict";

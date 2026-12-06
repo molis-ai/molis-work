@@ -65,7 +65,7 @@
 | Agent role | 插件或系统声明的 Agent 工作方式，起跑时被冻结 | 角色（「系统与插件带来的角色」） | 角色、role、Character（指它时） |
 | 写后检查器 | 人在平台的项目设置里、和项目的目录一起，给一个已授权文件夹存的检查命令：Agent 写完一个它适用的文件后，经命令审查跑一次 | 无（设置页未做） | 检查器（裸写）、checker、诊断器 |
 | 等待检查器 | Agent 的一步在等一个条件时，由宿主按 SDK 的节奏去看那个条件的代码，只看不改 | 无 | 检查器（裸写）、condition checker |
-| Character | 个人拥有的 AI 做事方式，每次保存是一个版本（原件）；加进项目就是这个项目的角色，「做事方式」和「能用什么」两节各自跟随原件或只改本项目。选角色只给稳定引用，起跑时由 Host 钉住版本；可另外发布成成果库里的固定版本。是宿主设置里的一节（设置 › 角色、项目设置 › 角色），不是插件 | 角色（「我的角色」「这个项目的角色」） | 角色（泛称）、Characters 插件、草稿（指已保存的原件时） |
+| Character | 个人拥有的 AI 做事方式，保存即更新原件；加进项目就是这个项目的角色，「做事方式」和「能用什么」两节各自跟随原件或只改本项目。任务按稳定 ID 选择角色。每轮启动时读取当前内容，已在运行的一轮沿用启动时的指令和工具。是宿主设置里的一节（设置 › 角色、项目设置 › 角色），不是插件 | 角色（「我的角色」「这个项目的角色」） | 角色（泛称）、Characters 插件、草稿（指已保存的原件时） |
 | 项目（Project） | 唯一的工作边界与身份，`project_id` | 项目 | Board（指项目时） |
 | 项目的目录（输入目录、输出目录） | 项目关联的本机文件夹，各带角色：输入只读、可以有多个；输出唯一，Agent、终端、Git 在这里写和跑。没选过输出时就是默认输出目录 `<Home>/outputs/<project_id>`，第一次用到才建；读写都经 `projects.directories.get@1` 和本人的六个 `projects.directories.*` 动作，带 `expected_revision`（[共同设计](../../specs/shared-sources-and-surfaces/spec.md) §3） | 项目设置 →「输入与输出」 | 工作区、工作目录（都指项目文件夹时已退役）；「能力」「目录」的别义见本表其他行 |
 | 目标资料库（Goals 根记录） | Goals 在每个项目库里的根记录，一个项目一条，不是项目本身 | 目标资料库（报错与动作「初始化目标资料库」） | Board（指它时） |
@@ -193,7 +193,7 @@
 **判断规则（judgment rule）**
 
 - 定义：一条保存即生效的规则（D-16，没有草稿/发布与版本号，后保存的为准）：输入一段内容（至多 8000 字），由 TypeSafe 服务（Jev）按规则返回结构化判断，形态是 `choice`（选一个键）、`noul`（是非加概率）或 `score`（分数）三种之一。规则内容齐全后注册为动作 `functions.rule.<function_key>`（类别 `judgment`，权限 `functions:invoke`）。每次调用留一条判断记录（`JudgmentRecord`，库表 `function_judgments`）。判断只推荐，不取得执行授权。
-- 归属：`modules/judgment-rules`（草稿、版本、样本、判断记录）；编辑器在 `apps/workbench/src/judgment-rules`，从「能力 → 能力库 → 编辑判断规则」进入 `/capabilities/rules`。没有独立的 Functions 插件。
+- 归属：`modules/judgment-rules`（草稿、版本、样本、判断记录）；编辑器在 `apps/workbench/src/judgment-rules`，从「设置 › 能力包 › 全部能力 → 编辑判断规则」进入 `/settings/judgment-rules`。没有独立的 Functions 插件。
 - 取舍：界面本来就叫「判断规则」。「函数」一词同时被「函数调用」（调用动作）和工作流程里的「模板转换」占用，所以文档不用。
 - 不是：工作流程的「模板转换」（衔接类型，代码里叫 `function`，不调用模型）；也不是已被删除的 Functions 插件。
 
@@ -247,7 +247,7 @@
 
 **Character**
 
-- 定义：个人拥有的 AI 做事方式：标题、指令、可选的内置工具范围和动作范围（用来限制，不授予权限）、可附带导入的规则与 Skill 快照。原件、版本及项目成员归 `modules/characters`。任务存原件或成员的稳定引用，由 Agent Host 在运行开始时钉固定版本。项目成员的做事方式与能用什么默认各自跟随原件，项目改过的一节可恢复跟随。发布为成果 `character.definition.v1` 是独立操作。插件须在 Manifest 的 `characters.role_ids` 声明哪些 Agent role 接受个人角色。
+- 定义：个人拥有的 AI 做事方式：标题、指令、可选的内置工具范围和动作范围（用来限制，不授予权限）、可附带导入的规则与 Skill 快照。原件及项目成员归 `modules/characters`。任务存原件或成员的稳定引用，每轮启动时由 Agent Host 读取最新指令与工具并保留在本轮。项目成员的做事方式与能用什么默认各自跟随原件，项目改过的一节可恢复跟随。插件须在 Manifest 的 `characters.role_ids` 声明哪些 Agent role 接受个人角色。
 - 归属（2026-10-08 用户决定，`specs/archive/repository-anti-corruption/spec.md` §1「Characters 的代码身份」）：Characters 不是插件，是宿主设置里的一节，界面仍是「设置 › 角色」；代码并进宿主或一个 Module（2026-10-18 定为 `modules/characters`），它的安装记录与 Runtime 条目一起删。文档按「设置的一节」写；只有讲落地前的代码时才写「Characters 插件」。（CHR-1 已落地，2026-10-22；旧安装记录改走维护，见 `docs/releases/CHECKLIST.md`。）
 - 现行代码（CHR-1，2026-10-22 已落地；之前是 `plugins/native/characters`，一个经 Plugin Runtime 装配的插件）：Characters 没有自己的包、Manifest、`registration` 和监督器条目。动作声明、处理器与归属绑定在 `modules/characters`，宿主侧有 5 个文件：`apps/local-host/src/characters-host.ts`（为每个项目注册动作提供方）、`apps/local-host/src/characters-http.ts`（页面 14 个地址的门）、`apps/local-host/src/character-import-discovery.ts`、`apps/local-host/src/character-import-plugins.ts`、`apps/local-host/src/character-native-execution.ts`。动作提供方仍叫 `system.characters`（`kind: "plugin"`，标题 Characters，D1），所以动作引用、MCP 工具名与已发布的生产者继续对得上；有了 Module 这一种之后叫什么，是 BL-378。已发布的版本里存着生产者身份（`CHARACTER_PLUGIN_ID`、`CHARACTER_PUBLISHER_SIGNATURE`，`packages/contracts/src/modules/characters.ts:14-15`），`modules/characters/src/publications.ts:26` 读取时核对，两个值保留；发布写入的 `producer_plugin_version` 是产品版本（D4）。这是代码身份，不属于术语改名。
 - 代码：`CharacterDraft`、`CharacterContent`（`packages/contracts/src/modules/characters.ts`）。
@@ -471,7 +471,7 @@
 
 **U1　动作叫「能力」还是「动作」（2026-11-17 已批准）**
 
-- 现状：界面把动作目录叫「能力」：顶栏「能力」「打开能力服务」（`apps/workbench/src/arrival/shell.ts`），页面「能力库」（`apps/workbench/src/capabilities.ts`、`apps/workbench/src/settings-sections.ts`），创作台「能力板」（`horizontal/plugin-studio/src/agent-studio-client-board.ts`），角色页「角色可选能力」（`modules/characters/src/actions.ts`），助理提示词里的「可用能力目录」（`apps/local-host/src/assistant/assistant-service.ts`），报错「能力未注册或版本已失效」（`packages/kernel/src/action-service.ts`）。在 `apps/workbench/src`、`plugins/native`、`apps/local-host/src` 里，「能力」出现 264 行，「动作」200 行（只数 `.ts/.mts/.mjs`，不含测试和英文翻译文件；含注释、提示词和动作说明，不全是界面文字）。
+- 现状：界面把动作目录叫「能力」：顶栏「能力」「打开能力服务」（`apps/workbench/src/arrival/shell.ts`），页面「能力包 › 全部能力」（`apps/workbench/src/settings-capability-library.ts`、`apps/workbench/src/settings-kit.ts`），创作台「能力板」（`horizontal/plugin-studio/src/agent-studio-client-board.ts`），角色页「角色可选能力」（`modules/characters/src/actions.ts`），助理提示词里的「可用能力目录」（`apps/local-host/src/assistant/assistant-service.ts`），报错「能力未注册或版本已失效」（`packages/kernel/src/action-service.ts`）。在 `apps/workbench/src`、`plugins/native`、`apps/local-host/src` 里，「能力」出现 264 行，「动作」200 行（只数 `.ts/.mts/.mjs`，不含测试和英文翻译文件；含注释、提示词和动作说明，不全是界面文字）。
 - 同一页里两个词并用：判断规则编辑器里既有「从动作库加入」「原动作不可用」（`apps/workbench/src/judgment-rules/client-render.ts`），又有「搜索能力」「没有匹配的能力」（`apps/workbench/src/judgment-rules/ui.ts`、`client-render.ts`）。
 - 同一组页面两个名字：顶栏进入的是「能力 · 系统服务」，设置里同样四页（能力库、服务连接、对外接入、调用记录）却放在「工具与接入」组下（`apps/workbench/src/settings-sections.ts`）。该组还含「AI 与执行工具」，范围比前者大，所以这一条不要求合并，只请确认。
 - 决定（2026-11-17）：界面统一用「能力 / 能力库」指目录里的条目；页面上推荐给用户的下一步仍叫「动作」（「页面动作」「推荐动作」）。代码与文档仍写 Action。
@@ -488,7 +488,7 @@
 
 **U4　消费场景在界面统一叫「用途」（2026-11-17 已批准）**
 
-- 现状：规则编辑器的步骤叫「选择用途」（`apps/workbench/src/judgment-rules/ui.ts`），能力库页和一批报错写「消费场景」（`apps/workbench/src/capabilities.ts`、`apps/local-host/src/judgment-rules-actions.ts`、`apps/local-host/src/local-host.ts`）。
+- 现状：规则编辑器的步骤叫「选择用途」（`apps/workbench/src/judgment-rules/ui.ts`），全部能力页和一批报错写「消费场景」（`apps/workbench/src/settings-capability-library.ts`、`apps/local-host/src/judgment-rules-actions.ts`、`apps/local-host/src/local-host.ts`）。
 - 决定（2026-11-17）：用户可见处统一写「用途」，替换报错和能力库页里的「消费场景」；文档与代码仍写消费场景。
 
 **U5　Board 残留报错改为「目标资料库」或「项目」（2026-11-17 已批准）**

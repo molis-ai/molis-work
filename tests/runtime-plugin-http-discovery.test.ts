@@ -198,7 +198,8 @@ test("formal Runtime HTTP entry discovers a new registered plugin without a Host
     assert.ok(platform);
     const report = await platform.start([{ definition }]);
     assert.ok(report.running.includes(pluginId));
-    assert.ok(platform.router().match("GET", "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/state"), "adding a plugin must preserve previously registered routes");
+    // A route the project platform registered before (Git's; Coding keeps a library in each partition and runs on its own platform).
+    assert.ok(platform.router().match("GET", "/api/plugins/920e5488-c8d1-41dc-a336-5bcfd3581a69/state"), "adding a plugin must preserve previously registered routes");
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     const address = server.address(); assert.ok(address && typeof address === "object");
     const origin = `http://127.0.0.1:${address.port}`;
@@ -455,13 +456,15 @@ test("RAC-612 RAC-613 RAC-614 a failed or crashed project plugin's placeholder s
   };
   const failed = { status: "failed", code: "plugin.start_failed", message: "启动时出错" };
 
-  // RAC-612: the supervisor's failure shows as a status line with its code and reason, and a restart.
+  // RAC-612: the supervisor's failure shows as a status line with its code and reason, and a restart. The reason is the platform's own
+  // words in the page's language, never the message the start threw (113 B1 security review).
   let restore = fault(failed, "crashed");
   try {
-    for (const [locale, status, reason] of [["zh", "状态：启动失败", "启动时出错"], ["en", "Status: Failed to start", "启动时出错"]]) {
+    for (const [locale, status, reason] of [["zh", "状态：启动失败", "插件没能启动。可以点「重启」再试一次"], ["en", "Status: Failed to start", "The plugin couldn’t start. Use Restart to try again."]]) {
       const stage = (await placeholder(locale))!;
       assert.deepEqual(button(stage), ["restart", FORM_PLUGIN_ID]);
       assert.ok(stage.includes(status) && stage.includes("plugin.start_failed") && stage.includes(reason), `${locale}: status, code and reason`);
+      assert.ok(!stage.includes(failed.message), `${locale}: the thrown message is not shown`);
     }
   } finally { restore(); }
 

@@ -97,8 +97,7 @@ test("Memory settings sends the displayed formal/candidate version for every exi
     { name: "enable after its basis was gone", version: 19, run: () => page.click(item("basis-gone") + " " + textButton("启用")) },
     { name: "update", version: 7, run: async () => { await page.click(item() + " " + textButton("修改")); await page.fill(item() + " textarea", "新的表达"); await page.click(item() + " button[type=submit]"); } },
     { name: "move", version: 7, run: () => more("改为个人记忆") },
-    { name: "restore", version: 7, run: async () => { await more("历史版本"); await page.wait("document.querySelector('.memory-history button')"); await page.click(".memory-history button");
-      await page.wait("document.querySelector('[data-memory-confirm-yes]')"); await page.click("[data-memory-confirm-yes]"); } },
+    { name: "restore", version: 7, run: async () => { await more("历史版本"); await page.wait("document.querySelector('.memory-history button')"); await page.click(".memory-history button"); } },
     { name: "remove", version: 7, run: async () => { await more("删除"); await page.click("[data-memory-confirm-yes]"); } },
     { name: "accept", version: 13, run: () => page.click("[data-memory-candidates] " + textButton("记住")) },
     { name: "reword", version: 13, run: async () => { await page.click("[data-memory-candidates] .memory-actions button:nth-child(2)"); await page.fill("[data-memory-candidates] textarea", "改写后的建议"); await page.click("[data-memory-candidates] button[type=submit]"); } },
@@ -128,13 +127,12 @@ test("A conflict preserves the observed version and editor; it never refreshes a
 });
 
 test("Partial clear and unknown retry retain the original confirmation; only complete results say done", { timeout: 50_000 }, async t => {
-  let clears = 0, previews = 0;
+  let clears = 0;
   let firstClearStarted!: () => void, releaseClear!: () => void;
   const clearStarted = new Promise<void>(resolve => { firstClearStarted = resolve; });
   const clearReply = new Promise<void>(resolve => { releaseClear = resolve; });
   t.after(releaseClear);
   const f = await open(t, async call => {
-    if (call.path.endsWith("/preview")) return { body: { count: 4, fingerprint: `fixed-${++previews}` } };
     if (call.path.endsWith("/clear")) {
       clears++;
       if (clears === 1) {
@@ -164,21 +162,21 @@ test("Partial clear and unknown retry retain the original confirmation; only com
   await page.wait("document.querySelector('[data-memory-clear-status]')?.textContent.includes('版本冲突')");
   const status = await page.evaluate<string>("document.querySelector('[data-memory-clear-status]').textContent");
   assert.match(status, /已删除 1/); assert.match(status, /版本冲突 1/); assert.match(status, /结果未知 1/); assert.match(status, /还没执行 1/);
-  assert.equal(await page.evaluate("document.querySelector('[data-memory-clear]').textContent"), "重试本次清空");
-  await page.click("[data-memory-clear]"); await page.wait("!document.querySelector('[data-memory-error]').hidden");
-  await page.click("[data-memory-clear]"); await page.wait("document.querySelector('[data-memory-clear-status]').textContent.includes('清空已完成')");
-  assert.equal(previews, 1); assert.equal(clears, 3);
-  assert.deepEqual(calls.filter(call => call.path.endsWith("/clear")).map(call => call.body.fingerprint), ["fixed-1", "fixed-1", "fixed-1"]);
+  assert.equal(await page.evaluate("document.querySelector('[data-memory-retry]')?.checkVisibility()"), true);
+  await page.click("[data-memory-retry]"); await page.wait("!document.querySelector('[data-memory-error]').hidden");
+  await page.click("[data-memory-retry]"); await page.wait("document.querySelector('[data-memory-clear-status]').textContent.includes('清空已完成')");
+  assert.equal(clears, 3);
+  const originalId = calls.find(call => call.path.endsWith("/clear"))!.body.operation_id; assert.equal(typeof originalId, "string");
+  assert.deepEqual(calls.filter(call => call.path.endsWith("/clear")).map(call => call.body.operation_id), [originalId, originalId, originalId]);
   assert.equal(await page.evaluate("document.querySelector('[data-memory-clear]').textContent"), "清空…");
   // A later, explicitly confirmed clear can fail; abandoning its retry never silently authorizes a new scope.
   await page.click("[data-memory-clear]"); await page.wait("document.querySelector('[data-memory-confirm-yes]')"); await page.click("[data-memory-confirm-yes]");
   await page.wait("!document.querySelector('[data-memory-error]').hidden");
-  await page.click("[data-memory-clear-reset]"); await page.wait("document.querySelector('[data-memory-confirm-yes]')"); await page.click("[data-memory-confirm-yes]");
-  await page.wait("document.querySelector('[data-memory-clear-reset]').hidden");
-  assert.equal(await page.evaluate("document.activeElement?.hasAttribute('data-memory-clear')"), true, "the hidden reset button hands focus to the visible clear button");
-  assert.equal(previews, 2); assert.equal(clears, 4, "resetting does not perform any new deletion");
+  assert.notEqual(calls.filter(call => call.path.endsWith("/clear")).at(-1)!.body.operation_id, originalId);
   await page.click("[data-memory-clear]"); await page.wait("document.querySelector('[data-memory-confirm-yes]')");
-  assert.equal(previews, 3); assert.equal(clears, 4, "the new scope still waits for confirmation");
+  await page.click("dialog.memory-confirm button:not([data-memory-confirm-yes])"); await page.wait("!document.querySelector('dialog.memory-confirm')");
+  assert.equal(await page.evaluate("document.activeElement?.hasAttribute('data-memory-clear')"), true);
+  assert.equal(clears, 4, "opening and cancelling a new clear neither replays the original nor deletes new memories");
   // English incomplete clear uses parameterized locale keys (Deleted: 1 · Version conflicts: 1 · Outcome unknown: 1 · Not run yet: 1).
   await page.command("Page.navigate", { url: `${f.origin}/?lang=en` });
   await page.wait("document.querySelector('[data-memory-id=active]')");
@@ -292,7 +290,6 @@ test("Import retry retains the selected package after the file input clears and 
 test("B4 v2 clear retry cards show changing partial results without success until the original clear is complete", { timeout: 40_000 }, async t => {
   let clears = 0;
   const f = await open(t, call => {
-    if (call.path.endsWith("/preview")) return { body: { count: 4, fingerprint: "clear-card-fixed" } };
     if (call.path.endsWith("/clear")) {
       clears++;
       const outcomes = clears === 1 ? ["completed", "conflict", "unknown", "not-executed"]
@@ -311,10 +308,11 @@ test("B4 v2 clear retry cards show changing partial results without success unti
   assert.match(status, /已删除 2/); assert.match(status, /版本冲突 0/); assert.match(status, /结果未知 1/); assert.match(status, /还没执行 1/);
   assert.doesNotMatch(await page.evaluate<string>("document.querySelector('[data-settings-toast]').textContent"), /这次操作已完成|清空已完成/);
   assert.equal(await page.evaluate("document.querySelector('[data-memory-retries]').hidden"), false);
-  assert.equal(await page.evaluate("document.querySelector('[data-memory-clear]').textContent"), "重试本次清空");
+  assert.equal(await page.evaluate("document.querySelector('[data-memory-retry]')?.checkVisibility()"), true);
   await page.click("[data-memory-retry]");
   await page.wait("document.querySelector('[data-memory-retries]').hidden && document.querySelector('[data-settings-toast]').textContent.includes('清空已完成')");
-  assert.deepEqual(calls.filter(call => call.path.endsWith("/clear")).map(call => call.body.fingerprint), ["clear-card-fixed", "clear-card-fixed", "clear-card-fixed"]);
+  const ids = calls.filter(call => call.path.endsWith("/clear")).map(call => call.body.operation_id);
+  assert.equal(typeof ids[0], "string"); assert.deepEqual(ids, [ids[0], ids[0], ids[0]]);
 });
 
 test("D0194/D0224 the confirm dialog returns focus: Escape to the row's more button, a gone trigger to the add button, and never stealing focus", { timeout: 90_000 }, async t => {

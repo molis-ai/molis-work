@@ -79,7 +79,7 @@ export interface WriterIntegrationResult {
   operation_id: string;
   review_id: string;
   source: WriterIntegrationSource | null;
-  outcome: "pending" | "running" | "succeeded" | "failed" | "denied" | "cancelled" | "expired" | "unknown";
+  outcome: "pending" | "running" | "succeeded" | "failed" | "denied" | "cancelled" | "unknown";
   files: readonly { path: string; before_text: string | null; after_text: string | null }[];
   failure_reason?: string;
   requested_at: string;

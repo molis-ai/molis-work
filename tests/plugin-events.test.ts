@@ -112,11 +112,10 @@ function eventPlugin(input: {
   return { definition, starts: () => starts };
 }
 
-function harness(definitions: PluginDefinition[]) {
+function harness(definitions: PluginDefinition[], repository = new MemoryPluginEventsRepository(), board = BOARD) {
   const runtime = new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS });
   const supervisor = new PluginSupervisor(runtime);
-  const repository = new MemoryPluginEventsRepository();
-  const bus = new PluginEventBus({ projectId: BOARD, lifecycle: supervisor, repository });
+  const bus = new PluginEventBus({ projectId: board, lifecycle: supervisor, repository });
   const failures: PluginEventDeliveryFailure[] = [];
   bus.observeFailures((failure) => failures.push(failure));
   return {
@@ -130,11 +129,23 @@ function harness(definitions: PluginDefinition[]) {
       const installId = supervisor.state(pluginId)?.install_id;
       assert.ok(installId, `${pluginId} 应已安装`);
       return bus.publish(
-        { project_id: BOARD, plugin_id: pluginId, install_id: installId },
+        { project_id: board, plugin_id: pluginId, install_id: installId },
         { event_type_id: type, type_version: version, payload },
       );
     },
   };
+}
+
+/**
+ * Two instances of one partition over one log, joined the way the Host joins them:
+ * what one bus accepts is offered to the other.
+ */
+function partitionInstances(left: PluginDefinition[], right: PluginDefinition[], rightBoard = BOARD) {
+  const repository = new MemoryPluginEventsRepository();
+  const first = harness(left, repository), second = harness(right, repository, rightBoard);
+  first.bus.observeAccepted(record => second.bus.offer(record));
+  second.bus.observeAccepted(record => first.bus.offer(record));
+  return [first, second] as const;
 }
 
 const FILES = "4d58cf59-d69d-4fb8-8bfe-246a66520f93";
@@ -537,4 +548,85 @@ test('a real process killed after subscriber commit leaves an uncertain delivery
     assert.equal(repository.listCursors(EVENT_BOARD, EVENT_SUBSCRIBER)[0]!.last_error_code, 'plugin.subscriber_outcome_unknown');
     assert.equal(repository.listCursors(EVENT_BOARD, EVENT_SUBSCRIBER)[0]!.delivered_sequence, 0);
   } finally { await bus.close(); for (const record of runtime.list()) if (record.state === 'running') await runtime.stop(record.install_id); db.close(); }
+});
+
+test("PEV-X01: an event one instance accepts reaches a declared subscriber in the partition's other instance, in order and once", async () => {
+  const seen: number[] = [], bystanderSaw: unknown[] = [];
+  const coding = eventPlugin({ id: CODING, publishes: [{ type: CHANGED, version: 1 }] });
+  const files = eventPlugin({ id: FILES, subscribes: [{ type: CHANGED, version: 1, from: [CODING] }], onEvent: async event => {
+    const { index } = event.payload as { index: number };
+    await new Promise(resolve => setTimeout(resolve, index === 0 ? 8 : 0)); seen.push(index);
+  } });
+  const bystander = eventPlugin({ id: BYSTANDER, subscribes: [{ type: `${BYSTANDER}.other`, version: 1, from: [CODING] }], onEvent: event => { bystanderSaw.push(event.payload); } });
+  const [publisher, subscriber] = partitionInstances([coding.definition], [files.definition, bystander.definition]);
+  await publisher.start(); await subscriber.start();
+  for (let index = 0; index < 3; index += 1) assert.equal(publisher.publish(CODING, CHANGED, 1, { index }).accepted, true);
+  await subscriber.bus.drain();
+  assert.deepEqual(seen, [0, 1, 2]);
+  assert.deepEqual(bystanderSaw, [], "a Plugin that declared no such subscription hears nothing");
+  await subscriber.bus.resume(BOARD); await subscriber.bus.drain();
+  assert.deepEqual(seen, [0, 1, 2], "its own cursor already holds what it acknowledged");
+  assert.equal(subscriber.bus.cursors(BOARD, FILES)[0]!.delivered_sequence, 3);
+});
+
+test("PEV-X02 (C-11): another partition's subscriber never hears an offered event, and an offer that is not in the log wakes nobody", async () => {
+  const received: unknown[] = [];
+  const coding = eventPlugin({ id: CODING, publishes: [{ type: CHANGED, version: 1 }] });
+  const subscriberOf = () => eventPlugin({ id: FILES, subscribes: [{ type: CHANGED, version: 1, from: [CODING] }], onEvent: event => { received.push(event.payload); } });
+  const [publisher, elsewhere] = partitionInstances([coding.definition], [subscriberOf().definition], "board-elsewhere");
+  await publisher.start(); await elsewhere.start();
+  const { ref } = publisher.publish(CODING, CHANGED, 1, { path: "src/a.ts" });
+  await elsewhere.bus.drain();
+  assert.deepEqual(received, []);
+  assert.deepEqual(elsewhere.bus.log("board-elsewhere"), []);
+
+  // A sibling over the same log, not yet joined: only the logged record itself wakes it.
+  const sibling = harness([subscriberOf().definition], publisher.repository);
+  await sibling.start();
+  const record = publisher.bus.log(BOARD)[0]!;
+  assert.equal(record.sequence, ref.sequence);
+  sibling.bus.offer({ ...record, event_id: "forged" });
+  sibling.bus.offer({ ...record, sequence: record.sequence + 1 });
+  sibling.bus.offer({ ...record, project_id: "board-elsewhere" });
+  await sibling.bus.drain();
+  assert.deepEqual(received, [], "an offer must name a record this partition's log holds");
+  sibling.bus.offer(record);
+  await sibling.bus.drain();
+  assert.deepEqual(received, [{ path: "src/a.ts" }]);
+});
+
+test("PEV-X03 (C-09): a disabled subscriber in the other instance hears nothing, and on enabling again it reads on from its own cursor exactly as one in the publisher's instance does", async () => {
+  const across: unknown[] = [], beside: unknown[] = [];
+  const coding = eventPlugin({ id: CODING, publishes: [{ type: CHANGED, version: 1 }] });
+  const local = eventPlugin({ id: BYSTANDER, subscribes: [{ type: CHANGED, version: 1, from: [CODING] }], onEvent: event => { beside.push(event.payload); } });
+  const remote = eventPlugin({ id: FILES, subscribes: [{ type: CHANGED, version: 1, from: [CODING] }], onEvent: event => { across.push(event.payload); } });
+  const [publisher, subscriber] = partitionInstances([coding.definition, local.definition], [remote.definition]);
+  await publisher.start(); await subscriber.start();
+  publisher.publish(CODING, CHANGED, 1, "before");
+  await publisher.bus.drain(); await subscriber.bus.drain();
+  publisher.supervisor.revoke(BYSTANDER); subscriber.supervisor.revoke(FILES);
+  publisher.publish(CODING, CHANGED, 1, "while-off");
+  await publisher.bus.drain(); await subscriber.bus.drain();
+  assert.deepEqual(across, ["before"]);
+  assert.deepEqual(beside, ["before"]);
+  await publisher.supervisor.enable(BYSTANDER); await subscriber.supervisor.enable(FILES);
+  await publisher.bus.resume(BOARD); await subscriber.bus.resume(BOARD);
+  await publisher.bus.drain(); await subscriber.bus.drain();
+  // Same installation, same cursor: what was published while it was off is read once it is on again.
+  assert.deepEqual(beside, ["before", "while-off"]);
+  assert.deepEqual(across, beside, "crossing instances changes nothing about what an enabled-again subscriber reads");
+});
+
+test("PEV-X04: a listener on accepted events that throws never undoes the publisher's accepted event", async () => {
+  const received: unknown[] = [];
+  const coding = eventPlugin({ id: CODING, publishes: [{ type: CHANGED, version: 1 }] });
+  const files = eventPlugin({ id: FILES, subscribes: [{ type: CHANGED, version: 1, from: [CODING] }], onEvent: event => { received.push(event.payload); } });
+  const rig = harness([coding.definition, files.definition]);
+  rig.bus.observeAccepted(() => { throw new Error("another instance is gone"); });
+  await rig.start();
+  const result = rig.publish(CODING, CHANGED, 1, { path: "src/a.ts" });
+  assert.equal(result.accepted, true);
+  await rig.bus.drain();
+  assert.deepEqual(received, [{ path: "src/a.ts" }]);
+  assert.equal(rig.bus.log(BOARD).length, 1);
 });

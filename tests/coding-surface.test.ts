@@ -31,9 +31,13 @@ function project(directory: string) {
 }
 
 /** `titles` is what Goals' public directory answers (`goals.list`), the one place a Goal title is read from (PG-091). */
-function ports(store: LocalProjectDatabase, titles: Readonly<Record<string, string>> = {}) {
+/**
+ * `home` is the Home the project sits in: Coding runs as its own instance in the partition, over its own library there. No catalog is
+ * bound here, so the ports enable every shipped plugin, as a test's disposable Host does.
+ */
+function ports(store: LocalProjectDatabase, home: string, titles: Readonly<Record<string, string>> = {}) {
   return {
-    store,
+    store, homeDirectory: home, membersWithoutCatalog: "every shipped plugin" as const,
     ...openProjectVersionStores(store),
     projectId: DEMO_PROJECT_ID, actions: fakeGoalDirectory(pluginActions(store, DEMO_PROJECT_ID), () => titles),
     actorId: "web-user",
@@ -47,7 +51,7 @@ test("W5-01-CODING-20 面板来自运行中的插件，会话来自它自己的�
   const directory = mkdtempSync(join(tmpdir(), "coding-surface-"));
   try {
     const store = project(directory);
-    await codingSessions(store).create(noEffect, {
+    await codingSessions(directory, DEMO_PROJECT_ID).create(noEffect, {
       project_id: DEMO_PROJECT_ID,
       session_id: "s1",
       title: "修好 runtime 连接提示",
@@ -57,7 +61,7 @@ test("W5-01-CODING-20 面板来自运行中的插件，会话来自它自己的�
     });
 
     // The route reads titles through Goals' action and no Agent action, so no fake agent Host is registered.
-    const host = ports(store, { g1: "让首次使用不再卡住" });
+    const host = ports(store, directory, { g1: "让首次使用不再卡住" });
     const panel = await codingView(host);
     assert.doesNotMatch(panel, CODING_UNAVAILABLE, "插件跑起来了就该给出面板");
     assert.match(panel, CODING_OPENED, "面板是 Coding 自己的页");
@@ -94,7 +98,7 @@ test("会话标题里的标记不会原样进页面", async () => {
   const directory = mkdtempSync(join(tmpdir(), "coding-surface-"));
   try {
     const store = project(directory);
-    await codingSessions(store).create(noEffect, {
+    await codingSessions(directory, DEMO_PROJECT_ID).create(noEffect, {
       project_id: DEMO_PROJECT_ID,
       session_id: "s1",
       title: '<img src=x onerror="alert(1)">',
@@ -102,7 +106,7 @@ test("会话标题里的标记不会原样进页面", async () => {
       at: "2026-09-19T14:00:00Z",
     });
 
-    const panel = await codingView(ports(store));
+    const panel = await codingView(ports(store, directory));
     assert.equal(panel.includes("<img src=x"), false);
     assert.match(panel, /&lt;img src=x/);
 
@@ -117,7 +121,7 @@ test("没有会话时给出插件自己的空状态，而不是一段空白", as
   const directory = mkdtempSync(join(tmpdir(), "coding-surface-"));
   try {
     const store = project(directory);
-    assert.match(await codingView(ports(store)), /还没有编码会话/);
+    assert.match(await codingView(ports(store, directory)), /还没有编码会话/);
     await releaseProjectPlugins(store, DEMO_PROJECT_ID);
     store.close();
   } finally {
@@ -129,7 +133,7 @@ test("recovery receipt lists cross the formal HTTP surface without being rendere
   const { handleProjectPluginHttp } = await import("@molis-ai/molis-work-app-local-host");
   const { agentHostCapabilities } = await import("@molis-ai/molis-work-contracts/services/agent-host");
   const directory = mkdtempSync(join(tmpdir(), "coding-recovery-http-"));
-  const store = project(directory), sessions = codingSessions(store);
+  const store = project(directory), sessions = codingSessions(directory, DEMO_PROJECT_ID);
   await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "app", title: "中断", runtime_id: "prologue", at: "2026-09-20T00:00:00Z" });
   await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, "app", "sdk", "2026-09-20T00:00:00Z");
   const report = { session_id: "sdk", blockers: [], runs: [{ run_id: "run", version: 1, live: false, waiting: 0,
@@ -141,7 +145,7 @@ test("recovery receipt lists cross the formal HTTP surface without being rendere
       return structuredClone(report) as Output;
     },
   };
-  const host = ports(store);
+  const host = ports(store, directory);
   fakeAgentHostActions(host.actions, (definition, input) => agentHost.invoke(definition, input));
   const server = createServer((request, response) => {
     void handleProjectPluginHttp(request, response, new URL(request.url!, "http://localhost"), host).catch(error => {

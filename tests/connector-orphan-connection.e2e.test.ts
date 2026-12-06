@@ -49,7 +49,7 @@ test("RAC-2424 a diagnostic request that never answers reports within its deadli
   const port = (server.address() as AddressInfo).port;
   const started = Date.now();
   try {
-    assert.equal(await diagnosticStatus(`http://127.0.0.1:${port}/capabilities/connections`), "unreachable");
+    assert.equal(await diagnosticStatus(`http://127.0.0.1:${port}/settings/connections`), "unreachable");
   } finally {
     server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));
@@ -66,7 +66,7 @@ test("RAC-2424 an orphan connection row replaces its token and removes itself fr
   t.after(on("Runtime.consoleAPICalled", (params: { type?: string; args?: unknown }) => {
     if (params.type === "error") pageErrors.push("console: " + JSON.stringify(params.args ?? params).slice(0, 300));
   }));
-  const connectionsUrl = origin + "/capabilities/connections";
+  const connectionsUrl = origin + "/settings/connections";
   const openConnections = async () => {
     try {
       await navigate(() => command("Page.navigate", { url: connectionsUrl }, sessionId));

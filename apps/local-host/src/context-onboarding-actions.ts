@@ -78,4 +78,4 @@ export const contextOnboardingActions = {
   }))),
 };
 
-export const contextOnboardingProvider = () => webEntryProvider("system.onboarding", "首次引导", Object.values(contextOnboardingActions));
+export const contextOnboardingProvider = () => webEntryProvider("system.onboarding", "首次引导", Object.values(contextOnboardingActions), { owner: "workbench", key: "workbench.provider.onboarding" });

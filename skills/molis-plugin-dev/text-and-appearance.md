@@ -232,7 +232,7 @@ plugin_state="$(mktemp -d)"
 
 - **禁写二元 `zh`/`en` 语言分支**：不读 `navigator.language`、`currentLocale === "en"` 或 `locale.startsWith("zh")` 来分支；语言目录可扩展至 N 种语言，格式化统一走 SDK 的 `format` / `dateArg` / `numberArg` / `dateTimeLocale()`，HTML 文档壳统一走 `htmlLang()`，不得写死 `Intl.DateTimeFormat("zh-CN")`、`.toLocaleString("en-US")`、`<html lang="zh-CN">` 或中文顿号 `.join("、")`。
 - **不拿译文做判断**：不比较 `t(...)` 的结果，不按显示的字找按钮、选状态或剥离中文前缀；用键、错误码、结构化类型或对象原值。
-- **不闭包缓存译文、不裸拼接半句**：不要把 `t.text(...)` 缓存在模块/闭包变量里反复复用，也不要写 `t("prefix") + kind` 这类半句拼接（改用带 `{kind}` 占位符的整句键）。切换简体中文 / English / 日本語时平台先存草稿、再整页重新加载，插件按新语言从头渲染，不需要监听语言变化；提交前要写的正文、标题、名称、回复与规则文字接 `host.drafts`，重新加载后取回（提交才存的表单用 SDK `/page-drafts` 的 `formDraft`，见 `ui.en.md`）；插件自己逐字存下的字段写 `data-draft-kept`，切语言不再为它问一次；停手一会儿才存的输入在 `document` 上听 `molis-work:draft-flush`，收到立即存，并把这次保存交给 `event.detail.waitUntil(...)`（截止时间只由顶层页面定，最多 10 秒，过时按没存下处理：切语言、切换账号与退出登录都先问一次，取消就不离开；自己不设计时器；插件框里的 `host.drafts` 在框回话前一直开着、回话后拒写，等计时器或另发请求之后才写的交给 `waitUntil`，写失败或 `compareAndSwap` 碰上别的视图的字时这次切换不进行、可重试：切换账号与退出登录提示「草稿保存未完成」，切语言提示「界面语言未能切换」）；存失败就去掉 `data-draft-kept`（统一输入框已自带）。
+- **不闭包缓存译文、不裸拼接半句**：不要把 `t.text(...)` 缓存在模块/闭包变量里反复复用，也不要写 `t("prefix") + kind` 这类半句拼接（改用带 `{kind}` 占位符的整句键）。切换简体中文 / English / 日本語时平台先存草稿、再整页重新加载，插件按新语言从头渲染，不需要监听语言变化；提交前要写的正文、标题、名称、回复与规则文字接 `host.drafts`，重新加载后取回（提交才存的表单用 SDK `/page-drafts` 的 `formDraft`，见 `ui.en.md`）；插件自己逐字存下的字段写 `data-draft-kept`，切语言不再为它问一次；停手一会儿才存的输入在 `document` 上听 `molis-work:draft-flush`，收到立即存，并把这次保存交给 `event.detail.waitUntil(...)`（SDK `/page-drafts` 的 `saveOnDraftFlush(document, save, signal)` 就做这件事）（截止时间只由顶层页面定，最多 10 秒，过时按没存下处理：切语言、切换账号与退出登录都先问一次，取消就不离开；自己不设计时器；插件框里的 `host.drafts` 在框回话前一直开着、回话后拒写，等计时器或另发请求之后才写的交给 `waitUntil`，写失败或 `compareAndSwap` 碰上别的视图的字时这次切换不进行、可重试：切换账号与退出登录提示「草稿保存未完成」，切语言提示「界面语言未能切换」）；存失败就去掉 `data-draft-kept`（统一输入框已自带）。
 - **不把译文存进业务数据**：存键和参数，或原值。存了译文，换语言以后旧数据还是那种语言。
 - **用户自己的字原样存、原样显示，不翻译**。
 
@@ -250,7 +250,7 @@ plugin_state="$(mktemp -d)"
 
 集成插件的连接服务标题、简介、提示、能力标签、链接标题，以及凭据和 OAuth 设置的标签与占位文字，也可以用同一份 `TextRef`。默认语言必须有本插件的每个声明键，这些字段不带参数，也不取复数词条。授权端点、域名、范围、枚举值和设置字段名照原合同写；语言切换不改变授权。所有官方与外部插件统一在 `manifest.json` 的 `ui.locales` 声明语言文件，打包随包分发（零运行期签名与沙箱双轨）。
 
-**权限、读取分组与动作的本地化字段**：除上述字段外，现行公共合同已对权限说明（`permissions[].reason_text`，≤200 字）、读取分组（`read_groups[].title_text` ≤80 字 / `description_text` ≤200 字）与能力目录动作展示（`actions[].action.title_text` ≤80 字 / `description_text` ≤400 字）统一支持可选 `TextRef`，并经 Manifest 与 `packages/plugin-sdk` 对内置、创作台与第三方插件同等开放；所有键均为无参单行短句、默认语言不得缺词，且原文与多语言译文都须遵循本节的白话、无黑话写作规范。
+**权限、读取分组、动作与提供方的本地化字段**：除上述字段外，现行公共合同已对权限说明（`permissions[].reason_text`，≤200 字）、读取分组（`read_groups[].title_text` ≤80 字 / `description_text` ≤200 字）与能力目录动作展示（`actions[].action.title_text` ≤80 字 / `description_text` ≤400 字）统一支持可选 `TextRef`，并经 Manifest 与 `packages/plugin-sdk` 对内置、创作台与第三方插件同等开放；所有键均为无参单行短句、默认语言不得缺词，且原文与多语言译文都须遵循本节的白话、无黑话写作规范。动作提供方（`ActionProvider`）通过 `title_text`（`OwnedTextRef`）与可选 `title_args`（按参数名绑定各自归属主人的 `OwnedTextRef`，例如系统侧每插件提供方以 `{ plugin }` 绑定插件自身的 `name_text`）在展示时按读者语言解析，插件提供方由 Plugin Runtime 自动绑定 Manifest 的 `name_text`；模型指令 `defineInstructionPrompt` 的 `used_by` 直接使用 `PromptPlaceText[]`（词条 `{ key, args?, fallback? }` 或原文 `{ literal }`）。
 
 ## 给模型的内容
 

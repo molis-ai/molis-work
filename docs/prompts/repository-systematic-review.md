@@ -184,7 +184,12 @@ For refresh declarations, trace an unknown topic through author checks, the effe
 
 明确订阅、定时器、连接、进程、后台任务和缓存的创建、持有、释放与恢复责任，验证重复启动、退出和重启。
 
+For personal memory and Character edits, verify the asset ID and declared effect sent to the permission service. For memory batches and undo, check the complete target set and compare the stored executors with the trusted callers.
+
 ## 8. 专项整理 AI 能力与 Prologue
+
+- Trace a Character edit through two rounds. The running round keeps the instructions and tools admitted at startup. The next round resolves the same ID against the current original and project member. At the last write boundary, cancellation or revocation must also leave dependent sync and project effects untouched.
+
 
 清点全部生产 AI 入口：AI 对话、单次文本、结构化输出、图片、OCR、音频、工具调用和 Agent 执行。
 
@@ -266,6 +271,7 @@ For refresh declarations, trace an unknown topic through author checks, the effe
 - 凭据轮换、撤销、删除和账号切换是否一致；
 - 敏感内容是否泄漏到日志、事件、错误或产物；
 - 外部输入、路径、URL、重定向、进程参数和文件访问是否在真实边界校验。
+- 对资料读取，核对直接粘贴、插件自调与重定向各自的授权。用拒绝断言验证普通域名解析到回环及云元数据时没有发出请求，并核对需代理的请求能显示对应的修复提示。[安全不变量 C-04](../system/SECURITY-INVARIANTS.md)
 
 性能与诊断：
 

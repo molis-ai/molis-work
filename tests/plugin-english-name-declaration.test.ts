@@ -95,7 +95,7 @@ test("RAC-1721 RAC-1722 RAC-1723 RAC-1724 navigation uses the view's own title, 
   ] } }));
   const [clean] = sanitizePluginDirectory([raw]);
   assert.equal(clean?.name, "A B");
-  assert.equal([...clean!.ui.views[0]!.title].length, 80);
+  assert.equal(clean!.ui.views[0]!.title, "😀".repeat(100), "113 U1: a long view title is kept whole; overflow is CSS's job");
   assert.equal(clean?.ui.views.length, 1);
 });
 

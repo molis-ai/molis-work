@@ -8,14 +8,14 @@ import { declarationManifest, manifestProblems } from "./fixtures/declaration-ma
 
 function fixture() {
   // The person's original as Characters resolves it now (role-service-design §5): the caller names a stable choice, never a version.
-  const character: AgentFrozenCharacter = { version: { kind: "personal", character_id: "profile", version: 2 }, character_id: "profile", title: "Verifier",
+  const character: AgentFrozenCharacter = { ref: { kind: "personal", character_id: "profile" }, character_id: "profile", title: "Verifier",
     instructions: "Verify results. Mark unknowns explicitly.", host_tools: ["read-file"], project_id: null, owner_actor_id: "user", saved_at: "2026-09-22T00:00:00Z" };
   const authority: AgentStartAuthority = { authorizedDirectories: ["/tmp/ws"],
     manifest: { roles: [{ role_id: "reader", version: 1, name: "Reader", prompts: ["base", "reader"], host_tools: ["read-file", "search"] }],
       prompts: [{ prompt_id: "base", version: 1, layer: "base" }, { prompt_id: "reader", version: 1, layer: "role" }],
       characters: { selection: "optional-role", scope: "owner", role_ids: ["reader"] } },
     prompts: [{ prompt_id: "base", version: 1, layer: "base", body: "base" }, { prompt_id: "reader", version: 1, layer: "role", body: "reader" }],
-    project_prompts: [{ prompt_id: "project", version: 1, body: "project" }], resolveCharacter: () => character, characterVersion: () => character };
+    project_prompts: [{ prompt_id: "project", version: 1, body: "project" }], resolveCharacter: () => character, readCharacter: () => character };
   const request: AgentStartRequest = { session: { runtime_id: "probe", session_id: "s" }, project_id: "board", plugin_id: "caller", install_id: "i", actor_id: "user",
     task: "Read the repository.", role_id: "reader", directory: { canonical_path: "/tmp/ws", realpath_verified: true }, character: { kind: "personal", character_id: "profile" } };
   const captured: AgentStartRequest[] = []; let cancelled = 0, widen = false, previous: AgentFrozenCharacter | null = null;
@@ -35,11 +35,13 @@ function fixture() {
   return { host, authority, request, character, captured, cancelled: () => cancelled, widen: () => { widen = true; }, previous: (character: AgentFrozenCharacter) => { previous = character; } };
 }
 
-test("Host freezes authoritative Character after built-in role and before project, narrows tools, ignores supplied role body", async () => {
+test("Host freezes the authoritative Character instructions separately from declared prompts, narrows tools and ignores the supplied role body", async () => {
   const f = fixture();
   f.request.role = { role_id: "forged", version: 99, execution: "workspace-write", prompts: [{ prompt_id: "forged", version: 99, body: "forged" }], host_tools: ["run-command"] };
   const result = await f.host.start("probe", f.request, f.authority);
-  assert.deepEqual(f.captured[0]!.role!.prompts.map(p => p.body), ["base", "reader", f.character.instructions, "project"]);
+  const role = f.captured[0]!.role!;
+  assert.deepEqual(role.prompts.map(p => p.body), ["base", "reader", "project"]);
+  assert.equal(role.character_instructions, f.character.instructions);
   assert.equal(f.captured[0]!.task, f.request.task); assert.deepEqual(result.frozen.host_tools, ["read-file"]);
   assert.equal(result.frozen.execution, "read-only"); assert.deepEqual(result.frozen.character, f.character);
   f.character.instructions = "later edit"; f.character.host_tools!.push("search");
@@ -53,19 +55,20 @@ test("no Character preserves ordinary execution and never calls the source resol
   const result = await f.host.start("probe", f.request, f.authority);
   assert.equal(result.frozen.character, undefined); assert.deepEqual(result.frozen.host_tools, ["read-file", "search"]);
   assert.deepEqual(f.captured[0]!.role!.prompts.map(p => p.body), ["base", "reader", "project"]);
+  assert.equal(f.captured[0]!.role!.character_instructions, undefined);
 });
 
 test("S-character-role-scope ROLE-11 ROLE-16: undeclared, disallowed, wrong-owner, wrong-project, mismatched, versioned, disabled and wider-tool Character selections never start", async () => {
   const cases = [
     (f: ReturnType<typeof fixture>) => { delete f.authority.manifest.characters; },
     (f: ReturnType<typeof fixture>) => { f.authority.manifest.characters!.role_ids = ["builder"]; },
-    (f: ReturnType<typeof fixture>) => { delete f.authority.characterVersion; },
+    (f: ReturnType<typeof fixture>) => { delete f.authority.readCharacter; },
     (f: ReturnType<typeof fixture>) => { f.character.owner_actor_id = "other"; },
     // An original belongs to no project; a member belongs to the round's own project only.
     (f: ReturnType<typeof fixture>) => { f.character.project_id = "other"; },
-    (f: ReturnType<typeof fixture>) => { f.request.character = { kind: "project", member_id: "m" }; f.character.version = { kind: "project", member_id: "m", member_version: 1, original: { kind: "personal", character_id: "profile", version: 2 } }; f.character.project_id = "other"; },
+    (f: ReturnType<typeof fixture>) => { f.request.character = { kind: "project", member_id: "m" }; f.character.ref = { kind: "project", member_id: "m", original: { kind: "personal", character_id: "profile" } }; f.character.project_id = "other"; },
     // What Characters resolved is not what was chosen.
-    (f: ReturnType<typeof fixture>) => { f.character.version = { ...f.character.version, character_id: "another" } as typeof f.character.version; },
+    (f: ReturnType<typeof fixture>) => { f.character.ref = { ...f.character.ref, character_id: "another" } as typeof f.character.ref; },
     // The caller cannot pin a version: a choice carrying one is refused before anything is resolved.
     (f: ReturnType<typeof fixture>) => { f.request.character = { kind: "personal", character_id: "profile", version: 1 } as never; },
     (f: ReturnType<typeof fixture>) => { f.character.host_tools = ["run-command"]; },
@@ -107,7 +110,7 @@ test("imported Character rules and text Skill attachments reach the adapter as f
     skills: [{ id: "skill", name: "Verifier", description: "Verify evidence", path: "/tmp/config/skills/verify", compatibility: "portable",
       files: [{ path: "SKILL.md", encoding: "utf8", content: "Use references/check.md" }, { path: "references/check.md", encoding: "utf8", content: "ATTACHMENT_CONTENT" }] }] };
   const result = await f.host.start("probe", f.request, f.authority);
-  const body = f.captured[0]!.role!.prompts.map(p => p.body).join("\n");
+  const body = f.captured[0]!.role!.character_instructions!;
   assert.match(body, /RULE_CONTENT/); assert.match(body, /only \*\.ts/); assert.match(body, /ATTACHMENT_CONTENT/);
   assert.match(body, /references\/check.md/); assert.match(body, /Verify results/);
   f.character.import_snapshot.skills[0]!.files[1]!.content = "LATER_EDIT";
@@ -125,7 +128,7 @@ test("incompatible imported skills, oversize content and other project scopes fa
   }
 });
 
-test("per-run Character Skill selection excludes unused native packages while preserving the published source", async () => {
+test("per-run Character Skill selection excludes unused native packages while preserving the saved source", async () => {
   const f = fixture();
   f.character.import_snapshot = { runtime_id:"codex",config_root:"/tmp/config",captured_at:"2026-09-23T00:00:00Z",rules:[],skills:[
     {id:"text",name:"Portable",description:"",path:"/tmp/config/text",compatibility:"portable",files:[{path:"SKILL.md",encoding:"utf8",content:"SELECTED_TEXT"}]},
@@ -134,10 +137,12 @@ test("per-run Character Skill selection excludes unused native packages while pr
   f.request.character_skill_ids=["text"];
   const result=await f.host.start("probe",f.request,f.authority);
   assert.deepEqual(result.frozen.character_skill_ids,["text"]);
-  assert.deepEqual(result.frozen.character!.version,f.character.version);
+  assert.deepEqual(result.frozen.character!.ref,f.character.ref);
   assert.equal(result.frozen.character!.import_snapshot!.skills.length,1);
   assert.equal(f.character.import_snapshot.skills.length,2);
-  const body=f.captured[0]!.role!.prompts.map(p=>p.body).join("\n");assert.match(body,/SELECTED_TEXT/);assert.doesNotMatch(body,/DO_NOT_LOAD/);
+  const body = f.captured[0]!.role!.character_instructions!;
+  assert.match(body, /SELECTED_TEXT/);
+  assert.doesNotMatch(body, /DO_NOT_LOAD/);
 });
 
 const actionView: ActionView = { capability_id: "unknown.read", version: 1, operation: "query", provider: { provider_id: "unknown", kind: "plugin", title: "Unknown" },
@@ -173,60 +178,66 @@ test("Host rejects wrong source, missing grant, non-Agent audience, duplicate se
   await assert.rejects(f.host.start("probe", f.request, f.authority)); assert.equal(f.captured.length, 0);
 });
 
-test("ROLE-07 ROLE-08: the frozen version's guard is carried to dispatch; turning the role off later does not stop the round, removing its version does, and history never changes", async () => {
+test("ROLE-07 ROLE-08: the role guard is carried to dispatch; turning the role off later does not stop the round, removing it does, and history never changes", async () => {
   const f = fixture(); f.request.action_tools = [actionRef]; let dispatchGuard: (() => void | Promise<void>) | undefined;
   f.authority.reply_language = { locale: "en", prompt: { prompt_id: "reply-language", version: 1, body: "Use English." } };
   f.authority.prompts = f.authority.prompts?.map(prompt => prompt.prompt_id === "reader" ? { ...prompt, body_by_locale: { en: "Read only." } } : prompt);
   f.authority.actions = async (_runtime, validate) => { dispatchGuard = validate; return { discover: async () => [actionView], invoke: async () => ({}) }; };
   const result = await f.host.start("probe", f.request, f.authority), history = structuredClone(result.frozen);
-  assert.equal(f.captured[0]!.role!.prompts.find(prompt => prompt.prompt_id === "reader")?.body, "Read only.");
+  const prompts = f.captured[0]!.role!.prompts;
+  assert.equal(prompts.find(prompt => prompt.prompt_id === "reader")?.body, "Read only.");
+  assert.deepEqual(prompts.filter(prompt => prompt.position === "after_character").map(prompt => prompt.prompt_id), ["project", "reply-language"]);
   assert.ok(dispatchGuard); await dispatchGuard();
   f.authority.resolveCharacter = () => { throw new Error("Character disabled"); };
   await f.captured[0]!.role!.actions!.client.invoke(actionRef, {});
   await dispatchGuard();
-  f.authority.characterVersion = () => { throw new Error("Character version removed"); };
-  await assert.rejects(f.captured[0]!.role!.actions!.client.invoke(actionRef, {}), /角色版本已移出或删除/);
-  assert.throws(() => dispatchGuard!(), /角色版本已移出或删除/);
+  f.authority.readCharacter = () => { throw new Error("Character removed"); };
+  await assert.rejects(f.captured[0]!.role!.actions!.client.invoke(actionRef, {}), /角色已移出或删除/);
+  assert.throws(() => dispatchGuard!(), /角色已移出或删除/);
   assert.deepEqual(result.frozen, history);
 });
 
-test("ROLE-07 ROLE-16: the same choice in a session keeps the version its last round froze; another choice resolves the current one", async () => {
-  const f = fixture(), pinned = structuredClone(f.character), newer = { ...structuredClone(f.character), version: { kind: "personal" as const, character_id: "profile", version: 3 }, instructions: "Newer" };
-  const read: unknown[] = [];
-  f.authority.resolveCharacter = () => newer;
-  f.authority.characterVersion = version => { read.push(structuredClone(version)); return version.version === 2 ? pinned : newer; };
-  // A first round takes what Characters resolves now.
-  assert.deepEqual((await f.host.start("probe", f.request, f.authority)).frozen.character!.version, newer.version);
-  // The session's last round froze v2: the same choice keeps it, even though v3 is current now.
-  f.previous(pinned);
-  assert.deepEqual((await f.host.start("probe", f.request, f.authority)).frozen.character!.version, pinned.version);
-  assert.ok(read.some(version => (version as { version: number }).version === 2));
-  // Another choice than the last round's resolves the current one.
-  f.previous({ ...structuredClone(pinned), version: { kind: "personal", character_id: "other", version: 1 }, character_id: "other" });
-  assert.deepEqual((await f.host.start("probe", f.request, f.authority)).frozen.character!.version, newer.version);
+test("ROLE-07 ROLE-16: two rounds in the same session use the content saved at each start", async () => {
+  const f = fixture();
+  const first = await f.host.start("probe", f.request, f.authority);
+  const admitted = structuredClone(first.frozen.character!);
+  f.previous(admitted);
+  f.character.instructions = "New instructions for the next round";
+  f.character.host_tools = [];
+  const next = await f.host.start("probe", f.request, f.authority);
+  assert.deepEqual(first.frozen.character, admitted);
+  assert.deepEqual(f.captured[0]!.role!.character, admitted);
+  assert.deepEqual(next.frozen.character!.ref, admitted.ref);
+  assert.equal(next.frozen.character!.instructions, "New instructions for the next round");
+  assert.deepEqual(next.frozen.host_tools, []);
+  f.character.ref = { kind: "personal", character_id: "another" };
+  f.character.character_id = "another";
+  f.request.character = f.character.ref;
+  const another = await f.host.start("probe", f.request, f.authority);
+  assert.deepEqual(another.frozen.character!.ref, { kind: "personal", character_id: "another" });
 });
 
 test("SAI-08 SAI-10 ROLE-08: child continuation checks the original parent's frozen project role", async () => {
   const f = fixture();
   f.request.character = { kind: "project", member_id: "board-member" };
-  f.character.version = { kind: "project", member_id: "board-member", member_version: 1,
-    original: { kind: "personal", character_id: "profile", version: 2 } };
+  f.character.ref = { kind: "project", member_id: "board-member",
+    original: { kind: "personal", character_id: "profile" } };
   f.character.project_id = f.request.project_id;
   const child = { role_id: "child", version: 1, name: "Child", execution: "read-only" as const, host_tools: [] };
   const { frozen } = await f.host.start("probe", f.request, f.authority);
 
   f.authority.manifest.subagents = { parent_role_ids: ["reader"], roles: [child] };
   f.authority.resolveCharacter = () => { throw new Error("Stopped offering this role for new choices"); };
-  const reads: Array<{ version: AgentFrozenCharacter["version"]; actor: string }> = [];
+  const reads: Array<{ ref: AgentFrozenCharacter["ref"]; actor: string }> = [];
   let current = structuredClone(f.character);
-  f.authority.characterVersion = (version, actor) => { reads.push({ version, actor }); return current; };
+  f.authority.readCharacter = (ref, actor) => { reads.push({ ref, actor }); return current; };
   const execution = subagentExecution(f.authority, "probe", frozen, { actor_id: f.request.actor_id, project_id: f.request.project_id });
   execution.assertSubagent!(child);
-  assert.deepEqual(reads, [{ version: f.character.version, actor: f.request.actor_id }]);
+  assert.deepEqual(reads, [{ ref: f.character.ref, actor: f.request.actor_id }]);
 
   current = { ...current, project_id: "another-project" };
   assert.throws(() => execution.assertSubagent!(child), /原角色已不可用/);
-  f.authority.characterVersion = () => { throw new Error("The original project member was removed"); };
+  f.authority.readCharacter = () => { throw new Error("The original project member was removed"); };
   await assert.rejects(execution.beforeStart!(), /original project member was removed/);
 });
 

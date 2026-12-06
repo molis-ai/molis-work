@@ -175,7 +175,7 @@ export function createPrologueCheckpoints(ports: Ports): AgentCheckpointsCapabil
     if (!index) throw new Error("检查点缺少原会话归属，不能回退");
     return index;
   };
-  const requestOf = async (sessionId: string, effect: Effect, intent: PrologueRewindIntent, expiresAt: string | null): Promise<AgentReviewRequest> => {
+  const requestOf = async (sessionId: string, effect: Effect, intent: PrologueRewindIntent): Promise<AgentReviewRequest> => {
     const index = await requireIndex(sessionId);
     if (!effect.pending) throw new Error("回退没有待审引用，不能批准");
     const reviewId = `prologue:${effect.pending.ref.id}`;
@@ -183,7 +183,7 @@ export function createPrologueCheckpoints(ports: Ports): AgentCheckpointsCapabil
       session_id: sessionId, operation_id: intent.operation_id, checkpoint_id: intent.checkpoint_id, root_ref: intent.root_ref, directory: intent.directory.canonical_path,
     }), run: null,
       operation: { operation_id: intent.operation_id, session_id: sessionId, kind: "checkpoint-rewind" },
-      ...index.owner, kind: "rewind", document: await rewindDocument(ports.readResource, effect, intent, sessionId), requested_at: intent.requested_at, expires_at: expiresAt };
+      ...index.owner, kind: "rewind", document: await rewindDocument(ports.readResource, effect, intent, sessionId), requested_at: intent.requested_at };
   };
   // Rewinds from before this process are brought back once per session; every later one is live here, so rereading
   // the whole execution ledger on each refresh and each round's start found nothing new and cost a disk read per record.
@@ -202,7 +202,7 @@ export function createPrologueCheckpoints(ports: Ports): AgentCheckpointsCapabil
         const resource = await ports.readResource(effect.proposal.reviewRef) as { operationKey?: string };
         const intent = index.rewinds.find(item => item.operation_id === resource.operationKey);
         if (!intent || restored.has(intent.operation_id) || active.get(sessionId)?.operationId === intent.operation_id) continue;
-        const request = queue.get(`prologue:${effect.pending.ref.id}`) ?? await requestOf(sessionId, effect, intent, null);
+        const request = queue.get(`prologue:${effect.pending.ref.id}`) ?? await requestOf(sessionId, effect, intent);
         let recorded;
         try { recorded = await ports.decisionStore.read(request.reference); }
         catch {
@@ -281,10 +281,7 @@ export function createPrologueCheckpoints(ports: Ports): AgentCheckpointsCapabil
               held.effect = effect;
               if (closed) { await runtime.effects.cancel(effect.ref); throw new Error("应用正在关闭，回退已撤回"); }
               if (!effect.pending || effect.state !== "awaiting-approval") throw new Error("回退没有活动审查等待");
-              const clock = await runtime.readClock();
-              const deadline = effect.pending.expiresAtMs;
-              const expires = deadline === undefined ? null : new Date(clock.wallTimeMs + Math.max(0, deadline - clock.monotonicMs)).toISOString();
-              const request = await requestOf(session.session_id, effect, intent, expires);
+              const request = await requestOf(session.session_id, effect, intent);
               reviewId = request.review_id;
               queue.request(request);
               checking.set(reviewId, { effect, restored: false });

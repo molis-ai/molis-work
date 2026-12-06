@@ -31,7 +31,7 @@ import type {
   AgentTextMaterial,
   AgentFrozenCharacter,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { CharacterRoleVersionRef, PersonalCharacterRef, ProjectCharacterMemberRef } from "@molis-ai/molis-work-contracts/modules/characters";
+import type { CharacterRoleRef, PersonalCharacterRef, ProjectCharacterMemberRef } from "@molis-ai/molis-work-contracts/modules/characters";
 
 import { AgentReviewQueue } from "./reviews.js";
 import { freezeExecutionPlan, STEP_TOOLS } from "./execution-plan.js";
@@ -97,7 +97,7 @@ export { deliverDesktopAct } from "./adapters/desktop-act-delivery.js";
 export { screenModelMaterial } from "./adapters/prologue-screening.js";
 export { projectQuestion, answerProblems } from "./adapters/prologue-questions.js";
 export { boundReferenceKinds, type ReferenceKindCandidate, type ReferenceKindProblem, type ReferenceKindsFor } from "./adapters/prologue-reference-kinds.js";
-export { resolveModelHostname } from "./adapters/node-model-dns.js";
+export { resolveModelHostname, resolveSystemAddressRecords } from "./adapters/node-model-dns.js";
 export { PrologueApprovalBridge } from "./adapters/prologue-approvals.js";
 export {
   applyRunEvent,
@@ -202,7 +202,7 @@ export interface AgentStartAuthority {
   /** Host-bound: the role a new choice gets now (Characters refuses one turned off); browser/plugin-supplied bodies are never authority. */
   resolveCharacter?(choice: PersonalCharacterRef | ProjectCharacterMemberRef, actorId: string): AgentFrozenCharacter;
   /** Host-bound: a fixed version as it was saved, or a throw when it can no longer be read (member removed, original deleted). */
-  characterVersion?(version: CharacterRoleVersionRef, actorId: string): AgentFrozenCharacter;
+  readCharacter?(ref: CharacterRoleRef, actorId: string): AgentFrozenCharacter;
   /** The Plugin's own Agent block. A role outside it can never start. */
   manifest: AgentManifest;
   /**
@@ -489,7 +489,7 @@ export class AgentHost implements AgentHostApi {
     checkStartSession(session, request, runtimeId, workspace);
     const delegation = authority.delegation ?? (workspace === "required" && authority.sessionInstallation && this.workDelegations(runtimeId)
       ? sessionDelegation(session.owner, session.session, role.role_id, authority.sessionInstallation.generation) : undefined);
-    const { character, hostTools: characterTools } = selectStartCharacter(role, request, authority, session.latest_run?.frozen.character);
+    const { character, hostTools: characterTools } = selectStartCharacter(role, request, authority);
     const { validateCharacter, assertBeforeStart, beforeStart, beforeDispatch, assertBeforeDispatch } = startGuards(authority, character, request);
     if (request.execution_plan && STEP_TOOLS.some(tool => !characterTools.includes(tool))) {
       throw agentErrors.role_execution_exceeded("当前角色未开放计划回报工具，请调整角色或取消角色选择后执行计划");
@@ -522,7 +522,7 @@ export class AgentHost implements AgentHostApi {
     const directories = runDirectoriesOf(authority, place);
     const characterSkillIds = request.character_skill_ids === undefined ? undefined : [...request.character_skill_ids];
     if (characterSkillIds && !character?.import_snapshot && characterSkillIds.length) throw new Error("请先选择包含导入 Skills 的 Character");
-    const prompts = composeRolePrompts(role, promptAuthority, character, character ? importedCharacterInstructions(character, request.directory?.canonical_path, characterSkillIds) : undefined);
+    const prompts = composeRolePrompts(role, promptAuthority);
     const images = await attachedImages(request, authority);
     // The memories this run is given: the Host's recall for this consumer. A failed recall runs without memory, never stops the run.
     await beforeStart();
@@ -546,7 +546,7 @@ export class AgentHost implements AgentHostApi {
         ...(childWorkspaces ? { subagent_workspaces: childWorkspaces } : {}),
         ...(directories ? { directories } : {}),
         ...(directories && authority.directories?.instructions_trusted === true ? { instructions_trusted: true as const } : {}),
-        ...(character ? { character } : {}),
+        ...(character ? { character, character_instructions: importedCharacterInstructions(character, request.directory?.canonical_path, characterSkillIds) } : {}),
         ...(characterSkillIds === undefined ? {} : { character_skill_ids: characterSkillIds }),
         prompts: prompts.map((prompt) => ({ ...prompt })),
         ...(memory ? { memory: structuredClone(memory) } : {}),

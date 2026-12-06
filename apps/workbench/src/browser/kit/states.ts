@@ -20,7 +20,7 @@ export function entryMark(entry: KitEntry): string {
   if (!entry.availability.available) return mark(reasonWord(entry), "hold", "unavailable");
   if (entry.kind === "skill") return entry.skill.state === "off" ? mark(readText("workbench.skill-picks.state-off"), "quiet", "idle") : mark(readText(SKILL_STATE[entry.skill.state]!), "idle", "ready");
   if (entry.kind === "prompt") {
-    if (entry.version.change?.kind === "default_updated") return mark(readText("workbench.settings-prompts.default-updated"), "attention", "ready");
+    if (entry.version?.change?.kind === "default_updated") return mark(readText("workbench.settings-prompts.default-updated"), "attention", "ready");
     return entry.prompt.edited ? mark(readText("workbench.settings-agent-diagnostics.version"), "idle", "ready") : mark(readText("workbench.settings-prompts.default"), "quiet", "idle");
   }
   if (entry.kind === "mcp") {

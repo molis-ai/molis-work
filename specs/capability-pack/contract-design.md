@@ -814,7 +814,7 @@ export interface PromptOverridesFile {
    - `prompt_missing`：主人不在了。
 
 其余：
-- 写入经主人现有的改写保存（带修订号），与在「提示词」编辑页保存同一条路。
+- 写入经主人现有的改写保存（后存为准，记历史），与在「提示词」编辑页保存同一条路。
 - 这三个动作只服务导出导回，不是在能力包里改提示词的入口；能力包需求 §4.3 那一步仍要另问用户。
 - 装任何包都不改提示词：内容包白名单不变，`S-content-package` 加一条断言（第 4.11 节）。
 - 两种新文件格式（`file.molis.kit-pack`、`file.molis.prompt-overrides`）进 `tooling/versions.json`，按「持久化格式」登记（写手核 `scripts/gates/initial-versions.mjs` 的名单）。第 1 版，没有升级段。

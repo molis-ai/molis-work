@@ -27,12 +27,7 @@ export const PROJECT_SETTINGS_QUERY_EXTRAS: Readonly<Record<string, string>> = {
   kit: "install skill generation version owner role draft",
 };
 
-/**
- * The fragments settings pages read today, by section; any other fragment is dropped. `prompts` also reads `#diagnostics`
- * (`settings-prompts.ts`), but today the only sender is the diagnostics page's own link inside the settings shell, where the
- * address is not filtered; a page handing `/settings/prompts#diagnostics` over would lose it. Not declared: the answer only
- * admits the three places, and a page link to it is not a thing that exists.
- */
+/** The fragments settings pages read today, by section; any other fragment is dropped. */
 export const SETTINGS_ADDRESS_HASHES: Readonly<Record<string, string>> = PLATFORM_SETTINGS_HASHES;
 
 /** The projects page reads the picked project's id from the fragment (`#<project_id>`); it is a field, not one more fragment name. */
@@ -42,5 +37,5 @@ export const PROJECT_ID_HASH_SECTION = "projects";
 export const HOME_SETTINGS_QUERY_EXTRAS: Readonly<Record<string, string>> = {
   "/settings/models": PLATFORM_SETTINGS_QUERY.models!,
   "/settings/connectors": PLATFORM_SETTINGS_QUERY.connections!,
-  "/capabilities/connections": PLATFORM_SETTINGS_QUERY.connections!,
+  "/settings/connections": PLATFORM_SETTINGS_QUERY.connections!,
 };

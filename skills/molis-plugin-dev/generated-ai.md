@@ -18,7 +18,8 @@
 import { ActionError, defineInstructionPrompt, instructed } from '@molis-ai/molis-work-plugin-sdk';
 
 export const summaryPrompt = defineInstructionPrompt({
-  owner_id: '<本插件 id>', prompt_id: 'summary', version: 1, used_by: ['<调用它的动作 id>'],
+  owner_id: '<本插件 id>', prompt_id: 'summary', version: 1,
+  used_by: [{ key: '<前缀>.prompt.summary.place', fallback: '笔记要点提炼' }], // 无词包时写 [{ literal: '笔记要点提炼' }]
   title: '要点提炼', purpose: '把一段笔记提炼成事后回看用的要点',
   body: '读这段笔记，提炼出事后回看时最需要的结论、决定和待办，沿用笔记里的说法，笔记没写到的不要补。只输出要点，每条一行。',
 });
@@ -31,7 +32,8 @@ await caller.beforeEffect();
 ```
 
 - 要求写这一步为谁、做成什么样算好（什么算要点、什么不要），不要照抄上面这句，也不要随手规定条数和字数：长度由内容决定。条数或长度是产品约束时（例如卡片只放得下三条），在要求里说明原因，并在代码里检查返回结果，不合格就按失败处理，不靠要求里的一句话保证。
-- 每条要求都在 `PluginDefinition.instructions` 里声明：`prompt_id`（小写字母、数字、连字符，插件内唯一）、`title`、`purpose`、`used_by`、`body`；只能把已声明的要求交给 `instructed`。
+- 每条要求都在 `PluginDefinition.instructions` 里声明：`prompt_id`（小写字母、数字、连字符，插件内唯一）、`title`、`purpose`、`used_by`（`PromptPlaceText[]`：词条引用 `{ key, args?, fallback? }` 或原文 `{ literal }`，按读者语言解析）、`body`；只能把已声明的要求交给 `instructed`。
+- 使用位置里含有可翻译的功能名时，整句写在语言包里，功能名作为 `{ name: "feature", kind: "ref", ref: { key: "<前缀>.feature.name" } }` 参数传入。外层词条的 `fallback` 写成可读的使用位置，插件词包不可用时仍能显示。
 - 每次调用会变的内容（用户输入、已保存的记录）作为 `instructed` 的数据传入，不要拼进要求里；用户的文件、网页等材料用 contracts 的 `fencedMaterials` 围起来。
 - 安装调用只使用当前安装版本声明的 id 和默认正文，再应用用户在 Home 中的修改；另一项目的新版本不能补全这里缺失的声明。创作台实时试运行使用当前构建的正文，不套用已安装版或用户覆盖，以便检查作者刚改的要求。不要在业务输入里传项目、安装或默认正文来选择执行版本。
 

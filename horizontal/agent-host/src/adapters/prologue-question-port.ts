@@ -27,7 +27,7 @@ export async function readPendingQuestion(deps: QuestionDeps, run: AgentRunRef, 
   if (pending.state === "settled") return null;
   const live = Boolean(deps.state.activeRuns.get(run.run_id)?.live() && deps.runtime.effects.pendings.hasLiveWaiter(pending.ref));
   const parked = !live && pending.state === "open" ? await parkedOn(deps.runtime, deps.index, run, pending.ref, scope?.session) : undefined;
-  const unavailable = questionUnavailable(pending, (await deps.host.readClock()).monotonicMs, live || parked !== undefined);
+  const unavailable = questionUnavailable(pending, live || parked !== undefined);
   return { pending_id: pending.ref.id, pending_revision: pending.ref.revision, kind: pending.kind,
     prompt: pending.why, options: [], allows_free_text: pending.kind === "text",
     ...(pending.kind === "questionnaire" ? { questions: pending.questions.map(projectQuestion) } : {}), answerable: unavailable === undefined,
@@ -70,10 +70,9 @@ export function answerPending(deps: QuestionDeps, scope?: QuestionScope): NonNul
       throw agentErrors.pending_not_open("原问题缺少精确版本，不能提交答案");
     }
     const pending = await deps.readQuestion(run, answer.pending_id, answer.pending_revision!);
-    const now = await deps.host.readClock();
     const live = Boolean(deps.state.activeRuns.get(run.run_id)?.live() && runtime.effects.pendings.hasLiveWaiter(pending.ref));
     const parked = !live && pending.state === "open" ? await parkedOn(runtime, deps.index, run, pending.ref, scope?.session) : undefined;
-    const unavailable = questionUnavailable(pending, now.monotonicMs, live || parked !== undefined);
+    const unavailable = questionUnavailable(pending, live || parked !== undefined);
     if (unavailable) throw agentErrors.pending_not_open(unavailable);
     let reply: PendingAnswer;
     if (pending.kind === "text") {
@@ -89,7 +88,7 @@ export function answerPending(deps: QuestionDeps, scope?: QuestionScope): NonNul
       reply = { kind: "questionnaire", answers: owned.answers };
     }
     await deps.effects.beforeEffect();
-    if (!parked) { await runtime.effects.pendings.answer(pending.ref, reply, now, { assertBeforeAnswer: deps.effects.assertCurrent }); return "delivered"; }
+    if (!parked) { await runtime.effects.pendings.answer(pending.ref, reply, await deps.host.readClock(), { assertBeforeAnswer: deps.effects.assertCurrent }); return "delivered"; }
     await runtime.sessions.answerInterrupted(parked.session, parked.view.ref, parked.view.version, pending.ref, reply, { assertBeforeAnswer: deps.effects.assertCurrent });
     return "queued";
   };

@@ -36,15 +36,17 @@ test("MEM-09/MEM-18: complete Session plans beyond the first marker page are not
       session, current_scene: "coding", target: { kind: "coding", id, project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" } } };
   };
   const who = await bind("business-a"), other = await bind("business-b");
-  const previews: string[] = [];
+  const operations: string[] = [];
   for (let index = 0; index < 102; index++) {
     const written = await service.write({ ...who, operation_id: `retained-${index}` }, { scope: "personal", kind: "preference", text: `Retained original cleanup ${index}`, classification: sessionClass });
     assert.ok(written.memory);
-    const preview = await service.sessionClear.preview(who); assert.equal(preview.memory_count, 1); assert.equal(preview.candidate_count, 0); assert.ok(preview.preview_id);
-    assert.equal((await service.sessionClear.apply(who, preview.preview_id)).complete, true);
-    previews.push(preview.preview_id);
+    const operation_id = `cleanup-${index}`;
+    const done = await service.sessionClear.clear({ ...who, operation_id });
+    assert.equal(done.complete, true);
+    assert.deepEqual(done.items.map(item => item.kind === "memory" && item.memory_id), [written.memory.memory_id]);
+    operations.push(operation_id);
   }
-  const sorted = previews.map(id => PREFIX + id).sort(), lastKey = sorted.at(-1)!;
+  const sorted = operations.map(id => PREFIX + id).sort(), lastKey = sorted.at(-1)!;
   const first = f.ledger().listMarkers(who.actor_id, { prefix: PREFIX, limit: 101 });
   assert.equal(first.length, 101); assert.deepEqual(first.map(row => row.key), sorted.slice(0, 101));
   const later = f.ledger().listMarkers(who.actor_id, { prefix: PREFIX, after: first.at(-1)!.key, limit: 101 });
@@ -52,7 +54,7 @@ test("MEM-09/MEM-18: complete Session plans beyond the first marker page are not
   const last = f.ledger().marker(who.actor_id, lastKey)!.body as { complete: boolean; groups: { operation_id: string }[] };
   assert.equal(last.complete, true);
   assert.ok(f.ledger().forgetting.read().decisions.some(one => one.operation_id === last.groups[0]!.operation_id));
-  t.diagnostic(JSON.stringify({ retainedPlans: previews.length, lastKey, lastGroup: last.groups[0]!.operation_id, complete: last.complete }));
+  t.diagnostic(JSON.stringify({ retainedPlans: operations.length, lastKey, lastGroup: last.groups[0]!.operation_id, complete: last.complete }));
   const finished = await discover(service, person("global-completed"), "personal");
   assert.ok(finished.pages > 101, "normal bounded discovery traverses the retained backlog");
   assert.deepEqual(finished.items, [], "a complete plan after the first 101 markers is not a missing-plan reconciliation item");
@@ -61,19 +63,19 @@ test("MEM-09/MEM-18: complete Session plans beyond the first marker page are not
   const interrupted = new MemoryService({ ledger: f.ledger(), backend: observeMemoryBackend(prologueMemoryBackend(async () => f.memory()), bound => ({
     ...bound, purgeSessionTarget: async () => { throw new Error("physical cleanup interrupted after acceptance"); },
   })) });
-  const pending: Array<{ caller: MemoryCaller; preview: string; scope: "personal" | "project" }> = [];
+  const pending: Array<{ caller: MemoryCaller; operation_id: string; scope: "personal" | "project" }> = [];
   for (const [caller, scope] of [[who, "personal"], [other, "project"]] as const) {
     await service.write({ ...caller, operation_id: `pending-${scope}` }, { scope, text: `Pending ${scope} original cleanup`, kind: "preference", classification: sessionClass });
-    const preview = await service.sessionClear.preview(caller); assert.ok(preview.preview_id);
-    const result = await interrupted.sessionClear.apply(caller, preview.preview_id); assert.equal(result.complete, false);
+    const operation_id = `pending-cleanup-${scope}`;
+    const result = await interrupted.sessionClear.clear({ ...caller, operation_id }); assert.equal(result.complete, false);
     assert.ok(result.items.every(item => item.forgetting === "accepted" && item.cleanup === "pending"));
-    pending.push({ caller, preview: preview.preview_id, scope });
+    pending.push({ caller, operation_id, scope });
   }
   for (const one of pending) {
     const global = await discover(service, person(`global-${one.scope}`), one.scope);
-    assert.deepEqual(global.items.map(item => [item.kind, item.operation_id, item.cleanup, item.forgetting]), [["session-clear", one.preview, "pending", "accepted"]]);
+    assert.deepEqual(global.items.map(item => [item.kind, item.operation_id, item.cleanup, item.forgetting]), [["session-clear", one.operation_id, "pending", "accepted"]]);
     const bound = await discover(service, one.caller);
-    assert.deepEqual(bound.items.map(item => item.operation_id), [one.preview], "Session discovery sees only its fixed original plan");
+    assert.deepEqual(bound.items.map(item => item.operation_id), [one.operation_id], "Session discovery sees only its fixed original plan");
   }
   assert.deepEqual((await discover(service, { ...person("other-project"), project_id: "project-b" }, "project")).items, []);
   await assert.rejects(async () => service.listOperations({ ...who, person: false }, {}), { code: "memory.forbidden" });
@@ -88,8 +90,8 @@ test("MEM-09/MEM-18: complete Session plans beyond the first marker page are not
   const global = await discover(service, person("with-orphan"), "personal");
   assert.deepEqual(global.items.filter(item => item.cleanup === "needs-reconcile"), [{ kind: "session-clear", operation_id: fact.operation_id,
     at: fact.accepted_at, forgetting: "accepted", cleanup: "needs-reconcile" }]);
-  assert.deepEqual(global.items.filter(item => item.cleanup === "pending").map(item => item.operation_id), [pending[0]!.preview]);
-  assert.deepEqual((await discover(service, who)).items.map(item => item.operation_id), [pending[0]!.preview], "missing-plan facts do not fabricate a bound Session target");
+  assert.deepEqual(global.items.filter(item => item.cleanup === "pending").map(item => item.operation_id), [pending[0]!.operation_id]);
+  assert.deepEqual((await discover(service, who)).items.map(item => item.operation_id), [pending[0]!.operation_id], "missing-plan facts do not fabricate a bound Session target");
   await f.close(); const reopened = await f.open();
   assert.deepEqual((await discover(reopened, person("reopened"), "personal")).items, global.items, "restart retains original pending and genuinely missing facts without completed-plan cards");
   t.diagnostic(JSON.stringify({ global, project: await discover(reopened, person("project-after-reopen"), "project"), session: await discover(reopened, who) }));
@@ -106,36 +108,36 @@ test("MEM-09/MEM-18: conflicting retained tuple reports unknown reconciliation w
   };
   const who = await bind("damaged-plan");
   await service.write({ ...who, operation_id: "original" }, { scope: "personal", text: "Original accepted Session tuple", kind: "preference", classification: sessionClass });
-  const preview = await service.sessionClear.preview(who); assert.ok(preview.preview_id);
-  assert.equal((await service.sessionClear.apply(who, preview.preview_id)).complete, true);
-  const key = PREFIX + preview.preview_id, original = f.ledger().marker(who.actor_id, key)!;
+
+  assert.equal((await service.sessionClear.clear(who)).complete, true);
+  const key = PREFIX + who.operation_id!, original = f.ledger().marker(who.actor_id, key)!;
   const facts = f.ledger().forgetting.read();
   const damaged = structuredClone(original.body) as { targets: { version: number }[]; groups: { memories: { version: number }[] }[] };
   damaged.targets[0]!.version++; damaged.groups[0]!.memories[0]!.version++;
   f.ledger().setMarker(who.actor_id, key, damaged, original.at);
   assert.deepEqual(f.ledger().forgetting.read(), facts, "only the original marker was damaged, never the durable accepted fact");
-  await assert.rejects(service.sessionClear.apply(who, preview.preview_id), error => {
+  await assert.rejects(service.sessionClear.clear(who), error => {
     const refusal = error as { code?: string; details?: { forgetting?: string; cleanup?: string } };
     t.diagnostic(JSON.stringify({ originalApplyRefusal: refusal.code, details: refusal.details }));
     return refusal.code === "memory.conflict" && refusal.details?.cleanup === "needs-reconcile";
   });
   const damagedCard = (await discover(service, person("damaged-discovery"), "personal")).items;
-  assert.deepEqual(damagedCard, [{ kind: "session-clear", operation_id: preview.preview_id, at: original.at,
+  assert.deepEqual(damagedCard, [{ kind: "session-clear", operation_id: who.operation_id!, at: original.at,
     forgetting: "unknown", cleanup: "needs-reconcile" }], "conflicting tuple cannot supply a retry preview or target, including after complete");
 
   const other = await bind("partial-plan");
   for (const scope of ["personal", "project"] as const) await service.write({ ...other, operation_id: `partial-${scope}` }, {
     scope, text: `Independent ${scope} selection`, kind: "preference", classification: sessionClass });
-  const partial = await service.sessionClear.preview(other); assert.ok(partial.preview_id);
+
   const accept = f.ledger().forgetting.accept.bind(f.ledger().forgetting); let calls = 0;
   const fault = t.mock.method(f.ledger().forgetting, "accept", (...args: Parameters<typeof accept>) => {
     if (++calls === 2) throw new Error("second fixed scope not accepted"); return accept(...args);
   });
-  const result = await service.sessionClear.apply(other, partial.preview_id); fault.mock.restore();
+  const result = await service.sessionClear.clear(other); fault.mock.restore();
   assert.equal(result.complete, false); assert.equal(calls, 2);
   const bound = (await discover(service, other)).items;
-  assert.deepEqual(bound.map(item => [item.operation_id, item.forgetting, item.cleanup]), [[partial.preview_id, "unknown", "pending"]]);
-  assert.ok(bound.every(item => item.kind === "session-clear" && item.cleanup === "pending" && item.preview_id === partial.preview_id && item.target.id === "partial-plan"));
+  assert.deepEqual(bound.map(item => [item.operation_id, item.forgetting, item.cleanup]), [[other.operation_id!, "unknown", "pending"]]);
+  assert.ok(bound.every(item => item.kind === "session-clear" && item.cleanup === "pending" && item.operation_id === other.operation_id! && item.target.id === "partial-plan"));
   await f.close(); const reopened = await f.open();
   assert.deepEqual((await discover(reopened, who)).items, damagedCard);
   assert.deepEqual((await discover(reopened, other)).items, bound);

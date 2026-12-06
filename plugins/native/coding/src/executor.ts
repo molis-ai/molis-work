@@ -53,8 +53,8 @@ const currentWorkspace = async (api: PluginActionClient) => {
 };
 /** The session's next-round settings as Coding keeps them, or null when none were chosen. */
 const kept = (a: CodingActivation, sessionId: string): Settings | null => {
-  const saved = a.context.services?.storage?.get(`configuration:${sessionId}`);
-  return typeof saved === "string" ? nextConfiguration(JSON.parse(saved)) : null;
+  const saved = a.execution.sessions.configuration(sessionId);
+  return saved === null ? null : nextConfiguration(JSON.parse(saved));
 };
 /** Settings a round starts with: the session's own, in the mode given; with none, Coding's defaults (execute, the first model, the current directory). */
 async function settings(call: CodingActionCall, own: Settings | null, mode?: string): Promise<Settings> {

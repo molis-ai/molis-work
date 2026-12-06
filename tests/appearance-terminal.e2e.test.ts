@@ -12,6 +12,7 @@ import { setProjectOutputFolder } from "./fixtures/project-directories-http.js";
 test("FSS-18 changing the mono role remeasures the attached terminal without starting it again", { timeout: 75_000 }, async t => {
   const b = await openGoalBrowser(t, true);
   if (!b) return;
+  assert.ok(b.projectId);
   const bin = join(b.homeDirectory, "test-bin"), config = join(b.homeDirectory, "test-config");
   await Promise.all([mkdir(bin), mkdir(config)]);
   await writeFile(join(bin, "codex"), "#!/bin/sh\nprintf 'ISOLATED_TERMINAL_READY\\n'\nexec /bin/cat\n", { mode: 0o700 });
@@ -22,17 +23,16 @@ test("FSS-18 changing the mono role remeasures the attached terminal without sta
   const workspace = await setProjectOutputFolder(b.web, b.projectId, config);
   const characters = openCharacters(b.homeDirectory, "web-user");
   const rule = join(config, "AGENTS.md");
-  const { draft } = characters.service.import({ runtime_id: "codex", config_root: config, captured_at: new Date().toISOString(),
+  const { character } = characters.service.import({ runtime_id: "codex", config_root: config, captured_at: new Date().toISOString(),
     rules: [{ path: rule, scope: "global", content: "Use only this isolated terminal fixture." }], skills: [] }, { rule_paths: [rule], skill_ids: [] });
   // Plan C: the imported role is a member of this project, and its native runs show in the member's drawer under 项目设置 › 角色.
-  const member = characters.service.roles.addMember(b.projectId, draft.character_id).current.member_id;
+  const member = characters.service.roles.addMember(b.projectId, character.character_id).current.member_id;
   characters.close();
   const api = `/projects/${b.projectId}/api/platform/characters`;
-  const { reference } = await b.web.post<{ reference: { artifact_id: string; version: number } }>(api + `/drafts/${draft.character_id}/publish`, { expected_revision: draft.revision });
-  const prepared = await b.web.post<{ executable: string }>(api + "/execution", { reference });
+  const prepared = await b.web.post<{ executable: string }>(api + "/execution", { character_id: character.character_id });
   assert.equal(prepared.executable, await realpath(join(bin, "codex")));
   const { run } = await b.web.post<{ run: { panel_id: string; status: string } }>(api + "/execution/native", {
-    reference, workspace_id: workspace.workspace_id, task: "Open the isolated PTY", request_id: randomUUID(),
+    character_id: character.character_id, workspace_id: workspace.workspace_id, task: "Open the isolated PTY", request_id: randomUUID(),
   });
   assert.equal(run.status, "dispatched");
 

@@ -156,6 +156,7 @@ export type FrameUp =
   | { type: "draft-flushed"; id: number; error?: string; edited?: boolean }
   | { type: "shortcut"; keys: string } | { type: "close-side" }
   | { type: "native-files"; id: number; operation: "copy" | "drag" | "open"; paths: readonly string[]; itemIds?: readonly string[] }
+  | { type: "material-paste"; id: number }
   | { type: "native-file-pick"; id: number; query: string }
   | { type: "skill-pick"; reply: string; consumer: SkillPickConsumer; picks: import("@molis-ai/molis-work-contracts/services/skills").SkillPick[]; index: number | null; box: { x: number; y: number; width: number; height: number } }
   | { type: "knowledge-pick"; request_id: string; selected: Array<{ ref: MaterialRef; title: string }>; max?: number }
@@ -188,6 +189,7 @@ export type FrameDown =
   | { type: "draft-flush"; id: number }
   | { type: "draft-resume" }
   | { type: "native-files-done"; id: number; error?: string }
+  | { type: "material-pasted"; id: number; text: string | null }
   | { type: "native-file-picked"; id: number; file?: { name: string; bytes_base64: string }; error?: string }
   | { type: "skill-redo"; reply: string; named: Array<{ ref: import("@molis-ai/molis-work-contracts/services/agent-definitions").SkillSelection; name: string }> }
   | { type: "knowledge-picked"; request_id: string; outcome: "confirmed" | "cancelled" | "unavailable"; items: Array<{ ref: MaterialRef; title: string; hint?: string }> }

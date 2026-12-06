@@ -18,7 +18,7 @@ import type {
 export type RecoveryPhase = "unavailable" | "nothing-to-recover" | "ready";
 
 export interface RecoveryGap {
-  kind: "run" | "pending" | "effect";
+  kind: "run" | "effect";
   message: string;
 }
 
@@ -78,12 +78,6 @@ export function projectRecovery(input: RecoveryProjectionInput): CodingRecoveryV
       kind: "run",
       message: `执行 ${runId} 在运行时那边已经找不到了`,
     })),
-    ...input.reviews
-      .filter((review) => review.expires_at !== null && Date.parse(review.expires_at) < Date.now())
-      .map((review): RecoveryGap => ({
-        kind: "pending",
-        message: `待审 ${review.review_id} 已经过期，需要重新提出`,
-      })),
     ...input.unsettled_effect_ids.map((effectId): RecoveryGap => ({
       kind: "effect",
       // Approved is not happened. After an interruption this is the one thing

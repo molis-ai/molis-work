@@ -26,10 +26,18 @@ interface Session {
 export interface WebSessionConnection { once(event: "close", listener: () => void): unknown; readonly closed?: boolean; readonly readyState?: number }
 /** Already closed: a response that ended, or a WebSocket closing or closed (readyState 2 or 3). */
 export const connectionClosed = (connection: WebSessionConnection): boolean => connection.closed === true || (connection.readyState ?? 0) > 1;
-interface RequestSession { owner: WebSessions; session: Session | null; candidates: readonly Session[]; expected: string; statusRead: boolean }
+interface RequestSession {
+  owner: WebSessions;
+  session: Session | null;
+  candidates: readonly Session[];
+  expected: string;
+  statusRead: boolean;
+  nativeCaller?: AbortSignal;
+}
 const requestSessions = new WeakMap<IncomingMessage, RequestSession>();
 const requestUses = new WeakMap<IncomingMessage, (connection?: WebSessionConnection) => void>();
 const currentRequest = new AsyncLocalStorage<IncomingMessage>();
+export const pageSessionForbidden = () => new ActionError("actions.forbidden", "页面会话已失效，请刷新页面后重试");
 
 /** A public revision marker, never accepted as authorization. */
 export function webPageScope(control: string): string {
@@ -39,6 +47,7 @@ export function webPageScope(control: string): string {
 /** Transport sessions own no account or plugin facts. A separate account cookie still selects the identity. */
 export class WebSessions {
   private readonly sessions = new Map<string, Session>();
+  private readonly nativeCallers = new Map<string, AbortController>();
   private readonly suffix: string;
   constructor(home: string, private readonly now: () => number = Date.now, private readonly ttl = TTL) {
     this.suffix = createHash("sha256").update(home).digest("hex").slice(0, 16);
@@ -126,7 +135,14 @@ export class WebSessions {
         if (!known || !this.valid(known)) response.appendHeader("Set-Cookie", value.slice(0, value.indexOf("=")) + "=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0");
       }
     }
-    requestSessions.set(request, { owner: this, session, candidates, expected, statusRead: request.method === "GET" && url.pathname === "/api/personal/status" });
+    const context: RequestSession = { owner: this, session, candidates, expected, statusRead: request.method === "GET" && url.pathname === "/api/personal/status" };
+    requestSessions.set(request, context);
+    if (!session && webRequestAuthenticated(request, expected)) {
+      // Capture the credential's current lifetime at admission, before an async handler can outlive its caller.
+      let caller = this.nativeCallers.get(scope);
+      if (!caller) this.nativeCallers.set(scope, caller = new AbortController());
+      context.nativeCaller = caller.signal;
+    }
     if (response && session && !url.pathname.startsWith("/api/personal/") && url.pathname !== "/account/callback") {
       const cancel = () => { if (!response.writableEnded) response.destroy(); };
       const cleanup = () => session.abort.signal.removeEventListener("abort", cancel);
@@ -164,9 +180,16 @@ export class WebSessions {
   }
   revokeScope(control: string): void {
     const scope = webPageScope(control);
+    const caller = this.nativeCallers.get(scope);
+    this.nativeCallers.delete(scope);
+    caller?.abort();
     for (const session of this.sessions.values()) if (session.scope === scope) this.remove(session);
   }
-  close(): void { for (const session of this.sessions.values()) this.remove(session); }
+  close(): void {
+    for (const caller of this.nativeCallers.values()) caller.abort();
+    this.nativeCallers.clear();
+    for (const session of this.sessions.values()) this.remove(session);
+  }
 }
 
 /** A browser proof cannot stand alone, be used as a control credential, or borrow another cookie. */
@@ -194,7 +217,7 @@ export function webBrowserReadAuthenticated(request: IncomingMessage, control: s
 export function handleWebSessionHttp(request: IncomingMessage, response: ServerResponse, url: URL): boolean {
   if (request.method !== "DELETE" || url.pathname !== "/api/web-session") return false;
   const context = requestSessions.get(request);
-  if (!context?.session || !context.owner.accepts(context, request.headers[WEB_PAGE_SESSION_HEADER])) throw new ActionError("actions.forbidden", "页面会话已失效，请刷新页面后重试");
+  if (!context?.session || !context.owner.accepts(context, request.headers[WEB_PAGE_SESSION_HEADER])) throw pageSessionForbidden();
   response.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
   response.end("{}"); context.owner.revoke(request); return true;
 }
@@ -280,6 +303,53 @@ export function captureWebSessionAuthority(): (reader?: IncomingMessage) => void
     const proof = reader ? reader.headers[WEB_PAGE_SESSION_HEADER] : capturedProof;
     if (!owner || !session || (reader && (!current || current.owner !== owner || current.session !== session))
       || !owner.accepts({ session, expected: reader ? current!.expected : expected! }, proof))
-      throw new ActionError("actions.forbidden", "页面会话已失效，请刷新页面后重试");
+      throw pageSessionForbidden();
   };
+}
+
+function pageCaller(): IncomingMessage {
+  const reader = currentRequest.getStore();
+  if (!reader) throw pageSessionForbidden();
+  return reader;
+}
+
+/** What a page keeps of the transport that opened it: the signal that ends with it and the two checks that it is still current. */
+export interface PageTransport {
+  readonly signal: AbortSignal;
+  assertCurrent(reader?: IncomingMessage): void;
+  assertCaller(): void;
+}
+
+/** A page follows its issuing WebSession or the native caller authenticated by this host's control credential. */
+export function capturePageTransport(): PageTransport | undefined {
+  const request = currentRequest.getStore();
+  if (!request) return undefined;
+  const context = requestSessions.get(request);
+  if (!context) throw pageSessionForbidden();
+  const { owner, expected, session } = context;
+  if (session) {
+    const assertCurrent = captureWebSessionAuthority();
+    assertCurrent();
+    return {
+      signal: session.abort.signal,
+      assertCurrent,
+      assertCaller() {
+        const reader = pageCaller();
+        const caller = requestSessions.get(reader);
+        // A failed HTML render can release its own grants before the document receives the page proof.
+        if (reader.method === "GET" && reader.headers[WEB_PAGE_SESSION_HEADER] === undefined
+          && caller?.owner === owner && caller.session === session && webBrowserReadAuthenticated(reader, expected)) return;
+        assertCurrent(reader);
+      },
+    };
+  }
+  const signal = context.nativeCaller;
+  if (!signal || request.socket.destroyed) throw pageSessionForbidden();
+  const assertCurrent = (reader?: IncomingMessage) => {
+    if (signal.aborted || (reader && (requestSessions.get(reader)?.nativeCaller !== signal || !webRequestAuthenticated(reader, expected)))) {
+      throw pageSessionForbidden();
+    }
+  };
+  assertCurrent(request);
+  return { signal, assertCurrent, assertCaller: () => assertCurrent(pageCaller()) };
 }

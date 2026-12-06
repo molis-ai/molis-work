@@ -139,7 +139,9 @@ export const KIT_PACK_SCHEMA: ActionSchema = object({
  */
 export const kitCatalogActions = {
   list: { capability_id: "kit.catalog.list", version: 1, operation: "query", action: {
-    title: "列出能力包", description: "列出这个范围里的能力包：每个插件的安装、Molis Work 自带、你的角色；每个包里的角色（带提示词）、技能、MCP 和工具，以及包的状态。只读，不连接服务器、不调用工具。",
+    title: "列出能力包", title_text: { key: "workbench.kit-catalog.list.title" },
+    description: "列出这个范围里的能力包：每个插件的安装、Molis Work 自带、你的角色；每个包里的角色（带提示词）、技能、MCP 和工具，以及包的状态。只读，不连接服务器、不调用工具。",
+    description_text: { key: "workbench.kit-catalog.list.description" },
     kind: "query", scope: "home", effect: "read", scheduling: "concurrent", audiences: ["user"], permissions: [KIT_READ_PERMISSION], subject_kinds: [],
     input_schema: inputSchemaFor<KitCatalogListRequest>()(object({})),
     output_schema: object({ packs: { type: "array", items: KIT_PACK_SCHEMA }, entries: { type: "array", items: KIT_ENTRY_SCHEMA },

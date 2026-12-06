@@ -82,7 +82,7 @@ const invokeDirectly: ReturnType<typeof assistantWorkConnections> = (_action, _i
 export function assistantAuthority(localHost: Pick<MolisWorkLocalHost, "inspectActions" | "inspectActionMetadata" | "actionClient" | "homeActionClient" | "prepareActionReview">
   & Partial<Pick<MolisWorkLocalHost, "inspectOneActionMetadata" | "inspectPreparedActionMetadata" | "inspectPreparedOneActionMetadata" | "projectActionInstallations" | "homePlugins" | "connectorMcp">>, work: StoredWork, disabled: () => ReadonlySet<string>,
   /** Records a suggestion for the person, checked against the capabilities offered now. */
-  offer?: (offer: AgentActionOffer, views: readonly ActionView[]) => Promise<{ offer_id: string }>,
+  offer?: (offer: AgentActionOffer, views: readonly ActionView[], signal?: AbortSignal) => Promise<{ offer_id: string }>,
   /** Told after a command succeeded, with the action as offered, so the work can keep a relation to what it changed. */
   changed?: (view: ActionView, input: unknown, output: unknown) => void,
   /** Hands independent sub-tasks to separate works (absent for a delegated work: one level deep). */
@@ -235,9 +235,10 @@ export function assistantAuthority(localHost: Pick<MolisWorkLocalHost, "inspectA
           } } : {}),
         };
       },
-      ...(offer ? { offer: async (proposal: AgentActionOffer) => {
+      ...(offer ? { offer: async (proposal: AgentActionOffer, signal?: AbortSignal) => {
         const view = await discoverOne(proposal.reference, validate, sessionId);
-        return offer(proposal, view ? [view] : []);
+        signal?.throwIfAborted();
+        return offer(proposal, view ? [view] : [], signal);
       } } : {}),
       ...(delegation ? { delegate: delegation } : {}),
       ...(delivery ? { deliver: delivery } : {}),

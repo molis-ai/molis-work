@@ -45,12 +45,8 @@ export {
   type MwFileGroupOptions,
   type MwBriefOptions,
 } from "./arrival.js";
-export { registerCatalogBoardText, resolveCatalogSay, type CatalogSay } from "./catalog-parts.js";
-export { renderPrimitiveCatalog, CATALOG_CHAPTER_IDS, isCatalogChapterId, PRIMITIVE_CATALOG_IDS, type CatalogChapterId, type CatalogHostSections, type CatalogHref, type CatalogOptions, type CatalogPage, type CatalogPluginIcon } from "./catalog.js";
-export { ITEM_ROW_STYLES, MARK_STYLES } from "./catalog-patterns.js";
-
-export { SKILL_PACK_BOARD_STYLES } from "./catalog-skill-packs.js";
-export { CAPABILITY_PACK_BOARD_STYLES } from "./catalog-capability-packs.js";
+export { COMPOSER_PATTERN_STYLES, ITEM_ROW_STYLES, MARK_STYLES } from "../styles/patterns.js";
+export { SKILL_PACK_STYLES } from "../styles/skill-packs.js";
 export {
   CAPABILITY_PACK_STYLES,
   renderNowBlock,
@@ -84,7 +80,6 @@ export {
   type MwTranscriptOptions,
   type MwTranscriptWho,
 } from "./session-sources.js";
-export { WORK_RECORDS_BOARD_STYLES } from "./catalog-work-records.js";
 export {
   WORK_RECORD_STYLES,
   renderCategoryBar,
@@ -97,10 +92,8 @@ export {
 } from "./work-records.js";
 export {
   MATERIALS_RECOVERY_PARTS_STYLES,
-  RECOVERY_BOARD_STYLES,
   RECOVERY_PARTS_STYLES,
   RECOVERY_STAGE_PARTS_STYLES,
-  recoverySections,
   renderCodingRoundMaterials,
   renderEnvChecklist,
   renderEnvCheckRow,
@@ -125,9 +118,7 @@ export {
   type MwTaskAttemptBudgetOptions,
 } from "./recovery-parts.js";
 export {
-  CODING_BASICS_BOARD_STYLES,
   CODING_BASICS_STYLES,
-  codingBasicsSection,
   renderCheckLine,
   renderCommandChip,
   renderCommandPrompt,
@@ -142,7 +133,3 @@ export {
   renderEditConflict,
   type CheckSummaryItem,
 } from "./home-page-adoption.js";
-export {
-  HOME_PAGE_ADOPTION_BOARD_STYLES,
-  homePageAdoptionSections,
-} from "./catalog-home-page-adoption.js";

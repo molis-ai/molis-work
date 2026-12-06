@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { fillMessage } from "@molis-ai/molis-work-plugin-sdk";
-import { BUILTIN_PLUGIN_CATALOG, catalogBoardText } from "@molis-ai/molis-work-app-workbench";
+import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
+import { catalogBoardText } from "@molis-ai/molis-work-app-workbench/board";
 
 import { runInNewContext } from "node:vm";
 import { projectedLocalePack, t } from "@molis-ai/molis-work-plugin-sdk/ui";

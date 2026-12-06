@@ -5,11 +5,22 @@ import { createServer } from "node:http";
 import nodeTest from "node:test";
 import { createLocalWebAssets, htmlLang, readText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import {
-  parseConditionFrame, pluginFrameServedStylesheet, pluginOnDemandStylesheet, pluginSettingsStyleLinks, pluginSurfaceClients,
-  renderCharacters, renderPluginSettingsContribution,
-  pluginWorkbenchPacks, pluginWorkbenchStyles, renderMolisWorkConditionsSpecimen, renderPluginFrameSurface, selectorNames,
-  splitPluginStylesheet, SETTINGS_DIRECTORY_FACTORY_SCRIPT, type BuiltinPluginWorkbenchPack, type MolisWorkSettingsView,
+  pluginFrameServedStylesheet,
+  pluginOnDemandStylesheet,
+  pluginSettingsStyleLinks,
+  pluginSurfaceClients,
+  renderCharacters,
+  renderPluginSettingsContribution,
+  pluginWorkbenchPacks,
+  pluginWorkbenchStyles,
+  renderPluginFrameSurface,
+  selectorNames,
+  splitPluginStylesheet,
+  SETTINGS_DIRECTORY_FACTORY_SCRIPT,
+  type BuiltinPluginWorkbenchPack,
+  type MolisWorkSettingsView,
 } from "@molis-ai/molis-work-app-workbench";
+import { parseConditionFrame, renderMolisWorkConditionsSpecimen } from "@molis-ai/molis-work-app-workbench/board";
 import { renderMolisWorkPluginBaseStylesheet, renderMolisWorkSettings, renderMolisWorkSettingsStylesheet, renderMolisWorkWorkbenchStylesheet } from "./workbench-renderer-fixture.js";
 
 // PG-070: a plugin whose page runs in a frame sends the rules of its own namespace as a sheet of its own, which only the frames that

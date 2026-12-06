@@ -24,7 +24,7 @@ export { renderMcpAccessRows, type McpAccessModel, type McpAccessEntry } from ".
 export type { MolisWorkWebView, PreparedStageView } from "./page-view.js";
 export type { PluginRestartOffer, UnavailablePluginStage } from "./unavailable-plugin-stage.js";
 export { createWorkbenchLocale, DEFAULT_WEB_LOCALE, LOCALE_COOKIE, LOCALE_SWITCH_STYLES, WEB_LOCALES, webLanguage, type WebLocale, type WebLocalePreference } from "./i18n.js";
-export { catalogBoardText, WORKBENCH_LANGUAGES, workbenchPlatformText } from "./platform-languages.js";
+export { WORKBENCH_LANGUAGES, workbenchPlatformText } from "./platform-languages.js";
 export { workbenchLanguageResource } from "./language-resource.js";
 export { installCatalogTextScope } from "./plugin-text.js";
 export {
@@ -39,12 +39,6 @@ export {
 export { renderWorkbenchRefreshDocument } from "./document-shell.js";
 export type { ProjectSettingsFoldId } from "./project-settings-folds.js";
 export { createWorkbenchRenderer, type WorkbenchRendererPorts, type WorkbenchRenderer } from "./renderer.js";
-export { renderMolisWorkBarSpecimen, renderMolisWorkPrimitiveCatalog } from "./primitive-catalog.js";
-export { renderEnvironmentSection, renderEnvironmentSpecimen } from "./environment-specimens.js";
-export { parseConditionFrame, renderMolisWorkConditionsSpecimen } from "./condition-frame.js";
-export { renderMolisWorkNavigationSpecimen } from "./navigation-specimens.js";
-export { parseAssistantFrame, renderMolisWorkAssistantSpecimen, type AssistantFrameOptions } from "./assistant-board-frame.js";
-export { assistantBoardSamples } from "./assistant-board-samples.js";
 export { renderAssistantNoticeText, renderAssistantSavedText } from "./assistant-text-html.js";
 export { readAssistantReviewWords } from "./assistant-review-html.js";
 export { BUILTIN_PLUGIN_CATALOG, OWN_DIRECTORY_SURFACES, hostSurfaceDirectory, manifestFor, pluginMarketCards, pluginTabTitles, islandEntries, railEntries, settingsEntries, sideOpenedPlugins, sideOpenedItemPlugins, sidePlaces, creatableKinds, homeStarts, builtinPluginDirectory, pluginDirectoryFor, extendPluginIds } from "./plugin-catalog.js";

@@ -49,6 +49,8 @@ Goal 后台刷新由工作台判断实际正文及祖先窗格的可见性，Goa
 
 改共享控件或列表交互时，建议对照 `/__ui/catalog`（见 [CLI 与开发 · 前端与控件板](../../docs/cli-and-development.md#前端与控件板)），达标标本补进 Design System Catalog。
 
+组件板里工作台的那一半只在开发态存在（`BLIND-27`）：标本、框架页与它们的示范程序都在 `src/board/`（浏览器程序在 `src/board/browser/`），由 `tsconfig.board.json` 与 `tooling/build-client.mjs` 编进 `dist-board/`，入口是子路径 `./board`；`files` 只发 `dist`，安装包与桌面载荷不带它，宿主只在开发者模式下按需加载。标本用到的产品部件统一从子路径 `./board-parts`（`src/board-parts.ts`）取，缺的在那里补一行，不相对引用 `src/` 里的产品文件；产品代码不 import `./board` 或 `./board-parts`。组件板的词在 `resources/locales/catalog/`，只由 `src/board/board-text.ts` 按需读，生产启动不打开它。
+
 以下命令在**仓库根目录**执行，使用 Node.js 24+ 与仓库配置的 pnpm。首次准备运行 `pnpm install --frozen-lockfile` 和 `pnpm build`；之后可单独检查此包。
 
 ```bash

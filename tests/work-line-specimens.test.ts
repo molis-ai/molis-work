@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createWorkbenchRenderer, renderMolisWorkNavigationSpecimen, renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench";
+import { createWorkbenchRenderer } from "@molis-ai/molis-work-app-workbench";
+import { renderMolisWorkNavigationSpecimen, renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench/board";
 import { installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 

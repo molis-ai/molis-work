@@ -1,6 +1,6 @@
-import { SKILL_PACK_BOARD_STYLES } from "@molis-ai/molis-work-design-system";
+import { SKILL_PACK_STYLES } from "@molis-ai/molis-work-design-system";
 /** Product use of the reviewed list/detail and stacked-item specimens: 08's Skill parts in the plugin install review. The 「能力包」 page's own rules come with its program (browser/kit/styles.ts). */
-export const SKILL_SETTINGS_STYLES = SKILL_PACK_BOARD_STYLES + `
+export const SKILL_SETTINGS_STYLES = SKILL_PACK_STYLES + `
 .skill-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-block: 16px; }
 .skill-segments { display: flex; flex-wrap: wrap; gap: 4px; border: 0; padding: 0; margin: 8px 0; }
 .skill-segments label { display: flex; align-items: center; justify-content: center; gap: 6px; flex: 1; padding: 8px; background: var(--nav-hover); border-radius: 8px; }

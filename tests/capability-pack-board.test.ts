@@ -2,9 +2,21 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import {
-  ANCHORED_MENU_CLIENT_SCRIPT, CAPABILITY_PACK_BOARD_STYLES, SKILL_PACK_BOARD_STYLES, renderCells, renderDetailTrail, renderIconCounts, renderItemGroup,
-  renderLeaveBar, renderMenuItem, renderNowBlock, renderPickRow, renderPrimitiveCatalog, renderStateRows, renderTextCount, renderUsage,
+  ANCHORED_MENU_CLIENT_SCRIPT,
+  SKILL_PACK_STYLES,
+  renderCells,
+  renderDetailTrail,
+  renderIconCounts,
+  renderItemGroup,
+  renderLeaveBar,
+  renderMenuItem,
+  renderNowBlock,
+  renderPickRow,
+  renderStateRows,
+  renderTextCount,
+  renderUsage,
 } from "@molis-ai/molis-work-design-system";
+import { CAPABILITY_PACK_BOARD_STYLES, renderPrimitiveCatalog } from "@molis-ai/molis-work-design-system/board";
 import { workbenchClientSource } from "@molis-ai/molis-work-app-workbench";
 import { renderMolisWorkSettingsStylesheet } from "./workbench-renderer-fixture.js";
 
@@ -85,7 +97,7 @@ test("CPK-01: the board has its sections, in order, with English for every word 
 });
 
 test("CPK-01: the sticky detail is opt-in, so 08's skill page is unchanged, and the settings shell gives its scrolling area's height", () => {
-  assert.doesNotMatch(SKILL_PACK_BOARD_STYLES, /sticky/u, "08's list and detail keeps its own behaviour");
+  assert.doesNotMatch(SKILL_PACK_STYLES, /sticky/u, "08's list and detail keeps its own behaviour");
   assert.doesNotMatch(renderMolisWorkSettingsStylesheet(), /data-sticky-detail/u, "no product sheet opts in yet");
   assert.match(workbenchClientSource(), /--settings-view-h/u, "the workbench's settings stage measures its scrolling area");
 });

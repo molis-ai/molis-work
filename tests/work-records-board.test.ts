@@ -1,12 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  WORK_RECORDS_BOARD_STYLES,
-  WORK_RECORD_STYLES,
-  renderCategoryBar,
-  renderKindMark,
-  renderPrimitiveCatalog,
-} from "@molis-ai/molis-work-design-system";
+import { WORK_RECORD_STYLES, renderCategoryBar, renderKindMark } from "@molis-ai/molis-work-design-system";
+import { WORK_RECORDS_BOARD_STYLES, renderPrimitiveCatalog } from "@molis-ai/molis-work-design-system/board";
 import { withPageText } from "./fixtures/page-text.js";
 
 // 29 work records (docs/design/work-records/README.md「组件板新增」, decided 2026-11-04): the kind-coloured mark and the category

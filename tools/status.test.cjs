@@ -156,8 +156,9 @@ test('RAR-03 live-board snapshot releases batch 70 without marking it done or re
   const batch70 = D.batches.find(b => b.id === '70');
   assert.ok(['open', 'doing'].includes(D.state['70']), `expected batch 70 to be released (open or doing), got ${D.state['70']}`);
   const nodes = Object.fromEntries(batch70.nodes.map(n => [n.id, n]));
-  // 70-1 的该项前置写的是 111；70-10 只等 44B、41-2（已在做）
-  assert.deepEqual(nodes['70a'].hard, ['111.1', '111.2', '111.3']);
+  // 决定 86：70-1 零分区依赖，113-8 后 Day 1 独立解锁（不再等 111）；70-10 等 44B、41-2、113-5、127-2
+  assert.deepEqual(nodes['70a'].hard, ['113.8']);
+  assert.ok(!nodes['70a'].hard.some(h => h.startsWith('111.')));
   assert.ok(!nodes['70f'].hard.some(h => h.startsWith('111.')));
   assert.ok(batch70.ready.length < batch70.items.length);
   assert.equal(batch70.merged, 0);
@@ -209,9 +210,10 @@ test('moved redirect batches stay non-claimable and batch 91/92-105 dependencies
   assert.deepEqual(nodes['91.3'].hard, ['91.1', '91.2', '36A.1', '36A.2', '36A.3', '37.2']);
   assert.deepEqual(nodes['91.4'].hard, ['91.0c', '91.1', '91.2', '35.2', '36A.4']);
   assert.deepEqual(nodes['91.5'].hard, ['91.0a', '91.0b']);
-  // 决定 85：91B.0 解耦 111 与 91.3/91.4，91B.1～91B.4 四组页面全宽并发
-  assert.deepEqual(nodes['91B.0'].hard, ['91.0b', '91.0c', '91.2', '127.1']);
-  for (const id of ['91B.1', '91B.2', '91B.3', '91B.4']) assert.deepEqual(nodes[id].hard, ['91B.0']);
+  // 决定 86：91B.0 等 111.1/91.0c/91.2/127.1，91B.1～91B.3 并行（19 插件单插件小 PR），91B.4 波尾静态门禁收官等 91B.1～3 与 91.4
+  assert.deepEqual(nodes['91B.0'].hard, ['91.0b', '91.0c', '91.2', '111.1', '127.1']);
+  for (const id of ['91B.1', '91B.2', '91B.3']) assert.deepEqual(nodes[id].hard, ['91B.0']);
+  assert.deepEqual(nodes['91B.4'].hard, ['91B.1', '91B.2', '91B.3', '91.4']);
   assert.deepEqual(nodes['100.1'].hard, []);
   assert.deepEqual(nodes['100.2'].hard, ['100.1']);
   assert.deepEqual(nodes['101.1'].hard, ['100.2']);
@@ -220,7 +222,7 @@ test('moved redirect batches stay non-claimable and batch 91/92-105 dependencies
   assert.deepEqual(nodes['102.2'].hard, ['100.2']);
   assert.deepEqual(nodes['103.1'].hard, ['101.1', '101.2']);
   assert.deepEqual(nodes['103.2'].hard, ['101.1', '101.2']);
-  for (const id of ['112.2', '113.6', '127.1']) assert.ok(nodes['104.1'].hard.includes(id));
+  for (const id of ['111.1', '112.2', '113.6', '91.2', '127.1']) assert.ok(nodes['104.1'].hard.includes(id));
   assert.deepEqual(nodes['104.2'].hard, ['104.1', '101.1', '127.4']);
   assert.deepEqual(nodes['105.1'].hard, ['39.1', '39.2', '100.2', '113.8']);
   assert.ok(nodes['62.1'].hard.includes('105.1'));
@@ -291,9 +293,10 @@ test('decision 66/70/85 chain: 44B → 106～109 → 113 → 110 → 111 core ch
   const seen = new Set(); const st = ['111.3'];
   while (st.length) { const x = st.pop(); if (seen.has(x)) continue; seen.add(x); st.push(...nodes[x].hard); }
   for (const x of seen) assert.ok(/^(44B|10[6-9]|11[0-3])\./.test(x), `111 ancestor outside chain: ${x}`);
-  // 阶段关口与发行批仍硬等 111 完整落稳；正交底座与 12 专项原型在决定 85 下不再被 111.3 串联阻塞
+  // 阶段关口与发行批仍硬等 111 完整落稳；决定 86 下 56.3 Wave 1 冷包 113.8 后先跑、Wave 2 部分等 111，12 专项原型 113.8 后即领
   const waits = id => assert.ok(U66.every(h => nodes[id].hard.includes(h)), `${id} must wait for 111`);
-  ['57', '76', '56.3', '73.3', '75.1', 'REL-2.1', 'REL-3.1', 'REL-4.1', 'REL-5', 'SRV-3', 'SRV-4', 'SRV-8.2', 'SRV-8.3'].forEach(waits);
+  ['57', '76', '73.3', '75.1', 'REL-2.1', 'REL-3.1', 'REL-4.1', 'REL-5', 'SRV-3', 'SRV-4', 'SRV-8.2', 'SRV-8.3'].forEach(waits);
+  assert.ok(nodes['56.3'].hard.includes('113.8') && U66.every(h => nodes['56.3'].partial.includes(h)), '56.3 Wave 1 after 113.8, Wave 2 partial 111');
   for (let b = 115; b <= 126; b++) assert.deepEqual(nodes[`${b}.1`].hard, ['113.8'], `${b}.1 Wave 0 prototype unblocked after 113.8`);
   for (const id of ['SRV-1', 'SRV-2', 'SRV-5', 'SRV-6', 'SRV-7']) assert.ok(nodes[id].partial.includes('111.3'), `${id} partial 111`);
   for (const id of ['56.1', '64.1', '67.2', '73.1']) assert.ok(!nodes[id].hard.includes('111.3'), `${id} should not wait for 111 directly`);
@@ -364,13 +367,14 @@ test('batch 113 (decision 70) inserts cleanly as 109 → 113 → 110 → 111 wit
   assert.ok(template.includes('开工时间另定，01～128 不等它'), 'template.html STAGES should cover 01～128');
 });
 
-test('batch 114 (decision 71 + decision 85): starts after 91B.0+127.1+62.4a/b with parallel internal lanes and absorbed studio batches marked moved', () => {
+test('batch 114 (decision 71 + decision 86): starts after 91B.0+127.1+62.4a/b, serializes plugin-studio/ hub (114.2->4->6), and keeps absorbed studio batches moved', () => {
   const nodes = Object.fromEntries(snapshot.batches.flatMap(b => b.nodes.map(n => [n.id, n])));
   assert.equal(snapshot.batches.find(x => x.id === '114').items.length, 9);
   for (const k of ['113.8', '91B.0', '127.1', '62.4a', '62.4b']) assert.ok(nodes['114.1'].hard.includes(k), `114.1 waits for ${k}`);
-  // 决定 85 批内并行：114.2/3/4 并行于 114.1 后，114.5/6 并行于 114.2 后，汇合至 114.7 -> 114.8 -> 114.9
-  for (const k of ['114.2', '114.3', '114.4']) assert.deepEqual(nodes[k].hard, ['114.1'], `${k} parallels after 114.1`);
-  for (const k of ['114.5', '114.6']) assert.deepEqual(nodes[k].hard, ['114.2'], `${k} parallels after 114.2`);
+  // 决定 86：114.3（plugin-install-*）与 114.2 并行于 114.1 后；plugin-studio/ 核心单主人串行 114.2 -> 114.4 -> 114.6（且等 118.2 adopt.ts）；114.5 按样例并行于 114.2 后
+  for (const k of ['114.2', '114.3']) assert.deepEqual(nodes[k].hard, ['114.1'], `${k} parallels after 114.1`);
+  for (const k of ['114.4', '114.5']) assert.deepEqual(nodes[k].hard, ['114.2'], `${k} follows 114.2`);
+  assert.deepEqual(nodes['114.6'].hard, ['114.4', '118.2']);
   assert.deepEqual(nodes['114.7'].hard, ['114.5', '114.6']);
   assert.deepEqual(nodes['114.8'].hard, ['114.3', '114.4', '114.7']);
   assert.ok(nodes['114.9'].hard.includes('114.8'), '114.9 (old 86-B) waits for 114.8');
@@ -391,14 +395,18 @@ test('decision 73 + decision 85: module lines 115～126 decouple via Wave 0 cont
     assert.equal(byId[b].items.length, n, `item count of ${b}`);
     assert.deepEqual(nodes[`${b}.1`].hard, ['113.8'], `${b}.1 Wave 0 prototype waits only on 113.8`);
   }
-  // 决定 85：115 拆 4 条并行泳道（115.9 Git 插件独立于 115.1 后，115.4/115.6 并行，汇合 115.13）
+  // 决定 86：115 拆出 115.9（git/）与 115.6 -> 117.10 -> 115.12（sessions/+PTY）独立并行，coding/ 核心单主人顺序聚焦小 PR 消除假并行
   assert.deepEqual(nodes['115.9'].hard, ['115.1']);
   assert.deepEqual(nodes['115.6'].hard, ['115.1']);
+  assert.deepEqual(nodes['117.10'].hard, ['115.6', '117.1']);
+  assert.deepEqual(nodes['115.12'].hard, ['115.6', '117.10']);
   assert.ok(['115.4', '115.5', '115.8', '115.9', '115.10', '115.11', '115.12', '63.2'].every(d => nodes['115.13'].hard.includes(d)));
-  // 决定 85：专项内正交子项并行（120.2∥120.3、123.2∥123.3∥123.4、125.2∥125.3∥125.4）
+  // 决定 86：专项内正交子项并行（120.2∥120.3->120.4、123.2∥123.3、123.4 接 124.3、125.2∥125.3）
   assert.deepEqual(nodes['120.2'].hard, ['120.1', '91B.0']);
   assert.deepEqual(nodes['120.3'].hard, ['120.1', '91B.0']);
-  for (const id of ['123.2', '123.3', '123.4']) assert.deepEqual(nodes[id].hard, ['123.1', '91B.0']);
+  assert.deepEqual(nodes['120.4'].hard, ['120.3']);
+  for (const id of ['123.2', '123.3']) assert.deepEqual(nodes[id].hard, ['123.1', '91B.0']);
+  assert.deepEqual(nodes['123.4'].hard, ['123.1', '91B.0', '124.3']);
   for (const id of ['125.2', '125.3']) assert.deepEqual(nodes[id].hard, ['125.1', '91B.0']);
   for (const id of ['43.1', '43.2', '45.1', '46.1', '52.1', '53.2', '54', '55.1', '56.1', '56.2', '60.1', '62.3', '63A.0', '64.4', '65.1', '67.2', '69.1', '70b', '70e', '70g', '71.1', '75.3', '83.3', '84.1', '85', '86.1', '86.2', '89.1', '89.2']) {
     assert.equal(nodes[id].moved, 1, `${id} moved`);
@@ -488,7 +496,7 @@ function readyAmong(...pending) {
   return D.batches.flatMap(b => b.ready.map(i => `${b.id}-${i.id}`)).sort();
 }
 
-test('图-01/02 pipeline, independent 62 branches, 91B 4-way parallel and terminal acceptance release the right items (Decision 85)', () => {
+test('图-01/02 pipeline, agent-host 62 spine, 91B wave-end gate and terminal acceptance release the right items (Decision 86)', () => {
   const batch = id => snapshot.batches.find(b => b.id === id);
   for (const [b, id, track] of [['62', '4a', 'C2'], ['62', '4b', 'C2'], ['91B', '0', 'D'], ['115', '2a', 'B'], ['117', '10', 'A']]) {
     const i = batch(b).items.find(i => i.id === id);
@@ -497,13 +505,14 @@ test('图-01/02 pipeline, independent 62 branches, 91B 4-way parallel and termin
     assert.deepEqual(batch(b).nodes.find(n => n.id === `${b}.${id}`).items, [batch(b).items.indexOf(i)]);
   }
   assert.deepEqual(readyAmong('91B-0', '91B-1', '91B-2', '91B-3', '91B-4'), ['91B-0']);
-  // 决定 85：91B-1/2/3/4 四路并行，且 62-0 独立于 91B
-  assert.deepEqual(readyAmong('91B-1', '91B-2', '91B-3', '91B-4', '62-0'), ['91B-1', '91B-2', '91B-3', '91B-4']);
-  assert.deepEqual(readyAmong('62-4a', '62-4b', '65-0', '116-1'), ['116-1', '62-4a', '62-4b']);
+  // 决定 86：91B-1/2/3 三路并行（19 插件单插件小 PR），91B-4 作为波尾门禁等 91B-1/2/3 与 91-4，62-0 等 91B-1（决定 78）
+  assert.deepEqual(readyAmong('91B-1', '91B-2', '91B-3', '91B-4', '62-0'), ['91B-1', '91B-2', '91B-3']);
+  // 决定 86：62-4A -> 62-4B 在 agent-host 单主人线顺序推进，62-2 与 62-4A 正交并行
+  assert.deepEqual(readyAmong('62-4a', '62-4b', '65-0', '116-1'), ['116-1', '62-4a']);
   assert.match(batch('65').items.find(i => i.id === '0').prereq, /决定 78.*62-4A、62-4B/);
-  assert.deepEqual(readyAmong('62-2', '62-4a', '62-4b'), ['62-2', '62-4a', '62-4b']);
+  assert.deepEqual(readyAmong('62-2', '62-4a', '62-4b'), ['62-2', '62-4a']);
   assert.deepEqual(readyAmong('62-4a', '62-4b', '118-1', '119-1', '121-1', '124-1', '125-1'),
-    ['118-1', '119-1', '121-1', '124-1', '125-1', '62-4a', '62-4b']);
+    ['118-1', '119-1', '121-1', '124-1', '125-1', '62-4a']);
   assert.deepEqual(readyAmong('62-4a', '118-2', '119-2', '121-2', '124-3', '125-4'),
     ['118-2', '119-2', '121-2', '62-4a']);
   assert.deepEqual(readyAmong('115-2a', '115-3'), ['115-2a']);
@@ -514,11 +523,15 @@ test('图-01/02 pipeline, independent 62 branches, 91B 4-way parallel and termin
   assert.ok(!batch('118').pre.includes('62'));
 });
 
-test('图-02 Coding 4-lane parallelism, skill evaluation and prompt consumers use Decision 85 prerequisites', () => {
+test('图-02 Coding single-owner hub + independent git/sessions lanes, skill evaluation and prompt consumers use Decision 86 prerequisites', () => {
   const node = id => snapshot.batches.flatMap(b => b.nodes).find(n => n.id === id);
-  assert.deepEqual(node('115.5').hard, ['115.2', '70a']);
-  assert.deepEqual(node('115.7').hard, ['115.3', '62.4a']);
+  assert.deepEqual(node('115.4').hard, ['115.3', '91B.0', '112.1']);
+  assert.deepEqual(node('115.5').hard, ['115.4', '70a']);
+  assert.deepEqual(node('115.7').hard, ['115.5', '62.4a']);
   assert.deepEqual(node('115.9').hard, ['115.1']);
+  assert.deepEqual(node('115.10').hard, ['115.8']);
+  assert.deepEqual(node('115.11').hard, ['115.10']);
+  assert.deepEqual(node('115.12').hard, ['115.6', '117.10']);
   assert.deepEqual(node('115.13').hard, ['115.4', '115.5', '115.8', '115.9', '115.10', '115.11', '115.12', '63.2']);
   assert.deepEqual(readyAmong('115-13', '89-3'), ['115-13', '89-3']);
   assert.deepEqual(readyAmong('63-2', '115-13', '89-3'), ['63-2']);
@@ -547,7 +560,7 @@ test('图-03 a reused number cannot inherit another delivery’s merge, owner or
   assert.equal(revised.login, '');
 });
 
-test('decision 80 + decision 85 spatial transfer 128: starts after 91B-0 in parallel with 91B-1..4 without blocking 57 or 114～126 step 1', () => {
+test('decision 80 + decision 86 spatial transfer 128: 128-1 runs after 91B-0 in parallel with 91B-1, 128-2 stacks after 91B-1 without blocking 57 or 114～126 step 1', () => {
   const byId = Object.fromEntries(snapshot.batches.map(b => [b.id, b]));
   const nodes = Object.fromEntries(snapshot.batches.flatMap(b => b.nodes.map(n => [n.id, n])));
   const b128 = byId['128'];
@@ -555,17 +568,18 @@ test('decision 80 + decision 85 spatial transfer 128: starts after 91B-0 in para
   assert.equal(b128.stage, '3');
   assert.deepEqual(b128.items.map(i => i.id), ['1', '2', '3']);
   assert.deepEqual(nodes['128.1'].hard, ['91B.0']);
-  assert.deepEqual(nodes['128.2'].hard, ['128.1']);
+  assert.deepEqual(nodes['128.2'].hard, ['128.1', '91B.1']);
   assert.deepEqual(nodes['128.3'].hard, ['128.2', '62.1']);
   for (const id of ['128.1', '128.2', '128.3']) {
     assert.ok(nodes['90'].hard.includes(id), `FINAL (90) missing ${id}`);
     assert.ok(!nodes['57'].hard.includes(id), `M1 (57) should not wait for ${id}`);
   }
-  assert.ok(b128.soft.some(s => s.id === '91B' && s.k === 'p'), '128 waits for 91B-0 (partial)');
+  assert.ok(b128.soft.some(s => s.id === '91B' && s.k === 'p'), '128 waits for 91B-0/91B-1 (partial)');
   assert.ok(b128.soft.some(s => s.id === '62' && s.k === 'p'), '128 waits for 62-1A (partial)');
   assert.ok(!b128.pre.includes('91B') && !b128.pre.includes('62'));
   assert.ok(b128.cond.some(c => c.startsWith('决定 80 · ') && c.length > 20), `missing Decision 80 tooltip in batch 128: ${JSON.stringify(b128.cond)}`);
   assert.deepEqual(readyAmong('91B-0', '128-1', '128-2', '128-3'), ['91B-0']);
+  assert.deepEqual(readyAmong('128-1', '128-2', '91B-1'), ['128-1', '91B-1']);
   assert.deepEqual(readyAmong('128-1', '128-2', '128-3', '62-1'), ['128-1', '62-1']);
   assert.deepEqual(readyAmong('128-2', '128-3', '62-1'), ['128-2', '62-1']);
   assert.deepEqual(readyAmong('128-3', '62-1'), ['62-1']);
@@ -612,8 +626,38 @@ test('decision 82 + #2519 + decision 84 + decision 85: anti-rework fixes, parall
   assert.ok(!byId['91'].pre.includes('127') && byId['91'].soft.some(s => s.id === '127' && s.k === 'p'));
   assert.ok(!byId['127'].pre.includes('91') && byId['127'].soft.some(s => s.id === '91' && s.k === 'p'));
 
-  // Decision 82, 84 & 85 tooltips parsed cleanly
+  // Decision 82, 84, 85 & 86 tooltips parsed cleanly
   assert.ok(byId['REL-4'].cond.some(c => c.startsWith('决定 82 · ') && c.length > 20), `missing Decision 82 tooltip in REL-4: ${JSON.stringify(byId['REL-4'].cond)}`);
   assert.ok(byId['127'].cond.some(c => c.startsWith('决定 85 · ') && c.length > 20), `missing Decision 85 tooltip in 127: ${JSON.stringify(byId['127'].cond)}`);
   assert.ok(byId['115'].cond.some(c => c.startsWith('决定 85 · ') && c.length > 20), `missing Decision 85 tooltip in 115: ${JSON.stringify(byId['115'].cond)}`);
+  for (const bid of ['62', '91B', '111', '114', '115', '121', '123', '124', '125', '127', 'SRV-4', 'SRV-6', 'SRV-7']) {
+    assert.ok(byId[bid].cond.some(c => c.startsWith('决定 86 · ') && c.length > 20), `missing Decision 86 tooltip in ${bid}: ${JSON.stringify(byId[bid].cond)}`);
+  }
+
+  // Decision 86 file-collision fixes, early unlocks & zero stale Decision 85 mega-lane wording
+  assert.ok(nodes['62.4b'].hard.includes('62.4a'), '62.4b serializes after 62.4a on agent-host hub');
+  assert.ok(nodes['73.3'].hard.includes('62.1'), '73.3 waits for 62.1 on home-backup.ts spine');
+  assert.ok(nodes['104.1'].hard.includes('91.2'), '104.1 waits for 91.2 on prologue-stream.ts spine');
+  assert.ok(nodes['116.4'].hard.includes('115.6'), '116.4 reads sessions after 115.6');
+  assert.ok(nodes['122.2'].hard.includes('125.3') && nodes['121.2'].hard.includes('122.2') && nodes['121.3'].hard.includes('121.2'),
+    'shell card stack spine: 125.3 -> 122.2 -> 121.2 -> 121.3');
+  assert.ok(nodes['117.2'].hard.includes('121.2') && nodes['117.4'].hard.includes('117.2') && nodes['117.4'].hard.includes('125.4'),
+    'assistant/* spine: 121.2 -> 117.2 -> 117.4 (after 125.4)');
+  assert.deepEqual(nodes['119.4'].hard, ['119.2']);
+  assert.deepEqual(nodes['119.5'].hard, ['119.3']);
+  assert.deepEqual(nodes['119.6'].hard, ['119.1', '120.2', '125.3']);
+  assert.ok(nodes['124.3'].hard.includes('125.4') && nodes['123.4'].hard.includes('124.3') && nodes['124.6'].hard.includes('123.5'),
+    'feed/ + workflows/ + asset ref graph spine: 125.4 -> 124.3 -> 123.4 -> 123.5 -> 124.6');
+  assert.ok(!byId['123'].pre.includes('124') && byId['123'].soft.some(s => s.id === '124' && s.k === 'p'));
+  assert.ok(!byId['124'].pre.includes('123') && byId['124'].soft.some(s => s.id === '123' && s.k === 'p'));
+  assert.ok(nodes['SRV-4'].hard.includes('SRV-1') && !nodes['SRV-4'].hard.includes('SRV-3'), 'SRV-4 unlocks immediately after SRV-1');
+  assert.ok(nodes['SRV-6'].hard.includes('SRV-3') && nodes['SRV-6'].partial.includes('SRV-4') && nodes['SRV-6'].partial.includes('SRV-5'),
+    'SRV-6-A runs parallel with SRV-5-A after SRV-3');
+  assert.ok(nodes['SRV-7'].hard.includes('SRV-4') && !nodes['SRV-7'].hard.includes('SRV-6') && nodes['SRV-7'].partial.includes('SRV-6'),
+    'SRV-7 runs parallel with SRV-6-B/C after SRV-4 + SRV-6-A');
+  for (const b of snapshot.batches) {
+    for (const c of b.cond) {
+      assert.ok(!c.includes('同泳道高内聚单 PR'), `stale Decision 85 mega-lane wording in ${b.id}: ${c}`);
+    }
+  }
 });

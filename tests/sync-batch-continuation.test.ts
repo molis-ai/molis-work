@@ -5,8 +5,9 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as wait} from 'node:timers/promises';
 import test,{type TestContext} from 'node:test';
+import {ActionError} from '@molis-ai/molis-work-contracts/platform/actions';
 import type {SyncBlobReference,SyncEvent,SyncMutation} from '@molis-ai/molis-work-contracts/platform/sync-transport';
-import {PersonalSync} from '@molis-ai/molis-work-module-sync-replication';
+import {PersonalSync,type SyncRegistration} from '@molis-ai/molis-work-module-sync-replication';
 import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-storage';
 import {syncRoundResponse} from './fixtures/sync-round.js';
 
@@ -153,16 +154,19 @@ test('SYNC-UX-02 stopping during the continuation wait cancels the next batch', 
   assert.deepEqual(f.received,['0','1']);
 });
 
-test('SYNC-UX-02 repeated acknowledgements do not keep a stalled queue in its fast loop',{timeout:5000},async t=>{
+test('SYNC-UX-02 repeated change and ready attachment receipts do not keep a stalled queue in its fast loop',{timeout:5000},async t=>{
   const home=mkdtempSync(join(tmpdir(),'sync-stalled-continuation-'));
   const space=personalStorageSpace('https://auth.example.test','work','alice');
   ensureStorageSpace(home,space);
   const policy={spaceId:space.spaceId,revision:1,selections:[selection]};
   const same={key:'retained',operationId:'frozen',base:0,value:'local original'};
-  let rounds=0;
+  const bytes=Buffer.from('confirmed file');
+  const attachment={bytes,digest:hash(bytes),size:bytes.length};
+  let rounds=0,reservations=0;
   const client=new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',
     authority:{signal:new AbortController().signal,assertCurrent(){},async accessToken(){return 'test';}},
     registrations:[{selection,title:'Files',async refresh(){},async prepare(){},
+      content:{encode:(_key,value)=>({value,blobs:[attachment]}),async decode(_key,value){return value;}},
       withReplica:run=>run({
         cursor:()=>0,next:()=>same,acknowledge(){},receive(){},resolve(){},
         counts:()=>({pending:1,conflicts:0}),conflicts:()=>[],
@@ -172,6 +176,10 @@ test('SYNC-UX-02 repeated acknowledgements do not keep a stalled queue in its fa
       const path=new URL(String(input)).pathname;
       if(path==='/v1/round'){rounds++;return syncRoundResponse(policy,0);}
       if(path==='/v1/quota')return Response.json({limitBytes:100_000_000,usedBytes:0});
+      if(path==='/v1/blobs/reserve'){
+        reservations++;
+        return Response.json({digest:attachment.digest,size:attachment.size,ready:true,parts:[]});
+      }
       if(init?.method==='POST')return Response.json({accepted:true,revision:1});
       return Response.json({events:[],more:false});
     },
@@ -180,10 +188,118 @@ test('SYNC-UX-02 repeated acknowledgements do not keep a stalled queue in its fa
   await client.run();
   const status=client.indicatorStatus();
   assert.equal(rounds,3,'the first confirmation counts once; two repeated rounds stop');
+  assert.equal(reservations,3*32,'forgetting the same durable receipt does not make its reinsert a new confirmation');
   assert.equal(status.running,false);
   assert.equal(status.continuing,false);
   assert.equal(status.continuationStalled,true);
   assert.equal(status.lastSuccess,null);
   assert.equal(status.progress.pending,1);
   assert.equal(status.progress.failures,0);
+});
+
+for(const change of ['owner','policy'] as const)test(`SYNC-UX-02 a ${change} change between batches requires the current owner to receive a previous write`,{timeout:5000},async t=>{
+  const home=mkdtempSync(join(tmpdir(),'sync-continuation-binding-'));
+  const space=personalStorageSpace('https://auth.example.test','work','alice');
+  ensureStorageSpace(home,space);
+  const bytes=new Uint8Array(Buffer.from('cloud attachment'));
+  const ref={digest:hash(bytes),size:bytes.length};
+  const upload={key:'file',operationId:'upload',base:0,value:'original'};
+  const uploaded={...upload,value:'wire',revision:41,attachments:[ref]};
+  let rounds=0,cursor=0,queued=true,posted=false;
+  const receives:string[]=[];
+  const owner=(name:string):SyncRegistration=>({
+    selection,title:'Files',async refresh(){},async prepare(){},
+    content:{
+      encode:()=>({value:uploaded.value,blobs:[{...ref,bytes}]}),
+      async decode(key,value,read){
+        if(key===upload.key){
+          assert.deepEqual(new Uint8Array(await read(ref)),bytes);
+          return 'restored';
+        }
+        return value;
+      },
+    },
+    withReplica:run=>run({
+      cursor:()=>cursor,next:()=>queued?upload:null,acknowledge(){queued=false;},
+      receive(event){
+        if(event.key===upload.key){assert.equal(event.value,'restored');receives.push(name);}
+        cursor=event.revision;
+      },
+      counts:()=>({pending:Number(queued),conflicts:0}),resolve(){},conflicts:()=>[],
+    }),
+  });
+  const first=owner('first'),replacement=owner('replacement');
+  const client=new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',
+    authority:{signal:new AbortController().signal,assertCurrent(){},async accessToken(){return 'test';}},
+    registrations:change==='owner'?[]:[first],
+    ...(change==='owner'?{discover:async()=>[rounds===0?first:replacement]}:{}),
+    async fetch(input,init){
+      const url=new URL(String(input));
+      if(url.pathname==='/v1/round'){
+        rounds++;
+        return syncRoundResponse({spaceId:space.spaceId,revision:change==='policy'?rounds:1,selections:[selection]},posted?41:40);
+      }
+      if(url.pathname==='/v1/quota')return Response.json({limitBytes:100_000_000,usedBytes:0});
+      if(url.pathname==='/v1/blobs/reserve'||url.pathname==='/v1/blobs/status'){
+        return Response.json({...ref,ready:true,parts:[{part:0,checksum:ref.digest}]});
+      }
+      if(url.pathname==='/v1/blobs/chunk')return new Response(bytes);
+      if(init?.method==='POST'){posted=true;return Response.json({accepted:true,revision:41});}
+      const after=Number(url.searchParams.get('after'));
+      if(after<40){
+        return Response.json({events:[{key:'remote-'+after,operationId:'peer-'+after,base:0,revision:after+1,value:null}],more:true});
+      }
+      return Response.json({events:after===40&&posted?[uploaded]:[],more:false});
+    },
+  });
+  t.after(()=>{client.close();rmSync(home,{recursive:true,force:true});});
+  await client.run();
+  assert.equal(rounds,2);
+  assert.equal(client.status().error,null);
+  assert.deepEqual(receives,[change==='owner'?'replacement':'first']);
+  assert.equal(cursor,41);
+});
+
+test('SYNC-UX-02 a healthy upload behind eighty permanent failures still reaches the cloud',{timeout:5000},async t=>{
+  const home=mkdtempSync(join(tmpdir(),'sync-continuation-quarantine-'));
+  const space=personalStorageSpace('https://auth.example.test','work','alice');
+  ensureStorageSpace(home,space);
+  const policy={spaceId:space.spaceId,revision:1,selections:[selection]};
+  const invalid=Array.from({length:80},(_,i)=>'broken-'+i);
+  const healthy={key:'healthy',operationId:'healthy-first',base:0,value:'ready'};
+  let rounds=0,pending=true;
+  const uploaded:string[]=[];
+  const client=new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',
+    authority:{signal:new AbortController().signal,assertCurrent(){},async accessToken(){return 'test';}},
+    registrations:[{selection,title:'Files',async refresh(){},async prepare(){},
+      withReplica:run=>run({
+        cursor:()=>0,
+        next(options){
+          const key=invalid.find(item=>!options?.excludeKeys?.includes(item));
+          if(key)throw new ActionError('actions.input_invalid','Invalid original',{details:{sync_key:key}});
+          return pending?healthy:null;
+        },
+        acknowledge(){pending=false;},
+        receive(){},resolve(){},
+        counts:()=>({pending:invalid.length+Number(pending),conflicts:0}),conflicts:()=>[],
+      }),
+    }],
+    async fetch(input,init){
+      const path=new URL(String(input)).pathname;
+      if(path==='/v1/round'){rounds++;return syncRoundResponse(policy,0);}
+      if(path==='/v1/quota')return Response.json({limitBytes:100_000_000,usedBytes:0});
+      if(init?.method==='POST'){
+        uploaded.push(JSON.parse(String(init.body)).mutation.key);
+        return Response.json({accepted:true,revision:1});
+      }
+      return Response.json({events:[],more:false});
+    },
+  });
+  t.after(()=>{client.close();rmSync(home,{recursive:true,force:true});});
+  await client.run();
+  assert.equal(rounds,3);
+  assert.deepEqual(uploaded,[healthy.key]);
+  assert.ok(client.status().lastSuccess);
+  assert.equal(client.status().error,null);
+  assert.equal(client.status().progress.failures,invalid.length);
 });

@@ -23,6 +23,7 @@ export interface BlobChannel {
   json<T>(route:string,body?:unknown,signal?:AbortSignal):Promise<T>;
   binary(route:string,body?:Uint8Array,signal?:AbortSignal):Promise<Uint8Array>;
   onProgress?(delta:{done:number;total:number;attachment?:string;part?:number;fresh?:boolean}):void;
+  onUploadConfirmed?(operation:string,digest:string):void;
 }
 
 export function isBlobBudgetExhausted(error:unknown):boolean {
@@ -30,7 +31,7 @@ export function isBlobBudgetExhausted(error:unknown):boolean {
 }
 
 /** One cycle has a bounded request budget; D1 receipts and local parts survive a process restart. */
-export function blobTransfer(home:string,channel:BlobChannel,budget:{remaining:number;confirmed?:boolean}={remaining:32}){
+export function blobTransfer(home:string,channel:BlobChannel,budget:{remaining:number}={remaining:32}){
   const exhausted=()=>syncError('busy','附件传输尚未完成，请继续同步',{sync_resume:true});
   const take=()=>{
     channel.assert();
@@ -63,7 +64,7 @@ export function blobTransfer(home:string,channel:BlobChannel,budget:{remaining:n
     if(db(connection=>connection.prepare('SELECT 1 FROM sync_blob_uploads WHERE namespace=? AND operation=? AND digest=?').get(namespace,operation,reference.digest)))return;
     const remember=()=>{
       const result=db(connection=>connection.prepare('INSERT OR IGNORE INTO sync_blob_uploads VALUES (?,?,?)').run(namespace,operation,reference.digest));
-      if(Number(result.changes)>0)budget.confirmed=true;
+      if(Number(result.changes)>0)channel.onUploadConfirmed?.(operation,reference.digest);
     };
     const receipt=await status(namespace,reference,true,parent);if(receipt.ready){remember();return;}
     const count=Math.ceil(reference.size/CHUNK),checksums=new Array<string>(count);

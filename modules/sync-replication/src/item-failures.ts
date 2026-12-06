@@ -38,15 +38,17 @@ export function syncItemFailures(home:string,authorize:()=>void,protection?:Sync
       return {count:Number(rows[0]?.total??0),reasons:rows.map(row=>String(row.reason))};
     }),
     deferred:(namespace:string,dependencyChanged=false):SyncEvent[]=>{pin(namespace);return db(c=>c.prepare("SELECT key,event FROM sync_failures WHERE namespace=? AND direction='download' AND automatic=1 AND (? OR next_retry_at<=?) ORDER BY revision LIMIT 20").all(namespace,dependencyChanged?1:0,Date.now()).map(row=>serialization.read(row.event,binding(namespace,String(row.key)),'deferred_event') as SyncEvent));},
-    save(namespace:string,key:string,direction:'upload'|'download',error:unknown,event?:SyncEvent,automatic=false){pin(namespace);db(c=>{
+    save(namespace:string,key:string,direction:'upload'|'download',error:unknown,event?:SyncEvent,automatic=false){pin(namespace);return db(c=>{
       c.exec('BEGIN IMMEDIATE');try{
         const reason=protection?'同步资产暂时不可用，原内容已保留':error instanceof SyntaxError?'同步内容格式无效，原内容已保留':error instanceof Error?error.message.slice(0,1000):'同步资产校验失败';
         const revision=event?.revision??0;
-        const previous=automatic?c.prepare('SELECT attempts FROM sync_failures WHERE namespace=? AND key=? AND direction=? AND revision=? AND automatic=1').get(namespace,key,direction,revision):undefined;
-        const attempts=automatic?Math.min(Number(previous?.attempts??0)+1,RETRY_DELAYS.length):0;
+        const previous=c.prepare('SELECT revision,automatic,attempts FROM sync_failures WHERE namespace=? AND key=? AND direction=?').get(namespace,key,direction);
+        const priorAttempts=previous?.revision===revision&&previous.automatic===1?Number(previous.attempts):0;
+        const attempts=automatic?Math.min(priorAttempts+1,RETRY_DELAYS.length):0;
         const next=attempts?Date.now()+RETRY_DELAYS[attempts-1]!:0;
         c.prepare('INSERT INTO sync_failures(namespace,key,direction,event,reason,revision,automatic,attempts,next_retry_at) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(namespace,key,direction) DO UPDATE SET event=excluded.event,reason=excluded.reason,revision=excluded.revision,automatic=excluded.automatic,attempts=excluded.attempts,next_retry_at=excluded.next_retry_at WHERE excluded.revision>=sync_failures.revision').run(namespace,key,direction,event?serialization.write(event,binding(namespace,key),'deferred_event'):null,reason,revision,automatic?1:0,attempts,next);
         if(event)advance(c,namespace,event.revision);authorize();c.exec('COMMIT');
+        return !previous;
       }catch(error){rollbackPreservingError(error, () => c.exec('ROLLBACK'));throw error;}
     });},
     acknowledge(namespace:string,event:SyncEvent){db(c=>{

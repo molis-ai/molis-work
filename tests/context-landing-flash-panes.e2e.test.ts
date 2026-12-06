@@ -51,13 +51,13 @@ test("PANE-FLASH-01, PANE-FLASH-02, MENU-FLASH-01 (W3-A3c, S-30): hovering 「�
   const pane = <T>(expression: string) => paneView.evaluate<T>(`(() => { const pane = window; return ${expression}; })()`);
 
   // The person leaves the cursor after 「先完成」 in the focused split pane: that is the landing.
-  await paneView.click("[data-pages-editor] .ProseMirror p:first-child", 1, "start");
-  // Use the focused editor's keyboard path. Its pending pointer transaction can overwrite a scripted DOM range.
-  const arrow = async (key: "ArrowLeft" | "ArrowRight") => {
-    for (const type of ["keyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: key === "ArrowLeft" ? 37 : 39 }, sessionId);
-  };
-  for (const _ of "先完成核心体验。") await arrow("ArrowLeft");
-  for (const _ of "先完成") await arrow("ArrowRight");
+  await paneView.click("[data-pages-editor] .ProseMirror p");
+  await paneView.evaluate(`(() => {
+    const doc = document, editor = doc.querySelector('[data-pages-editor] .ProseMirror'); editor.focus();
+    const text = [...editor.querySelectorAll('p')].find(node => node.textContent === '先完成核心体验。').firstChild;
+    const range = doc.createRange(); range.setStart(text, 3); range.collapse(true);
+    const selection = doc.getSelection(); selection.removeAllRanges(); selection.addRange(range);
+  })()`, undefined, "person");
   // On a failure only, say what the landing was (each report: where, at which anchor, for which version, with or without focus) and where
   // focus and the selection sat when the wait gave up: this wait failed once in about fifteen shard runs and once on CI, and the scene
   // of either was not kept.

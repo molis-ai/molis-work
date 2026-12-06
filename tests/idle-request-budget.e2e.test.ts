@@ -18,11 +18,11 @@ test("W4-10-02 WLN-27 an idle home tab stays within its request budget: what wai
     window.fetch = (input, init) => { window.__requests.push({ at: performance.now(), url: new URL(typeof input === 'string' ? input : input.url, location.href).pathname }); return send(input, init); }; })();` }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
   await waitFor("document.body.dataset.desktopSurface === 'home' && Boolean(document.querySelector('.workbench-bar'))", 30_000);
-  // This seeded home also mounts the Goals collection. Its first acknowledgement follows the initial attention
-  // response on the board polling cycle, and applying that collection starts the home reads. Measure a full
-  // idle minute after that bootstrap, including all subsequent requests from the same paths.
+  // This seeded home also mounts the Goals collection, which reads again only on a change notice: it registers once to hear them.
+  // Measure a full idle minute after that bootstrap, including all subsequent requests from the same paths.
   await waitFor("window.__requests.some(request => request.url.endsWith('/api/attention'))", 15_000);
-  await waitFor("Number.isInteger(document.querySelector('#molis-work-data')?.boardCursor)", 15_000);
+  await waitFor("window.__requests.some(request => request.url.endsWith('/api/host/plugin-pages'))", 15_000);
+  await waitFor("window.__requests.filter(request => request.url.endsWith('/api/attention')).length >= 2", 15_000);
   const start = await evaluate<number>("performance.now()");
   await new Promise(resolve => setTimeout(resolve, 60_000));
   const requests = await evaluate<Array<{ at: number; url: string }>>(`window.__requests.filter(request => request.at > ${start})`);

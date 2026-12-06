@@ -51,7 +51,7 @@ import { goalIntentRequirements } from "./intent-requirements.js";
 const STATE_REPORT_LIMIT = 5;
 
 export interface GoalEventApplicationPorts {
-  query: Pick<GoalsQueryApi, "getGoal" | "listGoals">;
+  query: Pick<GoalsQueryApi, "getGoal" | "directoryWindow">;
   commands: Pick<GoalsCommandApi, "createGoal" | "addRelation">;
   events: GoalEventFactsApi;
   recordTrustedDecision?: (input: RecordGoalUserDecisionInput) => GoalEventTrustedDecisionRecord;
@@ -212,26 +212,24 @@ export class GoalEventApplication {
     if (workStatus != null && !(goalEventWorkStatuses as readonly string[]).includes(workStatus)) {
       throw new ActionError("goals.goal_list.invalid_status", "不支持的工作状态");
     }
-    const cursor = query.after_cursor === undefined ? null : parseDirectoryCursor(query.after_cursor);
-    const goals = this.ports.query.listGoals(query.project_id)
-      .filter((goal) => !goal.trashed_at && !goal.archived_at)
-      .sort((left, right) => right.updated_at.localeCompare(left.updated_at) || left.goal_id.localeCompare(right.goal_id));
-    const summaries = [];
-    for (const goal of goals) {
-      const state = this.readState(query.project_id, goal.goal_id);
-      if (query.work_status && state.work_status !== query.work_status) continue;
-      const item = directoryItem(goal, state);
-      if (cursor && !isAfterDirectoryCursor(item, cursor)) continue;
-      summaries.push(item);
+    let cursor = query.after_cursor === undefined ? null : parseDirectoryCursor(query.after_cursor);
+    const items: GoalEventDirectoryItem[] = [];
+    let observed = 0;
+    for (;;) {
+      const rows = this.ports.query.directoryWindow(query.project_id, cursor, limit + 1);
+      for (const row of rows) {
+        if (workStatus && this.readWorkStatus(query.project_id, row.goal_id) !== workStatus) continue;
+        if (items.length === limit) {
+          const last = items[items.length - 1]!;
+          return { goals: items, next_cursor: last.updated_at + "|" + last.goal_id, observed_event_cursor: observed };
+        }
+        const state = this.readState(query.project_id, row.goal_id);
+        if (!items.length) observed = state.observed_event_cursor;
+        items.push(directoryItem(row, state));
+      }
+      if (rows.length <= limit) return { goals: items, next_cursor: null, observed_event_cursor: observed };
+      cursor = rows[rows.length - 1]!;
     }
-    const overflow = summaries.length > limit;
-    const items = summaries.slice(0, limit);
-    const last = items.at(-1);
-    return {
-      goals: items,
-      next_cursor: overflow && last ? `${last.updated_at}|${last.goal_id}` : null,
-      observed_event_cursor: items[0] ? this.readState(query.project_id, items[0].goal_id).observed_event_cursor : 0,
-    };
   }
 
   readDirectoryItem(projectId: string, goalId: string): GoalEventDirectoryItem | null {
@@ -405,7 +403,7 @@ function canRecord(goal: GoalRecord, owned: boolean): boolean {
 }
 
 
-function nextHint(state: GoalEventStateView): string {
+export function nextHint(state: GoalEventStateView): string {
   if (state.work_status === "completed") return "已完成，明确继续后开启新一轮";
   if (state.work_status === "cancelled") return "已取消，普通记录不会重开";
   if (state.pending_decisions.length) return "可记录，待用户决定";
@@ -415,7 +413,7 @@ function nextHint(state: GoalEventStateView): string {
   return "可记录";
 }
 
-function directoryItem(goal: GoalRecord, state: GoalEventStateView): GoalEventDirectoryItem {
+function directoryItem(goal: Pick<GoalRecord, "goal_id" | "title" | "updated_at">, state: GoalEventStateView): GoalEventDirectoryItem {
   return {
     goal_id: goal.goal_id,
     title: goal.title,
@@ -439,15 +437,6 @@ function parseDirectoryCursor(cursor: string): { updated_at: string; goal_id: st
     throw new ActionError("goals.goal_list.invalid_cursor", "列表游标无效");
   }
   return { updated_at, goal_id };
-}
-
-function isAfterDirectoryCursor(
-  item: { updated_at: string; goal_id: string },
-  cursor: { updated_at: string; goal_id: string },
-): boolean {
-  const time = item.updated_at.localeCompare(cursor.updated_at);
-  if (time !== 0) return time < 0;
-  return item.goal_id.localeCompare(cursor.goal_id) > 0;
 }
 
 /** A Goal's requirements and acceptance on the platform: one subject per Goal, provided by Goals (contract-design §10.3). */

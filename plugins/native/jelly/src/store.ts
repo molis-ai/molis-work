@@ -1,11 +1,13 @@
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { OVERVIEW_ROW_LIMIT, OVERVIEW_TABLE, type PluginDatabaseTransaction, type PluginSqlRow } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { JellyCategory, JellyItem, JellyNote, JellySeries } from "./contract.js";
-import { JELLY_UNCATEGORIZED_ID, jellyAddDays, jellyDate, validateJellyEntry, validateJellySeries, type JellyCategoryIds } from "./calendar.js";
+import { OVERVIEW_TABLE, type PluginDatabaseTransaction, type PluginSqlRow } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { JellyCategory, JellyItem, JellyNote, JellyOccurrence, JellySeries } from "./contract.js";
+import { JELLY_UNCATEGORIZED_ID, assertJellyDateRange, compareJellyOccurrences, compareOccurrenceOrder, jellyAddDays, jellyDate, jellyOccurrences, occurrenceOrder, validateJellyEntry, validateJellySeries, type JellyCategoryIds, type OccurrenceOrder } from "./calendar.js";
+import { cursorFields, JELLY_PAGE_SIZE, pageOf, pageSize } from "./pagination.js";
 import { jellyAssert, jellyErrors } from "./error.js";
 import type { OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
 import { JELLY_DATABASE } from "./database.js";
-import { removeJellyOverview, removeJellySeriesOverview, writeJellyOverview, writeJellySeriesOverview } from "./overview.js";
+import { JELLY_EVENT_SUMMARY_LIMIT, removeJellyOverview, removeJellySeriesOverview, writeJellyOverview, writeJellySeriesOverview } from "./overview.js";
 export { JELLY_DATABASE };
 
 /** The one category every calendar has. It is a row only once someone changes its colour; until then it is this. */
@@ -81,7 +83,7 @@ export function refillJellyOverview(db: ProjectionDatabase, catchUp = false): vo
 /** Local and replicated changes share the same bounded projection and fill a freed slot before the transaction commits. */
 export function updateJellyOverview<K extends JellyRowKind>(db: ProjectionDatabase, kind: K, id: string, row: JellyRows[K] | null, replacing: boolean): void {
   if (kind !== "item" && kind !== "series") return;
-  const wasFull = replacing && db.get(`SELECT 1 FROM ${OVERVIEW_TABLE} WHERE kind = 'event' LIMIT 1 OFFSET ?`, [OVERVIEW_ROW_LIMIT - 1]);
+  const wasFull = replacing && db.get(`SELECT 1 FROM ${OVERVIEW_TABLE} WHERE kind = 'event' LIMIT 1 OFFSET ?`, [JELLY_EVENT_SUMMARY_LIMIT - 1]);
   if (kind === "item") {
     if (row) writeJellyOverview(db, row as JellyItem); else removeJellyOverview(db, id);
   } else {
@@ -118,31 +120,73 @@ export class JellyStore {
   items(start: string, end: string): JellyItem[] {
     return this.many("item", "SELECT * FROM jelly_items WHERE start_date <= ? AND end_date >= ? ORDER BY start_date, id", [end, start]);
   }
-  /**
-   * Every series: one may touch any range, since a single date can be moved anywhere and an occurrence can be long. `jellyOccurrences`
-   * then walks only the asked range.
-   */
-  series(): JellySeries[] {
-    return this.many("series", "SELECT * FROM jelly_series ORDER BY start_date, id");
+  calendarPage(start: string, end: string, request: PageRequest): Page<JellyOccurrence> {
+    assertJellyDateRange(start, end);
+    const size = pageSize(request);
+    let after: OccurrenceOrder | undefined;
+    if (request.cursor != null) {
+      const fields = cursorFields(request.cursor);
+      const [singleDay, minute, date, created, id] = fields;
+      jellyAssert(fields.length === 5 && typeof singleDay === "number" && typeof minute === "number" &&
+        typeof date === "string" && typeof created === "string" && typeof id === "string", "分页游标无效");
+      after = [singleDay, minute, date, created, id];
+    }
+    const order = "(start_date = end_date), coalesce(start_time, -1), start_date, created_at, id";
+    const single = this.many("item", `SELECT * FROM jelly_items WHERE start_date <= ? AND end_date >= ?
+      ${after ? `AND (${order}) > (?, ?, ?, ?, ?)` : ""} ORDER BY ${order} LIMIT ?`, [end, start, ...(after ?? []), size + 1]);
+    const items: JellyOccurrence[] = single.map(row => ({ ...row, series_id: null, original_date: null }));
+    // Even an old series can move an exception into this period. Use the same expansion as the calendar and reminders.
+    let seriesCursor = "";
+    for (;;) {
+      const series = this.many("series", `SELECT * FROM jelly_series WHERE id > ? AND
+        (exceptions <> '{}' OR (start_date <= ? AND (until IS NULL OR julianday(until) + julianday(end_date) - julianday(start_date) >= julianday(?))))
+        ORDER BY id LIMIT ?`, [seriesCursor, end, start, JELLY_PAGE_SIZE]);
+      for (const entry of jellyOccurrences([], series, start, end)) {
+        if (!after || compareOccurrenceOrder(occurrenceOrder(entry), after) > 0) items.push(entry);
+      }
+      // Later candidates are still reachable with the next cursor. Keep only this page and its lookahead in memory.
+      items.sort(compareJellyOccurrences);
+      if (items.length > size + 1) items.length = size + 1;
+      if (series.length < JELLY_PAGE_SIZE) break;
+      seriesCursor = series[series.length - 1]!.id;
+    }
+    return pageOf(items, size, row => JSON.stringify(occurrenceOrder(row)));
   }
   itemsInCategory(id: string): JellyItem[] { return this.many("item", "SELECT * FROM jelly_items WHERE category_id = ?", [id]); }
   seriesInCategory(id: string): JellySeries[] {
     const escaped = JSON.stringify(id).replace(/[\\%_]/gu, "\\$&");
     return this.many("series", "SELECT * FROM jelly_series WHERE category_id = ? OR exceptions LIKE ? ESCAPE '\\'", [id, `%"category_id":${escaped}%`]);
   }
-  noteDays(start: string, end: string): string[] {
-    return this.db.all("SELECT DISTINCT day FROM jelly_notes WHERE day BETWEEN ? AND ? ORDER BY day", [start, end]).map(row => String(row.day));
+  noteDays(start: string, end: string, request: PageRequest): Page<string> {
+    const size = pageSize(request);
+    const days = this.db.all("SELECT DISTINCT day FROM jelly_notes WHERE day BETWEEN ? AND ? AND day > ? ORDER BY day LIMIT ?",
+      [start, end, request.cursor == null ? "" : jellyDate(request.cursor), size + 1]).map(row => String(row.day));
+    return pageOf(days, size, day => day);
   }
-  /** Notes, newest first; `day` keeps one day's, `query` those whose title or text holds it. */
-  notes(filter: { day?: string | null; query?: string; limit?: number } = {}): JellyNote[] {
+  /** All notes of this store in display order. Paged action readers use notesPage. */
+  notes(): JellyNote[] {
+    return this.many("note", "SELECT * FROM jelly_notes ORDER BY updated_at DESC, id");
+  }
+  notesPage(filter: PageRequest & { day?: string | null; query?: string }): Page<JellyNote> {
     const where: string[] = [], parameters: unknown[] = [];
     if (filter.day !== undefined) { where.push(filter.day === null ? "day IS NULL" : "day = ?"); if (filter.day !== null) parameters.push(filter.day); }
     if (filter.query?.trim()) { where.push("(instr(lower(title), ?) > 0 OR instr(lower(body), ?) > 0)"); const needle = filter.query.trim().toLowerCase(); parameters.push(needle, needle); }
-    return this.many("note", `SELECT * FROM jelly_notes${where.length ? ` WHERE ${where.join(" AND ")}` : ""} ORDER BY updated_at DESC, id LIMIT ?`, [...parameters, filter.limit ?? 500]);
+    if (filter.cursor != null) {
+      const fields = cursorFields(filter.cursor), [stamp, id] = fields;
+      jellyAssert(fields.length === 2 && typeof stamp === "string" && typeof id === "string", "分页游标无效");
+      where.push("(updated_at < ? OR (updated_at = ? AND id > ?))");
+      parameters.push(stamp, stamp, id);
+    }
+    const size = pageSize(filter);
+    const notes = this.many("note", `SELECT * FROM jelly_notes${where.length ? ` WHERE ${where.join(" AND ")}` : ""} ORDER BY updated_at DESC, id LIMIT ?`, [...parameters, size + 1]);
+    return pageOf(notes, size, note => JSON.stringify([note.updated_at, note.id]));
   }
-  /** Every one-off entry and series; for search, which reads the whole calendar. */
-  everyEntry(): { items: JellyItem[]; series: JellySeries[] } {
-    return { items: this.many("item", "SELECT * FROM jelly_items ORDER BY updated_at DESC LIMIT 2000"), series: this.many("series", "SELECT * FROM jelly_series ORDER BY updated_at DESC LIMIT 500") };
+  /** The index token covers all identities and revisions. Only the requested page needs the corresponding bodies. */
+  searchKeys() {
+    return (["item", "series", "note"] as const).flatMap(kind =>
+      this.db.all(`SELECT id, revision, updated_at FROM ${JELLY_TABLES[kind]}`).map(row => ({
+        kind, id: String(row.id), revision: String(row.revision), updated_at: String(row.updated_at),
+      })));
   }
 
   insert<K extends JellyRowKind>(kind: K, row: JellyRows[K]): JellyRows[K] {

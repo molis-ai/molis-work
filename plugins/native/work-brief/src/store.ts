@@ -1,13 +1,31 @@
 import { createHash } from "node:crypto";
 import type { PluginDatabaseReader, PluginDatabaseTransaction, PluginSqlRow } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { searchRevisionOf } from "@molis-ai/molis-work-contracts/platform/actions";
 import { overviewRows, type ActionCard, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
 import { OVERVIEW_TEXT_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { workBriefErrors } from "./error.js";
+import { BRIEF_KIND } from "./identity.js";
 import { type BriefBody, type BriefEdit, type BriefFixed, type BriefProposal, type BriefRecord, type BriefScope, type BriefVersion, type BriefVersionHead,
   type NextMark, type NextMarkState, type ProducedBy, type ProposalConflict } from "./model.js";
 
 const text = (value: unknown) => String(value ?? "");
 const parse = <T>(value: unknown, fallback: T): T => typeof value === "string" && value ? JSON.parse(value) as T : fallback;
+
+const pageSize = (request: PageRequest) => Math.min(request.page_size ?? 20, Number.MAX_SAFE_INTEGER - 1);
+function fromWindow<T>(rows: T[], size: number, cursor: (row: T) => string): Page<T> {
+  if (rows.length <= size) return { items: rows, next_cursor: null };
+  rows.pop(); // The extra row proves that there is another page.
+  return { items: rows, next_cursor: cursor(rows[rows.length - 1]!) };
+}
+
+function briefPosition(cursor: string): [BriefScope, string, string] {
+  let value: unknown;
+  try { value = JSON.parse(cursor); } catch { /* Invalid cursors use the same action error. */ }
+  if (Array.isArray(value) && value.length === 3 && (value[0] === "home" || value[0] === "topic")
+    && typeof value[1] === "string" && typeof value[2] === "string") return [value[0], value[1], value[2]];
+  throw workBriefErrors.invalid("简报列表的游标无效");
+}
 
 /** Deterministic id for the partition's singleton home brief, so offline devices share one sync key. */
 export function singletonBriefId(scope: "home", ownerId: string): string {
@@ -52,8 +70,29 @@ export class BriefStore {
   }
 
   /** The partition's briefs, newest change first; its own (home) brief leads. */
-  list(): BriefRecord[] {
-    return this.db.all("SELECT * FROM briefs ORDER BY scope = 'home' DESC, updated_at DESC, id", []).map(row => briefOf(row, this.partitionId));
+  list(request: PageRequest): Page<BriefRecord> {
+    const size = pageSize(request);
+    const after = request.cursor == null ? null : briefPosition(request.cursor);
+    const where = after ? "WHERE scope > ? OR (scope = ? AND (updated_at < ? OR (updated_at = ? AND id > ?)))" : "";
+    const parameters = after ? [after[0], after[0], after[1], after[1], after[2]] : [];
+    const rows = this.db.all(`SELECT * FROM briefs ${where} ORDER BY scope, updated_at DESC, id LIMIT ?`, [...parameters, size + 1]);
+    return fromWindow(rows.map(row => briefOf(row, this.partitionId)), size, brief => JSON.stringify([brief.scope, brief.updated_at, brief.brief_id]));
+  }
+  /** Counts cover every brief. The home card has its own presentation contract for the topics it previews. */
+  overviewSummary(limit: number) {
+    const counts = this.db.get(`SELECT COUNT(*) AS briefs, SUM(json_array_length(v.body_json, '$.attention')) AS waiting
+      FROM briefs b LEFT JOIN brief_versions v ON v.brief_id = b.id AND v.version = b.current_version`);
+    const topics = this.db.all("SELECT id FROM briefs WHERE scope = 'topic' ORDER BY updated_at DESC, id LIMIT ?", [limit]);
+    return { count: Number(counts?.briefs ?? 0), waiting: Number(counts?.waiting ?? 0), topics: topics.map(row => text(row.id)) };
+  }
+  searchable(request: PageRequest): Page<BriefRecord> {
+    const size = pageSize(request);
+    const rows = this.db.all("SELECT * FROM briefs WHERE current_version > 0 AND id > ? ORDER BY id LIMIT ?", [request.cursor ?? "", size + 1]);
+    return fromWindow(rows.map(row => briefOf(row, this.partitionId)), size, brief => brief.brief_id);
+  }
+  searchRevision(): string {
+    const keys = this.db.all("SELECT id, version FROM briefs WHERE current_version > 0 ORDER BY id");
+    return searchRevisionOf(keys.map(row => `${BRIEF_KIND}\u0000${row.id}\u0000${row.version}`));
   }
   find(briefId: string): BriefRecord | null {
     const row = this.db.get("SELECT * FROM briefs WHERE id = ?", [briefId]);
@@ -78,9 +117,13 @@ export class BriefStore {
     return briefOf(this.db.get("SELECT * FROM briefs WHERE id = ?", [input.brief_id])!, this.partitionId);
   }
 
-  versions(brief: BriefRecord): BriefVersionHead[] {
-    return this.db.all("SELECT version, base_version, as_of, created_at, produced_by_json FROM brief_versions WHERE brief_id = ? ORDER BY version DESC", [brief.brief_id])
-      .map(row => headOf(row, brief.fixed));
+  versions(brief: BriefRecord, request: PageRequest): Page<BriefVersionHead> {
+    const size = pageSize(request), before = request.cursor == null ? null : Number(request.cursor);
+    if (before !== null && (!Number.isSafeInteger(before) || before < 1)) throw workBriefErrors.invalid("简报版本列表的游标无效");
+    const rows = this.db.all(`SELECT version, base_version, as_of, created_at, produced_by_json FROM brief_versions
+      WHERE brief_id = ? ${before === null ? "" : "AND version < ?"} ORDER BY version DESC LIMIT ?`,
+      before === null ? [brief.brief_id, size + 1] : [brief.brief_id, before, size + 1]);
+    return fromWindow(rows.map(row => headOf(row, brief.fixed)), size, head => String(head.version));
   }
   version(brief: BriefRecord, version = brief.current_version): BriefVersion | null {
     const row = this.db.get("SELECT * FROM brief_versions WHERE brief_id = ? AND version = ?", [brief.brief_id, version]);

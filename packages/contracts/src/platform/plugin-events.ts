@@ -28,6 +28,7 @@ export const HOST_REVIEW_SETTLED_EVENT = "host.review.settled";
 export const HOST_WORKSPACE_CHANGED_EVENT = "host.workspace.changed";
 export const HOST_CONNECTION_CHANGED_EVENT = "host.connection.changed";
 export const HOST_AGENT_CONTINUATION_READY_EVENT = "host.agent.continuation.ready";
+export const HOST_ASSISTANT_WORK_CHANGED_EVENT = "host.assistant.work.changed";
 /** What a subscriber to `host.connection.changed@1` holds, and what `connectors.connection.availability` asks: to learn that a connection changed and whether it can be used now, never its account, label or credentials. */
 export const HOST_CONNECTIONS_OBSERVE_PERMISSION = "connections:observe";
 
@@ -44,6 +45,7 @@ export const HOST_EVENT_TYPES: readonly HostEventType[] = [
   { event_type_id: HOST_WORKSPACE_CHANGED_EVENT, type_version: 1, delivery: "broadcast", permission: "workspace:read" },
   { event_type_id: HOST_CONNECTION_CHANGED_EVENT, type_version: 1, delivery: "broadcast", permission: HOST_CONNECTIONS_OBSERVE_PERMISSION },
   { event_type_id: HOST_AGENT_CONTINUATION_READY_EVENT, type_version: 1, delivery: "addressed" },
+  { event_type_id: HOST_ASSISTANT_WORK_CHANGED_EVENT, type_version: 1, delivery: "addressed" },
 ];
 
 /** `source_plugin_id` and `source_install_id` of a host event's record. Never a plugin id: those are UUIDs. */
@@ -60,6 +62,17 @@ export interface HostReviewSettledPayload {
   operation_id: string;
   workspace_id: string;
   outcome: "succeeded" | "failed" | "unknown";
+}
+
+/**
+ * `host.assistant.work.changed@1`: an Assistant work that relates to one of this installation's objects changed (it started, ran a round,
+ * changed state or links). It goes only to the installation that owns the object, by the same rule `assistant.works.related` uses: the one
+ * whose subject reader declares `subject.kind`, in the work's partition, while it runs. The payload names the work and the object, never
+ * its title, state or conversation; a view that lists related works and declares this type in its `refresh.triggers` rereads them.
+ */
+export interface HostAssistantWorkChangedPayload {
+  work_id: string;
+  subject: { kind: string; id: string };
 }
 
 /**

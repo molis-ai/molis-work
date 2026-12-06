@@ -1,5 +1,6 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UiClientScope, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { BriefView } from "../actions.js";
 import type { AttentionItem, BriefChange, BriefProposal, BriefVersion, BriefVersionHead, Cite, Claim, NextMark, NextOption, ProposalConflict, SourceRow } from "../model.js";
 
@@ -12,7 +13,7 @@ export interface Scope extends UiClientScope {
 
 /** What the workbench hands the brief page's client. */
 export type WorkBriefHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>,
-  "root" | "mount" | "invokeAction" | "view" | "readRefusal" | "projectTitle" | "projectId"> & {
+  "root" | "mount" | "invokeAction" | "view" | "readRefusal" | "projectTitle" | "projectId" | "onRefresh"> & {
   mountPluginClient(root: HTMLElement): Scope | null;
 };
 
@@ -22,6 +23,10 @@ export interface BriefPageState {
   error: string;
   /** The current version with everything around it; `changes` compares it with the version before. */
   head: BriefView | null;
+  headRead: number;
+  history: Page<BriefVersionHead> | null;
+  historyRead: number;
+  historyLoading: boolean;
   /** An older version the person opened; null while the current one is on show. */
   old: BriefView | null;
   thenNow: "then" | "now";
@@ -43,6 +48,8 @@ export interface BriefPage {
   body: HTMLElement;
   state: BriefPageState;
   render(): void;
+  /** A refresh may resume after the person finishes editing or a write has read back its result. */
+  whenIdle(signal: AbortSignal): Promise<void>;
   /** One of Work Brief's own actions, refused or failed in the person's words. */
   call<O>(capability: string, input: unknown): Promise<O>;
   toast(message: string, failed?: boolean): void;

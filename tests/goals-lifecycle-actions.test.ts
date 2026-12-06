@@ -15,7 +15,7 @@ import { goalApplicationOf, boardSnapshot } from "./fixtures/goal-application.js
 // an append fail is an ordinary one (a TEMP trigger lives on the Host's connection alone) on the name the platform stores.
 
 async function recordDelivery(actions: BoundActionClient, goal_id: string) {
-  await actions.invoke(goalsActions.configure, { goal_id, expected_version: 0, idempotency_key: `config-${goal_id}`,
+  await actions.invoke(goalsActions.configure, { goal_id, idempotency_key: `config-${goal_id}`,
     types: [{ type_id: "delivery", version: 1, name: "Delivery", purpose: "Actual result", fields: [{ field_id: "body", name: "Body", purpose: "Evidence", format: "text", required: true }] }],
     requirement_bindings: [{ type_id: "delivery", requirement_id: "delivered" }] });
   await actions.invoke(goalsActions.report, { goal_id, idempotency_key: `report-${goal_id}`, events: [{ type_id: "delivery", type_version: 1,
@@ -56,7 +56,7 @@ for (const graph of [
   const before = await state(), restore = { goal_id: "A", trashed: false, reason: "Restore the original Goal", user_confirmed: true, idempotency_key: "restore-A" };
   await assert.rejects(actions.invoke(goalsActions.trash, restore), { code: graph.code });
   assert.deepEqual(await state(), before);
-  assert.ok((await actions.invoke(goalsActions.trashed, {})).goals.some(goal => goal.goal_id === "A"));
+  assert.ok((await actions.invoke(goalsActions.trashed, {})).items.some(goal => goal.goal_id === "A"));
   await host.closeProject(ref);
   assert.deepEqual(await state(), before, "reopening the real database retains the rejected transaction");
   await assert.rejects(actions.invoke(goalsActions.trash, restore), { code: graph.code });
@@ -122,7 +122,7 @@ test("lifecycle actions preserve old receipts, active Goal, relations, history, 
     assert.deepEqual(oldTrash.deactivated_relation_ids, [relation.relation_id]);
     assert.equal((await snapshot()).board.active_goal_id, null);
     const trashed = await bound.invoke(goalsActions.trashed, {});
-    assert.deepEqual(trashed.goals, [oldTrash.goal]);
+    assert.deepEqual(trashed.items, [oldTrash.goal]);
     const trashedDocument = await bound.invoke(goalsActions.document, { goal_id: "left" });
     assert.ok(trashedDocument.timeline.items.some(item => item.event_id === note.event_id));
     assert.equal(trashedDocument.relations.find(r => r.relation_id === relation.relation_id)?.state, "inactive");
@@ -198,7 +198,7 @@ test("Web lifecycle routes obey live policy and the user's confirmation", async 
     denied.clear();
     const saved = await request("/trash", trash); assert.equal(saved.status, 200);
     assert.equal((await saved.json() as { status: string }).status, "trashed");
-    assert.equal((await bound.invoke(goalsActions.trashed, {})).goals[0]?.trashed_by, "web-user");
+    assert.equal((await bound.invoke(goalsActions.trashed, {})).items[0]?.trashed_by, "web-user");
     const restored = await request("/trash", { ...trash, trashed: false }); assert.equal(restored.status, 200);
     assert.equal((await restored.json() as { status: string }).status, "restored");
     await recordDelivery(bound, "web-goal");

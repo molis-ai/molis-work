@@ -10,3 +10,6 @@ export const IMAGES_INPUT_LIMITS = {
   connection_name: 100,
   model: 200,
 } as const;
+
+/** Default size of a page of services or generation history. */
+export const IMAGES_PAGE_SIZE = 30;

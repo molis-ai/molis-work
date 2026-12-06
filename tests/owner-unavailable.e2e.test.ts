@@ -86,6 +86,6 @@ test("B112-06 Clean v1 names a structure mismatch and can restart after the pers
   const reference = molisWorkHostProjectReference({ projectId, databasePath: browser.databasePath });
   const client = bindActionClient(browser.localHost.actionClient(reference), () => ({ actor_id: "owner", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: JELLY_ACTION_PERMISSIONS }));
   const result = await client.invoke(jellyActions.notes, {});
-  assert.deepEqual(result.notes, []);
+  assert.deepEqual(result, { items: [], next_cursor: null });
   assert.deepEqual(readFileSync(file + ".backup"), original);
 });

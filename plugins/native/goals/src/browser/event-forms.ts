@@ -91,7 +91,6 @@ export const buildPayload = (form: HTMLFormElement, kind: string, article: HTMLE
   if (kind === "note") return { body: text("note") };
   if (kind === "type" || kind === "type-edit") {
     return {
-      expected_version: Number(form.dataset.configVersion || article?.dataset.configVersion || 0),
       types: [{ type_id: text("type_id"), version: Number(text("version") || 1), name: text("name"), purpose: text("purpose"), semantic_family: text("semantic_family") || undefined, fields: typeFields(form) }],
     };
   }

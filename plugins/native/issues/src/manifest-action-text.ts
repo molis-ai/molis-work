@@ -6,6 +6,7 @@ export const ACTION_TEXT = {
   "issues.capture": ["issues.actions.capture.title", "issues.actions.capture.description"],
   "issues.discard": ["issues.actions.discard.title", "issues.actions.discard.description"],
   "issues.list": ["issues.actions.list.title", "issues.actions.list.description"],
+  "issues.subject.read": ["issues.actions.subject-read.title", "issues.actions.subject-read.description"],
   "issues.read": ["issues.actions.read.title", "issues.actions.read.description"],
   "issues.create": ["issues.actions.create.title", "issues.actions.create.description"],
   "issues.update": ["issues.actions.update.title", "issues.actions.update.description"],

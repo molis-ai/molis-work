@@ -462,6 +462,8 @@ const pages: Record<string, Draw> = {
 // 21 in en (the two relabelled rows and one icon). The 22 were recorded with MOLIS_WORK_GOLDEN_RECORD=1 and re-verified with RECORD unset.
 // Merged with main after X-T: both changes hold together, and the records were recorded again on the merged code (MOLIS_WORK_GOLDEN_RECORD=1,
 // then re-verified with RECORD unset); only the records the two changes above name moved. 模型设置 keeps its name (the hint that points at it reads the same word).
+// #2654 removes the event document's data-config-version attribute. Restoring that attribute alone reproduced the previous length
+// and SHA-256 for all 22 affected drawings. The other 30 drawings matched directly.
 const RECORDED = new URL("golden.json", GOLDEN);
 interface Recorded { sha256: string; length: number }
 const recorded: Record<string, Recorded> = record ? {} : JSON.parse(readFileSync(RECORDED, "utf8"));

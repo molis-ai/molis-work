@@ -29,7 +29,7 @@ export const WORK_BRIEF_DATABASE: PartitionPluginDatabaseDeclaration = { deletio
     publication_pending_json TEXT
   );
   CREATE UNIQUE INDEX briefs_home ON briefs (scope) WHERE scope = 'home';
-  CREATE INDEX briefs_updated ON briefs (updated_at);
+  CREATE INDEX briefs_updated ON briefs (scope, updated_at DESC, id);
   CREATE TABLE brief_versions (
     brief_id TEXT NOT NULL,
     version INTEGER NOT NULL,

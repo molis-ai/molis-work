@@ -14,7 +14,7 @@ export const isPending = (current: Current | null): current is Pending => curren
 
 function initialState(): IssuesState {
   return {
-    rows: [], next: null, pending: [], current: null, editing: false, saving: false, images: [], edits: [], fresh: null, listEpoch: 0, readEpoch: 0,
+    rows: [], next: null, pending: [], current: null, editing: false, saving: false, images: [], edits: [], fresh: null, dirtyRows: new Set(), readEpoch: 0,
     toastTimer: undefined, toastRun: null, reported: "", importing: 0, restoring: true,
     review: null, held: new Set(),
   };
@@ -68,7 +68,7 @@ export function issuesPage(host: IssuesHost): IssuesPage | null {
 
   const page = {
     host, scope, el, state, $, api, mac: /Mac|iP/.test(navigator.platform), drafts, composerDraft, toast, values, changed,
-    read: (id: string) => api<Issue>("read?id=" + encodeURIComponent(id)),
+    read: (id: string, signal?: AbortSignal) => api<Issue>("read?id=" + encodeURIComponent(id), undefined, signal),
     run: (work: () => Promise<unknown>) => { void Promise.resolve().then(work).catch((error: unknown) => { if (!isAbort(error)) toast(messageOf(error), "", null, true); }); },
     primary: (key: string, yes = true) => { $(key).className = "mw-btn mw-btn--sm mw-btn--" + (yes ? "primary" : "secondary"); },
     // The shared box (host.confirmBox): with a run function the request goes out inside it and a refusal is said there.

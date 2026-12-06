@@ -117,7 +117,6 @@ export interface ConfigureGoalEventsInput {
   goal_id: string;
   actor_id: string;
   actor_kind?: "user" | "runtime";
-  expected_version: number;
   idempotency_key: string;
   types?: GoalEventTypeDefinitionInput[];
   requirement_bindings?: GoalEventRequirementBinding[];
@@ -225,7 +224,6 @@ export interface ConfigureGoalEventsApplicationInput {
   goal_id: string;
   actor_id: string;
   actor_kind?: "user" | "runtime";
-  expected_version: number;
   idempotency_key: string;
   types?: GoalEventTypeDefinitionInput[];
   requirement_bindings?: GoalEventRequirementBinding[];

@@ -41,7 +41,7 @@ function restore(row:ProjectReplicaRow,local:ProjectReplicaRow|undefined):Projec
 function validate(rows:ProjectReplicaRows):void{
  const ids=new Set<string>();
  for(const r of rows.feed_sources!){
-  if(typeof r.source_id!=='string'||!r.source_id||r.source_id.length>500||ids.has(r.source_id)||typeof r.kind!=='string'||!r.kind||typeof r.name!=='string'||!r.name||typeof r.description!=='string'||!['public_source','github','gmail','connector','manual'].includes(String(r.sync_kind))||r.origin!=='molis_work'||r.status!=='paused'||r.enabled!==0||r.credential_ref!==null||r.account_label!==null||r.last_sync_at!==null||r.last_outcome!==null||r.last_error_code!==null||r.schedule_json!=='{"mode":"manual"}')invalid();
+  if(typeof r.source_id!=='string'||!r.source_id||r.source_id.length>500||ids.has(r.source_id)||typeof r.kind!=='string'||!r.kind||typeof r.name!=='string'||!r.name.trim()||typeof r.description!=='string'||!['public_source','github','gmail','connector','manual'].includes(String(r.sync_kind))||r.origin!=='molis_work'||r.status!=='paused'||r.enabled!==0||r.credential_ref!==null||r.account_label!==null||r.last_sync_at!==null||r.last_outcome!==null||r.last_error_code!==null||r.schedule_json!=='{"mode":"manual"}')invalid();
   ids.add(r.source_id);const projected=portable(r);if(JSON.stringify(object(JSON.parse(String(r.config_json))))!==projected.config_json)invalid();
   if(!Number.isFinite(Date.parse(String(r.imported_at)))||!Number.isFinite(Date.parse(String(r.updated_at))))invalid();
  }

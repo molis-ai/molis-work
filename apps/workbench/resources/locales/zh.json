@@ -6415,6 +6415,7 @@
     "workbench.settings-sync.copy-summary": "将在个人空间创建 {projects} 个项目，保留名称和可用的插件设置。文档、附件和其他插件内容仍留在本地原项目。",
     "workbench.settings-sync.group-platform": "平台与项目",
     "workbench.settings-sync.group-plugins": "插件内容",
+    "workbench.settings-sync.item-payload-too-large": "此项在本机编码为 {size} 字节。每项同步上限为 {limit} KiB，原件保留在本机。",
     "workbench.settings-sync.items-needing-attention": "需要处理的资产",
     "workbench.settings-sync.keep-local-version": "保留本机版本",
     "workbench.settings-sync.keep-until": "保留至",

@@ -3,7 +3,7 @@ import type {SyncConflictInspection} from '@molis-ai/molis-work-contracts/platfo
 import type {SyncRegistration} from './index.js';
 import {blobReference,blobTransfer,runBlobBatches,type BlobChannel} from './blob-transfer.js';
 import {pinSyncProtection} from './local-protection.js';
-import {syncError} from './sync-errors.js';
+import {syncError,syncItemTooLarge,SYNC_ITEM_LIMIT_BYTES} from './sync-errors.js';
 
 /** Preserve the losing branch before the owner's original compare-and-swap resolves it. */
 export async function retainConflict(options:{home:string;namespace:string;key:string;choice:'local'|'remote';revision?:number;state?:string;policyRevision:number;registration:SyncRegistration;channel:BlobChannel}):Promise<SyncConflictInspection>{
@@ -28,6 +28,8 @@ export async function retainConflict(options:{home:string;namespace:string;key:s
     const encoded=registration.content&&inspection.local!==null?await (registration.content.encodeAsync?.(key,inspection.local) ?? registration.content.encode(key,inspection.local)):{value:inspection.local,blobs:[]};
     channel.assert();
     const operationId='conflict-'+createHash('sha256').update(JSON.stringify([namespace,key,inspection.revision,inspection.state,choice])).digest('hex');
+    const valueBytes=Buffer.byteLength(JSON.stringify(encoded.value)??'null');
+    if(valueBytes>SYNC_ITEM_LIMIT_BYTES)throw syncItemTooLarge(valueBytes);
     const attachments=encoded.blobs.map(blobReference);
     channel.onProgress?.({done:0,total:attachments.reduce((sum,attachment)=>sum+attachment.size,0)});
     let received=0,reported=0;

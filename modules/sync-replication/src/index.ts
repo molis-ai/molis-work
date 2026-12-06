@@ -50,7 +50,7 @@ export interface SyncAuthority {
 export { parseSpaceSyncPolicy } from "./policy.js";
 import { parseSpaceSyncPolicy } from "./policy.js";
 import { syncDevicePreference } from './device.js';
-import { syncError } from './sync-errors.js';
+import { isSyncItemTooLarge,syncError,syncItemTooLarge,SYNC_ITEM_LIMIT_BYTES } from './sync-errors.js';
 import { validateSyncEndpoint } from './endpoint.js';
 import { parseSyncQuota, syncResponseMessage, isSyncQuotaError } from './quota.js';
 import {blobTransfer,blobReference,isBlobBudgetExhausted,runBlobBatches,type BlobChannel} from './blob-transfer.js';
@@ -74,7 +74,7 @@ type WriteReceipt = {accepted:boolean;revision:number};
 const batchPrefix = '{"changes":[';
 const batchSuffix = ']}';
 const maxBatchBytes = 2 * 1024 * 1024;
-type PreparedChange = Pick<SyncMutation,'key'|'operationId'|'base'> & {body:string; attached:boolean};
+type PreparedChange = Pick<SyncMutation,'key'|'operationId'|'base'> & {body:string; attached:boolean; valueBytes:number};
 
 function inspectWire(replica:SyncReplicaAdapter & Partial<Pick<SqliteReplica,'inspectReceive'>>,
   wire:SyncEvent,retry:boolean,codec?:SyncContentCodec){
@@ -486,6 +486,8 @@ export class PersonalSync {
             const encoded=registration.content && next.value!==null
               ? await (registration.content.encodeAsync?.(key,next.value) ?? registration.content.encode(key,next.value)) : {value:next.value,blobs:[]};
             check();
+            const valueBytes=Buffer.byteLength(JSON.stringify(encoded.value)??'null');
+            if(valueBytes>SYNC_ITEM_LIMIT_BYTES)throw syncItemTooLarge(valueBytes);
             const attachments=encoded.blobs.map(blobReference);
             const body=JSON.stringify({namespace,policyRevision:policy.revision,mutation:{...next,value:encoded.value},attachments});
             const size=Buffer.byteLength(body)+(batch.length?1:0);
@@ -494,7 +496,7 @@ export class PersonalSync {
               throw syncError('limit','同步内容超过批量提交上限');
             }
             await blobs.uploadAll(namespace,operationId,encoded.blobs);
-            batch.push({key,base,operationId,body,attached:attachments.length>0});
+            batch.push({key,base,operationId,body,attached:attachments.length>0,valueBytes});
             bytes+=size;
           } catch(error) {
             check();
@@ -540,7 +542,7 @@ export class PersonalSync {
             continue;
           }
           if(batch.length!==1)throw error;
-          handleUploadError(firstChange.key,error);
+          handleUploadError(firstChange.key,isSyncItemTooLarge(error)?syncItemTooLarge(firstChange.valueBytes):error);
           continue;
         }
         if(!Array.isArray(receipts)||receipts.length!==batch.length||batch.some((item,i)=>{

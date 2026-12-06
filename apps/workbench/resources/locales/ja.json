@@ -6265,6 +6265,7 @@
     "workbench.settings-sync.copy-summary": "個人スペースに{projects}件のプロジェクトを作成し、名前と利用可能なプラグイン設定を引き継ぎます。文書・添付・他データは元のローカルに残ります。",
     "workbench.settings-sync.group-platform": "プラットフォームとプロジェクト",
     "workbench.settings-sync.group-plugins": "プラグインデータ",
+    "workbench.settings-sync.item-payload-too-large": "この端末での項目サイズは {size} バイトです。同期できる上限は 1 項目あたり {limit} KiB です。元の内容はこの端末に残っています。",
     "workbench.settings-sync.items-needing-attention": "対応が必要な項目",
     "workbench.settings-sync.keep-local-version": "ローカル版を残す",
     "workbench.settings-sync.keep-until": "保持期限",

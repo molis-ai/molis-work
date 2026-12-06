@@ -86,7 +86,7 @@ export class FeedSourceService {
   }
 
   private registerAccount(input: AddFeedAccountSourceInput): { source: FeedSourceRecord; registered: boolean } {
-    const name = bounded(input.name.trim(), 80);
+    const name = input.name.trim();
     if (!name) throw feedErrors.source_invalid_configuration("来源名称不能为空");
     const sourceId = stableId("feed-source", `${this.projectId}\u0000account\u0000${input.service}\u0000${name}`);
     const existing = this.storedSource(sourceId);
@@ -119,11 +119,11 @@ export class FeedSourceService {
   update(sourceId: string, input: UpdateFeedSourceInput): FeedSourceRecord {
     const source = this.activeSource(sourceId);
     const now = this.now().toISOString();
-    const name = input.name == null ? source.name : bounded(input.name.trim(), 80);
+    const name = input.name == null ? source.name : input.name.trim();
     if (!name) throw feedErrors.source_invalid_configuration("来源名称不能为空");
     const description = input.description == null
       ? source.description
-      : bounded(input.description.trim(), 320);
+      : input.description.trim();
     let scope = input.scope == null ? source.config.scope : bounded(input.scope.trim(), 500);
     let config = { ...source.config };
     let cursor = source.cursor;

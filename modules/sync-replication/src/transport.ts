@@ -1,7 +1,7 @@
 import type {SyncAuthority} from './index.js';
 import {isTransportBackoff,BillingReadUnavailable,type syncTransportBackoff} from './transport-backoff.js';
 import {syncQuotaError,syncResponseMessage} from './quota.js';
-import {syncError} from './sync-errors.js';
+import {syncError,syncItemTooLarge} from './sync-errors.js';
 
 /**
  * Stop waiting the moment the request is cancelled, whatever the injected `fetch` does with its signal: a device stop or
@@ -115,6 +115,7 @@ export function syncTransport(ports:{
       if(result.error==='SYNC_ITEM_PURGED'||result.error==='SYNC_ITEM_EXPIRED')throw syncError('invalid','云端内容已过保留期或永久删除，本机原件仍保留');
       if(result.error==='SYNC_BLOB_MISSING'||result.error==='SYNC_BLOB_CORRUPT')throw syncError('invalid',syncResponseMessage(result.error));
       if(result.error==='SYNC_QUOTA_EXCEEDED')throw syncQuotaError();
+      if(result.error==='ITEM_TOO_LARGE')throw syncItemTooLarge();
       throw new Error(response.status===409?'同步版本已变化，请重试':response.status===401?'登录已失效，请重新登录':syncResponseMessage(result.error));
     }
     return result as T;

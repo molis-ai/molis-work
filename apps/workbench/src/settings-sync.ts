@@ -348,7 +348,10 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
           });
         }else rows.push(...pageNodes(collection));
         if(batchActions)rows.push(batchActions);
-        for(const item of collection.failures||[]){const row=node('section','settings-section');row.append(node('h2','',readText("workbench.settings-sync.items-needing-attention")),node('p','',item.reason),node('code','',item.key),button("workbench.settings-sync.retry-item",()=>act(()=>request('/retry-item',{namespace:ns,key:item.key,direction:item.direction},'POST'))));rows.push(row);}
+        for(const item of collection.failures||[]){const row=node('section','settings-section');row.append(node('h2','',readText("workbench.settings-sync.items-needing-attention")),node('p','',item.payload?readText("workbench.settings-sync.item-payload-too-large",{
+          size:{kind:"number",number:item.payload.sizeBytes},
+          limit:{kind:"number",number:item.payload.limitBytes/1024},
+        }):item.reason),node('code','',item.key),button("workbench.settings-sync.retry-item",()=>act(()=>request('/retry-item',{namespace:ns,key:item.key,direction:item.direction},'POST'))));rows.push(row);}
         if(rows.length){
           if(rebuild||!conflicts.firstChild)conflicts.append(...rows);
           else if(previous)previous.after(...rows);

@@ -118,7 +118,7 @@ test('PCSYNC-OPT-13 a stored deferred event survives reopening the store and ret
   const db=new DatabaseSync(path);
   const event={operationId:'original',key:'pending',base:0,value:{title:'Original'},revision:3};
   try{
-    db.prepare('INSERT INTO sync_failures VALUES (?,?,?,?,?,?,?,0,0)').run(namespace,event.key,'download',JSON.stringify(event),'waiting',event.revision,1);
+    db.prepare('INSERT INTO sync_failures(namespace,key,direction,event,reason,revision,automatic) VALUES (?,?,?,?,?,?,?)').run(namespace,event.key,'download',JSON.stringify(event),'waiting',event.revision,1);
     db.prepare('INSERT INTO sync_stream_cursors VALUES (?,?)').run(namespace,event.revision);
     assert.equal(db.prepare('PRAGMA user_version').get()!.user_version,SYNC_STORE_BASELINE.version);
   }finally{db.close();}

@@ -131,7 +131,7 @@ test("SLIM-20 K1 checks the policy where each view or aggregate declares it", ()
   const bad = { action: "external.refresh", triggers: [subscribed, "host.review.settled", "notes.unheard"], interval_ms: 999 };
   const good = { action: saveNote.capability_id, triggers: [subscribed, "host.review.settled"], interval_ms: 1000 };
   const parts = (refresh: PluginRefreshPolicy) => ({
-    capabilities: { provides: [], consumes: ["external.refresh"] },
+    capabilities: { provides: [] },
     events: { publishes: [], subscribes: [{ event_type_id: subscribed, type_version: 1, from_plugin_ids: [external] }] },
     permissions: ["notes:read", "notes:write"].map(permission => ({ permission, reason: "Store notes" })),
     databases: { partition: { version: 1, schema: OVERVIEW_TABLE_SQL, read_permission: "notes:read", write_permission: "notes:write" } },

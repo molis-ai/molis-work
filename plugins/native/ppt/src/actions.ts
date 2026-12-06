@@ -91,7 +91,7 @@ export interface PptActionPorts extends PptStores {
   /** The full result, so the synchronous `validateResult()` can run inside the write transaction. */
   complete?(prompt: InstructedPrompt, options: { signal?: AbortSignal; beforeDispatch?: () => Promise<void> }): Promise<PluginModelResult>;
   /** Pages documents through Pages' public content actions, with the caller's own authority; absent when Pages is not reachable. */
-  listPages?(caller: ActionCallContext): Promise<OutlineDocument[]>;
+  listPages?(caller: ActionExecutionContext): Promise<OutlineDocument[]>;
   readPage?(pageId: string, caller: ActionCallContext): Promise<{ title: string; body: string }>;
   promote?(id: string): ReturnType<typeof promotePpt>;
 }
@@ -172,7 +172,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       if (!ports.listPages) return { ...empty, unavailable_reason: t.text("ppt.actions.pages-unavailable") };
       let documents: OutlineDocument[];
       try { documents = await ports.listPages(caller); }
-      catch (error) { return { ...empty, unavailable_reason: error instanceof Error ? error.message : t.text("ppt.actions.pages-unreadable") }; }
+      catch (error) { (caller.execution_signal ?? caller.signal)?.throwIfAborted(); return { ...empty, unavailable_reason: error instanceof Error ? error.message : t.text("ppt.actions.pages-unreadable") }; }
       const key = (doc: OutlineDocument) => [doc.updated_at ?? "", doc.id] as const;
       const remaining = documents.filter(doc => !after || comparePageKeys(key(doc), after) > 0);
       remaining.sort((a, b) => comparePageKeys(key(a), key(b)));

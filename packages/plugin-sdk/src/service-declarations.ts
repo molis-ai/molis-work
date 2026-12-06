@@ -5,7 +5,7 @@ import { textRefProblems } from "./ui/text-ref.js";
 // this plugin's own is for the Host to check when it starts the plugin.
 // `parsePluginManifest` is the one caller.
 
-import { PLUGIN_LOCAL_TOOLS_LIMITS, PLUGIN_LOCAL_TOOLS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_LOCAL_TOOLS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_VCS_PERMISSION, PLUGIN_VCS_PROGRAMS } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import { PLUGIN_REVIEW_DOCUMENT_SHAPES, PLUGIN_REVIEW_PERMISSION_PREFIX } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 
@@ -40,8 +40,8 @@ export function localToolsDeclarationProblems(value: unknown, permissions: Reado
   const unknown = Object.keys(value).filter(field => !LOCAL_TOOLS_FIELDS.has(field));
   if (unknown.length > 0) problems.push(`local_tools 不认这些字段：${unknown.join("、")}`);
   const { tools, directories } = value;
-  if (!Array.isArray(tools) || tools.length === 0 || tools.length > PLUGIN_LOCAL_TOOLS_LIMITS.tools) {
-    problems.push(`local_tools.tools 必须是 1 到 ${PLUGIN_LOCAL_TOOLS_LIMITS.tools} 个工具`);
+  if (!Array.isArray(tools) || tools.length === 0) {
+    problems.push(`local_tools.tools 必须是 非空工具数组`);
   } else {
     const seen = new Set<string>();
     for (const tool of tools as unknown[]) {
@@ -51,16 +51,16 @@ export function localToolsDeclarationProblems(value: unknown, permissions: Reado
       else if (seen.has(id)) problems.push(`local_tools.tools 里 ${id} 重复`);
       else seen.add(id);
       const names = tool.binaries;
-      if (!Array.isArray(names) || names.length === 0 || names.length > PLUGIN_LOCAL_TOOLS_LIMITS.binaries
+      if (!Array.isArray(names) || names.length === 0
         || names.some(name => typeof name !== "string" || !LOCAL_BINARY.test(name))) {
-        problems.push(`local_tools.tools[].binaries 必须是 1 到 ${PLUGIN_LOCAL_TOOLS_LIMITS.binaries} 个不含路径的文件名`);
+        problems.push(`local_tools.tools[].binaries 必须是 非空的文件名数组，文件名不能含路径`);
       }
     }
   }
   if (directories !== undefined) {
-    if (!Array.isArray(directories) || directories.length > PLUGIN_LOCAL_TOOLS_LIMITS.directories
+    if (!Array.isArray(directories)
       || directories.some(directory => typeof directory !== "string" || !LOCAL_DIRECTORY.test(directory) || directory.split("/").includes(".."))) {
-      problems.push(`local_tools.directories 至多 ${PLUGIN_LOCAL_TOOLS_LIMITS.directories} 个，每个是以 ~/ 或 / 开头、不含 .. 的路径`);
+      problems.push(`local_tools.directories 每个是以 ~/ 或 / 开头、不含 .. 的路径`);
     }
   }
   if (value.custom_executables !== undefined && value.custom_executables !== true) problems.push("local_tools.custom_executables 只能写 true");

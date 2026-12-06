@@ -55,7 +55,7 @@ test("Jelly receives a handed-over spark as one note, once; it reads back as a J
   const read = await jelly.invoke(jellyContentActions.read, { item_id: first.subject.id });
   assert.equal(read.title, "发布会预热"); assert.match(read.body, /倒计时海报提前一周放出/); assert.match(read.body, /来自：灵光 · 发布会预热/);
   assert.deepEqual(jellyContentActions.receive.action.subject_kinds, ["jelly_note"], "the station's content is Jelly notes");
-  assert.deepEqual((await jelly.invoke(jellyContentActions.list, {})).map(item => item.item_id), [first.subject.id]);
+  assert.deepEqual((await jelly.invoke(jellyContentActions.list, {})).items.map(item => item.item_id), [first.subject.id]);
 });
 
 test("RAC-1685 / B2 L1 a reading is kept whole however long and is not said to be cut, and a title keeps 200 whole Unicode characters", async () => {

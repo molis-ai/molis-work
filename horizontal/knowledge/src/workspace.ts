@@ -1,6 +1,6 @@
 import { retainActionAuthority, type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectDirectoryActions, projectDirectoryErrors, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
-import { KNOWLEDGE_GLOB_MAX_FILES, KNOWLEDGE_GLOB_MAX_FOLDERS, KNOWLEDGE_PROVIDER_ID, type KnowledgeGlobRequest, type KnowledgeGlobResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { KNOWLEDGE_PROVIDER_ID, type KnowledgeGlobRequest, type KnowledgeGlobResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import {
   parseWorkspaceFileSubjectId,
   resolveWorkspaceFileSubject,
@@ -10,11 +10,10 @@ import {
   WORKSPACE_SKIPPED_FOLDERS,
   type WorkspaceFileResult,
 } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { knowledgeErrors, reasonText } from "./errors.js";
+import { knowledgeErrors, reasonOf } from "./errors.js";
 import { pathPattern } from "./glob.js";
 import type { KnowledgeAccess } from "./index.js";
 
-const DEFAULT_GLOB_LIMIT = 100;
 const SKIPPED = new Set<string>(WORKSPACE_SKIPPED_FOLDERS);
 type Origin = { capability_id: string; version: number };
 
@@ -29,21 +28,19 @@ const NOT_TEXT: Record<Exclude<WorkspaceFileResult["outcome"], "text" | "directo
  */
 export class KnowledgeWorkspace {
   /** Files whose path matches the pattern, walking only folders that could hold a match; bounded in files and folders listed. */
-  async glob(access: KnowledgeAccess, input: KnowledgeGlobRequest, origin: Origin, cap = KNOWLEDGE_GLOB_MAX_FILES): Promise<KnowledgeGlobResponse> {
+  async glob(access: KnowledgeAccess, input: KnowledgeGlobRequest, origin: Origin): Promise<KnowledgeGlobResponse> {
     const pattern = pathPattern(input.pattern);
     if (!pattern) throw knowledgeErrors.invalid("路径模式要相对于工作目录，不能以 / 开头或含 ..");
-    const limit = Math.min(cap, Math.max(1, input.limit ?? DEFAULT_GLOB_LIMIT));
+    const limit = input.limit ?? Infinity;
     const { invoke, folders } = await this.reader(access, origin, input.workspace_id);
     const result: KnowledgeGlobResponse = { files: [], more: false, unread: [] };
-    let listed = 0;
     for (const folder of folders) {
       const queue: string[][] = pattern.starts.map(start => [...start]);
       while (queue.length) {
         (access.workspace ?? access.caller).signal?.throwIfAborted();
         access.caller.signal?.throwIfAborted();
         const path = queue.shift()!;
-        if (listed >= KNOWLEDGE_GLOB_MAX_FOLDERS || result.files.length >= limit) { result.more = true; break; }
-        listed += 1;
+        if (result.files.length >= limit) { result.more = true; break; }
         const read = await invoke({ workspace_id: folder.workspace_id, path, kind: "directory" }).catch((error: unknown) => {
           (access.workspace ?? access.caller).signal?.throwIfAborted();
           access.caller.signal?.throwIfAborted();
@@ -52,7 +49,7 @@ export class KnowledgeWorkspace {
         });
         if (read.outcome !== "directory") {
           // A starting folder the pattern names but the project does not have is simply not there.
-          if (read.outcome !== "missing") result.unread.push({ workspace_id: folder.workspace_id, path: path.join("/"), reason: "error" in read ? reasonText(String((read.error as Error)?.message ?? read.error)) : NOT_TEXT[read.outcome as keyof typeof NOT_TEXT] ?? "读不了这个目录" });
+          if (read.outcome !== "missing") result.unread.push({ workspace_id: folder.workspace_id, path: path.join("/"), reason: "error" in read ? reasonOf(read.error) : NOT_TEXT[read.outcome as keyof typeof NOT_TEXT] ?? "读不了这个目录" });
           continue;
         }
         result.more ||= read.truncated;
@@ -79,7 +76,7 @@ export class KnowledgeWorkspace {
     // Read from this device's folder for the id; the reference, and the subject handed back, keep the id they were written with.
     const read = await invoke({ workspace_id: folders[0]!.workspace_id, path: named.path, kind: "text" });
     if (read.outcome !== "text") throw knowledgeErrors.unreadable(read.outcome in NOT_TEXT ? NOT_TEXT[read.outcome as keyof typeof NOT_TEXT] : "这个文件不能按文字读取");
-    return { subject, revision: read.fingerprint, title: named.path.join("/"), content: read.text, truncated: false };
+    return { subject, revision: read.fingerprint, title: named.path.join("/"), content: read.text, truncated: false, next_cursor: null };
   }
 
   /**

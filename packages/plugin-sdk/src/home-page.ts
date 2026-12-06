@@ -1,7 +1,6 @@
-import { Buffer } from "node:buffer";
 import { parseExactActionReferences } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginErrors, type PluginDeclarationProblem } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { HOME_PAGE_DRAFT_SCHEMA, HOME_PAGE_LIMITS, type HomePageDraft } from "@molis-ai/molis-work-contracts/services/home";
+import { HOME_PAGE_DRAFT_SCHEMA, type HomePageDraft } from "@molis-ai/molis-work-contracts/services/home";
 import { assertJsonMatches } from "./json-schema.js";
 import { packagePathProblem } from "./skill-declarations.js";
 
@@ -31,18 +30,16 @@ function draftShapeProblem(value: unknown): PluginDeclarationProblem | undefined
 
 function fileProblems(draft: HomePageDraft): PluginDeclarationProblem[] {
   const problems: PluginDeclarationProblem[] = [], seen = new Set<string>();
-  let totalBytes = 0;
+
   for (const [index, file] of draft.files.entries()) {
     const path = `$.files[${index}]`;
     const problem = packagePathProblem(file.path);
     if (problem) problems.push({ path: `${path}.path`, reason: problem });
     if (seen.has(file.path)) problems.push({ path: `${path}.path`, reason: "文件路径重复" });
     seen.add(file.path);
-    const bytes = Buffer.byteLength(file.text, "utf8");
-    if (bytes > HOME_PAGE_LIMITS.fileBytes) problems.push({ path: `${path}.text`, reason: "单个页面文件的 UTF-8 正文不能超过 1 MiB" });
-    totalBytes += bytes;
+
+
   }
-  if (totalBytes > HOME_PAGE_LIMITS.totalBytes) problems.push({ path: "$.files", reason: "页面文件的 UTF-8 正文合计不能超过 4 MiB" });
   const entryProblem = packagePathProblem(draft.entry);
   if (entryProblem || draft.files.find(file => file.path === draft.entry)?.media_type !== "text/html") {
     problems.push({ path: "$.entry", reason: entryProblem ?? "入口须指向清单中的 HTML 文件" });

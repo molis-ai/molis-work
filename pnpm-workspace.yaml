@@ -9,6 +9,10 @@ packages:
   - 'plugins/official-integrations/*'
   - 'tooling/plugin-cli'
 
+# Let Pages observe a newly placed native caret before ProseMirror restores focus.
+patchedDependencies:
+  prosemirror-view@1.42.4: plugins/native/pages/patches/prosemirror-view@1.42.4.patch
+
 # readable-stream 2 pins safe-buffer 5.1.2 while newer string_decoder pins 5.2.1.
 # The installer flattens runtime dependencies by package name, and 5.2.1 keeps the 5.1 API.
 overrides:

@@ -1,7 +1,17 @@
+import { fileURLToPath } from "node:url";
+import { buildSync } from "esbuild";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest, type PluginPackageBundle, type PluginPackagePayload } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { signPluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 import { newPublisher } from "./plugin-publisher.js";
+
+// Signed fixtures run as standalone modules in the ExtensionHost, so embed the same public reader as a packaged plugin.
+let subjectHelpers: string | undefined;
+export function withSubjectReader(entry: string): string {
+  subjectHelpers ??= buildSync({ stdin: { contents: 'export { subjectContext } from "@molis-ai/molis-work-contracts/platform/actions";', resolveDir: fileURLToPath(new URL("../../", import.meta.url)) },
+    bundle: true, write: false, platform: "node", format: "iife", globalName: "fixtureSubjects" }).outputFiles[0]!.text;
+  return subjectHelpers + "\n" + entry;
+}
 
 export { fixturePublisher, newPublisher } from "./plugin-publisher.js";
 

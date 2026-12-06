@@ -21,11 +21,11 @@ import { configurationIn, writeConfigurationIn, type CodingSessionRecord } from 
 import { sessionState, type CodingSessionState } from "./projection.js";
 import { projectDirectories, projectFolders } from "./project-folders.js";
 import { inspectCodingEnvironment } from "./environment-prep.js";
-import { ActionError, defineErrorCodes, parseExactActionReferences, searchEntriesPage } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes, parseExactActionReferences } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent, agentTextMaterialContent, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentInputActions } from "@molis-ai/molis-work-contracts/services/agent-inputs";
-import { QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
+import { searchEntriesPage, QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
 
 /** A control for a round this session does not have, or for one that has ended (a second tab answering after the first, AC-08). */
 const codingRunErrors = defineErrorCodes("coding", { run_not_found: "not_found", round_ended: "conflict" });
@@ -177,11 +177,11 @@ const ROUTES: RouteMaker[] = [
   // in another plugin). Its revision moves with every round, so a holder can tell the session went on since.
   (a) => {
     const { projectId, route } = a;
-    return route("coding.search-entries", async (request, _api, execution, beforeWrite) => {
+    return route("coding.search-entries", async (request, _api, execution, beforeWrite, control) => {
       const records = execution.sessions.list(projectId).filter(record => !record.archived);
       await execution.goalTitles.read(records.flatMap(record => record.goal_id ? [record.goal_id] : []), beforeWrite);
       return searchEntriesPage(records.map(record => codingSessionEntry(record, record.goal_id ? execution.goalTitles.known(record.goal_id) : undefined)), { cursor: typeof request.query.cursor === "string" && request.query.cursor ? request.query.cursor : null,
-        limit: Math.min(500, Math.max(1, Number(request.query.limit ?? 500) || 500)) });
+        limit: Number(request.query.limit ?? 500) }, control.reader);
     });
   },
   (a) => {
@@ -203,7 +203,7 @@ const ROUTES: RouteMaker[] = [
       return { subject, state };
     });
   },
-  (a) => a.route("coding.subject", (request, _api, execution, beforeWrite) => codingSessionSubject(a, request, execution, beforeWrite)),
+  (a) => a.route("coding.subject", (request, _api, execution, beforeWrite, control) => codingSessionSubject(a, request, execution, beforeWrite, control.reader)),
   // Like /compact: the next round starts from the digest of earlier rounds instead of replaying them verbatim.
   (a) => {
     const { context, route } = a;

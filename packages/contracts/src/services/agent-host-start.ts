@@ -620,8 +620,7 @@ interface AgentStartInputFields {
   /** Images for the model to see in this Run; refused when the selected model is marked as not seeing images. */
   image_materials?: AgentImageMaterial[];
   /**
-   * Exact references: the starting plugin's own `agent.skills`, or Skills of the shared catalog (`skills.catalog.list@1`), at most
-   * `SKILL_BODY_READ_MAX_REFS`. What to load, not who named them: a `manual` Skill is read only if the Host's frozen named list for
+   * Exact references: the starting plugin's own `agent.skills`, or Skills of the shared catalog (`skills.catalog.list@1`), once each. What to load, not who named them: a `manual` Skill is read only if the Host's frozen named list for
    * this round has it (specs/capability-pack/contract-design.md §3.1).
    */
   skills?: SkillRef[];

@@ -1,6 +1,7 @@
+import { resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { resolveActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import { } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isSurfaceFallbackReader } from "@molis-ai/molis-work-service-surfaces";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 import type { MolisWorkLocalHost } from "./project-host.js";

@@ -146,8 +146,6 @@ export interface FrozenFocus {
   readonly frozen_at: string;
 }
 
-/** Limits on what a plugin publishes as tools (`ContextTools`); anything beyond them is dropped. */
-export const CONTEXT_TOOL_LIMITS = { groups: 6, items: 24, label: 24 } as const;
 
 /** Letters a tool may show as its face, besides an icon name from the design system. */
 export type ContextToolGlyph = "B" | "I" | "U" | "S" | "H1" | "H2" | "H3" | "A";
@@ -292,8 +290,6 @@ export interface ContextualJudgeResponse {
   };
 }
 
-/** The most a person's own sentence can add to a draft, and the most of a passage a draft keeps. */
-export const CONTEXTUAL_DRAFT_LIMITS = { said: 600, kept: 10_000 } as const;
 
 /**
  * A creation entry's input, drafted for the thing in hand or for a sentence the person wrote (context-program §6,

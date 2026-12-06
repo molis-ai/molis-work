@@ -102,10 +102,9 @@ export const ROLE_TEMPLATE_SCHEMA = {
   properties: {
     title: TEXT_REF_SCHEMA,
     instructions: { type: "string", maxLength: 20_000 },
-    host_tools: { type: ["array", "null"], maxItems: 100, items: { type: "string" } },
+    host_tools: { type: ["array", "null"], items: { type: "string" } },
     action_tools: {
       type: ["array", "null"],
-      maxItems: 100,
       items: { ...ACTION_REFERENCE_SCHEMA, required: ["capability_id", "version", "provider_id"] },
     },
     skills: {
@@ -270,7 +269,7 @@ export function parseCharacterContent(value: unknown): CharacterContent {
 
 export function parseCharacterTools(value: unknown): string[] | null {
   if (value === null) return null;
-  if (!Array.isArray(value) || value.length > 100 || value.some(tool => typeof tool !== "string"
+  if (!Array.isArray(value) || value.some(tool => typeof tool !== "string"
     || !/^[a-z][a-z0-9-]{0,79}$/.test(tool)) || new Set(value).size !== value.length) throw new Error("Character 工具范围无效或重复");
   return [...value] as string[];
 }

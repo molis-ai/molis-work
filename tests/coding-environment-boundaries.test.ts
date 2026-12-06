@@ -11,7 +11,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 import { setProjectOutputFolder } from "./fixtures/project-directories-http.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
 
-type State = { environment_readiness: { status: string; is_git_repo?: boolean; head_commit?: string | null; worktrees?: { active: number } } };
+type State = { environment_readiness: { status: string; is_git_repo?: boolean; script_names?: string[]; head_commit?: string | null; worktrees?: { active: number } } };
 const pathOf = (project: string) => `/projects/${project}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/state`;
 
 for (const action of [gitActions.inspect, workspaceReadActions.file, gitActions.writersList]) {
@@ -31,7 +31,7 @@ for (const action of [gitActions.inspect, workspaceReadActions.file, gitActions.
   });
 }
 
-test("QEA-55 · empty, uncreated and unborn directories remain valid; a genuinely truncated listing is unavailable", { timeout: 60_000 }, async t => {
+test("QEA-55 · empty, uncreated and unborn directories remain valid; a large directory includes its package manifest", { timeout: 60_000 }, async t => {
   // Match the normal Web Host's lazy default-directory owner; the bare fixture does not install this port.
   const home = await openTestHome(t, { host: { prepareDirectory: (project, workspace, mode) => withCatalog({ homeDirectory: home.home }, catalog => catalog.prepareWorkspaceDirectory(project, workspace, mode)) } });
   const withCatalog = home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog);
@@ -46,10 +46,12 @@ test("QEA-55 · empty, uncreated and unborn directories remain valid; a genuinel
   await setProjectOutputFolder(home.web, unborn.project_id, gitDir);
   const freshGit = (await home.web.get<State>(pathOf(unborn.project_id))).environment_readiness;
   assert.equal(freshGit.status, "ready"); assert.equal(freshGit.is_git_repo, true); assert.equal(freshGit.head_commit, null);
-  const large = await home.createProject("Truncated listing", ["coding"]), largeDir = join(home.home, "large"); await fs.mkdir(largeDir);
+  const large = await home.createProject("Complete listing", ["coding"]), largeDir = join(home.home, "large"); await fs.mkdir(largeDir);
   for (let batch = 0; batch < 11; batch++) await Promise.all(Array.from({ length: 100 }, (_, i) => fs.writeFile(join(largeDir, `file-${batch}-${i}`), "")));
+  await fs.writeFile(join(largeDir, "package.json"), JSON.stringify({ scripts: { build: "tsc" } }));
   await setProjectOutputFolder(home.web, large.project_id, largeDir);
-  assert.equal((await home.web.get<State>(pathOf(large.project_id))).environment_readiness.status, "unavailable");
+  const directory = (await home.web.get<State>(pathOf(large.project_id))).environment_readiness;
+  assert.deepEqual([directory.status, directory.script_names], ["ready", ["build"]]);
 });
 
 test("QEA-55 · a server-observed abandoned inspection cannot leave a successful or null cached result", { timeout: 60_000 }, async t => {

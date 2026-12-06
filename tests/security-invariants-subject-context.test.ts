@@ -3,7 +3,6 @@
 // platform prompt assembly and `goals.work_prompt`): a Manifest that still writes the field is read as if it were absent and gains nothing.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { UI_SUBJECT_CONTEXT_LIMIT } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { parsePluginManifest, subjectContextAction, subjectContextInput, subjectContextText } from "@molis-ai/molis-work-plugin-sdk";
 import { feedManifest, feedQueryActions } from "@molis-ai/molis-work-plugin-feed";
 import { goalsManifest } from "@molis-ai/molis-work-plugin-goals";
@@ -77,11 +76,9 @@ test("GAS-02 Feed gives a Goal's text through its own read for the person alone,
   assert.equal(goalsManifest.actions?.some(entry => entry.capability_id === "goals.work_prompt"), false);
 });
 
-test("GAS-01 the page receives a plugin's text trimmed and cut to the limit, and nothing for any other answer", () => {
+test("SLIM-20 GAS-01 the page receives the whole nonblank answer including Unicode past 12000 units", () => {
   assert.equal(subjectContextText({ source_context: "  原文  " }), "原文");
   for (const answer of [null, undefined, "原文", {}, { source_context: 3 }, { source_context: "   " }]) assert.equal(subjectContextText(answer), null);
-  const long = "字".repeat(UI_SUBJECT_CONTEXT_LIMIT - 1) + "😀😀";
-  const cut = subjectContextText({ source_context: long })!;
-  assert.ok(cut.length <= UI_SUBJECT_CONTEXT_LIMIT && cut.endsWith("…"), "cut to the limit and marked");
-  assert.doesNotMatch(cut, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/u, "no half of a character is left");
+  const long = "字".repeat(11_999) + "😀😀" + "完整末尾";
+  assert.equal(subjectContextText({ source_context: long }), long);
 });

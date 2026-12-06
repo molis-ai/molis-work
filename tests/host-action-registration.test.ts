@@ -93,18 +93,19 @@ test("PG035-03 the person, the Agent, workflows and MCP clients neither see nor 
   assert.equal(seen.calls.length, 0);
 });
 
-test("PG035-04 the draft's input is its schema's: no plugin id from the input, no empty or oversized material", async t => {
+test("PG035-04 the draft's input is its schema's: no plugin id from the input, material must be nonblank and reaches the model in full", async t => {
   const { seen, drafter } = await draftSetup(t);
   const actions = drafter.actions(DEMO_PROJECT_ID);
   for (const [label, input] of [
     ["material of whitespace only", { ...INPUT, material: " \n\t " }],
-    ["material over 60,000 characters", { ...INPUT, material: "字".repeat(60_001) }],
     ["no prompt", { purpose: INPUT.purpose, material: INPUT.material }],
   ] as const) {
-    await assert.rejects(actions.invoke(draft, input), { code: "actions.input_invalid" }, label);
+    await assert.rejects(actions.invoke<unknown, AgentDraftTextResult>(draft, input), { code: "actions.input_invalid" }, label);
   }
   assert.equal(seen.calls.length, 0, "no refused input reached the draft");
-  assert.deepEqual(await actions.invoke(draft, { ...INPUT, material: "字".repeat(60_000) }), ANSWER, "the limit itself is accepted");
+  const material = "字".repeat(60_000) + "末";
+  assert.deepEqual(await actions.invoke(draft, { ...INPUT, material }), ANSWER);
+  assert.equal(seen.calls.at(-1)?.input.material, material);
   // W1-b: a plugin id or instructions of the caller's own are not the draft's input, so they are dropped before the handler: the draft is
   // the caller's, under the registered instructions.
   const before = seen.calls.length;

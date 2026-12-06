@@ -213,7 +213,8 @@ test("SPC-C07: write CAS and batch readback keep both original receipts and inde
     { by: "request", operation: "revert", request_id: "another-undo" },
   ];
   assertActionInput(readInput, { queries });
-  reject(readInput, { queries: [{ by: "request", request_id: write.request_id }] }, { queries: Array(129).fill(queries[0]) });
+  reject(readInput, { queries: [{ by: "request", request_id: write.request_id }] });
+  assertActionInput(readInput, { queries: Array.from({ length: 129 }, (_, index) => ({ by: "request", operation: "adopt", request_id: `adopt-${index}` })) });
   const adopted = { outcome: "created", subject, revision: "owner-4" } as const;
   const reverted = { outcome: "restored", subject, revision: "owner-5" } as const;
   const current = { state: "present", value: editedNote.body, revision: "owner-6", origin: null } as const;

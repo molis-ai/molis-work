@@ -31,7 +31,7 @@ Jelly 是日历和随手记，在个人空间或哪个项目里启用，就在�
 - 每次写入只在一个事务里改它要改的那几行，落在它们此刻的内容上；同一条语句仍按刚读到的 `revision` 条件写，防止同一时刻的两次写互相覆盖。
 - 改日程和写随手记互不锁表。
 - 同步按行进行（`src/replication.ts`），键是 `["jelly", 种类, id]`。
-- 总览（`src/overview.ts`）从未完成的单次日程和滚动窗口内的重复日程生成 `event` 行，带上已设置的提醒。日程写入及同步接收都在同一事务内更新这些行。Jelly 自行保留最多 500 条日程摘要，优先保留进行中和即将开始的日程。日历页从日程原表读取，可以翻到总览窗口以外。
+- 总览（`src/overview.ts`）从未完成的单次日程和滚动窗口内的重复日程生成 `event` 行，带上已设置的提醒。日程写入及同步接收都在同一事务内更新这些行。Jelly 在 Manifest 声明向前展开 90 天的重复日程，按系列所在时区续展；单次日程不设条数上限。日历页从日程原表读取，可以翻到总览窗口以外。
 
 ## 动作
 
@@ -46,7 +46,7 @@ Jelly 是日历和随手记，在个人空间或哪个项目里启用，就在�
 - **其余 3 项**：搜索提供的 `jelly.search.entries`，以及两项对象读取 `jelly.item.subject.read`、`jelly.note.subject.read`。
 - **内容站点**：`jelly.content.*`（`src/content-actions.ts`）接收别处交来的纯文本或 Markdown 笔记，例如灵光的「转成 Jelly 笔记」。
 
-`calendar.list`、`note.days` 和 `note.list` 接受 `cursor` 和 `page_size`。首请求可省略两者，每页默认 100 条。调用方保留原筛选条件，把返回的 `next_cursor` 传给下一次请求，从 `items` 取本页内容，直到 `next_cursor` 为 `null`。日历和月历圆点会读完当前日期范围；随手记列表可点「显示更多随手记」，日历右栏只取所选日期最近编辑的一篇。搜索索引沿用公共搜索合同的 `limit`、`entries` 和 `collection_revision`，工作流内容站点按公共合同返回全部可选笔记。
+`calendar.list`、`note.days` 和 `note.list` 接受 `cursor` 和 `page_size`。首请求可省略两者，每页默认 100 条。调用方保留原筛选条件，把返回的 `next_cursor` 传给下一次请求，从 `items` 取本页内容，直到 `next_cursor` 为 `null`。日历和月历圆点会读完当前日期范围；随手记列表可点「显示更多随手记」，日历右栏只取所选日期最近编辑的一篇。搜索索引沿用公共搜索合同的 `limit`、`entries` 和 `collection_revision`，工作流内容站点按公共合同分页返回可选笔记。
 
 ## 刷新
 
@@ -65,6 +65,8 @@ Jelly 页面、搜索来源和日程总览在切回可见时重读本地数据�
 - 新建日程的撤销是 `jelly.item.discard`：只在新建后没改过时删除，改过就不删并说明。
 
 ## 开发要求
+
+重复日程的 `event_window_days` 和发生项展开共用本插件的一份声明。未完成的单次日程在业务事务里独立写入总览。
 
 - 负责：每个分区的日历和随手记，以及它们在总览表里的摘要行；作为内容站点接收交来的笔记。
 - 不负责：原 Jelly App 的数据、项目 Goal 事实、模型调用、第二个运行时。
@@ -88,3 +90,5 @@ Jelly 页面、搜索来源和日程总览在切回可见时重读本地数据�
 - 相关手册：[skills/molis-plugin-dev/SKILL.md](../../../skills/molis-plugin-dev/SKILL.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
 
 项目回收检查：项目里的日程和随手记在该项目的分区库里，随项目删除；个人空间里的不受影响。同步适配器对任何项目都回答「没有未结算的内容」。
+
+The workflow station reads notes in update order with the note ID as tie breaker. Its cursor remains usable after the previous page’s last note is deleted.

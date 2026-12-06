@@ -1,5 +1,5 @@
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
-import { PRESENTATION_FORM_KINDS, PRESENTATION_LIMITS, SURFACE_SLOT_KINDS } from '@molis-ai/molis-work-contracts/platform/presentation';
+import { PRESENTATION_FORM_KINDS, SURFACE_SLOT_KINDS } from '@molis-ai/molis-work-contracts/platform/presentation';
 import type { ReplicaDatabase } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
 import { isRecord } from '@molis-ai/molis-work-plugin-sdk';
 import type { SQLInputValue } from 'node:sqlite';
@@ -27,7 +27,7 @@ function correction(input: unknown) {
   if (!hasSubject && (row.subject_kind !== '' || row.subject_id !== '')) throw invalid();
   if (row.correction === 'form' && (PRESENTATION_FORM_KINDS as readonly unknown[]).includes(row.form) && row.position === null) return row;
   if (row.correction === 'pin' && hasSubject && row.form === null && Number.isInteger(row.position)
-    && Number(row.position) >= 0 && Number(row.position) < PRESENTATION_LIMITS.values_subjects) return row;
+    && Number(row.position) >= 0) return row;
   if ((row.correction === 'reset' || row.correction === 'remove' && hasSubject) && row.form === null && row.position === null) return row;
   throw invalid();
 }

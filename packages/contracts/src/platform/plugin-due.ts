@@ -1,3 +1,4 @@
+import type { Page, PageRequest } from "./refresh.js";
 import type { PersonSettingRecord } from "../services/person-settings.js";
 
 /** A plugin can reserve this due entry to rebuild its projection from current business rows after waking, even after a long shutdown. */
@@ -17,10 +18,10 @@ export interface PluginDueEntry {
 
 /** `services.due`: a per-partition instance's own entries. The owner (installation, plugin, partition) is the platform's stamp, never the plugin's word. */
 export interface PluginDueClient {
-  /** Registers or moves one entry; the same key again moves it. At most `DUE_ENTRY_LIMIT` per installation and partition. */
+  /** Registers or moves one entry; the same key again moves it. */
   register(entry: PluginDueEntry): PluginDueEntry;
   cancel(entryKey: string): boolean;
-  list(): PluginDueEntry[];
+  list(page?: PageRequest): Page<PluginDueEntry>;
 }
 
 /** One entry handed to the plugin when it falls due. `late`: it was reached well after its time (the Host was off or asleep). */

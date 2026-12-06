@@ -2,7 +2,7 @@ import { CONVERSATION_ATTACHMENT_IMAGE_TYPES } from "@molis-ai/molis-work-contra
 import type { ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AGENT_REASONING_EFFORTS, type AgentImageMaterial, type AgentReasoningEffort, type AgentRunControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AGENT_INPUT_KEY_PATTERN, AGENT_INPUT_SOURCES, AGENT_STEER_MODES, type AgentInputSend, type AgentInputSource, type AgentSteerMode } from "@molis-ai/molis-work-contracts/services/agent-inputs";
-import { QUESTION_LIMITS, questionAnswer as cardAnswer } from "@molis-ai/molis-work-plugin-sdk";
+import { questionAnswer as cardAnswer } from "@molis-ai/molis-work-plugin-sdk";
 import { codingWriterAssignments } from "./writers.js";
 import type { CodingModelChoice } from "./models.js";
 import { codingFailure } from "./words.js";
@@ -14,7 +14,9 @@ const identity = {
 };
 /** A string the handler's text() accepts: present, within the cap, and not only spaces. */
 const words = (maximum: number) => ({ type: "string", minLength: 1, maxLength: maximum, pattern: "\\S" });
-const reference = { type: "string", maxLength: QUESTION_LIMITS.maxReferenceChars };
+const REFERENCE_FIELD_CHARS = 200;
+const REFERENCE_SELECTION_SIZE = 20;
+const reference = { type: "string", maxLength: REFERENCE_FIELD_CHARS };
 /** A choice question's picks, or the value of any other question: words, a date or a moment as text, a number, picked objects, or nothing. */
 const answerItem = { oneOf: [{
   type: "object", required: ["question", "indexes"],
@@ -24,7 +26,7 @@ const answerItem = { oneOf: [{
     other: { type: "string", maxLength: 500 },
   },
 }, { type: "object", required: ["question", "value"],
-  properties: { question: { type: "integer" }, value: { oneOf: [{ type: "string", maxLength: 2000 }, { type: "number" }, { type: "null" }, { type: "array", maxItems: QUESTION_LIMITS.maxReferences, items: {
+  properties: { question: { type: "integer" }, value: { oneOf: [{ type: "string", maxLength: 2000 }, { type: "number" }, { type: "null" }, { type: "array", maxItems: REFERENCE_SELECTION_SIZE, items: {
     type: "object", required: ["kind", "id", "label"], properties: { kind: reference, id: reference, label: reference } } }] } } }],
 };
 function controlBranch(kind: string, extra: Record<string, unknown>, required: readonly string[]): ActionSchema {
@@ -117,12 +119,12 @@ export function codingBudgetSelection(value: unknown): {tokens:number}|null {
   return {tokens};
 }
 
-/** Picked objects as a reference question's answer: within the SDK's limits, each a kind, an id and a label as text. */
+/** Picked objects as a reference question's answer: within this Coding form’s selection limits, each a kind, an id and a label as text. */
 function pickedObjects(given: unknown[]): Array<{ kind: string; id: string; label: string }> {
-  if (given.length > QUESTION_LIMITS.maxReferences) throw codingFailure("coding.server.pick-limit", { count: QUESTION_LIMITS.maxReferences });
+  if (given.length > REFERENCE_SELECTION_SIZE) throw codingFailure("coding.server.pick-limit", { count: REFERENCE_SELECTION_SIZE });
   return given.map(item => {
     const { kind, id, label } = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
-    if (![kind, id, label].every(field => typeof field === "string" && field.length <= QUESTION_LIMITS.maxReferenceChars)) throw codingFailure("coding.server.pick-shape");
+    if (![kind, id, label].every(field => typeof field === "string" && field.length <= REFERENCE_FIELD_CHARS)) throw codingFailure("coding.server.pick-shape");
     return { kind: kind as string, id: id as string, label: label as string };
   });
 }

@@ -4,17 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { hostTextGeneration } from "@molis-ai/molis-work-app-local-host";
-import { MODEL_DATA_MAX_CHARS, composeInstructedPrompt, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { composeInstructedPrompt, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { pagesActions, type PagesInputSnapshot } from "@molis-ai/molis-work-plugin-pages";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { pagesTestPorts } from "./fixtures/pages-actions.js";
 
-// RAC-2739/RAC-2740 (T-360): `PAGES_MATERIALS_JSON_MAX_CHARS = 175,700` is derived in a comment from the Host's prompt limit
-// (`标题：` + an 80-character title + `\n用户要求：` + 4,000-character requirements + `\n\n` + `fencedMaterials` untrusted notice and
-// nonce fence + the JSON, all under the Host's data limit). This file pins that derivation to the Host's real limit: the worst prompt
-// Pages can build is checked against the Host's own number (its public `hostTextGeneration` port, which refuses only what its own limit
-// refuses) and against `MODEL_DATA_MAX_CHARS`, and the JSON boundary is checked through the real `pages.generate` action (175,700
-// characters run, one more is refused). No number from the Host is written down here.
+// Pages owns the size of its generation batches. Its largest accepted material must reach the Host and the model intact.
 const PROJECT = "prompt-budget-project";
 const titleChars = 80, instructionsChars = 4_000, jsonChars = 175_700, bodyChars = 100_000;
 const snapshot = (body: string): PagesInputSnapshot => ({ entry_id: "entry", item_id: "item", revision: 1, title: "材料", body,
@@ -36,7 +31,7 @@ async function fixture(t: test.TestContext) {
   return { store, actions, prompts };
 }
 
-test("RAC-2739/RAC-2740 the worst materials JSON Pages can accept builds a prompt inside the Host's own prompt limits", async t => {
+test("RAC-2739/RAC-2740 the largest materials Pages accepts are forwarded to its model", async t => {
   const f = await fixture(t), overhead = JSON.stringify([snapshot("")]).length;
   // The body stays at the 100,000-character limit; each quote adds one JSON character (`\"`), so the JSON comes to exactly 175,800.
   const quotes = jsonChars - overhead - bodyChars;
@@ -48,9 +43,9 @@ test("RAC-2739/RAC-2740 the worst materials JSON Pages can accept builds a promp
   const prompt = f.prompts[0]!;
   // What the Host's text port actually receives: the instruction resolved for this call, then the data after it.
   const dataChars = [...prompt.data].length, fullChars = [...composeInstructedPrompt(prompt.instruction.body, prompt.data)].length;
-  assert.ok(dataChars <= MODEL_DATA_MAX_CHARS, `the worst data (${dataChars}) stays under the Host's public data limit (${MODEL_DATA_MAX_CHARS})`);
+  assert.ok(dataChars >= jsonChars, "the prompt includes the complete material");
   assert.ok(fullChars > dataChars, "the instruction adds to what the Host counts");
-  // The Host's own port is the check for its own limit: a prompt its limit refuses would fail with the length message before the model.
+  // Dispatch through the production Host port with an observable model resolver.
   let inferenceCalls = 0;
   const port = hostTextGeneration({ env: { MOLIS_WORK_TEXT_API_KEY: "test-key", MOLIS_WORK_TEXT_BASE_URL: "https://model.invalid",
     MOLIS_WORK_TEXT_MODEL: "test-model", MOLIS_WORK_TEXT_API_FORMAT: "anthropic-messages" },
@@ -58,8 +53,8 @@ test("RAC-2739/RAC-2740 the worst materials JSON Pages can accept builds a promp
   assert.ok(port, "the Host offers its text port");
   await assert.rejects(port(composeInstructedPrompt(prompt.instruction.body, prompt.data)), (error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);
-    assert.doesNotMatch(message, /写作输入为空或过长/u, `the Host's own limit does not refuse the worst prompt (${fullChars} characters)`);
-    assert.match(message, /模型请求失败|模型请求超时|stub model was reached/u, "the worst prompt passed the Host's length check and only the stub model failed");
+    assert.doesNotMatch(message, /写作输入为空/u, `the Host accepts Pages' complete prompt (${fullChars} characters)`);
+    assert.match(message, /模型请求失败|模型请求超时|stub model was reached/u, "the full request reached model resolution");
     return true;
   });
   assert.equal(inferenceCalls, 1, "the Host reached the injected resolveInference stub exactly once");

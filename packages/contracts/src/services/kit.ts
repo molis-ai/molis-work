@@ -3,7 +3,7 @@ import { defineErrorCodes, type ActionDefinition, type ActionSchema } from "../p
 import { inputSchemaFor } from "../platform/action-input.js";
 import { objectSchema as object } from "../platform/object-schema.js";
 import {
-  KIT_ENTRY_SCHEMA, KIT_LIMITS, KIT_MANAGE_LINK_SCHEMA, KIT_PACK_ID_SCHEMA, KIT_PLUGIN_SOURCE_SCHEMA, KIT_UPGRADED_SCHEMA, KIT_VERSION_SCHEMA,
+  KIT_ENTRY_SCHEMA, KIT_MANAGE_LINK_SCHEMA, KIT_PACK_ID_SCHEMA, KIT_PLUGIN_SOURCE_SCHEMA, KIT_UPGRADED_SCHEMA, KIT_VERSION_SCHEMA,
   type KitEntry, type KitEntryKey, type KitKind, type KitManageLink, type KitPackId, type KitReportedEntry, type KitSource, type KitVersion,
 } from "../platform/kit-report.js";
 import type { PromptOverridesFile, SkillRef } from "./agent-definitions.js";
@@ -118,18 +118,18 @@ export const kitErrors = defineErrorCodes("kit", {
   report_invalid: "invalid",
 });
 
-const id = { type: "string", minLength: 1, maxLength: 200 } as const;
-const text = { type: "string", maxLength: KIT_LIMITS.descriptionChars } as const;
-const keys = { type: "array", items: { type: "string", minLength: 1, maxLength: 420 } } as const;
+const id = { type: "string", minLength: 1 } as const;
+const text = { type: "string" } as const;
+const keys = { type: "array", items: { type: "string", minLength: 1 } } as const;
 const PACK_STATE_SCHEMA = { oneOf: [object({ kind: { const: "uninstalled" } }), object({ kind: { const: "disabled" } }),
   object({ kind: { const: "unknown" }, issues: { type: "array", minItems: 1, items: { type: "integer", minimum: 0 } } }),
   object({ kind: { const: "attention" }, items: { type: "array", minItems: 1, items: object({ entry: keys.items, reason: id }) } }),
   object({ kind: { const: "active" } })] };
 /** `KitPack`, closed. */
 export const KIT_PACK_SCHEMA: ActionSchema = object({
-  pack_id: KIT_PACK_ID_SCHEMA, kind: { enum: ["plugin", "builtin", "characters"] }, name: { ...id, maxLength: KIT_LIMITS.nameChars }, description: text,
+  pack_id: KIT_PACK_ID_SCHEMA, kind: { enum: ["plugin", "builtin", "characters"] }, name: id, description: text,
   source: KIT_PLUGIN_SOURCE_SCHEMA, version: KIT_VERSION_SCHEMA, upgraded: KIT_UPGRADED_SCHEMA, state: PACK_STATE_SCHEMA,
-  roles: { type: "array", maxItems: KIT_LIMITS.rolesPerPack, items: object({ role: keys.items, prompts: keys }) }, skills: keys, mcp: keys, tools: keys,
+  roles: { type: "array", items: object({ role: keys.items, prompts: keys }) }, skills: keys, mcp: keys, tools: keys,
   manage: KIT_MANAGE_LINK_SCHEMA, export: object({ package: { type: "boolean" }, prompt_overrides: { type: "boolean" }, references: { type: "boolean" } }),
 }, ["pack_id", "kind", "name", "description", "state", "roles", "skills", "mcp", "tools", "export"]);
 
@@ -146,6 +146,6 @@ export const kitCatalogActions = {
     kind: "query", scope: "home", effect: "read", scheduling: "concurrent", audiences: ["user"], permissions: [KIT_READ_PERMISSION], subject_kinds: [],
     input_schema: inputSchemaFor<KitCatalogListRequest>()(object({})),
     output_schema: object({ packs: { type: "array", items: KIT_PACK_SCHEMA }, entries: { type: "array", items: KIT_ENTRY_SCHEMA },
-      scenes: { type: "array", maxItems: 200, items: SKILL_SCENE_CHOICE_SCHEMA },
-      issues: { type: "array", items: object({ provider_id: id, title: { ...id, maxLength: KIT_LIMITS.nameChars }, message: text }) } }, ["packs", "entries", "issues"]) } } as ActionDefinition<KitCatalogListRequest, KitCatalog>,
+      scenes: { type: "array", items: SKILL_SCENE_CHOICE_SCHEMA },
+      issues: { type: "array", items: object({ provider_id: id, title: id, message: text }) } }, ["packs", "entries", "issues"]) } } as ActionDefinition<KitCatalogListRequest, KitCatalog>,
 };

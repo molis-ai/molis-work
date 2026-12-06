@@ -323,7 +323,15 @@ test("UPP-33 the personal space and each partition's own libraries are backed up
   assert.equal(readNote(f.home, PERSONAL_SPACE_PROJECT_ID), "个人空间里记下的", "the personal space's own library comes back");
   assert.equal(readNote(f.home, f.projectA), "项目 A 里记下的", "and project A's");
   const restored = openDueRegistry(f.home);
-  try { assert.deepEqual(restored.entries().map(entry => [entry.partition_id, entry.entry_key]), [[PERSONAL_SPACE_PROJECT_ID, "r"]]); } finally { restored.close(); }
+  try {
+    let page = restored.entries();
+    const entries = [...page.items];
+    while (page.next_cursor !== null) {
+      page = restored.entries({ cursor: page.next_cursor });
+      entries.push(...page.items);
+    }
+    assert.deepEqual(entries.map(entry => [entry.partition_id, entry.entry_key]), [[PERSONAL_SPACE_PROJECT_ID, "r"]]);
+  } finally { restored.close(); }
 });
 
 test("UPP-33 S-personal-partition-reserved a snapshot or restore refuses partitions out of place: projects/personal/*, a main library of another root, orphan libraries, a missing catalog", { timeout: 120_000 }, async t => {

@@ -30,13 +30,13 @@ const id = { type: "string", minLength: 1 } as const;
 const token = { ...id, pattern: "^[a-zA-Z0-9_-]+$" };
 const instant = { ...id, format: "date-time" } as const;
 export const DUE_REMINDER_WINDOW_SCHEMA = { type: "object", properties: { from: instant, to: instant }, required: ["from", "to"] } as const;
-export const DUE_REMINDER_SCHEMA = { type: "object", properties: { reminder_id: { ...id, maxLength: 200 }, due_at: instant, title: { ...id, maxLength: 300 },
-  subject: { anyOf: [{ type: "null" }, ACTION_SUBJECT_SCHEMA] }, project_id: { type: ["string", "null"], maxLength: 120 },
+export const DUE_REMINDER_SCHEMA = { type: "object", properties: { reminder_id: id, due_at: instant, title: id,
+  subject: { anyOf: [{ type: "null" }, ACTION_SUBJECT_SCHEMA] }, project_id: { type: ["string", "null"] },
   open: { anyOf: [{ type: "null" }, { type: "object", properties: { surface: token, id }, required: ["surface", "id"] }] } },
   required: ["reminder_id", "due_at", "title", "subject", "project_id", "open"] };
 export const DUE_REMINDER_COLLECTION_SCHEMA = { type: "object", properties: {
   source: { type: "object", properties: { surface: token, title: id }, required: ["surface", "title"] },
-  reminders: { type: "array", maxItems: 100, items: DUE_REMINDER_SCHEMA } }, required: ["source", "reminders"] };
+  reminders: { type: "array", items: DUE_REMINDER_SCHEMA } }, required: ["source", "reminders"] };
 
 export function defineDueRemindersAction(capabilityId: string, version: number, kinds: string[], title: string, permissions: string[]): ActionDefinition<DueReminderWindow, DueReminderCollection> {
   return { capability_id: capabilityId, version: version, operation: "query", action: { title, description: "列出用户自己设的、到期时间落在窗口内的提醒；只读，不改变提醒状态。", kind: "query", effect: "read", scope: "home", scheduling: "concurrent",

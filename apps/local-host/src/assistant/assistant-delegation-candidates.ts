@@ -1,7 +1,6 @@
 import { type ActionCallContext, type ActionExecutionContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDeepStrictEqual } from "node:util";
 import type { PresentationValues } from "@molis-ai/molis-work-contracts/platform/presentation";
-import { PRESENTATION_LIMITS } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AgentDelegationActionChoice, AgentDelegationCandidate, AgentDelegationOperationScope, AgentDelegationScope } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { canonicalJsonText, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
@@ -44,8 +43,6 @@ class CandidateTargets {
 
   async read(host: MolisWorkLocalHost, context: ActionCallContext, work: StoredWork): Promise<void> {
     const project = work.project_ref, client = project ? host.actionClient(project, false) : host.homeActionClient();
-    const distinct = new Set([...this.#read.values()].flatMap(rows => rows.map(({ kind, id }) => JSON.stringify([kind, id]))));
-    if (distinct.size > PRESENTATION_LIMITS.values_subjects) throw assistantErrors.limit("一次最多选择 50 个授权对象");
     for (const [reader, rows] of this.#read) {
       const subjects = new Map(rows.map(({ kind, id }) => [JSON.stringify([kind, id]), { kind, id }]));
       const input = { subjects: [...subjects.values()], fields: [...new Set(rows.map(row => row.field))] };

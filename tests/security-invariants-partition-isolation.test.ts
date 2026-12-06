@@ -1,5 +1,6 @@
 import { refreshedOverview } from "./fixtures/overview-read.js";
-import type { OverviewReadResult } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { OverviewKind, OverviewReadResult } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
@@ -299,9 +300,9 @@ test("UPP-34 a row written past the SDK is left out of the overview; the plugin'
   const libraries = partitionOverviewLibraries(home, [{ partition_id: a, plugins: [{ install_id: "todo-install", manifest: overviewManifest }] }]);
   const services = new PartitionPlatformServices({ home, assembly: { acquire: async () => { throw new Error("nothing is woken to read the overview"); } } });
   try {
-    const { rows } = services.readOverview(person, libraries, () => ({ readable: [a], grants: [] }));
+    const { items: rows } = services.readOverview(person, libraries, () => ({ readable: [a], grants: [] }));
     assert.deepEqual(rows.map(row => row.row_id), ["a1"], "the two malformed rows are left out, and reading does not fail");
-    assert.deepEqual(services.due.entries().map(entry => [entry.entry_key, entry.due_at]), [["task:a1", "2026-12-01T08:00:00.000Z"]], "and a1 still rings");
+    assert.deepEqual(services.due.entries().items.map(entry => [entry.entry_key, entry.due_at]), [["task:a1", "2026-12-01T08:00:00.000Z"]], "and a1 still rings");
   } finally { services.close(); }
 }));
 
@@ -313,6 +314,35 @@ test("UPP-06 S-partition-isolation the overview does not read a library that a l
   assert.deepEqual(libraries.map(library => library.partition_id), [b], "A's link into B is not read as A's, so B's rows are never stamped A's");
 }));
 
+// One item per page exercises continuation with the existing two-project fixtures.
+function allPageItems<T>(read: (request: PageRequest) => Page<T>): T[] {
+  const items: T[] = [];
+  let cursor: string | null = null;
+  do {
+    const page = read({ page_size: 1, cursor });
+    items.push(...page.items);
+    cursor = page.next_cursor;
+  } while (cursor !== null);
+  return items;
+}
+
+async function refreshedOverviewItems(read: (request: PageRequest) => OverviewReadResult | Promise<OverviewReadResult>) {
+  let page = await refreshedOverview(() => read({ page_size: 1 }));
+  const items = [...page.items];
+  while (page.next_cursor !== null) {
+    page = await read({ page_size: 1, cursor: page.next_cursor });
+    items.push(...page.items);
+  }
+  return items;
+}
+
+function duePartitionsForInstall(home: string, installId: string) {
+  const due = openDueRegistry(home);
+  try {
+    return allPageItems(page => due.entries(page)).filter(entry => entry.install_id === installId).map(entry => entry.partition_id);
+  } finally { due.close(); }
+}
+
 test("UPP-06 S-partition-isolation the overview gives the person what they can read, the assistant only granted partitions and fields, and every other caller nothing", async () => withPartitions(async (home, a, b) => {
   writeTasks(home, a, [{ id: "a1", title: "A 的待办" }]);
   writeTasks(home, b, [{ id: "b1", title: "B 的待办" }]);
@@ -321,16 +351,16 @@ test("UPP-06 S-partition-isolation the overview gives the person what they can r
   try {
     let grants = [{ partition_id: a, fields: ["due_at" as const] }];
     const now = () => ({ readable: [a, b], grants });
-    const { rows: byPerson } = await refreshedOverview(() => services.readOverview(person, libraries, now));
+    const byPerson = await refreshedOverviewItems(page => services.readOverview(person, libraries, now, page));
     assert.deepEqual(byPerson.map(row => [row.partition_id, row.fields.title]).sort(), [[a, "A 的待办"], [b, "B 的待办"]].sort(), "the person reads A and B");
     assert.deepEqual(byPerson[0]!.install_id, "todo-install", "the installation is the platform's stamp");
-    const { rows: byAssistant } = services.readOverview(assistant, libraries, now);
+    const byAssistant = allPageItems(page => services.readOverview(assistant, libraries, now, page));
     assert.deepEqual(byAssistant.map(row => [row.partition_id, row.fields]), [[a, { due_at: "2026-12-01T09:00:00.000Z" }]], "the assistant gets A's due date, not its title, and nothing of B");
     let calls = 0;
     const revokedInFlight = () => ({ readable: [a, b], grants: calls++ === 0 ? grants : [] });
-    assert.deepEqual(services.readOverview(assistant, libraries, revokedInFlight).rows, [], "a grant revoked while the read was under way is not delivered");
+    assert.deepEqual(allPageItems(page => services.readOverview(assistant, libraries, revokedInFlight, page)), [], "a grant revoked while the read was under way is not delivered");
     grants = [];
-    assert.deepEqual(services.readOverview(assistant, libraries, now).rows, [], "and the next read has nothing either");
+    assert.deepEqual(allPageItems(page => services.readOverview(assistant, libraries, now, page)), [], "and the next read has nothing either");
     for (const [label, caller] of [
       ["a project Agent", { ...assistant, actor_id: "agent:runtime-1", project_id: a }],
       ["an MCP client", { ...person, audience: "mcp", actor_kind: "runtime" }],
@@ -338,7 +368,8 @@ test("UPP-06 S-partition-isolation the overview gives the person what they can r
       ["a plugin", { ...person, audience: "plugin", actor_kind: "runtime", plugin_install_id: "todo-install" }],
       ["a call handed on by a plugin", { ...person, delegated_by: "todo-install" }],
     ] as const) assert.throws(() => services.readOverview(caller as ActionCallContext, libraries, now), forbidden, label);
-    assert.deepEqual(services.readOverview(person, libraries, () => ({ readable: [b], grants: [] })).rows.map(row => row.partition_id), [b], "the person only what they can read now");
+    const onlyB = allPageItems(page => services.readOverview(person, libraries, () => ({ readable: [b], grants: [] }), page));
+    assert.deepEqual(onlyB.map(row => row.partition_id), [b], "the person only what they can read now");
   } finally { services.close(); }
 }));
 
@@ -348,28 +379,30 @@ test("UPP-34 S-partition-wake-scope a synchronized write into a dormant partitio
   const libraries = partitionOverviewLibraries(home, [a, b].map(partition_id => ({ partition_id, plugins: [{ install_id: "todo-install", manifest: overviewManifest }] })));
   const started: string[] = [];
   const services = new PartitionPlatformServices({ home, assembly: { acquire: async (plugin, partition) => { started.push(`${plugin}@${partition}`); throw new Error("not in this test"); } } });
+  const access = () => ({ readable: [a, b], grants: [] });
   try {
-    assert.equal((await refreshedOverview(() => services.readOverview(person, libraries, () => ({ readable: [a, b], grants: [] })))).rows.length, 2);
-    assert.deepEqual(services.due.entries().map(entry => [entry.partition_id, entry.source, entry.entry_key]), [[b, "overview", "task:b1"]],
+    assert.equal((await refreshedOverviewItems(page => services.readOverview(person, libraries, access, page))).length, 2);
+    const entries = allPageItems(page => services.due.entries(page));
+    assert.deepEqual(entries.map(entry => [entry.partition_id, entry.source, entry.entry_key]), [[b, "overview", "task:b1"]],
       "the reminder time read from B's table is a due entry of B: one synced in rings too");
     // Sync writes into A while it is dormant: the platform only marks it, and reads it on the next open.
     writeTasks(home, a, [{ id: "a2", title: "同步来的" }]);
     services.partitionChanged(a);
     const readOne = services.overview.refresh.bind(services.overview), read: string[] = [];
     services.overview.refresh = library => { read.push(library.partition_id); return readOne(library); };
-    const reopened = services.readOverview(person, libraries, () => ({ readable: [a, b], grants: [] }));
+    const reopened = allPageItems(page => services.readOverview(person, libraries, access, page));
     assert.deepEqual(read, [a], "only the dirty library is read");
-    assert.deepEqual(reopened.rows.filter(row => row.partition_id === a).map(row => row.fields.title).sort(), ["同步来的", "第一条"]);
+    assert.deepEqual(reopened.filter(row => row.partition_id === a).map(row => row.fields.title).sort(), ["同步来的", "第一条"]);
     // A rebuild (the index lost, as after a restore) reads every library again, read-only.
     services.close();
     rmSync(join(home, "search"), { recursive: true, force: true });
     const rebuilt = new PartitionPlatformServices({ home, assembly: { acquire: async () => { throw new Error("unused"); } } });
-    try { assert.equal((await refreshedOverview(() => rebuilt.readOverview(person, libraries, () => ({ readable: [a, b], grants: [] })))).rows.length, 3); } finally { rebuilt.close(); }
+    try { assert.equal((await refreshedOverviewItems(page => rebuilt.readOverview(person, libraries, access, page))).length, 3); } finally { rebuilt.close(); }
     assert.deepEqual(started, [], "no instance and no supervisor was started for any of it");
   } finally { try { services.close(); } catch { /* closed above */ } }
 }));
 
-test("UPP-34 the SDK checks row format, the Manifest names only kinds, and the platform pages through all 501 rows read-only", async () => withPartitions(async (home, a) => {
+test("UPP-34 the overview table: the SDK checks row format and retains every valid row, the Manifest names only kinds, and the platform pages through all 501 rows read-only", async () => withPartitions(async (home, a) => {
   // Read the way a Manifest file is read, so a shape the contract does not have (an unknown kind, a column map) reaches the checks.
   const manifest = (fields: object): PartitionDeclarationFields => JSON.parse(JSON.stringify({ plugin_uuid: OVERVIEW_PLUGIN, ...fields }));
   assert.deepEqual(partitionDeclarationProblems(overviewManifest), []);
@@ -385,12 +418,24 @@ test("UPP-34 the SDK checks row format, the Manifest names only kinds, and the p
   const libraries = partitionOverviewLibraries(home, [{ partition_id: a, plugins: [{ install_id: "todo-install", manifest: overviewManifest }] }]);
   const services = new PartitionPlatformServices({ home, assembly: { acquire: async () => { throw new Error("reading the overview must not start the plugin"); } } });
   try {
-    const { rows } = services.readOverview(person, libraries, () => ({ readable: [a], grants: [] }), { kinds: ["task"], limit: 501 });
-    assert.deepEqual(rows.map(row => row.row_id).sort(), ["ok", ...many.map(row => row.id)].sort());
+    const paged: string[] = [];
+    let cursor: string | null = null, pages = 0;
+    do {
+      const page: OverviewReadResult = services.readOverview(person, libraries, () => ({ readable: [a], grants: [] }), { kinds: ["task"], page_size: 200, cursor });
+      paged.push(...page.items.map(row => row.row_id));
+      cursor = page.next_cursor;
+      pages += 1;
+    } while (cursor !== null);
+    assert.ok(pages > 1, "the 501 rows come back over more than one page");
+    assert.deepEqual(paged.sort(), ["ok", ...many.map(row => row.id)].sort());
   } finally { services.close(); }
   const file = join(partitionRoot(home, a), "libraries", `${OVERVIEW_PLUGIN}.db`);
   const reader = new DatabaseSync(file, { readOnly: true });
-  try { assert.throws(() => reader.exec(`DELETE FROM ${OVERVIEW_TABLE}`), /readonly/u, "the platform's connection cannot write the plugin's table"); } finally { reader.close(); }
+  try {
+    const ids = reader.prepare(`SELECT row_id FROM ${OVERVIEW_TABLE} WHERE kind = 'task'`).all().map(row => row.row_id);
+    assert.deepEqual(new Set(ids), new Set(["ok", ...many.map(row => row.id)]));
+    assert.throws(() => reader.exec(`DELETE FROM ${OVERVIEW_TABLE}`), /readonly/u, "the platform's connection cannot write the plugin's table");
+  } finally { reader.close(); }
 }));
 
 // S-partition-wake-scope for due entries (§6.1): the one due timer wakes the (plugin, partition) an entry belongs to and nothing else.
@@ -437,7 +482,8 @@ test("UPP-32 S-partition-wake-scope batch 108 on the Host: a Todo reminder and a
   await remind(a, "A 到点", soon);
   await remind(b, "B 明天", later);
   await remind(c, "C 明天", later);
-  await until("the reminders are in the due registry", () => [a, b, c].every(p => services.due.entries(p.project_id).length === 1));
+  const dueIn = (p: typeof a) => allPageItems(page => services.due.entries({ ...page, partition_id: p.project_id }));
+  await until("the reminders are in the due registry", () => [a, b, c].every(p => dueIn(p).length === 1));
   const imagesInstall = installIdentity(imagesManifest);
   const deadline = (p: typeof a, key: string, at: string) => services.registerDue({ install_id: imagesInstall, plugin_id: imagesManifest.plugin_uuid, partition_id: p.project_id }, { entry_key: key, due_at: at });
   deadline(b, "job:probe", soon);
@@ -450,16 +496,16 @@ test("UPP-32 S-partition-wake-scope batch 108 on the Host: a Todo reminder and a
   assert.deepEqual(host.assembly.instances(), [], "no instance runs before the time");
   assert.deepEqual(f.host.projects(), [], "and no project is open");
 
-  const fallen = (p: typeof a, plugin: string) => services.due.entries(p.project_id).filter(entry => entry.plugin_id === plugin && Date.parse(entry.due_at) <= Date.parse(soon));
+  const fallen = (p: typeof a, plugin: string) => dueIn(p).filter(entry => entry.plugin_id === plugin && Date.parse(entry.due_at) <= Date.parse(soon));
   t.mock.timers.setTime(Date.parse(soon));
   await until("both fallen-due entries are settled", () => fallen(a, todoManifest.plugin_uuid).length === 0 && fallen(b, imagesManifest.plugin_uuid).length === 0);
   assert.deepEqual(host.assembly.instances().map(item => `${item.plugin_id}@${item.partition_id}`).sort(),
     [`${imagesManifest.plugin_uuid}@${b.project_id}`, `${todoManifest.plugin_uuid}@${a.project_id}`].sort(),
     "Todo wakes in A and Images in B; Todo in B, Images in A, C and the personal space stay asleep");
   assert.deepEqual(f.host.projects().map(project => project.project_id).sort(), [a.project_id, b.project_id].sort(), "only the woken partitions are opened; C stays closed");
-  assert.deepEqual(services.due.entries(c.project_id).map(entry => entry.due_at), [later, later], "C's entries still wait");
-  assert.deepEqual(services.due.entries(b.project_id).filter(entry => entry.plugin_id === todoManifest.plugin_uuid).map(entry => entry.due_at), [later], "B's reminder still waits");
-  assert.deepEqual(services.due.entries(a.project_id).filter(entry => entry.plugin_id === imagesManifest.plugin_uuid).map(entry => entry.entry_key), ["job:later"]);
+  assert.deepEqual(dueIn(c).map(entry => entry.due_at), [later, later], "C's entries still wait");
+  assert.deepEqual(dueIn(b).filter(entry => entry.plugin_id === todoManifest.plugin_uuid).map(entry => entry.due_at), [later], "B's reminder still waits");
+  assert.deepEqual(dueIn(a).filter(entry => entry.plugin_id === imagesManifest.plugin_uuid).map(entry => entry.entry_key), ["job:later"]);
 });
 
 // B2R-03/04. Use a wall-clock minute so the public calendar form, registry, timer and final notification agree.
@@ -479,7 +525,7 @@ test("UPP-32 a single Jelly event and a weekly occurrence due in a sleeping part
     { series: { ...schedule, title: "Recurring calendar reminder", weekdays: [when.getUTCDay() || 7] } })).series;
   const keys = ["event:" + item.id, "event:" + series.id + "@" + day].sort();
   const clock = assembly.services;
-  const due = () => clock.due.entries(a.project_id).filter(row => keys.includes(row.entry_key));
+  const due = () => clock.due.entries({ partition_id: a.project_id }).items.filter(row => keys.includes(row.entry_key));
   assert.deepEqual(due().map(row => row.due_at), [when.toISOString(), when.toISOString()]);
   const attempts = new Map<string, number>();
   t.after(onPartitionReminder(f.home, entry => {
@@ -504,7 +550,7 @@ test("UPP-32 a single Jelly event and a weekly occurrence due in a sleeping part
   assert.equal(response.status, 200);
   const delivered = (await response.json() as { notices: { open?: { project_id?: string; id?: string } }[] }).notices.filter(notice => notice.open?.project_id === a.project_id);
   for (const key of keys) assert.equal(delivered.filter(notice => JSON.stringify(notice).includes(key.slice(6))).length, 1, "one persistent notice for " + key);
-  assert.ok(clock.due.entries(a.project_id).some(row => row.entry_key === "overview:refresh"));
+  assert.ok(clock.due.entries({ partition_id: a.project_id }).items.some(row => row.entry_key === "overview:refresh"));
 });
 
 // Batch 107-1: the Host's per-partition assembly (`partition-plugin-host.ts`). A plugin with a library in each partition no longer runs on the
@@ -521,7 +567,7 @@ test("B2R-04 a dormant future series enters its reminder window after a ten-day 
   const { series } = await client.invoke(jellyActions.createSeries, { series: { title: "Beyond the original window", start_date: day, end_date: day,
     time_zone: "UTC", start_time: 600, end_time: 660, reminder_minutes: 5, weekdays: [date.getUTCDay() || 7] } });
   const registry = assembly.services.due, key = "event:" + series.id + "@" + day;
-  assert.ok(!registry.entries(a.project_id).some(row => row.entry_key === key));
+  assert.ok(!registry.entries({ partition_id: a.project_id }).items.some(row => row.entry_key === key));
   for (const project of [a, b]) await f.host.closeProject(project.reference);
   await assembly.assembly.stopPlugin(jellyManifest.plugin_uuid);
   // Stop the automatic arm in this clock-controlled case. Drive the same durable timer after the long shutdown.
@@ -532,14 +578,14 @@ test("B2R-04 a dormant future series enters its reminder window after a ten-day 
     const expected_revision = await projectPluginRevision(web, a.project_id);
     const result = await f.request(`/api/settings/projects/${encodeURIComponent(a.project_id)}/plugins`, { method, body: { plugin_id: "jelly", expected_revision } });
     assert.equal(result.status, 200);
-    assert.equal(registry.entries(a.project_id).some(row => row.entry_key === "overview:refresh"), method === "POST");
+    assert.equal(registry.entries({ partition_id: a.project_id }).items.some(row => row.entry_key === "overview:refresh"), method === "POST");
     assert.deepEqual(assembly.assembly.instances(), []);
   }
   t.mock.timers.enable({ apis: ["Date"], now: current + 10 * 86_400_000 });
   try {
     await assembly.services.timer.fire();
-    assert.equal(registry.entries(a.project_id).find(row => row.entry_key === key)?.due_at, day + "T09:55:00.000Z");
-    assert.ok(registry.entries(a.project_id).some(row => row.entry_key === "overview:refresh" && Date.parse(row.due_at) > Date.now()));
+    assert.equal(registry.entries({ partition_id: a.project_id }).items.find(row => row.entry_key === key)?.due_at, day + "T09:55:00.000Z");
+    assert.ok(registry.entries({ partition_id: a.project_id }).items.some(row => row.entry_key === "overview:refresh" && Date.parse(row.due_at) > Date.now()));
     assert.deepEqual(assembly.assembly.instances().map(row => [row.partition_id, row.plugin_id]), [[a.project_id, jellyManifest.plugin_uuid]]);
     t.mock.timers.setTime(Date.parse(day + "T09:55:00.000Z"));
     await assembly.services.timer.fire();
@@ -566,14 +612,14 @@ test("B2R-03 B2R-04 Jelly resumes beyond its original window and delivers only r
     keys.push(series.id + "@" + day);
   }
   const registry = assembly.services.due;
-  assert.ok(registry.entries(project.project_id).every(entry => !keys.some(key => entry.entry_key === "event:" + key)));
-  assert.ok(registry.entries(project.project_id).some(entry => entry.entry_key === "overview:refresh"));
+  assert.ok(registry.entries({ partition_id: project.project_id }).items.every(entry => !keys.some(key => entry.entry_key === "event:" + key)));
+  assert.ok(registry.entries({ partition_id: project.project_id }).items.some(entry => entry.entry_key === "overview:refresh"));
   await f.host.closeProject(project.reference);
   await assembly.assembly.stopPlugin(jellyManifest.plugin_uuid);
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse(dayAt(99) + "T09:55:00.000Z") });
   try {
     await assembly.services.timer.fire();
-    assert.deepEqual(registry.entries(project.project_id).filter(row => row.source === "overview").map(row => row.entry_key), ["event:" + keys[1]]);
+    assert.deepEqual(registry.entries({ partition_id: project.project_id }).items.filter(row => row.source === "overview").map(row => row.entry_key), ["event:" + keys[1]]);
     await assembly.services.timer.fire();
     await assembly.services.timer.fire();
     const response = await f.request("/api/assistant/notices");
@@ -648,7 +694,7 @@ test("UPP-21 batch 107 taking a plugin out of a partition stops its instance the
   assert.deepEqual(host.assembly.instances().filter(item => item.plugin_id === DATASET).map(item => item.partition_id), [b.project_id], "only A's instance stopped");
   const due = openDueRegistry(f.home);
   try {
-    assert.deepEqual(due.entries().filter(entry => entry.install_id === installId).map(entry => entry.partition_id), [b.project_id], "A's due entry went with it, B's stays");
+    assert.deepEqual(due.entries().items.filter(entry => entry.install_id === installId).map(entry => entry.partition_id), [b.project_id], "A's due entry went with it, B's stays");
   } finally { due.close(); }
   await assert.rejects(f.host.actionClient(a.reference).invoke(runtimePerson(DATASET_ACTION_PERMISSIONS, a.project_id), datasetActions.list, {}));
 });
@@ -679,7 +725,7 @@ test("UPP-21 S-partition-isolation a partition whose membership cannot be read s
       const state = await runningProjectPluginState(runtime.store, a.project_id);
       return [state?.platform, ...state?.partitions?.platforms() ?? []].flatMap(platform => platform ? [...platform.supervisor.enabledPluginIds()] : []);
     });
-    const dueIn = () => { const due = openDueRegistry(f.home); try { return due.entries().filter(entry => entry.install_id === installId).map(entry => entry.partition_id); } finally { due.close(); } };
+    const dueIn = () => duePartitionsForInstall(f.home, installId);
 
     await assert.rejects(second.actionClient(a.reference).invoke(runtimePerson(DATASET_ACTION_PERMISSIONS, a.project_id), datasetActions.list, {}),
       { code: /^actions\./ }, "a member is not started while membership cannot be read");
@@ -758,7 +804,7 @@ test("UPP-21 S-partition-isolation a partition the bound catalog no longer lists
     const state = await runningProjectPluginState(runtime.store, a.project_id);
     return [state?.platform, ...state?.partitions?.platforms() ?? []].flatMap(platform => platform ? [...platform.supervisor.enabledPluginIds()] : []).filter(id => shipped.has(id)).sort();
   });
-  const dueIn = () => { const due = openDueRegistry(f.home); try { return due.entries().filter(entry => entry.install_id === installId).map(entry => entry.partition_id); } finally { due.close(); } };
+  const dueIn = () => duePartitionsForInstall(f.home, installId);
   const wiringRows = () => f.host.withProject(a.reference, runtime => ["plugin_port_bindings", "plugin_input_groups"].flatMap(table => {
     try { return runtime.store.db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all().map(row => JSON.stringify({ table, row })); }
     catch (error) { if (/no such table/u.test(String(error))) return []; throw error; }
@@ -806,7 +852,7 @@ test("UPP-21 S-partition-isolation recycling a project, here or by a synced recy
   for (const p of [here, synced]) services.registerDue({ install_id: installId, plugin_id: DATASET, partition_id: p.project_id }, { entry_key: "k", due_at: new Date(Date.now() + 3_600_000).toISOString() });
   const running = () => host.assembly.instances().filter(item => item.plugin_id === DATASET).map(item => item.partition_id).sort();
   const open = () => f.host.projects().map(row => row.project_id).sort();
-  const dueIn = () => { const due = openDueRegistry(f.home); try { return due.entries().filter(entry => entry.install_id === installId).map(entry => entry.partition_id).sort(); } finally { due.close(); } };
+  const dueIn = () => duePartitionsForInstall(f.home, installId).sort();
   assert.deepEqual(running(), [here.project_id, synced.project_id, kept.project_id].sort());
   const closed = async (p: typeof here, how: string) => {
     assert.equal(running().includes(p.project_id), false, `${how}: the plugin instance stopped`);
@@ -1348,7 +1394,9 @@ test("UPP-06 S-partition-isolation overview.read@1: the person reads every parti
   const client = home.host.homeActionClient(), read = { ...overviewReadAction, provider_id: OVERVIEW_PROVIDER_ID };
   const person = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], project_id: null } as ActionCallContext;
   const assistant = { ...person, audience: "agent", actor_kind: "runtime", audit_actor_id: "assistant:work-1" } as ActionCallContext;
-  const rows = async (caller: ActionCallContext) => (await refreshedOverview(() => client.invoke(caller, read, { kinds: ["notification"] }) as Promise<OverviewReadResult>)).rows
+  const readKind = (caller: ActionCallContext, kind: OverviewKind) => refreshedOverviewItems(page =>
+    client.invoke(caller, read, { kinds: [kind], ...page }) as Promise<OverviewReadResult>);
+  const rows = async (caller: ActionCallContext) => (await readKind(caller, "notification"))
     .filter(row => row.install_id === ATTENTION_OVERVIEW_SOURCE).map(row => [row.partition_id, row.row_id, row.fields] as const).sort();
 
   const byPerson = await rows(person);
@@ -1366,7 +1414,7 @@ test("UPP-06 S-partition-isolation overview.read@1: the person reads every parti
 
   await write("2", [a, b].map(project => ({ partition_id: project.project_id, fields: ["title"] })));
   assert.equal((await rows(assistant)).length, 2);
-  const tasks = async () => (await refreshedOverview(() => client.invoke(assistant, read, { kinds: ["task"] }) as Promise<OverviewReadResult>)).rows.map(task => task.fields.title).sort();
+  const tasks = async () => (await readKind(assistant, "task")).map(task => task.fields.title).sort();
   assert.deepEqual(await tasks(), [a.project_id, b.project_id].sort());
   inaccessible = a.project_id;
   assert.deepEqual(await tasks(), [b.project_id], "the same live deny removes A from plugin summaries as from platform notifications");
@@ -1410,8 +1458,9 @@ test("UPP-06 S-partition-isolation AP-01 mainOverviewLibrary, attentionOverviewL
   const services = new PartitionPlatformServices({ home, assembly: { acquire: async () => { throw new Error("never woken"); } } });
   try {
     const forgedAttention = { partition_id: a, install_id: ATTENTION_OVERVIEW_SOURCE, plugin_id: ATTENTION_OVERVIEW_SOURCE, path: dbAPath, kinds: ["notification"] as const, table: "attention" as const };
-    assert.equal(services.overview.refresh(forgedAttention), null, "readAttentionLibrary refuses symlinked molis-work.db");
-    assert.deepEqual(services.readOverview(runtimePerson([], null), [forgedAttention], () => ({ readable: [a], grants: [] })).rows, []);
+    assert.deepEqual(services.overview.refresh(forgedAttention).next(), { done: true, value: null }, "readAttentionLibrary refuses symlinked molis-work.db");
+    const items = allPageItems(page => services.readOverview(runtimePerson([], null), [forgedAttention], () => ({ readable: [a], grants: [] }), page));
+    assert.deepEqual(items, []);
   } finally { services.close(); }
 }));
 
@@ -1439,7 +1488,7 @@ test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced
   } finally { todoLib.close(); }
   partitionChanged(f.home, a.project_id);
   assert.deepEqual(host.assembly.instances(), [], "partitionChanged wakes zero plugins");
-  assert.deepEqual(services.due.entries(a.project_id).map(entry => [entry.entry_key, entry.due_at]), [["task:synced-dormant-1", remindAt]],
+  assert.deepEqual(services.due.entries({ partition_id: a.project_id }).items.map(entry => [entry.entry_key, entry.due_at]), [["task:synced-dormant-1", remindAt]],
     "V11: synced reminder in dormant partition immediately populates due-registry without opening Overview");
 
   // B2R-03: disabling clears the timer. A later explicit enable restores the same future reminder before any overview read.
@@ -1451,7 +1500,7 @@ test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced
       method, body: { plugin_id: "todo", expected_revision },
     });
     assert.equal(result.status, 200);
-    assert.deepEqual(services.due.entries(a.project_id).map(entry => [entry.entry_key, entry.due_at]),
+    assert.deepEqual(services.due.entries({ partition_id: a.project_id }).items.map(entry => [entry.entry_key, entry.due_at]),
       method === "POST" ? [["task:synced-dormant-1", remindAt]] : []);
   }
   assert.deepEqual(host.assembly.instances(), [], "reading the retained projection never starts a plugin");
@@ -1494,8 +1543,8 @@ test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced
 
   const overviewSource = { home: f.home, reach: (partitionId: string) => f.host.projectPluginReach(partitionId) };
   const localPerson = runtimePerson([], null);
-  const thirdRead = await overviewRowsFor(overviewSource, localPerson, [{ project_id: a.project_id, display_name: "A" }], () => [], { kinds: ["task"], limit: 50 });
-  assert.ok(thirdRead?.rows.some(row => row.plugin_id === thirdPartyId && row.row_id === "ext-1"), "dormant third-party plugin row appears in overview without waking plugin");
+  const thirdRead = await overviewRowsFor(overviewSource, localPerson, [{ project_id: a.project_id, display_name: "A" }], () => [], { kinds: ["task"], page_size: 50 });
+  assert.ok(thirdRead?.items.some(row => row.plugin_id === thirdPartyId && row.row_id === "ext-1"), "dormant third-party plugin row appears in overview without waking plugin");
   assert.deepEqual(host.assembly.instances(), [], "still zero wakes");
 
   // A corrupt third-party release cannot suppress a healthy installation in the same partition.
@@ -1503,16 +1552,16 @@ test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced
   try { damaged.db.prepare("UPDATE plugin_runtime_release_artifacts SET artifact_json = ? WHERE plugin_id = ?").run("{}", thirdPartyId); }
   finally { damaged.db.close(); }
   partitionChanged(f.home, a.project_id, todoInstall);
-  const remaining = await overviewRowsFor(overviewSource, localPerson, [{ project_id: a.project_id, display_name: "A" }], () => [], { kinds: ["task"], limit: 50 });
+  const remaining = await overviewRowsFor(overviewSource, localPerson, [{ project_id: a.project_id, display_name: "A" }], () => [], { kinds: ["task"], page_size: 50 });
   assert.ok(remaining);
-  assert.ok(remaining.rows.some(row => row.install_id === todoInstall));
-  assert.ok(!remaining.rows.some(row => row.install_id === thirdInstallId));
+  assert.ok(remaining.items.some(row => row.install_id === todoInstall));
+  assert.ok(!remaining.items.some(row => row.install_id === thirdInstallId));
 
   // AP-10: recheckPartitions / live readable drops rows from a partition removed mid-read.
-  const liveRecheck = await overviewRowsFor(overviewSource, localPerson, [{ project_id: a.project_id, display_name: "A" }], () => [], { kinds: ["task"], limit: 50 }, {
+  const liveRecheck = await overviewRowsFor(overviewSource, localPerson, [{ project_id: a.project_id, display_name: "A" }], () => [], { kinds: ["task"], page_size: 50 }, {
     recheckPartitions: async () => [],
   });
-  assert.deepEqual(liveRecheck?.rows, [], "partition removed before recheck delivers zero rows");
+  assert.deepEqual(liveRecheck?.items, [], "partition removed before recheck delivers zero rows");
 
   // AP-06: disabling a main-DB plugin (Schedule) clears both search.db overview_rows and <partition>/molis-work.db plugin_overview_rows.
   const { scheduleManifest } = await import("@molis-ai/molis-work-plugin-schedule");
@@ -1523,18 +1572,18 @@ test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced
       VALUES (?, 'scheduled_run', 'stale-schedule-1', '旧定时运行', '2026-11-27T09:00:00.000Z', '2026-11-26T10:00:00.000Z')`).run(scheduleInstallId);
   } finally { mainDb.close(); }
   partitionChanged(f.home, a.project_id, scheduleInstallId);
-  const beforeDisable = await overviewRowsFor(overviewSource, localPerson, [{ project_id: a.project_id, display_name: "A" }], () => [], { kinds: ["scheduled_run"], limit: 50 });
-  assert.ok(beforeDisable?.rows.some(row => row.install_id === scheduleInstallId && row.row_id === "stale-schedule-1"));
+  const beforeDisable = await overviewRowsFor(overviewSource, localPerson, [{ project_id: a.project_id, display_name: "A" }], () => [], { kinds: ["scheduled_run"], page_size: 50 });
+  assert.ok(beforeDisable?.items.some(row => row.install_id === scheduleInstallId && row.row_id === "stale-schedule-1"));
   const revision = await projectPluginRevision(web, a.project_id);
   const activeProjects = [{ project_id: a.project_id, display_name: "A" }];
-  const afterDisable = await overviewRowsFor(overviewSource, localPerson, activeProjects, () => [], { kinds: ["scheduled_run"], limit: 50 }, {
+  const afterDisable = await overviewRowsFor(overviewSource, localPerson, activeProjects, () => [], { kinds: ["scheduled_run"], page_size: 50 }, {
     recheckPartitions: async () => {
       const result = await f.request(`/api/settings/projects/${encodeURIComponent(a.project_id)}/plugins`, { method: "DELETE", body: { plugin_id: "schedule", expected_revision: revision } });
       assert.equal(result.status, 200);
       return activeProjects;
     },
   });
-  assert.ok(afterDisable && !afterDisable.rows.some(row => row.install_id === scheduleInstallId), "removing just the installation during the read drops its rows");
+  assert.ok(afterDisable && !afterDisable.items.some(row => row.install_id === scheduleInstallId), "removing just the installation during the read drops its rows");
   const verifyMain = new DatabaseSync(a.reference.storage_key, { readOnly: true });
   try {
     assert.deepEqual(verifyMain.prepare("SELECT row_id FROM plugin_overview_rows WHERE install_id = ?").all(scheduleInstallId), [],
@@ -1542,7 +1591,7 @@ test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced
   } finally { verifyMain.close(); }
   const verifySearch = openOverviewIndex({ homeDirectory: f.home, partitionRoot });
   try {
-    assert.deepEqual(verifySearch.rows({ partitions: [a.project_id], kinds: ["scheduled_run"], limit: 50 }).filter(row => row.install_id === scheduleInstallId), [],
+    assert.deepEqual(verifySearch.rows({ partitions: [a.project_id], kinds: ["scheduled_run"], page_size: 50 }).items.filter(row => row.install_id === scheduleInstallId), [],
       "and clears overview_rows in search.db");
   } finally { verifySearch.close(); }
 

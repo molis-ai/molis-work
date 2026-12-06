@@ -27,15 +27,15 @@ test("SPC-C06: the public role template schema accepts all eight content fields"
   assert.equal(validate(template), true, JSON.stringify(validate.errors));
 });
 
-test("SPC-C06: tool selections may be omitted, null or empty, with at most 100 entries", () => {
+test("SPC-C06: SLIM-20-L1m tool selections may be omitted, null, empty or include every chosen entry", () => {
   assertActionInput(ROLE_TEMPLATE_SCHEMA, minimalTemplate);
   assertActionInput(ROLE_TEMPLATE_SCHEMA, { ...minimalTemplate, host_tools: null, action_tools: null });
   assertActionInput(ROLE_TEMPLATE_SCHEMA, { ...minimalTemplate, host_tools: [], action_tools: [] });
   const hostTools = Array.from({ length: 100 }, (_, index) => `tool-${index}`);
   const actions = Array.from({ length: 100 }, (_, index) => ({ ...action, version: index + 1 }));
   assertActionInput(ROLE_TEMPLATE_SCHEMA, { ...minimalTemplate, host_tools: hostTools, action_tools: actions });
-  assertRejected({ ...minimalTemplate, host_tools: [...hostTools, "extra"] }, /\/host_tools maxItems/);
-  assertRejected({ ...minimalTemplate, action_tools: [...actions, { ...action, version: 101 }] }, /\/action_tools maxItems/);
+  const selected = { ...minimalTemplate, host_tools: [...hostTools, "extra"], action_tools: [...actions, { ...action, version: 101 }] };
+  assert.deepEqual(assertActionInput(ROLE_TEMPLATE_SCHEMA, selected), selected);
 });
 
 test("SPC-C06: title and instructions are required and use their declared wire types", () => {

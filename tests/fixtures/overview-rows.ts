@@ -1,5 +1,6 @@
-import { mainOverviewLibrary, openPluginProjectLibrary, overviewWriteJoiner, pluginOverviewFor, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
-import type { PluginInstanceRecord, PluginManifest, PluginOverviewRows } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { TestContext } from "node:test";
+import { mainOverviewLibrary, openPluginProjectLibrary, overviewWriteJoiner, pluginOverviewFor, runningPartitionPlatformServices, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import type { OverviewKind, PluginInstanceRecord, PluginManifest, PluginOverviewRows } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 
 /**
@@ -17,4 +18,31 @@ export async function writeMainOverviewRows(home: string, store: Pick<LocalProje
     overviewWriteJoiner(home, projectId, installId, () => mainOverviewLibrary(home, projectId, installId, manifest)));
   if (!client) throw new Error(`${manifest.plugin_uuid} 没有声明主库总览`);
   await library.transaction(async () => {}, tx => client.join(tx, write));
+}
+
+/** Read one row per page so observing both projects requires the Home reader to follow its cursor. */
+export function observeOverviewRows(t: TestContext, home: string, kind: OverviewKind, rowIds: readonly string[]): Promise<void> {
+  const index = runningPartitionPlatformServices(home)!.overview;
+  const read = index.read.bind(index);
+  const observed = Promise.withResolvers<void>();
+  const seen = new Set<string>();
+  const observe: typeof read = (reach, query = {}) => {
+    if (query.kinds && !query.kinds.includes(kind)) return read(reach, query);
+    if (query.cursor == null) seen.clear();
+    const page = read(reach, { ...query, page_size: 1 });
+    for (const row of page.items) if (row.kind === kind) seen.add(row.row_id);
+    if (rowIds.every(id => seen.has(id))) observed.resolve();
+    return page;
+  };
+  t.mock.method(index, "read", observe);
+  return observed.promise;
+}
+
+/** An early response (including a partial answer) must let the test release its held provider. */
+export async function beforeOverviewResponds(response: Promise<unknown>, ...signals: Promise<void>[]): Promise<void> {
+  const ready = await Promise.race([
+    Promise.all(signals).then(() => true),
+    response.then(() => false),
+  ]);
+  if (!ready) throw new Error("Overview request finished before the expected reads were observed");
 }

@@ -7,7 +7,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { codingRouteActions, runControl, type CodingModelChoice } from "@molis-ai/molis-work-plugin-coding";
-import { QUESTION_LIMITS, questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
+import { questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 // The page is typed TypeScript (src/browser); what it sends is read from the source of the module that sends it.
@@ -163,12 +163,12 @@ test("AC-05: picked objects pass the handler as they are; too many, a missing fi
   const goal = { kind: "goal", id: "g1", label: "内部试用" };
   assert.deepEqual(await with_([goal, { kind: "page", id: "p2", label: "发布笔记" }]), { ...asked, answers: [{ question: 0, value: [goal, { kind: "page", id: "p2", label: "发布笔记" }] }] });
   assert.deepEqual(await with_([]), { ...asked, answers: [{ question: 0, value: [] }] }, "an empty pick goes on for the Runtime to judge against its question");
-  const many = Array.from({ length: QUESTION_LIMITS.maxReferences + 1 }, (_, index) => ({ kind: "goal", id: `g${index}`, label: "x" }));
+  const many = Array.from({ length: 21 }, (_, index) => ({ kind: "goal", id: `g${index}`, label: "x" }));
   await assert.rejects(with_(many), /最多选/);
   await assert.doesNotReject(with_(many.slice(1)), "exactly the SDK's limit is taken");
   await assert.rejects(with_([{ kind: "goal", id: "g1" }]), /选中的对象格式无效/);
   await assert.rejects(with_([{ kind: "goal", id: 1, label: "x" }]), /选中的对象格式无效/);
-  await assert.rejects(with_([{ ...goal, label: "x".repeat(QUESTION_LIMITS.maxReferenceChars + 1) }]), /选中的对象格式无效/);
+  await assert.rejects(with_([{ ...goal, label: "x".repeat(201) }]), /选中的对象格式无效/);
   await assert.rejects(with_(["goal g1"]), /选中的对象格式无效/);
   await assert.rejects(runControl({ ...asked, answers: [{ question: 0, value: [goal], other: "x" }] }, async () => []), /问题的回答格式无效/);
 });

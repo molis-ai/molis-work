@@ -7,7 +7,7 @@ import { overviewColumns } from "@molis-ai/molis-work-plugin-sdk";
 import type { LibraryTransactionHooks } from "@molis-ai/molis-work-storage";
 import { joinPluginTransaction } from "./plugin-transaction.js";
 
-interface Statement { get(...parameters: unknown[]): unknown; run(...parameters: unknown[]): unknown }
+interface Statement { get(...parameters: unknown[]): unknown; run(...parameters: unknown[]): { changes: number | bigint } }
 interface Connection { prepare(sql: string): Statement }
 
 /**
@@ -61,15 +61,15 @@ export function pluginOverviewFor(manifest: PluginManifest, context: Pick<Plugin
         remove(kind, rowId) {
           const checkedKind = kindOf(kind);
           beforeWrite();
-          const result = db.prepare(`DELETE FROM ${OVERVIEW_MAIN_TABLE} WHERE install_id = ? AND kind = ? AND row_id = ? RETURNING 1`).get(install, checkedKind, rowId);
-          if (result) touch();
+          const result = db.prepare(`DELETE FROM ${OVERVIEW_MAIN_TABLE} WHERE install_id = ? AND kind = ? AND row_id = ?`).run(install, checkedKind, rowId);
+          if (result.changes) touch();
         },
         removePrefix(kind, prefix) {
           const checkedKind = kindOf(kind);
           if (!prefix) throw new ActionError("actions.input_invalid", "前缀不能为空");
           beforeWrite();
-          const result = db.prepare(`DELETE FROM ${OVERVIEW_MAIN_TABLE} WHERE install_id = ? AND kind = ? AND substr(row_id, 1, ?) = ? RETURNING 1`).get(install, checkedKind, prefix.length, prefix);
-          if (result) touch();
+          const result = db.prepare(`DELETE FROM ${OVERVIEW_MAIN_TABLE} WHERE install_id = ? AND kind = ? AND instr(row_id, ?) = 1`).run(install, checkedKind, prefix);
+          if (result.changes) touch();
         },
       };
       return write(Object.freeze(rows));
@@ -78,6 +78,6 @@ export function pluginOverviewFor(manifest: PluginManifest, context: Pick<Plugin
 }
 
 /** The platform's part of removing an installation from a partition's main database: its overview rows go with it, whatever happens to its data. */
-export function forgetMainOverviewRows(db: Connection, installId: string): void {
+export function forgetMainOverviewRows(db: { prepare(sql: string): { run(...parameters: unknown[]): unknown } }, installId: string): void {
   db.prepare(`DELETE FROM ${OVERVIEW_MAIN_TABLE} WHERE install_id = ?`).run(installId);
 }

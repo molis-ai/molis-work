@@ -1,26 +1,12 @@
 import { objectSchema } from "../platform/object-schema.js";
 
 export const OBSERVATION_LIMITS = {
-  facts_per_report: 100,
-  fact_name: 96,
-  stage: 64,
-  subjects: 16,
-  evidence: 16,
-  detail_keys: 32,
-  detail_text: 512,
-  ref_text: 256,
-  /** All content of one report together, as its texts' UTF-8 bytes; a larger report is turned down whole. */
-  report_content_bytes: 1024 * 1024,
-  /** Reports per actor, project and installation over a rolling minute (the platform's `max_calls_per_minute`). */
-  reports_per_minute: 60,
   /**
    * What one reporter (a plugin installation, or the shell) may have accepted in a UTC day, all its projects together. Past either, every
    * report is turned down until the day ends, and the coverage register keeps one `lost` stretch for that reporter, not one per fact name.
    */
   facts_per_reporter_day: 20_000,
   content_bytes_per_reporter_day: 64 * 1024 * 1024,
-  /** A snapshot larger than this, uncompressed, keeps only its digest and length, and is `missing: truncated`. */
-  snapshot_bytes: 4 * 1024 * 1024,
 } as const;
 
 /**
@@ -38,9 +24,9 @@ export const OBSERVATION_ENTRIES = ["workbench", "desktop", "assistant", "mcp", 
 /** The five user-facing record kinds (design §8), each bound to one `--mark-*` tone. */
 export const OBSERVATION_RECORD_KINDS = ["user", "ai", "content", "flow", "present"] as const;
 
-export const observationToken = { type: "string", minLength: 1, maxLength: OBSERVATION_LIMITS.ref_text } as const;
-export const observationNullableToken = { type: ["string", "null"], maxLength: OBSERVATION_LIMITS.ref_text } as const;
-export const observationVersion = { type: ["string", "integer"], maxLength: OBSERVATION_LIMITS.ref_text } as const;
+export const observationToken = { type: "string", minLength: 1 } as const;
+export const observationNullableToken = { type: ["string", "null"] } as const;
+export const observationVersion = { type: ["string", "integer"] } as const;
 
 /** Record filters shared by observation queries and saved evaluation samples. The action supplies its own use. */
 export const OBSERVATION_QUERY_FIELDS = {
@@ -53,7 +39,7 @@ export const OBSERVATION_QUERY_FIELDS = {
   run_id: observationToken,
   replay_id: observationToken,
   subject: objectSchema({ kind: observationToken, id: observationToken, version: observationVersion }, ["kind"]),
-  fact: { type: "string", minLength: 1, maxLength: OBSERVATION_LIMITS.fact_name },
+  fact: { type: "string", minLength: 1 },
   owner_kind: { enum: ["plugin", "service", "shell"] },
   owner_id: observationToken,
   entry: { enum: OBSERVATION_ENTRIES },
@@ -66,6 +52,6 @@ export const OBSERVATION_QUERY_FIELDS = {
   until: { type: "string" },
   platform_version: observationToken,
   after_seq: { type: "integer", minimum: 0 },
-  limit: { type: "integer", minimum: 1, maximum: 500 },
+  limit: { type: "integer", minimum: 1 },
   resolve_subjects: { type: "boolean" },
 } as const;

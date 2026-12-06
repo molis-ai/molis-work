@@ -139,6 +139,8 @@ Surface 的浏览器和电脑驱动按原 `HostSurfaceContext` 保留观察与�
 
 ## 开发要求
 
+总览动作以当前读者授权读取一页。后台任务与定时运行需要整份清单时，逐页读取并在交付前重查授权。插件的到期列表在数据库分页前按本次安装、分区和来源筛选。
+
 - Shell refresh uses the authenticated `GET /api/events` bus and its replay cursor. Derive the UUID, partition and echo identifier from the installation or page grant. Resolve named objects through the publishing installation’s local read action. Send the verified IDs together. If any object cannot be verified, send one whole-topic notice for that installation and partition with `subjects` omitted. Recheck the session, account, partition and activation for each delivery and replay. Late slice notices belong to the requesting web session and partition. The page grant names the mounted view. A direct page invocation owns its echo identifier only for that invocation. A stopped or revoked activation cannot complete a refresh or publish a late slice. See [Shell refresh delivery](#shell-refresh-delivery) for replay limits.
 
 技能保存即生效（决定 70）：表单在页面里改，`skills.authored.save@1` 签名安装「我的技能」包的下一版；回放（`skills.trials.run@1`）与「告诉助理怎么改」（`skills.authored.revise@1`）只调文字模型、什么都不保存。已知答案挂在已保存的技能上（`skill-cases.ts`，每个技能至多 `SKILL_CASES_MAX` 个，数量在写入事务里核）。回归 `tests/skill-workshop.test.ts`。
@@ -420,6 +422,14 @@ Skill保存由Host组合签名安装与Agent definitions结算：Home/Project共
 ### Team discussions
 
 The discussion sidebar uses the active personal space’s account lease and cloud endpoint. The owner publishes a project to a team; members select that shared project in their own sidebar. The Host keeps the account token, cached history and pending sends in their respective account scopes. Opening the sidebar starts incremental reads. Hiding it stops the polling loop. A rejected room loses its cached history and retains the author’s unsent text. For the two-Home browser check, see `examples/personal-sync-tools/desktop-im.test.mjs`.
+
+Workspace text and binary reads preserve the complete linked file. Incremental readers follow their file positions. A revision check hashes the observed file in chunks and reports concurrent edits.
+
+Text inference forwards complete prompts and system messages to the selected model. Callers choose their material budgets. Authorization and cancellation are checked on dispatch and return.
+
+Ordinary material uploads may exceed the archive budget. ZIP and DOCX imports count expanded bytes and decoded output across their archive entries. Notification delivery preserves producer fields through its transaction and deduplicates by sender, generation and key.
+
+The acceptance JSON transport buffers up to 256 KiB. Workspace text reads hash and decode fixed-size chunks, preserving multibyte characters across chunk boundaries.
 
 ### Shell refresh delivery
 

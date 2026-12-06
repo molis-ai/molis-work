@@ -1,5 +1,5 @@
 import type { TextRef } from "./ui-text.js";
-import type { PluginRefreshPolicy } from "./refresh.js";
+import type { Page, PageRequest, PluginRefreshPolicy } from "./refresh.js";
 import type { StateRingState } from "./ui-state-rings.js";
 import type { PluginDatabaseTransaction } from "./plugin-database.js";
 
@@ -21,10 +21,6 @@ export const OVERVIEW_TABLE = "molis_overview_rows";
  * (`services.overview.join`). A plugin never names it and reaches only its own rows.
  */
 export const OVERVIEW_MAIN_TABLE = "plugin_overview_rows";
-/** How far ahead a recurring event is laid out as occurrences; the plugin rolls the window forward before it ends. */
-export const OVERVIEW_EVENT_WINDOW_DAYS = 90;
-/** The longest title, summary and source, in UTF-16 code units. */
-export const OVERVIEW_TEXT_LIMITS = Object.freeze({ title: 500, summary: 2_000, source: 200, row_id: 200, tag: 64, tags: 16 });
 
 export const OVERVIEW_TASK_STATUSES = ["open", "done", "cancelled"] as const;
 export type OverviewTaskStatus = (typeof OVERVIEW_TASK_STATUSES)[number];
@@ -35,8 +31,8 @@ export const OVERVIEW_RUN_NEEDS = ["network", "model"] as const;
 export type OverviewRunNeed = (typeof OVERVIEW_RUN_NEEDS)[number];
 
 const OVERVIEW_COLUMNS_SQL = `kind TEXT NOT NULL CHECK (kind IN ('task', 'event', 'notification', 'brief', 'background_task', 'scheduled_run')),
-  row_id TEXT NOT NULL CHECK (length(row_id) BETWEEN 1 AND ${OVERVIEW_TEXT_LIMITS.row_id}),
-  title TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND ${OVERVIEW_TEXT_LIMITS.title}),
+  row_id TEXT NOT NULL CHECK (length(row_id) > 0),
+  title TEXT NOT NULL CHECK (length(title) > 0),
   status TEXT CHECK (status IS NULL OR status IN ('open', 'done', 'cancelled')),
   due_at TEXT,
   remind_at TEXT,
@@ -146,6 +142,8 @@ export interface PluginOverviewProjectionDeclaration {
   readonly refresh?: PluginRefreshPolicy;
   /** A retained partition library needs its owner to roll the window after enablement. Receives OVERVIEW_REFRESH_ENTRY_KEY through onDue. */
   readonly rolling_window?: true;
+  /** How many days of recurring events the owner projects ahead. Omit for no platform-defined horizon. */
+  readonly event_window_days?: number;
   /** Optional static one-line label shown in the overview (checked with the same TextRef rules as other Manifest directory titles). */
   readonly title_text?: TextRef;
 }
@@ -185,16 +183,14 @@ export interface PluginOverviewClient {
 
 /** The platform's provider of the overview read (`overview.read@1`): the Host's own, not a plugin's. */
 export const OVERVIEW_PROVIDER_ID = "system.overview";
-/** The most rows one overview read hands over. */
-export const OVERVIEW_READ_LIMIT = 2_000;
+export interface OverviewReadRequest extends PageRequest { readonly kinds?: readonly OverviewKind[] }
 
 /** What `overview.read@1` answers: the rows the caller may see now, each with only the fields it may see. */
-export interface OverviewReadResult {
+export interface OverviewReadResult extends Page<OverviewIndexRow> {
   /** Some authorized sources could not be refreshed. Stale rows from those sources are omitted. */
   readonly incomplete?: boolean;
   /** Granted sources are still being refreshed. Only current rows are included. */
   readonly updating?: boolean;
-  readonly rows: readonly OverviewIndexRow[];
 }
 
 /**
@@ -212,15 +208,16 @@ export const overviewReadAction = {
     input_schema: {
       type: "object",
       properties: {
-        kinds: { type: "array", maxItems: OVERVIEW_KINDS.length, uniqueItems: true, items: { type: "string", enum: [...OVERVIEW_KINDS] } },
-        limit: { type: "integer", minimum: 1, maximum: OVERVIEW_READ_LIMIT },
+        kinds: { type: "array", uniqueItems: true, items: { type: "string", enum: [...OVERVIEW_KINDS] } },
+        cursor: { type: ["string", "null"] }, page_size: { type: "integer", minimum: 1 },
       },
     },
     output_schema: {
-      type: "object", required: ["rows"],
+      type: "object", required: ["items", "next_cursor"],
       properties: {
         updating: { type: "boolean" }, incomplete: { type: "boolean" },
-        rows: { type: "array", maxItems: OVERVIEW_READ_LIMIT, items: {
+        next_cursor: { type: ["string", "null"] },
+        items: { type: "array", items: {
           type: "object", required: ["partition_id", "install_id", "plugin_id", "kind", "row_id", "fields"],
           properties: {
             partition_id: { type: "string" }, install_id: { type: "string" }, plugin_id: { type: "string" },
@@ -230,4 +227,4 @@ export const overviewReadAction = {
       },
     },
   },
-} as import("./actions.js").ActionDefinition<{ kinds?: OverviewKind[]; limit?: number }, OverviewReadResult>;
+} as import("./actions.js").ActionDefinition<OverviewReadRequest, OverviewReadResult>;

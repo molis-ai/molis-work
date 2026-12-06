@@ -1,3 +1,4 @@
+import { resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
 import { resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
 import { currentCallId, refusalExpected, type CallObserved } from "@molis-ai/molis-work-kernel";
 import type { ScheduleWakeupEnded } from "@molis-ai/molis-work-service-scheduler";
@@ -5,7 +6,6 @@ import {
   findSubjectReader,
   isSubjectReader,
   retainActionAuthority,
-  resolveActionSubject,
   type ActionClient,
   type ActionExecutionContext,
   type ActionProviderRegistration,

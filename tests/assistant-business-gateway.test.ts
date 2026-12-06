@@ -1582,6 +1582,34 @@ test("S12 D-09: find-capabilities pages through same-name providers and can invo
 
 // AI handbook §9.5 A2: a capability that is there but cannot run now is found with its owner's reason and nothing to call
 // it with, after the usable ones; calling it anyway is refused with that same reason.
+test("SLIM-20-L1i the gateway transmits all delegated requirements, delivery checks and evidence references", async () => {
+  const requests: unknown[] = [];
+  const capture = async (value: unknown) => { requests.push(value); return {}; };
+  const { executors } = prologueActionGateway({ client: { discover: async () => [], delegate: { start: capture, status: capture }, deliver: { report: capture } }, operate: true } as never);
+  const requirements = Array.from({ length: 81 }, (_, i) => ({ statement: `Requirement ${i}`, expected: "expected ".repeat(150).trim() }));
+  const start = { title: "Review", brief: "Verify each requirement", acceptance: "All reported", requirements };
+  await executors["delegate-work"]!({ args: start } as never);
+  const artifacts = Array.from({ length: 9 }, (_, i) => ({ artifact_id: `a${i}`, version: 1 }));
+  const command_call_ids = Array.from({ length: 42 }, (_, i) => `call${i}`);
+  const touched = requirements.map((_, i) => `r${i}`);
+  const delivery = { summary: "reviewed", touched, checks: touched.map(requirement_id => ({
+    requirement_id, verdict: "supports", method: "read", observed: "observed ".repeat(300).trim(), artifacts, command_call_ids,
+  })) };
+  await executors["report-delivery"]!({ args: delivery } as never);
+  await executors["check-delegated-work"]!({ args: { work_ids: touched } } as never);
+  assert.deepEqual(requests, [start, delivery, { work_ids: touched, wait_ms: 0 }]);
+});
+
+test("SLIM-20-L1g find-capabilities returns all matching providers and the end of their descriptions", async () => {
+  const description = "description ".repeat(70) + "END";
+  const views = Array.from({ length: 11 }, (_, index) => ({ ...write, capability_id: "example.notes-" + String(index).padStart(2, "0"),
+    provider: { provider_id: "provider-" + String(index).padStart(2, "0"), kind: "plugin", title: "Notes" }, action: { ...write.action, description }, availability: { available: true } }));
+  const { executors } = prologueActionGateway({ client: { discover: async () => views }, operate: true } as never);
+  const answer = JSON.parse(String(await executors["find-capabilities"]!({ args: { query: "Notes", page_size: views.length } } as never)));
+  assert.deepEqual(answer.capabilities.map((row: { capability_id: string }) => row.capability_id), views.map(view => view.capability_id));
+  assert.ok(answer.capabilities.every((row: { description: string }) => row.description === description));
+});
+
 test("a capability that cannot run now is found with its owner's reason, after the usable ones, and calling it is refused", async () => {
   const usable = { capability_id: "fixture.notes.write", version: 1, operation: "command", provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" },
     action: write.action, availability: { available: true } } as ActionView;
@@ -2171,21 +2199,16 @@ test("capability inputs keep their declared shape, refusals explain bad input, a
   assert.equal(card.some(field => field.value === "k-1" || field.value === "是"), false);
 });
 
-test("BL-1076 list-memories stops independently at the count and text limits and reports what was omitted", async () => {
-  const memories = Array.from({ length: 120 }, (_, index) => ({ memory_id: `m${index}`, scope: "personal" as const, text: `第 ${index} 条` }));
-  async function list(items: typeof memories) {
-    const { executors } = prologueActionGateway({ client: { discover: async () => [], memory: { list: async () => items } }, operate: true } as never);
-    return JSON.parse(String(await executors["list-memories"]!({ args: {} } as never))) as { memories: typeof memories; more?: number; note?: string };
-  }
-  const atCount = await list(memories);
-  assert.deepEqual(atCount.memories, memories.slice(0, 40));
-  assert.equal(atCount.more, 80);
-  assert.match(atCount.note ?? "", /还有 80 条没有列出/);
-  const long = memories.map(memory => ({ ...memory, text: "字".repeat(400) }));
-  const atSize = await list(long);
-  assert.deepEqual(atSize.memories, long.slice(0, 15), "exactly 6,000 characters of memory text fit");
-  assert.equal(atSize.more, 105);
-  assert.deepEqual(await list(memories.slice(0, 3)), { memories: memories.slice(0, 3) });
+test("SLIM-20-L1g BL-1076 memory lookup returns complete bodies and can resume at any requested page size", async () => {
+  const memories = Array.from({ length: 120 }, (_, index) => ({ memory_id: "m" + String(index).padStart(3, "0"), scope: "personal" as const,
+    text: index === 0 ? "长".repeat(6_001) : "第 " + index + " 条" }));
+  const { executors } = prologueActionGateway({ client: { discover: async () => [], memory: { list: async () => memories } }, operate: true } as never);
+  const read = async (args: Record<string, unknown>) => JSON.parse(String(await executors["list-memories"]!({ args } as never))) as { items: typeof memories; next_cursor: string | null };
+  const first = await read({});
+  assert.deepEqual(first.items, memories.slice(0, 40));
+  assert.ok(first.next_cursor);
+  assert.deepEqual(await read({ cursor: first.next_cursor, page_size: 100 }), { items: memories.slice(40), next_cursor: null });
+  assert.deepEqual(await read({ page_size: memories.length }), { items: memories, next_cursor: null });
 });
 
 test("assistantAuthority discoverOne, check and validate_authority avoid full discover and inspectActions while enforcing live revocation", async t => {

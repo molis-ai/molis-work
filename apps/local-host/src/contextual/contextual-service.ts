@@ -24,7 +24,7 @@ export interface PreparedSubjectOffers { offers: PreparedSubjectOffer[]; issues:
 export const sameReference = (a: ActionReference, b: ActionReference) => a.capability_id === b.capability_id && a.version === b.version && a.provider_id === b.provider_id;
 
 /**
- * What a provider's fragment-offers query is asked for one focus: the selected parts (at most eight, the ones chosen first), or, for a
+ * What a provider's fragment-offers query is asked for one focus: the selected parts in order, or, for a
  * whole-object action (整篇), the object itself so the provider reads its own current content.
  */
 export function fragmentOffersInput(focus: SurfaceFocus, requestId: string, whole = false): FragmentOffersInput {
@@ -32,7 +32,7 @@ export function fragmentOffersInput(focus: SurfaceFocus, requestId: string, whol
   return { request_id: requestId, fragment: { object,
     granularity: whole ? "object" : focus.granularity as FragmentOffersInput["fragment"]["granularity"],
     targets: whole ? [{ kind: "object", role: "object", ref: object, text: (focus.granularity === "object" ? focus.targets[0]?.text : undefined) || object.title || object.id }]
-      : focus.targets.slice(0, 8).map(({ kind, role, ref, text, truncated }) => ({ kind, ...(role ? { role } : {}), ...(ref ? { ref } : {}), text, ...(truncated ? { truncated } : {}) })),
+      : focus.targets.map(({ kind, role, ref, text, truncated }) => ({ kind, ...(role ? { role } : {}), ...(ref ? { ref } : {}), text, ...(truncated ? { truncated } : {}) })),
     ...(focus.surroundings?.heading_path.length ? { heading_path: focus.surroundings.heading_path } : {}),
     ...(focus.belongs_to ? { belongs_to: { plugin_id: focus.belongs_to.plugin_id, kind: focus.belongs_to.kind, id: focus.belongs_to.id, title: focus.belongs_to.title } } : {}) } };
 }

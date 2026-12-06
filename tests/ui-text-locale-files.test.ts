@@ -45,11 +45,12 @@ test("FSS-35 FSS-38 Artifact title words require a default short line and use th
     code: "plugin.package_invalid", message: /locales\/en\.json notes\.artifacts\.type-title.*默认语言不能缺词/u,
   });
   const withTitle = (value: unknown) => ({ ...GOOD, "locales/en.json": packText("en", { "notes.main.saved": "Saved {count}", [key]: value }) });
-  for (const invalid of ["{count} notes", { plural_arg: "count", forms: { one: "One note", other: "Several notes" } }, "x".repeat(81), "Two\nlines"]) {
+  for (const invalid of ["{count} notes", { plural_arg: "count", forms: { one: "One note", other: "Several notes" } }, "Two\nlines"]) {
     assert.throws(() => validateAuthorLocales(manifest, reader(withTitle(invalid))), {
       code: "plugin.package_invalid", message: /notes\.artifacts\.type-title/u,
     });
   }
+  assert.doesNotThrow(() => validateAuthorLocales(manifest, reader(withTitle("x".repeat(801)))));
   const files = withTitle("Saved note");
   assert.deepEqual(validateAuthorLocales(manifest, reader(files)).map(({ code, key, blocking }) => [code, key, blocking]),
     [["ui.locale_missing_key", key, false]]);
@@ -372,14 +373,11 @@ test("plugin validate and assertPluginLocales enforce default-locale single-line
   const notes = JSON.parse(out.lines[0]!).locale_notes as Array<{ code: string; key: string }>;
   assert.equal(notes.filter(item => item.code === "ui.locale_missing_key").length, 5);
 
-  // Args, plural, multiline, or over-limit strings in any locale block validation.
+  // Args, plurals and multiline strings in any locale block validation.
   for (const [badKey, badVal] of [
     ["notes.perm.read", "Read {count} notes"],
-    ["notes.perm.read", "x".repeat(201)],
     ["notes.rg.title", "Two\nlines"],
     ["notes.rg.desc", { plural_arg: "count", forms: { one: "One", other: "{count} notes" } }],
-    ["notes.action.list.title", "a".repeat(81)],
-    ["notes.action.list.description", "d".repeat(401)],
   ] as const) {
     assert.throws(() => validateAuthorLocales(manifest, reader({
       ...GOOD,

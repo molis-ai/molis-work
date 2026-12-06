@@ -1,3 +1,4 @@
+import { LOCAL_JSON_CONTROL_BYTES } from "./native-plugin-http.js";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -16,7 +17,6 @@ import { readWorkbenchText } from "./ui-error-words.js";
 import { projectActionLocaleReaders, resolveActionLibraryWords } from "./web-capabilities.js";
 import { readLocalWebBody, sendLocalWebJson } from "./web-http.js";
 
-const SMALL_BODY_BYTES = 256 * 1024;
 const DRAFT_BODY_BYTES = 6 * 1024 * 1024;
 
 const PERSON_ROUTES = new Map<string, { definition: ActionDefinition; maxBytes?: number }>([
@@ -66,7 +66,7 @@ export async function handleHomePagesHttp(
 
     // 1. Framed generated-page action gateway (authenticated exclusively by x-molis-home-page transport binding).
     if (suffix === "actions" && method === "POST") {
-      const body = await readLocalWebBody(request, SMALL_BODY_BYTES);
+      const body = await readLocalWebBody(request, LOCAL_JSON_CONTROL_BYTES);
       const result = await pages.invokeBoundRequest(request, project.project_id, body, host.actionClient(project), LOCAL_OWNER_PERMISSIONS);
       sendLocalWebJson(response, 200, result);
       return true;
@@ -106,7 +106,7 @@ export async function handleHomePagesHttp(
     // 4. Inspect design/isolation checks & live action details for a draft version (trusted outer shell only, for Plan B Check Summary & Adopt dialog).
     if (suffix === "inspect" && method === "POST") {
       refuseIfFramedPage(request, "生成页面不能读取草稿检查详情");
-      const body = await readLocalWebBody(request, SMALL_BODY_BYTES);
+      const body = await readLocalWebBody(request, LOCAL_JSON_CONTROL_BYTES);
       if (!isRecord(body) || typeof body.page_id !== "string" || typeof body.version !== "number") {
         throw new ActionError("actions.input_invalid", "请提供 page_id 与 version");
       }
@@ -176,7 +176,7 @@ export async function handleHomePagesHttp(
     const route = PERSON_ROUTES.get(suffix);
     if (!route || method !== "POST") return false;
     refuseIfFramedPage(request, "插件页面或生成首页不能代本人执行首页管理操作");
-    const body = await readLocalWebBody(request, route.maxBytes ?? SMALL_BODY_BYTES);
+    const body = await readLocalWebBody(request, route.maxBytes ?? LOCAL_JSON_CONTROL_BYTES);
     const action = Object.freeze({ source: "web" as const, conversation_ref: `web:${project.project_id}`, message_ref: `web:${randomUUID()}` });
     const client = bindLocalWebActions(host, project, LOCAL_OWNER_PERMISSIONS, { signal: controller.signal, user_action: () => action });
     const result = await withProtectedHostAction(action, () => client.invoke(route.definition, body));

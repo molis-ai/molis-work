@@ -52,7 +52,7 @@ test("overview and filtered HTTP pages share the real bounded Action and never f
 test("page Action denies a non-person before the Service, drops an injected owner and rejects invalid cursor changes", { timeout: 20_000 }, async t => {
   const env = await serveHomeRuntime(t); let calls = 0; const page = MemoryService.prototype.page;
   t.mock.method(MemoryService.prototype, "page", function(this: MemoryService, ...args: Parameters<MemoryService["page"]>) { calls++; return page.apply(this, args); });
-  for (const input of [{ scope: "app" }, { limit: 101 }, { filter: { kinds: ["unknown"] } }]) {
+  for (const input of [{ scope: "app" }, { limit: 0 }, { filter: { kinds: ["unknown"] } }]) {
     const response = await env.request(`/api/memory/page?input=${encodeURIComponent(JSON.stringify(input))}`);
     assert.notEqual(response.status, 200);
   }

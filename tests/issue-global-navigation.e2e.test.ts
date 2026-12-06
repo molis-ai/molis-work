@@ -320,13 +320,30 @@ test("UPP-30 B2R-09 capture a task in personal space after confirmation, then fi
   const { todoManifest } = await import("@molis-ai/molis-work-plugin-todo");
   const { refreshedOverview } = await import("./fixtures/overview-read.js");
   await refreshedOverview(() => b.web.post("/api/runtime/overview/read", { kinds: ["task"] }));
+  // SLIM-20. Ask the real Host for one record per page so both projects exercise the panel’s continuation.
+  await b.evaluate(`(() => { const fetchPage = window.fetch;
+    window.fetch = (input, init) => {
+      if (new URL(input?.url || input, location.href).pathname.endsWith('/api/runtime/overview/read') && typeof init?.body === 'string') {
+        init = { ...init, body: JSON.stringify({ ...JSON.parse(init.body), page_size: 1 }) };
+      }
+      return fetchPage(input, init);
+    };
+  })()`);
   const overview = runningPartitionPlatformServices(b.homeDirectory)!.overview;
   for (const id of ["personal", b.projectId!]) overview.markDirty(id, installIdentity(todoManifest));
   await b.click("[data-personal-tasks=overview] summary");
   await b.waitFor("!!document.querySelector('[data-personal-tasks-body] [role=status]')");
   assert.equal(await b.evaluate("document.querySelectorAll('[data-personal-tasks-body] a').length"), 0);
 
-  await b.waitFor("document.querySelector('[data-personal-tasks-body]')?.textContent.includes('B2 project task')");
+  const more = "[data-personal-tasks-body] button";
+  await b.waitFor("document.querySelector('[data-personal-tasks-body] button')?.textContent === t.text('workbench.personal-tasks.load-more')");
+  const first = await b.evaluate<string>("document.querySelector('[data-personal-tasks-body] a').textContent");
+  assert.ok(first.includes("B2 personal capture") || first.includes("B2 project task"));
+  await b.click(more);
+  await b.waitFor(`(() => {
+    const body = document.querySelector('[data-personal-tasks-body]');
+    return !body.querySelector('button') && body.textContent.includes('B2 personal capture') && body.textContent.includes('B2 project task');
+  })()`);
   const links = await b.evaluate<{ title: string; url: string }[]>("Array.from(document.querySelectorAll('[data-personal-tasks-body] a'), a => ({ title: a.textContent, url: a.href }))");
   assert.equal(new URL(links.find(row => row.title.includes("B2 personal capture"))!.url).pathname, "/projects/personal/");
   const owner = new URL(links.find(row => row.title.includes("B2 project task"))!.url);

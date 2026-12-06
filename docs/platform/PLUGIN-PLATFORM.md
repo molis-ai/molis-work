@@ -49,7 +49,7 @@ Manifest 内部的一致性由解析器保证，而不是留到运行时才炸�
 ## 4. v2 的四条运行机制
 
 - **事件流**：类型校验、命名空间归属、按 (订阅者, 来源) 串行、generation 门控、懒激活、撤权。
-  事件落项目库，游标绑定订阅安装和世代；同一安装重启可续接未派出的事件，重装从当前日志尾建立新订阅。先持久记录 delivering，再执行处理器；崩溃、撤权等留下的未知结果隔离，不自动重放，不能承诺任意外部副作用 exactly-once。旧无身份游标原样保留为不参与当前投递的历史。正文上限 16 KiB，事件只携带协调事实。
+  事件落项目库，游标绑定订阅安装和世代；同一安装重启可续接未派出的事件，重装从当前日志尾建立新订阅。先持久记录 delivering，再执行处理器；崩溃、撤权等留下的未知结果隔离，不自动重放，不能承诺任意外部副作用 exactly-once。旧无身份游标原样保留为不参与当前投递的历史。发布方声明事件内容，订阅方从有权访问的游标位置读取完整事件。
   一个分区的各个实例（主库组实例与各插件自己的分区库实例）共用分区主库里的同一份事件日志：一个实例接受（落库）的事件，由宿主递给同一分区的其他实例（分区插件宿主 `apps/local-host/src/partition-plugin-host.ts` 给每个分区一份 `PartitionPeers`，起实例时注入，实例跑着就加入 → `PluginEventBus.offer`），每个实例只唤醒自己里面在 Manifest 声明了订阅的插件、用各自的游标，顺序与「派出后至多一次、派出前失败可续接」的语义和同一实例内一样。不跨分区、不跨项目（C-11）；停用、卸载、没在跑的实例不收（C-09），重新启用后从自己的游标接着读；递给别的实例失败不影响发布者的结果，也不回滚。
   处理器使用自己的安装身份和 `delivery.signal/beforeEffect()`，不得保存原发布者的临时调用授权；每次异步等待后、产生副作用前重新检查。Git 的刷新端口接收该控制，Host 适配也须检查。停止后的发布 client 不能复用，关闭数据库前 `await events.close()`。
   未知处理在当前项目「插件 → 待核对的插件通知」查看，先核对实际副作用，再填写依据并明确重试或跳过当前一条。重试可能重复副作用，不作为默认选择；关闭弹窗不改变进度。Host 的 `/api/plugins/runtime/events` 与 `/events/recover` 是受控本地用户管理协议，沿用 Runtime 升级/重启的项目及 control-token 边界，不交给插件 clients 或自动 Agent。确认绑定所见 revision、事件、安装世代和版本；过期确认拒绝，决定与历史同事务落库。仅重新启用插件不能解除事件隔离。
@@ -178,3 +178,7 @@ Runtime 管理的首方 Native 插件会把其工厂实现打成单文件模块�
 - 没有生产方又没有计划的合同删掉，不留空壳：按需搜索来源 `defineSearchQueryAction` 已按决定 19 删除（W2-03：定义、SDK 出口、搜索服务的分支、夹具用例和说明一起去掉），台账不再留行；Manifest 里再这样声明会被搜索来源检查拒绝。
 - 「生命周期」一列写不出用例的，就是缺口，不要写「已验证」。一个能被移除的探针插件把这些合同全部走一遍，是 W4-01。
 - 表里的数字（生产方个数）以源码里的使用为准，改动时重数：`git grep -l -w <辅助函数名> -- plugins apps modules horizontal ':!*.md' ':!*.test.ts'`，再把命中的文件归到各自的包（一个插件目录、一个应用算一个），数包而不是数文件；说明文档（README、手册）和用例里的出现不算生产方。
+
+Workflow station list actions accept `PageRequest` and return `Page<WorkflowStartItem>`. A consumer needing every starting point follows the owner’s cursors with its current authority.
+
+The installed publisher chooses its event payload. The bus validates the declared event and isolates its serialized JSON for every subscriber. Delivery remains scoped to the authorized installation and its cursor.

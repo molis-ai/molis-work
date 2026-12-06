@@ -56,6 +56,8 @@ For each change, state the real problem, its impact, the new boundary and the co
 
 ## 4. Development contracts, capability registration and protocols
 
+For paged lists, follow a real second page with tied sort values. Check that later pages retain their owner, partition and field grants and that an empty filtered page can still lead to visible items.
+
 Extract the requirements that code must honour from the live rules, protocol definitions, types and schemas, registration mechanisms, Skills and tests. For each, record its source, scope, behaviour, where it is implemented and how it is verified; separate mandatory rules from situational ones and from suggestions. Do not turn an accidental implementation into a repository rule.
 
 For every capability that should be open, check that it:
@@ -221,6 +223,16 @@ Flag tests that break the three "don'ts" of `AGENTS.md`:
 Real security tests assert the actual refusal of a `C-01..C-12` floor. Add assertions to the owning feature's existing test file rather than opening a one-off file per fix; browser tests reuse one Chrome per fixture scenario and wait for real DOM or event readiness, not long fixed sleeps.
 
 Before handling a failure, classify it: product regression, intended change, test defect, environment or timing. Never get green by skipping, swallowing errors, stretching timeouts without evidence or deleting key assertions; intermittent failures go into `tests/quarantine.json` with an owner and an expiry date. Review `skip`, `todo`, quarantine entries and CI exclusions: is the reason still valid? Restore important regressions that can run reliably. Spec acceptance IDs appear in the name or comment of the test that proves them.
+
+### Plugin result coverage
+
+Trace a result beyond its former limit through the action schema, owner storage, consumer and any synchronized copy. Check the last item or character, continuation under the original caller, and the terminal cursor. For a claimed physical bound, identify the runtime operation it protects.
+
+Check the full producer-selected action result and a retry of the same long notification. Verify local links, exact receiver identity and cancellation when checking large payloads.
+
+For pagination and resource-use changes, trace how a cancelled caller stops the next read, where a batch releases the event loop, and which transport, storage or model budget bounds buffering. Check that all permitted pages remain reachable. Invoke the same provider again after the last page and distinguish caller cancellation from provider disposal. For subject readers, verify optional extensions, complete default text and Unicode ranges against the shipped sample and an owner implementation.
+
+For a paged reader, follow its opaque SDK cursor under the original caller. Verify that a different caller or object cannot resume it and that revocation applies to the next page. Check shared resource budgets against L5 in §5.7.2 of `specs/slimming-and-unified-permissions/spec.md`.
 
 ## 13. Handbooks and the three development Skills
 

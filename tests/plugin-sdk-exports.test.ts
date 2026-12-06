@@ -64,7 +64,6 @@ test("the SDK exports are working functions, among them the ones W2-03 added", (
     "defineInstructionPrompt", "instructed",
   ]) assert.equal(typeof sdk[name], "function", name);
   assert.equal(sdk.FRAGMENT_ANY_OBJECT, "molis.any-object");
-  assert.equal(sdk.ARTIFACT_LINK_SUBJECTS_BATCH, 200);
   assert.ok(sdk.FRAGMENT_INTENTS.length > 0 && sdk.FRAGMENT_GRANULARITIES.length > 0 && sdk.FRAGMENT_ROLES.length > 0);
   assert.equal("defineSearchQueryAction" in sdk, false, "decision 19 removed the on-demand search source");
 

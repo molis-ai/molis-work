@@ -5,7 +5,9 @@ import { compileActionSchema, type RetainedActionDirectory } from "@molis-ai/mol
 import { CONTEXT_RELATION_TYPES } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { PLUGIN_ATTENTION_READ_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { PresentationOverview, PresentationValues, PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
+import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { type PresentationOverviewPage, type PresentationValues, type PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
+import { readPresentationOverview } from "@molis-ai/molis-work-plugin-sdk";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { UiSlotDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
 import { surfaceCompositionActions, SURFACES_PROVIDER_ID, type SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
@@ -146,10 +148,10 @@ function retainCatalog(original: ReturnType<typeof surfaceHomeDirectory> | undef
 }
 
 function homePorts(host: SurfaceHostPorts, homeDirectory: string, sample: ReturnType<typeof surfaceSampleFor>,
-  read: (view: ActionView, input: Record<string, never>, signal: AbortSignal, assertCurrent: () => void) => Promise<PresentationOverview>) {
+  read: (view: ActionView, input: PageRequest, signal: AbortSignal, assertCurrent: () => void) => Promise<PresentationOverviewPage>) {
   let catalog: ReturnType<typeof surfaceHomeDirectory> | undefined;
   const ports: NonNullable<SurfaceComposePorts["home"]> = {
-    overview: (view, signal, current) => read(view, {}, signal, current),
+    overview: (view, signal, assertCurrent) => readPresentationOverview(page => read(view, page, signal, assertCurrent), signal),
     acceptsEmptyInput: view => compileActionSchema(view.action.input_schema)({}) === true,
     hiddenAboveLabel: count => ({ owner: "workbench", key: "workbench.home.hidden-above", args: [{ name: "count", kind: "number", number: count }] }),
     ...(sample?.deadline ? { deadline: sample.deadline } : {}),

@@ -20,7 +20,6 @@ export const servicesHomeContract = {
 
 export const HOME_PAGE_CONTENT_TYPE = "molis.home-page.v1";
 export const HOME_PAGE_SUBJECT_KIND = "home-page" as const;
-export const HOME_PAGE_LIMITS = { files: 64, fileBytes: 1024 * 1024, totalBytes: 4 * 1024 * 1024 } as const;
 export const HOME_PAGE_RETENTION = { maxPagesPerProject: 20, maxVersionsPerPage: 20 } as const;
 
 export function formatHomePageSubject(subject: HomePageSubject): string {
@@ -134,14 +133,14 @@ const dateTime = { type: "string", format: "date-time" } as const;
 const nullValue = { type: "null" } as const;
 const pageRef = { page_id: token, version };
 const pageRefSchema = inputSchemaFor<HomePageRef>()(objectSchema(pageRef));
-const fileList = <const S extends object>(items: S) => ({ type: "array", minItems: 1, maxItems: HOME_PAGE_LIMITS.files, items } as const);
+const fileList = <const S extends object>(items: S) => ({ type: "array", minItems: 1, items } as const);
 const exactFields = [...ACTION_REFERENCE_SCHEMA.required, "provider_id"] as const;
 const exactAction = {
   ...ACTION_REFERENCE_SCHEMA,
   properties: { ...ACTION_REFERENCE_SCHEMA.properties, version },
   required: [...exactFields],
 } satisfies JsonSchema;
-const actions = { type: "array", maxItems: 100, items: exactAction } as const;
+const actions = { type: "array", items: exactAction } as const;
 const fileIdentity = { path: text, media_type: { type: "string", enum: [...mediaTypes] } satisfies JsonSchema };
 const sourceFile = objectSchema({ ...fileIdentity, text: { type: "string" } });
 const sandboxFile = { ...sourceFile, required: [...sourceFile.required] } satisfies JsonSchema;
@@ -153,7 +152,7 @@ const draft = { ...draftShape, required: [...draftShape.required] } satisfies Js
 export const HOME_PAGE_DRAFT_SCHEMA: JsonSchema = draft;
 
 const metadata = objectSchema({
-  ...fileIdentity, bytes: { type: "integer", minimum: 0, maximum: HOME_PAGE_LIMITS.fileBytes }, sha256: { type: "string", pattern: "^[0-9a-f]{64}$" },
+  ...fileIdentity, bytes: { type: "integer", minimum: 0 }, sha256: { type: "string", pattern: "^[0-9a-f]{64}$" },
 });
 const versionFields = {
   ...pageRef, ...pageContent, files: fileList(metadata), author: { enum: authors }, based_on: version, created_at: dateTime,
@@ -200,7 +199,7 @@ const diff = { page_id: token, from_version: version, to_version: version };
 const diffInput = inputSchemaFor<HomePageDiffInput>()(objectSchema(diff));
 const diffResult = objectSchema({
   ...diff,
-  files: { type: "array", maxItems: 2 * HOME_PAGE_LIMITS.files, items: objectSchema({ path: text, kind: { enum: fileChanges } }) },
+  files: { type: "array", items: objectSchema({ path: text, kind: { enum: fileChanges } }) },
   entry: objectSchema({ before: text, after: text }),
   actions: objectSchema({ added: actions, removed: actions }),
 });

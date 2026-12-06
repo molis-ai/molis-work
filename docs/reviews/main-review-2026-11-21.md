@@ -65,7 +65,7 @@ A 完整可靠 · B 主体成立有小缺口 · C 有用户可见缺陷或违反
 | P1-1 | `apps/local-host/src/web-project-schedulers.ts:63-77`（#2189） | 每轮 `await Promise.all(ticks)`，`periodic.every` 在上一轮未完时跳过下一轮，`schedule.tick()` 等 wakeup 处理完 | 项目 A 的一个定时任务跑 10 分钟，这期间所有项目的定时任务都不触发 |
 | P1-2 | `apps/workbench/src/scripts/client/plugin-event-recovery.ts:118`（#2189） | 用 `t.text(...)` 的译文填服务端必填 `reason` 并存进恢复历史 | 中文界面跳过一条，切英文后历史仍显示中文；违反「存键不存译文」 |
 | P1-3 | `apps/local-host/src/project-deletion-service.ts:103-160`（#2179） | OPT-16 标「通过」，但 `finalizeExpiredPersonalProject` 生产代码无调用方；且先取消回收再删除 | 云端已清理的项目本机永不清理；删除失败时项目以未回收状态复活并被同步 |
-| P1-4 | `horizontal/mainline/src/index.ts:377-394`（#2121） | 同时给 `to` 与 `item` 时先在任务主人处改事件关系，再放事项；后者失败不回滚 | 把任务移到 N2 并放进已满的事项：报 `mainline.limit`，但任务已改挂 N2；与 B36F-06 不符 |
+| P1-4 | `horizontal/mainline/src/index.ts:377-394`（#2121） | 同时给 `to` 与 `item` 时先在任务主人处改事件关系，再放事项；后者失败不回滚 | 当时可在事项拒绝放置后看到任务已改挂 N2。B36F-06 现以目标事项不存在验证同一次请求里的事件与事项归属都得到保留 |
 | P1-5 | `scripts/gates/page-assets-policy.mjs:88-108`（#2188） | 「只许收紧」只比 `maxBytes`，不比路由的 `assets/prefixes/suffixes`，新增路由也不查 | 只改预算表，把资源移出某路由或加一条宽前缀路由，即可绕开预算 |
 | P1-6 | `apps/local-host/src/system-materials-actions.ts:73,387` | 没有自己的阅读位置时回退读项目级旧键，写入方已随 #2163 删除 | 纯历史取值读取，违反「合同只认现行取值」；只有测试手工写这个键 |
 | P1-7 | `apps/workbench/src/scripts/client/frame-container.ts:19,114,132,167,397,486,607,683` | 外壳按 `"feed"/"inbox"` 分支、写死 `/api/stage/feed/objects/`；不在 44 批任何 BL 里，也没有门禁能发现字符串分支 | 第三方插件拿不到同样的画框与正文加载；违反「不另写名单或宿主分支」 |

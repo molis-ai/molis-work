@@ -127,10 +127,12 @@ The checker also points to an unsubscribed, non-host event in `refresh.triggers`
 | 形状 | 你写什么 | 场景 |
 | --- | --- | --- |
 | **甲 动作角色** | 动作上的角色：`search_source`（S02，自己的 `refresh` 也写在这里）、`intake` / `attach`（S05 新建、随手记、放入；S19 引导接收 `code_root` / `documents` / `drafts`；S07「从这一版继续」收 `artifact`）、`composer_source`（S06 `+` 来源）、`placement_relation` 与搬运/复制协议（S17）；类型标签：首页读数 `definePresentationOverviewAction`（S01）、后台任务 / 工作事件 / 运行记录（S04、S08）；判断场景 `action_scenes`（S20） | S01 S02 S04 S05 S06 S07 S17 S19 S20 |
-| **乙 投影行** | `overview_projection { kinds, rolling_window?, title_text?, refresh? }`（S03）、`attention { subjects, waiting? }`（S09），运行时用 SDK 写行；平台读行时不启动你的插件 | S03 S09 |
+| **乙 投影行** | `overview_projection { kinds, rolling_window?, event_window_days?, title_text?, refresh? }`（S03）、`attention { subjects, waiting? }`（S09），运行时用 SDK 写行；平台读行时不启动你的插件 | S03 S09 |
 | **丙 按类型交换** | `artifacts` / `process_items`（S07）、`ports`（S16）、`events`（S15）、`sync` / `push`（S13）；按类型 ID 配对，不按插件；列表用 `Page`，大对象用 `BlobHandle`（随 S 线原语到位） | S07 S13 S15 S16 |
 | **丁 服务声明** | `background { jobs, wakeups }` 与 `services.due`（S08）、`actions` / `methods` / `agent` / `memory_scene`（S12）、`terminal:run`（S18）、`connections` / `connection_services` / `integrations` / `image_generation` / `local_tools` / `local_access`（S21）、`ui.help` / `state_machines` / `observation.coverage`（S22） | S08 S12 S18 S21 S22 |
 | **刷新（横切）** | 面上的 `refresh`、命令上的 `invalidates`、`host.onRefresh`、`services.ui.invalidate(target?)`，见本节第 1 小节 | S01–S04 S09 S11 S15 |
+
+**Paging, not ceilings.** Readers of `overview.read` (S03) page until `next_cursor` is null. A positive `event_window_days` sets the owner’s recurring-event horizon; omit it to leave the horizon open. Installations page their own due entries (S08) with `services.due.list({ cursor, page_size })`. The work-terminal route reads the full text of each authorized `ui.subject_context` provider (S06) for copying or explicit PTY input; model consumers budget text against their model window.
 
 **外壳与你的页面（S02、S11）。** 页签图标、视图、深链别名、能就地打开的记录种类、新建入口，都从你的 Manifest 现算进外壳的目录投影；外壳不进你页面的文档。视图上：
 

@@ -1,5 +1,5 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { arraySchema as array, createActionDefinition, nullableSchema, objectSchema as object, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema as array, createActionDefinition, pageCaller, nullableSchema, objectSchema as object, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, ACTION_SUBJECT_SCHEMA, bindActionHandler, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema,
   type ActionReference, type ActionSubject, type ActionSubjectContext, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -107,7 +107,7 @@ export function createRiskActionHandlers(ports: RiskActionPorts): ActionHandlerB
     }
   };
   return [
-    bindActionHandler(riskActions.list, ({ page_size, cursor, ...filter }) => read(store => ({ ...store.list(filter, { page_size, cursor }), owners: store.owners() }))),
+    bindActionHandler(riskActions.list, ({ page_size, cursor, ...filter }, caller) => read(store => ({ ...store.list(filter, { page_size, cursor }, pageCaller(caller)), owners: store.owners() }))),
     bindActionHandler(riskActions.get, ({ risk_id }) => read(store => ({ risk: store.get(risk_id), links: store.links(risk_id), events: store.events(risk_id) }))),
     bindActionHandler(riskActions.create, async ({ links, ...fields }, caller) => {
       for (const linked of links ?? []) await checkSubject(linked, caller);

@@ -1,6 +1,6 @@
 import type { AttentionSurfaceEntry } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { findSubjectReader, type ActionSubject, type ActionView, type SubjectReaderLookup } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PRESENTATION_LIMITS, type FormKind, type PresentationObject, type PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
+import { type FormKind, type PresentationObject, type PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { SurfaceGroup, SurfaceItem } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { actionErrorKind, compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { isPresentationValuesReader } from "@molis-ai/molis-work-plugin-sdk/presentation";
@@ -196,7 +196,7 @@ function renderCandidate(candidate: Candidate, answer: RuleAnswer | undefined, f
     actions: request.slot.kind === "home" && !attention ? actions.map(action => ({ ...action, primary: false })) : actions,
     ...(notices ? { notices } : {}), ...(state === "stale" && value?.read_at ? { read_at: value.read_at } : {}) };
   return { item, revision, attention, inOverview: candidate.inOverview, inOutline: candidate.inOutline, dependencies,
-    pin: pin ?? PRESENTATION_LIMITS.values_subjects, adjusted: Boolean(readable && (preference || !attention && pin !== undefined)),
+    pin: pin ?? Number.POSITIVE_INFINITY, adjusted: Boolean(readable && (preference || !attention && pin !== undefined)),
     projectId: plugin.scope === "home" ? null : ports.caller.project_id, simpler: Boolean(readable && display.form !== chosenForm) };
 }
 

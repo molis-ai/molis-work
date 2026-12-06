@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 
-import { ActionError, bindSearchEntriesHandler, defineSearchEntriesAction, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, defineSearchEntriesAction, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindSearchEntriesHandler, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { knowledgeManageActions } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { KnowledgeCards, KnowledgeOrganizer, KnowledgeService, knowledgeCatalog, type KnowledgeCatalogSnapshot, type KnowledgeDraft, type KnowledgeDraftInput, type KnowledgeOrganizerOptions, type KnowledgePiece } from "@molis-ai/molis-work-service-knowledge";
 import { KNOWLEDGE_CARDS_STORE, clearKnowledgeProject, openKnowledgeCards } from "@molis-ai/molis-work-storage";
@@ -175,6 +175,12 @@ test("PMAT-07 a field the person edited is not overwritten when the text changes
   assert.deepEqual(after.suggestion, { title: "试用说明 v2（整理）", keywords: ["内测通行证", "试用说明 v2"] });
   const adopted = f.manage.edit(owner, { subject: { kind: "page", id: "p1" }, adopt: ["title"] });
   assert.deepEqual([adopted.title, adopted.edited, adopted.suggestion], ["试用说明 v2（整理）", ["keywords"], { keywords: ["内测通行证", "试用说明 v2"] }]);
+  // SLIM-20-L1h: a person's long fields and all distinct keywords survive an owner read.
+  const title = "资料".repeat(100), brief = "正文".repeat(250);
+  const keywords = Array.from({ length: 15 }, (_, i) => "标签".repeat(20) + i);
+  f.manage.edit(owner, { subject: { kind: "page", id: "p1" }, title, brief, keywords });
+  const stored = card(f, "p1");
+  assert.deepEqual([stored.title, stored.brief, stored.keywords], [title, brief, keywords]);
 });
 
 for (const change of ["exclude", "remove-source", "summary-only"] as const) {
@@ -457,6 +463,12 @@ test("D0030 catalog pages return metadata and load only the chosen original text
   const rest = f.manage.list(owner, { states: ["ready"], limit: 200, offset: 200 });
   assert.equal(page.cards.length, 200); assert.ok(rest.cards.length > 0); assert.equal(page.cards.length + rest.cards.length, page.total);
   assert.ok([...page.cards, ...rest.cards].every(card => card.state === "ready"));
+  // SLIM-20-L1: pass a named set beyond both the former 500-card window and SQLite's OR-expression depth.
+  const subjects = Array.from({ length: 1005 }, (_, i) => ({ kind: "page", id: `card-${i}` }));
+  for (const subject of subjects.slice(405)) f.cards.put({ ...record, subject });
+  const allNamed = f.manage.list(owner, { subjects, limit: subjects.length });
+  assert.deepEqual(allNamed.cards.map(card => card.subject), subjects);
+  assert.equal(allNamed.total, subjects.length);
 });
 
 test("D0019 a rare term at the end of a long repeated query is retained; D0032 filtered FTS candidates do not hide a later exact card", async t => {

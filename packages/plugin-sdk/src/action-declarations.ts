@@ -4,8 +4,7 @@ import {
   WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, WORK_EVENT_COLLECTION_SCHEMA, WORK_EVENT_WINDOW_SCHEMA,
   RUNS_OVERVIEW_INPUT_TYPE, RUNS_OVERVIEW_OUTPUT_TYPE, RUNS_OVERVIEW_SCHEMA, RUNS_WINDOW_SCHEMA,
   RUN_DECISION_INPUT_TYPE, RUN_DECISION_OUTPUT_TYPE, RUN_DECISION_SCHEMA, RUN_DECIDED_SCHEMA,
-  SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA_WITHOUT_OPEN,
-  SUBJECT_CONTEXT_OUTPUT_SCHEMA_WITHOUT_PROJECT, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA,
+  SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA,
   SUBJECT_OFFERS_INPUT_SCHEMA, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_SCHEMA, SUBJECT_OFFERS_OUTPUT_TYPE,
   WORKFLOW_CONTENT_OUTPUT_VERSIONS, WORKFLOW_CONTENT_SCHEMAS, WORKFLOW_CONTENT_VERSIONS, EFFECT_CLASSES, isIrreversible, validActionExecutionPolicy, validActionResultView, type EffectClass,
   type WorkflowContentStation,
@@ -18,7 +17,6 @@ import {
 import { workExecutorDeclarationProblems } from "./work-executor-declarations.js";
 import { actionDelegationDeclarationProblems } from "./action-delegation-declarations.js";
 import { textRefProblems } from "./ui/text-ref.js";
-import { DIRECTORY_WORD_LIMITS } from "./ui/directory-words.js";
 
 // The shape checks for a Manifest's `actions` and `action_scenes`, made when a Manifest is parsed, when a plugin registers its
 // actions with the Kernel, and when an author calls `defineAction`. Moved here from the contracts package (W3-03): they run code,
@@ -129,22 +127,22 @@ function isCompleteBody(a: unknown): a is ActionBody {
 
 // ---- references to other scenes, views and actions --------------------------------------------------------------------------
 
-function validActionTextRef(value: unknown, limit: number): boolean {
+function validActionTextRef(value: unknown): boolean {
   if (textRefProblems(value).length > 0) return false;
   const ref = value as Record<string, unknown>;
   if ("literal" in ref && typeof ref.literal === "string") {
-    return ref.literal.trim() !== "" && ref.literal === ref.literal.trim() && !/[\u0000-\u001f\u007f]/u.test(ref.literal) && [...ref.literal].length <= limit;
+    return ref.literal.trim() !== "" && ref.literal === ref.literal.trim() && !/[\u0000-\u001f\u007f]/u.test(ref.literal);
   }
   return ref.args === undefined && ref.fallback === undefined;
 }
 
 function referenceProblems(key: string, a: ActionBody): string[] {
   const problems: string[] = [];
-  if (a.title_text !== undefined && !validActionTextRef(a.title_text, DIRECTORY_WORD_LIMITS.actionTitle)) {
-    problems.push(`能力 ${key} 的 title_text 必须是无参一行文字引用（不超过 ${DIRECTORY_WORD_LIMITS.actionTitle} 字）`);
+  if (a.title_text !== undefined && !validActionTextRef(a.title_text)) {
+    problems.push(`能力 ${key} 的 title_text 必须是无参一行文字引用`);
   }
-  if (a.description_text !== undefined && !validActionTextRef(a.description_text, DIRECTORY_WORD_LIMITS.actionDescription)) {
-    problems.push(`能力 ${key} 的 description_text 必须是无参一行文字引用（不超过 ${DIRECTORY_WORD_LIMITS.actionDescription} 字）`);
+  if (a.description_text !== undefined && !validActionTextRef(a.description_text)) {
+    problems.push(`能力 ${key} 的 description_text 必须是无参一行文字引用`);
   }
   if (a.result_scene !== undefined && (!isRecord(a.result_scene) || !isId(a.result_scene.scene_id) || !isVersion(a.result_scene.version) || !isText(a.result_scene.provider_id))) {
     problems.push(`能力 ${key} 的结果场景引用无效`);
@@ -172,6 +170,23 @@ function referenceProblems(key: string, a: ActionBody): string[] {
 
 // ---- protocols that fix an action's input and output ------------------------------------------------------------------------
 
+// A reader accepts every protocol argument and guarantees the common result fields. Owners may describe more fields.
+function subjectSchemaFits(actual: unknown, expected: Record<string, unknown>, input: boolean): boolean {
+  if (!isRecord(actual)) return false;
+  const declared = Array.isArray(actual.type) ? actual.type : [actual.type];
+  const types = Array.isArray(expected.type) ? expected.type : [expected.type];
+  if (!declared.length || !(input ? types.every(type => declared.includes(type)) : declared.every(type => types.includes(type)))) return false;
+  if (isRecord(expected.items) && !subjectSchemaFits(actual.items, expected.items, input)) return false;
+  if (!isRecord(expected.properties)) return true;
+  const properties = actual.properties;
+  if (!isRecord(properties)) return false;
+  const required = Array.isArray(expected.required) ? expected.required : [];
+  const guaranteed = Array.isArray(actual.required) ? actual.required : [];
+  if (input ? guaranteed.some(key => !required.includes(key)) : required.some(key => !guaranteed.includes(key))) return false;
+  return Object.entries(expected.properties).every(([key, field]) => isRecord(field)
+    && (!input && !required.includes(key) && !(key in properties) || subjectSchemaFits(properties[key], field, input)));
+}
+
 function subjectProtocolProblems(key: string, operation: unknown, a: ActionBody): string[] {
   const problems: string[] = [];
   if (a.output_type === SUBJECT_STATE_TYPE) {
@@ -183,8 +198,8 @@ function subjectProtocolProblems(key: string, operation: unknown, a: ActionBody)
   } else if (a.output_type === SUBJECT_CONTEXT_TYPE || a.input_type === SUBJECT_REFERENCE_TYPE) {
     if (operation !== "query" || (a.scope !== "project" && a.scope !== "home") || a.kind !== "query" || !a.subject_kinds.length
       || a.input_type !== SUBJECT_REFERENCE_TYPE || a.output_type !== SUBJECT_CONTEXT_TYPE
-      || canonicalSchema(a.input_schema) !== canonicalSchema(SUBJECT_CONTEXT_INPUT_SCHEMA)
-      || ![SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA_WITHOUT_PROJECT, SUBJECT_CONTEXT_OUTPUT_SCHEMA_WITHOUT_OPEN].some(schema => canonicalSchema(a.output_schema) === canonicalSchema(schema))) {
+      || !subjectSchemaFits(a.input_schema, SUBJECT_CONTEXT_INPUT_SCHEMA, true)
+      || !subjectSchemaFits(a.output_schema, SUBJECT_CONTEXT_OUTPUT_SCHEMA, false)) {
       problems.push(`能力 ${key} 没有兑现对象上下文协议 v1 的输入输出合同`);
     }
   }
@@ -204,7 +219,7 @@ function offerChoiceProblems(key: string, a: ActionBody): string[] {
   const choices = a.subject_offer_choices;
   const subjectKinds = a.subject_kinds;
   if (a.input_type !== SUBJECT_OFFERS_INPUT_TYPE || a.output_type !== SUBJECT_OFFERS_OUTPUT_TYPE || !Array.isArray(choices)
-    || choices.some(choice => !isRecord(choice) || !isId(choice.offer_id) || !isText(choice.title) || choice.title.length > 120
+    || choices.some(choice => !isRecord(choice) || !isId(choice.offer_id) || !isText(choice.title)
       || !isRecord(choice.action) || !isId(choice.action.capability_id) || !isVersion(choice.action.version) || choice.action.provider_id !== undefined
       || (choice.subject_kinds !== undefined && (!Array.isArray(choice.subject_kinds) || !choice.subject_kinds.length
         || choice.subject_kinds.some(kind => !subjectKinds.includes(kind)) || new Set(choice.subject_kinds).size !== choice.subject_kinds.length)))

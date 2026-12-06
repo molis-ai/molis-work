@@ -339,6 +339,7 @@ const partitionOf = (scope: PermissionScope) => (scope.kind === "partition" ? sc
 /** The person acting directly, as the Host signs it from their own entry. */
 const me = (project_id: string | null = "p1", extra: Partial<PermissionCaller> = {}): PermissionCaller =>
   ({ principal: { kind: "human", entry: "workbench" }, project_id, ...extra });
+const grantsReader = { ...me(), actor_id: "local-person", audience: "user" as const, permissions: [] };
 /** The press on a protected entry the Host signs into the person's own call (`user_action`). */
 const pressed: Pick<PermissionCaller, "user_action"> = { user_action: { source: "web", conversation_ref: "web:approvals", message_ref: "web:click" } };
 /** Every caller that is not the person acting directly. */
@@ -437,7 +438,7 @@ test("权限服务 C-05：本人与确认只认签名调用方，请求里自称
   assert.deepEqual(service.check(purge(me("p1", pressed))), { verdict: "allow", via: "action_as_grant" });
   assert.deepEqual(service.check(ask(p1, { kind: "human" }, capability.assetEdit("skill", "s1"), "local_write", { caller: me() })), { verdict: "allow", via: "action_as_grant" });
   const { grantId } = await service.recordActionGrant(me(), { scope: p1, subjectKey: pluginKey, capability: capability.dirRead("d1"), source: "os_picker" });
-  const [saved] = (await service.listGrants({ subjectKey: pluginKey })).items;
+  const [saved] = (await service.listGrants(grantsReader, { subjectKey: pluginKey })).items;
   assert.equal(saved?.grantId, grantId);
   assert.equal(saved?.origin, "action_as_grant");
   assert.equal(rows(), 1);
@@ -765,13 +766,18 @@ test("权限服务：本机文件与网络只认存下的允许；关掉记成�
 test("权限服务：授权列表按页读；继任插件按本人选择复制前代的长期授权", async (t) => {
   const { open } = permissionLibrary(t), service = open();
   for (const name of ["a", "b", "c"]) await service.recordGrant(me(), { scope: p1, subjectKey: pluginKey, capability: capability.action(`notes.${name}`), origin: "explicit_grant" });
-  const first = await service.listGrants({ subjectKey: pluginKey }, { page_size: 2 });
+  const first = await service.listGrants(grantsReader, { subjectKey: pluginKey }, { page_size: 2 });
   assert.equal(first.items.length, 2);
   assert.ok(first.next_cursor);
-  const rest = await service.listGrants({ subjectKey: pluginKey }, { cursor: first.next_cursor!, page_size: 2 });
+  // SLIM-20-L1-cursor: equal privileges do not transfer a continuation, and each page checks the caller again.
+  const resume = { cursor: first.next_cursor!, page_size: 2 };
+  await assert.rejects(service.listGrants({ ...grantsReader, actor_id: "other" }, { subjectKey: pluginKey }, resume), { code: "actions.input_invalid" });
+  await assert.rejects(service.listGrants(grantsReader, {}, resume), { code: "actions.input_invalid" });
+  await assert.rejects(service.listGrants({ ...grantsReader, principal: { kind: "assistant" } }, { subjectKey: pluginKey }, resume), { code: "actions.forbidden" });
+  const rest = await service.listGrants(grantsReader, { subjectKey: pluginKey }, { cursor: first.next_cursor!, page_size: 2 });
   assert.equal(rest.items.length, 1);
   assert.equal(rest.next_cursor, null);
-  assert.equal((await service.listGrants({ capabilityPrefix: "action:notes." })).items.length, 3);
+  assert.equal((await service.listGrants(grantsReader, { capabilityPrefix: "action:notes." })).items.length, 3);
   const successor = "7f1e2d3c-4b5a-4968-8776-655443322110";
   assert.equal(await service.copyGrantsFrom!(me(), plugin.kind === "plugin" ? plugin.pluginUuid : "", successor), 3);
   assert.equal(service.check(ask(p1, { kind: "plugin", pluginUuid: successor }, capability.action("notes.a"), "external_send")).verdict, "allow");
@@ -843,7 +849,7 @@ test("权限服务：check 不碰盘，库只在第一次用与文件被替换�
   service.check(ask(p1, plugin, capability.action("notes.a"), "external_send"));
   assert.equal(library.reads(), before + 1);
   for (const page_size of [Number.NaN, 0, 1.5]) {
-    await assert.rejects(service.listGrants({}, { page_size }), (error: ActionError) => error.code === "actions.input_invalid", String(page_size));
+    await assert.rejects(service.listGrants(grantsReader, {}, { page_size }), (error: ActionError) => error.code === "actions.input_invalid", String(page_size));
   }
 });
 

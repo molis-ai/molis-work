@@ -173,35 +173,32 @@ export interface KitReportedPack {
 }
 export interface KitReport { entries: KitReportedEntry[]; packs?: KitReportedPack[]; scenes?: SkillSceneChoice[] }
 
-/** Limits written into the schemas (§4.5). */
-export const KIT_LIMITS = { nameChars: 200, descriptionChars: 2000, where: 20, whereChars: 200, declared: 64, entriesPerReporter: 2000, rolesPerPack: 64 } as const;
-
-const id = { type: "string", minLength: 1, maxLength: 200 } as const;
-const text = (maxLength: number) => ({ type: "string", maxLength } as const);
+const id = { type: "string", minLength: 1 } as const;
+const text = { type: "string" } as const;
 const count = { type: "integer", minimum: 0 } as const;
-const words = (maxLength: number) => ({ type: "array", maxItems: maxLength, items: id } as const);
+const words = { type: "array", items: id } as const;
 const executions = { "read-only": true, "text-edit": true, "workspace-write": true, operate: true } satisfies Record<AgentRoleExecution, true>;
 const trusts = { host: true, pinned: true, home_local: true } satisfies Record<SkillPackTrust, true>;
 
 /** A pack id (§4.1): the only three forms there are. */
-export const KIT_PACK_ID_SCHEMA: ActionSchema = { type: "string", maxLength: 220, pattern: "^(?:plugin:[^\\s]{1,200}|system:builtin|system:characters)$" };
+export const KIT_PACK_ID_SCHEMA: ActionSchema = { type: "string", pattern: "^(?:plugin:[^\\s]+|system:builtin|system:characters)$" };
 /** A same-origin path: never another origin, never `//` or `/\`, and no control characters or spaces. Whose surface it is the gatherer checks (§4.6). */
-export const KIT_MANAGE_LINK_SCHEMA: ActionSchema = object({ href: { type: "string", maxLength: 1000, pattern: "^/(?![/\\\\])[^\\u0000-\\u0020\\u007f]*$" }, label: text(KIT_LIMITS.nameChars) });
-export const KIT_VERSION_SCHEMA: ActionSchema = object({ label: text(KIT_LIMITS.nameChars), change: { oneOf: [
+export const KIT_MANAGE_LINK_SCHEMA: ActionSchema = object({ href: { type: "string", pattern: "^/(?![/\\\\])[^\\u0000-\\u0020\\u007f]*$" }, label: text });
+export const KIT_VERSION_SCHEMA: ActionSchema = object({ label: text, change: { oneOf: [
   object({ kind: { const: "default_updated" }, base_version: count, default_version: count }),
   object({ kind: { const: "discovered" }, added: count, removed: count, changed: count }),
 ] } }, ["label"]);
 const characterRef = { oneOf: [object({ kind: { const: "personal" }, character_id: id }), object({ kind: { const: "project" }, member_id: id })] };
-const pluginSource = object({ kind: { const: "plugin" }, plugin_id: id, title: text(KIT_LIMITS.nameChars), version: id, install_id: id,
-  publisher_label: text(KIT_LIMITS.nameChars), trust: { enum: Object.keys(trusts) } });
+const pluginSource = object({ kind: { const: "plugin" }, plugin_id: id, title: text, version: id, install_id: id,
+  publisher_label: text, trust: { enum: Object.keys(trusts) } });
 /** The plugin form of `KitSource`: a plugin pack's installation. */
 export const KIT_PLUGIN_SOURCE_SCHEMA: ActionSchema = pluginSource;
 export const KIT_SOURCE_SCHEMA: ActionSchema = { oneOf: [pluginSource,
-  object({ kind: { const: "system" }, module: id, title: text(KIT_LIMITS.nameChars) }),
+  object({ kind: { const: "system" }, module: id, title: text }),
   object({ kind: { const: "runtime" }, package: id, version: id }),
-  object({ kind: { const: "character" }, role: characterRef, title: text(KIT_LIMITS.nameChars) }),
-  object({ kind: { const: "mcp_server" }, owner: { enum: ["project", "connection"] }, server_id: id, label: text(KIT_LIMITS.nameChars) }),
-  object({ kind: { const: "outbound" }, title: text(KIT_LIMITS.nameChars) }),
+  object({ kind: { const: "character" }, role: characterRef, title: text }),
+  object({ kind: { const: "mcp_server" }, owner: { enum: ["project", "connection"] }, server_id: id, label: text }),
+  object({ kind: { const: "outbound" }, title: text }),
 ] };
 const roleRef = { oneOf: [object({ kind: { const: "plugin" }, owner_id: id, role_id: id }), ...characterRef.oneOf, object({ kind: { const: "assistant" } })] };
 const mcpRef = { oneOf: [
@@ -211,33 +208,33 @@ const mcpRef = { oneOf: [
   object({ part: { const: "outbound" }, client_id: id }),
 ] };
 const mcpState = object({ server_enabled: { type: "boolean" }, health: { enum: ["connected", "disconnected", "unavailable", "not-reattached"] },
-  action_available: { type: "boolean" }, granted_to: { type: "array", maxItems: 200, items: object({ client_id: id, title: text(KIT_LIMITS.nameChars), external_tool: id }, ["client_id", "title"]) } }, []);
+  action_available: { type: "boolean" }, granted_to: { type: "array", items: object({ client_id: id, title: text, external_tool: id }, ["client_id", "title"]) } }, []);
 const usage = { oneOf: [
   object({ kind: { const: "recent" }, count, last_at: { type: ["string", "null"] }, kept: { oneOf: [object({ rows_per_key: count }), object({ days: count })] } }),
   object({ kind: { const: "last_only" }, last_at: id }), object({ kind: { const: "none" } }), object({ kind: { const: "not_counted" } }),
 ] };
 const availability = { oneOf: [object({ available: { const: true } }),
-  object({ available: { const: false }, reason: id, detail: text(KIT_LIMITS.descriptionChars) }, ["available", "reason"])] };
+  object({ available: { const: false }, reason: id, detail: text }, ["available", "reason"])] };
 
 /** Each kind's own fields; the closed schemas below take nothing else, so a body, a credential, an endpoint or a path has no field. */
 const KINDS = {
   skill: { skill: SKILL_CATALOG_ENTRY_SCHEMA },
   prompt: { ref: object({ owner_id: id, prompt_id: id }), prompt: object({ use: { enum: ["agent", "instruction"] }, edited: { type: "boolean" },
-    roles: { type: "array", maxItems: KIT_LIMITS.rolesPerPack, items: roleRef } }) },
-  role: { ref: roleRef, role: object({ subagent: { type: "boolean" }, execution: { enum: Object.keys(executions) }, host_tools: words(KIT_LIMITS.declared) }, ["subagent", "host_tools"]) },
+    roles: { type: "array", items: roleRef } }) },
+  role: { ref: roleRef, role: object({ subagent: { type: "boolean" }, execution: { enum: Object.keys(executions) }, host_tools: words }, ["subagent", "host_tools"]) },
   tool: { ref: object({ tool: id }), tool: object({ origin: { enum: [...KIT_TOOL_ORIGINS] }, writes: { type: "boolean" } }) },
   mcp: { ref: mcpRef, mcp: mcpState },
 } satisfies Record<KitKind, Record<string, unknown>>;
-const COMMON = { entry_id: id, name: { ...id, maxLength: KIT_LIMITS.nameChars }, description: text(KIT_LIMITS.descriptionChars), version: KIT_VERSION_SCHEMA,
-  declares: object({ tools: words(KIT_LIMITS.declared), permissions: words(KIT_LIMITS.declared), connector_categories: words(KIT_LIMITS.declared) }),
-  scope: { enum: ["project", "home"] }, where: { type: "array", maxItems: KIT_LIMITS.where, items: text(KIT_LIMITS.whereChars) }, availability, usage,
+const COMMON = { entry_id: id, name: id, description: text, version: KIT_VERSION_SCHEMA,
+  declares: object({ tools: words, permissions: words, connector_categories: words }),
+  scope: { enum: ["project", "home"] }, where: { type: "array", items: text }, availability, usage,
   manage: KIT_MANAGE_LINK_SCHEMA, export: { enum: ["package", "user_data", "reference", "none"] } };
 const REQUIRED = ["entry_id", "name", "description", "version", "declares", "scope", "where", "availability", "usage", "export"];
 
 /** One schema per kind: a reported entry (`source`, `pack` optional), or a gathered one (stamped, keyed, with its reporter). */
 function entrySchema(gathered: boolean): ActionSchema {
-  const extra = gathered ? { source: KIT_SOURCE_SCHEMA, pack: KIT_PACK_ID_SCHEMA, key: { type: "string", minLength: 1, maxLength: 420 },
-    reporter: object({ provider_id: id, title: text(KIT_LIMITS.nameChars) }), in_packs: { type: "array", items: KIT_PACK_ID_SCHEMA } }
+  const extra = gathered ? { source: KIT_SOURCE_SCHEMA, pack: KIT_PACK_ID_SCHEMA, key: { type: "string", minLength: 1 },
+    reporter: object({ provider_id: id, title: text }), in_packs: { type: "array", items: KIT_PACK_ID_SCHEMA } }
     : { source: KIT_SOURCE_SCHEMA, pack: KIT_PACK_ID_SCHEMA };
   const required = gathered ? [...REQUIRED, "source", "pack", "key", "reporter"] : REQUIRED;
   return { oneOf: Object.entries(KINDS).map(([kind, fields]) => ({ type: "object", additionalProperties: false,
@@ -257,10 +254,10 @@ export const KIT_REPORT_INPUT_SCHEMA: ActionSchema = inputSchemaFor<KitReportInp
  * whole answer, which the gatherer lists among its issues.
  */
 export const KIT_REPORT_OUTPUT_SCHEMA: ActionSchema = closedThroughout(object({
-  entries: { type: "array", maxItems: KIT_LIMITS.entriesPerReporter, items: KIT_REPORTED_ENTRY_SCHEMA },
-  packs: { type: "array", maxItems: KIT_LIMITS.entriesPerReporter, items: object({ source: pluginSource, description: text(KIT_LIMITS.descriptionChars),
+  entries: { type: "array", items: KIT_REPORTED_ENTRY_SCHEMA },
+  packs: { type: "array", items: object({ source: pluginSource, description: text,
     status: { enum: ["enabled", "disabled", "uninstalled"] }, exportable: { const: true }, upgraded }, ["source", "description", "status"]) },
-  scenes: { type: "array", maxItems: 200, items: SKILL_SCENE_CHOICE_SCHEMA },
+  scenes: { type: "array", items: SKILL_SCENE_CHOICE_SCHEMA },
 }, ["entries"]));
 
 /**

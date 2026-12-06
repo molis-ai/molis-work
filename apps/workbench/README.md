@@ -80,6 +80,8 @@ node scripts/run-tests.mjs tests/workbench-ui-platform.test.ts
 
 ## 开发要求
 
+个人待办先显示总览第一页，用户点「加载更多待办」后才读取下一页。根据 `next_cursor` 判断末页，折叠面板时取消读取。
+
 Skill 编辑保存即生效（决定 70）：表单的改动只在页面里，按「保存」才写；保存失败保持编辑区与原文，原位重试只再存一次；离开表单就是不要没保存的改动，什么都不写；切换设置分类时缓存的页面保留正在编辑的表单。回归 `tests/skill-editor-recovery.e2e.test.ts`（QEA-101/110）走隔离 Home 的真实保存。
 
 资料导入的选择队列归工作台：进行中“停止后续”等待当前文件真实回执，再停止启动其余文件；成功项不重发，未开始和失败项保留。标题栏/Escape 只收起，空闲页脚取消才清空选择；在线单项进行中写“收起”。两种执行入口用同一批次生命周期控制，资料版本及内容复用仍由 artifacts owner 维护（QEA-23～25）。
@@ -192,6 +194,8 @@ WORK-06 的个人/租户选择、定向邀请、角色管理、交接与平台�
 审查按钮取自 AgentReviewQueue 的 `decisions/readMany`，pending 本身不表示仍可批准或拒绝。原安装授权失效仅给拒绝，无执行处理器则说明暂不能提交；已批准但结果未知保持原核对路径。必跑：`tests/agent-review-surface.test.ts`、`tests/agent-review-http.test.ts`、`tests/agent-review-availability.e2e.test.ts`、`tests/plugin-page-reviews.e2e.test.ts`。
 
 父页临时遮住插件时，子页留住当前审查空占位的实测高度，可信控件和旧请求随原可见期释放。重新可见后，新的审查槽从 Host 当前回答重算内容和高度。离开挂载与断开元素沿原清理路径。
+
+The file-import dialog keeps every eligible selected or dropped file, follows nested directories, and processes the current selection in one submission. Files added during that submission are available for the next one.
 
 ### Workbench refresh
 

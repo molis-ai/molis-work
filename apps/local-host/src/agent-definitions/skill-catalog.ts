@@ -12,7 +12,7 @@ import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILL_EXCERPT_CHARS, SKILL_ROUND_AUTO_LIMI
 import type { AgentDefinitions } from "./agent-definitions.js";
 import { skillUseVersionKey, USES_KEPT, type SkillSetting } from "./skill-settings.js";
 import { skillSettingReceipt } from "./skill-setting-receipt.js";
-import { KIT_LIMITS, type KitReport } from "@molis-ai/molis-work-contracts/platform/kit-report";
+import type { KitReport } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText } from "../ui-error-words.js";
 import { DEFAULT_WEB_LOCALE } from "../web-locale.js";
@@ -264,8 +264,8 @@ export class SkillCatalog {
         // A copy whose source has a newer version the person has not left says so as a prompt does (design §2.5): the copy stays in use.
         version: { label: versionLabel(skill.ref.version), ...skill.based_on?.newer_version
           ? { change: { kind: "default_updated" as const, base_version: skill.based_on.source.version, default_version: skill.based_on.newer_version } } : {} },
-        declares: { tools: skill.tools.slice(0, 64), permissions: [], connector_categories: skill.connector_categories.slice(0, 64) }, scope: skill.pack.scope,
-        where: skillEntriesOf(skill.applies_to, active.map(row => row.scene)).slice(0, KIT_LIMITS.where).map(forWhom), availability: skill.availability.available
+        declares: { tools: [...skill.tools], permissions: [], connector_categories: [...skill.connector_categories] }, scope: skill.pack.scope,
+        where: skillEntriesOf(skill.applies_to, active.map(row => row.scene)).map(forWhom), availability: skill.availability.available
           ? { available: true as const } : { available: false as const, reason: skill.availability.reason, ...(skill.availability.detail ? { detail: skill.availability.detail } : {}) },
         usage: used ? { kind: "recent" as const, count: used.count, last_at: used.last_at, kept: { rows_per_key: USES_KEPT } } : { kind: "none" as const },
         export: skill.pack.trust === "host" ? "reference" as const : "package" as const, skill,

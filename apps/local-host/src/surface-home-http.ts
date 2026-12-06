@@ -2,7 +2,7 @@ import { webSurfaceSession } from "./web-sessions.js";
 import { randomUUID } from "node:crypto";
 import { ActionError, actionResultSubject, bindActionClient, requireSynchronous, type ActionCallContext, type ActionClient, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { SURFACE_HOME_ORDER_LIMIT, type SurfaceHomeEnable, type SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { type SurfaceHomeEnable, type SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { actionErrorResponse, canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
 import { assertStageInstallation, sameInstalledRelease } from "./installed-stage-identity.js";
@@ -53,7 +53,7 @@ function homeIntent(body: Record<string, unknown>, click: boolean): Intent {
   if ((body.slice === undefined) !== (partition === undefined)
     || body.slice !== undefined && (typeof body.slice !== "string" || body.correct !== undefined)) throw invalid();
   const order = body.home_order;
-  if (order !== undefined && (!Array.isArray(order) || order.length > SURFACE_HOME_ORDER_LIMIT || new Set(order).size !== order.length
+  if (order !== undefined && (!Array.isArray(order) || new Set(order).size !== order.length
     || !order.every((id): id is string => typeof id === "string" && id.length > 0 && id.length <= 200))) throw invalid();
   const correction = positionCorrection(body.correct);
   return correction ? { kind: "correct", correction, home_order: order } : { kind: "read", home_order: order, slice: body.slice, slice_partition: partition, verify: body.verify };

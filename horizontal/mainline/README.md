@@ -18,6 +18,8 @@ Home 的跨项目列表复用 `backgroundTaskRows`，返回 contracts 的 `HomeB
 
 本人在主线上「建成目标」：`mainline.items.create@1` 交给 `createItem`。它 `discover` 一次，从调用方项目里已启用的安装的呈现声明（Host 给的 `declarations`）找出写了 `item` 的种类，只认这个安装自己的、形状由 `platform/work-items` 给定的动作；以调用方身份调来源的新建动作（`request_id` 由调用方的请求 id、人、项目、种类和名字派生，重试得到同一个对象），返回后先 `beforeEffect()` 再写主线。按事项读线时，`readWorkLine` 带上 `itemLineScope`：只留来源、装进的对象和来源自己的「相关」里的事件与任务，再把装进的、带时间角色的对象按主人的显示字段放上线，来源给的下一步排在「接下来」第一位。
 
+读取事项内的对象用 `mainline.items.contents@1`。调用方可以给 `page_size`，把返回的 `next_cursor` 作为下一次的 `cursor` 传入，直到末页返回 `null`。每次都按本人和项目核对事项，首页另含来源提供的关联及读取问题。
+
 ## 从哪里读代码
 
 | 文件 | 用途 |

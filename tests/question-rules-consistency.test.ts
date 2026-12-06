@@ -42,7 +42,6 @@ const cases: Array<[string, AgentQuestionAnswer[]]> = [
   ["the same option twice", swap(1, { indexes: [1, 1] })],
   ["an answer of their own where allowed", swap(0, { indexes: [], other: "看情况" })],
   ["an answer of their own where not allowed", swap(1, { indexes: [], other: "看情况" })],
-  ["an answer of their own that is too long", swap(0, { indexes: [], other: "长".repeat(501) })],
   ["text too long", swap(2, { value: "长".repeat(11) })],
   ["text given a number", swap(2, { value: 3 })],
   ["required text left blank", swap(2, { value: "   " })],
@@ -88,13 +87,17 @@ test("S1 a question set a plugin's model wrote is checked before anyone is asked
   const shown = questions.map(projectQuestion);
   assert.equal(questionSetFlaw(shown), null);
   const one = (change: Record<string, unknown>) => questionSetFlaw([{ ...shown[3]!, ...change }]);
-  assert.equal(questionSetFlaw([]), "A question set has 1 to 10 questions.");
+  assert.equal(questionSetFlaw([]), "A question set needs at least one question.");
+  assert.equal(questionSetFlaw(Array.from({ length: 11 }, (_, index) => ({ ...shown[2]!, index, id: undefined, max_length: 4000 }))), null);
+  const long = swap(0, { indexes: [], other: "长".repeat(501) });
+  assert.deepEqual(questionProblems(shown, long), []);
   assert.match(questionSetFlaw([shown[0]!, shown[0]!]) ?? "", /appears twice/);
   assert.match(one({ type: "rating" }) ?? "", /unknown type/);
   assert.match(one({ max_length: 4 }) ?? "", /does not apply/);
   // A unit is for showing beside a number field: one short line, on number questions only (Prologue's rule too).
   assert.equal(shown[3]?.unit, "人");
-  for (const unit of ["", "  ", "分\n钟", "x".repeat(25)]) assert.match(one({ unit }) ?? "", /unit must be one line/);
+  assert.equal(one({ unit: "x".repeat(25) }), null);
+  for (const unit of ["", "  ", "分\n钟"]) assert.match(one({ unit }) ?? "", /unit must be one line/);
   assert.match(questionSetFlaw([{ ...shown[2]!, unit: "字" }]) ?? "", /"unit" does not apply/);
   assert.match(one({ min: 9, max: 2 }) ?? "", /min is above its max/);
   assert.match(one({ default: 50 }) ?? "", /default does not fit/);

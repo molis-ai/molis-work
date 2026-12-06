@@ -1,7 +1,9 @@
+import type { OverviewIndexStage } from "@molis-ai/molis-work-contracts/services/search";
 import { ActionError, RUN_MISSED_KEPT_MS, runHasExpired } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_REFRESH_ENTRY_KEY } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { DueEntryOwner, DueEntryRecord, DueEntrySource, DueExpiredRecord } from "@molis-ai/molis-work-contracts/services/scheduler";
-import { openBaselineHomeSqlite, rollbackPreservingError, type HomeStoreDeclaration, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import { openBaselineHomeSqlite, readSqliteKeysetPage, rollbackPreservingError, type HomeStoreDeclaration, type SqliteBaseline } from "@molis-ai/molis-work-storage";
 
 export type { DueEntryOwner, DueEntryRecord, DueEntrySource, DueExpiredRecord };
 
@@ -21,13 +23,13 @@ CREATE TABLE due_entries (
   install_id TEXT NOT NULL,
   plugin_id TEXT NOT NULL,
   partition_id TEXT NOT NULL,
-  entry_key TEXT NOT NULL CHECK (length(entry_key) BETWEEN 1 AND 200),
+  entry_key TEXT NOT NULL CHECK (length(entry_key) > 0),
   due_at TEXT NOT NULL,
   source TEXT NOT NULL CHECK (source IN ('plugin', 'overview')),
   registered_at TEXT NOT NULL,
   PRIMARY KEY (install_id, partition_id, source, entry_key)
 );
-CREATE INDEX due_entries_due ON due_entries (due_at);
+CREATE INDEX due_entries_due ON due_entries (due_at, install_id, partition_id, entry_key, source);
 CREATE INDEX due_entries_partition ON due_entries (partition_id);
 CREATE TABLE due_done (
   install_id TEXT NOT NULL,
@@ -41,10 +43,11 @@ CREATE TABLE due_done (
   PRIMARY KEY (install_id, partition_id, source, entry_key, due_at)
 );
 CREATE INDEX due_done_at ON due_done (done_at);
+CREATE INDEX due_done_expired ON due_done (due_at, install_id, partition_id, entry_key, source) WHERE outcome = 'expired';
 ` };
 export const DUE_REGISTRY_HOME_STORE = { path: DUE_REGISTRY_STORE, library: { baseline: DUE_REGISTRY_BASELINE } } as const satisfies HomeStoreDeclaration;
-/** The most entries one installation keeps in one partition from one source; past it a registration is refused. */
-export const DUE_ENTRY_LIMIT = 1_000;
+// Times are normalized to UTC. The remaining columns distinguish every owner, source and entry at that time.
+const DUE_ORDER = ["due_at", "install_id", "partition_id", "entry_key", "source"] as const;
 
 type Database = ReturnType<typeof openBaselineHomeSqlite>;
 
@@ -66,12 +69,9 @@ export class DueRegistry {
   /** Registers (or moves) one entry of the owner; the owner is the Host's stamp from the trusted context, never the plugin's word. */
   register(owner: DueEntryOwner, entry: { readonly entry_key: string; readonly due_at: string }, source: DueEntrySource = "plugin"): DueEntryRecord {
     checkOwner(owner);
-    if (typeof entry.entry_key !== "string" || entry.entry_key.length < 1 || entry.entry_key.length > 200) throw new ActionError("actions.input_invalid", "到期登记的键是 1 到 200 字");
+    if (typeof entry.entry_key !== "string" || entry.entry_key.length < 1) throw new ActionError("actions.input_invalid", "到期登记的键不能为空");
     const dueAt = iso(entry.due_at);
     return this.write(() => {
-      const exists = this.db.prepare("SELECT 1 AS found FROM due_entries WHERE install_id = ? AND partition_id = ? AND source = ? AND entry_key = ?")
-        .get(owner.install_id, owner.partition_id, source, entry.entry_key);
-      if (!exists && this.count(owner, source) >= DUE_ENTRY_LIMIT) throw new ActionError("actions.input_invalid", `一个插件在一个分区至多登记 ${DUE_ENTRY_LIMIT} 个到期项`);
       this.db.prepare(`INSERT INTO due_entries VALUES (?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (install_id, partition_id, source, entry_key) DO UPDATE SET due_at = excluded.due_at, plugin_id = excluded.plugin_id, registered_at = excluded.registered_at`)
         .run(owner.install_id, owner.plugin_id, owner.partition_id, entry.entry_key, dueAt, source, this.now().toISOString());
@@ -90,34 +90,49 @@ export class DueRegistry {
    * overview table in that partition. A plugin's own entries are untouched.
    */
   replaceOverview(owner: DueEntryOwner, entries: readonly { readonly entry_key: string; readonly due_at: string }[]): void {
+    const times = new Map(entries.map(entry => [entry.entry_key, iso(entry.due_at)]));
+    for (const entry of entries) if (!entry.entry_key) throw new ActionError("actions.input_invalid", "到期登记的键不能为空");
+    const pages = function* () { yield entries; };
+    for (const _ of this.reconcileOverview(owner, { reminders: pages, reminder: key => times.get(key) ?? null })) { /* synchronous registry API */ }
+  }
+
+  /** Reconcile bounded groups against the completed projection. A restarted refresh reads the actual outstanding entries and receipts. */
+  *reconcileOverview(owner: DueEntryOwner, stage: Pick<OverviewIndexStage, "reminders" | "reminder">): Generator<void> {
     checkOwner(owner);
-    if (entries.length > DUE_ENTRY_LIMIT) throw new ActionError("actions.input_invalid", `一个插件在一个分区至多登记 ${DUE_ENTRY_LIMIT} 个到期项`);
+    const ids = [owner.install_id, owner.partition_id] as const;
+    const scope = "install_id = ? AND partition_id = ? AND source = 'overview'";
+    for (const table of ["due_entries", "due_done"]) {
+      const keys = this.db.prepare(`SELECT DISTINCT entry_key FROM ${table} WHERE ${scope} AND entry_key > ? ORDER BY entry_key LIMIT 200`);
+      const prune = this.db.prepare(`DELETE FROM ${table} WHERE ${scope} AND entry_key = ? AND due_at IS NOT ?`);
+      let cursor = "";
+      for (;;) {
+        const page = keys.all(...ids, cursor);
+        this.write(() => {
+          for (const { entry_key } of page) {
+            cursor = String(entry_key);
+            const desired = stage.reminder(cursor);
+            prune.run(...ids, cursor, desired === null ? null : iso(desired));
+          }
+        });
+        if (page.length < 200) break;
+        yield;
+      }
+    }
+    const insert = this.db.prepare(`INSERT OR IGNORE INTO due_entries
+      SELECT ?, ?, ?, ?, ?, 'overview', ? WHERE NOT EXISTS
+      (SELECT 1 FROM due_done WHERE ${scope} AND entry_key = ? AND due_at = ?)`);
     const at = this.now().toISOString();
-    const rows = entries.map(entry => {
-      if (typeof entry.entry_key !== "string" || entry.entry_key.length < 1 || entry.entry_key.length > 200) {
-        throw new ActionError("actions.input_invalid", "到期登记的键是 1 到 200 字");
-      }
-      return [entry.entry_key, iso(entry.due_at)] as const;
-    });
-    this.write(() => {
-      this.db.prepare("DELETE FROM due_entries WHERE install_id = ? AND partition_id = ? AND source = 'overview'").run(owner.install_id, owner.partition_id);
-      const insert = this.db.prepare("INSERT OR REPLACE INTO due_entries VALUES (?, ?, ?, ?, ?, 'overview', ?)");
-      const done = this.db.prepare("SELECT 1 AS found FROM due_done WHERE install_id = ? AND partition_id = ? AND source = 'overview' AND entry_key = ? AND due_at = ?");
-      // Notes of reminders no longer in the table go: the notes stay as many as the table's rows.
-      const current = new Set(rows.map(([key, due]) => JSON.stringify([key, due])));
-      for (const note of this.db.prepare("SELECT entry_key, due_at FROM due_done WHERE install_id = ? AND partition_id = ? AND source = 'overview'")
-        .all(owner.install_id, owner.partition_id)) {
-        if (!current.has(JSON.stringify([String(note.entry_key), String(note.due_at)]))) {
-          this.db.prepare("DELETE FROM due_done WHERE install_id = ? AND partition_id = ? AND source = 'overview' AND entry_key = ? AND due_at = ?")
-            .run(owner.install_id, owner.partition_id, note.entry_key, note.due_at);
+    let first = true;
+    for (const page of stage.reminders()) {
+      if (!first) yield;
+      first = false;
+      this.write(() => {
+        for (const entry of page) {
+          const time = iso(entry.due_at);
+          insert.run(owner.install_id, owner.plugin_id, owner.partition_id, entry.entry_key, time, at, ...ids, entry.entry_key, time);
         }
-      }
-      for (const [key, due] of rows) {
-        // The same reminder at the same time was already rung (or expired): reading the table again does not ring it twice.
-        if (done.get(owner.install_id, owner.partition_id, key, due)) continue;
-        insert.run(owner.install_id, owner.plugin_id, owner.partition_id, key, due, at);
-      }
-    });
+      });
+    }
   }
 
   /** Clears an installation's entries, in one partition (it was disabled there) or in all of them (it was uninstalled). */
@@ -143,30 +158,37 @@ export class DueRegistry {
     return (this.db.prepare("SELECT MIN(due_at) AS next FROM due_entries").get() as { next: string | null } | undefined)?.next ?? null;
   }
 
-  entries(partitionId?: string): DueEntryRecord[] {
-    const rows = partitionId === undefined
-      ? this.db.prepare("SELECT * FROM due_entries ORDER BY due_at, install_id, entry_key").all()
-      : this.db.prepare("SELECT * FROM due_entries WHERE partition_id = ? ORDER BY due_at, install_id, entry_key").all(partitionId);
-    return rows.map(rowOf);
+  entries(query: PageRequest & { readonly partition_id?: string; readonly install_id?: string; readonly source?: DueEntrySource } = {}, reader = "scheduler"): Page<DueEntryRecord> {
+    const filters: string[] = [], values: string[] = [];
+    for (const column of ["partition_id", "install_id", "source"] as const) {
+      if (query[column] !== undefined) {
+        filters.push(`${column} = ?`);
+        values.push(query[column]);
+      }
+    }
+    const page = readSqliteKeysetPage(this.db, query, `SELECT * FROM due_entries WHERE ${filters.join(" AND ") || "1"}`, values, DUE_ORDER, reader, ["due.entries", query.partition_id, query.install_id, query.source]);
+    return { ...page, items: page.items.map(rowOf) };
   }
 
-  expired(partitionId?: string): DueExpiredRecord[] {
-    const rows = partitionId === undefined ? this.db.prepare("SELECT * FROM due_done WHERE outcome = 'expired' ORDER BY due_at").all()
-      : this.db.prepare("SELECT * FROM due_done WHERE outcome = 'expired' AND partition_id = ? ORDER BY due_at").all(partitionId);
-    return rows.map(row => ({ ...rowOf(row), expired_at: String(row.done_at) }));
+  expired(query: PageRequest & { readonly partition_id?: string } = {}): Page<DueExpiredRecord> {
+    const scoped = query.partition_id !== undefined;
+    const page = readSqliteKeysetPage(this.db, query, `SELECT * FROM due_done WHERE outcome = 'expired'${scoped ? " AND partition_id = ?" : ""}`,
+      scoped ? [query.partition_id!] : [], DUE_ORDER, "scheduler");
+    return { ...page, items: page.items.map(row => ({ ...rowOf(row), expired_at: String(row.done_at) })) };
   }
 
   /**
-   * Everything due by now, in time order, without taking it off: an entry goes only once its wake succeeded (`settle`), so a wake that fails
+   * One page due by the start of this round, in time order, without taking it off: an entry goes only once its wake succeeded (`settle`), so a wake that fails
    * or a Host that stops halfway leaves it to be tried again and no reminder is lost. An entry seven days past its time is taken off here and
    * kept as expired (batch 95-3). A projection refresh rebuilds current data whenever the Host returns.
    */
-  dueNow(): { due: DueEntryRecord[]; expired: DueExpiredRecord[] } {
-    const now = this.now(), at = now.toISOString();
+  dueNow(request: PageRequest = {}, now = this.now()): { due: DueEntryRecord[]; expired: DueExpiredRecord[]; next_cursor: string | null } {
+    const at = now.toISOString();
     return this.write(() => {
-      const rows = this.db.prepare("SELECT * FROM due_entries WHERE due_at <= ? ORDER BY due_at, install_id, partition_id, entry_key").all(at).map(rowOf);
+      const page = readSqliteKeysetPage(this.db, request, "SELECT * FROM due_entries WHERE due_at <= ?", [at], DUE_ORDER, "scheduler");
       const due: DueEntryRecord[] = [], expired: DueExpiredRecord[] = [];
-      for (const row of rows) {
+      for (const raw of page.items) {
+        const row = rowOf(raw);
         if ((row.source === "plugin" && row.entry_key === OVERVIEW_REFRESH_ENTRY_KEY) || !runHasExpired(row.due_at, now.getTime())) {
           due.push(row);
           continue;
@@ -174,7 +196,7 @@ export class DueRegistry {
         this.remove(row, "expired", at);
         expired.push({ ...row, expired_at: at });
       }
-      return { due, expired };
+      return { due, expired, next_cursor: page.next_cursor };
     });
   }
 
@@ -190,7 +212,8 @@ export class DueRegistry {
   /** The earliest time something is due, leaving out the entries a failing wake put off (`skip`, keyed as `dueKey`). */
   nextExcept(skip: ReadonlySet<string>): string | null {
     if (skip.size === 0) return this.next();
-    for (const row of this.db.prepare("SELECT * FROM due_entries ORDER BY due_at LIMIT ?").all(skip.size + 1).map(rowOf)) {
+    for (const raw of this.db.prepare("SELECT * FROM due_entries ORDER BY due_at LIMIT ?").iterate(skip.size + 1)) {
+      const row = rowOf(raw);
       if (!skip.has(dueKey(row))) return row.due_at;
     }
     return null;
@@ -209,11 +232,6 @@ export class DueRegistry {
   }
 
   close(): void { this.db.close(); }
-
-  private count(owner: DueEntryOwner, source: DueEntrySource): number {
-    return Number((this.db.prepare("SELECT count(*) AS total FROM due_entries WHERE install_id = ? AND partition_id = ? AND source = ?")
-      .get(owner.install_id, owner.partition_id, source) as { total: number }).total);
-  }
 
   private write<T>(run: () => T): T {
     this.db.exec("BEGIN IMMEDIATE");
@@ -270,9 +288,10 @@ export class DueTimer {
     if (this.timer !== undefined) clearTimeout(this.timer);
     this.timer = undefined;
     const next = this.registry.nextExcept(new Set(this.putOff.keys()));
-    const times = [...next === null ? [] : [Date.parse(next)], ...[...this.putOff.values()].map(entry => entry.until)];
-    if (times.length === 0) return;
-    const delay = Math.min(MAX_TIMER_MS, Math.max(0, Math.min(...times) - this.now()));
+    let earliest = next === null ? Infinity : Date.parse(next);
+    for (const entry of this.putOff.values()) earliest = Math.min(earliest, entry.until);
+    if (earliest === Infinity) return;
+    const delay = Math.min(MAX_TIMER_MS, Math.max(0, earliest - this.now()));
     this.timer = setTimeout(() => {
       this.timer = undefined;
       void this.fire();
@@ -288,35 +307,40 @@ export class DueTimer {
     this.running = Promise.resolve().then(async () => {
       try {
         if (this.closed) return;
-        const { due, expired } = this.registry.dueNow();
-        if (expired.length) {
-          try { this.options.expired?.(expired); } catch { /* An expired-entry listener never drops due wakeups. */ }
-        }
-        const now = this.now(), present = new Set(due.map(dueKey));
-        // An entry gone from the registry (cancelled, moved, its plugin disabled) is not tried again.
-        for (const key of [...this.putOff.keys()]) if (!present.has(key)) this.putOff.delete(key);
-        for (const entry of due) {
-          if (this.closed) break;
-          const key = dueKey(entry), off = this.putOff.get(key);
-          if (off && off.until > now) continue;
-          let woken = false;
-          try {
-            await this.options.wake(entry);
-            woken = true;
-            this.putOff.delete(key);
-            if (this.closed) {
-              // Best-effort settle if the registry is still open; never treat a post-close DB closure as a wake failure.
-              try { this.registry.settle(entry); } catch { /* registry already closed during shutdown */ }
-              break;
-            }
-            this.registry.settle(entry);
-          } catch (error) {
-            if (this.closed && woken) break;
-            const wait = off ? Math.min(off.wait * 2, RETRY_MOST_MS) : RETRY_FIRST_MS;
-            this.putOff.set(key, { until: this.now() + wait, wait });
-            this.options.failed?.(entry, error);
+        const now = new Date(this.now()), missing = new Set(this.putOff.keys());
+        let cursor: string | null = null;
+        do {
+          const page = this.registry.dueNow({ cursor }, now);
+          const { due, expired } = page;
+          if (expired.length) {
+            try { this.options.expired?.(expired); } catch { /* An expired-entry listener never drops due wakeups. */ }
           }
-        }
+          for (const entry of due) {
+            if (this.closed) break;
+            const key = dueKey(entry), off = this.putOff.get(key);
+            missing.delete(key);
+            if (off && off.until > now.getTime()) continue;
+            let woken = false;
+            try {
+              await this.options.wake(entry);
+              woken = true;
+              this.putOff.delete(key);
+              if (this.closed) {
+                // Best-effort settle if the registry is still open; never treat a post-close DB closure as a wake failure.
+                try { this.registry.settle(entry); } catch { /* registry already closed during shutdown */ }
+                break;
+              }
+              this.registry.settle(entry);
+            } catch (error) {
+              if (this.closed && woken) break;
+              const wait = off ? Math.min(off.wait * 2, RETRY_MOST_MS) : RETRY_FIRST_MS;
+              this.putOff.set(key, { until: this.now() + wait, wait });
+              this.options.failed?.(entry, error);
+            }
+          }
+          cursor = page.next_cursor;
+        } while (!this.closed && cursor !== null);
+        for (const key of missing) this.putOff.delete(key);
       } finally {
         this.running = undefined;
         this.arm();

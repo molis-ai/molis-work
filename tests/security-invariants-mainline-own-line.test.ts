@@ -36,7 +36,7 @@ test("S-mainline-own-line another person's and another project's items are not f
     await assert.rejects(caller.invoke(mainlineItemActions.switch, { item_id: item.item_id }), code("mainline.item_missing"), why);
     await assert.rejects(caller.invoke(mainlineItemActions.holdsBind, { subject: { kind: "note", id: "n1" }, target: at }), code("mainline.item_missing"), why);
     await assert.rejects(caller.invoke(mainlineActions.line, { ...WINDOW, item: item.item_id }), code("mainline.item_missing"), why);
-    assert.deepEqual((await caller.invoke(mainlineItemActions.holdsCandidates, { subject: { kind: "note", id: "n1" } })).targets, [], `${why}: my item is no candidate`);
+    assert.deepEqual((await caller.invoke(mainlineItemActions.holdsCandidates, { subject: { kind: "note", id: "n1" } })).items, [], `${why}: my item is no candidate`);
   }
   assert.deepEqual((await me.invoke(mainlineItemActions.read, {})).mainline, mainline, "nothing of mine changed");
 });

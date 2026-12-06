@@ -1,13 +1,5 @@
 import type { TextRef } from "./ui-text.js";
 
-/** Bounds for plugin-declared on-demand help (Batch 40, VUX-55). */
-export const UI_HELP_LIMITS = {
-  maxTopics: 16,
-  maxSectionsPerTopic: 12,
-  maxItemsPerSection: 12,
-  maxIdLength: 64,
-} as const;
-
 /** One section inside an on-demand help topic (e.g. "这是什么", "例子", "高级"). */
 export interface UiHelpSectionDeclaration {
   readonly id: string;

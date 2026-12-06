@@ -1,4 +1,5 @@
-import { retainActionAuthority, resolveActionSubject, type ActionCallContext, type ActionClient, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import { resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
+import { retainActionAuthority, type ActionCallContext, type ActionClient, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   SEARCH_PROVIDER_ID,
   searchActions,
@@ -40,7 +41,7 @@ async function ownerRead(access: ReferenceAccess, subject: ActionSubject): Promi
 export async function findReferenceCandidates(search: { query(access: ReferenceAccess, input: SearchQueryRequest): Promise<SearchQueryResponse> },
   access: ReferenceAccess, input: SearchReferencesRequest): Promise<SearchReferencesResponse> {
   const kinds = [...new Set(input.kinds)];
-  const limit = Math.min(20, Math.max(1, input.limit ?? DEFAULT_LIMIT));
+  const limit = Math.max(1, input.limit ?? DEFAULT_LIMIT);
   const found = await search.query(access, { query: input.query, kinds, scope: "project", limit });
   const seen = new Set<string>();
   const hits = found.hits.filter(hit => {

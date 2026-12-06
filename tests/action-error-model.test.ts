@@ -185,7 +185,7 @@ test("the table puts the platform codes where the roadmap and the old mappers pu
     "actions.connection_required": "unavailable", "actions.unredeemed": "unavailable", "actions.plugin_unavailable": "unavailable",
     "actions.service_unavailable": "unavailable", "actions.host_closed": "unavailable",
     "actions.cancelled": "cancelled", "actions.timeout": "timeout", "actions.rate_limited": "rate_limited", "actions.execution_failed": "internal",
-    "placement.same_location": "invalid", "search.entry_duplicate": "invalid", "files.entry_duplicate": "invalid", "files.too_large": "too_large",
+    "placement.same_location": "invalid", "search.entry_duplicate": "invalid", "files.entry_duplicate": "invalid",
   };
   for (const [code, kind] of Object.entries(kinds)) assert.equal(ACTION_ERROR_KINDS[code as keyof typeof ACTION_ERROR_KINDS], kind, code);
 });

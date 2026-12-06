@@ -34,8 +34,8 @@ test("AQD-01/AQD-06 real Runtime delegation reads Pages content and nested get/l
   assert.match(result.body, /Actual Pages body/);
   assert.equal(s.probe.seen.at(-1)!.actor_id, "runtime:query"); assert.equal(s.probe.seen.at(-1)!.project_id, s.project.project_id); assert.equal(s.probe.seen.at(-1)!.audience, "agent");
   s.probe.target.current = pagesContentActions.list;
-  const listed = await s.client.invoke({ ...s.caller, allowed_actions: refs }, s.probe.action, {}) as Array<{ item_id: string }>;
-  assert.ok(listed.some(row => row.item_id === s.page.id));
+  const listed = await s.client.invoke({ ...s.caller, allowed_actions: refs }, s.probe.action, {}) as { items: Array<{ item_id: string }> };
+  assert.ok(listed.items.some(row => row.item_id === s.page.id));
   const noPages = { ...s.caller, permissions: ["storage:private"], allowed_actions: [{ ...s.probe.action, provider_id: s.probe.id }] };
   assert.equal(await s.client.invoke(noPages, s.probe.action, { text: "Direct input" }), "Direct input");
 });

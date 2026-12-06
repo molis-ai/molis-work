@@ -4,7 +4,6 @@ import test from "node:test";
 import {
   LOCALE_TAG,
   OWNED_TEXT_REF_SCHEMA,
-  TEXT_REF_LIMITS,
   TEXT_REF_SCHEMA,
   type OwnedTextRef,
   type TextDateStyle,
@@ -100,23 +99,11 @@ test("FSS-42: an unknown field is refused, on the reference and on an argument",
 });
 
 const arg = (fields: object) => ({ key: "a.b", args: [fields] });
-const limits: ReadonlyArray<readonly [name: keyof typeof TEXT_REF_LIMITS, build: (size: number) => object, reason: RegExp]> = [
-  ["key", (size) => ({ key: "a".repeat(size) }), /too long/],
-  ["args", (size) => ({ key: "a.b", args: Array.from({ length: size }, (_, index) => ({ name: `n${index}`, kind: "number", number: index })) }), /too many items/],
-  ["arg_name", (size) => arg({ name: "n".repeat(size), kind: "number", number: 1 }), /too long/],
-  ["arg_text", (size) => arg({ name: "n", kind: "text", text: "x".repeat(size) }), /too long/],
-  ["arg_at", (size) => arg({ name: "n", kind: "date", at: "2".repeat(size), style: "date" }), /too long/],
-  ["literal", (size) => ({ literal: "x".repeat(size) }), /too long/],
-  ["fallback", (size) => ({ key: "a.b", fallback: "x".repeat(size) }), /too long/],
-];
-
-test("FSS-43: both schemas take each limit in TEXT_REF_LIMITS and refuse one more", () => {
-  for (const [name, build, reason] of limits) for (const schema of [TEXT_REF_SCHEMA, OWNED_TEXT_REF_SCHEMA]) {
-    assertMatches(schema, build(TEXT_REF_LIMITS[name]));
-    refused(schema, build(TEXT_REF_LIMITS[name] + 1), reason);
+test("FSS-43 both schemas accept long literals and caller-selected argument counts", () => {
+  for (const schema of [TEXT_REF_SCHEMA, OWNED_TEXT_REF_SCHEMA]) {
+    assertMatches(schema, { literal: "a".repeat(3000) });
+    assertMatches(schema, { key: "test.word", args: Array.from({ length: 12 }, (_, index) => ({ name: "a" + index, kind: "text", text: "b".repeat(3000) })) });
   }
-  assertMatches(OWNED_TEXT_REF_SCHEMA, { owner: "o".repeat(TEXT_REF_LIMITS.owner), key: "a.b" });
-  refused(OWNED_TEXT_REF_SCHEMA, { owner: "o".repeat(TEXT_REF_LIMITS.owner + 1), key: "a.b" }, /too long/);
 });
 
 test("FSS-43: a key too short to be `owner.name`, an empty argument name and an empty owner are refused", () => {

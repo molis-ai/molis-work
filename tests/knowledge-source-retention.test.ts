@@ -1,3 +1,4 @@
+import { bindSearchEntriesHandler } from "@molis-ai/molis-work-plugin-sdk";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
@@ -109,7 +110,7 @@ test("A4-K Coding archive retains both cards, gates subject/ref/read/outline/gre
 
 // These owners are registered through the real Host ActionService. No mocked dispatcher or private Knowledge implementation.
 test("A4-K unavailable/missing state retains adopted cards; withdrawn current provider registration cannot revive its waiting query", { timeout: 60_000 }, async t => {
-  const { SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA, defineSearchEntriesAction, defineSubjectContextAction, bindSearchEntriesHandler, subjectContext } = await import("@molis-ai/molis-work-contracts/platform/actions");
+  const { SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA, defineSearchEntriesAction, defineSubjectContextAction, subjectContext } = await import("@molis-ai/molis-work-contracts/platform/actions");
   const { searchActions } = await import("@molis-ai/molis-work-contracts/services/search");
   // Each definition the test installs is admitted to the process before it is installed (S-75 ⑥).
   const admitted = new Set<PluginDefinition>();

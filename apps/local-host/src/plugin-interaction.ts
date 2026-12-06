@@ -28,7 +28,7 @@ const cardFieldOf = (value: unknown) => { const item = fieldsOf(value); return !
   && (item.raw === undefined || text(item.raw)) && (item.options === undefined || Array.isArray(item.options) && item.options.every(choice)) && (item.input === undefined || CARD_INPUTS.has(item.input)); };
 const missingOf = (value: unknown) => { const item = fieldsOf(value); return !!item && text(item.field) && text(item.question); };
 const presentationOf = (value: unknown) => { const item = fieldsOf(value); if (!item || !text(item.summary)) return false;
-  if (item.title !== undefined && !text(item.title) || item.text !== undefined && !text(item.text) || item.text_truncated !== undefined && item.text_truncated !== true) return false;
+  if (item.title !== undefined && !text(item.title) || item.text !== undefined && !text(item.text)) return false;
   if (item.link === undefined) return true; const link = fieldsOf(item.link); return !!link && text(link.label) && text(link.href); };
 const originOf = (value: unknown) => { if (value === undefined) return true; const item = fieldsOf(value); return !!item && text(item.surface) && (item.title === undefined || text(item.title)); };
 const sourceObjectOf = (value: unknown) => { if (value === undefined) return true; const item = fieldsOf(value); return !!item && text(item.kind) && text(item.id)

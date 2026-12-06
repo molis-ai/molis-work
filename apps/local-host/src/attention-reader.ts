@@ -1,3 +1,4 @@
+import { pageSize } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { lstatSync } from "node:fs";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
@@ -11,7 +12,7 @@ import type { CallPrincipal } from "@molis-ai/molis-work-contracts/platform/perm
 import {
   AttentionDispositions, effectiveAttention, ownedAttentionRows, sharedAttentionRows, type AttentionOwnerRows, type AttentionSqliteDatabase,
 } from "@molis-ai/molis-work-module-attention-resumption";
-import { checkAttentionEntry } from "@molis-ai/molis-work-plugin-sdk";
+import { pageCursor, checkAttentionEntry } from "@molis-ai/molis-work-plugin-sdk";
 import { openHomeSqliteFile } from "@molis-ai/molis-work-storage";
 import type { PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { hostLog } from "./host-log.js";
@@ -167,7 +168,7 @@ export interface AttentionReader {
  * The merged read over one partition. `main` is the partition's main database: the person's handling is there, and so are the
  * shared-library owners' entries (that part goes with the Goals-move PR, batch 113 item 20).
  */
-export function attentionReader(main: AttentionMainDatabase, home: string | undefined, projectId: string): AttentionReader {
+export function attentionReader(main: AttentionMainDatabase, home: string | undefined, projectId: string, readerId = "host", collection: readonly unknown[] = []): AttentionReader {
   const owners = attentionOwnersOf(main, home, projectId);
   const dispositions = new AttentionDispositions(main);
   const byUuid = new Map(owners.map(owner => [owner.owner_plugin_uuid, owner]));
@@ -197,8 +198,9 @@ export function attentionReader(main: AttentionMainDatabase, home: string | unde
     owners,
     waiting,
     page(request, include = () => true) {
-      const size = pageSizeOf(request?.page_size);
-      const start = cursorOf(request?.cursor);
+      const size = pageSize(request?.page_size, ATTENTION_DEFAULT_PAGE_SIZE);
+      const cursor = pageCursor(["text", "text"], readerId, ["attention", home, projectId, ...collection]);
+      const start = cursor.decode(request?.cursor);
       const items: PluginAttentionEntryRecord[] = [], unavailable: string[] = [];
       for (const owner of owners) {
         if (start && compare(owner.owner_plugin_uuid, start[0]) < 0) continue;
@@ -217,7 +219,7 @@ export function attentionReader(main: AttentionMainDatabase, home: string | unde
         }, false);
         if (full === null) unavailable.push(owner.owner_plugin_uuid);
         else if (full) {
-          return { items, next_cursor: JSON.stringify([owner.owner_plugin_uuid, after]), ...unavailable.length ? { unavailable } : {} };
+          return { items, next_cursor: cursor.encode(owner.owner_plugin_uuid, after!), ...unavailable.length ? { unavailable } : {} };
         }
       }
       return { items, next_cursor: null, ...unavailable.length ? { unavailable } : {} };
@@ -246,40 +248,17 @@ export function attentionReader(main: AttentionMainDatabase, home: string | unde
   return reader;
 }
 
-function pageSizeOf(value: unknown): number {
-  if (value === undefined) return ATTENTION_DEFAULT_PAGE_SIZE;
-  if (!Number.isSafeInteger(value) || (value as number) < 1) throw new ActionError("actions.input_invalid", "每页条数要是正整数");
-  return value as number;
-}
-
-function cursorOf(cursor: string | null | undefined): readonly [string, string] | null {
-  if (cursor === undefined || cursor === null) return null;
-  let parsed: unknown;
-  try { parsed = JSON.parse(cursor); } catch { parsed = null; }
-  if (!Array.isArray(parsed) || parsed.length !== 2 || typeof parsed[0] !== "string" || typeof parsed[1] !== "string") {
-    throw new ActionError("actions.input_invalid", "翻页位置无效");
-  }
-  return [parsed[0], parsed[1]];
-}
-
 /**
  * The partition's "waiting on you" rows for the overview (R13): every entry in effect open or in progress, as `notification` rows, read
  * from the partition's main database opened read-only (`null` while an owner could not be read, so the library stays dirty).
  */
-export function attentionOverviewNotificationRows(main: AttentionMainDatabase, home: string, projectId: string): Array<Readonly<Record<string, string | null>>> | null {
-  const reader = attentionReader(main, home, projectId);
-  const rows: Array<Readonly<Record<string, string | null>>> = [];
-  let cursor: string | undefined;
-  for (;;) {
-    const page = reader.page({ cursor }, entry => entry.status === "open" || entry.status === "in_progress");
-    if (page.unavailable?.length) return null;
-    for (const entry of page.items) {
-      rows.push({ kind: "notification", row_id: attentionEntryKey(entry), title: entry.reason, level: "info", source: entry.owner_plugin_uuid,
-        occurred_at: entry.updated_at, updated_at: entry.updated_at, open_surface: entry.owner_plugin_uuid, open_id: entry.subject_id });
-    }
-    if (page.next_cursor === null) return rows;
-    cursor = page.next_cursor;
-  }
+export function attentionOverviewNotificationRows(main: AttentionMainDatabase, home: string, projectId: string, request: { cursor?: string | null }) {
+  const page = attentionReader(main, home, projectId).page(request, entry => entry.status === "open" || entry.status === "in_progress");
+  if (page.unavailable?.length) return null;
+  return { next_cursor: page.next_cursor, items: page.items.map(entry => ({
+    kind: "notification", row_id: attentionEntryKey(entry), title: entry.reason, level: "info", source: entry.owner_plugin_uuid,
+    occurred_at: entry.updated_at, updated_at: entry.updated_at, open_surface: entry.owner_plugin_uuid, open_id: entry.subject_id,
+  })) };
 }
 
 const active = (entry: PluginAttentionEntryRecord) => entry.status === "open" || entry.status === "in_progress";

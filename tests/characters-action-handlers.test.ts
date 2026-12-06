@@ -37,8 +37,9 @@ test("RAC-63 every Characters action has exactly one handler in the Module, and 
 test("RAC-64 the handlers serve one person: another person's role cannot be read, changed or run", async t => {
   const space = fixture(t), owner = space.handlersFor("actor-a"), other = space.handlersFor("actor-b");
   const draft = owner.drafts.create(patch);
-  assert.deepEqual(owner.handlers.subject({ subject_id: draft.character_id }).subject, { kind: "character", id: draft.character_id });
-  assert.throws(() => other.handlers.subject({ subject_id: draft.character_id }), code("characters.not_found"));
+  const who = (actor_id: string) => ({ actor_id, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] } as const);
+  assert.deepEqual(owner.handlers.subject({ subject_id: draft.character_id }, who("actor-a")).subject, { kind: "character", id: draft.character_id });
+  assert.throws(() => other.handlers.subject({ subject_id: draft.character_id }, who("actor-b")), code("characters.not_found"));
   await assert.rejects(async () => other.handlers.update({ id: draft.character_id, title: "改名", instructions: "改写", host_tools: null }), code("characters.not_found"));
   assert.deepEqual(other.handlers.rolesList().originals, []);
   assert.deepEqual(owner.handlers.rolesList().originals.map(row => row.ref.character_id), [draft.character_id]);

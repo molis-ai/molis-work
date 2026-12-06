@@ -27,8 +27,6 @@ export type OwnedTextRef =
   | { readonly owner: string; readonly key: string; readonly args?: readonly TextArg[]; readonly fallback?: string }
   | { readonly literal: string };
 
-/** `owner` is a plugin_id or a platform owner's name; 200 is the longest plugin_id the Host's install actions take (a connector's slot actions take 160, and `parsePluginManifest` holds a Manifest to 200). */
-export const TEXT_REF_LIMITS = { key: 120, args: 8, arg_name: 64, arg_text: 2000, arg_at: 40, arg_time_zone: 64, literal: 2000, fallback: 2000, owner: 200 } as const;
 
 /** A language tag. The Manifest's and the language pack's parsers both take it from here. */
 export const LOCALE_TAG = /^[a-z]{2,3}(-[A-Z][a-z]{3})?(-[A-Z]{2})?$/;
@@ -50,12 +48,12 @@ export interface PluginLocalesDeclaration {
 const TEXT_ARG_SCHEMA: JsonSchema = {
   type: "object", required: ["name", "kind"],
   properties: {
-    name: { type: "string", minLength: 1, maxLength: TEXT_REF_LIMITS.arg_name },
+    name: { type: "string", minLength: 1 },
     kind: { type: "string", enum: ["text", "number", "date"] },
-    text: { type: "string", maxLength: TEXT_REF_LIMITS.arg_text },
+    text: { type: "string" },
     number: { type: "number" },
-    at: { type: "string", maxLength: TEXT_REF_LIMITS.arg_at },
-    time_zone: { type: "string", minLength: 1, maxLength: TEXT_REF_LIMITS.arg_time_zone },
+    at: { type: "string" },
+    time_zone: { type: "string", minLength: 1 },
     style: { type: "string", enum: [...TEXT_NUMBER_STYLES, ...TEXT_DATE_STYLES] },
   },
 };
@@ -67,17 +65,17 @@ const TEXT_ARG_SCHEMA: JsonSchema = {
 export const TEXT_REF_SCHEMA: JsonSchema = {
   type: "object", required: [],
   properties: {
-    key: { type: "string", minLength: 3, maxLength: TEXT_REF_LIMITS.key },
-    args: { type: "array", maxItems: TEXT_REF_LIMITS.args, items: TEXT_ARG_SCHEMA },
-    fallback: { type: "string", maxLength: TEXT_REF_LIMITS.fallback },
-    literal: { type: "string", maxLength: TEXT_REF_LIMITS.literal },
+    key: { type: "string", minLength: 3 },
+    args: { type: "array", items: TEXT_ARG_SCHEMA },
+    fallback: { type: "string" },
+    literal: { type: "string" },
   },
 };
 
 /** `owner` is optional because a bound `literal` has none. */
 export const OWNED_TEXT_REF_SCHEMA: JsonSchema = {
   ...TEXT_REF_SCHEMA,
-  properties: { ...TEXT_REF_SCHEMA.properties, owner: { type: "string", minLength: 1, maxLength: TEXT_REF_LIMITS.owner } },
+  properties: { ...TEXT_REF_SCHEMA.properties, owner: { type: "string", minLength: 1 } },
 };
 
 /** What business code writes as one argument. Spelled out by branch: `Omit<TextArg, "name">` flattens the union, and `{ kind: "number" }` without a value would pass. */

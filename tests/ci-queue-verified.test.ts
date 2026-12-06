@@ -314,7 +314,8 @@ test("RAC-1903 ci.yml: Verify records the queue's base, waits for the blocking j
     assert.equal(checkSelection("pull_request", selection, {}).status, 0, `actual successes pass even if the auxiliary selector failed: ${label}`);
     for (const name of TEST_RESULTS) {
       const skipped = checkSelection("pull_request", selection, { [`${name}_RESULT`]: "skipped" });
-      assert.equal(skipped.status === 0, selection[3].includes(name), `${label}: only ${name}'s own successful none permits its skip`);
+      // The macOS shards never run on pull requests (user 2026-12-06): their skip always passes there.
+      assert.equal(skipped.status === 0, name === "SECURITY_INVARIANTS_MACOS" || selection[3].includes(name), `${label}: only ${name}'s own successful none permits its skip`);
       for (const result of ["failure", "cancelled"]) {
         assert.notEqual(checkSelection("pull_request", selection, { [`${name}_RESULT`]: result }).status, 0, `${label}: ${name} ${result} never passes`);
       }
@@ -326,7 +327,7 @@ test("RAC-1903 ci.yml: Verify records the queue's base, waits for the blocking j
   for (const [security, macos] of [["some", "none"], ["none", "some"]] as const) {
     for (const [job, mode] of [["SECURITY_INVARIANTS", security], ["SECURITY_INVARIANTS_MACOS", macos]] as const) {
       const verdict = checkSelection("pull_request", noneSelection, { SECURITY_MODE: security, MACOS_MODE: macos, [`${job}_RESULT`]: "skipped" });
-      assert.equal(verdict.status === 0, mode === "none", `${job} skip with Linux ${security}, macOS ${macos}`);
+      assert.equal(verdict.status === 0, mode === "none" || job === "SECURITY_INVARIANTS_MACOS", `${job} skip with Linux ${security}, macOS ${macos}`);
     }
   }
   for (const event of ["merge_group", "push", "schedule", "workflow_dispatch"]) {

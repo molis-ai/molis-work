@@ -211,8 +211,9 @@ test("CIP-03 CIP-14 Verify executes the real shell verdict and rejects unauthori
   for (const result of ["failure", "cancelled", "skipped"]) assert.notEqual(verdict({ TEST_SELECTION_RESULT: result }), 0, result);
   for (const name of names) for (const result of ["failure", "cancelled"]) assert.notEqual(verdict({ [`${name}_RESULT`]: result }), 0, name);
   for (const mode of Object.keys(verifyModes)) for (const value of ["", "unknown"]) {
-    // In the merge queue the macOS shards never run (user 2026-12-06), so their mode decides nothing there; on a pull request it still does.
-    if (mode !== "macos_mode") assert.notEqual(verdict({ [mode.toUpperCase()]: value }), 0, mode);
+    // The macOS shards never run on pull requests or in the merge queue (user 2026-12-06), so their mode decides nothing there.
+    if (mode === "macos_mode") continue;
+    assert.notEqual(verdict({ [mode.toUpperCase()]: value }), 0, mode);
     assert.notEqual(verdict({ GITHUB_EVENT_NAME: "pull_request", [mode.toUpperCase()]: value }), 0, `pull_request: ${mode}`);
   }
   // The merge queue skips the macOS shards (user 2026-12-06): a skip passes there, their failure or cancellation never does, and on a
@@ -222,10 +223,10 @@ test("CIP-03 CIP-14 Verify executes the real shell verdict and rejects unauthori
   for (const result of ["failure", "cancelled"]) assert.notEqual(verdict({ ...queue, SECURITY_INVARIANTS_MACOS_RESULT: result }), 0, `merge_group: macOS ${result}`);
   assert.notEqual(verdict({ ...queue, SECURITY_INVARIANTS_RESULT: "skipped" }), 0, "merge_group: the Linux security shards still run");
   // Pull requests skip the macOS shards too (user 2026-12-06): a skip passes, their failure or cancellation never does.
-  const pr = { ...green, GITHUB_EVENT_NAME: "pull_request", DOCUMENTATION_MODE: "code", MACOS_MODE: "some" };
+  const pr = { ...green, GITHUB_EVENT_NAME: "pull_request", DOCUMENTATION_MODE: "code", MACOS_MODE: "some", SECURITY_MODE: "some" };
   assert.equal(verdict({ ...pr, SECURITY_INVARIANTS_MACOS_RESULT: "skipped" }), 0, "pull_request: the macOS shards are skipped by design");
   for (const result of ["failure", "cancelled"]) assert.notEqual(verdict({ ...pr, SECURITY_INVARIANTS_MACOS_RESULT: result }), 0, `pull_request: macOS ${result}`);
-  assert.notEqual(verdict({ ...pr, SECURITY_INVARIANTS_RESULT: "skipped" }), 0, "pull_request: the Linux security shards still need their own successful none");
+  assert.notEqual(verdict({ ...pr, SECURITY_INVARIANTS_RESULT: "skipped" }), 0, "pull_request: a Linux security skip without a successful none selection still fails");
   for (const event of ["push", "schedule", "workflow_dispatch"]) assert.notEqual(verdict({ GITHUB_EVENT_NAME: event }), 0, event);
 });
 

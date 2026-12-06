@@ -4,6 +4,9 @@ import test, { type TestContext } from "node:test";
 import { nodeFromUnknown } from "@molis-ai/molis-work-plugin-pages";
 import { openPagesStore, openPptStore } from "./fixtures/plugin-home-stores.js";
 import { openLingguangStore } from "./fixtures/plugin-home-stores.js";
+import { person as runtimePerson } from "./fixtures/home-runtime.js";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { lingguangActions, LINGGUANG_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-lingguang";
 import type { PagesRecord } from "@molis-ai/molis-work-plugin-pages/contract";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 
@@ -252,7 +255,10 @@ test("W2-18-LINGGUANG-REVISION-01: list metadata from B cannot acknowledge unsho
   await open(b, "lingguang", a.id); await b.frame.waitFor("document.querySelector('[data-lingguang-body]').value === 'Original A'");
   const external = openLingguangStore(b.homeDirectory, b.projectId!);
   const remote = (() => { try { return external.update(a.id, { title: "Remote heading", body: "Remote A", expected_updated_at: a.updated_at }); } finally { external.close(); } })();
-  await b.frame.evaluate(`window.dispatchEvent(new CustomEvent('molis:placement-changed',{detail:{mode:'copy',from:{kind:'lingguang_spark',id:${JSON.stringify(other.id)}},to:{kind:'lingguang_spark',id:${JSON.stringify(other.id)}}}}))`);
+  // B changes through the Host: its refresh reloads the list, which now carries A's unshown metadata as well.
+  assert.ok(b.localHost);
+  await b.localHost.actionClient(molisWorkHostProjectReference({ databasePath: b.databasePath, projectId: b.projectId! }))
+    .invoke(runtimePerson(LINGGUANG_ACTION_PERMISSIONS, b.projectId), lingguangActions.update, { id: other.id, body: "Changed B", expected_updated_at: other.updated_at });
   await b.frame.waitFor(`document.querySelector('[data-lingguang-id="${a.id}"]').textContent.includes('Remote heading')`);
   await input(b, "[data-lingguang-body]", "Local A must stay");
   await b.frame.waitFor("document.querySelector('[data-lingguang-save-status]').textContent === '保存失败'");

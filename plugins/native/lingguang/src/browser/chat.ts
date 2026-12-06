@@ -54,6 +54,15 @@ export function installChat(page: LingguangPage): void {
     if (event.key === "Escape") { el.askForm.hidden = true; askToggle()?.focus(); }
   });
 
+  page.refreshConversation = async signal => {
+    const id = s.conversation?.id;
+    if (!id || s.sending) return;
+    const payload = await request<ConversationPayload>("GET", `${api}/conversations/${encodeURIComponent(id)}`, undefined, signal);
+    if (signal.aborted || s.conversation?.id !== id || s.sending) return;
+    renderContext(payload.sparks);
+    renderMessages(payload.messages);
+  };
+
   page.openBrainstorm = async () => {
     const ids = s.picks.size ? [...s.picks] : (s.selected ? [s.selected.id] : []);
     if (!ids.length) throw new Error(uiText.text("lingguang.error.select-one"));

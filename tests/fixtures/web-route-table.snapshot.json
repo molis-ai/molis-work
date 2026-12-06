@@ -542,7 +542,8 @@
     "status": 200,
     "type": "application/json",
     "keys": [
-      "sparks"
+      "items",
+      "next_cursor"
     ]
   },
   "GET <project>/api/pages": {
@@ -591,7 +592,8 @@
     "keys": [
       "ai_available",
       "ai_unavailable_reason",
-      "datasets"
+      "items",
+      "next_cursor"
     ]
   },
   "GET <project>/api/plugins/2c190cf4-acdf-4090-b805-ddfbc6327da3/datasets/no-such": {
@@ -671,10 +673,12 @@
       "ai_available",
       "ai_runtime",
       "ai_unavailable_reason",
+      "context_complete",
       "domains",
       "drafts",
+      "items",
       "limits",
-      "materials",
+      "next_cursor",
       "sources"
     ]
   },
@@ -773,8 +777,9 @@
     "type": "application/json",
     "keys": [
       "ai_available",
-      "stations",
-      "workflows"
+      "items",
+      "next_cursor",
+      "stations"
     ]
   },
   "GET <project>/api/plugins/738c293f-f4f6-4752-9526-2580d65c2ae4/workflows/no-such": {
@@ -814,7 +819,9 @@
     "status": 200,
     "type": "application/json",
     "keys": [
+      "alarm_total",
       "jobs",
+      "next_cursor",
       "operations",
       "tasks"
     ]

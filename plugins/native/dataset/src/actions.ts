@@ -1,3 +1,5 @@
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { pageFields } from "./pagination.js";
 import { randomUUID } from "node:crypto";
 import { objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -26,8 +28,15 @@ const identity = { id };
 const read = ["dataset:read"], write = ["dataset:read", "dataset:write"];
 type Identity = { id: string };
 type Edit = Identity & { read_version?: number; edited?: readonly string[]; edited_cells?: readonly DatasetEditedCell[]; title?: string; description?: string; columns?: readonly DatasetColumnInput[]; rows?: readonly DatasetRowInput[] };
+const tableTopics = ["view:directory", "search"] as const;
+function tableChange<I, O>(definition: ActionDefinition<I, O>, resultId?: string): ActionDefinition<I, O> {
+  return { ...definition, action: { ...definition.action, invalidates: tableTopics, ...(resultId ? { result_subject: { id: resultId } } : {}) } };
+}
 function define<I, O>(name: string, version: number, title: string, description: string, operation: ActionShape, input: ActionSchema, output: ActionSchema, permissions: readonly string[] = operation === "query" ? read : write, execution?: ActionDefinition["action"]["execution"]): ActionDefinition<I, O> {
-  return createActionDefinition<I, O>(`dataset.${name}`, operation, { title, description, ...(execution ? { execution } : {}), audiences: ["user", "workflow", "agent", "mcp"], subject_kinds: ["dataset"], input_schema: input, output_schema: output, permissions, ...(name === "columns.ai" || name === "promote" ? { scheduling: "concurrent" as const } : {}) }, version);
+  return createActionDefinition<I, O>(`dataset.${name}`, operation, { title, description,
+    ...(operation !== "query" ? { invalidates: name === "snapshot" ? ["view:directory"] : tableTopics,
+      ...(name === "delete" ? {} : { result_subject: { id: name === "snapshot" ? "version.dataset_id" : "dataset.id" } }) } : {}),
+    ...(execution ? { execution } : {}), audiences: ["user", "workflow", "agent", "mcp"], subject_kinds: ["dataset"], input_schema: input, output_schema: output, permissions, ...(name === "columns.ai" || name === "promote" ? { scheduling: "concurrent" as const } : {}) }, version);
 }
 const artifactPin = defineArtifactPinAction("dataset.artifacts.pin", 1, "dataset", "数据表", [...write, "artifact:write"]);
 
@@ -35,12 +44,12 @@ export const datasetActions = {
   /** A pinned version as the 成果库 and side panel show it (artifact-positioning A4). */
   artifactPreview: datasetArtifactPreview,
   /** Pins the current revision on the spot, for a Goal handing it in (A5); the same publication as `promote`. */
-  artifactPin: { ...artifactPin, action: { ...artifactPin.action, scheduling: "concurrent" as const } },
+  artifactPin: { ...artifactPin, action: { ...artifactPin.action, invalidates: tableTopics, scheduling: "concurrent" as const } },
   /** Whether a pinned version still matches the dataset object it came from (A4b, 「原文已改」); compares content, not revisions. */
   artifactCompare: defineArtifactCompareAction("dataset.artifacts.compare", 1, "数据表", read),
   /** 「从这一版继续」 (A4b): a new 数据表 with the content of a pinned version; the version itself is unchanged. */
-  artifactContinue: defineArtifactContinueAction("dataset.artifacts.continue", 1, "数据表", write, { item_kind: "dataset", artifact_types: [{ artifact_type_id: DATASET_ARTIFACT_TYPE_ID, schema_version: DATASET_ARTIFACT_SCHEMA_VERSION }] }),
-  list: define<Record<string, never>, { datasets: DatasetSummary[]; ai_available: boolean; ai_unavailable_reason: string | null }>("list", 1, "数据表列表", "读取当前项目数据表的摘要（标题、说明、列数与行数、版本与固定状态）及当前 AI 加列可用性；表的列与行用「读取数据表」逐张读", "query", object({}), object({ datasets: array(summary), ai_available: { type: "boolean" }, ai_unavailable_reason: { type: ["string", "null"] } })),
+  artifactContinue: tableChange(defineArtifactContinueAction("dataset.artifacts.continue", 1, "数据表", write, { item_kind: "dataset", artifact_types: [{ artifact_type_id: DATASET_ARTIFACT_TYPE_ID, schema_version: DATASET_ARTIFACT_SCHEMA_VERSION }] })),
+  list: define<PageRequest, Page<DatasetSummary> & { ai_available: boolean; ai_unavailable_reason: string | null }>("list", 1, "数据表列表", "读取当前项目数据表的摘要（标题、说明、列数与行数、版本与固定状态）及当前 AI 加列可用性；表的列与行用「读取数据表」逐张读", "query", object(pageFields, []), object({ items: array(summary), next_cursor: pageFields.cursor, ai_available: { type: "boolean" }, ai_unavailable_reason: { type: ["string", "null"] } })),
   get: define<{ id: string }, { dataset: DatasetRecord }>("get", 1, "读取数据表", "读取当前项目表格的完整列、行、版本及发布状态", "query", object({ id }), changed),
   create: define<{ title?: string }, { dataset: DatasetRecord }>("create", 1, "新建数据表", "在当前项目新建一张草稿数据表（可带标题）并返回它；只创建草稿，不会固定成成果版本。填内容用「修改数据表」", "local_write", object({ title: text }, []), changed),
   update: define<Edit, { dataset: DatasetRecord }>("update", 1, "修改数据表", "替换指定字段或整张表的列与行。先读后改时带上读到的版本（read_version）、改过的列与行（edited）和改过的格子（edited_cells）：别处在那之后加的列与行、改的格子会留下，同一格两边都改了以这次为准；只带 read_version 不带 edited 时，与存着的不同之处都算这次改的。", "local_write", object({ ...identity, read_version: version, edited: array(text), edited_cells: array(object({ row_id: id, column_id: id })), title: text, description: text, columns: array(object({ ...columnFields, ...stampFields }, [])), rows: array(object({ ...rowFields, ...stampFields }, [])) }, ["id"]), changed),
@@ -49,7 +58,7 @@ export const datasetActions = {
   generateAi: define<Identity & { prompt: string }, { dataset: DatasetRecord }>("columns.ai", 1, "AI 拟列名并加列", "根据明确提示拟定一个列名并追加文本列；调用当前文字模型，失败时不写入；表在生成期间被改动时，仍按最新表加入这一列", "local_write", object({ ...identity, prompt: id }, ["id", "prompt"]), changed, [...write, "model:invoke"], { cost: "metered" }),
   import: define<Identity & { csv: string }, { dataset: DatasetRecord }>("import", 1, "导入 CSV", "以 CSV 表头和数据替换当前列与行", "local_write", object({ ...identity, csv: text }, ["id", "csv"]), changed),
   export: define<{ id: string }, { dataset: DatasetRecord; csv: string }>("export", 1, "导出 CSV", "导出完整当前表和正确转义的 CSV 文本", "query", object({ id }), object({ dataset: record, csv: text })),
-  versions: define<{ id: string }, { versions: DatasetVersionRecord[] }>("versions", 1, "版本列表", "读取当前表的本机快照；保留稳定版本 ID", "query", object({ id }), object({ versions: array(snapshot) })),
+  versions: define<Identity & PageRequest, Page<DatasetVersionRecord>>("versions", 1, "版本列表", "读取当前表的本机快照；保留稳定版本 ID", "query", object({ id, ...pageFields }, ["id"]), object({ items: array(snapshot), next_cursor: pageFields.cursor })),
   snapshot: define<Identity & { note?: string }, { version: DatasetVersionRecord }>("snapshot", 1, "保存版本", "把当前表保存为可回滚的本机快照", "local_write", object({ ...identity, note: text }, ["id"]), object({ version: snapshot })),
   rollback: define<Identity & { version_id: string }, { dataset: DatasetRecord }>("rollback", 1, "回滚版本", "从当前表的指定快照恢复内容；保留发布引用与其他快照", "local_write", object({ ...identity, version_id: id }, ["id", "version_id"]), changed),
   promote: define<Identity, { dataset: DatasetRecord; artifact: { artifact_id: string; version: number }; recovered: boolean }>("promote", 1, "发布数据表", "把当前表内容固定为成果，本机快照不进入发布内容", "local_write", object(identity, ["id"]), object({ dataset: record, artifact: object({ artifact_id: id, version }), recovered: { type: "boolean" } }), [...write, "artifact:write"]),
@@ -62,12 +71,13 @@ export const datasetActions = {
    * (export here, put there, then remove here for a move); the platform rolls the carry back if a step fails.
    */
   placementExport: defineObjectExportAction("dataset.placement.export", 1, ["dataset"], "数据表", read),
-  placementPut: defineObjectPutAction("dataset.placement.put", 1, ["dataset"], "数据表", write),
-  placementRemove: defineObjectRemoveAction("dataset.placement.remove", 1, ["dataset"], "数据表", write),
+  placementPut: tableChange(defineObjectPutAction("dataset.placement.put", 1, ["dataset"], "数据表", write), "subject.id"),
+  placementRemove: tableChange(defineObjectRemoveAction("dataset.placement.remove", 1, ["dataset"], "数据表", write)),
 };
 /** A table is a workflow content station: it hands its CSV on, and makes a new table from CSV it receives (a form's responses). */
-export const datasetContentActions = defineWorkflowContentActions({ id: "dataset", title: "数据表", icon: "database", create: { title: "数据表", title_text: { key: "dataset.create.kind-title" } }, subject_kind: "dataset",
+const contentActions = defineWorkflowContentActions({ id: "dataset", title: "数据表", icon: "database", create: { title: "数据表", title_text: { key: "dataset.create.kind-title" } }, subject_kind: "dataset",
   read_permissions: ["dataset:read"], write_permissions: ["dataset:read", "dataset:write"] });
+export const datasetContentActions = { ...contentActions, create: tableChange(contentActions.create!, "subject.id"), receive: tableChange(contentActions.receive, "subject.id") };
 export const DATASET_ACTION_PERMISSIONS = [...new Set(Object.values(datasetActions).flatMap(d => d.action.permissions))];
 export interface DatasetActionPorts extends DatasetStores {
   modelAvailability(): ActionAvailability;
@@ -85,11 +95,11 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
   const publishable = () => ports.promote ? { available: true as const } : { available: false as const, code: "dataset.unavailable", kind: "conflict" as const, reason: "当前环境不能发出成果" };
   return [
     datasetArtifactPreviewHandler,
-    bind(datasetActions.list, (_, caller) => read(store => {
+    bind(datasetActions.list, (input, caller) => read(store => {
       const ai = ports.modelAvailability();
       const permitted = datasetActions.generateAi.action.permissions.every(permission => caller.permissions.includes(permission))
         && (!caller.allowed_capability_ids || caller.allowed_capability_ids.includes(datasetActions.generateAi.capability_id));
-      return { datasets: store.list(), ai_available: ai.available && permitted,
+      return { ...store.listPage(input), ai_available: ai.available && permitted,
         ai_unavailable_reason: !permitted ? "当前调用方未获 AI 加列权限" : !ai.available ? ai.reason : null };
     })),
     bind(datasetActions.get, (input) => read(store => ({ dataset: store.get(input.id) }))),
@@ -112,7 +122,7 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
     }, { availability: () => ports.modelAvailability() }),
     bind(datasetActions.import, (input, caller) => write(caller, store => ({ dataset: store.importCsv(input.id, input.csv) }))),
     bind(datasetActions.export, (input) => read(store => { const dataset = store.get(input.id); return { dataset: datasetContent(dataset), csv: toCsv(dataset) }; })),
-    bind(datasetActions.versions, (input) => read(store => ({ versions: store.listVersions(input.id) }))),
+    bind(datasetActions.versions, (input) => read(store => store.versionPage(input.id, input))),
     bind(datasetActions.snapshot, (input, caller) => write(caller, store => ({ version: store.saveVersion(input.id, input.note) }))),
     bind(datasetActions.rollback, (input, caller) => write(caller, store => ({ dataset: store.rollback(input.id, input.version_id) }))),
     bind(datasetActions.promote, (input, caller) => promote(input.id, caller), { availability: publishable }),

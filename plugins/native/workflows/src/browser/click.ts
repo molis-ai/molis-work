@@ -4,7 +4,7 @@ import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { targetOf, uid } from "./dom.js";
 import { cancelHand, resumeRun, refreshFlow, selectStep } from "./handoff.js";
 import { drawList } from "./list.js";
-import { loadList, openRun, remember, setMode, showFlow } from "./nav.js";
+import { loadList, moreList, moreRuns, openRun, remember, setMode, showFlow } from "./nav.js";
 import type { WorkflowsPage } from "./page.js";
 import { openGapPicker } from "./popover.js";
 import { drawRun } from "./run.js";
@@ -44,6 +44,8 @@ export function wireClicks(page: WorkflowsPage) {
       if (act === "back-to-flow") { const id = ui.instance?.workflow_id; ui.instance = null; if (id) await showFlow(page, id); else setMode(page, "list"); return; }
       if (act === "return-to-run") { const back = ui.returnTo; if (back) await openRun(page, back.instance, back.step); return; }
       if (act === "retry-save") { retrySave(page); return; }
+      if (act === "more-flows") { await moreList(page); return; }
+      if (act === "more-runs") { await moreRuns(page); return; }
       if (act === "delete") {
         showForm(page, uiText.text("workflows.editor.delete"), `<p>${esc(uiText.text("workflows.dialog.delete-body", { title: ui.workflow!.title }))}</p>`, uiText.text("workflows.dialog.delete"), async () => {
           await page.api("/" + ui.workflow!.workflow_id + "/delete", {}); dlg.close(); ui.workflow = null; ui.returnTo = null; remember(page); setMode(page, "list"); await loadList(page);
@@ -89,7 +91,11 @@ export function wireClicks(page: WorkflowsPage) {
         const button = tgt as HTMLButtonElement;
         button.disabled = true;
         try { ui.instance = (await page.api<InstanceAnswer>("/instances/" + run.instance_id + "/undo-step", { step: Number(tgt.dataset.index), ...(tgt.dataset.retry ? { retry: true } : {}) })).instance; }
-        finally { button.disabled = false; }
+        catch (error) {
+          // A refused undo may already have been sent and marked on the run; the notice for that skips this page, so it reads the run itself.
+          await openRun(page, run.instance_id, ui.step).catch(() => undefined);
+          throw error;
+        } finally { button.disabled = false; }
         drawRun(page);
         return;
       }

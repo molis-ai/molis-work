@@ -82,8 +82,15 @@ export function pageNavigation(scope: FrameScope, port: MessagePort, side: boole
     if (document.hasFocus()) return true;
     try { return frameElement !== null && parent.document.activeElement === frameElement; } catch { return false; }
   };
+  // Within this document the focus may sit on a control of its own, such as the workbench's paste field over the page (C-04 D-19): its
+  // window gets the focus when the person clicks there, and that click is where they are typing. Only the frame itself, or nothing,
+  // is a focus the frame may take.
+  const elsewhere = () => {
+    const here = document.activeElement;
+    return here !== null && here !== document.body && here !== frame;
+  };
   const focus = () => {
-    if (!side || !scope.visible || !isReady() || !targeted()) return;
+    if (!side || !scope.visible || !isReady() || !targeted() || elsewhere()) return;
     if (frame && frame.isConnected) {
       if (document.activeElement !== frame) frame.focus({ preventScroll: true });
       try { frame.contentWindow?.focus(); } catch { /* Ignore cross-origin focus handoff refusal. */ }

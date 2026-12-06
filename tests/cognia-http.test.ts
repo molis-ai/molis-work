@@ -21,7 +21,7 @@ test("HTTP preview/commit roundtrip, concurrent retry, malformed JSON, downloads
   const post = (suffix: string, body: unknown) => f.request(path + suffix, { method: "POST", body });
   assert.equal((await f.request(path + "/import/preview", { method: "POST", authorized: false, body: { path: "/etc", kind: "markdown" } })).status, 403);
   assert.equal((await f.request(path + "/import/preview", { method: "POST", headers: { origin: "https://example.com" }, body: {} })).status, 403);
-  const state = await (await fetch(url)).json(); assert.deepEqual(state.materials, []); assert.equal(state.ai_available, false);
+  const state = await (await fetch(url)).json(); assert.deepEqual(state.items, []); assert.equal(state.ai_available, false);
   const project = await f.project("Old route refusal");
   const grantResponse = await f.request(`/projects/${project.project_id}/api/host/directory-grants`, { method: "POST", body: { path: f.home } });
   assert.equal(grantResponse.status, 400, "SYS-15 an absolute path supplied by a page is not authorization");
@@ -29,9 +29,9 @@ test("HTTP preview/commit roundtrip, concurrent retry, malformed JSON, downloads
   assert.equal((await f.request("/api/cognia")).status, 400, "Home retains its shared unknown-API response");
   const body='---\ntags: [test]\n---\n# Original\n<script>globalThis.executed=true</script>';
   const preview=await(await post('/import/preview',{kind:'obsidian',name:'folder',files:[{path:'note.md',data:Buffer.from(body).toString('base64')},{path:'active.svg',data:Buffer.from('<svg onload="alert(1)"></svg>').toString('base64')}]})).json();
-  assert.equal(preview.preview.entries.length,2);assert.equal((await(await fetch(url)).json()).materials.length,0);
+  assert.equal(preview.preview.entries.length,2);assert.equal((await(await fetch(url)).json()).items.length,0);
   const [a,b]=await Promise.all([post('/import/commit',{preview_id:preview.preview.id}),post('/import/commit',{preview_id:preview.preview.id})]);assert.deepEqual(await a.json(),await b.json());
-  const materials=(await(await fetch(url)).json()).materials;assert.equal(materials.length,2);assert.ok(materials.every((m:Record<string,unknown>)=>!('body'in m)));
+  const materials=(await(await fetch(url)).json()).items;assert.equal(materials.length,2);assert.ok(materials.every((m:Record<string,unknown>)=>!('body'in m)));
   const material=materials.find((m:{path:string})=>m.path==='note.md'),attachment=materials.find((m:{path:string})=>m.path==='active.svg');
   assert.equal((await(await fetch(url+'/materials/'+material.id)).json()).material.body,body);
   const download=await fetch(url+'/materials/'+attachment.id+'/download');assert.equal(download.headers.get('content-type'),'application/octet-stream');assert.match(download.headers.get('content-disposition')!,/^attachment;/);assert.equal(download.headers.get('content-security-policy'),'sandbox');assert.equal(await download.text(),'<svg onload="alert(1)"></svg>');
@@ -39,7 +39,7 @@ test("HTTP preview/commit roundtrip, concurrent retry, malformed JSON, downloads
   assert.equal((await f.request(path + '/domains', { method: 'POST', raw: '{invalid' })).status,400);
   assert.equal((await post('/domains',null)).status,400);assert.equal((await post('/import/preview',{kind:'markdown',name:'x',files:[{path:'../x.md',data:'eA=='}]})).status,400);
   const noModel=await post('/ai',{mode:'synthesize',material_ids:[material.id]});assert.equal(noModel.status,503);const missing = await noModel.json(); assert.equal(missing.error, "请先在「模型设置」里连接文字模型"); assert.equal(missing.code, "actions.connection_required"); assert.equal(typeof missing.call_id, "string");
-  assert.equal((await(await fetch(url+'?q=Original')).json()).materials.length,1);
+  assert.equal((await(await fetch(url+'?q=Original')).json()).items.length,1);
 });
 
 test("Cognia is a partition plugin: no personal mark, project-scoped read-only actions that read that partition's library", async t => {
@@ -54,7 +54,7 @@ test("Cognia is a partition plugin: no personal mark, project-scoped read-only a
   const reference = molisWorkHostProjectReference({ databasePath: join(home, 'project.sqlite'), projectId: 'a' });
   const actions = bindActionClient(host.actionClient(reference), () => ({ actor_id: "mcp-test", project_id: "a", audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp-test" }, permissions: COGNIA_ACTION_PERMISSIONS }));
   const { material } = await actions.invoke(cogniaActions.createMaterial, { title: 'Reference', body: 'Exact body' });
-  const found = await actions.invoke(cogniaActions.search, { query: 'Exact' }); assert.equal(found.materials[0]!.id, material.id);
+  const found = await actions.invoke(cogniaActions.search, { query: 'Exact' }); assert.equal(found.items[0]!.id, material.id);
   assert.equal((await actions.invoke(cogniaActions.read, { id: material.id, revision: 1 })).material.body, 'Exact body');
   await assert.rejects(actions.invoke(cogniaActions.read, { id: '/etc/passwd' }), /不存在/);
 });
@@ -77,7 +77,7 @@ test("Cognia action tools run in the project the MCP connection is bound to and 
     await served.grant("runtime:codex", project.project_id, [cogniaActions.search, cogniaActions.read]);
     assert.ok((await list()).includes(name));
     const searched = await call(name, { query: "Actual Home" }); assert.equal(searched.isError, false, JSON.stringify(searched));
-    assert.equal(JSON.parse(searched.content[0].text).materials[0].id, material.id);
+    assert.equal(JSON.parse(searched.content[0].text).items[0].id, material.id);
     const read = await call(readName, { id: material.id, revision: 1 }); assert.equal(read.isError, false, JSON.stringify(read));
     assert.equal(JSON.parse(read.content[0].text).material.body, "Actual Home evidence");
     await served.revoke("runtime:codex", project.project_id, [cogniaActions.search]);

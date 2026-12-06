@@ -10,6 +10,7 @@ import {
   getScheduleConversationTask,
   listScheduleConversationTasks,
   openScheduleConversationTask,
+  pageScheduleConversationTasks,
   toScheduleConversationTaskView,
   updateScheduleConversationTask,
   type ScheduleConversationTaskRecord,
@@ -75,6 +76,7 @@ export function createScheduleActionPorts(options: {
       return options.operations.recover(input);
     },
     listTasks: subject => listScheduleConversationTasks(options.db, subject).map(viewOf),
+    pageTasks: (after, limit) => pageScheduleConversationTasks(options.db, after, limit).map(viewOf),
     getTask: taskId => {
       const task = getScheduleConversationTask(options.db, taskId);
       return task && !task.archived ? viewOf(task) : null;

@@ -208,6 +208,15 @@ test("RES-08 RES-11 S-14 the runtime commands: 设置 › 运行与更新 alone 
   assert.match(readFileSync(MAIN_RS, "utf8"), /tauri_plugin_autostart::init\(/u);
 });
 
+test("S-desktop-host-environment C-06 the desktop starts its service with a cleared environment and only the allowed names", () => {
+  // The refusal itself (a key the App was started with does not reach the child) is the Rust test this names.
+  const source = readFileSync(fileURLToPath(new URL("../apps/desktop/adapters/tauri/src/runtime_env.rs", import.meta.url)), "utf8");
+  assert.match(source, /fn s_desktop_host_environment_c06_the_service_gets_only_the_allowed_names\(/u);
+  const service = readFileSync(fileURLToPath(new URL("../apps/desktop/adapters/tauri/src/web_service.rs", import.meta.url)), "utf8");
+  assert.match(service, /set_service_environment\(&mut command, service_environment\(\)\)/u, "the service is started through it");
+  assert.doesNotMatch(service, /\.envs\(service_environment\(\)\)/u, "not on top of the App's whole environment");
+});
+
 test("S-desktop-rollback-main-only going back a version is granted to the main window's update page alone, and the command checks the caller before it stops anything", () => {
   const grant = capabilities.filter(capability => (capability.permissions as string[]).includes("allow-rollback-to-previous"));
   assert.deepEqual(grant.map(capability => capability.identifier), ["main-rollback"], "no other capability carries it");

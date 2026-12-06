@@ -357,7 +357,7 @@ test('Git result projection excludes active, uncertain, undelivered and foreign 
   }
   const reconciliation = { actor_id: 'reconciler', at: '2026-09-22T00:05:00Z', reason: 'original process ended before dispatch' };
   queue.recordReconciliation('failed', reconciliation);
-  const result = (await actions.invoke(gitActions.results, { workspace_id: f.workspaceId })).results.map(one => one.result);
+  const result = (await actions.invoke(gitActions.results, { workspace_id: f.workspaceId })).items.map(one => one.result);
   assert.deepEqual(result.map(one => [one.operation_id, one.outcome]).sort(), [['denied', 'denied'], ['done', 'succeeded'], ['failed', 'failed']]);
   assert.ok(result.every(one => one.review.decided_by === 'reviewer'));
   assert.deepEqual(result.find(one => one.operation_id === 'failed')?.review.reconciliation, reconciliation);

@@ -221,7 +221,7 @@ test("ACTCOPY-03 ACTCOPY-04 BL-1040: Git offers real operations as repository co
   assert.equal(counts.prepare, 1);
   await rejectReview();
   await waitFor(`${node("operations")}.querySelector('[data-outcome=denied]') && ${settled}`);
-  const { operations } = await web.get<{ operations: { tool: string; outcome: string }[] }>(api + "/operations");
+  const { items: operations } = await web.get<{ items: { tool: string; outcome: string }[] }>(api + "/operations");
   assert.deepEqual(operations.map(operation => [operation.tool, operation.outcome]), [["git-commit", "denied"]]);
   assert.equal(git("rev-parse", "HEAD"), head);
   assert.equal(git("diff", "--cached", "--name-only"), "notes.md");
@@ -251,8 +251,8 @@ test("ACTCOPY-03 ACTCOPY-04 BL-1040: Git offers real operations as repository co
   assert.deepEqual([counts.support, counts.prepare], [2, 2]);
   await rejectReview();
   await waitFor(`${node("operations")}.querySelectorAll('[data-outcome=denied]').length === 2 && ${settled}`);
-  const history = await web.get<{ operations: { tool: string; outcome: string }[] }>(api + "/operations");
-  assert.ok(history.operations.some(operation => operation.tool === "git-pull" && operation.outcome === "denied"));
+  const history = await web.get<{ items: { tool: string; outcome: string }[] }>(api + "/operations");
+  assert.ok(history.items.some(operation => operation.tool === "git-pull" && operation.outcome === "denied"));
   assert.deepEqual(await drafts(), written);
   assert.equal(counts.decide, 2);
   t.diagnostic("Git: 1 state and 1 summary per refresh; 0 PR checks without a remote, 2 explicit checks with a local remote; 1 commit and 1 local pull reached review and were rejected. The rejected commit kept HEAD, index and drafts.");

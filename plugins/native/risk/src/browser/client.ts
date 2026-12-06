@@ -1,3 +1,4 @@
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { formDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { escapeHtml as esc, renderEmpty } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { blankDraft, changes, currentDraft, draftOf, readDraft, renderDraftForm, setDraft } from "./form.js";
@@ -15,15 +16,11 @@ import type { RiskEvent, RiskHost, RiskLevel, RiskLink, RiskPage, RiskRecord, Ri
 
 type RecordAnswer = { risk: RiskRecord; links: RiskLink[]; events: RiskEvent[] };
 type ReviewAnswer = { state: "ok" | "unavailable"; review: RiskReview | null };
-/** How many results a picker shows at once. */
-const FOUND_SHOWN = 8;
 type Candidate = { kind: string; id: string; label: string; plugin_title: string; snippet: string };
 
 let linkSlots: { dispose(): void } | null = null;
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
 let searchSeq = 0;
-let linkedTimer: ReturnType<typeof setTimeout> | undefined;
-let linkedSeq = 0;
 
 function draw(page: RiskPage): void {
   if (!page.scope.alive) return;
@@ -66,11 +63,11 @@ function placeLinks(page: RiskPage): void {
   linkSlots = { dispose: () => { for (const slot of held) slot.dispose(); } };
 }
 
-async function openRecord(page: RiskPage, riskId: string, options: { quiet?: boolean } = {}): Promise<void> {
+async function openRecord(page: RiskPage, riskId: string, options: { quiet?: boolean; refresh?: AbortSignal } = {}): Promise<void> {
   const { state } = page;
   state.overviewEpoch += 1;
   const epoch = ++state.recordEpoch;
-  const current = () => page.scope.alive && state.recordEpoch === epoch && state.view === "record";
+  const current = () => !options.refresh?.aborted && page.scope.alive && state.recordEpoch === epoch && state.view === "record" && (!options.refresh || !state.editing && !state.pop && !state.busy);
   const same = state.record?.risk.risk_id === riskId;
   Object.assign(state, { view: "record", recordError: "", editing: false, pop: "",
     ...(same ? {} : { record: null, review: null, reviewError: "", noteDraft: "" }), recordId: riskId });
@@ -94,7 +91,7 @@ async function openRecord(page: RiskPage, riskId: string, options: { quiet?: boo
   }
   page.render();
   keepNote(page, riskId, current);
-  await loadReview(page, "review", epoch);
+  await loadReview(page, "review", epoch, options.refresh);
 }
 
 function updateReviewSection(page: RiskPage): void {
@@ -103,11 +100,11 @@ function updateReviewSection(page: RiskPage): void {
   if (section && record) section.outerHTML = renderReview(page, record.risk);
 }
 
-async function loadReview(page: RiskPage, region: "review" | "record" = "review", expectedEpoch = page.state.recordEpoch): Promise<void> {
+async function loadReview(page: RiskPage, region: "review" | "record" = "review", expectedEpoch = page.state.recordEpoch, signal?: AbortSignal): Promise<void> {
   const { state } = page;
   const riskId = state.record?.risk.risk_id;
   if (!riskId) return;
-  const current = () => page.scope.alive && state.view === "record" && state.recordEpoch === expectedEpoch && state.record?.risk.risk_id === riskId;
+  const current = () => !signal?.aborted && page.scope.alive && state.view === "record" && state.recordEpoch === expectedEpoch && state.record?.risk.risk_id === riskId;
   try {
     const answer = await page.call<ReviewAnswer>("risk.review.get", { risk_id: riskId });
     if (!current()) return;
@@ -218,57 +215,44 @@ async function reviewCommand(page: RiskPage, capability: "risk.review.enabled" |
   await loadReview(page, "record");
 }
 
-function searchLinks(page: RiskPage, query: string): void {
+function searchLinks(page: RiskPage, search: string, filter = false): void {
   clearTimeout(searchTimer);
-  const list = page.body.querySelector<HTMLElement>("[data-rk-found]");
-  if (!list) return;
-  if (!query.trim()) { list.innerHTML = ""; return; }
   const seq = ++searchSeq;
-  searchTimer = setTimeout(() => page.run(async () => {
-    if (!page.scope.alive || seq !== searchSeq) return;
-    let found: Candidate[];
-    // Anything in this project the person can find may be linked (links.add reads it again through its owner): the project's
-    // search, not a list of kinds. The risk itself is left out.
-    try {
-      const self = page.state.record?.risk.risk_id;
-      found = (await page.call<{ candidates: Candidate[] }>("risk.links.find", { query: query.trim(), limit: FOUND_SHOWN })).candidates
-        .filter(item => !(item.kind === "risk" && item.id === self));
-    }
-    catch (error) {
-      if (!page.scope.alive || seq !== searchSeq) return;
-      list.innerHTML = `<li class="rk-muted">${esc(error instanceof Error && error.message ? error.message : text("error.failed"))}</li>`;
-      return;
-    }
-    if (!page.scope.alive || seq !== searchSeq) return;
-    const linked = new Set(page.state.record?.links.map(link => `${link.subject.kind}\n${link.subject.id}`));
-    list.innerHTML = found.length ? found.map(item => `<li class="mw-item rk-found__item" role="button" tabindex="0" data-rk-act="link" data-rk-value="${esc(`${item.kind}\n${item.id}`)}"${
-      linked.has(`${item.kind}\n${item.id}`) ? ' aria-disabled="true"' : ""}><span><strong>${esc(item.label)}</strong><small>${esc(item.snippet || item.plugin_title)}</small></span></li>`).join("")
-      : `<li class="rk-muted">${esc(text("record.nothing-found"))}</li>`;
-  }), 200);
-}
-
-function searchLinked(page: RiskPage, query: string): void {
-  clearTimeout(linkedTimer);
-  const list = page.body.querySelector<HTMLElement>('[data-rk-found="linked"]');
+  const list = page.body.querySelector<HTMLElement>(filter ? '[data-rk-found="linked"]' : "[data-rk-found]");
   if (!list) return;
-  if (!query.trim()) { list.innerHTML = ""; return; }
-  const kinds = [...new Set(page.state.rows.flatMap(risk => risk.links.filter(link => page.host.surfaceFor(link.kind)).map(link => link.kind)))];
-  if (!kinds.length) { list.innerHTML = `<li class="rk-muted">${esc(text("filter.no-kind"))}</li>`; return; }
-  const seq = ++linkedSeq;
-  linkedTimer = setTimeout(() => page.run(async () => {
-    if (!page.scope.alive || seq !== linkedSeq) return;
-    let found: Candidate[];
-    try { found = (await page.call<{ candidates: Candidate[] }>("risk.links.find", { kinds, query: query.trim(), limit: FOUND_SHOWN })).candidates; }
-    catch (error) {
-      if (!page.scope.alive || seq !== linkedSeq) return;
-      list.innerHTML = `<li class="rk-muted">${esc(error instanceof Error && error.message ? error.message : text("error.failed"))}</li>`;
-      return;
+  const query = search.trim();
+  list.replaceChildren();
+  if (!query) return;
+  const kinds = filter ? [...new Set(page.state.rows.flatMap(row => row.links.map(link => link.kind)))].filter(kind => page.host.surfaceFor(kind)) : undefined;
+  if (kinds && !kinds.length) { list.textContent = text("filter.no-kind"); return; }
+  const current = () => page.scope.alive && seq === searchSeq && list.isConnected;
+  const read = async (cursor: string | null, button?: HTMLButtonElement): Promise<void> => {
+    if (!current()) return;
+    if (button) button.disabled = true;
+    try {
+      const result = await page.call<Page<Candidate>>("risk.links.find", { query, kinds, cursor, page_size: 8 });
+      if (!current()) return;
+      button?.parentElement?.remove();
+      const linked = page.state.record?.links;
+      for (const item of result.items) {
+        if (!filter && item.kind === "risk" && item.id === page.state.record?.risk.risk_id) continue;
+        const disabled = !filter && linked?.some(link => link.subject.kind === item.kind && link.subject.id === item.id);
+        list.insertAdjacentHTML("beforeend", `<li class="mw-item rk-found__item" role="button" tabindex="0" data-rk-act="${filter ? "set-linked" : "link"}"
+          data-rk-value="${esc(item.kind + "\n" + item.id)}" data-rk-label="${esc(item.label)}"${disabled ? ' aria-disabled="true"' : ""}><span><strong>${esc(item.label)}</strong><small>${esc(filter ? item.plugin_title : item.snippet || item.plugin_title)}</small></span></li>`);
+      }
+      if (result.next_cursor !== null) {
+        const row = document.createElement("li"), more = document.createElement("button");
+        more.type = "button"; more.className = "mw-btn mw-btn--ghost"; more.textContent = text("overview.more");
+        more.addEventListener("click", () => page.run(() => read(result.next_cursor, more)), { signal: page.scope.signal });
+        row.append(more); list.append(row);
+      } else if (!list.childElementCount) list.textContent = text(filter ? "filter.no-object" : "record.nothing-found");
+    } catch (error) {
+      if (!current()) return;
+      if (button) { button.disabled = false; page.toast(error instanceof Error ? error.message : text("error.failed"), true); }
+      else list.textContent = error instanceof Error ? error.message : text("error.failed");
     }
-    if (!page.scope.alive || seq !== linkedSeq) return;
-    list.innerHTML = found.length ? found.map(item => `<li class="mw-item rk-found__item" role="button" tabindex="0" data-rk-act="set-linked"
-      data-rk-value="${esc(`${item.kind}\n${item.id}`)}" data-rk-label="${esc(item.label)}"><span><strong>${esc(item.label)}</strong><small>${
-      esc(item.plugin_title)}</small></span></li>`).join("") : `<li class="rk-muted">${esc(text("filter.no-object"))}</li>`;
-  }), 200);
+  };
+  searchTimer = setTimeout(() => page.run(() => read(null)), 200);
 }
 
 /**
@@ -351,7 +335,7 @@ function onSubmit(page: RiskPage, event: SubmitEvent): void {
   else if (kind === "edit") page.run(() => saveEdit(page, form));
   else if (kind === "review") page.run(() => schedule(page, form, event.submitter));
   else if (kind === "link-search") searchLinks(page, (form.elements.namedItem("query") as HTMLInputElement).value);
-  else if (kind === "linked-search") searchLinked(page, (form.elements.namedItem("query") as HTMLInputElement).value);
+  else if (kind === "linked-search") searchLinks(page, (form.elements.namedItem("query") as HTMLInputElement).value, true);
   else if (kind === "note" && risk) {
     const input = form.elements.namedItem("note") as HTMLInputElement;
     const note = input.value.trim();
@@ -424,22 +408,21 @@ export function mountRisk(host: RiskHost): void {
     if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return;
     const kind = target.form?.dataset.rkForm;
     if (kind === "link-search") searchLinks(page, target.value);
-    else if (kind === "linked-search") searchLinked(page, target.value);
+    else if (kind === "linked-search") searchLinks(page, target.value, true);
     else if ((kind === "new" || kind === "edit") && target.form) readDraft(target.form);
     else if (kind === "note" && target.name === "note") page.state.noteDraft = target.value;
   });
   scope.listen(body, "submit", event => onSubmit(page, event as SubmitEvent));
   scope.listen(root, "molis-work:select-item", event => onSelectItem(page, event));
-  scope.own(() => { linkSlots?.dispose(); leaveNote(page); clearTimeout(searchTimer); clearTimeout(linkedTimer); });
+  scope.own(() => { linkSlots?.dispose(); leaveNote(page); clearTimeout(searchTimer); });
   if (page.side) { page.state.view = "idle"; page.render(); }
-  scope.whenVisible(() => {
-    if (page.state.view === "overview") page.run(() => loadOverview(page));
-    // A risk changed elsewhere (the Assistant, another page) is read again here, so no stale copy stays on show (RISK-05).
-    return scope.listen(window, "molis:assistant-effect", event => {
-      const capability = (event as CustomEvent<{ capability_id?: unknown } | undefined>).detail?.capability_id;
-      if (typeof capability !== "string" || !capability.startsWith("risk.")) return;
-      if (page.state.view === "overview") page.run(() => loadOverview(page));
-      else if (page.state.view === "record" && page.state.record && !page.state.editing) page.run(() => reread(page));
-    });
-  });
+  else page.run(() => loadOverview(page));
+  if (host.onRefresh) scope.own(host.onRefresh(async ({ target, signal }) => {
+    const { state } = page;
+    if (state.view === "overview") await loadOverview(page, false, signal);
+    else if (state.view === "record" && !state.editing && !state.pop && !state.busy && state.recordId
+      && (!target?.subjects?.length || target.subjects.some(subject => subject.kind === "risk" && subject.id === state.recordId))) {
+      await openRecord(page, state.recordId, { refresh: signal });
+    }
+  }));
 }

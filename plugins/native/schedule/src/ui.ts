@@ -22,25 +22,33 @@ export interface ScheduleUiPrimitives {
   formatDate(value: string): string;
 }
 
+/** One page of the stage's rows (`ScheduleListPage`): `alarms` counts every alarm and operation, also those on other pages. */
 export interface ScheduleUiModel {
   readonly route_prefix: string;
   readonly jobs: readonly ScheduleJobView[];
   readonly tasks: readonly ScheduleConversationTaskView[];
   readonly operations?: readonly ScheduledOperationView[];
+  readonly next_cursor?: string | null;
+  readonly alarms?: number;
   readonly primitives: ScheduleUiPrimitives;
 }
 
-/** What the stage is drawn from: the answer of `schedule.tasks.list`, the read its Manifest view declares (`stage_data`, T-133). */
+/**
+ * What the stage is drawn from: a page of `schedule.tasks.list`, the read its Manifest view declares (`stage_data`, T-133). The view
+ * passes its `cursor` and `page_size` request parameters: the page reads the next page, or as many rows as it shows when it refreshes.
+ */
 export interface ScheduleStageData {
   readonly jobs: readonly ScheduleJobView[];
   readonly tasks: readonly ScheduleConversationTaskView[];
   readonly operations?: readonly ScheduledOperationView[];
+  readonly next_cursor?: string | null;
+  readonly alarm_total?: number;
 }
 
 /** The page's stage model as Schedule draws it: without an answer (Schedule not there to give one) the stage is empty. */
 export function scheduleUiModel(model: StagePageModel<ScheduleStageData>): ScheduleUiModel {
   return { route_prefix: model.route_prefix, jobs: model.data?.jobs ?? [], tasks: model.data?.tasks ?? [], operations: model.data?.operations ?? [],
-    primitives: model.primitives };
+    next_cursor: model.data?.next_cursor ?? null, alarms: model.data?.alarm_total, primitives: model.primitives };
 }
 
 export const scheduleUiDescriptor: UiContributionDeclaration = {
@@ -72,16 +80,18 @@ export const scheduleUiContribution: UiContribution<StagePageModel<ScheduleStage
 export function renderScheduleWorkbench(model: ScheduleUiModel): string {
   const { primitives: p } = model;
   const taskRows = model.tasks.map((task) => renderTaskRow(task, p)).join("");
-  const operations = model.operations ?? [], operationJobs = new Set(operations.map(run => run.jobId));
-  const jobs = model.jobs.filter(job => !operationJobs.has(job.job_id));
+  const operations = model.operations ?? [], jobs = model.jobs;
   const jobRows = jobs.map((job) => renderScheduleRow(job, p)).join("") + operations.map(run => renderOperationRow(run, p)).join("");
+  // The fold holds this page's alarms and counts all of them; a later page adds its alarms to the fold already shown.
   const jobFold = jobs.length + operations.length === 0
     ? ""
-    : `<details class="mw-collection-fold" open><summary><span class="mw-collection-caret">${p.icon("chevron-right")}</span><strong>${uiText("schedule.list.other-alarms")}</strong><small>${jobs.length + operations.length}</small></summary>${jobRows}</details>`;
-  const empty = model.tasks.length === 0 && jobs.length === 0 && operations.length === 0;
+    : `<details class="mw-collection-fold" open data-schedule-alarms><summary><span class="mw-collection-caret">${p.icon("chevron-right")}</span><strong>${uiText("schedule.list.other-alarms")}</strong><small>${model.alarms ?? jobs.length + operations.length}</small></summary>${jobRows}</details>`;
+  const more = model.next_cursor
+    ? `<button class="mw-btn mw-btn--ghost schedule-more" type="button" data-schedule-more="${p.escape(model.next_cursor)}">${uiText("schedule.list.more")}</button>` : "";
+  const empty = model.tasks.length === 0 && jobs.length === 0 && operations.length === 0 && !model.next_cursor;
   const listBody = empty
     ? `<div class="mw-empty" data-schedule-empty><span class="mw-empty__mark">${p.icon("timer")}</span><h1>${uiText("schedule.list.empty-title")}</h1><p>${uiText("schedule.list.empty-body")}</p></div>`
-    : `${taskRows}${jobFold}`;
+    : `${taskRows}${jobFold}${more}`;
   return `<section class="desktop-work-surface plugin-stage-shell" data-work-surface="schedule" data-work-surface-label="Schedule" hidden data-schedule-workbench data-schedule-stage-shell data-expanded="false">
     <div class="plugin-stage-list mw-stage-list mw-stage-tree" data-schedule-list>
       <header class="plugin-stage-chrome schedule-stage-chrome">

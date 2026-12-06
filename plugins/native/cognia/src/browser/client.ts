@@ -1,7 +1,8 @@
 import { installActions, installAskReturns } from "./actions.js";
 import { closeDialog } from "./dialog.js";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { reload } from "./list.js";
+import { fold, openMaterial } from "./reading.js";
+import { load, reload } from "./list.js";
 import { cogniaPage, fail, q } from "./page.js";
 import { installSubmit } from "./submit.js";
 import type { CogniaClientHost } from "./types.js";
@@ -21,6 +22,16 @@ export function cogniaClient(host: CogniaClientHost): void {
   installSubmit(page);
   installActions(page);
 
+  if (host.onRefresh) host.scope.own(host.onRefresh(async ({ signal }) => {
+    const material = page.cur, opened = page.opened;
+    await load(page, signal);
+    if (!material || signal.aborted || opened !== page.opened || page.dialog.open || page.fixedRevision !== undefined) return;
+    try { await openMaterial(page, material.id, undefined, signal); }
+    catch (error) {
+      if (page.cur === material && page.opened === opened + 1 && !signal.aborted && !page.dialog.open && (error as { status?: number }).status === 404) fold(page);
+      else throw error;
+    }
+  }));
   const modelReady = () => void reload(page);
   document.addEventListener("molis-work:model-ready", modelReady);
   host.scope.own(() => {

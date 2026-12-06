@@ -263,7 +263,8 @@ test("on this repository: the list and the quarantine file are valid, the i18n t
   assert.ok(plan.entries.some((item) => item.file === "tests/i18n.test.ts"));
   const smokes = plan.entries.filter((item) => item.browser);
   assert.ok(smokes.length >= BROWSER_SMOKES.min && smokes.length <= BROWSER_SMOKES.max, smokes.map((item) => item.file).join(", "));
-  assert.ok(plan.entries.length > 100, "the list is the user-flow part of the suite, not a handful of files");
+  // Decision 85: curated high-signal product subset (<= 80 files covering i18n, 5 browser smokes, core contracts & per-vertical fast flows).
+  assert.ok(plan.entries.length >= 40 && plan.entries.length <= 80, `Decision 85 curated subset expects 40..80 entries, got ${plan.entries.length}`);
   assert.ok(smokes.every((item) => /\.e2e\.test\.ts$/.test(item.file)), "the smokes are browser tests by name");
   // No file of the list is also run by a blocking job (one that verify needs): the subset adds to what those jobs check. What they run is read
   // from their steps in ci.yml and from the root package.json scripts those steps reach through `pnpm <script>` (blockingTestPatterns).

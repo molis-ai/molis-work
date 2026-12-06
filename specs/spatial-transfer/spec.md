@@ -44,17 +44,17 @@
 | 编号 | 场景 | 起点 | 终点（含自动降级） | 接入层 | 关联协议 / 入口 |
 | :---: | --- | --- | --- | --- | --- |
 | **T-01** | 任意插件条目 / 成果「加入置物架」 | 源条目卡片 / 按钮 | 右侧栏开在 Shelf → 列表顶部；否则 → 侧栏耳标 / 顶栏侧栏开关 | 平台自动 | `copy_out: true` / `system.shelf` |
-| **T-02** | 主线事件卡完成态点击「放到 Shelf」 | 底栏信息列或对话中事件卡 | 同上（Shelf 列表顶部 → 侧栏耳标 → 侧栏开关） | 平台自动 | `work-event-card.ts` `/api/mainline/receive` |
-| **T-03** | 从 Shelf「发送到终端 / 发给助理」 | Shelf 列表卡片 | 目标终端面板或底部统一输入框材料条 | 平台自动 | `molis:shelf-send-tui` / `molis:assistant-open` |
+| **T-02** | 主线事件卡完成态点击「放到 Shelf」 | 底栏信息列或对话中事件卡 | 同上（Shelf 列表顶部 → 侧栏耳标 → 侧栏开关） | 平台自动（稳态事件/语义锚点，不绑脆 DOM 选择器，决定 84） | `work-event-card.ts` `/api/mainline/receive` |
+| **T-03** | ~~从 Shelf「发送到终端 / 发给助理」~~ | — | — | **已退役 / 移交**（[决定 84](../post-anticorruption-roadmap/reference/decisions.md#decision-84) R-10：旧 TUI 发送已随 `113` 退役；发给助理走 T-18，发给统一终端由 [`117-10`](../post-anticorruption-roadmap/reference/batches/117.md#batch-117-item-10) T-31 承接） | — |
 | **T-04** | 从 Shelf「存为项目资料 / 投递给插件」 | Shelf 列表卡片 | 右侧「项目资料」或目标插件分屏 → 顶栏页签 → 顶栏 `＋` | 平台自动 | `horizontal/placement` / Shelf 保存流 |
-| **T-05** | 外部文件经桌面投放轮盘 / 拖放落入 Shelf | 释放点 / 轮盘位置 | Shelf 列表顶部 → 侧栏开关 | 平台自动 | `molis:shelf-refresh`（衔接 [`119-3`](../post-anticorruption-roadmap/reference/batches/119.md#batch-119-item-3) / [`119-6`](../post-anticorruption-roadmap/reference/batches/119.md#batch-119-item-6)） |
+| **T-05** | 外部文件经桌面投放轮盘 / 拖放落入 Shelf | 释放点 / 轮盘位置 | Shelf 列表顶部 → 侧栏开关 | 归属 [`119-3`](../post-anticorruption-roadmap/reference/batches/119.md#batch-119-item-3) / [`119-6`](../post-anticorruption-roadmap/reference/batches/119.md#batch-119-item-6)（决定 84 R-10，`128-2` 不提前挂桩） | `molis:shelf-refresh` |
 
 ### B. 右侧栏阅览、停靠与反向回流（Side Panel）
 
 | 编号 | 场景 | 起点 | 终点（含自动降级） | 接入层 | 关联协议 / 入口 |
 | :---: | --- | --- | --- | --- | --- |
 | **T-06** | 对话产物 / 附件 / 网页点击到**右侧栏阅览**，含在句尾来源预览中选择「打开原件」 | 对话流中产物卡 / 附件卡 / 链接 / 当前句的来源预览卡 | 右侧栏同步展开，卡片飞入内容顶区 / 标题区。句级引用定位到对应原文段落 | 平台自动 | `molis:side-open`（消费 [`91B-0`](../post-anticorruption-roadmap/reference/batches/91b.md#batch-91b-item-0) 统一 `SidePanelContribution`） |
-| **T-07** | 对话中事件卡 / 后台任务**「停到侧边」** | 底栏信息列事件卡 | 对话栏收起同时，卡片收拢飞入右侧栏「对话」停靠区（`conversation`） | 平台自动 | `work-event-card.ts` `[data-event-park]` |
+| **T-07** | 对话中事件卡 / 后台任务**「停到侧边」** | 底栏信息列事件卡 | 对话栏收起同时，卡片收拢飞入右侧栏「对话」停靠区（`conversation`） | 平台自动（稳态事件/语义锚点，决定 84） | `work-event-card.ts` `[data-event-park]` |
 | **T-08** | 浮层按需帮助点击**「在右栏继续看」** | 当前按需帮助浮卡 | 右侧栏 `help` 视图内容顶区 | 平台自动 | `on-demand-help` → `molis:side-open` |
 | **T-09** | 侧栏「项目资料 / 讨论 IM / 浏览器」摘录回流主区或助理 | 侧栏选区 / 文件项 / IM 消息卡 | 左侧可见文档落点（`surface-landing`）或底部输入框材料条 | 平台自动 | `molis:assistant-open` / `molis:surface-landing` |
 
@@ -67,7 +67,7 @@
 | **T-12** | 对象**移动 / 复制 / 跨分区发布与引用**（个人空间 ↔ 项目） | 源对象卡片 / 放置栏 | 跨空间统一飞入左上角 **`项目 › 事项`** 空间格（对齐[决定 72](../post-anticorruption-roadmap/reference/decisions.md#decision-72)发布 + 引用） | 平台自动 | `molis:placement-request` / `S13` `push` |
 | **T-13** | 工作对象**「存为成果」**固定入成果库 | 当前工作对象卡片 / 顶部动作条 | 成果库可见页签 / 右侧「项目资料」→ 顶栏 `＋` | 平台自动 | `S07` `artifacts.produces.pin` |
 | **T-14** | 成果库某版本**绑定给下游插件输入口**或**基于成果新建** | 成果卡片 | 目标下游插件可见分屏 → 目标页签 → 顶栏 `＋` | 平台自动 | `artifacts.plugin_inputs.bind` / `intake` |
-| **T-15** | 拖放文本 / 链接 / 文件 / 卡片到插件或快捷捕获入口 | 释放位置缩略卡 | 目标插件捕获区 / 顶栏对应页签（衔接 [`119-4`](../post-anticorruption-roadmap/reference/batches/119.md#batch-119-item-4) 跨窗格拖放） | 平台自动 | `S05` `capture.drop_targets` |
+| **T-15** | 拖放文本 / 链接 / 文件 / 卡片到插件或快捷捕获入口 | 释放位置缩略卡 | 目标插件捕获区 / 顶栏对应页签 | 归属 [`119-4`](../post-anticorruption-roadmap/reference/batches/119.md#batch-119-item-4)（决定 84 R-10，`128-2` 不提前挂桩） | `S05` `capture.drop_targets` |
 
 ### D. 主线、事项与分拣归类（`S04` / `S20`）
 
@@ -84,7 +84,7 @@
 | **T-19** | 资料选择器（`knowledge-picker`）或 `@` 提及确认带入 | 弹层中勾选卡片（多选自动叠堆合并） | 当前输入框材料条（统一底栏或 Coding 等独立输入框） | 平台自动 | `molis-work:knowledge-picked` |
 | **T-20** | 对话产物卡被**「拿起」**并放入左侧文档 / 另一插件 | 对话流中产物卡片 | 左侧主工作区落点 / 目标插件页签 | 平台自动 | `assistant-work-objects.ts` `pickable` |
 | **T-21** | 选用**角色**或勾选**技能（依据）**装配到当前对话 | 角色选择器 / 技能「依据」弹层卡片 | 输入框角色 / 技能胶囊位 | 平台自动 | `molis-work:task-role-picked` / `molis:skill-redo` |
-| **T-22** | 对话中确认**「记住这条」**存入记忆 | 记忆建议卡 | 底栏左侧设置/记忆锚点（或已展开的记忆设置覆盖层） | 平台自动 | `molis-work:memory-changed` |
+| **T-22** | 对话中确认**「记住这条」**存入记忆 | 记忆建议卡 | 底栏左侧设置/记忆锚点（或已展开的记忆设置覆盖层） | 平台自动（稳态事件/语义锚点，决定 84） | `molis-work:memory-changed` |
 
 ### F. 个人助理、子代理与插件间自动协作（AI & 后台工作流 · `S04` / `S12` / `S15` / `S16`）
 
@@ -94,16 +94,16 @@
 | **T-24** | **助理跨插件写入 / 产出（Push）**：在另一插件中新建或更新对象 | 底部助理对话框 / 发起插件窗格 | 目标插件可见分屏（接 `land`）→ 顶栏页签 → 顶栏 `＋` | **平台自动 + SSE 投影** | `molis:assistant-effect` / `transfer_hint` |
 | **T-25** | **插件间端口联动流转**（分屏并排或页签间上游过程项流入下游） | 上游插件可见分屏 / 页签 | 下游插件可见分屏（接 `land`） / 页签 | **SSE 投影** | `S16` `ports` (`onUpstreamReady`) |
 | **T-26** | **转入后台任务 / 委托子代理 / 计划上对话板** | 当前对话步 / 触发卡片 | 底栏输入框右上角**「在办」**计数胶囊（或任务浮窗 / 对话任务板） | 平台自动 + SSE 投影 | `S04` `background` / `molis:assistant-subtask-open` / `62-4A` `/plan→cells` |
-| **T-27** | **新审批 / 新提问进入「该你决定」** | 产生请求的插件窗格 / 对话流 | 底栏右侧**「该你」卡叠**（落定后接一次琥珀 `molisCraft.ask`） | 平台自动 + SSE 投影 | `attention` / 统一审批流（消费 [`121-2`](../post-anticorruption-roadmap/reference/batches/121.md#batch-121-item-2) 卡叠） |
+| **T-27** | **新审批 / 新提问进入「该你决定」** | 产生请求的插件窗格 / 对话流 | 底栏右侧**「该你」卡叠**（落定后接一次琥珀 `molisCraft.ask`） | `128-3` 发 SSE `transfer_hint`，端到端验证归 [`121-2`](../post-anticorruption-roadmap/reference/batches/121.md#batch-121-item-2)（决定 84 R-10） | `attention` / 统一审批流（消费 [`121-2`](../post-anticorruption-roadmap/reference/batches/121.md#batch-121-item-2) 卡叠） |
 
 ### G. 工作台多视图、页签、终端与插件生态（`S11`）
 
 | 编号 | 场景 | 起点 | 终点（含自动降级） | 接入层 | 关联协议 / 入口 |
 | :---: | --- | --- | --- | --- | --- |
 | **T-28** | **`⌘/Ctrl`+点击或中键后台新开标签（`openBehind`）** | 列表中被点击的条目行 / 卡片 | 顶栏页签条新生成的标签耳标（超宽折叠时飞入 `全部标签 N`） | 平台自动 | `host.openBehind`（用户 D-4 拍板默认纳入） |
-| **T-29** | **在旁边分屏打开（`openBeside`） / 角色启动到工作区** | 源条目卡片 / 角色卡片 | 新展开的相邻分屏纸页顶区 / 目标工作区页签 | 平台自动 | `host.openBeside` / `molis-work:character-run-open` |
+| **T-29** | **在旁边分屏打开（`openBeside`）**（`character-run-open` 已随决定 84 R-10 退役） | 源条目卡片 | 新展开的相邻分屏纸页顶区 | 平台自动（`openBeside` 留在 `128-2`；旧角色直启事件已退役） | `host.openBeside` |
 | **T-30** | **从市场 / 创作台安装或启用插件** | 市场卡片 / 安装单卡片 | 顶栏 `＋` 起始页（仅声明 `side` 视图的插件指向侧栏开关） | 平台自动 | `host.packageInstall` / `molis-work:plugins-changed` |
-| **T-31** | **上下文带入个人助理工作终端 / 插件内自定义跨区收纳**（如看板跨列、插件内收藏夹） | 源对象卡片 / 选区 | 助理工作终端面板顶区（对齐[决定 77](../post-anticorruption-roadmap/reference/decisions.md#decision-77) [`117-10`](../post-anticorruption-roadmap/reference/batches/117.md#batch-117-item-10)）/ 插件通过 `registerAnchor` 注册的自定义落点 | **SDK 显式** | `117-10` 统一终端 / `host.transfer` |
+| **T-31** | **上下文带入个人助理工作终端 / 插件内自定义跨区收纳**（如看板跨列、插件内收藏夹） | 源对象卡片 / 选区 | 助理工作终端面板顶区（对齐[决定 77](../post-anticorruption-roadmap/reference/decisions.md#decision-77) [`117-10`](../post-anticorruption-roadmap/reference/batches/117.md#batch-117-item-10)）/ 插件通过 `registerAnchor` 注册的自定义落点 | SDK 显式（`registerAnchor` 留在 `128-2`；统一终端落点归 [`117-10`](../post-anticorruption-roadmap/reference/batches/117.md#batch-117-item-10)，决定 84 R-10） | `117-10` 统一终端 / `host.transfer` |
 
 ### 明确「不触发」的 4 条克制边界
 
@@ -243,7 +243,7 @@ export type UiTransferAnchor =
 | **STF-10** | **F 类 AI 跨插件协作与克制规则（D-5）**：覆盖 T-23～T-27（助理跨插件 Pull/Push、分屏端口联动、转入「在办」、审批飞入「该你」卡叠接 `molisCraft.ask`）；验证仅在用户正看着该对话或产生明确写入/引用切换时飞行，纯后台静默定时任务只更新落点微亮、绝不乱飞干扰阅读。 |
 | **STF-11** | **批量叠堆合并与并发上限**：多选批量操作或 `250ms` 内同源同目标高频事件自动合并为带叠影与 `+N` 徽标的单束飞行；全局同屏并发硬封顶 4 束，超额优雅降级为落点承接，连续快速操作零掉帧、零阻塞、零孤儿 DOM 节点。 |
 | **STF-12** | **无障碍、减动效与自动化零干扰**：`prefers-reduced-motion: reduce`、`html[data-craft-still]`、`navigator.webdriver === true` 下跳过飞行帧并即刻结算；飞跃层永久 `aria-hidden="true"` + `pointer-events: none`，不抢焦点、不影响键盘与 E2E 几何测量。 |
-| **STF-13** | **首屏体积与门禁守卫**：`pnpm page-assets:check`、`node scripts/gates/first-screen.mjs --base origin/main`、`tests/soft-workbench-refinement.test.ts` 与 `tests/dom-events-contract.test.ts` 全部通过；新增客户端体积符合预算（不突破 `10 KB` 红线）。 |
+| **STF-13** | **首屏体积与门禁守卫**：`pnpm page-assets:check`、`tests/soft-workbench-refinement.test.ts` 与 `tests/dom-events-contract.test.ts` 全部通过（已按[决定 84](../post-anticorruption-roadmap/reference/decisions.md#decision-84) R-10 移除已退役的 `scripts/gates/first-screen.mjs` 引用）；新增客户端体积符合预算（不突破 `10 KB` 红线）。 |
 | **STF-14** | **文档、Skill 与示例同步**：同步更新 [DESIGN.md](../../DESIGN.md)、[motion-and-feedback.md](../../skills/molis-design-ui/motion-and-feedback.md)、[flows-and-plugins.md](../../skills/molis-design-ui/flows-and-plugins.md)、[UI-PLATFORM.md](../../docs/platform/UI-PLATFORM.md)、`skills/molis-plugin-dev/`、`examples/plugin-sample` 与 Plugin Studio `Advanced Settings` 软指引（若 `127-5` 已合入则按英文单份落盘）。 |
 | **STF-15** | **全场景隔离真页实操验收 `[人工]`**：在隔离 `MOLIS_WORK_HOME` 下，覆盖浅/深色、中/英/日三语、`1440px`/`680px`/`390px` 三断点，实测置物架收纳、对话→右侧栏、跨插件搬运、中键后台开标签、第三方/创作台 `srcdoc` 插件调用 `host.transfer` 与助理跨插件协作主路径并由用户本人签认。 |
 
@@ -252,3 +252,4 @@ export type UiTransferAnchor =
 ## 八、决策记录
 
 - **2026-12-03**（用户拍板，记为[决定 80](../post-anticorruption-roadmap/reference/decisions.md#decision-80)）：确立「空间传递动效（Spatial Transfer）」为全平台统一能力而非局部特效；定死三阶段「原样卡片/缩略图 → 软夹紧（`280–300px`）→ 收拢成小胶囊 → 吸入落点」物理方向；默认纳入后台新开标签（T-28）；确立 AI 跨插件飞行的克制触发规则（仅活跃对话/明确写入切换时飞，纯后台静默只微亮落点）；批准单独建立路线书[第 128 批](../post-anticorruption-roadmap/reference/batches/128.md)（3 个递进 PR，排在 `91B-1` 之后，先出 `/__ui/catalog` 交互定样再接线全工作台与 AI 协作）。
+- **2026-12-05**（用户拍板，记为[决定 84](../post-anticorruption-roadmap/reference/decisions.md#decision-84) R-10）：为消除 `128-2/3` 提前绑定尚未落地/即将拆旧的表面：`T-03`（旧 TUI）与 `T-29` `character-run-open` 退役（保留 `openBeside`）；`T-05`/`T-15` 归属 `119-3/4/6`，`T-31` 统一终端落点归 `117-10`，`T-27` 审批卡验证归 `121-2`（消费 `128-3` `transfer_hint`）；`T-02`/`T-07`/`T-22` 改绑稳态事件与语义锚点；`STF-13` 删除已退役的 `scripts/gates/first-screen.mjs` 门禁引用。

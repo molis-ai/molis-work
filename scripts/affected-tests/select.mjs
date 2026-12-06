@@ -8,8 +8,8 @@
 //   a route                   plus the tests that read that route (the routes a changed line names, and in a route file the route
 //                             a changed hunk is inside), unless more than the symbol limit read it
 //   the UI                    plus the browser tests (the README's "界面改动加跑"), run in a serial slot
-//   shared core, the assembly of the host or the shell, storage or migration, three or more packages, deleting a block of old code
-//                             the full suite is recommended (`node scripts/run-tests.mjs`, about an hour)
+//   shared core, the assembly of the host or the shell, storage or migration, eight or more packages (Decision 85), deleting a block of old code
+//                             flags the full-suite recommendation (T2 runs in CI via `.github/workflows/full-suite.yml`, never locally)
 // "Reads or calls it" is read from the tests, tier by tier, narrowest first; each selected test carries the reasons.
 import { devRequirementsSection } from "../package-dev-requirements.mjs";
 import {

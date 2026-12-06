@@ -59,10 +59,10 @@ For package replacements, show any change of author label, the existing data, pe
 
 ## 交差前 6 步必跑闭环
 
-每次改完任何 UI / CSS / 模板 / 客户端脚本，按顺序走完下面 6 步再提评审（详细命令与修红方法见 [review-and-gates.md](review-and-gates.md)）：
+每次改完任何 UI / CSS / 模板 / 客户端脚本，按决定 85 **T0（编码循环：单包构建 + 单测 2–10 s 免全局槽）→ T1（提 PR 定稿前仅跑 1 次）**节奏走完下面 6 步（日常 UI PR 不跑 `full-suite`，详细命令与修红方法见 [review-and-gates.md](review-and-gates.md)）：
 
-1. **构建先行**：`pnpm build`（单包可用 `pnpm --filter <包> run build`），确保测试读到最新产物。
-2. **护栏与样式回归**：`pnpm health:check` + `pnpm boundary:check`（只守安全底线与真实损毁的护栏，见 `tooling/gates/README.md`）+ `node scripts/run-tests.mjs tests/soft-workbench-refinement.test.ts tests/ui-baseline.test.ts tests/ui-resources.test.ts --jobs 1`。
+1. **构建先行（T0 单包 / T1 全仓一次）**：编码期跑单包 `pnpm --filter <包> run build` + 单文件 `node --test`；定稿交接前跑 1 次 `pnpm build`，确保测试读到最新产物。
+2. **T1 护栏与样式回归（定稿前 1 次）**：`pnpm health:check` + `pnpm boundary:check` + `pnpm secrets:check` + `node scripts/affected-tests.mjs --run`（样式核心回归：`tests/soft-workbench-refinement.test.ts`、`tests/ui-baseline.test.ts`、`tests/ui-resources.test.ts`）+ `pnpm dev:efficiency --hours 24`。
 3. **文案与三语巡检**：`node scripts/gates/translations.mjs --missing` + `node scripts/audit-ui-copy.mjs`（文案五条校准标尺、中/英/日三语准绳与黑话清单见 [`skills/molis-plugin-dev/text-and-appearance.md`](../molis-plugin-dev/text-and-appearance.md)）。
 4. **体积与首屏核对（按需）**：想看体积时跑 `pnpm page-assets:check` + `node scripts/gates/first-screen.mjs --base origin/main`，对照 `tooling/gates/page-asset-budgets.json` 的参考值；`113-2` G2 起不卡 CI，明显变大、调高预算表上限或把资源移出路由都在 PR 里写明原因，评审时看。
 5. **视觉与交互定向回归**：按改动面跑 `pnpm visual:compare` 及受影响的 `tests/touch-targets.e2e.test.ts` / `tests/busy-feedback.e2e.test.ts` / `tests/save-failure.e2e.test.ts`；改了 `skills/molis-plugin-dev/` 或创作台提示词，在隔离 Home 里做真实模型前后对比（`skills/molis-prologue-ai/SKILL.md`；旧 `studio:replay` 已随 `113-5` 波 2 退役）。

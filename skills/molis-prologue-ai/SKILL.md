@@ -112,6 +112,7 @@ When the Host resolves an MCP account it may hand over a trusted synchronous `as
 
 ## Verification and acceptance
 
+- **Tiered verification & efficiency cadence (Decision 85, see [`docs/system/PARALLEL-DEVELOPMENT.md`](../../docs/system/PARALLEL-DEVELOPMENT.md))**: use **T0** during coding (`pnpm --filter <pkg> run build` + single-file `node --test`, 2–10 s, bypassing the global machine slot; plugin unit tests default to `createIsolatedPluginHarness` from `@molis-ai/molis-work-test-kit`); run **T1** once before PR review (`pnpm build`, `node scripts/affected-tests.mjs --run`, `pnpm health:check`, `pnpm boundary:check`, `pnpm secrets:check`, `pnpm dev:efficiency --hours 24`); run `pnpm dev:efficiency --hours 4` mid-session to catch workflow waste early. Never demand routine `full-suite` on normal AI/prompt PRs — T2 `full-suite.yml` runs in CI only for nightly `main`, stage gates (`57`/`76`/`90`), and `@prologue/sdk` / core engine swaps.
 - `node scripts/run-tests.mjs tests/action-model-scheduling.test.ts` (model-waiting actions must be concurrent; an exception needs a reason).
 - `node scripts/run-tests.mjs tests/plugin-model-service.test.ts` (`services.model`: only inside declared concurrent actions, refused after the action returns, no result after cancel or stop, the Host's own text model path).
 - `node scripts/run-tests.mjs tests/prompt-registration.test.ts` (every model call site uses a registered prompt and ports take no bare strings).

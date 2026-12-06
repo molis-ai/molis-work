@@ -195,7 +195,7 @@ test("RAC-1901 ci.yml: queue-check runs on a push only, may read runs and nothin
     assert.ok(condition, name);
     assert.ok(condition.startsWith("!cancelled() && "), `${name}: a cancelled run stops as before`);
     // The macOS shards never run in the merge queue (user 2026-12-06), whatever queue-check said.
-    const runs = (item: Case) => !item.skip && !(name === "security-invariants-macos" && item.event === "merge_group");
+    const runs = (item: Case) => !item.skip && !(name === "security-invariants-macos" && (item.event === "merge_group" || item.event === "pull_request"));
     for (const item of CASES) assert.equal(Boolean(evaluateExpression(condition, contexts(item))), runs(item), `${name} on ${item.event}, queue-check ${item.result}, verified ${JSON.stringify(item.verified)}`);
     if (BUILD_CONSUMERS.includes(name)) {
       for (const buildResult of ["failure", "cancelled", "skipped"]) {
@@ -271,7 +271,7 @@ test("RAC-1903 ci.yml: Verify records the queue's base, waits for the blocking j
       for (const result of ["failure", "cancelled"]) assert.notEqual(withOne(name, result).status, 0, `${item.event}, ${item.result}: ${name} ${result} fails Verify`);
       // With a successful some selection an actual run is required, on PRs too; in the merge queue the macOS shards are skipped
       // by design (user 2026-12-06), and only their failure or cancellation fails Verify there.
-      const queueMacos = item.event === "merge_group" && name === "SECURITY_INVARIANTS_MACOS";
+      const queueMacos = (item.event === "merge_group" || item.event === "pull_request") && name === "SECURITY_INVARIANTS_MACOS";
       assert.equal(withOne(name, "skipped").status === 0, queueMacos, `${item.event}, ${item.result}: ${name} some ${queueMacos ? "passes" : "cannot pass"} with a skipped job`);
     }
   }
@@ -314,7 +314,8 @@ test("RAC-1903 ci.yml: Verify records the queue's base, waits for the blocking j
     assert.equal(checkSelection("pull_request", selection, {}).status, 0, `actual successes pass even if the auxiliary selector failed: ${label}`);
     for (const name of TEST_RESULTS) {
       const skipped = checkSelection("pull_request", selection, { [`${name}_RESULT`]: "skipped" });
-      assert.equal(skipped.status === 0, selection[3].includes(name), `${label}: only ${name}'s own successful none permits its skip`);
+      // The macOS shards never run on pull requests (user 2026-12-06): their skip always passes there.
+      assert.equal(skipped.status === 0, name === "SECURITY_INVARIANTS_MACOS" || selection[3].includes(name), `${label}: only ${name}'s own successful none permits its skip`);
       for (const result of ["failure", "cancelled"]) {
         assert.notEqual(checkSelection("pull_request", selection, { [`${name}_RESULT`]: result }).status, 0, `${label}: ${name} ${result} never passes`);
       }
@@ -326,12 +327,18 @@ test("RAC-1903 ci.yml: Verify records the queue's base, waits for the blocking j
   for (const [security, macos] of [["some", "none"], ["none", "some"]] as const) {
     for (const [job, mode] of [["SECURITY_INVARIANTS", security], ["SECURITY_INVARIANTS_MACOS", macos]] as const) {
       const verdict = checkSelection("pull_request", noneSelection, { SECURITY_MODE: security, MACOS_MODE: macos, [`${job}_RESULT`]: "skipped" });
-      assert.equal(verdict.status === 0, mode === "none", `${job} skip with Linux ${security}, macOS ${macos}`);
+      assert.equal(verdict.status === 0, mode === "none" || job === "SECURITY_INVARIANTS_MACOS", `${job} skip with Linux ${security}, macOS ${macos}`);
     }
   }
-  for (const event of ["merge_group", "push", "schedule", "workflow_dispatch"]) {
+  // Decision 85: merge_group honors test-selection none skips for Linux security and product-subset (fail-closed on selector fault or non-none).
+  for (const name of TEST_RESULTS) {
+    assert.equal(checkSelection("merge_group", noneSelection, { [`${name}_RESULT`]: "skipped" }).status, 0, `merge_group: successful none authorizes skipping ${name}`);
+    if (name !== "SECURITY_INVARIANTS_MACOS") {
+      assert.notEqual(checkSelection("merge_group", ["success", "some", "some", []], { [`${name}_RESULT`]: "skipped" }).status, 0, `merge_group: some mode cannot skip ${name}`);
+    }
+  }
+  for (const event of ["push", "schedule", "workflow_dispatch"]) {
     for (const name of TEST_RESULTS) {
-      if (event === "merge_group" && name === "SECURITY_INVARIANTS_MACOS") continue; // never run in the queue (user 2026-12-06)
       assert.notEqual(checkSelection(event, noneSelection, { [`${name}_RESULT`]: "skipped" }).status, 0, `${event}: a none selection cannot waive an actual run`);
     }
   }

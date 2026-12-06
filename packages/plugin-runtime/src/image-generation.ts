@@ -79,16 +79,18 @@ export function createPluginImageGenerationClient(manifest: Pick<PluginManifest,
     },
     async generate(request: PluginImageGenerationRequest, options: { readonly signal?: AbortSignal } = {}) {
       const copied = copyRequest(request), required = [permissions.generate, "model:invoke"];
-      const { caller, definition } = action(required);
+      const scope = action(required);
+      const { caller, definition } = scope;
       if (definition.action.scheduling !== "concurrent") throw errors.image_concurrent_required("图片生成需要并发动作");
-      const signal = AbortSignal.any([caller.signal, options.signal].filter(value => value !== undefined));
+      const signal = AbortSignal.any([scope.signal, options.signal].filter(value => value !== undefined));
       const assertCurrent = () => { signal.throwIfAborted(); current(caller, required); };
       const beforeEffect = async () => { assertCurrent(); await caller.beforeEffect(); assertCurrent(); };
       await beforeEffect();
+      const original = port.inspect(copied);
       const result = await port.generate(copied, { signal, beforeEffect, assertCurrent });
       await beforeEffect();
       const state = port.inspect(copied);
-      if (!state.available || state.revision !== result.revision) throw errors.image_connection_changed("生图连接已改变，结果未交付");
+      if (!original.authorization_id || !state.available || state.authorization_id !== original.authorization_id) throw errors.image_connection_changed("本次生成使用的账号已断开或停用");
       return result;
     },
   });

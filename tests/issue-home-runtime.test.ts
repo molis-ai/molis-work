@@ -1,4 +1,5 @@
-import { changeMcpClientCredential, partitionPluginScope, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
+import { changeMcpClientCredential, partitionPluginScope, pluginPagesFor, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
+import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, mkdtemp, readFile, rename, rm } from "node:fs/promises";
@@ -119,13 +120,24 @@ test("ISSUE-01 ISSUE-02 Issues starts once per project, keeps its records there 
     const catalogs = await Promise.all(Array.from({ length: 4 }, () => host.actionClient(a.reference).discover(user("a"))));
     for (const catalog of catalogs) {
       const own = catalog.filter(view => view.capability_id.startsWith("issues."));
-      assert.equal(own.length, 9); assert.ok(own.every(view => view.availability.available && view.provider.plugin_id === ISSUES_PLUGIN_ID));
+      assert.equal(own.length, 10); assert.ok(own.every(view => view.availability.available && view.provider.plugin_id === ISSUES_PLUGIN_ID));
     }
     const { install } = await partitionInstallation(host, a, ISSUES_PLUGIN_ID);
     assert.notEqual(install.install_id, ISSUES_PLUGIN_ID);
     assert.ok(catalogs[0]!.filter(view => view.capability_id.startsWith("issues.")).every(view => view.provider.plugin_install_id === install.install_id),
       "providers name the installation that owns their grants, separately from the public plugin id");
+    // SLIM-20 / X1-11: check the frame a page can receive after the Host proves the Issue is readable.
+    const bus = pluginPagesFor(home).events;
+    const delivered = Promise.withResolvers<Extract<ShellEventFrame, { kind: "invalidate" }>>();
+    const stop = bus.subscribe(bus.cursor, frame => {
+      if (frame.kind === "invalidate" && frame.plugin_uuid === ISSUES_PLUGIN_ID && frame.partition_id === "a") delivered.resolve(frame);
+    });
     const saved = await host.actionClient(a.reference).invoke(user("a"), issuesActions.create, input) as Issue;
+    try {
+      const frame = await delivered.promise;
+      assert.deepEqual(frame.topics, ["self"]);
+      assert.deepEqual(frame.subjects, [{ kind: "issue", id: saved.id }]);
+    } finally { stop(); }
     assert.ok(existsSync(partitionPluginScope(home, "a", ISSUES_PLUGIN_ID, install.install_id).libraryPath()), "the record is in project a's own library");
     await host.actionClient(b.reference).discover(user("b"));
     await assert.rejects(host.actionClient(b.reference).invoke(user("b"), issuesActions.read, { id: saved.id }), { code: "actions.missing" }, "project b has no such issue");

@@ -21,7 +21,6 @@ export const IMAGES_PERSON_SETTINGS: readonly PersonSettingDeclaration[] = [
   { key: IMAGES_CONNECTIONS_SETTING, kind: "preference", portable: true },
   { key: LOCAL_DELETES, kind: "connection_ref" },
 ];
-const LIMIT = 20;
 
 /**
  * Reads and writes the services through `services.personSettings`, which answers only the person and this installation's own background
@@ -83,7 +82,6 @@ export class ImagesConnections {
       }),
     });
     if (!changed) return result;
-    if (next.length > LIMIT) throw imagesErrors.invalid(`最多保存 ${LIMIT} 个生图服务。`);
     const services = next.map(withoutDeleting);
     const deletes = next.flatMap(item => item.deleting ? [item.id] : []);
     const updates = [];

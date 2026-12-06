@@ -4,6 +4,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PERSONAL_SPACE_PROJECT_ID, actionFieldOptions, isIrreversible, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { HOST_ASSISTANT_WORK_CHANGED_EVENT } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { ActionService } from "@molis-ai/molis-work-kernel";
@@ -20,12 +22,14 @@ const TODAY = "2026-09-28";
 function partition(t: { after(fn: () => void): void }, home: string, project_id: string, now: () => Date) {
   const store = openTodoStore(home, now, project_id);
   const service = new ActionService();
+  const notices: InvalidateTarget[] = [];
   service.registerProvider({ provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
-    definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)), today: () => TODAY, now }) });
+    definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)), today: () => TODAY, now,
+      ui: { invalidate: target => notices.push(target ?? {}) } }) });
   t.after(() => store.close());
   const as = (audience: ActionCallContext["audience"]) =>
     bindActionClient(service, () => ({ actor_id: audience === "user" ? "web-user" : "assistant", project_id, audience, principal: simulatedPrincipal(audience), permissions: TODO_ACTION_PERMISSIONS }));
-  return { store, service, me: as("user"), agent: as("agent") };
+  return { store, service, notices, me: as("user"), agent: as("agent") };
 }
 
 /** The personal space and project A of one Home. */
@@ -33,7 +37,7 @@ function fixture(t: { after(fn: () => void): void }, now = () => new Date("2026-
   const home = mkdtempSync(join(tmpdir(), "todo-actions-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const personal = partition(t, home, PERSONAL_SPACE_PROJECT_ID, now), a = partition(t, home, "project-a", now);
-  return { home, store: personal.store, service: personal.service, me: personal.me, agent: personal.agent, storeA: a.store, inA: a.me, agentA: a.agent };
+  return { home, notices: personal.notices, store: personal.store, service: personal.service, me: personal.me, agent: personal.agent, storeA: a.store, inA: a.me, agentA: a.agent };
 }
 
 const titles = (result: TodoListResult) => result.items.map(item => item.title).sort();
@@ -43,11 +47,86 @@ test("manifest parses, every action runs in its partition and delete is the only
   assert.equal(manifest.plugin_uuid, "e09bb1cc-e709-492a-a1f8-b27ed89514c8");
   assert.equal(manifest.databases?.partition?.schema, TODO_DATABASE.schema);
   assert.equal(manifest.databases?.home, undefined);
-  assert.deepEqual(manifest.overview_projection, { kinds: ["task"] });
+  assert.deepEqual(manifest.overview_projection, { kinds: ["task"], refresh: { revalidate_on_visible: true } });
+  // Taking part is declared on the actions (C3): the listing action carries the search policy, the work-events type tags the mainline source.
+  assert.deepEqual(manifest.actions?.find(definition => definition.capability_id === actions.searchEntries.capability_id)?.action.search_source?.refresh, { revalidate_on_visible: true });
+  assert.deepEqual(manifest.mainline, { refresh: { interval_ms: 60_000, revalidate_on_visible: true } });
+  // The open todo lists the Assistant's related works, so the view also rereads when the Host says one of them changed.
+  assert.deepEqual(manifest.ui.views?.find(view => view.view_id === "todo")?.refresh, { revalidate_on_visible: true, triggers: [HOST_ASSISTANT_WORK_CHANGED_EVENT] });
+  assert.deepEqual(manifest.events?.subscribes, [{ event_type_id: HOST_ASSISTANT_WORK_CHANGED_EVENT, type_version: 1 }]);
+  assert.deepEqual(actions.remove.action.invalidates, ["self", "search"]);
   for (const definition of todoManifest.actions!) assert.equal(definition.action.scope, "project", definition.capability_id);
   const irreversible = todoManifest.actions!.filter(definition => isIrreversible(definition.action.effect)).map(definition => definition.capability_id);
   assert.deepEqual(irreversible, ["todo.items.delete"]);
   assert.deepEqual(actions.create.action.result_subject, { id: "item.id", revision: "item.revision" });
+});
+
+test("113-B2 Todo publishes only committed changes, with their subjects and affected projections", async t => {
+  const f = fixture(t);
+  const remind_at = "2026-09-28T01:00:00.000Z";
+  const create = { title: "回信", request_id: "follow-up", remind_at };
+  const { item } = await f.me.invoke(actions.create, create);
+  const subject = { kind: "todo_item", id: item.id };
+  const take = () => f.notices.splice(0).map(({ topics, subjects }) => ({ topics: [...topics!].sort(), subjects }));
+  assert.deepEqual(take(), [{ topics: ["mainline", "overview", "search", "self"], subjects: [subject] }]);
+
+  await f.me.invoke(actions.create, create);
+  await f.me.invoke(actions.status, { id: item.id, status: "open" });
+  assert.deepEqual(take(), []);
+  await f.me.invoke(actions.acknowledgeReminder, { id: item.id, remind_at });
+  assert.deepEqual(take(), [{ topics: ["mainline", "overview", "self"], subjects: [subject] }]);
+  await f.me.invoke(actions.acknowledgeReminder, { id: item.id, remind_at });
+  assert.deepEqual(take(), []);
+
+  const other = (await f.me.invoke(actions.create, { title: "等回复" })).item;
+  const otherSubject = { kind: "todo_item", id: other.id };
+  assert.deepEqual(take(), [{ topics: ["overview", "search", "self"], subjects: [otherSubject] }]);
+  await assert.rejects(f.me.invoke(actions.batch, { ids: [item.id, "missing"], change: { status: "done" } }), { code: "todo.not_found" });
+  assert.equal((await f.me.invoke(actions.get, { id: item.id })).item.status, "open");
+  assert.deepEqual(take(), []);
+  await f.me.invoke(actions.link, { id: item.id, add: { kind: "todo", subject: otherSubject, title: other.title, relation: "related", open: null, outcome: null } });
+  assert.deepEqual(take(), [{ topics: ["overview", "search", "self"], subjects: [subject, otherSubject] }]);
+  await f.me.invoke(actions.batch, { ids: [item.id, other.id], change: { status: "done" } });
+  assert.deepEqual(take(), [{ topics: ["overview", "search", "self"], subjects: [subject, otherSubject] }]);
+  await f.inA.invoke(actions.create, { title: "另一个分区" });
+  assert.deepEqual(take(), []);
+  const dated = (await f.me.invoke(actions.create, { title: "撤掉日期项", planned_date: TODAY })).item;
+  take();
+  await f.me.invoke(actions.remove, { id: dated.id });
+  assert.deepEqual(take(), [{ topics: ["mainline", "overview"], subjects: [{ kind: "todo_item", id: dated.id }] }]);
+  await f.me.invoke(actions.remove, { id: other.id });
+  assert.deepEqual(take(), [], "for a closed item the delete action's declared self and search topics suffice");
+});
+
+test("113-B2 Todo pages keep their successors when the last item read has gone", async t => {
+  const f = fixture(t);
+  const a = (await f.me.invoke(actions.create, { title: "回信 A", due_date: "2026-09-26" })).item;
+  const b = (await f.me.invoke(actions.create, { title: "回信 B", due_date: TODAY })).item;
+  const c = (await f.me.invoke(actions.create, { title: "回信 C", status: "done" })).item;
+  await f.me.invoke(actions.create, { title: "取快递" });
+  const query = { view: "search" as const, query: "回信", page_size: 1 };
+  const first = await f.me.invoke(actions.list, query);
+  assert.deepEqual(first.items.map(item => item.id), [a.id]);
+  assert.deepEqual([first.total, first.counts.all, first.counts.closed], [3, 2, 1]);
+  assert.ok(first.next_cursor);
+  await f.me.invoke(actions.remove, { id: a.id });
+  const rest = await f.me.invoke(actions.list, { ...query, page_size: 2, cursor: first.next_cursor });
+  assert.deepEqual(rest.items.map(item => item.id), [b.id, c.id]);
+  assert.equal(rest.next_cursor, null);
+});
+
+test("113-B2 Todo change history continues past the old cut and keeps its order across a newer edit", async t => {
+  const f = fixture(t);
+  const created = await f.me.invoke(actions.create, { title: "校对" });
+  const expected = [created.change_id];
+  for (let i = 1; i <= 104; i++) expected.unshift((await f.me.invoke(actions.update, { id: created.item.id, notes: String(i) })).change_id!);
+  const first = (await f.me.invoke(actions.get, { id: created.item.id, page_size: 100 })).history;
+  assert.deepEqual(first.items.map(change => change.change_id), expected.slice(0, 100));
+  assert.ok(first.next_cursor);
+  await f.me.invoke(actions.update, { id: created.item.id, notes: "最新一版" });
+  const rest = (await f.me.invoke(actions.get, { id: created.item.id, cursor: first.next_cursor })).history;
+  assert.deepEqual(rest.items.map(change => change.change_id), expected.slice(100));
+  assert.equal(rest.next_cursor, null);
 });
 
 test("each partition keeps its own todos: a list holds only its own, another partition's id is not found here, and a call outside a partition is refused", async t => {
@@ -86,7 +165,7 @@ test("fields land on the todo as it is now; the person's edits are recorded and 
   await assert.rejects(f.me.invoke(actions.update, { id: created.item.id, due_date: null, due_time: "10:00" }), { code: "todo.invalid" });
   await assert.rejects(f.me.invoke(actions.update, { id: created.item.id, remind_at: "2026-10-01T09:00:00" }), { code: "actions.input_invalid" });
   const history = await f.me.invoke(actions.get, { id: created.item.id });
-  assert.deepEqual(history.history.map(change => [change.kind, change.actor]), [["update", "user"], ["update", "assistant"], ["create", "assistant"]]);
+  assert.deepEqual(history.history.items.map(change => [change.kind, change.actor]), [["update", "user"], ["update", "assistant"], ["create", "assistant"]]);
 });
 
 // Roadmap item 75 (保存合并): was "a title or notes rewrite from an older read is refused" (todo.conflict).
@@ -354,21 +433,27 @@ test("reminders: due once, late when missed, still delivered days later (B2 T1),
   const old = (await f.me.invoke(actions.create, { title: "三天前", remind_at: "2026-09-25T09:00:00+08:00" })).item;
   await f.me.invoke(actions.create, { title: "还没到", remind_at: "2026-09-28T18:00:00+08:00" });
   const due = await f.me.invoke(actions.dueReminders, {});
-  assert.deepEqual(due.reminders.map(entry => [entry.item.title, entry.late]), [["三天前", true], ["给妈妈打电话", true], ["交报销单", false]]);
+  assert.deepEqual(due.items.map(entry => [entry.item.title, entry.late]), [["三天前", true], ["给妈妈打电话", true], ["交报销单", false]]);
+  const first = await f.me.invoke(actions.dueReminders, { page_size: 1 });
+  assert.deepEqual(first.items.map(entry => entry.item.id), [old.id]);
+  assert.ok(first.next_cursor);
   await f.me.invoke(actions.acknowledgeReminder, { id: old.id, remind_at: old.remind_at! });
+  const rest = await f.me.invoke(actions.dueReminders, { cursor: first.next_cursor });
+  assert.deepEqual(rest.items.map(entry => entry.item.id), [missed.id, soon.id]);
+  assert.equal(rest.next_cursor, null);
   const acked = await f.me.invoke(actions.acknowledgeReminder, { id: soon.id, remind_at: soon.remind_at! });
   assert.ok(acked.item.reminder_acknowledged_at);
   assert.equal(acked.item.revision, soon.revision, "知道了不改待办本身");
   await f.me.invoke(actions.status, { id: missed.id, status: "done" });
-  assert.deepEqual((await f.me.invoke(actions.dueReminders, {})).reminders, []);
+  assert.deepEqual((await f.me.invoke(actions.dueReminders, {})).items, []);
   // Later: a new time is a new reminder, shown again when it comes.
   await f.me.invoke(actions.update, { id: soon.id, remind_at: "2026-09-28T10:45:00+08:00" });
-  assert.equal((await f.me.invoke(actions.dueReminders, {})).reminders.length, 0);
+  assert.equal((await f.me.invoke(actions.dueReminders, {})).items.length, 0);
   clock = new Date("2026-09-28T10:50:00+08:00");
-  assert.deepEqual((await f.me.invoke(actions.dueReminders, {})).reminders.map(entry => entry.item.title), ["交报销单"]);
+  assert.deepEqual((await f.me.invoke(actions.dueReminders, {})).items.map(entry => entry.item.title), ["交报销单"]);
   // Another partition's reminders are that partition's own.
   await f.inA.invoke(actions.create, { title: "A 的提醒", remind_at: "2026-09-28T10:40:00+08:00" });
-  assert.deepEqual((await f.agent.invoke(actions.dueReminders, {})).reminders.map(entry => entry.item.title), ["交报销单"]);
+  assert.deepEqual((await f.agent.invoke(actions.dueReminders, {})).items.map(entry => entry.item.title), ["交报销单"]);
 });
 
 test("work events: due reminders and overdue need attention; due, planned and follow-up days show for today; this partition's only", async t => {
@@ -395,6 +480,17 @@ test("work events: due reminders and overdue need attention; due, planned and fo
   assert.deepEqual(collection.events[0]!.open, { kind: "item", surface: "todo", id: collection.events[0]!.subject.id, title: "提醒到了", label: "打开待办" });
 });
 
+test("113-B2 mainline includes every due reminder and the planned item after them", async t => {
+  const now = new Date(2026, 8, 28, 10);
+  const f = fixture(t, () => now);
+  const ids: string[] = [];
+  for (let i = 0; i < 51; i++) ids.push((await f.me.invoke(actions.create, { title: `确认 ${i}`, remind_at: now.toISOString() })).item.id);
+  const planned = (await f.me.invoke(actions.create, { title: "今天还要做", planned_date: TODAY })).item;
+  const { events } = await f.agent.invoke(actions.workEvents, { from: new Date(2026, 8, 28).toISOString(), to: new Date(2026, 8, 29).toISOString(), now: now.toISOString() });
+  assert.deepEqual(events.filter(event => event.needs_attention).map(event => event.subject.id).sort(), ids.sort());
+  assert.deepEqual(events.filter(event => !event.needs_attention).map(event => event.subject.id), [planned.id]);
+});
+
 test("placement carries a todo between partitions: a move keeps its id, dates and history; a copy is a new todo; links to todos here stay behind", async t => {
   const f = fixture(t);
   const other = (await f.inA.invoke(actions.create, { title: "留在 A 的事" })).item;
@@ -409,7 +505,7 @@ test("placement carries a todo between partitions: a move keeps its id, dates an
   assert.deepEqual(await f.me.invoke(actions.placementPut, { kind: "todo_item", record: exported.record, request_id: "move-1", target_id: made.id }), put, "the same put again is a replay");
   const here = await f.me.invoke(actions.get, { id: made.id });
   assert.deepEqual([here.item.title, here.item.due_date, here.item.remind_at, here.item.links.length], ["A 项目的事", "2026-10-02", made.remind_at, 0]);
-  assert.deepEqual(here.history.map(change => change.kind), ["create"], "the link to a todo left in A stays behind with its change");
+  assert.deepEqual(here.history.items.map(change => change.kind), ["create"], "the link to a todo left in A stays behind with its change");
   await assert.rejects(f.inA.invoke(actions.placementRemove, { subject, revision: "1" }), { code: "todo.conflict" });
   assert.deepEqual(await f.inA.invoke(actions.placementRemove, { subject, revision: exported.revision }), { subject, removed: true });
   assert.deepEqual(titles(await f.inA.invoke(actions.list, { view: "all" })), ["留在 A 的事"]);
@@ -461,12 +557,23 @@ test("UPP-31 a todo's reminder is its overview row: the platform reads it into t
   assert.deepEqual(todoDue("event:x", item.remind_at!, find), { reminder: null });
 });
 
+test("113-B2 every active todo keeps its own overview row when a new reminder is added", async t => {
+  const f = fixture(t);
+  const access = { actor: "user" as const, actorId: "test" };
+  const existing = f.store.inTransaction(() => Array.from({ length: 500 }, (_, i) => f.store.create({ title: `待办 ${i}` }, access).item.id));
+  const remind_at = "2026-09-28T02:00:00.000Z";
+  const { item } = await f.me.invoke(actions.create, { title: "新到的提醒", remind_at });
+  const rows = f.store.database().all("SELECT row_id, remind_at FROM molis_overview_rows WHERE kind = 'task'");
+  assert.deepEqual(new Set(rows.map(row => row.row_id)), new Set([...existing, item.id]));
+  assert.equal(rows.find(row => row.row_id === item.id)?.remind_at, remind_at);
+});
+
 test("choices a card may show carry the names a person reads, and still validate by their values", async t => {
   const props = (definition: { action: { input_schema: unknown } }) => (definition.action.input_schema as { properties: Record<string, unknown> }).properties;
   assert.deepEqual(actionFieldOptions(props(actions.status).status), [
     { value: "open", label: "待处理" }, { value: "doing", label: "进行中" }, { value: "waiting", label: "等待他人" }, { value: "done", label: "已完成" }, { value: "cancelled", label: "已取消" }]);
   assert.equal(props(actions.update).placement, undefined);
-  assert.deepEqual(actionFieldOptions(props(actions.list).view)?.map(option => option.value), ["today", "waiting", "unscheduled", "upcoming", "all", "closed"]);
+  assert.deepEqual(actionFieldOptions(props(actions.list).view)?.map(option => option.value), ["today", "waiting", "unscheduled", "upcoming", "all", "closed", "search"]);
   const f = fixture(t);
   const made = (await f.inA.invoke(actions.create, { title: "按名称选", status: "doing" })).item;
   assert.equal(made.status, "doing");
@@ -519,12 +626,12 @@ test("ARF-2 old dismissal cannot acknowledge a rescheduled reminder; title edits
   const { item } = await f.me.invoke(actions.create, { title: "Pay invoice", remind_at: first });
   await f.me.invoke(actions.update, { id: item.id, remind_at: next });
   await assert.rejects(f.me.invoke(actions.acknowledgeReminder, { id: item.id, remind_at: first }), { code: "todo.conflict" });
-  assert.deepEqual((await f.me.invoke(actions.dueReminders, {})).reminders.map(row => row.item.remind_at), [next]);
+  assert.deepEqual((await f.me.invoke(actions.dueReminders, {})).items.map(row => row.item.remind_at), [next]);
   await f.me.invoke(actions.update, { id: item.id, title: "Pay revised invoice" });
   const current = { id: item.id, remind_at: next };
   const acknowledged = await f.me.invoke(actions.acknowledgeReminder, current);
   assert.deepEqual(await f.me.invoke(actions.acknowledgeReminder, current), acknowledged);
-  assert.deepEqual((await f.me.invoke(actions.dueReminders, {})).reminders, []);
+  assert.deepEqual((await f.me.invoke(actions.dueReminders, {})).items, []);
 });
 
 test("ARF-5 mixed and empty batches count only recorded changes and stale observations roll back", async t => {

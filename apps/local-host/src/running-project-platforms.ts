@@ -4,9 +4,12 @@
  * everything that changes a connection.
  */
 
-/** What an announcement needs of a running platform: to broadcast a host event to its installations. */
+/** What an announcement needs of a running platform: to broadcast a host event to its installations, or address the owner of a kind. */
 export interface AnnouncedPlatform {
-  readonly hostEvents: { broadcast(input: { event_type_id: string; type_version: number; payload: unknown }): number };
+  readonly hostEvents: {
+    broadcast(input: { event_type_id: string; type_version: number; payload: unknown }): number;
+    notifySubjectOwner(subjectKind: string, input: { event_type_id: string; type_version: number; payload: unknown; correlation_id?: string }): number;
+  };
 }
 
 /** A project platform as it is opened: its Home and project, and the state it settles in (no platform: it failed or was refused). */

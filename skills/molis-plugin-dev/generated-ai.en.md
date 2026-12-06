@@ -39,7 +39,7 @@ await caller.beforeEffect();
 
 `originalText` is already validated action input; substitute an error code the plugin declares. Get a valid result and `await caller.beforeEffect()` before saving or returning it. Check structured values and their meaning. If parsing fails, keep the original for recovery and do not write a false default success.
 
-The call path is `services.model.complete` → Local Host → this Home's Prologue Runtime → model. The Host owns identity, grants, credentials, cancellation and limits; plugin code never reaches a model provider directly.
+The call path is `services.model.complete` → Local Host → this Home's Prologue Runtime → model. The Host owns identity, grants, credentials and cancellation; how long to wait and how long a reply may be are the plugin's (`timeout_ms`, `max_output_tokens`, D-30; left out, the call waits until it is answered or cancelled and the reply is sized from the model's window). Plugin code never reaches a model provider directly.
 
 `complete()` returns `{ text }` and an inference receipt; do not assume streaming messages, structural validation or a run-record directory. Host checks current action/installation authority and cancellation before dispatch and before returning the result. Plugin code still validates its domain result before saving.
 

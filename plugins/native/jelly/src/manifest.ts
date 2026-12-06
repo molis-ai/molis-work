@@ -39,7 +39,7 @@ export const jellyManifest: PluginManifest = {
   ],
   // Each partition's own calendar and notes (specs/unified-partition-plugins §4.2, batch 108); its open entries are the overview's events.
   databases: { partition: JELLY_DATABASE },
-  overview_projection: { kinds: ["event"], rolling_window: true },
+  overview_projection: { kinds: ["event"], rolling_window: true, refresh: { revalidate_on_visible: true } },
   sync: jellySync,
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "jelly" },
     help: {
@@ -53,5 +53,5 @@ export const jellyManifest: PluginManifest = {
           { id: "scope", heading: { key: "common.help.section-scope" }, body: { key: "jelly.help.scope" } },
         ],
       }],
-    }, contributions: [JELLY_UI_CONTRIBUTION_ID], views: [{ view_id: "jelly", slot: "navigator", title: "Jelly", contribution_id: JELLY_UI_CONTRIBUTION_ID, icon: "calendar", hue: "mint", order: 34, group: "personal" }] },
+    }, contributions: [JELLY_UI_CONTRIBUTION_ID], views: [{ view_id: "jelly", slot: "navigator", title: "Jelly", contribution_id: JELLY_UI_CONTRIBUTION_ID, icon: "calendar", hue: "mint", order: 34, group: "personal", refresh: { revalidate_on_visible: true } }] },
 };

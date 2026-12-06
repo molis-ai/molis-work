@@ -13,7 +13,7 @@ export interface RefreshHost {
 export interface GoalRefresh {
   readonly nextSelected: string;
   readonly move: { readonly path: string; readonly message: string } | null;
-  readonly apply: (refreshShellLinks: () => void) => void;
+  readonly apply: () => void;
 }
 
 /** What a board refresh keeps: scroll, open dialogs and drafts. */
@@ -58,7 +58,7 @@ export function refreshClient(host: RefreshHost) {
     }
 
     // Called only after the Host rechecks selection and interaction guards.
-    const apply = (refreshShellLinks: () => void) => {
+    const apply = () => {
       const createDraft = dialog?.open ? readCreateDraft() : null;
       // Keep only handwritten reasons for proposals still present, separately in the list and Goal detail.
       // Server checks, item ids and button states always come from the new projection.
@@ -72,7 +72,7 @@ export function refreshClient(host: RefreshHost) {
           fresh.dataset.liveDirty = "true";
         }
       }
-      if (treeScroll) treeScroll.innerHTML = nextTree.innerHTML;
+      if (treeScroll) (treeScroll.querySelector("[data-goal-list-view]") ?? treeScroll).innerHTML = (nextTree.querySelector("[data-goal-list-view]") ?? nextTree).innerHTML;
       if (!collectionOnly && nextDocument) {
         documentPane.classList.add("is-syncing");
         const currentSurface = documentPane.querySelector('[data-work-surface="goals"]');
@@ -83,7 +83,6 @@ export function refreshClient(host: RefreshHost) {
       if (nextFilter && treeFilter) treeFilter.innerHTML = nextFilter.innerHTML;
       const footer = document.querySelector("[data-tree-footer]");
       if (footer && nextFooter) footer.innerHTML = nextFooter.innerHTML;
-      refreshShellLinks();
       if (nextDialog) refreshCreateChoices(nextDialog, createDraft);
     };
     return { nextSelected, move, apply };

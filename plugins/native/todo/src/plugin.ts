@@ -29,7 +29,7 @@ export function createTodoPlugin(): PluginDefinition {
     const model = context.services?.model;
     return { kind: "app", sync: syncBindings(context), views: [todoUiContribution], routes: todoRoutes(context),
       onDue: entry => stores.read(store => todoDue(entry.entry_key, entry.due_at, id => store.find(id))),
-      actions: createTodoActionHandlers({ ...stores,
+      actions: createTodoActionHandlers({ ...stores, ui: context.services?.ui,
         modelAvailability: (): ActionAvailability => model?.availability() ?? { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型" },
         ...(model ? { completeText: async (prompt, options) => (await model.complete(prompt, { signal: options.signal })).text } : {}) }) };
   } };
@@ -47,21 +47,25 @@ function todoRoutes(context: PluginStartContext) {
   const fields = (_: PluginRouteRequest, value: Record<string, unknown>) => value;
   const identified = (request: PluginRouteRequest, value: Record<string, unknown>) => ({ ...value, id: request.params.id });
   const id = (request: PluginRouteRequest) => ({ id: request.params.id });
+  const page = (query: PluginRouteRequest["query"]) => ({
+    ...(query.cursor !== undefined ? { cursor: query.cursor } : {}),
+    ...(query.page_size !== undefined ? { page_size: Number(query.page_size) } : {}),
+  });
   const flag = (value: string | undefined) => value === "1" || value === "true";
   return [
-    route(todoActions.list, "todo.list", ({ query }) => ({
+    route(todoActions.list, "todo.list", ({ query }) => ({ ...page(query),
       ...(query.view ? { view: query.view } : {}), ...(query.q ? { query: query.q } : {}),
       ...(flag(query.archived) ? { archived: true } : {}), ...(query.today ? { today: query.today } : {}),
     })),
     route(todoActions.create, "todo.create", fields),
     route(todoActions.batch, "todo.batch", fields),
     route(todoActions.revert, "todo.revert", fields),
-    route(todoActions.dueReminders, "todo.reminders", () => ({})),
-    route(todoOrganizeActions.list, "todo.organize.list", ({ query }) => (query.status === "all" ? { status: "all" } : {})),
+    route(todoActions.dueReminders, "todo.reminders", ({ query }) => page(query)),
+    route(todoOrganizeActions.list, "todo.organize.list", ({ query }) => ({ ...page(query), ...(query.status === "all" ? { status: "all" } : {}) })),
     route(todoOrganizeActions.get, "todo.organize.get", id),
     route(todoOrganizeActions.apply, "todo.organize.apply", identified),
     route(todoOrganizeActions.close, "todo.organize.close", id),
-    route(todoActions.get, "todo.get", id),
+    route(todoActions.get, "todo.get", request => ({ ...id(request), ...page(request.query) })),
     route(todoActions.update, "todo.update", identified),
     route(todoActions.status, "todo.status", identified),
     route(todoActions.archive, "todo.archive", identified),

@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { LocalProjectDatabase, openPluginProjectLibrary, pluginOverviewFor } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, mainOverviewLibrary, openPluginProjectLibrary, pluginOverviewFor } from "@molis-ai/molis-work-app-local-host";
 import { defineBackgroundTasksAction, defineRunsOverviewAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_TABLE_SQL, type PluginInstanceRecord, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { inspectActionDeclarations, isProjectReadQuery } from "@molis-ai/molis-work-plugin-sdk";
+import { partitionRoot } from "@molis-ai/molis-work-module-projects";
+import { openOverviewIndex } from "@molis-ai/molis-work-storage";
 import { openTestHome } from "./fixtures/test-home.js";
 
 /*
@@ -94,6 +96,16 @@ test("S-49 UPP-37 services.overview stamps the installation, writes only declare
   state = "disabled";
   await assert.rejects(write(rows => rows.upsert("background_task", ROW)), { code: "actions.forbidden" }, "an installation no longer running writes nothing");
   assert.equal(rows().filter(row => row.install_id === installId).length, 0);
+
+  // UPP-34: the same installation can commit and project every row, including those on later source pages.
+  state = "running";
+  const ids = Array.from({ length: 501 }, (_, i) => `task-${i}`);
+  await write(rows => { for (const id of ids) rows.upsert("background_task", { ...ROW, row_id: id }); });
+  const index = openOverviewIndex({ homeDirectory: home.home, partitionRoot });
+  try {
+    const read = index.readLibrary(mainOverviewLibrary(home.home, project.project_id, installId, mainDatabasePlugin));
+    assert.deepEqual(read?.map(row => row.row_id).sort(), ids.sort(), "every page contains only this installation's rows");
+  } finally { index.close(); }
 });
 
 test("S-49 a project's panels call only read-only project queries: a provider that writes, calls a model or costs money is not one", () => {

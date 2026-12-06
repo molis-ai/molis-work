@@ -2,8 +2,6 @@ import { refreshedOverview } from "./fixtures/overview-read.js";
 import type { OverviewReadResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { MolisWorkProjectCatalog } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
-import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
-import { readFileSync } from "node:fs";
 import { createRequire, registerHooks } from "node:module";
 import test, { type TestContext } from "node:test";
 
@@ -108,128 +106,19 @@ function median(runs: readonly Counts[]): Counts {
   return result;
 }
 
-type Source = { id: string; kinds: Array<{ kind: string }> };
-type FileList = { page: { entries: Array<{ subject: { kind: string; id: string }; title: string }> } };
-
-// BCC-02 / BCC-03 / BCC-04 / BCC-05 / BCC-06. Measure the same directories the real requests consume.
-test("BCC-02 to BCC-06 · Host requests stay within budget and incomplete previews never prepare actions", { timeout: 120_000 }, async t => {
+// S-partition-wake-scope (G4, batch 108, specs/unified-partition-plugins §6.1): the personal overview reads the Home's overview index,
+// never the projects. With 20 projects of which 19 sleep, it opens no project, starts no plugin instance and opens as many databases
+// as it does with two; a backlog of dirty sources opens at most one in the foreground and rebuilds each exactly once in the background.
+// 113-2 (user 2026-12-06): this is the security part of the former per-request call budget; the other request counts went with
+// tooling/gates/call-budget.json, because a number that may only fall is not a CI check any more.
+test("S-partition-wake-scope · the personal overview opens no sleeping project, starts no plugin instance and opens nothing per project", { timeout: 120_000 }, async t => {
   const measure = await callMeter(t);
   // Move Date past request caches without running intervals or deferred search and knowledge refreshes.
   t.mock.timers.enable({ apis: ["Date", "setInterval", "setTimeout"], now: startedAt });
   const { openTestHome } = await import("./fixtures/test-home.js");
   const home = await openTestHome(t, { host: { clock: () => new Date() } });
-  const project = await home.createProject("Call budget", ["goals", "pages"]);
-  const prefix = `/projects/${encodeURIComponent(project.project_id)}`;
-  const goalIds = ["BUDGET-ONE", "BUDGET-TWO"];
-  for (const goalId of goalIds) {
-    await home.web.post(prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals", { title: goalId, goal_id: goalId, idempotency_key: goalId });
-  }
-  const title = "Measured document", markdown = "Content for the file preview budget.";
-  await home.web.post(prefix + "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages", { title, markdown });
-
-  const fileKind = "pages_document";
-  const sourcesPath = prefix + "/api/side/files/sources";
-  const { sources } = await home.web.get<{ sources: Source[] }>(sourcesPath);
-  const source = sources.find(entry => entry.kinds.some(kind => kind.kind === fileKind));
-  assert.ok(source, "Pages is a live side-file source in the sample project");
-  const fileQuery = new URLSearchParams({ source: source.id });
-  const entriesPath = prefix + "/api/side/files/entries?" + fileQuery;
-  const { page } = await home.web.get<FileList>(entriesPath);
-  const file = page.entries.find(entry => entry.title === title);
-  assert.ok(file, "the seeded document is listed");
-  const previewPath = prefix + "/api/side/files/content?";
-  const previewQuery = new URLSearchParams({ source: source.id, kind: fileKind, id: file.subject.id });
-  const rawPath = prefix + "/api/side/files/raw?";
-  const missingKind = new URLSearchParams({ source: source.id, id: file.subject.id });
-  const missingId = new URLSearchParams({ source: source.id, kind: fileKind });
-
-  async function refusal(path: string, status: number, message: RegExp) {
-    const response = await fetch(home.origin + path);
-    assert.equal(response.status, status, path);
-    assert.match(await response.text(), message, path);
-  }
-
-  // N42: a request whose route, method or required names this door can decide without them is refused before the person's context
-  // is prepared, so neither preparing it nor discovering actions is part of answering.
-  const refusedBeforeContext = {
-    sideFileMissingSource: () => refusal(prefix + "/api/side/files/entries", 404, /文件来源已经不在/u),
-    sideFileMissingKind: () => refusal(previewPath + missingKind, 400, /没有说明要预览哪个文件/u),
-    sideFileMissingId: () => refusal(rawPath + missingId, 400, /没有说明要预览哪个文件/u),
-    knowledgeUnknown: () => refusal(prefix + "/api/knowledge/no-such-route", 404, /页面或接口不存在/u),
-    memoryUnknown: () => refusal(prefix + "/api/memory/no-such-route", 404, /页面或接口不存在/u),
-  };
-  const requests = {
-    projectHome: async () => {
-      const response = await fetch(home.origin + prefix + "/", { redirect: "error" });
-      assert.equal(response.status, 200);
-      const html = await response.text();
-      assert.match(html, /data-side-panel/u);
-      assert.ok(html.includes(project.display_name));
-    },
-    projectBrief: async () => {
-      const brief = await home.web.get<{ html: string; summary: object }>(`/api/projects/${project.project_id}/brief`);
-      assert.match(brief.html, /BUDGET-(ONE|TWO)/u);
-      assert.ok(brief.summary);
-    },
-    rightSide: async () => {
-      const result = await home.web.get<{ states: Array<{ id: string; kind: string }>; model_ready: boolean }>(prefix + "/api/knowledge/states");
-      assert.ok(result.states.some(state => state.id === file.subject.id && state.kind === fileKind));
-      assert.equal(typeof result.model_ready, "boolean");
-    },
-    contextual: async () => {
-      const { surfaces } = await home.web.get<{ surfaces: Record<string, { kind: string }> }>(prefix + "/api/contextual/surfaces");
-      assert.ok(Object.values(surfaces).some(surface => surface.kind === fileKind), "the contextual directory still reaches Pages");
-    },
-    sideFileSources: async () => {
-      const result = await home.web.get<{ sources: Source[] }>(sourcesPath);
-      assert.ok(result.sources.some(entry => entry.id === source.id));
-    },
-    // BSH-13 (N52): every source's first page in one request, on one context and one discovery.
-    sideFileFirstPages: async () => {
-      const result = await home.web.get<{ sources: Array<Source & { state: string; page?: FileList["page"] }> }>(sourcesPath + "?first_pages=1");
-      assert.ok(result.sources.find(entry => entry.id === source.id)?.page?.entries.some(entry => entry.subject.id === file.subject.id));
-    },
-    sideFileEntries: async () => {
-      const result = await home.web.get<FileList>(entriesPath);
-      assert.ok(result.page.entries.some(entry => entry.subject.id === file.subject.id));
-    },
-    sideFilePreview: async () => {
-      const { content } = await home.web.get<{ content: { data: string } }>(previewPath + previewQuery);
-      assert.ok(content.data.includes(markdown));
-    },
-    // N42: one person context serves the whole overview, the object titles it shows included (they read through the same caller).
-    memoryOverview: async () => {
-      const result = await home.web.get<{ scope: string; labels: { objects: Record<string, unknown> } }>(prefix + "/api/memory/overview");
-      assert.equal(result.scope, "project");
-      assert.deepEqual(result.labels.objects, {});
-    },
-    ...refusedBeforeContext,
-    goalPanes: async () => {
-      await Promise.all(goalIds.map(async goalId => {
-        const response = await fetch(`${home.origin}${prefix}/api/goals/${goalId}/document?view=current`);
-        assert.equal(response.status, 200);
-        assert.ok((await response.text()).includes(goalId));
-      }));
-    },
-  };
-
-  const measured: Record<string, Counts> = {};
+  await home.createProject("Overview wake scope", ["goals", "pages"]);
   let now = startedAt;
-  for (const [name, request] of Object.entries(requests)) {
-    const runs: Counts[] = [];
-    for (let sample = 0; sample < samples; sample++) {
-      t.mock.timers.setTime(now += 60_000);
-      const observed = await measure(request);
-      if (Object.hasOwn(refusedBeforeContext, name)) {
-        assert.equal(observed.prepareContext, 0, `${name} must refuse before preparing an action context`);
-        assert.equal(observed.discover, 0, `${name} must refuse before discovering actions`);
-      }
-      runs.push(observed);
-    }
-    measured[name] = median(runs);
-  }
-  // G4 (batch 108, specs/unified-partition-plugins §6.1): the personal overview reads the Home's overview index, never the projects. With
-  // 20 projects of which 19 sleep, it opens no project and starts no plugin instance, and opens as many databases as it does with two.
   const { OVERVIEW_PROVIDER_ID, overviewReadAction } = await import("@molis-ai/molis-work-contracts/platform/plugin");
   const { existingPartitionPluginHost } = await import("@molis-ai/molis-work-app-local-host");
   const overviewRead = { ...overviewReadAction, provider_id: OVERVIEW_PROVIDER_ID };
@@ -250,7 +139,7 @@ test("BCC-02 to BCC-06 · Host requests stay within budget and incomplete previe
   const dormantIds: string[] = [];
   const withFew = await overviewCounts();
   // Seed the real owner databases while the projects sleep. Bringing up 19 workbenches just to
-  // arrange the sample dominated this read-budget test on Linux runners.
+  // arrange the sample dominated this test on Linux runners.
   await home.host.ensureWebCatalog(home.home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: home.home }, async (catalog: MolisWorkProjectCatalog) => {
     for (let index = 0; index < 19; index++) {
       const { project_id } = await catalog.createProject({ display_name: `Dormant ${index}`, actor_id: overviewPerson.actor_id });
@@ -265,16 +154,13 @@ test("BCC-02 to BCC-06 · Host requests stay within budget and incomplete previe
   await service.assembly.stopPlugin(todoManifest.plugin_uuid);
   assert.equal((await home.host.partitions()).length >= 20, true, "twenty projects, the personal space besides");
   const open = home.host.projects().length, instances = existingPartitionPluginHost(home.home)?.assembly.instances().length ?? 0;
-  measured.personalOverview = await overviewCounts();
-  // G4 (user decision, batch 108): the owner resolutions are budgeted per partition and overview plugin, so adding a project or an
-  // overview plugin is not read as a regression while a second resolution per pair is.
-  const { PLATFORM_PLUGIN_REGISTRATIONS } = await import("@molis-ai/molis-work-app-local-host");
-  const overviewPairs = (await home.host.partitions()).length * PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => entry.manifest.overview_projection).length;
-  assert.ok(overviewPairs > 0, "the personal overview has partitions and overview plugins to resolve");
+  const withMany = await overviewCounts();
   // Which plugins each partition has enabled is judged in memory (`ownerResolutions`, one per partition and overview plugin); nothing else grows.
-  const { ownerResolutions: _few, ...fewOpens } = withFew, { ownerResolutions: _many, ...manyOpens } = measured.personalOverview;
+  const { ownerResolutions: _few, shippedRegistrationRows: _fewRows, ...fewOpens } = withFew;
+  const { ownerResolutions: _many, shippedRegistrationRows: _manyRows, ...manyOpens } = withMany;
   assert.deepEqual(manyOpens, fewOpens, "the overview opens, prepares and discovers the same with 20 projects as with 2: nothing per project");
-  assert.equal(measured.personalOverview.sqliteOpens, 0, "the measured reads open no database: the index is read on the Host's own connection");
+  assert.equal(withMany.sqliteOpens, 0, "the measured reads open no database: the index is read on the Host's own connection");
+  assert.equal(withMany.projectPluginReads, 0, "and read no project's plugin list");
   assert.equal(home.host.projects().length, open, "reading the overview opens no sleeping project");
   assert.equal(existingPartitionPluginHost(home.home)?.assembly.instances().length ?? 0, instances, "and starts no plugin instance in one");
   const children = () => execFileSync("ps", ["-axo", "pid=,ppid=,comm="], { encoding: "utf8" }).split("\n")
@@ -300,62 +186,4 @@ test("BCC-02 to BCC-06 · Host requests stay within budget and incomplete previe
     assert.equal(service.assembly.instances().length, instances);
     assert.deepEqual(children(), initialChildren);
   }
-  assert.ok(measured.projectBrief!.actionDirectoryRows > 0 && measured.projectBrief!.sceneDirectoryRows > 0, "the measured brief uses both directories");
-  // The brief resolves each provider's owner; since 44B it reads no catalog row of its own (no always-on stamp), so the row probe is
-  // checked on the requests that enumerate the catalog.
-  assert.ok(measured.projectBrief!.ownerResolutions > 0, `the measured brief checks plugin reach: ${JSON.stringify(measured.projectBrief)}`);
-  assert.ok(Object.values(measured).some(counts => counts.shippedRegistrationRows > 0), "the catalog row probe counts the requests that read the catalog");
-  assert.equal(measured.memoryOverview!.prepareContext, 1, "the memory overview prepares one person context for its reads and the Goals titles");
-
-  // BCC-06 (N43/46): the controlled counterexample. The production reach resolver is called once per built-in id during a projection;
-  // repeating that resolution in one measured window must go over the committed project-home budget. Drive the public availability
-  // function (which calls reachEntry) with a catalog that says the project shows Goals.
-  const { projectActionAvailability } = await import("@molis-ai/molis-work-app-local-host");
-  const withCatalog = async (_settings: unknown, operation: (catalog: unknown) => unknown) => operation({
-    projectPluginMembership: () => ({ plugins: ["goals"] }),
-  });
-  const live = projectActionAvailability(withCatalog as never, "/tmp/call-budget-bcc-06");
-  const extra = await measure(async () => {
-    for (let index = 0; index < 200; index++) {
-      const answer = await live({ actor_id: "web-user", project_id: "budget-project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] },
-        { provider: { plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" } });
-      assert.equal((answer as { available: boolean }).available, true);
-    }
-  });
-  const committed = JSON.parse(readFileSync(new URL("../tooling/gates/call-budget.json", import.meta.url), "utf8")) as Record<string, Counts>;
-  assert.ok(extra.ownerResolutions > (committed.projectHome?.ownerResolutions ?? 0),
-    `the extra ${extra.ownerResolutions} owner resolutions exceed the committed ${committed.projectHome?.ownerResolutions}`);
-
-  // BCC-05 (N43/46): the other controlled counterexample: extra full reads of the same production action directory in one window
-  // must go over the committed project-home row budget. Three real discoveries are enough to exceed it without touching business data.
-  const scan = await measure(async () => {
-    for (let index = 0; index < 3; index++) await home.host.actionClient(project.reference).discover({ actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] });
-  });
-  assert.ok(scan.actionDirectoryRows > (committed.projectHome?.actionDirectoryRows ?? 0),
-    `the extra ${scan.actionDirectoryRows} directory rows exceed the committed ${committed.projectHome?.actionDirectoryRows}`);
-
-  // Required fields are checked before the current source is looked up. A complete request still checks live membership.
-  const unknownAndIncomplete = new URLSearchParams({ source: "absent", id: file.subject.id });
-  const rejected = await measure(() => refusal(previewPath + unknownAndIncomplete, 400, /没有说明要预览哪个文件/u));
-  assert.equal(rejected.prepareContext, 0);
-  assert.equal(rejected.discover, 0);
-  const unsupportedKind = new URLSearchParams({ source: source.id, kind: "unsupported", id: file.subject.id });
-  await refusal(previewPath + unsupportedKind, 400, /没有说明要预览哪个文件/u);
-  await home.web.delete(`/api/settings/projects/${encodeURIComponent(project.project_id)}/plugins`, { plugin_id: "pages", expected_revision: await projectPluginRevision(home.web, project.project_id) });
-  await refusal(previewPath + previewQuery, 404, /文件来源已经不在/u);
-
-  if (process.env.MOLIS_WORK_CALL_BUDGET_REPORT === "1" && !process.env.CI) {
-    t.diagnostic(JSON.stringify(measured));
-    return;
-  }
-  const budget = JSON.parse(readFileSync(new URL("../tooling/gates/call-budget.json", import.meta.url), "utf8")) as Record<string, Counts>;
-  assert.deepEqual(Object.keys(budget).sort(), Object.keys(measured).sort());
-  for (const [name, observed] of Object.entries(measured)) {
-    assert.deepEqual(Object.keys(budget[name]!).sort(), [...counters].sort(), name);
-    for (const key of counters) {
-      const allowed = name === "personalOverview" && key === "ownerResolutions" ? budget[name]![key] * overviewPairs : budget[name]![key];
-      assert.ok(observed[key] <= allowed, `${name} ${key}: ${observed[key]} > ${allowed}`);
-    }
-  }
 });
-

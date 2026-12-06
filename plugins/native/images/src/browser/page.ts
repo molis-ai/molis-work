@@ -15,9 +15,10 @@ const elementsOf = (root: HTMLElement): Elements => {
 };
 
 const freshState = (context: string): ImagesState => ({
-  context, conns: [], jobs: [], cid: "", jobId: "", editingId: "", editingFormat: "openai-images",
-  pending: null, resumeConnection: null, submitting: false, saving: false, cancelling: false, listSeq: 0, loadSeq: 0, timer: 0,
-  listSignature: "", resultSignature: "", viewSignal: undefined,
+  context, conns: [], jobs: [], historyRead: Promise.resolve(), selectedJob: null,
+  cid: "", jobId: "", editingId: "", editingFormat: "openai-images",
+  pending: null, resumeConnection: null, submitting: false, saving: false, cancelling: false, listSeq: 0, loadSeq: 0,
+  resultSignature: "",
 });
 
 /** The browser owns drafts only; jobs and credentials belong to the local host. */

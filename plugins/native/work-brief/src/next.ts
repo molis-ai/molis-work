@@ -72,7 +72,7 @@ export function createNextHandlers(ports: BriefPorts): ActionHandlerBinding[] {
       // the library's state check and would invent a result the action never confirmed.
       if (result.state !== "unknown") await write(caller, store => store.mark(brief_id, result));
       if (card.status === "stale") throw workBriefErrors.option_stale(card.outcome ? say.text(card.outcome) : "它针对的对象已经变了，这条下一步不再执行", { option_id });
-      return { mark: result };
+      return { brief_id, mark: result };
       });
     }),
     bindActionHandler(workBriefActions.setNext, ({ brief_id, option_id, state }, caller) => write(caller, store => {
@@ -84,7 +84,7 @@ export function createNextHandlers(ports: BriefPorts): ActionHandlerBinding[] {
       if (mark && mark.state !== "later" && mark.state !== "handed" && !clearingUnknown)
         throw workBriefErrors.conflict("这条下一步已经执行过，不能再改", { option_id, state: mark.state });
       store.mark(brief_id, state === null ? { option_id, state } : { option_id, state, actor_id: caller.actor_id, at: ports.now() });
-      return { marks: settledMarks(brief_id, store.marks(brief_id)) };
+      return { brief_id, marks: settledMarks(brief_id, store.marks(brief_id)) };
     })),
   ];
 }

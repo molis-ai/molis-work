@@ -535,7 +535,7 @@ test("S-15 with images:read revoked from its installation, the Images jobs route
   const { host, request, project } = await serveHomeRuntime(t);
   const plugin = "9be7b865-e8f0-45b5-9a69-56d79237ad94", space = await project("撤掉图片读取授权", ["images"]), { project_id } = space;
   const jobs = `/projects/${project_id}/api/plugins/${plugin}/jobs`;
-  assert.deepEqual(await (await request(jobs)).json(), { jobs: [] });
+  assert.deepEqual(await (await request(jobs)).json(), { items: [], next_cursor: null });
   const { install, regrant } = await partitionInstallation(host, space, plugin);
   await regrant(install.grants.filter(permission => permission !== "images:read"));
   const refused = await request(jobs);

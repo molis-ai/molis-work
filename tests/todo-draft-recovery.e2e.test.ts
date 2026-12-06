@@ -161,6 +161,26 @@ test("QA-034: two tabs merge a stale Todo edit by line; a line both changed is k
   }));
   await b.command("Network.enable", {}, b.sessionId);
   const postsAfter = (index: number) => calls.slice(index).filter(call => call.method === "POST").map(call => call.route);
+  /**
+   * Holds this tab's next read of the record until `release`: coming back to the front, the tab catches up on the other tab's change,
+   * and holding that one read keeps what this tab last read, as a tab that is edited before its catch-up arrives does. The save and the
+   * reads after it pass.
+   */
+  const holdRecordReads = async () => {
+    const held: string[] = [];
+    const off = b.on("Fetch.requestPaused", (event, session) => {
+      if (session !== b.sessionId) return;
+      const requestId = String(event.requestId), method = (event.request as { method: string }).method;
+      if (method === "GET" && !held.length) held.push(requestId);
+      else void b.command("Fetch.continueRequest", { requestId }, b.sessionId);
+    });
+    await b.command("Fetch.enable", { patterns: [{ urlPattern: `*/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8${ownerRoute}*`, requestStage: "Request" }] }, b.sessionId);
+    return async () => {
+      off();
+      await b.command("Fetch.disable", {}, b.sessionId);
+      for (const requestId of held.splice(0)) await b.command("Fetch.continueRequest", { requestId }, b.sessionId).catch(() => undefined);
+    };
+  };
   const waitForSaveRefusal = async (status: number, attempt: () => Promise<unknown>) => {
     const seen = Promise.withResolvers<void>();
     const off = b.on("Network.responseReceived", (event, session) => {
@@ -238,12 +258,14 @@ test("QA-034: two tabs merge a stale Todo edit by line; a line both changed is k
           assert.equal(read().revision, before.revision + 1);
 
           // The first tab still holds what it read: its save lands on the other tab's and merges by line.
+          const release = await holdRecordReads();
           await b.command("Page.bringToFront", {}, b.sessionId);
           const mine = `My title ${before.revision}`;
           const saveStart = calls.length;
           await editFields(primary, { title: mine, notes: "Line one (mine)\nLine two\nLine three (mine)\nLine four" });
           const merged = "Line one (mine)\nLine two\nLine three (mine)\nLine three (other tab)\nLine four";
-          await primary.waitFor(`document.querySelector('[data-todo-save-status]').dataset.mwState === 'saved' && ${valueIs(notes, merged)} && ${valueIs(title, mine)}`);
+          try { await primary.waitFor(`document.querySelector('[data-todo-save-status]').dataset.mwState === 'saved' && ${valueIs(notes, merged)} && ${valueIs(title, mine)}`); }
+          finally { await release(); }
           assert.deepEqual(postsAfter(saveStart), [ownerRoute], "one save, no refusal and no retry");
           // The page's save always says what it read; without it the save would replace the other tab's text as a whole.
           const sent = JSON.parse(calls.slice(saveStart).find(call => call.method === "POST")!.body!) as Record<string, unknown>;
@@ -291,14 +313,18 @@ test("QA-034: two tabs merge a stale Todo edit by line; a line both changed is k
     await secondary.click(confirmOk);
     await secondary.waitFor(`document.querySelector('${detail}')?.hidden`);
 
-    await b.command("Page.bringToFront", {}, b.sessionId);
-    await waitForSaveRefusal(404, () => editFields(primary, { title: "Keep my removed draft" }));
-    await watchUnreadable();
-    const refused = calls.length;
-    await waitForSaveRefusal(404, () => selectFromHost(neighbourId!));
-    assert.deepEqual(postsAfter(refused), [ownerRoute]);
-    assert.equal(calls.slice(refused).some(call => call.route === `/items/${neighbourId}`), false);
-    assert.deepEqual(await b.evaluate("window.unreadableTodos"), []);
-    assert.ok(await primary.evaluate(`${detailOpen("Keep my removed draft")} && ${noError(listNote)}`));
+    // As above, the tab is edited before its catch-up read of the removed record arrives.
+    const release = await holdRecordReads();
+    try {
+      await b.command("Page.bringToFront", {}, b.sessionId);
+      await waitForSaveRefusal(404, () => editFields(primary, { title: "Keep my removed draft" }));
+      await watchUnreadable();
+      const refused = calls.length;
+      await waitForSaveRefusal(404, () => selectFromHost(neighbourId!));
+      assert.deepEqual(postsAfter(refused), [ownerRoute]);
+      assert.equal(calls.slice(refused).some(call => call.route === `/items/${neighbourId}`), false);
+      assert.deepEqual(await b.evaluate("window.unreadableTodos"), []);
+      assert.ok(await primary.evaluate(`${detailOpen("Keep my removed draft")} && ${noError(listNote)}`));
+    } finally { await release(); }
   });
 });

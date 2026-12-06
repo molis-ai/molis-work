@@ -54,9 +54,9 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
     const prefix = `/projects/${projectId}`;
     await navigate(() => command("Page.navigate", { url: origin + prefix + "/goals/CORE" }, sessionId));
     for (const archived of [true, false]) {
-      await post(origin, prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/CORE/archive", { archived, reason: "Another user's archive action" }, "refresh-archive-" + archived);
+      await navigate(() => post(origin, prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/CORE/archive",
+        { archived, reason: "Another user's archive action" }, "refresh-archive-" + archived));
       const afterExternalWrite = boardSnapshot(store, projectId!);
-      await navigate(() => evaluate("document.dispatchEvent(new Event('visibilitychange'))"));
       const path = prefix + (archived ? "/archive/goals/CORE" : "/goals/CORE");
       assert.equal(await evaluate("location.pathname"), path);
       await waitFor("document.querySelector('[data-goal-view]')?.dataset.goalView === 'CORE'");
@@ -94,16 +94,13 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
     })()`);
     await addGoal(origin, prefix, "REFRESH-RACE");
     const afterExternalWrite = boardSnapshot(store, projectId!);
-    await evaluate("document.dispatchEvent(new Event('visibilitychange'))");
-    // The board refreshes on the UI lifecycle's 4-second poll (#150); a synthetic visibilitychange does not restart it, so
-    // the held refresh comes with the next poll. Under a full run that can take longer than the 4-second default wait.
     await waitFor("globalThis.__refreshHeld === true", 10_000);
     await click('.tree-node[data-select-goal="RELEASE"]');
     await waitFor("document.querySelector('[data-goal-view]')?.dataset.goalView === 'RELEASE' && !document.querySelector('[data-document-pane]').hasAttribute('aria-busy')");
     await evaluate("globalThis.__releaseRefresh(); new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
     assert.equal(await evaluate("globalThis.__refreshDelivered"), true);
     assert.equal(await evaluate("document.querySelector('[data-goal-view]').dataset.goalView"), "RELEASE");
-    // The discarded response must not advance the cursor; the deferred refresh must still apply the new Goal (on a later poll).
+    // The new directory entry is applied while the selected document stays on RELEASE.
     await waitFor("document.querySelector('.tree-node[data-select-goal=REFRESH-RACE]')", 10_000);
     assert.equal(await evaluate("document.querySelector('[data-goal-view]').dataset.goalView"), "RELEASE");
     assert.equal(await evaluate("document.querySelector('.tree-node.is-selected').dataset.selectGoal"), "RELEASE");
@@ -141,7 +138,6 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
     const goalId = `TITLE-${destination.toUpperCase()}`;
     await addGoal(origin, prefix, goalId);
     const afterExternalWrite = boardSnapshot(store, projectId!);
-    await evaluate("document.dispatchEvent(new Event('visibilitychange'))");
     await waitFor("globalThis.__refreshHeld === true", 10_000);
     await click(destination === "home" ? '[data-corner-home]' : '[data-directory-open="settings"]');
     await waitFor(destination === "home" ? "document.body.dataset.desktopSurface === 'home' && !document.querySelector(':is([data-titlebar-tabs], [data-tab-strip]) .tab-item[aria-current]')"
@@ -239,14 +235,15 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
     assert.deepEqual(boardSnapshot(b.store, b.projectId!), after);
   });
 
-  await t.test("QEA-114 the last hidden collection failure recovers on the normal poll without replacing the document or falling back to a full page", { timeout: 60_000 }, async t => {
+  await t.test("QEA-114 the last hidden collection failure recovers once the window is shown again, without replacing the document or falling back to a full page", { timeout: 60_000 }, async t => {
     const prefix = `/projects/${b.projectId}`;
     await b.navigate(() => b.command("Page.navigate", { url: b.origin + prefix + "/goals/V1?desktop=1" }, b.sessionId));
     await openDocument(b);
     await b.click('[data-corner-home]');
     await b.waitFor("document.body.dataset.desktopSurface === 'home'");
-    const before = await (await fetch(b.origin + prefix + "/api/board/cursor")).json() as { observed_event_cursor: number };
-    await b.waitFor(`document.querySelector('#molis-work-data').boardCursor >= ${before.observed_event_cursor}`);
+    const before = boardSnapshot(b.store, b.projectId!).cursor;
+    const applied = "JSON.parse(document.querySelector('#molis-work-data').textContent).snapshot.cursor";
+    await b.waitFor(applied + " === " + before);
     await b.evaluate(`(() => {
       globalThis.__oldGoalDocument = document.querySelector('[data-goal-event-document]');
       globalThis.__failCollection = true; globalThis.__collectionFailed = false; globalThis.__pageFallbacks = [];
@@ -265,27 +262,35 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
     const after = boardSnapshot(b.store, b.projectId!);
     await b.waitFor("globalThis.__collectionFailed");
     assert.equal(await b.evaluate("Boolean(document.querySelector('.tree-node[data-select-goal=COLLECTION-RECOVERY]'))"), false);
-    assert.equal(await b.evaluate("document.querySelector('#molis-work-data').boardCursor"), before.observed_event_cursor, "a failed projection never acknowledges its hint");
+    assert.equal(await b.evaluate(applied), before, "a failed read keeps the last applied Goal projection");
     await b.evaluate("globalThis.__failCollection = false");
-    // No second write or synthetic notification: the existing poll must recover the final unapplied hint.
+    // No second write and no timer: Goals keeps the change it could not read and reads it once the person comes back to the window.
+    await b.evaluate(`(() => {
+      const show = shown => {
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => !shown });
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => shown ? 'visible' : 'hidden' });
+        document.dispatchEvent(new Event('visibilitychange'));
+      };
+      show(false); show(true);
+      delete document.hidden; delete document.visibilityState;
+    })()`);
     await b.waitFor("document.querySelector('.tree-node[data-select-goal=COLLECTION-RECOVERY]')", 12_000);
     assert.deepEqual(await b.evaluate("globalThis.__pageFallbacks"), []);
     assert.equal(await b.evaluate("document.querySelector('[data-goal-event-document]') === globalThis.__oldGoalDocument"), true);
     assert.deepEqual(boardSnapshot(b.store, b.projectId!), after);
   });
 
-  await t.test("QEA-114 an attention hint received during a held collection read remains pending until its own projection applies", { timeout: 60_000 }, async () => {
+  await t.test("QEA-114 a change made during a held collection read remains pending until its own projection applies", { timeout: 60_000 }, async () => {
     const prefix = `/projects/${b.projectId}`;
     await b.navigate(() => b.command("Page.navigate", { url: b.origin + prefix + "/goals/V1?desktop=1" }, b.sessionId));
     await openDocument(b);
     await b.click('[data-corner-home]');
     await b.waitFor("document.body.dataset.desktopSurface === 'home'");
-    const cursor = async () => (await (await fetch(b.origin + prefix + "/api/board/cursor")).json() as { observed_event_cursor: number }).observed_event_cursor;
-    await b.waitFor(`document.querySelector('#molis-work-data').boardCursor >= ${await cursor()}`);
+    const applied = "JSON.parse(document.querySelector('#molis-work-data').textContent).snapshot.cursor";
+    await b.waitFor(applied + " === " + boardSnapshot(b.store, b.projectId!).cursor);
     await b.evaluate(`(() => {
       globalThis.__holds = 0; globalThis.__held = []; globalThis.__release = [];
       globalThis.__oldGoalDocument = document.querySelector('[data-goal-event-document]');
-      document.addEventListener('molis-work:attention', event => globalThis.__attentionCursor = event.detail.board_cursor);
       const original = fetch.bind(globalThis);
       globalThis.fetch = async (input, options) => {
         const response = await original(input, options);
@@ -301,15 +306,14 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
       await addGoal(b.origin, prefix, "COLLECTION-FIRST");
       await b.waitFor("globalThis.__held[0]");
       await addGoal(b.origin, prefix, "COLLECTION-LAST");
-      const latest = await cursor(), after = boardSnapshot(b.store, b.projectId!);
-      await b.waitFor(`globalThis.__attentionCursor >= ${latest}`, 12_000);
+      const after = boardSnapshot(b.store, b.projectId!);
       await b.evaluate("globalThis.__release[0]()");
       await b.waitFor("globalThis.__held[1]");
       await b.waitFor("document.querySelector('.tree-node[data-select-goal=COLLECTION-FIRST]')");
       assert.equal(await b.evaluate("Boolean(document.querySelector('.tree-node[data-select-goal=COLLECTION-LAST]'))"), false);
-      assert.ok(await b.evaluate<number>("document.querySelector('#molis-work-data').boardCursor") < latest);
+      assert.ok(await b.evaluate<number>(applied) < after.cursor);
       await b.evaluate("globalThis.__release[1]()");
-      await b.waitFor(`document.querySelector('.tree-node[data-select-goal=COLLECTION-LAST]') && document.querySelector('#molis-work-data').boardCursor >= ${latest}`);
+      await b.waitFor(`document.querySelector('.tree-node[data-select-goal=COLLECTION-LAST]') && ${applied} === ${after.cursor}`);
       assert.equal(await b.evaluate("document.querySelector('[data-goal-event-document]') === globalThis.__oldGoalDocument"), true);
       assert.deepEqual(boardSnapshot(b.store, b.projectId!), after);
     } finally { await b.evaluate("globalThis.__release.forEach(release => release?.())").catch(() => {}); }
@@ -354,8 +358,7 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
     } finally { await b.evaluate("globalThis.__release?.()").catch(() => {}); }
   });
 
-  // BL-140: right after a save the next poll sees a new cursor and replaces the Goal document; a menu the person had just opened
-  // closed under their next click. An open menu now holds the refresh back, and closing it lets the refresh in.
+  // BL-140: an open menu holds back document replacement until the person closes it.
   await t.test("BL-140: a menu open in the Goal document holds the background refresh until it is closed", { timeout: 60_000 }, async () => {
     const { origin, projectId, sessionId, command, evaluate, waitFor, navigate } = browser;
     const prefix = `/projects/${projectId}`;
@@ -375,7 +378,7 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
       return true;
     })()`);
     await addGoal(origin, prefix, "MENU-HELD");
-    // Two 4-second polls see the new cursor while the menu is open.
+    // Two declared refresh intervals pass while the menu is open.
     await evaluate("new Promise(resolve => setTimeout(resolve, 9000))");
     assert.equal(await evaluate("window.__refreshes"), 0, "no refresh replaces the document under an open menu");
     assert.equal(await evaluate("document.querySelector('[data-goal-event-document] .goal-more').open"), true);
@@ -383,7 +386,7 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
     await waitFor("window.__refreshes > 0", 10_000);
   });
 
-  await t.test("服务接入 §10.6 ASC-41: a pending save blocks an in-flight refresh and later polls until its own response arrives", { timeout: 60_000 }, async () => {
+  await t.test("服务接入 §10.6 ASC-41: a pending save blocks an in-flight refresh and later refreshes until its own response arrives", { timeout: 60_000 }, async () => {
     const { store, origin, projectId, sessionId, command, evaluate, waitFor, click, navigate } = browser;
     const prefix = `/projects/${projectId}`;
     const goalId = "REFRESH-SAVING";
@@ -435,7 +438,7 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
     await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
     assert.equal(await evaluate("location.pathname"), prefix + "/goals/" + goalId);
     assert.equal(await evaluate("document.querySelector('[data-goal-trash-dialog]').open"), true);
-    // Two normal four-second polls must also respect the still-pending save.
+    // Two declared refresh intervals must also respect the still-pending save.
     await evaluate("new Promise(resolve => setTimeout(resolve, 9000))");
     assert.deepEqual(await evaluate(`({ requests: window.__refreshRequests, saves: window.__trashRequests,
       open: document.querySelector('[data-goal-trash-dialog]').open,
@@ -534,9 +537,6 @@ test("failed compact refresh falls back to the full Goal page and keeps other wo
   })()`);
   await addGoal(origin, prefix, "REFRESH-FALLBACK");
   const afterExternalWrite = boardSnapshot(store, DEMO_PROJECT_ID);
-  await evaluate("document.dispatchEvent(new Event('visibilitychange'))");
-  // Since #150 the board refreshes on the UI lifecycle's 4-second poll; a synthetic visibilitychange that does not change
-  // visibility does not restart it, so the external write shows up on the next poll.
   await waitFor("document.querySelector('.tree-node[data-select-goal=REFRESH-FALLBACK]')", 10_000);
   const paths = await evaluate<string[]>("globalThis.__refreshPaths");
   assert.ok(paths.includes("/api/board/refresh"));

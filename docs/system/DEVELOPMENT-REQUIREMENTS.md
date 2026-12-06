@@ -70,5 +70,5 @@ CI 里能挡合并的只剩守 `C-01..C-12` 或防真实损毁的七道护栏（
 - 改公开 API（contracts 子路径、插件 SDK、包的 `./contract`）在 PR 里写对调用方的影响；不再有 API 快照要刷新。
 - 内核核心不导入情境排序，情境排序保持纯函数（[`packages/kernel/README.md`](../../packages/kernel/README.md)）。
 - 动作输入用 `InferActionInput<typeof schema>` 推导，不新增处理器输入 `as` 强转。
-- 评审截图写进被忽略的 `.impeccable/qa/review/`，`docs/` 不放原始采集与开发机路径，根目录新条目在 `tooling/gates/root-allowlist.json` 写理由（[仓库卫生](REPOSITORY-HYGIENE.md)）。
+- 评审截图写进被忽略的 `.impeccable/qa/review/`，`docs/` 不放原始采集与开发机路径，根目录新条目在 PR 里写明为什么不能放在别处（[仓库卫生](REPOSITORY-HYGIENE.md)）。
 - Biome（`pnpm lint`）的空 `catch`、`as unknown as`、浮动 promise、显式 `any`、`console`、`debugger` 是编辑器与本机提醒，不进 CI。

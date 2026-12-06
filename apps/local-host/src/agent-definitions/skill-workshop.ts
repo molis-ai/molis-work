@@ -1,12 +1,11 @@
 /**
- * Making a Skill better (batch 42, specs/skill-packs/authoring-path-design.md; 定样 docs/design/skill-improvement, scheme B): drafts,
- * their known answers, replays and the sources of copies, over the catalog's own snapshot (only a Skill's latest version is kept). Nothing
- * here is used by a round: a draft becomes a Skill only when the person adopts it (`adoptDraft` in `skill-authoring.ts`, the install provider's).
+ * Making a Skill better (specs/skill-packs/authoring-path-design.md; decision 70: saving takes effect, only the latest is kept): the
+ * known answers kept with the person's own Skills, trying the form against one, 「告诉助理怎么改」, and the sources of copies, over the
+ * catalog's own snapshot. Saving is the install provider's (`saveOwnSkill` in `skill-authoring.ts`); nothing here changes a Skill.
  *
- * A replay calls only the Host's text model. It hands the original model result guard to the draft writer.
- * Replays have no tools, workspace or actions, so by construction they change
- * nothing in a project and sends nothing out (PWA-16). It runs as a `trial` observation source, which reports and effect figures
- * leave out (PWA-83).
+ * A try calls only the Host's text model, with no tools, workspace or actions, so by construction it changes nothing in a project
+ * and sends nothing out (PWA-16), and nothing of it is kept. It runs as a `trial` observation source, which reports and effect
+ * figures leave out (PWA-83).
  */
 import { builtinActiveSkillScenes, skillAudienceActive, type ActiveSkillScene } from "../memory/memory-plugin-scene.js";
 import { randomBytes } from "node:crypto";
@@ -14,21 +13,20 @@ import { isDeepStrictEqual } from "node:util";
 import { PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { skillEntriesOf, SKILL_LIMITS, type SkillAppliesTo } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { SKILL_CASE_LIMITS, SKILL_CASES_MAX, SKILL_REVISE_INSTRUCTION_CHARS, SKILL_TRIAL_OUTPUT_CHARS, skillErrors,
-  type SkillAuthoredFields, type SkillCase, type SkillCaseFields, type SkillCasePutRequest, type SkillCatalogEntry, type SkillDraft, type SkillDraftCreateRequest,
-  type SkillDraftDiscardResult, type SkillDraftOrigin, type SkillDraftReviseRequest, type SkillDraftSummary, type SkillDraftTarget, type SkillDraftUpdateRequest,
-  type SkillDraftUpdateResult, type SkillScope, type SkillSourceRef, type SkillTrial, type SkillTrialCell, type SkillTrialConsumer, type SkillTrialRunRequest,
-  type SkillTrialVerdict } from "@molis-ai/molis-work-contracts/services/skills";
+import { SKILL_CASE_LIMITS, SKILL_REVISE_INSTRUCTION_CHARS, SKILL_TRIAL_OUTPUT_CHARS, skillErrors,
+  type SkillAuthoredFields, type SkillCase, type SkillCaseFields, type SkillCaseListRequest, type SkillCasePutRequest, type SkillCaseRemoveRequest, type SkillCatalogEntry,
+  type SkillReviseRequest, type SkillScope, type SkillSourceFields, type SkillSourceReadRequest, type SkillSourceRef, type SkillTrial, type SkillTrialCell,
+  type SkillTrialConsumer, type SkillTrialRunRequest, type SkillTrialVerdict } from "@molis-ai/molis-work-contracts/services/skills";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { textModelAvailability, textModelRequired, type HostTextForCommit } from "../host-complete-text.js";
 import { observeHostTextUsage } from "../host-text-observation.js";
 import { SKILL_REVISE, SKILL_TRIAL, SKILL_TRIAL_JUDGE } from "./system-prompts.js";
 import { isOwnSkill, skillFields, type CatalogSkill, type SkillCatalogPorts } from "./skill-catalog.js";
-import { draftCases, skillCases, untriedCases, type SkillDraftStore, type StoredSkillDraft } from "./skill-drafts.js";
+import { skillCases, type SkillCaseStore } from "./skill-cases.js";
 
 export interface SkillWorkshopPorts {
-  drafts: SkillDraftStore;
+  cases: SkillCaseStore;
   withSkills: SkillCatalogPorts["withSkills"];
   /** The configured text model; absent when there is none. */
   model(): HostTextForCommit | undefined;
@@ -36,9 +34,7 @@ export interface SkillWorkshopPorts {
   resolve(prompt: InstructedPrompt): string;
 }
 
-const EMPTY: SkillAuthoredFields = { name: "", description: "", applies_to: "assistant", body: "" };
-const scopeOfRef = (scopeRef: string): SkillScope => scopeRef === "home" ? "home" : "project";
-/** The entries a draft is replayed in: the Assistant and the active plugin scenes `applies_to` names. */
+/** The entries a Skill is tried in: the Assistant and the active plugin scenes `applies_to` names. */
 const consumersOf = (appliesTo: SkillAppliesTo, scenes: ReadonlyMap<string, ActiveSkillScene>): SkillTrialConsumer[] => skillEntriesOf(appliesTo, [...scenes.keys()]);
 const scenesForScope = (scenes: ReadonlyMap<string, ActiveSkillScene> | undefined, scopeRef: string): ReadonlyMap<string, ActiveSkillScene> => {
   const active = scenes ?? builtinActiveSkillScenes();
@@ -55,12 +51,6 @@ const withReplacements = (fields: SkillAuthoredFields, replacements: Record<stri
   ({ ...fields, body: replaced(fields.body, replacements), description: replaced(fields.description, replacements),
     ...(fields.when_not_to_use ? { when_not_to_use: replaced(fields.when_not_to_use, replacements) } : {}) });
 
-/** Who opens a draft: the person on a page, or the Assistant in a piece of work (the work is the call context's audit actor). */
-function originOf(caller: ActionCallContext, at: string): SkillDraftOrigin {
-  if (caller.audience === "agent") return { by: "assistant", at, ...(caller.audit_actor_id ? { work_ref: caller.audit_actor_id } : {}) };
-  return { by: "person", at };
-}
-
 /** A known answer as kept: trimmed, every field within its limit. Refused by name. */
 function checkedCase(input: SkillCaseFields): SkillCaseFields {
   const refuse = (field: string, message: string): never => { throw skillErrors.case_invalid(message, { field }); };
@@ -75,10 +65,10 @@ function checkedCase(input: SkillCaseFields): SkillCaseFields {
   return { title, task, expected, ...(material ? { material } : {}) };
 }
 
-/** The draft's verdict: any of its cells differs, else any is not judged, else it matches. */
+/** The form's verdict: any of its cells differs, else any is not judged, else it matches. */
 const overall = (cells: readonly SkillTrialCell[]): SkillTrialVerdict => {
-  const draft = cells.filter(cell => cell.side === "draft");
-  return draft.some(cell => cell.verdict === "differs") ? "differs" : draft.some(cell => cell.verdict !== "match") ? "unknown" : "match";
+  const editing = cells.filter(cell => cell.side === "editing");
+  return editing.some(cell => cell.verdict === "differs") ? "differs" : editing.some(cell => cell.verdict !== "match") ? "unknown" : "match";
 };
 
 /** A model's JSON answer, without a code fence it may add anyway; undefined when it is no object. */
@@ -92,7 +82,7 @@ function parsedJson(answer: string): Record<string, unknown> | undefined {
 export class SkillWorkshop {
   constructor(private readonly ports: SkillWorkshopPorts, private readonly home: string) {}
 
-  private get store() { return this.ports.drafts; }
+  private get store() { return this.ports.cases; }
 
   /** The scopes a call sees: the global personal layer (`home`), plus its project when it is a real project (R22: personal space has no project layer). */
   private scopes(caller: ActionCallContext): string[] {
@@ -108,143 +98,39 @@ export class SkillWorkshop {
     return caller.project_id;
   }
 
-  /** An open draft this call can see, else `draft_unknown`; a discarded one only when `discarded` is asked for. */
-  private open(caller: ActionCallContext, draftId: string, discarded = false): StoredSkillDraft {
-    const draft = this.store.draft(draftId);
-    if (!draft || !this.scopes(caller).includes(draft.scope_ref) || (draft.discarded_at && !discarded)) throw skillErrors.draft_unknown("这份草稿已经不在了，可能已被采用或放弃");
-    return draft;
-  }
-
-  /**
-   * The Assistant may replay or take back only a draft it opened in this same piece of work (S-skill-authoring): a draft the person
-   * opened, or one from another work, is refused and left as it is.
-   */
-  private acting(caller: ActionCallContext, draft: StoredSkillDraft): StoredSkillDraft {
-    if (caller.audience !== "agent") return draft;
-    if (draft.origin.by !== "assistant" || !caller.audit_actor_id || draft.origin.work_ref !== caller.audit_actor_id) throw skillErrors.draft_refused("助理只能回放或撤回这次工作里自己起的草稿");
-    return draft;
-  }
-
-  /** The person's own Skill of this id in the draft's scope, in this snapshot. */
+  /** The person's own Skill of this id in the scope, in this snapshot. */
   private own(skills: readonly CatalogSkill[], scope: SkillScope, skillId: string): CatalogSkill | undefined {
     return skills.find(skill => isOwnSkill(skill) && skill.pack.scope === scope && skill.ref.skill_id === skillId);
   }
 
-  /** What a draft is compared with: the own Skill's version in use now, or the copy's source as installed now. */
-  private base(skills: readonly CatalogSkill[], draft: StoredSkillDraft): CatalogSkill | undefined {
-    const target = draft.target;
-    if (target.kind === "own") return this.own(skills, scopeOfRef(draft.scope_ref), target.skill_id);
-    if (target.kind === "custom") return skills.find(skill => sameSkill(skill, target.source));
-    return undefined;
+  /** The known answers' owner: one of the person's own Skills that is saved in this scope, else `authored_unknown`. */
+  private async ownCases(caller: ActionCallContext, scope: SkillScope, skillId: string): Promise<string> {
+    const scopeRef = this.scopeRef(caller, scope);
+    const found = await this.ports.withSkills(caller, skills => Boolean(this.own(skills, scope, skillId)));
+    if (!found) throw skillErrors.authored_unknown("这个范围里没有你写的这个技能");
+    return skillCases(scopeRef, skillId);
   }
 
-  private view(draft: StoredSkillDraft, skills: readonly CatalogSkill[]): SkillDraft {
-    const cases = this.store.cases(draftCases(draft.draft_id)), trial = this.store.latestTrial(draft.draft_id), base = this.base(skills, draft);
-    const untried = untriedCases(cases, this.store.trialsOf(draft.draft_id, draft.revision));
-    return { draft_id: draft.draft_id, scope: scopeOfRef(draft.scope_ref), target: draft.target, fields: draft.fields, revision: draft.revision, origin: draft.origin,
-      created_at: draft.created_at, updated_at: draft.updated_at, cases, ...(trial ? { trial } : {}),
-      ...(base ? { base: { version: base.ref.version, fields: skillFields(base) } } : {}), replacements: draft.replacements,
-      untried, trial_needed: untried.length > 0 };
-  }
-
-  list(caller: ActionCallContext, includeDiscarded = false): { drafts: SkillDraftSummary[] } {
-    return { drafts: this.store.drafts(this.scopes(caller), includeDiscarded).map(draft => {
-      const verdict = summaryVerdict(
-        this.store.trialsOf(draft.draft_id, draft.revision),
-        this.store.cases(draftCases(draft.draft_id)),
-      );
-      return {
-        draft_id: draft.draft_id,
-        scope: scopeOfRef(draft.scope_ref),
-        target: draft.target,
-        name: draft.fields.name,
-        revision: draft.revision,
-        origin: draft.origin,
-        updated_at: draft.updated_at,
-        ...(verdict ? { verdict } : {}),
-        ...(draft.discarded_at ? { discarded_at: draft.discarded_at } : {}),
-      };
-    }) };
-  }
-
-  read(caller: ActionCallContext, draftId: string): Promise<SkillDraft> {
-    return this.ports.withSkills(caller, skills => this.view(this.open(caller, draftId), skills));
-  }
-
-  /** The fields a new draft starts from, with its target as kept, the placeholders it replaces and the known answers it carries over. */
-  private async start(caller: ActionCallContext, input: SkillDraftCreateRequest, scope: SkillScope, scopeRef: string) {
-    const target = input.target;
-    if (target.kind === "new") return { target: { kind: "new" } as SkillDraftTarget, fields: input.fields ?? EMPTY, replacements: {}, carried: [] as SkillCase[] };
-    const skills = await this.ports.withSkills(caller, value => value);
-    if (target.kind === "custom") {
-      const source = skills.find(skill => isDeepStrictEqual(skill.ref, target.ref));
-      if (!source) throw skillErrors.not_found("这个技能已经不是目录里的当前版本，请刷新后再试");
-      source.assertCurrent();
-      if (scope === "home" && source.pack.scope !== "home" && (!caller.project_id || caller.project_id === PERSONAL_SPACE_PROJECT_ID)) throw skillErrors.scope_mismatch("这个技能在项目里");
-      return { target: { kind: "custom", source: sourceOf(source) } as SkillDraftTarget, fields: input.fields ?? skillFields(source), replacements: {}, carried: [] as SkillCase[] };
-    }
-    const own = this.own(skills, scope, target.skill_id);
-    if (!own) throw skillErrors.authored_unknown("这个范围里没有你写的这个技能");
-    const carried = this.store.cases(skillCases(scopeRef, target.skill_id));
-    const kept: SkillDraftTarget = { kind: "own", skill_id: target.skill_id, base_version: own.ref.version };
-    if (target.from_source) {
-      const lineage = this.store.lineageOf(scopeRef, target.skill_id), source = lineage && skills.find(skill => sameSkill(skill, lineage.source));
-      if (!lineage || !source) throw skillErrors.not_found("这个技能的来源已经不在了");
-      return { target: { ...kept, rebase: sourceOf(source) } as SkillDraftTarget, fields: input.fields ?? withReplacements(skillFields(source), lineage.replacements),
-        replacements: lineage.replacements, carried };
-    }
-    return { target: kept, fields: input.fields ?? skillFields(own), replacements: this.store.lineageOf(scopeRef, target.skill_id)?.replacements ?? {}, carried };
-  }
-
-  async create(caller: ActionExecutionContext, input: SkillDraftCreateRequest): Promise<SkillDraft> {
-    const scopeRef = this.scopeRef(caller, input.scope);
-    const given = input.case ? checkedCase(input.case) : undefined;
-    const { target, fields, replacements, carried } = await this.start(caller, input, input.scope, scopeRef);
-    const cases = [...carried.map(({ case_id: _id, ...item }) => item), ...given ? [{ ...given, origin: caller.audience === "agent" ? "conversation" as const : "person" as const }] : []];
-    if (cases.length > SKILL_CASES_MAX) cases.splice(0, cases.length - SKILL_CASES_MAX);
-    await caller.beforeEffect();
-    const draft = this.store.create({ scope_ref: scopeRef, target, fields, replacements, origin: originOf(caller, new Date().toISOString()), actor_id: caller.actor_id, cases });
-    return this.ports.withSkills(caller, skills => this.view(draft, skills));
-  }
-
-  async update(caller: ActionExecutionContext, input: SkillDraftUpdateRequest): Promise<SkillDraftUpdateResult> {
-    this.open(caller, input.draft_id);
-    await caller.beforeEffect();
-    const result = this.store.update(input.draft_id, input.expected_revision, { fields: input.fields, ...(input.replacements ? { replacements: input.replacements } : {}) }, caller.actor_id);
-    return { draft_id: input.draft_id, ...this.written(result) };
-  }
-
-  private written(result: StoredSkillDraft | "conflict" | "missing"): { revision: number; updated_at: string } {
-    if (result === "missing") throw skillErrors.draft_unknown("这份草稿已经不在了，可能已被采用或放弃");
-    if (result === "conflict") throw skillErrors.draft_conflict("草稿在别处改过了，请重新打开再改");
-    return { revision: result.revision, updated_at: result.updated_at };
-  }
-
-  async discard(caller: ActionExecutionContext, draftId: string, restore: boolean): Promise<SkillDraftDiscardResult> {
-    this.acting(caller, this.open(caller, draftId, true));
-    await caller.beforeEffect();
-    const result = this.store.discard(draftId, restore);
-    if (result === "missing") throw skillErrors.draft_unknown("这份草稿已经不在了");
-    return { draft_id: draftId, discarded: result };
+  async listCases(caller: ActionCallContext, input: SkillCaseListRequest): Promise<{ cases: SkillCase[] }> {
+    return { cases: this.store.cases(await this.ownCases(caller, input.scope, input.skill_id)) };
   }
 
   async putCase(caller: ActionExecutionContext, input: SkillCasePutRequest): Promise<SkillCase> {
-    this.open(caller, input.draft_id);
-    const fields = checkedCase(input);
+    const owner = await this.ownCases(caller, input.scope, input.skill_id), fields = checkedCase(input);
     await caller.beforeEffect();
-    const result = this.store.putCase(input.draft_id, fields, input.case_id);
-    if (result === "missing") throw skillErrors.case_invalid("这份草稿没有这个已知答案", { field: "case_id" });
+    const result = this.store.putCase(owner, fields, input.case_id);
+    if (result === "missing") throw skillErrors.case_invalid("这个技能没有这个已知答案", { field: "case_id" });
     return result;
   }
 
-  async removeCase(caller: ActionExecutionContext, draftId: string, caseId: string): Promise<{ case_id: string }> {
-    this.open(caller, draftId);
+  async removeCase(caller: ActionExecutionContext, input: SkillCaseRemoveRequest): Promise<{ case_id: string }> {
+    const owner = await this.ownCases(caller, input.scope, input.skill_id);
     await caller.beforeEffect();
-    if (!this.store.removeCase(draftId, caseId)) throw skillErrors.case_invalid("这份草稿没有这个已知答案", { field: "case_id" });
-    return { case_id: caseId };
+    if (!this.store.removeCase(owner, input.case_id)) throw skillErrors.case_invalid("这个技能没有这个已知答案", { field: "case_id" });
+    return { case_id: input.case_id };
   }
 
-  /** Replaying and 「告诉助理怎么改」 are offered only while a text model is set up; otherwise they say where to set one up. */
+  /** Trying and 「告诉助理怎么改」 are offered only while a text model is set up; otherwise they say where to set one up. */
   modelAvailability(purpose: string) { return textModelAvailability(() => this.ports.model(), purpose); }
 
   private model(purpose: string): HostTextForCommit {
@@ -253,49 +139,46 @@ export class SkillWorkshop {
     return model;
   }
 
-  /** 「告诉助理怎么改」: the model rewrites the draft's fields by one sentence; the result is the draft's next revision, against the one read. */
-  async revise(caller: ActionExecutionContext, input: SkillDraftReviseRequest): Promise<SkillDraft> {
-    const draft = this.open(caller, input.draft_id), asked = input.instruction.trim();
+  /** 「告诉助理怎么改」: the model rewrites the form's fields by one sentence; they go back to the form, and nothing is saved. */
+  async revise(caller: ActionExecutionContext, input: SkillReviseRequest): Promise<SkillAuthoredFields> {
+    const scopeRef = this.scopeRef(caller, input.scope), asked = input.instruction.trim();
     if (!asked || asked.length > SKILL_REVISE_INSTRUCTION_CHARS) throw skillErrors.authored_invalid(`请用 1～${SKILL_REVISE_INSTRUCTION_CHARS} 字说怎么改`, { field: "instruction" });
-    if (draft.revision !== input.expected_revision) throw skillErrors.draft_conflict("草稿在别处改过了，请重新打开再改", { revision: draft.revision });
-    const scopeScenes = await this.ports.withSkills(caller, (_skills, scenes) => scenesForScope(scenes, draft.scope_ref));
-    const complete = this.model("改技能草稿"), authority = { signal: caller.signal, beforeDispatch: caller.beforeEffect,
+    const scopeScenes = await this.ports.withSkills(caller, (_skills, scenes) => scenesForScope(scenes, scopeRef));
+    const complete = this.model("改技能"), authority = { signal: caller.signal, beforeDispatch: caller.beforeEffect,
       onReceipt: observeHostTextUsage(this.home, caller, SKILL_REVISE.prompt_id) };
     await authority.beforeDispatch();
-    const data = fencedMaterials({ draft: draft.fields, instruction: asked }, randomBytes(8).toString("hex"));
+    const data = fencedMaterials({ skill: input.fields, instruction: asked }, randomBytes(8).toString("hex"));
     const answer = await complete(this.ports.resolve(instructed(SKILL_REVISE, data)), authority);
-    const fields = revisedFields(answer.value, draft.fields, appliesTo => skillAudienceActive(appliesTo, scopeScenes));
+    const fields = revisedFields(answer.value, input.fields, appliesTo => skillAudienceActive(appliesTo, scopeScenes));
     if (!fields) throw skillErrors.draft_unreadable("助理没有给出能用的修改，请换个说法再试，或者自己改");
     await caller.beforeEffect();
     answer.validateResult();
-    const result = this.store.update(draft.draft_id, input.expected_revision, { fields }, caller.actor_id);
-    this.written(result);
-    return this.ports.withSkills(caller, skills => this.view(result as StoredSkillDraft, skills));
+    return fields;
   }
 
   /**
-   * Replays one known answer against the draft's revision read: each entry the draft applies to, with the version in use (or the
-   * copy's source) beside the draft, then one judge call over all results. Kept only if the draft is still at that revision.
+   * Tries one known answer against the form: each entry the form applies to, with the Skill in effect (or the copy's source) beside
+   * it, then one judge call over all results. Nothing is kept.
    */
   async runTrial(caller: ActionExecutionContext, input: SkillTrialRunRequest): Promise<SkillTrial> {
-    const draft = this.acting(caller, this.open(caller, input.draft_id));
-    if (draft.revision !== input.expected_revision) throw skillErrors.draft_conflict("草稿在别处改过了，请重新打开再回放", { revision: draft.revision });
-    const known = this.store.cases(draftCases(draft.draft_id)).find(item => item.case_id === input.case_id);
-    if (!known) throw skillErrors.case_invalid("这份草稿没有这个已知答案", { field: "case_id" });
-    if (!draft.fields.body.trim()) throw skillErrors.authored_invalid("请先写怎么做，再回放", { field: "body" });
-    const { base, scopeScenes } = await this.ports.withSkills(caller, (skills, scenes) => ({ base: this.base(skills, draft), scopeScenes: scenesForScope(scenes, draft.scope_ref) }));
-    if (!skillAudienceActive(draft.fields.applies_to, scopeScenes)) throw skillErrors.authored_invalid("「给谁用」所选的场景当前不可用，请改选其他对象再回放", { field: "applies_to" });
-    const complete = this.model("回放技能"), authority = { signal: caller.signal, beforeDispatch: caller.beforeEffect };
-    const sides: Array<{ side: SkillTrialCell["side"]; fields: SkillAuthoredFields }> = [...base ? [{ side: "base" as const, fields: skillFields(base) }] : [], { side: "draft", fields: draft.fields }];
-    const runs = consumersOf(draft.fields.applies_to, scopeScenes).flatMap(consumer => sides.map(side => ({ consumer, ...side })));
-    // Each request owns its trial scope, even if another replay cell fails first.
-    const replay = (prompt: InstructedPrompt, beforeDispatch = authority.beforeDispatch) => withObservationSource("trial", () =>
+    const scopeRef = this.scopeRef(caller, input.scope), known = checkedCase(input.case), fields = input.fields;
+    if (!fields.body.trim()) throw skillErrors.authored_invalid("请先写怎么做，再试用", { field: "body" });
+    const { live, scopeScenes } = await this.ports.withSkills(caller, (skills, scenes) => ({
+      live: input.skill_id ? this.own(skills, input.scope, input.skill_id) ?? null : input.source ? skills.find(skill => sameSkill(skill, input.source!)) ?? null : undefined,
+      scopeScenes: scenesForScope(scenes, scopeRef) }));
+    if (live === null) throw input.skill_id ? skillErrors.authored_unknown("这个范围里没有你写的这个技能") : skillErrors.not_found("原来的技能已经不在了");
+    if (!skillAudienceActive(fields.applies_to, scopeScenes)) throw skillErrors.authored_invalid("「给谁用」所选的场景当前不可用，请改选其他对象再试用", { field: "applies_to" });
+    const complete = this.model("试用技能"), authority = { signal: caller.signal, beforeDispatch: caller.beforeEffect };
+    const sides: Array<{ side: SkillTrialCell["side"]; fields: SkillAuthoredFields }> = [...live ? [{ side: "live" as const, fields: skillFields(live) }] : [], { side: "editing", fields }];
+    const runs = consumersOf(fields.applies_to, scopeScenes).flatMap(consumer => sides.map(side => ({ consumer, ...side })));
+    // Each request owns its trial scope, even if another cell fails first.
+    const tryOne = (prompt: InstructedPrompt, beforeDispatch = authority.beforeDispatch) => withObservationSource("trial", () =>
       complete(this.ports.resolve(prompt), { ...authority, beforeDispatch, onReceipt: observeHostTextUsage(this.home, caller, prompt.instruction.prompt_id) }));
     await authority.beforeDispatch();
     const outputs = await Promise.all(runs.map(run => {
       const data = fencedMaterials({ role: roleOf(run.consumer, scopeScenes), skill: { name: run.fields.name, body: run.fields.body }, task: known.task, ...(known.material ? { material: known.material } : {}) },
         randomBytes(8).toString("hex"));
-      return replay(instructed(SKILL_TRIAL, data));
+      return tryOne(instructed(SKILL_TRIAL, data));
     }));
     const beforeJudge = async () => {
       await authority.beforeDispatch();
@@ -304,15 +187,33 @@ export class SkillWorkshop {
     const values = outputs.map(result => cutHead(result.value.trim(), SKILL_TRIAL_OUTPUT_CHARS));
     const data = fencedMaterials({ expected: known.expected, results: values.map((output, index) => ({ index, output })) }, randomBytes(8).toString("hex"));
     await beforeJudge();
-    const answer = await replay(instructed(SKILL_TRIAL_JUDGE, data), beforeJudge);
+    const answer = await tryOne(instructed(SKILL_TRIAL_JUDGE, data), beforeJudge);
     const judged = judgement(answer.value, values.length);
     const cells = runs.map((run, index): SkillTrialCell => ({ consumer: run.consumer, side: run.side, output: values[index]!, ...judged[index]! }));
     await caller.beforeEffect();
     for (const result of [...outputs, answer]) result.validateResult();
-    const recorded = this.store.recordTrial(draft.draft_id, { draft_revision: draft.revision, case_id: known.case_id, ran_at: new Date().toISOString(), cells, verdict: overall(cells) }, known, caller.actor_id);
-    if (recorded === "missing") throw skillErrors.draft_unknown("这份草稿已经不在了，可能已被采用或放弃");
-    if (recorded === "conflict") throw skillErrors.draft_conflict("回放时草稿又改过了，请再回放一次");
-    return recorded;
+    return { cells, verdict: overall(cells) };
+  }
+
+  /**
+   * A source's fields to start the form from: a catalog Skill to copy (`ref`), or the current version of the Skill one of the person's
+   * own copies came from (`skill_id`), with the copy's placeholders replaced again.
+   */
+  async readSource(caller: ActionCallContext, input: SkillSourceReadRequest): Promise<SkillSourceFields> {
+    const scopeRef = this.scopeRef(caller, input.scope);
+    if (!input.ref === !input.skill_id) throw skillErrors.authored_invalid("请只给一个要读的技能", { field: input.ref ? "skill_id" : "ref" });
+    return this.ports.withSkills(caller, skills => {
+      if (input.ref) {
+        const source = skills.find(skill => isDeepStrictEqual(skill.ref, input.ref));
+        if (!source) throw skillErrors.not_found("这个技能已经不是目录里的当前版本，请刷新后再试");
+        source.assertCurrent();
+        return { fields: skillFields(source), source: sourceOf(source), replacements: {} };
+      }
+      const lineage = this.own(skills, input.scope, input.skill_id!) && this.store.lineageOf(scopeRef, input.skill_id!);
+      const source = lineage && skills.find(skill => sameSkill(skill, lineage.source));
+      if (!lineage || !source) throw skillErrors.not_found("这个技能的来源已经不在了");
+      return { fields: withReplacements(skillFields(source), lineage.replacements), source: sourceOf(source), replacements: lineage.replacements };
+    });
   }
 
   async dismissSource(caller: ActionExecutionContext, scope: SkillScope, skillId: string, version: number): Promise<{ skill_id: string; seen_version: number }> {
@@ -323,43 +224,22 @@ export class SkillWorkshop {
     return { skill_id: skillId, seen_version: seen };
   }
 
-  /**
-   * The person's view of the catalog, with each own Skill's source and its newer version, and the open draft of each Skill. Only the
-   * person's: a round's listing is metadata of installed Skills alone.
-   */
+  /** The person's view of the catalog, with each own Skill's source and its newer version. Only the person's: a round's listing is metadata of installed Skills alone. */
   decorate(caller: ActionCallContext, skills: readonly CatalogSkill[], entries: SkillCatalogEntry[]): SkillCatalogEntry[] {
     if (caller.audience !== "user" || caller.skill_round) return entries;
-    const drafts = this.store.drafts(this.scopes(caller)), lineage = new Map(this.scopes(caller).flatMap(scope => this.store.lineage(scope)).map(row => [`${row.scope_ref}\0${row.skill_id}`, row]));
+    const lineage = new Map(this.scopes(caller).flatMap(scope => this.store.lineage(scope)).map(row => [`${row.scope_ref}\0${row.skill_id}`, row]));
     return entries.map(entry => {
       const skill = skills.find(item => isDeepStrictEqual(item.ref, entry.ref));
-      if (!skill) return entry;
-      const scopeRef = skill.pack.scope === "home" || !caller.project_id || caller.project_id === PERSONAL_SPACE_PROJECT_ID ? "home" : caller.project_id, mine = isOwnSkill(skill);
-      const draft = drafts.find(item => item.scope_ref === scopeRef && (mine ? item.target.kind === "own" && item.target.skill_id === skill.ref.skill_id
-        : item.target.kind === "custom" && sameSkill(skill, item.target.source)));
-      const row = mine ? lineage.get(`${scopeRef}\0${skill.ref.skill_id}`) : undefined, source = row && skills.find(item => sameSkill(item, row.source));
+      if (!skill || !isOwnSkill(skill)) return entry;
+      const scopeRef = skill.pack.scope === "home" || !caller.project_id || caller.project_id === PERSONAL_SPACE_PROJECT_ID ? "home" : caller.project_id;
+      const row = lineage.get(`${scopeRef}\0${skill.ref.skill_id}`), source = row && skills.find(item => sameSkill(item, row.source));
       const newer = source && source.ref.version > Math.max(row!.source.version, row!.seen_version) ? source.ref.version : undefined;
-      return { ...entry, ...(row ? { based_on: { source: row.source, ...(newer ? { newer_version: newer } : {}) } } : {}), ...(draft ? { draft: { draft_id: draft.draft_id } } : {}) };
+      return row ? { ...entry, based_on: { source: row.source, ...(newer ? { newer_version: newer } : {}) } } : entry;
     });
   }
 }
 
-/** Aggregate verdict across the latest trial per active known answer on one draft revision, matching adoptDraft. */
-function summaryVerdict(trials: readonly SkillTrial[], activeCases: readonly SkillCase[]): SkillTrial["verdict"] | undefined {
-  if (activeCases.length === 0) return undefined;
-  const allowed = new Set(activeCases.map(item => item.case_id));
-  const latestByCase = new Map<string, SkillTrial>();
-  for (const trial of trials) {
-    if (!allowed.has(trial.case_id)) continue;
-    if (!latestByCase.has(trial.case_id)) latestByCase.set(trial.case_id, trial);
-  }
-  const latest = [...latestByCase.values()];
-  if (latest.some(trial => trial.verdict === "differs")) return "differs";
-  if (latestByCase.size < allowed.size) return undefined;
-  if (latest.some(trial => trial.verdict !== "match")) return "unknown";
-  return "match";
-}
-
-/** The entries' roles in a replay, as each one works: the same words the trial instruction names. */
+/** The entries' roles in a try, as each one works: the same words the trial instruction names. */
 const ASSISTANT_ROLE = "助理：替用户处理日常工作的助手，面对的是用户本人，产出可以直接交给用户的结果（文字、清单、表格、草稿）。";
 /** A plugin scene's entry works as the plugin that declares it says it does: its name and summary. */
 const roleOf = (consumer: SkillTrialConsumer, scenes: ReadonlyMap<string, ActiveSkillScene>): string => {
@@ -380,7 +260,7 @@ function judgement(answer: string, count: number): Array<Pick<SkillTrialCell, "v
   });
 }
 
-/** The model's revision, cut to the draft's limits; a field it left out stays as it was. Undefined when the answer is no draft. */
+/** The model's revision, cut to the form's limits; a field it left out stays as it was. Undefined when the answer is no Skill. */
 function revisedFields(answer: string, before: SkillAuthoredFields, audienceActive: (appliesTo: unknown) => boolean): SkillAuthoredFields | undefined {
   const parsed = parsedJson(answer);
   if (!parsed) return undefined;
@@ -392,4 +272,3 @@ function revisedFields(answer: string, before: SkillAuthoredFields, audienceActi
   const applies = audienceActive(text("applies_to")) ? text("applies_to") as SkillAppliesTo : before.applies_to;
   return { name, description, applies_to: applies, body, ...(whenNot ? { when_not_to_use: whenNot } : {}), ...(before.argument_hint ? { argument_hint: before.argument_hint } : {}) };
 }
-

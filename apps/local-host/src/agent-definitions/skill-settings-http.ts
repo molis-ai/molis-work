@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { SKILLS_PERMISSIONS, skillAuthoringActions, skillCatalogActions, skillDraftActions } from "@molis-ai/molis-work-contracts/services/skills";
+import { SKILLS_PERMISSIONS, skillAuthoringActions, skillCatalogActions, skillWorkshopActions } from "@molis-ai/molis-work-contracts/services/skills";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { dispatchNativePluginJsonHttp } from "../native-plugin-http.js";
@@ -9,13 +9,14 @@ import { localWebActionContext } from "../local-web-actions.js";
 import { pluginPageRequest } from "../plugin-page-authority.js";
 import type { MolisWorkLocalHost } from "../project-host.js";
 
-/** A Skill's drafts, known answers, replays and source (batch 42); adopting is under `/api/plugin-trust/skills/drafts/adopt`. */
+/** A Skill's known answers, trying, 「告诉助理怎么改」 and source; saving is under `/api/plugin-trust/skills/authored/save`. */
 const WORKSHOP_ROUTES = new Map<string, ActionDefinition>([
-  ["/api/skills/drafts/list", skillDraftActions.list], ["/api/skills/drafts/read", skillDraftActions.read], ["/api/skills/drafts/create", skillDraftActions.create],
-  ["/api/skills/drafts/update", skillDraftActions.update], ["/api/skills/drafts/revise", skillDraftActions.revise], ["/api/skills/drafts/discard", skillDraftActions.discard],
-  ["/api/skills/drafts/cases/put", skillDraftActions.putCase], ["/api/skills/drafts/cases/remove", skillDraftActions.removeCase], ["/api/skills/drafts/trial", skillDraftActions.runTrial],
-  ["/api/skills/lineage/dismiss", skillDraftActions.dismissSource],
+  ["/api/skills/cases/list", skillWorkshopActions.listCases], ["/api/skills/cases/put", skillWorkshopActions.putCase], ["/api/skills/cases/remove", skillWorkshopActions.removeCase],
+  ["/api/skills/trial", skillWorkshopActions.runTrial], ["/api/skills/revise", skillWorkshopActions.revise], ["/api/skills/sources/read", skillWorkshopActions.readSource],
+  ["/api/skills/lineage/dismiss", skillWorkshopActions.dismissSource],
 ] as Array<[string, ActionDefinition]>);
+/** The routes that carry the form or a known answer: a 20,000-char UTF-8 body plus a 20,080-char known answer (~125 KB in CJK). */
+const FORM_ROUTES = new Set(["/api/skills/trial", "/api/skills/revise", "/api/skills/cases/put"]);
 
 /** Both settings scopes invoke the same catalog, through the authenticated person's transport. */
 export async function handleSkillSettingsHttp(request: IncomingMessage, response: ServerResponse, url: URL,
@@ -24,9 +25,8 @@ export async function handleSkillSettingsHttp(request: IncomingMessage, response
   const controller = new AbortController(), cancel = () => controller.abort(new ActionError("actions.cancelled", "技能设置请求已经结束"));
   const disconnected = () => { if (!response.writableEnded) cancel(); };
   request.once("aborted", cancel); response.once("close", disconnected);
-  // Draft creation/updates can carry a 20,000-char UTF-8 body plus a 20,080-char UTF-8 known answer (~125 KB in CJK); every other skills
-  // request names Skills and states, and gets no room a draft needs (MR21-13).
-  const maxBodyBytes = url.pathname.startsWith("/api/skills/drafts/") ? 256_000 : 64_000;
+  // Every other skills request names Skills and states, and gets no room the form needs (MR21-13).
+  const maxBodyBytes = FORM_ROUTES.has(url.pathname) ? 256_000 : 64_000;
   try { return await dispatchNativePluginJsonHttp(request, response, url, { prefix: "/api/skills", maxBodyBytes,
     async handle({ method, pathname, body }) {
       const definition = pathname === "/api/skills/list" ? skillCatalogActions.list : pathname === "/api/skills/set" ? skillCatalogActions.setState : pathname === "/api/skills/body" ? skillCatalogActions.readBodies

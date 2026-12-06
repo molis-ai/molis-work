@@ -31,7 +31,7 @@ export function systemSkillPackWords(pack: SystemSkillPack, callerLocale?: strin
 }
 
 /**
- * The catalog over this Home, with the drafts and replays of Skills (batch 42); it reads existing owners once per call: installations,
+ * The catalog over this Home, with the known answers, tries and sources of Skills; it reads existing owners once per call: installations,
  * verified packages, declarations, and scoped settings. `completion`: the Host's injected text model, `null` for none, absent for the
  * person's configured model.
  */
@@ -39,7 +39,7 @@ export function skillCatalogProviderFor(home: string, source: ProjectPluginHost,
   const definitions = homeAgentDefinitions(home);
   const ports = skillCatalogPorts(home, source, definitions, scopeInstallations, true, systemSkillsDirectory);
   const model = () => hostTextForCommit(home, completion);
-  const workshop = new SkillWorkshop({ drafts: definitions.skillDrafts, withSkills: ports.withSkills, model, resolve: prompt => resolveModelPrompt(home, prompt, SKILLS_PROVIDER_ID) }, home);
+  const workshop = new SkillWorkshop({ cases: definitions.skillCases, withSkills: ports.withSkills, model, resolve: prompt => resolveModelPrompt(home, prompt, SKILLS_PROVIDER_ID) }, home);
   return skillCatalogProvider(ports, workshop);
 }
 

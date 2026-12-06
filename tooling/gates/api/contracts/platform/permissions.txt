@@ -184,7 +184,7 @@ export interface UnifiedPermissionService {
     revoke(caller: PermissionCaller, grantId: string): Promise<void>;
     onRevoked(listener: (event: PermissionRevokedEvent) => void): () => void;
     revocationSignal(filter: PermissionRevocationFilter, done?: AbortSignal): AbortSignal;
-    listGrants(query: PermissionGrantQuery, page?: PageRequest): Promise<Page<PermissionGrantRecord>>;
+    listGrants(caller: ActionCallContext, query: PermissionGrantQuery, page?: PageRequest): Promise<Page<PermissionGrantRecord>>;
 }
 
 export declare const capability: {

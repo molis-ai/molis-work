@@ -27,7 +27,7 @@ import {
   type ExternalSessionToolSearchInput,
   type ExternalSessionToolSearchOutput,
 } from "@molis-ai/molis-work-contracts/services/sessions";
-import { pageCaller, searchEntriesPage, subjectContextPage, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
+import { pageCaller, pageCursor, searchEntriesPage, subjectContextPage, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import { getSessionAdapter } from "./adapters/index.js";
 import { sessionKeyForIdentity, toRowSummary } from "./attribution.js";
 import type { DiscoveryCoordinator } from "./discovery.js";
@@ -49,7 +49,7 @@ import {
   type RegisteredToolEntry,
   type SessionsCaller,
 } from "./runtime-view.js";
-import { decodeSessionCursor, encodeSessionCursor, type SessionsStore, type StoredExternalSessionRow } from "./store.js";
+import type { SessionsStore, StoredExternalSessionRow } from "./store.js";
 
 function requireProjectAiRead(caller: SessionsCaller, store: SessionsStore) {
   if (!caller.project_id) throw sessionsErrors.project_required("需要当前项目上下文才能读取会话原文");
@@ -112,12 +112,13 @@ export async function runSessionList(
   }
 
   const limit = Math.min(Math.max(1, input.limit ?? EXTERNAL_SESSION_LIST_DEFAULT), EXTERNAL_SESSION_LIST_MAX);
-  const decodedCursor = input.cursor ? decodeSessionCursor(input.cursor) : null;
   const entryFilter = input.entry_ids && input.entry_ids.length > 0 ? new Set(input.entry_ids) : null;
 
   return ports.projects.read(snapshot => {
     if (!isPerson) requireProjectAiRead(caller, store);
 
+    const cursor = pageCursor(["text", "text"], pageCaller(caller), ["sessions.list", input.view, needle, entryFilter && [...entryFilter].sort()]);
+    const position = cursor.decode(input.cursor, () => sessionsErrors.cursor_invalid("分页游标无效，请重新从头列出"));
     const { dirMap, workspaces, projectMap } = resolveDerivedSnapshot(snapshot, store, ports);
     const scopes = store.decisions.readScopes();
     const scopeMap = new Map(scopes.map(s => [`${s.entry_id}\0${s.location_key}`, s]));
@@ -162,10 +163,10 @@ export async function runSessionList(
     }
 
     let startIdx = 0;
-    if (decodedCursor) {
+    if (position) {
       startIdx = filteredRows.findIndex(
-        r => r.last_activity_at < decodedCursor.last_activity_at
-          || (r.last_activity_at === decodedCursor.last_activity_at && r.session_key > decodedCursor.session_key),
+        r => r.last_activity_at < position[0]
+          || (r.last_activity_at === position[0] && r.session_key > position[1]),
       );
       if (startIdx < 0) startIdx = filteredRows.length;
     }
@@ -173,7 +174,7 @@ export async function runSessionList(
     const page = filteredRows.slice(startIdx, startIdx + limit);
     const lastInPage = page.at(-1);
     const nextCursor = startIdx + page.length < filteredRows.length && lastInPage
-      ? encodeSessionCursor({ last_activity_at: lastInPage.last_activity_at, session_key: lastInPage.session_key })
+      ? cursor.encode(lastInPage.last_activity_at, lastInPage.session_key)
       : null;
     const personSources = buildPersonSources(scopes, freshSourceRows, inScopeCountsBySource, discovery, ports);
 

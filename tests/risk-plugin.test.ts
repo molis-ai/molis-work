@@ -148,7 +148,7 @@ test("RISK-01 RISK-02 a risk is recorded, read back with its history, changed wi
 });
 
 test("RISK-02 the overview lists open risks by default, filters, and pages by cursor", { timeout: 60_000 }, async t => {
-  const { call } = await fixture(t);
+  const { call, caller } = await fixture(t);
   const made: RiskRecord[] = [];
   for (const [title, impact] of [["一", "high"], ["二", "low"], ["三", "high"]] as const) {
     made.push((await call<{ risk: RiskRecord }>(riskActions.create, { title, statement: "s", impact, likelihood: "low", owner_name: title === "二" ? "小王" : null })).risk);
@@ -163,6 +163,8 @@ test("RISK-02 the overview lists open risks by default, filters, and pages by cu
   const first = await call<Page>(riskActions.list, { status: "all", limit: 2 });
   assert.equal(first.risks.length, 2);
   assert.ok(first.next_cursor);
+  assert.equal(await code(call(riskActions.list, { status: "closed", cursor: first.next_cursor })), "risk.invalid");
+  assert.equal(await code(call(riskActions.list, { status: "all", cursor: first.next_cursor }, { ...caller, audit_actor_id: "other-reader" })), "risk.invalid");
   const second = await call<Page>(riskActions.list, { status: "all", limit: 2, cursor: first.next_cursor });
   assert.equal(second.risks.length, 1);
   assert.equal(second.next_cursor, null);

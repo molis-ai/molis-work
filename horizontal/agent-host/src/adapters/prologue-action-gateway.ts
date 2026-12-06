@@ -130,7 +130,7 @@ function findCapabilityPage(views: readonly ActionView[], args: Record<string, u
     return { view, available: view.availability.available, score, key: offeredKey(view) };
   }).filter(row => !terms.length || row.score > 0).sort(compareCapabilityRank);
 
-  const position = cursor.decode(request.cursor);
+  const position = cursor.decode(request.cursor, () => new ActionError("actions.input_invalid", "This cursor is invalid for this search. Start with the first page."));
   const start = position ? matches.findIndex(row => compareCapabilityRank(row, { available: position[0], score: position[1], key: position[2] }) > 0) : 0;
   const page = start < 0 ? [] : matches.slice(start, start + size);
   const last = page.at(-1);

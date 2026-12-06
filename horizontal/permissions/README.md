@@ -4,6 +4,8 @@
 
 ## 开发要求
 
+The permissions page supplies its authenticated caller to `listGrants`. Each page checks direct human access and binds its opaque cursor to the reader and filters.
+
 - 负责：已提交的本人决定、项目审批规则、版本与原记录引用。
 - 负责（113-3）：统一权限服务 `createPermissionService`，即合同 `UnifiedPermissionService` 的唯一实现。长期授权存在 `permissions` 库，并在内存里建索引，`check` 同步判定、不碰盘。宿主才知道的事经构造期端口回答：`host`（`PermissionHost`：启用状态、插件安装授权里持有的 Manifest 许可、需要碰文件系统的地板）和 `callEnded`。修改权 `asset:edit:<种类>:<id>` 默认只放本人与本人授予的调用方；种类在 contracts 的通用表 `ASSET_MANAGE_PERMISSIONS` 里有管理许可时（现只有判断规则 → `functions:manage`，用户决定 #103），持有该许可的已启用插件也放行（`via: manage_permission`），在启用与明确拒绝之后、默认拒之前判。判定顺序、写方法只认本人、接线计划见 [接线与授权写入者](../../specs/slimming-and-unified-permissions/permission-wiring-and-grant-writers.md)。写入是一笔事务：中途失败整笔回滚，内存索引标为过期、下次从库重读；撤权通知只在提交之后发。宿主里的唯一实例由 `apps/local-host/src/permission-host.ts` 构造（P3 第一刀），只在宿主内部用，不交给插件、不进公开合同。
 - 不负责：业务对象、待审版本和物化结果。这些事实由动作提供方保存。

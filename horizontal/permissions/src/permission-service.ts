@@ -1,6 +1,7 @@
+import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   capability as capabilities, isDirectHuman, permissionScopeKey, subjectKeyOf,
   type GrantLifespan, type PermissionCaller, type PermissionGrantInput, type PermissionGrantQuery,
@@ -8,7 +9,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey, type PluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { homeTransaction, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
+import { homeTransaction, readSqliteKeysetPage, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
 import { evaluatePermission, spaceSubjectKey, type GrantLookup, type GrantView, type PermissionHost } from "./permission-evaluate.js";
 import { PERMISSIONS_HOME_TABLES } from "./permission-schema.js";
 
@@ -86,13 +87,6 @@ function record(row: Row): PermissionGrantRecord {
     ...(row.subject_label_json === null ? {} : { subjectLabel: JSON.parse(row.subject_label_json) }),
     ...(row.coverage_json === null ? {} : { coverage: JSON.parse(row.coverage_json) }),
   };
-}
-
-const encodeCursor = (row: Pick<Row, "created_at" | "grant_id">) => Buffer.from(JSON.stringify([row.created_at, row.grant_id])).toString("base64url");
-function decodeCursor(cursor: string): [string, string] {
-  const parsed: unknown = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
-  if (!Array.isArray(parsed) || parsed.length !== 2 || !parsed.every(part => typeof part === "string")) throw new ActionError("actions.input_invalid", "分页位置无效");
-  return parsed as [string, string];
 }
 
 /**
@@ -331,7 +325,8 @@ export function createPermissionService(options: PermissionServiceOptions): Unif
       done?.addEventListener("abort", stop, { once: true });
       return controller.signal;
     },
-    listGrants: async (query: PermissionGrantQuery, page?: PageRequest): Promise<Page<PermissionGrantRecord>> => withDb(db => {
+    listGrants: async (caller: ActionCallContext, query: PermissionGrantQuery, page?: PageRequest): Promise<Page<PermissionGrantRecord>> => withDb(db => {
+      if (!isDirectHuman(caller)) throw forbidden("C-11", "只有本人可读取权限清单");
       const where: string[] = [], values: string[] = [];
       const filter = (clause: string, ...bound: string[]) => {
         where.push(clause);
@@ -341,17 +336,9 @@ export function createPermissionService(options: PermissionServiceOptions): Unif
       if (query.subjectKey !== undefined) filter("subject_key = ?", query.subjectKey);
       if (query.capabilityPrefix !== undefined) filter("substr(capability, 1, length(?)) = ?", query.capabilityPrefix, query.capabilityPrefix);
       if (query.effect !== undefined) filter("effect = ?", query.effect);
-      if (page?.cursor) {
-        const [at, id] = decodeCursor(page.cursor);
-        filter("(created_at > ? OR (created_at = ? AND grant_id > ?))", at, at, id);
-      }
-      const size = page?.page_size;
-      if (size !== undefined && !(Number.isInteger(size) && size >= 1)) throw new ActionError("actions.input_invalid", "每页条数要是正整数");
-      const rows = db.prepare(`SELECT * FROM permission_grants${where.length ? ` WHERE ${where.join(" AND ")}` : ""} ORDER BY created_at, grant_id`
-        + (size === undefined ? "" : ` LIMIT ${size + 1}`)).all(...values).map(rowOf);
-      const more = size !== undefined && rows.length > size;
-      const items = more ? rows.slice(0, -1) : rows;
-      return { items: items.map(record), next_cursor: more ? encodeCursor(items.at(-1)!) : null };
+      const result = readSqliteKeysetPage(db, { ...page, page_size: page?.page_size ?? Number.MAX_SAFE_INTEGER },
+        `SELECT * FROM permission_grants WHERE ${where.join(" AND ") || "1"}`, values, ["created_at", "grant_id"], pageCaller(caller));
+      return { ...result, items: result.items.map(raw => record(rowOf(raw))) };
     }),
   };
   return service;

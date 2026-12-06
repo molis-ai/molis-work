@@ -31,7 +31,7 @@ export function pageCursor<const T extends readonly Field[]>(fields: T, reader: 
       const bytes = Buffer.concat([cipher.update(JSON.stringify(position), "utf8"), cipher.final()]);
       return Buffer.concat([iv, cipher.getAuthTag(), bytes]).toString("base64url");
     },
-    decode(token: string | null | undefined): Position<T> | null {
+    decode(token: string | null | undefined, invalidToken: () => Error = invalid): Position<T> | null {
       if (token == null) return null;
       try {
         const bytes = Buffer.from(token, "base64url");
@@ -48,7 +48,7 @@ export function pageCursor<const T extends readonly Field[]>(fields: T, reader: 
           return typeof part === "string" || (type === "nullableText" && part === null);
         })) throw invalid();
         return value as Position<T>;
-      } catch { throw invalid(); }
+      } catch { throw invalidToken(); }
     },
   };
 }

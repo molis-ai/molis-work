@@ -3,7 +3,6 @@ import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { ExternalToolId } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import {
-  sessionsErrors,
   type ExternalSessionActivity,
   type ExternalSessionSourceReason,
   type ExternalSessionSourceState,
@@ -73,34 +72,6 @@ export interface StoredSourceRow {
   skipped_count: number;
   completed_at: string | null;
   checked_at: string;
-}
-
-export interface KeysetCursor {
-  last_activity_at: string;
-  session_key: string;
-}
-
-export function encodeSessionCursor(cursor: KeysetCursor): string {
-  return Buffer.from(JSON.stringify([cursor.last_activity_at, cursor.session_key]), "utf8").toString("base64url");
-}
-
-export function decodeSessionCursor(raw: string): KeysetCursor {
-  try {
-    const parsed = JSON.parse(Buffer.from(raw, "base64url").toString("utf8")) as unknown;
-    if (
-      Array.isArray(parsed)
-      && parsed.length === 2
-      && typeof parsed[0] === "string"
-      && parsed[0].length > 0
-      && typeof parsed[1] === "string"
-      && /^xs_[0-9a-f]{32}$/u.test(parsed[1])
-    ) {
-      return { last_activity_at: parsed[0], session_key: parsed[1] };
-    }
-  } catch {
-    // Fall through to structured error.
-  }
-  throw sessionsErrors.cursor_invalid("分页游标无效，请重新从头列出");
 }
 
 function parseSessionRow(raw: Record<string, unknown>): StoredExternalSessionRow {

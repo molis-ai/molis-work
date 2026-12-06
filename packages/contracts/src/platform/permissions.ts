@@ -239,7 +239,7 @@ export interface UnifiedPermissionService {
   /** A signal that aborts on the first matching revocation (C-09); it stops listening once `done` aborts. */
   revocationSignal(filter: PermissionRevocationFilter, done?: AbortSignal): AbortSignal;
   /** The grants for the permissions page, a page at a time. */
-  listGrants(query: PermissionGrantQuery, page?: PageRequest): Promise<Page<PermissionGrantRecord>>;
+  listGrants(caller: ActionCallContext, query: PermissionGrantQuery, page?: PageRequest): Promise<Page<PermissionGrantRecord>>;
 }
 
 /**

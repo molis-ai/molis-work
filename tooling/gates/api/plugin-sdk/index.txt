@@ -1006,7 +1006,7 @@ export declare function pageCaller(caller: ActionCallContext & Partial<Pick<Acti
 
 export declare function pageCursor<const T extends readonly Field[]>(fields: T, reader: string, resource: readonly unknown[], key?: Uint8Array): {
     encode(...position: Position<T>): string;
-    decode(token: string | null | undefined): Position<T> | null;
+    decode(token: string | null | undefined, invalidToken?: () => Error): Position<T> | null;
 };
 
 export declare function pageRouteProblems(manifest: PluginManifest): string[];
@@ -1212,7 +1212,7 @@ export { withinWorkEventWindow } from "@molis-ai/molis-work-contracts/platform/a
 
 export declare const workflowListCursor: (caller: ActionCallContext) => {
     encode(position_0: string | null, position_1: string): string;
-    decode(token: string | null | undefined): [string | null, string] | null;
+    decode(token: string | null | undefined, invalidToken?: () => Error): [string | null, string] | null;
 };
 
 export declare function workflowStartPage(items: readonly WorkflowStartItem[], request: PageRequest, defaultSize: number, caller: ActionCallContext): Page<WorkflowStartItem>;

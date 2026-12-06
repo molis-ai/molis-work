@@ -28,7 +28,6 @@ import { modelRoundLocale } from "../reply-language.js";
 import { lastUsedLocale, rememberUiLocale, runBackgroundWorkIn } from "../ui-locale-memory.js";
 import { existingPartitionPluginHost } from "../partition-plugin-host.js";
 import { bindLocalWebActions, localPersonCaller, localWebActionContext } from "../local-web-actions.js";
-import { currentProjectPlatform } from "../project-plugins.js";
 import { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS } from "../local-owner-permissions.js";
 import { MATERIALS_PROVIDER_ID, materialsActions as materialsContract } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { MolisWorkLocalHost } from "../project-host.js";
@@ -135,17 +134,15 @@ function watchTaskReports(ports: AssistantHttpPorts, tableOf: (projectId: string
       // Checked and entered in the same turn: a project closing is not read, and reading never reopens one.
       const reference = openNow(projectId);
       if (!reference) return { tasks: [], issues: [] };
-      return host.withProject(reference, runtime => {
-        if (currentProjectPlatform(runtime.store, projectId)) {
-          // Attention also covers ordinary project edits. Only another task provider can have a row to report to the Assistant.
-          const reachable = host.currentProjectPluginReach(projectId);
-          const own = ASSISTANT_LINE_ACTIONS.tasks;
-          const sources = host.inspectActionMetadata(localPersonCaller(reference, []), reference, ({ action, capability_id }, provider) =>
-            action.output_type === BACKGROUND_TASKS_OUTPUT_TYPE && action.scope === "project"
-            && (provider.provider_id !== own.provider_id || capability_id !== own.capability_id)
-            && (!provider.plugin_id || reachable?.(provider.plugin_id) !== false));
-          if (!sources.length) return { tasks: [], issues: [] };
-        }
+      return host.withProject(reference, () => {
+        // Attention also covers ordinary project edits. Only another task provider can have a row to report to the Assistant.
+        const reachable = host.currentProjectPluginReach(projectId);
+        const own = ASSISTANT_LINE_ACTIONS.tasks;
+        const sources = host.inspectActionMetadata(localPersonCaller(reference, []), reference, ({ action, capability_id }, provider) =>
+          action.output_type === BACKGROUND_TASKS_OUTPUT_TYPE && action.scope === "project"
+          && (provider.provider_id !== own.provider_id || capability_id !== own.capability_id)
+          && (!provider.plugin_id || reachable?.(provider.plugin_id) !== false));
+        if (!sources.length) return { tasks: [], issues: [] };
         return runBackgroundWorkIn(ports.homeDirectory, () => tableOf(projectId));
       });
     } });

@@ -1,3 +1,4 @@
+import { guardSyncBlobReader } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import { syncOwnerConnection } from './sync-owner-connections.js';
 import { pagedPartitionedReplica } from './sync-partition-pages.js';
 import { cachedSyncCatalog, projectSyncCatalog } from './project-sync-catalog.js';
@@ -31,7 +32,7 @@ export function createPersonalProjectRegistrations(home:string,spaceId:string,_u
    ...(content?{content:{
     ...(content.prepare?{async prepare(key,value){authorizeKey(key);await content.prepare!(key,value);authorizeKey(key);}}:{}),
     encode(key,value){authorizeKey(key);const result=content.encode(key,value);authorizeKey(key);return result;},
-    async decode(key,value,read){authorizeKey(key);const result=await content.decode(key,value,async reference=>{authorizeKey(key);const bytes=await read(reference);authorizeKey(key);return bytes;});authorizeKey(key);return result;},
+    async decode(key,value,read){authorizeKey(key);const result=await content.decode(key,value,guardSyncBlobReader(read,()=>authorizeKey(key)));authorizeKey(key);return result;},
    }}:{}),
    async refresh(){check();await withCatalog({homeDirectory:home},()=>undefined);check();if(readCatalog)projects();},
    withReplica(run){check();return run(pagedPartitionedReplica({home,namespace:syncNamespace(selection),authorize:check,partitionTitle:id=>project(id).title,partitions:()=>[...projects()].filter(([,p])=>p.allowed&&!p.recycled).map(([id])=>id),partition:projectId,projectPartition:id=>id,projectPartitions:()=>[...projects().keys()],projectAbsent:id=>!projects().get(id)?.allowed,

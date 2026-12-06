@@ -1,6 +1,6 @@
 import type {SyncBlobReference,SyncEvent} from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import type {SyncRegistration} from './index.js';
-import {blobTransfer,type BlobChannel} from './blob-transfer.js';
+import {blobTransfer,runBlobBatches,type BlobChannel} from './blob-transfer.js';
 import {decodeContent} from './decode-content.js';
 import {pinSyncProtection} from './local-protection.js';
 import {syncError} from './sync-errors.js';
@@ -10,7 +10,7 @@ interface HistoryKey {key:string;title?:string;currentRevision:number;versions:n
 interface HistoryVersion {revision:number;createdAt:number;action:'write'|'restore'|'archive';retained:boolean;current:boolean}
 interface Inspection {event:SyncEvent&{attachments?:SyncBlobReference[]};createdAt:number;currentRevision:number;retained:boolean}
 interface Scope {registration:SyncRegistration;policyRevision:number;channel:BlobChannel}
-interface Ports {home:string;scope(namespace:string):Scope;run():Promise<void>}
+interface Ports {home:string;scope(namespace:string):Scope;run():Promise<void>;inspect<T>(work:()=>Promise<T>):Promise<T>}
 const positive=(n:unknown)=>typeof n==='number'&&Number.isSafeInteger(n)&&n>0;
 const keyValid=(key:unknown)=>typeof key==='string'&&key.length>0&&key.length<=500;
 const invalid=()=>syncError('invalid','保留版本响应无效，原件已保留');
@@ -65,18 +65,20 @@ export function cloudHistory(ports:Ports){
       if(result.more&&result.next!==previous)throw invalid();
       return result;
     },
-    async inspect(namespace:string,key:string,revision:number){
+    inspect(namespace:string,key:string,revision:number){return ports.inspect(async()=>{
       if(!keyValid(key)||!positive(revision))throw invalid();const {channel,registration}=ports.scope(namespace);
       const result=await channel.json<Inspection&{permanentCleanup?:boolean}>('/v1/history/version?'+new URLSearchParams({namespace,key,revision:String(revision)}));channel.assert();
       if(!result||!result.event||result.event.key!==key||result.event.revision!==revision||!positive(result.currentRevision)||!positive(result.createdAt)||typeof result.retained!=='boolean'||typeof result.event.operationId!=='string'||!result.event.operationId||!Number.isSafeInteger(result.event.base)||result.event.base<0||result.event.base>=revision||!Object.hasOwn(result.event,'value'))throw invalid();
       pinSyncProtection(ports.home,namespace,()=>channel.assert(),registration.protection);
-      const transfer=blobTransfer(ports.home,channel),event=await decodeContent(registration,result.event,ref=>transfer.download(namespace,ref,registration.protection));channel.assert();
-      transfer.release(namespace,result.event.attachments??[]);
+      const {event}=await runBlobBatches(ports.home,channel,transfer=>
+        decodeContent(registration,result.event,transfer.reader(namespace,registration.protection,result.event.operationId)));
+      channel.assert();
+      blobTransfer(ports.home,channel).release(namespace,result.event.attachments??[]);
       const local=currentValue(registration,key);
       channel.assert();
       return {key,revision,...(local==null?{}:{local}),createdAt:result.createdAt,currentRevision:result.currentRevision,retained:result.retained,value:event.value,
         ...(result.permanentCleanup===true?{permanentCleanup:true}:{})};
-    },
+    });},
     async restore(namespace:string,key:string,sourceRevision:number,revision:number,operationId:string){
       identity(key,sourceRevision,revision);if(typeof operationId!=='string'||!operationId||operationId.length>150)throw invalid();
       const {channel,policyRevision}=ports.scope(namespace);

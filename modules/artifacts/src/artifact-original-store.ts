@@ -1,9 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
-import { createReadStream, createWriteStream, type ReadStream } from "node:fs";
+import { closeSync, constants, createReadStream, createWriteStream, lstatSync, mkdirSync, openSync, realpathSync, renameSync, rmSync, writeFileSync, type ReadStream } from "node:fs";
 import { mkdir, open, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { Transform } from "node:stream";
+import type { SyncBlobReference, SyncBlobSource } from "@molis-ai/molis-work-contracts/platform/sync-transport";
+import { artifactErrors } from "./errors.js";
 import type { ProjectDataDeclaration } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { HomeStoreDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 
@@ -33,9 +35,13 @@ export interface StoredArtifactOriginal { sha256: string; size_bytes: number }
 
 const DIGEST = /^[0-9a-f]{64}$/u;
 
-function projectDirectory(home: string, projectId: string): string {
+function projectSegment(projectId: string): string {
   if (!projectId) throw new Error("project id required");
-  return join(home, ARTIFACTS_HOME_STORE.path, "projects", encodeURIComponent(projectId).replaceAll(".", "%2E"));
+  return encodeURIComponent(projectId).replaceAll(".", "%2E");
+}
+
+function projectDirectory(home: string, projectId: string): string {
+  return join(home, ARTIFACTS_HOME_STORE.path, "projects", projectSegment(projectId));
 }
 
 /** Where a stored original is; only a well-formed digest names one (never a path a caller wrote). */
@@ -72,4 +78,86 @@ export async function openArtifactOriginal(home: string, projectId: string, orig
   if (!handle) return null;
   if ((await handle.stat()).size !== original.size_bytes) { await handle.close(); return null; }
   return handle.createReadStream();
+}
+
+/** Only owner paths derived from the active Home, project and content digest participate in sync. */
+function syncOriginalDirectory(home:string,projectId:string,create:boolean){
+  let path=realpathSync(home);
+  for(const segment of [ARTIFACTS_HOME_STORE.path,'projects',projectSegment(projectId),'originals']){
+    path=join(path,segment);
+    if(create)try{mkdirSync(path,{mode:0o700});}
+    catch(error){if(!(error instanceof Error&&'code' in error&&error.code==='EEXIST'))throw error;}
+    const stat=lstatSync(path,{throwIfNoEntry:false});
+    if(!stat)return null;
+    if(!stat.isDirectory()||stat.isSymbolicLink()||realpathSync(path)!==path){
+      throw artifactErrors['artifacts.artifact.scope_invalid']('成果同步原件目录不在当前空间内');
+    }
+  }
+  return path;
+}
+
+export function artifactOriginalSource(home:string,projectId:string,ref:SyncBlobReference,authorize:()=>void):SyncBlobSource {
+  return {
+    ...ref,
+    async readPart(offset,length,signal){
+      authorize();signal?.throwIfAborted();
+      const directory=syncOriginalDirectory(home,projectId,false);
+      const unavailable=()=>artifactErrors['artifacts.artifact.not_found']('成果原件暂不可读');
+      if(!directory||!DIGEST.test(ref.digest))throw unavailable();
+      const handle=await open(join(directory,ref.digest),constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK).catch(()=>{throw unavailable();});
+      try{
+        authorize();signal?.throwIfAborted();
+        const stat=await handle.stat();
+        const current=syncOriginalDirectory(home,projectId,false);
+        const named=current===directory?lstatSync(join(directory,ref.digest),{throwIfNoEntry:false}):null;
+        if(!stat.isFile()||stat.size!==ref.size||!named?.isFile()||named.dev!==stat.dev||named.ino!==stat.ino)throw unavailable();
+        const data=Buffer.allocUnsafe(length);
+        for(let read=0;read<length;){
+          authorize();signal?.throwIfAborted();
+          const {bytesRead}=await handle.read(data,read,length-read,offset+read);
+          if(!bytesRead)throw unavailable();
+          read+=bytesRead;
+        }
+        authorize();signal?.throwIfAborted();
+        return data;
+      }finally{await handle.close();}
+    },
+  };
+}
+
+/** The verified content becomes visible only after its same-directory temporary copy is complete. */
+export async function deliverSyncedArtifactOriginal(home:string,projectId:string,ref:SyncBlobReference,parts:AsyncIterable<Uint8Array>,authorize:()=>void){
+  authorize();
+  if(!DIGEST.test(ref.digest))throw artifactErrors['artifacts.artifact.content_invalid']('成果同步附件引用无效');
+  const directory=syncOriginalDirectory(home,projectId,true)!;
+  const initial=lstatSync(directory);
+  const temporary=join(directory,'.sync-incoming-'+randomUUID());
+  const sameDirectory=()=>{
+    try{
+      const current=syncOriginalDirectory(home,projectId,false);
+      if(current!==directory)return false;
+      const actual=lstatSync(directory);
+      return actual.dev===initial.dev&&actual.ino===initial.ino;
+    }catch{return false;}
+  };
+  const fd=openSync(temporary,constants.O_CREAT|constants.O_EXCL|constants.O_WRONLY|constants.O_NOFOLLOW,0o600);
+  const hash=createHash('sha256');
+  let size=0;
+  try{
+    try{
+      for await(const bytes of parts){
+        authorize();
+        size+=bytes.byteLength;
+        if(size>ref.size)throw artifactErrors['artifacts.artifact.hash_mismatch']('成果同步附件校验失败');
+        hash.update(bytes);
+        writeFileSync(fd,bytes);
+      }
+    }finally{closeSync(fd);}
+    if(size!==ref.size||hash.digest('hex')!==ref.digest)throw artifactErrors['artifacts.artifact.hash_mismatch']('成果同步附件校验失败');
+    if(!sameDirectory())throw artifactErrors['artifacts.artifact.scope_invalid']('成果同步原件目录已变更');
+    authorize();
+    renameSync(temporary,join(directory,ref.digest));
+  }finally{
+    if(sameDirectory())rmSync(temporary,{force:true});
+  }
 }

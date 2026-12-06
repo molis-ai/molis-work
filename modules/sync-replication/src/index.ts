@@ -51,7 +51,7 @@ import { syncDevicePreference } from './device.js';
 import { syncError } from './sync-errors.js';
 import { validateSyncEndpoint } from './endpoint.js';
 import { parseSyncQuota, syncResponseMessage, isSyncQuotaError } from './quota.js';
-import {blobTransfer,blobReference,isBlobBudgetExhausted,type BlobChannel} from './blob-transfer.js';
+import {blobTransfer,blobReference,isBlobBudgetExhausted,runBlobBatches,type BlobChannel} from './blob-transfer.js';
 import {readSyncFailures,syncItemFailures,itemFailureKey,isPermanentItemFailure,isTemporaryOwnerFailure} from './item-failures.js';
 import {assertSyncDependencies,unavailableSyncSelections} from './selection-dependencies.js';
 import {syncRegistrations,assertSyncRegistration} from './registrations.js';
@@ -127,7 +127,7 @@ export class PersonalSync {
     this.device=syncDevicePreference(options.home,options.spaceId);
     this.device.read();
     this.registry=syncRegistrations(options.registrations,options.discover,()=>this.assert());
-    this.history=cloudHistory({home:options.home,run:()=>this.run(),scope:namespace=>{
+    this.history=cloudHistory({home:options.home,run:()=>this.run(),inspect:work=>this.exclusive(work),scope:namespace=>{
       const registration=this.selected(namespace),policyRevision=this.policy().revision,signal=this.controller.signal;
       const check=()=>{if(signal.aborted||this.policy().revision!==policyRevision)throw syncError('scope','同步状态已变化，原件已保留');assertSyncRegistration(registration,()=>this.assert());this.selected(namespace);};
       return {registration,policyRevision,channel:this.createBlobChannel(check)};
@@ -146,8 +146,10 @@ export class PersonalSync {
     }
   }
   private createBlobChannel(check:()=>void,onProgress?:BlobChannel['onProgress']):BlobChannel{
+    const signal=AbortSignal.any([this.options.authority.signal,this.controller.signal]);
     return {
       assert:check,
+      waitForContinuation:()=>waitForSyncContinuation(signal,()=>this.backoff.delay()),
       ...(onProgress?{onProgress}:{}),
       json:<T>(route:string,body?:unknown,signal?:AbortSignal)=>this.request<T>(route,body,body===undefined?'GET':'POST',check,undefined,signal),
       binary:(route,body,signal)=>this.transport.binary(route,body===undefined?undefined:Buffer.from(body.buffer,body.byteOffset,body.byteLength),check,signal),
@@ -165,13 +167,13 @@ export class PersonalSync {
     this.assert();
     return !this.changingDevice && !this.isRunning && this.device.read().automatic===true && this.scheduler.wake();
   }
-  private trackTransfer(kind:'cycle'|'conflict') {
+  private trackTransfer(kind:'cycle'|'conflict',dedupeAttachments=kind==='cycle') {
     const progress={kind,done:0,total:0};
     this.transfers.add(progress);
     const attachments=new Map<string,Set<number>>();
     let freshParts=0;
     const onProgress:NonNullable<BlobChannel['onProgress']>=delta=>{
-      if(kind==='cycle'&&delta.attachment){
+      if(dedupeAttachments&&delta.attachment){
         let seen=attachments.get(delta.attachment);
         if(!seen){
           seen=new Set();
@@ -389,7 +391,9 @@ export class PersonalSync {
           if(retry)blobs.release(namespace,wire.attachments??[]);
           return;
         }
-        const event=await decodeContent(registration,wire,reference=>blobs.download(namespace,reference,registration.protection,wire.operationId));check();await registration.prepare(event,{retry});await registration.refresh();check();
+        const {event,install}=await decodeContent(registration,wire,blobs.reader(namespace,registration.protection,wire.operationId));
+        check();await registration.prepare(event,{retry});await registration.refresh();check();
+        await install(check);check();
         await withSyncMutation(registration,{kind:'receive',event,retry},check,r=>r.receive(event,{retry}));check();failures.acknowledge(namespace,event);blobs.forget(namespace,event.operationId);blobs.release(namespace,wire.attachments??[]);received=true;
       };
       await replayDeferred(namespace,failures,async wire=>{
@@ -637,14 +641,17 @@ export class PersonalSync {
       if(direction==='download'){
         const wire=failures.event(namespace,key);if(!wire)throw syncError('invalid','待重试资产不存在');
         const attachments=(wire as SyncEvent&{attachments?:SyncBlobReference[]}).attachments??[];
-        const {onProgress,finish}=this.trackTransfer('conflict');
-        const transfer=blobTransfer(this.options.home,this.createBlobChannel(check,onProgress));
+        const {onProgress,finish}=this.trackTransfer('conflict',true);
+        const channel=this.createBlobChannel(check,onProgress);
         try{
-          const event=await decodeContent(registration,wire,ref=>transfer.download(namespace,ref,registration.protection));check();await registration.prepare(event,{retry:true});await registration.refresh();check();await withSyncMutation(registration,{kind:'receive',event,retry:true},check,r=>r.receive(event,{retry:true}));check();
-        }finally{
-          try{transfer.release(namespace,attachments);}catch{/* best-effort release after failure/abort */}
-          finish();
-        }
+          const {event,install}=await runBlobBatches(this.options.home,channel,transfer=>
+            decodeContent(registration,wire,transfer.reader(namespace,registration.protection,wire.operationId)));
+          check();await registration.prepare(event,{retry:true});await registration.refresh();check();
+          await install(check);check();
+          await withSyncMutation(registration,{kind:'receive',event,retry:true},check,r=>r.receive(event,{retry:true}));check();
+          try{blobTransfer(this.options.home,channel).release(namespace,attachments);}
+          catch{check();/* A cache cleanup failure does not undo committed owner data. */}
+        }finally{finish();}
       }
       failures.clear(namespace,key,direction);
     });

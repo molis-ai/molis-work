@@ -1,6 +1,6 @@
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { PluginInstanceRecord, PluginSyncBinding, PluginSyncCollection, PluginSyncIdentity } from '@molis-ai/molis-work-contracts/platform/plugin';
-import type { SyncContentCodec, SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
+import { guardSyncBlobReader, type SyncContentCodec, type SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import type { PluginHostLifecycle } from './lifecycle.js';
 import { pluginManifestDigest } from './identity.js';
 
@@ -105,7 +105,7 @@ function guardBinding(binding: PluginSyncBinding, check: () => void, grants: () 
       return encoded;
     }} : {}),
     async decode(key, value, read) {
-      check(); const result = await content.decode(key, value, async reference => { check(); const bytes = await read(reference); check(); return bytes; }); check(); return result;
+      check(); const result = await content.decode(key, value, guardSyncBlobReader(read, check)); check(); return result;
     },
   } satisfies SyncContentCodec) } : {}) };
 }

@@ -68,6 +68,9 @@ Host 从同一 Manifest 派生 `SyncRegistration.dependencies` 的完整发布�
 
 `platform/sync-transport` 的 `SyncBlobReference` 是精确字节的 SHA-256 十六进制摘要与大小，不是文件路径。`SyncContentCodec` 由 owner 在既有注册中兑现 encode/decode，返回共同 `SyncBlobSource`；只有声明给当前事件的引用才能读取。平台不遍历任意 JSON 猜附件。当前 Artifact 将导入文件原始字节及较大版本正文投影到 R2，还原并验证原 digest 后仍经原 owner 原子写入；Goals 使用下述完整聚合投影。小 inline 及 R2 投影是现行两种表示，不是历史兼容回退。各集合格式与原本的适配职责不改变。
 
+A file-backed owner can return `SyncBlobSource.readPart(offset, length, signal)` in place of an in-memory `bytes` value. Resolve the file from the authorized owner identity and digest. On receive, use `SyncBlobReader.stage(reference, install)` to ask the coordinator to verify an event-declared attachment before preparing the owner record. Its installer runs only on an applying path and receives verified chunks and an authorization check. Keep temporary owner files private, recheck authorization immediately before atomic placement, and remove temporary files on failure or cancellation. Private transport staging still uses the registered protection port.
+
+
 上传先在 D1 准入并预留，再按固定 4 MiB 分块传入私有 R2，服务端校验各块和完整 SHA-256 后才允许写业务事件。下载经相同账号授权，分块校验及全体校验通过前不落业务事实。32 个附件请求的单轮预算耗尽后保留回执与本机暂存；已传完成的前缀不会让后续附件饥饿。退出或切换账号后拒绝迟到的缓存/owner 写入。调度、回收与其他 owner 接入范围以总规格为准。
 
 真实 Host 同时核对配置、账号、项目权限、插件生命周期和实现可用性，再注入可信回调；异步等待后重查授权。不能从网络 JSON 传 `authorize` 或自己拼 userId；配置不是授权。Manifest 声明但没有已注册适配器时必须显示未支持。

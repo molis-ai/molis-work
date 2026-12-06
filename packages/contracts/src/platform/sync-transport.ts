@@ -10,7 +10,42 @@ export interface SyncEvent extends SyncMutation { revision: number }
 export type SyncConflictState = (event: SyncEvent, local: unknown, localRevision: number) => string;
 /** Private, account-scoped content. Digest is SHA-256 of the exact bytes, never a local path. */
 export interface SyncBlobReference { digest:string; size:number }
-export interface SyncBlobSource extends SyncBlobReference { bytes:Uint8Array }
+export type SyncBlobSource = SyncBlobReference & (
+  | { bytes:Uint8Array; readPart?:never }
+  | { bytes?:never; readPart(offset:number,length:number,signal?:AbortSignal):Promise<Uint8Array> }
+);
+
+/** The receive path checks references against the event. The owner can install verified bytes without a local path. */
+export interface SyncBlobReader {
+  (reference:SyncBlobReference):Promise<Uint8Array>;
+  /** Stage and verify the attachment now. Install only after the full event passes owner validation, never during inspection. */
+  stage?(reference:SyncBlobReference,install:(parts:AsyncIterable<Uint8Array>,authorize:()=>void)=>Promise<void>):Promise<void>;
+}
+/** Preserve the attachment reader through an owner scope without weakening its deferred checks. */
+export function guardSyncBlobReader(reader:SyncBlobReader,authorize:()=>void):SyncBlobReader{
+  const guarded:SyncBlobReader=async reference=>{
+    authorize();
+    const bytes=await reader(reference);
+    authorize();
+    return bytes;
+  };
+  const stage=reader.stage;
+  if(stage)guarded.stage=async(reference,install)=>{
+    authorize();
+    await stage.call(reader,reference,async(parts,authorizeTransfer)=>{
+      const check=()=>{authorizeTransfer();authorize();};
+      const guardedParts=async function*(){
+        for await(const bytes of parts){check();yield bytes;}
+        check();
+      };
+      check();
+      await install(guardedParts(),check);
+      check();
+    });
+    authorize();
+  };
+  return guarded;
+}
 /** Owner-defined projection only; the common transport never inspects plugin payload fields. */
 export interface SyncContentCodec {
   /** Materialize immutable owner assets before applying an already decoded retained value. SQL remains synchronous. */
@@ -18,7 +53,7 @@ export interface SyncContentCodec {
   encode(key:string,value:unknown):{value:unknown;blobs:SyncBlobSource[]};
   /** Asynchronous projection for compression. Synchronous owners can keep implementing encode alone. */
   encodeAsync?(key:string,value:unknown):Promise<{value:unknown;blobs:SyncBlobSource[]}>;
-  decode(key:string,value:unknown,read:(reference:SyncBlobReference)=>Promise<Uint8Array>):Promise<unknown>;
+  decode(key:string,value:unknown,read:SyncBlobReader):Promise<unknown>;
 }
 export interface SyncConflictInspection {key:string;revision:number;state:string;reason:string;local:unknown;remote:unknown}
 export interface SyncRecoveryRecord {id:string;key:string;choice:string;revision:number}

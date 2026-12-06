@@ -7,7 +7,7 @@
 //! over that socket to bring its window forward, and quits before it builds any window or tray.
 //! Another Home (an isolated test Home, `MOLIS_WORK_HOME`) has its own lock and runs alongside.
 use std::fs::{File, OpenOptions};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::os::unix::io::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -92,7 +92,11 @@ impl Instance {
                 for stream in listener.incoming().flatten() {
                     let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
                     let mut line = String::new();
-                    if BufReader::new(stream).read_line(&mut line).is_ok() && line == ACTIVATE {
+                    // At most a line's worth is read, so a same-user peer that trickles bytes cannot
+                    // hold the loop.
+                    if BufReader::new(stream.take(16)).read_line(&mut line).is_ok()
+                        && line == ACTIVATE
+                    {
                         activate();
                     }
                 }

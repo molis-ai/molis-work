@@ -192,7 +192,9 @@ fn send_authenticated_request(req: &PersonalHttpRequest<'_>) -> Result<AccountRe
         Some(MAX_BODY_BYTES),
     )
     .map_err(|failure| match failure {
-        loopback_http::Failure::Unreachable => unreachable_message(),
+        loopback_http::Failure::Unreachable | loopback_http::Failure::Invalid => {
+            unreachable_message()
+        }
         loopback_http::Failure::Refused(message) => message,
         loopback_http::Failure::Incomplete => incomplete_message(),
         loopback_http::Failure::TooLarge => too_large_message(),

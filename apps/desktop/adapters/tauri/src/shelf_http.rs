@@ -680,7 +680,9 @@ fn exchange_http(
     )
     .map_err(|failure| match failure {
         loopback_http::Failure::Refused(message) => message,
-        loopback_http::Failure::Unreachable => unreachable_message(),
+        loopback_http::Failure::Unreachable | loopback_http::Failure::Invalid => {
+            unreachable_message()
+        }
         loopback_http::Failure::Incomplete | loopback_http::Failure::TooLarge => {
             bad_response_message()
         }

@@ -35,7 +35,7 @@ CLI 的正常回答与退出码由原命令分发器负责；入口之外的意�
 
 桌面 Rust 入口为 `adapters/tauri/src/main.rs`，`src-tauri/Cargo.toml` 指向它。仓库根运行 `pnpm desktop` 启动开发版，`pnpm desktop:build:macos` 构建 App/DMG；后者会准备本地 Runtime 资源，但不会自动安装应用。
 
-桌面拉起的本机服务把输出写到 Home 的 `logs/desktop-host.log`（两份轮转、每份至多 5 MiB，见 `host_log.rs`），启动环境只带登录 shell 里固定名单上的变量与系统代理（`runtime_env.rs`）；`config/desktop.json` 记「关掉窗口后继续运行」、窗口位置与缩放（`desktop_config.rs`），每项单独读写、不按格式版本号拒读；同一 Home 只运行一个桌面（`single_instance.rs`）；与本机服务的 HTTP 只有 `loopback_http.rs` 一份。细节见 [docs/platform/DESKTOP.md](../../docs/platform/DESKTOP.md)「当前真实能力」。
+桌面拉起的本机服务把输出写到 Home 的 `logs/desktop-host.log`（两份轮转、每份至多 5 MiB，见 `host_log.rs`），启动环境在继承的进程环境之上加登录 shell 里固定名单上的变量与系统 HTTP(S) 代理（`runtime_env.rs`）；`config/desktop.json` 记「关掉窗口后继续运行」、窗口位置与缩放（`desktop_config.rs`），每项单独读写、不按格式版本号拒读；同一 Home 只运行一个桌面（`single_instance.rs`）；与本机服务的 HTTP 只有 `loopback_http.rs` 一份。细节见 [docs/platform/DESKTOP.md](../../docs/platform/DESKTOP.md)「当前真实能力」。
 
 主窗口将系统文件拖放交给 WebKit 的 HTML5 拖放处理（`dragDropEnabled: false`），由页面现有的 drop 入口接收图片与文件；不得让 Tauri 的原生拖放接管后丢弃事件。Shelf 的原生拖拽路径不变。macOS 截图浮动缩略图、Finder 图片以及保存后重开需要用实际 App 验证，浏览器用例不能替代。
 

@@ -1,7 +1,7 @@
 use crate::native_language::tr;
 use tauri::Url;
 
-/// One `mailto:` address: the plain characters of an address's local part, `@`, and a host name.
+/// One `mailto:` address: a local part of `[A-Za-z0-9._+-]`, `@`, and a host name.
 fn plain_address(address: &str) -> bool {
     let Some((local, domain)) = address.split_once('@') else {
         return false;
@@ -9,7 +9,7 @@ fn plain_address(address: &str) -> bool {
     !local.is_empty()
         && local
             .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || b".!#$&'*+/=?^_`{|}~-".contains(&byte))
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'+' | b'-'))
         && !domain.is_empty()
         && domain.split('.').all(|label| {
             !label.is_empty()
@@ -19,14 +19,36 @@ fn plain_address(address: &str) -> bool {
         })
 }
 
-/// A `mailto:` link the mail app may take (BLIND-05): one or more plain addresses separated by
-/// commas, and optionally the usual `?subject=…&body=…` fields, which the URL parser has already
-/// percent-encoded.
-fn valid_mailto(url: &Url) -> bool {
-    url.scheme() == "mailto"
-        && url.host_str().is_none()
-        && !url.path().is_empty()
-        && url.path().split(',').all(plain_address)
+fn plain_addresses(list: &str) -> bool {
+    !list.is_empty() && list.split(',').all(plain_address)
+}
+
+/// A `mailto:` link the mail app may take (BLIND-05), rebuilt from what it is allowed to say: one
+/// or more plain addresses, and only the `subject`, `body` and `cc` fields (a `cc` only of plain
+/// addresses). Every other field, `attach` and `bcc` among them, is dropped: some mail clients
+/// attach a local file named by `attach=`, and a page must not be able to make the person send one.
+fn rebuilt_mailto(url: &Url) -> Option<Url> {
+    if url.scheme() != "mailto" || url.host_str().is_some() || !plain_addresses(url.path()) {
+        return None;
+    }
+    // The fields are kept as written (the parser has already percent-encoded them), so a literal
+    // `+` stays a plus and nothing is decoded and encoded again.
+    let fields: Vec<&str> = url
+        .query()
+        .unwrap_or("")
+        .split('&')
+        .filter(|field| match field.split_once('=') {
+            Some(("subject" | "body", _)) => true,
+            Some(("cc", list)) => plain_addresses(list),
+            _ => false,
+        })
+        .collect();
+    let mut rebuilt = format!("mailto:{}", url.path());
+    if !fields.is_empty() {
+        rebuilt.push('?');
+        rebuilt.push_str(&fields.join("&"));
+    }
+    Url::parse(&rebuilt).ok()
 }
 
 fn validated_external_url(value: &str) -> Result<Url, String> {
@@ -49,26 +71,27 @@ fn validated_external_url(value: &str) -> Result<Url, String> {
         && url.host_str().is_some()
         && url.username().is_empty()
         && url.password().is_none();
-    if !web && !valid_mailto(&url) {
-        return Err(tr(
+    if web {
+        return Ok(url);
+    }
+    rebuilt_mailto(&url).ok_or_else(|| {
+        tr(
             "只能打开不含账号密码的网页链接或邮件地址。",
             "Only web links without embedded credentials, or email addresses, can be opened.",
             "認証情報を含まない Web リンクまたはメールアドレスのみ開けます。",
         )
-        .into());
-    }
-    Ok(url)
+        .into()
+    })
 }
 
-/// The system's own opener for a link or a folder, given its single argument directly (no shell,
-/// `C-06`): `open` on macOS, `xdg-open` on Linux and other Unix desktops, Explorer on Windows.
+/// The system's own opener for a link or a folder, by absolute path and given its single argument
+/// directly (no shell, `C-06`): `open` on macOS, `xdg-open` on Linux and other Unix desktops. The
+/// desktop builds only for Unix.
 fn system_opener() -> &'static str {
     if cfg!(target_os = "macos") {
         "/usr/bin/open"
-    } else if cfg!(target_os = "windows") {
-        "explorer.exe"
     } else {
-        "xdg-open"
+        "/usr/bin/xdg-open"
     }
 }
 
@@ -158,6 +181,35 @@ mod tests {
     }
 
     #[test]
+    fn blind05_mailto_keeps_only_subject_body_and_plain_cc_and_drops_attach_and_bcc() {
+        for (given, opened) in [
+            (
+                "mailto:a@b.co?attach=/home/u/.ssh/id_rsa&bcc=x@evil.test",
+                "mailto:a@b.co",
+            ),
+            (
+                "mailto:a@b.co?subject=Hi&Attach=%2Fetc%2Fpasswd&attachment=x&bcc=x@evil.test&body=See%20you",
+                "mailto:a@b.co?subject=Hi&body=See%20you",
+            ),
+            (
+                "mailto:a@b.co?cc=c@d.co&cc=x@evil.test%0Abcc:y@evil.test&%61ttach=x",
+                "mailto:a@b.co?cc=c@d.co",
+            ),
+            ("mailto:a@b.co?body=1+1", "mailto:a@b.co?body=1+1"),
+        ] {
+            let url = validated_external_url(given).unwrap();
+            assert_eq!(url.as_str(), opened, "{given}");
+            assert!(!url.as_str().to_ascii_lowercase().contains("attach"));
+            assert!(!url.as_str().contains("bcc"));
+            assert_eq!(
+                new_window_target(&Url::parse(given).unwrap()).map(|url| url.to_string()),
+                Some(opened.to_string()),
+                "a page's window.open gets the same rebuilt link"
+            );
+        }
+    }
+
+    #[test]
     fn rejects_executable_file_credential_and_malformed_targets() {
         for url in [
             "javascript:alert(1)",
@@ -172,6 +224,8 @@ mod tests {
             "mailto:person@example..com",
             "mailto://person@example.com",
             "mailto:%22quoted%22@example.com",
+            "mailto:a!b@example.com",
+            "mailto:a/b@example.com",
             "https://user:secret@example.com/",
             "https://user@example.com/",
             "https://",

@@ -21,10 +21,13 @@ pub(crate) enum Failure {
     Incomplete,
     /// The body is larger than the caller takes.
     TooLarge,
+    /// A part of the request line or a header carries CR or LF; nothing was sent.
+    Invalid,
 }
 
-/// The request line and headers. `headers` are extra `(name, value)` pairs the caller has already
-/// checked (no CR or LF); `Connection: close` is always sent, so the response ends at EOF.
+/// The request line and headers. `headers` are extra `(name, value)` pairs; `Connection: close` is
+/// always sent, so the response ends at EOF. A CR or LF anywhere in them refuses the request
+/// before anything is written (no header can be smuggled in by a value).
 pub(crate) struct Head<'a> {
     pub method: &'a str,
     pub target: &'a str,
@@ -36,7 +39,18 @@ pub(crate) struct Head<'a> {
 }
 
 impl Head<'_> {
-    pub(crate) fn wire(&self) -> String {
+    pub(crate) fn wire(&self) -> Result<String, Failure> {
+        let parts = [self.method, self.target, self.host, self.origin]
+            .into_iter()
+            .chain(self.content_type)
+            .chain(
+                self.headers
+                    .iter()
+                    .flat_map(|(name, value)| [*name, *value]),
+            );
+        if parts.into_iter().any(|part| part.contains(['\r', '\n'])) {
+            return Err(Failure::Invalid);
+        }
         let mut wire = format!(
             "{} {} HTTP/1.1\r\nHost: {}\r\nOrigin: {}\r\nConnection: close\r\n",
             self.method, self.target, self.host, self.origin
@@ -51,7 +65,7 @@ impl Head<'_> {
             wire.push_str(&format!("{name}: {value}\r\n"));
         }
         wire.push_str("\r\n");
-        wire
+        Ok(wire)
     }
 }
 
@@ -152,7 +166,7 @@ pub(crate) fn exchange(
 ) -> Result<Response, Failure> {
     let deadline = Instant::now() + total;
     let mut stream = open(address, control, connect.min(total))?;
-    let mut wire = head.wire().into_bytes();
+    let mut wire = head.wire()?.into_bytes();
     wire.extend_from_slice(body);
     write_until(&mut stream, &wire, deadline)?;
     read_until(&mut stream, deadline, max_body)
@@ -299,8 +313,24 @@ mod tests {
             content_length: Some(2),
             headers: &[("x-molis-work-idempotency-key", "k")],
         };
+        for smuggled in [
+            Head {
+                headers: &[("x-molis-plugin-page", "p\r\nx-molis-work-control-token: t")],
+                ..head
+            },
+            Head {
+                target: "/api/x HTTP/1.1\nHost: evil",
+                ..head
+            },
+            Head {
+                headers: &[("x-a\r\nx-b", "v")],
+                ..head
+            },
+        ] {
+            assert_eq!(smuggled.wire().unwrap_err(), Failure::Invalid);
+        }
         assert_eq!(
-            head.wire(),
+            head.wire().unwrap(),
             "POST /api/x?y=1 HTTP/1.1\r\nHost: 127.0.0.1:4173\r\nOrigin: http://127.0.0.1:4173\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: 2\r\nx-molis-work-idempotency-key: k\r\n\r\n"
         );
     }

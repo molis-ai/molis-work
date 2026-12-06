@@ -3,9 +3,13 @@
 //! An App opened from the Finder or the Dock gets launchd's bare environment: no login `PATH`, no
 //! proxy, no company CA, no `OLLAMA_HOST`. The desktop reads a fixed list of names from the
 //! person's login shell, then from its own environment, and when no proxy is set anywhere it
-//! takes the system proxy (`scutil --proxy`). Only the names in `CARRIED` are ever read or passed:
-//! nothing that makes a runtime load code (`LD_*`, `DYLD_*`, `NODE_OPTIONS`) and no secret
-//! (`*_SECRET`) can come through this way (`C-06`).
+//! takes the system proxy (`scutil --proxy`). Only the names in `CARRIED` are read from the login
+//! shell and set this way: nothing that makes a runtime load code (`LD_*`, `DYLD_*`,
+//! `NODE_OPTIONS`) and no secret (`*_SECRET`) is taken from the login shell (`C-06`).
+//!
+//! These names are set on top of the environment the service inherits from the desktop process
+//! itself; the desktop does not clear that environment, so whatever the App was started with
+//! (`NODE_OPTIONS`, `DYLD_*`, keys) still reaches the service as it did before this list existed.
 use std::collections::BTreeMap;
 use std::process::Command;
 
@@ -148,9 +152,8 @@ fn system_proxy_environment(scutil: &str) -> BTreeMap<String, String> {
     if let Some(https) = proxy("HTTPS", "http") {
         environment.insert("HTTPS_PROXY".to_string(), https);
     }
-    if let Some(socks) = proxy("SOCKS", "socks5") {
-        environment.insert("ALL_PROXY".to_string(), socks);
-    }
+    // A SOCKS proxy is not passed on: the Host's HTTP clients cannot use one and would refuse every
+    // fetch instead of connecting directly as they do without a proxy.
     if !environment.is_empty() {
         // The system never sends loopback through its proxy; neither does the service.
         let mut bypass = vec![
@@ -246,7 +249,7 @@ mod tests {
         );
         assert_eq!(environment["HTTP_PROXY"], "http://proxy.corp:8080");
         assert_eq!(environment["HTTPS_PROXY"], "http://proxy.corp:8443");
-        assert!(!environment.contains_key("ALL_PROXY"), "SOCKS is off");
+        assert!(!environment.contains_key("ALL_PROXY"));
         assert_eq!(
             environment["NO_PROXY"],
             "localhost,127.0.0.1,::1,*.local,169.254/16,intranet.corp"
@@ -255,6 +258,13 @@ mod tests {
         let environment = merged(&BTreeMap::new(), own, || panic!("no_proxy is set"));
         assert!(!environment.contains_key("HTTP_PROXY"));
         assert!(system_proxy_environment("<dictionary> {\n  HTTPEnable : 0\n}").is_empty());
+        assert!(
+            system_proxy_environment(
+                "<dictionary> {\n  SOCKSEnable : 1\n  SOCKSPort : 1080\n  SOCKSProxy : socks.corp\n}"
+            )
+            .is_empty(),
+            "a SOCKS-only system proxy is not passed on, so fetches still connect directly"
+        );
         assert!(system_proxy_environment(
             "<dictionary> {\n  HTTPEnable : 1\n  HTTPPort : 80\n  HTTPProxy : bad host;rm\n}"
         )

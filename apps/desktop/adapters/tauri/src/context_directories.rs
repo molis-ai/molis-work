@@ -521,8 +521,9 @@ fn stage_on_host(
             ("x-molis-work-idempotency-key", key.as_str()),
         ],
     };
+    let wire = head.wire().map_err(|_| unreachable())?;
     stream
-        .write_all(head.wire().as_bytes())
+        .write_all(wire.as_bytes())
         .map_err(|_| unreachable())?;
     match stream_one(directory, expected, &mut stream) {
         Ok(()) => {}

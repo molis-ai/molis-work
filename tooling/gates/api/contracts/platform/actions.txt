@@ -4739,8 +4739,6 @@ export interface SearchOpenTarget {
 
 export interface SearchSourceDeclaration {
     readonly kinds: readonly SearchSourceKind[];
-    readonly list_action?: string;
-    readonly query_action?: string;
     readonly refresh?: PluginRefreshPolicy;
 }
 

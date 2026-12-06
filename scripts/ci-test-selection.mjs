@@ -1,23 +1,26 @@
 #!/usr/bin/env node
-// CIP-01/06/18: select Linux security, macOS and product tests for a PR, and scope the native checks on PRs and merge groups.
-// Verify reads each job's mode. Only a successful none skips it. Code merge groups, direct pushes, nightly and manual runs use the whole lists.
+// CIP-01/06/18 + Decision 85: select Linux security, macOS, product, and native checks for pull requests and merge groups.
+// Verify reads each job's mode. Only a successful `none` skips it; `some` runs selected shards/files; `whole` or any selector
+// fault fails closed to complete lists. Direct pushes, nightly, and manual runs always use the whole lists.
 //
-// For a pull request it asks scripts/affected-tests.mjs which tests the change touches (`--json --wide`: every limit lifted, so a
+// For a pull request or merge group it asks scripts/affected-tests.mjs which tests the change touches (`--json --wide`: every limit lifted, so a
 // test that reaches a changed file only through a shared helper is selected too) and keeps, for each job, the files of that job's
 // own list that are among them: test:security, test:security:macos with --with-macos-cases, or tests/ci-product-subset.txt. A job runs:
-//   whole   when affected-tests recommends the full suite (shared core, assembly, storage, three or more packages, a block of old
+//   whole   when affected-tests recommends the full suite (shared core, assembly, storage, eight or more packages, a block of old
 //           code deleted), when a changed source file is read by no test (it cannot say who is affected), when a file the job or the
 //           selection itself depends on changed (FULL_WHEN below), when more than all but one file would be selected anyway, or when
 //           anything here fails: no base, affected-tests exits non-zero or prints something that is not its JSON;
 //   some    the selected files only, on enough runners for the selected duration (LEGS), at least one;
 //   none    when none of its files is selected: the job is skipped.
+// For `native-checks`, Linux-only job edits inside `.github/workflows/ci.yml` also yield `none` when top-level header and
+// `native-checks:` block are provably unchanged against `--base` (fail-closed to `whole` on any parse or git-diff error).
 // When in doubt it runs more, never less: every way out of this script that is not a clean answer is `whole`.
 //
 //   node scripts/ci-test-selection.mjs --base <ref> [--root <dir>]     print the decision; in CI also write it to $GITHUB_OUTPUT
 //                                                                      and $GITHUB_STEP_SUMMARY
 // Each test job outputs mode and shards. security_files and macos_files are space-separated paths for scripts/run-tests.mjs.
 // product_only is an anchored regular expression for scripts/ci-product-subset.mjs --only. All are empty unless the mode is some, so an empty value means
-// "the whole list" to the jobs; only a successful some on a PR supplies a selected list or shard count.
+// "the whole list" to the jobs; only a successful `some` on a pull_request or merge_group supplies a selected list or shard count.
 // Exit: 0 whenever a decision was written (a `whole` that comes from a failure included), 2 on a usage error.
 import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync, readdirSync } from "node:fs";
@@ -189,8 +192,8 @@ export function decideJob({ job, list, affected, failure, weights = {} }) {
   const missing = ["tests", "full", "changes", "uncovered"].filter((key) => !Array.isArray(affected[key]));
   if (missing.length) return whole([`affected-tests answered without ${missing.join(", ")}`]);
   const reasons = [];
-  // On PRs, `spans-packages` alone (e.g., 3 leaf plugins with zero uncovered files and no core/assembly/storage/delete rules)
-  // can safely run the union of wide-affected tests across those packages; `merge_group` always runs the full lists.
+  // `spans-packages` alone (leaf packages with zero uncovered files and no core/assembly/storage/delete rules)
+  // can safely run the union of wide-affected tests across those packages on both pull_request and merge_group (Decision 85).
   for (const item of affected.full) {
     if (item.rule === "spans-packages") continue;
     reasons.push(`affected-tests recommends the full suite (${item.rule}): ${item.detail}`);

@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // One FIFO for heavy local work across checkouts (docs/system/PARALLEL-DEVELOPMENT.md §5).
-// The kind describes the holder; builds, health checks and test batches contend for the same slots. The machine has one slot
-// unless MOLIS_WORK_SLOTS or the capacity file in the slot directory says more; one checkout never holds two slots at once,
-// because a build and a test in the same tree read each other's half-rebuilt dist.
+// The kind describes the holder; builds, health checks and test batches contend for the same slots. Under Decision 85, the
+// default capacity scales to 2..3 slots by CPU cores (`defaultSlotCapacity()`), overridden by `MOLIS_WORK_SLOTS` or the
+// capacity file in the slot directory; one checkout never holds two slots at once, because a build and a test in the same tree
+// read each other's half-rebuilt dist.
 //
 //   node scripts/machine-slot.mjs status                    who holds each slot and who waits
 //   node scripts/machine-slot.mjs capacity [<n>]            show or set how many slots this machine has

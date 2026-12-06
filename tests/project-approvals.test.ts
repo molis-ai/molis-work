@@ -893,6 +893,40 @@ test("权限服务：显式拒绝只由本人针对这一项的操作解除，�
   assert.equal(check(plugin), "allow", "本人在开关上打开才解除");
 });
 
+test("权限服务 C-10 C-11：copyGrantsFrom 按新插件声明能力求交复制允许、绝不复制 plugin:read-predecessor:*、保留全部显式拒绝", async (t) => {
+  const { open } = permissionLibrary(t), service = open();
+  const fromUuid = "0c4b7a52-3a51-4f0b-9a3e-1d9f1b6b7c11";
+  const toUuid = "7f1e2d3c-4b5a-4968-8776-655443322110";
+  const olderUuid = "11111111-2222-4333-8444-555555555555";
+  const fromKey = `plugin:${fromUuid}`, toKey = `plugin:${toUuid}`;
+  const declaredCap = capability.action("mail.send");
+  const undeclaredCap = capability.action("mail.delete");
+  const deniedCap = capability.action("mail.export");
+  const predCap = `plugin:read-predecessor:${olderUuid}`;
+
+  await service.recordGrant(me(), { scope: p1, subjectKey: fromKey, capability: declaredCap, origin: "explicit_grant", source: "approval_card" });
+  await service.recordGrant(me(), { scope: p1, subjectKey: fromKey, capability: undeclaredCap, origin: "explicit_grant", source: "approval_card" });
+  await service.recordGrant(me(), { scope: p1, subjectKey: fromKey, capability: predCap, origin: "action_as_grant", source: "install_consent" });
+  await service.recordGrant(me(), { scope: p1, subjectKey: fromKey, capability: deniedCap, origin: "explicit_grant", effect: "deny", source: "approval_card" });
+  // Target already carries its own explicit deny on declaredCap — copy must not lift it.
+  await service.recordGrant(me(), { scope: p1, subjectKey: toKey, capability: declaredCap, origin: "explicit_grant", effect: "deny", source: "approval_card" });
+  // Also test a second declared capability without target deny.
+  const declaredCleanCap = capability.action("mail.reply");
+  await service.recordGrant(me(), { scope: p1, subjectKey: fromKey, capability: declaredCleanCap, origin: "explicit_grant", source: "approval_card" });
+
+  const copied = await service.copyGrantsFrom(me(), fromUuid, toUuid, { capabilities: [declaredCap, declaredCleanCap, predCap] });
+  // Copies declaredCap (allow beside existing deny), declaredCleanCap (allow), and deniedCap (deny even though not in capabilities).
+  // Skips undeclaredCap (allow not in capabilities) and predCap (plugin:read-predecessor:* never transfers).
+  assert.equal(copied, 3);
+
+  const heir: PermissionSubject = { kind: "plugin", pluginUuid: toUuid };
+  assert.equal(service.check(ask(p1, heir, declaredCleanCap, "external_send")).verdict, "allow", "declared allow copied");
+  assert.equal(service.check(ask(p1, heir, undeclaredCap, "destructive")).verdict, "prompt", "undeclared allow not copied (C-11)");
+  assert.deepEqual(service.check(ask(p1, heir, predCap, "read")), { verdict: "deny", floorId: "explicit_deny", reasonKey: "permissions.deny.predecessor_not_held" }, "plugin:read-predecessor:* never copied and never falls through to scope_default (C-10)");
+  assert.equal(service.check(ask(p1, heir, deniedCap, "external_send")).verdict, "deny", "source explicit deny still carried over");
+  assert.equal(service.check(ask(p1, heir, declaredCap, "external_send")).verdict, "deny", "existing target deny is never lifted by copied allow");
+});
+
 test("权限服务：check 不碰盘，库只在第一次用与文件被替换后读一次；每页条数不是正整数就拒", async (t) => {
   const library = permissionLibrary(t), service = library.open();
   await service.recordGrant(me(), { scope: p1, subjectKey: pluginKey, capability: capability.action("notes.a"), origin: "explicit_grant" });

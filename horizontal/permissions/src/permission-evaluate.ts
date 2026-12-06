@@ -157,10 +157,10 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
     ? grants.find(scopeKey, spaceSubjectKey(partition), capabilities.dirWrite(folder)) : {};
   // A folder set to read-only is a deny on the space: no one writes into it, the person included, until the person sets it read-write.
   if (folderMode.deny) return deny("directory_read_only", "read_only");
-  const assetEdit = capability.startsWith("asset:edit:"), localAccess = capability.startsWith("local:");
+  const assetEdit = capability.startsWith("asset:edit:"), localAccess = capability.startsWith("local:"), predecessorRead = capability.startsWith("plugin:read-predecessor:");
   // The person's own act is itself the grant, past the floors and denies above; their external or destructive act needs the press on it that
   // the Host's protected entry signs into the call (`user_action`).
-  if (person && !localAccess && (!ASKS.has(effect) || caller.user_action !== undefined)) return { verdict: "allow", via: "action_as_grant" };
+  if (person && !localAccess && !predecessorRead && (!ASKS.has(effect) || caller.user_action !== undefined)) return { verdict: "allow", via: "action_as_grant" };
   // A file write or delete is answered by its folder first (SUP-03, spec §5.9 item 38, user 12-01): the Host resolves the path to the folder
   // it lies in and asks for `dir:write:<dir_id>` (`local_write` to write, `destructive` to delete or overwrite-move); `resourcePath` is there
   // for the floors only. Read-write is the person's allow on the space; without it nobody but the person writes or deletes there, and no
@@ -190,6 +190,8 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   }
   // Local files and network pass only on the stored allow the install asked for (never steps 3–4).
   if (localAccess) return deny("explicit_deny", "local_access");
+  // Reading a predecessor plugin's library/files passes only on the stored allow the install preview recorded (C-10, never steps 3–4).
+  if (predecessorRead) return deny("explicit_deny", "predecessor_not_held");
   // A platform service that runs a command, sends out or deletes (batch 113 P3) passes only on the lasting allow the person's install, enable
   // or add recorded: one in this space passed at step 2; one in the Home scope, kept only for a service that reaches this computer itself,
   // passes here (step 1 already refused a disabled plugin, C-09, and a deny). It is never the scope's default and never asked. A service that

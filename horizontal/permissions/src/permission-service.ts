@@ -97,7 +97,16 @@ function record(row: Row): PermissionGrantRecord {
  * in-memory index; `check` never touches the disk. Only the person's revocation (or a narrowing they choose) removes an allow, and it
  * tells `onRevoked` before returning (C-09). Uninstalling, reinstalling, restarting or upgrading removes nothing: there is no call for it.
  */
-export function createPermissionService(options: PermissionServiceOptions): UnifiedPermissionService {
+export interface CopyGrantsOptions {
+  /** When provided, only `allow` grants whose capability is in this set are copied (C-11); `deny` grants always carry over. */
+  readonly capabilities?: readonly string[];
+}
+
+export type LocalPermissionService = UnifiedPermissionService & {
+  copyGrantsFrom(caller: PermissionCaller, fromPluginUuid: PluginUuid, toPluginUuid: PluginUuid, options?: CopyGrantsOptions): Promise<number>;
+};
+
+export function createPermissionService(options: PermissionServiceOptions): LocalPermissionService {
   const now = options.now ?? (() => new Date());
   const listeners = new Set<(event: PermissionRevokedEvent) => void>();
   const onceGrants = new Map<string, OnceGrant>();
@@ -249,7 +258,7 @@ export function createPermissionService(options: PermissionServiceOptions): Unif
     current();
     return evaluatePermission(request, options.host, lookup);
   };
-  const service: UnifiedPermissionService = {
+  const service: LocalPermissionService = {
     check,
     holdsService: ({ plugin_uuid, space, permission, effect, use }) => {
       const principal = { kind: "plugin", plugin_uuid } as const, capability = capabilities.service(permission);
@@ -265,13 +274,18 @@ export function createPermissionService(options: PermissionServiceOptions): Unif
       const row = write(db => store(db, { ...input, origin: "action_as_grant" }, "allow"));
       return { grantId: row.grant_id };
     },
-    copyGrantsFrom: async (caller, from: PluginUuid, to: PluginUuid) => {
+    copyGrantsFrom: async (caller, from: PluginUuid, to: PluginUuid, copyOptions?: CopyGrantsOptions) => {
       requirePerson(caller);
+      const allowed = copyOptions?.capabilities ? new Set(copyOptions.capabilities) : undefined;
       return write(db => {
         // A copied allow never lifts a deny the successor already carries.
+        // Predecessor-read grants belong only to the specific pair that agreed to them (C-10) and never transfer.
+        // When `copyOptions.capabilities` is given, only `allow` rows declared by the successor are copied (C-11); `deny` rows still carry over.
         const source = pluginSubjectKey(from), target = pluginSubjectKey(to);
         let copied = 0;
         for (const row of [...byId.values()].filter(row => row.subject_key === source)) {
+          if (row.capability.startsWith("plugin:read-predecessor:")) continue;
+          if (row.effect === "allow" && allowed && !allowed.has(row.capability)) continue;
           const before = index.get(keyOf(row.scope_key, target, row.capability))?.[row.effect];
           store(db, { scope: scopeOf(row.scope_key), subjectKey: target, capability: row.capability, origin: row.origin, effect: row.effect,
             ...(row.source === null ? {} : { source: row.source as PermissionGrantRecord["source"] & string }),

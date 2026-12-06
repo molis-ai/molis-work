@@ -1,5 +1,7 @@
 export const SCHEDULE_STYLES = `
   .schedule-stage-chrome { pointer-events: auto; }
+  /* 「显示更多」 ends the list, under the last page it read. */
+  .schedule-more { align-self: center; margin: 8px auto 16px; display: flex; }
   [data-schedule-operation-input], [data-operation-review-input] {
     white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow: auto;
     font: 12px/1.6 var(--font-mono, monospace); color: var(--muted);

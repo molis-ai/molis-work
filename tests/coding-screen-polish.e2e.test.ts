@@ -192,10 +192,11 @@ test("POLISH-23 POLISH-24 POLISH-26 POLISH-27: 目录列让名字说话，准备
 
 test("POLISH-26: 环境有要处理的事时准备行展开并上琥珀；人收起后同一件事不再自动打开；处理完收回一行，新的事再打开", { timeout: 240_000 }, async t => {
   const opened = await openCoding(t); if (!opened) return;
-  const { evaluate, waitFor, start, click, afterAStateRead } = opened;
+  const { evaluate, waitFor, start, click, afterAStateRead, comeBack } = opened;
   await start("先看看环境");
   // The environment is what the page's state read says. The test turns one row on and off in that answer: the folder
-  // names a package manager and its dependencies are not installed, which waits on the person.
+  // names a package manager and its dependencies are not installed, which waits on the person. The folder changes outside
+  // Coding, so the page sees it the next time the person comes back to the window.
   await evaluate(`(()=>{const real=window.fetch;window.envAsks=false;
     window.fetch=async(input,init)=>{const path=String(input?.url||input);
       if((init?.method||'GET')!=='GET'||!/\\/state(\\?|$)/.test(path))return real(input,init);
@@ -213,6 +214,7 @@ test("POLISH-26: 环境有要处理的事时准备行展开并上琥珀；人收
   assert.equal(calm.chevron, 12, "折叠行的箭头和别处的折叠一样是 12px");
 
   await evaluate("window.envAsks=true");
+  await comeBack();
   await waitFor(`${fold}?.dataset.attention==='true'`, 20_000);
   await waitFor(`${fold}.getBoundingClientRect().height>${fold}.querySelector(':scope > summary').getBoundingClientRect().height+40`, 10_000);
   const asking = await look();
@@ -232,6 +234,7 @@ test("POLISH-26: 环境有要处理的事时准备行展开并上琥珀；人收
 
   // Handled: the line is the quiet one again, and stays as the person left it.
   await evaluate("window.envAsks=false");
+  await comeBack();
   await waitFor(`${fold}?.dataset.attention==='false'`, 20_000);
   const done = await look();
   assert.deepEqual([done.open, done.wash], [false, calm.wash], "处理完收回一行，琥珀退掉");
@@ -239,6 +242,7 @@ test("POLISH-26: 环境有要处理的事时准备行展开并上琥珀；人收
 
   // Something to handle again is news: it opens once more.
   await evaluate("window.envAsks=true");
+  await comeBack();
   await waitFor(`${fold}?.dataset.attention==='true'&&${fold}.open`, 20_000);
 });
 

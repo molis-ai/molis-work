@@ -232,7 +232,7 @@ test("Schedule's person-facing refusals name words under its own prefix, and eac
   // Batch 113 B2 (coordinator 12-04 option A): the Host's plugin-route exit reads these keys from Schedule's own packs, so an English or Japanese
   // page no longer gets a Chinese sentence. Driven through Schedule's real route handlers and clock parser, not by scanning its source.
   const actions: BoundActionClient = { discoverOne: async () => undefined, discover: async () => [], invoke: async () => ({}) as never };
-  const handlers = schedulePlugin.createScheduleRouteHandlers({ actions, changed: () => undefined });
+  const handlers = schedulePlugin.createScheduleRouteHandlers({ actions });
   const refusal = async (run: () => unknown): Promise<ActionError> => {
     try { await run(); } catch (error) { assert.ok(error instanceof ActionError); return error; }
     assert.fail("expected a refusal");
@@ -359,7 +359,7 @@ const pluginContext = (overrides: Partial<ActionExecutionContext> = {}): ActionE
   userContext({ actor_id: `plugin:${SCHEDULE_PLUGIN}`, audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, plugin_install_id: "install-1", ...overrides });
 const notUsed = (): never => { throw new Error("this port is not used by the test"); };
 const schedulePorts = (overrides: Partial<schedulePlugin.ScheduleActionPorts>): schedulePlugin.ScheduleActionPorts => ({
-  listJobs: notUsed, setEnabled: notUsed, recoverReminder: notUsed, listTasks: notUsed, getTask: notUsed, createTask: notUsed, updateTask: notUsed, archiveTask: notUsed, setTaskEnabled: notUsed, openTask: notUsed,
+  listJobs: notUsed, setEnabled: notUsed, recoverReminder: notUsed, listTasks: notUsed, pageTasks: notUsed, getTask: notUsed, createTask: notUsed, updateTask: notUsed, archiveTask: notUsed, setTaskEnabled: notUsed, openTask: notUsed,
   ...overrides,
 });
 const bindingOf = (handlers: readonly ActionHandlerBinding[], definition: { capability_id: string; version: number }): ActionHandlerBinding => {

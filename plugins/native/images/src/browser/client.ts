@@ -39,15 +39,13 @@ export function mountImages(host: ImagesHost): void {
   page.restoreDraft();
   page.syncGenerate();
   syncSaving(page);
-  const unsubscribe = host.onRefresh?.(event => refreshPage(page, event));
-  if (unsubscribe) life.own(unsubscribe);
+  life.own(host.onRefresh(event => refreshPage(page, event)));
   let firstVisit = true;
   life.whenVisible(signal => {
     page.s.connectionCardSignal = signal;
-    if (!firstVisit && unsubscribe) return;
-    const trigger = firstVisit ? "manual" : "visible";
+    if (!firstVisit) return;
     firstVisit = false;
-    void refreshPage(page, { trigger, signal }).catch((error: unknown) => {
+    void refreshPage(page, { trigger: "manual", signal }).catch((error: unknown) => {
       if (!signal.aborted) page.say(error instanceof Error && error.message ? error.message : uiText.text("images.error.request"), true);
     });
   });

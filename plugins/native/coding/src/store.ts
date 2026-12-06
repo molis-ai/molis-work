@@ -1,5 +1,5 @@
 import {CODING_HISTORY_SCHEMA_SQL,readCodingSavedHistory} from './saved-history.js';
-import { OVERVIEW_ROW_LIMIT, type PluginDatabase, type PluginDatabaseReader, type PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDatabase, PluginDatabaseReader, PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { codingOverviewRow } from "./home-background.js";
 import { codingStoreErrors } from "./store-errors.js";
 import { overviewRows } from "@molis-ai/molis-work-plugin-sdk";
@@ -8,6 +8,8 @@ import { codingLocalFailure } from "./words.js";
 import {CodingInputStore,CODING_INPUTS_SCHEMA_SQL} from './inputs.js';
 import type { CodingSessionEntry, CodingSessionState } from "./projection.js";
 import type { CodingPlanDraft } from "./plans.js";
+
+const BACKGROUND_TASK_SUMMARY_LIMIT = 500;
 
 /**
  * Coding's own table in the project database.
@@ -169,13 +171,13 @@ export class CodingSessionStore {
       `SELECT count(*) AS total FROM coding_sessions WHERE archived = 0 AND (state IN (${activeMarks}) OR steps_json IS NOT NULL OR background_json IS NOT NULL)`,
       [...CODING_ACTIVE_STATES],
     ) as { total: number }).total);
-    if (total > OVERVIEW_ROW_LIMIT) {
-      // Bound background_task rows to OVERVIEW_ROW_LIMIT: keep active sessions first, then newest updated_at, evicting older overflow rows before upserting.
+    if (total > BACKGROUND_TASK_SUMMARY_LIMIT) {
+      // Coding keeps active sessions first, then the most recently updated sessions.
       const all = backgroundSessionsOf(tx.all(
         `SELECT session_id, runtime_session_id, title, state, updated_at, steps_json, background_json FROM coding_sessions WHERE archived = 0 AND (state IN (${activeMarks}) OR steps_json IS NOT NULL OR background_json IS NOT NULL)`,
         [...CODING_ACTIVE_STATES],
       )).sort((a, b) => Number(b.active) - Number(a.active) || b.updated_at.localeCompare(a.updated_at) || a.session_id.localeCompare(b.session_id));
-      const evicted = all.slice(OVERVIEW_ROW_LIMIT);
+      const evicted = all.slice(BACKGROUND_TASK_SUMMARY_LIMIT);
       let evictedCurrent = false;
       for (const dropped of evicted) {
         rows.remove("background_task", dropped.session_id);

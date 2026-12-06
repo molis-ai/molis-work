@@ -1068,7 +1068,7 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
     readonly search?: string;
     readonly view: UiPageView<Element>;
     openView(selection: UiViewSelection): void;
-    onRefresh?(handler: (event: RefreshEvent) => void | Promise<void>): () => void;
+    onRefresh(handler: (event: RefreshEvent) => void | Promise<void>): () => void;
     invalidate?(target?: InvalidateTarget): void;
     connectionSlot(request: UiConnectionSlotRequest<Element>): Promise<UiConnectionSlotChoice | null>;
     connectionNeed(place: Element, target: UiConnectionNeedTarget, options?: {

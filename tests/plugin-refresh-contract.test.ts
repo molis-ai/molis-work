@@ -4,13 +4,17 @@ import test from "node:test";
 import { defineSearchEntriesAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_TABLE_SQL } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
-import { manifestAdvisories, parsePluginManifest, parsePluginPackageManifest, type InvalidateTarget, type ManifestAdvisory, type PluginRefreshPolicy } from "@molis-ai/molis-work-plugin-sdk";
+import { manifestAdvisories, parsePluginManifest, parsePluginPackageManifest, type InvalidateTarget, type ManifestAdvisory, type PluginRefreshPolicy, type RefreshEvent, type UiPluginClientHost } from "@molis-ai/molis-work-plugin-sdk";
 import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { DECLARATION_PLUGIN_ID, declarationManifest } from "./fixtures/declaration-manifest.js";
 
 // SLIM-20 / C-11. Adding either key to the public SDK type makes this constraint fail at compile time.
 type MustBeAbsent<Keys extends never> = Keys;
 export type InvalidationScopeComesFromTheCaller = MustBeAbsent<Extract<"plugin_uuid" | "partition_id", keyof InvalidateTarget>>;
+
+// SLIM-20: both the subscription and its handler are required on the public refresh port.
+type WithRefreshHandler<Args extends [handler: (event: RefreshEvent) => void | Promise<void>]> = Args;
+export type RequiredRefreshRegistration = WithRefreshHandler<Parameters<UiPluginClientHost["onRefresh"]>>;
 
 const kinds = [{ kind: "note", title: "Note", surface: "notes" }];
 const indexNotes = defineSearchEntriesAction("notes.index", 1, kinds, "Notes", []);

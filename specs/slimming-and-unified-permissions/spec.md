@@ -572,6 +572,8 @@ export interface UnifiedPermissionService {
    - `services.ui.invalidate(target?)` 和帧内 `host.invalidate(target?)` 的范围取自可信调用上下文。目标可含 `topics`、`subjects`、`revision` 和诊断用的 `reason`。无参等于 `{ topics: ["self"] }`。其余主题为 `view:<id>` 或 `home | overview | search | mainline | badges`。没有接收面时静默完成。插件未声明视图时，构建期给提醒。停用后调用仍拒绝（`C-09`）。
    - `operation: "command"` 成功后按 `action.invalidates` 通知，缺省为 `["self"]`，显式 `[]` 表示不刷新，取代 `view_changed: false`。发起页自己重读，外壳跳过回声。帧用 `host.onRefresh` 接收 `{ trigger, target?, signal }`，同一面串行处理，隐藏时合并待办，撤权或卸载时中止。非 iframe 面在根元素接收不冒泡的 `molis-work:view-refresh`。
    - X1-05 / W1-02：页面宿主从 `@molis-ai/molis-work-plugin-sdk/refresh` 导入 `createRefreshHandlers` 实现 `host.onRefresh`。SDK 的 `/browser` 构建产物保持零依赖，`srcdoc` 页面可单独加载 `browser.js`。
+   - SLIM-20（#2654）：声明刷新的插件视图在挂载时直接注册必传的 `host.onRefresh(handler)`。Todo、Goals 与 Images 页面通过推送及重新可见事件刷新。Todo 主线按 Manifest 每分钟重算到期事项，因为时间流逝本身就能改变结果。
+   - UPP-34（#2654）：插件决定每类总览保留哪些行。SDK 分库写入与宿主主库写入都能提交第 501 行，宿主在同一只读快照中分批读完该安装的全部摘要。验收核对索引中的完整 ID 列表，以及 Todo 新建提醒、整理和 Images 恢复。公开分页合同由 L1（#2641）交付。
    - 外壳按 `navigator.locks` 选主，经 BroadcastChannel 分发一条 SSE。失效帧带 `seq, partition_id, plugin_uuid, topics` 及可选的 `subjects, revision, origin_page`。聚合面按插件、分区和修订号缓存切片，搜索按 `search` 失效与修订号重列。首页首屏等待 3 秒、最多 4 路并发读取，主线每来源先等 5 秒，迟到的切片经 SSE 补送。首屏调度与已打开窗格的 4 个隐藏帧保活属于资源参数。框区数量按 Q6 放开，仅挂载可见框区。断线无法补发时的 `reset` 仅给可见且已注册回调的面送 `trigger: "invalidated"`、不带 target。聚合面只标脏带修订号的切片，下次打开核对。启用或停用插件的 `directory` 帧让目录原地更新。原有 attention 推送与 S21 OAuth 完成按本批范围接入。
    - X1-02 / X1-09：宿主按帧通过发布安装的本地只读动作核实对象。独立的帧可先完成并取得投递序号。实时与重放均在写出前同步检查会话、账号、来源、分区和当前安装。迟到补推只给原会话和读取分区。续传游标含宿主启动标识和序号，启动标识不符或历史缺口立即发 reset。
    - X1-10：分区日志提交后，外壳经同一条 SSE 收到 attention 并重读当前地址。首读期间切换显示面、主从窗口交接或收到 reset 时，当前页面的工作栏能追到主人数据。真实验收沿用 P1-1 的 Feed 办完计数和交付操作。

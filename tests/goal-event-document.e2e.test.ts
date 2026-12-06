@@ -79,8 +79,6 @@ test("event document writes planning, report, concern, decision and closure thro
   }
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
-  // The board's real 4-second refresh: since #150 it is a polled timeout (the UI lifecycle's poll), not an interval.
-  await command("Page.addScriptToEvaluateOnNewDocument", { source: `(()=>{const original=window.setTimeout;window.setTimeout=function(fn,ms,...args){if(ms===4000&&typeof fn==='function')window.__refreshTick=fn;return original.call(this,fn,ms,...args);};})()` }, sessionId);
   await navigate(() => command("Page.navigate", { url: origin + prefix + "/goals/" + encodeURIComponent(goalId) }, sessionId));
     await browser.openGoalWork();
   await waitDom(`document.querySelector('[data-goal-event-document]')?.dataset.goalView === ${JSON.stringify(goalId)}`);
@@ -223,26 +221,23 @@ test("event document writes planning, report, concern, decision and closure thro
   assert.ok(retryKey);
   const beforeReviewCursor = app.goalEvents.readState(DEMO_PROJECT_ID, goalId).goal_event_cursor;
   await evaluate(`(() => {
-    if (typeof window.__refreshTick !== "function") throw new Error("Missing real refresh callback");
     const real = window.fetch.bind(window);
-    let once = true, boardReads = 0;
-    // Run the real refresh now and wait for the board reads it starts, as the old awaited interval callback did.
-    const refreshNow = async () => {
-      window.__refreshTick();
-      await new Promise(resolve => setTimeout(resolve, 0));
-      while (boardReads > 0) await new Promise(resolve => setTimeout(resolve, 20));
-    };
     window.fetch = async (input, init) => {
-      const board = String(input).includes("/api/board");
-      if (board) boardReads += 1;
-      try {
-        const response = await real(input, init);
-        if (once && String(input).endsWith("/event-state")) {
-          once = false;
-          await refreshNow();
-        }
-        return response;
-      } finally { if (board) boardReads -= 1; }
+      const response = await real(input, init);
+      if (String(input).endsWith("/event-state")) {
+        window.fetch = real;
+        // Deliver a directory refresh during conflict review. Release the review response when Goals applies the projection.
+        const tree = document.querySelector("[data-tree-scroll]");
+        const applied = new Promise(resolve => {
+          const observer = new MutationObserver(() => { observer.disconnect(); resolve(); });
+          observer.observe(tree.querySelector("[data-goal-list-view]") ?? tree, { childList: true });
+        });
+        document.querySelector('[data-work-surface="goals"]').dispatchEvent(new CustomEvent("molis-work:view-refresh", {
+          detail: { trigger: "invalidated", target: { topics: ["view:tree"] } },
+        }));
+        await applied;
+      }
+      return response;
     };
   })()`);
   await click("[data-conflict-retry]");

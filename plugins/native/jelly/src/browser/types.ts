@@ -4,7 +4,7 @@ import type { JellyCategory, JellyItem, JellyNote, JellyOccurrence, JellySeries 
 export type { JellyCategory, JellyItem, JellyNote, JellyOccurrence, JellySeries };
 /** What the workbench hands the Jelly page: its own actions, the shared toast (with 「撤销」), and how a refused read is said. */
 type PageHost = UiPluginClientHost<HTMLElement, HTMLDialogElement>;
-export type JellyHost = Pick<PageHost, "invokeAction" | "showToast" | "readRefusal"> & Required<Pick<PageHost, "onRefresh">>;
+export type JellyHost = Pick<PageHost, "invokeAction" | "showToast" | "readRefusal" | "onRefresh">;
 /** A failed action: the Host's Error with its `code`, HTTP `status` and, for a conflict, which row and its revision now. */
 export type Failure = Error & { status?: number; code?: string; details?: { id?: string; revision?: number } };
 export type NoteSummary = Pick<JellyNote, "id" | "title" | "day" | "revision" | "updated_at"> & { excerpt: string };

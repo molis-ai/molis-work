@@ -69,6 +69,6 @@ export const imagesManifest: PluginManifest = {
     },
     contributions: [IMAGES_UI_CONTRIBUTION_ID],
     views: [{ view_id: "directory", slot: "navigator", title: "图片", title_text: { key: "images.directory.view-directory" }, contribution_id: IMAGES_UI_CONTRIBUTION_ID, icon: "image", hue: "pink", order: 60, group: "make",
-      refresh: { interval_ms: 2500, revalidate_on_visible: true } }],
+      refresh: { revalidate_on_visible: true } }],
   },
 };

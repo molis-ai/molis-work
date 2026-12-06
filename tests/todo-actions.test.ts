@@ -50,7 +50,7 @@ test("manifest parses, every action runs in its partition and delete is the only
   assert.equal(manifest.search?.sources?.[0]?.list_action, actions.searchEntries.capability_id);
   assert.deepEqual(manifest.search?.sources?.[0]?.refresh, { revalidate_on_visible: true });
   assert.deepEqual(manifest.mainline, { events_action: actions.workEvents.capability_id, refresh: { interval_ms: 60_000, revalidate_on_visible: true } });
-  assert.deepEqual(manifest.ui.views?.find(view => view.view_id === "todo")?.refresh, { interval_ms: 4_000, revalidate_on_visible: true });
+  assert.deepEqual(manifest.ui.views?.find(view => view.view_id === "todo")?.refresh, { revalidate_on_visible: true });
   assert.deepEqual(actions.remove.action.invalidates, ["self", "search"]);
   for (const definition of todoManifest.actions!) assert.equal(definition.action.scope, "project", definition.capability_id);
   const irreversible = todoManifest.actions!.filter(definition => isIrreversible(definition.action.effect)).map(definition => definition.capability_id);

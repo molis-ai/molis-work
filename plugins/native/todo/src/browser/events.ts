@@ -114,7 +114,7 @@ export function listen(page: TodoPage): void {
       page.showNote(error.message, { error: true });
     });
   });
-  page.host.scope.own(page.host.onRefresh!(event => refreshTodoPage(page, event)));
+  page.host.scope.own(page.host.onRefresh(event => refreshTodoPage(page, event)));
   window.addEventListener("beforeunload", (event) => { if (state.dirtyKeys.size || state.saving) { event.preventDefault(); event.returnValue = ""; } });
 }
 

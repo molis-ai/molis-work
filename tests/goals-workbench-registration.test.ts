@@ -39,6 +39,10 @@ test("RAC-2091 and APR-19 project rule settings use the shared authorization sty
 });
 
 test("RAC-2092 PCL-01 the shell's page script takes Goals' page client from the registration, once, without naming the plugin", () => {
+  // SLIM-20: both mounted views refresh on return and receive changes through the shell's push subscription.
+  for (const id of ["stage", "tree"]) {
+    assert.deepEqual(registration.manifest.ui?.views?.find(view => view.view_id === id)?.refresh, { revalidate_on_visible: true });
+  }
   const script = workbenchClientSource(), client = goals.pageClient!;
   assert.equal(typeof client, "string");
   assert.equal(Object.hasOwn(goals, "pageClients"), false, "the factories-by-name field is gone (no old field kept)");

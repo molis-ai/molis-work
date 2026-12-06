@@ -13,7 +13,7 @@ export interface Scope extends UiClientScope {
 
 /** What the workbench hands the brief page's client. */
 export type WorkBriefHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>,
-  "root" | "mount" | "invokeAction" | "view" | "readRefusal" | "projectTitle" | "projectId"> & Required<Pick<UiPluginClientHost, "onRefresh">> & {
+  "root" | "mount" | "invokeAction" | "view" | "readRefusal" | "projectTitle" | "projectId" | "onRefresh"> & {
   mountPluginClient(root: HTMLElement): Scope | null;
 };
 

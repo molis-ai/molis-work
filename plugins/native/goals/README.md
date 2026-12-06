@@ -14,7 +14,7 @@ Host 注入各 Module 的公开端口，Goals 用 `createGoalsApplication` 在�
 
 ## 从哪里读代码
 
-`goals.stage.read@1` 的 `projection: "collection"` 只读取目录和创建选项。Goals 页面经 `host.onRefresh` 接收刷新。目录失效时重读集合，指定 Goal 的交付物或成果输入发生变化时只重读显示该 Goal 的正文。完整刷新保留选中目标和未提交的表单，取消的读取会在更新画面前退出。舞台和导航在 Manifest 中声明可见时刷新及 4 秒间隔，首页、搜索和主线在可见时重读本插件提供的本地数据。
+`goals.stage.read@1` 的 `projection: "collection"` 只读取目录和创建选项。Goals 页面经 `host.onRefresh` 接收刷新。目录失效时重读集合，指定 Goal 的交付物或成果输入发生变化时只重读显示该 Goal 的正文。完整刷新保留选中目标和未提交的表单，取消的读取会在更新画面前退出。舞台和导航接收变更推送，并在重新可见时刷新，首页、搜索和主线在可见时重读本插件提供的本地数据。
 
 `goals.relations.list`、`goals.trash.list`、`goals.inputs.list`、`goals.deliverables.list`、`goals.deliverables.candidates` 和 `goals.artifact_inputs.list` 接受 `cursor`、`page_size`，返回 `items` 和 `next_cursor`。省略游标从第一页读起，返回 null 表示读完。关系和回收站还返回当前记录游标 `observed_event_cursor`。收尾表单分别读完交付物和可固定的资料，固定资料的来源按读取者当前权限还原。
 

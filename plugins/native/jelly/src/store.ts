@@ -1,5 +1,5 @@
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { OVERVIEW_ROW_LIMIT, OVERVIEW_TABLE, type PluginDatabaseTransaction, type PluginSqlRow } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_TABLE, type PluginDatabaseTransaction, type PluginSqlRow } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { JellyCategory, JellyItem, JellyNote, JellyOccurrence, JellySeries } from "./contract.js";
 import { JELLY_UNCATEGORIZED_ID, assertJellyDateRange, compareJellyOccurrences, compareOccurrenceOrder, jellyAddDays, jellyDate, jellyOccurrences, occurrenceOrder, validateJellyEntry, validateJellySeries, type JellyCategoryIds, type OccurrenceOrder } from "./calendar.js";
@@ -7,7 +7,7 @@ import { cursorFields, JELLY_PAGE_SIZE, pageOf, pageSize } from "./pagination.js
 import { jellyAssert, jellyErrors } from "./error.js";
 import type { OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
 import { JELLY_DATABASE } from "./database.js";
-import { removeJellyOverview, removeJellySeriesOverview, writeJellyOverview, writeJellySeriesOverview } from "./overview.js";
+import { JELLY_EVENT_SUMMARY_LIMIT, removeJellyOverview, removeJellySeriesOverview, writeJellyOverview, writeJellySeriesOverview } from "./overview.js";
 export { JELLY_DATABASE };
 
 /** The one category every calendar has. It is a row only once someone changes its colour; until then it is this. */
@@ -83,7 +83,7 @@ export function refillJellyOverview(db: ProjectionDatabase, catchUp = false): vo
 /** Local and replicated changes share the same bounded projection and fill a freed slot before the transaction commits. */
 export function updateJellyOverview<K extends JellyRowKind>(db: ProjectionDatabase, kind: K, id: string, row: JellyRows[K] | null, replacing: boolean): void {
   if (kind !== "item" && kind !== "series") return;
-  const wasFull = replacing && db.get(`SELECT 1 FROM ${OVERVIEW_TABLE} WHERE kind = 'event' LIMIT 1 OFFSET ?`, [OVERVIEW_ROW_LIMIT - 1]);
+  const wasFull = replacing && db.get(`SELECT 1 FROM ${OVERVIEW_TABLE} WHERE kind = 'event' LIMIT 1 OFFSET ?`, [JELLY_EVENT_SUMMARY_LIMIT - 1]);
   if (kind === "item") {
     if (row) writeJellyOverview(db, row as JellyItem); else removeJellyOverview(db, id);
   } else {

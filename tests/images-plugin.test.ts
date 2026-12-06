@@ -19,6 +19,7 @@ import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 test("图片插件通过Manifest进入导航和市场（分区插件），客户端可解析", () => {
   assert.equal(parsePluginManifest(imagesManifest).plugin_uuid, "9be7b865-e8f0-45b5-9a69-56d79237ad94");
   assert.equal(typeof imagesManifest.databases?.partition?.schema, "string");
+  assert.deepEqual(imagesManifest.ui?.views?.find(view => view.view_id === "directory")?.refresh, { revalidate_on_visible: true }, "SLIM-20: job changes arrive by push");
   installHostUiText();
   runWithLocale("zh", () => {
     assert.equal(pluginMarketCards(builtinMarketDirectory()).find(card => card.id === "images")?.runtime_id, imagesManifest.plugin_uuid);

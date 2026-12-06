@@ -309,8 +309,7 @@ export function pageHooks(parts: HookParts) {
   const run = () => {
     relation.updateRelationPreviews();
     relation.updateAllRelationFormPreviews();
-    const unsubscribe = host.onRefresh?.(refresh.onRefresh);
-    if (unsubscribe) lifetime().own(unsubscribe);
+    lifetime().own(host.onRefresh(refresh.onRefresh));
   };
 
   return {

@@ -48,7 +48,11 @@ export interface PluginDatabaseConnections<Connection extends PluginDatabaseConn
   readonly approvalRules?: NonNullable<PluginProjectDatabase["approvalRules"]>;
   readonly approvalHistory?: NonNullable<PluginProjectDatabase["approvalHistory"]>;
   joinProjectDecision?(decision: ProjectReviewCommit, assertCurrent: () => void): ProjectTrustedDecision;
-  freezeProjectOutcome?(decision: ProjectTrustedDecision): void;
+  freezeProjectOutcome?(decision: ProjectTrustedDecision): ProjectTrustedDecision | void;
+  /** Called immediately after the plugin's WAL transaction commits (before marking the decision submitted), to persist the platform review record. */
+  commitProjectOutcome?(decision: ProjectTrustedDecision): void;
+  /** Called whenever a write transaction finishes (commit or rollback), so per-transaction state never leaks. */
+  transactionEnded?(): void;
   /** Told after a transaction that changed rows committed (the Host's change word to its pages, WLN-27); never fails the write. */
   committed?(): void;
   /**
@@ -184,13 +188,14 @@ export function pluginDatabaseClient<Connection extends PluginDatabaseConnection
       binding = bindPluginTransaction(handle, client, check, hooks);
       if (decision) record = connections.joinProjectDecision!(decision, check);
       const value = requireSynchronous(write(handle as PluginProjectDatabaseTransaction), "插件数据库事务必须同步完成，不能包含异步等待");
-      if (record) connections.freezeProjectOutcome?.(record);
+      if (record && connections.freezeProjectOutcome) record = connections.freezeProjectOutcome(record) ?? record;
       return value;
     }, {
       check,
       rollbackFailed: error => hostLog.error("plugin_database", "rollback_failed", error),
-      ended: () => { active = false; binding?.close(); },
+      ended: () => { active = false; binding?.close(); connections.transactionEnded?.(); },
       committed: () => {
+        if (record) connections.commitProjectOutcome?.(record);
         if (wrote || record) try { connections.committed?.(); } catch { /* the write is done */ }
         decisionControl?.submit();
       },

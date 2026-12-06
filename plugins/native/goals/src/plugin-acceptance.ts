@@ -1,6 +1,6 @@
 import { acceptanceActions, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginActionClient, PluginExecutionControl, PluginProjectDatabase } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginActionClient, PluginDatabase, PluginExecutionControl } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { GoalHungRequirement } from "./contract/goals.js";
 import { GOALS_ACCEPTANCE_READERS } from "./event-command-actions.js";
 import { goalAcceptanceSubject } from "./goal-event-application.js";
@@ -25,7 +25,7 @@ export function goalsAcceptanceWiring(deps: {
   actions: Pick<PluginActionClient, "invoke">;
   control: (caller: ActionExecutionContext) => PluginExecutionControl;
   sqlite: PluginSqlite;
-  database: PluginProjectDatabase;
+  database: PluginDatabase;
   goalIds: () => string[];
 }): { requirementsHung: (goal: { goal_id: string }, requirements: GoalHungRequirement[]) => void; window: GoalsProjectWindow; before: ReadonlyMap<string, Prepare>;
   read: (caller: ActionExecutionContext, goalIds: readonly string[]) => Promise<Map<string, AcceptanceView> | undefined> } {
@@ -58,7 +58,7 @@ export function goalsAcceptanceWiring(deps: {
     } catch { /* The Goal stands; what is not hung shows on its page. */ }
   };
   const window: GoalsProjectWindow = {
-    read: body => sqlite.read(database, body, database.journal),
+    read: body => sqlite.read(database, body, database.journal ?? null),
     write: async (caller, body) => {
       let hung: typeof hanging = [];
       const result = await database.transaction(() => caller.beforeEffect(), transaction => sqlite.write(transaction, () => {

@@ -1,5 +1,5 @@
 import { MolisWorkLocalHost, discoverRuntimeSyncCollections, molisWorkHostProjectReference, projectApprovalSyncSelection,
-  runningProjectPlatform } from '@molis-ai/molis-work-app-local-host';
+  runningPluginPlatform } from '@molis-ai/molis-work-app-local-host';
 import { goalsManifest } from '@molis-ai/molis-work-plugin-goals';
 import { openMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import { ensureStorageSpace } from '@molis-ai/molis-work-storage';
@@ -28,7 +28,7 @@ export function runtimeGoalSync(home:string,spaceId:string,userId:string,authori
       await catalogAccess.warm();
       // The person explicitly opens these test projects before passive synchronization discovery.
       for(const project of await withCatalog({homeDirectory:home},catalog=>catalog.listProjects()))
-        await host.withProject(molisWorkHostProjectReference({databasePath:project.database_path,projectId:project.project_id}),async runtime=>{const platform=await runningProjectPlatform(runtime.store,runtime.project_id);if(platform?.supervisor.state(goalSyncSelection.plugin_uuid)?.status!=='running')throw new Error('GOAL_RUNTIME:'+JSON.stringify(platform?.supervisor.state(goalSyncSelection.plugin_uuid)));}, {activatePlugins:true});
+        await host.withProject(molisWorkHostProjectReference({databasePath:project.database_path,projectId:project.project_id}),async runtime=>{const platform=await runningPluginPlatform(runtime.store,runtime.project_id,goalSyncSelection.plugin_uuid);if(platform?.supervisor.state(goalSyncSelection.plugin_uuid)?.status!=='running')throw new Error('GOAL_RUNTIME:'+JSON.stringify(platform?.supervisor.state(goalSyncSelection.plugin_uuid)));}, {activatePlugins:true});
       await authority.refresh();current=(await discoverRuntimeSyncCollections(home,spaceId,host,withCatalog,authorize)).find(row=>row.selection.plugin_uuid===goalSyncSelection.plugin_uuid&&row.selection.collection_id===goalSyncSelection.collection_id);if(current)current=authority.bind(current);},
     withReplica:run=>required().withReplica(run),prepare:async(event,options)=>required().prepare(event,options),
     content:{encode:(...args)=>required().content!.encode(...args),decode:(...args)=>required().content!.decode(...args)},

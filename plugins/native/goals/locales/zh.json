@@ -1102,6 +1102,7 @@
     "goals.actions.items-create.title": "建成目标",
     "goals.actions.items-create.description": "按给出的名称新建一个目标供主线使用；同一请求编号只创建一条。",
     "goals.actions.items-next.title": "读取目标下一步",
-    "goals.actions.items-next.description": "一次读出多条目标各自的下一步（等待你决定的事项或最近进展里的下一步）；已完成或已取消的目标没有下一步，只读。"
+    "goals.actions.items-next.description": "一次读出多条目标各自的下一步（等待你决定的事项或最近进展里的下一步）；已完成或已取消的目标没有下一步，只读。",
+    "goals.project-deletion.data": "项目里的目标、关系、进展与治理记录"
   }
 }

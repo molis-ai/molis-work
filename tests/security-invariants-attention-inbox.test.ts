@@ -59,8 +59,10 @@ const refOf = (entry: { owner_plugin_uuid: string; entry_id: string }) => ({ own
 
 /** A type in the owner's own words (batch 44 C8): the kind of object it refers to and the reason it gives. */
 const declaredSubject = (type: string) => ({ type, object_kind: type === "goal_decision" ? "goal" : "source", reasons: [{ id: type }] });
+const SHARED_TEST_DATABASE = { version: 1, schema: "CREATE TABLE t (id TEXT PRIMARY KEY);", read_permission: "storage:private", write_permission: "storage:private" };
+const sharedGoalsManifest: PluginManifest = { ...goalsManifest, databases: { project: SHARED_TEST_DATABASE } };
 const manifestOf = (pluginId: string, attention: { subjects: readonly string[]; waiting?: readonly string[] }): PluginManifest =>
-  ({ ...goalsManifest, plugin_uuid: pluginId, attention: { ...attention, subjects: attention.subjects.map(declaredSubject) } }) as PluginManifest;
+  ({ ...sharedGoalsManifest, plugin_uuid: pluginId, attention: { ...attention, subjects: attention.subjects.map(declaredSubject) } }) as PluginManifest;
 
 // An owner's own entries carry no owner or project: the platform knows both from where it reads them. A writer that names either in its input is
 // refused before anything is written (S-68 ATTN-OWNER-02), as the shared-library join refuses it.
@@ -85,7 +87,7 @@ test("RAC-807 (a)(b)(c) the merged read is each declaring owner's own entries as
     // 「同意，默认显示（推荐）」); only the person's explicit deny hides it, which needs the Home's permission service and is
     // asserted in "RAC-807 (a)(e) an owner's own library". One was granted but declares nothing.
     data.install(manifestOf(UNGRANTED, { subjects: ["goal_decision"], waiting: ["goal_decision"] }), "running", { grants: [] });
-    const { attention: _declared, ...silent } = goalsManifest;
+    const { attention: _declared, ...silent } = sharedGoalsManifest;
     data.install({ ...silent, plugin_uuid: UNDECLARING } as PluginManifest);
     const waiting = data.entry("goal_decision", "goal-1", OWNER_A);
     const quiet = data.entry("source_fault", "source-1", OWNER_A);
@@ -233,7 +235,7 @@ test("RAC-808 the Runtime Inbox follows the Manifests of the running installatio
 
   // No installation declares anything yet (the Inbox itself declares no kind of another's): nothing.
   assert.deepEqual(await inbox.listed(), []);
-  inbox.install(goalsManifest);
+  inbox.install(sharedGoalsManifest);
   assert.deepEqual(await inbox.listed(), idsOf([goalsRow]), "the owner's own declaration opens its own row");
   // Plugins that declare the same kind without `waiting` stay their own: Goals' declaration is Goals', and a quiet plugin has none.
   inbox.install(manifestOf(OWNER_B, { subjects: ["goal_decision"] }));
@@ -242,7 +244,7 @@ test("RAC-808 the Runtime Inbox follows the Manifests of the running installatio
   for (const row of [otherRow, quietRow]) await hidden(row);
 
   // The declaration holds while the installation is not switched off.
-  inbox.install(goalsManifest, "disabled");
+  inbox.install(sharedGoalsManifest, "disabled");
   assert.deepEqual(await inbox.listed(), []);
   await hidden(goalsRow);
 });
@@ -250,7 +252,7 @@ test("RAC-808 the Runtime Inbox follows the Manifests of the running installatio
 test("RAC-808 an owner stopped after the Runtime Inbox admitted a call is gone from what that call reads or changes", async t => {
   const inbox = await runtimeInbox(t);
   const goalsRow = inbox.entry("goal_decision", "goal-1", GOALS_PLUGIN_ID);
-  inbox.install(goalsManifest);
+  inbox.install(sharedGoalsManifest);
   // At every point a list asks whether the call still stands before its entries are read, Goals stops then: the list that follows does
   // not show its row. The last such point is the platform's read gate (`plugin-attention-service`); the checks after it are the
   // delivery checks of a list already read, and a stop there cannot reach back into it, so they do not count (user 2026-11-12).
@@ -258,24 +260,24 @@ test("RAC-808 an owner stopped after the Runtime Inbox admitted a call is gone f
   await inbox.listed(inbox.caller(asked => { probe = asked; if ((new Error().stack ?? "").includes("plugin-attention-service.")) lastRead = asked; }));
   assert.ok(lastRead >= 1 && probe >= lastRead, `a list asks its caller at least once before it reads (${lastRead} of ${probe})`);
   for (let at = 1; at <= lastRead; at += 1) {
-    inbox.install(goalsManifest);
-    assert.deepEqual(await inbox.listed(inbox.caller(asked => { if (asked === at) inbox.install(goalsManifest, "disabled"); })), [], `stopped at check ${at}`);
+    inbox.install(sharedGoalsManifest);
+    assert.deepEqual(await inbox.listed(inbox.caller(asked => { if (asked === at) inbox.install(sharedGoalsManifest, "disabled"); })), [], `stopped at check ${at}`);
   }
   // A status change admitted while Goals ran, with Goals switched off at any of its later checks, changes nothing: the entry is read again
   // in the write that would record the handling. A stop inside that write's own transaction would be part of it, so it is passed over.
-  inbox.install(goalsManifest);
+  inbox.install(sharedGoalsManifest);
   let checks = 0;
   await inbox.setStatus(inbox.caller(asked => { checks = asked; }), goalsRow, "done");
   await inbox.setStatus(inbox.caller(), goalsRow, "open");
   assert.ok(checks >= 2, "a status change asks its caller before it reads and before it writes: " + checks);
   let refused = 0;
   for (let at = 1; at <= checks; at += 1) {
-    inbox.install(goalsManifest);
+    inbox.install(sharedGoalsManifest);
     const before = inbox.state();
     let stopped = false;
     const outcome = await inbox.setStatus(inbox.caller(asked => {
       if (asked !== at || inbox.store.db.inTransaction) return;
-      inbox.install(goalsManifest, "disabled"); stopped = true;
+      inbox.install(sharedGoalsManifest, "disabled"); stopped = true;
     }), goalsRow, "done").then(() => null, (error: unknown) => error);
     if (!stopped) {
       await inbox.setStatus(inbox.caller(), goalsRow, "open");
@@ -291,7 +293,7 @@ test("RAC-808 an owner stopped after the Runtime Inbox admitted a call is gone f
 
 test("S-attention-handling the person's handling holds by revision: a time, a content change or a revision the owner forges does not undo it", async t => {
   const inbox = await runtimeInbox(t);
-  inbox.install(goalsManifest);
+  inbox.install(sharedGoalsManifest);
   const row = inbox.entry("goal_decision", "goal-1", GOALS_PLUGIN_ID);
   const owned = () => inbox.attention.query.get(PROJECT, row.entry_id);
   const shown = async () => (await inbox.entries()).find(entry => entry.entry_id === row.entry_id);

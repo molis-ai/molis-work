@@ -2,7 +2,7 @@ import { PROJECT_DATABASE_BASELINE, pluginSyncDatabaseDeclaration, type LocalPro
 import { governanceSqlite, withLibraryPartition } from "./governance-sqlite.js";
 import type { GovernanceSqliteDatabase } from "./goals-modules.js";
 import { GOALS_PLUGIN_ID, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
-import { sqliteBaselineTriggers, replicaTriggerDefinitions } from "@molis-ai/molis-work-storage";
+import { describeSqliteBaseline, sqliteBaselineTriggers, replicaTriggerDefinitions } from "@molis-ai/molis-work-storage";
 import { pluginStatementGuard } from "@molis-ai/molis-work-plugin-runtime";
 
 /** The platform handle Goals and Governance run over once they are a plugin; tests reach it here so no test file names the package for it. */
@@ -29,12 +29,11 @@ export interface PluginLegalSql {
 const writes = (sql: string): boolean => /^\s*(insert|update|delete|replace)\b/i.test(sql);
 
 export function pluginLegalSql(store: LocalProjectDatabase): PluginLegalSql {
-  const record = store.pluginDatabases.get(GOALS_PLUGIN_ID)?.record;
-  if (!record) throw new Error("Goals' tables were not recorded for this library");
   // Match the Host's admitted baseline, never trust trigger SQL read from the tested database itself.
-  const declaration = pluginSyncDatabaseDeclaration(goalsManifest, goalsManifest.databases!.project!);
+  const partition = goalsManifest.databases!.partition!;
+  const record = { plugin_id: GOALS_PLUGIN_ID, version: 1, objects: Object.keys(describeSqliteBaseline(partition).tables).sort(), created_at: "2026-10-23T00:00:00.000Z" };
   const triggers = new Map([...sqliteBaselineTriggers(PROJECT_DATABASE_BASELINE.schema),
-    ...replicaTriggerDefinitions(store.db), ...sqliteBaselineTriggers(declaration.schema, PROJECT_DATABASE_BASELINE.schema)]);
+    ...replicaTriggerDefinitions(store.db), ...sqliteBaselineTriggers(partition.schema, PROJECT_DATABASE_BASELINE.schema)]);
   const guard = pluginStatementGuard(store.db, record, triggers);
   const stats: PluginLegalSql["stats"] = { checked: 0, savepoints: 0 };
   const statement = (sql: string) => new Proxy(store.db.prepare(sql), {

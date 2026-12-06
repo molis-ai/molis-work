@@ -890,7 +890,7 @@ test("HTTP create receipt has no retired state aliases and covers requirements a
     for (const field of ["definition_state", "decomposition_state", "fulfillment_state"]) {
       assert.equal(Object.hasOwn(created.goal, field), false);
     }
-    const finalCursor = Number(store.db.prepare("SELECT MAX(seq) AS n FROM events WHERE project_id=?").get(BOARD)?.n);
+    const finalCursor = Number(app.goalsStore.db.prepare("SELECT MAX(seq) AS n FROM events WHERE project_id=?").get(BOARD)?.n);
     assert.equal(created.observed_event_cursor, finalCursor);
     const replayResponse = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals`, {
       method: "POST",
@@ -1202,7 +1202,7 @@ test("W3-02-H-02 Goals HTTP saves stale configuration edits and leaves facts int
   const path = "/projects/" + encodeURIComponent(project.project_id) + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals";
   const created = await served.web.post<{ goal: { goal_id: string } }>(path, { title: "保存原事实", idempotency_key: "create" });
   const goalId = created.goal.goal_id;
-  const facts = () => host.withProject(project.reference, runtime => ({ events: runtime.store.readEventsDescending(project.project_id),
+  const facts = () => host.withProject(project.reference, runtime => ({ events: goalApplicationOf(runtime).goalsStore.readEventsDescending(project.project_id),
     state: goalApplicationOf(runtime).goalEvents.readState(project.project_id, goalId) }));
   const before = await facts();
   const post = (suffix: string, body: string) => fetch(served.origin + path + suffix, { method: "POST",
@@ -1237,7 +1237,7 @@ test("W3-02-H-02 Goals HTTP saves stale configuration edits and leaves facts int
   // An internal failure of the owner is made the way storage makes one: the journal refuses the write Goals' command ends with, so the
   // plugin's own transaction fails and rolls back (PG-094 S12: the Host holds no Goals object to swap a method on). The Home is thrown away.
   await host.withProject(project.reference, runtime => {
-    runtime.store.db.exec("CREATE TRIGGER forced_owner_failure BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT, 'forced owner failure'); END");
+    goalApplicationOf(runtime).goalsStore.db.exec("CREATE TRIGGER forced_owner_failure BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT, 'forced owner failure'); END");
   });
   const failed = await post(configure, JSON.stringify({ idempotency_key: "internal", types: [{ ...note, version: 3, name: "不会写入" }] }));
   assert.equal(failed.status, 500, await failed.clone().text()); assert.equal((await failed.json()).code, "actions.execution_failed");

@@ -136,13 +136,13 @@ test("tree actions preserve proposals, protected authority, atomic materializati
     }
     const command = await review.prepare(goalsActions.treeDecide, decision);
     const before = await snapshot();
-    // The plugin's own tables take no trigger (a statement with one is refused): the failure comes at the decision's event in the journal.
-    await host.withProject(ref, r => r.store.db.exec(`CREATE TRIGGER reject_tree_decision BEFORE INSERT ON events
+    // The plugin's own tables take no trigger (a statement with one is refused): the failure comes at the decision's event in Goals' own journal.
+    await host.withProject(ref, r => goalApplicationOf(r).goalsStore.db.exec(`CREATE TRIGGER reject_tree_decision BEFORE INSERT ON events
       WHEN NEW.type = '${GOALS_PLUGIN_ID}:goal_tree_proposal.decided'
       BEGIN SELECT RAISE(ABORT, 'injected tree decision failure'); END`));
     await assert.rejects(review.submit(command), /injected tree decision failure/);
     assert.deepEqual(await snapshot(), before, "failed decision rolls back materialized Goals, relations and audits");
-    await host.withProject(ref, r => r.store.db.exec("DROP TRIGGER reject_tree_decision"));
+    await host.withProject(ref, r => goalApplicationOf(r).goalsStore.db.exec("DROP TRIGGER reject_tree_decision"));
     const { record, result: approved } = await review.submit<GoalTreeProposalDecisionResult<never>>(command);
     assert.ok(approved);
     assert.deepEqual(approved.applied_item_ids, ["original-parent", "original-child", "original-relation"]);

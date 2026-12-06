@@ -184,7 +184,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
     const imageGeneration = images?.client;
     const hosted = hostedContext(options, manifest, context, { pluginCaller, artifactService, ui, assertActive, settingsLifetime: settingsLifetime.signal, isActive: () => active,
       scheduler: scheduler?.client, agents: agents?.client, sync: combinePluginSyncLibraries(manifest, library?.sync, projectLibrary?.sync),
-      database: library?.client, artifactRows: library?.artifactRows, ownerFiles: ownerFiles?.client, predecessor: predecessor?.client, project_database: projectLibrary?.client, model: pluginModelFor(options.home, definition, context, assertActive),
+      database: library?.client, contextLedger: library?.contextLedger, artifactRows: library?.artifactRows, ownerFiles: ownerFiles?.client, predecessor: predecessor?.client, project_database: projectLibrary?.client, model: pluginModelFor(options.home, definition, context, assertActive),
       imageGeneration,
       // This machine's tools, by declaration and grant, in whatever partition the instance runs (spec §4.2③).
       localTools: pluginLocalToolsFor(definition, context, assertActive),
@@ -289,7 +289,7 @@ function openDeclaredLibrary(options: PluginHostExecutorOptions, definition: Plu
       assertActive();
       context.requireGrant(permission);
     };
-    return openPartitionPluginDatabase(scope, options.home.directory, definition.manifest, authorize, context, undefined, options.actor_id);
+    return openPartitionPluginDatabase(scope, options.home.directory, definition.manifest, authorize, context, undefined, options.actor_id, options.projectLibrary?.db as import("@molis-ai/molis-work-storage").SqliteDatabase | undefined);
   }
   const library = homeLibraryFor(definition, options.databaseFor?.(definition), options.record?.(context.install_id) ?? null);
   if (library === undefined) return undefined;
@@ -312,12 +312,13 @@ function openProjectTables(options: PluginHostExecutorOptions, definition: Plugi
 
 /** `services.attention` and `services.contextLedger` (PG-087, S9-0b): the partition's Attention, read from each owner, and the project's reference edges. */
 function projectServices(options: PluginHostExecutorOptions, manifest: PluginManifest, context: PluginStartContext,
-  database: PluginProjectDatabase | undefined, assertActive: () => void) {
-  const ports = { project_id: options.project_id, actor_id: options.actor_id, connection: options.projectLibrary?.db, journal: options.projectLibrary?.journal?.writer };
+  database: PluginProjectDatabase | undefined, ownDatabase: PluginDatabase | undefined, ownContextLedger: SessionParts["contextLedger"], assertActive: () => void) {
+  const ports = { project_id: options.project_id, actor_id: options.actor_id, connection: options.projectLibrary?.db, journal: options.projectLibrary?.journal?.writer,
+    ...(ownContextLedger ? { contextLedger: ownContextLedger } : {}) };
   const record = () => options.record?.(context.install_id) ?? null;
   const home = options.home?.directory;
   const attention = pluginAttentionFor(manifest, context, database, ports, home, assertActive, record);
-  const contextLedger = pluginContextLedgerFor(manifest, context, database, ports, assertActive, record);
+  const contextLedger = pluginContextLedgerFor(manifest, context, ownContextLedger ? ownDatabase : database, ports, assertActive, record);
   // The rows are the instance's own installation's (`pluginOverviewFor` checks it on every write), so one joiner serves them all.
   const joiner = home ? overviewWriteJoiner(home, options.project_id, context.install_id,
     () => mainOverviewLibrary(home, options.project_id, context.install_id, manifest)) : undefined;
@@ -355,6 +356,7 @@ interface SessionParts {
   readonly isActive: () => boolean;
   /** The library the Host's start list declared for this plugin, if any (`openDeclaredLibrary`). */
   readonly database: PluginDatabase | undefined;
+  readonly contextLedger: NonNullable<ReturnType<typeof openPluginDatabase>>["contextLedger"];
   readonly artifactRows: NonNullable<ReturnType<typeof openPluginDatabase>>["artifactRows"];
   readonly sync: import('@molis-ai/molis-work-contracts/platform/plugin-sync').PluginSyncClient | undefined;
   /** The plugin's declared files, in the directory of the partition its instance runs in (`pluginOwnerFilesFor`, S-64). */
@@ -439,7 +441,7 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
 
       notifications: pluginNotificationsFor(manifest, context, parts.project_database, options.projectLibrary?.db, options.project_id, assertActive, () => options.record?.(context.install_id) ?? null, options.installations),
       installations: pluginInstallationsFor(manifest, context, options.project_id, options.installations, assertActive),
-      ...projectServices(options, manifest, context, parts.project_database, assertActive),
+      ...projectServices(options, manifest, context, parts.project_database, database, parts.contextLedger, assertActive),
       ...sceneServices(options, manifest, context, assertActive),
       storage: options.privateStorageFor(context, manifest),
       artifacts,

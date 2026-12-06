@@ -85,8 +85,9 @@ test("APR-17/18 S-17 the real Web and management MCP reach one original review i
   const owner = (await env.host.inspectPreparedActionMetadata(activate, ref)).find(view => view.capability_id === fixture.apply.definition.capability_id)?.provider;
   const state = await env.host.withProject(ref, async runtime => (await runningProjectPlatform(runtime.store, pid))?.supervisor.state(fixture.pluginId));
   assert.ok(owner?.plugin_install_id, JSON.stringify(state));
-  assert.equal((await env.host.inspectPreparedActionMetadata(activate, ref)).some(view => view.provider.plugin_id === "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891"
-    && view.provider.project_id === pid), false);
+  // Per-partition plugins register BL-088 `actions.plugin_disabled` stubs when turned off; none may be available.
+  assert.equal((await env.host.inspectActions(activate, ref)).some(view => view.provider.plugin_id === "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891"
+    && view.provider.project_id === pid && view.availability.available), false);
   const action = { capability_id: fixture.apply.definition.capability_id, version: 1, provider_id: owner.provider_id };
   await env.host.withProject(ref, runtime => {
     runtime.store.db.prepare("INSERT INTO review_notes VALUES ('web','Web note',1,NULL),('mcp','MCP note',1,NULL),('stale','Before change',1,NULL)").run();
@@ -341,7 +342,8 @@ test("APR-17/18 S-17 an installed code package commits its review and project wr
   const entries = await env.host.inspectPreparedActionMetadata(active, reference);
   const row = entries.find(entry => entry.provider.plugin_id === PACKAGE_PLUGIN_ID && entry.capability_id.endsWith(".notes.accept"));
   assert.ok(row);
-  assert.equal(entries.some(entry => entry.provider.plugin_id === "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" && entry.provider.project_id === pid), false);
+  // Per-partition plugins register BL-088 `actions.plugin_disabled` stubs when turned off; none may be available.
+  assert.equal((await env.host.inspectActions(active, reference)).some(entry => entry.provider.plugin_id === "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" && entry.provider.project_id === pid && entry.availability.available), false);
   const prefix = `/projects/${pid}/api`;
   // The installed project library uses the existing U4 storage grant; this operation still requires its trusted decision.
   assert.deepEqual(row.action.permissions, ["storage:private"]);

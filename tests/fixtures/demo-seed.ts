@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { dirname, join } from "node:path";
 import { rm } from "node:fs/promises";
 import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
 import { BUILTIN_PLUGIN_IDS, DEMO_PROJECT_ID, LocalProjectDatabase, recordShippedEnabledConsentAtHome, acquireHomeOwner, seedDemoGoals as seedProjectSamples } from "@molis-ai/molis-work-app-local-host";
@@ -41,6 +42,7 @@ export async function catalogFixtureBoard(home: string, seed: (databasePath: str
   try { assert.equal(db.prepare("UPDATE projects SET data_class = 'user' WHERE project_id = ?").run(DEMO_PROJECT_ID).changes, 1); }
   finally { db.close(); }
   for (const file of [databasePath, `${databasePath}-wal`, `${databasePath}-shm`]) await rm(file, { force: true });
+  await rm(join(dirname(databasePath), "libraries"), { recursive: true, force: true });
   await seed(databasePath, DEMO_PROJECT_ID);
   return databasePath;
 }

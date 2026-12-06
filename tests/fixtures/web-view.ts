@@ -4,7 +4,7 @@ import { createScheduleActionPorts } from "@molis-ai/molis-work-plugin-schedule"
 import { feedQueryActions } from "@molis-ai/molis-work-plugin-feed";
 import { inboxActions } from "@molis-ai/molis-work-plugin-inbox";
 import { buildMolisWorkWebView as composeWebView, cachedMolisWorkWebView as readCachedWebView, type LocalProjectDatabase, type WebViewOptions, type MolisWorkWebViewCache } from "@molis-ai/molis-work-app-local-host";
-import { buildGoalsDocumentCollection } from "@molis-ai/molis-work-plugin-goals";
+import { buildGoalsDocumentCollection, GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import type { BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { GoalProjectApplication, boardSnapshot } from "./goal-application.js";
 import { createLocalFeedApplication } from "./feed-library.js";
@@ -18,17 +18,21 @@ export function readTestGoalCollection(store: LocalProjectDatabase, app: GoalPro
   return buildGoalsDocumentCollection({ snapshot: id => boardSnapshot(store, id), events: id => app.ownedEvents(id),
     goals: app.goalQueries, inputs: app.goalInputs, eventWork: app.goalEvents }, projectId);
 }
-/** What the Inbox plugin lists (`inbox.list`) of the shared-library owners: every entry of the project, whoever owns it. */
-function ownedInboxEntries(store: LocalProjectDatabase, projectId: string) {
-  return (store.db.prepare("SELECT * FROM attention_entries WHERE project_id = ? ORDER BY updated_at DESC, entry_id").all(projectId) as Array<Record<string, unknown>>)
+/** What the Inbox plugin lists (`inbox.list`) of the shared-library owners plus Goals' own partition library. */
+function ownedInboxEntries(store: LocalProjectDatabase, projectId: string, app?: GoalProjectApplication) {
+  const shared = (store.db.prepare("SELECT * FROM attention_entries WHERE project_id = ? ORDER BY updated_at DESC, entry_id").all(projectId) as Array<Record<string, unknown>>)
     .map(({ detail_json, ...row }) => ({ ...row, detail: JSON.parse(String(detail_json)) as Record<string, unknown> }));
+  if (!app || app.goalsStore === store) return shared;
+  const owned = (app.goalsStore.db.prepare("SELECT * FROM molis_attention_entries ORDER BY updated_at DESC, entry_id").all() as Array<Record<string, unknown>>)
+    .map(({ detail_json, ...row }) => ({ ...row, project_id: projectId, owner_plugin_uuid: GOALS_PLUGIN_ID, detail: JSON.parse(String(detail_json)) as Record<string, unknown> }));
+  return [...shared, ...owned];
 }
 export function buildMolisWorkWebView(store: LocalProjectDatabase, app: GoalProjectApplication,
   options: Omit<WebViewOptions, "databasePath"> & { databasePath?: string }) {
   const snapshot = createLocalFeedApplication(store.db).snapshot(options.projectId);
   const schedule = createScheduleActionPorts({ db: store.db, schedule: scheduleServiceFor(store.db) });
   const goals = readTestGoalCollection(store, app, options.projectId);
-  const feed = { ...snapshot, attention_entries: ownedInboxEntries(store, options.projectId) as never, feed_items: snapshot.feed_items.map(item => ({ ...item, body: null, materials: item.materials.map(material => ({ ...material, content: undefined })) })) };
+  const feed = { ...snapshot, attention_entries: ownedInboxEntries(store, options.projectId, app) as never, feed_items: snapshot.feed_items.map(item => ({ ...item, body: null, materials: item.materials.map(material => ({ ...material, content: undefined })) })) };
   const feed_source_catalog = listTestFeedSourceCatalog();
   const feed_connector_auth = feedConnectorAuthStatus(options.homeDirectory);
   return {

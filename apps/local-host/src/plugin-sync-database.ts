@@ -1,8 +1,10 @@
 import { sectionsPlatformPrelude, sectionsPlatformSchema } from './plugin-sync-sections.js';
 import { createHash } from 'node:crypto';
-import { PROJECT_JOURNAL_PERMISSION, type PluginManifest, type PluginDatabaseDeclaration } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { PLUGIN_CONTEXT_LEDGER_READ_PERMISSION, PLUGIN_CONTEXT_LEDGER_WRITE_PERMISSION, PROJECT_JOURNAL_PERMISSION, type PluginManifest, type PluginDatabaseDeclaration } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { CONTEXT_LEDGER_SCHEMA } from '@molis-ai/molis-work-module-context-ledger';
 import { assertPluginSyncDeclarations, type PluginProjectDatabaseRecord } from '@molis-ai/molis-work-plugin-runtime';
 import { PLUGIN_JOURNAL_SCHEMA_SQL, describeSqliteBaseline, sqliteBaselineTriggers, assertSqliteBaselineTriggers, replicaSchemaSql, compileSyncTrackingSql, compileAggregateTrackingSql, type ReplicaDatabase } from '@molis-ai/molis-work-storage';
+import { PLUGIN_CONSUMED_DECISIONS_SCHEMA_SQL } from './project-review-commit.js';
 
 /** Stable across activations, isolated by plugin UUID and collection: the same identity as the cloud namespace. */
 export function pluginSyncNamespace(manifest: PluginManifest, collectionId: string): string {
@@ -33,7 +35,19 @@ export function pluginSyncDatabaseDeclaration<T extends PluginDatabaseDeclaratio
   const isPartition = manifest.databases?.partition !== undefined
     && (manifest.databases.partition === declaration || (manifest.databases.partition.version === declaration.version && manifest.databases.partition.schema === declaration.schema));
   const needsJournal = isPartition && manifest.permissions.some(entry => entry.permission === PROJECT_JOURNAL_PERMISSION);
-  const platformTables = needsJournal ? [PLUGIN_JOURNAL_SCHEMA_SQL] : [];
+  const needsContextLedger = isPartition && (
+    manifest.permissions.some(entry => entry.permission === PLUGIN_CONTEXT_LEDGER_READ_PERMISSION || entry.permission === PLUGIN_CONTEXT_LEDGER_WRITE_PERMISSION)
+    || (manifest.sync?.collections ?? []).some(collection => collection.sections?.platform.includes("relation-edges"))
+  );
+  const needsConsumedDecisions = isPartition && (
+    (manifest.actions ?? []).some(entry => entry.action.requires_trusted_decision === true)
+    || (manifest.sync?.collections ?? []).some(collection => Boolean(collection.approval_outcomes?.length))
+  );
+  const platformTables = [
+    ...(needsJournal ? [PLUGIN_JOURNAL_SCHEMA_SQL] : []),
+    ...(needsContextLedger ? [CONTEXT_LEDGER_SCHEMA.replace(/CREATE (TABLE|INDEX) /g, "CREATE $1 IF NOT EXISTS ")] : []),
+    ...(needsConsumedDecisions ? [PLUGIN_CONSUMED_DECISIONS_SCHEMA_SQL] : []),
+  ];
   const technical = [...platformTables, ...(manifest.sync?.collections ?? []).map(collection => {
     const namespace = pluginSyncNamespace(manifest, collection.id);
     if (businessObjects.some(name => name.toLowerCase().startsWith(namespace + '_'))) throw new Error('SYNC_TECHNICAL_NAME_RESERVED');

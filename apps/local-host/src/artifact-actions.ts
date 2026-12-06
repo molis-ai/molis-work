@@ -1,12 +1,15 @@
+import { lstatSync } from "node:fs";
 import { LOCAL_PERSON_ACTOR_ID, type ActionClient, type ActionDefinition, type ActionProviderRegistration, type ArtifactLinkSubjectsResult, type FileContent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { logLinkSubjectsFailure, logPreviewFailure } from "./host-log.js";
 import { ARTIFACTS_PLUGIN_ID, ARTIFACTS_PROVIDER_ID, ARTIFACTS_PROVIDER_TITLE, ARTIFACT_ACTIONS, createArtifactActionHandlers, openArtifactProjectReference, type ArtifactActionPorts, type ArtifactLinkKinds } from "@molis-ai/molis-work-module-artifacts";
-import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
+import { createContextLedger, type ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
 import { artifactLinkKinds, artifactLinkSubjectActions, artifactProducerSources } from "./artifact-type-registry.js";
 import { projectArtifactDeclaration } from "./declared-types.js";
 import { readProjectReference } from "./project-file-reference.js";
 import { hostErrors } from "./host-errors.js";
-import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { openHomeSqliteFile, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { assertOwnPartitionFile } from "./partition-platform-services.js";
+import { partitionPluginScope } from "./partition-plugin-assembly.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import { documentImportConnections, documentImportConnectionStatus, documentImportOffers, importLocalArtifactDocument } from "./artifact-document-import.js";
 import { artifactPluginInputs, bindArtifactPluginInput } from "./artifact-plugin-inputs.js";
@@ -44,6 +47,46 @@ function dynamicArtifactLinkKinds(projectId: string): ArtifactLinkKinds {
   };
 }
 
+function mergedArtifactLedgerQuery(runtime: MolisWorkProjectRuntime, home: string): ArtifactActionPorts["ledger"] {
+  const authorize = (access: { readonly scope: { readonly kind: string; readonly id: string } }, operation: string) =>
+    operation === "read" && access.scope.kind === "personal" && access.scope.id === runtime.project_id;
+  const main = createContextLedger(runtime.store.db, { authorize }).query;
+  const readPartitionLedgers = <T>(read: (query: ReturnType<typeof createContextLedger>["query"]) => T[]): T[] => {
+    const out: T[] = [];
+    const seen = new Set<string>();
+    for (const source of artifactProducerSources(runtime.project_id)) {
+      if (!(source.artifacts?.links?.length)) continue;
+      if (seen.has(source.plugin_id)) continue;
+      seen.add(source.plugin_id);
+      let file: string;
+      try {
+        const scope = partitionPluginScope(home, runtime.project_id, source.plugin_id, source.plugin_id);
+        file = assertOwnPartitionFile(home, runtime.project_id, scope.assertOwnPath(scope.libraryPath()));
+      } catch { continue; }
+      let stat: ReturnType<typeof lstatSync>;
+      try { stat = lstatSync(file); } catch { continue; }
+      if (stat.isSymbolicLink() || !stat.isFile()) continue;
+      let db: ReturnType<typeof openHomeSqliteFile>;
+      try { db = openHomeSqliteFile(file, { readOnly: true }); } catch { continue; }
+      try {
+        if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='context_edges'").get()) continue;
+        const adapter: ContextLedgerDatabase = {
+          exec: sql => db.exec(sql),
+          prepare: sql => db.prepare(sql) as ReturnType<ContextLedgerDatabase["prepare"]>,
+          transaction: <V>(op: () => V) => Object.assign(() => op(), { immediate: () => op() }),
+        };
+        out.push(...read(createContextLedger(adapter, { authorize, initializeSchema: false }).query));
+      } catch { /* unreadable partition library is skipped cleanly */ } finally { db.close(); }
+    }
+    return out;
+  };
+  return {
+    get: (access, key) => main.get(access, key) ?? readPartitionLedgers(ledger => { const found = ledger.get(access, key); return found ? [found] : []; })[0] ?? null,
+    list: (access, query) => [...main.list(access, query), ...readPartitionLedgers(ledger => ledger.list(access, query))],
+    history: (access, key) => [...main.history(access, key), ...readPartitionLedgers(ledger => ledger.history(access, key))],
+  };
+}
+
 export function artifactActionProvider(runtime: MolisWorkProjectRuntime, options: Pick<MolisWorkLocalHostOptions, "homeDirectory" | "workspaceFor" | "prepareDirectory">, client?: ActionClient): ActionProviderRegistration {
   const home = options.homeDirectory ?? resolveConfiguredHome();
   const sources = () => artifactProducerSources(runtime.project_id);
@@ -54,7 +97,7 @@ export function artifactActionProvider(runtime: MolisWorkProjectRuntime, options
     definitions: ARTIFACT_ACTIONS,
     handlers: createArtifactActionHandlers({
       projectId: runtime.project_id, artifacts: runtime.artifacts,
-      ledger: createContextLedger(runtime.store.db, { authorize: (access, operation) => operation === "read" && access.scope.kind === "personal" && access.scope.id === runtime.project_id }).query,
+      ledger: mergedArtifactLedgerQuery(runtime, home),
       linkKinds: dynamicArtifactLinkKinds(runtime.project_id),
       linkSubjects: artifactLinkSubjectsPort(client, () => artifactLinkSubjectActions(sources())),
       typeTitle: (_, record) => projectArtifactDeclaration(runtime.store.db, record)?.title ?? null,

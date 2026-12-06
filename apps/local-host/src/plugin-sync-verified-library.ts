@@ -11,7 +11,7 @@ import { joinPluginTransaction } from './plugin-transaction.js';
 /** Created only by the owner that already opened and verified this physical library. */
 export function pluginSyncForVerifiedLibrary(options: {
   home: string; manifest: PluginManifest; declaration: PluginDatabaseDeclaration;
-  db: PluginDatabaseConnection; databasePath?: string; projectId?: string; client: PluginDatabase; inTransaction(): boolean;
+  db: PluginDatabaseConnection; databasePath?: string; projectId?: string; approvalDb?: ReplicaDatabase; client: PluginDatabase; inTransaction(): boolean;
   assertActive(): void; authorize(permission: string): void; guard: Parameters<typeof pluginSyncBusinessDatabase>[3]; perform?: Parameters<typeof pluginSyncBusinessDatabase>[4];
 }) {
   const {home, declaration, db, client, inTransaction, assertActive, guard} = options;
@@ -24,7 +24,7 @@ export function pluginSyncForVerifiedLibrary(options: {
     if (!bound) throw new ActionError('actions.forbidden', '同步库没有已验证的空间归属');
     return bound;
   };
-  return pluginSyncLibrary({home, manifest, databasePath: options.databasePath, inTransaction, tables: pluginSyncBusinessTables(declaration), assertActive, authorize: options.authorize, readPermission: declaration.read_permission, writePermission: declaration.write_permission,
+  return pluginSyncLibrary({home, manifest, databasePath: options.databasePath, ...(options.approvalDb ? { approvalDb: options.approvalDb } : {}), inTransaction, tables: pluginSyncBusinessTables(declaration), assertActive, authorize: options.authorize, readPermission: declaration.read_permission, writePermission: declaration.write_permission,
     actorId: () => space().ownerUserId ?? '',
     projectId: () => { assertActive(); if (!options.projectId) throw new ActionError('actions.project_required', '同步集合需要当前项目库'); return options.projectId; },
     database: collectionId => { space(); return pluginSyncDatabase(replicaDb, pluginSyncNamespace(manifest, collectionId)); },

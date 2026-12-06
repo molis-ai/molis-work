@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { GOALS_PLUGIN_ID, GOALS_PROJECT_DATABASE, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
+import { GOALS_DATABASE, GOALS_PLUGIN_ID, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { ActionError, actionPermissionDeclarations } from "@molis-ai/molis-work-contracts/platform/actions";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
@@ -23,16 +23,16 @@ import { describeSqliteBaseline, describeSqliteSchema, listSqliteObjects } from 
 // project directory owns it) and its key points at the project's root row.
 
 const PATH = "/home/projects/p-1/molis-work.db";
-const OWNER = { plugin_id: GOALS_PLUGIN_ID, declaration: GOALS_PROJECT_DATABASE };
+const OWNER = { plugin_id: GOALS_PLUGIN_ID, declaration: GOALS_DATABASE };
 
-/** Every table Goals and Governance keep in a project's library. */
+/** Every table Goals and Governance keep in Goals' own partition library. */
 const GOALS_TABLES = [
   "acceptance_criteria", "boards", "goal_event_agreements", "goal_event_applied_decisions", "goal_event_closures", "goal_event_concerns",
   "goal_event_config_versions", "goal_event_configs", "goal_event_decision_requests", "goal_event_progress_summaries",
   "goal_event_requirement_bindings", "goal_event_state_owners",
   "goal_event_types", "goal_event_work_status", "goal_relations", "goal_requirement_links", "goal_trash_records",
   "goal_trash_relation_records", "goal_tree_item_effects", "goal_tree_proposal_items", "goal_tree_proposals",
-  "goal_work_events", "goals", "input_bindings",
+  "goal_work_events", "goals", "input_bindings", "molis_attention_entries",
 ];
 
 function emptyLibrary(): DatabaseSync {
@@ -49,13 +49,13 @@ function inspector(): PluginProjectSchemaInspector {
 const open = (db: DatabaseSync) => openPluginProjectDatabase(db, OWNER, inspector(), { path: PATH, now: () => new Date("2026-10-20T01:00:00.000Z") });
 const tableNames = (db: DatabaseSync) => listSqliteObjects(db).filter(object => object.type === "table" && !object.name.startsWith("sqlite_") && object.name !== "plugin_project_databases").map(object => object.name).sort();
 
-test("PLIB-12 Goals' Manifest declares its project library: the plugin entry's declaration passes the SDK shape check", () => {
+test("PLIB-12 Goals' Manifest declares its partition library: the plugin entry's declaration passes the SDK shape check", () => {
   const manifest = parsePluginManifest(structuredClone(goalsManifest));
-  assert.deepEqual(manifest.databases, { project: GOALS_PROJECT_DATABASE });
-  assert.equal(GOALS_PROJECT_DATABASE.version, 1);
+  assert.deepEqual(manifest.databases, { partition: GOALS_DATABASE });
+  assert.equal(GOALS_DATABASE.version, 1);
   // A plugin's own tables in the library are its private storage (D23), and the Manifest declares that permission.
-  assert.equal(GOALS_PROJECT_DATABASE.read_permission, "storage:private");
-  assert.equal(GOALS_PROJECT_DATABASE.write_permission, "storage:private");
+  assert.equal(GOALS_DATABASE.read_permission, "storage:private");
+  assert.equal(GOALS_DATABASE.write_permission, "storage:private");
   assert.equal(manifest.permissions.filter(permission => permission.permission === "storage:private").length, 1);
 });
 
@@ -107,7 +107,7 @@ test("RAC-2362 PLIB-13 Goals' complete current declaration matches the business 
   try {
     open(db);
     const current = describeSqliteSchema(expected).tables, declared = describeSqliteSchema(db).tables;
-    for (const table of GOALS_TABLES.filter(name => name !== "goal_tree_item_effects")) {
+    for (const table of GOALS_TABLES.filter(name => name !== "goal_tree_item_effects" && name !== "molis_attention_entries")) {
       assert.ok(current[table], `${table} is in the upgraded fixture`);
       assert.deepEqual(declared[table], current[table], `${table}: complete columns, checks, keys and indexes`);
     }
@@ -117,7 +117,7 @@ test("RAC-2362 PLIB-13 Goals' complete current declaration matches the business 
     // Since batch 109-1 a partition's library holds one project (its `project_root` row), so its board is the one row `id = 1`.
     assert.deepEqual(declared.boards!.columns.map(column => column.name), ["id", "active_goal_id", "created_at", "updated_at"]);
     assert.deepEqual(declared.boards!.foreign_keys, []);
-    assert.deepEqual(Object.keys(describeSqliteBaseline(GOALS_PROJECT_DATABASE).tables).sort(), GOALS_TABLES);
+    assert.deepEqual(Object.keys(describeSqliteBaseline(GOALS_DATABASE).tables).sort(), GOALS_TABLES);
   } finally { expected.close(); db.close(); rmSync(upgraded.directory, { recursive: true, force: true }); }
 });
 

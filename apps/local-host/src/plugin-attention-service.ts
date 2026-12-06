@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   PLUGIN_ATTENTION_READ_PERMISSION, PLUGIN_ATTENTION_WRITE_PERMISSION, PLUGIN_CONTEXT_LEDGER_READ_PERMISSION, PLUGIN_CONTEXT_LEDGER_WRITE_PERMISSION,
-  type PluginAttentionClient, type PluginAttentionEntriesWriter, type PluginContextLedgerClient, type PluginContextLedgerWriter, type PluginInstanceRecord,
+  type PluginAttentionClient, type PluginAttentionEntriesWriter, type PluginContextLedgerClient, type PluginContextLedgerWriter, type PluginDatabase, type PluginInstanceRecord,
   type PluginManifest, type PluginProjectDatabase, type PluginStartContext,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertAttentionTransition, attentionErrors, type AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
@@ -29,6 +29,8 @@ export interface PluginProjectServicePorts {
   readonly actor_id: string;
   readonly connection: object | undefined;
   readonly journal: LocalSqliteJournal | undefined;
+  /** When the plugin keeps its own partition library with `context_edges`, reads and writes use these connections instead of the shared project DB. */
+  readonly contextLedger?: { readonly reader: ContextLedgerDatabase; readonly writer: ContextLedgerDatabase };
 }
 
 export type Scope = ReturnType<typeof currentPluginInvocation>;
@@ -183,27 +185,32 @@ function assertEntryIdFree(attention: AttentionModule, projectId: string, entryI
  * edges only. What an edge refers to is any object of the project; the key is what says the edge is the plugin's. An edge written
  * before this, whose key has no plugin id, belongs to no plugin until the names maintenance (S9-2) puts its owner's id on it.
  */
-export function pluginContextLedgerFor(manifest: PluginManifest, context: PluginStartContext, database: PluginProjectDatabase | undefined, ports: PluginProjectServicePorts,
+export function pluginContextLedgerFor(manifest: PluginManifest, context: PluginStartContext, database: PluginDatabase | undefined, ports: PluginProjectServicePorts,
   assertActive: () => void, record: () => PluginInstanceRecord | null): PluginContextLedgerClient | undefined {
-  const connection = ports.connection;
-  if (!database || !connection || !("transaction" in connection) || typeof connection.transaction !== "function") return undefined;
+  const own = ports.contextLedger;
+  const fallback = ports.connection;
+  const readerDb = own?.reader ?? (fallback && "transaction" in fallback && typeof fallback.transaction === "function" ? fallback as ContextLedgerDatabase : undefined);
+  const writerDb = own?.writer ?? readerDb;
+  if (!database || !readerDb || !writerDb) return undefined;
   const projectId = ports.project_id, gate = gateFor(context, projectId, assertActive, record), names = pluginNamespace(manifest.plugin_uuid);
   // An empty key stays empty, so the ledger's own refusal of it still applies.
   const named = (key: string) => key === "" ? key : names.named(key);
   const bare = (edge: ContextEdge): ContextEdge => ({ ...edge, key: names.bare(edge.key) });
   const bareOrNull = (edge: ContextEdge | null) => edge === null ? null : bare(edge);
-  const ledger = createContextLedger(connection as ContextLedgerDatabase, { authorize: access => access.scope.kind === "personal" && access.scope.id === projectId, initializeSchema: false });
+  const authorize = (access: { readonly scope: { readonly kind: string; readonly id: string } }) => access.scope.kind === "personal" && access.scope.id === projectId;
+  const readerLedger = createContextLedger(readerDb, { authorize, initializeSchema: false });
+  const writerLedger = writerDb === readerDb ? readerLedger : createContextLedger(writerDb, { authorize, initializeSchema: false });
   const access = (scope: Scope) => ({ actor_id: actorOf(scope, ports.actor_id), scope: { kind: "personal" as const, id: projectId } });
   return Object.freeze<PluginContextLedgerClient>({
-    get: key => bareOrNull(ledger.query.get(access(gate.read(PLUGIN_CONTEXT_LEDGER_READ_PERMISSION)), named(key))),
-    list: query => ledger.query.list(access(gate.read(PLUGIN_CONTEXT_LEDGER_READ_PERMISSION)), query?.keys === undefined ? query : { ...query, keys: contextEdgeQueryKeys(query.keys)!.map(named) }).filter(edge => names.owns(edge.key)).map(bare),
-    history: key => ledger.query.history(access(gate.read(PLUGIN_CONTEXT_LEDGER_READ_PERMISSION)), named(key)).map(bare),
+    get: key => bareOrNull(readerLedger.query.get(access(gate.read(PLUGIN_CONTEXT_LEDGER_READ_PERMISSION)), named(key))),
+    list: query => readerLedger.query.list(access(gate.read(PLUGIN_CONTEXT_LEDGER_READ_PERMISSION)), query?.keys === undefined ? query : { ...query, keys: contextEdgeQueryKeys(query.keys)!.map(named) }).filter(edge => names.owns(edge.key)).map(bare),
+    history: key => readerLedger.query.history(access(gate.read(PLUGIN_CONTEXT_LEDGER_READ_PERMISSION)), named(key)).map(bare),
     join: (transaction, write) => joinPluginTransaction(database, transaction, (_afterCommit, live) => {
       const permit = () => { live(); return access(gate.write(PLUGIN_CONTEXT_LEDGER_WRITE_PERMISSION)); };
       permit();
       return write(Object.freeze<PluginContextLedgerWriter>({
-        put: input => bare(ledger.commands.put(permit(), { ...input, key: named(input.key) })),
-        remove: (key, cause, recordedAt) => bareOrNull(ledger.commands.remove(permit(), named(key), cause, recordedAt)),
+        put: input => bare(writerLedger.commands.put(permit(), { ...input, key: named(input.key) })),
+        remove: (key, cause, recordedAt) => bareOrNull(writerLedger.commands.remove(permit(), named(key), cause, recordedAt)),
       }));
     }),
   });

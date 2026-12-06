@@ -13,6 +13,7 @@ import { databaseStamp, passiveSyncRevisions } from './sync-status-revision.js';
 /** Trusted verified-library owner. Its database accessor includes the collection's platform journal namespace. */
 export interface PluginSyncLibraryPort {
   readonly databasePath?: string;
+  readonly approvalDb?: ReplicaDatabase;
   inTransaction?(): boolean;
   readonly home: string;
   readonly manifest: PluginManifest;

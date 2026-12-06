@@ -2,7 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { writeProjectRoot } from "@molis-ai/molis-work-module-projects";
+import { partitionOfDatabasePath, partitionRoot, writeProjectRoot } from "@molis-ai/molis-work-module-projects";
+import { ensureStorageSpace } from "@molis-ai/molis-work-storage";
 import { registerDemoDeliverable } from "./demo-deliverable.js";
 import { DEMO_PROJECT_ID } from "./demo-project-id.js";
 import { acceptDemoProjectRequirements, runDemoPluginSeed } from "./plugin-demo-seed.js";
@@ -40,8 +41,22 @@ export async function seedDemoProject(databasePath: string, projectId = DEMO_PRO
   // Loaded lazily: the Host imports the catalog, which imports this seed.
   const { MolisWorkLocalHost, molisWorkHostProjectReference } = await import("./project-host.js");
   const home = await fs.promises.mkdtemp(path.join(os.tmpdir(), "molis-work-demo-seed-"));
+  // Ensure the target Home has an established StorageSpace and carry it into the throwaway Host so every
+  // per-partition plugin library (`<partition>/libraries/<plugin_uuid>.db`) seeded here binds to the target Home's space.
+  const resolvedDb = path.resolve(databasePath);
+  const targetPartition = partitionOfDatabasePath(resolvedDb);
+  const targetHome = targetPartition?.homeDirectory
+    ?? (path.basename(path.dirname(path.dirname(resolvedDb))) === "projects" ? path.dirname(path.dirname(path.dirname(resolvedDb))) : undefined);
+  if (targetHome) {
+    ensureStorageSpace(targetHome);
+    fs.copyFileSync(path.join(targetHome, "storage-space.json"), path.join(home, "storage-space.json"));
+  } else {
+    const siblingSpace = path.join(path.dirname(resolvedDb), "storage-space.json");
+    if (fs.existsSync(siblingSpace)) fs.copyFileSync(siblingSpace, path.join(home, "storage-space.json"));
+  }
   // A disposable Home with no catalog: the seeding Host says its partition enables every shipped plugin, so each one's sample is written.
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, membersWithoutCatalog: "every shipped plugin" });
+  let succeeded = false;
   try {
     const project = molisWorkHostProjectReference({ projectId, databasePath });
     const assertCurrent = () => { if (host.lifecycle() !== "running") throw new ActionError("actions.host_closed", "示例项目的宿主已关闭"); };
@@ -79,8 +94,26 @@ export async function seedDemoProject(databasePath: string, projectId = DEMO_PRO
         acceptDemoRequirements: items => acceptDemoProjectRequirements(host, project, items, DEMO_ACTOR),
       });
     }
+    succeeded = true;
   } finally {
     await host.close();
+    if (succeeded) {
+      // Carry seeded per-partition plugin libraries (`libraries/<uuid>.db`) and owner files into the target partition directory.
+      const sourceRoot = partitionRoot(home, projectId);
+      const targetRoot = path.dirname(path.resolve(databasePath));
+      for (const subdir of ["libraries", "plugin-files"] as const) {
+        const from = path.join(sourceRoot, subdir);
+        if (!fs.existsSync(from)) continue;
+        const to = path.join(targetRoot, subdir);
+        fs.mkdirSync(to, { recursive: true, mode: 0o700 });
+        for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
+          if (entry.name.endsWith("-wal") || entry.name.endsWith("-shm") || entry.name.endsWith("-journal")) continue;
+          const dest = path.join(to, entry.name);
+          for (const sidecar of ["-wal", "-shm", "-journal"]) fs.rmSync(dest + sidecar, { force: true });
+          fs.cpSync(path.join(from, entry.name), dest, { recursive: true, force: true });
+        }
+      }
+    }
     await fs.promises.rm(home, { recursive: true, force: true });
   }
 }

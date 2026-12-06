@@ -195,7 +195,7 @@ test("RAC-1901 ci.yml: queue-check runs on a push only, may read runs and nothin
     assert.ok(condition, name);
     assert.ok(condition.startsWith("!cancelled() && "), `${name}: a cancelled run stops as before`);
     // The macOS shards never run in the merge queue (user 2026-12-06), whatever queue-check said.
-    const runs = (item: Case) => !item.skip && !(name === "security-invariants-macos" && item.event === "merge_group");
+    const runs = (item: Case) => !item.skip && !(name === "security-invariants-macos" && (item.event === "merge_group" || item.event === "pull_request"));
     for (const item of CASES) assert.equal(Boolean(evaluateExpression(condition, contexts(item))), runs(item), `${name} on ${item.event}, queue-check ${item.result}, verified ${JSON.stringify(item.verified)}`);
     if (BUILD_CONSUMERS.includes(name)) {
       for (const buildResult of ["failure", "cancelled", "skipped"]) {
@@ -271,7 +271,7 @@ test("RAC-1903 ci.yml: Verify records the queue's base, waits for the blocking j
       for (const result of ["failure", "cancelled"]) assert.notEqual(withOne(name, result).status, 0, `${item.event}, ${item.result}: ${name} ${result} fails Verify`);
       // With a successful some selection an actual run is required, on PRs too; in the merge queue the macOS shards are skipped
       // by design (user 2026-12-06), and only their failure or cancellation fails Verify there.
-      const queueMacos = item.event === "merge_group" && name === "SECURITY_INVARIANTS_MACOS";
+      const queueMacos = (item.event === "merge_group" || item.event === "pull_request") && name === "SECURITY_INVARIANTS_MACOS";
       assert.equal(withOne(name, "skipped").status === 0, queueMacos, `${item.event}, ${item.result}: ${name} some ${queueMacos ? "passes" : "cannot pass"} with a skipped job`);
     }
   }

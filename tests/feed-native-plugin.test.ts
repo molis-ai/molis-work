@@ -628,7 +628,7 @@ test("A demo project whose Feed holds nothing is given no invented sources or me
   const built = buildFeedStageUiModel({ route_prefix: "/projects/demo", shown_plugins: ["feed"], primitives,
     context: { project: { project_id: "demo", display_name: "Demo" }, demo: true, cli_availability: {} },
     data: { snapshot: { feed_items: [], sources: [], runs: [], out_rules: [], offset: 0, next_offset: null, facets: [] }, attention_entries: [], source_catalog: [], source_messages: {}, source_presentations: {},
-      connector_auth: { github: { bound: false }, gmail: { bound: false } } } });
+      connector_auth: { github: { bound: false }, gmail: { bound: false } }, rule_authoring_here: false } });
   assert.deepEqual(built.entries, []);
   assert.deepEqual(built.sources, []);
   assert.equal("demo" in built, false, "the model has no demo flag for the plugin to draw a prototype from");

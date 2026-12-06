@@ -20,7 +20,7 @@ Host 在运行时备份经 Host 在线完成（常驻宿主的 `POST /api/intern
 
 ## 安装代码的开发边界
 
-`pnpm build` 先经 `build:migrated-packages` 调用 `workspace:build`，按依赖顺序清理并重建输入或产物已变化的 workspace 包，跳过构建记录仍有效的包；随后重新生成根入口、PTY bundle 和安装构建指纹。删除或移动源码会使所属包及依赖它的包重新构建，避免旧 JS 留在 npm/DMG；无构建记录时会构建全部包，需要强制整体重建时用 `pnpm build:clean`。只清生成目录，不清 node_modules 或用户数据。增量判定与机器槽规则见 [并行开发 §5](system/PARALLEL-DEVELOPMENT.md#5-构建与浏览器用例排时段)。Plugin CLI 的稳定 bin 启动文件随源码存在，干净 `pnpm install --frozen-lockfile` 后构建即可使用 `pnpm exec molis-work-plugin --help`。包边界扫描覆盖 src、tooling 和 bin 中的 JavaScript/TypeScript 调用。
+`pnpm build` 先经 `build:migrated-packages` 调用 `workspace:build`，按依赖顺序清理并重建输入或产物已变化的 workspace 包，跳过构建记录仍有效的包；随后重新生成根入口、PTY bundle 和安装构建指纹。删除或移动源码会使所属包及依赖它的包重新构建，避免旧 JS 留在 npm/DMG；无构建记录时会构建全部包，需要强制整体重建时用 `pnpm build:clean`。只清生成目录，不清 node_modules 或用户数据。增量判定与机器槽规则见 [并行开发 §5](system/PARALLEL-DEVELOPMENT.md#5-builds-tests-and-the-machine-slot)。Plugin CLI 的稳定 bin 启动文件随源码存在，干净 `pnpm install --frozen-lockfile` 后构建即可使用 `pnpm exec molis-work-plugin --help`。包边界扫描覆盖 src、tooling 和 bin 中的 JavaScript/TypeScript 调用。
 
 Desktop 发布脚本归 `apps/desktop/tooling/`，根 `pnpm desktop:*` 命令不变。它调用 Local Host 的 `createMolisWorkRuntimePayload` 生成自包含目录，不在孤立资源目录对 workspace:* manifest 再执行 npm install。失败不覆盖已有资源，vendor 来源、SBOM、许可证随 payload 和 Home 安装保留。
 
@@ -196,7 +196,7 @@ molis-work-mcp
 
 ## 开发验证
 
-按改动影响面选择命令，下面不是逐项全跑的清单。构建的增量与强制重建、机器排队见[并行开发第 5 节](system/PARALLEL-DEVELOPMENT.md#5-构建与浏览器用例排时段)；定向与全量的选择、运行位置和基线比对见该文档第 6–8 节，本次执行范围以第 5.1 节覆盖说明为准。
+按改动影响面选择命令，下面不是逐项全跑的清单。构建的增量与强制重建、机器排队见[并行开发第 5 节](system/PARALLEL-DEVELOPMENT.md#5-builds-tests-and-the-machine-slot)；定向与全量的选择、运行位置和基线比对见该文档第 6–8 节，本次执行范围以第 5.1 节覆盖说明为准。
 
 ### 命令速查
 

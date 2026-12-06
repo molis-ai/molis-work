@@ -84,7 +84,7 @@ B/C 的通知格式、限定范围的内容版本与配套门禁已获批准；�
 
 ## 真实模型验证准备
 
-用户于 2026-11-11 批准隔离 MiniMax 设置的连接检查、20 个助理轮次、8 个设计样本，以及各一次真实生成和修订。按 [AI Skill 的验证要求](../../skills/molis-prologue-ai/SKILL.md#验证与验收)、[前后对比规则](../../docs/platform/PROLOGUE-AI.md#163-前后对比怎样做怎样记) 和 FSS-71，先完成临时 QA 调用脚本与确定性验证。此组调用用于验证模型消费所选语言的实际表现。
+用户于 2026-11-11 批准隔离 MiniMax 设置的连接检查、20 个助理轮次、8 个设计样本，以及各一次真实生成和修订。按 [AI Skill 的验证要求](../../skills/molis-prologue-ai/SKILL.md#verification-and-acceptance)、[前后对比规则](../../docs/platform/PROLOGUE-AI.md#163-before-and-after-comparisons-how-to-run-and-record-them) 和 FSS-71，先完成临时 QA 调用脚本与确定性验证。此组调用用于验证模型消费所选语言的实际表现。
 
 候选 `51897e9cba` 用 `pnpm studio:replay --base 21faff5084` 离线回放 401 份固定答卷（`pnpm studio:replay smoke` 本批无执行记录，见文末未验项注记）。现行基准与合并基点的已记录结果均保持，设计阶段挂载的 Skill 为 19,916 字符，在 20,000 字符上限内。隔离模型的真实生成、修订和安装实测仍按下文执行。
 

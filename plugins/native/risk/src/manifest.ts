@@ -8,7 +8,7 @@ import { riskMethods } from "./methods.js";
 import { riskPresentation, riskPresentationActions } from "./presentation.js";
 import { riskSync } from "./replication.js";
 import { riskReviewActions, SCHEDULE_TASKS } from "./review.js";
-import { riskSearchActions, riskSearchSource } from "./search.js";
+import { riskSearchActions } from "./search.js";
 import { RISK_UI_CONTRIBUTION_ID } from "./ui.js";
 
 const RISK_ACTIONS = [...Object.values(riskActions), ...Object.values(riskReviewActions), ...riskPresentationActions, riskSearchActions.entries, riskSearchActions.subject];
@@ -40,7 +40,6 @@ export const riskManifest: PluginManifest = {
   read_groups: [{ group_id: "risk", title: "风险", title_text: { key: "risk.read-group.risk.title" },
     description: "项目里的风险、它们的关联与进展", description_text: { key: "risk.read-group.risk.description" },
     actions: [riskActions.list.capability_id, riskActions.get.capability_id, riskSearchActions.subject.capability_id, riskSearchActions.entries.capability_id] }],
-  search: { sources: [riskSearchSource] },
   databases: { partition: RISK_DATABASE },
   sync: riskSync,
   // A risk's review is a Schedule task (review.ts); called as the risk action's caller.

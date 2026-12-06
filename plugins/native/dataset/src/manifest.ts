@@ -1,4 +1,3 @@
-import { datasetSearchSource } from "./search.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { datasetSync } from './replication.js';
 import {
@@ -34,7 +33,6 @@ export const datasetManifest: PluginManifest = {
       .map(permission => ({ permission, reason: "数据表动作使用的读取、编辑或显式模型调用" })),
   ], PERMISSION_REASONS),
   actions: localizeManifestActions([...Object.values(datasetActions), ...Object.values(datasetContentActions)], ACTION_TEXT),
-  search: { sources: [datasetSearchSource] },
   databases: { partition: DATASET_DATABASE },
   routes: [
     { route_id: "dataset.list", method: "GET", path: "/datasets" },

@@ -1,4 +1,3 @@
-import { lingguangSearchSource } from "./search.js";
 import { LINGGUANG_ACTIONS, LINGGUANG_ACTION_PERMISSIONS } from "./actions.js";
 import { localizeManifestActions, localizeManifestPermissions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT, PERMISSION_REASONS } from "./action-text.js";
@@ -32,7 +31,6 @@ export const lingguangManifest: PluginManifest = {
   ], PERMISSION_REASONS),
   capabilities: { provides: [], consumes: [] },
   actions: localizeManifestActions([...LINGGUANG_ACTIONS, ...Object.values(lingguangContentActions)], ACTION_TEXT),
-  search: { sources: [lingguangSearchSource] },
   databases: { partition: LINGGUANG_DATABASE },
   routes: [
     { route_id: "lingguang.list", method: "GET", path: "/sparks" },

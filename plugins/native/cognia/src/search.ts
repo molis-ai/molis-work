@@ -4,15 +4,16 @@ import { cogniaErrors, type Material } from "./types.js";
 
 const searchKinds = [{ kind: "cognia_material", title: "资料", surface: "cognia" }];
 const subjectReader = defineSubjectContextAction("cognia.subject.read", 1, "cognia_material", "Cognia 资料", ["cognia:read"], "project");
+const entries = defineSearchEntriesAction("cognia.search.entries", 1, searchKinds, "Cognia 资料", ["cognia:read"], "project");
 
 /** Cognia's part in the system search: the person's imported knowledge (not attachments), in the partition it is enabled in. */
 export const cogniaSearchActions = {
-  entries: defineSearchEntriesAction("cognia.search.entries", 1, searchKinds, "Cognia 资料", ["cognia:read"], "project"),
+  // Its own refresh policy marks a source that announces its changes: the index trusts a listed revision until told otherwise.
+  entries: { ...entries, action: { ...entries.action, search_source: { kinds: searchKinds, refresh: {} } } },
   subject: { ...subjectReader, action: { ...subjectReader.action, execution: { cost: "none" as const } } },
   /** The side panel's file tab (specs/archive/side-panel): the person's knowledge by folder; previews read `subject`. */
   files: defineFileEntriesAction("cognia.files.entries", 1, [{ kind: "cognia_material", title: "资料", surface: "cognia" }], "Cognia 资料", ["cognia:read"], "project"),
 };
-export const cogniaSearchSource = { kinds: searchKinds, list_action: cogniaSearchActions.entries.capability_id, refresh: {} };
 
 const revisionOf = (material: Material) => `${material.revision}:${material.hash}`;
 const titleOf = (material: Material) => material.title || material.path.split("/").at(-1) || material.id;

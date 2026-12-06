@@ -152,7 +152,7 @@ mod tests {
             match start(&home).unwrap() {
                 Start::First(_) => break true,
                 Start::AlreadyRunning if std::time::Instant::now() < deadline => {
-                    std::thread::yield_now()
+                    std::thread::sleep(Duration::from_millis(10))
                 }
                 Start::AlreadyRunning => break false,
             }

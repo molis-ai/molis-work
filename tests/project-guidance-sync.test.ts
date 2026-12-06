@@ -14,7 +14,7 @@ import { LocalSqliteJournal } from "@molis-ai/molis-work-storage";
 // `project_goals`; now the platform carries it, so a second device has it whichever plugins either device's project enables.
 
 const at = "2026-11-18T09:00:00.000Z";
-const write = { reason: "项目边界", confirmation_summary: "用户确认", user_confirmed: true };
+const write = { reason: "项目边界", confirmation_summary: "用户确认" };
 
 function library(t: TestContext) {
   const directory = mkdtempSync(join(tmpdir(), "guidance-sync-"));

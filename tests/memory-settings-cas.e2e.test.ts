@@ -42,7 +42,7 @@ async function open(t: TestContext, answer: (request: Request) => { status?: num
     counts: { waiting_for_human: 0, executing: 0, execution_blocked: 0, execution_pending: 0, satisfied: 0, invalidated: 0, trashed: 0, archived: 0 },
     input_bindings: [], policy_bindings: [], events: [], feed: { sources: [], feed_items: [], attention_entries: [], runs: [], out_rules: [] },
   };
-  const guidance = { entries: [], inactive_entries: [], revisions: [], virtual_document: "", runtime_prompt_prefix: "" };
+  const guidance = { entries: [], inactive_entries: [], proposals: [], revisions: [], virtual_document: "", runtime_prompt_prefix: "" };
   let pageLocale: "zh" | "en" = "zh";
   const htmlFor = (locale: "zh" | "en") => runWithLocale(locale, () => renderer.renderMolisWorkProjectSettingsHub(view, guidance, "", false, section));
   const guidanceHtmlFor = (locale: "zh" | "en") => guidanceFlow ? runWithLocale(locale, () => renderer.renderMolisWorkProjectGuidanceSettings(view, guidance)) : htmlFor(locale);

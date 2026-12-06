@@ -489,6 +489,11 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **对调用方：** 插件借用宿主句子或别家键的拒绝改显示它自己的 message（按语言再兜底成按类的一句）；插件转抛宿主动作的失败时同样不再带宿主的话。仓内插件无此用法。不新增错误码。
   - **快照：** `pnpm api:update` 重生 `contracts/platform/actions.txt`。
   - **`kernel` 的 `runScene`：** 已存绑定跑不了时与使用位置、`describe` 同码：规则已删是 `actions.judgment_deleted`，其余（判断停了、出处变了、不再合这个场景）是 `actions.binding_invalid`，场景不匹配码照旧放在 `text_key`；原来这里报 `actions.scene_incompatible`（#2600 评审遗留）。本机宿主的场景客户端在跑之前与消费前的自查同样这样说（判断找不到时取这条绑定在使用位置上的回答，删没删由规则主人答）。新绑定、保存与目标列表仍是 `actions.scene_incompatible`。
+- **2026-12-06 第 113 批 A 线 ⑤：项目长期说明只有本人写，助理、Agent、工作流只能提议，MCP 只读**（用户 2026-12-06「AI 只能提议，你点一下才写入」；C-05 指令与数据分层；口径同 D-18「替换记忆须本人认可」）。开发前阶段零兼容，仓内调用方同批改完。
+  - **`contracts/modules/project-guidance`：** `projects.guidance.add@1`、`update@1` 的受众只剩 `user`，输入去掉 `user_confirmed`；删错误码 `projects.guidance.user_confirmation_required`，加 `projects.guidance.proposal_not_found`。新动作 `projects.guidance.propose@1`（受众 `agent`、`workflow`，权限 `projects:guidance`，提议新增、编辑、停用或恢复，不生效）与 `projects.guidance.decide@1`（受众 `user`，`accept` 按本人写入生效、`dismiss` 放下），以及 `propose` 声明的撤销 `projects.guidance.withdraw@1`（受众 `agent`、`workflow`，撤回自己还没被处理的提议）。`propose` 因此不在对话里再问一次：本人只在项目说明页做一次决定。`ProjectGuidanceView` 多 `proposals`。
+  - **项目库：** 加表 `guidance_proposals`（主人 `modules/projects`，只存待本人处理的提议，不同步）。
+  - **设置页：** `POST /api/project-guidance/proposals/<id>` 收 `decision`。停用、恢复一键生效；保存、停用、恢复、采用后的回执带撤销。
+  - **对调用方：** 原来让助理或 MCP 直接写长期说明的调用改调 `propose`，再告诉本人去项目说明页采用。
 - **2026-12-05 第 113 批 C 批二（#2624）**。`contracts/platform/actions` 新导出 `pluginMayNameTextKey(key: string, textPrefix?: string): boolean`。插件动作与场景传入宿主从 Manifest 取得的前缀，可用本插件的键和共用拒绝句。路由回答体的 `sharedRefusalWords` 省略前缀，只可用共用拒绝句。此函数只判断键的归属，词包仍由各出口读取。
 - **2026-12-04 第 113 批 N 线：C-06 `redirect` 组加主目录与配置目录；`hostChildEnvironment` 去掉宿主的供应商密钥**（`@molis-ai/molis-work-contracts/platform/local-process`，函数与类型不变，只改名单）
   - **由放变拒（调用方给的）：** `HOME`、`USERPROFILE`、`HOMEDRIVE`、`HOMEPATH`、`APPDATA`、`LOCALAPPDATA`、`XDG_CONFIG_HOME`、`XDG_CONFIG_DIRS`、`XDG_DATA_HOME`、`XDG_DATA_DIRS`、`XDG_STATE_HOME`、`XDG_CACHE_HOME` 归进 `redirect` 组，`isStartupCodeVariable` 对它们为真：本机 MCP 声明、官方 stdio 驱动给的 `env`、终端调用方的变量里出现就按名拒（终端照旧静默不带）；继承来的是本人设置，照传，行为不变。本机 MCP 声明的平台变量 `platformEnvironment` 只剩 `PATH`、`SHELL`，`HOME` 改由名单按名拒（原先报笼统的配置无效）。

@@ -262,7 +262,7 @@ test("project guidance keeps runtime notes on the title hint instead of the page
       runs: [],
       out_rules: [],
     },
-  } as MolisWorkWebView, { entries: [], inactive_entries: [], revisions: [], virtual_document: "", runtime_prompt_prefix: "" });
+  } as MolisWorkWebView, { entries: [], inactive_entries: [], proposals: [], revisions: [], virtual_document: "", runtime_prompt_prefix: "" });
   assert.match(html, /id="guidance-title">项目说明/);
   assert.match(html, /settings-heading-title[\s\S]*id="guidance-title"/);
   assert.match(html, /class="mw-hint"/);
@@ -310,7 +310,7 @@ test("91-0b settings navigation ships scope switch, project settings filter, mol
     policy_bindings: [],
     events: [],
     feed: { sources: [], feed_items: [], attention_entries: [], runs: [], out_rules: [] },
-  } as MolisWorkWebView, { entries: [], inactive_entries: [], revisions: [], virtual_document: "", runtime_prompt_prefix: "" });
+  } as MolisWorkWebView, { entries: [], inactive_entries: [], proposals: [], revisions: [], virtual_document: "", runtime_prompt_prefix: "" });
   assert.match(projectHtml, /class="mw-toggle-group settings-scope-switch"/);
   assert.match(projectHtml, /href="\/settings\/appearance\?project=project-1"[^>]*>全局</);
   assert.match(projectHtml, /data-settings-nav-filter/);

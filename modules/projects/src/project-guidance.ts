@@ -1,15 +1,18 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   PROJECT_GUIDANCE_KINDS, projectGuidanceErrors as errors,
-  type AddProjectGuidanceInput, type AddProjectGuidanceResult, type ProjectGuidanceEntryRecord, type ProjectGuidanceKind,
-  type ProjectGuidanceRevisionRecord, type ProjectGuidanceView, type UpdateProjectGuidanceInput, type UpdateProjectGuidanceResult,
+  type AddProjectGuidanceInput, type AddProjectGuidanceResult, type DecideProjectGuidanceProposalInput, type DecideProjectGuidanceProposalResult,
+  type ProjectGuidanceEntryRecord, type ProjectGuidanceKind, type ProjectGuidanceProposalAction, type ProjectGuidanceProposalRecord,
+  type ProjectGuidanceRevisionRecord, type ProjectGuidanceView, type ProposeProjectGuidanceInput, type ProposeProjectGuidanceResult,
+  type UpdateProjectGuidanceInput, type UpdateProjectGuidanceResult, type WithdrawProjectGuidanceProposalInput,
 } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { booleanInt, numeric, text, type ProjectsSqliteDatabase, type Row } from "./sqlite.js";
 import { PROJECT_GUIDANCE_REPLICA_SQL } from "./project-guidance-replica.js";
 
 /*
- * A project's confirmed guidance (specs/plugin-equal-standing/contract-design.md §9): its two tables in the project library, beside
- * `project_root`, created directly in the project library's v1 baseline.
+ * A project's confirmed guidance (specs/plugin-equal-standing/contract-design.md §9): its tables in the project library, beside
+ * `project_root`, created directly in the project library's v1 baseline. Only the person writes an entry; what the Assistant, an Agent or
+ * a workflow wants changed waits in `guidance_proposals` until the person accepts or dismisses it (user 2026-12-06, C-05).
  */
 
 const GUIDANCE_TABLES_SQL = `
@@ -51,15 +54,28 @@ CREATE TABLE guidance_revisions (
   UNIQUE(guidance_id, revision)
 );
 CREATE INDEX guidance_revisions_project_idx ON guidance_revisions(project_id, guidance_id, revision DESC);
+CREATE TABLE guidance_proposals (
+  proposal_id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES project_root(project_id) ON DELETE CASCADE,
+  action TEXT NOT NULL CHECK (action IN ('add', 'edit', 'deactivate', 'restore')),
+  guidance_id TEXT,
+  kind TEXT CHECK (kind IS NULL OR kind IN ('context', 'requirement', 'constraint', 'convention', 'workflow', 'quality_bar')),
+  content TEXT,
+  source_refs_json TEXT NOT NULL DEFAULT '[]',
+  reason TEXT NOT NULL,
+  proposed_by TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX guidance_proposals_project_idx ON guidance_proposals(project_id, created_at, proposal_id);
 `;
 /** The project library creates these in its v1 baseline, together with the guidance collection's replication transport. */
 export const PROJECT_GUIDANCE_SCHEMA_SQL = GUIDANCE_TABLES_SQL + PROJECT_GUIDANCE_REPLICA_SQL;
 
-export const PROJECT_GUIDANCE_TABLES = ["guidance_entries", "guidance_revisions"] as const;
+export const PROJECT_GUIDANCE_TABLES = ["guidance_entries", "guidance_revisions", "guidance_proposals"] as const;
 /** The journal's event types and the receipts' operations of guidance writes: the platform's own names, with no plugin's prefix. */
 export const PROJECT_GUIDANCE_EVENT_PREFIX = "project.guidance_";
 export const PROJECT_GUIDANCE_OBJECT_TYPE = "project_guidance";
-export const PROJECT_GUIDANCE_RECEIPTS = { add: "add_project_guidance", update: "update_project_guidance" } as const;
+export const PROJECT_GUIDANCE_RECEIPTS = { add: "add_project_guidance", update: "update_project_guidance", propose: "propose_project_guidance" } as const;
 
 /** The project's journal and receipts (the storage package's `events` and `idempotency_records`), handed over by the Host. */
 export interface ProjectGuidanceJournal {
@@ -73,7 +89,7 @@ export interface ProjectGuidanceJournal {
 export interface ProjectGuidancePorts {
   readonly db: ProjectsSqliteDatabase;
   readonly journal: ProjectGuidanceJournal;
-  /** The hash a request is remembered by: the same canonical JSON hash Goals used, so a receipt written before the move still replays. */
+  /** The hash a request is remembered by (canonical JSON). */
   requestHash(value: unknown): string;
   now?(): Date;
 }
@@ -108,6 +124,13 @@ function revisionOf(row: Row): ProjectGuidanceRevisionRecord {
     source_refs: refs(row, "guidance_revisions"), active: booleanInt(row.active), changed_by: text(row.changed_by),
     change_kind: text(row.change_kind) as ProjectGuidanceRevisionRecord["change_kind"], confirmation_summary: text(row.confirmation_summary),
     reason: text(row.reason), created_at: text(row.created_at) };
+}
+
+function proposalOf(row: Row): ProjectGuidanceProposalRecord {
+  return { proposal_id: text(row.proposal_id), project_id: text(row.project_id), action: text(row.action) as ProjectGuidanceProposalAction,
+    guidance_id: row.guidance_id == null ? null : text(row.guidance_id), kind: row.kind == null ? null : text(row.kind) as ProjectGuidanceKind,
+    content: row.content == null ? null : text(row.content), source_refs: refs(row, "guidance_proposals"), reason: text(row.reason),
+    proposed_by: text(row.proposed_by), created_at: text(row.created_at) };
 }
 
 /** The text every Run of the project starts with: the active entries in order, inside a boundary the entries cannot close. */
@@ -146,11 +169,11 @@ export function createProjectGuidance(ports: ProjectGuidancePorts) {
       objectId: entry.guidance_id, reason: entry.reason, payload, at });
     return { revisionId, cursor };
   };
-  const confirmed = (input: { user_confirmed: boolean } & Write, message: string) => {
-    if (input.user_confirmed !== true) throw errors.user_confirmation_required(message);
-    // Why it is kept and what the person was shown are theirs to give or leave out (113 asset ⑤); the person's agreement is not.
-    return { reason: input.reason?.trim() ?? "", confirmation_summary: input.confirmation_summary?.trim() ?? "" };
-  };
+  // Why it is kept and where it came from are the person's to give or leave out (113 asset ⑤). Only the person calls add and update
+  // (their audiences), so there is no confirmation flag to check.
+  const notes = (input: Write) => ({ reason: input.reason?.trim() ?? "", confirmation_summary: input.confirmation_summary?.trim() ?? "" });
+  const proposals = (projectId: string) => (db.prepare(`SELECT *, rowid AS stored_row FROM guidance_proposals WHERE project_id = ?
+    ORDER BY created_at, proposal_id`).all(projectId) as Row[]).map(proposalOf);
   const remembered = <T>(projectId: string, actorId: string, operation: string, key: string, hash: string): T | null => {
     const existing = journal.getIdempotency(projectId, actorId, operation, key);
     if (!existing) return null;
@@ -158,21 +181,21 @@ export function createProjectGuidance(ports: ProjectGuidancePorts) {
     return existing.outcome as T;
   };
 
-  return {
+  const guidance = {
     read(projectId: string): ProjectGuidanceView {
       const all = entries(projectId), active = all.filter(entry => entry.active), prefix = projectGuidancePromptPrefix(active);
-      return { entries: active, inactive_entries: all.filter(entry => !entry.active), revisions: revisions(projectId), virtual_document: prefix, runtime_prompt_prefix: prefix };
+      return { entries: active, inactive_entries: all.filter(entry => !entry.active), revisions: revisions(projectId), proposals: proposals(projectId),
+        virtual_document: prefix, runtime_prompt_prefix: prefix };
     },
 
     add(projectId: string, actorId: string, input: AddProjectGuidanceInput): AddProjectGuidanceResult {
-      const { reason, confirmation_summary } = confirmed(input, "项目长期说明必须先向用户展示精确分类和原文，并获得明确同意后才能写入");
+      const { reason, confirmation_summary } = notes(input);
       const kind = String(input.kind).trim(), content = normalize(input.content);
       const sourceRefs = unique((input.source_refs ?? []).map(item => item.trim()).filter(Boolean));
       if (!isKind(kind)) throw errors.kind_invalid(`不支持的项目说明分类: ${kind}`);
       if (!content) throw errors.invalid("项目说明内容不能为空");
       const contentHash = projectGuidanceContentHash(content);
-      // The same fields, in the same shape, Goals hashed: a retry of a request made before the move replays its receipt.
-      const hash = ports.requestHash({ project_id: projectId, kind, content, source_refs: sourceRefs, reason, confirmation_summary, user_confirmed: true });
+      const hash = ports.requestHash({ project_id: projectId, kind, content, source_refs: sourceRefs, reason, confirmation_summary });
       return db.transaction(() => {
         type Outcome = Omit<AddProjectGuidanceResult, "replayed">;
         const replay = remembered<Outcome>(projectId, actorId, PROJECT_GUIDANCE_RECEIPTS.add, input.idempotency_key, hash);
@@ -198,7 +221,7 @@ export function createProjectGuidance(ports: ProjectGuidancePorts) {
     },
 
     update(projectId: string, actorId: string, input: UpdateProjectGuidanceInput): UpdateProjectGuidanceResult {
-      const { reason, confirmation_summary } = confirmed(input, "项目说明修改必须来自用户在当前对话的明确确认，或用户在项目说明页面的直接提交");
+      const { reason, confirmation_summary } = notes(input);
       const action = String(input.action).trim() as UpdateProjectGuidanceInput["action"];
       const kind = input.kind == null ? null : String(input.kind).trim();
       const content = input.content == null ? null : normalize(input.content);
@@ -210,9 +233,9 @@ export function createProjectGuidance(ports: ProjectGuidancePorts) {
         if (kind == null || !isKind(kind)) throw errors.kind_invalid(`不支持的项目说明分类: ${kind ?? ""}`);
         if (!content) throw errors.invalid("修改后的项目说明内容不能为空");
       }
-      // Goals hashed exactly this request: the same keys, `null` for what was not given.
+      // `null` for what was not given.
       const hash = ports.requestHash({ project_id: projectId, guidance_id: guidanceId, action, kind, content, source_refs: sourceRefs, reason,
-        confirmation_summary, user_confirmed: true });
+        confirmation_summary });
       return db.transaction(() => {
         type Outcome = Omit<UpdateProjectGuidanceResult, "replayed">;
         const replay = remembered<Outcome>(projectId, actorId, PROJECT_GUIDANCE_RECEIPTS.update, input.idempotency_key, hash);
@@ -246,7 +269,78 @@ export function createProjectGuidance(ports: ProjectGuidancePorts) {
         return { ...outcome, replayed: false };
       }).immediate();
     },
+
+    /**
+     * Keep a change the Assistant, an Agent or a workflow wants, for the person to accept or dismiss. Nothing in force changes, and the
+     * prompt prefix stays as it was. It is checked as the write would be, so the person is not shown a proposal that cannot apply.
+     */
+    propose(projectId: string, actorId: string, input: ProposeProjectGuidanceInput): ProposeProjectGuidanceResult {
+      const action = String(input.action).trim() as ProjectGuidanceProposalAction;
+      if (!(["add", "edit", "deactivate", "restore"] as const).includes(action)) throw errors.action_invalid(`不支持的项目说明操作: ${action}`);
+      const writes = action === "add" || action === "edit";
+      const kind = writes ? String(input.kind ?? "").trim() : null;
+      const content = writes ? normalize(String(input.content ?? "")) : null;
+      const guidanceId = action === "add" ? null : String(input.guidance_id ?? "").trim();
+      const sourceRefs = unique((input.source_refs ?? []).map(item => item.trim()).filter(Boolean));
+      const reason = input.reason?.trim() ?? "";
+      if (kind !== null && !isKind(kind)) throw errors.kind_invalid(`不支持的项目说明分类: ${kind}`);
+      if (content !== null && !content) throw errors.invalid("项目说明内容不能为空");
+      if (guidanceId === "") throw errors.invalid("项目说明 ID 不能为空");
+      const hash = ports.requestHash({ project_id: projectId, action, guidance_id: guidanceId, kind, content, source_refs: sourceRefs, reason });
+      return db.transaction(() => {
+        const replay = remembered<ProjectGuidanceProposalRecord>(projectId, actorId, PROJECT_GUIDANCE_RECEIPTS.propose, input.idempotency_key, hash);
+        if (replay) return { proposal: replay, replayed: true };
+        requireProject(projectId);
+        if (guidanceId !== null) {
+          const current = entries(projectId).find(entry => entry.guidance_id === guidanceId);
+          if (!current) throw errors.not_found(`找不到项目说明: ${guidanceId}`);
+          if (action === "deactivate" && !current.active) throw errors.already_inactive("这条项目说明已经停用");
+          if (action === "restore" && current.active) throw errors.already_active("这条项目说明已经生效");
+          if (action === "edit" && !current.active) throw errors.inactive("这条项目说明已停用，先提议恢复它");
+        }
+        const proposal: ProjectGuidanceProposalRecord = { proposal_id: randomUUID(), project_id: projectId, action, guidance_id: guidanceId,
+          kind: kind as ProjectGuidanceKind | null, content, source_refs: sourceRefs, reason, proposed_by: actorId, created_at: now() };
+        db.prepare(`INSERT INTO guidance_proposals (proposal_id, project_id, action, guidance_id, kind, content, source_refs_json, reason, proposed_by,
+          created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(proposal.proposal_id, projectId, action, guidanceId, kind, content,
+          JSON.stringify(sourceRefs), reason, actorId, proposal.created_at);
+        journal.putIdempotency({ projectId, actorId, operation: PROJECT_GUIDANCE_RECEIPTS.propose, key: input.idempotency_key, requestHash: hash,
+          outcome: proposal, at: proposal.created_at });
+        return { proposal, replayed: false };
+      }).immediate();
+    },
+
+    /** The proposer takes back its own proposal the person has not answered: the proposal's undo. Gone already reads as not withdrawn. */
+    withdraw(projectId: string, actorId: string, input: WithdrawProjectGuidanceProposalInput): { withdrawn: boolean } {
+      const removed = db.prepare("DELETE FROM guidance_proposals WHERE proposal_id = ? AND project_id = ? AND proposed_by = ?")
+        .run(String(input.proposal_id ?? "").trim(), projectId, actorId);
+      return { withdrawn: Number(removed.changes) > 0 };
+    },
+
+    /**
+     * The person's answer. Accepting writes the change as theirs (it is then in every Run's prefix) and drops the proposal; dismissing only
+     * drops it. A retry after an accept that wrote but did not drop replays the write's receipt (its key is the proposal's).
+     */
+    decide(projectId: string, actorId: string, input: DecideProjectGuidanceProposalInput): DecideProjectGuidanceProposalResult {
+      const proposalId = String(input.proposal_id ?? "").trim();
+      const row = db.prepare(`SELECT *, rowid AS stored_row FROM guidance_proposals WHERE proposal_id = ? AND project_id = ?`).get(proposalId, projectId) as Row | undefined;
+      if (!row) throw errors.proposal_not_found("这条提议已经处理过或不存在");
+      const proposal = proposalOf(row);
+      const drop = () => { db.prepare("DELETE FROM guidance_proposals WHERE proposal_id = ? AND project_id = ?").run(proposalId, projectId); };
+      if (input.decision === "dismiss") {
+        drop();
+        return { decision: "dismiss", entry: null, applied: null };
+      }
+      if (input.decision !== "accept") throw errors.action_invalid(`不支持的处理方式: ${String(input.decision)}`);
+      const key = `guidance-proposal:${proposalId}`, refs = proposal.source_refs, reason = proposal.reason;
+      const entry = proposal.action === "add"
+        ? guidance.add(projectId, actorId, { kind: proposal.kind!, content: proposal.content!, source_refs: refs, reason, idempotency_key: key }).entry
+        : guidance.update(projectId, actorId, { guidance_id: proposal.guidance_id!, action: proposal.action, reason, idempotency_key: key,
+          ...(proposal.action === "edit" ? { kind: proposal.kind!, content: proposal.content!, source_refs: refs } : {}) }).entry;
+      drop();
+      return { decision: "accept", entry, applied: proposal.action };
+    },
   };
+  return guidance;
 }
 
 export type ProjectGuidance = ReturnType<typeof createProjectGuidance>;

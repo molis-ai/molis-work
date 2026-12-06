@@ -35,7 +35,7 @@ const projectView = {
   route_prefix: "/projects/project-1", demo: false, active_goal_id: null, goals: [], archived_goals: [], trashed_goals: [], counts: {},
   input_bindings: [], policy_bindings: [], events: [], feed: { sources: [], feed_items: [], attention_entries: [], runs: [], out_rules: [] },
 } as MolisWorkWebView;
-const guidance = { entries: [], inactive_entries: [], revisions: [], virtual_document: "", runtime_prompt_prefix: "" };
+const guidance = { entries: [], inactive_entries: [], proposals: [], revisions: [], virtual_document: "", runtime_prompt_prefix: "" };
 
 const count = (html: string, part: string) => html.split(part).length - 1;
 /** The headers function every page used to carry a copy of: it is the helper's `headers`, and nothing else defines it any more. */

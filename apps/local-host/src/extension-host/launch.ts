@@ -39,9 +39,12 @@ const unavailable = (reason: string) => new ActionError("extension_host.runtime_
   `Plugins cannot start with this Node.js installation. ${reason} Use the official Node.js build from nodejs.org and restart Molis Work.`,
   { kind: "unavailable" });
 
-/** The code roots of a Home: the ExtensionHost itself, and the plugin packages the Home installed. */
+/** The plugins this build ships, built as code packages (`tooling/build-builtin-plugins.mjs`): one directory per plugin UUID. */
+export const BUILTIN_PLUGINS_DIRECTORY = fileURLToPath(new URL("../../dist/builtin-plugins/", import.meta.url));
+
+/** The code roots of a Home: the ExtensionHost itself, the plugins this build ships, and the plugin packages the Home installed. */
 export function extensionHostCodeRoots(home: string, directory = EXTENSION_HOST_DIRECTORY): string[] {
-  return [directory, join(home, "plugin-packages")];
+  return [directory, BUILTIN_PLUGINS_DIRECTORY, join(home, "plugin-packages")];
 }
 
 const within = (path: string, root: string) => {

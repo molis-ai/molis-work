@@ -9,6 +9,7 @@ import { createAggregateReplica, createAggregateCopy, createSqliteReplica, creat
 import { pluginSyncAuthority } from './plugin-sync-authority.js';
 import { createSyncConflictIndex } from '@molis-ai/molis-work-plugin-sdk';
 import { databaseStamp, passiveSyncRevisions } from './sync-status-revision.js';
+import { outlivesCall } from './extension-host/handle-lifetimes.js';
 
 /** Trusted verified-library owner. Its database accessor includes the collection's platform journal namespace. */
 export interface PluginSyncLibraryPort {
@@ -42,16 +43,27 @@ export function pluginSyncLibrary(port: PluginSyncLibraryPort): PluginSyncClient
     context.authorize();
     return context;
   };
-  const use = <T>(collectionId: string, run: (db: ReplicaDatabase, context: ReturnType<typeof pluginSyncAuthority>) => T, write = false): T => {
+  /**
+   * One sync operation. What it hands the plugin's owner (`create(database, context)`) is used by the owner after `create` returns, for as
+   * long as the operation runs: it lives until then (`lent`), and no longer, wherever the plugin's code runs.
+   */
+  const use = <T>(collectionId: string, run: (db: ReplicaDatabase, context: ReturnType<typeof pluginSyncAuthority>, lent: <H extends object>(handle: H) => H) => T, write = false): T => {
     const context = authority(collectionId, write);
     const db = port.database(collectionId);
     if (readDatabaseSpace(db)?.spaceId !== context.spaceId) throw new ActionError('actions.forbidden', '同步操作与当前库的空间归属不符');
-    const result = run(db, context);
+    let end!: () => void;
+    const ended = new Promise<void>(resolve => { end = resolve; });
+    const lent = <H extends object>(handle: H): H => outlivesCall(handle, ended);
+    let result: T;
+    try { result = run(db, context, lent); } catch (error) { end(); throw error; }
+    if (result && typeof (result as { then?: unknown }).then === 'function') void Promise.resolve(result).then(end, end);
+    else end();
     context.authorize();
     return result;
   };
-  const adapter = (collectionId: string, create: (db: ReplicaDatabase, context: ReturnType<typeof pluginSyncAuthority>) => SyncReplicaAdapter, revision?: () => string | null): SyncReplicaAdapter => {
-    const call = <T>(run: (adapter: SyncReplicaAdapter) => T, write = false): T => use(collectionId, (db, context) => run(create(db, context)), write);
+  type Lend = <H extends object>(handle: H) => H;
+  const adapter = (collectionId: string, create: (db: ReplicaDatabase, context: ReturnType<typeof pluginSyncAuthority>, lent: Lend) => SyncReplicaAdapter, revision?: () => string | null): SyncReplicaAdapter => {
+    const call = <T>(run: (adapter: SyncReplicaAdapter) => T, write = false): T => use(collectionId, (db, context, lent) => run(create(db, context, lent)), write);
     const metadata = port.manifest.sync?.collections.find(c => c.id === collectionId);
     const { databasePath, readPermission } = port;
     const required = [readPermission];
@@ -89,30 +101,30 @@ export function pluginSyncLibrary(port: PluginSyncLibraryPort): PluginSyncClient
     passiveSyncRevisions.set(replica, sample);
     return replica;
   };
-  const businessReader = (authorize: () => void) => {
+  const businessReader = (authorize: () => void, lent: Lend) => {
     const business = port.businessDatabase(authorize);
-    return Object.freeze({prepare(sql: string) { const statement = business.prepare(sql); return Object.freeze({get: statement.get, all: statement.all}); }});
+    return lent(Object.freeze({prepare(sql: string) { const statement = business.prepare(sql); return Object.freeze({get: statement.get, all: statement.all}); }}));
   };
-  const dependencies = (definitions: readonly SyncAggregateDefinition[], authorize: () => void): readonly SyncAggregateDefinition[] => definitions.map<SyncAggregateDefinition>(definition => ({...definition,
-    ...(definition.dependencies ? {dependencies: (value, context, projectId) => definition.dependencies!(value, context, projectId, businessReader(authorize))} : {}),
+  const dependencies = (definitions: readonly SyncAggregateDefinition[], authorize: () => void, lent: Lend): readonly SyncAggregateDefinition[] => definitions.map<SyncAggregateDefinition>(definition => ({...definition,
+    ...(definition.dependencies ? {dependencies: (value, context, projectId) => definition.dependencies!(value, context, projectId, businessReader(authorize, lent))} : {}),
   }));
-  const aggregate = (collectionId: string, definitions: readonly SyncAggregateDefinition[]) => adapter(collectionId, (db, context) => createAggregateReplica(db, dependencies(definitions, context.authorize), context), () => 'library');
+  const aggregate = (collectionId: string, definitions: readonly SyncAggregateDefinition[]) => adapter(collectionId, (db, context, lent) => createAggregateReplica(db, dependencies(definitions, context.authorize, lent), context), () => 'library');
   return createPluginSyncService({ ...port, aggregate, sections(collectionId, definition) { return createPluginSectionsBinding(port, collectionId, definition, (id, create) => adapter(id, create, () => 'library')); }, collection(collectionId, definition) {
-    return adapter(collectionId, (db, context) => {
-      const owner = definition.create(port.businessDatabase(context.authorize), { ...context, actorId: port.actorId() });
+    return adapter(collectionId, (db, context, lent) => {
+      const owner = definition.create(lent(port.businessDatabase(context.authorize)), lent({ ...context, actorId: port.actorId() }));
       return createSqliteReplica(db, { ...owner, authorize: context.authorize, conflictState: context.conflictState });
     }, definition.statusRevision ? () => definition.statusRevision!() : definition.statusScope === 'library' ? () => 'library' : undefined);
   }, collectionCopy(collectionId, definition, direction) {
     const strategy = definition.copy;
     if (!strategy) throw new ActionError('actions.input_invalid', '此集合没有声明本机复制内容');
-    const call = <T>(run: (owner: ReturnType<typeof createCollectionCopy>) => T, write = false): T => use(collectionId, (db, context) => {
-      const owner = definition.create(port.businessDatabase(context.authorize), {...context, actorId: port.actorId()});
-      return run(createCollectionCopy(db, businessReader(context.authorize), owner, strategy, {...context, direction}));
+    const call = <T>(run: (owner: ReturnType<typeof createCollectionCopy>) => T, write = false): T => use(collectionId, (db, context, lent) => {
+      const owner = definition.create(lent(port.businessDatabase(context.authorize)), lent({...context, actorId: port.actorId()}));
+      return run(createCollectionCopy(db, businessReader(context.authorize, lent), owner, strategy, {...context, direction}));
     }, write);
     return {kinds: [strategy.kind], read: reference => call(owner => owner.read(reference)), snapshot: project => call(owner => owner.snapshot(project)),
       references: asset => call(owner => owner.references(asset)), fork: (asset, identity) => call(owner => owner.fork(asset, identity)), apply: asset => call(owner => owner.apply(asset), true)};
   }, copy(collectionId, definitions, direction) {
-    const call = <T>(run: (owner: ReturnType<typeof createAggregateCopy>) => T, write = false): T => use(collectionId, (db, context) => run(createAggregateCopy(db, dependencies(definitions, context.authorize), {...context, direction})), write);
+    const call = <T>(run: (owner: ReturnType<typeof createAggregateCopy>) => T, write = false): T => use(collectionId, (db, context, lent) => run(createAggregateCopy(db, dependencies(definitions, context.authorize, lent), {...context, direction})), write);
     return {
       kinds: definitions.flatMap(definition => definition.copy ? [definition.copy.kind] : []),
       read: reference => call(owner => owner.read(reference)), snapshot: project => call(owner => owner.snapshot(project)),

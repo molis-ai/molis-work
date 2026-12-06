@@ -1,9 +1,11 @@
 /**
  * The code package (`PLUGIN_PACKAGE_FILES`), the one install format every plugin is built to, and the definition the Host runs it
- * by: its code runs in the Home's ExtensionHost, one worker per running instance, started again on the next use when it ended.
+ * by: its code runs in the Home's ExtensionHost, one worker per plugin with each running instance a channel of its own there, started
+ * again on the next use when it ended.
  */
 import assert from "node:assert/strict";
 import { createHash, createHmac } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,9 +13,11 @@ import { after, before, test } from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginContribution, type PluginManifest, type PluginPackagePayload, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
-  assertCodeRoots, codePackageDefinition, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
+  assertCodeRoots, BUILTIN_PLUGINS_DIRECTORY, codePackageDefinition, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch, PLATFORM_PLUGIN_REGISTRATIONS,
   codeClientKey, codeClientRequest, installedCodeClient, PLUGIN_STOP_HOOK_MS, readCodePackage,
 } from "@molis-ai/molis-work-app-local-host";
+import { attentionOwnerPlugin } from "./fixtures/attention-owner-plugin.js";
+import { writeFixturePackage } from "./fixtures/plugin-code-package.js";
 
 const PLUGIN = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", PUBLISHED_AT = "2026-12-03T00:00:00.000Z";
 type Release = Parameters<typeof codePackageDefinition>[0];
@@ -218,4 +222,36 @@ test("a code package's page code is answered only to the plugin frame's script l
   assert.equal(codeClientRequest({ origin: "null", "sec-fetch-dest": "empty" }), false, "a fetch from an opaque origin");
   assert.equal(codeClientRequest({ "sec-fetch-dest": "document" }), false, "a navigation");
   assert.equal(codeClientRequest({}), false, "a request that says nothing about itself");
+});
+
+// Batch 113-5 ②: every plugin this build ships is built to the same code package, and its code loads in the ExtensionHost under the code
+// roots alone, giving the definition its registration describes.
+test("every plugin this build ships is a code package whose code loads in the ExtensionHost and makes its definition", { timeout: 120_000 }, async () => {
+  const shipped = PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => entry.project_runtime);
+  assert.ok(shipped.length > 0);
+  for (const entry of shipped) {
+    const directory = join(BUILTIN_PLUGINS_DIRECTORY, entry.manifest.plugin_uuid);
+    const manifestFile = JSON.parse(readFileSync(join(directory, PLUGIN_PACKAGE_FILES.manifest), "utf8")) as PluginManifest;
+    assert.deepEqual(manifestFile, JSON.parse(JSON.stringify(entry.manifest)), `${entry.project_plugin_id}: its manifest.json is its Manifest`);
+    const instance = `bundled:${entry.manifest.plugin_uuid}`;
+    try {
+      const definition = await host.load(instance, join(directory, PLUGIN_PACKAGE_FILES.entry), { plugin_uuid: entry.manifest.plugin_uuid, name: entry.manifest.name });
+      assert.equal(typeof definition.start, "function", `${entry.project_plugin_id}: its code makes a definition with a start`);
+      assert.equal(definition.manifest.plugin_uuid, entry.manifest.plugin_uuid);
+    } finally { host.unload(instance); }
+  }
+});
+
+// A test plugin is a code package too (batch 113-5 ②): its code is bundled into the Home's plugin packages and runs in the ExtensionHost.
+test("a test plugin's code bundles into a code package in the Home and runs in the ExtensionHost", async () => {
+  const fixture = attentionOwnerPlugin("pkgowner");
+  const written = await writeFixturePackage(home, fixture.definition.manifest,
+    `import { attentionOwnerPlugin } from "./attention-owner-plugin.ts";\nexport default () => attentionOwnerPlugin("pkgowner").definition;\n`);
+  const instance = `fixture:${fixture.id}`;
+  try {
+    const definition = await host.load(instance, written.entry, { plugin_uuid: fixture.id, name: fixture.definition.manifest.name });
+    assert.equal(definition.manifest.plugin_uuid, fixture.id);
+    assert.deepEqual(definition.manifest.permissions, JSON.parse(JSON.stringify(fixture.definition.manifest.permissions)));
+    assert.equal(typeof definition.start, "function");
+  } finally { host.unload(instance); }
 });

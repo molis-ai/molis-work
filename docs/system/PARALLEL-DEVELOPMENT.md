@@ -4,9 +4,27 @@ Status: current (Decision 85, 2026-12-06). Multiple people and agents work on th
 
 Related: contract rules are in [CONTRACT-CHANGES.md](CONTRACT-CHANGES.md); package ownership is in [SSOT-MATRIX.md](../SSOT-MATRIX.md) and `.github/CODEOWNERS`; roadmap lane execution is in the [batch & lane runbook](../../specs/post-anticorruption-roadmap/reference/batch-runbook.md) and [execution rules](../../specs/post-anticorruption-roadmap/reference/execution-rules.md); guardrails live in [tooling/gates/README.md](../../tooling/gates/README.md) and [scripts/gates/README.md](../../scripts/gates/README.md).
 
-## 1. The 4-Layer Parallel Operating Model (Before you start)
+## 1. Pre-Start Development Mode Triage & 4-Layer Parallel Model (Before you start)
 
-Do not serialize unrelated work, and do not gamble on unagreed interfaces ("swapping tires at highway speed"). Work flows through four clean layers:
+### Pre-start 30-second triage (pick the right mode — never one-size-fits-all)
+
+Answer four questions in order before creating a branch or spawning agents:
+
+1. **Touches `C-01..C-12`, `packages/storage`, `packages/kernel`, `@prologue/sdk` swap, CI/guardrails, or release?** → **Mode C**
+2. **Spans `>= 3` directory-disjoint plugins/services OR introduces shared cross-module contracts?** → **Mode P**
+3. **Multi-step sequential work inside 1 module/lane OR depends on an unmerged upstream branch?** → **Mode L**
+4. **Single-package bugfix, small feature, or copy tweak with no hub/contract change?** → **Mode S**
+
+| Mode | When to use | Execution & testing workflow |
+| --- | --- | --- |
+| **Mode S · Single-Spot Quick Fix** | Single-package bugfix, small feature, or copy tweak; no hub or contract change | 1 short-lived session, 1 worktree (`pnpm worktree:new`), 1 PR; T0 coding loop → single T1 → fast single-pass review. **No Swarm, no heavy design doc, no `full-suite`.** |
+| **Mode L · Single-Lane Deep / Stacked Delivery** | Multi-step sequential work in 1 module/lane, or work depending on an unmerged upstream branch | 1 cohesive lane branch with clean step-by-step commits (or stacked branch `--from lane/<upstream>`); **never split into 3–4 serial PRs queueing one after another**. T0 loop → single T1 → single-pass review. |
+| **Mode P · Wide Parallel Wave 0 + Multi-Lane / Swarm** | `>= 3` directory-disjoint plugins/services, or new shared cross-module contracts | 0.5-day thin `< 200`-line Wave 0 contract freeze first → file-disjoint parallel lanes/Swarm + Hub Ownership Lock (section 2) → independent T0/T1 + Merge Queue batching → stage gate integration (`57`/`76`/`90`). |
+| **Mode C · Core / Security / Engine Swap** | `C-01..C-12` boundaries, `packages/storage`, `packages/kernel`, `@prologue/sdk` swap, CI/guardrails, or release | Exclusive single-writer, user red-line approval upfront, real refusal tests, independent verifier, T2 `full-suite` for engine swaps, **zero unrelated product edits mixed in**. |
+
+### The 4-Layer Parallel Operating Model (Mode P)
+
+Do not serialize unrelated work, and do not gamble on unagreed interfaces ("swapping tires at highway speed"). Large parallel work flows through four clean layers:
 
 1. **Wave 0 · Contract Freeze (thin pure interfaces, zero business logic)**: Freeze shared TypeScript types, Manifest schemas, Slot declarations, and action signatures first in 1–2 thin contract PRs. Run zero-code prototypes and audits in parallel during Wave 0.
 2. **Wave 1..N · File-Disjoint Parallel Lanes**: Once contracts freeze, downstream lanes run concurrently in isolated worktrees with disjoint write directories (e.g., `plugins/native/<x>/`, `horizontal/<svc>/`). Parallel business/plugin lanes **never casually edit hub files** (section 2), eliminating rebase loops and merge-queue evictions.

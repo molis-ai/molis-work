@@ -96,7 +96,7 @@ test("RAC-547 the page no longer ships as template text: no client.ts, no per-pa
 test("RAC-548 the mount order is one list: the draft is made before the parts that save through it, and the reading starts last", () => {
   const mount = readFileSync(join(MAIN, "mount.ts"), "utf8");
   const order = [...mount.matchAll(/^  (mount\w+)\(page\);$/gmu)].map(match => match[1]);
-  assert.deepEqual(order, ["mountFoundations", "mountComposerParts", "mountBoard", "mountWork", "mountSessionEvents", "mountControlEvents", "mountForms", "mountComposer", "mountPolling"]);
+  assert.deepEqual(order, ["mountFoundations", "mountComposerParts", "mountBoard", "mountWork", "mountSessionEvents", "mountControlEvents", "mountForms", "mountComposer", "mountRefresh"]);
   const composer = readFileSync(join(MAIN, "mount-composer.ts"), "utf8");
   assert.ok(composer.indexOf("  mountDraft(page);") < composer.indexOf("  mountRoundParts(page);"), "the draft first");
 });

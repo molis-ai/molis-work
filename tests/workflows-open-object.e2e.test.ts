@@ -68,7 +68,11 @@ test("W2-18-WF-OPEN-01: the first search selection waits for the real lazy clien
       if (first && url.pathname === '/projects/${browser.projectId}/api/plugins/738c293f-f4f6-4752-9526-2580d65c2ae4/workflows' && init?.method === 'GET') {
         first = false; await response.clone().text(); window.__wfListHeld = true;
         await new Promise(resolve => { window.__wfReleaseList = resolve; });
-      } else if (url.pathname.includes('/api/plugins/738c293f-f4f6-4752-9526-2580d65c2ae4/workflows/') && init?.method === 'GET') window.__wfOpened.push(url.pathname.split('/').at(-1));
+      } else if (url.pathname.includes('/api/plugins/738c293f-f4f6-4752-9526-2580d65c2ae4/workflows/') && init?.method === 'GET') {
+        // Opening a workflow reads it and its first page of runs (/<id>/instances): both name the same workflow.
+        const id = url.pathname.split('/workflows/')[1].split('/')[0];
+        if (!window.__wfOpened.includes(id)) window.__wfOpened.push(id);
+      }
       return response;
     };
   })()`);

@@ -38,8 +38,13 @@ export function createDiffPlugin(ports: DiffPluginPorts = {}): PluginDefinition 
           ...(request.query.artifact_id === undefined ? {} : { reference: { artifact_id: request.query.artifact_id, version: Number(request.query.version) } }),
           ...(request.query.change_index === undefined ? {} : { change_index: Number(request.query.change_index) }),
         }))],
-        onUpstreamReady: () => {},
-        onUpstreamUnavailable: () => {},
+        onUpstreamReady: (_inputs, delivery) => {
+          delivery.beforeEffect();
+          context.services?.ui.invalidate();
+        },
+        onUpstreamUnavailable: () => {
+          context.services?.ui.invalidate();
+        },
       };
     },
     async stop(context: PluginStartContext): Promise<void> {

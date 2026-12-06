@@ -8,7 +8,7 @@ import { objectSchema as object } from "../platform/object-schema.js";
 import { isPluginSceneName, PLUGIN_SCENE_SCHEMA, SCENE_NAME_PATTERN, SKILL_APPLIES_TO_SCHEMA, SKILL_ENTRY_SCHEMA, SKILL_LIMITS, SKILL_RESOURCE_FOLDERS, type SkillAppliesTo, type SkillResourceRole } from "../platform/plugin-agent.js";
 import { CHARACTER_IMPORT_LIMITS, CHARACTER_IMPORT_RUNTIMES, type CharacterImportRuntimeId } from "../modules/character-import.js";
 import type { SkillSelection } from "./agent-definitions.js";
-import { skillSelectionSchema as skillSelection } from "./skill-ref-schema.js";
+import { skillRefSchema, skillSelectionSchema as skillSelection } from "./skill-ref-schema.js";
 
 /**
  * The Skill catalog (specs/skill-packs/contract-design.md §6–§8): every installed Skill a scope (a project, or the personal space)

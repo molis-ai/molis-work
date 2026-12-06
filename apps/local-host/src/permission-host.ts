@@ -1,6 +1,6 @@
 import { lstatSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
-import { PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionDefinition, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionDefinition, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, permissionScopeKey, permissionSubjectOf, type PermissionCaller, type PermissionCheckRequest, type PermissionDenyFloor, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginErrors, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
@@ -304,8 +304,10 @@ export async function recordInstallConsent(service: UnifiedPermissionService, ma
     ...[...new Set(manifest.permissions.map(entry => entry.permission))].filter(permission => needsStoredAllow.includes(permission))
       .map(permission => [THIS_COMPUTER_SERVICES.includes(permission) ? home : space, capability.service(permission)] as const),
   ];
+  // The ledger is read as the person whose agreement this records: only the person reads the permission list (C-11).
+  const reader: ActionCallContext = { ...caller, actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", permissions: [] };
   for (const [scope, item] of items) {
-    const held = await service.listGrants({ scopeKey: permissionScopeKey(scope), subjectKey, capabilityPrefix: item }, { page_size: 10 });
+    const held = await service.listGrants(reader, { scopeKey: permissionScopeKey(scope), subjectKey, capabilityPrefix: item }, { page_size: 10 });
     if (held.items.some(row => row.capability === item)) continue;
     await service.recordActionGrant(caller, { scope, subjectKey, capability: item, source: "install_consent" });
   }

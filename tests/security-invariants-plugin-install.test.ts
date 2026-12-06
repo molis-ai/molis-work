@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord, PluginManifest, PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { capability, permissionScopeKey, permissionSubjectOf, type CallPrincipal, type PermissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -19,8 +19,8 @@ import { completeContentPackagePayload, contentPackageDraft, skillFromFolder } f
 import { pluginTextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginTextOwnerOfPrefix } from "@molis-ai/molis-work-ui-host";
 import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
-import { createHostPermissions, recordInstallConsent, DEMO_PROJECT_ID, HOST_PLUGIN_IDS, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, molisWorkHostProjectReference,
 import { MemoryPluginConsentLedger, parsePluginPackage, pluginManifestDigest, pluginPackageDigest, SqlitePluginRuntimeRepository, type PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
+import { createHostPermissions, recordInstallConsent, DEMO_PROJECT_ID, HOST_PLUGIN_IDS, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, molisWorkHostProjectReference,
   pluginConsentProvider, pluginInstallActions, pluginInstallProvider, runLocalPluginDevelopment, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
@@ -236,10 +236,10 @@ test("X-3 S-84 a package's own use of this computer's files and network, and a p
   const service = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore(h.home), now: () => AT,
     installInProject: async () => undefined, installed: async () => [], control: async () => ({ state: "disabled" }),
     recordInstallConsent: (manifest, projectId, caller) => recordInstallConsent(permissions.service, manifest, projectId, caller) });
-  const person: ActionCallContext = { ...who, audience: "user", principal: { kind: "human", entry: "cli" }, permissions: PLUGIN_INSTALL_PERMISSIONS,
-    user_action: { source: "management", conversation_ref: "cli:plugin-install", message_ref: "x-3" }, beforeEffect: async () => undefined };
+  const person = { ...who, audience: "user", principal: { kind: "human", entry: "cli" }, permissions: PLUGIN_INSTALL_PERMISSIONS,
+    user_action: { source: "management", conversation_ref: "cli:plugin-install", message_ref: "x-3" }, beforeEffect: async () => undefined } as ActionExecutionContext;
   const subjectKey = pluginSubjectKey(PACKAGE_PLUGIN_ID), home = { kind: "home" } as const, space = { kind: "partition", partitionId: who.project_id } as const;
-  const held = async (scopeKey: PermissionScopeKey) => (await permissions.service.listGrants({ scopeKey, subjectKey }, { page_size: 10 })).items
+  const held = async (scopeKey: PermissionScopeKey) => (await permissions.service.listGrants(person, { scopeKey, subjectKey }, { page_size: 10 })).items
     .map(row => `${row.capability}:${row.effect}:${row.source ?? ""}`).sort();
   const bundle = codeBundle(publisher, (_files, manifest) => ({ ...manifest, permissions: [...manifest.permissions, terminalPermission()],
     local_access: { files: true, network: true, reason_text: { literal: "Sync notes with a folder" } } }));
@@ -310,7 +310,7 @@ test("RAC-382 S-84 a preview needs the person's consent, belongs to its project,
 test("RAC-382 S-84 B-13 a confirmation refused because kept data cannot be read leaves the preview to its owner's next answer", async () => {
   const h = await harness();
   try {
-    const publisher = newPublisher(), bundle = signedPackage(publisher);
+    const publisher = packageAuthor(), bundle = codeBundle(publisher);
     // An earlier version was uninstalled with its data kept, and this one does not say it reads that data.
     const manifest = bundle.payload.manifest as PluginManifest;
     h.projectRecords.push({ ...installRecord(manifest), version: "0.1.0", state: "uninstalled", retain_private_data: true, uninstalled_at: AT });

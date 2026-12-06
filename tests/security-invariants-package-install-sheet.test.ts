@@ -7,7 +7,7 @@ import { connectionsProbe } from "./fixtures/connections-runtime.js";
 import { partitionInstallation, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { mac, person } from "./fixtures/home-sandbox.js";
 import { SHEET_KEY_VALUE as KEY_VALUE, SHEET_PLUGIN_ID as ID, retainedSheetNotes, sheetPackage } from "./fixtures/install-sheet.js";
-import { packageAuthor, signedPackage } from "./fixtures/code-package.js";
+import { packageAuthor, codeBundle } from "./fixtures/code-package.js";
 
 // S-package-install-sheet (docs/system/security-invariants/S-package-install-sheet.md), the Host's half of the in-place install sheet
 // (specs/plugin-builder-upgrade/spec.md §7.0, batch 47): a plugin page hands the trusted shell a package, and the shell previews and
@@ -80,7 +80,7 @@ test("S-package-install-sheet PBU-47-2 the sheet shows the package requests and 
   assert.equal("secrets" in view, false, "the sheet never asks for a key: keys are typed only in the connection card (S-57)");
   assert.equal("agent_prompts" in view, false, "a package without an Agent lists no role instructions");
   // Batch 113 X-3 review item 5: what a package's Agent prompts tell the AI is on this sheet as on the settings page's, by title and opening.
-  const withRole = signedPackage(newPublisher(), (files, manifest) => {
+  const withRole = codeBundle(packageAuthor(), (files, manifest) => {
     files["prompts/reviewer.md"] = "Check each claim against the source.";
     return { ...manifest, agent: { roles: [{ role_id: "reviewer", version: 1, name: "Reviewer", prompts: ["reviewer"] }], prompts: [{ prompt_id: "reviewer", version: 1 }] } };
   }, { pluginId: ID });

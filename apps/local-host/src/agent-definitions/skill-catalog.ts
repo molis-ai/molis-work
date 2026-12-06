@@ -184,7 +184,7 @@ export class SkillCatalog {
   }
 
   /** A round's own choice goes through `pick`; a read the person named, or one that is no round's, is not counted. */
-  private roundPick(skill: CatalogSkill, ref: SkillRef, caller: ActionCallContext, body: string): SkillReadRefusal | undefined {
+  private roundPick(skill: CatalogSkill, ref: SkillSelection, caller: ActionCallContext, body: string): SkillReadRefusal | undefined {
     const round = caller.skill_round;
     return round?.round && !round.named.some(named => isDeepStrictEqual(named, ref)) ? this.pick(skill, caller, round.round, body) : undefined;
   }

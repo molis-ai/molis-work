@@ -8,7 +8,7 @@ import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/
 import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { homeSqlitePath, openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { mac } from "./fixtures/signed-package-host.js";
+import { mac } from "./fixtures/installed-package-host.js";
 import { runtimeStore } from "./fixtures/home-sandbox.js";
 
 // Saving a Skill of one's own installs the scope's package of own Skills (decision 70: saving takes effect). What goes with a save — a

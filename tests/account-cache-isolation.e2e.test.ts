@@ -168,7 +168,7 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
     let saved=false,arrived=false;
     const stopNavigation=browser.on('Page.frameNavigated',(params,session)=>{
       const frame=params.frame as {parentId?:string;url:string};
-      if(session===page.sessionId&&!frame.parentId&&new URL(frame.url).searchParams.get('accountEntry')==='1')arrived=true;
+      if(session===page.sessionId&&!frame.parentId&&new URL(frame.url).origin===origin&&new URL(frame.url).pathname==='/'&&!new URL(frame.url).searchParams.has('accountLogin'))arrived=true;
     });
     await page.command('Runtime.addBinding',{name:'recordAccountDraftSaved'});
     const unlisten=browser.on('Runtime.bindingCalled',params=>{if(params.name==='recordAccountDraftSaved')saved=true;});
@@ -228,11 +228,11 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
     await page.command('Network.setCookie',{name:staleCookie.slice(0,equals),value:staleCookie.slice(equals+1),url:origin,httpOnly:true,sameSite:'Lax'});
     stage='stale cookie entry';
     const before=entries;
-    let reopened=false;const stopReopen=browser.on('Page.frameNavigated',(params,session)=>{const frame=params.frame as {parentId?:string;url:string};if(session===page.sessionId&&!frame.parentId&&new URL(frame.url).searchParams.get('accountEntry')==='1')reopened=true;});
+    let reopened=false;const stopReopen=browser.on('Page.frameNavigated',(params,session)=>{const frame=params.frame as {parentId?:string;url:string};if(session===page.sessionId&&!frame.parentId&&new URL(frame.url).origin===origin&&new URL(frame.url).pathname==='/'&&!new URL(frame.url).searchParams.has('accountLogin'))reopened=true;});
     await page.command('Page.navigate',{url:origin+'/'});await until(()=>reopened);stopReopen();
     await page.wait("Boolean(document.querySelector('.account-dialog input[name=address]'))");
     await new Promise(resolve=>setTimeout(resolve,1000));
-    assert.equal(entries,before+2,'a stale-cookie entry opens the login form once and remains stable');
+    assert.equal(entries,before+1,'LOGIN-03 a stale-cookie entry renders the form in one navigation and remains stable');
     assert.equal(entryStarts,0,'reopening a form never takes the login slot');
     await page.wait("Boolean(document.querySelector('.account-dialog button[type=submit]:enabled'))");
     stage='login after 22 minutes idle';

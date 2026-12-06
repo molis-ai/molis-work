@@ -9,12 +9,12 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
   const readText = uiText.text;
   const page = new URL(location.href);
   let loginNonce = page.searchParams.get('accountLogin');
-  const directEntry = document.body.hasAttribute('data-account-entry') && page.searchParams.get('accountEntry') === '1';
+  const directEntry = document.body.hasAttribute('data-account-entry') && !loginNonce;
   const idleEntry = directEntry && !loginNonce;
   const entryPath = '/api/personal/login?entry=1';
   const request = async <T = AuthReply>(path: string, body?: unknown, headers?: Record<string, string>, method?: "PATCH"): Promise<T> => {
     // Only a new user action can start a fresh attempt. Never replay a password, challenge or callback.
-    if (idleEntry && body !== undefined && ['/auth/login/password', '/auth/verification-codes', '/auth/transactions'].includes(path)) {
+    if (idleEntry && body !== undefined && (path.startsWith('/auth/providers/') || ['/auth/login/password', '/auth/verification-codes', '/auth/transactions'].includes(path))) {
       const entry = await globalThis.molisWorkRequest<{loginUrl: string}>(entryPath, {
         control: true, body: {}, ...(loginNonce ? {headers: {'X-Molis-Account-Login': loginNonce}} : {}),
       });
@@ -117,19 +117,19 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
       if(!external&&!popup){message.textContent=readText("workbench.account.allow-sign-window-open-try-again");return;}
       providerWindow=popup;
       await perform(async()=>{try {
-        transaction=await request('/auth/transactions',{purpose:'LOGIN',method:provider});if(own!==generation){cancel();return;}
-        const result=await request('/auth/transactions/'+transaction!.handle+'/submit',{step:'START_PROVIDER'});
+        const result=await request('/auth/providers/'+provider+'/start',{});
+        transaction=result;
         if(own!==generation){cancel();return;}if(!result.browserStartUrl)throw Error('Provider URL missing');
         if(external)await external(result.browserStartUrl);else popup!.location.replace(result.browserStartUrl);
         mode='provider';draw();
         const poll=async()=>{if(own!==generation||!dialog.open)return;try {
-          const status=await request('/auth/transactions/'+transaction!.handle);
+          const status=await request('/auth/transactions/'+transaction!.handle+'/wait');
           if(own!==generation)return;
-          if(status.status==='CONSUMED'){const account=await request<AccountView>('/session');if(own!==generation)return;if(account.state!=='AUTHENTICATED')throw Error('Session missing');showAccount(account);providerWindow?.close();providerWindow=null;return;}
+          if(status.status==='CONSUMED'){const account=status.account;if(own!==generation)return;if(account?.state!=='AUTHENTICATED')throw Error('Session missing');showAccount(account);providerWindow?.close();providerWindow=null;return;}
           if(['CANCELLED','EXPIRED'].includes(status.status||'')||popup?.closed){cancel();mode='login';draw();message.textContent=readText("workbench.account.sign-was-not-completed-please-start-again");return;}
           providerTimer=setTimeout(()=>void poll(),1000);
         }catch(error){if(own===generation){cancel();mode='login';draw();fail(error);}}};
-        providerTimer=setTimeout(()=>void poll(),750);
+        void poll();
       }catch(error){cancel();mode='login';draw();throw error;}});
     }
 
@@ -176,7 +176,7 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
       // Opened from the account menu, which has closed: the focus goes back to the avatar that opened that menu.
       (back.checkVisibility() ? back : [...document.querySelectorAll<HTMLElement>('[data-account-link]')].find(link => link.checkVisibility()) ?? back).focus();
     });
-    draw();void perform(async()=>{const account:AccountView=idleEntry?{state:'ANONYMOUS'}:await request<AccountView>('/session');if(!dialog.open)return;if(account.state==='AUTHENTICATED'||account.state==='OFFLINE_CACHED'){showAccount(account);if(!loginNonce&&account.state==='AUTHENTICATED'&&document.visibilityState==='visible')await request('/activity',{eventId:crypto.randomUUID(),kind:'OPEN'});}else {methods=(await (idleEntry?globalThis.molisWorkRequest<LoginCapabilities>(entryPath,{control:true}):request<LoginCapabilities>('/auth/capabilities'))).methods;if(!dialog.open)return;buttons.forEach(([b,m])=>b.hidden=!(methods as readonly string[]).includes(({login:'ACCOUNT_PASSWORD',signup:'EMAIL_CODE',phone:'PHONE_OTP'} as Record<string,string>)[m]!));social.querySelectorAll<HTMLElement>('[data-method]').forEach(b=>b.hidden=!(methods as readonly string[]).includes(b.dataset.method!));draw();if(account.state==='EXPIRED')message.textContent=readText('workbench.account.session-expired-please-sign-again');}});
+    draw();void perform(async()=>{const account:AccountView=idleEntry?{state:'ANONYMOUS'}:await request<AccountView>('/session');if(!dialog.open)return;if(account.state==='AUTHENTICATED'||account.state==='OFFLINE_CACHED'){showAccount(account);if(!loginNonce&&account.state==='AUTHENTICATED'&&document.visibilityState==='visible')await request('/activity',{eventId:crypto.randomUUID(),kind:'OPEN'});}else {methods=(await (idleEntry?(document.body.dataset.loginMethods?{methods:JSON.parse(document.body.dataset.loginMethods)}:globalThis.molisWorkRequest<LoginCapabilities>(entryPath,{control:true})):request<LoginCapabilities>('/auth/capabilities'))).methods;if(!dialog.open)return;buttons.forEach(([b,m])=>b.hidden=!(methods as readonly string[]).includes(({login:'ACCOUNT_PASSWORD',signup:'EMAIL_CODE',phone:'PHONE_OTP'} as Record<string,string>)[m]!));social.querySelectorAll<HTMLElement>('[data-method]').forEach(b=>b.hidden=!(methods as readonly string[]).includes(b.dataset.method!));draw();if(account.state==='EXPIRED')message.textContent=readText('workbench.account.session-expired-please-sign-again');}});
   });
   if(loginNonce||idleEntry)document.querySelector<HTMLElement>('[data-unified-account-link]')?.click();
 })();

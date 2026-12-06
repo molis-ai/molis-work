@@ -1,5 +1,5 @@
 import { createAccountService } from "./client.js";
-import type { AccountCallControl, AccountEnvironmentConfig } from "@molis-ai/molis-work-contracts/services/account";
+import type { AccountCallControl, AccountEnvironmentConfig, AccountView } from "@molis-ai/molis-work-contracts/services/account";
 import type { AccountSessionManager } from "./session-types.js";
 import { assertAccountProviderCallback } from "./provider.js";
 import { accountErrors } from "./errors.js";
@@ -10,10 +10,16 @@ import { AuthenticationProtocol, assertAuthentication, authenticationDigest, aut
 /** Host-only credential protocol. All pending secrets are memory-only and expire on restart. */
 export function createAccountAuthentication(config: AccountEnvironmentConfig, sessions: AccountSessionManager, fetcher?: typeof fetch) {
   const pending = new Map<string, AuthenticationTransaction>(), protocol = new AuthenticationProtocol(config, sessions, fetcher);
+  // Only the public view of this transaction may accompany a completion notification.
+  const completed = new WeakMap<AuthenticationTransaction, AccountView>();
+  const listeners = new WeakMap<AuthenticationTransaction, Set<() => void>>();
+  function notify(t: AuthenticationTransaction) {
+    listeners.get(t)?.forEach(wake => wake());
+  }
   const nativeCallbacks = new WeakSet<AuthenticationTransaction>();
   const callbackAttempt = (url: URL) => [...pending.values()].find(item => item.id === url.searchParams.get("transactionId"));
   let current: AuthenticationTransaction | undefined;
-  const discard = (t: AuthenticationTransaction) => { t.status = "CANCELLED"; t.nextStep = "NONE"; t.operationProof = undefined; t.identityProof = undefined; t.reset = undefined; t.verification = undefined; };
+  const discard = (t: AuthenticationTransaction) => { completed.delete(t); notify(t); t.status = "CANCELLED"; t.nextStep = "NONE"; t.operationProof = undefined; t.identityProof = undefined; t.reset = undefined; t.verification = undefined; };
   const keep = (t: AuthenticationTransaction) => {
     for (const [key, old] of pending) if (Date.parse(old.expiresAt) <= Date.now() || ["CANCELLED", "EXPIRED"].includes(old.status)) {
       discard(old);
@@ -124,7 +130,33 @@ export function createAccountAuthentication(config: AccountEnvironmentConfig, se
     },
     async reauthenticate(input: unknown, control: AccountCallControl) { validAuthentication("ProductReauthenticationRequest", input); return management.create(input, control, true); },
     mutate: management.mutate,
-    async get(handle: string, control: AccountCallControl) { return authenticationView(lookup(handle, control)); },
+    async get(handle: string, control: AccountCallControl, wait = false): Promise<ReturnType<typeof authenticationView> & { account?: AccountView }> {
+      const t = lookup(handle, control);
+      if (wait && !t.finished && t.nextStep === "WAIT_PROVIDER") {
+        // A bounded, authenticated long read wakes on callback, cancellation or disconnect.
+        await new Promise<void>(resolve => {
+          const queue = listeners.get(t) ?? new Set<() => void>();
+          listeners.set(t, queue);
+          const wake = () => {
+            clearTimeout(timer);
+            control.signal?.removeEventListener("abort", wake);
+            queue.delete(wake);
+            resolve();
+          };
+          const timer = setTimeout(wake, Math.min(15_000, Math.max(0, Date.parse(t.expiresAt) - Date.now())));
+          queue.add(wake);
+          control.signal?.addEventListener("abort", wake, {once:true});
+        });
+      }
+      const view = authenticationView(lookup(handle, control));
+      const account = completed.get(t);
+      if (view.status === "CONSUMED" && account?.state === "AUTHENTICATED" &&
+          sessions.localOwner()?.userId === account.user.userId && Date.parse(t.expiresAt) > Date.now()) {
+        return { ...view, account };
+      }
+      if (t.busy && t.purpose === "LOGIN" && !account) return {...view, status:"PENDING"};
+      return view;
+    },
     matchesCallback(url: URL, origin?: string): boolean {
       const t = callbackAttempt(url);
       if (!t || t.busy || t.finished) return false;
@@ -140,7 +172,7 @@ export function createAccountAuthentication(config: AccountEnvironmentConfig, se
         return true;
       } catch { return false; }
     },
-    async callback(url: URL, origin: string | undefined, control: AccountCallControl) {
+    async callback(url: URL, origin: string | undefined, control: AccountCallControl, adopt?: (view: AccountView, handle: string) => Promise<AccountView>) {
       const t = callbackAttempt(url);
       assertAccountProviderCallback(config, url, origin, t);
       return exclusive(t.handle, control, async transaction => {
@@ -150,8 +182,14 @@ export function createAccountAuthentication(config: AccountEnvironmentConfig, se
           if (transaction.attempt) sessions.cancelLogin(transaction.attempt); return { status: "CANCELLED" };
         }
         if (transaction.status !== "VERIFIED") throw accountErrors.forbidden("Provider verification not confirmed");
-        await protocol.complete(transaction, control); return { status: "COMPLETE" };
-      });
+        const result = await protocol.complete(transaction, control);
+        if ("account" in result) {
+          const view = adopt ? await adopt(result.account, transaction.handle) : result.account;
+          control.assertCurrent();
+          completed.set(transaction, view);
+        }
+        return { status: "COMPLETE" };
+      }).finally(() => notify(t));
     },
     async submit(handle: string, input: unknown, control: AccountCallControl, nativeCallback = false) {
       validAuthentication("ProductSubmitRequest", input);

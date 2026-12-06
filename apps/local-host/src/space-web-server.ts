@@ -366,7 +366,7 @@ function respondAccountPreparation(response:ServerResponse,render?:()=>string):v
  * Child servers are in-process dispatchers: no extra port and no browser-selected Home.
  */
 export function createSpaceWebServer(options:WebServerOptions,createCore:(options:WebServerOptions)=>SpaceWebSurface,withCatalog?:LocalWebCatalogRunner,accountEntry?:{
-  render(token:string,request:IncomingMessage,url:URL,message?:string):string;
+  render(token:string,request:IncomingMessage,url:URL,message?:string,methods?:readonly string[]):string;
   renderSameOriginEntry():string;
   asset(request:IncomingMessage,response:ServerResponse,url:URL):boolean|Promise<true>;
 }):http.Server {
@@ -470,12 +470,18 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
         const installationEntry=request.method==='GET'&&!!accountEntry&&(idleEntry||account.protocol.entry(url));
         const entryRequest=url.pathname==='/api/personal/login'&&url.searchParams.get('entry')==='1';
         const protocolToken=installationProtocol&&request.headers['x-molis-work-page-session']!==undefined?rootToken:token;
-        (installationEntry||installationProtocol||entryRequest?loginSessions:sessions).bind(request,installationEntry||entryRequest?rootToken:protocolToken,response);
+        // A directly rendered browser form uses the revocable root page proof. A separate login
+        // window keeps its own proof while the old Home retires. Never accept a business scope here.
+        const proofScope=installationEntry||entryRequest?rootToken:protocolToken;
+        if ((entryRequest||installationProtocol) && request.headers['x-molis-work-page-session']!==undefined) {
+          sessions.bind(request,rootToken);
+          if(!webRequestAuthenticated(request,rootToken))loginSessions.bind(request,rootToken,response);
+        } else (installationEntry||installationProtocol||entryRequest?loginSessions:sessions).bind(request,proofScope,response);
         const accountPath=installationProtocol||url.pathname.startsWith('/api/personal/')||['/account','/welcome'].includes(url.pathname)||(callback&&!unifiedCallback);
         const address=server.address();
         const origin=`http://127.0.0.1:${address&&typeof address==='object'?address.port:4173}`;
         if(accountEntry?.asset(request,response,url))return;
-        if(installationEntry&&accountEntry){response.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-frame-options':'DENY','content-security-policy':ACCOUNT_PAGE_CSP,'x-content-type-options':'nosniff'});response.end(accountEntry.render(webPageToken(request),request,url));return;}
+        if(installationEntry&&accountEntry){response.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-frame-options':'DENY','content-security-policy':ACCOUNT_PAGE_CSP,'x-content-type-options':'nosniff'});response.end(accountEntry.render(webPageToken(request),request,url,undefined,account.cachedCapabilities()?.methods));return;}
         if (url.pathname.startsWith('/api/sync')) {
           const expectedSpace = request.headers['x-molis-sync-space'];
           if (expectedSpace && expectedSpace !== selected.space.spaceId) {
@@ -520,7 +526,7 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
             if(entry&&!account.preparing()&&dispatchNativeAccountCallback(request,response,url,entry,()=>isAccountReady(entry.space.spaceId)))return;
             refuseLocalWebRequest(response);return;
           }
-          if(request.method==='GET'&&!url.pathname.startsWith('/api/')&&accountEntry){url.searchParams.delete('accountLogin');response.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-frame-options':'DENY','content-security-policy':ACCOUNT_PAGE_CSP,'x-content-type-options':'nosniff'});response.end(accountEntry.render(webPageToken(request),request,url));}
+          if(request.method==='GET'&&!url.pathname.startsWith('/api/')&&accountEntry){url.searchParams.delete('accountLogin');response.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-frame-options':'DENY','content-security-policy':ACCOUNT_PAGE_CSP,'x-content-type-options':'nosniff'});response.end(accountEntry.render(webPageToken(request),request,url,undefined,account.cachedCapabilities()?.methods));}
           else sendLocalWebJson(response,401,{error:readErrorWord('common.error.account-session-expired')});
           return;
         }

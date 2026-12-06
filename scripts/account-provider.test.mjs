@@ -148,6 +148,10 @@ try {
   for (const width of [1440, 1024, 390]) for (const theme of ['light', 'dark']) { await page.viewport(width, 900); await page.evaluate(`document.documentElement.dataset.theme=document.documentElement.dataset.resolvedTheme=${JSON.stringify(theme)}`); await page.screenshot(join(evidence, `providers-${width}-${theme}.png`)); assert.ok(await page.evaluate('document.querySelector(".account-dialog").getBoundingClientRect().right<=innerWidth')); }
   // Browser opens its own popup. Desktop bridge uses the same URL and Host state; no Token travels through IPC.
   for (const [name, desktop] of [['Google', false], ['GitHub', true]]) {
+    // LOGIN-08 The Host combines provider start, then wakes the original tab with its validated view.
+    const paths = [];
+    const observe = req => paths.push(req.url);
+    server.on('request', observe);
     let providerPage;
     if (desktop) await page.evaluate('globalThis.molisWorkOpenExternalUrl=async url=>{globalThis.__openedProvider=url;}');
     const beforeTargets = new Set((await browser.command('Target.getTargets')).targetInfos.map(t => t.targetId));
@@ -169,7 +173,12 @@ try {
     ]);
     assert.equal(returned.response.mimeType, 'text/plain');
     await page.wait("document.querySelector('.account-form')?.textContent.includes('退出登录')");
+    server.off('request', observe);
     assert.equal((await api('/session')).state, 'AUTHENTICATED');
+    assert.equal(paths.filter(path => path === '/api/account/auth/providers/' + name.toUpperCase() + '/start').length, 1);
+    assert.equal(paths.filter(path => path === '/api/account/auth/transactions' || path.endsWith('/submit')).length, 0);
+    assert.ok(paths.some(path => path.endsWith('/wait')));
+    assert.ok(!paths.includes('/api/account/session'), 'LOGIN-08 completion never re-identifies the account');
     // Reset only the core fixture; account-installation.test.mjs verifies the actual installation logout through Chrome.
     await logout(); assert.equal((await api('/session')).state, 'ANONYMOUS'); await clickText('关闭'); await page.click('[data-account-link]'); await page.click('#mw-account-menu [data-unified-account-link]'); await page.wait("document.querySelector('.account-form button[type=submit]')&&!document.querySelector('.account-form button[type=submit]').disabled");
   }

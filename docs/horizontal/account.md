@@ -18,6 +18,10 @@ Work 在数字回环入口接收已登记的 `/account/callback`。开发 Auth �
 
 ## 持久会话与撤销
 
+The signed-out browser root renders the form in the first document. The installation caches public login methods for five minutes, shares outstanding reads and never caches failures. Its root page proof is revoked on handoff. Native entry still checks for a session to attach first.
+
+Password and verification code submissions exchange a single grant and identify once. Adoption checks the candidate user and login session against the saved record before replacing anything. A browser attaching to an existing space receives that space’s active view. A provider start combines creation and authorization in the Host. The initiating page waits for a transaction-specific completion event over an authenticated HTTP read, with a timeout for reconnection. The callback remains plain text.
+
 The signed-out entry displays capabilities without reserving an installation login. Each new sign-in action obtains its own attempt. The ten-minute window covers that attempt only. Code verification and provider callbacks stay bound to the original attempt.
 
 安装级 `PersonalAuth` 持有当前 `AccountSessionManager`，选中的 Home 仅借用该实例并检查原账号租约；浏览器与桌面使用同一中央登录，HTTP 不接受外部提交 Token。新登录在独立内存候选中通过 `beginLogin` / `completeLogin` 验证，成功接手后才撤销原登录并交接 Home；失败或取消保留原账号。普通浏览器只允许附着当前同一用户，不能借登录切换安装账号。独立创建的单 Home Host 仍可自己拥有会话。对象身份与 epoch 绑定原尝试，退出、取消、换出或关闭后的迟到结果不得安装。

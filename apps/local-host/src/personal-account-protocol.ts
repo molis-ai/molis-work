@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { accountErrors } from '@molis-ai/molis-work-service-account';
-import type { AccountCallControl } from '@molis-ai/molis-work-contracts/services/account';
+import type { AccountCallControl, AccountView } from '@molis-ai/molis-work-contracts/services/account';
 import { handleAccountHttp, type AccountHostBinding } from './account-host.js';
 import { requestHost, sendLocalWebJson } from './web-http.js';
 import { readErrorWord } from './ui-error-words.js';
@@ -14,12 +14,14 @@ interface InstallationLogin {
   expires:number;
   complete:boolean;
   assertCurrent():void;
-  completeLogin(response:ServerResponse):Promise<void>;
+  completeLogin(response:ServerResponse, verified?:AccountView):Promise<AccountView>;
   fail():void;
   accepts(request:IncomingMessage):boolean;
 }
 /** Installation login uses the same credential protocol as Home. It has no business-action authority. */
 export function createPersonalAccountProtocol(current:()=>InstallationLogin|null) {
+  // An attach-only verification retires its candidate before the original tab receives the event.
+  let completion: { nonce:string; handle:string; account:AccountView } | undefined;
   const owns=(request:IncomingMessage,url:URL)=>{
     const login=current();
     if(!login||login.expires<=Date.now()||!login.accepts(request))return false;
@@ -53,13 +55,35 @@ export function createPersonalAccountProtocol(current:()=>InstallationLogin|null
       manage:async()=>{throw accountErrors.forbidden('Complete installation login before managing the account');},
       authenticate:(origin,signal,operation)=>run(origin,signal,async(_manager,control)=>{
         const owner=login.auth.authentication;
-        const auth=owner;
+        const adopt=async (verified?:AccountView)=>{
+          control.assertCurrent();
+          try {
+            const account=await login.completeLogin(response,verified);
+            control.assertCurrent();
+            return account;
+          }catch(error){login.fail();throw error;}
+        };
+        const auth={...owner,
+          callback:(callback:URL,origin:string|undefined,guard:AccountCallControl)=>
+            owner.callback(callback,origin,guard,async (verified,handle)=>{
+              const account=await adopt(verified);
+              completion={nonce:login.nonce,handle,account};
+              return account;
+            }),
+          async get(handle:string,guard:AccountCallControl,wait?:boolean){
+            const done=()=>completion?.nonce===login.nonce && completion.handle===handle
+              ? {handle,status:"CONSUMED",nextStep:"NONE",expiresAt:new Date(login.expires).toISOString(),account:completion.account} : undefined;
+            guard.assertCurrent();
+            return done() ?? await owner.get(handle,guard,wait).catch(error=>{
+              guard.assertCurrent();
+              const view=done();if(view)return view;
+              throw error;
+            });
+          },
+        };
         let result:unknown=await operation(auth,control);
-        const reply=result as {account?:unknown;operationReady?:boolean;status?:string};
-        if(!login.complete&&(reply?.account||reply?.status==='COMPLETE')){
-          control.assertCurrent();try{await login.completeLogin(response);}catch(error){login.fail();throw error;}control.assertCurrent();
-          if(reply?.account)result={account:await login.auth.safeView(control)};
-        }
+        const reply=result as {account?:AccountView};
+        if(!login.complete && reply?.account && request.method==='POST')result={account:await adopt(reply.account)};
         return result as Awaited<ReturnType<typeof operation>>;
       }),
     };

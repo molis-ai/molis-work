@@ -1,3 +1,4 @@
+import type { AccountView } from '@molis-ai/molis-work-contracts/services/account';
 import { WEB_PAGE_SESSION_HEADER, webPageToken, type WebSessionConnection } from './web-sessions.js';
 import { createPersonalAccountProtocol } from './personal-account-protocol.js';
 import { createPersonalPageHttp } from './personal-page-http.js';
@@ -192,12 +193,12 @@ export function createPersonalAccountHttp(isNativeRequest: (request:IncomingMess
           loginNonce = null;
         }
       },
-      async completeLogin(response:ServerResponse){
+      async completeLogin(response:ServerResponse,verified?:AccountView){
         // adoptLogin verified the candidate AUTHENTICATED view and persisted it. A later confirmation read can
         // fail for network reasons that must not turn this committed login back into "not signed in"; the next
         // status request recovers the identity and the page navigation continues.
         const generation=service.accountGeneration(),expired=service.expired();
-        await service.adoptLogin(pendingAttachOnly);
+        const account=await service.adoptLogin(pendingAttachOnly,verified);
         navigation.complete=true;
         // The same person took their expired login back from their own signed-in page: same person, same pages, so that page keeps
         // its session and nothing reloads (BLIND-10). Every other completion gets a fresh page session.
@@ -213,6 +214,7 @@ export function createPersonalAccountHttp(isNativeRequest: (request:IncomingMess
         const delivered=()=>{if(!deliveredOnce&&pendingNavigation===navigation){deliveredOnce=true;environment?.loginDelivered?.();service.finishLogin();}};
         response.once('finish',delivered);response.once('close',delivered);
         await environment?.ready(true);
+        return account;
       },
     };
   });
@@ -243,7 +245,7 @@ export function createPersonalAccountHttp(isNativeRequest: (request:IncomingMess
     if(request.method==='GET'&&url.pathname==='/api/personal/login'&&url.searchParams.get('entry')==='1'){
       const owner=getAuth();
       if(!owner){sendLocalWebJson(response,503,{error:readErrorWord(setupErrorKey||'common.error.account-not-ready')});return true;}
-      const methods=await owner.authentication.capabilities({assertCurrent:()=>owner.assertCurrent()});
+      const methods=await owner.capabilities();
       sendLocalWebJson(response,200,methods);return true;
     }
     const setSessionCookie=()=>response.setHeader('Set-Cookie',webSessions.cookie(session,origin.startsWith('https:')));
@@ -342,6 +344,7 @@ export function createPersonalAccountHttp(isNativeRequest: (request:IncomingMess
   }
   return Object.assign(handle, {
     protocol,
+    cachedCapabilities:()=>auth?.cachedCapabilities(),
     async drained(){await auth?.drained();},
     async restore(){await getAuth()?.currentIdentity();},
     preparing(){const service=getAuth();return !!service?.identity()&&!!refreshPages.snapshot(service.accountLease());},

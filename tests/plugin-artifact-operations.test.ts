@@ -22,7 +22,7 @@ function manifest(): PluginManifest {
   return { plugin_uuid: PLUGIN, version: "1.0.0", name: "Operations test", kind: "app",
     publisher: { publisher_id: "molis", signature: "test-binding" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["artifact:read", "artifact:write"].map(permission => ({ permission, reason: "Fixed versions" })),
-    capabilities: { provides: [], consumes: [] }, ui: { contributions: [] }, actions: [preview.definition],
+    capabilities: { provides: [] }, ui: { contributions: [] }, actions: [preview.definition],
     artifacts: { produces: [preview.type], consumes: [{ artifact_type_id: TYPE, schema_version: 1 }] },
     process_items: { produces: [{ artifact_type_id: ITEM, schema_version: 1 }], consumes: [{ artifact_type_id: ITEM, schema_version: 1 }] } };
 }

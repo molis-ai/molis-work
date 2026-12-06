@@ -26,9 +26,8 @@ function response(name?:string,input?:unknown){const frames=[{type:"message_star
  * is from the call (S-50, git-plugin-contract-design §2(b) B3).
  */
 const CODING="4195638c-0ef3-4d89-9f95-e97baad5e8c8",REVIEWER="8441a282-e6f7-463c-b33a-a5f1e9e5fe5f",READ="workspace:read";
-const reader:PluginManifest["permissions"]=[{permission:READ,reason:"Reads what a worktree's result would bring back, through Git"}];
-const consumes=[gitActions.writersPrepare.capability_id,gitActions.writersList.capability_id,gitActions.integrationRead.capability_id,gitActions.integrationPrepare.capability_id,
- gitActions.integrationResults.capability_id,agent.readRunReviews.capability_id];
+// Git's reads run git on the caller's holding, so the caller holds vcs:run itself (batch 113 #2627).
+const VCS="vcs:run",reader:PluginManifest["permissions"]=[{permission:READ,reason:"Reads what a worktree's result would bring back, through Git"},{permission:VCS,reason:"Drives Git's reads, which run git"}];
 /** Git's words for a refusal, kept as the sentence's key (`details.text`), the same in every language. */
 const refusal=(code:string,text:string)=>({code,details:{text}});
 /** Approves every pending review of `project` until `ref` ends, as the person would. */
@@ -77,7 +76,7 @@ for (const parentOutcome of ["completed", "failed"] as const) test(`Git integrat
  let composition=f.agent;await composition.ready;
  // The caller holds only what Git's writer actions declare (the folder read); Git holds review:git-worktree and review:git-integration.
  const plugins=reviewPlugins(f.host,f.reference,path.join(f.root,"plugins.sqlite"),{reviewPorts:()=>composition.pluginReviews});
- const install_id=await plugins.start(CODING,reader,[READ],consumes);
+ const install_id=await plugins.start(CODING,reader,[READ,VCS]);
  registerCodingAgent(f.home,install_id);
  const reads=plugins.actions(CODING);
  let closed=false;
@@ -98,7 +97,7 @@ for (const parentOutcome of ["completed", "failed"] as const) test(`Git integrat
   const view=await reads.invoke(gitActions.integrationRead,source);assert.equal(view.files[0]!.after_text,"child result\n");assert.equal(view.files[0]!.selectable,true);
   assert.deepEqual(view.files[1]?.path,["z-legacy.cfg"]);assert.equal(view.files[1]?.target,"deleted");assert.equal(view.files[1]?.after_text,null);assert.equal(view.files[1]?.selectable,true);
   assert.deepEqual([view.workspace_id,view.worktree_id],[f.workspaceId,tree.worktree_id],"the output it comes back to, and Git's worktree it comes from");
-  await elsewhere.start(CODING,reader,[READ],consumes);
+  await elsewhere.start(CODING,reader,[READ,VCS]);
   await assert.rejects(elsewhere.actions(CODING).invoke(gitActions.integrationRead,source),refusal("git.writer.session_foreign","git.error.writer.foreign-project"));
   await assert.rejects(reads.invoke(gitActions.integrationRead,{...source,subagent_id:"forged"}),{code:"git.writer.unsettled"});
   const files=view.files.map(f=>({path:[...f.path],revision:f.revision!}));
@@ -107,7 +106,7 @@ for (const parentOutcome of ["completed", "failed"] as const) test(`Git integrat
   const foreign=await adapter.createSession({...owner,install_id:"another-installation-of-coding",directory,title:"owned by another installation"});
   await assert.rejects(reads.invoke(gitActions.integrationRead,{...source,session_id:foreign.session_id}),refuse);
   await assert.rejects(reads.invoke(gitActions.integrationPrepare,{...source,session_id:foreign.session_id,files,operation_id:randomUUID()}),refuse);
-  await plugins.start(REVIEWER,reader,[READ],consumes);
+  await plugins.start(REVIEWER,reader,[READ,VCS]);
   const other_plugin=plugins.actions(REVIEWER);
   await assert.rejects(other_plugin.invoke(gitActions.integrationRead,source),refuse);
   await assert.rejects(other_plugin.invoke(gitActions.integrationPrepare,{...source,files,operation_id:randomUUID()}),refuse);
@@ -173,7 +172,7 @@ test("CODING-WORKTREE-05 CODING-WORKTREE-06 CODING-WORKTREE-08 a round that ran 
  await seedConfiguredModels(f.home,[{provider_id:"fixture",model_id:"fixture"}],modelEndpoint,f.withCatalog);
  const composition=f.agent;await composition.ready;
  const plugins=reviewPlugins(f.host,f.reference,path.join(f.root,"plugins.sqlite"),{reviewPorts:()=>composition.pluginReviews});
- const install_id=await plugins.start(CODING,reader,[READ],consumes);
+ const install_id=await plugins.start(CODING,reader,[READ,VCS]);
  registerCodingAgent(f.home,install_id);
  const reads=plugins.actions(CODING);
  try{

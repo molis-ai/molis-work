@@ -12,6 +12,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { asideReply } from "./fixtures/ending-review.js";
+import { runsOutsideSupervisors } from "./fixtures/outside-supervisors.js";
 
 const id = "6d47ad8f-c975-455a-82f8-b75ec5f5c264", grant = "agent:run";
 const run: ActionDefinition = { capability_id: "awaited-agent.run", version: 1, operation: "command", action: {
@@ -52,11 +53,12 @@ async function fixture(t: TestContext, hold = false, interaction = false) {
     home: { directory: f.home, completeText: () => null },
     artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(),
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
+  runsOutsideSupervisors(f.host, project.project_id, platform.runtime);
   let context: PluginStartContext, borrowed: PluginAgentClient | undefined;
   const definition: PluginDefinition = { manifest: { plugin_uuid: id, name: "Awaited Agent", version: "1.0.0", kind: "app",
     publisher: { publisher_id: "example", signature: "awaited-agent" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [grant, "storage:private"].map(permission => ({ permission, reason: "Run the declared role and store its answer" })),
-    capabilities: { provides: [], consumes: [agentHostCapabilities.readSession.capability_id] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [run, serial, denied, query],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [run, serial, denied, query],
     agent: { roles: [{ role_id: "reader", name: "Reader", workspace: interaction ? "business" : "none", execution: interaction ? "operate" : "read-only", host_tools: interaction ? ["ask-user"] : [], prompts: ["reader"] }], prompts: [{ prompt_id: "reader", version: 1 }] },
     databases: { project: { version: 1, read_permission: "storage:private", write_permission: "storage:private", schema: "CREATE TABLE awaited_agent_results (text TEXT NOT NULL);" } } },
     agent_prompts: [{ prompt_id: "reader", version: 1, layer: "role", body: "Return only a concise answer from the supplied task." }],

@@ -79,7 +79,7 @@ async function directory(home: string, projectId: string, databasePath: string):
   } finally { await host.close(); }
 }
 
-/** RAC-997 PLIB-14: the real developer entry owns its state; this sample consumes `goals.snapshot.read` so refusing Goals refuses its poll. */
+/** RAC-997 PLIB-14: the real developer entry owns its state; this sample calls `goals.snapshot.read` so refusing Goals refuses its poll. */
 async function developmentState(t: TestContext) {
   const directory = await scratch(t), sample = join(directory, "sample");
   const root = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -90,10 +90,8 @@ async function developmentState(t: TestContext) {
   await symlink(join(root, "packages/plugin-sdk"), join(sample, "node_modules/@molis-ai/molis-work-plugin-sdk"), "dir");
   const manifest = JSON.parse(await readFile(join(sample, "manifest.json"), "utf8")) as {
     permissions: Array<{ permission: string; reason: string }>;
-    capabilities: { provides: string[]; consumes: string[] };
   };
   manifest.permissions.push({ permission: "goals:read", reason: "Read Goals snapshot during development refusal test" });
-  manifest.capabilities.consumes.push("goals.snapshot.read");
   await writeFile(join(sample, "manifest.json"), JSON.stringify(manifest, null, 2));
   const sampleSource = await readFile(join(sample, "index.mjs"), "utf8");
   assert.ok(sampleSource.includes("async sync() {"), "sample sync hook found");

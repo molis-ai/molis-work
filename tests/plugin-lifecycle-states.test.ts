@@ -205,7 +205,7 @@ function probe(version: string, options: ProbeOptions = {}): PluginDefinition {
       plugin_uuid: ID, version, name: ID, kind: "app",
       publisher: { publisher_id: "molis", signature: "lifecycle-probe-binding" },
       entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-      permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+      permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
       ui: { contributions: [ID + ".main"], views: [{ view_id: "main", slot: "stage", title: "Main" }] },
       events: { publishes: publishes.map(name => ({ event_type_id: ID + "." + name, type_version: 1 })), subscribes: [] },
       ...compatibility,

@@ -48,7 +48,7 @@ export const diffManifest: PluginManifest = {
   permissions: [
     { permission: "artifact:read", reason: "读取用于对比的固定文件版本与变更", reason_text: { key: "diff.permission.artifact-read.reason" } },
   ],
-  capabilities: { provides: [], consumes: [] },
+  capabilities: { provides: [] },
   actions: DIFF_ACTIONS,
   artifacts: {
     produces: [],

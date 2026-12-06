@@ -34,7 +34,7 @@ export function localToolsProbe(name = "toolsprobe", declaration: PluginLocalToo
   const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `local-tools-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: permissions.map(permission => ({ permission, reason: "Look for tools" })),
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [find, check, refresh],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [find, check, refresh],
     ...(declaration ? { local_tools: declaration } : {}) },
     async start(context) {
       contexts.push(context);
@@ -44,7 +44,7 @@ export function localToolsProbe(name = "toolsprobe", declaration: PluginLocalToo
         { ...refresh, handle: () => client().refresh() },
       ] };
     } };
-  return { id, definition, permissions, contexts, find, check, refresh, client, /** The service is told to a plugin of the Host's build alone (S-79): the fixture stands in for one, so it is started with that trust. */
+  return { id, definition, permissions, contexts, find, check, refresh, client, /** Started as a plugin of the Host's build: the service is the same for an installed code package (S-79), and this fixture runs in the Host's process. */
     entry: () => ({ definition: registerHostCode(definition) }),
     caller: (projectId: string | null = null) => person(permissions, projectId) };
 }

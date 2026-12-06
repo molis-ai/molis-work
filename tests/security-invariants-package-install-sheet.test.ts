@@ -7,7 +7,7 @@ import { connectionsProbe } from "./fixtures/connections-runtime.js";
 import { partitionInstallation, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { mac, person } from "./fixtures/home-sandbox.js";
 import { SHEET_KEY_VALUE as KEY_VALUE, SHEET_PLUGIN_ID as ID, retainedSheetNotes, sheetPackage } from "./fixtures/install-sheet.js";
-import { newPublisher } from "./fixtures/code-package.js";
+import { newPublisher, signedPackage } from "./fixtures/code-package.js";
 
 // S-package-install-sheet (docs/system/security-invariants/S-package-install-sheet.md), the Host's half of the in-place install sheet
 // (specs/plugin-builder-upgrade/spec.md §7.0, batch 47): a plugin page hands the trusted shell a signed package, and the shell previews and
@@ -45,7 +45,7 @@ async function refusedWith(response: Response, status: number, code: string) {
 }
 
 interface View { kept_data_incompatible: boolean; preview_id: string; plugin_id: string; version: string; from_version: string | null; runtime_scope: string; publisher: { label: string; local: boolean };
-  permissions: Array<{ permission: string; reason: string; meaning: string | null; fresh: boolean }>; network: string[] }
+  permissions: Array<{ permission: string; reason: string; fresh: boolean }>; network: string[]; agent_prompts?: Array<{ prompt_id: string; title: string; excerpt: string; change?: string }> }
 const previewed = async (response: Response): Promise<View> => { const text = await response.text(); assert.equal(response.status, 200, text); return JSON.parse(text) as View; };
 
 test("S-package-install-sheet PBU-47-1 only the outer document's page header reaches the sheet route, in the page's own project, with exactly the fields an operation takes", { timeout: 120_000 }, async t => {
@@ -75,10 +75,18 @@ test("S-package-install-sheet PBU-47-2 the sheet shows what the verified package
   // Batch 113 X-1a: there are no trust tiers; the sheet names the publisher the Manifest declares, and whether this Home signed it.
   assert.deepEqual(view.publisher, { label: "example", local: false });
   // Install means grant: the sheet lists every permission the package asks for, with no switch; agreeing allows them all.
-  // The rows are the package's own Manifest permissions (batch 113 X-2a), each with the platform's meaning of its kind.
+  // The rows are the package's own Manifest permissions (batch 113 X-2a); the platform's words for each are the workbench's (X-3).
   assert.deepEqual(view.permissions.map(row => [row.permission, row.fresh]), [["storage:private", false], ["network:api.example.test", false]]);
-  for (const row of view.permissions) assert.deepEqual(Object.keys(row).sort(), ["fresh", "meaning", "permission", "reason"], `${row.permission} carries no switch`);
+  for (const row of view.permissions) assert.deepEqual(Object.keys(row).sort(), ["fresh", "permission", "reason"], `${row.permission} carries no switch`);
   assert.equal("secrets" in view, false, "the sheet never asks for a key: keys are typed only in the connection card (S-57)");
+  assert.equal("agent_prompts" in view, false, "a package without an Agent lists no role instructions");
+  // Batch 113 X-3 review item 5: what a package's Agent prompts tell the AI is on this sheet as on the settings page's, by title and opening.
+  const withRole = signedPackage(newPublisher(), (files, manifest) => {
+    files["prompts/reviewer.md"] = "Check each claim against the source.";
+    return { ...manifest, agent: { roles: [{ role_id: "reviewer", version: 1, name: "Reviewer", prompts: ["reviewer"] }], prompts: [{ prompt_id: "reviewer", version: 1 }] } };
+  }, { pluginId: ID });
+  const roles = await previewed(await c.sheet(page, { operation: "preview", bundle: withRole }));
+  assert.deepEqual(roles.agent_prompts, [{ prompt_id: "reviewer", title: "Reviewer", excerpt: "Check each claim against the source." }]);
 });
 
 // Confirming installs and starts the package, and a code package runs only where the ExtensionHost starts: macOS (`extension_host.unsupported_platform` elsewhere).

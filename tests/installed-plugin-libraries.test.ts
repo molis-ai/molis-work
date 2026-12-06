@@ -43,7 +43,7 @@ function probe(options: ProbeOptions = {}) {
   const started: Array<PluginHostServices | undefined> = [];
   const manifest: PluginManifest = { plugin_uuid: id, version, name: id, kind: "app",
     publisher: { publisher_id: "molis", signature }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [STORAGE, READ, WRITE], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    permissions: [STORAGE, READ, WRITE], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     actions: [note], databases: { home: { ...LIBRARY, ...library } },
     upgrade_compatibility: { compatible_from_versions: Array.from({ length: 12 }, (_, minor) => `1.${minor}.0`).filter(earlier => Number(earlier.split(".")[1]) < Number(version.split(".")[1])), migratable_from_versions: [] } };
   const definition: PluginDefinition = { manifest, async start(context) {

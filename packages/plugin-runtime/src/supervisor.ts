@@ -125,6 +125,11 @@ export class PluginSupervisor implements PluginHostLifecycle {
   readonly #activeEntries = new Map<string, PluginSupervisorEntry>();
   /** What each installation was granted when it last started or changed version, so `grantsOf` answers from memory. */
   readonly #grants = new Map<string, readonly string[]>();
+  /**
+   * What the installation this supervisor is starting now was granted (batch 113 P3): a plugin asks for platform services in its own start,
+   * before it runs, and the Host's permission service answers it from here. Dropped when the start ends and on revoke (C-09).
+   */
+  readonly #startingGrants = new Map<string, readonly string[]>();
   readonly #states = new Map<string, PluginSupervisorState>();
   readonly #inFlight = new Map<string, Promise<PluginSupervisorState>>();
   readonly #contracts = new Map<string, PluginEventContract>();
@@ -292,6 +297,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
     if (!this.#entries.has(pluginId)) return;
     const busy = (this.#pending.get(pluginId) ?? 0) > 0;
     this.#revoked.add(pluginId);
+    this.#startingGrants.delete(pluginId);
     this.#generations.delete(pluginId);
     this.#generation += 1;
     this.#tokens.delete(pluginId);
@@ -379,10 +385,20 @@ export class PluginSupervisor implements PluginHostLifecycle {
    * What the running installation of an enabled plugin was granted, read from memory and never from the store (the permission service's
    * answers are synchronous and touch no disk). Nothing for a plugin switched off, uninstalled, blocked or not running. Every way an
    * installation's grants change passes here: a start or restart, an upgrade or rollback (the version the person confirmed), and a
-   * reinstall, which is a new start; switching off and uninstalling revoke first.
+   * reinstall, which is a new start; switching off and uninstalling revoke first. While this supervisor starts the installation (switching
+   * it on included), what it is being started with: the plugin's own start asks for its services before it runs.
    */
   grantsOf(pluginId: string): readonly string[] | undefined {
+    const starting = this.#startingGrants.get(pluginId);
+    if (starting) return starting;
     return this.#isEnabled(pluginId) && this.#states.get(pluginId)?.status === "running" ? this.#grants.get(pluginId) : undefined;
+  }
+
+  /** Runs one start of the plugin's installation with `grants` answered by `grantsOf` until it ends or is revoked. */
+  async #startingWith<T>(pluginId: string, grants: readonly string[], work: () => Promise<T>): Promise<T> {
+    const held = Object.freeze([...grants]);
+    this.#startingGrants.set(pluginId, held);
+    try { return await work(); } finally { if (this.#startingGrants.get(pluginId) === held) this.#startingGrants.delete(pluginId); }
   }
 
   upgradeCandidates(): PluginUpgradeCandidate[] {
@@ -453,12 +469,14 @@ export class PluginSupervisor implements PluginHostLifecycle {
     try {
       await persistReleaseArtifact(entry, this.#owns, this.#releaseArtifacts, assertCurrent);
       assertCurrent?.();
-      const receipt = rollbackCode ? await this.#runtime.rollback({ install_id: current.install_id, definition: entry.definition }) : await this.#runtime.upgrade({
+      // A version switched off is not started; any other is started with what the person confirmed for it.
+      const move = () => rollbackCode ? this.#runtime.rollback({ install_id: current.install_id, definition: entry.definition }) : this.#runtime.upgrade({
         install_id: current.install_id,
         definition: entry.definition,
         deployment: entry.deployment ?? "local",
         ...(grants ? { grants } : {}), assertCurrent, assertCommitted, previousManifest,
       });
+      const receipt = off ? await move() : await this.#startingWith(pluginId, grants ?? current.grants, move);
       (assertCommitted ?? assertCurrent)?.();
       this.#activeEntries.set(pluginId, { ...entry, grants: receipt.install.grants });
       if (off) { this.revoke(pluginId); return this.#revokedState(pluginId, receipt.install.install_id); }
@@ -521,7 +539,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
         }
         if (holdsFailedDatabaseUpgrade(record)) return this.#fail(pluginId, installId, record.last_error_code!, "插件库升级需要从安装入口重新确认");
         if (record.state === "crashed" || releaseQuarantine && record.state === "quarantined") {
-          const receipt = await this.#runtime.recover(installId, { release_quarantine: releaseQuarantine });
+          const receipt = await this.#startingWith(pluginId, record.grants, () => this.#runtime.recover(installId, { release_quarantine: releaseQuarantine }));
           if (this.#revoked.has(pluginId) || (this.#epochs.get(pluginId) ?? 0) !== epoch) {
             await this.#rollback(receipt.install.install_id);
             return this.#revokedState(pluginId, receipt.install.install_id);
@@ -565,7 +583,9 @@ export class PluginSupervisor implements PluginHostLifecycle {
           return this.#revokedState(pluginId, installId);
         }
       }
-      const receipt = await this.#runtime.start(installId, { assertCurrent: assertStarting, beforeEffect: control?.beforeEffect });
+      const starting = installId;
+      const receipt = await this.#startingWith(pluginId, this.#runtime.get(starting).grants,
+        () => this.#runtime.start(starting, { assertCurrent: assertStarting, beforeEffect: control?.beforeEffect }));
       let refusal: { error: unknown } | undefined;
       if (enable) {
         try { await control?.beforeEffect(); assertCurrent?.(); } catch (error) { refusal = { error }; }

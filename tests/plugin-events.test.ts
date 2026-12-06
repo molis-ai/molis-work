@@ -64,7 +64,7 @@ function eventPlugin(input: {
     publisher: { publisher_id: "molis", signature: `${input.id}-binding` },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [],
-    capabilities: { provides: [], consumes: [] },
+    capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] },
     ui: {
       contributions: [`${input.id}.main`],

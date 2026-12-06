@@ -70,7 +70,7 @@ export async function installedPluginManifestFor<Reference>(install_id: string, 
  */
 export function pluginInstallationsFor(manifest: PluginManifest, context: PluginStartContext, projectId: string | null,
   source: InstallationDirectoryClient | undefined, assertActive: () => void, homeDirectory?: string): PluginInstallationClient | undefined {
-  if (!source || !manifest.permissions.some(item => item.permission === PLUGINS_READ_PERMISSION)) return undefined;
+  if (!source) return undefined;
   const check = () => {
     assertActive(); context.requireGrant(PLUGINS_READ_PERMISSION);
     const scope = currentPluginInvocation();

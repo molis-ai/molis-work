@@ -54,7 +54,7 @@ export interface PackageOptions { pluginId?: string; version?: string; name?: st
 export function packageManifest(publisher: string, options: PackageOptions = {}): PluginManifest {
   return { plugin_uuid: options.pluginId ?? PACKAGE_PLUGIN_ID, version: options.version ?? "1.0.0", name: options.name ?? "Example notes", kind: "app",
     publisher: { publisher_id: "example", signature: publisher }, entrypoints: [{ deployment: "local", entrypoint: "./" + PLUGIN_PACKAGE_FILES.entry }],
-    permissions: [{ permission: "storage:private", reason: "Keep the notes" }], capabilities: { provides: [], consumes: [] },
+    permissions: [{ permission: "storage:private", reason: "Keep the notes" }], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: declaredActions(),
     ...(options.scope === "home" ? { runtime: { scope: "home" } } : {}), ...(options.memoryScene === undefined ? {} : { memory_scene: options.memoryScene }) } as PluginManifest;
 }

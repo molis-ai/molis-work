@@ -38,6 +38,7 @@ export function packagedRelease(pkg: KeptPackage, directory: string, publishedAt
   return {
     pluginId: manifest.plugin_uuid, directory, publishedAt,
     packaged: { manifest, localePacks: pkg.localePacks, ...('agentBodies' in pkg ? { agentBodies: pkg.agentBodies } : {}),
+      ...('agentPrompts' in pkg ? { agentPrompts: pkg.agentPrompts } : {}),
       ...(isContentPackage(pkg) && pkg.blueprint ? { blueprint: pkg.blueprint } : {}),
       ...(isCodePackage(pkg) ? { code: { entrySha256: sha256(pkg.code), ...(pkg.client ? { clientSha256: sha256(pkg.client) } : {}) } } : {}) },
   };

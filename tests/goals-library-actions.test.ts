@@ -24,7 +24,7 @@ async function fixture(projectId: string, plugin?: CallerPlugin) {
 
 test("PLIB-15 board initialization (version 1, no name) keeps original receipts and requires trusted management through the registered action", async () => {
   // A plugin that holds the Goals permissions, started by the Host.
-  const initializer = callerPlugin("boardinitializer", "project", { "goals:read": true, "goals:write": true });
+  const initializer = callerPlugin("boardinitializer", { "goals:read": true, "goals:write": true });
   const f = await fixture("initial", initializer); const { host, ref, caller, client, block } = f;
   const input = { idempotency_key: "initial" };
   try {

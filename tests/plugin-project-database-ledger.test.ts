@@ -38,7 +38,7 @@ const manifest = (databases: unknown) => ({
     plugin_uuid: "2be19f6f-5834-4668-8ffa-2f41b1a12c89", version: "0.1.0", name: "Notes", kind: "native",
     publisher: { publisher_id: "example", signature: "publisher-a" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "storage:private", reason: "把笔记存进项目库里自己的表" }],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     ...(databases === undefined ? {} : { databases }),
   });
 

@@ -315,7 +315,7 @@ test("a Runtime route answers a failure with the status of its kind: the platfor
   const failing: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name: "failing", kind: "app",
     publisher: { publisher_id: "example", signature: "home-failing" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "storage:private", reason: "探针" }, { permission: "failing:write", reason: "探针" }],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [fail],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [fail],
     routes: [{ route_id: "run", method: "POST", path: "/run", permission: "failing:write" }] },
     async start(context) {
       return { kind: "app", actions: [{ ...fail, handle: (_caller, input) => { const n = (input as { case: number }).case; throw n < cases.length ? cases[n]![1] : words[n - cases.length]![1]; } }],
@@ -359,7 +359,7 @@ test("a Runtime route and a plugin action refuse in their plugin's own words in 
     const manifest = { plugin_uuid: id, version: "1.0.0", name: prefix, kind: "app" as const,
       publisher: { publisher_id: "example", signature: `home-${prefix}` }, entrypoints: [{ deployment: "local" as const, entrypoint: "./entry.mjs" }],
       permissions: [{ permission: "storage:private", reason: "探针" }, { permission: `${prefix}:write`, reason: "探针" }],
-      capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
       ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: prefix } }, actions: [run],
       routes: [{ route_id: "run", method: "POST" as const, path: "/run", permission: `${prefix}:write` }] };
     const definition: PluginDefinition = { manifest,

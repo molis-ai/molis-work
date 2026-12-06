@@ -3,7 +3,9 @@ import type { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-deskt
 import { molisWorkHostProjectReference, runningPluginPlatform, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginHostServices, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { agreeStoredServices } from "./home-runtime.js";
 import { testPluginUuid } from "./plugin-uuids.js";
+import { holdServicesAsGranted } from "./home-runtime.js";
 
 // A live project terminal has one door left (decision 77 removed the object work terminals): a plugin's own user command calling the
 // platform's `services.terminal.open` (S-103) in the project's output folder. The `/pty` channel only attaches to what it started.
@@ -21,7 +23,7 @@ export function projectTerminalProbe(name = "projectterminal") {
   const manifest: PluginManifest = { plugin_uuid: id, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `terminal-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: TERMINAL, reason: "启动项目终端" }, { permission: WORKSPACE, reason: "启动项目终端" }],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [start] };
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [start] };
   const definition: PluginDefinition = { manifest, start: async context => ({ kind: "app", actions: [{ ...start,
     handle: (_caller: unknown, input: unknown) => context.services!.terminal!.open(input as Parameters<NonNullable<PluginHostServices["terminal"]>["open"]>[0]) }] }) };
   return { id, start, fixtures: { project: [definition] } };
@@ -37,9 +39,13 @@ export async function linkOutputFolder(catalog: Catalog, projectId: string, fold
     change: { kind: "set_output", target: { workspace_id: linked.workspace_id } }, expected_revision: catalog.projectDirectories(projectId).revision }));
 }
 
-/** Grants the probe terminal:run and workspace:read in the project and restarts it, as the person's switch does. */
+/**
+ * Grants the probe terminal:run and workspace:read in the project and restarts it, as the person's switch does, with the install sheet's
+ * agreement to run programs recorded as the person's stored `service:terminal:run` allow (S-103 ②: no terminal opens without it).
+ */
 export async function grantProjectTerminal(host: MolisWorkLocalHost, project: Project, probe: ProjectTerminalProbe): Promise<void> {
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
+  await agreeStoredServices(host, { project_id: project.project_id, reference }, probe.id, [TERMINAL]);
   await host.actionClient(reference).discover(await host.localPersonContext(reference));
   const platform = await host.withProject(reference, runtime => runningPluginPlatform(runtime.store, project.project_id, probe.id));
   assert.ok(platform, "the project's plugins run");
@@ -47,6 +53,8 @@ export async function grantProjectTerminal(host: MolisWorkLocalHost, project: Pr
   assert.ok(install, "the probe is installed in the project");
   await platform.runtime.stop(install.install_id);
   platform.runtime.grant(install.install_id, [TERMINAL, WORKSPACE]);
+  // Running a command is a held service: the person's grant is their stored allow in the permission service, as their enable records it (batch 113 P3).
+  await holdServicesAsGranted(host, project.project_id, probe.id, [TERMINAL, WORKSPACE]);
   await platform.supervisor.restart(probe.id);
 }
 

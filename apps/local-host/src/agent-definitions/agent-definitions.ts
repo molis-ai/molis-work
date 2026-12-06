@@ -117,7 +117,6 @@ export class AgentDefinitions {
     for (const prompt of registration.prompts) {
       if (ids.has(prompt.prompt_id)) throw agentDefinitionsErrors.invalid(`${registration.owner_id} 重复登记了 ${prompt.prompt_id}`);
       ids.add(prompt.prompt_id);
-      if (!prompt.body.trim()) throw agentDefinitionsErrors.invalid(`${registration.owner_id}/${prompt.prompt_id} 没有正文`);
       if (prompt.override_policy !== undefined && prompt.override_policy !== "editable" && prompt.override_policy !== "protected") {
         throw agentDefinitionsErrors.invalid(`${registration.owner_id}/${prompt.prompt_id} 的覆盖策略无效`);
       }

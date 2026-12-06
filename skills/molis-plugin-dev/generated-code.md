@@ -18,7 +18,7 @@
 ## 实现
 
 - 动作用 SDK 的 `defineAction(定义, 处理器)` 写：`input_schema` 是字面量时输入类型自动推导；查询只读，命令写明效果类别（`local_write`、`external_send`、`destructive` 等）。`start(context)` 返回本插件的动作与页面贡献。
-- 平台服务都从 `start(context)` 的 `context.services` 取（`database`、`model`、`connections`、`materials`、`artifacts`、`background`、`ownerFiles` 等），每项先在 Manifest 声明对应权限，没声明就没有这项服务。写法见 [host.md](host.md) 与开发手册。
+- 平台服务都从 `start(context)` 的 `context.services` 取（`database`、`model`、`connections`、`materials`、`artifacts`、`background`、`ownerFiles` 等），同空间已启用的插件都拿得到，每次调用由权限服务判断：读与本机写按同空间默认放行；查看本机（`local-tools:read`，只看不运行；`commands:read` 读本人家目录下的命令文件）、执行命令与外发（`terminal:run`、`vcs:run`、`materials:fetch*`、`connections:use`、`sources:*`）要在 Manifest 声明、经本人安装或启用时同意才有。动作的 `permissions` 写了的许可，Manifest 也要声明；动作会跑程序、外发或用本人账号时，把对应许可写在动作上（如 `vcs:run`），调用方要自己持有，不借提供方的许可。写法见 [host.md](host.md) 与开发手册。
 - 存储：Manifest 声明 `databases.partition`（`schema` 写 `CREATE TABLE IF NOT EXISTS`，开发前阶段固定 v1），经 `services.database` 读写；写入走 `transaction(caller.beforeEffect, tx => …)`，回调同步。
 - 等模型或外部服务的动作声明 `scheduling: "concurrent"`，拿到结果后 `await caller.beforeEffect()` 再写。
 - 错误：用 `defineErrorCodes(前缀, …)` 声明一次，抛 `ActionError`，由平台出口按当前语言转译。
@@ -40,7 +40,7 @@
 - **同域默认放行（`scope_default`）**：同分区内已启用的其他插件、工具与平台能力经 `context.services.actions` 直接调用（除 `C-01..C-12` 硬安全底线外无需二次白名单）。
 - **不替用户做判断**：保存草稿不因字段未填全或含占位符而拒存；常规本地读写一步生效，不叠加多余确认或机械校验锁。
 - 能力要幂等键（`idempotency_key`）或请求号时，由代码按稳定业务身份生成并保存；同一意图的重试必须复用，用户发起新的意图才换键（例如 `publish:${draft.id}:${draft.revision}`）。不要每次尝试用 `Date.now()` 或随机数重新生成，也不要让用户填写内部键。先持久化请求身份，再调用能力。
-- **用本人的服务账号联网**：Manifest 声明 `connections:use` 与 `connections.slots`，经 `services.connections.request(slot_id, { url, method?, headers?, body? })`；凭据由宿主加，插件看不到。
+- **用本人的服务账号联网**：Manifest 声明 `connections:use` 与 `connections.slots`，经 `services.connections.request(slot_id, { url, method?, headers?, body? })`；凭据由宿主加，插件看不到。只声明 `connections:use` 不写槽也能加载，只是本人同意插件引发的事（如页面转交的调用）可以用到账号，拿不到 `services.connections`。
 - **调用模型**：见同挂载的《生成插件：AI 经 Prologue》（`defineInstructionPrompt`、`instructed`、`services.model.complete`）。
 
 ## 验证

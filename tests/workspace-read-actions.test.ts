@@ -31,7 +31,7 @@ test("project folders are readable through one action id by the person and by ex
   const workspace = await home.withCatalog({ homeDirectory: home.home }, (catalog: Awaited<ReturnType<typeof openMolisWorkProjectCatalog>>) =>
     catalog.addWorkspaceProject({ canonical_path: folder, project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, user_confirmed: true }));
   const reference = project.reference;
-  const user: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["workspace:read"] };
+  const user: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["workspace:read", "vcs:run"] };
   const client = host.actionClient(reference);
   const directory = await client.discover(user);
   const file = directory.find(row => row.capability_id === workspaceReadActions.file.capability_id)!;

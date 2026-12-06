@@ -461,6 +461,8 @@ async function openSearchHit(options: Pick<SearchServiceOptions, "index" | "pers
   access: SearchAccess, input: SearchOpenRequest): Promise<SearchOpenResponse> {
   const hit = decodeSearchHitId(input.hit_id);
   const hit_id = input.hit_id;
+  // A plugin opens only what its own space holds (batch 113 P3), as `searchScope` keeps its query there.
+  if (access.caller.audience === "plugin" && hit.project_id !== access.caller.project_id) return { state: "unavailable", hit_id, reason: "这条结果属于其他项目" };
   if (hit.project_id && hit.project_id !== access.caller.project_id) {
     // The person's own space answers them from any project, read with their own access to it; nothing else of another project does.
     if (hit.project_id !== options.personalSpace || access.caller.audience !== "user") return { state: "unavailable", hit_id, reason: "这条结果属于其他项目" };
@@ -651,7 +653,8 @@ function entrySources(views: readonly ActionView[], caller: ActionCallContext): 
 function searchScope(caller: ActionCallContext, scope: SearchScope | undefined): Scoped {
   const chosen = scope ?? "all";
   if (chosen === "project" && !caller.project_id) throw new ActionError("actions.project_required", "当前没有打开项目，只能搜索个人内容");
-  return { project: chosen !== "personal" && !!caller.project_id, personal: chosen !== "project" };
+  // A plugin works in the one space it runs in: it searches that space only, never the person's Home-wide content (batch 113 P3).
+  return { project: chosen !== "personal" && !!caller.project_id, personal: chosen !== "project" && caller.audience !== "plugin" };
 }
 
 function inSearchScope(source: SourceView, scoped: Scoped, personalSpace: string | undefined): boolean {

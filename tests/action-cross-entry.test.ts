@@ -17,6 +17,7 @@ import { shelfActions } from "@molis-ai/molis-work-module-shelf/surface";
 import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-home.js";
 import { hostOwnCall } from "./fixtures/principals.js";
 import { crossEntrySchedule as subject, crossEntryTodo as todo, isCrossEntryObject } from "./fixtures/cross-entry-subjects.js";
+import { runsOutsideSupervisors } from "./fixtures/outside-supervisors.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const clientId = "runtime:cross-entry";
@@ -25,12 +26,13 @@ async function scheduleSdk(t: Parameters<typeof openTestHome>[0], home: TestHome
   const actions = { registry: home.host.actionRegistry(project.reference), client: home.host.actionClient(project.reference, false), project_id: project.project_id };
   const runtime = await home.host.withProject(project.reference, owner => new PluginRuntime(undefined, new PluginHostExecutor({ actions,
     project_id: project.project_id, actor_id: "schedule-sdk-owner", artifacts: owner.artifacts, processItems: owner.processItems,
-    ui: new UiHost(), privateStorageFor: () => { throw new Error("This consumer declares no private storage"); } }), { owners: ISOLATED_OWNERS, actions }));
+    ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) }), { owners: ISOLATED_OWNERS, actions }));
   const definition: PluginDefinition = { manifest: { plugin_uuid: "133dbe5c-6e23-4645-85f1-2a500d1ac090", version: "1.0.0", name: "Schedule consumer", kind: "app",
     publisher: { publisher_id: "fixture", signature: "schedule-sdk" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "schedule:read", reason: "Read the original task" }, { permission: "schedule:write", reason: "Save the authorized task" }],
-    capabilities: { provides: [], consumes: [subject.create.capability_id, subject.archive.capability_id, subject.list.capability_id] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] },
     async start(context) { sdk = context.services?.actions; return { kind: "app" }; } };
+  runsOutsideSupervisors(home.host, project.project_id, runtime);
   const install = runtime.install({ definition, deployment: "local", grants: ["schedule:read", "schedule:write"] }).install;
   t.after(() => runtime.stop(install.install_id));
   await runtime.start(install.install_id); assert.ok(sdk, "the real executor bound the declared action client"); return sdk;
@@ -120,6 +122,28 @@ test("W3-09-1-01 T1: page, actual MCP tool and the bound plugin SDK action clien
   for (const result of results) assert.ok(persisted.tasks.some(task => task.task_id === result.task.task_id && task.title === input.title && task.clock_label === time && task.enabled));
 });
 
+test("113 P3 C-05 C-11 S-15 no entry takes a handed-on mark from the caller: a page request and an MCP call naming a delegating plugin are recorded and judged as the caller's own", { timeout: 60_000 }, async t => {
+  // 统筹 12-05 security review (not the user's words): `delegated_by` is set only by the Host where a plugin's action directory or scene hands a
+  // call on; the permission service asks that plugin too. Neither a page request (a header) nor an MCP call (its params and `_meta`) can name one.
+  const home = await openTestHome(t), project = await home.createProject("Forged delegation", ["schedule"]);
+  await home.grant(clientId, project.project_id, [subject.create, subject.archive, subject.list]);
+  const mcp = mcpFor(home, project); t.after(() => mcp.close());
+  const forged = "133dbe5c-6e23-4645-85f1-2a500d1ac090";
+  const target = new Date(Date.now() + 12 * 60 * 60_000), time = `${String(target.getHours()).padStart(2, "0")}:${String(target.getMinutes()).padStart(2, "0")}`;
+  const response = await fetch(home.origin + (subject.path(project.project_id) + "/tasks").replace("/list/tasks", "/tasks"), { method: "POST", headers: { origin: home.origin, "content-type": "application/json",
+    "x-molis-work-control-token": home.controlToken, "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-delegated-by": forged },
+    body: JSON.stringify(subject.input("页面带来的转交标记", time)) });
+  assert.equal(response.status, 201, await response.clone().text());
+  const fromPage = row(home, response.headers.get("x-molis-work-call-id"), subject.create.capability_id);
+  assert.deepEqual([fromPage.ok, fromPage.audience, fromPage.delegated_by], [true, "user", undefined], "the page request is the person's own");
+  const name = `molis_work_v1_action_${subject.create.capability_id}__v1`;
+  const result = object((await mcp.handleMessage({ jsonrpc: "2.0", id: 3, method: "tools/call",
+    params: { name, arguments: subject.input("MCP 带来的转交标记", time), delegated_by: forged, _meta: { delegated_by: forged } } }))?.result);
+  assert.notEqual(result.isError, true, JSON.stringify(result));
+  const fromMcp = row(home, isCrossEntryObject(result._meta) ? result._meta["molis-work/callId"] : undefined, subject.create.capability_id);
+  assert.deepEqual([fromMcp.ok, fromMcp.audience, fromMcp.delegated_by], [true, "mcp", undefined], "the MCP call is the client's own");
+});
+
 // R8 batches 3 and 4 (RAC-180, RAC-182): the Agent service is plugin-only actions, so the refusals here are the action service's, each
 // recorded, and the identity a session is opened for is never the request's to give.
 test("W3-09-1-01 T4: the Agent service records refusals, requires its original plugin identity and leaves successful reads unrecorded", { timeout: 60_000 }, async t => {
@@ -127,7 +151,7 @@ test("W3-09-1-01 T4: the Agent service records refusals, requires its original p
   const definition: PluginDefinition = {
     manifest: { plugin_uuid: "dadb60f5-d9b1-46dd-b6d8-b54f3bfaa100", version: "1.0.0", name: "Typed service fixture", kind: "app",
       publisher: { publisher_id: "fixture", signature: "typed-service-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-      permissions: [], capabilities: { provides: [], consumes: [service.createSession.capability_id, service.listRuntimes.capability_id] },
+      permissions: [], capabilities: { provides: [] },
       artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] },
     async start(context) { actions = context.services?.actions; return { kind: "app", views: [], actions: [] }; }, async stop() {},
   };

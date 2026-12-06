@@ -26,7 +26,7 @@ export const todoManifest: PluginManifest = {
     { permission: "storage:private", reason: "在本机保存待办事项和修改记录", reason_text: { key: "todo.permission.storage-private.reason" } },
     ...TODO_ACTION_PERMISSIONS.map(permission => ({ permission, reason: "按你的权限读取、新建或整理待办", reason_text: { key: "todo.permission.action.reason" } })),
   ],
-  capabilities: { provides: [], consumes: ["assistant.works.related"] },
+  capabilities: { provides: [] },
   // The open todo lists the Assistant's works related to it: they change outside Todo, and the Host says so for Todo's own objects.
   events: { publishes: [], subscribes: [{ event_type_id: HOST_ASSISTANT_WORK_CHANGED_EVENT, type_version: 1 }] },
   artifacts: { produces: [], consumes: [] },

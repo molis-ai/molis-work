@@ -14,7 +14,7 @@ const caller = { actor_id: "identity-test", audience: "user" as const, principal
 function manifest(pluginId: string, signature: string): PluginManifest {
   return { plugin_uuid: pluginId, version: "1.0.0", name: "Identity fixture", kind: "app",
     publisher: { publisher_id: "identity", signature }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } };
+    permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } };
 }
 const definition = (value: PluginManifest): PluginDefinition => ({ manifest: value, async start() { return { kind: "app", views: [] }; }, async stop() {} });
 const install = (runtime: PluginRuntime, pluginId: string, signature: string) =>

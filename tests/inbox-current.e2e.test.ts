@@ -34,7 +34,7 @@ test("Inbox shows and runs an installed plugin judgment, then withdraws advice w
   const inputs: string[] = [];
   const plugin = definePlugin({ manifest: { plugin_uuid: "ce6bdc7a-3de9-416c-add1-361807cb9166", version: "1.0.0", name: "Inbox 判断插件",
     kind: "app", publisher: { publisher_id: "example", signature: "inbox-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [{ permission: "fixture:inbox", reason: "运行插件判断" }],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [definition] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [definition] },
     async start() { return { kind: "app", actions: [{ ...definition, handle: (_caller, input) => { assert.ok(_caller.permissions.includes("fixture:inbox")); inputs.push((input as { content: string }).content); return { status: "ok", suggested_behavior_ids: ["inbox.verify"] }; } }] }; } });
   admitted.add(plugin);
   const runtime = await projectPluginRuntime(localHost, reference);

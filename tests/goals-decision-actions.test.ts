@@ -21,7 +21,7 @@ test("user decisions share the action path without granting user authority to mo
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   let blocked = false;
   // A plugin that holds every Goals permission, started by the Host (S-15).
-  const decider = callerPlugin("goaldecider", "project", { "goals:read": true, "goals:write": true, "goals:decide": true });
+  const decider = callerPlugin("goaldecider", { "goals:read": true, "goals:write": true, "goals:decide": true });
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { project: [decider.definition] }, actionAvailability: async (_caller, action) => {
     if (action.capability_id === goalsActions.decide.capability_id) {
       if (blocked) return { available: false, code: "actions.plugin_disabled", reason: "决定操作停用" };

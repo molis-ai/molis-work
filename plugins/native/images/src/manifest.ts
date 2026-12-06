@@ -49,7 +49,7 @@ export const imagesManifest: PluginManifest = {
     { permission: "storage:private", reason: "保存生图配置、项目生成记录和本机图片" },
     { permission: "actions:delegate", reason: "将选中的图片保存到项目里支持接收文件的其他插件" },
   ], PERMISSION_REASONS),
-  capabilities: { provides: [], consumes: [] },
+  capabilities: { provides: [] },
   artifacts: { produces: [], consumes: [] },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "images" },
     help: {

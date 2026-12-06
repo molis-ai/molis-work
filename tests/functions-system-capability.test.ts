@@ -17,7 +17,7 @@ import {
 } from "@molis-ai/molis-work-module-judgment-rules";
 import { feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { inboxManifest } from "@molis-ai/molis-work-plugin-inbox";
-import { liveHostJudgmentRuleAuthoringCatalog } from "@molis-ai/molis-work-app-local-host";
+import { liveHostJudgmentRuleAuthoringCatalog, recordShippedEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID, defineSubjectOffersAction, type ActionProvider, type ActionSceneView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
@@ -394,6 +394,9 @@ test("home dock HTTP binds a published function at the scene without executing w
   const project = catalog.getProject(created.project_id);
   const token = "home-dock-test-token-0123456789012345";
   catalog.close();
+  // The person turned these plugins on (batch 113 P3): what they use of the person's accounts (Inbox's connections:use) is agreed as that
+  // enable records it, which writing the catalog directly does not, or the plugin does not start.
+  await recordShippedEnabledConsentAtHome(homeDirectory, created.project_id, ["feed", "inbox"]);
   const localHost = new MolisWorkLocalHost({ homeDirectory, functions: { env: { TYPESAFE_API_KEY: "fixture-only" } } });
   const server = createMolisWorkWebServer({ homeDirectory, localHost, controlToken: token });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

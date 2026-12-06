@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { installationGrantsAnswer } from "./fixtures/runtime-grants.js";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -133,7 +134,7 @@ for (const execution of ["native", "sandbox"] as const) {
       valuesOnStart.push(previous);
       if (previous === null || previous === undefined) storage.set("private-marker", marker);
     };
-    const host = new HomePluginHost({ home: r.home, actorId: LOCAL_PERSON_ACTOR_ID, registry: actions, client: actions, entries: [] });
+    const host = new HomePluginHost({ home: r.home, actorId: LOCAL_PERSON_ACTOR_ID, servicePermits: installationGrantsAnswer, registry: actions, client: actions, entries: [] });
     r.closeBeforeRemove(() => host.close());
     const runtime = (await host.ready()).runtime, definition = probe.withoutFiles();
     const install = async (discard = false) => {
@@ -203,7 +204,7 @@ for (const scope of ["project", "home"] as const) for (const execution of ["nati
     const open = async () => {
       if (scope === "project") { project = ownerFilesProject(r.home, projectFile ? { file: projectFile } : {}); projectFile = project.file; return project.platform.runtime; }
       const actions = new ActionService();
-      host = new HomePluginHost({ home: r.home, actorId: LOCAL_PERSON_ACTOR_ID, registry: actions, client: actions, entries: [] });
+      host = new HomePluginHost({ home: r.home, actorId: LOCAL_PERSON_ACTOR_ID, servicePermits: installationGrantsAnswer, registry: actions, client: actions, entries: [] });
       return (await host.ready()).runtime;
     };
     const close = async () => { if (project) { await project.close(); project = undefined; } if (host) { await host.close(); host = undefined; } };

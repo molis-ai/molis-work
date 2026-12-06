@@ -4,9 +4,17 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionAudience, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
+import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
+import { LOCAL_OWNER_PERMISSIONS, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { openTestHome } from "./fixtures/test-home.js";
+import { INBOX_PLUGIN_ID } from "@molis-ai/molis-work-plugin-inbox";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
+import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
+import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
@@ -24,7 +32,7 @@ const PAGE_PERMISSIONS = ["storage:private", "delegate:read"];
 interface Directive { op: "discover" | "invoke" | "query"; reference?: ActionReference; input?: unknown }
 
 /** A plugin (in each partition, batch 109-3) whose one action does what the directive says through `services.actions.directory`, then stores what it got. */
-function delegateProbe(name: string, options: { declare?: boolean; consumes?: readonly string[]; permissions?: readonly string[] } = {}) {
+function delegateProbe(name: string, options: { declare?: boolean; permissions?: readonly string[] } = {}) {
   const id = testPluginUuid(`com.example.${name}`), contexts: PluginStartContext[] = [], seen: ActionExecutionContext[] = [];
   const action: ActionDefinition<Directive, unknown> = { capability_id: `${name}.run`, version: 1, operation: "command", action: {
     title: "Use the action directory", description: "Reach another action as the original caller", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent",
@@ -37,7 +45,7 @@ function delegateProbe(name: string, options: { declare?: boolean; consumes?: re
     permissions: [{ permission: "storage:private", reason: "Keep what the delegated call returned" },
       ...(options.declare === false ? [] : [{ permission: DELEGATE, reason: "Call other actions as the person who asked" }]),
       ...(options.permissions ?? []).map(permission => ({ permission, reason: "Use what the target needs" }))],
-    capabilities: { provides: [], consumes: [...(options.consumes ?? [])] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action],
   }, async start(context) {
     contexts.push(context);
     return { kind: "app", actions: [{ ...action, async handle(caller, raw) {
@@ -113,7 +121,7 @@ test("W5-01-DELEGATE-01 S-43 a declared but not granted permission refuses disco
 
 test("W5-01-DELEGATE-01 S-43 without actions:delegate a guard retained as workflow reaches nothing: the plugin's own call to a workflow-only target is refused and the target never runs", async t => {
   // The plugin holds the target's own permission, so what refuses it is the audience alone.
-  const plain = delegateProbe("plain", { declare: false, consumes: [NO_AGENT.capability_id], permissions: ["delegate:read"] });
+  const plain = delegateProbe("plain", { declare: false, permissions: ["delegate:read"] });
   const s = await setup(t, [plain], ["storage:private", "delegate:read"]); s.offer([NO_AGENT]);
   plain.behavior.handle = async (context, caller) => {
     // The kernel admits the target into a guard as workflow sees it; a guard checks and grants nothing.
@@ -163,7 +171,7 @@ const MCP_PROVIDERS = ["system.connectors#mcp:3b2f0c1e-6a0d-4c55-9a8e-2f1d7c9e4b
 test("W5-01-DELEGATE-02 S-43 a provider id the platform makes for an external MCP server (#mcp:) passes the reference check: check, invoke and a query delegation reach the target pinned to it", async t => {
   const command = target("delegate.mcp_tool", ["user", "workflow"], ["delegate:read"]), held = target("delegate.mcp_read", ["user", "workflow"], ["delegate:read"]);
   const query: ActionDefinition = { ...held, operation: "query", action: { ...held.action, kind: "query" } };
-  const probe = delegateProbe("mcpshaped", { consumes: [query.capability_id], permissions: ["delegate:read"] });
+  const probe = delegateProbe("mcpshaped", { permissions: ["delegate:read"] });
   const s = await setup(t, [probe], [...GRANTED, "delegate:read"]);
   // Only the provider's id is under test: each target is offered under one of the two shapes, by a provider of its own.
   for (const [provider_id, definition] of [[MCP_PROVIDERS[0], command], [MCP_PROVIDERS[1], query]] as const) {
@@ -179,36 +187,50 @@ test("W5-01-DELEGATE-02 S-43 a provider id the platform makes for an external MC
   assert.deepEqual(s.ran, [command.capability_id, query.capability_id]);
 });
 
-test("W5-01-DELEGATE-03 S-43 a plugin's own call (plugin audience) stays its own call: a target outside the actions its Manifest consumes is refused and never runs", async t => {
-  const delegator = delegateProbe("widened", { permissions: ["delegate:read"] }), caller = delegateProbe("widener", { consumes: ["widened.run"], permissions: ["delegate:read"] });
+test("W5-01-DELEGATE-03 PW-6 PW-4 S-43 a plugin's own call (plugin audience) stays its own call: it reaches a target in its space as itself, whatever its Manifest declares, and the person's deny of that plugin refuses it and the target never runs", async t => {
+  const delegator = delegateProbe("widened", { permissions: ["delegate:read"] }), caller = delegateProbe("widener", { permissions: ["delegate:read"] });
   const s = await setup(t, [delegator, caller], [...GRANTED, "delegate:read"]);
   await s.regrant(caller, [...GRANTED, "delegate:read"]);
   s.offer([OPEN]);
   caller.behavior.handle = (context, execution) => context.services!.actions!.invoke(delegator.action, { op: "invoke", reference: ref(OPEN) }, execution);
-  // Both plugins hold what the target needs and the target is open to agents (so to plugins): what refuses it is that the calling plugin does not consume it.
-  await assert.rejects(s.run({ op: "invoke", reference: ref(OPEN) }, s.caller, caller), { code: "actions.dependency_missing" });
+  // PW-6: what the calling plugin's Manifest declares no longer decides; the nested call is that plugin's own new call to the target, which the
+  // permission service lets through by its in-space default. It is made as the calling plugin, with the delegating plugin named beside it.
+  assert.equal(await s.run({ op: "invoke", reference: ref(OPEN) }, s.caller, caller), "done");
   assert.equal(delegator.seen.at(-1)!.audience, "plugin");
+  const nested = s.targetsSeen.at(-1)!;
+  assert.equal(nested.audience, "plugin"); assert.equal(nested.principal?.kind, "plugin"); assert.equal(nested.delegated_by, delegator.id);
+  assert.equal(nested.plugin_install_id, s.installation(caller).install_id); assert.equal(nested.host_plugin?.plugin_id, caller.id);
+  assert.deepEqual(s.ran, [OPEN.capability_id]); assert.equal(delegator.delivered(), '"done"');
+  // PW-4: the person's explicit deny of the calling plugin on this action refuses it, and the target never runs.
+  s.ran.length = 0; delegator.contexts.at(-1)!.services!.storage!.delete("delivered");
+  await s.host.permissions!.service.recordGrant({ principal: { kind: "human", entry: "workbench" }, project_id: s.project.project_id },
+    { scope: { kind: "partition", partitionId: s.project.project_id }, subjectKey: "plugin:" + caller.id, capability: capability.action(OPEN.capability_id), origin: "explicit_grant", effect: "deny" });
+  await assert.rejects(s.run({ op: "invoke", reference: ref(OPEN) }, s.caller, caller), { code: "actions.plugin_permission" });
   assert.deepEqual(s.ran, []); assert.equal(delegator.delivered(), null);
-  // The same action, called by the person, may delegate: the refusal is the calling plugin's reach, nothing else.
+  // The same action, called by the person, may delegate: the refusal is the calling plugin's, nothing else.
   assert.equal(await s.run({ op: "invoke", reference: ref(OPEN) }, s.caller, delegator), "done");
 });
 
-test("W5-01-DELEGATE-03 S-43 a plugin's own call is not amplified by the plugin that delegates: a permission only the delegating plugin holds does not reach the target", async t => {
-  const delegator = delegateProbe("amplified", { permissions: ["delegate:read"] }), caller = delegateProbe("amplifier", { consumes: ["amplified.run", OPEN.capability_id], permissions: ["delegate:read"] });
+test("W5-01-DELEGATE-03 PW-6 PW-4 S-43 a plugin's own call is not amplified by the plugin that delegates: the target sees the calling plugin's identity and grants, not the delegating plugin's, and the person's deny of the calling plugin refuses it", async t => {
+  const delegator = delegateProbe("amplified", { permissions: ["delegate:read"] }), caller = delegateProbe("amplifier", { permissions: ["delegate:read"] });
   const s = await setup(t, [delegator, caller], [...GRANTED, "delegate:read"]);
   s.offer([OPEN]);
-  // The calling plugin consumes the target but was not granted `delegate:read`, which the delegating plugin holds.
+  // The calling plugin was not granted `delegate:read`, which the delegating plugin holds; PW-6: the strings the target lists no longer decide a
+  // plugin's call, so it reaches the target as itself: its audience, installation and grants, with the delegating plugin named beside it.
   caller.behavior.handle = (context, execution) => context.services!.actions!.invoke(delegator.action, { op: "invoke", reference: ref(OPEN) }, execution);
   assert.equal(delegator.contexts.at(-1)!.grants.includes("delegate:read"), true); assert.equal(caller.contexts.at(-1)!.grants.includes("delegate:read"), false);
-  await assert.rejects(s.run({ op: "invoke", reference: ref(OPEN) }, s.caller, caller), { code: "actions.dependency_missing" });
-  assert.deepEqual(s.ran, []); assert.equal(delegator.delivered(), null);
-  // With the grant the calling plugin reaches it, as itself: its audience, installation and grants, with the delegating plugin named beside it.
-  await s.regrant(caller, [...GRANTED, "delegate:read"]);
   assert.equal(await s.run({ op: "invoke", reference: ref(OPEN) }, s.caller, caller), "done");
   const nested = s.targetsSeen.at(-1)!, installed = s.installation(caller);
   assert.equal(nested.audience, "plugin"); assert.equal(nested.delegated_by, delegator.id); assert.equal(nested.delegated_audience, "plugin");
   assert.equal(nested.plugin_install_id, installed.install_id); assert.deepEqual([...nested.permissions].sort(), [...caller.contexts.at(-1)!.grants].sort());
+  assert.ok(!nested.permissions.includes("delegate:read"), "the delegating plugin's grant is not lent");
   assert.deepEqual(s.ran, [OPEN.capability_id]);
+  // PW-4: the person denies the calling plugin; the delegating plugin is still allowed, and lends it nothing.
+  s.ran.length = 0;
+  await s.host.permissions!.service.recordGrant({ principal: { kind: "human", entry: "workbench" }, project_id: s.project.project_id },
+    { scope: { kind: "partition", partitionId: s.project.project_id }, subjectKey: "plugin:" + caller.id, capability: capability.action(OPEN.capability_id), origin: "explicit_grant", effect: "deny" });
+  await assert.rejects(s.run({ op: "invoke", reference: ref(OPEN) }, s.caller, caller), { code: "actions.plugin_permission" });
+  assert.deepEqual(s.ran, []);
 });
 
 for (const audience of ["user", "agent", "mcp", "workflow"] as const) {
@@ -411,7 +433,7 @@ const PERSON_HOLDS_PROVIDER = "system.project-workspaces";
  * A project plugin whose page route runs its action as the person on the page, the production path: `web-request.ts` gives the route the
  * person's caller, `projectRouteControl` carries it and `bindPluginActionRoute` passes it on. The action then delegates through the directory.
  */
-function routeProbe(name: string, consumes: readonly string[] = []) {
+function routeProbe(name: string) {
   const id = testPluginUuid(`com.example.${name}`), contexts: PluginStartContext[] = [];
   const action: ActionDefinition<Directive, unknown> = { capability_id: `${name}.run`, version: 1, operation: "command", action: {
     title: "Use the action directory from a page", description: "Reach another action as the person on the page", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent",
@@ -422,7 +444,7 @@ function routeProbe(name: string, consumes: readonly string[] = []) {
     publisher: { publisher_id: "example", signature: `delegate-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "storage:private", reason: "Keep what the delegated call returned" },
       { permission: DELEGATE, reason: "Call other actions as the person who asked" }],
-    capabilities: { provides: [], consumes: [...consumes] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action],
     routes: [{ route_id: "run", method: "POST", path: "/run", permission: "storage:private" }],
   }, async start(context) {
     contexts.push(context);
@@ -474,7 +496,7 @@ test("W5-01-DELEGATE-08 S-43 from the page, a project plugin's route reaches a t
 test("W5-01-DELEGATE-08 S-43 from the page, a plugin holding actions:delegate still has its query delegation narrowed to its own grants: invokeQuery cannot reach a query needing a permission only the person holds, which the directory reaches", async t => {
   const held = target("delegate.person_query", ["user", "workflow"], [PERSON_HOLDS]);
   const query: ActionDefinition = { ...held, operation: "query", action: { ...held.action, kind: "query" } };
-  const probe = routeProbe("routedquery", [query.capability_id]);
+  const probe = routeProbe("routedquery");
   const s = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [probe.definition] } } });
   const project = await s.createProject("Route query delegation", []);
   const ran: string[] = [];
@@ -497,7 +519,7 @@ test("W5-01-DELEGATE-08 S-43 from the page, a plugin holding actions:delegate st
  * page of an installation that holds `actions:delegate` calls that installation's own action as the person. An installation without it
  * keeps what it had: its own grants, and nothing the person holds.
  */
-function pageProbe(name: string, delegate: boolean, consumes: readonly string[] = []) {
+function pageProbe(name: string, delegate: boolean) {
   const id = testPluginUuid(`com.example.${name}`), contexts: PluginStartContext[] = [];
   const action: ActionDefinition<Directive, unknown> = { capability_id: `${name}.run`, version: 1, operation: "command", action: {
     title: "Use the action directory from a page", description: "Reach another action from the page's own action", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent",
@@ -508,7 +530,7 @@ function pageProbe(name: string, delegate: boolean, consumes: readonly string[] 
     publisher: { publisher_id: "example", signature: `delegate-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "storage:private", reason: "Keep what the call returned" },
       ...(delegate ? [{ permission: DELEGATE, reason: "Call other actions as the person who asked" }] : [])],
-    capabilities: { provides: [], consumes: [...consumes] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action],
   }, async start(context) {
     contexts.push(context);
     return { kind: "app", actions: [{ ...action, async handle(caller, raw) {
@@ -532,7 +554,7 @@ async function openedPage(s: { origin: string; controlToken: string }, projectId
     direct: (definition: ActionDefinition) => post("/api/host/plugin-page-actions", { reference: ref(definition), input: {} }, { "x-molis-plugin-page": page_id }) };
 }
 
-test("WBR-06 S-43 from the page's action gateway, an installation holding actions:delegate runs its own action as the person: it reaches what the person holds, not what the person lacks or what is closed to workflow, and the page itself still reaches only its own actions", async t => {
+test("WBR-06 PW-6 S-43 from the page's action gateway, an installation holding actions:delegate runs its own action as the person: it reaches what the person holds, not what the person lacks or what is closed to workflow, and the page itself reaches another provider's action only as the plugin", async t => {
   const probe = pageProbe("paged", true);
   const s = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [probe.definition] } } });
   const project = await s.createProject("Page delegation", []);
@@ -544,8 +566,11 @@ test("WBR-06 S-43 from the page's action gateway, an installation holding action
     definitions: [held, lacked, closed], handlers: [held, lacked, closed].map(definition => ({ ...definition, handle: async () => { ran.push(definition.capability_id); return "done"; } })) }));
   const page = await openedPage(s, project.project_id, probe);
   for (const refused of [lacked, closed]) assert.notEqual((await page.run(refused)).status, 200, refused.capability_id);
-  // The page names only its installation's own actions: the person's reach is the running action's, never the page's.
-  assert.equal((await page.direct(held)).status, 403);
+  // The page's own call of another provider's action is the plugin's call, never the person's (PW-6): a target not offered to plugins is
+  // not there for it, whatever the person holds.
+  const direct = await page.direct(held);
+  assert.equal(direct.status, 503, await direct.clone().text());
+  assert.equal((await direct.json() as { code?: string }).code, "actions.dependency_missing");
   assert.deepEqual(ran, []); assert.equal(probe.delivered(), null);
   assert.equal(probe.grants().includes(PERSON_HOLDS), false);
   const response = await page.run(held);
@@ -553,19 +578,95 @@ test("WBR-06 S-43 from the page's action gateway, an installation holding action
   assert.deepEqual(ran, [held.capability_id]); assert.equal(probe.delivered(), '"done"');
 });
 
-test("WBR-06 S-43 from the page's action gateway, an installation without actions:delegate gets nothing of the person's: a target needing a permission only the person holds is refused and never runs", async t => {
+test("WBR-06 PW-6 PW-4 S-43 from the page's action gateway, an installation without actions:delegate gets nothing of the person's: a target offered to plugins is reached as the plugin, with its own grants, and the person's deny of the plugin refuses it and it never runs", async t => {
   const held = target("delegate.page_plain_target", ["user", "workflow", "plugin"], [PERSON_HOLDS]);
-  const probe = pageProbe("pagedplain", false, [held.capability_id]);
+  const probe = pageProbe("pagedplain", false);
   const s = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [probe.definition] } } });
   const project = await s.createProject("Page without delegation", []);
-  const ran: string[] = [];
+  const ran: ActionExecutionContext[] = [];
   t.after(s.host.actionRegistry(project.reference).registerProvider({ provider: { provider_id: PERSON_HOLDS_PROVIDER, title: "Delegation targets", kind: "system" },
-    definitions: [held], handlers: [{ ...held, handle: async () => { ran.push(held.capability_id); return "done"; } }] }));
+    definitions: [held], handlers: [{ ...held, handle: async (caller: ActionExecutionContext) => { ran.push(caller); return "done"; } }] }));
   const page = await openedPage(s, project.project_id, probe);
+  // PW-6: the permission string the target lists does not decide a plugin's call; the permission service's in-space default does. The call
+  // is the plugin's own: plugin audience and principal, the installation's grants, nothing the person holds.
+  const reached = await page.run(held);
+  assert.equal(reached.status, 200, await reached.clone().text());
+  assert.equal(ran.length, 1); assert.equal(ran[0]!.audience, "plugin"); assert.equal(ran[0]!.principal?.kind, "plugin");
+  assert.equal(ran[0]!.host_plugin?.plugin_id, probe.id); assert.ok(!ran[0]!.permissions.includes(PERSON_HOLDS));
+  assert.equal(probe.grants().includes(PERSON_HOLDS), false); assert.equal(probe.delivered(), '"done"');
+  // PW-4: the person's explicit deny of this plugin on the target refuses it, and it never runs.
+  await s.host.permissions!.service.recordGrant({ principal: { kind: "human", entry: "workbench" }, project_id: project.project_id },
+    { scope: { kind: "partition", partitionId: project.project_id }, subjectKey: "plugin:" + probe.id, capability: capability.action(held.capability_id), origin: "explicit_grant", effect: "deny" });
   const refused = await page.run(held);
   assert.notEqual(refused.status, 200, await refused.clone().text());
-  assert.deepEqual(ran, []); assert.equal(probe.delivered(), null);
-  assert.equal(probe.grants().includes(PERSON_HOLDS), false);
+  assert.equal((await refused.json() as { code?: string }).code, "actions.plugin_permission");
+  assert.equal(ran.length, 1);
+});
+
+test("113 P3 C-08 C-11 S-15 S-43 a hand-on a plugin's own page sets off answers for the held services it reaches: the page's plugin holding no connections:use is refused before the target runs; the same hand-on the person sets off outside any plugin page passes", async t => {
+  // 统筹 12-05 security review (not the user's words): option 1 (a hand-on asks the plugin only what the person turned off for it) is for the
+  // person's own act in the Host's trusted UI. A plugin's page is the plugin's own script, so the Host cannot prove the person clicked: a
+  // hand-on it sets off is asked as the plugin's own call, and the plugin must hold the held service the target names (here the person's
+  // connected accounts, which it was never given).
+  const probe = pageProbe("pagedheld", true);
+  const s = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [probe.definition] } } });
+  const project = await s.createProject("Page hand-on", []);
+  // A connection's tools name the person's connected account (`connections:use`); the person holds it over such a provider, the plugin never.
+  const uses = target("delegate.page_uses_connection", ["user", "workflow"], [PLUGIN_CONNECTIONS_PERMISSION]);
+  const ran: string[] = [];
+  t.after(s.host.actionRegistry(project.reference).registerProvider({ provider: { provider_id: "system.connectors#mcp:held-fixture", title: "Held service target", kind: "system" },
+    definitions: [uses], handlers: [{ ...uses, handle: async () => { ran.push(uses.capability_id); return "done"; } }] }));
+  const page = await openedPage(s, project.project_id, probe);
+  const refused = await page.run(uses);
+  assert.notEqual(refused.status, 200, await refused.clone().text());
+  assert.ok(["actions.plugin_permission", "actions.dependency_missing"].includes((await refused.json() as { code?: string }).code ?? ""),
+    "refused at the target, or the target is not in the directory for this hand-on at all");
+  assert.deepEqual(ran, [], "the target never ran"); assert.equal(probe.delivered(), null);
+  // The person's own act, not a plugin page's: the same action of the plugin handing on the same call passes, the plugin asked only whether
+  // the person turned the service off for it.
+  const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", project_id: project.project_id, audience: "user",
+    principal: { kind: "human", entry: "workbench" }, permissions: [...LOCAL_OWNER_PERMISSIONS, "storage:private"] };
+  assert.equal(await s.host.actionClient(project.reference).invoke(person, ref(probe.action), { op: "invoke", reference: ref(uses) }), "done");
+  assert.deepEqual(ran, [uses.capability_id]);
+});
+
+test("113 P3 C-08 C-09 S-15 S-43 Inbox's page drafting a document reads the Feed original on Inbox's own connections:use: with the person's agreement the document is drafted; once the person takes it back, refused and nothing written", { timeout: 90_000 }, async t => {
+  // 统筹 12-05 ruling (not the user's words): what Inbox's page sets off is Inbox's to hold. Drafting reads the item's original from Feed, which
+  // names the person's connected accounts (`connections:use`), so Inbox declares it and its enable records the person's agreement; taken back,
+  // the page's draft is refused before Feed or Pages do anything.
+  const s = await openTestHome(t, { host: { completeText: async () => "这份文稿只来自当前材料。[材料 1]" } });
+  const project = await s.createProject("Inbox compose", ["feed", "inbox", "pages"]);
+  const store = await s.host.withProject(project.reference, (runtime: { store: LocalProjectDatabase }) => runtime.store);
+  const feed = createLocalFeedApplication(store.db), source = createLocalFeedSourceService(store.db, project.project_id).register({ kind: "web_query", query: "inbox-compose-held", name: "Held compose source" }).source;
+  const item = feed.ingestItem({ source, externalId: "inbox-compose-held", title: "保留原材料边界", summary: "保留原材料边界", occurredAt: new Date().toISOString(), attention: false }).item;
+  const entry = feed.ensureInboxEntryForFeedItem(project.project_id, item.item_id, "manual").entry;
+  const permissions = s.host.permissions!.service, subjectKey = pluginSubjectKey(INBOX_PLUGIN_ID);
+  const [agreed] = (await permissions.listGrants({ subjectKey, capabilityPrefix: capability.service(PLUGIN_CONNECTIONS_PERMISSION) })).items;
+  assert.ok(agreed, "enabling Inbox recorded the person's agreement to connections:use, as its Manifest declares it");
+  const post = (path: string, body: unknown, headers: Record<string, string> = {}) => fetch(`${s.origin}/projects/${project.project_id}${path}`, { method: "POST",
+    headers: { origin: s.origin, "content-type": "application/json", "x-molis-work-control-token": s.controlToken, "x-molis-work-idempotency-key": randomUUID(), ...headers }, body: JSON.stringify(body) });
+  // The person's own directory read starts the project's plugins, as opening it in the workbench does; Inbox's page is then served.
+  await s.host.actionClient(project.reference).discover(await s.host.localPersonContext(project.reference));
+  const opened = await post("/api/host/plugin-pages", { plugin_id: INBOX_PLUGIN_ID });
+  assert.equal(opened.status, 200, await opened.clone().text());
+  const { page_id } = await opened.json() as { page_id: string };
+  const compose = async () => {
+    const request_id = randomUUID();
+    const response = await post(`/api/plugins/${INBOX_PLUGIN_ID}/pages`, { request_id, entry_keys: [attentionEntryKey(entry)], title: "草稿", instructions: "保留原材料边界" },
+      { "x-molis-plugin-page": page_id });
+    return { request_id, status: response.status, code: response.ok ? null : (await response.json() as { code?: string }).code ?? null };
+  };
+  const pages = openPagesStore(s.home, project.project_id);
+  const first = await compose();
+  assert.equal(first.status, 200, `with the person's agreement the page's draft goes through: ${JSON.stringify(first)}`);
+  assert.equal(pages.list().length, 1, "and the document is written");
+  await permissions.revoke({ principal: { kind: "human", entry: "workbench" }, project_id: project.project_id }, agreed.grantId);
+  const documents = pages.list().length;
+  const refused = await compose();
+  assert.notEqual(refused.status, 200);
+  assert.ok(["actions.plugin_permission", "actions.dependency_missing"].includes(refused.code ?? ""), `taken back, the page's draft is refused: ${JSON.stringify(refused)}`);
+  assert.equal(pages.list().length, documents, "no document was written");
+  assert.ok(!pages.generation(refused.request_id), "no generation was started for the refused draft");
 });
 
 test("WBR-06 S-43 from the page's action gateway, a page opened in one project is nobody's page in another: the same page id under another project's address is refused and nothing runs", async t => {
@@ -669,7 +770,7 @@ test("F-hc2-10 delegated directory invokes and plugin query calls strip hop-scop
       output_schema: { type: "string" },
     },
   };
-  const probe = delegateProbe("stripcheck", { consumes: [queryTarget.capability_id], permissions: ["delegate:read"] });
+  const probe = delegateProbe("stripcheck", { permissions: ["delegate:read"] });
   const s = await setup(t, [probe], [...GRANTED, "delegate:read"]);
   s.offer([OPEN, queryTarget]);
 

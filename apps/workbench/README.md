@@ -84,7 +84,7 @@ Skill 编辑保存即生效（决定 70）：表单的改动只在页面里，�
 
 资料导入的选择队列归工作台：进行中“停止后续”等待当前文件真实回执，再停止启动其余文件；成功项不重发，未开始和失败项保留。标题栏/Escape 只收起，空闲页脚取消才清空选择；在线单项进行中写“收起”。两种执行入口用同一批次生命周期控制，资料版本及内容复用仍由 artifacts owner 维护（QEA-23～25）。
 
-插件设置中，安装即授权（用户 2026-11-28）：每个插件列出它声明的权限与用途，没有逐项开关；Home disabled/crashed 仍按安装、插件、发布者签名与信任配对。回归：`tests/plugin-permission-switch.e2e.test.ts`（RAC-959、SCS-08）。
+插件设置中，安装即授权（用户 2026-11-28）：每个插件列出它声明的权限与用途，没有逐项开关。权限在界面上的叫法与平台说明只有一张表（`src/permission-words.ts`，安装单与插件设置页的安装预览、已装详情共用，文字在 `workbench.permission-words.*` 三语词条里）；平台没有登记的权限一律叫「插件自己的权限」，插件写的用途以「它说：」引出，不当作平台的话。Host 的预览与已装视图只给权限和插件写的用途。Home disabled/crashed 仍按安装、插件、发布者签名与信任配对。回归：`tests/plugin-permission-switch.e2e.test.ts`（RAC-959、SCS-08）。
 
 目录 SSR 与目录 section 共用实际 `data-directory-panel` 身份；owner 提供的另一目录别名不代表 owner 自己有目录。已存目录宽度从同项目/collection 的 session UI 键在首绘前应用到本页 workspace，和 resizer 共用 `directory-width.ts` 的边界；嵌入 pane 跳过，缺少偏好仍由响应式 CSS 决定。回归见 `tests/declared-stages.test.ts`。
 

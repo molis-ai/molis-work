@@ -34,7 +34,7 @@ function githubFixture(): PluginDefinition {
       outbound_note: "No GitHub writes", setup_links: service.setup_links?.map(({ url }) => ({ label: "GitHub setup", url })) }] } };
 }
 
-test("W3-07-6-02: an unknown Runtime plugin cannot revive the removed developer protocol through consumes", async () => {
+test("W3-07-6-02: an unknown Runtime plugin cannot revive the removed developer protocol", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-host-only-plugin-"));
   const file = join(directory, "board.db");
   seedDemoBoard(file);
@@ -51,7 +51,7 @@ test("W3-07-6-02: an unknown Runtime plugin cannot revive the removed developer 
   const base = githubFixture();
   const definition: PluginDefinition = { ...base,
     manifest: { ...base.manifest, plugin_uuid: "cafb89b9-7b5f-42e8-81ee-15821225cec7",
-      capabilities: { ...base.manifest.capabilities, consumes: [protectedEntry.capability_id] } },
+      capabilities: { ...base.manifest.capabilities } },
     async start(context) {
       const sdk = context.services!.actions!;
       const availability = sdk.availability(protectedEntry);
@@ -274,7 +274,7 @@ test("MEM-V0-C2 current owner invocation discovers its plugin-only command, reta
     processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event) }), ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set() {}, delete: () => false }) });
   runtime = new PluginRuntime(undefined, executor, { owners: ISOLATED_OWNERS, actions });
   const definition: PluginDefinition = { manifest: { ...base.manifest, plugin_uuid: "11e94673-d827-4382-ad93-f9ded98d0f97", kind: "app", integrations: undefined, connection_services: undefined, permissions: [],
-    actions: [ownerAction], capabilities: { provides: [], consumes: [child.capability_id] } }, async start(context) {
+    actions: [ownerAction], capabilities: { provides: [] } }, async start(context) {
     const { bindOwnerPluginAction } = await import("@molis-ai/molis-work-plugin-sdk");
     return { kind: "app", actions: [bindOwnerPluginAction(context, ownerAction, async (_input, beforeWrite) => {
       const current = await context.services!.actions!.discover();

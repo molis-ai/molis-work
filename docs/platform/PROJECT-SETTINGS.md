@@ -2,7 +2,7 @@
 
 > **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
 > 核心收口：项目目录简化为两层模型（OS 授权目录默认永久可读；项目内每目录独立「只读 / 可读写」两档开关，废除「输入只读、输出唯一」与 `expected_revision` 单机乐观锁），插件跨能力读取同域项目目录与设置按 `via: "scope_default"` 默认放行（取消 `capabilities.consumes` 二次白名单），全栈设置收敛为 `Device` / `Home` / `Project` 三层。
-> 本文中涉及「输入只读、输出唯一」与 `capabilities.consumes` 强制声明的条款仅为过渡期现役记录，将于 `113-3`～`113-6` 随代码同步删改。
+> 本文中涉及「输入只读、输出唯一」的条款仅为过渡期现役记录，将于 `113-3`～`113-6` 随代码同步删改。
 
 项目设置管理当前项目共用的配置。项目的文件夹分两种角色：**输入**（界面上叫「参考」）只读，可以有多个；**输出**只有一个，是 Agent、Coding、Git 和终端读写、运行的地方。没选过输出的项目，输出就是它的默认输出目录 `<Home>/outputs/<项目>`，第一次在里面写或运行时才建。目录在「项目设置 → 输入与输出」里查看和改；平台资料服务与 Git 不指定目录时看输出目录。页面在几个目录里看哪一个，是页面自己的状态，项目不记「浏览目录」，所以也没有浏览选择、没有「首选工作区」。
 
@@ -17,12 +17,10 @@ Contract：`@molis-ai/molis-work-contracts/modules/projects` 的 `projectDirecto
 
 `directories` 里每个文件夹只出现一次：既是输入又是输出时 `roles` 是 `["input", "output"]`；恰好一项带 `output`，没有本机输入的项目也有（默认输出目录）。`state` 是 `ok` 或 `missing`（路径核实不了）；默认输出目录文件夹还没建时是 `ok`，列出来是空的。`source_links` 只有 id，没有路径：另一台设备上的目录在这台设备上对应哪个文件夹，只存在本机、不同步。`revision` 是读到的版本，改目录时作 `expected_revision`。
 
-读取的动作写入 Manifest `capabilities.consumes`。`projects.directories.get` 的输入是空对象，运行时读取的输入是 `[]`：`context.services.actions.invoke(定义, 输入, control)`，事先可用 `context.services.actions.availability(定义)` 只读检查。未声明的项在 Plugin Runtime 拒绝；Host 未装配的项返回不可用。不存在全量设置读取、通配授权或任意 key 查询。调用不接受项目编号；Host 根据当前 runtime 的项目返回，不返回其他项目的目录。
+读取经 `services.actions` 调用，能不能调只问统一权限服务（第 113 批 P 0b 起 Manifest 不再列名单）。`projects.directories.get` 的输入是空对象，运行时读取的输入是 `[]`：`context.services.actions.invoke(定义, 输入, control)`，事先可用 `context.services.actions.availability(定义)` 只读检查。统一权限服务不放行的项拒绝；Host 未装配的项返回不可用。不存在全量设置读取、通配授权或任意 key 查询。调用不接受项目编号；Host 根据当前 runtime 的项目返回，不返回其他项目的目录。
 
 ```ts
 import { projectDirectoryActions } from '@molis-ai/molis-work-contracts/modules/projects';
-// Manifest 中：
-capabilities: { provides: [], consumes: [projectDirectoryActions.get.capability_id] }
 // start(context) 或 route handler 中：
 const { directories } = await context.services!.actions!.invoke(projectDirectoryActions.get, {});
 const output = directories.find(item => item.roles.includes('output'));
@@ -48,7 +46,7 @@ const output = directories.find(item => item.roles.includes('output'));
 
 ## 项目的 Agent 运行时
 
-项目的新会话、方法与 MCP 服务跑在哪个运行时：人在「项目设置 → 常规」里选（`projects.settings.runtime.select`，只有本机用户、`projects:settings`），没选就是平台运行时目录的 Home 默认（`defaultAgentRuntime`：目录顺序里第一个能开会话的）。读取与解析只有一处写法：`resolveProjectRuntime(目录, 读到的选择)`（`contracts/services/agent-host`）。选定的运行时不在目录里、或开不了会话时，新会话与项目的方法、MCP 设置被拒绝，错误说出运行时的名字并指向项目设置，不悄悄换成别的运行时；Characters 的动作目录同样为空。已建的会话仍跑在建它时的运行时上。设置页的选择器只在有一个以上运行时、或已选的运行时不可用时出现，后一种情形里可以改选或恢复默认。读取需要在 Manifest `capabilities.consumes` 里声明；没有任何插件能改这个选择。存储见 `docs/system/HOME-DATA.md`。
+项目的新会话、方法与 MCP 服务跑在哪个运行时：人在「项目设置 → 常规」里选（`projects.settings.runtime.select`，只有本机用户、`projects:settings`），没选就是平台运行时目录的 Home 默认（`defaultAgentRuntime`：目录顺序里第一个能开会话的）。读取与解析只有一处写法：`resolveProjectRuntime(目录, 读到的选择)`（`contracts/services/agent-host`）。选定的运行时不在目录里、或开不了会话时，新会话与项目的方法、MCP 设置被拒绝，错误说出运行时的名字并指向项目设置，不悄悄换成别的运行时；Characters 的动作目录同样为空。已建的会话仍跑在建它时的运行时上。设置页的选择器只在有一个以上运行时、或已选的运行时不可用时出现，后一种情形里可以改选或恢复默认。读取由统一权限服务判断，不必在 Manifest 里列；没有任何插件能改这个选择。存储见 `docs/system/HOME-DATA.md`。
 
 ## 数据和刷新
 

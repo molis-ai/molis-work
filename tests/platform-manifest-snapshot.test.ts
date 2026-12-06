@@ -23,7 +23,7 @@ function probe(manifestTweak?: (manifest: PluginManifest) => void) {
     plugin_uuid: ID, version: "1.0.0", name: "Frozen probe", kind: "app",
     publisher: { publisher_id: "molis", signature: "frozen-manifest-probe" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+    permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: [ID + ".main"], views: [{ view_id: "main", slot: "stage", title: "Main" }] },
     events: { publishes: [], subscribes: [] },
   } as PluginManifest;

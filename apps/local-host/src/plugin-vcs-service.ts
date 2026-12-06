@@ -17,6 +17,7 @@ import type { ObservationBackgroundOrigin, ObservationRecorder } from "@molis-ai
 import { LOCAL_SEARCH_PATH_SYNTAX } from "@molis-ai/molis-work-service-runtime-host";
 import { assertCapturedPluginActionCurrent, currentPluginInvocation, inPluginInstance, pluginInvocationOpen } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginCatalogFor } from "./home-side.js";
+import { whileStoredServiceAllowed, type StoredServiceAllowsOf } from "./plugin-service-allow.js";
 import { liveObservation } from "./observation-live.js";
 import {
   DERIVED_NAME, VCS_GIT_PREFIX, checkIndexInfo, planVcsRun, validRemoteName, validRepoPath, validScratchName, type VcsMode, type VcsPlan,
@@ -1102,16 +1103,22 @@ export function catalogVcsDirectories(home: string): VcsDirectoryPort {
 export function pluginVcsFor(options: {
   readonly home: string; readonly manifest: PluginManifest; readonly context: PluginStartContext; readonly project_id: string | null;
   readonly assertActive: () => void;
+  /** The person's lasting allows on the Host's permission service: `vcs:run` is asked there at each run (user decision 130). */
+  readonly storedAllows: StoredServiceAllowsOf;
   readonly sourceRuns?: VcsSourceRunPort; readonly process?: VcsProcessPort;
 }): { client: PluginVcsClient; install: VcsInstall; dispose(): Promise<void> } | undefined {
   const { manifest, context } = options;
   const holds = manifest.permissions.some(item => item.permission === PLUGIN_VCS_PERMISSION);
-  if (!holds && manifest.vcs === undefined) return undefined;
-  if (!holds || !manifest.vcs) throw pluginErrors.declaration_invalid(`插件 ${manifest.plugin_uuid} 的 vcs 与 ${PLUGIN_VCS_PERMISSION} 要一起声明`);
+  // `vcs:run` alone lets the plugin drive actions that run git or gh, and gives it no service of its own; the programs it runs itself are
+  // its `vcs` declaration, which needs `vcs:run` (batch 113 #2627, coordinator ruling 12-05, not the user's words).
+  if (manifest.vcs === undefined) return undefined;
+  if (!holds) throw pluginErrors.declaration_invalid(`插件 ${manifest.plugin_uuid} 声明了 vcs，还要声明 ${PLUGIN_VCS_PERMISSION}`);
   const assertInstall = () => {
     try {
       options.assertActive();
       context.requireGrant(PLUGIN_VCS_PERMISSION);
+      // The lasting allow the person's install or enable recorded, asked at each run: taken back, the next run is refused (user decision 130).
+      whileStoredServiceAllowed(options.storedAllows, manifest.plugin_uuid, options.project_id, PLUGIN_VCS_PERMISSION, "exec", () => {})();
     }
     catch (error) { throw error instanceof ActionError && error.code.startsWith("vcs.") ? error : vcsErrors.not_given("这个插件实例已停止或不再持有 vcs:run"); }
   };
@@ -1127,6 +1134,11 @@ export function pluginVcsFor(options: {
     const scope = currentPluginInvocation();
     if (!scope || !inPluginInstance(scope, context) || !("definition" in scope) || !pluginInvocationOpen(scope)) {
       throw vcsErrors.call_unbound("版本控制只能在这个插件正在运行的动作里调用");
+    }
+    // The running action names vcs:run itself, so whoever calls it must hold it too: no caller runs a program on the provider's holding
+    // (总规范 §5.9 统筹口径二十四; 统筹 12-05 security review), as `terminal:run`, the materials and the source pulls already ask.
+    if (!scope.definition.action.permissions.includes(PLUGIN_VCS_PERMISSION)) {
+      throw vcsErrors.not_given(`动作 ${scope.definition.capability_id} 没有声明 ${PLUGIN_VCS_PERMISSION}，不能运行 git 或 gh`);
     }
     return {
       ...(scope.signal ? { signal: scope.signal } : {}), project_id: scope.caller.project_id ?? options.project_id, origin: scope.caller,

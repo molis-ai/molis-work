@@ -32,7 +32,7 @@ const BODY = `skills/${MEETING_NOTES.id}/SKILL.md`, TEMPLATE = `skills/${MEETING
 async function harness(offered: readonly string[] = []) {
   const home = await mkdtemp(join(tmpdir(), "molis-work-content-"));
   const ledger = new MemoryPluginConsentLedger(), records: PluginInstanceRecord[] = [], installed: string[] = [];
-  const service = new PluginInstallService({ ledger, packages: new PluginPackageStore(home), now: () => AT,
+  const service = new PluginInstallService({ recordInstallConsent: async () => undefined, ledger, packages: new PluginPackageStore(home), now: () => AT,
     installInProject: async (_project, release) => {
       const manifest = release.packaged!.manifest;
       installed.push(`${manifest.plugin_uuid}@${manifest.version}`);
@@ -119,7 +119,7 @@ test("SKC-02 S-content-package a plugin with only declarations that writes an en
   const cases: Array<[string, (manifest: PluginManifest) => void]> = [
     ["an entrypoint", manifest => { manifest.entrypoints = [{ deployment: "local", entrypoint: "plugin.mjs" }]; }],
     ["a permission", manifest => { manifest.permissions = [{ permission: "storage.read", reason: "读" }] as PluginManifest["permissions"]; }],
-    ["an action it provides", manifest => { manifest.capabilities = { provides: ["meeting.notes@1"], consumes: [] }; }],
+    ["an action it provides", manifest => { manifest.capabilities = { provides: ["meeting.notes@1"] }; }],
     ["a Skill declared twice", manifest => { manifest.methods = [manifest.methods![0]!, manifest.methods![0]!]; }],
     ["a Skill that names a tool outside the allowed set", manifest => { manifest.methods![0] = { ...manifest.methods![0]!, tools: ["shell.exec"] }; }],
     ["a Skill for a surface that does not exist", manifest => { manifest.methods![0] = { ...manifest.methods![0]!, applies_to: "everywhere" as never }; }],
@@ -162,7 +162,7 @@ test("SKP-01 SKP-08 the preview of a content package lists each Skill in its dec
 test("SKP-01 S-content-package a Host that cannot say whether a requirement is offered previews no package that has one", async () => {
   const home = await mkdtemp(join(tmpdir(), "molis-work-content-"));
   try {
-    const service = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore(home), now: () => AT,
+    const service = new PluginInstallService({ recordInstallConsent: async () => undefined, ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore(home), now: () => AT,
       installInProject: async () => undefined, installInHome: async () => undefined, installed: async () => [], control: async () => "disabled" });
     const publisher = newPublisher();
     await assert.rejects(service.preview({ bundle: signedContentPackage(publisher, { requires: [{ capability_id: "records.search", version: 1, reason: "检索" }] }) }, who), refused("plugin.state_invalid"));

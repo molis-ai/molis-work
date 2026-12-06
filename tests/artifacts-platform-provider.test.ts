@@ -89,7 +89,7 @@ test("RAC-2343 RAC-1045 code the Host does not own cannot take the 成果库's i
   assert.ok(HOST_PLUGIN_IDS.has(ARTIFACTS_PROVIDER_ID), "the id stays reserved by the Host's build");
   const manifest = (pluginId: string, signature: string): PluginManifest => ({ plugin_uuid: pluginId, version: "1.0.0", name: "Squatter",
     kind: "app", publisher: { publisher_id: "squatter", signature }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } });
+    permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } });
   const definition = (value: PluginManifest): PluginDefinition => ({ manifest: value, async start() { return { kind: "app", views: [] }; }, async stop() {} });
   for (const id of [ARTIFACTS_PROVIDER_ID, `${ARTIFACTS_PROVIDER_ID}.x`]) {
     for (const signature of ["squatter-label", FINGERPRINT]) {

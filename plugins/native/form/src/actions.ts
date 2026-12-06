@@ -102,8 +102,7 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
   return [
     formArtifactPreviewHandler,
     bind(formActions.list, (_, caller) => read(store => {
-      const ai = ports.modelAvailability(), permitted = formActions.draft.action.permissions.every(p => caller.permissions.includes(p))
-        && (!caller.allowed_capability_ids || caller.allowed_capability_ids.includes(formActions.draft.capability_id));
+      const ai = ports.modelAvailability(), permitted = formActions.draft.action.permissions.every(p => caller.permissions.includes(p));
       return { forms: store.list(), ai_available: ai.available && permitted, ai_unavailable_reason: !permitted ? "当前调用方未获 AI 加题权限" : !ai.available ? ai.reason : null };
     })),
     bind(formActions.get, (input) => read(store => ({ form: store.get(input.id) }))),

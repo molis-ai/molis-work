@@ -33,7 +33,7 @@ test("tree actions preserve proposals, protected authority, atomic materializati
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const denied = new Set<string>();
   // A plugin that holds every Goals permission, started by the Host (S-15).
-  const decider = callerPlugin("treedecider", "project", { "goals:read": true, "goals:write": true, "goals:decide": true });
+  const decider = callerPlugin("treedecider", { "goals:read": true, "goals:write": true, "goals:decide": true });
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { project: [decider.definition] }, actionAvailability: (_caller, view) =>
     denied.has(view.capability_id) ? { available: false, code: "actions.plugin_disabled", reason: "Tree disabled" } : { available: true } });
   const caller: ActionCallContext = { actor_id: "runtime:tree", audit_actor_id: "runtime:tree:session", runtime_session_id: "session", actor_kind: "runtime",

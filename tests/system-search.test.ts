@@ -30,6 +30,7 @@ import { SearchService } from "@molis-ai/molis-work-service-search";
 import { TODO_ACTION_PERMISSIONS, createTodoActionHandlers, todoActions, todoManifest, ownTodoStores } from "@molis-ai/molis-work-plugin-todo";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { serveTestHost, type TestHostServer } from "./fixtures/test-home.js";
+import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
 
 /** `refuse`: the object is still listed, but its reader will not hand it over now (a locked document, a version kept only as a file reference). */
 type Note = { id: string; title: string; body: string; version: number; secret?: boolean; refuse?: { code: string; text: string } | Error };
@@ -102,7 +103,8 @@ const owner = (project_id: string | null): ActionCallContext => ({ actor_id: "we
 
 async function fixture(t: import("node:test").TestContext, options: { clock?: () => number; personalSpace?: string; onError?: (error: unknown, where: string) => void } = {}) {
   const home = await mkdtemp(join(tmpdir(), "system-search-"));
-  const actions = new ActionService();
+  // The kernel's dispatch alone: an enabled plugin in its own space reaches another provider's action by default (113 P 0a, PW-6).
+  const actions = new ActionService(undefined, { pluginPermits: permitsInOneSpace });
   let now = 1_000_000;
   let index = openTextSearchIndex({ homeDirectory: home });
   const make = () => new SearchService({ index, clock: options.clock ?? (() => now), budgetMs: 5_000, refreshDelayMs: 5,
@@ -317,6 +319,24 @@ test("project, personal and grant scopes: nothing leaks to a caller who cannot r
   assert.equal((await f.search.open({ client: f.actions, caller: withReader }, { hit_id: hit.hit_id })).state, "ok");
   assert.equal((await f.search.open({ client: f.actions, caller: client }, { hit_id: hit.hit_id })).state, "unavailable");
   assert.equal((await f.search.open({ client: f.actions, caller: owner("b") }, { hit_id: hit.hit_id })).state, "unavailable");
+});
+
+test("a plugin searches and opens only its own space: no Home-wide personal content and no other project, whatever scope it asks for", async t => {
+  // Batch 113 P3: a project plugin reaches Home actions only as far as the space it runs in.
+  const f = await fixture(t);
+  register(f.actions, source([{ id: "a1", title: "A 项目合同", body: "甲方付款条款", version: 1 }]), { provider_id: "notes", project_id: "a" });
+  register(f.actions, source([{ id: "b1", title: "B 项目合同", body: "乙方付款条款", version: 1 }]), { provider_id: "notes", project_id: "b" });
+  registerPersonal(f.actions, [{ id: "m1", title: "个人备忘：付款", body: "记得付款", version: 1 }]);
+  const plugin: ActionCallContext = { actor_id: "plugin:probe", project_id: "a", audience: "plugin", principal: { kind: "plugin", plugin_uuid: "0c4b7a52-3a51-4f0b-9a3e-1d9f1b6b7c11" },
+    permissions: ["notes:read", "memos:read", "search:read"] };
+  assert.deepEqual(ids(await ask(f, plugin, "付款")), ["a1"]);
+  assert.deepEqual(ids(await ask(f, plugin, "付款", { scope: "all" })), ["a1"]);
+  assert.deepEqual(ids(await ask(f, plugin, "付款", { scope: "personal" })), []);
+  assert.deepEqual(ids(await ask(f, { ...plugin, project_id: null }, "付款")), [], "a plugin with no space finds nothing");
+  const memo = (await ask(f, owner("a"), "备忘")).hits[0]!, other = (await ask(f, owner("b"), "乙方")).hits[0]!, own = (await ask(f, owner("a"), "甲方")).hits[0]!;
+  assert.equal((await f.search.open({ client: f.actions, caller: plugin }, { hit_id: memo.hit_id })).state, "unavailable");
+  assert.equal((await f.search.open({ client: f.actions, caller: plugin }, { hit_id: other.hit_id })).state, "unavailable");
+  assert.equal((await f.search.open({ client: f.actions, caller: plugin }, { hit_id: own.hit_id })).state, "ok");
 });
 
 test("a source revoked while the query waits for the index answers nothing from that query", async t => {

@@ -17,8 +17,8 @@ import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import { ListToolsRequestSchema, CallToolRequestSchema, ListResourcesRequestSchema, ReadResourceRequestSchema, McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 import { createPrologueNodeAdapter, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { MCP_MESSAGE_MAX_BYTES, MCP_PERSON_SUBJECT, callMcpConnectionTool as callOnDefaultHost, createConnectorMcpHost, limitMcpMessages, mcpSessionOwner, withdrawMcpSessions, type McpConfiguration, type McpServerConfiguration } from "../apps/local-host/dist/connector-mcp.js";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, actionReachesAudience, bindActionClient, isIrreversible, type ActionDefinition, type ActionExecutionContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { CallPrincipal, PermissionRevokedEvent, PermissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, actionReachesAudience, bindActionClient, isIrreversible, type ActionDefinition, type ActionExecutionContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability, type CallPrincipal, type PermissionRevokedEvent, type PermissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { formatMcpToolError } from "@molis-ai/molis-work-app-mcp";
 import { captureHostLog, stdioMcpLaunch, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { CATALOG_LOCAL_MCP_SERVERS } from "@molis-ai/molis-work-integration-catalog";
@@ -501,7 +501,7 @@ for (const mode of ["callback", "manual"] as const) test(`ASC-09 MCP ${mode} pub
     const response = mode === "callback" ? await originalFetch(returnedUrl, { redirect: "manual" }) : await post(`${prefix}/complete`, { returned_url: returnedUrl });
     assert.equal(response.status, mode === "callback" ? 302 : 200);
     assert.equal(connectorAuthorizationStatus(temp, started.authorization_id)?.status, "connected");
-    const caller: ActionCallContext = { actor_id: "assistant:asc", project_id: null, audience: "agent", principal: { kind: "assistant" }, permissions: ["mcp:external"] };
+    const caller: ActionCallContext = { actor_id: "assistant:asc", project_id: null, audience: "agent", principal: { kind: "assistant" }, permissions: ["mcp:external", "connections:use"] };
     const actions = localHost.homeActionClient(), discovered = await actions.discover(caller);
     const echo = discovered.find(row => row.capability_id === connectorMcpCapabilityId(started.connection_id, "echo"));
     const resource = discovered.find(row => row.capability_id === connectorMcpResourceCapabilityId(started.connection_id));
@@ -859,35 +859,40 @@ test("S-mcp-session-pool: an HTTP call whose session is withdrawn while it waits
 test("S-mcp-session-pool S-43: a call a plugin hands in through its action directory opens its session as the original caller with the plugin as delegator: the person's, and another plugin's own", { timeout: 60_000 }, async t => {
   /** A project plugin whose one action runs `handle`: the relaying one calls the tool through `services.actions.directory`, the asking one calls the relaying one. */
   // Both only read (the tool below does): what sends out of the Home or deletes is asked of the person first, and a relayed call is not.
-  const probe = (name: string, permissions: readonly string[], consumes: string[], handle: (context: PluginStartContext, caller: ActionExecutionContext) => Promise<unknown>) => {
+  const probe = (name: string, permissions: readonly string[], handle: (context: PluginStartContext, caller: ActionExecutionContext) => Promise<unknown>) => {
     const id = testPluginUuid(`com.example.${name}`);
     const action: ActionDefinition = { capability_id: `${name}.run`, version: 1, operation: "command", action: { title: name, description: "Reach the MCP tool", kind: "operation",
       effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user", "plugin"], permissions: [], subject_kinds: [], input_schema: { type: "object" } } };
     const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name, kind: "app", publisher: { publisher_id: "example", signature: `relay-${name}` },
       entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }], permissions: permissions.map(permission => ({ permission, reason: "Reach the tool" })),
-      capabilities: { provides: [], consumes }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action] },
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action],
+      // Declaring `connections:use` names an account slot of a registered service; the custom connection below is reached through the personal space's tick, not a slot.
+      ...(permissions.includes("connections:use") ? { connections: { slots: [{ slot_id: "account", service_id: "figma", reason: "Reach the tool" }] } } : {}) },
     async start(context) { return { kind: "app", actions: [{ ...action, handle: (caller: ActionExecutionContext) => handle(context, caller) }] }; } };
     return { id, action, definition };
   };
   const target: { tool?: ActionReference } = {};
-  const relay = probe("relay", ["actions:delegate"], [], context => context.services!.actions!.directory!.invoke(target.tool!, { message: "relayed" }));
-  // The asking plugin's Manifest names the tool it reaches; the tool's id is the connection's, known once the connection is made below.
-  const askerConsumes = [relay.action.capability_id];
-  const asker = probe("asker", ["mcp:external"], askerConsumes, (context, caller) => context.services!.actions!.invoke(relay.action, {}, caller));
+  // The relay hands the call on, so it holds what the tool names itself (batch 113 #2627: the delegating plugin is asked too, C-11).
+  const relay = probe("relay", ["actions:delegate", "mcp:external", "connections:use"], context => context.services!.actions!.directory!.invoke(target.tool!, { message: "relayed" }));
+  const asker = probe("asker", ["mcp:external", "connections:use"], (context, caller) => context.services!.actions!.invoke(relay.action, {}, caller));
   const local = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [relay.definition, asker.definition] } } });
   // The tool only reads: a call a plugin relays runs as a step of a flow, where one that deletes or sends out of the Home is refused before it is sent.
   const remote = await fixture({ tools: () => [{ name: "echo", description: "Echo an explicit input", inputSchema: { type: "object", properties: { message: { type: "string" } }, required: ["message"] },
     annotations: { readOnlyHint: true } }] });
   t.after(() => remote.close());
   const started = await createConnectorMcpHost().startMcpConnection(local.home, { serviceId: "mcp-bearer", displayName: "Relayed", endpoint: remote.endpoint, authentication: "none", origin: callbackOrigin });
-  const manager: ActionCallContext = { actor_id: "assistant:check", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, "mcp:external"] };
+  const manager: ActionCallContext = { actor_id: "assistant:check", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, "mcp:external", "connections:use"] };
   await local.host.homeActionClient().invoke(manager, connectorManagementActions.check, { connection_id: started.connectionId });
   target.tool = local.host.connectorMcp!.reference(started.connectionId, connectorMcpCapabilityId(started.connectionId, "echo"));
   assert.ok(target.tool, "the connection's tool is in the directory");
-  askerConsumes.push(target.tool.capability_id);
   const project = await local.createProject("Relay", []);
-  await grantPartitionFixture(local.host, project, relay.id, ["actions:delegate"]);
-  await grantPartitionFixture(local.host, project, asker.id, ["mcp:external"]);
+  await grantPartitionFixture(local.host, project, relay.id, ["actions:delegate", "mcp:external", "connections:use"]);
+  // Batch 113 P3: a plugin uses the person's connected service on its own stored allow of connections:use, and only a connection bound to
+  // its own installation or with the personal space ticking this project (统筹 12-05 ruling 2). A custom connection is bound to no slot, so here the tick.
+  await grantPartitionFixture(local.host, project, asker.id, ["mcp:external", "connections:use"]);
+  const personal = { kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID } as const, ticking = { principal: { kind: "human", entry: "workbench" }, project_id: PERSONAL_SPACE_PROJECT_ID } as const;
+  for (const ticked of [capability.spaceCross, capability.spaceUse(project.project_id)])
+    await local.host.permissions!.service.patchToggle(ticking, { scope: personal, subjectKey: `space:${PERSONAL_SPACE_PROJECT_ID}`, capability: ticked, enabled: true });
   const sessions = async () => {
     const opened: McpSessionView[] = [];
     await withdrawMcpSessions(local.home, ({ id, project: owner, subject, delegator }) => {
@@ -898,7 +903,7 @@ test("S-mcp-session-pool S-43: a call a plugin hands in through its action direc
       new ActionError("actions.forbidden", "unused"));
     return opened.sort((left, right) => left.subject.localeCompare(right.subject));
   };
-  const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: ["mcp:external"] };
+  const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: ["mcp:external", "connections:use"] };
   const client = local.host.actionClient(project.reference), echoed = { content: [{ type: "text", text: "relayed" }] };
   // The person asks the relaying plugin: the call reaches the server as the person's, relayed by that plugin, in this project.
   assert.deepEqual(await client.invoke(person, relay.action, {}), echoed);
@@ -948,7 +953,7 @@ test("S-mcp-session-pool: a caller's session owner is its project, its subject a
   const temp = home(), localHost = new MolisWorkLocalHost({ homeDirectory: temp, completeText: null });
   let listener: ((event: PermissionRevokedEvent) => void) | undefined, unsubscribed = false;
   const withdrawn: { home: string; match: (session: McpSessionView) => boolean; code: string }[] = [];
-  const directory = createConnectorMcpDirectory({ localHost, homeDirectory: temp, permissions: { onRevoked(next) { listener = next; return () => { unsubscribed = true; }; } },
+  const directory = createConnectorMcpDirectory({ localHost, homeDirectory: temp, permissions: { onRevoked(next) { listener = next; return () => { unsubscribed = true; }; }, check() { throw new Error("no call is made in this test"); } },
     withdraw: async (target, match, reason) => { withdrawn.push({ home: target, match, code: reason.code }); } });
   const sessions: McpSessionView[] = [
     { id: "conn", project: "project-a", subject: "person" }, { id: "conn", project: "project-b", subject: "person" },
@@ -986,7 +991,7 @@ test("S-mcp-session-pool: a caller's session owner is its project, its subject a
 
 test("D5-01 C-09: a local program is started once, re-lists its tools only when it announces a change, and stops at once when disabled", async t => {
   const local = await openTestHome(t), dir = realpathSync(local.home);
-  const caller: ActionCallContext = { actor_id: "pool-user", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, "mcp:external"] };
+  const caller: ActionCallContext = { actor_id: "pool-user", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, "mcp:external", "connections:use"] };
   // A server that says it announces tool changes (tools.listChanged), and announces one when asked to grow.
   writeFileSync(join(dir, "pooled.mjs"), `import {createInterface} from 'node:readline';
 import {appendFileSync} from 'node:fs';
@@ -1156,7 +1161,7 @@ test("tools of a connection in 服务连接 are Home actions: listed once, then 
   const client = createConnectorMcpHost({ testServers: { figma: { endpoint: remote.endpoint, auth: "none" } } });
   const localHost = new MolisWorkLocalHost({ homeDirectory: temp, completeText: null });
   const directory = createConnectorMcpDirectory({ localHost, homeDirectory: temp, call: client.callMcpConnectionTool, read: client.readMcpConnectionResource });
-  const user: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["mcp:external"] };
+  const user: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["mcp:external", "connections:use"] };
   const actions = localHost.homeActionClient();
   try {
     const started = await client.startMcpConnection(temp, { serviceId: "figma", displayName: "Desktop Figma", origin: callbackOrigin });
@@ -1207,7 +1212,7 @@ test("W5-13-07 a connection the directory cannot register after a restart is wri
   const localHost = new MolisWorkLocalHost({ homeDirectory: temp, completeText: null });
   const open = () => createConnectorMcpDirectory({ localHost, homeDirectory: temp, call: client.callMcpConnectionTool, read: client.readMcpConnectionResource });
   const directory = open();
-  const user: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["mcp:external"] };
+  const user: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["mcp:external", "connections:use"] };
   const entries: HostLogEntry[] = [];
   const restore = captureHostLog(entries);
   let again: ReturnType<typeof open> | undefined;
@@ -1279,7 +1284,7 @@ test("113 W1-d an MCP tool's effect is the service's own annotations: read-only 
   const client = createConnectorMcpHost({ testServers: { figma: { endpoint: remote.endpoint, auth: "none" } } });
   const localHost = new MolisWorkLocalHost({ homeDirectory: temp, completeText: null });
   const directory = createConnectorMcpDirectory({ localHost, homeDirectory: temp, call: client.callMcpConnectionTool });
-  const user: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["mcp:external"] };
+  const user: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["mcp:external", "connections:use"] };
   try {
     const started = await client.startMcpConnection(temp, { serviceId: "figma", displayName: "Hints fixture", origin: callbackOrigin });
     assert.ok("tools" in started, "a server without authorization connects at once");
@@ -1359,7 +1364,7 @@ test("ASC-03 ASC-13 ASC-31 PA-MCP-01: MCP header annotations keep value constrai
   const client = createConnectorMcpHost({ testServers: { figma: { endpoint: remote.endpoint, auth: "none" } } });
   const localHost = new MolisWorkLocalHost({ homeDirectory: temp, completeText: null });
   const directory = createConnectorMcpDirectory({ localHost, homeDirectory: temp, call: client.callMcpConnectionTool });
-  const caller: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["mcp:external"] };
+  const caller: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["mcp:external", "connections:use"] };
   const actions = localHost.homeActionClient();
   try {
     const started = await client.startMcpConnection(temp, { serviceId: "figma", displayName: "Parameter annotations", origin: callbackOrigin });
@@ -1394,7 +1399,7 @@ test("an unsupported MCP contract stays unavailable beside healthy tools and rec
   const client = createConnectorMcpHost({ testServers: { figma: { endpoint: remote.endpoint, auth: "none" } } });
   const localHost = new MolisWorkLocalHost({ homeDirectory: temp, completeText: null });
   const directory = createConnectorMcpDirectory({ localHost, homeDirectory: temp, call: client.callMcpConnectionTool });
-  const caller: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["mcp:external"] };
+  const caller: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["mcp:external", "connections:use"] };
   const actions = localHost.homeActionClient();
   try {
     const started = await client.startMcpConnection(temp, { serviceId: "figma", displayName: "Mixed contracts", origin: callbackOrigin });
@@ -1428,7 +1433,7 @@ test("a server that lists another tool while one tool is being called does not f
   const client = createConnectorMcpHost({ testServers: { figma: { endpoint: remote.endpoint, auth: "none" } } });
   const localHost = new MolisWorkLocalHost({ homeDirectory: temp, completeText: null });
   const directory = createConnectorMcpDirectory({ localHost, homeDirectory: temp, call: client.callMcpConnectionTool });
-  const caller: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["mcp:external"] };
+  const caller: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["mcp:external", "connections:use"] };
   const actions = localHost.homeActionClient();
   try {
     const started = await client.startMcpConnection(temp, { serviceId: "figma", displayName: "Growing server", origin: callbackOrigin });
@@ -1487,7 +1492,7 @@ test("ASC-12 ASC-14: enabling a Home MCP checks the server and refreshes changed
   ] });
   const localHost = new MolisWorkLocalHost({ homeDirectory: temp, completeText: null });
   const caller: ActionCallContext = { actor_id: "assistant:check", audience: "agent", principal: { kind: "assistant" }, project_id: null,
-    permissions: [CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, "mcp:external"] };
+    permissions: [CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, "mcp:external", "connections:use"] };
   try {
     const started = await createConnectorMcpHost().startMcpConnection(temp, { serviceId: "mcp-bearer", displayName: "Refresh fixture",
       endpoint: remote.endpoint, authentication: "none", origin: callbackOrigin });
@@ -1510,7 +1515,7 @@ for (const authentication of ["none", "oauth"] as const) test(`S-37 ASC-34: ${au
   const remote = await fixture({ oauth: authentication === "oauth", beforeList: async () => { entered.resolve(); await release.promise; } });
   try {
     const caller: ActionCallContext = { actor_id: "intent-user", runtime_session_id: "mcp-intent", audience: "agent", principal: { kind: "assistant" }, project_id: null,
-      permissions: [CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_MANAGEMENT_READ, "mcp:external"] };
+      permissions: [CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_MANAGEMENT_READ, "mcp:external", "connections:use"] };
     const input = { service_id: "mcp-bearer", method: "mcp", display_name: "Held MCP", endpoint: remote.endpoint, authentication, transport: "http" };
     const client = local.host.homeActionClient();
     const request = await client.invoke(caller, connectorSetupAction, input) as { authorization_id: string };
@@ -1539,7 +1544,7 @@ test("ASC-05 ASC-08 ASC-09: protected prepared MCP requests preserve authenticat
     await t.test(authentication, async t => {
       const local = await openTestHome(t), remote = await fixture({ oauth: authentication === "oauth", ...(authentication === "bearer" ? { token: "fixture-private-mcp" } : {}) });
       try {
-        const caller: ActionCallContext = { actor_id: "assistant:setup", runtime_session_id: "setup-mcp", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_MANAGEMENT_READ, "mcp:external"] };
+        const caller: ActionCallContext = { actor_id: "assistant:setup", runtime_session_id: "setup-mcp", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_MANAGEMENT_READ, "mcp:external", "connections:use"] };
         const input = { service_id: "mcp-bearer", method: "mcp", display_name: "Custom knowledge", endpoint: remote.endpoint, authentication, transport: "http" };
         const prepared = await local.host.homeActionClient().invoke(caller, connectorSetupAction, input) as { authorization_id: string; url: string };
         const html = await (await fetch(local.origin + prepared.url)).text();
@@ -1579,7 +1584,7 @@ test("ASC-05 ASC-08 ASC-09: protected prepared MCP requests preserve authenticat
 test("ASC-10 ASC-17: a real MCP error reply is a failed business call while a deleted tool sends no new call", async t => {
   const local = await openTestHome(t); let present = true;
   const remote = await fixture({ toolError: true, tools: () => present ? [{ name: "echo", inputSchema: { type: "object", properties: { message: { type: "string" } }, required: ["message"] } }] : [] });
-  const caller: ActionCallContext = { actor_id: "status-user", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, "mcp:external"] };
+  const caller: ActionCallContext = { actor_id: "status-user", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, "mcp:external", "connections:use"] };
   try {
     const started = await local.web.post<{ connection_id: string }>("/api/settings/connectors/methods/mcp/start", { service_id: "mcp-bearer", display_name: "Status MCP", endpoint: remote.endpoint, authentication: "none", transport: "http" });
     const status = async () => {
@@ -1601,7 +1606,7 @@ test("ASC-10 ASC-17: a real MCP error reply is a failed business call while a de
 test("ASC-58: an MCP call's run of failures counts only what the server did not answer, and only a call that goes through ends it", async t => {
   const local = await openTestHome(t); let failure: "jsonrpc" | 503 | undefined;
   const remote = await fixture({ callFailure: () => failure });
-  const caller: ActionCallContext = { actor_id: "status-user", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, "mcp:external"] };
+  const caller: ActionCallContext = { actor_id: "status-user", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, "mcp:external", "connections:use"] };
   try {
     const started = await local.web.post<{ connection_id: string }>("/api/settings/connectors/methods/mcp/start", { service_id: "mcp-bearer", display_name: "Counted MCP", endpoint: remote.endpoint, authentication: "none", transport: "http" });
     const lastCall = async () => {
@@ -1639,7 +1644,7 @@ test("APR-11: a real MCP write without its required structured result stays unkn
     service_id: "mcp-bearer", display_name: "Unconfirmed write", endpoint: remote.endpoint, authentication: "none", transport: "http",
   });
   const ref = local.host.connectorMcp!.reference(started.connection_id, connectorMcpCapabilityId(started.connection_id, "echo"))!;
-  const caller: ActionCallContext = { actor_id: "status-user", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, "mcp:external"] };
+  const caller: ActionCallContext = { actor_id: "status-user", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, "mcp:external", "connections:use"] };
   const actions = local.host.homeActionClient();
   await assert.rejects(actions.invoke(caller, ref, { message: "The server accepted this" }), { code: "actions.outcome_unknown" });
   const connections = await actions.invoke(caller, connectorManagementActions.list, {}) as { connections: Array<{ connection_id: string; status: { last_call?: { outcome: string } } }> };
@@ -1651,7 +1656,7 @@ for (const sse of [false, true]) test(`ASC-05 ASC-09 ASC-12: prepared anonymous 
   const local = await openTestHome(t), remote = await fixture({ sse });
   t.after(() => remote.close());
   const caller: ActionCallContext = { actor_id: "assistant:anonymous", runtime_session_id: "anonymous-setup", audience: "agent", principal: { kind: "assistant" }, project_id: null,
-    permissions: [CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_MANAGEMENT_READ, "mcp:external"] };
+    permissions: [CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_MANAGEMENT_READ, "mcp:external", "connections:use"] };
   const client = local.host.homeActionClient();
   const prepared = { authorization_id: (await client.invoke(caller, connectorSetupAction, { service_id: "mcp-bearer", method: "mcp", display_name: "Existing service", endpoint: remote.endpoint, authentication: "none", transport: sse ? "sse" : "http" }) as { authorization_id: string }).authorization_id };
   for (const change of [{ actor_id: "someone-else" }, { runtime_session_id: "other-session" }]) {
@@ -1760,7 +1765,7 @@ function declaredMcpPlugin(serviceId: string, method: PluginMcpMethodDeclaration
     name: "Declared MCP fixture", version: identity.version ?? "1.0.0", kind: "integration",
     publisher: { publisher_id: identity.publisherId ?? "5360f0b5-876e-497f-b1ad-48759200017e", signature: identity.signature ?? "fixture-mcp-signature-v1" },
     entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }], permissions: [],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     connection_services: [{ service_id: serviceId, title: "Declared MCP", group_id: "work", summary: "Controlled MCP service",
       auth_kind: "none", auth: { methods: [method] }, capabilities: [{ label: "MCP", fulfillment: "live" }] }],
   };
@@ -1887,7 +1892,7 @@ test("RAC2885 stable pins survive process restart while old pending and held gen
     const pending = await host.startMcpConnection(local.home, { serviceId: "notion", displayName: "Pending before restart", origin: callbackOrigin });
     const state = remote.authorize(pending.authorizationUrl!);
     const caller: ActionCallContext = { actor_id: "assistant:t068-restart", runtime_session_id: "t068-restart", audience: "agent", principal: { kind: "assistant" },
-      project_id: null, permissions: [CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_MANAGEMENT_READ, "mcp:external"] };
+      project_id: null, permissions: [CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_MANAGEMENT_READ, "mcp:external", "connections:use"] };
     const client = local.host.homeActionClient();
     const plan = await client.invoke(caller, connectorSetupAction, { service_id: "notion", method: "mcp", display_name: "Held before restart" }) as { authorization_id: string };
     const held = await local.web.post<{ connection_id: string; authorization_url: string }>("/api/settings/connectors/methods/mcp/start",
@@ -1972,7 +1977,7 @@ test("RAC2879 a new Host MCP declaration runs through directory, setup, authoriz
     assert.equal(card.method_options?.[0]?.mcp?.endpoint, remote.endpoint);
     assert.equal(card.method_options?.[0]?.support, "in_app");
     const caller: ActionCallContext = { actor_id: "assistant:t068", runtime_session_id: "t068-declared", audience: "agent", principal: { kind: "assistant" },
-      project_id: null, permissions: [CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_MANAGEMENT_READ, "mcp:external"] };
+      project_id: null, permissions: [CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_MANAGEMENT_READ, "mcp:external", "connections:use"] };
     const client = local.host.homeActionClient();
     const prepared = await client.invoke(caller, connectorSetupAction, { service_id: serviceId, method: "mcp", display_name: "New declared service",
       authentication: "none" }) as { authorization_id: string };
@@ -2135,7 +2140,7 @@ test("RAC2882 held MCP results recheck their source at release; an unchanged res
       try {
         const registry = await homeIntegrationRegistry(local.home); await registry.enable(definition);
         const caller: ActionCallContext = { actor_id: "assistant:t068-held", runtime_session_id: "t068-held", audience: "agent", principal: { kind: "assistant" }, project_id: null,
-          permissions: [CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_MANAGEMENT_READ, "mcp:external"] };
+          permissions: [CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_MANAGEMENT_READ, "mcp:external", "connections:use"] };
         const client = local.host.homeActionClient();
         const plan = await client.invoke(caller, connectorSetupAction, { service_id: "held-source", method: "mcp", display_name: "Held source" }) as { authorization_id: string };
         const started = await local.web.post<{ connection_id: string; authorization_url: string }>("/api/settings/connectors/methods/mcp/start",
@@ -2438,7 +2443,7 @@ test("CPK-02: a connection's listing counts what changed for the AI kit, keeps t
   const client = createConnectorMcpHost({ testServers: { figma: { endpoint: remote.endpoint, auth: "none" } } });
   const localHost = new MolisWorkLocalHost({ homeDirectory: temp, completeText: null });
   const directory = createConnectorMcpDirectory({ localHost, homeDirectory: temp, call: client.callMcpConnectionTool, read: client.readMcpConnectionResource });
-  const person: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["mcp:external", KIT_READ_PERMISSION] };
+  const person: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["mcp:external", "connections:use", KIT_READ_PERMISSION] };
   const seenFile = join(temp, "config", "connector-mcp-tools.json");
   type Seen = Record<string, { tools: Array<{ name: string; description: string; input_schema: Record<string, unknown> }>;
     change?: { added: number; removed: number; changed: number; at: string } }>;

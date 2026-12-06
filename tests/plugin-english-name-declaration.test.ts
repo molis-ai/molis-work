@@ -20,7 +20,7 @@ const manifestOf = (id: string, name: string, views: Array<Record<string, unknow
   plugin_uuid: id, version: "1.0.0", name, kind: "app",
   publisher: { publisher_id: "example", signature: "example-signature" },
   entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-  permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+  permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
   ...extra, ui: { contributions: views.map(item => item.contribution_id), views, ...(locales ? { locales: { default: "zh", available: ["zh", "en"], text_prefix: PREFIXES[id] ?? "images" } } : {}) },
 });
 

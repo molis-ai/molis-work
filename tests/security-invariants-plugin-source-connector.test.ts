@@ -33,7 +33,7 @@ const manifest = {
   plugin_uuid: PLUGIN, version: "1.0.0", name: "Connector source", kind: "app",
   publisher: { publisher_id: "example", signature: "connector-source" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: [{ permission: CONNECTIONS, reason: "连接服务测试声明" }, { permission: CONNECTOR, reason: "账号来源测试声明" }],
-  capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+  capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
   connections: { slots: [{ slot_id: "github", service_id: "github", reason: "按来源取", binding: "per_record" }, { slot_id: "account", service_id: "github", reason: "读取账号" }] },
 } as PluginManifest;
 
@@ -67,7 +67,9 @@ function rig(port: PluginConnectorPort, instance: { project_id?: string; plugin_
   const client = createPluginConnectorSourceClient({ ...manifest, plugin_uuid: instance.plugin_id ?? PLUGIN }, port, { install_id, installation_generation: "g1",
     ...(instance.project_id ? { project_id: instance.project_id } : {}),
     assertActive: () => { if (!state.active) throw new ActionError("actions.forbidden", "实例已停止"); },
-    requireGrant: () => { if (!state.granted) throw new ActionError("actions.forbidden", "授权已撤销"); } });
+    requireGrant: () => { if (!state.granted) throw new ActionError("actions.forbidden", "授权已撤销"); },
+    // The Host asks a pure read as a read (总规范 §5.9 统筹口径二十四); here `granted` stands for the person's switch either way.
+    requireRead: () => { if (!state.granted) throw new ActionError("actions.forbidden", "授权已撤销"); } });
   const inAction = <T>(run: () => T, shape: Shape = {}): T => {
     const declared = shape.declared ?? [CONNECTIONS, CONNECTOR], held = shape.held ?? declared, kind = shape.kind ?? "command";
     const definition: ActionDefinition = { capability_id: "example.connector.pull", version: 1, operation: kind, action: {
@@ -83,7 +85,7 @@ const pullRequest = { slot_id: "github", integration_id: "github", record_key: "
 const adaptRequest = { slot_id: "github", integration_id: "github", record_key: "src-1", event: EVENT };
 
 test("S-97 RAC-1020: connector pulls exist only inside the plugin's own concurrent call that declares and holds both permissions", async () => {
-  const calls = fresh(), { client, inAction } = rig(stub(calls), { project_id: "p-1" });
+  const calls = fresh(), { client, inAction, state } = rig(stub(calls), { project_id: "p-1" });
   // Outside every call: `start`, a timer.
   await assert.rejects(client.pull(pullRequest), code("plugin.source_pull_connector_call_required"));
   await assert.rejects(client.open("github", "github"), code("plugin.source_pull_connector_call_required"));
@@ -95,9 +97,16 @@ test("S-97 RAC-1020: connector pulls exist only inside the plugin's own concurre
     await assert.rejects(inAction(() => client.open("github", "github"), { declared: [...declared], held: [...held] }), code("plugin.source_pull_connector_permission_undeclared"), `${declared} / ${held}`);
     await assert.rejects(inAction(() => client.adapt(adaptRequest), { declared: [...declared], held: [...held] }), code("plugin.source_pull_connector_permission_undeclared"), `${declared} / ${held}`);
   }
-  // Which accounts exist needs only the connector permission: it names no record, and nothing of the account.
-  await assert.rejects(inAction(() => client.accounts(["github"]), { declared: [CONNECTIONS], held: [CONNECTIONS] }), code("plugin.source_pull_connector_permission_undeclared"));
-  await assert.rejects(inAction(() => client.accounts(["github"]), { declared: [CONNECTOR], held: [] }), code("plugin.source_pull_connector_permission_undeclared"));
+  // Which accounts exist names no record and nothing of the account: a pure read (batch 113 P3, 总规范 §5.9 统筹口径二十四). Any call of this
+  // installation may ask, its action naming the permissions or not; the person turning the connector permission off refuses it before the Host.
+  const none = { github: { bound: false, pullable: true, title: "GitHub" } };
+  assert.deepEqual(await inAction(() => client.accounts(["github"]), { declared: [CONNECTIONS], held: [CONNECTIONS] }), none);
+  assert.deepEqual(await inAction(() => client.accounts(["github"]), { declared: [], held: [] }), none);
+  state.granted = false;
+  const asked = calls.accounts;
+  await assert.rejects(inAction(() => client.accounts(["github"]), { declared: [CONNECTOR], held: [CONNECTOR] }), code("actions.forbidden"));
+  assert.equal(calls.accounts, asked, "turned off: the Host is not asked");
+  state.granted = true;
   assert.deepEqual(await inAction(() => client.accounts(["github"]), { declared: [CONNECTOR], held: [CONNECTOR] }), { github: { bound: false, pullable: true, title: "GitHub" } });
   const reached = calls.accounts;
   // A pull is concurrent and may write: a serial action and a read-only call are refused; adapting and asking are pure, so a read-only call may.
@@ -461,7 +470,7 @@ test("S-97 RAC-1023: through the platform, a plugin pulls with the person's bind
     const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, version: "1.0.0", kind: "app",
       publisher: { publisher_id: "example", signature: `fixture-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: permissions.map(permission => ({ permission, reason: "Pull an account source" })),
-      capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [run],
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [run],
       connections: { slots: [{ slot_id: "github", service_id: "github", reason: "按来源取", binding: "per_record" }] } },
     async start(value) { contexts.push({ services: value.services }); return { kind: "app", actions: [{ ...run, handle: (caller: ActionExecutionContext) => work(value.services!, caller) }] }; } };
     const report = await platform.start([{ definition: registerHostCode(definition) }]); assert.deepEqual(report.failed, []);

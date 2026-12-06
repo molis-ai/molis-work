@@ -48,7 +48,7 @@ function baseManifest(pluginId: string): PluginManifest {
     publisher: { publisher_id: "molis", signature: `${pluginId}-binding` },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [],
-    capabilities: { provides: [], consumes: [] },
+    capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] },
     ui: {
       contributions: [`${pluginId}.main`],

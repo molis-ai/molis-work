@@ -18,7 +18,7 @@ const code = (expected: string) => (error: unknown) => error instanceof ActionEr
 const manifest = (runtime: unknown, extra: Partial<PluginManifest> = {}): PluginManifest => ({
   plugin_uuid: "c31b50fa-ea2f-488e-83f9-dc50b38ab9bc", version: "1.0.0", name: "Scope fixture", kind: "app",
   publisher: { publisher_id: "someone", signature: "scope-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-  permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+  permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
   ...(runtime === undefined ? {} : { runtime }), ...extra,
 } as PluginManifest);
 const definition = (value: PluginManifest): PluginDefinition =>
@@ -101,13 +101,13 @@ test("RAC-961 the Runtime a package is installed into is the one its Manifest na
   assert.equal(runtimeOf().install({ definition: project, deployment: "local", grants: [] }).install.plugin_id, project.manifest.plugin_uuid);
 });
 
-test("RAC-742 only the Host's own build can be installed with local_tools: code it does not own that declares them is refused before any record, wherever it runs", () => {
+test("RAC-742 local_tools installs the same way whoever built the plugin: the Host's own build, and code it does not own in either runtime, with the grant installing gives", () => {
+  // 总规范 §5.9 item 69: one declaration, one consent on the sheet, one check in the service; no list of plugins that may not declare it.
   const declares = { permissions: [{ permission: "local-tools:read", reason: "Look for the tools it can use" }], local_tools: { tools: [{ tool_id: "probe", binaries: ["probe"] }] } } as Partial<PluginManifest>;
   const inHost = definition(manifest(undefined, declares)), inSandbox = sandboxed(manifest(undefined, declares));
   for (const declared of [inHost, inSandbox]) {
-    const refused = runtimeOf();
-    assert.throws(() => refused.install({ definition: declared, deployment: "local", grants: [] }), code("plugin.declaration_invalid"));
-    assert.deepEqual(refused.list(), [], "nothing is recorded for a refused install");
+    const { install } = runtimeOf().install({ definition: declared, deployment: "local", grants: ["local-tools:read"] });
+    assert.deepEqual([install.plugin_id, install.grants], [declared.manifest.plugin_uuid, ["local-tools:read"]], declared.execution ?? "host");
   }
   // The Host's own build is asked nothing, and a plugin that declares none is not asked either.
   assert.equal(new PluginRuntime(undefined, undefined, { owners: ownersOf([inHost]) }).install({ definition: inHost, deployment: "local" }).install.publisher_trust, "host");

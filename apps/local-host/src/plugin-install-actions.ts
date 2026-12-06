@@ -24,8 +24,7 @@ export const PLUGIN_INSTALL_PERMISSIONS = [PLUGIN_INSTALL_READ, PLUGIN_INSTALL_W
 const metadata = { audiences: ["user"], subject_kinds: [] } as const;
 const text = { type: "string" };
 /** One permission an installation holds: every one its Manifest declares is in effect once installed (install means grant). */
-const permissionView = { type: "object", required: ["permission", "reason", "meaning"],
-  properties: { permission: text, reason: text, meaning: { type: ["string", "null"] } } };
+const permissionView = { type: "object", required: ["permission", "reason"], properties: { permission: text, reason: text } };
 const consentRow = {
   type: "object", required: ["consent_id", "plugin_id", "publisher_signature", "kind", "subject", "manifest_digest", "granted_at", "granted_by", "revoked_at"],
   properties: { consent_id: text, plugin_id: text, publisher_signature: text, kind: { enum: ["default_wiring", "default_group", "local_directory"] }, subject: text, manifest_digest: text,
@@ -65,6 +64,8 @@ export const pluginInstallActions = {
         capability_id: text, version: { type: "integer", minimum: 1 }, optional: { type: "boolean" }, reason: text, satisfied: { type: "boolean" } } } },
       // An integration package's own services: where its requests with the person's account may go (S-95, C7).
       origins: { type: "array", items: { type: "object", required: ["service_id", "title", "origins"], properties: { service_id: text, title: text, origins: { type: "array", items: text } } } },
+      // The package's own code uses this computer's files or network (Manifest `local_access`, spec §3.4): asked on the same sheet.
+      local_access: { type: "object", required: ["files", "network", "reason"], properties: { files: { type: "boolean" }, network: { type: "boolean" }, reason: { type: "string" } } },
       preview: { type: "object", required: ["plugin_id", "version", "trust", "publisher_signature", "publisher_pinned", "permissions", "declarations", "jobs"], properties: {
         plugin_id: text, version: text, trust: { enum: ["host", "pinned", "unsigned"] }, publisher_signature: text, publisher_pinned: { type: "boolean" },
         permissions: { type: "array", items: permissionView },

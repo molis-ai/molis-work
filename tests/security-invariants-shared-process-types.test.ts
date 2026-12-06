@@ -27,7 +27,7 @@ function plugin(id: string, shape: Shape, started: Map<string, PluginHostService
   return { manifest: { plugin_uuid: id, version: "1.0.0", name: id, kind: "app",
     publisher: { publisher_id: id, signature: `sig-${id}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "artifact:write", reason: "记下材料" }, { permission: "artifact:read", reason: "读材料" }],
-    capabilities: { provides: [], consumes: [] }, ui: { contributions: [], views: [] }, actions: previews,
+    capabilities: { provides: [] }, ui: { contributions: [], views: [] }, actions: previews,
     artifacts: { produces: (shape.pins ?? []).map(type => ({ artifact_type_id: type, schema_version: 1, title: type, preview: { capability_id: `${type}.preview`, version: 1 } })), consumes: [] },
     process_items: { produces: types(shape.records), consumes: types(shape.reads) } },
   async start(context) {

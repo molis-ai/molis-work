@@ -8,7 +8,7 @@ import { type PluginDefinition, type PluginInstanceRecord, type PluginManifest }
 import type { UiSlotDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
 import { installedArtifacts, supervisedArtifacts } from "./artifact-type-registry.js";
 import { declarationOwnersFor } from "./declaration-owners.js";
-import { PluginRouteRouter, PluginRuntime, PluginSupervisor, SqlitePluginConsentLedger, SqlitePluginRuntimeReleaseArtifactRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { PluginRouteRouter, PluginRuntime, PluginSupervisor, SqlitePluginConsentLedger, SqlitePluginRuntimeReleaseArtifactRepository, type PluginServicePermits } from "@molis-ai/molis-work-plugin-runtime";
 import { HomePluginExecutor } from "./home-plugin-executor.js";
 import { registeredNativePlugin } from "./native-plugin-release-artifact.js";
 import { pluginEntryIdentity } from "./plugin-entry-identity.js";
@@ -60,6 +60,14 @@ export class HomePluginHost {
   constructor(private readonly options: { home: string; actorId: string; registry: SurfaceInstallRegistry; client: ActionClient;
     entries: readonly HomePluginEntry[];
     ownerClosing?(): boolean;
+    /** The Host's permission service for the platform services a Home plugin uses (batch 113 P3, `servicePermission` in the Home's space); required, so a Home host never answers from the installation's grants. */
+    servicePermits: PluginServicePermits;
+    /**
+     * The Home's enable step (口径（二十四）): called with each Home plugin this Home turns on for the first time (no installation record yet),
+     * before it starts, so what its Manifest declares that runs a command or sends out is recorded once in the Host's permission service
+     * (`recordHomeEnabledConsent`). Every Home plugin alike, by its own Manifest.
+     */
+    recordEnabledConsent?(manifests: readonly PluginManifest[]): Promise<void>;
     /** The open projects' 成果库, for what a Home instance consumes (`homePluginArtifactsFor`). */
     projectArtifacts?: import("./plugin-home-artifacts.js").HomeProjectArtifactStores }) {
     this.homeDirectory = options.home;
@@ -210,13 +218,13 @@ async function startHomePlatformRuntime(input: {
   const { db, storage } = openHomePluginStore(options.home);
   const repository = pluginInstallRecords(db);
   let installationDirectory: ReturnType<typeof openPluginInstallationDirectory> | undefined;
-  const executor = new HomePluginExecutor({ ...options, storage, active: input.active, record: id => repository.get(id),
+  const executor = new HomePluginExecutor({ ...options, storedServiceAllows: home.storedServiceAllows, storage, active: input.active, record: id => repository.get(id),
     installations: () => installationDirectory?.client, database: identity.databaseFor,
     localePacks: identity.localePacks });
   const ledger = new SqlitePluginConsentLedger(db);
   const runtime: PluginRuntime = new PluginRuntime(repository, executor, { consents: ledger, scope: "home", owners: HOST_CODE_OWNERS, notice: pluginStartNotices(options.home, null), releaseIds: releasePackagesFor(bundledDirectoryFor(options.home), () => localPublisherKeyId(options.home)), inProcess: fixtureAdmission([], undefined), declarationOwners: declarationOwnersFor(options.home, { db, scope: { kind: "home" } }, (pluginId: string): PluginManifest | undefined => supervisor.manifest(pluginId)),
     assertPresentation: (manifest, rollback) => assertSurfacePresentation(manifest, installationScope.catalog(), runtime, rollback),
-    actions: { registry: options.registry } });
+    actions: { registry: options.registry }, servicePermits: options.servicePermits });
   const releaseProjectOwners = registerPluginProjectCleanup(options.home, runtime, entries.map(entry => ({
     definition: entry.definition, project_data: identity.projectDataFor(entry.definition), localePacks: identity.localePacks(entry.definition),
   })), executor);
@@ -231,8 +239,12 @@ async function startHomePlatformRuntime(input: {
       return manifest ? [manifest] : [];
     })) };
   input.setLive({ db, executor, platform, releaseProjectOwners, installationDirectory, unwatchArtifacts: () => { detachActivation(); unwatchArtifacts(); } });
+  const records = repository.list();
+  // Turned on here for the first time: its agreement is recorded before it starts, so its first call is answered (口径（二十四）).
+  const first = entries.filter(entry => !records.some(record => record.plugin_id === entry.definition.manifest.plugin_uuid));
+  if (first.length && options.recordEnabledConsent) await options.recordEnabledConsent(first.map(entry => entry.definition.manifest));
   await supervisor.start(entries.map(entry => ({ ...entry,
-    enabled: !repository.list().some(record => record.plugin_id === entry.definition.manifest.plugin_uuid && ["disabled", "uninstalled"].includes(record.state)),
+    enabled: !records.some(record => record.plugin_id === entry.definition.manifest.plugin_uuid && ["disabled", "uninstalled"].includes(record.state)),
   })));
   return platform;
 }

@@ -410,7 +410,7 @@ test("D0264 listConsumable reads bounded declared pages and preserves artifact p
     }
     const manifest = { plugin_uuid: "7d94b64d-2cd3-4793-935f-8105c89e4556", version: "1.0.0", name: "Reader", kind: "app" as const,
       publisher: { publisher_id: "example", signature: "example" }, entrypoints: [{ deployment: "local" as const, entrypoint: "./index.js" }],
-      permissions: [{ permission: "artifact:read", reason: "Read selected versions" }], capabilities: { provides: [], consumes: [] }, ui: { contributions: [] },
+      permissions: [{ permission: "artifact:read", reason: "Read selected versions" }], capabilities: { provides: [] }, ui: { contributions: [] },
       artifacts: { produces: [], consumes: [{ artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1 }] }, process_items: { produces: [], consumes: [{ artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1 }] } };
     const operations = artifactsPackage.createPluginArtifactOperations({ api: module, process, manifest, project_id: "board-artifacts", actor_id: "user-a", authorize() {}, assertCallerCurrent() {}, assertInput: assertActionInput });
     const listed = operations.client.listConsumable();

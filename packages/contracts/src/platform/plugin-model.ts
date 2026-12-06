@@ -75,8 +75,8 @@ export type PluginModelFailure = ActionError & {
 export type PluginModelAvailability = ActionAvailability & { readonly runtime_label?: string; readonly vision?: boolean };
 
 /**
- * The Host's text model, for a plugin the Host runs itself that declares `model:read` or `model:invoke`. The list and availability
- * need either, declared and held: a plugin that only lists and picks models declares the read-only `model:read`. `complete()`
+ * The Host's text model, for a plugin the Host runs itself. The list and availability need `model:read` or `model:invoke`, as the
+ * permission service answers on each call (batch 113 P3; on the space's default unless the person refused it). `complete()`
  * needs `model:invoke`, and works only inside one of the plugin's own actions that declares `model:invoke` and is scheduled
  * "concurrent": the Host knows which action is running, the plugin passes no call context. The call's `beforeEffect()` is asked before the model is and again before the answer is handed over,
  * so a call that was cancelled, revoked, stopped, or whose action has already returned (`actions.expired`) gets no answer.

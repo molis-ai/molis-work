@@ -2335,6 +2335,7 @@
     "coding.permission.knowledge-read.reason": "Read the project materials you selected for the next turn",
     "coding.permission.prompt-commands-read.reason": "Optional: list your personal commands in .molis/commands and .claude/commands; commands are prompt text only and grant no permissions",
     "coding.permission.skills-read.reason": "List skills available to Coding in the skill library and read those selected for this turn",
+    "coding.permission.vcs-run.reason": "Let Git check the project repository, set up separate worktrees and bring results back; git runs on your computer through the Git plugin",
     "coding.permission.storage-private.reason": "Save unsent drafts and session settings for Coding",
     "coding.permission.artifact-write.reason": "Publish changesets, reports, and diagrams as project outputs with source and version",
     "coding.permission.workspace-read.reason": "Read directories and text files in linked project folders referenced with @ in tasks",

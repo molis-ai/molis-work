@@ -44,7 +44,7 @@ function stopProbe(name: string) {
   const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `stopped-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: write, reason: "改动自己的内容" }],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: [view.contribution_id], views: [{ view_id: "list", slot: "navigator", title: "列表" }] }, actions: [touch] },
   async start(context) {
     const activation = contexts.push(context);
@@ -67,7 +67,7 @@ function projectRig(t: TestContext, probe: ReturnType<typeof stopProbe>) {
   t.after(events.subscribe(events.cursor, frame => { if (frame.kind === "invalidate" && frame.topics.includes("self")) invalidated.push(frame.plugin_uuid); }));
   const executor = new PluginHostExecutor({ actions: pluginActions(store, DEMO_PROJECT_ID), project_id: DEMO_PROJECT_ID, actor_id: "user",
     artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
-    processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), ui: new UiHost(), home: { directory, completeText: () => null, consents: new HomeConsentLedger(directory), assertStorageOwner: () => { throw new Error("probe does not open a Home database"); } },
+    processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), ui: new UiHost(), home: { directory, completeText: () => null, consents: new HomeConsentLedger(directory), assertStorageOwner: () => { throw new Error("probe does not open a Home database"); }, storedServiceAllows: () => undefined },
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
   const runtime = new PluginRuntime(undefined, executor, { owners: ISOLATED_OWNERS, actions: pluginActions(store, DEMO_PROJECT_ID) });
   const installs: string[] = [];

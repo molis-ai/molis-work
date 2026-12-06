@@ -105,7 +105,7 @@ export interface PluginHostExecutorOptions {
   /** What the Host itself tells one installation (X-6). Never handed to a Plugin: only `stop` reaches it. */
   hostEvents?: PluginHostEvents;
   wiring?: PluginInputGraph;
-  /** Whether an action a plugin consumes is registered and ready in this project: what `services.actions.availability` asks. */
+  /** Whether an action a plugin calls is registered and ready in this project: what `services.actions.availability` asks. */
   dependencyCheck?: PluginDependencyCheck;
   /**
    * Opaque scope key stamped on this Plugin's outputs, so the Host can tell two
@@ -275,9 +275,7 @@ export class PluginHostExecutor implements PluginExecutor {
   async validateUpgrade(definition: PluginDefinition, context: PluginUpgradeContext, from: PluginInstanceRecord): Promise<void> {
     if (!definition.validateUpgrade) return;
     const manifest = definition.manifest;
-    const services = manifest.permissions.some(item => item.permission === "storage:private")
-      ? { storage: Object.freeze({ get: (key: string) => this.options.privateStorageFor(context, manifest).get(key) }) }
-      : {};
+    const services = { storage: Object.freeze({ get: (key: string) => this.options.privateStorageFor(context, manifest).get(key) }) };
     const hostedContext: PluginUpgradeContext = Object.freeze({
       ...context,
       project_id: this.options.project_id,

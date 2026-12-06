@@ -1,24 +1,34 @@
 import { lstatSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
-import type { PermissionCheckRequest, PermissionDenyFloor, PermissionScope, PermissionSubject, UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionDefinition, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability, permissionScopeKey, permissionSubjectOf, type PermissionCaller, type PermissionCheckRequest, type PermissionDenyFloor, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { pluginErrors, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { abortPluginActivationCalls } from "@molis-ai/molis-work-plugin-runtime";
-import { createPermissionService, PERMISSIONS_HOME_TABLES, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
+import { createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TABLES, THIS_COMPUTER_SERVICES, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
+import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { onHeldHomeSqliteReleased, withHomeDatabase } from "@molis-ai/molis-work-storage";
-import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { heldPermissions } from "./plugin-callers.js";
+import { HELD_SERVICES, hostServiceEffect, serviceEffectClass } from "./plugin-service-permissions.js";
 import { currentProjectPluginPlatforms } from "./project-plugins.js";
+import { builtinPluginByManifestId, builtinPluginByProjectKey } from "./plugin-registry.js";
+import { spaceOf } from "./personal-space.js";
+import { setOffByPluginPage } from "./plugin-page-commands.js";
+import { createStoredServiceAllows, type StoredServiceAllows } from "./plugin-service-allow.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 
 /**
  * A supervisor's in-memory set of the plugins it counts as enabled (active, not revoked, not blocked), and for each of them its Manifest and
  * what its installation was granted.
  */
-interface EnabledPlugins {
+export interface EnabledPlugins {
   enabledPluginIds(): readonly string[];
   manifest(pluginId: string): Pick<PluginManifest, "permissions"> | undefined;
-  /** What its running installation was granted, from the supervisor's memory; nothing when it is not enabled or not running. */
+  /**
+   * What its running installation was granted, or the installation the supervisor is starting now, from the supervisor's memory; nothing
+   * when it is neither enabled and running nor being started.
+   */
   grantsOf(pluginId: string): readonly string[] | undefined;
 }
 
@@ -34,6 +44,11 @@ export interface HostEnabledPlugins {
 export interface HostPluginSources {
   readonly projects: { openRuntimes(): readonly { readonly project_id: string; readonly store: LocalProjectDatabase }[] };
   readonly homePlugins: () => { surfacePlatform(): { readonly supervisor: EnabledPlugins } | undefined } | undefined;
+  /**
+   * Plugins run in a partition beside its supervisors (`MolisWorkLocalHost.runsPluginsBeside`: the developer entry's trial run), counted
+   * as that partition's supervisors count their own.
+   */
+  readonly beside?: (partitionId: string) => readonly EnabledPlugins[];
 }
 
 /** Reads the enabled sets from the supervisors the Host already runs: a project's from its open runtime, the Home's from the Home plugin host. */
@@ -41,7 +56,8 @@ export function hostEnabledPlugins(sources: HostPluginSources): HostEnabledPlugi
   return {
     partition: partitionId => {
       const runtime = sources.projects.openRuntimes().find(open => open.project_id === partitionId);
-      return runtime ? currentProjectPluginPlatforms(runtime.store, runtime.project_id).map(platform => platform.supervisor) : [];
+      const supervisors = runtime ? currentProjectPluginPlatforms(runtime.store, runtime.project_id).map(platform => platform.supervisor) : [];
+      return [...supervisors, ...sources.beside?.(partitionId) ?? []];
     },
     home: () => sources.homePlugins()?.surfacePlatform()?.supervisor,
   };
@@ -56,18 +72,26 @@ export function hostEnabledPlugins(sources: HostPluginSources): HostEnabledPlugi
  * there is no fallback to another process's state or to stored records.
  */
 export function hostPermissionAnswers(enabled: HostEnabledPlugins): PermissionHost {
+  // The Home supervisor runs only the platform's own surfaces (plugin studio, shelf), which no partition lists in `partition_plugins`; a
+  // partition member taken out stops there and leaves that partition's supervisor's set, so the next question refuses it (C-09).
   const sets = (scope: PermissionScope) => scope.kind === "partition" ? [...enabled.partition(scope.partitionId), enabled.home()] : [enabled.home()];
-  const serving = (scope: PermissionScope, pluginUuid: string) => sets(scope).filter((set): set is EnabledPlugins => set?.enabledPluginIds().includes(pluginUuid) === true);
+  // A plugin the supervisor is starting now (switching it on included) is served for its own start: `grantsOf` answers it until the start
+  // ends or is revoked (batch 113 P3).
+  const serving = (scope: PermissionScope, pluginUuid: string) => sets(scope).filter((set): set is EnabledPlugins =>
+    set !== undefined && (set.enabledPluginIds().includes(pluginUuid) || set.grantsOf(pluginUuid) !== undefined));
   return {
     enabled: (subject: PermissionSubject, scope: PermissionScope) => {
       switch (subject.kind) {
-        case "plugin": return serving(scope, subject.pluginUuid).length > 0;
+        // The same for every row of a directory pass, so read once in it; outside a pass (a call's gate, a check before an effect) every time.
+        case "plugin": return rememberInDirectoryPass(enabled, `${scope.kind === "partition" ? scope.partitionId : ""}\0${subject.pluginUuid}`,
+          () => serving(scope, subject.pluginUuid).length > 0);
         case "mcp": case "mcp_client": return false;
         default: return true;
       }
     },
-    // What a plugin holds is what the supervisor serving it here keeps in memory of its installation's grants, the same answer its callers
-    // are issued with (`heldPermissions`); a plugin no supervisor serves here holds nothing. No store is read.
+    // A kind's manage permission (user decision 103): what the supervisor serving it here keeps in memory of its installation's grants, the
+    // same answer its callers are issued with (`heldPermissions`); a plugin no supervisor serves here holds nothing. No store is read. A
+    // platform service is not answered here: the permission service holds it as a stored grant (batch 113 P3).
     holdsPermission: (subject: PermissionSubject, scope: PermissionScope, permission: string) => subject.kind === "plugin"
       && serving(scope, subject.pluginUuid).some(set => {
         const manifest = set.manifest(subject.pluginUuid), grants = set.grantsOf(subject.pluginUuid);
@@ -102,31 +126,222 @@ function isPlainRealPath(path: string): boolean {
  */
 export interface HostPermissions {
   readonly service: UnifiedPermissionService;
+  /** The stored service allows on `service` (terminal, local tools): the Host's plugin services are given it through the Home they run in. */
+  readonly storedAllows: StoredServiceAllows;
   /** Stops hearing Home releases; the Host calls it when it closes. */
   close(): void;
 }
 
-export function createHostPermissions(home: string, enabled: HostEnabledPlugins): HostPermissions {
+/**
+ * The Host's one permission service. With a Home its grants live in the Home's `permissions` table. A Host without a Home (the developer
+ * door, a standalone review, a Home-less MCP server) holds nothing of the person's, so its grants live in a library of its own in memory
+ * and end when the Host closes; every rule, default and floor is the same (batch 113 P 0a: one permission chain, whatever the Host).
+ */
+export function createHostPermissions(home: string | undefined, enabled: HostEnabledPlugins): HostPermissions {
   let stop: (() => void) | undefined;
+  const memory = home ? undefined : memoryPermissionDatabase();
   const service = createPermissionService({
-    database: work => withHomeDatabase(home, PERMISSIONS_HOME_TABLES, library => work(library.writer)),
+    database: memory ? memory.database : work => withHomeDatabase(home!, PERMISSIONS_HOME_TABLES, library => work(library.writer)),
     host: hostPermissionAnswers(enabled),
-    invalidations: stale => {
+    ...home ? { invalidations: (stale: () => void) => {
       stop = onHeldHomeSqliteReleased(covers => { if (covers(home)) stale(); });
       return stop;
-    },
+    } } : {},
   });
+  // The platform services a plugin uses only on a stored allow ask this one service at every call (`StoredServiceAllows`).
+  const storedAllows = createStoredServiceAllows(service);
   const stopAborts = service.onRevoked(event => {
-    if (event.subjectKey.startsWith("plugin:")) {
-      const plugin = event.subjectKey.slice("plugin:".length);
-      pluginPagesFor(home).revokeRefresh(plugin, event.scopeKey === "home" ? null : event.scopeKey.slice("partition:".length));
-      abortPluginActivationCalls(plugin, pluginErrors.grant_denied("插件的授权已撤销"), event);
-    }
+    if (!event.subjectKey.startsWith("plugin:")) return;
+    const plugin = event.subjectKey.slice("plugin:".length);
+    // The plugin's grant to refresh its pages in that scope ends with it (X1), and so does every call it has open (C-09).
+    if (home) pluginPagesFor(home).revokeRefresh(plugin, event.scopeKey === "home" ? null : event.scopeKey.slice("partition:".length));
+    abortPluginActivationCalls(plugin, pluginErrors.grant_denied("插件的授权已撤销"), event);
+    // A stored service allow turned off or revoked also ends what keeps running on it in that space (a terminal's program, C-09).
+    if (event.capability.startsWith("service:")) storedAllows.end(event);
   });
   const close = () => {
+    storedAllows.close();
     stopAborts();
     stop?.();
     stop = undefined;
+    memory?.close();
   };
-  return { service, close };
+  return { service, storedAllows, close };
+}
+
+/**
+ * The Host's answer to "may this plugin use this platform service?" (batch 113 P3), for the Runtime of one space (a partition, or the Home
+ * when `projectId` is null): the permission service's `service:<permission>` under the effect the Host's service table gives it, and nothing
+ * else. Reading and ordinary writing pass for an enabled plugin of the space; running a command or a local tool, or sending out, passes only
+ * on the lasting allow the person's install, enable or add recorded (`recordInstallConsent`). A disabled or revoked plugin is refused (C-09);
+ * only `allow` lets it through, and a Host without a permission service refuses.
+ */
+export function servicePermission(service: () => UnifiedPermissionService | undefined, projectId: string | null): (record: { readonly plugin_id: string; readonly grants: readonly string[] }, permission: string, use?: { readonly read?: true }) => boolean {
+  const space = projectId ? spaceOf(projectId) : null;
+  return (record, permission, use) => {
+    const effect = hostServiceEffect(permission);
+    // A string the plugin names itself (its own actions' permissions, its slots) is no platform service: its installation's grants answer.
+    if (effect === undefined) return record.grants.includes(permission);
+    const permissions = service();
+    // A pure read of a sending service is asked as a read; the permission service decides that too (`holdsService`'s `use`).
+    return permissions !== undefined && holdsService(permissions, record.plugin_id, space, permission, effect, use?.read ? "read" : undefined);
+  };
+}
+
+/** The permission service's one answer for a platform service (`UnifiedPermissionService.holdsService`), under the effect the Host's service table gives it. */
+const holdsService = (permissions: UnifiedPermissionService, pluginUuid: string, space: string | null, permission: string, effect: NonNullable<ReturnType<typeof hostServiceEffect>>, use?: "read") =>
+  permissions.holdsService({ plugin_uuid: pluginUuid, space, permission, effect: serviceEffectClass(effect), ...(use ? { use } : {}) });
+
+/**
+ * Whether this plugin is refused the platform service outright: the person turned it off for it (an explicit deny in the space, or in the
+ * Home), or the plugin is not enabled there any more, stopped or removed (C-09). What a plugin that only hands on the person's own act in the
+ * Host's trusted UI is asked (统筹 12-05 option 1: it spends nothing of its own, so nothing is asked of its holding).
+ */
+function refusedTo(permissions: UnifiedPermissionService, pluginUuid: string, space: string | null, permission: string, effect: NonNullable<ReturnType<typeof hostServiceEffect>>): boolean {
+  const principal = { kind: "plugin", plugin_uuid: pluginUuid } as const;
+  const ask = (scope: { kind: "home" } | { kind: "partition"; partitionId: string }) =>
+    permissions.check({ scope, subject: permissionSubjectOf(principal), caller: { principal, project_id: space }, capability: capability.service(permission), effect: serviceEffectClass(effect) });
+  const explicit = (decision: ReturnType<UnifiedPermissionService["check"]>) => decision.verdict === "deny" && decision.reasonKey === "permissions.deny.explicit";
+  const here = ask(space ? { kind: "partition", partitionId: space } : { kind: "home" });
+  if (explicit(here) || (here.verdict === "deny" && here.floorId === "C-09")) return true;
+  return space !== null && explicit(ask({ kind: "home" }));
+}
+
+/** What of an action the question needs: which action, its effect, the space it belongs to, and the permissions it names. */
+type ActionAsked = Pick<ActionDefinition, "capability_id"> & { readonly action: Pick<ActionDefinition["action"], "effect" | "space" | "permissions"> };
+
+/**
+ * The Host's answer to "may this plugin, calling as itself, use this action?" (batch 113 P 0a, P3), asked by the ActionService when the call
+ * is admitted and again before each effect. Its own actions need no answer here: the provider's availability already reads its installation's
+ * grants. Any other provider's action is the permission service's `action:<capability_id>` under the action's effect, so an enabled plugin
+ * reaches another in its own space by default and a disabled, removed or revoked one does not (C-09). Only `allow` lets it through; a prompt,
+ * a refusal, or a Host without a permission service is a refusal.
+ *
+ * It is asked in the space the action belongs to: the Home (`space: "home"`: the person's connected accounts and their settings, web search
+ * with them, the Shelf, placement, the Assistant's delegations), where only a Home-level plugin is enabled; the person's own (`space: "personal"`: their Assistant's rules and timed rounds, their
+ * judgment rules, their plugin drafts) in the personal space, where only a plugin enabled there is served and a plugin of any other space is
+ * refused, ticked or not (C-11, C-09); any other action in the space the caller works in (its partition, or the Home when it works in none).
+ *
+ * An action that names a held platform service (running a command or a local tool, sending out, using the person's connected account or key)
+ * would use it on the calling plugin's behalf: the provider's own holding does not lend it out (P3, rows 22 and 24). So a plugin calling as
+ * itself must hold each such service, as the stored allow its install, enable or add recorded, as if it used the service directly, and so must
+ * every plugin whose call it is made inside (the whole outer chain). A person's act in the Host's trusted UI that a plugin only hands on (its
+ * action directory, its scene) is the person's own: each plugin it passed through is refused only if the person turned the service off for
+ * it or it is not enabled any more (统筹 12-05 option 1: no plugin re-declares what the target names, AGENTS.md). A call a plugin's own page
+ * set off (`setOffByPluginPage`: the Host cannot prove the person clicked there) is no such act: the plugins it passes through are asked
+ * as for a plugin's own call, each needing a held service's stored allow (统筹 12-05 security review).
+ */
+export function actionPermission(service: () => UnifiedPermissionService | undefined): (caller: ActionCallContext, definition: ActionAsked, provider: ActionProvider) => boolean {
+  return (caller, definition, provider) => {
+    const principal = caller.principal;
+    const plugin = principal?.kind === "plugin" ? principal.plugin_uuid : undefined;
+    // The plugins this call passes through besides its principal: the one whose action directory handed it on (`delegated_by`) and the
+    // ones whose running actions it is made inside (`enclosing_plugins`). Each is asked about what the action names (C-11: only narrows).
+    const through = [...new Set([caller.delegated_by, ...(caller.enclosing_plugins ?? [])])]
+      .filter((id): id is string => id !== undefined && id !== plugin && id !== provider.plugin_id);
+    if (plugin === undefined) {
+      // This port answers a plugin's own call and a call a plugin handed on (`delegated_by`). Any other call (a person's, an Agent's or a
+      // workflow's own, even one that names outer plugins, which the Host never builds) is not one it answers for, so it is refused (PW-7).
+      if (caller.delegated_by === undefined) return false;
+      // Handed on: the original caller's to hold, asked here only of the plugins it passes through. Handed back into the delegating plugin's
+      // own actions (its scene, its page through its directory) there is no other plugin to ask: the caller's own permissions decide (C-11).
+      if (through.length === 0) return true;
+    }
+    const own = plugin !== undefined && provider.plugin_id === plugin;
+    if (own && through.length === 0) return true;
+    const permissions = service();
+    if (!permissions) return false;
+    const space = caller.project_id ? spaceOf(caller.project_id) : null;
+    // Every platform service the action names is asked of each plugin the call passes through (C-09, C-11; 统筹 12-05 security review).
+    // A plugin's own call, and a call a plugin's own page set off: the calling plugin and its whole outer chain each need a held service's
+    // stored allow, and any other passes on the space's default unless the person turned it off for that plugin, so no plugin spends one call
+    // deeper what it does not hold. The person's act in the Host's trusted UI that a plugin only hands on: the person's own, so only what the
+    // person turned off for a plugin it passed through, or that plugin no longer being enabled, refuses it (option 1).
+    const askedOf = [...(plugin !== undefined && !own ? [plugin] : []), ...through];
+    const personsOwnAct = plugin === undefined && setOffByPluginPage(caller) === undefined;
+    for (const permission of definition.action.permissions) {
+      const effect = hostServiceEffect(permission);
+      if (effect === undefined) continue;
+      if (personsOwnAct ? askedOf.some(pluginUuid => refusedTo(permissions, pluginUuid, space, permission, effect))
+        : askedOf.some(pluginUuid => !holdsService(permissions, pluginUuid, space, permission, effect))) return false;
+    }
+    // A person's, Agent's or workflow's call a plugin handed on is otherwise the original caller's to hold; an own action is the provider's.
+    if (plugin === undefined || own) return true;
+    const asPlugin = { kind: "plugin", plugin_uuid: plugin } as const;
+    // The person's own things are not in the reverse direction of the personal space's switch (统筹 12-05 ruling 2): a plugin working in any
+    // other space, ticked or not, and a Home plugin called from one, is refused here before the service is asked.
+    if (definition.action.space === "personal" && space !== PERSONAL_SPACE_PROJECT_ID) return false;
+    // The person's Home-wide things (`space: "home"`) are asked in the Home scope, where only a Home-level plugin is enabled (C-09).
+    const target = definition.action.space === "personal" ? PERSONAL_SPACE_PROJECT_ID : definition.action.space === "home" ? null : space;
+    // A directory asks every row: within one pass the same question is answered once. A check before an effect runs outside any pass and asks afresh.
+    return rememberInDirectoryPass(permissions, `action\0${plugin}\0${space ?? ""}\0${target ?? ""}\0${definition.capability_id}\0${definition.action.effect}\0${caller.call_id ?? ""}`,
+      () => permissions.check({
+        scope: target ? { kind: "partition", partitionId: target } : { kind: "home" },
+        subject: permissionSubjectOf(asPlugin),
+        caller: { principal: asPlugin, project_id: space, call_id: caller.call_id },
+        capability: capability.action(definition.capability_id),
+        effect: definition.action.effect,
+      }).verdict === "allow");
+  };
+}
+
+/**
+ * The person's agreement when they install, enable or add a plugin in a space (install means grant, user decision 2026-11-28), kept as lasting
+ * allows under the plugin's UUID: its own use of this computer's files or network (Manifest `local_access`, spec §3.4) in the Home scope, and
+ * each platform service of `needsStoredAllow` its Manifest declares, the ones that run a command or a local tool or send out (batch 113 P3).
+ * A service that reaches this computer itself is kept in the Home scope, any other in the space; for a Home-level plugin (`partitionId` null:
+ * it runs in the Home and serves every space) every item is kept in the Home scope, where its Runtime asks. Only an item with no record yet is
+ * written: an item the person turned off keeps its deny, and an allow it already has stays as it is, so enabling again neither asks again nor
+ * turns a revocation back on.
+ */
+export async function recordInstallConsent(service: UnifiedPermissionService, manifest: Pick<PluginManifest, "plugin_uuid" | "permissions"> & Partial<Pick<PluginManifest, "local_access">>,
+  partitionId: string | null, caller: PermissionCaller, needsStoredAllow: readonly string[] = HELD_SERVICES): Promise<void> {
+  const home: PermissionScope = { kind: "home" }, space: PermissionScope = partitionId === null ? home : { kind: "partition", partitionId: spaceOf(partitionId) };
+  const subjectKey = pluginSubjectKey(manifest.plugin_uuid), declared = manifest.local_access;
+  const items: Array<readonly [PermissionScope, string]> = [
+    ...(declared?.files ? [[home, capability.localFiles] as const] : []),
+    ...(declared?.network ? [[home, capability.localNetwork] as const] : []),
+    ...[...new Set(manifest.permissions.map(entry => entry.permission))].filter(permission => needsStoredAllow.includes(permission))
+      .map(permission => [THIS_COMPUTER_SERVICES.includes(permission) ? home : space, capability.service(permission)] as const),
+  ];
+  for (const [scope, item] of items) {
+    const held = await service.listGrants({ scopeKey: permissionScopeKey(scope), subjectKey, capabilityPrefix: item }, { page_size: 10 });
+    if (held.items.some(row => row.capability === item)) continue;
+    await service.recordActionGrant(caller, { scope, subjectKey, capability: item, source: "install_consent" });
+  }
+}
+
+/**
+ * The person's agreement to the shipped plugins a step only they or trusted setup reach turned on in a space (决定 70 行为即授权, batch 113
+ * P3, 统筹 12-05 ruling, not the user's words): each by its registered Manifest, through `recordInstallConsent`, so only what has no record yet
+ * is written and an allow or refusal already there stays (C-09). A key that names no shipped plugin records nothing.
+ */
+export async function recordShippedEnabledConsent(service: UnifiedPermissionService, partitionId: string, pluginKeys: readonly string[]): Promise<void> {
+  const caller: PermissionCaller = { principal: { kind: "human", entry: "workbench" }, project_id: partitionId };
+  for (const key of pluginKeys) {
+    const manifest = (builtinPluginByProjectKey(key) ?? builtinPluginByManifestId(key))?.manifest;
+    if (manifest) await recordInstallConsent(service, manifest, partitionId, caller);
+  }
+}
+
+/**
+ * The Home's enable step for its Home-level plugins (口径（二十四）: what a plugin agreed to at install is recorded by one general step; a shipped
+ * plugin's is recorded by the step that turns it on): a Home plugin the Home starts for the first time, a shipped one included, is the person's
+ * agreement to what its Manifest declares that runs a command or sends out, kept in the Home scope through `recordInstallConsent`. Every
+ * Home-level plugin is recorded the same way, by its own Manifest; only items with no record yet are written, so one the person turned off stays
+ * off (C-09). Only the Host's own Home start calls this: no action, page or MCP tool reaches it.
+ */
+export async function recordHomeEnabledConsent(service: UnifiedPermissionService, manifests: readonly PluginManifest[]): Promise<void> {
+  const caller: PermissionCaller = { principal: { kind: "human", entry: "workbench" }, project_id: null };
+  for (const manifest of manifests) await recordInstallConsent(service, manifest, null, caller);
+}
+
+/**
+ * The same, for an entry that runs with no Host of this Home in its process: the command line making or rebuilding the sample project when no
+ * Molis Work is running (`molis-work demo … --confirm`, whose running-Host path goes through the settings entry instead). The Home's permission
+ * library is opened for this write and let go; the next Host reads it when it starts.
+ */
+export async function recordShippedEnabledConsentAtHome(home: string, partitionId: string, pluginKeys: readonly string[]): Promise<void> {
+  const permissions = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, homePlugins: () => undefined }));
+  try { await recordShippedEnabledConsent(permissions.service, partitionId, pluginKeys); } finally { permissions.close(); }
 }

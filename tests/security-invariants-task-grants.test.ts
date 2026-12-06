@@ -52,7 +52,7 @@ function taskReader() {
     // `projects:settings` is held so that a plugin's set is refused for its audience, not for a permission it lacks.
     permissions: [{ permission: "agent:run", reason: "Run its background tasks" },
       { permission: "projects:settings", reason: "Reach the person's settings action, to be refused it" }],
-    capabilities: { provides: [], consumes: [agentTaskGrantActions.set.capability_id, agentTaskGrantActions.clear.capability_id, agentTaskGrantActions.list.capability_id, agentHostCapabilities.listActions.capability_id] },
+    capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [notes, loose, brief],
     read_groups: [{ group_id: "notes", title: "笔记", description: "这个插件的笔记", actions: [notes.capability_id] }],
     agent: { roles: [role("brief", { workspace: "business", execution: "read-only" }), role("operator", { workspace: "business", execution: "operate" }),
@@ -85,7 +85,7 @@ const changesChange: ActionDefinition = { ...shelfChange, capability_id: "taskch
 function plainPlugin(plugin_id: string, name: string, actions: readonly ActionDefinition[]): PluginDefinition {
   return { manifest: { plugin_uuid: plugin_id, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: name.toLowerCase() }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [...actions] },
+    permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [...actions] },
     async start() { return { kind: "app", actions: actions.map(action => ({ ...action, handle: () => ({}) })) }; } };
 }
 
@@ -321,7 +321,7 @@ test("S-task-grant-subjects only the person sets a task's grants; a plugin clear
     await assert.rejects(w.call(a.project, w.person(a.project, audience), agentTaskGrantActions.set, input), notOffered, audience);
   }
   const own = a.plugin.services!.actions!, control = { beforeEffect: async () => {} };
-  // The plugin's own call, as its Manifest consumes the action: the plugin audience is not offered it either.
+  // The plugin's own call to the action: the plugin audience is not offered it either.
   await assert.rejects(own.invoke(agentTaskGrantActions.set, input, control), notOffered, "plugin");
   assert.deepEqual(await w.records("agent:task:"), [], "no audience but the person's wrote anything");
   await a.set("daily", [a.group]);

@@ -110,7 +110,7 @@ test("relation actions preserve original receipts, direction, history, graph rul
 });
 
 test("APR-19 project rules share original history, live permissions and atomic platform save", async t => {
-  const configurer = callerPlugin("goalsconfigurer", "project", { "goals:read": true, "goals:write": true, "goals:decide": true });
+  const configurer = callerPlugin("goalsconfigurer", { "goals:read": true, "goals:write": true, "goals:decide": true });
   const f = await fixture(configurer); const { host, ref, project, caller, client, actions, snapshot, denied } = f;
   const served = await serveTestHost(t, { home: f.home, host });
   const page = projectRulesPage(served, project.project_id);

@@ -8,6 +8,7 @@ import {join} from 'node:path';
 import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-storage';
 import {codingManifest} from '@molis-ai/molis-work-plugin-coding';
 import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
+import {recordShippedEnabledConsentAtHome} from '@molis-ai/molis-work-app-local-host';
 import {createPrologueNodeAdapter,savedAgentHistoryView} from '@molis-ai/molis-work-service-agent-host';
 import {loopbackModel} from '@molis-ai/molis-work-test-kit';
 import {cloudFixture} from './testing.mjs';
@@ -48,6 +49,9 @@ test('S-116 PCSYNC-15/22/23 actual Coding sessions and complete saved plans cros
  await adapter.close();
  const check=()=>{},lease={userId:'alice',applicationId:'work',authOrigin:'https://auth.example.test',signal:new AbortController().signal,assertCurrent:check,accessToken:async()=>'alice'};
  await withMolisWorkProjectCatalog({homeDirectory:homes[1]},async catalog=>{await catalog.ensureSyncedProject({project_id:project.project_id,display_name:'Restored project',actor_id:'alice'},check);catalog.addProjectPlugin({project_id:project.project_id,plugin_id:'coding',actor_id:'alice'});});
+ // The person turned Coding on in each Home (batch 113 P3): its vcs:run is agreed as that enable records it, which writing the catalog
+ // directly does not, or Coding does not start.
+ for(const home of homes)await recordShippedEnabledConsentAtHome(home,project.project_id,['coding']);
  const runtimes=await Promise.all(homes.map(home=>runtimePersonalSync(home,space,check,{accessToken:async()=>'alice',authOrigin:'https://auth.example.test'})));t.after(async()=>{try{for(const runtime of runtimes)await runtime.close();}finally{rmSync(root,{recursive:true,force:true});}});const clients=runtimes.map(runtime=>runtime.sync);t.after(()=>clients.forEach(client=>client.close()));
  await Promise.all(clients.map(client=>client.refreshCatalog()));
  const coding=clients[0].status().collections.find(row=>row.selection.plugin_id===codingManifest.plugin_uuid&&row.selection.collection_id==='sessions');assert.ok(coding,JSON.stringify(clients[0].status()));assert.equal(clients[0].policy().selections.length,0);

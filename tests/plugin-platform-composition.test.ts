@@ -62,7 +62,7 @@ function manifestFor(input: {
       ...(hasOutputs ? [{ permission: "artifact:write", reason: "发布端口值" }] : []),
       ...(hasInputs ? [{ permission: "artifact:read", reason: "读取输入" }] : []),
     ],
-    capabilities: { provides: [], consumes: [] },
+    capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] },
     // Port values are process items: exchange data kept out of the 成果库 (artifact-positioning A2).
     process_items: {

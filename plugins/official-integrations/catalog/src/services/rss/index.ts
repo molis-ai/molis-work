@@ -31,7 +31,6 @@ export const rssIntegrationManifest = {
   ],
   capabilities: {
     provides: ["connector.driver.rss.v1", "signal.adapter.rss.v1"],
-    consumes: ["connector.host.v1", "listener.host.v1", "signals.command.v1"],
   },
   artifacts: { produces: [], consumes: [] },
   ui: { contributions: ["settings.integration.rss"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "rss" } },

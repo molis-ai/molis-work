@@ -31,7 +31,7 @@ function manifest(service_id: string): PluginManifest {
     plugin_uuid: "3e5e7162-8fb7-4112-b9b8-881f3babe2dc", version: "1.0.0", name: "Connection services", kind: "app",
     publisher: { publisher_id: "example", signature: "connection-services" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "connections:use", reason: "连接服务测试声明" }],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     connections: { slots: [{ slot_id: "account", service_id, reason: "读取账号" }] },
   } as PluginManifest;
 }

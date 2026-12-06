@@ -9,10 +9,10 @@ import { feedPresentation } from "./presentation.js";
 import { feedReconcileJob } from "./runtime-reconcile.js";
 import { feedWakeJob } from "./runtime-wake.js";
 import { FEED_PERMISSIONS } from "./permissions.js";
-import { FEED_ACTIONS, GOAL_CONTRACT, WAKE } from "./runtime-actions.js";
+import { FEED_ACTIONS, WAKE } from "./runtime-actions.js";
 import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT } from "./manifest-action-text.js";
-import { FEED_STAGE_INBOX_READ, feedQueryActions } from "./query-actions.js";
+import { feedQueryActions } from "./query-actions.js";
 import { feedRuntimeCaptureScene } from "./scenes.js";
 import { feedDemoSeedAction } from "./demo-seed.js";
 import { FEED_UI_CONTRIBUTION_ID } from "./ui.js";
@@ -35,7 +35,7 @@ export const feedManifest: PluginManifest = {
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: FEED_PERMISSIONS,
   // A Goal's material is read after the Goal itself has been read, as the caller (`feed.goals.context`).
-  capabilities: { provides: [], consumes: ["functions.authoring.create", "functions.authoring.list", "functions.authoring.get", "functions.authoring.update", "functions.authoring.preview", GOAL_CONTRACT.capability_id, FEED_STAGE_INBOX_READ.capability_id, "inbox.pages.generate"] },
+  capabilities: { provides: [] },
   presentation: feedPresentation,
   actions: localizeManifestActions(FEED_ACTIONS, ACTION_TEXT),
   demo_seed: { capability_id: feedDemoSeedAction.capability_id, version: feedDemoSeedAction.version },

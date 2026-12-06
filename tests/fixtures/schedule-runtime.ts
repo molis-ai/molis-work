@@ -3,7 +3,7 @@ import type { TestContext } from "node:test";
 import type { ActionDefinition, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginInstallRecords, scheduleServiceFor } from "@molis-ai/molis-work-app-local-host";
-import { reminderActions, scheduleActions, scheduledOperationActions, SCHEDULE_PLUGIN_ID } from "@molis-ai/molis-work-plugin-schedule";
+import { SCHEDULE_PLUGIN_ID } from "@molis-ai/molis-work-plugin-schedule";
 import { openTestHome } from "./test-home.js";
 import { createLocalFeedApplication } from "./feed-library.js";
 
@@ -21,7 +21,7 @@ export function scheduledOwnerPlugin(options: OwnerOptions = {}) {
   const definition: PluginDefinition = { manifest: { plugin_uuid: id, name: options.name ?? "定时笔记", version: "1.0.0", kind: "app",
     publisher: { publisher_id: "example", signature: "scheduled-owner" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: options.reschedule ? [{ permission: "schedule:write", reason: "Reschedule a skipped reminder" }] : [],
-    capabilities: { provides: [], consumes: [...Object.values(reminderActions), ...Object.values(scheduledOperationActions), ...(options.reschedule ? [scheduleActions.rescheduleReminder] : [])].map(item => item.capability_id) },
+    capabilities: { provides: [] },
     actions: [action], artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
     async start(value) { contexts.push(value); return { kind: "app", actions: [{ ...action, handle: async (caller, input) => { calls++; return execute(caller, input); } }] }; } };
   const context = (projectId?: string) => { const value = contexts.findLast(item => item.project_id === projectId); assert.ok(value); return value; };

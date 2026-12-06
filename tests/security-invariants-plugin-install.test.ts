@@ -13,6 +13,8 @@ import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord, PluginManifest, PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { capability, permissionScopeKey, permissionSubjectOf, type CallPrincipal, type PermissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { localPackageSignAction, type LocalPackageSignResult } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { ActionService, assertActionInput, compileActionSchema } from "@molis-ai/molis-work-kernel";
@@ -20,8 +22,8 @@ import { contentPackageDraft, skillFromFolder } from "@molis-ai/molis-work-plugi
 import { pluginTextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginTextOwnerOfPrefix } from "@molis-ai/molis-work-ui-host";
 import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
-import { MemoryPluginConsentLedger, SqlitePluginRuntimeRepository, pluginPackageSigningBytes, signPluginPackage, type PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
-import { DEMO_PROJECT_ID, HOST_PLUGIN_IDS, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, molisWorkHostProjectReference,
+import { MemoryPluginConsentLedger, SqlitePluginRuntimeRepository, pluginPackageSigningBytes, type PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
+import { createHostPermissions, recordInstallConsent, DEMO_PROJECT_ID, HOST_PLUGIN_IDS, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, molisWorkHostProjectReference,
   pluginConsentProvider, pluginInstallActions, pluginInstallProvider, runLocalPluginDevelopment, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
@@ -53,7 +55,7 @@ async function harness(ledger: PluginConsentLedger = new MemoryPluginConsentLedg
   const home = await mkdtemp(join(tmpdir(), "molis-work-install-"));
   const installed: Array<{ project: string; plugin: string }> = [];
   const projectRecords: PluginInstanceRecord[] = [];
-  const service = new PluginInstallService({ ledger, packages: new PluginPackageStore(home), now: () => AT,
+  const service = new PluginInstallService({ recordInstallConsent: async () => undefined, ledger, packages: new PluginPackageStore(home), now: () => AT,
     installInProject: async (project, release) => {
       installed.push({ project, plugin: release.pluginId });
       if (!recordInstalls) return;
@@ -284,61 +286,81 @@ function replaceSignedFile(bundle: PluginPackageBundle, path: string, contents: 
   file.content_base64 = Buffer.from(contents).toString("base64");
 }
 
-test("BL910-01 S-103 installed packages that declare terminal:run are refused at preview with the reason and no writes", async t => {
+test("BL910-01 S-103 an installed package that declares terminal:run previews with it on the sheet, writes nothing until the person agrees, and installs on agreement", async t => {
   const h = await harness(undefined, true), publisher = newPublisher();
   t.after(h.done);
-  const stopped = async (bundle: PluginPackageBundle) => {
-    await assert.rejects(h.service.preview({ bundle }, who), {
-      code: "plugin.declaration_invalid", kind: "invalid", message: /不能打开终端.*系统权限.*插件进程之外/,
-    });
+  // A code package installs into a project (a Home-scope one is refused at the preview for that reason alone, RAC-961), so the project
+  // app is the one that reaches the sheet here; the sheet's row is the same code for every package.
+  // The same rule as a plugin of the Host's build (总规范 §5.9 item 69): one declaration, one row on the sheet, one consent; no list of
+  // packages that may not ask.
+  const listed = async (bundle: PluginPackageBundle) => {
+    const { preview, preview_id } = await h.service.preview({ bundle }, who);
+    const row = preview.permissions.find(item => item.permission === "terminal:run");
+    assert.ok(row, "the terminal is its own row");
+    assert.equal(row.reason, "Open a terminal");
+    // What the platform says the terminal is (终端…运行程序) is the workbench's words beside this reason, in the person's language (RAC-405
+    // in plugin-trust-view.test.ts); the preview carries the permission and the package's reason only (batch 113 X-3).
+    assert.deepEqual(Object.keys(row).sort(), ["permission", "reason"]);
     h.nothingWritten();
+    return preview_id;
   };
-  for (const scope of ["project", "home"] as const) {
-    await t.test(`${scope} app`, async () => {
-      await stopped(signedPackage(publisher, (_files, manifest) => {
-        if (scope === "home") manifest.runtime = { scope };
-        manifest.permissions = [...manifest.permissions, terminalPermission()];
-      }));
-    });
-  }
-  await t.test("Home integration", async () => {
-    const bundle = integrationPackage(publisher), { manifest } = bundle.payload;
-    manifest.permissions = [...manifest.permissions, terminalPermission()];
-    replaceSignedFile(bundle, "manifest.json", JSON.stringify(manifest));
-    await stopped(signPluginPackage({ payload: bundle.payload, signature: null, publisher_key: null }, publisher.signer));
-  });
-  const ordinary = await h.service.preview({ bundle: signedPackage(publisher) }, who);
-  assert.deepEqual(ordinary.preview.permissions.map(item => item.permission), ["storage:private"]);
+  const bundle = signedPackage(publisher, (_files, manifest) => { manifest.permissions = [...manifest.permissions, terminalPermission()]; });
+  await assert.rejects(h.service.confirm({ preview_id: await listed(bundle), consent: false }, who), refused("plugin.consent_required"));
   h.nothingWritten();
+  await h.service.confirm({ preview_id: await listed(bundle), consent: true }, who);
+  assert.deepEqual(h.installed, [{ project: who.project_id, plugin: PACKAGE_PLUGIN_ID }]);
 });
 
-test("BL910-02 S-103 a terminal declaration cannot mask signature, publisher-key or package Manifest checks", async t => {
-  const h = await harness(), publisher = newPublisher();
+test("X-3 S-84 a package's own use of this computer's files and network, and a platform service it may use only on a stored allow, are agreed on the sheet and recorded once as lasting allows; a turned-off item stays off", async t => {
+  const h = await harness(undefined, true), publisher = newPublisher();
   t.after(h.done);
-  const bundle = signedPackage(publisher, (_files, manifest) => { manifest.permissions = [...manifest.permissions, terminalPermission()]; });
-  const tampered = structuredClone(bundle);
-  replaceSignedFile(tampered, PLUGIN_PACKAGE_FILES.entry, "export const operations = {};\n");
-  const mismatched = structuredClone(bundle);
-  replaceSignedFile(mismatched, "manifest.json", JSON.stringify({ ...mismatched.payload.manifest, name: "Different inside" }));
-  // The normal signer refuses inconsistent Manifests; construct the Ed25519 signature over these exact bytes.
-  mismatched.signature = { algorithm: "ed25519", value_base64: Buffer.from(publisher.signer.sign(pluginPackageSigningBytes(mismatched.payload))).toString("base64") };
-  const other = newPublisher();
-  for (const [candidate, code, message] of [
-    [{ ...bundle, signature: null, publisher_key: null }, "plugin.signature_invalid", /未签名/],
-    [tampered, "plugin.signature_invalid", /内容或签名已改变/],
-    [{ ...bundle, publisher_key: { algorithm: "ed25519", spki_base64: other.signer.public_key_spki_base64 } }, "plugin.signer_mismatch", /公钥/],
-    [mismatched, "plugin.package_invalid", /manifest\.json 不一致/],
-  ] as const) {
-    await assert.rejects(h.service.preview({ bundle: candidate }, who), { code, message });
-    h.nothingWritten();
-  }
-  const unrelated = signedPackage(publisher, (_files, manifest) => {
-    manifest.permissions = [...manifest.permissions, { permission: "network:any", reason: "Read network" }];
-  });
-  // Another permission is not the terminal's: the package previews, with the permission shown for the person's consent.
-  const previewed = await h.service.preview({ bundle: unrelated }, who);
-  assert.ok(previewed.preview.permissions.some(item => item.permission === "network:any"));
-  h.nothingWritten();
+  // Spec §3.4: the install sheet asks once; agreeing records `local:files` / `local:network` for the plugin's UUID in the Home scope, and each
+  // declared service of the install-consent list (`terminal:run`, `local-tools:read`) as `service:<permission>` in the space it is installed in,
+  // only where the item has no record yet, so a reinstall neither asks again nor turns back on what the person switched off.
+  // Both plugins run in the space (enabled), so a refusal below is the missing stored allow, not a disabled plugin (C-09/C-11).
+  const running = { enabledPluginIds: () => [PACKAGE_PLUGIN_ID, SECOND_PLUGIN_ID], manifest: () => undefined, grantsOf: () => undefined };
+  const permissions = createHostPermissions(h.home, { partition: id => id === who.project_id ? [running] : [], home: () => undefined });
+  t.after(() => permissions.close());
+  const terminal = (pluginUuid: string) => {
+    const principal = { kind: "plugin", plugin_uuid: pluginUuid } as CallPrincipal;
+    return permissions.service.check({ scope: { kind: "partition", partitionId: who.project_id }, subject: permissionSubjectOf(principal),
+      caller: { principal, project_id: who.project_id }, capability: capability.service("terminal:run"), effect: "exec" }).verdict;
+  };
+  const service = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore(h.home), now: () => AT,
+    installInProject: async () => undefined, installed: async () => [], control: async () => ({ state: "disabled" }),
+    recordInstallConsent: (manifest, projectId, caller) => recordInstallConsent(permissions.service, manifest, projectId, caller) });
+  const person = { ...signPerson, beforeEffect: async () => undefined };
+  const subjectKey = pluginSubjectKey(PACKAGE_PLUGIN_ID), home = { kind: "home" } as const, space = { kind: "partition", partitionId: who.project_id } as const;
+  const held = async (scopeKey: PermissionScopeKey) => (await permissions.service.listGrants({ scopeKey, subjectKey }, { page_size: 10 })).items
+    .map(row => `${row.capability}:${row.effect}:${row.source ?? ""}`).sort();
+  const bundle = signedPackage(publisher, (_files, manifest) => ({ ...manifest, permissions: [...manifest.permissions, terminalPermission()],
+    local_access: { files: true, network: true, reason_text: { literal: "Sync notes with a folder" } } }));
+  const listed = async () => {
+    const shown = await service.preview({ bundle }, who);
+    assert.deepEqual(shown.local_access, { files: true, network: true, reason: "Sync notes with a folder" });
+    return shown.preview_id;
+  };
+  await assert.rejects(service.confirm({ preview_id: await listed(), consent: false }, who, person), refused("plugin.consent_required"));
+  assert.deepEqual([...await held("home"), ...await held(permissionScopeKey(space))], [], "nothing is recorded without the person's agreement");
+  await service.confirm({ preview_id: await listed(), consent: true }, who, person);
+  assert.deepEqual(await held("home"), ["local:files:allow:install_consent", "local:network:allow:install_consent"]);
+  assert.deepEqual(await held(permissionScopeKey(space)), ["service:terminal:run:allow:install_consent"], "the service is agreed in the space it is installed in");
+  // What the terminal and local tools ask at every call (C-11): the agreed plugin passes; a running plugin in the same space that never had
+  // the agreement is refused, not let through by the space's default.
+  assert.equal(terminal(PACKAGE_PLUGIN_ID), "allow");
+  assert.equal(terminal(SECOND_PLUGIN_ID), "deny", "a same-space plugin without the agreement gets no terminal");
+  // The person turns network and the terminal off; installing the same package again keeps them off and adds no second allow.
+  await permissions.service.patchToggle(person, { scope: home, subjectKey, capability: "local:network", enabled: false });
+  await permissions.service.patchToggle(person, { scope: space, subjectKey, capability: "service:terminal:run", enabled: false });
+  assert.equal(terminal(PACKAGE_PLUGIN_ID), "deny", "turned off, the next check refuses (C-09)");
+  await service.confirm({ preview_id: await listed(), consent: true }, who, person);
+  const after = await held("home");
+  assert.equal(after.filter(row => row.startsWith("local:files:allow")).length, 1);
+  assert.ok(after.includes("local:network:deny:ui_toggle"), "the turned-off item keeps its deny");
+  assert.deepEqual(await held(permissionScopeKey(space)), ["service:terminal:run:deny:ui_toggle"], "the turned-off service keeps its deny");
+  // A package that declares neither shows no row and records nothing.
+  const plain = signedPackage(publisher);
+  assert.equal((await service.preview({ bundle: plain }, who)).local_access, undefined);
 });
 
 test("RAC-383 S-84 an unknown runtime scope is refused before signing with plugin.manifest_invalid, before anything is written", async () => {
@@ -653,44 +675,78 @@ test("RAC-382 S-84 confirming in a real Host installs the package and starts it 
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-/** A code package with these methods (Skills), each body at `skills/<skill_id>/SKILL.md`; `compatibleFrom` declares its upgrade. */
+/**
+ * A code package with these methods (Skills), each body at `skills/<skill_id>/SKILL.md`, and these roles (role id → its name and body), each
+ * with its own prompt at `prompts/<role_id>.md` (X-3); `compatibleFrom` declares its upgrade.
+ */
 const methodPackage = (publisher: ReturnType<typeof newPublisher>, options: { version: string; methods: ReturnType<typeof packageMethod>[]; bodies?: Record<string, string>;
-  compatibleFrom?: string[]; broken?: boolean }) => signedPackage(publisher, (files, manifest) => {
+  roles?: Record<string, { name: string; body: string }>; compatibleFrom?: string[]; broken?: boolean }) => signedPackage(publisher, (files, manifest) => {
   for (const entry of options.methods) files[entry.body!] = options.bodies?.[entry.body!] ?? "逐条核对可验证的事实。";
+  const roles = Object.entries(options.roles ?? {});
+  for (const [role_id, { body }] of roles) files[`prompts/${role_id}.md`] = body;
   if (options.broken) files[PLUGIN_PACKAGE_FILES.entry] = "throw new Error('signed-method startup failed');\n";
-  return { ...manifest, methods: options.methods, ...(options.compatibleFrom ? { upgrade_compatibility: { compatible_from_versions: options.compatibleFrom } } : {}) };
+  return { ...manifest, methods: options.methods, ...(options.compatibleFrom ? { upgrade_compatibility: { compatible_from_versions: options.compatibleFrom } } : {}),
+    ...(roles.length ? { agent: { roles: roles.map(([role_id, { name }]) => ({ role_id, version: 1, name, prompts: [role_id] })), prompts: roles.map(([prompt_id]) => ({ prompt_id, version: 1 })) } } : {}) };
 }, { version: options.version });
 
-// X-2a: a code package's signed bodies are its methods' (Skills); it ships no role material, so the body the preview shows is a Skill's.
-test("RAC-2640/2643 S-84 preview exposes each signed body and compares the complete installed text before confirmation", { skip: process.platform !== "darwin", timeout: 90_000 }, async () => {
+// A code package's signed bodies are its methods' (Skills) and its roles' prompts (X-3): the preview shows each, and the installed ones stay
+// registered until the person confirms.
+test("RAC-2640/2643 S-84 S-105 preview exposes each signed body and compares the complete installed text before confirmation", { skip: process.platform !== "darwin", timeout: 90_000 }, async () => {
   const h = await installedPackageHost(), publisher = newPublisher(), prefix = "😀".repeat(200);
   const shared = (version: number) => packageMethod("shared", "共享名称", "审阅", { version });
-  const base = { version: "1.1.0", methods: [shared(1), packageMethod("removed-method", "将被移除", "核对")], bodies: { "skills/shared/SKILL.md": prefix + "旧尾部" } };
+  const base = { version: "1.1.0", methods: [shared(1), packageMethod("removed-method", "将被移除", "核对")], bodies: { "skills/shared/SKILL.md": prefix + "旧尾部" },
+    roles: { reviewer: { name: "审阅角色", body: prefix + "旧尾部" }, leaving: { name: "将移除角色", body: "将移除的角色正文" } } };
   try {
     const first = methodPackage(publisher, base);
     const peek = await h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version }, { bundle: first }) as PluginInstallPreviewResult;
     // SKP-01: a method is a Skill and is listed in `skills`, off until the person turns it on.
     assert.deepEqual(peek.skills?.map(item => [item.skill_id, item.name, item.change, item.state]), [["shared", "共享名称", undefined, "off"], ["removed-method", "将被移除", undefined, "off"]]);
     assert.equal(peek.skills![0]!.excerpt, prefix, "200 code points, without splitting surrogate pairs");
+    assert.deepEqual(peek.agent_prompts?.map(item => [item.prompt_id, item.title, item.change, item.excerpt]),
+      [["reviewer", "审阅角色", undefined, prefix], ["leaving", "将移除角色", undefined, "将移除的角色正文"]], "a role's prompt is listed by the role's name, its opening cut as a Skill's");
     assert.equal(peek.preview.publisher_signature, publisher.identity); assert.equal(peek.preview.version, "1.1.0");
     assert.deepEqual(await h.plugins(), []);
     await assert.rejects(h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id, version: 3 }, { bundle: first }));
     await assert.rejects(h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id, version: 4 }, { bundle: first }));
     await h.install(first);
     const next = methodPackage(publisher, { version: "1.2.0", compatibleFrom: ["1.1.0"], methods: [shared(2), packageMethod("new-method", "新增方法", "整理")],
-      bodies: { "skills/shared/SKILL.md": prefix + "新尾部", "skills/new-method/SKILL.md": "<script>仅为文本</script>" } });
+      bodies: { "skills/shared/SKILL.md": prefix + "新尾部", "skills/new-method/SKILL.md": "<script>仅为文本</script>" },
+      roles: { reviewer: { name: "审阅角色", body: prefix + "新尾部" }, joining: { name: "新增角色", body: "<b>仅为文本</b>" } } });
     const preview = await h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version }, { bundle: next }) as PluginInstallPreviewResult;
     // RAC-2643: a changed tail beyond the displayed 200 code points still changes the upgrade preview.
     assert.deepEqual(preview.skills?.map(item => [item.skill_id, item.name, item.change, item.excerpt]), [["shared", "共享名称", "body_changed", prefix],
       ["new-method", "新增方法", "added", "<script>仅为文本</script>"], ["removed-method", "将被移除", "removed", "逐条核对可验证的事实。"]]);
+    assert.deepEqual(preview.agent_prompts?.map(item => [item.prompt_id, item.title, item.change, item.excerpt]), [["reviewer", "审阅角色", "body_changed", prefix],
+      ["joining", "新增角色", "added", "<b>仅为文本</b>"], ["leaving", "将移除角色", "removed", "将移除的角色正文"]]);
     assert.equal((await h.plugins())[0]!.version, "1.1.0", "preview keeps the installed version");
     const offered = () => homeAgentDefinitions(h.home).methods().filter(item => item.owner_id === PACKAGE_PLUGIN_ID).map(item => [item.skill_id, item.version, item.source.kind === "plugin" && item.source.plugin_version]);
     assert.deepEqual(offered(), [["shared", 1, "1.1.0"], ["removed-method", 1, "1.1.0"]]);
+    const roles = () => homeAgentDefinitions(h.home).offeredRoles().filter(role => role.owner_id === PACKAGE_PLUGIN_ID);
+    const roleBodies = () => roles().map(role => [role.role_id, role.name, role.source.kind === "plugin" && role.source.plugin_version,
+      homeAgentDefinitions(h.home).roleMaterial(role.install_id, role.owner_id, role.role_id, undefined, "package").body]);
+    assert.deepEqual(roleBodies(), [["reviewer", "审阅角色", "1.1.0", prefix + "旧尾部"], ["leaving", "将移除角色", "1.1.0", "将移除的角色正文"]], "the preview keeps the installed roles");
     await h.client.invoke(h.person, { capability_id: pluginInstallActions.confirm.capability_id, version: 1 }, { preview_id: preview.preview_id, consent: true });
     assert.equal((await h.plugins())[0]!.version, "1.2.0");
     assert.deepEqual(offered(), [["shared", 2, "1.2.0"], ["new-method", 1, "1.2.0"]]);
+    const upgraded = [["reviewer", "审阅角色", "1.2.0", prefix + "新尾部"], ["joining", "新增角色", "1.2.0", "<b>仅为文本</b>"]];
+    assert.deepEqual(roleBodies(), upgraded);
     await assert.rejects(h.install(methodPackage(publisher, { version: "1.3.0", compatibleFrom: ["1.2.0"], broken: true, methods: [shared(3)], bodies: { "skills/shared/SKILL.md": "未成功的新正文" } })));
     assert.deepEqual(offered(), [["shared", 2, "1.2.0"], ["new-method", 1, "1.2.0"]], "a failed upgrade leaves the installed version's bodies");
+    assert.deepEqual(roleBodies(), upgraded, "a failed upgrade leaves the installed version's roles");
+  } finally { await h.close(); }
+});
+
+// X-3 (security review 12-05 item 1): an empty prompt body is the author's unfinished draft (decision 70), so it is neither refused when the
+// package is read (RAC-2636 in security-invariants-sandbox-agent-bodies) nor when the installed plugin starts and registers its roles.
+test("RAC-2636 X-3 S-105 a package whose role prompt is empty installs and starts: the role is registered with its body as written", { skip: process.platform !== "darwin", timeout: 90_000 }, async () => {
+  const h = await installedPackageHost(), publisher = newPublisher();
+  try {
+    await h.install(methodPackage(publisher, { version: "1.0.0", methods: [packageMethod("shared", "共享名称", "审阅")],
+      roles: { reviewer: { name: "审阅角色", body: "" }, checker: { name: "核对角色", body: "逐项核对。" } } }));
+    assert.deepEqual((await h.plugins()).map(row => row.state), ["running"], "it installs and runs");
+    const roles = homeAgentDefinitions(h.home).offeredRoles().filter(role => role.owner_id === PACKAGE_PLUGIN_ID);
+    assert.deepEqual(roles.map(role => [role.role_id, homeAgentDefinitions(h.home).roleMaterial(role.install_id, role.owner_id, role.role_id, undefined, "package").body]),
+      [["reviewer", ""], ["checker", "逐项核对。"]], "both roles are registered, the empty one as written");
   } finally { await h.close(); }
 });
 
@@ -699,15 +755,18 @@ test("D0246 D0247 S-84 complete signed bodies and changed tails are reviewed on 
   const h = await harness(), publisher = newPublisher(), prefix = "😀".repeat(200);
   const shared = (version: number) => packageMethod("shared", "共享名称", "审阅", { version });
   try {
-    const first = methodPackage(publisher, { version: "1.1.0", methods: [shared(1)], bodies: { "skills/shared/SKILL.md": prefix + "旧尾部" } });
+    const first = methodPackage(publisher, { version: "1.1.0", methods: [shared(1)], bodies: { "skills/shared/SKILL.md": prefix + "旧尾部" }, roles: { reviewer: { name: "审阅角色", body: prefix + "旧尾部" } } });
     const initial = await h.service.preview({ bundle: first }, who);
     assert.equal(initial.skills![0]!.excerpt, prefix);
+    assert.equal(initial.agent_prompts![0]!.excerpt, prefix);
     assert.equal(await confirmIn(h.service)(first), "installed");
     h.projectRecords.push(installRecord(readCodePackage(first.payload).manifest));
-    const next = methodPackage(publisher, { version: "1.2.0", compatibleFrom: ["1.1.0"], methods: [shared(2)], bodies: { "skills/shared/SKILL.md": prefix + "新尾部" } });
+    const next = methodPackage(publisher, { version: "1.2.0", compatibleFrom: ["1.1.0"], methods: [shared(2)], bodies: { "skills/shared/SKILL.md": prefix + "新尾部" },
+      roles: { reviewer: { name: "审阅角色", body: prefix + "新尾部" } } });
     const preview = await h.service.preview({ bundle: next }, who);
     assert.equal(preview.skills![0]!.excerpt, prefix);
     assert.equal(preview.skills![0]!.change, "body_changed", "the whole body is compared, not the excerpt");
+    assert.deepEqual([preview.agent_prompts![0]!.excerpt, preview.agent_prompts![0]!.change], [prefix, "body_changed"], "a role's whole prompt is compared, not the excerpt");
     // SKC-04: a changed body keeps no version the running rounds froze.
     const sameVersion = methodPackage(publisher, { version: "1.2.0", compatibleFrom: ["1.1.0"], methods: [shared(1)], bodies: { "skills/shared/SKILL.md": prefix + "新尾部" } });
     await assert.rejects(h.service.preview({ bundle: sameVersion }, who), refused("plugin.declaration_invalid"));

@@ -373,10 +373,6 @@
       "count": 2,
       "remove_by": "C 线（合同台）；113-8 收官前清零"
     },
-    "packages/contracts/src/platform/plugin-trust.ts": {
-      "count": 1,
-      "remove_by": "C 线（合同台）；113-8 收官前清零"
-    },
     "packages/contracts/src/platform/plugin-vcs.ts": {
       "count": 1,
       "remove_by": "C 线（合同台）；113-8 收官前清零"

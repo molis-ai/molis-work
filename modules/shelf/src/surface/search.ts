@@ -14,11 +14,12 @@ const withActionText = <I, O>(definition: ActionDefinition<I, O>, slug: string):
 
 /**
  * Shelf's part in the system search. Original files stay on the shelf; only text the shelf already shows is indexed.
- * Materials reach as far as `shelf.items.read` does. Clipboard history stays with the local person, like every other
+ * Materials reach as far as `shelf.items.read` does (no plugins: the shelf is the person's Home-wide store, not a space's). Clipboard history stays with the local person, like every other
  * clipboard action, so it is its own source open to `user` only: no Agent, workflow or external client finds it.
  */
-export const shelfSearchEntriesAction = withActionText(defineSearchEntriesAction("shelf.search.entries", 1,
-  [{ kind: "shelf_item", title: "置物架材料", surface: "shelf" }], "置物架材料", ["shelf:read"], "home"), "search-entries");
+const entries = defineSearchEntriesAction("shelf.search.entries", 1,
+  [{ kind: "shelf_item", title: "置物架材料", surface: "shelf" }], "置物架材料", ["shelf:read"], "home", ["user", "agent", "workflow", "mcp"]);
+export const shelfSearchEntriesAction = withActionText({ ...entries, action: { ...entries.action, space: "home" as const } }, "search-entries");
 export const shelfClipboardSearchEntriesAction = withActionText(defineSearchEntriesAction("shelf.clipboard.search.entries", 1,
   [{ kind: "shelf_clip", title: "剪贴板", surface: "shelf" }], "剪贴板", ["shelf:read"], "home", ["user"]), "clipboard-search-entries");
 
@@ -28,7 +29,7 @@ export const shelfClipboardSearchEntriesAction = withActionText(defineSearchEntr
  */
 const reader = defineSubjectContextAction("shelf.subject.read", 1, "shelf_item", "置物架材料", ["shelf:read"], "home");
 export const shelfSubjectAction: ActionDefinition<{ subject_id: string }, ActionSubjectContext> = withActionText(
-  { ...reader, action: { ...reader.action, execution: { cost: "none" }, audiences: ["user", "workflow", "agent", "mcp"] } },
+  { ...reader, action: { ...reader.action, execution: { cost: "none" }, audiences: ["user", "workflow", "agent", "mcp"], space: "home" } },
   "subject-read",
 );
 

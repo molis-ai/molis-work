@@ -44,7 +44,7 @@ export const workBriefManifest: PluginManifest = {
   overview_projection: { kinds: ["brief"], refresh: {} },
   home: { refresh: {} },
   sync: workBriefSync,
-  capabilities: { provides: [], consumes: ["search.references"] },
+  capabilities: { provides: [] },
   artifacts: {
     produces: [{ artifact_type_id: BRIEF_ARTIFACT_TYPE_ID, schema_version: BRIEF_ARTIFACT_SCHEMA_VERSION, title: "简报", title_text: { key: "work-brief.artifacts.type-title" },
       preview: { capability_id: briefArtifactPreview.capability_id, version: briefArtifactPreview.version } }],

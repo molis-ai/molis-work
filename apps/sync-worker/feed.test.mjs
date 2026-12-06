@@ -9,7 +9,7 @@ import {ensureStorageSpace,personalStorageSpace,runWithMolisWorkHome,createEvide
 import {SignalsModule,SourcesModule,FeedModule,fromProjectConnection} from '@molis-ai/molis-work-plugin-feed/store';
 import {feedLedgerPort} from '../../tests/fixtures/feed-ledger.ts';
 import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
-import {LocalProjectDatabase} from '@molis-ai/molis-work-app-local-host';
+import {LocalProjectDatabase,recordShippedEnabledConsentAtHome} from '@molis-ai/molis-work-app-local-host';
 import {createDemoFeedApplication} from '../../tests/fixtures/feed-assembly.ts';
 import {cloudFixture} from './testing.mjs';
 
@@ -32,6 +32,9 @@ test('PCSYNC-01/11/12/15/22 Messages and exact evidence cross actual Host/Rust/D
  materialOwner.commands.upsertMaterial({project_id:p.project_id,item_id:item.item_id,material_id:'material',canonical_url:'https://example.test/item',title:'Original',source_name:'Fixture',published_at:at,preview:'Saved preview',content_hash:'provider-fixed-hash',content_ref:ref,content_available:true,content_type:'text/markdown',character_count:text.length,captured_at:at,provenance:{fixture:true},imported_at:at,updated_at:at});
  // The other device explicitly opens the known project before passive synchronization discovery.
  await withMolisWorkProjectCatalog({homeDirectory:homes[1]},async c=>{await c.ensureSyncedProject({project_id:p.project_id,display_name:p.display_name,actor_id:'alice'},()=>{});c.addProjectPlugin({project_id:p.project_id,plugin_id:'feed',actor_id:'alice'});});
+ // The person turned Feed on in both Homes (batch 113 P3): what it uses only on a stored allow (the account use its body-reference job runs
+ // with) is agreed as their enable records it, which writing the catalog directly does not.
+ for(const home of homes)await recordShippedEnabledConsentAtHome(home,p.project_id,['feed']);
  for(const home of homes)runtimes.push(await runtimePersonalSync(home,space,()=>{},{authOrigin:'https://auth.example.test',accessToken:async()=>'alice'}));
  const clients=runtimes.map(runtime=>runtime.sync);
  const select=id=>{const collection=feedManifest.sync.collections.find(row=>row.id===id);assert.ok(collection);return {plugin_id:feedManifest.plugin_uuid,publisher_id:feedManifest.publisher.publisher_id,publisher_signature:feedManifest.publisher.signature,collection_id:id,schema_version:collection.schema_version};};

@@ -2,6 +2,7 @@ import { ActionError, type ActionCallContext, type ActionClient, type ActionRefe
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginInstanceRecord, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ScheduleActionOwner } from "@molis-ai/molis-work-service-scheduler";
+import { hostServiceEffect } from "./plugin-service-permissions.js";
 
 export interface PluginSchedulerPorts {
   readonly client: ActionClient;
@@ -45,7 +46,8 @@ export function pluginSchedulerOwner(manifest: PluginManifest, context: PluginSt
     }
     for (const permission of permissions) {
       context.requireGrant(permission);
-      if (!record.grants.includes(permission)) throw new ActionError("actions.forbidden", "调度任务的授权已经撤销");
+      // A platform service is the permission service's to answer, live, in `requireGrant`; a string the plugin names itself is its installation's grants, read again here.
+      if (hostServiceEffect(permission) === undefined && !record.grants.includes(permission)) throw new ActionError("actions.forbidden", "调度任务的授权已经撤销");
     }
   };
   const definitionFor = (reference: ActionReference) => {
@@ -59,7 +61,7 @@ export function pluginSchedulerOwner(manifest: PluginManifest, context: PluginSt
   const owner: ScheduleActionOwner = {
     plugin_id: manifest.plugin_uuid, install_id: context.install_id, installation_generation: generation,
     actions: declarations.map(item => item.action), assertCurrent: assertAction,
-    async invoke(reference, input, control) {
+    async invoke(reference, input, control, binding) {
       const definition = definitionFor(reference);
       const check = () => { control.beforeEffect(); assertAction(reference); };
       check();
@@ -71,7 +73,16 @@ export function pluginSchedulerOwner(manifest: PluginManifest, context: PluginSt
         const result = await ports.client.invoke({ actor_id: ports.plugin_caller.actor_id, project_id: ports.plugin_caller.project_id,
           audience: "plugin", principal: { kind: "plugin", plugin_uuid: ports.plugin_caller.plugin_id }, permissions: context.grants, host_plugin: ports.plugin_caller, plugin_install_id: context.install_id, signal: control.signal,
           allowed_actions: [action], validate_authority: check, assert_authority_current: check,
-        }, { ...definition, provider_id: ports.provider_id }, input);
+          // The plugins the call that registered it came through (kept with the wakeup): each wakeup still answers to them (C-11).
+          ...(binding.enclosing_plugins?.length ? { enclosing_plugins: binding.enclosing_plugins } : {}),
+        }, { ...definition, provider_id: ports.provider_id }, input).catch((error: unknown) => {
+          // Refused because of a plugin it was registered through (switched off, removed, or no longer allowed what the wakeup names): the
+          // wakeup's record says so, instead of failing as if the plugin itself were at fault (统筹 12-05 security review).
+          if (binding.enclosing_plugins?.length && error instanceof ActionError && error.code === "actions.plugin_permission") {
+            throw new ActionError("actions.plugin_permission", "登记这个定时时所在调用来自的插件已停用、已卸载，或不再允许这项操作", { details: { enclosing_plugins: [...binding.enclosing_plugins] } });
+          }
+          throw error;
+        });
         check();
         if (result === undefined) { accepted = true; return; }
         if (!result || typeof result !== "object" || Array.isArray(result)) throw new ActionError("actions.output_invalid", "定时动作没有返回有效回执");

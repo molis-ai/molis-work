@@ -82,7 +82,6 @@ function originalRecordKey(value: unknown): string {
 
 /** Bind authority from the actual running action, never a caller-shaped business argument. */
 export function createPluginMaterialsClient(manifest: Pick<PluginManifest, "plugin_uuid" | "permissions">, port: PluginMaterialsPort, gate: PluginMaterialsGate): PluginMaterialsClient {
-  const declared = (permission: string) => manifest.permissions.some(item => item.permission === permission);
   async function run<T>(permission: string, request: PluginMaterialRequest & Pick<PluginMaterialSourceRequest, "allowedDomains">, invoke: (options: PluginMaterialsDispatch, caller: ActionExecutionContext) => Promise<T>, writes = false): Promise<T> {
     const scope = currentPluginAction();
     if (!scope || !inPluginInstance(scope, gate)) throw errors.materials_action_required("材料只能在本插件自己的动作里读取");
@@ -102,28 +101,27 @@ export function createPluginMaterialsClient(manifest: Pick<PluginManifest, "plug
     return result;
   }
   const originalKey = (record_key: unknown): PluginOriginalFileKey => ({ plugin_id: manifest.plugin_uuid, install_id: gate.install_id, project_id: gate.project_id, record_key: originalRecordKey(record_key) });
-  const original = declared("materials:original") ? port : undefined;
   const attachmentOwner = (): PluginAttachmentOwner => ({ plugin_id: manifest.plugin_uuid, install_id: gate.install_id, project_id: gate.project_id });
   return Object.freeze({
-    ...(declared("materials:read") ? { extract: (source: MaterialSource, request: PluginMaterialRequest = {}) =>
+    extract: (source: MaterialSource, request: PluginMaterialRequest = {}) =>
       run("materials:read", request, options => port.extract(source, options)),
-      readDocuments: (files: readonly MaterialUpload[], request: PluginMaterialDocumentsRequest = {}) =>
-        run("materials:read", request, options => port.readDocuments(files, options)) } : {}),
-    // A fact about the machine, not about a material: no action, nothing read, nothing written. The declaration and the grant still apply.
-    ...(declared("materials:read") && port.imageTextAvailable ? { imageTextAvailable: () => {
+    readDocuments: (files: readonly MaterialUpload[], request: PluginMaterialDocumentsRequest = {}) =>
+      run("materials:read", request, options => port.readDocuments(files, options)),
+    // A fact about the machine, not about a material: no action, nothing read, nothing written. The permission service is still asked.
+    ...(port.imageTextAvailable ? { imageTextAvailable: () => {
       gate.assertActive(); gate.requireGrant("materials:read");
       return port.imageTextAvailable!();
     } } : {}),
     // A conversation attachment is this installation's, in this project: the owner comes from the activation, never from an argument.
-    ...(declared("materials:read") && port.attach ? { attach: (upload: MaterialUpload, request: ConversationAttachmentUploadRequest = {}) =>
+    ...(port.attach ? { attach: (upload: MaterialUpload, request: ConversationAttachmentUploadRequest = {}) =>
       run("materials:read", { signal: request.signal }, options => port.attach!(attachmentOwner(), upload, { ...options, expected_kind: request.expected_kind }), true) } : {}),
-    ...(declared("materials:read") && port.readAttachment ? { readAttachment: (ref: MaterialRef, request: ConversationAttachmentRequest) =>
+    ...(port.readAttachment ? { readAttachment: (ref: MaterialRef, request: ConversationAttachmentRequest) =>
       run("materials:read", { signal: request?.signal }, options => port.readAttachment!(attachmentOwner(), ref, { as: request?.as === "image" ? "image" : "text" }, options)) } : {}),
-    ...(declared("materials:fetch") ? { readSource: (url: string, request: PluginMaterialRequest & Pick<PluginMaterialSourceRequest, "allowedDomains"> = {}) =>
-      run("materials:fetch", request, (options, caller) => port.readSource(url, options, caller)) } : {}),
-    ...(declared("materials:fetch_local") && port.readLocalPage ? { readLocalPage: (url: string, request: PluginLocalPageRequest = {}) =>
+    readSource: (url: string, request: PluginMaterialRequest & Pick<PluginMaterialSourceRequest, "allowedDomains"> = {}) =>
+      run("materials:fetch", request, (options, caller) => port.readSource(url, options, caller)),
+    ...(port.readLocalPage ? { readLocalPage: (url: string, request: PluginLocalPageRequest = {}) =>
       run("materials:fetch_local", { signal: request.signal }, options => port.readLocalPage!(url, options)) } : {}),
-    ...(original?.claimOriginal ? { claimOriginal: async (record_key: string) => {
+    ...(port.claimOriginal ? { claimOriginal: async (record_key: string) => {
       const key = originalKey(record_key);
       await run("materials:original", {}, async (options, caller) => {
         // Only the person's own operation, through the Host's entry of this installation, can have offered a file: a call a plugin made
@@ -132,20 +130,20 @@ export function createPluginMaterialsClient(manifest: Pick<PluginManifest, "plug
         if (caller.audience !== "user" || !offered || offered.install_id !== gate.install_id) {
           throw errors.materials_original_not_offered("这次操作没有经宿主入口交给本插件的原始文件");
         }
-        await original.claimOriginal!(key, offered.path, options);
+        await port.claimOriginal!(key, offered.path, options);
       }, true);
     } } : {}),
-    ...(original?.readOriginal ? { readOriginal: async (record_key: string, request: PluginOriginalRequest = {}): Promise<PluginOriginalContent> => {
+    ...(port.readOriginal ? { readOriginal: async (record_key: string, request: PluginOriginalRequest = {}): Promise<PluginOriginalContent> => {
       const key = originalKey(record_key);
-      return { bytes: await run("materials:original", { signal: request.signal }, options => original.readOriginal!(key, { ...options, maxBytes: request.maxBytes })) };
+      return { bytes: await run("materials:original", { signal: request.signal }, options => port.readOriginal!(key, { ...options, maxBytes: request.maxBytes })) };
     } } : {}),
-    ...(original?.readOriginalRange ? { readOriginalRange: async (record_key: string, request: PluginOriginalRangeRequest): Promise<PluginOriginalRangeContent> => {
+    ...(port.readOriginalRange ? { readOriginalRange: async (record_key: string, request: PluginOriginalRangeRequest): Promise<PluginOriginalRangeContent> => {
       const key = originalKey(record_key), { offset, length, revision } = request;
-      return run("materials:original", { signal: request.signal }, options => original.readOriginalRange!(key, { ...options, offset, length, revision }));
+      return run("materials:original", { signal: request.signal }, options => port.readOriginalRange!(key, { ...options, offset, length, revision }));
     } } : {}),
-    ...(original?.releaseOriginal ? { releaseOriginal: async (record_key: string) => {
+    ...(port.releaseOriginal ? { releaseOriginal: async (record_key: string) => {
       const key = originalKey(record_key);
-      await run("materials:original", {}, options => original.releaseOriginal!(key, options), true);
+      await run("materials:original", {}, options => port.releaseOriginal!(key, options), true);
     } } : {}),
   });
 }

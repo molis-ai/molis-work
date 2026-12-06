@@ -11,6 +11,7 @@
 | `audiences` | 谁能看见并调用：`user`、`agent`、`workflow`、`mcp`、`plugin` |
 | `effect` | 必写。调用它做了什么：`read`（只读）、`local_write`（改本机数据，改了能改回来或能重建）、`exec`（在本机起进程）、`external_send`（发出 Home，不能撤回）、`destructive`（删了找不回） |
 | `plugin: false` | 即使给了 agent，也不给生成插件 |
+| `space` | 可选。`personal`：读写本人自己的东西（只在个人空间），插件只有在个人空间启用才按默认放行；`home`：读写本人 Home 范围的东西（连上的账号、置物架等），插件只有在 Home 启用才放行，项目里的插件一律拒。由统一权限服务判断，不用再写 `plugin: false` |
 
 平台不按名字推断 `effect`：缺了或写错，Manifest 校验直接报出来。`createActionDefinition(id, shape, …)` 的 `shape` 写 `"query"` 或上面五类之一。按真实后果写：移除一个标签、移入可恢复的回收站是 `local_write`；真删且产品里没有恢复入口是 `destructive`。`destructive` 与 `external_send` 不能声明 `undo`。`external: true`（把内容发出 Home）是另一个字段，不等于 `external_send`。
 
@@ -25,6 +26,8 @@
 - 写入要算在某个 Runtime 会话名下的，声明 `authorship: "session"`：经 MCP 调用必须带稳定会话，作者从 `caller.audit_actor_id` 读。
 - 处理器里等模型或外部服务的，声明 `scheduling: "concurrent"`，并在返回后 `await caller.beforeEffect()`、按读取时的版本提交。
 - **决定 70 口径（`113-3`/`113-5` 落地）**：同一分区内已启用插件引用其他已启用插件、工具、平台服务或已连 MCP 时，除 Bucket C 安全底线（`C-01..C-12`，含 `C-08` 外部/破坏写）外默认以当前插件权限直接放行（`via: "scope_default"`），不再要求 `consumes` 或微权限二次白名单；授权按稳定 `plugin:<plugin_uuid>` 长期持久有效（卸载重装不清理），移除运行期 `output_invalid_after_effect` 强校验与 `additionalProperties: false` 闭集锁，不再以插件版本或 Manifest 指纹作废授权。
+- **平台服务（第 113 批 P3）**：宿主按 `service:<Manifest 许可名>` 问，效果由一张服务表定（`apps/local-host/src/plugin-service-permissions.ts`）。读与本机普通写（含 `model:invoke`、`agent:run`、生图）按 `scope_default` 放行；跑命令或本机工具（`exec`）、外发（`external_send`，如 `sources:*`、`connections:use`、`materials:fetch`）只认插件持有的——Manifest 声明并在安装时同意，运行中不弹卡。这一步是通用的：本人安装、在空间里启用或添加时记进统一权限服务；Home 级插件（自带的与装进来的一样）在这个 Home 第一次启用时按它自己的 Manifest 记在 Home 范围。本人在权限服务里撤销的保持撤销，再启用也不重开。调用别的插件声明了这类许可的动作，同样要本插件自己持有，否则目录里显示不可用、调用拒为 `actions.plugin_permission`。计费服务不再另问调用者：网关按动作声明向本人、Agent 与客户端展示并核对。
+- One action the person turned off (batch 113 P3, U8): the person can turn off a single action of another plugin for your plugin in a space. That is stored as a deny for `action:<capability_id>` under your plugin; the call is refused with `actions.plugin_permission` and the provider never runs, while every other action in the space still passes on `scope_default`. Reinstalling or re-enabling does not clear it; only the person turning it back on does. Treat that refusal like any other unavailable action.
 - 结果合同在 `113-5` 前现役测试仍按当前合同校验；开发前阶段直接修改 v1 现状与所有读写消费者，不做旧数据迁移，schema 里不留历史取值。
 
 ## 声明有限委托范围

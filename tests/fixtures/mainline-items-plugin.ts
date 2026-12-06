@@ -50,7 +50,7 @@ export function notesPlugin() {
   const definition: PluginDefinition = { manifest: { plugin_uuid: NOTES_PLUGIN_ID, version: "1.0.0", name: "notes", kind: "app",
     publisher: { publisher_id: "example", signature: "notes" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: READ, reason: "读笔记" }, { permission: WRITE, reason: "写笔记" }],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     actions: [reader, memoReader, values, create, related, next], presentation },
   async start() {
     const note = (id: string) => { const found = state.notes.get(id); if (!found) throw new ActionError("notes.missing", "没有这条笔记", { kind: "not_found" }); return found; };

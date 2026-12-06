@@ -22,7 +22,8 @@ import { gitHomeHost } from "./fixtures/git-home-host.js";
 // an Agent round may also run in a worktree the Host made of the output, and its record names that worktree.
 
 /** What Git's staging, operation and read actions declare (batch 109-2): a caller holds them, and Git, not the caller, holds the review kinds. */
-const GRANTS = ["artifact:read", "artifact:write", "storage:private", "workspace:read"];
+// What Git's actions name, vcs:run among them since batch 113 #2627: the caller holds them itself.
+const GRANTS = ["artifact:read", "artifact:write", "storage:private", "workspace:read", "vcs:run"];
 const INPUT_ONLY = { code: "projects.directory_input_only" };
 
 /**
@@ -48,8 +49,7 @@ async function openHost(t: TestContext) {
   const ids: Record<string, string> = { output: f.workspaceId, input: inputId };
   const store = new LocalProjectDatabase(join(f.root, "plugins.sqlite"));
   t.after(() => store.close());
-  const plugin = callerPlugin("git-writer", "project", Object.fromEntries(GRANTS.map(grant => [grant, false])),
-    [gitActions.prepareIndex.capability_id, gitActions.prepareOperation.capability_id, gitActions.inspect.capability_id]);
+  const plugin = callerPlugin("git-writer", Object.fromEntries(GRANTS.map(grant => [grant, false])));
   await startPlugin(f.host, f.reference, store, plugin, { grants: GRANTS, dependencies: f.host.client(f.reference) });
   const actions = plugin.actions(f.projectId);
   return {
@@ -175,7 +175,7 @@ async function openAgentHost(t: TestContext) {
     read: unused, control: unused, readCommandOutput: unused, observe() { throw new Error("Not used by this fixture"); },
   };
   composition.agentHost.register(runtime);
-  const plugin = withReaderRole(callerPlugin("output-only-agent", "project", {}, [agentHostCapabilities.createSession.capability_id, agentHostCapabilities.startRun.capability_id]));
+  const plugin = withReaderRole(callerPlugin("output-only-agent", {}));
   await startPlugin(host, reference, store, plugin);
   const context = plugin.context("project");
   owner = { project_id: "project", plugin_id: plugin.id, install_id: context.install_id, actor_id: context.actor_id! };

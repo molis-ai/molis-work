@@ -10,7 +10,8 @@ import { DEMO_PROJECT_ID, MolisWorkLocalHost, molisWorkHostProjectReference, see
 import { UNMARKED_IMAGES_NOTE } from "@molis-ai/molis-work-service-agent-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { hostCompleteText, type HostCompleteText, type HostTextReceipt } from "@molis-ai/molis-work-app-local-host";
-import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { recordInstallConsent, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { inboxManifest } from "@molis-ai/molis-work-plugin-inbox";
 import { lingguangActions, LINGGUANG_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-lingguang";
 import { feedInformationPlanAction } from "@molis-ai/molis-work-plugin-feed";
 import { readRecords } from "@molis-ai/molis-work-service-observation";
@@ -87,6 +88,9 @@ test("B42-F01 Skills and Feed use the same work records for their Prologue recei
   for (const plugin_id of ["inbox", "feed"]) {
     if (!f.catalog.listProjectPlugins(project_id).includes(plugin_id)) f.catalog.addProjectPlugin({ project_id, plugin_id, actor_id: "test" });
   }
+  // The person turned Inbox on (batch 113 P3): its connections:use is agreed as that enable records it, which writing the catalog
+  // directly does not, or Inbox does not start.
+  await recordInstallConsent(f.host.permissions!.service, inboxManifest, project_id, { principal: { kind: "human", entry: "workbench" }, project_id });
   const { database_path } = f.catalog.getProject(project_id);
   const reference = molisWorkHostProjectReference({ databasePath: database_path, projectId: project_id });
   const caller: ActionCallContext = { actor_id: "test", project_id, audience: "user", principal: { kind: "human", entry: "workbench" },

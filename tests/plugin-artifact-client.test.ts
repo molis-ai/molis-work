@@ -35,7 +35,7 @@ function artifactAuthor(name: string, schemaVersion = 1) {
       { permission: "artifact:write", reason: "Publish notes" },
       { permission: "artifact:read", reason: "Read notes" },
     ],
-    capabilities: { provides: [], consumes: [] },
+    capabilities: { provides: [] },
     actions: [preview.definition],
     artifacts: { produces: [preview.type], consumes: [{ artifact_type_id: "example.note", schema_version: schemaVersion }] },
     ui: { contributions: [] },

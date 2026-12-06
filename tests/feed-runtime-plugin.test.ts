@@ -47,6 +47,8 @@ const READ = ["feed:read"];
 /** An action that gives an item's retained text, or judges the item by it, reads the bodies through the platform, so its caller holds this too (4e-2f). */
 const BODIES = [...READ, "evidence:read"];
 const WRITE = ["feed:read", "feed:write", "inbox:write", "evidence:read"];
+/** Setting a source up (adding, changing, scheduling, pausing it) changes what Feed pulls on the clock, so the call holds every pull a source makes (batch 113 P3). */
+const CONFIGURE = [...WRITE, "sources:pull_public_feed", "sources:pull_query", "sources:read_repository", "sources:pull_connector"];
 /** A hand-in is judged by the capture rules in its own commit: a rule may open the item's Inbox entry (FI-C-08) and pin what it captures (RAC-510). */
 const RECEIVE = [...WRITE, "attention:write", "artifact:write"];
 /** Saving a rule asks whether the caller may use the capture scene for its judgment, so it declares the scene's permissions and the caller holds them. */
@@ -104,7 +106,7 @@ function goalsStandIn(known: readonly string[], asked: GoalsAsked): PluginDefini
   const goals = new Set(known);
   return { manifest: { plugin_uuid: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", name: "Goals (test)", version: "1.0.0", kind: "app",
     publisher: { publisher_id: "example", signature: "fixture-goals" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: ["goals:read", "goals:write"].map(permission => ({ permission, reason: "The Goal contract and the promotion" })), capabilities: { provides: [], consumes: [] },
+    permissions: ["goals:read", "goals:write"].map(permission => ({ permission, reason: "The Goal contract and the promotion" })), capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [contract, goalEntryActions.directoryItem, create, confirm] },
   async start() {
     const bind = (definition: ActionDefinition, handle: (input: Record<string, unknown>) => unknown) => ({ capability_id: definition.capability_id, version: definition.version,
@@ -273,27 +275,27 @@ test("RAC-506 a Runtime Feed changes a source's schedule and pause state in one 
   const written = await client.invoke(caller(RECEIVE).context, feedContentActions.receive, receive("sourced")).then(itemOf);
   const sourceId = (await client.invoke(caller(BODIES).context, feedQueryActions.item, { item_id: written.item_id }) as { item: { source_id: string } }).item.source_id;
   const events = (type: string) => count(`SELECT count(*) AS n FROM events WHERE object_type = '${FEED_PLUGIN_ID}:feed_source' AND object_id = ? AND type = ? AND actor_id = ?`, sourceId, `${FEED_PLUGIN_ID}:feed_source.${type}`, OWNER);
-  const paused = await client.invoke(caller(WRITE).context, feedSourceActions.enabled, { source_id: sourceId, enabled: false }) as { source: { enabled: boolean } };
+  const paused = await client.invoke(caller(CONFIGURE).context, feedSourceActions.enabled, { source_id: sourceId, enabled: false }) as { source: { enabled: boolean } };
   assert.equal(paused.source.enabled, false);
   assert.equal(events("paused"), 1, "the pause is journaled under the caller, not the Host");
-  const scheduled = await client.invoke(caller(WRITE).context, feedSourceActions.schedule, { source_id: sourceId, mode: "interval", enabled: true, interval_minutes: 30 }) as { source: { schedule: { mode: string; interval_minutes?: number } } };
+  const scheduled = await client.invoke(caller(CONFIGURE).context, feedSourceActions.schedule, { source_id: sourceId, mode: "interval", enabled: true, interval_minutes: 30 }) as { source: { schedule: { mode: string; interval_minutes?: number } } };
   assert.deepEqual([scheduled.source.schedule.mode, scheduled.source.schedule.interval_minutes], ["interval", 30]);
   assert.equal(events("schedule_updated"), 1);
   await assert.rejects(client.invoke(caller([...WRITE, "connections:use"]).context, feedSourceActions.disconnect, { source_id: sourceId }), { code: "feed.source_invalid_state" });
   // A caller revoked at any check changes nothing.
   const before = { enabled: count("SELECT enabled AS n FROM feed_sources WHERE source_id = ?", sourceId), events: events("resumed") };
   for (let from = 1; from <= 6; from += 1) {
-    await client.invoke(caller(WRITE, from).context, feedSourceActions.enabled, { source_id: sourceId, enabled: true }).catch(() => undefined);
+    await client.invoke(caller(CONFIGURE, from).context, feedSourceActions.enabled, { source_id: sourceId, enabled: true }).catch(() => undefined);
     const after = count("SELECT enabled AS n FROM feed_sources WHERE source_id = ?", sourceId), resumed = events("resumed");
     assert.equal(after === 1, resumed === before.events + 1, `the pause state and its event move together (revoked from check ${from})`);
-    if (after === 1) await client.invoke(caller(WRITE).context, feedSourceActions.enabled, { source_id: sourceId, enabled: false });
+    if (after === 1) await client.invoke(caller(CONFIGURE).context, feedSourceActions.enabled, { source_id: sourceId, enabled: false });
     before.events = events("resumed");
   }
 });
 
 // RAC-506 (4e-2a, 4c-3)
-// A call that describes a source with the platform's vocabulary holds sources:pull_public_feed, as the action declares.
-const DESCRIBE = [...WRITE, "sources:pull_public_feed"];
+// A call that describes a source with the platform's vocabulary holds every pull a source makes, as the action declares (batch 113 P3).
+const DESCRIBE = CONFIGURE;
 test("RAC-506 a Runtime Feed registers a source from the platform's vocabulary, once, under the original caller", async t => {
   const { client, count } = await platform(t);
   const sources = () => count("SELECT count(*) AS n FROM feed_sources");
@@ -635,7 +637,7 @@ const dueNow = (store: LocalProjectDatabase, sourceId: string) =>
 // RAC-518 (4e-2c)
 test("RAC-518 a tick pulls the sources that are due, moves their next pull on, and leaves the rest", async t => {
   const f = await syncing(t);
-  await f.client.invoke(caller(WRITE).context, feedSourceActions.schedule, { source_id: f.sourceId, mode: "interval", enabled: true, interval_minutes: 30 });
+  await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.schedule, { source_id: f.sourceId, mode: "interval", enabled: true, interval_minutes: 30 });
   const tick = () => f.client.invoke(caller(SYNC).context, feedSourceActions.tick, {}) as Promise<{ due: number; completed: number; failed: number; skipped: number }>;
   assert.deepEqual(await tick(), { due: 0, completed: 0, failed: 0, skipped: 0 }, "a source planned for later is not pulled");
   dueNow(f.store, f.sourceId);
@@ -703,7 +705,7 @@ test("RAC-518 the platform's clock wakes Feed on the exact earliest source due t
   await new Promise(resolve => setTimeout(resolve, 60));
   assert.deepEqual(enabledWakeJobs(), [], "Feed leaves no enabled wake job when no source needs auto-pull");
   assert.equal(nextScheduleDueAt(f.store.db), null);
-  const scheduled = await f.client.invoke(caller(WRITE).context, feedSourceActions.schedule, {
+  const scheduled = await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.schedule, {
     source_id: f.sourceId, mode: "interval", enabled: true, interval_minutes: 30,
   }) as { source: { schedule: { mode: "interval"; next_pull_at: string } } };
   const firstDue = scheduled.source.schedule.next_pull_at;
@@ -723,6 +725,18 @@ test("RAC-518 the platform's clock wakes Feed on the exact earliest source due t
   assert.equal(nextScheduleDueAt(f.store.db), nextSchedule.next_pull_at);
 });
 
+test("RAC-518 only the platform's clock or Feed itself wakes Feed's sources: another plugin, or the person, asking to wake it is refused and nothing is pulled", async t => {
+  const f = await syncing(t, { clock: true });
+  const wake = feedManifest.actions!.find(action => action.capability_id === "feed.sources.wake")!;
+  const scheduled = await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.schedule, { source_id: f.sourceId, mode: "interval", enabled: true, interval_minutes: 30 }) as { source: { schedule: { next_pull_at: string } } };
+  const input = { job_id: "feed-wakeup", plugin_id: FEED_PLUGIN_ID, capability_id: wake.capability_id, object_ref: "sources", due_at: scheduled.source.schedule.next_pull_at };
+  const before = f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", f.sourceId);
+  const other = { ...caller(CONFIGURE).context, audience: "plugin" as const, principal: { kind: "plugin" as const, plugin_uuid: "5f0c1c55-0000-4000-8000-000000000001" } };
+  await assert.rejects(f.client.invoke(other, wake, input), { code: "actions.forbidden" }, "another plugin cannot wake Feed");
+  await assert.rejects(f.client.invoke({ ...caller(CONFIGURE).context, audience: "plugin" }, wake, input), { code: "actions.forbidden" }, "nor the person, through the plugin audience");
+  assert.equal(f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", f.sourceId), before, "a refused wake pulls nothing");
+});
+
 test("BL-feed-precise-wakeup recomputes the exact earliest wake job across source create, schedule, update, pause, resume, disable, delete, and manual mode", async t => {
   const f = await syncing(t, { clock: true });
   const second = await f.client.invoke(caller(DESCRIBE).context, feedSourceActions.register, {
@@ -731,14 +745,14 @@ test("BL-feed-precise-wakeup recomputes the exact earliest wake job across sourc
   const enabledWake = () => f.clock().list(FEED_PLUGIN_ID).filter(job => job.capability_id === "feed.sources.wake" && job.enabled);
   assert.equal(nextScheduleDueAt(f.store.db), null);
 
-  const far = await f.client.invoke(caller(WRITE).context, feedSourceActions.schedule, {
+  const far = await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.schedule, {
     source_id: f.sourceId, mode: "interval", enabled: true, interval_minutes: 60,
   }) as { source: { schedule: { next_pull_at: string } } };
   const farDue = far.source.schedule.next_pull_at;
   assert.equal(nextScheduleDueAt(f.store.db), farDue);
   assert.ok(Date.parse(farDue) > Date.now() + 2 * 30_000, "a source due in 60 minutes allows idle sleep");
 
-  const nearer = await f.client.invoke(caller(WRITE).context, feedSourceActions.schedule, {
+  const nearer = await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.schedule, {
     source_id: second.source.source_id, mode: "interval", enabled: true, interval_minutes: 10,
   }) as { source: { schedule: { next_pull_at: string } } };
   const nearDue = nearer.source.schedule.next_pull_at;
@@ -749,24 +763,24 @@ test("BL-feed-precise-wakeup recomputes the exact earliest wake job across sourc
   await f.client.invoke(caller(DESCRIBE).context, feedSourceActions.update, { source_id: second.source.source_id, name: "Second Feed Renamed" });
   assert.equal(nextScheduleDueAt(f.store.db), nearDue, "updating metadata preserves the exact earliest wake time");
 
-  await f.client.invoke(caller(WRITE).context, feedSourceActions.enabled, { source_id: second.source.source_id, enabled: false });
+  await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.enabled, { source_id: second.source.source_id, enabled: false });
   assert.equal(nextScheduleDueAt(f.store.db), farDue, "pausing the earlier source moves the wake time to the remaining active source");
 
-  await f.client.invoke(caller(WRITE).context, feedSourceActions.enabled, { source_id: second.source.source_id, enabled: true });
+  await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.enabled, { source_id: second.source.source_id, enabled: true });
   assert.equal(nextScheduleDueAt(f.store.db), nearDue, "resuming the earlier source restores its earlier wake time");
 
-  await f.client.invoke(caller(WRITE).context, feedSourceActions.schedule, {
+  await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.schedule, {
     source_id: second.source.source_id, mode: "interval", enabled: false, interval_minutes: 10,
   });
   assert.equal(nextScheduleDueAt(f.store.db), farDue, "disabling a source's interval schedule drops it from the wake computation");
 
-  await f.client.invoke(caller(WRITE).context, feedSourceActions.schedule, {
+  await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.schedule, {
     source_id: second.source.source_id, mode: "interval", enabled: true, interval_minutes: 10,
   });
   await f.client.invoke(caller(DELETE).context, feedSourceActions.delete, { source_id: second.source.source_id, history_decision: "retain_history" });
   assert.equal(nextScheduleDueAt(f.store.db), farDue, "deleting the earlier source moves the wake time back to the remaining source");
 
-  await f.client.invoke(caller(WRITE).context, feedSourceActions.schedule, { source_id: f.sourceId, mode: "manual" });
+  await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.schedule, { source_id: f.sourceId, mode: "manual" });
   assert.deepEqual(enabledWake(), [], "switching the last scheduled source to manual disables the wake job");
   assert.equal(nextScheduleDueAt(f.store.db), null);
 });
@@ -775,7 +789,7 @@ test("BL-feed-precise-wakeup updates the exact wake time on pull failure, connec
   const f = await syncing(t, { clock: true });
   // 1) RSS failure consumes the slot and advances the wake job to the next interval rather than polling every 30s.
   f.feeds.delete(f.entry.feed_url);
-  const scheduled = await f.client.invoke(caller(WRITE).context, feedSourceActions.schedule, {
+  const scheduled = await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.schedule, {
     source_id: f.sourceId, mode: "interval", enabled: true, interval_minutes: 20,
   }) as { source: { schedule: { next_pull_at: string } } };
   const firstDue = scheduled.source.schedule.next_pull_at;
@@ -837,7 +851,7 @@ test("BL-feed-precise-wakeup honors connector rate-limit retry_after_at backoff 
     VALUES (?, 'github', 'github', 'github', 'GitHub Backoff', '', 'active', 1, 0, 'molis_work', '{}', '{"mode":"manual"}', NULL, NULL, NULL, NULL, NULL, ?, ?)`).run(sourceId, now, now);
   const scope = pluginBindingScope({ install_id: f.installId(), project_id: DEMO_PROJECT_ID, record_key: sourceId });
   withConnectorConnections(f.home, store => store.bind({ scopeId: scope, pluginId: feedManifest.plugin_uuid, slotId: "github", serviceId: "github", connectionId: account.connection_id }));
-  const scheduled = await f.client.invoke(caller(WRITE).context, feedSourceActions.schedule, {
+  const scheduled = await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.schedule, {
     source_id: sourceId, mode: "interval", enabled: true, interval_minutes: 15,
   }) as { source: { schedule: { next_pull_at: string } } };
   const dueAt = scheduled.source.schedule.next_pull_at;
@@ -997,8 +1011,9 @@ test("RAC-1025 the Home's account status says only whether there is an account, 
   const itemId = (f.store.db.prepare("SELECT item_id FROM feed_items WHERE source_id = ?").get(f.sourceId) as { item_id: string }).item_id;
   const material = () => f.client.invoke(caller([...BODIES, "connections:use"]).context, feedInboxActions.material, { item_id: itemId }) as Promise<{ title: string }>;
   assert.equal((await material()).title, ISSUE.title);
-  // A caller who may not ask about accounts is refused before any answer.
-  await assert.rejects(f.client.invoke(caller(READ).context, feedQueryActions.connections, {}), { code: "actions.forbidden" });
+  // Whether the Home has an account is a pure read (batch 113 P3, 总规范 §5.9 统筹口径二十四, 统筹 12-05): a caller who may read Feed asks it
+  // too, and learns nothing of the account. Reading an item's material with its source's account still needs connections:use.
+  assert.deepEqual(Object.keys(await f.client.invoke(caller(READ).context, feedQueryActions.connections, {}) as Status).sort(), ["github", "gmail", "others"]);
   await assert.rejects(f.client.invoke(caller(READ).context, feedInboxActions.material, { item_id: itemId }), { code: "actions.forbidden" });
   // The person disconnects the account: the Home has none, and the item's source is no longer one to read it from.
   withConnectorConnections(f.home, store => store.disconnect(account.connection_id));
@@ -1045,7 +1060,7 @@ test("RAC-2665 BL-917 SCAF-06 a Runtime Feed adds a declared, pullable account s
   assert.equal(f.calls.length, 0, "an account not bound to the source is not used");
   withConnectorConnections(f.home, store => store.bind({ scopeId: pluginBindingScope({ install_id: f.installId(), project_id: DEMO_PROJECT_ID, record_key: added.source.source_id }),
     pluginId: feedManifest.plugin_uuid, slotId: "github", serviceId: "github", connectionId: account.connection_id }));
-  await f.client.invoke(caller(WRITE).context, feedSourceActions.enabled, { source_id: added.source.source_id, enabled: true });
+  await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.enabled, { source_id: added.source.source_id, enabled: true });
   const pulled = await sync("added-bound");
   assert.deepEqual([pulled.run.outcome, pulled.created, f.calls[0]?.source_id, f.calls[0]?.connection_id], ["completed", 1, added.source.source_id, account.connection_id]);
   const row = f.store.db.prepare("SELECT config_json, credential_ref FROM feed_sources WHERE source_id = ?").get(added.source.source_id) as { config_json: string; credential_ref: string | null };
@@ -1067,7 +1082,7 @@ test("RAC-2665 BL-917 SCAF-06 a Runtime Feed adds a declared, pullable account s
 test("RAC-2664 feed.sources.update@1 changes a source's own fields only: an account is not one of them, and retired @2 is gone", async t => {
   const f = await connecting(t), account = f.connect();
   f.bind(account.connection_id);
-  const who = caller([...WRITE, "sources:pull_public_feed"]), update = (input: unknown) => f.client.invoke(who.context, feedSourceActions.update, input);
+  const who = caller(CONFIGURE), update = (input: unknown) => f.client.invoke(who.context, feedSourceActions.update, input);
   assert.equal(feedSourceActions.update.version, 1);
   await assert.rejects(f.client.invoke(who.context, { ...feedSourceActions.update, version: 2 }, { source_id: f.sourceId, name: "Renamed" }), ActionError);
   // An account named in the input is dropped before the handler (W1-b): the rename changes the source's own fields and binds nothing.
@@ -1088,7 +1103,7 @@ test("RAC-2668 changing a source's account is disconnecting and binding again: t
   assert.deepEqual([cursor(), f.bound()], ["{}", null], "disconnecting forgets the cursor and the binding");
   const second = f.connect("Second");
   f.bind(second.connection_id);
-  await f.client.invoke(caller(WRITE).context, feedSourceActions.enabled, { source_id: f.sourceId, enabled: true });
+  await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.enabled, { source_id: f.sourceId, enabled: true });
   const pulled = await f.sync("second-account");
   assert.deepEqual([pulled.run.outcome, f.calls.at(-1)?.connection_id, f.calls.at(-1)?.source_id], ["completed", second.connection_id, f.sourceId]);
   assert.equal(f.count("SELECT count(*) AS n FROM feed_sources"), 1, "no second source was made for the other account");
@@ -1168,7 +1183,8 @@ test("RAC-1025 the Runtime Feed's Manifest asks for one slot per service the pla
   assert.deepEqual(feedManifest.action_scenes!.map(scene => `${scene.scene_id}@${scene.version}`), ["feed.capture@1"]);
   assert.ok(feedManifest.action_scenes![0]!.permissions.includes("attention:write"), "the scene's callbacks write Inbox entries");
   for (const permission of ["scenes:use", "judgments:read", "judgments:write", "actions:delegate"]) assert.ok(feedManifest.permissions.some(declared => declared.permission === permission), permission);
-  assert.ok(declared(feedQueryActions.connections).includes("sources:pull_connector"));
+  // The status is a pure read, asked of the permission service as one (总规范 §5.9 统筹口径二十四): it names no pull permission, no source and nothing of an account.
+  assert.ok(!declared(feedQueryActions.connections).includes("sources:pull_connector"), "the status names no pull permission");
   assert.ok(!declared(feedQueryActions.connections).includes("connections:use"), "the status names no source and nothing of an account");
   // 4e-2e: the platform finds the receiver by its action's declaration (an intake of notifications, batch 44), and the action is for the platform's own delivery only. W1-f: the reference names Feed as its provider, so a same-named action of another plugin never receives the delivery.
   assert.deepEqual(feedManifest.actions!.filter(action => intakeMaterial(action.action.intake, "notification")).map(action => action.capability_id), ["feed.notifications.receive"]);
@@ -1832,7 +1848,7 @@ test("FI-C-05 an account source paused, edited or deleted while its Listener pul
 
 test("FI-C-05 a source paused, edited or deleted while a tick's pull or its schedule waits to commit keeps the schedule the person gave it", async t => {
   const f = await syncing(t);
-  await f.client.invoke(caller(WRITE).context, feedSourceActions.schedule, { source_id: f.sourceId, mode: "interval", enabled: true, interval_minutes: 30 });
+  await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.schedule, { source_id: f.sourceId, mode: "interval", enabled: true, interval_minutes: 30 });
   dueNow(f.store, f.sourceId);
   const probe = caller(SYNC);
   assert.equal((await f.client.invoke(probe.context, feedSourceActions.tick, {}) as { completed: number }).completed, 1);
@@ -2012,7 +2028,7 @@ test("QEA-74 pausing a source through its action while Home hold waits prevents 
     assert.equal(held.length,1);
     assert.deepEqual(f.named(),held,"the run names the body before its Home hold returns");
     assert.ok(held.every(ref=>!f.bodies().has(ref)),"the body has not been written yet");
-    const paused=await f.client.invoke(caller(WRITE).context,feedSourceActions.enabled,{source_id:f.sourceId,enabled:false}) as {source:{enabled:boolean}};
+    const paused=await f.client.invoke(caller(CONFIGURE).context,feedSourceActions.enabled,{source_id:f.sourceId,enabled:false}) as {source:{enabled:boolean}};
     assert.equal(paused.source.enabled,false);
   } finally { release.resolve(); }
   const outcome=await pending as {code?:string};
@@ -2020,7 +2036,7 @@ test("QEA-74 pausing a source through its action while Home hold waits prevents 
   assert.equal(f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?",f.sourceId),0);
   assert.equal(f.sourceEvents("sync_completed"),0);
   assert.deepEqual(held.map(ref=>f.bodies().has(ref)),[false],"a pause accepted while Home held the reply must stop the ensuing body write");
-  await f.client.invoke(caller(WRITE).context,feedSourceActions.enabled,{source_id:f.sourceId,enabled:true});
+  await f.client.invoke(caller(CONFIGURE).context,feedSourceActions.enabled,{source_id:f.sourceId,enabled:true});
   const recovered=await f.client.invoke(caller(SYNC).context,feedSourceActions.sync,{source_id:f.sourceId,idempotency_key:"qea-74-hold-pause"}) as {created:number;run:{recovery_count:number};replayed:boolean};
   assert.deepEqual([recovered.created,recovered.run.recovery_count,recovered.replayed],[1,1,false]);
   assert.equal(f.count("SELECT count(*) AS n FROM feed_source_runs WHERE source_id = ?",f.sourceId),1);
@@ -2051,7 +2067,7 @@ for (const change of ["pause", "configure", "delete", "cancel", "revoke", "pause
     await entered.promise;
     assert.deepEqual([fetched, f.count("SELECT count(*) AS n FROM feed_source_runs WHERE source_id = ?", source_id), f.holds().length], before, "planning fetched and wrote nothing");
     try {
-      if (change.startsWith("pause")) await f.client.invoke(caller(WRITE).context, feedSourceActions.enabled, { source_id, enabled:false });
+      if (change.startsWith("pause")) await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.enabled, { source_id, enabled:false });
       else if (change === "configure") await f.client.invoke(caller(DESCRIBE).context, feedSourceActions.update, { source_id, feed_url:"https://example.com/changed.xml" });
       else if (change === "delete") await f.client.invoke(caller(DELETE).context, feedSourceActions.delete, { source_id, history_decision:"retain_history" });
       else if (change === "cancel") original.cancel();

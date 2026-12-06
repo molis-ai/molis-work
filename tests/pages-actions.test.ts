@@ -40,7 +40,8 @@ test("Pages auto-registers all business contracts; HTTP and workflow use the sam
     assert.equal((await bound.invoke(content.receive, delivery)).subject.id, received.subject.id, "W4-6-02 the same request id returns the document it made");
     const receivedDocument = await bound.invoke(actions.get, { id: received.subject.id });
     assert.match(JSON.stringify(receivedDocument.document.body), /Actual content/);
-    await assert.rejects(client.invoke({ ...caller, allowed_capability_ids: [content.receive.capability_id] }, content.receive,
+    const receiver = (await bound.discover()).find(view => view.capability_id === content.receive.capability_id)!;
+    await assert.rejects(client.invoke({ ...caller, allowed_actions: [{ capability_id: receiver.capability_id, version: receiver.version, provider_id: receiver.provider.provider_id }] }, content.receive,
       { title: "Bypass", body: "Denied", request_id: "workflow:workflow-1:2" }), { code: "actions.forbidden" });
     const updated = (await bound.invoke(actions.update, { id: document.id, body: body("Edited"), read_version: document.version })).document;
     // Roadmap item 75 (保存合并): was "a save on an older read is refused (pages.conflict)". Now it lands on the latest body:

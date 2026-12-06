@@ -1,7 +1,7 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabase, PluginManifest, PluginScheduleClient, PluginScheduleWriter, PluginScheduleJob, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ScheduleJobRecord } from "@molis-ai/molis-work-contracts/services/scheduler";
-import { assertCapturedPluginActionCurrent, currentPluginInvocation, pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
+import { assertCapturedPluginActionCurrent, currentPluginInvocation, enclosingPluginsOf, pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
 import type { ScheduleService } from "@molis-ai/molis-work-service-scheduler";
 import { joinPluginTransaction } from "./plugin-transaction.js";
 import { pluginSchedulerOwner, type PluginSchedulerPorts } from "./plugin-scheduler-owner.js";
@@ -10,14 +10,12 @@ import { SCHEDULE_READ_PERMISSION, SCHEDULE_WRITE_PERMISSION } from "./plugin-se
 /** Every plugin gets the same owner-scoped scheduler; no plugin receives the service's database connection. */
 export function pluginSchedulerFor(manifest: PluginManifest, context: PluginStartContext, database: PluginDatabase | undefined,
   schedule: ScheduleService | undefined, assertActive: () => void, ports: PluginSchedulerPorts): { client: PluginScheduleClient; dispose(): void } | undefined {
-  if (!manifest.permissions.some(entry => entry.permission === SCHEDULE_READ_PERMISSION || entry.permission === SCHEDULE_WRITE_PERMISSION)) return undefined;
   if (!database || !schedule) return undefined;
   const owner = manifest.plugin_uuid;
   const activation = pluginSchedulerOwner(manifest, context, ports, assertActive);
   const dispose = schedule.connectActionOwner(activation.owner);
   const check = (permission: string) => {
     assertActive();
-    if (!manifest.permissions.some(entry => entry.permission === permission)) throw new ActionError("actions.forbidden", "插件未声明这项调度权限");
     activation.current([permission]);
     const scope = currentPluginInvocation();
     if (scope && scope.caller.project_id !== ports.plugin_caller.project_id) throw new ActionError("actions.forbidden", "调用不属于此调度器的项目");
@@ -45,8 +43,10 @@ export function pluginSchedulerFor(manifest: PluginManifest, context: PluginStar
         register: input => {
           permit(); activation.definitionFor(input.action);
           const { action, ...fields } = input;
+          // The plugins the call it registers in came through stay with the wakeup (C-11, 统筹 12-05 security review).
           return view(schedule.registerAction({ ...fields, capability_id: action.capability_id, plugin_id: owner },
-            { install_id: context.install_id, installation_generation: activation.generation, action_version: action.version }, afterCommit));
+            { install_id: context.install_id, installation_generation: activation.generation, action_version: action.version,
+              ...enclosingPluginsOf(currentPluginInvocation()?.caller, owner) }, afterCommit));
         },
         cancel: jobId => { permit(); return schedule.cancel(jobId, owner, afterCommit); },
         setEnabled: (jobId, enabled) => {

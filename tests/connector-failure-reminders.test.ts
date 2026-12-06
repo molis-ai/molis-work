@@ -177,7 +177,7 @@ test("ASC-58 a record read the service refuses or cannot answer is counted, and 
   const home = await openTestHome(t);
   const row = withConnectorConnections(home.home, store => store.createToken({ serviceId: "github", displayName: "Work GitHub", token: TOKEN }));
   const caller: ActionCallContext = { actor_id: "status-user", audience: "agent", principal: { kind: "assistant" }, project_id: null,
-    permissions: ["connectors:management:read", "connectors:management:write", "connectors:records:read"] };
+    permissions: ["connectors:management:read", "connectors:management:write", "connectors:records:read", "connections:use"] };
   let account = 401;
   t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
     if (String(input) === "https://api.github.com/user") return Response.json(account === 200 ? { id: 42, login: "work-account" } : { message: "upstream said no" }, { status: account });

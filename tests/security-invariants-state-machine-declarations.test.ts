@@ -25,7 +25,7 @@ const manifest: PluginManifest = {
   plugin_uuid: pluginId, name: "State probe", version: "1.0.0", kind: "app",
   publisher: { publisher_id: "state-probe", signature: "fixture" },
   entrypoints: [{ deployment: "local", entrypoint: "./must-not-run.mjs" }],
-  permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+  permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
   ui: { contributions: [] },
 };
 

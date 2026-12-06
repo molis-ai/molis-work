@@ -48,7 +48,7 @@ async function probeHome(t: TestContext) {
       plugin_uuid: "b65bc32d-15bc-49fa-9027-6f4d8f544a51", version: "1.0.0", name: "Original caller probe", kind: "app",
       publisher: { publisher_id: "fixture", signature: "fixture-bl943" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: grants.map(permission => ({ permission, reason: "Probe the library" })),
-      capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       actions: [origin, peer, journalRead, command, reread],
       databases: { project: { version: 1, read_permission: "bl943:read", write_permission: "bl943:write",
         schema: "CREATE TABLE bl943_notes (id INTEGER PRIMARY KEY)" } },

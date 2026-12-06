@@ -138,7 +138,7 @@ for (const stoppedBeforeOrganize of [false, true]) test(stoppedBeforeOrganize
   const reader = defineSubjectContextAction("quality.read", 1, "quality_piece", "资料", [permission]);
   const definition = definePlugin({ manifest: { plugin_uuid: id, version: "1.0.0", name: "来源探针", kind: "app",
     publisher: { publisher_id: "example", signature: "quality-source" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission, reason: "读取测试资料" }], actions: [entries, reader], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
+    permissions: [{ permission, reason: "读取测试资料" }], actions: [entries, reader], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
     async start() { return { kind: "app", actions: [
       { ...entries, ...bindSearchEntriesHandler(entries, () => [{ subject: { kind: "quality_piece", id: "one" }, revision: "1", title: "来源探针资料", summary: "", updated_at: null, content: "context", open: null }]) },
       { ...reader, handle: () => subjectContext({ subject: { kind: "quality_piece", id: "one" }, revision: "1", title: "来源探针资料", content: "只有当前来源获准时才交模型。" }) },

@@ -485,7 +485,7 @@ function pageRequest(t: TestContext, home: string) {
   let lost = false;
   const manifest = { plugin_uuid: target.plugin_id, version: "1.0.0", name: "Shared refresh", kind: "app",
     publisher: { publisher_id: "example", signature: "shared-refresh-page" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }], permissions: [],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } } as PluginManifest;
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } } as PluginManifest;
   const pages = pluginPagesFor(home);
   const withdraw = pages.connect({ manifest, install_id: target.install_id, project_id: null, actor_id: "web-user",
     assertCurrent: () => { if (lost) throw new ActionError("actions.forbidden", "插件授权已收回"); } });

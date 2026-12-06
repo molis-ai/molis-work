@@ -21,7 +21,7 @@ type Release = Parameters<typeof codePackageDefinition>[0];
 function manifest(over: Partial<PluginManifest> = {}): PluginManifest {
   return { plugin_uuid: PLUGIN, version: "1.0.0", name: "Counter", kind: "app",
     publisher: { publisher_id: "example", signature: "code-package-test" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
-    permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...over };
+    permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...over };
 }
 
 function payload(files: Record<string, string>, declared = manifest()): PluginPackagePayload {

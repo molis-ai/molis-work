@@ -176,7 +176,7 @@ test("formal Runtime HTTP entry discovers a new registered plugin without a Host
     manifest: { plugin_uuid: pluginId, version: "1.0.0", name: "Unfamiliar",
       kind: "app", publisher: { publisher_id: "example", signature: "runtime-http-discovery" },
       entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
-      capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       actions: [action], routes: [{ route_id: action.capability_id, method: "POST", path: "/persist" }] },
     async start(context) {
       starts++;
@@ -267,7 +267,7 @@ test("product Web server mounts a registered unfamiliar plugin with control-toke
       manifest: { plugin_uuid: pluginId, version: "1.0.0", name: "Web Note",
         kind: "app", publisher: { publisher_id: "example", signature: "web-note-example" },
         entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
-        capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+        capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
         actions: [action], routes: [{ route_id: action.capability_id, method: "POST", path: "/notes" }] },
       async start(context) { return { kind: "app", actions: [{ ...action, handle: (_caller, input) => {
         handled.push(Object.keys(input as object));

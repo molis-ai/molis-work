@@ -60,7 +60,7 @@ async function fixture(workspace: ProjectWorkspaceRef | null) {
  * records its sessions under.
  */
 async function roundStarter(localHost: MolisWorkLocalHost, reference: Parameters<typeof startPlugin>[1], store: Parameters<typeof startPlugin>[2], name: string, home?: string) {
-  const plugin = withReaderRole(callerPlugin(name, "project", {}, [agentHostCapabilities.createSession.capability_id, agentHostCapabilities.startRun.capability_id]));
+  const plugin = withReaderRole(callerPlugin(name, {}));
   await startPlugin(localHost, reference, store, plugin, home ? { home } : {});
   const context = plugin.context(reference.project_id);
   const owner: AgentSessionOwner = { project_id: reference.project_id, plugin_id: plugin.id, install_id: context.install_id, actor_id: context.actor_id! };
@@ -77,7 +77,7 @@ async function opener(item: Awaited<ReturnType<typeof fixture>>) {
  * own Agent declaration, none when left out.
  */
 async function directoryReader(item: Pick<Awaited<ReturnType<typeof fixture>>, "localHost" | "reference" | "store">, name: string, agent?: NonNullable<ReturnType<typeof callerPlugin>["definition"]["manifest"]["agent"]>) {
-  const plugin = callerPlugin(name, "project", {}, [agentHostCapabilities.listRuntimes.capability_id, agentHostCapabilities.availableRoles.capability_id]);
+  const plugin = callerPlugin(name, {});
   if (agent) plugin.definition.manifest.agent = agent;
   await startPlugin(item.localHost, item.reference, item.store, plugin);
   return plugin.actions(item.reference.project_id);
@@ -328,9 +328,8 @@ test('Git result projection excludes active, uncertain, undelivered and foreign 
   const store = new LocalProjectDatabase(join(f.root, 'plugins.sqlite'));
   t.after(() => store.close());
   // A caller holds what Git's actions declare; Git, not the caller, holds the review kinds.
-  const grants = ['artifact:read', 'artifact:write', 'storage:private', 'workspace:read'];
-  const reader = callerPlugin('gitresults', 'project', Object.fromEntries(grants.map(grant => [grant, false])),
-    [gitActions.results.capability_id, gitActions.inspect.capability_id, gitActions.prepareIndex.capability_id]);
+  const grants = ['artifact:read', 'artifact:write', 'storage:private', 'workspace:read', 'vcs:run'];
+  const reader = callerPlugin('gitresults', Object.fromEntries(grants.map(grant => [grant, false])));
   await startPlugin(f.host, f.reference, store, reader, { grants, dependencies: f.host.client(f.reference) });
   const actions = reader.actions(f.projectId);
   const diff = await actions.invoke(gitActions.inspect, { workspace_id: f.workspaceId, kind: 'diff', path: ['README.md'], side: 'worktree' });

@@ -180,7 +180,7 @@ test("FI-1 RAC-483 Inbox keeps a judgment only while its entry is open and uncha
   // A Feed item the caller's directory cannot read (a client not granted Feed's content read) is said to the caller, not taken for an item
   // that is gone: without Feed in the project its entries are not Inbox's to show at all (`inbox.entry_not_found` above).
   const feedEntry = () => ({ ...entry(), subject_type: "feed_item", subject_id: "item-1" });
-  const unreachable = async () => { throw Object.assign(new Error("声明消费的动作或版本未在当前项目登记"), { code: "actions.dependency_missing" }); };
+  const unreachable = async () => { throw Object.assign(new Error("要调用的动作或版本未在当前项目登记"), { code: "actions.dependency_missing" }); };
   await assert.rejects(run({ entry: feedEntry, content: unreachable }), { code: "actions.dependency_missing" });
   assert.equal((await run({ entry: feedEntry, content: async () => { throw Object.assign(new Error("gone"), { code: "feed.item_not_found" }); } })).judgments.length, 0, "an item that is gone drops it");
   await assert.rejects(run({ entry: () => { throw new Error("storage broke"); } }), /storage broke/u);

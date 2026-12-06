@@ -45,7 +45,8 @@ test("S-page-entry-actions 2: without the page's own credential every write is r
   ];
   for (const definition of definitions) {
     for (const [label, extra] of cases) {
-      // The handler's first step is the door: an input of any shape is never read when the call did not come through it.
+      // The handler's first step is the door: an input of any shape is never read when the call did not come through it. So the consent an
+      // onboarding adoption records for the plugins it turns on (113 P3, 「两条路都算」) is only ever the person's: its port comes with the page's entry.
       await assert.rejects(service.invoke(person(extra), definition, {}), error => error instanceof ActionError, `${definition.capability_id}: ${label}`);
     }
     await assert.rejects(service.invoke(person({ user_action: text }), definition, minimalInput(definition.action.input_schema)), refused, `${definition.capability_id} with a valid input`);

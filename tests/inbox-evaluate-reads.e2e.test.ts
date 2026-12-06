@@ -54,7 +54,7 @@ test("BFP-01 BL-131: updating 20 Inbox suggestions reads the page once and says 
     input_schema: inboxNextScene.input_schema, output_schema: inboxNextScene.result_schema, output_type: inboxNextScene.result_type } };
   const plugin = definePlugin({ manifest: { plugin_uuid: "fa2fc7f8-814d-4429-8ade-e0f7258b4f87", version: "1.0.0", name: "固定判断插件",
     kind: "app", publisher: { publisher_id: "example", signature: "bfp-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [{ permission: "fixture:bfp", reason: "运行固定判断" }],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [definition] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [definition] },
     async start() { return { kind: "app", actions: [{ ...definition, handle: async () => {
       const call = ++progress.calls;
       if (progress.hold && call === HELD_CALL) await progress.hold.firstAnswered;

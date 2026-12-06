@@ -12,6 +12,8 @@ import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { PLUGIN_PACKAGE_FILES, PLUGIN_PROJECTS_EXIST_LIMITS, PLUGIN_PROJECTS_EXIST_PERMISSION, type PluginDefinition, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createPluginProjectsClient } from "@molis-ai/molis-work-plugin-runtime";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { MolisWorkLocalHost, pluginControlActions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { newPublisher, PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, signedPackage } from "./fixtures/code-package.js";
 import { mac, operationsOf, person, ref } from "./fixtures/home-sandbox.js";
@@ -31,7 +33,7 @@ const operate = (client: ActionClient, caller: ActionCallContext, views: readonl
 };
 
 // S-96 (BL-680, 用户 2026-10-26 弹窗决定): `services.projects` tells a plugin, for project ids it passes in, whether each is still a project of
-// this Home, to a plugin that declared `projects:exist` and holds the person's grant, and says nothing else.
+// this Home, to a plugin the permission service lets use `projects:exist` (a read service: its space's default), and says nothing else.
 
 /** The probe runs in each partition, as a member of its main-library group instance (batch 109-3): it is granted, and asked, in one project. */
 async function started(t: Parameters<typeof serveHomeRuntime>[0], probe = projectsProbe()) {
@@ -49,7 +51,7 @@ async function started(t: Parameters<typeof serveHomeRuntime>[0], probe = projec
 const manifestWithout = (declared: boolean): PluginManifest => ({ plugin_uuid: "fdf0798f-1e50-467a-b8e8-5ee08b3756c9", version: "1.0.0", name: "projectsunit", kind: "app",
   publisher: { publisher_id: "example", signature: "projects-unit" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: declared ? [{ permission: PLUGIN_PROJECTS_EXIST_PERMISSION, reason: "Ask" }] : [],
-  capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] });
+  capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] });
 const gate = { assertActive() {}, requireGrant() {} };
 
 /** The fixture code package, whose list action answers what `services.projects` says for `ids` (or the input's), or the code of its refusal. */
@@ -72,23 +74,47 @@ function projectsPackage(ids: readonly string[]) {
   });
 }
 
-test("S-96 RAC-1060 a plugin that does not declare projects:exist is given no service, and a client the Host built for one refuses it", async t => {
+// Batch 113 P3 (统筹 12-05 裁定 5): a read service is given to every plugin enabled in the space and asked of the permission service on
+// every call, so a plugin that does not declare `projects:exist` is answered on its partition's default (was: given no service, and the
+// client refused it with `plugin.projects_permission_undeclared`). A refusal from the permission service still refuses.
+test("S-96 RAC-1060 a plugin that does not declare projects:exist is answered on its partition's default, and a refused grant still refuses", async t => {
   const none = projectsProbe("projectsnone", false), served = await serveHomeRuntime(t, { pluginFixtures: { project: [none.entry()] } });
-  await grantPartitionFixture(served.host, await served.project("S-96 undeclared"), none.id);
-  assert.equal(none.contexts.at(-1)?.services?.projects, undefined);
-  const asked = (await started(t)).probe;
-  assert.deepEqual(Object.keys(asked.contexts.at(-1)!.services!.projects!), ["exist"], "the service has one method");
+  const space = await served.project("S-96 undeclared");
+  await grantPartitionFixture(served.host, space, none.id);
+  assert.deepEqual(Object.keys(none.contexts.at(-1)!.services!.projects!), ["exist"], "the service has one method");
+  assert.deepEqual(await none.client().exist([space.project_id]), { [space.project_id]: true });
   const port = { existing: async () => new Set(["kept"]) };
-  await assert.rejects(createPluginProjectsClient(manifestWithout(false), port, gate).exist(["kept"]), { code: "plugin.projects_permission_undeclared" });
-  assert.deepEqual(await createPluginProjectsClient(manifestWithout(true), port, gate).exist(["kept"]), { kept: true });
+  assert.deepEqual(await createPluginProjectsClient(port, gate).exist(["kept"]), { kept: true });
+  const refused = { assertActive() {}, requireGrant() { throw new ActionError("actions.forbidden", "refused", { kind: "forbidden" }); } };
+  await assert.rejects(createPluginProjectsClient(port, refused).exist(["kept"]), { code: "actions.forbidden" });
 });
 
-test("S-96 RAC-1061 a plugin the person did not grant projects:exist is refused, and is answered again once it is granted", async t => {
+// User decision 12-05 「同空间默认能问」 keeps `projects:exist` on the space's default; what it never widens: the person turning it off for
+// the plugin in the space still refuses (C-09, C-11 a narrowing holds), and a plugin of another Home (one Home is one account) is never told
+// this Home's projects: the id reads as not a project there (C-11).
+test("S-96 RAC-1060 the person turning projects:exist off still refuses, and a plugin of another Home or account is not told this Home's projects", async t => {
+  const asking = projectsProbe("projectsoff", false), served = await serveHomeRuntime(t, { pluginFixtures: { project: [asking.entry()] } });
+  const space = await served.project("S-96 turned off");
+  await grantPartitionFixture(served.host, space, asking.id);
+  assert.deepEqual(await asking.client().exist([space.project_id]), { [space.project_id]: true }, "the space's default answers first");
+  await served.host.permissions!.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: space.project_id },
+    { scope: { kind: "partition", partitionId: space.project_id }, subjectKey: pluginSubjectKey(asking.id), capability: capability.service(PLUGIN_PROJECTS_EXIST_PERMISSION), enabled: false });
+  await assert.rejects(asking.client().exist([space.project_id]), (error: { code?: string }) => typeof error.code === "string",
+    "the person's narrowing refuses with no answer");
+  const outsider = projectsProbe("projectselsewhere", false), elsewhere = await serveHomeRuntime(t, { pluginFixtures: { project: [outsider.entry()] } });
+  const theirs = await elsewhere.project("S-96 another Home");
+  await grantPartitionFixture(elsewhere.host, theirs, outsider.id);
+  assert.deepEqual(await outsider.client().exist([space.project_id, theirs.project_id]), { [space.project_id]: false, [theirs.project_id]: true },
+    "another Home's plugin hears nothing of this Home's project");
+});
+
+// Batch 113 P3: `projects:exist` is a read service in the Host's service table, so a declaring plugin enabled in the partition is answered
+// on the partition's default, with no separate grant (was: refused until granted).
+test("S-96 RAC-1061 a plugin that declares projects:exist is answered on its partition's default, without a separate grant", async t => {
   const f = await started(t), project = await f.project("S-96 grant");
   await f.grant(["storage:private"]);
-  // The partition's runtime refuses an ungranted service itself (`plugin.grant_denied`, batch 109-3; the Home executor said actions.forbidden).
-  await assert.rejects(f.probe.client().exist([project.project_id]), { code: "plugin.grant_denied" });
-  await assert.rejects(f.exist([project.project_id]), { code: "actions.plugin_permission" }, "and the action that asks it is refused by the kernel before it runs");
+  assert.deepEqual(await f.probe.client().exist([project.project_id]), { [project.project_id]: true });
+  assert.deepEqual(await f.exist([project.project_id]), { [project.project_id]: true }, "the plugin's action that names it is admitted on the same answer");
   await f.grant();
   assert.deepEqual(await f.exist([project.project_id]), { [project.project_id]: true });
 });
@@ -105,13 +131,13 @@ test("S-96 RAC-1062 the answer is one yes or no for each id asked, with nothing 
   assert.equal(Object.isFrozen(direct), true);
   assert.equal(Object.getPrototypeOf(direct), Object.prototype);
   assert.equal(({} as Record<string, unknown>).polluted, undefined);
-  const leaky = createPluginProjectsClient(manifestWithout(true), { existing: async () => new Set(["asked", "other-project", "third-project"]) }, gate);
+  const leaky = createPluginProjectsClient({ existing: async () => new Set(["asked", "other-project", "third-project"]) }, gate);
   assert.deepEqual(await leaky.exist(["asked", "absent"]), { asked: true, absent: false }, "what the Host knows beyond the ids asked never reaches the plugin");
 });
 
 test("S-96 RAC-1063 what is not a short list of ids is refused before the Host is asked, and a Host that cannot look says so instead of saying gone", async () => {
   let asked = 0;
-  const client = createPluginProjectsClient(manifestWithout(true), { existing: async () => { asked += 1; return new Set(); } }, gate);
+  const client = createPluginProjectsClient({ existing: async () => { asked += 1; return new Set(); } }, gate);
   const { ids: most, id_length: longest } = PLUGIN_PROJECTS_EXIST_LIMITS;
   const invalid = { code: "plugin.projects_input_invalid" };
   await assert.rejects(client.exist(Array.from({ length: most + 1 }, (_, index) => `p${index}`)), invalid);
@@ -120,7 +146,7 @@ test("S-96 RAC-1063 what is not a short list of ids is refused before the Host i
   await assert.rejects(Reflect.apply(client.exist, client, [[7]]), invalid);
   assert.equal(asked, 0, "the Host was not asked");
   assert.equal(Object.keys(await client.exist(Array.from({ length: most }, (_, index) => `p${index}`))).length, most, "the limit itself is allowed");
-  const unreadable = createPluginProjectsClient(manifestWithout(true), { existing: async () => { throw new Error("catalog not readable"); } }, gate);
+  const unreadable = createPluginProjectsClient({ existing: async () => { throw new Error("catalog not readable"); } }, gate);
   await assert.rejects(unreadable.exist(["kept"]), /catalog not readable/u);
 });
 
@@ -186,7 +212,7 @@ test("S-96 RAC-2736 a failed catalog read reports no id as gone", async t => {
 
 test("S-96 RAC-1064 a grant revoked while the Host is looking, and a plugin that is stopped, get no answer", async t => {
   let held = true;
-  const revoking = createPluginProjectsClient(manifestWithout(true), { existing: async () => { held = false; return new Set(["kept"]); } },
+  const revoking = createPluginProjectsClient({ existing: async () => { held = false; return new Set(["kept"]); } },
     { assertActive() {}, requireGrant() { if (!held) throw new Error("grant revoked"); } });
   await assert.rejects(revoking.exist(["kept"]), /grant revoked/u, "the grant is checked again before the answer leaves");
   const f = await started(t), client = f.probe.client(), project = await f.project("S-96 stopped");
@@ -197,7 +223,7 @@ test("S-96 RAC-1064 a grant revoked while the Host is looking, and a plugin that
 });
 
 // A signed package runs in the partitions it is installed in (batch 109-3; a Home scope is refused): installing it there granted what it declares.
-test("S-96 RAC-1065-SIGNED a real package queries projects only while its installation holds the permission", mac, async t => {
+test("S-96 RAC-1065-SIGNED a real package queries projects once installed, and a read service stays its partition's default when the grant is narrowed", mac, async t => {
   const served = await serveHomeRuntime(t), kept = await served.project("sandbox projects kept"), gone = await served.project("sandbox projects gone");
   const removal = await served.request(`/api/settings/projects/${gone.project_id}/delete`, { method: "POST", body: { delete_confirmed: true, idempotency_key: "sandbox-projects-delete" } });
   assert.equal(removal.status, 200, await removal.clone().text());
@@ -218,10 +244,10 @@ test("S-96 RAC-1065-SIGNED a real package queries projects only while its instal
   assert.deepEqual(answer.map(row => row.id), ["answer"]);
   assert.deepEqual(JSON.parse(answer[0]!.text), { [kept.project_id]: true, [gone.project_id]: false, "no-such-project": false });
   assert.deepEqual(await query({ ids: Array.from({ length: 201 }, (_, index) => `id-${index}`) }), [{ id: "denied", text: "plugin.projects_input_invalid" }]);
-  // An installation that does not hold it (narrowed through the Runtime's own grant(); no person-facing switch exists) is refused in the child.
+  // A read service is the partition's default (batch 113 P3): narrowing the installation's grant does not take it away; stopping does (RAC-1064).
   const { platform } = await partitionInstallation(served.host, kept, PACKAGE_PLUGIN_ID);
   await setInstallGrant(platform.runtime, install.install_id, PLUGIN_PROJECTS_EXIST_PERMISSION, false);
-  assert.deepEqual(await query(), [{ id: "denied", text: "plugin.grant_denied" }], "the plugin's code is told its grant is gone, and nothing of the Host's");
+  assert.deepEqual((await query() as Array<{ id: string }>).map(row => row.id), ["answer"], "the plugin's code is still answered in the child");
 });
 
 // The Home-scope variant is gone with the Home package runtime (batch 109-3): a signed package's installation is a partition's.
@@ -258,8 +284,8 @@ test("S-96 RAC-1065-RESTORE-project a disabled signed package keeps its install 
     assert.deepEqual(JSON.parse(answer[0]!.text), { [project.project_id]: true, unknown: false }, "the current grant reaches the plugin's code through its actual owner");
     const { platform } = await partitionInstallation(restarted, project, PACKAGE_PLUGIN_ID);
     await setInstallGrant(platform.runtime, before.install_id, PLUGIN_PROJECTS_EXIST_PERMISSION, false);
-    assert.deepEqual(await operate(target, who, await operationsOf(target, who), "notes.list", {}),
-      [{ id: "denied", text: "plugin.grant_denied" }], "the plugin's code is refused after Runtime revocation");
+    assert.deepEqual((await operate(target, who, await operationsOf(target, who), "notes.list", {}) as Array<{ id: string }>).map(row => row.id),
+      ["answer"], "a read service stays the partition's default after the installation's grant is narrowed (batch 113 P3)");
   } finally { await served.close(); await restarted.close(); }
 });
 
@@ -284,7 +310,11 @@ test("S-96 RAC-1067 a project instance is given the service by the same rule, an
     assert.deepEqual(report.failed, []);
     return { platform, services: () => context!.services!, install: () => platform.runtime.list().find(record => record.plugin_id === definition.manifest.plugin_uuid)! };
   };
-  assert.equal((await start("projectshalfnone", false)).services().projects, undefined);
+  // Batch 113 P3 (统筹 12-05 裁定 5): the service is given to every enabled plugin (was: none to one that did not declare it); this platform
+  // has no permission service, so the call is answered from the installation's grants, which hold no `projects:exist` here.
+  const undeclared = (await start("projectshalfnone", false)).services().projects!;
+  assert.deepEqual(Object.keys(undeclared), ["exist"]);
+  await assert.rejects(undeclared.exist(["kept"]), { code: "plugin.grant_denied" });
   const declared = await start("projectshalf", true);
   assert.deepEqual(await declared.services().projects!.exist(["kept", "gone"]), { kept: true, gone: false });
   await declared.platform.runtime.stop(declared.install().install_id);

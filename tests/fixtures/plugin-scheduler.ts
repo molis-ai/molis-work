@@ -14,13 +14,13 @@ import { pluginActions } from "./plugin-actions.js";
 import { testPluginUuid } from "./plugin-uuids.js";
 
 
-export async function pluginSchedulerFixture(t: TestContext, options: { directory?: string; now?: () => Date; settled?: CallSettled } = {}) {
+export async function pluginSchedulerFixture(t: TestContext, options: { directory?: string; now?: () => Date; settled?: CallSettled; permits?: Parameters<typeof pluginActions>[3] } = {}) {
   const directory = options.directory ?? mkdtempSync(join(tmpdir(), "plugin-scheduler-")), file = join(directory, "project.db");
   if (!existsSync(file)) seedDemoBoard(file);
   const store = new LocalProjectDatabase(file);
   const scheduler = createScheduleService(store.db, { now: options.now });
   const ports = { db: store.db, appendEvent: (event: Parameters<LocalProjectDatabase["appendEvent"]>[0]) => store.appendEvent(event), eventCursor: (id: string) => store.eventCursor(id) };
-  const actions = pluginActions(store, DEMO_PROJECT_ID, options.settled);
+  const actions = pluginActions(store, DEMO_PROJECT_ID, options.settled, options.permits);
   const platform = createPluginPlatform({ db: store.db, project_id: DEMO_PROJECT_ID, actor_id: "tester", actions, scheduler,
     artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(), home: null,
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
@@ -41,7 +41,7 @@ export async function pluginSchedulerFixture(t: TestContext, options: { director
     const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, version: "1.0.0", kind: "app",
       publisher: { publisher_id: "probe", signature: "probe-" + name }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: ["storage:private", "schedule:read", "schedule:write"].map(permission => ({ permission, reason: "保存任务与闹钟" })),
-      capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [command, wake], background: { jobs: [], wakeups: [{ action: { capability_id: wakeupId, version: 1 }, reason: "Execute a scheduled task" }] },
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [command, wake], background: { jobs: [], wakeups: [{ action: { capability_id: wakeupId, version: 1 }, reason: "Execute a scheduled task" }] },
       databases: { project: { version: 1, read_permission: "schedule:read", write_permission: "schedule:write",
         schema: `CREATE TABLE ${name}_notes (text TEXT NOT NULL);` } } },
       async start(context) { services = context.services; return { kind: "app", views: [], actions: [{ ...command, handle: async caller => { await work(caller); return {}; } }, { ...wake, handle: (caller, input) => onWake(caller, input) }] }; } };

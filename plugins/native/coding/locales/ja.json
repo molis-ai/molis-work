@@ -2298,6 +2298,7 @@
     "coding.permission.knowledge-read.reason": "次のターン用に選択したプロジェクト資料を読み取ります",
     "coding.permission.prompt-commands-read.reason": "任意：ホーム配下の .molis/commands と .claude/commands にある自分のコマンドを一覧表示します。コマンドはプロンプト文のみで、権限は付与されません",
     "coding.permission.skills-read.reason": "スキルライブラリから Coding 向けのスキルを一覧表示し、このターンで選んだ本文を読み取ります",
+    "coding.permission.vcs-run.reason": "Git にプロジェクトのリポジトリ確認、別ワークツリーの作成、結果の統合を任せます。git は Git プラグインがこのコンピューターで実行します",
     "coding.permission.storage-private.reason": "コーディングセッションの未送信下書きと設定を保存します",
     "coding.permission.artifact-write.reason": "変更セット・レポート・図を、出典とバージョン付きのプロジェクト成果として公開します",
     "coding.permission.workspace-read.reason": "タスク内で @ 指定されたファイルやフォルダを読むため、連携フォルダ内のディレクトリとテキストを読み取ります",

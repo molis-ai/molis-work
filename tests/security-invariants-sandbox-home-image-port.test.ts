@@ -28,13 +28,13 @@ function imageManifest(pluginId: string, options: { permissions?: readonly strin
   const permissions = options.permissions ?? [IMAGE.read_permission, IMAGE.write_permission, IMAGE.generate_permission, "model:invoke"];
   return { plugin_uuid: pluginId, version: "1.0.0", name: "image port", kind: "app", publisher: { publisher_id: "example", signature: "probe-image" },
     entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }], permissions: permissions.map(permission => ({ permission, reason: "probe" })),
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [],
     image_generation: IMAGE } as PluginManifest;
 }
 
 function platformHome(directory: string): Parameters<typeof pluginImageGenerationFor>[0] {
   return { directory, completeText: () => undefined, consents: new MemoryPluginConsentLedger(),
-    assertStorageOwner: () => { throw new Error("no step here takes the Home's storage owner"); } };
+    assertStorageOwner: () => { throw new Error("no step here takes the Home's storage owner"); }, storedServiceAllows: () => undefined };
 }
 
 function startContext(pluginId: string, grants: readonly string[]): PluginStartContext {

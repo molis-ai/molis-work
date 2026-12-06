@@ -48,7 +48,7 @@ async function openProbe() {
     async () => ({ id: "unused", state: "running" }));
   const manifest: PluginManifest = { plugin_uuid: PLUGIN, version: "1.0.0", name: "模型结果探针", kind: "app",
     publisher: { publisher_id: "molis", signature: "held-results-example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission: MODEL, reason: "模型结果探针" }], capabilities: { provides: [], consumes: [] },
+    permissions: [{ permission: MODEL, reason: "模型结果探针" }], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [ask.definition, status.definition, start.definition] };
   let background: Promise<unknown> | undefined;
   const definition = definePlugin({ manifest, async start(context) {

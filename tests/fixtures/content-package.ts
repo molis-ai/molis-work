@@ -52,7 +52,7 @@ export function contentPackageParts(publisher: string, options: ContentPackageOp
       ...(skill.connector_categories ? { connector_categories: skill.connector_categories } : {}) };
   });
   const manifest = { plugin_uuid: options.pluginId ?? CONTENT_PLUGIN_ID, version: options.version ?? "1.0.0", name: "会议技能", kind: "content",
-    publisher: { publisher_id: "example", signature: publisher }, entrypoints: [], permissions: [], capabilities: { provides: [], consumes: [] },
+    publisher: { publisher_id: "example", signature: publisher }, entrypoints: [], permissions: [], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, methods,
     ...(options.scope === "home" ? { runtime: { scope: "home" } } : {}),
     ...(options.compatibleFrom ? { upgrade_compatibility: { compatible_from_versions: options.compatibleFrom } } : {}),

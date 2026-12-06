@@ -416,7 +416,8 @@ CREATE TABLE schedule_action_bindings (
   job_id TEXT PRIMARY KEY REFERENCES schedule_jobs(job_id) ON DELETE CASCADE,
   install_id TEXT NOT NULL,
   installation_generation TEXT NOT NULL,
-  action_version INTEGER NOT NULL CHECK (action_version > 0)
+  action_version INTEGER NOT NULL CHECK (action_version > 0),
+  enclosing_plugins TEXT
 );
 CREATE TABLE material_recent_uses (
   caller_kind TEXT NOT NULL CHECK (caller_kind IN ('user', 'plugin')),

@@ -40,7 +40,7 @@ function imageProbe(name: string) {
     plugin_uuid: id, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `connection-card-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: permissions.map(permission => ({ permission, reason: "连接卡测试声明" })),
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [rebind], image_generation: declaration,
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [rebind], image_generation: declaration,
     // Image connections are a per-partition instance's (batch 108): the plugin keeps its library in each partition, and binds under its
     // declared namespace in the Home's connections (they follow the person).
     databases: { partition: { version: 1, read_permission: declaration.read_permission, write_permission: declaration.write_permission,

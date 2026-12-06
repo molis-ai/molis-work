@@ -37,8 +37,8 @@ export function pluginPageActions(manifest: PluginManifest, context: PluginStart
   return async (request: PageActionRequest): Promise<unknown> => {
     const reference = checkedReference(request.reference);
     const own = manifest.actions?.find(action => action.capability_id === reference.capability_id && action.version === reference.version);
-    if ((!own && !manifest.capabilities.consumes.includes(reference.capability_id)) || own && reference.provider_id && reference.provider_id !== options.provider)
-      throw new ActionError("actions.forbidden", "插件没有声明提供或消费这项动作");
+    if (own && reference.provider_id && reference.provider_id !== options.provider)
+      throw new ActionError("actions.forbidden", "这项动作不是此插件提供的");
     if (!options.actions) throw new ActionError("actions.unavailable", "插件没有动作服务");
     const check = (_reference?: ActionReference, permissions: readonly string[] = []) => {
       request.assertCurrent();
@@ -54,13 +54,14 @@ export function pluginPageActions(manifest: PluginManifest, context: PluginStart
       // Calling its own action keeps the person's audience (what the action is offered to); another plugin's is a plugin call (P3).
       audience: own ? "user" : "plugin", principal: { kind: "plugin", plugin_uuid: options.caller.plugin_id }, signal: request.signal, locale: activeLocale() ?? undefined,
       ...(!own ? { host_plugin: routedPluginCaller(options.caller, request.project_id), plugin_install_id: context.install_id } : {}),
-      ...(own ? { allowed_actions: [{ ...reference, provider_id: options.provider }, ...(own.action.required_actions ?? []), ...roleRefs] }
-        : { allowed_capability_ids: manifest.capabilities.consumes }),
+      // Another provider's action is the permission service's answer for this plugin (batch 113 P 0a). Finding it names no list: an entry with
+      // no provider matches only the Host's own (system) providers; the call below is pinned to the exact provider found.
+      ...(own ? { allowed_actions: [{ ...reference, provider_id: options.provider }, ...(own.action.required_actions ?? []), ...roleRefs] } : {}),
       validate_authority: async () => { await request.beforeEffect(); check(); }, assert_authority_current: check };
     await request.beforeEffect();
     const view = await pluginActionView(options.client, caller, { ...reference, ...(own ? { provider_id: options.provider } : {}) });
     await request.beforeEffect();
-    check(undefined, view.action.permissions);
+    check(undefined, own ? view.action.permissions : []);
     if (request.mode === "availability") return view.availability;
     // The page's call of this installation's own action is the person's, as it is on the plugin's own routes: what the action then
     // reaches through its directory is checked against the person, never against the page. Only for an installation the person granted

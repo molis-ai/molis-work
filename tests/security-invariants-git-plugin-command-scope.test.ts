@@ -15,7 +15,9 @@ import {
   createVcsInstall, createVcsReadClient, createVcsWriteClient, planVcsRun, pluginVcsFor, readKeptPackage, spawnVcsProcess,
   type VcsDirectoryPort, type VcsProcessPort, type VcsProcessRequest, type VcsReadCall, type VcsReviewBinding,
 } from "@molis-ai/molis-work-app-local-host";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
+import { runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginVcsClient, PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 
@@ -125,19 +127,40 @@ async function refused(f: Fixture, run: () => Promise<unknown>, code: string | R
 
 const status = { program: "git", args: ["status", "--porcelain=v1", "-z"], directory: { workspace_id: "out" } } as const;
 
-test("S-git-plugin-command-scope ① an installed package declaring vcs and a call without vcs:run are refused, and nothing starts", async () => {
+test("S-git-plugin-command-scope ① an installed package may declare vcs; a call without vcs:run, or once the person took the allow back, is refused, and nothing starts", async () => {
   const f = await fixture();
   const manifest: PluginManifest = { plugin_uuid: "6a9860a3-0147-470a-b12d-2e70e7902a7a", version: "1.0.0", name: "probe", kind: "app",
     publisher: { publisher_id: "example", signature: "probe" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: [{ permission: "vcs:run", reason: "probe" }], vcs: { programs: ["git"] },
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } };
-  // A package, whoever made it: refused at the install preview, before anything of the install is written.
-  assert.throws(() => readKeptPackage({ manifest: manifest as never, files: [] }), (error: unknown) => (error as { code?: string }).code === "plugin.declaration_invalid" && /vcs/u.test((error as Error).message));
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } };
+  // Any package may use Git (user decision 130): the install preview reads it, and the person agrees to it there as its own line. Was: refused.
+  // (This bare package lacks its files, so the reader stops on those; what is checked is that Git is no reason to stop.)
+  try { readKeptPackage({ manifest: manifest as never, files: [] }); } catch (error) { assert.doesNotMatch(String((error as Error).message), /vcs|版本控制/u); }
   const context = { install_id: "i", plugin_id: manifest.plugin_uuid, installation_generation: "1", grants: ["vcs:run"], requireGrant: () => {} } as Partial<PluginStartContext> as PluginStartContext;
-  const host = { home: f.root, manifest, context, project_id: "p1", assertActive: () => {}, process: f.process };
+  // The person's lasting allow of vcs:run, as the Host's permission service keeps it; `allowed` false is the person taking it back.
+  const allow = { allowed: true };
+  const storedAllows = () => ({ whileAllowed: () => { if (!allow.allowed) throw new ActionError("plugin.grant_denied", "插件没有 vcs:run 授权"); return () => {}; }, end() {}, close() {} });
+  const host = { home: f.root, manifest, context, project_id: "p1", assertActive: () => {}, process: f.process, storedAllows };
   // No `vcs:run` and no `vcs`: no service at all; `vcs` without the permission is a declaration error.
   assert.equal(pluginVcsFor({ ...host, manifest: { ...manifest, permissions: [], vcs: undefined } as PluginManifest }), undefined);
   assert.throws(() => pluginVcsFor({ ...host, manifest: { ...manifest, permissions: [] } as PluginManifest }), (error: unknown) => (error as { code?: string }).code === "plugin.declaration_invalid");
+  // `vcs:run` alone (batch 113 #2627, coordinator ruling 12-05, not the user's words; was: a declaration error): the plugin drives actions
+  // that run git, such as Git's, on its holding, and gets no service of its own to run git or gh.
+  assert.equal(pluginVcsFor({ ...host, manifest: { ...manifest, vcs: undefined } as PluginManifest }), undefined);
+  // The running action names vcs:run itself (batch 113 #2627 security review, coordinator ruling 12-05, not the user's words): an action of
+  // the plugin that does not is refused with vcs.not_given before anything starts, so its callers cannot run git on the plugin's holding.
+  const own = pluginVcsFor(host)!;
+  try {
+    const running = (permissions: string[]) => runInPluginAction({ install_id: "i", installation_generation: "1", caller: { actor_id: "web-user", project_id: "p1", permissions, audience: "user",
+      principal: { kind: "human", entry: "workbench" }, signal: new AbortController().signal, beforeEffect: async () => {} } as ActionExecutionContext,
+      definition: createActionDefinition("probe.read", "query", { title: "read", description: "read", scope: "project", audiences: ["user"], permissions, subject_kinds: [],
+        input_schema: { type: "object" }, output_schema: { type: "object" } }, 1) }, () => own.client.run(status));
+    await refused(f, async () => running(["workspace:read"]), "vcs.not_given", "an action that does not name vcs:run");
+    // The person took the allow back: the next run is refused before any process (user decision 130, C-09).
+    allow.allowed = false;
+    await refused(f, async () => running(["vcs:run"]), "vcs.not_given", "an action naming vcs:run, once the person took the allow back");
+    allow.allowed = true;
+  } finally { await own.dispose(); }
   // An owned installation whose grant was withdrawn: every call is refused before any process.
   f.state.granted = false;
   try { await refused(f, () => f.read.run(status), "vcs.not_given"); } finally { f.state.granted = true; }

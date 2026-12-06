@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { assertReadOnlyEffects, callerSees, captureActionRegistration, visibleAction } from "./action-execution-context.js";
+import { assertReadOnlyEffects, callerSees, captureActionRegistration, pluginPrincipalCall, visibleAction } from "./action-execution-context.js";
 import { actionDirectoryLookup, actionKey } from "./action-directory-lookup.js";
 import { assertSceneHandler, consumeScene, protectSceneReads, runSceneEffect } from "./action-scene-execution.js";
 import { inDirectoryPass, inListingPass, outsideDirectoryPass, rememberInDirectoryPass } from "./directory-pass.js";
@@ -114,7 +114,18 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     private readonly effects: CallReports & ActionExecutionEffects & {
       /** Host policy, before anything is resolved or dispatched. Asynchronous, so a synchronous call is never offered to it. */
       admit?(context: CallContext, reference: ActionReference): void | Promise<void>;
+      /**
+       * Whether the plugin calling as itself (`pluginPrincipalCall`), the plugin whose action directory handed this call on (`delegated_by`),
+       * and the plugins whose calls this one is made inside (`enclosing_plugins`) may call this action now: the Host's one permission service, asked
+       * synchronously on admission and again before every effect (C-09). Only `true` lets the call through; a Host that gives no answer
+       * refuses every such call, and an answer that throws is a refusal (batch 113 P 0a).
+       */
+      pluginPermits?(context: ActionCallContext, definition: ActionDefinition, provider: ActionProvider): boolean;
     } = {}) {}
+
+  private pluginPermits(context: ActionCallContext, definition: ActionDefinition, provider: ActionProvider): boolean {
+    try { return this.effects.pluginPermits?.(context, definition, provider) === true; } catch { return false; }
+  }
 
   /**
    * Scene identities the platform's own providers will register later, held as theirs from now (batch 113 W1-f (B)), as
@@ -190,6 +201,18 @@ export class ActionService implements ActionClient, ActionRegistryPort {
           const source = sourceAvailability(context);
           if (!source.available) return source;
           if (!(metadata ? metadataVisible(definition, provider, context) : visibleAction(definition, provider, context))) return unavailable("actions.forbidden", "当前调用者不可使用此能力");
+          // A plugin calling as itself, a call a plugin's action directory handed on (`delegated_by`), and any call made inside other plugins'
+          // calls (`enclosing_plugins`): the Host's permission service also asks those plugins about what the action names (C-11, 统筹 12-05
+          // security review). With no answer each is refused.
+          const asks = pluginPrincipalCall(context) || context.delegated_by !== undefined || (context.enclosing_plugins?.length ?? 0) > 0;
+          if (!metadata && asks && !this.pluginPermits(context, definition, provider)) {
+            // A kernel given no port at all (one built without a Host: tests, a bare dispatcher) cannot ask the plugins a person's, Agent's or
+            // workflow's call passed through, so it refuses that call outright, as forbidden: no plugin's grant was asked (S-home-page-approval:
+            // such a call is refused either way). Where the Host gave the port, every refusal is the port's answer, `actions.plugin_permission`,
+            // a Host whose permission service is not there among them.
+            if (!this.effects.pluginPermits && !pluginPrincipalCall(context)) return unavailable("actions.forbidden", "没有权限服务，经插件转交的调用不能放行");
+            return unavailable("actions.plugin_permission", "插件没有获得调用这项动作的授权");
+          }
           const waits = context.audience === "workflow" ? workflowIrreversibleRefusal(definition.action.effect) : undefined;
           if (waits) return unavailable("actions.unavailable", waits);
           if (definition.action.scope === "project" && !context.project_id) return unavailable("actions.project_required", "请选择项目");

@@ -58,10 +58,11 @@ const STARTERS: readonly ActionAudience[] = ["user", "workflow", "mcp"];
  * (113-3 W1-d): reading the drafts is a query; creating a draft and building it write this Home's own files (the build only replaces the
  * draft's own build folder, nothing leaves the Home); deleting a draft removes the person's work with no way to get it back.
  */
+// Drafts belong to the person, in the personal space: a plugin enabled there reaches them by that space's default, a plugin of any other space never (C-11).
 const define = <Output>(audiences = EVERY_CALLER, scheduling?: ActionMetadata["scheduling"]) => <const Input extends Record<string, unknown>>(id: string, shape: ActionShape, title: string,
   description: string, input: Input, output: Record<string, unknown>): ActionDefinition<InferActionInput<Input>, Output> =>
   createActionDefinition<InferActionInput<Input>, Output>(id, shape, {
-    title, description, scope: "home", audiences, permissions: [], subject_kinds: [],
+    title, description, scope: "home", space: "personal", audiences, permissions: [], subject_kinds: [],
     input_schema: input, output_schema: output, ...(scheduling ? { scheduling } : {}),
   }, 1);
 

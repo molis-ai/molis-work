@@ -14,6 +14,7 @@ import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, installHos
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { PENDING, within } from "./fixtures/stopped-calls.js";
+import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
 
 // A plugin that ships with the Host registers its actions under its plugin_id; every other plugin (generated, developed, third
 // party, a test fixture) under the id of its installation (user decision 2026-10-10, W3-06 Q1), or as its bare plugin UUID when it runs in
@@ -44,7 +45,7 @@ const DEPENDENCY: ActionDefinition<Record<string, never>, string> = {
 function manifestOf(pluginId: string, signature: string): PluginManifest {
   return { plugin_uuid: pluginId, version: "1.0.0", name: pluginId, kind: "app",
     publisher: { publisher_id: "molis", signature }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [{ permission: WRITE, reason: "保存记录" }], capabilities: { provides: [], consumes: [DEPENDENCY.capability_id] },
+    permissions: [{ permission: WRITE, reason: "保存记录" }], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [SAVE, READ] };
 }
 
@@ -139,7 +140,7 @@ test("a plugin that declares a built-in plugin's id but is not on the Host's own
   }));
 
 test("a PluginRuntime works a provider id out from the install record alone: code in the process registers under its plugin_id, owned or not", async () => {
-  const service = new ActionService();
+  const service = new ActionService(undefined, { pluginPermits: permitsInOneSpace });
   const providers: ActionProvider[] = [];
   const registry: ActionRegistryPort = { registerProvider: registration => { if (registration.provider.kind === "plugin") providers.push(registration.provider); return service.registerProvider(registration); } };
   service.registerProvider({ provider: { provider_id: DEPENDENCY_PROVIDER, title: "Host fixture", kind: "system" }, definitions: [DEPENDENCY], handlers: [{ ...DEPENDENCY, handle: () => "dependency" }] });
@@ -237,7 +238,8 @@ test("W3-07-8-01 plugin dependencies resolve their actual provider and retain de
     assert.equal(await client.invoke({ ...DEPENDENCY, provider_id: DEPENDENCY_PROVIDER }, {}), "dependency", "an exact owner pin stays usable");
     await assert.rejects(client.invoke({ ...DEPENDENCY, provider_id: "forged-provider" }, {}), { code: "actions.dependency_missing" });
     await assert.rejects(client.invoke({ ...DEPENDENCY, version: 2 }, {}), { code: "actions.dependency_missing" });
-    await assert.rejects(client.invoke({ ...DEPENDENCY, capability_id: "undeclared.dependency" }, {}), { code: "actions.forbidden" });
+    // 113 P 0a: what a plugin's Manifest lists no longer decides; an action nobody registered is simply not there.
+    await assert.rejects(client.invoke({ ...DEPENDENCY, capability_id: "undeclared.dependency" }, {}), { code: "actions.dependency_missing" });
     // W1-f: plugins may share a name with one another, but a system provider's identity is the platform's alone in its scope.
     assert.throws(() => host.actions.registry.registerProvider({ provider: { provider_id: "second-owner", title: "Duplicate", kind: "system", project_id: DEMO_PROJECT_ID },
       definitions: [DEPENDENCY], handlers: [{ ...DEPENDENCY, handle: () => "incorrect second owner" }] }), { code: "kernel.capability_duplicate" }, "a real overlapping provider cannot be registered");

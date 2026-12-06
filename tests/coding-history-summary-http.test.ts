@@ -13,6 +13,7 @@ import { ActionError, type ActionCallContext, type ActionReference } from "@moli
 
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
+import { hostPluginPermits } from "./fixtures/plugin-permits.js";
 
 const run = (index: number, task: string, over: Record<string, unknown> = {}) => ({
   ref: { session_id: "sdk", run_id: `r${index}` }, phase: "completed", started_at: "2026-09-26T00:00:00.000Z", ended_at: "2026-09-26T00:01:00.000Z",
@@ -32,7 +33,7 @@ test("整理前面的对话由模型写摘要：接着上次的摘要写，宿�
   const earlier: AgentRunView[] = [run(1, "给习惯加归档"), run(2, "周报跳过已归档的习惯")];
   const starts: AgentStartRequest[] = [], drafts: AgentDraftTextRequest[] = [];
   let draftFails = false;
-  // The draft is an action like every other the plugin consumes (PG-035): served here by a provider on the project's action service.
+  // The draft is an action like every other the plugin calls (PG-035): served here by a provider on the project's action service.
   const actions = pluginActions(store, DEMO_PROJECT_ID);
   actions.registry.registerProvider({ provider: { provider_id: "agent-fixture", title: "Agent", kind: "system" }, definitions: [agent.draftText],
     handlers: [{ ...agent.draftText, handle: (_caller, input) => {
@@ -116,7 +117,9 @@ test("a round whose digest the model is still writing runs beside the project's 
   const starts: AgentStartRequest[] = [];
   let gate = Promise.withResolvers<void>(), asked = Promise.withResolvers<void>(), modelFails = false;
   // The project's own line, as the Host has it: the plugin's actions run through it like every other action.
-  const localHost = new LocalHost<object>({ runtimeFactory: { open: () => ({}), close: () => {} } });
+  // A Home-less Host's own permission chain (113 P 0a): Coding is enabled in its space, so its draft call reaches the Host (PW-6).
+  const permits = hostPluginPermits("4195638c-0ef3-4d89-9f95-e97baad5e8c8");
+  const localHost = new LocalHost<object>({ runtimeFactory: { open: () => ({}), close: () => {} }, pluginPermits: permits.pluginPermits });
   const reference = { project_id: DEMO_PROJECT_ID, storage_key: `memory:${DEMO_PROJECT_ID}` };
   const ping = { capability_id: "fixture.queue.ping", version: 1, operation: "command" as const, action: { title: "ping", description: "a serial command of the same project", kind: "operation" as const, effect: "local_write" as const,
     scope: "project" as const, audiences: ["user" as const], permissions: [], subject_kinds: [], input_schema: { type: "object" } } };
@@ -199,7 +202,7 @@ test("a round whose digest the model is still writing runs beside the project's 
     const carried = await standing;
     assert.equal(carried.status, 200, JSON.stringify(carried.body));
     assert.equal(carried.body.digest.source, "records"); assert.equal(starts.length, 2);
-  } finally { gate.resolve(); await new Promise<void>(resolve => server.close(() => resolve())); await localHost.close(); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); }
+  } finally { gate.resolve(); await new Promise<void>(resolve => server.close(() => resolve())); await localHost.close(); permits.close(); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); }
 });
 
 // Batch 109 (install means grant, user decision 2026-11-28): Coding's install holds model:invoke from the one consent at install, and a

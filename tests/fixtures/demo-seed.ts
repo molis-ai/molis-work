@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { rm } from "node:fs/promises";
 import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
-import { BUILTIN_PLUGIN_IDS, DEMO_PROJECT_ID, LocalProjectDatabase, acquireUpgradedHomeOwner, seedDemoGoals as seedProjectSamples } from "@molis-ai/molis-work-app-local-host";
+import { BUILTIN_PLUGIN_IDS, DEMO_PROJECT_ID, LocalProjectDatabase, recordShippedEnabledConsentAtHome, acquireUpgradedHomeOwner, seedDemoGoals as seedProjectSamples } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 
@@ -31,6 +31,8 @@ export async function catalogFixtureBoard(home: string, seed: (databasePath: str
     for (const plugin_id of BUILTIN_PLUGIN_IDS) {
       if (!listed.has(plugin_id)) catalog.addProjectPlugin({ project_id: project.project_id, plugin_id, actor_id: "fixture-board" });
     }
+    // The person turned these plugins on, as the product's own entries record it (决定 70 行为即授权; batch 113 P3): their agreement to the services those plugins use only on a stored allow.
+    await recordShippedEnabledConsentAtHome(home, project.project_id, catalog.listProjectPlugins(project.project_id));
     databasePath = project.database_path;
   } finally { catalog.close(); }
   // An ordinary project, as the unlisted board was, not the regenerable demo: that one reruns each plugin's sample whenever it starts (Feed's

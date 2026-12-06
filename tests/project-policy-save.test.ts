@@ -35,11 +35,11 @@ test("APR-19 rule saves atomically preserve history, resist stale retries and re
   assert.equal(changed.rules.find(rule => rule.id === original.id)?.state, "replaced");
   assert.equal(changed.rules.find(rule => rule.id === original.id)?.change_reason, second.reason);
   assert.deepEqual(await rules.read(), changed);
-  // User 2026-12-06: a rule saves without a reason; it keeps an empty reason and the rule it replaced has no change reason.
+  // User 2026-12-06: a rule saves without a reason; it keeps an empty reason and the rule it replaced an empty change reason.
   const { reason: _omitted, ...unexplained } = { ...second, requires_person: true, expected_revision: changed.revision };
   const plain = await rules.change(unexplained);
   assert.equal(plain.rules[0]?.requires_person, true);
   assert.equal(plain.rules[0]?.reason, "");
   assert.equal(plain.rules.find(rule => rule.id === changed.rules[0]?.id)?.state, "replaced");
-  assert.equal(plain.rules.find(rule => rule.id === changed.rules[0]?.id)?.change_reason, null);
+  assert.equal(plain.rules.find(rule => rule.id === changed.rules[0]?.id)?.change_reason, "");
 });

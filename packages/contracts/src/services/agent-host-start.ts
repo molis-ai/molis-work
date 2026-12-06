@@ -184,23 +184,16 @@ export type AgentReasoningEffort = "low" | "medium" | "high";
 
 export const AGENT_REASONING_EFFORTS: readonly AgentReasoningEffort[] = ["low", "medium", "high"];
 
-/** Common initial Fibonacci presets; any positive deduplicated Fibonacci integer passes `isValidFibonacciStoryPoints` (CHO-29). */
-export const FIBONACCI_STORY_POINTS = [1, 2, 3, 5, 8, 13, 21, 34, 55] as const;
-/** Positive deduplicated Fibonacci story-point estimate (`1, 2, 3, 5, 8, 13, 21, 34, 55, ...`, CHO-29). */
+/**
+ * A story-point estimate: any finite positive number. Which numbers a planner or a person may pick (a Fibonacci scale, say) is the plugin's
+ * own rule; the platform checks only the shape its weighted progress needs (batch 113 A-63, decision 70: the platform does not validate
+ * business values).
+ */
 export type AgentStoryPoints = number;
 export type AgentEstimateSource = "agent" | "human";
 
-export function isValidFibonacciStoryPoints(value: unknown): value is AgentStoryPoints {
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1) return false;
-  if (value === 1) return true;
-  let prev = 1;
-  let curr = 2;
-  while (curr < value) {
-    const next = prev + curr;
-    prev = curr;
-    curr = next;
-  }
-  return curr === value;
+export function isValidStoryPoints(value: unknown): value is AgentStoryPoints {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
 }
 
 export interface AgentRunBudget {

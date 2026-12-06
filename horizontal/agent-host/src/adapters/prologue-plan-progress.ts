@@ -4,7 +4,7 @@ import type {
   AgentStepProgressSummary,
   AgentStoryPoints,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { isValidFibonacciStoryPoints } from "../execution-plan.js";
+import { isValidStoryPoints } from "../execution-plan.js";
 
 export interface ReconciledStepEntry {
   action: "confirm-done" | "rerun";
@@ -28,7 +28,7 @@ export function mergeReconciledSteps(maps: ReadonlyArray<ReconciledStepMap | und
 }
 
 /**
- * Leaf-only Fibonacci story-point weighted progress (`Σ(sᵢ × pᵢ) / Σsᵢ`, CHO-29..33):
+ * Leaf-only story-point weighted progress (`Σ(sᵢ × pᵢ) / Σsᵢ`, CHO-29..33):
  * - Parent nodes (`id` referenced by any child's `parent_id`) never double-count on top of their children (CHO-31).
  * - Scope-removed leaves (`scope_removed`) leave the active denominator while keeping history (CHO-32),
  *   whereas unfinished or skipped steps stay in the denominator.
@@ -63,7 +63,7 @@ export function computeWeightedStepBoardProgress(
     if (parentIds.has(node.id)) continue;
     if (node.scope_removed) {
       removedScopeLeaves += 1;
-      if (isValidFibonacciStoryPoints(node.story_points)) removedScopePoints += node.story_points;
+      if (isValidStoryPoints(node.story_points)) removedScopePoints += node.story_points;
       continue;
     }
     const done = node.state === "succeeded" && !node.unknown_outcome;
@@ -73,7 +73,7 @@ export function computeWeightedStepBoardProgress(
       : typeof node.progress === "number" && Number.isFinite(node.progress)
         ? Math.min(0.99, Math.max(0, node.progress))
         : 0;
-    if (isValidFibonacciStoryPoints(node.story_points)) {
+    if (isValidStoryPoints(node.story_points)) {
       estimatedLeaves += 1;
       totalPoints += node.story_points;
       completedPointsRaw += node.story_points * leafProgress;

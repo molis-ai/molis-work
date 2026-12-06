@@ -16,8 +16,9 @@ CREATE TABLE sync_policy (
   json TEXT NOT NULL,
   namespaces TEXT NOT NULL
 );
+-- size<=100663296 is the physical per-object floor (blob_store::MAX_BYTES: 24 parts of 4 MiB), not the account quota.
 CREATE TABLE sync_blobs (
-  space TEXT NOT NULL,digest TEXT NOT NULL,size INTEGER NOT NULL CHECK(size>0),
+  space TEXT NOT NULL,digest TEXT NOT NULL,size INTEGER NOT NULL CHECK(size>0 AND size<=100663296),
   ready INTEGER NOT NULL DEFAULT 0 CHECK(ready IN (0,1)),
   generation TEXT NOT NULL DEFAULT (lower(hex(randomblob(16)))),
   created_at INTEGER NOT NULL DEFAULT (unixepoch()*1000),

@@ -209,6 +209,7 @@ test('PCSYNC-09 concurrent identical operations charge once, conflicts and stale
 test('PCSYNC-01 current schema is required; requests never patch an old database',{timeout:60000},async t=>{
   const f=await cloudFixture(t,{schema:false});
   assert.equal((await f.call('/v1/quota')).status,503);
+  assert.equal(f.requests.length,0,'an old or missing schema is refused before calling Auth');
   assert.equal((await f.db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name LIKE 'sync_%'").first()).n,0);
 });
 
@@ -223,6 +224,13 @@ test('BLIND-11 account capacity comes from the operator binding, falls back to t
  await f.rebind({SYNC_QUOTA_BYTES:'5000'});
  assert.equal((await f.write('large','record','x'.repeat(1200))).status,200,'a raised capacity applies to the next write of the same space');
  assert.deepEqual((await(await f.call('/v1/round')).json()).quota,{limitBytes:5000,usedBytes:1202});
+ // A binding written as a JSON number (wrangler vars, dashboard JSON) is present but not a string: it fails closed, not to the fallback.
+ const events=async()=>(await f.db.prepare('SELECT COUNT(*) AS n FROM sync_events').first()).n,written=await events();
+ await f.rebind({SYNC_QUOTA_BYTES:250000000});
+ const typed=await f.write('typed','record','x');
+ assert.deepEqual([typed.status,(await typed.json()).error],[503,'SYNC_INVALID_QUOTA']);
+ assert.equal(await events(),written,'a non-string binding writes nothing');
+ assert.deepEqual(await f.db.prepare('SELECT limit_bytes FROM sync_quota').all().then(r=>r.results),[{limit_bytes:5000}]);
  // User decision 12-05: without a binding the Worker uses the code fallback (100000000 bytes) instead of refusing.
  const unset=await cloudFixture(t,{quota:null});await unset.enable();
  assert.deepEqual(await(await unset.call('/v1/quota')).json(),{limitBytes:100000000,usedBytes:0});
@@ -231,6 +239,16 @@ test('BLIND-11 account capacity comes from the operator binding, falls back to t
  const response=await invalid.call('/v1/quota');
  assert.deepEqual([response.status,(await response.json()).error],[503,'SYNC_INVALID_QUOTA']);
  assert.equal(invalid.requests.length,0,'an invalid binding is refused before calling Auth');
+});
+
+test('BLIND-12 policy, history, trash and blob control bodies are read through the 530000-byte streaming bound',{timeout:60000},async t=>{
+ const f=await cloudFixture(t);
+ const core=JSON.stringify({spaceId:f.space('alice'),revision:0,selections:[]});
+ const exact=Buffer.from(core+' '.repeat(530000-Buffer.byteLength(core)));
+ const put=body=>f.transport('https://sync.example.test/v1/policy',{method:'PUT',body,headers:{Authorization:'Bearer alice','Content-Type':'application/json','CF-Connecting-IP':'192.0.2.1'}});
+ assert.equal((await put(new Uint8Array(exact))).status,200,'a 530000-byte body passes the bound');
+ const over=await put(new Uint8Array(Buffer.concat([exact,Buffer.from(' ')])));
+ assert.deepEqual([over.status,(await over.json()).error],[413,'ITEM_TOO_LARGE']);
 });
 
 test('F-modules-server-27 upstream Auth 5xx and 429 return transient availability/rate-limit statuses instead of 401',async t=>{

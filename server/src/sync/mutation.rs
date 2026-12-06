@@ -36,8 +36,12 @@ impl<'a> Mutation<'a> {
             fields(reference, &["digest", "size"])?;
             let digest = super::protocol::digest_field(reference, "digest")?;
             require(seen.insert(digest), 400, "INVALID_BLOBS")?;
-            // Upper bounds come from the reserved blob row and the account quota trigger.
-            require(integer(reference, "size")? >= 1, 400, "INVALID_BLOBS")?;
+            // The reserved blob row and the account quota trigger bound it further.
+            require(
+                (1..=super::blob_store::MAX_BYTES).contains(&integer(reference, "size")?),
+                400,
+                "INVALID_BLOBS",
+            )?;
         }
         let namespace = string(value, "namespace", 2500)?;
         let policy_revision = integer(value, "policyRevision")?;

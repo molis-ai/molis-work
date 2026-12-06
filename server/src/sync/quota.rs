@@ -1,7 +1,7 @@
 use crate::error::{ApiResult, Failure};
 use serde_json::{Value, json};
 use wasm_bindgen::JsValue;
-use worker::{D1Database, D1PreparedStatement, Env};
+use worker::{D1Database, D1PreparedStatement, Env, js_sys::Reflect};
 
 pub(super) const READ: &str = "SELECT used_bytes FROM sync_usage WHERE space=?";
 
@@ -11,22 +11,23 @@ pub(super) const READ: &str = "SELECT used_bytes FROM sync_usage WHERE space=?";
 const DEFAULT_QUOTA_BYTES: i64 = 100_000_000;
 
 /// Account capacity: the operator binding when present, otherwise `DEFAULT_QUOTA_BYTES`.
-/// A binding that is present but not a non-negative safe integer fails closed.
+/// Only an undefined binding takes the fallback. A binding that is present but is not a string
+/// holding a non-negative safe integer (a JSON number or object var included) fails closed.
 pub(super) fn limit(env: &Env) -> ApiResult<i64> {
-    parse_limit(
-        env.var("SYNC_QUOTA_BYTES")
-            .ok()
-            .map(|v| v.to_string())
-            .as_deref(),
-    )
+    let binding = Reflect::get(env.as_ref(), &JsValue::from_str("SYNC_QUOTA_BYTES"))
+        .map_err(|_| Failure(503, "SYNC_INVALID_QUOTA"))?;
+    if binding.is_undefined() {
+        return parse_limit(None);
+    }
+    parse_limit(Some(binding.as_string().as_deref()))
 }
 
-fn parse_limit(value: Option<&str>) -> ApiResult<i64> {
+/// `None`: no binding. `Some(None)`: a binding that is not a string.
+fn parse_limit(value: Option<Option<&str>>) -> ApiResult<i64> {
     let Some(text) = value else {
         return Ok(DEFAULT_QUOTA_BYTES);
     };
-    text.parse::<i64>()
-        .ok()
+    text.and_then(|text| text.parse::<i64>().ok())
         .filter(|n| (0..=9_007_199_254_740_991).contains(n))
         .ok_or(Failure(503, "SYNC_INVALID_QUOTA"))
 }
@@ -106,9 +107,16 @@ mod tests {
     #[test]
     fn binding_overrides_the_fallback_and_an_invalid_binding_fails_closed() {
         assert_eq!(parse_limit(None), Ok(DEFAULT_QUOTA_BYTES));
-        assert_eq!(parse_limit(Some("250000000")), Ok(250_000_000));
-        assert_eq!(parse_limit(Some("0")), Ok(0));
-        for value in [Some(""), Some("-1"), Some("1e8"), Some("9007199254740992")] {
+        assert_eq!(parse_limit(Some(Some("250000000"))), Ok(250_000_000));
+        assert_eq!(parse_limit(Some(Some("0"))), Ok(0));
+        let present = [
+            None,
+            Some(""),
+            Some("-1"),
+            Some("1e8"),
+            Some("9007199254740992"),
+        ];
+        for value in present.map(Some) {
             assert_eq!(parse_limit(value), Err(Failure(503, "SYNC_INVALID_QUOTA")));
         }
     }

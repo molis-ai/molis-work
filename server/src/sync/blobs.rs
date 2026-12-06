@@ -104,8 +104,12 @@ async fn reserve(
     namespace: &str,
     limit: i64,
 ) -> ApiResult<Value> {
-    // The account quota trigger is the only upper bound, including one oversized object.
-    require(size >= 1, 400, "INVALID_BLOB_SIZE")?;
+    // `MAX_BYTES` is the physical per-object floor; the account quota trigger bounds the rest.
+    require(
+        (1..=store::MAX_BYTES).contains(&size),
+        400,
+        "INVALID_BLOB_SIZE",
+    )?;
     let selection = policy_store::SELECT_ENABLED;
     let insert = db.prepare(format!("INSERT INTO sync_blobs(space,digest,size) SELECT ?,?,? WHERE NOT EXISTS(SELECT 1 FROM sync_blobs WHERE space=? AND digest=?) AND EXISTS({selection})"))
         .bind(&[space.into(), digest.into(), JsValue::from_f64(size as f64), space.into(), digest.into(), space.into(), namespace.into()])?;

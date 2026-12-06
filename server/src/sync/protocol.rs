@@ -9,10 +9,13 @@ pub(crate) fn event(row: &Value) -> ApiResult<Value> {
     )
 }
 
+const ITEM_BYTES: usize = 530_000;
+
+/// Policy, history, trash and blob reserve/complete bodies: read as a bounded stream.
 pub(crate) async fn body(req: &mut Request) -> ApiResult<Value> {
-    let bytes = req.bytes().await?;
-    require(bytes.len() <= 530_000, 413, "ITEM_TOO_LARGE")?;
-    Ok(serde_json::from_slice(&bytes)?)
+    Ok(serde_json::from_slice(
+        &crate::http::bounded_body(req, ITEM_BYTES).await?,
+    )?)
 }
 
 const BATCH_BYTES: usize = 2 * 1024 * 1024;
@@ -21,7 +24,7 @@ pub(super) async fn changes_body(req: &mut Request) -> ApiResult<Value> {
     let bytes = crate::http::bounded_body(req, BATCH_BYTES).await?;
     let input: Value = serde_json::from_slice(&bytes)?;
     require(
-        input.get("changes").is_some() || bytes.len() <= 530_000,
+        input.get("changes").is_some() || bytes.len() <= ITEM_BYTES,
         413,
         "ITEM_TOO_LARGE",
     )?;

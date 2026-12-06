@@ -16,7 +16,7 @@ test("RAC-625 RAC-626 RAC-628 RAC-629: installed MCP cold start, contention, can
   await t.test("cold start uses the same installed Home and persists one authenticated context write", async st => {
     st.after(f.cleanupCase);
     await f.release(); const peer = await f.connect("cold-session");
-    const input = { display_name: "冷启动真实项目", user_confirmed: true, idempotency_key: "cold-create" };
+    const input = { display_name: "冷启动真实项目", idempotency_key: "cold-create" };
     const created = await tool<Resolution>(peer, "context_create_and_bind", input);
     assert.equal(created.status, "bound"); assert.ok(created.connection?.project_id);
     managed = created.connection;
@@ -62,7 +62,7 @@ test("RAC-625 RAC-626 RAC-628 RAC-629: installed MCP cold start, contention, can
     st.after(f.cleanupCase);
     await f.reset(); const count = (await readdir(f.attempts)).length;
     const a = await f.connect("race-session"), b = await f.connect("race-session");
-    const input = { display_name: "竞争只创建一次", user_confirmed: true, idempotency_key: "concurrent-create" };
+    const input = { display_name: "竞争只创建一次", idempotency_key: "concurrent-create" };
     const left = a.request("tools/call", { name: "molis_work_v1_context_create_and_bind", arguments: input }).promise;
     const right = b.request("tools/call", { name: "molis_work_v1_context_create_and_bind", arguments: input }).promise;
     await waitUntil(async () => (await readdir(f.attempts)).length >= count + 2);
@@ -128,7 +128,7 @@ test("RAC-625 RAC-626 RAC-628 RAC-629: installed MCP cold start, contention, can
       NODE_OPTIONS: `--import=${JSON.stringify(preload)}` });
     st.after(() => f.configureWeb());
     const peer = await f.connect("unknown-session");
-    const input = { display_name: "C5-delivery-cut", user_confirmed: true, idempotency_key: "delivery-unknown-create" };
+    const input = { display_name: "C5-delivery-cut", idempotency_key: "delivery-unknown-create" };
     const reply = await peer.request("tools/call", { name: "molis_work_v1_context_create_and_bind", arguments: input }).promise;
     assert.match(JSON.stringify(reply), /actions\.delivery_unknown/); assert.equal(await readFile(marker, "utf8"), "response cut after the real result\n");
     assert.deepEqual(JSON.parse(await readFile(join(f.root, "web-env"), "utf8")), { runtime: null, session: null, home: f.home, cwd: f.home });

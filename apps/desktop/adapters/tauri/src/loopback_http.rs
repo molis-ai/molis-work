@@ -1,0 +1,307 @@
+//! The one HTTP/1.1 client the desktop uses for this Home's Host on loopback (BLIND-08).
+//!
+//! Every request goes over a socket whose peer has first proved it holds this Home's control key
+//! (`web_identity::authenticate`, S-14 / SYS-14): nothing but the challenge is written before that
+//! proof, and the request then goes over that same socket. The account bridge, Shelf and the
+//! context-directory upload all use it; only `web_identity` itself speaks `/health`.
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpStream};
+use std::time::{Duration, Instant};
+
+const MAX_HEAD: usize = 8192;
+
+/// Why an exchange did not produce a response. Each caller says it in its own words.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Failure {
+    /// No socket, or the socket broke while the request was written or read.
+    Unreachable,
+    /// The peer did not prove this Home's control key (the message is `web_identity`'s).
+    Refused(String),
+    /// The response ended early or is not HTTP/1.x this client reads.
+    Incomplete,
+    /// The body is larger than the caller takes.
+    TooLarge,
+}
+
+/// The request line and headers. `headers` are extra `(name, value)` pairs the caller has already
+/// checked (no CR or LF); `Connection: close` is always sent, so the response ends at EOF.
+pub(crate) struct Head<'a> {
+    pub method: &'a str,
+    pub target: &'a str,
+    pub host: &'a str,
+    pub origin: &'a str,
+    pub content_type: Option<&'a str>,
+    pub content_length: Option<u64>,
+    pub headers: &'a [(&'a str, &'a str)],
+}
+
+impl Head<'_> {
+    pub(crate) fn wire(&self) -> String {
+        let mut wire = format!(
+            "{} {} HTTP/1.1\r\nHost: {}\r\nOrigin: {}\r\nConnection: close\r\n",
+            self.method, self.target, self.host, self.origin
+        );
+        if let Some(content_type) = self.content_type {
+            wire.push_str(&format!("Content-Type: {content_type}\r\n"));
+        }
+        if let Some(length) = self.content_length {
+            wire.push_str(&format!("Content-Length: {length}\r\n"));
+        }
+        for (name, value) in self.headers {
+            wire.push_str(&format!("{name}: {value}\r\n"));
+        }
+        wire.push_str("\r\n");
+        wire
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct Response {
+    pub status: u16,
+    pub body: Vec<u8>,
+}
+
+impl Response {
+    pub(crate) fn success(&self) -> bool {
+        (200..300).contains(&self.status)
+    }
+}
+
+/// A socket to `address` whose peer has proved this Home's control key; nothing else is sent yet.
+pub(crate) fn open(
+    address: SocketAddr,
+    control: &str,
+    connect: Duration,
+) -> Result<TcpStream, Failure> {
+    let mut stream = TcpStream::connect_timeout(&address, connect).map_err(|error| {
+        eprintln!("loopback http connect error: {error}");
+        Failure::Unreachable
+    })?;
+    crate::web_identity::authenticate(&mut stream, control).map_err(Failure::Refused)?;
+    Ok(stream)
+}
+
+/// Writes `bytes` before `deadline`.
+pub(crate) fn write_until(
+    stream: &mut TcpStream,
+    bytes: &[u8],
+    deadline: Instant,
+) -> Result<(), Failure> {
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+        return Err(Failure::Unreachable);
+    }
+    stream
+        .set_write_timeout(Some(remaining))
+        .map_err(|_| Failure::Unreachable)?;
+    stream.write_all(bytes).map_err(|error| {
+        eprintln!("loopback http write error: {error}");
+        Failure::Unreachable
+    })
+}
+
+/// Reads the whole response (the request said `Connection: close`) before `deadline`, refreshing
+/// the read timeout before every read so a slow peer cannot stretch it. `max_body`, when given, is
+/// the largest decoded body the caller takes.
+pub(crate) fn read_until(
+    stream: &mut TcpStream,
+    deadline: Instant,
+    max_body: Option<usize>,
+) -> Result<Response, Failure> {
+    let mut raw = Vec::new();
+    let mut buffer = [0_u8; 8192];
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(Failure::Incomplete);
+        }
+        stream
+            .set_read_timeout(Some(remaining))
+            .map_err(|_| Failure::Incomplete)?;
+        match stream.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(read) => {
+                raw.extend_from_slice(&buffer[..read]);
+                match split(&raw) {
+                    None if raw.len() > MAX_HEAD => return Err(Failure::Incomplete),
+                    // A chunked body carries its sizes too; the decoded body is checked in `parse`.
+                    Some((_, body))
+                        if max_body.is_some_and(|limit| body.len() > limit + MAX_HEAD) =>
+                    {
+                        return Err(Failure::TooLarge)
+                    }
+                    _ => {}
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return Err(Failure::Incomplete),
+        }
+    }
+    parse(&raw, max_body)
+}
+
+/// One request with a body already in memory: open, write, read.
+pub(crate) fn exchange(
+    address: SocketAddr,
+    control: &str,
+    head: &Head<'_>,
+    body: &[u8],
+    connect: Duration,
+    total: Duration,
+    max_body: Option<usize>,
+) -> Result<Response, Failure> {
+    let deadline = Instant::now() + total;
+    let mut stream = open(address, control, connect.min(total))?;
+    let mut wire = head.wire().into_bytes();
+    wire.extend_from_slice(body);
+    write_until(&mut stream, &wire, deadline)?;
+    read_until(&mut stream, deadline, max_body)
+}
+
+fn split(raw: &[u8]) -> Option<(&[u8], &[u8])> {
+    let position = raw.windows(4).position(|window| window == b"\r\n\r\n")?;
+    Some((&raw[..position], &raw[position + 4..]))
+}
+
+fn status_of(line: &str) -> Option<u16> {
+    let rest = line
+        .strip_prefix("HTTP/1.1 ")
+        .or_else(|| line.strip_prefix("HTTP/1.0 "))?;
+    let code = rest.split_whitespace().next()?;
+    (code.len() == 3 && code.bytes().all(|byte| byte.is_ascii_digit()))
+        .then(|| code.parse().ok())
+        .flatten()
+}
+
+/// A complete response as read off the socket: status, and the body after `Content-Length` or
+/// chunked decoding.
+pub(crate) fn parse(raw: &[u8], max_body: Option<usize>) -> Result<Response, Failure> {
+    let (head, body) = split(raw).ok_or(Failure::Incomplete)?;
+    if head.len() > MAX_HEAD {
+        return Err(Failure::Incomplete);
+    }
+    let head = std::str::from_utf8(head).map_err(|_| Failure::Incomplete)?;
+    let mut lines = head.split("\r\n");
+    let status = lines
+        .next()
+        .and_then(status_of)
+        .ok_or(Failure::Incomplete)?;
+    let mut length = None;
+    let mut chunked = false;
+    for line in lines.filter(|line| !line.is_empty()) {
+        let (name, value) = line.split_once(':').ok_or(Failure::Incomplete)?;
+        if name.trim().eq_ignore_ascii_case("content-length") {
+            length = Some(
+                value
+                    .trim()
+                    .parse::<usize>()
+                    .map_err(|_| Failure::Incomplete)?,
+            );
+        } else if name.trim().eq_ignore_ascii_case("transfer-encoding") {
+            chunked = value.to_ascii_lowercase().contains("chunked");
+        }
+    }
+    let body = if chunked {
+        decode_chunked(body).ok_or(Failure::Incomplete)?
+    } else if let Some(expected) = length {
+        if body.len() < expected {
+            return Err(Failure::Incomplete);
+        }
+        body[..expected].to_vec()
+    } else {
+        body.to_vec()
+    };
+    if max_body.is_some_and(|limit| body.len() > limit) {
+        return Err(Failure::TooLarge);
+    }
+    Ok(Response { status, body })
+}
+
+/// A chunked HTTP body put back together; None when it is cut short or a chunk size cannot be read.
+fn decode_chunked(body: &[u8]) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut index = 0;
+    while index < body.len() {
+        let line_end = body[index..]
+            .windows(2)
+            .position(|window| window == b"\r\n")
+            .map(|offset| index + offset)?;
+        let size_line = std::str::from_utf8(&body[index..line_end]).ok()?;
+        let size =
+            usize::from_str_radix(size_line.split(';').next().unwrap_or("").trim(), 16).ok()?;
+        index = line_end + 2;
+        if size == 0 {
+            return Some(out);
+        }
+        if index + size > body.len() {
+            return None;
+        }
+        out.extend_from_slice(&body[index..index + size]);
+        index += size;
+        if body.get(index..index + 2) != Some(b"\r\n".as_ref()) {
+            return None;
+        }
+        index += 2;
+    }
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blind08_reads_identity_chunked_and_short_bodies() {
+        let identity = b"HTTP/1.1 201 Created\r\nContent-Length: 2\r\n\r\n{}extra";
+        let response = parse(identity, None).unwrap();
+        assert_eq!(
+            (response.status, response.body.as_slice()),
+            (201, &b"{}"[..])
+        );
+        assert!(response.success());
+
+        let chunked = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{\"\r\n3\r\na\":1\r\n1\r\n}\r\n0\r\n\r\n";
+        assert_eq!(parse(chunked, None).unwrap().body, br#"{"a":1}"#.to_vec());
+
+        assert_eq!(
+            parse(b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\n{}", None).unwrap_err(),
+            Failure::Incomplete
+        );
+        assert_eq!(
+            parse(
+                b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nff\r\nab",
+                None
+            )
+            .unwrap_err(),
+            Failure::Incomplete
+        );
+        assert_eq!(
+            parse(b"SSH-2.0\r\n\r\n", None).unwrap_err(),
+            Failure::Incomplete
+        );
+        assert_eq!(
+            parse(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nabcd", Some(3)).unwrap_err(),
+            Failure::TooLarge
+        );
+        assert!(!parse(b"HTTP/1.1 503 Service Unavailable\r\n\r\n", None)
+            .unwrap()
+            .success());
+    }
+
+    #[test]
+    fn blind08_head_always_closes_and_carries_only_the_given_headers() {
+        let head = Head {
+            method: "POST",
+            target: "/api/x?y=1",
+            host: "127.0.0.1:4173",
+            origin: "http://127.0.0.1:4173",
+            content_type: Some("application/json"),
+            content_length: Some(2),
+            headers: &[("x-molis-work-idempotency-key", "k")],
+        };
+        assert_eq!(
+            head.wire(),
+            "POST /api/x?y=1 HTTP/1.1\r\nHost: 127.0.0.1:4173\r\nOrigin: http://127.0.0.1:4173\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: 2\r\nx-molis-work-idempotency-key: k\r\n\r\n"
+        );
+    }
+}

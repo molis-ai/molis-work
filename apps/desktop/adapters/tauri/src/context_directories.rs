@@ -1,4 +1,5 @@
 //! Directory access is granted by AppKit, never by a path supplied by web content.
+use crate::loopback_http;
 use crate::native_language::tr;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -467,7 +468,7 @@ fn stage_on_host(
     expected: &FilePreview,
 ) -> Result<StagedFile, String> {
     use crate::context_directory_files::{stream_one, StreamFailure};
-    use std::io::{Read, Write};
+    use std::io::Write;
     let unreachable = || {
         tr(
             "暂时连不上 Molis Work 服务，请稍后再试。",
@@ -489,13 +490,16 @@ fn stage_on_host(
         )
     })?;
     target.query_pairs_mut().append_pair("path", &expected.path);
-    let address = crate::host_port::address();
-    let mut stream =
-        std::net::TcpStream::connect_timeout(&address, std::time::Duration::from_millis(800))
-            .map_err(|_| unreachable())?;
-    crate::web_identity::authenticate(&mut stream, &token)?;
+    let mut stream = loopback_http::open(
+        crate::host_port::address(),
+        &token,
+        std::time::Duration::from_millis(800),
+    )
+    .map_err(|failure| match failure {
+        loopback_http::Failure::Refused(message) => message,
+        _ => unreachable(),
+    })?;
     let _ = stream.set_write_timeout(Some(std::time::Duration::from_secs(120)));
-    let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(600)));
     let key = format!(
         "context-directory-{}",
         std::time::SystemTime::now()
@@ -503,16 +507,23 @@ fn stage_on_host(
             .map(|value| value.as_nanos())
             .unwrap_or(0)
     );
-    write!(
-        stream,
-        "POST {}?{} HTTP/1.1\r\nHost: {}\r\nOrigin: {}\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nConnection: close\r\nx-molis-work-control-token: {token}\r\nx-molis-work-idempotency-key: {key}\r\n\r\n",
-        target.path(),
-        target.query().unwrap_or(""),
-        crate::host_port::host(),
-        crate::host_port::origin(),
-        expected.size
-    )
-    .map_err(|_| unreachable())?;
+    let request_target = format!("{}?{}", target.path(), target.query().unwrap_or(""));
+    let (host, origin) = (crate::host_port::host(), crate::host_port::origin());
+    let head = loopback_http::Head {
+        method: "POST",
+        target: &request_target,
+        host: &host,
+        origin: &origin,
+        content_type: Some("application/octet-stream"),
+        content_length: Some(expected.size),
+        headers: &[
+            ("x-molis-work-control-token", token.as_str()),
+            ("x-molis-work-idempotency-key", key.as_str()),
+        ],
+    };
+    stream
+        .write_all(head.wire().as_bytes())
+        .map_err(|_| unreachable())?;
     match stream_one(directory, expected, &mut stream) {
         Ok(()) => {}
         // Dropping the connection part-way makes the Host discard what it had received of this file.
@@ -525,19 +536,15 @@ fn stage_on_host(
         }
         Err(StreamFailure::Sink) => return Err(unreachable()),
     }
-    let mut response = Vec::new();
-    stream
-        .read_to_end(&mut response)
-        .map_err(|_| unreachable())?;
-    let (head, body) = crate::shelf_http::split_http(&response).ok_or_else(unreachable)?;
-    let head = String::from_utf8_lossy(head).to_ascii_lowercase();
-    let body = if head.contains("transfer-encoding: chunked") {
-        crate::shelf_http::decode_chunked(body).ok_or_else(unreachable)?
-    } else {
-        body.to_vec()
-    };
+    let response = loopback_http::read_until(
+        &mut stream,
+        std::time::Instant::now() + std::time::Duration::from_secs(600),
+        None,
+    )
+    .map_err(|_| unreachable())?;
+    let body = response.body;
     let answer: HostStaged = serde_json::from_slice(&body).map_err(|_| unreachable())?;
-    match (head.starts_with("http/1.1 201"), answer.staged) {
+    match (response.status == 201, answer.staged) {
         (true, Some(staged)) => Ok(StagedFile {
             path: expected.path.clone(),
             staged: Some(staged),

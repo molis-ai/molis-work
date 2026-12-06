@@ -1,13 +1,12 @@
+use crate::loopback_http;
 use crate::native_language::tr;
 use serde::Serialize;
-use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpStream};
+use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::Url;
 
 static SEQUENCE: AtomicU64 = AtomicU64::new(0);
-const MAX_HEAD_BYTES: usize = 8192;
 const MAX_BODY_BYTES: usize = 65536;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(35);
@@ -142,32 +141,7 @@ fn format_request_target(url: &Url) -> String {
     }
 }
 
-fn parse_http_status(line: &str) -> Option<u16> {
-    let rest = line
-        .strip_prefix("HTTP/1.1 ")
-        .or_else(|| line.strip_prefix("HTTP/1.0 "))?;
-    let code = rest.split_whitespace().next()?;
-    if code.len() == 3 && code.bytes().all(|byte| byte.is_ascii_digit()) {
-        code.parse::<u16>().ok()
-    } else {
-        None
-    }
-}
-
-fn build_http_request(req: &PersonalHttpRequest<'_>) -> Result<String, String> {
-    if req.method == "GET" {
-        // GET /api/personal/status authenticates the peer via same-connection HMAC challenge using
-        // the control key without putting x-molis-work-control-token on the wire.
-        return Ok(format!(
-            "GET {} HTTP/1.1\r\n\
-             Host: {}\r\n\
-             Origin: {}\r\n\
-             Connection: close\r\n\
-             x-molis-work-native-session: {}\r\n\
-             \r\n",
-            req.target, req.host, req.origin, req.native
-        ));
-    }
+fn idempotency_key() -> Result<String, String> {
     let time = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| {
@@ -179,154 +153,55 @@ fn build_http_request(req: &PersonalHttpRequest<'_>) -> Result<String, String> {
             .to_string()
         })?
         .as_nanos();
-    let key = format!(
+    Ok(format!(
         "native-account-{time}-{}",
         SEQUENCE.fetch_add(1, Ordering::Relaxed)
-    );
-    let payload = "{}";
-    Ok(format!(
-        "POST {} HTTP/1.1\r\n\
-         Host: {}\r\n\
-         Origin: {}\r\n\
-         Connection: close\r\n\
-         Content-Type: application/json\r\n\
-         Content-Length: {}\r\n\
-         x-molis-work-native-session: {}\r\n\
-         x-molis-work-control-token: {}\r\n\
-         x-molis-work-idempotency-key: {key}\r\n\
-         \r\n\
-         {payload}",
-        req.target,
-        req.host,
-        req.origin,
-        payload.len(),
-        req.native,
-        req.control
     ))
 }
 
-fn read_http_response(
-    stream: &mut TcpStream,
-    deadline: Instant,
-) -> Result<AccountResponse, String> {
-    let mut raw = Vec::new();
-    let mut buf = [0_u8; 4096];
-    let mut head_end: Option<usize> = None;
-    let mut is_chunked = false;
-    loop {
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
-            return Err(incomplete_message());
-        }
-        stream
-            .set_read_timeout(Some(remaining))
-            .map_err(|_| incomplete_message())?;
-        match stream.read(&mut buf) {
-            Ok(0) => break,
-            Ok(read) => {
-                raw.extend_from_slice(&buf[..read]);
-                if head_end.is_none() {
-                    if let Some(pos) = raw.windows(4).position(|window| window == b"\r\n\r\n") {
-                        if pos > MAX_HEAD_BYTES {
-                            return Err(incomplete_message());
-                        }
-                        let head_text =
-                            std::str::from_utf8(&raw[..pos]).map_err(|_| incomplete_message())?;
-                        is_chunked = head_text.split("\r\n").skip(1).any(|line| {
-                            line.split_once(':').is_some_and(|(name, value)| {
-                                name.trim().eq_ignore_ascii_case("transfer-encoding")
-                                    && value.to_ascii_lowercase().contains("chunked")
-                            })
-                        });
-                        head_end = Some(pos);
-                    } else if raw.len() > MAX_HEAD_BYTES {
-                        return Err(incomplete_message());
-                    }
-                }
-                if let Some(pos) = head_end {
-                    let body_len = raw.len().saturating_sub(pos + 4);
-                    let limit = if is_chunked {
-                        MAX_BODY_BYTES + 8192
-                    } else {
-                        MAX_BODY_BYTES
-                    };
-                    if body_len > limit {
-                        return Err(too_large_message());
-                    }
-                }
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(_) => return Err(incomplete_message()),
-        }
-    }
-    let Some((head, raw_body)) = crate::shelf_http::split_http(&raw) else {
-        return Err(incomplete_message());
-    };
-    let head_str = std::str::from_utf8(head).map_err(|_| incomplete_message())?;
-    let mut lines = head_str.split("\r\n");
-    let status = lines
-        .next()
-        .and_then(parse_http_status)
-        .ok_or_else(incomplete_message)?;
-    let mut content_length: Option<usize> = None;
-    for line in lines.filter(|line| !line.is_empty()) {
-        let Some((name, value)) = line.split_once(':') else {
-            return Err(incomplete_message());
-        };
-        if name.trim().eq_ignore_ascii_case("content-length") {
-            let parsed = value
-                .trim()
-                .parse::<usize>()
-                .map_err(|_| incomplete_message())?;
-            if parsed > MAX_BODY_BYTES {
-                return Err(too_large_message());
-            }
-            content_length = Some(parsed);
-        }
-    }
-    let body_bytes = if is_chunked {
-        let decoded = crate::shelf_http::decode_chunked(raw_body).ok_or_else(incomplete_message)?;
-        if decoded.len() > MAX_BODY_BYTES {
-            return Err(too_large_message());
-        }
-        decoded
-    } else {
-        if raw_body.len() > MAX_BODY_BYTES {
-            return Err(too_large_message());
-        }
-        if let Some(expected) = content_length {
-            if raw_body.len() < expected {
-                return Err(incomplete_message());
-            }
-            raw_body[..expected].to_vec()
-        } else {
-            raw_body.to_vec()
-        }
-    };
-    let body = serde_json::from_slice(&body_bytes).map_err(|_| invalid_format_message())?;
-    Ok(AccountResponse { status, body })
-}
-
+/// GET /api/personal/status authenticates the peer via the same-connection HMAC challenge and
+/// carries no `x-molis-work-control-token`; a POST carries it with an idempotency key and `{}`.
 fn send_authenticated_request(req: &PersonalHttpRequest<'_>) -> Result<AccountResponse, String> {
-    let deadline = Instant::now() + req.timeout;
-    let connect_limit = req.timeout.min(CONNECT_TIMEOUT);
-    let mut stream = TcpStream::connect_timeout(&req.address, connect_limit)
-        .map_err(|_| unreachable_message())?;
-    // S-14 / SYS-14: prove the peer holds this Home's control key on this exact TCP socket before
-    // transmitting any native session or control credential.
-    crate::web_identity::authenticate(&mut stream, req.control)?;
-    let wire = build_http_request(req)?;
-    let remaining = deadline.saturating_duration_since(Instant::now());
-    if remaining.is_zero() {
-        return Err(unreachable_message());
+    let key = if req.method == "GET" {
+        None
+    } else {
+        Some(idempotency_key()?)
+    };
+    let mut headers = vec![("x-molis-work-native-session", req.native)];
+    if let Some(key) = key.as_deref() {
+        headers.push(("x-molis-work-control-token", req.control));
+        headers.push(("x-molis-work-idempotency-key", key));
     }
-    stream
-        .set_write_timeout(Some(remaining))
-        .map_err(|_| unreachable_message())?;
-    stream
-        .write_all(wire.as_bytes())
-        .map_err(|_| unreachable_message())?;
-    read_http_response(&mut stream, deadline)
+    let body: &[u8] = if key.is_some() { b"{}" } else { b"" };
+    let head = loopback_http::Head {
+        method: req.method,
+        target: req.target,
+        host: req.host,
+        origin: req.origin,
+        content_type: key.is_some().then_some("application/json"),
+        content_length: key.is_some().then_some(body.len() as u64),
+        headers: &headers,
+    };
+    let response = loopback_http::exchange(
+        req.address,
+        req.control,
+        &head,
+        body,
+        CONNECT_TIMEOUT,
+        req.timeout,
+        Some(MAX_BODY_BYTES),
+    )
+    .map_err(|failure| match failure {
+        loopback_http::Failure::Unreachable => unreachable_message(),
+        loopback_http::Failure::Refused(message) => message,
+        loopback_http::Failure::Incomplete => incomplete_message(),
+        loopback_http::Failure::TooLarge => too_large_message(),
+    })?;
+    let body = serde_json::from_slice(&response.body).map_err(|_| invalid_format_message())?;
+    Ok(AccountResponse {
+        status: response.status,
+        body,
+    })
 }
 
 // Tauri capability grants only the main loopback WebView access. No arbitrary
@@ -365,8 +240,8 @@ mod tests {
     use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
     use hmac::{Hmac, Mac};
     use sha2::Sha256;
-    use std::io::{BufRead, BufReader};
-    use std::net::TcpListener;
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::{TcpListener, TcpStream};
     use std::thread;
 
     const TEST_CONTROL: &str = "personal-session-test-control-key-0123456789";

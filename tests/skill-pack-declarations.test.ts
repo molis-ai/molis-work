@@ -33,8 +33,8 @@ function skill(over: Json = {}): Json {
 function contentManifest(over: Json = {}): Json {
   return {
     plugin_uuid: "b45c6ecd-d01c-48c9-aca9-56ddef7c3945", version: "1.0.0", name: "会议技能", kind: "content",
-    publisher: { publisher_id: "example", signature: "example-signature" },
-    entrypoints: [], permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    publisher: { publisher_id: "example" },
+    entrypoints: [], permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     methods: [skill()],
     ...over,
   };
@@ -121,7 +121,7 @@ test("SKC-01: what a content plugin must leave empty is refused when it is not",
     ["只有声明的插件的 entrypoints 必须是空列表"]);
   assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ permissions: [{ permission: "storage:private", reason: "x" }] })))),
     ["只有声明的插件的 permissions 必须是空列表"]);
-  assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ capabilities: { provides: ["example.read"], consumes: [] } })))),
+  assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ capabilities: { provides: ["example.read"] } })))),
     ["只有声明的插件的 capabilities.provides 必须是空列表"]);
   assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ ui: { contributions: ["b45c6ecd-d01c-48c9-aca9-56ddef7c3945.main"] } })))),
     ["只有声明的插件的 ui.contributions 必须是空列表"]);
@@ -130,16 +130,15 @@ test("SKC-01: what a content plugin must leave empty is refused when it is not",
   assert.deepEqual(problems, [{ skill_id: SKILL, reason: `方法 ${SKILL} 要写 body：只有声明的插件的正文随包发布` }]);
 });
 
-test("SKC-01: a content plugin's requires need not be in capabilities.consumes; every other plugin's still must", () => {
+test("SKC-01: requires need no second list, for a content plugin or any other (batch 113 P 0b deleted capabilities.consumes)", () => {
   const requires = [{ capability_id: "todo.items.list", version: 1, reason: "列出会后待办", optional: true }];
   const manifest = parsePluginManifest(contentManifest({ requires }));
   assert.deepEqual(manifest.requires, requires);
-  assert.deepEqual(manifest.capabilities.consumes, []);
   // The other checks of requires still hold for it.
   assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ requires: [{ capability_id: "todo.items.list", version: 0, reason: "x" }] })))),
     ["依赖 todo.items.list 的版本无效"]);
-  // Any other kind keeps the rule: a requirement outside consumes is refused.
-  assert.deepEqual(reasons(refused(() => parsePluginManifest(declarationManifest({ requires })))), ["依赖 todo.items.list@1 未列入 capabilities.consumes"]);
+  // Any other kind is the same: what the plugin calls is the permission service's to answer, not a Manifest list.
+  assert.deepEqual(parsePluginManifest(declarationManifest({ requires })).requires, requires);
 });
 
 test("SKC-01: every other kind still needs an entrypoint", () => {

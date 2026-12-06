@@ -11,8 +11,8 @@ import { MemoryPluginConsentLedger, MemoryPluginRuntimeRepository, PluginRuntime
 function definition(extra: Record<string, unknown>): PluginDefinition {
   const manifest = {
     plugin_uuid: "692453e8-b7d9-4512-bea5-22567466e3fb", version: "1.0.0", name: "Stays on", kind: "app",
-    publisher: { publisher_id: "someone", signature: "stays-on-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...extra,
+    publisher: { publisher_id: "someone" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...extra,
   } as PluginManifest;
   return { manifest, async start() { return { kind: "app", views: [] }; }, async stop() {} } as PluginDefinition;
 }

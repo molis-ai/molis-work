@@ -286,7 +286,9 @@ const PRIMITIVE_SHELL_EXTRAS = `
     position: static; display: grid; width: min(420px, 100%);
     max-height: none; margin: 0; opacity: 1; transform: none;
   }
-  .mw-catalog .mw-popover { position: static; display: grid; inset: auto; }
+  /* Only a preview specimen (no popover attribute) lies flat on the board; a real popover drawn there opens and closes as in the product.
+     :where keeps the weight it always had, so a preview's own [hidden] still hides it. */
+  .mw-catalog .mw-popover:not(:where([popover])) { position: static; display: grid; inset: auto; }
   .mw-catalog__section[data-primitive="field"] .mw-catalog__row,
   .mw-catalog__section[data-primitive="form"] .mw-catalog__row {
     display: grid; gap: 16px; max-width: 520px;

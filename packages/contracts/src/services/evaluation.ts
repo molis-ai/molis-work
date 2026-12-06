@@ -49,7 +49,6 @@ export const EVALUATION_PROVIDER_ID = "system.evaluation";
 const token = { type: "string", minLength: 1 } as const;
 const nullableToken = { type: ["string", "null"] } as const;
 const shortText = { type: "string", minLength: 1 } as const;
-const versionValue = { type: ["string", "integer"] } as const;
 
 const QUERY_FILTER_SCHEMA = objectSchema(OBSERVATION_QUERY_FIELDS, []);
 
@@ -190,7 +189,7 @@ export const evaluationActions = {
             model_id: token,
             api_format: { enum: ["anthropic-messages", "openai-chat-completions"] },
           }, ["provider", "model_id"]),
-          skills: { type: "array", items: objectSchema({ id: token, version: versionValue }) },
+          skills: { type: "array", items: objectSchema({ id: token }) },
           plugins: { type: "object", additionalProperties: token },
         }, []),
         allowed_variations: { type: "array", items: shortText },

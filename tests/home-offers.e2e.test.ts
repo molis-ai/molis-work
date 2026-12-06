@@ -31,8 +31,8 @@ test("RAC-214: Home renders and executes unknown plugin offers and Inbox status 
   let releaseOffers!: () => void;
   const offersReady = new Promise<void>(resolve => { releaseOffers = resolve; });
   const plugin = definePlugin({ manifest: { plugin_uuid: "8ef2c835-ff11-4f44-9482-93c3d9228dd2", version: "1.0.0", name: "材料标记",
-    kind: "app", publisher: { publisher_id: "example", signature: "example-browser-offers" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: ["fixture:read", "fixture:write"].map(permission => ({ permission, reason: "处理自己的材料标记" })), capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [offers, write] },
+    kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    permissions: ["fixture:read", "fixture:write"].map(permission => ({ permission, reason: "处理自己的材料标记" })), capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [offers, write] },
     async start() { return { kind: "app", actions: [{ ...offers, handle: async (_caller, value) => {
       await offersReady;
       const input = value as SubjectOffersInput;

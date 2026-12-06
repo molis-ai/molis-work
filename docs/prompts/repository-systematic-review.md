@@ -100,6 +100,8 @@ Discoverable, callable and sensibly chosen are separate acceptance points. Autom
 
 All plugins (official, self-made, generated in Plugin Studio, externally installed) run the same logic: one SDK, an independent partition database (`WAL`, `synchronous=NORMAL`, opened lazily), the single extension process, a lazily loaded `srcdoc` iframe. Only the presentation layer may carry an optional official label. Flag any runtime branch on source or official status, any plugin signature, publisher trust tier or plugin version number.
 
+Check plugin identity by UUID and the approved package digest. Trace changed content through the replacement confirmation: in both previews, check the old and new author labels, the inherited data, grants and connected accounts, and the option to uninstall first. Check that a Skill is the person's own by its scope's fixed UUID, and that who may change it is the permission service's `asset:edit:skill:<id>` answer.
+
 For each plugin check:
 
 - the user task forms a complete loop; no placeholders, half implementations, unreachable or broken features;

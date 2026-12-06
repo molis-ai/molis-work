@@ -10,14 +10,16 @@ import { join } from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary, createPluginPlatform, ensureProjectPlugins, existingPartitionPluginHost, HomeConsentLedger, LocalProjectDatabase, mainOverviewLibrary, MolisWorkLocalHost, openHomePluginStore, onPartitionReminder, openPartitionPluginLibrary, openProjectVersionStores, overviewRowsFor, partitionChanged, PartitionPlatformServices, PartitionPluginAssembly, partitionOverviewLibraries, partitionPluginScope, pluginInstallRecords, projectPluginPlatform, refreshRunningProjectPlugins, releaseProjectPlugins, runningProjectPluginState, startPartitionPluginInstance, handleProjectPluginHttp, type PartitionPluginScope, createPersonalCatalogRegistration, ProjectDeletionService } from "@molis-ai/molis-work-app-local-host";
+import { ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary, codePackageDefinition, PluginPackageStore, readHomePluginInstallations, readKeptPackage, createPluginPlatform, ensureProjectPlugins, existingPartitionPluginHost, HomeConsentLedger, LocalProjectDatabase, mainOverviewLibrary, MolisWorkLocalHost, openHomePluginStore, onPartitionReminder, openPartitionPluginLibrary, openProjectVersionStores, overviewRowsFor, partitionChanged, PartitionPlatformServices, PartitionPluginAssembly, partitionOverviewLibraries, partitionPluginScope, pluginInstallRecords, projectPluginPlatform, refreshRunningProjectPlugins, releaseProjectPlugins, runningProjectPluginState, startPartitionPluginInstance, handleProjectPluginHttp, type PartitionPluginScope, createPersonalCatalogRegistration, ProjectDeletionService } from "@molis-ai/molis-work-app-local-host";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { inDirectoryPass } from "@molis-ai/molis-work-kernel";
-import { createPluginRuntimeReleaseArtifact, installIdentity, pluginManifestDigest, SqlitePluginPrivateStorage, SqlitePluginRuntimeReleaseArtifactRepository, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { createPluginRuntimeReleaseArtifact, parsePluginPackage, installIdentity, pluginManifestDigest, SqlitePluginPrivateStorage, SqlitePluginRuntimeReleaseArtifactRepository, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { ensureStorageSpace, openOverviewIndex, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
+import { codeBundle, packageAuthor } from "./fixtures/code-package.js";
+import { packageExtensionHost, servicesCode } from "./fixtures/code-package-services.js";
 import { ownerFilesProbe, ownerFilesProject } from "./fixtures/plugin-owner-files.js";
 import { person as runtimePerson, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
@@ -26,7 +28,7 @@ import { jellyActions, jellyManifest } from "@molis-ai/molis-work-plugin-jelly";
 import { imagesManifest } from "@molis-ai/molis-work-plugin-images";
 import { TODO_ACTION_PERMISSIONS, todoActions, todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { bindActionClient, ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, pluginErrors, type PartitionPluginDatabaseDeclaration, type PluginDatabaseDeclaration, type PluginDefinition, type PluginInstanceRecord, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_PACKAGE_FILES, OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, pluginErrors, type PartitionPluginDatabaseDeclaration, type PluginDatabaseDeclaration, type PluginDefinition, type PluginInstanceRecord, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PartitionDeclarationFields } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionHandler, defineSettingsActions, overviewRows, partitionDeclarationProblems } from "@molis-ai/molis-work-plugin-sdk";
 import { DueTimer, openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
@@ -159,10 +161,10 @@ test("UPP-21 a use waiting for an instance that is stopped while it starts gets 
 function partitionNotes(): PluginDefinition {
   return {
     manifest: { plugin_uuid: PLUGIN, version: "1.0.0", name: "Partition notes", kind: "app",
-      publisher: { publisher_id: "example", signature: "partition-notes" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [{ permission: "storage:private", reason: "分区里的笔记库" }, { permission: "notes:read", reason: "读笔记" },
         { permission: "notes:write", reason: "写笔记" }],
-      capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, databases: { partition: declaration } },
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, databases: { partition: declaration } },
     async start() { return { kind: "app" }; },
   } as PluginDefinition;
 }
@@ -873,7 +875,7 @@ test("UPP-21 S-partition-isolation recycling a project, here or by a synced recy
   // ② Another device recycled it: the personal catalog registration receives it through the lifecycle service the Host gives it.
   const lifecycle = new ProjectDeletionService(catalog.withCatalog, { isPanelAlive: () => false,
     isProjectBusy: databasePath => f.host.synchronization.isProjectBusy(databasePath), releaseProject: async databasePath => { await f.host.closeProject(databasePath); } });
-  const registration = createPersonalCatalogRegistration(f.home, owner.spaceId, "alice", () => {}, catalog.withCatalog, "molis", { service: lifecycle, assertChildrenSettled() {} });
+  const registration = createPersonalCatalogRegistration(f.home, owner.spaceId, "alice", () => {}, catalog.withCatalog, { service: lifecycle, assertChildrenSettled() {} });
   await registration.refresh();
   let revision = 0; const base = new Map<string, number>();
   for (let next = registration.withReplica(r => r.next()); next; next = registration.withReplica(r => r.next())) {
@@ -930,48 +932,57 @@ test("UPP-21 batch 107 an instance read as enabled and switched off before it st
   await twice.close();
 }));
 
-const SIGNED = "5e5e9806-508b-4f51-9917-045b1670c363";
-const SIGNED_KEY = `ed25519:sha256:${"c".repeat(64)}`;
-function signedNotes(version: "1.0.0" | "2.0.0", keys: readonly string[]): PluginDefinition {
-  const action = (operation: string) => ({ capability_id: `${SIGNED}.settings.${operation}`, version: 1, title: operation, description: operation, permissions: [] });
+const PARTITION_PACKAGE = "5e5e9806-508b-4f51-9917-045b1670c363";
+function partitionSettingsPackage(version: string, keys: readonly string[]) {
+  const action = (operation: string) => ({ capability_id: `${PARTITION_PACKAGE}.settings.${operation}`, version: 1, title: operation, description: operation, permissions: [] });
   const { read, write } = defineSettingsActions({ scope: "project", read: action("read"), write: { ...action("write"), effect: "local_write" } });
-  return {
-    manifest: { plugin_uuid: SIGNED, version, name: "Signed partition notes", kind: "app",
-      publisher: { publisher_id: "example", signature: SIGNED_KEY }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-      permissions: [{ permission: "storage:private", reason: "分区里的笔记库" }, { permission: "notes:read", reason: "读笔记" },
+  return parsePluginPackage(codeBundle(packageAuthor(), (files, manifest) => {
+    files[PLUGIN_PACKAGE_FILES.entry] = servicesCode({ [read.capability_id]: "return { values: [] };", [write.capability_id]: "return { values: [] };" });
+    return { ...manifest, permissions: [{ permission: "storage:private", reason: "分区里的笔记库" }, { permission: "notes:read", reason: "读笔记" },
         { permission: "notes:write", reason: "写笔记" }],
-      capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, databases: { partition: declaration },
-      actions: [read, write], settings_entries: { entries: keys.map(key => ({ key, title: { key: `${SIGNED}.settings.${key.replace(".", "-")}` }, layers: ["project"], schema: { type: "string" } })),
+      databases: { partition: declaration },
+      actions: [read, write], settings_entries: { entries: keys.map(key => ({ key, title: { key: `${PARTITION_PACKAGE}.settings.${key.replace(".", "-")}` }, layers: ["project"], schema: { type: "string" } })),
         read: { capability_id: read.capability_id, version: read.version }, write: { capability_id: write.capability_id, version: write.version } },
-      ...(version === "2.0.0" ? { upgrade_compatibility: { compatible_from_versions: ["1.0.0"] } } : {}) },
-    async start() { return { kind: "app", actions: [bindActionHandler(read, () => ({ values: [] })), bindActionHandler(write, () => ({ values: [] }))] }; },
-  } as PluginDefinition;
+      ...(version === "2.0.0" ? { upgrade_compatibility: { compatible_from_versions: ["1.0.0"] } } : {}) };
+  }, { pluginId: PARTITION_PACKAGE, version }));
 }
 
-test("UPP-21 batch 107 a signed package with a library in each partition installs in its partition instance and upgrades there; the old Manifest's settings are read from the Home install table", async () => withPartitions(async (home, a) => {
+test("UPP-21 batch 107 a code package with a library in each partition installs in its partition instance and upgrades there; the old Manifest's settings are read from the Home install table", async () => withPartitions(async (home, a) => {
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const store = new LocalProjectDatabase(partitionRoot(home, a) + "/molis-work.db");
-  const first = signedNotes("1.0.0", ["notes.style", "notes.width"]), next = signedNotes("2.0.0", ["notes.style"]);
+  const packages = new PluginPackageStore(home);
+  const release = (version: string, keys: string[]) => {
+    const bundle = partitionSettingsPackage(version, keys);
+    return packages.save(bundle, readKeptPackage(bundle.payload));
+  };
+  const original = release("1.0.0", ["notes.style", "notes.width"]), replacement = release("2.0.0", ["notes.style"]);
+  const extension = await packageExtensionHost(home), worker = { host: async () => extension };
+  const first = codePackageDefinition(original, worker), next = codePackageDefinition(replacement, worker);
   const installs = openHomePluginStore(home);
   const ports = { store, ...openProjectVersionStores(store), projectId: a, actorId: "local-person", homeDirectory: home, actions: pluginActions(store, a),
-    escapeHtml: String, translate: (value: string) => value, installedByHand: new Set([first, next]) };
-  const scope = partitionPluginScope(home, a, SIGNED, installIdentity(first.manifest));
+    escapeHtml: String, translate: (value: string) => value };
+  const scope = partitionPluginScope(home, a, PARTITION_PACKAGE, installIdentity(first.manifest));
   try {
-    const instance = await startPartitionPluginInstance(ports, scope, [{ definition: first, grants: ["storage:private", "notes:read", "notes:write"],
-      releaseArtifact: { capture: () => "export {};", restore: () => first } }], installs.db);
+    const instance = await startPartitionPluginInstance(ports, scope, [{ definition: first, grants: ["storage:private", "notes:read", "notes:write"] }], installs.db);
     try {
-      assert.equal(instance.platform.supervisor.state(SIGNED)?.status, "running");
+      assert.equal(instance.platform.supervisor.state(PARTITION_PACKAGE)?.status, "running");
       const homeRows = new SqlitePluginRuntimeRepository(installs.db);
-      assert.equal(homeRows.get(scope.install_id)?.publisher_trust, "unsigned", "installed once, in the Home's install table, as code the Host's build does not own");
+      assert.equal(homeRows.get(scope.install_id)?.execution, "sandbox", "the Home row retains the plugin execution boundary");
+      assert.equal(homeRows.get(scope.install_id)?.package_digest, original.digest);
       // The upgrade drops a setting the old version declared: what the old version declared is read from the Home install table, where its build is.
-      const state = await instance.platform.upgrade(SIGNED, next);
+      const previousManifest = readHomePluginInstallations(home, undefined, { installId: scope.install_id })[0]?.manifest;
+      assert.ok(previousManifest);
+      assert.deepEqual(previousManifest.settings_entries?.entries.map(entry => entry.key), ["notes.style", "notes.width"]);
+      const state = await instance.platform.upgrade(PARTITION_PACKAGE, next, { previousManifest });
       assert.equal(state?.status, "running");
       assert.equal(homeRows.get(scope.install_id)?.version, "2.0.0", "the installation is the new version");
+      assert.equal(homeRows.get(scope.install_id)?.execution, "sandbox", "the replacement keeps the same execution boundary");
+      assert.equal(homeRows.get(scope.install_id)?.package_digest, replacement.digest);
       assert.equal(homeRows.get(scope.install_id)?.state, "installed", "and the Home row still holds no lifecycle");
       assert.equal(instance.platform.runtime.get(scope.install_id)?.state, "running", "the partition's instance runs the new version");
-      assert.equal(existsSync(join(partitionRoot(home, a), "libraries", `${SIGNED}.db`)), true, "on A's own library");
+      assert.equal(existsSync(join(partitionRoot(home, a), "libraries", `${PARTITION_PACKAGE}.db`)), true, "on A's own library");
     } finally { await instance.stop(); }
-  } finally { installs.db.close(); store.close(); }
+  } finally { await extension.stop(); installs.db.close(); store.close(); }
 }));
 
 test("UPP-06 S-75 ⑥ production startPartitionPluginInstance without installedByHand refuses non-host in-process plugin", async () => withPartitions(async (home, a) => {
@@ -1078,7 +1089,7 @@ test("UPP-06 UPP-21 two partitions sharing Home plugin-runtime.db isolate instan
       createPluginPlatform({
         project_id: projectId, actor_id: LOCAL_PERSON_ACTOR_ID, db: store.db, journal: store, ...openProjectVersionStores(store),
         ui: new UiHost(), privateStorageFor: (ctx, m) => storage.forPlugin(ctx, m),
-        actions: pluginActions(store, projectId), home: { directory: home, completeText: () => null, consents: new HomeConsentLedger(home), assertStorageOwner: () => ({} as never) },
+        actions: pluginActions(store, projectId), home: { directory: home, completeText: () => null, consents: new HomeConsentLedger(home), assertStorageOwner: () => ({} as never), storedServiceAllows: () => undefined },
         inProcess: { admit: new Set([definition]) }, installDatabase: installs.db, partitionScope: scope,
       });
     const platformA = makePlatform(a, storeA, storageA, scopeA);
@@ -1181,13 +1192,13 @@ test("UPP-06 S-partition-isolation S-64 real sandbox ownerFiles and project_data
   const projDef: PluginDefinition = {
     manifest: {
       plugin_uuid: "ee026aed-7932-416d-8406-34027162ad58", version: "1.0.0", name: "PItems", kind: "app",
-      publisher: { publisher_id: "example", signature: "pitems-sig" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [
         { permission: "storage:private", reason: "private" },
         { permission: "pitems:read", reason: "read" },
         { permission: "pitems:write", reason: "write" },
       ],
-      capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       actions: [writeItem], databases: { project: projDecl },
     },
     async start(context) {
@@ -1239,14 +1250,14 @@ test("UPP-06 S-82 S-147 per-partition plugin declaring settings_entries starts i
     return {
       manifest: {
         kind: "app", plugin_uuid: pluginId, name: pluginId, version,
-        publisher: { publisher_id: "example", signature: `sig-${pluginId}` },
+        publisher: { publisher_id: "example" },
         entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
         permissions: [
           { permission: "storage:private", reason: "db" },
           { permission: "notes:read", reason: "read" },
           { permission: "notes:write", reason: "write" },
         ],
-        capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+        capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
         actions: [read, write],
         settings_entries: {
           entries: [{ key, title: { key: `${pluginId.split(".").pop()}.settings.title` }, layers: ["project"], schema: { type: "string" } }],
@@ -1271,7 +1282,7 @@ test("UPP-06 S-82 S-147 per-partition plugin declaring settings_entries starts i
   const scopeA = partitionPluginScope(home, a, v1.manifest.plugin_uuid, installId);
   const scopeB = partitionPluginScope(home, b, v1.manifest.plugin_uuid, installId);
   const storageA = new SqlitePluginPrivateStorage(storeA.db), storageB = new SqlitePluginPrivateStorage(storeB.db);
-  const homePort = { directory: home, completeText: () => null, consents: new HomeConsentLedger(home), assertStorageOwner: () => ({} as never) };
+  const homePort = { directory: home, completeText: () => null, consents: new HomeConsentLedger(home), assertStorageOwner: () => ({} as never), storedServiceAllows: () => undefined };
   const platA = createPluginPlatform({ project_id: a, actor_id: LOCAL_PERSON_ACTOR_ID, db: storeA.db, journal: storeA, ...openProjectVersionStores(storeA), ui: new UiHost(), privateStorageFor: (c, m) => storageA.forPlugin(c, m), actions: pluginActions(storeA, a), home: homePort, inProcess: { admit: new Set([v1, v2, rival, badUpgrade]) }, installDatabase: installs.db, partitionScope: scopeA });
   const platB = createPluginPlatform({ project_id: b, actor_id: LOCAL_PERSON_ACTOR_ID, db: storeB.db, journal: storeB, ...openProjectVersionStores(storeB), ui: new UiHost(), privateStorageFor: (c, m) => storageB.forPlugin(c, m), actions: pluginActions(storeB, b), home: homePort, inProcess: { admit: new Set([v1, v2]) }, installDatabase: installs.db, partitionScope: scopeB });
   try {
@@ -1509,9 +1520,9 @@ test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced
     read_permission: "dormant:read", write_permission: "dormant:write" };
   const thirdPartyManifest: PluginManifest = {
     plugin_uuid: thirdPartyId, version: "1.0.0", name: "Dormant Tasks", kind: "app",
-    publisher: { publisher_id: "third", signature: "third-sig" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    publisher: { publisher_id: "third" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "storage:private", reason: "db" }, { permission: "dormant:read", reason: "r" }, { permission: "dormant:write", reason: "w" }],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     databases: { partition: thirdPartyDecl }, overview_projection: { kinds: ["task"] },
   };
   const thirdInstallId = installIdentity(thirdPartyManifest);
@@ -1521,9 +1532,7 @@ test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced
     const releasesRepo = new SqlitePluginRuntimeReleaseArtifactRepository(homeStore.db);
     installsRepo.save({
       install_id: thirdInstallId, plugin_id: thirdPartyId, version: "1.0.0", deployment: "local", selected_entrypoint: "./index.js",
-      execution: "sandbox", state: "installed", publisher_id: "third", publisher_signature: "third-sig",
-      manifest_digest: pluginManifestDigest(thirdPartyManifest), publisher_trust: "unsigned",
-      grants: ["storage:private", "dormant:read", "dormant:write"], installed_at: "2026-11-26T00:00:00.000Z", updated_at: "2026-11-26T00:00:00.000Z",
+      execution: "sandbox", state: "installed", publisher_id: "third", manifest_digest: pluginManifestDigest(thirdPartyManifest), grants: ["storage:private", "dormant:read", "dormant:write"], installed_at: "2026-11-26T00:00:00.000Z", updated_at: "2026-11-26T00:00:00.000Z",
       uninstalled_at: null, retain_private_data: false, installation_generation: "gen-1", recovery_count: 0, last_error_code: null,
     });
     releasesRepo.save(createPluginRuntimeReleaseArtifact(thirdPartyManifest, "export {};"));

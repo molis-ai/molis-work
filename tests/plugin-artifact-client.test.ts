@@ -29,13 +29,13 @@ function artifactAuthor(name: string, schemaVersion = 1) {
   const preview = artifactPreview(pluginId);
   const manifest: PluginManifest = {
     plugin_uuid: pluginId, version: "1.0.0", name, kind: "app",
-    publisher: { publisher_id: "fixture", signature: "artifact-author" },
+    publisher: { publisher_id: "fixture" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [
       { permission: "artifact:write", reason: "Publish notes" },
       { permission: "artifact:read", reason: "Read notes" },
     ],
-    capabilities: { provides: [], consumes: [] },
+    capabilities: { provides: [] },
     actions: [preview.definition],
     artifacts: { produces: [preview.type], consumes: [{ artifact_type_id: "example.note", schema_version: schemaVersion }] },
     ui: { contributions: [] },

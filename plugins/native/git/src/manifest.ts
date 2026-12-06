@@ -1,7 +1,7 @@
 import { GIT_ACTIONS, gitActions } from "./action-definitions.js";
 import { HOST_REVIEW_SETTLED_EVENT, HOST_WORKSPACE_CHANGED_EVENT, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
-import { CODING_CHANGESET_TYPE, DIFF_CHANGESET_SCHEMA_VERSION, DIFF_CHANGESET_TYPE, workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+
+import { CODING_CHANGESET_TYPE, DIFF_CHANGESET_SCHEMA_VERSION, DIFF_CHANGESET_TYPE } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { GIT_RESULT_SCHEMA_VERSION, GIT_RESULT_TYPE } from "./result.js";
 import { GIT_FILE_CHANGED_EVENT, GIT_OPERATION_UPDATED_EVENT } from "./events.js";
 import { GIT_UI_CONTRIBUTION_ID } from "./ui.js";
@@ -38,7 +38,7 @@ export const gitManifest: PluginManifest = {
   name: "Git",
   summary: "查看项目仓库的版本与变更。", summary_text: { key: "git.directory.summary" },
   kind: "app",
-  publisher: { publisher_id: "molis", signature: "official-git-binding" },
+  publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [
     { permission: "artifact:read", reason: "读取项目目录引用、已固定的 Git 差异与待确认的变更", reason_text: { key: "git.permission.artifact-read.reason" } },
@@ -66,7 +66,6 @@ export const gitManifest: PluginManifest = {
   ] },
   capabilities: {
     provides: [],
-    consumes: [projectDirectoryActions.get.capability_id, workspaceReadActions.file.capability_id, "diff.state"],
   },
   actions: GIT_ACTIONS,
   artifacts: { produces: [], consumes: [] },

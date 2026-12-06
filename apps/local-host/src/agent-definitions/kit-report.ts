@@ -5,7 +5,6 @@ import type { AgentDefinitionRegistration, AgentPromptRegistration, AgentRoleReg
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { KIT_AGENT_DEFINITIONS_PROVIDER_ID, KIT_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/kit";
 import { ASSISTANT_AGENT, ASSISTANT_ROLE_ID } from "../assistant/assistant-agent.js";
-import { localPublisherKeyId } from "../installed-plugin-publisher.js";
 import type { ProjectPluginHost } from "../project-plugin-ports.js";
 import { kitPluginSource, kitPluginWords, scopeInstallations } from "../scope-installations.js";
 import { PROMPT_USES_KEPT, type AgentDefinitions } from "./agent-definitions.js";
@@ -85,16 +84,15 @@ export async function agentDefinitionsKitEntries(home: string, source: ProjectPl
   return projectAgentDefinitionEntries(home, definitions, (await scopeInstallations(source, caller)).installations, caller.locale);
 }
 
-export function projectAgentDefinitionEntries(home: string, definitions: AgentDefinitions,
+export function projectAgentDefinitionEntries(_home: string, definitions: AgentDefinitions,
   installations: Awaited<ReturnType<typeof scopeInstallations>>["installations"], locale?: string): KitReport {
   const say = words(locale), counts = definitions.uses.counts();
-  const context = { localKey: localPublisherKeyId(home), locale };
   const entries: KitReportedEntry[] = [];
   for (const row of installations) {
     const { record, manifest, scope } = row;
     const owner = definitions.installation(record.plugin_id, record.install_id);
     if (!owner) continue;
-    entries.push(...ownerEntries(definitions, owner, { pack: `plugin:${record.install_id}`, source: kitPluginSource(record, manifest, context, kitPluginWords(row, locale).name), scope,
+    entries.push(...ownerEntries(definitions, owner, { pack: `plugin:${record.install_id}`, source: kitPluginSource(record, manifest, kitPluginWords(row, locale).name), scope,
       available: row.kitEnabled, tools: manifestTools(manifest?.agent) }, counts, say, locale));
   }
   const registered = new Map(definitions.registrations().map(owner => [owner.owner_id, owner]));

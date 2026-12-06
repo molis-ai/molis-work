@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { installationGrantsAnswer } from "./fixtures/runtime-grants.js";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,7 +21,7 @@ function serveHomePlugins(t: test.TestContext, probes: readonly Probe[]) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "home-plugin-close-")));
   const entries: HomePluginEntry[] = probes.map(probe => ({ scope: "home", manifest: probe.definition.manifest, create: () => probe.definition,
     package_name: "@molis-ai/molis-work-app-local-host", factory_export: "HomePluginHost" }));
-  const open = () => { const actions = new ActionService(); return new HomePluginHost({ home, actorId: LOCAL_PERSON_ACTOR_ID, registry: actions, client: actions, entries }); };
+  const open = () => { const actions = new ActionService(); return new HomePluginHost({ home, actorId: LOCAL_PERSON_ACTOR_ID, servicePermits: installationGrantsAnswer, registry: actions, client: actions, entries }); };
   const host = open();
   t.after(async () => {
     try { await host.close(); } catch { /* A test may leave its close failing on purpose; it asserted that failure itself. */ }
@@ -166,7 +167,7 @@ test("RAC-2181 a Home plugin with an older uninstalled record is still stopped k
   editRecords(home, db => {
     const record = JSON.parse((db.prepare("SELECT record_json FROM plugin_runtime_installs WHERE install_id = ?").get(current.install) as { record_json: string }).record_json);
     db.prepare("INSERT INTO plugin_runtime_installs (install_id, record_json) VALUES (?, ?)")
-      .run(older.install, JSON.stringify({ ...record, install_id: older.install, state: "uninstalled", publisher_signature: "home-closetwo-before" }));
+      .run(older.install, JSON.stringify({ ...record, install_id: older.install, state: "uninstalled" }));
   });
   assert.deepEqual(platform.runtime.list().filter(record => record.plugin_id === two.id).map(record => record.install_id), [older.install, current.install]);
   const stopsOf = recordStops(platform);

@@ -1,19 +1,20 @@
 import { memoryLearningActions } from "@molis-ai/molis-work-contracts/services/memory";
-import { ACCEPTANCE_READ_PERMISSION, acceptanceActions } from "@molis-ai/molis-work-contracts/modules/acceptance";
-import { searchActions, SEARCH_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/search";
-import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
-import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { ACCEPTANCE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/modules/acceptance";
+import { SEARCH_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/search";
+
+
 import { HOST_AGENT_CONTINUATION_READY_EVENT, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { agentHostCapabilities, agentOfferActions } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { agentCollaborationActions } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { agentInputActions } from "@molis-ai/molis-work-contracts/services/agent-inputs";
-import { projectDirectoryActions, projectSettingsCapabilities } from "@molis-ai/molis-work-contracts/modules/projects";
-import { GOALS_ACTIONS } from "./goals-actions.js";
-import { GIT_ACTIONS, GIT_PLUGIN_ID } from "./git-actions.js";
-import { KNOWLEDGE_READ_PERMISSION, knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
-import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { SKILLS_READ_PERMISSION, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
-import { PROMPT_COMMANDS_READ_PERMISSION, personalPromptCommandsCapability, projectPromptCommandsCapability } from "@molis-ai/molis-work-contracts/services/prompt-commands";
+
+
+
+
+
+import { GIT_PLUGIN_ID } from "./git-actions.js";
+import { KNOWLEDGE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/knowledge";
+
+import { SKILLS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/skills";
+import { PROMPT_COMMANDS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/prompt-commands";
+import { PLUGIN_VCS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import { CODING_GOAL_CONTEXT_TYPE, CODING_PLAN_TYPE } from "./artifacts.js";
 import {
   CODING_CHANGESET_TYPE,
@@ -21,7 +22,6 @@ import {
   CODING_REPORT_TYPE,
 } from "./artifacts.js";
 import { CODING_RUN_UPDATED_EVENT, CODING_FILE_CHANGED_EVENT, CODING_PREFERENCE_EVENT, CODING_WORKSPACE_INVALIDATED_EVENT } from "./events.js";
-import { CODING_PUBLISHER_BINDING } from "./identity.js";
 import { codingAgentManifest } from "./roles.js";
 import { CODING_SETTINGS_UI_CONTRIBUTION_ID, CODING_UI_CONTRIBUTION_ID } from "./ui.js";
 import { CODING_ACTIONS, codingOnboardingTake } from "./route-actions.js";
@@ -61,7 +61,7 @@ export const codingManifest: PluginManifest = {
   summary: "与 Agent 协作编写代码，完整记录每一轮。", summary_text: { key: "coding.directory.summary" },
   kind: "app",
   memory_scene: "coding",
-  publisher: { publisher_id: "molis", signature: CODING_PUBLISHER_BINDING },
+  publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   // Parallel writers' worktrees and their integration are Git's (batch 109-2): enabling Coding enables Git with it, and without Git a
   // round writes in the main workspace one step after another.
@@ -77,6 +77,9 @@ export const codingManifest: PluginManifest = {
     { permission: PROMPT_COMMANDS_READ_PERMISSION, reason: "可选：列出你自己在家目录 .molis/commands 与 .claude/commands 里写的命令；命令只是一段提示文字，不带任何权限", reason_text: { key: "coding.permission.prompt-commands-read.reason" } },
     { permission: SKILLS_READ_PERMISSION, reason: "列出能力库里供 Coding 使用的技能，并按本轮选择读取正文", reason_text: { key: "coding.permission.skills-read.reason" } },
     { permission: "storage:private", reason: "保存编码会话的未发送草稿与会话设置", reason_text: { key: "coding.permission.storage-private.reason" } },
+    // Coding drives Git's actions that run git or gh, so it holds vcs:run itself; with no `vcs` it has no git service of its own (batch 113
+    // #2627, coordinator ruling 12-05, not the user's words).
+    { permission: PLUGIN_VCS_PERMISSION, reason: "让 Git 替你看项目仓库、建独立工作树并整合结果；git 由 Git 插件在你的电脑上运行", reason_text: { key: "coding.permission.vcs-run.reason" } },
     {
       permission: "artifact:write",
       reason: "把变更集、报告与图发布为带来源和版本的项目成果",
@@ -91,36 +94,6 @@ export const codingManifest: PluginManifest = {
   ],
   capabilities: {
     provides: [],
-    consumes: [
-      memoryLearningActions.enqueue.capability_id, memoryLearningActions.form.capability_id,
-      searchActions.references.capability_id, "goals.subject.read", "goals.search.entries", acceptanceActions.read.capability_id,
-      // The embedded Git shows a file's changes through Diff, under this page.
-      "diff.state",
-      "git.state", "git.select-diff", "git.prepare-index", "git.results", "git.summary", "git.pr-support", "git.conflict", "git.operations", "git.prepare-operation", "git.save-result",
-      ...Object.values(agentHostCapabilities).map((entry) => entry.capability_id),
-      ...Object.values(agentCollaborationActions).map((entry) => entry.capability_id),
-      ...Object.values(agentInputActions).map((entry) => entry.capability_id),
-      ...Object.values(agentOfferActions).map((entry) => entry.capability_id),
-      ...Object.values(GOALS_ACTIONS).map(entry => entry.capability_id),
-      // The person's roles (one catalog read) and the role a session with no choice of its own gets (role-service-design §5).
-      characterRoleActions.list.capability_id,
-      characterRoleActions.resolve.capability_id,
-      knowledgeActions.read.capability_id,
-      knowledgeActions.list.capability_id,
-      // A folder file, a quote or a snapshot chosen as a round's material is read through the platform's materials service.
-      materialsActions.read.capability_id,
-      // The files face opens a folder file as the platform's 「打开资料」, then shows it in the side panel's reader.
-      materialsActions.open.capability_id,
-      skillCatalogActions.list.capability_id,
-      skillCatalogActions.readBodies.capability_id,
-      projectDirectoryActions.get.capability_id,
-      personalPromptCommandsCapability.capability_id,
-      projectPromptCommandsCapability.capability_id,
-      workspaceReadActions.file.capability_id,
-      projectSettingsCapabilities.runtime.capability_id,
-      // Git's repository read and its parallel writers (batch 109-2): each call first asks whether Git answers (`git-actions.ts`).
-      ...Object.values(GIT_ACTIONS).map(entry => entry.capability_id),
-    ],
   },
   // The run report is the version people keep; plans, goal context, change sets and diagrams are exchange data.
   artifacts: {

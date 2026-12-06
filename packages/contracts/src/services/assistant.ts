@@ -3,7 +3,7 @@ export type { AssistantSubtaskBinding, AssistantSubtaskAnswer, AssistantSubtaskR
 import type { CharacterRoleRef, PersonalCharacterRef, ProjectCharacterMemberRef } from "../modules/characters.js";
 import type { ModelThinking } from "../modules/model-providers.js";
 import type { MaterialRef } from "../platform/project-materials.js";
-import type { SkillRef } from "./agent-definitions.js";
+import type { SkillSelection } from "./agent-definitions.js";
 import type { SkillCatalogEntry, SkillPick } from "./skills.js";
 import type { AssistantMemoryCandidate, AssistantRoundMemory } from "./assistant-memory.js";
 export type { AssistantMemory, AssistantMemoryCandidate, AssistantMemoryPrefs, AssistantRoundMemory } from "./assistant-memory.js";
@@ -644,7 +644,7 @@ export interface AssistantUsage {
  * reference, or a running Plugin's role material by the Plugin's id (its `plugin_uuid`) and the role's id. Nothing else names a method.
  */
 export type AssistantMethodSelection =
-  | { kind: "skill"; ref: SkillRef }
+  | { kind: "skill"; ref: SkillSelection }
   | { kind: "role"; plugin_id: string; role_id: string };
 
 /**

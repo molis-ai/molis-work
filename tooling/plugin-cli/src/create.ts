@@ -8,7 +8,6 @@ export interface CreatePluginProjectInput {
   directory: string;
   plugin_id: string;
   publisher_id: string;
-  binding_signature: string;
 }
 
 /** The sample's words, one file per language (`locales/<language>.json`, trilingual en/zh/ja by default); values must not contain `<>&"'`. */
@@ -52,12 +51,12 @@ export async function createPluginProject(input: CreatePluginProjectInput): Prom
   const manifest = parsePluginManifest({
     plugin_uuid: input.plugin_id, version: "2.0.0",
     name: "Local Plugin Sample", name_text: { key: owner + ".main.title" }, kind: "integration",
-    publisher: { publisher_id: input.publisher_id, signature: input.binding_signature },
+    publisher: { publisher_id: input.publisher_id },
     entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: samplePluginPermissions(owner),
     actions: samplePluginActions(input.plugin_id),
     state_machines: [sampleStateMachine(input.plugin_id)],
-    capabilities: { provides: [], consumes: [] },
+    capabilities: { provides: [] },
     artifacts: { produces: [resultType],
       consumes: [{ artifact_type_id: resultType.artifact_type_id, schema_version: resultType.schema_version }] },
     ui: { contributions: [input.plugin_id + ".main"], locales: { default: "en", available: Object.keys(SAMPLE_WORDS), text_prefix: owner } },
@@ -78,7 +77,7 @@ export async function createPluginProject(input: CreatePluginProjectInput): Prom
       type: "module",
       dependencies: { "@molis-ai/molis-work-plugin-sdk": "0.0.0" } }, null, 2) + "\n",
     "README.md": "# Local Plugin Sample\n\nThis is a local development sample, not a reviewed marketplace release.\n"
-      + "The supplied publisher signature is a binding identity, not proof of cryptographic signing.\n\n"
+      + "The plugin UUID identifies the installation. The author label appears in its preview.\n\n"
       + "Install the matching local Molis Work SDK distribution, then run through the Molis Work application Host.\n"
       + "The manifest registers health, results.read, results.publish and results.preview with the common action service.\n"
       + "Interface words use stable keys and the declared locales/en.json, locales/zh.json and locales/ja.json. Run molis-work plugin validate before packaging.\n"

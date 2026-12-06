@@ -33,9 +33,9 @@ const machineOf = (pluginId: string, states: StateMachineDeclaration["states"] =
 function manifestOf(pluginId: string, machines?: readonly unknown[], version = "1.0.0"): PluginManifest {
   return {
     plugin_uuid: pluginId, name: pluginId, version, kind: "app",
-    publisher: { publisher_id: "state-registry", signature: "state-registry-fixture" },
+    publisher: { publisher_id: "state-registry" },
     entrypoints: [{ deployment: "local", entrypoint: "./must-not-run.mjs" }],
-    permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+    permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: [] },
     ...(machines ? { state_machines: machines as PluginManifest["state_machines"] } : {}),
   };
@@ -54,8 +54,8 @@ function definitionOf(manifest: PluginManifest, delivered: (() => unknown) | und
 
 const record = (state: PluginLifecycleState): PluginInstanceRecord => ({
   install_id: "install-1", installation_generation: "g1", plugin_id: "1afae392-cea7-41ed-bc51-b6214dc07be0", version: "1.0.0", publisher_id: "p",
-  publisher_signature: "s", manifest_digest: "d", deployment: "local", selected_entrypoint: "./entry.mjs", grants: [], execution: "host",
-  publisher_trust: "unsigned", state, recovery_count: 0, last_error_code: null, installed_at: "2026-11-21T00:00:00.000Z",
+  manifest_digest: "d", deployment: "local", selected_entrypoint: "./entry.mjs", grants: [], execution: "host",
+  state, recovery_count: 0, last_error_code: null, installed_at: "2026-11-21T00:00:00.000Z",
   updated_at: "2026-11-21T00:00:00.000Z", uninstalled_at: null, retain_private_data: false,
 });
 
@@ -211,8 +211,8 @@ test("SMP-07 SMP-08 S-state-machine-registry-metadata stored declarations are da
       const clean = manifestOf(pluginId, [machineOf(pluginId)]), id = f.install(clean, false);
       const planted = { ...clean, state_machines: machines } as PluginManifest, digest = pluginManifestDigest(planted);
       f.repository.save({ ...f.repository.get(id)!, manifest_digest: digest });
-      f.db.prepare("INSERT INTO plugin_runtime_release_artifacts (plugin_id, publisher_signature, version, manifest_digest, artifact_json) VALUES (?, ?, ?, ?, ?)")
-        .run(pluginId, clean.publisher.signature, clean.version, digest,
+      f.db.prepare("INSERT INTO plugin_runtime_release_artifacts (plugin_id, manifest_digest, artifact_json) VALUES (?, ?, ?)")
+        .run(pluginId, digest,
           JSON.stringify({ ...createPluginRuntimeReleaseArtifact(clean, "throw new Error('entrypoint executed')"), manifest: planted, manifest_digest: digest }));
       return id;
     };

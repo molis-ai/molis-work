@@ -136,7 +136,7 @@ test('ASR-02/10 PCSYNC-02/04/05/06 Host keeps manual runs separate and preserves
   const previous=names.map(name=>process.env[name]);process.env.MOLIS_WORK_ACCOUNT_CONFIG='';process.env.MOLIS_WORK_SYNC_LOCAL='1';
   let spaceId='',historyKey='';const original=fetch;
   const historyCollection=pagesManifest.sync!.collections.find(row=>row.id==='documents')!;
-  const historySelection={plugin_id:pagesManifest.plugin_uuid,publisher_id:pagesManifest.publisher.publisher_id,publisher_signature:pagesManifest.publisher.signature,collection_id:historyCollection.id,schema_version:historyCollection.schema_version};let syncSelections:typeof historySelection[]=[];const historyWrites:unknown[]=[];
+  const historySelection={plugin_id:pagesManifest.plugin_uuid,collection_id:historyCollection.id,schema_version:historyCollection.schema_version};let syncSelections:typeof historySelection[]=[];const historyWrites:unknown[]=[];
   t.mock.method(globalThis,'fetch',(async(input,init)=>{
     if(new URL(String(input)).origin!=='http://127.0.0.1:8788')return original(input,init);
     syncRequests++;const url=new URL(String(input));
@@ -202,7 +202,7 @@ test('ASR-02/10 PCSYNC-02/04/05/06 Host keeps manual runs separate and preserves
     assert.equal(syncRequests,1,'history reads cannot bypass selection or create a remote request');
     syncSelections=[historySelection];await request('/api/sync/run','POST');
     const selectedStatus=await(await request('/api/sync')).json();assert.equal(selectedStatus.error,null,JSON.stringify(selectedStatus));
-    const ns=JSON.stringify([historySelection.plugin_id,historySelection.publisher_id,historySelection.publisher_signature,historySelection.collection_id,historySelection.schema_version]),query='?'+new URLSearchParams({namespace:ns,key:historyKey,revision:'2'});
+    const ns=JSON.stringify([historySelection.plugin_id,historySelection.collection_id,historySelection.schema_version]),query='?'+new URLSearchParams({namespace:ns,key:historyKey,revision:'2'});
     const listed=await(await request('/api/sync/history/keys?'+new URLSearchParams({namespace:ns}))).json();assert.equal(listed.items[0].key,historyKey);
     assert.equal((await(await request('/api/sync/history'+query)).json()).items[0].revision,2);
     const inspected=await(await request('/api/sync/history/version'+query)).json();assert.equal(inspected.value,null);assert.equal(inspected.currentRevision,1);

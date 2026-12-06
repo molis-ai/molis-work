@@ -29,7 +29,7 @@ interface PageSelection {
   readonly project_id: string | null;
   readonly project_key?: string;
   readonly view_id?: string;
-  /** The exact signed release a stage or position was drawn from; a page of it opens only while that release still runs. */
+  /** The exact installed release a stage or position was drawn from; a page of it opens only while that release still runs. */
   readonly release?: PageRelease;
   readonly objectPresentation?: { surfaces: readonly string[]; permissions: readonly string[] };
   readonly surfaceSlotSource?: SurfaceSlotSource;
@@ -434,7 +434,7 @@ export class PluginPageAuthority {
     // The platform's reads area on a task (task-grants-platform-area.md §2.3): the same fence as the account picker.
     const taskGrantsChoice = contextual !== undefined && request.headers["x-molis-plugin-page"] === undefined
       && Boolean(page.project_id) && request.method === "POST" && pathname === "/api/host/plugin-page-task-grants";
-    // The platform's install sheet (S-package-install-sheet): the page only handed the shell a signed package, so any page of a project may have one.
+    // The platform's install sheet (S-package-install-sheet): the page only handed the shell a package, so any page of a project may have one.
     const installChoice = contextual !== undefined && request.headers["x-molis-plugin-page"] === undefined
       && Boolean(page.project_id) && request.method === "POST" && pathname === "/api/host/plugin-page-install";
     const surfaceSlot = contextual !== undefined && request.headers["x-molis-plugin-page"] === undefined
@@ -481,7 +481,7 @@ export function pluginPageRequest(request: IncomingMessage) {
     checkRefresh: authority.checkSource,
     signal: authority.signal, assertCurrent: authority.check,
     async beforeEffect() { await authority.page.assertScope?.(); authority.check(); },
-    /** The signed activation routing uses, even when a Home page is drawn inside a project. */
+    /** The installed activation routing uses, even when a Home page is drawn inside a project. */
     installedRoute() {
       authority.check();
       const { activation } = authority.page;

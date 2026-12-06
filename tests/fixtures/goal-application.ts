@@ -20,7 +20,7 @@ import {
 } from "./goals-modules.js";
 import { goalsSqlite, governanceSqlite, withLibraryPartition } from "./governance-sqlite.js";
 
-const approvalOwner = { kind: "plugin", plugin_id: GOALS_PLUGIN_ID, publisher_signature: goalsManifest.publisher.signature } as const;
+const approvalOwner = { kind: "plugin", plugin_id: GOALS_PLUGIN_ID } as const;
 type TestDecisionSubject = { kind: "goal" | "goal-tree-proposal"; id: string };
 
 /** Unit fixtures compose the owners directly. The Web and management tests exercise the real protected dispatch. */
@@ -36,7 +36,7 @@ export function fixtureApprovals(store: LocalProjectDatabase, clock: () => Date)
     return history(project).commit({ reference: { owner: { kind: "trusted-decision", ...owner },
       id: receiptKey, version: key }, choice_id: "apply", request_key: receiptKey },
     { actor_id, source: { kind: "person", actor_id, entry: { source: authority_source, conversation_ref, message_ref } } },
-    choice, { publisher_signature: approvalOwner.publisher_signature,
+    choice, {
       review: { target: { owner: { kind: "plugin", ...owner, provider_id: GOALS_PLUGIN_ID }, subject, version: key }, requirements } },
     clock().toISOString(), () => undefined).record;
   };
@@ -157,7 +157,7 @@ export class GoalProjectApplication {
       const owner = { scope: "project", project_id: projectId, provider_id: ACCEPTANCE_PROVIDER_ID } as const, key = `fixture-acceptance:${decisionId}`;
       projectReviewDecisions(this.store.db, projectId).commit({ reference: { owner: { kind: "trusted-decision", ...owner }, id: key, version: input.version }, choice_id: "apply", request_key: key },
         { actor_id: "web-user", source: { kind: "person", actor_id: "web-user", entry: { source: "web", conversation_ref: "fixture", message_ref: key } } },
-        input, { publisher_signature: `system:${ACCEPTANCE_PROVIDER_ID}`, review: { target: { owner: { kind: "system", ...owner }, subject: goalSubject(goalId).subject, version: input.version }, requirements: [] } },
+        input, { review: { target: { owner: { kind: "system", ...owner }, subject: goalSubject(goalId).subject, version: input.version }, requirements: [] } },
         at, () => undefined, decisionId);
     })).immediate();
   }

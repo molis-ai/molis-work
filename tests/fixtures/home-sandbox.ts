@@ -9,7 +9,7 @@ import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platfor
 import { DEMO_PROJECT_ID, HomeConsentLedger, type HostCompleteText, MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, molisWorkHostProjectReference, pluginInstallActions, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { catalogFixtureBoard } from "./demo-seed.js";
-import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./code-package.js";
+import { PACKAGE_PLUGIN_ID, packageAuthor, codeBundle } from "./code-package.js";
 
 // What the tests of a signed package installed in the Home (BL-628) share: the fixture package asking for the Home, a Host on a temporary
 // Home that can be closed and opened again, and the Home's plugin store read back without opening the Host's own connection.
@@ -18,8 +18,8 @@ export const mac = { skip: process.platform !== "darwin", timeout: 90_000 };
 export const SECOND_PLUGIN_ID = "2ee4c49b-7da3-4c2b-bd14-8e8a4b089b4d";
 
 /** The fixture package, asking for the Home (a code package's Manifest `runtime: { scope: "home" }`). */
-export const homePackage = (publisher = newPublisher(), options: { pluginId?: string; version?: string } = {}): PluginPackageBundle =>
-  signedPackage(publisher, undefined, { ...options, scope: "home" });
+export const homePackage = (publisher = packageAuthor(), options: { pluginId?: string; version?: string } = {}): PluginPackageBundle =>
+  codeBundle(publisher, undefined, { ...options, scope: "home" });
 export const ref = (action: { capability_id: string; version: number }) => ({ capability_id: action.capability_id, version: action.version });
 export const person = (projectId: string | null = DEMO_PROJECT_ID): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId, permissions: PLUGIN_INSTALL_PERMISSIONS,
   user_action: { source: "management", conversation_ref: "bl628:install", message_ref: "bl628:confirm" } });

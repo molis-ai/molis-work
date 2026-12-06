@@ -14,7 +14,7 @@ interface BuiltinRole {
   subagent?: boolean;
   edited?: boolean;
   prompt_keys: string[];
-  source: { kind: string; title: string; plugin_version?: string | null };
+  source: { kind: string; title: string };
 }
 
 const EXECUTION: Record<string, string> = { "read-only": "workbench.characters.execution-read-only", "text-edit": "workbench.characters.execution-text-edit", "workspace-write": "workbench.characters.execution-workspace-write", operate: "workbench.characters.execution-operate" };
@@ -52,7 +52,7 @@ function roleRow(section: HTMLElement, role: BuiltinRole, model: AgentDisplayMod
 function groupsOf(roles: BuiltinRole[]): Map<string | null, BuiltinRole[]> {
   const groups = new Map<string | null, BuiltinRole[]>();
   for (const role of roles) {
-    const owner = isSystem(role) ? null : role.source.title + (role.source.plugin_version ? " " + role.source.plugin_version : "");
+    const owner = isSystem(role) ? null : role.source.title;
     if (!groups.has(owner)) groups.set(owner, []);
     groups.get(owner)?.push(role);
   }

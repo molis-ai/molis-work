@@ -79,8 +79,8 @@ test("file entries page by kind and id with a revision over every entry; preview
 test("PAS-08: the side slot places a plugin's tab only while the plugin is enabled, and the panel renders it as a frame", () => {
   assert.equal(UI_VIEW_SLOTS.includes("side"), true);
   const manifest = { plugin_uuid: "38417993-d5e0-48b1-94d0-d25b01854d52", version: "1.0.0", name: "侧栏样例", kind: "native",
-    publisher: { publisher_id: "example", signature: "example-side" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: ["38417993-d5e0-48b1-94d0-d25b01854d52.notes"], views: [{ view_id: "notes", slot: "side", context_binding: "focused-object", title: "随手记", icon: "note" }] } } as const;
   assert.deepEqual(new UiViewRegistry([{ manifest: manifest as never, enabled: true }]).slot("side").map(view => view.view_id), ["notes"]);
   assert.deepEqual(new UiViewRegistry([{ manifest: manifest as never, enabled: false }]).slot("side"), [], "a disabled plugin leaves no tab behind");
@@ -161,8 +161,8 @@ test("real Host: the file tab lists and previews plugin files through the action
   const entries = defineFileEntriesAction("newcomer.files.entries", 1, [{ kind: "newcomer-file", title: "新插件文件", surface: "newcomer" }], "新插件文件", ["newcomer:read"]);
   const content = defineFileContentAction("newcomer.files.content", 1, [{ kind: "newcomer-file", title: "新插件文件", surface: "newcomer" }], "新插件文件", ["newcomer:read"]);
   const plugin = definePlugin({ manifest: { plugin_uuid: "b59617e6-ba5e-4a4e-a07e-440406988be4", version: "1.0.0", name: "新插件",
-    kind: "app", publisher: { publisher_id: "example", signature: "example-newcomer" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission: "newcomer:read", reason: "读取文件" }], actions: [entries, content], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
+    kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    permissions: [{ permission: "newcomer:read", reason: "读取文件" }], actions: [entries, content], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
     async start() { return { kind: "app", actions: [
       { ...entries, ...bindFileEntriesHandler(entries, () => [{ subject: { kind: "newcomer-file", id: "f1" }, revision: "1", title: "说明.txt", folder: ["资料"], media_type: "text/plain", size: 12, updated_at: null, open: null }]) },
       { ...content, handle: () => fileContentOf({ subject: { kind: "newcomer-file", id: "f1" }, revision: "1", title: "说明.txt", media_type: "text/plain", text: "新插件自己的文件内容" }) },
@@ -251,8 +251,8 @@ test("BSH-13 one request answers every source's first page: a failing source doe
     const sourceKinds = [{ kind: `${name}-file`, title: name, surface: name }];
     const entries = defineFileEntriesAction(`${name}.files.entries`, 1, sourceKinds, `${name} 来源`, [`${name}:read`]);
     const plugin = definePlugin({ manifest: { plugin_uuid: testPluginUuid(`com.example.${name}-files`), version: "1.0.0", name,
-      kind: "app", publisher: { publisher_id: "example", signature: `example-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-      permissions: [{ permission: `${name}:read`, reason: "读取文件" }], actions: [entries], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
+      kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      permissions: [{ permission: `${name}:read`, reason: "读取文件" }], actions: [entries], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
       async start() { return { kind: "app", actions: [{ ...entries, ...bindFileEntriesHandler(entries, () => {
         called[name]++;
         if (name === "broken") throw new ActionError("actions.service_unavailable", "这个来源暂时读不到");
@@ -303,8 +303,8 @@ test("BSH-13 one request answers every source's first page: a failing source doe
 test("a Plugin names the websites it uses in the side panel browser as exact origins, and the author's check prints them", async () => {
   const manifest = (permissions: unknown[]) => ({
     plugin_uuid: "3223823a-d9a3-4681-9881-fc80ac2a775c", version: "1.0.0", name: "Sites", kind: "integration",
-    publisher: { publisher_id: "local-developer", signature: "local-development-identity" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions, capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    publisher: { publisher_id: "local-developer" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    permissions, capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
   });
   const sites = { permission: "surface:browser", reason: "在侧栏浏览器里打开订单页", origins: ["https://shop.example.com", "http://localhost:8080"] };
   assert.deepEqual(browserSiteDeclarations(parsePluginManifest(manifest([sites]))), ["https://shop.example.com", "http://localhost:8080"]);
@@ -359,7 +359,7 @@ test("SLIM-20-L1k a workspace file is read whole for a preview inside the linked
     // runs those refusals).
     const kind = (workspaceReadActions.file.action.input_schema as { properties: { kind: { enum: string[] } } }).properties.kind.enum;
     assert.deepEqual(kind, ["directory", "text", "bytes"]);
-    assert.match(workspaceReadActions.file.action.description, /bytes.*宿主运行的.*capabilities\.consumes.*插件.*生成的沙箱插件.*拒绝/u);
+    assert.match(workspaceReadActions.file.action.description, /bytes.*宿主运行的.*workspace:read.*插件.*生成的沙箱插件.*拒绝/u);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

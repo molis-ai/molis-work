@@ -23,9 +23,9 @@ const transitions = {
 } as const;
 const manifest: PluginManifest = {
   plugin_uuid: pluginId, name: "State probe", version: "1.0.0", kind: "app",
-  publisher: { publisher_id: "state-probe", signature: "fixture" },
+  publisher: { publisher_id: "state-probe" },
   entrypoints: [{ deployment: "local", entrypoint: "./must-not-run.mjs" }],
-  permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+  permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
   ui: { contributions: [] },
 };
 
@@ -85,7 +85,7 @@ test("SMP-04 makes and validates the template for a plugin UUID whose first segm
   const id = "2f7c4e19-8d3a-4b6e-9c21-5a0d7e3b8f64";
   const messages: string[] = [];
   const output = { stdout: (line: string) => messages.push(line), stderr: (line: string) => messages.push(line) };
-  assert.equal(await runPluginCli(["create", path, id, "example", "signed-label"], output), 0, messages.join("\n"));
+  assert.equal(await runPluginCli(["create", path, id, "example"], output), 0, messages.join("\n"));
   assert.equal(await runPluginCli(["validate", join(path, "manifest.json")], output), 0, messages.join("\n"));
   const created = JSON.parse(await readFile(join(path, "manifest.json"), "utf8")) as PluginManifest;
   assert.equal(created.state_machines?.[0]?.machine_id, id + ".result");

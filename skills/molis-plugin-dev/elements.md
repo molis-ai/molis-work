@@ -21,9 +21,9 @@ Manifest 定义在 `packages/contracts/src/platform/plugin-manifest.ts`，仍从
 <a id="版本升级"></a>
 ## 升级与可选迁移（无插件版本号）
 
-**插件不设版本号，升级视作安装新插件（决定 70）**：彻底取消插件 SemVer 解析、`upgrade_compatibility`、`compatible_from_versions`、`migratable_from_versions`、`validateUpgrade` 与原地升级/回滚引擎（官方内置、创作台与外部插件全部一致，零内置 `HOST_BUILD_TRUST` 特权分支）。
+Use the plugin UUID as identity. A display version can be omitted. The full digest selects the package the person approved. An unchanged digest reuses the installation and a changed one requires confirmation.
 
-- **升级 = 新 UUID ＋ 新独立分区库**：发布新版即分配全新插件 UUID，安装后拥有自己独立的分区库，与旧插件并行共存、互不破坏，彻底消灭跨代版本兼容崩溃。
+- A separate plugin has a new UUID and a new partition library. Changed content under the same UUID uses the existing installation and requires the person’s approval. [Package and install](authoring.md#package-and-install)
 - **轻量可选迁移工具**：仅当新插件确有数据迁移需求时，由新插件在 Manifest 主动声明所替代的旧插件 UUID（`supersedes`），并调用平台提供的轻量可选迁移工具——受控只读读取旧插件的独立分区库与文件，并可选引导用户一键继承旧权限；旧插件与旧库保持原样不动，作为天然备份。
 - **同插件卸载与重装绝不清理权限**：卸载（无论是否清除业务数据）、停用与重新安装同一个插件 UUID，均**绝不清理 `UnifiedPermissionService` 中已授予的长期权限**；若卸载时选择保留业务数据，重装同一 UUID 直接无缝重连原有独立分区库，零版本比对、零重复弹窗。卸载后留下的同意，本人可在设置「权限与放行」里一次撤回（`C-09`）。
 
@@ -41,11 +41,11 @@ Manifest 定义在 `packages/contracts/src/platform/plugin-manifest.ts`，仍从
 | `network:<host>` | 访问该主机 |
 | `secret:<name>` | 凭据引用，不要自己存可导出密钥 |
 
-**本机文件与网络（`local_access`，第 113 批）**：插件代码要绕过平台服务、直接读写本机文件或自己联网，在 Manifest 顶层写 `local_access: { files?: true, network?: true, reason_text }`。`reason_text` 写成文字引用（键放进语言文件），白话说清为什么要直接用。安装时会问用户一次，同意即长期有效（记成 `local:files` / `local:network`），用户可随时撤销。只用平台服务（`services.*`）的插件不写它。SDK 现在只核形状，安装时那一问在第 113 批后续步骤接上。
+**本机文件与网络（`local_access`，第 113 批）**：插件代码要绕过平台服务、直接读写本机文件或自己联网，在 Manifest 顶层写 `local_access: { files?: true, network?: true, reason_text }`。`reason_text` 写成文字引用（键放进语言文件），白话说清为什么要直接用。安装确认单上单列一行问用户一次（文字就是你的 `reason_text`），同意即长期有效（在 Home 范围记成 `local:files` / `local:network`），重装不再问；用户关掉的那项一直关着，重装也不会打开。只用平台服务（`services.*`）的插件不写它。声明 `terminal:run` 或 `local-tools:read` 的插件也在同一张确认单上同意一次，宿主在装进的空间记成长期允许 `service:<权限>`，规则相同（只记一次、关掉的保持关闭）。确认单与插件设置页上，平台认识的权限按平台的白话名显示，不认识的显示成「插件自己的权限」，你写的 `reason` 以「它说：」引出，所以 `reason` 要写成用户能看懂的一句话。
 
-**平台保留的能力名**：`dir:`、`local:`、`asset:edit:`、`space:`、`tool:`、`action:`、`mcp-tool:`、`exec:`、`trust:`、`sessions:`、`operate:` 开头的是平台写入统一权限服务的能力名（写法见合同 `platform/permissions` 的 `capability.*` 与 `RESERVED_CAPABILITY_PREFIXES`），插件的 `permissions[]` 不要用这些前缀，第 113 批后续步骤起安装时会被拒。`review:<kind>`、`surface:browser`、`vcs:run`、`workspace:read` 这类平台定义、允许插件声明的权限照常写。
+**平台保留的能力名**：`dir:`、`local:`、`asset:edit:`、`space:`、`tool:`、`action:`、`mcp-tool:`、`exec:`、`trust:`、`sessions:`、`operate:`、`service:` 开头的是平台写入统一权限服务的能力名（写法见合同 `platform/permissions` 的 `capability.*` 与 `RESERVED_CAPABILITY_PREFIXES`），插件的 `permissions[]` 不能用这些前缀：SDK 解析 Manifest 时以 `plugin.permission_invalid` 拒（第 113 批 X-3 起），这些能力只由本人的同意或设置记录。`review:<kind>`、`surface:browser`、`vcs:run`、`workspace:read` 这类平台定义、允许插件声明的权限照常写。
 
-`requires[]`（可选依赖提示）：用于说明推荐配套的能力或插件，不再强制同步写入 `capabilities.consumes` 或在加载期拒启。消费判断用 `action_scenes`，不再声明旧的判断能力（Feed、Inbox 都已不声明）。
+`requires[]`（可选依赖提示）：用于说明推荐配套的能力或插件，不在加载期拒启（`capabilities.consumes` 已删）。消费判断用 `action_scenes`，不再声明旧的判断能力（Feed、Inbox 都已不声明）。
 
 `capabilities.provides` 是契约 id，不是别的插件包名。内部注册与路由按 `(provider_id, capability_id, version, project_id)` 精确索引（其中 `provider_id` 为插件唯一 UUID），允许多个同名插件同时暴露同名能力零冲突；只有同一提供方重复登记同一版本才算重复。引用一律经同一解析（kernel `resolveAction`）：写了 `provider_id` 就找那一个；没写而当前范围只有一个提供方就是它；有多个时报 `actions.provider_ambiguous` 并带全部候选（只按 `provider_id` 排序），平台不替调用方挑。授权清单不同：`required_actions` 里（以及平台给调用的 `allowed_actions` 里）没写 `provider_id` 的条目只认平台自带的提供方，指向任何插件的能力都要写明那个插件的 `provider_id`（插件 UUID）。没写时依赖检查仍按上面的解析找得到它，但插件真去调用时按没授权拒绝（`actions.forbidden`）。
 
@@ -64,7 +64,7 @@ Manifest 里有两类声明会改变插件在别处的效果，安装或启用�
 
 - **全部插件统一安装流 ＋ 行为即授权（零签名仪式、零官方/第三方双标）**：点击安装/启用即属于**行为即授权**，基础声明能力直接永久生效；涉及高敏能力或额外默认连线时，由平台统一轻量权限服务层（UnifiedPermissionService）在当前抽屉提供一张清晰的**原地一次同意**确认单（支持批量勾选、一次应用，绝不把用户赶去设置页）。只要用户曾授予过该插件 UUID 的权限，**卸载再重装或停用再启用均自动继承并长期有效，不再重复弹窗确认**（仅当新增了此前从未授予过的高危权限时就新增项原地问一次）。
 - 拒绝一项不阻止安装，所以被拒时插件仍要能用：别把核心流程建立在默认连线上，输入口要能手动连。
-- **授权永久有效且不绑定签名或清单摘要**：授权记录统一保存在 `UnifiedPermissionService`，主键为稳定 `(scope, plugin:<uuid>, capability)`——**彻底移除 `manifest_digest`、`publisher.signature` 与倒计时 TTL 绑定**。重启、卸载重装或兼容调整均不作废既有授权；只有用户显式选「仅允许本次」或主动手动撤销才失效。
+- A grant belongs to the scope, plugin UUID and capability. It survives restarts, replacements and reinstalls until the person revokes it or chose a one-time grant. [Package and install](authoring.md#package-and-install)
 - 本人随时可以手动撤销，所有插件一视同仁、立即生效（`C-09`），撤回后立即解绑默认连线并阻断后续写入。撤销与授权变更只有本人能做：agent、MCP、工作流、别的插件都调不到。
 - 预览显示的是声明本身（端口名、来源插件名与摘要），不是你另写的说明，所以端口名和插件 `name` 要让人看得懂。
 
@@ -279,7 +279,7 @@ Manifest 里没有 `behaviors`、`function_scenes`、`judgment_subjects`（2026-
 
 ## 当前项目设置能力
 
-项目的目录采用**两层轻模型（决定 70）**：操作系统已授权给 Molis Work 的本机目录默认可读；在此之上，项目内每个关联目录各自拥有独立的「只读 / 可读写」两档开关（取消「唯一输出目录」与 4 目录槽硬限）。从 `contracts/modules/projects` 导入 `projectDirectoryActions`，同分区已启用插件默认有权直接调用 `invoke(projectDirectoryActions.get, {})`（输入是空对象，无需在 `capabilities.consumes` 做二次白名单），返回当前项目的 `{ project_id, directories, source_links, revision }`：`directories` 每项带 `workspace_id`、`canonical_path`、`display_name`、`roles` 与 `state`（`ok`、`missing`），支持挂接多个可读写目录，也支持以只读方式挂接其他项目的目录或在只读目录打开只读终端。不可传 project_id，Host 只回当前项目的目录。`projectSettingsCapabilities` 现在只剩 Agent 运行时的两项（`runtime`、`selectRuntime`）。
+项目的目录采用**两层轻模型（决定 70）**：操作系统已授权给 Molis Work 的本机目录默认可读；在此之上，项目内每个关联目录各自拥有独立的「只读 / 可读写」两档开关（取消「唯一输出目录」与 4 目录槽硬限）。从 `contracts/modules/projects` 导入 `projectDirectoryActions`，同分区已启用插件默认有权直接调用 `invoke(projectDirectoryActions.get, {})`（输入是空对象，Manifest 里不列名单），返回当前项目的 `{ project_id, directories, source_links, revision }`：`directories` 每项带 `workspace_id`、`canonical_path`、`display_name`、`roles` 与 `state`（`ok`、`missing`），支持挂接多个可读写目录，也支持以只读方式挂接其他项目的目录或在只读目录打开只读终端。不可传 project_id，Host 只回当前项目的目录。`projectSettingsCapabilities` 现在只剩 Agent 运行时的两项（`runtime`、`selectRuntime`）。
 
 没有「浏览目录」这项设置：页面在几个目录里看哪一个是页面自己的状态，不写回项目；写入操作按该目录当前是否为「可读写」判断，由统一轻量权限服务层裁决（仍严守 `C-03` 敏感路径与 `../` 越界红线），不再因“只能有一个输出目录”阻断多目录开发。目录关联与读写切换归本人通过受保护入口操作，插件页面可调 `host.workspaces.add(path)` 等入口发起请求，由宿主在原地轻确认。Coding 并行写手的独立工作树由宿主建、按 `worktree_id` 认，不是项目的目录。
 

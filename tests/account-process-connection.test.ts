@@ -1,11 +1,11 @@
-import { newPublisher, signedPackage } from "./fixtures/code-package.js";
+import { packageAuthor, codeBundle } from "./fixtures/code-package.js";
 import { createHash, randomUUID } from "node:crypto";
 import {accountPeer} from './fixtures/account-peer.js';
 import {completeInstallationLogin} from './fixtures/installation-login.js';
 import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host";
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {createServer,type Server} from 'node:http';
+import { type Server } from 'node:http';
 import {mkdtempSync,mkdirSync,readFileSync,rmSync,existsSync,unlinkSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -83,7 +83,7 @@ test('ASR-02/03/06 shipped stdio and CLI explicitly connect current A/B/A while 
   const oldA=await stdio();assert.ok((await projects(oldA)).some(project=>project.project_id===a.project_id));await snapshot(a);
   // QRF-08/09 S-84: keep the personal Home and credential a CLI received from the resident installation.
   const packageFile = join(home, 'signed-package.json');
-  const bundle = signedPackage(newPublisher());
+  const bundle = codeBundle(packageAuthor());
   writeFileSync(packageFile, JSON.stringify(bundle));
   const homeId = createHash('sha256').update(attached.homeDirectory).digest('hex');
   const previousInstall = () => fetch(origin + ACTION_GATEWAY_PATH, { method: 'POST',

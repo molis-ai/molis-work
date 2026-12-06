@@ -8,7 +8,7 @@ import type { MaterialRef } from "../platform/project-materials.js";
 import type { CharacterRoleSnapshot, CharacterTaskSelection } from "../modules/characters.js";
 import type { RunDirectories } from "../modules/projects.js";
 import type { AgentRoleExecution, AgentPromptLayer, AgentPromptText } from "../platform/plugin-agent.js";
-import type { SkillRef } from "./agent-definitions.js";
+import type { SkillSelection } from "./agent-definitions.js";
 import type { AgentActionOffer } from "./agent-host-offers.js";
 import type { AgentRecalledMemory } from "./agent-host-memory.js";
 import type { AgentSessionRef } from "./agent-host-runtime.js";
@@ -151,7 +151,7 @@ export function agentTextMaterialContent(material: AgentTextMaterial): string {
 
 /** A Skill a round was frozen with (`AgentRunView.frozen.skills`), without its body (specs/capability-pack/contract-design.md §2.5). */
 export interface AgentFrozenSkill {
-  ref: SkillRef;
+  ref: SkillSelection;
   /** `own`: the starting plugin's own `agent.skills`; `catalog`: another plugin's Manifest `methods`, read from `system.skills`. */
   origin: "own" | "catalog";
   name: string;
@@ -631,7 +631,7 @@ interface AgentStartInputFields {
    * Exact references: the starting plugin's own `agent.skills`, or Skills of the shared catalog (`skills.catalog.list@1`), once each. What to load, not who named them: a `manual` Skill is read only if the Host's frozen named list for
    * this round has it (specs/capability-pack/contract-design.md §3.1).
    */
-  skills?: SkillRef[];
+  skills?: SkillSelection[];
   /** `false`: the person asked for this round without automatic Skills; only those in `skills` can be read (`skill_round.auto`). */
   auto_skills?: false;
   mcp_tools?: AgentMcpToolRef[];

@@ -55,14 +55,14 @@ function manifestFor(input: {
     version: "1.0.0",
     name: input.id,
     kind: "app",
-    publisher: { publisher_id: "molis", signature: `${input.id}-binding` },
+    publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [
       { permission: "ui:register", reason: "注册视图" },
       ...(hasOutputs ? [{ permission: "artifact:write", reason: "发布端口值" }] : []),
       ...(hasInputs ? [{ permission: "artifact:read", reason: "读取输入" }] : []),
     ],
-    capabilities: { provides: [], consumes: [] },
+    capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] },
     // Port values are process items: exchange data kept out of the 成果库 (artifact-positioning A2).
     process_items: {

@@ -165,7 +165,7 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
    * only shown words and a round's reply language; grants nothing, is never business input; absent otherwise (handlers use a default). */
   readonly locale?: ActionLocale;
   /** Host-only: Skills named by the routed naming envelope or the Host's `run.start` call, bound to that installation and action; not
-   * carried by nested or gateway calls; freezes only that round's `system.skills` reads. A `SkillRef` in action input names nothing. */
+   * carried by nested or gateway calls; freezes only that round's `system.skills` reads. A `SkillSelection` in action input names nothing. */
   readonly named_skills?: import("./action-named-skills.js").ActionNamedSkills;
   /** Host-only, on a round's own `system.skills` calls: the reads' `consumer`, the frozen `named` list, `engine: "local"` for `native_only`. */
   readonly skill_round?: import("./action-named-skills.js").ActionSkillRound;
@@ -174,9 +174,18 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
   /**
    * The plugin (its Manifest `plugin_id`) whose running action made this call through its action directory (`actions:delegate`), on its
    * original caller's behalf. Set only by the Host while it builds that nested caller; the call log keeps it beside the actor. It grants
-   * nothing and narrows nothing. Never business input.
+   * nothing; it narrows only by what the person turned off for that plugin (the call is the person's, the plugin spends nothing of its own).
+   * Never business input.
    */
   readonly delegated_by?: string;
+  /**
+   * Host-only: the other plugins (their `plugin_uuid`s, outermost first) whose running actions this plugin call is made inside, when a
+   * plugin's action calls another provider's action as itself. Each platform service the called action names is asked of them as of the
+   * caller (C-11: the intersection only narrows), so a plugin does not reach, one call deeper, a service it does not hold or the person
+   * turned off for it; on a person's call a plugin only hands on, they are asked only what the person turned off for them. Set only by the Host while it builds that nested caller (a plugin's own call, its dynamic dependency, a job it kept
+   * in another plugin's call, a call its directory hands on); never business input.
+   */
+  readonly enclosing_plugins?: readonly string[];
   /**
    * The audience of the call the delegating plugin's running action was itself made under, before the Host ran this one as a workflow
    * (`delegated_by` says which plugin): a person's direct call, or a workflow handing in through another plugin. Set only together with
@@ -236,8 +245,7 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
   /** Read callbacks may inspect the original authorized directory, but execute only non-metered queries. */
   readonly read_only_effects?: true;
   readonly permissions: readonly string[];
-  readonly allowed_capability_ids?: readonly string[];
-  /** Exact grants; when present, ID-only restrictions cannot widen versions or providers. */
+  /** Exact grants; when present, the call reaches only these actions. */
   readonly allowed_actions?: readonly ActionReference[];
   /** Trusted authority owner rechecks revocable access at dispatch, including after a Host queue. */
   readonly validate_authority?: (reference: ActionReference) => void | Promise<void>;
@@ -284,7 +292,8 @@ export interface ActionExecutionContext extends ActionCallContext, ActionPersonE
   readonly parent_action?: ExactActionReference;
   /** Capture existing registrations while this handler is active. A background owner must recheck the returned guard before each new action; this grants no new permissions and does not extend beforeEffect.
    * `audience: "workflow"` admits each target as the workflow audience sees it instead of this caller's own audience, for the Host when it calls
-   * the targets under that audience on this caller's behalf (the plugin action directory, S-43). Every other check is the same, and the guard still grants nothing. */
+   * the targets under that audience on this caller's behalf (the plugin action directory, S-43). Every other check is the same, and the guard still grants nothing.
+   * A plugin calling as itself retains each target as its own new call to it, decided by the Host's permission service as its direct call is (batch 113 P 0a). */
   readonly retainAuthority?: (references: readonly ActionReference[], options?: { readonly audience?: "workflow" }) => RetainedActionAuthority;
   /** Capture this command's registration and original authority while active, for explicitly accepted background work.
    * Additional permissions must already belong to this caller and remain revocable. Entry-owned transport may detach;
@@ -332,6 +341,16 @@ export interface ActionMetadata {
   readonly draft?: true;
   /** `false` keeps an agent-facing action away from generated plugins even when it is reversible. */
   readonly plugin?: false;
+  /**
+   * `personal`: what it reads or writes is the person's own, kept in the personal space and in no project (their Assistant's rules and timed
+   * rounds, their judgment rules, their plugin drafts). A plugin calling as itself is asked in the personal space: one enabled there follows
+   * that space's default; one of any other space is refused, ticked under the personal space's switch or not (batch 113 P3, C-11).
+   * `home`: what it reads or writes is the person's, Home-wide and in no space (their connected accounts and connection settings, web search
+   * with their accounts, the Shelf, where things sit across spaces, the Assistant's delegations, where a capability is used). A plugin calling
+   * as itself is asked in the Home scope, the same mechanism: a plugin enabled in the Home follows its default; a plugin of a project is not
+   * enabled there and is refused (C-09). The person, an Agent, a workflow and an MCP client are not asked about it (batch 113 #2627).
+   */
+  readonly space?: "personal" | "home";
   /** Provider owns transaction/conflict safety across awaits; Host still tracks lifetime. Default is serial. */
   readonly scheduling?: "concurrent";
   /** `session`: an external AI tool (a Runtime reached through MCP) may call it only from a stable Session, which becomes the author of what it records;
@@ -499,7 +518,8 @@ export type ActionAvailability = { readonly available: true } | {
 export const isIrreversible = (effect: EffectClass): boolean => effect === "external_send" || effect === "destructive";
 /**
  * Whether an action is offered to a caller of this audience. Generated plugins reach every action already offered to
- * agents unless it cannot be undone or opts out; a plugin still needs the person's install-time grant to call it.
+ * agents unless it cannot be undone or opts out. Being offered is not being allowed: whether a plugin may call one is the Host's one
+ * permission service's answer, asked when the call is admitted and again before each effect.
  */
 export function actionReachesAudience(action: Pick<ActionMetadata, "effect" | "plugin" | "audiences">, audience: ActionAudience): boolean {
   if (action.audiences.includes(audience)) return audience !== "plugin" || !isIrreversible(action.effect);

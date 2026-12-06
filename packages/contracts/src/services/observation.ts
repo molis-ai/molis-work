@@ -112,7 +112,8 @@ export interface ObservationEvidence { readonly role: string; readonly ref: Obse
 export interface ObservationConditionsInput {
   readonly plugin?: { readonly id: string; readonly version: string };
   readonly prompts?: readonly { readonly key: string; readonly version: string | number }[];
-  readonly skills?: readonly { readonly id: string; readonly version: string | number }[];
+  /** A Skill keeps only its latest version (decision 70): it is named by its id alone. */
+  readonly skills?: readonly { readonly id: string }[];
   readonly model?: { readonly provider: string; readonly model_id: string };
   /** Tool names a round was frozen with (an Agent run's `host_tools`): with no role version, this says what the role ran with. */
   readonly tools?: readonly string[];
@@ -215,7 +216,7 @@ const FACT_SCHEMA = objectSchema({
   conditions: objectSchema({
     plugin: objectSchema({ id: token, version: token }),
     prompts: { type: "array", items: objectSchema({ key: token, version }) },
-    skills: { type: "array", items: objectSchema({ id: token, version }) },
+    skills: { type: "array", items: objectSchema({ id: token }) },
     model: objectSchema({ provider: token, model_id: token }),
     tools: { type: "array", items: token },
   }, []),

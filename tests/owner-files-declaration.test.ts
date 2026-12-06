@@ -22,9 +22,9 @@ import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 const FILES = { entries: [{ name: "catalog.json", kind: "file" }, { name: "documents", kind: "directory" }], read_permission: "notes:read", write_permission: "notes:write" };
 const manifest = (owner_files: unknown, permissions = ["storage:private", "notes:read", "notes:write"]) => ({
   plugin_uuid: "ba005197-6034-4ec1-8827-22ab8150325d", version: "0.1.0", name: "Notes", kind: "native",
-  publisher: { publisher_id: "example", signature: "publisher-a" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: permissions.map(permission => ({ permission, reason: "自己的文件" })),
-  capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+  capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
   ...(owner_files === undefined ? {} : { owner_files }),
 });
 

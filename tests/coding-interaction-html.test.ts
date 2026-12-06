@@ -35,8 +35,8 @@ const run = (run_id: string, phase: AgentRunView["phase"], extra: Partial<AgentR
   turns: [{ turn_id: `${run_id}-0`, kind: "user", text: "fix it", at: null }], activity: [], usage: { tokens: { input: 0, output: 0 } }, awaiting_input: [], ...extra,
 } as AgentRunView);
 
-const skillRef = (id: string) => ({ source: { kind: "plugin" as const, plugin_id: "b74e75a3-04d1-43c9-a8d9-9a8a1cffee0a", plugin_version: "1.0.0", publisher_signature: "sig" },
-  skill_id: id, version: 1, install_id: "install-1", installation_generation: "g1" });
+const skillRef = (id: string) => ({ source: { kind: "plugin" as const, plugin_id: "b74e75a3-04d1-43c9-a8d9-9a8a1cffee0a" },
+  skill_id: id, install_id: "install-1" });
 const lineNames = (html: string) => [...html.matchAll(/<button[^>]*data-skill-pick="(\d*)"[^>]*>([\s\S]*?)<\/button>/g)].map(match => [match[1], match[2]!.replace(/<[^>]*>/g, "").trim()]);
 
 type Round = { ref: { run_id: string }; skills_html?: string; awaiting_input: Array<AgentPendingQuestion & { html?: string }>; cards: Array<ActionCard & { run_id: string; html?: string }>; next_html?: string };

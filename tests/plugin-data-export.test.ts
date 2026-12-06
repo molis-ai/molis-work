@@ -15,7 +15,7 @@ import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
-import { newPublisher, signedPackage, type PackageFiles } from "./fixtures/code-package.js";
+import { packageAuthor, codeBundle, type PackageFiles } from "./fixtures/code-package.js";
 import { mac, operationsOf, person, ref, refused } from "./fixtures/home-sandbox.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
@@ -54,7 +54,7 @@ export default {
 
 /** A code package that keeps its items in the project's library (`databases.project`) and a note in its declared files (`owner_files`). */
 function exportablePackage(): PluginPackageBundle {
-  return signedPackage(newPublisher(), (files: PackageFiles, manifest: PluginManifest) => {
+  return codeBundle(packageAuthor(), (files: PackageFiles, manifest: PluginManifest) => {
     const common = { scope: "project", audiences: ["user", "agent", "workflow", "mcp"], subject_kinds: [] } as const;
     Object.assign(manifest, {
       name: "Exportable Notes",

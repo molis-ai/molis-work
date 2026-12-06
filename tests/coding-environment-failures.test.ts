@@ -14,7 +14,7 @@ for (const failure of ["binary-template", "broken-git-index"] as const) {
   test(`QEA-54 · real ${failure} remains unavailable in Coding until the actual file is repaired`, { timeout: 60_000 }, async t => {
     const { host, project, directory, workspaceId, call, requests } = await codingProductHost(t, () => cogniaModelResponse("must not run"));
     const client = host.actionClient(molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }));
-    const caller: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["workspace:read"] };
+    const caller: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["workspace:read", "vcs:run"] };
     const git = (...args: string[]) => execFileSync("git", args, { cwd: directory, stdio: "pipe" });
     git("init", "-b", "main"); git("config", "user.name", "Fixture"); git("config", "user.email", "fixture@example.test");
     await writeFile(join(directory, "package.json"), JSON.stringify({ name: "fixture", scripts: { test: "node --test" } }));

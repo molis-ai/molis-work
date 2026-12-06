@@ -1,6 +1,6 @@
 import type { ActionDefinition, ActionSchema } from "../platform/actions.js";
 import { PLUGIN_UUID_PATTERN, type PluginUuid } from "../platform/plugin-identity.js";
-import type { SkillRef } from "./agent-definitions.js";
+import type { SkillSelection } from "./agent-definitions.js";
 import type { SkillState } from "./skills.js";
 
 export const AUTOMATION_CATEGORIES = ["hooks", "skills", "connections", "roles", "commands"] as const;
@@ -28,7 +28,7 @@ export interface AutomationEvidence {
   readonly hints?: readonly AutomationHint[];
 }
 export type AutomationNext =
-  | { readonly kind: "skill"; readonly ref: SkillRef }
+  | { readonly kind: "skill"; readonly ref: SkillSelection }
   | { readonly kind: "connection"; readonly service_id: string }
   | { readonly kind: "role"; readonly owner_id: string; readonly role_id: string };
 export interface AutomationSuggestion {

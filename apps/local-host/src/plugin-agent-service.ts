@@ -17,14 +17,14 @@ const permission = AGENT_RUN_PERMISSION;
 /** A run belongs to its invocation, including cancellation; only this service retains its cleanup handle. */
 export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, manifest: PluginManifest, context: PluginStartContext,
   caller: HostPluginCaller, record: () => PluginInstanceRecord | null) {
-  if (!home || !manifest.permissions.some(item => item.permission === permission)) return undefined;
+  if (!home) return undefined;
   const generation = record()?.installation_generation, controllers = new Set<AbortController>();
   let active = true;
   const client = Object.freeze<PluginAgentClient>({
     async run(given) {
       const input = structuredClone(given), scope = currentPluginInvocation();
       if (!scope || !inPluginInstance(scope, context) || scope.caller.project_id !== caller.project_id || pluginInvocationReadOnly(scope)
-        || "scene" in scope || "job" in scope && !scope.caller.permissions.includes(permission) || "definition" in scope && (scope.definition.operation !== "command" || scope.definition.action.scheduling !== "concurrent" || !scope.definition.action.permissions.includes(permission))) {
+        || "scene" in scope || "definition" in scope && (scope.definition.operation !== "command" || scope.definition.action.scheduling !== "concurrent" || !scope.definition.action.permissions.includes(permission))) {
         throw new ActionError("actions.forbidden", "Agent 必须由本插件声明权限的并行动作或后台作业启动");
       }
       const role = manifest.agent?.roles.find(item => item.role_id === input.role_id);
@@ -38,7 +38,7 @@ export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, man
       const check = () => {
         caller.assertActive(); context.requireGrant(permission);
         const current = record();
-        if (!active || !generation || !current || current.installation_generation !== generation || current.state !== "running" || !current.grants.includes(permission)) {
+        if (!active || !generation || !current || current.installation_generation !== generation || current.state !== "running") {
           throw new ActionError("actions.forbidden", "Agent 所属的插件安装已经停止或撤权");
         }
         assertCapturedPluginActionCurrent(scope, context);

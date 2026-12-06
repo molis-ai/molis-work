@@ -39,12 +39,12 @@ export { pluginModelFor } from "./plugin-model-service.js";
 export { forgetPluginImageBindings, pluginImageNamespace } from "./plugin-image-generation-service.js";
 // Only for tests (the installation-bindings invariants); goes with installed-* in wave 3.
 export { forgetHomeChoicesOf } from "./plugin-installation-cleanup.js";
-export { studioPublisherIdentity } from "./installed-plugin-publisher.js";
 export { createPluginPlatform } from "./plugin-platform.js";
 export { nativePluginReleaseArtifact, registerHostCode } from "./native-plugin-release-artifact.js";
 export { bindDeclaredDefaults } from "./plugin-default-bindings.js";
 export { HOME_DATABASE_TABLES, homeStores } from "./home-stores.js";
-export { createHostPermissions, hostEnabledPlugins, hostPermissionAnswers, type HostEnabledPlugins, type HostPermissions, type HostPluginSources } from "./permission-host.js";
+export { pluginReachesPersonalSpace } from "./personal-space.js";
+export { actionPermission, createHostPermissions, hostEnabledPlugins, hostPermissionAnswers, recordInstallConsent, recordShippedEnabledConsentAtHome, servicePermission, type HostEnabledPlugins, type HostPermissions, type HostPluginSources } from "./permission-host.js";
 export { hostBoardPermission } from "./board-permission.js";
 export { hostJudgmentRuleEditPermission } from "./judgment-rules-actions.js";
 export { BROWSER_SITES_FILE, BrowserSiteDecisions } from "./browser/browser-surfaces.js";
@@ -154,7 +154,7 @@ export { connectLocalMcp } from "./connector-local-mcp-setup.js";
 export { callMcpConnectionTool, mcpSessionOwner } from "./connector-mcp.js";
 export type { McpSessionOwner } from "./connector-mcp-pool.js";
 export { retainConnectorSetupsForSession } from "./connector-setup-retain.js";
-export { connectorManagementActions, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE } from "./connector-management-actions.js";
+export { connectionEffectGuard, connectorManagementActions, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, requireConnectionForCaller } from "./connector-management-actions.js";
 export { checkConnectorConnection } from "./connector-check-service.js";
 export { connectorUsagesAction } from "./connector-usage-actions.js";
 export { connectorPluginSlotActions, connectorPluginSlotSwitch, connectorPluginSlotUsages } from "./connector-plugin-slot-actions.js";
@@ -187,6 +187,7 @@ export { artifactPluginInputs, bindArtifactPluginInput } from "./artifact-plugin
 export { HOST_PLUGIN_IDS } from "./host-plugin-ids.js";
 export { HOST_CODE_OWNERS } from "./host-code-owners.js";
 export { connectorRecordActions, CONNECTOR_RECORDS_READ } from "./connector-record-actions.js";
+export { webSearchActions } from "./web-search-actions.js";
 export { connectorSetupAction } from "./connector-setup.js";
 export { connectorSetupExecuteAction } from "./connector-setup-execute.js";
 export { connectorSetupIntentAction } from "./connector-setup-intent.js";
@@ -499,7 +500,7 @@ export { assertReadOnlyToolArgv, createHostSessionsPorts, type HostSessionsOptio
 export { integrationDriverDirectory } from "./builtin-drivers.js";
 export { createSourcePullPort, type SourcePullPortOptions } from "./plugin-source-pull-service.js";
 export { offerProjectAutomation } from "./automation-proactive.js";
-// A project's installed signed packages as pages and calls (47-1: the platform's).
+// A project's installed packages as pages and calls (47-1: the platform's).
 export { handleInstalledPluginHttp, installedPluginStages, type InstalledPluginHttpOptions } from "./installed-plugin-http.js";
 export { HOME_PAGE_SESSION_HEADER, HomePageSessionRegistry } from "./home-page-authority.js";
 export { overviewReadProvider, type OverviewReadPorts } from "./overview-actions.js";

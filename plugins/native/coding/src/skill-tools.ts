@@ -2,8 +2,8 @@ import type { ActionExecutionContext, ActionView, ExactActionReference } from "@
 import { agentBodyIn } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { skillChoiceRow, skillRefKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import { skillChoiceRow, skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { SKILLS_PROVIDER_ID, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { CODING_AUTO_SKILL_CATALOG } from "./prompts.js";
 
@@ -56,11 +56,11 @@ export async function autoSkillsOf(actions: Pick<PluginActionClient, "invoke"> |
  * read, and how to read one with the round's tool. Skills the person named or chose this round are left out: their bodies already travel with
  * it and are the ones to follow. Null when the round carries no read tool or has nothing to offer, so nothing is said or added then.
  */
-export function autoSkillMaterial(entries: readonly SkillCatalogEntry[], tools: readonly ExactActionReference[], selected: readonly SkillRef[], locale?: string): AgentTextMaterial | null {
+export function autoSkillMaterial(entries: readonly SkillCatalogEntry[], tools: readonly ExactActionReference[], selected: readonly SkillSelection[], locale?: string): AgentTextMaterial | null {
   if (!tools.some(tool => key(tool) === key({ capability_id: readBodies.capability_id, version: readBodies.version, provider_id: SKILLS_PROVIDER_ID }))) return null;
-  const chosen = new Set(selected.map(skillRefKey)), listed: object[] = [];
+  const chosen = new Set(selected.map(skillSelectionKey)), listed: object[] = [];
   for (const entry of entries) {
-    if (chosen.has(skillRefKey(entry.ref))) continue;
+    if (chosen.has(skillSelectionKey(entry.ref))) continue;
     const row = skillChoiceRow(entry);
     if (JSON.stringify([...listed, row]).length > LISTED_MAX_CHARS) break;
     listed.push(row);

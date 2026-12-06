@@ -5,7 +5,6 @@ import type { AddressInfo } from "node:net";
 import { homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
-import { newPublisher } from "./fixtures/code-package.js";
 
 // RAC-2424 (T-119 follow-up): a connection whose package was removed has no card and no detail panel, so its own row carries the controls.
 // The person replaces the token there, sees the new token after reopening the page, then removes the connection from the same row.
@@ -33,10 +32,10 @@ async function diagnosticStatus(url: string): Promise<number | "unreachable"> {
 function packageManifest(): PluginManifest {
   return {
     plugin_uuid: PLUGIN_ID, version: "1.0.0", name: "Orphan probe", kind: "integration",
-    publisher: { publisher_id: "example", signature: newPublisher().identity },
+    publisher: { publisher_id: "example" },
     entrypoints: [{ deployment: "local", entrypoint: "./plugin.mjs" }],
     permissions: [{ permission: "storage:private", reason: "保存这个插件自己的数据" }],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, runtime: { scope: "home" },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, runtime: { scope: "home" },
     connection_services: [{ service_id: SERVICE, title: "Example orphan", group_id: "work", summary: "Orphan connection fixture", auth_kind: "token",
       auth: { methods: [{ kind: "token", label: "Example token" }] }, capabilities: [{ label: "内容拉取", fulfillment: "live" }], origins: ["https://api.example-orphan.com"] }],
     integrations: [{ integration_id: SERVICE, kind: "source", service_id: SERVICE }],

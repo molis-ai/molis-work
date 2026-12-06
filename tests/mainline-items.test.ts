@@ -167,12 +167,12 @@ test("MLC-05 an object becomes an item read as the caller, once; 「建成」 as
   notes.state.notes.set("n1", { id: "n1", title: "笔记一", status: "open" });
   notes.state.memos.add("m1");
   const read = await me.invoke(mainlineItemActions.read, {});
-  // In the order the project lists its installations (by install key: the fixture's is its UUID, batch 113 W1-c).
-  assert.deepEqual(read.sources, [{ kind: "note", owner: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", create: true, next: true }, { kind: "goal", owner: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", create: true, next: true }],
+  // In the order the project lists its installations (by install key, which is every plugin's UUID since decision 70).
+  assert.deepEqual(read.sources, [{ kind: "goal", owner: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", create: true, next: true }, { kind: "note", owner: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", create: true, next: true }],
     "each declared kind, with what its source offers; Goals is one source among others");
   const reader = as(person(projectId, { permissions: [MAINLINE_READ_PERMISSION, MAINLINE_ARRANGE_PERMISSION, "notes:read"] }));
-  assert.deepEqual((await reader.invoke(mainlineItemActions.read, {})).sources, [{ kind: "note", owner: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", create: false, next: true },
-    { kind: "goal", owner: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", create: false, next: false }], "a part the caller cannot call is not offered; the kind still takes an existing object");
+  assert.deepEqual((await reader.invoke(mainlineItemActions.read, {})).sources, [{ kind: "goal", owner: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", create: false, next: false },
+    { kind: "note", owner: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", create: false, next: true }], "a part the caller cannot call is not offered; the kind still takes an existing object");
   const made = await me.invoke(mainlineItemActions.create, { from: { kind: "note", id: "n1" } });
   assert.deepEqual([made.item.source, made.item.name], [{ kind: "note", id: "n1" }, undefined], "an object's item has no name of its own");
   const again = await me.invoke(mainlineItemActions.create, { from: { kind: "note", id: "n1" }, group_id: "next" });

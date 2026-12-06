@@ -41,7 +41,7 @@ export type PluginDeployment = "local" | "server";
  * Provider shape. `content` is a plugin with only declarations (「只有声明的插件」,
  * specs/skill-packs/contract-design.md §3): no entrypoint, permission, capability,
  * 成果 type or UI contribution, only the keys the SDK's `inspectContentPlugin`
- * allows; it is installed from a signed content package and never started.
+ * allows; it is installed from a content package and never started.
  * The kind selects the contribution, never the trust level.
  */
 export type PluginKind = "native" | "integration" | "app" | "content";
@@ -186,8 +186,6 @@ export interface PluginManifest {
   kind: PluginKind;
   publisher: {
     publisher_id: string;
-    /** Signature identity. A changed value creates a different Plugin identity. */
-    signature: string;
   };
   /** One sentence for the plugin market and the page heading, at most 120 characters once trimmed. Without one the market lists the plugin by its name. */
   summary?: string;
@@ -197,7 +195,6 @@ export interface PluginManifest {
   permissions: PluginPermissionDeclaration[];
   capabilities: {
     provides: string[];
-    consumes: string[];
   };
   /**
    * Types this Plugin pins into the 成果库 (versions people keep and cite), and the 成果 types it reads. Each produced
@@ -310,7 +307,11 @@ export interface PluginManifest {
   local_tools?: import("./plugin-local-tools.js").PluginLocalToolsDeclaration;
   /** the kinds of subject its objects are for Attention, with `attention:write` (`services.attention`, PG-087). */
   attention?: import("./plugin-attention.js").PluginAttentionDeclaration;
-  /** places where the plugin may use an account the person binds, with `connections:use` (`services.connections`, S-57). */
+  /**
+   * places where the plugin may use an account the person binds, with `connections:use` (`services.connections`, S-57). `connections:use`
+   * may stand without them: then it is the person's one agreement that what the plugin sets off (a source pull, a call its own page hands
+   * on) may reach their connected accounts, and the plugin gets no `services.connections` (batch 113 #2627, decision 70).
+   */
   connections?: import("./plugin-connections.js").PluginConnectionsDeclaration;
   /** the services whose accounts this plugin works with and the cards shown for them (PG-046). Declaring one gives no right to any connection. */
   connection_services?: readonly import("./plugin-integrations.js").PluginConnectionServiceDeclaration[];

@@ -21,6 +21,6 @@ export function inlineMethods(runtime: Runtime, registered: Map<string, Skill>, 
       registered.set(digest, skill);
     }
     prepareSkillIntent({ registry: runtime.skills, skillRef: skill.ref, parameters: {}, mode: "inline", parentTools: [...characterTools], hostTools: [...characterTools] });
-    return `用户为本轮选择的方法：${definition.name}（${definition.ref.skill_id}@${definition.ref.version}）\n${fillSkillBody({ body: skill.manifest.body!, parameters: {} })}`;
+    return `用户为本轮选择的方法：${definition.name}（${definition.ref.skill_id}）\n${fillSkillBody({ body: skill.manifest.body!, parameters: {} })}`;
   });
 }

@@ -16,7 +16,7 @@ function fixture(t:TestContext,two=false){
   const home=mkdtempSync(join(tmpdir(),'sync-private-cache-'));t.after(()=>rmSync(home,{recursive:true,force:true}));
   const space=personalStorageSpace('https://auth.example.test','work','alice');ensureStorageSpace(home,space);
   const body=Buffer.from('private-session-DO-NOT-PERSIST-PLAINTEXT'.repeat(3000)),digest=createHash('sha256').update(body).digest('hex'),reference={digest,size:body.length};
-  const selections=Array.from({length:two?2:1},(_,i)=>({plugin_id:'718dbab2-bc64-4b68-9f98-d1c0545b6067',publisher_id:'example',publisher_signature:'synthetic',collection_id:'sessions'+i,schema_version:1}));
+  const selections=Array.from({length:two?2:1},(_,i)=>({plugin_id:'718dbab2-bc64-4b68-9f98-d1c0545b6067',collection_id:'sessions'+i,schema_version:1}));
   let selected=[...selections],fail=true,active=true,chunks=0,commits=0;
   const cursors=new Map<string,number>(),secrets=createLazyFileSecretStore(home),keyRef='system:test:private-sync-cache';
   const authorize=()=>{if(!active)throw new Error('REVOKED');};

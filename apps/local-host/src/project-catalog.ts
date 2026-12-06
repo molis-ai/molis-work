@@ -170,8 +170,8 @@ async function prepareCatalogStorage(options: MolisWorkProjectCatalogOptions) {
  * compiled into Projects; there is nothing a partition has on without enabling it (batch 109).
  */
 /**
- * What a partition may enable (`partition_plugins`): the build's plugins, and the signed packages the Home's one install table holds (batch
- * 109-3), each by its Manifest id. A signed package enables with it what its verified Manifest marks `enable_with` (V9), the build's under
+ * What a partition may enable (`partition_plugins`): the build's plugins, and the packages the Home's one install table holds (batch
+ * 109-3), each by its Manifest id. A package enables with it what its verified Manifest marks `enable_with` (V9), the build's under
  * their catalog key and another installed package under its own id; what is not there is left out, as for a built-in.
  */
 function homeProjectPlugins(homeDirectory: string): ProjectPluginRegistry {

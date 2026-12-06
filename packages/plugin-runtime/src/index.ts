@@ -1,13 +1,12 @@
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { randomUUID } from "node:crypto";
-import { comparePluginVersions } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 export { definitionOrigin, isFrozenRegisteredManifest, platformDefinition } from "./platform-definitions.js";
 import { lifecycleGuarded } from "./lifecycle-machine.js";
 import { assertContributionMatchesManifest, offeredManifest, undeliveredStateMachines, type PluginStartNotice } from "./contribution.js";
 import { definitionOrigin, platformDefinition } from "./platform-definitions.js";
 import { pluginManifestDigest } from "./identity.js";
-import { UNINSTALL_PENDING, assertConsentCovers, uninstallRefusal, type UninstallOptions, abandonRefusal, assertMutable, assertPresentationAdmitted, followHostBuild, installationGrants, normalizeGrants, prepareInstallationData, recordToFollow, saveInstalled, assertDeclarationsFree, assertStartable, holdsInstalledEdition, versionChangeRecord, type DeclarationOwners, type PresentationAdmission } from "./install-rules.js";
+import { UNINSTALL_PENDING, pendingOwnerFiles, uninstallRefusal, type UninstallOptions, abandonRefusal, assertMutable, assertPresentationAdmitted, followHostBuild, installationGrants, normalizeGrants, prepareInstallationData, recordToFollow, saveInstalled, assertDeclarationsFree, assertStartable, holdsInstalledEdition, versionChangeRecord, type DeclarationOwners, type PresentationAdmission } from "./install-rules.js";
 import { resolveActionProviderId, assertInstallIdentity, assertOwnedNames, assertStartIdentity, isIdentityFailure, ownsDefinition, type InProcessAdmission, type PluginOwners, type ReleasePackages } from "./install-identity.js";
 import { InstallLocks } from "./install-locks.js";
 import { recordInstallConsents, type PluginConsentLedger } from "./consent-ledger.js";
@@ -18,8 +17,10 @@ import { advanceReadCheckGeneration, outsidePluginAction } from "./action-scope.
 import { OfferedContributions } from "./offered-contributions.js";
 import { MemoryPluginRuntimeRepository } from "./memory-repository.js";
 import { NativePluginExecutor } from "./native-executor.js";
-import { assertRecoverableState, cloneRecord, declaresOnly, definitionKey, installIdentity, normalizeErrorCode, requireDefinition, requireInstall, runtimeFailureCodes, safeErrorCode, safeErrorMessage, sameStrings, selectedEntrypoint, startedInstall, validateManifest } from "./runtime-rules.js";
-import { captureStartControl, createActivationContext, releaseRejectedActivation, releaseUnrecorded } from "./activation-context.js";
+import { assertRecoverableState, cloneRecord, declaresOnly, definitionKey, installedContent, installIdentity, normalizeErrorCode, requireDefinition, requireInstall, runtimeFailureCodes, safeErrorCode, safeErrorMessage, sameStrings, selectedEntrypoint, startedInstall, validateManifest } from "./runtime-rules.js";
+import { captureStartControl, createActivationContext, releaseRejectedActivation, releaseUnrecorded, type PluginServicePermits } from "./activation-context.js";
+export type { PluginServicePermits, PluginServiceUse } from "./activation-context.js";
+export { requirePluginReadGrant } from "./activation-context.js";
 import { assertPluginUpgradeSteps } from "./plugin-upgrade-steps.js";
 import { commitInstalledVersion, installedDatabaseChange, validateUpgradeFor, recordUpgradeActivationFailure } from "./plugin-database-version.js";
 import type { PluginContributionSource } from "./lifecycle.js";
@@ -81,6 +82,8 @@ export class PluginRuntime implements PluginRuntimeApi {
       releaseIds?: ReleasePackages;
       /** Told what a start let through but the Host may want on record (D-07); it records and never throws, and nothing waits on it. */
       notice?: (notice: PluginStartNotice) => void;
+      /** The Host's permission service for the platform services a plugin uses (batch 113 P3). None given (a test's bare Runtime), the installation's grants answer. */
+      servicePermits?: PluginServicePermits;
       actions?: PluginRuntimeActions },
   ) {
     if (!options?.owners) throw pluginErrors.state_invalid("Runtime 需要宿主明确给出随构建发布的插件及其主人");
@@ -91,17 +94,21 @@ export class PluginRuntime implements PluginRuntimeApi {
   /** Capture the original activation, grants and optional upper bound; used by owners and route admission. */
   capturePermission(installId: string, permission: string): () => void {
     const record = this.repository.get(installId);
-    if (!record || !record.grants.includes(permission) || !["installed", "starting", "running"].includes(record.state)) throw pluginErrors.grant_denied(`Plugin 没有 ${permission} grant`);
+    if (!record || !this.permits(record, permission) || !["installed", "starting", "running"].includes(record.state)) throw pluginErrors.grant_denied(`Plugin 没有 ${permission} grant`);
     requireDefinition(this.definitions, record);
     const activation = this.contexts.get(installId), check = activation?.capturePermission(permission);
     const current = () => {
       const now = this.repository.get(installId);
-      if (!now || now.installation_generation !== record.installation_generation || now.plugin_id !== record.plugin_id || now.publisher_id !== record.publisher_id || now.publisher_signature !== record.publisher_signature
-        || !now.grants.includes(permission) || !["installed", "starting", "running"].includes(now.state)
+      if (!now || now.installation_generation !== record.installation_generation || now.plugin_id !== record.plugin_id || now.package_digest !== record.package_digest
+        || !this.permits(now, permission) || !["installed", "starting", "running"].includes(now.state)
         || activation && this.contexts.get(installId) !== activation) throw pluginErrors.grant_denied(`Plugin 没有 ${permission} grant`);
       check?.();
     };
     check?.(); return current;
+  }
+
+  private permits(record: PluginInstanceRecord, permission: string): boolean {
+    return this.options.servicePermits ? this.options.servicePermits(record, permission) : record.grants.includes(permission);
   }
 
   /** Whether the Host's build owns this definition (`PluginOwners.owns`): its start list follows the build and agrees to its declarations. */
@@ -111,43 +118,18 @@ export class PluginRuntime implements PluginRuntimeApi {
 
   register(given: PluginDefinition): void {
     const definition = platformDefinition(given); validateManifest(definition.manifest);
-    const key = definitionKey(definition.manifest);
+    const key = definitionKey(definition);
     const current = this.definitions.get(key);
-    if (current && definitionOrigin(current) !== definitionOrigin(definition)) throw pluginErrors.definition_conflict("同一 Plugin ID、Version 和签名不能注册两个实现");
+    if (current && definitionOrigin(current) !== definitionOrigin(definition)) throw pluginErrors.definition_conflict("同一插件的同一份内容不能注册两个实现");
     this.definitions.set(key, definition);
   }
 
-  /**
-   * The stores a plugin declares are named for its UUID alone (its libraries `libraries/<uuid>.db`, its files `plugin-files/<uuid>/`), so a
-   * package or version that declares them is refused, before anything is written, while they may still be another publisher's (S-46, S-64,
-   * S-75, S-91). The folder has one owner, recorded on the install row (`holds_owner_files`): a package that declares owner files is refused
-   * while another publisher's installation holds it (installed, uninstalled with its data kept, or with its discard not finished), whatever
-   * that one declares now; with no owner, or the owner its own installation, it goes ahead and becomes the owner. A package that declares a
-   * library is refused while another publisher's package under the UUID is installed or kept its data. Two signatures that declare no store
-   * still run side by side, as two installations.
-   */
-  private assertUuidStoresFree(manifest: PluginManifest): void {
-    const others = this.repository.list().filter(record => record.plugin_id === manifest.plugin_uuid && record.publisher_signature !== manifest.publisher.signature);
-    const files = manifest.owner_files === undefined ? undefined : others.find(record => record.holds_owner_files === true);
-    const libraries = manifest.databases?.home !== undefined || manifest.databases?.partition !== undefined
-      ? others.find(record => record.state !== "uninstalled" || record.retain_private_data) : undefined;
-    const other = files ?? libraries;
-    if (!other) return;
-    if (other.state !== "uninstalled") throw pluginErrors.definition_conflict("这个插件 ID 已经由另一个发布者装上了，两边不能互相替换：先卸载，再装");
-    if (other.retain_private_data) throw pluginErrors.definition_conflict("这个插件 ID 下还留着另一个发布者的插件卸载时保留的数据，不能交给这个插件：先装回原来的插件、卸载时不保留数据，再安装这一个");
-    throw pluginErrors.definition_conflict("这个插件 ID 下另一个发布者的插件文件还没清理完，不能交给这个插件：先在设置里重试那一个的卸载，再安装这一个");
-  }
-
-  /**
-   * What a cleanup of `record` may take of what is named for its UUID (S-64): the folder `plugin-files/<uuid>/` only when `record` is its
-   * owner (`holds_owner_files`), and then whenever it keeps nothing, whoever else is installed under the UUID (none of them can declare files
-   * while it holds the folder, `assertUuidStoresFree`). Another publisher's uninstall, discard or reinstall cleanup never touches it.
-   */
+  /** Only an installation that claimed its UUID directory can discard it (S-64). */
   private installationCleanup(record: PluginInstanceRecord): PluginInstallationCleanup {
     return { owner_files: record.holds_owner_files === true };
   }
 
-  /** `record` as the owner of the folder named for its UUID when `manifest` declares owner files (`assertUuidStoresFree` let it through). */
+  /** `record` as the owner of the folder named for its UUID when `manifest` declares owner files. */
   private claimingOwnerFiles(record: PluginInstanceRecord, manifest: PluginManifest): PluginInstanceRecord {
     return manifest.owner_files !== undefined && record.holds_owner_files !== true ? { ...record, holds_owner_files: true } : record;
   }
@@ -160,7 +142,7 @@ export class PluginRuntime implements PluginRuntimeApi {
   }
 
   install(given: PluginInstallInput, stageDiscard?: (previous: PluginInstanceRecord, cleanup: PluginInstallationCleanup) => void): PluginLifecycleReceipt {
-    const input = { ...given, definition: platformDefinition(given.definition) }, owner = assertInstallIdentity(input, this.options.owners, this.options.scope, this.options.inProcess, this.options.releaseIds);
+    const input = { ...given, definition: platformDefinition(given.definition) }, owner = assertInstallIdentity(input, this.options.owners, this.options.scope, this.options.inProcess, this.options.releaseIds, this.repository.get(input.definition.manifest.plugin_uuid)?.package_digest);
     assertOwnedNames(input.definition.manifest, this.options.owners);
     const receipt = this.installRecord(input, owner, stageDiscard);
     recordInstallConsents(this.options.consents, receipt.install, owner, input.consents ?? [], this.now());
@@ -175,33 +157,20 @@ export class PluginRuntime implements PluginRuntimeApi {
     assertPluginUpgradeSteps(manifest);
     const entrypoint = selectedEntrypoint(manifest, input.deployment);
     const current = this.repository.get(installId);
+    if (current?.state === "uninstalled" && (current.last_error_code === UNINSTALL_PENDING || pendingOwnerFiles(current))) {
+      throw pluginErrors.uninstall_cleanup_pending("上次卸载还没清理完，请先重试卸载");
+    }
     if (current?.state === "uninstalled" && this.locks.busy(installId)) throw pluginErrors.state_invalid("Plugin 卸载尚未完成，请等待卸载完成后再安装");
-    if (current?.state === "uninstalled" && current.last_error_code === UNINSTALL_PENDING) throw pluginErrors.uninstall_cleanup_pending("上次卸载还没有清理完：请先在设置里重试卸载，再安装");
-    this.assertUuidStoresFree(manifest);
+
+    // C-12/S-75 ⑥: the execution boundary of an installation never changes, whatever its content.
     if (current && current.execution !== (input.definition.execution ?? "host")) throw pluginErrors.definition_conflict("不能改变已安装插件的执行信任边界");
     const digest = pluginManifestDigest(manifest);
     const follow = recordToFollow(current, manifest, digest, owner);
     assertPresentationAdmitted(manifest, this.options.assertPresentation, { retained: follow ? undefined : current });
-    if (!follow && current && current.state !== "uninstalled" && manifest.settings_entries?.entries.length && current.manifest_digest !== digest) {
-      throw pluginErrors.upgrade_required("设置声明必须属于已安装的发行版本，请先确认升级");
-    }
-    if (!follow && current && current.version === manifest.version && current.manifest_digest !== digest) {
-      const compatibleSameVersion = current.state !== "uninstalled"
-        && (manifest.upgrade_compatibility?.compatible_from_versions ?? []).includes(current.version);
-      if (compatibleSameVersion) {
-        if (current.deployment !== input.deployment) throw pluginErrors.state_invalid("已有安装不能通过启动改变部署环境");
-        const ceiling = input.definition.manifest, grants = normalizeGrants(ceiling, input.grants ?? current.grants);
-        if (!sameStrings(current.grants, grants)) {
-          throw pluginErrors.state_invalid("兼容启动会保留现有 grant；权限变更必须通过单独授权操作");
-        }
-        assertConsentCovers(ceiling, current.grants);
-        // The changed Manifest may supply the running code only when its exact
-        // same-version compatibility declaration allows the existing install.
-        // Keep the stored digest untouched; this is not a version upgrade.
-        this.definitions.set(definitionKey(current), input.definition);
-        return this.receipt("install", this.claimedInPlace(current, manifest), true);
-      }
-      throw pluginErrors.definition_conflict("同一 Plugin ID、Version 和签名不能对应不同 Manifest；请递增版本");
+    // Decision 70: one installation per UUID and no version numbers. The same content (the package's digest, or the Manifest's when there
+    // is no package) is the same installation; other content is a replacement the person confirms (`upgrade`), never a silent install.
+    if (!follow && current && current.state !== "uninstalled" && installedContent(current) !== (input.definition.package_digest ?? digest)) {
+      throw pluginErrors.upgrade_required("插件内容已改变，请先确认替换");
     }
     if (follow) {
       this.register(input.definition);
@@ -209,33 +178,11 @@ export class PluginRuntime implements PluginRuntimeApi {
       this.repository.save(moved);
       return this.receipt("install", moved, false);
     }
-    const grants = installationGrants(current, owner ? manifest : input.definition.manifest, owner, input.grants);
+    const grants = installationGrants(owner ? manifest : input.definition.manifest, owner, input.grants);
     prepareInstallationData(this.executor, installId, current, manifest, owner, input.discard_kept_data === true, record => this.installationCleanup(record));
     this.register(input.definition);
-    if (current && current.version !== manifest.version && current.state !== "uninstalled") {
-      if (!(manifest.upgrade_compatibility?.compatible_from_versions ?? []).includes(current.version)) {
-        throw pluginErrors.upgrade_required("有新版本可用；请在插件市场确认升级后再启用");
-      }
-      if (!sameStrings(current.grants, grants)) {
-        throw pluginErrors.state_invalid("兼容启动会保留现有 grant；权限变更必须通过单独授权操作");
-      }
-      assertConsentCovers(input.definition.manifest, current.grants);
-      // A process that still has the exact old definition can keep using it. A
-      // fresh process can bind the newer implementation only because the target
-      // Manifest explicitly promises compatibility with this installed version.
-      const oldKey = definitionKey(current);
-      if (!this.definitions.has(oldKey)) this.definitions.set(oldKey, input.definition);
-      if (current.deployment !== input.deployment) {
-        throw pluginErrors.state_invalid("已有安装不能通过启动改变部署环境");
-      }
-      return this.receipt("install", this.claimedInPlace(current, manifest), true);
-    }
     if (current && current.state !== "uninstalled") {
-      if (
-        current.version === manifest.version
-        && current.deployment === input.deployment
-        && sameStrings(current.grants, grants)
-      ) {
+      if (current.deployment === input.deployment && sameStrings(current.grants, grants)) {
         return this.receipt("install", this.claimedInPlace(current, manifest), true);
       }
       throw pluginErrors.state_invalid("已有安装不能通过重复 install 静默改变部署环境或 grant");
@@ -247,14 +194,12 @@ export class PluginRuntime implements PluginRuntimeApi {
       plugin_id: manifest.plugin_uuid,
       version: manifest.version,
       publisher_id: manifest.publisher.publisher_id,
-      publisher_signature: manifest.publisher.signature,
+      ...(input.definition.package_digest ? { package_digest: input.definition.package_digest } : {}),
       manifest_digest: digest,
       deployment: input.deployment,
       selected_entrypoint: entrypoint,
       grants,
       execution: input.definition.execution ?? "host",
-      // A contract field nothing reads any more (batch 113 X-1a); W1-f deletes it from the contract.
-      publisher_trust: owner ? "host" : "unsigned",
       state: "installed",
       recovery_count: 0,
       last_error_code: null,
@@ -299,25 +244,14 @@ export class PluginRuntime implements PluginRuntimeApi {
       if (current.state === "uninstalled" || current.state === "quarantined") {
         throw pluginErrors.state_invalid(`Plugin 当前状态 ${current.state} 不允许升级`);
       }
-      if (current.plugin_id !== target.plugin_uuid || current.publisher_signature !== target.publisher.signature) {
-        throw pluginErrors.definition_conflict("升级目标必须属于同一插件和发布者签名");
+      if (current.plugin_id !== target.plugin_uuid) {
+        throw pluginErrors.definition_conflict("升级目标必须属于同一插件 UUID");
       }
-      // A version that starts declaring a store is held to the same rule as a package installed with one (S-64, S-91).
-      this.assertUuidStoresFree(target);
-      assertStartIdentity(input.definition, this.options.owners, this.options.scope, this.options.inProcess, this.options.releaseIds);
+      assertStartIdentity(input.definition, this.options.owners, this.options.scope, this.options.inProcess, this.options.releaseIds, current.package_digest ? input.definition.package_digest : undefined);
       const restoration = assertPresentationAdmitted(target, this.options.assertPresentation, { rollback: rollbackCode });
-      if (current.version === target.version && current.manifest_digest !== pluginManifestDigest(target)) {
-        throw pluginErrors.definition_conflict("同一版本的 Manifest 指纹不同，不能升级");
-      }
-      if (rollbackCode ? comparePluginVersions(target.version, current.version) >= 0 : comparePluginVersions(target.version, current.version) <= 0) {
-        throw pluginErrors.upgrade_required("升级目标必须高于当前安装版本");
-      }
-      const compatibility = target.upgrade_compatibility;
-      const compatible = (compatibility?.compatible_from_versions ?? []).includes(current.version);
-      const migratable = (compatibility?.migratable_from_versions ?? []).includes(current.version);
-      if (!rollbackCode && !compatible && !migratable) {
-        throw pluginErrors.upgrade_required("目标 Manifest 未声明支持从当前安装版本升级");
-      }
+      // Decision 70: a replacement is the same UUID with other content, in either direction; there is no version order to keep.
+      // A target that asks to check the earlier data before it runs on it (`migratable_from_versions`) is held to that check below.
+      const migratable = (target.upgrade_compatibility?.migratable_from_versions ?? []).includes(current.version);
       const ceiling = input.definition.manifest, declaredPermissions = new Set(ceiling.permissions.map(permission => permission.permission));
       // Every grant the installation holds has to be kept by the target's Manifest.
       const before = this.definitions.get(definitionKey(current));
@@ -354,15 +288,18 @@ export class PluginRuntime implements PluginRuntimeApi {
 
         restoration?.beforeCommit();
         input.assertCurrent?.();
-        // Another publisher's package under the UUID may have been installed while this one stopped and checked its data: checked again with
-        // no wait before the row is written, so the folder and the libraries never get two owners (S-64, S-91). A library switch, which writes
-        // the row in its own commit, checks once more there.
-        this.assertUuidStoresFree(target);
-        const upgraded = this.claimingOwnerFiles(versionChangeRecord(stopped, target, { deployment, entrypoint, grants: targetGrants, disabled: current.state === "disabled", at: this.now() }), target);
+        const at = this.now();
+        const nextRecord = versionChangeRecord(stopped, target, {
+          deployment, entrypoint, grants: targetGrants, disabled: current.state === "disabled", at,
+        });
+        const upgraded = this.claimingOwnerFiles({
+          ...nextRecord, package_digest: input.definition.package_digest,
+          ...(input.definition.package_digest ? { last_package_change: { from: current.version, to: target.version, at } } : {}),
+        }, target);
         this.register(input.definition);
         if (databaseChange) {
           await commitInstalledVersion(this.executor, this.repository, input.definition, {
-            previous: databaseChange, current: stopped, next: upgraded, assertCurrent: () => { input.assertCurrent?.(); this.assertUuidStoresFree(target); },
+            previous: databaseChange, current: stopped, next: upgraded, assertCurrent: () => { input.assertCurrent?.(); },
           }, stored => { committedDatabase = stored; });
         } else this.repository.save(upgraded);
         recoverable = upgraded;
@@ -408,8 +345,8 @@ export class PluginRuntime implements PluginRuntimeApi {
           // Its stable install id keeps access to the same private data.
           try { await this.startOnce(input.install_id); } catch { /* the original upgrade error remains authoritative */ }
         }
-        if (failed?.version === target.version && (!oldDefinition || definitionOrigin(oldDefinition) !== definitionOrigin(input.definition))) {
-          this.definitions.delete(definitionKey(target));
+        if (failed && failed.manifest_digest === pluginManifestDigest(target) && failed.package_digest === input.definition.package_digest && (!oldDefinition || definitionOrigin(oldDefinition) !== definitionOrigin(input.definition))) {
+          this.definitions.delete(definitionKey(input.definition));
         }
         if (dataRollbackError) {
           throw pluginErrors.upgrade_rollback_failed(`升级失败且私有数据回滚失败，旧插件已停止：${safeErrorMessage(dataRollbackError)}`);
@@ -489,7 +426,7 @@ export class PluginRuntime implements PluginRuntimeApi {
     assertPresentationAdmitted(definition.manifest, this.options.assertPresentation, { retained: current });
     let startedContext: PluginStartContext | null = null;
     try {
-      assertStartIdentity(definition, this.options.owners, this.options.scope, this.options.inProcess, this.options.releaseIds);
+      assertStartIdentity(definition, this.options.owners, this.options.scope, this.options.inProcess, this.options.releaseIds, current.package_digest);
       if (current.state === "running" && this.hasLiveInstance(installId)) return this.receipt("start", current, true);
       const handle = declaresOnly(definition.manifest) ? undefined : await outsidePluginAction(() => this.executor.start(definition, this.activateContext(current, definition)));
       if (handle) {
@@ -634,7 +571,7 @@ export class PluginRuntime implements PluginRuntimeApi {
     assertStartable(definition.manifest, current);
     const recoveryCount = current.recovery_count + 1;
     try {
-      assertStartIdentity(definition, this.options.owners, this.options.scope, this.options.inProcess, this.options.releaseIds);
+      assertStartIdentity(definition, this.options.owners, this.options.scope, this.options.inProcess, this.options.releaseIds, current.package_digest);
       // Explicit release admits this attempt's start-time jobs; a failed start below restores quarantine.
       if (releaseQuarantine) this.repository.save({ ...current, state: "crashed", updated_at: this.now() });
       const handle = declaresOnly(definition.manifest) ? undefined : await outsidePluginAction(() => this.executor.start(definition, this.activateContext(current, definition)));
@@ -684,7 +621,7 @@ export class PluginRuntime implements PluginRuntimeApi {
     const host = !restore && options.cleanup !== undefined; // see `UninstallOptions`
     const pending = !restore && current.state === "uninstalled" && current.last_error_code === UNINSTALL_PENDING;
     const replayed = current.state === "uninstalled" && !pending && (!restore || restore.installation_generation === current.installation_generation);
-    if (replayed && host) return this.receipt("uninstall", current, true);
+    if (replayed && host && !pendingOwnerFiles(current)) return this.receipt("uninstall", current, true);
     if (current.state === "running" && this.hasLiveInstance(installId)) {
       const definition = requireDefinition(this.definitions, current);
       const live = this.liveContext(installId);
@@ -790,7 +727,7 @@ export class PluginRuntime implements PluginRuntimeApi {
 
   private activateContext(record: PluginInstanceRecord, definition: PluginDefinition): PluginStartContext {
     this.revokeContext(record.install_id);
-    const activation = createActivationContext(record, definition, resolveActionProviderId(record), this.startedAt);
+    const activation = createActivationContext(record, definition, resolveActionProviderId(record), this.startedAt, this.options.servicePermits);
     this.contexts.set(record.install_id, activation);
     return activation.context;
   }
@@ -823,7 +760,7 @@ function withoutOwnerFiles(record: PluginInstanceRecord): PluginInstanceRecord {
 function forgetUninstalledDefinitions(definitions: Map<string, PluginDefinition>, current: PluginInstanceRecord): void {
   // No implementation survives its installation. A later explicit reinstall may supply a new in-memory object.
   for (const [key, definition] of definitions) {
-    if (definition.manifest.plugin_uuid === current.plugin_id && definition.manifest.publisher.signature === current.publisher_signature) definitions.delete(key);
+    if (definition.manifest.plugin_uuid === current.plugin_id ) definitions.delete(key);
   }
 }
 

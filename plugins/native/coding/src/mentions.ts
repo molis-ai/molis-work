@@ -10,7 +10,7 @@ import { MENTIONS_MARKER } from "./continuation.js";
  */
 
 type ReadFile = (query: WorkspaceFileQuery) => Promise<WorkspaceFileResult>;
-/** A file or folder of the linked workspace, through the Host's one read action: the Manifest consumes it and holds `workspace:read`. */
+/** A file or folder of the linked workspace, through the Host's one read action, holding `workspace:read`. */
 export const workspaceFileReader = (context: PluginStartContext): ReadFile => async query => {
   if (!context.services?.actions) throw new ActionError("actions.unredeemed", "宿主未提供系统动作调用入口");
   return context.services.actions.invoke(workspaceReadActions.file, query);

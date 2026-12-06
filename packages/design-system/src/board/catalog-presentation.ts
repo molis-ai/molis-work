@@ -117,7 +117,6 @@ export const PRESENTATION_BOARD_STYLES = `
     .mw-presentation-board__chip { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; min-block-size: var(--control-h, 44px); }
   }
   .mw-presentation-board__anchor { anchor-name: --catalog-presentation-peek; }
-  .mw-catalog .mw-presentation-board__popover:not(:popover-open) { display: none; }
   .mw-catalog .mw-presentation-board__popover:popover-open {
     position: fixed; inset: auto; margin: 0; overflow: auto;
     position-anchor: --catalog-presentation-peek; top: calc(anchor(bottom) + .4em); left: anchor(left);

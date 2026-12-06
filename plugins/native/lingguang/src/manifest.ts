@@ -23,13 +23,13 @@ export const lingguangManifest: PluginManifest = {
   name_text: { key: "lingguang.directory.name" },
   summary: "先记下想法，再决定留下或丢掉。", summary_text: { key: "lingguang.directory.summary" },
   kind: "native",
-  publisher: { publisher_id: "molis", signature: "official-lingguang-binding" },
+  publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: localizeManifestPermissions([
     ...[...new Set([...LINGGUANG_ACTION_PERMISSIONS, ...Object.values(lingguangContentActions).flatMap(d => d.action.permissions)])].map(permission => ({ permission, reason: "读写交接内容" })),
     { permission: "storage:private", reason: "本机灵光库" },
   ], PERMISSION_REASONS),
-  capabilities: { provides: [], consumes: [] },
+  capabilities: { provides: [] },
   actions: localizeManifestActions([...LINGGUANG_ACTIONS, ...Object.values(lingguangContentActions)], ACTION_TEXT),
   databases: { partition: LINGGUANG_DATABASE },
   routes: [

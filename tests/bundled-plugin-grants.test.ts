@@ -30,8 +30,8 @@ const USE_EXTRA: ActionDefinition<Record<string, never>, string> = {
 function build(version: string, permissions: PluginManifest["permissions"]): PluginDefinition {
   const manifest: PluginManifest = {
     plugin_uuid: PLUGIN_ID, version, name: "Bundled grants fixture", kind: "app",
-    publisher: { publisher_id: "molis", signature: "bundled-grants-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions, capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [USE_EXTRA],
+    publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    permissions, capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [USE_EXTRA],
   };
   return { manifest, async start() { return { kind: "app", views: [], actions: [{ ...USE_EXTRA, handle: () => "used" }] }; }, async stop() {} };
 }

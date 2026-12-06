@@ -36,12 +36,11 @@ function appManifest(input: {
     version: "1.0.0",
     name: input.id,
     kind: "app",
-    publisher: { publisher_id: "molis", signature: `${input.id}-binding` },
+    publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [],
     capabilities: {
       provides: input.provides ?? [],
-      consumes: requires.map((requirement) => requirement.capability_id),
     },
     artifacts: { produces: [], consumes: [] },
     ui: {

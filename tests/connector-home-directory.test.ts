@@ -7,7 +7,6 @@ import type { ConnectorDirectoryEntry } from "@molis-ai/molis-work-contracts/ser
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { connectorDirectory, connectorManagementActions, connectorSetupAction, homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { newPublisher } from "./fixtures/code-package.js";
 import { openTestHome, type TestHome } from "./fixtures/test-home.js";
 
 // RAC-2466 to RAC-2470 (BL-740, T-119): the settings cards and the new-connection paths read the Home's integration registry, so a service an
@@ -23,10 +22,10 @@ const caller: ActionCallContext = { actor_id: "web-user", project_id: null, audi
 function packageManifest(serviceId = SERVICE): PluginManifest {
   return {
     plugin_uuid: PLUGIN_ID, version: "1.0.0", name: "Feed probe", kind: "integration",
-    publisher: { publisher_id: "example", signature: newPublisher().identity },
+    publisher: { publisher_id: "example" },
     entrypoints: [{ deployment: "local", entrypoint: "./plugin.mjs" }],
     permissions: [{ permission: "storage:private", reason: "保存这个插件自己的数据" }],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, runtime: { scope: "home" },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, runtime: { scope: "home" },
     connection_services: [{ service_id: serviceId, title: "Example feed", group_id: "work", summary: "Example feed fixture", auth_kind: "token",
       auth: { methods: [{ kind: "token", label: "Example token" }] }, capabilities: [{ label: "Feed 拉取", fulfillment: "live" }], origins: ["https://api.example-feed.com"] }],
     integrations: [{ integration_id: serviceId, kind: "source", service_id: serviceId }],

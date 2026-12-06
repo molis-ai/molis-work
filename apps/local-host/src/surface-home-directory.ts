@@ -47,7 +47,7 @@ export interface HomeDirectoryEntry {
 export function objectStageLocation(entries: readonly HomeDirectoryEntry[], entry: HomeDirectoryEntry, open: ActionSubjectContext["open"]) {
   if (!open) return undefined;
   const stage = entry.route ? entry : entries.find(item => item.route?.kind === "native" && entry.record.execution !== "sandbox"
-    && item.plugin.plugin_id === entry.plugin.plugin_id && item.record.publisher_signature === entry.record.publisher_signature);
+    && item.plugin.plugin_id === entry.plugin.plugin_id);
   const route = stage?.route;
   if (!stage || !route || stage.record.state !== "running") return undefined;
   const main = open.surface === route.shell || open.surface === route.surface;
@@ -117,8 +117,8 @@ export const UNSTARTED_GENERATION = "unstarted";
  */
 function unstartedBuiltinRecord(manifest: PluginManifest): PluginInstanceRecord {
   return { install_id: installIdentity(manifest), installation_generation: UNSTARTED_GENERATION, plugin_id: manifest.plugin_uuid, version: manifest.version,
-    publisher_id: manifest.publisher.publisher_id, publisher_signature: manifest.publisher.signature, manifest_digest: pluginManifestDigest(manifest),
-    deployment: "local", selected_entrypoint: "", grants: [], execution: "host", publisher_trust: "host", state: "disabled", recovery_count: 0,
+    publisher_id: manifest.publisher.publisher_id, manifest_digest: pluginManifestDigest(manifest),
+    deployment: "local", selected_entrypoint: "", grants: [], execution: "host", state: "disabled", recovery_count: 0,
     last_error_code: null, installed_at: "", updated_at: "", uninstalled_at: null, retain_private_data: true };
 }
 
@@ -143,9 +143,9 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
   ];
   const rows = entries.flatMap(({ record, manifest, scope }) => {
     const id = record.plugin_id;
-    const builtin = PLATFORM_PLUGIN_REGISTRATIONS.find(item => item.manifest.plugin_uuid === id && item.manifest.publisher.signature === record.publisher_signature
+    const builtin = PLATFORM_PLUGIN_REGISTRATIONS.find(item => item.manifest.plugin_uuid === id
       && record.execution !== "sandbox");
-    const fromHome = halves?.entries.find(item => item.manifest.plugin_uuid === id && item.manifest.publisher.signature === record.publisher_signature);
+    const fromHome = halves?.entries.find(item => item.manifest.plugin_uuid === id);
     const sandbox = record.execution === "sandbox";
     // A plugin outside the build's catalog that the partition's platform runs in its process is a Host's test fixture, enabled where it runs
     // (`partitionPluginMembers`): its stage is the one its running Manifest declares.
@@ -189,7 +189,7 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
   return rows.map(({ record, installation, route, directory: entry, presentation, slots, words, forms, enable, unavailable }) => ({
     record, installation, route, display: { name: entry.name, hue: presentationOwnerHue(record.plugin_id), icon: PLUGIN_ICON_NAMES.find(icon => icon === (entry.ui.views?.find(view => view.slot === "navigator")?.icon ?? entry.ui.views?.find(view => view.slot === "stage")?.icon)) },
     plugin: { plugin_id: record.plugin_id, text_owner: words, install_id: record.install_id, scope: installation.scope,
-      revision: JSON.stringify([installation, record.publisher_signature, record.execution]), state: record.state, presentation, slots,
+      revision: JSON.stringify([installation, record.execution]), state: record.state, presentation, slots,
       home: { order: ordered.get(entry.id) ?? ordered.size, installation_generation: installation.installation_generation,
         version: installation.version, manifest_digest: installation.manifest_digest, ...(route ? { stage_view_id: route.view_id } : {}),
         ...(forms.length ? { forms } : {}), ...(enable ? { enable } : {}), ...(unavailable ? { unavailable: true } : {}) } },

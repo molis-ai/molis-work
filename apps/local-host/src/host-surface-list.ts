@@ -3,7 +3,9 @@ import { shelfSurface, shelfSyncDocument } from "@molis-ai/molis-work-module-she
 import { studioSurface } from "@molis-ai/molis-work-plugin-studio/surface";
 
 /** A platform surface with the package its words, client assets and (for a hosted one) Home instance come from. */
-export type HostSurface = HostSurfaceRegistration & { readonly package_name: string };
+export type HostSurface = HostSurfaceRegistration & {
+  readonly package_name: string;
+};
 
 /**
  * The platform's own surfaces the shell frames like a plugin's page (47-1 C): the plugin studio, and Shelf, which the runtime also runs

@@ -19,7 +19,7 @@ test('T6 settings keeps an expanded history across the five-second poll and reje
   if (!browser) return;
   await browser.command('Page.addScriptToEvaluateOnNewDocument', {source: `(() => {
     const original = window.fetch.bind(window);
-    const selection = {plugin_id:'system.test',publisher_id:'molis',publisher_signature:'demo',collection_id:'items',schema_version:1};
+    const selection = {plugin_id:'system.test',collection_id:'items',schema_version:1};
     const item = key => ({key,reason:key});
     window.polls = 0; window.pageQueries = [];
     window.fetch = async (input, init) => {
@@ -61,7 +61,7 @@ test('T6 settings keeps an expanded history across the five-second poll and reje
 test('PCSYNC-27 sync progress distinguishes unfinished work from a past successful connection',{timeout:60000},async t=>{
   const b=await openGoalBrowser(t,'empty',seedBoard);if(!b)return;
   await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
-    const original=window.fetch.bind(window),selection={plugin_id:'36c0caec-8f06-4e7a-b6a8-e3842d06334e',publisher_id:'example',publisher_signature:'fixed',collection_id:'notes',schema_version:1};
+    const original=window.fetch.bind(window),selection={plugin_id:'36c0caec-8f06-4e7a-b6a8-e3842d06334e',collection_id:'notes',schema_version:1};
     window.syncProgress={selected:1,pending:2,conflicts:1,waiting:1,failures:1,unavailable:1,complete:false};
     window.fetch=async(url,init)=>{
       if(new URL(String(url),location.href).pathname!=='/api/sync')return original(url,init);
@@ -115,7 +115,7 @@ test('sync settings: failed save retains selection and retry saves it',{timeout:
   const b=await openGoalBrowser(t,'empty',seedBoard);if(!b)return;
   await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
     const original=window.fetch.bind(window);
-    const selection={plugin_id:'94020ba8-1177-4976-a21a-f2ee58b702e2',publisher_id:'molis',publisher_signature:'official-pages-binding',collection_id:'documents',schema_version:1};
+    const selection={plugin_id:'94020ba8-1177-4976-a21a-f2ee58b702e2',collection_id:'documents',schema_version:1};
     let policy={spaceId:'synthetic-only',revision:0,selections:[]},automatic=false;
     window.fetch=async(url,init)=>{
       if(!new URL(String(url),location.href).pathname.startsWith('/api/sync'))return original(url,init);
@@ -165,7 +165,7 @@ test('waiting linked assets offers retry, not destructive conflict choices',{tim
   const b=await openGoalBrowser(t,'empty',seedBoard);if(!b)return;
   await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
     const original=window.fetch.bind(window);let waiting=true;
-    const selection={plugin_id:'94020ba8-1177-4976-a21a-f2ee58b702e2',publisher_id:'molis',publisher_signature:'official-pages-binding',collection_id:'documents',schema_version:1};
+    const selection={plugin_id:'94020ba8-1177-4976-a21a-f2ee58b702e2',collection_id:'documents',schema_version:1};
     window.fetch=async(url,init)=>{
       if(!new URL(String(url),location.href).pathname.startsWith('/api/sync'))return original(url,init);
       if(String(url).endsWith('/run'))waiting=false;
@@ -190,7 +190,7 @@ test('waiting linked assets offers retry, not destructive conflict choices',{tim
 test('PCSYNC-14/16/18, PCSYNC-OPT-18 and SCKP-03 sync comparison, transfer progress, item retry, retained recovery and confirmed trash controls',{timeout:60000},async t=>{
   const b=await openGoalBrowser(t,'empty',seedBoard);if(!b)return;
   await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
-    const original=fetch.bind(window),selection={plugin_id:'36c0caec-8f06-4e7a-b6a8-e3842d06334e',publisher_id:'example',publisher_signature:'test',collection_id:'notes',schema_version:1};let conflict=true,failed=true,trash=true;
+    const original=fetch.bind(window),selection={plugin_id:'36c0caec-8f06-4e7a-b6a8-e3842d06334e',collection_id:'notes',schema_version:1};let conflict=true,failed=true,trash=true;
     const image=color=>{const canvas=document.createElement('canvas');canvas.width=1;canvas.height=1;const context=canvas.getContext('2d');context.fillStyle=color;context.fillRect(0,0,1,1);const data=canvas.toDataURL().split(',')[1];return{id:'image1',mime_type:'image/png',byte_length:atob(data).length,data_base64:data};};
     const state=()=>({available:true,device:{automatic:false},policy:{spaceId:'test-space',revision:1,selections:[selection]},quota:{usedBytes:1250000,limitBytes:100000000},running:false,error:null,lastSuccess:null,progress:{selected:1,pending:0,conflicts:conflict?1:0,waiting:0,failures:failed?1:0,unavailable:0,complete:false},collections:[{selection,title:'文档与文件夹',pending:0,decisionCount:conflict?1:0,waitingCount:0,conflicts:conflict?[{key:'asset',reason:'两台设备修改了同一项',waiting:false}]:[],failures:failed?[{key:'broken',direction:'upload',reason:'源内容需要修复',revision:0}]:[]}],unavailable:[]});
     window.syncResolutionRequests=0;
@@ -259,7 +259,7 @@ test('PCSYNC-14/16/18, PCSYNC-OPT-18 and SCKP-03 sync comparison, transfer progr
 test('PCSYNC-16 cloud history is discoverable without local history, paginated and restored with one retry identity',{timeout:90000},async t=>{
   const b=await openGoalBrowser(t,'empty',seedBoard);if(!b)return;
   await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
-    const original=window.fetch.bind(window),selection={plugin_id:'5079f23d-b962-4eb2-bc95-a97949994d1c',publisher_id:'example',publisher_signature:'test',collection_id:'records',schema_version:1};
+    const original=window.fetch.bind(window),selection={plugin_id:'5079f23d-b962-4eb2-bc95-a97949994d1c',collection_id:'records',schema_version:1};
     let keyReads=0,current=8;window.historyRestores=[];window.historyPurges=[];
     const state=()=>({available:true,device:{automatic:false},policy:{spaceId:'history-space',revision:1,selections:[selection]},running:false,error:null,lastSuccess:null,progress:{selected:1,pending:0,conflicts:0,waiting:0,failures:0,unavailable:0,complete:false},collections:[{selection,title:'文档与文件夹',pending:0,decisionCount:0,waitingCount:0,conflicts:[],failures:[]}],unavailable:[]});
     window.fetch=async(input,init={})=>{const url=new URL(String(input),location.href),path=url.pathname;if(!path.startsWith('/api/sync'))return original(input,init);
@@ -339,8 +339,8 @@ test('PCSYNC-OPT-18 grouped collections, transfer progress, and local project st
   const b=await openGoalBrowser(t,'empty',seedBoard);if(!b)return;
   await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
     const original=window.fetch.bind(window);
-    const platformSel={plugin_id:'io.molis.work.module.projects',publisher_id:'molis',publisher_signature:'official-projects-binding',collection_id:'projects',schema_version:1};
-    const pluginSel={plugin_id:'94020ba8-1177-4976-a21a-f2ee58b702e2',publisher_id:'molis',publisher_signature:'official-pages-binding',collection_id:'documents',schema_version:1};
+    const platformSel={plugin_id:'io.molis.work.module.projects',collection_id:'projects',schema_version:1};
+    const pluginSel={plugin_id:'94020ba8-1177-4976-a21a-f2ee58b702e2',collection_id:'documents',schema_version:1};
     window.copyExecCalls=[];
     window.fetch=async(url,init={})=>{
       const path=new URL(String(url),location.href).pathname;

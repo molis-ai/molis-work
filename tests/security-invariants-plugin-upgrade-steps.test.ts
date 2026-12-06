@@ -128,7 +128,7 @@ const INSPECTOR: PluginUpgradeInspector = {
 };
 const MINE: PluginDatabaseDeclaration = declaration(1, "CREATE TABLE mine (id INTEGER PRIMARY KEY, note TEXT);\nCREATE TABLE \"main\" (id INTEGER PRIMARY KEY, note TEXT);\nCREATE TABLE \"if\" (id INTEGER PRIMARY KEY, note TEXT);", undefined, "mine");
 const OTHER: PluginDatabaseDeclaration = declaration(1, "CREATE TABLE other (id INTEGER PRIMARY KEY, note TEXT);\nCREATE INDEX other_note ON other(note);\nCREATE TABLE \"mine \" (id INTEGER PRIMARY KEY, note TEXT);", undefined, "other");
-const owner = (declared: PluginDatabaseDeclaration, id: string) => ({ plugin_id: id, publisher_signature: `sig-${id}`, declaration: declared });
+const owner = (declared: PluginDatabaseDeclaration, id: string) => ({ plugin_id: id, declaration: declared });
 
 function smallLibrary(): string {
   const area = realpathSync(mkdtempSync(join(tmpdir(), "molis-plugin-steps-variants-")));
@@ -194,10 +194,10 @@ test("S-upgrade-plugin-steps-scope: UPG-09 built-in and installed plugins admit 
     const value = definition(manifest("1.0.2", project));
     return new PluginRuntime(undefined, undefined, { owners: owned ? ownersOf([value]) : ISOLATED_OWNERS }).install({ definition: value, deployment: "local", grants: ["probe:read", "probe:write"] });
   };
-  assert.equal(install(false, legal).install.publisher_trust, "unsigned");
+  assert.equal(install(false, legal).install.state, "installed");
   assert.throws(() => install(false, outOfScope), code(OUT_OF_SCOPE), "a step no plugin may write says so first");
   assert.throws(() => install(true, outOfScope), code(OUT_OF_SCOPE), "the Host's own code gets the same check");
-  assert.equal(install(true, legal).install.publisher_trust, "host");
+  assert.equal(install(true, legal).install.state, "installed");
 
   const runtime = new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS });
   const installed = runtime.install({ definition: definition(manifest("1.0.1", declaration(1, "CREATE TABLE probe_notes (id INTEGER PRIMARY KEY, note TEXT);"))), deployment: "local",

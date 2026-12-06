@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { installationGrantsAnswer } from "./fixtures/runtime-grants.js";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,7 +9,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 
 test("D0304 D0308 Home plugin startup is unavailable before ready and preserves a startup failure instead of reporting an empty installation list", async t => {
   const home = await mkdtemp(join(tmpdir(), "home-unavailable-")), actions = new ActionService(), original = new Error("private startup detail");
-  const host = new HomePluginHost({ home, actorId: "local-owner", registry: actions, client: actions,
+  const host = new HomePluginHost({ home, actorId: "local-owner", servicePermits: installationGrantsAnswer, registry: actions, client: actions,
     entries: [{ create: () => { throw original; }, package_name: "unused-test-package", factory_export: "create" }] });
   t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
   installHostUiText();

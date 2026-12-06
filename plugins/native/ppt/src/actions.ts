@@ -135,8 +135,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
   return [
     pptArtifactPreviewHandler,
     bind(pptActions.list, (input, caller) => {
-      const ai = modelAvailability(), permitted = pptActions.outlineAi.action.permissions.every(p => caller.permissions.includes(p))
-        && (!caller.allowed_capability_ids || caller.allowed_capability_ids.includes(pptActions.outlineAi.capability_id));
+      const ai = modelAvailability(), permitted = pptActions.outlineAi.action.permissions.every(p => caller.permissions.includes(p));
       return ports.read(store => ({ ...store.listPage(input), ai_available: ai.available && permitted,
         ai_unavailable_reason: !permitted ? t.text("ppt.actions.model-unavailable-permission") : ai.available ? null : ai.reason ?? t.text("ppt.actions.configure-model-first") }));
     }),

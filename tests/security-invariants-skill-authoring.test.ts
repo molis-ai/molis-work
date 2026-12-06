@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { isAssetUuid } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { createServer, request as httpRequest, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -10,12 +11,12 @@ import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-age
 import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILLS_PERMISSIONS, skillAuthoringActions, skillCatalogActions, type SkillAuthoredFields, type SkillAuthoredSaveResult, type SkillAuthoredSource,
   type SkillCatalogEntry, type SkillScope } from "@molis-ai/molis-work-contracts/services/skills";
 import { DEMO_PROJECT_ID, MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, handlePluginTrustHttp, homeAgentDefinitions, molisWorkHostProjectReference, pluginInstallActions, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
-import { signedContentPackage } from "./fixtures/content-package.js";
-import { newPublisher } from "./fixtures/code-package.js";
-import { caller } from "./fixtures/signed-package-host.js";
+import { contentBundle } from "./fixtures/content-package.js";
+import { packageAuthor } from "./fixtures/code-package.js";
+import { caller } from "./fixtures/installed-package-host.js";
 
 // S-skill-authoring. Batch 41, 41-2 (specs/prologue-strategies/skill.md §10, 定样 docs/design/skill-authoring 方案 B): the person writes Skills of their own in
-// settings. A scope's own Skills are one content package signed with this Home's publisher identity and installed through the one
+// settings. A scope's own Skills are one locally authored content package installed through the one
 // install path; a new Skill is `off` until the person says otherwise; saving a change is the Skill's next version and keeps every
 // other Skill as it was; removing the last one takes the package off, through the project settings door (S-94). A draft is the text
 // model's proposal for the form and writes nothing. Saving takes effect at once (decision 70): `/api/plugin-trust/skills/authored/save`.
@@ -69,16 +70,18 @@ test("SKL-41-2-AU-01 a Skill the person writes is in use once saved (user decisi
   try {
     const first = await h.save({ ...fields("周报整理", { when_not_to_use: "只是闲聊时不用。", argument_hint: "哪一周" }), scope: "project" });
     assert.deepEqual([first.plugin_id, first.version, first.skill_version], [SKILL_AUTHORED_PLUGIN_UUIDS.project, "1.0.0", 1]);
-    assert.match(first.skill_id, /^skill-[0-9a-f]{8}$/, "a name with no Latin letters gets a made id");
+    assert.ok(isAssetUuid(first.skill_id), "a new authored Skill receives a UUID");
     const [entry] = await h.mine();
     assert.ok(entry);
-    assert.deepEqual([entry.name, entry.state, entry.applies_to, entry.pack.trust === "host", entry.ref.version], ["周报整理", "auto", "assistant", false, 1]);
+    assert.deepEqual([entry.name, entry.state, entry.applies_to, entry.pack.authored_here, (await h.source(entry)).version], ["周报整理", "auto", "assistant", true, 1]);
     const read = await h.source(entry);
     assert.deepEqual({ name: read.name, description: read.description, when_not_to_use: read.when_not_to_use, argument_hint: read.argument_hint, applies_to: read.applies_to, body: read.body, mine: read.mine, version: read.version, scope: read.scope },
       { ...fields("周报整理"), when_not_to_use: "只是闲聊时不用。", argument_hint: "哪一周", mine: true, version: 1, scope: "project" });
 
     const second = await h.save({ ...fields("Meeting notes"), scope: "project" });
-    assert.deepEqual([second.skill_id, second.version], ["meeting-notes", "2.0.0"]);
+    assert.ok(isAssetUuid(second.skill_id));
+    assert.notEqual(second.skill_id, first.skill_id);
+    assert.equal(second.version, "2.0.0");
 
     // The person switches the first off; a change to it keeps that choice and is version 2.
     const off = await h.client.invoke(h.person, ref(skillCatalogActions.setState), { scope: "project", install_id: entry.ref.install_id, skill_id: first.skill_id, state: "off", expected_revision: entry.settings_revision }) as SkillCatalogEntry;
@@ -86,7 +89,7 @@ test("SKL-41-2-AU-01 a Skill the person writes is in use once saved (user decisi
     const changed = await h.save({ ...fields("周报整理", { body: "改过的做法。" }), scope: "project", skill_id: first.skill_id });
     assert.deepEqual([changed.skill_version, changed.version], [2, "3.0.0"]);
     const after = await h.mine();
-    assert.deepEqual(after.map(skill => [skill.ref.skill_id, skill.ref.version, skill.state]).sort(), [["meeting-notes", 1, "auto"], [first.skill_id, 2, "off"]].sort());
+    assert.deepEqual((await Promise.all(after.map(async skill => [skill.ref.skill_id, (await h.source(skill)).version, skill.state]))).sort(), [[second.skill_id, 1, "auto"], [first.skill_id, 2, "off"]].sort());
     assert.equal((await h.source(after.find(skill => skill.ref.skill_id === first.skill_id)!)).body, "改过的做法。");
     assert.equal((await h.installed()).length, 1, "one package holds the scope's own Skills");
 
@@ -95,10 +98,11 @@ test("SKL-41-2-AU-01 a Skill the person writes is in use once saved (user decisi
     await assert.rejects(h.save({ ...fields("空的", { body: "  \n " }), scope: "project" }), refused("skills.authored_invalid", "body"));
     await assert.rejects(h.save({ ...fields("太长", { body: Array.from({ length: SKILL_LIMITS.bodyLines + 1 }, () => "x").join("\n") }), scope: "project" }), refused("skills.authored_invalid", "body"));
     await assert.rejects(h.save({ ...fields("没有的"), scope: "project", skill_id: "nope" }), refused("skills.authored_unknown"));
-    assert.deepEqual((await h.mine()).map(skill => skill.ref.version).sort(), [1, 2], "a refused save leaves the package as it was");
+    assert.deepEqual((await Promise.all((await h.mine()).map(async skill => (await h.source(skill)).version))).sort(), [1, 2], "a refused save leaves the package as it was");
   } finally { await h.close(); }
 });
 
+// UUID-07 covers rebuilding with another Skill still installed and after the last Skill is removed.
 test("SKL-41-2-AU-02 B42-F06 B42-F07 B42-F08 removal takes only the settings door, and no Agent or plugin can write or remove one. A same-name rebuild has its own identity.", { timeout: 90_000 }, async () => {
   const h = await harness();
   try {
@@ -131,7 +135,7 @@ test("SKL-41-2-AU-02 B42-F06 B42-F07 B42-F08 removal takes only the settings doo
     const fresh = (await h.mine()).find(skill => skill.ref.skill_id === rebuilt.skill_id)!;
     assert.equal(fresh.ref.install_id, old.ref.install_id, "the other Skill kept the original installation in place");
     assert.notEqual(fresh.ref.skill_id, old.ref.skill_id);
-    assert.equal(fresh.ref.version, 1);
+    assert.equal((await h.source(fresh)).version, 1);
     assert.equal(fresh.recent_uses, undefined);
     assert.deepEqual(uses.uses(old.ref.install_id, old.ref.skill_id).map(use => use.ref), [old.ref]);
     // A save that names the removed Skill is refused: it is gone, and the same name made a new Skill instead.
@@ -169,20 +173,22 @@ test("SKL-41-2-AU-03 a draft is the text model's proposal cut to the form's limi
   finally { await none.close(); }
 });
 
-test("SKL-41-2-AU-04 a package of the same id from another publisher is not the person's: it reads as not mine, and saving into it or removing from it is refused and leaves it installed", { timeout: 90_000 }, async () => {
+test("SKL-41-2-AU-04 a package installed under the personal UUID is the person's own Skills whoever wrote it: it reads as mine and the person writes into it (decision 70)", { timeout: 90_000 }, async () => {
   const h = await harness();
   try {
-    // Whose it is comes from the installed record's publisher, compared with this Home's key (not from a version this Home also signed).
-    const bundle = signedContentPackage(newPublisher(), { pluginId: SKILL_AUTHORED_PLUGIN_UUIDS.project, skills: [{ id: "foreign", body: "# 别人的\n\n照做。\n" }] });
+    // Decision 70: the UUID is the identity, and the person confirmed this install; who may change a Skill is the permission service's
+    // answer (the person may; an Agent or a plugin reaches no authoring action at all, S-skill-authoring).
+    const bundle = contentBundle(packageAuthor("someone else"), { pluginId: SKILL_AUTHORED_PLUGIN_UUIDS.project, skills: [{ id: "foreign", body: "# 别人的\n\n照做。\n" }] });
     const preview = await h.client.invoke(h.person, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
     await h.client.invoke(h.person, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
     const [entry] = await h.mine();
-    assert.ok(entry, "the foreign package's Skill is in the catalog");
-    assert.equal((await h.source(entry)).mine, false);
-    await assert.rejects(h.save({ ...fields("mine"), scope: "project" }), refused("skills.authored_unknown"));
-    await assert.rejects(h.save({ ...fields("foreign"), scope: "project", skill_id: "foreign" }), refused("skills.authored_unknown"));
-    await assert.rejects(h.post("remove", { scope: "project", skill_id: "foreign", expected_version: entry.ref.version }), refused("skills.authored_unknown"));
-    assert.deepEqual((await h.mine()).map(skill => skill.ref.skill_id), ["foreign"], "nothing was rewritten or taken off");
+    assert.ok(entry, "the package's Skill is in the catalog");
+    assert.equal(entry.pack.authored_here, true);
+    assert.equal((await h.source(entry)).mine, true);
+    await h.save({ ...fields("mine"), scope: "project" });
+    const after = await h.mine();
+    assert.ok(after.some(skill => skill.ref.skill_id === "foreign"), "the earlier Skill stays as it was");
+    assert.equal(after.length, 2, "the person's new Skill joins it");
     assert.equal((await h.installed()).length, 1);
   } finally { await h.close(); }
 });
@@ -205,7 +211,7 @@ test("SKL-41-2-AU-05 the project's own Skills and the personal space's are two p
     const inProject = await h.save({ ...fields("项目里的"), scope: "project" });
     const atHome = await h.save({ ...fields("个人空间的"), scope: "home" });
     assert.deepEqual([inProject.plugin_id, atHome.plugin_id], [SKILL_AUTHORED_PLUGIN_UUIDS.project, SKILL_AUTHORED_PLUGIN_UUIDS.home]);
-    const listed = (await h.client.invoke(h.person, ref(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] }).skills.filter(skill => skill.pack.trust === "home_local");
+    const listed = (await h.client.invoke(h.person, ref(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] }).skills.filter(skill => skill.pack.authored_here);
     assert.deepEqual(listed.map(skill => [skill.name, skill.pack.scope, skill.pack.plugin_id]).sort(), [["个人空间的", "home", SKILL_AUTHORED_PLUGIN_UUIDS.home], ["项目里的", "project", SKILL_AUTHORED_PLUGIN_UUIDS.project]]);
     for (const entry of listed) assert.equal((await h.source(entry)).mine, true, entry.name);
     await h.post("remove", { scope: "home", skill_id: atHome.skill_id, expected_version: 1 });

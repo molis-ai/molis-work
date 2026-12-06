@@ -52,7 +52,6 @@ function overviewManifests(home: string, kinds: readonly OverviewKind[]): { read
   const offer = (manifest: PluginManifest, installId?: string) => {
     if (!manifest.overview_projection?.kinds.some(kind => kinds.includes(kind))) return;
     const known = manifests.get(manifest.plugin_uuid);
-    if (known && known.publisher.signature !== manifest.publisher.signature) return;
     if (!known) manifests.set(manifest.plugin_uuid, manifest);
     if (installId) installIds.set(manifest.plugin_uuid, installId);
   };

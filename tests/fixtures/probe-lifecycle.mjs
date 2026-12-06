@@ -49,7 +49,7 @@ try {
   const platform = () => host.withProject(ref, runtime => runningProjectPlatform(runtime.store, projectId));
   const installation = async () => {
     const record = (await platform()).runtime.list().find(item => item.plugin_id === PLUGIN_ID);
-    return record ? { install_id: record.install_id, state: record.state, error: record.last_error_code, version: record.version, trust: typeof record.publisher_trust === "string" ? record.publisher_trust : record.publisher_trust?.level ?? null } : null;
+    return record ? { install_id: record.install_id, state: record.state, error: record.last_error_code, version: record.version, execution: record.execution } : null;
   };
 
   if (phase === "first") {

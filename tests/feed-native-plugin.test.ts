@@ -366,6 +366,22 @@ test("Feed capture rule selector loads the shared directory instead of embedding
   assert.match(panel, /data-feed-rule-preview-run/);
 });
 
+test("outside the personal space Feed does not offer writing a rule by description, and says where those are written", () => {
+  // A rule by description writes one of the person's judgment rules, which live in the personal space (统筹 12-05 ruling 2), so a project's
+  // Feed offers no way to write one that can never work: keyword rules and judgments already there stay, with an entry to the personal space.
+  const host = new UiHost();
+  host.register(ownedContribution(feedUiContribution, FEED_PROJECT_PLUGIN_ID));
+  const panel = (here: boolean) => taskConfigPanel(drawFeed(host, { contribution_id: FEED_UI_CONTRIBUTION_ID, surface: "workbench",
+    model: model({ sources: [source()], rule_authoring_here: here }) }), "source-a");
+  const project = panel(false);
+  for (const present of [/data-feed-rule-mode="keyword"/, /data-feed-rule-mode="existing"/, /data-feed-out-rule-function-key/]) assert.match(project, present);
+  for (const absent of [/data-feed-rule-mode="natural"/, /data-feed-rule-instructions/]) assert.doesNotMatch(project, absent);
+  assert.match(project, /data-feed-rule-elsewhere[^>]*>[^<]*<a href="\/projects\/personal\/\?openPlugin=feed">/);
+  const personal = panel(true);
+  for (const present of [/data-feed-rule-mode="natural"/, /data-feed-rule-mode="existing"/, /data-feed-rule-instructions/, /data-feed-out-rule-function-key/]) assert.match(personal, present);
+  assert.doesNotMatch(personal, /data-feed-rule-elsewhere/);
+});
+
 test("Feed judgment capture rule row renders in-place re-selection controls and trilingual plain copy while keyword rows omit them", () => {
   const host = new UiHost();
   host.register(ownedContribution(feedUiContribution, FEED_PROJECT_PLUGIN_ID));
@@ -612,7 +628,7 @@ test("A demo project whose Feed holds nothing is given no invented sources or me
   const built = buildFeedStageUiModel({ route_prefix: "/projects/demo", shown_plugins: ["feed"], primitives,
     context: { project: { project_id: "demo", display_name: "Demo" }, demo: true, cli_availability: {} },
     data: { snapshot: { items: [], sources: [], runs: [], out_rules: [], next_cursor: null, facets: [] }, attention_entries: [], source_catalog: [], source_messages: {}, source_presentations: {},
-      connector_auth: { github: { bound: false }, gmail: { bound: false } } } });
+      connector_auth: { github: { bound: false }, gmail: { bound: false } }, rule_authoring_here: false } });
   assert.deepEqual(built.entries, []);
   assert.deepEqual(built.sources, []);
   assert.equal("demo" in built, false, "the model has no demo flag for the plugin to draw a prototype from");

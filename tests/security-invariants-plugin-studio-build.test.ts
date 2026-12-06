@@ -243,6 +243,21 @@ test("C-03: a link in the draft to a directory outside it is refused", async () 
   } finally { d.done(); }
 });
 
+test("C-03 X-3: a linked prompts/ or locales/ folder that leads outside the draft is refused, and nothing under it reaches the package", async () => {
+  for (const folder of ["prompts", "locales"]) {
+    const d = draft({ "manifest.json": MINIMAL["manifest.json"], "src/index.ts": MINIMAL["src/index.ts"] });
+    mkdirSync(join(d.base, "outside-dir"));
+    writeFileSync(join(d.base, "outside-dir/secret.md"), "SECRET\n");
+    writeFileSync(join(d.base, "outside-dir/secret.json"), "{\"SECRET\": true}\n");
+    symlinkSync(join(d.base, "outside-dir"), join(d.root, folder));
+    try {
+      await assert.rejects(buildDraft({ root: d.root, out: d.out }), (error: { code?: string; details?: { path?: string } }) =>
+        error.code === "plugin_builder.build_path_escape" && error.details?.path === folder, folder);
+      for (const name of ["secret.md", "secret.json"]) assert.equal(existsSync(join(d.out, folder, name)), false, `${folder}/${name}`);
+    } finally { d.done(); }
+  }
+});
+
 test("C-03: a link that climbs out through another link and .. never reaches the outside file", async () => {
   // `here` points at the draft itself; `src/esc.ts` -> `../here/../outside.ts` reads as inside, but the system walks it through `here` and
   // up out of the draft. The copy rewrites every link as the path it reads as, so in the copy it names a file the copy does not have.

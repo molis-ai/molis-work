@@ -53,12 +53,16 @@ export interface StartedPackage {
   unload(): void;
 }
 
+export async function packageExtensionHost(home: string): Promise<ExtensionHost> {
+  const roots = assertCodeRoots(extensionHostCodeRoots(home), { home, allowedInHome: [join(home, "plugin-packages")] });
+  const launch = process.platform === "darwin" ? await extensionHostLaunch(roots) : { command: process.execPath, args: confinedNodeArgs(roots), cwd: EXTENSION_HOST_DIRECTORY };
+  return new ExtensionHost({ launch, silenceMs: 10_000 });
+}
+
 export async function codePackageServices(t: TestContext) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "code-package-services-")));
   await mkdir(join(home, "plugin-packages"));
-  const roots = assertCodeRoots(extensionHostCodeRoots(home), { home, allowedInHome: [join(home, "plugin-packages")] });
-  const launch = process.platform === "darwin" ? await extensionHostLaunch(roots) : { command: process.execPath, args: confinedNodeArgs(roots), cwd: EXTENSION_HOST_DIRECTORY };
-  const host = new ExtensionHost({ launch, silenceMs: 10_000 });
+  const host = await packageExtensionHost(home);
   t.after(async () => { await host.stop(); await rm(home, { recursive: true, force: true }); });
   let serial = 0;
   return {

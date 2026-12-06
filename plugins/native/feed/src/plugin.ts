@@ -61,8 +61,6 @@ function parseFeedGmailScope(value: string): string | null {
 const idOf = (value: { capability_id: string; version: number }) => `${value.capability_id}@${value.version}`;
 /** The source actions after which an account source holds no account any more. */
 const RELEASES_ACCOUNT = new Set([feedSourceActions.disconnect.capability_id, feedSourceActions.delete.capability_id]);
-/** What Feed runs without: its pages and actions follow whether the installation holds these, so starting needs none of them. */
-const RUNS_WITHOUT: ReadonlySet<string> = new Set(["goals:read", "goals:write", "functions:manage"]);
 /** Commands whose writes can change whether or when a Feed source needs an automatic scheduled wakeup. */
 const WAKE_SENSITIVE = new Set([
   feedSourceActions.register.capability_id,
@@ -83,7 +81,8 @@ const WAKE_SENSITIVE = new Set([
  */
 export function createFeedPlugin(): PluginDefinition {
   return { manifest: feedManifest, instructions: FEED_INSTRUCTIONS, async start(context) {
-    for (const permission of feedManifest.permissions) if (!RUNS_WITHOUT.has(permission.permission)) context.requireGrant(permission.permission);
+    // No start-time check of every declared permission: each platform service asks the permission service when it is used (batch 113 P3),
+    // so a pull the person has not allowed (or turned off) is refused on its own and the rest of Feed runs.
     const projectId = context.project_id, services = context.services;
     const database = services?.project_database, attention = services?.attention, contextLedger = services?.contextLedger, artifacts = services?.artifacts;
     if (!projectId) throw new ActionError("actions.scope_mismatch", "Feed 只属于一个项目");

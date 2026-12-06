@@ -36,6 +36,7 @@ import { pluginProjectsFor } from "./plugin-projects-service.js";
 import { directoryForHome, type DirectoryGrantService } from "./plugin-directory-service.js";
 import { DIRECTORY_READ_PERMISSION } from "./plugin-service-permissions.js";
 import { pluginTerminalFor } from "./plugin-terminal-service.js";
+import type { StoredServiceAllowsOf } from "./plugin-service-allow.js";
 import { syncActivation, copyActivation } from "./sync-activation.js";
 import { refreshOnDelivery } from "./plugin-refresh.js";
 import { servicesUntilStopped } from "./plugin-stopped-services.js";
@@ -51,6 +52,8 @@ export class HomePluginExecutor implements PluginExecutor {
   private readonly stoppedCalls = new StoppedServiceCalls();
   constructor(private readonly options: {
     home: string; actorId: string; client: ActionClient; registry: ActionRegistryPort;
+    /** The person's stored service allows on the Host's permission service (`PluginPlatformHome.storedServiceAllows`): terminal, local tools. */
+    storedServiceAllows: StoredServiceAllowsOf;
     database(definition: PluginDefinition): HomePluginDatabaseDeclaration | undefined;
     storage: SqlitePluginPrivateStorage;
     active(): boolean;
@@ -80,9 +83,12 @@ export class HomePluginExecutor implements PluginExecutor {
       return current;
     };
     const assertActive = () => { activeRecord(); };
+    // The Host's permission service answers (batch 113 P3); its refusal is the call's authority gone.
     const authorize = (permission: string) => {
-      if (!activeRecord().grants.includes(permission)) throw new ActionError("actions.forbidden", "插件安装已变化或授权已撤销");
-      context.requireGrant(permission);
+      activeRecord();
+      try { context.requireGrant(permission); } catch (error) {
+        throw (error as { code?: unknown }).code === "plugin.grant_denied" ? new ActionError("actions.forbidden", "插件安装已变化或授权已撤销") : error;
+      }
     };
     const ui = createPluginUiClient(new UiHost(), context, manifest,
       { invalidate: target => {
@@ -131,20 +137,18 @@ export class HomePluginExecutor implements PluginExecutor {
       // Image connections under the namespace derived from the plugin's UUID, for every plugin alike (RAC-2631, RAC-2632).
       const imageGeneration = pluginImageGenerationFor(home, definition, authorized, manifest.image_generation, assertActive);
       const localTools = pluginLocalToolsFor(definition, authorized, assertActive);
-      const projects = pluginProjectsFor(definition, authorized, this.options.home, assertActive);
+      const projects = pluginProjectsFor(authorized, this.options.home, assertActive);
       const materials = pluginMaterialsFor(home, definition, authorized, assertActive, null);
       const connections = pluginConnectionsFor(home, definition, authorized, assertActive);
       const installations = pluginInstallationsFor(manifest, authorized, null, this.options.installations(), assertActive, this.options.home);
       // A platform part that takes text out of projects (Shelf) reads what producers mark `copy_out`, never a list of plugin types (44B review P-07).
       const artifacts = homePluginArtifactsFor(manifest, authorized, this.options.projectArtifacts, assertActive, isHostedPlatformPart(manifest.plugin_uuid) ? () => copyOutTypes() : undefined);
-      directory = manifest.permissions.some(item => item.permission === DIRECTORY_READ_PERMISSION)
-        ? directoryForHome(this.options.home).connect({ plugin_id: manifest.plugin_uuid, install_id: context.install_id, installation_generation: context.installation_generation, name: manifest.name,
-          project_id: null, actor_id: this.options.actorId, assertCurrent: () => authorize(DIRECTORY_READ_PERMISSION) }) : undefined;
+      directory = directoryForHome(this.options.home).connect({ plugin_id: manifest.plugin_uuid, install_id: context.install_id, installation_generation: context.installation_generation, name: manifest.name,
+        project_id: null, actor_id: this.options.actorId, assertCurrent: () => authorize(DIRECTORY_READ_PERMISSION) });
       // A Home instance's jobs have no project of their own: each takes the project of the call that kept it.
       background = pluginBackgroundFor(definition, authorized, assertActive, { actor_id: this.options.actorId, activation: context, home: this.options.home, record: activeRecord });
-      const storage = manifest.permissions.some(item => item.permission === "storage:private")
-        ? this.options.storage.forPlugin(authorized, manifest) : undefined;
-      terminal = pluginTerminalFor({ home: this.options.home, manifest, execution: definition.execution, context: authorized, ownerFiles: ownerFiles?.client, assertActive });
+      const storage = this.options.storage.forPlugin(authorized, manifest);
+      terminal = pluginTerminalFor({ home: this.options.home, storedAllows: this.options.storedServiceAllows, allowSpace: null, manifest, context: authorized, ownerFiles: ownerFiles?.client, assertActive });
       const hosted: PluginStartContext = Object.freeze({ ...authorized, ...(home.startedAt ? { host_started_at: home.startedAt } : {}), actor_id: this.options.actorId, sync: syncActivation(this.options.home, manifest, authorized, assertActive), copy: copyActivation(this.options.home, manifest, authorized, assertActive), services: Object.freeze({
         ui: ui.client, ...(database?.sync ? {sync: database.sync} : {}), interaction: pluginInteraction, terminal: terminal?.client, database: database?.client, ...(ownerFiles ? { ownerFiles: ownerFiles.client } : {}), ...(model ? { model } : {}), ...(imageGeneration ? { imageGeneration } : {}), ...(localTools ? { localTools } : {}), ...(projects ? { projects } : {}), ...(materials ? { materials } : {}), ...(connections ? { connections } : {}), ...(directory ? { directory: directory.client } : {}), ...(storage ? { storage } : {}), ...(background ? { background: background.client } : {}), ...(installations ? { installations } : {}), ...(artifacts ? { artifacts } : {}),
         actions: pluginHostActions(authorized, manifest, { client: this.options.client, actor_id: this.options.actorId, assertActive, pluginCaller: caller }),
@@ -201,8 +205,7 @@ export class HomePluginExecutor implements PluginExecutor {
     // A Home-level installation's directory grants, in every project, go with it (PG-049); kept data does not keep them.
     directoryForHome(this.options.home).forgetInstallation(record.install_id, null);
     if (!record.retain_private_data) {
-      // The folder named for its UUID only when this installation is its owner (S-64, `cleanup.owner_files`), in the Home and every partition:
-      // never for another publisher's package beside it.
+      // An uninstall that drops data clears this UUID’s files in the Home and its partitions (S-64).
       if (cleanup.owner_files) removePluginOwnerFiles(this.options.home, record.plugin_id);
       forgetPluginImageBindings(this.options.home, record.plugin_id);
       // An installed plugin's own library goes too, only the one the ledger and its verified Manifest agree on (BL-915 A).
@@ -231,9 +234,8 @@ export class HomePluginExecutor implements PluginExecutor {
 
   async validateUpgrade(definition: PluginDefinition, context: PluginUpgradeContext, from: PluginInstanceRecord): Promise<void> {
     if (!definition.validateUpgrade) return;
-    const storage = definition.manifest.permissions.some(item => item.permission === "storage:private")
-      ? this.options.storage.forPlugin(context, definition.manifest) : undefined;
+    const storage = this.options.storage.forPlugin(context, definition.manifest);
     await definition.validateUpgrade({ from, context: Object.freeze({ ...context,
-      services: Object.freeze(storage ? { storage: Object.freeze({ get: storage.get }) } : {}) }) });
+      services: Object.freeze({ storage: Object.freeze({ get: storage.get }) }) }) });
   }
 }

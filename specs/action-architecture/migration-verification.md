@@ -148,7 +148,7 @@ Host 接线实施边界：每个 Home/项目共用原 Studio 运行时，Host �
 
 生产新动作入口不再永远使用空 permissions，也不得直接把插件声明转成全局授权。复用 config/mcp-tools.json：旧工具开关保持原语义，新增显式动作授权记录，绑定可信客户端身份、准确项目或 Home、能力 ID/版本和提供方，并保存用户接受的权限集合。没有通配客户端或项目；新版本、提供方替换或新增权限不能继承旧授权。失效记录保留，重新发现及每次实际执行均读取最新状态。动作授权不自动授予其依赖能力。
 
-管理端通过 Host 的只读检查接口读取同一注册表的元数据，不制造执行权限；该接口不放进插件 ActionClient 或 MCP 工具。执行上下文增加准确能力引用范围，旧 allowed_capability_ids 仍兼容，但不能使版本和提供方限制失效。标准 MCP 的新能力通过正式 LocalMcpServer 与持久授权配置验证，包含两个客户端、两个项目、Home 边界、撤权、重启、升级和真实数据结果。旧兼容工具和平台工具的统一授权迁移、授权产品交互及 MCP Client 接入仍须继续，不能把后端接线当作整体完成。
+管理端通过 Host 的只读检查接口读取同一注册表的元数据，不制造执行权限；该接口不放进插件 ActionClient 或 MCP 工具。执行上下文增加准确能力引用范围（`allowed_actions`；旧的 `allowed_capability_ids` 已在第 113 批 P 0a 删去）。标准 MCP 的新能力通过正式 LocalMcpServer 与持久授权配置验证，包含两个客户端、两个项目、Home 边界、撤权、重启、升级和真实数据结果。旧兼容工具和平台工具的统一授权迁移、授权产品交互及 MCP Client 接入仍须继续，不能把后端接线当作整体完成。
 
 当前新动作生产授权与本机管理 API 已接通，详见迁移清单。管理端只读检查不要求执行权限；启用时校验真实合同和可用性，撤销已消失来源无需重新创建能力。授权检查在 Host 排队后的 Kernel 分发点执行，并核对检查期间注册实例未变化。新动作授权 UI 已接入（见下节）；旧工具权限仍待迁移，不将新入口接线当作全量完成。
 
@@ -210,7 +210,7 @@ Files/Git 的原九个路由现仅作参数转发，业务已移入插件动作�
 
 公共动作的 required_actions 继续检查同一调用者的权限与递归依赖。旧 typed Capability SDK 补充只读 availability 查询，仅检查 Manifest 已声明消费的能力，使用原 Host Kernel 注册表和当前项目身份，不运行 handler、不打开业务运行实例、不授予权限。无法提供检查的嵌入端明确返回不可检查，不能假定可用。
 
-Files/Git 在自己的 handler 绑定中声明实际使用的宿主依赖：浏览设置、审阅准备和结果读取按动作分别检查；文件与 Git 的读取已是动作 `projects.workspace.files.read`、`projects.workspace.git.inspect`（2026-10-09，W2-09，原来的两个 typed id 已删），依赖它的动作写 `action.required_actions` 和 `workspace:read`，由内核按调用者检查，插件经 `capabilities.consumes` 和 `services.actions` 调用它（`docs/platform/PLUGIN-PLATFORM.md` 第 3 节）。目录、实际调用及保存前的既有 checkpoint 共用这些状态；缺失依赖不能先读文件或发布 Artifact。此查询检查注册与同步就绪状态，不替代输入中的工作区授权、连接选择、异步项目策略或既有执行权限验证。Git 的暂存、操作准备与两项读取是宿主登记、只给插件的动作（PG-035，2026-10-22）：插件问它们的依赖时，宿主按插件受众、带动作本身要的权限去问（`apps/local-host/src/plugin-callers.ts` 的 `dependencyCaller`），所以持有与不持有那种审查的安装得到同一个答案；能不能调，由调用时网关按它持有的权限查（S-15）。Host 私有 typed capability 仍不成为公共 MCP 工具；公共化迁移继续保留在总清单。
+Files/Git 在自己的 handler 绑定中声明实际使用的宿主依赖：浏览设置、审阅准备和结果读取按动作分别检查；文件与 Git 的读取已是动作 `projects.workspace.files.read`、`projects.workspace.git.inspect`（2026-10-09，W2-09，原来的两个 typed id 已删），依赖它的动作写 `action.required_actions` 和 `workspace:read`，由内核按调用者检查，插件经 `services.actions` 调用它（`docs/platform/PLUGIN-PLATFORM.md` 第 3 节）。目录、实际调用及保存前的既有 checkpoint 共用这些状态；缺失依赖不能先读文件或发布 Artifact。此查询检查注册与同步就绪状态，不替代输入中的工作区授权、连接选择、异步项目策略或既有执行权限验证。Git 的暂存、操作准备与两项读取是宿主登记、只给插件的动作（PG-035，2026-10-22）：插件问它们的依赖时，宿主按插件受众、带动作本身要的权限去问（`apps/local-host/src/plugin-callers.ts` 的 `dependencyCaller`），所以持有与不持有那种审查的安装得到同一个答案；能不能调，由调用时网关按它持有的权限查（S-15）。Host 私有 typed capability 仍不成为公共 MCP 工具；公共化迁移继续保留在总清单。
 ## 跨进程动作转发
 
 复用已有常驻 Web Host 作为执行方，增加通用的本机动作协议：发现与调用均按项目 ID 从原目录解析，不接收数据库路径、权限数组或任意 actor 覆盖。协议端点只接受经过本机 origin、control token 与一次性键校验的 POST，并校验预期 Home 身份和 Host 实例。客户端只连接数字 loopback 地址，禁止重定向和发送凭据到其他地址。

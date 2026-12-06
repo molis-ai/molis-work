@@ -9,7 +9,6 @@ import { readOriginalFile, readOriginalRange, registerOriginalFile, releaseOrigi
 import { isRoutedMaterialLink } from "./material-paste-entry.js";
 import { readMaterialSource } from "./material-source-providers.js";
 import type { PluginPlatformHome } from "./home-side.js";
-import { MATERIAL_PERMISSIONS } from "./plugin-service-permissions.js";
 
 
 /**
@@ -20,7 +19,7 @@ import { MATERIAL_PERMISSIONS } from "./plugin-service-permissions.js";
  */
 export function pluginMaterialsFor(home: PluginPlatformHome | null | undefined, definition: PluginDefinition, context: PluginStartContext,
   assertActive: () => void, project_id: string | null): PluginMaterialsClient | undefined {
-  if (!home || !definition.manifest.permissions.some(item => MATERIAL_PERMISSIONS.includes(item.permission))) return undefined;
+  if (!home) return undefined;
   return createPluginMaterialsClient(definition.manifest, {
     extract: (source, options) => extractHomeMaterial(source, options),
     readDocuments: (files, options) => readMaterialUploads(files, { signal: options.signal, timeoutMs: options.timeoutMs }),

@@ -1,12 +1,11 @@
 /**
  * Writing Skills of one's own in settings (specs/prologue-strategies/skill.md §10, batch 41 item 2; 定样 docs/design/skill-authoring, scheme
- * B). A scope's own Skills are one content package (`SKILL_AUTHORED_PLUGIN_UUIDS`), made by the packer an import uses, signed by
- * `plugins.local_packages.sign` with this Home's publisher identity and installed through the install service's own preview and
+ * B). A scope's own Skills are one content package (`SKILL_AUTHORED_PLUGIN_UUIDS`), made by the same packer as an import and installed through the install service's own preview and
  * confirmation: a Skill written here is treated exactly as one imported from this machine. Saving one makes the package's next version
  * with every other Skill as it was, and takes effect at once (decision 70); taking the last one away takes the package off. Only text:
  * no resources, no scripts.
  */
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionExecutionContext } from '@molis-ai/molis-work-contracts/platform/actions';
 import { fencedMaterials, instructed, composeInstructedPrompt, type InstructedPrompt } from '@molis-ai/molis-work-contracts/platform/model-prompts';
 import { CONTENT_PACKAGE_FILES, type PluginAgentBody } from '@molis-ai/molis-work-contracts/platform/plugin';
@@ -15,7 +14,7 @@ import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILL_DRAFT_INTENT_CHARS, skillErrors, typ
   type SkillAuthoredSaveRequest, type SkillAuthoredSaveResult, type SkillScope } from '@molis-ai/molis-work-contracts/services/skills';
 import type { SkillCaseStore } from './agent-definitions/skill-cases.js';
 import { builtinActiveSkillScenes, skillAudienceActive } from './memory/memory-plugin-scene.js';
-import { contentPackageDraft, type FolderSkill } from '@molis-ai/molis-work-plugin-sdk';
+import { contentPackageDraft, mintAssetUuid, type FolderSkill } from '@molis-ai/molis-work-plugin-sdk';
 import { t } from '@molis-ai/molis-work-plugin-sdk/ui';
 import { cutHead } from '@molis-ai/molis-work-plugin-sdk/whole-units';
 import { SKILL_DRAFT } from './agent-definitions/system-prompts.js';
@@ -33,11 +32,14 @@ interface Who { project_id: string; actor_id: string }
 /** What a save writes: the fields, in a scope, as a new Skill or the next version of one of the person's own. */
 type SkillSave = SkillAuthoredFields & { scope: SkillScope; skill_id?: string };
 
-export interface SkillAuthoringPorts extends Pick<SkillImportPorts, 'installed' | 'publisherKeyId' | 'readSealedPublisherKeyId' | 'retained' | 'retainedOf' | 'sign' | 'install' | 'activeScenes'> {
+export interface SkillAuthoringPorts extends Pick<SkillImportPorts, 'installed' | 'retainedOf' | 'preview' | 'install' | 'activeScenes'> {
   /** Takes the scope's package of own Skills off, as the settings door's uninstall does; the caller has asked that door's entry. */
   uninstall(scope: SkillScope, who: Who, caller: ActionExecutionContext): Promise<void>;
-  /** The publisher signature the scope's installed package of own Skills is recorded under; absent when none is installed. */
-  installedPublisher(scope: SkillScope, projectId: string): Promise<string | undefined>;
+  /**
+   * Who may change this Skill (`asset:edit:skill:<id>`), as the Home's permission service answers it (decision 70: guarding against
+   * unwanted changes is the permission service's, not the package's origin). Absent, nobody may.
+   */
+  mayEdit?(skillId: string, caller: ActionExecutionContext): boolean;
 }
 
 /**
@@ -70,16 +72,6 @@ function checkedFields(input: SkillAuthoredFields): SkillAuthoredFields {
   return { name, description, applies_to: input.applies_to, body, ...(whenNot ? { when_not_to_use: whenNot } : {}), ...(hint ? { argument_hint: hint } : {}) };
 }
 
-/** Use the name's letters and digits when free. A deleted Skill's id still belongs to its usage history. */
-function newSkillId(name: string, taken: ReadonlySet<string>): string {
-  const slug = name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/gu, '-').replace(/^-+|-+$/gu, '').slice(0, 40).replace(/-+$/u, '');
-  if (slug && /^[a-z0-9]/u.test(slug) && !taken.has(slug)) return slug;
-  for (;;) {
-    const id = `skill-${randomUUID().slice(0, 8)}`;
-    if (!taken.has(id)) return id;
-  }
-}
-
 const declarationOf = (skillId: string, version: number, fields: SkillAuthoredFields): PluginMethodDeclaration => ({
   skill_id: skillId, version, name: fields.name, summary: cutHead(fields.description, SUMMARY_CHARS), tools: [], description: fields.description,
   ...(fields.when_not_to_use ? { when_not_to_use: fields.when_not_to_use } : {}), applies_to: fields.applies_to,
@@ -96,7 +88,7 @@ export class SkillAuthoringService {
   constructor(private readonly ports: SkillAuthoringPorts) {}
 
   /** The scope's own Skills as kept, read back from the installed package; none when the scope has no such package. */
-  private held(installed: Packaged | undefined): FolderSkill[] {
+  private held(installed: Awaited<ReturnType<SkillImportPorts['installed']>>): FolderSkill[] {
     return (installed?.manifest.methods ?? []).map(method => {
       const body = (installed!.agentBodies as readonly PluginAgentBody[] | undefined)?.find(item => item.entry_id === method.skill_id)?.body;
       if (body === undefined || method.resources?.length) throw skillErrors.authored_unknown('这个范围里的「我的技能」包不是在设置里写的，不能在这里改；请到插件设置里处理它');
@@ -104,29 +96,20 @@ export class SkillAuthoringService {
     });
   }
 
-  /** The package holding `skills` at the scope's next version, as it would be signed. */
-  private draftOf(skills: readonly FolderSkill[], scope: SkillScope, installed: Packaged | undefined,
-    retained = this.ports.retainedOf(SKILL_AUTHORED_PLUGIN_UUIDS[scope])) {
+  /** The package holding `skills` at the scope's next version, as it will be installed. */
+  private draftOf(skills: readonly FolderSkill[], scope: SkillScope, installed: Packaged | undefined) {
+    const retained = this.ports.retainedOf(SKILL_AUTHORED_PLUGIN_UUIDS[scope]);
     return contentPackageDraft({ plugin_uuid: SKILL_AUTHORED_PLUGIN_UUIDS[scope], name: PACKAGE_NAME, scope, ...(installed ? { compatible_from: [installed.manifest.version] } : {}),
       version: nextVersion(installed ? [...retained, installed] : retained), skills });
   }
 
-  /**
-   * Only a package this Home signed is the person's to rewrite or take off here: one of the same id from another publisher is an
-   * installed plugin like any other. It is the installed record's publisher that is compared, not a version this Home also signed once.
-   */
-  private async assertOwn(installed: Packaged | undefined, scope: SkillScope, who: Who, draft: ReturnType<typeof contentPackageDraft>, caller: ActionExecutionContext): Promise<void> {
-    if (!installed) return;
-    const keyId = this.ports.publisherKeyId() ?? await this.ports.readSealedPublisherKeyId(draft, caller);
-    if (!keyId || await this.ports.installedPublisher(scope, who.project_id) !== keyId) {
-      throw skillErrors.authored_unknown('这个范围里的「我的技能」包不是这台电脑签名的，不能在这里改；请到插件设置里处理它');
-    }
+  private assertMayEdit(skillId: string, caller: ActionExecutionContext): void {
+    if (!this.ports.mayEdit?.(skillId, caller)) throw new ActionError('actions.forbidden', '没有修改这个技能的权限');
   }
 
-  /** Signs the package holding `skills` at its next version and installs it over the installed one. */
-  private async publish(draft: ReturnType<typeof contentPackageDraft>, scope: SkillScope, installed: Packaged | undefined, who: Who, caller: ActionExecutionContext, complete?: () => void) {
-    await this.assertOwn(installed, scope, who, draft, caller);
-    const { preview_id } = await this.ports.sign(draft, caller);
+  /** Commit the chosen Skills through the ordinary install preview. */
+  private async publish(draft: ReturnType<typeof contentPackageDraft>, who: Who, caller: ActionExecutionContext, complete?: () => void) {
+    const { preview_id } = await this.ports.preview(draft, who, caller);
     return this.ports.install.confirm({ preview_id, consent: true }, who, caller, complete);
   }
 
@@ -148,14 +131,11 @@ export class SkillAuthoringService {
     const others = held.filter(skill => skill.declaration.skill_id !== input.skill_id);
     if (others.some(skill => skill.declaration.name.trim() === fields.name)) throw skillErrors.authored_name_taken(`你已经有一个叫「${fields.name}」的技能，换个名称`, { field: 'name' });
     if (!current && held.length >= SKILL_LIMITS.skillsPerPackage) throw skillErrors.authored_full(`这个范围里自己写的技能已有 ${SKILL_LIMITS.skillsPerPackage} 个，先删掉不用的`);
-    const retained = this.ports.retainedOf(SKILL_AUTHORED_PLUGIN_UUIDS[input.scope]);
-    const declaration = current ? declarationOf(current.skill_id, current.version + 1, fields)
-      : declarationOf(newSkillId(fields.name, new Set([
-        ...held.map(skill => skill.declaration.skill_id),
-        ...retained.flatMap(pkg => (pkg.manifest.methods ?? []).map(method => method.skill_id)),
-      ])), 1, fields);
-    const draft = this.draftOf([...others, folderSkill(declaration, fields.body)], input.scope, installed, retained);
-    const result = await this.publish(draft, input.scope, installed, who, caller,
+    // Removed Skills can still have drafts and usage records after their package bytes are gone.
+    const declaration = declarationOf(current?.skill_id ?? mintAssetUuid(), (current?.version ?? 0) + 1, fields);
+    this.assertMayEdit(declaration.skill_id, caller);
+    const draft = this.draftOf([...others, folderSkill(declaration, fields.body)], input.scope, installed);
+    const result = await this.publish(draft, who, caller,
       complete && (() => complete(declaration.skill_id)));
     return { ...result, skill_id: declaration.skill_id, skill_version: declaration.version };
   }
@@ -167,9 +147,10 @@ export class SkillAuthoringService {
     const current = held.find(skill => skill.declaration.skill_id === input.skill_id)?.declaration;
     if (!current) throw skillErrors.authored_unknown('这个范围里没有你写的这个技能');
     if (current.version !== input.expected_version) throw skillErrors.authored_conflict('这个技能已经有更新的版本，请重新打开再删', { version: current.version });
+    this.assertMayEdit(current.skill_id, caller);
     const rest = held.filter(skill => skill.declaration.skill_id !== input.skill_id);
-    if (rest.length) await this.publish(this.draftOf(rest, input.scope, installed), input.scope, installed, who, caller);
-    else { await this.assertOwn(installed, input.scope, who, this.draftOf(held, input.scope, installed), caller); await this.ports.uninstall(input.scope, who, caller); }
+    if (rest.length) await this.publish(this.draftOf(rest, input.scope, installed), who, caller);
+    else await this.ports.uninstall(input.scope, who, caller);
     return { skill_id: input.skill_id, remaining: rest.length };
   }
 }

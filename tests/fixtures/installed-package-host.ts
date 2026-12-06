@@ -12,11 +12,11 @@ import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { PluginRuntime, PluginSupervisor, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import { DEMO_PROJECT_ID, HomeConsentLedger, MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, handlePluginTrustHttp, molisWorkHostProjectReference,
-  pluginControlActions, pluginInstallActions, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+  pluginControlActions, pluginInstallActions, recordShippedEnabledConsentAtHome, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { PACKAGE_PLUGIN_ID } from "./code-package.js";
 
-// A project of the demo Home with a Host that installs signed packages as the person does (preview, then confirm): shared by the tests of S-84 (install,
+// A project of the demo Home with a Host that installs packages as the person does (preview, then confirm): shared by the tests of S-84 (install,
 // upgrade, switch off and on, take off).
 
 export const mac = { skip: process.platform !== "darwin", timeout: 90_000 };
@@ -26,8 +26,8 @@ export function projectInstallation({ install_id, installation_generation, versi
   return { scope: "project", install_id, installation_generation, version, manifest_digest };
 }
 
-/** The original project owners, observed through their public lifecycle while the real signed package starts. */
-export function observeSignedPackageLifecycle(t: TestContext) {
+/** The original project owners, observed through their public lifecycle while the installed package starts. */
+export function observePackageLifecycle(t: TestContext) {
   let runtime: PluginRuntime | undefined, supervisor: PluginSupervisor | undefined;
   const startRuntime = PluginRuntime.prototype.start, startSupervisor = PluginSupervisor.prototype.start;
   t.mock.method(PluginRuntime.prototype, "start", function(this: PluginRuntime, ...args: Parameters<PluginRuntime["start"]>) {
@@ -38,7 +38,7 @@ export function observeSignedPackageLifecycle(t: TestContext) {
     if (args[0].some(entry => entry.definition.manifest.plugin_uuid === PACKAGE_PLUGIN_ID)) supervisor = this;
     return startSupervisor.apply(this, args);
   });
-  return () => { assert.ok(runtime && supervisor, "the signed project package started under its production owners"); return { runtime, supervisor }; };
+  return () => { assert.ok(runtime && supervisor, "the project package started under its production owners"); return { runtime, supervisor }; };
 }
 
 /**
@@ -48,11 +48,16 @@ export function observeSignedPackageLifecycle(t: TestContext) {
  * there and no switch-off is remembered, which is enough for a case that never switches one off.
  */
 export async function installedPackageHost(options: { catalog?: boolean } = {}) {
-  const home = await mkdtemp(join(tmpdir(), "signed-package-host-"));
+  const home = await mkdtemp(join(tmpdir(), "installed-package-host-"));
   let databasePath = join(home, "project.sqlite");
   if (options.catalog) {
     const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
-    try { databasePath = (await catalog.ensureDemoProject({ actor_id: LOCAL_PERSON_ACTOR_ID, user_confirmed: true })).project.database_path; } finally { catalog.close(); }
+    try {
+      const { project } = await catalog.ensureDemoProject({ actor_id: LOCAL_PERSON_ACTOR_ID, user_confirmed: true });
+      databasePath = project.database_path;
+      // The person turned these plugins on, as the product's own entries record it (决定 70 行为即授权; batch 113 P3): their agreement to the services those plugins use only on a stored allow.
+      await recordShippedEnabledConsentAtHome(home, project.project_id, catalog.listProjectPlugins(project.project_id));
+    } finally { catalog.close(); }
   }
   const open = () => {
     const opened = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, ...options.catalog ? {} : { membersWithoutCatalog: "every shipped plugin" as const } });
@@ -81,13 +86,13 @@ export async function installedPackageHost(options: { catalog?: boolean } = {}) 
     server.once("error", reject);
     server.listen(0, "127.0.0.1", () => resolve({ server, origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}` }));
   });
-  /** The row's own `uninstall_target`, as the 插件 page sends it; a row without one (not from a signed package, or none at all) names one that matches nothing. */
+  /** The row's own `uninstall_target`, as the 插件 page sends it; a row without one (not from a package, or none at all) names one that matches nothing. */
   const targetOf = async (pluginId: string): Promise<PluginUninstallTarget> => {
     const rows = (await host.actionClient(reference).invoke(person, { capability_id: pluginInstallActions.installed.capability_id, version: pluginInstallActions.installed.version }, {}) as
       { plugins: Array<{ plugin_id: string; install_id: string; uninstall_target?: PluginUninstallTarget }> }).plugins.filter(item => item.plugin_id === pluginId);
     return rows[0]?.uninstall_target ?? { install_id: rows[0]?.install_id ?? "none", installation_generation: "none", version: "0.0.0", manifest_digest: "none" };
   };
-  /** The person switches a signed-package plugin off or on, or takes it off (BL-623). */
+  /** The person switches a packaged plugin off or on, or takes it off (BL-623). */
   const control = async (action: "disable" | "enable" | "uninstall", input: { plugin_id: string; keep_data?: boolean; target?: PluginUninstallTarget }) => {
     if (action === "enable") {
       const row = (await rows()).find(item => item.plugin_id === input.plugin_id);
@@ -116,7 +121,7 @@ export async function installedPackageHost(options: { catalog?: boolean } = {}) 
   return { home, reference, install, control, plugins, operation, data, ledger: new HomeConsentLedger(home), person,
     get host() { return host; }, get client() { return host.actionClient(reference); },
     async reopen() { await host.close(); host = open(); },
-    service: () => new PluginInstallService({ ledger: new HomeConsentLedger(home), packages: new PluginPackageStore(home), installInProject: async () => undefined, installed: async () => [], control: async () => ({ state: "disabled" }) }),
+    service: () => new PluginInstallService({ recordInstallConsent: async () => undefined, ledger: new HomeConsentLedger(home), packages: new PluginPackageStore(home), installInProject: async () => undefined, installed: async () => [], control: async () => ({ state: "disabled" }) }),
     async close() {
       try { if (door) { const { server } = await door; server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); } await host.close(); }
       finally { await rm(home, { recursive: true, force: true }); }

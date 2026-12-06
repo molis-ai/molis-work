@@ -5,7 +5,7 @@ import {
   PLUGIN_EVIDENCE_READ_PERMISSION, PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION, PLUGIN_SOURCE_PULL_PUBLIC_FEED_PERMISSION, PLUGIN_SOURCE_PULL_QUERY_PERMISSION, PLUGIN_SOURCE_PULL_REPOSITORY_PERMISSION,
   type PluginSourcePullClient, type SourcePullResult,
 } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
-import { createPluginSourcePullClient, type PluginSourcePullPort } from "@molis-ai/molis-work-plugin-runtime";
+import { createPluginSourcePullClient, requirePluginReadGrant, type PluginSourcePullPort } from "@molis-ai/molis-work-plugin-runtime";
 import { createEvidenceContentStore, createLazyFileSecretStore, runWithMolisWorkHome, type EvidenceContentStore, type SecretStore, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { resolveConfiguredHome } from "./product-home.js";
 import { createSourcePullRuntime, type SourcePullRuntime } from "./source-pull-runtime.js";
@@ -222,6 +222,7 @@ export function pluginSourcePullFor(definition: PluginDefinition, context: Plugi
   if (!db || !isSqliteDatabase(db) || !manifest.permissions.some(item => SOURCE_PULL_PERMISSIONS.includes(item.permission))) return undefined;
   return createPluginSourcePullClient(manifest, createSourcePullPort({ db, ...seams }), {
     install_id: context.install_id, installation_generation: context.installation_generation, ...(context.project_id ? { project_id: context.project_id } : {}), assertActive, requireGrant: permission => context.requireGrant(permission),
+    requireRead: permission => requirePluginReadGrant(context, permission),
   });
 }
 

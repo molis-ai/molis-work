@@ -12,13 +12,16 @@ description: The single standard for building Molis Work plugins, hand-written o
 | 要交付的东西 | 第一步 |
 | --- | --- |
 | 本机试跑的 JavaScript 插件 | 用应用的 `plugin create` 建立样例（自动分配唯一 UUID），再用 `plugin dev` 保存并读回一版。[安装版开发入口](authoring.md#安装版开发入口) |
-| 用户可直接安装的插件应用或集成 | 准备插件包文件并用 `plugin pack` 打包分发，**运行期与安装期零签名、零信任分级**（签名留待未来插件市场独立服务）。[打包与分发](authoring.md#打包与签名) · [集成的接入面](integrations.md) |
-| 供助理或 Coding 使用的方法 | 个人/本机技能直接在文件夹里写 `SKILL.md` 秒存即用；要跨人分发再用 `plugin pack-content` 制作内容包（无需签名）。[本地直存与内容包](skills-and-kits.md#只做技能只有声明的插件) |
+| Installable plugin or integration | Build a package with its plugin UUID. The installer compares its full digest and asks the person to confirm changed content. [Package and install](authoring.md#package-and-install) · [Integrations](integrations.md) |
+| 供助理或 Coding 使用的方法 | 在设置里导入本机的 `SKILL.md` 文件夹，或用 `plugin pack-content` 制作可分发的包。[本机导入与内容包](skills-and-kits.md#只做技能只有声明的插件) |
 | 随产品构建的内置插件 | 在自己的包里登记，与外部/创作台插件走同一套统一运行时与存储模型。[宿主接线](host.md) |
 
 **所有插件逻辑完全一致（决定 70）**：官方、个人、第三方和创作台生成的插件共用同一套独立分区库（`WAL + synchronous=NORMAL` + 懒打开）、同一单扩展进程、同一按需懒加载 `srcdoc` iframe 渲染（无限分屏仅挂可见 N 格）、同一动作目录、统一轻量权限服务层与质量要求；**最多仅在展示层带可选官方标签**，运行期零基于来源或官方标识的分支，运行期与安装期零插件签名与发布者信任分级。[交付流程](process.md) · [界面质量线](ui.md#质量线所有插件) · [动作与能力](capabilities.md)
 
 命令原文、MCP 登记细则、动作四问判例与打包格式：仓库 `docs/platform/PLUGIN-DEVELOPMENT.md`。合同第一次可用的批次同步更新对应作者章节与 SDK 用例，写清谁能调用、成功结果和拒绝条件。命令、打包机制变动在手册维护；插件创作台读同一份 Skill，不另维护章节清单。
+
+
+Packages carry a UUID, an author display label and files. Review changed bytes under the existing UUID before replacement. Use the installation’s package digest for repair and recovery.
 
 ## 读哪份
 
@@ -65,7 +68,7 @@ description: The single standard for building Molis Work plugins, hand-written o
 | --- | --- | --- |
 | `app` / `native` | 提供视图、路由或动作的插件（第 113 批起合流为统一插件模型，不再区分 `native` 与 `app` 的运行期特权，全部跑在同一单扩展进程与独立分区库） | 装配与统一宿主见[宿主接线](host.md) |
 | `integration` | 外部世界 → Connector / Signal | GitHub、Gmail、RSS（也读 YouTube 频道）、Catalog（合流进同一插件注册流） |
-| `content` | 只有技能等声明，安装后通过技能目录启用 | 内容技能包（无需签名，与本地技能文件夹统一） |
+| `content` | Declares skills and other content for the catalog | A skills-only package, including one assembled from a local folder |
 
 插件不 import 另一个插件的 implementation；展示层若需区分官方插件，仅使用可选展示标记 `official`，运行期逻辑 100% 一致。
 
@@ -87,7 +90,7 @@ description: The single standard for building Molis Work plugins, hand-written o
 下面列出仓库内维护插件时经常需要的模块。外部作者按上表选择代码包或内容包；宿主登记和工作台构建步骤由内置插件维护者处理。
 
 1. 对象与时刻（上面四问）。
-2. Manifest 身份（决定 70 统一目标）：每个插件以**唯一 UUID** 识别身份，写在 Manifest 的 `plugin_uuid`（小写 UUID，版本位 1–8、标准变体；随宿主发布的 UUID 与平台的 `system.` 前缀不给安装包用，第 113 批 W1-c）（官方内置插件保留固定 UUID，展示层可带可选 `official` 标签；创作台与外部插件发布即分配新 UUID），**取消插件版本号与发布者签名**（不再要求 `version`、`publisher.signature`、`upgrade_compatibility` 或反向域名命名空间锁）。`name` 仅作展示且**允许同名**——内部一律通过 UUID 路由、建库与记权，助理/AI 发现或调用遇到同名插件或同名能力时，平台一并返回全部候选（含唯一 ID、名称、官方标签、摘要与能力）交由 AI 结合上下文判断。声明 `entrypoints` 与必要外部边界 `permissions`（要用侧栏浏览器的网站可写 `surface:browser` 并列 `origins`，见 [ui.md](ui.md)）；**同分区已启用插件调用其他已启用插件、工具或平台服务默认以插件权限为准放行（`scope_default`），不再要求写 `capabilities.consumes` 二次白名单或重复申报目标权限**（仅 `C-01..C-12` 硬安全底线设门）；清单读取采用宽容字段解析，不再设运行期 `output_schema` 强拦或 `additionalProperties: false` 硬锁。
+2. Manifest 身份（决定 70 统一目标）：每个插件以**唯一 UUID** 识别身份，写在 Manifest 的 `plugin_uuid`（小写 UUID，版本位 1–8、标准变体；随宿主发布的 UUID 与平台的 `system.` 前缀不给安装包用，第 113 批 W1-c）（官方内置插件保留固定 UUID，展示层可带可选 `official` 标签；创建独立插件分配新 UUID，同 UUID 内容变化须本人确认替换），**取消插件版本号与发布者签名**（不再要求 `version`、`publisher.signature`、`upgrade_compatibility` 或反向域名命名空间锁）。`name` 仅作展示且**允许同名**——内部一律通过 UUID 路由、建库与记权，助理/AI 发现或调用遇到同名插件或同名能力时，平台一并返回全部候选（含唯一 ID、名称、官方标签、摘要与能力）交由 AI 结合上下文判断。声明 `entrypoints` 与必要外部边界 `permissions`（要用侧栏浏览器的网站可写 `surface:browser` 并列 `origins`，见 [ui.md](ui.md)）；**同分区已启用插件调用其他已启用插件、工具或平台服务默认以插件权限为准放行（`scope_default`），不再要求写 `capabilities.consumes` 二次白名单或重复申报目标权限**（仅 `C-01..C-12` 硬安全底线设门）；清单读取采用宽容字段解析，不再设运行期 `output_schema` 强拦或 `additionalProperties: false` 硬锁。
 3. 在哪里启用：全部有状态插件都按分区（个人空间与每个项目同构）启用，统一声明独立分区库 `databases.partition`（`WAL + synchronous=NORMAL` + 懒打开，彻底取消 `databases.project` 与内置并表特例，见 [partitions.md](partitions.md)）。判断规则归 `modules/judgment-rules`。插件创作台和置物架由[平台入口登记](../../apps/local-host/src/host-surface-list.ts)，不参与项目启用。
 4. UI 槽 + contribution。槽只有 `navigator` | `stage` | `settings` | `island` | `side`。列表详情用 `renderPluginStageShell`。视觉、客户端：[ui.md](ui.md)。
 5. HTTP：写 Manifest `routes`，Host 挂在 `/api/plugins/<plugin_uuid>/`，处理器用 `bindPluginActionRoute` 转调动作。短名路径已全部删除（Pages、灵光、Schedule、Inbox、Feed 等走 Manifest `routes`，最后的 `/api/alchemist` 随旧炼金术士在第 44B 批删除），新插件不新增 `<插件>-native-plugin-http.ts`。未声明或未接线的路径到不了插件。
@@ -105,7 +108,7 @@ description: The single standard for building Molis Work plugins, hand-written o
     通用到点提醒使用公共目录的 `reminders.add/cancel`，由 Schedule 持久化和投递 Inbox；不要在 Builder 或插件里另建提醒计时器。安装身份来自调用上下文（稳定插件 UUID）；daily/weekly 是固定间隔。运行插件 operation 的 `schedules.*` 是另一条调用链，不能把提醒当作代码执行。
     定时任务、提醒与后台唤醒等跨时间权限统一收口至平台轻量权限服务层（UnifiedPermissionService），以稳定插件 UUID 为键——**用户创建定时任务/工作流本身即行为即授权（默认长期有效，卸载重装同一插件不清理既有权限）**，不再使用随机 `installation_generation` 或私有权限快照导致重装静默丢权；只有用户显式选择「仅允许本次」或主动手动撤销（`C-09`）才停止执行。
     启动或注册执行器不能自行清空队列补跑，只能由新的 Scheduler lease 唤醒持久 pending；**已派出但结果未知的外部动作仍停止后续排期，先核对真实外部结果，绝不假定失败而自动重试**。管理者用 `schedule.reminders.recover` 恢复旧提醒，用 `schedule.operations.recover` 恢复定时操作或决定 retry/skip。两者都在写入时解析当前运行的安装。retry/skip 可用 `occurrence_due_at` 指明要处理的那一次。
-17. **不设插件版本号，升级视作安装新插件（决定 70）**：插件不再声明 SemVer `version` 或 `upgrade_compatibility` / `upgrades` 原地升级链；发布新版即分配新 UUID、以独立新插件安装并拥有独立分区库，旧插件原样保留不破坏。仅当新插件确有数据迁移需求时，由新插件主动声明所替代的旧插件 UUID（`supersedes`）并调用平台提供的轻量可选迁移工具（受控只读访问旧插件分库/文件并可选引导用户一键继承旧权限）。卸载或重装同一插件 UUID 绝不清理既有的长期授权。细则见 [elements.md · 升级与可选迁移](elements.md#版本升级)。
+17. Identify each plugin by its UUID. Keep that UUID to replace its content after the person reviews the changes. A separate plugin has its own UUID and data owner. Long-term grants belong to the original UUID. [Package and install](authoring.md#package-and-install)
 
 ## 要素怎么选（别全要）
 
@@ -131,7 +134,7 @@ description: The single standard for building Molis Work plugins, hand-written o
 - **内置插件**：workspace 包，包里 `src/registration.ts` 写目录条目（manifest、summary、workbench pack；`package.json` 声明 `exports["./registration"]` 与 `molis-work.registration`），项目级的在同一份登记写 `project_runtime: { create, package_name, factory_export }`，再 `node scripts/generate-plugin-registry.mjs` 生成 `builtin-plugins.ts` 与宿主的 `plugin-registry.generated.ts`（都不手改）；监督器按登记启动（第 113 批起合流至统一独立分区库、单扩展进程与唯一 UUID 身份，彻底去除 `trust` 信任分级与签名），`apps/local-host/src/project-plugins.ts` 与 `tests/builtin-plugin-assembly-gate.test.ts` 都不用改（+ i18n），在 `docs/system/PACKAGE-BOUNDARIES.md`「现行包清单」里补一行（`node scripts/gates/package-inventory.mjs --table` 核对机器列，保留原包的人工深度/审查与证据；表的核对 `--check` 已随 `113-2` 改为按需，缺行或状态与登记不符由评审看）。构建期 Native 的 Host HTTP 与动作装配已冻结，只许减少。清单：[host.md](host.md)。
 - **Runtime 插件**（内置与外部安装插件共用同一条路）：`createXPlugin` 加监督器 `start()`，在统一单扩展进程里兑现 Manifest 每一条 view、route、action、action_scene，以及 commands、events.subscribes、ports.inputs 对应的处理器。
 - **integration**：`definePollingIntegrationPlugin` + Connector Host（合流进统一插件注册，无内置静态绕行）；OAuth/secret 见 [integrations.md](integrations.md)。
-- **外部 / 本地样例**：安装版应用提供 `plugin create`、`validate`、`dev`、`pack`（**零签名与验签步骤**）。解包获取公开依赖、试跑与打包见[安装版开发入口](authoring.md#安装版开发入口)。
+- **Distributable packages.** Use `plugin create`, `validate`, `dev` and `pack`. Use [pack-content](skills-and-kits.md#只做技能只有声明的插件) for a skills-only package. See the [installed CLI workflow](authoring.md#安装版开发入口).
 
 <a id="防线前移插件性能存储与顺畅体验最佳实践"></a>
 ## 不干涉原则、防线前移与插件创作台（Coding Agent）
@@ -204,7 +207,7 @@ ln -snf "$HOME/.molis-work/<release>/skills/molis-plugin-dev" "$HOME/.cursor/ski
 
 `<release>` 来自 `~/.molis-work/config/installation.json` 的 `release_path`。npm 包在 `node_modules/@molis-ai/molis-work/skills/molis-plugin-dev`。
 
-插件包内的角色资料与方法统一按 Manifest 与包内资源文件读取（方法写完整声明，`description`、`applies_to` 必填），参见 [authoring.md](authoring.md#签名-app-包的文字资料)；纯文字声明不授予执行、目录或工具权限。
+插件包内的角色资料与方法统一按 Manifest 与包内资源文件读取（方法写完整声明，`description`、`applies_to` 必填），参见 [authoring.md](authoring.md#package-methods)；纯文字声明不授予执行、目录或工具权限。
 
 An observation report carries all of its facts and evidence. Each fact must belong to the reporting provider. A partition membership change applies the selected plugins together.
 

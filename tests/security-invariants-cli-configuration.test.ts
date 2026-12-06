@@ -7,7 +7,7 @@ import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/
 import { useLocalCli } from "./fixtures/connector-local-cli.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
-const caller: ActionCallContext = { actor_id: "cli-configurator", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: ["connectors:management:read", "connectors:management:write", CONNECTOR_RECORDS_READ] };
+const caller: ActionCallContext = { actor_id: "cli-configurator", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: ["connectors:management:read", "connectors:management:write", CONNECTOR_RECORDS_READ, "connections:use"] };
 /** The service's client already on the person's `PATH`; its own state stays in `client.state`. */
 async function fixture(t: test.TestContext, service: string, binary: string, script: string) {
   const home = await openTestHome(t), client = useLocalCli(t, home.home, binary, `if(args[0]==='--version'){process.stdout.write('fixture 1.2.3');process.exit(0);}\n${script}`);

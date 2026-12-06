@@ -6,8 +6,8 @@ import type { AgentMcpServerView } from "../services/agent-host-ports.js";
 import type { AgentMcpToolRef } from "../services/agent-host-start.js";
 import type { AgentRunView } from "../services/agent-host-run-view.js";
 import type { AgentAnswerControl } from "../services/agent-interaction.js";
-import type { SkillRef } from "../services/agent-definitions.js";
-import { skillRefSchema } from "../services/skill-ref-schema.js";
+import type { SkillSelection } from "../services/agent-definitions.js";
+import { skillSelectionSchema } from "../services/skill-ref-schema.js";
 import { AGENT_INPUT_KEY_PATTERN, AGENT_INPUT_SOURCES, AGENT_STEER_MODES, type AgentInputSend, type AgentSteerReceipt } from "../services/agent-inputs.js";
 
 /**
@@ -65,7 +65,7 @@ export interface WorkExecutorRunStart {
    * not who named them: a `manual` Skill here is read only if the Host bound it in `ActionCallContext.named_skills` for this call. The executor adds the session's own saved choice (specs/capability-pack/contract-design.md §2.3),
    * freezes the union or refuses the round; it never drops one silently or reads another version.
    */
-  skills?: SkillRef[];
+  skills?: SkillSelection[];
 }
 export interface WorkExecutorRunStarted { run_id: string }
 type RoundRef = { session_id: string; run_id: string };
@@ -131,7 +131,7 @@ export const WORK_EXECUTOR_PROTOCOL: Readonly<Record<WorkExecutorRole, WorkExecu
   "session.update": role("session.update", "command", inputSchemaFor<WorkExecutorSessionUpdate>()(closed({ session_id: id, mode: MODE })), closed({ session_id: id, mode: MODE })),
   "run.start": role("run.start", "command", inputSchemaFor<WorkExecutorRunStart>()(closed({ session_id: id, task: words,
     resume_answer: closed({ run_id: id, pending_id: id, queued_input_id: id }),
-    skills: { type: "array", items: skillRefSchema } }, ["session_id", "task"])), closed({ run_id: id })),
+    skills: { type: "array", items: skillSelectionSchema } }, ["session_id", "task"])), closed({ run_id: id })),
   // A questionnaire answer's items are the Agent Host's answer shape; the executor checks them against the question it asked.
   // So its input is not held to `WorkExecutorRunControl` yet: the interface says more than `{ type: "object" }` does (N22 S0, specs/action-input-contracts §5.1).
   "run.control": role("run.control", "command", { oneOf: [

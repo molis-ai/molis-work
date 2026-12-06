@@ -58,7 +58,7 @@ function installedElsewhereExcluding(holders: InstallHolders, installId: string,
 /** A Home that could not be read (`holders` null) counts the plugin as held: its rules stay. */
 function pluginHeldElsewhereExcluding(holders: InstallHolders, pluginId: string, installId: string, excludeScopes: readonly InstallScope[]): boolean {
   // Every row is the Home's one install table's since batch 109 (scope `home`), so the installation being cleaned is its own row whichever
-  // partition cleans it: it never holds the rules against itself. Another installation of the plugin (another signature) still holds.
+  // partition cleans it: it never holds the rules against itself. Another installation of the plugin still holds.
   return holders === null || holders.some(held => held.record.plugin_id === pluginId
     && !(held.record.install_id === installId && (held.scope.kind === "home" || excludeScopes.some(scope => sameInstallScope(held.scope, scope)))));
 }
@@ -73,7 +73,7 @@ function pluginHeldElsewhereExcluding(holders: InstallHolders, pluginId: string,
  */
 export function forgetInstallationRecords(scope: PluginOwnerFilesScope, record: PluginInstanceRecord, holders: InstallHolders, dataGoes: boolean = !record.retain_private_data): void {
   if (!scope.home) return;
-  // An uninstalled installation is installed nowhere (the Home's one install row, BL-b47): its Skill settings go in every scope, the
+  // An uninstallation is installed nowhere (the Home's one install row, BL-b47): its Skill settings go in every scope, the
   // Home's own layer included (a personal Skill pack's, user decision 2026-11-28).
   const settingsScope = record.state === "uninstalled" ? "home" : scope.project_id ?? "home";
   reconcileSkillSettings(scope.home.directory, settingsScope, record.install_id, null);
@@ -108,7 +108,7 @@ export function forgetRetainedInstallationRecords(home: string, projectId: strin
 }
 
 /**
- * The accounts an uninstalled installation was bound to: in a project, the ones it used for each of its records there; and, when no other
+ * The accounts an uninstallation was bound to: in a project, the ones it used for each of its records there; and, when no other
  * place has the same installation (`install_id`, the same in every project and the Home) still installed, all the rest, its installation
  * slots and its record bindings under every project (BL-596). While one place keeps it, the slots stay: they are shared. A Home that cannot
  * be read all the way through keeps them (a binding left is an unused row; one taken from an installation still in use is not).
@@ -196,7 +196,7 @@ export function discardInstallationOwnerData(scope: PluginOwnerFilesScope, recor
   if (scope.home) {
     // The folder named for its UUID only when it is this installation's (S-64, `cleanup.owner_files`), in the Home and every partition.
     if (cleanup.owner_files) removePluginOwnerFiles(scope.home.directory, record.plugin_id);
-    // An uninstalled installation is installed nowhere (the Home's one install row), so its image slots in the Home go in any scope.
+    // An uninstallation is installed nowhere (the Home's one install row), so its image slots in the Home go in any scope.
     forgetPluginImageBindings(scope.home.directory, record.plugin_id);
   }
   if (!record.retain_private_data) deleteInstallationData?.(record.install_id);

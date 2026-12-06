@@ -46,8 +46,8 @@ const same = (a: CodingRoleRef, b: CodingRoleRef) => a.kind === "personal" ? b.k
 /**
  * The person's roles as Coding runs a round with them (role-service-design §5): read through Characters' public actions, one
  * `characters.roles.list` for the picker and the checks before a round, one `characters.roles.resolve` for a session's first round
- * with no choice of its own. Both are declared in Coding's Manifest `capabilities.consumes` and called through the platform; Coding
- * opens no role record of its own and holds no Host port. The Host resolves the selected role when the round starts.
+ * with no choice of its own. Both are called through the platform; Coding opens no role record of its own and holds no Host port.
+ * The Host resolves the selected role when the round starts.
  */
 export function codingCharacters(context: PluginStartContext) {
   const actions = () => {

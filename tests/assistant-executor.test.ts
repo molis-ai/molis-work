@@ -373,8 +373,8 @@ test("MEM-35 executor supplements bind personal provenance to the installed gene
     return exec.respond(roleOfCapability(PLUGIN, definition.capability_id), input as Input);
   } }));
   const plugin = definePlugin({ manifest: { plugin_uuid: PLUGIN, version: "1.0.0", name: "样例 Agent", kind: "app",
-    publisher: { publisher_id: "example", signature: "executor-original" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission, reason: "执行用户的工作" }], capabilities: { provides: [], consumes: [] },
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    permissions: [{ permission, reason: "执行用户的工作" }], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: definitions },
     async start() { return { kind: "app", actions: handlers }; } });
   // Batch 109-3: a project's plugin runs in the project's own partition, whose plugin host alone keeps it running (a bare Runtime's

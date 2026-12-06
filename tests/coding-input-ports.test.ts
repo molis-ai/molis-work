@@ -15,7 +15,6 @@ import { goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";
 import { ActionError, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineInstructionPrompt, instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginDefinition, PluginManifest, PluginModelClient, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingSdkRuntime } from "./fixtures/coding-sdk-runtime.js";
 import { noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
@@ -40,8 +39,8 @@ const at = "2026-10-21T00:00:00Z";
 function modelReader() {
   let client: PluginModelClient | undefined;
   const manifest: PluginManifest = { plugin_uuid: "a6614b03-0703-43bb-8337-eeb48f950815", version: "1.0.0", name: "modelreader", kind: "app",
-    publisher: { publisher_id: "example", signature: "example-modelreader" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission: "model:read", reason: "Lists the models" }], capabilities: { provides: [], consumes: [] },
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    permissions: [{ permission: "model:read", reason: "Lists the models" }], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [], routes: [] };
   const definition: PluginDefinition = { manifest, async start(context) { client = context.services?.model; return { kind: "app", views: [], actions: [], routes: [] }; } };
   return { definition, model: () => client ?? assert.fail("the plugin was given no services.model") };
@@ -57,19 +56,13 @@ function directoryHtml(platform: { supervisor: { contribution(pluginId: string):
 }
 const until = async (done: () => boolean, ms = 5_000) => { for (const end = Date.now() + ms; !done() && Date.now() < end;) await new Promise(resolve => setTimeout(resolve, 50)); assert.ok(done(), "the awaited step happened"); };
 
-test("W5-01-CODING-23 PG035-07 Coding declares model:read, model:invoke only as optional for its two explicit drafts, and lists the draft, Goals and Characters actions it reads through under consumes", () => {
+test("W5-01-CODING-23 PG035-07 Coding declares model:read, model:invoke only as optional for its two explicit drafts", () => {
   const modelPermissions = codingManifest.permissions.filter(declared => declared.permission.startsWith("model:"));
   assert.deepEqual(modelPermissions.map(({ permission }) => ({ permission })), [{ permission: "model:read" }, { permission: "model:invoke" }]);
   // model:invoke is for the platform's draft action alone (the commit message, the digest of earlier rounds); no action of Coding's
   // asks the model for text itself: a call to complete() needs an own action that declares model:invoke.
   assert.ok(codingManifest.actions);
   for (const action of codingManifest.actions) assert.equal(action.action.permissions.includes("model:invoke"), false, `${action.capability_id} does not declare model:invoke`);
-  const consumed = codingManifest.capabilities.consumes;
-  assert.ok(consumed.includes(agent.draftText.capability_id), "Coding lists the draft action under consumes");
-  for (const definition of [goalPluginActions.list, goalPluginActions.contract, characterRoleActions.list, characterRoleActions.resolve]) {
-    assert.ok(consumed.includes(definition.capability_id), `Coding lists ${definition.capability_id} under consumes`);
-  }
-  assert.equal(consumed.includes(charactersActions.execution.capability_id), false, "Coding does not ask for how a Character is launched");
   assert.ok(characterRoleActions.list.action.audiences.includes("plugin") && characterRoleActions.resolve.action.audiences.includes("plugin"), "a plugin reads the roles and the role a new task gets");
   assert.deepEqual(charactersActions.execution.action.audiences, ["user"], "the local program and folders stay the person's");
 });
@@ -192,7 +185,9 @@ test("W5-01-CODING-28 Characters are read through characters.roles.list as a plu
 async function consumers() {
   const home = mkdtempSync(join(tmpdir(), "coding-input-ports-")), file = join(home, "board.sqlite");
   seedDemoBoard(file);
-  const store = new LocalProjectDatabase(file), actions = pluginActions(store, DEMO_PROJECT_ID), reached: string[] = [];
+  const store = new LocalProjectDatabase(file), denied = new Set<string>(), reached: string[] = [];
+  // The Host's permission service as it answers inside one space: same-space reads pass (113 P 0a PW-6), what the person denied is refused (PW-4).
+  const actions = pluginActions(store, DEMO_PROJECT_ID, undefined, (caller, definition) => !denied.has(`${caller.host_plugin?.plugin_id}|${definition.capability_id}`));
   actions.registry.registerProvider({ provider: { provider_id: "characters-fixture", title: "角色", kind: "system" },
     definitions: [characterRoleActions.list, characterRoleActions.resolve, characterRoleActions.content, characterRoleActions.memberSave, charactersActions.execution],
     handlers: [
@@ -208,55 +203,55 @@ async function consumers() {
   const runtime = new PluginRuntime(undefined, new PluginHostExecutor({ actions, project_id: DEMO_PROJECT_ID, actor_id: "owner", artifacts, processItems,
     ui: new UiHost(), privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest) }), { owners: ISOLATED_OWNERS, actions });
   const contexts = new Map<string, PluginStartContext>();
-  const plugin = (name: string, consumes: string[]): PluginDefinition => ({
+  const plugin = (name: string): PluginDefinition => ({
     manifest: { plugin_uuid: testPluginUuid(`com.example.${name}`), version: "1.0.0", name, kind: "app",
-      publisher: { publisher_id: "example", signature: `example-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-      permissions: [{ permission: "artifact:read", reason: "Reads the Characters it is shown" }], capabilities: { provides: [], consumes },
+      publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      permissions: [{ permission: "artifact:read", reason: "Reads the Characters it is shown" }], capabilities: { provides: [] },
       artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [], routes: [] },
     async start(context) { contexts.set(name, context); return { kind: "app", actions: [], routes: [] }; } });
-  const start = async (name: string, consumes: string[], grants: string[]) => {
-    const installed = runtime.install({ definition: plugin(name, consumes), deployment: "local", grants }).install;
+  const start = async (name: string, grants: string[]) => {
+    const installed = runtime.install({ definition: plugin(name), deployment: "local", grants }).install;
     await runtime.start(installed.install_id);
     return installed;
   };
   const client = (name: string) => contexts.get(name)?.services?.actions ?? assert.fail(`${name} was given no action client`);
-  return { runtime, reached, start, client, close: () => { store.close(); rmSync(home, { recursive: true, force: true }); } };
+  const deny = (name: string, capability_id: string) => { denied.add(`${testPluginUuid(`com.example.${name}`)}|${capability_id}`); };
+  return { runtime, reached, start, client, deny, close: () => { store.close(); rmSync(home, { recursive: true, force: true }); } };
 }
 const EMPTY_CATALOG: CharacterRoleCatalog = { in_project: false, originals: [], members: [], defaults: { personal: null, project: null }, effective: { kind: "assistant", source: "assistant" } };
 const RESOLVED = { effective: EMPTY_CATALOG.effective, selection: { kind: "assistant" as const } };
 
-test("W5-01-CODING-29 S-15 a plugin that does not list characters.roles.resolve under consumes is refused it (actions.forbidden), whatever it holds, while the action it lists is reachable; the person's characters.execution is out of reach even when listed", { timeout: 60_000 }, async () => {
+test("113 P 0a PW-6 PW-4 S-15 W5-01-CODING-29 in one space a plugin reads characters.roles.list and resolve with nothing listed, until the person denies it; the person's characters.execution and every version's full text stay out of a plugin's reach", { timeout: 60_000 }, async () => {
   const item = await consumers();
   try {
-    await item.start("lists-both", [characterRoleActions.list.capability_id, characterRoleActions.resolve.capability_id], ["artifact:read"]);
-    await item.start("lists-one", [characterRoleActions.list.capability_id], ["artifact:read"]);
-    await item.start("lists-none", [goalPluginActions.list.capability_id], ["artifact:read"]);
-    await item.start("lists-execution", [charactersActions.execution.capability_id], ["artifact:read"]);
-    await item.start("lists-content", [characterRoleActions.content.capability_id, characterRoleActions.memberSave.capability_id], ["artifact:read"]);
-    // Coding's own Manifest asks for both, so it gets both.
+    await item.start("lists-both", ["artifact:read"]);
+    await item.start("lists-none", ["artifact:read"]);
+    await item.start("lists-execution", ["artifact:read"]);
+    await item.start("lists-content", ["artifact:read"]);
+    // PW-6: same space, read effect: the permission service's scope default lets it through.
     assert.deepEqual(await item.client("lists-both").invoke(characterRoleActions.resolve, {}), RESOLVED);
     assert.deepEqual(await item.client("lists-both").invoke(characterRoleActions.list, {}), EMPTY_CATALOG);
-    assert.deepEqual(item.reached, ["resolve", "list"]);
-    // Not listed: refused before Characters is asked.
-    assert.deepEqual(await item.client("lists-one").invoke(characterRoleActions.list, {}), EMPTY_CATALOG);
-    await assert.rejects(item.client("lists-one").invoke(characterRoleActions.resolve, {}), { code: "actions.forbidden" });
-    await assert.rejects(item.client("lists-none").invoke(characterRoleActions.resolve, {}), { code: "actions.forbidden" });
-    await assert.rejects(item.client("lists-none").invoke(characterRoleActions.list, {}), { code: "actions.forbidden" });
-    // Listed and granted, but the launch details are the person's: the action is not offered to plugins, so for this plugin what it
-    // lists does not exist in the project (it is not told the action is there and refused).
+    assert.deepEqual(await item.client("lists-none").invoke(characterRoleActions.resolve, {}), RESOLVED);
+    assert.deepEqual(item.reached, ["resolve", "list", "resolve"]);
+    // PW-4: the person denies one plugin one read: refused before Characters is asked; the other read and the other plugin are untouched.
+    item.deny("lists-none", characterRoleActions.resolve.capability_id);
+    await assert.rejects(item.client("lists-none").invoke(characterRoleActions.resolve, {}), { code: "actions.plugin_permission" });
+    assert.deepEqual(await item.client("lists-none").invoke(characterRoleActions.list, {}), EMPTY_CATALOG);
+    assert.deepEqual(await item.client("lists-both").invoke(characterRoleActions.resolve, {}), RESOLVED);
+    // The launch details are the person's: the action is not offered to plugins, so for this plugin it does not exist in the project
+    // (it is not told the action is there and refused).
     await assert.rejects(item.client("lists-execution").invoke(charactersActions.execution, { character_id: "c-ok" }), { code: "actions.dependency_missing" });
     // A plugin can list or resolve roles. Their full instructions, imported files and edits stay private.
     await assert.rejects(item.client("lists-content").invoke(characterRoleActions.content, { role: { kind: "personal", character_id: "c" } }), { code: "actions.dependency_missing" });
     await assert.rejects(item.client("lists-content").invoke(characterRoleActions.memberSave, { member_id: "m", work_style: { instructions: "修改正文" } }), { code: "actions.dependency_missing" });
-    assert.deepEqual(item.reached, ["resolve", "list", "list"], "the refused calls never reached Characters");
+    assert.deepEqual(item.reached, ["resolve", "list", "resolve", "list", "resolve"], "the refused calls never reached Characters");
   } finally { item.close(); }
 });
 
-test("W5-01-CODING-30 S-15 role reads take no grant (role-service-design §5: the roles are the person's own, kept by Characters' owner check): withdrawing a plugin's grants does not open or close them; only consumes does", { timeout: 60_000 }, async () => {
+test("113 P 0a PW-6 PW-4 S-15 W5-01-CODING-30 role reads take no install grant (role-service-design §5: the roles are the person's own, kept by Characters' owner check): withdrawing a plugin's grants does not open or close them; the person's deny does", { timeout: 60_000 }, async () => {
   const item = await consumers();
   try {
-    const consumes = [characterRoleActions.list.capability_id, characterRoleActions.resolve.capability_id];
-    const installed = await item.start("revoked", consumes, ["artifact:read"]);
+    const installed = await item.start("revoked", ["artifact:read"]);
     assert.deepEqual(await item.client("revoked").invoke(characterRoleActions.resolve, {}), RESOLVED);
     // The running plugin's grants do not change under it: the person stops it, withdraws the grant, and it starts again without it.
     await item.runtime.stop(installed.install_id);
@@ -264,12 +259,15 @@ test("W5-01-CODING-30 S-15 role reads take no grant (role-service-design §5: th
     await item.runtime.start(installed.install_id);
     assert.deepEqual(await item.client("revoked").invoke(characterRoleActions.resolve, {}), RESOLVED);
     assert.deepEqual(await item.client("revoked").invoke(characterRoleActions.list, {}), EMPTY_CATALOG);
-    // A plugin never given a grant reads what it consumes; one that does not consume them is refused before Characters is asked.
-    await item.start("never", consumes, []);
+    // A plugin never given a grant reads them too (PW-6).
+    await item.start("never", []);
     assert.deepEqual(await item.client("never").invoke(characterRoleActions.resolve, {}), RESOLVED);
-    await item.start("other", [goalPluginActions.list.capability_id], []);
-    await assert.rejects(item.client("other").invoke(characterRoleActions.resolve, {}), { code: "actions.forbidden" });
-    assert.deepEqual(item.reached, ["resolve", "resolve", "list", "resolve"], "the refused call never reached Characters");
+    await item.start("other", []);
+    assert.deepEqual(await item.client("other").invoke(characterRoleActions.resolve, {}), RESOLVED);
+    // PW-4: what closes them is the person's deny, not the grants.
+    item.deny("other", characterRoleActions.resolve.capability_id);
+    await assert.rejects(item.client("other").invoke(characterRoleActions.resolve, {}), { code: "actions.plugin_permission" });
+    assert.deepEqual(item.reached, ["resolve", "resolve", "list", "resolve", "resolve"], "the refused call never reached Characters");
   } finally { item.close(); }
 });
 

@@ -49,6 +49,8 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   const api = async <T>(path: string, body: object = {}) => (await (await f.request(`/projects/${project.project_id}/api/skills/${path}`, { method: "POST", body })).json()) as T;
   const all = async () => (await api<{ skills: SkillCatalogEntry[] }>("list")).skills;
   const mine = async () => (await all()).filter(skill => skill.pack.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS.project);
+  // The installed Skill's version, as the authoring read gives it (a catalog selection names no version, decision 70).
+  const versionOf = async (skill: SkillCatalogEntry | undefined) => skill && (await api<{ version: number }>("source", { ref: skill.ref })).version;
   const text = (selector: string) => page.evaluate<string>(`document.querySelector(${JSON.stringify(selector)})?.innerText ?? ""`);
   const state = "JSON.stringify({ href: location.href, notice: document.querySelector('[data-kit-notice]')?.innerText, work: document.querySelector('[data-sk-work]')?.innerText.slice(0, 600), detail: document.querySelector('.kit-detail')?.innerText.slice(0, 400) })";
   const act = (name: string, value?: string) => `[data-kit-settings] [data-kit-act="${name}"]${value ? `[data-kit-v="${value}"]` : ""}`;
@@ -101,7 +103,7 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   await page.click(save);
   await page.wait(noticeHas("已保存，已经开始用了"), { describe: state });
   let [skill] = await mine();
-  assert.deepEqual([skill?.name, skill?.state, skill?.ref.version], ["每周周报", "auto", 1]);
+  assert.deepEqual([skill?.name, skill?.state, await versionOf(skill)], ["每周周报", "auto", 1]);
 
   // 修改：在表单里改，保存前 AI 照旧用现在的；已知答案跟着已保存的技能，加了就记下。
   await page.click(act("skill-edit"));
@@ -109,7 +111,7 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   assert.match(await text(".sk-work__live"), /保存后马上生效/);
   await page.fill("#au-body", "# 每周周报\n\n改过的做法。");
   assert.match(await text("[data-sk-bar] [data-save-status]"), /还没保存/);
-  assert.equal((await mine())[0]?.ref.version, 1, "a change is not in use until it is saved");
+  assert.equal(await versionOf((await mine())[0]), 1, "a change is not in use until it is saved");
   await page.click(act("sk-case-add"));
   await page.wait("document.activeElement?.id === 'sk-case-title'");
   await page.fill("#sk-case-title", "上周的周报");
@@ -150,7 +152,7 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   await page.click(save);
   await page.wait(noticeHas("已保存，下一次用到时就用新的"), { describe: state });
   [skill] = await mine();
-  assert.deepEqual([skill?.ref.version, skill?.state], [2, "auto"], "saving keeps the person's choice of state");
+  assert.deepEqual([await versionOf(skill), skill?.state], [2, "auto"], "saving keeps the person's choice of state");
 
   // 只留最新版（决定 70）：详情里没有版本列表，也没有恢复旧版的入口；没有草稿。
   assert.equal(await page.evaluate("!!document.querySelector('[data-sk-versions], [data-kit-act^=sk-version], [data-kit-act=sk-open], [data-kit-act=sk-undiscard]')"), false);
@@ -172,7 +174,7 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   await page.click(`[data-kit-notice] [data-kit-act="au-undelete"]`);
   await page.wait(noticeHas("已恢复「每周周报」的内容"), { describe: state });
   [skill] = await mine();
-  assert.deepEqual([skill?.name, skill?.state, skill?.ref.version, skill?.based_on], ["每周周报", "auto", 1, undefined]);
+  assert.deepEqual([skill?.name, skill?.state, await versionOf(skill), skill?.based_on], ["每周周报", "auto", 1, undefined]);
   assert.deepEqual((await api<{ cases: SkillCase[] }>("cases/list", { scope: "project", skill_id: skill!.ref.skill_id })).cases, [], "the deleted Skill's known answers were not restored");
 
   // The later save wins: a save made elsewhere while the form is open is followed by the form's, not refused.

@@ -41,7 +41,7 @@ function skillSignals(skill: SkillCatalogEntry): AutomationSignal[] {
 /** Only registrations already visible in the original directories can become candidates. */
 function skillCandidate(skill: SkillCatalogEntry, locale: string | undefined): AutomationCandidate {
   const { ref, pack } = skill;
-  return { category: "skills", key: JSON.stringify([ref.source.plugin_id, ref.source.publisher_signature, ref.skill_id]), title: skill.name, names: [ref.skill_id],
+  return { category: "skills", key: JSON.stringify([ref.source.plugin_id, ref.skill_id]), title: skill.name, names: [ref.skill_id],
     match: skillSignals(skill), existing: skill.state !== "off", reason: skill.when_to_use || skill.description,
     effect: candidateWord("workbench.automation-candidates.skill-effect", locale),
     requirements: [pack.title + " · " + pack.version, pack.publisher_label, ...skill.tools],
@@ -102,10 +102,9 @@ export async function automationCandidates(home: string, source: ProjectPluginHo
   if (definitions) {
     const scope = await observedScopeInstallations(source, project);
     const installations = new Map(scope.installations.map(row => [row.record.install_id, row]));
-    const track = (id: string, generation?: string) => {
+    const track = (id: string) => {
       const row = installations.get(id), record = row?.record;
-      if (!row || !record || row.recoveryCode || record.state !== "running" || projectAllows(record.plugin_id) === false
-        || generation !== undefined && record.installation_generation !== generation) return false;
+      if (!row || !record || row.recoveryCode || record.state !== "running" || projectAllows(record.plugin_id) === false) return false;
       tracked.set(id, row);
       return true;
     };
@@ -113,7 +112,7 @@ export async function automationCandidates(home: string, source: ProjectPluginHo
     const skills = await catalog.list({ actor_id: caller.actor_id, project_id: caller.project_id, audience: "user", principal: caller.principal, locale: caller.locale, signal: caller.signal,
       permissions: [SKILLS_READ_PERMISSION] }, {});
     for (const skill of skills.skills) {
-      if (!skill.availability.available || !track(skill.ref.install_id, skill.ref.installation_generation)) continue;
+      if (!skill.availability.available || !track(skill.ref.install_id)) continue;
       settingsRevisions.set(settingsKey(skill.ref.install_id, skill.ref.skill_id), skill.settings_revision);
       rows.push(skillCandidate(skill, locale));
     }

@@ -7,7 +7,7 @@ import {join} from 'node:path';
 import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-storage';
 import {AttentionModule} from '@molis-ai/molis-work-module-attention-resumption';
 import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
-import {createPersonalSync,LocalProjectDatabase} from '@molis-ai/molis-work-app-local-host';
+import {createPersonalSync,LocalProjectDatabase,recordShippedEnabledConsentAtHome} from '@molis-ai/molis-work-app-local-host';
 import {syncNamespace} from '@molis-ai/molis-work-module-sync-replication';
 import {cloudFixture} from './testing.mjs';
 
@@ -24,6 +24,9 @@ test('PCSYNC-01/11/15/22 Inbox uses actual Host registry and Rust/D1/R2, retaini
  for(let n=0;n<320;n++){const entry=owner.commands.create({project_id:p.project_id,owner_plugin_uuid:FEED_OWNER,entry_id:'entry-'+n,subject_type:'feed_item',subject_id:'saved-item-'+n,reason:'manual',detail:{source_id:'source'}}).entry;if(n%2===0)owner.commands.setStatus(p.project_id,entry.entry_id,'done',entry.revision);}
  const check=()=>{},lease={userId:'alice',applicationId:'work',authOrigin:'https://auth.example.test',signal:new AbortController().signal,assertCurrent:check,accessToken:async()=>'alice'};
  await withMolisWorkProjectCatalog({homeDirectory:homes[1]},async catalog=>{await catalog.ensureSyncedProject({project_id:p.project_id,display_name:'Restored project',actor_id:'alice'},check);catalog.addProjectPlugin({project_id:p.project_id,plugin_id:'inbox',actor_id:'alice'});});
+ // The person turned Inbox on in each Home (batch 113 P3): its connections:use is agreed as that enable records it, which writing the
+ // catalog directly does not, or Inbox does not start.
+ for(const home of homes)await recordShippedEnabledConsentAtHome(home,p.project_id,['inbox']);
  const runtimes=await Promise.all(homes.map(home=>runtimePersonalSync(home,space,check,{accessToken:async()=>'alice',authOrigin:'https://auth.example.test'})));t.after(async()=>{try{for(const runtime of runtimes)await runtime.close();}finally{rmSync(root,{recursive:true,force:true});}});const clients=runtimes.map(runtime=>runtime.sync);t.after(()=>clients.forEach(c=>c.close()));
  await Promise.all(clients.map(client=>client.refreshCatalog()));
  const selected=clients[0].status().collections.find(row=>row.selection.collection_id==='attention');assert.ok(selected,JSON.stringify(clients[0].status()));assert.equal(clients[0].policy().selections.length,0,'new collection does not grant consent');

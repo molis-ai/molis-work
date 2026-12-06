@@ -237,7 +237,10 @@ export interface PluginConnectorSourceClient {
   pull(request: ConnectorPullRequest, options?: { readonly signal?: AbortSignal }): Promise<ConnectorPullReceipt>;
   /** The integration's adapter on one raw event. Pure: it reads no account. */
   adapt(request: { readonly slot_id: string; readonly integration_id: string; readonly record_key: string; readonly event: ConnectorRawEvent }): Promise<ConnectorSignalDraft>;
-  /** For services the Manifest declares a slot for: whether the Home has a connected account of each, whether it can be pulled, and its name. */
+  /**
+   * For services the Manifest declares a slot for: whether the Home has a connected account of each, whether it can be pulled, and its name;
+   * never a credential or token. A pure read: any call of this installation may ask, asked of the permission service as a read.
+   */
   accounts(service_ids: readonly string[]): Promise<Readonly<Record<string, PluginConnectorAccountState>>>;
 }
 
@@ -276,7 +279,7 @@ export interface PluginSourcePullClient {
   /** Forgets the platform's search records of these pulls in this project; returns how many went. */
   forget?(operation_ids: readonly string[]): Promise<{ readonly records_deleted: number }>;
   /** The published findings of a research library repository, read by the platform: no path of its cache, no Git output, only the entries. */
-  /** Present with `sources:pull_public_feed`. Pure: usable in any call of this installation that declares the permission, read-only calls included. */
+  /** Present with `sources:pull_public_feed`. Pure: usable in any call of this installation, read-only calls included, asked of the permission service as a read; the person turning the permission off refuses it. */
   readonly vocabulary?: PluginSourceVocabulary;
   readonly repository?: { read(request: RepositoryReadRequest, options?: { readonly signal?: AbortSignal }): Promise<RepositoryReadResult> };
   /** Present with `sources:pull_connector`. */

@@ -18,14 +18,14 @@ export const probeManifest: PluginManifest = {
   name: "Probe",
   summary: "只为测试平台的生命周期：记下几条笔记，可搜索、可在侧栏文件里看到、可撤销。",
   kind: "app",
-  publisher: { publisher_id: "molis", signature: "official-probe-binding" },
+  publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [
     { permission: "storage:private", reason: "保存探针的笔记" },
     { permission: PROBE_READ, reason: "读取探针的笔记" },
     { permission: PROBE_WRITE, reason: "记下或删掉探针的笔记" },
   ],
-  capabilities: { provides: [], consumes: [] },
+  capabilities: { provides: [] },
   actions: PROBE_ACTIONS,
   artifacts: { produces: [], consumes: [] },
   routes: [

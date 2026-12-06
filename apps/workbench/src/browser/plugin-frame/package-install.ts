@@ -13,7 +13,7 @@ import type { FrameScope, PackageInstallDown, PackageInstallUp, Translate } from
 
 /**
  * 原处的安装单 (specs/plugin-builder-upgrade/spec.md §7.0, S-package-install-sheet): a page keeps an empty element and hands the shell a
- * signed package; the shell draws the install sheet outside the page's frame on that place (the framed-area registry of 18 P3) and asks
+ * package; the shell draws the install sheet outside the page's frame on that place (the framed-area registry of 18 P3) and asks
  * the Host what the package is. What the sheet shows comes from the Host's verified answer, never from the page (keys are typed only in the
  * connection card, S-57); and installing is the person's own deliberate press in the sheet, made as the person through the
  * Host's page route. The page hears which plugin and version is installed now, that the person put it off, or a refusal's code.
@@ -33,7 +33,7 @@ interface Entry extends PackageInstallView {
 }
 
 const closed = () => new DOMException("Sheet closed", "AbortError");
-/** A target exactly as `UiPackageInstallTarget` has it: the signed bundle and nothing more. */
+/** A target exactly as `UiPackageInstallTarget` has it: the bundle and nothing more. */
 const bundleOf = (value: unknown): object | null => {
   const target = (value && typeof value === "object" && !Array.isArray(value) ? value : {}) as Record<string, unknown>,
     bundle = target.bundle;
@@ -43,10 +43,8 @@ const bundleOf = (value: unknown): object | null => {
 };
 const failureCopy = new Map<string, string>([
   ["plugin.package_invalid", "package-invalid"],
-  ["plugin.signature_invalid", "signature-invalid"],
-  ["plugin.signer_mismatch", "signature-invalid"],
-  ["plugin.definition_conflict", "publisher-conflict"],
-  ["plugin.id_namespace_conflict", "publisher-conflict"],
+  ["plugin.definition_conflict", "id-conflict"],
+  ["plugin.id_namespace_conflict", "id-conflict"],
   ["plugin.upgrade_required", "version-refused"],
   ["plugin.grant_denied", "permissions-refused"],
   ["host.package_install.preview_unknown", "preview-expired"],
@@ -130,7 +128,12 @@ export function pagePackageInstall(
       const sheet = await ask<PackageInstallSheet>({ operation: "preview", bundle: entry.bundle });
       if (!live(entry)) return;
       entry.sheet = sheet;
-      entry.stage = "review";
+      if (sheet.already_installed) {
+        entry.stage = "done";
+        answer(entry, { status: "installed", plugin_id: sheet.plugin_id, version: sheet.version });
+      } else {
+        entry.stage = "review";
+      }
     } catch (error) {
       if (!live(entry) || (error as { name?: string }).name === "AbortError") return;
       failed(entry, error);

@@ -14,7 +14,7 @@ export async function pluginActionView(client: HostActionClient, caller: ActionC
   const view = await client.discoverOne(caller, reference);
   caller.signal?.throwIfAborted();
   if (!view || (reference.provider_id && view.provider.provider_id !== reference.provider_id)) {
-    throw new ActionError("actions.dependency_missing", "声明消费的动作或版本未在当前项目登记");
+    throw new ActionError("actions.dependency_missing", "要调用的动作或版本未在当前项目登记");
   }
   return view;
 }

@@ -30,7 +30,7 @@ const CODE_URL = "https://github.com/login/device/code";
 const TOKEN_URL = "https://github.com/login/oauth/access_token";
 const USER_URL = "https://api.github.com/user";
 const DEVICE = githubIntegrationManifest.connection_services[0].auth.methods[1];
-const OWNER = { plugin_id: githubIntegrationManifest.plugin_uuid, install_id: "install-1", publisher_id: githubIntegrationManifest.publisher.publisher_id };
+const OWNER = { plugin_id: githubIntegrationManifest.plugin_uuid, install_id: "install-1" };
 const ORIGIN = "http://127.0.0.1:19358";
 const START = { serviceId: "github", displayName: "GitHub", clientId: "github-app", origin: ORIGIN };
 const homeOf = (t: TestContext) => { const home = mkdtempSync(join(tmpdir(), "molis-github-oauth-")); t.after(() => rmSync(home, { recursive: true, force: true })); return home; };
@@ -432,8 +432,8 @@ test("RAC-2544: the declaring plugin and its method are judged before every requ
   await assert.rejects(pollDeviceOAuth(home, { origin: ORIGIN, state: started.state }, undefined, owners(live)), /停用或变更/u);
   assert.equal(remote.of(TOKEN_URL).length, 0);
   assert.deepEqual(withConnectorConnections(home, store => store.list()), []);
-  // Another publisher or install, or another endpoint under the same name, is not the plugin that started it.
-  for (const change of [{ owner: { ...OWNER, publisher_id: "io.other" } }, { owner: { ...OWNER, install_id: "install-2" } }, { method: { ...DEVICE, token_url: "https://github.com/login/oauth/other" } }]) {
+  // A pending device authorization is bound to the declaring UUID, installation and endpoint.
+  for (const change of [{ owner: { ...OWNER, plugin_id: "296d2525-b2bf-43fb-bdc6-a908599c22b8" } }, { owner: { ...OWNER, install_id: "install-2" } }, { method: { ...DEVICE, token_url: "https://github.com/login/oauth/other" } }]) {
     const state = { owner: OWNER as typeof OWNER | undefined, method: DEVICE };
     const again = await startDeviceOAuth(home, START, undefined, owners(state));
     time.advance(6); Object.assign(state, change);

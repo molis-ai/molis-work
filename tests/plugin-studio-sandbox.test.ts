@@ -27,7 +27,7 @@ const manifest = (pluginUuid: string) => ({
   entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: [{ permission: "storage:private", reason: "notes" }, { permission: "notes:read", reason: "notes" }, { permission: "notes:write", reason: "notes" },
     { permission: "ui:register", reason: "views" }],
-  capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+  capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
   databases: { partition: { version: 1, schema: NOTES_SQL, read_permission: "notes:read", write_permission: "notes:write" } },
 });
 const NOTES_PLUGIN = `

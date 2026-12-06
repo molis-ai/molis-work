@@ -354,12 +354,11 @@ const MANIFEST_RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unk
   { rule: "a route body limit past the bound", manifest: declarationManifest({ routes: [route({ max_body_bytes: 96 * 1024 * 1024 + 1 })] }), expected: "路由 example.list 的请求体上限不合法（1 到 100663296 字节）" },
   { rule: "a route body limit that is not a whole positive number", manifest: declarationManifest({ routes: [route({ max_body_bytes: 0.5 })] }), expected: "路由 example.list 的请求体上限不合法（1 到 100663296 字节）" },
   // required capabilities
-  { rule: "a conforming requirement", manifest: declarationManifest({ capabilities: { provides: [], consumes: ["projects.read.v1"] }, requires: [requirement()] }), expected: "" },
+  { rule: "a conforming requirement", manifest: declarationManifest({ capabilities: { provides: [] }, requires: [requirement()] }), expected: "" },
   { rule: "a requirement without a capability id", manifest: declarationManifest({ requires: [requirement({ capability_id: undefined })] }), expected: "依赖缺少 Capability ID" },
-  { rule: "a requirement with version 0", manifest: declarationManifest({ capabilities: { provides: [], consumes: ["projects.read.v1"] }, requires: [requirement({ version: 0 })] }), expected: "依赖 projects.read.v1 的版本无效" },
-  { rule: "a requirement twice", manifest: declarationManifest({ capabilities: { provides: [], consumes: ["projects.read.v1"] }, requires: [requirement(), requirement()] }), expected: "依赖重复：projects.read.v1@1" },
-  { rule: "a requirement without a reason", manifest: declarationManifest({ capabilities: { provides: [], consumes: ["projects.read.v1"] }, requires: [requirement({ reason: " " })] }), expected: "依赖 projects.read.v1@1 必须说明用途" },
-  { rule: "a requirement missing from capabilities.consumes", manifest: declarationManifest({ requires: [requirement()] }), expected: "依赖 projects.read.v1@1 未列入 capabilities.consumes" },
+  { rule: "a requirement with version 0", manifest: declarationManifest({ capabilities: { provides: [] }, requires: [requirement({ version: 0 })] }), expected: "依赖 projects.read.v1 的版本无效" },
+  { rule: "a requirement twice", manifest: declarationManifest({ capabilities: { provides: [] }, requires: [requirement(), requirement()] }), expected: "依赖重复：projects.read.v1@1" },
+  { rule: "a requirement without a reason", manifest: declarationManifest({ capabilities: { provides: [] }, requires: [requirement({ reason: " " })] }), expected: "依赖 projects.read.v1@1 必须说明用途" },
 ];
 
 function method(over: Part = {}): Part {
@@ -512,7 +511,6 @@ test("Manifest declarations: a Manifest that breaks every section reports them i
     "方法声明必须是列表",
     `视图 main 的 contribution ${NAMESPACE}.main 未在 ui.contributions 声明`,
     "路由 example.list 的方法不合法",
-    "依赖 projects.read.v1@1 未列入 capabilities.consumes",
     "声明了输入端口就必须声明 artifact:read 权限",
     "输入端口 Bad Name 的类型 example.input@1 没有列入 artifacts.consumes 或 process_items.consumes",
   ].join(SEPARATOR));
@@ -561,10 +559,7 @@ const SHAPE_RULES: ReadonlyArray<{ rule: string; input: unknown; code: ManifestC
   { rule: "an array", input: [], code: "plugin.manifest_invalid", message: "Manifest 必须为对象" },
   { rule: "no publisher", input: declarationManifest({ publisher: undefined }), code: "plugin.manifest_invalid", message: "publisher 必须为对象" },
   { rule: "a plugin_uuid that is not a UUID", input: declarationManifest({ plugin_uuid: "thing" }), code: "plugin.manifest_invalid", message: "Plugin Manifest 身份、名称、类型或版本不合法" },
-  { rule: "a version that is not SemVer", input: declarationManifest({ version: "1.0" }), code: "plugin.manifest_invalid", message: "Plugin Manifest 身份、名称、类型或版本不合法" },
-  { rule: "a numeric prerelease with a leading zero", input: declarationManifest({ version: "1.0.0-01" }), code: "plugin.manifest_invalid", message: "Plugin Manifest 身份、名称、类型或版本不合法" },
   { rule: "a blank name", input: declarationManifest({ name: " " }), code: "plugin.manifest_invalid", message: "Plugin Manifest 身份、名称、类型或版本不合法" },
-  { rule: "an empty signature", input: declarationManifest({ publisher: { publisher_id: "molis", signature: "" } }), code: "plugin.manifest_invalid", message: "Plugin Manifest 身份、名称、类型或版本不合法" },
   { rule: "an unknown kind", input: declarationManifest({ kind: "service" }), code: "plugin.manifest_invalid", message: "Plugin Manifest 身份、名称、类型或版本不合法" },
   { rule: "no entrypoint", input: declarationManifest({ entrypoints: [] }), code: "plugin.entrypoint_missing", message: "Plugin 至少需要一个 entrypoint" },
   { rule: "an entrypoint for an unknown deployment", input: declarationManifest({ entrypoints: [{ deployment: "edge", entrypoint: "./entry.mjs" }] }), code: "plugin.entrypoint_missing", message: "同一部署环境只能声明一个有效 entrypoint" },
@@ -572,13 +567,15 @@ const SHAPE_RULES: ReadonlyArray<{ rule: string; input: unknown; code: ManifestC
   { rule: "permissions that are not a list", input: declarationManifest({ permissions: {} }), code: "plugin.permission_invalid", message: "Plugin permissions 必须为数组" },
   { rule: "a permission without a reason", input: declarationManifest({ permissions: [{ permission: "artifact:read" }] }), code: "plugin.permission_invalid", message: "Plugin permission 必须唯一并说明用途" },
   { rule: "a permission marked required (install means grant: no permission is optional)", input: declarationManifest({ permissions: [{ permission: "artifact:read", required: true, reason: "x" }] }), code: "plugin.permission_invalid", message: "Plugin permission 不再区分必需与可选：安装即授权，去掉 required" },
+  // Security review 12-05 item 4: read as the platform reads it, so a space before it or another letter case is no way past.
+  ...["service:terminal:run", "local:files", "sessions:read", "dir:write:d1", "space:use:all", " Service:terminal:run", "LOCAL:files", "\tsessions:read"].map(permission => (
+    { rule: `a platform-only capability ${permission} (X-3: only the person's stored allow gives it)`, input: declarationManifest({ permissions: [{ permission, reason: "x" }] }), code: "plugin.permission_invalid" as const, message: `${permission} 由平台按本人的同意记录，插件清单不能声明` })),
   { rule: "a permission twice", input: declarationManifest({ permissions: [ARTIFACT_PERMISSIONS[0], ARTIFACT_PERMISSIONS[0]] }), code: "plugin.permission_invalid", message: "Plugin permission 必须唯一并说明用途" },
   { rule: "surface:browser without origins", input: declarationManifest({ permissions: [{ permission: "surface:browser", reason: "Show a site" }] }), code: "plugin.permission_invalid", message: "surface:browser 的 origins 必须列出完整的网站来源（如 https://example.com），不带路径、查询串或片段" },
   { rule: "surface:browser with an origin that has a path", input: declarationManifest({ permissions: [{ permission: "surface:browser", reason: "Show a site", origins: ["https://example.com/docs"] }] }), code: "plugin.permission_invalid", message: "surface:browser 的 origins 必须列出完整的网站来源（如 https://example.com），不带路径、查询串或片段" },
   { rule: "origins on another permission", input: declarationManifest({ permissions: [{ ...ARTIFACT_PERMISSIONS[0], origins: ["https://example.com"] }] }), code: "plugin.permission_invalid", message: "只有 surface:browser 可以列出 origins" },
   { rule: "no capabilities object", input: declarationManifest({ capabilities: undefined }), code: "plugin.manifest_invalid", message: "capabilities 必须为对象" },
-  { rule: "capabilities.provides that is not a list of strings", input: declarationManifest({ capabilities: { provides: "x", consumes: [] } }), code: "plugin.manifest_invalid", message: "capabilities.provides 必须为非空字符串数组（可为空数组）" },
-  { rule: "capabilities.consumes with a blank entry", input: declarationManifest({ capabilities: { provides: [], consumes: [" "] } }), code: "plugin.manifest_invalid", message: "capabilities.consumes 必须为非空字符串数组（可为空数组）" },
+  { rule: "capabilities.provides that is not a list of strings", input: declarationManifest({ capabilities: { provides: "x" } }), code: "plugin.manifest_invalid", message: "capabilities.provides 必须为非空字符串数组（可为空数组）" },
   { rule: "artifacts.produces that is not a list", input: declarationManifest({ artifacts: { produces: "x", consumes: [] } }), code: "plugin.manifest_invalid", message: "artifacts.produces 必须为数组" },
   { rule: "an artifact type without an id", input: declarationManifest({ artifacts: { produces: [{ schema_version: 1 }], consumes: [] } }), code: "plugin.manifest_invalid", message: "类型必须声明 type ID 与正整数 schema_version" },
   { rule: "an artifact type with schema_version 0", input: declarationManifest({ artifacts: { produces: [], consumes: [{ artifact_type_id: "example.input", schema_version: 0 }] } }), code: "plugin.manifest_invalid", message: "类型必须声明 type ID 与正整数 schema_version" },

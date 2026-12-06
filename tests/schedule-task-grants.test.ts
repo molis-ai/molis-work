@@ -17,7 +17,7 @@ import { inboxManifest } from "@molis-ai/molis-work-plugin-inbox";
 import { goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { jellyManifest } from "@molis-ai/molis-work-plugin-jelly";
 import {
-  SCHEDULE_BRIEF_ROLE, SCHEDULE_PROJECT_DATABASE, SCHEDULE_READER_ROLE, SCHEDULE_TASK_GRANT_ACTIONS, createScheduleActionHandlers, createScheduleConversationTask,
+  SCHEDULE_BRIEF_ROLE, SCHEDULE_PROJECT_DATABASE, SCHEDULE_READER_ROLE, createScheduleActionHandlers, createScheduleConversationTask,
   createSchedulePlugin, createScheduleRouteHandlers, createScheduleTaskGrants, getScheduleConversationTask, handleScheduleTaskWakeup, roundRole, scheduleActions, scheduleAgentManifest,
   scheduleManifest, schedulePrompts, scheduledTaskRunner, scheduleTaskReads, type ScheduleActionPorts,
 } from "@molis-ai/molis-work-plugin-schedule";
@@ -97,11 +97,7 @@ test("PWA-148 every group's words have their English in the plugin's own transla
   }
 });
 
-test("Schedule consumes only the platform's list and clear of its tasks' grants; setting one is the person's alone", () => {
-  const consumed = new Set(scheduleManifest.capabilities.consumes);
-  assert.deepEqual(SCHEDULE_TASK_GRANT_ACTIONS.map(action => action.capability_id), [agentTaskGrantActions.list.capability_id, agentTaskGrantActions.clear.capability_id]);
-  for (const action of SCHEDULE_TASK_GRANT_ACTIONS) assert.ok(consumed.has(action.capability_id), `${action.capability_id} is consumed`);
-  assert.ok(!consumed.has(agentTaskGrantActions.set.capability_id), "the plugin never asks to write a grant");
+test("Schedule's task ids are the grant subject keys the platform accepts", () => {
   // A task's id is its subject key: the shape the platform accepts.
   const db = scheduleDatabase();
   const task = createScheduleConversationTask(db, { title: "晨报", instructions: "读", hour: 8, minute: 0, notify_important: true });

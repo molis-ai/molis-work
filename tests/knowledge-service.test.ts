@@ -6,7 +6,7 @@ import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { knowledgeActions, type KnowledgeListEntry, type KnowledgeListRequest, type KnowledgeListResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
-import { codingManifest, knowledgeCatalogMaterial, withKnowledgeTools } from "@molis-ai/molis-work-plugin-coding";
+import { knowledgeCatalogMaterial, withKnowledgeTools } from "@molis-ai/molis-work-plugin-coding";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { KnowledgeOrganizer, KnowledgeService, PLAIN_SECTION_CHARS, RoundBudget, grepLines, locateSections, outlineOf } from "@molis-ai/molis-work-service-knowledge";
 import { searchSourceKey } from "@molis-ai/molis-work-contracts/services/search";
@@ -27,10 +27,6 @@ async function fixture(t: import("node:test").TestContext) {
   return { ...f, knowledge, cards };
 }
 const HANDBOOK = ["试用手册的开头说明。", "", "# 准备", "安装 Molis Work。", "", "## 账号", "每人一个账号，编号 MW-0042。", "", "```", "# 这不是标题", "```", "", "# 反馈", "把试用反馈写进 Goal。"].join("\n");
-
-test("PRR-05 Coding consumes knowledge.list for the project catalog", () => {
-  assert.ok(codingManifest.capabilities?.consumes.includes(knowledgeActions.list.capability_id), "the real client refuses an action the Manifest does not consume");
-});
 
 test("PMAT-01 PMAT-38 the seven knowledge actions are reads every audience reaches through the directory", () => {
   const definitions = Object.values(knowledgeActions);

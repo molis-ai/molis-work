@@ -57,11 +57,12 @@ export function readArtifactDisplayFor({ store, localHost, hostReference }: {
     if (!versions.length) return () => undefined;
     const running = runningPluginTextIn({ store, localHost, projectId });
     const sourceFor = async (version: Identity): Promise<Source | null> => {
-      const source = await running({ plugin_id: version.producer_plugin_id, signature: version.producer_binding_signature });
+      // The platform binds every version to its producer's plugin UUID; one bound otherwise is no producer's, and borrows no words (PG-107).
+      if (version.producer_binding_signature !== version.producer_plugin_id) return null;
+      const source = await running({ plugin_id: version.producer_plugin_id });
       if (source) return source;
       // A shipped declaration's original label remains public if its word source is no longer running.
-      const manifest = PLATFORM_PLUGIN_REGISTRATIONS.find(row => row.manifest.plugin_uuid === version.producer_plugin_id
-        && row.manifest.publisher.signature === version.producer_binding_signature)?.manifest;
+      const manifest = PLATFORM_PLUGIN_REGISTRATIONS.find(row => row.manifest.plugin_uuid === version.producer_plugin_id)?.manifest;
       return manifest ? { manifest, reader: null } : null;
     };
     const sources = new Map<string, Promise<Source | null>>(), words = new Map<string, Words | undefined>();

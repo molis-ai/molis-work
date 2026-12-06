@@ -123,6 +123,7 @@
     "inbox.permission.judgments-write.reason": "Save Inbox next-step judgment results",
     "inbox.permission.journal-project.reason": "Record judgment results in item history",
     "inbox.permission.actions-delegate.reason": "Read Feed items, ask Pages to draft documents, and read judgment rules with your access",
+    "inbox.permission.connections-use.reason": "Read the original from the source accounts you connected when drafting a document",
     "inbox.actions.stage-read.title": "Read Inbox view",
     "inbox.actions.stage-read.description": "Reads current items, source summaries, and valid next-step suggestions. Keeps the item record even if its original source is gone.",
     "inbox.actions.actions-prepare.title": "Available Inbox actions",

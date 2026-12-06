@@ -47,7 +47,7 @@ function registry(now = () => new Date("2026-09-28T00:00:00.000Z")) {
   const definitions = new AgentDefinitions(new DatabaseSync(":memory:"), now);
   for (const agent of builtinAgents()) definitions.register(agentRegistration(agent.owner_id, agent.source, agent.manifest, agent.prompts));
   // A plugin's Agent comes with its running definition (PG-051): Coding's, as its definition registers it.
-  definitions.register(agentRegistration(codingManifest.plugin_uuid, { kind: "plugin", plugin_id: codingManifest.plugin_uuid, plugin_version: codingManifest.version,
+  definitions.register(agentRegistration(codingManifest.plugin_uuid, { kind: "plugin", plugin_id: codingManifest.plugin_uuid,
     title: codingManifest.name, state: "enabled" }, codingManifest.agent!, codingPrompts), "coding-install");
   return definitions;
 }
@@ -370,8 +370,8 @@ test("SKC-12: Skill use history retains the accepted reference after uninstall",
   const db = new DatabaseSync(":memory:");
   try {
     const store = new AgentDefinitions(db).skills;
-    const ref = { source: { kind: "plugin" as const, plugin_id: "884fd18d-8ea6-41e0-a481-49b57b410149", plugin_version: "1.0.0", publisher_signature: "signer" },
-      skill_id: "review", version: 1, install_id: "install", installation_generation: "generation" };
+    const ref = { source: { kind: "plugin" as const, plugin_id: "884fd18d-8ea6-41e0-a481-49b57b410149" },
+      skill_id: "review", install_id: "install" };
     store.set("project-a", "install", "review", "manual", 0, "person");
     store.recordUse({ ref, name: "Review", scope_ref: "project-a", caller: "assistant", run_ref: "round-1", at: "2026-11-08T10:00:00.000Z" });
     store.forget("project-a", "install");
@@ -386,7 +386,7 @@ test("AgentDeclarations preserves body_by_locale on prompts and methods across d
   const pluginId = "1dfe1dc3-9109-40a1-8fe2-11111ee3879e";
   declarations.remember("install-1", {
     owner_id: pluginId,
-    source: { kind: "plugin", plugin_id: pluginId, plugin_version: "1.0.0", title: "Localized Plugin", state: "enabled" },
+    source: { kind: "plugin", plugin_id: pluginId, title: "Localized Plugin", state: "enabled" },
     prompts: [
       {
         prompt_id: "summarize",

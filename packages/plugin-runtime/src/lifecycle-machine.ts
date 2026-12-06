@@ -5,7 +5,7 @@ import { defineStateMachine, stateMachineErrors } from "@molis-ai/molis-work-plu
 /**
  * The lifecycle of one installation, declared with the same helper plugin authors use (specs/state-machine-platform SMP-20):
  * its states and families are the public vocabulary's, its transitions are the ones the Runtime performs. No state is terminal:
- * an uninstalled installation can be installed again.
+ * an uninstallation can be installed again.
  */
 export const PLUGIN_LIFECYCLE_MACHINE = defineStateMachine({
   machine_id: "platform.plugin-runtime.lifecycle",

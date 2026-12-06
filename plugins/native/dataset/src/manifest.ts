@@ -23,7 +23,7 @@ export const datasetManifest: PluginManifest = {
   name: "Dataset",
   summary: "做表格，导入 CSV，可回到旧版。", summary_text: { key: "dataset.directory.summary" },
   kind: "native",
-  publisher: { publisher_id: "molis", signature: "official-dataset-binding" },
+  publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: localizeManifestPermissions([
     { permission: "storage:private", reason: "本机数据表库" },
@@ -49,7 +49,7 @@ export const datasetManifest: PluginManifest = {
     { route_id: "dataset.snapshot", method: "POST", path: "/datasets/:id/versions", max_body_bytes: DATASET_BODY_BYTES },
     { route_id: "dataset.rollback", method: "POST", path: "/datasets/:id/rollback", max_body_bytes: DATASET_BODY_BYTES },
   ],
-  capabilities: { provides: [], consumes: [] },
+  capabilities: { provides: [] },
   artifacts: {
     produces: [{ artifact_type_id: DATASET_ARTIFACT_TYPE_ID, schema_version: DATASET_ARTIFACT_SCHEMA_VERSION, title: "数据表", title_text: { key: "dataset.artifacts.type-title" },
       preview: { capability_id: "dataset.artifacts.preview", version: 1 }, pin: { capability_id: "dataset.artifacts.pin", version: 1 },

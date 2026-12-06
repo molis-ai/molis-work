@@ -13,7 +13,7 @@ import { homeProbePlugin, probePlugin } from "./fixtures/probe-plugin.js";
 
 const denied = (error: unknown) => error instanceof ActionError && error.code === "plugin.in_process_denied";
 
-test("RAC-996 S-75 the project's and the Home's Runtime run the Host's fixtures and refuse any other unsigned code in the process", { timeout: 60_000 }, async t => {
+test("RAC-996 S-75 the project's and the Home's Runtime run the Host's fixtures and refuse other unadmitted code in the process", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "in-process-host-"));
   const project = await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "进程内", actor_id: "owner" }));
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });

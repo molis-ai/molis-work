@@ -44,10 +44,9 @@ export function createHomeInstallationScope(options: {
 }
 
 const releaseIdentity = (manifest: PluginManifest) =>
-  JSON.stringify([manifest.plugin_uuid, manifest.publisher.publisher_id, manifest.publisher.signature, manifest.version, pluginManifestDigest(manifest)]);
+  JSON.stringify([manifest.plugin_uuid, pluginManifestDigest(manifest)]);
 const hasRelease = (manifest: PluginManifest, record: PluginInstanceRecord) => manifest.plugin_uuid === record.plugin_id
-  && manifest.publisher.publisher_id === record.publisher_id && manifest.publisher.signature === record.publisher_signature
-  && manifest.version === record.version && pluginManifestDigest(manifest) === record.manifest_digest;
+  && pluginManifestDigest(manifest) === record.manifest_digest;
 
 type ScopedCheck = { active: boolean; projectId: string | null; identity: string } & (
   { system: readonly ActionReference[] }
@@ -70,7 +69,7 @@ function startingManifests(catalog: SurfaceInstallCatalog, scope: "home" | "proj
 /** The kept package of a sandboxed installation, or `null` when it is not on disk; a package that is there but does not read refuses. */
 function keptPackage(packages: PluginPackageStore | undefined, record: PluginInstanceRecord) {
   try {
-    return packages?.load(record.plugin_id, record.publisher_signature, record.version);
+    return packages?.load(record.plugin_id, record.package_digest);
   } catch (error) {
     if (error instanceof ActionError && error.code === "plugin.package_missing") return null;
     throw error;
@@ -89,7 +88,7 @@ function installedActions(catalog: SurfaceInstallCatalog, candidate: PluginManif
     // A plugin of the Host's build runs over its record at the build's Manifest whatever release the record holds (followHostBuild,
     // docs/releases/POLICY.md §7), so its declared actions are the build's; a built-in release left by an earlier build is not refused.
     const sandboxed = record.execution === "sandbox";
-    const followed = !sandboxed && planned?.publisher.signature === record.publisher_signature ? planned : undefined;
+    const followed = !sandboxed ? planned : undefined;
     const source = followed ?? (archived && hasRelease(archived, record) ? archived : planned && hasRelease(planned, record) ? planned : undefined);
     if (source && (source.kind !== "app" || source.actions?.length || !sandboxed)) {
       return (source.actions ?? []).filter(action => action.action.scope === scope);
@@ -108,7 +107,7 @@ function installedActions(catalog: SurfaceInstallCatalog, candidate: PluginManif
   });
 }
 
-/** Runtime and signed-package confirmation ask the same complete declaration directory. */
+/** Runtime and package confirmation ask the same complete declaration directory. */
 export function assertSurfacePresentation(candidate: PluginManifest, catalog: SurfaceInstallCatalog, runtime?: object, rollback = false) {
   if (candidate.presentation === undefined) return;
   const seen = checks.getStore();

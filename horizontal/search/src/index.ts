@@ -481,6 +481,8 @@ async function openSearchHit(options: Pick<SearchServiceOptions, "index" | "pers
   access: SearchAccess, input: SearchOpenRequest): Promise<SearchOpenResponse> {
   const hit = decodeSearchHitId(input.hit_id);
   const hit_id = input.hit_id;
+  // A plugin opens only what its own space holds (batch 113 P3), as `searchScope` keeps its query there.
+  if (access.caller.audience === "plugin" && hit.project_id !== access.caller.project_id) return { state: "unavailable", hit_id, reason: "这条结果属于其他项目" };
   if (hit.project_id && hit.project_id !== access.caller.project_id) {
     // The person's own space answers them from any project, and so does every other project of this Home when the person acts directly
     // (BLIND-21), each read with the person's own access to it (its owner refuses a project that is not open). Nothing of another project
@@ -677,7 +679,8 @@ function searchScope(caller: ActionCallContext, scope: SearchScope | undefined):
   // Every project of this Home is the person's own reach from ⌘K, and only theirs: an agent, workflow, MCP client, plugin page or
   // background task keeps the scopes it had (C-11).
   if (chosen === "everywhere" && !(caller.audience === "user" && isDirectHuman(caller))) throw new ActionError("actions.forbidden", "只有本人能跨项目搜索");
-  return { project: chosen !== "personal" && !!caller.project_id, personal: chosen !== "project", elsewhere: chosen === "everywhere" };
+  // A plugin works in the one space it runs in: it searches that space only, never the person's Home-wide content (batch 113 P3).
+  return { project: chosen !== "personal" && !!caller.project_id, personal: chosen !== "project" && caller.audience !== "plugin", elsewhere: chosen === "everywhere" };
 }
 
 function inSearchScope(source: SourceView, scoped: Scoped, personalSpace: string | undefined): boolean {

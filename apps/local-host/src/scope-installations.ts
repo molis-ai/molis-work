@@ -31,7 +31,7 @@ export interface ScopeInstallation extends InstalledPluginEntry {
 /** Installation identity, including its current state, is rechecked after any asynchronous permission check. */
 function currentInstallation(record: PluginInstanceRecord, current: () => PluginInstanceRecord | null): () => void {
   const identity = (value: PluginInstanceRecord) => [value.install_id, value.installation_generation, value.plugin_id, value.version,
-    value.publisher_signature, value.manifest_digest, value.state, value.grants];
+    value.manifest_digest, value.state, value.grants];
   const expected = identity(record);
   return () => {
     const now = current();
@@ -48,7 +48,7 @@ function currentWords(record: PluginInstanceRecord, supervisors: readonly (Plugi
   for (const supervisor of supervisors) {
     const source = supervisor?.activeInstance?.(record.plugin_id)?.source?.();
     if (source && source.activation.install_id === record.install_id && source.activation.installation_generation === record.installation_generation
-      && source.manifest.version === record.version && source.manifest.publisher.signature === record.publisher_signature
+      && source.manifest.version === record.version
       && pluginManifestDigest(source.manifest) === record.manifest_digest) return pluginTextReader(source.activation);
   }
   return registeredInstallationText(record);
@@ -56,7 +56,7 @@ function currentWords(record: PluginInstanceRecord, supervisors: readonly (Plugi
 
 /**
  * The installations a call reaches, read once: the Home's and, with a project, the project's. A project installation shadows the same
- * identity's Home installation; two publishers remain distinct. The Skill catalog and the AI kit's reporters read the same list.
+ * UUID's Home installation. The Skill catalog and the AI kit's reporters read the same list.
  */
 type ScopeSnapshot = { reference?: LocalHostProjectReference; installations: ScopeInstallation[] };
 
@@ -74,7 +74,7 @@ export async function scopeInstallationsFor(source: ProjectPluginHost, projectId
   return collectInstallations(source, homeRows, reference, projectRows);
 }
 
-/** Recommendations reuse the catalog's installation readers without preparing a project or reconciling publishers. */
+/** Recommendations reuse the catalog's installation readers without preparing a project or loading the action directory. */
 export async function observedScopeInstallations(source: ProjectPluginHost, reference: LocalHostProjectReference): Promise<ScopeSnapshot> {
   const home = source.homePlugins();
   const ready = await home?.ready({ start: false }).then(() => true, () => false);
@@ -203,15 +203,10 @@ export async function keptUninstalled(source: ProjectPluginHost, reference: Loca
   return [...home, ...project];
 }
 
-/**
- * Who an installation is, as the AI kit names a plugin source (§4.5): from the install record and its verified Manifest, never from what
- * a plugin says. `localKey` is this Home's own publisher key. Where it runs is the only difference the source carries (batch 113 X-1a:
- * no trust tiers): code the Host runs itself, a package this Home made, or another package.
- */
-export function kitPluginSource(record: PluginInstanceRecord, manifest: PluginManifest | undefined, context: { localKey: string | null }, title = manifest?.name ?? record.plugin_id): Extract<KitSource, { kind: "plugin" }> {
+/** The install record supplies the identity and publisher shown in the kit. */
+export function kitPluginSource(record: PluginInstanceRecord, manifest: PluginManifest | undefined, title = manifest?.name ?? record.plugin_id): Extract<KitSource, { kind: "plugin" }> {
   return { kind: "plugin", plugin_id: record.plugin_id, title, version: record.version, install_id: record.install_id,
-    publisher_label: manifest?.publisher.publisher_id ?? record.publisher_id,
-    trust: record.execution !== "sandbox" ? "host" : record.publisher_signature === context.localKey ? "home_local" : "pinned" };
+    publisher_label: manifest?.publisher.publisher_id ?? record.publisher_id };
 }
 
 // An installation that does not run here (the Home row of a plugin that runs in the partitions) has no live Manifest; it is named by the declaration it was installed with, which the build

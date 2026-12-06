@@ -35,7 +35,7 @@ export const platformDomEventsContract = {
  * packages, must be split. The longest complete owner prefix wins. Every plugin gets the same treatment and this table
  * names none of them (ac-artifacts A4, PG-096). Platform owners use only the prefixes below.
  */
-// A signed component command can also declare a local ui_event. Only its installation's stage receives
+// A packaged component command can also declare a local ui_event. Only its installation's stage receives
 // plugin:<plugin_id>/<ui_event> after the Host accepts the submit. The event carries no payload and does not bubble.
 export const DOM_EVENT_PREFIXES = ["molis-work:", "molis:"] as const;
 
@@ -572,8 +572,8 @@ export const DOM_EVENTS = [
   },
   {
     name: "molis:skill-redo", kind: "announcement", owner: "skill-picks", on: "document",
-    detail: "{ reply, named: Array<{ ref: SkillRef, name }> }",
-    summary: "The person asked for the round marked reply to run again with exactly these Skills and no automatic ones (an empty list: without Skills). The page that asked starts the round; nothing was changed in the Skill settings by this.",
+    detail: "{ reply, named: Array<{ ref: SkillSelection, name }> }",
+    summary: "The person asked for the round marked reply to run again with these Skills (plugin UUID and Skill ID) and no automatic ones (an empty list: without Skills). The page that asked starts the round; nothing was changed in the Skill settings by this.",
   },
   {
     name: "molis:surface-focus", kind: "request", owner: "context-actions", on: "element", bubbles: true,

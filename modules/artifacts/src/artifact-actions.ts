@@ -20,10 +20,7 @@ const imported = object({ artifact_id: id, version, title: text, reused: { type:
   ["artifact_id", "version", "title", "reused", "url", "warnings", "text_available"]);
 const sources = { enum: ["notion", "feishu", "lark", "google-docs"] };
 const read = ["artifacts:read"], write = [...read, "artifacts:write"];
-const subjectDefinition = defineSubjectContextAction("artifacts.subject.read", 1, ARTIFACT_SUBJECT_KIND, "固定版本成果", read);
-const subject: typeof subjectDefinition = { ...subjectDefinition,
-  // Plugins read Artifacts through their own SDK with its consumption contracts, never through the subject reader.
-  action: { ...subjectDefinition.action, audiences: ["user", "agent", "workflow", "mcp"], plugin: false } };
+const subject = defineSubjectContextAction("artifacts.subject.read", 1, ARTIFACT_SUBJECT_KIND, "固定版本成果", read);
 /**
  * A local file: a text document by its `content`, any other file by its original (A3). The original's bytes come inline as
  * `data_base64` (at most 6 MB), or, left out, from the file the Host was given for this import (`ActionCallContext.original_file`,

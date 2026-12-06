@@ -127,7 +127,7 @@
 | 种类 | 谁装配 | 项目里「添加或移除」怎样生效 |
 | --- | --- | --- |
 | Runtime 内置插件（20 个内置插件全部经 Plugin Runtime 装配，包括 Coding、Diff、Git、Goals、Feed、Inbox、Todo、Pages、Risk 等；Shelf 已于第 44B 批收归纯平台部件 `modules/shelf`，创作台已于第 47 批收归 `horizontal/plugin-studio`，均不再是插件） | `apps/local-host/src/project-plugins.ts` 按各包登记统一装配（Home 级由 `apps/local-host/src/home-plugins.ts` 装配）；对该项目第一次发现或调用动作时（`prepareProjectPlugins`）一起启动；Host 自己调纯平台系统动作（`actionClient(reference, false)`）不触发这一步，不会因此启动插件 | 成员关系在目录库维护（`projects.plugins.set@1`）；Runtime 管安装与启停状态机 |
-| 创作台生成与签名安装的插件 | `apps/local-host/src/installed-plugin-host.ts`（`lifecycle`）管安装记录与批准，插件跑在项目监督器（`project-plugins.ts`）那同一套平台上，代码在 ExtensionHost 里运行（第 113 批 X-2a）；已安装的在同一时机恢复 | Molis Work 安装单或设置调用安装动作。设置负责启停、卸载与恢复已安装版，升级失败时由 Runtime 和宿主恢复原版 |
+| 创作台生成与从包安装的插件 | `apps/local-host/src/installed-plugin-host.ts`（`lifecycle`）管安装记录与批准，插件跑在项目监督器（`project-plugins.ts`）那同一套平台上，代码在 ExtensionHost 里运行（第 113 批 X-2a）；已安装的在同一时机恢复 | Molis Work 安装单或设置调用安装动作。设置负责启停、卸载与恢复已安装版，升级失败时由 Runtime 和宿主恢复原版 |
 
 下表是 Plugin Runtime 管理这两类插件的链路：
 
@@ -157,7 +157,7 @@
 
 **守住它的用例**：`tests/plugin-upgrades.test.ts`、`tests/plugin-platform-composition.test.ts`、`tests/plugin-events.test.ts`、`tests/plugin-release-artifact.test.ts`、`tests/installed-plugin-host.test.ts`、`tests/system-search-lifecycle.test.ts`、`tests/side-panel-platform.test.ts`、`tests/plugin-model-service.test.ts`、`tests/home-plugin-platform.test.ts`、`tests/home-plugin-private-store.test.ts`、`tests/home-plugin-model-lifecycle.test.ts`。
 
-本人从项目发起 `skills.import.confirm@1` 后，`apps/local-host/src/plugin-trust-actions.ts` 经当前项目的动作客户端调用确切的 `plugin-install` 提供方和 `plugins.local_packages.sign@1`。签名在预检和授权检查通过后使用 Home 发布身份。返回的预览由 `apps/local-host/src/plugin-install-service.ts` 按原项目和操作者回取，再消费一次完成确认。安装到 Home 的包也保留发起项目。详见 [场景与页面合同 §6.6](../../specs/scene-and-page-contract/spec.md#66-平台签名入口只给内容包)。
+本人从项目发起 `skills.import.confirm@1` 后，`apps/local-host/src/plugin-trust-actions.ts` 使用当前项目、操作人和授权构造普通内容包并申请安装预览。返回的预览由 `apps/local-host/src/plugin-install-service.ts` 按原项目和操作者回取，再消费一次完成确认。安装到 Home 的包也保留发起项目。详见 [场景与页面合同 §6.6](../../specs/scene-and-page-contract/spec.md#66-内容包的安装预览)。
 
 **现状与缺口**
 
@@ -265,7 +265,7 @@
 | 6 | 启动 Web 宿主 | `apps/desktop/launchers/web/server.ts`，`molis-work-web`（`apps/local-host/src/web-server.ts`） | Home → 常驻服务；本机内部控制令牌写进 Home（供 CLI、MCP、桌面壳等非浏览器通道使用；浏览器页面使用独立页面会话 cookie + `x-molis-work-page-session`） | 控制令牌（内部通道）／页面会话（浏览器）；回环地址 | 不再支持 `--db`、`--project-id`、`--demo`，直接报错 | 令牌文件 `{home}/config/web-control-token` |
 | 7 | 数据库版本 | `packages/storage/src/sqlite-baseline.ts`（`openBaselineHomeSqlite` 的只读预检、`applySqliteBaseline`） | `openBaselineHomeSqlite` 打开一个 Home 库时先只读核对版本与结构（热日志库交给可写打开做 SQLite 崩溃恢复后核对）→ 空库建当前基线；同版本且基线表齐全才放行。先只读预检再开可写连接是**这个 wrapper 的行为**；直接 `openHomeSqliteDatabase` 之后再 `applySqliteBaseline` 的八处直接打开路径没有全部调整成这个顺序（例如 `apps/local-host/src/agent-definitions/agent-declarations.ts:25-26`），它们的保证只是 apply 在已有连接上核对版本与基线表 | 无 | 版本不同（高或低）或有表无版本：`storage.schema_version_mismatch`；同版本但基线表缺失或形状不同：`storage.schema_structure_mismatch`；打开路径都只拒绝、不升级 | 无 |
 | 8 | 项目命令 | `apps/local-host/src/cli-host.ts` → `cli-project.ts`（`runV1CliScoped`）→ `apps/cli/src/command-dispatch.ts` | 仅保留平台通用审阅命令 `v1 review-request`、`v1 review-decide` → 平台审批动作（`project.approvals.request.read@1`、`project.approvals.request.decide@1`）；原写死的 7 个 Goals 命令（`init`、`snapshot`、`active-goal`、`goal-tree-*`）已随第 44 批删除（PEQ-15，D6b），不留旧名 | 进程内的 `LocalHost`（已登记且常驻宿主在线时转发），直接打开 `--db` 指的项目库，以受保护审阅管理调用者（本机这个人，出处 `management`）调用；命令的 JSON 必须带这条命令绑定的 `project_id`；`--project <项目 ID 或名称>` 经目录库找到项目库（先按 ID，同名多个即拒绝并列出各自 ID，BLIND-15），或 `--db` 直接给库路径，二者必有其一、都给时须指同一个库；没有默认路径（W2-04，不再按当前目录猜）；一条命令是一次操作，`runV1CliScoped` 给它一个调用编号，命令里的调用同号 | `--project` 与 `--db` 都没给（缺值、空白，或后面紧跟另一个以 `--` 开头的旗标，都算没给）：`需要 --project …或 --db PATH …`；目录库里没有这个项目：`actions.missing`；同名多个：`actions.subject_ambiguous`（列出各自 ID）；两个都给却不是同一个库：`actions.scope_mismatch`；路径下没有库：`Molis Work 数据库不存在` | 平台项目审批与对应动作主人的事件 |
-| 9 | 插件开发 | `tooling/plugin-cli/src/main.ts` → `apps/local-host/src/local-plugin-development.ts` 的 `developInPrivateHost` | 插件目录 → 在隔离的开发库里安装、启动、渲染、卸载 | 显式 `allow_unsigned_development`；状态目录必须是带标记的空目录 | 非空普通目录拒绝 | 开发库不进用户项目 |
+| 9 | 插件开发 | `tooling/plugin-cli/src/main.ts` → `apps/local-host/src/local-plugin-development.ts` 的 `developInPrivateHost` | 插件目录 → 在隔离的开发库里安装、启动、渲染、卸载 | 只在为开发门造的宿主里跑；状态目录必须是带标记的空目录 | 非空普通目录拒绝 | 开发库不进用户项目 |
 | 10 | 卸载 | `apps/local-host/src/installer/uninstall.ts`（`MolisWorkUninstallService`），命令 `molis-work uninstall` | 预览 → 确认 | 普通卸载保留用户项目、目录库、备份与日志；清除用户数据是另一次确认，要求完全相同的目录和项目数 | `installer.uninstall.conflict`、`installer.uninstall.plan_missing` | `{home}/config/uninstall.json` 回执 |
 
 **守住它的用例**：`tests/install.test.ts`、`tests/uninstall.test.ts`、`tests/uninstall-catalog.test.ts`、`tests/runtime-integration.test.ts`、`tests/plugin-runtime-integration.test.ts`、`tests/release-assets.test.ts`、`tests/installer-symlink-dependencies.test.ts`、`tests/cli-protocol.test.ts`（一条命令一个调用编号）。
@@ -277,7 +277,7 @@
 - 插件本身的升级是链 4 的第 10 行。随 Host 带来的 Runtime 内置插件（宿主构建拥有的代码）在 Host 启动时把安装记录改成 Host 带来的构建的清单（版本更高、更低或同版本改了内容都一样，不恢复旧发行物），授权与其他插件同一规则：安装即授权，授权是新 Manifest 声明的全部（[POLICY.md](../releases/POLICY.md) 第 7.8 节）；其余的升级要在插件市场确认（`PluginSupervisor.upgradeCandidates`，它不列内置插件）。
 - `installMolisWorkHome` 不清理旧版本的发行目录；新版本只是另起 `{home}/releases/<版本>` 并改写启动器。
 - 整个 Home 的备份与恢复（决定 20）已实现：`molis-work home snapshot`（Host 运行时经 Host 在线、否则在 Home 写锁下离线）与 `home restore`（只离线、要求写锁，`--recover` 向前完成）在 `apps/local-host/src/home-backup.ts`，按目录整体复制，不读 `homeStores()`；步骤 10 的 `uninstall --purge-user-data` 亦按同一登记表覆盖所有已登记库与目录，并按目录与项目数确认。
-- 本地签名插件安装（决定 11）已实现：`molis-work plugin` 支持 `validate`、`create`、`pack`、`pack-content`、`pack-bundled`、`identity`、`sign`、`verify`、`dev` 与 `install`（`tooling/plugin-cli/src/cli.ts`），设置页亦经 `plugins.install.preview@1` 与 `plugins.install.confirm@1` 验签（只证明包没被改过、同一插件出自同一把钥匙，不固定发布者）并在隔离沙箱进程运行。
+- 本地插件包安装（决定 70）已实现：`molis-work plugin` 支持 `validate`、`create`、`pack`、`pack-content`、`pack-bundled`、`dev` 与 `install`（`tooling/plugin-cli/src/cli.ts`），设置页亦经 `plugins.install.preview@1` 与 `plugins.install.confirm@1` 按插件 UUID 和整包摘要识别内容。有变化时由本人确认替换，代码在隔离的扩展进程中运行。
 
 ## 10. 例外登记
 
@@ -308,7 +308,7 @@
 | 设置 › 助理：`POST /api/assistant/rules`、`/rules/remove` | 同一 HTTP 入口直接调 `AssistantFollowUps`，另有 `apps/local-host/src/assistant/assistant-rule-actions.ts` 的 `assistant.rules.add`／`assistant.rules.remove` 走现有写入动作和确认 | 规则由助理的 Home 存储持有。页面可按原 ID 修改，现有 `add` 动作只添加 | 接入时核对编辑与添加的区别，保持各入口的本人决策和现有确认边界 |
 | 侧栏浏览器的站点授权：`POST /api/browser/sites`（允许、拦截或忘记某个网站）、`POST /api/browser/assistant`（助理能否使用侧栏浏览器） | `apps/local-host/src/browser/browser-http.ts`，数据在 `{home}/browser/sites.json`（`BrowserSiteDecisions`，`apps/local-host/src/browser/browser-surfaces.ts`） | 这是助理在侧栏浏览器里用哪些网站的授权，与对外接入授权同类：必须是本人的决定，助理不能给自己授权 | 与对外接入授权一行相同 |
 | Runtime 插件的运维：`POST /api/plugins/<插件 id>/restart`、`/release-quarantine`、`/upgrade`，`POST /api/plugins/runtime/events/recover` | `apps/local-host/src/project-plugin-http.ts`（`handleProjectPluginHttp`，不认识任何插件）把请求交给 `apps/local-host/src/plugin-route-operations.ts` 的 `dispatchRuntimePluginRoute`（不认识任何插件：重启、解除隔离、升级、未运行的 503、视图版本号、已声明路由的分发；属于某个插件或项目输入图的部分经钩子由调用方给），它调 `PluginSupervisor.restart` 与 `PluginSupervisor.upgrade`（`packages/plugin-runtime/src/supervisor.ts`，经 `apps/local-host/src/plugin-platform.ts` 的平台对象）；`apps/local-host/src/plugin-event-http.ts`（`handlePluginEventHttp`）调 `PluginEventBus.recover`（`packages/plugin-runtime/src/events.ts`） | 重启、解除隔离和升级是人对已装插件的运维决定（升级换版本、解除隔离让被隔离的插件重新运行）；`recover` 是人对「结果未知」的事件投递选择重试或跳过。都要求 POST 确认，处理器在 Host 的监督器与事件总线里，不属于某个插件 | 插件运维成为只对 `user` 受众开放的系统动作（升级与重启带预览、确认配对），或助理需要代用户升级插件时；在此之前保持 |
-| typed 能力注册表 | 已删除：`packages/kernel/src/capability-registry.ts`（`CapabilityRegistry`）只收带 `action` 的定义，`apps/local-host/src/local-host.ts` 只有 `registerAction` 一个登记口 | 已定（N-12，决定 1）对外只走动作；`agent.*`（`packages/contracts/src/services/agent-host.ts`）、调度与工作区的宿主能力先后转成动作，R8「删 typed 通道」删掉了 `HostCapabilityDefinition`、`register` / `registerCapability` 与插件的 `services.capabilities`，门禁（`typedCapabilities`）数字为 0 且不许再加；`services.model`（W3-06 E）是插件服务（`PluginHostServices.model`），不经注册表 | Goals 的十四个 typed 桥已删除（PR-5/8）；注册表里没有 typed 条目由 `tests/typed-registry-inventory.test.ts` 核对（PR-9）。工作区读只剩动作 id（W2-09），Git、Coding 经 `capabilities.consumes` 与 `workspace:read` 调它（见 [PLUGIN-PLATFORM §3](../platform/PLUGIN-PLATFORM.md)「插件调用宿主动作」） |
+| typed 能力注册表 | 已删除：`packages/kernel/src/capability-registry.ts`（`CapabilityRegistry`）只收带 `action` 的定义，`apps/local-host/src/local-host.ts` 只有 `registerAction` 一个登记口 | 已定（N-12，决定 1）对外只走动作；`agent.*`（`packages/contracts/src/services/agent-host.ts`）、调度与工作区的宿主能力先后转成动作，R8「删 typed 通道」删掉了 `HostCapabilityDefinition`、`register` / `registerCapability` 与插件的 `services.capabilities`，门禁（`typedCapabilities`）数字为 0 且不许再加；`services.model`（W3-06 E）是插件服务（`PluginHostServices.model`），不经注册表 | Goals 的十四个 typed 桥已删除（PR-5/8）；注册表里没有 typed 条目由 `tests/typed-registry-inventory.test.ts` 核对（PR-9）。工作区读只剩动作 id（W2-09），Git、Coding 经 `services.actions` 与 `workspace:read` 调它（见 [PLUGIN-PLATFORM §3](../platform/PLUGIN-PLATFORM.md)「插件调用宿主动作」） |
 | CLI 进程内宿主 | `apps/local-host/src/cli-project.ts` | 命令行在没有常驻服务的机器上也要能处理本地项目数据库 | 命令行已改走平台通用审批动作（`project.approvals.request.read@1`／`project.approvals.request.decide@1`）；Home 已登记且连接的项目经受保护常驻管理网关执行；未连接或未登记时才保留进程内执行，明确拒绝、取消和结果未知不回退（W3-07 PR-7） |
 
 
@@ -346,10 +346,10 @@
 | --- | --- | --- |
 | `POST /settings` | 创作台的项目私有存储保存已配置模型的提供方与模型标识 | 选择须匹配现有模型目录 |
 | `POST /builds` | 创作台创建构建记录并启动设计作业 | 固定项目、现有模型检查与任务归属 |
-| `POST /builds/<id>/action` | 创作台处理范围、选择、意见、组件、检查、暂停、续跑、撤销和删除。启用依赖插件交项目目录，发布交创作台发布流程，生成签名包 | 保持所见 revision 和同一构建的执行令牌 |
+| `POST /builds/<id>/action` | 创作台处理范围、选择、意见、组件、检查、暂停、续跑、撤销和删除。启用依赖插件交项目目录，发布交创作台发布流程，生成插件包 | 保持所见 revision 和同一构建的执行令牌 |
 | `POST /builds/<id>/call` | 按界面组件的 `read` 或 `submit` 绑定，把操作交给创作台试用或验收沙箱 | 构建、试用身份、操作声明与取消沿现行核对 |
-| `POST /api/host/plugin-page-install` | 外壳安装单以本人身份调用 `plugins.install.preview@1` 与 `plugins.install.confirm@1`。安装提供方验签、核对签名发布者和范围，监督器按所选权限启动，由 Runtime 记安装状态 | 外壳收密钥，宿主封存；关页或换版检查原授权 |
-| `POST …/installed/repair` | 损坏卡经项目的受保护入口调用 `plugins.installed.repair@1`（个人空间的 `plugins.home.installed.repair@1` 已于第 109-3 批删除）。宿主核对原安装、发布者和 Manifest 摘要，重读签名包并按原批准恢复 | 目标固定到安装身份、版本、摘要与范围。卸载沿用设置中的保留或删除数据选择 |
+| `POST /api/host/plugin-page-install` | 外壳安装单以本人身份调用 `plugins.install.preview@1` 与 `plugins.install.confirm@1`。安装提供方核对包内容、UUID 和分区，监督器按所选权限启动，由 Runtime 记安装状态 | 外壳收密钥，宿主封存；关页或换版检查原授权 |
+| `POST …/installed/repair` | 损坏卡经项目的受保护入口调用 `plugins.installed.repair@1`（个人空间的 `plugins.home.installed.repair@1` 已于第 109-3 批删除）。宿主核对原安装、发布者和 Manifest 摘要，重读插件包并按原批准恢复 | 目标固定到安装身份、版本、摘要与范围。卸载沿用设置中的保留或删除数据选择 |
 | `POST /api/plugins/<id>/call` | 已装页面由 `installed-plugin-http.ts` 或 `home-plugin-http.ts` 转给对应 Runtime，执行插件已声明的操作 | 页面授权绑定确切安装与范围。同编号的 Home 和项目安装各自读写自己的数据 |
 | 首次读取创作台 | `ensureStudio` 初次打开时，创作台初始化会恢复已持久化的构建，先把旧活动阶段标记暂停，再从原检查点续跑 | 把初始化恢复与普通状态、预览、下载及事件流分开盘点，避免一次读取另起一轮恢复 |
 
@@ -411,7 +411,7 @@ B9 其余三组的写入已接入动作，见 §10.1.1；插件创作台一组�
 | # | 环节 | 归谁 | 输入 → 输出 | 身份与权限 | 失败时 | 事件与记录 |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 引用证据 | 平台认可的核对报告（`acceptance.reports.submit@1`：`apps/local-host/src/acceptance-actions.ts` 委托核对，`modules/acceptance/src/service.ts` 定层级；第 44 批起 Goals 不再自己核对） | `run_id` 加本会话一轮里被引用的命令 `call_id` → 由平台判定这份报告能不能算机器核过 | 调用者是 Agent 或 workflow；会话由 Host 绑定，不从输入读 | 认可自己的错误码 | 认可库里的核对记录 |
-| 2 | 动作入口 | `agent.evidence.check@1`，合同在 `packages/contracts/src/services/agent-host.ts` | 上面两项 → 事实 | 受众只有 `agent`／`workflow`（`plugin: false`）；项目 scope，`scheduling: "concurrent"` | 未绑定会话、插件或本人调用 → 拒绝 | 读取；成功不留行 |
+| 2 | 动作入口 | `agent.evidence.check@1`，合同在 `packages/contracts/src/services/agent-host.ts` | 上面两项 → 事实 | 受众是 `agent`／`workflow`，插件按 Agent 动作的受众规则看得到它，由处理器拒绝（插件和没有绑定会话的调用一律拒绝）；项目 scope，`scheduling: "concurrent"` | 未绑定会话、插件或本人调用 → 拒绝 | 读取；成功不留行 |
 | 3 | 核对范围 | `horizontal/agent-host/src/recovery-actions.ts` 的 `checkEvidence`：只认可信上下文里的 `runtime_session_id`，逐 Runtime 读这一轮 | 会话加 `run_id` → 这一轮的会话与 owner | 会话不属于调用者项目或这一轮不在这会话里就继续找；读失败单独保留，不当成「不是这轮」 | 找不到这一轮 `agent.run_unknown`；读不到会话 `agent.capability_unavailable` | 无 |
 | 4 | 给事实 | 同一处理器：读这一轮的命令回执与执行记录，给「有没有回执、退出码、超时／取消、之后有没有再改文件」 | 回执 → 事实，不返回输出、不再跑命令 | 返回前再 `beforeEffect()` 与权限尾检 | 没有回执的引用答 `recorded: false`，不写成成功 | 无 |
 
@@ -426,7 +426,7 @@ B9 其余三组的写入已接入动作，见 §10.1.1；插件创作台一组�
 | 1 | 页面请求 | `apps/workbench/src/side-panel-files.ts`、`materials-reader-client.ts`、`browser/knowledge/picker.ts`、Coding 的 `browser/main/files-face.ts` | 打开来源／条目／正文、按引用读、固定全文或选区、把前后两版交给 Diff → `GET /api/side/files/sources?first_pages=1`、`/api/side/files/entries|content|raw`、`POST /api/materials/open|read|capture|pinned`、`GET /api/materials/content|position` | 页面会话凭据；项目由宿主按路径给，页面不带身份；本人调用的写动作仍走页面自己的权限 | 404 来源不在、400 预览参数缺失、`actions.subject_unavailable|subject_changed|forbidden|input_too_large` 按操作给；一个来源失败不遮住其余来源 | 无（读取）；调用记录按动作规则留行 |
 | 2 | Host 资料服务 | `apps/local-host/src/materials-http.ts`、`system-materials-actions.ts`、`materials.files.entries/content` | 上面的请求 → 调 `projects.directories.get`、`projects.workspace.files.read`；打开/固定走同一项目连接的事务 | 调用者由 `localWebActionContext` 造，资料服务只拿 `workspace:read` 加 open/capture 的 `artifact:read|write`、`storage:private`；文件读取按调用者当前可读的文件夹解析，个人固定版本还比 `owner_actor_id` | 文件夹不在、路径越界、指纹不符、选区失效、内容超过内联上限都拒绝；拒绝不写过程项/端口/事件 | 打开写阅读位置和 `files` 输出；固定写过程项、端口和两库复制日志，同事务提交 |
 | 3 | 知识来源 | `horizontal/knowledge` 的 `workspace_file` 来源与 `workspace.ts`；选择器用 `knowledge.glob` 列目录、`materials.read` 读 revision | 项目文件夹的相对路径 → `workspace_file` 引用；只存引用，不存正文 | 由调用者的目录权限决定可见条目；来源不借调用拿到别的目录 | 目录不在、引用脱钩、越权读取按 knowledge 与资料服务的拒绝 | 无第二份正文；`materials.recent`／`origins` 只记引用与现读出处处 |
-| 4 | 消费方 | Diff 的默认来源、Coding 的「打开资料」、Goal 的固定版本 | `{ plugin_id: "system.materials", port }` → 当前输出；或 `MaterialRef` → 固定快照/选区 | 默认绑定按当前完整 subject 的同意；旧 Files 同意撤销后不生效；`resolvePortInput` 核来源、类型/schema、输出引用、producer id/signature 与个人 owner | 来源不在、同意撤回、类型不符、版本不可读都拒绝，不交旧内容 | 端口投递与消费沿 Runtime；固定成果版本仍归成果库 |
+| 4 | 消费方 | Diff 的默认来源、Coding 的「打开资料」、Goal 的固定版本 | `{ plugin_id: "system.materials", port }` → 当前输出；或 `MaterialRef` → 固定快照/选区 | 默认绑定按当前完整 subject 的同意；旧 Files 同意撤销后不生效；`resolvePortInput` 核来源、类型/schema、输出引用、producer UUID 与个人 owner | 来源不在、同意撤回、类型不符、版本不可读都拒绝，不交旧内容 | 端口投递与消费沿 Runtime；固定成果版本仍归成果库 |
 
 **守住它的用例**：`tests/system-materials-actions.test.ts`、`tests/side-panel-platform.test.ts`、`tests/side-materials-reader.e2e.test.ts`、`tests/coding-workbench.e2e.test.ts`。
 
@@ -455,7 +455,7 @@ B9 其余三组的写入已接入动作，见 §10.1.1；插件创作台一组�
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 页面发送 | `apps/workbench/src/scripts/client/work-records.ts`（唯一发送处；全局搜索、情境条、开场建议、首页建议调它） | 界面阶段 → 队列；每 2 秒至多一次，页面隐藏／离开时循环分批 `keepalive` 立即排空；一批至多 100 条 | 页面不带身份；项目页经 `host.route` 加项目前缀 | 失败不改页面 | `ui.open`、`ui.dwell`、`ui.candidates`、`ui.locate`（含 `loading` 与外壳历史后退的 `returned`） |
 | 2 | 路由与门 | `apps/local-host/src/observation-shell-entry.ts`、`apps/local-host/src/web-entry-actions.ts` 的 `webEntryDoor.entryOf` | `POST /api/observation/ui` 或 `/projects/<id>/api/observation/ui` → 这次请求的入口凭据 → `observation.report@1` | 只服务本人、没有 `host_plugin` 与 `delegated_by`、项目与签发时一致；别的路由、插件页面、手写的 `user` 调用一律 `actions.forbidden`；`owner = shell`，只收 `ui.*` | 拒绝，不写记录；`S-observation-records` 有拒绝用例 | `ui.*` |
-| 3 | 插件上报 | `plugins/native/workflows/src/observation.ts`、`plugins/native/workflows/src/plugin.ts`；Manifest 声明 `capabilities.consumes` | 工作流每次交接 → `observation.report@1`，以自己的安装身份、业务写完之后 await | 插件主人取宿主签发的 `host_plugin.plugin_id`，只收自己前缀；受众只有 `user` 与 `plugin` | 上报被拒或失败不改业务；动作被取消或撤权后不再报失败步骤（S-35） | `io.molis.work.native.workflows.step` |
+| 3 | 插件上报 | `plugins/native/workflows/src/observation.ts`、`plugins/native/workflows/src/plugin.ts`；能不能调问统一权限服务 | 工作流每次交接 → `observation.report@1`，以自己的安装身份、业务写完之后 await | 插件主人取宿主签发的 `host_plugin.plugin_id`，只收自己前缀；受众只有 `user` 与 `plugin` | 上报被拒或失败不改业务；动作被取消或撤权后不再报失败步骤（S-35） | `io.molis.work.native.workflows.step` |
 | 4 | 上报处理器 | `horizontal/observation/src/report.ts` 的 `handleReport` | 一次上报 → 逐条前缀校验、入队；单次至多 100 条与 1 MiB；每个上报方每天 20,000 条与 64 MiB，超限整次拒 | 上报方从调用上下文取（插件安装或外壳），不从输入读；每天额度存在库里，重启不清零 | 上报超限、上报方未知、事实不属于自己前缀各自的 `observation.*` 错误码；超限按上报方记一段 `lost` | 合格事实进队列 |
 
 ### 12.4 落盘、证据与清理
@@ -477,7 +477,7 @@ B9 其余三组的写入已接入动作，见 §10.1.1；插件创作台一组�
 | 1 | 打开表单 | 设置 › 能力包页（`apps/workbench/src/browser/kit/`）读 `skills.authored.read@1`、`skills.sources.read@1`、`skills.cases.list@1` | 自己的技能 / 别的技能的一份 / 来源的新版 → 表单字段；什么都不写 | 本人 | 读不到如实提示 | 无 |
 | 2 | 改与预览 | 页面本地改字段；`skills.authored.revise@1`、`skills.trials.run@1` → `HostCompleteText`（`apps/local-host/src/agent-definitions/skill-workshop.ts`） | 一句话改 → 改后的字段交回表单；一个已知答案 × 入口（助理/插件场景）× 两边（现在生效的或原来的/正在改的）→ 结果与判定；都不保存 | 本人；只调模型、无工具；试用的动作记录来源 `trial` | 无模型 `actions.connection_required`；回答不是技能 `skills.draft_unreadable` | 该动作的 `action.call` 标 `trial` |
 | 3 | 已知答案 | `skills.cases.{put,remove}@1`（`skill-cases.ts`） | 已保存技能的已知答案；新技能的先留在页面，保存后一起记下 | 本人；技能要是这个范围里自己的 | 超过 `SKILL_CASES_MAX` 在写入事务里拒绝 | `skill_cases` |
-| 4 | 保存 | `/api/plugin-trust/skills/authored/save` → 安装提供方（`skill-authoring.ts` 的 `saveOwnSkill`） | 字段 → 签名安装「我的技能」包的下一版，立即生效；新技能保存后就在用（本人随时可以关掉）；`lineage` 在安装的同一次提交里记下 | 只给本人；助理/MCP/工作流/插件页面都拒绝 | 字段/重名/场景不可用拒绝；来源记不下整次保存不生效 | 已签名发布；来源 `skill_lineage` |
+| 4 | 保存 | `/api/plugin-trust/skills/authored/save` → 安装提供方（`skill-authoring.ts` 的 `saveOwnSkill`） | 字段 → 安装「我的技能」包（只留这一版），立即生效；新技能保存后就在用（本人随时可以关掉）；`lineage` 在安装的同一次提交里记下 | 只给本人；助理/MCP/工作流/插件页面都拒绝 | 字段/重名/场景不可用拒绝；来源记不下整次保存不生效 | 已生成分发包；来源 `skill_lineage` |
 | 5 | 收尾 | 页面调 `skills.settings.set@1`（`turnOffSource`） | 保存改的一份后关掉原来的（按使用的地方） | 本人；关不掉如实提示 | 关不上不影响保存，页面说清 | `skill_settings` |
 
 **守住它的用例**：`tests/skill-workshop.test.ts`、`tests/skill-save-lifecycle.test.ts`、`tests/security-invariants-skill-authoring.test.ts`、`tests/security-invariants-skill-authoring-ownership.test.ts`、`tests/security-invariants-plugin-pages.test.ts`、`tests/skill-authoring.e2e.test.ts`、`tests/skill-editor-recovery.e2e.test.ts`、`tests/capability-pack-board.test.ts`；观测来源见 `tests/skill-workshop.test.ts` 的「the try's own action call is recorded as a trial」。

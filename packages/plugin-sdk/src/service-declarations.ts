@@ -95,9 +95,13 @@ export function localAccessDeclarationProblems(value: unknown): string[] {
   return problems;
 }
 
-/** Manifest `vcs` (batch 109-2): the executor's programs this plugin runs, with `vcs:run` and only together with it. */
+/**
+ * Manifest `vcs` (batch 109-2): the executor's programs this plugin runs itself, only together with `vcs:run`. `vcs:run` alone is the person's
+ * agreement that the plugin drives actions that run git or gh (another plugin's, such as Git's), with no service of its own (batch 113 #2627,
+ * coordinator ruling 12-05, not the user's words).
+ */
 export function vcsDeclarationProblems(value: unknown, permissions: ReadonlySet<string>): string[] {
-  if (value === undefined) return permissions.has(PLUGIN_VCS_PERMISSION) ? [`声明 ${PLUGIN_VCS_PERMISSION} 的 Manifest 要写 vcs.programs`] : [];
+  if (value === undefined) return [];
   if (!isRecord(value) || Object.keys(value).some(field => field !== "programs")) return ["vcs 只能写 programs"];
   const programs = value.programs, problems: string[] = [];
   if (!Array.isArray(programs) || programs.length === 0 || programs.some(program => !(PLUGIN_VCS_PROGRAMS as readonly unknown[]).includes(program))

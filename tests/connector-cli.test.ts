@@ -60,7 +60,7 @@ test("ASC-03 ASC-04: official CLI fixed commands bind separate account identitie
     setIdentity(1, "New display name");
     const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
     try {
-      const records = await host.homeActionClient().invoke({ actor_id: "assistant:cli", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_RECORDS_READ] },
+      const records = await host.homeActionClient().invoke({ actor_id: "assistant:cli", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_RECORDS_READ, "connections:use"] },
         connectorRecordActions.read, { connection_id: a.connection.connection_id }) as { result: { record_count: number; result: unknown[] } };
       assert.equal(records.result.record_count, 50, "ASC-30: report the full batch count before large record content");
       assert.equal(records.result.result.length, 50);

@@ -6,7 +6,8 @@ import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 // PG-002, S-94, install means grant (user decision 2026-11-28): the one consent at install allows every permission the Manifest declares, so
 // neither the project settings page nor the Host settings door has a per-permission switch. RAC-950 the project's old switch route answers
 // not found, for the person, a plugin's page or anyone else, and changes nothing; RAC-958 the Home's own plugins are listed through the Host
-// settings door, whose old switch answers not found too; RAC-951 RAC-959 the 插件 page lists each permission with its reason and draws no switch.
+// settings door, whose old switch answers not found too; RAC-951 the Host serves the 插件 page's program, and RAC-959
+// (plugin-permission-switch.e2e.test.ts) runs it in a browser: each permission with its reason, no switch.
 
 const SET = "/api/plugin-trust/permissions/set";
 const HOME_SET = "/api/settings/plugin-permissions/set";
@@ -42,26 +43,20 @@ test("RAC-950 S-94 the project has no permission switch route: the person, anoth
   assert.equal((await f.post(SET, body, { headers: { "x-molis-plugin-page": (await opened.json()).page_id as string } })).status >= 400, true, "a plugin's own page");
   const now = (await f.overview()).plugins.find(item => item.install_id === plugin.install_id)!;
   assert.equal(JSON.stringify(now), before, "nothing changed");
-  for (const item of now.permissions) assert.deepEqual(Object.keys(item).sort(), ["meaning", "permission", "reason"], `${item.permission} carries no switch state`);
+  for (const item of now.permissions) assert.deepEqual(Object.keys(item).sort(), ["permission", "reason"], `${item.permission} carries no switch state`);
 });
 
-test("RAC-951 RAC-959 S-94 the 插件 page lists each permission a plugin asked for with its reason and draws no switch, for a project's rows and the Home's", { timeout }, async t => {
+test("RAC-951 S-94 the 插件 page the Host serves carries the plugin settings program for a project's rows and the Home's, and the program parses", { timeout }, async t => {
+  // What that program draws (each permission with its reason, no switch, the Home rows from the Home door) and that it sends nothing is
+  // read from the page run in a real browser: RAC-959 in plugin-permission-switch.e2e.test.ts.
   const f = await setup(t);
-  const html = await (await f.request(f.prefix + "/settings/plugins")).text();
+  const page = await f.request(f.prefix + "/settings/plugins");
+  assert.equal(page.status, 200);
+  const html = await page.text();
   assert.match(html, /data-plugin-trust-home/);
   const script = trustScript(html);
   assert.ok(script, "the page carries the plugin settings program");
   assert.doesNotThrow(() => new Function(script), "the program parses");
-  assert.match(script, /const permissions = \(items\) => group\(readText\("workbench\.settings-plugins\.what-asks"\), readText\("workbench\.settings-plugins\.asks-no-permissions"\), items\.map\(\(item\) => row\(item\.permission, item\.reason, item\.meaning\)\)\);/,
-    "each permission is a row of its name, its reason and its meaning");
-  assert.match(script, /body\.append\(permissions\(plugin\.permissions\), jobs\(plugin\.jobs\)\)/, "a row lists its permissions and its jobs");
-  assert.doesNotMatch(script, /"role", "switch"/, "no switch is drawn");
-  assert.doesNotMatch(script, /permissions\/set/, "the page sends no permission switch");
-  assert.doesNotMatch(script, /homeApi\("set"/, "the Home rows send no permission switch");
-  assert.match(script, /^const homeApi = \(name, payload = \{\}\) => molisWorkRequest\("\/api\/settings\/plugin-permissions\/" \+ name, \{ body: payload \}\);$/m, "the shared Home helper uses the absolute Host door");
-  assert.match(script, /^const homeData = \(await homeApi\("list"\)\)\.plugins;$/m, "the Home rows come from that door's list");
-  assert.match(script, /^current = data\.plugins; personal = homeData;/m, "the latest complete response supplies those Home rows");
-  assert.match(script, HOME_ROWS, "the Home's rows are drawn with the Home door's act");
 });
 
 test("RAC-958 S-94 the Host settings door lists the Home's plugins with their permissions only, and has no switch", { timeout }, async t => {

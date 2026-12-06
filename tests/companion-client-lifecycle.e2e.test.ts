@@ -224,7 +224,7 @@ test("W2-18-DIFF-FILE-01: a real Coding frozen output selects distinct files and
     artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: id => store.eventCursor(id) }),
     processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: id => store.eventCursor(id) }), ui: new UiHost(),
     home: { directory, completeText: () => undefined, consents: new MemoryPluginConsentLedger(),
-      assertStorageOwner: () => { throw new Error("this platform holds no Home storage owner"); } }, installDatabase: installs.db, partitionScope,
+      assertStorageOwner: () => { throw new Error("this platform holds no Home storage owner"); }, storedServiceAllows: () => undefined }, installDatabase: installs.db, partitionScope,
     privateStorageFor: () => ({ get: key => privateValues.get(key) ?? null, set: (key, value) => { privateValues.set(key, value); }, delete: key => privateValues.delete(key) }),
   });
   const started = await platform.start([{ definition: registerHostCode(createCodingPlugin()) }, { definition: registerHostCode(createDiffPlugin()) }]);

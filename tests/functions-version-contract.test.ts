@@ -5,13 +5,14 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { ActionError, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JudgmentRuleRecord, TypeSafeProvider } from "@molis-ai/molis-work-contracts/modules/functions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { createFunctionsService, functionAuthoringActions as authoring, functionsActionProvider, type FunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
 
-import { simulatedPrincipal } from "./fixtures/principals.js";
+import { simulatedPrincipal, UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
+import { hostPluginPermits } from "./fixtures/plugin-permits.js";
 const criteria = { true_description: "Yes", false_description: "No" };
 type Audience = ActionCallContext["audience"];
 const GRANTED = ["functions:manage", "functions:invoke"];
@@ -26,13 +27,16 @@ async function fixture(t: TestContext, name: string, evaluate?: (record: Judgmen
   const provider: TypeSafeProvider = { async evaluate(_key, record) { trials++; await evaluate?.(record);
     return { primitive: record.primitive, noul: .8, choice: null, score: null, legend: null, probabilities: {}, confidence: null, model: record.model }; } };
   const rules: FunctionsService = createFunctionsService({ home, credential: () => null, env: { TYPESAFE_API_KEY: "fixture-only" }, provider });
-  const service = new ActionService();
+  // A plugin's call is answered by the Host's own chain (batch 113 P 0a): rule editing is the person's own, asked in the personal space
+  // (`space: "personal"`, 统筹 12-05 ruling 2). A plugin the personal space enabled is answered by that space's default; any other is refused there.
+  const permits = hostPluginPermits(UNNAMED_TEST_PLUGIN);
+  const service = new ActionService(undefined, { pluginPermits: permits.pluginPermits });
   // Who may change a saved rule is the Host's permission service (`hostJudgmentRuleEditPermission`, tested in functions-authoring-actions);
   // these tests are about what each audience is offered, so every caller here is one the person allowed.
   service.registerProvider(functionsActionProvider({ read: operation => operation(rules), run: operation => operation(rules), credentialAvailable: () => true, mayEdit: () => true }));
-  t.after(async () => { rules.close(); await rm(home, { recursive: true, force: true }); });
+  t.after(async () => { rules.close(); await permits.close(); await rm(home, { recursive: true, force: true }); });
   const invoke = async (action: ActionDefinition, input: unknown, audience: Audience = "user", actor?: string, project?: string | null, permissions?: string[]) =>
-    (await service.invoke(caller(audience, actor, project, permissions), action, input) as { function: JudgmentRuleRecord }).function;
+    (await service.invoke(caller(audience, actor, project === undefined && audience === "plugin" ? PERSONAL_SPACE_PROJECT_ID : project, permissions), action, input) as { function: JudgmentRuleRecord }).function;
   const rule = (name = "Rule") => { const created = rules.create({ primitive: "noul", name }); return rules.update(created.id, { instructions: "Decide", criteria }); };
   return { rules, invoke, rule, trials: () => trials };
 }
@@ -64,8 +68,9 @@ test("D-16 the callers of rule editing are the ones that could save and publish 
 });
 
 // The other half of the same ruling: a caller that was not granted rule editing still cannot save, so dropping publication made no
-// caller able to put a rule into effect. An assistant round is built with no permissions; an ungranted task, workflow, MCP client or
-// plugin (Feed without its optional permission) holds only what it was given.
+// caller able to put a rule into effect. An assistant round is built with no permissions; an ungranted task, workflow or MCP client holds
+// only what it was given. A plugin here works in no space, so the personal space's rule editing refuses it (batch 113 P3, ruling 2); one the
+// personal space enabled is allowed by that space's default, and the person's refusal still stops it (functions-authoring-actions).
 test("D-16 an assistant round and every ungranted caller are refused each editing action, and nothing changes or is tried", async t => {
   const { rules, invoke, rule, trials } = await fixture(t, "ungranted");
   const record = rules.addSample(rule().id, { input: "Kept" }), before = rules.get(record.id);
@@ -73,7 +78,7 @@ test("D-16 an assistant round and every ungranted caller are refused each editin
   for (const audience of [...AI, "workflow", "plugin"] as const) for (const permissions of [[], ["functions:invoke"]]) {
     for (const [action, input] of [create, ...editingActions(record, record.samples[0]!.id)]) {
       if (!action.action.audiences.includes(audience)) continue;
-      await assert.rejects(invoke(action, input, audience, "owner", null, permissions), { code: "actions.forbidden" }, `${action.capability_id} ${audience} ${permissions}`);
+      await assert.rejects(invoke(action, input, audience, "owner", null, permissions), { code: audience === "plugin" ? "actions.plugin_permission" : "actions.forbidden" }, `${action.capability_id} ${audience} ${permissions}`);
     }
   }
   assert.deepEqual(rules.list(), [before]);

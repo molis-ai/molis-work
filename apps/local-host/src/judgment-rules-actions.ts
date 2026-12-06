@@ -5,7 +5,8 @@ import { AGENT_MCP_DESTINATION_ID, type JudgmentRuleRecord } from "@molis-ai/mol
 import { actionSceneMismatch, sceneMismatchUnavailable } from "@molis-ai/molis-work-kernel";
 import { functionsConnectionSnapshot, functionsCredentialConfigured, openFunctionsService, type FunctionsHostOptions } from "./judgment-rules-host.js";
 import { liveHostJudgmentRuleAuthoringCatalog } from "./recommendation-catalog.js";
-import { capability, permissionSubjectOf, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { hostAssetEditPermission } from "./board-permission.js";
 
 type FunctionContext = (caller: ActionCallContext) => { actions: ActionClient; scenes: ActionSceneClient; projectId?: string };
 
@@ -17,21 +18,7 @@ type FunctionContext = (caller: ActionCallContext) => { actions: ActionClient; s
  * through; a prompt, a refusal, a check that throws, or a Host without a permission service is a refusal.
  */
 export function hostJudgmentRuleEditPermission(service: UnifiedPermissionService | undefined): (id: string, caller: ActionCallContext) => boolean {
-  return (id, { principal, project_id, delegated_by, scene_binding, user_action, call_id }) => {
-    if (!service) return false;
-    try {
-      return service.check({
-        // The rule is the Home's, but the caller is enabled (C-09) in the space it calls from: a project plugin is enabled in its project.
-        scope: project_id ? { kind: "partition", partitionId: project_id } : { kind: "home" },
-        subject: permissionSubjectOf(principal),
-        caller: { principal, project_id, delegated_by, scene_binding, user_action, call_id },
-        capability: capability.assetEdit("judgment-rule", id),
-        effect: "local_write",
-      }).verdict === "allow";
-    } catch {
-      return false;
-    }
-  };
+  return hostAssetEditPermission(service, "judgment-rule");
 }
 
 /** Ephemeral registrations reflect the existing function store; this is not a second function catalog. */

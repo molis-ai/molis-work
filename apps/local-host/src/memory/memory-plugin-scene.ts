@@ -1,6 +1,3 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { isStudioSandboxEntry } from "../plugin-studio-sandbox-folder.js";
-import { join } from "node:path";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { MemoryPluginScene } from "@molis-ai/molis-work-contracts/services/memory";
 import { isPluginSceneName } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -8,12 +5,12 @@ import type { SkillSceneChoice } from "@molis-ai/molis-work-contracts/services/s
 import { matchLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginNameWords, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { builtinPluginByManifestId, shippedParts } from "../plugin-registry.js";
-import { BUNDLE_FILE } from "../plugin-package-store.js";
+import { readHomePluginInstallations } from "../home-plugin-store.js";
 import { directoryWordResolver, hasHostUiText, registeredBuiltinText } from "../ui-text-provider.js";
 import { activeLocale, DEFAULT_WEB_LOCALE } from "../web-locale.js";
 
 /**
- * The scenes installed (signed, sandboxed) plugins declare, per project or per Home, set by the installed-plugin host when an
+ * The scenes installed (packaged, sandboxed) plugins declare, per project or per Home, set by the installed-plugin host when an
  * installation runs and cleared when it stops, is disabled, is revoked, or leaves; built-in plugins are read from the generated registry instead.
  */
 const installedScenes = new Map<string, MemoryPluginScene>();
@@ -83,18 +80,11 @@ export function skillConsumerOf(pluginId: string, projectId?: string | null): st
   return isPluginSceneName(scene) ? scene : "agent";
 }
 
-/** The scenes the packages kept in this Home declare, each with its package's name, read from their bundles without verifying them, as `PluginPackageStore.scopeOf` reads. */
+/** The scenes the packages installed in this Home declare, each with its package's name, read from the Manifests they were installed with. */
 function keptPackageScenes(home: string): Array<{ scene: string; name: string }> {
-  const root = join(home, "plugin-packages");
-  if (!existsSync(root)) return [];
   const scenes: Array<{ scene: string; name: string }> = [];
-  for (const entry of readdirSync(root)) {
-    // A build staged in the Studio's sandbox is not a kept package.
-    if (isStudioSandboxEntry(entry)) continue;
-    try {
-      const manifest = (JSON.parse(readFileSync(join(root, entry, BUNDLE_FILE), "utf8")) as { payload?: { manifest?: { memory_scene?: unknown; name?: unknown } } }).payload?.manifest;
-      if (isPluginSceneName(manifest?.memory_scene)) scenes.push({ scene: manifest.memory_scene, name: typeof manifest.name === "string" ? manifest.name : manifest.memory_scene });
-    } catch { /* not a package directory */ }
+  for (const { manifest } of readHomePluginInstallations(home)) {
+    if (isPluginSceneName(manifest.memory_scene)) scenes.push({ scene: manifest.memory_scene, name: manifest.name });
   }
   return scenes;
 }

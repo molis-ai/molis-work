@@ -6,7 +6,7 @@ import {
   KIT_ENTRY_SCHEMA, KIT_MANAGE_LINK_SCHEMA, KIT_PACK_ID_SCHEMA, KIT_PLUGIN_SOURCE_SCHEMA, KIT_UPGRADED_SCHEMA, KIT_VERSION_SCHEMA,
   type KitEntry, type KitEntryKey, type KitKind, type KitManageLink, type KitPackId, type KitReportedEntry, type KitSource, type KitVersion,
 } from "../platform/kit-report.js";
-import type { PromptOverridesFile, SkillRef } from "./agent-definitions.js";
+import type { PromptOverridesFile, SkillSelection } from "./agent-definitions.js";
 import { SKILL_SCENE_CHOICE_SCHEMA, type SkillSceneChoice } from "./skills.js";
 
 /**
@@ -89,11 +89,10 @@ export interface PluginPackageExportRequest { install_id: string }
 export interface PluginPackageExport {
   plugin_id: string;
   version: string;
-  /** The key the kept package is signed with: this Home's own for `home_local`, the third party's for `pinned`. */
-  publisher_key_id: string;
+  /** The signing key named by the retained package export. */
   filename: string;
   media_type: "application/json";
-  /** The signed bundle JSON exactly as the Host keeps it from the install: never re-signed, never re-encoded. */
+  /** The bundle JSON exactly as the Host keeps it from the install: never re-encoded. */
   content: string;
 }
 
@@ -103,12 +102,12 @@ export interface KitPackFile {
   format_version: 1;
   exported_at: string;
   pack: { name: string; plugin_id?: string; version?: string };
-  /** The signed content package exactly as kept (`plugins.package.export@1`), when the pack is an exportable content package. */
+  /** The content package exactly as kept (`plugins.package.export@1`), when the pack is an exportable content package. */
   package?: PluginPackageExport;
   /** The person's own edits of this pack's prompts (`agent-definitions.prompt-overrides.export@1`). */
   prompt_overrides?: PromptOverridesFile;
   /** References to what the file cannot carry: roles, tools, MCP, and a package that cannot be exported. */
-  references: Array<{ kind: KitKind; ref: Extract<KitReportedEntry, { ref: unknown }>["ref"] | SkillRef; name: string; source_title: string;
+  references: Array<{ kind: KitKind; ref: Extract<KitReportedEntry, { ref: unknown }>["ref"] | SkillSelection; name: string; source_title: string;
     needs?: { connector_categories: string[] } }>;
 }
 

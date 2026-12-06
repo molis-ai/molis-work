@@ -2,7 +2,7 @@
 
 > **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../AGENTS.md)、[决定 70](../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../specs/slimming-and-unified-permissions/spec.md) 为准。
 > 核心收口：只守 `C-01..C-12` 硬安全底线、`L5-01..L5-16` 物理底线与【不干涉原则 / 平台-插件彻底解耦（`S01..S22` Opt-In Manifest）】，全员插件统一为唯一 `plugin_uuid`、独立分区库、单扩展进程与按需懒加载 `srcdoc` iframe（零运行期签名与插件版本号），登录仍为必需（已登录后断网或登录过期只暂停同步、不锁本机数据），权限与跨能力同域默认放行收口至 `UnifiedPermissionService`（默认长期有效、卸载重装不清理），Plugin Studio 重塑为特化 Coding Agent。
-> 下方包表仍按现役 `workspace-packages.mjs` 核对；表中涉及 `packages/im-ui`、`apps/server`、`horizontal/connector-host`、`horizontal/evidence`、`horizontal/home`、常驻 `horizontal/evaluation`、发布者签名与 `databases.project` 的旧职责描述均为过渡期记录，将于 `113-3`～`113-8` 随代码退场同步更新。
+> 下方包表仍按现役 `workspace-packages.mjs` 核对；表中涉及 `packages/im-ui`、`apps/server`、`horizontal/connector-host`、`horizontal/evidence`、`horizontal/home`、常驻 `horizontal/evaluation`、`databases.project` 的旧职责描述均为过渡期记录，将于 `113-3`～`113-8` 随代码退场同步更新。
 
 2026-09-08 Cutover 后，现有产品实现已退出旧混合目录；正式调用链位于实际 workspace 包，当前清单以 [`scripts/workspace-packages.mjs`](../scripts/workspace-packages.mjs) 为准，数量由 `pnpm boundary:check` 的 `packageCount` 输出。产品启动器已归 apps/desktop/launchers；0.1.x 的根 SDK 已于 2026-10-04 删除（用户决定），根包不导出代码。历史验收证据见 [Cutover 验证](../specs/molis-work-architecture-reorganization/cutover-validation.md)，不能替代后续变更的验收。本文描述当前 owner；各阶段历史数字保留在对应验证报告，不再作为当前实现位置。
 
@@ -86,7 +86,7 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 | --- | --- | --- | --- | --- | --- |
 | `packages/contracts` | Module、Service、Platform 的可发布类型与 Schema | Module/Service/Platform 公开类型和 Schema；无业务或 IO 实现 | `production` | F2/F3；90 个 public subpath（外加根入口，共 91 个 exports key；按 `packages/contracts/package.json` `exports` 核对，含页面事件登记 `platform/dom-events`、本机地址判断 `platform/loopback`、外部工具登记 `platform/external-tools`、端到端评测 `services/evaluation`、通用接收/挂接 `platform/item-intake` 以及 `services/evidence`、`services/person-settings`）与兼容门禁 | 共享核心：@yijunw0212 |
 | `packages/kernel` | Capability 注册、选择、权限与生命周期骨架 | versioned Capability registry 与统一动作服务核心 `ActionService`（定义/兑现校验、输入输出 schema、可用性、`beforeEffect` 副作用前复查、场景绑定与判断消费）；授权事实由 Local Host 持久保存。另承载平台产品服务「情境排序」（`contextual.ts`，纯函数，位置按 N-03 不变；宿主那一半在 `apps/local-host/src/contextual/`），边界规则见 `packages/kernel/README.md`（原 K1–K5 检查已随 `113-2` 退役，评审时看） | `production` | F2、F3、AP2；`specs/action-architecture/spec.md` | 共享核心：@yijunw0212 |
-| `packages/plugin-runtime` | Plugin 安装、签名身份、grant、隔离和生命周期；安装隔离的私有 KV | 本地 Runtime、持久开发状态、可撤销授权和签名校验；Home 安装/发行物/KV 在 `plugin-runtime/plugin-runtime.db`，由 Local Host 组合当前 schema；项目库不再有安装表，分区里的启用与移除记在目录库的 `partition_plugins`；本人在分区里的「停用」也记在该分区那一行（`disabled_at`/`disabled_by`），重启后仍停用、不影响别的分区，系统自己停下的（出错、闲置）只在该分区实例的内存里（109-3，用户 2026-11-28 定）；插件业务 SQLite 仍归各插件；不是 OS sandbox | `production` | F2、FD3、DV3；分发收口见 DV4 | 平台包：@yijunw0212 |
+| `packages/plugin-runtime` | Plugin 安装（按 UUID 加内容摘要认；同一 UUID 内容不同由本人确认替换）、grant、隔离和生命周期；安装隔离的私有 KV | 本地 Runtime、持久开发状态、可撤销授权；Home 安装/发行物/KV 在 `plugin-runtime/plugin-runtime.db`，由 Local Host 组合当前 schema；项目库不再有安装表，分区里的启用与移除记在目录库的 `partition_plugins`；本人在分区里的「停用」也记在该分区那一行（`disabled_at`/`disabled_by`），重启后仍停用、不影响别的分区，系统自己停下的（出错、闲置）只在该分区实例的内存里（109-3，用户 2026-11-28 定）；插件业务 SQLite 仍归各插件；不是 OS sandbox | `production` | F2、FD3、DV3；分发收口见 DV4 | 平台包：@yijunw0212 |
 | `packages/plugin-sdk` | 外部 Plugin 作者使用的稳定 API 与测试入口，也是平台共用的公共运行时底座 | Manifest/definition/polling、公开 Artifact/UI/private client 类型与动作合同再导出；执行生命周期 `createExecutionLifetime`（自有实现，内核、宿主、调度、Shelf、沙箱都从这里取）；Manifest 解析、端口与事件检查、版本比较（`parsePluginManifest`、`comparePluginVersions`，Plugin Runtime 与命令行共用这一份；动作声明检查 `inspectActionDeclarations` 与同一次注册里的交叉引用检查 `inspectActionCrossReferences` 内核注册时也用，Agent 与方法、四种来源协议的检查只供这两处调用，不对外导出）；有界逐行文本比较（`compareTexts`、`splitLines`、`textDiffRow`、`alignSplitRows` 等，工作台审查界面、Coding 与 Diff 从这里取；结果与行的类型留在合同包）；动作的两个绑定函数（`bindPluginActionRoute`：HTTP 路由兑现动作，失败按错误的 kind 答；`bindOwnerPluginAction`：动作只对本机所有者开放；Plugin Runtime 路由器的拒绝同样用 SDK 的 `actionErrorResponse`）；只依赖 contracts（`public-sdk-private-dependency`）；fixture 由 Local Host 实现；界面部件三个子路径（PG-055）：`/ui`（字符串部件与图标名 `PluginIconName`；界面文字 `t`、`say`、`format`，语言文件与外观文件的解析，宿主的文字上下文、Plugin Runtime、CLI 的 `validate` 和 design-system 的基线用同一份）、`/browser`（DOM 工具）、`/page-globals`（页面全局与端口的类型），插件和宿主都从这里取，design-system 不转出 | `production` | F2、FD3、DV3 | 共享核心：@yijunw0212 |
 | `packages/storage` | SQLite、Filesystem、Blob、事务和 migration 技术能力 | SQLite/事务/文件/密文/联网搜索缓存 Adapter；系统搜索的本地全文索引适配（`openTextSearchIndex`，可删除重建）；业务 schema 归 Module | `production` | 各事实迁移/Cutover；Web Home 作用域隔离 | 平台包：@yijunw0212 |
 | `packages/exchange` | Envelope、ACK、Cursor、Replay、CAS 与 Blob 交换 | 当前不存在正式 Server/Exchange | `absent` | F2；未来独立功能 Spec | — |
@@ -95,7 +95,7 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 | `packages/observability` | 结构化日志、trace、diagnostic 与安全脱敏 | 各入口零散日志 | `absent` | F2、F3、保证 Goal | — |
 | `packages/test-kit` | 无业务判断的公共测试工具：包边界规则、无头 Chrome 启动与 DevTools 驱动（`/browser`）、访问本机 Host HTTP 管理接口的客户端（`/local-host-http`） | F3 boundary policy；`/browser`、`/local-host-http`（W2-11）；时钟、fake capability 与其余重复 harness 待迁移；缺片：时钟、fake capability 与其余重复 harness；后续：随 test-kit 收口迁移 | `slice` | F2、F3；后续测试基础设施 Goal | 平台包：@yijunw0212 |
 | `packages/im-ui` | 群聊（IM）页面、样式与浏览器控制器 | 由 Workbench 右栏「讨论」页签（`apps/workbench/src/side-panel.ts` 嵌入 `/im`）和 `apps/server` 的 IM 页面消费；不拥有消息事实。这是在用、还会迭代的功能，不是待删的实验（spec §1，2026-10-08「右栏『讨论』页签与 IM 代码」） | `production` | `specs/archive/molis-work-im/spec.md` | 平台包：@yijunw0212 |
-| `tooling/plugin-cli` | Plugin 作者的 validate、create、pack、identity、sign、verify 命令，以及经 Host 的本地开发验证 | `create` 默认生成 Integration 插件；`pack` 生成显式文件列表的 JSON bundle；签名与验证用 Plugin Runtime 的公开包验证接口；`dev` 经注入的 `PluginCliHost` 使用真实 Local Host；由 `apps/desktop/launchers/cli/main.ts` 装配 | `production` | DV3；入口表见 §8 | 工具：@yijunw0212 |
+| `tooling/plugin-cli` | Plugin 作者的 validate、create、pack、pack-content、pack-bundled 命令，以及经 Host 的本地开发验证 | `create` 默认生成 Integration 插件；`pack` 生成显式文件列表的 JSON bundle，安装时按 UUID 加整包摘要认；`dev` 经注入的 `PluginCliHost` 使用真实 Local Host；由 `apps/desktop/launchers/cli/main.ts` 装配 | `production` | DV3；入口表见 §8 | 工具：@yijunw0212 |
 
 `packages/contracts/modules`、`services`、`platform` 是同一个发布包的 subpath 分区，不是三个独立 npm package。
 
@@ -185,7 +185,7 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 | `plugins/native/actions` | Actions 一级入口 | 占位包已删除；未来功能 | `absent` | F2；未来独立功能 Spec | — |
 | `plugins/native/automation` | Automation 一级入口 | 占位包已删除；未来功能 | `absent` | F2；未来独立功能 Spec | — |
 
-所有内置插件都由 molis 发布、带官方签名；没有常开插件（Shelf 是平台部件），Goals 与其余项目插件同等地位（新项目不默认安装，可按需添加或移除，移除后数据保留）。Plugin 之间不依赖 implementation：能力经共同动作目录调用；人要留存、引用的固定版本进成果库（`artifacts.produces`），交给别的插件的数据是生产方自己的过程项（`process_items.produces`），经端口与动作交换；其余事实留在各自插件的库里。
+所有内置插件都随应用自带，官方身份只认应用自带的清单（UUID 加内容摘要），没有签名；没有常开插件（Shelf 是平台部件），Goals 与其余项目插件同等地位（新项目不默认安装，可按需添加或移除，移除后数据保留）。Plugin 之间不依赖 implementation：能力经共同动作目录调用；人要留存、引用的固定版本进成果库（`artifacts.produces`），交给别的插件的数据是生产方自己的过程项（`process_items.produces`），经端口与动作交换；其余事实留在各自插件的库里。
 
 ### 已删除的接入
 
@@ -216,12 +216,12 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 
 | 责任 | Owner | 唯一事实源 |
 | --- | --- | --- |
-| 技能包身份、版本、签名与安装状态 | Plugin Runtime / Host 包存储 | 当前安装记录、验签的包；没有第二份 Skill 注册表 |
+| 技能包身份与安装状态 | Plugin Runtime / Host 包存储 | 当前安装记录（UUID 加整包摘要）与留存的包；同一 UUID 内容不同由本人确认替换；没有第二份 Skill 注册表 |
 | 技能声明和正文 | 提供技能的插件 | Manifest 的 methods 和已验签正文/资源；内置声明由原注册提供 |
 | 当前范围的目录与读取 | apps/local-host 的 Agent definitions | `system.skills` 的目录、导入、已知答案、试用与来源动作，每次投影安装、声明与授权；manual 只认宿主冻结点名 |
 | 技能自动/仅手动状态、接受后的使用记录 | apps/local-host 的 Agent definitions | `agent-definitions` 库第 2 版（#2209 升级段 `1 → 2` 将 `system:information/information.plan` 迁至 `io.molis.work.feed/feed.information-plan`）的 `skill_settings`、`skill_uses`，以及已知答案与复制来源的 `skill_cases`、`skill_lineage`；项目与 home 分开，off 不留行；卸载删除状态、保留历史 |
-| 随系统自带的技能包 | 宿主构建产物 | `packages/system-skills/<包>/pack-content.json` 的 `system`（第 44B 批自 `plugins/content/` 迁出，`plugins/content/` 禁止声明 `system`）；构建产物 `apps/local-host/dist/system-skills/`；不安装、不验签、不固定发布者，和安装包共用同一目录 |
-| 自己写的技能 | 每范围一个内容包 + 已装记录的发布者签名 | 两个固定 UUID（`SKILL_AUTHORED_PLUGIN_UUIDS.project`／`.home`，`packages/contracts/src/services/skills.ts`）；正文与声明在签名内容包，`skill_settings` 只存状态；认主只看已装记录的发布者签名 |
+| 随系统自带的技能包 | 宿主构建产物 | `packages/system-skills/<包>/pack-content.json` 的 `system`（第 44B 批自 `plugins/content/` 迁出，`plugins/content/` 禁止声明 `system`）；构建产物 `apps/local-host/dist/system-skills/`；不安装，和安装包共用同一目录 |
+| 自己写的技能 | 每范围一个内容包 | 两个固定 UUID（`SKILL_AUTHORED_PLUGIN_UUIDS.project`／`.home`，`packages/contracts/src/services/skills.ts`）；正文与声明在内容包，`skill_settings` 只存状态；认主只看 UUID，谁能修改由统一权限服务的 `asset:edit:skill:<id>` 决定（本人可以，Agent 与插件不能） |
 
 助理和 Coding 都只读这一份目录（第 09 批）：Coding 旧的方法发现、安装和 Prologue 存储里的 `molis-coding-method` 已删，不迁移。
 

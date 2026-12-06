@@ -1,4 +1,4 @@
-import { ActionError, defineErrorCodes, requireSynchronous, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defineErrorCodes, requireSynchronous, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginImageConnectionState, PluginImageGenerationClient, PluginImageGenerationDeclaration, PluginImageGenerationRequest, PluginImageTarget, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { currentPluginAction, inPluginInstance, type PluginInstance } from "./action-scope.js";
@@ -23,7 +23,11 @@ export interface PluginImageGenerationGate extends PluginInstance {
   requireGrant(permission: string): void;
 }
 
-/** The actual action scope supplies authority; request fields never supply identity. */
+/**
+ * The actual action scope supplies authority; request fields never supply identity. The installation holds each permission and the
+ * action declares it; who called the action is not asked for it here (batch 113 P3, row 25): the gateway asks a person, Agent or
+ * client for what the action declares, and another plugin of the space reaches it on the space's default like any action.
+ */
 export function createPluginImageGenerationClient(manifest: Pick<PluginManifest, "permissions">, port: PluginImageGenerationPort,
   gate: PluginImageGenerationGate, declaration: PluginImageGenerationDeclaration): PluginImageGenerationClient {
   const declared = new Set(manifest.permissions.map(entry => entry.permission));
@@ -39,7 +43,6 @@ export function createPluginImageGenerationClient(manifest: Pick<PluginManifest,
     for (const permission of required) {
       permit(permission);
       if (!scope.definition.action.permissions.includes(permission)) throw errors.image_permission_undeclared("当前动作未声明图片服务需要的权限");
-      if (!scope.caller.permissions.includes(permission)) throw new ActionError("actions.forbidden", "当前调用未获图片服务授权");
     }
     if (command && scope.definition.operation !== "command") throw errors.image_action_required("连接变更只能由 command 动作执行");
     scope.signal?.throwIfAborted();
@@ -56,10 +59,7 @@ export function createPluginImageGenerationClient(manifest: Pick<PluginManifest,
   };
   const current = (caller: ActionExecutionContext, required: readonly string[]) => {
     caller.signal?.throwIfAborted();
-    for (const permission of required) {
-      permit(permission);
-      if (!caller.permissions.includes(permission)) throw new ActionError("actions.forbidden", "当前调用未获图片服务授权");
-    }
+    for (const permission of required) permit(permission);
     requireSynchronous(caller.assert_authority_current?.(), "最终图片授权检查必须同步完成");
   };
   return Object.freeze({

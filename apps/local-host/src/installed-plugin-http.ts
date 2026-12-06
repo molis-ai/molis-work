@@ -77,7 +77,7 @@ export async function installedPluginStages(options: InstalledPluginHttpOptions)
 }
 
 /**
- * The page a signed package installed in the Home draws its stage with, framed by the workbench (`?frame=workbench`): the same
+ * The page a package installed in the Home draws its stage with, framed by the workbench (`?frame=workbench`): the same
  * page a project's installed plugin has, the package's own `client.mjs`, whose calls go to its code in the ExtensionHost through the
  * Home's route. The page keeps the Home activation; a verified project entrance additionally binds its triggering project (S-15, S-107).
  */

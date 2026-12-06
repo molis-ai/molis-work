@@ -268,6 +268,5 @@ test("PEQ-01 sibling built-in plugins do not require Goals and Inbox consumes no
     const onGoals = (manifest.dependencies ?? []).filter(entry => entry.plugin_uuid === "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" && !entry.optional);
     assert.deepEqual(onGoals, [], `${manifest.plugin_uuid} must not require Goals`);
   }
-  assert.equal(inboxManifest.capabilities.consumes.includes("goals.contract.read"), false, "Inbox consumes no hardcoded goals.contract.read");
   assert.equal(inboxActions.stage.action.permissions.includes("goals:read"), false, "inbox.stage.read does not require goals:read");
 });

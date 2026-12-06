@@ -27,7 +27,7 @@ export const formManifest: PluginManifest = {
   name: "Forms",
   summary: "建问卷，收答卷，看逐题汇总。", summary_text: { key: "form.directory.summary" },
   kind: "native",
-  publisher: { publisher_id: "molis", signature: "official-form-binding" },
+  publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: localizeManifestPermissions([
     { permission: "storage:private", reason: "本机问卷库" },
@@ -36,7 +36,7 @@ export const formManifest: PluginManifest = {
     ...FORM_ACTION_PERMISSIONS.filter(permission => permission !== "artifact:write" && permission !== "artifact:read").map(permission => ({ permission, reason: "问卷动作读取、编辑、填写或显式模型调用" })),
   ], PERMISSION_REASONS),
   actions: localizeManifestActions([...Object.values(formActions), ...Object.values(formContentActions)], ACTION_TEXT),
-  capabilities: { provides: [], consumes: [] },
+  capabilities: { provides: [] },
   // Served under /api/plugins/320281a5-951e-4d88-8059-982a0578e75e in the project (a route needs a path below the plugin's own); each one only maps
   // the request to its action (plugin.ts).
   databases: { partition: FORM_DATABASE },

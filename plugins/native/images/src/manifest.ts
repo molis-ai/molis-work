@@ -30,7 +30,7 @@ export const imagesManifest: PluginManifest = {
   name_text: { key: "images.directory.name" },
   summary: "连接生图服务，按描述生成图片。", summary_text: { key: "images.directory.summary" },
   kind: "native",
-  publisher: { publisher_id: "molis", signature: "official-images-binding" },
+  publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   actions: localizeManifestActions(Object.values(imagesActions), ACTION_TEXT),
   // Each partition's own jobs and pictures (specs/unified-partition-plugins §4.2, batch 108); the image services are the person's.
@@ -49,7 +49,7 @@ export const imagesManifest: PluginManifest = {
     { permission: "storage:private", reason: "保存生图配置、项目生成记录和本机图片" },
     { permission: "actions:delegate", reason: "将选中的图片保存到项目里支持接收文件的其他插件" },
   ], PERMISSION_REASONS),
-  capabilities: { provides: [], consumes: [] },
+  capabilities: { provides: [] },
   artifacts: { produces: [], consumes: [] },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "images" },
     help: {

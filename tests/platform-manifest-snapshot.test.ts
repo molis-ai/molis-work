@@ -21,9 +21,9 @@ const code = (expected: string) => (error: unknown) => error instanceof ActionEr
 function probe(manifestTweak?: (manifest: PluginManifest) => void) {
   const manifest = {
     plugin_uuid: ID, version: "1.0.0", name: "Frozen probe", kind: "app",
-    publisher: { publisher_id: "molis", signature: "frozen-manifest-probe" },
+    publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+    permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: [ID + ".main"], views: [{ view_id: "main", slot: "stage", title: "Main" }] },
     events: { publishes: [], subscribes: [] },
   } as PluginManifest;
@@ -173,7 +173,7 @@ test("BRC-06 · a Manifest decoded from a stored release is checked again after 
   const releases = new SqlitePluginRuntimeReleaseArtifactRepository(db);
   const original = createPluginRuntimeReleaseArtifact(platformDefinition(probe().definition).manifest, "export default {};");
   releases.save(original);
-  const read = () => releases.get(original.plugin_id, original.publisher_signature, original.version, original.manifest_digest);
+  const read = () => releases.get(original.plugin_id, original.manifest_digest);
   const decoded = read();
   assert.ok(decoded);
   assert.equal(pluginManifestDigest(decoded.manifest), original.manifest_digest);

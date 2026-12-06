@@ -46,7 +46,7 @@ export function gateFor(context: PluginStartContext, projectId: string, assertAc
   const holding = (permission: string) => {
     assertActive(); context.requireGrant(permission);
     const current = record();
-    if (!generation || current?.installation_generation !== generation || current.state !== "running" || !current.grants.includes(permission)) {
+    if (!generation || current?.installation_generation !== generation || current.state !== "running") {
       throw new ActionError("actions.forbidden", "所属安装已停止或撤权");
     }
   };
@@ -77,8 +77,6 @@ export function gateFor(context: PluginStartContext, projectId: string, assertAc
   };
 }
 
-const declared = (manifest: PluginManifest, permission: string) => manifest.permissions.some(entry => entry.permission === permission);
-
 /** The actor of a row: the original caller's recorded author or the caller, as the journal's rule (S-63) has it. */
 const actorOf = (scope: Scope, fallback: string) => scope ? scope.caller.audit_actor_id ?? scope.caller.actor_id : fallback;
 
@@ -93,8 +91,8 @@ const actorOf = (scope: Scope, fallback: string) => scope ? scope.caller.audit_a
 export function pluginAttentionFor(manifest: PluginManifest, context: PluginStartContext, database: PluginProjectDatabase | undefined, ports: PluginProjectServicePorts,
   home: string | undefined, assertActive: () => void, record: () => PluginInstanceRecord | null): PluginAttentionClient | undefined {
   const connection = ports.connection;
-  if (!connection || !("prepare" in connection) || typeof connection.prepare !== "function"
-    || !declared(manifest, PLUGIN_ATTENTION_READ_PERMISSION) && !declared(manifest, PLUGIN_ATTENTION_WRITE_PERMISSION)) return undefined;
+  // Given to every enabled plugin, declared or not; each use asks the permission service (batch 113 P3, 统筹口径二十四).
+  if (!connection || !("prepare" in connection) || typeof connection.prepare !== "function") return undefined;
   const main = connection as AttentionSqliteDatabase & PluginRuntimeDatabase;
   const projectId = ports.project_id, gate = gateFor(context, projectId, assertActive, record);
   const reading = (list = "all") => {
@@ -188,8 +186,7 @@ function assertEntryIdFree(attention: AttentionModule, projectId: string, entryI
 export function pluginContextLedgerFor(manifest: PluginManifest, context: PluginStartContext, database: PluginProjectDatabase | undefined, ports: PluginProjectServicePorts,
   assertActive: () => void, record: () => PluginInstanceRecord | null): PluginContextLedgerClient | undefined {
   const connection = ports.connection;
-  if (!database || !connection || !("transaction" in connection) || typeof connection.transaction !== "function"
-    || !declared(manifest, PLUGIN_CONTEXT_LEDGER_READ_PERMISSION) && !declared(manifest, PLUGIN_CONTEXT_LEDGER_WRITE_PERMISSION)) return undefined;
+  if (!database || !connection || !("transaction" in connection) || typeof connection.transaction !== "function") return undefined;
   const projectId = ports.project_id, gate = gateFor(context, projectId, assertActive, record), names = pluginNamespace(manifest.plugin_uuid);
   // An empty key stays empty, so the ledger's own refusal of it still applies.
   const named = (key: string) => key === "" ? key : names.named(key);

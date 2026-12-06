@@ -4,6 +4,8 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginModelFailure, PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { deferred } from "./fixtures/home-runtime.js";
 import { gif, modelRuntimeFixture, png } from "./fixtures/plugin-model-runtime.js";
 
@@ -188,14 +190,35 @@ test("W5-01-SHM-03 choices use live metadata with zero requests/decryption and r
   withConnectorConnections(f.home, store => store.disconnect(f.connectionId));
   assert.deepEqual(choices(), []);
   assert.equal(f.requests.length, 0);
-  await f.platform.runtime.stop(f.install.install_id);
-  f.platform.runtime.grant(f.install.install_id, f.probe.permissions.filter(permission => permission !== "model:invoke"));
-  await f.platform.supervisor.restart(f.probe.id);
+  // Batch 113 P3 (coordinator ruling 12-05, not the user's words; as SYS-15-N2): the installation's own grant no longer decides a read or local
+  // write service, so revoking is the person's revocation in the permission service, of both permissions that let the list be read
+  // (was: the installation re-granted without model:invoke and restarted).
+  for (const permission of ["model:read", "model:invoke"]) {
+    await f.host.permissions!.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: f.project.project_id },
+      { scope: { kind: "partition", partitionId: f.project.project_id }, subjectKey: pluginSubjectKey(f.probe.id), capability: capability.service(permission), enabled: false });
+  }
   const revokedModel = f.model();
   assert.throws(() => choices(() => revokedModel.choices()));
   await f.platform.runtime.stop(f.install.install_id);
   // BL-411: once stopped, the refusal throws nothing outside every call; `choices` still checks nothing was decrypted or sent.
   assert.equal(choices(() => revokedModel.choices()), undefined);
+});
+
+test("W5-01-SHM-03 C-09 turning model use off for a plugin ends its model call under way: nothing is handed back", { timeout: 60_000 }, async t => {
+  // 统筹 12-05 security review (not the user's words): turning off a service only the space's default let through stores a refusal and takes
+  // no allow away, yet it is a revocation all the same, so the call under way on it is told at once and ends (was: it ran on to its answer).
+  const f = await modelRuntimeFixture(t), entered = deferred(), release = deferred();
+  f.answer(async () => { entered.resolve(); await release.promise; return { text: "late answer" }; });
+  let handed = false;
+  const pending = f.invoke(async model => { await f.complete(model, {}); handed = true; return "late"; });
+  const rejected = assert.rejects(pending);
+  try {
+    await entered.promise;
+    await f.host.permissions!.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: f.project.project_id },
+      { scope: { kind: "partition", partitionId: f.project.project_id }, subjectKey: pluginSubjectKey(f.probe.id), capability: capability.service("model:invoke"), enabled: false });
+    await rejected;
+  } finally { release.resolve(); }
+  assert.equal(handed, false, "the answer is not handed to the plugin");
 });
 
 test("W5-01-SHM-01 cancellation releases Host image sources and SDK intake resources on owner close", { timeout: 60_000 }, async t => {

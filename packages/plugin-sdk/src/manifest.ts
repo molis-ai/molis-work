@@ -1,5 +1,6 @@
 import { directoryWordProblems } from "./ui/directory-words.js";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { isReservedCapability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { parsePluginSyncDeclaration } from "./plugin-sync.js";
 import { SURFACE_BROWSER_PERMISSION, type PluginDeclarationProblem, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { UI_VIEW_SLOTS } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -55,8 +56,8 @@ export function parsePluginManifest(input: unknown): PluginManifest {
   const publisher = record(manifest.publisher, "publisher");
   // A plugin's UUID, or a platform part's `system.<name>` (lower-case letters, digits and hyphens): the id stands in routes and file names.
   if (!text(manifest.plugin_uuid) || !isPluginOrPlatformId(manifest.plugin_uuid)
-    || !text(manifest.version) || !SEMVER.test(manifest.version)
-    || !text(manifest.name) || !text(publisher.publisher_id) || !text(publisher.signature)
+    || (manifest.version !== undefined && typeof manifest.version !== "string")
+    || !text(manifest.name) || !text(publisher.publisher_id)
     || (manifest.kind !== "native" && manifest.kind !== "integration" && manifest.kind !== "app" && manifest.kind !== "content")) {
     throw pluginErrors.manifest_invalid("Plugin Manifest 身份、名称、类型或版本不合法");
   }
@@ -93,6 +94,10 @@ export function parsePluginManifest(input: unknown): PluginManifest {
     }
     // Install means grant (user decision 2026-11-28): every declared permission is in effect once installed, so none is optional.
     if (Object.hasOwn(permission, "required")) throw pluginErrors.permission_invalid("Plugin permission 不再区分必需与可选：安装即授权，去掉 required");
+    // A capability only the platform writes (a person's stored allow, a directory, a space, a platform service) is never a Manifest line: the
+    // install sheet's agreement and the person's settings give it, so a Manifest cannot grant it to itself.
+    // Read as written but compared as the platform keys it, so a leading space or another letter case is no way past (security review 12-05).
+    if (isReservedCapability(permission.permission.trim().toLowerCase())) throw pluginErrors.permission_invalid(`${permission.permission} 由平台按本人的同意记录，插件清单不能声明`);
     permissions.add(permission.permission);
     if (permission.permission === SURFACE_BROWSER_PERMISSION) {
       // Coarse and exact, like a site rule: a path or query would make the declaration say less than it allows.
@@ -112,7 +117,6 @@ export function parsePluginManifest(input: unknown): PluginManifest {
   if (serviceProblems.length > 0) invalid(serviceProblems.join("；"));
   const capabilities = record(manifest.capabilities, "capabilities");
   strings(capabilities.provides, "capabilities.provides");
-  strings(capabilities.consumes, "capabilities.consumes");
   for (const field of ["artifacts", "process_items"] as const) {
     if (field === "process_items" && manifest.process_items === undefined) continue;
     const declared = record(manifest[field], field);
@@ -155,7 +159,9 @@ export function parsePluginManifest(input: unknown): PluginManifest {
   assertDeclarations(parsed, ui);
   const directory = directoryWordProblems(parsed);
   if (directory.length) throw pluginErrors.declaration_invalid(directory.join("；"));
-  return readManifestRefreshFields(manifest) as PluginManifest;
+  const effective = readManifestRefreshFields(manifest) as PluginManifest;
+  if (effective.version !== undefined && Object.keys(effective.publisher).length === 1) return effective;
+  return { ...effective, publisher: { publisher_id: effective.publisher.publisher_id }, version: effective.version ?? "" };
 }
 
 function inspectOptionalDeclarations(manifest: Record<string, unknown>): void {
@@ -291,8 +297,7 @@ function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>)
   problems.push(...backgroundDeclarationProblems(parsed.background, declaredPermissions, parsed.actions));
   problems.push(...retiredDeclarationProblems(parsed));
   problems.push(...demoSeedDeclarationProblems(parsed.demo_seed, parsed.actions));
-  problems.push(...connectionDeclarationProblems(parsed.connections, declaredPermissions, undefined,
-    Array.isArray(parsed.integrations) && parsed.integrations.some(item => isRecord(item) && item.kind === "source")));
+  problems.push(...connectionDeclarationProblems(parsed.connections, declaredPermissions));
   problems.push(...integrationDeclarationProblems(parsed));
   problems.push(...attentionDeclarationProblems(parsed.attention, declaredPermissions), ...attentionSyncDeclarationProblems(parsed));
   problems.push(...readGroupDeclarationProblems(parsed.read_groups, parsed.actions));
@@ -389,7 +394,6 @@ function inspectRequirementDeclarations(parsed: PluginManifest): string[] {
   const requires = parsed.requires;
   if (requires === undefined) return [];
   const problems: string[] = [];
-  const consumes = new Set(parsed.capabilities.consumes);
   const seen = new Set<string>();
   for (const requirement of requires) {
     if (!text(requirement.capability_id)) {
@@ -408,11 +412,6 @@ function inspectRequirementDeclarations(parsed: PluginManifest): string[] {
     seen.add(key);
     if (!text(requirement.reason)) {
       problems.push(`依赖 ${key} 必须说明用途`);
-    }
-    // A plugin with only declarations calls nothing, so its `consumes` stays empty; its `requires` only decides whether it can be
-    // enabled (specs/skill-packs/contract-design.md §3, batch 08 coordinator 2026-11-06).
-    if (parsed.kind !== "content" && !consumes.has(requirement.capability_id)) {
-      problems.push(`依赖 ${key} 未列入 capabilities.consumes`);
     }
   }
   return problems;

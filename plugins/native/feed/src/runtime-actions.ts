@@ -17,6 +17,11 @@ import { feedSourceActions } from "./source-actions.js";
 
 const FEED_PULL = "sources:pull_public_feed", QUERY_PULL = "sources:pull_query", REPOSITORY_READ = "sources:read_repository";
 const CONNECTIONS = "connections:use", CONNECTOR_PULL = "sources:pull_connector", EVIDENCE = "evidence:read", EVIDENCE_COLLECT = "evidence:collect";
+/**
+ * Every pull a source can make on the clock, as Feed, with the account the person bound to it (`runtime-wake.ts`). Setting a source up changes
+ * what and when those pulls take, so it declares them all: another plugin that changes it must hold them itself (batch 113 P3, row 22).
+ */
+const PULLS = [FEED_PULL, QUERY_PULL, REPOSITORY_READ, CONNECTOR_PULL];
 /** An action whose new or judged items the capture rules match pins what they capture in the 成果库, in its own commit (RAC-510). */
 const CAPTURE = "artifact:write";
 /** What the capture scene declares beyond Feed's own: a caller is offered a judgment, or has one run, only if it holds the scene's permissions. */
@@ -28,7 +33,8 @@ const SCENE = ["attention:write", "judgments:write"];
  * has its own permission).
  */
 const PLATFORM_NEEDS: ReadonlyMap<ActionDefinition, readonly string[]> = new Map<ActionDefinition, readonly string[]>([
-  [feedSourceActions.register, [FEED_PULL]], [feedSourceActions.update, [FEED_PULL]], [feedSourceActions.add_account, [CONNECTOR_PULL]],
+  [feedSourceActions.register, PULLS], [feedSourceActions.update, PULLS], [feedSourceActions.schedule, PULLS], [feedSourceActions.enabled, PULLS],
+  [feedSourceActions.add_account, [CONNECTOR_PULL]],
   // Removing a source removes its items, with their Inbox entries and their links to Goals; an account source's binding is taken off it (T-121);
   // deleting its local history gives its evidence holds back and deletes the bodies nobody else holds (`services.evidence`, S-98).
   [feedSourceActions.delete, [FEED_PULL, "attention:write", "context-ledger:write", CONNECTIONS, EVIDENCE_COLLECT]],
@@ -40,8 +46,9 @@ const PLATFORM_NEEDS: ReadonlyMap<ActionDefinition, readonly string[]> = new Map
   [feedSourceActions.tick, [FEED_PULL, QUERY_PULL, REPOSITORY_READ, "attention:write", CONNECTIONS, CONNECTOR_PULL, EVIDENCE, CAPTURE]],
   // Disconnecting an account source takes the person's binding off it.
   [feedSourceActions.disconnect, [CONNECTIONS]],
-  // Reading an item's material asks whether its source's account still works; the status asks whether the Home has an account at all.
-  [feedInboxActions.material, [CONNECTIONS, EVIDENCE]], [feedQueryActions.connections, [CONNECTOR_PULL]],
+  // Reading an item's material asks whether its source's account still works. Whether the Home has an account at all (the status) is a pure
+  // read, asked as one, so it names nothing (总规范 §5.9 统筹口径二十四).
+  [feedInboxActions.material, [CONNECTIONS, EVIDENCE]],
   // The actions that give an item's retained text decrypt its bodies through the platform (`evidence.read`), which the action must declare and the caller hold (4e-2f decision).
   [feedQueryActions.snapshot, [EVIDENCE]], [feedQueryActions.item, [EVIDENCE]], [feedInboxActions.content, [EVIDENCE]], [feedRuleActions.previewJudgment, [EVIDENCE, ...SCENE]],
   [feedRuleActions.preview, [EVIDENCE]], [feedContentActions.read, [EVIDENCE]], [feedSubjectAction, [EVIDENCE]], [feedWorkEventsAction, [EVIDENCE]],

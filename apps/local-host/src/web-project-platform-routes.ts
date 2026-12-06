@@ -172,7 +172,7 @@ export const projectWriteCheckersRoute: WebRoute<ProjectRuntimeContext> = { id: 
   return true;
 } };
 
-/** The project's installed signed packages: their pages and calls, each to the package's own sandboxed process (47-1: the platform's). */
+/** The project's installed packages: their pages and calls, each to the package's own sandboxed process (47-1: the platform's). */
 export const installedPluginsRoute: WebRoute<ProjectRuntimeContext> = { id: "installed-plugins", handle: ({ request, response, url, store, options, serverOptions, pluginServices, composition, controlToken }) =>
   handleInstalledPluginHttp(request, response, url, { store, projectId: options.projectId, homeDirectory: serverOptions.homeDirectory,
     routePrefix: projectRoutePrefix(options), accountRegistration: composition.accountRegistration, pageCsp: composition.PAGE_CSP, actorId: LOCAL_PERSON_ACTOR_ID, actions: pluginServices.actions,
@@ -280,7 +280,7 @@ export const directoryRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
   // The side panel's reader of the project's folders: open, read on, fix a snapshot or a quote (Files retirement), as the person.
   { id: "materials", handle: ({ request, response, url, localHost, hostReference }) =>
     handleMaterialsHttp(request, response, url, { localHost, projectRef: hostReference }) },
-  // A project's plugins: what is installed with what it asked for, installing a signed package, taking an agreement back (ac-trust T7), as the person.
+  // A project's plugins: what is installed with what it asked for, installing a package, taking an agreement back (ac-trust T7), as the person.
   { id: "plugin-trust", handle: ({ request, response, url, localHost, hostReference }) =>
     handleSkillSettingsHttp(request, response, url, localHost, hostReference).then(handled => handled || handlePluginTrustHttp(request, response, url, { localHost, projectRef: hostReference })) },
   // The 「能力包」 page (specs/capability-pack §4.7, §4.9): the kit, its exports and prompt edits brought back, as the person in this project.

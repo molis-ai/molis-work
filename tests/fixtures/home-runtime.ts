@@ -8,7 +8,9 @@ import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer } from "./local-web-core.js";
-import { MolisWorkLocalHost, pluginPagesFor, molisWorkHostProjectReference, runningPluginPlatform, type WebServerOptions, type WebSessions } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, pluginPagesFor, molisWorkHostProjectReference, recordInstallConsent, runningPluginPlatform, type WebServerOptions, type WebSessions } from "@molis-ai/molis-work-app-local-host";
+import { capability, permissionScopeKey, type PermissionScope } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineInstructionPrompt, instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -118,6 +120,8 @@ export async function partitionInstallation(host: MolisWorkLocalHost, space: { p
   const regrant = async (grants: readonly string[]) => {
     await platform.runtime.stop(install.install_id);
     platform.runtime.grant(install.install_id, [...grants]);
+    // The services that need the person's stored allow answer from the permission service (batch 113 P3): held as granted, as grantPartitionFixture does.
+    await holdServicesAsGranted(host, space.project_id, pluginId, grants);
     assert.equal((await platform.supervisor.restart(pluginId)).status, "running");
   };
   return { platform, install, regrant };
@@ -149,9 +153,9 @@ export function homeProbe(name = "homeprobe", version = "1.0.0", scope: "home" |
   const behavior = { ask: async (context: PluginStartContext) => (await context.services!.model!.complete(instructed(instruction, "  原始材料\n"))).text,
     stop: async (_context: PluginStartContext) => {} };
   const definition: PluginDefinition = { manifest: { plugin_uuid: id, version, name, kind: "app",
-    publisher: { publisher_id: "example", signature: `home-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: permissions.map(permission => ({ permission, reason: "Home 探针的声明授权" })),
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     actions: [state, save, project, ask, serial], action_scenes: scenes,
     routes: [{ route_id: "state", method: "GET", path: "/state", permission: read }, { route_id: "save", method: "POST", path: "/save", permission: write },
       { route_id: "project", method: "GET", path: "/project", permission: read }, { route_id: "ask", method: "POST", path: "/ask", permission: "model:invoke" }],
@@ -185,6 +189,7 @@ export function homeProbe(name = "homeprobe", version = "1.0.0", scope: "home" |
  * A Host fixture plugin's instance in one partition (batch 109-3: a Host's `pluginFixtures.project` run in every partition, in its main-library
  * group instance, installed once in the Home's one install table). Opens the partition's plugins if they are not running yet, and gives the
  * installation `grants` (stopped, granted, started again) the way the person's settings do. Without `grants` the installation keeps its own.
+ * Either way the held services among them are answered in the permission service as the person agreed (`holdServicesAsGranted`).
  */
 export async function grantPartitionFixture(host: MolisWorkLocalHost, space: { project_id: string; reference: LocalHostProjectReference }, pluginId: string,
   grants?: readonly string[]) {
@@ -195,9 +200,41 @@ export async function grantPartitionFixture(host: MolisWorkLocalHost, space: { p
   if (grants) {
     await platform.runtime.stop(installId);
     platform.runtime.grant(installId, [...grants]);
+    await holdServicesAsGranted(host, space.project_id, pluginId, grants);
     assert.equal((await platform.supervisor.restart(pluginId)).status, "running");
-  }
+  } else await holdServicesAsGranted(host, space.project_id, pluginId, platform.runtime.get(installId)!.grants);
   return { platform, install: platform.runtime.get(installId) };
+}
+
+/**
+ * The person's answer, in the Host's permission service, for the platform services a plugin uses only on a stored allow (batch 113 P3:
+ * running a command or a local tool, sending out): what `grants` lists is on, as the install sheet records it, and what it leaves out is
+ * turned off, as the person's toggle does. Read and local-write services follow the space's default and are not touched.
+ */
+export async function holdServicesAsGranted(host: MolisWorkLocalHost, projectId: string, pluginId: string, grants: readonly string[]) {
+  const service = host.permissions?.service;
+  if (!service) return;
+  const caller = { principal: { kind: "human", entry: "workbench" }, project_id: projectId } as const;
+  await recordInstallConsent(service, { plugin_uuid: pluginId, permissions: grants.map(permission => ({ permission, reason: "test grant" })) }, projectId, caller);
+  const subjectKey = pluginSubjectKey(pluginId), prefix = capability.service("");
+  for (const scope of [{ kind: "home" }, { kind: "partition", partitionId: projectId }] satisfies PermissionScope[]) {
+    const rows = await service.listGrants({ scopeKey: permissionScopeKey(scope), subjectKey, capabilityPrefix: prefix }, { page_size: 100 });
+    for (const row of rows.items) {
+      const enabled = grants.includes(row.capability.slice(prefix.length));
+      if ((row.effect === "allow") !== enabled) await service.patchToggle(caller, { scope, subjectKey, capability: row.capability, enabled });
+    }
+  }
+}
+
+/**
+ * What the install sheet's agreement records for the services `grants` names that a plugin uses only on a stored allow (`terminal:run`,
+ * `local-tools:read`, …): the Host's one `recordInstallConsent`, as the person's agreement on the sheet.
+ */
+export async function agreeStoredServices(host: MolisWorkLocalHost, space: { project_id: string; reference: LocalHostProjectReference }, pluginId: string,
+  grants: readonly string[]) {
+  if (!host.permissions) return;
+  const caller = await host.localPersonContext(space.reference);
+  await recordInstallConsent(host.permissions.service, { plugin_uuid: pluginId, permissions: grants.map(permission => ({ permission, reason: "test grant" })) }, space.project_id, caller);
 }
 
 /**

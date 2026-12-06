@@ -43,8 +43,8 @@ export async function cloudFixture(t,{authOrigin='https://auth.example.test',mod
   if(schema)await applyMigrations(db);
   const call=(path,user='alice',body,method=body===undefined?'GET':'POST',origin='https://sync.example.test',ip='192.0.2.1')=>mf.dispatchFetch(origin+path,{method,headers:{Authorization:'Bearer '+user,'Content-Type':'application/json','CF-Connecting-IP':ip},...(body===undefined?{}:{body:JSON.stringify(body)})});
   const space=user=>personalStorageSpace(authOrigin,'work',user).spaceId;
-  const selection={plugin_id:'58428a6b-851a-40e2-93d3-8aae2772b3fd',publisher_id:'example',publisher_signature:'synthetic-only',collection_id:'records',schema_version:1};
-  const namespace=JSON.stringify([selection.plugin_id,selection.publisher_id,selection.publisher_signature,selection.collection_id,selection.schema_version]);
+  const selection={plugin_id:'58428a6b-851a-40e2-93d3-8aae2772b3fd',collection_id:'records',schema_version:1};
+  const namespace=JSON.stringify([selection.plugin_id,selection.collection_id,selection.schema_version]);
   const enable=async(user='alice')=>{
     const policy={spaceId:space(user),revision:0,selections:[selection]};const result=await call('/v1/policy',user,policy,'PUT');assert.equal(result.status,200);
     // Tests also seed events with direct SQL, which bypasses the Worker's per-write capacity publication.

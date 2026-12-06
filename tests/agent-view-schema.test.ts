@@ -100,8 +100,7 @@ test("RAC-2922 real AgentHost registration accepts ordinary/fixed starts and ref
   const composition = composeAgentHost({ localHost, workspaceFor: () => ({ ...directory, workspace_id: "work" }) });
   const store = new LocalProjectDatabase(join(root, "plugins.sqlite"));
   t.after(async () => { composition.dispose(); await localHost.close(); store.close(); await rm(root, { recursive: true, force: true }); });
-  const definitions = [agentHostCapabilities.createSession, agentHostCapabilities.startRun, agentHostCapabilities.readRun, agentHostCapabilities.readSession, agentHostCapabilities.waitRun];
-  const consumer = withReaderRole(callerPlugin("material-schema", "project", {}, definitions.map(definition => definition.capability_id)));
+  const consumer = withReaderRole(callerPlugin("material-schema", {}));
   const starts: AgentStartRequest[] = [];
   const capabilities = emptyCapabilityMatrix();
   for (const name of Object.keys(capabilities) as Array<keyof typeof capabilities>) capabilities[name] = "supported";

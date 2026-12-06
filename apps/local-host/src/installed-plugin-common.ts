@@ -5,11 +5,11 @@
  */
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/services/surface-composition';
-import { sameInstalledRelease } from './installed-release.js';
+import { isPendingUninstall, sameInstalledRelease } from './installed-release.js';
 import { pluginErrors, type PluginInstanceRecord, type PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { isPackageReadFailure } from './installed-recovery-errors.js';
 import { holdsFailedDatabaseUpgrade } from '@molis-ai/molis-work-plugin-runtime';
-import { isPendingUninstall, onlyOne, type InstalledPluginPlatform } from './installed-plugin-lifecycle.js';
+import { onlyOne, type InstalledPluginPlatform } from './installed-plugin-lifecycle.js';
 import type { installedDefinitions } from './installed-plugin-definition.js';
 import type { InstalledRelease } from './installed-release.js';
 import type { RecoveryErrors } from './installed-recovery-errors.js';
@@ -17,7 +17,7 @@ import type { PluginPackageStore } from './plugin-package-store.js';
 
 type Definition = ReturnType<ReturnType<typeof installedDefinitions>['definition']>;
 
-/** A row a signed package's installation wrote: what a project's installed plugins (and the Home's) run, beside the built-in ones on the same platform. */
+/** A row a package's installation wrote: what a project's installed plugins (and the Home's) run, beside the built-in ones on the same platform. */
 export const isInstalledPackage = (record: Pick<PluginInstanceRecord, 'execution'>): boolean => record.execution === 'sandbox';
 
 /**
@@ -44,10 +44,10 @@ export function installedRecords(list: () => PluginInstanceRecord[], ours: (reco
 export function packagedReleases(packages: PluginPackageStore) {
   const loaded = new Map<string, InstalledRelease>();
   return (record: PluginInstanceRecord): InstalledRelease => {
-    const key = JSON.stringify([record.plugin_id, record.publisher_signature, record.version]);
+    const key = JSON.stringify([record.plugin_id, record.package_digest]);
     let release = loaded.get(key);
     if (!release) {
-      release = packages.load(record.plugin_id, record.publisher_signature, record.version);
+      release = packages.load(record.plugin_id, record.package_digest);
       loaded.set(key, release);
     }
     return release;

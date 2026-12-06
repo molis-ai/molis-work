@@ -15,12 +15,12 @@ import type { PluginInstallConfirmResult } from "./plugin-install-service.js";
 import type { WebRequestContext } from "./web-route-table.js";
 
 // 原处的安装单的宿主路由 (specs/plugin-builder-upgrade/spec.md §7.0, S-package-install-sheet). Only the trusted shell calls it, with the outer
-// document's `x-molis-context-page` (the transport guard refuses the child's `x-molis-plugin-page`). A page hands the shell a signed package;
+// document's `x-molis-context-page` (the transport guard refuses the child's `x-molis-plugin-page`). A page hands the shell a package;
 // the shell asks here what installing it means and, on the person's own press in the sheet, installs it. Both are the install provider's
 // own actions (`plugins.install.preview@1`, `plugins.install.confirm@1`, S-84) made as the person: the package is verified there, and
 // nothing a page says is taken for what it may do. The page's authority fences every call; a page that has closed installs nothing.
 
-/** A package carries the plugin's code and files, base64 inside the signed bundle; the settings door and the command line take the same. */
+/** A package carries the plugin's code and files, base64 inside the bundle; the settings door and the command line take the same. */
 export const PAGE_INSTALL_MAX_BYTES = 24 * 1024 * 1024;
 
 export const pageInstallErrors = defineErrorCodes("host.package_install", {
@@ -44,7 +44,6 @@ const sheets = new Map<string, Sheet>();
 export interface PageInstallPermission {
   permission: string;
   reason: string;
-  meaning: string | null;
   fresh: boolean;
 }
 
@@ -55,13 +54,27 @@ export interface PageInstallView {
   plugin_id: string;
   name: string;
   version: string;
-  /** The version installed here from the same publisher, which confirming upgrades; null for a first installation. */
+  /** The display version currently installed under this UUID, or null on first installation. */
   from_version: string | null;
+  replacing_author?: string;
+  /** An earlier uninstall of this UUID left kept data or agreements in force that this other content takes over. */
+  takes_over_uninstalled?: { data_kept: boolean; agreements_kept: boolean };
+  /** The same bytes are installed in another space: confirming adds that installation here and asks for nothing again. */
+  installed_elsewhere?: true;
   runtime_scope: "home" | "project";
-  /** `label`: the publisher the Manifest names; `local`: signed with this Home's own identity. */
-  publisher: { label: string; local: boolean };
+  /** Author display text from the Manifest. */
+  publisher: { label: string };
+  already_installed: boolean;
   permissions: PageInstallPermission[];
   jobs: Array<{ reason: string }>;
+  /** The package's own code reads and writes this computer's files or goes online by itself, and why (Manifest `local_access`). */
+  local_access?: { files: boolean; network: boolean; reason: string };
+  /** An integration package's services off the platform's request table, by name, with the exact addresses each reaches with the
+   * person's connected account and in an upgrade the ones it adds (C7): the same the settings page's sheet lists. */
+  origins?: Array<{ title: string; origins: string[]; added?: string[] }>;
+  /** The Agent prompts the package brings, by title with the opening of each body, and in an upgrade each one's change: the same the
+   * settings page's sheet lists under 带来的角色说明. Publisher text. */
+  agent_prompts?: Array<{ prompt_id: string; title: string; excerpt: string; change?: "added" | "body_changed" | "removed" }>;
 }
 
 /** The person's own action client for one press in the sheet: stamped as theirs (S-58), fenced by the page at every authority check and effect. */
@@ -108,10 +121,8 @@ export async function pagePackageInstall(
     const installed = plugins.find(
       (row) =>
         row.plugin_id === shown.preview.plugin_id &&
-        row.publisher_signature === shown.preview.publisher_signature &&
         row.state !== "uninstalled",
     );
-    const local = shown.publisher.local === true;
     if (sheets.size >= MAX_SHEETS) sheets.delete(sheets.keys().next().value!);
     sheets.set(shown.preview_id, {
       page_id: pageId,
@@ -121,20 +132,29 @@ export async function pagePackageInstall(
     });
     return {
       preview_id: shown.preview_id,
+      already_installed: shown.already_installed && Boolean(installed),
       kept_data_incompatible: shown.kept_data_incompatible,
       plugin_id: shown.preview.plugin_id,
       name: shown.name,
       version: shown.preview.version,
-      from_version: installed && installed.version !== shown.preview.version ? installed.version : null,
+      from_version: shown.replacing_version,
+      ...(shown.replacing_author !== undefined ? { replacing_author: shown.replacing_author } : {}),
+      ...(shown.takes_over_uninstalled ? { takes_over_uninstalled: shown.takes_over_uninstalled } : {}),
+      ...(shown.already_installed && !installed ? { installed_elsewhere: true as const } : {}),
       runtime_scope: shown.runtime_scope,
-      publisher: { label: shown.publisher.publisher_id, local },
+      publisher: { label: shown.publisher.publisher_id },
       permissions: shown.preview.permissions.map((row) => ({
         permission: row.permission,
         reason: row.reason,
-        meaning: row.meaning,
         fresh: Boolean(installed) && !installed?.permissions.some((item) => item.permission === row.permission),
       })),
+      // The package's own use of this computer's files and network is agreed on the same sheet (spec §3.4), one row each.
+      ...(shown.local_access ? { local_access: shown.local_access } : {}),
+      // The addresses an integration reaches with the person's account are on this sheet too, by service name (never its id).
+      ...(shown.origins?.length ? { origins: shown.origins.map(({ title, origins, added }) => ({ title, origins, ...(added ? { added } : {}) })) } : {}),
       jobs: shown.preview.jobs.map((job) => ({ reason: job.reason })),
+      // What its Agent prompts tell the AI is on this sheet too, as on the settings page's (title and the opening of each body).
+      ...(shown.agent_prompts?.length ? { agent_prompts: shown.agent_prompts.map(({ prompt_id, title, excerpt, change }) => ({ prompt_id, title, excerpt, ...(change ? { change } : {}) })) } : {}),
     };
   }
   if (

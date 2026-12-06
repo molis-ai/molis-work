@@ -70,7 +70,7 @@ async function openAgentHost(t: TestContext) {
     read: unused, control: unused, readCommandOutput: unused, observe() { throw new Error("Not used by this fixture"); },
   };
   composition.agentHost.register(runtime);
-  const plugin = withReaderRole(callerPlugin("first-use-agent", "project", {}, [agentHostCapabilities.createSession.capability_id, agentHostCapabilities.startRun.capability_id]));
+  const plugin = withReaderRole(callerPlugin("first-use-agent", {}));
   await startPlugin(host, f.reference, store, plugin);
   const context = plugin.context(f.projectId);
   owner = { project_id: f.projectId, plugin_id: plugin.id, install_id: context.install_id, actor_id: context.actor_id! };
@@ -115,9 +115,8 @@ test("SSC-24 Git in a default output directory not made yet: staging and committ
   const store = new LocalProjectDatabase(join(f.root, "plugins.sqlite"));
   t.after(() => store.close());
   // Since batch 109-2 these are Git's own actions: a caller holds what each declares (Git, not the caller, holds the review kinds).
-  const grants = ["artifact:read", "artifact:write", "storage:private", "workspace:read"];
-  const plugin = callerPlugin("first-use-git", "project", Object.fromEntries(grants.map(grant => [grant, false])),
-    [gitActions.inspect.capability_id, gitActions.prepareIndex.capability_id, gitActions.prepareOperation.capability_id, gitActions.operations.capability_id, gitActions.results.capability_id, gitActions.writersList.capability_id, gitActions.writersPrepare.capability_id]);
+  const grants = ["artifact:read", "artifact:write", "storage:private", "workspace:read", "vcs:run"];
+  const plugin = callerPlugin("first-use-git", Object.fromEntries(grants.map(grant => [grant, false])));
   await startPlugin(host, f.reference, store, plugin, { grants, dependencies: host.client(f.reference) });
   const actions = plugin.actions(f.projectId), output = f.workspaceId;
   const NOT_A_REPOSITORY = { code: "git.not_a_repository", message: /不是 Git 仓库/u };

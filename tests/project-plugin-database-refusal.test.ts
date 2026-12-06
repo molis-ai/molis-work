@@ -17,7 +17,7 @@ import { CODING_OPENED, CODING_UNAVAILABLE, codingView } from "./fixtures/coding
 
 /**
  * PLIB-04 (the Host half, L1b; specs/archive/plugin-project-database/spec.md §2.3): when the Host opens a project's library, a plugin
- * whose tables there no longer match its ledger row (another publisher, another version, a changed shape) is refused, and only
+ * whose tables there no longer match its ledger row (a different schema version or a changed table shape) is refused, and only
  * that plugin stops: its actions are not in the project's directory, its page says why, and the project, Goals and the other
  * plugins open as usual. Nothing in the library is repaired, recreated or recorded anew; the refusal stays until the plugin or
  * the library is put right. Each case changes one plugin's row or table in a one-off Home, the way a different build or a hand
@@ -47,7 +47,7 @@ const library = (path: string) => withDatabase(path, db => ({
   shape: describeSqliteSchema(db),
 }));
 
-/** A Home with one project, made by this build: its library has the three plugins' tables and ledger rows. */
+/** A Home with one project, made by this build: the shared and per-partition plugins open their own tables. */
 async function project(directory: string) {
   const home = join(directory, "home");
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
@@ -90,7 +90,6 @@ test("PLIB-04: a library this build made opens every plugin, those that declare 
 
 const cases = [
   { plugin: SCHEDULE_PLUGIN_ID, change: "its ledger row says another version", sql: `UPDATE plugin_project_databases SET version = version + 1 WHERE plugin_id = '${SCHEDULE_PLUGIN_ID}'` },
-  { plugin: FEED_PLUGIN_ID, change: "its ledger row names another publisher", sql: `UPDATE plugin_project_databases SET publisher_signature = 'someone-else' WHERE plugin_id = '${FEED_PLUGIN_ID}'` },
   { plugin: FEED_PLUGIN_ID, change: "one of its tables gained a column", sql: "ALTER TABLE feed_out_rules ADD COLUMN added_by_hand TEXT" },
 ];
 

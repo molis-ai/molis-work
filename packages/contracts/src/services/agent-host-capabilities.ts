@@ -13,7 +13,7 @@ import type { AgentWriteCheckResult, AgentCommandOutput, AgentCommandOutputRef, 
 import type { AgentConversationEnded, AgentRunRef, AgentRuntimeDescriptor, AgentSessionLifecycleView, AgentSessionRef } from "./agent-host-runtime.js";
 import type { AgentBackgroundTask, AgentMessageAttachment, AgentPeopleMessageAction, AgentPeopleMessageInput, AgentProjectConversation, AgentProjectConversationOverlap, AgentSessionMessage } from "./agent-host-session.js";
 import type { AgentCreateSessionInput, AgentStartInput } from "./agent-host-start.js";
-import { skillRefSchema } from "./skill-ref-schema.js";
+import { skillSelectionSchema } from "./skill-ref-schema.js";
 
 /** The parts of a session-message or background-command action's input (BL-364): a runtime, a session, a message or task id. */
 /** The class-restriction snapshot a Run carries (AgentMemoryClassPolicy): its own format and the class taxonomy it refers to. */
@@ -164,7 +164,7 @@ const runViewOutput = { type: "object", required: ["ref", "phase", "frozen", "tu
     files: list(shape(["path", "byte_length", "digest", "checkpoint_id"], { path: string, byte_length: number, digest: string, checkpoint_id: string })) })),
   sleeping_until: { type: "string" }, retry_wait: shape(["until", "reason"], { until: string, reason: { enum: ["rate-limited", "unavailable", "not-sent"] } }),
   model_switch: shape([], { now: string, requested: string }), offers: list(offerOutput),
-  skill_reads: list(shape(["ref", "name"], { ref: skillRefSchema, name: string })), started_at: { type: "string" }, ended_at: { type: ["string", "null"] } } } as const;
+  skill_reads: list(shape(["ref", "name"], { ref: skillSelectionSchema, name: string })), started_at: { type: "string" }, ended_at: { type: ["string", "null"] } } } as const;
 const sessionViewOutput = { type: "object", required: ["owner", "session", "title", "runs", "latest_run"], properties: {
   workspace: { enum: ["required", "none", "business"] }, checkpoint_busy: { type: "boolean" }, recovery: { type: "object", required: ["required", "reason"], properties: { required: { const: true }, reason: { type: "string" } } },
   owner: { type: "object", required: ["project_id", "plugin_id", "install_id"], properties: { project_id: { type: "string" }, plugin_id: { type: "string" }, install_id: { type: "string" }, actor_id: { type: "string" } } },
@@ -231,12 +231,12 @@ const startInput = { type: "object", required: ["session", "task", "role_id"], p
   ] } },
   image_materials: { type: "array", items: { type: "object", required: ["material_id", "title", "attachment", "media_type"], properties: { material_id: entryId, title: string,
     attachment: MATERIAL_REF_SCHEMA, media_type: entryId } } },
-  skills: { type: "array", items: skillRefSchema }, auto_skills: { const: false },
+  skills: { type: "array", items: skillSelectionSchema }, auto_skills: { const: false },
   mcp_tools: { type: "array", items: { type: "object", required: ["server", "tool", "version", "configuration_version"], properties: { ...mcpRef, tool: entryId, version: entryId } } },
   mcp_sources: { type: "array", items: { type: "object", required: ["server", "configuration_version"], properties: mcpRef } },
   budget: { type: "object", properties: { max_turns: count, max_output_tokens: count, max_total_tokens: count, max_duration_ms: { type: "integer", minimum: 1, maximum: 2_147_483_647 }, context_window_tokens: count } },
   workspace: workspaceKind, directory: directoryInput } } as const;
-/** Offered to plugins only, which reach them through `services.actions` once their Manifest consumes them; nothing else needed. */
+/** Offered to plugins only, which reach them through `services.actions` as the permission service allows. */
 const mcpServerInput = { type: "object", required: ["expected_version", "label", "enabled", "timeout_ms", "transport"], properties: {
   id: entryId, expected_version: { type: "integer", minimum: 0 }, label: string, enabled: { type: "boolean" }, timeout_ms: { type: "integer", minimum: 1, maximum: 3_600_000 },
   transport: { enum: ["stdio", "http"] }, directory: directoryInput, executable: text(4096), argv: { type: "array", items: string }, endpoint: text(4096),
@@ -486,7 +486,7 @@ export const agentHostCapabilities = {
    */
   draftText: {
     capability_id: "agent.draft-text", version: 1, operation: "command",
-    action: { title: "起草一段文字", description: "用调用插件自己登记的指令，让模型就给定材料写一段短文字（如提交说明、对话摘要）：不带工具、不留对话、不记成一轮。会花一次模型调用，返回用量。只给持有 model:invoke 的插件调用。", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent",
+    action: { title: "起草一段文字", description: "用调用插件自己登记的指令，让模型就给定材料写一段短文字（如提交说明、对话摘要）：不带工具、不留对话、不记成一轮。会花一次模型调用，返回用量。只给插件调用，能不能调由宿主的统一权限服务判。", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent",
       execution: { cost: "metered" }, audiences: ["plugin"], permissions: ["model:invoke"], subject_kinds: [],
       input_schema: { type: "object", required: ["purpose", "prompt", "material"], properties: {
         purpose: { type: "string", minLength: 1, pattern: "\\S" },
@@ -556,7 +556,7 @@ export const agentHostCapabilities = {
   checkEvidence: {
     capability_id: "agent.evidence.check", version: 1, operation: "query",
     action: { title: "核对本会话的命令回执", description: "调用方自己会话里一轮跑过的几条命令：有没有回执、怎样结束、之后这一轮有没有再改文件。只给事实，不给输出，不会再跑它。", kind: "query", effect: "read",
-      scope: "project", audiences: ["agent", "workflow"], plugin: false, permissions: [], subject_kinds: [], scheduling: "concurrent",
+      scope: "project", audiences: ["agent", "workflow"], permissions: [], subject_kinds: [], scheduling: "concurrent",
       input_schema: { type: "object", required: ["run_id", "command_call_ids"], properties: {
         run_id: entryId, command_call_ids: { type: "array", maxItems: 8, uniqueItems: true, items: entryId } } },
       output_schema: { type: "object", required: ["owner_plugin_id", "run", "commands"], properties: {

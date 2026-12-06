@@ -9,7 +9,7 @@ import { checkedSourcePresentation, checkedSourcePresentationInput } from "@moli
 
 /** The account-source client lives in its own file and is offered with this service (`services.sourcePull.connector`). */
 export { createPluginConnectorSourceClient, type PluginConnectorPort };
-import { assertCapturedPluginActionCurrent, currentPluginInvocation, inPluginInstance, pluginInvocationReadOnly, type PluginInstance } from "./action-scope.js";
+import { assertCapturedPluginActionCurrent, currentPluginInvocation, enterPluginRead, inPluginInstance, pluginInvocationReadOnly, type PluginInstance } from "./action-scope.js";
 
 type InvocationScope = NonNullable<ReturnType<typeof currentPluginInvocation>>;
 
@@ -63,7 +63,13 @@ export interface PluginSourcePullGate extends PluginInstance {
   readonly project_id?: string;
   assertActive(): void;
   requireGrant(permission: string): void;
+  /**
+   * A pure read of a held service (whether an account is connected, the public-feed vocabulary), asked as a read: the space's default serves
+   * an enabled plugin and the person's refusal refuses (总规范 §5.9 统筹口径二十四). Absent, `requireGrant` answers.
+   */
+  requireRead?(permission: string): void;
 }
+
 
 /**
  * The client a plugin's `services.sourcePull` is. Authority comes from the call the plugin's code is running in, never from an
@@ -129,11 +135,12 @@ export function createPluginSourcePullClient(manifest: PluginManifest, port: Plu
     };
   }
   if (declared(PLUGIN_SOURCE_PULL_PUBLIC_FEED_PERMISSION)) {
-    // Pure and read-only, so any call of this installation that holds the permission may ask; each answer is a copy of plain data.
+    // Pure and read-only: any call of this installation may ask, its action declaring the permission or not, and the permission service is
+    // asked as for a read (总规范 §5.9 统筹口径二十四); the person turning the permission off refuses it. Each answer is a copy of plain data.
     const vocabulary = port.vocabulary;
+    const reading = () => enterPluginRead(gate, PLUGIN_SOURCE_PULL_PUBLIC_FEED_PERMISSION, message => errors.source_pull_call_required(message));
     const answer = <T>(use: () => T): T => {
-      const { scope, permission } = enter([PLUGIN_SOURCE_PULL_PUBLIC_FEED_PERMISSION], false, false);
-      currentFor(scope, permission, scope.signal)();
+      reading();
       return structuredClone(use());
     };
     const word = (value: unknown, max = 2_048): string => {
@@ -146,9 +153,7 @@ export function createPluginSourcePullClient(manifest: PluginManifest, port: Plu
     client.vocabulary = Object.freeze<PluginSourceVocabulary>({
       presentation: async (id, input) => {
         const checked = checkedSourcePresentationInput(input), name = word(id, 64);
-        const { scope, permission } = enter([PLUGIN_SOURCE_PULL_PUBLIC_FEED_PERMISSION], false, false);
-        const current = currentFor(scope, permission, scope.signal);
-        current();
+        const current = reading();
         const result = await vocabulary.presentation(name, checked);
         current();
         return checkedSourcePresentation(result);

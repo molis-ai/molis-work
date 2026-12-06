@@ -123,6 +123,7 @@
     "inbox.permission.judgments-write.reason": "保存 Inbox 的下一步判断结果",
     "inbox.permission.journal-project.reason": "把判断结果记进事项的处理历史",
     "inbox.permission.actions-delegate.reason": "按你的权限读取 Feed 消息、请 Pages 生成文稿并读取判断规则",
+    "inbox.permission.connections-use.reason": "整理成文稿时，读取你连接的来源账号里的原文",
     "inbox.actions.stage-read.title": "读取 Inbox 页面",
     "inbox.actions.stage-read.description": "读取当前待处理事项、来源简介和仍有效的下一步建议；即使原对象已不在，也会保留事项记录。",
     "inbox.actions.actions-prepare.title": "Inbox 可用操作",

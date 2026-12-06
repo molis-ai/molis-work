@@ -97,8 +97,9 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
     datasetArtifactPreviewHandler,
     bind(datasetActions.list, (input, caller) => read(store => {
       const ai = ports.modelAvailability();
-      const permitted = datasetActions.generateAi.action.permissions.every(permission => caller.permissions.includes(permission))
-        && (!caller.allowed_capability_ids || caller.allowed_capability_ids.includes(datasetActions.generateAi.capability_id));
+      const generate = datasetActions.generateAi;
+      const permitted = generate.action.permissions.every(permission => caller.permissions.includes(permission))
+        && (!caller.allowed_actions || caller.allowed_actions.some(reference => reference.capability_id === generate.capability_id && reference.version === generate.version));
       return { ...store.listPage(input), ai_available: ai.available && permitted,
         ai_unavailable_reason: !permitted ? "当前调用方未获 AI 加列权限" : !ai.available ? ai.reason : null };
     })),

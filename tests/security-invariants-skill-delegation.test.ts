@@ -3,15 +3,15 @@ import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
 import { workExecutorRoleOf, type ActionCallContext, type ActionDefinition, type ActionNamedSkills, type ActionView, type WorkExecutorRole } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillBodyReadResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { PLUGIN_INSTALL_PERMISSIONS, homeAgentDefinitions, molisWorkHostProjectReference, pluginControlActions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
-import { CONTENT_PLUGIN_ID, signedContentPackage } from "./fixtures/content-package.js";
-import { newPublisher } from "./fixtures/code-package.js";
+import { CONTENT_PLUGIN_ID, contentBundle } from "./fixtures/content-package.js";
+import { packageAuthor } from "./fixtures/code-package.js";
 
 // S-skill-delegation (docs/system/security-invariants/S-skill-delegation.md; specs/capability-pack/contract-design.md §2.6). A round may
 // read a `manual` Skill only when the Host's frozen named list holds it, and that list comes only from the Host: the route's naming envelope
@@ -34,7 +34,7 @@ async function delegationHost(t: TestContext) {
   const user_action = { source: "management" as const, conversation_ref: "skill-delegation", message_ref: "confirm" };
   const person: ActionCallContext = { actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, user_action,
     permissions: ["artifact:read", "artifact:write", "storage:private", ...PLUGIN_INSTALL_PERMISSIONS, ...SKILLS_PERMISSIONS] };
-  const preview = await client.invoke(person, action(pluginInstallActions.preview), { bundle: signedContentPackage(newPublisher()) }) as { preview_id: string };
+  const preview = await client.invoke(person, action(pluginInstallActions.preview), { bundle: contentBundle(packageAuthor()) }) as { preview_id: string };
   await client.invoke(person, action(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
   const listed = await client.invoke(person, action(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] };
   const skill = listed.skills.find(row => row.pack.plugin_id === CONTENT_PLUGIN_ID)!;
@@ -42,7 +42,7 @@ async function delegationHost(t: TestContext) {
   const start = (await client.discover(person)).find((view: ActionView) => view.capability_id === roles["run.start"].capability_id && view.provider.plugin_id === CODING)!;
   const startRef = { capability_id: start.capability_id, version: start.version, provider_id: start.provider.provider_id };
   /** The Host's own delegation binding: these Skills, to this installation's exact `run.start`. */
-  const hostNamed = (refs: SkillRef[], bound: Partial<Pick<ActionNamedSkills, "install_id" | "action">> = {}): ActionNamedSkills =>
+  const hostNamed = (refs: SkillSelection[], bound: Partial<Pick<ActionNamedSkills, "install_id" | "action">> = {}): ActionNamedSkills =>
     ({ install_id: start.provider.plugin_install_id!, action: startRef, from: "host", refs, ...bound });
   const invoke = <Output>(role: WorkExecutorRole, input: unknown, caller: ActionCallContext = person) => client.invoke(caller, roles[role], input) as Promise<Output>;
   const open = async (title: string) => (await invoke<{ session_id: string }>("session.open", { title })).session_id;

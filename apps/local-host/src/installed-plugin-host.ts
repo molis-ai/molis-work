@@ -19,9 +19,8 @@ import type { PluginPlatform, PluginPlatformOptions } from './plugin-platform.js
 import { ensureProjectPlugins, projectPlatformActions } from './project-plugins.js';
 import { existingPartitionPluginHost } from './partition-plugin-host.js';
 import { closePlugin, supervisedInstall } from './plugin-platform-close.js';
-import { installedVersion, type InstalledPackageControl, type InstalledRelease } from './installed-release.js';
+import { type InstalledPackageControl, type InstalledRelease } from './installed-release.js';
 import { PluginPackageStore } from './plugin-package-store.js';
-import { isSkillPackReplacement } from './package-upgrade.js';
 import { installedLifecycle, uninstallInstalledRecord, type InstalledLifecycleContext } from './installed-plugin-lifecycle.js';
 import { installedRecords, isInstalledPackage, isPersonalSkillPack, packagedReleases, installedPackageRecovery } from './installed-plugin-common.js';
 import { forgetTaskGrantSubjects } from './task-grant-subjects.js';
@@ -38,9 +37,11 @@ export interface InstalledPluginHostOptions {
   routePrefix?: string;
   actions?: PluginPlatformOptions['actions'];
   dependencyCheck?: PluginPlatformOptions['dependencyCheck'];
+  /** The Host's permission service for the platform services this partition's plugins use (batch 113 P3). */
+  servicePermits?: PluginPlatformOptions['servicePermits'];
   /**
    * The plugins this partition enables (`partition_plugins`), read from the project catalog by the one read the built-in plugins take
-   * (`readPartitionMembership`): a signed package is installed here when it is one of them (batch 109-3), whatever other partitions run it.
+   * (`readPartitionMembership`): a package is installed here when it is one of them (batch 109-3), whatever other partitions run it.
    * Without it (a library with no Home) every installation is here.
    */
   membership?: () => Promise<PartitionMembershipRead<PartitionMembers>>;
@@ -111,8 +112,6 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   const opened = await projectPlatform(options, given), platform = opened.platform, actions = opened.actions;
   let closed = false;
   const privateStorage = new SqlitePluginPrivateStorage(store.db);
-  // What is installed here came from a signed package, the studio's own included (PG-083). A row the studio's earlier unsigned
-  // channel left is not one: it is not listed, started or read (user decision 2026-11-21, nothing is migrated).
   // Installed here: enabled in this partition (`partition_plugins`), or being installed into it now. The Home's one install table lists every
   // partition's packages; each partition lists, starts and controls only its own (batch 109-3).
   // While the membership is unknown (C-09) nothing new is here: what it lists from the last read stays, so nothing running stops and nothing the
@@ -128,7 +127,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   // Whether a release is one is read from its package once: the same release (id, publisher, version, digest) always answers the same.
   const personalReleases = new Map<string, boolean>();
   const personalRow = (row: PluginInstanceRecord) => {
-    const key = JSON.stringify([row.plugin_id, row.publisher_signature, row.version, row.manifest_digest]);
+    const key = JSON.stringify([row.plugin_id, row.package_digest, row.manifest_digest]);
     let personal = personalReleases.get(key);
     if (personal === undefined) personalReleases.set(key, personal = isPersonalSkillPack(packages.installedManifest(row)));
     return personal;
@@ -151,15 +150,15 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   // A package with a library in each partition runs as its own (package, partition) instance (ruling (b), batch 109-3): its running state is that
   // instance's, so its row is read there while it is open; every other row from the partition's platform. Both read the Home's one install table.
   const partitionHost = () => existingPartitionPluginHost(homeDirectory);
-  const platformNow = (pluginId: string): PluginPlatform => partitionHost()?.signedPlatform(pluginId, projectId) ?? platform;
+  const platformNow = (pluginId: string): PluginPlatform => partitionHost()?.packagedPlatform(pluginId, projectId) ?? platform;
   const platformOf = async (pluginId: string, installId: string, manifest: PluginManifest | undefined): Promise<PluginPlatform> => {
     if (!manifest?.databases?.partition) return platform;
     const host = partitionHost();
     if (!host) throw pluginErrors.capability_denied('这个插件按分区运行，需要分区插件宿主');
-    return host.signedInstance(pluginId, projectId, installId);
+    return host.packagedInstance(pluginId, projectId, installId);
   };
   const listed = installedRecords(() => platform.runtime.list().map(row => {
-    const own = partitionHost()?.signedPlatform(row.plugin_id, projectId);
+    const own = partitionHost()?.packagedPlatform(row.plugin_id, projectId);
     return own ? own.runtime.list().find(item => item.install_id === row.install_id) ?? row : row;
   }), record => isInstalledPackage(record) && (listedHere(record.plugin_id) || membershipRead && personalRow(record)));
   const { pendingUninstalls } = listed;
@@ -197,7 +196,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   const declared = declaredOnlyHolds(pluginHomeFor(homeDirectory));
   const registerPrompts = (release: InstalledRelease, state: 'enabled' | 'disabled') => {
     const record = recordFor(release.pluginId);
-    if (!record || !release.packaged || record.version !== installedVersion(release)) return;
+    if (!record || !release.packaged || record.package_digest !== release.digest) return;
     const value = definition(release);
     rememberInstalledMemoryScene(projectId, release.pluginId, state === 'enabled' ? value.manifest.memory_scene : undefined);
     declared.set(value, record.install_id, state); updatePluginAgentDefinitions(pluginHomeFor(homeDirectory), value, record.install_id, state, record.installation_generation);
@@ -358,44 +357,28 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
       }
     }
     return { platform, platformFor: platformNow, actions, lifecycle, recovery, close, records, releaseFor, recoveryErrors,
-      /** Installs a release read from a signed package, under the trust it carries; the person's confirmation of its permissions is `consent`. A package of a plugin already installed here is its upgrade (BL-623). */
+      /** Installs a release read from a package; the person's confirmation of its permissions is `consent`. A package of a plugin already installed here is its upgrade (BL-623). */
       /**
        * A package installed into this partition is enabled here (`enableHere`, the project catalog's `partition_plugins`) once its installation
        * stands. One the Home already has from another partition is enabled here at the version it is, under the permissions its installation was confirmed with, or
        * upgraded first when the package is newer (its partition libraries then move in every partition, ruling (a)).
        */
       installPackage: async (release: InstalledRelease, input: { consent: true; enableHere?: (pluginId: string) => Promise<void>; onlyHere?: (pluginId: string) => Promise<void> } & InstalledPackageControl) => {
-        const { enableHere, onlyHere, replaceSkillPack, ...control } = input, pluginId = release.pluginId, next = release.packaged.manifest;
+        const { enableHere, onlyHere, ...control } = input, pluginId = release.pluginId, next = release.packaged.manifest;
         const standing = platform.runtime.list().find(item => item.plugin_id === pluginId && isInstalledPackage(item) && item.state !== 'uninstalled');
-        // A Skill pack has no versions (user decision 2026-11-28): one that changes scope, is not a higher version, or is other content under a
-        // version already kept replaces the installed pack.
-        const standingScope = standing && packages.installedManifest(standing)?.runtime?.scope === 'home' ? 'home' : 'project';
-        const replacing = next && standing && ((replaceSkillPack && next.kind === 'content')
-          || isSkillPackReplacement(next, { version: standing.version, scope: standingScope, here: isHere(pluginId) })) ? standing : undefined;
-        const elsewhere = !replacing && !isHere(pluginId) ? standing : undefined;
+        const wasPersonal = standing && isPersonalSkillPack(packages.installedManifest(standing));
+        const elsewhere = !isHere(pluginId) ? standing : undefined;
         installing.add(pluginId);
         try {
-          if (replacing && next) {
-            if (replacing.publisher_signature !== next.publisher.signature) throw pluginErrors.definition_conflict('这个插件已经由另一个发布者装了，两边不能互相替换：先卸载，再装');
-            // The installed pack comes off as an uninstall does, in every partition (BL-b47), its Skill settings with it; the new one is installed
-            // in its own scope. The person's own pack that becomes a project's is in this partition alone: the partitions it was a member of leave it.
-            await uninstallInstalledRecord(lifecycleContext, pluginId, { keepData: false, ...control.assertCurrent ? { assertCurrent: control.assertCurrent } : {} });
-            // Only the latest stays: the replaced pack's kept package goes from the store, or is written over when it is kept under the same version.
-            // An upgrade keeps its earlier packages, which the person's own and imported Skills count their identities and versions from.
-            if (replacing.version !== next.version) packages.discardReplacedSkillPack(pluginId, replacing.publisher_signature, replacing.version);
-            replaceSkillPack?.();
-            await lifecycle('install', release, { ...control, refresh: refreshPublicActions });
-            if (standingScope === 'home' && !isPersonalSkillPack(next)) await onlyHere?.(pluginId);
-          } else if (elsewhere && elsewhere.version === installedVersion(release)) {
-            if (elsewhere.publisher_signature !== release.packaged.manifest.publisher.signature) throw pluginErrors.definition_conflict('这个插件已经由另一个发布者装进别的空间');
+          if (elsewhere && elsewhere.package_digest === release.digest) {
             control.assertCurrent?.();
             await recovery.restoreOne(recordFor(pluginId) ?? elsewhere, control.assertCurrent);
             await refreshPublicActions();
             control.complete?.();
           } else {
-            replaceSkillPack?.();
-            await lifecycle(recordFor(pluginId) ? 'upgrade' : 'install', release, { ...control, refresh: refreshPublicActions });
+            await lifecycle(standing ? 'upgrade' : 'install', release, { ...control, refresh: refreshPublicActions });
           }
+          if (wasPersonal && !isPersonalSkillPack(next)) await onlyHere?.(pluginId);
           await enableHere?.(pluginId);
           if (here) here = new Set([...here, pluginId]);
         } finally { installing.delete(pluginId); }
@@ -404,7 +387,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
         await startNewlyHere();
       },
       packageOf: (pluginId: string) => packages.packageForControl(recordFor(pluginId)),
-      /** Takes a signed package's installation off from its trusted row, its package not read; and the tombstones whose clean-up did not finish, listed until it has (BL-915). */
+      /** Takes a package's installation off from its trusted row, its package not read; and the tombstones whose clean-up did not finish, listed until it has (BL-915). */
       uninstall: (pluginId: string, input: { keepData?: boolean; target?: PluginUninstallTarget; assertCurrent?: () => void }) => uninstallInstalledRecord(lifecycleContext, pluginId, input),
       pendingUninstalls,
       refreshPublicActions,
@@ -413,13 +396,13 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
         if (off) switchedOff.add(pluginId);
         else switchedOff.delete(pluginId);
       },
-      installations: () => records().map(item => ({ record: item, pluginId: item.plugin_id, publisher: item.publisher_signature, version: Number(item.version.split('.')[0]),
+      installations: () => records().map(item => ({ record: item, pluginId: item.plugin_id, version: Number(item.version.split('.')[0]),
         state: recoveryErrors.has(item.plugin_id) ? 'failed' : item.state, ...(recoveryErrors.has(item.plugin_id) ? { error: recoveryErrors.get(item.plugin_id) } : {}) })) };
   } catch (error) { await close(); throw error; }
 }
 
 /**
- * A signed integration package's instance in this partition, as the Home's integration registry holds it (BL-530, batch 109-3). The sources
+ * An installed integration package's instance in this partition, as the Home's integration registry holds it (BL-530, batch 109-3). The sources
  * are the installation's, at the Home level (user decision 2026-11-28): the registry declares them once for the installation
  * and binds each partition's pulls to that partition's instance, which answers only while it runs here as the installation the Home recorded.
  */
@@ -432,7 +415,7 @@ function integrationAttachments(home: string, partitionId: string, contribution:
       const active = () => {
         const now = recordFor(pluginId);
         return !closed() && now?.state === 'running' && now.install_id === record?.install_id
-          && now.installation_generation === record?.installation_generation && now.version === manifest.version && now.publisher_signature === manifest.publisher.signature;
+          && now.installation_generation === record?.installation_generation;
       };
       if (!record || !active()) throw new Error('原插件安装或启用状态已变化，不能登记它的集成');
       const prior = attached.get(pluginId), token = Symbol();
@@ -468,7 +451,8 @@ function standaloneActions(projectId: string): NonNullable<InstalledPluginHostOp
 
 async function projectPlatform(options: InstalledPluginHostOptions, actions: PluginPlatformOptions['actions']): Promise<{ platform: PluginPlatform; actions: PluginPlatformOptions['actions'] }> {
   const state = await ensureProjectPlugins({ store: options.store, ...openProjectVersionStores(options.store), projectId: options.projectId, actorId: options.actorId ?? 'web-user',
-    homeDirectory: options.homeDirectory, actions, ...(options.dependencyCheck ? { dependencyCheck: options.dependencyCheck } : {}), ...(options.routePrefix === undefined ? {} : { routePrefix: options.routePrefix }) });
+    homeDirectory: options.homeDirectory, actions, ...(options.dependencyCheck ? { dependencyCheck: options.dependencyCheck } : {}),
+    ...(options.servicePermits ? { servicePermits: options.servicePermits } : {}), ...(options.routePrefix === undefined ? {} : { routePrefix: options.routePrefix }) });
   if (!state.platform) throw new Error(state.error ?? '项目插件平台没有启动，安装的插件也无法运行');
   return { platform: state.platform, actions: projectPlatformActions(options.store, options.projectId) ?? actions };
 }

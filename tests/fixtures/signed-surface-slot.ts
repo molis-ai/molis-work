@@ -1,6 +1,6 @@
 import { defineSubjectContextAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { newPublisher, signedPackage, withSubjectReader } from "./code-package.js";
+import { packageAuthor, codeBundle, withSubjectReader } from "./code-package.js";
 
 type ReaderFixture = { title: string; content: string; invalidOpenId: string };
 
@@ -16,7 +16,7 @@ export const SLOT_ELEMENT = "[data-reference-slot]";
  * (`client.mjs`) only reserves that position for the references it keeps; the shell reads and draws the objects outside the page. With a
  * reader, the package also answers its own subject-context read, opening a stage that does not exist for `invalidOpenId`.
  */
-export function signedObjectSlot(pluginId: string, kind: string, reader?: ReaderFixture, publisher = newPublisher()) {
+export function signedObjectSlot(pluginId: string, kind: string, reader?: ReaderFixture, publisher = packageAuthor()) {
   const contributionId = pluginId + ".app";
   const descriptor = { contribution_id: contributionId, kind: "primary-page", label: "Original references",
     surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }],
@@ -62,7 +62,7 @@ export default host => {
     const context = defineSubjectContextAction(SLOT_ACTIONS.context, 1, kind, "Reference context", [], "project");
     actions.push({ ...context, action: { ...context.action, execution: { cost: "none" } } });
   }
-  return signedPackage(publisher, (files, manifest) => {
+  return codeBundle(publisher, (files, manifest) => {
     files[PLUGIN_PACKAGE_FILES.entry] = reader ? withSubjectReader(entry) : entry;
     files[PLUGIN_PACKAGE_FILES.client] = client;
     return { ...manifest, actions: actions as PluginManifest["actions"],

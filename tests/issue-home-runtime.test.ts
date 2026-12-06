@@ -123,9 +123,9 @@ test("ISSUE-01 ISSUE-02 Issues starts once per project, keeps its records there 
       assert.equal(own.length, 10); assert.ok(own.every(view => view.availability.available && view.provider.plugin_id === ISSUES_PLUGIN_ID));
     }
     const { install } = await partitionInstallation(host, a, ISSUES_PLUGIN_ID);
-    assert.notEqual(install.install_id, ISSUES_PLUGIN_ID);
+    assert.equal(install.install_id, ISSUES_PLUGIN_ID, "decision 70: the installation is the plugin UUID");
     assert.ok(catalogs[0]!.filter(view => view.capability_id.startsWith("issues.")).every(view => view.provider.plugin_install_id === install.install_id),
-      "providers name the installation that owns their grants, separately from the public plugin id");
+      "providers name the installation that owns their grants");
     // SLIM-20 / X1-11: check the frame a page can receive after the Host proves the Issue is readable.
     const bus = pluginPagesFor(home).events;
     const delivered = Promise.withResolvers<Extract<ShellEventFrame, { kind: "invalidate" }>>();

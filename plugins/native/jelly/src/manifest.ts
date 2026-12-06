@@ -10,13 +10,13 @@ import { JELLY_DATABASE } from "./database.js";
 export const jellyManifest: PluginManifest = {
   summary: "日历和随手记，按天安排。", summary_text: { key: "jelly.directory.summary" },
   plugin_uuid: JELLY_PLUGIN_ID, version: "0.1.0", name: "Jelly", kind: "native",
-  publisher: { publisher_id: "molis", signature: "official-jelly-binding" },
+  publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: localizeManifestPermissions([
     { permission: "storage:private", reason: "本机日程、分类和随手记" },
     ...JELLY_ACTION_PERMISSIONS.map(permission => ({ permission, reason: "按每项能力的授权读写个人日程和随手记" })),
   ], PERMISSION_REASONS),
-  capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+  capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
   actions: localizeManifestActions(JELLY_ACTIONS, ACTION_TEXT),
   // What another plugin's background task may be let read, one switch per group (specs/proactive-assistant/schedule-task-reads.md §3.2).
   // 日历 is the person's 日程 without the notes; 随手记 (full text, search) is a switch of its own.

@@ -13,7 +13,7 @@ import { createDesktopWebHost } from "@molis-ai/molis-work-app-desktop";
 
 import { pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
 import { runPluginCli, type PluginCliHost } from "@molis-ai/molis-work-plugin-cli";
-import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./fixtures/code-package.js";
+import { PACKAGE_PLUGIN_ID, packageAuthor, codeBundle } from "./fixtures/code-package.js";
 import { installedAccountAuth } from "./fixtures/installed-account.js";
 import { isolatedMcpResident } from "./fixtures/isolated-mcp-resident.js";
 import { residentManagement } from "./fixtures/resident-management.js";
@@ -52,7 +52,7 @@ async function setup(t: Parameters<typeof residentManagement>[0]) {
 
 test("RAC-393 S-84 the install route is behind the resident service's gate, takes only POST, and names its Home and project", async t => {
   const env = await setup(t);
-  const bundle = signedPackage(newPublisher());
+  const bundle = codeBundle(packageAuthor());
   assert.equal((await env.send({ bundle }, { "x-molis-work-control-token": undefined })).status >= 400, true, "no control token");
   assert.equal((await env.send({ bundle }, { origin: "http://127.0.0.1:1" })).status >= 400, true, "another origin");
   assert.equal((await fetch(env.origin + ROUTE, { method: "GET", headers: env.headers() })).status, 405);
@@ -63,13 +63,12 @@ test("RAC-393 S-84 the install route is behind the resident service's gate, take
   await env.nothingWritten();
 });
 
-test("RAC-382 S-84 through the route an unsigned, altered or not-in-the-format package is refused, and nothing is written", async t => {
+test("RAC-382 S-84 through the route a mismatched Manifest mirror or an invalid file is refused, and nothing is written", async t => {
   const env = await setup(t);
-  const unsigned = { ...signedPackage(newPublisher()), signature: null, publisher_key: null };
-  const altered = signedPackage(newPublisher());
-  altered.payload.files[0]!.content_base64 = Buffer.from("changed after signing").toString("base64");
-  const notInTheFormat = signedPackage(newPublisher(), files => { files["extra.txt"] = "not part of the format"; });
-  for (const [bundle, code] of [[unsigned, "plugin.signature_invalid"], [altered, "plugin.signature_invalid"], [notInTheFormat, "plugin.declaration_invalid"]] as const) {
+  const altered = codeBundle();
+  altered.payload.manifest.name = "Manifest mirror differs";
+  const notInTheFormat = codeBundle(packageAuthor(), files => { files["extra.txt"] = "not part of the format"; });
+  for (const [bundle, code] of [[altered, "plugin.package_invalid"], [notInTheFormat, "plugin.declaration_invalid"]] as const) {
     for (const confirm of [false, true]) assert.equal((await env.send({ bundle, confirm })).body.code, code);
   }
   await env.nothingWritten();
@@ -77,21 +76,21 @@ test("RAC-382 S-84 through the route an unsigned, altered or not-in-the-format p
 
 test("RAC-382 S-84 through the route a preview changes nothing, and confirming installs", mac, async t => {
   const env = await setup(t);
-  const publisher = newPublisher(), bundle = signedPackage(publisher);
+  const publisher = packageAuthor(), bundle = codeBundle(publisher);
   const preview = await env.send({ bundle });
   assert.equal(preview.status, 200);
-  assert.deepEqual([preview.body.installed, (preview.body.preview as { publisher: { key_id: string } }).publisher.key_id], [undefined, publisher.identity]);
+  assert.deepEqual([preview.body.installed, (preview.body.preview as { publisher: { publisher_id: string } }).publisher.publisher_id], [undefined, publisher.label]);
   await env.nothingWritten();
   const installed = await env.send({ bundle, confirm: true });
   assert.equal(installed.status, 200, JSON.stringify(installed.body));
-  assert.deepEqual(installed.body.installed, { plugin_id: PACKAGE_PLUGIN_ID, version: "1.0.0", publisher_key_id: publisher.identity });
-  assert.deepEqual((await env.records()).map(item => [item.publisher_trust, item.publisher_signature, item.state]), [["unsigned", publisher.identity, "running"]]);
+  assert.deepEqual(installed.body.installed, { plugin_id: PACKAGE_PLUGIN_ID, version: "1.0.0" });
+  assert.deepEqual((await env.records()).map(item => [item.install_id, item.state]), [[PACKAGE_PLUGIN_ID, "running"]]);
 });
 
 test("RAC-382 S-84 molis-work plugin install previews without --confirm and installs with it; with no resident Host it stops", mac, async t => {
   const env = await setup(t);
-  const publisher = newPublisher(), file = join(env.home, "package.json");
-  await writeFile(file, JSON.stringify(signedPackage(publisher)));
+  const publisher = packageAuthor(), file = join(env.home, "package.json");
+  await writeFile(file, JSON.stringify(codeBundle(publisher)));
   const preview = await env.cli([file, env.project.project_id]);
   assert.equal(preview.code, 0, preview.stderr);
   assert.equal(json(preview.stdout).installed, false);
@@ -99,6 +98,11 @@ test("RAC-382 S-84 molis-work plugin install previews without --confirm and inst
   const installed = await env.cli([file, env.project.project_id, "--confirm"]);
   assert.equal(installed.code, 0, installed.stderr);
   assert.equal(json(installed.stdout).installed.plugin_id, PACKAGE_PLUGIN_ID);
+  assert.equal((await env.records()).length, 1);
+  const repeated = await env.cli([file, env.project.project_id]);
+  assert.equal(repeated.code, 0, repeated.stderr);
+  assert.deepEqual(json(repeated.stdout).installed, json(installed.stdout).installed);
+  assert.equal(json(repeated.stdout).next, undefined);
   assert.equal((await env.records()).length, 1);
 
   await env.stop();
@@ -123,9 +127,9 @@ test("QRF-08 QRF-09 S-84 plugin install attaches to the signed-in installation a
     }
   });
   await new Promise<void>(done => server.listen(Number(new URL(origin).port), "127.0.0.1", done));
-  const publisher = newPublisher();
+  const publisher = packageAuthor();
   const file = join(home, "weekly.signed.json");
-  await writeFile(file, JSON.stringify(signedPackage(publisher)));
+  await writeFile(file, JSON.stringify(codeBundle(publisher)));
   const confirm = ["--confirm"];
   const unknownProject = randomUUID();
   const anonymous = await installCli(home, origin, [file, unknownProject, ...confirm]);
@@ -150,15 +154,15 @@ test("QRF-08 QRF-09 S-84 plugin install attaches to the signed-in installation a
   assert.equal(json(outside.stderr).code, "actions.scope_mismatch");
   const preview = await installCli(home, origin, [file, project.project_id]);
   assert.equal(preview.code, 0, preview.stderr);
-  assert.deepEqual([json(preview.stdout).installed, json(preview.stdout).preview.publisher.key_id], [false, publisher.identity]);
+  assert.deepEqual([json(preview.stdout).installed, json(preview.stdout).preview.publisher.publisher_id], [false, publisher.label]);
   const before = await overview();
   assert.equal(before.plugins.some(row => row.plugin_id === PACKAGE_PLUGIN_ID), false);
   const confirmed = await installCli(home, origin, [file, project.project_id, ...confirm]);
   assert.equal(confirmed.code, 0, confirmed.stderr);
-  assert.deepEqual(json(confirmed.stdout).installed, { plugin_id: PACKAGE_PLUGIN_ID, version: "1.0.0", publisher_key_id: publisher.identity });
+  assert.deepEqual(json(confirmed.stdout).installed, { plugin_id: PACKAGE_PLUGIN_ID, version: "1.0.0" });
   const rows = (await overview()).plugins.filter(row => row.plugin_id === PACKAGE_PLUGIN_ID);
-  assert.deepEqual(rows.map(row => [row.version, row.trust, row.publisher_signature, row.publisher_label, row.state]),
-    [["1.0.0", "pinned", publisher.identity, null, "running"]]);
+  assert.deepEqual(rows.map(row => [row.version, row.plugin_id, row.state]),
+    [["1.0.0", PACKAGE_PLUGIN_ID, "running"]]);
 });
 
 test("F-btd-02 S-84 plugin install strictly validates flags and refuses unknown ones", async () => {
@@ -167,7 +171,9 @@ test("F-btd-02 S-84 plugin install strictly validates flags and refuses unknown 
     runDevelopment: async () => { throw new Error("unexpected dev call"); },
     install: async (input) => {
       calls.push(input);
-      return { ok: true };
+      return input.bundle_path === "current.json"
+        ? { preview: { already_installed_here: true }, installed: { plugin_id: PACKAGE_PLUGIN_ID, version: "1.0.0" } }
+        : { ok: true };
     },
   };
   const run = async (args: string[]) => {
@@ -200,4 +206,7 @@ test("F-btd-02 S-84 plugin install strictly validates flags and refuses unknown 
     { bundle_path: "bundle.json", project_id: "proj-1", confirm: false },
     { bundle_path: "bundle.json", project_id: "proj-1", confirm: true },
   ]);
+  const existing = json((await run(["current.json", "proj-1"])).stdout);
+  assert.equal(existing.installed.plugin_id, PACKAGE_PLUGIN_ID);
+  assert.equal(existing.next, undefined);
 });

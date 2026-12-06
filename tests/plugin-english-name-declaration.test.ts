@@ -18,9 +18,9 @@ const view = (pluginId: string, id: string, slot: string, title: string, extra: 
   ({ view_id: id, slot, title, contribution_id: `${pluginId}.${id}`, icon: "list", ...extra });
 const manifestOf = (id: string, name: string, views: Array<Record<string, unknown>>, extra: Record<string, unknown> = {}, locales = true) => ({
   plugin_uuid: id, version: "1.0.0", name, kind: "app",
-  publisher: { publisher_id: "example", signature: "example-signature" },
+  publisher: { publisher_id: "example" },
   entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-  permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+  permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
   ...extra, ui: { contributions: views.map(item => item.contribution_id), views, ...(locales ? { locales: { default: "zh", available: ["zh", "en"], text_prefix: PREFIXES[id] ?? "images" } } : {}) },
 });
 

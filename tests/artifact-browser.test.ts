@@ -350,7 +350,7 @@ test("Artifact type folds use the names their owners declare, and an undeclared 
     artifact_id: "feed-capture",
     version: 1,
     artifact_type_id: "io.molis.work.feed.capture",
-    producer: { plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", plugin_version: "1.0.0", binding_signature: "official-feed-binding" },
+    producer: { plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", plugin_version: "1.0.0", binding_signature: "04e96c4f-993a-405f-8b01-d65d1b47ef51" },
     content: { kind: "inline", payload: { title: "Captured item" } },
   }));
   const html = await (await surface("/artifacts")).text();
@@ -375,7 +375,7 @@ test("FSS-35 FSS-38 the Artifact version list uses the active producer release o
   const start = async (name: string, release: string, schema_version: number, title: string, binding_signature: string) => {
     const type = { artifact_type_id: artifactType, schema_version, title: name,
       preview: { capability_id: preview.capability_id, version: preview.version } };
-    const manifest = parsePluginManifest(declarationManifest({ plugin_uuid: id, kind: "app", name, version: release, publisher: { publisher_id: "example", signature: binding_signature },
+    const manifest = parsePluginManifest(declarationManifest({ plugin_uuid: id, kind: "app", name, version: release, publisher: { publisher_id: "example" },
       actions: [preview], artifacts: { produces: [{ ...type, title_text: { key: word } }], consumes: [] },
       ui: { contributions: [], locales: { default: "en", available: ["en"], text_prefix: "producer" } },
     }));
@@ -403,8 +403,8 @@ test("FSS-35 FSS-38 the Artifact version list uses the active producer release o
       return versions.map(item => [item.title, item.type_title, item.reference.version]).sort();
     };
   };
-  const first = await start("First raw label", "1.0.0", 1, "First display label", "first-binding");
-  const second = await start("Second raw label", "2.0.0", 2, "Second display label", "second-binding");
+  const first = await start("First raw label", "1.0.0", 1, "First display label", id);
+  const second = await start("Second raw label", "2.0.0", 2, "Second display label", id);
   assert.deepEqual(await first(), [["Original from this producer", "First display label", 1], ["Same ID from a different publisher", artifactType, 1]]);
   assert.deepEqual(await second(), [["Original from this producer", "Second display label", 1]]);
 });
@@ -432,7 +432,7 @@ test("Coding report Artifact reads its fixed body and source, rejects forged own
   // A report pins its session at one round (artifact-positioning A1); Coding previews it and the link opens that session (A4).
   const input = registration({ artifact_id: fixedId, artifact_type_id: "coding.report.v1",
     origin: { kind: "pinned", subject: { kind: "coding_session", id: "session-fixed" }, revision: "run-original" },
-    producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", plugin_version: "1.15.0", binding_signature: "official-coding-binding" },
+    producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", plugin_version: "1.15.0", binding_signature: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" },
     content: { kind: "inline", payload: { title: "已保存的原报告", run_id: "run-original", source: { session_id: "session-fixed" },
       body_markdown: "## 原任务结果\n固定正文，不能使用后来的会话。\n\n<script>attack()</script>\n\n[危险](javascript:attack())" } } });
   const original = library.artifacts.commands.registerVersion(input).artifact;
@@ -473,7 +473,7 @@ test("A Coding changeset is a process item: it never shows in the 成果库, and
     files: [{ path: "cart.mjs", kind: "modified", added_lines: 1, removed_lines: 1, diff: "",
       review: { review_id: "review-0", before_text: "before\n", after_text: "after\n", decision: "approved", execution: "applied" } }] };
   const input = registration({ artifact_id: fixedId, artifact_type_id: "coding.changeset.v1",
-    producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", plugin_version: "1.20.0", binding_signature: "official-coding-binding" },
+    producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", plugin_version: "1.20.0", binding_signature: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" },
     content: { kind: "inline", payload }, metadata: { title: "购物车的固定变更" } });
   const recorded = library.processItems.commands.registerVersion(input).artifact;
   assert.equal(library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, { artifact_id: fixedId, version: 1 }), null);
@@ -522,7 +522,7 @@ test("each visible type is previewed by its owner: Pages renders its own version
   const body = { type: "doc", content: [{ type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "季度目标" }] },
     { type: "paragraph", content: [{ type: "text", text: "保持每周发布。<script>attack()</script>" }] }] };
   library.artifacts.commands.registerVersion(inProject({ artifact_id: "pages-page-q3", artifact_type_id: "io.molis.work.pages.document",
-    producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", plugin_version: "1.0.0", binding_signature: "official-pages-binding" },
+    producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", plugin_version: "1.0.0", binding_signature: "94020ba8-1177-4976-a21a-f2ee58b702e2" },
     content: { kind: "inline", payload: { title: "季度计划", page_id: "page-q3", goal_id: "", body } },
     origin: { kind: "pinned", subject: { kind: "pages_document", id: "page-q3" }, revision: "4" }, title: "季度计划", media_type: "application/json" }));
   const list = await (await surface("/artifacts")).text();

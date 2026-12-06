@@ -15,11 +15,11 @@ import type { PluginDefinition, PluginHostServices, PluginManifest } from "@moli
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
-import { buildPtyEnvironment } from "@molis-ai/molis-work-service-runtime-host";
+import { MolisWorkPtyHost, buildPtyEnvironment } from "@molis-ai/molis-work-service-runtime-host";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { deferred, holdServicesAsGranted, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
-import { setInstallGrant } from "./fixtures/runtime-grants.js";
+import { installationGrantsAnswer, setInstallGrant } from "./fixtures/runtime-grants.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 // S-103 (specs/archive/repository-anti-corruption/slices/platform-terminal-launch.md, 用户 2026-10-30 裁定): the platform's `services.terminal.open`
@@ -54,21 +54,22 @@ function launchProbe(name: string, options: { terminal?: boolean; ownerFiles?: b
   const actions = Object.fromEntries(halves.map(where => [where, actionsOf(where)])) as Record<Where, ReturnType<typeof actionsOf>>;
   const required = options.ownerFiles ? ["storage:private", files.read, files.write] : [];
   const manifest: PluginManifest = { plugin_uuid: id, version: "1.0.0", name, kind: "app",
-    publisher: { publisher_id: "example", signature: `launch-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [...required.map(permission => ({ permission, reason: "启动终端探针" })),
       ...(options.terminal === false ? [] : [{ permission: TERMINAL, reason: "启动终端探针" }]), { permission: WORKSPACE, reason: "启动终端探针" }],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     actions: halves.flatMap(where => Object.values(actions[where])),
     // Owner files are a per-partition instance's (a library of its own in each partition, batch 108 §4.2③): such a probe declares one.
     ...(options.ownerFiles ? { owner_files: { entries: [{ name: "notes", kind: "directory" as const }], read_permission: files.read, write_permission: files.write },
       databases: { partition: { version: 1, schema: "CREATE TABLE probe_rows (row_id TEXT PRIMARY KEY);", read_permission: files.read, write_permission: files.write } } } : {}) };
   const services: Partial<Record<Where, PluginHostServices>> = {};
   let next: Use | undefined;
+  // Each action uses the services of the instance it runs in (the same plugin runs in more than one project).
   const half = (where: Where): PluginDefinition => ({ manifest, start(context) {
     services[where] = context.services;
     return { kind: "app", actions: Object.values(actions[where]).map(action => ({ ...action, handle: async (caller: ActionExecutionContext): Promise<Outcome> => {
       const use = next; next = undefined;
-      try { return { outcome: "ok", value: await use!(services[where]!, caller) ?? null }; }
+      try { return { outcome: "ok", value: await use!(context.services!, caller) ?? null }; }
       catch (error) { return error instanceof Error && "code" in error ? { outcome: String(error.code), message: error.message } : { outcome: "error", message: String(error) }; }
     } })) };
   } });
@@ -142,6 +143,8 @@ async function grantInProject(f: Served, project: Project, probe: Probe, grants:
   const { platform, install } = await projectInstall(f, project, probe);
   await platform.runtime.stop(install.install_id);
   platform.runtime.grant(install.install_id, [...probe.required, ...grants]);
+  // The switch is the person's answer in the permission service too (batch 113 P3): running a command passes only on that stored allow.
+  await holdServicesAsGranted(f.host, project.project_id, probe.id, [...probe.required, ...grants]);
   await platform.supervisor.restart(probe.id);
   return { platform, install: platform.runtime.get(install.install_id) };
 }
@@ -314,6 +317,101 @@ test("RAC-2552 S-103 revoking terminal:run, disabling, uninstalling and stopping
   const uninstalled = await start("uninstalled");
   await uninstalled.platform.runtime.uninstall(uninstalled.install.install_id);
   await ended(uninstalled.panelId, "uninstalling");
+});
+
+test("X-3 S-103 S-84 C-09 C-11 the terminal is the person's stored service:terminal:run allow: turned off on the plugin's settings, the running terminal ends at once and the next open starts nothing, while another plugin's terminal and the same plugin's terminal in another project keep running; a plugin in the same project that never had the agreement starts nothing", { timeout: 120_000 }, async t => {
+  const agreed = launchProbe("launchagreed"), sibling = launchProbe("launchsibling"), never = launchProbe("launchnever");
+  const f = await open(t, [agreed, sibling, never]), project = await f.project("终端同意"), elsewhere = await f.project("终端同意另一处");
+  const { workspace_id } = await linkWorkspace(t, f, project);
+  const { install } = await grantInProject(f, project, agreed);
+  // What turning it off must not reach: another agreed plugin's terminal in the same project, and this plugin's terminal in another project.
+  await grantInProject(f, project, sibling);
+  const siblingRun = await run(f, sibling, "project", "run", own => opened(own, launch(f, "sibling", f.marker(), { root: "workspace", workspace_id })), { project });
+  assert.equal(siblingRun.outcome, "ok", siblingRun.message);
+  const siblingPanel = (siblingRun.value as { panelId: string }).panelId;
+  const elsewhereFolder = await linkWorkspace(t, f, elsewhere);
+  await grantInProject(f, elsewhere, agreed);
+  const elsewhereRun = await run(f, agreed, "project", "run", own => opened(own, launch(f, "elsewhere", f.marker(), { root: "workspace", workspace_id: elsewhereFolder.workspace_id })), { project: elsewhere });
+  assert.equal(elsewhereRun.outcome, "ok", elsewhereRun.message);
+  const elsewherePanel = (elsewhereRun.value as { panelId: string }).panelId;
+  const running = f.marker();
+  const first = await run(f, agreed, "project", "run", own => opened(own, launch(f, "before", running, { root: "workspace", workspace_id })), { project });
+  assert.equal(first.outcome, "ok", first.message);
+  const runningPanel = (first.value as { panelId: string }).panelId;
+  await ranIn(running);
+  assert.deepEqual(await panelState(f, runningPanel), { started: false, attached: true }, "the terminal runs");
+  const recordBefore = await f.withCatalog({ homeDirectory: f.home }, projects => projects.terminalPanels.get(runningPanel));
+  assert.ok(recordBefore, "the terminal is recorded");
+
+  // C-09: the person turns it off on the plugin's settings; the runtime grant is untouched. The terminal already running ends at once (its
+  // process group is told to stop), nothing is written for it, and the very next open is refused.
+  const person = await f.host.localPersonContext(project.reference);
+  await f.host.permissions!.service.patchToggle(person, { scope: { kind: "partition", partitionId: project.project_id },
+    subjectKey: `plugin:${agreed.id}`, capability: "service:terminal:run", enabled: false });
+  await until(async () => (await panelState(f, runningPanel)).attached === false, "the running terminal kept running after its allow was turned off");
+  assert.deepEqual(await f.withCatalog({ homeDirectory: f.home }, projects => projects.terminalPanels.get(runningPanel)), recordBefore,
+    "ending it writes nothing: its record is as it was");
+  const off = f.marker();
+  // Refused at the action's door (batch 113 P3): the action names terminal:run, and the Host's one permission service answers it there
+  // (`actions.plugin_permission`, 统筹 12-05 ruling A); nothing starts and nothing is recorded, as before.
+  await refused(f, await run(f, agreed, "project", "run", own => opened(own, launch(f, "after", off, { root: "workspace", workspace_id })), { project }),
+    "actions.plugin_permission", off, panelOf(install.install_id, project.project_id, "after"), "service:terminal:run turned off");
+  // It reaches only that allow: the other plugin's terminal in this project and this plugin's terminal in the other project still run.
+  assert.deepEqual(await panelState(f, siblingPanel), { started: false, attached: true }, "another plugin's terminal in the same project keeps running");
+  assert.deepEqual(await panelState(f, elsewherePanel), { started: false, attached: true }, "the same plugin's terminal in another project keeps running");
+
+  // C-11: the same project's other plugin holds terminal:run in its runtime but never had the install agreement: no stored allow, no terminal.
+  const { install: other, platform } = await projectInstall(f, project, never);
+  await platform.runtime.stop(other.install_id);
+  platform.runtime.grant(other.install_id, [TERMINAL, WORKSPACE]);
+  await platform.supervisor.restart(never.id);
+  const stranger = f.marker();
+  await refused(f, await run(f, never, "project", "run", own => opened(own, launch(f, "never", stranger, { root: "workspace", workspace_id })), { project }),
+    // Refused at the action's door as well (统筹 12-05 ruling A, as above).
+    "actions.plugin_permission", stranger, panelOf(other.install_id, project.project_id, "never"), "a same-project plugin without the agreement");
+});
+
+test("X-3 S-103 C-09 turned off while an open is starting its terminal: nothing is left running, whether the revocation lands as the program starts or right after the open's transaction", { timeout: 90_000 }, async t => {
+  const probe = launchProbe("launchrace");
+  const f = await open(t, [probe]), project = await f.project("终端竞态");
+  const { workspace_id } = await linkWorkspace(t, f, project);
+  const { install } = await grantInProject(f, project, probe);
+  const person = await f.host.localPersonContext(project.reference);
+  const toggle = (enabled: boolean) => f.host.permissions!.service.patchToggle(person, { scope: { kind: "partition", partitionId: project.project_id },
+    subjectKey: `plugin:${probe.id}`, capability: "service:terminal:run", enabled });
+  // The Host's one PTY host starts the program inside the open's transaction; the person's switch is turned off right there (`inside`: the
+  // permission service commits the refusal and tells its listeners before patchToggle's promise is returned), or at the first moment after
+  // that transaction (`after`: a microtask, where the hold was once registered only later, so a revocation there ended nothing).
+  const spawn = MolisWorkPtyHost.prototype.spawn;
+  t.after(() => { MolisWorkPtyHost.prototype.spawn = spawn; });
+  for (const when of ["inside", "after"] as const) {
+    const key = `race-${when}`, panelId = panelOf(install.install_id, project.project_id, key);
+    let revoked: Promise<void> | undefined;
+    MolisWorkPtyHost.prototype.spawn = function (this: MolisWorkPtyHost, request) {
+      const result = spawn.call(this, request);
+      if (request.panelId === panelId && !revoked) {
+        if (when === "inside") revoked = toggle(false);
+        else revoked = new Promise((resolve, reject) => queueMicrotask(() => { toggle(false).then(resolve, reject); }));
+      }
+      return result;
+    };
+    const answer = await run(f, probe, "project", "run", own => opened(own, launch(f, key, f.marker(), { root: "workspace", workspace_id })), { project });
+    MolisWorkPtyHost.prototype.spawn = spawn;
+    assert.ok(revoked, `${when}: the switch was turned off while the terminal was starting`);
+    await revoked;
+    // Inside the transaction, the open is refused and its record is never written (C-09: no write after the revocation).
+    if (when === "inside") {
+      assert.equal(answer.outcome, "plugin.grant_denied", `inside: ${answer.message ?? JSON.stringify(answer.value)}`);
+      assert.equal(await f.withCatalog({ homeDirectory: f.home }, projects => projects.terminalPanels.get(panelId)), null, "inside: nothing is recorded");
+    }
+    await until(async () => (await panelState(f, panelId)).attached === false, `${when}: a terminal kept running after its allow was turned off`);
+    await toggle(true);
+  }
+  // Turned back on, the same plugin opens its terminal as usual: each refusal held only for the open it raced.
+  const again = f.marker();
+  const reopened = await run(f, probe, "project", "run", own => opened(own, launch(f, "race-on-again", again, { root: "workspace", workspace_id })), { project });
+  assert.equal(reopened.outcome, "ok", reopened.message);
+  await ranIn(again);
 });
 
 test("RAC-2552b S-103 a plugin taken out of one project ends the terminals it opened there and only there: its instance keeps running, its terminal in another project keeps running", { timeout: 90_000 }, async t => {
@@ -516,18 +614,19 @@ test("RAC-2556 S-103 revoking terminal:run or workspace:read, or cancelling the 
   }
 });
 
-test("RAC-2557 S-103 an installed code package that asks for terminal:run is stopped before its code starts, in a project and in the Home", { timeout: 60_000 }, async t => {
+test("RAC-2557 S-103 an installed code package that asks for terminal:run starts like the Host's own plugin, and where the Host reaches a Home is given the terminal service", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "terminal-sandbox-"));
-  // Code that runs in the ExtensionHost is refused terminal:run when its package is read (BL910-01), and again when it starts, whatever Runtime holds it.
+  // The same rule as a plugin of the Host's build (总规范 §5.9 item 69): the Manifest declares it, installing grants it, and the service's own
+  // checks (this installation's user command, its grant at the call) are the only ones; no list of runtimes that may not have it.
   const manifest = (id: string, home: boolean): PluginManifest => ({ plugin_uuid: id, version: "1.0.0", name: "terminal probe", kind: "app",
     ...(home ? { runtime: { scope: "home" as const } } : {}),
-    publisher: { publisher_id: "example", signature: `sandbox-${id}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: [{ permission: "storage:private", reason: "probe" }, { permission: TERMINAL, reason: "probe" }],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } });
-  const started: string[] = [];
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } });
+  const given = new Map<string, boolean>();
   const sandboxed = (id: string, home: boolean): PluginDefinition => ({ manifest: manifest(id, home), execution: "sandbox",
-    async start(context) { started.push(context.plugin_id); return { kind: "app" }; } });
-  // Install means grant: a package that declares terminal:run holds it from install, and is still stopped before its code starts.
+    async start(context) { given.set(context.plugin_id, context.services?.terminal !== undefined); return { kind: "app" }; } });
+  // Install means grant: a package that declares terminal:run holds it from install.
   const asks = [["162a796d-11b8-4ce9-a09c-be2b5a74cf2c", ["storage:private", TERMINAL]]] as const;
 
   const project = { project_id: "board", storage_key: join(home, "project.sqlite") };
@@ -540,18 +639,19 @@ test("RAC-2557 S-103 an installed code package that asks for terminal:run is sto
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
   const runtime = new PluginRuntime(undefined, executor, { owners: ISOLATED_OWNERS });
   const homeActions = new ActionService();
-  const homeHost = new HomePluginHost({ home, actorId: LOCAL_PERSON_ACTOR_ID, registry: homeActions, client: homeActions, entries: [] });
+  const homeHost = new HomePluginHost({ home, actorId: LOCAL_PERSON_ACTOR_ID, servicePermits: installationGrantsAnswer, registry: homeActions, client: homeActions, entries: [] });
   t.after(async () => { try { await homeHost.close(); await local.close(); store.close(); } finally { await rm(home, { recursive: true, force: true }); } });
   const homeRuntime = (await homeHost.ready()).runtime;
   for (const [where, target] of [["project", runtime], ["Home", homeRuntime]] as const) {
     for (const [id, grants] of asks) {
-      const { install } = target.install({ definition: sandboxed(testPluginUuid(`${id}:${where}`), where === "Home"), deployment: "local", grants: [...grants] });
-      await assert.rejects(target.start(install.install_id), { code: "plugin.executor_failed" });
-      assert.deepEqual({ state: target.get(install.install_id).state, code: target.get(install.install_id).last_error_code }, { state: "crashed", code: "plugin.declaration_invalid" },
-        `${where}: declared terminal:run`);
+      const plugin = testPluginUuid(`${id}:${where}`);
+      const { install } = target.install({ definition: sandboxed(plugin, where === "Home"), deployment: "local", grants: [...grants] });
+      await target.start(install.install_id);
+      assert.equal(target.get(install.install_id).state, "running", `${where}: declared terminal:run`);
+      // This project's executor reaches no Home, so no plugin there has a terminal; the Home's does.
+      assert.equal(given.get(plugin), where === "Home", `${where}: the terminal service`);
     }
   }
-  assert.deepEqual(started, [], "no code package's code ran");
 });
 
 test("RAC-2564 S-103 a command is an absolute path or a bare name on the platform's PATH, anything else is refused and a missing name is unavailable; the terminal gets the platform's variables and, without a named workspace, the output directory; a runtime resumes the session it names as one argument, and a session with a space or `;`, or with a command, is refused", { timeout: 60_000 }, async t => {

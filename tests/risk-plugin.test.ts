@@ -272,7 +272,7 @@ test("RISK-05 other plugins read risks through the public source: reader, search
   assert.deepEqual(home, { summary: { key: "risk.presentation.summary", args: [{ name: "count", kind: "number", number: 1 }] },
     start: [], items: [{ kind: "risk", id: risk.risk_id }], next_cursor: null });
   assert.equal(await code(call(riskActions.create, { title: "x", statement: "s", impact: "low", likelihood: "low" }, reader)), "actions.forbidden", "reading does not let one write");
-  // RISK-09 the link pickers search as the person (actions:delegate): every source they can read, not only the ones Risk consumes.
+  // RISK-09 the link pickers search as the person (actions:delegate): every source they can read, not only the ones Risk itself calls.
   type Found = { items: Array<{ kind: string; id: string; label: string }>; next_cursor: string | null };
   const finder = person([...RISK_READ, SEARCH_READ_PERMISSION], here.project_id);
   const found = await call<Found>(riskActions.findLinks, { query: "上线延期", page_size: 8 }, finder);

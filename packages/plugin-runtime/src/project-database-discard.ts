@@ -4,7 +4,7 @@ import { inspectProjectLibrary, pluginProjectDatabaseErrors, type PluginProjectS
 import type { PluginRuntimeDatabase } from "./repository.js";
 
 type Schema = { declaration: PluginDatabaseDeclaration; platformSchema?: string; platformPrelude?: string };
-type Owner = { plugin_id: string; publisher_signature: string };
+type Owner = { plugin_id: string };
 const identifier = (name: string) => '"' + name.replaceAll('"', '""') + '"';
 const mismatch = () => pluginProjectDatabaseErrors.shape_mismatch("旧数据的归属与安装记录不符，已停止安装");
 
@@ -29,7 +29,7 @@ function owned(db: PluginRuntimeDatabase, owner: Owner, schema: Schema | undefin
 function drop(db: PluginRuntimeDatabase, data: NonNullable<ReturnType<typeof owned>>) {
   for (const trigger of data.triggers) db.exec("DROP TRIGGER main." + identifier(trigger));
   for (const table of data.tables) db.exec("DROP TABLE main." + identifier(table));
-  db.prepare("DELETE FROM plugin_project_databases WHERE plugin_id=? AND publisher_signature=?").run(data.record.plugin_id, data.record.publisher_signature);
+  db.prepare("DELETE FROM plugin_project_databases WHERE plugin_id=?").run(data.record.plugin_id);
 }
 
 // Suspend foreign keys on this connection only during a synchronous transaction so cyclic owned tables can be dropped together.
@@ -92,8 +92,8 @@ export function stageProjectDatabaseDiscard(db: PluginRuntimeDatabase, owner: Ow
         }
         for (const object of objects.filter(item => item.type !== "table")) db.exec(object.sql);
         const r = old.record;
-        db.prepare("INSERT INTO plugin_project_databases(plugin_id,publisher_signature,version,tables_json,created_at) VALUES(?,?,?,?,?)")
-          .run(r.plugin_id, r.publisher_signature, r.version, JSON.stringify(r.objects), r.created_at);
+        db.prepare("INSERT INTO plugin_project_databases(plugin_id,version,tables_json,created_at) VALUES(?,?,?,?)")
+          .run(r.plugin_id, r.version, JSON.stringify(r.objects), r.created_at);
       });
     },
     close() {

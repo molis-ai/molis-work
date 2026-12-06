@@ -1,4 +1,5 @@
 import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
+import { PLUGIN_VCS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import type { ActionAudience, ActionDefinition, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -38,9 +39,13 @@ const define = <Input, Output>(
     version,
   );
 const read = ["artifact:read", "storage:private"], write = [...read, "artifact:write"];
-/** An action that reads the repository says so: its callers hold `workspace:read` (a declaration never grants what the read needs). */
+/**
+ * An action that reads the repository says so: its callers hold `workspace:read` (a declaration never grants what the read needs), and
+ * `vcs:run`, since the read runs git (or gh) through the platform: a caller holds that itself and never runs a program on Git's holding
+ * (总规范 §5.9 统筹口径二十四; 统筹 12-05 security review). The platform refuses a git run in an action that does not name it.
+ */
 const readingRepository = <Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> => ({ ...definition, action: { ...definition.action,
-  permissions: [...definition.action.permissions, "workspace:read"] } });
+  permissions: [...new Set([...definition.action.permissions, "workspace:read", PLUGIN_VCS_PERMISSION])] } });
 const listItem = object({ kind: { enum: ["staged", "changes", "conflicts"] }, path, orig_path: path, label: text, code: text }, ["kind", "path", "label", "code"]);
 const view = object({ phase: { enum: ["waiting", "loading", "ready", "not-a-repository", "unavailable", "error"] }, head: text, upstream: nullable(object({ name: text, ahead: integer, behind: integer })),
   counts: object({ conflicts: integer, staged: integer, changes: integer }), message: text,
@@ -94,7 +99,7 @@ interface GitSaved { reference: ArtifactReference; result: GitReviewedResult; sa
 type ResultRow = { result: GitReviewedResult; saved: GitSaved | null; unavailable?: string };
 export interface GitIndexObservation { revision: string; observed_at: string; files: { path: string; text: string | null; mode: "100644" | "100755" | null }[]; matches_before: boolean; matches_after: boolean }
 const pluginOnly: ActionAudience[] = ["plugin"];
-export const gitActions = {
+const gitActionDefinitions = {
   // Version 2: the view gives the upstream as fields (name, ahead, behind) instead of one sentence (user 2026-10-23 ⑧).
   state: readingRepository(define<Named & PageRequest, Page<GitListItem> & { workspace: Workspace; view: GitStateView; selected: GitSelected | null }>("git.state", 1, "读取 Git 状态", "读取所指项目文件夹（没指定、或它已不在项目里时是输出目录）的仓库状态与原固定差异选择，不修改暂存区", ["git.cap.state.title", "git.cap.state.description"], "query", read, object(paging, []), object({ workspace, view, selected: nullable(selected), items: { type: "array", items: listItem }, next_cursor: nullable(text) }))),
   selectDiff: readingRepository(define<{ workspace_id: string; path: readonly string[]; side: "index" | "worktree" }, { result: WorkspaceGitResult; selected?: GitSelected }>("git.select-diff", 1, "固定 Git 差异", "保存当前暂存区或工作树的固定差异并选中它；不修改仓库", ["git.cap.select-diff.title", "git.cap.select-diff.description"], "operation", write, object({ workspace_id: id, path, side: { enum: ["index", "worktree"] } }), { oneOf: [object({ result: diffResult, selected }), object({ result: failureResult })] })),
@@ -117,4 +122,14 @@ export const gitActions = {
   integrationPrepare: define<InferActionInput<typeof integrationPrepareInput>, { review_id: string }>("git.writers.integration.prepare", 1, "发起独立工作树成果整合的审查", "按调用方看到的逐文件修订，为把所选文件从子任务（或这一轮跑在其中）的独立工作树整合回输出目录发起审查；只返回审查身份，用户批准后才写入，期间任何一边变化都会被拒绝", ["git.cap.integration-prepare.title", "git.cap.integration-prepare.description"], "operation", ["workspace:read"], integrationPrepareInput, reviewIdentity, pluginOnly),
   integrationResults: define<InferActionInput<typeof integrationResultsInput>, readonly WriterIntegrationResult[]>("git.writers.integration.results", 1, "读取成果整合的结果", "读取调用方发起的各次成果整合审查现在的结果：等待、执行中、成功、失败、拒绝或需核对；不把等待或未知当作成功", ["git.cap.integration-results.title", "git.cap.integration-results.description"], "query", ["workspace:read"], integrationResultsInput, { type: "array", items: writerIntegrationResult }, pluginOnly),
 };
+
+/**
+ * Git's actions that run git (or gh) through the platform, besides those `readingRepository` marks: each names `vcs:run`, so its caller holds
+ * it itself (总规范 §5.9 统筹口径二十四; 统筹 12-05 security review). Reading a result or an operation record already kept runs nothing.
+ */
+const RUNS_GIT = ["inspect", "reconcileIndex", "prepareIndex", "prepareOperation", "writersList", "writersPrepare", "integrationRead", "integrationPrepare", "integrationResults"] as const;
+const runsGit = <Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> =>
+  ({ ...definition, action: { ...definition.action, permissions: [...new Set([...definition.action.permissions, PLUGIN_VCS_PERMISSION])] } });
+export const gitActions: typeof gitActionDefinitions = { ...gitActionDefinitions,
+  ...Object.fromEntries(RUNS_GIT.map(key => [key, runsGit(gitActionDefinitions[key] as ActionDefinition<unknown, unknown>)])) as Pick<typeof gitActionDefinitions, typeof RUNS_GIT[number]> };
 export const GIT_ACTIONS = Object.values(gitActions);

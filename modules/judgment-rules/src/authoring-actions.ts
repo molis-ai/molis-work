@@ -42,7 +42,9 @@ type Create = { primitive?: JudgmentRulePrimitive; name?: string; function_key?:
 
 function define<I, O>(suffix: string, version: number, title: string, description: string, input_schema: ActionSchema, output_schema: ActionSchema, shape: ActionShape = "query", preview = false, plugin = false): ActionDefinition<I, O> {
   return createActionDefinition<I, O>(`functions.authoring.${suffix}`, shape, {
-    title, description, scope: "home", audiences: ["user", "agent", "workflow", "mcp", ...(plugin ? ["plugin" as const] : [])],
+    // The person's rules are kept in the personal space: writing or reading them reaches a plugin enabled there and no other, ticked or not
+    // (统筹 12-05 ruling 2; batch 113 P3).
+    title, description, scope: "home", space: "personal", audiences: ["user", "agent", "workflow", "mcp", ...(plugin ? ["plugin" as const] : [])],
     permissions: preview ? ["functions:manage", "functions:invoke"] : ["functions:manage"], subject_kinds: [], input_schema, output_schema,
     ...(preview ? { scheduling: "concurrent" as const, execution: { cost: "metered" as const } } : {}),
   }, version);

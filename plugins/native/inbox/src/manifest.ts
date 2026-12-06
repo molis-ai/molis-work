@@ -23,6 +23,9 @@ const PLATFORM_PERMISSIONS = [
   { permission: "judgments:write", reason: "保存 Inbox 的下一步判断结果", reason_text: { key: "inbox.permission.judgments-write.reason" } },
   { permission: "journal:project", reason: "把判断结果记进事项的处理历史", reason_text: { key: "inbox.permission.journal-project.reason" } },
   { permission: "actions:delegate", reason: "按你的权限读取 Feed 消息、请 Pages 生成文稿并读取判断规则", reason_text: { key: "inbox.permission.actions-delegate.reason" } },
+  // Drafting a document from Inbox's own page reads the item's original from Feed, which checks the source's connected account
+  // (`connections:use`); what Inbox's page sets off is Inbox's to hold, by the person's one agreement at install or enable (统筹 12-05).
+  { permission: "connections:use", reason: "整理成文稿时，读取你连接的来源账号里的原文", reason_text: { key: "inbox.permission.connections-use.reason" } },
 ] as const;
 
 /**
@@ -38,7 +41,7 @@ export const inboxManifest: PluginManifest = {
   name: "Inbox",
   summary: "只看需要你介入的事项。", summary_text: { key: "inbox.directory.summary" },
   kind: "native",
-  publisher: { publisher_id: "molis", signature: "official-inbox-binding" },
+  publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [...[...new Set([...INBOX_ACTION_PERMISSIONS, ...Object.values(inboxContentActions).flatMap(d => d.action.permissions)])]
     .filter(permission => !PLATFORM_PERMISSIONS.some(platform => platform.permission === permission))
@@ -66,7 +69,7 @@ export const inboxManifest: PluginManifest = {
     { route_id: "inbox.judgment.evaluate", method: "POST", path: "/judgment/evaluate", permission: "inbox:read" },
   ],
   databases: { project: INBOX_PROJECT_DATABASE },
-  capabilities: { provides: [], consumes: ["feed.briefs.read", "feed.items.content"] },
+  capabilities: { provides: [] },
   artifacts: { produces: [], consumes: [] },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: INBOX_TEXT_PREFIX },
     help: {

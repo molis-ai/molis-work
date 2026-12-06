@@ -48,9 +48,9 @@ export function registerPluginProjectCleanup(home: string, runtime: PluginRuntim
   libraries: PluginProjectLibraries): () => void {
   const hooks = projectDeletedHooksFor(home);
   const dispose = entries.flatMap(entry => {
-    const pluginId = entry.definition.manifest.plugin_uuid, signature = entry.definition.manifest.publisher.signature;
+    const pluginId = entry.definition.manifest.plugin_uuid;
     const stopBackground = (projectId: string) => {
-      const record = runtime.list().find(item => item.plugin_id === pluginId && item.publisher_signature === signature && item.state !== "uninstalled");
+      const record = runtime.list().find(item => item.plugin_id === pluginId && item.state !== "uninstalled");
       return { record, settled: record ? libraries.stopProjectBackground(record.install_id, projectId) : undefined };
     };
     const owner = cleanupOwner(entry, stopBackground);

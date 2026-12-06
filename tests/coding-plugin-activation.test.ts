@@ -49,7 +49,7 @@ function project(directory: string, partition?: PluginManifest) {
     processItems,
     ui: new UiHost(),
     home: home ? { directory: home, completeText: () => undefined, consents: new MemoryPluginConsentLedger(),
-      assertStorageOwner: () => { throw new Error("this platform holds no Home storage owner"); } } : null,
+      assertStorageOwner: () => { throw new Error("this platform holds no Home storage owner"); }, storedServiceAllows: () => undefined } : null,
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
     ...(partition && home && installs ? { installDatabase: installs.db,
       partitionScope: partitionPluginScope(home, DEMO_PROJECT_ID, partition.plugin_uuid, installIdentity(partition)) } : {}),
@@ -120,8 +120,8 @@ test("装上即授予：声明了 artifact:write 的插件起来时就持有它�
     const { store, platform } = project(directory);
     // 随宿主发布的构建（Coding）一律拿到它声明的全部权限（hostBuildGrants）；这里用一个不随宿主发布、同样声明 artifact:write 的插件。
     const needsWrite = definePlugin({ manifest: { plugin_uuid: "beb15c18-4a1a-40a8-91b3-9a11f660e003", version: "1.0.0", name: "需要写成果",
-      kind: "app", publisher: { publisher_id: "example", signature: "needs-write" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-      permissions: [{ permission: "artifact:write", reason: "发布成果" }], capabilities: { provides: [], consumes: [] },
+      kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      permissions: [{ permission: "artifact:write", reason: "发布成果" }], capabilities: { provides: [] },
       artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] }, async start() { return { kind: "app" }; } });
     const report = await platform.start([{ definition: needsWrite }]);
     assert.deepEqual(report.failed, []); assert.deepEqual(report.blocked, []);

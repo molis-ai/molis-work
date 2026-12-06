@@ -14,7 +14,7 @@ Molis Work 只有一个产品版本，每次发布都带发布说明、CHANGELOG
 
 ## 发行配置
 
-构建脚本、macOS 发行工作流和宿主使用同一份[发行配置](../../apps/local-host/src/release-profiles.json)。运行 `node tooling/release/profile.mjs --profile dev --check` 或将 `dev` 换成 `test`、`release`，查看缺项与重复配置。开发档沿用本机 Auth 与测试应用；有官方包时，构建使用该档引用的本机开发发布者密钥签名。密钥文件存放在仓库外。发行档的缺项按[发行批](../../specs/post-anticorruption-roadmap/reference/release-batch.md)逐项接入。自有版本继续由版本表生成。
+构建脚本、macOS 发行工作流和宿主使用同一份[发行配置](../../apps/local-host/src/release-profiles.json)。运行 `node tooling/release/profile.mjs --profile dev --check` 或将 `dev` 换成 `test`、`release`，查看缺项与重复配置。开发档沿用本机 Auth 与测试应用。随包插件按插件 UUID 与整包摘要登记，构建与发版都不读发布者密钥（决定 70）。发行档的缺项按[发行批](../../specs/post-anticorruption-roadmap/reference/release-batch.md)逐项接入。自有版本继续由版本表生成。
 
 ## 1. 一个产品版本和它的载体
 

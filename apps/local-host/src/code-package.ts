@@ -1,8 +1,8 @@
 /**
  * Reads a code package (the install format in `PLUGIN_PACKAGE_FILES`: the standard Manifest, the plugin's code as `index.mjs`, its page as
- * an optional `client.mjs`, its words under `locales/`, and the bodies its Manifest's methods name) into what the Host keeps and runs.
+ * an optional `client.mjs`, its words under `locales/`, the bodies its Manifest's methods name, and its Agent prompts under `prompts/`) into what the Host keeps and runs.
  * It is the format every plugin is built to (the plugin studio's build writes it), and an installed plugin runs it in the ExtensionHost
- * (`extension-host/`), as any plugin does. It writes nothing: it runs after the package's signature is verified and before the first
+ * (`extension-host/`), as any plugin does. It writes nothing: it runs after the package is checked and before the first
  * record of an install is written, and a package that does not fit stops here with `plugin.declaration_invalid`.
  *
  * What a code package asks for is what its Manifest declares, read by the install like any Manifest's (`declaredPermissions`); the
@@ -11,8 +11,9 @@
 import { Buffer } from 'node:buffer';
 import { isDeepStrictEqual } from 'node:util';
 import { PLUGIN_PACKAGE_FILES, pluginErrors, type PluginAgentBody, type PluginManifest, type PluginPackagePayload } from '@molis-ai/molis-work-contracts/platform/plugin';
+import type { AgentPromptText } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
 import { UI_FILE_LIMITS } from '@molis-ai/molis-work-contracts/platform/ui';
-import { parsePluginManifest, readPackagedSkills, refuseDeclarations, skillTranslationPath } from '@molis-ai/molis-work-plugin-sdk';
+import { parsePluginManifest, readPackagedPrompts, readPackagedSkills, refuseDeclarations, skillTranslationPath } from '@molis-ai/molis-work-plugin-sdk';
 import { assertPluginLocales, pluginLocaleFilePaths, pluginLocaleReader, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
 import { packagedMethodBodies } from './packaged-method-bodies.js';
 
@@ -21,6 +22,8 @@ export interface CodePackage {
   readonly localePacks: PluginLocaleReader | null;
   /** Each declared method with the body the package ships. */
   readonly agentBodies: PluginAgentBody[];
+  /** The body of each Agent prompt and child role the Manifest's `agent` block declares, as the package ships it under `prompts/`. */
+  readonly agentPrompts: AgentPromptText[];
   /** The plugin's code (`index.mjs`), as the package ships it. */
   readonly code: Uint8Array;
   /** The plugin's page (`client.mjs`), when it has one. */
@@ -39,7 +42,7 @@ function validated<T>(what: string, check: () => T): T {
 
 const utf8 = (bytes: Uint8Array): string => new TextDecoder('utf-8', { fatal: true }).decode(bytes);
 
-/** Words come from the signed payload, never the extracted package directory or a caller. The running reader parses a language on first use. */
+/** Words come from the installed payload, never the extracted package directory or a caller. The running reader parses a language on first use. */
 function signedLocalePacks(manifest: PluginManifest, files: ReadonlyMap<string, Uint8Array>): PluginLocaleReader | null {
   const sources = new Map<string, string>();
   for (const path of pluginLocaleFilePaths(manifest)) {
@@ -64,8 +67,9 @@ export function readCodePackage(payload: PluginPackagePayload): CodePackage {
   if (manifest.kind === 'content') refuse('内容包不带代码');
   const files = new Map(payload.files.map(file => [file.path, Buffer.from(file.content_base64, 'base64')] as const));
   if (files.size !== payload.files.length) refuse('包内文件路径重复');
+  const prompts = readPackagedPrompts(manifest, files);
   const wanted = new Set<string>([PLUGIN_PACKAGE_FILES.manifest, PLUGIN_PACKAGE_FILES.entry, PLUGIN_PACKAGE_FILES.client,
-    ...pluginLocaleFilePaths(manifest), ...methodFilePaths(manifest)]);
+    ...pluginLocaleFilePaths(manifest), ...methodFilePaths(manifest), ...prompts.paths]);
   // A path is the publisher's text: each one is named, quoted and cut short, as every package refusal names a file.
   const outside = [...files.keys()].filter(path => !wanted.has(path));
   if (outside.length) refuseDeclarations(outside.map(path => ({ path, reason: '插件包的格式里没有这个文件' })));
@@ -80,6 +84,8 @@ export function readCodePackage(payload: PluginPackagePayload): CodePackage {
 
   const skills = readPackagedSkills(manifest.methods ?? [], files);
   if (skills.problems.length) refuseDeclarations(skills.problems);
-  return { manifest, localePacks: signedLocalePacks(manifest, files), agentBodies: packagedMethodBodies(manifest.methods ?? [], skills.bodies), code,
+  if (prompts.problems.length) refuseDeclarations(prompts.problems);
+  return { manifest, localePacks: signedLocalePacks(manifest, files), agentBodies: packagedMethodBodies(manifest.methods ?? [], skills.bodies),
+    agentPrompts: prompts.prompts, code,
     ...(client ? { client } : {}) };
 }

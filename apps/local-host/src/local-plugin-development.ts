@@ -16,7 +16,7 @@ import { installHostUiText } from "./ui-text-provider.js";
 
 /**
  * The Hosts made for the developer door (BL-588, S-75 ⑥) have no Home, or only the validated development state's own Home; each is closed when its run ends. The door runs
- * the developer's own unsigned code in the Host's process, so it takes only a Host made for that, never an ordinary Host or the Host of a person's Home.
+ * the developer's own source in the Host's process, so it takes only a Host made for that, never an ordinary Host or the Host of a person's Home.
  */
 const developmentHosts = new WeakSet<MolisWorkLocalHost>();
 
@@ -41,7 +41,7 @@ const developmentErrors = defineErrorCodes("host", {
  * nothing in it was ever switched off: its Host counts every shipped plugin as a member, for the plugin under development to call.
  */
 export async function runLocalPluginDevelopment(input: {
-  directory: string; state_directory: string; grants: string[]; allow_unsigned_development: true;
+  directory: string; state_directory: string; grants: string[];
   /** The language the run renders in (`--locale`); left out, the plugin's default. */
   locale?: string;
 }): Promise<PluginDevelopmentResult> {
@@ -92,7 +92,7 @@ export async function runLocalPluginDevelopment(input: {
   try {
     const reference = molisWorkHostProjectReference({ databasePath: join(directory, "development.db"), projectId });
     return await developInPrivateHost(host, reference, { directory: input.directory, project_id: projectId,
-      grants: input.grants, allow_unsigned_development: input.allow_unsigned_development, ...(input.locale === undefined ? {} : { locale: input.locale }) });
+      grants: input.grants, ...(input.locale === undefined ? {} : { locale: input.locale }) });
   } finally { await host.close(); }
 }
 
@@ -118,7 +118,14 @@ export async function developInPrivateHost(host: MolisWorkLocalHost, reference: 
       projectLibrary: typeof runtime.store.db.name === "string" ? { db: runtime.store.db, path: runtime.store.db.name } : null,
       actions: { registry: host.actionRegistry(reference), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, scenes: host.sceneClient(reference), project_id: runtime.project_id },
       artifacts: runtime.artifacts, processItems: runtime.processItems, ui: new UiHost(),
-      repository, bindInstallation: view => bindProjectArtifacts(runtime.store.db, view),
+      repository, bindInstallation: (view, grants) => {
+        // The run's plugin counts as enabled in its project, while it is installed or running, as a supervisor's would (113 P 0a, C-09).
+        const releaseArtifacts = bindProjectArtifacts(runtime.store.db, view);
+        const inEffect = (pluginId: string) => view.effectiveManifests().find(manifest => manifest.plugin_uuid === pluginId);
+        const releaseEnabled = host.runsPluginsBeside(runtime.project_id, { enabledPluginIds: () => view.effectiveManifests().map(manifest => manifest.plugin_uuid),
+          manifest: inEffect, grantsOf: pluginId => inEffect(pluginId) ? grants() : undefined });
+        return () => { releaseEnabled(); releaseArtifacts(); };
+      },
       privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest),
       deleteInstallationData: id => privateStorage.deleteInstallationData(id) });
   });

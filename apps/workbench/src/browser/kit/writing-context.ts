@@ -50,8 +50,8 @@ export interface WritingContext extends WritingPage {
 export const written = (key: string, values?: Record<string, string | number>) => readText(`workbench.skill-authoring.${key}`, values);
 
 export function writingContext(page: WritingPage): WritingContext {
-  const { root, project } = page, ownPacks = new Set((root.dataset.skillMine ?? "").split(" "));
-  const isMine = (skill: SkillCatalogEntry) => ownPacks.has(skill.pack.plugin_id) && skill.pack.trust === "home_local";
+  const { root, project } = page;
+  const isMine = (skill: SkillCatalogEntry) => skill.pack.authored_here === true;
   const skills = () => (page.kit()?.catalog.entries ?? []).flatMap(entry => entry.kind === "skill" ? [entry] : []);
   const ownSkills = (scope: SkillScope) => skills().filter(entry => isMine(entry.skill) && entry.skill.pack.scope === scope);
   const context: WritingContext = {

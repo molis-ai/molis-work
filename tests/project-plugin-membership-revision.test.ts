@@ -15,8 +15,11 @@ import {
   type VersionedProjectPluginMembership,
 } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError, bindActionHandler, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability, permissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { createProjectsSchema, projectReplicationOwner, ProjectsModule } from "@molis-ai/molis-work-module-projects";
+import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
 import { SCHEDULE_PLUGIN_ID } from "@molis-ai/molis-work-plugin-schedule";
 import { openSqliteConnection, sqliteErrorName, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { person as hostPerson, serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -427,4 +430,46 @@ test("UPP-21 P1-12 P2-4 host projectPluginMembershipActionProvider partitions.pl
   } finally {
     delete (runtime as { stop?: unknown }).stop;
   }
+});
+
+test("113 P3 C-09 enabling a plugin in a space is the person's agreement to the held services its Manifest declares: kept there as a lasting allow, and a service the person turned off stays off when it is enabled again", async t => {
+  const f = await serveHomeRuntime(t);
+  const project = await f.project("启用即同意");
+  const client = f.host.actionClient(project.reference, false);
+  const getPart = { ...partitionPluginActions.get, provider_id: PROJECT_WORKSPACE_PROVIDER_ID };
+  const setPart = { ...partitionPluginActions.set, provider_id: PROJECT_WORKSPACE_PROVIDER_ID };
+  const caller = hostPerson(["projects:settings"], project.project_id);
+  const service = f.host.permissions!.service;
+  const me = { principal: { kind: "human", entry: "workbench" }, project_id: project.project_id } as const;
+  const scope = { kind: "partition", partitionId: project.project_id } as const;
+  const pull = capability.service("sources:pull_public_feed");
+  const held = async () => (await service.listGrants({ scopeKey: permissionScopeKey(scope), subjectKey: pluginSubjectKey(FEED_PLUGIN_ID), capabilityPrefix: pull }, { page_size: 10 })).items
+    .map(row => ({ effect: row.effect, source: row.source }));
+  const toggle = async (enabled: boolean) => {
+    const now = await client.invoke(caller, getPart, {}) as VersionedPartitionPluginMembership;
+    if (now.plugins.includes("feed") === enabled) return;
+    await client.invoke(caller, setPart, { changes: [{ plugin_id: "feed", enabled }], expected_revision: now.revision });
+  };
+  await toggle(false);
+  for (const row of (await service.listGrants({ scopeKey: permissionScopeKey(scope), subjectKey: pluginSubjectKey(FEED_PLUGIN_ID) }, { page_size: 100 })).items) {
+    await service.revoke(me, row.grantId);
+  }
+  assert.deepEqual(await held(), [], "nothing held before it is enabled here");
+  await toggle(true);
+  assert.deepEqual(await held(), [{ effect: "allow", source: "install_consent" }], "enabling recorded the agreement in this space");
+  await service.patchToggle(me, { scope, subjectKey: pluginSubjectKey(FEED_PLUGIN_ID), capability: pull, enabled: false });
+  await toggle(false);
+  await toggle(true);
+  assert.equal((await held()).every(row => row.effect === "deny"), true, "the person's off stays off when enabled again");
+  // 113 P3 review C-05: only the person's own press is the agreement. A call a scene runs still saves the membership and goes on to switch
+  // the plugin on, recording nothing (before, it saved and then threw at the agreement, skipping the refresh).
+  await toggle(false);
+  for (const row of (await service.listGrants({ scopeKey: permissionScopeKey(scope), subjectKey: pluginSubjectKey(FEED_PLUGIN_ID) }, { page_size: 100 })).items) {
+    await service.revoke(me, row.grantId);
+  }
+  const scene = { ...caller, scene_binding: { scene_id: "scene-1", binding_id: "binding-1" } };
+  const before = await client.invoke(caller, getPart, {}) as VersionedPartitionPluginMembership;
+  const saved = await client.invoke(scene, setPart, { changes: [{ plugin_id: "feed", enabled: true }], expected_revision: before.revision }) as VersionedPartitionPluginMembership;
+  assert.ok(saved.plugins.includes("feed"), "the scene's change is saved and returned");
+  assert.deepEqual(await held(), [], "a call a scene runs records no agreement");
 });

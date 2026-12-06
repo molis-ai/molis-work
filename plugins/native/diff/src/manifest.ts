@@ -40,7 +40,7 @@ export const diffManifest: PluginManifest = {
   name: "Diff",
   summary: "比较固定版本，逐项阅读差异。", summary_text: { key: "diff.directory.summary" },
   kind: "app",
-  publisher: { publisher_id: "molis", signature: "official-diff-binding" },
+  publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   // Git's working-tree changes are read here; without Git, Diff still compares fixed versions (batch 109-2).
   dependencies: [{ plugin_uuid: "920e5488-c8d1-41dc-a336-5bcfd3581a69", optional: true, reason: "Git 的工作区改动在这里逐项比较；没有 Git 时仍可比较固定版本",
@@ -48,7 +48,7 @@ export const diffManifest: PluginManifest = {
   permissions: [
     { permission: "artifact:read", reason: "读取用于对比的固定文件版本与变更", reason_text: { key: "diff.permission.artifact-read.reason" } },
   ],
-  capabilities: { provides: [], consumes: [] },
+  capabilities: { provides: [] },
   actions: DIFF_ACTIONS,
   artifacts: {
     produces: [],

@@ -4,10 +4,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { feedInformationPlanAction, feedQueryActions, feedItemActions } from "@molis-ai/molis-work-plugin-feed";
-import { INBOX_PLUGIN_ID, inboxActions, inboxNextScene, inboxSceneBindingId, INBOX_ACTION_PERMISSIONS, type InboxStageData } from "@molis-ai/molis-work-plugin-inbox";
+import { feedInformationPlanAction, feedManifest, feedQueryActions, feedItemActions } from "@molis-ai/molis-work-plugin-feed";
+import { INBOX_PLUGIN_ID, inboxActions, inboxManifest, inboxNextScene, inboxSceneBindingId, INBOX_ACTION_PERMISSIONS, type InboxStageData } from "@molis-ai/molis-work-plugin-inbox";
 import { scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, seedDemoBoard, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, recordInstallConsent, seedDemoBoard, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
 import { catalogFixtureBoard } from "./fixtures/demo-seed.js";
 import { cachedMolisWorkWebView, declaredStageData } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -27,6 +27,9 @@ test("Feed reads and warm Web projections use each owner's current authority, re
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null,
     actionAvailability: (_, action) => disabled.has(action.provider.provider_id) ? { available: false, code: "actions.plugin_disabled", reason: "测试中停用" } : { available: true } });
   const reference = molisWorkHostProjectReference({ databasePath, projectId });
+  // The person turned Feed and Inbox on in the project, as their plugin switch records it (batch 113 P3): what sends out passes only on the
+  // stored allow that switch writes. The catalog rows above were added directly; this is that press.
+  for (const manifest of [feedManifest, inboxManifest]) await recordInstallConsent(host.permissions!.service, manifest, projectId, { principal: { kind: "human", entry: "workbench" }, project_id: projectId });
   // Feed's actions declare the platform services they use, and a caller holds those too (4e-2f): its reads decrypt retained bodies
   // (`evidence:read`; the snapshot still leaves the body out unless asked for it), and a promotion settles the item's Inbox entries (`attention:write`).
   const caller: ActionCallContext = { actor_id: "reader", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: reference.project_id,
@@ -153,7 +156,7 @@ for (const phase of ["dispatch", "response"] as const) {
 }
 
 // RAC-2507–2510: an unknown plugin exercises the actual owner binding rather than a catalog-specific test renderer.
-import { ActionError, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { StagePageModel, UiRenderRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import { runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
@@ -168,8 +171,8 @@ for (const selected of ["project"] as const) test(`RAC-2507 RAC-2508 RAC-2509 RA
     input_schema: { type: "object", properties: object ? { object_id: { type: "string", minLength: 1 } } : {}, required: object ? ["object_id"] : [] }, output_schema: {} } });
   const stage = action("stage"), object = action("object", true), other = action("other");
   const manifest: PluginManifest = { plugin_uuid: id, version: "1.0.0", name: "Owner probe", kind: "app",
-    publisher: { publisher_id: "example", signature: "example-stage" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission, reason: "Read this owner" }], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, actions: [stage, object, other],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    permissions: [{ permission, reason: "Read this owner" }], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, actions: [stage, object, other],
     ui: { contributions: [contribution, foreign], views: [{ view_id: "main", slot: "stage", title: "Owner", contribution_id: contribution,
       stage_data: { action: stage.capability_id, object_action: object.capability_id }, stage_surfaces: ["workbench", "source-workbench"] },
       { view_id: "directory", slot: "navigator", title: "Owner", icon: "note", contribution_id: contribution },
@@ -266,9 +269,9 @@ test("T405-FULL17-A/B Inbox SSR and fragment read their saved judgment metadata 
   let executions = 0;
   const views: ActionCallContext[] = [], plugin: PluginDefinition = { manifest: {
     plugin_uuid: "db21bd8e-31ab-45c3-8c43-2a02c9dbf5fe", version: "1.0.0", name: "判断元数据",
-    kind: "app", publisher: { publisher_id: "example", signature: "inbox-metadata" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "metadata-fixture:judge", reason: "执行独立判断" }],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [rule],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [rule],
   }, start() { return { kind: "app", actions: [{ ...rule, availability(caller) { views.push(caller); return { available: true }; },
     handle(caller) { views.push(caller); executions++; return { status: "ok", suggested_behavior_ids: ["inbox.verify"] }; } }] }; } };
   const { host, home, project, request } = await serveHomeRuntime(t, { pluginFixtures: { project: [plugin] } });
@@ -276,6 +279,8 @@ test("T405-FULL17-A/B Inbox SSR and fragment read their saved judgment metadata 
   await host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: home }, catalog => {
     for (const id of ["feed", "inbox"]) if (!catalog.listProjectPlugins(one.project_id).includes(id)) catalog.addProjectPlugin({ project_id: one.project_id, plugin_id: id, actor_id: "owner" });
   });
+  // As the person's plugin switch records it (batch 113 P3), so what sends out has its stored allow.
+  for (const manifest of [feedManifest, inboxManifest]) await recordInstallConsent(host.permissions!.service, manifest, one.project_id, { principal: { kind: "human", entry: "workbench" }, project_id: one.project_id });
   const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: one.project_id,
     permissions: [...INBOX_ACTION_PERMISSIONS, "metadata-fixture:judge", "evidence:read"] };
   const item = await host.withProject(one.reference, runtime => {

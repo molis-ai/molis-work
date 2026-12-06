@@ -79,7 +79,7 @@ async function directory(home: string, projectId: string, databasePath: string):
   } finally { await host.close(); }
 }
 
-/** RAC-997 PLIB-14: the real developer entry owns its state; this sample consumes `goals.snapshot.read` so refusing Goals refuses its poll. */
+/** RAC-997 PLIB-14: the real developer entry owns its state; this sample calls `goals.snapshot.read` so refusing Goals refuses its poll. */
 async function developmentState(t: TestContext) {
   const directory = await scratch(t), sample = join(directory, "sample");
   const root = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -90,17 +90,15 @@ async function developmentState(t: TestContext) {
   await symlink(join(root, "packages/plugin-sdk"), join(sample, "node_modules/@molis-ai/molis-work-plugin-sdk"), "dir");
   const manifest = JSON.parse(await readFile(join(sample, "manifest.json"), "utf8")) as {
     permissions: Array<{ permission: string; reason: string }>;
-    capabilities: { provides: string[]; consumes: string[] };
   };
   manifest.permissions.push({ permission: "goals:read", reason: "Read Goals snapshot during development refusal test" });
-  manifest.capabilities.consumes.push("goals.snapshot.read");
   await writeFile(join(sample, "manifest.json"), JSON.stringify(manifest, null, 2));
   const sampleSource = await readFile(join(sample, "index.mjs"), "utf8");
   assert.ok(sampleSource.includes("async sync() {"), "sample sync hook found");
   await writeFile(join(sample, "index.mjs"), sampleSource.replace("async sync() {", 'async sync() {\n        await services.actions.invoke({ capability_id: "goals.snapshot.read", version: 1 }, {});'));
   const state = join(directory, "state");
   const run = () => runLocalPluginDevelopment({ directory: sample, state_directory: state,
-    grants: manifest.permissions.map(value => value.permission), allow_unsigned_development: true });
+    grants: manifest.permissions.map(value => value.permission) });
   assert.equal((await run()).poll.ok, true, "the real entry reaches current Goals initialize and runs the sample");
   const databasePath = join(state, "development.db");
   assert.equal(withDatabase(databasePath, db => db.prepare("SELECT COUNT(*) AS count FROM boards").get()?.count), 1,
@@ -136,7 +134,6 @@ test("PLIB-14: a library this build made opens Goals' tables from its declaratio
 
 const cases = [
   { change: "its ledger row says another version", sql: `UPDATE plugin_project_databases SET version = ${goalsManifest.databases!.project!.version + 1} WHERE plugin_id = '${GOALS_PLUGIN_ID}'`, code: "plugin.project_database.version_mismatch" },
-  { change: "its ledger row names another publisher", sql: `UPDATE plugin_project_databases SET publisher_signature = 'someone-else' WHERE plugin_id = '${GOALS_PLUGIN_ID}'`, code: "plugin.project_database.publisher_mismatch" },
   { change: "one of its tables gained a column", sql: "ALTER TABLE goals ADD COLUMN added_by_hand TEXT", code: "plugin.project_database.shape_mismatch" },
   { change: "its board has the name column version 7 gave it", sql: "ALTER TABLE boards ADD COLUMN title TEXT", code: "plugin.project_database.shape_mismatch" },
   // Goals' own reads would fail on this one, so nothing the Host does while it opens the project may read Goals' tables.
@@ -180,7 +177,7 @@ test("PLIB-14 SQLD-04: only the platform's own refusal stops one plugin; a tempo
   // As node:sqlite raises it: every failure is ERR_SQLITE_ERROR, and SQLite's own code (5, busy) is beside it.
   const busy = () => Object.assign(new Error("database is locked"), { code: "ERR_SQLITE_ERROR", errcode: 5 });
   const db: PluginRuntimeDatabase = { exec: () => undefined, prepare: () => ({ get: () => undefined, all: () => [], run: () => undefined }) };
-  const record: PluginProjectDatabaseRecord = { plugin_id: GOALS_PLUGIN_ID, publisher_signature: goalsManifest.publisher.signature, version: 1, objects: [], created_at: "2026-10-23T00:00:00.000Z" };
+  const record: PluginProjectDatabaseRecord = { plugin_id: GOALS_PLUGIN_ID, version: 1, objects: [], created_at: "2026-10-23T00:00:00.000Z" };
   const refused = openProjectPluginDatabases(db, "/tmp/probe.db", [goalsManifest], () => { throw new ActionError("plugin.project_database.version_mismatch", "another version"); });
   const refusal = refused.get(GOALS_PLUGIN_ID);
   assert.ok(refusal && "error" in refusal, "the declaration's own refusal is recorded against that plugin only");

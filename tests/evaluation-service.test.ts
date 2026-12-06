@@ -25,6 +25,7 @@ import {
 } from "@molis-ai/molis-work-service-observation";
 import { openTestHome } from "./fixtures/test-home.js";
 import { observed } from "./fixtures/observation-block.js";
+import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
 
 installHostUiText();
 
@@ -98,6 +99,8 @@ function createEvaluationFixture(t: test.TestContext, resolveSubject?: Observati
   });
   const service = new ActionService(undefined, {
     observed: (caller, action, value) => layer.observed(caller, action, value),
+    // the Host's permission service as it answers inside one space (113 P 0a PW-6)
+    pluginPermits: permitsInOneSpace,
   });
   const obsBound = layer.actions(() => {
     if (!shellPass) throw new Error("shell door closed");
@@ -464,7 +467,7 @@ test("EC-16 OCL-12 OCL-14 PWA-54 PWA-55: sample holds survive cleanup while unhe
         outcome: "succeeded",
         occurred_at: "2026-09-01T08:00:00.000Z",
         work: { work_ref: "held-work" },
-        conditions: { skills: [{ id: "skill.summary", version: 1 }], model: { provider: "google", model_id: "gemini-2.5-flash" } },
+        conditions: { skills: [{ id: "skill.summary" }], model: { provider: "google", model_id: "gemini-2.5-flash" } },
         evidence: [{ role: "output", ref: { kind: "content", media_type: "text/plain", text: "含里程碑风险清单的完整摘要" } }],
       },
       {
@@ -565,7 +568,7 @@ test("EC-16 OCL-12 OCL-14 PWA-54 PWA-55: sample holds survive cleanup while unhe
   assert.equal(cutoffRun.effective_verdict, "unknown");
   assert.equal(cutoffRun.unknown_reasons.includes("window_incomplete"), true);
 
-  // Six-stage cross-version comparison (PWA-54): baseline fails at skill & delivery, candidate passes on p2 after Skill upgrade.
+  // Six-stage cross-version comparison (PWA-54): baseline fails at skill & delivery, candidate passes on p2 with another Skill added (a Skill keeps only its latest version, decision 70).
   await fx.service.invoke(pluginCaller("pages", "p2"), observationActions.report, {
     facts: [
       {
@@ -573,7 +576,7 @@ test("EC-16 OCL-12 OCL-14 PWA-54 PWA-55: sample holds survive cleanup while unhe
         outcome: "succeeded",
         occurred_at: "2026-11-15T09:30:00.000Z",
         work: { work_ref: "compare-v1" },
-        conditions: { skills: [{ id: "skill.summary", version: 1 }], model: { provider: "google", model_id: "gemini-2.5-flash" } },
+        conditions: { skills: [{ id: "skill.summary" }], model: { provider: "google", model_id: "gemini-2.5-flash" } },
         evidence: [{ role: "output", ref: { kind: "content", media_type: "text/plain", text: "初版泛泛总结" } }],
       },
     ],
@@ -626,7 +629,7 @@ test("EC-16 OCL-12 OCL-14 PWA-54 PWA-55: sample holds survive cleanup while unhe
         outcome: "succeeded",
         occurred_at: "2026-11-15T09:45:00.000Z",
         work: { work_ref: "compare-v2" },
-        conditions: { skills: [{ id: "skill.summary", version: 2 }], model: { provider: "google", model_id: "gemini-2.5-flash" } },
+        conditions: { skills: [{ id: "skill.summary" }, { id: "skill.polish" }], model: { provider: "google", model_id: "gemini-2.5-flash" } },
         evidence: [{ role: "output", ref: { kind: "content", media_type: "text/plain", text: "新版：量化指标达 98%，已明确下一步责任人" } }],
       },
     ],
@@ -645,7 +648,7 @@ test("EC-16 OCL-12 OCL-14 PWA-54 PWA-55: sample holds survive cleanup while unhe
   });
   assert.equal(comparison.comparable, true);
   assert.deepEqual(comparison.verdict_change, { from: "failed", to: "passed" });
-  assert.equal(comparison.incomparable_differences.some((d) => d.includes("Skill 版本变化")), true);
+  assert.equal(comparison.incomparable_differences.some((d) => d.includes("Skill 变化")), true);
   const skillStageDiff = comparison.stage_diffs.find((s) => s.stage === "skill");
   assert.equal(skillStageDiff?.baseline_verdict, "failed");
   assert.equal(skillStageDiff?.candidate_verdict, "passed");

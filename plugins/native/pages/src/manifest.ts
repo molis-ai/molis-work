@@ -27,7 +27,7 @@ export const pagesManifest: PluginManifest = {
   // Offered to other Agents for business work; bodies in ./skills.ts.
   methods: pagesSkills.map(({ body: _body, body_by_locale: _localized, ...declared }) => ({ ...declared, tools: [...declared.tools] })),
   kind: "native",
-  publisher: { publisher_id: "molis", signature: "official-pages-binding" },
+  publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   // Declaration order is match order: the fixed paths come before the ones that take a document id.
   databases: { partition: PAGES_DATABASE },
@@ -61,7 +61,7 @@ export const pagesManifest: PluginManifest = {
     { permission: "artifact:read", reason: "读取自己固定的文档以编号、恢复或对比版本" },
     { permission: "goals:read", reason: "项目启用 Goals 时选择文档所属的目标" },
   ], PERMISSION_REASONS),
-  capabilities: { provides: [], consumes: ["goals.collection.read"] },
+  capabilities: { provides: [] },
   actions: localizeManifestActions([...PAGES_ACTIONS, ...Object.values(pagesContentActions)], ACTION_TEXT),
   artifacts: {
     produces: [{ artifact_type_id: PAGES_ARTIFACT_TYPE_ID, schema_version: PAGES_ARTIFACT_SCHEMA_VERSION, title: "文档", title_text: { key: "pages.artifacts.type-title" },

@@ -11,13 +11,13 @@ function installedManifest(connection: PluginRuntimeDatabase, entry: PluginProje
   const records = readPluginRuntimeRecords(connection).filter(row => row.plugin_id === entry.plugin_id);
   if (records.length !== 1) throw pluginProjectDatabaseErrors.shape_mismatch("归档项目插件缺少唯一的原安装记录，不能以账本自述代替现行声明");
   const instance = records[0]!;
-  if (instance.publisher_signature !== entry.publisher_signature || typeof instance.version !== "string" || typeof instance.manifest_digest !== "string") {
-    throw pluginProjectDatabaseErrors.publisher_mismatch("归档项目插件的安装身份与库 owner 不一致");
+  if (instance.plugin_id !== entry.plugin_id || typeof instance.version !== "string" || typeof instance.manifest_digest !== "string") {
+    throw pluginProjectDatabaseErrors.shape_mismatch("归档项目插件的安装身份与库 owner 不一致");
   }
   const original = readPluginReleaseManifest(connection, instance);
   if (!original) throw pluginProjectDatabaseErrors.shape_mismatch("归档项目插件缺少原安装对应的发行声明，未运行或重建任何插件");
   const manifest = parsePluginManifest(original);
-  if (manifest.plugin_uuid !== instance.plugin_id || manifest.publisher.signature !== instance.publisher_signature || manifest.version !== instance.version
+  if (manifest.plugin_uuid !== instance.plugin_id || manifest.version !== instance.version
     || pluginManifestDigest(manifest) !== instance.manifest_digest) throw pluginProjectDatabaseErrors.shape_mismatch("归档项目插件的发行声明身份不符");
   return manifest;
 }
@@ -34,7 +34,7 @@ export function inspectPluginProjectDatabaseSet(connection: PluginRuntimeDatabas
   for (const entry of records) {
     const manifest = declared.get(entry.plugin_id) ?? installedManifest(connection, entry), declaration = manifest.databases?.project;
     if (!declaration) throw pluginProjectDatabaseErrors.shape_mismatch(`归档插件 ${entry.plugin_id} 的现行 Manifest 没有项目库声明`);
-    const { declared: owned } = inspectProjectLibrary(connection, { plugin_id: manifest.plugin_uuid, publisher_signature: manifest.publisher.signature, declaration }, inspector, path, options.platformExtension?.(manifest));
+    const { declared: owned } = inspectProjectLibrary(connection, { plugin_id: manifest.plugin_uuid, declaration }, inspector, path, options.platformExtension?.(manifest));
     for (const name of owned.tables) allowed.add(fold(name));
     for (const [name, sql] of owned.triggers ?? []) triggers.set(name, sql);
   }

@@ -130,9 +130,9 @@ test("S-surface-composition SCS-04 a real plugin call does not share the person'
   } };
   const plugin: PluginDefinition = { manifest: {
     plugin_uuid: "083c0f12-a4b5-4276-a5a8-16b30cd7f784", name: "Surface probe", version: "1.0.0",
-    kind: "app", publisher: { publisher_id: "fixture", signature: "surface-probe" }, entrypoints: [{ deployment: "local", entrypoint: "./probe.mjs" }],
+    kind: "app", publisher: { publisher_id: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./probe.mjs" }],
     permissions: [{ permission: "actions:invoke", reason: "Ask for a surface description" }],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [read],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [read],
   }, start: async context => ({ kind: "app", actions: [{ ...read, handle: async () => {
     const description = await context.services!.actions!.dependencies!.invoke(surfaceCompositionActions.compose, { slot }) as SurfaceDescription;
     return description.corrections_revision;

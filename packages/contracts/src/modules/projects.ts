@@ -401,7 +401,7 @@ const WORKSPACE_SCHEMA = { type: "object", properties: {
 
 const RUNTIME_PICK_SCHEMA = { anyOf: [{ type: "string", minLength: 1, maxLength: 200 }, { type: "null" }] };
 
-/** Current-project settings: each item is independently declared in Manifest consumes.
+/** Current-project settings: each item is its own action, asked of the permission service like any other.
  * No project selector, wildcard, private storage access, or arbitrary key bag.
  */
 export const projectSettingsCapabilities = {

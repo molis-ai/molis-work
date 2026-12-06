@@ -42,7 +42,7 @@ function run(repository: string, command: string, args: readonly string[]) {
 const build = (repository: string, project: string) => run(repository, process.execPath, [path.join(repository, "node_modules/typescript/bin/tsc"), "-p", `${project}/tsconfig.json`]);
 /** What one phase of tests/fixtures/probe-lifecycle.mjs saw; the fields the test reads into are typed, the rest are compared whole. */
 type Phase = { [step: string]: unknown; error?: string; project_id: string; database_path: string;
-  installation: { install_id: string; state: string; error: string | null; version: string; trust: string } };
+  installation: { install_id: string; state: string; error: string | null; version: string; execution: string } };
 function phase(repository: string, home: string, ...args: string[]) {
   const stdout = run(repository, process.execPath, ["--disable-warning=ExperimentalWarning", path.join(repository, "tests/fixtures/probe-lifecycle.mjs"), args[0]!, home, ...args.slice(1)]);
   const seen = JSON.parse(stdout.trim().split("\n").at(-1)!) as Phase;
@@ -70,8 +70,8 @@ test("RAC-579 W4-01 the probe becomes a built-in by its own package and walks th
     assert.equal(first.created, 201);
     assert.deepEqual(first.before_enable, { discovered: [], route: 403 }, "not enabled in the project: no actions and the route is refused");
     assert.equal(first.enable, 200);
-    assert.deepEqual({ ...first.installation, install_id: undefined }, { install_id: undefined, state: "running", error: null, version: "1.0.0", trust: "host" },
-      "each project's supervisor starts it from its registration, with the Host build's trust");
+    assert.deepEqual({ ...first.installation, install_id: undefined }, { install_id: undefined, state: "running", error: null, version: "1.0.0", execution: "host" },
+      "each project's supervisor starts it from its registration, in the Host's own process");
     assert.deepEqual(first.discovered, ["probe.files.entries", "probe.notes.create", "probe.notes.list", "probe.notes.remove", "probe.search.entries"]);
     assert.deepEqual(first.create_route, { status: 200, title: "first probe note" });
     assert.deepEqual(first.list_route, ["first probe note"]);

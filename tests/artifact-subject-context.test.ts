@@ -12,10 +12,14 @@ import { artifactsActions, createArtifactActionHandlers } from "@molis-ai/molis-
 import { artifactLinkKinds } from "@molis-ai/molis-work-app-local-host";
 import { requireArtifactAnalysisRecord } from "@molis-ai/molis-work-module-artifacts";
 import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
+import { callerPlugin, projectPluginCaller } from "./fixtures/plugin-callers.js";
+import { openTestHome } from "./fixtures/test-home.js";
 
 const projectId = "canonical-project";
 const reference = { artifact_id: 'report/季度@2:["draft"]', version: 1 };
 const caller: ActionCallContext = { actor_id: "owner", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifacts:read"] };
+/** A plugin enabled in the same partition, reading with the permissions its Manifest holds. */
+const pluginCaller: ActionCallContext = { ...caller, audience: "plugin", principal: { kind: "plugin", plugin_uuid: "7d1f6a2e-3c4b-4e5f-8a9b-0c1d2e3f4a5b" }, permissions: ["artifact:read", "artifacts:read"] };
 const subject = (value = reference) => ({ kind: "artifact", id: artifactSubjectId(value) });
 
 function fixture(t: test.TestContext) {
@@ -115,7 +119,8 @@ test("Artifact subject reads retain the Action gate for current permissions, pro
   // Another project cannot tell that this project registered the action: missing, as for one registered nowhere (#2563).
   await assert.rejects(invoke({ ...caller, project_id: "other-project" }), { code: "actions.missing" });
   await assert.rejects(invoke({ ...caller, allowed_actions: [{ ...artifactsActions.read, provider_id: ARTIFACTS_PROVIDER_ID }] }), { code: "actions.forbidden" });
-  await assert.rejects(invoke({ ...caller, audience: "plugin", permissions: ["artifact:read", "artifacts:read"] }), { code: "actions.forbidden" });
+  // A plugin of another partition does not reach it either (matrix: same partition only).
+  await assert.rejects(invoke({ ...pluginCaller, project_id: "other-project" }), { code: "actions.missing" });
   assert.equal(f.reads(), 0, "the common gate must reject before loading an Artifact");
   const discovered = f.actions.discover(caller).find(view => view.capability_id === "artifacts.subject.read")!;
   await assert.rejects(f.actions.invoke({ ...caller, validate_authority: actual => {
@@ -129,6 +134,19 @@ test("Artifact subject reads retain the Action gate for current permissions, pro
   assert.equal(f.reads(), 0);
   f.unregister();
   await assert.rejects(resolveActionSubject(f.actions, caller, subject()), { code: "actions.subject_unavailable" });
+});
+
+test("Artifact subject reads reach an enabled plugin of the same partition on the scope's default, and refuse a plugin calling into another partition", async t => {
+  // Batch 113 P3 matrix (same partition: reads pass by default): the plugin holds only what its Manifest declares, nothing names this action.
+  const plugin = callerPlugin("subject-reader", { "artifacts:read": true });
+  const { host, createProject } = await openTestHome(t, { host: { pluginFixtures: { project: [plugin.definition] } }, catalogPolicy: false });
+  const { reference: ref } = await createProject("Subject reader", []), { reference: other } = await createProject("Elsewhere", []);
+  const call = await projectPluginCaller(host, ref, plugin, ["artifacts:read"]);
+  const read = (as: ActionCallContext, where = ref) => host.actionClient(where).invoke(as, { ...artifactsActions.subject, provider_id: ARTIFACTS_PROVIDER_ID }, { subject_id: subject().id });
+  // It reaches the handler, which says the version is not there: not a refusal of the caller.
+  await assert.rejects(read(call), { code: "actions.subject_unavailable" }, "a plugin enabled in this partition reaches artifacts.subject.read");
+  await assert.rejects(read({ ...call, project_id: other.project_id }, other), { code: "host.plugin_caller_mismatch" },
+    "the same plugin calling into another partition is refused before the handler");
 });
 
 test("Artifact subject uses only exact explicit Goal relations and returns the complete stored projection", async t => {

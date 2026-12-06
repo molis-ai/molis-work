@@ -134,7 +134,7 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
   { id: "project-settings", handle: context => {
     const { request, response, url, serverOptions, projectCount, deletionPorts, localHost, composition } = context;
     return composition.projectSettings.handle(request, response, url, serverOptions.homeDirectory, projectCount, deletionPorts, projectPluginSetter(context),
-      () => seedDemoHomeSamples(homeActions(localHost)));
+      () => seedDemoHomeSamples(homeActions(localHost)), (projectId, enabled) => localHost.recordPersonEnabledConsent(projectId, enabled));
   } },
   { id: "pty-client", handle: ({ request, response, url, composition }) => {
     if (!(request.method === "GET" && url.pathname === "/desktop/pty-client.js")) return false;

@@ -155,7 +155,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
     withdrawAgentDefinitions = registerPluginAgentDefinitions(options.home, definition, context.install_id, readRecord());
     background = pluginBackgroundFor(definition, context, assertActive, { actor_id: options.actor_id, home: options.home?.directory, project_id: options.project_id,
       ...(options.record ? { record: () => options.record!(context.install_id) } : {}) });
-    directory = options.home && manifest.permissions.some(item => item.permission === DIRECTORY_READ_PERMISSION)
+    directory = options.home
       ? directoryForHome(options.home.directory).connect({ plugin_id: manifest.plugin_uuid, install_id: context.install_id, installation_generation: context.installation_generation, name: manifest.name,
         project_id: options.project_id, actor_id: options.actor_id, person_level: manifest.databases?.partition !== undefined,
         assertCurrent: () => { assertActive(); context.requireGrant(DIRECTORY_READ_PERMISSION); } }) : undefined;
@@ -163,11 +163,11 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       client: options.actions.client, plugin_caller: pluginCaller, provider_id: providerId, record: () => options.record?.(context.install_id) ?? null });
     agents = pluginAgentsFor(options.home, manifest, context, pluginCaller, () => options.record?.(context.install_id) ?? null);
     // The terminal may open in the instance's own declared files.
-    terminal = pluginTerminalFor({ home: options.home?.directory, manifest, execution: definition.execution, context, ownerFiles: ownerFiles?.client, assertActive });
+    terminal = pluginTerminalFor({ home: options.home?.directory, storedAllows: () => options.home?.storedServiceAllows(), allowSpace: options.project_id ?? null, manifest, context, ownerFiles: ownerFiles?.client, assertActive });
     // Version control by declaration and grant (S-git-plugin-command-scope); `{source_run}` reads resolve through the same checks as a
     // review's `source_run` (the reviews service's resolver over the agent host's run places).
     vcs = options.home ? pluginVcsFor({ home: options.home.directory, manifest, context, project_id: options.project_id ?? null,
-      assertActive, sourceRuns: pluginSourceRunResolver(reviewPorts) }) : undefined;
+      assertActive, storedAllows: () => options.home?.storedServiceAllows(), sourceRuns: pluginSourceRunResolver(reviewPorts) }) : undefined;
     const images = projectImageGenerationFor(options, definition, context, assertActive);
     const imageGeneration = images?.client;
     const hosted = hostedContext(options, manifest, context, { pluginCaller, artifactService, ui, assertActive, settingsLifetime: settingsLifetime.signal, isActive: () => active,
@@ -179,7 +179,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       materials: pluginMaterialsFor(options.home, definition, context, assertActive, options.project_id), connections: pluginConnectionsFor(options.home, definition, context, assertActive),
       sourcePull: pluginSourcePullFor(definition, context, assertActive, options.projectLibrary?.db,
         { ...(options.sourcePullFetch ? { fetch: options.sourcePullFetch } : {}), ...(options.sourcePullGit ? { git: options.sourcePullGit } : {}), ...(options.sourcePullIntegrations ? { integrations: options.sourcePullIntegrations } : {}), ...(options.home ? { home: options.home.directory } : {}) }),
-      evidence: pluginEvidenceFor(manifest, context, options.project_id, options.home?.directory, assertActive),
+      evidence: pluginEvidenceFor(context, options.project_id, options.home?.directory, assertActive),
       background: background?.client, directory: directory?.client, terminal: terminal?.client, vcs: vcs?.client,
       // Person-reviewed operations of the plugin's own declared kinds (batch 109-2, S-50). An approved execution gets the writing executor
       // bound to that one execution (S-git-plugin-command-scope ⑩); the service closes it when it settles.
@@ -190,7 +190,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
           return install ? createVcsWriteClient({ install, signal: execution.signal, beforeEffect: () => execution.beforeEffect(), check: () => execution.check(), calling: execution.calling,
             review: { workspace_id: execution.review.workspace_id, paths: execution.review.paths, document: execution.review.document } }) : undefined;
         } })?.client,
-      projects: pluginProjectsFor(definition, context, options.home?.directory, assertActive, options.projects) });
+      projects: pluginProjectsFor(context, options.home?.directory, assertActive, options.projects) });
     const record = readRecord();
     // The page's connection card keys this instance's image connections (ASC-70, §13.5): the namespace its own image service binds under.
     withdrawPages = options.home ? pluginPagesFor(options.home.directory).connect({ manifest, provider_id: providerId, install_id: context.install_id, instance: context, project_id: options.project_id, actor_id: options.actor_id,
@@ -350,7 +350,7 @@ interface SessionParts {
   readonly project_database: import("@molis-ai/molis-work-contracts/platform/plugin").PluginProjectDatabase | undefined;
   readonly agents: import("@molis-ai/molis-work-contracts/platform/plugin").PluginAgentClient | undefined;
   readonly scheduler: import("@molis-ai/molis-work-contracts/platform/plugin").PluginScheduleClient | undefined;
-  /** The Host's text model, when the Manifest declares `model:read` or `model:invoke` (`pluginModelFor`); only `model:invoke` sends requests. */
+  /** The Host's text model (`pluginModelFor`); every call asks the permission service, and only `model:invoke` sends requests. */
   readonly model: PluginModelClient | undefined;
   /** The instance's image connections, from its Manifest's `image_generation` (`projectImageGenerationFor`). */
   readonly imageGeneration: import("@molis-ai/molis-work-contracts/platform/plugin").PluginImageGenerationClient | undefined;
@@ -361,16 +361,16 @@ interface SessionParts {
   readonly connections: ReturnType<typeof pluginConnectionsFor>;
   /** Pulling public sources and reading evidence bodies and research libraries, only when the Manifest declares `sources:pull_public_feed`, `sources:pull_query`, `evidence:read` or `sources:read_repository` (`pluginSourcePullFor`). */
   readonly sourcePull: ReturnType<typeof pluginSourcePullFor>;
-  /** This instance's holds in the platform's evidence ledger, only when the Manifest declares `evidence:collect` (`pluginEvidenceFor`, S-98). */
+  /** This instance's holds in the platform's evidence ledger (`pluginEvidenceFor`, S-98); every call asks the permission service for `evidence:collect`. */
   readonly evidence: import("@molis-ai/molis-work-contracts/platform/plugin-source-pull").PluginEvidenceClient | undefined;
   readonly background: import("@molis-ai/molis-work-contracts/platform/plugin").PluginBackgroundClient | undefined;
-  /** The person-authorized directory reader, only when the Manifest declares `directory:read`. */
+  /** The person-authorized directory reader; every read asks the permission service for `directory:read`. */
   readonly directory: PluginDirectoryService | undefined;
   /** Interactive terminals started by the plugin's own user commands, only when the Manifest declares `terminal:run` (`pluginTerminalFor`, S-103). */
   readonly terminal: import("@molis-ai/molis-work-contracts/platform/plugin").PluginTerminalClient | undefined;
   /** The restricted version-control executor for reading, only for the Host's own build with `vcs` and `vcs:run` (`pluginVcsFor`, S-git-plugin-command-scope). */
   readonly vcs: import("@molis-ai/molis-work-contracts/platform/plugin-vcs").PluginVcsClient | undefined;
-  /** Whether project ids the plugin holds still exist, only when the Manifest declares `projects:exist` (`pluginProjectsFor`, S-96). */
+  /** Whether project ids the plugin holds still exist (`pluginProjectsFor`, S-96); every call asks the permission service for `projects:exist`. */
   readonly projects: import("@molis-ai/molis-work-contracts/platform/plugin").PluginProjectsClient | undefined;
   /** Person-reviewed operations of its own kinds, only when the Manifest declares `reviews.kinds` and the Host runs it itself (`pluginReviewsFor`, S-50). */
   readonly reviews: import("@molis-ai/molis-work-contracts/platform/plugin-reviews").PluginReviewsClient | undefined;
@@ -426,8 +426,7 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
       installations: pluginInstallationsFor(manifest, context, options.project_id, options.installations, assertActive),
       ...projectServices(options, manifest, context, parts.project_database, assertActive),
       ...sceneServices(options, manifest, context, assertActive),
-      storage: manifest.permissions.some(item => item.permission === "storage:private")
-        ? options.privateStorageFor(context, manifest) : undefined,
+      storage: options.privateStorageFor(context, manifest),
       artifacts,
       ...((manifest.process_items?.produces ?? []).length > 0 ? { processItems: artifactService.process } : {}),
       ui: ui.client,
@@ -469,10 +468,11 @@ function projectImageGenerationFor(options: PluginHostExecutorOptions, definitio
   return client && declaration ? { client, declaration } : undefined;
 }
 
-/** The page's check of a permission: a grant its installation does not hold is the page's authority gone (`actions.forbidden`), not a bad request. */
+/** The page's check of a permission, the Host's permission service's (batch 113 P3): a refusal is the page's authority gone (`actions.forbidden`), not a bad request. */
 function pageGrant(context: PluginStartContext, permission: string): void {
-  if (!context.grants.includes(permission)) throw new ActionError("actions.forbidden", "插件安装已变化或授权已撤销");
-  context.requireGrant(permission);
+  try { context.requireGrant(permission); } catch (error) {
+    throw (error as { code?: unknown }).code === "plugin.grant_denied" ? new ActionError("actions.forbidden", "插件安装已变化或授权已撤销") : error;
+  }
 }
 
 /** `services.personSettings` when the Manifest declares keys, and `services.due` for a per-partition instance (batch 108). */

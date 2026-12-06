@@ -144,10 +144,24 @@ ${TAB_WORKSPACE_CLONES_PART}
   };
   // Splits that cannot all keep their panes' minimum size at this stage size take the narrow layout (VUX-24), not a squeeze.
   // 独看 (口径 2) lays the focused pane over the whole stage; the others keep their places, hidden (data-solo).
-  const layoutSplits = () => {
-    syncSplitSizes(state.solo && !ops.soloSide(state) ? { paneId: state.solo.paneId } : state.layout.tree);
+  const markNarrow = () => {
     const stage = panesEl.getBoundingClientRect();
     if (stage.width && stage.height) root.toggleAttribute("data-split-narrow", !state.solo && !splitTreeFits(state.layout.tree, stage.width, stage.height));
+  };
+  // Only the panes that show load their pages (SLIM-06): while the stage shows the focused pane alone (独看, the narrow
+  // layout, a phone-width window), the others are [hidden], which the deferred client reads, so their plugin pages are not
+  // built until they show. The same three conditions hide them in the stylesheet (styles/tab-workspace.ts).
+  const markHiddenPanes = () => {
+    const alone = document.body.classList.contains("immersive-workbench") && (narrow() || root.hasAttribute("data-solo"));
+    panesEl.querySelectorAll(":scope > [data-tab-pane]").forEach((section) => {
+      section.hidden = alone && section.dataset.tabPane !== state.focusedPaneId;
+    });
+  };
+  matchMedia("(max-width: 760px)").addEventListener("change", markHiddenPanes);
+  const layoutSplits = () => {
+    syncSplitSizes(state.solo && !ops.soloSide(state) ? { paneId: state.solo.paneId } : state.layout.tree);
+    markNarrow();
+    markHiddenPanes();
   };
   const paneFrameKey = (pane) => {
     const tab = pane.tabs.find((item) => item.id === pane.activeTabId);
@@ -290,6 +304,9 @@ ${TAB_WORKSPACE_CLONES_PART}
       if (aExists !== bExists) return aExists ? -1 : 1;
       return a.id === state.focusedPaneId ? -1 : b.id === state.focusedPaneId ? 1 : 0;
     });
+    // Before anything mounts, so a pane that does not show builds nothing.
+    markNarrow();
+    markHiddenPanes();
     orderedPanes.forEach((pane) => {
       const section = panesEl.querySelector('[data-tab-pane="' + pane.id + '"]');
       if (!section) return;

@@ -144,7 +144,8 @@ export const TAB_WORKSPACE_STYLES = `
   }
 
   /* Single-document CSS Grid split: each pane is a Grid item; split dividers overlay the exact 8px gutter without reparenting iframes. */
-  body.immersive-workbench .tab-workspace-panes > .tab-pane { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+  /* Each pane is the stage its pages measure (B-16): a narrow split pane gets the narrow layout of its plugin-stage container queries. */
+  body.immersive-workbench .tab-workspace-panes > .tab-pane { position: relative; min-width: 0; min-height: 0; overflow: hidden; container: plugin-stage / inline-size; }
   body.immersive-workbench .tab-workspace-panes > .tab-split { display: block; position: absolute; pointer-events: none; z-index: 4; }
   body.immersive-workbench .tab-sash { position: absolute; pointer-events: auto; background: transparent; touch-action: none; z-index: 5; }
   body.immersive-workbench .tab-split[data-direction="row"] > .tab-sash { width: var(--tab-sash-hit); height: 100%; cursor: col-resize; }

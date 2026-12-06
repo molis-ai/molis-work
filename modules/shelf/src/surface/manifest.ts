@@ -15,7 +15,6 @@ export const SHELF_PROJECT_PLUGIN_ID = "shelf";
 /** One Home instance of the Host's own build, never installed or switched off; it holds every permission it declares. */
 export const shelfManifest: PluginManifest = {
   plugin_uuid: SHELF_PLUGIN_ID,
-  version: "0.1.0",
   name: "Shelf", name_text: { key: "shelf.directory.name" },
   summary: "把文件放上来处理副本，原件不动。", summary_text: { key: "shelf.directory.summary" },
   kind: "native",

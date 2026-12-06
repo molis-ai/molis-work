@@ -5,7 +5,7 @@ import type { PluginExecutionControl } from "@molis-ai/molis-work-contracts/plat
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { attentionSyncBindings } from "./attention-sync.js";
 import type { ArtifactsApplicationApi, ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import type { PluginDatabaseDeclaration, PluginDatabaseVersionSwitch, PluginDefinition, PluginExecutor, PluginInstallationCleanup, PluginInstanceRecord, PluginManifest, PluginPrivateStorage, PluginStartContext, PluginUpgradeContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDatabaseDeclaration, PluginDefinition, PluginExecutor, PluginInstallationCleanup, PluginInstanceRecord, PluginManifest, PluginPrivateStorage, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiHostApi } from "@molis-ai/molis-work-contracts/platform/ui";
 import { StoppedServiceCalls, type PluginEventBus, type PluginHostEvents, type PluginInputGraph, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
@@ -82,13 +82,7 @@ export interface PluginHostExecutorOptions {
    * (`services.background.keep`, PG-038); without it a job is refused, never trusted.
    */
   record?(installId: string): PluginInstanceRecord | null;
-  /**
-   * Writes a confirmed version switch's new edition (`change.next`) into the Home's one install table, after the package's partition libraries moved (ruling (a), batch 109-3). It refuses when the stored row is no longer
-   * `change.current`. Absent: a partition library's version switch is refused. A project library's switch writes the row while the SQL
-   * Worker holds its transaction at the commit gate, and calls the returned function when that transaction is known not to have committed.
-   */
-  commitInstall?(change: Omit<PluginDatabaseVersionSwitch, "assertCurrent">): () => void;
-  privateStorageFor(context: PluginUpgradeContext, manifest: PluginManifest): PluginPrivateStorage;
+  privateStorageFor(context: Omit<PluginStartContext, "services">, manifest: PluginManifest): PluginPrivateStorage;
   /** The private KV owner's synchronous deletion port; required to reinstall a non-retaining uninstalled record. */
   deleteInstallationData?(installId: string): void;
   capturePrivateData?(installId: string): Promise<unknown> | unknown;
@@ -269,15 +263,4 @@ export class PluginHostExecutor implements PluginExecutor {
     return count;
   }
 
-  async validateUpgrade(definition: PluginDefinition, context: PluginUpgradeContext, from: PluginInstanceRecord): Promise<void> {
-    if (!definition.validateUpgrade) return;
-    const manifest = definition.manifest;
-    const services = { storage: Object.freeze({ get: (key: string) => this.options.privateStorageFor(context, manifest).get(key) }) };
-    const hostedContext: PluginUpgradeContext = Object.freeze({
-      ...context,
-      project_id: this.options.project_id,
-      services: Object.freeze(services),
-    });
-    await definition.validateUpgrade({ from, context: hostedContext });
-  }
 }

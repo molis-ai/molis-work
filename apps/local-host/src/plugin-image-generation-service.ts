@@ -6,7 +6,7 @@ import { existsSync } from "node:fs";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { createHash } from "node:crypto";
 import type { PluginPlatformHome } from "./home-side.js";
-import { forgetConnectorPluginBindings, hasConnectorPluginBindings, stageConnectorPluginBindings, withConnectorConnections } from "./connector-connection-store.js";
+import { forgetConnectorPluginBindings, hasConnectorPluginBindings, withConnectorConnections } from "./connector-connection-store.js";
 import { withConnectorRequest } from "./connector-lifecycle.js";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
 import { imageBaseUrl, imageConnectionSnapshot, imageConnectionViews, imagePortErrors } from "./plugin-image-connections.js";
@@ -39,10 +39,6 @@ export function forgetPluginImageBindings(home: string, pluginUuid: string): voi
   forgetConnectorPluginBindings(home, "home", pluginImageNamespace(pluginUuid));
 }
 
-/** Set aside a plugin's image bindings across a reinstall; the returned function puts them back. */
-export function stagePluginImageBindings(home: string, pluginUuid: string) {
-  return stageConnectorPluginBindings(home, "home", pluginImageNamespace(pluginUuid));
-}
 
 export function hasPluginImageBindings(home: string, pluginUuid: string): boolean {
   return hasConnectorPluginBindings(home, "home", pluginImageNamespace(pluginUuid));

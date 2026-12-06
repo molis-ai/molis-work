@@ -14,7 +14,7 @@ export interface InstalledPluginEntry { record: PluginInstanceRecord; manifest: 
 /** A sandbox row's uninstall target, and the first data choice of an uninstall whose clean-up has not finished (BL-915). */
 function uninstallFields(record: PluginInstanceRecord): Pick<PluginInstalledView, 'uninstall_target' | 'pending_keep_data'> {
   if (record.execution !== 'sandbox') return {};
-  const uninstall_target = { install_id: record.install_id, installation_generation: record.installation_generation, version: record.version, manifest_digest: record.manifest_digest };
+  const uninstall_target = { install_id: record.install_id, installation_generation: record.installation_generation, manifest_digest: record.manifest_digest };
   return { uninstall_target, ...isPendingUninstall(record) ? { pending_keep_data: record.retain_private_data } : {} };
 }
 
@@ -57,7 +57,7 @@ export function installedPluginViews(entries: readonly InstalledPluginEntry[], l
     const resolve = resolveFor?.(entry);
     return {
       install_id: record.install_id, plugin_id: record.plugin_id,
-      name: manifest ? resolveManifestText(pluginTextOwner(manifest), manifest.name, manifest.name_text, resolve) : record.plugin_id, version: record.version, state: record.state,
+      name: manifest ? resolveManifestText(pluginTextOwner(manifest), manifest.name, manifest.name_text, resolve) : record.plugin_id, state: record.state,
       manifest_available: manifest !== undefined, permissions: manifest ? permissionViews(manifest, resolve) : [], jobs: manifest ? jobViews(manifest) : [],
       consents, pending_defaults: pendingDefaultSources(record, manifest, consents), recovery_error: recoveryCode ? (recoveryCode === "plugin.package_invalid" && record.last_error_code && ACTION_ERROR_CODE.test(record.last_error_code) ? record.last_error_code : recoveryCode) : null,
       ...uninstallFields(record),

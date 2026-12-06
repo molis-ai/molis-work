@@ -238,7 +238,6 @@ export function pollingIntegrationBinding({ manifest, provider, presentAccount, 
     signal_adapter: {
       adapter: {
         plugin_id: manifest.plugin_uuid,
-        version: manifest.version,
       },
       toSignalDraft(event, source) {
         const payload = structuredClone(event.payload);
@@ -253,7 +252,6 @@ export function pollingIntegrationBinding({ manifest, provider, presentAccount, 
           content_refs: [],
           provenance: {
             provider_plugin_id: manifest.plugin_uuid,
-            provider_plugin_version: manifest.version,
             project_id: source.project_id,
             source_id: source.source_id,
           },

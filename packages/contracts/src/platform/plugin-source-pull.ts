@@ -210,7 +210,7 @@ export interface ConnectorSignalDraft {
 
 /** An integration's adapter (`PluginIntegrationContribution.bind().signal_adapter`): the provider's raw events made into signal drafts. */
 export interface RawEventAdapter {
-  readonly adapter: { plugin_id: string; version: string };
+  readonly adapter: { plugin_id: string };
   toSignalDraft(event: ConnectorRawEvent, context: { project_id: string; source_id: string }): ConnectorSignalDraft;
 }
 

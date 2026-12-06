@@ -7,7 +7,7 @@ import { projectDirectoryActions, type ProjectDirectories, type ProjectDirectory
 import { FILE_SNAPSHOT_SCHEMA_VERSION, FILE_SNAPSHOT_TYPE, FILE_TEXT_SELECTION_SCHEMA_VERSION, FILE_TEXT_SELECTION_TYPE, FILES_COLLECTION_SCHEMA_VERSION, FILES_COLLECTION_TYPE,
   fileSnapshotFitsInline, parseFilePath, parseFileSnapshot, parseFileTextSelection, parseTextSelectionRange, resolveWorkspaceFileSubject, resolveWorkspaceId, workspaceFileSubjectId,
   workspaceReadActions, WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_SKIPPED_FOLDERS, type FileSnapshot, type FileTextSelection, type WorkspaceFileResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { MATERIALS_PORTS, MATERIALS_PROVIDER_ID, MATERIALS_SURFACE, materialsActions, materialsFileSource, SYSTEM_MATERIALS_PRODUCER_VERSION, SYSTEM_MATERIALS_SOURCE, type MaterialRef, type MaterialsCaptureInput,
+import { MATERIALS_PORTS, MATERIALS_PROVIDER_ID, MATERIALS_SURFACE, materialsActions, materialsFileSource, SYSTEM_MATERIALS_SOURCE, type MaterialRef, type MaterialsCaptureInput,
   type MaterialsPinnedResult, type MaterialsPosition, type MaterialsReadResult, type MaterialsWorkspace } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { projectWorkspaceFiles, type ProjectCapabilityPorts } from "./project-capabilities.js";
 import { WORKSPACE_WINDOW_BYTES, type WorkspaceWindowPosition, type WorkspaceWindowResult } from "./workspace-files.js";
@@ -64,7 +64,7 @@ const POSITION_KEY = "reading-position";
 /** The folder ports last carried, project-wide: reading another folder withdraws what they hand on (as Files did). */
 const LAST_FOLDER_KEY = "last-workspace";
 const POSITION_MAX = 16_384;
-const producer = { plugin_id: MATERIALS_PROVIDER_ID, plugin_version: SYSTEM_MATERIALS_PRODUCER_VERSION, binding_signature: SYSTEM_MATERIALS_SOURCE.signature };
+const producer = { plugin_id: MATERIALS_PROVIDER_ID, binding_signature: SYSTEM_MATERIALS_SOURCE.signature };
 const SNAPSHOT_TYPES = new Set([`${FILE_SNAPSHOT_TYPE}@${FILE_SNAPSHOT_SCHEMA_VERSION}`, `${FILE_TEXT_SELECTION_TYPE}@${FILE_TEXT_SELECTION_SCHEMA_VERSION}`]);
 
 const invalid = (message: string) => new ActionError("actions.input_invalid", message);

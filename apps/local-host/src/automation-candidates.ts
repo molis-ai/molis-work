@@ -44,7 +44,7 @@ function skillCandidate(skill: SkillCatalogEntry, locale: string | undefined): A
   return { category: "skills", key: JSON.stringify([ref.source.plugin_id, ref.skill_id]), title: skill.name, names: [ref.skill_id],
     match: skillSignals(skill), existing: skill.state !== "off", reason: skill.when_to_use || skill.description,
     effect: candidateWord("workbench.automation-candidates.skill-effect", locale),
-    requirements: [pack.title + " · " + pack.version, pack.publisher_label, ...skill.tools],
+    requirements: [pack.title, pack.publisher_label, ...skill.tools],
     risk: skill.runs_scripts
       ? candidateWord("workbench.automation-candidates.skill-risk-scripts", locale)
       : candidateWord("workbench.automation-candidates.skill-risk-quota", locale), next: { kind: "skill", ref } };

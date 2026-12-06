@@ -11,13 +11,13 @@ function installedManifest(connection: PluginRuntimeDatabase, entry: PluginProje
   const records = readPluginRuntimeRecords(connection).filter(row => row.plugin_id === entry.plugin_id);
   if (records.length !== 1) throw pluginProjectDatabaseErrors.shape_mismatch("归档项目插件缺少唯一的原安装记录，不能以账本自述代替现行声明");
   const instance = records[0]!;
-  if (instance.plugin_id !== entry.plugin_id || typeof instance.version !== "string" || typeof instance.manifest_digest !== "string") {
+  if (instance.plugin_id !== entry.plugin_id || typeof instance.manifest_digest !== "string") {
     throw pluginProjectDatabaseErrors.shape_mismatch("归档项目插件的安装身份与库 owner 不一致");
   }
   const original = readPluginReleaseManifest(connection, instance);
   if (!original) throw pluginProjectDatabaseErrors.shape_mismatch("归档项目插件缺少原安装对应的发行声明，未运行或重建任何插件");
   const manifest = parsePluginManifest(original);
-  if (manifest.plugin_uuid !== instance.plugin_id || manifest.version !== instance.version
+  if (manifest.plugin_uuid !== instance.plugin_id
     || pluginManifestDigest(manifest) !== instance.manifest_digest) throw pluginProjectDatabaseErrors.shape_mismatch("归档项目插件的发行声明身份不符");
   return manifest;
 }

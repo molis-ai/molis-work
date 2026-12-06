@@ -6,14 +6,9 @@
  */
 import { withPendingPluginEnable } from './plugin-instructions.js';
 import { ActionError, requireSynchronous } from '@molis-ai/molis-work-contracts/platform/actions';
-import { pluginErrors, type PluginManifest, type PluginDefinition, type PluginInstallationCleanup, type PluginInstanceRecord } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { pluginErrors, type PluginManifest, type PluginDefinition, type PluginInstanceRecord } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { PluginRetainedItem, PluginUninstallTarget } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
-import { stageOwnerFiles } from "@molis-ai/molis-work-storage";
-import { checkedOwnerFilesRoots } from './plugin-sandbox-owner-files.js';
-import { discardPartitionLibraries, stagePartitionLibraries } from './partition-plugin-assembly.js';
-import { stagePluginImageBindings } from './plugin-image-generation-service.js';
-import { currentDiscardCleanup, flushPreExposeDiscardCleanup, forgetRetainedInstallationRecords } from './plugin-installation-cleanup.js';
-import { readHolders } from './plugin-holders.js';
+import { discardPartitionLibraries } from './partition-plugin-assembly.js';
 import { collectRetained } from './uninstall-retained.js';
 import { sameInstalledRelease, type InstalledPackageControl, type InstalledRelease } from './installed-release.js';
 import { installIdentity } from '@molis-ai/molis-work-plugin-runtime';
@@ -37,7 +32,6 @@ export interface InstalledLifecycleContext {
   /** The place installations come off here: the project, or the Home (null); what an uninstall's owners note what they kept under (BL-915). */
   project_id: string | null;
   privateStorage: SqlitePluginPrivateStorage;
-  discardDatabase(previous: PluginInstanceRecord, next: PluginManifest): { restore(): void; close(): void } | undefined;
   /** The platform a package runs on here, opened if it is its own (package, partition) instance (ruling (b)); without it, `platform`. */
   platformOf?(pluginId: string, installId: string, manifest: PluginManifest | undefined): Promise<InstalledPluginPlatform>;
   /**
@@ -66,7 +60,7 @@ export interface InstalledLifecycleContext {
 }
 
 type EnableControl = NonNullable<Parameters<InstalledPluginPlatform['supervisor']['enable']>[1]>;
-type Grants = InstalledPackageControl & { consent?: unknown; keepData?: unknown; discardKeptData?: unknown; enable?: EnableControl };
+type Grants = InstalledPackageControl & { consent?: unknown; keepData?: unknown; enable?: EnableControl };
 
 /** Refresh before publishing the settled installation and completing the dependent owner's write. */
 export async function finishInstalledPackage(control: InstalledPackageControl | undefined, assertCurrent: () => void, publish: () => void): Promise<void> {
@@ -199,9 +193,9 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
   };
   /**
    * A confirmed install is a fresh installation, even if the Supervisor still remembers the revocation of an earlier
-   * one. The data an uninstall kept follows the rules of Plugin Runtime; only the person's word (`discardKeptData`)
-   * drops it. An install that does not finish is taken back: the uninstalled record it replaced returns exactly as it
-   * was (version, digest, installation generation, kept-data flag) and so does the data that record kept, so the next
+   * one. The data an uninstall kept belongs to the plugin's UUID (decision 70): the install takes it over. An install that does not finish is
+   * taken back: the uninstalled record it replaced returns exactly as it
+   * was (digest, installation generation, kept-data flag) and so does the data that record kept, so the next
    * install is asked the same question and nothing blocks a retry or an enable. What the cleanup itself cannot undo is
    * reported with the error that started it. An install that another one has replaced meanwhile, or that the person
    * uninstalled meanwhile, has nothing of its own left to undo: the cleanup stops at once and the newer install keeps its
@@ -217,36 +211,17 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
     const entry = { definition, grants: [...new Set(declared)] };
     const found = platform.runtime.list().find(item => item.plugin_id === pluginId);
     const earlier = found?.state === 'uninstalled' ? found : undefined, kept = earlier?.retain_private_data === true;
-    if (grants.expectedKeptGeneration !== undefined && (!kept || earlier?.installation_generation !== grants.expectedKeptGeneration))
-      throw pluginErrors.preview_unknown('卸载时保留的数据已经变化，请重新查看安装包');
-    const discard = grants.expectedKeptGeneration !== undefined || grants.discardKeptData === true;
     const before = earlier && kept ? c.privateStorage.snapshotInstallationData(earlier.install_id) : undefined;
     const assertCurrent = () => {
       if (c.closed() || grants.scopeOpen?.() === false) throw new ActionError('actions.host_closed', '原插件安装范围已经关闭');
       grants.assertCurrent?.();
     };
     assertCurrent();
-    const staged: { restore(): void; close?(): void }[] = [];
     let candidate: PluginInstanceRecord | undefined;
-    const stageDiscard = (previous: PluginInstanceRecord, cleanup: PluginInstallationCleanup) => {
-      // Every root is checked before anything is held aside: a link in any of them refuses the reinstall with nothing moved (C-03).
-      const ownerFilesRoots = cleanup.owner_files ? checkedOwnerFilesRoots(c.home) : [];
-      // Its library in every partition, named for its UUID alone (S-91): whatever the Manifest declares now, none of the discarded data is reopened.
-      staged.push(stagePartitionLibraries(c.home, previous.plugin_id));
-      const database = c.discardDatabase(previous, packaged.manifest);
-      if (database) staged.push(database);
-      // The folder named for its UUID only when it is the discarded installation's (S-64, `cleanup.owner_files`), in the Home and every partition.
-      for (const root of ownerFilesRoots) staged.push(stageOwnerFiles(root, previous.plugin_id));
-      // The discarded installation is installed nowhere, so the image slots it kept in the Home (S-91, keyed by plugin UUID) go whichever scope installs again.
-      staged.push(stagePluginImageBindings(c.home, previous.plugin_id));
-      c.privateStorage.deleteInstallationData(previous.install_id);
-    };
     let startedGeneration: number | undefined;
     const activationChanged = () => platform.supervisor.generation(pluginId) !== startedGeneration;
-    const discardCtx = kept && earlier && discard ? currentDiscardCleanup() : undefined;
-    let standaloneCleanupError: unknown;
     try {
-      const { install } = platform.runtime.install({ ...entry, deployment: 'local', ...(discard ? { discard_kept_data: true } : {}) }, stageDiscard);
+      const { install } = platform.runtime.install({ ...entry, deployment: 'local' });
       candidate = install;
       await platform.start([entry], { assertCurrent });
       assertCurrent();
@@ -269,27 +244,11 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
         c.registerPrompts(release, 'enabled');
         c.recoveryErrors.delete(pluginId);
       };
-      if (kept && earlier && discard) {
-        // Clear retained records after replacement startup succeeds and before exposure so no live caller can race under the same install_id.
-        // One read of the Home's installations for this clean-up's decisions (B27-UN-02), made when it runs.
-        const clearRecords = () => forgetRetainedInstallationRecords(c.home, c.project_id, earlier, readHolders(c.home, earlier.install_id), { excludeScopes: discardCtx?.excludeScopes });
-        if (discardCtx) discardCtx.preExpose.push(clearRecords);
-        if (discardCtx) await flushPreExposeDiscardCleanup();
-        else { try { await clearRecords(); } catch (err) { standaloneCleanupError = err; } }
-        await c.expose(release, 'caller');
-        await finishInstalledPackage(grants, verifyCommit, publish);
-      } else {
-        // Exposure leaves cleanup to the install owner, as it does for a version switch.
-        if (discardCtx) await flushPreExposeDiscardCleanup();
-        await c.expose(release, 'caller');
-        await finishInstalledPackage(grants, verifyCommit, publish);
-      }
+      await c.expose(release, 'caller');
+      await finishInstalledPackage(grants, verifyCommit, publish);
     } catch (error) {
       // A separate stop or enable can run during exposure. Leave that later activation choice standing.
-      if (startedGeneration !== undefined && activationChanged()) {
-        for (const part of staged) part.close?.();
-        throw error;
-      }
+      if (startedGeneration !== undefined && activationChanged()) throw error;
       const unfinished: unknown[] = [];
       let ours = true;
       if (candidate) {
@@ -297,33 +256,12 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
         // The take-back may have yielded while another install became current.
         ours = ours && (!earlier || sameInstalledRelease(earlier, platform.runtime.get(candidate.install_id)));
       }
-      if (ours) {
-        for (const part of staged.splice(0).reverse()) {
-          try {
-            part.restore();
-            part.close?.();
-          } catch (failure) { unfinished.push(failure); }
-        }
-        if (before && earlier && (candidate || discard)) {
-          try { c.privateStorage.restoreInstallationData(earlier.install_id, before); } catch (failure) { unfinished.push(failure); }
-        }
+      if (ours && before && earlier && candidate) {
+        try { c.privateStorage.restoreInstallationData(earlier.install_id, before); } catch (failure) { unfinished.push(failure); }
       }
-      if (!ours) for (const part of staged) part.close?.();
       if (!unfinished.length) throw error;
       const said = (value: unknown) => value instanceof Error ? value.message : String(value);
       throw new AggregateError([error, ...unfinished], said(error) + '（撤销这次安装时也没有做完：' + unfinished.map(said).join('；') + '）', { cause: error });
-    }
-    if (kept && earlier && discard) {
-      const clear = async () => {
-        const results = await Promise.allSettled([
-          ...(standaloneCleanupError !== undefined ? [async () => { throw standaloneCleanupError; }] : []),
-          ...staged.map(part => () => part.close?.()),
-        ].map(async remove => remove()));
-        const failed = results.flatMap(result => result.status === 'rejected' ? [result.reason] : []);
-        if (failed.length) throw new AggregateError(failed, '部分旧数据未能删除');
-      };
-      if (grants.afterInstall) grants.afterInstall(clear);
-      else await clear();
     }
   };
   /**
@@ -344,7 +282,6 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
   return async (action, release, input) => {
     if (c.closed()) throw new Error('安装运行入口已关闭');
     const grants = (input ?? {}) as Grants, pluginId = release.pluginId, consent = grants.consent === true, record = c.recordFor(pluginId, action === 'uninstall');
-    if (grants.expectedKeptGeneration !== undefined && action !== 'install') throw pluginErrors.preview_unknown('安装已经变化，请重新查看安装包');
     if (action === 'install') {
       if (record) throw new Error('这个插件已经安装，可以直接打开或升级');
       if (!consent) throw new Error('安装前请确认插件要使用的权限');

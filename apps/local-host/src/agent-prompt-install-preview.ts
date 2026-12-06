@@ -24,7 +24,7 @@ export interface AgentPromptInstallPreview {
 
 /** A package's Agent prompts as the Host reads them: its Manifest and the bodies it ships. */
 export interface PackagedAgentPrompts {
-  readonly manifest: Pick<PluginManifest, 'plugin_uuid' | 'version' | 'name' | 'agent'>;
+  readonly manifest: Pick<PluginManifest, 'plugin_uuid' | 'name' | 'agent'>;
   readonly agentPrompts?: readonly AgentPromptText[];
 }
 
@@ -33,7 +33,7 @@ type Listed = { preview: Omit<AgentPromptInstallPreview, 'change'>; text: AgentP
 function listed(pkg: PackagedAgentPrompts, locale: string | undefined): Map<string, Listed> {
   const { manifest } = pkg, texts = pkg.agentPrompts ?? [];
   if (!manifest.agent || !texts.length) return new Map();
-  const source = { kind: 'plugin' as const, plugin_id: manifest.plugin_uuid, plugin_version: manifest.version, title: manifest.name };
+  const source = { kind: 'plugin' as const, plugin_id: manifest.plugin_uuid, title: manifest.name };
   return new Map(agentRegistration(manifest.plugin_uuid, source, manifest.agent, texts).prompts.map(prompt => [prompt.prompt_id, {
     preview: { prompt_id: prompt.prompt_id, title: prompt.title, used_by: [...prompt.used_by],
       excerpt: Array.from(agentBodyIn(prompt, locale)).slice(0, SKILL_EXCERPT_CHARS).join('') },

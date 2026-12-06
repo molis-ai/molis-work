@@ -16,7 +16,7 @@ type Asset = Omit<RegisterArtifactVersionInput,"project_id"|"actor_id"|"team_sha
 interface AssetBundle {
   format:"molis-work-assets";version:1;source_project_id:string;title:string;
   sections:PluginDataSectionSnapshot[];artifacts:Asset[];
-  dependencies:{plugin_id:string;plugin_version:string;credential_required:boolean}[];
+  dependencies:{plugin_id:string;credential_required:boolean}[];
   notes:string[];
 }
 function validSection(section: unknown): section is PluginDataSectionSnapshot {
@@ -62,7 +62,7 @@ export async function restoreWorkAssets(value: unknown, directory: string) {
   try {
     const restored=restoreArtifactVersions(store,project.project_id,bundle.artifacts);
     const installedPlugins=pluginInstallRecords(store.db).list();
-    const warnings=[...new Set(bundle.artifacts.filter(a=>!installedPlugins.some(p=>p.plugin_id===a.producer.plugin_id&&p.version===a.producer.plugin_version&&p.state!=="uninstalled"&&p.state!=="quarantined")).map(a=>`此目标项目尚未安装可用插件 ${a.producer.plugin_id}@${a.producer.plugin_version}，固定内容已保留。`)),
+    const warnings=[...new Set(bundle.artifacts.filter(a=>!installedPlugins.some(p=>p.plugin_id===a.producer.plugin_id&&p.state!=="uninstalled"&&p.state!=="quarantined")).map(a=>`此目标项目尚未安装可用插件 ${a.producer.plugin_id}，固定内容已保留。`)),
       ...bundle.artifacts.filter(a=>a.content.kind === "reference").map(a=>`成果 ${a.artifact_id} v${a.version} 需要重新连接来源；未导入私人凭据。`),
       "插件数据分段摘要可读取；原项目的完整执行历史、权限和认可记录未迁移。"];
     atomicWriteFileSync(snapshotPath,JSON.stringify({...snapshot,title:bundle.title,sections:bundle.sections,warnings},null,2));

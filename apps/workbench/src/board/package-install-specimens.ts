@@ -15,7 +15,7 @@ const row = (permission: string, reason: string, more: Partial<PackageInstallPer
 
 function sample(more: Partial<PackageInstallSheet> = {}): PackageInstallSheet {
   const s = uiText.text;
-  return { preview_id: "specimen", already_installed: false, kept_data_incompatible: false, plugin_id: "ac5bc63a-9ccd-4c70-a340-730fbb917e5a", name: s("workbench.package-install-specimens.meeting-check-in"), version: "1.0.0", from_version: null,
+  return { preview_id: "specimen", already_installed: false, plugin_id: "ac5bc63a-9ccd-4c70-a340-730fbb917e5a", name: s("workbench.package-install-specimens.meeting-check-in"), replacing: false,
     runtime_scope: "project", publisher: { label: "molis-samples" },
     permissions: [row("storage:private", ""), row("network:calendar.example.com", "")],
     jobs: [{ reason: s("workbench.package-install-specimens.monday-reminder-to-import-the-list") }], ...more };
@@ -34,7 +34,7 @@ const figure = (caption: string, body: string) => `<figure class="mw-catalog__sp
 /** The section the board places after 原处的连接卡. */
 export function renderPackageInstallSection(readText: Say): string {
   const s = uiText.text, first = sample();
-  const upgrade = sample({ version: "1.1.0", from_version: "1.0.0", replacing_author: "Calendar Studio", permissions: [row("storage:private", ""), row("network:calendar.example.com", ""),
+  const upgrade = sample({ replacing: true, replacing_author: "Calendar Studio", permissions: [row("storage:private", ""), row("network:calendar.example.com", ""),
     row("model:invoke", s("workbench.package-install-specimens.group-absence-reasons"), { fresh: true })] });
   // The most a package asks for that a sheet shows today: its own data, a site with its reason, any public page, a saved key, the model.
   const most = sample({ permissions: [row("storage:private", ""), row("network:calendar.example.com", s("workbench.package-install-specimens.read-meetings-in-your-calendar")),
@@ -42,7 +42,7 @@ export function renderPackageInstallSection(readText: Say): string {
     row("model:invoke", s("workbench.package-install-specimens.group-absence-reasons"))] });
   // An upgrade that reaches thirteen sites, folded on the tile's last line and opened whole from it, and one service with the person's
   // account, one address of it new.
-  const sites = sample({ version: "1.1.0", from_version: "1.0.0", jobs: [], permissions: [row("storage:private", ""),
+  const sites = sample({ replacing: true, jobs: [], permissions: [row("storage:private", ""),
     ...["calendar.example.com", "api.calendar.example.com", "uploads.calendar.example.com", "status.calendar.example.com", "example-cdn.net",
       "auth.calendar.example.com", "rooms.calendar.example.com", "people.example.com", "files.example.com", "maps.example.com",
       "translate.example.com", "events.example.org", "hooks.example.org"]
@@ -65,7 +65,6 @@ export function renderPackageInstallSection(readText: Say): string {
     [s("workbench.package-install-specimens.reaches-sites-and-an-account"), view("review", sites), [720, 375]],
     [s("workbench.package-install-specimens.asks-for-nothing"), view("review", nothing), [720, 375]],
     [s("workbench.package-install-specimens.installing-three-steps"), view("working", first, { busy: true }), [720, 375]],
-    [s("workbench.package-install-card.cannot-read-kept-data"), view("discard", sample({ kept_data_incompatible: true })), [720, 375]],
     [s("workbench.package-install-specimens.installed"), view("done", first, { answered: true, openable: true }), [720, 375]],
     [s("workbench.package-install-specimens.not-installed-where-it-stopped"), view("failed", first, { step: 2, failure: s("workbench.package-install-specimens.the-plugin-would-not-start") }), [720, 375]],
   ];

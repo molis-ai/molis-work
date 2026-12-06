@@ -1,6 +1,6 @@
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginDatabaseDeclaration, PluginDeployment, PluginExecutor, PluginInstallationCleanup, PluginInstanceRecord, PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDatabaseDeclaration, PluginDeployment, PluginExecutor, PluginInstallationCleanup, PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 import { pluginManifestDigest } from "./identity.js";
 
@@ -43,25 +43,6 @@ function prepareNewInstall(executor: PluginExecutor, installId: string): void {
   catch (error) {
     if (error instanceof ActionError) throw error;
     throw pluginErrors.executor_failed("Plugin 早先安装留下的连接绑定清理失败，暂不能安装，请重试");
-  }
-}
-
-/**
- * A package lifecycle can stage an explicit discard before the candidate row is saved, then restore it if starting fails.
- * A standalone Runtime runs its executor's synchronous cleanup before returning the installation.
- */
-export function saveInstalled(repository: PluginRuntimeRepository, executor: PluginExecutor, record: PluginInstanceRecord, replaced: PluginInstanceRecord | null, discard: boolean,
-  cleanupOf: (record: PluginInstanceRecord) => PluginInstallationCleanup, stageDiscard?: (previous: PluginInstanceRecord, cleanup: PluginInstallationCleanup) => void): void {
-  const kept = discard && replaced?.state === "uninstalled" && replaced.retain_private_data ? replaced : undefined;
-  const cleanup = kept ? cleanupOf(kept) : undefined;
-  if (kept && stageDiscard) stageDiscard(kept, cleanup!);
-  repository.save(record);
-  if (kept && !stageDiscard) {
-    try { executor.keptDataDiscarded?.(kept, cleanup!); }
-    catch (error) {
-      repository.save(kept);
-      throw error;
-    }
   }
 }
 

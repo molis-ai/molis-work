@@ -145,7 +145,7 @@ export function extractObservedConditions(records: readonly ObservationQueriedRe
   const platformSet = new Set<string>();
   const modelMap = new Map<string, { readonly provider: string; readonly model_id: string }>();
   const skillIds = new Set<string>();
-  const plugins: Record<string, string> = {};
+  const pluginIds = new Set<string>();
   const sourceSet = new Set<ObservationSourceClass>();
   for (const record of records) {
     sourceSet.add(record.source_class);
@@ -155,15 +155,13 @@ export function extractObservedConditions(records: readonly ObservationQueriedRe
       modelMap.set(key, { provider: record.conditions.model.provider, model_id: record.conditions.model.model_id });
     }
     for (const skill of record.conditions.skills ?? []) skillIds.add(skill.id);
-    if (record.conditions.plugin) {
-      plugins[record.conditions.plugin.id] = record.conditions.plugin.version;
-    }
+    if (record.conditions.plugin) pluginIds.add(record.conditions.plugin.id);
   }
   return {
     platform_versions: Array.from(platformSet).sort(),
     models: Array.from(modelMap.values()),
     skills: Array.from(skillIds, id => ({ id })),
-    plugins,
+    plugins: Array.from(pluginIds, id => ({ id })),
     record_count: records.length,
     source_classes: Array.from(sourceSet),
   };

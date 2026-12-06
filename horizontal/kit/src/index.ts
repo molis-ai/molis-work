@@ -212,8 +212,8 @@ function assemble(systemWords: SystemPackWords, headers: ReadonlyMap<string, Kit
   }
   for (const header of headers.values()) {
     const id = `plugin:${header.source.install_id}`;
-    packs.set(id, { pack_id: id, kind: "plugin", name: header.source.title, description: header.description, source: header.source, version: { label: header.source.version },
-      ...(header.upgraded ? { upgraded: header.upgraded } : {}), state: { kind: header.status === "enabled" ? "active" : header.status }, roles: [], skills: [], mcp: [], tools: [],
+    packs.set(id, { pack_id: id, kind: "plugin", name: header.source.title, description: header.description, source: header.source,
+      state: { kind: header.status === "enabled" ? "active" : header.status }, roles: [], skills: [], mcp: [], tools: [],
       export: { package: false, prompt_overrides: false, references: false } });
   }
   // An uninstalled pack is its header only: no entries are listed for what is gone (§4.4, §4.10).

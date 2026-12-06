@@ -51,7 +51,7 @@ export function renderPluginTrustSettings({ projectId, chevron, kinds }: { readT
  */
 export const PLUGIN_TRUST_SETTINGS_CLIENT_SCRIPT = String.raw`
 (() => {
-const renderPluginWord = node => { node.textContent = globalThis.t.text(node.dataset.pluginWord, node.dataset.keptName ? { name: node.dataset.keptName, version: node.dataset.keptVersion } : {}); };
+const renderPluginWord = node => { node.textContent = globalThis.t.text(node.dataset.pluginWord); };
 const pluginWord = (node, key) => { node.dataset.pluginWord = key; renderPluginWord(node); return node; };
 const bind = (root) => {
 if (!root || root.dataset.pluginTrustBound === "1") return;
@@ -173,8 +173,8 @@ return alert;
 }
 if (plugin.state === "running") step(readText("workbench.settings-plugins.deactivate"), "mw-btn--secondary", "disable", {}, readText("workbench.settings-plugins.switched-off"), readText("workbench.settings-plugins.switch-plugin-off"), readText("workbench.settings-plugins.plugin-stops-running-offers-no-actions-its-data", { plugin: name }));
 else if (plugin.state === "disabled") {
-const { install_id, installation_generation, version, manifest_digest } = plugin;
-step(readText("workbench.settings-plugins.enable"), "mw-btn--secondary", "enable", { expected_installation: { scope: "project", install_id, installation_generation, version, manifest_digest } }, readText("workbench.settings-plugins.enabled"));
+const { install_id, installation_generation, manifest_digest } = plugin;
+step(readText("workbench.settings-plugins.enable"), "mw-btn--secondary", "enable", { expected_installation: { scope: "project", install_id, installation_generation, manifest_digest } }, readText("workbench.settings-plugins.enabled"));
 }
 step(readText("workbench.settings-plugins.uninstall-keep-data"), "mw-btn--ghost", "uninstall", { keep_data: true, target }, readText("workbench.settings-plugins.uninstalled"), readText("workbench.settings-plugins.uninstall-plugin"), readText("workbench.settings-plugins.plugin-uninstalled-its-data-kept-installing-same-plugin", { plugin: name }));
 step(readText("workbench.settings-plugins.uninstall-delete-data"), "mw-btn--ghost", "uninstall", { keep_data: false, target }, readText("workbench.settings-plugins.uninstalled"), readText("workbench.settings-plugins.uninstall-plugin"), readText("workbench.settings-plugins.plugin-uninstalled-its-data-deleted-cannot-be-undone", { plugin: name }));
@@ -186,7 +186,7 @@ const status = el("span");
 // Where it came from is the platform's word: code that ships with Molis Work runs in the Host, every other plugin was installed from a package.
 status.append(pluginWord(el("span"), plugin.uninstall_target ? "workbench.package-install-card.installed-from-package" : "workbench.package-install-card.ships-with-molis-work"), " · ");
 status.append(pluginWord(el("span"), STATE[plugin.state] || plugin.state));
-copy.append(el("strong", "", plugin.name + " · " + plugin.version), status);
+copy.append(el("strong", "", plugin.name), status);
 copy.id = "plugin-trust-description-" + (act === homeApi ? "home-" : "project-") + plugin.install_id;
 summary.setAttribute("aria-label", readText("workbench.settings-plugins.plugin-details", { plugin: plugin.name }));
 summary.setAttribute("aria-describedby", copy.id);
@@ -253,11 +253,11 @@ close(); await load(); toast(readText(here ? "workbench.settings-plugins.install
 }
 const view = shown.preview, panel = el("div", "plugin-trust-review"); panel.style.overflowWrap = "anywhere";
 const origin = fromRelease ? "workbench.package-install-card.ships-with-molis-work" : "workbench.package-install-card.installed-from-package";
-panel.append(el("h3", "", [shown.name, view.version].filter(Boolean).join(" · ")), el("span", "settings-muted", view.plugin_id + " · " + readText(origin)));
+panel.append(el("h3", "", shown.name), el("span", "settings-muted", view.plugin_id + " · " + readText(origin)));
 if (!fromRelease && shown.publisher.publisher_id) { const author = el("span", "settings-muted", readText("workbench.package-install-card.package-author", { author: shown.publisher.publisher_id })); panel.append(author); }
 panel.append(el("p", "settings-muted", readText(shown.runtime_scope === "home" ? "workbench.settings-plugins.install-personal-space" : "workbench.settings-plugins.install-project")));
 if (shown.replacing_author !== undefined) panel.append(el("p", "", readText("workbench.settings-plugins.author-change", { previous: shown.replacing_author, current: shown.publisher.publisher_id })));
-if (shown.replacing_version !== null) panel.append(el("p", "", readText("workbench.settings-plugins.replacement-access")), el("p", "settings-muted", readText("workbench.settings-plugins.uninstall-first")));
+if (shown.replacing) panel.append(el("p", "", readText("workbench.settings-plugins.replacement-access")), el("p", "settings-muted", readText("workbench.settings-plugins.uninstall-first")));
 // Nothing of this UUID is installed, but an earlier uninstall left what this other content takes over.
 else if (shown.takes_over_uninstalled) {
 if (shown.takes_over_uninstalled.data_kept) panel.append(el("p", "", readText("workbench.settings-plugins.takes-over-kept-data")));
@@ -286,21 +286,9 @@ if (shown.memory_scene_after_restart) panel.append(el("p", "settings-muted", rea
 const footer = el("div", "plugin-trust-actions"), cancel = button(readText("common.control.cancel"), "mw-btn--secondary"), install = button(readText("workbench.settings-plugins.agree-install"), "mw-btn--primary");
 footer.style.flexWrap = "wrap"; install.style.maxWidth = "100%"; install.style.whiteSpace = "normal";
 cancel.addEventListener("click", close);
-let discard = false;
 install.addEventListener("click", async () => {
-if (shown.kept_data_incompatible && !discard) {
-discard = true;
-const heading = el("h3"), description = el("p");
-description.dataset.keptName = shown.name; description.dataset.keptVersion = view.version;
-for (const [node, word] of [[heading, "cannot-read-kept-data"], [description, "discard-consequence"], [cancel, "not-installing-now"], [install, "discard-and-install"]]) {
-pluginWord(node, "workbench.package-install-card." + word);
-}
-install.classList.replace("mw-btn--primary", "mw-btn--danger");
-panel.replaceChildren(heading, description, footer); heading.tabIndex = -1; heading.dataset.installFocus = ""; heading.focus();
-return;
-}
 install.disabled = true; error.hidden = true;
-try { const done = await api("/install/confirm", { preview_id: shown.preview_id, consent: true, ...(discard ? { discard_kept_data: true } : {}) }); toast(readText(done.retained_cleanup_incomplete ? "workbench.package-install-card.cleanup-incomplete" : "workbench.settings-plugins.installed")); await load(); await globalThis.molisSkillUI.enable(preview, root.dataset.project, view.plugin_id, close); }
+try { await api("/install/confirm", { preview_id: shown.preview_id, consent: true }); toast(readText("workbench.settings-plugins.installed")); await load(); await globalThis.molisSkillUI.enable(preview, root.dataset.project, view.plugin_id, close); }
 catch (failure) { close(); fail(failure, badPackage(failure)); }
 });
 footer.append(cancel, install); panel.append(footer);
@@ -320,7 +308,7 @@ await review(await api("/install/preview", { bundle }));
 api("/bundled/list", {}).then(data => {
 const box = $("bundled"); if (!data.plugins.length && !data.refused.length) return; box.hidden = false;
 box.append(el("h3", "", readText("workbench.settings-plugins.included-with-this-release")));
-for (const item of data.plugins) { const pick = button(item.name + " · " + item.version, "mw-btn--secondary");
+for (const item of data.plugins) { const pick = button(item.name, "mw-btn--secondary");
 pick.addEventListener("click", async () => { pick.disabled = true; try { await review(await api("/install/preview", { bundled: { plugin_id: item.plugin_id, package_digest: item.package_digest } }), { fromRelease: true }); } catch (cause) { fail(cause, badPackage(cause)); } finally { pick.disabled = false; } }); box.append(pick); }
 for (const item of data.refused) box.append(el("p", "settings-form-error", item.file + " · " + item.message));
 }).catch(fail);

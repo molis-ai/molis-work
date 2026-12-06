@@ -13,7 +13,7 @@ import { ensureInstalledPlugins, runningInstalledPlugins } from "./installed-plu
 import { installedPluginEntries, installedPluginManifest } from "./plugin-installation-directory.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import type { InstalledPluginEntry } from "./plugin-installed-view.js";
-import type { InstalledRelease, PackageInstallChoices } from "./installed-release.js";
+import type { InstalledRelease } from "./installed-release.js";
 import type { LocalHost } from "./local-host.js";
 import type { MolisWorkLocalHost, MolisWorkLocalHostOptions, MolisWorkProjectRuntime } from "./project-host.js";
 import { ensureProjectPlugins, refreshRunningProjectPlugins, runningProjectPlatform, type ProjectPluginState } from "./project-plugins.js";
@@ -210,7 +210,7 @@ const projectScopeOpen = (source: ProjectPluginHost, projectId: string) => !sour
   && source.host.projects().some(row => row.project_id === projectId && row.state !== "closing");
 
 /** Installs a release read from a package in the project the person is in; the project's installed plugins are the ones that run it. */
-export async function installPackageInProject(source: ProjectPluginHost, projectId: string, release: InstalledRelease, assertCurrent?: () => void, complete?: () => void, choices?: PackageInstallChoices): Promise<void> {
+export async function installPackageInProject(source: ProjectPluginHost, projectId: string, release: InstalledRelease, assertCurrent?: () => void, complete?: () => void): Promise<void> {
   const reference = source.host.projects().find(row => row.project_id === projectId);
   if (!reference || !source.options.homeDirectory) throw new ActionError("actions.scope_mismatch", "安装需要一个打开的项目");
   await source.host.withRuntime(reference, async runtime => {
@@ -219,7 +219,7 @@ export async function installPackageInProject(source: ProjectPluginHost, project
     const scopeOpen = () => projectScopeOpen(source, projectId);
     let companions = false;
     const enableHere = enableInPartition(source, projectId, members => { companions ||= members.builtins; }), onlyHere = leaveOtherPartitions(source, projectId);
-    await installed.installPackage(release, { consent: true, assertCurrent, scopeOpen, complete, ...choices, ...enableHere ? { enableHere } : {}, ...onlyHere ? { onlyHere } : {} });
+    await installed.installPackage(release, { consent: true, assertCurrent, scopeOpen, complete, ...enableHere ? { enableHere } : {}, ...onlyHere ? { onlyHere } : {} });
     // A built-in plugin it enabled with it starts now; one that does not start yet starts on the project's next request, the install stands.
     if (companions) await refreshRunningProjectPlugins(runtime.store, projectId)
       .catch(error => hostLog.warn("projects", "project_plugins_refresh_failed", error, { project_id: projectId }));
@@ -249,7 +249,7 @@ export async function controlPackageInProject(source: ProjectPluginHost, project
           && item.install_id === expected.install_id && item.installation_generation === expected.installation_generation && item.state === "uninstalled"))
           throw pluginErrors.state_invalid("这个插件已经卸载，不能再启用；可以重新安装");
         if (expected.scope !== "project" || !record || record.execution !== "sandbox" || record.install_id !== expected.install_id
-          || record.installation_generation !== expected.installation_generation || record.version !== expected.version
+          || record.installation_generation !== expected.installation_generation
           || record.manifest_digest !== expected.manifest_digest)
           throw new ActionError("actions.provider_replaced", "原项目插件安装已变化，请重新查看");
         return record;

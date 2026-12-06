@@ -9,7 +9,6 @@ import { HOME_SECURITY_DIRNAME, OWNER_FILES_DIRECTORY } from "@molis-ai/molis-wo
 import { SHELF_PLUGIN_ID } from "@molis-ai/molis-work-module-shelf/surface";
 import { matchesPartitionPattern, PARTITION_PATTERN, partitionOfRelativePath } from "@molis-ai/molis-work-module-projects";
 import { homeStores } from "./home-stores.js";
-import { hostLog } from "./host-log.js";
 
 /**
  * Where a person meets a store when it cannot be used: the part of the product that stops with it, and nothing else. `project` and `plugin`
@@ -152,9 +151,4 @@ export function describePluginTablesRefusal(home: string, pluginId: string, libr
   try { if (library) path = `${relative(realpathSync(home), realpathSync(library))}#${pluginId}`; }
   catch { /* A library whose path cannot be resolved is named by what was given; the refusal itself still says what is wrong. */ }
   return { block: { kind: "plugin", plugin_id: pluginId }, project_id: library ? partitionOfRelativePath(path) : null, reason, diagnostic_id: diagnosticId(path) };
-}
-
-export function logInstalledUpgradeRefusal(home: string, pluginId: string, library: string | null, code: string): void {
-  const refusal = describePluginTablesRefusal(home, pluginId, library, { code });
-  if (refusal) hostLog.warn("host", "installed_plugin_upgrade_failed", undefined, { diagnostic_id: refusal.diagnostic_id, owner: pluginId });
 }

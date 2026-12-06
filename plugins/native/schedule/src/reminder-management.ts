@@ -5,7 +5,7 @@ import type { ScheduleTaskDatabase } from "./tasks.js";
 
 /** Resolved by the Host from Runtime, never from a request's claimed installation. */
 export interface ReminderRecoveryInstallation {
-  installation_id: string; generation: string; title: string; version: string; publisher: string;
+  installation_id: string; generation: string; title: string; publisher: string;
 }
 export interface ScheduleReminderView {
   text: string; plugin_id: string; plugin_title: string; needs_confirmation: boolean;

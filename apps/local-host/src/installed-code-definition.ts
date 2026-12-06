@@ -164,19 +164,6 @@ export function codePackageDefinition(release: InstalledRelease, ports: CodeDefi
         held.delete(instance);
       }
     },
-
-    ...(manifest.upgrade_compatibility?.migratable_from_versions?.length ? {
-      /** A declared upgrade's check runs in a worker of its own, started for it and ended after it. */
-      async validateUpgrade(input: Parameters<NonNullable<PluginDefinition['validateUpgrade']>>[0]) {
-        host ??= await ports.host();
-        const key = `${own}/upgrade/${++serial}`;
-        try {
-          const loaded = await host.load(key, entry, about);
-          if (!loaded.validateUpgrade) throw pluginErrors.declaration_invalid('插件声明了可迁移的旧版本，但代码没有 validateUpgrade');
-          await loaded.validateUpgrade(input);
-        } finally { if (host.running(key)) host.unload(key); }
-      },
-    } : {}),
   };
   return definition;
 }

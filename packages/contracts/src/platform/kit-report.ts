@@ -42,7 +42,7 @@ export type KitEntryKey = string;
 
 /** Where an entry comes from. Never a credential, an endpoint with a secret or a raw local path. */
 export type KitSource =
-  | { kind: "plugin"; plugin_id: string; title: string; version: string; install_id: string; publisher_label: string }
+  | { kind: "plugin"; plugin_id: string; title: string; install_id: string; publisher_label: string }
   | { kind: "system"; module: string; title: string }
   /** The Agent runtime's own tools. */
   | { kind: "runtime"; package: string; version: string }
@@ -169,7 +169,6 @@ export interface KitReportedPack {
   status: "enabled" | "disabled" | "uninstalled";
   /** Its content package is kept as installed, so 「导出这个包」 can carry it (`plugins.package.export@1`). */
   exportable?: true;
-  upgraded?: { from: string; to: string; at: string };
 }
 export interface KitReport { entries: KitReportedEntry[]; packs?: KitReportedPack[]; scenes?: SkillSceneChoice[] }
 
@@ -188,7 +187,7 @@ export const KIT_VERSION_SCHEMA: ActionSchema = object({ label: text, change: { 
   object({ kind: { const: "discovered" }, added: count, removed: count, changed: count }),
 ] } }, ["label"]);
 const characterRef = { oneOf: [object({ kind: { const: "personal" }, character_id: id }), object({ kind: { const: "project" }, member_id: id })] };
-const pluginSource = object({ kind: { const: "plugin" }, plugin_id: id, title: text, version: id, install_id: id,
+const pluginSource = object({ kind: { const: "plugin" }, plugin_id: id, title: text, install_id: id,
   publisher_label: text });
 /** The plugin form of `KitSource`: a plugin pack's installation. */
 export const KIT_PLUGIN_SOURCE_SCHEMA: ActionSchema = pluginSource;
@@ -244,9 +243,6 @@ export const KIT_REPORTED_ENTRY_SCHEMA: ActionSchema = closedThroughout(entrySch
 /** `KitEntry`, closed: one entry of `kit.catalog.list@1`'s answer. */
 export const KIT_ENTRY_SCHEMA: ActionSchema = closedThroughout(entrySchema(true));
 
-const upgraded = object({ from: id, to: id, at: id });
-/** `{ from, to, at }` of a plugin pack's last upgrade, from the install record. */
-export const KIT_UPGRADED_SCHEMA: ActionSchema = upgraded;
 export const KIT_REPORT_INPUT_SCHEMA: ActionSchema = inputSchemaFor<KitReportInput>()(object({}));
 /**
  * `KitReport`, closed. The dispatcher checks every answer against it: one extra field anywhere (a `body`, say) voids that reporter's
@@ -255,7 +251,7 @@ export const KIT_REPORT_INPUT_SCHEMA: ActionSchema = inputSchemaFor<KitReportInp
 export const KIT_REPORT_OUTPUT_SCHEMA: ActionSchema = closedThroughout(object({
   entries: { type: "array", items: KIT_REPORTED_ENTRY_SCHEMA },
   packs: { type: "array", items: object({ source: pluginSource, description: text,
-    status: { enum: ["enabled", "disabled", "uninstalled"] }, exportable: { const: true }, upgraded }, ["source", "description", "status"]) },
+    status: { enum: ["enabled", "disabled", "uninstalled"] }, exportable: { const: true } }, ["source", "description", "status"]) },
   scenes: { type: "array", items: SKILL_SCENE_CHOICE_SCHEMA },
 }, ["entries"]));
 

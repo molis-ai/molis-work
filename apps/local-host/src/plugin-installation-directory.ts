@@ -1,6 +1,6 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstallationClient, PluginInstanceRecord, PluginManifest, PluginRuntimeRepository, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { assertCapturedPluginActionCurrent, currentPluginInvocation, SqlitePluginRuntimeReleaseArtifactRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { assertCapturedPluginActionCurrent, currentPluginInvocation, pluginManifestDigest, SqlitePluginRuntimeReleaseArtifactRepository } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { installDatabaseOf, pluginInstallRecords } from "./plugin-install-records.js";
 import { pluginInstalledProjects } from "./plugin-installed-projects.js";
@@ -18,7 +18,7 @@ export function openPluginInstallationDirectory(db: PluginRuntimeDatabase, recor
   const view = (record: PluginInstanceRecord) => {
     const declared = declaredManifest(db, record);
     return { install_id: record.install_id, installation_generation: record.installation_generation, plugin_id: record.plugin_id,
-      version: record.version, publisher_id: record.publisher_id, name: declared?.name ?? record.plugin_id, state: record.state };
+      publisher_id: record.publisher_id, name: declared?.name ?? record.plugin_id, state: record.state };
   };
   const current = () => { if (!active) throw new ActionError("actions.forbidden", "插件安装目录已关闭"); };
   const client: InstallationDirectoryClient = Object.freeze({
@@ -32,7 +32,7 @@ export function openPluginInstallationDirectory(db: PluginRuntimeDatabase, recor
 function declaredManifest(given: PluginRuntimeDatabase, record: PluginInstanceRecord): PluginManifest | undefined {
   // A partition keeps no installation of its own: its installations, and the builds they ran, are in the Home install table (batch 109).
   const db = installDatabaseOf(given) ?? given;
-  for (const read of readers.get(db) ?? []) { const candidate = read(record.plugin_id); if (candidate?.version === record.version) return candidate; }
+  for (const read of readers.get(db) ?? []) { const candidate = read(record.plugin_id); if (candidate && pluginManifestDigest(candidate) === record.manifest_digest) return candidate; }
   return new SqlitePluginRuntimeReleaseArtifactRepository(db).get(record.plugin_id, record.manifest_digest)?.manifest;
 }
 

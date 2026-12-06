@@ -238,7 +238,8 @@ export interface EvaluationObservedConditions {
   readonly platform_versions: readonly string[];
   readonly models: readonly { readonly provider: string; readonly model_id: string }[];
   readonly skills: readonly { readonly id: string }[];
-  readonly plugins: Readonly<Record<string, string>>;
+  /** The plugins the records ran under, by UUID (a plugin has no version, decision 70). */
+  readonly plugins: readonly { readonly id: string }[];
   readonly record_count: number;
   readonly source_classes: readonly ObservationSourceClass[];
 }

@@ -49,7 +49,7 @@ export async function createPluginProject(input: CreatePluginProjectInput): Prom
   const owner = input.plugin_id;
   const resultType = sampleArtifactType(input.plugin_id);
   const manifest = parsePluginManifest({
-    plugin_uuid: input.plugin_id, version: "2.0.0",
+    plugin_uuid: input.plugin_id,
     name: "Local Plugin Sample", name_text: { key: owner + ".main.title" }, kind: "integration",
     publisher: { publisher_id: input.publisher_id },
     entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],

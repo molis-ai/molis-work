@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { createFileSecretStore, homeSqlitePath, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { readConnectorsStore, withConnectorsStore, type ConnectorsDatabase } from "./connectors-store.js";
 import { ConnectorProtocolStore, type ConnectorProtocolConfiguration } from "./connector-protocol-store.js";
-import { ConnectorConnectionStore, ConnectorObservationStore, forgetPluginBindings, hasPluginBindings, snapshotPluginBindings, type ConnectorCheckObservation, type ConnectorConnectionSecrets } from "@molis-ai/molis-work-service-connector-host";
+import { ConnectorConnectionStore, ConnectorObservationStore, forgetPluginBindings, hasPluginBindings, type ConnectorCheckObservation, type ConnectorConnectionSecrets } from "@molis-ai/molis-work-service-connector-host";
 import { invalidateConnectorBindingRequests, invalidateConnectorRequests } from "./connector-lifecycle.js";
 import { settleConnectionNotices } from "./assistant/assistant-connection-notices.js";
 
@@ -57,12 +57,3 @@ export function hasConnectorPluginBindings(homeDirectory: string, scopeId: strin
   return readConnectorsStore(homeDirectory, false, db => hasPluginBindings(db, scopeId, pluginId));
 }
 
-/** Temporarily unbind an installation's image slots before starting a clean replacement. */
-export function stageConnectorPluginBindings(home: string, scopeId: string, pluginId: string) {
-  const restore = withConnectorsStore(home, db => snapshotPluginBindings(db, scopeId, pluginId), true);
-  forgetConnectorPluginBindings(home, scopeId, pluginId);
-  return { restore() {
-    forgetConnectorPluginBindings(home, scopeId, pluginId);
-    if (restore && existsSync(homeSqlitePath(home, "connectors"))) withConnectorsStore(home, restore);
-  } };
-}

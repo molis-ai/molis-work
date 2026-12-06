@@ -12,11 +12,11 @@ export function scheduleInstallations(installations: PluginInstallationClient, o
   const reminder = (pluginId: string): ReminderRecoveryInstallation | null => {
     const record = current(pluginId);
     return record ? { installation_id: record.install_id, generation: record.installation_generation, title: record.name,
-      version: record.version, publisher: record.publisher_id } : null;
+      publisher: record.publisher_id } : null;
   };
   const operationsFor = (record: PluginInstallationView, refresh?: () => never): Map<string, ActionView> => {
     const before = observed.find(item => item.install_id === record.install_id && item.plugin_id === record.plugin_id);
-    if (!before || before.installation_generation !== record.installation_generation || before.version !== record.version) {
+    if (!before || before.installation_generation !== record.installation_generation) {
       return refresh ? refresh() : new Map();
     }
     const groups = new Map<string, ActionView[]>();
@@ -42,7 +42,7 @@ export function scheduleInstallations(installations: PluginInstallationClient, o
     if (!record) return null;
     const available = operationsFor(record, refresh);
     return available.size ? { installationId: record.install_id, generation: record.installation_generation,
-      title: record.name, version: record.version, publisher: record.publisher_id,
+      title: record.name, publisher: record.publisher_id,
       operations: [...available].map(([id, view]) => ({ id, description: view.action.title })) } : null;
   };
   const matches = (pluginId: string, installId: string | null, generation: string | null | undefined) => {

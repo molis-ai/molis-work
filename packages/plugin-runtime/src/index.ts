@@ -6,7 +6,7 @@ import { lifecycleGuarded } from "./lifecycle-machine.js";
 import { assertContributionMatchesManifest, offeredManifest, undeliveredStateMachines, type PluginStartNotice } from "./contribution.js";
 import { definitionOrigin, platformDefinition } from "./platform-definitions.js";
 import { pluginManifestDigest } from "./identity.js";
-import { UNINSTALL_PENDING, pendingOwnerFiles, uninstallRefusal, type UninstallOptions, abandonRefusal, assertMutable, assertPresentationAdmitted, followHostBuild, installationGrants, normalizeGrants, prepareInstallationData, recordToFollow, saveInstalled, assertDeclarationsFree, assertStartable, holdsInstalledEdition, replacementRecord, assertInstalledDatabasesUnchanged, type DeclarationOwners, type PresentationAdmission } from "./install-rules.js";
+import { UNINSTALL_PENDING, pendingOwnerFiles, uninstallRefusal, type UninstallOptions, abandonRefusal, assertMutable, assertPresentationAdmitted, followHostBuild, installationGrants, normalizeGrants, prepareInstallationData, recordToFollow, assertDeclarationsFree, assertStartable, holdsInstalledEdition, replacementRecord, assertInstalledDatabasesUnchanged, type DeclarationOwners, type PresentationAdmission } from "./install-rules.js";
 import { resolveActionProviderId, assertInstallIdentity, assertOwnedNames, assertStartIdentity, isIdentityFailure, ownsDefinition, type InProcessAdmission, type PluginOwners, type ReleasePackages } from "./install-identity.js";
 import { InstallLocks } from "./install-locks.js";
 import { recordInstallConsents, type PluginConsentLedger } from "./consent-ledger.js";
@@ -52,8 +52,6 @@ export interface PluginInstallInput {
   retain_private_data?: boolean;
   /** Consents to the declarations of the Manifest that ask for them (a default wiring, a default input group). An install of code the Host's build owns is recorded as agreeing to all of them by the Host. */
   consents?: readonly PluginConsentGrant[];
-  /** The person agreed to drop the private data an uninstall kept; the Host deletes it. */
-  discard_kept_data?: boolean;
 }
 
 export class PluginRuntime implements PluginRuntimeApi {
@@ -139,15 +137,15 @@ export class PluginRuntime implements PluginRuntimeApi {
     return claimed;
   }
 
-  install(given: PluginInstallInput, stageDiscard?: (previous: PluginInstanceRecord, cleanup: PluginInstallationCleanup) => void): PluginLifecycleReceipt {
+  install(given: PluginInstallInput): PluginLifecycleReceipt {
     const input = { ...given, definition: platformDefinition(given.definition) }, owner = assertInstallIdentity(input, this.options.owners, this.options.scope, this.options.inProcess, this.options.releaseIds, this.repository.get(input.definition.manifest.plugin_uuid)?.package_digest);
     assertOwnedNames(input.definition.manifest, this.options.owners);
-    const receipt = this.installRecord(input, owner, stageDiscard);
+    const receipt = this.installRecord(input, owner);
     recordInstallConsents(this.options.consents, receipt.install, owner, input.consents ?? [], this.now());
     return receipt;
   }
 
-  private installRecord(input: PluginInstallInput, owner: boolean, stageDiscard?: (previous: PluginInstanceRecord, cleanup: PluginInstallationCleanup) => void): PluginLifecycleReceipt {
+  private installRecord(input: PluginInstallInput, owner: boolean): PluginLifecycleReceipt {
     const manifest = input.definition.manifest;
     validateManifest(manifest);
     const installId = installIdentity(manifest);
@@ -203,12 +201,12 @@ export class PluginRuntime implements PluginRuntimeApi {
       updated_at: now,
       uninstalled_at: null,
       retain_private_data: input.retain_private_data ?? current?.retain_private_data ?? true,
-      // The folder stays this installation's through a reinstall over the data it kept; one that discards it, or follows an uninstall that kept
-      // nothing, owns it again only by declaring owner files.
-      ...manifest.owner_files !== undefined || (current?.state === "uninstalled" && current.retain_private_data && current.holds_owner_files === true
-        && input.discard_kept_data !== true) ? { holds_owner_files: true } : {},
+      // The folder stays this installation's through a reinstall over the data it kept; one that follows an uninstall that kept nothing owns
+      // it again only by declaring owner files.
+      ...manifest.owner_files !== undefined || (current?.state === "uninstalled" && current.retain_private_data && current.holds_owner_files === true)
+        ? { holds_owner_files: true } : {},
     };
-    saveInstalled(this.repository, this.executor, record, current, input.discard_kept_data === true, kept => this.installationCleanup(kept), stageDiscard);
+    this.repository.save(record);
     return this.receipt("install", record, false);
   }
 

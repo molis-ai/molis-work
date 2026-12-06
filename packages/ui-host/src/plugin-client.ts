@@ -21,7 +21,7 @@ export function createPluginUiClient(host: UiHostApi, context: PluginStartContex
   const manifest = structuredClone(input);
   const registrations = new Set<string>();
   let disposed = false;
-  if (manifest.plugin_uuid !== context.plugin_id || manifest.version !== context.version) {
+  if (manifest.plugin_uuid !== context.plugin_id) {
     throw uiHostErrors.plugin_denied("Host 的 Plugin Manifest 与安装上下文不匹配");
   }
   const authorize = () => {

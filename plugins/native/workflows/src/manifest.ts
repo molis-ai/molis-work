@@ -14,7 +14,6 @@ const WORKFLOWS_BODY_BYTES = 400_000;
 export const workflowsManifest: PluginManifest = {
   plugin_uuid: WORKFLOWS_PLUGIN_ID,
   sync: workflowsSync,
-  version: "0.1.0",
   name: "工作流程",
   name_text: { key: "workflows.directory.name" },
   summary: "把插件串成流程，一步步做完。", summary_text: { key: "workflows.directory.summary" },

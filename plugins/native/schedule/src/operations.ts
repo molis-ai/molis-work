@@ -16,7 +16,7 @@ export interface ScheduledOperationInput {
   operation: string; at: string; repeat?: "none" | "daily" | "weekly"; input?: JsonValue; inbox?: boolean;
 }
 export interface ScheduledOperationInstallation {
-  installationId: string; generation: string; title: string; version: string;
+  installationId: string; generation: string; title: string;
   operations: readonly { id: string; description?: string }[];
 }
 export interface ScheduledOperation {

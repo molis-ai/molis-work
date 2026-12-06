@@ -31,12 +31,12 @@ const consentRow = {
     granted_at: text, granted_by: { enum: ["user", "host_build"] }, revoked_at: { type: ["string", "null"] } },
 };
 /** The installation an uninstall names (BL-915): the `uninstall_target` of the row the person acted on, checked against the trusted row under its lock. */
-const uninstallTarget = { type: "object", required: ["install_id", "installation_generation", "version", "manifest_digest"],
-  properties: { install_id: { type: "string", minLength: 1, maxLength: 200 }, installation_generation: { type: "string", minLength: 1, maxLength: 200 }, version: text, manifest_digest: { type: "string", minLength: 1, maxLength: 200 } } } as const;
+const uninstallTarget = { type: "object", required: ["install_id", "installation_generation", "manifest_digest"],
+  properties: { install_id: { type: "string", minLength: 1, maxLength: 200 }, installation_generation: { type: "string", minLength: 1, maxLength: 200 }, manifest_digest: { type: "string", minLength: 1, maxLength: 200 } } } as const;
 const installedView = {
   type: "object",
-  required: ["install_id", "plugin_id", "name", "version", "state", "manifest_available", "permissions", "jobs", "consents", "pending_defaults", "recovery_error"],
-  properties: { install_id: text, plugin_id: text, name: text, version: text, state: text, manifest_available: { type: "boolean" }, permissions: { type: "array", items: permissionView },
+  required: ["install_id", "plugin_id", "name", "state", "manifest_available", "permissions", "jobs", "consents", "pending_defaults", "recovery_error"],
+  properties: { install_id: text, plugin_id: text, name: text, state: text, manifest_available: { type: "boolean" }, permissions: { type: "array", items: permissionView },
     jobs: { type: "array", items: { type: "object", required: ["job_id", "reason", "permissions"], properties: { job_id: text, reason: text, permissions: { type: "array", items: text } } } },
     consents: { type: "array", items: consentRow },
     pending_defaults: { type: "array", items: { type: "object", required: ["port", "source_plugin_id", "source_name", "source_port"],
@@ -51,9 +51,9 @@ export const pluginInstallActions = {
     input_schema: { type: "object", properties: { bundle: { type: "object" },
       bundled: { type: "object", properties: { plugin_id: { type: "string", minLength: 1, maxLength: 200 }, package_digest: { type: "string", minLength: 64, maxLength: 64 } }, required: ["plugin_id", "package_digest"] } },
     oneOf: [{ required: ["bundle"] }, { required: ["bundled"] }] },
-    output_schema: { type: "object", required: ["preview_id", "name", "runtime_scope", "preview", "publisher", "kept_data_incompatible", "already_installed", "already_installed_here", "replacing_version"], properties: { already_installed: { type: "boolean" }, already_installed_here: { type: "boolean" }, replacing_version: { type: ["string", "null"] }, replacing_author: text,
+    output_schema: { type: "object", required: ["preview_id", "name", "runtime_scope", "preview", "publisher", "already_installed", "already_installed_here", "replacing"], properties: { already_installed: { type: "boolean" }, already_installed_here: { type: "boolean" }, replacing: { type: "boolean" }, replacing_author: text,
       takes_over_uninstalled: { type: "object", required: ["data_kept", "agreements_kept"], properties: { data_kept: { type: "boolean" }, agreements_kept: { type: "boolean" } } },
-      preview_id: text, name: text, kept_data_incompatible: { type: "boolean" }, runtime_scope: { enum: ["home", "project"] },
+      preview_id: text, name: text, runtime_scope: { enum: ["home", "project"] },
       publisher: { type: "object", required: ["publisher_id"], properties: { publisher_id: text } },
       // The package declares a memory scene this running Molis Work lists only after a restart (BL-b44-coding-scene-enum).
       memory_scene_after_restart: { const: true },
@@ -66,8 +66,8 @@ export const pluginInstallActions = {
       origins: { type: "array", items: { type: "object", required: ["service_id", "title", "origins"], properties: { service_id: text, title: text, origins: { type: "array", items: text } } } },
       // The package's own code uses this computer's files or network (Manifest `local_access`, spec §3.4): asked on the same sheet.
       local_access: { type: "object", required: ["files", "network", "reason"], properties: { files: { type: "boolean" }, network: { type: "boolean" }, reason: { type: "string" } } },
-      preview: { type: "object", required: ["plugin_id", "version", "permissions", "declarations", "jobs"], properties: {
-        plugin_id: text, version: text,
+      preview: { type: "object", required: ["plugin_id", "permissions", "declarations", "jobs"], properties: {
+        plugin_id: text,
         permissions: { type: "array", items: permissionView },
         jobs: { type: "array", items: { type: "object", required: ["job_id", "reason", "permissions"], properties: { job_id: text, reason: text, permissions: { type: "array", items: text } } } },
         declarations: { type: "array", items: { type: "object", required: ["kind", "subject", "summary"], properties: { kind: text, subject: text, summary: text } } } } } } } } } as ActionDefinition<PluginInstallPreviewInput, PluginInstallPreviewResult>,
@@ -76,17 +76,16 @@ export const pluginInstallActions = {
     kind: "query", effect: "read", permissions: [PLUGIN_INSTALL_READ],
     input_schema: { type: "object", properties: {} },
     output_schema: { type: "object", required: ["plugins", "refused"], properties: {
-      plugins: { type: "array", items: { type: "object", required: ["plugin_id", "package_digest", "version", "name", "summary", "runtime_scope", "publisher"], properties: {
-        plugin_id: text, package_digest: text, version: text, name: text, summary: { type: ["string", "null"] }, runtime_scope: { enum: ["home", "project"] },
+      plugins: { type: "array", items: { type: "object", required: ["plugin_id", "package_digest", "name", "summary", "runtime_scope", "publisher"], properties: {
+        plugin_id: text, package_digest: text, name: text, summary: { type: ["string", "null"] }, runtime_scope: { enum: ["home", "project"] },
         publisher: { type: "object", required: ["publisher_id"], properties: { publisher_id: text } } } } },
       refused: { type: "array", items: { type: "object", required: ["file", "code", "message"], properties: { file: text, code: text, message: text } } } } } } } as ActionDefinition<Record<string, never>, BundledPluginList>,
   confirm: { capability_id: "plugins.install.confirm", version: 1, operation: "command", action: { ...metadata, scope: "project",
     title: "确认安装插件包", description: "安装一次预览里看过的包：确认它要的权限：这一次同意就是允许它使用预览里列出的全部权限，装好后都生效，不想用就停用或卸载。预览提示无法读取旧数据时，只有本人明确选择放弃旧数据才能安装。预览用过一次就作废。",
     kind: "operation", effect: "local_write", permissions: [PLUGIN_INSTALL_WRITE],
-    input_schema: { type: "object", properties: { preview_id: { type: "string", minLength: 1, maxLength: 80 }, consent: { type: "boolean" }, discard_kept_data: { type: "boolean" } },
+    input_schema: { type: "object", properties: { preview_id: { type: "string", minLength: 1, maxLength: 80 }, consent: { type: "boolean" } },
       required: ["preview_id", "consent"] },
-    output_schema: { type: "object", required: ["plugin_id", "version"], properties: { plugin_id: text, version: text,
-      retained_cleanup_incomplete: { type: "boolean" } } } } } as ActionDefinition<PluginInstallConfirmInput, PluginInstallConfirmResult>,
+    output_schema: { type: "object", required: ["plugin_id"], properties: { plugin_id: text } } } } as ActionDefinition<PluginInstallConfirmInput, PluginInstallConfirmResult>,
   homeInstalled: { capability_id: "plugins.home.installed.list", version: 1, operation: "query", action: { ...metadata, scope: "home",
     title: "查看个人空间里的插件", description: "列出运行在个人空间（所有项目共用）的插件：包里写的作者、它要了哪些权限（装上即全部生效）、它在后台常做的事和本人给过的同意，以及它没能启动时的原因。",
     kind: "query", effect: "read", permissions: [PLUGIN_INSTALL_READ],
@@ -120,9 +119,9 @@ const controlled = (title: string, description: string) => ({ ...metadata, scope
 const repairContract = {
   input_schema: { type: "object", required: ["plugin_id", "target"],
     properties: { plugin_id: { type: "string", minLength: 1, maxLength: 200 }, target: uninstallTarget, bundle: { type: "object" } } },
-  output_schema: { type: "object", required: ["plugin_id", "version"], properties: { plugin_id: text, version: text } },
+  output_schema: { type: "object", required: ["plugin_id"], properties: { plugin_id: text } },
 } as const;
-type RepairAction = ActionDefinition<InferActionInput<typeof repairContract.input_schema>, { plugin_id: string; version: string }>;
+type RepairAction = ActionDefinition<InferActionInput<typeof repairContract.input_schema>, { plugin_id: string }>;
 const repairTitle = "装回插件的已安装版本";
 const repairDescription = "本人在宿主设置入口装回损坏的插件包。核对安装记录与完整包摘要，沿用已授予的权限和现有数据。";
 

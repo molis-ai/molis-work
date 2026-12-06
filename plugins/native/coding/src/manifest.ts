@@ -55,7 +55,6 @@ export const CODING_PROJECT_PLUGIN_ID = "coding";
  */
 export const codingManifest: PluginManifest = {
   plugin_uuid: CODING_PLUGIN_ID,
-  version: "0.1.0",
   name: "Coding",
   sync: codingSync,
   summary: "与 Agent 协作编写代码，完整记录每一轮。", summary_text: { key: "coding.directory.summary" },

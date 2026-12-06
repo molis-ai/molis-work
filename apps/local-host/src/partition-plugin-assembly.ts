@@ -1,4 +1,4 @@
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginUuid, PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
@@ -359,59 +359,6 @@ export function discardPartitionLibraries(home: string, pluginUuid: string): voi
     } catch (error) { failures.push(error); }
   }
   if (failures.length > 0) throw failures[0];
-}
-
-/**
- * The same libraries held out of reach while a reinstall that discards the kept data finishes: `restore()` puts each back (removing whatever the
- * new installation made in its place), `close()` lets them go. Every root is checked before any is moved; a move that fails puts back what moved.
- */
-export function stagePartitionLibraries(home: string, pluginUuid: string): { restore(): void; close(): void } {
-  const staged: { restore(): void; close(): void }[] = [];
-  try {
-    for (const root of checkedPartitionLibraryRoots(home, pluginUuid)) staged.push(stagePartitionLibrary(root, pluginUuid));
-  } catch (error) {
-    for (const part of staged.reverse()) {
-      try { part.restore(); } catch { /* The first failure is the one reported; a retry checks again. */ }
-    }
-    throw error;
-  }
-  return {
-    restore() {
-      const failures: unknown[] = [];
-      for (const part of [...staged].reverse()) {
-        try { part.restore(); } catch (error) { failures.push(error); }
-      }
-      if (failures.length > 0) throw failures[0];
-    },
-    close() {
-      const failures: unknown[] = [];
-      for (const part of staged) {
-        try { part.close(); } catch (error) { failures.push(error); }
-      }
-      if (failures.length > 0) throw failures[0];
-    },
-  };
-}
-
-function stagePartitionLibrary(root: string, pluginUuid: string): { restore(): void; close(): void } {
-  const file = pluginLibraryFile(root, pluginUuid);
-  const present = LIBRARY_FILES.filter(suffix => lstatSync(file + suffix, { throwIfNoEntry: false }));
-  if (present.length === 0) return { restore() { for (const suffix of LIBRARY_FILES) rmSync(file + suffix, { force: true }); }, close() {} };
-  const backup = mkdtempSync(path.join(path.dirname(file), ".discard-"));
-  const held = (suffix: string) => path.join(backup, path.basename(file) + suffix);
-  const moved: string[] = [];
-  const putBack = () => {
-    for (const suffix of LIBRARY_FILES) rmSync(file + suffix, { force: true });
-    for (const suffix of moved) renameSync(held(suffix), file + suffix);
-    rmSync(backup, { recursive: true, force: true });
-  };
-  try {
-    for (const suffix of present) { renameSync(file + suffix, held(suffix)); moved.push(suffix); }
-  } catch (error) {
-    putBack();
-    throw error;
-  }
-  return { restore: putBack, close() { rmSync(backup, { recursive: true, force: true }); } };
 }
 
 /** The real location of a path, through the deepest part of it that exists: a link inside a partition that points elsewhere counts as elsewhere. */

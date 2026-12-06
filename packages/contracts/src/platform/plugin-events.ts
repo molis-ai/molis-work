@@ -281,7 +281,6 @@ export interface PluginEventResolutionRecord {
   type_version: number;
   event_id: string;
   cursor_revision: string;
-  subscriber_version: string;
   decision: "retry" | "skip";
   actor_id: string;
   /** The person's own words, when they wrote any. The decision says what was chosen; nothing here is interface text. */
@@ -295,7 +294,6 @@ export interface PluginEventRecoveryInput extends PluginEventSubscribeSource {
   expected_revision: string;
   expected_install_id: string;
   expected_generation: string;
-  expected_version: string;
   event_id: string;
   decision: "retry" | "skip";
   /** Optional note in the person's own words, kept as written. */
@@ -307,7 +305,6 @@ export interface PluginEventRecoveryView {
   event: PluginEventRecord | null;
   subscriber_name: string;
   source_name: string;
-  subscriber_version: string | null;
   can_recover: boolean;
   unavailable_reason: string | null;
 }

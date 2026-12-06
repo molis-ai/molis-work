@@ -62,7 +62,7 @@ function ledeOf(version: BriefVersion | null, before: BriefVersion | null): Pres
       : { key: "work-brief.presentation.lede-label", args: count("version", version.version) },
     as_of: version.as_of,
     sentences: version.claims.map(claim => {
-      const sources = [...new Set(claim.cites.map(cite => cite.owner_plugin_id))];
+      const sources = [...new Set(claim.cites.map(cite => cite.owner_plugin_id).filter(Boolean))];
       const mark = claim.cites.some(cite => cite.gap === "gone" || cite.gap === "unreadable" || unread.has(cite.owner_plugin_id)) ? "gap" as const
         : claim.cites.some(cite => waiting.has(briefSubjectKey(cite.subject))) ? "yours" as const : changed(claim.claim_id, claim.text) ? "changed" as const : undefined;
       return { text: claim.text, ...(sources.length ? { sources } : {}), ...(mark ? { mark } : {}) };

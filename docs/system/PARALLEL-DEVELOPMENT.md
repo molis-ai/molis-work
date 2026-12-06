@@ -30,7 +30,7 @@ Most former hubs are now declarative: built-in plugins are listed by generated f
 | Workbench aggregation (`apps/workbench/src/`) | `renderer.ts`, `immersive-shell.ts`, `page-assets.ts`, `ui-composition.ts`, `shell-page-renderer.ts`, `document-shell.ts`, `scripts/client/initialization.ts`, `scripts/client/plugin-workbench.ts` |
 | Host aggregation (`apps/local-host/src/`) | `web-request.ts` (route dispatch), `web-catalog.ts`, `project-host.ts`, `project-plugins.ts` (project plugin supervisor; not edited for new plugins, but a change affects every project plugin) |
 | Generated registries | `apps/workbench/src/builtin-plugins.ts`, `apps/local-host/src/plugin-registry.generated.ts` and the built-in plugin dependencies in the three `package.json` files: regenerate with `node scripts/generate-plugin-registry.mjs`, never hand-merge |
-| Public contracts (`packages/contracts/src/`) | `platform/plugin.ts` and its neighbours, `platform/actions.ts`, `platform/dom-events.ts`, `services/agent-host.ts`, `services/assistant.ts`; generated snapshots under `tooling/gates/api/` |
+| Public contracts (`packages/contracts/src/`) | `platform/plugin.ts` and its neighbours, `platform/actions.ts`, `platform/dom-events.ts`, `services/agent-host.ts`, `services/assistant.ts` |
 | Registration and CI | `scripts/workspace-packages.mjs`, `scripts/package-owners.mjs`, the root `package.json` and `pnpm-lock.yaml`, `.github/workflows/`, `tests/ci-product-subset.txt`, `tests/quarantine.json` |
 | Docs and Skills | `AGENTS.md`, `DESIGN.md`, `docs/SSOT-MATRIX.md`, `skills/*/SKILL.md`, `specs/README.md`, `specs/BACKLOG.md` |
 
@@ -44,42 +44,28 @@ Rules for hubs:
    ```
 
 2. Add only your own lines, in your own place. Do not reorder, rename or reformat in passing; that kind of change is a separate pull request with no logic in it.
-3. When resolving a conflict keep both sides' entries; never take "mine" or "theirs" for a whole block. Afterwards run `pnpm boundary:check` and `pnpm health:check`. Generated snapshots and the JSON dictionaries are handled by merge drivers (section 2.1).
+3. When resolving a conflict keep both sides' entries; never take "mine" or "theirs" for a whole block. Afterwards run `pnpm boundary:check` and `pnpm health:check` (the guardrails read only the working tree; there is no baseline to refresh). Generated files and the JSON dictionaries are covered in section 2.1.
 4. When two pull requests change the same hub, the one ready first merges first; the other syncs with `main` and reruns the related tests, even when the text did not conflict.
-5. Changes to gate scripts, `tooling/gates/`, gate limits or CI workflows need the user's approval first (`AGENTS.md`, "Collaboration"). Keep them in their own pull request, or, inside a roadmap batch, in their own commit with a separate "gate changes" heading in the description. Gates only get stricter; see [tooling/gates/README.md](../../tooling/gates/README.md).
+5. Changes to guardrail scripts, `tooling/gates/` or CI workflows need the user's approval first (`AGENTS.md`, "Collaboration"). Keep them in their own pull request, or, inside a roadmap batch, in their own commit with a separate "gate changes" heading in the description that says which guardrail changed and which floor it holds. Since `113-2` a blocking check holds a `C-01..C-12` floor or prevents real damage and passes or fails on the working tree; see [tooling/gates/README.md](../../tooling/gates/README.md).
 6. A test listed in `tests/ci-product-subset.txt` that you rename or delete is changed in that file in the same pull request; when resolving a conflict there, keep both sides' lines.
 
-### 2.1 Merge drivers for generated files and JSON dictionaries
+### 2.1 Conflicts in generated files and JSON dictionaries
 
-The root `.gitattributes` assigns two merge drivers (implemented in `scripts/merge-drivers/`) to the files that conflict most:
+The files that conflict most are generated files and JSON that only gains entries. The two merge drivers that used to handle them (`.gitattributes`, `scripts/merge-drivers/`, `pnpm merge:regenerate`) were retired in `113-2` together with the API snapshots they mainly served. Resolve what remains like this:
 
-| Driver | Files | How it merges |
-| --- | --- | --- |
-| `molis-json` | every `locales/**/*.json`, `tests/fixtures/goals-page-golden/golden.json` | Three-way merge by key: different keys changed on each side merge cleanly; one key given different values on each side is a conflict, and the driver falls back to git's line merge with conflict markers. Arrays changed on both sides conflict. Formatting is preserved. |
-| `molis-snapshot` | `tooling/gates/api/**` | Takes the incoming side, records the path in this worktree's regeneration list and prints a reminder. The file is stale until you regenerate it. |
-
-After merging `origin/main` into your branch:
-
-```sh
-pnpm merge:regenerate                                # run the generators the list needs, then clear the list
-node scripts/regenerate-after-merge.mjs --dry-run    # show what would run
-node scripts/regenerate-after-merge.mjs --all        # run every generator regardless of the list (when unsure)
-```
-
-Review the regenerated diff and commit it (use `git merge --no-commit` if you want it in the merge commit). Forgetting is caught: `pnpm health:check` fails while a snapshot differs from the source.
-
-`pnpm install` registers the drivers through the root `prepare` script (`scripts/setup-merge-drivers.mjs`; `--check` reports whether they are registered). Any driver error falls back to git's plain line merge, and a worktree that does not have the driver scripts yet merges exactly as without drivers. The drivers run scripts from the current checkout, so merge only in a checkout you trust.
-
-Not handled by drivers: `package.json` and `pnpm-lock.yaml` (pnpm manages them); gate numbers, which are measured against the merge-base rather than stored.
+- `locales/**/*.json`: keep both sides' keys; where both sides gave one key different values, pick by what the interface means. Then run `pnpm health:check` (the interface-words guardrail checks missing keys and arguments).
+- The built-in plugin registry (`apps/workbench/src/builtin-plugins.ts`, `apps/local-host/src/plugin-registry.generated.ts` and the built-in plugin dependencies of the three `package.json` files): do not merge by hand; run `node scripts/generate-plugin-registry.mjs`. `pnpm health:check` refuses a stale registry.
+- The Goals page golden file (`tests/fixtures/goals-page-golden/golden.json`) is recorded, not generated (the recording steps are in the test's comments): keep both sides' records when they changed different ones, and re-record a record both sides changed; `tests/goals-page-golden.test.ts` checks every record.
+- `package.json` and `pnpm-lock.yaml`: pnpm manages them.
 
 ## 3. Merging
 
-- **Sync by merging, not rebasing.** Bring `origin/main` into a branch with `git merge origin/main`, then build once and run `pnpm merge:regenerate`. Roadmap batch branches sync daily while in development and, once their pull request is open, only when needed (conflict, dequeued, before queuing); see the [batch runbook](../../specs/post-anticorruption-roadmap/reference/batch-runbook.md) section 4.
+- **Sync by merging, not rebasing.** Bring `origin/main` into a branch with `git merge origin/main`, then build once (regenerate the plugin registry if it conflicted, section 2.1). Roadmap batch branches sync daily while in development and, once their pull request is open, only when needed (conflict, dequeued, before queuing); see the [batch runbook](../../specs/post-anticorruption-roadmap/reference/batch-runbook.md) section 4.
 - **Before queuing.** Every blocking review finding is fixed or explicitly waived. Changes to the shared core (`packages/contracts`, `packages/kernel`, `packages/plugin-sdk`, `packages/plugin-runtime`, `horizontal/agent-host`, `modules/`, the `apps/local-host` assembly and the `apps/workbench` shell) run the full suite (section 7) on the final head; the run may be no redder than `main`: the only allowed failures are files listed in the open "nightly full suite on main is red" issue and entries in `tests/quarantine.json` with an owner and expiry, each named in the pull request ([decision 44](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-44)). A follow-up run after merging does not replace this.
 - **Merge queue.** When CI is green, queue with `gh pr merge <number> --squash`. The queue builds the pull request on top of `main` and the entries ahead of it and merges when the required checks pass there; a failing entry leaves the queue without affecting the others. A pull request that conflicts with another still resolves its own conflict first. Which jobs run in the queue, on pull requests and on `main`, and which check branch protection requires, are defined in `.github/workflows/ci.yml`; do not rely on a job list copied elsewhere.
 - **Dequeued.** Look at which job and file failed. A timing flake (listed as flaky in the job summary, or unrelated and green on rerun) can be queued again; a real conflict or gate failure caused by another merge is fixed after syncing `main`; a regression you introduced is fixed before queuing again.
 - **Reviews.** Branch protection does not require approvals. `.github/CODEOWNERS` requests reviewers; who reviews what is in the ownership column of [SSOT-MATRIX.md](../SSOT-MATRIX.md). Roadmap batches follow the review steps of the batch runbook.
-- **Description.** Fill in `.github/pull_request_template.md`, including verification results, API snapshot impact and the contract checks.
+- **Description.** Fill in `.github/pull_request_template.md`, including verification results, what a public API or action contract change means for callers, and the contract checks.
 - **Product subset and quarantine.** CI runs a stable subset of product tests listed in `tests/ci-product-subset.txt`; add a new test there when it is fast, stable on Linux and follows a user path. When a job is red, a regression is fixed; an intermittent failure goes into `tests/quarantine.json` with an owner and an expiry date. Never skip, loosen or delete an assertion, and never remove a line from the subset to get green ([PACKAGE-BOUNDARIES.md](PACKAGE-BOUNDARIES.md), product subset job).
 - **Nightly full suite on main.** It runs every file without stopping early. When it is red, an issue lists the failing files and the pull requests merged since the last green run; the batch that introduced a failure fixes it within one working day or quarantines it with an owner and expiry. The first green nightly run closes the issue.
 
@@ -106,7 +92,7 @@ Guidance, not a gate:
 
 Subagents and workflow agents follow every rule above. These are the places where they most often go wrong:
 
-- **No full suite locally or in a subagent.** The full suite runs in CI (section 7). Locally run only targeted tests: the package README's must-run list, the tests you changed, the gates. Say so in both the implementation prompt and the review prompt, even if a plan says "full regression"; otherwise a reviewer flags it as missing and a fixing subagent starts the full suite.
+- **No full suite locally or in a subagent.** The full suite runs in CI (section 7). Locally run only targeted tests: the package README's must-run list, the tests you changed, the guardrails. Say so in both the implementation prompt and the review prompt, even if a plan says "full regression"; otherwise a reviewer flags it as missing and a fixing subagent starts the full suite.
 - **Stop only your own processes, by pid** (section 5).
 - **One targeted test batch at a time**, through `node scripts/run-tests.mjs <file…>`, which queues for the slot. A local workspace build compiles at most two packages at once by default.
 - **Give each subagent effort and a model that fit the task**, a narrow scope and its own worktree or a clearly separate set of files. A subagent never commits, pushes or switches branches in a worktree another session is using unless told to.
@@ -151,7 +137,7 @@ Known limits: it reads text, not runtime behaviour (paths built from strings, dy
 
 ## 7. The full suite in CI
 
-The full suite runs in CI (`.github/workflows/full-suite.yml`), never locally in full. It spreads every file that `node scripts/run-tests.mjs` takes without arguments, browser files included, over many shards on Linux after one shared build. A file that fails is retried once; a file that passes on retry is reported as flaky and does not turn the run red. Each shard's summary lists the failing files and a command that reruns only them.
+The full suite runs in CI (`.github/workflows/full-suite.yml`), never locally in full. It spreads every file that `node scripts/run-tests.mjs` takes without arguments, browser files included, over 30 shards on Linux after one shared build (60 before `113-2`; at most half the organization's runners, leaving room for the merge queue). A file that fails is retried once; a file that passes on retry is reported as flaky and does not turn the run red. Each shard's summary lists the failing files and a command that reruns only them.
 
 When it runs:
 
@@ -169,7 +155,7 @@ Linux skips only whole files declared `// @requires-platform darwin`; mixed file
 **Integration branches.** When several pull requests change the shared core, one full run per pull request is expensive and does not show the combination. Instead:
 
 1. Create an integration worktree and branch `integration/batch-<month-day><letter>` and merge the pull requests' branches into it.
-2. Build once; run `pnpm boundary:check`, `node scripts/check-health-gates.mjs --base origin/main` and the type checks, then the related tests; push and let CI run the full suite.
+2. Build once; run `pnpm boundary:check`, `pnpm health:check` and the type checks, then the related tests; push and let CI run the full suite.
 3. Compare failures with a clean baseline (section 8). A failure that belongs to one pull request is fixed on that pull request's branch and merged into the integration branch again; never fix directly on the integration branch.
 4. When the full suite passes, each pull request still merges on its own, with its own CI, and links the integration result. The integration branch is never merged into `main`.
 5. Delete the integration worktree and branch afterwards (section 10).
@@ -228,7 +214,7 @@ node scripts/linux-repro.mjs tests/<file>.e2e.test.ts [--test-name-pattern=…] 
 
 ## 11. The vendored Prologue SDK
 
-- Only `horizontal/agent-host` depends on `@prologue/sdk` (`AGENTS.md`). The package lives in `vendor/prologue-sdk/`, which holds only the package in use. Every `.tgz` under `vendor/` has a `.sha256` and a `.provenance.json`; `vendor/prologue-sdk/README.md` records where the current package came from, how to rebuild it and how it was verified. `pnpm health:check` checks the records against the tarball and caps how many packages the directory may hold.
+- Only `horizontal/agent-host` depends on `@prologue/sdk` (`AGENTS.md`). The package lives in `vendor/prologue-sdk/`, which holds only the package in use. Every `.tgz` under `vendor/` has a `.sha256` and a `.provenance.json`; `vendor/prologue-sdk/README.md` records where the current package came from, how to rebuild it and how it was verified. `pnpm health:check` checks the records against the tarball (the package-count cap went with `tooling/gates/limits.json` in `113-2`; keeping one package is a review rule).
 - Molis Work depends only on a named commit on upstream `main`, never on a branch and never with patches on top. Changing the package needs the user's approval, is one pull request that contains the new package and its records, `pnpm-lock.yaml`, and the `horizontal/agent-host` adaptation and tests, with nothing else mixed in. The old package is recovered from Git history, not kept.
 - When two lines of work need different upstream changes, land them in upstream `main` and build one package from that commit; do not carry two packages.
 

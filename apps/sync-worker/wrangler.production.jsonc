@@ -7,7 +7,7 @@
   "workers_dev": true,
   "preview_urls": false,
   "ratelimits": [{"name": "SYNC_RATE_LIMIT", "namespace_id": "471982703", "simple": {"limit": 600, "period": 60}}],
-  // AUTH_ORIGIN, APPLICATION_ID, DEPLOYMENT_MODE and SYNC_WRITE_MODE are managed
+  // AUTH_ORIGIN, APPLICATION_ID, DEPLOYMENT_MODE, SYNC_WRITE_MODE and SYNC_QUOTA_BYTES are managed
   // in the Worker's runtime Variables and Secrets, not in Builds variables.
   "keep_vars": true,
   // Enable hourly maintenance only after cloud Auth and attachment acceptance.

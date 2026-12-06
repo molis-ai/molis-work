@@ -16,7 +16,6 @@ import { isTestFile, parseSpec } from "../scripts/gates/spec-coverage.mjs";
 // a citation (not glued to a longer token) and what an archived spec keeps. The forms that look like a violation and are not
 // (fences, other sections, fixtures, SHA-256, an archived spec's own gaps) are checked to raise nothing.
 const script = fileURLToPath(new URL("../scripts/check-spec-coverage.mjs", import.meta.url));
-const healthScript = fileURLToPath(new URL("../scripts/check-health-gates.mjs", import.meta.url));
 const made: string[] = [];
 after(() => { for (const dir of made) rmSync(dir, { recursive: true, force: true }); });
 
@@ -424,19 +423,15 @@ test("a repository with no specs at all reports zero and passes", () => {
   assert.match(run.out, /0 specs in progress/);
 });
 
-test("pnpm health:check --report carries a one-line summary and never fails on it; an exempt spec is counted apart from the unnumbered ones, in both reports", () => {
+test("an exempt spec is counted apart from the unnumbered ones in the report", () => {
   const files: Files = {
     ...base((changed) => {
       changed["specs/beta/spec.md"] = BETA_UNNUMBERED;
       changed["specs/exempt/spec.md"] = spec("Exempt", "验收编号：不适用（程序性）", "", "## 验收", "", "- 见 §3");
     }),
-    "tooling/gates/limits.json": `${JSON.stringify({ file: 200, classLines: 100, classMethods: 30, functionLines: 80, vendoredPrologueSdk: 2 })}\n`,
   };
   const dir = scratch(files);
-  const run = spawnSync(process.execPath, [healthScript, "--report", "--root", dir], { encoding: "utf8" });
-  assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);
-  assert.match(run.stdout, /Spec acceptance ids \(report only, `node scripts\/check-spec-coverage\.mjs` lists them\): 1 of 3 specs numbered \(2 of 3 criteria cited by a test\), 1 with an acceptance section and no ids, 1 exempt from ids, 1 problems\./);
-  // The full report counts the same specs the same way, and still lists the exempt one under "no ids yet" with its reason.
+  // The report counts the specs, and still lists the exempt one under "no ids yet" with its reason.
   const full = check(dir);
   assert.match(full.out, /3 specs in progress: 1 numbered, 1 with an acceptance section and no ids, 1 exempt from ids, 0 with no acceptance section;/);
   assert.match(full.out, /specs\/exempt\/spec\.md: exempt \(程序性\)/);

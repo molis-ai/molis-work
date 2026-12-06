@@ -1,6 +1,6 @@
 // Spec acceptance ids and the tests that cite them (specs/archive/repository-anti-corruption §4.8 "需求可追溯", slice W2-14). The
-// convention is written in specs/README.md ("验收编号"); scripts/check-spec-coverage.mjs is the command, and
-// scripts/check-health-gates.mjs --report prints the one-line summary. This module is the reading, not a gate yet: it
+// convention is written in specs/README.md ("验收编号"); scripts/check-spec-coverage.mjs is the command (on demand; 113-2
+// took it out of CI). This module is the reading, not a gate yet: it
 // returns what it found, and the command decides whether that fails anything (report mode never does; --strict does).
 //
 // What is read
@@ -271,12 +271,4 @@ export function renderReport(result, { strict = false } = {}) {
     : `${strict ? "Problems" : "What --strict would fail on"}: none`);
   for (const found of result.problems) lines.push(`- ${found.kind}: ${found.where}: ${found.message}`);
   return lines;
-}
-
-/** One line for `check-health-gates.mjs --report`. */
-export function specCoverageLine(snapshot) {
-  const result = specCoverage(snapshot);
-  const { numbered, unnumbered, exempt } = specTally(result);
-  const totals = numbered.map(specCounts).reduce((sum, counts) => ({ criteria: sum.criteria + counts.criteria, covered: sum.covered + counts.covered }), { criteria: 0, covered: 0 });
-  return `Spec acceptance ids (report only, \`node scripts/check-spec-coverage.mjs\` lists them): ${numbered.length} of ${result.specs.length} specs numbered (${totals.covered} of ${totals.criteria} criteria cited by a test), ${unnumbered.length} with an acceptance section and no ids, ${exempt.length} exempt from ids, ${result.problems.length} problems.${result.archived.length ? ` Archived specs that keep ids taken: ${result.archived.length}.` : ""}`;
 }

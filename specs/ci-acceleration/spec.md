@@ -2,6 +2,14 @@
 
 状态：11 月 23 日的本机调度、门禁自测并行及 Full 重试已在独立工作树验证。50 个普通代码 PR 的采用前中位为 16 分 40 秒，目标为 10 分钟。候选 PR 云端检查及采用后 50 个 PR 的实耗另行验证。11 月 6 日的 P0/P1 本地实现与核心 CI 已通过；Full 及云端实测的后续结果在 [PR #1897 验证段](https://github.com/molis-ai/molis-work/pull/1897)维护，纯文档 PR / 合并队列仍待采用后采样（2026-11-06）。负责人：Codex。11 月 6 日用户批准了当时 P0、P1 的实施、推送、开 PR、CI / Full 实测及问题修复，并要求增加单个 PR 的分片，按耗时平均分配，避免少数分片拖尾。当前目标为功能可用，云端耗时改进另以相同类型运行的实测证明。
 
+## 2026-12-05 113-2 瘦身
+
+第 113 批 `113-2`（决定 70）：能挡合并的只剩守 `C-01..C-12` 或防真实损毁的七道护栏（用户 2026-12-05 加回第七道：平台代码不点名插件，必须为零），每道只看当前工作树，不再对照 merge-base（口径见 [tooling/gates/README.md](../../tooling/gates/README.md)）。runner 数随之调整，下文较早各节的片数是当时的记录：
+
+- `ci.yml`：一个 `checks` 作业（密钥扫描、shell/Python、护栏、包边界、产品启动器类型检查、产品合同用例、`test:contracts`、改动碰到时的护栏与 CI 脚本自测）取代 `gates`、`gates-built`、两片 `gate-rules`、`secret-scan` 与 `shell-checks`。安全不变量 8 → 5 片，产品子集 6 → 3 片，macOS 安全不变量仍 2 片（按选择）。必需检查仍是 `Verify`。
+- `full-suite.yml`：60 → 30 片。
+- 退役：`.github/workflows/visual-audit.yml`（全屏视觉巡检用例仍在每晚全量里跑，只作参考）、PR CI 里的验收编号报告与发布版本两步（`node scripts/check-spec-coverage.mjs` 留作按需工具，发布工作流仍跑 `scripts/verify-release-versions.mjs --tag`）。
+
 ## 2026-12-05 macOS 选测与两片配平验收
 
 PR 的 macOS 清单取自 `test:security:macos` 和 `--with-macos-cases` 发现的文件。用同一个受影响测试选择器计算交集，按 Mac 上的耗时决定片数。沿用安全不变量的整跑路径、纯文档豁免和已验证推送的队列复用。本次在本机验证选择器、工作流条件、实际分片计划及双表写入，云端耗时留待实际运行测量。

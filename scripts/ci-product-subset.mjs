@@ -19,7 +19,7 @@
 //     --browser-budget-minutes <n>      the same for the browser smokes, which run first
 //     --expect-platform <p>             exit 2 before running anything unless process.platform is <p> (CI: linux)
 //     --today <YYYY-MM-DD>              the date quarantine entries are judged against: their end dates, and a `since` more than a day after it is refused (default: today, UTC)
-// Order: the browser smokes, then the other files, then the quarantined ones (one at a time, no retry, with what is left of the
+// Order: the browser smokes, then the files that declare `// @runs-alone:` one at a time, then the other files, then the quarantined ones (one at a time, no retry, with what is left of the
 // other files' budget; they are watched, never counted). A file counts as passed when it ran a test and nothing failed; a file whose
 // tests all skipped (no Chrome for a smoke, a platform guard) did not verify anything and fails the run like a failure does.
 // Exit: 0 every counted file passed (a `flaky` pass included), 1 a counted file failed, timed out, ran nothing or was not reached,
@@ -84,7 +84,7 @@ if (only) plan.entries = plan.entries.filter((entry) => only.test(entry.file));
 if (!plan.entries.length) die(`no file of ${LIST_FILE} matches ${options.only}`);
 if (shard) {
   const { planShards, readWeights, describeShards } = await import("./run-tests/shard.mjs");
-  const allocation = planShards(plan.entries, { count: shard.total, jobs: options.jobs, browserJobs: 1, separateBrowser: true }, readWeights(root), (entry) => entry.file, (entry) => entry.browser);
+  const allocation = planShards(plan.entries, { count: shard.total, jobs: options.jobs, browserJobs: 1, separateBrowser: true, aloneOf: (entry) => entry.alone }, readWeights(root), (entry) => entry.file, (entry) => entry.browser);
   console.log(describeShards(allocation.loads));
   plan.entries = allocation.shards[shard.index - 1];
   if (!plan.entries.length) die(`shard ${shard.index}/${shard.total} has no files; nothing was run`);
@@ -92,6 +92,10 @@ if (shard) {
 const { counted, held, expired } = resolvePlan(plan, today);
 const smokes = counted.filter((entry) => entry.browser);
 const others = counted.filter((entry) => !entry.browser);
+// Files whose header says `// @runs-alone:` (scripts/ci-product-subset/plan.mjs, RUNS_ALONE) start processes of their own: each runs
+// with the runner to itself, before the files that share it.
+const alone = others.filter((entry) => entry.alone);
+const shared = others.filter((entry) => !entry.alone);
 const overview = `${shard ? `shard ${shard.index}/${shard.total}: ` : ""}${plan.entries.length} files in ${LIST_FILE}: ${smokes.length} browser smokes and ${others.length} other files count, ${held.length} quarantined${expired.length ? `, ${expired.length} whose quarantine ended (they count again)` : ""}`;
 
 if (options.list) {
@@ -179,7 +183,8 @@ const timeoutMs = options.timeoutSeconds * 1000;
 await phase("browser", smokes, { jobs: 1, timeoutMs: browserTimeoutMs, retries: options.retries, deadline: Number.isFinite(options.browserBudgetMinutes) ? Date.now() + options.browserBudgetMinutes * 60_000 : Infinity });
 const otherStart = Date.now();
 const otherDeadline = Number.isFinite(options.budgetMinutes) ? otherStart + options.budgetMinutes * 60_000 : Infinity;
-await phase("other", others, { jobs: options.jobs, timeoutMs, retries: options.retries, deadline: otherDeadline });
+await phase("other", alone, { jobs: 1, timeoutMs, retries: options.retries, deadline: otherDeadline });
+await phase("other", shared, { jobs: options.jobs, timeoutMs, retries: options.retries, deadline: otherDeadline });
 // The quarantined files last, one at a time, with no retry and only what is left of the other files' budget.
 await phase("quarantined", held.filter((entry) => entry.browser), { jobs: 1, timeoutMs: browserTimeoutMs, retries: 0, deadline: otherDeadline });
 await phase("quarantined", held.filter((entry) => !entry.browser), { jobs: 1, timeoutMs, retries: 0, deadline: otherDeadline });

@@ -29,7 +29,7 @@ jobs:
   # reaches main through the merge queue, which runs this workflow on the merge group's commit and, when `Verify` passes, moves main to
   # that very commit. So the push is the same commit, tree and ci.yml, and the blocking jobs would repeat the queue's run. When the
   # GitHub API shows a successful `merge_group` run of this workflow on this SHA with a successful `Verify` that compared with this
-  # push's `before` (the step `Merge queue base <sha>` of `verify`: the health gates and the secret scan compare with a base, and a
+  # push's `before` (the step `Merge queue base <sha>` of `verify`: the secret scan compares with a base, and a
   # group built on another one has another base), `verified` is true. Only then, and only when this job succeeded, the blocking jobs
   # are skipped and `verify` passes with a link to that run. Anything else (a direct push, a queue run that failed, another base, an
   # API that cannot be read, this job failing whatever it wrote) runs everything as before. `security-invariants` and `product-subset`
@@ -61,16 +61,9 @@ jobs:
           PUSH_BEFORE: ${{ github.event.before }}
         run: node scripts/ci-queue-verified.mjs
 
-  # The blocking checks run side by side and feed `verify`. Batch 100-2 consolidated the four fragmented gate jobs
-  # (`gates`, `health-gate-rules`, `architecture-boundaries`, `action-contracts`) into one `gates` job so one runner
-  # installs dependencies and unpacks `dist.tar.gz` once instead of across six runners. On documentation-only PRs and
-  # merge groups, `build` is skipped and `gates` runs only the non-build checks (health gates, release versions, spec
-  # coverage). Each `node scripts/run-tests.mjs` with several files runs them a few at a time, each file with its own
-  # MOLIS_WORK_HOME (scripts/run-tests/pool.mjs, docs/system/PARALLEL-DEVELOPMENT.md §5).
-  # A push to main that came through the merge queue does not run them again (`queue-check`, T-129): the queue ran them
-  # on that very commit, and `Verify` passed there.
-  # Blocking jobs carry a job-level timeout (T-128, tests/ci-timeouts.test.ts): at least 30 minutes and at least 1.8x
-  # the longest successful run, capped at 60 minutes. Build once on Linux and share all dist/ directories across gates,
+  # The blocking jobs feed `verify` (113-2): `build` once, `checks` for every non-shard check, the security-invariant and product
+  # shards, the macOS shards and the native and login jobs when their inputs changed. A push to main that came through the merge
+  # queue does not run them again (`queue-check`, T-129). Build once on Linux and share all dist/ directories across checks,
   # account-login, security-invariants and product-subset.
   build:
     name: Build workspace
@@ -118,231 +111,26 @@ jobs:
           retention-days: 1
           compression-level: 0
 
-  gates:
+  # One runner for every check that is not a test shard (113-2, decision 70: only the C-01..C-12 floors and real-damage checks
+  # block). It replaced `gates`, `gates-built`, the two `gate-rules` shards, `secret-scan` and `shell-checks`: one checkout, one
+  # install and one unpack of `dist.tar.gz` instead of six. The secret scan and the guardrails need no build and run first; on a
+  # documentation-only change `build` is skipped and so are the steps that read its outputs. Each step that runs several test files
+  # runs them a few at a time, each with its own MOLIS_WORK_HOME (scripts/run-tests/pool.mjs, docs/system/PARALLEL-DEVELOPMENT.md §5).
+  # A push to main that came through the merge queue does not run it again (`queue-check`, T-129).
+  checks:
     permissions:
       contents: read
       actions: read
-    name: Gates / Source
-    needs: [test-selection, queue-check]
-    # Source checks and their self-tests can start while the build runs.
-    if: ${{ !cancelled() && !(github.event_name == 'push' && needs.queue-check.result == 'success' && needs.queue-check.outputs.verified == 'true') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    env:
-      MOLIS_WORK_TEST_JOBS: 4
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 2
-
-      # In the merge queue, GitHub deletes this entry's branch when it rebuilds the queue or drops the pull request, but does not
-      # cancel the run. A run whose branch is gone verifies nothing, so it stops here instead of installing, building and testing
-      # (T-129). Only "the branch is gone" (exit 2) stops it; a network error goes on.
-      - name: Queue entry still exists
-        if: ${{ github.event_name == 'merge_group' }}
-        run: |
-          status=0
-          git ls-remote --exit-code origin "$GITHUB_REF" > /dev/null || status=$?
-          if [ "$status" = 2 ]; then echo "::error::$GITHUB_REF no longer exists: the merge queue rebuilt or dropped this entry"; exit 1; fi
-
-      - name: Setup Node, pnpm and dependencies
-        uses: ./.github/actions/setup-work
-        timeout-minutes: 8
-
-      # Health gates (against the merge-base): numbers that may only go down, packed statements AST gate, spec status lines,
-      # document and repository-shape rules, and public API snapshots against tooling/gates/api. Needs no build.
-      - name: Health gates (against the merge-base)
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
-          PUSH_BEFORE: ${{ github.event.before || github.event.merge_group.base_sha }}
-        run: |
-          base="$(node scripts/ci-health-base.mjs)"
-          node scripts/check-health-gates.mjs --base "$base"
-
-      # One product version (docs/releases/POLICY.md): root package, Tauri shell, Cargo package, the Host's constant and release notes.
-      - name: Release versions agree
-        run: node scripts/verify-release-versions.mjs
-
-      # Spec acceptance ids (report only).
-      - name: Spec acceptance ids (report only)
-        continue-on-error: true
-        run: node scripts/check-spec-coverage.mjs
-
-      - name: Test durations
-        if: ${{ !((github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.test-selection.result == 'success' && needs.test-selection.outputs.gate_rules_mode == 'none') }}
-        uses: actions/cache@v4
-        with:
-          path: node_modules/.cache/molis-work-tests
-          key: test-durations-${{ github.job }}-${{ strategy.job-index }}-${{ github.run_id }}
-          restore-keys: test-durations-${{ github.job }}-${{ strategy.job-index }}-
-
-      # Gate self-tests (mutation-verified on scratch repos); skipped when no gate/workflow input changed.
-      - name: Gate rules reject what they claim to
-        if: ${{ !((github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.test-selection.result == 'success' && needs.test-selection.outputs.gate_rules_mode == 'none') }}
-        env:
-          NODE_COMPILE_CACHE: ${{ runner.temp }}/gate-node-cache
-          SELECTED_GATE_TESTS: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.test-selection.result == 'success' && needs.test-selection.outputs.gate_rules_mode == 'some' && needs.test-selection.outputs.gate_rule_files || '' }}
-        run: node scripts/run-tests.mjs --gate-rules "$SELECTED_GATE_TESTS" --gate-rule-group source
-
-  gates-built:
-    permissions:
-      contents: read
-      actions: read
-    name: Gates / ${{ matrix.slice }}
+    name: Checks
     needs: [test-selection, queue-check, build]
-    if: ${{ !cancelled() && !(github.event_name == 'push' && needs.queue-check.result == 'success' && needs.queue-check.outputs.verified == 'true') && needs.build.result == 'success' }}
+    if: ${{ !cancelled() && !(github.event_name == 'push' && needs.queue-check.result == 'success' && needs.queue-check.outputs.verified == 'true') && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        slice: [contracts]
     env:
       MOLIS_WORK_TEST_JOBS: 4
     steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 2
-
-      # In the merge queue, GitHub deletes this entry's branch when it rebuilds the queue or drops the pull request, but does not
-      # cancel the run. A run whose branch is gone verifies nothing, so it stops here instead of installing, building and testing
-      # (T-129). Only "the branch is gone" (exit 2) stops it; a network error goes on.
-      - name: Queue entry still exists
-        if: ${{ github.event_name == 'merge_group' }}
-        run: |
-          status=0
-          git ls-remote --exit-code origin "$GITHUB_REF" > /dev/null || status=$?
-          if [ "$status" = 2 ]; then echo "::error::$GITHUB_REF no longer exists: the merge queue rebuilt or dropped this entry"; exit 1; fi
-
-      - name: Setup Node, pnpm and dependencies
-        uses: ./.github/actions/setup-work
-        timeout-minutes: 8
-
-      - name: Download build outputs
-        uses: actions/download-artifact@v4
-        with:
-          name: ${{ needs.build.outputs.dist-artifact }}
-          path: ${{ runner.temp }}/dist
-
-      - name: Unpack build outputs
-        run: tar -xzf "$RUNNER_TEMP/dist/dist.tar.gz"
-
-      - name: Test durations
-        uses: actions/cache@v4
-        with:
-          path: node_modules/.cache/molis-work-tests
-          key: test-durations-${{ github.job }}-${{ strategy.job-index }}-${{ github.run_id }}
-          restore-keys: test-durations-${{ github.job }}-${{ strategy.job-index }}-
-
-      # Boundary rules on the shared build outputs.
-      - name: Verify package contracts and boundaries
-        if: ${{ matrix.slice == 'contracts' }}
-        run: pnpm boundary:test:built && node scripts/check-package-boundaries.mjs
-
-      - name: Typecheck product launchers
-        if: ${{ matrix.slice == 'contracts' }}
-        run: pnpm exec tsc --noEmit -p tsconfig.json
-
-      # Batch 100-2: per-file TypeScript diagnostic ratchet for tests/ (new test files start at 0; existing files may only shrink).
-      - name: Typecheck tests ratchet (against the merge-base)
-        if: ${{ matrix.slice == 'contracts' }}
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
-          PUSH_BEFORE: ${{ github.event.before || github.event.merge_group.base_sha }}
-        run: |
-          base="$(node scripts/ci-health-base.mjs)"
-          node scripts/gates/test-typecheck.mjs --base "$base"
-
-      - name: Verify Goal boundaries
-        if: ${{ matrix.slice == 'contracts' }}
-        run: node scripts/run-tests.mjs tests/goals-host-no-direct-reads.test.ts
-
-      - name: Build product contracts hold
-        if: ${{ matrix.slice == 'contracts' }}
-        run: node scripts/run-tests.mjs tests/dom-events-contract.test.ts tests/storage-baseline.test.ts tests/home-store-baselines.test.ts tests/release-assets.test.ts tests/installer-symlink-dependencies.test.ts tests/shell-page-gate.test.ts tests/artifact-type-gate.test.ts tests/artifact-declaration-gate.test.ts tests/artifact-host-writers.test.ts
-
-      # Action directory, Manifest and MCP grant contracts (2 concurrent workers to avoid stdio MCP test contention).
-      - name: Action and plugin contracts
-        if: ${{ matrix.slice == 'contracts' }}
-        env:
-          MOLIS_WORK_TEST_JOBS: 2
-        run: pnpm test:contracts
-
-      - name: Build gate rules reject what they claim to
-        if: ${{ matrix.slice == 'contracts' && !((github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.test-selection.result == 'success' && needs.test-selection.outputs.gate_rules_mode == 'none') }}
-        env:
-          NODE_COMPILE_CACHE: ${{ runner.temp }}/gate-node-cache
-          SELECTED_GATE_TESTS: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.test-selection.result == 'success' && needs.test-selection.outputs.gate_rules_mode == 'some' && needs.test-selection.outputs.gate_rule_files || '' }}
-        run: node scripts/run-tests.mjs --gate-rules "$SELECTED_GATE_TESTS" --gate-rule-group budgets
-
-      # This proves S-19 on every code build.
-      - name: Security invariant gate regressions
-        if: ${{ matrix.slice == 'contracts' }}
-        run: node scripts/run-tests.mjs tests/secret-scan.test.ts
-
-  # Health gate regressions share the build artifact. Verify waits for each weighted shard.
-  gate-rules:
-    name: Gates / health-${{ matrix.shard }}
-    needs: [test-selection, queue-check, build]
-    if: ${{ !cancelled() && !(github.event_name == 'push' && needs.queue-check.result == 'success' && needs.queue-check.outputs.verified == 'true') && needs.build.result == 'success' && !((github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.test-selection.result == 'success' && needs.test-selection.outputs.gate_rules_mode == 'none') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2]
-    env:
-      MOLIS_WORK_TEST_JOBS: 4
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 2
-
-      # In the merge queue, GitHub deletes this entry's branch when it rebuilds the queue or drops the pull request, but does not
-      # cancel the run. A run whose branch is gone verifies nothing, so it stops here instead of installing, building and testing
-      # (T-129). Only "the branch is gone" (exit 2) stops it; a network error goes on.
-      - name: Queue entry still exists
-        if: ${{ github.event_name == 'merge_group' }}
-        run: |
-          status=0
-          git ls-remote --exit-code origin "$GITHUB_REF" > /dev/null || status=$?
-          if [ "$status" = 2 ]; then echo "::error::$GITHUB_REF no longer exists: the merge queue rebuilt or dropped this entry"; exit 1; fi
-
-      - name: Setup Node, pnpm and dependencies
-        uses: ./.github/actions/setup-work
-        timeout-minutes: 8
-
-      - name: Download build outputs
-        uses: actions/download-artifact@v4
-        with:
-          name: ${{ needs.build.outputs.dist-artifact }}
-          path: ${{ runner.temp }}/dist
-        if: ${{ needs.build.result == 'success' }}
-
-      - name: Unpack build outputs
-        if: ${{ needs.build.result == 'success' }}
-        run: tar -xzf "$RUNNER_TEMP/dist/dist.tar.gz"
-
-      - name: Health gates reject what they claim to
-        env:
-          NODE_COMPILE_CACHE: ${{ runner.temp }}/gate-node-cache
-          SELECTED_GATE_TESTS: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.test-selection.result == 'success' && needs.test-selection.outputs.gate_rules_mode == 'some' && needs.test-selection.outputs.gate_rule_files || '' }}
-        run: node scripts/run-tests.mjs --gate-rules "$SELECTED_GATE_TESTS" --gate-rule-group health --shard ${{ matrix.shard }}/${{ strategy.job-total }}
-
-  # No dependencies and no build: it reads git history only, so it starts at once and is cheap to keep on every change.
-  secret-scan:
-    name: Secret scan
-    needs: [queue-check]
-    # Skipped only on a push to main that `queue-check` found verified by the merge queue: it succeeded and said true. On any other
-    # event, or when it failed or said anything else (whatever it wrote before failing), this runs as it always did.
-    if: ${{ !cancelled() && !(github.event_name == 'push' && needs.queue-check.result == 'success' && needs.queue-check.outputs.verified == 'true') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      # The scan reads every commit the change adds since its merge base with the target branch, so it needs the history
-      # and not a depth-1 clone.
+      # The secret scan reads every commit the change adds since its merge base with the target branch, so it needs the history
+      # and not a shallow clone.
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
@@ -357,14 +145,14 @@ jobs:
           git ls-remote --exit-code origin "$GITHUB_REF" > /dev/null || status=$?
           if [ "$status" = 2 ]; then echo "::error::$GITHUB_REF no longer exists: the merge queue rebuilt or dropped this entry"; exit 1; fi
 
+      # C-02. API keys, GitHub/Slack tokens, AWS keys, private keys, JWTs and `api_key|secret|password|token = "…"` literals in
+      # the lines this change adds. Known test fixtures are listed in tooling/gates/secret-allowlist.txt, each with a reason.
+      # Pull request: since its base branch tip. Merge queue: since the queue's base. Push to main: since the tip before the push.
+      # Manual run: the whole tree. Node built-ins only, so it runs before the install.
       - uses: actions/setup-node@v6
         with:
           node-version: 24.15.0
 
-      # API keys, GitHub/Slack tokens, AWS keys, private keys, JWTs and `api_key|secret|password|token = "…"` literals in
-      # the lines this change adds. Known test fixtures are listed in tooling/gates/secret-allowlist.txt, each with a reason.
-      # Pull request: since its base branch tip. Merge queue: since the queue's base. Push to main: since the tip before the push.
-      # Manual run: the whole tree.
       - name: No credentials in the commits this change adds
         env:
           SECRET_SCAN_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
@@ -374,6 +162,74 @@ jobs:
           else
             node scripts/check-secrets.mjs
           fi
+
+      # shellcheck ships on the GitHub ubuntu runners. Warnings and errors fail; style notes do not. Every tracked Python file has
+      # to parse. Skipped only when a successful selection said no shell or Python input changed.
+      - name: Shell and Python checks
+        if: ${{ !((github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.test-selection.result == 'success' && needs.test-selection.outputs.shell_mode == 'none') }}
+        run: |
+          node scripts/gates/native-checks.mjs shell
+          node scripts/gates/native-checks.mjs python
+          node --test --test-name-pattern='^(shell|python):' tests/native-checks.test.mjs
+
+      - name: Setup Node, pnpm and dependencies
+        uses: ./.github/actions/setup-work
+        timeout-minutes: 8
+
+      # The guardrails of scripts/check-health-gates.mjs: security-invariant records name tests CI runs, table owners, no test
+      # process split between source and build, and the generated plugin registry, vendored archives and interface words match
+      # their sources. Each passes or fails on this tree; nothing is compared with a merge-base.
+      - name: Guardrails
+        run: node scripts/check-health-gates.mjs
+
+      - name: Download build outputs
+        if: ${{ needs.build.result == 'success' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.dist-artifact }}
+          path: ${{ runner.temp }}/dist
+
+      - name: Unpack build outputs
+        if: ${{ needs.build.result == 'success' }}
+        run: tar -xzf "$RUNNER_TEMP/dist/dist.tar.gz"
+
+      - name: Test durations
+        if: ${{ needs.build.result == 'success' }}
+        uses: actions/cache@v4
+        with:
+          path: node_modules/.cache/molis-work-tests
+          key: test-durations-${{ github.job }}-${{ github.run_id }}
+          restore-keys: test-durations-${{ github.job }}-
+
+      # Dependency direction and cycles, deep imports, node:sqlite only, plugin code kept off the Node built-ins, platform code that
+      # imports no plugin package, and the install-package self-check (scripts/check-package-boundaries.mjs).
+      - name: Package boundaries
+        if: ${{ needs.build.result == 'success' }}
+        run: pnpm boundary:test:built && node scripts/check-package-boundaries.mjs
+
+      - name: Typecheck product launchers
+        if: ${{ needs.build.result == 'success' }}
+        run: pnpm exec tsc --noEmit -p tsconfig.json
+
+      - name: Build product contracts hold
+        if: ${{ needs.build.result == 'success' }}
+        run: node scripts/run-tests.mjs tests/goals-host-no-direct-reads.test.ts tests/storage-baseline.test.ts tests/home-store-baselines.test.ts tests/release-assets.test.ts tests/installer-symlink-dependencies.test.ts tests/shell-page-gate.test.ts tests/artifact-type-gate.test.ts tests/artifact-declaration-gate.test.ts tests/artifact-host-writers.test.ts tests/secret-scan.test.ts
+
+      # Action directory, Manifest and MCP grant contracts (2 concurrent workers to avoid stdio MCP test contention).
+      - name: Action and plugin contracts
+        if: ${{ needs.build.result == 'success' }}
+        env:
+          MOLIS_WORK_TEST_JOBS: 2
+        run: pnpm test:contracts
+
+      # The guardrails' and the CI scripts' own tests (scratch repositories); only those whose inputs this change touches, unless the
+      # selection failed or it is not a pull request or merge group.
+      - name: Guardrail and CI script tests
+        if: ${{ needs.build.result == 'success' && !((github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.test-selection.result == 'success' && needs.test-selection.outputs.gate_rules_mode == 'none') }}
+        env:
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/gate-node-cache
+          SELECTED_GATE_TESTS: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.test-selection.result == 'success' && needs.test-selection.outputs.gate_rules_mode == 'some' && needs.test-selection.outputs.gate_rule_files || '' }}
+        run: node scripts/run-tests.mjs --gate-rules "$SELECTED_GATE_TESTS"
 
   # Static checks for what is not TypeScript (specs/archive/repository-anti-corruption W1-09, scripts/gates/native-checks.mjs): rustfmt and
   # clippy with every warning an error, the crate's tests, and a type check of the Swift. Needs macOS because the Rust crate is the macOS desktop
@@ -434,41 +290,6 @@ jobs:
 
       - name: Swift type check
         run: node scripts/gates/native-checks.mjs swift
-
-  shell-checks:
-    name: Shell and Python checks
-    needs: [test-selection, queue-check]
-    # Reuse a verified push, or skip only with a successful explicit scope decision on PR / merge group.
-    if: ${{ !cancelled() && !(github.event_name == 'push' && needs.queue-check.result == 'success' && needs.queue-check.outputs.verified == 'true') && !((github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.test-selection.result == 'success' && needs.test-selection.outputs.shell_mode == 'none') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v6
-
-      # In the merge queue, GitHub deletes this entry's branch when it rebuilds the queue or drops the pull request, but does not
-      # cancel the run. A run whose branch is gone verifies nothing, so it stops here instead of installing, building and testing
-      # (T-129). Only "the branch is gone" (exit 2) stops it; a network error goes on.
-      - name: Queue entry still exists
-        if: ${{ github.event_name == 'merge_group' }}
-        run: |
-          status=0
-          git ls-remote --exit-code origin "$GITHUB_REF" > /dev/null || status=$?
-          if [ "$status" = 2 ]; then echo "::error::$GITHUB_REF no longer exists: the merge queue rebuilt or dropped this entry"; exit 1; fi
-
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24.15.0
-
-      # shellcheck ships on the GitHub ubuntu runners. Warnings and errors fail; style notes do not.
-      - name: shellcheck on every tracked shell script
-        run: node scripts/gates/native-checks.mjs shell
-
-      # Every tracked Python file has to parse (none today); python3 is on the runner.
-      - name: Python files parse
-        run: node scripts/gates/native-checks.mjs python
-
-      - name: Shell and Python check rules reject what they claim to
-        run: node --test --test-name-pattern='^(shell|python):' tests/native-checks.test.mjs
 
   account-login:
     name: P1 login contract and regression
@@ -594,13 +415,13 @@ jobs:
   verify:
     name: Verify
     # `queue-check` is not a check: it only lets a push to main that the merge queue already verified pass here (the last step).
-    needs: [build, account-login, gates, gates-built, gate-rules, secret-scan, native-checks, shell-checks, security-invariants, security-invariants-macos, product-subset, queue-check, test-selection]
+    needs: [build, checks, account-login, native-checks, security-invariants, security-invariants-macos, product-subset, queue-check, test-selection]
     if: ${{ always() }}
     # Keep this job name while `Verify` is required by main branch protection and the merge queue.
-    # The full product suite runs in .github/workflows/full-suite.yml (sharded, on demand and nightly) and locally; the source and build-dependent gates, secret scan, Rust/Swift/shell checks, account login, security invariants and product subset run here.
+    # The full product suite runs in .github/workflows/full-suite.yml (sharded, on demand and nightly) and locally; the checks (secret scan, guardrails, boundaries, types, contracts, shell), Rust/Swift checks, account login, security invariants and product subset run here.
     runs-on: ubuntu-latest
     steps:
-      # The base this run's health gates and secret scan compared with, in the step's name so the GitHub API returns it (T-129): in
+      # The base this run's secret scan compared with, in the step's name so the GitHub API returns it (T-129): in
       # the merge queue the group's base. `queue-check` on the push that follows reuses this run only when it is the push's `before`.
       - name: Merge queue base ${{ github.event.merge_group.base_sha || 'none' }}
         env:
@@ -611,13 +432,8 @@ jobs:
         env:
           BUILD_RESULT: ${{ needs.build.result }}
           ACCOUNT_LOGIN_RESULT: ${{ needs.account-login.result }}
-          GATES_RESULT: ${{ needs.gates.result }}
-          GATES_BUILT_RESULT: ${{ needs.gates-built.result }}
-          GATE_RULES_RESULT: ${{ needs.gate-rules.result }}
-          GATE_RULES_MODE: ${{ needs.test-selection.outputs.gate_rules_mode }}
-          SECRET_SCAN_RESULT: ${{ needs.secret-scan.result }}
+          CHECKS_RESULT: ${{ needs.checks.result }}
           NATIVE_CHECKS_RESULT: ${{ needs.native-checks.result }}
-          SHELL_CHECKS_RESULT: ${{ needs.shell-checks.result }}
           SECURITY_INVARIANTS_RESULT: ${{ needs.security-invariants.result }}
           SECURITY_INVARIANTS_MACOS_RESULT: ${{ needs.security-invariants-macos.result }}
           PRODUCT_SUBSET_RESULT: ${{ needs.product-subset.result }}
@@ -627,7 +443,6 @@ jobs:
           PRODUCT_MODE: ${{ needs.test-selection.outputs.product_mode }}
           NATIVE_MODE: ${{ needs.test-selection.outputs.native_mode }}
           DOCUMENTATION_MODE: ${{ needs.test-selection.outputs.documentation_mode }}
-          SHELL_MODE: ${{ needs.test-selection.outputs.shell_mode }}
           ACCOUNT_LOGIN_MODE: ${{ needs.test-selection.outputs.account_login_mode }}
           QUEUE_CHECK_RESULT: ${{ needs.queue-check.result }}
           QUEUE_VERIFIED: ${{ needs.queue-check.outputs.verified }}
@@ -649,11 +464,7 @@ jobs:
             test "$GITHUB_EVENT_NAME" = "pull_request" || test "$DOCUMENTATION_MODE" = "only"
             selected_skip "$ACCOUNT_LOGIN_MODE" none "$ACCOUNT_LOGIN_RESULT"
           fi
-          test "$GATES_RESULT" = "success"
-          test "$GATES_BUILT_RESULT" = "success" || selected_skip "$DOCUMENTATION_MODE" only "$GATES_BUILT_RESULT"
-          test "$GATE_RULES_RESULT" = "success" || selected_skip "$GATE_RULES_MODE" none "$GATE_RULES_RESULT"
-          test "$SECRET_SCAN_RESULT" = "success"
-          test "$SHELL_CHECKS_RESULT" = "success" || selected_skip "$SHELL_MODE" none "$SHELL_CHECKS_RESULT"
+          test "$CHECKS_RESULT" = "success"
           test "$NATIVE_CHECKS_RESULT" = "success" || selected_skip "$NATIVE_MODE" none "$NATIVE_CHECKS_RESULT"
           if [ "$SECURITY_INVARIANTS_RESULT" != "success" ]; then
             test "$GITHUB_EVENT_NAME" = "pull_request" || test "$DOCUMENTATION_MODE" = "only"
@@ -719,10 +530,11 @@ jobs:
   # refusal itself: a foreign Host, Origin, token or key; a socket without the token; an
   # address that is not public; a path that leaves its directory; a secret that comes back out; a hostile text that is not data; a desktop
   # capability that widens. The real web host and the real launcher are started on loopback; the Seatbelt sandbox cases need macOS and
-  # run locally (the document lists which). The table's own rule (every row names tests that exist) runs in the health gates.
+  # run locally (the document lists which). The table's own rule (every row names tests that exist and that CI runs) is a guardrail (`pnpm health:check`, job `checks`).
   # Blocking (decision #14): after its observation period, one of Verify's required test results.
-  # CIP-06: eight independent runners, four test workers and one browser slot each. PR selections can use fewer runners.
-  # Whole lists and failed selections use all eight; only successful documentation-only groups skip runtime checks.
+  # Five independent runners (113-2, down from eight: about 7,500 test-seconds, so about 8 minutes of tests each), four test workers
+  # and one browser slot each. PR selections can use fewer runners. Whole lists and failed selections use all five; only successful
+  # documentation-only groups skip runtime checks.
   security-invariants:
     name: Security invariants (${{ matrix.shard }}/${{ strategy.job-total }})
     needs: [test-selection, queue-check, build]
@@ -734,7 +546,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(github.event_name == 'pull_request' && needs.test-selection.result == 'success' && needs.test-selection.outputs.security_mode == 'some' && needs.test-selection.outputs.security_shards || '[1, 2, 3, 4, 5, 6, 7, 8]') }}
+        shard: ${{ fromJSON(github.event_name == 'pull_request' && needs.test-selection.result == 'success' && needs.test-selection.outputs.security_mode == 'some' && needs.test-selection.outputs.security_shards || '[1, 2, 3, 4, 5]') }}
     env:
       MOLIS_WORK_TEST_JOBS: 4
       MOLIS_WORK_TEST_BROWSER_JOBS: 1
@@ -878,10 +690,10 @@ jobs:
   # The runner stops starting files when a budget is used up and fails the run for the files it did not reach; the summary shows how
   # much of each budget was used and which files are slowest. This workflow cancels a run when a newer push arrives; the runner
   # writes its report on that signal, and the upload below is `if: always()`.
-  # Six disjoint shards cover the same full list once, dealt out by duration and serial browser capacity (tests/ci-shard-weights.json; with every
-  # second file the legs took 2527 s and 1336 s of test time in run 42023765782); each keeps the phase/attempt limits above.
+  # Three disjoint shards (113-2, down from six: about 4,800 test-seconds, so about 7 minutes of tests each) cover the same full list once,
+  # dealt out by duration and serial browser capacity (tests/ci-shard-weights.json); each keeps the phase/attempt limits above.
   # fail-fast is off so one failed shard does not hide the other shard's results.
-  # Non-document merge groups run the full list on six shards. PR some runs selected files; whole or a selector fault runs
+  # Non-document merge groups run the full list on three shards. PR some runs selected files; whole or a selector fault runs
   # all complete shards; only successful none skips. Direct pushes, nightly and manual runs also run the full list.
   # A trusted queue-verified push reuses that result, as the other required jobs do.
   product-subset:
@@ -890,7 +702,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(github.event_name == 'pull_request' && needs.test-selection.result == 'success' && needs.test-selection.outputs.product_mode == 'some' && needs.test-selection.outputs.product_shards || '[1, 2, 3, 4, 5, 6]') }}
+        shard: ${{ fromJSON(github.event_name == 'pull_request' && needs.test-selection.result == 'success' && needs.test-selection.outputs.product_mode == 'some' && needs.test-selection.outputs.product_shards || '[1, 2, 3]') }}
     # The same condition as `security-invariants`, with this job's mode.
     if: ${{ !cancelled() && needs.build.result == 'success' && !(github.event_name == 'push' && needs.queue-check.result == 'success' && needs.queue-check.outputs.verified == 'true') && !((github.event_name == 'pull_request' || (github.event_name == 'merge_group' && needs.test-selection.outputs.documentation_mode == 'only')) && needs.test-selection.result == 'success' && needs.test-selection.outputs.product_mode == 'none') }}
     runs-on: ubuntu-latest

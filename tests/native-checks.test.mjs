@@ -202,7 +202,7 @@ test("rust: a similarly named directory is not a registered Worker", () => {
 });
 test("rust: CI installs the pinned WASM toolchain and caches all three crates", () => {
   const workflow = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
-  const job = workflow.split("\n  native-checks:\n")[1].split("\n  shell-checks:\n")[0];
+  const job = workflow.split("\n  native-checks:\n")[1].split("\n  account-login:\n")[0];
   assert.match(job, /RUSTUP_TOOLCHAIN: 1\.96\.0/);
   assert.match(job, /rustup toolchain install 1\.96\.0 .*--target wasm32-unknown-unknown/);
   assert.match(job, /workspaces: \|\n\s+apps\/desktop\/src-tauri\n\s+apps\/sync-worker\n\s+server\n/);

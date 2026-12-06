@@ -66,6 +66,7 @@ export const PERSONAL_CROSS_SPACE_STYLES = `
 .up-ways[data-off]{opacity:.55}
 .up-way{display:flex;align-items:flex-start;gap:10px;min-width:0}
 .up-way-icon{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;flex:none;border-radius:var(--r-control);background:var(--surface);border:1px solid var(--line);color:var(--ink)}
+.up-way-icon svg,.up-ways-mid svg,.up-pick-tile svg{width:15px;height:15px;display:block}
 .up-way strong{display:block;font-size:var(--type-control-size,13px);font-weight:var(--weight-control);color:var(--ink)}
 .up-way span{display:block;margin-top:2px;font-size:var(--type-note-size,12px);line-height:var(--type-note-line-height,1.5);color:var(--muted)}
 .up-ways-mid{color:var(--muted);display:inline-flex;align-items:center;justify-content:center}

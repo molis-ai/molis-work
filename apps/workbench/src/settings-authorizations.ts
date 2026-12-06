@@ -97,7 +97,7 @@ export function renderAuthorizationSettings(
         </div>
       </details>
     </div>
-    <template data-authorization-group-template>${renderSettingsSection({ title: "", body: "", className: "up-perm-group" })}</template>
+    <template data-authorization-group-template>${renderSettingsSection({ title: " ", body: "", className: "up-perm-group" })}</template>
     <p class="up-foot-note">${icon("lock")}<span>${escapeHtml(text("floor-note"))}</span></p>
   </section>`;
 }
@@ -591,29 +591,31 @@ globalThis.molisWorkBindAuthorizationSettings(document);
 `;
 
 export const AUTHORIZATION_SETTINGS_STYLES = PERSONAL_CROSS_SPACE_STYLES + `
-.up-scope-wrap{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:12px}
+.up-perm-page{min-width:0;max-width:100%}
+.authorization-settings-body{flex:1;min-height:0;min-width:0;max-width:100%;overflow:auto;padding-bottom:40px}
+.up-scope-wrap{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:12px;min-width:0;max-width:100%}
 .up-scope{flex:0 1 auto}
-.up-scope-select{width:auto;max-width:min(240px,100%)}
+.up-scope-select{width:auto;max-width:min(240px,100%);min-width:0}
 .up-sum{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-bottom:12px;font-size:var(--type-note-size,12px);color:var(--muted)}
 .up-sum span{display:inline-flex;align-items:center;gap:4px}
 .up-sum b{color:var(--ink);font-weight:var(--weight-control);font-variant-numeric:tabular-nums}
 .up-ic svg{width:14px;height:14px;display:block}
-.authorization-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:4px 0 14px}
+.authorization-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:4px 0 14px;min-width:0;max-width:100%}
 .authorization-tools>input{flex:1 1 180px;min-width:0}
-.authorization-tools>:is(select,.mw-select-picker){flex:0 1 auto;width:auto;max-width:min(200px,100%)}
-.up-perm-groups{display:grid;gap:16px}
-.up-perm-card{display:grid;gap:0}
-.up-grant{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line);min-width:0}
+.authorization-tools>:is(select,.mw-select-picker){flex:0 1 auto;width:auto;max-width:min(200px,100%);min-width:0}
+.up-perm-groups{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0}
+.up-perm-card{display:grid;grid-template-columns:minmax(0,1fr);gap:0;min-width:0}
+.up-grant{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:10px 14px;border-bottom:1px solid var(--line);min-width:0}
 .up-grant:last-of-type{border-bottom:0}
 .up-grant[data-revoked]{opacity:.6}
 .up-grant-tile{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;flex:none;border-radius:var(--r-control);background:var(--surface-soft);color:var(--muted)}
-.up-grant-copy{flex:1 1 0;min-width:0;display:grid;gap:2px}
+.up-grant-copy{flex:1 1 200px;min-width:0;display:grid;gap:2px}
 .up-grant-copy strong{font-size:var(--type-control-size,13px);font-weight:var(--weight-control);color:var(--ink);overflow-wrap:anywhere}
 .up-grant-hint{font-size:var(--type-note-size,12px);line-height:var(--type-note-line-height,1.5);color:var(--muted);overflow-wrap:anywhere}
 .up-away-tag{margin-inline-start:6px;padding:1px 6px;border-radius:var(--r-tag,6px);background:var(--surface-soft);color:var(--muted);font-style:normal;font-size:var(--type-note-size,12px);font-weight:400}
 .up-origin{flex:none;padding:2px 8px;border-radius:var(--r-tag,6px);background:var(--surface-soft);color:var(--muted);font-size:var(--type-note-size,12px);white-space:nowrap}
 .up-origin-inline{display:none}
-.up-grant-actions{flex:none;display:inline-flex;align-items:center;gap:6px}
+.up-grant-actions{flex:none;display:inline-flex;align-items:center;gap:6px;margin-inline-start:auto}
 .up-grant-note{margin:0;padding:8px 14px 10px;font-size:var(--type-note-size,12px);line-height:var(--type-note-line-height,1.5);color:var(--muted);border-top:1px solid var(--line);background:var(--surface-soft)}
 .up-detail-panel{margin-top:12px;padding:14px;border:1px solid var(--line);border-radius:var(--r-card);background:var(--surface)}
 .up-detail-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
@@ -638,8 +640,13 @@ export const AUTHORIZATION_SETTINGS_STYLES = PERSONAL_CROSS_SPACE_STYLES + `
 .up-review-main{display:grid;gap:2px}
 .up-review-main strong{font-size:var(--type-control-size,13px);font-weight:var(--weight-control);color:var(--ink)}
 @media(max-width:520px){
-  .up-scope{display:none}
-  .up-scope-select{width:100%;max-width:none}
+  .mw-toggle-group.up-scope{display:none}
+  .up-scope-wrap,.authorization-tools{min-width:0;max-width:100%}
+  .up-scope-select{width:100%;max-width:100%;min-width:0}
+  .authorization-tools>input{flex:1 1 100%;max-width:100%;min-width:0}
+  .authorization-tools>:is(select,.mw-select-picker){flex:1 1 140px;max-width:100%;min-width:0}
+  .up-grant{flex-wrap:wrap;gap:8px 10px;padding:10px 12px}
+  .up-grant-actions{margin-inline-start:auto}
   .up-origin{display:none}
   .up-origin-inline{display:inline}
 }

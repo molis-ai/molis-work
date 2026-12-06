@@ -180,7 +180,9 @@ export class TodoOrganizer {
     ];
     const batch: TodoBatch = { batch_id: crypto.randomUUID(), title: cutCharacters(input.title, 120) || `整理 ${materials.length} 份材料`, origin: input.origin,
       method: input.method, materials: materials.map(strip), candidates, reference_only: input.reference_only, notes,
-      ...(input.raw_replies?.length ? { raw_replies: input.raw_replies } : {}), status: candidates.length ? "open" : "done",
+      ...(input.raw_replies?.length ? { raw_replies: input.raw_replies } : {}),
+      // An answer that could not be organized is still the person's to read: the batch stays open until they close it.
+      status: candidates.length || input.raw_replies?.length ? "open" : "done",
       created_at: at, updated_at: at, revision: 1 };
     this.db.run(`INSERT INTO todo_batches (batch_id, origin, method, title, body_json, status, created_at, updated_at, revision, request_id)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [batch.batch_id, batch.origin, batch.method, batch.title,

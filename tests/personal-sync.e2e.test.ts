@@ -442,7 +442,7 @@ test('PCSYNC-27 resident indicator reports conflict and offline states without s
  await b.waitFor("document.querySelector('.bar-account-sync[data-sync-indicator]')?.dataset.syncPhase==='offline'&&document.querySelector('a[data-sync-indicator]')?.dataset.syncPhase==='offline'");
  assert.equal(await b.evaluate("[...document.querySelectorAll('[data-sync-indicator]')].some(el=>el.textContent.includes('已同步'))"),false);
 });
-test('PCSYNC-OPT-18 grouped collections, transfer progress, and local project structure copy discloses what stays in the original',{timeout:60000},async t=>{
+test('PCSYNC-OPT-18 grouped collections, transfer progress, and portable project copy discloses what stays in the original',{timeout:60000},async t=>{
   const b=await openGoalBrowser(t,'empty',seedBoard);if(!b)return;
   await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
     const original=window.fetch.bind(window);
@@ -453,8 +453,8 @@ test('PCSYNC-OPT-18 grouped collections, transfer progress, and local project st
       const path=new URL(String(url),location.href).pathname;
       if(!path.startsWith('/api/sync'))return original(url,init);
       if(path==='/api/sync/copy/projects')return Response.json({projects:[{project_id:'p1',display_name:'Local Alpha'},{project_id:'p2',display_name:'Local Beta'}]});
-      if(path==='/api/sync/copy/preview')return Response.json({projects:[{project_id:'p1',display_name:'Local Alpha'},{project_id:'p2',display_name:'Local Beta'}],preview:{assetCount:2,savedBytes:330,fingerprint:'f'.repeat(64)}});
-      if(path==='/api/sync/copy/execute'){window.copyExecCalls.push(JSON.parse(init.body));return Response.json({copied:true});}
+      if(path==='/api/sync/copy/preview')return Response.json({projects:[{project_id:'p1',display_name:'Local Alpha',content:[{title:'Design documents',objectCount:3,savedBytes:330,attachmentBytes:500}]},{project_id:'p2',display_name:'Local Beta',content:[]}],quota:{availableBytes:100,exceedsAvailable:true},estimatedBytes:830,missingOwners:[],unsupportedPlugins:['Offline Tool'],preview:{blockers:[],assetCount:2,savedBytes:330,fingerprint:'f'.repeat(64)}});
+      if(path==='/api/sync/copy/execute'){window.copyExecCalls.push(JSON.parse(init.body));return Response.json({status:'local_ready_pending_sync',unsupportedPlugins:['Offline Tool']});}
       return Response.json({
         available:true,device:{automatic:true},policy:{spaceId:'opt18-space',revision:1,selections:[platformSel,pluginSel]},
         running:true,continuing:true,transfer:{done:2500000,total:10000000},error:null,lastSuccess:null,
@@ -469,20 +469,25 @@ test('PCSYNC-OPT-18 grouped collections, transfer progress, and local project st
   const fieldsText=await b.evaluate<string>("document.querySelector('[data-sync-fields]').textContent");
   assert.ok(fieldsText.includes('平台与项目'),fieldsText);
   assert.ok(fieldsText.includes('插件内容'),fieldsText);
-  assert.equal(await b.evaluate("document.querySelector('[data-sync-copy-local]').textContent"),'从本地复制项目结构');
+  assert.equal(await b.evaluate("document.querySelector('[data-sync-copy-local]').textContent"),'从本地复制项目');
+  const boundary=await b.evaluate<string>("document.querySelector('[data-sync-local-boundary]').textContent");
+  for(const detail of ['目录读写授权','模型密钥','外部会话缓存','个人记忆','自建技能'])assert.ok(boundary.includes(detail));
   await b.click('[data-sync-copy-local]');
   await b.waitFor("document.querySelectorAll('[data-sync-dialog][open] input[type=checkbox]').length===2");
   await b.evaluate("document.querySelectorAll('[data-sync-dialog][open] input[type=checkbox]').forEach(el=>el.click())");
-  await b.evaluate("[...document.querySelectorAll('[data-sync-dialog][open] footer button')].find(el=>el.textContent==='预览项目结构').click()");
-  await b.waitFor("[...document.querySelectorAll('[data-sync-dialog][open] p')].some(el=>el.textContent.includes('2 个项目')&&el.textContent.includes('文档、附件和其他插件内容仍留在本地原项目'))");
+  await b.evaluate("[...document.querySelectorAll('[data-sync-dialog][open] footer button')].find(el=>el.textContent==='预览复制内容').click()");
+  await b.waitFor("[...document.querySelectorAll('[data-sync-dialog][open] p')].some(el=>el.textContent.includes('2 个项目')&&el.textContent.includes('830 字节'))");
   for(const [width,theme] of [[1440,'light'],[1024,'dark'],[390,'light']] as const){
     await b.command('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false},b.sessionId);
     await b.evaluate("localStorage.setItem('molis-work:theme',"+JSON.stringify(theme)+");dispatchEvent(new StorageEvent('storage',{key:'molis-work:theme',newValue:"+JSON.stringify(theme)+"}))");
     assert.equal(await b.evaluate('document.documentElement.scrollWidth<=innerWidth'),true);
   }
+  const summary=await b.evaluate<string>("document.querySelector('[data-sync-dialog][open]').textContent");
+  for(const text of ['Design documents','3 项','500 字节','空间可能不足','本机目录授权','Offline Tool'])assert.ok(summary.includes(text),summary);
   assert.equal(await b.evaluate('window.copyExecCalls.length'),0,'preview must not execute copy before confirmation');
-  await b.evaluate("[...document.querySelectorAll('[data-sync-dialog][open] footer button')].find(el=>el.textContent==='确认复制项目结构').click()");
+  await b.evaluate("[...document.querySelectorAll('[data-sync-dialog][open] footer button')].find(el=>el.textContent==='确认复制').click()");
   await b.waitFor('window.copyExecCalls.length===1');
+  await b.waitFor("[...document.querySelectorAll('[data-sync-dialog][open]')].some(el=>el.textContent.includes('已复制到这台设备')&&el.textContent.includes('工作终端')&&el.textContent.includes('Offline Tool'))");
   const exec=await b.evaluate<{projectIds:string[];fingerprint:string;operationId:string}>('window.copyExecCalls[0]');
   assert.deepEqual(exec.projectIds,['p1','p2']);
   assert.equal(exec.fingerprint,'f'.repeat(64));

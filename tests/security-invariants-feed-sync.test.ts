@@ -20,11 +20,11 @@ function fixture(){
  const content=createEvidenceContentStore({secretStore:createLazyFileSecretStore(home),rootDirectory:join(home,'security','evidence')});
  return {...owner,feed,attention,signals,content,codec:owner.content!,deny(){authorized=false;},effects:()=>effects};
 }
-function seed(f:ReturnType<typeof fixture>){
+function seed(f:ReturnType<typeof fixture>,textFields={title:'Saved item',summary:'Saved summary'}){
  const text='Saved original 🙂\n'.repeat(17000),ref=f.content.write(text).contentRef,at='2026-10-18T00:00:00.000Z';
  const draft={project_id:'project',source_id:'source',provider_dedupe_id:'event',kind:'update',occurred_at:at,observed_at:at,payload:{title:'Version one'},content_refs:[ref],raw_event_id:'raw-event',adapter:{plugin_id:'fixture',version:'1.0.0'},provenance:{source:'fixture'}};
  f.signals.commands.submitDraft(draft);const signal=f.signals.commands.submitDraft({...draft,payload:{title:'Version two'}}).signal;
- const item=f.feed.commands.ingest({project_id:'project',source_id:'source',source_kind:'fixture',source_label:'Saved source',external_id:'event',signal:{signal_id:signal.signal_id,revision:signal.revision},title:'Saved item',summary:'Saved summary',occurred_at:at,attention:false,
+ const item=f.feed.commands.ingest({project_id:'project',source_id:'source',source_kind:'fixture',source_label:'Saved source',external_id:'event',signal:{signal_id:signal.signal_id,revision:signal.revision},...textFields,occurred_at:at,attention:false,
  material:{material_id:'material',canonical_url:'https://example.test/item',title:'Original',source_name:'Fixture',published_at:at,preview:'Saved preview',content_hash:'fixed-provider-digest',content_ref:ref,content_available:true,content_type:'text/markdown',character_count:text.length,captured_at:at,provenance:{evidence:'fixed'}}}).item;
  return {text,ref,item,draft,mutation:f.replica.next()!};
 }
@@ -67,4 +67,17 @@ test('D0327 Feed signal reads are bounded and all equal-timestamp rows remain re
   assert.equal(ids.size,235);
   assert.equal(f.signals.events.list('project').length,100);
  }finally{f.close();}
+});
+
+
+test('SYNC-GAP-02 Feed ingestion and replication preserve long titles and summaries with emoji',async t=>{
+ const a=fixture(),b=fixture();t.after(()=>{a.close();b.close();});
+ const fields={title:'𠮷🙂'.repeat(350),summary:'复核摘要🙂'.repeat(800)};
+ const {item,mutation}=seed(a,fields);
+ assert.deepEqual({title:item.title,summary:item.summary},fields);
+ const encoded=a.codec.encode(mutation.key,mutation.value);
+ const value=await b.codec.decode(mutation.key,encoded.value,async ref=>inlineSyncBytes(encoded.blobs.find(blob=>blob.digest===ref.digest)));
+ b.replica.receive({...mutation,value,revision:1});
+ const saved=b.feed.query.get('project',item.item_id);
+ assert.deepEqual({title:saved.title,summary:saved.summary},fields);
 });

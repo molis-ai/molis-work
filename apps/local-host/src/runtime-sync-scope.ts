@@ -56,6 +56,7 @@ export function scopeRuntimeReplica(source: SyncReplicaAdapter, scope: RuntimeSy
     ...(source.maintain?{maintain:()=>source.maintain!()}:{}),
     ...(source.locate?{locate:(key:string)=>source.locate!(localKey(key))}:{}),
     acknowledge: (key, id, revision) => source.acknowledge(localKey(key), id, revision),
+    ...(source.discardUnsubmitted?{discardUnsubmitted:(key:string,id:string)=>source.discardUnsubmitted!(localKey(key),id)}:{}),
     receive: (event, options) => change(() => source.receive({ ...event, key: localKey(event.key), value: readRuntimeSyncValue(scope, event.value) }, options)),
     cursor: () => source.cursor(), counts: () => source.counts(), conflicts: () => source.conflicts().map(row => ({ ...row, key: wrapKey(row.key) })),
     resolve: (key, choice, revision, state) => change(() => source.resolve(localKey(key), choice, revision, state)),

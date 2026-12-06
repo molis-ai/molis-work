@@ -15,7 +15,7 @@ import { FORM_INSTRUCTIONS } from "./prompts.js";
  * partition's own `form` library (`databases.partition`); the 成果 it pins, the model and the actions it routes come from the Runtime's services.
  */
 export function createFormPlugin(): PluginDefinition {
-  return { manifest: formManifest, instructions: FORM_INSTRUCTIONS, async start(context) {
+  return { manifest: formManifest, partitionSync: syncBindings, instructions: FORM_INSTRUCTIONS, async start(context) {
     for (const permission of formManifest.permissions) context.requireGrant(permission.permission);
     const database = context.services?.database, artifacts = context.services?.artifacts;
     if (!database) throw new ActionError("actions.unredeemed", "宿主未提供问卷库");

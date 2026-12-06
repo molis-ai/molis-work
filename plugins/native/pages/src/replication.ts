@@ -3,6 +3,7 @@ import type { PluginSyncCollectionDefinition, PluginSyncBusinessDatabase } from 
 import { parsePayload } from './sync.js';
 import { parseBlockStamps, stampBody } from './block-merge.js';
 import { parsePagesBody } from './document.js';
+import { pagesCopy } from './project-copy.js';
 
 /** A document or folder is keyed by the partition its library belongs to (bound by the Host, never a column), its kind and its id. */
 export const pagesTracking: PluginSyncCollectionDefinition["tracking"] = [
@@ -13,7 +14,7 @@ export const pagesTracking: PluginSyncCollectionDefinition["tracking"] = [
 
 /** The documents and folders of one partition's library: every key names that partition, and nothing in it names another. */
 export function pagesCollection(projectId: string): PluginSyncCollectionDefinition {
- return {statusScope: "library", tracking:pagesTracking,create(db,caller) {
+ return {statusScope: "library", tracking:pagesTracking,copy:pagesCopy,create(db,caller) {
   const decode=(key:string):['folder'|'document',string]=>{
     const parts=JSON.parse(key);
     if(!Array.isArray(parts)||parts.length!==3||!parts.every(p=>typeof p==='string'&&p.length>0&&p.length<=80)||!['folder','document'].includes(parts[1]))throw syncError("invalid",'文档同步标识无效');

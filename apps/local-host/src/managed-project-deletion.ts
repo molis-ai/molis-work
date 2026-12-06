@@ -80,10 +80,9 @@ export class ManagedProjectDeletion {
       const deletedWorkspaceMembershipCount =
         this.projects.lifecycle.removeWorkspaceMembershipsForProject(project.project_id);
       this.cleanup.removePanels(project.project_id);
-      if (options?.allowRecycled) {
-        this.projects.recycle.clear(project.project_id);
-      }
+      // Keep the recycle marker through DELETE so a purged tombstone is not queued again.
       this.projects.lifecycle.removeFacts(project.project_id);
+      if (options?.allowRecycled) this.projects.recycle.clear(project.project_id);
       const record: StoredProjectDeletion = {
         deletion_id: `project-deletion-${randomUUID()}`,
         actor_id: actorId,

@@ -518,3 +518,5 @@ export { readCodePackage, type CodePackage } from "./code-package.js";
 export { codePackageDefinition, type CodeDefinitionPorts } from "./installed-code-definition.js";
 export { codeClientKey, codeClientRequest, installedCodeClient } from "./installed-plugin-page.js";
 export { assertCodeRoots, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, extensionHostCodeRoots, extensionHostLaunch, type ExtensionHostLaunch } from "./extension-host/launch.js";
+
+export { projectCopyContent } from './personal-copy-content.js';

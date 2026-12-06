@@ -6,6 +6,9 @@ The editor saves directly. It can restore the preceding field values through the
 
 An imported role retains the selected local source files. Native launches resolve `character_id`, capture the selected content for the run, and reuse the run for a repeated request. Deleting a project clears its memberships, defaults, adoption receipts and native run records. The personal originals stay in the Home library.
 
+
+Personal sync keeps the existing Characters selection. Originals retain their identities and provenance. Personal defaults and adoption receipts travel together, and each project carries its members, their current overrides, its default and adoption receipts as one scoped record. This keeps member references consistent when a conflict is resolved. Only catalogued projects can receive live role membership. Missing projects or originals wait for their owner, and removing a member or clearing a default replicates without recreating it. Project deletion continues to clear that project's records without touching personal roles or native launches on another device.
+
 ## 开发要求
 
 - 负责：Owns personal role records, project memberships and defaults, and native run records.

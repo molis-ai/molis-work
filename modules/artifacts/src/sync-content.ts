@@ -14,7 +14,7 @@ const hash=(bytes:Uint8Array)=>createHash('sha256').update(bytes).digest('hex');
 function documentOriginal(payload:unknown):unknown{
   return payload&&typeof payload==='object'&&!Array.isArray(payload)?Reflect.get(payload,'original_file'):undefined;
 }
-function storedOriginal(original:unknown):SyncBlobReference|undefined{
+export function storedOriginal(original:unknown):SyncBlobReference|undefined{
   if(!original||typeof original!=='object'||!('sha256' in original)&&!('size_bytes' in original))return;
   const file=object(original);
   if('data_base64' in file||typeof file.sha256!=='string'||!/^[a-f0-9]{64}$/u.test(file.sha256)||!Number.isSafeInteger(file.size_bytes)||Number(file.size_bytes)<1){

@@ -30,6 +30,7 @@ export function partitionedReplica(options:{home:string;namespace:string;authori
       return counts.pending>0||counts.conflicts>0;
     },
     acknowledge(key,operationId,revision){options.authorize();options.withPartition(options.partition(key),p=>p.acknowledge(key,operationId,revision));},
+    discardUnsubmitted(key,operationId){options.authorize();options.withPartition(options.partition(key),p=>p.discardUnsubmitted?.(key,operationId));},
     next(filter){for(const id of options.partitions()){options.authorize();const value=options.withPartition(id,p=>p.next(filter));if(value)return value;}return null;},
     receive(event,filter){
       options.authorize();if(event.revision<=cursor()&&!filter?.retry)return;

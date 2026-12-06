@@ -514,3 +514,5 @@ Work 会话已通过真实组合链路：完整 Session、事件与交接正文�
 | S8 | 未开始 | 尚未在本轮创建、配置或部署云资源，也未进行真实双设备验收 |
 
 生产资源创建、变更、发布及真实 Home 维护单独取得操作批准；文档和本地实现不授权上传真实资产。套餐容量是产品内账号额度，不是对 Cloudflare 免费额度或费用的承诺，资源配额与预算须在部署批准前核对。
+
+PCSYNC-OPT-15 covers owner-based local project copy and independent personal sync. PCSYNC-OPT-16 covers authenticated expiry after cursor advance with local safety rechecks. SYNC-GAP-02 covers role membership and per-item encoded size errors. SYNC-GAP-03 documents local-only data. Device lists, individual project exclusion, memory and custom skill replication remain deferred.

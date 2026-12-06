@@ -153,3 +153,4 @@ export { ARTIFACT_ORIGINAL_INLINE_MAX_BYTES, ARTIFACTS_HOME_STORE, artifactOrigi
 export type { StoredArtifactOriginal } from "./artifact-original-store.js";
 export { readSubjectArtifactEmbeds, type SubjectArtifactEmbed } from "./artifact-subject-context.js";
 export { linkKindOf, type ArtifactLinkKind, type ArtifactLinkKinds } from "./artifact-link-kinds.js";
+export { artifactProjectCopyOwnerId, createArtifactProjectCopyOwner } from './project-copy.js';

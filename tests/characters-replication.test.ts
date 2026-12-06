@@ -78,3 +78,72 @@ test("a named draft with empty instructions transfers after rejecting a foreign 
     } finally { a.close(); b.close(); }
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test("SYNC-GAP-02 roles carry project membership, overrides, defaults, provenance and adoption receipts",t=>{
+  const root=mkdtempSync(join(tmpdir(),"character-role-sync-"));
+  const space=personalStorageSpace("https://auth.example.test","work","alice");
+  const homes=[join(root,"a"),join(root,"b")];
+  homes.forEach(home=>ensureStorageSpace(home,space));
+  const [source,target]=homes.map(home=>openCharacters(home,LOCAL_PERSON_ACTOR_ID));
+  const a=createCharactersReplicationBinding(homes[0]!,"alice"),b=createCharactersReplicationBinding(homes[1]!,"alice");
+  t.after(()=>{source!.close();target!.close();a.close();b.close();rmSync(root,{recursive:true,force:true});});
+  const projectsA=new Set(["project-a","project-b"]),projectsB=new Set(["project-b"]);
+  const context=(projects:ReadonlySet<string>)=>({
+    ...personalScope(space.spaceId),
+    canUploadProject:(id:string)=>projects.has(id),
+    project(id:string){if(!projects.has(id))throw new Error("unknown project");return {title:id};},
+  });
+  const sourceReplica=a.replica(context(projectsA)),targetReplica=b.replica(context(projectsB));
+  const origin={source:{kind:"package",plugin_id:"example"},part_id:"my-template"} as const;
+  const template={title:{literal:"Writer"},instructions:"Original instructions",host_tools:null} as const;
+  const adoptProject={origin,layer:"project",request_id:"project-request",selection:{kind:"create"},template} as const;
+  const adoptPersonal={origin,layer:"personal",request_id:"personal-request",selection:{kind:"create"},template} as const;
+  const project=source!.service.roles.adopt("project-a",adoptProject,content=>source!.service.create(content));
+  const personal=source!.service.roles.adopt(null,adoptPersonal,content=>source!.service.create(content));
+  assert.equal(project.role.layer,"project");
+  assert.equal(personal.role.layer,"personal");
+  const member=project.role.current.member_id,original=project.role.current.original.character_id;
+  source!.service.roles.saveMember("project-a",member,{work_style:{instructions:"Project instructions"}});
+  source!.service.roles.setDefault("project-a",{layer:"project",selection:{kind:"project",member_id:member}});
+  source!.service.roles.setDefault("project-b",{layer:"project",selection:{kind:"assistant"}});
+  source!.service.roles.setDefault(null,{layer:"personal",selection:personal.role.current});
+
+  const mutations=[];
+  for(let entry=sourceReplica.next();entry;entry=sourceReplica.next()){
+    mutations.push(entry);
+    sourceReplica.acknowledge(entry.key,entry.operationId,mutations.length);
+  }
+  const projectItem=mutations.find(item=>JSON.parse(item.key)[2]==="project-a");
+  assert.ok(projectItem);
+  assert.throws(()=>targetReplica.receive({...projectItem,revision:1,value:{...projectItem.value as object,projectId:"project-b"}}),
+    {code:"characters.sync_scope"});
+  targetReplica.receive({...projectItem,revision:1});
+  assert.deepEqual(target!.service.roles.memberIds("project-a"),[]);
+  projectsB.add("project-a");
+  targetReplica.retryWaiting?.();
+  assert.equal(targetReplica.conflicts()[0]?.waiting,true,"the project exists but the original has not arrived");
+  let revision=1;
+  for(const item of mutations.filter(item=>item!==projectItem))targetReplica.receive({...item,revision:++revision});
+  targetReplica.retryWaiting?.();
+  assert.deepEqual(targetReplica.conflicts(),[]);
+  assert.deepEqual(target!.service.roles.originOf(original),origin);
+  assert.deepEqual(target!.service.roles.defaults("project-a"),source!.service.roles.defaults("project-a"));
+  assert.equal(target!.service.roles.snapshot("project-a",project.role.current).instructions,"Project instructions");
+  assert.deepEqual(target!.service.roles.adopt("project-a",adoptProject,()=>{throw new Error("must replay the stored receipt");}),project);
+  assert.deepEqual(target!.service.roles.adopt(null,adoptPersonal,()=>{throw new Error("must replay the stored receipt");}),personal);
+  assert.equal(target!.service.roles.read("project-b",[{by:"request",layer:"project",request_id:"project-request"}])[0]?.kind,"missing");
+  assert.equal(targetReplica.next(),null,"received changes do not echo");
+
+  source!.service.roles.setMemberState("project-a",member,"removed");
+  source!.service.roles.setDefault("project-a",{layer:"project",selection:null});
+  source!.service.roles.setDefault("project-b",{layer:"project",selection:null});
+  assert.equal(sourceReplica.hasProjectChanges?.("project-a"),true);
+  for(let entry=sourceReplica.next();entry;entry=sourceReplica.next()){
+    if(JSON.parse(entry.key)[2]==="project-b")assert.equal(entry.value,null,"the last deleted role fact is a tombstone");
+    targetReplica.receive({...entry,revision:++revision});
+    sourceReplica.acknowledge(entry.key,entry.operationId,revision);
+  }
+  assert.deepEqual(target!.service.roles.memberIds("project-a"),[]);
+  assert.equal(target!.service.get(original)?.title,"Writer");
+  assert.deepEqual(target!.service.roles.defaults("project-b"),{personal:personal.role.current,project:null});
+});

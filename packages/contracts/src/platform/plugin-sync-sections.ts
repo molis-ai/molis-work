@@ -33,7 +33,18 @@ export interface SyncSectionsDeclaration {
   /** Owner bootstrap events remain in snapshots but do not create an upload by themselves. */
   readonly journalIgnoredTypes?: readonly string[];
 }
+export interface PortableSections {
+  facts: Record<string, ProjectReplicaRows>;
+  journal?: ProjectReplicaRows;
+}
 export interface SyncSectionsDefinition extends Omit<SyncSectionsDeclaration, 'business'> {
   readonly business: readonly SyncSectionDefinition[];
+  /** Explicit local project fork, independent from automatic cloud consent. */
+  readonly copy?: {
+    kind:string;
+    ids(value:PortableSections):readonly string[];
+    references(value:PortableSections,projectId:string):readonly import('../services/placement.js').ProjectCopyReference[];
+    fork(value:PortableSections,identity:import('../services/placement.js').ProjectCopyIdentity):PortableSections;
+  };
   validate?(facts: Readonly<Record<string, ProjectReplicaRows>>): void;
 }

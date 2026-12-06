@@ -60,6 +60,8 @@ export interface SyncReplicaAdapter {
   next(options?:{deletionsOnly?:boolean;excludeKeys?:readonly string[]}): SyncMutation | null;
   /** A verified server receipt settles only its frozen prefix; it never advances the download cursor. */
   acknowledge(key:string,operationId:string,revision:number):void;
+  /** Trusted coordinator relief for a proven unsubmitted operation. Never removes queued owner edits. */
+  discardUnsubmitted?(key:string,operationId:string):void;
   /** Explicit retry may revisit an older collection cursor, never a newer head of this same asset. */
   receive(event: SyncEvent,options?:{retry?:boolean}): void;
   cursor(): number;

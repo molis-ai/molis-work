@@ -48,6 +48,7 @@ export async function openRuntimeProjectCopyDirectory(input:RuntimeProjectCopyIn
       const owner=invoke(()=>binding.copy!(input.direction));
       if(owner.kinds.some(kind=>!kind.startsWith(pluginId+':')))throw new ActionError('actions.forbidden','复制插件冒用了其他内容所有者');
       const guarded:ProjectCopyOwner={kinds:Object.freeze([...owner.kinds]),read:reference=>invoke(()=>owner.read(reference)),snapshot:project=>invoke(()=>owner.snapshot(project)),references:asset=>invoke(()=>owner.references(asset)),fork:(asset,identity)=>invoke(()=>owner.fork(asset,identity)),apply:asset=>invoke(()=>owner.apply(asset)),
+        ...(owner.attachments?{attachments:asset=>invoke(()=>owner.attachments!(asset))}:{}),
         ...(owner.prepare?{async prepare(asset:Parameters<NonNullable<ProjectCopyOwner['prepare']>>[0]){await invoke(()=>owner.prepare!(asset));check();}}:{})};
       owners.push({ownerId:pluginId,owner:guarded});byPlugin.add(pluginId);
     }

@@ -131,6 +131,7 @@ export function passivePartitionSync(
         }),
       next: (options) => use(({ replica }) => replica.next(options)),
       acknowledge: (key, id, revision) => use(({ replica }) => replica.acknowledge(key, id, revision)),
+      discardUnsubmitted: (key,id) => use(({replica}) => replica.discardUnsubmitted?.(key,id)),
       receive: (event, options) => use(({ replica }) => replica.receive(event, options)),
       cursor: () => use(({ replica }) => replica.cursor()),
       counts: () => use(({ replica }) => replica.counts()),

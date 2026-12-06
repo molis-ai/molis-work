@@ -115,6 +115,8 @@ export function replicaTransaction<T>(db: ReplicaDatabase, run: () => T): T {
 /** `own`: a key only this device writes (`ownedLocally`) arrived from elsewhere; it moves head and cursor and nothing else. */
 export type ReplicaReceiveDisposition = 'ignore' | 'cursor' | 'acknowledge' | 'own' | 'conflict' | 'apply';
 export interface SqliteReplica extends SyncReplicaAdapter {
+  /** The settled revision of one key, independent of the collection cursor. */
+  headRevision(key:string):number;
   /** Read-only observation for asynchronous Host preparation; receive always decides again in its transaction. */
   inspectReceive(event: SyncEvent, options?: {retry?: boolean}): ReplicaReceiveDisposition;
 }
@@ -248,6 +250,7 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
   const adapter: SqliteReplica = {
     ...replicaRecovery(db,owner,head,(key,value)=>apply({key,value}),run=>replicaTransaction(db,run),key=>queueReplicaChange(db,key),comparison,serial),
     cursor,
+    headRevision(key){owner.authorize();return head(key);},
     inspectCurrent: key => read(key),
     authorizeKey(key,value){owner.authorize();if(!owner.authorizeKey)throw syncError('unsupported','复制主人尚未提供独立标识授权');owner.authorizeKey(key,value);owner.authorize();},
     ...(owner.maintain?{maintain(){owner.authorize();owner.maintain!();owner.authorize();}}:{}),
@@ -265,6 +268,16 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
       db.prepare('DELETE FROM replica_changes WHERE key=? AND seq<=?').run(key,Number(out.through_seq));
       db.prepare('DELETE FROM replica_outbox WHERE key=?').run(key);settleReassert(key,Number(out.through_seq));settleDeletion(key,mutation.value);
       db.prepare('INSERT INTO replica_heads VALUES (?,?) ON CONFLICT(key) DO UPDATE SET revision=MAX(revision,excluded.revision)').run(key,revision);owner.authorize();
+    });},
+    discardUnsubmitted(key,operationId){replicaTransaction(db,()=>{
+      authorizeReplicaValue(owner,key);
+      const row=db.prepare('SELECT operation FROM replica_outbox WHERE key=?').get(key);
+      if(!row)return;
+      const frozen=serial.read(row.operation,key,'outbox') as SyncMutation;
+      if(frozen.key!==key||frozen.operationId!==operationId)return;
+      authorizeReplicaValue(owner,key,frozen.value);
+      db.prepare('DELETE FROM replica_outbox WHERE key=?').run(key);
+      owner.authorize();
     });},
     next(options) { return replicaTransaction(db,()=>{
       owner.authorize();

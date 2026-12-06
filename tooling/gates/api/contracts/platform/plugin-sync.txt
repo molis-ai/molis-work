@@ -54,6 +54,8 @@ export interface PluginSyncCollection {
 
 export interface PluginSyncCollectionCopy {
     readonly kind: string;
+    readonly artifactVersions?: import('../services/placement.js').ProjectCopyArtifactVersionOwner;
+    readonly kinds?: readonly string[];
     keys(database: PluginSyncBusinessReader, projectId: string): readonly string[];
     key(reference: import('../services/placement.js').ProjectCopyReference): string;
     validate(asset: import('../services/placement.js').ProjectCopyAsset, context: import('./plugin-sync-registration.js').AggregateReplicaContext): void;
@@ -118,6 +120,11 @@ export interface PluginSyncSnapshotAdapter {
         status: "applied" | "unchanged";
         revision: string;
     };
+}
+
+export interface PortableSections {
+    facts: Record<string, ProjectReplicaRows>;
+    journal?: ProjectReplicaRows;
 }
 
 export type SyncAggregateDeclaration = Omit<SyncAggregateDefinition, 'validate' | 'dependencies' | 'copy'>;
@@ -215,6 +222,12 @@ export interface SyncSectionsDeclaration {
 
 export interface SyncSectionsDefinition extends Omit<SyncSectionsDeclaration, 'business'> {
     readonly business: readonly SyncSectionDefinition[];
+    readonly copy?: {
+        kind: string;
+        ids(value: PortableSections): readonly string[];
+        references(value: PortableSections, projectId: string): readonly import('../services/placement.js').ProjectCopyReference[];
+        fork(value: PortableSections, identity: import('../services/placement.js').ProjectCopyIdentity): PortableSections;
+    };
     validate?(facts: Readonly<Record<string, ProjectReplicaRows>>): void;
 }
 

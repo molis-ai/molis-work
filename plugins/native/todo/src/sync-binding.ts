@@ -3,11 +3,13 @@ import type { PartitionSyncContext, PluginSyncBinding } from "@molis-ai/molis-wo
 import { createSyncJsonContent, syncTupleLocation } from "@molis-ai/molis-work-plugin-sdk";
 import { todoCollection } from "./replication.js";
 export function syncBindings(context: PartitionSyncContext): PluginSyncBinding[] {
-  const scope=context.sync;
+  const scope=context.sync??context.copy;
   if(!scope)return [];
   const service=context.services?.sync;
   if(!service)throw new ActionError("actions.unredeemed","个人空间同步服务未提供");
-  return [{collection_id:"todo_items",replica:service.collection("todo_items",todoCollection(context.project_id!)),
+  const definition=todoCollection(context.project_id!);
+  return [{collection_id:"todo_items",replica:service.collection("todo_items",definition),
+    copy:direction=>service.collectionCopy("todo_items",definition,direction),
     content:createSyncJsonContent({spaceId:scope.spaceId,authorize:()=>scope.assertActive()}),
     locate:syncTupleLocation("todo",true,2,false)}];
 }

@@ -158,3 +158,30 @@ test('signed-read routes use the current bearer including one refresh on a rejec
     ['GET','/v1/blobs/chunk','Bearer original'],['GET','/v1/blobs/chunk','Bearer fresh'],
   ]);
 });
+
+
+test('SYNC-GAP-02 reports the UTF-8 size of an oversized item and still uploads its healthy neighbors',async t=>{
+  const limitBytes=512*1024,oversize='🙂'.repeat(limitBytes/4),atLimit='x'.repeat(limitBytes-2);
+  const f=setup(t,[oversize,atLimit,'healthy']);
+  await f.client.run();
+  const status=f.client.status(),failure=status.collections[0]!.failures[0]!;
+  assert.deepEqual(f.settled,['1','2']);
+  assert.equal(status.progress.pending,1);
+  assert.equal(status.progress.failures,1);
+  assert.equal(status.error,null);
+  assert.equal(failure.key,'0');
+  assert.deepEqual(failure.payload,{sizeBytes:limitBytes+2,limitBytes});
+});
+
+test('SYNC-GAP-02 isolates the Worker size rejection after splitting an atomic batch',async t=>{
+  const rejected='a server-side encoding refusal',limitBytes=512*1024;
+  const f=setup(t,[rejected,'healthy'],members=>members.some(member=>member.key==='0')?Response.json({error:'ITEM_TOO_LARGE'},{status:413}):undefined);
+  await f.client.run();
+  const status=f.client.status(),failure=status.collections[0]!.failures[0]!;
+  assert.deepEqual(f.posts.map(post=>post.count),[2,1,1]);
+  assert.deepEqual(f.settled,['1']);
+  assert.equal(status.error,null);
+  assert.equal(status.progress.pending,1);
+  assert.equal(failure.key,'0');
+  assert.deepEqual(failure.payload,{sizeBytes:Buffer.byteLength(JSON.stringify(rejected)),limitBytes});
+});

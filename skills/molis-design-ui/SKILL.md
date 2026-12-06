@@ -64,3 +64,5 @@ For document link imports, use the workbench paste field (`host.pickMaterialText
 Personal sync shows authorized local titles with folded identifiers. Confirm bulk choices against the exact displayed collection and report skipped changes.
 
 Subscribe sync views to sync.status on the shared shell stream. Preserve open history, focus and unsaved selections across updates.
+
+Show portable project contents, expected storage, and local-only exclusions before copying and repeat exclusions on completion. Keep quota warnings advisory. Distinguish local completion from cloud delivery.

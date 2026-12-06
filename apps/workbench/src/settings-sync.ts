@@ -29,6 +29,7 @@ export function renderSyncSettings(_L:(text:string)=>string):string {
     <div data-sync-conflicts></div><div class="settings-form-actions" data-sync-tools hidden><button type="button" class="mw-btn mw-btn--secondary" data-sync-trash>${uiText("workbench.settings-sync.trash")}</button> <button type="button" class="mw-btn mw-btn--secondary" data-sync-copy-local>${uiText("workbench.settings-sync.copy-local-projects")}</button></div><button type="button" class="mw-btn mw-btn--secondary" data-sync-projects hidden>${uiText("workbench.settings-sync.project-recycle-bin")}</button><div data-sync-history></div>
     <p class="settings-form-error" data-sync-error role="alert" hidden></p>
     <button type="button" class="mw-btn mw-btn--secondary" data-sync-retry hidden>${uiText("common.control.retry")}</button>
+    <aside data-sync-local-boundary><h3>${uiText("workbench.settings-sync.local-boundary")}</h3><p class="settings-muted">${uiText("workbench.settings-sync.local-details")}</p></aside>
   </section>`;
 }
 
@@ -348,7 +349,10 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
           });
         }else rows.push(...pageNodes(collection));
         if(batchActions)rows.push(batchActions);
-        for(const item of collection.failures||[]){const row=node('section','settings-section');row.append(node('h2','',readText("workbench.settings-sync.items-needing-attention")),node('p','',item.reason),node('code','',item.key),button("workbench.settings-sync.retry-item",()=>act(()=>request('/retry-item',{namespace:ns,key:item.key,direction:item.direction},'POST'))));rows.push(row);}
+        for(const item of collection.failures||[]){const row=node('section','settings-section');row.append(node('h2','',readText("workbench.settings-sync.items-needing-attention")),node('p','',item.payload?readText("workbench.settings-sync.item-payload-too-large",{
+          size:{kind:"number",number:item.payload.sizeBytes},
+          limit:{kind:"number",number:item.payload.limitBytes/1024},
+        }):item.reason),node('code','',item.key),button("workbench.settings-sync.retry-item",()=>act(()=>request('/retry-item',{namespace:ns,key:item.key,direction:item.direction},'POST'))));rows.push(row);}
         if(rows.length){
           if(rebuild||!conflicts.firstChild)conflicts.append(...rows);
           else if(previous)previous.after(...rows);
@@ -513,6 +517,15 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
         };await load();
       }catch(failure){error.hidden=false;error.textContent=failure.message;}
     });
+    const copyNotes=(body,res)=>{
+      body.append(node('p','settings-muted',readText("workbench.settings-sync.copy-stays")));
+      body.append(node('p','settings-muted',readText("workbench.settings-sync.copy-decisions")));
+      if(res.unsupportedPlugins.length){
+        body.append(node('p','',readText("workbench.settings-sync.copy-unsupported")));
+        for(const name of res.unsupportedPlugins)body.append(node('p','settings-muted',name));
+      }
+    };
+    const quantity=number=>({kind:'number',number});
     root.querySelector('[data-sync-copy-local]').addEventListener('click',async()=>{
       try{
         const {projects}=await request('/copy/projects'),body=node('div','');
@@ -521,8 +534,36 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
         for(const p of projects){const l=node('label','mw-check-row'),c=node('input','mw-check');c.type='checkbox';c.value=p.project_id;l.append(c,node('span','',p.display_name));body.append(l);}
         sheet("workbench.settings-sync.copy-local-projects",body,[["workbench.settings-sync.copy-preview",async()=>{
           const ids=[...body.querySelectorAll('input:checked')].map(el=>el.value),res=await request('/copy/preview',{projectIds:ids},'POST'),op=crypto.randomUUID();
-          const pBody=node('p','settings-muted',readText("workbench.settings-sync.copy-summary",{projects:res.projects.length}));
-          sheet("workbench.settings-sync.copy-local-projects",pBody,[["workbench.settings-sync.copy-confirm",async()=>{await request('/copy/execute',{projectIds:ids,fingerprint:res.preview.fingerprint,operationId:op},'POST');load();}]]);
+          const pBody=node('div','');
+          pBody.append(node('p','',readText("workbench.settings-sync.copy-summary",{projects:quantity(res.projects.length),bytes:quantity(res.estimatedBytes)})));
+          for(const project of res.projects){
+            pBody.append(node('h3','',project.display_name));
+            for(const item of project.content)pBody.append(node('p','settings-muted',readText("workbench.settings-sync.copy-owner",{
+              title:item.title,count:quantity(item.objectCount),bytes:quantity(item.savedBytes+item.attachmentBytes),attachments:quantity(item.attachmentBytes)
+            })));
+          }
+          pBody.append(node('p','settings-muted',res.quota?readText("workbench.settings-sync.copy-quota",{bytes:quantity(res.quota.availableBytes)}):readText("workbench.settings-sync.copy-offline")));
+          if(res.quota?.exceedsAvailable)pBody.append(node('p','',readText("workbench.settings-sync.copy-low")));
+          copyNotes(pBody,res);
+          if(res.missingOwners.length){
+            pBody.append(node('p','settings-form-error',readText("workbench.settings-sync.copy-install")));
+            for(const name of res.missingOwners)pBody.append(node('p','settings-muted',name));
+            sheet("workbench.settings-sync.copy-local-projects",pBody,[]);
+            return;
+          }
+          if(res.preview.blockers.length){
+            pBody.append(node('p','settings-form-error',readText("workbench.settings-sync.copy-blocked",{count:quantity(res.preview.blockers.length)})));
+            sheet("workbench.settings-sync.copy-local-projects",pBody,[]);
+            return;
+          }
+          sheet("workbench.settings-sync.copy-local-projects",pBody,[["workbench.settings-sync.copy-confirm",async()=>{
+            const receipt=await request('/copy/execute',{projectIds:ids,fingerprint:res.preview.fingerprint,operationId:op},'POST');
+            const result=node('div','');
+            result.append(node('p','',readText("workbench.settings-sync.copy-ready")));
+            copyNotes(result,receipt);
+            sheet("workbench.settings-sync.copy-local-projects",result,[]);
+            await load();
+          }]]);
         }]]);
       }catch(failure){error.hidden=false;error.textContent=failure.message;}
     });

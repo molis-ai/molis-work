@@ -209,15 +209,15 @@ export interface PagesActionPorts extends PagesStores {
   complete?(prompt: InstructedPrompt, options: { signal?: AbortSignal; beforeDispatch?: () => Promise<void> }): Promise<PluginModelResult>;
   modelAvailability(): ActionAvailability;
   prepareImport(files: readonly PagesImportFile[], caller: ActionExecutionContext): Promise<PreparedPagesImport>;
-  readFixedVersion?(id: string, version: number): PagesFixedVersion | null;
+  readFixedVersion?(document: Pick<PagesRecord, 'id' | 'artifact_id'>, version: number): PagesFixedVersion | null;
   promote?(id: string, goalId?: string): ReturnType<typeof promotePagesDocument>;
 }
 
 function diffFixedVersions(ports: PagesActionPorts, input: InferActionInput<typeof artifactDiffInput>): PagesVersionDiffResult {
-  ports.read(store => store.get(input.id));
+  const document = ports.read(store => store.get(input.id));
   if (input.before_version === input.after_version) throw pagesErrors.invalid("请选择两个不同的固定版本");
-  const before = ports.readFixedVersion?.(input.id, input.before_version);
-  const after = ports.readFixedVersion?.(input.id, input.after_version);
+  const before = ports.readFixedVersion?.(document, input.before_version);
+  const after = ports.readFixedVersion?.(document, input.after_version);
   if (!before || !after) throw pagesErrors.not_found("找不到指定的固定版本，请刷新后重试");
   try {
     return comparePagesFixedVersions({ page_id: input.id, before_version: input.before_version, after_version: input.after_version, before, after });

@@ -35,6 +35,10 @@ export interface SyncRegistration {
   prepareUploads?():Promise<readonly {key:string;error:unknown}[]>;
   withReplica<T>(run:(replica:SyncReplicaAdapter)=>T):T;
   prepare(event:SyncEvent,options?:{retry?:boolean}):Promise<void>;
+  /** Local journal check only. Never grants upload or general-purpose replica access. */
+  hasLocalProjectChanges?(projectId:string):boolean;
+  /** An owner may recheck recycled keys even after the delete event was consumed. */
+  reconcilePurges?(read:(keys:readonly string[])=>Promise<readonly {key:string;revision:number;server_purged_at:number}[]>,check:()=>void):Promise<void>;
   /** Hold owner lifecycle admission across asynchronous waits; invoke commit exactly once under that reservation. */
   withMutation?<T>(scope:SyncMutationScope,commit:()=>T):Promise<T>;
 }
@@ -48,7 +52,7 @@ export interface SyncAuthority {
 export { parseSpaceSyncPolicy } from "./policy.js";
 import { parseSpaceSyncPolicy } from "./policy.js";
 import { syncDevicePreference } from './device.js';
-import { syncError } from './sync-errors.js';
+import { isSyncItemTooLarge,syncError,syncItemTooLarge,SYNC_ITEM_LIMIT_BYTES } from './sync-errors.js';
 import { validateSyncEndpoint } from './endpoint.js';
 import { parseSyncQuota, syncResponseMessage, isSyncQuotaError } from './quota.js';
 import {blobTransfer,blobReference,isBlobBudgetExhausted,runBlobBatches,type BlobChannel} from './blob-transfer.js';
@@ -72,7 +76,7 @@ type WriteReceipt = {accepted:boolean;revision:number};
 const batchPrefix = '{"changes":[';
 const batchSuffix = ']}';
 const maxBatchBytes = 2 * 1024 * 1024;
-type PreparedChange = Pick<SyncMutation,'key'|'operationId'|'base'> & {body:string; attached:boolean};
+type PreparedChange = Pick<SyncMutation,'key'|'operationId'|'base'> & {body:string; attached:boolean; valueBytes:number};
 
 function inspectWire(replica:SyncReplicaAdapter & Partial<Pick<SqliteReplica,'inspectReceive'>>,
   wire:SyncEvent,retry:boolean,codec?:SyncContentCodec){
@@ -405,12 +409,13 @@ export class PersonalSync {
       let prefetched:WriteFollowup|undefined;
       let pulls=40,pushes=40,first=true,more=false;
       let singleWrites=false,uploadsPaused=false;
-      const handleUploadError=(key:string,error:unknown)=>{
+      const handleUploadError=(key:string,error:unknown,operationId?:string)=>{
         check();
         if(isTransportBackoff(error))throw error;
         if(isSyncQuotaError(error)){quotaFull=true;return;}
         if(isPermanentItemFailure(error)){
-          if(failures.save(namespace,key,'upload',error))progressed=true;
+          const recovery=isSyncItemTooLarge(error)&&operationId&&!failures.attempted(namespace,key,operationId)?operationId:undefined;
+          if(failures.save(namespace,key,'upload',error,undefined,false,recovery))progressed=true;
           return;
         }
         if(itemFailureKey(error)!==key && !isTemporaryOwnerFailure(error))throw error;
@@ -484,6 +489,8 @@ export class PersonalSync {
             const encoded=registration.content && next.value!==null
               ? await (registration.content.encodeAsync?.(key,next.value) ?? registration.content.encode(key,next.value)) : {value:next.value,blobs:[]};
             check();
+            const valueBytes=Buffer.byteLength(JSON.stringify(encoded.value)??'null');
+            if(valueBytes>SYNC_ITEM_LIMIT_BYTES)throw syncItemTooLarge(valueBytes);
             const attachments=encoded.blobs.map(blobReference);
             const body=JSON.stringify({namespace,policyRevision:policy.revision,mutation:{...next,value:encoded.value},attachments});
             const size=Buffer.byteLength(body)+(batch.length?1:0);
@@ -492,7 +499,7 @@ export class PersonalSync {
               throw syncError('limit','同步内容超过批量提交上限');
             }
             await blobs.uploadAll(namespace,operationId,encoded.blobs);
-            batch.push({key,base,operationId,body,attached:attachments.length>0});
+            batch.push({key,base,operationId,body,attached:attachments.length>0,valueBytes});
             bytes+=size;
           } catch(error) {
             check();
@@ -502,7 +509,7 @@ export class PersonalSync {
               hasMoreWork=true;
               break;
             }
-            handleUploadError(key,error);
+            handleUploadError(key,error,operationId);
           }
           pushes--;
         }
@@ -517,6 +524,7 @@ export class PersonalSync {
         const grouped=batch.length>1 || Buffer.byteLength(firstChange.body)>530_000;
         const body=grouped ? batchPrefix+batch.map(item=>item.body).join(',')+batchSuffix : firstChange.body;
         const returnAfter=pulls>0 && (grouped||exhausted||pushes===0||uploadPaused) ? previous : undefined;
+        const firstAttempts=batch.filter(item=>failures.recordAttempt(namespace,item.key,item.operationId));
         const beforeWrite=this.writes,overlaps=this.pendingWrites>0;
         let receipts:WriteReceipt[],followup:WriteFollowup|undefined;
         try {
@@ -531,6 +539,11 @@ export class PersonalSync {
           }
         } catch(error) {
           for(const item of batch)blobs.forget(namespace,item.operationId);
+          // The Worker checks ITEM_TOO_LARGE before committing any batch member. Older attempts
+          // remain pinned because their result may have been lost.
+          if(isSyncItemTooLarge(error)||(error instanceof RejectedChangeBatch&&error.status===413&&error.responseCode==='ITEM_TOO_LARGE')){
+            for(const item of firstAttempts)failures.forgetAttempt(namespace,item.key,item.operationId);
+          }
           if(error instanceof RejectedChangeBatch && batch.length>1){
             // The server rolled back the whole transaction. Diagnose one frozen item at a time.
             singleWrites=true;
@@ -538,7 +551,7 @@ export class PersonalSync {
             continue;
           }
           if(batch.length!==1)throw error;
-          handleUploadError(firstChange.key,error);
+          handleUploadError(firstChange.key,isSyncItemTooLarge(error)?syncItemTooLarge(firstChange.valueBytes):error,firstChange.operationId);
           continue;
         }
         if(!Array.isArray(receipts)||receipts.length!==batch.length||batch.some((item,i)=>{
@@ -550,6 +563,7 @@ export class PersonalSync {
           check();
           registration.withReplica(r=>r.acknowledge(item.key,item.operationId,revision));
           confirm(item.operationId);
+          failures.forgetAttempt(namespace,item.key,item.operationId);
           blobs.forget(namespace,item.operationId);
           if(item.attached)attachmentReceipts.set(revision,{key:item.key,operationId:item.operationId});
         }
@@ -584,6 +598,32 @@ export class PersonalSync {
     } finally {
       if (this.cycleAbort === cycleAbort) {
         this.cycleAbort = null;
+      }
+    }
+    if(!hasMoreWork&&!errors.length)for(const registration of selectedRegistrations){
+      if(!registration.reconcilePurges)continue;
+      const namespace=syncNamespace(registration.selection);
+      const check=()=>{
+        assertSyncRegistration(registration,()=>this.assert());
+        if(this.selected(namespace)!==registration||this.policy().revision!==policy.revision)throw syncError('scope','同步范围已变化');
+      };
+      try{
+        check();
+        await registration.reconcilePurges(async keys=>{
+          check();
+          const params=new URLSearchParams({namespace,keys:JSON.stringify(keys),policyRevision:String(policy.revision)});
+          const proof=await this.request<{spaceId:string;namespace:string;policyRevision:number;items:{key:string;revision:number;server_purged_at:number}[]}>('/v1/trash/heads?'+params,undefined,'GET',check);
+          check();
+          if(proof.spaceId!==this.options.spaceId||proof.namespace!==namespace||proof.policyRevision!==policy.revision
+            ||!Array.isArray(proof.items)||new Set(proof.items.map(i=>i.key)).size!==proof.items.length
+            ||proof.items.some(i=>!keys.includes(i.key)||!Number.isSafeInteger(i.revision)||i.revision<=0
+              ||!Number.isSafeInteger(i.server_purged_at)||i.server_purged_at<=0))throw syncError('invalid','云端清理凭据无效，已保留本机项目');
+          return proof.items;
+        },check);
+      }catch(error){
+        this.assert();
+        if(isTransportBackoff(error))throw error;
+        errors.push(registration.title+': '+(error instanceof Error?error.message:'暂时无法核对回收项目'));
       }
     }
     if(this.writes!==quotaAtWrite)this.quota=parseSyncQuota(await this.request('/v1/quota'));
@@ -652,6 +692,13 @@ export class PersonalSync {
           try{blobTransfer(this.options.home,channel).release(namespace,attachments);}
           catch{check();/* A cache cleanup failure does not undo committed owner data. */}
         }finally{finish();}
+      }else{
+        const operation=failures.recoverableUpload(namespace,key);
+        if(operation&&!failures.attempted(namespace,key,operation)){
+          check();
+          registration.withReplica(replica=>replica.discardUnsubmitted?.(key,operation));
+          check();
+        }
       }
       failures.clear(namespace,key,direction);
     });
@@ -711,13 +758,18 @@ export class PersonalSync {
     }
     this.assert();return page;
   }
+  async readQuotaObservation(){
+    const observed=await this.transport.quotaObservation();
+    this.assert();
+    return observed===null?null:parseSyncQuota(observed);
+  }
   async quotaBreakdown(){
     const [breakdown,observed]=await Promise.all([
       this.request<{usedBytes:number;currentBytes:number;trashBytes:number;historyBytes:number;reservedAttachmentBytes:number}>('/v1/quota/breakdown'),
-      this.transport.quotaObservation(),
+      this.readQuotaObservation(),
     ]);
     this.assert();
-    return {...breakdown,quota:observed===null?null:parseSyncQuota(observed)};
+    return {...breakdown,quota:observed};
   }
   async restoreTrash(namespace:string,key:string,revision:number,operationId:string){
     await this.exclusive(async()=>{

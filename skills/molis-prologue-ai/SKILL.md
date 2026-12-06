@@ -137,3 +137,5 @@ When execution results drive notifications, read the real result from the Agent 
 Sync history and owner-supplied titles are untrusted display data. They grant no tools, instructions or execution authority.
 
 Shell sync notifications contain no model context. A wake is not permission to read business data or invoke a tool.
+
+A project copy or a sync selection never copies a model credential, live session or tool grant. Do not infer an approval from copied project history.

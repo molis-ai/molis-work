@@ -10,7 +10,7 @@ import { manifestWordResolver } from "./ui-text-provider.js";
 import type { PluginDueReminder, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { LocalSqliteStorage } from "@molis-ai/molis-work-storage";
 import type { OverviewLibrary } from "@molis-ai/molis-work-service-search";
-import { isHomePluginStoreRefusal, openHomePluginStore, readHomePluginInstallations } from "./home-plugin-store.js";
+import { isHomePluginStoreRefusal, openHomePluginStore, withReadOnlyHomePluginStore, readHomePluginInstallations } from "./home-plugin-store.js";
 import { hostLog } from "./host-log.js";
 import { pluginStopReason } from "./plugin-stop-words.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -219,7 +219,7 @@ export function partitionPluginMembershipChanged(home: string, pluginId: string,
  * Reads `partitionId`'s enabled built-in plugin keys read-only without creating `catalog.db` or waking any plugin: `undefined` when no catalog
  * exists, `null` when the catalog says the partition is not there. A catalog that cannot be read throws: that tells nothing of the partition.
  */
-function readPartitionReachSync(home: string, partitionId: string): ReadonlySet<string> | null | undefined {
+export function readPartitionReachSync(home: string, partitionId: string, scope: "active"|"copy-source"|"copy-target"="active"): ReadonlySet<string> | null | undefined {
   const catalogPath = path.join(home, "projects", "catalog.db");
   if (!existsSync(catalogPath)) return undefined;
   const storage = new LocalSqliteStorage(catalogPath, { readonly: true });
@@ -230,6 +230,14 @@ function readPartitionReachSync(home: string, partitionId: string): ReadonlySet<
       outputs_directory: path.join(home, "outputs"),
       plugins: BUILTIN_PLUGIN_REGISTRY,
     });
+    if(projects.recycle.isRecycled(partitionId)){
+      return scope==='copy-target'&&projects.recycle.isStagedCopy(partitionId)
+        ?new Set(projects.lifecycle.stagedCopyPlugins(partitionId)):null;
+    }
+    if(scope!=='active'){
+      const disabled=new Set(projects.query.disabledPartitionPlugins(partitionId));
+      return new Set(projects.query.projectPluginMembership(partitionId).plugins.filter(id=>!disabled.has(id)));
+    }
     return projectReachablePlugins({ projectPluginMembership: id => projects.query.projectPluginMembership(id) }, partitionId);
   } finally {
     storage.close();
@@ -336,6 +344,18 @@ export class PartitionPluginHost {
     return { definition, bindings, installId,
       record: () => this.closed ? null : pluginInstallRecords(this.installDatabase()).get(installId) };
   }
+
+  copyOwner(pluginId:string) {
+    const definition=(this.entries.get(pluginId)??this.groupEntries.get(pluginId))?.definition;
+    if(!definition?.partitionSync||definition.execution==='sandbox')return null;
+    const installId=installIdentity(definition.manifest);
+    return {definition,installId,bindings:definition.partitionSync,record:()=>{
+      if(this.closed)return null;
+      return withReadOnlyHomePluginStore(this.home,db=>pluginInstallRecords(db).get(installId))??null;
+    }};
+  }
+
+  copyPlugins():readonly string[]{return [...new Set([...this.entries.keys(),...this.groupEntries.keys()])];}
 
   /** The plugins run as their own (plugin, partition) instance. */
   plugins(): readonly string[] { return [...this.entries.keys()]; }

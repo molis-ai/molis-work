@@ -39,8 +39,6 @@ export type PluginFrameStyleFeature =
 
 /** What the workbench shell loads for one plugin: its views, styles and browser client. */
 export interface PluginWorkbenchRegistration {
-  /** A declared route accepting a task title from the person's capture control in the current workbench. */
-  readonly personalTaskCaptureRoute?: string;
   /** Asset cascade/initialization order, independent of navigation order in the Manifest. */
   readonly order: number;
   readonly contributions: readonly UiContribution[];

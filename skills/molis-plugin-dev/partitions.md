@@ -127,7 +127,7 @@ Read the installation’s own entries with `services.due.list({ cursor, page_siz
 
 到期回调用第二个参数的 `beforeEffect()` 复查权限，再把结果写进本分区业务库。通过 `{ reminder: { title, open } }` 返回用户原文和打开目标。工作中断时在提醒上加 `interrupted: true`，助理会按查看时的界面语言说明原因。宿主等待通知接收成功才确认交付。重复交付同一键与时间时读取已完成的业务结果。
 
-受保护的工作台页面用宿主已验证的本人会话读取任务。下例可放在工作台的个人空间组件内：
+受保护的工作台页面用宿主已验证的本人会话读取任务。个人空间首页的「所有项目的待办」就这样读：列出各可读空间里所有插件写的 `task` 行，按插件分组（总规范 §5.9 第 132 条），一行用插件 UUID 打开到它主人的页面（`?openPlugin=<plugin_uuid>&openItem=<row_id>`，页面按目录投影里的 `uuid` 找到这个插件）。写了 `task` 行就会出现，平台不只认某一个插件。下例可放在工作台的个人空间组件内：
 
 ```ts
 import type { OverviewReadResult } from "@molis-ai/molis-work-contracts/platform/plugin";

@@ -1,5 +1,4 @@
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { isDeliveredIntake, type PersonIntake } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { TextRef, UiViewDeclaration, UiViewIntakeEntries } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pluginTextOwner, resolveManifestText, type ManifestTextResolver } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -37,21 +36,34 @@ export interface PluginDirectoryEntry {
    * language: what removing that plugin would take from this one, said where a removal names its dependents.
    */
   readonly dependency_reasons?: Readonly<Record<string, string>>;
-  /** What its Manifest says it does with the platform's services, for a page that points at "the plugin that does this" without naming one. */
-  readonly offers?: readonly PluginOffer[];
+  /**
+   * The platform services its Manifest declares it uses, for a page that points at "the plugin that does this" without naming one:
+   * each service block it carries, by its Manifest key (`image_generation`, `connections`, `local_tools`…), and each permission it
+   * asks for (`sources:pull_connector`…). Read from the Manifest as written; the directory keeps no list of plugins or offers.
+   */
+  readonly uses?: readonly string[];
   readonly ui: { readonly views: readonly DirectoryView[] };
 }
-
-/** `image_generation`: it draws with the image service; `connector_sources`: it pulls what a connected account holds. */
-export const PLUGIN_OFFERS = ["image_generation", "connector_sources"] as const;
-export type PluginOffer = (typeof PLUGIN_OFFERS)[number];
 
 export type DirectoryView = Omit<UiViewDeclaration, "title_text"> & UiViewIntakeEntries;
 export type PluginDirectory = readonly PluginDirectoryEntry[];
 
+/**
+ * The Manifest blocks that ask for one of the platform's services (`services.*`): a plugin that carries one uses that service. These are
+ * keys of the Manifest contract, named once here for `uses`; no plugin and no page is named.
+ */
+const SERVICE_BLOCKS = ["connections", "connection_services", "integrations", "image_generation", "local_tools", "local_access", "owner_files",
+  "vcs", "reviews", "attention", "background", "events", "ports", "agent", "overview_projection", "person_settings", "sync"] as const satisfies readonly (keyof PluginManifest)[];
+
 export type DirectoryWordSource = Pick<PluginManifest, "plugin_uuid" | "name" | "name_text" | "summary" | "summary_text">
   & { readonly ui: Pick<PluginManifest["ui"], "views" | "locales">; readonly actions?: PluginManifest["actions"];
-    readonly permissions?: PluginManifest["permissions"]; readonly image_generation?: PluginManifest["image_generation"]; readonly dependencies?: PluginManifest["dependencies"] };
+    readonly permissions?: PluginManifest["permissions"]; readonly dependencies?: PluginManifest["dependencies"] }
+  & Partial<Pick<PluginManifest, (typeof SERVICE_BLOCKS)[number]>>;
+
+/** What `uses` holds for a Manifest: the service blocks it carries, then the permissions it asks for, each once. */
+function declaredUses(manifest: DirectoryWordSource): string[] {
+  return [...new Set([...SERVICE_BLOCKS.filter(block => manifest[block] !== undefined), ...(manifest.permissions ?? []).map(({ permission }) => permission)])];
+}
 
 /**
  * A person's intakes in Manifest order, with the station whose `create` declares one (contract-design §2.3, §2.4): the blank ones a
@@ -71,13 +83,12 @@ function personIntakes(manifest: DirectoryWordSource): { readonly intake: Person
  * running, stopped or only listed (a bundled package, a preview): its own keys by its Manifest's prefix (`pluginTextOwner`), its words only from
  * `resolve`, built from that plugin's own language files (S-84).
  */
-export function projectDirectoryWords(manifest: DirectoryWordSource, resolve?: ManifestTextResolver): Pick<PluginDirectoryEntry, "name" | "summary" | "offers" | "ui" | "dependency_reasons"> {
+export function projectDirectoryWords(manifest: DirectoryWordSource, resolve?: ManifestTextResolver): Pick<PluginDirectoryEntry, "name" | "summary" | "uses" | "ui" | "dependency_reasons"> {
   const owner = pluginTextOwner(manifest), copy: WordCopier = (original, ref) => resolveManifestText(owner, original, ref, resolve);
   // A plugin's intakes are placed on its first navigator or island view: where the home and 「从目标新建…」 open it.
   const intakes = personIntakes(manifest), launch = (manifest.ui.views ?? []).find(view => view.slot === "navigator" || view.slot === "island");
   const blank = intakes.find(({ intake, station }) => station && intake.accepts?.length === 0), started = intakes.find(({ intake }) => intake.start);
-  const offers: PluginOffer[] = [...(manifest.image_generation ? ["image_generation" as const] : []),
-    ...(manifest.permissions?.some(({ permission }) => permission === PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION) ? ["connector_sources" as const] : [])];
+  const uses = declaredUses(manifest);
   const views = (manifest.ui.views ?? []).map(declared => {
     const { title_text, ...view } = declared, own = declared === launch;
     const create = own && blank && { station: blank.station!, title: blank.intake.title, label: copy(blank.intake.title, blank.intake.title_text) };
@@ -88,7 +99,7 @@ export function projectDirectoryWords(manifest: DirectoryWordSource, resolve?: M
   // Only a reason the plugin worded for every language: its plain `reason` is one language and stays where it was written.
   const reasons = (manifest.dependencies ?? []).filter(dependency => dependency.reason_text).map(dependency => [dependency.plugin_uuid, copy(dependency.reason, dependency.reason_text)] as const);
   return { ...nameWords(manifest, copy),
-    ...(offers.length ? { offers } : {}), ...(reasons.length ? { dependency_reasons: Object.fromEntries(reasons) } : {}), ui: { views } };
+    ...(uses.length ? { uses } : {}), ...(reasons.length ? { dependency_reasons: Object.fromEntries(reasons) } : {}), ui: { views } };
 }
 
 /** What `pluginNameWords` reads of a Manifest: its name, summary and declared words (`ui.locales`, whose `text_prefix` keys them). */

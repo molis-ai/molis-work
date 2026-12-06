@@ -3798,6 +3798,7 @@
     "workbench.kit.tool-description.find-capabilities": "搜索当前工作范围内的业务能力。",
     "workbench.kit.tool-description.find-tools": "按名称补查工具的完整参数定义。",
     "workbench.kit.tool-description.follow-up-delegated-work": "给已委派的工作补充说明。",
+    "workbench.kit.tool-description.erase-from-memory": "抹掉用户某条记忆里的一段内容。",
     "workbench.kit.tool-description.forget-memory": "忘记用户的一条记忆。",
     "workbench.kit.tool-description.list": "列出本轮项目目录中的子目录与文件。",
     "workbench.kit.tool-description.list-mcp-resources": "列出本轮 MCP 服务提供的资源。",

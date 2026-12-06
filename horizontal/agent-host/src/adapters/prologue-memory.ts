@@ -3,7 +3,7 @@ import { candidateView, fromSdkMemoryMeta, memoryView, memoryPageView, toSdkMemo
 import { randomUUID } from "node:crypto";
 import type { PrologueEffects } from "./prologue-effects.js";
 import { agentErrors } from "../errors.js";
-import { redactText, screenInbound, createPrologueError, isPrologueError, type ExactRef, type Runtime, type MemoryCallerContext } from "@prologue/sdk";
+import { HARD_SECRET_PATTERNS, redactText, screenInbound, createPrologueError, isPrologueError, type ExactRef, type Runtime, type MemoryCallerContext } from "@prologue/sdk";
 import type { AgentMemoryCaller, AgentMemoryFormationContext, AgentMemoryMutation, AgentMemoryChange, AgentMemoryExecutionControl, AgentMemoryCapability, AgentMemoryEntry, AgentMemoryMeta } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 /**
@@ -233,7 +233,9 @@ export function createPrologueMemory(runtime: Runtime, effects: Pick<PrologueEff
       }),
       screen: async text => {
         const screened = screenInbound(text);
-        return { hold: screened.verdict === "hold", reasons: screened.reasons.map(reason => reason.rule), redacted: redactText(text) };
+        // The same list the runtime's memory content boundary refuses with (C-02), asked before a write so that refusal is named as such.
+        return { hold: screened.verdict === "hold", reasons: screened.reasons.map(reason => reason.rule), redacted: redactText(text),
+          vendor_key: HARD_SECRET_PATTERNS.some(({ pattern }) => pattern.test(text)) };
       },
       candidates: candidatesCapability(call, caller, next => facade(next, control)),
     };

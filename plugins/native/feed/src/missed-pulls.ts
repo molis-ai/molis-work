@@ -4,9 +4,12 @@ import {
   RUNS_MISSED_LIMIT, RUNS_UPCOMING_LIMIT,
   type ActionExecutionContext, type ActionHandlerBinding, type RunDecided, type RunDecision, type RunsOverview, type RunsWindow, type ScheduledRun,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import { OVERVIEW_ROW_LIMIT, OVERVIEW_TEXT_LIMITS, type PluginOverviewRows } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_TEXT_LIMITS, type PluginOverviewRows } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { sourceDeletedAt } from "./contract/sources.js";
 import type { FeedApplication } from "./application.js";
+
+/** How many missed and upcoming pulls Feed keeps in the overview: Feed's own choice (the platform sets no row limit, #2654). */
+const FEED_OVERVIEW_ROW_LIMIT = 500;
 
 /**
  * Feed's part in the menu-bar panel (resident-runtime-design §2.1): the sources' next scheduled pulls, and the pulls that came up more
@@ -92,11 +95,11 @@ export function writeFeedRunRows(rows: PluginOverviewRows, feed: FeedApplication
     return source.enabled && source.status !== "paused" && source.status !== "disconnected" && due && Date.parse(due) > now
       ? [{ row_id: missedPullRunId(source.source_id, due), title: title(source.name, source.source_id), due_at: due, updated_at: at, ...open(source.source_id) }] : [];
   });
-  const missed = feed.sources.missed.list(OVERVIEW_ROW_LIMIT, "").map(entry => ({ row_id: entry.run_id, title: title(entry.title, entry.source_id),
+  const missed = feed.sources.missed.list(FEED_OVERVIEW_ROW_LIMIT, "").map(entry => ({ row_id: entry.run_id, title: title(entry.title, entry.source_id),
     due_at: entry.due_at, updated_at: entry.missed_at, missed_at: entry.missed_at, ...open(entry.source_id) }));
   const distance = (due: string) => Math.abs(Date.parse(due) - now);
   const nearest = [...upcoming, ...missed].sort((a, b) => distance(a.due_at) - distance(b.due_at) || a.row_id.localeCompare(b.row_id));
-  for (const entry of nearest.slice(0, OVERVIEW_ROW_LIMIT)) {
+  for (const entry of nearest.slice(0, FEED_OVERVIEW_ROW_LIMIT)) {
     rows.upsert("scheduled_run", { ...entry, needs: ["network"] });
   }
 }

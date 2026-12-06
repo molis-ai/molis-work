@@ -540,16 +540,16 @@ test("T405-FULL-16 FULL16-A FULL16-B: item navigation preserves the original Pag
   const a = makePage("A"), b = makePage("B"), c = makePage("C"), d = makePage("D"); store.close();
   let holdSaves = false, heldStatus = 0, saveArrived!: () => void;
   const saveHeld = new Promise<void>(resolve => { saveArrived = resolve; });
-  const appearanceStreams = new Set<import("node:http").ServerResponse>();
-  const appearanceSources: string[] = [];
-  let peakAppearanceStreams = 0;
+  // The appearance reaches every pane over the shell's one event stream: the Home's only stream connection, whichever document leads it.
+  const shellStreams = new Set<import("node:http").ServerResponse>();
+  let peakShellStreams = 0, appearanceStreamAsked = false;
   const handlers = server.listeners("request"); server.removeAllListeners("request");
   server.on("request", (request, response) => {
-    if (request.method === "GET" && request.url === "/api/ui/appearance/events") {
-      appearanceStreams.add(response);
-      appearanceSources.push(new URL(request.headers.referer ?? "/", origin).search);
-      peakAppearanceStreams = Math.max(peakAppearanceStreams, appearanceStreams.size);
-      response.once("close", () => appearanceStreams.delete(response));
+    if (request.method === "GET" && request.url === "/api/ui/appearance/events") appearanceStreamAsked = true;
+    if (request.method === "GET" && request.url === "/api/events") {
+      shellStreams.add(response);
+      peakShellStreams = Math.max(peakShellStreams, shellStreams.size);
+      response.once("close", () => shellStreams.delete(response));
     }
     if (holdSaves && request.method === "POST" && new URL(request.url!, origin).pathname === `/projects/${projectId}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${a.id}`) {
       const end = response.end;
@@ -712,6 +712,7 @@ test("T405-FULL-16 FULL16-A FULL16-B: item navigation preserves the original Pag
   assert.equal((await layout()).panes.find(p => p.id === right)!.activeTabId, null, "a default plugin page still selects in place");
   // FSS-07: active and retained split surfaces update on the single connection, including after an in-page link.
   await evaluate(`history.replaceState(null, '', '#pages')`);
+  peakShellStreams = shellStreams.size;
   await evaluate(`molisWorkRequest('/api/ui/appearance', { body: {
     choice: { kind: 'selection', selection: { skin: { id: 'folio', revision: 1 }, font: { policy: 'follow-skin' }, mono: null } } } })`);
   await waitFor("document.documentElement.dataset.uiSkin==='folio@1'");
@@ -719,8 +720,8 @@ test("T405-FULL-16 FULL16-A FULL16-B: item navigation preserves the original Pag
   await aLeft.waitFor("document.documentElement.dataset.uiSkin==='folio@1'");
   await selectTab(bTab);
   await bRight.waitFor("document.documentElement.dataset.uiSkin==='folio@1' && document.querySelector('[data-pages-title]')?.value==='Item B'");
-  assert.equal(peakAppearanceStreams, 1, JSON.stringify(appearanceSources));
-  assert.ok(appearanceSources.every(source => !source.includes('workbenchPane=')), JSON.stringify(appearanceSources));
+  assert.equal(peakShellStreams, 1, "one stream connection carries the change to every pane");
+  assert.equal(appearanceStreamAsked, false, "no stream of the appearance's own");
   await browser.reloadPage();
   await waitFor(`document.querySelector(${JSON.stringify(ownerSelector(right!, bTab))})`);
   await evaluate(`document.querySelector(${JSON.stringify(ownerSelector(right!, bTab))}).dataset.full16Owner='right-b'`);

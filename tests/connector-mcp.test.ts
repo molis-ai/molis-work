@@ -509,7 +509,9 @@ for (const mode of ["callback", "manual"] as const) test(`ASC-09 MCP ${mode} pub
     const state = remote.authorize(started.authorization_url);
     const returnedUrl = `${prefix}/callback?state=${encodeURIComponent(state)}&code=valid-code`;
     const response = mode === "callback" ? await originalFetch(returnedUrl, { redirect: "manual" }) : await post(`${prefix}/complete`, { returned_url: returnedUrl });
-    assert.equal(response.status, mode === "callback" ? 302 : 200);
+    assert.equal(response.status, 200);
+    // The callback ends on a page of its own in the login's window, not on the settings page.
+    if (mode === "callback") assert.match(await response.text(), /data-connector-authorization-ended="connected"/u);
     assert.equal(connectorAuthorizationStatus(temp, started.authorization_id)?.status, "connected");
     const caller: ActionCallContext = { actor_id: "assistant:asc", project_id: null, audience: "agent", principal: { kind: "assistant" }, permissions: ["mcp:external", "connections:use"] };
     const actions = localHost.homeActionClient(), discovered = await actions.discover(caller);

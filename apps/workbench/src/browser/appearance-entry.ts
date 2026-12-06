@@ -2,7 +2,7 @@ import type { UiAppearanceChoice, UiAppearanceSelection, UiRequestFailure } from
 import type { WorkbenchAppearance } from "../appearance-document.js";
 import { mountAppearancePicker, sameSelection } from "./appearance-picker.js";
 import { mountDocumentAppearance, readDocumentAppearance } from "./appearance-view.js";
-import { readEventStream } from "./event-stream.js";
+import { subscribeShellEvents } from "./shell-event-stream.js";
 import { staleSignal } from "./stale-signal.js";
 
 const uiText = globalThis.t;
@@ -18,8 +18,8 @@ const ended = (error: unknown) => status(error) === 401 || status(error) === 403
 
 /**
  * The Home's appearance in this document (113 ⑩). A click puts a choice to use at once and the shared toast offers to undo it; every other
- * window rereads. The top-level document listens to the Home's change stream; a frame inside it rereads when the top says the appearance
- * changed (a stale signal carries nothing, so the frame's own authorized read is what it shows).
+ * window rereads. The top-level document hears the Home's `platform` frame for the appearance on the shell's one event stream; a frame
+ * inside it rereads when the top says the appearance changed (a stale signal carries nothing, so the frame's own authorized read is what it shows).
  */
 function mount(initial: WorkbenchAppearance): void {
   const request = globalThis.molisWorkRequest;
@@ -47,7 +47,7 @@ function mount(initial: WorkbenchAppearance): void {
 
   function failed(error: unknown): void {
     if (lifetime.signal.aborted) return;
-    if (ended(error)) { refused = true; stream.stop(); }
+    if (ended(error)) { refused = true; quiet(); }
     readError = uiText.text(refused ? "workbench.appearance-entry.pages-session-has-ended" : "workbench.appearance-entry.appearance-settings-unreadable");
     drawNotice();
   }
@@ -105,57 +105,35 @@ function mount(initial: WorkbenchAppearance): void {
   const restore = () => apply({ kind: "restore" });
   globalThis.molisWorkRestoreAppearance = restore;
 
-  // The top-level document hears the Home's changes and tells its frames; a frame waits to be told.
-  const stream = top ? changeStream() : { start() {}, stop() {} };
-  if (!top) signal.onStale(reading);
-  function changeStream() {
-    let connection: AbortController | undefined, retry: ReturnType<typeof setTimeout> | undefined, delay = 1000, connected = false;
-    const changed = () => { void reading().then(() => signal.notify()); };
-    async function connect(): Promise<void> {
-      if (connection || refused || document.hidden || lifetime.signal.aborted) return;
-      const mine = connection = new AbortController();
-      try {
-        const reply = await request<Response>(`${path}/events`, { method: "GET", control: true, as: "response",
-          signal: mine.signal, headers: { accept: "text/event-stream" } });
-        if (ended(reply)) { failed(reply); return; }
-        if (reply.status !== 200 || !reply.body) return;
-        await readEventStream(reply.body, {
-          message(_data, name) {
-            if (mine.signal.aborted) return;
-            delay = 1000;
-            // The first `ready` finds the page as it was drawn; a later one (a reconnect) may have missed changes.
-            if (name === "changed" || (name === "ready" && connected)) changed();
-            if (name === "ready") connected = true;
-          },
-        });
-      } catch { /* The next connection reads again. */ }
-      finally {
-        if (connection === mine) connection = undefined;
-        if (!mine.signal.aborted && !refused && !document.hidden) {
-          retry = setTimeout(() => { void connect(); }, delay);
-          delay = Math.min(15_000, delay * 2);
-        }
-      }
-    }
-    return {
-      start() { void connect(); },
-      stop() { clearTimeout(retry); connection?.abort(); connection = undefined; },
-    };
+  // The top-level document hears the Home's changes on the shell's one event stream and tells its frames; a frame waits to be told.
+  let stream: { close(): void } | undefined;
+  const changed = () => { void reading().then(() => signal.notify()); };
+  function listen(): void {
+    if (stream || refused || !top) return;
+    // A page drawn without the stream's cursor cannot replay what changed before it joined: it reads once on joining.
+    const fromCursor = Boolean(document.querySelector('meta[name="molis-work-event-cursor"]'));
+    let lost = !fromCursor;
+    stream = subscribeShellEvents({
+      frame(frame) {
+        if (frame.kind === "reset" || frame.kind === "platform" && frame.topic === "appearance") changed();
+      },
+      status(state) {
+        if (state === "lost") lost = true;
+        else if (state === "open" && lost) { lost = false; changed(); }
+      },
+    }, fromCursor);
+    if (!fromCursor) changed();
   }
-  document.addEventListener("visibilitychange", () => {
-    if (!top) return;
-    if (document.hidden) stream.stop();
-    else { void reading(); stream.start(); }
-  });
-  window.addEventListener("pagehide", () => { stream.stop(); lifetime.abort(); });
+  function quiet(): void { stream?.close(); stream = undefined; }
+  window.addEventListener("pagehide", () => { quiet(); lifetime.abort(); });
   window.addEventListener("pageshow", event => {
     // Account isolation can discard a cached document; the replacement page reads for itself.
     if (!event.persisted || globalThis.molisWorkAccountTransition?.preparing) return;
     lifetime = new AbortController();
     void reading();
-    stream.start();
+    listen();
   });
-  stream.start();
+  listen();
 
   document.addEventListener("click", event => {
     if (event.target instanceof Element && event.target.closest("[data-appearance-restore]")) restore();

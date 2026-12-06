@@ -163,7 +163,8 @@ export function createLocalWebCoreFactory(platform: LocalWebPlatform) {
       serverOptions.installationDiagnostics, createWorkbenchAppearancePorts(appearance));
     const { serveWorkbenchAsset } = composition;
     const controlToken = resolveWebControlToken(serverOptions);
-    const appearanceHttp = createAppearanceHttp(appearance, localHost, controlToken, serverOptions.assertAccountCurrent);
+    const appearanceHttp = createAppearanceHttp(appearance, localHost, controlToken, storageHome, serverOptions.assertAccountCurrent);
+    resources.push(["appearance-changes", () => appearanceHttp.close()]);
     const sessions = serverOptions.webSessions ?? new WebSessions(storageHome);
     const mutationKeys = new Map<string, LocalMutationState>();
     const webViewCache: MolisWorkWebViewCache = new Map();
@@ -260,7 +261,7 @@ export function createLocalWebCoreFactory(platform: LocalWebPlatform) {
     })))));
     // SSE is an active HTTP response, so stop its streams before close waits. The side panel's browser is asked to quit
     // at once, not when the last connection ends: a shutdown that is cut short still leaves its sign-ins written.
-    shutdown = awaitWebServerShutdown(server, () => { appearanceHttp.close(); im.stop(); sessions.revokeScope(controlToken); }, cleanup, async () => {
+    shutdown = awaitWebServerShutdown(server, () => { im.stop(); sessions.revokeScope(controlToken); }, cleanup, async () => {
       releaseTransport?.();
       if (ownsLocalHost) await localHost.close();
     });

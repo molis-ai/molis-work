@@ -4,11 +4,11 @@ import { LOCAL_WEB_BODY_BYTES } from "./web-http.js";
 import { AggregateSlices } from "./aggregate-slices.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { InvalidateTarget, InvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { isInvalidateTopic, mergeInvalidateTargets, type ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
+import { isInvalidateTopic, mergeInvalidateTargets, type PlatformShellTopic, type ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 
 type Invalidation = Extract<ShellEventFrame, { kind: "invalidate" }>;
 type Change = Omit<Invalidation, "seq">;
-type Word = Change | { kind: "attention" | "directory"; partition_id: string | null };
+type Word = Change | { kind: "attention" | "directory"; partition_id: string | null } | { kind: "platform"; partition_id: null; topic: PlatformShellTopic };
 type PendingChange = { target: InvalidateTarget; origin?: string; onlyIfChanged: boolean };
 /** A change as its owner raised it, before batching and the subject proof: for in-process caches, which disclose nothing. */
 export type RaisedChange = { readonly owner: RefreshOwner; readonly topics: readonly InvalidateTopic[]; readonly revision?: string };
@@ -150,6 +150,8 @@ export class ShellEvents {
   }
   directory(partition_id: string | null): void { this.publish({ kind: "directory", partition_id }); }
   attention(partition_id: string | null): void { this.publish({ kind: "attention", partition_id }); }
+  /** Home-wide platform state changed (appearance, sync status, a connection authorization): every page of this Home rereads its own. */
+  platform(topic: PlatformShellTopic): void { this.publish({ kind: "platform", partition_id: null, topic }); }
 
   invalidate(owner: RefreshOwner, input?: unknown, origin?: string, onlyIfChanged = false): void {
     let target = invalidationTarget(input);

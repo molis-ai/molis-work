@@ -69,27 +69,27 @@ async function openAndCloseCapture(tab: Pick<IssueBrowser, "evaluate">, wait: (e
   await wait("document.body.dataset.sideOpen === 'false'");
 }
 
+/**
+ * The appearance reaches every window over the shell's one event stream (B-09): `streams` are the Home's `/api/events` connections, by
+ * the page that opened each; `ownStreams` counts asks for a stream of the appearance's own, which no window makes any more.
+ */
 function observeAppearance(b: IssueBrowser) {
   const streams = new Map<ServerResponse, URL>();
-  const attention = new Map<ServerResponse, string>();
   const opened: URL[] = [], reads: Array<{ source: URL; status: number }> = [];
-  let onStream: ((response: ServerResponse, source: URL) => void) | undefined;
+  let onStream: ((response: ServerResponse, source: URL) => void) | undefined, ownStreams = 0;
   b.server.prependListener("request", (request, response) => {
     if (request.method !== "GET") return;
-    const { pathname, search } = new URL(request.url ?? "/", b.origin);
+    const { pathname } = new URL(request.url ?? "/", b.origin);
     const source = new URL(request.headers.referer ?? "/", b.origin);
-    if (pathname.endsWith("/api/events")) {
-      attention.set(response, pathname + search);
-      response.once("close", () => attention.delete(response));
-    }
-    if (pathname === appearance + "/events") {
+    if (pathname === "/api/events") {
       opened.push(source);
       streams.set(response, source);
       response.once("close", () => streams.delete(response));
       onStream?.(response, source);
-    } else if (pathname === appearance) response.once("finish", () => reads.push({ source, status: response.statusCode }));
+    } else if (pathname === appearance + "/events") ownStreams++;
+    else if (pathname === appearance) response.once("finish", () => reads.push({ source, status: response.statusCode }));
   });
-  return { streams, attention, opened, reads, onStream(callback: typeof onStream) { onStream = callback; } };
+  return { streams, opened, reads, ownStreams: () => ownStreams, onStream(callback: typeof onStream) { onStream = callback; } };
 }
 
 async function seedOutputFile(b: IssueBrowser, projectId: string) {
@@ -154,7 +154,7 @@ test("FSS-06 FSS-07 three Workbench windows with previously opened Issues still 
   const direct = await openOutputFile(t, b, workbench, file);
   await openAndCloseCapture(direct, direct.wait);
   assert.ok(traffic.opened.every(source => source.pathname === workbench), "opened Issues has no additional HTTP stream");
-  assert.ok(third > 0 && third <= 3 && traffic.streams.size <= 4);
+  assert.deepEqual([third, traffic.streams.size, traffic.ownStreams()], [1, 1, 0], "the windows share the shell's one stream; the appearance has none of its own");
   t.diagnostic(JSON.stringify({ third, fourth: traffic.streams.size, embeddedStreams: traffic.opened.filter(source => source.pathname !== workbench).length }));
 });
 
@@ -169,9 +169,7 @@ test("FSS-06 FSS-07 QEA-169 three chooser windows keep their selected project an
   const file = await seedOutputFile(b, b.projectId);
   singleHomeAccounts(b);
   const traffic = observeAppearance(b), chooserConnected = deferred();
-  traffic.onStream(() => {
-    if ([...traffic.streams.values()].filter(source => source.pathname === "/").length === 3) chooserConnected.resolve();
-  });
+  traffic.onStream(() => { if (traffic.streams.size === 1) chooserConnected.resolve(); });
 
   const card = `document.getElementById(${JSON.stringify(`row-${b.projectId}`)})`;
   const selected = `location.pathname === '/' && document.body.dataset.arrival === 'chooser'
@@ -188,15 +186,15 @@ test("FSS-06 FSS-07 QEA-169 three chooser windows keep their selected project an
   for (const chooser of choosers) {
     await openAndCloseCapture(chooser, chooser.wait);
     await chooser.evaluate(`window.originalChooserSide = ${issueDocument}`);
+    await chooser.wait("window.molisShellStreams?.size > 0");
   }
   await chooserConnected.promise;
 
   const chooserStreams = [...traffic.streams.values()].map(source => source.pathname + source.search);
   t.diagnostic(JSON.stringify({ chooserStreams }));
   const fourth = await openOutputFile(t, b, project + "/", file);
-  assert.deepEqual(chooserStreams, ["/", "/", "/"]);
-  assert.equal(traffic.streams.size, 4);
-  assert.deepEqual([...traffic.attention.values()], ["/api/events"], "these four windows share a single attention stream");
+  assert.deepEqual(chooserStreams, ["/"]);
+  assert.deepEqual([traffic.streams.size, traffic.ownStreams()], [1, 0], "these four windows share the shell's one stream; the appearance has none of its own");
   assert.ok(traffic.opened.every(source => source.pathname === "/" || source.pathname === project + "/"));
 
   const readsBeforeChange = traffic.reads.length;
@@ -219,11 +217,10 @@ test("FSS-07 FSS-27 a side view reads after the parent reconnects and applies ap
   const project = `/projects/${b.projectId}`, side = `/projects/${PERSONAL_SPACE_PROJECT_ID}/side/issues/capture`;
   const topPath = project + "/", directPath = side + "?standalone=1";
   singleHomeAccounts(b);
-  const traffic = observeAppearance(b), reconnected = deferred(), directConnected = deferred();
+  const traffic = observeAppearance(b), reconnected = deferred();
   let waitingForReconnect = false;
   traffic.onStream((_, source) => {
     if (waitingForReconnect && source.pathname === topPath) reconnected.resolve();
-    if (source.pathname === side && source.searchParams.has("standalone")) directConnected.resolve();
   });
 
   await b.setViewport(1440, 950);
@@ -237,7 +234,7 @@ test("FSS-07 FSS-27 a side view reads after the parent reconnects and applies ap
   await b.evaluate(`window.originalAppearanceSide = ${issueDocument}`);
   const direct = await openTab(t, b, directPath);
   assert.equal(await direct.evaluate("document.body.dataset.sideView"), "issues/capture", "a partition side view is named by plugin and view");
-  await directConnected.promise;
+  await direct.wait("window.molisShellStreams?.size > 0");
   const { targetInfo } = await b.command<{ targetInfo: { targetId: string } }>("Target.getTargetInfo", {}, b.sessionId);
   await b.command("Target.activateTarget", { targetId: targetInfo.targetId });
   const original = [...traffic.streams].find(([, source]) => source.pathname === topPath)?.[0];
@@ -273,7 +270,8 @@ test("FSS-07 FSS-27 a side view reads after the parent reconnects and applies ap
   assert.equal(await issue.frame.frameId(), frameId);
   assert.equal(await issue.ask(`$('${issueInput}').value`), draft);
   assert.ok(traffic.reads.some(({ source, status }) => source.pathname === side && !source.searchParams.has("standalone") && status === 200), "the embedded side reads through its own authorized document");
-  assert.ok(traffic.opened.every(source => source.pathname !== side || source.searchParams.has("standalone")));
+  assert.ok(traffic.opened.every(source => source.pathname !== side), "the embedded side opens no stream");
+  assert.equal(traffic.ownStreams(), 0, "the appearance has no stream of its own");
   await b.command("Fetch.disable", {}, b.sessionId);
   assert.deepEqual(transportErrors, []);
   const readsBeforeRetry = traffic.reads.length;

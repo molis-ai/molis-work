@@ -6,7 +6,7 @@
 
 ## 一次典型调用
 
-本人打开「能力包」：Host 的 `kit.catalog.list@1`（`system.kit`）把调用方和它自己的客户端交给 `gatherKit`。汇总处 `discover` 一次，按两个合同类型（`KIT_REPORT_INPUT_TYPE`、`KIT_REPORT_OUTPUT_TYPE`）挑出上报动作，并行各调一次（每个限 `KIT_REPORT_TIMEOUT_MS`）。插件安装服务给包头；技能、提示词与角色、Agent 工具、Characters、项目 MCP、连接 MCP、对外接入各报自己的条目；插件自己的上报者只报它安装里的提示词、角色与 MCP。汇总处盖章、拼包（角色下挂提示词，没有归属角色的挂在「个人助理」一行下；工具按包里角色的 `host_tools` 算），读出每个包是在用、要处理、停用、已卸载还是读不到。
+本人打开「能力包」：Host 的 `kit.catalog.list@1`（`system.kit`）把调用方和它自己的客户端交给 `gatherKit`。汇总处按两个合同类型（`KIT_REPORT_INPUT_TYPE`、`KIT_REPORT_OUTPUT_TYPE`）只列上报动作（宿主客户端给 `discoverMatching` 时只投影这些行，不列整个目录；别的客户端退回 `discover` 一次再挑），每次都现读谁在、谁可用，所以停用插件或收回授权在下一次汇总立刻看得到（C-09；汇总结果不缓存，因为条目里的用量与技能文件没有变化信号），并行各调一次（每个限 `KIT_REPORT_TIMEOUT_MS`）。插件安装服务给包头；技能、提示词与角色、Agent 工具、Characters、项目 MCP、连接 MCP、对外接入各报自己的条目；插件自己的上报者只报它安装里的提示词、角色与 MCP。汇总处盖章、拼包（角色下挂提示词，没有归属角色的挂在「个人助理」一行下；工具按包里角色的 `host_tools` 算），读出每个包是在用、要处理、停用、已卸载还是读不到。
 
 ## 从哪里读代码
 

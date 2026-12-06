@@ -243,8 +243,8 @@ test('T6 warm GET /api/sync polls open zero SQLite handles with the project owne
   }
 });
 
-test('T6 settings joins simultaneous catalog refreshes and invalidates on a local mutation', async t => {
-  const { LocalPersonalSync } = await import('@molis-ai/molis-work-app-local-host');
+test('T6 B-09 settings joins simultaneous catalog refreshes, invalidates on a local mutation and says so on the page bus', async t => {
+  const { LocalPersonalSync, onPlatformChange } = await import('@molis-ai/molis-work-app-local-host');
   const home=mkdtempSync(join(tmpdir(),'sync-directory-'));
   t.after(()=>rmSync(home,{recursive:true,force:true}));
   const space=personalStorageSpace('https://auth.example','fixture','alice');
@@ -258,12 +258,22 @@ test('T6 settings joins simultaneous catalog refreshes and invalidates on a loca
     discover:async()=>{calls++;await Promise.resolve();return [{...registration,title}];}},
     {home,check,available:()=>'',projectJournals:new Set()});
   t.after(()=>client.close());
+  const heard:string[]=[];
+  t.after(onPlatformChange(home,topic=>heard.push(topic)));
   await Promise.all([client.settingsStatus(),client.settingsStatus()]);
   assert.equal((await client.settingsStatus()).collections[0].title,'Before');
   assert.equal(calls,1);
   title='After';client.notifyLocalChange();
+  assert.deepEqual(heard,['sync'],'a change is said to the pages at once');
   assert.equal((await client.settingsStatus()).collections[0].title,'After');
   assert.equal(calls,2);
+  // A burst (a transfer reports every chunk) is said at most once a second, the last change always said.
+  client.notifyLocalChange();client.notifyLocalChange();
+  assert.deepEqual(heard,['sync']);
+  await new Promise(resolve=>setTimeout(resolve,1100));
+  assert.deepEqual(heard,['sync','sync']);
+  await new Promise(resolve=>setTimeout(resolve,1100));
+  assert.deepEqual(heard,['sync','sync'],'quiet once the changes stop');
   active=false;
   await assert.rejects(client.settingsStatus());
 });

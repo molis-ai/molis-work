@@ -111,8 +111,11 @@ export async function changeMcpActionAccess(home: string, host: MolisWorkLocalHo
       for (const offer of offers) if (keys.includes(offer.key)) { addDependency(offer.source); addDependency(offer.action); }
     }
   }
-  const accepted = await service.discover(context);
-  for (const view of views) assertGrantAvailable(view, accepted, context, all);
+  // Each action granted here is looked up on its own under the grants it would have, never the whole directory.
+  for (const view of views) {
+    const accepted = await service.discoverOne(context, { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
+    assertGrantAvailable(view, accepted, context, all);
+  }
   const saved = new Map(preference.action_grants.map(row => [actionGrantKey(row), row]));
   const read = new Map<string, McpActionGrantExpected>();
   for (const view of dependencies) {
@@ -134,8 +137,8 @@ export async function changeMcpActionAccess(home: string, host: MolisWorkLocalHo
   } }, read);
 }
 
-function assertGrantAvailable(view: ActionView, accepted: readonly ActionView[], context: ActionCallContext, all: readonly ActionView[]): void {
-  const state = accepted.find(row => row.capability_id === view.capability_id && row.version === view.version && row.provider.provider_id === view.provider.provider_id)?.availability;
+function assertGrantAvailable(view: ActionView, accepted: ActionView | undefined, context: ActionCallContext, all: readonly ActionView[]): void {
+  const state = accepted?.availability;
   if (state?.available) return;
   const isAllowed = (ref: { capability_id: string; version: number; provider_id?: string }) =>
     (context.allowed_actions ?? []).some(allowed => allowed.capability_id === ref.capability_id

@@ -200,6 +200,36 @@ test("a bundled plugin's earlier install moves to the build when the project sta
 test("SKC-10 S-skill-import cancellation during a Runtime replacement restores the old release without recording a failed new package", async () => {
   const original = createGithubIntegrationPlugin({ providerFor: () => provider });
   const repository = new MemoryPluginRuntimeRepository(), runtime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS });
+  let entered!: () => void, resume!: () => void, holdStop = false;
+  const reached = new Promise<void>(resolve => { entered = resolve; }), held = new Promise<void>(resolve => { resume = resolve; });
+  const old: PluginDefinition = {
+    ...original,
+    manifest: { ...original.manifest },
+    async stop(context) { if (holdStop) { holdStop = false; entered(); await held; } await original.stop?.(context); },
+  };
+  const supervisor = new PluginSupervisor(runtime);
+  await supervisor.start([{ definition: old }]);
+  const before = runtime.list()[0]!, oldDigest = pluginManifestDigest(old.manifest);
+  const writes: Array<{ digest: string; error: string | null }> = [];
+  const save = repository.save.bind(repository);
+  repository.save = record => { writes.push({ digest: record.manifest_digest, error: record.last_error_code }); save(record); };
+  const controller = new AbortController(), cancelled = new Error("cancelled upgrade");
+  const next: PluginDefinition = { ...original, manifest: { ...original.manifest, summary: "Other content under the same UUID" } };
+  holdStop = true;
+  try {
+    const pending = supervisor.upgrade(old.manifest.plugin_uuid, next, { assertCurrent: () => controller.signal.throwIfAborted() });
+    const rejected = assert.rejects(pending, error => error === cancelled);
+    await reached; controller.abort(cancelled); resume(); await rejected;
+    const restored = runtime.get(before.install_id);
+    assert.equal(restored.manifest_digest, oldDigest); assert.equal(restored.state, "running"); assert.equal(restored.last_error_code, before.last_error_code);
+    assert.equal(restored.installation_generation, before.installation_generation);
+    assert.ok(writes.every(row => row.digest === oldDigest && row.error === null), "no candidate digest or cancellation failure accounting was saved");
+  } finally { resume(); await runtime.stop(before.install_id); }
+});
+
+test("SKC-10 cancellation while starting a replacement rolls back to the old release without recording failure accounting", async () => {
+  const original = createGithubIntegrationPlugin({ providerFor: () => provider });
+  const repository = new MemoryPluginRuntimeRepository(), runtime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS });
   const old: PluginDefinition = { ...original, manifest: { ...original.manifest } };
   const supervisor = new PluginSupervisor(runtime);
   await supervisor.start([{ definition: old }]);
@@ -208,7 +238,7 @@ test("SKC-10 S-skill-import cancellation during a Runtime replacement restores t
   repository.save = record => { writes.push({ error: record.last_error_code }); save(record); };
   let entered!: () => void, resume!: () => void;
   const reached = new Promise<void>(resolve => { entered = resolve; }), held = new Promise<void>(resolve => { resume = resolve; });
-  const controller = new AbortController(), cancelled = new Error("cancelled upgrade");
+  const controller = new AbortController(), cancelled = new Error("cancelled upgrade start");
   const next: PluginDefinition = { ...original, manifest: { ...original.manifest, summary: "Other content under the same UUID" },
     async start(context) { entered(); await held; return original.start(context); } };
   try {

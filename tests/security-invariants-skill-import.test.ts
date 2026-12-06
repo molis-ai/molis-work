@@ -81,7 +81,8 @@ async function harness(hooks: { installed?(): Promise<void>; committing?(): Prom
       await hooks.installed?.();
       const record = scope === "project" ? recordsFor(project).find(item => item.plugin_id === pluginId) : undefined;
       return record && packages.load(pluginId, record.package_digest).packaged;
-    } });
+    },
+    ...(hooks.installed ? { activeScenes: async () => { await hooks.installed!(); return new Map(); } } : {}) });
   actions.registerProvider(pluginInstallProvider(install, importer));
   const control: ActionExecutionContext = { ...who, call_id: "skill-import-test", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...PLUGIN_INSTALL_PERMISSIONS, SKILLS_MANAGE_PERMISSION],
     user_action: { source: "web", conversation_ref: "test", message_ref: "confirm" }, beforeEffect: async () => undefined };
@@ -246,23 +247,26 @@ test("SKC-10 S-skill-import more Skills than one package holds are refused, not 
   } finally { await h.done(); }
 });
 
-test("SKC-10 S-skill-import CLI pack-content packs a folder of Skills with the same packer as the import, refuses a link, and emits an installable package", async () => {
+test("SKC-10 S-skill-import CLI pack packs a folder of Skills with the same packer as the import, refuses a link, and emits an installable package", async () => {
   const h = await harness();
   try {
-    const folder = join(h.root, "pack"), output = join(h.root, "out.json"), lines: string[] = [];
-    await writeSkill(folder, "notes", good("notes"), { "references/template.md": "## 模板\n" });
+    const folder = join(h.root, "pack"), skillsDir = join(folder, "skills"), output = join(h.root, "out.json"), lines: string[] = [];
+    await writeSkill(skillsDir, "notes", good("notes"), { "references/template.md": "## 模板\n" });
     const out = { stdout: (value: string) => lines.push(value), stderr: (value: string) => lines.push(value) };
-    const options = ["--plugin-id", "aa3e670a-4aa5-43ff-869d-b039ad24b771", "--name", "打包的技能", "--publisher-id", "example"];
-    // `--scope home` packs the person's own Skill pack, a member of every partition (user decision 2026-11-28); any other scope is refused.
-    assert.equal(await runPluginCli(["pack-content", folder, join(h.root, "personal.json"), ...options, "--scope", "home"], out), 0, lines.join(""));
+    const options = { plugin_uuid: "aa3e670a-4aa5-43ff-869d-b039ad24b771", name: "打包的技能", publisher_id: "example" };
+    // `scope: "home"` packs the person's own Skill pack, a member of every partition (user decision 2026-11-28); any other scope is refused.
+    await writeFile(join(folder, "pack-content.json"), JSON.stringify({ ...options, scope: "home" }));
+    assert.equal(await runPluginCli(["pack", folder, join(h.root, "personal.json")], out), 0, lines.join(""));
     const personal = JSON.parse(await readFile(join(h.root, "personal.json"), "utf8")) as PluginPackageBundle;
     assert.deepEqual(parseContentPackage(personal.payload).manifest.runtime, { scope: "home" });
     lines.length = 0;
-    assert.equal(await runPluginCli(["pack-content", folder, join(h.root, "scoped-elsewhere.json"), ...options, "--scope", "elsewhere"], out), 1);
-    assert.match(lines.join(""), /scope 只能是 project 或 home/u);
+    await writeFile(join(folder, "pack-content.json"), JSON.stringify({ ...options, scope: "elsewhere" }));
+    assert.equal(await runPluginCli(["pack", folder, join(h.root, "scoped-elsewhere.json")], out), 1);
+    assert.match(JSON.parse(lines.join("")).message, /scope 只能是 "project" 或 "home"/u);
     assert.equal(existsSync(join(h.root, "scoped-elsewhere.json")), false, "nothing is written");
     lines.length = 0;
-    assert.equal(await runPluginCli(["pack-content", folder, output, ...options], out), 0, lines.join(""));
+    await writeFile(join(folder, "pack-content.json"), JSON.stringify(options));
+    assert.equal(await runPluginCli(["pack", folder, output], out), 0, lines.join(""));
     const bundle = JSON.parse(await readFile(output, "utf8")) as PluginPackageBundle;
     assert.deepEqual(parseContentPackage(bundle.payload).manifest.methods!.map(method => method.skill_id), ["notes"]);
     assert.equal(parseContentPackage(bundle.payload).manifest.runtime, undefined, "packed for a project's partition");
@@ -272,9 +276,9 @@ test("SKC-10 S-skill-import CLI pack-content packs a folder of Skills with the s
       publisher: { publisher_id: "example" }, skills: [skillFromFolder(files)] }), bundle.payload);
     assert.equal(parsePluginPackage(bundle).payload.manifest.plugin_uuid, bundle.payload.manifest.plugin_uuid);
 
-    await symlink(join(folder, "notes", "SKILL.md"), join(folder, "notes", "references", "again.md"));
+    await symlink(join(skillsDir, "notes", "SKILL.md"), join(skillsDir, "notes", "references", "again.md"));
     lines.length = 0;
-    assert.equal(await runPluginCli(["pack-content", folder, join(h.root, "out-2.json"), ...options], out), 1);
+    assert.equal(await runPluginCli(["pack", folder, join(h.root, "out-2.json")], out), 1);
     assert.match(lines.join(""), /符号链接/u);
     assert.equal(existsSync(join(h.root, "out-2.json")), false, "nothing is written");
   } finally { await h.done(); }

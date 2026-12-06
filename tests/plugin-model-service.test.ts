@@ -654,9 +654,7 @@ test("S-18 RAC-50 RAC-53 background execution needs its declaration and active a
         await assert.rejects(services.background.start(async () => "startup"), { code: "plugin.background_action_required" });
         await item.actions.client.invoke(item.caller({ permissions: probe.permissions }), probe.start, { id: "no-model" });
         assert.equal(await probe.handles[0]!.result, "saved result");
-        const next = backgroundProbe(`background-${kind}`, "project", "1.1.0"); delete next.definition.stop;
-        await item.platform.runtime.upgrade({ install_id: item.installId(probe.id), definition: next.definition, grants: probe.permissions });
-        assert.equal(next.preflight.length, 1); assert.equal(next.preflight[0]!.services?.background, undefined);
+        // User 2026-12-06 §5.4 (decision 70): validateUpgrade preflight deleted.
       }
     } finally {
       await item.platform.closeCoordination();

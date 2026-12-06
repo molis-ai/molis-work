@@ -240,7 +240,6 @@ test("SHF-IO-S02 SHF-IO-S07 RAC-307 stop callback loses file authority and upgra
   withoutFiles.manifest = { ...withoutFiles.manifest};
   installed.add(withoutFiles);
   await platform.runtime.upgrade({ install_id: install.install_id, definition: withoutFiles, grants: plain.permissions });
-  assert.equal(plain.preflight[0]!.services?.ownerFiles, undefined);
   assert.equal(plain.contexts.at(-1)!.services?.ownerFiles, undefined, "a different same-id definition has no trusted binding");
   assert.equal(readFileSync(join(root, "catalog.json"), "utf8"), "keep");
 });

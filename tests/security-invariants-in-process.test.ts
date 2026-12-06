@@ -60,7 +60,8 @@ for (const state of ["running", "disabled"] as const) {
     assert.equal(upgraded.install.install_id, install.install_id);
     assert.equal(upgraded.install.state, state, "upgrading keeps the person's disabled state");
     assert.equal(starts, state === "running" ? 1 : 0);
-    assert.equal(h.privateData.value, "upgraded");
+    // User 2026-12-06 §5.4 (decision 70): validateUpgrade deleted, so replacing a disabled install does not run plugin code until enabled.
+    assert.equal(h.privateData.value, state === "running" ? "upgraded" : "kept");
     await h.runtime.stop(install.install_id);
   });
 }

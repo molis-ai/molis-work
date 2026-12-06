@@ -31,7 +31,7 @@ export interface FeedOutRuleWrite {
 
 type Row = Record<string, unknown>;
 
-/** The out rules table, as one current schema; Feed declares it as its project database (`FEED_PROJECT_DATABASE`). */
+/** The out rules table, as one current schema; Feed declares it in its partition database (`FEED_DATABASE`). */
 export const FEED_OUT_RULES_SCHEMA_SQL = `
     CREATE TABLE IF NOT EXISTS feed_out_rules (
       rule_id TEXT NOT NULL,

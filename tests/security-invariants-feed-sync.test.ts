@@ -2,22 +2,37 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {join} from 'node:path';
 import { FeedModule, SignalsModule, fromProjectConnection } from '@molis-ai/molis-work-plugin-feed/store';
-import { feedManifest, createFeedSyncBindings, feedOwnedAttention } from '@molis-ai/molis-work-plugin-feed';
-import {AttentionModule} from '@molis-ai/molis-work-module-attention-resumption';
-import {createContextLedger} from '@molis-ai/molis-work-module-context-ledger';
-import {personalStorageSpace,createEvidenceContentStore,createLazyFileSecretStore} from '@molis-ai/molis-work-storage';
-import {projectPluginSyncFixture} from './fixtures/project-plugin-sync.js';
-import {feedLedgerPort } from './fixtures/feed-ledger.js';
+import { FEED_PLUGIN_ID, feedManifest, createFeedSyncBindings } from '@molis-ai/molis-work-plugin-feed';
+import { partitionPluginScope } from '@molis-ai/molis-work-app-local-host';
+import { createContextLedger } from '@molis-ai/molis-work-module-context-ledger';
+import { LocalSqliteStorage, personalStorageSpace, createEvidenceContentStore, createLazyFileSecretStore } from '@molis-ai/molis-work-storage';
+import { partitionPluginSyncFixture } from './fixtures/project-plugin-sync.js';
+import { feedLedgerPort } from './fixtures/feed-ledger.js';
 
 function fixture(){
  let effects=0,authorized=true;
  const authorize=()=>{if(!authorized)throw new Error('lease revoked');};
- const owner=projectPluginSyncFixture({space:personalStorageSpace('https://auth.example','work','user'),projectId:'project',manifest:feedManifest,bindings:createFeedSyncBindings,collectionId:'messages',authorize});
- const {db,home}=owner,sql=fromProjectConnection(db);
- const attention=new AttentionModule(db,{exists:()=>true}),signals=new SignalsModule(sql);
- const feed=new FeedModule(sql,feedOwnedAttention(attention),{ledger:feedLedgerPort(createContextLedger(db,{authorize:()=>true})),eventSink(){effects++;}});
+ const owner=partitionPluginSyncFixture({space:personalStorageSpace('https://auth.example','work','user'),projectId:'project',manifest:feedManifest,bindings:createFeedSyncBindings,collectionId:'messages',authorize});
+ const {home}=owner;
+ const scope=partitionPluginScope(home,'project',FEED_PLUGIN_ID,`${FEED_PLUGIN_ID}-test`);
+ const storage=new LocalSqliteStorage(scope.libraryPath()), db=storage.db, sql=fromProjectConnection(db);
+ const attention={
+  query:{
+   list:()=>(db.prepare('SELECT * FROM molis_attention_entries').all()),
+   get:()=>{throw new Error('unused');},
+   findForSubject:()=>[],
+  },
+  commands:{
+   create:()=>{throw new Error('unused');},
+   ensureFeedItem:()=>{throw new Error('unused');},
+   setStatus:()=>{throw new Error('unused');},
+   deleteSubject:()=>0,
+  },
+ };
+ const signals=new SignalsModule(sql);
+ const feed=new FeedModule(sql,attention as never,{ledger:feedLedgerPort(createContextLedger(db,{authorize:()=>true})),eventSink(){effects++;}});
  const content=createEvidenceContentStore({secretStore:createLazyFileSecretStore(home),rootDirectory:join(home,'security','evidence')});
- return {...owner,feed,attention,signals,content,codec:owner.content!,deny(){authorized=false;},effects:()=>effects};
+ return {...owner,db,feed,attention,signals,content,codec:owner.content!,deny(){authorized=false;},effects:()=>effects,close(){try{storage.close();}finally{owner.close();}}};
 }
 function seed(f:ReturnType<typeof fixture>){
  const text='Saved original 🙂\n'.repeat(17000),ref=f.content.write(text).contentRef,at='2026-10-18T00:00:00.000Z';

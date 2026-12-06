@@ -32,7 +32,7 @@ import {
 import { createSingleHomeTestWebServer as createBaseMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";
-import { createLocalFeedApplication } from "./fixtures/feed-library.js";
+import { createLocalFeedApplication, feedDatabaseOf } from "./fixtures/feed-library.js";
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
 
 const WEB_TEST_CONTROL_TOKEN = "molis-work-web-test-control-token-0123456789abcdef";
@@ -245,14 +245,15 @@ function addProjectFeedItem(
   const now = "2026-08-29T10:00:00.000Z";
   const inbox = Boolean(options.openInbox);
   try {
-    store.db.prepare(`
+    const feedDb = feedDatabaseOf(store.db, project.project_id);
+    feedDb.prepare(`
       INSERT INTO feed_sources (
         source_id, kind, name, description, status, enabled, item_count,
         origin, last_sync_at, last_outcome, last_error_code, imported_at, updated_at
       ) VALUES (?2, ?3, ?4, '测试来源', 'active', 1, 1,
         'molis_work', ?5, 'completed', NULL, ?5, ?5)
     `).run(project.project_id, inbox ? "source-test-inbox" : "source-test", inbox ? "github" : "rss", inbox ? "GitHub" : "测试 RSS", now);
-    store.db.prepare(`
+    feedDb.prepare(`
       INSERT INTO feed_items (
         item_id, source_id, kind, title, summary, body,
         source_kind, source_label, external_id, url, origin_status, priority,
@@ -276,14 +277,14 @@ function addProjectFeedItem(
       now,
     );
     if (inbox) {
-      createLocalFeedApplication(store.db).ensureInboxEntryForFeedItem(
+      createLocalFeedApplication(store.db, undefined, project.project_id).ensureInboxEntryForFeedItem(
         project.project_id,
         itemId,
         "source_rule",
         { rule_id: "desktop-tui-fixture" },
       );
     }
-    store.db.prepare(`
+    feedDb.prepare(`
       INSERT INTO feed_materials (
         material_id, item_id, canonical_url, title, source_name,
         published_at, preview, content_hash, provenance_json,
@@ -830,7 +831,7 @@ test("a compound parent Goal offers no terminal, and the work-terminal routes st
 
     const completionStore = new LocalProjectDatabase(fixture.project.database_path);
     try {
-      completionStore.db
+      new GoalProjectApplication(completionStore).goalsStore.db
         .prepare("UPDATE goals SET fulfillment_state = 'satisfied' WHERE goal_id IN (?, ?)")
         .run("TUI-CHILD", "TUI-PARENT");
       // This test-only fixture mutation bypasses the coordinator, so publish a
@@ -974,7 +975,9 @@ test("Feed Item actions create one bound Goal and expose its source context to t
 
     const store = new LocalProjectDatabase(fixture.project.database_path);
     try {
-      const binding = store.db.prepare(`
+      const goalsApp = new GoalProjectApplication(store);
+      const feedDb = feedDatabaseOf(store.db, fixture.project.project_id);
+      const binding = goalsApp.goalsStore.db.prepare(`
         SELECT source_type, source_ref, state FROM input_bindings
         WHERE goal_id = ?
       `).get(promotedBody.goal_id) as {
@@ -987,20 +990,20 @@ test("Feed Item actions create one bound Goal and expose its source context to t
         source_ref: "",
         state: "confirmed",
       });
-      const receipt = new GoalProjectApplication(store).goalInputs.list()
+      const receipt = goalsApp.goalInputs.list()
         .find((input) => input.goal_id === promotedBody.goal_id);
       assert.equal(receipt?.source_ref, "feed-item:feed-item-test");
       assert.equal(receipt?.state, "confirmed");
-      const item = store.db.prepare(`
+      const item = feedDb.prepare(`
         SELECT disposition, read_at FROM feed_items WHERE item_id = ?
       `).get("feed-item-test") as {
         disposition: string;
         read_at: string | null;
       };
       assert.equal(item.disposition, "promoted");
-      assert.equal((store.db.prepare("SELECT name FROM pragma_table_info('feed_items')").all() as Array<{ name: string }>)
+      assert.equal((feedDb.prepare("SELECT name FROM pragma_table_info('feed_items')").all() as Array<{ name: string }>)
         .some((column) => column.name === "linked_goal_id"), false, "Feed 不再保存第二份关联事实");
-      assert.equal(createLocalFeedApplication(store.db).findLinkedGoalItem(fixture.project.project_id, promotedBody.goal_id)?.item_id, "feed-item-test");
+      assert.equal(createLocalFeedApplication(store.db, undefined, fixture.project.project_id).findLinkedGoalItem(fixture.project.project_id, promotedBody.goal_id)?.item_id, "feed-item-test");
       assert.equal(item.read_at, readBody.item.read_at);
     } finally {
       store.close();
@@ -1492,23 +1495,25 @@ test("Inbox Message save and promote survives a Web restart without duplicating 
 
   const store = new LocalProjectDatabase(fixture.project.database_path);
   try {
-    const item = store.db.prepare(`
+    const goalsApp = new GoalProjectApplication(store);
+    const feedDb = feedDatabaseOf(store.db, fixture.project.project_id);
+    const item = feedDb.prepare(`
       SELECT disposition, read_at FROM feed_items
       WHERE item_id = ?
     `).get(itemId) as {
       disposition: string;
       read_at: string | null;
     };
-    const goal = store.db.prepare(`
+    const goal = goalsApp.goalsStore.db.prepare(`
       SELECT title FROM goals WHERE goal_id = ?
     `).get(goalId) as { title: string };
-    const bindings = new GoalProjectApplication(store).goalInputs.list()
+    const bindings = goalsApp.goalInputs.list()
       .filter((input) => input.goal_id === goalId && input.source_type === "feed_item" && input.source_ref === `feed-item:${itemId}`);
-    const materialCount = store.db.prepare(`
+    const materialCount = feedDb.prepare(`
       SELECT COUNT(*) AS count FROM feed_materials WHERE item_id = ?
     `).get(itemId) as { count: number };
     assert.deepEqual(item, { disposition: "promoted", read_at: null });
-    assert.equal(createLocalFeedApplication(store.db).findLinkedGoalItem(fixture.project.project_id, goalId, itemId)?.linked_goal_id, goalId);
+    assert.equal(createLocalFeedApplication(store.db, undefined, fixture.project.project_id).findLinkedGoalItem(fixture.project.project_id, goalId, itemId)?.linked_goal_id, goalId);
     assert.equal(goal.title, "处理 Feed Item：需要处理的 Inbox Message");
     assert.equal(bindings.length, 1);
     assert.equal(materialCount.count, 1);

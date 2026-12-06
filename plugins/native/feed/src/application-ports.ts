@@ -4,6 +4,7 @@ import type { FeedApi } from "./contract/feed.js";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ListenerCheckpoint, ListenerRunRecord } from "./contract/listener.js";
 import type { FeedArtifactProducer, FeedOutRuleStore } from "./out-rules.js";
+import type { FeedItemRecord, FeedOutRuleRecord } from "./projection.js";
 import type { FeedSourceHistory } from "./source-history.js";
 import type { FeedAttentionPort } from "./store/items/types.js";
 import type { FeedChange } from "./refresh.js";
@@ -21,6 +22,8 @@ export interface FeedApplicationPorts {
   readonly feed: FeedApi;
   readonly outRules?: FeedOutRuleStore;
   readonly artifacts?: FeedArtifactProducer;
+  /** Defers artifact capture until after Feed's own WAL DB transaction commits (`113-4`, pure WAL, zero cross-DB ATTACH). */
+  readonly deferCapture?: (item: FeedItemRecord, matched: readonly FeedOutRuleRecord[]) => void;
   /** Evidence bodies and search records outside the project database; without it a deleted source leaves them in place. */
   readonly history?: FeedSourceHistory;
   readonly captureJudgment?: (item: { project_id: string; item_id: string; rule_ids: string[] }, caller?: ActionCallContext) => Promise<void>;

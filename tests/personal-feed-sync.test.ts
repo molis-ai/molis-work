@@ -19,6 +19,7 @@ import {
   createLazyFileSecretStore,
   runWithMolisWorkHome,
 } from '@molis-ai/molis-work-storage';
+import { feedDatabaseOf } from './fixtures/feed-assembly.js';
 import { feedLedgerPort } from './fixtures/feed-ledger.js';
 import { personalSyncFixture } from './fixtures/personal-sync-coordinator.js';
 import { runtimePersonalSync } from './fixtures/runtime-personal-sync.js';
@@ -37,7 +38,7 @@ test('PERSAF-05 incoming Feed content cannot re-enable an explicitly removed plu
     catalog.removeProjectPlugin({project_id:project.project_id,plugin_id:'feed',actor_id:'alice'});return value;
   });
   const writer=new LocalProjectDatabase(project.database_path);let ruleId:string;
-  try{ruleId=new FeedOutRuleStore(fromProjectConnection(writer.db)).create(project.project_id,{name:'User choice is retained',match:{contains:'fact'},enabled:false}).rule_id;}finally{writer.close();}
+  try{ruleId=new FeedOutRuleStore(fromProjectConnection(feedDatabaseOf(writer.db, project.project_id))).create(project.project_id,{name:'User choice is retained',match:{contains:'fact'},enabled:false}).rule_id;}finally{writer.close();}
   const a=await runtimePersonalSync(f.homes[0],f.space),b=await runtimePersonalSync(f.homes[1],f.space);f.closeWith(a.close);f.closeWith(b.close);
   const collection=feedManifest.sync!.collections.find(row=>row.id==='capture_rules')!;
   await a.sync.save({...a.sync.policy(),selections:[{plugin_uuid:feedManifest.plugin_uuid,collection_id:collection.id}]});
@@ -47,12 +48,12 @@ test('PERSAF-05 incoming Feed content cannot re-enable an explicitly removed plu
     assert.equal(availableProjectPluginIds(catalog.listProjectPlugins(project.project_id)).has('feed'),false);
   });
   const disabled=new LocalProjectDatabase(target.database_path);
-  try{assert.throws(()=>new FeedOutRuleStore(fromProjectConnection(disabled.db)).get(project.project_id,ruleId));}finally{disabled.close();}
+  try{assert.throws(()=>new FeedOutRuleStore(fromProjectConnection(feedDatabaseOf(disabled.db, project.project_id))).get(project.project_id,ruleId));}finally{disabled.close();}
   await b.withCatalog({homeDirectory:f.homes[1]},catalog=>catalog.addProjectPlugin({project_id:project.project_id,plugin_id:'feed',actor_id:'alice'}));
   await b.host.closeProject(molisWorkHostProjectReference({databasePath:target.database_path,projectId:project.project_id}));
   await b.openProjects();await b.sync.run();assert.equal(b.sync.status().error,null);
   const received=new LocalProjectDatabase(target.database_path);
-  try{assert.equal(new FeedOutRuleStore(fromProjectConnection(received.db)).get(project.project_id,ruleId).name,'User choice is retained');}finally{received.close();}
+  try{assert.equal(new FeedOutRuleStore(fromProjectConnection(feedDatabaseOf(received.db, project.project_id))).get(project.project_id,ruleId).name,'User choice is retained');}finally{received.close();}
 });
 
 function withBlobTransport(base: typeof fetch): typeof fetch {
@@ -295,7 +296,8 @@ test('P0-09 synced Feed evidence registers Home ledger holds so another project 
   const seedSourceAndItem = (databasePath: string, projectId: string, sourceId: string, itemExternalId: string) => {
     const db = new LocalProjectDatabase(databasePath);
     try {
-      const sql = fromProjectConnection(db.db);
+      const feedDb = feedDatabaseOf(db.db, projectId);
+      const sql = fromProjectConnection(feedDb);
       const sources = new SourcesModule(sql);
       sources.commands.save({
         project_id: projectId,
@@ -320,7 +322,7 @@ test('P0-09 synced Feed evidence registers Home ledger holds so another project 
       });
       const attention = new AttentionModule(db.db, { exists: () => true });
       const feed = new FeedModule(sql, feedOwnedAttention(attention), {
-        ledger: feedLedgerPort(createContextLedger(db.db, { authorize: () => true })),
+        ledger: feedLedgerPort(createContextLedger(feedDb, { authorize: () => true })),
       });
       return feed.commands.ingest({
         project_id: projectId,

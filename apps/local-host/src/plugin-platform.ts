@@ -292,9 +292,18 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
   executor.attach({ events, hostEvents, wiring, ...(options.dependencyCheck === undefined ? {} : { dependencyCheck: options.dependencyCheck }), scopeKey: options.scopeKey ?? options.project_id });
   let stopArtifactRefresh: (() => void) | undefined;
   const rememberedScenes = new Set<string>();
+  const activeDue = new Set<{ pluginId: string; controller: AbortController; done: Promise<void> }>();
+  const abortDue = (pluginId?: string) => {
+    for (const active of activeDue) {
+      if (pluginId === undefined || active.pluginId === pluginId) {
+        active.controller.abort(new ActionError("actions.plugin_unavailable", "这个插件在这里已经停止"));
+      }
+    }
+  };
   const shell = options.home && pluginPagesFor(options.home.directory).events;
   const detachActivation = supervisor.observeActivation(pluginId => {
     shell?.directory(options.project_id);
+    if (supervisor.state(pluginId)?.status !== "running") abortDue(pluginId);
     if (!builtinPluginByManifestId(pluginId)) {
       const scene = supervisor.manifest(pluginId)?.memory_scene;
       rememberInstalledMemoryScene(options.project_id, pluginId, scene);
@@ -310,11 +319,15 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
     runtime, installRecords: records,
     invokeOwnedAction: (expected, reference, input, control) => executor.invokeOwnedAction(expected, reference, input, control),
     supervisor, events, hostEvents, wiring,
-    stopProjectJobs: projectId => executor.stopProjectJobs(projectId),
-    hasProjectWork: projectId => executor.hasProjectWork(projectId),
-    activeWorkCount: () => executor.activeWorkCount(),
+    stopProjectJobs: async projectId => {
+      abortDue();
+      const pendingDue = [...activeDue].map(item => item.done);
+      await Promise.all([executor.stopProjectJobs(projectId), Promise.allSettled(pendingDue)]);
+    },
+    hasProjectWork: projectId => executor.hasProjectWork(projectId) || activeDue.size > 0,
+    activeWorkCount: () => executor.activeWorkCount() + activeDue.size,
     async closeCoordination() {
-      closed = true; installations.dispose(); unwatchArtifacts(); unbindArtifacts();
+      closed = true; abortDue(); installations.dispose(); unwatchArtifacts(); unbindArtifacts();
       stopArtifactRefresh?.(); detachActivation();
       for (const pluginId of rememberedScenes) forgetInstalledMemoryScene(options.project_id, pluginId);
       rememberedScenes.clear();
@@ -331,13 +344,21 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
         if (controller.signal.aborted || !current()) throw new ActionError("actions.plugin_unavailable", "这个插件在这里已经停止");
       };
       const context: PluginDueContext = { project_id: options.project_id, plugin_id: pluginId, install_id: installId, signal: controller.signal, beforeEffect };
+      let resolveDone!: () => void;
+      const done = new Promise<void>(resolve => { resolveDone = resolve; });
+      const active = { pluginId, controller, done };
+      activeDue.add(active);
       try {
         const outcome = await outsidePluginAction(() => Promise.resolve().then(() => {
           beforeEffect();
           return handler.call(contribution, structuredClone(delivery), context);
         }));
         return outcome ?? undefined;
-      } finally { controller.abort(); }
+      } finally {
+        activeDue.delete(active);
+        controller.abort();
+        resolveDone();
+      }
     },
     router: () => buildPlatformRouter(supervisor),
     consents, upgradeCandidates: () => supervisor.upgradeCandidates(),

@@ -298,14 +298,14 @@ export class DueTimer {
   }
 
   /** Runs one round now, whatever the timer says; the timer is armed again after it. */
-  fire(): Promise<void> {
+  fire(at?: Date): Promise<void> {
     if (this.closed) return this.running ?? Promise.resolve();
     if (this.running) return this.running;
     // Started after the assignment below, so a round with nothing to await cannot finish (and clear `running`) before it is set.
     this.running = Promise.resolve().then(async () => {
       try {
         if (this.closed) return;
-        const now = new Date(this.now()), missing = new Set(this.putOff.keys());
+        const now = at ?? new Date(this.now()), missing = new Set(this.putOff.keys());
         let cursor: string | null = null;
         do {
           const page = this.registry.dueNow({ cursor }, now);
@@ -332,7 +332,7 @@ export class DueTimer {
             } catch (error) {
               if (this.closed && woken) break;
               const wait = off ? Math.min(off.wait * 2, RETRY_MOST_MS) : RETRY_FIRST_MS;
-              this.putOff.set(key, { until: this.now() + wait, wait });
+              this.putOff.set(key, { until: now.getTime() + wait, wait });
               this.options.failed?.(entry, error);
             }
           }

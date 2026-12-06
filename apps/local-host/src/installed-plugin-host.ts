@@ -5,6 +5,7 @@ import { forgetInstalledMemoryScene, forgetProjectInstalledMemoryScenes, remembe
 import { declaredOnlyHolds, registerPluginAgentDefinitions, updatePluginAgentDefinitions, forgetPluginAgentDefinitions } from "./plugin-instructions.js";
 import { pluginHomeFor } from "./home-side.js";
 import { installedDefinitions } from './installed-plugin-definition.js';
+import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pluginErrors, type PluginContribution, type PluginInstanceRecord, type PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
@@ -78,9 +79,14 @@ export function installedPluginsStarting(store: LocalProjectDatabase, projectId:
   return !!entry && !entry.current;
 }
 
+function canonicalHomePath(home: string): string {
+  const resolved = resolve(home);
+  try { return realpathSync(resolved); } catch { return resolved; }
+}
+
 export function ensureInstalledPlugins(options: InstalledPluginHostOptions): Promise<InstalledPluginHost> {
   const boards = hosts.get(options.store) ?? new Map();
-  const identity = { home: resolve(options.homeDirectory), actor: options.actorId ?? 'web-user', project: options.actions?.project_id ?? options.projectId };
+  const identity = { home: canonicalHomePath(options.homeDirectory), actor: options.actorId ?? 'web-user', project: options.actions?.project_id ?? options.projectId };
   const existing = boards.get(options.projectId);
   if (existing) {
     if (existing.home !== identity.home || existing.actor !== identity.actor || existing.project !== identity.project) throw new Error('安装运行入口的 Home、用户或项目身份不一致');

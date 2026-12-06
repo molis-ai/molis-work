@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  DEMO_PROJECT_ID, LocalActionGatewayClient, LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference, scheduleServiceFor, seedDemoBoard,
+  DEMO_PROJECT_ID, LocalActionGatewayClient, LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference, runningPartitionPlatformServices, scheduleServiceFor, seedDemoBoard,
 } from "@molis-ai/molis-work-app-local-host";
 import { FEED_ACTION_PERMISSIONS, FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
 import { reminderActions, scheduledOperationActions, getScheduledOperation, SCHEDULE_PLUGIN_ID } from "@molis-ai/molis-work-plugin-schedule";
@@ -134,7 +134,7 @@ test("W2-18-SCHEDULE-02: a Feed wakeup waiting on its source cannot reopen a pro
   const home = await mkdtemp(join(tmpdir(), "schedule-prepare-stop-")), database = join(home, "project.sqlite");
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   seedDemoBoard(database);
-  const store = new LocalProjectDatabase(database), sources = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, undefined, () => new Date(Date.now() - 360_000));
+  const store = new LocalProjectDatabase(database), sources = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, undefined, () => new Date(Date.now() - 240_000));
   const source = sources.register({ kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id }).source;
   sources.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 5 });
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), aborted = Promise.withResolvers<void>();
@@ -149,9 +149,9 @@ test("W2-18-SCHEDULE-02: a Feed wakeup waiting on its source cannot reopen a pro
   const caller: ActionCallContext = { actor_id: "owner", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: DEMO_PROJECT_ID, permissions: [...FEED_ACTION_PERMISSIONS] };
   try {
     await host.actionClient(reference).discover(caller);
-    const clock = await host.withProject(reference, runtime => scheduleServiceFor(runtime.store.db));
-    await waitAutomatic(() => clock.list(FEED_PLUGIN_ID).some(job => job.capability_id === "feed.sources.wake"));
-    const waking = clock.tick(new Date(Date.now() + 60_000));
+    const services = runningPartitionPlatformServices(home)!;
+    await waitAutomatic(() => services.due.entries({ partition_id: DEMO_PROJECT_ID }).items.some(entry => entry.plugin_id === FEED_PLUGIN_ID && entry.entry_key === "sources"));
+    const waking = services.timer.fire(new Date(Date.now() + 120_000));
     await Promise.race([entered.promise, waking.then(() => { throw new Error("the wakeup returned before its source answered"); })]);
     const before = sources.feed.snapshot(DEMO_PROJECT_ID);
     const closing = host.closeProject(reference);

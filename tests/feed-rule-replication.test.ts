@@ -1,16 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { personalStorageSpace } from "@molis-ai/molis-work-storage";
-import { FeedOutRuleStore, feedManifest, createFeedSyncBindings } from "@molis-ai/molis-work-plugin-feed";
+import { LocalSqliteStorage, personalStorageSpace } from "@molis-ai/molis-work-storage";
+import { FEED_DATABASE, FEED_PLUGIN_ID, FeedOutRuleStore, feedManifest, createFeedSyncBindings } from "@molis-ai/molis-work-plugin-feed";
 import { fromProjectConnection } from "@molis-ai/molis-work-plugin-feed/store";
-import { openPluginProjectLibrary, pluginSyncNamespace } from "@molis-ai/molis-work-app-local-host";
-import { projectPluginSyncFixture } from "./fixtures/project-plugin-sync.js";
+import { openPartitionPluginLibrary, partitionPluginScope, pluginSyncDatabaseDeclaration, pluginSyncNamespace } from "@molis-ai/molis-work-app-local-host";
+import { partitionPluginSyncFixture } from "./fixtures/project-plugin-sync.js";
 
 const space = personalStorageSpace("http://127.0.0.1:8787", "work", "alice");
 const projectId = "project-one";
 function fixture() {
-  const owner = projectPluginSyncFixture({space, projectId, manifest:feedManifest, bindings:createFeedSyncBindings, collectionId:'capture_rules'});
-  return {...owner, rules:new FeedOutRuleStore(fromProjectConnection(owner.db))};
+  const owner = partitionPluginSyncFixture({space, projectId, manifest:feedManifest, bindings:createFeedSyncBindings, collectionId:'capture_rules'});
+  const scope = partitionPluginScope(owner.home, projectId, FEED_PLUGIN_ID, `${FEED_PLUGIN_ID}-test`);
+  const storage = new LocalSqliteStorage(scope.libraryPath());
+  return {...owner, scope, db:storage.db, rules:new FeedOutRuleStore(fromProjectConnection(storage.db)), close(){try{storage.close();}finally{owner.close();}}};
 }
 
 test("Feed capture rule transfers per project but is disabled until locally enabled", () => {
@@ -89,7 +91,7 @@ test("Feed refuses a library whose declared synchronization baseline was removed
     const namespace = pluginSyncNamespace(feedManifest, 'capture_rules');
     owner.db.exec(`DROP TABLE "${namespace}_replica_changes"`);
     const before = owner.db.prepare("SELECT sql FROM sqlite_master ORDER BY name").all();
-    assert.throws(()=>openPluginProjectLibrary({db:owner.db,path:owner.db.name},feedManifest,()=>{}, {install_id:'refused',installation_generation:'two'},owner.home));
+    assert.throws(()=>openPartitionPluginLibrary(owner.scope, owner.home, pluginSyncDatabaseDeclaration(feedManifest, FEED_DATABASE)));
     assert.deepEqual(owner.db.prepare("SELECT sql FROM sqlite_master ORDER BY name").all(),before);
     assert.equal(owner.rules.get(projectId,rule.rule_id).name,'旧设备上的规则');
   } finally {owner.close();}

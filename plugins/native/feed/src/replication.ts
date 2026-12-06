@@ -1,6 +1,6 @@
 import { sourceSectionsDeclaration, sourceSectionsTracking, messageSectionsDeclaration, messageSectionsTracking } from "./sync-sections.js";
 import { syncError } from './sync-errors.js';
-import type { PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { ATTENTION_SYNC_COLLECTION, type PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginSyncCollectionDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 
 
@@ -98,5 +98,10 @@ export function feedRuleCollection(projectId: string): PluginSyncCollectionDefin
 
 export const feedSync: PluginSyncDeclaration = {
   protocol_version: 1,
-  collections: [{ id: "capture_rules", database: "project", tracking: feedRuleTracking, title: "消息捕捉规则", schema_version: 1, requires: [] },{id:'source_descriptions',database:'project',title:'来源描述与历史',schema_version:1,requires:[],sections:sourceSectionsDeclaration,tracking:sourceSectionsTracking},{id:'messages',database:'project',title:'消息、材料与固定历史',schema_version:1,requires:['source_descriptions'],sections:messageSectionsDeclaration,tracking:messageSectionsTracking}],
+  collections: [
+    { id: "capture_rules", database: "partition", tracking: feedRuleTracking, title: "消息捕捉规则", schema_version: 1, requires: [] },
+    { id: "source_descriptions", database: "partition", title: "来源描述与历史", schema_version: 1, requires: [], sections: sourceSectionsDeclaration, tracking: sourceSectionsTracking },
+    { id: "messages", database: "partition", title: "消息、材料与固定历史", schema_version: 1, requires: ["source_descriptions"], sections: messageSectionsDeclaration, tracking: messageSectionsTracking },
+    ATTENTION_SYNC_COLLECTION,
+  ],
 };

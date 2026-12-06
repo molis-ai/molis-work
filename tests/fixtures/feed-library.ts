@@ -1,5 +1,5 @@
 import type { TestSourcePullClient } from "./source-pull.js";
-import { createDemoFeedApplication, createDemoFeedSourceService, type DemoFeedApplicationOptions } from "./feed-assembly.js";
+import { createDemoFeedApplication, createDemoFeedSourceService, feedDatabaseOf, type DemoFeedApplicationOptions } from "./feed-assembly.js";
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { feedErrors } from "@molis-ai/molis-work-plugin-feed/contract";
@@ -23,6 +23,7 @@ import { ListenerHost, SignalsModule, fromProjectConnection } from "@molis-ai/mo
 
 export type LocalFeedApplicationOptions = DemoFeedApplicationOptions;
 export const createLocalFeedApplication = createDemoFeedApplication;
+export { feedDatabaseOf };
 
 // One process, one claim per project database, whichever connection asks (in-memory databases have distinct identities).
 const leasesByFile = new Map<string, FeedSourceSyncLease>();
@@ -70,9 +71,10 @@ export function seedLocalFeedSourceAccount(homeDirectory: string, source: FeedSo
 }
 
 export function createLocalFeedConnectorSync(db: SqliteDatabase, projectId: string, homeDirectory: string, providerFactory?: IntegrationProviderFactory,
-  feed: FeedApplication = createLocalFeedApplication(db)): FeedConnectorSync {
+  feed: FeedApplication = createLocalFeedApplication(db, undefined, projectId)): FeedConnectorSync {
+  const feedDb = feedDatabaseOf(db, projectId);
   const registry = homeIntegrationRegistry(homeDirectory, providerFactory);
-  const journal = new LocalSqliteJournal(db);
+  const journal = new LocalSqliteJournal(feedDb);
   const readAccount = ({ scopeId, pluginId, slotId, serviceId }: ReturnType<typeof accountTarget>) => withConnectorConnections(homeDirectory, store => {
     const account = store.binding(scopeId, pluginId, slotId);
     return account?.service_id === serviceId && store.state(account) === "connected" ? account : null;
@@ -105,7 +107,7 @@ export function createLocalFeedConnectorSync(db: SqliteDatabase, projectId: stri
       });
       const connector = driverConnector(integration.connector_driver);
       const connectionId = `source:${source.source_id}`;
-      const sql = fromProjectConnection(db);
+      const sql = fromProjectConnection(feedDb);
       const signals = new SignalsModule(sql);
       const listener = new ListenerHost(sql, connector, signals.commands, {
         afterSignalAccepted(event, receipt) { return afterAccepted(providerItemOf(event.payload), receipt.signal, event.occurred_at); },
@@ -117,7 +119,7 @@ export function createLocalFeedConnectorSync(db: SqliteDatabase, projectId: stri
         account: cursor => integration.account?.(cursor, source.account_label) ?? null,
       };
     },
-    transaction: operation => db.transaction(operation).immediate(),
+    transaction: operation => feedDb.transaction(operation).immediate(),
     appendEvent(eventProject, sourceId, type, reason, payload) {
       const value = `${sourceId}\u0000${type}\u0000${Date.now()}\u0000${Math.random()}`;
       journal.appendEvent({ eventId: `event-connector-${createHash("sha256").update(value).digest("hex").slice(0, 32)}`, projectId: eventProject, actorId: "feed-connector-service", type,

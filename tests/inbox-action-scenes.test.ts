@@ -13,7 +13,7 @@ import { ActionError, bindActionClient, type ActionCallContext, type ActionDefin
 import type { JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import type { FunctionsHostOptions } from "../apps/local-host/dist/judgment-rules-host.js";
-import { createLocalFeedApplication, createLocalFeedSourceService, listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
+import { createLocalFeedApplication, createLocalFeedSourceService, feedDatabaseOf, listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 import { sceneCandidateMeter, type SceneCandidateCounts } from "./fixtures/scene-candidate-meter.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { attentionEntryKey, attentionEntryOfKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
@@ -336,7 +336,7 @@ test("QEA-147 Inbox consumes a registered judgment, retains the original binding
     assert.deepEqual(consumed.suggested_behavior_ids, ["inbox.done"]);
     assert.equal(history().length, 4);
     assert.deepEqual(await recommendations(), [consumed]);
-    await host.withProject(reference, runtime => runtime.store.db.prepare("UPDATE feed_items SET body = ? WHERE item_id = ?").run("原文已更正", entry.subject_id));
+    await host.withProject(reference, runtime => feedDatabaseOf(runtime.store.db, reference.project_id).prepare("UPDATE feed_items SET body = ? WHERE item_id = ?").run("原文已更正", entry.subject_id));
     // BP inbox judgment kept: advice on material that changed since is kept, marked as based on an earlier version.
     assert.deepEqual(await recommendations(), [{ ...consumed, based_on_earlier_version: true }], "changing the underlying material marks the advice without changing the Inbox entry");
     assert.ok(history().some(record => record.judgment_id === consumed.judgment_id));

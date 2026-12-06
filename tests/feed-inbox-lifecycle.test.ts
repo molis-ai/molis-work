@@ -13,7 +13,7 @@ import {
 } from "@molis-ai/molis-work-app-local-host";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
 import { FEED_ACTION_PERMISSIONS, feedManifest, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
-import { createLocalFeedApplication, createLocalFeedSourceScheduler, createLocalFeedSourceService } from "./fixtures/feed-library.js";
+import { createLocalFeedApplication, createLocalFeedSourceScheduler, createLocalFeedSourceService, feedDatabaseOf } from "./fixtures/feed-library.js";
 
 type FeedApp = ReturnType<typeof createLocalFeedApplication>;
 type SourceRecord = Parameters<FeedApp["ingestItem"]>[0]["source"];
@@ -139,8 +139,8 @@ test("restoring an ignored Feed item closes an entry that is still pending for i
     feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "archived");
     // An entry that predates this behaviour is not left pending by the restore. The person can no longer reopen an
     // ignored item's entry (see below), so the stale state is written the way an older version left it.
-    store.db.prepare("UPDATE attention_entries SET status = 'open', completed_at = NULL, revision = revision + 1 WHERE project_id = ? AND subject_id = ?")
-      .run(DEMO_PROJECT_ID, item.item_id);
+    feedDatabaseOf(store.db).prepare("UPDATE molis_attention_entries SET status = 'open', completed_at = NULL, revision = revision + 1 WHERE subject_id = ?")
+      .run(item.item_id);
     assert.deepEqual(entriesOf(feed, item.item_id), ["manual:open", "source_rule:open"]);
     feed.restoreToFeed(DEMO_PROJECT_ID, item.item_id);
     assert.deepEqual(entriesOf(feed, item.item_id), ["manual:dismissed", "source_rule:dismissed"]);
@@ -432,7 +432,7 @@ test("a capture whose call is refused by a revoked grant is thrown again and its
       feed.outRules.create(DEMO_PROJECT_ID, { name: "budget", match: { contains: "budget" }, admission: "inbox" });
       const before = { entries: entriesOf(feed, item.item_id), item: feed.getFeedItem(DEMO_PROJECT_ID, item.item_id) };
       // The one write boundary a Runtime commits a step with: the synchronous capture step runs inside this transaction.
-      const run = () => store.db.transaction(() => { void feed.evaluateItems(DEMO_PROJECT_ID, [item.item_id]); }).immediate();
+      const run = () => feedDatabaseOf(store.db).transaction(() => { void feed.evaluateItems(DEMO_PROJECT_ID, [item.item_id]); }).immediate();
 
       // 1. Synchronous rethrow of the original refusal.
       assert.throws(run, (error: unknown) => error === refusal, `${refused}: the caller gets the publish's own refusal, thrown during the call`);

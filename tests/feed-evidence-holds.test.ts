@@ -13,7 +13,7 @@ import type { PluginBackgroundClient, PluginJobControl } from "@molis-ai/molis-w
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { ATTENTION_SCHEMA_SQL, AttentionModule } from "@molis-ai/molis-work-module-attention-resumption";
 import { CONTEXT_LEDGER_SCHEMA, createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
-import { assembleFeedApplication, feedOwnedAttention, FEED_PROJECT_DATABASE, FEED_UNASSIGNED_BODY_HOLDER, holdKeptBodies } from "@molis-ai/molis-work-plugin-feed";
+import { assembleFeedApplication, feedOwnedAttention, FEED_DATABASE, FEED_UNASSIGNED_BODY_HOLDER, holdKeptBodies } from "@molis-ai/molis-work-plugin-feed";
 import { FeedModule, fromProjectConnection, SignalsModule, SourcesModule } from "@molis-ai/molis-work-plugin-feed/store";
 import { feedLedgerPort } from "./fixtures/feed-ledger.js";
 
@@ -258,7 +258,7 @@ test("P0-09 holdKeptBodies names active, retain_history retired, sourceless item
   const db = openTestSqlite(":memory:");
   t.after(() => db.close());
   db.exec("CREATE TABLE project_root (project_id TEXT PRIMARY KEY); INSERT INTO project_root (project_id) VALUES ('proj-a');");
-  db.exec(FEED_PROJECT_DATABASE.schema);
+  db.exec(FEED_DATABASE.schema);
   db.exec(ATTENTION_SCHEMA_SQL);
   db.exec(CONTEXT_LEDGER_SCHEMA);
   const sql = fromProjectConnection(db), attention = new AttentionModule(db, { exists: () => true });

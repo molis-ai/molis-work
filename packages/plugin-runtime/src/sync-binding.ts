@@ -1,6 +1,7 @@
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { PluginInstanceRecord, PluginSyncBinding, PluginSyncCollection, PluginSyncIdentity } from '@molis-ai/molis-work-contracts/platform/plugin';
-import { guardSyncBlobReader, type SyncContentCodec, type SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
+import { guardSyncBlobReader } from '@molis-ai/molis-work-plugin-sdk';
+import type { SyncContentCodec, SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import type { PluginHostLifecycle } from './lifecycle.js';
 import { pluginManifestDigest } from './identity.js';
 

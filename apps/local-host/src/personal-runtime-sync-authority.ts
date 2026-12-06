@@ -1,5 +1,5 @@
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
-import { guardSyncBlobReader } from '@molis-ai/molis-work-contracts/platform/sync-transport';
+import { guardSyncBlobReader } from '@molis-ai/molis-work-plugin-sdk';
 import type { AggregateReplicaContext } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
 import { createSyncConflictState } from '@molis-ai/molis-work-plugin-sdk';
 import { syncNamespace, type SyncRegistration, type SyncSelection } from '@molis-ai/molis-work-module-sync-replication';

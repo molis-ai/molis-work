@@ -1,4 +1,4 @@
-import { guardSyncBlobReader } from '@molis-ai/molis-work-contracts/platform/sync-transport';
+import { guardSyncBlobReader } from '@molis-ai/molis-work-plugin-sdk';
 import { syncOwnerConnection } from './sync-owner-connections.js';
 import { pagedPartitionedReplica } from './sync-partition-pages.js';
 import { cachedSyncCatalog, projectSyncCatalog } from './project-sync-catalog.js';

@@ -21,31 +21,6 @@ export interface SyncBlobReader {
   /** Stage and verify the attachment now. Install only after owner validation, never during inspection. Each chunk is borrowed until the iterator advances. */
   stage?(reference:SyncBlobReference,install:(parts:AsyncIterable<Uint8Array>,authorize:()=>void)=>Promise<void>):Promise<void>;
 }
-/** Preserve the attachment reader through an owner scope without weakening its deferred checks. */
-export function guardSyncBlobReader(reader:SyncBlobReader,authorize:()=>void):SyncBlobReader{
-  const guarded:SyncBlobReader=async reference=>{
-    authorize();
-    const bytes=await reader(reference);
-    authorize();
-    return bytes;
-  };
-  const stage=reader.stage;
-  if(stage)guarded.stage=async(reference,install)=>{
-    authorize();
-    await stage.call(reader,reference,async(parts,authorizeTransfer)=>{
-      const check=()=>{authorizeTransfer();authorize();};
-      const guardedParts=async function*(){
-        for await(const bytes of parts){check();yield bytes;}
-        check();
-      };
-      check();
-      await install(guardedParts(),check);
-      check();
-    });
-    authorize();
-  };
-  return guarded;
-}
 /** Owner-defined projection only; the common transport never inspects plugin payload fields. */
 export interface SyncContentCodec {
   /** Materialize immutable owner assets before applying an already decoded retained value. SQL remains synchronous. */

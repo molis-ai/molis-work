@@ -2,7 +2,7 @@ import { syncOwnerConnection } from './sync-owner-connections.js';
 import { passiveSyncRevisions } from './sync-status-revision.js';
 import { pluginSyncAuthority } from './plugin-sync-authority.js';
 import { createSyncConflictIndex } from '@molis-ai/molis-work-plugin-sdk';
-import { guardSyncBlobReader } from '@molis-ai/molis-work-contracts/platform/sync-transport';
+import { guardSyncBlobReader } from '@molis-ai/molis-work-plugin-sdk';
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginSyncBinding, PluginSyncCollection } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginManifestDigest, type RuntimeSyncCollection } from "@molis-ai/molis-work-plugin-runtime";

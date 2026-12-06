@@ -4416,7 +4416,7 @@
     "workbench.native-tray.loading": "Loading",
     "workbench.native-tray.loading-tip": "Molis Work is reading current work",
     "workbench.native-tray.open": "Open Molis Work",
-    "workbench.native-tray.open-logs": "Open Log Folder",
+    "workbench.native-tray.open-logs": "Open log folder",
     "workbench.native-tray.quit": "Quit Molis Work",
     "workbench.native-tray.quit-confirm-active-body": "Active terminals or background tasks are still running and will stop if you quit.",
     "workbench.native-tray.quit-confirm-cancel": "Cancel",

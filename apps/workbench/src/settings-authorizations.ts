@@ -169,8 +169,8 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
     if (entry.status === "denied" || entry.status === "blocked") return "deny";
     if (entry.kind === "directory-grant" || entry.owner === "local-directory" || entry.owner === "workspace") return "folders";
     if (entry.owner === "plugin" || entry.owner === "uninstalled-plugin") return "plugins";
-    if (entry.owner === "work-delegation" || entry.owner === "assistant" || entry.owner === "coding" || entry.owner === "agent") return "ai";
-    if (entry.owner === "schedule" || entry.owner === "cross-space" || entry.owner === "reference") return "time";
+    if (entry.owner === "work-delegation" || entry.owner === "assistant-policy" || entry.owner === "session-command" || entry.owner === "assistant" || entry.owner === "agent") return "ai";
+    if (entry.owner === "cross-space" || entry.owner === "reference" || entry.owner === "automation") return "time";
     return "ext";
   };
 

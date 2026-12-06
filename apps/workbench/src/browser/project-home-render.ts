@@ -48,7 +48,7 @@ function homeRowOverrideChoices(item: SurfaceItem, override: HomeRowOverride | u
   const encoded = `${encodeURIComponent(item.subject.kind)}:${encodeURIComponent(item.subject.id)}`;
   const choices: Array<NonNullable<PresentationFormValues["actions"]>[number]> = [];
   const otherForm = item.form === "card" ? "row" : "card";
-  choices.push({ key: `layout:row-form:${otherForm}:${encoded}`, label: correctionText("form." + otherForm), primary: false });
+  choices.push({ key: `layout:row-form:${otherForm}:${encoded}`, label: say.text({ owner: "workbench", key: "workbench.surfaces.correct.form." + otherForm }), primary: false });
   choices.push({ key: `layout:row-hide:${encoded}`, label: correctionText("remove"), primary: false });
   if (override) choices.push({ key: `layout:row-restore:${encoded}`, label: correctionText("restore"), primary: false });
   return choices;

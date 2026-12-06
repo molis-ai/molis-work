@@ -11,8 +11,8 @@ import {
   homeCustomPageOwner, homeLayoutOwner, homeLayoutRowOverridesAsCorrections,
   type ExtendedHomeLayout, type HomeCustomPageAsset,
 } from "@molis-ai/molis-work-service-surfaces";
-import { homeBlocks, editLayout, rowOverridesOf } from "../apps/workbench/src/browser/project-home-layout.js";
-import { buildCustomPageBlockSrcdoc } from "../apps/workbench/src/browser/project-home-custom-block.js";
+import { homeBlocks, editLayout, rowOverridesOf } from "../apps/workbench/dist/browser/project-home-layout.js";
+import { buildCustomPageBlockSrcdoc } from "../apps/workbench/dist/browser/project-home-custom-block.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 // The person's home layout (batch 113 home cut 1; user 12-06: one layout per person, a change takes effect at once, undo goes back one

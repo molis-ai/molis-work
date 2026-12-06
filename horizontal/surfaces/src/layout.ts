@@ -1,6 +1,6 @@
 import { ActionError, requireSynchronous, type ActionCallContext, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PRESENTATION_FORM_KINDS, type FormKind } from "@molis-ai/molis-work-contracts/platform/presentation";
-import { HOME_BLOCK_FORMS, HOME_PLATFORM_BLOCKS, type HomeBlock, type HomeLayout, type HomePlatformBlock, type HomeLayoutState } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { HOME_BLOCK_FORMS, HOME_PLATFORM_BLOCKS, surfaceCompositionActions, type HomeBlock, type HomeLayout, type HomePlatformBlock, type HomeLayoutState } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import type { SurfaceCorrection, SurfaceCorrectionsDatabase } from "./corrections.js";
 
@@ -105,6 +105,8 @@ export function homeLayoutOf(value: unknown): HomeLayout {
   return { blocks } as unknown as HomeLayout;
 }
 
+const ROW_FORM_CORRECTION = ((surfaceCompositionActions.correct.action.input_schema.properties as { correction: { enum: readonly SurfaceCorrection["correction"][] } }).correction.enum[0]);
+
 /** Projects a home layout's `row_overrides` into `SurfaceCorrection` records for `SurfaceCompositionService` (Home Cut 1b). */
 export function homeLayoutRowOverridesAsCorrections(layout: HomeLayout | ExtendedHomeLayout | null | undefined): SurfaceCorrection[] {
   const overrides = (layout as ExtendedHomeLayout | null | undefined)?.row_overrides;
@@ -112,7 +114,7 @@ export function homeLayoutRowOverridesAsCorrections(layout: HomeLayout | Extende
   const corrections: SurfaceCorrection[] = [];
   for (const entry of overrides) {
     if (entry.hidden) corrections.push({ subject: entry.subject, correction: "remove", form: null, position: null });
-    if (entry.form) corrections.push({ subject: entry.subject, correction: "form", form: entry.form, position: null });
+    if (entry.form) corrections.push({ subject: entry.subject, correction: ROW_FORM_CORRECTION, form: entry.form, position: null });
     if (entry.pinned_position !== undefined) corrections.push({ subject: entry.subject, correction: "pin", form: null, position: entry.pinned_position });
   }
   return corrections;

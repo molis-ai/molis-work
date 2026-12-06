@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
-import { renderAuthorizationSettings, AUTHORIZATION_SETTINGS_CLIENT, AUTHORIZATION_SETTINGS_STYLES } from "../apps/workbench/src/settings-authorizations.js";
-import { renderPersonalCrossSpaceSection, PERSONAL_CROSS_SPACE_CLIENT_SCRIPT } from "../apps/workbench/src/settings-personal-cross-space.js";
-import { renderAssistantPreferenceForms } from "../apps/workbench/src/settings-assistant-preference-forms.js";
+import { renderAuthorizationSettings, AUTHORIZATION_SETTINGS_CLIENT, AUTHORIZATION_SETTINGS_STYLES } from "../apps/workbench/dist/settings-authorizations.js";
+import { renderPersonalCrossSpaceSection, PERSONAL_CROSS_SPACE_CLIENT_SCRIPT } from "../apps/workbench/dist/settings-personal-cross-space.js";
+import { renderAssistantPreferenceForms } from "../apps/workbench/dist/settings-assistant-preference-forms.js";
 
 installHostUiText();
 

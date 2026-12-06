@@ -212,7 +212,7 @@ test('PCSYNC-01 current schema is required; requests never patch an old database
   assert.equal((await f.db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name LIKE 'sync_%'").first()).n,0);
 });
 
-test('BLIND-11 account capacity comes from the operator binding and a missing binding fails closed',{timeout:60000},async t=>{
+test('BLIND-11 account capacity comes from the operator binding, falls back to the code value without one, and refuses an invalid binding',{timeout:60000},async t=>{
  const f=await cloudFixture(t,{quota:'1000'});await f.enable();
  assert.deepEqual(await(await f.call('/v1/quota')).json(),{limitBytes:1000,usedBytes:0});
  const refused=await f.write('large','record','x'.repeat(1200));
@@ -223,10 +223,14 @@ test('BLIND-11 account capacity comes from the operator binding and a missing bi
  await f.rebind({SYNC_QUOTA_BYTES:'5000'});
  assert.equal((await f.write('large','record','x'.repeat(1200))).status,200,'a raised capacity applies to the next write of the same space');
  assert.deepEqual((await(await f.call('/v1/round')).json()).quota,{limitBytes:5000,usedBytes:1202});
- const missing=await cloudFixture(t,{quota:null});
- const response=await missing.call('/v1/quota');
+ // User decision 12-05: without a binding the Worker uses the code fallback (100000000 bytes) instead of refusing.
+ const unset=await cloudFixture(t,{quota:null});await unset.enable();
+ assert.deepEqual(await(await unset.call('/v1/quota')).json(),{limitBytes:100000000,usedBytes:0});
+ assert.equal((await unset.write('fallback','record','x')).status,200);
+ const invalid=await cloudFixture(t,{quota:'-1'});
+ const response=await invalid.call('/v1/quota');
  assert.deepEqual([response.status,(await response.json()).error],[503,'SYNC_INVALID_QUOTA']);
- assert.equal(missing.requests.length,0,'misconfiguration is refused before calling Auth');
+ assert.equal(invalid.requests.length,0,'an invalid binding is refused before calling Auth');
 });
 
 test('F-modules-server-27 upstream Auth 5xx and 429 return transient availability/rate-limit statuses instead of 401',async t=>{

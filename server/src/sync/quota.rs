@@ -5,8 +5,13 @@ use worker::{D1Database, D1PreparedStatement, Env};
 
 pub(super) const READ: &str = "SELECT used_bytes FROM sync_usage WHERE space=?";
 
-/// Operator-configured account capacity. There is no built-in default: a missing or
-/// malformed binding fails closed instead of silently applying a product constant.
+/// Account capacity used when the operator binding `SYNC_QUOTA_BYTES` is absent. This is the
+/// only place it is written. User decision 2026-12-05 (batch 113, BLIND-11): keep a fallback
+/// value in code; the binding overrides it.
+const DEFAULT_QUOTA_BYTES: i64 = 100_000_000;
+
+/// Account capacity: the operator binding when present, otherwise `DEFAULT_QUOTA_BYTES`.
+/// A binding that is present but not a non-negative safe integer fails closed.
 pub(super) fn limit(env: &Env) -> ApiResult<i64> {
     parse_limit(
         env.var("SYNC_QUOTA_BYTES")
@@ -17,8 +22,11 @@ pub(super) fn limit(env: &Env) -> ApiResult<i64> {
 }
 
 fn parse_limit(value: Option<&str>) -> ApiResult<i64> {
-    value
-        .and_then(|text| text.parse::<i64>().ok())
+    let Some(text) = value else {
+        return Ok(DEFAULT_QUOTA_BYTES);
+    };
+    text.parse::<i64>()
+        .ok()
         .filter(|n| (0..=9_007_199_254_740_991).contains(n))
         .ok_or(Failure(503, "SYNC_INVALID_QUOTA"))
 }
@@ -96,16 +104,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn capacity_comes_only_from_a_valid_operator_binding() {
+    fn binding_overrides_the_fallback_and_an_invalid_binding_fails_closed() {
+        assert_eq!(parse_limit(None), Ok(DEFAULT_QUOTA_BYTES));
         assert_eq!(parse_limit(Some("250000000")), Ok(250_000_000));
         assert_eq!(parse_limit(Some("0")), Ok(0));
-        for value in [
-            None,
-            Some(""),
-            Some("-1"),
-            Some("1e8"),
-            Some("9007199254740992"),
-        ] {
+        for value in [Some(""), Some("-1"), Some("1e8"), Some("9007199254740992")] {
             assert_eq!(parse_limit(value), Err(Failure(503, "SYNC_INVALID_QUOTA")));
         }
     }

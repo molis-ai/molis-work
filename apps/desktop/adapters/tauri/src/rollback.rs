@@ -151,13 +151,14 @@ fn go_back(app: &tauri::AppHandle, save_current: bool) -> Result<String, String>
     Ok(output)
 }
 
-#[tauri::command]
-pub(crate) async fn rollback_to_previous(
-    app: tauri::AppHandle,
-    window: tauri::WebviewWindow,
-    save_current: bool,
-) -> Result<String, String> {
-    if !rollback_source(window.label(), window.url().ok().as_ref()) {
+/// Starts going back only for the main window's update page: the check comes first, and a refused
+/// call stops and runs nothing of `start` (S-desktop-rollback-main-only).
+fn from_rollback_source<T>(
+    label: &str,
+    url: Option<&tauri::Url>,
+    start: impl FnOnce() -> T,
+) -> Result<T, String> {
+    if !rollback_source(label, url) {
         return Err(tr(
             "回到上一版只能从主窗口发起。",
             "Rolling back can only be started from the main window.",
@@ -165,24 +166,56 @@ pub(crate) async fn rollback_to_previous(
         )
         .into());
     }
-    tauri::async_runtime::spawn_blocking(move || go_back(&app, save_current))
-        .await
-        .map_err(|error| {
-            eprintln!("rollback_to_previous join error: {error}");
-            tr(
-                "回退任务中断了，请重新打开应用确认当前状态。",
-                "Rollback was interrupted. Reopen the app to check the current state.",
-                "ロールバック処理が中断されました。アプリを開き直して状態を確認してください。",
-            )
-            .to_string()
-        })?
+    Ok(start())
+}
+
+#[tauri::command]
+pub(crate) async fn rollback_to_previous(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    save_current: bool,
+) -> Result<String, String> {
+    from_rollback_source(window.label(), window.url().ok().as_ref(), move || {
+        tauri::async_runtime::spawn_blocking(move || go_back(&app, save_current))
+    })?
+    .await
+    .map_err(|error| {
+        eprintln!("rollback_to_previous join error: {error}");
+        tr(
+            "回退任务中断了，请重新打开应用确认当前状态。",
+            "Rollback was interrupted. Reopen the app to check the current state.",
+            "ロールバック処理が中断されました。アプリを開き直して状態を確認してください。",
+        )
+        .to_string()
+    })?
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{going_back, rollback_source, saved_copy_directory, GoingBack};
+    use super::{
+        from_rollback_source, going_back, rollback_source, saved_copy_directory, GoingBack,
+    };
     use std::path::Path;
     use tauri::Url;
+
+    /// The command starts going back only through `from_rollback_source`: a refused caller runs nothing.
+    #[test]
+    fn s_desktop_rollback_main_only_a_refused_call_starts_nothing() {
+        let local = Url::parse("http://127.0.0.1:4173/settings/update").unwrap();
+        let other = Url::parse("http://localhost:4173/settings/update").unwrap();
+        for (label, url) in [
+            ("capsule", Some(&local)),
+            ("main", Some(&other)),
+            ("main", None),
+        ] {
+            let mut started = false;
+            assert!(from_rollback_source(label, url, || started = true).is_err());
+            assert!(!started, "{label} {url:?}");
+        }
+        let mut started = false;
+        assert!(from_rollback_source("main", Some(&local), || started = true).is_ok());
+        assert!(started);
+    }
 
     /// UPGR-06
     #[test]

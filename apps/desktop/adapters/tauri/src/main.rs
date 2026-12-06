@@ -1148,7 +1148,22 @@ async fn files_drag_out(
     item_ids: Option<Vec<String>>,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        files_drag_out_blocking(&app, &endpoint, &page_id, &paths, item_ids)
+        files_drag_out_blocking(&endpoint, &page_id, &paths, |files| {
+            #[cfg(target_os = "macos")]
+            {
+                shelf_drag_macos::begin(&app, files, &item_ids.unwrap_or_default())
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                let _ = (&app, files, item_ids);
+                Err(tr(
+                    "当前系统暂不支持拖出文件。",
+                    "Dragging files out isn’t supported on this platform yet.",
+                    "このプラットフォームではファイルのドラッグアウトにまだ対応していません。",
+                )
+                .into())
+            }
+        })
     })
     .await
     .map_err(|error| {
@@ -1162,28 +1177,16 @@ async fn files_drag_out(
     })?
 }
 
+/// A drag starts only with the files the Host named and the shell checked (PG-113): a refused request
+/// starts nothing.
 fn files_drag_out_blocking(
-    app: &tauri::AppHandle,
     endpoint: &str,
     page_id: &str,
     paths: &[String],
-    item_ids: Option<Vec<String>>,
+    begin: impl FnOnce(&[String]) -> Result<(), String>,
 ) -> Result<(), String> {
     let files = page_files::plugin_page_files(endpoint, page_id, paths)?;
-    #[cfg(target_os = "macos")]
-    {
-        shelf_drag_macos::begin(app, &files, &item_ids.unwrap_or_default())
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (app, files, item_ids);
-        Err(tr(
-            "当前系统暂不支持拖出文件。",
-            "Dragging files out isn’t supported on this platform yet.",
-            "このプラットフォームではファイルのドラッグアウトにまだ対応していません。",
-        )
-        .into())
-    }
+    begin(&files)
 }
 
 #[tauri::command]
@@ -1648,7 +1651,8 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::{
-        is_molis_work_web_url, menu_bar_icon, molis_work_reload_url, should_attempt_web_recovery,
+        files_copy_blocking, files_drag_out_blocking, files_open_blocking, is_molis_work_web_url,
+        menu_bar_icon, molis_work_reload_url, shelf_surface_changed, should_attempt_web_recovery,
         should_keep_window_on_close, stop_owned_web_service, upgrade_opening_url,
         waits_off_main_thread, WebServiceState,
     };
@@ -1656,6 +1660,66 @@ mod tests {
     use crate::web_service::{desktop_owns_web_service, Started};
     use std::process::Command;
     use tauri::Url;
+
+    /// PG-113 S-14: each file command asks the Host and checks its answer before it opens, copies or
+    /// drags anything; a request the check refuses gets the check's own answer and nothing else runs.
+    #[test]
+    fn s14_file_commands_act_only_on_files_the_check_let_through() {
+        let page = "page_0123456789";
+        let files = vec!["a.txt".to_string()];
+        for (endpoint, page_id, paths) in [
+            (
+                "http://example.org/api/host/plugin-page-files",
+                page,
+                files.clone(),
+            ),
+            ("/api/host/plugin-page-files", "short", files.clone()),
+            ("/api/host/plugin-page-files", page, Vec::new()),
+        ] {
+            let refused =
+                crate::page_files::plugin_page_files(endpoint, page_id, &paths).unwrap_err();
+            assert_eq!(
+                files_open_blocking(endpoint, page_id, &paths),
+                Err(refused.clone())
+            );
+            assert_eq!(
+                files_copy_blocking(endpoint, page_id, &paths),
+                Err(refused.clone())
+            );
+            let mut began = false;
+            assert_eq!(
+                files_drag_out_blocking(endpoint, page_id, &paths, |_| {
+                    began = true;
+                    Ok(())
+                }),
+                Err(refused)
+            );
+            assert!(!began, "{endpoint} {page_id} {paths:?}");
+        }
+    }
+
+    /// S-14: the Shelf box a page reports reaches the drop wheel only through `reported_panel`.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn s14_the_shelf_box_command_keeps_only_a_checked_box() {
+        use crate::drop_wheel::PanelBox;
+        let tab = PanelBox {
+            x: 10.0,
+            y: 20.0,
+            width: 40.0,
+            height: 120.0,
+        };
+        shelf_surface_changed(Some(tab), None, None);
+        assert_eq!(crate::drop_wheel_macos::shelf_panel(), Some(tab));
+        for bad in [
+            PanelBox { x: f64::NAN, ..tab },
+            PanelBox { x: -1.0, ..tab },
+            PanelBox { width: 0.0, ..tab },
+        ] {
+            shelf_surface_changed(Some(bad), None, None);
+            assert_eq!(crate::drop_wheel_macos::shelf_panel(), None, "{bad:?}");
+        }
+    }
 
     #[test]
     fn menu_bar_icon_is_a_transparent_retina_template() {

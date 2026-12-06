@@ -283,7 +283,7 @@ test("batch 113 P3 (user 12-05 popup 「算作允许」): the person's press tha
       const service = host.permissions?.service; assert.ok(service, "the Host's permission service");
       // Feed's account check (`connections:use`) is used only on a stored allow (batch 113 P3): the sample project turns Feed on.
       const accountUse = capability.service("connections:use");
-      const held = async (projectId: string) => (await service.listGrants({ scopeKey: permissionScopeKey({ kind: "partition", partitionId: projectId }),
+      const held = async (projectId: string) => (await service.listGrants({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] }, { scopeKey: permissionScopeKey({ kind: "partition", partitionId: projectId }),
         subjectKey: pluginSubjectKey(feedManifest.plugin_uuid), capabilityPrefix: accountUse }, { page_size: 10 })).items.find(row => row.capability === accountUse)?.effect;
       assert.equal(await held(DEMO_PROJECT_ID), undefined, "nothing is allowed before the person makes the sample project");
       const projectId = await demo("create");

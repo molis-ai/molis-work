@@ -218,7 +218,7 @@ export async function holdServicesAsGranted(host: MolisWorkLocalHost, projectId:
   await recordInstallConsent(service, { plugin_uuid: pluginId, permissions: grants.map(permission => ({ permission, reason: "test grant" })) }, projectId, caller);
   const subjectKey = pluginSubjectKey(pluginId), prefix = capability.service("");
   for (const scope of [{ kind: "home" }, { kind: "partition", partitionId: projectId }] satisfies PermissionScope[]) {
-    const rows = await service.listGrants({ scopeKey: permissionScopeKey(scope), subjectKey, capabilityPrefix: prefix }, { page_size: 100 });
+    const rows = await service.listGrants({ ...caller, actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", permissions: [] }, { scopeKey: permissionScopeKey(scope), subjectKey, capabilityPrefix: prefix }, { page_size: 100 });
     for (const row of rows.items) {
       const enabled = grants.includes(row.capability.slice(prefix.length));
       if ((row.effect === "allow") !== enabled) await service.patchToggle(caller, { scope, subjectKey, capability: row.capability, enabled });

@@ -8,7 +8,6 @@ import { abortPluginActivationCalls } from "@molis-ai/molis-work-plugin-runtime"
 import { createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TABLES, THIS_COMPUTER_SERVICES, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
 import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { onHeldHomeSqliteReleased, withHomeDatabase } from "@molis-ai/molis-work-storage";
-import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bindHomeDirectoryAccess } from "./directory-access.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { heldPermissions } from "./plugin-callers.js";
@@ -161,7 +160,8 @@ export function createHostPermissions(home: string | undefined, enabled: HostEna
     // A stored service allow turned off or revoked also ends what keeps running on it in that space (a terminal's program, C-09).
     if (event.capability.startsWith("service:")) storedAllows.end(event);
   });
-  const unbindDirectories = bindHomeDirectoryAccess(home, service);
+  // A Home's folder switches are read through this service while it is open (D-10); a service with no Home has none.
+  const unbindDirectories = home ? bindHomeDirectoryAccess(home, service) : () => {};
   const close = () => {
     storedAllows.close();
     unbindDirectories();

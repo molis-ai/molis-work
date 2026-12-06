@@ -436,12 +436,12 @@ test("113 P3 C-08 C-09 权限服务：平台服务的执行与外发只认本人
   // 113 P3 review: a Home-scope allow counts in a space only for a service that reaches this computer itself (THIS_COMPUTER_SERVICES).
   await service.patchToggle(me(null), { scope: { kind: "home" }, subjectKey: pluginKey, capability: capability.service("connections:use"), enabled: true });
   assert.deepEqual(use("connections:use", "external_send"), notHeld, "Home 里的允许只对本机那几项算，别的服务只认本空间记下的");
-  assert.deepEqual((await service.listGrants({ subjectKey: pluginKey, capabilityPrefix: capability.service("model:invoke") })).items, [], "读与本机写不记");
+  assert.deepEqual((await service.listGrants(grantsReader, { subjectKey: pluginKey, capabilityPrefix: capability.service("model:invoke") })).items, [], "读与本机写不记");
   enable(plugin, false);
   assert.equal(use("terminal:run", "exec").verdict, "deny", "停用后即拒（C-09）");
   enable(plugin, true);
   // The person turns one off: it stays off, and enabling again records nothing over it.
-  const [sending] = (await service.listGrants({ subjectKey: pluginKey, capabilityPrefix: capability.service("sources:pull_public_feed") })).items;
+  const [sending] = (await service.listGrants(grantsReader, { subjectKey: pluginKey, capabilityPrefix: capability.service("sources:pull_public_feed") })).items;
   await service.revoke(me(), sending!.grantId);
   assert.equal(use("sources:pull_public_feed", "external_send").verdict, "deny", "收回后即拒（C-09）");
   await recordInstallConsent(service, manifest, "p1", me());
@@ -1243,7 +1243,7 @@ test("113 P3 决定 70 C-09 the shipped plugins' agreement is recorded only by a
   const feed = "04e96c4f-993a-405f-8b01-d65d1b47ef51", subjectKey = `plugin:${feed}`, partitionId = "project-shipped-consent";
   const personCaller: ActionCallContext = { actor_id: "local-person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: partitionId, permissions: [] };
   const scope: PermissionScope = { kind: "partition", partitionId };
-  const held = async (service: UnifiedPermissionService) => (await service.listGrants({ scopeKey: permissionScopeKey(scope), subjectKey, capabilityPrefix: capability.service("") }, { page_size: 100 })).items;
+  const held = async (service: UnifiedPermissionService) => (await service.listGrants(grantsReader, { scopeKey: permissionScopeKey(scope), subjectKey, capabilityPrefix: capability.service("") }, { page_size: 100 })).items;
   const started = async (host: ReturnType<typeof createMolisWorkLocalHost>, home: string) => {
     const databasePath = join(home, "project.db");
     seedDemoBoard(databasePath, partitionId);
@@ -1294,7 +1294,7 @@ test("113 X-3 口径（二十四） C-09 C-05 a Home-level plugin turned on in a
   try {
     await host.homePlugins!.ready();
     const service = host.permissions!.service;
-    const held = async () => (await service.listGrants({ scopeKey: permissionScopeKey(homeScope), subjectKey, capabilityPrefix: capability.service("") }, { page_size: 100 })).items;
+    const held = async () => (await service.listGrants(grantsReader, { scopeKey: permissionScopeKey(homeScope), subjectKey, capabilityPrefix: capability.service("") }, { page_size: 100 })).items;
     const recorded = await held();
     assert.deepEqual(recorded.map(row => [row.capability, row.effect]).sort(), declared.map(permission => [capability.service(permission), "allow"]).sort(),
       "turning the Home plugin on recorded its run-or-send services as lasting allows in the Home scope");
@@ -1304,7 +1304,7 @@ test("113 X-3 口径（二十四） C-09 C-05 a Home-level plugin turned on in a
       await assert.rejects(service.recordActionGrant({ principal, project_id: null }, { scope: homeScope, subjectKey: "plugin:7f4b8a52-1d3e-4c9a-9e61-2b5c8d0f3a17", capability: capability.service("materials:fetch"), source: "install_consent" }),
         (error: ActionError) => error instanceof ActionError, `${principal.kind} cannot record`);
     }
-    assert.deepEqual((await service.listGrants({ scopeKey: permissionScopeKey(homeScope), subjectKey: "plugin:7f4b8a52-1d3e-4c9a-9e61-2b5c8d0f3a17" }, { page_size: 10 })).items, [], "nothing was written");
+    assert.deepEqual((await service.listGrants(grantsReader, { scopeKey: permissionScopeKey(homeScope), subjectKey: "plugin:7f4b8a52-1d3e-4c9a-9e61-2b5c8d0f3a17" }, { page_size: 10 })).items, [], "nothing was written");
 
     // With both on, the person's capture of a page on this computer fetches it.
     const capture = async () => host.homeActionClient().invoke(await host.localPersonContext(), shelfActions.capture, { url });
@@ -1321,7 +1321,7 @@ test("113 X-3 口径（二十四） C-09 C-05 a Home-level plugin turned on in a
     const again = createMolisWorkLocalHost({ homeDirectory: home });
     try {
       await again.homePlugins!.ready();
-      assert.equal((await again.permissions!.service.listGrants({ scopeKey: permissionScopeKey(homeScope), subjectKey, capabilityPrefix: capability.service("materials:fetch_local") }, { page_size: 10 })).items[0]?.effect,
+      assert.equal((await again.permissions!.service.listGrants(grantsReader, { scopeKey: permissionScopeKey(homeScope), subjectKey, capabilityPrefix: capability.service("materials:fetch_local") }, { page_size: 10 })).items[0]?.effect,
         "deny", "the one the person turned off stays off");
     } finally { await again.close(); }
   } finally { await host.close().catch(() => undefined); }

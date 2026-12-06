@@ -24,6 +24,9 @@ import { SCHEDULE_PLUGIN_ID } from "@molis-ai/molis-work-plugin-schedule";
 import { openSqliteConnection, sqliteErrorName, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { person as hostPerson, serveHomeRuntime } from "./fixtures/home-runtime.js";
 
+/** The person reading the permission list (only the person reads it, C-11). */
+const PERSON_READER = { actor_id: "local-person", project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
+
 const projectId = "project-a";
 const otherProjectId = "project-b";
 const actorId = "user-1";
@@ -443,7 +446,7 @@ test("113 P3 C-09 enabling a plugin in a space is the person's agreement to the 
   const me = { principal: { kind: "human", entry: "workbench" }, project_id: project.project_id } as const;
   const scope = { kind: "partition", partitionId: project.project_id } as const;
   const pull = capability.service("sources:pull_public_feed");
-  const held = async () => (await service.listGrants({ scopeKey: permissionScopeKey(scope), subjectKey: pluginSubjectKey(FEED_PLUGIN_ID), capabilityPrefix: pull }, { page_size: 10 })).items
+  const held = async () => (await service.listGrants(PERSON_READER, { scopeKey: permissionScopeKey(scope), subjectKey: pluginSubjectKey(FEED_PLUGIN_ID), capabilityPrefix: pull }, { page_size: 10 })).items
     .map(row => ({ effect: row.effect, source: row.source }));
   const toggle = async (enabled: boolean) => {
     const now = await client.invoke(caller, getPart, {}) as VersionedPartitionPluginMembership;
@@ -451,7 +454,7 @@ test("113 P3 C-09 enabling a plugin in a space is the person's agreement to the 
     await client.invoke(caller, setPart, { changes: [{ plugin_id: "feed", enabled }], expected_revision: now.revision });
   };
   await toggle(false);
-  for (const row of (await service.listGrants({ scopeKey: permissionScopeKey(scope), subjectKey: pluginSubjectKey(FEED_PLUGIN_ID) }, { page_size: 100 })).items) {
+  for (const row of (await service.listGrants(PERSON_READER, { scopeKey: permissionScopeKey(scope), subjectKey: pluginSubjectKey(FEED_PLUGIN_ID) }, { page_size: 100 })).items) {
     await service.revoke(me, row.grantId);
   }
   assert.deepEqual(await held(), [], "nothing held before it is enabled here");
@@ -464,7 +467,7 @@ test("113 P3 C-09 enabling a plugin in a space is the person's agreement to the 
   // 113 P3 review C-05: only the person's own press is the agreement. A call a scene runs still saves the membership and goes on to switch
   // the plugin on, recording nothing (before, it saved and then threw at the agreement, skipping the refresh).
   await toggle(false);
-  for (const row of (await service.listGrants({ scopeKey: permissionScopeKey(scope), subjectKey: pluginSubjectKey(FEED_PLUGIN_ID) }, { page_size: 100 })).items) {
+  for (const row of (await service.listGrants(PERSON_READER, { scopeKey: permissionScopeKey(scope), subjectKey: pluginSubjectKey(FEED_PLUGIN_ID) }, { page_size: 100 })).items) {
     await service.revoke(me, row.grantId);
   }
   const scene = { ...caller, scene_binding: { scene_id: "scene-1", binding_id: "binding-1" } };

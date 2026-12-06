@@ -13,6 +13,9 @@ import { openTestHome } from "./fixtures/test-home.js";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
 
+/** The person reading the permission list (only the person reads it, C-11). */
+const PERSON_READER = { actor_id: "local-person", project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
+
 /** The settings page's own read: the Host's control token, as the workbench sends it. */
 function settingsRead<Output>(f: Awaited<ReturnType<typeof openTestHome>>, query: Record<string, string> = {}): Promise<Output> {
   return new Promise<Output>((resolve, reject) => {
@@ -31,7 +34,7 @@ function settingsRead<Output>(f: Awaited<ReturnType<typeof openTestHome>>, query
 
 test("C-09: the permissions page lists what an uninstalled plugin left, and only the person takes it all back at once", { timeout: 30_000 }, async t => {
   const f = await openTestHome(t), uuid = randomUUID(), ledger = new HomeConsentLedger(f.home);
-  ledger.record({ plugin_id: uuid, publisher_signature: "", manifest_digest: "left-behind", granted_by: "user", grants: [{ kind: "default_group", subject: "notes" }],
+  ledger.record({ plugin_id: uuid, manifest_digest: "left-behind", granted_by: "user", grants: [{ kind: "default_group", subject: "notes" }],
     at: new Date().toISOString() });
   const service = f.host.permissions!.service, me: Parameters<typeof service.revoke>[0] = { principal: { kind: "human", entry: "workbench" }, project_id: null };
   await service.recordGrant(me, { scope: { kind: "home" }, subjectKey: `plugin:${uuid}`, capability: "local:network", origin: "explicit_grant", source: "install_consent" });
@@ -47,11 +50,11 @@ test("C-09: the permissions page lists what an uninstalled plugin left, and only
       project_id: null, permissions: [] }, agentAuthorizationActions.change, { owner: "uninstalled-plugin", id: uuid, expected: entry!.expected, kind: "revoke" }), { code: "actions.forbidden" });
   }
   await assert.rejects(f.web.post("/api/settings/authorizations", { owner: "uninstalled-plugin", id: uuid, expected: "older", kind: "revoke" }), { code: "actions.conflict" });
-  assert.equal((await service.listGrants({ subjectKey: `plugin:${uuid}`, effect: "allow" })).items.length, 1, "a refused revocation changes nothing");
+  assert.equal((await service.listGrants(PERSON_READER, { subjectKey: `plugin:${uuid}`, effect: "allow" })).items.length, 1, "a refused revocation changes nothing");
   const changed = await f.web.post<AuthorizationDetail>("/api/settings/authorizations", { owner: "uninstalled-plugin", id: uuid, expected: entry!.expected, kind: "revoke" });
   assert.deepEqual([changed.status, changed.changes], ["revoked", []]);
   assert.deepEqual(told, [`plugin:${uuid}`], "the permission service tells every listener at once");
-  assert.equal((await service.listGrants({ subjectKey: `plugin:${uuid}`, effect: "allow" })).items.length, 0);
+  assert.equal((await service.listGrants(PERSON_READER, { subjectKey: `plugin:${uuid}`, effect: "allow" })).items.length, 0);
   assert.ok(ledger.consents(uuid).every(row => row.revoked_at !== null));
   assert.deepEqual((await settingsRead<AuthorizationList>(f, { owner: "uninstalled-plugin" })).entries, []);
 });

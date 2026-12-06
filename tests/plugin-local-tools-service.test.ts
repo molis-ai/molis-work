@@ -1,3 +1,4 @@
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -102,7 +103,7 @@ test("RAC-732 local-tools:read looks at this computer and runs nothing, yet only
   pinned(t, "alpha-cli");
   const f = await started(t), service = f.host.permissions!.service, subjectKey = pluginSubjectKey(f.probe.id), item = capability.service(PLUGIN_LOCAL_TOOLS_PERMISSION);
   assert.equal((await f.probe.client().find()).length, 2, "the agreement the install recorded lets it look");
-  const kept = await service.listGrants({ scopeKey: permissionScopeKey({ kind: "home" }), subjectKey, capabilityPrefix: item }, { page_size: 10 });
+  const kept = await service.listGrants({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] }, { scopeKey: permissionScopeKey({ kind: "home" }), subjectKey, capabilityPrefix: item }, { page_size: 10 });
   assert.ok(kept.items.some(row => row.capability === item), "kept in the Home scope, like every service that reaches this computer itself");
   for (const row of kept.items) await service.revoke({ principal: { kind: "human", entry: "workbench" }, project_id: null }, row.grantId);
   await assert.rejects(f.probe.client().find(), { code: "plugin.grant_denied" }, "with the agreement gone, being asked as a read is no scope default");

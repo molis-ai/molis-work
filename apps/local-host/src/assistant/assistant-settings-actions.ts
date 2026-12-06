@@ -4,7 +4,6 @@ import { bindSettingsHandlers, defineSettingsActions } from "@molis-ai/molis-wor
 import { assistantErrors } from "./assistant-errors.js";
 import type { AssistantStore } from "./assistant-store.js";
 import { DAILY_CAP_KEY, LOOKBACK_KEY } from "./assistant-setting-values.js";
-import type { OverviewGrant } from "@molis-ai/molis-work-service-search";
 import { REPORT_SCHEDULE_KEY, reportScheduleSchema } from "./assistant-report-preference.js";
 
 export const assistantSettingActions = defineSettingsActions({
@@ -47,12 +46,4 @@ export function assistantSettingsProvider(store: () => AssistantStore): ActionPr
   }));
   return { provider: { provider_id: assistantSettingOwner.provider_id, kind: "system", title: "助理偏好", title_text: { owner: "workbench", key: "workbench.provider.assistant-settings" } },
     definitions: Object.values(assistantSettingActions), handlers };
-}
-
-/**
- * @deprecated Replaced by Personal Space cross-space permissions in `UnifiedPermissionService` (`space:cross` / `space:use:*`, D-13).
- * Retained temporarily until hub `apps/local-host/src/project-host.ts` drops the unused `grants` port wiring.
- */
-export function assistantOverviewGrants(_store: Pick<AssistantStore, "preferences">): readonly OverviewGrant[] {
-  return [];
 }

@@ -17,7 +17,7 @@ import { servicesCode } from "./fixtures/code-package-services.js";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 
 async function removeGoals(env: Awaited<ReturnType<typeof openTestHome>>, pid: string) {
-  await env.host.homePlugins?.ready();
+  await env.host.shelf?.ready();
   await env.host.ensureWebCatalog(env.home).withCatalog({ homeDirectory: env.home },
     catalog => catalog.removeProjectPlugin({ project_id: pid, plugin_id: "goals", actor_id: LOCAL_PERSON_ACTOR_ID }));
 }

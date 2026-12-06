@@ -46,7 +46,7 @@ test('GSYNC-01 GSYNC-02 GSYNC-03 GSYNC-04 restore completed Goals, graph, histor
   const { cursor: targetCursor, ...targetSnapshot } = f.edit(1, (_app, db) => boardSnapshot(db,p));
   const { cursor: sourceCursor, ...sourceSnapshot } = f.edit(0, (_app, db) => boardSnapshot(db,p));
   assert.ok(sourceCursor > 0 && targetCursor > 0);
-  const sourceEvents=f.edit(0,(_app,db)=>db.readEventsDescending(p).filter(e=>e.type.startsWith(selection.plugin_id+':')).map(e=>e.event_id).sort());
+  const sourceEvents=f.edit(0,(_app,db)=>db.readEventsDescending(p).filter(e=>e.type.startsWith(selection.plugin_uuid+':')).map(e=>e.event_id).sort());
   const targetEvents=f.edit(1,(_app,db)=>db.readEventsDescending(p).map(e=>e.event_id).sort());
   assert.deepEqual(targetEvents,sourceEvents,'all Goal journal events, and no foreign owner history, are restored');
   assert.deepEqual(comparable(targetSnapshot), comparable(sourceSnapshot));

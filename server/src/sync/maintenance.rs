@@ -4,7 +4,9 @@ use serde_json::{Value, json};
 use wasm_bindgen::JsValue;
 use worker::{Bucket, D1Database, Env};
 
-const PROJECT_CATALOG_NS: &str = "json_valid(namespace) AND json_extract(namespace,'$[0]') LIKE 'io.molis.work.module.projects.%' AND json_extract(namespace,'$[1]')='projects'";
+/// The parent head `p` belongs to a collection the Host declared with `cascade_children`
+/// in this space's policy. Never inferred from a package or collection name.
+const CASCADE_PARENT: &str = "EXISTS(SELECT 1 FROM sync_policy pol,json_each(pol.cascades) n WHERE pol.space=p.space AND n.value=p.namespace)";
 
 /** Claim first: restoring a deleted head and purging it compete on the same D1 row. */
 pub(crate) async fn claim(
@@ -29,8 +31,9 @@ pub(crate) async fn claim(
     cascade_expired_projects(db, Some(space)).await?;
     Ok(())
 }
-/// Cascade purged project-catalog heads to every child head whose composite key begins with that
-/// project ID, without naming any plugin in Rust. Purged child heads stay as tombstones to block
+/// Cascade purged heads of a collection the Host declared with `cascade_children` (the project
+/// catalog) to every other collection's head whose composite key begins with that key. The parent
+/// comes only from the space's `sync_policy.cascades`; no package or collection name is matched. Purged child heads stay as tombstones to block
 /// late offline resurrection while releasing all child event bytes and R2 attachment references.
 async fn cascade_expired_projects(db: &D1Database, scope: Option<&str>) -> ApiResult<()> {
     let scope = scope.map_or(JsValue::NULL, JsValue::from_str);
@@ -40,7 +43,7 @@ async fn cascade_expired_projects(db: &D1Database, scope: Option<&str>) -> ApiRe
          SET deleted_at=COALESCE(deleted_at,(
                SELECT p.deleted_at FROM sync_heads p INDEXED BY sync_heads_purged_key
                WHERE p.space=sync_heads.space AND p.purged_at IS NOT NULL
-                 AND p.key=json_extract(sync_heads.key,'$[0]') AND {PROJECT_CATALOG_NS}
+                 AND p.key=json_extract(sync_heads.key,'$[0]') AND {CASCADE_PARENT}
                LIMIT 1
              )),
              purged_at=unixepoch()*1000
@@ -51,25 +54,20 @@ async fn cascade_expired_projects(db: &D1Database, scope: Option<&str>) -> ApiRe
              AND EXISTS(
                SELECT 1 FROM sync_heads p INDEXED BY sync_heads_purged_key
                WHERE p.space=c.space AND p.namespace<>c.namespace AND p.purged_at IS NOT NULL
-                 AND p.key=json_extract(c.key,'$[0]')
-                 AND json_valid(p.namespace)
-                 AND json_extract(p.namespace,'$[0]') LIKE 'io.molis.work.module.projects.%'
-                 AND json_extract(p.namespace,'$[1]')='projects'
+                 AND p.key=json_extract(c.key,'$[0]') AND {CASCADE_PARENT}
              )
            ORDER BY c.revision LIMIT 50
          )"
     );
-    let release_child_events = "WITH cascaded AS (
+    let release_child_events = format!(
+        "WITH cascaded AS (
         SELECT c.space,c.namespace,c.key FROM sync_heads c INDEXED BY sync_heads_purge
         WHERE c.purged_at IS NOT NULL AND (? IS NULL OR c.space=?)
           AND json_valid(c.key) AND json_type(c.key)='array'
           AND EXISTS(
             SELECT 1 FROM sync_heads p INDEXED BY sync_heads_purged_key
             WHERE p.space=c.space AND p.namespace<>c.namespace AND p.purged_at IS NOT NULL
-              AND p.key=json_extract(c.key,'$[0]')
-              AND json_valid(p.namespace)
-              AND json_extract(p.namespace,'$[0]') LIKE 'io.molis.work.module.projects.%'
-              AND json_extract(p.namespace,'$[1]')='projects'
+              AND p.key=json_extract(c.key,'$[0]') AND {CASCADE_PARENT}
           )
           AND EXISTS(SELECT 1 FROM sync_events e WHERE e.space=c.space AND e.namespace=c.namespace AND e.key=c.key)
         ORDER BY c.revision LIMIT 50
@@ -77,10 +75,11 @@ async fn cascade_expired_projects(db: &D1Database, scope: Option<&str>) -> ApiRe
       DELETE FROM sync_events WHERE revision IN (
         SELECT e.revision FROM cascaded JOIN sync_events e
           ON e.space=cascaded.space AND e.namespace=cascaded.namespace AND e.key=cascaded.key
-      )";
+      )"
+    );
     db.batch(vec![
         db.prepare(&mark_children).bind(&args)?,
-        db.prepare(release_child_events).bind(&args)?,
+        db.prepare(&release_child_events).bind(&args)?,
     ])
     .await?;
     Ok(())

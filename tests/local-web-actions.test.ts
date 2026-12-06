@@ -91,10 +91,10 @@ test("SPC-C08 the Web Catalog entry does not start a project if its registration
     assert.ok(row);
     return row;
   };
-  const initial = await readIndex(), retire = retireCatalog, homePlugins = f.host.homePlugins;
-  assert.ok(retire && homePlugins);
-  const ready = homePlugins.ready.bind(homePlugins), entered = deferred(), release = deferred();
-  t.mock.method(homePlugins, "ready", async () => { entered.resolve(); await release.promise; return ready(); });
+  const initial = await readIndex(), retire = retireCatalog, shelf = f.host.shelf;
+  assert.ok(retire && shelf);
+  const ready = shelf.ready.bind(shelf), entered = deferred(), release = deferred();
+  t.mock.method(shelf, "ready", async () => { entered.resolve(); await release.promise; return ready(); });
   const action = { ...projectPluginActions.set, provider_id: PROJECT_WORKSPACE_PROVIDER_ID };
   const refused = assert.rejects(invokeLocalWebCatalogAction(f.host, async () => project.reference, action,
     { plugin_id: "schedule", enabled: false, expected_revision: initial.revision },

@@ -40,7 +40,7 @@ test('PERSAF-05 incoming Feed content cannot re-enable an explicitly removed plu
   try{ruleId=new FeedOutRuleStore(fromProjectConnection(writer.db)).create(project.project_id,{name:'User choice is retained',match:{contains:'fact'},enabled:false}).rule_id;}finally{writer.close();}
   const a=await runtimePersonalSync(f.homes[0],f.space),b=await runtimePersonalSync(f.homes[1],f.space);f.closeWith(a.close);f.closeWith(b.close);
   const collection=feedManifest.sync!.collections.find(row=>row.id==='capture_rules')!;
-  await a.sync.save({...a.sync.policy(),selections:[{plugin_id:feedManifest.plugin_uuid,collection_id:collection.id,schema_version:collection.schema_version}]});
+  await a.sync.save({...a.sync.policy(),selections:[{plugin_uuid:feedManifest.plugin_uuid,collection_id:collection.id}]});
   await a.sync.run();assert.equal(a.sync.status().error,null);assert.ok(f.events.length>0);
   await b.sync.run();
   await b.withCatalog({homeDirectory:f.homes[1]},catalog=>{
@@ -223,9 +223,8 @@ test('P0-08 personal sync round-trips Feed and Gmail Attention references withou
   f.closeWith(b.close);
 
   const attentionSelection = {
-    plugin_id: 'system.attention',
+    plugin_uuid: 'system.attention',
     collection_id: 'attention',
-    schema_version: 1,
   };
   await a.sync.save({ ...a.sync.policy(), selections: [attentionSelection] });
   await a.sync.run();
@@ -365,9 +364,8 @@ test('P0-09 synced Feed evidence registers Home ledger holds so another project 
   const sourceDescCollection = feedManifest.sync!.collections.find((row) => row.id === 'source_descriptions')!;
   const messagesCollection = feedManifest.sync!.collections.find((row) => row.id === 'messages')!;
   const toSelection = (col: typeof messagesCollection) => ({
-    plugin_id: feedManifest.plugin_uuid,
+    plugin_uuid: feedManifest.plugin_uuid,
     collection_id: col.id,
-    schema_version: col.schema_version,
   });
 
   await a.sync.save({ ...a.sync.policy(), selections: [toSelection(sourceDescCollection), toSelection(messagesCollection)] });

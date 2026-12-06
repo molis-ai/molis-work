@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
-import { homeIntegrationRegistry, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry, pluginInstallActions, readHomePluginInstallations } from "@molis-ai/molis-work-app-local-host";
 import { integrationCode, integrationPackage } from "./fixtures/home-upgrade-source.js";
 import { packageAuthor, codeBundle } from "./fixtures/code-package.js";
 import { person, ref } from "./fixtures/home-sandbox.js";
@@ -42,7 +42,7 @@ test("RAC-2619 S-95 C7 real package file previews show exact origins for initial
   // Every address sits in its service's box, one per line, in monospace, and marked new only when the installed version lacks it.
   const addresses = () => page.evaluate<Array<{ service: string; origin: string; added: boolean; mono: boolean; inside: boolean }>>("[...document.querySelectorAll('[data-plugin-trust-preview] .plugin-trust-services > li')].flatMap(box => [...box.querySelectorAll('.plugin-trust-origins > li')].map(line => { const code = line.querySelector('code'), outer = box.getBoundingClientRect(), inner = code.getBoundingClientRect(); return { service: box.querySelector('.plugin-trust-service-name').textContent, origin: code.textContent, added: Boolean(line.querySelector('[data-origin-added]')), mono: /mono/i.test(getComputedStyle(code).fontFamily), inside: inner.left >= outer.left && inner.right <= outer.right }; }))");
   const written = async () => ({ packages: await readdir(join(f.home, "plugin-packages")).catch((error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return []; throw error; }),
-    record: f.host.homePlugins!.installation(pluginId),
+    record: readHomePluginInstallations(f.home, undefined, { pluginId })[0],
     services: (await homeIntegrationRegistry(f.home)).connectionServices().filter(entry => entry.owner === pluginId) });
   const cancel = async () => { await page.click("[data-plugin-trust-preview] .mw-btn--secondary"); await page.wait("document.querySelector('[data-plugin-trust-preview]').hidden"); };
   const confirm = async () => {
@@ -92,7 +92,7 @@ test("RAC-2619 S-95 C7 real package file previews show exact origins for initial
   await page.viewport(1440, 1000);
   await select(next, "upgrade-confirm"); await confirm();
   await page.wait("document.querySelector('[data-plugin-trust-list]').innerText.includes('Feed probe')");
-  assert.equal(f.host.homePlugins!.installation(pluginId)!.install_id, installed.record!.install_id);
+  assert.equal(readHomePluginInstallations(f.home, undefined, { pluginId })[0]!.install_id, installed.record!.install_id);
   const registry = await homeIntegrationRegistry(f.home);
   assert.deepEqual(registry.connectionServices().find(entry => entry.owner === pluginId)!.declaration.origins, ["https://new.example.com", "https://second.example.com", "https://a-long-regional-subdomain-for-wrapping-checks.api.example.com"]);
   const bound = await registry.bind("example-feed", "source", { source_id: "browser-source", connection_id: null, credential_ref: null, config: {} });

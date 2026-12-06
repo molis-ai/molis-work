@@ -10,8 +10,8 @@ export interface OverviewReadPorts {
   delivered?(caller: ActionCallContext, rows: OverviewReadResult["items"]): void;
   source(): HomeOverviewSource | undefined;
   partitions(): Promise<readonly HomeOverviewPartition[]>;
-  /** @deprecated Legacy fallback only when no Home `UnifiedPermissionService` is registered. */
-  grants(): readonly OverviewGrant[];
+  /** Optional fallback when no Home `UnifiedPermissionService` is registered (unit tests). */
+  grants?(): readonly OverviewGrant[];
 }
 
 const refusal = () => new ActionError("actions.forbidden", "只有本人和本人授权的个人助理能读跨项目总览");
@@ -88,7 +88,7 @@ export function overviewReadProvider(ports: OverviewReadPorts): ActionProviderRe
           effectiveCaller,
           partitions,
           () => reader === "assistant"
-            ? (permissions ? assistantCrossSpaceGrants(permissions, effectiveCaller, partitions) : ports.grants())
+            ? (permissions ? assistantCrossSpaceGrants(permissions, effectiveCaller, partitions) : (ports.grants?.() ?? []))
             : [],
           { cursor: input.cursor, page_size: input.page_size, kinds },
           { recheckPartitions: () => ports.partitions() },

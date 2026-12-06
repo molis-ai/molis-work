@@ -181,7 +181,7 @@ test("113 N C-09 S-18 revoking a plugin's grant ends the calls it has under way 
   const plugin = await waitingPlugin(t, pluginUuid);
   const home = realpathSync(mkdtempSync(join(tmpdir(), "molis-callback-revoke-")));
   t.after(() => { releaseHeldHomeSqlite(home); rmSync(home, { recursive: true, force: true }); });
-  const { service, close } = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [{ project_id: "sample", store: {} as never }] }, homePlugins: () => undefined }));
+  const { service, close } = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [{ project_id: "sample", store: {} as never }] }, shelf: () => undefined }));
   t.after(close);
   const me = { principal: { kind: "human", entry: "workbench" }, project_id: null } as const;
   const { grantId } = await service.recordGrant(me, { scope: { kind: "partition", partitionId: "sample" }, subjectKey: `plugin:${pluginUuid}`,

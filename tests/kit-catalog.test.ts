@@ -4,7 +4,8 @@ import type { ActionCallContext, ActionView } from "@molis-ai/molis-work-contrac
 import { KIT_REPORT_INPUT_TYPE, KIT_REPORT_OUTPUT_TYPE, type KitEntry, type KitReport, type KitReportedEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { kitCatalogActions, type KitCatalog } from "@molis-ai/molis-work-contracts/services/kit";
 import { skillCatalogActions, type SkillBodyReadResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
-import { molisWorkHostProjectReference, pluginAgentRegistration, pluginControlActions, pluginInstallActions, PluginPackageStore, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
+import { molisWorkHostProjectReference, pluginAgentRegistration, pluginControlActions, pluginInstallActions, PluginPackageStore, readHomePluginInstallations, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { AGENT_TOOLS } from "@molis-ai/molis-work-service-agent-host";
 import { charactersActions } from "@molis-ai/molis-work-module-characters";
 import { gatherKit } from "@molis-ai/molis-work-service-kit";
@@ -79,7 +80,7 @@ test("CPK-02: the installation selects the current package and its save time", {
   // Only the package selected by the installation record is retained after replacement.
   await h.install(contentBundle(publisher, { skills: [{ ...MEETING_NOTES, version: 2, body: "# 会议纪要 v2\n\n按模板整理。\n" }] }));
   const store = new PluginPackageStore(h.f.home), retained = store.releasesOf(CONTENT_PLUGIN_ID);
-  assert.deepEqual(retained.map(pkg => pkg.digest), [store.load(CONTENT_PLUGIN_ID).digest], "only the installed package remains");
+  assert.deepEqual(retained.map(pkg => pluginManifestDigest(pkg.manifest)), [pluginManifestDigest(store.load(CONTENT_PLUGIN_ID).packaged.manifest)], "only the installed package remains");
   assert.equal(retained.length, 1);
   assert.match(store.load(CONTENT_PLUGIN_ID).publishedAt, /^\d{4}-\d{2}-\d{2}T/u, "the installed bytes have a save time");
   assert.deepEqual(store.releasesOf("82769f95-2838-4355-b026-709991ea6622"), [], "an uninstalled plugin keeps nothing");
@@ -141,7 +142,7 @@ test("CPK-03: the global kit shows the personal partition's enabled packs and na
   const header = packOf(kit, SCHEDULE);
   assert.equal(header.name, named, "named as in the project, not by its UUID");
   // The default member's durable Home row is only "installed". Its enabled state belongs to the personal partition.
-  assert.equal(h.f.host.homePlugins?.surfacePlatform()?.runtime.get(header.source!.install_id).state, "installed", "reading the kit preserves the Home lifecycle");
+  assert.equal(readHomePluginInstallations(h.f.home, undefined, { installId: header.source!.install_id })[0]?.state, "installed", "reading the kit preserves the Home lifecycle");
   assert.deepEqual(header.state, { kind: "active" }, "enabled in personal space: active at Home, not disabled");
   const schedulePrompts = kit.entries.filter(row => row.kind === "prompt" && row.source.kind === "plugin" && row.source.plugin_id === SCHEDULE);
   const sources = schedulePrompts.map(row => row.source.kind === "plugin" ? row.source.title : "");

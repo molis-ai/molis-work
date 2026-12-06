@@ -13,9 +13,9 @@ const errors=defineErrorCodes('fixture_sync',{unavailable:'unavailable'});
 function fixture(t: import('node:test').TestContext) {
   const home = mkdtempSync(join(tmpdir(), 'sync-dynamic-')), space = personalStorageSpace('https://auth.example.test', 'work', 'alice');
   ensureStorageSpace(home, space); t.after(() => rmSync(home, { recursive: true, force: true }));
-  let raw: string | null = null, active = true, enabled = true, version = 1, discoveryCalls = 0, networkCalls = 0, reads = 0, revision = 0, mutations = 0, unavailable=false;
+  let raw: string | null = null, active = true, enabled = true, plugin = '4ab2ffa1-2c22-4b3e-8a56-04fe094fa90c', discoveryCalls = 0, networkCalls = 0, reads = 0, revision = 0, mutations = 0, unavailable=false;
   let beforeToken = async () => {};
-  const selection = () => ({ plugin_id: '4ab2ffa1-2c22-4b3e-8a56-04fe094fa90c', collection_id: 'notes', schema_version: version });
+  const selection = () => ({ plugin_uuid: plugin, collection_id: 'notes' });
   const authorize = () => { if (!active) throw new Error('ACCOUNT_REVOKED'); };
   const document = createSyncDocument<Record<string, string>>({ spaceId: space.spaceId, storage: {
     read: () => raw, compareAndSet(expected, value) { if (expected !== raw) return false; raw = value; return true; },
@@ -40,7 +40,7 @@ function fixture(t: import('node:test').TestContext) {
     } });
   t.after(() => service.close());
   return { service, selection, registration, pending:()=>document.replica.counts().pending, raw: () => raw, readCount: () => reads, calls: () => ({ discoveryCalls, networkCalls, mutations }), tokenGate(value: typeof beforeToken) { beforeToken = value; },
-    enabled(value: boolean) { enabled = value; }, version(value: number) { version = value; }, revoke() { active = false; }, provider(value: typeof provider) { provider = value; },
+    enabled(value: boolean) { enabled = value; }, replace(value: string) { plugin = value; }, revoke() { active = false; }, provider(value: typeof provider) { provider = value; },
     unavailable(value:boolean){unavailable=value;},healthy(){document.update(data=>{data.healthy='another complete original';});} };
 }
 
@@ -51,7 +51,7 @@ test('S-136 PCSYNC-14 SDK original-byte unavailability does not quarantine or st
  f.unavailable(false);await f.service.run();assert.equal(f.calls().mutations,2);assert.equal(f.service.status().error,null);assert.equal(f.service.status().collections[0]!.pending,0);
 });
 
-test('S-136 PCSYNC-21/25 discovering a Runtime collection never selects it; disabled and upgraded formats preserve unavailable policy', async t => {
+test('S-136 PCSYNC-21/25 discovering a Runtime collection never selects it; disabled and replaced plugins preserve unavailable policy', async t => {
   const f = fixture(t); assert.equal(f.calls().discoveryCalls, 0, 'construction does not discover or run code');
   await f.service.refreshCatalog();assert.equal(f.calls().networkCalls,0,'opening a collection directory does not contact Auth/transport or transfer assets');assert.deepEqual(f.service.policy().selections,[]);assert.equal(f.service.status().collections.length,1);
   await f.service.run(); assert.equal(f.service.status().collections.length, 1); assert.deepEqual(f.service.policy().selections, []);
@@ -65,9 +65,11 @@ test('S-136 PCSYNC-21/25 discovering a Runtime collection never selects it; disa
   assert.deepEqual(f.service.status().unavailable, [selected]); assert.deepEqual(f.service.status().collections, []); assert.equal(f.readCount(), reads);
   await f.service.run(); assert.deepEqual(f.service.policy().selections, [selected]); assert.equal(f.readCount(), reads, 'disabled owner is not opened');
   assert.match(f.service.status().error!,/已选同步集合不可用/);assert.equal(f.service.status().lastSuccess,lastSuccess,'an unavailable selection does not claim a new successful run');
-  f.enabled(true); f.version(2); await f.service.run();
-  assert.deepEqual(f.service.policy().selections, [selected], 'discovery cannot approve a new schema');
-  assert.deepEqual(f.service.status().unavailable, [selected]); assert.equal(f.service.status().collections[0]!.selection.schema_version, 2);
+  // Decision 70: an upgrade is a new plugin UUID, never a format version inside the same identity.
+  const replacement = 'b9c4f1d2-6a3e-4f57-9d18-2c7e5a0b3f61';
+  f.enabled(true); f.replace(replacement); await f.service.run();
+  assert.deepEqual(f.service.policy().selections, [selected], 'discovery cannot approve a replacement plugin');
+  assert.deepEqual(f.service.status().unavailable, [selected]); assert.equal(f.service.status().collections[0]!.selection.plugin_uuid, replacement);
   assert.notEqual(syncNamespace(f.selection()), syncNamespace(selected));
   assert.match(f.service.status().error!,/已选同步集合不可用/);assert.equal(f.service.status().lastSuccess,lastSuccess);
 });
@@ -130,4 +132,10 @@ test('PCSYNC-06 stopping a round releases a pending token wait and ignores its l
   f.tokenGate(async()=>{});
   await f.service.run();
   assert.equal(f.calls().networkCalls,1);
+});
+
+test('BLIND-11 an editor cannot declare a purge cascade: saved selections carry only Host-registered properties', async t => {
+  const f = fixture(t);
+  await f.service.save({ ...f.service.policy(), selections: [{ ...f.selection(), cascade_children: true }] });
+  assert.deepEqual(f.service.policy().selections, [f.selection()]);
 });

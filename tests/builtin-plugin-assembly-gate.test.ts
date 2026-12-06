@@ -8,7 +8,8 @@ import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runti
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { parseImports } from "../scripts/test-imports/parse.mjs";
-import { BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES } from "@molis-ai/molis-work-app-workbench";
+import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
+import { createShelfPart, shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
@@ -251,7 +252,7 @@ test("W5-01-GIT-01..03: the Host keeps no Git wiring of its own and no workspace
 test("RAC-44: the Host keeps no Cognia wiring of its own; Cognia is assembled only from its partition Runtime declaration", async () => {
   const cognia = BUILTIN_PLUGIN_CATALOG.find(entry => entry.project_plugin_id === "cognia"), runtime = cognia?.project_runtime;
   assert.ok(runtime, "Cognia's catalog entry declares the Runtime each partition starts");
-  assert.equal(cognia?.runtime, undefined, "no Home Runtime");
+  assert.equal("runtime" in cognia!, false, "no Home Runtime");
   assert.equal(cognia?.manifest.runtime?.scope, undefined, "where it runs is its Manifest's: no Home scope");
   assert.ok(cognia?.manifest.databases?.partition, "a library in each partition");
   assert.equal(runtime.package_name, "@molis-ai/molis-work-plugin-cognia");
@@ -268,21 +269,15 @@ test("RAC-44: the Host keeps no Cognia wiring of its own; Cognia is assembled on
   assert.doesNotMatch(await readFile(join(repoRoot, "apps/local-host/src/project-host.ts"), "utf8"), /registerProvider\(\s*cognia/i);
 });
 
-// A hosted surface's Home code only counts as Runtime assembly when the real Home supervisor activates its exact factory (no catalog plugin
-// names Home code since batch 109-3).
+// Shelf is mounted directly by the Host as a fixed platform part (`ShelfPart`, 113-4 ①); no catalog plugin runs in the Home.
 test("Home Runtime declarations resolve shipped factories and start once without a project", async () => {
   assert.deepEqual(HOME_RUNTIME_ENTRIES, [], "no catalog plugin runs in the Home");
   const home = await mkdtemp(join(tmpdir(), "home-assembly-")), host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   try {
-    const platform = await host.homePlugins!.ready();
-    for (const entry of HOST_FRAMED_SURFACES.filter(surface => surface.runtime)) {
-      const declaration = entry.runtime!;
-      const module = await import(declaration.package_name);
-      assert.equal(module[declaration.factory_export], declaration.create);
-      assert.deepEqual(declaration.create().manifest, entry.manifest);
-      assert.equal(platform.supervisor.state(entry.manifest.plugin_uuid)?.status, "running");
-      assert.equal(host.homePlugins!.installations().filter(row => row.plugin_id === entry.manifest.plugin_uuid).length, 1);
-    }
+    await host.shelf!.ready();
+    assert.deepEqual(createShelfPart().manifest, shelfManifest);
+    assert.equal(host.shelf!.installation(shelfManifest.plugin_uuid)?.state, "running");
+    assert.equal(host.shelf!.records().filter(row => row.plugin_id === shelfManifest.plugin_uuid).length, 1);
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 

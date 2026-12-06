@@ -59,7 +59,7 @@ test("W3-06-F-04 Home Runtime created by the public Host is the complete indepen
   const home = mkdtempSync(join(tmpdir(), "home-runtime-baseline-")), host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   let db: DatabaseSync | undefined;
   try {
-    await host.homePlugins!.ready();
+    openHomePluginStore(home).db.close();
     db = new DatabaseSync(join(home, "plugin-runtime", "plugin-runtime.db"), { readOnly: true });
     assert.equal(db.prepare("PRAGMA user_version").get()!.user_version, 1);
     assert.deepEqual(readDatabaseSpace(db), ensureStorageSpace(home));

@@ -20,7 +20,7 @@ const job = record(["job_id", "recipe", "status", "item_ids", "created_at"]);
 const itemId = object({ item_id: id });
 // A write reads the shelf it changes; the files service asks each action for the permission of what it does.
 const read = ["shelf:read"], write = [...read, "shelf:write"];
-// The personal store belongs to the Home: Shelf's Home instance offers these, each project's instance the project ones.
+// The personal store belongs to the Home: Shelf offers these at Home scope, and the project ones for the project each call is for.
 /** Clipboard history, device settings and the local folder path stay with the person at this computer. */
 const LOCAL: readonly ActionAudience[] = ["user"];
 const SHARED: readonly ActionAudience[] = ["user", "workflow", "agent", "mcp"];

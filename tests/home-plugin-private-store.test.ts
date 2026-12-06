@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { describeSqliteSchema } from "@molis-ai/molis-work-storage";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
-import { homeStores, MolisWorkLocalHost, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
+import { homeStores, MolisWorkLocalHost, openHomePluginStore, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { grantHomeProbe, homeProbe, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 
@@ -44,10 +44,8 @@ for (const version of [2, 1] as const) {
     const { host, project, request } = await serveHomeRuntime(t, { homeDirectory: home,
       actionAvailability: projectActionAvailability((options, operation) => withCatalog(options, operation), home) });
     const withCatalog = host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
-    const first = host.homePlugins!.ready();
     const refusal = version === 2 ? { code: "storage.schema_version_mismatch" } : { code: "actions.execution_failed" };
-    await assert.rejects(first, refusal);
-    assert.equal(host.homePlugins!.ready(), first, "ordinary preparation keeps the failure and never retries");
+    assert.throws(() => openHomePluginStore(home), refusal);
     const one = await project("A broken Home has a recovery page");
     // The stopped Runtime registered no Goals action. Public discovery stays available (W3-06-F-08): since 44B no plugin is always on,
     // so what a project offers no longer waits on the damaged Home ledger.
@@ -70,19 +68,11 @@ for (const version of [2, 1] as const) {
     assert.match(html, /data-home-plugin-unavailable/u);
     assert.match(html, /查看插件状态/u);
     assert.match(html, /Home 插件运行库不可用/u);
-    // A Home plugin's own entry keeps its own failure. Since batch 109-3 the Home runs only its own surfaces (Shelf), a platform part with
-    // no lifecycle operations, reached at `/api/platform/<name>/…` only (S-34), so its own route stands in for the probe's former `enable`.
-    const part = host.homePlugins!.registered()[0]!.manifest.plugin_uuid.slice("system.".length);
-    const own = await request(`/api/platform/${part}/preferences/read`, { method: "POST", body: {} });
-    assert.equal(own.status, 503, "the unavailable Home entry keeps its own failure");
     assert.deepEqual(readStore(runtimePath(home)), before, "no installs, grants, generations, releases, version or schema were changed");
     assert.deepEqual(await readFile(runtimePath(home)), beforeBytes, "rendering leaves the bad ledger bytes intact");
-    assert.equal(host.homePlugins!.ready(), first);
-    const retry = host.homePlugins!.retry();
-    assert.equal(host.homePlugins!.retry(), retry, "explicit concurrent retries share one attempt");
-    await assert.rejects(retry, refusal);
+    assert.throws(() => openHomePluginStore(home), refusal);
     assert.deepEqual(readStore(runtimePath(home)), before);
-    assert.deepEqual(await readFile(runtimePath(home)), beforeBytes, "explicit refusal retry also leaves the ledger bytes intact");
+    assert.deepEqual(await readFile(runtimePath(home)), beforeBytes, "rechecking the refusal also leaves the ledger bytes intact");
   });
 }
 

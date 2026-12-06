@@ -1031,7 +1031,7 @@ function hostSources(input: { open?: readonly string[]; home?: readonly string[]
   const home = input.home === "not started" ? undefined : { enabledPluginIds: enabledIds,
     manifest: (id: string) => enabledIds().includes(id) ? { permissions: (input.manifest ?? []).map(permission => ({ permission, reason: "" })) } : undefined,
     grantsOf: (id: string) => enabledIds().includes(id) ? input.grants ?? [] : undefined };
-  return hostEnabledPlugins({ projects: { openRuntimes: () => runtimes }, homePlugins: () => ({ surfacePlatform: () => home && { supervisor: home } }) });
+  return hostEnabledPlugins({ projects: { openRuntimes: () => runtimes }, shelf: () => home && { lifecycle: home } });
 }
 function hostHome(t: TestContext) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "molis-permission-host-")));
@@ -1052,7 +1052,7 @@ test("权限宿主 C-09：启用只看监督器内存里的启用集，查不到
   assert.equal(enabled(hostSources({ home: [uuid] }), p1, { kind: "mcp_client", clientId: "codex" }), false, "外部工具在宿主里还没有启用记录，按未启用");
   assert.equal(enabled(hostSources(), p1, { kind: "assistant" }), true, "助理没有可停用的");
   // A process that runs no supervisors (the CLI, a forwarding entry) holds no enabled set: every plugin is refused, with no fallback.
-  const elsewhere = hostEnabledPlugins({ projects: { openRuntimes: () => [] }, homePlugins: () => undefined });
+  const elsewhere = hostEnabledPlugins({ projects: { openRuntimes: () => [] }, shelf: () => undefined });
   assert.equal(enabled(elsewhere, p1), false, "别的进程里查不到启用状态，分区一律拒");
   assert.equal(enabled(elsewhere, homeScope), false, "别的进程里查不到启用状态，Home 一律拒");
   // Through the one service the Host registers: not enabled is a C-09 refusal before any grant.
@@ -1259,7 +1259,7 @@ test("113 X-3 C-09 C-11 S-15 S-54 an action declaring space home is asked in the
   const enabled = (id: string) => ({ enabledPluginIds: () => [id], manifest: (other: string) => other === id ? { permissions: [] } : undefined,
     grantsOf: (other: string) => other === id ? [] : undefined });
   const permissions = createHostPermissions(hostHome(t), hostEnabledPlugins({ projects: { openRuntimes: () => [] },
-    homePlugins: () => ({ surfacePlatform: () => ({ supervisor: enabled(homeLevel) }) }) as never, beside: id => id === "p1" ? [enabled(projectOnly)] : [] }));
+    shelf: () => ({ lifecycle: enabled(homeLevel) }), beside: id => id === "p1" ? [enabled(projectOnly)] : [] }));
   t.after(permissions.close);
   const permits = actionPermission(() => permissions.service);
   const provider: ActionProvider = { provider_id: "system.connectors", title: "Connections", kind: "system" };
@@ -1306,7 +1306,7 @@ test("113 P3 决定 70 C-09 the shipped plugins' agreement is recorded only by a
   const off = recorded[0]!.capability;
   await service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: partitionId }, { scope, subjectKey, capability: off, enabled: false });
   await recordShippedEnabledConsentAtHome(throwaway, partitionId, ["feed"]);
-  const fresh = createHostPermissions(throwaway, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, homePlugins: () => undefined }));
+  const fresh = createHostPermissions(throwaway, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, shelf: () => undefined }));
   closing.push(fresh.close);
   const now = await held(fresh.service);
   assert.equal(now.find(row => row.capability === off)?.effect, "deny", "the one the person turned off stays off");
@@ -1328,7 +1328,7 @@ test("113 X-3 口径（二十四） C-09 C-05 a Home-level plugin turned on in a
   const url = `http://127.0.0.1:${(page.address() as AddressInfo).port}/`;
   const home = hostHome(t), host = createMolisWorkLocalHost({ homeDirectory: home });
   try {
-    await host.homePlugins!.ready();
+    await host.shelf!.ready();
     const service = host.permissions!.service;
     const held = async () => (await service.listGrants(grantsReader, { scopeKey: permissionScopeKey(homeScope), subjectKey, capabilityPrefix: capability.service("") }, { page_size: 100 })).items;
     const recorded = await held();
@@ -1356,7 +1356,7 @@ test("113 X-3 口径（二十四） C-09 C-05 a Home-level plugin turned on in a
     await host.close();
     const again = createMolisWorkLocalHost({ homeDirectory: home });
     try {
-      await again.homePlugins!.ready();
+      await again.shelf!.ready();
       assert.equal((await again.permissions!.service.listGrants(grantsReader, { scopeKey: permissionScopeKey(homeScope), subjectKey, capabilityPrefix: capability.service("materials:fetch_local") }, { page_size: 10 })).items[0]?.effect,
         "deny", "the one the person turned off stays off");
     } finally { await again.close(); }

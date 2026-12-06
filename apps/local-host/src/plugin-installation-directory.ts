@@ -55,12 +55,12 @@ export function installedPluginManifest(db: PluginRuntimeDatabase, install_id: s
  * `null` when neither has it.
  */
 export async function installedPluginManifestFor<Reference>(install_id: string, plugin_id: string,
-  home: { installation(id: string): PluginInstanceRecord | null; manifest(id: string): PluginManifest | undefined } | undefined,
+  home: { installation(id: string): PluginInstanceRecord | null; manifestOf(id: string): PluginManifest | undefined } | undefined,
   inProject: (reference: Reference) => Promise<{ record: PluginInstanceRecord; manifest: PluginManifest } | null>, reference: Reference | undefined) {
   const installed = reference === undefined ? null : await inProject(reference);
   const homeRecord = installed ? null : home?.installation(install_id);
   const manifest = installed ? installed.record.plugin_id === plugin_id ? installed.manifest : undefined
-    : homeRecord?.install_id === install_id && homeRecord.plugin_id === plugin_id ? home?.manifest(plugin_id) : undefined;
+    : homeRecord?.install_id === install_id && homeRecord.plugin_id === plugin_id ? home?.manifestOf(plugin_id) : undefined;
   return manifest ?? null;
 }
 

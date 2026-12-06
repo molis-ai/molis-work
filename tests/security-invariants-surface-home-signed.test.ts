@@ -114,14 +114,14 @@ async function interleavedGet(f: Awaited<ReturnType<typeof fixture>>, path: stri
     };
     restore = () => { f.host.withProject = original; };
   } else {
-    const home = f.host.homePlugins!, original = home.ready;
+    const shelf = f.host.shelf!, original = shelf.ready;
     let waiting = true;
-    home.ready = function () {
+    shelf.ready = function () {
       if (!waiting) return original.call(this);
       waiting = false; entered.resolve();
       return release.promise.then(() => original.call(this));
     };
-    restore = () => { home.ready = original; };
+    restore = () => { shelf.ready = original; };
   }
   const pending = f.request(path);
   try {
@@ -185,7 +185,7 @@ test("S-surface-composition SCS-11 an installed package’s lazy document never 
   const f = await fixture(t), card = await f.card();
   assert.ok(card.open, JSON.stringify(card));
   assert.equal(card.open.installation.scope, "project");
-  assert.equal(f.host.homePlugins?.manifest(owner), undefined, "the Home's own host does not run a signed package");
+  assert.equal(f.host.shelf?.manifestOf(owner), undefined, "the platform Shelf mount does not run an installed package");
   await refuseChanged(await f.click({ ...card.open, installation: { ...card.open.installation, scope: "home" } }));
   const navigation = await body<Navigation>(await f.click(card.open));
   await refuseChanged(await f.request(oppositeScope(navigation.frame_path, "home")));

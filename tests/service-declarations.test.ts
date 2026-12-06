@@ -52,7 +52,7 @@ test("RAC-312 Images' image connections are its own Manifest's declaration and n
   const find = (id: string) => BUILTIN_PLUGIN_CATALOG.find(entry => entry.manifest.plugin_uuid === id)!;
   assert.equal(find("9be7b865-e8f0-45b5-9a69-56d79237ad94").manifest.image_generation, IMAGES_IMAGE_GENERATION);
   assert.deepEqual(BUILTIN_PLUGIN_CATALOG.filter(entry => entry.manifest.image_generation).map(entry => entry.manifest.plugin_uuid), ["9be7b865-e8f0-45b5-9a69-56d79237ad94"]);
-  for (const entry of BUILTIN_PLUGIN_CATALOG) assert.equal("image_generation" in (entry.runtime ?? {}), false, `${entry.manifest.plugin_uuid}: runtime.image_generation`);
+  for (const entry of BUILTIN_PLUGIN_CATALOG) assert.equal("image_generation" in (entry.project_runtime ?? {}), false, `${entry.manifest.plugin_uuid}: project_runtime.image_generation`);
 });
 
 /** The same definition whose Manifest also asks for `extra`, with the `model:invoke` permission image generation needs. */

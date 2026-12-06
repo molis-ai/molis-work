@@ -167,7 +167,7 @@ export async function imageSyncFixture(runtime:Awaited<ReturnType<typeof imageRu
  return {binding,close(){closed=true;},replica(scope:AggregateReplicaContext){
   check();if(!context.sync||scope.spaceId!==context.sync.spaceId)throw new Error('同步空间不匹配');
   return new Proxy(binding.replica,{get(target,key){const method=Reflect.get(target,key);return typeof method==='function'? (...args:unknown[])=>{
-   check();return withPluginSyncAuthority({home:runtime.home,context:scope,assertCollection(identity){check();const declared=imagesManifest.sync!.collections[0]!;assert.equal(identity.plugin_id,imagesManifest.plugin_uuid);assert.equal(identity.schema_version,declared.schema_version);assert.equal(identity.collection_id,declared.id);}},()=>Reflect.apply(method,target,args));
+   check();return withPluginSyncAuthority({home:runtime.home,context:scope,assertCollection(identity){check();const declared=imagesManifest.sync!.collections[0]!;assert.equal(identity.plugin_uuid,imagesManifest.plugin_uuid);assert.equal(identity.collection_id,declared.id);}},()=>Reflect.apply(method,target,args));
   }:method;}});
  },async prepare(key:string,value:unknown){check();await binding.content?.prepare?.(key,value);check();}};
 }

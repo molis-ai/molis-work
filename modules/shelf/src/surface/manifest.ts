@@ -7,12 +7,12 @@ import { SHELF_RUNTIME_ACTIONS } from "./runtime-actions.js";
 import { SHELF_ACTIONS, SHELF_PROJECT_ACTIONS } from "./actions.js";
 import { SHELF_HOME_ROUTES } from "./routes.js";
 import { SHELF_OWNER_FILES } from "./owner-files.js";
-/** Shelf is a platform part the runtime hosts (44B, decision 66): its id is the platform's, which no package may install. */
+/** Shelf is a platform part the Host mounts itself (44B, decision 66; 113-4): its id is the platform's, which no package may install. */
 export const SHELF_PLUGIN_ID = "system.shelf" satisfies typeof PLATFORM_RECEIVE_STATION;
 /** The key the workbench and the Host name the Shelf surface by. */
 export const SHELF_PROJECT_PLUGIN_ID = "shelf";
 
-/** One Home instance of the Host's own build, never installed or switched off; it holds every permission it declares. */
+/** The platform part the Host mounts once (`ShelfPart`), never installed or switched off; it holds every permission it declares. */
 export const shelfManifest: PluginManifest = {
   plugin_uuid: SHELF_PLUGIN_ID,
   name: "Shelf", name_text: { key: "shelf.directory.name" },

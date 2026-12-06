@@ -41,12 +41,12 @@ const refused = async <T>(run: () => T | Promise<T>): Promise<T> => {
 
 /**
  * Owner-bound: the results land in the local user's personal Shelf. The 成果库 read is the caller's project's (`services.artifacts` of a
- * Home instance), and the producer's text comes through its declared document or preview role.
+ * Home-level part), and the producer's text comes through its declared document or preview role.
  */
 export function shelfRuntimeActionHandlers(context: PluginStartContext, store: () => Pick<ShelfStore, "admit" | "snapshot">): ActionHandlerBinding[] {
   const services = context.services, dependencies = services?.actions?.dependencies;
   // The version is read here, as this plugin; its text is discovered from the producer's declared document or preview role (Audit #10).
-  // `projectId` is the caller's: a Home instance has no project of its own.
+  // `projectId` is the caller's: Shelf has no project of its own.
   const read = async (ref: ArtifactReference, projectId: string | null | undefined) => {
     const record = await refused(() => services?.artifacts?.read(ref));
     if (!record || record.lifecycle_state !== "active" || record.availability !== "available") throw shelfErrors.unavailable("原成果已归档、不可用或不存在");

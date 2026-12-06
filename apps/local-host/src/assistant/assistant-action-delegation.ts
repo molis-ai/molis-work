@@ -6,7 +6,7 @@ import type { MolisWorkLocalHost } from "../project-host.js";
 import { runningHomePluginText } from "../running-plugin-text.js";
 import type { StoredWork } from "./assistant-store.js";
 
-type Host = Pick<MolisWorkLocalHost, "homePlugins" | "projectActionInstallations">;
+type Host = Pick<MolisWorkLocalHost, "shelf" | "projectActionInstallations">;
 type Owner = { readonly identity: AgentDelegationTargetOwner; assertCurrent(): void };
 
 /** One project installation reader per proposal, independent of the directory discovery that chose the original action. */
@@ -17,14 +17,14 @@ export async function assistantActionOwners(host: Host, work: StoredWork, catalo
   const capture = (provider: ActionProvider) => {
     const installId = provider.plugin_install_id;
     if (provider.kind !== "plugin" || !installId || provider.project_id && provider.project_id !== project?.project_id) return undefined;
-    const read = () => provider.project_id ? records?.get(installId) : host.homePlugins?.installation(installId);
+    const read = () => provider.project_id ? records?.get(installId) : host.shelf?.installation(installId);
     const original = read();
     if (!original || original.state !== "running" || original.plugin_id !== provider.plugin_id || original.install_id !== installId) return undefined;
     const generation = original.installation_generation;
     return {
       generation,
       pluginId: original.plugin_id,
-      manifest: () => provider.project_id ? records?.manifest(installId) : host.homePlugins?.manifest(original.plugin_id),
+      manifest: () => provider.project_id ? records?.manifest(installId) : host.shelf?.manifestOf(original.plugin_id),
       text: () => (provider.project_id ? records?.text : homeText)?.({ plugin_id: original.plugin_id, install_id: installId }),
       assertCurrent() {
         const current = read();

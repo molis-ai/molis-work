@@ -99,8 +99,8 @@ export function connectionChoice(connection: import("@molis-ai/molis-work-contra
 
 /** The installations the person sees here: the Home's, then the project's; one install id once (a plugin with two instances). */
 async function installationsHere(host: MolisWorkLocalHost, reference: LocalHostProjectReference | undefined) {
-  const home = (host.homePlugins?.installations() ?? []).filter(record => record.state !== "uninstalled")
-    .flatMap(record => { const manifest = host.homePlugins?.manifest(record.plugin_id); return manifest ? [{ record, manifest }] : []; });
+  const home = (host.shelf?.records() ?? []).filter(record => record.state !== "uninstalled")
+    .flatMap(record => { const manifest = host.shelf?.manifestOf(record.plugin_id); return manifest ? [{ record, manifest }] : []; });
   const project = reference ? await host.withProject(reference, runtime => pluginInstallRecords(runtime.store.db).list()
     .filter(record => record.state !== "uninstalled").flatMap(record => installedPluginManifest(runtime.store.db, record.install_id) ?? [])) : [];
   const seen = new Set<string>();

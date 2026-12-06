@@ -121,7 +121,7 @@ test("S-acceptance-person-decides APR-15 APR-16: same ReviewReference across Ass
     },
   });
   const project = await env.createProject("Acceptance APR-15/16", ["todo"]), pid = project.project_id, ref = project.reference;
-  await env.host.homePlugins?.ready();
+  await env.host.shelf?.ready();
   await env.host.ensureWebCatalog(env.home).withCatalog({ homeDirectory: env.home },
     (catalog: { removeProjectPlugin(input: { project_id: string; plugin_id: string; actor_id: string }): unknown }) =>
       catalog.removeProjectPlugin({ project_id: pid, plugin_id: "goals", actor_id: LOCAL_PERSON_ACTOR_ID }));

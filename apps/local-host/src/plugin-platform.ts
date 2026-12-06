@@ -52,7 +52,7 @@ import { pluginEntryIdentity } from "./plugin-entry-identity.js";
 import { HOST_CODE_OWNERS } from "./host-code-owners.js";
 import { releasePackagesFor } from "./host-plugin-ids.js";
 import type { ProjectLibrary } from "./plugin-project-library.js";
-import { assertOwnerFilesEntries, homeOwnerFilesEntries } from "./plugin-owner-files-entries.js";
+import { assertHomeOnlyDeclarations } from "./plugin-declared-services.js";
 import type { PluginDependencyCheck } from "./plugin-actions-client.js";
 import { assertSurfacePresentation } from "./surface-installation.js";
 import { pluginStartNotices } from "./partition-observation.js";
@@ -216,7 +216,7 @@ async function startPlatformEntries(ctx: {
     listed.add(definition.manifest.plugin_uuid);
   }
   assertDatabaseEntries(entries, ctx.options.home);
-  assertOwnerFilesEntries(homeOwnerFilesEntries(), entries, ctx.options.home);
+  assertHomeOnlyDeclarations(entries);
   ctx.identity.remember(entries);
   const report = await ctx.supervisor.start(entries.map(entry => rememberingRestored(entry, ctx.identity.remember)), control);
   control?.assertCurrent?.();

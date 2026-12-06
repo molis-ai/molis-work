@@ -1,16 +1,12 @@
 import assert from "node:assert/strict";
-import { installationGrantsAnswer } from "./fixtures/runtime-grants.js";
 import { execFileSync } from "node:child_process";
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginErrors, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { HomePluginHost, homeStores, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
-import { ActionService } from "@molis-ai/molis-work-kernel";
-import { SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
+import { homeStores, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { codePackageServices, servicesCode, type StartedPackage } from "./fixtures/code-package-services.js";
 import { ownerFilesProbe, ownerFilesProject } from "./fixtures/plugin-owner-files.js";
 
@@ -76,52 +72,37 @@ const CODE = servicesCode({ files: `
 /** The platforms opened in a Home another platform made (`partition`): closed by the Home's own platform, before it removes the Home. */
 const joinedPlatforms = new Map<string, Array<() => Promise<void>>>();
 
-async function platformFor(t: test.TestContext, home: string, scope: "project" | "home", withoutPrivateCleanup = false, partition?: string) {
-  if (scope === "project") {
-    // Another project of the same Home, when `partition` names one: its own board, in its own partition.
-    const at = partition === undefined ? undefined : join(mkdtempSync(join(home, "project-")), "project.db");
-    if (at !== undefined) seedDemoBoard(at, partition);
-    let project = ownerFilesProject(home, { withoutPrivateCleanup, ...(at !== undefined ? { file: at, projectId: partition } : {}) });
-    if (at !== undefined) {
-      // Hooks run in the order they were added, so the Home's platform would remove the Home before this one stops what it runs there.
-      joinedPlatforms.set(home, [...joinedPlatforms.get(home) ?? [], () => project.close()]);
-    } else {
-      // Every platform is closed, each on its own, even when one before it throws; then the Home is removed and the failures are raised, a
-      // failure to remove the Home with them rather than in their place.
-      t.after(async () => {
-        const failures: unknown[] = [];
-        try {
-          for (const close of [...joinedPlatforms.get(home) ?? [], () => project.close()]) {
-            try { await close(); } catch (error) { failures.push(error); }
-          }
-        } finally {
-          joinedPlatforms.delete(home);
-          try { rmSync(home, { recursive: true, force: true }); } catch (error) { failures.push(error); }
+async function platformFor(t: test.TestContext, home: string, withoutPrivateCleanup = false, partition?: string) {
+  // Another project of the same Home, when `partition` names one: its own board, in its own partition.
+  const at = partition === undefined ? undefined : join(mkdtempSync(join(home, "project-")), "project.db");
+  if (at !== undefined) seedDemoBoard(at, partition);
+  let project = ownerFilesProject(home, { withoutPrivateCleanup, ...(at !== undefined ? { file: at, projectId: partition } : {}) });
+  if (at !== undefined) {
+    // Hooks run in the order they were added, so the Home's platform would remove the Home before this one stops what it runs there.
+    joinedPlatforms.set(home, [...joinedPlatforms.get(home) ?? [], () => project.close()]);
+  } else {
+    // Every platform is closed, each on its own, even when one before it throws; then the Home is removed and the failures are raised, a
+    // failure to remove the Home with them rather than in their place.
+    t.after(async () => {
+      const failures: unknown[] = [];
+      try {
+        for (const close of [...joinedPlatforms.get(home) ?? [], () => project.close()]) {
+          try { await close(); } catch (error) { failures.push(error); }
         }
-        if (failures.length === 1) throw failures[0];
-        if (failures.length > 1) throw new AggregateError(failures, "closing the Home's platforms failed");
-      });
-    }
-    return { get runtime() { return project.platform.runtime; }, get client() { return project.client; }, projectId: project.projectId as string | null,
-      async restart() { const file = project.file, projectId = project.projectId; await project.close(); project = ownerFilesProject(home, { file, projectId, withoutPrivateCleanup }); },
-      privateData: (installId: string) => project.privateStorage.snapshotInstallationData(installId),
-      setPrivateDataReadOnly: (enabled: boolean) => project.store.db.exec(enabled ? "PRAGMA query_only = ON" : "PRAGMA query_only = OFF"),
-      eventCursor: () => project.store.eventCursor(project.projectId),
-      base: (pluginUuid: string) => join(realpathSync(home), "projects", project.projectId, "plugin-files", pluginUuid) };
+      } finally {
+        joinedPlatforms.delete(home);
+        try { rmSync(home, { recursive: true, force: true }); } catch (error) { failures.push(error); }
+      }
+      if (failures.length === 1) throw failures[0];
+      if (failures.length > 1) throw new AggregateError(failures, "closing the Home's platforms failed");
+    });
   }
-  let actions = new ActionService();
-  const open = () => new HomePluginHost({ home, actorId: LOCAL_PERSON_ACTOR_ID, servicePermits: installationGrantsAnswer, registry: actions, client: actions, entries: [] });
-  let host = open(), runtime = (await host.ready()).runtime;
-  t.after(async () => { try { await host.close(); } finally { rmSync(home, { recursive: true, force: true }); } });
-  return { get runtime() { return runtime; }, get client() { return actions; }, projectId: null as string | null,
-    async restart() { await host.close(); actions = new ActionService(); host = open(); runtime = (await host.ready()).runtime; },
-    privateData(installId: string) {
-      const db = new DatabaseSync(join(home, "plugin-runtime", "plugin-runtime.db"));
-      try { return new SqlitePluginPrivateStorage(db).snapshotInstallationData(installId); } finally { db.close(); }
-    },
-    // The Home Runtime has no event bus or domain journal (home-plugins.ts); failed installs are observed through its record and action registration.
-    eventCursor: undefined,
-    base: (pluginUuid: string) => join(realpathSync(home), "plugin-files", pluginUuid) };
+  return { get runtime() { return project.platform.runtime; }, get client() { return project.client; }, projectId: project.projectId as string | null,
+    async restart() { const file = project.file, projectId = project.projectId; await project.close(); project = ownerFilesProject(home, { file, projectId, withoutPrivateCleanup }); },
+    privateData: (installId: string) => project.privateStorage.snapshotInstallationData(installId),
+    setPrivateDataReadOnly: (enabled: boolean) => project.store.db.exec(enabled ? "PRAGMA query_only = ON" : "PRAGMA query_only = OFF"),
+    eventCursor: () => project.store.eventCursor(project.projectId),
+    base: (pluginUuid: string) => join(realpathSync(home), "projects", project.projectId, "plugin-files", pluginUuid) };
 }
 
 interface CallSettings {
@@ -134,13 +115,13 @@ interface CallSettings {
 }
 
 /** `home` and `partition` put the installation in another project of an existing Home; `publisher` makes its package another publisher's. */
-async function rig(t: test.TestContext, options: { name?: string; granted?: string[]; scope?: "project" | "home"; withoutPrivateCleanup?: boolean;
+async function rig(t: test.TestContext, options: { name?: string; granted?: string[]; scope?: "project"; withoutPrivateCleanup?: boolean;
   home?: string; partition?: string; publisher?: { publisher_id: string } } = {}) {
   const home = options.home ?? mkdtempSync(join(tmpdir(), "sandbox-owner-files-")), scope = options.scope ?? "project";
   const probe = ownerFilesProbe(options.name ?? "sbxfiles", scope);
   probe.sandboxed();
   if (options.publisher) probe.definition.manifest = { ...probe.definition.manifest, publisher: options.publisher };
-  const project = await platformFor(t, home, scope, options.withoutPrivateCleanup, options.partition);
+  const project = await platformFor(t, home, options.withoutPrivateCleanup, options.partition);
   const runtime = project.runtime, install = runtime.install({ definition: probe.definition, deployment: "local", grants: options.granted ?? probe.permissions }).install;
   await runtime.start(install.install_id);
   const root = project.base(install.plugin_id);
@@ -375,14 +356,6 @@ test("S-64 RAC-357 an uninstall that keeps no data removes that installation's f
   await runtime.start(r.install.install_id);
   assert.deepEqual(r.tree(), []);
   assert.equal(await r.ok(read("read", "catalog.json")), null);
-  // The person's word at a reinstall that drops the data an uninstall kept drops the folder too, before the new code runs.
-  await r.ok(write({ op: "replace_atomic", path: "catalog.json", text: "to drop" }));
-  await runtime.uninstall(r.install.install_id, { retain_private_data: true });
-  assert.equal(readFileSync(join(r.root, "catalog.json"), "utf8"), "to drop");
-  runtime.install({ definition: r.probe.definition, deployment: "local", grants: r.probe.permissions, });
-  assert.equal(existsSync(r.root), false, "gone as the install is confirmed, before anything starts");
-  await runtime.start(r.install.install_id);
-  assert.deepEqual(r.tree(), []);
   assert.equal(readFileSync(join(besideRoot, "marker.txt"), "utf8"), "another installation's");
 });
 
@@ -429,7 +402,7 @@ test("S-64 RAC-357 the cleanup never follows a link out of the Home: a folder th
   assert.equal(readFileSync(join(outside, r.install.plugin_id, "keep.txt"), "utf8"), "not the plugin's");
 });
 
-for (const scope of ["project", "home"] as const) test(`S-64 RAC-357-U1 ${scope}: a refused owner-files cleanup releases definitions while preserving the error, uninstall record and retry`, { timeout: 90_000 }, async t => {
+for (const scope of ["project"] as const) test(`S-64 RAC-357-U1 ${scope}: a refused owner-files cleanup releases definitions while preserving the error, uninstall record and retry`, { timeout: 90_000 }, async t => {
   const r = await rig(t, { name: "uninstallfault", scope }), runtime = r.project.runtime;
   const other = ownerFilesProbe("uninstallother", scope);
   let stops = 0;
@@ -501,8 +474,8 @@ for (const scope of ["project", "home"] as const) test(`S-64 RAC-357-U1 ${scope}
   assert.doesNotThrow(() => runtime.register({ ...r.probe.definition }));
 });
 
-// Each UUID has one installation. Retaining and discarding its files across reinstall are exercised below.
-for (const scope of ["project", "home"] as const) for (const restart of [false, true]) for (const refuseFirst of [false, true])
+// Each UUID has one installation. Retaining and discarding its files across reinstall are exercised below (113-4 ① removed HomePluginHost).
+for (const scope of ["project"] as const) for (const restart of [false, true]) for (const refuseFirst of [false, true])
 test(`S-64 RAC-357-U1 ${scope} ${restart ? "restarted" : "same Runtime"}: reinstall ${refuseFirst ? "refuses incomplete cleanup without installing" : "cleans before new code reads old files and KV"}`, { timeout: 90_000 }, async t => {
   const r = await rig(t, { name: "reinstallfiles", scope }), id = r.install.install_id, key = "uninstalled-private-value";
   r.probe.contexts[0]!.services!.storage!.set(key, "private data to delete");
@@ -640,41 +613,8 @@ test("S-64 RAC-357-U1 a real KV deletion failure after file cleanup refuses the 
   assert.equal(await r.ok(read("read", "catalog.json")), null);
 });
 
-test("S-64 RAC-358 on the Home Runtime a code package has its own folder of the Home and the same client, with the same refusals", { timeout: 90_000 }, async t => {
-  const r = await rig(t, { scope: "home" });
-  assert.equal(r.project.runtime.get(r.install.install_id).state, "running");
-  assert.equal(r.root, join(realpathSync(r.home), "plugin-files", r.install.plugin_id));
-  await r.ok(write({ op: "mkdir", path: "documents" }, { op: "write", path: "documents/a.txt", text: "home a", mode: "create" }));
-  assert.equal(readFileSync(join(r.root, "documents/a.txt"), "utf8"), "home a");
-  assert.deepEqual(await r.ok(read("read", "documents/a.txt")), { text: "home a", byte_length: 6 });
-  assert.equal(existsSync(join(r.home, "projects")), false, "a Home installation has no project folder");
-  assert.equal(existsSync(join(r.home, "libraries")), false, "and no library it did not declare");
-  // The Host's client and port are the same ones: a query that writes, an action without the permission, a path outside the entries, a location.
-  await r.refused("a query that writes", "actions.forbidden", write({ op: "mkdir", path: "documents/x" }), { action: r.probe.queryWrite });
-  await r.refused("an action without the write permission", "actions.forbidden", write({ op: "mkdir", path: "documents/x" }), { action: r.probe.undeclared });
-  await r.refused("a path outside the declared entries", "host.owner_file_invalid", read("read", "../a.txt"));
-  await r.refused("a request of the wrong shape", "host.owner_file_invalid", write({ op: "write", path: "documents/b.txt", raw: "not bytes", mode: "create" }));
-  await r.refused("the folder's location", "actions.unavailable", { method: "rootPath" });
-  assert.deepEqual(r.tree(), ["documents/", "documents/a.txt"]);
-});
-
-test("S-64 RAC-359 on the Home Runtime each plugin has its own folder, named for its UUID, an uninstall that keeps no data removes it, and a registered Home store covers the folders for a purge", { timeout: 90_000 }, async t => {
-  const r = await rig(t, { scope: "home" }), runtime = r.project.runtime, kept = ownerFilesProbe("sbxhomeb", "home");
-  kept.sandboxed();
-  const beside = runtime.install({ definition: kept.definition, deployment: "local", grants: kept.permissions }).install;
-  await runtime.start(beside.install_id);
-  const besideRoot = join(realpathSync(r.home), "plugin-files", beside.plugin_id);
-  assert.notEqual(besideRoot, r.root);
-  await r.ok(write({ op: "replace_atomic", path: "catalog.json", text: "a's" }));
-  mkdirSync(besideRoot, { recursive: true });
-  writeFileSync(join(besideRoot, "catalog.json"), "b's");
-  assert.equal(readFileSync(join(r.root, "catalog.json"), "utf8"), "a's", "each installation has its own file");
-  // Kept data keeps the folder; none removes it, and nothing of the other installation goes with it.
-  await runtime.uninstall(beside.install_id, { retain_private_data: true });
-  assert.equal(readFileSync(join(besideRoot, "catalog.json"), "utf8"), "b's");
-  await runtime.uninstall(r.install.install_id, { retain_private_data: false });
-  assert.equal(existsSync(r.root), false);
-  assert.equal(readFileSync(join(besideRoot, "catalog.json"), "utf8"), "b's");
-  // `plugin-files` is a registered Home store of the Host, so `uninstall --purge-user-data` removes the folders of every installation.
+// Batch 113-4 ① removed HomePluginHost so code packages run in project partitions only (covered by RAC-350..357);
+// `plugin-files` remains a registered Home store of the Host (covering Shelf's `<Home>/plugin-files/system.shelf/` for purge).
+test("S-64 RAC-359 plugin-files is a registered Home store of the Host so purge covers all owner-files folders", () => {
   assert.equal(homeStores().get("plugin-files")?.owner, "apps/local-host");
 });

@@ -3,7 +3,7 @@ import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { type MolisWorkWebView } from "@molis-ai/molis-work-app-workbench";
-import { builtinPluginByManifestId, BUILTIN_PLUGIN_IDS } from "./plugin-registry.js";
+import { BUILTIN_PLUGIN_IDS } from "./plugin-registry.js";
 import { observeReviewSettlements } from "./review-settlement-events.js";
 import { agentContinuationStarts } from "./agent-continuation-starts.js";
 import { bindLocalWebActions, bindWebEntryActions, localWebActionContext, type LocalWebActionClient, type LocalWebEntry } from "./local-web-actions.js";
@@ -15,7 +15,7 @@ import type { ContextualHttpPorts } from "./contextual/contextual-http.js";
 import { webSurfaceSession } from "./web-sessions.js";
 import type { ResolvedWebBoardOptions } from "./web-types.js";
 import type { WebRequestContext } from "./web-route-table.js";
-import type { HomeRouteProjectPlugins } from "./home-plugin-http.js";
+import type { ShelfRouteProjectPlugins } from "./shelf-part-http.js";
 import { hostDependencyCheck } from "./plugin-actions-client.js";
 import { pluginReachable, projectReachablePlugins, reachEntry } from "./project-action-availability.js";
 import { isHostedPlatformPart } from "./platform-part-routes.js";
@@ -56,7 +56,7 @@ export interface ProjectRuntimeContext extends ProjectRequestContext {
 }
 
 /** The services every project plugin surface is given: the unified action client, the Home, its plugins and settled reviews. */
-type ProjectPluginServices = Pick<ProjectPluginSurfacePorts, "dependencyCheck" | "actions" | "homeDirectory" | "homePlugins" | "observeReviewSettlements" | "observeContinuations">;
+type ProjectPluginServices = Pick<ProjectPluginSurfacePorts, "dependencyCheck" | "actions" | "homeDirectory" | "observeReviewSettlements" | "observeContinuations">;
 
 export function projectRequestContext(context: WebRequestContext, options: ResolvedWebBoardOptions): ProjectRequestContext {
   const { localHost, composition, serverOptions } = context;
@@ -64,11 +64,9 @@ export function projectRequestContext(context: WebRequestContext, options: Resol
   const hostReference = molisWorkHostProjectReference({ databasePath: options.databasePath, projectId: options.projectId });
   const userActions = (permissions: readonly string[], entry: LocalWebEntry = {}) => bindLocalWebActions(localHost, hostReference, permissions, entry);
   const selection = async (projectId: string, versioned: boolean, fresh = false): Promise<{ shown: string[]; revision?: string }> => {
-    const home = localHost.homePlugins;
-    try { await home?.ready(); } catch { /* A failed Home retains its registered unavailable stages. */ }
     const withExternal = (plugins: readonly string[]) => {
-      // The Home's hosted surfaces (Shelf) are every partition's: they are platform parts, not plugins a partition enables.
-      const external = (home?.registered() ?? []).filter(entry => !builtinPluginByManifestId(entry.manifest.plugin_uuid)).map(entry => entry.key);
+      // Shelf is a platform part in every partition, not a plugin a partition enables.
+      const external = localHost.shelf ? [localHost.shelf.key] : [];
       // A Host's test fixture for each partition is outside the build's catalog and enabled wherever it runs (`partitionPluginMembers`).
       const fixtures = projectFixtureEntries(homeDirectory).map(entry => entry.definition.manifest.plugin_uuid);
       return [...new Set([...plugins, ...external, ...fixtures])];
@@ -131,7 +129,7 @@ function observeProjectPluginMembership(composition: WebRequestContext["composit
  * What a Home plugin's route under `/projects/<id>/…` checks: whether that project reaches the plugin, by the one judgement actions and
  * routes share (PG-013), or null when there is no such project.
  */
-export function homeRouteProjectPlugins({ composition, serverOptions }: WebRequestContext): HomeRouteProjectPlugins {
+export function homeRouteProjectPlugins({ composition, serverOptions }: WebRequestContext): ShelfRouteProjectPlugins {
   const home = serverOptions.homeDirectory;
   return projectId => composition.withCatalog({ homeDirectory: home }, catalog => {
     let databasePath: string, displayName: string;
@@ -155,7 +153,6 @@ export function projectPluginServices({ localHost, hostReference, options, agent
     observeReviewSettlements: listener => observeReviewSettlements(agentHost.reviews, options.projectId, listener),
     observeContinuations: listener => agentContinuationStarts(agentHost).observeProject(options.projectId, listener),
     homeDirectory: serverOptions.homeDirectory,
-    homePlugins: localHost.homePlugins,
     dependencyCheck: hostDependencyCheck(localHost.client(hostReference)),
   };
 }

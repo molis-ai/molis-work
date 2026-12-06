@@ -148,7 +148,7 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
   } },
   // What runs on its own here and what was missed, from every owner that declares the runs types (resident-runtime-design §2.2).
   { id: "runtime-overview", handle: ({ request, response, url, serverOptions, localHost }) => handleRuntimeOverviewHttp(request, response, url, localHost, serverOptions.homeDirectory, serverOptions.assertAccountCurrent) },
-  { id: "project-index", handle: async ({ request, response, url, serverOptions, projects, projectCount, controlToken, composition, localHost }) => {
+  { id: "project-index", handle: async ({ request, response, url, serverOptions, projects, projectCount, controlToken, composition }) => {
     if (!(request.method === "GET" && url.pathname === "/")) return false;
     const onboarding = molisWorkOnboardingStatus(serverOptions.homeDirectory, projectCount);
     if (onboarding.first_run_required || onboarding.update_required) {
@@ -162,7 +162,7 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
     response.end(composition.workbenchRenderer.renderMolisWorkProjectIndex(projects, controlToken, {
       now: new Date().toISOString(), last_project_id: remembered.last_project_id,
       opened: Object.fromEntries(Object.entries(remembered.projects).flatMap(([id, record]) => record.last_opened_at ? [[id, record.last_opened_at]] : [])),
-      plugin_directory: await pagePluginDirectory(localHost.homePlugins),
+      plugin_directory: pagePluginDirectory(),
       eventCursor: serverOptions.homeDirectory ? pluginPagesFor(serverOptions.homeDirectory).events.cursor : undefined,
     }));
     return true;

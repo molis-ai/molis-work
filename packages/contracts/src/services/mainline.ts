@@ -3,7 +3,7 @@ import { ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, BACKGROUND_TASK_DECISIO
   type ActionDefinition, type ActionReference, type ActionSubject, type BackgroundTask, type BackgroundTaskAnswer, type BackgroundTaskCollection, type BackgroundTaskCommand, type BackgroundTaskDecision, type OpenTarget, type WorkEvent, type WorkEventCollection,
   type WorkEventWindow } from "../platform/actions.js";
 import { REVIEW_REFERENCE_SCHEMA, type ReviewReference } from "../platform/reviews.js";
-import type { StateRingState } from "../platform/ui-state-rings.js";
+import { STATE_RING_FAMILIES, type StateRingState } from "../platform/ui-state-rings.js";
 import { defineSubjectContextAction } from "../platform/action-subjects.js";
 import { PLACEMENT_RELATION_LIMITS, definePlacementRelationAction } from "../platform/placement.js";
 import { WORK_ITEM_LIMITS, WORK_ITEM_NEXT_STEP_SCHEMA, type WorkItemNextStep } from "../platform/work-items.js";
@@ -82,7 +82,8 @@ export interface WorkLineEvent extends WorkEvent {
   suggestion?: WorkItemNextStep;
 }
 /** The line, with the task table its events were placed with (the caller's own rows and the table's own issues: one read for both). */
-export interface WorkLineReadResult { events: WorkLineEvent[]; table: BackgroundTasksReadResult; issues: MainlineIssue[] }
+export interface WorkLineSlice extends Required<ActionReference> { plugin_uuid: string; partition_id: string | null; revision?: string }
+export interface WorkLineReadResult { slices?: WorkLineSlice[]; events: WorkLineEvent[]; table: BackgroundTasksReadResult; issues: MainlineIssue[] }
 
 /** One command of one row, as the reader was given it. It is run only if the provider, asked again, still offers exactly this. */
 export interface BackgroundTaskCommandRequest { source: Required<ActionReference>; subject: ActionSubject; command: BackgroundTaskCommand }
@@ -271,9 +272,9 @@ export const WORK_LINE_EVENT_SCHEMA = { ...WORK_EVENT_SCHEMA, properties: { ...W
 
 const ITEM_ID_SCHEMA = { type: "string", minLength: 1, maxLength: 200 } as const;
 /** The line of one project, or with `item` only what is in that work item (contract-design §5). */
-export type WorkLineReadRequest = WorkEventWindow & { item?: string };
+export type WorkLineReadRequest = WorkEventWindow & { item?: string; source_plugin_uuid?: string; source_partition_id?: string | null };
 export interface WorkLineContainsRequest { subject: ActionSubject; window: WorkEventWindow }
-const WORK_LINE_READ_SCHEMA = { ...WORK_EVENT_WINDOW_SCHEMA, properties: { ...WORK_EVENT_WINDOW_SCHEMA.properties, item: ITEM_ID_SCHEMA } } as const;
+const WORK_LINE_READ_SCHEMA = { ...WORK_EVENT_WINDOW_SCHEMA, properties: { ...WORK_EVENT_WINDOW_SCHEMA.properties, item: ITEM_ID_SCHEMA, source_plugin_uuid: { type: "string" }, source_partition_id: { type: ["string", "null"] } } } as const;
 
 const metadata = { scope: "project" as const, scheduling: "concurrent" as const, subject_kinds: [] };
 const TASK_TABLE_SCHEMA = { type: "object", properties: { tasks: { type: "array", items: BACKGROUND_TASK_ROW_SCHEMA }, issues: { type: "array", items: ISSUE_SCHEMA } }, required: ["tasks", "issues"] } as const;
@@ -288,7 +289,9 @@ export const mainlineActions = {
     title: "事项线", description: "从这个项目里已授权的登记方读取当前窗口里的事件，标出每件在线上的位置、先后和背后在办或等你的任务（只算调用方自己读得到的任务）；只读，不会执行事件上的动作。",
     kind: "query", effect: "read", audiences: ["user", "agent", "workflow", "mcp"], permissions: [MAINLINE_READ_PERMISSION],
     input_schema: inputSchemaFor<WorkLineReadRequest>()(WORK_LINE_READ_SCHEMA),
-    output_schema: { type: "object", properties: { events: { type: "array", items: WORK_LINE_EVENT_SCHEMA }, table: TASK_TABLE_SCHEMA, issues: { type: "array", items: ISSUE_SCHEMA } }, required: ["events", "table", "issues"] } } } as ActionDefinition<WorkLineReadRequest, WorkLineReadResult>,
+    output_schema: { type: "object", properties: { slices: { type: "array", items: { type: "object",
+      properties: { plugin_uuid: { type: "string" }, partition_id: { type: ["string", "null"] }, provider_id: { type: "string" }, capability_id: { type: "string" }, version: { type: "integer" }, revision: { type: "string" } }, required: ["plugin_uuid", "partition_id", "provider_id", "capability_id", "version"] } },
+      events: { type: "array", items: WORK_LINE_EVENT_SCHEMA }, table: TASK_TABLE_SCHEMA, issues: { type: "array", items: ISSUE_SCHEMA } }, required: ["events", "table", "issues"] } } } as ActionDefinition<WorkLineReadRequest, WorkLineReadResult>,
   contains: { capability_id: "mainline.line.contains", version: 1, operation: "query", action: { ...metadata,
     title: "核对事项线事件", description: "核对这个对象是否仍在本人当前时间范围内可读的事项线上。",
     kind: "query", effect: "read", audiences: ["user"], permissions: [MAINLINE_READ_PERMISSION],
@@ -443,3 +446,46 @@ export const mainlineItemActions = {
   holdsCreate: definePlacementRelationAction(MAINLINE_HOLDS_RELATION, "create", "mainline.holds.create", 1, { ...holds,
     title: "新建事项并放进", description: "新建一件轻量主线事项并立刻把指定对象装进去，写动作；不移动也不复制原对象。会先以调用方身份核验对象可读；对象不可读或超过主线事项上限时拒绝。" }),
 };
+
+export const WORK_LINE_UNDER_WAY_STATES = STATE_RING_FAMILIES.filter(family => ["running", "waiting", "syncing", "retrying"].includes(family.key)).flatMap(family => [...family.states]);
+
+/** Task rows indexed by the exact object they serve, including tasks reported by a different provider. */
+export function workLineTasksBySubject(table: BackgroundTasksReadResult): Map<string, BackgroundTaskRow[]> {
+  const bySubject = new Map<string, BackgroundTaskRow[]>();
+  for (const task of table.tasks) for (const served of task.serves) {
+    const key = JSON.stringify([served.kind, served.id]);
+    const rows = bySubject.get(key) ?? [];
+    rows.push(task);
+    bySubject.set(key, rows);
+  }
+  return bySubject;
+}
+
+/** Project one event against its subject's tasks in the current table. */
+export function placedWorkLineEvent(event: WorkLineEvent, bySubject: ReadonlyMap<string, BackgroundTaskRow[]>, underway: readonly string[]): WorkLineEvent {
+  if (event.suggestion) return event;
+  const tasks = bySubject.get(JSON.stringify([event.subject.kind, event.subject.id])) ?? [];
+  const waiting = tasks.filter(task => task.waiting).length;
+  const running = tasks.filter(task => !task.waiting && underway.includes(task.state)).length;
+  const wing = { occurred: "done", active: "now", today: "next" } as const;
+  const { line_state: _prior, ...source } = event;
+  const state = waiting ? "answer" : running ? "running" : event.state;
+  return { ...source, wing: waiting || running ? "now" : wing[event.placement], ...(state ? { line_state: state } : {}),
+    waiting: event.needs_attention || waiting > 0, tasks: { running, waiting, refs: tasks.map(task => task.subject) } };
+}
+
+/** Keep a partial line in the same order as a complete read. */
+export function rankWorkLineEvents(events: WorkLineEvent[]): WorkLineEvent[] {
+  const compareCodeUnits = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
+  const ahead = (event: WorkLineEvent) => event.scheduled_at ?? event.occurred_at;
+  const order: Record<WorkLineEvent["wing"], (a: WorkLineEvent, b: WorkLineEvent) => number> = {
+    done: (a, b) => compareCodeUnits(b.occurred_at, a.occurred_at),
+    now: (a, b) => Number(b.waiting) - Number(a.waiting) || compareCodeUnits(b.occurred_at, a.occurred_at),
+    next: (a, b) => compareCodeUnits(ahead(a), ahead(b)),
+  };
+  for (const wing of ["done", "now", "next"] as const) {
+    events.filter(event => event.wing === wing).sort((a, b) => Number(!!b.suggestion) - Number(!!a.suggestion) || order[wing](a, b) || compareCodeUnits(a.id, b.id)).forEach((event, rank) => { event.rank = rank; });
+  }
+  const WINGS = ["done", "now", "next"];
+  return events.sort((a, b) => WINGS.indexOf(a.wing) - WINGS.indexOf(b.wing) || a.rank - b.rank);
+}

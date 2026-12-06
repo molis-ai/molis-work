@@ -390,6 +390,11 @@ export const DOM_EVENTS = [
     summary: "This document has rendered the prepared appearance; frames update and open terminals remeasure.",
   },
   {
+    name: "molis-work:view-refresh", kind: "announcement", owner: "tab-workspace", on: "element",
+    detail: "{ trigger, target? }",
+    summary: "Refresh the addressed surface. Delivered on its root without bubbling.",
+  },
+  {
     name: "molis-work:work-item-changed", kind: "announcement", owner: "mainline-switcher", on: "document",
     detail: "{ item_id, item_name, previous_id, first_entry, source, other_waiting, items, task_items }",
     summary: "The active work item on this project's mainline changed, or its list/counts refreshed; attention, tab workspace, assistant, work bar, side contents and global search follow it.",

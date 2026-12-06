@@ -208,13 +208,15 @@ test("WAS-05 a page connected only by its event stream stays valid past its life
     const issued = page(), response = new ServerResponse(issued); sessions.bind(issued, control, response);
     return { cookie: String(response.getHeader("set-cookie")).split(";")[0]!, proof: sessions.pageToken(issued) };
   };
-  const stream = (cookie: string, path = "/api/events", headers: Record<string, string> = {}) => {
-    const request = page(cookie, path, { accept: "text/event-stream", ...headers }), response = new ServerResponse(request); sessions.bind(request, control);
+  const stream = (session: { cookie: string; proof: string }, path = "/api/events", headers: Record<string, string> = {}) => {
+    const proof: Record<string, string> = path === "/api/events" ? { [HEADER]: session.proof, referer: "http://127.0.0.1:4173/" } : {};
+    const request = page(session.cookie, path, { accept: "text/event-stream", ...proof, ...headers });
+    const response = new ServerResponse(request); sessions.bind(request, control);
     return { allowed: authorizeLocalWebRequest(request, response, new URL("http://localhost" + path), control, new Map()), close: () => response.emit("close") };
   };
   const proofNow = (cookie: string) => { const request = page(cookie); sessions.bind(request, control); return sessions.pageToken(request); };
 
-  const connected = open(), events = stream(connected.cookie);
+  const connected = open(), events = stream(connected);
   assert.equal(events.allowed, true);
   for (const at of [lifetime + 1, 2 * lifetime + 1, 3 * lifetime + 1]) { now = at; t.mock.timers.tick(lifetime); }
   assert.equal(proofNow(connected.cookie), connected.proof, "three lifetimes with only its event stream open");
@@ -236,20 +238,20 @@ test("WAS-05 a page connected only by its event stream stays valid past its life
   assert.equal(proofNow(terminal.cookie), "", "a lifetime after its socket closed");
 
   // An ordinary request still in flight is not a connection: it does not keep its session from ending.
-  const waiting = open(), slow = stream(waiting.cookie, "/api/slow", { accept: "application/json" });
+  const waiting = open(), slow = stream(waiting, "/api/slow", { accept: "application/json" });
   assert.equal(slow.allowed, true);
   now += lifetime + 1; t.mock.timers.tick(lifetime + 1);
   assert.equal(proofNow(waiting.cookie), "", "a request in flight did not hold it");
   slow.close();
 
   // A read the guard refuses (an account read with neither Origin nor Referer) holds nothing open.
-  const refused = open(), refusedStream = stream(refused.cookie, "/api/account", { [HEADER]: refused.proof });
+  const refused = open(), refusedStream = stream(refused, "/api/account", { [HEADER]: refused.proof });
   assert.equal(refusedStream.allowed, false);
   now += lifetime + 1; t.mock.timers.tick(lifetime + 1);
   assert.equal(proofNow(refused.cookie), "", "a refused request kept nothing open");
 
   // Logging out ends the session at once, its stream still open; closing the stream afterwards does not bring it back.
-  const revoked = open(), held = stream(revoked.cookie);
+  const revoked = open(), held = stream(revoked);
   assert.equal(held.allowed, true);
   sessions.revokeScope(control);
   assert.equal(proofNow(revoked.cookie), "", "revoked with its stream open");

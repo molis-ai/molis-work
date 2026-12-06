@@ -25,6 +25,7 @@ import { pluginDirectoryFor } from "../plugin-catalog.js";
 
 /** What the chooser remembers about this Home's projects. Presentation only; the Host reads it from `config/project-arrival.json`. */
 export interface ChooserArrival {
+  eventCursor?: string;
   now: string;
   /** The project last opened, preselected so Enter continues where the person was. */
   last_project_id: string | null;
@@ -147,7 +148,7 @@ globalThis.__ARRIVAL_ASSISTANT__ = (${arrivalAssistantFactory})({ translate: glo
 ${CHOOSER_SEARCH_LOADER_SCRIPT}
 ${CHOOSER_CLIENT_SCRIPT}${RUNTIME_PANEL_CLIENT_SCRIPT}${CAPABILITY_ASSET_LOADER}${AUTOMATION_RECOMMENDATIONS_LOADER}`;
     return shell.document({
-      title: uiText.text("workbench.chooser.choose-project-molis-work"), screen: "chooser", desktopShell, controlToken,
+      title: uiText.text("workbench.chooser.choose-project-molis-work"), screen: "chooser", desktopShell, controlToken, eventCursor: arrival.eventCursor,
       titlebar: shell.titlebar(desktopShell, { caption: true, tasks: true, account: true }), stage, bar,
       after: `${renderGlobalSearchOverlay({ icon }, { personal: true })}${renderPluginDirectoryData(pluginDirectoryFor(arrival.plugin_directory))}${templates}<script type="application/json" id="arrival-data">${data}</script>`,
       scripts,

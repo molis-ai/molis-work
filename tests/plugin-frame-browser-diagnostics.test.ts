@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
+import type { PageRefreshScope, ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
+import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { durationMs } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createRefreshHandlers } from "@molis-ai/molis-work-plugin-sdk/refresh";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { buildSync } from "esbuild";
 import { inputDeliveryDetails, inputDeliveryValues, type InputDeliverySource } from "./fixtures/plugin-frame-browser.js";
@@ -1004,4 +1008,195 @@ test("the steady-press fixture's steady time and floor are the framed area's own
   const { FRAMED_AREA_STEADY_MS, FRAMED_AREA_BODY_LEAST } = ctx.framedAreaMod as { FRAMED_AREA_STEADY_MS: number; FRAMED_AREA_BODY_LEAST: number };
   assert.equal(STEADY_MS, FRAMED_AREA_STEADY_MS);
   assert.equal(BODY_LEAST, FRAMED_AREA_BODY_LEAST);
+});
+
+test("X1-03 each session shares one channel without publishing its name and stops delivering after pagehide or close", () => {
+  const script = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/shell-event-stream.ts", import.meta.url))],
+    bundle: true, write: false, platform: "browser", format: "iife", globalName: "Shell" }).outputFiles[0]!.text;
+  const channelNames: string[] = [], locks: string[] = [];
+  const followers: Array<{ onmessage?: (message: { data: { id: string; frame: ShellEventFrame } }) => void }> = [];
+  function open(session: string, cursor?: string) {
+    const win = new EventTarget(), doc = Object.assign(new EventTarget(), { body: { dataset: {} },
+      querySelector: (selector: string) => selector.includes("event-cursor") ? { content: cursor } : selector.startsWith("meta") ? { content: "test-proof.account." + session } : undefined });
+    class Channel {
+      onmessage?: (message: { data: { id: string; frame: ShellEventFrame } }) => void;
+      constructor(name: string) { channelNames.push(name); followers.push(this); }
+      close() {}
+    }
+    const subscribe: (reader: { frame(event: ShellEventFrame): void; visible?(): boolean }, fromRenderedPage?: boolean) => { close(): void } =
+      runInNewContext(script + "; Shell.subscribeShellEvents", { document: doc, window: win, AbortController, clearTimeout,
+        BroadcastChannel: Channel, navigator: { locks: { async request(key: string) { locks.push(key); } } } });
+    return { win, subscribe };
+  }
+  const a = open("a".repeat(32) + "b".repeat(32)), b = open("c".repeat(32) + "d".repeat(32));
+  const seen: number[] = [], same = { frame: (event: ShellEventFrame) => seen.push(event.seq) };
+  const one = a.subscribe(same), two = a.subscribe({ frame: () => {} }), peer = b.subscribe({ frame: () => {} });
+  assert.equal(channelNames.length, 2);
+  assert.notEqual(channelNames[0], channelNames[1]);
+  assert.equal(new Set(locks).size, 2);
+  assert.ok(locks.every(key => !key.includes("test-proof") && !key.includes("b".repeat(32)) && !key.includes("d".repeat(32))));
+  const send = (seq: number) => followers[0]!.onmessage!({ data: { id: "host:" + seq, frame: { kind: "attention", partition_id: null, seq } } });
+  send(1); a.win.dispatchEvent(new Event("pagehide")); send(2);
+  a.win.dispatchEvent(new Event("pageshow")); send(3);
+  one.close(); two.close(); send(4); peer.close();
+  assert.deepEqual(seen, [1, 3]);
+  // X1-13: a follower may receive its first live frame after the Host that rendered its DOM has restarted.
+  const follower = open("c".repeat(64), "00000000-0000-4000-8000-000000000001:40");
+  const kinds: string[] = [];
+  const follow = follower.subscribe({ frame: event => kinds.push(event.kind) });
+  followers.at(-1)!.onmessage?.({ data: { id: "00000000-0000-4000-8000-000000000002:1", frame: { kind: "attention", partition_id: null, seq: 1 } } });
+  assert.deepEqual(kinds, ["reset", "attention"]);
+  followers.at(-1)!.onmessage?.({ data: { id: "00000000-0000-4000-8000-000000000002:2",
+    frame: { kind: "invalidate", plugin_uuid: "feed", partition_id: "p", topics: ["self"], seq: 2 } } });
+  const queued: string[] = [];
+  const hidden = follower.subscribe({ visible: () => false, frame: event => queued.push(event.kind) }, true);
+  assert.deepEqual(queued, ["invalidate"]);
+  hidden.close(); follow.close();
+});
+
+test("X1-12 a change between server rendering and page subscription reaches the mounted owner", async () => {
+  const script = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/shell-event-stream.ts", import.meta.url))],
+    bundle: true, write: false, platform: "browser", format: "iife", globalName: "Shell" }).outputFiles[0]!.text;
+  const boot = "3f7d8a8c-c685-47a4-8830-558ed41f9f95";
+  const doc = Object.assign(new EventTarget(), { body: { dataset: {} },
+    querySelector: (selector: string) => selector.includes("event-cursor") ? { content: boot + ":4" } : null });
+  const data = { seq: 5, kind: "invalidate", partition_id: "p", plugin_uuid: "owner", topics: ["self"],
+    subjects: [{ kind: "note", id: "visible-at-publication" }] };
+  const body = new TransformStream<Uint8Array, Uint8Array>(), writer = body.writable.getWriter();
+  let resume: string | undefined;
+  const subscribe = runInNewContext(script + "; Shell.subscribeShellEvents", { document: doc, window: new EventTarget(),
+    AbortController, AbortSignal, TextDecoder, clearTimeout, setTimeout,
+    molisWorkRequest: (_path: string, options: { headers: Record<string, string> }) => {
+      resume = options.headers["last-event-id"]; return Promise.resolve(new Response(body.readable));
+    } });
+  const delivered = Promise.withResolvers<void>();
+  const shell = subscribe({ frame() { delivered.resolve(); } });
+  await writer.write(new TextEncoder().encode(`id: ${boot}:5\nevent: invalidate\ndata: ${JSON.stringify(data)}\n\n`));
+  await delivered.promise;
+  assert.equal(resume, boot + ":4");
+  const hints: ShellEventFrame[] = [];
+  const page = subscribe({ frame(frame: ShellEventFrame) { hints.push(frame); } }, true);
+  const { subjects: _subjects, ...expected } = data;
+  assert.deepEqual(JSON.parse(JSON.stringify(hints)), [expected]);
+  page.close(); shell.close(); await writer.close();
+});
+
+test("X1-04 C-11/D-13 the page port filters by installation, partition, view, originating page and reset visibility", () => {
+  const script = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/view.ts", import.meta.url))],
+    bundle: true, write: false, platform: "browser", format: "iife", globalName: "RefreshPort" }).outputFiles[0]!.text;
+  const notice: (frame: ShellEventFrame, grant: PageRefreshScope, plugin: string, visible: boolean) => Omit<RefreshEvent, "signal"> | undefined =
+    runInNewContext(script + "; RefreshPort.viewRefreshNotice");
+  const grant = { origin_page: "mine", activation: "current", partition_id: "personal", embedded: ["embedded"], view: { view_id: "list" } };
+  const frame = { kind: "invalidate" as const, plugin_uuid: "owner", partition_id: "project", topics: ["self" as const], seq: 1 };
+  assert.equal(notice(frame, grant, "owner", true), undefined);
+  assert.equal(notice({ ...frame, partition_id: "personal" }, { ...grant, partition_id: "project" }, "owner", true), undefined);
+  assert.equal(notice(frame, { ...grant, partition_id: null }, "owner", true), undefined);
+  const own = { ...frame, partition_id: "personal" };
+  assert.equal(notice({ ...own, origin_page: "mine" }, grant, "owner", true), undefined);
+  assert.equal(notice({ ...own, origin_page: "sibling" }, grant, "owner", true)?.trigger, "invalidated");
+  assert.equal(notice({ ...own, topics: ["view:list"] }, grant, "owner", true)?.trigger, "invalidated");
+  assert.equal(notice({ ...own, topics: ["view:other"] }, grant, "owner", true), undefined);
+  assert.equal(notice({ ...own, plugin_uuid: "other" }, grant, "owner", true), undefined);
+  assert.equal(notice({ ...own, plugin_uuid: "embedded" }, grant, "owner", true)?.trigger, "invalidated");
+  assert.equal(notice({ ...own, plugin_uuid: "embedded", topics: ["search"] }, grant, "owner", true), undefined);
+  assert.equal(notice({ kind: "reset", seq: 9 }, grant, "owner", false), undefined);
+  assert.deepEqual(JSON.parse(JSON.stringify(notice({ kind: "reset", seq: 9 }, grant, "owner", true))), { trigger: "invalidated" });
+});
+
+test("X1-05 the SDK serializes each handler, merges hidden work and aborts on unsubscribe", async () => {
+  const subscriptions: boolean[] = [], calls: import("@molis-ai/molis-work-contracts/platform/refresh").RefreshEvent[] = [];
+  const handlers = createRefreshHandlers(new AbortController().signal, value => subscriptions.push(value), error => { throw error; });
+  const gate = Promise.withResolvers<void>();
+  const stop = handlers.onRefresh(async event => { calls.push(event); await gate.promise; });
+  handlers.receive({ trigger: "manual" });
+  handlers.setVisible(false);
+  for (const id of ["a", "b", "a"]) handlers.receive({ trigger: "invalidated", target: { topics: ["self"], subjects: [{ kind: "note", id }] } });
+  gate.resolve(); await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(calls.length, 1);
+  handlers.setVisible(true);
+  assert.deepEqual(calls[1]?.target, { topics: ["self"], subjects: [{ kind: "note", id: "a" }, { kind: "note", id: "b" }] });
+  handlers.setVisible(false);
+  handlers.receive({ trigger: "invalidated", target: { topics: ["self"] } }); handlers.receive({ trigger: "manual" });
+  await new Promise<void>(resolve => setImmediate(resolve)); handlers.setVisible(true);
+  assert.equal(calls[2]?.trigger, "manual"); assert.equal(calls[2]?.target, undefined);
+  stop(); assert.equal(calls[0]?.signal.aborted, true); assert.deepEqual(subscriptions, [true, false]);
+  handlers.receive({ trigger: "invalidated" }); assert.equal(calls.length, 3);
+  handlers.onRefresh(event => { calls.push(event); });
+  handlers.revoke();
+  handlers.onRefresh(() => assert.fail("a revoked activation cannot subscribe again"));
+  handlers.receive({ trigger: "manual" });
+  assert.equal(calls.length, 3); assert.deepEqual(subscriptions, [true, false, true, false]);
+});
+
+test("X1-04 a shell-rendered page uses its grant to refresh, invalidate and abort an active handler on unmount", async () => {
+  const script = readFileSync(new URL("../apps/workbench/dist/plugin-frame-client.js", import.meta.url), "utf8");
+  const controller = new AbortController(), owned: (() => void)[] = [];
+  const root = Object.assign(new EventTarget(), { dataset: {}, closest: () => null });
+  const window = new EventTarget(), document = Object.assign(new EventTarget(), { hidden: true, querySelector: () => null });
+  const grant = { page_id: "page-proof", refresh: { origin_page: "echo", activation: "active", partition_id: "project", embedded: [], view: { view_id: "list" } } };
+  const invalidated = Promise.withResolvers<unknown>(), closed = Promise.withResolvers<void>();
+  const request = async (path: string, options: { method?: string; body?: unknown; headers?: Record<string, string> }) => {
+    if (path === "/api/host/plugin-pages") { assert.deepEqual(JSON.parse(JSON.stringify(options.body)), { plugin_id: "owner" }); return grant; }
+    if (path === "/api/host/plugin-pages/page-proof" && options.method === "DELETE") { closed.resolve(); return; }
+    assert.equal(options.headers?.["x-molis-plugin-page"], grant.page_id);
+    if (path === "/api/plugins/owner/invalidate") invalidated.resolve(options.body);
+    else assert.equal(path, "/api/host/plugin-page-check");
+  };
+  const mount = runInNewContext(script + "; globalThis.molisPluginFrames.pageRefresh", { window, parent: window, document, molisWorkRequest: request,
+    AbortController, AbortSignal, CustomEvent, URL, setTimeout, clearTimeout, setInterval, clearInterval });
+  const scope = { signal: controller.signal, visible: true, alive: true, assertCurrent: () => controller.signal.throwIfAborted(),
+    own: (clean: () => void) => owned.push(clean),
+    listen(target: EventTarget, name: string, handler: EventListener) {
+      target.addEventListener(name, handler, { signal: controller.signal });
+      return () => target.removeEventListener(name, handler);
+    },
+    whenVisible(run: () => () => void) { const stop = run(); owned.push(stop); return stop; },
+  };
+  const port = await mount(root, scope, "owner", (path: string) => path, (error: unknown) => assert.fail(String(error)));
+  const receipt = Promise.withResolvers<RefreshEvent>();
+  port.onRefresh((event: RefreshEvent) => receipt.resolve(event));
+  root.dispatchEvent(new CustomEvent("molis-work:view-refresh", { detail: { trigger: "manual" } }));
+  const delivered = await receipt.promise;
+  assert.equal(delivered.trigger, "manual");
+  const target = { topics: ["search"], revision: "two" };
+  port.invalidate(target);
+  assert.deepEqual(await invalidated.promise, target);
+  controller.abort();
+  for (const clean of owned) clean();
+  await closed.promise;
+  assert.equal(delivered.signal.aborted, true);
+});
+
+test("X1-10 P1-1 a follower whose first attention read races tab restore paints the current line and then follows only its partition", async () => {
+  const { CLIENT_SCRIPT } = await import("@molis-ai/molis-work-app-workbench");
+  // Exercise the actual factory, including its serialized dependencies, in the emitted project client.
+  const end = CLIENT_SCRIPT.indexOf(")({ translate: readText, route, projectId: project.project_id,");
+  const begin = CLIENT_SCRIPT.lastIndexOf("((host) => {", CLIENT_SCRIPT.indexOf("const { translate: readText, projectId, openItem, route: contextRoute,"));
+  assert.ok(begin >= 0 && end > begin);
+  let surface = "", resume: (() => void) | undefined;
+  const doc = Object.assign(new EventTarget(), { hidden: false, body: { dataset: { projectId: "p" } },
+    querySelector: (selector: string) => selector.startsWith("meta") ? { content: "proof.scope.transport" }
+      : selector.includes("[aria-current]") && surface ? { dataset: { pluginId: surface } } : null });
+  const pending: Array<ReturnType<typeof Promise.withResolvers<{ line: { events: string[] } }>>> = [];
+  const paths: string[] = [], drawn: string[][] = [];
+  doc.addEventListener("molis-work:attention", event => drawn.push((event as CustomEvent).detail.line.events));
+  let channel: { onmessage?(event: { data: unknown }): void } | undefined;
+  class Channel { constructor() { channel = this; } onmessage?: (event: { data: unknown }) => void; }
+  const start = runInNewContext(CLIENT_SCRIPT.slice(begin, end + 1), {
+    window: new EventTarget(), document: doc, BroadcastChannel: Channel, navigator: { locks: { async request() {} } },
+    AbortController, CustomEvent, performance, clearTimeout() {}, setTimeout(fn: () => void) { resume = fn; },
+    molisWorkRequest(path: string) { paths.push(path); const reply = Promise.withResolvers<{ line: { events: string[] } }>(); pending.push(reply); return reply.promise; },
+  });
+  const settle = () => new Promise<void>(resolve => setImmediate(resolve));
+  start({ projectId: "p", route: (path: string) => "/projects/p" + path });
+  assert.deepEqual(paths, ["/projects/p/api/attention?surface="]);
+  surface = "feed";
+  pending.shift()!.resolve({ line: { events: ["old"] } }); await settle(); resume?.();
+  assert.deepEqual(paths.slice(1), ["/projects/p/api/attention?surface=feed"]);
+  pending.shift()!.resolve({ line: { events: ["feed:done"] } }); await settle(); resume?.();
+  const tell = (id: number, partition: string) => channel!.onmessage!({ data: { id: "boot:" + id, frame: { kind: "attention", partition_id: partition, seq: id } } });
+  tell(1, "other"); assert.equal(paths.length, 2);
+  tell(2, "p"); assert.equal(paths.length, 3);
+  pending.shift()!.resolve({ line: { events: ["feed:done", "another:done"] } }); await settle();
+  assert.deepEqual(drawn, [["feed:done"], ["feed:done", "another:done"]]);
 });

@@ -729,7 +729,7 @@ test("S-home-page-authority SPC-11 ONB-25 ONB-26: preview is query-only, live ex
     const res = await post(project.project_id, forbiddenPath, {}, { [HOME_PAGE_SESSION_HEADER]: liveSessionId });
     assert.equal(res.status, 403, `${forbiddenPath} with x-molis-home-page must be 403`);
   }
-  for (const forbiddenGet of ["/api/attention", "/api/attention/events"]) {
+  for (const forbiddenGet of ["/api/attention", "/api/events"]) {
     const res = await f.request(`/projects/${project.project_id}${forbiddenGet}`, {
       method: "GET",
       headers: { [HOME_PAGE_SESSION_HEADER]: liveSessionId },

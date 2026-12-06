@@ -666,7 +666,7 @@ export interface ActionNamedSkills {
     readonly install_id: string;
     readonly action: ExactActionReference;
     readonly from: "page" | "host";
-    readonly refs: readonly SkillSelection[];
+    readonly refs: readonly SkillRef[];
 }
 
 export type ActionProgressEvent = Parameters<NonNullable<ActionCallContext["on_progress"]>>[0];
@@ -885,7 +885,7 @@ export type ActionSchema = Readonly<Record<string, unknown>>;
 
 export interface ActionSkillRound {
     readonly consumer?: string;
-    readonly named: readonly SkillSelection[];
+    readonly named: readonly SkillRef[];
     readonly engine?: "builtin" | "local";
     readonly round?: string;
     readonly auto?: false;
@@ -4719,7 +4719,7 @@ export interface SearchEntriesInput {
 export interface SearchEntriesPage {
     entries: SearchEntry[];
     next_cursor: string | null;
-    collection_revision: string;
+    collection_revision?: string;
 }
 
 export interface SearchEntry {
@@ -4881,6 +4881,9 @@ export declare const WORK_EVENTS_OUTPUT_TYPE = "molis.work-events.collection.v1"
 export declare const WORK_EVENT_COLLECTION_SCHEMA: {
     type: string;
     properties: {
+        revision: {
+            type: string;
+        };
         source: {
             type: string;
             properties: {
@@ -5655,6 +5658,7 @@ export interface WorkEvent {
 }
 
 export interface WorkEventCollection {
+    revision?: string;
     source: {
         surface: string;
         title: string;
@@ -5751,7 +5755,7 @@ export interface WorkExecutorRunStart {
     session_id: string;
     task: string;
     resume_answer?: import("services/agent-host-start").AgentStartRequest["resume_answer"];
-    skills?: SkillSelection[];
+    skills?: SkillRef[];
 }
 
 export interface WorkExecutorRunStarted {
@@ -6312,7 +6316,9 @@ export declare function sceneConfigurationActions(scene: ActionSceneDefinition):
 
 export declare const sceneMismatchTextKey: (mismatch: ActionSceneMismatch) => string;
 
-export declare function searchEntriesPage(entries: readonly SearchEntry[], input: SearchEntriesInput): SearchEntriesPage;
+export declare function searchEntriesPage(entries: readonly SearchEntry[], input: SearchEntriesInput): SearchEntriesPage & {
+    collection_revision: string;
+};
 
 export declare function searchRevisionOf(parts: readonly string[]): string;
 

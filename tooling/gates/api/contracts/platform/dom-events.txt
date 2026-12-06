@@ -252,6 +252,13 @@ export declare const DOM_EVENTS: readonly [{
     readonly detail: "{ revision: string, changed: (\"skin\" | \"font\" | \"mono\")[] }";
     readonly summary: "This document has rendered the prepared appearance; frames update and open terminals remeasure.";
 }, {
+    readonly name: "molis-work:view-refresh";
+    readonly kind: "announcement";
+    readonly owner: "tab-workspace";
+    readonly on: "element";
+    readonly detail: "{ trigger, target? }";
+    readonly summary: "Refresh the addressed surface. Delivered on its root without bubbling.";
+}, {
     readonly name: "molis-work:work-item-changed";
     readonly kind: "announcement";
     readonly owner: "mainline-switcher";
@@ -502,8 +509,8 @@ export declare const DOM_EVENTS: readonly [{
     readonly kind: "announcement";
     readonly owner: "skill-picks";
     readonly on: "document";
-    readonly detail: "{ reply, named: Array<{ ref: SkillSelection, name }> }";
-    readonly summary: "The person asked for the round marked reply to run again with these Skills (plugin UUID and Skill ID) and no automatic ones (an empty list: without Skills). The page that asked starts the round; nothing was changed in the Skill settings by this.";
+    readonly detail: "{ reply, named: Array<{ ref: SkillRef, name }> }";
+    readonly summary: "The person asked for the round marked reply to run again with exactly these Skills and no automatic ones (an empty list: without Skills). The page that asked starts the round; nothing was changed in the Skill settings by this.";
 }, {
     readonly name: "molis:surface-focus";
     readonly kind: "request";

@@ -12,6 +12,8 @@ export type CallContext = ActionCallContext & { readonly call_id: string };
 /** What was called: the action's own names, or only the caller's reference when no action of the caller's project matches it. */
 export interface CallDescription extends ActionReference {
   readonly operation: string;
+  /** Actual plugin installation scope resolved by the action directory. */
+  readonly plugin?: { readonly uuid: string; readonly partition: string | null };
   readonly title: string;
   readonly provider_title: string;
   /** The definition says its input is an unsent draft, whose words the exit does not keep. */
@@ -132,7 +134,8 @@ export function describeCall(source: ActionResolutionSource,
   const found = resolved ?? (resolution?.kind === "found" ? resolution.descriptor : undefined);
   const provider = found?.action_provider;
   if (!found?.action || !provider || (provider.project_id && provider.project_id !== call.project_id)) return describeUnknown(reference);
-  return { ...reference, provider_id: provider.provider_id, operation: found.operation, title: found.action.title, provider_title: provider.title,
+  return { ...reference, provider_id: provider.provider_id, operation: found.operation,
+    ...(provider.kind === "plugin" && provider.plugin_id ? { plugin: { uuid: provider.plugin_id, partition: provider.project_id ?? null } } : {}), title: found.action.title, provider_title: provider.title,
     ...(found.action.draft ? { draft: true as const } : {}), ...(found.observation_source ? { source_class: found.observation_source } : {}) };
 }
 

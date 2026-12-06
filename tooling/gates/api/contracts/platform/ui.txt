@@ -614,7 +614,6 @@ export interface UiClientScope extends UiRequestScope {
     dispose(): void;
     frame(callback: () => void): number;
     whenVisible(start: (signal: AbortSignal) => (() => void) | void): () => void;
-    watchRevision(read: (signal: AbortSignal) => Promise<unknown>, refresh: (signal: AbortSignal) => Promise<boolean | void>): () => void;
 }
 
 export type UiClientTranslate = (key: string, values?: Record<string, string | number>) => string;
@@ -1071,7 +1070,6 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
     openView(selection: UiViewSelection): void;
     onRefresh?(handler: (event: RefreshEvent) => void | Promise<void>): () => void;
     invalidate?(target?: InvalidateTarget): void;
-    invalidateView(): void;
     connectionSlot(request: UiConnectionSlotRequest<Element>): Promise<UiConnectionSlotChoice | null>;
     connectionNeed(place: Element, target: UiConnectionNeedTarget, options?: {
         signal?: AbortSignal;

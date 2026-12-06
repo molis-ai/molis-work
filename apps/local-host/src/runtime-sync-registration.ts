@@ -6,6 +6,7 @@ import { readRuntimeSyncValue, runtimeSyncKey, runtimeSyncValue, scopeRuntimeRep
 import { projectApprovalSyncSelection } from './platform-sync-catalog.js';
 import { hasApprovalOutcomes } from './project-approval-sync-links.js';
 import { partitionChanged } from './partition-plugin-host.js';
+import { pluginPagesFor } from './plugin-page-authority.js';
 
 export interface RuntimeSyncOwner { projectId: string | null; binding: RuntimeSyncCollection }
 
@@ -60,6 +61,9 @@ export function runtimeSyncRegistration(home: string, spaceId: string, owners: r
         const current = owner(id);
         return operation(scopeRuntimeReplica(current.binding.replica, { spaceId, projectId: current.projectId }, () => {
           if (current.projectId !== null) partitionChanged(home, current.projectId, installId);
+          const pages = pluginPagesFor(home);
+          const live = pages.refreshOwner(selection.plugin_id, current.projectId);
+          if (live && current.binding.available()) pages.events.invalidate(live.owner, { topics: ["self"] });
         }));
       },
     });return run(Object.assign(replica,{authorizeKey(key: string,value?: unknown){const current=scope(key);if(!current.binding.replica.authorizeKey)throw new ActionError('actions.forbidden','同步主人尚未声明标识授权');current.binding.replica.authorizeKey(current.key,value===undefined?undefined:readRuntimeSyncValue(current,value));},hasProjectChanges(projectId: string){

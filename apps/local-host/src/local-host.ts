@@ -163,8 +163,8 @@ export class LocalHost<Runtime> {
   }
 
   /** System capabilities share the registry but do not create a fictitious project Runtime. */
-  inspectActionMetadata(caller: ActionCallContext, reference?: LocalHostProjectReference) {
-    return registeredActionMetadata(this.capabilities, this.metadataCaller(caller, reference));
+  inspectActionMetadata(caller: ActionCallContext, reference?: LocalHostProjectReference, select?: ActionSelection) {
+    return registeredActionMetadata(this.capabilities, this.metadataCaller(caller, reference), select);
   }
 
   /** O(1) metadata lookup for one registered action; never grants execution or opens a Runtime. */

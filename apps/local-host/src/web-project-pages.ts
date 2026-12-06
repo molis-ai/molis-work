@@ -13,6 +13,7 @@ import { renderProjectArtifactContext } from "./artifact-library-http.js";
 import type { ReadArtifactDisplay } from "./artifact-display-words.js";
 import { lookingForArea, type MolisWorkWebView, type WebViewOptions } from "./web-view.js";
 import { PROJECT_SETTINGS_SECTIONS, type LocalWebCatalogRunner } from "./web-project-settings.js";
+import { pluginPagesFor } from "./plugin-page-authority.js";
 import { renderWorkbenchRefreshDocument, type createLocalHostWorkbenchRenderer } from "./workbench-renderer.js";
 import { sendLocalWebJson as sendJson } from "./web-http.js";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -230,6 +231,7 @@ export function createLocalProjectPagesHttp(ports: {
     const isRoot = url.pathname === "/";
     if (!isRoot && (!match || match.kind !== "page")) return false;
     if (match?.rejected) { sendJson(response, 404, { error: "页面不存在" }); return true; }
+    const eventCursor = homeDirectory ? pluginPagesFor(homeDirectory).events.cursor : undefined;
     let view = await readWebView();
     if (!isRoot && match) {
       const owner = builtinPluginByManifestId(match.plugin_id);
@@ -263,7 +265,7 @@ export function createLocalProjectPagesHttp(ports: {
     }
     if (url.searchParams.has("workbenchPane")) view = { ...view, pane_plugin: url.searchParams.get("panePlugin") || "home" };
     else if (url.searchParams.has("openPlugin")) view = { ...view, initial_plugin: url.searchParams.get("openPlugin") || undefined };
-    const html = renderMolisWorkWeb(view, controlToken, desktopShell);
+    const html = renderMolisWorkWeb(view, controlToken, desktopShell, eventCursor);
     response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": PAGE_CSP });
     response.end(html);
     return true;

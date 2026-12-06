@@ -11,6 +11,7 @@ import type { KnowledgeAccess } from "@molis-ai/molis-work-service-knowledge";
 import { createKnowledgeHost, type KnowledgeHost } from "./knowledge-actions.js";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { runBackgroundWorkIn } from "./ui-locale-memory.js";
+import { pluginPagesFor } from "./plugin-page-authority.js";
 
 /**
  * Host wiring for the system search (specs/archive/system-search §6): the index lives in this Home, indexing reads with the local
@@ -38,8 +39,8 @@ interface SearchHostPorts {
 
 export interface SearchHost {
   readonly service: SearchService;
-  /** A command of this provider succeeded (from any entry). */
-  changed(providerId: string, projectId: string | null): void;
+  /** A system source without a plugin refresh frame changed, such as the artifact journal. */
+  changed(providerId: string, projectId: string | null, revision?: string): void;
   /** Drop indexed entries for a provider immediately when its read scope may have narrowed, then refresh in the background. */
   clearProvider(providerId: string, projectId: string | null): void;
   /** A provider was registered or withdrawn: install, enable, upgrade, disable, uninstall. */
@@ -112,9 +113,19 @@ export function createSearchHost(ports: SearchHostPorts): SearchHost {
     if (!reference) return picked.map(() => null);
     return readReferences({ client: searchClient(ports.projectClient(reference)), caller: await ports.ownerContext(reference) }, picked, kinds);
   };
+  const sourceChanged = (providerId: string, projectId: string | null, revision?: string) => {
+    service.markChanged(providerId, projectId, revision);
+    knowledge.changed(projectId);
+  };
+  const pages = pluginPagesFor(ports.homeDirectory);
+  const stopRefresh = pages.events.listen(frame => {
+    if (frame.kind !== "invalidate" || !frame.topics.includes("search")) return;
+    const live = pages.refreshOwner(frame.plugin_uuid, frame.partition_id);
+    if (live) sourceChanged(live.owner.provider_id, frame.partition_id, frame.revision);
+  });
   return {
     service,
-    changed: (providerId, projectId) => { service.markChanged(providerId, projectId); knowledge.changed(projectId); },
+    changed: sourceChanged,
     clearProvider: (providerId, projectId) => { service.clearProvider(providerId, projectId); knowledge.changed(projectId); },
     providerChanged: provider => service.markRegistration(provider.provider_id, provider.project_id ?? null),
     projectClosed: projectId => { knowledge.projectClosed(projectId); },
@@ -123,6 +134,6 @@ export function createSearchHost(ports: SearchHostPorts): SearchHost {
     readReferences: (projectId, picked, kinds) => read(projectId, picked, kinds),
     knowledgeTally: (projectId, views) => knowledge.tally(projectId, views),
     knowledgeCatalog: (projectId, views, words, access) => knowledge.catalog(projectId, views, words, access),
-    close: async () => { closed = true; for (const dispose of disposers) dispose(); await knowledge.close(); await service.close(); index.close(); },
+    close: async () => { closed = true; stopRefresh(); for (const dispose of disposers) dispose(); await knowledge.close(); await service.close(); index.close(); },
   };
 }

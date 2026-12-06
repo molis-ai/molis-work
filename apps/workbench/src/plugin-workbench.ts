@@ -24,6 +24,7 @@ export type { PluginSearchRow } from "@molis-ai/molis-work-contracts/platform/pl
 
 export interface BuiltinPluginWorkbenchPack extends Omit<PluginWorkbenchRegistration, "order" | "clientServed" | "clientUses" | "contributions"> {
   readonly project_plugin_id: string;
+  readonly plugin_uuid?: string;
   /** The contributions as the platform registers them: each owned by the plugin its catalog entry's Manifest names (PG-098), never by what the contribution says. */
   readonly contributions: readonly OwnedUiContribution[];
 }
@@ -81,7 +82,7 @@ export function pluginWorkbenchPacks(catalog: readonly HostSurfaceRegistration[]
       const assets = [...(registered.clientAssets ?? []), ...(clientUses ?? []).map(bundleUrl)];
       return { ...pack, ...(assets.length > 0 ? { clientAssets: assets } : {}), clientFactory: clientUses ? withUsedClients(registered, factory, all, catalog) : factory };
     })
-    .map(pack => ({ ...pack, contributions: pack.contributions.map(contribution => {
+    .map(pack => ({ ...pack, plugin_uuid: owners.get(pack.project_plugin_id)!.plugin_uuid, contributions: pack.contributions.map(contribution => {
       // The platform fills the owner from the Manifest; a contribution that writes one is refused, as the Runtime and `ui:register` refuse it, never overwritten.
       if (declaresOwner(contribution.descriptor)) {
         throw new Error(`${pack.project_plugin_id} 的贡献 ${contribution.descriptor.contribution_id} 自己写了插件身份；插件身份由平台按 Manifest 填写，请删掉 plugin_id`);
@@ -175,10 +176,10 @@ export function pluginSettingsClients(packs: readonly BuiltinPluginWorkbenchPack
 
 /**
  * The page clients of the plugins whose page the shell draws (`pageClient`, specs/page-client-lifecycle), in registration order,
- * as one script expression: an array of `[plugin, factory]`. The shell's page script calls each and never names a plugin.
+ * as one script expression: an array of `[plugin, factory, manifest UUID]`. The shell's page script calls each and never names a plugin.
  */
 export function pluginPageClientScript(packs: readonly BuiltinPluginWorkbenchPack[] = BUILTIN_PLUGIN_WORKBENCH): string {
-  return `[${packs.filter((pack) => pack.pageClient).map((pack) => `[${JSON.stringify(pack.project_plugin_id)}, ${pack.pageClient}]`).join(", ")}]`;
+  return `[${packs.filter((pack) => pack.pageClient).map((pack) => `[${JSON.stringify(pack.project_plugin_id)}, ${pack.pageClient}, ${JSON.stringify(pack.plugin_uuid ?? pack.contributions[0]?.descriptor.plugin_id)}]`).join(", ")}]`;
 }
 
 /** The links a plugin's settings page needs beside the host's own settings sheet: the sheets its frame would link (PG-070). */

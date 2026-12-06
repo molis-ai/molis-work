@@ -206,7 +206,7 @@ export function surfaceHomeDirectory(ports: DirectoryPorts) {
   // A Home read asks this at every step; the catalog only changes from another request, in a turn of its own (`currentTurn`), so within
   // a turn it is sampled once.
   let sampledIn: object | undefined, sampledGeneration = -1;
-  return { entries, plugins: entries.map(entry => entry.plugin), assertProjectCurrent() {
+  return { partition: ports.reference.project_id, entries, plugins: entries.map(entry => entry.plugin), assertProjectCurrent() {
     // Revalidates this project's path and recycling state even after a command changes its own installation.
     homeMembership(ports);
   }, isShownMember(member: string) {

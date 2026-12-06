@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
 import type { TestContext } from "node:test";
 import type { Server } from "node:http";
 import { renderPluginFrameClientScript } from "@molis-ai/molis-work-app-workbench";
@@ -45,6 +46,19 @@ export function observePluginFrames(server: Server): (source: string) => void {
   });
   return value => { source = value; };
 }
+
+/** Publish from the peer's live owner. The shell and the mounted plugin perform the actual delivery. */
+export function notifyPluginPage(browser: { homeDirectory: string; projectId: string | null }, plugin: string): void {
+  const pages = pluginPagesFor(browser.homeDirectory);
+  const live = pages.refreshOwner(plugin, browser.projectId);
+  assert.ok(live, "the publishing installation is active");
+  pages.events.invalidate(live.owner);
+}
+
+/** Inject a peer notice at the registered page callback in client interaction tests. */
+export const observePageRefresh = `const registerRefresh=host.onRefresh;
+  host.onRefresh=handler=>{window.notifyPageRefresh=()=>handler({trigger:'invalidated',signal:host.scope.signal,target:{topics:['self']}});
+    return registerRefresh(handler);};`;
 
 /** Observe the public factory in every actual opaque document, keeping its sandbox and CSP unchanged. */
 export async function pluginFrameInitScript(t: TestContext, browser: Browser & { setFrameInitScript(source: string): void }, source: string, prepare?: (session: string) => Promise<void>): Promise<void> {

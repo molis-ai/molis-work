@@ -183,17 +183,18 @@ export async function prepare(page: GitPage, operation: { action: string } & Rec
   }
 }
 
+/** Only the recorded outcome of this page's operation can release its pending review. */
+export async function refreshPrepared(page: GitPage): Promise<void> {
+  const prepared = page.lastPrepared, epoch = page.generation;
+  if (prepared && await loadOperations(page) && active(page, epoch) && !page.busy && (page.lastPrepared === prepared || page.lastPrepared === null)) await refresh(page);
+}
+
 /** A review of this workspace was decided: say how it ended and read the repository again. */
 export async function afterDecision(page: GitPage, outcome: DecisionOutcome): Promise<void> {
   const { readText, diffNotice, result } = page;
   if (page.busy || !page.lifetime.visible || !outcome.workspaceId || outcome.workspaceId !== page.workspace) return;
   // A delayed decision can belong to an earlier index review. Read this operation's own result.
-  const prepared = page.lastPrepared;
-  if (prepared) {
-    const epoch = page.generation;
-    if (await loadOperations(page) && active(page, epoch) && !page.busy && (page.lastPrepared === prepared || page.lastPrepared === null)) await refresh(page);
-    return;
-  }
+  if (page.lastPrepared) return refreshPrepared(page);
   if (result.getAttribute("aria-busy") === "true") return;
   const selection = page.resultSelection;
   if (selection?.kind === "diff" && selection.preparation.phase === "review") {

@@ -1193,6 +1193,8 @@ export declare const WORK_LINE_EVENT_SCHEMA: {
     type: string;
 };
 
+export declare const WORK_LINE_UNDER_WAY_STATES: ("partial" | "idle" | "connected" | "ready" | "running" | "doing" | "starting" | "generating" | "saving" | "indexing" | "done" | "saved" | "round-ended" | "staged" | "waiting" | "queued" | "answer" | "approval" | "reauth" | "paused" | "stopped" | "cancelled" | "disabled" | "blocked" | "unavailable" | "quarantined" | "syncing" | "retrying" | "failed" | "interrupted" | "verify" | "conflict" | "stale" | "disconnected" | "unsaved" | "draft" | "unstaged" | "untracked" | "unread" | "read" | "archived" | "material" | "trashed")[];
+
 export interface WaitingItem {
     subject: ActionSubject;
     source: "event" | "task";
@@ -1240,12 +1242,21 @@ export interface WorkLineEvent extends WorkEvent {
 
 export type WorkLineReadRequest = WorkEventWindow & {
     item?: string;
+    source_plugin_uuid?: string;
+    source_partition_id?: string | null;
 };
 
 export interface WorkLineReadResult {
+    slices?: WorkLineSlice[];
     events: WorkLineEvent[];
     table: BackgroundTasksReadResult;
     issues: MainlineIssue[];
+}
+
+export interface WorkLineSlice extends Required<ActionReference> {
+    plugin_uuid: string;
+    partition_id: string | null;
+    revision?: string;
 }
 
 export declare const mainlineActions: {
@@ -1295,3 +1306,9 @@ export declare const mainlineItemActions: {
     holdsCandidates: ActionDefinition<import("platform/placement").PlacementRelationSubjectInput, import("platform/placement").PlacementRelationCandidates>;
     holdsCreate: ActionDefinition<import("platform/placement").PlacementRelationCreateInput, import("platform/placement").PlacementRelationResult>;
 };
+
+export declare function placedWorkLineEvent(event: WorkLineEvent, bySubject: ReadonlyMap<string, BackgroundTaskRow[]>, underway: readonly string[]): WorkLineEvent;
+
+export declare function rankWorkLineEvents(events: WorkLineEvent[]): WorkLineEvent[];
+
+export declare function workLineTasksBySubject(table: BackgroundTasksReadResult): Map<string, BackgroundTaskRow[]>;

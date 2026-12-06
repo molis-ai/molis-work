@@ -1,3 +1,5 @@
+import { refreshOnDelivery } from "./plugin-refresh.js";
+import { pluginPagesFor } from "./plugin-page-authority.js";
 import { ActionError, requireSynchronous, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginExecutionControl } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
@@ -86,11 +88,6 @@ export interface PluginHostExecutorOptions {
    * Worker holds its transaction at the commit gate, and calls the returned function when that transaction is known not to have committed.
    */
   commitInstall?(change: Omit<PluginDatabaseVersionSwitch, "assertCurrent">): () => void;
-  /**
-   * The pages of a running plugin read again (`PluginPlatform.invalidateView`): what a plugin's `services.ui.invalidate` reaches
-   * (PG-061). Absent: nothing watches this executor's pages (a developed plugin, a bare executor in a test), and the call does nothing.
-   */
-  invalidateView?(pluginId: string): void;
   privateStorageFor(context: PluginUpgradeContext, manifest: PluginManifest): PluginPrivateStorage;
   /** The private KV owner's synchronous deletion port; required to reinstall a non-retaining uninstalled record. */
   deleteInstallationData?(installId: string): void;
@@ -234,7 +231,7 @@ export class PluginHostExecutor implements PluginExecutor {
       const contribution = attention.length ? { ...started, sync: [...("sync" in started ? started.sync ?? [] : []), ...attention] } : started;
       this.sessions.set(context.install_id, { session, definition });
       this.executions.set(context.install_id, execution);
-      return { contribution: pluginTextViews(contribution, context) };
+      return { contribution: pluginTextViews(refreshOnDelivery(contribution, definition.manifest, session.context, this.options.project_id, this.options.home ? pluginPagesFor(this.options.home.directory) : undefined), context) };
     } catch (error) {
       await session.dispose();
       throw error;

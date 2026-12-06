@@ -59,7 +59,7 @@ test("W3-09-1-01 T1/T2 assistant: approved Schedule changes and owner refusals r
     return reply(calls[network.length - 1], "本轮已完成。");
   }));
   const before = await home.web.get<{ tasks: unknown[] }>(subject.path(project.project_id));
-  const changed = t.mock.method(home.host.search!, "changed");
+  const changed = t.mock.method(home.host.search!.service, "markChanged");
   const roundId = newCallId();
   const started = await withCallId(roundId, () => service.send({ text: "创建摘要定时任务", request_id: randomUUID() }, { project_ref: project.reference }));
   const waiting = await until(async () => { const view = await service.read(started.work.work_id); return view.reviews.length ? view : undefined; }, "actual create review");

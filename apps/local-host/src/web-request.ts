@@ -1,3 +1,6 @@
+import { serveShellEvents } from "./attention-http.js";
+import { webSurfaceSession } from "./web-sessions.js";
+import { pluginPagesFor } from "./plugin-page-authority.js";
 import { handleSkillSettingsHttp } from "./agent-definitions/skill-settings-http.js";
 import { handleKitSettingsHttp } from "./kit-settings-http.js";
 import { handlePluginConsentSettingsHttp } from "./plugin-consent-settings-http.js";
@@ -9,7 +12,7 @@ import { builtinRegistrations } from "./agent-definitions/builtin-agents.js";
 import { modelRoundLocale } from "./reply-language.js";
 import { handleAgentDefinitionsHttp } from "./agent-definitions/agent-definitions-http.js";
 import { PLATFORM_SURFACE_ROUTES } from "./platform-surface-routes.js";
-import { bindLocalWebAction, bindLocalWebActions, bindWebEntryActions, localWebActionContext } from "./local-web-actions.js";
+import { bindLocalWebAction, bindLocalWebActions, bindWebEntryActions, localPersonCaller, localWebActionContext } from "./local-web-actions.js";
 import { arriveAtProjectPage } from "./web-settings-arrival.js";
 import { ARTIFACT_ACTION_PERMISSIONS } from "@molis-ai/molis-work-module-artifacts";
 import { readArtifactDisplayFor } from "./artifact-display-words.js";
@@ -21,7 +24,7 @@ import type { RuntimeIntegrationService } from "./installer/runtime-integration.
 import type { MolisWorkWebServiceManager } from "./installer/web-service.js";
 import type { WebServerOptions, ProjectScheduleRuntime, ResolvedWebRequest } from "./web-types.js";
 import type { LocalWebComposition } from "./web-composition.js";
-import { sendLocalWebJson as sendJson } from "./web-http.js";
+import { redirectProjectShellEvents, sendLocalWebJson as sendJson } from "./web-http.js";
 import { t as uiText, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import fs from "node:fs";
 import type { MolisWorkPtyHost } from "@molis-ai/molis-work-service-runtime-host";
@@ -70,7 +73,7 @@ export async function handleMolisWorkWebRequest(
   serverOptions: WebServerOptions,
   runtimeIntegrations: RuntimeIntegrationService,
   webService: MolisWorkWebServiceManager,
-  controlToken: string,
+  pageToken: string,
   webViewCache: MolisWorkWebViewCache,
   projectSchedules: Map<string, ProjectScheduleRuntime>,
   ptyHost: MolisWorkPtyHost,
@@ -81,8 +84,15 @@ export async function handleMolisWorkWebRequest(
   agentReady: () => Promise<void>,
 ): Promise<void> {
   const handle = async () => {
-    const context: WebRequestContext = { request, response, url, serverOptions, runtimeIntegrations, webService, controlToken, webViewCache, projectSchedules,
+    const context: WebRequestContext = { request, response, url, serverOptions, runtimeIntegrations, webService, controlToken: pageToken, webViewCache, projectSchedules,
       ptyHost, webUrl, localHost, composition, agentHost, agentReady };
+    if (request.method === "GET" && url.pathname === "/api/events" && serverOptions.homeDirectory) {
+      const reader = localPersonCaller(undefined, [], webSurfaceSession());
+      serveShellEvents(request, response, pluginPagesFor(serverOptions.homeDirectory).events,
+        partition => localHost.overviewReadable(reader, [partition]).includes(partition),
+        serverOptions.assertAccountCurrent);
+      return;
+    }
     if (await homePluginsRoute.handle(context)) return;
     const resolved = await resolveOrChooser(context);
     if (!resolved || redirectFunctionsPage(request.method, response, url, resolved)) return;
@@ -100,7 +110,12 @@ export async function handleMolisWorkWebRequest(
       sendProjectNotFound(response, resolved.gone === true);
       return;
     }
+    const scopedStream = url.pathname !== resolved.pathname && resolved.pathname === "/api/events";
     url.pathname = resolved.pathname;
+    if (request.method === "GET" && scopedStream) {
+      redirectProjectShellEvents(request, response);
+      return;
+    }
     await withOwnerUnavailablePage(context, resolved.options.project?.project_id ?? null, async () => {
       await refuseUnreadablePluginLedger(context);
       await dispatchWebRoutes(PROJECT_ROUTES, projectRequestContext(context, resolved.options));
@@ -158,7 +173,7 @@ async function resolveOrChooser(context: WebRequestContext): Promise<ResolvedWeb
     if (request.method !== "GET" || url.pathname !== "/" || !serverOptions.homeDirectory) throw error;
     response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": composition.PAGE_CSP });
     response.end(composition.workbenchRenderer.renderMolisWorkProjectIndex([], controlToken, composition.isDesktopShellRequest(request, url),
-      { now: new Date().toISOString(), last_project_id: null, opened: {}, load_error: true }));
+      { eventCursor: pluginPagesFor(serverOptions.homeDirectory).events.cursor, now: new Date().toISOString(), last_project_id: null, opened: {}, load_error: true }));
     return null;
   }
 }

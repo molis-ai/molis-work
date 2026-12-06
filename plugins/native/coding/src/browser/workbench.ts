@@ -1,5 +1,5 @@
 import type {} from "@molis-ai/molis-work-plugin-sdk";
-import type { UiPageWorkspaces, UiPageReviews } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiPageWorkspaces, UiPageReviews, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { CodingHost } from "./main/host.js";
 import { mountCodingDirectory } from "./main/directory-mount.js";
 import { mountCodingSubtask } from "./subtask-conversation.js";
@@ -21,7 +21,7 @@ type CompanionClient = (ports: { readonly root: Element; readonly openResult: ()
  * What the workbench hands Coding's bundle when it mounts a root: the shell's ports, the Git client Coding's
  * registration names in `clientUses` (`clients`), and the Host's review actions (`reviews`).
  */
-export interface CodingWorkbenchHost {
+export interface CodingWorkbenchHost extends Pick<UiPluginClientHost, "onRefresh"> {
   readonly root: Element;
   readonly mountPluginClient: CodingHost["mountPluginClient"];
   /** What a page says when the router refused a read for who-may-read reasons; empty for any other failure. */

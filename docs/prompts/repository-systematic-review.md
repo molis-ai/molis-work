@@ -103,6 +103,10 @@ Check plugin identity by UUID and approved package digest. Trace changed content
 
 检查 manifest、协议、版本和生命周期声明是否与真实行为一致，是否通过私有捷径绕开统一入口，协议变化是否同步消费者。
 
+For shell delivery, verify live delivery and replay against the receiver’s current session, account and partition grants, and the source activation. Complete a delayed projection under two sessions and check that only its original reader and partition receive the notice.
+
+For live refresh delivery, hold one subject reader pending while a second installation publishes. Check that the second frame arrives, that each source is checked once, and that a revoked session receives nothing on completion or replay. Delete one of two named objects. Check that the stream sends the readable ID and that replay from that frame delivers a whole-topic hint in the same partition with no object IDs. Exercise an oversized object list and a cursor from a previous Host start.
+
 For refresh declarations, trace an unknown topic through author checks, the effective manifest and the packaged JSON. The author should see the exact location, other recognized topics should still work, and the original package should remain installable with the advisory. [Author checks](../../skills/molis-plugin-dev/authoring.md#check-refresh-declarations-during-development)
 
 项目要求通过 MCP 等渠道开放的能力不得遗漏，但内部 helper 和所有类方法不应机械暴露。

@@ -1,0 +1,252 @@
+import { randomUUID } from "node:crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { LOCAL_WEB_BODY_BYTES } from "./web-http.js";
+import { AggregateSlices } from "./aggregate-slices.js";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { InvalidateTarget, InvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { isInvalidateTopic, mergeInvalidateTargets, type ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
+
+type Invalidation = Extract<ShellEventFrame, { kind: "invalidate" }>;
+type Change = Omit<Invalidation, "seq">;
+type Word = Change | { kind: "attention" | "directory"; partition_id: string | null };
+type PendingChange = { target: InvalidateTarget; origin?: string; onlyIfChanged: boolean };
+type Listener = (frame: ShellEventFrame) => void;
+type RetainedFrame = { frame: ShellEventFrame; owner?: WeakRef<RefreshOwner>; reader?: WeakRef<AbortSignal> };
+export type CheckSubjects = (frame: Change, signal: AbortSignal) => Promise<NonNullable<InvalidateTarget["subjects"]>>;
+export interface RefreshOwner {
+  readonly plugin_uuid: string;
+  readonly partition_id: string | null;
+  readonly provider_id: string;
+  readonly lifetime?: AbortController;
+  current(): boolean;
+}
+
+// topics, revision and subjects together use at most 16 KiB of serialized UTF-8 per retained frame
+// (4 MiB across 256 frames, excluding the fixed transport envelope and JS object overhead).
+const METADATA_BYTES = 16 * 1024;
+const jsonBytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
+
+function boundedTarget(topics: readonly InvalidateTopic[], revision?: string, subjects?: InvalidateTarget["subjects"]): InvalidateTarget {
+  // A set of long view names is split at publication; a revision too large to retain is a whole-topic change.
+  const emptyTopics = jsonBytes({ topics: [] });
+  let bytes = emptyTopics;
+  for (const [index, topic] of topics.entries()) {
+    bytes += jsonBytes(topic) + Number(index > 0);
+    if (bytes > METADATA_BYTES) return { topics };
+  }
+  if (revision !== undefined) {
+    if (revision.length > METADATA_BYTES || (bytes += jsonBytes(revision) + ',"revision":'.length) > METADATA_BYTES) return { topics };
+  }
+  const whole = { topics, ...(revision === undefined ? {} : { revision }) };
+  if (!subjects?.length) return whole;
+  bytes += ',"subjects":[]'.length;
+  const kept = [];
+  for (const { kind, id } of subjects) {
+    if (kind.length + id.length > METADATA_BYTES - bytes) return whole;
+    const subject = { kind, id };
+    bytes += jsonBytes(subject) + Number(kept.length > 0);
+    if (bytes > METADATA_BYTES) return whole;
+    kept.push(subject);
+  }
+  return { ...whole, subjects: kept };
+}
+
+function* topicBatches(topics: readonly InvalidateTopic[]) {
+  let batch: InvalidateTopic[] = [], bytes = jsonBytes({ topics: [] });
+  for (const topic of topics) {
+    // A single unrepresentable view name refreshes this installation’s own views.
+    const size = jsonBytes(topic);
+    if (bytes + size + Number(batch.length > 0) > METADATA_BYTES && batch.length) {
+      yield batch;
+      batch = []; bytes = jsonBytes({ topics: [] });
+    }
+    bytes += size + Number(batch.length > 0);
+    batch.push(topic);
+  }
+  if (batch.length) yield batch;
+}
+
+export function invalidationTarget(input: unknown): InvalidateTarget {
+  if (input === undefined) return {};
+  if (input && typeof input === "object" && !Array.isArray(input)) {
+    if ("plugin_uuid" in input || "partition_id" in input) throw new ActionError("actions.forbidden", "刷新范围由当前插件授权决定");
+    const { topics, subjects, revision, reason } = input as Record<string, unknown>;
+    if ((topics === undefined || Array.isArray(topics) && topics.every(isInvalidateTopic))
+      && (subjects === undefined || Array.isArray(subjects) && subjects.every(s => s && typeof s.kind === "string" && typeof s.id === "string"))
+      && (revision === undefined || typeof revision === "string") && (reason === undefined || typeof reason === "string")) {
+      if (reason !== undefined && (reason.length > LOCAL_WEB_BODY_BYTES || jsonBytes({ reason }) > LOCAL_WEB_BODY_BYTES))
+        throw new ActionError("actions.input_too_large", "请求内容过大", { kind: "too_large" });
+      const unique = new Set<InvalidateTopic>();
+      let whole = false;
+      for (const topic of topics ?? ["self"]) {
+        if (topic.length > METADATA_BYTES || jsonBytes({ topics: [topic] }) > METADATA_BYTES) { unique.add("self"); whole = true; }
+        else unique.add(topic);
+      }
+      return whole ? { topics: [...unique] } : boundedTarget([...unique], revision, subjects);
+    }
+  }
+  throw new ActionError("actions.input_invalid", "刷新目标无效");
+}
+
+/** One Home's transport history. Oversize subject lists invalidate the entire matching topic. */
+export class ShellEvents {
+  readonly slices = new AggregateSlices();
+  private startup = randomUUID();
+  get epoch(): string { return this.startup; }
+  get cursor(): string { return this.epoch + ":" + this.seq; }
+  private subjectReader?: CheckSubjects;
+  private readonly local = new Set<Listener>();
+  private readonly history: RetainedFrame[] = [];
+  private readonly listeners = new Set<(entry: RetainedFrame) => void>();
+  private readonly pending = new Map<RefreshOwner, Map<string, PendingChange>>();
+  private readonly revisions = new WeakMap<RefreshOwner, Map<InvalidateTopic, string>>();
+  private seq = 0;
+  private scheduled = false;
+  private readonly lifetime = new AbortController();
+
+  close(): void {
+    this.lifetime.abort();
+    this.pending.clear(); this.history.length = 0;
+    this.local.clear(); this.listeners.clear();
+  }
+
+  bindSubjectReader(read: CheckSubjects): () => void {
+    this.startup = randomUUID();
+    this.seq = 0; this.pending.clear(); this.history.length = 0;
+    const lifetime = new AbortController();
+    // The proof belongs to this Home's person, independently of the request or page which published the change.
+    const bound = AsyncLocalStorage.bind((frame: Change, signal: AbortSignal) => read(frame, AbortSignal.any([signal, lifetime.signal])));
+    this.subjectReader = bound;
+    return () => { lifetime.abort(); if (this.subjectReader === bound) this.subjectReader = undefined; };
+  }
+  listen(listener: Listener): () => void {
+    if (this.lifetime.signal.aborted) return () => {};
+    this.local.add(listener);
+    return () => { this.local.delete(listener); };
+  }
+  subscribe(after: string | undefined, listener: (frame: ShellEventFrame, current: () => boolean, id: string) => void, session?: AbortSignal, end?: () => void): () => void {
+    if (this.lifetime.signal.aborted) { end?.(); return () => {}; }
+    if (end) this.lifetime.signal.addEventListener("abort", end, { once: true });
+    const receive = ({ frame, owner, reader }: RetainedFrame) => {
+      const current = () => !session?.aborted && (!owner || owner.deref()?.current() === true)
+        && (!reader || (session !== undefined && reader.deref() === session));
+      if (current()) listener(frame, current, this.epoch + ":" + frame.seq);
+    };
+    if (after === undefined) receive({ frame: { kind: "attention", partition_id: null, seq: this.seq } });
+    else {
+      const [epoch, serial] = after.split(":");
+      const seq = Number(serial);
+      if (epoch !== this.epoch || after !== this.epoch + ":" + seq || !Number.isSafeInteger(seq)
+        || seq < (this.history[0]?.frame.seq ?? 1) - 1 || seq > this.seq) receive({ frame: { kind: "reset", seq: this.seq } });
+      else for (const entry of this.history) if (entry.frame.seq > seq) receive(entry);
+    }
+    this.listeners.add(receive);
+    return () => { this.listeners.delete(receive); if (end) this.lifetime.signal.removeEventListener("abort", end); };
+  }
+  directory(partition_id: string | null): void { this.publish({ kind: "directory", partition_id }); }
+  attention(partition_id: string | null): void { this.publish({ kind: "attention", partition_id }); }
+
+  invalidate(owner: RefreshOwner, input?: unknown, origin?: string, onlyIfChanged = false): void {
+    let target = invalidationTarget(input);
+    if (this.lifetime.signal.aborted || !owner.current() || target.topics?.length === 0) return;
+    const revision = target.revision;
+    if (onlyIfChanged && revision !== undefined) {
+      const topics = (target.topics ?? ["self"]).filter(topic => !this.slices.matches(owner, topic, revision));
+      if (!topics.length) return;
+      target = { ...target, topics };
+    }
+    this.slices.invalidate(owner, target);
+    this.queue(owner, target, origin, onlyIfChanged);
+  }
+
+  /** The original read finished after its display budget. Preserve its one-time handoff until the shell picks it up. */
+  late(owner: RefreshOwner, topic: InvalidateTopic, reader: AbortSignal, partition: string | null, revision?: string): void {
+    if (reader.aborted || !owner.current()) return;
+    // This is the completion of one reader's request. Never coalesce it with a public invalidation.
+    this.publish({ kind: "invalidate", partition_id: owner.partition_id, plugin_uuid: owner.plugin_uuid, topics: [topic],
+      reader_partition_id: partition, ...invalidationTarget({ topics: [topic], revision }) }, owner, reader);
+  }
+
+  private queue(owner: RefreshOwner, target: InvalidateTarget, origin?: string, onlyIfChanged = false): void {
+    const byPage = this.pending.get(owner) ?? new Map<string, PendingChange>();
+    // An independently requested whole-topic change cannot broaden another call's object scope.
+    const key = JSON.stringify([origin, !!target.subjects]);
+    const previous = byPage.get(key);
+    if (previous) {
+      target = mergeInvalidateTargets(previous.target, target);
+      target = boundedTarget(target.topics ?? ["self"], target.revision, target.subjects);
+    }
+    byPage.set(key, { target, origin, onlyIfChanged: onlyIfChanged && (previous?.onlyIfChanged ?? true) });
+    this.pending.set(owner, byPage);
+    if (!this.scheduled) {
+      this.scheduled = true;
+      setImmediate(() => this.flush());
+    }
+  }
+
+  private flush(): void {
+    this.scheduled = false;
+    const pending = [...this.pending];
+    this.pending.clear();
+    for (const [owner, changes] of pending) {
+      const revisions = this.revisions.get(owner) ?? new Map<InvalidateTopic, string>();
+      for (const { origin: origin_page, target, onlyIfChanged } of changes.values()) {
+        if (!owner.current()) break;
+        const { subjects, revision } = target;
+        const topics = (target.topics ?? ["self"]).filter(topic => !onlyIfChanged || revision === undefined || revisions.get(topic) !== revision);
+        if (!topics.length) continue;
+        for (const batch of topicBatches(topics)) {
+          this.publish({ kind: "invalidate", partition_id: owner.partition_id, plugin_uuid: owner.plugin_uuid, topics: batch,
+            ...boundedTarget(batch, revision, subjects), ...(origin_page ? { origin_page } : {}) }, owner);
+        }
+      }
+      // Commit revisions after every origin was delivered. One origin must still hear a peer's change at the same revision.
+      if (owner.current()) {
+        for (const { target } of changes.values()) for (const topic of target.topics ?? ["self"]) {
+          if (target.revision === undefined) revisions.delete(topic); else revisions.set(topic, target.revision);
+        }
+        this.revisions.set(owner, revisions);
+      }
+    }
+  }
+
+  private publish(word: Word, owner?: RefreshOwner, reader?: AbortSignal): void {
+    const current = () => !this.lifetime.signal.aborted && (!owner || owner.current()) && !reader?.aborted;
+    const commit = (first: Word, wholeTopic?: Change) => {
+      if (!current()) return;
+      const seq = ++this.seq;
+      const frame = { ...word, seq };
+      // The local cache sees the original change once, even when the shell needs two notices.
+      for (const listener of this.local) {
+        try { listener(frame); } catch { /* Other readers still receive their notice. */ }
+      }
+      this.deliver({ ...first, seq }, owner, reader);
+      if (wholeTopic && current()) this.deliver({ ...wholeTopic, seq: ++this.seq }, owner, reader);
+    };
+    if (word.kind !== "invalidate" || !word.subjects?.length) { commit(word); return; }
+
+    const { subjects, ...wholeTopic } = word;
+    const read = this.subjectReader;
+    if (!read || !owner) { commit(wholeTopic); return; }
+    const signal = owner.lifetime?.signal ?? new AbortController().signal;
+    // Allocate each sequence only after the proof settles so independent ready frames can still pass it.
+    const publishChecked = async () => {
+      let readable: NonNullable<InvalidateTarget["subjects"]>;
+      try { readable = await read(word, signal); }
+      catch { readable = []; }
+      if (signal.aborted || this.subjectReader !== read) return;
+      if (!readable.length) commit(wholeTopic);
+      else commit({ ...wholeTopic, subjects: readable }, readable.length < subjects.length ? wholeTopic : undefined);
+    };
+    void publishChecked();
+  }
+
+  private deliver(frame: ShellEventFrame, owner?: RefreshOwner, reader?: AbortSignal): void {
+    const entry = { frame, owner: owner && new WeakRef(owner), reader: reader && new WeakRef(reader) };
+    this.history.push(entry);
+    if (this.history.length > 256) this.history.shift();
+    for (const listener of this.listeners) {
+      try { listener(entry); } catch { /* A disconnected reader cannot interrupt the others. */ }
+    }
+  }
+}

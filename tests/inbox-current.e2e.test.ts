@@ -1,4 +1,4 @@
-import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
+import { notifyPluginPage, pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
@@ -6,7 +6,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { definePlugin, type PluginDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import type { ActionDefinition, ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { inboxActions, inboxNextScene, inboxSceneBindingId, INBOX_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-inbox";
+import { INBOX_PLUGIN_ID, inboxActions, inboxNextScene, inboxSceneBindingId, INBOX_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-inbox";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { withFunctionsService } from "../apps/local-host/dist/judgment-rules-host.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
@@ -105,7 +105,6 @@ test("B27-FF05 Inbox keeps its selected item and the compose draft when a list r
       target[key] = key === "inbox" ? host => {
         const read = host.view.readDocument, toast = host.showToast;
         // A change made elsewhere: the notice another view's invalidation delivers (a page's own invalidation is not sent back to it).
-        inboxFeedback.refresh = () => host.root.dispatchEvent(new CustomEvent('molis-work:select-item',{detail:{invalidate:true}}));
         host.view.readDocument = async (...args) => {
           inboxFeedback.reads++; inboxFeedback.pending++;
           try { return await read(...args); } finally { inboxFeedback.pending--; }
@@ -149,7 +148,7 @@ test("B27-FF05 Inbox keeps its selected item and the compose draft when a list r
     };
   })()`);
   const count = await child.evaluate<number>("inboxFeedback.toasts.length");
-  await child.evaluate("inboxFeedback.refresh()");
+  notifyPluginPage(b, INBOX_PLUGIN_ID);
   await child.waitFor(`inboxFeedback.toasts.length > ${count} && inboxFeedback.pending === 0`);
   assert.deepEqual(await state(), original);
   const feedback = await child.evaluate<Array<[string, boolean]>>(`inboxFeedback.toasts.slice(${count})`);
@@ -159,7 +158,7 @@ test("B27-FF05 Inbox keeps its selected item and the compose draft when a list r
   await b.evaluate("window.failInboxList = false");
   const reads = await child.evaluate<number>("inboxFeedback.reads");
   const next = admit("Inbox refresh recovered");
-  await child.evaluate("inboxFeedback.refresh()");
+  notifyPluginPage(b, INBOX_PLUGIN_ID);
   await child.waitFor(`inboxFeedback.reads > ${reads} && inboxFeedback.pending === 0 && document.querySelector('[data-inbox-row][data-inbox-entry-key="${attentionEntryKey(next)}"]')`);
   assert.deepEqual(await state(), original);
   const requests = await b.evaluate<number>("inboxListRequests");

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ActionService } from '@molis-ai/molis-work-kernel';
 import { PluginRuntime, PluginSupervisor, bindRuntimeSyncCollection, installIdentity } from '@molis-ai/molis-work-plugin-runtime';
-import { runtimeSyncRegistration } from '@molis-ai/molis-work-app-local-host';
+import { pluginPagesFor, runtimeSyncRegistration } from '@molis-ai/molis-work-app-local-host';
 import { PersonalSync } from '@molis-ai/molis-work-module-sync-replication';
 import { openOverviewIndex } from '@molis-ai/molis-work-storage';
 import { partitionRoot } from '@molis-ai/molis-work-module-projects';
@@ -70,6 +70,12 @@ test('AP-09 runtimeSyncRegistration read-only polls do not dirty overview_librar
  const registration = runtimeSyncRegistration(f.homes[0], f.space.spaceId, [{ projectId: 'proj-1', binding }], () => {});
  const installId = installIdentity(definition.manifest);
  const otherInstallId = 'other-install-id';
+ const pages = pluginPagesFor(f.homes[0]);
+ t.after(pages.connect({ manifest: definition.manifest, install_id: installId, project_id: 'proj-1', actor_id: 'reader', assertCurrent() {} }));
+ type Change = Extract<import('@molis-ai/molis-work-contracts/platform/shell-events').ShellEventFrame, { kind: 'invalidate' }>;
+ let frame = Promise.withResolvers<Change>();
+ t.after(pages.events.listen(event => { if (event.kind === 'invalidate') frame.resolve(event); }));
+
 
  const index = openOverviewIndex({ homeDirectory: f.homes[0], partitionRoot });
  try {
@@ -82,6 +88,10 @@ test('AP-09 runtimeSyncRegistration read-only polls do not dirty overview_librar
   damaged = true;
   registration.withReplica(r => r.retryWaiting!());
   assert.equal(retries, 1, 'unreadable conflict diagnostics do not block the owner retry');
+  // A marker for the same owner flushes its pending topics. A passive read or an unsuccessful retry must not have queued self.
+  pages.events.invalidate(pages.refreshOwner(definition.manifest.plugin_uuid, 'proj-1')!.owner, { topics: ['badges'] });
+  assert.deepEqual((await frame.promise).topics, ['badges']);
+  frame = Promise.withResolvers<Change>();
   damaged = false;
   // Mutating receive marks ONLY this plugin's install_id dirty, never the whole partition.
   registration.withReplica(r => r.receive({
@@ -90,6 +100,9 @@ test('AP-09 runtimeSyncRegistration read-only polls do not dirty overview_librar
    revision: 1, base: 0, operationId: 'op-1',
   }));
   assert.equal(received.length, 1);
+  const notification = await frame.promise;
+  assert.deepEqual({ ...notification, seq: 0 }, { kind: 'invalidate', seq: 0, plugin_uuid: definition.manifest.plugin_uuid, partition_id: 'proj-1', topics: ['self'] });
+
   assert.deepEqual(index.state('proj-1', installId), { dirty: true }, 'mutating receive marks this install dirty');
   assert.deepEqual(index.state('proj-1', otherInstallId), { dirty: false }, 'sibling install in the same partition stays clean');
  } finally {

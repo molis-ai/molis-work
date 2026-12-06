@@ -15,6 +15,7 @@ import { pageConnectionNeed } from "./plugin-connection-need-http.js";
 import { PAGE_INSTALL_MAX_BYTES, pagePackageInstall } from "./plugin-page-install-http.js";
 import { pagePerson, pageTaskGrants } from "./plugin-page-task-grants-http.js";
 import { stageObjectAction } from "@molis-ai/molis-work-app-workbench";
+import { stageOpeningView } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { handlePageLocales } from "./web-ui-locales.js";
 
 /** Resolve the same running stage half as rendering; the request names a surface, never an installation. */
@@ -42,7 +43,13 @@ async function stagePageSelection(context: WebRequestContext, project: LocalHost
   if (body.producer !== undefined && body.producer !== owner.producer)
     throw new ActionError("actions.provider_changed", "原舞台实例已变化，请重新读取");
   const reader = stageObjectAction(owner.entry.manifest);
-  return { project_key: owner.entry.project_plugin_id, install_id: owner.install_id, installation_generation: owner.installation_generation,
+  const manifestViews = owner.entry.manifest.ui.views ?? [];
+  const opening = stageOpeningView(owner.entry.manifest);
+  const slot = target_slot_id === "workbench.directory" ? "navigator" : target_slot_id === "workbench.side" ? "side" : undefined;
+  const candidates = manifestViews.filter(view => view.slot === slot && (view.contribution_id ?? owner.entry.manifest.plugin_uuid + "." + view.view_id) === contribution_id);
+  const mountedView = target_slot_id === "workbench.main" || target_slot_id === "workbench.overlay" ? opening
+    : candidates.find(view => view.view_id === surface) ?? (candidates.length === 1 ? candidates[0] : undefined);
+  return { view_id: mountedView?.view_id, project_key: owner.entry.project_plugin_id, install_id: owner.install_id, installation_generation: owner.installation_generation,
     project_id: owner.scope === "home" ? null : project?.project_id ?? null, assertCurrent: owner.assertCurrent, embedded: embeddedStageTextOwners(state, owner),
     ...(typeof surface === "string" && typeof target_slot_id === "string" && owner.view.descriptor.slots.some(slot => slot.accepts_forms?.length)
       ? { surfaceSlotSource: { contribution_id: owner.view.descriptor.contribution_id, surface, target_slot_id, producer: owner.producer,
@@ -55,6 +62,7 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
   shown?: () => Promise<readonly string[]>): Promise<boolean> {
   const { request, response, url, localHost, serverOptions } = context;
   if (url.pathname === "/api/ui/locales") { await handlePageLocales(context, project?.project_id ?? null, shown); return true; }
+  const invalidate = request.method === "POST" && /^\/api\/plugins\/([^/]+)\/invalidate$/u.exec(url.pathname);
   const close = /^\/api\/host\/plugin-pages\/([^/]+)$/u.exec(url.pathname);
   const action = url.pathname === "/api/host/plugin-page-actions" && request.method === "POST";
   const files = url.pathname === "/api/host/plugin-page-files" && request.method === "POST";
@@ -64,10 +72,19 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
   const need = url.pathname === "/api/host/plugin-page-connection" && request.method === "POST";
   const taskGrants = url.pathname === "/api/host/plugin-page-task-grants" && request.method === "POST";
   const install = url.pathname === "/api/host/plugin-page-install" && request.method === "POST";
-  if (!install && !slot && !need && !taskGrants && !workspace && !files && !action && !check && !(url.pathname === "/api/host/plugin-pages" && request.method === "POST") && !(close && request.method === "DELETE")) return false;
+  if (!invalidate && !install && !slot && !need && !taskGrants && !workspace && !files && !action && !check && !(url.pathname === "/api/host/plugin-pages" && request.method === "POST") && !(close && request.method === "DELETE")) return false;
   try {
     if (!serverOptions.homeDirectory) throw new ActionError("actions.unavailable", "插件页面需要 Home");
     const pages = pluginPagesFor(serverOptions.homeDirectory);
+    if (invalidate) {
+      const page = pluginPageRequest(request);
+      if (!page || page.plugin_id !== invalidate[1]) throw new ActionError("actions.forbidden", "刷新需要该插件自己的页面授权");
+      const target = await readLocalWebBody(request);
+      await page.beforeEffect();
+      page.checkRefresh(undefined);
+      pages.events.invalidate(page.refreshOwner, target, page.origin_page);
+      sendLocalWebJson(response, 200, {}); return true;
+    }
     // A package rides in the install sheet's preview (as large as the settings door takes one); every other body is small.
     const body = await readLocalWebBody(request, ...(install ? [PAGE_INSTALL_MAX_BYTES] : []));
     if (install) {
@@ -92,12 +109,18 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
     if (workspace) { sendLocalWebJson(response, 200, await changePageWorkspace(context, project, body, shown)); return true; }
     if (check) {
       const page = pluginPageRequest(request);
-      if (!page || !body || Object.keys(body).some(key => key !== "object_surface")) throw new ActionError("actions.forbidden", "需要当前插件页面");
+      if (!page || !body || Object.keys(body).some(key => !["object_surface", "refresh_activation", "refresh_source"].includes(key))) throw new ActionError("actions.forbidden", "需要当前插件页面");
+      await page.beforeEffect();
+      if (body.refresh_activation !== undefined) {
+        if (page.refreshOwner.generation !== body.refresh_activation)
+          throw new ActionError("actions.forbidden", "插件的页面授权已变化");
+        page.checkRefresh(body.refresh_source);
+      }
       if (body.object_surface !== undefined) {
         if (typeof body.object_surface !== "string") throw new ActionError("actions.input_invalid", "表面无效");
         page.objectPresentation(body.object_surface);
       }
-      await page.beforeEffect(); sendLocalWebJson(response, 200, { current: true }); return true;
+      sendLocalWebJson(response, 200, { current: true }); return true;
     }
     if (files) {
       const page = pluginPageRequest(request);
@@ -129,7 +152,8 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
       const result = await page.invoke({ ...control, reference: body.reference as ActionReference, input: body.input, ...(availability ? { mode: "availability" } : {}) });
       sendLocalWebJson(response, 200, result); return true;
     }
-    if (!body || Object.keys(body).some(key => !["plugin_id", "mount", "producer"].includes(key)) || typeof body.plugin_id !== "string"
+    if (!body || Object.keys(body).some(key => !["plugin_id", "mount", "producer", "view_id"].includes(key)) || typeof body.plugin_id !== "string"
+      || body.view_id !== undefined && typeof body.view_id !== "string"
       || body.producer !== undefined && (typeof body.producer !== "string" || body.mount === undefined))
       throw new ActionError("actions.input_invalid", "请选择插件");
     // A platform surface is in every project, so its page has no shown-list key.
@@ -144,7 +168,7 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
     await assertScope();
     if (project) await localHost.inspectActions({actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, permissions: [], audience: "user", principal: { kind: "human", entry: "workbench" }}, project);
     await assertScope();
-    sendLocalWebJson(response, 200, pages.open(body.plugin_id, project?.project_id ?? null, LOCAL_PERSON_ACTOR_ID, assertScope, selected));
+    sendLocalWebJson(response, 200, pages.open(body.plugin_id, project?.project_id ?? null, LOCAL_PERSON_ACTOR_ID, assertScope, selected, body.view_id));
   } catch (error) {
     const failed = actionErrorResponse(error); sendLocalWebJson(response, failed.status, failed.body);
   }

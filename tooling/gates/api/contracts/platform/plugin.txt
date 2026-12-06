@@ -678,7 +678,7 @@ export interface ActionNamedSkills {
     readonly install_id: string;
     readonly action: ExactActionReference;
     readonly from: "page" | "host";
-    readonly refs: readonly SkillSelection[];
+    readonly refs: readonly SkillRef[];
 }
 
 export type ActionProgressEvent = Parameters<NonNullable<ActionCallContext["on_progress"]>>[0];
@@ -897,7 +897,7 @@ export type ActionSchema = Readonly<Record<string, unknown>>;
 
 export interface ActionSkillRound {
     readonly consumer?: string;
-    readonly named: readonly SkillSelection[];
+    readonly named: readonly SkillRef[];
     readonly engine?: "builtin" | "local";
     readonly round?: string;
     readonly auto?: false;
@@ -2254,11 +2254,6 @@ export declare const CONTENT_PACKAGE_FILES: {
     readonly skills: "skills";
     readonly body: "SKILL.md";
 };
-
-export interface ContentPackageDraft {
-    readonly manifest: Record<string, unknown>;
-    readonly files: readonly PluginPackageFile[];
-}
 
 export declare const DELIVERED_MATERIAL_KINDS: readonly DeliveredMaterialKind[];
 
@@ -4465,8 +4460,6 @@ export interface PluginDefinition {
     partitionSync?(context: PartitionSyncContext): readonly import("@molis-ai/molis-work-contracts/platform/plugin-sync").PluginSyncBinding[];
     manifest: PluginManifest;
     execution?: "host" | "sandbox";
-    readonly package_digest?: string;
-    readonly local_skill_source?: true;
     event_types?: readonly PluginEventType[];
     agent_prompts?: readonly AgentPromptText[];
     agent_prompt_names?: Readonly<Record<string, {
@@ -4958,18 +4951,13 @@ export interface PluginInstanceRecord {
     plugin_id: string;
     version: string;
     publisher_id: string;
-    package_digest?: string;
-    last_package_change?: {
-        from: string;
-        to: string;
-        at: string;
-    };
-    local_skill_source?: true;
+    publisher_signature: string;
     manifest_digest: string;
     deployment: PluginDeployment;
     selected_entrypoint: string;
     grants: string[];
     execution: "host" | "sandbox";
+    publisher_trust: import("@molis-ai/molis-work-contracts/platform/plugin-trust").PluginTrustLevel;
     state: PluginLifecycleState;
     recovery_count: number;
     last_error_code: string | null;
@@ -5145,6 +5133,7 @@ export interface PluginManifest {
     kind: PluginKind;
     publisher: {
         publisher_id: string;
+        signature: string;
     };
     summary?: string;
     summary_text?: TextRef;
@@ -5495,6 +5484,14 @@ export interface PluginOwnerFilesWriter extends PluginOwnerFilesReader {
 
 export interface PluginPackageBundle {
     payload: PluginPackagePayload;
+    signature: null | {
+        algorithm: "ed25519";
+        value_base64: string;
+    };
+    publisher_key: null | {
+        algorithm: "ed25519";
+        spki_base64: string;
+    };
 }
 
 export interface PluginPackageFile {
@@ -5503,10 +5500,14 @@ export interface PluginPackageFile {
 }
 
 export interface PluginPackagePayload {
-    manifest: Omit<PluginManifest, "version"> & {
-        version?: string;
-    };
+    manifest: PluginManifest;
     files: PluginPackageFile[];
+}
+
+export interface PluginPackageSigner {
+    readonly publisher_identity: string;
+    readonly public_key_spki_base64: string;
+    sign(payload: Uint8Array): Uint8Array;
 }
 
 export interface PluginPartitionDeletionDeclaration {
@@ -5954,6 +5955,8 @@ export interface PluginSyncDeclaration {
 
 export interface PluginSyncIdentity {
     readonly plugin_id: string;
+    readonly publisher_id: string;
+    readonly publisher_signature: string;
 }
 
 export type PluginSyncOwnerContext = import('./plugin-sync-registration.js').AggregateReplicaContext & {
@@ -7291,7 +7294,7 @@ export interface SearchEntriesInput {
 export interface SearchEntriesPage {
     entries: SearchEntry[];
     next_cursor: string | null;
-    collection_revision: string;
+    collection_revision?: string;
 }
 
 export interface SearchEntry {
@@ -7666,6 +7669,9 @@ export declare const WORK_EVENTS_OUTPUT_TYPE = "molis.work-events.collection.v1"
 export declare const WORK_EVENT_COLLECTION_SCHEMA: {
     type: string;
     properties: {
+        revision: {
+            type: string;
+        };
         source: {
             type: string;
             properties: {
@@ -8440,6 +8446,7 @@ export interface WorkEvent {
 }
 
 export interface WorkEventCollection {
+    revision?: string;
     source: {
         surface: string;
         title: string;
@@ -8536,7 +8543,7 @@ export interface WorkExecutorRunStart {
     session_id: string;
     task: string;
     resume_answer?: import("services/agent-host-start").AgentStartRequest["resume_answer"];
-    skills?: SkillSelection[];
+    skills?: SkillRef[];
 }
 
 export interface WorkExecutorRunStarted {
@@ -9171,9 +9178,13 @@ export declare const pluginErrors: import("platform/action-errors").ErrorCodeRai
     readonly package_missing: "not_found";
     readonly permission_invalid: "invalid";
     readonly preview_unknown: "not_found";
+    readonly publisher_revoked: "invalid";
+    readonly publisher_untrusted: "invalid";
     readonly quarantined: "invalid";
     readonly rule_key_reserved: "invalid";
     readonly scene_not_declared: "forbidden";
+    readonly signature_invalid: "invalid";
+    readonly signer_mismatch: "invalid";
     readonly state_invalid: "invalid";
     readonly stop_timeout: "timeout";
     readonly storage_denied: "invalid";
@@ -9244,13 +9255,21 @@ export declare function sceneConfigurationActions(scene: ActionSceneDefinition):
 
 export declare const sceneMismatchTextKey: (mismatch: ActionSceneMismatch) => string;
 
-export declare function searchEntriesPage(entries: readonly SearchEntry[], input: SearchEntriesInput): SearchEntriesPage;
+export declare function searchEntriesPage(entries: readonly SearchEntry[], input: SearchEntriesInput): SearchEntriesPage & {
+    collection_revision: string;
+};
 
 export declare function searchRevisionOf(parts: readonly string[]): string;
 
 export declare function searchText(value: unknown, max?: number): string;
 
 export declare const skillEntriesOf: (appliesTo: SkillAppliesTo, pluginScenes: readonly string[]) => string[];
+
+export declare function stageOpeningView(manifest: PluginManifest | {
+    readonly ui: {
+        readonly views: readonly UiViewDeclaration[];
+    };
+}): UiViewDeclaration | undefined;
 
 export declare const stateMachineActions: {
     readonly list: ActionDefinition<{

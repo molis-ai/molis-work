@@ -21,7 +21,7 @@ test("ONB-22/29 Desktop receives adopted wheel and hotkeys from the active Shelf
   await navigate(() => command("Page.navigate", {url:origin + "/projects/" + projectId + "/?desktop=1"}, sessionId));
   const bridge = "window.__invokes?.filter(event=>event.command==='shelf_sync_device_preferences').at(-1)?.args.settings";
   await waitFor(bridge + "?.drop_wheel_enabled === true");
-  const idle = "performance.getEntriesByType('resource').filter(row=>new URL(row.name).pathname.endsWith('/view-revision') && new URL(row.name).pathname.includes('system.shelf')).length";
+  const idle = "performance.getEntriesByType('resource').filter(row=>new URL(row.name).pathname.endsWith('/api/platform/shelf/preferences/read')).length";
   const reads = await evaluate<number>(idle);
   await new Promise(resolve => setTimeout(resolve, 3250));
   assert.equal(await evaluate<number>(idle), reads, "an idle desktop waits for invalidation without polling Shelf");

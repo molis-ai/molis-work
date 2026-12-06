@@ -1,5 +1,8 @@
+import { webSurfaceSession } from "./web-sessions.js";
+import { pluginPagesFor } from "./plugin-page-authority.js";
+import type { WorkEventSliceReader } from "@molis-ai/molis-work-service-mainline";
 import { resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
-import { ActionError, bindActionHandler, type ActionCallContext, type ActionClient, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, requireSynchronous, type ActionCallContext, type ActionClient, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { withHomeDatabase } from "@molis-ai/molis-work-storage";
 import type { ProjectPluginHost } from "./project-plugin-ports.js";
 import { scopeInstallations } from "./scope-installations.js";
@@ -49,6 +52,19 @@ export function mainlineItemPorts(host: MainlineHostPorts): MainlineItemPorts {
  * Without a Home there are no work items: their actions are left out and a line read for one item is refused.
  */
 export function mainlineProvider(clientFor: (caller: ActionCallContext) => ActionClient, host?: MainlineHostPorts, reviews?: TaskReviewPorts): ActionProviderRegistration {
+  const slicesFor = (caller: ActionCallContext): WorkEventSliceReader | undefined => {
+    const session = webSurfaceSession();
+    if (!host || !session || caller.principal.kind !== "human" || caller.audience !== "user") return undefined;
+    const pages = pluginPagesFor(host.homeDirectory);
+    return (view, window, read, late) => {
+      const live = view.provider.plugin_id && pages.refreshOwner(view.provider.plugin_id, view.provider.project_id ?? null);
+      if (!live) return read();
+      const check = () => { caller.signal?.throwIfAborted(); requireSynchronous(caller.assert_authority_current?.({ ...view, provider_id: view.provider.provider_id }, view.action.permissions)); };
+      const signal = AbortSignal.any([session, live.owner.lifetime.signal, ...(caller.signal ? [caller.signal] : [])]);
+      return pages.events.slices.read(live.owner, "mainline", session, JSON.stringify([caller.actor_id, caller.project_id, caller.locale, view.capability_id, view.version]),
+        JSON.stringify(window), check, () => read(signal), late, revision => pages.events.late(live.owner, "mainline", session, caller.project_id, revision));
+    };
+  };
   const items = host ? mainlineItemPorts(host) : undefined;
   const tasks = (caller: ActionCallContext) => (directory: Parameters<typeof readItemTasks>[2]) => readItemTasks(caller, clientFor(caller), directory);
   const itemHandlers = items ? [
@@ -73,7 +89,7 @@ export function mainlineProvider(clientFor: (caller: ActionCallContext) => Actio
     definitions: [mainlineActions.line, mainlineActions.contains, mainlineActions.waiting, mainlineActions.place, mainlineActions.tasks, mainlineActions.command, mainlineActions.decide, mainlineActions.open,
       ...(items ? Object.values(mainlineItemActions) : [])],
     handlers: [
-      bindActionHandler(mainlineActions.line, (input, caller) => readWorkLine(caller, clientFor(caller), input, items, reviews)),
+      bindActionHandler(mainlineActions.line, (input, caller) => readWorkLine(caller, clientFor(caller), input, items, reviews, slicesFor(caller))),
       bindActionHandler(mainlineActions.contains, (input, caller) => workLineContains(caller, clientFor(caller), input)),
       bindActionHandler(mainlineActions.waiting, (input, caller) => readWaiting(caller, clientFor(caller), input)),
       bindActionHandler(mainlineActions.place, (input, caller) => placeTask(caller, clientFor(caller), input, items)),

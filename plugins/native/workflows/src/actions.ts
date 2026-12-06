@@ -239,9 +239,10 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       // refusals before sending (`find`, `check`) came before the mark.
       const said = undoErrorText(error);
       try {
-        await caller.beforeEffect(); await markUndo(caller, input.id, input.step, step => ours(step) ? { ...step, undo_error: said } : step);
+        await caller.beforeEffect();
+        const marked = await markUndo(caller, input.id, input.step, step => ours(step) ? { ...step, undo_error: said } : step);
         // The failed call announces nothing itself; other pages learn of the mark here, under the same authority as the write.
-        announce(ports, caller, current.workflow_id);
+        announce(ports, caller, marked.workflow_id);
       } catch { /* stopped or no longer allowed meanwhile: the mark stays without what it said */ }
       throw error;
     }

@@ -52,6 +52,10 @@ export interface PluginInstallPorts {
    * Home scope for a Home-level package (`projectId` null). Only items with no record yet are written: a revocation stays a revocation through a reinstall.
    */
   recordInstallConsent(manifest: PluginManifest, projectId: string | null, caller: ActionExecutionContext): Promise<void>;
+  /** Resolves predecessor display name and whether lasting grants can be inherited for a `supersedes` preview (S14). */
+  predecessorInfo?(manifest: PluginManifest, projectId: string): Promise<{ name: string | null; can_inherit_grants: boolean }>;
+  /** Copies intersected lasting grants from `manifest.supersedes` when the person opted in on confirm (S14, C-11). */
+  inheritPredecessorGrants?(manifest: PluginManifest, projectId: string, caller: ActionExecutionContext): Promise<number>;
   /** Installs a release in the current project. The owner runs `complete` synchronously after refresh and authority checks, inside its compensation window. */
   installInProject(projectId: string, release: InstalledRelease, assertCurrent?: () => void, complete?: () => void): Promise<void>;
   runHomeInstallation?<Result>(operation: (assertOpen: () => void) => Promise<Result>): Promise<Result>;
@@ -145,6 +149,8 @@ export interface PluginInstallPreviewResult {
    * reason in the person's language: confirming records it as a lasting allow the person can turn off item by item.
    */
   local_access?: { files: boolean; network: boolean; reason: string };
+  /** Present when the package declares `supersedes`: the predecessor plugin whose data this plugin may read once installed, and whether lasting grants can be inherited (S14). */
+  predecessor?: { plugin_id: string; name: string | null; can_inherit_grants: boolean };
 }
 
 /** One of a Manifest's `requires`, as the preview says it: an unmet required one makes its Skills unavailable, an unmet optional one only less. */
@@ -167,6 +173,8 @@ export interface PluginInstallConfirmResult { plugin_id: string }
 export interface PluginInstallConfirmInput {
   preview_id: string;
   consent: boolean;
+  /** Opt-in: copy lasting grants from `manifest.supersedes` intersected with this package's declared capabilities (default `false`, S14/C-11). */
+  inherit_predecessor_grants?: boolean;
 }
 
 export function assertInstallAuthority(caller?: InstallAuthority): void {
@@ -289,6 +297,17 @@ export class PluginInstallService {
     });
     const local = manifest.local_access, local_access = local && (local.files || local.network)
       ? { files: local.files === true, network: local.network === true, reason: resolveManifestText(pluginTextOwner(manifest), '', local.reason_text, resolve) } : undefined;
+    let predecessor: PluginInstallPreviewResult['predecessor'];
+    if (manifest.supersedes) {
+      const info = await this.ports.predecessorInfo?.(manifest, who.project_id);
+      const localMatch = rows.find(({ record }) => record.plugin_id === manifest.supersedes);
+      const fallbackName = localMatch?.manifest ? projectDirectoryWords(localMatch.manifest).name : null;
+      predecessor = {
+        plugin_id: manifest.supersedes,
+        name: info?.name ?? fallbackName,
+        can_inherit_grants: info?.can_inherit_grants === true,
+      };
+    }
     const replacing = prior && prior.package_digest !== digest ? prior : null;
     // Uninstalled, other content: what the uninstall kept goes to whoever comes with this UUID, so the person is told the same as for a replacement.
     const left = !prior && stored?.state === 'uninstalled' && stored.package_digest !== digest ? stored : null;
@@ -300,7 +319,7 @@ export class PluginInstallService {
       ...(!replacing && previous ? { takes_over_uninstalled: { data_kept: leftData, agreements_kept: leftAgreements } } : {}),
       already_installed: prior?.package_digest === digest,
       already_installed_here: here?.record.package_digest === digest, ...(skills.length ? { skills } : {}), ...(agent_prompts.length ? { agent_prompts } : {}), ...(skill_scenes ? { skill_scenes } : {}), ...(requires.length ? { requires } : {}),
-      ...(this.ports.sceneAfterRestart?.(manifest.memory_scene) ? { memory_scene_after_restart: true as const } : {}), ...(origins.length ? { origins } : {}), ...(local_access ? { local_access } : {}),
+      ...(this.ports.sceneAfterRestart?.(manifest.memory_scene) ? { memory_scene_after_restart: true as const } : {}), ...(origins.length ? { origins } : {}), ...(local_access ? { local_access } : {}), ...(predecessor ? { predecessor } : {}),
       publisher: { publisher_id: manifest.publisher.publisher_id },
       preview: { plugin_id: manifest.plugin_uuid,
         permissions: permissionViews(manifest, resolve), declarations: declarationsNeedingConsent(manifest), jobs: jobViews(manifest) } };
@@ -362,10 +381,10 @@ export class PluginInstallService {
     if (input.consent !== true && !held.view.already_installed) throw pluginErrors.consent_required('安装前请确认插件要使用的权限');
     this.held.delete(input.preview_id);
     // The agreement covers every permission the preview listed (install means grant, user decision 2026-11-28): there is no choice per permission.
-    return this.ports.packages.withInstallation(held.pkg.manifest.plugin_uuid, () => this.confirmHeld(held, caller, undefined, complete));
+    return this.ports.packages.withInstallation(held.pkg.manifest.plugin_uuid, () => this.confirmHeld(held, caller, undefined, complete, input.inherit_predecessor_grants === true));
   }
 
-  private async confirmHeld(held: Held, caller?: ActionExecutionContext, assertOpen?: () => void, complete?: () => void): Promise<PluginInstallConfirmResult> {
+  private async confirmHeld(held: Held, caller?: ActionExecutionContext, assertOpen?: () => void, complete?: () => void, inheritPredecessorGrants = false): Promise<PluginInstallConfirmResult> {
     const { runtime_scope } = held.view;
     // The range the person saw is the range of the package: checked again, as another preview may have been confirmed since.
     if (scopeOf(held.pkg.manifest) !== runtime_scope) throw pluginErrors.preview_unknown('预览之后这个包的运行范围变了，请重新预览');
@@ -409,6 +428,18 @@ export class PluginInstallService {
       assertCurrent();
       assertCleanupFinished(this.ports.packages.record(id));
       const release = this.ports.packages.save(held.bundle, held.pkg);
+      // Record the person's confirmed install consent (and optional intersected predecessor grants, S14) right before activating the plugin
+      // so the very first activation already observes lasting grants (`plugin:read-predecessor:<uuid>`, `local_access`, `service:*`).
+      // Predecessor inheritance runs before `recordInstallConsent` so carried-over denies are never overwritten by new allows (C-09/C-11).
+      if (caller) {
+        if (inheritPredecessorGrants && held.pkg.manifest.supersedes && this.ports.inheritPredecessorGrants) {
+          try { await this.ports.inheritPredecessorGrants(held.pkg.manifest, held.project_id, caller); }
+          catch (error) { hostLog.warn("plugins", "predecessor_grants_not_inherited", error, { plugin_id: held.pkg.manifest.plugin_uuid, supersedes: held.pkg.manifest.supersedes }); }
+        }
+        try { await this.ports.recordInstallConsent(held.pkg.manifest, inHome ? null : held.project_id, caller); }
+        catch (error) { hostLog.warn("plugins", "install_consent_unrecorded", error, { plugin_id: held.pkg.manifest.plugin_uuid }); }
+      }
+      assertCurrent();
       try {
         if (inHome) throw pluginErrors.home_scope_unavailable('代码包按空间安装与运行，不装进 Home');
         await this.ports.installInProject(held.project_id, release, assertCurrent, complete);
@@ -420,14 +451,6 @@ export class PluginInstallService {
       }
       const obsolete = prior?.package_digest ?? stored?.package_digest;
       if (obsolete && obsolete !== release.digest) this.ports.packages.discard(id, obsolete);
-      // The same agreement covers the package's own use of this computer's files and network and the platform services it is let use only
-      // on a stored allow, all on the same sheet (spec §3.4). The installation is already committed here, and the record is an async write the
-      // owner's synchronous compensation window cannot hold, so a failure to record does not report the install as failed: it is logged, and
-      // what was not recorded stays refused (each is checked as a stored allow at every use), so the plugin is installed with less, never more.
-      if (caller) {
-        try { await this.ports.recordInstallConsent(held.pkg.manifest, inHome ? null : held.project_id, caller); }
-        catch (error) { hostLog.warn("plugins", "install_consent_unrecorded", error, { plugin_id: held.pkg.manifest.plugin_uuid }); }
-      }
       return result;
     };
     return catalog ? withSurfacePresentationCheck(held.pkg.manifest, catalog, keep) : keep();

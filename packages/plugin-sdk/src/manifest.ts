@@ -65,6 +65,11 @@ export function parsePluginManifest(input: unknown): PluginManifest {
   if (manifest.memory_scene !== undefined && !isMemoryPluginScene(manifest.memory_scene)) {
     invalid('memory_scene 只能是 "common"，或这个插件自己的场景名：小写字母开头、只用小写字母、数字和连字符、至多 40 字，且不是 assistant、agent、both');
   }
+  if (manifest.supersedes !== undefined) {
+    if (!text(manifest.supersedes) || !isPluginUuid(manifest.supersedes) || manifest.supersedes === manifest.plugin_uuid) {
+      invalid("supersedes 必须是另一个插件的 UUID");
+    }
+  }
   if (!Array.isArray(manifest.entrypoints) || (manifest.entrypoints.length === 0 && manifest.kind !== "content")) {
     throw pluginErrors.entrypoint_missing("Plugin 至少需要一个 entrypoint");
   }

@@ -171,6 +171,11 @@ export interface PluginManifest {
   sync?: import("./plugin-sync.js").PluginSyncDeclaration;
   /** The plugin's one identity (batch 113 W1-c): a UUID minted when it was made; a built-in plugin holds a fixed one. */
   plugin_uuid: PluginUuid;
+  /**
+   * Optional UUID of a predecessor plugin whose read-only partition library and owner files this plugin may read once the person agrees at
+   * install (`services.predecessor`, S14). Upgrading a plugin's schema or identity installs a new UUID; the predecessor stays untouched.
+   */
+  supersedes?: PluginUuid;
   name: string;
   /** The displayed Manifest name. Each view's own title is independent. Without usable words, show `name`. */
   name_text?: TextRef;

@@ -143,6 +143,7 @@ export async function pagePackageInstall(
       })),
       // The package's own use of this computer's files and network is agreed on the same sheet (spec §3.4), one row each.
       ...(shown.local_access ? { local_access: shown.local_access } : {}),
+      ...(shown.predecessor ? { predecessor: shown.predecessor } : {}),
       // The addresses an integration reaches with the person's account are on this sheet too, by service name (never its id).
       ...(shown.origins?.length ? { origins: shown.origins.map(({ title, origins, added }) => ({ title, origins, ...(added ? { added } : {}) })) } : {}),
       jobs: shown.preview.jobs.map((job) => ({ reason: job.reason })),
@@ -153,7 +154,8 @@ export async function pagePackageInstall(
   if (
     body?.operation === "confirm" &&
     typeof body.preview_id === "string" &&
-    keys.every((key) => ["operation", "preview_id"].includes(key))
+    (body.inherit_predecessor_grants === undefined || typeof body.inherit_predecessor_grants === "boolean") &&
+    keys.every((key) => ["operation", "preview_id", "inherit_predecessor_grants"].includes(key))
   ) {
     const sheet = sheets.get(body.preview_id);
     // The preview is the one this page's sheet showed the person, in this project; another page's, or one that has lapsed, installs nothing.
@@ -163,7 +165,11 @@ export async function pagePackageInstall(
     const preview_id = body.preview_id;
     const client = await sheetClient(context, project, page);
     await page.beforeEffect();
-    const done = await client.invoke(pluginInstallActions.confirm, { preview_id, consent: true });
+    const done = await client.invoke(pluginInstallActions.confirm, {
+      preview_id,
+      consent: true,
+      ...(body.inherit_predecessor_grants === true ? { inherit_predecessor_grants: true } : {}),
+    });
     // Where the installed plugin opens, for the sheet's own 「打开」: the shell's, never told to the page.
     const release = sheet.home
       ? undefined

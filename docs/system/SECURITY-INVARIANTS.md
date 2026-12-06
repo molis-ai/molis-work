@@ -51,7 +51,7 @@ S-15 原章节入口：[调用者](security-invariants/S-15.md#调用者)、[权
 
 ### 内容包检查与安装
 
-包结构、预览的有效期和本人确认安装见 [S-84](security-invariants/S-84.md)。本机账号环境切换与测试打包隔离（ENV-12/13）见 [S-account-environment-isolation](security-invariants/S-account-environment-isolation.md)。
+包结构、预览的有效期和本人确认安装见 [S-84](security-invariants/S-84.md)；声明 `supersedes` 的新 UUID 插件读取同分区前代只读数据与可选权限求交继承见 [S-predecessor-read](security-invariants/S-predecessor-read.md)。本机账号环境切换与测试打包隔离（ENV-12/13）见 [S-account-environment-isolation](security-invariants/S-account-environment-isolation.md)。
 
 ## 2. 怎么跑
 

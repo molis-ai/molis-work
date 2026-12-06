@@ -24,9 +24,9 @@ Molis Work：本地优先的 **Agent OS**、**人机与团队协作工作台**�
 | 本机登录看真实界面（dev 模式起 Auth 与 Molis Work、测试账号） | `docs/cli-and-development.md`「本机登录测试」 |
 | 仓库里放什么 | `docs/system/REPOSITORY-HYGIENE.md` |
 | 开一项需求、什么要用户拍板、该不该落成平台能力（第 4.1 节） | `specs/post-anticorruption-roadmap/reference/development-workflow.md` |
-| 推进路线书泳道/批次：Wave 0 合同冻结、目录隔离并行、栈式分支、单轮聚焦评审与合入（决定 85） | `specs/post-anticorruption-roadmap/reference/batch-runbook.md` |
+| 推进路线书批次与小 PR 并行：Step 0 预评估、薄型 Wave-0 解耦、按单插件/单功能独立小 PR、栈式分支与单轮聚焦评审（决定 85/86） | `specs/post-anticorruption-roadmap/reference/batch-runbook.md` |
 | 某项任务 | `specs/<task>/spec.md`（开头写状态句，完成后按 `specs/README.md` 归档） |
-| 多会话、工作树、并行写手子代理与 T0/T1/T2 三档测试（决定 85） | `docs/system/PARALLEL-DEVELOPMENT.md` |
+| 多会话、工作树、单插件/单功能小 PR 并行、并发写手子代理与 T0/T1/T2 三档测试（决定 85/86） | `docs/system/PARALLEL-DEVELOPMENT.md` |
 | 改合同、库结构、版本、发版 | `docs/system/CONTRACT-CHANGES.md`、`docs/releases/POLICY.md` |
 | 包归谁、请谁评审 | `docs/SSOT-MATRIX.md`「归属」列、`.github/CODEOWNERS` |
 | 门禁怎么量、红了怎么办 | `tooling/gates/README.md`、`scripts/gates/README.md` |
@@ -95,7 +95,7 @@ Molis Work：本地优先的 **Agent OS**、**人机与团队协作工作台**�
 
 ## 协作
 
-- **开工前 30 秒研发模式评估（Mode S / L / P / C，决定 85）：** 开工前先按需求四问选模式、不搞一刀切——**Mode C**（触碰 `C-01..C-12` / `storage` / `kernel` / `@prologue/sdk` 换包 / CI / 发版：独占单写手、先问红线、真拒绝测试＋独立复验、引擎换包走 T2）、**Mode P**（跨 `≥3` 目录正交插件或共享合同：`<200` 行 Wave 0 冻结→并行泳道/Swarm＋枢纽写锁）、**Mode L**（单模块多步骤或依赖未合入上游：1 条高内聚泳道分支有序 commit 或栈式分支，不拆串行小 PR）、**Mode S**（单包小修：1 短会话 1 PR、T0→单次 T1，不开 Swarm、不跑 `full-suite`），详见 `specs/post-anticorruption-roadmap/reference/batch-runbook.md` 第零节与 `docs/system/PARALLEL-DEVELOPMENT.md` §1。
+- **【常设关口】每批开工前强制拆解与模式评估（Step 0 · Mode S / L / P / C，决定 85/86）：** 今后**每一个批次**在切工作树、写代码前，必须基于当时 `origin/main` 实码先过四步并落字确认：① **拆小检查**（还能否继续按**单个插件**或**单个独立功能**拆成独立小 PR，**彻底禁止跨插件/跨功能大规模大 PR**）→ ② **文件防撞检查**（实查目录、Hub 文件与在途 PR，区分 100% 物理并行 vs 同 Hub 单主人顺序/栈式推进）→ ③ **Wave-0 解耦检查**（是否需先合 `<200` 行薄型合同/拆抽屉 PR）→ ④ **模式与验证定级**——**Mode C**（触碰 `C-01..C-12` / `storage` / `kernel` / `@prologue/sdk` 换包 / 跨包静默重构 / CI / 发版）、**Mode P**（跨 `≥3` 目录正交插件或独立功能 / 新共享合同：薄型 Wave 0 → 1 插件/1 功能 = 1 独立小 PR 并发＋枢纽写锁）、**Mode L**（共享同一耦合 Hub 的顺序聚焦小 PR 或依赖未合入上游：单主人泳道栈式分支）、**Mode S**（单插件/单独立小功能/小修：1 短会话 1 小 PR、T0→单次 T1，不开 Swarm、不跑 `full-suite`），详见 `specs/post-anticorruption-roadmap/reference/batch-runbook.md` 第零节与 `docs/system/PARALLEL-DEVELOPMENT.md` §1。
 - **工作树与真实 Home 隔离：** 同一台机器上常有多个会话与工作树，开工前看 `git worktree list`；优先用 `pnpm worktree:new <lane>`（支持 `--from <ref>` 栈式分支与安全构建缓存预热）从最新 `origin/main` 开独立工作树，不在主检出里改、不重置或覆盖别人的未提交改动，只提交自己的。测试与预览一律用隔离 Home（`MOLIS_WORK_HOME` 或 `pnpm dev`），不直接动真实 Home（`~/.molis-work`，常驻服务占 `4173` / `4207` / `4208` 与唯一存储锁）。
 - **以下红线必须先问用户：** 触碰正在运行的本机真实 Home（按指示重建时可直接清空重建，无需保留旧数据）、换 `vendor/prologue-sdk/` 或改上游、推送 / 开 PR / 发版 / 改版本号、改门禁或 CI、改变产品语义或推翻已定决定。**开发前阶段一律禁止新增历史兼容读取、数据迁移步骤或旧 Home 一次性补丁，也不得就此向用户提出迁移方案。**
-- **并行规则与包登记（决定 85）：** 执行 Wave 0 合同冻结、目录隔离并行泳道（允许泳道内对互不重叠子目录派并行写手子代理）、栈式分支、枢纽文件写锁、单轮聚焦评审、去仪式自治（废除手工双刷 `#1743` 认领板与 `sleep` 轮询 CI）与会话分角色治理（写手会话短平快、PR 完成即关；统筹会话保持常驻且上下文极薄——只留摘要与 `#seq`、不贴大文件/长日志、波次边界 `/compact`），详见 `docs/system/PARALLEL-DEVELOPMENT.md` 与 `specs/post-anticorruption-roadmap/reference/batch-runbook.md`；包归属与 CODEOWNERS 规则维护在 `scripts/package-owners.mjs`（改了跑 `node scripts/package-owners.mjs --write`），包成熟度维护在 `scripts/workspace-packages.mjs`（内置插件写在各自 `package.json` 的 `"molis-work"` 块，变更同步 `docs/SSOT-MATRIX.md` 并由 `pnpm boundary:check` 核对）。
+- **并行规则与包登记（决定 85/86）：** 执行薄型 Wave 0 合同/拆抽屉冻结、**按单插件/单独立功能独立小 PR 并行**（彻底禁止跨插件/跨功能大规模大 PR；允许对互不重叠插件/子目录派并行写手子代理各自产出独立小 PR）、共享耦合枢纽单主人栈式推进、枢纽文件写锁、单轮聚焦评审、去仪式自治（废除手工双刷 `#1743` 认领板与 `sleep` 轮询 CI）与会话分角色治理（写手会话短平快、PR 完成即关；统筹会话保持常驻且上下文极薄——只留摘要与 `#seq`、不贴大文件/长日志、波次边界 `/compact`），详见 `docs/system/PARALLEL-DEVELOPMENT.md` 与 `specs/post-anticorruption-roadmap/reference/batch-runbook.md`；包归属与 CODEOWNERS 规则维护在 `scripts/package-owners.mjs`（改了跑 `node scripts/package-owners.mjs --write`），包成熟度维护在 `scripts/workspace-packages.mjs`（内置插件写在各自 `package.json` 的 `"molis-work"` 块，变更同步 `docs/SSOT-MATRIX.md` 并由 `pnpm boundary:check` 核对）。

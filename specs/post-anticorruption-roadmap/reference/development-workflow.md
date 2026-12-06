@@ -1,6 +1,6 @@
 # 需求开发流程
 
-状态：现行（2026-11-03；**2026-12-06 [决定 85](decisions.md#decision-85) 更新**：第 `113` 批之后的研发执行全面改按 [泳道并行研发手册](batch-runbook.md) 与 [并行开发指引](../../../docs/system/PARALLEL-DEVELOPMENT.md) 执行——含开工前 30 秒 **Mode S / L / P / C** 评估、Wave 0 `<200` 行纯接口冻结、目录隔离全宽并行与枢纽文件写锁、允许泳道内对互不重叠子目录派并行写手子代理［盖过[决定 34](decisions.md#decision-34)］、栈式分支取代串行等合入、废除手工双刷 `#1743` 认领板、T0/T1/T2 三档测试［日常 PR 彻底摘除 `full-suite`，盖过[决定 44](decisions.md#decision-44) 日常全量］、`createIsolatedPluginHarness` 物理隔离＋存量童子军迁移＋脆测防滑坡红线、单轮三阻断聚焦评审、`pnpm worktree:new` 与 `pnpm dev:efficiency` 三节点自检、以及写手短会话／常驻极薄统筹的会话治理。下文中旧的 `#1743` 认领、单写手禁令、硬串行等批、固定「一批一个 PR」与日常全量条目仅留作历史背景，凡与决定 85 冲突者一律以决定 85 及 [batch-runbook.md](batch-runbook.md) 为准）。
+状态：现行（2026-11-03；**2026-12-06 [决定 85](decisions.md#decision-85) 与 [决定 86](decisions.md#decision-86) 更新**：第 `113` 批之后的研发执行全面改按 [泳道并行研发手册](batch-runbook.md) 与 [并行开发指引](../../../docs/system/PARALLEL-DEVELOPMENT.md) 执行——含**每批开工前强制拆解与模式评估（Step 0：拆小检查 → 文件防撞检查 → Wave-0 解耦检查 → `Mode S / L / P / C` 与 `T0/T1/T2` 定级）**、三组 `<200` 行极薄 Wave-0 解耦 PR（`W0-F` / `W0-P` / `W0-S`）、**按单个插件/单个独立功能拆清晰独立小 PR 并行（彻底禁止跨插件/跨功能大规模大 PR）**、共享耦合枢纽单主人栈式推进与枢纽写锁、允许对互不重叠子目录/插件派并行写手子代理［盖过[决定 34](decisions.md#decision-34)］、废除手工双刷 `#1743` 认领板、T0/T1/T2 三档测试［日常 PR 彻底摘除 `full-suite`，盖过[决定 44](decisions.md#decision-44) 日常全量］、`createIsolatedPluginHarness` 物理隔离＋存量童子军迁移＋脆测防滑坡红线、单轮三阻断聚焦评审、`pnpm worktree:new` 与 `pnpm dev:efficiency` 三节点自检、以及写手短会话／常驻极薄统筹的会话治理。下文中旧的 `#1743` 认领、单写手禁令、硬串行等批、固定「一批一个 PR」与日常全量条目仅留作历史背景，凡与决定 85/86 冲突者一律以决定 85/86 及 [batch-runbook.md](batch-runbook.md) 为准）。
 
 历史演进摘要：2026-11-03 定下需求分三档、新界面先定样、开工前防腐自查、四类预警与开工说明（§2.1）；11-05～11-14 历经决定 26/27/31/34/44 沉淀了全局最优（§4 第 15 项）、边做边清理（§8.2）、优雅写法（§8.3）、平台能力检查（§4.1）与收尾五问（§11.1），这些质量与防腐核心继续有效；执行节奏、并行度、评审与测试制度现由决定 85 全面接管。
 
@@ -10,9 +10,9 @@
 
 ## 1. 分档、分类与决策
 
-### 1.1 分档与开工前 30 秒研发模式评估（Mode S / L / P / C）
+### 1.1 分档与每个批次开工前强制拆解与模式评估（Step 0 · Mode S / L / P / C）
 
-开工前先按[批次与泳道执行手册第零节](batch-runbook.md)花 30 秒四问选定研发模式（不搞一刀切）：触碰 `C-01..C-12`/核心引擎换包/CI/发版走 **Mode C**（独占单写手＋用户红线拍板＋独立复验＋引擎换包走 T2）；横跨 `≥3` 目录正交插件/服务或新共享合同走 **Mode P**（`<200` 行 Wave 0 冻结→并行泳道/Swarm＋枢纽写锁）；单模块多步骤或依赖未合入分支走 **Mode L**（1 条高内聚分支有序 commit 或栈式分支，不拆串行小 PR）；单包小修走 **Mode S**（1 短会话＋1 PR，不开 Swarm、不跑 `full-suite`）。对应文档与检查深度分三档：
+每个批次动笔切工作树之前，必须先按[批次与泳道执行手册第零节](batch-runbook.md)基于当时 `origin/main` 实码完成 **Step 0 四步强制评估**并落字确认：① **拆小检查**（能否继续按单个插件或单个独立功能拆成独立小 PR，彻底禁止跨插件/跨功能大 PR）→ ② **文件防撞检查**（实查目录、Hub 文件与在途 PR，区分真并行 vs 同 Hub 单线）→ ③ **Wave-0 解耦检查**（是否需先合 `<200` 行薄型合同/拆抽屉 PR）→ ④ **模式与验证定级**（为每张小卡选定 **Mode S / L / P / C** 与 **T0 / T1 / T2**）：触碰 `C-01..C-12`/核心引擎换包/跨包静默重构/CI/发版走 **Mode C**；横跨 `≥3` 目录正交插件/独立功能或新共享合同走 **Mode P**；共享同一耦合 Hub 的顺序小 PR 或依赖未合入上游分支走 **Mode L**；单插件/单独立小功能/Bugfix 走 **Mode S**。对应文档与检查深度分三档：
 
 | 档 | 是什么 | 要走的步骤 |
 | --- | --- | --- |
@@ -64,7 +64,7 @@
 
 ### 2.1 每一项开始前先讲清楚
 
-每项需求或每条泳道，**实际开始前先在执行会话向用户简明说明要做什么**，再进入对应工作；按决定 85 Mode S/L/P/C 交付高内聚 PR，每条泳道讲一次（泳道任务单限 ≤50 行）。接手已有任务也一样；不能只报批次号、标题或“继续推进”。说明分两步：先用大白话给人讲清楚，再给技术说明。
+每项需求或每个批次，**实际开始前先完成 Step 0 实码拆解与模式评估，并在执行会话向用户简明说明拆出的独立小 PR 与模式（Mode S/L/P/C）**，再切工作树进入对应工作（每张小卡/任务单限 ≤50 行）。接手已有任务也一样；不能只报批次号、标题或“继续推进”。说明分两步：先用大白话给人讲清楚，再给技术说明。
 
 **说明之前核对活跃 PR（已废除 `#1743` 手工双记账）。** 执行 `git fetch -q origin main` 与 `gh pr list --state open`，确认独占写目录与枢纽文件无冲突，再用 `pnpm worktree:new <lane>` 开预热工作树（见[批次与泳道执行手册第二节](batch-runbook.md)）。
 
@@ -270,10 +270,10 @@
 
 ## 8. 开发
 
-- 开工前按第 1.1 节做 30 秒 **Mode S / L / P / C** 评估，并用 `git fetch -q origin main` + `gh pr list --state open` 核对独占目录，再用 `pnpm worktree:new <lane>` 建预热工作树（有上游未合入依赖直接加 `--from lane/<parent>` 切栈式分支，严禁干等）。
-- 开工、工作树、枢纽文件写锁、PR 粒度、T0/T1/T2 三档测试、机器槽与 `pnpm dev:efficiency` 效率自检，按[并行开发](../../../docs/system/PARALLEL-DEVELOPMENT.md)第 1～6 节与[批次与泳道执行手册](batch-runbook.md)。
+- 开工前按第 1.1 节完成 **Step 0 实码拆解与 Mode S / L / P / C 评估**，并用 `git fetch -q origin main` + `gh pr list --state open` 核对独占目录，再用 `pnpm worktree:new <lane>` 建预热工作树（有上游未合入依赖直接加 `--from lane/<parent>` 切栈式分支，严禁干等）。
+- 开工、工作树、枢纽文件写锁、单插件/单独立功能小 PR 粒度、T0/T1/T2 三档测试、机器槽与 `pnpm dev:efficiency` 效率自检，按[并行开发](../../../docs/system/PARALLEL-DEVELOPMENT.md)第 1～6 节与[批次与泳道执行手册](batch-runbook.md)。
 - 改某个包之前，先读它 README 里的「开发要求」（[写法](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md)）。写插件看[插件开发 Skill](../../../skills/molis-plugin-dev/SKILL.md)，调模型看 [Prologue AI Skill](../../../skills/molis-prologue-ai/SKILL.md)。
-- 按决定 85 高内聚泳道 PR 纪律（第 8.4 节）：目录正交可并发的拆独立泳道 PR，同泳道顺序步骤留在同一分支以清晰有序的 commit（如数据/合同 → 逻辑 → UI → 隔离测试）一次合并；改门禁、脚本、CI 必须先问用户并走 Mode C 专 PR。
+- 按决定 86 独立小 PR 并行纪律（第 8.4 节）：**1 插件 = 1 独立小 PR、1 独立功能 = 1 独立小 PR**，彻底禁止跨插件/跨功能大 PR；同 Hub 顺序小 PR 在单一主人泳道上栈式推进，每张小 PR 内部按清晰有序 commit 组织；改门禁、脚本、CI 必须先问用户并走 Mode C 专 PR。
 - 完成 T1 验证后再开 PR，不提前开草稿 PR 占 CI 槽位；切出独立 PR 的规则见第 8.4 节与[批次与泳道执行手册第三节](batch-runbook.md)。
 
 <a id="better-plan"></a>
@@ -327,15 +327,15 @@
 
 <a id="batch-grouping"></a>
 
-### 8.4 高内聚泳道 PR 与并行交付（决定 85 取代旧版「一批一个 PR」）
+### 8.4 按单插件/单独立功能小 PR 并行交付（决定 85/86 取代旧版「一批一个 PR」）
 
-> **决定 85（2026-12-06）已全面取代旧版「一批一个 PR ＋ 禁止写手子代理 ＋ 每天手工同步 ＋ 全批挂 `full-suite` ＋ 手刷 `#1743`」流程**（完整细则以[批次与泳道执行手册](batch-runbook.md)与[并行开发指引](../../../docs/system/PARALLEL-DEVELOPMENT.md)为准，此处保留 `#batch-grouping` 锚点并对齐现行规则）：
+> **决定 85 与决定 86（2026-12-06）已全面取代旧版「一批一个 PR ＋ 禁止写手子代理 ＋ 每天手工同步 ＋ 全批挂 `full-suite` ＋ 手刷 `#1743`」流程**（完整细则以[批次与泳道执行手册](batch-runbook.md)与[并行开发指引](../../../docs/system/PARALLEL-DEVELOPMENT.md)为准，此处保留 `#batch-grouping` 锚点并对齐现行规则）：
 
-1. **按 Mode S / L / P / C 选策略，高内聚零串行小 PR 排队**：
-   - **目录物理正交、可真正并发开发并同时入队的**（Mode P）→ Wave 0 用 `<200` 行极薄合同 PR 冻结最小稳定轮廓，再拆为目录互不重叠的并行泳道 PR（泳道内部允许对互不重叠子目录派并行写手子代理），借助合并队列批合并一次验完。
-   - **同一泳道内有前后依赖的步骤**（Mode L）→ **严禁拆成 2～4 个串行小 PR 排队等合并**；在同一条泳道分支上按清晰有序的步骤 commit（如数据/合同 → 逻辑 → UI → 隔离测试，严禁揉成 2,000 行大杂烩单 commit）连续推完，一次性合入 1 个高内聚 PR。若依赖未合入上游分支，直接用 `pnpm worktree:new <b> --from lane/<a>` 切栈式分支继续写代码，绝不干等。
-   - **枢纽文件写锁**：`packages/contracts/*`、`packages/plugin-sdk/*`、`local-host`/`workbench` 装配枢纽、生成注册表与 `.github/workflows/*` 仅在专门合同/底座 PR 改动，并行业务/插件泳道严禁顺手改枢纽（冲突解法与生成文件再生见[并行开发第 2.1 节](../../../docs/system/PARALLEL-DEVELOPMENT.md)）。
-   - **无碎尾巴 PR**：除 `main` 红与 `C-01..C-12` 安全缺陷外，严禁另开 `follow-up` / `快修` / `续` PR。
+1. **Step 0 预评估 ＋ 单插件/单功能独立小 PR 并行，彻底禁止大规模大 PR**：
+   - **独立插件与独立功能全宽并行**（Mode S / P）→ 1 个插件 = 1 个清晰独立小 PR，1 个独立功能 = 1 个清晰独立小 PR；必要时先合 `<200` 行极薄 Wave 0 PR（`W0-F` / `W0-P` / `W0-S`）冻结共享契约与拆聚合热点，再通过并行写手子代理产出各自独立小 PR，由 Merge Queue（`min=3, max=5`）＋ `test-selection` 精准分片快速批合并。**严禁** 1 个 PR 横扫 15～20 插件、严禁混写跨包结构大重构与运行期功能、严禁混打 Rust+TS+CI 门禁。
+   - **共享耦合枢纽单主人栈式小 PR**（Mode L）→ 共用同一耦合 Hub（`plugin-studio/`、`coding/`、`assistant/*`、`ui-host/mainline/attention`、`apps/desktop/src-tauri` 清单接线、`home-backup.ts`）仍按单一职责拆聚焦小 PR，但严格收进单一主人泳道，用 `pnpm worktree:new <b> --from lane/<a>` 栈式顺序推进（每张小 PR 内按有序 commit 组织），绝不并发互踩，也不揉成数千行大 PR。
+   - **枢纽文件写锁**：`packages/contracts/*`、`packages/plugin-sdk/*`、`local-host`/`workbench` 装配枢纽、生成注册表与 `.github/workflows/*` 仅在专门合同/底座 PR 改动，并行插件/业务小 PR 严禁顺手改枢纽（冲突解法与生成文件再生见[并行开发第 2.1 节](../../../docs/system/PARALLEL-DEVELOPMENT.md)）。
+   - **无碎尾巴 PR**：除 `main` 红与 `C-01..C-12` 安全缺陷外，严禁另开无意义的 `follow-up` / `快修` / `续` PR。
 2. **三档精准测试（T0 / T1 / T2）与物理隔离**：
    - **T0（编码循环，2–10 s，免全局 `machine-slot`）**：单包构建 `pnpm --filter <pkg> run build`（或 `tsc --noEmit`）+ 单文件单测 `node --test`；新插件/模块单测默认用 `createIsolatedPluginHarness`（零无关内置插件），改到存量插件按童子军法则顺手迁移重型单测。
    - **T1（定稿提 PR 前仅跑 1 次，2–3 min）**：同步一次 `origin/main` 后跑 `pnpm build` + `node scripts/affected-tests.mjs --run` + `pnpm health:check` + `pnpm boundary:check` + `pnpm secrets:check`（涉及动态 `import()`、字符串拼接路由或运行时反射时显式加跑受影响消费者测试）；顺手跑 1 次 `pnpm dev:efficiency --hours 24`。
@@ -383,7 +383,7 @@
 | 4 | **调用次数**：一次用户操作发出几个请求、每个请求做几遍目录发现、授权核对和开库；有没有重复读同一份数据、按条目逐个请求、后台轮询；一次请求一份上下文，嵌套调用共用 | [对抗式审查台账](../../../docs/reviews/adversarial-review-2026-11-01.md) N42～N56 |
 | 5 | **护栏全绿**：跑 `pnpm health:check`（第 113-2 批起只剩七道护栏，只看当前工作树，没有对照 merge-base 只许变小的数字或基线）；放宽或改门禁本身是红线项，先问用户 | `AGENTS.md`「构建与测试」，[`tooling/gates/README.md`](../../../tooling/gates/README.md) |
 | 6 | **代码质量与测试纪律**：平台已有的能力不另写一份；遵守 **Zero Dead Code**，不留死代码、重复代码和默认关闭的旧开关，凡拆除或松绑旧限制的，核查死实现、受迫适配胶水、废错误码、三语死词条、伪安全不变量文档与锁死旧限制的测试已连根清零（第 8.2 节）；写法优雅（第 8.3 节）；函数内聚，命名照 [GLOSSARY](../../../docs/system/GLOSSARY.md)；改安全边界的带「拒绝」测试且断言的确是拒绝；核查新插件/模块单测默认使用 `createIsolatedPluginHarness`、改到存量插件已按童子军法则迁移重型单测，且 PR 说明中每条脆测删改理由均属白盒脆测、**绝无削弱或删除 `C-01..C-12` 拒绝或公开合同断言的滑坡**；遵守测试「三不写」；界面文字与多语言按第 4 节第 12 项与 [文字与外观](../../../skills/molis-plugin-dev/text-and-appearance.md) 核对 | `AGENTS.md`，[安全不变量](../../../docs/system/SECURITY-INVARIANTS.md) |
-| 7 | **偏离与提交清晰度**：和批次文件不一样的地方都记了吗，理由站不站得住，有没有借此降级或绕开红线；高内聚 PR 是否按清晰有序的步骤 commit 组织（而非 2,000 行大杂烩单 commit）；该发预警、该问用户的问了没有 | 本文第 8.1 节、[批次与泳道执行手册第八节](batch-runbook.md) |
+| 7 | **偏离、粒度与提交清晰度**：和批次文件不一样的地方都记了吗，理由站不站得住，有没有借此降级或绕开红线；是否守住决定 86 单插件/单独立功能小 PR 粒度（未打跨插件/跨功能大杂烩 PR）并按清晰有序的步骤 commit 组织；该发预警、该问用户的问了没有 | 本文第 8.1、8.4 节、[批次与泳道执行手册第三、八节](batch-runbook.md) |
 
 评论写法保持简洁、一次给全：逐 commit 核对后，先给明确结论（通过 / 有阻断项）与三条硬阻断核查结果，再按需附七项简表；不因非阻断建议要求作者重跑 CI。
 

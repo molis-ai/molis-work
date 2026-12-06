@@ -17,7 +17,8 @@
 - **前置／待决**：开工与最终切版本号／打 tag／发布由用户当次明确发令；前置等**第 [`90`](90.md) 批非服务端全路线（`01～128`）收官与 Clean v1 封板**（含 [`44B`](44b.md)/[`44C`](44c.md)、[`57`](57.md)、[`91`](91.md)/[`91B`](91b.md)、[`104`](104.md)/[`105`](105.md)、[`106`～`111`](111.md)、[`112`](112.md) 与 [`113`](113.md) 全部合入）及 [REL-1](rel-1.md)～[REL-4](rel-4.md) 就绪（原待决第 18 项已于 `REL-1` 与[决定 70](../decisions.md#decision-70) `D-55` 拍板快慢分流解绑 39 家重审 OAuth，`arm64` 单架构已于 `REL-2` 拍板）
 - **可并行项**：无（M1 对外首发总闸）
 - **UI 要求**：复用已确认交互（`zh`/`en`/`ja` 三语覆盖）；真机验收中若出现新界面差异先定样
-- **粒度**：**发版前真机演练与 `1.0.0` 发布 PR**（改 `package.json`/`tauri.conf.json`/`Cargo.toml` 产品版本号、打 `v1.0.0` tag 与触发 `release-macos.yml` 均严格遵守仓库红线先经用户当次确认）。
+- **粒度**（[决定 86](../decisions.md#decision-86)）：**1 个 M1 `1.0.0` 发版与立标 PR**（Mode C；若第二台 Mac 真机演练发现功能／打包缺陷，先按单包主人拆 `fix/rel-5-<pkg>` 小修复 PR 合入，绝不把跨模块修 bug 塞进发版立标 PR；改 `package.json`/`tauri.conf.json`/`Cargo.toml` 产品版本号、打 `v1.0.0` tag 与触发 `release-macos.yml` 均严格先经用户当次确认）。
+- **Decision 86 预评估摘要**（[决定 86](../decisions.md#decision-86)）：单闸收口 `REL-5-1`（Mode C / T2 + 第二台干净 `arm64` Mac 真机实测；独占版本锁定与 `docs/releases/{v1.0.0,CHANGELOG}.md`、`docs/system/CONTRACT-CHANGES.md`；任何真机缺陷先拆 `fix/rel-5-<pkg>` Mode S 小 PR 解决）。**开工前仍须基于当时 `origin/main` 实查执行 Step-0 批前拆解与模式评估。**
 
 | 交付项 | 做什么、产出什么 | 该项前置 |
 | --- | --- | --- |
@@ -37,7 +38,7 @@
 把下面整段复制给执行这一批的会话。
 
 ```text
-你在 Molis Work 仓库里推进发行批 REL-5「M1 发行与第二台 Mac 验收」。照 specs/post-anticorruption-roadmap/reference/batch-runbook.md 从头做到尾：全批一个发布准备与立标 PR，由你这个主会话自己准备、派评审，并在任何修改产品版本号（package.json / tauri.conf.json / Cargo.toml）、打 git tag、改 CI 工作流或触发正式签名公证发布动作之前，严格停下先向我本人请示确认。交付、前置和边界以本批文件 specs/post-anticorruption-roadmap/reference/batches/rel-5.md 为准；它和这段对不上时以它为准，并顺手改正这段。
+你在 Molis Work 仓库里推进发行批 REL-5「M1 发行与第二台 Mac 验收」。照 specs/post-anticorruption-roadmap/reference/batch-runbook.md 推进，开工前先过决定 86 Step-0 批前拆解与模式评估：若第二台干净 arm64 Mac 真机演练发现功能或打包缺陷，先按单包主人拆 `fix/rel-5-<pkg>` 小修复 PR（Mode S）合入 main，绝不把跨模块修 bug 塞进发版立标 PR；待阻塞缺陷清零后合入 1 个干净的 `1.0.0` 发版准备与立标 PR（Mode C），并在任何修改产品版本号（package.json / tauri.conf.json / Cargo.toml）、打 git tag、改 CI 工作流或触发正式签名公证发布动作之前，严格停下先向我本人请示确认。交付、前置和边界以本批文件 specs/post-anticorruption-roadmap/reference/batches/rel-5.md 为准；它和这段对不上时以它为准，并顺手改正这段。
 
 原需求（行为与验收以它们为准）：specs/archive/repository-anti-corruption/c-end-readiness.md；docs/system/CONTRACT-CHANGES.md；docs/releases/POLICY.md；docs/releases/CHECKLIST.md
 

@@ -6,8 +6,8 @@
 
 <!-- 分档与检查项见 specs/post-anticorruption-roadmap/reference/development-workflow.md。 -->
 
-- [ ] 研发模式（决定 85 开工前 30 秒评估）：Mode S（单点快修）/ Mode L（单泳道深改或栈式分支）/ Mode P（宽并行 Wave 0 + 多泳道/Swarm）/ Mode C（核心/安全/引擎换包）
-- [ ] 档位：小修 / 独立片 / 大需求；类型（产品线 / 体验与效果 / 横向能力 / 底层与架构，跨几类都写）；路线书泳道/批次按决定 85 Mode S/L/P/C 交付高内聚 PR（见 `specs/post-anticorruption-roadmap/reference/batch-runbook.md`），按项写
+- [ ] Step-0 批前拆解与模式评估（决定 86 强制前置：拆小检查 → 文件防撞检查 → Wave-0 解耦检查 → 定级）：Mode S（单插件/单独立小功能独立小 PR）/ Mode L（共享耦合 Hub 单主人顺序或栈式小 PR）/ Mode P（薄型 Wave-0 解耦 + 按单插件/单独立功能独立小 PR 并发）/ Mode C（核心/安全/引擎换包/跨包静默重构）
+- [ ] 档位：小修 / 独立片 / 大需求；类型（产品线 / 体验与效果 / 横向能力 / 底层与架构，跨几类都写）；按决定 86 **1 插件 = 1 独立小 PR、1 独立功能 = 1 独立小 PR**（彻底禁止跨插件/跨功能大 PR，见 `specs/post-anticorruption-roadmap/reference/batch-runbook.md`）
 - [ ] 小修：第 4 节涉及的项与结论写在这里；独立片与大需求：贴 spec 里「开工前检查」一节（含第 4.1 节平台能力检查）
 - [ ] 新页面、新交互、新控件或视觉方向变化：贴 spec 决策记录里定样的决定；不涉及写「不涉及」
 - [ ] 防腐与代码质量（第 10.1 节）：七条逐条写「过」「不涉及（理由）」或「问题」，不只挑几条

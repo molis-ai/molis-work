@@ -34,6 +34,7 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // by provider_id with no find before it, and the find's pages (`{ found, next_cursor }`) are recorded here and by the agent's tool fact;
   // an `actions.provider_ambiguous` refusal is recorded as any refused call.
   // Jelly reads note dates for the month through jelly.note.days; the query and each undo use the same action exit.
+  // Project guidance proposals and the person's answer to them (`projects.guidance.propose`, `.withdraw`, `.decide`) use the same action exit.
   // The action exit also covers the work line's `mainline.line.contains` and `background.tasks.decide` and Coding's `agent.reviews.pending-ids` and `agent.write-checks.read`.
   // The Studio's drafts (`plugin_builder.drafts.create`, `.list`, `.get`, `.delete`, batch 113 K2-a) and `plugin_builder.build` use this catalog exit.
   // So do its Advanced Settings (`plugin_builder.settings.get`, `.save`, `.reset`), its builder's conversation (`plugin_builder.session.send`,

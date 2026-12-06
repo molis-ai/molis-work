@@ -168,12 +168,12 @@
   "length": 13299
  },
  "settings-guidance-embedded.en": {
-  "sha256": "2e539b3a17e81995495eece19be56168bd5bace77869d9dd5d7338953ebb351a",
-  "length": 7693
+  "sha256": "416d32dcf284274e4db2ff5fa2d435fee4862ead4ff0b3619ace7adf8417bc73",
+  "length": 7770
  },
  "settings-guidance-embedded.zh": {
-  "sha256": "d831e1d93d79361cc8a7cf81d6cdd0ac8a5710b64e6d843a5242a9d4582618e2",
-  "length": 6866
+  "sha256": "df4c72a6fddbc7cf7cd9a30d3a0e757ce181e282ce21fece565ff4a5993ce07a",
+  "length": 6941
  },
  "settings-guidance.en": {
   "sha256": "f31958442ea5ffa427e65818ed60cb50ffe2d5e5c81ecb8a669e99a0431268bd",

@@ -62,7 +62,7 @@ Common Goals actions:
 | Graph check and impact | `goals.planning.impact`, `goals.planning.graph.check` (planning methods are Skills of the catalog, picked by the assistant and Coding inside Molis Work; the catalog's actions are not MCP tools, so an external Runtime cannot read them) |
 | Trash | `goals.trash.set` (`trashed` true moves to trash, false restores), `goals.trash.list` |
 
-Project guidance belongs to the platform, not to Goals: `projects.guidance.read`, `projects.guidance.add`, `projects.guidance.update` (a write needs the person to have seen the exact text and agreed).
+Project guidance belongs to the platform, not to Goals: `projects.guidance.read` only. A connected client reads the guidance; it cannot add or change it. Only the person writes guidance, in the project's settings, where they also accept or dismiss what the assistant or a workflow proposed (user 2026-12-06).
 
 When an exactly granted action is temporarily unavailable, `tools/list` hides it; calling the original tool name still reaches the Host, which returns the underlying reason, stable error code (such as `actions.plugin_disabled`), and a queryable diagnostic ID whenever the call is logged. Unknown, ungranted, revoked, or provider/version-mismatched names are still refused at the MCP boundary without restoring management privileges.
 

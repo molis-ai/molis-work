@@ -167,7 +167,6 @@ export const PROJECT_GUIDANCE_CLIENT_SCRIPT = `
     const state = JSON.parse(dataNode.textContent || "{}");
     const entries = [...(state.entries || []), ...(state.inactive_entries || [])];
     const fields = form.querySelector("[data-guidance-editor-fields]");
-    const preview = form.querySelector("[data-guidance-editor-preview]");
     const title = editor.querySelector("[data-guidance-editor-title]");
     const description = editor.querySelector("[data-guidance-editor-description]");
     const errorBox = form.querySelector("[data-guidance-editor-error]");
@@ -183,8 +182,21 @@ export const PROJECT_GUIDANCE_CLIENT_SCRIPT = `
     const labels = {
       add: { title: globalThis.t.text("workbench.settings.add-project-guidance"), description: globalThis.t.text("workbench.settings.after-saving-immediately-becomes-long-term-context-shared"), submit: globalThis.t.text("workbench.settings.save-guidance") },
       edit: { title: globalThis.t.text("workbench.settings.edit-project-guidance"), description: globalThis.t.text("workbench.settings.previous-revision-remains-history-below"), submit: globalThis.t.text("workbench.settings.save-new-revision") },
-      deactivate: { title: globalThis.t.text("workbench.settings.deactivate-project-guidance"), description: globalThis.t.text("workbench.settings.runtime-will-stop-receiving-entry-while-its-revision"), submit: globalThis.t.text("workbench.settings.confirm-deactivation") },
-      restore: { title: globalThis.t.text("workbench.settings.restore-project-guidance"), description: globalThis.t.text("workbench.settings.entry-will-return-runtime-prompt-after-restoration"), submit: globalThis.t.text("workbench.settings.confirm-restoration") },
+    };
+    const receiptKey = "molis-work-guidance-receipt:" + routePrefix;
+    const guidancePath = (id) => routePrefix + "/api/project-guidance" + (id ? "/" + encodeURIComponent(id) : "");
+    // What puts an entry back as it was before this write: the page's undo (D-16), sent through the same route as the person.
+    const undoFor = (applied, entry, before) => {
+      if (!entry) return null;
+      if (applied === "add" || applied === "restore") return { path: guidancePath(entry.guidance_id), body: { action: "deactivate" } };
+      if (applied === "deactivate") return { path: guidancePath(entry.guidance_id), body: { action: "restore" } };
+      if (applied === "edit" && before) return { path: guidancePath(entry.guidance_id), body: { action: "edit", kind: before.kind, content: before.content } };
+      return null;
+    };
+    // The page reloads after a write; the receipt, and its undo, are shown once after that.
+    const remember = (text, undo) => {
+      try { sessionStorage.setItem(receiptKey, JSON.stringify({ text, undo })); } catch { /* The write stands without its receipt. */ }
+      location.reload();
     };
     const openEditor = (mode, guidanceId = "", trigger = null) => {
       if (saving) return;
@@ -203,25 +215,18 @@ export const PROJECT_GUIDANCE_CLIENT_SCRIPT = `
       description.textContent = copy.description;
       submit.textContent = copy.submit;
       errorBox.hidden = true;
-      const editsContent = mode === "add" || mode === "edit";
-      fields.hidden = !editsContent;
-      kindInput.disabled = !editsContent;
-      contentInput.disabled = !editsContent;
-      preview.hidden = editsContent;
       if (entry) {
         kindInput.value = entry.kind;
         contentInput.value = entry.content;
-        preview.textContent = entry.content;
       } else {
         kindInput.value = trigger?.dataset.guidanceKind || "context";
         contentInput.value = "";
-        preview.textContent = "";
       }
       reasonInput.value = "";
       editor.hidden = false; editor.closest(".guidance-document")?.setAttribute("data-editing", "");
       const reduceMotion = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
       editor.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
-      focusTimer = setTimeout(() => { if (!editor.hidden) (editsContent ? contentInput : reasonInput).focus(); }, reduceMotion ? 0 : 220);
+      focusTimer = setTimeout(() => { if (!editor.hidden) contentInput.focus(); }, reduceMotion ? 0 : 220);
     };
     const closeEditor = () => {
       if (saving) return;
@@ -248,8 +253,33 @@ export const PROJECT_GUIDANCE_CLIENT_SCRIPT = `
     scope.querySelectorAll("[data-guidance-edit]").forEach((button) => {
       bindEditorTrigger(button, "edit", button.dataset.guidanceEdit);
     });
+    // Switching an entry off or back on is one click, with an undo; nothing to fill in (D-16).
+    const act = async (button, path, body, done) => {
+      if (saving || button.disabled) return;
+      saving = true;
+      button.disabled = true;
+      const problem = scope.querySelector("[data-guidance-proposal-error]") || receipt;
+      try {
+        done(await molisWorkRequest(path, { method: "POST", body, fallback: globalThis.t.text("workbench.settings.could-not-save-project-guidance-check-input-try") }));
+      } catch (error) {
+        saving = false;
+        button.disabled = false;
+        if (problem) { problem.hidden = false; problem.setAttribute("role", "alert"); molisWorkRequest.show(problem.querySelector("[data-guidance-receipt-text]") || problem, error); }
+      }
+    };
     scope.querySelectorAll("[data-guidance-action]").forEach((button) => {
-      bindEditorTrigger(button, button.dataset.guidanceAction, button.dataset.guidanceId);
+      const mode = button.dataset.guidanceAction, guidanceId = button.dataset.guidanceId;
+      button.addEventListener("click", () => act(button, guidancePath(guidanceId), { action: mode },
+        (result) => remember(copyReceipt(mode), undoFor(mode, result.entry, null))));
+    });
+    // A proposal from the Assistant, an Agent or a workflow is written only when the person accepts it (user 2026-12-06).
+    scope.querySelectorAll("[data-guidance-proposal-decide]").forEach((button) => {
+      const decision = button.dataset.guidanceProposalDecide, proposalId = button.dataset.proposalId;
+      const proposal = (state.proposals || []).find((item) => item.proposal_id === proposalId);
+      const before = proposal?.guidance_id ? entries.find((item) => item.guidance_id === proposal.guidance_id) : null;
+      button.addEventListener("click", () => act(button, routePrefix + "/api/project-guidance/proposals/" + encodeURIComponent(proposalId), { decision },
+        (result) => remember(decision === "accept" ? copyReceipt(result.applied) : globalThis.t.text("workbench.project-guidance.proposal-dismissed"),
+          decision === "accept" ? undoFor(result.applied, result.entry, before) : null)));
     });
     editor.querySelectorAll("[data-guidance-editor-close]").forEach((button) => {
       button.addEventListener("click", closeEditor);
@@ -267,7 +297,7 @@ export const PROJECT_GUIDANCE_CLIENT_SCRIPT = `
       const guidanceId = idInput.value;
       const content = String(contentInput.value || "").trim();
       const reason = String(reasonInput.value || "").trim();
-      if ((mode === "add" || mode === "edit") && !content) {
+      if (!content) {
         errorBox.textContent = globalThis.t.text("workbench.settings.enter-project-guidance-text");
         errorBox.hidden = false;
         contentInput.focus();
@@ -283,19 +313,13 @@ export const PROJECT_GUIDANCE_CLIENT_SCRIPT = `
       submit.textContent = globalThis.t.text("workbench.settings.saving");
       try {
         const isAdd = mode === "add";
-        await molisWorkRequest(routePrefix + "/api/project-guidance" + (isAdd ? "" : "/" + encodeURIComponent(guidanceId)), {
+        const before = entries.find((item) => item.guidance_id === guidanceId) || null;
+        const result = await molisWorkRequest(guidancePath(isAdd ? "" : guidanceId), {
           method: "POST",
-          body: {
-            action: isAdd ? undefined : mode,
-            kind: isAdd || mode === "edit" ? kindInput.value : undefined,
-            content: isAdd || mode === "edit" ? content : undefined,
-            reason,
-            user_confirmed: true,
-          },
+          body: { action: isAdd ? undefined : mode, kind: kindInput.value, content, reason },
           fallback: globalThis.t.text("workbench.settings.could-not-save-project-guidance-check-input-try"),
         });
-        sessionStorage.setItem("molis-work-guidance-receipt:" + routePrefix, copyReceipt(mode));
-        location.reload();
+        remember(copyReceipt(mode), undoFor(mode, result.entry, before));
       } catch (error) {
         molisWorkRequest.show(errorBox, error);
         errorBox.hidden = false;
@@ -308,11 +332,17 @@ export const PROJECT_GUIDANCE_CLIENT_SCRIPT = `
     });
     const receipt = scope.querySelector("[data-guidance-receipt]");
     try {
-      const saved = sessionStorage.getItem("molis-work-guidance-receipt:" + routePrefix);
-      sessionStorage.removeItem("molis-work-guidance-receipt:" + routePrefix);
-      if (receipt && saved) {
-        receipt.textContent = saved;
+      const saved = JSON.parse(sessionStorage.getItem(receiptKey) || "null");
+      sessionStorage.removeItem(receiptKey);
+      const undoButton = receipt?.querySelector("[data-guidance-undo]");
+      if (receipt && saved?.text) {
+        receipt.querySelector("[data-guidance-receipt-text]").textContent = saved.text;
         receipt.hidden = false;
+        if (undoButton && saved.undo) {
+          undoButton.hidden = false;
+          undoButton.addEventListener("click", () => act(undoButton, saved.undo.path, saved.undo.body,
+            () => remember(globalThis.t.text("workbench.project-guidance.undone"), null)));
+        }
       }
     } catch { /* Ignore unavailable sessionStorage when reading settings receipt. */ }
     // D0225: only an opaque, actor/project/purpose-bound one-time reference crosses the URL.
@@ -329,7 +359,7 @@ export const PROJECT_GUIDANCE_CLIENT_SCRIPT = `
         openEditor("add"); kindInput.value = "convention";
         contentInput.value = memory.text.trim();
         reasonInput.value = globalThis.t.text("workbench.settings.promoted-project-memory");
-      }).catch(failure => { if (receipt?.isConnected) { receipt.hidden = false; receipt.setAttribute("role", "alert"); molisWorkRequest.show(receipt, failure); } });
+      }).catch(failure => { if (receipt?.isConnected) { receipt.hidden = false; receipt.setAttribute("role", "alert"); molisWorkRequest.show(receipt.querySelector("[data-guidance-receipt-text]"), failure); } });
     }
     function copyReceipt(mode) {
       if (mode === "edit") return globalThis.t.text("workbench.settings.new-project-guidance-revision-active");

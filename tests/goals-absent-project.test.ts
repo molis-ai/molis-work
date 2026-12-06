@@ -131,7 +131,7 @@ test("PEQ-01 PEQ-02 PEQ-07 PEQ-12 a new project does not enable Goals, opens on 
   const guidanceWrite = await fetch(`${prefix}/api/project-guidance`, {
     method: "POST",
     headers: writeHeaders(),
-    body: JSON.stringify({ kind: "context", content: guidanceText, reason: "PEQ-01 核对项目指导独立于 Goals", user_confirmed: true }),
+    body: JSON.stringify({ kind: "context", content: guidanceText, reason: "PEQ-01 核对项目指导独立于 Goals" }),
   });
   assert.equal(guidanceWrite.status, 200, "PEQ-01: platform project guidance write succeeds without Goals");
 

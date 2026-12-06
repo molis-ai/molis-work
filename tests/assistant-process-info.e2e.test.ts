@@ -17,6 +17,7 @@ import { asideReply, endingReviewReply } from "./fixtures/ending-review.js";
 import { isKnowledgeOrganize } from "./fixtures/knowledge-organize.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { CURRENT_WORK, OPEN_DETAILS } from "./fixtures/assistant-current-work.js";
+import { projectGuidanceActions } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 
 /** One streamed model turn: some words, then (optionally) one tool call. */
 function turn(text: string, tool?: { name: string; input: unknown }): string {
@@ -273,14 +274,15 @@ test("Memory receipts in a real failed Work show a pending candidate and no chan
     forbidden_requests: forbiddenRequests, unsafe_requests: unsafeRequests, purposes, wire_run_id: "unavailable", omitted: Math.max(0, requests - observations.length), requests: observations })));
   let revoke = async () => { throw new Error("the real permission owner is not ready"); };
   const original = "将背景改为：" + corrected + "\n把旧规矩改存到项目长期说明，并停用记忆副本。";
-  const guidance = { kind: "constraint", content: rule, reason: "项目持续约定", confirmation_summary: rule, user_confirmed: true, idempotency_key: "browser-original-rule" };
-  const change = (input: unknown) => ({ name: "change-capability", input: { capability_id: "projects.guidance.add", version: 1, provider_id: "system.project-guidance", input } });
+  // The Assistant only proposes project guidance (user 2026-12-06); asked through change-capability, the proposal is reviewed like any change.
+  const guidance = { action: "add", kind: "constraint", content: rule, reason: "项目持续约定", idempotency_key: "browser-original-rule" };
+  const change = (input: unknown) => ({ name: "change-capability", input: { capability_id: "projects.guidance.propose", version: 1, provider_id: "system.project-guidance", input } });
   const steps: Array<(body: Record<string, unknown>) => string | Promise<string>> = [
     () => turn("", { name: "list-memories", input: {} }),
     body => { assert.ok(JSON.stringify(body.messages).includes(oldId)); return turn("", { name: "remember", input: { text: corrected, scope: "project", said: original, replaces: oldId, kind: "fact" } }); },
     body => { assert.equal(typeof toolField(body.messages, "candidate_id"), "string"); return turn("", read("projects.guidance.read", {}, "system.project-guidance")); },
     () => turn("", change(guidance)),
-    async body => { assert.equal(toolField(body.messages, "created"), true); await revoke(); atWithdrawal = requests;
+    async body => { assert.equal(typeof toolField(body.messages, "proposal_id"), "string"); await revoke(); atWithdrawal = requests;
       return turn("", { name: "forget-memory", input: { memory_id: wrongId } }); },
   ];
   const model = createServer(async (req, res) => {
@@ -342,7 +344,7 @@ test("Memory receipts in a real failed Work show a pending candidate and no chan
   const { localHost, projectId, web, command, sessionId, click, evaluate, waitFor, navigate, origin } = browser;
   const reference = molisWorkHostProjectReference({ projectId, databasePath: browser.databasePath });
   const manager = bindActionClient(localHost.actionClient(reference), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user" as const, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const },
-    project_id: projectId, permissions: [...MEMORY_PERMISSIONS, "goals:read", "goals:write"], user_action: { source: "management" as const, conversation_ref: "test://receipt-browser", message_ref: randomUUID() } }));
+    project_id: projectId, permissions: [...MEMORY_PERMISSIONS, "goals:read", "goals:write", "projects:guidance-read", "projects:guidance"], user_action: { source: "management" as const, conversation_ref: "test://receipt-browser", message_ref: randomUUID() } }));
   await manager.invoke(memoryActions.savePrefs, { scope: "project", preset: "reviewed" });
   const prefs = (await manager.invoke(memoryActions.prefs, { scope: "project" })).prefs;
   const classification = { scenes: ["common"], lifecycle: "long-term" as const };
@@ -366,9 +368,9 @@ test("Memory receipts in a real failed Work show a pending candidate and no chan
   await web.post(workPath + "/reviews/" + waiting.reviews[0]!.review_id, { decision: "approve", version: waiting.reviews[0]!.version });
   const failed = await untilSetup(async () => { const view = await web.get<AssistantWorkView>(workPath); return view.work.state === "failed" ? view : undefined; }, "revoked Memory stops the real Work");
   const failedRound = failed.rounds.at(-1)!; assert.match(failedRound.stop_reason ?? "", /没有读取记忆的权限.*已完成的修改都保留/);
-  const guidanceCard = failed.cards.find(card => card.run_id === failedRound.run_id && card.capability_id === "projects.guidance.add" && card.status === "done");
-  assert.ok(guidanceCard?.presentation, "the completed guidance write has its own result card before any later model answer");
-  assert.deepEqual(guidanceCard.presentation, { summary: "项目长期说明已保存", text: rule,
+  const guidanceCard = failed.cards.find(card => card.run_id === failedRound.run_id && card.capability_id === "projects.guidance.propose" && card.status === "done");
+  assert.ok(guidanceCard?.presentation, "the completed guidance proposal has its own result card before any later model answer");
+  assert.deepEqual(guidanceCard.presentation, { summary: "已提议，等本人在项目说明页确认", text: rule,
     link: { label: "查看项目说明", href: `/projects/${projectId}/settings/guidance` } });
   const guidanceLink = '[data-assistant-panel] [data-card=' + JSON.stringify(guidanceCard.card_id) + '] a[data-ix-press="open"]';
   await waitFor(`document.querySelector(${JSON.stringify(guidanceLink)})?.getAttribute('href') === ${JSON.stringify(guidanceCard.presentation.link!.href)}`);
@@ -464,6 +466,10 @@ test("Memory receipts in a real failed Work show a pending candidate and no chan
   await click("[data-assistant-composer] .mw-composer__input");
   await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: 2 }, sessionId);
   await command("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: 2 }, sessionId);
+  // The proposal is written only when the person accepts it; then the page shows it as an entry in force.
+  const waitingProposal = (await manager.invoke(projectGuidanceActions.read, {})).proposals.find(item => item.content === rule);
+  assert.ok(waitingProposal); assert.equal((await manager.invoke(projectGuidanceActions.read, {})).entries.length, 0);
+  await manager.invoke(projectGuidanceActions.decide, { proposal_id: waitingProposal.proposal_id, decision: "accept" });
   await waitFor(`Boolean(document.querySelector(${JSON.stringify(guidanceLink)})?.getClientRects().length)`);
   await click(guidanceLink);
   const guidancePanel = '[data-work-surface=project-settings] .guidance-document[data-settings-panel=guidance]';

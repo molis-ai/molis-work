@@ -128,21 +128,16 @@ for (const [width, height] of [[1024, 400], [390, 500]]) {
     await b.reloadPage();
     await loaded('.guidance-entry');
     assert.match(await evaluate<string>("document.querySelector('.guidance-entry').textContent"), /用户数据和备份只保存在本机/);
-    await click('[data-guidance-action="deactivate"]');
-    await waitFor("document.activeElement.name === 'reason'");
-    assert.equal(await evaluate("document.querySelector('[name=content]').disabled"), true);
-    await scrollFields('.guidance-editor-body', '.guidance-editor > header', '.guidance-editor footer');
-    await fill('[name=reason]', '验证说明停用后保留历史。');
-    await navigate(() => click('[data-guidance-form] button[type=submit]'));
+    // D-16: switching an entry off and back on is one click each, with no form to fill; the receipt after the reload carries the undo.
+    await navigate(() => click('[data-guidance-action="deactivate"]'));
     const stopped = await guidance();
     assert.equal(stopped.entries.length, 0);
     assert.equal(stopped.inactive_entries[0].content, content.trim());
+    await loaded('[data-guidance-receipt]:not([hidden]) [data-guidance-undo]:not([hidden])');
+    await contained('[data-guidance-receipt]');
     await loaded('.guidance-inactive > summary');
     await click('.guidance-inactive > summary');
-    await click('[data-guidance-action="restore"]');
-    await waitFor("document.activeElement.name === 'reason'");
-    await fill('[name=reason]', '恢复已核对的说明。');
-    await navigate(() => click('[data-guidance-form] button[type=submit]'));
+    await navigate(() => click('[data-guidance-action="restore"]'));
     const restored = await guidance();
     assert.equal(restored.entries[0].content, content.trim());
     assert.equal(restored.inactive_entries.length, 0);

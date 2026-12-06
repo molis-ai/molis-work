@@ -47,23 +47,22 @@ function withProject(body: (data: Data) => void) {
 
 let writes = 0;
 /** What every guidance write carries besides its own fields; each call gets a key of its own. */
-const confirmed = () => ({
+const writeNotes = () => ({
   reason: "项目长期规则",
   confirmation_summary: "用户确认了这条原文",
-  user_confirmed: true,
   idempotency_key: `write-${++writes}`,
 });
 
 function add(data: Data, content: string, kind: Kind = "context") {
-  return data.guidance.add(PROJECT, "user-1", { ...confirmed(), kind, content });
+  return data.guidance.add(PROJECT, "user-1", { ...writeNotes(), kind, content });
 }
 
 function edit(data: Data, guidanceId: string, content: string, kind: Kind = "context") {
-  return data.guidance.update(PROJECT, "user-1", { ...confirmed(), guidance_id: guidanceId, action: "edit", kind, content });
+  return data.guidance.update(PROJECT, "user-1", { ...writeNotes(), guidance_id: guidanceId, action: "edit", kind, content });
 }
 
 function change(data: Data, guidanceId: string, action: "deactivate" | "restore") {
-  return data.guidance.update(PROJECT, "user-1", { ...confirmed(), guidance_id: guidanceId, action });
+  return data.guidance.update(PROJECT, "user-1", { ...writeNotes(), guidance_id: guidanceId, action });
 }
 
 const view = (data: Data) => data.guidance.read(PROJECT);
@@ -120,10 +119,9 @@ test("113 SUP-01 eight entries of 4000 characters and one more are all kept: a p
 
 test("113 asset ⑤ a confirmed entry needs no reason or summary, and is kept with them empty", () => {
   withProject((data) => {
-    const added = data.guidance.add(PROJECT, "user-1", { kind: "constraint", content: "只在本机保存", user_confirmed: true, idempotency_key: "no-reason" });
+    const added = data.guidance.add(PROJECT, "user-1", { kind: "constraint", content: "只在本机保存", idempotency_key: "no-reason" });
     assert.deepEqual([added.created, added.entry.reason, added.entry.confirmation_summary], [true, "", ""]);
-    const edited = data.guidance.update(PROJECT, "user-1", { guidance_id: added.entry.guidance_id, action: "edit", kind: "constraint", content: "只在本机保存数据",
-      user_confirmed: true, idempotency_key: "no-reason-edit" });
+    const edited = data.guidance.update(PROJECT, "user-1", { guidance_id: added.entry.guidance_id, action: "edit", kind: "constraint", content: "只在本机保存数据", idempotency_key: "no-reason-edit" });
     assert.equal(edited.revision.reason, "");
   });
 });
@@ -157,12 +155,8 @@ test("RAC-2114 a blank text is refused when added and when edited", () => {
   });
 });
 
-test("RAC-2114 an entry that is not confirmed, or has an unknown kind, is refused", () => {
+test("RAC-2114 an entry of an unknown kind is refused", () => {
   withProject((data) => {
-    assert.throws(
-      () => data.guidance.add(PROJECT, "user-1", { ...confirmed(), kind: "context", content: "没有确认", user_confirmed: false } satisfies AddProjectGuidanceInput),
-      refusedWith("projects.guidance.user_confirmation_required"),
-    );
     assert.throws(() => add(data, "不支持的分类", "temporary" as never), refusedWith("projects.guidance.kind_invalid"));
   });
 });

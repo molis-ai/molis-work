@@ -412,7 +412,7 @@ function boardRows(md){
     if(!Object.hasOwn(byId,batch))continue;
     // 交付项的第一个链接后面可能还有迁移去处或 Backlog 编号。
     const link=/^\[(.*?)\]\(([^()\s]+)\)/.exec(cells[1]);
-    const anchor=link?.[2].match(/#([a-z0-9-]+-item-\d+[a-z]*)$/)?.[1];
+    const anchor=link?.[2].match(/#([a-z0-9-]+-item-\d+[a-z]*(?:-\d+)?)$/)?.[1];
     if(!rows.has(batch))rows.set(batch,[]);
     const origin=cells[1].slice(link?.[0].length||0).match(/^[（(]原\s*([^）)]+)[）)]/)?.[1];
     rows.get(batch).push({cells,title:link?.[1],anchor,origin});

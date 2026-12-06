@@ -163,8 +163,10 @@ export interface TodoCandidate {
   readonly suggested_date: string | null;
   readonly topic: string | null;
   readonly waiting: { readonly who: string; readonly what: string } | null;
-  /** Where it comes from: a material and a passage that was found in it. */
+  /** Where it comes from: a material and a passage that was found in it (or, when `unverified`, the passage the organizer quoted). */
   readonly evidence: readonly { readonly material: number; readonly excerpt: string }[];
+  /** True when no quoted passage was found word for word in the material: listed for the person to check, not preselected. */
+  readonly unverified?: boolean;
   readonly uncertain: readonly string[];
   /** Candidates in the same batch this one waits for. */
   readonly depends_on: readonly string[];
@@ -185,6 +187,12 @@ export interface TodoCandidate {
   readonly decision: null | { readonly action: "added" | "merged" | "updated" | "ignored"; readonly item_id: string | null; readonly reason: string; readonly at: string };
 }
 
+/** One part's model answer that could not be read as an organizing result, and the materials (1-based) that part covered. */
+export interface TodoRawReply {
+  readonly materials: readonly number[];
+  readonly text: string;
+}
+
 /** One organizing pass over some materials: its candidates wait here until the person decides. */
 export interface TodoBatch {
   readonly batch_id: string;
@@ -197,6 +205,8 @@ export interface TodoBatch {
   readonly reference_only: readonly { readonly summary: string; readonly material: number }[];
   /** Plain notes about the pass: what was skipped as already handled or ignored, what could not be checked. */
   readonly notes: readonly string[];
+  /** Model answers that could not be read as an organizing result, kept as they came (paid for) so the person can read them. Absent when none. */
+  readonly raw_replies?: readonly TodoRawReply[];
   readonly status: "open" | "done";
   readonly created_at: string;
   readonly updated_at: string;

@@ -200,6 +200,7 @@
     "todo.review.pick-first": "Check what to keep first",
     "todo.review.protected": "Use the material’s {field}: {value} (yours stays unless you check this)",
     "todo.review.put-away": "Put away",
+    "todo.review.raw-reply": "The answer for “{materials}” couldn’t be turned into items. Here it is as it came",
     "todo.review.read-count": {
       "plural_arg": "count",
       "forms": {
@@ -212,6 +213,8 @@
     "todo.review.suggest-day": "Suggested for {day}; plan it",
     "todo.review.uncertain": "Unsure: ",
     "todo.review.unsure": " (unsure)",
+    "todo.review.unverified": "Unverified",
+    "todo.review.unverified-hint": "This passage wasn’t found word for word in the material. Please check it against the source.",
     "todo.review.waiting-who": "Waiting on {who}",
     "todo.row.complete": "Complete “{title}”",
     "todo.row.reopen": "Reopen “{title}”",
@@ -291,6 +294,7 @@
     "todo.onboarding.kind-suggestion": "Suggestion",
     "todo.onboarding.due": "Due {date}",
     "todo.onboarding.due-written": "Due {date} (as written: “{phrase}”)",
+    "todo.onboarding.unverified": "Not found word for word in the material; unverified",
     "todo.onboarding.waiting-who": "Waiting on {who}",
     "todo.onboarding.owner-unclear": "Owner unclear",
     "todo.onboarding.related-existing": "Related to an existing todo",

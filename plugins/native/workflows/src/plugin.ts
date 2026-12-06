@@ -98,6 +98,8 @@ function workflowsRoutes(context: PluginStartContext) {
       ...(text(body.body) !== undefined ? { body: text(body.body) } : {}),
       ...(body.retry_action === true ? { retry_action: true } : {}) })),
     route(workflowsActions.stop, "workflows.instance_stop", request => ({ id: id(request) })),
+    route(workflowsActions.retry, "workflows.instance_retry", (request, body) => ({ id: id(request),
+      ...(text(body.updated_at) !== undefined ? { updated_at: text(body.updated_at) } : {}) })),
     route(workflowsActions.undoStep, "workflows.instance_undo_step", (request, body) => ({ id: id(request), step: Number(body.step), ...(body.retry === true ? { retry: true } : {}) })),
     route(workflowsActions.get, "workflows.get", request => ({ id: id(request) })),
     route(workflowsActions.instances, "workflows.instances", request => ({ id: id(request), ...page(request) })),

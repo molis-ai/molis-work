@@ -1,6 +1,6 @@
 import type { PagesFocus } from "../focus.js";
 import { pagesRequest } from "./request.js";
-import type { Fresh, Goal, PagesEditor, PagesEditorApi, PagesFolder, PagesHost, PagesLifetime, PagesRecord, PagesRequest, SurfaceDetail, Translate } from "./types.js";
+import type { Goal, PagesEditor, PagesEditorApi, PagesFolder, PagesHost, PagesLifetime, PagesRecord, PagesRequest, SurfaceDetail, Translate } from "./types.js";
 
 const uiText = globalThis.t;
 
@@ -78,8 +78,6 @@ export interface PagesPage {
   landing: { report(): void };
   /** Opens the comments panel on a mark, or on the whole document (bound by the editor module once the editor API is there). */
   commentOpen: (markId: string | null) => Promise<void>;
-  /** The documents this page made blank (see blank.ts). */
-  readonly fresh: Map<string, Fresh>;
   lifetime: PagesLifetime | null | undefined;
   readonly importing: ImportState;
 }
@@ -100,7 +98,7 @@ export function createPage(host: PagesHost, Editor: PagesEditorApi): PagesPage |
     moreMenu: el("[data-pages-more-menu]"), moreButton: el("[data-pages-more]"), createMenu: el("[data-pages-create-menu]"), createMore: el("[data-pages-create-more]"), moveMenu: el("[data-pages-move-menu]"),
     records: [], folders: [], sel: null, editorEpoch: 0, editor: null, saveTimer: 0, filling: false, query: "", templateFolderId: "", goals: [], movingId: "",
     closedFolders: new Set(), suppressFoldToggleUntil: 0, listQueue: Promise.resolve(), selectionSeq: 0, openingId: null, editRev: 0, dirty: false, unshowable: false, saveQueue: Promise.resolve(),
-    publishing: new Set(), picked: new Set(), focusNow: null, focusShown: null, toolsKey: "", landing: { report() {} }, commentOpen: async () => {}, fresh: new Map(), lifetime: undefined,
+    publishing: new Set(), picked: new Set(), focusNow: null, focusShown: null, toolsKey: "", landing: { report() {} }, commentOpen: async () => {}, lifetime: undefined,
     importing: { files: [], busy: false, blocked: false, finished: [], submission: null, project: "", base: "" },
   };
 }

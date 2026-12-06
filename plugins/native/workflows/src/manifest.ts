@@ -42,6 +42,7 @@ export const workflowsManifest: PluginManifest = {
     { route_id: "workflows.instance_preview", method: "POST", path: "/workflows/instances/:id/preview", max_body_bytes: WORKFLOWS_BODY_BYTES },
     { route_id: "workflows.instance_continue", method: "POST", path: "/workflows/instances/:id/continue", max_body_bytes: WORKFLOWS_BODY_BYTES },
     { route_id: "workflows.instance_stop", method: "POST", path: "/workflows/instances/:id/stop", max_body_bytes: WORKFLOWS_BODY_BYTES },
+    { route_id: "workflows.instance_retry", method: "POST", path: "/workflows/instances/:id/retry", max_body_bytes: WORKFLOWS_BODY_BYTES },
     { route_id: "workflows.instance_undo_step", method: "POST", path: "/workflows/instances/:id/undo-step", max_body_bytes: WORKFLOWS_BODY_BYTES },
     { route_id: "workflows.get", method: "GET", path: "/workflows/:id" },
     { route_id: "workflows.instances", method: "GET", path: "/workflows/:id/instances" },

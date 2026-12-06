@@ -71,6 +71,7 @@ function renderCandidate(page: TodoPage, batch: TodoBatch, candidate: TodoCandid
   const body = make("div", "todo-candidate-body");
   const head = make("div", "todo-candidate-head");
   head.append(make("span", `todo-candidate-kind todo-candidate-kind--${candidate.kind}`, kindNames[candidate.kind]), make("strong", "", choice.edits.title || candidate.title));
+  if (candidate.unverified) head.append(make("span", "todo-candidate-unverified", uiText.text("todo.review.unverified")));
   body.append(head);
   const facts = make("div", "todo-meta");
   const due = choice.edits.due_date !== undefined ? choice.edits.due_date : candidate.due_date;
@@ -103,6 +104,7 @@ function renderCandidate(page: TodoPage, batch: TodoBatch, candidate: TodoCandid
       body.append(label);
     }
   }
+  if (candidate.unverified) body.append(make("p", "todo-candidate-uncertain", uiText.text("todo.review.unverified-hint")));
   for (const entry of candidate.evidence) {
     const quote = make("blockquote", "todo-candidate-evidence", `“${entry.excerpt}”`);
     const material = batch.materials[entry.material - 1];
@@ -145,6 +147,13 @@ export function renderBatchSection(page: TodoPage, batch: TodoBatch): HTMLElemen
       : uiText.text(material.failure ? NOT_ORGANIZED[material.failure] : "todo.review.not-read"))));
   }
   section.append(read);
+  for (const reply of batch.raw_replies ?? []) {
+    const raw = make("details", "todo-batch-raw");
+    raw.dataset.todoRawReply = "";
+    const titles = reply.materials.map((index) => batch.materials[index - 1]?.title ?? "").filter(Boolean).join(uiText.text("common.punctuation.clause-separator"));
+    raw.append(make("summary", "", uiText.text("todo.review.raw-reply", { materials: titles })), make("pre", "", reply.text));
+    section.append(raw);
+  }
   for (const candidate of batch.candidates) section.append(renderCandidate(page, batch, candidate));
   if (batch.reference_only.length) {
     const reference = make("details", "todo-batch-reference");

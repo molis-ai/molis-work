@@ -14,6 +14,7 @@ export const ACTION_TEXT = {
   "workflows.judgments.list": ["workflows.actions.judgments-list.title", "workflows.actions.judgments-list.description"],
   "workflows.usages": ["workflows.actions.usages.title", "workflows.actions.usages.description"],
   "workflows.instances.stop": ["workflows.actions.instances-stop.title", "workflows.actions.instances-stop.description"],
+  "workflows.instances.retry": ["workflows.actions.instances-retry.title", "workflows.actions.instances-retry.description"],
   "workflows.runs.undo-step": ["workflows.actions.runs-undo-step.title", "workflows.actions.runs-undo-step.description"],
   "workflows.search.entries": ["workflows.actions.search-entries.title", "workflows.actions.search-entries.description"],
   "workflows.subject.read": ["workflows.actions.subject-read.title", "workflows.actions.subject-read.description"],

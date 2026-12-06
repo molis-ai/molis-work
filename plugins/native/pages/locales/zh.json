@@ -176,6 +176,7 @@
     "pages.editor.no-date": "没有日期",
     "pages.editor.no-headings-yet": "还没有标题",
     "pages.editor.no-matching-blocks": "没有匹配的块",
+    "pages.editor.not-shorter": "这次改写没有比原文短。可以照用、改一改，或再试一次。",
     "pages.editor.note": "备注",
     "pages.editor.note-2": "提示",
     "pages.editor.numbered-list": "有序列表",

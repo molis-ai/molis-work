@@ -135,23 +135,25 @@ test("passages must really be in the material; small spacing and punctuation dif
   assert.equal(passageFound("请在月底前准备季度汇报材料", MAIL.text), false);
 });
 
-test("organizing the spec example: invented passages dropped, unstated dates only suggested, relation kept, suggestion unselected, reference listed", async t => {
+test("organizing the spec example: BP todo unverified candidates listed and unselected, unstated dates only suggested, relation kept, suggestion unselected, reference listed", async t => {
   const f = fixture(t, () => exampleAnswer());
   const { batch } = await f.agent.invoke(organize.extract, { materials: [MAIL], request: "帮我整理这些材料里需要我做的事" });
   assert.equal(f.prompts.length, 1);
   assert.match(modelPromptText(f.prompts[0]!), /请周五前发新版方案/u, "材料作为数据交给登记的整理方法");
   assert.equal(f.prompts[0]!.instruction.prompt_id, "todo.organize.basic");
   assert.equal(batch.origin, "assistant");
-  assert.deepEqual(batch.candidates.map(candidate => [candidate.kind, candidate.title, candidate.selected]), [
-    ["request", "发送新版方案", true], ["waiting", "等待小李确认预算", true], ["suggestion", "今天催小李确认预算", false]]);
-  const [send, wait, nudge] = batch.candidates;
+  assert.deepEqual(batch.candidates.map(candidate => [candidate.kind, candidate.title, candidate.selected, candidate.unverified ?? false]), [
+    ["request", "发送新版方案", true, false], ["waiting", "等待小李确认预算", true, false], ["suggestion", "今天催小李确认预算", false, false],
+    ["request", "准备季度汇报", false, true]], "a passage not found word for word keeps its candidate, marked unverified and not preselected");
+  const [send, wait, nudge, invented] = batch.candidates;
+  assert.deepEqual(invented!.evidence, [{ material: 1, excerpt: "请在月底前准备季度汇报材料" }], "what the model quoted is shown for the person to check");
   assert.deepEqual([send!.due_date, send!.due_phrase], ["2026-10-02", "周五前"]);
   assert.deepEqual(send!.depends_on, [wait!.candidate_id]);
   assert.equal(nudge!.due_date, null, "原文没写“今天催”，日期只作建议");
   assert.equal(nudge!.suggested_date, "2026-09-28");
   assert.ok(nudge!.uncertain.some(line => line.includes("推测")));
   assert.deepEqual(batch.reference_only, [{ summary: "下周团建改到周四（通知）", material: 1 }]);
-  assert.ok(batch.notes.includes("1 条在原文里找不到依据，已略去"));
+  assert.equal(batch.notes.some(note => note.includes("略去")), false, "nothing is left out for lack of a passage");
   assert.equal(batch.materials[0]!.subject?.id, "mail-1");
 });
 
@@ -314,9 +316,16 @@ test("B2 T3 (Q4): when one part's replies stay unusable or its model call fails,
   assert.deepEqual(batch.materials.map(material => [material.note, material.failure]), [["", null], ["", "other"]],
     "the unorganized material stores why as a code, no wording: the page says it, and that it can be organized again, in the person's language");
   assert.deepEqual(batch.reference_only.map(entry => entry.summary), ["甲只是参考"], "the part that worked is kept");
+  // BP todo raw reply kept: the answer that could not be read is kept for the person to read, next to the mark.
+  assert.deepEqual(batch.raw_replies, [{ materials: [2], text: "没有 JSON" }]);
   const none = fixture(t, () => "没有 JSON");
-  await assert.rejects(none.me.invoke(organize.extract, { materials }), { code: "todo.model_invalid" }, "nothing usable at all is still a failure, with no batch");
-  assert.equal((await none.me.invoke(organize.list, {})).items.length, 0);
+  const unread = (await none.me.invoke(organize.extract, { materials })).batch;
+  assert.deepEqual(unread.materials.map(material => material.read), ["failed", "failed"], "no part could be read: every material is marked");
+  assert.deepEqual(unread.raw_replies, [{ materials: [1], text: "没有 JSON" }, { materials: [2], text: "没有 JSON" }], "and every answer is still there to read");
+  assert.equal((await none.me.invoke(organize.list, {})).items.length, 1);
+  const empty = fixture(t, () => "  ");
+  await assert.rejects(empty.me.invoke(organize.extract, { materials }), { code: "todo.model_invalid" }, "nothing came back at all: still a failure, with no batch");
+  assert.equal((await empty.me.invoke(organize.list, {})).items.length, 0);
   // A model call that fails on a later part (the provider errors or times out) marks that part the same way, without asking again.
   let tries = 0;
   const flaky = fixture(t, () => { if (++tries > 1) throw Object.assign(new Error("provider down"), { code: "actions.connection_required" }); return JSON.stringify({ candidates: [], reference_only: [{ summary: "甲只是参考", material: 1 }] }); });

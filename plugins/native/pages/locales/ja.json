@@ -176,6 +176,7 @@
     "pages.editor.no-date": "日付なし",
     "pages.editor.no-headings-yet": "見出しはまだありません",
     "pages.editor.no-matching-blocks": "一致するブロックがありません",
+    "pages.editor.not-shorter": "今回の書き直しは元の文より短くなっていません。このまま使う、手直しする、もう一度試す、のいずれかを選べます。",
     "pages.editor.note": "メモ",
     "pages.editor.note-2": "ヒント",
     "pages.editor.numbered-list": "番号付きリスト",

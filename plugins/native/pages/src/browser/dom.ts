@@ -42,9 +42,3 @@ export function docText(node: unknown): string {
   const { type, text, content } = node as { type?: string; text?: unknown; content?: unknown };
   return typeof text === "string" ? text : Array.isArray(content) ? content.map(docText).join(type === "doc" ? "\n" : "") : "";
 }
-
-/** True for a document node with nothing but empty paragraphs (and no text beyond blanks). */
-export function blank(node: unknown): boolean {
-  const { type, text, content } = node as { type?: string; text?: string; content?: unknown[] };
-  return type === "text" ? !(text ?? "").trim() : ["doc", "paragraph"].includes(String(type)) && (content ?? []).every(blank);
-}

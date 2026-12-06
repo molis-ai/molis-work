@@ -3,7 +3,7 @@ import { cursorKey, finishPage, pageSize } from "./pagination.js";
 import { cutCharacters, exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { ActionError, sameCarriedRecord, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TODO_BATCH_SUBJECT_KIND } from "./batch-kind.js";
-import type { TodoBatch, TodoBatchMaterial, TodoCandidate, TodoItem, TodoSource } from "./contract.js";
+import type { TodoBatch, TodoBatchMaterial, TodoCandidate, TodoItem, TodoRawReply, TodoSource } from "./contract.js";
 import { TODO_SUBJECT_KIND } from "./contract.js";
 import { isTodoDate, isTodoTime } from "./dates.js";
 import { todoErrors } from "./error.js";
@@ -31,7 +31,7 @@ export interface TodoApplyResult {
 
 interface StoredMaterial extends TodoBatchMaterial { readonly source_key: string }
 interface BatchRow { batch_id: string; origin: string; method: string; title: string; body_json: string; status: string; created_at: string; updated_at: string; revision: number; request_id?: string | null }
-interface BatchBody { materials: StoredMaterial[]; candidates: TodoCandidate[]; reference_only: TodoBatch["reference_only"]; notes: string[] }
+interface BatchBody { materials: StoredMaterial[]; candidates: TodoCandidate[]; reference_only: TodoBatch["reference_only"]; notes: string[]; raw_replies?: TodoRawReply[] }
 
 /** FNV-1a, enough to recognise the same pasted text again. */
 function hash(value: string): string {
@@ -126,7 +126,7 @@ export class TodoOrganizer {
    * the same thing seen twice is merged, and a note says what was left out and why.
    */
   create(input: { title: string; origin: TodoBatch["origin"]; method: string; materials: readonly TodoOrganizeMaterial[]; candidates: readonly TodoCandidateDraft[];
-    reference_only: TodoBatch["reference_only"]; unverified: number; request_id?: string }, access: TodoAccess): { batch: TodoBatch; replayed: boolean } {
+    reference_only: TodoBatch["reference_only"]; raw_replies?: readonly TodoRawReply[]; request_id?: string }, access: TodoAccess): { batch: TodoBatch; replayed: boolean } {
     const requestKey = todoRequestKey(access, input.request_id);
     if (requestKey) {
       const seen = this.db.get("SELECT batch_id FROM todo_batches WHERE request_id = ?", [requestKey]) as { batch_id: string } | undefined;
@@ -158,7 +158,11 @@ export class TodoOrganizer {
         if (alreadyThere && candidate.existing.relation === "same") { handledAgain += 1; continue; }
       }
       const twin = byFingerprint.get(print);
-      if (twin) { byFingerprint.set(print, { ...twin, evidence: [...twin.evidence, ...candidate.evidence].slice(0, 5) }); continue; }
+      if (twin) {
+        const { unverified: twinUnverified, ...twinRest } = twin;
+        byFingerprint.set(print, { ...twinRest, ...(twinUnverified && candidate.unverified ? { unverified: true } : {}), evidence: [...twin.evidence, ...candidate.evidence].slice(0, 5) });
+        continue;
+      }
       byFingerprint.set(print, candidate);
     }
     const ids = new Map<string, string>();
@@ -166,20 +170,21 @@ export class TodoOrganizer {
     const candidates: TodoCandidate[] = [...byFingerprint.values()].map(draft => {
       const { ref, ...rest } = draft;
       return { ...rest, candidate_id: ids.get(ref)!, depends_on: rest.depends_on.flatMap(other => ids.has(other) ? [ids.get(other)!] : []),
-        selected: rest.kind !== "suggestion" && rest.existing?.relation !== "conflict", decision: null };
+        selected: rest.kind !== "suggestion" && rest.existing?.relation !== "conflict" && !rest.unverified, decision: null };
     });
     const notes = [
       ...(ignoredAgain ? [`你之前忽略过的 ${ignoredAgain} 条没有再列出`] : []),
       ...(handledAgain ? [`已经在待办里的 ${handledAgain} 条没有再列出`] : []),
-      ...(input.unverified ? [`${input.unverified} 条在原文里找不到依据，已略去`] : []),
+      ...(input.raw_replies?.length ? [`有 ${input.raw_replies.length} 段回答没能整理成条目，原文保留在这份整理结果里`] : []),
       ...materials.filter(material => material.read !== "read").map(material => `「${material.title}」${material.read === "failed" ? "没读成" : "没读完"}${material.note ? "：" + material.note : ""}`),
     ];
     const batch: TodoBatch = { batch_id: crypto.randomUUID(), title: cutCharacters(input.title, 120) || `整理 ${materials.length} 份材料`, origin: input.origin,
-      method: input.method, materials: materials.map(strip), candidates, reference_only: input.reference_only, notes, status: candidates.length ? "open" : "done",
+      method: input.method, materials: materials.map(strip), candidates, reference_only: input.reference_only, notes,
+      ...(input.raw_replies?.length ? { raw_replies: input.raw_replies } : {}), status: candidates.length ? "open" : "done",
       created_at: at, updated_at: at, revision: 1 };
     this.db.run(`INSERT INTO todo_batches (batch_id, origin, method, title, body_json, status, created_at, updated_at, revision, request_id)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [batch.batch_id, batch.origin, batch.method, batch.title,
-      JSON.stringify({ materials, candidates, reference_only: batch.reference_only, notes } satisfies BatchBody), batch.status, at, at, 1, requestKey]);
+      JSON.stringify({ materials, candidates, reference_only: batch.reference_only, notes, ...(batch.raw_replies ? { raw_replies: [...batch.raw_replies] } : {}) } satisfies BatchBody), batch.status, at, at, 1, requestKey]);
     this.store.batchChanged(batch.batch_id);
     return { batch, replayed: false };
   }
@@ -412,7 +417,7 @@ function decodeBody(row: BatchRow): BatchBody {
 function fromRow(row: BatchRow, body: BatchBody): TodoBatch {
   return { batch_id: row.batch_id, title: row.title, origin: row.origin as TodoBatch["origin"], method: row.method,
     materials: body.materials.map(strip), candidates: body.candidates, reference_only: body.reference_only, notes: body.notes,
-    status: row.status as TodoBatch["status"], created_at: row.created_at, updated_at: row.updated_at, revision: row.revision };
+    ...(body.raw_replies?.length ? { raw_replies: body.raw_replies } : {}), status: row.status as TodoBatch["status"], created_at: row.created_at, updated_at: row.updated_at, revision: row.revision };
 }
 
 /** Re-check a person's date edits before they reach the store. */

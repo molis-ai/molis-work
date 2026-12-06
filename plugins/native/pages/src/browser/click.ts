@@ -1,5 +1,4 @@
 import { loadList, readDocuments } from "./library.js";
-import { blankLeaving, dropBlank } from "./blank.js";
 import { clearPicked, togglePicked } from "./context.js";
 import { assertReadable, createPage, exportDocument, movePage, openDocument, openVersionDiff, persist, printDocument, publishPage, saveOpen, toggleStar } from "./document.js";
 import { stop } from "./dom.js";
@@ -138,9 +137,7 @@ async function documentClick(page: PagesPage, event: MouseEvent, hit: Hit): Prom
     if (page.saveTimer || page.dirty) await persist(page); else await page.saveQueue;
     if (seq !== page.selectionSeq) return;
     page.dirty = false;
-    const left = blankLeaving(page);
     closeEditor(page);
-    await dropBlank(page, left);
     await loadList(page);
     return;
   }

@@ -66,7 +66,8 @@ export const TODO_STYLES = `
   .todo-batch-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
   .todo-batch-head h2 { margin: 0; font-size: 15px; font-weight: 400; color: var(--ink); }
   .todo-batch-head small { font-size: 12px; color: var(--muted); }
-  .todo-batch-materials > summary, .todo-batch-reference > summary { cursor: pointer; font-size: 12px; color: var(--muted); }
+  .todo-batch-materials > summary, .todo-batch-reference > summary, .todo-batch-raw > summary { cursor: pointer; font-size: 12px; color: var(--muted); }
+  .todo-batch-raw pre { margin: 4px 0 0; padding: 6px 10px; border-left: 2px solid var(--line-strong); font: inherit; font-size: 12px; color: var(--ink-soft); white-space: pre-wrap; overflow-wrap: anywhere; }
   .todo-candidate { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: start; gap: 4px 10px; padding: 10px 0; border-top: 1px solid var(--line); }
   .todo-candidate > .mw-check { margin-top: 3px; justify-self: center; }
   .todo-candidate.is-decided { opacity: .62; }
@@ -74,7 +75,8 @@ export const TODO_STYLES = `
   .todo-candidate-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
   .todo-candidate-head strong { font-weight: 400; color: var(--ink); overflow-wrap: anywhere; }
   .todo-candidate-kind { flex: none; padding: 0 6px; border-radius: 999px; font-size: 11px; line-height: 18px; color: var(--ink-soft); background: var(--nav-hover); }
-  .todo-candidate-kind--suggestion { color: var(--muted); background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
+  .todo-candidate-kind--suggestion, .todo-candidate-unverified { color: var(--muted); background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
+  .todo-candidate-unverified { flex: none; padding: 0 6px; border-radius: 999px; font-size: 11px; line-height: 18px; }
   .todo-candidate-why, .todo-candidate-existing, .todo-candidate-uncertain { margin: 0; font-size: 12px; color: var(--ink-soft); }
   .todo-candidate-existing--conflict, .todo-candidate-existing--maybe_done { color: var(--tone-attention, var(--ink)); }
   .todo-candidate-uncertain { color: var(--muted); }

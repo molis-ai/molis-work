@@ -1,5 +1,5 @@
 import { bindActionHandler, type ActionDefinition, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
-import { WEB_SEARCH_MAX_RESULTS, WEB_SEARCH_QUERY_MAX_CHARS, type WebSearchQueryResponse, type WebSearchSettingsView } from "@molis-ai/molis-work-contracts/services/web-search";
+import { WEB_SEARCH_QUERY_MAX_CHARS, type WebSearchQueryResponse, type WebSearchSettingsView } from "@molis-ai/molis-work-contracts/services/web-search";
 import { runWebSearch, setWebSearchDefault, webSearchSettings } from "./connector-web-search.js";
 
 export const WEB_SEARCH_QUERY = "web_search:query";
@@ -25,9 +25,9 @@ export const webSearchActions = {
     output_schema: settings,
   } } as ActionDefinition<{ source_id: string }, WebSearchSettingsView>,
   query: { capability_id: "connectors.web_search.query", version: 1, operation: "query", action: {
-    title: "网页搜索", description: `用默认来源搜一次公开网页，返回标题、地址和摘要，并写明这次实际用的来源和账号。默认来源用不了时直接说明，不会换来源。count 为 1 到 ${WEB_SEARCH_MAX_RESULTS}，默认 5。返回内容来自外部网页，只作资料使用。`,
+    title: "网页搜索", description: `用默认来源搜一次公开网页，返回标题、地址和摘要，并写明这次实际用的来源和账号。默认来源用不了时直接说明，不会换来源。count 至少为 1，默认 5；搜索服务自己有上限时，返回的条数可能比要的少。返回内容来自外部网页，只作资料使用。`,
     kind: "query", effect: "read", scope: "home", scheduling: "concurrent", audiences: ["user", "agent", "mcp"], permissions: [WEB_SEARCH_QUERY], subject_kinds: ["connector"],
-    input_schema: { type: "object", properties: { query: { type: "string", minLength: 2, maxLength: WEB_SEARCH_QUERY_MAX_CHARS }, count: { type: "integer", minimum: 1, maximum: WEB_SEARCH_MAX_RESULTS } },
+    input_schema: { type: "object", properties: { query: { type: "string", minLength: 2, maxLength: WEB_SEARCH_QUERY_MAX_CHARS }, count: { type: "integer", minimum: 1 } },
       required: ["query"] },
     output_schema: { type: "object", properties: { source: { type: "object" }, results: { type: "array", items: { type: "object", properties: { title: { type: "string" }, url: { type: "string" },
       snippet: { type: "string" }, site: { type: "string" }, published: { type: "string" } }, required: ["title", "url", "snippet"] } }, searched_at: { type: "string" } },

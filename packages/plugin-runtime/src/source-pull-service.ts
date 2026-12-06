@@ -23,7 +23,7 @@ const EVIDENCE_REF = /^molis-work-evidence\/sha256\/[0-9a-f]{64}$/u;
 /** The fields each kind of request may carry, and no others: where a pull goes is the platform's to decide, never an argument. */
 const REQUEST_FIELDS: Readonly<Record<SourcePullKind, readonly string[]>> = Object.freeze({
   public_feed: ["kind", "operation_id", "source_name", "definition_id", "address", "cursor"],
-  web_query: ["kind", "operation_id", "source_name", "query"],
+  web_query: ["kind", "operation_id", "source_name", "query", "read_pages"],
 });
 const TEXT_FIELD: Readonly<Record<SourcePullKind, { readonly name: string; readonly max: number }>> = Object.freeze({
   public_feed: { name: "definition_id", max: 200 }, web_query: { name: "query", max: 2_000 },
@@ -214,7 +214,10 @@ function checkedRequest(request: unknown): SourcePullRequest {
   const field = TEXT_FIELD[kind as SourcePullKind], text = value[field.name];
   if (typeof text !== "string" || text.length === 0 || text.length > field.max) throw errors.source_pull_request_invalid(`${field.name} 必须是 1 到 ${field.max} 个字符`);
   const base = { operation_id: value.operation_id, source_name: value.source_name };
-  if (kind === "web_query") return { kind, ...base, query: text };
+  if (kind === "web_query") {
+    if (!Number.isSafeInteger(value.read_pages) || (value.read_pages as number) < 1) throw errors.source_pull_request_invalid("read_pages 必须是正整数");
+    return { kind, ...base, query: text, read_pages: value.read_pages as number };
+  }
   const address = value.address;
   if (address !== undefined && (typeof address !== "string" || address.length === 0 || address.length > 2_048)) throw errors.source_pull_request_invalid("address 必须是 1 到 2048 个字符");
   const cursor = value.cursor === undefined ? {} : { cursor: structuredClone(value.cursor) };

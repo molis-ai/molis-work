@@ -2136,7 +2136,8 @@ for (const change of ["configure", "delete", "cancel", "revoke"] as const) {
 }
 
 
-// QEA-73: the real Feed Runtime consumer uses the same public plan and AnySearch transport, not a fabricated pull receipt.
+// QEA-73: the real Feed Runtime consumer uses the same public plan, the default web search source (the built-in AnySearch transport here)
+// and the public link reader for the result page (113-5 ⑥), not a fabricated pull receipt.
 test("QEA-73 a Runtime Feed pulls a web query through SourcePull and replays without repeated network or writes", { timeout: 30_000 }, async t => {
   const seen = scriptAnysearchNetwork(t, { system: "1.1.1.1", proxy: false });
   const f = await platform(t, { ledger: true });
@@ -2146,7 +2147,7 @@ test("QEA-73 a Runtime Feed pulls a web query through SourcePull and replays wit
   const input = { source_id: registered.source.source_id, idempotency_key: "qea73-web-query" };
   const result = await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, input) as { created: number; run: { phase: string; outcome: string } };
   assert.deepEqual([result.created, result.run.phase, result.run.outcome], [1, "terminal", "completed"]);
-  assert.deepEqual(seen.calls, ["search", "extract"]);
+  assert.deepEqual(seen.calls, ["search", "page"]);
   assert.equal(f.holds().length, 1);
   assert.ok(f.bodies().has(f.holds()[0]!.content_ref), "the real platform wrote the retained source body");
   const counts = () => [f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", input.source_id),

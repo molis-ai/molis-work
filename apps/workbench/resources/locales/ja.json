@@ -8036,6 +8036,7 @@
     "workbench.settings-web-search.by-you": "あなた",
     "workbench.settings-web-search.by-agent": "アシスタントまたはAI",
     "workbench.settings-web-search.by-client": "外部クライアント",
+    "workbench.settings-web-search.by-plugin": "プラグインのソース同期",
     "workbench.settings-web-search.switched": "以降の検索には{name}を使用します。実行中の検索は元のソースのまま続きます。",
     "workbench.settings-web-search.connect-more": "検索対応サービスを連携",
     "workbench.settings-plugins.integration-id-taken": "宣言されたサービスまたは連携 ID が別のプラグインと重複しています（Molis Work のアップデートで追加されたものとの衝突が大半です）。再試行しても起動できないため、アンインストールするか、公開元による ID の変更をお待ちください。",

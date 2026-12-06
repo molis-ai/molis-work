@@ -43,7 +43,8 @@ function sourceRow(source: WebSearchSourceView, usable: boolean): string {
 function lastUse(view: WebSearchSettingsView): string {
   const use = view.last_use;
   if (!use) return uiText("workbench.settings-web-search.never");
-  const who = use.audience === "user" ? "workbench.settings-web-search.by-you" : use.audience === "mcp" ? "workbench.settings-web-search.by-client" : "workbench.settings-web-search.by-agent";
+  const who = use.audience === "user" ? "workbench.settings-web-search.by-you" : use.audience === "mcp" ? "workbench.settings-web-search.by-client"
+    : use.audience === "plugin" ? "workbench.settings-web-search.by-plugin" : "workbench.settings-web-search.by-agent";
   return `${escapeHtml(sourceName(use))} · ${format.date(use.used_at, "relative")} · ${uiText(who)}`;
 }
 

@@ -4,7 +4,7 @@ import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/pl
 import type { WebSearchDriver } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
 import { isMaterialProxyConfigurationError } from "@molis-ai/molis-work-contracts/services/materials";
 import {
-  WEB_SEARCH_BUILTIN_SOURCE, WEB_SEARCH_MAX_RESULTS, type WebSearchQueryResponse, type WebSearchResult, type WebSearchSettingsView,
+  WEB_SEARCH_BUILTIN_SOURCE, type WebSearchQueryResponse, type WebSearchResult, type WebSearchSettingsView,
   type WebSearchSourceView,
 } from "@molis-ai/molis-work-contracts/services/web-search";
 import { controlledConnectorFetch } from "@molis-ai/molis-work-plugin-sdk";
@@ -99,7 +99,8 @@ interface SearchCall {
 export async function runWebSearch(home: string, input: { query: string; count?: number }, call: SearchCall): Promise<WebSearchQueryResponse> {
   const query = input.query.trim();
   if (query.length < 2) throw webSearchErrors.query_invalid("搜索词至少两个字");
-  const count = Math.max(1, Math.min(WEB_SEARCH_MAX_RESULTS, Math.trunc(input.count ?? 5)));
+  // How many results is the caller's to say; the platform cuts nothing. A service whose own API returns fewer is answered with what it returned.
+  const count = Math.max(1, Math.trunc(input.count ?? 5));
   const chosen = readWebSearchDefault(home);
   const source = chosen === WEB_SEARCH_BUILTIN_SOURCE ? builtin : findSource(home, chosen, await searchServices(home));
   if (!source) throw webSearchErrors.source_unusable("默认的网页搜索来源已经不在了：去设置的「网页搜索」换一个，不会自动改用别的来源");

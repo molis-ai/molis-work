@@ -102,7 +102,7 @@ Schedule 的提醒在项目动作目录直接注册，Scheduler 装配时绑定�
 
 ## 公共搜索与证据
 
-`createSearchEvidenceRuntime` 装配 SEL 的公共 web query、可信身份、intent 持久化和 Storage 正文端口；关闭时取消并等待在途操作和传输，再由数据库所有者关闭连接。`createSourcePullRuntime` 注入 RSS Runtime、来源路由、条件请求游标和 receipt。到 AnySearch 的出站只有一条：`anysearch-transport.ts`，由 `createSearchEvidenceRuntime` 默认装配，Feed 的网页搜索用它；平台默认网页搜索的内置来源也直接经它发一次 search（`connector-web-search.ts`，不建 SEL 运行时）（固定主机、只连公网地址并钉住、请求 64 KiB 与响应 1 MiB 上限、不跟随跳转；主机名经 `resolveModelHostname`，系统解析返回 198.18/15 假地址且设了代理变量时向本机配置的 DNS 核验目标的 A 和 AAAA 记录）。SEL 自带的钉死 HTTPS 宿主不再使用，`tests/anysearch-single-owner.test.ts` 守着这一点。搜索意图只用 `search-store-v1` 一个命名空间；现有账本缺少原密钥或认证失败即拒绝，不切换命名空间绕过。正文只认 Storage 的现行目录与单密钥，不就地迁移。
+SEL（搜索证据层）只服务公开订阅：`createSourcePullRuntime` 装配 RSS Runtime、来源路由、条件请求游标、receipt、可信身份、intent 持久化和 Storage 正文端口；关闭时取消并等待在途操作和传输，再由数据库所有者关闭连接。插件的网页查询（`services.sourcePull` 的 `web_query`）不走 SEL（113-5 ⑥，B-15）：`web-query-pull.ts` 经平台默认网页搜索的同一入口 `runWebSearch`（本人选的默认来源，和 `web_search.query@1` 同一个 `WebSearchDriver`）搜一次，再用宿主的公网「读取链接」读取器 `readMaterialSource`（C-04：只连公网地址，每次跳转重新核对）读前几条结果的网页正文；读几条由插件在请求里自己声明（`read_pages`，Feed 声明 3），平台不写死；每份正文先经 `run.hold` 告诉插件再落盘，不留检索记录。到 AnySearch 的出站只有一条：`anysearch-transport.ts`，平台默认网页搜索的内置来源经它发一次 search（`connector-web-search.ts`，不建 SEL 运行时）（固定主机、只连公网地址并钉住、请求 64 KiB 与响应 1 MiB 上限、不跟随跳转；主机名经 `resolveModelHostname`，系统解析返回 198.18/15 假地址且设了代理变量时向本机配置的 DNS 核验目标的 A 和 AAAA 记录）。SEL 自带的钉死 HTTPS 宿主不再使用，`tests/anysearch-single-owner.test.ts` 守着这一点。搜索意图只用 `search-store-v1` 一个命名空间；现有账本缺少原密钥或认证失败即拒绝，不切换命名空间绕过。正文只认 Storage 的现行目录与单密钥，不就地迁移。
 
 The workbench paste field binds one exact URL to its installation and direct human call. The Host queue preserves the registered user action for that request. The reader pins every hop, accepts loopback answers only for explicit loopback hosts, and returns the upstream HTTP status. Plugin self-calls and discovered links use the public-address policy. Material reads and AnySearch honor the system HTTP(S) proxy and `NO_PROXY`. A SOCKS-only route returns a localized proxy configuration error before dispatch. See [Network access](../../docs/platform/NETWORK.en.md).
 
@@ -169,7 +169,7 @@ Host构造或Web工厂在创建资源后抛错时，异常带不可枚举的 `cl
 
 Memory 形成复用登记的 `memory.extract` 与唯一 HostTextGeneration，由 SDK `memory-extractor` 槽调用。Service 一次冻结已授权上下文与目标槽，Host 不再次选目标版本；模型仅选择槽号和来源编号，task 只能收窄，suggested basis 不授予晋升。学习目前只开 `run-end`，实际槽按当前 consumer/plugin 许可类别求交；144 槽上限覆盖个人/项目各四类的三个创建位与最多三十条跨四类纠正目标，整次最多三条，不按槽循环调模型。已装 extractor 的 App 配置以 655360 字符/16384 节点容纳形成输入：真实 30 条可读、接近 4 KiB 条件元数据的记忆形成 144 槽约 535379 字符/5480 节点；剩余额度容纳来源身份和固定包装。它不是网络字节或 token 限额，SDK 默认、单条元数据 4096、产品正文及深度约束不变；超界仍拒绝，不截断目标。模型只收到本次 dN 槽、mN 正式条目、pN 待审条目的无损短编号，按目标分组的 kind→槽数组不重复长引用，未知编号拒绝。Service 的进程内 `validate_context` 在真实派发前按原 ref/version 复核正式 task-read 与候选管理许可，变化即拒发，不重新选正文；`none` 不调用它。学习用途的候选管理许可独立于 task_recall，但仍要求 enabled/form/learn_from_work 与当前 consumer 许可；不扩大正式记忆读取。保留当前调用的 signal；旧 learning 编排不再直接生成或自动 propose。
 
-只有工作室与搜索资源全部关闭后才移出登记和删除目录。失败保留 live 删除钩子与未关闭资源，公开 Host.close 的同次并发与成功后重复调用返回同一 Promise；搜索组合直接拥有 query transport 的清理，避免 SEL 缓存一次关闭失败后无法重试；SEL 内部终端故障仍保留失败和资源，不假称清理成功。回归：`tests/search-evidence-runtime.test.ts`。
+只有工作室与搜索资源全部关闭后才移出登记和删除目录。失败保留 live 删除钩子与未关闭资源，公开 Host.close 的同次并发与成功后重复调用返回同一 Promise；来源拉取组合直接拥有 RSS 传输的清理，避免 SEL 缓存一次关闭失败后无法重试；SEL 内部终端故障仍保留失败和资源，不假称清理成功。回归：`tests/search-evidence-runtime.test.ts`。
 
 助理每轮的未完成接入材料由 `src/assistant/assistant-setup-material.ts` 从接入 owner 读取，按当前 actor、会话、项目和读取授权筛选；只给公开状态、意图修订及实际旧等待撤回结果，不带凭据、不决定保留/取消。新消息后的暂缓与等待撤回仍分别由连接 owner 和 SDK 负责。回归：`tests/assistant-connector-business.test.ts`。
 

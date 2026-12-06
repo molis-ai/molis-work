@@ -4,7 +4,8 @@ import { PrologueInferenceError, type PrologueInputImage } from "../inference.js
 
 /**
  * Original bytes stay in Node Host intake; no file tools or workspace roots enter the model session. How many pictures and how large is
- * the caller's (D-30): the only refusal is the runtime's own resource limit (`RESOURCE_LIMIT_EXCEEDED` / `RESOURCE_CAPACITY_FULL`).
+ * the caller's (D-30). What remains is a memory floor Work sets on the runtime (`RUN_MATERIAL_BYTES` in `prologue-frozen.ts`: bytes per
+ * image and per batch, no count), which the runtime enforces as `RESOURCE_LIMIT_EXCEEDED` / `RESOURCE_CAPACITY_FULL`.
  */
 export async function withInferenceImages<T>(runtime: Runtime, images: readonly PrologueInputImage[] | undefined,
   check: () => Promise<void>, operation: (attachments?: readonly ResourceBinding[]) => Promise<T>): Promise<T> {

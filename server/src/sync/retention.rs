@@ -20,7 +20,12 @@ pub(crate) async fn list(req: &Request, db: &D1Database, space: &str) -> ApiResu
         json!({"items":rows.iter().take(20).collect::<Vec<_>>(),"more":rows.len()>20,"next":rows.get(19).map(|row|row["revision"].clone())}),
     )
 }
-pub(crate) async fn restore(req: &mut Request, db: &D1Database, space: &str) -> ApiResult<Value> {
+pub(crate) async fn restore(
+    req: &mut Request,
+    db: &D1Database,
+    space: &str,
+    limit: i64,
+) -> ApiResult<Value> {
     let value = body(req).await?;
     fields(
         &value,
@@ -46,7 +51,7 @@ pub(crate) async fn restore(req: &mut Request, db: &D1Database, space: &str) -> 
     }
     let row=db.prepare("SELECT e.value,e.attachments FROM sync_events e WHERE e.space=? AND e.namespace=? AND e.key=? AND e.revision<? AND e.value<>'null' AND e.action<>'archive' AND EXISTS(SELECT 1 FROM sync_events d WHERE d.space=e.space AND d.namespace=e.namespace AND d.key=e.key AND d.revision=? AND d.value='null') ORDER BY e.revision DESC LIMIT 1")
         .bind(&[space.into(),namespace.into(),key.into(),JsValue::from_f64(revision as f64),JsValue::from_f64(revision as f64)])?.first::<Value>(None).await?.ok_or(Failure(404,"SYNC_RECOVERY_MISSING"))?;
-    super::mutation::restore(db, space, &value, &row, revision, None).await
+    super::mutation::restore(db, space, limit, &value, &row, revision, None).await
 }
 pub(crate) async fn purge(req: &mut Request, db: &D1Database, space: &str) -> ApiResult<Value> {
     let value = body(req).await?;

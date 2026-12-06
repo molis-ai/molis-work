@@ -14,9 +14,6 @@ import {
 } from "@molis-ai/molis-work-storage";
 
 function invalid(): never { throw syncError("invalid", "角色草稿同步数据不合法"); }
-function limit(value: unknown): void {
-  if (Buffer.byteLength(JSON.stringify(value)) > 100000000) throw syncError("limit", "角色草稿超过账号容量上限（100 MB）");
-}
 function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) invalid();
   return value as Record<string, unknown>;
@@ -94,7 +91,6 @@ export function createCharactersReplica(db: DatabaseSync, actorId: string, conte
       if (row.owner_actor_id !== actorId) throw syncError("scope", "角色标识已属于另一位用户");
       const record = parseRecord(JSON.parse(row.record), id, actorId);
       const value = { format: 1, spaceId: context.spaceId, record };
-      limit(value);
       return value;
     },
     apply(key, value) {
@@ -107,7 +103,6 @@ export function createCharactersReplica(db: DatabaseSync, actorId: string, conte
         db.prepare("DELETE FROM character_records WHERE character_id=? AND owner_actor_id=?").run(id, actorId);
         return;
       }
-      limit(value);
       const wire = object(value);
       exactOptional(wire, ["format", "spaceId", "record"]);
       if (wire.format !== 1 || wire.spaceId !== context.spaceId) invalid();

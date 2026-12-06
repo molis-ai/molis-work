@@ -46,7 +46,6 @@ function owner(db:ReplicaDatabase,context:Context,projectId:string,definition:Sy
    * tables and columns it carries, and `extras` for the rest. What it lacks is filled from this device's own copy on apply.
    */
   const received=(value:unknown)=>{
-    if(Buffer.byteLength(JSON.stringify(value))>100000000)throw replicaError('replica_limit');
     const given=receiveProjectSections(value,parts,{spaceId:context.spaceId,projectId},{invalid:refuse,mismatch:()=>{throw replicaError('replica_scope_mismatch');}},journal?['journal']:[]);
     const copy={...PROJECT_SECTIONS_INLINE_ENCODING,spaceId:context.spaceId,project:{id:projectId,title:given.title},facts:given.facts,...(journal?{journal:journal.validate(given.fields.journal)}:{})};
     return {copy,facts:given.facts,extras:given.extras};

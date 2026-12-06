@@ -31,7 +31,7 @@ pub(crate) async fn head_part(
 }
 
 /// Ordered chunk SHA-256 manifest digest binding total byte size and exact per-part checksums.
-pub(crate) async fn parts_manifest_digest(size: usize, checksums: &[&str]) -> ApiResult<String> {
+pub(crate) async fn parts_manifest_digest(size: u64, checksums: &[&str]) -> ApiResult<String> {
     let mut manifest = format!("molis-blob-parts:v1\n{size}\n");
     for part in checksums {
         manifest.push_str(part);

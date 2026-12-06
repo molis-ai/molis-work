@@ -12,11 +12,12 @@ CREATE TABLE sync_policy (
   namespaces TEXT NOT NULL
 );
 CREATE TABLE sync_blobs (
-  space TEXT NOT NULL,digest TEXT NOT NULL,size INTEGER NOT NULL CHECK(size>0 AND size<=100000000),
+  space TEXT NOT NULL,digest TEXT NOT NULL,size INTEGER NOT NULL CHECK(size>0),
   ready INTEGER NOT NULL DEFAULT 0 CHECK(ready IN (0,1)),
   generation TEXT NOT NULL DEFAULT (lower(hex(randomblob(16)))),
   created_at INTEGER NOT NULL DEFAULT (unixepoch()*1000),
   deleting INTEGER NOT NULL DEFAULT 0 CHECK(deleting IN (0,1)),
+  admission_limit INTEGER NOT NULL DEFAULT 0 CHECK(admission_limit>=0),
   PRIMARY KEY(space,digest),UNIQUE(space,digest,generation)
 );
 CREATE INDEX sync_blobs_gc ON sync_blobs(deleting,created_at);
@@ -25,7 +26,7 @@ CREATE TABLE sync_blob_parts (
   PRIMARY KEY(space,digest,part),FOREIGN KEY(space,digest,generation) REFERENCES sync_blobs(space,digest,generation)
 );
 CREATE TRIGGER sync_blob_admission BEFORE INSERT ON sync_blobs BEGIN
-  SELECT CASE WHEN COALESCE((SELECT used_bytes FROM sync_usage WHERE space=NEW.space),0)>100000000-NEW.size
+  SELECT CASE WHEN COALESCE((SELECT used_bytes FROM sync_usage WHERE space=NEW.space),0)>NEW.admission_limit-NEW.size
     THEN RAISE(ABORT,'SYNC_QUOTA_EXCEEDED') END;
 END;
 CREATE TRIGGER sync_blob_charge AFTER INSERT ON sync_blobs BEGIN
@@ -63,6 +64,7 @@ CREATE TABLE sync_events (
   created_at INTEGER NOT NULL DEFAULT (unixepoch()*1000),
   content_bytes INTEGER GENERATED ALWAYS AS (CASE WHEN value='null' THEN 0 ELSE length(CAST(value AS BLOB)) END) STORED,
   policy_revision INTEGER NOT NULL,
+  admission_limit INTEGER NOT NULL DEFAULT 0 CHECK(admission_limit>=0),
   CHECK(length(CAST(value AS BLOB))<=524288),
   UNIQUE(space, namespace, operation),
   UNIQUE(space,namespace,key,revision)
@@ -120,7 +122,7 @@ CREATE TRIGGER sync_events_validate BEFORE INSERT ON sync_events BEGIN
         AND b.size=json_extract(ref.value,'$.size') AND b.ready=1 AND b.deleting=0
     )
   ) THEN RAISE(ABORT,'SYNC_BLOB_NOT_READY') END;
-  SELECT CASE WHEN NEW.content_bytes>0 AND COALESCE((SELECT used_bytes FROM sync_usage WHERE space=NEW.space),0)>100000000-NEW.content_bytes
+  SELECT CASE WHEN NEW.content_bytes>0 AND COALESCE((SELECT used_bytes FROM sync_usage WHERE space=NEW.space),0)>NEW.admission_limit-NEW.content_bytes
     THEN RAISE(ABORT, 'SYNC_QUOTA_EXCEEDED') END;
 END;
 CREATE TRIGGER sync_events_commit AFTER INSERT ON sync_events BEGIN

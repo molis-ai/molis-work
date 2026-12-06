@@ -100,12 +100,13 @@ async fn reserve(
     space: &str,
     digest: &str,
     size: i64,
+    limit: i64,
     namespace: &str,
 ) -> ApiResult<Value> {
-    require((1..=100000000).contains(&size), 400, "INVALID_BLOB_SIZE")?;
+    require(size > 0, 400, "INVALID_BLOB_SIZE")?;
     let selection = policy_store::SELECT_ENABLED;
-    let insert = db.prepare(format!("INSERT INTO sync_blobs(space,digest,size) SELECT ?,?,? WHERE NOT EXISTS(SELECT 1 FROM sync_blobs WHERE space=? AND digest=?) AND EXISTS({selection})"))
-        .bind(&[space.into(), digest.into(), JsValue::from_f64(size as f64), space.into(), digest.into(), space.into(), namespace.into()])?;
+    let insert = db.prepare(format!("INSERT INTO sync_blobs(space,digest,size,admission_limit) SELECT ?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM sync_blobs WHERE space=? AND digest=?) AND EXISTS({selection})"))
+        .bind(&[space.into(), digest.into(), JsValue::from_f64(size as f64), JsValue::from_f64(limit as f64),space.into(), digest.into(), space.into(), namespace.into()])?;
     let state = BlobKey {
         space,
         digest,
@@ -142,9 +143,9 @@ async fn complete(
     if row["ready"] == 1 {
         return Ok(json!({"ready":true}));
     }
-    let size = integer(row, "size")? as usize;
+    let size = integer(row, "size")? as u64;
     let parts = &state.parts;
-    let expected_count = size.div_ceil(store::CHUNK);
+    let expected_count = size.div_ceil(store::CHUNK as u64) as usize;
     require(parts.len() == expected_count, 409, "SYNC_BLOB_INCOMPLETE")?;
     let generation = string(row, "generation", 32)?;
     let mut checksums = Vec::with_capacity(expected_count);
@@ -166,7 +167,7 @@ async fn complete(
         store::head_part(
             bucket,
             store::key(space, digest, generation, 0, checksums[0]),
-            size,
+            size as usize,
         )
         .await?;
     } else {
@@ -180,7 +181,8 @@ async fn complete(
         )?;
         let (stream, writer) = digest::hasher()?;
         for (index, checksum) in checksums.iter().enumerate() {
-            let expected_size = (size - index * store::CHUNK).min(store::CHUNK);
+            let expected_size =
+                (size - index as u64 * store::CHUNK as u64).min(store::CHUNK as u64) as usize;
             let bytes =
                 store::read(bucket, space, digest, generation, index as i64, checksum).await?;
             require(bytes.len() == expected_size, 409, "SYNC_BLOB_INCOMPLETE")?;
@@ -227,14 +229,14 @@ async fn chunk(
     };
     let state = key.snapshot(db, None, Parts::One(part)).await?;
     let row = state.visible()?;
-    let size = integer(row, "size")? as usize;
+    let size = integer(row, "size")? as u64;
     require(
-        part >= 0 && (part as usize) < size.div_ceil(store::CHUNK),
+        part >= 0 && (part as u64) < size.div_ceil(store::CHUNK as u64),
         400,
         "INVALID_PART",
     )?;
     if req.method() == Method::Put {
-        let expected = (size - part as usize * store::CHUNK).min(store::CHUNK);
+        let expected = (size - part as u64 * store::CHUNK as u64).min(store::CHUNK as u64) as usize;
         let declared = req
             .headers()
             .get("Content-Length")?
@@ -320,6 +322,7 @@ pub(super) async fn handle(
     env: &Env,
     db: &D1Database,
     space: &str,
+    limit: i64,
 ) -> ApiResult<Response> {
     let url = req.url()?;
     let path = url.path();
@@ -350,6 +353,7 @@ pub(super) async fn handle(
                 space,
                 digest_field(&value, "digest")?,
                 integer(&value, "size")?,
+                limit,
                 namespace,
             )
             .await?

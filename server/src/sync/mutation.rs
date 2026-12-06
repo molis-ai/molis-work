@@ -36,11 +36,7 @@ impl<'a> Mutation<'a> {
             fields(reference, &["digest", "size"])?;
             let digest = super::protocol::digest_field(reference, "digest")?;
             require(seen.insert(digest), 400, "INVALID_BLOBS")?;
-            require(
-                (1..=100000000).contains(&integer(reference, "size")?),
-                400,
-                "INVALID_BLOBS",
-            )?;
+            require(integer(reference, "size")? > 0, 400, "INVALID_BLOBS")?;
         }
         let namespace = string(value, "namespace", 2500)?;
         let policy_revision = integer(value, "policyRevision")?;
@@ -76,10 +72,10 @@ impl<'a> Mutation<'a> {
         change_store::replay(db, space, self.namespace, self.operation, &self.fingerprint).await
     }
 
-    pub async fn commit(&self, db: &D1Database, space: &str) -> ApiResult<Value> {
+    pub async fn commit(&self, db: &D1Database, space: &str, limit: i64) -> ApiResult<Value> {
         // A new event returns its revision from the guarded insert. Only replays
         // need to load and verify the original fingerprint, even after pruning.
-        let inserted = change_store::prepare_insert(db, space, self)?
+        let inserted = change_store::prepare_insert(db, space, self, limit)?
             .first::<i64>(Some("revision"))
             .await;
         let revision = match inserted {
@@ -103,10 +99,11 @@ pub(super) async fn commit_batch(
     db: &D1Database,
     space: &str,
     mutations: &[Mutation<'_>],
+    limit: i64,
 ) -> ApiResult<Value> {
     let mut statements = Vec::with_capacity(2 * mutations.len());
     for m in mutations {
-        statements.push(change_store::prepare_insert(db, space, m)?);
+        statements.push(change_store::prepare_insert(db, space, m, limit)?);
         statements.push(
             db.prepare(
                 "SELECT revision FROM sync_receipts WHERE space=? AND namespace=? AND operation=?",
@@ -178,6 +175,7 @@ fn write_failure(text: &str) -> Failure {
 pub(super) async fn restore(
     db: &D1Database,
     space: &str,
+    limit: i64,
     request: &Value,
     row: &Value,
     base: i64,
@@ -194,7 +192,7 @@ pub(super) async fn restore(
     });
     Mutation::parse(&input, "restore", source)
         .await?
-        .commit(db, space)
+        .commit(db, space, limit)
         .await
 }
 

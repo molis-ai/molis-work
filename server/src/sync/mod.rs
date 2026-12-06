@@ -1,4 +1,5 @@
 mod access;
+mod billing;
 mod blob_store;
 mod blobs;
 mod change_store;

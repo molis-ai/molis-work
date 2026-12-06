@@ -9,6 +9,7 @@
   "ratelimits": [{"name": "SYNC_RATE_LIMIT", "namespace_id": "471982702", "simple": {"limit": 600, "period": 60}}],
   "routes": [{"pattern": "work.test.molis.ai", "custom_domain": true}],
   "vars": {
+    "BILLING_ORIGIN": "https://billing.test.molis.ai",
     "AUTH_ORIGIN": "https://auth.test.molis.ai",
     "APPLICATION_ID": "molis-work-staging-app",
     "DEPLOYMENT_MODE": "cloud",

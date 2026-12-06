@@ -30,25 +30,30 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
     if url.path() == "/health" && req.method() == Method::Get {
         return Ok(Response::from_json(&json!({"ok":true}))?);
     }
-    let Access { db, space, cleanup } = access::authorize(&req, &url, &env, trace).await?;
+    let Access {
+        db,
+        space,
+        cleanup,
+        limit,
+    } = access::authorize(&req, &url, &env, trace).await?;
     if url.path().starts_with("/v1/blobs/") {
         trace.enter("blobs");
-        return blobs::handle(&mut req, &env, &db, &space).await;
+        return blobs::handle(&mut req, &env, &db, &space, limit).await;
     }
     if url.path().starts_with("/v1/history") {
         trace.enter("history");
-        return history::handle(&mut req, &db, &space, cleanup).await;
+        return history::handle(&mut req, &db, &space, cleanup, limit).await;
     }
     trace.enter("dispatch");
     let value = match (req.method(), url.path()) {
-        (Method::Get, "/v1/round") => round::read(&db, &space, trace).await,
+        (Method::Get, "/v1/round") => round::read(&db, &space, limit, trace).await,
         (Method::Get, "/v1/policy") => {
             trace.enter("policy.read");
             policy_store::read(&db, &space).await
         }
         (Method::Get, "/v1/quota") => {
             trace.enter("quota.read");
-            quota::read(&db, &space).await
+            quota::read(&db, &space, limit).await
         }
         (Method::Get, "/v1/quota/breakdown") => {
             trace.enter("quota.breakdown");
@@ -64,7 +69,7 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
         }
         (Method::Post, "/v1/trash/restore") => {
             trace.enter("trash.restore");
-            retention::restore(&mut req, &db, &space).await
+            retention::restore(&mut req, &db, &space, limit).await
         }
         (Method::Post, "/v1/trash/purge") => {
             trace.enter("trash.purge");
@@ -110,7 +115,7 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
                 }
                 trace.enter("changes.commit_batch");
                 return Ok(Response::from_json(
-                    &mutation::commit_batch(&db, &space, &mutations).await?,
+                    &mutation::commit_batch(&db, &space, &mutations, limit).await?,
                 )?);
             }
             let mutation = mutation::Mutation::parse(&input, "write", None).await?;
@@ -125,10 +130,10 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
                 })
                 .transpose()?;
             trace.enter("changes.commit");
-            let mut receipt = mutation.commit(&db, &space).await?;
+            let mut receipt = mutation.commit(&db, &space, limit).await?;
             if let Some(after) = cursor {
                 trace.enter("changes.followup");
-                match changes::followup(&db, &space, mutation.namespace, after).await {
+                match changes::followup(limit, &db, &space, mutation.namespace, after).await {
                     Ok(snapshot) => receipt["followup"] = snapshot,
                     // An old receipt can still be replayed after deselection. It
                     // confers no access to the now-disabled stream.

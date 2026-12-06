@@ -4,16 +4,16 @@ use worker::D1Database;
 
 pub(super) const READ: &str = "SELECT used_bytes FROM sync_usage WHERE space=?";
 
-pub(crate) async fn read(db: &D1Database, space: &str) -> ApiResult<Value> {
+pub(crate) async fn read(db: &D1Database, space: &str, limit: i64) -> ApiResult<Value> {
     let row = db
         .prepare(READ)
         .bind(&[space.into()])?
         .first::<Value>(None)
         .await?;
-    decode(row.as_ref())
+    decode(row.as_ref(), limit)
 }
 
-pub(super) fn decode(row: Option<&Value>) -> ApiResult<Value> {
+pub(super) fn decode(row: Option<&Value>, limit: i64) -> ApiResult<Value> {
     let used = match row {
         Some(row) => row["used_bytes"]
             .as_i64()
@@ -21,7 +21,7 @@ pub(super) fn decode(row: Option<&Value>) -> ApiResult<Value> {
             .ok_or(Failure(503, "INVALID_STORAGE"))?,
         None => 0,
     };
-    Ok(json!({"limitBytes":100000000,"usedBytes":used}))
+    Ok(json!({"limitBytes":limit,"usedBytes":used}))
 }
 
 /// On-demand accounting only. Idle round summaries never scan event or blob references.

@@ -7,7 +7,6 @@ import { replicaError } from './project-replication-errors.js';
 const CHUNKED_CONTENT_ENCODING = { format: 2 } as const;
 
 const PART_BYTES = 1024 * 1024;
-const MAX_BYTES = 100000000;
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw replicaError('replica_invalid');
@@ -37,7 +36,6 @@ export function createProjectChunkedContent(spaceId: string, projectId: (key: st
       present(value, ['format', 'spaceId', 'project', 'facts', 'journal']);
       if (value.format !== PROJECT_SECTIONS_INLINE_ENCODING.format) throw replicaError('replica_invalid');
       const bytes = Buffer.from(JSON.stringify(value));
-      if (bytes.length > MAX_BYTES) throw replicaError('replica_limit');
       if (bytes.length <= 64 * 1024) return { value: input, blobs: [] };
       const parts: SyncBlobReference[] = [], blobs = new Map<string, SyncBlobSource>();
       for (let offset = 0; offset < bytes.length; offset += PART_BYTES) {
@@ -58,7 +56,7 @@ export function createProjectChunkedContent(spaceId: string, projectId: (key: st
       if (value.format !== CHUNKED_CONTENT_ENCODING.format) throw replicaError('replica_invalid');
       const content = record(value.content);
       exact(content, ['size', 'digest', 'parts']);
-      if (!Number.isSafeInteger(content.size) || Number(content.size) <= 64 * 1024 || Number(content.size) > MAX_BYTES || typeof content.digest !== 'string' || !/^[a-f0-9]{64}$/.test(content.digest) || !Array.isArray(content.parts) || content.parts.length !== Math.ceil(Number(content.size) / PART_BYTES)) throw replicaError('replica_invalid');
+      if (!Number.isSafeInteger(content.size) || Number(content.size) <= 64 * 1024 || typeof content.digest !== 'string' || !/^[a-f0-9]{64}$/.test(content.digest) || !Array.isArray(content.parts) || content.parts.length !== Math.ceil(Number(content.size) / PART_BYTES)) throw replicaError('replica_invalid');
       // Validate the entire manifest before reading even its first part.
       const parts = content.parts.map((part: unknown, index: number): SyncBlobReference => {
         const ref = record(part); exact(ref, ['digest', 'size']);

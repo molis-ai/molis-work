@@ -11,5 +11,5 @@
   "build": {"command":"node build.mjs", "watch_dir": ["src", "../../server/src"]},
   "d1_databases": [{"binding":"DB","database_name":"molis-work-sync-production","database_id":"00000000-0000-0000-0000-000000000000","migrations_dir":"../../server/migrations"}],
   "r2_buckets": [{"binding":"FILES","bucket_name":"configure-private-sync-bucket"}],
-  "vars": {"DEPLOYMENT_MODE":"cloud","AUTH_ORIGIN":"https://configure-auth.example.invalid","APPLICATION_ID":"configure-molis-work-application-id","SYNC_WRITE_MODE":"read-write"}
+  "vars": {"DEPLOYMENT_MODE":"cloud","BILLING_ORIGIN":"https://configure-billing.example.invalid","AUTH_ORIGIN":"https://configure-auth.example.invalid","APPLICATION_ID":"configure-molis-work-application-id","SYNC_WRITE_MODE":"read-write"}
 }

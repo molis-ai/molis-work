@@ -134,7 +134,7 @@ test('trigger-maintained references, shared quota categories and account-scoped 
   const {call, sql} = await fixture(t);
   const digest = hash('occupied'), ref = {digest, size: 8};
   for (const user of ['alice', 'bob']) {
-    sql.prepare("INSERT INTO sync_blobs(space,digest,size,ready) VALUES (?,?,8,1)").run(space(user), digest);
+    sql.prepare("INSERT INTO sync_blobs(admission_limit,space,digest,size,ready) VALUES (5368709120,?,?,8,1)").run(space(user), digest);
     const write = async m => {
       const res = await call('/v1/changes', m, {user});
       assert.equal(res.status, 200);

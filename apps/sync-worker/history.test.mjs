@@ -19,7 +19,7 @@ async function file(f,text='unique retained bytes'){
 }
 async function old(f,operation,key,value,base=0,action='write',attachments=[]){
  const fingerprint=createHash('sha256').update(JSON.stringify([key,base,value,attachments,action])).digest('hex');
- await f.db.prepare("INSERT INTO sync_events(space,namespace,operation,key,base,value,attachments,policy_revision,fingerprint,action,created_at) VALUES (?,?,?,?,?,?,?,1,?,?,unixepoch()*1000-2678400000)")
+ await f.db.prepare("INSERT INTO sync_events(admission_limit,space,namespace,operation,key,base,value,attachments,policy_revision,fingerprint,action,created_at) VALUES (5368709120,?,?,?,?,?,?,?,1,?,?,unixepoch()*1000-2678400000)")
   .bind(f.space('alice'),f.namespace,operation,key,base,JSON.stringify(value),JSON.stringify(attachments),fingerprint,action).run();
  return (await f.db.prepare('SELECT revision FROM sync_receipts WHERE space=? AND namespace=? AND operation=?').bind(f.space('alice'),f.namespace,operation).first()).revision;
 }
@@ -148,7 +148,7 @@ test('F-modules-server-29/31 24h folded retention keeps accurate retainedAt and 
  const now=Date.now();
  const seedAt=async(operation,base,value,createdAt)=>{
   const fingerprint=createHash('sha256').update(JSON.stringify(['folded-doc',base,value,[],'write'])).digest('hex');
-  await f.db.prepare("INSERT INTO sync_events(space,namespace,operation,key,base,value,attachments,policy_revision,fingerprint,action,created_at) VALUES (?,?,?,?,?,?,?,1,?,'write',?)")
+  await f.db.prepare("INSERT INTO sync_events(admission_limit,space,namespace,operation,key,base,value,attachments,policy_revision,fingerprint,action,created_at) VALUES (5368709120,?,?,?,?,?,?,?,1,?,'write',?)")
    .bind(f.space('alice'),f.namespace,operation,'folded-doc',base,JSON.stringify(value),'[]',fingerprint,createdAt).run();
   return (await f.db.prepare("SELECT revision FROM sync_heads WHERE space=? AND namespace=? AND key='folded-doc'").bind(f.space('alice'),f.namespace).first()).revision;
  };

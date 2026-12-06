@@ -13,7 +13,7 @@ import type { JsonValue } from "../platform/json.js";
 import { SETTINGS_CONSEQUENCES, SETTINGS_LAYERS, SETTINGS_SOURCES, type SettingConsequence, type SettingLayer, type SettingSource } from "../platform/settings.js";
 import { LOCALE_TAG, OWNED_TEXT_REF_SCHEMA, TEXT_REF_SCHEMA, type OwnedTextRef, type TextRef } from "../platform/ui-text.js";
 
-/** Public drafts and adoption records. Signed scene packages and three-way upgrades belong to batch 45. */
+/** Public drafts and adoption records. Scene packages and three-way upgrades belong to batch 45. */
 export const servicesBlueprintsContract = {
   contractId: "io.molis.work.service.blueprints.v1",
   kind: "service",

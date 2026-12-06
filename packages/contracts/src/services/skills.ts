@@ -282,8 +282,7 @@ export interface SkillImportConfirmResult {
 
 /**
  * The package a person's own Skills are kept in (specs/prologue-strategies/skill.md §10, batch 41: 「在设置里写自己的技能」): one content
- * plugin per scope, signed with this Home's publisher identity and installed as an import is, so a Skill written here is treated as one
- * imported from this machine. Saving a Skill makes the package's next version; nothing else is kept. Each scope has its own id: a
+ * plugin per scope, installed as an import is and marked as this machine's own source. Saving a Skill makes the package's next version; nothing else is kept. Each scope has its own id: a
  * plugin id keeps the scope it was first installed in, so one id for both would shut the second scope out for good.
  */
 export const SKILL_AUTHORED_PLUGIN_UUIDS = { home: "03db94f7-0211-4f62-809a-b8ef9a4613f2", project: "978bc2cb-d5b5-4cbf-b379-479a02c7808a" } as const satisfies Record<SkillScope, string>;
@@ -519,7 +518,7 @@ export interface SkillTrialRunRequest {
   expected_revision: number;
   case_id: string;
 }
-/** One version of one of the person's own Skills, read from the scope's signed releases: nothing keeps a second history. */
+/** One version of one of the person's own Skills, read from the scope's releases: nothing keeps a second history. */
 export interface SkillVersion {
   version: number;
   fields: SkillAuthoredFields;

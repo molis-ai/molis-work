@@ -53,6 +53,7 @@ export const pluginInstallActions = {
       bundled: { type: "object", properties: { plugin_id: { type: "string", minLength: 1, maxLength: 200 }, package_digest: { type: "string", minLength: 64, maxLength: 64 } }, required: ["plugin_id", "package_digest"] } },
     oneOf: [{ required: ["bundle"] }, { required: ["bundled"] }] },
     output_schema: { type: "object", required: ["preview_id", "name", "runtime_scope", "preview", "publisher", "kept_data_incompatible", "already_installed", "already_installed_here", "replacing_version"], properties: { already_installed: { type: "boolean" }, already_installed_here: { type: "boolean" }, replacing_version: { type: ["string", "null"] }, replacing_author: text,
+      takes_over_uninstalled: { type: "object", required: ["data_kept", "agreements_kept"], properties: { data_kept: { type: "boolean" }, agreements_kept: { type: "boolean" } } },
       preview_id: text, name: text, kept_data_incompatible: { type: "boolean" }, runtime_scope: { enum: ["home", "project"] },
       publisher: { type: "object", required: ["publisher_id"], properties: { publisher_id: text } },
       // The package declares a memory scene this running Molis Work lists only after a restart (BL-b44-coding-scene-enum).
@@ -86,12 +87,12 @@ export const pluginInstallActions = {
     output_schema: { type: "object", required: ["plugin_id", "version"], properties: { plugin_id: text, version: text,
       retained_cleanup_incomplete: { type: "boolean" } } } } } as ActionDefinition<PluginInstallConfirmInput, PluginInstallConfirmResult>,
   homeInstalled: { capability_id: "plugins.home.installed.list", version: 1, operation: "query", action: { ...metadata, scope: "home",
-    title: "查看个人空间里的插件", description: "列出运行在个人空间（所有项目共用）的插件：谁签的名、它要了哪些权限（装上即全部生效）、它在后台常做的事和本人给过的同意，以及它没能启动时的原因。",
+    title: "查看个人空间里的插件", description: "列出运行在个人空间（所有项目共用）的插件：包里写的作者、它要了哪些权限（装上即全部生效）、它在后台常做的事和本人给过的同意，以及它没能启动时的原因。",
     kind: "query", effect: "read", permissions: [PLUGIN_INSTALL_READ],
     input_schema: { type: "object", properties: {} },
     output_schema: { type: "object", required: ["plugins"], properties: { plugins: { type: "array", items: installedView } } } } } as ActionDefinition<Record<string, never>, { plugins: PluginInstalledView[] }>,
   installed: { capability_id: "plugins.installed.list", version: 1, operation: "query", action: { ...metadata, scope: "project",
-    title: "查看项目里装的插件", description: "列出这个项目里装着的插件：谁签的名、它要了哪些权限（含插件自己写的理由和平台对权限的说明）、它在后台常做的事，以及本人给过它的同意（含已撤回的），以及它没能启动时的原因。",
+    title: "查看项目里装的插件", description: "列出这个项目里装着的插件：包里写的作者、它要了哪些权限（含插件自己写的理由和平台对权限的说明）、它在后台常做的事，以及本人给过它的同意（含已撤回的），以及它没能启动时的原因。",
     kind: "query", effect: "read", permissions: [PLUGIN_INSTALL_READ],
     input_schema: { type: "object", properties: {} },
     output_schema: { type: "object", required: ["plugins"], properties: { plugins: { type: "array", items: {

@@ -141,7 +141,7 @@ interface DiscoveredDynamicSettingsPlugin extends DynamicPluginSettingsNavItem {
 
 /**
  * Discover running plugins declaring general `settings_entries` (without a custom `settings-page` UI view),
- * covering both built-in, fixture, and signed third-party sandbox packages uniformly (PEQ-05, P1-1).
+ * covering both built-in, fixture, and installed third-party packages uniformly (PEQ-05, P1-1).
  */
 async function discoverDynamicSettingsPlugins(
   localHost: MolisWorkLocalHost,

@@ -103,8 +103,14 @@ export interface PluginInstallPreviewResult {
   already_installed: boolean;
   already_installed_here: boolean;
   replacing_version: string | null;
-  /** The previous author label, only when the replacement names a different author. */
+  /** The previous author label, only when the replacement (or the uninstalled plugin it takes over from) names a different author. */
   replacing_author?: string;
+  /**
+   * Nothing of this UUID is installed, but an earlier uninstall of it left what the new content would take over: the data the person
+   * chose to keep, or agreements that are still in force (they are kept by plugin UUID, never by content). Only when the content differs
+   * from what was uninstalled; the same bytes coming back are that plugin itself.
+   */
+  takes_over_uninstalled?: { data_kept: boolean; agreements_kept: boolean };
   kept_data_incompatible: boolean;
   preview_id: string;
   name: string;
@@ -277,8 +283,14 @@ export class PluginInstallService {
       return { service_id: service.service_id, title: word(service.title), origins: [...service.origins!], ...(added?.length ? { added } : {}) };
     });
     const replacing = prior && prior.package_digest !== digest ? prior : null;
+    // Uninstalled, other content: what the uninstall kept goes to whoever comes with this UUID, so the person is told the same as for a replacement.
+    const left = !prior && stored?.state === 'uninstalled' && stored.package_digest !== digest ? stored : null;
+    const leftData = left?.retain_private_data === true;
+    const leftAgreements = left ? this.ports.ledger.consents(manifest.plugin_uuid).some(row => row.revoked_at === null) : false;
+    const previous = replacing ?? (leftData || leftAgreements ? left : null);
     const view: PluginInstallPreviewResult = { preview_id, name, runtime_scope, replacing_version: replacing?.version ?? null,
-      ...(replacing && replacing.publisher_id !== manifest.publisher.publisher_id ? { replacing_author: replacing.publisher_id } : {}),
+      ...(previous && previous.publisher_id !== manifest.publisher.publisher_id ? { replacing_author: previous.publisher_id } : {}),
+      ...(!replacing && previous ? { takes_over_uninstalled: { data_kept: leftData, agreements_kept: leftAgreements } } : {}),
       already_installed: prior?.package_digest === digest,
       already_installed_here: here?.record.package_digest === digest, kept_data_incompatible: Boolean(kept.home || kept.project), ...(skills.length ? { skills } : {}), ...(skill_scenes ? { skill_scenes } : {}), ...(requires.length ? { requires } : {}),
       ...(this.ports.sceneAfterRestart?.(manifest.memory_scene) ? { memory_scene_after_restart: true as const } : {}), ...(origins.length ? { origins } : {}),

@@ -70,7 +70,7 @@ export function blueprintProvider(host: BlueprintHostPorts): ActionProviderRegis
     bindActionHandler(a.draftRead, (input, caller) => { assertCurrent(caller); return { draft: store.draft(caller, input.draft_id) }; }),
     bindActionHandler(a.preview, async (input, caller) => {
       assertAdopter(caller);
-      if (input.source.kind !== "draft") throw blueprintsErrors.part_unsupported("已签名场景包的采用尚未开放");
+      if (input.source.kind !== "draft") throw blueprintsErrors.part_unsupported("场景包的采用尚未开放");
       if (input.target.kind === "current_project" && !caller.project_id) throw new ActionError("actions.project_required", "请在项目中查看");
       const draft = store.draft(caller, input.source.draft_id);
       const access = await host.access(caller, input.target.kind === "current_project" ? caller.project_id : null, input.target);

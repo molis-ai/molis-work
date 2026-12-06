@@ -11,7 +11,7 @@ import { directoryWordResolver, hasHostUiText, registeredBuiltinText } from "../
 import { activeLocale, DEFAULT_WEB_LOCALE } from "../web-locale.js";
 
 /**
- * The scenes installed (signed, sandboxed) plugins declare, per project or per Home, set by the installed-plugin host when an
+ * The scenes installed (packaged, sandboxed) plugins declare, per project or per Home, set by the installed-plugin host when an
  * installation runs and cleared when it stops, is disabled, is revoked, or leaves; built-in plugins are read from the generated registry instead.
  */
 const installedScenes = new Map<string, MemoryPluginScene>();

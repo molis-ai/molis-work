@@ -25,9 +25,9 @@ const record = (patch: Partial<PluginInstanceRecord>): PluginInstanceRecord => (
 test("UUID-10 a replacement sheet shows the named author change, inherited access and uninstall option", () => {
   installHostUiText();
   for (const [lang, change, access, uninstall] of [
-    ["zh", "包里写的作者由Calendar Studio变为molis-samples", "包括已登录的外部账号", "先卸载原插件"],
-    ["en", "from Calendar Studio to molis-samples", "data, permissions and connections, including signed-in external accounts", "uninstall the current plugin before installing this package"],
-    ["ja", "作者がCalendar Studioからmolis-samplesに変わります", "ログイン済みの外部アカウントも含まれます", "先に元のプラグインをアンインストール"],
+    ["zh", "包里写的作者由Calendar Studio变为molis-samples", "包括已登录的外部账号", "撤回原插件的同意，再选「卸载并删除数据」"],
+    ["en", "from Calendar Studio to molis-samples", "data, permissions and connections, including signed-in external accounts", "revoke the current plugin’s agreements in plugin settings, then choose “Uninstall and delete data”"],
+    ["ja", "作者がCalendar Studioからmolis-samplesに変わります", "ログイン済みの外部アカウントも含まれます", "同意を取り消し、「アンインストールしてデータ削除」を選んで"],
   ] as const) {
     const board = runWithLocale(lang, () => renderMolisWorkPrimitiveCatalog(undefined, lang, "", undefined, undefined, { section: "install-sheet" }));
     const reviews = board.split(/(?=<div class="mw-platform-area install-sheet" data-install-sheet-specimen=)/u)
@@ -35,7 +35,28 @@ test("UUID-10 a replacement sheet shows the named author change, inherited acces
     assert.ok(reviews.some(card => !card.includes('class="install-sheet__replacement"')), lang + " first install");
     const replacements = reviews.flatMap(card => card.match(/<div class="install-sheet__replacement">([\s\S]*?)<\/div>/u)?.[1] ?? []);
     assert.ok(replacements.length > 0, lang + " replacement review");
-    for (const text of replacements) for (const expected of [change, access, uninstall]) assert.ok(text.includes(expected), expected);
+    const upgrades = replacements.filter(text => text.includes(access));
+    assert.ok(upgrades.length > 0, lang + " replacement of an installed plugin");
+    for (const text of upgrades) for (const expected of [change, uninstall]) assert.ok(text.includes(expected), expected);
+  }
+});
+
+test("UUID-10 other content for an uninstalled UUID says it takes over the kept data and agreements; the same bytes elsewhere join without asking", () => {
+  installHostUiText();
+  for (const [lang, data, agreements, joined] of [
+    ["zh", "它会接手这些数据", "同意仍然有效，也会交给它", "已装过，直接加入本项目"],
+    ["en", "this package takes over that data", "still in force and pass to it", "joins this project as is"],
+    ["ja", "そのデータを引き継ぎます", "このパッケージにも引き継がれます", "そのままこのプロジェクトに追加します"],
+  ] as const) {
+    const board = runWithLocale(lang, () => renderMolisWorkPrimitiveCatalog(undefined, lang, "", undefined, undefined, { section: "install-sheet" }));
+    const reviews = board.split(/(?=<div class="mw-platform-area install-sheet" data-install-sheet-specimen=)/u)
+      .filter(card => card.startsWith('<div class="mw-platform-area install-sheet" data-install-sheet-specimen="review"'));
+    const left = reviews.flatMap(card => card.match(/<div class="install-sheet__replacement">([\s\S]*?)<\/div>/u)?.[1] ?? []).filter(text => text.includes(data));
+    assert.ok(left.length > 0, lang + " uninstalled takeover");
+    for (const text of left) assert.ok(text.includes(agreements) && text.includes("Calendar Studio"), lang + " agreements and author");
+    const elsewhere = reviews.filter(card => card.includes(joined));
+    assert.ok(elsewhere.length > 0, lang + " installed elsewhere");
+    for (const card of elsewhere) assert.ok(!card.includes("install-tile"), lang + " nothing asked again");
   }
 });
 

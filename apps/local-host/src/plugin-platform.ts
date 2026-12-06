@@ -137,7 +137,7 @@ export interface PluginPlatformOptions {
   /** Protected Host review seam for a plugin's `demo_seed` when its sample needs accepted requirements. */
   acceptDemoRequirements?: (items: readonly DemoAcceptanceRequest[]) => Promise<void>;
   /**
-   * Where the installation records, install directory and signed release packages are. A per-partition instance's platform reads the Home's one install table (`plugin-runtime.db`,
+   * Where the installation records, install directory and installed release packages are. A per-partition instance's platform reads the Home's one install table (`plugin-runtime.db`,
    * specs/unified-partition-plugins §4.2 第 1 条); absent: the records in `db`, as the old assemblies keep them until batch 109 deletes them.
    */
   installDatabase?: import("@molis-ai/molis-work-plugin-runtime").PluginRuntimeDatabase;
@@ -242,7 +242,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
   const identity = pluginEntryIdentity();
   const consents = options.consents ?? options.home?.consents ?? null;
   // One install table in the Home (§4.2 第 1 条, batch 109): every instance, a partition's main-library group and a (plugin, partition) one,
-  // keeps its durable installation records, install directory and signed release packages there, while keeping its own per-partition
+  // keeps its durable installation records, install directory and installed release packages there, while keeping its own per-partition
   // runtime state (`running`/`crashed`/idle stop) in memory so stopping or crashing partition B never corrupts partition A's running state or
   // skips A's cleanup; a person's 「停用」 in a partition is kept in its `partition_plugins` row as well, so it outlives a restart. A platform
   // given no install table runs over a partition of a Home (a test's) with the Home's own, opened here; or without a Home at all (a test's

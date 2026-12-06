@@ -92,7 +92,7 @@ export interface PluginPackageExport {
   /** The signing key named by the retained package export. */
   filename: string;
   media_type: "application/json";
-  /** The signed bundle JSON exactly as the Host keeps it from the install: never re-signed, never re-encoded. */
+  /** The bundle JSON exactly as the Host keeps it from the install: never re-encoded. */
   content: string;
 }
 
@@ -102,7 +102,7 @@ export interface KitPackFile {
   format_version: 1;
   exported_at: string;
   pack: { name: string; plugin_id?: string; version?: string };
-  /** The signed content package exactly as kept (`plugins.package.export@1`), when the pack is an exportable content package. */
+  /** The content package exactly as kept (`plugins.package.export@1`), when the pack is an exportable content package. */
   package?: PluginPackageExport;
   /** The person's own edits of this pack's prompts (`agent-definitions.prompt-overrides.export@1`). */
   prompt_overrides?: PromptOverridesFile;

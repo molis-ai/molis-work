@@ -297,7 +297,7 @@ export class PartitionPluginHost {
   /** Why a plugin did not start in a partition the last time it was asked to; cleared when it starts. */
   private readonly failures = new Map<string, { reason: string; code: string | null }>();
   /** Packages' own (package, partition) instances (ruling (b)), keyed as the assembly keys its own. */
-  private readonly signed = new Map<string, { install_id: string; ready: Promise<PartitionPluginInstance>; current?: PartitionPluginInstance }>();
+  private readonly packaged = new Map<string, { install_id: string; ready: Promise<PartitionPluginInstance>; current?: PartitionPluginInstance }>();
   private installs: ReturnType<typeof openHomePluginStore> | undefined;
   private opener: PartitionOpener | undefined;
   private sweep: NodeJS.Timeout | undefined;
@@ -518,7 +518,7 @@ export class PartitionPluginHost {
   /** The instance this plugin runs on in this partition, if it is running: its own, or the main-library group's; never starts one. */
   platform(pluginId: string, partitionId: string): PluginPlatform | undefined {
     if (this.entries.has(pluginId)) return this.assembly.started(pluginId, partitionId)?.platform;
-    return this.signedPlatform(pluginId, partitionId) ?? this.groupPlatform(partitionId);
+    return this.packagedPlatform(pluginId, partitionId) ?? this.groupPlatform(partitionId);
   }
 
   /**
@@ -526,15 +526,15 @@ export class PartitionPluginHost {
    * its partition is open, for the partition's installed-plugin host to install, restore and upgrade the package on; never in the main-library
    * group. It stops with its partition, when the package comes off there, and when the Host closes.
    */
-  async signedInstance(pluginId: string, partitionId: string, installId: string): Promise<PluginPlatform> {
+  async packagedInstance(pluginId: string, partitionId: string, installId: string): Promise<PluginPlatform> {
     const key = JSON.stringify([pluginId, partitionId]);
-    const existing = this.signed.get(key);
+    const existing = this.packaged.get(key);
     if (existing) {
       const instance = await existing.ready;
       if (existing.install_id === installId) return instance.platform;
       // The package was installed again under a new installation: its old instance goes first.
       await this.stopSigned(pluginId, partitionId);
-      return this.signedInstance(pluginId, partitionId, installId);
+      return this.packagedInstance(pluginId, partitionId, installId);
     }
     if (this.closed || this.releasing.has(partitionId)) throw new ActionError("actions.plugin_unavailable", "分区正在关闭");
     const opened = this.open.get(partitionId);
@@ -542,14 +542,14 @@ export class PartitionPluginHost {
     const scope = partitionPluginScope(this.home, partitionId, pluginId, installId);
     const entry: { install_id: string; ready: Promise<PartitionPluginInstance>; current?: PartitionPluginInstance } = { install_id: installId,
       ready: this.startInstance(opened.ports, scope, [], this.installDatabase(), this.partitionPeers(partitionId), { keepFailedInstallation: true }) };
-    this.signed.set(key, entry);
+    this.packaged.set(key, entry);
     try {
       entry.current = await entry.ready;
     } catch (error) {
-      if (this.signed.get(key) === entry) this.signed.delete(key);
+      if (this.packaged.get(key) === entry) this.packaged.delete(key);
       throw error;
     }
-    if (this.closed || this.releasing.has(partitionId) || this.signed.get(key) !== entry) {
+    if (this.closed || this.releasing.has(partitionId) || this.packaged.get(key) !== entry) {
       await entry.current.stop().catch(() => {});
       throw new ActionError("actions.plugin_unavailable", "分区正在关闭");
     }
@@ -557,17 +557,17 @@ export class PartitionPluginHost {
   }
 
   /** The package's own instance in this partition while it runs; never starts one. */
-  signedPlatform(pluginId: string, partitionId: string): PluginPlatform | undefined {
-    return this.signed.get(JSON.stringify([pluginId, partitionId]))?.current?.platform;
+  packagedPlatform(pluginId: string, partitionId: string): PluginPlatform | undefined {
+    return this.packaged.get(JSON.stringify([pluginId, partitionId]))?.current?.platform;
   }
 
   /** Stops a package's own instances, in one partition or in all of them (but `except`). */
   async stopSigned(pluginId: string | undefined, partitionId?: string, except?: string): Promise<void> {
     const failures: unknown[] = [];
-    for (const [key, entry] of [...this.signed]) {
+    for (const [key, entry] of [...this.packaged]) {
       const [plugin, partition] = JSON.parse(key) as [string, string];
       if ((pluginId !== undefined && plugin !== pluginId) || (partitionId !== undefined && partition !== partitionId) || partition === except) continue;
-      this.signed.delete(key);
+      this.packaged.delete(key);
       let instance: PartitionPluginInstance;
       try { instance = await entry.ready; } catch { continue; }
       try { await instance.stop(); } catch (error) { failures.push(error); }
@@ -584,7 +584,7 @@ export class PartitionPluginHost {
   /** Every (plugin, partition) instance running in this partition, packages' own among them; the main-library group's is `groupPlatform`. */
   platforms(partitionId: string): PluginPlatform[] {
     return [...this.plugins().flatMap(pluginId => this.assembly.started(pluginId, partitionId)?.platform ?? []),
-      ...[...this.signed].flatMap(([key, entry]) => (JSON.parse(key) as string[])[1] === partitionId && entry.current ? [entry.current.platform] : [])];
+      ...[...this.packaged].flatMap(([key, entry]) => (JSON.parse(key) as string[])[1] === partitionId && entry.current ? [entry.current.platform] : [])];
   }
 
   /**
@@ -612,7 +612,7 @@ export class PartitionPluginHost {
   updateObservers(partitionId: string): void {
     this.assembly.started(PARTITION_MAIN_GROUP, partitionId)?.updateObservers();
     for (const pluginId of this.plugins()) this.assembly.started(pluginId, partitionId)?.updateObservers();
-    for (const [key, entry] of this.signed) if ((JSON.parse(key) as string[])[1] === partitionId) entry.current?.updateObservers();
+    for (const [key, entry] of this.packaged) if ((JSON.parse(key) as string[])[1] === partitionId) entry.current?.updateObservers();
   }
 
   /** Why the plugin is not running in this partition, when it was asked to and failed. */

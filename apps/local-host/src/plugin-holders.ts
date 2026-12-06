@@ -33,7 +33,7 @@ const heldIn = (db: RuntimeDatabase, scope: InstallScope, include: IncludeInstal
  * Whether the plugin is installed anywhere but as `self` (an installation, or null: the Home's own activation, whose scope is the Home's
  * and has no installation of its own to leave out) with a claim on its declared rules. The last installation to go is the one whose
  * cleanup takes the rules. Only the exact installation `self` names is left out: another installation in the same project or in the
- * Home, whatever its signature, still holds. An installation that cannot be read counts as holding: a rule kept is harmless, and
+ * Home, whatever its content, still holds. An installation that cannot be read counts as holding: a rule kept is harmless, and
  * one deleted under another installation is not.
  */
 export function pluginHeldElsewhere(home: string, pluginId: string, self: InstallRef | null): boolean {

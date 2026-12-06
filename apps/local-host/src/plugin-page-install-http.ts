@@ -58,6 +58,10 @@ export interface PageInstallView {
   /** The display version currently installed under this UUID, or null on first installation. */
   from_version: string | null;
   replacing_author?: string;
+  /** An earlier uninstall of this UUID left kept data or agreements in force that this other content takes over. */
+  takes_over_uninstalled?: { data_kept: boolean; agreements_kept: boolean };
+  /** The same bytes are installed in another space: confirming adds that installation here and asks for nothing again. */
+  installed_elsewhere?: true;
   runtime_scope: "home" | "project";
   /** Author display text from the Manifest. */
   publisher: { label: string };
@@ -128,6 +132,8 @@ export async function pagePackageInstall(
       version: shown.preview.version,
       from_version: shown.replacing_version,
       ...(shown.replacing_author !== undefined ? { replacing_author: shown.replacing_author } : {}),
+      ...(shown.takes_over_uninstalled ? { takes_over_uninstalled: shown.takes_over_uninstalled } : {}),
+      ...(shown.already_installed && !installed ? { installed_elsewhere: true as const } : {}),
       runtime_scope: shown.runtime_scope,
       publisher: { label: shown.publisher.publisher_id },
       permissions: shown.preview.permissions.map((row) => ({

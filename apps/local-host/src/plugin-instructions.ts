@@ -78,7 +78,7 @@ function activateHeld(home: PluginPlatformHome, installId: string, installation:
  * (`PluginDefinition.instructions`), so the person sees and edits them in “Prompt 与 Character” like every other, and the methods
  * its Manifest declares with their bodies (`PluginDefinition.methods`), so other Agents use them as they use a built-in Plugin's
  * (decision #18, W4-02). Only on a platform that reaches a Home. A sandboxed package registers its instructions the same way
- * (PG-017 P1, V-20). Signed text-only roles and methods are data for another Agent, never execution authority.
+ * (PG-017 P1, V-20). Packaged text-only roles and methods are data for another Agent, never execution authority.
  * Returns what withdraws them, once.
  *
  * The register shows an installation's newest running version, whole: one that starts while another project still runs an earlier

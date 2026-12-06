@@ -4,7 +4,7 @@ import { PACKAGE_INSTALL_AREA_STYLES } from "./styles/package-install-area.js";
 
 /**
  * The component board's 原处的安装单 · 平台区域版 (specs/plugin-builder-upgrade/spec.md §7.0; design in docs/design/studio-package-install):
- * the sheet the shell draws outside a plugin page's frame when the page offers a signed package, in every stage, at 720px, 560px and
+ * the sheet the shell draws outside a plugin page's frame when the page offers a package, in every stage, at 720px, 560px and
  * the narrow step (375px). Drawn with the sheet's own markup (`packageInstallHtml`) at the height
  * the shell gives it (`packageInstallHeight`), so the specimens are what a page shows. Four board parts are new with it: the sheet, the
  * permission tile, the chip and the three steps. The plugin, its publisher and its reasons are sample data; nothing is installed.
@@ -42,11 +42,16 @@ export function renderPackageInstallSection(readText: Say): string {
     row("materials:fetch", s("workbench.package-install-specimens.open-agenda-pages")), row("secret:calendar-token", ""),
     row("model:invoke", s("workbench.package-install-specimens.group-absence-reasons"))] });
   const nothing = sample({ permissions: [], jobs: [] });
+  // Nothing of this UUID installed, but an earlier uninstall kept its data and agreements: other content takes them over.
+  const leftBehind = sample({ replacing_author: "Calendar Studio", takes_over_uninstalled: { data_kept: true, agreements_kept: true }, permissions: [row("storage:private", "")] });
+  const elsewhere = sample({ installed_elsewhere: true, permissions: [row("storage:private", "")] });
   const home = sample({ runtime_scope: "home", publisher: { label: s("workbench.package-install-specimens.molis-samples") }, permissions: [row("storage:private", "")] });
   const stages: Array<[string, PackageInstallView, number[]]> = [
     [s("workbench.package-install-specimens.first-install-into-the-project"), view("review", first), [720, 560, 375]],
     [s("workbench.package-install-specimens.upgrade-one-more-permission-asked"), view("review", upgrade), [720, 375]],
     [s("workbench.package-install-specimens.into-the-personal-space"), view("review", home), [720, 375]],
+    [s("workbench.package-install-specimens.takes-over-uninstalled"), view("review", leftBehind), [720, 375]],
+    [s("workbench.package-install-specimens.already-installed-elsewhere"), view("review", elsewhere), [720, 375]],
     [s("workbench.package-install-specimens.asks-for-the-most"), view("review", most), [720, 375]],
     [s("workbench.package-install-specimens.asks-for-nothing"), view("review", nothing), [720, 375]],
     [s("workbench.package-install-specimens.installing-three-steps"), view("working", first, { busy: true }), [720, 375]],

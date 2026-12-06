@@ -36,7 +36,7 @@ export type PluginDeployment = "local" | "server";
  * Provider shape. `content` is a plugin with only declarations (「只有声明的插件」,
  * specs/skill-packs/contract-design.md §3): no entrypoint, permission, capability,
  * 成果 type or UI contribution, only the keys the SDK's `inspectContentPlugin`
- * allows; it is installed from a signed content package and never started.
+ * allows; it is installed from a content package and never started.
  * The kind selects the contribution, never the trust level.
  */
 export type PluginKind = "native" | "integration" | "app" | "content";

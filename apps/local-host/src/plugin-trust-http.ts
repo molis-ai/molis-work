@@ -11,7 +11,7 @@ import { PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID, pluginControlAc
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 
-/** A package carries the plugin's code and files, base64 inside the signed bundle; the command line's route takes the same. */
+/** A package carries the plugin's code and files, base64 inside the bundle; the command line's route takes the same. */
 const MAX_PACKAGE_BYTES = 24 * 1024 * 1024;
 
 /**

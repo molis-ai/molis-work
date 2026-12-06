@@ -331,6 +331,32 @@ test("S-84 a kept package is read back with the checks it was installed with: it
   } finally { await h.done(); }
 });
 
+test("UUID-10 S-84 other content for an uninstalled UUID says what it takes over: kept data, agreements in force and the author change", async t => {
+  const ledger = new MemoryPluginConsentLedger(), h = await harness(ledger);
+  t.after(h.done);
+  const { db } = openHomePluginStore(h.home);
+  try {
+    const rows = new SqlitePluginRuntimeRepository(db), first = codeBundle(), manifest = readCodePackage(first.payload).manifest;
+    const left = (retain: boolean): PluginInstanceRecord => ({ ...installRecord(manifest), state: "uninstalled", uninstalled_at: AT, retain_private_data: retain,
+      manifest_digest: pluginManifestDigest(manifest), package_digest: pluginPackageDigest(first.payload) });
+    rows.save(left(true));
+    const [given] = ledger.record({ plugin_id: PACKAGE_PLUGIN_ID, manifest_digest: "digest", granted_by: "user", grants: [{ kind: "local_directory", subject: "/Users/a/Notes" }], at: AT });
+    // Another author's package under the same UUID: a first install to look at, but it would take the kept data and the agreement.
+    const other = await h.service.preview({ bundle: codeBundle(packageAuthor("Different author")) }, who);
+    assert.deepEqual([other.replacing_version, other.replacing_author, other.takes_over_uninstalled, other.already_installed],
+      [null, manifest.publisher.publisher_id, { data_kept: true, agreements_kept: true }, false]);
+    // The same bytes coming back are that plugin itself: nothing to explain.
+    assert.equal((await h.service.preview({ bundle: first }, who)).takes_over_uninstalled, undefined);
+    // Data deleted at uninstall, the agreement still in force: only the agreement is said.
+    rows.save(left(false));
+    assert.deepEqual((await h.service.preview({ bundle: codeBundle(packageAuthor("Different author")) }, who)).takes_over_uninstalled, { data_kept: false, agreements_kept: true });
+    // Nothing left: data deleted and the agreement revoked; an ordinary first install.
+    ledger.revoke(given!.consent_id, AT);
+    const clean = await h.service.preview({ bundle: codeBundle(packageAuthor("Different author")) }, who);
+    assert.deepEqual([clean.takes_over_uninstalled, clean.replacing_author], [undefined, undefined]);
+  } finally { db.close(); }
+});
+
 test("UUID-01 UUID-02 a versionless package can be installed, repaired from the reviewed bytes and replaced", async t => {
   const h = await harness(undefined, true);
   t.after(h.done);

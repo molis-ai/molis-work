@@ -5,7 +5,7 @@ import { FUNCTIONS_STORE_BASELINE } from "./store-schema.js";
 /**
  * A plugin installation's judgments in one project go when the installation's data goes (uninstalled without keeping its data, or kept
  * data discarded): the ones it recorded through `services.judgments`. The Host's own judgments and other installations' are not touched;
- * an installation that keeps its data leaves them, and a reinstall of the same signed plugin (the same installation id) finds them.
+ * an installation that keeps its data leaves them, and a reinstall of the same plugin (the same installation id) finds them.
  */
 export function forgetInstallJudgments(db: DatabaseSync, installId: string, projectId: string): number {
   const removed = db.prepare("DELETE FROM function_judgments WHERE install_id = ? AND project_id = ?").run(installId, projectId);

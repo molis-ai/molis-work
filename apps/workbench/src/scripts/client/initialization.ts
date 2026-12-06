@@ -436,7 +436,7 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
           if (file.size > 24 * 1024 * 1024) throw new Error();
           body.bundle = JSON.parse(await file.text());
         }
-        // A signed package is installed in a partition (batch 109-3): its repair is that partition's door alone.
+        // A package is installed in a partition (batch 109-3): its repair is that partition's door alone.
         const door = route("/api/plugin-trust/installed/repair");
         await molisWorkRequest(door, { body });
         const here = new URL(location.href);

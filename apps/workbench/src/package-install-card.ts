@@ -16,6 +16,10 @@ export interface PackageInstallPermission { permission: string; reason: string; 
 /** The Host's answer for one package (`PageInstallView`, apps/local-host/src/plugin-page-install-http.ts). */
 export interface PackageInstallSheet {
   preview_id: string; kept_data_incompatible: boolean; plugin_id: string; name: string; version: string; from_version: string | null; replacing_author?: string;
+  /** An earlier uninstall of this UUID left kept data or agreements in force that this other content takes over. */
+  takes_over_uninstalled?: { data_kept: boolean; agreements_kept: boolean };
+  /** The same bytes are installed in another space: confirming adds it here and asks for nothing again. */
+  installed_elsewhere?: true;
   runtime_scope: "home" | "project";
   publisher: { label: string };
   already_installed: boolean;
@@ -73,11 +77,13 @@ export function packageInstallHeight(view: PackageInstallView, width: number): n
   if (view.stage === "failed") return wide ? 344 : 388;
   const gap = wide ? 8 : 6, title = 18 + gap, head = wide ? 76 : 70, foot = wide ? 60 : 96, pad = wide ? 20 : 12;
   const rows = (count: number, strips = 0) => count ? title + count * TILE[size] + (count - 1) * gap + strips * (gap + STRIP[size]) : 0;
+  if (sheet.installed_elsewhere) return Math.min(PACKAGE_INSTALL_HEIGHTS.max[size], 32 + head + (wide ? 44 : 58) + pad + foot);
   const body = rows(sheet.permissions.length, sheet.jobs.length ? 1 : 0);
   const news = sheet.from_version !== null && sheet.permissions.some(row => row.fresh) ? (wide ? 44 : 40) : 0;
   // The handover and uninstall lines wrap independently. Leave a separate line for a changed author.
-  const replacement = sheet.from_version === null ? 0
-    : ((wide ? 4 : 6) + (sheet.replacing_author === undefined ? 0 : wide ? 1 : 2)) * 18 + gap;
+  const author = sheet.replacing_author === undefined ? 0 : wide ? 1 : 2, left = sheet.takes_over_uninstalled;
+  const replacement = sheet.from_version !== null ? ((wide ? 4 : 6) + author) * 18 + gap
+    : left ? ((left.data_kept ? (wide ? 2 : 3) : 0) + (left.agreements_kept ? (wide ? 2 : 3) : 0) + author) * 18 + gap : 0;
   return Math.min(PACKAGE_INSTALL_HEIGHTS.max[size], 32 + head + news + replacement + body + pad + foot);
 }
 
@@ -137,9 +143,13 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
     + `<div class="${PART}chips">${chip("user", t("workbench.package-install-card.from-publisher", { publisher: sheet.publisher.label }))}`
     + (sheet.runtime_scope === "home" ? chip("home", t("workbench.package-install-card.into-personal-space-all-projects")) : chip("folder", t("workbench.package-install-card.into-this-project")))
     + "</div></div></div>";
-  const replacement = upgrade ? `<div class="${PART}replacement">`
-    + (sheet.replacing_author === undefined ? "" : `<p>${escape(t("workbench.settings-plugins.author-change", { previous: sheet.replacing_author, current: sheet.publisher.label }))}</p>`)
-    + `<p>${escape(t("workbench.settings-plugins.replacement-access"))}</p><p>${escape(t("workbench.settings-plugins.uninstall-first"))}</p></div>` : "";
+  const author = sheet.replacing_author === undefined ? "" : `<p>${escape(t("workbench.settings-plugins.author-change", { previous: sheet.replacing_author, current: sheet.publisher.label }))}</p>`;
+  const left = sheet.takes_over_uninstalled;
+  const replacement = upgrade ? `<div class="${PART}replacement">${author}`
+    + `<p>${escape(t("workbench.settings-plugins.replacement-access"))}</p><p>${escape(t("workbench.settings-plugins.uninstall-first"))}</p></div>`
+    : left ? `<div class="${PART}replacement">${author}`
+      + (left.data_kept ? `<p>${escape(t("workbench.settings-plugins.takes-over-kept-data"))}</p>` : "")
+      + (left.agreements_kept ? `<p>${escape(t("workbench.settings-plugins.takes-over-agreements"))}</p>` : "") + "</div>" : "";
   const fresh = sheet.permissions.filter(row => row.fresh).length;
   const news = upgrade && fresh ? `<p class="${PART}news">${icon("plus")}<span>${escape(t("workbench.package-install-card.version-asks-count-more", { version: sheet.version || sheet.name, count: fresh }))}</span></p>` : "";
   const mark = (name: string, tint: string) => `<span class="install-tile__mark" data-tint="${tint}" aria-hidden="true">${icon(name)}</span>`;
@@ -154,6 +164,12 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
   const body = `<div class="${PART}grid" data-single>`
       + (sheet.permissions.length ? `<section><h4>${escape(t("workbench.package-install-card.what-it-may-do"))}<span>${escape(t("workbench.package-install-card.switch-off-or-uninstall-anytime"))}</span></h4><ul class="${PART}tiles">${sheet.permissions.map(row => tile(row)).join("")}</ul>`
         + (sheet.jobs.length ? strip("clock", sheet.jobs.length > 1 ? t("workbench.package-install-card.background-count-things-first", { count: sheet.jobs.length, first: sheet.jobs[0]!.reason }) : t("workbench.package-install-card.background-reason", { reason: sheet.jobs[0]!.reason })) : "") + "</section>" : "") + "</div>";
+  if (sheet.installed_elsewhere && view.stage !== "working") {
+    // The same bytes are installed in another space: the person agreed to them once, so nothing is asked again; one press adds it here.
+    const joined = `<p class="${PART}news">${icon("check")}<span>${escape(t("workbench.package-install-card.already-installed-join"))}</span></p>`;
+    const acts = `<span class="${PART}acts">${button("later", t("workbench.package-install-card.not-installing-now"), "ghost")}${button("confirm", t("workbench.package-install-card.add-to-project"), "primary")}</span>`;
+    return `${band}<div class="${PART}main" data-framed-scroll>${head}${joined}</div><footer class="${PART}foot" data-framed-area-foot>${view.note ? `<span class="${PART}sum is-note" role="status">${escape(view.note)}</span>` : ""}${acts}</footer>`;
+  }
   const said = view.note ? `<span class="${PART}sum is-note" role="status">${escape(view.note)}</span>` : "";
   const foot = view.stage === "working" ? packageInstallSteps(t, sheet, view.step, "doing")
     : `${said || `<span class="${PART}sum" aria-live="polite" data-install-sum>${escape(packageInstallSummary(t, view))}</span>`}<span class="${PART}acts">${button("later", upgrade ? t("workbench.package-install-card.not-upgrading-now") : t("workbench.package-install-card.not-installing-now"), "ghost")}`

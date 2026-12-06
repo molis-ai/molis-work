@@ -25,7 +25,7 @@ interface PageSelection {
   readonly installation_generation: string;
   readonly project_id: string | null;
   readonly project_key?: string;
-  /** The exact signed release a stage or position was drawn from; a page of it opens only while that release still runs. */
+  /** The exact installed release a stage or position was drawn from; a page of it opens only while that release still runs. */
   readonly release?: PageRelease;
   readonly objectPresentation?: { surfaces: readonly string[]; permissions: readonly string[] };
   readonly surfaceSlotSource?: SurfaceSlotSource;
@@ -402,7 +402,7 @@ export function pluginPageRequest(request: IncomingMessage) {
   return { plugin_id: authority.page.activation.manifest.plugin_uuid, project_key: authority.page.selection?.project_key, project_id: authority.page.project_id,
     signal: authority.signal, assertCurrent: authority.check,
     async beforeEffect() { await authority.page.assertScope?.(); authority.check(); },
-    /** The signed activation routing uses, even when a Home page is drawn inside a project. */
+    /** The installed activation routing uses, even when a Home page is drawn inside a project. */
     installedRoute() {
       authority.check();
       const { activation } = authority.page;

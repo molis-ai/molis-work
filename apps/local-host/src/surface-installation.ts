@@ -107,7 +107,7 @@ function installedActions(catalog: SurfaceInstallCatalog, candidate: PluginManif
   });
 }
 
-/** Runtime and signed-package confirmation ask the same complete declaration directory. */
+/** Runtime and package confirmation ask the same complete declaration directory. */
 export function assertSurfacePresentation(candidate: PluginManifest, catalog: SurfaceInstallCatalog, runtime?: object, rollback = false) {
   if (candidate.presentation === undefined) return;
   const seen = checks.getStore();

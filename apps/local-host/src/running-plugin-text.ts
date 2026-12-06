@@ -9,12 +9,12 @@ import { projectPluginPlatform, runningProjectPluginState } from "./project-plug
 type Scope = Pick<HomePluginPlatform, "supervisor" | "runtime">;
 /** A running release's Manifest and its own language files, read from the activation the page's words come from. */
 export type RunningPluginText = { readonly manifest: PluginManifest; readonly reader: PluginTextReader | null };
-/** Which release a word belongs to: the plugin, and the signature or installation its record names. */
+/** Which release a word belongs to: the plugin, and the installation its record names. */
 export type RunningRelease = { readonly plugin_id: string; readonly install_id?: string };
 
 /**
  * One live release, checking the durable identity before using the activation's language files: the installation record is running
- * this very Manifest (generation, version, signature, digest), and the release is the one asked for. Built-in, installed or made in
+ * this very Manifest (generation, version, digest), and the release is the one asked for. Built-in, installed or made in
  * the studio alike: the words come from the running activation, as the plugin directory takes them.
  */
 export function runningPluginText(platform: Scope | null | undefined, release: RunningRelease): RunningPluginText | null {

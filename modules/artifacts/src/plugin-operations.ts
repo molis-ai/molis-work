@@ -173,8 +173,8 @@ function consumptionIssue(input: Pick<PluginArtifactOperationsInput, "api" | "pr
 }
 
 /**
- * Whether a stored version is the caller's own: the plugin ID and the publisher signature it was bound to both match, so a plugin with the
- * same ID and another signature never reads it (PG-107). A personal process item also belongs to the actor that recorded it (`actor`);
+ * Whether a stored version is the caller's own: the plugin ID and the producer binding it was recorded with both match
+ * (PG-107). A personal process item also belongs to the actor that recorded it (`actor`);
  * pass `null` for the 成果库, whose personal versions belong to the Home's person, not to the recording actor.
  */
 function ownsRecord(value: Pick<ProcessItemRecord, "producer_plugin_id" | "producer_binding_signature" | "scope" | "owner_actor_id">,

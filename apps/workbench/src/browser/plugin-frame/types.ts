@@ -109,7 +109,7 @@ export type ConnectionNeedDown = { type: "connection-need-size"; id: number; hei
   | { type: "connection-need-reveal"; id: number }
   | { type: "connection-need-done"; id: number; outcome?: import("@molis-ai/molis-work-contracts/platform/ui").UiConnectionNeedOutcome; error?: string };
 /**
- * The install sheet on a place the page keeps for it (package-install.ts, specs/plugin-builder-upgrade/spec.md §7.0). Up: the signed
+ * The install sheet on a place the page keeps for it (package-install.ts, specs/plugin-builder-upgrade/spec.md §7.0). Up: the
  * package as the page holds it, a place and closing. Down: the element's height (what the package asks adds up to, or 0 when too
  * narrow), that the sheet is shown, a request to scroll the element into view, and the outcome: the installed plugin and version, that
  * the person put it off, a refusal's code, or the one fixed error. Never a permission the person chose, or a key.

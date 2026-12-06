@@ -213,7 +213,7 @@ export class AgentDefinitions {
   }
 
   /**
-   * Methods running owners declare for business work, one per declaring installation for a signed package's. Not a reference: who may
+   * Methods running owners declare for business work, one per declaring installation for an installed package's. Not a reference: who may
    * read one, and its exact `SkillSelection`, are the shared catalog's (`skills.catalog.list@1`), which reads the bodies with `installation`.
    * Since 9-2 the Assistant and Coding read the catalog, so nothing in production calls this: it is the register's own read view,
    * kept for tests and the development pages. A new consumer should read the catalog instead of adding one.

@@ -129,7 +129,7 @@ item.append(revoke);
 }
 return item;
 })));
-// A signed plugin is switched off and on and taken off here (BL-623), in the partition it is installed in.
+// An installed plugin is switched off and on and taken off here (BL-623), in the partition it is installed in.
 const controls = (plugin, act = (name, payload) => api("/installed/" + name, payload)) => {
 const box = el("div", "plugin-trust-actions");
 const step = (text, variant, name, payload, done, title, detail, into = box) => {
@@ -237,16 +237,21 @@ if (outcome) result();
 const preview = $("preview");
 const close = () => { preview.replaceChildren(); preview.hidden = true; $("choose").focus(); };
 const review = async (shown, picked = true) => {
-if (shown.already_installed && (picked || current.some(plugin => plugin.plugin_id === shown.preview.plugin_id))) {
-if (picked) await api("/install/confirm", { preview_id: shown.preview_id, consent: false });
-close(); await load(); toast(readText("workbench.settings-plugins.installed")); return;
+// The same bytes again (decision 70): nothing is asked. Installed in another space, it joins this one, and the person is told so.
+if (shown.already_installed) {
+const here = current.some(plugin => plugin.plugin_id === shown.preview.plugin_id);
+if (picked || !here) await api("/install/confirm", { preview_id: shown.preview_id, consent: false });
+close(); await load(); toast(readText(here ? "workbench.settings-plugins.installed" : "workbench.settings-plugins.already-installed-join")); return;
 }
 const view = shown.preview, panel = el("div", "plugin-trust-review"); panel.style.overflowWrap = "anywhere";
-panel.append(el("h3", "", [shown.name, view.version].filter(Boolean).join(" · ")), el("span", "settings-muted", view.plugin_id + " · " + shown.publisher.publisher_id));
+panel.append(el("h3", "", [shown.name, view.version].filter(Boolean).join(" · ")), el("span", "settings-muted", view.plugin_id + " · " + readText("workbench.settings-plugins.listed-author", { author: shown.publisher.publisher_id })));
 panel.append(el("p", "settings-muted", readText(shown.runtime_scope === "home" ? "workbench.settings-plugins.install-personal-space" : "workbench.settings-plugins.install-project")));
-if (shown.replacing_version !== null) {
 if (shown.replacing_author !== undefined) panel.append(el("p", "", readText("workbench.settings-plugins.author-change", { previous: shown.replacing_author, current: shown.publisher.publisher_id })));
-panel.append(el("p", "", readText("workbench.settings-plugins.replacement-access")), el("p", "settings-muted", readText("workbench.settings-plugins.uninstall-first")));
+if (shown.replacing_version !== null) panel.append(el("p", "", readText("workbench.settings-plugins.replacement-access")), el("p", "settings-muted", readText("workbench.settings-plugins.uninstall-first")));
+// Nothing of this UUID is installed, but an earlier uninstall left what this other content takes over.
+else if (shown.takes_over_uninstalled) {
+if (shown.takes_over_uninstalled.data_kept) panel.append(el("p", "", readText("workbench.settings-plugins.takes-over-kept-data")));
+if (shown.takes_over_uninstalled.agreements_kept) panel.append(el("p", "", readText("workbench.settings-plugins.takes-over-agreements")));
 }
 panel.append(permissions(view.permissions), jobs(view.jobs));
 globalThis.molisSkillUI?.preview(panel, shown.skills, shown.skill_scenes);

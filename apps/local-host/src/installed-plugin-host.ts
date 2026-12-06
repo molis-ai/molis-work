@@ -148,15 +148,15 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   // A package with a library in each partition runs as its own (package, partition) instance (ruling (b), batch 109-3): its running state is that
   // instance's, so its row is read there while it is open; every other row from the partition's platform. Both read the Home's one install table.
   const partitionHost = () => existingPartitionPluginHost(homeDirectory);
-  const platformNow = (pluginId: string): PluginPlatform => partitionHost()?.signedPlatform(pluginId, projectId) ?? platform;
+  const platformNow = (pluginId: string): PluginPlatform => partitionHost()?.packagedPlatform(pluginId, projectId) ?? platform;
   const platformOf = async (pluginId: string, installId: string, manifest: PluginManifest | undefined): Promise<PluginPlatform> => {
     if (!manifest?.databases?.partition) return platform;
     const host = partitionHost();
     if (!host) throw pluginErrors.capability_denied('这个插件按分区运行，需要分区插件宿主');
-    return host.signedInstance(pluginId, projectId, installId);
+    return host.packagedInstance(pluginId, projectId, installId);
   };
   const listed = installedRecords(() => platform.runtime.list().map(row => {
-    const own = partitionHost()?.signedPlatform(row.plugin_id, projectId);
+    const own = partitionHost()?.packagedPlatform(row.plugin_id, projectId);
     return own ? own.runtime.list().find(item => item.install_id === row.install_id) ?? row : row;
   }), record => isInstalledPackage(record) && (listedHere(record.plugin_id) || membershipRead && personalRow(record)));
   const { pendingUninstalls } = listed;
@@ -400,7 +400,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
 }
 
 /**
- * A signed integration package's instance in this partition, as the Home's integration registry holds it (BL-530, batch 109-3). The sources
+ * An installed integration package's instance in this partition, as the Home's integration registry holds it (BL-530, batch 109-3). The sources
  * are the installation's, at the Home level (user decision 2026-11-28): the registry declares them once for the installation
  * and binds each partition's pulls to that partition's instance, which answers only while it runs here as the installation the Home recorded.
  */

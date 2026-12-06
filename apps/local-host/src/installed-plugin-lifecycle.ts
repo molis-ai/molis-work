@@ -396,7 +396,7 @@ async function removeInstallation(c: InstalledLifecycleContext, pluginId: string
 }
 
 /**
- * Takes off a signed sandbox installation from its trusted row alone (BL-915): its package is not read, imported or started, so one that is gone or
+ * Takes off an installed package's installation from its trusted row alone (BL-915): its package is not read, imported or started, so one that is gone or
  * altered comes off like any other. The row is the one the person's request names (`target`), and still that row under the lock: an installation
  * that has been reinstalled or upgraded since is not touched (`plugin.install_replaced`). An uninstall whose clean-up did not finish is retried
  * with its first data choice (`keepData` undefined, or the same); a finished one answers as it is. A standing 常开 agreement refuses first.

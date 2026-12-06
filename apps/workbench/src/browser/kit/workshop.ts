@@ -203,7 +203,7 @@ export function draftsStrip(drafts: readonly SkillDraftSummary[], linked: Readon
   return open + restored;
 }
 
-/** In an own Skill's detail: its versions from the signed releases, each but the one in use comparable and restorable. */
+/** In an own Skill's detail: its versions from the scope's releases, each but the one in use comparable and restorable. */
 export function versionsMarkup(versions: readonly SkillVersion[] | "failed" | undefined, live: number, open?: number): string {
   if (versions === undefined) return `<section class="kit-sec sk-versions" data-sk-versions><h4>${esc(improve("versions"))}</h4><p class="kit-note" role="status">${esc(improve("versions-reading"))}</p></section>`;
   if (versions === "failed") return `<section class="kit-sec sk-versions" data-sk-versions><h4>${esc(improve("versions"))}</h4><p class="kit-inline-empty">${esc(improve("versions-failed"))}${button(readText("common.control.retry"), { variant: "link", attrs: act("sk-versions-retry") })}</p></section>`;

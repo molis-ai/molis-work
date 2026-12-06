@@ -166,7 +166,7 @@ export interface KitReportedPack {
   source: Extract<KitSource, { kind: "plugin" }>;
   description: string;
   status: "enabled" | "disabled" | "uninstalled";
-  /** Its signed content package is kept as installed, so 「导出这个包」 can carry it (`plugins.package.export@1`). */
+  /** Its content package is kept as installed, so 「导出这个包」 can carry it (`plugins.package.export@1`). */
   exportable?: true;
   upgraded?: { from: string; to: string; at: string };
 }

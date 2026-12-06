@@ -2,8 +2,8 @@
 // `platform/ui` subpath. The preview, the person's choices, the keys they type and every write stay with the trusted shell and Host.
 
 /**
- * A package the page holds and offers to install here (specs/plugin-builder-upgrade/spec.md §7.0): the bundle as it was
- * signed, whole. The Host verifies it as it verifies a package the person imports in the settings, and what installing means comes
+ * A package the page holds and offers to install here (specs/plugin-builder-upgrade/spec.md §7.0): the bundle
+ * whole. The Host checks it as it checks a package the person imports in the settings, and what installing means comes
  * from the package itself, never from the page.
  */
 export interface UiPackageInstallTarget {

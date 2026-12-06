@@ -79,7 +79,7 @@ export interface PluginInstalledView {
   readonly pending_defaults: readonly PluginPendingDefaultSource[];
   /** Why the Host's plugin host could not start this installation when it last tried (its kept package missing, its start failing); null when nothing is wrong with it. The `state` is the record's own. */
   readonly recovery_error: string | null;
-  /** A signed sandbox installation the person can take off in the settings (BL-915), even when its package is gone or altered: the exact installation
+  /** An installed package's installation the person can take off in the settings (BL-915), even when its package is gone or altered: the exact installation
    * an uninstall made from this row names, so it reaches this generation and version and nothing installed after it. Absent on every other row. */
   readonly uninstall_target?: PluginUninstallTarget;
   /** Present while an uninstall of this installation has not finished its cleanup (`plugin.uninstall_cleanup_pending`): the data choice it was

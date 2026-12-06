@@ -2,7 +2,7 @@
  * Reads a code package (the install format in `PLUGIN_PACKAGE_FILES`: the standard Manifest, the plugin's code as `index.mjs`, its page as
  * an optional `client.mjs`, its words under `locales/`, and the bodies its Manifest's methods name) into what the Host keeps and runs.
  * It is the format every plugin is built to (the plugin studio's build writes it), and an installed plugin runs it in the ExtensionHost
- * (`extension-host/`), as any plugin does. It writes nothing: it runs after the package's signature is verified and before the first
+ * (`extension-host/`), as any plugin does. It writes nothing: it runs after the package is checked and before the first
  * record of an install is written, and a package that does not fit stops here with `plugin.declaration_invalid`.
  *
  * What a code package asks for is what its Manifest declares, read by the install like any Manifest's (`declaredPermissions`); the
@@ -39,7 +39,7 @@ function validated<T>(what: string, check: () => T): T {
 
 const utf8 = (bytes: Uint8Array): string => new TextDecoder('utf-8', { fatal: true }).decode(bytes);
 
-/** Words come from the signed payload, never the extracted package directory or a caller. The running reader parses a language on first use. */
+/** Words come from the installed payload, never the extracted package directory or a caller. The running reader parses a language on first use. */
 function signedLocalePacks(manifest: PluginManifest, files: ReadonlyMap<string, Uint8Array>): PluginLocaleReader | null {
   const sources = new Map<string, string>();
   for (const path of pluginLocaleFilePaths(manifest)) {

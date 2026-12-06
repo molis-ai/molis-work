@@ -116,7 +116,7 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
       const projectInstallation = page.installedRoute()?.projectId != null;
       const beforeBackgroundEffect = async () => {
         const surface = hostSurfaceByManifestId(page.plugin_id);
-        // The signed page already holds the project's installation. Only a Home page can depend on a Home registration under the same id.
+        // The installed page already holds the project's installation. Only a Home page can depend on a Home registration under the same id.
         const homeKey = surface || projectInstallation ? undefined : localHost.homePlugins?.registered().find(item => item.manifest.plugin_uuid === page.plugin_id)?.key;
         const key = page.project_key ?? (surface ? undefined : builtinPluginByManifestId(page.plugin_id)?.project_plugin_id ?? homeKey);
         if (shown && key && !(await shown()).includes(key)) throw new ActionError("actions.plugin_disabled", "此项目未启用该插件");

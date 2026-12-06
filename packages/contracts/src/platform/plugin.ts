@@ -224,8 +224,8 @@ export interface PluginDefinition {
    */
   instructions?: readonly InstructionPrompt[];
   /**
-   * Bodies of the Manifest's `methods`, matched by id and version, for a plugin the catalog registers nothing for. A signed
-   * sandbox package's are its own declarations with the bodies it ships, checked again at start: registered while it runs, as the catalog's are when the Host starts, and withdrawn when it stops (disabled,
+   * Bodies of the Manifest's `methods`, matched by id and version, for a plugin the catalog registers nothing for. An installed
+   * package's are its own declarations with the bodies it ships, checked again at start: registered while it runs, as the catalog's are when the Host starts, and withdrawn when it stops (disabled,
    * uninstalled, upgraded). A declared method without a body here is not registered; the developer diagnostics say so.
    */
   methods?: readonly PluginMethodDefinition[];

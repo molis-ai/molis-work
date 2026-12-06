@@ -273,7 +273,7 @@ async function openPartitionPlugins(ports: ProjectPluginPorts): Promise<ProjectP
   Object.defineProperty(record, "platform", { enumerable: true, configurable: true, get: () => released.has(record) ? null : live()?.groupPlatform(partitionId) ?? null });
   const ids = new Set(partitioned.map(entry => entry.definition.manifest.plugin_uuid));
   record.partitions = {
-    runs: pluginId => ids.has(pluginId) || !!live()?.signedPlatform(pluginId, partitionId),
+    runs: pluginId => ids.has(pluginId) || !!live()?.packagedPlatform(pluginId, partitionId),
     platform: pluginId => live()?.platform(pluginId, partitionId),
     platforms: () => live()?.platforms(partitionId) ?? [],
     failure: pluginId => live()?.failure(pluginId, partitionId),

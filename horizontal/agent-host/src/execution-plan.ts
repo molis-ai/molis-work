@@ -1,6 +1,6 @@
-import { FIBONACCI_STORY_POINTS, isValidFibonacciStoryPoints, type AgentExecutionPlan, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isValidStoryPoints, type AgentExecutionPlan, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 
-export { FIBONACCI_STORY_POINTS, isValidFibonacciStoryPoints };
+export { isValidStoryPoints };
 /** A plan round reads its conversation board, takes each cell up (board-open) and reports on the one it holds. */
 export const STEP_TOOLS = ["board-read", "board-open", "board-report"];
 
@@ -15,7 +15,7 @@ export function freezeExecutionPlan(request: AgentStartRequest): AgentExecutionP
     || !Array.isArray(plan.steps) || !plan.steps.length || plan.steps.length > 20
     || plan.steps.some((step, index) => !step || step.id !== `step-${index + 1}` || !text(step.title, 1000) || !text(step.acceptance, 1000)
       || step.parent_id !== undefined && !plan.steps.slice(0, index).some(earlier => earlier.id === step.parent_id)
-      || step.story_points !== undefined && step.story_points !== null && !isValidFibonacciStoryPoints(step.story_points)
+      || step.story_points !== undefined && step.story_points !== null && !isValidStoryPoints(step.story_points)
       || step.estimate_source !== undefined && step.estimate_source !== "agent" && step.estimate_source !== "human"
       || step.estimate_reason !== undefined && !text(step.estimate_reason, 500)
       || step.depends_on !== undefined && (!Array.isArray(step.depends_on) || new Set(step.depends_on).size !== step.depends_on.length

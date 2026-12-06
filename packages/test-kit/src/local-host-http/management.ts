@@ -12,7 +12,7 @@ const MCP_ACTION_SETTINGS = "/api/settings/mcp/actions";
 const PROJECT_SETTINGS = "/api/settings/projects";
 const PROJECT_PLUGIN_SETTINGS = "/api/settings/project-plugins";
 
-/** An action as the grant route names it: capability, version and the provider the grant is pinned to. */
+/** An action as the access route names it: capability, version and provider. The allow itself is kept by the action's id. */
 export type GrantedAction = ActionReference & { readonly provider_id: string };
 
 export interface McpGrantScope {
@@ -21,7 +21,7 @@ export interface McpGrantScope {
   readonly projectId: string | null;
 }
 
-/** A saved grant row, as the route answers it. */
+/** What the route answers for one action turned on or off. */
 export interface McpActionGrantRow {
   readonly client_id: string;
   readonly project_id: string | null;
@@ -29,18 +29,15 @@ export interface McpActionGrantRow {
   readonly version: number;
   readonly provider_id: string;
   readonly enabled: boolean;
-  readonly permissions: readonly string[];
-  readonly generation: string;
 }
 
-/** One row of the access page: the action as the client may see it, and what its grant is doing. */
+/** One row of the access page: the action as the client may see it, and what the permission service answers for it now. */
 export interface McpActionAccessEntry {
   readonly capability_id: string;
   readonly version: number;
   readonly provider_id: string;
   readonly status: string;
   readonly reason?: string;
-  readonly expected: McpGrantExpected;
   readonly can_enable: boolean;
   readonly can_revoke: boolean;
 }
@@ -48,56 +45,54 @@ export interface McpActionAccessEntry {
 export interface McpActionAccess {
   readonly client_id: string;
   readonly project_id: string | null;
+  /** An outside client's switch in the space; null for the built-in Agent or the Home. */
+  readonly client_switch: boolean | null;
   readonly actions: readonly ActionView[];
-  readonly grants: readonly McpActionGrantRow[];
   readonly entries: readonly McpActionAccessEntry[];
 }
 
-export type McpGrantExpected = { readonly expected_generation: string } | { readonly expected_absent: true };
-type CurrentGrant = GrantedAction & { readonly expected?: McpGrantExpected };
-
-function grantExpected(access: McpActionAccess | undefined, action: CurrentGrant): McpGrantExpected {
-  if (action.expected) return action.expected;
-  const grant = access?.grants.find(row => row.capability_id === action.capability_id && row.version === action.version && row.provider_id === action.provider_id);
-  return grant ? { expected_generation: grant.generation } : { expected_absent: true };
-}
-
-const body = (scope: McpGrantScope, action: GrantedAction, enabled: boolean, expected: McpGrantExpected) => ({
+const body = (scope: McpGrantScope, action: GrantedAction, enabled: boolean) => ({
   client_id: scope.clientId, project_id: scope.projectId, capability_id: action.capability_id, version: action.version,
-  provider_id: action.provider_id, enabled, expected,
+  provider_id: action.provider_id, enabled,
 });
 
-/** Save one grant using a single snapshot of this scope. `with` uses the same snapshot for every dependency. */
-export async function grantMcpAction(client: LocalHostHttpClient, input: McpGrantScope & { readonly action: CurrentGrant; readonly with?: readonly CurrentGrant[] }): Promise<McpActionGrantRow> {
-  const access = input.action.expected && (input.with ?? []).every(entry => entry.expected) ? undefined : await readMcpActionAccess(client, input);
-  return client.post<McpActionGrantRow>(MCP_ACTION_SETTINGS, {
-    ...body(input, input.action, true, grantExpected(access, input.action)),
-    ...(input.with ? { with: input.with.map(entry => ({ capability_id: entry.capability_id, version: entry.version, provider_id: entry.provider_id, expected: grantExpected(access, entry) })) } : {}),
-  });
-}
+const outside = (clientId: string) => !clientId.startsWith("agent:");
 
-/** Turn a saved grant off through the same route. */
-export async function revokeMcpAction(client: LocalHostHttpClient, input: McpGrantScope & { readonly action: CurrentGrant }): Promise<McpActionGrantRow> {
-  const access = input.action.expected ? undefined : await readMcpActionAccess(client, input);
-  return client.post<McpActionGrantRow>(MCP_ACTION_SETTINGS, body(input, input.action, false, grantExpected(access, input.action)));
+/** Turn an outside client's switch in one space on or off, as the person does on the access page (batch 113 BLIND-14). */
+export function setMcpClientSwitch(client: LocalHostHttpClient, input: { readonly clientId: string; readonly projectId: string; readonly on: boolean }) {
+  return client.post<{ client_id: string; project_id: string; client_switch: boolean }>(MCP_ACTION_SETTINGS,
+    { client_id: input.clientId, project_id: input.projectId, client_switch: input.on });
 }
 
 /**
- * Grant a set of actions of a directory the way a person would on the access page: one request each, in dependency order
- * (`orderGrantViews`), Home actions for the Home. A refusal is the Host's own and names the action it refused; nothing after it is sent.
- * A dependency the set leaves out is not added: the Host refuses (`mcp.grant_requires`), and the test lists it.
+ * Allow one action (and each of `with`) the way the person does: an outside client's switch in the space is turned on first, as the page
+ * offers it before any action of the space.
+ */
+export async function grantMcpAction(client: LocalHostHttpClient, input: McpGrantScope & { readonly action: GrantedAction; readonly with?: readonly GrantedAction[] }): Promise<McpActionGrantRow> {
+  if (input.projectId && outside(input.clientId)) await setMcpClientSwitch(client, { clientId: input.clientId, projectId: input.projectId, on: true });
+  const saved = await client.post<McpActionGrantRow>(MCP_ACTION_SETTINGS, body(input, input.action, true));
+  for (const peer of input.with ?? []) await client.post<McpActionGrantRow>(MCP_ACTION_SETTINGS, body(input, peer, true));
+  return saved;
+}
+
+/** Turn one action off through the same route: an explicit refusal of that action alone. */
+export function revokeMcpAction(client: LocalHostHttpClient, input: McpGrantScope & { readonly action: GrantedAction }): Promise<McpActionGrantRow> {
+  return client.post<McpActionGrantRow>(MCP_ACTION_SETTINGS, body(input, input.action, false));
+}
+
+/**
+ * Allow a set of actions of a directory the way a person would on the access page: the client's switch in the space first, then one
+ * request each, in dependency order (`orderGrantViews`), Home actions for the Home. A refusal is the Host's own and names the action it
+ * refused; nothing after it is sent.
  */
 export async function grantMcpActions(client: LocalHostHttpClient, input: McpGrantScope & { readonly actions: readonly ActionView[] }): Promise<McpActionGrantRow[]> {
+  if (input.projectId && outside(input.clientId)) await setMcpClientSwitch(client, { clientId: input.clientId, projectId: input.projectId, on: true });
   const saved: McpActionGrantRow[] = [];
-  const ordered = orderGrantViews(input.actions);
-  const scopes = new Map<string | null, Promise<McpActionAccess>>();
-  for (const view of ordered) {
+  for (const view of orderGrantViews(input.actions)) {
     try {
       const scope = { clientId: input.clientId, projectId: view.action.scope === "home" ? null : input.projectId };
-      let access = scopes.get(scope.projectId);
-      if (!access) { access = readMcpActionAccess(client, scope); scopes.set(scope.projectId, access); }
       const action = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
-      saved.push(await client.post<McpActionGrantRow>(MCP_ACTION_SETTINGS, body(scope, action, true, grantExpected(await access, action))));
+      saved.push(await client.post<McpActionGrantRow>(MCP_ACTION_SETTINGS, body(scope, action, true)));
     } catch (error) {
       if (!isLocalHostHttpError(error)) throw error;
       throw localHostHttpError(error.status, error.code, `${view.capability_id}: ${error.message}`, error.method, error.path);
@@ -106,7 +101,7 @@ export async function grantMcpActions(client: LocalHostHttpClient, input: McpGra
   return saved;
 }
 
-/** What a client may see and use in a scope, and its saved grants. */
+/** What a client may see and use in a scope, and the permission service's answer for each action. */
 export function readMcpActionAccess(client: LocalHostHttpClient, scope: McpGrantScope): Promise<McpActionAccess> {
   return client.get<McpActionAccess>(`${MCP_ACTION_SETTINGS}?client_id=${encodeURIComponent(scope.clientId)}&project_id=${encodeURIComponent(scope.projectId ?? "")}`);
 }

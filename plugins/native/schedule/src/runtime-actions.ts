@@ -12,12 +12,11 @@ import { createScheduledOperationManagement } from "./operation-management.js";
 import { scheduleErrors } from "./error.js";
 import type { scheduleRuntimeDatabase } from "./runtime-database.js";
 import { scheduleInstallations } from "./runtime-installations.js";
-import { scheduleTaskReads, type ScheduleTaskGrants } from "./task-grants.js";
 import { createScheduleRunsHandlers } from "./missed-runs.js";
 
 export type ScheduleRuntime = ReturnType<typeof scheduleRuntimeDatabase>;
 
-export async function scheduleRuntimeActions(projectId: string, services: PluginHostServices, runtime: ScheduleRuntime, grants: ScheduleTaskGrants,
+export async function scheduleRuntimeActions(projectId: string, services: PluginHostServices, runtime: ScheduleRuntime,
   caller: ActionExecutionContext, capabilityId: string): Promise<ActionHandlerBinding[]> {
   const { db, schedule } = runtime, installations = services.installations!;
   const listedOperations = capabilityId === scheduleActions.list.capability_id ? listScheduledOperations(db) : undefined;
@@ -62,7 +61,6 @@ export async function scheduleRuntimeActions(projectId: string, services: Plugin
       const workspace = directories?.directories.find(item => item.default) ?? null;
       return { model: services.model?.availability().available === true, workspace: workspace?.realpath_verified === true };
     },
-    taskReads: async () => scheduleTaskReads(await grants.list()),
   });
   const pluginId = (installId: string) => services.installations!.get(installId)?.plugin_id ?? null;
   const operationHandlers = createScheduledOperationActionHandlers(projectId, { ...operations, pluginId }, write);

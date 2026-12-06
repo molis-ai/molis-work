@@ -17,7 +17,6 @@ import {
 
 export interface ScheduledTaskRunner {
   run(input: {
-    /** Also the key of the task's grant subject, when the person let it read data. */
     task_id: string;
     title: string;
     instructions: string;

@@ -270,7 +270,7 @@ export interface UnifiedPermissionService {
  * so a Manifest never grants itself one. `review:`, `surface:browser`, `vcs:run`, `workspace:read` and the like stay permissions a plugin may declare.
  */
 export const RESERVED_CAPABILITY_PREFIXES = [
-  "dir:", "local:", "asset:edit:", "space:", "tool:", "action:", "mcp-tool:", "exec:", "trust:", "sessions:", "operate:", "service:",
+  "dir:", "local:", "asset:edit:", "space:", "tool:", "action:", "mcp-tool:", "exec:", "trust:", "sessions:", "operate:", "service:", "client:",
 ] as const;
 
 export function isReservedCapability(name: string): boolean {
@@ -323,6 +323,12 @@ export const capability = {
   localFiles: "local:files",
   localNetwork: "local:network",
   spaceCross: "space:cross",
+  /**
+   * An outside MCP client turned on in one space (batch 113 BLIND-14, user 12-06 「每个空间一个开关（推荐）」): the person's switch, kept as a
+   * lasting allow in that space under `mcp_client:<client_id>`. With it on, the client is an enabled part of the space (its reads and ordinary
+   * writes pass on the space default); off, every call of the client in that space is refused (C-09).
+   */
+  clientUse: "client:use",
   spaceUse: (partitionId: string | "all") => `space:use:${partitionId}` as const,
   assetEdit: (kind: EditableAssetKind, assetId: string) => `asset:edit:${kind}:${assetId}` as const,
 } as const;

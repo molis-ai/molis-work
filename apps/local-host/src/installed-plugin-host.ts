@@ -22,7 +22,6 @@ import { type InstalledPackageControl, type InstalledRelease } from './installed
 import { PluginPackageStore } from './plugin-package-store.js';
 import { installedLifecycle, uninstallInstalledRecord, type InstalledLifecycleContext } from './installed-plugin-lifecycle.js';
 import { installedRecords, isInstalledPackage, isPersonalSkillPack, packagedReleases, installedPackageRecovery } from './installed-plugin-common.js';
-import { forgetTaskGrantSubjects } from './task-grant-subjects.js';
 import { RecoveryErrors } from './installed-recovery-errors.js';
 import { hostLog } from './host-log.js';
 import { homeExtensionHost } from './extension-host/home-extension-host.js';
@@ -216,8 +215,6 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
       forgetDefinitions(pluginId);
       // Its connection bindings are not let go here: the executor's `uninstalled` (`forgetInstallationRecords`) already did, once per uninstall,
       // and what it kept because the Home could not be read stays kept (B27-UN-02).
-      // What the person let its tasks here read goes with it too (task grant subjects of this installation in this project).
-      await forgetTaskGrantSubjects(homeDirectory, subject => subject.plugin_install_id === installId && subject.project_id === projectId, "uninstalled");
     } };
   const lifecycle = installedLifecycle(lifecycleContext);
   const close = async () => {

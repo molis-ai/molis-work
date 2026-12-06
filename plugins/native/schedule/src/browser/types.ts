@@ -2,11 +2,8 @@ import type { UiClientScope, UiClientTranslate, UiPageView, UiPluginClientHost }
 
 export type Translate = UiClientTranslate;
 
-/**
- * What the workbench hands Schedule's client: the shared host fields it uses (the platform's reads area among them), the shell's
- * document read and its toast.
- */
-export interface ScheduleHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "onRefresh" | "pluginRoute" | "pluginId" | "taskGrants" | "showToast"> {
+/** What the workbench hands Schedule's client: the shared host fields it uses, the shell's document read and its toast. */
+export interface ScheduleHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "onRefresh" | "pluginRoute" | "pluginId" | "showToast"> {
   readonly view: Pick<UiPageView<HTMLElement>, "readDocument">;
   readonly scope: Pick<UiClientScope, "signal">;
 }
@@ -16,16 +13,6 @@ export type RowKind = "task" | "job";
 
 /** What the new-task form and a task's detail hint at: a `false` says that is not set up yet. */
 export type Readiness = Partial<Record<"model" | "workspace", boolean>>;
-
-/** One task's reads as `/grants` answers them: counts of its categories by state (the categories' own words are the platform's). */
-export interface TaskReads {
-  readonly task_id: string;
-  readonly categories: number;
-  readonly granted: number;
-  readonly needs_confirmation: number;
-  readonly unavailable: number;
-  readonly removed: number;
-}
 
 export interface TaskAnswer { readonly task: { readonly task_id: string } }
 

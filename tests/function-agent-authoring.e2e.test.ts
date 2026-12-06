@@ -12,9 +12,8 @@ import { withFunctionsService, type FunctionsHostOptions } from "../apps/local-h
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
 import { functionAuthoringActions, functionContextActions, functionsActions, ruleFunctionAction } from "@molis-ai/molis-work-module-judgment-rules";
-import { createMcpActionGrant } from "../apps/local-host/dist/mcp-action-grants.js";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
-import { writeMcpActionGrant } from "../apps/local-host/dist/mcp-settings-store.js";
+import { allowClientActions } from "./fixtures/mcp-client-grants.js";
 import { grantMcpActions, revokeMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
 
@@ -122,14 +121,12 @@ test("Agent authoring discovers runtime capabilities, preserves exact references
       return revokeMcpAction(web, { clientId: caller.actor_id, projectId: view.action.scope === "home" ? null : projectId,
         action: { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id } });
     };
-    // The one grant the access settings cannot make: they list a Home action's dependencies from the Home, where this project's action is not
-    // offered, so the Home-level judgment that recommends it is refused (`mcp.grant_requires`) even with that action granted in this project,
-    // although it runs here once it is. It is saved the way the route would save it; everything else is granted through the route.
-    await grant(write);
-    await assert.rejects(grant(judgment), { status: 400, code: "mcp.grant_requires" });
+    // The person turns the recommendation target off (an explicit refusal of that one action, which beats the space default), and allows the
+    // Home-level judgment and rule call; the access route offers an outside client's actions in a space only, so the Home ones are written the
+    // way the person's allow is stored (switch on in this space, the action at the Home). The project's actions go through the route.
     await revoke(write);
-    await writeMcpActionGrant(homeDirectory, createMcpActionGrant(caller.actor_id, null, viewOf(judgment), true), { host_reason: "fixture" });
-    await grant(read, functionsActions.invoke);
+    await allowClientActions(localHost, caller.actor_id, projectId, [viewOf(judgment), viewOf(functionsActions.invoke)]);
+    await grant(read);
     changeMcpClientCredential(homeDirectory, caller.actor_id, "connect");
     external = new LocalMcpServer(withMolisWorkProjectCatalog, "runtime", { projectId, databasePath: browser.databasePath, webBaseUrl: origin },
       { homeDirectory: homeDirectory, runtimeContext: { runtime_id: "agent-notes", stable_work_context_id: null, host_declares_stable: false } }, localHost);

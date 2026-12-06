@@ -169,7 +169,7 @@ Prologue Node 接上宿主审查队列时声明子任务能力 `partial`。同�
 
 子任务沿用原 SDK Session、Run、Pending 和 Effect；Host 只在已有加密归属索引保存父子引用、固定角色和目录，将原待审操作送入同一个 Review 队列。文本与命令审查明确显示所属工作区；命令的相对 cwd 保持原值，命令输出按原子任务回执读取。审查桥失败停止子任务并保留宿主失败原因；重启只读取原记录，不能批准旧待审操作来重派执行。独立目录是工具根目录与命令 cwd 的边界，不代表获得操作系统级进程隔离；批准命令仍须审查其完整参数和执行范围。
 
-工作树准备、选择、成果整合与 TaskBoard 叶子节点斐波那契加权汇总（`computeWeightedStepBoardProgress`，持久化 `skipped` 标记与跨轮次未结束/失败/待核对运行中未知命令步骤的 `unknown_outcome` 对账）已接入 Coding；现有正式角色仍需完成调用方的目录授权与用户保存分工后才开放并行写入。
+工作树准备、选择、成果整合与 TaskBoard 叶子节点按故事点加权汇总（平台只认正数，斐波那契档位归 Coding）（`computeWeightedStepBoardProgress`，持久化 `skipped` 标记与跨轮次未结束/失败/待核对运行中未知命令步骤的 `unknown_outcome` 对账）已接入 Coding；现有正式角色仍需完成调用方的目录授权与用户保存分工后才开放并行写入。
 
 `agent.subagents.list@1` 读取原执行，`agent.subagents.command@1` 供可信页面提交停止、重试或扩充额度；调用核对项目、安装、原 Session 与 Run。`retry`、`extend-budget` 沿原尝试与预算，原请求回执由 `agent.subagents.request@1` 查询。SDK 登记与原事件拥有状态、正文、活动和用量；Host 只额外保存角色来源、尝试预算与历次尝试记录，关闭重启不自动重派。成功结束与用户接受分别记录，后者由消费插件拥有。完整报告通过原 SDK `await-subagents` 的 `reportOffset` 分页读取最后一段结果，默认回传明确为摘要。本轮冻结材料的 `read_revision` 由 `prologueActionTools` 与 `prologueActionGateway` 在 `knowledge.read@1` 及 `materials.read@1` 统一强制校验（`S-41`），防止中途改版混读。
 

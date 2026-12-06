@@ -10,7 +10,7 @@ import { goalsActions, GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals
 import type { GoalTreeProposalDecisionResult, GoalTreeProposalItemInput } from "@molis-ai/molis-work-plugin-goals/contract";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
-import { readMcpActionAccess } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { clientGrants } from "./fixtures/mcp-client-grants.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { prepareGoalReview, webGoalReviews } from "./fixtures/project-review-entry.js";
 import { callerPlugin, projectPluginCaller } from "./fixtures/plugin-callers.js";
@@ -119,9 +119,9 @@ test("tree actions preserve proposals, protected authority, atomic materializati
     }
     const view = (await host.inspectActions(trusted, ref)).find(v => v.capability_id === goalsActions.treeDecide.capability_id)!;
     // A model's client cannot hold a grant for the person's decision: the access settings never offer the action to the client, so the
-    // request is refused as unknown and nothing is saved (`createMcpActionGrant`'s own audience rule is pinned in mcp-action-grants.test.ts).
+    // request is refused as unknown and nothing is saved (the client's audience rule is pinned in mcp-action-grants.test.ts).
     await assert.rejects(served.grant("runtime:tree", project.project_id, [view]), { status: 404, code: "actions.missing" });
-    assert.deepEqual((await readMcpActionAccess(served.web, { clientId: "runtime:tree", projectId: project.project_id })).grants, [], "a refused grant leaves no record");
+    assert.deepEqual((await clientGrants(host, "runtime:tree")).filter(row => row.capability === `action:${goalsActions.treeDecide.capability_id}`), [], "a refused grant leaves no record");
     await assert.rejects(client.invoke({ ...trusted, user_action: undefined }, goalsActions.treeDecide, decision), { code: "goals.goal_tree_proposal.untrusted_actor" });
     await assert.rejects(client.invoke({ ...trusted, user_action: { ...trusted.user_action!, source: "runtime_dialogue" } }, goalsActions.treeDecide, decision), { code: "goals.goal_tree_proposal.untrusted_actor" });
     // W3-07-5-01 / W1-b: the reviewed business draft cannot carry a source or an identity. An authority beside it is dropped before the

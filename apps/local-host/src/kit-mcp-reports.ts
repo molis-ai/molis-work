@@ -6,12 +6,12 @@ import type { AgentMcpLibrary } from "@molis-ai/molis-work-contracts/services/ag
 import { KIT_AGENT_MCP_PROVIDER_ID, KIT_MCP_ACCESS_PROVIDER_ID, KIT_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/kit";
 import { withConnectorConnections } from "./connector-connection-store.js";
 import { CONNECTOR_MCP_SEEN_PATH, type ConnectorMcpListingChange, type ConnectorMcpSeen } from "./connector-mcp-actions.js";
-import { readMcpToolPreference } from "./mcp-settings-store.js";
 import { readJsonFile } from "./mcp-tool-actions.js";
 import { PRODUCT_VERSION } from "./product-version.js";
 import type { ProjectPluginHost } from "./project-plugin-ports.js";
 import { kitPluginWords, scopeInstallations, type ScopeInstallation } from "./scope-installations.js";
-import { isTaskGrantSubject } from "./task-grant-subjects.js";
+import { grantClientId, listClientGrants } from "./mcp-client-calls.js";
+import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { workbenchDisplayReader, workbenchPlatformText } from "./ui-text-provider.js";
 
@@ -106,12 +106,13 @@ export function withConnectorsKitReport(registration: ActionProviderRegistration
 export const mcpAccessKitReport = defineKitReportAction("mcp.access.kit.report", 1, "对外接入的能力包条目", [KIT_READ_PERMISSION], { title_text: { key: "workbench.kit-report.mcp-access.title" } });
 
 /**
- * Molis Work's own MCP server as each client it is open to sees it: one entry per client with an enabled grant, a known Runtime by its
- * external tool. Task grants are the person's per task and are not listed here (as on the access page).
+ * Molis Work's own MCP server as each client it is open to sees it: one entry per client the person turned on somewhere (its switch in a
+ * space, or one action allowed), a known Runtime by its external tool.
  */
-export async function mcpAccessKitEntries(home: string, caller: ActionCallContext): Promise<KitReport> {
-  const say = words(caller.locale), preference = await readMcpToolPreference(home);
-  const open = [...new Set(preference.action_grants.filter(grant => grant.enabled && !isTaskGrantSubject(grant.client_id)).map(grant => grant.client_id))];
+export async function mcpAccessKitEntries(service: UnifiedPermissionService | undefined, caller: ActionCallContext): Promise<KitReport> {
+  const say = words(caller.locale);
+  const grants = service ? await listClientGrants(service, caller) : [];
+  const open = [...new Set(grants.filter(grant => grant.effect === "allow").map(grantClientId))];
   return { entries: open.map((clientId): KitReportedEntry => {
     const runtime = clientId.startsWith("runtime:") ? clientId.slice("runtime:".length) as ExternalToolId : undefined;
     const known = runtime ? externalTool(runtime) as ReturnType<typeof externalTool> | undefined : undefined;
@@ -124,7 +125,7 @@ export async function mcpAccessKitEntries(home: string, caller: ActionCallContex
   }) };
 }
 
-export function mcpAccessKitProvider(home: string): ActionProviderRegistration {
+export function mcpAccessKitProvider(permissions: () => UnifiedPermissionService | undefined): ActionProviderRegistration {
   return { provider: { provider_id: KIT_MCP_ACCESS_PROVIDER_ID, title: "对外接入", title_text: { owner: "workbench", key: "workbench.provider.mcp-access" }, kind: "system" }, definitions: [mcpAccessKitReport],
-    handlers: [bindActionHandler(mcpAccessKitReport, (_input, caller) => mcpAccessKitEntries(home, caller))] };
+    handlers: [bindActionHandler(mcpAccessKitReport, (_input, caller) => mcpAccessKitEntries(permissions(), caller))] };
 }

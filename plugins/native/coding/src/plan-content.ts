@@ -2,8 +2,16 @@
  * What a plan is and how an answer is read as one: the Host reads a planner's answer with it (plans.ts), the routes check a plan a person
  * edited, and the page (src/browser/plans.ts) tells a plan from any other answer with the same functions. Pure, so the page's bundle takes it.
  */
-import { isValidFibonacciStoryPoints } from "@molis-ai/molis-work-contracts/services/agent-host";
-export { isValidFibonacciStoryPoints };
+/**
+ * Coding's own estimate scale: a positive Fibonacci integer (1, 2, 3, 5, 8, 13, 21, 34, 55, ...). The platform takes any positive number
+ * (batch 113 A-63); this scale is Coding's choice, kept here with its page words and planner prompt.
+ */
+export function isValidFibonacciStoryPoints(value: unknown): value is number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1) return false;
+  let prev = 1, curr = 1;
+  while (curr < value) [prev, curr] = [curr, prev + curr];
+  return curr === value;
+}
 
 export interface CodingPlanStep {
   title: string;

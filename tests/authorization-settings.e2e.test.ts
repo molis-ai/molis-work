@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { ensureSystemAgentService, readMcpToolPreference } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PAGES_PLUGIN_ID, pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
@@ -10,6 +10,7 @@ import { openWork, putInput, seedWork, waitWork } from "./fixtures/assistant-sen
 import { assistantTextModel } from "./fixtures/assistant-text-model.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { clientGrants } from "./fixtures/mcp-client-grants.js";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 
@@ -18,9 +19,10 @@ test("H1/APR-12: the authorization manager shows the original source, revokes th
   const capability = await f.web.get<{ capabilities: Array<{ capability_id: string; version: number; provider_id: string; expected: string }> }>(
     `/projects/${project.project_id}/api/assistant/capabilities`);
   const { capability_id, version, provider_id } = capability.capabilities.find(row => row.capability_id === "todo.items.create")!;
-  // Todo runs in each space it is enabled in (batch 108), so its action is granted for that project, not across the Home.
+  // Todo runs in each space it is enabled in (batch 108), so its action is allowed for that project, not across the Home: one grant of the
+  // permission service, the one row the manager lists for this client.
   await f.web.post("/api/settings/mcp/actions", { capability_id, version, provider_id, client_id: "runtime:browser-authorization",
-    project_id: project.project_id, enabled: true, expected: { expected_absent: true } });
+    project_id: project.project_id, enabled: true });
   const { agentHost } = ensureSystemAgentService(f.host, f.home);
   await ensureSystemAgentService(f.host, f.home).mcpLibrary();
   const queue = agentHost.reviews, reviewId = "authorization-manager-browser-review";
@@ -97,7 +99,8 @@ test("H1/APR-12: the authorization manager shows the original source, revokes th
   await page.wait(`[...document.querySelectorAll(${JSON.stringify(detail + " button.mw-btn--danger-outline")})].some(button => !button.hidden)`);
   await page.click(detail + " button.mw-btn--danger-outline:not([hidden])");
   await page.wait(`/revoked|withdrawn/i.test(document.querySelector(${JSON.stringify(detail)})?.textContent ?? "")`);
-  assert.equal((await readMcpToolPreference(f.home)).action_grants.find(row => row.client_id === "runtime:browser-authorization")?.enabled, false);
+  assert.deepEqual((await clientGrants(f.host, "runtime:browser-authorization")).filter(row => row.capability === `action:${capability_id}`), [],
+    "the original grant is taken back from the permission service");
 });
 
 test("H1/APR-11: choose Pages permissions, narrow them in the manager, and revoke the remaining scope", { timeout: 240_000 }, async t => {

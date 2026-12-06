@@ -4,7 +4,7 @@ mountSubtaskSpecimenDemo();
  * The program of the board's 协作零件 section (apps/workbench/src/collab-specimens.ts), a proposal for review. The specimens
  * answer: a check counts when it has evidence, a topic switches, the Assistant's line changes, an answer folds the card to one
  * line (and comes back), and sending waits until every platform is reviewed. Words the program rebuilds come from the board's
- * translation channel (`#collab-words`, as `platform-area-words` does).
+ * translation channel (`#collab-words`).
  */
 const root = document.getElementById("collab");
 const t = globalThis.t.text;

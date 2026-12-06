@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { get as httpGet } from "node:http";
-import { writeFile } from "node:fs/promises";
-import { join } from "node:path";
 import { agentAuthorizationActions, type AuthorizationDetail, type AuthorizationList } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostStatus } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -10,6 +8,7 @@ import type { PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/plat
 import { randomUUID } from "node:crypto";
 import { HomeConsentLedger } from "@molis-ai/molis-work-app-local-host";
 import { openTestHome } from "./fixtures/test-home.js";
+import { clientGrants } from "./fixtures/mcp-client-grants.js";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
 
@@ -84,7 +83,7 @@ test("H1: an old Assistant settings page cannot overwrite the person's newer con
   await assert.rejects(f.web.post(path, { ...action, expected: current.expected, confirm_always: false }), { status: 409, code: "assistant.conflict" });
 });
 
-test("H1: the unified settings gate keeps original MCP and Assistant tokens and reports a failed owner", { timeout: 50_000 }, async t => {
+test("H1: only the person reads the unified settings, and the MCP client owner lists and takes back the permission service's client grants per space", { timeout: 50_000 }, async t => {
   const openedProjects: string[] = [];
   const f = await openTestHome(t, { host: { onRuntimeOpen: ref => { openedProjects.push(ref.project_id); } } });
   const project = await f.createProject("Unified authorizations", ["todo"]);
@@ -114,44 +113,47 @@ test("H1: the unified settings gate keeps original MCP and Assistant tokens and 
   const action = { capability_id: todo.capability_id, version: todo.version, provider_id: todo.provider_id };
   await f.web.post(capability, { ...action, expected: todo.expected, confirm_always: true });
   const grantPath = "/api/settings/mcp/actions";
-  const granted = await f.web.post<{ generation: string }>(grantPath, { ...action, client_id: "runtime:test", project_id: project.project_id, enabled: true, expected: { expected_absent: true } });
+  // The person turns the client on in a space and allows the action there (batch 113 P3a): two grants of the permission service, kept in that space.
+  const allow = async (projectId: string) => {
+    await f.web.post(grantPath, { client_id: "runtime:test", project_id: projectId, client_switch: true });
+    await f.web.post(grantPath, { ...action, client_id: "runtime:test", project_id: projectId, enabled: true });
+  };
+  await allow(project.project_id);
   // Todo is a partition plugin since batch 108: the MCP grant names the project its action runs in, and is listed there.
   // B112-11: the same action has two independent grants. Looking up their names never opens the other project.
   const other = await f.createProject("Sleeping authorization owner", ["todo"]);
-  const second = await f.web.post<{ generation: string }>(grantPath, { ...action, client_id: "runtime:test",
-    project_id: other.project_id, enabled: true, expected: { expected_absent: true } });
+  await allow(other.project_id);
   await f.host.closeProject(other.reference);
   await f.host.closeProject(project.reference);
   openedProjects.length = 0;
   const filtered = await get<AuthorizationList>({ owner: "mcp-client", project: project.project_id });
-  assert.deepEqual(filtered.entries.map(row => row.expected), [granted.generation]);
+  assert.deepEqual(filtered.entries.map(row => [row.project_id, row.scope, row.status, row.changes]).sort(), [
+    [project.project_id, [`action:${todo.capability_id}`], "active", ["revoke"]], [project.project_id, ["client:use"], "active", ["revoke"]]].sort());
+  assert.ok(filtered.entries.every(row => row.id === row.expected), "a client grant is named by its own id");
   assert.ok(!openedProjects.includes(other.project_id));
   await f.host.closeProject(project.reference);
   openedProjects.length = 0;
   const across = await get<AuthorizationList>({ owner: "mcp-client" });
-  assert.deepEqual(across.entries.map(row => [row.project_id, row.title]).sort(),
+  assert.deepEqual(across.entries.filter(row => row.scope[0] !== "client:use").map(row => [row.project_id, row.title]).sort(),
     [[project.project_id, "新建待办"], [other.project_id, "新建待办"]].sort());
   assert.equal(openedProjects.length, 0);
   const listed = await get<AuthorizationList>({ project: project.project_id });
   const openProjects: LocalHostStatus["projects"] = f.host.projects();
   assert.ok(openProjects.every(row => row.project_id !== other.project_id), "listing one project leaves the other project closed");
   assert.ok(listed.owners.every(owner => owner.state === "complete"), JSON.stringify(listed.owners));
-  const entry = listed.entries.find(item => item.owner === "mcp-client" && item.expected === granted.generation)!;
+  assert.ok(listed.entries.some(item => item.owner === "assistant-policy"), "the person's Assistant choice is listed beside the client grants");
+  const entry = listed.entries.find(item => item.owner === "mcp-client" && item.scope[0] === `action:${todo.capability_id}`)!;
   assert.ok(entry);
   assert.equal(entry.title, "新建待办", "the granted action carries its project plugin’s title");
   const opened = await get<AuthorizationDetail>({ project: project.project_id, owner: entry.owner, id: entry.id });
-  assert.equal(opened.availability, "available");
+  assert.deepEqual([opened.id, opened.status], [entry.id, "active"]);
   assert.ok(!("permissions" in opened));
   const changed = await f.web.post<AuthorizationDetail>(endpoint + "?project=" + project.project_id, { owner: entry.owner, id: entry.id, expected: entry.expected, kind: "revoke" });
   assert.equal(changed.status, "revoked");
-  await assert.rejects(f.web.post(endpoint, { owner: entry.owner, id: entry.id, expected: entry.expected, kind: "revoke" }), { code: "actions.conflict" });
-  const original = await f.web.get<{ grants: { enabled: boolean; generation: string }[] }>(grantPath + "?" + new URLSearchParams({ client_id: "runtime:test", project_id: project.project_id }));
-  assert.deepEqual(original.grants.map(({ enabled, generation }) => [enabled, generation]), [[false, changed.expected]]);
-  const untouched = (await get<AuthorizationList>({ owner: "mcp-client" })).entries.find(row => row.project_id === other.project_id);
-  assert.deepEqual([untouched?.expected, untouched?.status, openedProjects.includes(other.project_id)], [second.generation, "active", false]);
-  await writeFile(join(f.home, "config", "mcp-tools.json"), "{malformed");
-  const partial = await get<AuthorizationList>();
-  assert.ok(partial.entries.some(item => item.owner === "assistant-policy"));
-  assert.equal(partial.owners.find(item => item.owner === "mcp-client")?.state, "failed");
-  assert.equal(partial.owners.find(item => item.owner === "task-grant")?.state, "failed");
+  // Taken back, the grant is gone from the permission service: the same change again finds nothing to take back.
+  await assert.rejects(f.web.post(endpoint, { owner: entry.owner, id: entry.id, expected: entry.expected, kind: "revoke" }), { code: "actions.missing" });
+  const left = (await clientGrants(f.host, "runtime:test")).filter(row => row.capability === `action:${todo.capability_id}`);
+  assert.deepEqual(left.map(row => row.scope), [{ kind: "partition", partitionId: other.project_id }], "only the other space's allow is left");
+  const untouched = (await get<AuthorizationList>({ owner: "mcp-client" })).entries.find(row => row.project_id === other.project_id && row.scope[0] !== "client:use");
+  assert.deepEqual([untouched?.id, untouched?.status, openedProjects.includes(other.project_id)], [left[0]!.grantId, "active", false]);
 });

@@ -51,15 +51,11 @@ export const scheduleManifest: PluginManifest = {
       description: "本项目的定时任务、提醒，以及其他插件登记的定时操作和它们的原输入", description_text: { key: "schedule.read-group.operations.description" },
       actions: [scheduleActions.list.capability_id, scheduleActions.searchEntries.capability_id, scheduleActions.subject.capability_id] },
   ],
-  // A task grant subject's key is a conversation task's id: the grants page names it through `schedule.search.entries`, which lists
-  // this kind (specs/proactive-assistant/task-grants-platform-area.md §5.1).
-  task_subjects: { kind: "schedule_task" },
   background: { jobs: [{ job_id: SCHEDULE_RECONCILE_JOB, reason: "恢复未完成的排期并标记中断的执行", permissions: ["storage:private", "schedule:read", "schedule:write", "plugins:read"] }],
     wakeups: Object.values(scheduleWakeupActions).map(({ capability_id, version, action }) => ({ action: { capability_id, version }, reason: action.title })) },
   routes: [
     { route_id: "schedule.list", method: "GET", path: "/list", permission: "schedule:read" },
     { route_id: "schedule.readiness", method: "GET", path: "/readiness", permission: "schedule:read" },
-    { route_id: "schedule.grants", method: "GET", path: "/grants", permission: "schedule:read" },
     { route_id: "schedule.task.create", method: "POST", path: "/tasks", permission: "schedule:write" },
     { route_id: "schedule.task.update", method: "POST", path: "/tasks/:task_id/update", permission: "schedule:write" },
     { route_id: "schedule.task.archive", method: "POST", path: "/tasks/:task_id/archive", permission: "schedule:write" },

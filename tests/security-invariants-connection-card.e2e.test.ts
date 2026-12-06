@@ -357,3 +357,42 @@ test("DRT-13 S-plugin-connection-card 还不能一键连接 opens the connection
   assert.deepEqual(await p.writes(), [], "nothing is put on the place for the person");
   assert.equal(await browser.evaluate(`sessionStorage.getItem("molis-work:return-trips")`), null, "the trip is claimed and gone");
 });
+
+// Moved here from the task grants area's tests (its area is gone, batch 113 P3a): the shared framed-area registry mounts only the areas
+// in view, and an area scrolled back into view is mounted afresh.
+test("only visible framed areas mount, and scrolling back remounts the first area", { timeout: 120_000 }, async t => {
+  const p = await open(t); if (!p) return;
+  const { browser, child } = p;
+  // Different widths identify the places; each asks for the same card, and each row is as tall as the view, so one place shows at a time.
+  const widths = [360, 380, 400, 420, 440, 460];
+  await child.evaluate(`(() => {
+    const list = document.body.appendChild(document.createElement("div"));
+    list.id = "scrolling-areas";
+    list.style.cssText = "position:fixed;top:20px;left:20px;width:520px;height:360px;overflow:auto";
+    ${JSON.stringify(widths)}.forEach(width => {
+      const row = list.appendChild(document.createElement("div"));
+      row.style.height = list.clientHeight + "px";
+      const slot = row.appendChild(document.createElement("div"));
+      slot.style.width = width + "px";
+      pageHost.connectionNeed(slot, ${JSON.stringify(p.target)}).catch(() => undefined);
+    });
+    return true;
+  })()`);
+  const mounted = `[...document.querySelectorAll("[data-framed-area]")].map(holder =>
+    holder.checkVisibility({ visibilityProperty: true }) && holder.querySelector(${JSON.stringify(CARD)}) ? Math.round(holder.querySelector(${JSON.stringify(CARD)}).getBoundingClientRect().width) : 0
+  ).filter(width => width > 0).sort((a, b) => a - b)`;
+  const waitForWidths = (expected: number[]) => browser.waitFor(`${mounted}.join(",") === "${expected.join(",")}"`);
+  await waitForWidths([360]);
+  await browser.evaluate(`window.firstFramedArea = document.querySelector(${JSON.stringify(CARD)}); true`);
+
+  // The plugin's own scroll container now shows only the sixth place.
+  await child.evaluate(`(() => { const list = document.getElementById("scrolling-areas"); list.scrollTop = list.scrollHeight; })()`);
+  await waitForWidths([460]);
+  assert.equal(await browser.evaluate("window.firstFramedArea.isConnected"), false, "the first area went when it left the view");
+
+  await child.evaluate(`document.getElementById("scrolling-areas").scrollTop = 0`);
+  await waitForWidths([360]);
+  assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(CARD)}) !== window.firstFramedArea`), true, "and is mounted afresh");
+  await browser.waitFor(`document.querySelector(${JSON.stringify(CARD + " [data-framed-control]")})`);
+  assert.deepEqual(await p.writes(), [], "mounting and unmounting write nothing");
+});

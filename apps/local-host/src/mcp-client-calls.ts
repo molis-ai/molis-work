@@ -1,0 +1,106 @@
+import { isIrreversible, type ActionCallContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import {
+  capability, subjectKeyOf, type CallPrincipal, type PermissionCaller, type PermissionDecision, type PermissionGrantRecord, type PermissionScope,
+  type UnifiedPermissionService,
+} from "@molis-ai/molis-work-contracts/platform/permissions";
+import { mcpErrors } from "./mcp-errors.js";
+
+type ActionRow = Omit<ActionView, "availability">;
+
+/**
+ * What an MCP client (an outside one, or the Host's own Agent round) may call is the permission service's answer, asked each time (batch 113
+ * P3a, BLIND-14; user 12-06 「每个空间一个开关（推荐）」). An outside client is an enabled part of a space only while the person's switch for
+ * it there is on (`client:use`): its reads and ordinary writes then pass on the space's default, and a send out of the Home or a deletion
+ * needs the person's lasting allow for that one action (C-08). An action the person turned off is an explicit deny. Nothing is pinned to an
+ * action's version, provider or permission set, and nothing is kept outside the permission service.
+ */
+
+/** The two revocation refusals a call raises when the client's switch or the action's allow went away (C-09). */
+export const mcpGrantErrors = { action_revoked: mcpErrors.action_revoked, permission_revoked: mcpErrors.permission_revoked } as const;
+
+/** Internal runtimes cannot be impersonated by external MCP runtime: identities. */
+export const actionClientAudience = (clientId: string) => clientId.startsWith("agent:") ? "agent" as const : "mcp" as const;
+
+/**
+ * Who the Host asks as when it reads what a client may call (its access, its settings), not on the client's own calls (113 W1-e): an outside
+ * client is itself; an Agent round's identity is the Host's.
+ */
+export const actionClientPrincipal = (clientId: string): CallPrincipal => clientId.startsWith("agent:") ? { kind: "system" } : { kind: "mcp_client", client_id: clientId };
+
+/**
+ * An external Runtime (a Codex or Claude Code session) reaches the Host as `runtime:<id>`; it is the client that has a Session to name or lack.
+ * A cross-device member (`runtime:cross-device:<member>`, named by the continuity server) is not a Runtime session: the member id is its stable author.
+ */
+export const isExternalRuntimeClient = (clientId: string) => clientId.startsWith("runtime:") && !clientId.startsWith("runtime:cross-device:");
+
+/** A system action that needs no permission and undoes nothing is every client's: it is no grant (a deletion or a send out is C-08). */
+export function openByDefault(view: ActionRow): boolean {
+  return view.provider.kind === "system" && view.action.permissions.length === 0 && !isIrreversible(view.action.effect);
+}
+
+/** The scope an action of this client works in: the Home for a Home-wide action, else the space the call comes from (none: no scope). */
+export function clientActionScope(view: ActionRow, caller: Pick<ActionCallContext, "project_id">): PermissionScope | undefined {
+  if (view.action.scope === "home") return { kind: "home" };
+  return caller.project_id ? { kind: "partition", partitionId: caller.project_id } : undefined;
+}
+
+const permissionCaller = (caller: ActionCallContext): PermissionCaller => ({
+  principal: caller.principal ?? actionClientPrincipal(caller.actor_id), project_id: caller.project_id, ...(caller.call_id ? { call_id: caller.call_id } : {}),
+});
+
+/** The client's key in the permission service: `mcp_client:<client_id>`. */
+export const clientSubjectKey = (clientId: string) => subjectKeyOf({ kind: "mcp_client", clientId });
+
+const REFUSED: PermissionDecision = { verdict: "deny", floorId: "C-09", reasonKey: "disabled" };
+
+/** The permission service's answer for one action of this client (no service or no space: refused, as a disabled client is). */
+export function clientCheck(service: Pick<UnifiedPermissionService, "check"> | undefined, caller: ActionCallContext, view: ActionRow): PermissionDecision {
+  const scope = clientActionScope(view, caller);
+  if (!service || !scope) return REFUSED;
+  return service.check({ scope, subject: { kind: "mcp_client", clientId: caller.actor_id }, caller: permissionCaller(caller),
+    capability: capability.action(view.capability_id), effect: view.action.effect });
+}
+
+/** The client's calls take what the permission service allows now: the actions it may call and the permissions they carry. */
+export function resolveMcpActionContext(caller: ActionCallContext, catalog: readonly ActionRow[], service: Pick<UnifiedPermissionService, "check"> | undefined): ActionCallContext {
+  const accepted = catalog.filter(view => view.action.audiences.includes(caller.audience === "agent" ? "agent" : "mcp")
+    && (!view.provider.project_id || view.provider.project_id === caller.project_id)
+    && (openByDefault(view) || clientCheck(service, caller, view).verdict === "allow"));
+  return { ...caller, permissions: [...new Set(accepted.flatMap(view => view.action.permissions))],
+    allowed_actions: accepted.map(view => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id })),
+  };
+}
+
+/** Refuses an action the client may not call now (its switch off, the action turned off, or a send or deletion not allowed). */
+export function assertMcpActionAuthority(caller: ActionCallContext, catalog: readonly ActionRow[], service: Pick<UnifiedPermissionService, "check"> | undefined, reference: ActionReference): void {
+  const allowed = resolveMcpActionContext(caller, catalog, service).allowed_actions ?? [];
+  if (!allowed.some(item => item.capability_id === reference.capability_id && item.version === reference.version
+    && (!reference.provider_id || item.provider_id === reference.provider_id))) {
+    throw mcpGrantErrors.action_revoked("这个客户端现在不能用这项能力：请在设置 › 对外接入里打开它在本空间的开关，或允许这项能力");
+  }
+}
+
+/** Whether a client is the Host's own Agent (always enabled where its round runs) rather than an outside client with a switch per space. */
+export const isHostAgentClient = (clientId: string) => clientId.startsWith("agent:");
+
+/** The person's switch for an outside client in one space (`client:use`): on only while a lasting allow without a deny is stored there. */
+export function clientSwitchOn(service: Pick<UnifiedPermissionService, "check">, clientId: string, partitionId: string): boolean {
+  return service.check({ scope: { kind: "partition", partitionId }, subject: { kind: "mcp_client", clientId },
+    caller: { principal: actionClientPrincipal(clientId), project_id: partitionId }, capability: capability.clientUse, effect: "read" }).verdict === "allow";
+}
+
+/** The person acting in their own settings: the only caller the permission service lets change what a client may do (C-05). */
+export const settingsPerson = (projectId: string | null): PermissionCaller => ({ principal: { kind: "human", entry: "workbench" }, project_id: projectId });
+
+/** Every stored grant of clients (switches and single actions), read by the person (only they may list grants). */
+export async function listClientGrants(service: Pick<UnifiedPermissionService, "listGrants">, caller: ActionCallContext,
+  capabilityPrefix?: string): Promise<PermissionGrantRecord[]> {
+  const page = await service.listGrants(caller, capabilityPrefix === undefined ? {} : { capabilityPrefix });
+  return page.items.filter(row => row.subjectKey.startsWith("mcp_client:"));
+}
+
+/** The client a stored grant belongs to. */
+export const grantClientId = (row: Pick<PermissionGrantRecord, "subjectKey">) => row.subjectKey.slice("mcp_client:".length);
+
+/** The space a stored grant is in: a partition's id, or null for the Home. */
+export const grantProjectId = (row: Pick<PermissionGrantRecord, "scope">) => row.scope.kind === "partition" ? row.scope.partitionId : null;

@@ -67,8 +67,10 @@ export function hostEnabledPlugins(sources: HostPluginSources): HostEnabledPlugi
 /**
  * The Host's answers to the permission service (C-09, C-03). A plugin is enabled only when a running supervisor counts it as enabled for the
  * scope: in a partition, the partition's own supervisors or the Home's (a Home-level plugin serves every partition); in the Home, the Home's.
- * Anything the memory does not hold (project not open, plugins not started, plugin in no set) is not enabled. An outside MCP server or client
- * has no record here yet, so it is not enabled either; the person, the assistant, a task, a workflow, a site and the system have nothing to enable.
+ * Anything the memory does not hold (project not open, plugins not started, plugin in no set) is not enabled. An outside MCP server has no
+ * record here yet, so it is not enabled either; an outside MCP client is enabled only by the person's switch in the space (`client:use`, read by
+ * the evaluator), and the Host's own Agent rounds (`agent:*`) always are. The person, the assistant, a task, a workflow, a site and the system
+ * have nothing to enable.
  * A process that runs no supervisors (the CLI, a forwarding entry) finds no plugin enabled and refuses every plugin: that is intended, and
  * there is no fallback to another process's state or to stored records.
  */
@@ -86,7 +88,10 @@ export function hostPermissionAnswers(enabled: HostEnabledPlugins): PermissionHo
         // The same for every row of a directory pass, so read once in it; outside a pass (a call's gate, a check before an effect) every time.
         case "plugin": return rememberInDirectoryPass(enabled, `${scope.kind === "partition" ? scope.partitionId : ""}\0${subject.pluginUuid}`,
           () => serving(scope, subject.pluginUuid).length > 0);
-        case "mcp": case "mcp_client": return false;
+        case "mcp": return false;
+        // The Host's own Agent rounds (`agent:<runtime>`) are the Host's, not an outside client: enabled wherever the round runs. An outside
+        // client is enabled only by the person's switch in the space (`client:use`), which the evaluator reads (batch 113 BLIND-14).
+        case "mcp_client": return subject.clientId.startsWith("agent:");
         default: return true;
       }
     },

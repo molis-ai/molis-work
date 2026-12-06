@@ -140,7 +140,7 @@ molis-work-mcp
   apps/desktop/launchers/mcp/server.ts     Process entry
   apps/local-host/src/mcp-server.ts        Composition, live discovery, catalog-entry dispatch
   apps/local-host/src/mcp-catalog.ts       Platform tools + granted, available actions
-  apps/local-host/src/mcp-settings-store.ts  {home}/config/mcp-tools.json (action grants only)
+  apps/local-host/src/mcp-client-calls.ts  Asks the unified permission service each time: the client's switch in the space, single-action allows
   apps/local-host/src/mcp-authority.ts     Shared list/call authority gate
   apps/local-host/src/action-gateway.ts    Actions -> resident Web Host
   apps/mcp                                 Platform schemas, protocol, connection tools, management dispatch
@@ -155,7 +155,7 @@ Every `tools/list` and `tools/call` reads the current catalog and grants so conn
 | `platform` (management entry) | `dispatchMcpProjectTool` after Host injects identity |
 
 - **Adding capabilities**: Declare actions and handlers in the plugin Manifest with `"mcp"` in `audiences`; once registered through SDK/Runtime they appear in **Capabilities → External access** automatically, with no separate MCP table.
-- **Grants & settings**: Per-client grants live in `mcp-settings-store.ts` and are managed under **Capabilities → External access**.
+- **Grants & settings**: Each outside client has one switch per space, stored in the unified permission service. With it on, reads and ordinary writes pass on the space default; a send out or a deletion needs the person's allow of that one action. The check is in `mcp-client-calls.ts`, the settings route in `web-mcp-action-settings.ts`. The person manages them under **Capabilities → External access**.
 - `agent.mcp` is the reverse direction (in-plugin Agents calling external MCP servers); do not reuse it here.
 
 ## Frontend and the control catalog

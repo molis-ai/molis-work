@@ -102,7 +102,7 @@ async function executeContext(owner: ContextGatewayOwner, body: Record<string, u
       const reference = state.connection ? molisWorkHostProjectReference(state.connection) : undefined;
       const clientId = `runtime:${host.runtimeContext.runtime_id}`;
       const caller: ActionCallContext = { actor_id: clientId, audience: "mcp", principal: { kind: "mcp_client", client_id: clientId }, project_id: reference?.project_id ?? null, permissions: [], signal };
-      const { service, context } = await authorizeMcpActions(owner.host, caller, owner.home, reference, check, check, check);
+      const { service, context } = await authorizeMcpActions(owner.host, caller, reference, check, check, check);
       await service.discover(context); check();
       return bindActionClient(service, () => context);
     },

@@ -48,7 +48,7 @@
 | [packages/im-ui](../../packages/im-ui/package.json) | `packages/contracts`、`packages/design-system`、`packages/plugin-sdk` |
 | [packages/kernel](../../packages/kernel/package.json) | `packages/contracts`、`packages/plugin-sdk` |
 | [packages/plugin-runtime](../../packages/plugin-runtime/package.json) | `packages/contracts`、`packages/plugin-sdk` |
-| [packages/plugin-sandbox](../../packages/plugin-sandbox/package.json) | `packages/contracts`、`packages/kernel`、`packages/plugin-sdk` |
+| `packages/plugin-sandbox`（已删除） | `packages/contracts`、`packages/kernel`、`packages/plugin-sdk` |
 | [packages/plugin-sdk](../../packages/plugin-sdk/package.json) | `packages/contracts` |
 | [packages/storage](../../packages/storage/package.json) | `packages/contracts`、`packages/plugin-sdk` |
 | [packages/test-kit](../../packages/test-kit/package.json) | `packages/contracts`、`packages/storage` |
@@ -114,7 +114,7 @@
 | 2 | [modules/shelf/src/surface/index.ts](../../modules/shelf/src/surface/index.ts) |
 | 2 | [packages/kernel/src/action-service.ts](../../packages/kernel/src/action-service.ts) |
 | 2 | `packages/plugin-runtime/src/private-replication-journal.ts`（已删） |
-| 2 | [packages/plugin-sdk/src/sandbox-actions.ts](../../packages/plugin-sdk/src/sandbox-actions.ts) |
+| 2 | `packages/plugin-sdk/src/sandbox-actions.ts`（已删） |
 
 ### AC-13 后的图
 
@@ -154,7 +154,7 @@ AC-20 移除置物架登记与公开出口的回边。AC-21 后实际扫描 4,43
 | 156 · [本机宿主装配](../../apps/local-host/src/acceptance-actions.ts) | 该组有 69 个文件在其他工作树另有修改。项目引用的构造和 Home／项目宿主的装配交织。等第 109 批分区装配落定后，先复量只移出项目引用构造的实际效果，再分别验证打开、撤权及关停。 |
 | 3 · [插件数据库条目](../../apps/local-host/src/plugin-database-entries.ts) | 插件声明、分区库文件和项目行的校验相互引用。第 109 批也在修改这条装配链。合入后沿有效声明、签名包及未声明文件的拒绝路径复核。 |
 | 4 · 创作台同步合同（已删） | 同步字段和数据形状共同校验记录。其他工作树正在修改同步形状；在其新基线上分清字段级检查和整条记录拒绝的责任。 |
-| 2 · [SDK 沙箱动作](../../packages/plugin-sdk/src/sandbox-actions.ts) | 动作从清单取得权限，清单根据动作重建签名声明。沙箱文件在并行改动中。复核需要用同一个签名包同时验证声明重建与调用权限。 |
+| 2 · SDK 沙箱动作（`packages/plugin-sdk/src/sandbox-actions.ts`，已删） | 动作从清单取得权限，清单根据动作重建签名声明。沙箱文件在并行改动中。复核需要用同一个签名包同时验证声明重建与调用权限。 |
 | 7 · [集成登记与账号](../../apps/local-host/src/builtin-integrations.ts) | 静态 Manifest 声明、每个 Home 的运行登记、当前账号凭据和刷新共享这条加载链。后续方案须分别决定静态声明与运行端口的装配位置，验证重复启动共用一次加载、失败重试和撤权后停止；这涉及账号与宿主边界，留待架构决定。 |
 | 15 · [Coding 任务面板](../../plugins/native/coding/src/browser/main/click-round.ts) | 面板的选择、执行命令和刷新互相触发。下一次改变任务板状态时先确定谁写当前选择，再按真实点击和刷新检查。 |
 | 6 · [工作流](../../plugins/native/workflows/src/browser/flow.ts) | 编辑器共同管理步骤选择与重绘。改变编辑状态时一起验证当前选择和未提交编辑。 |
@@ -166,4 +166,4 @@ AC-20 移除置物架登记与公开出口的回边。AC-21 后实际扫描 4,43
 另在 AC-24 的同一批源码中用 TypeScript AST 查找调用形式的动态 import 和直接 require，再核对调用方绑定。有 11 个动态 import 和 1 个真正的 require。Goals 表单的三个同名 require 调用是设置输入框必填属性的局部函数。
 
 - 仓内相对路径共 5 次调用、4 对不同文件。demo-seed 延迟加载 project-host，项目 SQL worker 延迟加载升级、语句引擎及已安装库读取。把这 4 条边并入静态图重新计算，9 组含环分量的成员均相同。
-- 其余 7 次分别是 PDF worker 的 pdfjs-dist、RSS 的 Node DNS、两个入口读取可选的 node-pty，以及按实际插件载入开发入口、原生插件发行物和沙箱 worker 的运行包。后三者的模块由运行输入决定，其边界见[开发加载器](../../packages/plugin-runtime/src/development-loader.ts)、[发行物加载](../../apps/local-host/src/native-plugin-release-artifact.ts)与[沙箱 worker](../../packages/plugin-sandbox/src/worker.ts)。
+- 其余 7 次分别是 PDF worker 的 pdfjs-dist、RSS 的 Node DNS、两个入口读取可选的 node-pty，以及按实际插件载入开发入口、原生插件发行物和沙箱 worker 的运行包。后三者的模块由运行输入决定，其边界见[开发加载器](../../packages/plugin-runtime/src/development-loader.ts)、[发行物加载](../../apps/local-host/src/native-plugin-release-artifact.ts)与沙箱 worker（`packages/plugin-sandbox/src/worker.ts`，已删）。

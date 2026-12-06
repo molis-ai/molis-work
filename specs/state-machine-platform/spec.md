@@ -123,7 +123,7 @@ Manifest 增加 `state_machines`（合同变更）：每条只放平台需要的
 | 形态 | 声明来源 | 启动核对 | 为什么 |
 | --- | --- | --- | --- |
 | 内置、随宿主执行的插件（`execution: "host"`，含 `native`/`app`/`integration`） | `src/manifest.ts` + 插件 `start()` 返回的机器声明 | 交出才核对：代码交出的与清单不一致（多、状态集不同）→ 启动失败；一台不交出不核对、照常启动，只留工作记录 `home.plugin_start_notice`（只有代码与台数；第 113 批 X-1a 依据决定 70 删去「必须兑现」，D-07） | 状态机按需自愿申报，不按代码由谁写分叉 |
-| 创作台生成插件（沙箱，宿主代写 Manifest） | 创作台设计合同（[SandboxPluginContract](../../packages/contracts/src/platform/plugin-sandbox.ts)）由宿主生成 Manifest；宿主按合同构造 contribution | **不需要代码核对**：Manifest 与 contribution 都由宿主生成；由创作台校验 + 回放负责一致性 | 生成插件没有手写 `defineStateMachine`；硬套核对没有对象 |
+| 创作台生成插件（沙箱，宿主代写 Manifest） | 创作台设计合同（`SandboxPluginContract`，原 `packages/contracts/src/platform/plugin-sandbox.ts`，已删除）由宿主生成 Manifest；宿主按合同构造 contribution | **不需要代码核对**：Manifest 与 contribution 都由宿主生成；由创作台校验 + 回放负责一致性 | 生成插件没有手写 `defineStateMachine`；硬套核对没有对象 |
 | 未来第三方沙箱 app/integration（当前形态未实现） | Manifest（安装包） | 先做**声明式**：只校验形状；等其执行形态支持回报 contribution 再核对 | 当前 [THIRD-PARTY-PLUGINS.md](../../docs/system/THIRD-PARTY-PLUGINS.md) 已说明第三方 native/app/integration 沙箱形态还不存在 |
 | 本地开发 `plugin dev` | Manifest + 开发 loader 加载的定义 | 有代码声明就核对；没有则只校验清单 | 开发态允许逐步补 |
 
@@ -190,7 +190,7 @@ SDK 提供 `defineOperation` / `createStateLedger` 模板：状态事件 + 当�
 | --- | --- | --- |
 | 内置/自研 | Manifest + registration + Runtime 兑现 | 声明与兑现核对；不变量 + 门禁强制；迁移到 SDK helper |
 | 签名第三方（方案，未实现） | 只有 `create/validate/pack/sign/verify` 与 `dev` | 安装预览显示状态/机器；签名摘要覆盖声明；升级规则；明确不做强制；沙箱形态限制写清 |
-| 创作台生成（沙箱） | 宿主用 `sandboxPluginManifest` 从设计合同生成 Manifest；[installed.ts](../../apps/local-host/src/installed-plugin-sandbox-definition.ts) 构造 contribution | 设计合同、`sandboxPluginManifest`、创作台校验、代理提示词、同步形状、回放语料一起支持 `state_machines`；宿主生成的部分由创作台校验负责一致 |
+| 创作台生成（沙箱） | 宿主用 `sandboxPluginManifest` 从设计合同生成 Manifest；`apps/local-host/src/installed-plugin-sandbox-definition.ts`（已删除）构造 contribution | 设计合同、`sandboxPluginManifest`、创作台校验、代理提示词、同步形状、回放语料一起支持 `state_machines`；宿主生成的部分由创作台校验负责一致 |
 | 本地开发 `plugin dev` | `--allow-unsigned-development` 试跑 | 同一 Manifest 校验；`validate` 输出机器清单；开发态错误可读 |
 
 ### 5.4 自定义插件的情况矩阵
@@ -269,7 +269,7 @@ SDK 提供 `defineOperation` / `createStateLedger` 模板：状态事件 + 当�
 | --- | --- | --- |
 | 新 `scripts/gates/state-vocabulary.mjs` | contracts/SDK 里导出的 `*Status/*State/*Phase` 裸字符串联合按文件计数只减；新公开词汇必须走 `defineStateVocabulary`；家族必须合法 | 批 0 report-only，批 2 转强制 |
 | 新声明检查（可并入上一条） | Manifest 声明形状/上限/命名空间/终态；有代码声明的形态与兑现一致 | 批 2 |
-| [api-snapshot.mjs](../../scripts/gates/api-snapshot.mjs)（已有） | 新 contracts/SDK subpath 的公开面进 `tooling/gates/api/`；`pnpm api:update` | 批 0/1 |
+| `api-snapshot.mjs`（`scripts/gates/api-snapshot.mjs`，已随第 113 批 `113-2` 退役） | 新 contracts/SDK subpath 的公开面进 `tooling/gates/api/`；`pnpm api:update` | 批 0/1 |
 | action-contract-snapshot.mjs（`scripts/gates/action-contract-snapshot.mjs`）（已随第 113 批 `113-2` 退役）（已有） | `state_machines.list@1`/`get@1` 进 `tooling/gates/actions/`；`pnpm actions:update` | 批 2 |
 | error-scan / error-owners（已有） | 新 `state_machines` 错误码家族要加 owner 条目（带理由，表只变严）；码以主人名开头；HTTP 映射只一处 | 批 1 |
 | security-invariants（已有） | 每条新不变量有拒绝测试并进 CI 集合；门禁逐行核对测试存在 | 批 2 |

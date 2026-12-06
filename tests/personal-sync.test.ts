@@ -46,7 +46,7 @@ for(const concurrent of [false,true])test('PCSYNC-10 full quota keeps uploads qu
   const pending=f.withStore(0,s=>s.create({title:'retained locally'}));
   f.withStore(0,s=>s.delete(old.id));
   if(concurrent)f.afterQuotaSnapshot(()=>f.used(100000000));else f.used(100000000);
-  await f.clients[0].run();assert.match(f.clients[0].status().error??'',/100 MB/);
+  await f.clients[0].run();assert.match(f.clients[0].status().error??'',/云端容量已满/);
   assert.equal(f.clients[0].status().collections[0].pending,1);
   assert.equal(f.withStore(0,s=>s.get(pending.id).title),'retained locally');
   await f.clients[1].run();assert.equal(f.withStore(1,s=>s.list().length),0);

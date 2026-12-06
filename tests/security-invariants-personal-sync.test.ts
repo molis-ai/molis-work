@@ -194,7 +194,7 @@ for(const usedBytes of [0,100000000])test('PCSYNC-10 coordinator pauses positive
     if(init?.method==='POST'){uploads++;return Response.json({error:'SYNC_QUOTA_EXCEEDED'},{status:413});}
     return Response.json({events:[],more:false});
   }});t.after(()=>service.close());
-  await service.run();assert.match(service.status().error??'',/100 MB/);assert.equal(service.status().collections[0].pending,1);
+  await service.run();assert.match(service.status().error??'',/云端容量已满/);assert.equal(service.status().collections[0].pending,1);
   assert.equal(uploads,usedBytes===0?1:0,'full accounts avoid positive body transfer; stale preflight is rejected atomically by the server');
 });
 

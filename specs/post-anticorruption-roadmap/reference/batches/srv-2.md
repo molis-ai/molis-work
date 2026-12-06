@@ -44,7 +44,7 @@
 ### `SRV-2-A`（PR 1：Rust/WASM 同步传输核心、Outbox、大附件断点续传与冲突双留底座）
 
 ```text
-你在 Molis Work 仓库里推进路线书第 SRV-2 批的独立 PR `SRV-2-A`「Rust/WASM 同步传输核心、Outbox、大附件分片断点续传与冲突双留底座」。照 specs/post-anticorruption-roadmap/reference/batch-runbook.md 从头做到尾：本项单独一个 PR，由主会话写、派评审、入合并队列，并在合入前做收尾五问、清理和需求映射与依赖图的更新。交付、前置和边界以 specs/post-anticorruption-roadmap/reference/batches/srv-2.md 的 #srv-2-item-1 为准。
+你在 Molis Work 仓库里推进路线书第 SRV-2 批的 Sync-Host 核心小 PR `SRV-2-A`「Rust/WASM 同步传输核心、Outbox、大附件分片断点续传与冲突双留底座」（Sync-Host 单主人链首站，后续 SRV-3-A 叠栈于此；合入即解锁 SRV-2-B 与 SRV-5-A 单插件小 PR）。照 specs/post-anticorruption-roadmap/reference/batch-runbook.md 推进，开工前先过决定 86 Step-0 批前拆解与模式评估（按单职责小 PR 交付，严禁把多插件接入混入传输底座 PR）。交付、前置和边界以 specs/post-anticorruption-roadmap/reference/batches/srv-2.md 的 #srv-2-item-1 为准。
 
 服务端批：我没明确说开工前只做只读核查和设计（严守决定 24 与决定 70 D-56 排在个人主力打磨之后）；严禁在 Work 侧手改 horizontal/account（须经 Auth 同步脚本）；Rust/WASM 必过 native-checks.mjs rust，同步线协议演进遵守 REL-4-A 轻量跨版兼容与极简 C-12 底线。
 

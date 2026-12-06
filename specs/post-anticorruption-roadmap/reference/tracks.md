@@ -36,7 +36,7 @@
 
 ### C 轨职责与写入边界
 
-C1 管合同与公开 API，C2 管 AI 运行时与换包，C3 管独立平台服务；实际顺序只维护在[执行目录](../spec.md#execution-batches)所链接的批次详情。设计与只读核查可以并行；实现按决定 85 在独占目录内推进（泳道内互不重叠子目录可派并行写手子代理），同一份枢纽文件同一时间只在一个合同/底座 PR 中修改。
+C1 管合同与公开 API（含三组极薄 Wave-0 解耦 PR：`W0-F`［`W0-A`/`W0-B`］、`W0-P`［`P0-A`/`P0-B`］、`W0-S`［`SRV-1`］），C2 管 AI 运行时与换包，C3 管独立平台服务；实际顺序只维护在[执行目录](../spec.md#execution-batches)所链接的批次详情。设计与只读核查可以并行；实现按[决定 85](decisions.md#decision-85)／[决定 86](decisions.md#decision-86)在独占目录内按单插件／单独立功能拆清晰小 PR 并行推进（允许对互不重叠插件/子目录派并行写手子代理），同一份枢纽文件同一时间只在一个合同/底座 PR 中修改。
 
 创作台、Sessions、团队仍是各自完整交付项，未分配的保持待分配；C/D/E/G 是所需的协作职责，不取代原任务负责人。服务端批开工后，合同同样按本文件规则 1 排队。
 
@@ -172,7 +172,7 @@ C1 管合同与公开 API，C2 管 AI 运行时与换包，C3 管独立平台服
 | [73-B](batches/73.md#batch-73-item-3) | 整份 Home 换机导出导入 U7 与生成插件业务数据回读（`73-3 + 73-4`） | F | 是 | C1、E |
 | [89-A](batches/89.md#batch-89-item-1) | 情境 W7 按需懒加载与总纲去硬编码收口 | E | 是 | A、B、C1、D |
 | [89-B](batches/89.md#batch-89-item-2) | 回执阶段 6 各场景透明可查收口 | E | 是 | F |
-| [89-C](batches/89.md#batch-89-item-3) | 全目录 Skill 评测结果与弱效分级治理（录题并入 67-2，决定 72） | A | 是 | C3 |
+| [89-C](batches/89.md#batch-89-item-3) | 全目录 Skill 评测结果与弱效分级治理（已与 `115-13` 解耦，决定 76/86） | A | 是 | C3 |
 | [91-0a](batches/91.md#batch-91-item-0a) | 设计开发 Skill（`skills/molis-design-ui/`）、规范统一与 59→9 存量设计库收口 | D | 否 | — |
 | [91-0b](batches/91.md#batch-91-item-0b) | 4 套皮肤/F1 字体/材质升级 + 原 `91-1` 共享底座 + 组件板 93 节 + 设置页 30 页收口 | D | 是 | C1、E |
 | [91-0c](batches/91.md#batch-91-item-0c) | 平台统一「列表—详情」标准容器、退役插件 `workbench.directory`／`DIRECT_WORK_SURFACE_IDS`、共享样式公共 `mw-*` 去插件名与顶部标签组联动底座 | D | 是 | C1、E |
@@ -185,7 +185,7 @@ C1 管合同与公开 API，C2 管 AI 运行时与换包，C3 管独立平台服
 | [91B-1](batches/91b.md#batch-91b-item-1) | 入口、账号、市场、侧栏四视图、IM、4 个纯平台表面（Artifacts、Characters、Sessions、Shelf）视觉打磨与决定 63 令牌（创作台表面并入 114-2；5→1 审批与 3→1 恢复卡归 121-2） | D | 是 | C3、F |
 | [91B-2](batches/91b.md#batch-91b-item-2) | 工作主干 9 插件 + 3 个统一连接器驱动全面打磨 | E | 是 | D |
 | [91B-3](batches/91b.md#batch-91b-item-3) | 创作数据 5 + 收集知识 3 + 研发工具（Git/Diff）全面打磨 | E | 是 | B、D |
-| [91B-4](batches/91b.md#batch-91b-item-4) | 全站轻动效收口、残余共享样式混用清零与轻量确定性底线防回归守卫 | 不归轨道 | 否 | B、D、E |
+| [91B-4](batches/91b.md#batch-91b-item-4) | 全站轻动效收口与轻量确定性底线防回归守卫（`form`/`coding` CSS 已前移至各自小 PR，波尾纯静态门禁与黄金 E2E，决定 86） | 不归轨道 | 否 | B、D、E |
 | [92-1](batches/92.md#batch-92-item-1) | 把图片下载的漏测命令补进手册 | E | 否 | — |
 | [92-2](batches/92.md#batch-92-item-2) | 把「打开数据库会不会创建文件」写准确 | 不归轨道 | 否 | 存储包 |
 | [92-3](batches/92.md#batch-92-item-3) | 让 Goals 测试即使报错也关干净 | E | 否 | Goals 测试 |
@@ -209,7 +209,7 @@ C1 管合同与公开 API，C2 管 AI 运行时与换包，C3 管独立平台服
 | [102-2](batches/102.md#batch-102-item-2) | 沙箱批量 RSS/CPU 监控与 Tauri 桌面壳/端口/CLI 维护硬化 | F | 是 | C1 |
 | [103-1](batches/103.md#batch-103-item-1) | 休眠项目唤醒索引、热点库长连接复用与 `ProjectLine` 纯读并发 | C1 | 是 | C3、F |
 | [103-2](batches/103.md#batch-103-item-2) | Host/MCP/Sessions 热路径去全量扫描、异步化与高收益冗余清理 | C1 | 是 | C3、D |
-| [104-1](batches/104.md#batch-104-item-1) | 全量单次 AI 调用（11 内置插件 + 9 平台能力）双通道纳管与显式备用模型 | C2 | 是 | E |
+| [104-1](batches/104.md#batch-104-item-1) | 全量单次 AI 调用（`104-1a` 网关＋4 平台调用方 ∥ `104-1b` 11 内置插件按单插件独立小 PR）双通道纳管与显式备用模型 | C2 | 是 | E |
 | [104-2](batches/104.md#batch-104-item-2) | 面向非技术用户的全站结构化三语报错转译与无损安全重试 | A | 是 | B、C2、D |
 | [105-1](batches/105.md#batch-105-item-1) | 防链式 RCE 免批护栏、分类跨重启审批续接与并行波原子审批 | C2 | 是 | A、B、C1、D |
 | [105-2](batches/105.md#batch-105-item-2) | 单引擎子代理终态缓存核验（113 PR-4 已合二为一）、Mainline 增量校验与日常高频交互润色 | A | 是 | C2、C3、D |
@@ -231,32 +231,32 @@ C1 管合同与公开 API，C2 管 AI 运行时与换包，C3 管独立平台服
 | [109-2](batches/109.md#batch-109-item-2) | Workspace Git 与 `projects.workspace.writers.*` 迁入 `plugins/native/git`（D6=B）+ 开放审查种类 | B | 是 | C1、C2 |
 | [109-3](batches/109.md#batch-109-item-3) | 第三方沙箱包开放 `databases.partition` + 彻底删除双实例与旧平行装配 | C1 | 是 | E |
 | [110-1](batches/110.md#batch-110-item-1) | 放置、搜索、记忆与角色去 `project_id: null` 业务双轨 | C3 | 是 | C2、E |
-| [110-2](batches/110.md#batch-110-item-2) | 同步收敛、线格式升版、分区启用清单独立同步（V4）与零唤醒发现 | G | 是 | C1、C3 |
-| [110-3](batches/110.md#batch-110-item-3) | MCP 个人空间显式绑定守卫 | C1 | 是 | — |
+| [110-2](batches/110.md#batch-110-item-2) | 同步收敛（Clean v1）、分区启用清单独立同步（V4）与零唤醒发现 | G | 是 | C1、C3 |
+| [110-3](batches/110.md#batch-110-item-3) | MCP 个人空间显式绑定守卫（独立并行小 PR，决定 86） | C1 | 是 | — |
 | [111-1](batches/111.md#batch-111-item-1) | 发布与引用式推送引擎（决定 72） | C3 | 是 | C1、G |
-| [111-2](batches/111.md#batch-111-item-2) | 全部有业务对象的插件一次完成 `push` 声明（U8）与沙箱支持 | E | 是 | C1 |
+| [111-2](batches/111.md#batch-111-item-2) | 13 个剩余有业务对象插件按单插件独立小 PR 完成 `push` 声明（U8）与沙箱支持（决定 86） | E | 是 | C1 |
 | [111-3](batches/111.md#batch-111-item-3) | 工作台界面定样落地、G1～G5 全量焊死、清退临时白名单与文档收尾 | D | 是 | C1、C3、E、F |
 | [112-1](batches/112.md#batch-112-item-1) | 彻底删除 `jelly-whisper` 与 626 MB 模型链、更名 `molis-material` 补日文 OCR | F | 是 | C1、E |
 | [112-2](batches/112.md#batch-112-item-2) | Jelly 瘦身为 4 张关系表（日历＋极简随手记）并清退私有 AI | E | 是 | C1、D |
-| [SRV-2-1](batches/srv-2.md#srv-2-item-1) | Rust/WASM 同步传输核心、Outbox、大附件续传与冲突双留底座 | G | 是 | C1 |
-| [SRV-2-3](batches/srv-2.md#srv-2-item-3) | 首批纯平台＋核心 UPP 插件同步接入与云端字节验收 | G | 是 | D、E |
-| [SRV-3-1](batches/srv-3.md#srv-3-item-1) | 平台通用实时协同合同、访问拦截与 `Pages` 人机共编实现 | G | 是 | C、D、E |
-| [SRV-3-2](batches/srv-3.md#srv-3-item-2) | 双真实独立身份协作验证与未覆盖对象清账 | C | 否 | D、E、G |
-| [SRV-5-1](batches/srv-5.md#srv-5-item-1) | 全量 20 个 UPP 插件＋沙箱插件同步收口、整项目复制／回收站与无阻断恢复 | G | 是 | D、E |
-| [SRV-5-3](batches/srv-5.md#srv-5-item-3) | 正式云服务配额／备份止损演练与两台真实 `arm64` Mac 跨版本验收 | G | 否 | F |
-| [SRV-6-1](batches/srv-6.md#srv-6-item-1) | 团队身份、项目共享邀请、三档统一访问与项目讨论 IM | G | 是 | C1、D |
-| [SRV-6-2](batches/srv-6.md#srv-6-item-2) | 全量 20 插件分层协同、在线光标与人机任务接续 | G | 是 | A、B、D、E |
-| [SRV-6-3](batches/srv-6.md#srv-6-item-3) | 在途撤权、本机副本清理（保本人离线草稿）与双真实成员完整项目验收 | G | 是 | C1、D、E |
-| [SRV-7-1](batches/srv-7.md#srv-7-item-1) | 共享项目获准来源采集、本机有界提炼、分歧保留融合与撤权阻断 | C2 | 是 | G |
-| [SRV-7-2](batches/srv-7.md#srv-7-item-2) | 成员可随时收回团队记忆发布（对齐决定 70 `D-45`）、懒加载管理页、三类交接与评测验收 | C2 | 是 | A、B、D、G |
-| [SRV-8-2](batches/srv-8.md#srv-8-item-2) | 本机端到端加密增量定时在线备份与恢复 | G | 是 | D、F |
-| [SRV-8-3](batches/srv-8.md#srv-8-item-3) | 默认关闭、开启前透明预览的可选崩溃上报 | G | 是 | F |
-| [REL-3-1](batches/rel-3.md#rel-3-item-1) | 本机脱敏日志轮转、Node／Rust 崩溃恢复与透明预览诊断包 | F | 是 | C1 |
-| [REL-3-2](batches/rel-3.md#rel-3-item-2) | 平台包可选默认空操作 `DiagnosticLogger` 窄口与关键 `catch` 补记（`BL-812`） | C1 | 是 | A、B、C2、C3 |
-| [REL-4-1](batches/rel-4.md#rel-4-item-1) | 基于 Clean v1 起点的合同过渡 U5 与门禁切换 | C1 | 是 | A、E |
-| [REL-4-2](batches/rel-4.md#rel-4-item-2) | 秒级库级副本演练 U6 与回退衔接 | F | 是 | — |
-| [REL-4-3](batches/rel-4.md#rel-4-item-3) | 平台自有库的轻量结构变更步骤与协议版本标记 | C1 | 是 | F |
-| [REL-4-4](batches/rel-4.md#rel-4-item-4) | `arm64` 自动更新、后台秒级副本彩排与防打断回退（原 SRV-8-1） | F | 是 | C1 |
+| [SRV-2-A](batches/srv-2.md#srv-2-item-1) | Rust/WASM 同步传输核心、Outbox、大附件续传与冲突双留底座（单主人 Sync-Host 链首棒） | G | 是 | C1 |
+| [SRV-2-B](batches/srv-2.md#srv-2-item-3) | 首批纯平台集合＋5 核心 UPP 插件按单插件独立小 PR 同步接入与云端字节验收（决定 86） | G | 是 | D、E |
+| [SRV-3-A](batches/srv-3.md#srv-3-item-1) | 平台通用实时协同合同、访问拦截与 `Pages` 人机共编实现（叠 `SRV-2-A`） | G | 是 | C、D、E |
+| [SRV-3-B](batches/srv-3.md#srv-3-item-2) | 双真实独立身份协作验证与未覆盖对象清账 | C | 否 | D、E、G |
+| [SRV-5-A](batches/srv-5.md#srv-5-item-1) | 剩余约 15 个 UPP 插件按单插件独立小 PR 同步收口（不碰 `pages/`）＋公开 SDK 验证＋整项目复制/回收站（叠 `SRV-3-A` 后，决定 86） | G | 是 | D、E |
+| [SRV-5-B](batches/srv-5.md#srv-5-item-3) | 正式云服务配额／备份止损演练与两台真实 `arm64` Mac 跨版本验收 | G | 否 | F |
+| [SRV-6-A](batches/srv-6.md#srv-6-item-1) | 团队身份、项目共享邀请、三档统一访问与项目讨论 IM（独占 `server/src/im/*`，紧接 `SRV-3-A`） | G | 是 | C1、D |
+| [SRV-6-B](batches/srv-6.md#srv-6-item-2) | 全量 20 插件按单插件独立小 PR 分层协同、在线光标与人机任务接续（决定 86） | G | 是 | A、B、D、E |
+| [SRV-6-C](batches/srv-6.md#srv-6-item-3) | 在途撤权、本机副本清理（保本人离线草稿）与双真实成员完整项目验收 | G | 是 | C1、D、E |
+| [SRV-7-A](batches/srv-7.md#srv-7-item-1) | 共享项目获准来源采集、本机有界提炼、分歧保留融合与撤权阻断（与 `SRV-6-B/C` 并行） | C2 | 是 | G |
+| [SRV-7-B](batches/srv-7.md#srv-7-item-2) | 成员可随时收回团队记忆发布（对齐决定 70 `D-45`）、懒加载管理页、三类交接与评测验收 | C2 | 是 | A、B、D、G |
+| [SRV-8-B](batches/srv-8.md#srv-8-item-2) | 本机端到端加密增量定时在线备份与恢复（`REL-5` 后 Day-1 并行，`home-backup.ts` 单链末棒） | G | 是 | D、F |
+| [SRV-8-C](batches/srv-8.md#srv-8-item-3) | 默认关闭、开启前透明预览的可选崩溃上报（`REL-5` 后 Day-1 并行） | G | 是 | F |
+| [REL-3-A](batches/rel-3.md#rel-3-item-1) | 本机脱敏日志轮转、Node／Rust 崩溃恢复与透明预览诊断包（早启动 post-`70-1`+`113-6`） | F | 是 | C1 |
+| [REL-3-B](batches/rel-3.md#rel-3-item-2) | 消费 `W0-A` `DiagnosticLogger` 窄口补记关键 `catch`（`BL-812`，Boy Scout／post-`76` 安静窗口） | C1 | 是 | A、B、C2、C3 |
+| [REL-4-A](batches/rel-4.md#rel-4-item-1) | 基于 Clean v1 起点的合同过渡 U5 与门禁切换（post-`90`） | C1 | 是 | A、E |
+| [REL-4-B](batches/rel-4.md#rel-4-item-2) | 秒级库级副本演练 U6 与回退衔接（`home-backup.ts` 单链紧接 `73-B` 早启动） | F | 是 | — |
+| [REL-4-C](batches/rel-4.md#rel-4-item-3) | 平台自有库的轻量结构变更步骤与协议版本标记（post-`90` 紧接 `REL-4-A`+`REL-4-B`） | C1 | 是 | F |
+| [REL-4-D](batches/rel-4.md#rel-4-item-4) | `arm64` 自动更新、后台秒级副本彩排与防打断回退（原 SRV-8-A，桌面原生链末棒） | F | 是 | C1 |
 | [113-1](batches/113.md#batch-113-item-1) | 路线书、需求图、双仓开发规范与 Skill 防线前移同步 | 不归轨道 | 否 | 全员 |
 | [113-2](batches/113.md#batch-113-item-2) | 形式主义门禁、版本/Schema 校验脚本与冗余 CI 前置解绑 | C1 | 是 | F |
 | [113-3](batches/113.md#batch-113-item-3) | 统一长期权限服务层、行为即授权、跨时间收口与目录两层模型 | C1 | 是 | A、B、C2、C3、D |

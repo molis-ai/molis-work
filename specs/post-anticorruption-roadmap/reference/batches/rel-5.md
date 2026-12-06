@@ -38,7 +38,7 @@
 把下面整段复制给执行这一批的会话。
 
 ```text
-你在 Molis Work 仓库里推进发行批 REL-5「M1 发行与第二台 Mac 验收」。照 specs/post-anticorruption-roadmap/reference/batch-runbook.md 从头做到尾：全批一个发布准备与立标 PR，由你这个主会话自己准备、派评审，并在任何修改产品版本号（package.json / tauri.conf.json / Cargo.toml）、打 git tag、改 CI 工作流或触发正式签名公证发布动作之前，严格停下先向我本人请示确认。交付、前置和边界以本批文件 specs/post-anticorruption-roadmap/reference/batches/rel-5.md 为准；它和这段对不上时以它为准，并顺手改正这段。
+你在 Molis Work 仓库里推进发行批 REL-5「M1 发行与第二台 Mac 验收」。照 specs/post-anticorruption-roadmap/reference/batch-runbook.md 推进，开工前先过决定 86 Step-0 批前拆解与模式评估：若第二台干净 arm64 Mac 真机演练发现功能或打包缺陷，先按单包主人拆 `fix/rel-5-<pkg>` 小修复 PR（Mode S）合入 main，绝不把跨模块修 bug 塞进发版立标 PR；待阻塞缺陷清零后合入 1 个干净的 `1.0.0` 发版准备与立标 PR（Mode C），并在任何修改产品版本号（package.json / tauri.conf.json / Cargo.toml）、打 git tag、改 CI 工作流或触发正式签名公证发布动作之前，严格停下先向我本人请示确认。交付、前置和边界以本批文件 specs/post-anticorruption-roadmap/reference/batches/rel-5.md 为准；它和这段对不上时以它为准，并顺手改正这段。
 
 原需求（行为与验收以它们为准）：specs/archive/repository-anti-corruption/c-end-readiness.md；docs/system/CONTRACT-CHANGES.md；docs/releases/POLICY.md；docs/releases/CHECKLIST.md
 

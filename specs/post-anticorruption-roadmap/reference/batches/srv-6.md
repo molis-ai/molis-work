@@ -20,13 +20,13 @@
 - **可并行项**：**`SRV-6-A`**（独占 `server/src/im/*`、`modules/local-collab/src/im/*`、`apps/local-host/src/cloud-im-*.ts`）与 **`SRV-5-A`** 并发推进；`SRV-6-A` ＋ `SRV-4-2` 合入后，**[`SRV-7-A/B`](srv-7.md) 立即与 `SRV-6-B`/`SRV-6-C` 并行推进**（目录 100% 隔离）
 - **UI 要求**：复用 `SRV-1`、`SRV-3`、`SRV-4` 已定样，补齐共享／邀请／讨论与撤权离线草稿转存差异定样（覆盖 `zh`/`en`/`ja` 中英日三语，跑 `113-2` 精简真护栏＋新增界面按需懒加载＋`91B-4` 轻量静态样式）；发现恢复缺口先修再验
 - **粒度**（[决定 86](../decisions.md#decision-86) 彻底替代旧「合为 1 个高内聚 PR」切法）：① **`SRV-6-A`**（Mode L，独立小 PR：团队邀请/ACL UI + 项目 IM，独占 `server/src/im/*`、`modules/local-collab/src/im/*`、`apps/local-host/src/cloud-im-*.ts`）；② **`SRV-6-B`**（Mode P，**按单个插件拆 19～20 张独立小 PR 并行经 Merge Queue 快合**——每 1 个插件 = 1 个独立小 PR，严格只改 `plugins/native/<p>/src/` 协同绑定，**严禁跨 20 个插件打大 PR**）；③ **`SRV-6-C`**（Mode C，撤权本地清理／Shelf 离线草稿转存与双真实成员验收 PR）。
-- **Decision 86 预评估摘要**（[决定 86](../decisions.md#decision-86)）：切片为 **`SRV-6-A`**（Mode L / T1+rust，独占 `server/src/im/*` + `cloud-im-*.ts`，与 `SRV-5-A` 并发且合入后立即解锁 `SRV-7`）→ **`SRV-6-B`** 拆为**按单插件独立的 ~20 张小 PR**（Mode P / T0→T1，目录 100% 隔离，Merge Queue 3–5 批合，与 `SRV-7-A/B` 并发）→ **`SRV-6-C`**（Mode C / T1+双真账号验收）。**开工前仍须基于当时 `origin/main` 实查执行 Step-0 批前拆解与模式评估。**
+- **Decision 86 预评估摘要**（[决定 86](../decisions.md#decision-86)）：切片为 **`SRV-6-A`**（Mode L / T1+rust，独占 `server/src/im/*` + `cloud-im-*.ts`，与 `SRV-5-A` 并发且合入后立即解锁 `SRV-7`）→ **`SRV-6-B`** 拆为**按单插件独立的 ~20 张小 PR**（Mode P / T0→T1，目录 100% 隔离，Merge Queue 3–5 批合，与 `SRV-7-A/B` 并发）→ **`SRV-6-C`**（Mode C / T1+双真账号验收；**严禁触碰 `server/src/lib.rs` 且保持 `SRV-3-A` 撤权通道契约不可变**，以保障 `SRV-7-A` 在 `server/src/lib.rs` 挂载 `mod team_memory;` 零冲突并行）。**开工前仍须基于当时 `origin/main` 实查执行 Step-0 批前拆解与模式评估。**
 
 | 交付项 | 做什么、产出什么 | 该项前置 |
 | --- | --- | --- |
 | <a id="srv-6-item-1"></a>`SRV-6-A` · 团队身份、项目共享邀请、三档统一访问拦截与项目讨论 IM（PR 1，原 `79`） | **[决定 84](../decisions.md#decision-84)（R-19）增量扩展**：直接站在 [`SRV-3-A`](srv-3.md#srv-3-item-1) 已落地的最小共享项目成员 API 与单套三档 `UnifiedPermissionService` ACL 内核之上增量补齐（零推倒重写）：项目显式共享、完整成员邀请／退出／移除界面、三档统一资源访问全入口覆齐（列表、搜索、引用预览、简报、AI 取材、**Skill 与 Character 无版本最新版下的「谁能修改」权限控制［默认所有者/管理员或显式授权成员可改，其余成员只读用最新版］**、直接调用与同步，不为单个插件另造成员表）及项目讨论 IM（卡片按接收者权限过滤、`@` 插件／助理活卡）；**焊死共享隔离红线与 `111-1` 跨成员发布资产交接**（[决定 66](../decisions.md#decision-66) R9/R17、[决定 70](../decisions.md#decision-70) `D-45`、[决定 72](../decisions.md#decision-72) ①、`S-personal-partition-reserved`、`S-person-settings-private`：严禁共享 `"personal"` 个人空间、`personSettings`、私人连接凭据、`115-6`/`115-12`（原 `60`）外部会话与个人空间未发布原件，项目内引用仅存不透明 `lineage_id` 与资产 UUID 绝不泄露发布人个人空间原件明文标题／id；**承接 [`111-1`](111.md#batch-111-item-1) ③ 交接**：发布人按资产 UUID 上传固定版本至产物仓、共享项目获准成员按 UUID 只读下载并经 `UnifiedPermissionService` 校验跨成员权限，发布人撤回发布或成员被移出项目时立即收回跨成员 UUID 读权并清理本机缓存副本；**共享项目默认只启用项目技能**，不再默认暴露个人技能，彻底取消吓人的 V13 警告弹窗） | 共用本批前置 |
 | <a id="srv-6-item-2"></a>`SRV-6-B` · 全量 20 个平等插件分层协同、在线光标与人机任务接续（按单插件拆独立小 PR 并行，原 `80`） | **按[决定 86](../decisions.md#decision-86) 按单个插件拆成独立小 PR 并行经 Merge Queue 快合（严禁把 20 个插件扫进 1 个大 PR）**：每 1 个插件 = 1 张独立小 PR（严格只改 `plugins/native/<p>/src/` 协同绑定），将 `SRV-3` 验证过的协同底座与 `SRV-4-1` 定稿扩展至全部 **20 个平等 UPP 分区插件（含 `112-2` 瘦身后 4 表 `Jelly`）**：`Pages` 富文稿实时增量共编（成员在线状态、光标／选区、局部本人撤销）＋其余关系表插件按行／字段版本化因果同步与显式冲突保留；打通人与 AI 交错修改（AI 绑定发起人模型／授权与所见版本防覆盖、标明「AI（发起人）」）及跨成员任务与结果接续 | `SRV-6-A`、[`SRV-4-1`](srv-4.md#srv-4-item-1) 及该插件对应 `SRV-2-B`/`SRV-5-A` 同步小 PR |
-| <a id="srv-6-item-3"></a>`SRV-6-C` · 在途撤权、本地副本清理（保本人离线草稿）、跨端恢复与双真实成员完整项目验收（PR 3，原 `81`） | **[决定 84](../decisions.md#decision-84)（R-19）增量扩展**：复用 [`SRV-3-A`](srv-3.md#srv-3-item-1) 单套在途撤权通道（零重建第二套撤权广播），补齐离线／重连收敛、AI 旧快照保护与跨客户端持久结果；**焊死退出／被移出后的本机清理与防丢字规则**（联网收到撤权后自动卸载清理该共享项目本机分区库副本与搜索／总览投影；若成员有断网期间本人新输入的未提交增量，单独另存至本人 `system.shelf` 置物架，如实不伪称远程抹除已导出外部文件）；最终由两名真实成员在正式环境合作走完一个真实项目全流程 | `SRV-6-B` 合入且两名真实成员／正式环境具备 |
+| <a id="srv-6-item-3"></a>`SRV-6-C` · 在途撤权、本地副本清理（保本人离线草稿）、跨端恢复与双真实成员完整项目验收（PR 3，原 `81`） | **[决定 84](../decisions.md#decision-84)（R-19）增量扩展 ＋ [决定 86](../decisions.md#decision-86) 零碰撞守卫**：复用 [`SRV-3-A`](srv-3.md#srv-3-item-1) 单套在途撤权通道（**严禁触碰 `server/src/lib.rs` 且保持 `SRV-3-A` 撤权通道契约不可变**，保障并行 `SRV-7-A` 挂载 `mod team_memory;` 零冲突；零重建第二套撤权广播），补齐客户端离线／重连收敛、AI 旧快照保护与跨客户端持久结果；**焊死退出／被移出后的本机清理与防丢字规则**（联网收到撤权后自动卸载清理该共享项目本机分区库副本与搜索／总览投影；若成员有断网期间本人新输入的未提交增量，单独另存至本人 `system.shelf` 置物架，如实不伪称远程抹除已导出外部文件）；最终由两名真实成员在正式环境合作走完一个真实项目全流程 | `SRV-6-B` 合入且两名真实成员／正式环境具备 |
 
 <a id="review-2026-11-25"></a>
 
@@ -45,7 +45,7 @@
 ### `SRV-6-A`（PR 1：团队身份、项目共享邀请、三档统一访问与项目讨论 IM）
 
 ```text
-你在 Molis Work 仓库里推进路线书第 SRV-6 批的独立 PR `SRV-6-A`「团队身份、项目共享邀请、三档统一访问拦截与项目讨论 IM」。照 specs/post-anticorruption-roadmap/reference/batch-runbook.md 从头做到尾：本项单独一个 PR，由主会话写、派评审、入合并队列，并在合入前做收尾五问、清理和需求映射与依赖图的更新。交付、前置和边界以 specs/post-anticorruption-roadmap/reference/batches/srv-6.md 的 #srv-6-item-1 为准。
+你在 Molis Work 仓库里推进路线书第 SRV-6 批的单职责小 PR `SRV-6-A`「团队身份、项目共享邀请、三档统一访问拦截与项目讨论 IM」（SRV-3-A ACL 内核合入后即可与 SRV-5-A 并行启动；合入后立即解锁 SRV-7-A/B）。照 specs/post-anticorruption-roadmap/reference/batch-runbook.md 推进，开工前先过决定 86 Step-0 批前拆解与模式评估（独占 server/src/im/*、modules/local-collab/src/im/*、apps/local-host/src/cloud-im-*.ts 与邀请/ACL UI，绝不顺手改多插件目录）。交付、前置和边界以 specs/post-anticorruption-roadmap/reference/batches/srv-6.md 的 #srv-6-item-1 为准。
 
 服务端批：我没明确说开工前只做只读核查和设计（严守决定 24 与决定 70 D-56 排在个人主力打磨之后）；严禁手改 horizontal/account；协同线协议演进遵守 REL-4-A 轻量跨版兼容与极简 C-12 底线。
 
@@ -69,7 +69,7 @@
 ### `SRV-6-C`（PR 3：在途撤权、本地副本清理［保本人离线草稿］与双真实成员完整项目验收）
 
 ```text
-你在 Molis Work 仓库里推进路线书第 SRV-6 批的独立 PR `SRV-6-C`「在途撤权、本地副本清理（保本人离线草稿）、跨端恢复与双真实成员完整项目验收」。照 specs/post-anticorruption-roadmap/reference/batch-runbook.md 从头做到尾：本项单独一个 PR，由主会话写并实测核验、派评审、入合并队列，并在合入前做收尾五问、清理和需求映射与依赖图的更新。交付、前置和边界以 specs/post-anticorruption-roadmap/reference/batches/srv-6.md 的 #srv-6-item-3 为准。
+你在 Molis Work 仓库里推进路线书第 SRV-6 批的收口小 PR `SRV-6-C`「在途撤权、本地副本清理（保本人离线草稿）、跨端恢复与双真实成员完整项目验收」（与 SRV-7-A/B 并行；严禁触碰 server/src/lib.rs 且保持 SRV-3-A 撤权通道契约不可变）。照 specs/post-anticorruption-roadmap/reference/batch-runbook.md 推进，开工前先过决定 86 Step-0 批前拆解与模式评估。交付、前置和边界以 specs/post-anticorruption-roadmap/reference/batches/srv-6.md 的 #srv-6-item-3 为准。
 
 原需求：specs/team-collaboration/spec.md（§2.2、§2.5、TCO-01～15）
 

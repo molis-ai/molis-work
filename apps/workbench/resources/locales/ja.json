@@ -8758,6 +8758,7 @@
     "common.error.browser-download-missing": "このダウンロードは存在しないか、まだ完了していません。",
     "common.error.browser-auth-failed": "ブラウザ接続の確認に失敗しました。ページを更新してから再度お試しください。",
     "common.error.project-rename-stale": "プロジェクト名の情報が古くなっています。プロジェクト設定を開き直してから保存してください。",
+    "common.error.project-conversations-unremovable": "このプロジェクトの会話はまだ削除できませんでした。会話は残っており、この手順はあとで続けて完了します。",
     "common.error.model-auth": "モデルのキーが無効か期限切れです。「設定 › モデル」で確認すると続行できます。",
     "common.error.model-rate-limit": "モデルサービスが混み合っています。入力内容はそのまま残っていますので、少し待ってから再度お試しください。",
     "common.error.model-unavailable": "モデルサービスに一時的に接続できません。入力内容はそのまま残っていますので、少し待ってから再度お試しください。",

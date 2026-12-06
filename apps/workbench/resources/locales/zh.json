@@ -8913,6 +8913,7 @@
     "common.error.browser-download-missing": "这个下载不存在，或者还没下载完成。",
     "common.error.browser-auth-failed": "本地浏览器连接校验没通过，请刷新页面后重试。",
     "common.error.project-rename-stale": "项目名称信息已过期，请重新打开项目设置后再保存。",
+    "common.error.project-conversations-unremovable": "这个项目的对话暂时没能删除，对话还在，这一步稍后会接着完成。",
     "common.error.model-auth": "模型的密钥无效或已过期，到「设置 › 模型」检查一下就可以继续。",
     "common.error.model-rate-limit": "模型服务暂时有点忙，已有内容都保留着，稍等一会儿再试即可。",
     "common.error.model-unavailable": "模型服务暂时连不上，已有内容都保留着，稍后再试一次即可。",

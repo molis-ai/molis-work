@@ -9674,6 +9674,7 @@
     "common.error.browser-download-missing": "This download isn’t available or hasn’t finished yet.",
     "common.error.browser-auth-failed": "Browser connection check failed. Refresh the page and try again.",
     "common.error.project-rename-stale": "Project name info is out of date. Reopen Project settings before saving.",
+    "common.error.project-conversations-unremovable": "This project’s conversations couldn’t be removed yet. They’re still there, and this step will finish later.",
     "common.error.model-auth": "Your model key isn’t valid or has expired. Check Settings › Models to continue.",
     "common.error.model-rate-limit": "The model service is busy right now. Your content is safe — try again in a moment.",
     "common.error.model-unavailable": "The model service is temporarily unavailable. Your content is safe — try again in a moment.",

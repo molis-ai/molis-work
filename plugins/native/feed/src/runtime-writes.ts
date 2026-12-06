@@ -53,7 +53,10 @@ export function createFeedWriter(database: PluginProjectDatabase, ports: Pick<Fe
     const targets = changes.targets();
     // The notice writes nothing: it asks open views to read again what this commit wrote. `beforeEffect` is not asked again here,
     // because a caller may compose it with its own pre-write checks (a scheduled pull's source guard) that this very commit changes.
-    if (targets.length && ui && !guard.signal?.aborted) for (const target of targets) ui.invalidate(target);
+    // The Host refuses the notice once the caller's access ends after the commit; the write stands and its result is still returned.
+    if (targets.length && ui && !guard.signal?.aborted) {
+      try { for (const target of targets) ui.invalidate(target); } catch { /* No notice for a caller whose access ended. */ }
+    }
     return result;
   };
   const commit = <T>(

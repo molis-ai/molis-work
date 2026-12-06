@@ -259,7 +259,9 @@ test("113-6 PPT notifies the committed deck once and stays quiet on replays and 
   t.after(() => db.close());
   const events = pluginPagesFor(f.home).events, publish = events.invalidate.bind(events);
   const notices: unknown[] = [];
+  let refuse = false;
   t.mock.method(events, "invalidate", (...args: Parameters<typeof publish>) => {
+    if (refuse) throw new Error("the caller's access has ended");
     const [owner, input] = args;
     const target = input as InvalidateTarget | undefined;
     if (owner.plugin_uuid === PPT_PLUGIN_ID && target?.topics?.length !== 0) {
@@ -297,6 +299,12 @@ test("113-6 PPT notifies the committed deck once and stays quiet on replays and 
   await bound.invoke(actions.placementRemove, remove);
   assert.equal((await bound.invoke(actions.placementRemove, remove)).removed, false);
   assert.deepEqual(notices, [change(copy.subject.id, null)]);
+
+  // Access ends after the commit: the Host refuses the notice, and the committed write is still the call's result.
+  refuse = true;
+  assert.equal((await bound.invoke(actions.update, { id: deck.id, title: "Third" })).presentation.title, "Third");
+  refuse = false;
+  assert.equal((await bound.invoke(actions.get, { id: deck.id })).presentation.title, "Third");
 });
 
 test("113-6 PPT pages include tied timestamps beyond the first page after its last deck is deleted", async t => {

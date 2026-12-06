@@ -28,7 +28,7 @@ export const { renderMolisWorkProjectIndex, renderMolisWorkSettings, renderMolis
 function ownerStageFacts(view: MolisWorkWebView & { feed?: FeedSnapshot; feed_source_catalog?: FeedStageData["source_catalog"]; feed_connector_auth?: FeedStageData["connector_auth"] }): MolisWorkWebView {
   const facts = view.feed ?? { sources: [], feed_items: [], attention_entries: [], runs: [], out_rules: [] };
   const { attention_entries, feed_items, ...snapshot } = facts;
-  const feed: FeedStageData = { snapshot: { ...snapshot, items: feed_items, next_cursor: null, facets: feed_items.map(item => ({ source_id: item.source_id ?? "", label: item.source_label, count: 1 })) }, attention_entries, source_catalog: view.feed_source_catalog ?? [],
+  const feed: FeedStageData = { snapshot: { ...snapshot, items: feed_items, next_cursor: null, run_cursors: {}, facets: feed_items.map(item => ({ source_id: item.source_id ?? "", label: item.source_label, count: 1 })) }, attention_entries, source_catalog: view.feed_source_catalog ?? [],
     connector_auth: view.feed_connector_auth ?? { github: { bound: false }, gmail: { bound: false } },
     source_messages: Object.fromEntries(facts.sources.map(source => [source.source_id, facts.feed_items.filter(item => item.source_id === source.source_id).slice(0, 3).map(item => item.title)])),
     source_presentations: Object.fromEntries(facts.sources.flatMap(source => {

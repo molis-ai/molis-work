@@ -265,4 +265,9 @@ test("113-6 Feed publishes each committed target once and stays quiet on replay,
   });
   assert.equal(w.app.getFeedItem(PROJECT, late.item.item_id).external_id, "already-committed");
   assert.equal(notices.length, 5, "cancellation after commit suppresses delivery while preserving the committed receipt");
+
+  // Access ends after the commit: the Host refuses the notice (it checks the caller again), and the committed write is still the call's result.
+  const refusing = createFeedWriter(database, w.ports, { invalidate() { throw new Error("the caller's access has ended"); } });
+  const kept = await refusing.commitAs(guard, ACTOR, () => w.app.ingestItem({ ...input, externalId: "access-ended" }));
+  assert.equal(w.app.getFeedItem(PROJECT, kept.item.item_id).external_id, "access-ended");
 });

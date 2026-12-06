@@ -108,8 +108,10 @@ export function createInboxPlugin(): PluginDefinition {
     };
     const waitingEntries = () => allInboxPages(listEntries)
       .sort((a, b) => b.updated_at.localeCompare(a.updated_at) || a.entry_id.localeCompare(b.entry_id));
+    /** A notice after a commit: once the caller's access has ended the Host refuses it, and the committed write and its result stand. */
     const invalidate = (topics: readonly InvalidateTopic[], keys?: readonly string[]) => {
-      services.ui.invalidate({ topics, ...(keys && { subjects: keys.map(id => ({ kind: "inbox_entry", id })) }) });
+      try { services.ui.invalidate({ topics, ...(keys && { subjects: keys.map(id => ({ kind: "inbox_entry", id })) }) }); }
+      catch { /* No notice for a caller whose access ended. */ }
     };
     const entryTopics = ["self", "search", "home", "mainline"] as const;
     /** The entry as Attention has it; one that is not Inbox's to show is `inbox.entry_not_found`, the code the pages and callers know. */

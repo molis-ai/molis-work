@@ -12,8 +12,11 @@ export function refreshMetadata<I, O>(definition: ActionDefinition<I, O>, metada
 
 export function notify(stores: PptStores, caller: ActionExecutionContext, id: string, topics: readonly InvalidateTopic[] = indexedTopics): void {
   if (!stores.ui || caller.signal?.aborted) return;
-  caller.assert_authority_current?.();
-  stores.ui.invalidate({ topics, subjects: [{ kind: PPT_SUBJECT_KIND, id }] });
+  // The notice comes after the commit: once the caller's access has ended it is skipped, and the write and its result stand.
+  try {
+    caller.assert_authority_current?.();
+    stores.ui.invalidate({ topics, subjects: [{ kind: PPT_SUBJECT_KIND, id }] });
+  } catch { /* No notice for a caller whose access ended. */ }
 }
 
 /** Each of these commands affects one root object. Only a successful commit publishes the recorded change. */

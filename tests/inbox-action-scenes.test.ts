@@ -49,7 +49,13 @@ test("QEA-91 Inbox yields between committed judgments so a pending cancellation 
       await host.sceneClient(reference).bind(caller, { binding_id: inboxSceneBindingId(reference.project_id), scene_id: inboxNextScene.scene_id, scene_version: 1,
         project_id: reference.project_id, enabled: true, function: definition, title: "Inbox 下一步", href: "/" });
       const actions = host.actionClient(reference), history = () => withFunctionsService(home, service => service.listJudgments());
-      const notices = t.mock.method(pluginPagesFor(home).events.slices, "invalidate");
+      const slices = pluginPagesFor(home).events.slices, invalidate = slices.invalidate.bind(slices);
+      let refuse = false;
+      const notices = t.mock.method(slices, "invalidate", (...args: Parameters<typeof invalidate>) => {
+        // The Host refuses a notice once the caller's access has ended after the commit.
+        if (refuse && args[0].plugin_uuid === inboxManifest.plugin_uuid) throw new Error("the caller's access has ended");
+        invalidate(...args);
+      });
       const changes = () => notices.mock.calls.filter(call => call.arguments[0].plugin_uuid === inboxManifest.plugin_uuid).map(call => call.arguments[1]);
       const noticeFor = (id: string) => ({ topics: ["self", "home"], subjects: [{ kind: "inbox_entry", id }] });
       await assert.rejects(actions.invoke({ ...caller, signal: controller.signal }, inboxActions.evaluateJudgment, { entry_keys: entries.map(attentionEntryKey) }), /cancel batch between entries/);
@@ -57,7 +63,10 @@ test("QEA-91 Inbox yields between committed judgments so a pending cancellation 
       assert.deepEqual(history().map(record => record.subject.id), [attentionEntryKey(entries[0]!)]);
       assert.deepEqual(changes(), [noticeFor(attentionEntryKey(entries[0]!))], "only the already committed judgment notifies the stage and Home");
       cancel = false;
+      // Every later notice is refused: the judgments are already recorded, so the batch still finishes and each record keeps its journal event.
+      refuse = true;
       const resumed = await actions.invoke(caller, inboxActions.evaluateJudgment, { entry_keys: entries.slice(1).map(attentionEntryKey) }) as { judgments: JudgmentRecord[] };
+      refuse = false;
       assert.equal(resumed.judgments.length, 2);
       assert.deepEqual(changes(), entries.map(entry => noticeFor(attentionEntryKey(entry))));
       const records = history();

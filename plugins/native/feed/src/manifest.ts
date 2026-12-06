@@ -46,8 +46,9 @@ export const feedManifest: PluginManifest = {
   dependencies: [{ plugin_uuid: INBOX_PLUGIN_ID, enable_with: true, reason: "Feed 把值得处理的消息放进收件箱", reason_text: { key: "feed.dependency.inbox.reason" } }],
   sync: feedSync,
   databases: { project: FEED_PROJECT_DATABASE },
-  // Its scheduled and missed pulls, as rows of the platform's summary table in the partition's main database (V17).
-  overview_projection: { kinds: ["scheduled_run"], refresh: { revalidate_on_visible: true } },
+  // Its scheduled and missed pulls, as rows of the platform's summary table in the partition's main database (V17). An upcoming pull whose
+  // time has passed changes with no write, so the overview reads again whenever the person comes back to it.
+  overview_projection: { kinds: ["scheduled_run"], refresh: { revalidate_on_visible: true, revalidate_on_focus: true } },
   home: { refresh: { revalidate_on_visible: true } },
   mainline: { refresh: { revalidate_on_visible: true } },
   // The kinds of Inbox entry Feed adds and removes: an item's, and a source's fault. Both are the person's Inbox: Feed writes them under

@@ -195,6 +195,7 @@ function sourceModel(source: FeedSourceRecord, view: FeedStageView, readText: Fe
     home_url: presentation?.home_url ?? null,
     editable_endpoint: source.kind === "custom_rss",
     messages: [...(view.data.source_messages[source.source_id] ?? [])],
+    runs_next_cursor: view.data.snapshot.run_cursors[source.source_id] ?? null,
     runs: runs.map((run) => ({
       phase: run.phase,
       outcome: run.outcome,

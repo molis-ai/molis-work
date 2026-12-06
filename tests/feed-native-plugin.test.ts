@@ -745,6 +745,19 @@ test("RAC-2507 RAC-2512 Feed stage and reader keep instance data, current sugges
   const rest = await service.invoke(caller, feedQueryActions.reader, { object_id: item.item_id, cursor: firstMaterial.materials.next_cursor, page_size: 2 });
   assert.deepEqual(rest.materials.items.map(row => row.material_id), ["material-b", "material-c"]);
   assert.equal(rest.materials.next_cursor, null);
+  // Feed reads each source's latest page of pulls; the earlier ones follow that source's run cursor when the person asks for them.
+  const runIds = Array.from({ length: 25 }, (_, n) => "pull-" + String(n).padStart(2, "0"));
+  for (const [n, id] of runIds.entries()) {
+    const at = `2099-01-01T00:00:${String(59 - n).padStart(2, "0")}Z`;
+    database.db.prepare("INSERT INTO feed_source_runs (run_id,operation_id,source_id,phase,started_at,updated_at) VALUES (?,?,?,'terminal',?,?)").run(id, id, source.source_id, at, at);
+  }
+  const latestRuns = await service.invoke(caller, feedQueryActions.stage, {});
+  assert.deepEqual(latestRuns.snapshot.runs.map(run => run.run_id), runIds.slice(0, 20));
+  const runCursor = latestRuns.snapshot.run_cursors[source.source_id];
+  assert.ok(runCursor);
+  const earlierRuns = await service.invoke(caller, feedQueryActions.stage, { part: "source:" + source.source_id, run_cursor: runCursor });
+  assert.deepEqual(earlierRuns.snapshot.runs.map(run => run.run_id), runIds.slice(20));
+  assert.deepEqual(earlierRuns.snapshot.run_cursors, { [source.source_id]: null });
   const before = feed.getFeedItem(projectId, item.item_id);
   recommendationsFailure = new Error("the real recommendation service failed");
   await assert.rejects(service.invoke(caller, feedQueryActions.stage, {}), error => error === recommendationsFailure);

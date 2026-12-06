@@ -205,6 +205,17 @@ export function feedSources(page: FeedPage) {
     finally { try { check(); release(); } catch { /* No old-finally DOM writes. */ } }
   };
   const changed = (id?: string) => id ? page.refreshSubject("source", id) : page.refresh();
+  /** A source's earlier pulls, read from where the shown ones end and added under them; the button moves on, or goes after the last. */
+  const moreRuns = async (button: HTMLButtonElement) => {
+    const id = button.dataset.feedRunSource!, ledger = button.previousElementSibling;
+    const html = await host.view.readDocument({ input: { part: (host.mount?.surface === "workbench" ? "source:" : "source-panel:") + id, run_cursor: button.dataset.feedRunPage! }, signal: page.signal() });
+    const earlier = new DOMParser().parseFromString(html, "text/html").querySelector(`[data-feed-run-ledger="${CSS.escape(id)}"]`);
+    if (!ledger?.isConnected) return;
+    ledger.append(...earlier?.children ?? []);
+    const next = earlier?.nextElementSibling;
+    if (next instanceof HTMLElement && next.dataset.feedRunPage) button.dataset.feedRunPage = next.dataset.feedRunPage;
+    else button.remove();
+  };
   const openSource = (source: HTMLElement) => {
     const id = source.dataset.sourceEntryId!;
     page.select(id, "open"); host.openView({ surface: "source-workbench", id, intent: "select" });
@@ -278,6 +289,8 @@ export function feedSources(page: FeedPage) {
     const register = target.closest<HTMLButtonElement>(REGISTER); if (register) { event.preventDefault(); const form = q<HTMLFormElement>(ADD_FORM); form?.requestSubmit(); return true; }
     const reset = target.closest("[data-source-schedule-reset]");
     if (reset) { const area = reset.closest("[data-feed-plan-region]"); if (area) resetSourceControls(area); return true; }
+    const runPager = target.closest<HTMLButtonElement>("[data-feed-run-page]");
+    if (runPager) { await run(runPager, () => moreRuns(runPager)); return true; }
     const configSave = target.closest<HTMLButtonElement>("[data-source-config-save]");
     if (configSave) { await run(configSave, async () => { const area = configSave.closest("[data-source-detail]") || q(OPEN_CONFIG); if (!area) return; const read = (name: string) => field(area, '[data-source-config-field="' + name + '"]'); if (all<HTMLInputElement>("[data-source-config-field]", area).some(input => !input.reportValidity())) return; await page.api("/sources/" + encodeURIComponent(configSave.dataset.sourceId!), "PATCH", { name: read("name") === q<HTMLInputElement>('[data-source-config-field="name"]', area)?.defaultValue ? undefined : read("name"), description: read("description"), scope: read("scope") || undefined, feed_url: read("feed_url") || undefined }); await changed(configSave.dataset.sourceId); host.showToast(uiText.text("feed.sources.source-details-saved")); }); return true; }
     const schedule = target.closest<HTMLButtonElement>("[data-source-schedule-save]");

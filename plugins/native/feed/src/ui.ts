@@ -71,6 +71,8 @@ export interface FeedUiSource extends SourceRecord {
   readonly editable_endpoint: boolean;
   readonly messages: readonly string[];
   readonly runs: readonly FeedUiSourceRun[];
+  /** Where the source's earlier runs continue; `null` when every run is shown. */
+  readonly runs_next_cursor: string | null;
 }
 
 export interface FeedUiSourceRun {
@@ -428,14 +430,14 @@ const RUN_FAILURE: Readonly<Record<FeedRunFailure, string>> = Object.freeze({
 });
 
 function renderSourceRuns(source: FeedUiSource, p: FeedUiModel["primitives"]): string {
-  return source.runs.length ? `<ol class="source-run-ledger">${source.runs.map((run) => {
+  return source.runs.length ? `<ol class="source-run-ledger" data-feed-run-ledger="${p.escape(source.source_id)}">${source.runs.map((run) => {
     const kind = feedRunFailure(run), failure = kind ? uiText.text(RUN_FAILURE[kind]) : null;
     const state = run.phase === "running" ? "running" : failure ? "error" : "complete";
     const ringState = run.phase === "running" ? "syncing" : run.phase === "interrupted" ? "interrupted" : failure ? "failed" : "done";
     const title = run.phase === "running" ? uiText.text("feed.ui.pulling") : run.phase === "interrupted" ? uiText.text("feed.ui.pull-interrupted") : failure ? uiText.text("feed.ui.pull-failed") : uiText.text("feed.ui.pull-completed");
     const summary = run.phase === "running" ? uiText.text("feed.ui.started-waiting-source-answer") : failure ?? uiText.text("feed.ui.created-new-deduped-deduplicated", { created: run.created_count, deduped: run.deduped_count });
     return `<li data-run-state="${state}"><span>${renderStateRing({ state: ringState })}</span><div><strong>${title}</strong><p>${p.escape(summary)}</p></div><time>${p.formatDate(run.completed_at || run.started_at)}</time></li>`;
-  }).join("")}</ol>` : `<div class="source-panel-empty">${p.icon("waiting")}<strong>${uiText("feed.ui.no-run-history-yet")}</strong></div>`;
+  }).join("")}</ol>${source.runs_next_cursor === null ? "" : `<button class="mw-btn mw-btn--secondary" type="button" data-feed-run-page="${p.escape(source.runs_next_cursor)}" data-feed-run-source="${p.escape(source.source_id)}">${uiText("feed.ui.show-more")}</button>`}` : `<div class="source-panel-empty">${p.icon("waiting")}<strong>${uiText("feed.ui.no-run-history-yet")}</strong></div>`;
 }
 
 function connectorSettingsHref(model: FeedUiModel, connectorId: string): string {

@@ -29,13 +29,13 @@ const DONE = { status: "done", questions: [
 /** Either reply, read without narrowing: each test knows which one it expects. */
 type Drafted = { status: string; interaction: { interaction_id: string; why: string; questions: AgentQuestion[] }; form: FormRecord };
 
-async function fixture(t: import("node:test").TestContext, replies: unknown[]) {
+async function fixture(t: import("node:test").TestContext, replies: unknown[], refuseNotice = false) {
   const home = await mkdtemp(join(tmpdir(), "form-draft-"));
   const forms = openFormStore(home, "p");
   t.after(async () => { forms.close(); await rm(home, { recursive: true, force: true }); });
   const heard: string[] = [];
   const notices: Array<InvalidateTarget | undefined> = [];
-  const handlers: ActionHandlerBinding[] = createFormActionHandlers({ ...ownFormStores(run => run(forms)), ui: { invalidate: target => { notices.push(target); } }, modelAvailability: () => ({ available: true }),
+  const handlers: ActionHandlerBinding[] = createFormActionHandlers({ ...ownFormStores(run => run(forms)), ui: { invalidate: target => { if (refuseNotice) throw new Error("the caller's access has ended"); notices.push(target); } }, modelAvailability: () => ({ available: true }),
     completeText: async prompt => { heard.push(JSON.stringify(prompt)); const next = replies.shift(); return typeof next === "string" ? next : JSON.stringify(next); } });
   const draft = handlers.find(handler => handler.capability_id === formActions.draft.capability_id)!;
   const caller: ActionExecutionContext = { actor_id: "web-user", project_id: "p", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} };
@@ -69,6 +69,19 @@ test("AC-09 AC-26 the answer is checked against the questions asked, each field 
   assert.match(f.heard[1]!, /合作伙伴/); assert.match(f.heard[1]!, /5 题/); assert.match(f.heard[1]!, /做一份试用反馈问卷/, "the original request goes on with the answer");
   await assert.rejects(f.call({ interaction: { interaction_id: interaction.interaction_id, values: { q0: ["0"], q1: ["0"] } } }), (error: { code?: string }) => error.code === "form.invalid",
     "an answered question set is used once");
+});
+
+test("AC-26 access that ends after the questions are written: the call still reports them, and the answered set cannot write them twice", async t => {
+  // The Host refuses a post-commit notice once the caller's access has ended (it checks the caller again); the write has already landed.
+  const f = await fixture(t, [ASK, DONE], true);
+  const { interaction } = await f.call({});
+  const done = await f.call({ interaction: { interaction_id: interaction.interaction_id, values: { q0: ["0"], q1: ["0"] } } });
+  assert.equal(done.status, "done");
+  assert.equal(f.forms.get(f.form.id).questions.length, 3);
+  assert.deepEqual(f.notices, [], "no notice goes out for a caller whose access ended");
+  await assert.rejects(f.call({ interaction: { interaction_id: interaction.interaction_id, values: { q0: ["0"], q1: ["0"] } } }), (error: { code?: string }) => error.code === "form.invalid",
+    "the answered set was used; a retry does not draft the same questions again");
+  assert.equal(f.forms.get(f.form.id).questions.length, 3);
 });
 
 test("AC-26 B-F1 a form changed while the person answered still gets the questions, on its latest version; a made-up interaction is refused", async t => {

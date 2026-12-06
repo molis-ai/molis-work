@@ -18,7 +18,7 @@ export function mountKit(root: HTMLElement, page?: KitSettingsPage): void {
   const body = $("body"), notice = $("notice"), search = $<HTMLInputElement>("search"), kindSelect = $<HTMLSelectElement>("kind"), groupSelect = $<HTMLSelectElement>("group");
   const pluginsHref = `/projects/${encodeURIComponent(project || "personal")}/settings/plugins`;
   const view: View = { query: "", kind: "all", group: "all", detail: false };
-  const address = page ?? { address: () => new URL(location.href), replace: (next: URL) => history.replaceState(history.state, "", next) };
+  const address = page ?? { address: () => new URL(location.href) };
   const link = address.address().searchParams;
   let followLink = Boolean(link.get("install") && link.get("skill") || link.get("owner") && link.get("role"));
   let kit: Kit | undefined, failure: unknown, turn = 0, entering = false, disposed = false;
@@ -27,14 +27,12 @@ export function mountKit(root: HTMLElement, page?: KitSettingsPage): void {
 
   const say = (text: string, tone: "success" | "danger" = "success", next?: { label: string; attrs: Record<string, AttrValue> }) => notify(notice, text, tone, next);
 
-  const writing = skillWriting({ root, project, address, active: () => !disposed, view, kit: () => kit, load: () => load(), draw: focus => draw(focus), say,
+  const writing = skillWriting({ root, project, view, kit: () => kit, load: () => load(), draw: focus => draw(focus), say,
     show(entry) { view.query = ""; search.value = ""; view.kind = "all"; kindSelect.value = "all"; view.group = "all"; groupSelect.value = "all"; open(entry.pack, entry.key); } });
   page?.retain({
-    beforeReplace: writing.beforeReplace,
     dispose() {
       disposed = true;
       setSkillScenes([]);
-      writing.dispose();
     },
   });
   async function load(): Promise<void> {
@@ -83,7 +81,7 @@ export function mountKit(root: HTMLElement, page?: KitSettingsPage): void {
     }
     const packs = packViews(kit, view, pluginsHref).shown();
     if (packs.length && !packs.some(pack => pack.pack_id === view.pack)) { view.pack = packs[0]!.pack_id; view.item = undefined; }
-    const { entry, html } = kitMarkup(kit, view, pluginsHref, packs, entering, writing.asking(), writing.strip());
+    const { entry, html } = kitMarkup(kit, view, pluginsHref, packs, entering, writing.asking());
     body.innerHTML = html;
     entering = false;
     const skillBox = body.querySelector<HTMLElement>("[data-kit-skill]");
@@ -155,7 +153,7 @@ export function mountKit(root: HTMLElement, page?: KitSettingsPage): void {
     if (!origin || !root.contains(origin) || (origin as HTMLButtonElement).disabled) return;
     const name = origin.dataset.kitAct!;
     const go = () => { run(name, origin.dataset.kitV, origin).catch(cause => say((cause as Error)?.message || String(cause), "danger")); };
-    if (writing.holds(name, go)) return;
+    writing.leaving(name);
     notice.hidden = true;
     go();
   });
@@ -164,7 +162,7 @@ export function mountKit(root: HTMLElement, page?: KitSettingsPage): void {
   groupSelect.addEventListener("change", () => { view.group = groupSelect.value as View["group"]; draw(); });
   listenForImports(root, project, view, () => !disposed, focus => draw(focus), say);
   draw();
-  void load().then(() => { if (!disposed) return writing.fromAddress(); });
+  void load();
 }
 
 /** A file chosen to import is read into the import panel; a picked part of it is kept for applying. */
@@ -199,11 +197,11 @@ function drawSkill(box: HTMLElement, entry: Extract<KitEntry, { kind: "skill" }>
   const outer = box.querySelector(".kit-outer");
   skillUi()?.detail(box, entry.skill, project, { notice, redraw });
   if (outer) box.append(outer);
-  // Under 08's heading: a draft, a source's newer version, whose it is (batch 41); its versions above what the kit adds (batch 42).
+  // Under 08's heading: a source's newer version, and whose it is (batch 41).
   decorate(box, entry);
 }
 
-function kitMarkup(kit: Kit, view: View, pluginsHref: string, packs: KitCatalog["packs"], entering: boolean, writing?: string, drafts = "") {
+function kitMarkup(kit: Kit, view: View, pluginsHref: string, packs: KitCatalog["packs"], entering: boolean, writing?: string) {
   const { packRow, packDetail, itemDetail, summary, onlyBuiltin } = packViews(kit, view, pluginsHref);
   const pack = packs.find(candidate => candidate.pack_id === view.pack);
   const entry = pack && view.item && !writing ? kit.byKey.get(view.item) : undefined;
@@ -211,5 +209,5 @@ function kitMarkup(kit: Kit, view: View, pluginsHref: string, packs: KitCatalog[
   const list = packs.length ? `<ul class="mw-items">${packs.map(packRow).join("")}</ul>` : `<p class="kit-inline-empty">${esc(readText("workbench.kit.no-matches"))}${clear}</p>`;
   const right = writing ?? (pack ? (entry ? itemDetail(pack, entry) : packDetail(pack))
     : renderEmpty({ icon: "search", title: readText("workbench.kit.no-matches"), body: readText("workbench.kit.try-other-search"), action: clear ? `<div class="kit-chips">${clear}</div>` : "" }));
-  return { entry, html: `${summary(packs)}${onlyBuiltin()}${drafts}<div class="mw-list-detail" data-sticky-detail${view.detail && (pack || writing) ? " data-detail" : ""}><div class="mw-list-detail__body"><section class="mw-list-detail__list" aria-label="${esc(readText("workbench.kit.title"))}">${list}</section><section class="mw-list-detail__detail kit-detail${entering ? " is-entering" : ""}"${entry?.kind === "skill" ? " data-kit-skill" : ""} aria-label="${esc(readText(entry ? "workbench.kit.entry-detail" : "workbench.kit.title"))}">${right}</section></div></div>` };
+  return { entry, html: `${summary(packs)}${onlyBuiltin()}<div class="mw-list-detail" data-sticky-detail${view.detail && (pack || writing) ? " data-detail" : ""}><div class="mw-list-detail__body"><section class="mw-list-detail__list" aria-label="${esc(readText("workbench.kit.title"))}">${list}</section><section class="mw-list-detail__detail kit-detail${entering ? " is-entering" : ""}"${entry?.kind === "skill" ? " data-kit-skill" : ""} aria-label="${esc(readText(entry ? "workbench.kit.entry-detail" : "workbench.kit.title"))}">${right}</section></div></div>` };
 }

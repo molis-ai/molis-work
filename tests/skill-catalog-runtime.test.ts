@@ -3,7 +3,7 @@ import test from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillCatalogEntry, type SkillBodyReadResult, type SkillDraft, type SkillResourceContent, type SkillSceneChoice, type SkillTrial } from "@molis-ai/molis-work-contracts/services/skills";
+import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillCatalogEntry, type SkillBodyReadResult, type SkillResourceContent, type SkillSceneChoice, type SkillTrial } from "@molis-ai/molis-work-contracts/services/skills";
 import type { KitCatalog } from "@molis-ai/molis-work-contracts/services/kit";
 import { HomeConsentLedger, homeAgentDefinitions, hostTextProblems, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -250,51 +250,32 @@ test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox
   assert.equal((await skillScenes(projectB.project_id)).some(row => row.scene === "field-notes"), false, "project scene must not leak to another project");
   assert.equal((await kitScenes(projectB.project_id)).scenes?.some(row => row.scene === "field-notes"), false);
 
-  // 2. Bind a new Skill draft to `"field-notes"`, replay it (with consumer `"field-notes"`), and adopt it in Project A.
-  const draftA = await post<SkillDraft>(`/projects/${projectA.project_id}/api/skills/drafts/create`, {
-    scope: "project", target: { kind: "new" },
-    fields: { name: "田野笔记整理", description: "整理田野笔记时用。", applies_to: "field-notes", body: "# 田野笔记\n\n按主题汇总。" },
-    case: { title: "一条笔记", task: "整理现场记录", expected: "回放输出：整理完毕。" },
-  });
-  assert.equal(draftA.status, 200, JSON.stringify(draftA.body));
-  const trialA = await post<SkillTrial>(`/projects/${projectA.project_id}/api/skills/drafts/trial`, {
-    draft_id: draftA.body.draft_id, expected_revision: draftA.body.revision, case_id: draftA.body.cases[0]!.case_id,
+  // 2. Bind a new Skill to `"field-notes"`, try it (with consumer `"field-notes"`), and save it in Project A.
+  const save = (body: object) => post<{ skill_id: string; skill_version: number; code?: string; details?: { field?: string } }>(`/projects/${projectA.project_id}/api/plugin-trust/skills/authored/save`, body);
+  const fieldNotes = { name: "田野笔记整理", description: "整理田野笔记时用。", applies_to: "field-notes", body: "# 田野笔记\n\n按主题汇总。" };
+  const trialA = await post<SkillTrial>(`/projects/${projectA.project_id}/api/skills/trial`, {
+    scope: "project", fields: fieldNotes, case: { title: "一条笔记", task: "整理现场记录", expected: "回放输出：整理完毕。" },
   });
   assert.equal(trialA.status, 200, JSON.stringify(trialA.body));
   assert.deepEqual(trialA.body.cells.map(cell => cell.consumer), ["field-notes"]);
-  const adoptedA = await post<{ skill_id: string }>(`/projects/${projectA.project_id}/api/plugin-trust/skills/drafts/adopt`, {
-    draft_id: draftA.body.draft_id, expected_revision: draftA.body.revision,
-  });
-  assert.equal(adoptedA.status, 200, JSON.stringify(adoptedA.body));
+  const savedA = await save({ scope: "project", fields: fieldNotes });
+  assert.equal(savedA.status, 200, JSON.stringify(savedA.body));
 
   // Also author an unrelated `both` Skill in Project A to verify `where` includes `"Field Notes"` and unrelated removals keep working after disable.
-  const draftBoth = await post<SkillDraft>(`/projects/${projectA.project_id}/api/skills/drafts/create`, {
-    scope: "project", target: { kind: "new" },
-    fields: { name: "通用汇总", description: "汇总要点时用。", applies_to: "both", body: "# 汇总\n\n列要点。" },
-  });
-  assert.equal(draftBoth.status, 200);
-  const adoptedBoth = await post<{ skill_id: string; skill_version: number }>(`/projects/${projectA.project_id}/api/plugin-trust/skills/drafts/adopt`, {
-    draft_id: draftBoth.body.draft_id, expected_revision: draftBoth.body.revision,
-  });
-  assert.equal(adoptedBoth.status, 200);
+  const savedBoth = await save({ scope: "project", fields: { name: "通用汇总", description: "汇总要点时用。", applies_to: "both", body: "# 汇总\n\n列要点。" } });
+  assert.equal(savedBoth.status, 200);
 
   const kitWithSkills = await kitScenes(projectA.project_id);
-  const fieldEntry = kitWithSkills.entries.find(row => row.kind === "skill" && row.skill.ref.skill_id === adoptedA.body.skill_id)!;
+  const fieldEntry = kitWithSkills.entries.find(row => row.kind === "skill" && row.skill.ref.skill_id === savedA.body.skill_id)!;
   assert.deepEqual(fieldEntry.where, ["Field Notes"]);
-  const bothEntry = kitWithSkills.entries.find(row => row.kind === "skill" && row.skill.ref.skill_id === adoptedBoth.body.skill_id)!;
+  const bothEntry = kitWithSkills.entries.find(row => row.kind === "skill" && row.skill.ref.skill_id === savedBoth.body.skill_id)!;
   assert.deepEqual(bothEntry.where, ["助理", "Coding", "Field Notes"]);
 
-  // A Home-scoped draft cannot bind to a project-only plugin scene.
-  const homeDraftBad = await post<SkillDraft>(`/projects/${projectA.project_id}/api/skills/drafts/create`, {
-    scope: "home", target: { kind: "new" },
-    fields: { name: "跨作用域失败", description: "不应在个人空间绑定项目场景。", applies_to: "field-notes", body: "# 测试\n\n内容。" },
-  });
-  assert.equal(homeDraftBad.status, 200);
-  const homeAdoptRefused = await post<{ code: string; details?: { field?: string } }>(`/projects/${projectA.project_id}/api/plugin-trust/skills/drafts/adopt`, {
-    draft_id: homeDraftBad.body.draft_id, expected_revision: homeDraftBad.body.revision,
-  });
-  assert.equal(homeAdoptRefused.body.code, "skills.authored_invalid");
-  assert.equal(homeAdoptRefused.body.details?.field, "applies_to");
+  // A Home-scoped Skill cannot bind to a project-only plugin scene.
+  const homeSaveRefused = await save({ scope: "home",
+    fields: { name: "跨作用域失败", description: "不应在个人空间绑定项目场景。", applies_to: "field-notes", body: "# 测试\n\n内容。" } });
+  assert.equal(homeSaveRefused.body.code, "skills.authored_invalid");
+  assert.equal(homeSaveRefused.body.details?.field, "applies_to");
 
   // A signed content package targeting `"field-notes"` previews with `skill_scenes` in Project A, while a Home content package targeting it is refused.
   const contentPub = newPublisher();
@@ -319,36 +300,25 @@ test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox
   assert.deepEqual((await skillScenes(projectA.project_id)).map(row => row.scene), ["coding"]);
   const kitAfterDisable = await kitScenes(projectA.project_id);
   assert.deepEqual(kitAfterDisable.scenes?.map(row => row.scene), ["coding"]);
-  const bothAfterDisable = kitAfterDisable.entries.find(row => row.kind === "skill" && row.skill.ref.skill_id === adoptedBoth.body.skill_id)!;
+  const bothAfterDisable = kitAfterDisable.entries.find(row => row.kind === "skill" && row.skill.ref.skill_id === savedBoth.body.skill_id)!;
   assert.deepEqual(bothAfterDisable.where, ["助理", "Coding"]);
 
-  const draftAfterDisable = await post<SkillDraft>(`/projects/${projectA.project_id}/api/skills/drafts/create`, {
-    scope: "project", target: { kind: "new" },
-    fields: { name: "停用后绑定", description: "停用后不应通过。", applies_to: "field-notes", body: "# 停用后\n\n步骤。" },
-    case: { title: "样本", task: "任务", expected: "预期" },
-  });
-  assert.equal(draftAfterDisable.status, 200);
-  const trialRefused = await post<{ code: string; details?: { field?: string } }>(`/projects/${projectA.project_id}/api/skills/drafts/trial`, {
-    draft_id: draftAfterDisable.body.draft_id, expected_revision: draftAfterDisable.body.revision, case_id: draftAfterDisable.body.cases[0]!.case_id,
+  const afterDisable = { name: "停用后绑定", description: "停用后不应通过。", applies_to: "field-notes", body: "# 停用后\n\n步骤。" };
+  const trialRefused = await post<{ code: string; details?: { field?: string } }>(`/projects/${projectA.project_id}/api/skills/trial`, {
+    scope: "project", fields: afterDisable, case: { title: "样本", task: "任务", expected: "预期" },
   });
   assert.equal(trialRefused.body.code, "skills.authored_invalid");
   assert.equal(trialRefused.body.details?.field, "applies_to");
-  const adoptDraftNoCase = await post<SkillDraft>(`/projects/${projectA.project_id}/api/skills/drafts/create`, {
-    scope: "project", target: { kind: "new" },
-    fields: { name: "停用后采用", description: "停用后不应采用。", applies_to: "field-notes", body: "# 停用后\n\n步骤。" },
-  });
-  const adoptRefused = await post<{ code: string; details?: { field?: string } }>(`/projects/${projectA.project_id}/api/plugin-trust/skills/drafts/adopt`, {
-    draft_id: adoptDraftNoCase.body.draft_id, expected_revision: adoptDraftNoCase.body.revision,
-  });
-  assert.equal(adoptRefused.body.code, "skills.authored_invalid");
-  assert.equal(adoptRefused.body.details?.field, "applies_to");
+  const saveRefused = await save({ scope: "project", fields: { ...afterDisable, name: "停用后保存", description: "停用后不应保存。" } });
+  assert.equal(saveRefused.body.code, "skills.authored_invalid");
+  assert.equal(saveRefused.body.details?.field, "applies_to");
   const contentAfterDisable = await post<{ code: string }>(`/projects/${projectA.project_id}/api/plugin-trust/install/preview`, {
     bundle: signedContentPackage(contentPub, { pluginId: "9ba535e4-7758-4c09-9368-3bead0867401", skills: [{ id: "fn-check", applies_to: "field-notes" }] }),
   });
   assert.equal(contentAfterDisable.body.code, "plugin.declaration_invalid");
   // Removing the unrelated `both` Skill still succeeds while the existing `field-notes` Skill remains untouched in `my-skills.project`.
   const removedUnrelated = await post<{ remaining: number }>(`/projects/${projectA.project_id}/api/plugin-trust/skills/authored/remove`, {
-    scope: "project", skill_id: adoptedBoth.body.skill_id, expected_version: adoptedBoth.body.skill_version,
+    scope: "project", skill_id: savedBoth.body.skill_id, expected_version: savedBoth.body.skill_version,
   });
   assert.equal(removedUnrelated.status, 200, JSON.stringify(removedUnrelated.body));
   assert.equal(removedUnrelated.body.remaining, 1);
@@ -372,10 +342,8 @@ test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox
   assert.equal(uninstalled.status, 200, JSON.stringify(uninstalled.body));
   assert.deepEqual((await skillScenes(projectA.project_id)).map(row => row.scene), ["coding"]);
   assert.deepEqual((await kitScenes(projectA.project_id)).scenes?.map(row => row.scene), ["coding"]);
-  const adoptAfterUninstall = await post<{ code: string }>(`/projects/${projectA.project_id}/api/plugin-trust/skills/drafts/adopt`, {
-    draft_id: adoptDraftNoCase.body.draft_id, expected_revision: adoptDraftNoCase.body.revision,
-  });
-  assert.equal(adoptAfterUninstall.body.code, "skills.authored_invalid");
+  const saveAfterUninstall = await save({ scope: "project", fields: { ...afterDisable, name: "卸载后保存", description: "卸载后不应保存。" } });
+  assert.equal(saveAfterUninstall.body.code, "skills.authored_invalid");
 
   // 5. A signed sandbox package with code is installed into partitions only (batch 109-3); only a personal Skill pack (Skills, no code) is a
   // member of every partition (user decision 2026-11-28). Installed into both projects, its scene is each project's, not the Home's, and
@@ -389,15 +357,8 @@ test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox
     assert.ok((await kitScenes(scopeProject)).scenes?.some(row => row.scene === "radar" && row.name === "Home Radar" && row.scope === "project"));
   }
   assert.equal((await skillScenes(null)).some(row => row.scene === "radar"), false, "a partition's scene is not the Home's");
-  const homeDraftRadar = await post<SkillDraft>(`/projects/${projectA.project_id}/api/skills/drafts/create`, {
-    scope: "project", target: { kind: "new" },
-    fields: { name: "雷达研判", description: "需要雷达研判时用。", applies_to: "radar", body: "# 雷达研判\n\n按信号分级。" },
-  });
-  assert.equal(homeDraftRadar.status, 200);
-  const adoptedHomeRadar = await post(`/projects/${projectA.project_id}/api/plugin-trust/skills/drafts/adopt`, {
-    draft_id: homeDraftRadar.body.draft_id, expected_revision: homeDraftRadar.body.revision,
-  });
-  assert.equal(adoptedHomeRadar.status, 200, JSON.stringify(adoptedHomeRadar.body));
+  const savedRadar = await save({ scope: "project", fields: { name: "雷达研判", description: "需要雷达研判时用。", applies_to: "radar", body: "# 雷达研判\n\n按信号分级。" } });
+  assert.equal(savedRadar.status, 200, JSON.stringify(savedRadar.body));
 
   // Uninstall it from one project: the Home has one install table, so the package comes off in every partition (BL-b47), `"radar"` vanishes
   // immediately everywhere and new bindings are refused.
@@ -413,15 +374,9 @@ test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox
     assert.equal((await skillScenes(scopeProject)).some(row => row.scene === "radar"), false, `radar removed in ${scopeProject ?? "home"} after uninstall`);
     assert.equal((await kitScenes(scopeProject)).scenes?.some(row => row.scene === "radar"), false);
   }
-  const draftAfterRadarUninstall = await post<SkillDraft>(`/projects/${projectA.project_id}/api/skills/drafts/create`, {
-    scope: "project", target: { kind: "new" },
-    fields: { name: "卸载后绑定", description: "卸载后不应通过。", applies_to: "radar", body: "# 卸载后\n\n步骤。" },
-  });
-  const adoptAfterRadarUninstall = await post<{ code: string; details?: { field?: string } }>(`/projects/${projectA.project_id}/api/plugin-trust/skills/drafts/adopt`, {
-    draft_id: draftAfterRadarUninstall.body.draft_id, expected_revision: draftAfterRadarUninstall.body.revision,
-  });
-  assert.equal(adoptAfterRadarUninstall.body.code, "skills.authored_invalid");
-  assert.equal(adoptAfterRadarUninstall.body.details?.field, "applies_to");
+  const saveAfterRadarUninstall = await save({ scope: "project", fields: { name: "卸载后绑定", description: "卸载后不应通过。", applies_to: "radar", body: "# 卸载后\n\n步骤。" } });
+  assert.equal(saveAfterRadarUninstall.body.code, "skills.authored_invalid");
+  assert.equal(saveAfterRadarUninstall.body.details?.field, "applies_to");
   // Reading active scenes across built-in and third-party plugins must not produce spurious ui.text_missing problems.
   assert.deepEqual(hostTextProblems().slice(problemsBefore).filter(item => item.code === "ui.text_missing"), []);
 });

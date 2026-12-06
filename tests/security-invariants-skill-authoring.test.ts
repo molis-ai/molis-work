@@ -7,8 +7,8 @@ import { join } from "node:path";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILLS_PERMISSIONS, skillAuthoringActions, skillCatalogActions, skillDraftActions, type SkillAuthoredFields, type SkillAuthoredSaveResult, type SkillAuthoredSource,
-  type SkillBodyReadResult, type SkillCatalogEntry, type SkillDraft, type SkillScope, type SkillVersion } from "@molis-ai/molis-work-contracts/services/skills";
+import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILLS_PERMISSIONS, skillAuthoringActions, skillCatalogActions, type SkillAuthoredFields, type SkillAuthoredSaveResult, type SkillAuthoredSource,
+  type SkillCatalogEntry, type SkillScope } from "@molis-ai/molis-work-contracts/services/skills";
 import { DEMO_PROJECT_ID, MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, handlePluginTrustHttp, homeAgentDefinitions, molisWorkHostProjectReference, pluginInstallActions, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { signedContentPackage } from "./fixtures/content-package.js";
 import { newPublisher } from "./fixtures/code-package.js";
@@ -18,8 +18,7 @@ import { caller } from "./fixtures/signed-package-host.js";
 // settings. A scope's own Skills are one content package signed with this Home's publisher identity and installed through the one
 // install path; a new Skill is `off` until the person says otherwise; saving a change is the Skill's next version and keeps every
 // other Skill as it was; removing the last one takes the package off, through the project settings door (S-94). A draft is the text
-// model's proposal for the form and writes nothing. Since batch 42 a Skill is written by opening a draft and adopting it
-// (`skills.drafts.create` → `/api/plugin-trust/skills/drafts/adopt`), which `save` below does in the person's two steps.
+// model's proposal for the form and writes nothing. Saving takes effect at once (decision 70): `/api/plugin-trust/skills/authored/save`.
 
 const ref = (action: { capability_id: string; version: number }) => ({ capability_id: action.capability_id, version: action.version });
 const fields = (name: string, extra: Partial<SkillAuthoredFields> = {}): SkillAuthoredFields =>
@@ -35,16 +34,16 @@ async function harness(completeText: ((prompt: unknown) => Promise<string>) | nu
   const reference = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
   const client = host.actionClient(reference);
   const person = { ...caller, permissions: [...SKILLS_PERMISSIONS, ...PLUGIN_INSTALL_PERMISSIONS, "model:invoke"], user_action: { source: "management" as const, conversation_ref: "41-2:authoring", message_ref: "41-2:save" } };
-  // The page's own routes: adopting goes through `/api/plugin-trust/skills/drafts/adopt`, drafting and removing through
-  // `/api/plugin-trust/skills/authored/*`, removing under the settings door's entry.
+  // The page's own routes: saving, drafting and removing go through `/api/plugin-trust/skills/authored/*`, removing under the settings
+  // door's entry.
   const server: Server = createServer((request, response) => {
     handlePluginTrustHttp(request, response, new URL(request.url ?? "/", "http://127.0.0.1"), { localHost: host, projectRef: reference })
       .then(handled => { if (!handled) { response.statusCode = 404; response.end(); } }, error => { response.statusCode = 500; response.end(String(error)); });
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
-  const post = async <Result>(route: "drafts/adopt" | "draft" | "remove", input: object): Promise<Result> => {
+  const post = async <Result>(route: "save" | "draft" | "remove", input: object): Promise<Result> => {
     const text = await new Promise<string>((resolve, reject) => {
-      const sent = httpRequest(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/plugin-trust/skills/${route === "drafts/adopt" ? route : `authored/${route}`}`, { method: "POST", headers: { "content-type": "application/json" } }, response => {
+      const sent = httpRequest(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/plugin-trust/skills/authored/${route}`, { method: "POST", headers: { "content-type": "application/json" } }, response => {
         const chunks: Buffer[] = []; response.on("data", chunk => chunks.push(chunk)); response.on("end", () => resolve(Buffer.concat(chunks).toString("utf8"))); response.on("error", reject);
       });
       sent.on("error", reject); sent.end(JSON.stringify(input));
@@ -56,17 +55,16 @@ async function harness(completeText: ((prompt: unknown) => Promise<string>) | nu
   const mine = async () => (await client.invoke(person, ref(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] }).skills.filter(skill => skill.pack.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS.project);
   const source = (entry: SkillCatalogEntry) => client.invoke(person, ref(skillAuthoringActions.read), { ref: entry.ref }) as Promise<SkillAuthoredSource>;
   const installed = async () => (await client.invoke(person, ref(pluginInstallActions.installed), {}) as { plugins: Array<{ plugin_id: string; version: string }> }).plugins.filter(row => row.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS.project);
-  /** Writing a Skill as the page does: a draft of a new one or of one's own, with these fields, then adopting it. */
+  /** Writing a Skill as the page does: a new one or one of one's own, with these fields, saved. */
   const save = async <Result = SkillAuthoredSaveResult>(input: SkillAuthoredFields & { scope: SkillScope; skill_id?: string }): Promise<Result> => {
     const { scope, skill_id, ...written } = input;
-    const draft = await client.invoke(person, ref(skillDraftActions.create), { scope, target: skill_id ? { kind: "own", skill_id } : { kind: "new" }, fields: written }) as SkillDraft;
-    return post<Result>("drafts/adopt", { draft_id: draft.draft_id, expected_revision: draft.revision });
+    return post<Result>("save", { scope, ...(skill_id ? { skill_id } : {}), fields: written });
   };
   return { client, person, post, save, mine, source, installed, reference, host, home,
     async close() { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); await host.close(); await rm(base, { recursive: true, force: true }); } };
 }
 
-test("SKL-41-2-AU-01 a Skill the person writes is saved off, from this machine, readable back as written; a change is its next version and keeps the others; a stale change, a taken name and an empty field are refused", { timeout: 90_000 }, async () => {
+test("SKL-41-2-AU-01 a Skill the person writes is in use once saved (user decision 12-05), from this machine, readable back as written; a change is its next version and keeps the others; a taken name and an empty field are refused", { timeout: 90_000 }, async () => {
   const h = await harness();
   try {
     const first = await h.save({ ...fields("周报整理", { when_not_to_use: "只是闲聊时不用。", argument_hint: "哪一周" }), scope: "project" });
@@ -74,7 +72,7 @@ test("SKL-41-2-AU-01 a Skill the person writes is saved off, from this machine, 
     assert.match(first.skill_id, /^skill-[0-9a-f]{8}$/, "a name with no Latin letters gets a made id");
     const [entry] = await h.mine();
     assert.ok(entry);
-    assert.deepEqual([entry.name, entry.state, entry.applies_to, entry.pack.trust === "host", entry.ref.version], ["周报整理", "off", "assistant", false, 1]);
+    assert.deepEqual([entry.name, entry.state, entry.applies_to, entry.pack.trust === "host", entry.ref.version], ["周报整理", "auto", "assistant", false, 1]);
     const read = await h.source(entry);
     assert.deepEqual({ name: read.name, description: read.description, when_not_to_use: read.when_not_to_use, argument_hint: read.argument_hint, applies_to: read.applies_to, body: read.body, mine: read.mine, version: read.version, scope: read.scope },
       { ...fields("周报整理"), when_not_to_use: "只是闲聊时不用。", argument_hint: "哪一周", mine: true, version: 1, scope: "project" });
@@ -82,21 +80,16 @@ test("SKL-41-2-AU-01 a Skill the person writes is saved off, from this machine, 
     const second = await h.save({ ...fields("Meeting notes"), scope: "project" });
     assert.deepEqual([second.skill_id, second.version], ["meeting-notes", "2.0.0"]);
 
-    // The person switches the first on; a change to it keeps that choice and is version 2.
-    const on = await h.client.invoke(h.person, ref(skillCatalogActions.setState), { scope: "project", install_id: entry.ref.install_id, skill_id: first.skill_id, state: "auto", expected_revision: entry.settings_revision }) as SkillCatalogEntry;
-    assert.equal(on.state, "auto");
+    // The person switches the first off; a change to it keeps that choice and is version 2.
+    const off = await h.client.invoke(h.person, ref(skillCatalogActions.setState), { scope: "project", install_id: entry.ref.install_id, skill_id: first.skill_id, state: "off", expected_revision: entry.settings_revision }) as SkillCatalogEntry;
+    assert.equal(off.state, "off");
     const changed = await h.save({ ...fields("周报整理", { body: "改过的做法。" }), scope: "project", skill_id: first.skill_id });
     assert.deepEqual([changed.skill_version, changed.version], [2, "3.0.0"]);
     const after = await h.mine();
-    assert.deepEqual(after.map(skill => [skill.ref.skill_id, skill.ref.version, skill.state]).sort(), [["meeting-notes", 1, "off"], [first.skill_id, 2, "auto"]].sort());
+    assert.deepEqual(after.map(skill => [skill.ref.skill_id, skill.ref.version, skill.state]).sort(), [["meeting-notes", 1, "auto"], [first.skill_id, 2, "off"]].sort());
     assert.equal((await h.source(after.find(skill => skill.ref.skill_id === first.skill_id)!)).body, "改过的做法。");
     assert.equal((await h.installed()).length, 1, "one package holds the scope's own Skills");
 
-    // A draft is written against the revision read: a change on top of an older revision is refused (batch 42).
-    const open = await h.client.invoke(h.person, ref(skillDraftActions.create), { scope: "project", target: { kind: "own", skill_id: first.skill_id } }) as SkillDraft;
-    await h.client.invoke(h.person, ref(skillDraftActions.update), { draft_id: open.draft_id, expected_revision: 1, fields: { ...fields("周报整理"), body: "又一版。" } });
-    await assert.rejects(h.client.invoke(h.person, ref(skillDraftActions.update), { draft_id: open.draft_id, expected_revision: 1, fields: fields("周报整理") }), refused("skills.draft_conflict"));
-    await h.client.invoke(h.person, ref(skillDraftActions.discard), { draft_id: open.draft_id });
     await assert.rejects(h.save({ ...fields("Meeting notes"), scope: "project" }), refused("skills.authored_name_taken", "name"));
     await assert.rejects(h.save({ ...fields("Meeting notes"), scope: "project", skill_id: first.skill_id }), refused("skills.authored_name_taken", "name"));
     await assert.rejects(h.save({ ...fields("空的", { body: "  \n " }), scope: "project" }), refused("skills.authored_invalid", "body"));
@@ -113,10 +106,10 @@ test("SKL-41-2-AU-02 B42-F06 B42-F07 B42-F08 removal takes only the settings doo
     await assert.rejects(h.post("remove", { scope: "project", skill_id: a.skill_id, expected_version: 2 }), refused("skills.authored_conflict"));
     // Outside the settings door — the action called directly, even by the person — nothing is removed.
     await assert.rejects(h.client.invoke(h.person, ref(skillAuthoringActions.remove), { scope: "project", skill_id: a.skill_id, expected_version: 1 }), refused("actions.forbidden"));
-    // Every authored action is the person's alone: no Agent, plugin, workflow or MCP caller can adopt, remove or draft.
+    // Every authored action is the person's alone: no Agent, plugin, workflow or MCP caller can save, remove or draft.
     for (const audience of ["agent", "plugin", "workflow", "mcp"] as const) {
       for (const [action, input] of [
-        [skillDraftActions.adopt, { draft_id: "draft-x", expected_revision: 1 }],
+        [skillAuthoringActions.save, { scope: "project", fields: fields("别人写的") }],
         [skillAuthoringActions.remove, { scope: "project", skill_id: a.skill_id, expected_version: 1 }],
         [skillAuthoringActions.draft, { intent: "帮我写一个技能" }],
       ] as const) {
@@ -129,7 +122,6 @@ test("SKL-41-2-AU-02 B42-F06 B42-F07 B42-F08 removal takes only the settings doo
     const old = before.find(skill => skill.ref.skill_id === a.skill_id)!;
     const uses = homeAgentDefinitions(h.home).skills;
     uses.recordUse({ ref: old.ref, name: old.name, scope_ref: DEMO_PROJECT_ID, caller: "assistant", at: new Date().toISOString() });
-    const orphan = await h.client.invoke(h.person, ref(skillDraftActions.create), { scope: "project", target: { kind: "own", skill_id: a.skill_id } }) as SkillDraft;
     assert.deepEqual((await h.mine()).find(skill => skill.ref.skill_id === a.skill_id)!.recent_uses, { assistant: 1 });
 
     assert.deepEqual(await h.post("remove", { scope: "project", skill_id: a.skill_id, expected_version: 1 }), { skill_id: a.skill_id, remaining: 1 });
@@ -142,11 +134,8 @@ test("SKL-41-2-AU-02 B42-F06 B42-F07 B42-F08 removal takes only the settings doo
     assert.equal(fresh.ref.version, 1);
     assert.equal(fresh.recent_uses, undefined);
     assert.deepEqual(uses.uses(old.ref.install_id, old.ref.skill_id).map(use => use.ref), [old.ref]);
-    const versions = await h.client.invoke(h.person, ref(skillDraftActions.versions), { scope: "project", skill_id: fresh.ref.skill_id }) as { versions: SkillVersion[] };
-    assert.deepEqual(versions.versions.map(version => version.fields.body), [written.body]);
-    const oldDraft = await h.client.invoke(h.person, ref(skillDraftActions.read), { draft_id: orphan.draft_id }) as SkillDraft;
-    assert.equal(oldDraft.base, undefined);
-    await assert.rejects(h.post("drafts/adopt", { draft_id: orphan.draft_id, expected_revision: orphan.revision }), refused("skills.authored_unknown"));
+    // A save that names the removed Skill is refused: it is gone, and the same name made a new Skill instead.
+    await assert.rejects(h.save({ ...written, scope: "project", skill_id: a.skill_id }), refused("skills.authored_unknown"));
     assert.equal((await h.source(fresh)).body, written.body);
 
     await h.post("remove", { scope: "project", skill_id: rebuilt.skill_id, expected_version: 1 });
@@ -154,10 +143,10 @@ test("SKL-41-2-AU-02 B42-F06 B42-F07 B42-F08 removal takes only the settings doo
     assert.deepEqual([await h.mine(), await h.installed()], [[], []]);
     await assert.rejects(h.post("remove", { scope: "project", skill_id: b.skill_id, expected_version: 1 }), refused("skills.authored_unknown"));
 
-    // After the package was taken off the person writes again: a new package, the Skill off.
+    // After the package was taken off the person writes again: a new package, the Skill in use at once (user decision 12-05).
     const again = await h.save({ ...fields("alpha"), scope: "project" });
     assert.ok(![a.skill_id, rebuilt.skill_id].includes(again.skill_id));
-    assert.deepEqual((await h.mine()).map(skill => [skill.name, skill.state]), [["alpha", "off"]]);
+    assert.deepEqual((await h.mine()).map(skill => [skill.name, skill.state]), [["alpha", "auto"]]);
   } finally { await h.close(); }
 });
 

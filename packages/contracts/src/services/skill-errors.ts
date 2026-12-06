@@ -34,20 +34,8 @@ export const skillErrors = defineErrorCodes("skills", {
   authored_invalid: "invalid",
   /** This scope's package is full (`SKILL_LIMITS.skillsPerPackage`). */
   authored_full: "conflict",
-  /** The model answered with something that is not a draft. */
+  /** The model answered with something that is not a Skill's fields (a first proposal from one sentence, or 「告诉助理怎么改」). */
   draft_unreadable: "upstream",
-  /** No draft of this id in a scope this call can see, or it was discarded and is no longer kept. */
-  draft_unknown: "not_found",
-  /** `expected_revision` is not the draft's current revision (`details.revision`). */
-  draft_conflict: "conflict",
-  /** This draft is being adopted; its fields, known answers and replay evidence cannot change until that attempt settles. */
-  draft_adopting: "conflict",
-  /** The Assistant replays or takes back only a draft it opened in the same piece of work; the person's own drafts are theirs. */
-  draft_refused: "forbidden",
-  /** The draft has known answers and this revision was not replayed: replay before adopting. */
-  trial_required: "conflict",
-  /** The latest replay differs from the known answer and `accept_differences` was not given. */
-  trial_differs: "conflict",
-  /** A known answer is empty or over its limit, the draft has `SKILL_CASES_MAX` already, or `case_id` is not the draft's (`details.field`). */
+  /** A known answer is empty or over its limit, the Skill has `SKILL_CASES_MAX` already, or `case_id` is not the Skill's (`details.field`). */
   case_invalid: "invalid",
 });

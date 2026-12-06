@@ -524,6 +524,7 @@ export class PersonalSync {
         const grouped=batch.length>1 || Buffer.byteLength(firstChange.body)>530_000;
         const body=grouped ? batchPrefix+batch.map(item=>item.body).join(',')+batchSuffix : firstChange.body;
         const returnAfter=pulls>0 && (grouped||exhausted||pushes===0||uploadPaused) ? previous : undefined;
+        const firstAttempts=batch.filter(item=>failures.recordAttempt(namespace,item.key,item.operationId));
         const beforeWrite=this.writes,overlaps=this.pendingWrites>0;
         let receipts:WriteReceipt[],followup:WriteFollowup|undefined;
         try {

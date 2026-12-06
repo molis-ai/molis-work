@@ -1,6 +1,6 @@
 import { IMPORTED_DOCUMENT_TYPE } from '@molis-ai/molis-work-contracts/modules/artifacts';
 import type { ProjectCopyAsset, ProjectCopyOwner } from '@molis-ai/molis-work-contracts/services/placement';
-import { canonicalArtifactJson } from './content.js';
+import { isDeepStrictEqual } from 'node:util';
 import { fixedVersionInvalid } from './fixed-version-replication-shape.js';
 import { ARTIFACT_TABLES, type ArtifactsSqliteDatabase } from './repository.js';
 import { createArtifactReplication, validateArtifactReplication, type PortableArtifact } from './replication.js';
@@ -99,7 +99,7 @@ export function createArtifactProjectCopyOwner(scope:ArtifactProjectCopyInput):P
       scope.withDatabase(bundle.projectId,(db,options)=>{
         const owner=createArtifactReplication(db,context(bundle.projectId),options);
         const existing=owner.read(bundle.identity.artifact_id);
-        if(existing){if(canonicalArtifactJson(existing)!==canonicalArtifactJson(bundle))fixedVersionInvalid('目标成果已变化，原件已保留');return;}
+        if(existing){if(!isDeepStrictEqual(structuredClone(existing),bundle))fixedVersionInvalid('目标成果已变化，原件已保留');return;}
         owner.apply(bundle);
       });
     },

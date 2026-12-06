@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {mkdtempSync,rmSync,realpathSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
-import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-storage';
+import {join,dirname} from 'node:path';
+import {ensureStorageSpace,personalStorageSpace,openPartitionLibrary,replicaSchemaSql} from '@molis-ai/molis-work-storage';
 import {withMolisWorkProjectCatalog,openMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
 import {installHostUiText,ProjectDeletionService,createPersonalSync as createRealPersonalSync,createWebCatalogAccess} from '@molis-ai/molis-work-app-local-host';
 import {PersonalSync,syncNamespace} from '@molis-ai/molis-work-module-sync-replication';
@@ -103,11 +103,28 @@ test('PCSYNC-OPT-14 a personal project without Goals syncs, restores, and recycl
   assert.equal((await cloud.call(proof,'bob')).status,409);
   assert.equal((await cloud.call(proof.replace(/policyRevision=\d+/, 'policyRevision=0'))).status,409);
   assert.ok((await(await cloud.call(proof)).json()).items[0].server_purged_at>0);
+  await cloud.writeMode('read-only');
+  const frozen=await cloud.call(proof);
+  assert.equal(frozen.status,200);assert.deepEqual((await frozen.json()).items,[]);
+  await b.sync.run();assert.equal(b.sync.status().error,null);
+  await b.access.withCatalog({homeDirectory:b.home},c=>assert.equal(c.recycle.isRecycled(project.project_id),true));
+  await cloud.writeMode('read-write');
   busyHome=b.home;
   await b.sync.run();
   assert.match(b.sync.status().error,/清理|cleanup|クリーン/);
   await b.access.withCatalog({homeDirectory:b.home},c=>assert.equal(c.recycle.isRecycled(project.project_id),true));
   busyHome=undefined;
+  // A stopped plugin need not appear in the live runtime directory.
+  const rootB=await b.access.withCatalog({homeDirectory:b.home},c=>dirname(c.recycle.inspect(project.project_id).database_path));
+  const opts={homeDirectory:b.home,partitionRoot:rootB,pluginUuid:'b4548ad2-d47f-4834-8b46-70b91bbefed9'};
+  const ns='sync_'+'a'.repeat(28);
+  const stopped=openPartitionLibrary({...opts,initialize:db=>db.exec(replicaSchemaSql(ns))});
+  try{stopped.writer.prepare('INSERT INTO '+ns+'_replica_changes(key) VALUES (?)').run('unpublished');}finally{stopped.close();}
+  await b.sync.run();
+  assert.match(b.sync.status().error,/清理|cleanup|クリーン/);
+  await b.access.withCatalog({homeDirectory:b.home},c=>assert.equal(c.recycle.isRecycled(project.project_id),true));
+  const settled=openPartitionLibrary(opts);
+  try{settled.writer.prepare('DELETE FROM '+ns+'_replica_changes WHERE key=?').run('unpublished');}finally{settled.close();}
   for(const item of pair){
     await item.sync.run();
     assert.equal(item.sync.status().error,null);

@@ -509,8 +509,8 @@ export declare const DOM_EVENTS: readonly [{
     readonly kind: "announcement";
     readonly owner: "skill-picks";
     readonly on: "document";
-    readonly detail: "{ reply, named: Array<{ ref: SkillRef, name }> }";
-    readonly summary: "The person asked for the round marked reply to run again with exactly these Skills and no automatic ones (an empty list: without Skills). The page that asked starts the round; nothing was changed in the Skill settings by this.";
+    readonly detail: "{ reply, named: Array<{ ref: SkillSelection, name }> }";
+    readonly summary: "The person asked for the round marked reply to run again with these Skills (plugin UUID and Skill ID) and no automatic ones (an empty list: without Skills). The page that asked starts the round; nothing was changed in the Skill settings by this.";
 }, {
     readonly name: "molis:surface-focus";
     readonly kind: "request";

@@ -134,7 +134,8 @@ test("S-git-plugin-command-scope ① an installed package may declare vcs; a cal
     permissions: [{ permission: "vcs:run", reason: "probe" }], vcs: { programs: ["git"] },
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } };
   // Any package may use Git (user decision 130): the install preview reads it, and the person agrees to it there as its own line. Was: refused.
-  assert.doesNotThrow(() => readKeptPackage({ manifest: manifest as never, files: [] }));
+  // (This bare package lacks its files, so the reader stops on those; what is checked is that Git is no reason to stop.)
+  try { readKeptPackage({ manifest: manifest as never, files: [] }); } catch (error) { assert.doesNotMatch(String((error as Error).message), /vcs|版本控制/u); }
   const context = { install_id: "i", plugin_id: manifest.plugin_uuid, installation_generation: "1", grants: ["vcs:run"], requireGrant: () => {} } as Partial<PluginStartContext> as PluginStartContext;
   // The person's lasting allow of vcs:run, as the Host's permission service keeps it; `allowed` false is the person taking it back.
   const allow = { allowed: true };

@@ -20,7 +20,7 @@ import { SAMPLE_PDF_TEXT, createExtractablePdf } from "./pdf.js";
 import { SAMPLE_NAME, shelveItem } from "./shelve.js";
 import { captureWebsite, websiteFilename, WEBSITE_MIME } from "./website.js";
 
-/** A folder comes in whole, up to the same 32 MB as one file: its copies travel to the Home instance in one request. */
+/** A folder comes in whole, up to the same 32 MB as one file: its copies travel to Shelf in one request. */
 export const SHELF_FOLDER_MAX_BYTES = 32 * 1024 * 1024;
 export const SHELF_FOLDER_MAX_ENTRIES = 10_000;
 

@@ -65,26 +65,23 @@ export async function readPartitionPluginMembershipSet(
 
 /**
  * The single judgment of whether a Home install record belongs to the personal space (`personal`), shared by
- * `personalSpacePlugins` (`plugins.home.installed.list@1`) and `scopeInstallations` (Home-scope AI kits and skills):
- * - Home's own registered surfaces (`homeOwn`) always belong.
+ * `personalSpacePlugins` (`plugins.home.installed.list@1`) and `scopeInstallations` (Home-scope AI kits and skills), and whether the
+ * personal space switched it off:
  * - Personal Skill packs (`isPersonalSkill`) belong to every partition (user decision 2026-11-28).
- * - Under `every` (disposable Host without a catalog) every record belongs; under `unknown` only `homeOwn` and
- *   personal Skill packs belong (C-09).
+ * - Under `every` (disposable Host without a catalog) every record belongs; under `unknown` only personal Skill packs belong (C-09).
  * - Under `known`, built-in and installed plugins go through the exact same `members.has(record.plugin_id)` check.
  */
 export function personalSpaceMembershipOf(
   record: Pick<PluginInstanceRecord, "plugin_id">,
   context: {
-    readonly homeOwn: ReadonlySet<string>;
     readonly membership: PartitionMembershipRead<PartitionPluginMembershipSet>;
     readonly isPersonalSkill?: boolean;
   },
-): { readonly scope: "home" | "partition"; readonly disabled: boolean } | null {
-  if (context.homeOwn.has(record.plugin_id)) return { scope: "home", disabled: false };
+): { readonly disabled: boolean } | null {
   const { membership } = context;
   const member = membership.state === "every" || (membership.state === "known" && membership.value.members.has(record.plugin_id));
   if (!member && !context.isPersonalSkill) return null;
-  return { scope: "partition", disabled: membership.state === "known" && membership.value.disabled.has(record.plugin_id) };
+  return { disabled: membership.state === "known" && membership.value.disabled.has(record.plugin_id) };
 }
 
 /**

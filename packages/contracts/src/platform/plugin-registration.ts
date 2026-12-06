@@ -147,26 +147,10 @@ export interface PluginObservationCoverageDeclaration {
 export type {BuiltinSyncBinding,ReplicaDatabase,AggregateReplicaContext,AggregateCopyContext,SyncDocumentStorage,ProjectSyncServices,ProjectSyncUploadContext,ProjectSyncContentOwner} from './plugin-sync-registration.js';
 /**
  * A surface of the platform's own that the shell frames like a plugin's page (47-1 C: the plugin studio; 44B: Shelf): its stage, page
- * requests, sheet and program, and the sync collections it owns. One the runtime hosts (Shelf) also names the code its Home instance
- * starts from (`runtime`). It is not a plugin and is in no plugin catalog: nothing installs, switches
- * off or adds it to a project.
+ * requests, sheet and program, and the sync collections it owns. It is not a plugin and is in no plugin catalog: nothing installs, switches
+ * off or adds it to a project. Shelf's code is mounted by the Host itself (`ShelfPart`, 113-4), never through this registration.
  */
-export type HostSurfaceRegistration = Pick<PluginRegistration, "project_plugin_id" | "manifest" | "workbench" | "sync" | "project_runtime" | "observation"> & {
-  /**
-   * How the Host gets the code of the hosted surface's Home instance (Shelf, 44B). Trusted: the Host reads it from this registration
-   * only, never from a Manifest or an installed package. Its library is the Manifest's `databases.home` (PG-022).
-   */
-  readonly runtime?: HostSurfaceRuntime;
-};
-
-/** The code a hosted platform surface's Home instance starts from (`HostSurfaceRegistration.runtime`). */
-export interface HostSurfaceRuntime {
-  readonly create: () => PluginDefinition;
-  readonly package_name: string;
-  readonly factory_export: string;
-  /** The chord (`Mod+Shift+<letter>`) that summons this surface's side view from anywhere; global keys are the Host's to give. */
-  readonly keys?: string;
-}
+export type HostSurfaceRegistration = Pick<PluginRegistration, "project_plugin_id" | "manifest" | "workbench" | "sync" | "project_runtime" | "observation">;
 
 export interface PluginRegistration {
   readonly sync?: Readonly<Record<string, import('./plugin-sync-registration.js').BuiltinSyncBinding>>;
@@ -191,11 +175,6 @@ export interface PluginRegistration {
     readonly subject_kinds: readonly string[];
     readonly options: readonly { readonly key: string; readonly description: string }[];
   };
-  /**
-   * A catalog plugin never runs in the Home: it runs once in each partition that enables it (batch 109-3). Only a hosted platform
-   * surface names Home code (`HostSurfaceRegistration.runtime`).
-   */
-  readonly runtime?: never;
   /**
    * Each partition's instance, which the Host starts from this declaration (PG-067). Trusted: the Host reads it from this registration
    * only, never from a Manifest or an installed package. The factory takes nothing from the Host: what an instance needs from it is a

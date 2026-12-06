@@ -13,7 +13,7 @@ import { overviewReach, type OverviewGrant, type OverviewLibrary } from "@molis-
 import { builtinPluginByManifestId, PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { readBackgroundTasks } from "@molis-ai/molis-work-service-mainline";
-import { localOwnerContext } from "./home-plugin-http.js";
+import { localOwnerContext } from "./local-web-actions.js";
 
 /**
  * The Home's two lists across partitions, 「后台任务」 and 「定时运行」, read from the overview index alone (specs/unified-partition-plugins §6.1

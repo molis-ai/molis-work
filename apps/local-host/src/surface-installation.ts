@@ -3,7 +3,6 @@ import { ActionError, type ActionReference, type ActionRegistryPort } from "@mol
 import { pluginErrors, type PluginInstanceRecord, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginManifestDigest, readPluginReleaseManifest, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { presentationCatalog, validatePresentationDeclaration } from "@molis-ai/molis-work-plugin-sdk/presentation";
-import { HomeLine } from "./home-line.js";
 import { fixtureDeclarationsFor } from "./home-side.js";
 import { installedPluginEntries } from "./plugin-installation-directory.js";
 import { shippedParts } from "./plugin-registry.js";
@@ -18,29 +17,7 @@ export interface SurfaceInstallCatalog {
   projectId: string | null;
   home?: string;
   db?: PluginRuntimeDatabase;
-  pending?: readonly PluginManifest[];
   registry?: SurfaceInstallRegistry;
-}
-
-/** One Home owns this scope through the last Runtime effect, whichever project requested the change. */
-export function createHomeInstallationScope(options: {
-  ready(): Promise<unknown>;
-  current(): boolean;
-  catalog(): SurfaceInstallCatalog;
-}) {
-  const line = new HomeLine();
-  const assertOpen = () => {
-    if (!options.current()) throw new ActionError("actions.plugin_unavailable", "Home 插件宿主已关闭");
-  };
-  return {
-    catalog: options.catalog,
-    async run<Result>(operation: (assertOpen: () => void) => Promise<Result>): Promise<Result> {
-      await options.ready();
-      assertOpen();
-      return line.run(async () => { assertOpen(); return operation(assertOpen); });
-    },
-    settled: () => line.settled(),
-  };
 }
 
 const releaseIdentity = (manifest: PluginManifest) =>
@@ -60,9 +37,10 @@ async function scopedCheck<Result>(check: ScopedCheck, operation: () => Promise<
   finally { check.active = false; }
 }
 
+/** What starts from a declaration in the scope: each partition's shipped instances and the Host's fixtures; nothing starts in the Home (113-4). */
 function startingManifests(catalog: SurfaceInstallCatalog, scope: "home" | "project"): readonly PluginManifest[] {
-  return catalog.pending ?? [
-    ...shippedParts().filter(entry => scope === "home" ? entry.runtime : "project_runtime" in entry && entry.project_runtime).map(entry => entry.manifest),
+  return [
+    ...shippedParts().filter(entry => scope === "project" && "project_runtime" in entry && entry.project_runtime).map(entry => entry.manifest),
     ...fixtureDeclarationsFor(catalog.home, scope).map(entry => entry.definition.manifest),
   ];
 }

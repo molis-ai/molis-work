@@ -139,7 +139,15 @@ export function withReadOnlyHomePluginStore<T>(
   }
 }
 
-/** The Home Runtime's store in the Home's store registry (W4-11). */
+/**
+ * Every row of the Home's one install table, read on the process's held read-only connection; none while the table is not there. A store
+ * that cannot be read refuses as `withReadOnlyHomePluginStore` does.
+ */
+export function readHomeInstallRecords(home: string): PluginInstanceRecord[] {
+  return withReadOnlyHomePluginStore(home, db => readPluginRuntimeRecords(db)) ?? [];
+}
+
+/** The Home install table's store in the Home's store registry (W4-11). */
 export const HOME_PLUGIN_RUNTIME_HOME_STORE: HomeStoreDeclaration = { path: "plugin-runtime", library: { baseline: HOME_PLUGIN_RUNTIME_BASELINE } };
 
 export interface HomePluginInstallationManifest {
@@ -178,8 +186,7 @@ export function readHomePluginInstallations(
 }
 
 /**
- * The Home's consent ledger, for the project platforms of this Home (the Home's own Runtime holds the store open
- * and uses it directly). Each call borrows the process's held connection to the store (its complete current structure checked when it
+ * The Home's consent ledger, for the project platforms of this Home. Each call borrows the process's held connection to the store (its complete current structure checked when it
  * was opened) and does its one thing; the Host releases the connection with the Home.
  */
 export class HomeConsentLedger implements PluginConsentLedger {

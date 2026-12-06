@@ -100,8 +100,11 @@ export function shelfStorePorts(store: (localPages?: boolean) => ShelfStore, ava
   } satisfies ShelfActionPorts & { remember: typeof remember };
 }
 
-/** The personal Shelf uses the public services and lifecycle of a Home plugin. */
-export function createHomeShelfPlugin(): PluginDefinition {
+/**
+ * Shelf's module interface over the platform's services: the Host starts it once, as a platform part with a fixed identity (`ShelfPart` in
+ * apps/local-host), never as an installed plugin.
+ */
+export function createShelfPart(): PluginDefinition {
   return { manifest: shelfManifest, instructions: SHELF_INSTRUCTIONS, async start(context) {
     for (const grant of shelfManifest.permissions) context.requireGrant(grant.permission);
     const { store, model, actions, projects } = shelfServices(context);

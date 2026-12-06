@@ -218,6 +218,56 @@ test('SYNC-UX-01 settings selects transitive dependencies, clears dependents, an
   assert.deepEqual(await b.evaluate('window.scope'),['projects','approvals','requirements']);
 });
 
+test('SYNC-PERF-01 quota details display the newest observation from the current space',{timeout:60000},async t=>{
+  const b=await openGoalBrowser(t,'empty',seedBoard);if(!b)return;
+  await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
+    const original=window.fetch.bind(window);
+    window.quotaSpace='before';window.quotaRequests=[];
+    window.fetch=async(input,init)=>{
+      const url=new URL(String(input),location.href);
+      if(url.pathname==='/api/sync')return Response.json({available:true,device:{automatic:false},
+        policy:{spaceId:window.quotaSpace,revision:0,selections:[]},quota:{usedBytes:0,limitBytes:100000000},
+        progress:{selected:0},collections:[],unavailable:[]});
+      if(url.pathname!=='/api/sync/quota')return original(input,init);
+      const space=new Headers(init.headers).get('x-molis-sync-space');
+      const limit=await new Promise(resolve=>window.quotaRequests.push({space,resolve}));
+      return Response.json({currentBytes:2000000,trashBytes:0,historyBytes:0,reservedAttachmentBytes:0,
+        quota:{usedBytes:2000000,limitBytes:limit}});
+    };
+  })();`},b.sessionId);
+  await b.navigate(()=>b.command('Page.navigate',{url:b.origin+'/settings/sync'},b.sessionId));
+  await b.waitFor("document.querySelector('[data-sync-quota]')?.textContent.includes('0.00 / 100 MB')");
+  const details='[data-sync-quota-details] summary';
+  const display="document.querySelector('[data-sync-quota]').textContent";
+  const rows="document.querySelector('[data-sync-quota-rows]').textContent";
+  await b.click(details);
+  await b.waitFor('window.quotaRequests.length===1');
+  await b.click(details);
+  await b.click(details);
+  await b.waitFor('window.quotaRequests.length===2');
+  await b.evaluate('window.quotaRequests[1].resolve(240000000)');
+  await b.waitFor(display+".includes('2.00 / 240 MB')");
+  await b.evaluate('window.quotaRequests[0].resolve(120000000);new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+  assert.match(await b.evaluate<string>(display),/2.00 \/ 240 MB/);
+  await b.click('[data-sync-reload]');
+  await b.waitFor("!document.querySelector('[data-sync-reload]').disabled");
+  assert.match(await b.evaluate<string>(display),/2.00 \/ 240 MB/,'a status refresh with the old observation must not overwrite the total');
+  await b.click(details);
+  await b.click(details);
+  await b.waitFor('window.quotaRequests.length===3');
+  await b.evaluate("window.quotaSpace='after'");
+  await b.click('[data-sync-reload]');
+  await b.waitFor("document.querySelector('[data-sync-identity]').textContent.includes('after')");
+  await b.click(details);
+  await b.waitFor('window.quotaRequests.length===4');
+  await b.evaluate('window.quotaRequests[3].resolve(90000000)');
+  await b.waitFor(display+".includes('2.00 / 90 MB')");
+  await b.evaluate('window.quotaRequests[2].resolve(360000000);new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+  assert.deepEqual(await b.evaluate('window.quotaRequests.map(request=>request.space)'),['before','before','before','after']);
+  assert.match(await b.evaluate<string>(display),/2.00 \/ 90 MB/);
+  assert.match(await b.evaluate<string>(rows),/2.00 MB/);
+});
+
 test('waiting linked assets offers retry, not destructive conflict choices',{timeout:60000},async t=>{
   const b=await openGoalBrowser(t,'empty',seedBoard);if(!b)return;
   await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
@@ -268,7 +318,7 @@ test('PCSYNC-14/16/18, PCSYNC-OPT-18 and SCKP-03 sync comparison, transfer progr
       if(path==='/api/sync/recovery')return Response.json({id:'1',key:'asset',revision:8,local:{title:'保留的正文'},remote:{title:'采用的正文'}});
       if(path==='/api/sync/restore-recovery')window.syncRecovery=JSON.parse(init.body);
       if(path==='/api/sync/trash')return Response.json({items:trash?[{namespace:JSON.stringify([selection.plugin_id,selection.publisher_id,selection.publisher_signature,selection.collection_id,1]),key:'deleted',revision:11,expiresAt:Date.now()+86400000}]:[],more:false,next:null,permanentCleanup:window.allowSyncPurge===true});
-      if(path==='/api/sync/quota')return Response.json({currentBytes:500000,trashBytes:250000,historyBytes:500000,reservedAttachmentBytes:0});
+      if(path==='/api/sync/quota')return Response.json({currentBytes:500000,trashBytes:250000,historyBytes:500000,reservedAttachmentBytes:0,quota:{usedBytes:1250000,limitBytes:150000000}});
       if(path==='/api/sync/purge-trash'){window.syncPurge=JSON.parse(init.body);trash=false;}
       return Response.json(state());
     };
@@ -305,6 +355,7 @@ test('PCSYNC-14/16/18, PCSYNC-OPT-18 and SCKP-03 sync comparison, transfer progr
   await b.evaluate("document.querySelectorAll('[data-sync-dialog][open]').forEach(dialog=>dialog.close());window.allowSyncPurge=true");
   await b.click('[data-sync-quota-details] summary');
   await b.waitFor("document.querySelector('[data-sync-quota-rows]').textContent.includes('0.25 MB')");
+  assert.match(await b.evaluate<string>("document.querySelector('[data-sync-quota]').textContent"),/1.25 \/ 150 MB/);
   await b.click('[data-sync-trash]');
   await b.waitFor("[...document.querySelectorAll('[data-sync-dialog][open] button')].some(button=>button.textContent==='永久删除')");
   await b.evaluate("[...document.querySelectorAll('[data-sync-dialog][open] button')].find(button=>button.textContent==='永久删除').click()");

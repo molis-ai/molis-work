@@ -366,6 +366,7 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
         ? new Map([...fields.querySelectorAll('[data-collection]')].map(input=>[namespace(state.collections[Number(input.dataset.collection)].selection),input.checked])) : null;
       if(state?.policy?.spaceId&&data.policy?.spaceId!==state.policy.spaceId){
         document.querySelectorAll('[data-sync-dialog]').forEach(dialog=>dialog.close());
+        quotaRead++;observedQuota=undefined;
         quotaDetails.open=false;quotaRows.replaceChildren();
       }
       const identity=root.querySelector('[data-sync-identity]');identity.style.overflowWrap='anywhere';
@@ -373,7 +374,8 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
       state=data;form.hidden=!data.available;status.classList.remove('mw-loading');
       root.querySelector('[data-sync-tools]').hidden=!data.available;root.querySelector('[data-sync-projects]').hidden=!data.available;
       if(!data.available){listSnapshot=null;structure=null;conflictGroups.clear();fields.replaceChildren();status.textContent=data.reason;root.querySelector('[data-sync-conflicts]').replaceChildren();root.querySelector('[data-sync-history]').replaceChildren();return;}
-      root.querySelector('[data-sync-quota]').textContent=data.quota?readText("workbench.settings-sync.cloud-storage")+' '+(data.quota.usedBytes/1e6).toFixed(2)+' / '+(data.quota.limitBytes/1e6).toFixed(0)+' MB':'';
+      if(observedQuota?.from!==JSON.stringify(data.quota))observedQuota=undefined;
+      showQuota(observedQuota ? observedQuota.value : data.quota);
       root.querySelector('[data-sync-automatic]').checked=data.device.automatic===true;
       root.querySelector('[data-sync-selection-unavailable]').hidden=!data.unavailable.length;
       if(!draft)selectionNote();
@@ -465,23 +467,33 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
     const reload=()=>act(()=>request(''),false,false,reload);
     root.querySelector('[data-sync-reload]').addEventListener('click',reload);
     const quotaDetails=root.querySelector('[data-sync-quota-details]'),quotaRows=root.querySelector('[data-sync-quota-rows]');
-    let quotaRead=0;
+    const quotaLabel=root.querySelector('[data-sync-quota]');
+    let quotaRead=0,observedQuota;
+    const showQuota=quota=>{
+      quotaLabel.textContent=quota?readText("workbench.settings-sync.cloud-storage")+' '+(quota.usedBytes/1e6).toFixed(2)+' / '+(quota.limitBytes/1e6).toFixed(0)+' MB':'';
+    };
     quotaDetails.addEventListener('toggle',async()=>{
       const generation=++quotaRead;
       const activeSpace=state?.policy?.spaceId;
       if(!quotaDetails.open||!activeSpace)return;
+      const current=()=>generation===quotaRead&&root.isConnected&&quotaDetails.open&&state?.policy?.spaceId===activeSpace;
       quotaRows.replaceChildren(node('dd','settings-muted',readText("workbench.settings-sync.loading")));
       try{
         const breakdown=await request('/quota');
-        if(generation!==quotaRead||!root.isConnected||!quotaDetails.open||state?.policy?.spaceId!==activeSpace)return;
+        if(!current())return;
         const rows=[
           ["workbench.settings-sync.quota-current",breakdown.currentBytes],["workbench.settings-sync.quota-trash",breakdown.trashBytes],
           ["workbench.settings-sync.quota-history",breakdown.historyBytes],["workbench.settings-sync.quota-attachments",breakdown.reservedAttachmentBytes],
         ];
-        if(!rows.every(([,bytes])=>Number.isSafeInteger(bytes)&&bytes>=0))throw new Error('INVALID_QUOTA_BREAKDOWN');
+        const validBytes=count=>Number.isSafeInteger(count)&&count>=0;
+        const quota=breakdown.quota;
+        if(!rows.every(([,bytes])=>validBytes(bytes))||quota!==null&&!(validBytes(quota?.usedBytes)&&validBytes(quota?.limitBytes)))throw new Error('INVALID_QUOTA_BREAKDOWN');
         quotaRows.replaceChildren(...rows.flatMap(([label,bytes])=>[node('dt','',readText(label)),node('dd','settings-muted',(bytes/1000000).toFixed(2)+' MB')]));
+        if(quota===null)quotaRows.prepend(node('dd','settings-muted',readText("workbench.settings-sync.sync-temporarily-unavailable")));
+        observedQuota={from:JSON.stringify(state.quota),value:quota};
+        showQuota(quota);
       }catch{
-        if(generation===quotaRead&&root.isConnected&&quotaDetails.open&&state?.policy?.spaceId===activeSpace)quotaRows.replaceChildren(node('dd','settings-muted',readText("workbench.settings-sync.sync-temporarily-unavailable")));
+        if(current())quotaRows.replaceChildren(node('dd','settings-muted',readText("workbench.settings-sync.sync-temporarily-unavailable")));
       }
     });
     root.querySelector('[data-sync-trash]').addEventListener('click',async()=>{

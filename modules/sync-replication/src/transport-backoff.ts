@@ -2,7 +2,7 @@ import {ActionError, defineErrorCodes} from '@molis-ai/molis-work-contracts/plat
 import {syncResponseMessage} from './quota.js';
 import {syncError} from './sync-errors.js';
 
-export class RoundBillingUnavailable extends Error {}
+export class BillingReadUnavailable extends Error {}
 
 const errors = defineErrorCodes('sync_replication', {transport_backoff: 'unavailable'});
 export const isTransportBackoff = (error: unknown): boolean =>
@@ -52,8 +52,8 @@ export function syncTransportBackoff() {
         // Gateway errors may be HTML. Keep the retry deadline and generic status message.
       }
       authorize();
-      // The caller can retry only this read with quota omitted. All other failures keep their normal backoff.
-      if (allowBillingFallback && code === 'SYNC_BILLING_UNAVAILABLE') throw new RoundBillingUnavailable();
+      // Read-only callers may continue without a quota observation. Other failures keep their normal backoff.
+      if (allowBillingFallback && code === 'SYNC_BILLING_UNAVAILABLE') throw new BillingReadUnavailable();
       // A corrupt part belongs to one item. Preserve isolation even when the server reports it as 503.
       if (response.status !== 429 && code === 'SYNC_BLOB_CORRUPT') throw syncError('invalid', syncResponseMessage(code));
       delay(header);

@@ -1,5 +1,5 @@
 import type {SyncAuthority} from './index.js';
-import {isTransportBackoff,RoundBillingUnavailable,type syncTransportBackoff} from './transport-backoff.js';
+import {isTransportBackoff,BillingReadUnavailable,type syncTransportBackoff} from './transport-backoff.js';
 import {syncQuotaError,syncResponseMessage} from './quota.js';
 import {syncError} from './sync-errors.js';
 
@@ -149,16 +149,20 @@ export function syncTransport(ports:{
     requestJson<T>(route,body===undefined?undefined:JSON.stringify(body),method,check,after,false,signal);
   const postChanges=<T>(body:string,isolateRejection:boolean,check:()=>void,after?:number)=>
     requestJson<T>('/v1/changes',body,'POST',check,after,isolateRejection);
+  const optionalBillingRead=async(route:string)=>{
+    try {
+      return await requestJson(route,undefined,'GET',ports.assert,undefined,false,undefined,true);
+    } catch(error) {
+      if(error instanceof BillingReadUnavailable)return null;
+      throw error;
+    }
+  };
   const round=async(includeQuota:boolean,allowBillingFallback:boolean)=>{
     if(includeQuota){
-      try {
-        const value=await requestJson('/v1/round',undefined,'GET',ports.assert,undefined,false,undefined,allowBillingFallback);
-        return {value,includeQuota:true};
-      } catch(error) {
-        if(!(error instanceof RoundBillingUnavailable))throw error;
-      }
+      const value=allowBillingFallback ? await optionalBillingRead('/v1/round') : await request('/v1/round');
+      if(value!==null)return {value,includeQuota:true};
     }
     return {value:await request('/v1/round?quota=0'),includeQuota:false};
   };
-  return {binary,request,postChanges,round};
+  return {binary,request,postChanges,round,quotaObservation:()=>optionalBillingRead('/v1/quota')};
 }

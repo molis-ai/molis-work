@@ -307,13 +307,26 @@ test('SYNC-PERF-01 idle rounds avoid Billing, devices download through an outage
   assert.equal(billingCalls,beforePull);
   assert.deepEqual(requests.map(path=>path.split('?namespace=')[0]),['/v1/round?quota=0','/v1/changes']);
   assert.deepEqual(received,['one','two']);
+  requests.length=0;
+  const categories=await client.quotaBreakdown();
+  assert.equal(categories.currentBytes,2);
+  assert.equal(categories.quota,null,'Billing outage leaves the D1 categories readable');
+  assert.deepEqual(requests.sort(),['/v1/quota','/v1/quota/breakdown']);
+  assert.equal(billingCalls,beforePull+1);
+  outage=0;
+  requests.length=0;
+  assert.deepEqual((await client.quotaBreakdown()).quota,{limitBytes:100000000,usedBytes:2});
+  assert.deepEqual(requests.sort(),['/v1/quota','/v1/quota/breakdown']);
+  assert.deepEqual(client.status().quota,{limitBytes:100000000,usedBytes:1},'opening details does not change the synchronization round observation');
+  assert.equal(billingCalls,beforePull+2);
+  outage=503;
   pending={key:'local',operationId:'queued',base:0,value:3};
   requests.length=0;
   await client.run('automatic');
   assert.ok(client.status().error);
   assert.equal(client.status().progress.pending,1);
   assert.deepEqual(requests,['/v1/round']);
-  assert.equal(billingCalls,beforePull+1);
+  assert.equal(billingCalls,beforePull+3);
 
   const charged=['/v1/changes','/v1/blobs/reserve','/v1/history/restore','/v1/trash/restore','/v1/history/archive'];
   for(const path of charged){
@@ -321,7 +334,7 @@ test('SYNC-PERF-01 idle rounds avoid Billing, devices download through an outage
     assert.equal(refused.status,503,path);
     assert.equal((await refused.json()).error,'SYNC_BILLING_UNAVAILABLE');
   }
-  assert.equal(billingCalls,beforePull+1+charged.length);
+  assert.equal(billingCalls,beforePull+3+charged.length);
   assert.equal((await f.db.prepare('SELECT count(*) AS n FROM sync_events').first()).n,2);
 });
 

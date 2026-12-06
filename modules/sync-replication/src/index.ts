@@ -704,7 +704,14 @@ export class PersonalSync {
     }
     this.assert();return page;
   }
-  quotaBreakdown=()=>this.request('/v1/quota/breakdown');
+  async quotaBreakdown(){
+    const [breakdown,observed]=await Promise.all([
+      this.request<{usedBytes:number;currentBytes:number;trashBytes:number;historyBytes:number;reservedAttachmentBytes:number}>('/v1/quota/breakdown'),
+      this.transport.quotaObservation(),
+    ]);
+    this.assert();
+    return {...breakdown,quota:observed===null?null:parseSyncQuota(observed)};
+  }
   async restoreTrash(namespace:string,key:string,revision:number,operationId:string){
     await this.exclusive(async()=>{
       const registration=this.selected(namespace);

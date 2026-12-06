@@ -48,8 +48,8 @@ function withActionText<I, O>(definition: ActionDefinition<I, O>, titleKey: stri
 const body = (request: PluginRouteRequest) => request.body && typeof request.body === "object" && !Array.isArray(request.body) ? request.body as Record<string, unknown> : {};
 const params = (input: Record<string, unknown>) => ({ ...(typeof input.session_id === "string" ? { sessionId: input.session_id } : {}), ...(typeof input.run_id === "string" ? { runId: input.run_id } : {}) });
 const without = (input: Record<string, unknown>, ...keys: string[]) => Object.fromEntries(Object.entries(input).filter(([key]) => !keys.includes(key)));
-const query = (input: Record<string, unknown>, keys: readonly string[]) => Object.fromEntries(keys.flatMap(key => input[key] === undefined ? [] : [[key, String(input[key])]]));
-const NUMERIC_QUERY_KEYS = new Set(["window", "before", "history_before", "limit", "revision"]);
+const query = (input: Record<string, unknown>, keys: readonly string[]) => Object.fromEntries(keys.flatMap(key => input[key] == null ? [] : [[key, String(input[key])]]));
+const NUMERIC_QUERY_KEYS = new Set(["window", "before", "history_before", "limit", "page_size", "revision"]);
 const fromRequest = (request: PluginRouteRequest, keys: readonly string[] = []) => ({ ...(request.params.sessionId ? { session_id: request.params.sessionId } : {}),
   ...(request.params.runId ? { run_id: request.params.runId } : {}),
   ...Object.fromEntries(keys.flatMap(key => {
@@ -63,7 +63,7 @@ const sessionRecord = closed({ project_id: id, session_id: id, title: { type: "s
   execution_state: { enum: ["active", "archived", null] } });
 const listSessions = define("sessions.list", 1, "浏览编码会话", "本人分页查看活动或已归档会话；不读取执行正文",
   ["coding.action.sessions-list.title", "coding.action.sessions-list.description"], "query",
-  closed({ archived: { type: "boolean" }, limit: { type: "integer", minimum: 1, maximum: 100 }, cursor: { type: "string", minLength: 1, maxLength: 4096 } }, ["archived"]), ["artifact:read"], LOCAL);
+  closed({ archived: { type: "boolean" }, page_size: { type: "integer", minimum: 1 }, cursor: { type: ["string", "null"], minLength: 1, maxLength: 4096 } }, ["archived"]), ["artifact:read"], LOCAL);
 
 const createSession = define("sessions.create", 1, "新建编码会话",
   "新建一个编码会话；第一轮任务开始前不会调用模型", ["coding.action.sessions-create.title", "coding.action.sessions-create.description"],
@@ -122,9 +122,9 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
     toInput: request => ({ cursor: typeof request.query.cursor === "string" && request.query.cursor ? request.query.cursor : null, limit: Number(request.query.limit ?? 500) }),
     toRequest: input => ({ method: "GET", params: {}, query: { ...(typeof input.cursor === "string" ? { cursor: input.cursor } : {}), limit: String(input.limit ?? 500) }, body: {} }) },
   "coding.list-sessions": { definition: { ...listSessions, action: { ...listSessions.action,
-      output_schema: closed({ sessions: { type: "array", items: sessionRecord }, next_cursor: { type: ["string", "null"] } }) } },
-    toInput: request => ({ archived: request.query.archived === "true" ? true : request.query.archived === "false" ? false : request.query.archived, ...fromRequest(request, ["limit", "cursor"]) }),
-    toRequest: input => ({ method: "GET", params: {}, query: { archived: String(input.archived), ...query(input, ["limit", "cursor"]) }, body: {} }) },
+      output_schema: closed({ items: { type: "array", items: sessionRecord }, next_cursor: { type: ["string", "null"] } }) } },
+    toInput: request => ({ archived: request.query.archived === "true" ? true : request.query.archived === "false" ? false : request.query.archived, ...fromRequest(request, ["page_size", "cursor"]) }),
+    toRequest: input => ({ method: "GET", params: {}, query: { archived: String(input.archived), ...query(input, ["page_size", "cursor"]) }, body: {} }) },
   "coding.state": { definition: define("state", 1, "Coding 概况", "读取本项目的编码会话、可用模型、运行时、方法与当前工作目录",
       ["coding.action.state.title", "coding.action.state.description"], "query", closed({ workspace_id: id }, []), ["artifact:read"], READS),
     toInput: request => fromRequest(request, ["workspace_id"]), toRequest: input => ({ method: "GET", params: {}, query: query(input, ["workspace_id"]), body: {} }) },

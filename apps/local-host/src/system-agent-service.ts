@@ -1,4 +1,6 @@
 import {bindSavedHistory} from './saved-history-host.js';
+import { pluginStudioAgentPort, registerPluginStudioAgent } from "./plugin-studio-agent.js";
+import { pluginStudioSandboxFor } from "./plugin-studio-sandbox.js";
 import { projectOrNull } from "./catalog-lookup.js";
 import { prologueModelConfiguration } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -117,6 +119,11 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
     const unregisterSessions = registerAgentSessionsProjectDeletion({ homeDirectory: storageHome, agentHost: service.agentHost,
       ready: () => service.ready, started: () => service.started, executes: () => owner.withCatalog !== undefined,
       alive: () => !disposed && localHost.lifecycle() === "running" });
+    // The Studio's builder runs on this same Agent Host (spec §5.5 pillar one); its actions find it here while this service runs.
+    const unregisterStudio = registerPluginStudioAgent(localHost, pluginStudioAgentPort({ homeDirectory: storageHome, agentHost: service.agentHost,
+      ready: () => service.ready, homeActionClient: () => localHost.homeActionClient(), lifecycle: () => localHost.lifecycle() }));
+    // The Studio's sandbox belongs to the process that runs the Home: taking it here removes what an earlier run left (spec §5.5 pillar three).
+    pluginStudioSandboxFor(storageHome);
     const unbind = bindPrologueInference(storageHome, service.inference);
     const unbindHistory = bindSavedHistory(storageHome, service.savedHistory);
     owner.release = () => { unbind(); unbindHistory(); };
@@ -125,6 +132,7 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
     let closing: Promise<void> | undefined;
     service.dispose = () => closing ??= (async () => {
       disposed = true;
+      unregisterStudio();
       unregisterSessions();
       memory.stopBusiness();
       owner.release?.();

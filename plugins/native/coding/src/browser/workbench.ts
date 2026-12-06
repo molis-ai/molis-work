@@ -74,7 +74,7 @@ export function codingWorkbench(host: CodingWorkbenchHost): void {
   };
   const gitBrowser: CompanionBrowser | null = clients.git?.({ root: codingRoot,
     openResult: openCompanionResult, closeResult: closeCompanionResult }) ?? null;
-  mountCoding({ ...lent, view: host.view, interaction: host.interaction, receipts: host.receipts, drafts: host.drafts, returns: host.returns,
+  mountCoding({ ...lent, onRefresh: host.onRefresh, view: host.view, interaction: host.interaction, receipts: host.receipts, drafts: host.drafts, returns: host.returns,
     revealTask: () => { if (matchMedia("(max-width: 600px)").matches) host.hideDirectory?.(); closeCompanionResult(); },
     onDirectoryFace: (face: string) => { gitBrowser?.show?.(face); },
     showReviews,

@@ -46,8 +46,7 @@ test("Schedule tasks register as project actions shared by HTTP, Host callers an
     const plugin = callAs(await issuedCaller(probe, watcher, project.project_id), SCHEDULE_ACTION_PERMISSIONS);
 
     // The HTTP paths are thin: the 201 status and the owner's validation messages come through.
-    let changed = 0;
-    const routes = new SchedulePluginRouteTable(createScheduleRouteHandlers({ actions: bound, changed: () => { changed++; } }));
+    const routes = new SchedulePluginRouteTable(createScheduleRouteHandlers({ actions: bound }));
     const post = async (pathname: string, body: Record<string, unknown>) => {
       try { return await routes.handle({ method: "POST", pathname, query: new URLSearchParams(), body }); }
       catch (error) { return actionErrorResponse(error); }
@@ -57,7 +56,6 @@ test("Schedule tasks register as project actions shared by HTTP, Host callers an
     const task = (created?.body as { task: ScheduleConversationTaskView }).task;
     assert.equal(task.clock_label, "08:30");
     assert.equal(task.notify_important, true);
-    assert.equal(changed, 1);
     const blank = await post("/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/tasks", { title: "  ", instructions: "x", time: "09:00" });
     assert.deepEqual([blank?.status, (blank?.body as { code: string }).code], [400, "schedule.task_invalid"]);
     assert.match(String((blank?.body as { error: string }).error), /1 到 80 字的标题/);

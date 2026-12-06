@@ -5,6 +5,7 @@ import { copy, ico, motion, uid } from "./dom.js";
 import { drawFlow } from "./flow.js";
 import { drawList } from "./list.js";
 import { emitCtx } from "./nav.js";
+import { settle } from "./refresh.js";
 import type { WorkflowsPage } from "./page.js";
 import { DEFAULT_BODY_TOKEN, insertStn, moveStation, removeStn } from "./chain.js";
 import { label, stateKey, stnMeta } from "./state.js";
@@ -115,6 +116,7 @@ export function saveFlow(page: WorkflowsPage, patch: Patch, flow: Flow | null = 
     } finally {
       edit.pending -= 1; retain(page);
       if (ui.workflow === flow) { clearTimeout(page.saveId); paintSave(page); emitCtx(page); }
+      void settle(page);
     }
   });
 }

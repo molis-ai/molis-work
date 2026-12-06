@@ -94,7 +94,7 @@ test("Standalone companion HTTP routes admit only enabled surfaces and their emb
     await git("init", "-b", "main"); await git("config", "user.name", "Fixture"); await git("config", "user.email", "fixture@example.invalid");
     await git("add", "."); await git("commit", "-m", "base");
     await writeFile(path.join(gitProject.directory, "note.txt"), "changed\n");
-    const state = await request(api(gitProject.id, "git")); assert.equal(state.body.view.phase, "ready"); assert.equal(state.body.view.changes.length, 1);
+    const state = await request(api(gitProject.id, "git")); assert.equal(state.body.view.phase, "ready"); assert.equal(state.body.items.filter((row: { kind: string }) => row.kind === "changes").length, 1);
     const selected = await request(api(gitProject.id, "git", "/diff"), "POST", { workspace_id: gitProject.workspace, path: ["note.txt"], side: "worktree" });
     assert.equal(selected.status, 200); assert.equal(selected.body.result.after, "changed\n");
     const fixed = selected.body.selected.reference;

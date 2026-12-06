@@ -146,7 +146,7 @@ const frozenOutput = shape(["role_id", "execution", "model_id", "prompts", "skil
   ] }),
   compaction: shape(["prompt_id", "version", "above_tokens"], { prompt_id: string, version: number, above_tokens: number }),
   model_context: shape(["window_tokens", "prompt_includes_cache"], { window_tokens: number, prompt_includes_cache: { type: "boolean" }, stated_window_tokens: number, window_unknown: { const: true } }),
-  history: { const: "digest" }, thinking: { const: "adaptive" }, reasoning_effort: { enum: ["low", "medium", "high"] } });
+  history: { const: "digest" }, thinking: { anyOf: [{ const: "adaptive" }, shape(["type", "budget_tokens"], { type: { const: "enabled" }, budget_tokens: number })] }, reasoning_effort: { enum: ["low", "medium", "high"] } });
 const offerOutput = shape(["offer_id", "title", "summary", "reference", "offered_at"], { offer_id: string, title: string, summary: string, offered_at: string, input: {}, editable: strings,
   reference: shape(["capability_id", "version", "provider_id"], { capability_id: string, version: number, provider_id: string }),
   missing: list(shape(["field", "question"], { field: string, question: string })) });

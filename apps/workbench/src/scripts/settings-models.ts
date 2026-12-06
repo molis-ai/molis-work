@@ -55,6 +55,11 @@ export const MODEL_SETTINGS_CLIENT_SCRIPT = readFileSync(new URL("../../dist/mod
         if (event.key === 'Enter') pick(first.dataset.modelPick); else first.focus();
       });
       // The key the form would save with: a typed one, else the chosen connection (the saved one when neither).
+      // Thinking within a budget is sent as the budget itself (BLIND-19); the words are sent as they are.
+      const thinking = () => {
+        const mode = find('[data-model-thinking]')?.value;
+        return mode === 'budget' ? { type: 'enabled', budget_tokens: Number(find('[data-model-thinking-budget]')?.value) } : mode;
+      };
       const credential = () => {
         const field = find('[data-model-key-field]'), key = field && !field.hidden ? find('[data-model-api-key]')?.value.trim() : '';
         return { connection_id: find('[data-model-connection]')?.value || '', ...(key ? { api_key: key } : {}) };
@@ -165,7 +170,7 @@ export const MODEL_SETTINGS_CLIENT_SCRIPT = readFileSync(new URL("../../dist/mod
               api_format: find('[data-model-api-format]').value,
               enabled: find('[data-model-provider-enabled]').checked,
               prompt_cache: find('[data-model-prompt-cache]').value,
-              thinking: find('[data-model-thinking]')?.value,
+              thinking: thinking(),
               models: [...root.querySelectorAll('[data-model-rows] [data-model-row]')].map((row) => ({
                 ...JSON.parse(row.dataset.modelRecord || '{}'), model_id: row.querySelector('[data-model-id]').value.trim(),
                 enabled: row.querySelector('[data-model-enabled]').checked, reasoning_effort: Boolean(row.querySelector('[data-model-effort]')?.checked),
@@ -223,6 +228,7 @@ export const MODEL_SETTINGS_CLIENT_SCRIPT = readFileSync(new URL("../../dist/mod
       syncKeyField();
       root.addEventListener('change', (event) => {
         if (event.target.matches('[data-model-connection]')) syncKeyField();
+        if (event.target.matches('[data-model-thinking]')) { const field = find('[data-model-thinking-budget-field]'); if (field) field.hidden = event.target.value !== 'budget'; }
         if (!event.target.matches('[data-model-api-format]')) return;
         const required = find('[data-model-prompt-cache] option[value=required]');
         if (required) required.disabled = event.target.value !== 'anthropic-messages';

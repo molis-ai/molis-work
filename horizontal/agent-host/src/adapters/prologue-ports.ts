@@ -1,5 +1,6 @@
 import type { AgentImageMaterial, AgentRoundSkill, AgentSessionOwner, AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ObservationRecorder } from "@molis-ai/molis-work-contracts/services/observation";
+import type { ModelThinking } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type {
   AgentRuntimeAdapter,
@@ -45,8 +46,8 @@ export interface PrologueModelConfiguration {
    * exactly as if caching did not exist — no field is sent at all.
    */
   prompt_cache?: "off" | "best-effort" | "required";
-  /** The model thinks before answering. Absent means off, and no thinking field is sent. */
-  thinking?: "adaptive";
+  /** The model thinks before answering: adaptive, or within a budget. Absent means off, and no thinking field is sent. */
+  thinking?: ModelThinking;
   /** The person marked this model as taking a reasoning effort; only then may a round choose one. */
   reasoning_effort?: true;
   /** What the model settings say about seeing images. Absent means unknown — never guessed. */

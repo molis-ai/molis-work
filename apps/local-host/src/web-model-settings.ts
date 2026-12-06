@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { ModelApiFormat, ModelPromptCacheMode, ModelRecord, ModelThinkingMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { isModelThinkingMode, type ModelApiFormat, type ModelPromptCacheMode, type ModelRecord, type ModelThinkingMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { readLocalWebBody, sendLocalWebJson } from "./web-http.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
@@ -59,7 +59,7 @@ export async function handleModelSettingsHttp(
         || !["anthropic-messages", "openai-chat-completions"].includes(String(body.api_format))
         || typeof body.enabled !== "boolean" || !Array.isArray(body.models)
         || !["off", "best-effort", "required"].includes(String(body.prompt_cache))
-        || (body.thinking !== undefined && !["off", "adaptive"].includes(String(body.thinking)))
+        || (body.thinking !== undefined && !isModelThinkingMode(body.thinking))
         || (body.connection_id !== undefined && typeof body.connection_id !== "string")
         || (body.check_connection !== undefined && typeof body.check_connection !== "boolean")
         || (body.api_key !== undefined && typeof body.api_key !== "string")) throw new Error("供应商配置格式无效");

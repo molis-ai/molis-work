@@ -11,6 +11,7 @@ import type {
 import {
   inspectPromptCacheChoice,
   inspectThinkingChoice,
+  isModelThinkingMode,
   providerHealth,
 } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
@@ -68,10 +69,20 @@ export function createModelProviderTables(db: ModelProviderSqlite): void {
 
 const API_FORMATS: readonly ModelApiFormat[] = ["anthropic-messages", "openai-chat-completions"];
 const PROMPT_CACHE_MODES: readonly ModelPromptCacheMode[] = ["off", "best-effort", "required"];
-const THINKING_MODES: readonly ModelThinkingMode[] = ["off", "adaptive"];
 const PROVIDER_ID = /^[a-z0-9][a-z0-9-]{0,63}$/u;
 
 type Row = Record<string, unknown>;
+
+/** The thinking column holds the word (`off`, `adaptive`) or a budget as JSON (BLIND-19). One that cannot be read is off. */
+function readThinking(value: unknown): ModelThinkingMode {
+  const text = String(value ?? "off");
+  if (!text.startsWith("{")) return isModelThinkingMode(text) ? text : "off";
+  try { const parsed: unknown = JSON.parse(text); return isModelThinkingMode(parsed) ? parsed : "off"; } catch { return "off"; }
+}
+
+function writeThinking(value: ModelThinkingMode | undefined): string {
+  return typeof value === "object" ? JSON.stringify({ type: "enabled", budget_tokens: value.budget_tokens }) : value ?? "off";
+}
 
 function mapProvider(row: Row): ModelProviderRecord {
   let models: ModelRecord[] = [];
@@ -91,7 +102,7 @@ function mapProvider(row: Row): ModelProviderRecord {
     credential_ref: String(row.credential_ref),
     enabled: Number(row.enabled) === 1,
     prompt_cache: String(row.prompt_cache) as ModelPromptCacheMode,
-    thinking: String(row.thinking) as ModelThinkingMode,
+    thinking: readThinking(row.thinking),
     models,
     created_at: String(row.created_at),
     updated_at: String(row.updated_at),
@@ -162,7 +173,7 @@ export class ModelProviderStore {
         updated_at = excluded.updated_at
     `).run(
       record.provider_id, record.display_name, record.base_url, record.api_format,
-      record.credential_ref, record.enabled ? 1 : 0, record.prompt_cache, record.thinking,
+      record.credential_ref, record.enabled ? 1 : 0, record.prompt_cache, writeThinking(record.thinking),
       JSON.stringify(record.models), record.created_at, record.updated_at,
     );
     return record;
@@ -206,7 +217,7 @@ export class ModelProviderStore {
       throw modelProviderErrors.invalid(cacheProblem);
     }
     const thinking = input.thinking ?? existing?.thinking ?? "off";
-    if (!THINKING_MODES.includes(thinking)) throw modelProviderErrors.invalid(`不认识的思考档：${thinking}`);
+    if (!isModelThinkingMode(thinking)) throw modelProviderErrors.invalid(`不认识的思考档：${JSON.stringify(thinking)}`);
     const thinkingProblem = inspectThinkingChoice({ api_format: input.api_format, thinking });
     if (thinkingProblem !== null) throw modelProviderErrors.invalid(thinkingProblem);
     const record: ModelProviderRecord = {

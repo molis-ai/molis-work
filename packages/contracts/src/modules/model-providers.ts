@@ -44,10 +44,35 @@ export interface ModelRecord {
 export type ModelPromptCacheMode = "off" | "best-effort" | "required";
 
 /**
- * Whether the model thinks before answering. `adaptive` lets the model decide how much; it costs more tokens and time,
- * so it is the user's choice per provider and is off unless they turn it on.
+ * A fixed thinking budget (BLIND-19): the model may spend up to `budget_tokens` thinking before it answers. This is the shape
+ * Claude 3.7 / 4 and most Anthropic-compatible gateways accept; the protocol's own floor and the room left for the answer are
+ * reconciled by the model runtime, not refused here.
  */
-export type ModelThinkingMode = "off" | "adaptive";
+export interface ModelThinkingBudget { type: "enabled"; budget_tokens: number }
+
+/** Thinking on: `adaptive` lets the model decide how much, a budget caps it. */
+export type ModelThinking = "adaptive" | ModelThinkingBudget;
+
+/**
+ * Whether the model thinks before answering. It costs more tokens and time, so it is the user's choice per provider and is off
+ * unless they turn it on.
+ */
+export type ModelThinkingMode = "off" | ModelThinking;
+
+/** A thinking choice as stored and compared: the word, or the budget object. Anything else is not one. */
+export function isModelThinkingMode(value: unknown): value is ModelThinkingMode {
+  if (value === "off" || value === "adaptive") return true;
+  if (typeof value !== "object" || value === null) return false;
+  const budget = value as Record<string, unknown>;
+  return Object.keys(budget).length === 2 && budget.type === "enabled"
+    && typeof budget.budget_tokens === "number" && Number.isSafeInteger(budget.budget_tokens) && budget.budget_tokens > 0;
+}
+
+/** Whether two thinking choices are the same (a budget compares by its size). */
+export function sameThinkingMode(a: ModelThinkingMode | undefined, b: ModelThinkingMode | undefined): boolean {
+  const left = a ?? "off", right = b ?? "off";
+  return typeof left === "object" && typeof right === "object" ? left.budget_tokens === right.budget_tokens : left === right;
+}
 
 export interface ModelProviderRecord {
   provider_id: string;
@@ -60,7 +85,7 @@ export interface ModelProviderRecord {
   enabled: boolean;
   /** Absent means `off`, which behaves exactly as if caching did not exist. */
   prompt_cache?: ModelPromptCacheMode;
-  /** Absent means `off`: no thinking field is sent at all. */
+  /** Absent means `off`: no thinking field is sent at all. `adaptive` or a budget (`{ type: "enabled", budget_tokens }`) turns it on. */
   thinking?: ModelThinkingMode;
   models: ModelRecord[];
   created_at: string;

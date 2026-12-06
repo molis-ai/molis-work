@@ -4,6 +4,8 @@ import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { createPermissionService, memoryPermissionDatabase } from "@molis-ai/molis-work-service-permissions";
 import { WorkDelegationStore, actionDelegationMatches, createPrologueNodeAdapter, delegationScopesNarrow, workDelegationKey, type WorkDelegationStorage } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentActionDelegationScope, AgentDelegationState, AgentDelegationSubject, AgentDelegationTargetOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -47,10 +49,12 @@ test("APR-07/08: complete target rows match without combining separate object/fo
   assert.equal(actionDelegationMatches(scope, call), true);
   assert.equal(actionDelegationMatches(scope, { ...call, operations: [{ key: "move", targets: { document: "a", folder: "f2" } }] }), false);
   assert.equal(actionDelegationMatches(scope, { ...call, operations: [...call.operations, { key: "delete", targets: { document: "a" } }] }), false);
-  assert.equal(actionDelegationMatches(scope, { ...call, provider_installation_generation: "notes-2" }), false);
-  assert.equal(actionDelegationMatches(scope, { ...call, declaration_digest: "changed-contract" }), false);
+  // Decision 70 / P3b: grants survive reinstall/generation & declaration digest changes; only real action/provider/owner identity gates match.
+  assert.equal(actionDelegationMatches(scope, { ...call, provider_installation_generation: "notes-2" }), true);
+  assert.equal(actionDelegationMatches(scope, { ...call, declaration_digest: "changed-contract" }), true);
+  assert.equal(actionDelegationMatches(scope, { ...call, target_owners: { document: { ...owner, installation_generation: "replacement" }, folder: folderOwner } }), true);
   assert.equal(actionDelegationMatches(scope, { ...call, action: { ...call.action, provider_id: "other" } }), false);
-  assert.equal(actionDelegationMatches(scope, { ...call, target_owners: { document: { ...owner, installation_generation: "replacement" }, folder: folderOwner } }), false);
+  assert.equal(actionDelegationMatches(scope, { ...call, target_owners: { document: { ...owner, provider_id: "other-owner" }, folder: folderOwner } }), false);
   assert.equal(actionDelegationMatches(scope, { ...call, target_owners: { document: owner } }), false);
   assert.equal(delegationScopesNarrow([scope], [{ ...scope, operations: [scope.operations[0]!] }]), true);
   const crossed = { ...scope, operations: [{ key: "move", targets: { document: { owner, ids: ["a"] }, folder: { owner: folderOwner, ids: ["f2"] } } }] };
@@ -59,7 +63,7 @@ test("APR-07/08: complete target rows match without combining separate object/fo
   assert.equal(delegationScopesNarrow([scope], [{ ...scope, operations: [{ key: "move", targets: { document: { owner, ids: ["*"] }, folder: { owner: folderOwner, ids: ["f1"] } } }] }]), false);
 });
 
-test("APR-11/13: current work chooses one source, stronger modes survive revoke, expiry and restart", async () => {
+test("APR-11/13: current work chooses one source, stronger modes survive revoke and restart, and grants stay permanent by default", async () => {
   let now = Date.parse("2026-11-13T12:00:00.000Z");
   const f = fixture(() => now), work = await f.store.ensureWork(subject, control);
   assert.equal((await f.store.permission(subject)).mode, "original");
@@ -74,27 +78,32 @@ test("APR-11/13: current work chooses one source, stronger modes survive revoke,
   const revoked = await f.store.revoke(subject, change(selected), control);
   assert.equal((await f.store.permission(subject)).mode, "confirm");
   assert.equal((await f.restart().permission(subject)).mode, "confirm", "no fallback to ongoing after restart");
+  // Decision 70 / P3b: permanent by default — even if a legacy caller passes an expires_at string, it is stored as null and never auto-expires.
   const renewed = await f.store.grant(subject, { ...grant(revoked.storage_version), expires_at: "2026-11-13T13:00:00.000Z" }, control);
   assert.notEqual(renewed.selection_id, revoked.selection_id);
   assert.equal(renewed.selections.at(-1)!.supersedes, revoked.selection_id);
-  now = Date.parse("2026-11-13T13:00:00.000Z");
-  assert.equal((await f.store.permission(subject)).mode, "confirm");
-  assert.throws(() => f.store.assertCurrent(subject, renewed.epoch, change(renewed)), /到期/);
+  assert.equal(renewed.selections.at(-1)!.expires_at, null);
+  now = Date.parse("2026-11-14T13:00:00.000Z");
+  assert.equal((await f.store.permission(subject)).mode, "automatic");
+  f.store.assertCurrent(subject, renewed.epoch, change(renewed));
 });
 
-test("H1/APR-11: stale or widened narrowing cannot restore a removed row, extend time or change identity", async () => {
-  const f = fixture(), original = await f.store.grant(subject, { ...grant(), expires_at: "2026-11-14T00:00:00.000Z" }, control);
+test("H1/APR-11: stale or widened narrowing cannot restore a removed row; reinstall keeps stable delegation key", async () => {
+  const f = fixture(), original = await f.store.grant(subject, grant(), control);
   const fewer = [{ ...scope, operations: [scope.operations[0]!] }];
-  const narrow = await f.store.narrow(subject, change(original), { mode: "automatic", scopes: fewer, expires_at: original.selections[0]!.expires_at }, control);
+  const narrow = await f.store.narrow(subject, change(original), { mode: "automatic", scopes: fewer, expires_at: null }, control);
   await assert.rejects(f.store.narrow(subject, change(original), { mode: "automatic", scopes: [scope], expires_at: null }, control), /授权已变化/);
   await assert.rejects(f.store.narrow(subject, change(narrow), { mode: "automatic", scopes: [scope], expires_at: null }, control), /只能收窄/);
-  await assert.rejects(f.store.narrow(subject, change(narrow), { mode: "automatic", scopes: fewer, expires_at: "2026-11-15T00:00:00.000Z" }, control), /只能收窄/);
-  const confirm = await f.store.narrow(subject, change(narrow), { mode: "confirm", scopes: fewer, expires_at: narrow.selections[0]!.expires_at }, control);
-  await assert.rejects(f.store.narrow(subject, change(confirm), { mode: "automatic", scopes: fewer, expires_at: confirm.selections[0]!.expires_at }, control), /只能收窄/);
+  const confirm = await f.store.narrow(subject, change(narrow), { mode: "confirm", scopes: fewer, expires_at: null }, control);
+  await assert.rejects(f.store.narrow(subject, change(confirm), { mode: "automatic", scopes: fewer, expires_at: null }, control), /只能收窄/);
   assert.equal(f.calls.write, 3, "all refused mutations leave persisted state unchanged");
   assert.equal((await f.restart().permission(subject)).mode, "confirm");
-  const other = { ...subject, executor: { ...subject.executor, installation_generation: "new-install" } };
-  assert.equal(await f.restart().read(other), undefined, "an installation replacement is another subject, never a restored grant");
+  // Decision 70 / P3b: reinstalling the same executor plugin (new installation_generation) keeps the same delegation identity;
+  // a different plugin_id remains isolated (C-11).
+  const reinstalled = { ...subject, executor: { ...subject.executor, installation_generation: "new-install" } };
+  assert.equal((await f.restart().read(reinstalled))?.selection_id, confirm.selection_id);
+  const otherPlugin = { ...subject, executor: { ...subject.executor, plugin_id: "other-executor" } };
+  assert.equal(await f.restart().read(otherPlugin), undefined, "another plugin is a distinct subject, never inheriting grants");
 });
 
 test("APR-11: stopping races a first grant before the final CAS and persists a tombstone instead", async () => {
@@ -357,12 +366,19 @@ test("APR-11: a failed ending cannot attach its stop to a different unknown gran
   await assert.rejects(f.store.permission(subject), /结束/);
 });
 
-test("APR-11/ASC-51: real encrypted Node storage restores the current choice and an interrupted work ending", async t => {
+test("APR-11/ASC-51/P3b: work delegations converge onto UnifiedPermissionService with zero parallel NodeStorage ledger and immediate C-09 revocation", async t => {
   const storageRoot = await mkdtemp(join(tmpdir(), "delegation-node-"));
-  const options = { boardPermission: sameProjectBoards, app: { appId: "molis.delegation.test", appVersion: "1.0.0" }, storageRoot, modelConfiguration: async () => null };
+  const memory = memoryPermissionDatabase();
+  let pluginEnabled = true;
+  const permissions = createPermissionService({
+    database: memory.database,
+    host: { enabled: () => pluginEnabled, holdsPermission: () => false, pathFloor: () => undefined },
+  });
+  const options = { permissions, boardPermission: sameProjectBoards, app: { appId: "molis.delegation.test", appVersion: "1.0.0" }, storageRoot, modelConfiguration: async () => null };
   let adapter = await createPrologueNodeAdapter(options);
   t.after(async () => {
     await adapter.close();
+    memory.close();
     await rm(storageRoot, { recursive: true, force: true });
   });
   const nodeSubject: AgentDelegationSubject = {
@@ -386,24 +402,47 @@ test("APR-11/ASC-51: real encrypted Node storage restores the current choice and
   assert.equal(restored.automatic?.state.epoch, original.epoch);
   const rows = await adapter.delegations.list();
   assert.equal(rows.length, 1);
-  // The runtime keeps each record as a row of its own SQLite store.
+
+  // Zero parallel `molis-work-delegation-*` ledger in Prologue SDK records.sqlite: all grants live solely in UnifiedPermissionService.
   const store = new DatabaseSync(join(storageRoot, "records.sqlite"), { readOnly: true });
-  const stored = store.prepare("SELECT envelope FROM records WHERE kind LIKE 'molis-work-delegation-%'").all() as Array<{ envelope: Uint8Array }>;
+  const stored = store.prepare("SELECT envelope FROM records WHERE kind LIKE 'molis-work-delegation-%'").all();
   store.close();
-  assert.ok(stored.length > 0);
-  for (const { envelope } of stored) {
-    const bytes = Buffer.from(envelope);
-    assert.equal(bytes.includes(Buffer.from("work-secret-command")), false);
-    assert.equal(bytes.includes(Buffer.from("test-person")), false);
-  }
-  await adapter.delegations.beginEnd(nodeSubject, original.epoch, "archived", control);
+  assert.equal(stored.length, 0, "no parallel delegation ledger rows are written to records.sqlite");
+
+  const humanCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: "project", permissions: [] };
+  const unifiedGrants = await permissions.listGrants(humanCaller, { capabilityPrefix: "delegation:" });
+  assert.equal(unifiedGrants.items.length, 1);
+  assert.equal(unifiedGrants.items[0]!.effect, "allow");
+
+  // Disabling the executor plugin (C-09) immediately refuses the cached delegation via permissions.check().
+  pluginEnabled = false;
+  assert.throws(() => restored.assertCurrent(), /撤销或停用/);
+  pluginEnabled = true;
+  restored.assertCurrent();
+
+  // Direct revocation on UnifiedPermissionService immediately triggers onRevoked / invalidates the active permission (C-09).
+  let invalidatedByRevoke = false;
+  const unsub = adapter.delegations.subscribe(() => { invalidatedByRevoke = true; });
+  await permissions.revoke(humanCaller, unifiedGrants.items[0]!.grantId);
+  unsub();
+  assert.equal(invalidatedByRevoke, true, "direct UnifiedPermissionService revocation notifies delegation subscribers immediately");
+  assert.throws(() => restored.assertCurrent(), { code: "agent.delegation_changed" });
+
+  // Re-grant and verify interrupted ending restores cleanly across restart via UnifiedPermissionService.
+  const regranted = await adapter.delegations.grant(nodeSubject, {
+    expected_version: 0,
+    mode: "automatic",
+    expires_at: null,
+    scopes: [{ kind: "command-exact", workspace_id: "workspace", workspace_path: "/private/test-workspace", input_json: '{"args":["--check"],"command":"work-secret-command"}' }],
+  }, control);
+  await adapter.delegations.beginEnd(nodeSubject, regranted.epoch, "archived", control);
   await adapter.close();
   adapter = await createPrologueNodeAdapter(options);
   const interrupted = await adapter.delegations.read(nodeSubject);
   assert.equal(interrupted?.lifecycle, "ending");
   await assert.rejects(adapter.delegations.permission(nodeSubject), /结束/);
   await assert.rejects(adapter.delegations.grant(nodeSubject, { expected_version: interrupted!.storage_version, mode: "automatic", scopes: [], expires_at: null }, control), /结束/);
-  const ended = await adapter.delegations.finishEnd(nodeSubject, original.epoch, control);
+  const ended = await adapter.delegations.finishEnd(nodeSubject, regranted.epoch, control);
   assert.equal(ended.lifecycle, "ended");
   await adapter.close();
   adapter = await createPrologueNodeAdapter(options);

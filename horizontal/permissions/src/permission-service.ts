@@ -198,6 +198,13 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(row.grant_id, row.scope_key, row.subject_key, row.capability, row.effect, row.origin, row.source,
         row.subject_label_json, row.coverage_json, row.created_at);
       remember(row);
+    } else if (input.coverage !== undefined) {
+      const nextCoverage = JSON.stringify(input.coverage);
+      if (row.coverage_json !== nextCoverage) {
+        db.prepare("UPDATE permission_grants SET coverage_json = ? WHERE grant_id = ?").run(nextCoverage, row.grant_id);
+        row = { ...row, coverage_json: nextCoverage };
+        remember(row);
+      }
     }
     // Denying takes the allow away (a revocation, heard at once). An allow lifts an explicit deny only when it is the person's own act on
     // this item (a widening: nothing is told); any other allow is kept beside the deny, and the deny wins.
@@ -362,7 +369,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
         const source = pluginSubjectKey(from), target = pluginSubjectKey(to);
         let copied = 0;
         for (const row of [...byId.values()].filter(row => row.subject_key === source)) {
-          if (row.capability.startsWith("plugin:read-predecessor:")) continue;
+          if (row.capability.startsWith("plugin:read-predecessor:") || row.capability.startsWith("plugin:consent:") || row.capability.startsWith("delegation:")) continue;
           if (row.effect === "allow" && allowed && !allowed.has(row.capability)) continue;
           const before = index.get(keyOf(row.scope_key, target, row.capability))?.[row.effect];
           store(db, { scope: scopeOf(row.scope_key), subjectKey: target, capability: row.capability, origin: row.origin, effect: row.effect,

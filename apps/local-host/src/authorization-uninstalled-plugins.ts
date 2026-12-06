@@ -42,7 +42,7 @@ async function pluginGrants(service: UnifiedPermissionService | undefined, calle
   let cursor: string | null = null;
   do {
     const page = await service.listGrants(caller, { effect: "allow", ...(uuid ? { subjectKey: PREFIX + uuid } : {}) }, { cursor, page_size: 200 });
-    found.push(...page.items.filter(grant => grant.subjectKey.startsWith(PREFIX)));
+    found.push(...page.items.filter(grant => grant.subjectKey.startsWith(PREFIX) && !grant.capability.startsWith("delegation:")));
     cursor = page.next_cursor;
   } while (cursor);
   return found;

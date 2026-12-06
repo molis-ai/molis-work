@@ -168,7 +168,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const effects = prologueEffects(host);
   const closeEffects = onFailureClose(() => effects.close());
   const decisions = createPrologueReviewDecisions(effects, options.app.appId);
-  const delegations = createPrologueDelegations(effects, options.app.appId);
+  const delegations = createPrologueDelegations(effects, options.permissions);
   const closeDelegations = onFailureClose(() => delegations.close());
   options.reviewQueue?.bindDecisionStore(decisions);
   const schedule = createPrologueSchedule();

@@ -97,7 +97,8 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
         resolveMcpConnection: connectors.resolveMcpConnection, saveMcpConnection: connectors.saveMcpConnection,
         subscribeMcpConnections: connectors.subscribeMcpConnections,
         modelConfiguration: selection => models(store => prologueModelConfiguration(store?.resolveConfiguration(selection) ?? null)),
-        // Which conversation board a model may read or write is the Host's one permission service's answer (§3 P3).
+        // Work delegations and board access both ask the Host's one unified permission service (batch 113 P3b).
+        permissions: localHost.permissions?.service,
         boardPermission: hostBoardPermission(localHost.permissions?.service),
         resolveCredential: ref => models(store => {
           const provider = store?.list().find(entry => entry.credential_ref === ref);

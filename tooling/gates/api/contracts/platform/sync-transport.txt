@@ -143,6 +143,7 @@ export interface SyncReplicaAdapter {
         excludeKeys?: readonly string[];
     }): SyncMutation | null;
     acknowledge(key: string, operationId: string, revision: number): void;
+    discardUnsubmitted?(key: string, operationId: string): void;
     receive(event: SyncEvent, options?: {
         retry?: boolean;
     }): void;

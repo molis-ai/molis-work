@@ -1998,8 +1998,8 @@ export declare const goalEntryActions: {
         } | undefined;
         operation: "query" | "command";
         provider_id?: string;
-        capability_id: string;
         version: number;
+        capability_id: string;
         action_provider?: import("@molis-ai/molis-work-contracts/platform/actions").ActionProvider;
     };
     readonly treeReview: {
@@ -2089,8 +2089,8 @@ export declare const goalEntryActions: {
         } | undefined;
         operation: "query" | "command";
         provider_id?: string;
-        capability_id: string;
         version: number;
+        capability_id: string;
         action_provider?: import("@molis-ai/molis-work-contracts/platform/actions").ActionProvider;
     };
     readonly active: ActionDefinition<{
@@ -2190,8 +2190,8 @@ export declare const goalEntryActions: {
         } | undefined;
         operation: "query" | "command";
         provider_id?: string;
-        capability_id: string;
         version: number;
+        capability_id: string;
         action_provider?: import("@molis-ai/molis-work-contracts/platform/actions").ActionProvider;
     };
     readonly eventReview: {
@@ -2281,8 +2281,8 @@ export declare const goalEntryActions: {
         } | undefined;
         operation: "query" | "command";
         provider_id?: string;
-        capability_id: string;
         version: number;
+        capability_id: string;
         action_provider?: import("@molis-ai/molis-work-contracts/platform/actions").ActionProvider;
     };
     readonly create: ActionDefinition<GoalCreateActionInput, CreateGoalIntentResult>;
@@ -2380,8 +2380,8 @@ export declare const goalEntryActions: {
         } | undefined;
         readonly operation: "query" | "command";
         readonly provider_id?: string;
-        readonly capability_id: string;
         readonly version: number;
+        readonly capability_id: string;
         readonly action_provider?: import("@molis-ai/molis-work-contracts/platform/actions").ActionProvider;
     };
     readonly inputsReviewChange: {
@@ -2492,8 +2492,8 @@ export declare const goalEntryActions: {
         } | undefined;
         readonly operation: "query" | "command";
         readonly provider_id?: string;
-        readonly capability_id: string;
         readonly version: number;
+        readonly capability_id: string;
         readonly action_provider?: import("@molis-ai/molis-work-contracts/platform/actions").ActionProvider;
     };
     readonly inputsConfirm: ActionDefinition<{

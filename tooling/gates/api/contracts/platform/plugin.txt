@@ -3981,7 +3981,7 @@ export declare const PLUGIN_NOTIFICATION_DELIVERY_INPUT_SCHEMA: {
             readonly maxLength: number;
         };
     };
-    readonly required: readonly ("key" | "title" | "summary" | "body" | "created_at" | "notification_id" | "sender_plugin_id" | "sender_name" | "sender_install_id" | "sender_generation" | "open_plugin_id")[];
+    readonly required: readonly ("key" | "created_at" | "title" | "summary" | "body" | "notification_id" | "sender_plugin_id" | "sender_name" | "sender_install_id" | "sender_generation" | "open_plugin_id")[];
 };
 
 export declare const PLUGIN_NOTIFICATION_DELIVERY_RECEIPT_SCHEMA: {
@@ -4051,6 +4051,7 @@ export interface PartitionPluginDatabaseDeclaration extends PluginDatabaseDeclar
 export type PartitionSyncContext = Pick<PluginStartContext, "project_id" | "sync" | "copy"> & {
     readonly services?: Pick<PluginHostServices, "sync" | "ownerFiles" | "due"> & {
         readonly database?: Pick<NonNullable<PluginHostServices["database"]>, "get">;
+        readonly project_database?: Pick<NonNullable<PluginHostServices["project_database"]>, "get">;
     };
 };
 
@@ -5921,6 +5922,8 @@ export interface PluginSyncCollection {
 
 export interface PluginSyncCollectionCopy {
     readonly kind: string;
+    readonly artifactVersions?: import('../services/placement.js').ProjectCopyArtifactVersionOwner;
+    readonly kinds?: readonly string[];
     keys(database: PluginSyncBusinessReader, projectId: string): readonly string[];
     key(reference: import('../services/placement.js').ProjectCopyReference): string;
     validate(asset: import('../services/placement.js').ProjectCopyAsset, context: import('./plugin-sync-registration.js').AggregateReplicaContext): void;
@@ -6123,6 +6126,11 @@ export interface PluginWiringRepository {
 export interface PluginWiringView {
     project_id: string;
     plugins: PluginWiringPluginView[];
+}
+
+export interface PortableSections {
+    facts: Record<string, ProjectReplicaRows>;
+    journal?: ProjectReplicaRows;
 }
 
 export declare const RESERVED_EVENT_NAMESPACES: readonly ["molis.", "host."];
@@ -7542,6 +7550,12 @@ export interface SyncSectionsDeclaration {
 
 export interface SyncSectionsDefinition extends Omit<SyncSectionsDeclaration, 'business'> {
     readonly business: readonly SyncSectionDefinition[];
+    readonly copy?: {
+        kind: string;
+        ids(value: PortableSections): readonly string[];
+        references(value: PortableSections, projectId: string): readonly import('../services/placement.js').ProjectCopyReference[];
+        fork(value: PortableSections, identity: import('../services/placement.js').ProjectCopyIdentity): PortableSections;
+    };
     validate?(facts: Readonly<Record<string, ProjectReplicaRows>>): void;
 }
 

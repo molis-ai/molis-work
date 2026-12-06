@@ -7,7 +7,7 @@ import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/
 import { SCHEDULE_ACTION_PERMISSIONS, handleScheduleTaskWakeup, scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
 import { molisWorkHostProjectReference, scheduleServiceFor } from "@molis-ai/molis-work-app-local-host";
 
-test("SYS-15 BP schedule archive restore Schedule isolated page creates, edits, pauses, reopens, resumes, archives without asking, undoes the archive from the toast and archives again", { timeout: 90_000 }, async t => {
+test("SYS-15 12-06 §5.1 Schedule isolated page creates, edits, pauses, reopens, resumes, and irreversibly deletes with danger confirmation", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, true); if (!browser) return;
   // The stage keeps its new-task chrome on a desktop window; the CI browser can start at a 780px window, where the narrow stage
   // hides the directory chrome (the shard 4 failure). Set the size the test describes before looking for the button.
@@ -59,19 +59,20 @@ test("SYS-15 BP schedule archive restore Schedule isolated page creates, edits, 
   assert.equal((await browser.web.get<typeof tasks>(api + '/list')).tasks[0]!.enabled, false);
   await child.click('[data-schedule-task-enabled-action=true]');
   await child.waitFor("document.querySelector('[data-schedule-task-enabled-action=false]')");
-  // Archiving keeps everything of the task, so it happens at once (no dialog) and the workbench's toast undoes it (decision 70).
-  await child.click('[data-schedule-task-archive]');
+  // Deleting a task is irreversible (C-08, 12-06 §5.1): requires danger host.confirm with mw-btn--danger + concrete verb (no undo toast).
+  await child.click('[data-schedule-task-delete]');
+  await child.waitFor("Boolean(document.querySelector('dialog[data-page-dialog=\"confirm\"][data-tone=\"danger\"]')?.open)");
+  const dangerText = await child.evaluate<string>("document.querySelector('dialog[data-page-dialog=\"confirm\"] button.mw-btn--danger')?.textContent?.trim() ?? ''");
+  assert.ok(dangerText.length > 0 && !/^(确定|提交|Confirm|Submit)$/u.test(dangerText), `expected concrete danger verb, got ${dangerText}`);
+  await child.click('dialog[data-page-dialog="confirm"] button[type="button"]');
+  await child.waitFor("!document.querySelector('dialog[data-page-dialog=\"confirm\"]')");
+  assert.equal((await browser.web.get<typeof tasks>(api + '/list')).tasks.length, 1, "cancelling danger confirmation keeps the task");
+  await child.click('[data-schedule-task-delete]');
+  await child.waitFor("Boolean(document.querySelector('dialog[data-page-dialog=\"confirm\"][data-tone=\"danger\"]')?.open)");
+  await child.click('dialog[data-page-dialog="confirm"] button.mw-btn--danger');
   await child.waitFor("document.querySelector('[data-schedule-empty]')");
-  assert.equal(await child.evaluate("Boolean(document.querySelector('dialog[data-page-dialog]')?.open)"), false, "archiving asks nothing first");
   assert.deepEqual((await browser.web.get<typeof tasks>(api + '/list')).tasks, []);
-  await browser.waitFor("!!document.querySelector('[data-toast] [data-toast-action]')");
-  await browser.evaluate("document.querySelector('[data-toast] [data-toast-action]').click(); true");
-  await child.waitFor("document.querySelector('[data-schedule-detail] h1')?.textContent==='Updated daily task'");
-  const restored = (await browser.web.get<typeof tasks>(api + '/list')).tasks;
-  assert.deepEqual(restored.map(task => [task.title, task.enabled]), [["Updated daily task", true]], "the task is back as it was, still on");
-  await child.click('[data-schedule-task-archive]');
-  await child.waitFor("document.querySelector('[data-schedule-empty]')");
-  assert.deepEqual((await browser.web.get<typeof tasks>(api + '/list')).tasks, []);
+  assert.equal(await browser.evaluate("Boolean(document.querySelector('[data-toast] [data-toast-action]'))"), false, "irreversible delete shows no undo toast");
 });
 
 test("SCC-01 96-2: an open task's detail shows the round that just failed and why without a reload; a late answer keeps the newer choice", { timeout: 150_000 }, async t => {

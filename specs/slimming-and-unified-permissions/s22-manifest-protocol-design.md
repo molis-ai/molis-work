@@ -1,6 +1,6 @@
 # S01..S22 统一 Opt-In Manifest 协议 · 合同设计稿（第 113 批 C 线）
 
-状态：设计稿，待统筹审（2026-12-05）。只读核对 `origin/main` `829aab052a`（X1 #2646 合入后），未改生产代码。批准后按 §7 分刀落地，落完并入 [总规范](spec.md) §5.7.4 并删本文件。
+状态：统筹 12-05 审过、形状认可；三条用户决定已答（§8.1，记入总规范 §5.9 第 132–134 条）。C3 合同收口在做（§7）。全部分刀落完后并入 [总规范](spec.md) §5.7.4 并删本文件。设计时只读核对 `origin/main` `829aab052a`（X1 #2646 合入后）。
 
 - 依据：[AGENTS.md](../../AGENTS.md)「不干涉原则」「平台-插件彻底解耦与统一 Manifest 能力协议」「插件完全一致」「五大核心主链」；[总规范](spec.md) §1.1、§1.3、§5.7、§5.9（第 62、69、122、126 条，`recordRow`/`searchRow` 改 `open-record`，`PluginRegistration` 只剩四个字段）；[113.md](../post-anticorruption-roadmap/reference/batches/113.md) 波 3、波 4 与线分工。
 - 样板：X1 留下的刷新协议（`packages/contracts/src/platform/refresh.ts`、`shell-events.ts`、SDK `@molis-ai/molis-work-plugin-sdk/refresh`、`manifest-refresh.ts`、`manifest-advisories.ts`、宿主 `apps/local-host/src/{plugin-refresh,refresh-action,aggregate-slices,shell-events}.ts`）。
@@ -176,20 +176,20 @@ export function contributionPolicies(manifest: PluginManifest): ReadonlyArray<{ 
 home?: {
   readonly refresh?: PluginRefreshPolicy;
 };
-search?: { readonly refresh?: PluginRefreshPolicy };             // 删 sources[]：来源与 kinds 只在动作的 search_source 上
+// search 块整块删：来源、kinds 与该来源自己的 refresh 都在动作的 search_source 上（一个插件可有多个来源）
 mainline?: { readonly refresh?: PluginRefreshPolicy };           // 删 events_action / tasks_action（无消费方）
 badges?: { readonly refresh?: PluginRefreshPolicy };             // 删 query_action；读数角色由 125-3 定义在动作上
 overview_projection?: PluginOverviewProjectionDeclaration;       // 已有 refresh?；kinds 开放（§4 S03）
 observation?: { readonly coverage?: readonly PluginObservationCoverageDeclaration[] }; // 从登记搬来，形状不变
 ```
 
-- `search` 每个来源各自一套刷新策略的需求今天没有；需要时在动作的 `search_source` 上加 `refresh?`，不回到块里列来源。
+- 搜索是例外中的常例：一个插件可以有多个来源，策略跟着来源走，写在动作的 `search_source.refresh` 上（已有字段）。`horizontal/search` 判断「来源会通知变化」原来读 `search_source.list_action`（`action-provider.ts:42` 从块抄来的标记），改为只看 `search_source.refresh` 或有命令 `invalidates` 含 `search`。
 - `home` 与 `presentation.overview` 两处是否合一：推荐**不动**（`presentation.overview` 同时供首页与置物架，搬走反而要两处读）；Skill 写清「首页内容看 `presentation.overview`，刷新看 `home.refresh`」。
 
 ### 3.4 新增或补齐的动作角色与类型
 
 ```ts
-// item-intake.ts：intake 能收文件（S05 拖放、S07 导入共用）
+// item-intake.ts：intake 能收文件（S05 拖放、S07 导入共用）——C3 不加：BlobHandle 原语还没有，先加类型就是收不到文件的空声明；随 S 线原语与 U 线拖放一刀落
 export type PersonMaterial =
   | { readonly kind: "text" }
   | { readonly kind: "artifact"; ... }      // 不变
@@ -203,6 +203,7 @@ readonly subject_context?: { readonly subject_kind: string };
 // 输入 { <subject_kind>_id }，输出 { source_context: string } | null —— 与今天一致，只是声明位置从块挪到动作。
 ```
 
+- `subject_context` 角色与宿主新读法同 PR 落（X4），C3 不先加合同，免得两种声明并存。
 - 不新增 `search_query`（实时直查）角色：今天无插件需要，按零死代码等第一个使用方（N 线）带进来。
 - `subject_context` 的宿主读法改为「动作目录按角色列出 → 按需启动 → 全部返回（`Page`）」，删「只问正在运行的、到 4 家就停」（`subject-context-http.ts:59-64`）；12 000 字截断由 #2641 删。
 
@@ -439,8 +440,8 @@ supersedes?: readonly PluginUuid[];   // 前代插件
 
 | 刀 | 线 | 内容 | 删的旧路 | 等谁 | 能否与 S/B 并行 |
 |---|---|---|---|---|---|
-| **C3 合同收口** | C | §3.2 接入点表与 `contributionPolicies`；§3.3 删四个死指针（`search.sources[]`、`mainline.*_action`、`badges.query_action`）与 `action-provider.ts:42` 抄写分支；`isInvalidateTopic` 合一份；§3.4 `intake` 的 `file` 材料、`subject_context` 角色；§3.5 视图三字段；§3.6 `open-record` 类型与 SDK `host.onOpenRecord` + 定位辅助；`observation` 进 Manifest；`events.from_plugin_uuids`；`plugin-refresh.ts` 改读接入点表；`pnpm api:update` | 死指针（无插件声明，零 Manifest 改动） | 无（#2654 只改插件 Manifest 的刷新声明，不撞 contracts 这些文件；开工前再比一次文件表） | 能。只动 `packages/contracts`、`packages/plugin-sdk`、`apps/local-host/src/plugin-refresh.ts`，与 S 线（宿主装配、marshal）和 B 线（插件目录）不撞 |
-| **X4 宿主接新角色** | X | `subject_context` 按角色、按需启动、分页；`page_routes` 对外装生效；`observation-host` 读 Manifest；`default_source` 去自带条件（等 §8.1-②）；`terminal`/`local_tools` 外装放开（决定 69） | `ui.subject_context` 宿主读法；`PluginRegistration.observation`、`.sync` | C3；#2627、#2656 合入（同文件） | 与 S 线撞 `partition-plugin-host.ts`、`plugin-declared-services.ts`：排在 S 线第 1 步之后，或由 S 线写手顺带 |
+| **C3 合同收口** | C | §3.2 接入点表与 `contributionPolicies`；§3.3 删死指针（`search` 块整块、`mainline.*_action`、`badges.query_action`）与 `action-provider.ts:42` 抄写分支，`horizontal/search` 的「会通知变化」改读 `search_source.refresh`；`isInvalidateTopic` 合一份；§3.5 视图三字段；§3.6 `open-record` 类型与 SDK `createOpenRecordHandler`、`markRecordText`；`observation` 进 Manifest（类型）；`plugin-refresh.ts` 与 SDK 提醒改读接入点表；`pnpm api:update`。**挪出**：`intake` 收文件（等 `BlobHandle`）、`subject_context` 角色与 `events.from_plugin_uuids`（X4，合同与宿主同 PR） | 死指针（无插件声明，零 Manifest 改动） | 无（#2654 只改插件 Manifest 的刷新声明，不撞 contracts 这些文件；开工前再比一次文件表） | 能。只动 `packages/contracts`、`packages/plugin-sdk`、`apps/local-host/src/plugin-refresh.ts`，与 S 线（宿主装配、marshal）和 B 线（插件目录）不撞 |
+| **X4 宿主接新角色** | X（C 供合同） | `subject_context` 角色合同 + 按角色、按需启动、分页；`events.from_plugin_uuids` 合同 + 路由；`page_routes` 对外装生效；`observation-host` 读 Manifest；`default_source` 去自带条件（等 §8.1-②）；`terminal`/`local_tools` 外装放开（决定 69） | `ui.subject_context` 宿主读法；`PluginRegistration.observation`、`.sync` | C3；#2627、#2656 合入（同文件） | 与 S 线撞 `partition-plugin-host.ts`、`plugin-declared-services.ts`：排在 S 线第 1 步之后，或由 S 线写手顺带 |
 | **B 十五个插件** | B（按现有分组） | 各插件实现 `onOpenRecord`、声明 `record_kinds`；Feed 用 `deep_link_aliases`；Schedule/Workflows 把 `observation` 挪进 Manifest；Feed 的 `subject_context` 改角色；Inbox 改 `joins: ["home.dock"]` | — | C3 | 与 B 刷新组同一写手先后做，不并行（前稿原则）；与 S 线不撞 |
 | **U5 外壳改读投影** | U | §3.7 投影补字段；外壳 `open-record` 路由；⌘K「新建…」与首页随手记读 `starts`；设置目录按视图；`PLUGIN_OFFERS` 现算；`"home.dock"` 读常量 | 四张生成表、`createCommand` 钩子、`personalTaskCaptureRoute` 的读取、`settingsClient` 读取 | C3、B 对应插件；随手记那半等 §8.1-① | 不撞 S/B 代码文件；撞 `tab-workspace.ts`/`global-search.ts` 的只有 U 自己 |
 | **C4+X5 删登记** | C+X 同 PR | `PluginWorkbenchRegistration` 整个删、`PluginRegistration` 收到四个字段；生成脚本同步；`home_dock_default`、`default_enabled`、`demo_seed` 两处、`catalog_order`、`project_runtime.keys` 一起删 | §2.3 全表 | B 全部、U5、U 的 D-01 预设、Goals 进 srcdoc、S 线代码包格式（`clientFactory` 等随它） | 必须在 S 线「自带插件打成代码包」之后或与之同 PR——它们删的是同一批字段，推荐**并进 S 线第 2 步那个 PR**，C 线供合同那一半 |
@@ -456,6 +457,8 @@ supersedes?: readonly PluginUuid[];   // 前代插件
 
 ### 8.1 要用户拍板（改产品语义或改已有用户决定）
 
+> **用户 12-05 已答**（经统筹弹窗）：① 选「列出所有插件报上来的任务，按插件分组（推荐）」；② 选「放开，和自带插件一样（推荐）」，外装插件安装确认单列出默认接线，本人同意后生效、随时能断开；③ 选「直接删」，连同演示通道与相关测试，不先做蓝图替代。记入总规范 §5.9 第 132–134 条。下面是当时的问题原文。
+
 1. **个人待办和随手记不再绑定 Todo。** 场景：今天个人空间首页的「待办」列表只显示 Todo 插件的任务，随手记也只记进 Todo，靠一个只有自带插件能用的私有接线。改后：
    - A（推荐）列表显示本空间所有插件报上来的「任务」，按插件分组；随手记列出本空间所有能「一句话新建」的插件，默认用你上次选的那个。第三方或自己做的待办插件也能进来。
    - B 加一个设置让你选「个人待办用哪个插件」，默认 Todo。
@@ -463,6 +466,8 @@ supersedes?: readonly PluginUuid[];   // 前代插件
 3. **删掉「可重建的演示项目」的演示种子。** spec S19 已写删 `demo_seed`/`regenerable_demo`，但这会让演示项目不再自动铺好 Feed、Goals 的示例数据、示例验收。推荐：删（演示改由蓝图采纳铺数据，任何插件都能参与）；如果演示项目还要保留示例内容，需要先有蓝图替代再删。请确认。
 
 ### 8.2 统筹定（不改产品语义，给了推荐）
+
+> **统筹 12-05 裁定**（非用户原话，可改）：1 同意，本批自定义图标用视图 `icon` 取平台图标集，包内 SVG 记入批次页遗留；2 同意，零死代码；3 同意，A 线无会话，由 C 线自核并在实施 PR 写依据；4 同意，C 线与 S 线约好分工，不两边同时删；5 同意，属宿主界面入口。
 
 1. **包内 SVG 图标**：spec S11 写「支持包内清洗 SVG」，统筹已裁定不加 `ui.icon`。推荐：本批不做，视图图标仍用平台图标集（未知名回退 `package`）；以后要做按 C-05 清洗后以 `<img>` 画。
 2. **`supersedes` 什么时候落**：今天没有插件需要迁移。推荐：本稿合同形状先写进 Skill（让作者知道有这条路），代码等第一个使用方（预计 114 起 Studio 改插件时）再落，免得空接口。若统筹要求波 3 出口就有，C3 里加约 150 行合同 + X 约 200 行只读连接。

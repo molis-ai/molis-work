@@ -40,6 +40,15 @@ export interface UiViewDeclaration {
   readonly keep_alive?: boolean;
   /** Other deep-link names that open this view. */
   readonly deep_link_aliases?: readonly string[];
+  /**
+   * Record kinds this view opens in place: when the shell opens one of them (a search hit, a restored tab, a link) it opens this view
+   * and sends it `open-record`, which the page answers through `onOpenRecord`. Omitted, the shell opens such a record as an item tab.
+   */
+  readonly record_kinds?: readonly string[];
+  /** Another plugin's page may embed this view, naming this plugin by its UUID in `ui.embedded_plugins`. Omitted means it cannot. */
+  readonly embeddable?: true;
+  /** `side` views only: the chord (`Mod+Shift+<letter>`) that opens this view from any partition; the Host assigns it and settles clashes. */
+  readonly keys?: string;
   readonly slot: UiViewSlot;
   readonly title: string;
   /** The view's own title, never filled from the Manifest name. Without usable words, show `title`. */

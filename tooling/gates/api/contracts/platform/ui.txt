@@ -23,6 +23,13 @@ export declare const LOCALE_TAG: RegExp;
 
 export declare const OWNED_TEXT_REF_SCHEMA: JsonSchema;
 
+export interface OpenRecordRequest {
+    readonly kind?: string;
+    readonly id?: string;
+    readonly text?: string;
+    readonly reason: "search" | "restore" | "link";
+}
+
 export type OwnedTextRef = {
     readonly owner: string;
     readonly key: string;
@@ -1070,6 +1077,7 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
     openView(selection: UiViewSelection): void;
     onRefresh?(handler: (event: RefreshEvent) => void | Promise<void>): () => void;
     invalidate?(target?: InvalidateTarget): void;
+    onOpenRecord?(handler: (request: OpenRecordRequest, signal: AbortSignal) => boolean | Promise<boolean>): () => void;
     connectionSlot(request: UiConnectionSlotRequest<Element>): Promise<UiConnectionSlotChoice | null>;
     connectionNeed(place: Element, target: UiConnectionNeedTarget, options?: {
         signal?: AbortSignal;
@@ -1449,6 +1457,9 @@ export interface UiViewDeclaration {
     readonly refresh?: PluginRefreshPolicy;
     readonly keep_alive?: boolean;
     readonly deep_link_aliases?: readonly string[];
+    readonly record_kinds?: readonly string[];
+    readonly embeddable?: true;
+    readonly keys?: string;
     readonly slot: UiViewSlot;
     readonly title: string;
     readonly title_text?: TextRef;

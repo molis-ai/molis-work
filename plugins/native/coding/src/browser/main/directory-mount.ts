@@ -58,6 +58,13 @@ export function mountCodingDirectory(host: CodingWorkbenchHost): void {
     } finally { if (ticket === readTicket) { loading = false; more.disabled = false; } }
   };
   const fail = (error: unknown) => { if (lifetime.alive) notice.textContent = errorMessage(error); };
+  /** Archives or restores a session at once; archiving is restorable, so the toast offers it back (BP coding archive without confirm). */
+  const change = async (id: string, archive: boolean) => {
+    await request("/sessions/" + encodeURIComponent(id), "PATCH", { archive }); await read();
+    if (!archive) { notice.textContent = uiText.text("coding.session.restored"); return; }
+    notice.textContent = "";
+    host.showToast(uiText.text("coding.session.archived"), { undo: () => { if (lifetime.alive) void change(id, false).catch(fail); } });
+  };
   lifetime.listen(root, "click", event => {
     const mouse = event as MouseEvent, target = (event.target as Element | null)?.closest<HTMLElement>("button,a");
     if (!target) return;
@@ -66,9 +73,8 @@ export function mountCodingDirectory(host: CodingWorkbenchHost): void {
       else if (target === more) await read(true);
       else if (target.dataset.codingRestore || target.dataset.codingDirectoryArchive) {
         const archive = Boolean(target.dataset.codingDirectoryArchive), id = target.dataset.codingRestore ?? target.dataset.codingDirectoryArchive!;
-        if (archive && !await host.confirm(uiText.text("coding.session.archive-confirm"))) return;
         target.setAttribute("disabled", "");
-        try { await request("/sessions/" + encodeURIComponent(id), "PATCH", { archive }); await read(); notice.textContent = uiText.text(archive ? "coding.session.archived" : "coding.session.restored"); }
+        try { await change(id, archive); }
         finally { target.removeAttribute("disabled"); }
       } else if (target.dataset.codingSession) {
         event.preventDefault(); const session = rows.find(row => row.session_id === target.dataset.codingSession);

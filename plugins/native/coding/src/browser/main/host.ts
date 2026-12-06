@@ -15,7 +15,7 @@ export interface HostReceipts extends ReceiptLinks {
 export type HostInteraction = InteractionClient;
 
 /** What the workbench gives Coding's page (`host`): navigation, the shared receipts and reviews, and the page's own requests. */
-export interface CodingHost extends Pick<UiPluginClientHost, "onRefresh"> {
+export interface CodingHost extends Pick<UiPluginClientHost, "onRefresh" | "showToast"> {
   /** Makes the page's lifetime from its root; none when the root is gone or already mounted. */
   mountPluginClient(root: Element): Lifetime | null;
   /** The Manifest identity this page runs under; presentation only. */

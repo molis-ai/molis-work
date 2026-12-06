@@ -21,7 +21,7 @@ type CompanionClient = (ports: { readonly root: Element; readonly openResult: ()
  * What the workbench hands Coding's bundle when it mounts a root: the shell's ports, the Git client Coding's
  * registration names in `clientUses` (`clients`), and the Host's review actions (`reviews`).
  */
-export interface CodingWorkbenchHost extends Pick<UiPluginClientHost, "onRefresh"> {
+export interface CodingWorkbenchHost extends Pick<UiPluginClientHost, "onRefresh" | "showToast"> {
   readonly root: Element;
   readonly mountPluginClient: CodingHost["mountPluginClient"];
   /** What a page says when the router refused a read for who-may-read reasons; empty for any other failure. */
@@ -60,7 +60,7 @@ export function codingWorkbench(host: CodingWorkbenchHost): void {
   if (host.view.task) { mountCodingSubtask(host); return; }
   const { mountPluginClient, readRefusal, pluginId, pluginRoute, confirm, clients } = host;
   // What every client mounted here gets besides its own ports.
-  const lent = { mountPluginClient, readRefusal, pluginId, pluginRoute, confirm };
+  const lent = { mountPluginClient, readRefusal, pluginId, pluginRoute, confirm, showToast: host.showToast };
   const showReviews = (element: Element, refs: readonly { readonly run_id: string }[], sessionId?: string | null, workspaceId?: string | null,
     query?: { runSession?: string; limit?: number }, control?: { signal?: AbortSignal }) => host.reviews.show(element,
     { runIds: refs.map(ref => ref.run_id), sessionId, workspaceId, ...query }, { signal: control?.signal });

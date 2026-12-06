@@ -524,7 +524,8 @@ export interface AgentActionClient {
   /**
    * Trusted Host composition only: the frozen model's text budget for the `auto` Skills this round reads of its own choice
    * (`skillAutoChars` of its context window, user decision D-15). The client writes it into the `skill_round.auto_chars` of its
-   * later calls. Absent: the client's calls carry no budget.
+   * later calls. Absent, or never called because the window is not known: the round reads no Skill of its own choice. A business
+   * subagent's client keeps it; the child is budgeted from the window of the model it runs on when it is bound.
    */
   budgetSkills?(autoChars: number): void;
 }

@@ -1,4 +1,5 @@
 import type { ExactRef } from "@prologue/sdk";
+import { skillAutoChars } from "@molis-ai/molis-work-contracts/services/skills";
 import { agentErrors } from "../errors.js";
 import { roundGateway } from "./prologue-round-gateway.js";
 import { businessChildTools } from "./prologue-action-gateway.js";
@@ -11,7 +12,10 @@ import type { RunDeps } from "./prologue-run.js";
 
 /** Bind the actual child Session's business tools before its first model dispatch. */
 export async function bindBusinessSubagent(deps: Pick<RunDeps, "runtime" | "state" | "options">, ref: ExactRef<"session">,
-  role: NonNullable<PrologueStartInput["subagents"]>[number], gateway: NonNullable<PrologueStartInput["action_gateway"]>, requested: readonly string[], authority: { assertCurrent(): void; stopping(): boolean; work?: PrologueWorkDelegation }) {
+  role: NonNullable<PrologueStartInput["subagents"]>[number], gateway: NonNullable<PrologueStartInput["action_gateway"]>, requested: readonly string[], authority: { assertCurrent(): void; stopping(): boolean; work?: PrologueWorkDelegation; windowTokens?: number }) {
+  // The child is a round of its own on the parent's model: it gets that window's text budget for the Skills it picks (D-15), counted
+  // apart from the parent's. Without a known window there is no budget, and the child reads no Skill of its own choice.
+  if (authority.windowTokens) gateway.client.budgetSkills?.(skillAutoChars(authority.windowTokens));
   const parts = roundGateway(deps, { session_id: ref.id, action_gateway: gateway,
     assertBeforeDispatch: authority.assertCurrent, character: { id: role.role_id, version: role.version, tools: role.host_tools, name: role.name, instructions: "" } }, false, authority.stopping, authority.work, undefined);
   const tools = parts.actionTools;

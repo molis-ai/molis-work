@@ -887,7 +887,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       const ref = { kind: "session", id: request.childSessionId, revision: 1 } as const;
       const gateway = await input.subagentGateway(role, { runtime_id: "prologue", session_id: ref.id });
       await bindBusinessSubagent(deps, ref, role, gateway, request.tools, {
-        assertCurrent: assertDispatchCurrent, stopping: () => stopping.current !== undefined || aborted, work,
+        assertCurrent: assertDispatchCurrent, stopping: () => stopping.current !== undefined || aborted, work, ...(windowTokens ? { windowTokens } : {}),
       });
     });
 

@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, resolveSkillHandleInput, withRoundSkillHandles } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
+import { SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, skillAutoChars, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { AGENT_TEXT_MATERIAL_CHARS, agentTextMaterialContent, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -211,15 +211,18 @@ test("B1 B3 SKP-10: an Assistant round reads an auto assistant-only Skill throug
       { install_id: offer.ref.install_id, skill_id: offer.ref.skill_id, scope: "project", expected_revision, state });
     await setState("auto", 0);
     const work = { work_id: "work-b1", session_id: null, project_ref: h.reference } as never;
-    const readBody = async (named: readonly typeof offer.ref[]) => {
+    const readBody = async (named: readonly typeof offer.ref[], budgeted = true) => {
       const ports = await assistantAuthority(h.host, work, () => new Set(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, named).actions?.("prologue");
       assert.ok(ports);
+      // What the adapter does once the round's model is frozen (D-15): without it the round picks no auto Skill of its own.
+      if (budgeted) ports.budgetSkills?.(skillAutoChars(200_000));
       const read = await ports.invoke({ capability_id: skillCatalogActions.readBodies.capability_id, version: skillCatalogActions.readBodies.version, provider_id: SKILLS_PROVIDER_ID },
         { refs: [offer.ref] }) as { results: Array<{ ok: boolean; reason?: string; body?: string }> };
       return read.results[0]!;
     };
     const auto = await readBody([]);
     assert.deepEqual([auto.ok, auto.body?.includes("先读 references/template.md")], [true, true], "the round reads its own auto Skill's body");
+    assert.deepEqual([(await readBody([], false)).reason], ["over_limit"], "a round with no budget reads no auto Skill of its own choice");
     // SKL-02 D-15: once the Runtime hands the round its model's budget, the round's own reads are held to it, and the answer says how many were cut.
     const budgeted = await assistantAuthority(h.host, work, () => new Set(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, []).actions?.("prologue");
     assert.ok(budgeted?.budgetSkills, "the Assistant's round client takes its model's budget");

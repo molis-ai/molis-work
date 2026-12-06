@@ -16,13 +16,13 @@ const input = { id, expected_version: { type: "integer", minimum: 1, description
 const source = object({ title: { type: "string", minLength: 1, maxLength: 200 }, url: { type: "string", maxLength: 2000 } }, ["title"]);
 
 type LandingInput = Omit<PagesLandingWrite, "mode"> & { id: string; expected_version: number };
-type LandingOutput = { document: PagesRecord; change_id: string };
+type LandingOutput = { document: PagesRecord; change_id?: string };
 
 function define(document: ActionSchema, mode: PagesLandingMode, version: number, verb: string, describe: string, positions: readonly ItemAttachPosition[]): ActionDefinition<LandingInput, LandingOutput> {
   return createActionDefinition<LandingInput, LandingOutput>(`pages.landing.${mode}`, "local_write", { title: verb, description: describe,
     audiences: ["user", "workflow", "agent", "mcp"], permissions: ["pages:write"], subject_kinds: ["pages_document"],
-    input_schema: object(mode === "quote" ? { ...input, source } : input), output_schema: object({ document, change_id: id }),
-    invalidates: ["self", "search"], result_subject: { id: "document.id", revision: "document.version" },
+    input_schema: object(mode === "quote" ? { ...input, source } : input), output_schema: object({ document, change_id: id }, ["document"]),
+    invalidates: [], result_subject: { id: "document.id", revision: "document.version" },
     attach: { attach_id: mode, item_kind: "pages_document", positions, title: "文档", verb, describe, material_field: "text" },
     undo: { capability_id: "pages.revert", version: 1, input: { change_id: "change_id" } } }, version);
 }
@@ -50,7 +50,7 @@ export function createPagesLandingHandlers(actions: ReturnType<typeof definePage
         const landing = moved ? { ...write, anchor: end, head: end, mode: (mode === "replace" ? "insert" : mode) as PagesLandingMode } : { ...write, mode: mode as PagesLandingMode };
         const body = landPagesText(before.body, landing) as PagesRecord["body"];
         const document = store.update(pageId, { body });
-        return { document, change_id: store.keepChange(before, document) };
+        return before.version === document.version ? { document } : { document, change_id: store.keepChange(before, document) };
       });
     },
   }));

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 
 import { PAGES_CLIENT_FACTORY_SCRIPT, pagesManifest } from "@molis-ai/molis-work-plugin-pages";
+import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { fakeLifetime } from "./fixtures/fake-client-lifetime.js";
 import { pagesHost } from "./fixtures/pages-host.js";
 import { chinesePagePacks, installPageClientText } from "./fixtures/page-text-packs.js";
@@ -98,7 +99,7 @@ async function mounted(t: TestContext, initial: Doc[], options: { discard?: (doc
         emptyDoc: () => EMPTY, canShow: () => true,
         bindComments: () => async () => {}, mountPagesLanding: () => ({ report() {} }), // This fixture tests discard; real comments are covered by the editor/browser regressions.
         mount: (_host: unknown, given: EditorConfig) => { config = given; editorBody = given.doc; change = given.onChange; return { id: "editor" }; },
-        setDoc: (_editor: unknown, doc: unknown) => { editorBody = doc; }, getDoc: () => editorBody, editedBlocks: () => [],
+        setDoc: (_editor: unknown, doc: unknown) => { editorBody = doc; }, absorb: (_editor: unknown, _sent: unknown, saved: unknown) => { editorBody = saved; }, getDoc: () => editorBody, editedBlocks: () => [],
       },
     },
   });
@@ -108,7 +109,7 @@ async function mounted(t: TestContext, initial: Doc[], options: { discard?: (doc
     calls.push({ method, path: parsed.pathname, body, keepalive: init?.keepalive });
     if (parsed.pathname === "/api/board") return json({ goals: [] });
     if (parsed.pathname === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages") {
-      if (method === "GET") return json({ documents: [...store.values()], folders: [] });
+      if (method === "GET") return json({ items: [...store.values()], next_cursor: null });
       created += 1;
       const doc: Doc = { id: `N${created}`, title: String(body.title ?? (body.template_id ? "周报模板" : "未命名文档")), body: body.body ?? (body.template_id ? text("模板正文") : EMPTY), version: 1, goal_id: "", artifact_version: 0,
         ...(body.template_id ? options.template : {}) };
@@ -121,6 +122,7 @@ async function mounted(t: TestContext, initial: Doc[], options: { discard?: (doc
       store.set(doc.id, doc);
       return json({ documents: [doc] });
     }
+    if (method === "GET" && parsed.pathname.endsWith("/pages/folders")) return json({ items: [], next_cursor: null });
     if (parsed.pathname.includes("/folders/") && parsed.pathname.endsWith("/delete")) return json({ ok: true });
     const [, id, action] = /^\/api\/plugins\/94020ba8-1177-4976-a21a-f2ee58b702e2\/pages\/([^/]+)(?:\/(.+))?$/.exec(parsed.pathname) ?? [];
     const current = store.get(decodeURIComponent(id ?? ""));
@@ -145,12 +147,15 @@ async function mounted(t: TestContext, initial: Doc[], options: { discard?: (doc
   }) as typeof fetch;
   const restoreText = installPageClientText("zh", chinesePagePacks("pages"));
   const factory = Function(`return (${PAGES_CLIENT_FACTORY_SCRIPT})`)() as (host: ReturnType<typeof pagesHost>) => void;
+  let onRefresh: (event: RefreshEvent) => void | Promise<void>;
   // The frame's shared confirmation box, answering yes: its request (when it has one) runs first, as in the page.
-  factory(pagesHost(lifetime, { confirmBox: async (_dialog: unknown, _ok: unknown, run?: () => Promise<unknown>) => { await run?.(); return true; } }));
+  factory(pagesHost(lifetime, { onRefresh(handler: typeof onRefresh) { onRefresh = handler; return () => {}; },
+    confirmBox: async (_dialog: unknown, _ok: unknown, run?: () => Promise<unknown>) => { await run?.(); return true; } }));
   await flush();
   const fire = async (event: ReturnType<typeof click>) => { await workbench.listeners.click!(event); await flush(); };
   return {
     store, calls, titleInput, note, fire, parts, lifetime,
+    refresh: (target?: RefreshEvent["target"], signal = new AbortController().signal) => onRefresh({ trigger: target ? "invalidated" : "manual", target, signal }),
     editor: () => editorBody,
     aiResult: async (input: { title: string; text: string }) => { await config!.onCreateFromAi({ ...input, request_id: crypto.randomUUID() }, () => true); await flush(); },
     /** The person types: the editor and title change, and the 400 ms autosave runs unless `wait` is false (it is still pending). */
@@ -185,6 +190,42 @@ async function mounted(t: TestContext, initial: Doc[], options: { discard?: (doc
   };
 }
 const existing = (id: string, title: string, body: unknown = EMPTY): Doc => ({ id, title, body, version: 4, goal_id: "", artifact_version: 0 });
+
+test("113-6 Pages reads only the named document, discards a revoked read and preserves an unsaved title and body", async t => {
+  const a = existing("A", "Original", text("original")), b = existing("B", "Other");
+  const page = await mounted(t, [a, b]);
+  try {
+    await page.fire(click("button[data-page-id]", { pageId: a.id }));
+    const target = { topics: ["self"], subjects: [{ kind: "pages_document", id: a.id }] } as const;
+    const start = page.calls.length;
+    await page.refresh({ topics: ["view:comments"], subjects: target.subjects });
+    await page.refresh({ topics: ["self"], subjects: [{ kind: "pages_generation", id: "receipt" }] });
+    assert.equal(page.calls.length, start);
+    const remote = { ...a, title: "Remote", body: text("remote"), version: a.version + 1 };
+    page.store.set(a.id, remote);
+    const originalFetch = globalThis.fetch;
+    const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), abort = new AbortController();
+    globalThis.fetch = async () => { started.resolve(); await release.promise; return json({ document: remote }); };
+    const pending = Promise.resolve(page.refresh(target, abort.signal));
+    await started.promise;
+    abort.abort(); release.resolve();
+    await Promise.allSettled([pending]);
+    globalThis.fetch = originalFetch;
+    assert.deepEqual([page.titleInput.value, page.editor()], [a.title, a.body]);
+
+    await page.refresh(target);
+    assert.deepEqual(page.calls.slice(start).map(call => call.path.split("/").at(-1)), [a.id]);
+    assert.deepEqual([page.titleInput.value, page.editor()], [remote.title, remote.body]);
+    await page.write({ title: "My draft", body: text("my words") }, false);
+    page.store.set(a.id, { ...remote, title: "Remote again", version: remote.version + 1 });
+    await page.refresh(target);
+    assert.deepEqual([page.titleInput.value, page.editor()], ["My draft", text("my words")]);
+    assert.ok(page.note.textContent, "the person can see the document was changed elsewhere");
+    await page.write({});
+    assert.equal(page.store.get(a.id)?.title, "My draft");
+    assert.equal(page.note.textContent, "", "the hint clears after the draft is saved against the new revision");
+  } finally { page.restore(); }
+});
 
 test("LOGIC-02 and LOGIC-03 unsaved edits are stored before a star, a folder change, or the placement bar moving the open document", async t => {
   const page = await mounted(t, [{ ...existing("OLD", "原稿"), folder_id: "f1" } as Doc & { folder_id: string }]);

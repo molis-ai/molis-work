@@ -124,10 +124,10 @@ for (const remote of [false, true]) test(`QEA-70: selecting a document while rea
   assert.equal(await f.frame.evaluate("selectionRace.saveFailed === true"), false);
   const saved = f.read();
   assert.equal(saved.title, "Draft typed while opening another document");
-  // The draft's own pause and the switch each send it (the second waits behind the first); every save lands, none refused.
+  // Autosave and switching may send the same draft. Both succeed, and only the first changes the stored revision.
   const saves = await f.frame.evaluate<number>("selectionRace.saves");
   assert.ok(saves >= 1);
-  assert.equal(saved.version, before.version + saves);
+  assert.equal(saved.version, before.version + 1);
   const text = JSON.stringify(saved.body);
   if (remote) assert.ok(text.includes("Remote body stays") && !text.includes("Original body"), "the save kept the body the other writer made after the read");
   else assert.match(text, /Original body/);

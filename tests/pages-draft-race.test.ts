@@ -170,8 +170,9 @@ test("Pages 切换文档会先保存离开的草稿，旧响应不能把新正�
     const payload = init?.body ? JSON.parse(String(init.body)) as { title?: string; body?: string } : {};
     if (init?.method === "POST") posts.push({ url: parsed.pathname, body: payload });
     if (parsed.pathname === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages" && (!init?.method || init.method === "GET")) {
-      return json({ documents: [...documents.values()], folders: [] });
+      return json({ items: [...documents.values()], next_cursor: null });
     }
+    if (parsed.pathname.endsWith("/pages/folders")) return json({ items: [], next_cursor: null });
     if (parsed.pathname === "/api/board") return json({ goals: [] });
     const id = decodeURIComponent(parsed.pathname.split("/").pop() || "");
     if (parsed.pathname.endsWith("/promote")) return json({ error: "promote should not run" }, 500);
@@ -332,7 +333,8 @@ test("Pages 保存失败时不发布、不关闭、不切走草稿", async () =>
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
     const parsed = new URL(url, "http://pages.test");
     calls.push(`${init?.method || "GET"} ${parsed.pathname}`);
-    if (parsed.pathname === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages" && (!init?.method || init.method === "GET")) return json({ documents, folders: [] });
+    if (parsed.pathname === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages" && (!init?.method || init.method === "GET")) return json({ items: documents, next_cursor: null });
+    if (parsed.pathname.endsWith("/pages/folders")) return json({ items: [], next_cursor: null });
     if (parsed.pathname === "/api/board") return json({ goals: [] });
     if (init?.method === "POST" && parsed.pathname === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/A") return json({ error: "磁盘满了" }, 500);
     if (parsed.pathname.endsWith("/promote")) return json({ document: documents[0], artifact: { artifact_id: "wrong", version: 1 } });

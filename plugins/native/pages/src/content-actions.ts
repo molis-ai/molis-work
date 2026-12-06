@@ -5,9 +5,14 @@ import { pagesActions, PAGES_SUBJECT_KIND } from "./actions.js";
 import { nodeFromUnknown, pagesNodeJSON } from "./schema.js";
 import { nodesToMarkdown } from "./to-markdown.js";
 import { blocksFromMarkdown } from "./paste-markdown.js";
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { PagesRecord } from "./contract.js";
 
-export const pagesContentActions = defineWorkflowContentActions({ id: "pages", title: "Pages", icon: "note", create: { title: "文档", title_text: { key: "pages.create.kind-title" } }, subject_kind: PAGES_SUBJECT_KIND,
+const content = defineWorkflowContentActions({ id: "pages", title: "Pages", icon: "note", create: { title: "文档", title_text: { key: "pages.create.kind-title" } }, subject_kind: PAGES_SUBJECT_KIND,
   read_permissions: ["pages:read"], write_permissions: ["pages:write"] });
+// The nested business write reports the documents it actually committed, including on partial handoffs.
+export const pagesContentActions = { ...content, receive: { ...content.receive, action: { ...content.receive.action, invalidates: [] } },
+  create: { ...content.create!, action: { ...content.create!.action, invalidates: [] } } };
 
 /** The content protocol translates to the same business actions as HTTP and MCP. */
 export function createPagesContentHandlers(actions: BoundActionClient) {
@@ -23,7 +28,16 @@ export function createPagesContentHandlers(actions: BoundActionClient) {
   };
   const ref = (page: { id: string; title: string }) => ({ subject: { kind: PAGES_SUBJECT_KIND, id: page.id }, title: page.title });
   return bindWorkflowContentHandlers(pagesContentActions, {
-    list: async caller => (await invoke(pagesActions.list, {}, caller)).documents.map(page => ({ item_id: page.id, title: page.title, caption: "Pages", at: page.updated_at })),
+    list: async caller => {
+      const items = [];
+      let cursor: string | null = null;
+      do {
+        const page: Page<PagesRecord> = await invoke(pagesActions.list, { cursor }, caller);
+        for (const doc of page.items) items.push({ item_id: doc.id, title: doc.title, caption: "Pages", at: doc.updated_at });
+        cursor = page.next_cursor;
+      } while (cursor !== null);
+      return items;
+    },
     read: async ({ item_id }, caller) => {
       const { document: page } = await invoke(pagesActions.get, { id: item_id }, caller);
       const nodes: Array<Parameters<typeof nodesToMarkdown>[0][number]> = [];

@@ -4,7 +4,9 @@ import type { UiSideContext, UiPageMessage } from "@molis-ai/molis-work-contract
 import type { PagesCommentThread } from "./contract.js";
 import type { CommentSideHost, CommentDraft, CommentElements, CommentOpening, CommentCommandResult, PendingCommentCommand } from "./comment-browser-types.js";
 import { commentErrorMessage } from "./comment-browser-types.js";
-import { firstCharacters } from "./browser/dom.js";
+import { firstCharacters, statusOf } from "./browser/dom.js";
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { readAllPages } from "./browser/read-pages.js";
 
 /** Side document client. Drafts and pending sends are keyed by project, document and thread. */
 export function mountComments(host: CommentSideHost): void {
@@ -22,15 +24,15 @@ export function mountComments(host: CommentSideHost): void {
   const draft=(): CommentDraft=>savedDraft(draftKey()) ?? (saved[draftKey()]={body:'',ai:false,reply_to:null,request_id:crypto.randomUUID()});
   const persist=()=>{try{localStorage.setItem(key,JSON.stringify(saved));}catch{error(uiText.text('pages.comments.draft-unsaved'));}};
   const error=(text: string)=>{q('error').textContent=text||'';q('error').hidden=!text;q('reload').hidden=!text;};
-  const request=async<T>(address: string,body?: object): Promise<T>=>{
+  const request=async<T>(address: string,body?: object,signal?: AbortSignal): Promise<T>=>{
     const url=address+(address.includes('?')?'&':'?')+'project_id='+encodeURIComponent(project);
-    return molisWorkRequest<T>(url,{...(body===undefined?{}:{body}),fallback:uiText.text('pages.error.request')});
+    return molisWorkRequest<T>(url,{...(body===undefined?{}:{body}),signal,fallback:uiText.text('pages.error.request')});
   };
   const pagePath=(id: string)=>host.pluginRoute('/pages/'+encodeURIComponent(id)+'/comments');
   const button=(label: string,fn: ()=>void)=>{const node=document.createElement('button');node.type='button';node.className='mw-btn mw-btn--ghost';node.textContent=label;node.addEventListener('click',fn);return node;};
   const needsSave=()=>!!context?.unsaved&&!(draft().ai&&draft().includeDraft&&draft().anchor?.kind!=='text');
   const paintDraft=()=>{
-    const d=draft();q('draft').value=d.body;q('ai').setAttribute('aria-pressed',String(d.ai));
+    const d=draft();if(q('draft').value!==d.body)q('draft').value=d.body;q('ai').setAttribute('aria-pressed',String(d.ai));
     q('reply').hidden = !d.reply_to;
     q('reply').textContent = d.reply_to ? uiText.text('pages.comments.reply-cancel') : '';
     q('form').hidden=mode!=='comments'||!context;
@@ -66,11 +68,19 @@ export function mountComments(host: CommentSideHost): void {
     if(thread)choose(thread.thread_id);else fresh(value.mark_id,value.excerpt);
     q('draft').focus();
   };
-  const load=async()=>{
+  const load=async(signal?: AbortSignal)=>{
     if(!context)return;const id=context.object_ref.id,seq=++loadSeq;
-    try{const data=await request<{threads: PagesCommentThread[]}>(pagePath(id));if(seq!==loadSeq||context?.object_ref.id!==id)return;
-      threads=data.threads;loaded=id;if(!active)active=threads[0]?.thread_id||crypto.randomUUID();rememberActive();paint();applyOpening();
-    }catch(e){if(seq===loadSeq)error(commentErrorMessage(e));}
+    try{
+      const items = await readAllPages(pagePath(id), path => request<Page<PagesCommentThread>>(path, undefined, signal), signal);
+      if(signal?.aborted||seq!==loadSeq||context?.object_ref.id!==id)return;
+      const top=q('discussion').scrollTop;
+      threads=items;loaded=id;if(!active)active=threads[0]?.thread_id||crypto.randomUUID();rememberActive();paint();
+      q('discussion').scrollTop=top;applyOpening();
+    }catch(e){
+      if(signal?.aborted||seq!==loadSeq||context?.object_ref.id!==id)return;
+      if(statusOf(e)===403||statusOf(e)===404){threads=[];loaded=null;paint();}
+      error(commentErrorMessage(e));
+    }
   };
   // A comment is at most 20000 characters (comment-actions.ts, comments-store.ts). A maxlength attribute counts UTF-16 units and stopped 🟢 (two units) at 10000, so the box is cut here, to whole characters, before the draft reads it.
   q('draft').addEventListener('input',()=>{const d=draft(),area=q('draft');if(area.value.length>20000){const chars=[...area.value];if(chars.length>20000)area.value=chars.slice(0,20000).join('');}d.body=area.value;q('send').disabled=busy||needsSave()||!d.body.trim();delete d.message_id;d.request_id=crypto.randomUUID();persist();});
@@ -112,30 +122,53 @@ export function mountComments(host: CommentSideHost): void {
     const waiting={resolve,reject,timeout,page:context!.object_ref.id,value,epoch};commands.set(request_id,waiting);ask(request_id,waiting);
   });
   q('locate').addEventListener('click',()=>{const thread=threads.find(t=>t.thread_id===active);if(thread)void command({kind:'focus-mark',mark_id:thread.anchor.mark_id}).catch(e=>error(commentErrorMessage(e)));});
-  const notes=async()=>{
+  const notes=async(signal?: AbortSignal,preserveDrafts=false)=>{
     const id=context?.object_ref.id,seq=++notesSeq;if(!id)return;
-    try{const data=await command({kind:'notes'});if(seq!==notesSeq||context?.object_ref.id!==id)return;q('notes').replaceChildren();
+    try{const data=await command({kind:'notes'});if(signal?.aborted||seq!==notesSeq||context?.object_ref.id!==id||mode!=='notes')return;
+      const container=q('notes');
+      if((preserveDrafts||signal)&&[...container.querySelectorAll('textarea')].some(area=>document.activeElement===area||Object.hasOwn(saved,area.dataset.draftKey!)))return;
+      const top=container.scrollTop;
+      container.replaceChildren();
       if(!data.notes.length){const hint=document.createElement('p');hint.textContent=uiText.text('pages.comments.no-notes');q('notes').append(hint);}
       for(const note of data.notes){const label=document.createElement('label'),title=document.createElement('span'),area=document.createElement('textarea');title.textContent=note.text||uiText.text('pages.comments.blank-block');area.className='mw-input';area.rows=2;const noteKey='note:'+id+':'+data.version+':'+note.index;area.value=(saved[noteKey] as string|undefined)??note.note;area.maxLength=20000;area.addEventListener('input',()=>{saved[noteKey]=area.value;persist();});
+        area.dataset.draftKey=noteKey;
         label.append(title,area,button(uiText.text('pages.comments.save-note'),()=>{void command({kind:'save-note',index:note.index,version:data.version,note:area.value}).then(()=>{delete saved[noteKey];persist();return notes();}).catch(e=>error(commentErrorMessage(e)));}),button(uiText.text('pages.comments.discuss'),()=>{void command({kind:'discuss-note',index:note.index,version:data.version}).catch(e=>error(commentErrorMessage(e)));}));q('notes').append(label);}
-    }catch(e){if(seq===notesSeq&&context?.object_ref.id===id)error(commentErrorMessage(e));}
+      container.scrollTop=top;
+    }catch(e){if(!signal?.aborted&&seq===notesSeq&&context?.object_ref.id===id)error(commentErrorMessage(e));}
   };
   const paintMode=()=>{for(const node of root.querySelectorAll<HTMLElement>('[data-comment-mode]'))node.setAttribute('aria-pressed',String(node.dataset.commentMode===mode));q('discussion').hidden=mode!=='comments';q('notes').hidden=mode!=='notes';q('form').hidden=mode!=='comments'||!context;};
-  for(const node of root.querySelectorAll<HTMLElement>('[data-comment-mode]'))node.addEventListener('click',()=>{mode=node.dataset.commentMode!;paintMode();if(mode==='notes')void notes();});
+  for(const node of root.querySelectorAll<HTMLElement>('[data-comment-mode]'))node.addEventListener('click',()=>{mode=node.dataset.commentMode!;paintMode();if(mode==='notes')void notes(undefined,true);else void load();});
   host.messages.listen(message=>{
     const data=message as UiPageMessage & { context_epoch: number; context: UiSideContext|null; target: CommentOpening; request_id: string; object_id: string; stale?: boolean; error?: string } & CommentCommandResult;
     if(data?.type==='molis:side-context'){
-      if(data.context_epoch<epoch)return;const id=context?.object_ref.id;context=data.context;epoch=data.context_epoch;
+      if(data.context_epoch<epoch)return;const id=context?.object_ref.id,revision=context?.revision;context=data.context;epoch=data.context_epoch;
       if(context?.plugin_id!=='94020ba8-1177-4976-a21a-f2ee58b702e2')context=null;
       q('title').textContent=context?.object_ref.title||uiText.text('pages.comments.pick-doc');q('notes').hidden=!context||mode!=='notes';q('discussion').hidden=!context||mode!=='comments';q('form').hidden=!context||mode!=='comments';
       if(id!==context?.object_ref.id){notesSeq++;active=context?activePages[context.object_ref.id]||'':'';loaded=null;threads=[];handed=false;error('');q('notes').replaceChildren();if(context){paint();void load();if(mode==='notes')void notes();}}
-      else if(context){paintDraft();applyOpening();for(const [request_id,waiting] of commands)if(waiting.stale&&waiting.page===context.object_ref.id)ask(request_id,waiting);}
-    }else if(data?.type==='molis:side-shown'&&data.target){opening=data.target;applyOpening();}
+      else if(context){paintDraft();applyOpening();for(const [request_id,waiting] of commands)if(waiting.stale&&waiting.page===context.object_ref.id)ask(request_id,waiting);
+        if(mode==='notes'&&!context.unsaved&&revision!==context.revision)void notes(undefined,true);}
+    }else if(data?.type==='molis:side-shown'&&data.target){
+      opening=data.target;
+      if(opening.page_id===context?.object_ref.id&&loaded!==opening.page_id)void load();else applyOpening();
+    }
     else if(data?.type==='molis:side-context-result'){
       const waiting=commands.get(data.request_id);if(!waiting||waiting.page!==data.object_id)return;
       if(data.stale){if(waiting.epoch<epoch)ask(data.request_id,waiting);else waiting.stale=true;return;}
       commands.delete(data.request_id);clearTimeout(waiting.timeout);data.error?waiting.reject(new Error(data.error)):waiting.resolve(data);
     }
   });
+  const scope=host.mountPluginClient?.(root);
+  const off=host.onRefresh?.(async ({signal,target})=>{
+    const id=context?.object_ref.id;
+    if(!id||signal.aborted)return;
+    if(target?.topics&&!target.topics.some(topic=>topic==='self'||topic==='view:comments'))return;
+    if(target?.subjects&&!target.subjects.some(subject=>subject.kind==='pages_document'&&subject.id===id))return;
+    if(mode==='comments')await load(signal);
+    else {
+      loaded=null;
+      if(!target?.topics||target.topics.includes('self'))await notes(signal);
+    }
+  });
+  if(off)scope?.own(off);
   host.messages.send({type:'molis:side-ready'});
 }

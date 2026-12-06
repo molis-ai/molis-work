@@ -29,9 +29,9 @@ export function takeSearchHits(
 }
 
 export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
-  const { translate: readText, setMobileView, noteSearchActivity, openTabItem, openPlugin, openPluginRecord, expandDirectory, askAssistant, route, projectId, itemTabs: ITEM_TABS, records, pageClient } = host;
-  // \`home\`: the Home's project list (BL-041). No project is open there, so the person's own content is the one scope, every hit
-  // opens in its own space (a Home-level record in the personal space), and there are no tools or quick actions to switch to.
+  const { translate: readText, setMobileView, noteSearchActivity, openTabItem, openPlugin, openPluginRecord, expandDirectory, askAssistant, showToast, route, projectId, itemTabs: ITEM_TABS, records, pageClient } = host;
+  // \`home\`: the Home's project list (BL-041). No project is open there: every hit opens in its own space (a Home-level record in the
+  // personal space), and there are no tools or quick actions to switch to.
   const home = Boolean(host.home);
   const dialog = document.querySelector("[data-global-search-dialog]");
   const form = document.querySelector("[data-global-search-form]");
@@ -48,11 +48,18 @@ export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
   const takeSearchHits = ${takeSearchHits.toString()};
   // The palette lives on project pages; a page served from one database without a catalog (the fixture server) is a project page without a catalog id.
   const hasProject = Boolean(projectId) || document.body.hasAttribute("data-board-view");
-  // In the personal space everything is personal: “this project” would be the same thing twice.
-  const scopes = hasProject && projectId !== ${JSON.stringify(PERSONAL_SPACE_PROJECT_ID)} ? ["all", "project", "personal"] : ["personal"];
-  // A hit from another partition can only be the person's own space (search answers nothing else across projects).
-  // A page without a catalog id has no other partitions: its hits are its own, opened in place.
+  // \`everywhere\`: every open project of this Home and the person's own content, the person's reach from ⌘K (BLIND-21). In the personal
+  // space and on the project list everything else is personal: “this project” would be the same thing twice, or nothing.
+  const scopes = hasProject && projectId !== ${JSON.stringify(PERSONAL_SPACE_PROJECT_ID)} ? ["everywhere", "project", "personal"] : ["everywhere", "personal"];
+  // A hit from another partition (the personal space or another project) opens in its own space. A page without a catalog id has no
+  // other partitions: its hits are its own, opened in place.
   const away = (hit) => home || (Boolean(hit.project_id) && Boolean(projectId) && hit.project_id !== projectId);
+  // Which view of a plugin opens a kind of record in place and answers \`open-record\` (its \`record_kinds\`).
+  const RECORD_VIEWS = Object.fromEntries(JSON.parse(document.querySelector("script[data-plugin-directory]")?.textContent || "[]")
+    .filter((entry) => entry.record_views).map((entry) => [entry.id, entry.record_views]));
+  // A hit opened in another space is handed to that space's page through this tab's session: the record and its matched words never
+  // ride in the address.
+  const LANDING = "molis-work:search-landing";
   let scope = (() => { try { const saved = sessionStorage.getItem("molis-work:search-scope"); return scopes.includes(saved) ? saved : scopes[0]; } catch { return scopes[0]; } })();
   let hits = [];
   let workItems = [];
@@ -70,7 +77,7 @@ export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
   let pendingRender = false;
   let composing = false;
   let lastTrigger = null;
-  const emptyResults = (query = "") => ({ query, status: query ? "loading" : "idle", hits: [], sources: [], next: null, error: "" });
+  const emptyResults = (query = "") => ({ query, status: query ? "loading" : "idle", hits: [], sources: [], projects: [], next: null, error: "" });
   let remote = emptyResults();
   let requestSeq = 0, opening = 0;
   let debounce = null;
@@ -105,10 +112,17 @@ export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
     }
     return groups;
   };
+  // Where an away hit lives, named on its group: the personal space (not on the project list, where it is the person's own), or the project.
+  const placeOf = (hit) => {
+    if (!away(hit) || !hit.project_id) return "";
+    if (hit.project_id === ${JSON.stringify(PERSONAL_SPACE_PROJECT_ID)}) return home ? "" : globalThis.t.text("workbench.global-search.personal-space");
+    return (remote.projects || []).find((project) => project.project_id === hit.project_id)?.title || globalThis.t.text("workbench.global-search.another-project");
+  };
   const remoteGroups = () => {
     const byPlugin = new Map();
     for (const hit of remote.hits) {
-      const label = (hit.plugin_title || hit.plugin_id) + (away(hit) && !home ? " · " + globalThis.t.text("workbench.global-search.personal-space") : "");
+      const place = placeOf(hit);
+      const label = (hit.plugin_title || hit.plugin_id) + (place ? " · " + place : "");
       if (!byPlugin.has(label)) byPlugin.set(label, []);
       byPlugin.get(label).push({ kind: "hit", id: hit.subject.id, title: hit.title, plugin: label, hit });
     }
@@ -117,12 +131,17 @@ export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
   const statusMessage = (query) => {
     if (notice) return ["", notice];
     if (remote.status === "error") return ["failed", remote.error || globalThis.t.text("workbench.global-search.search-unavailable-right-now-try-again-shortly")];
-    if (!query) return ["", hasProject ? globalThis.t.text("workbench.global-search.search-everything-project-personal-space-jump-tool-name") : home ? globalThis.t.text("workbench.global-search.search-personal") : globalThis.t.text("workbench.global-search.search-personal-content-jump-tool-name")];
+    if (!query) return ["", globalThis.t.text(scope === "everywhere" ? (home ? "workbench.global-search.search-all-projects-personal" : "workbench.global-search.search-all-projects-personal-jump-tool-name")
+      : scope === "project" ? "workbench.global-search.search-project-jump-tool-name"
+      : home ? "workbench.global-search.search-personal" : "workbench.global-search.search-personal-content-jump-tool-name")];
     if (remote.status === "loading" && !remote.hits.length) return ["running", globalThis.t.text("workbench.global-search.searching")];
     const indexing = remote.sources.filter((source) => source.state === "indexing").map((source) => source.title);
     if (indexing.length) return ["indexing", globalThis.t.text("workbench.global-search.building-search-index-list", { list: indexing.join(globalThis.t.text("common.list.separator")) })];
     const failing = remote.sources.filter((source) => ["failed", "stale", "unavailable"].includes(source.state));
     if (failing.length) return ["partial", globalThis.t.text("workbench.global-search.some-content-can-t-be-searched-right-now-list", { list: failing.map((source) => source.reason ? globalThis.t.text("workbench.global-search.unsearchable-source", { title: source.title, reason: source.reason }) : source.title).join(globalThis.t.text("common.list.separator")) })];
+    // A project that is not open is not woken for a keystroke: say which ones were left out, so opening one is the person's choice.
+    const closed = (remote.projects || []).filter((project) => !project.searched).map((project) => project.title);
+    if (closed.length) return ["", globalThis.t.text("workbench.global-search.closed-projects-not-searched-list", { list: closed.join(globalThis.t.text("common.list.separator")) })];
     return ["", ""];
   };
   const paintSelection = () => {
@@ -234,7 +253,7 @@ export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
       const result = await request("/api/search/query", { query, scope, limit: 20, ...(append && remote.next ? { cursor: remote.next } : {}) });
       if (seq !== requestSeq || !dialog.open) return;
       const merged = append ? [...remote.hits, ...result.hits.filter((hit) => !remote.hits.some((known) => known.hit_id === hit.hit_id))] : result.hits;
-      remote = { query, status: "done", hits: merged, sources: result.sources || [], next: result.next_cursor, error: "" };
+      remote = { query, status: "done", hits: merged, sources: result.sources || [], projects: result.projects || [], next: result.next_cursor, error: "" };
       render();
       if (interaction) { presented = true; interaction.presented(hits.map(subjectOf), { scope, more: append }); }
       // The first index is still being built: ask again shortly, while the person is still looking.
@@ -262,13 +281,15 @@ export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
     if (returnTo?.nodeType === 1) lastTrigger = returnTo;
     if (dialog.open) dialog.close();
   };
-  // After the owner opened the object, bring the matched words into view in whichever pane shows it.
+  // The workbench's own documents: this page and the side panel's panes (workbench pages of this origin). A plugin's page is a frame of
+  // its own that the shell never reads; it is asked with \`open-record\` instead.
+  const documents = () => [document, ...[...document.querySelectorAll('#side-panel iframe[data-pane-owner="side"]')].map((frame) => { try { return frame.contentDocument; } catch { return null; } }).filter(Boolean)];
+  // After the owner opened the object in a surface the workbench draws, bring the matched words into view in whichever pane shows it.
   // \`report(stage)\`: the surface came into view, the words were brought into view, or, after five seconds, only the surface or nothing.
   const locate = (surface, text, report) => {
     const needle = String(text || "").trim().toLowerCase();
     const started = Date.now();
     let seen = false;
-    const documents = () => [document, ...[...document.querySelectorAll('#side-panel iframe[data-pane-owner="side"]')].map((frame) => { try { return frame.contentDocument; } catch { return null; } }).filter(Boolean)];
     const attempt = () => {
       for (const doc of documents()) {
         const stageRoot = pageClient?.(surface)?.searchRoot;
@@ -324,14 +345,50 @@ export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
     else openPlugin?.(surface);
     mobileDocument();
   };
-  // The same rule as in place, but in the object's own space: a tab for item surfaces, the plugin's list row for record surfaces.
-  const openElsewhere = (project, target, title) => {
-    const url = new URL("/projects/" + encodeURIComponent(project) + "/", location.origin);
-    url.searchParams.set("openPlugin", target.surface);
-    if (!ITEM_TABS.includes(target.surface) && RECORD_ROWS.includes(target.surface)) url.searchParams.set("openRecord", target.id);
-    else if (ITEM_TABS.includes(target.surface)) { url.searchParams.set("openItem", target.id); if (title) url.searchParams.set("openTitle", title); }
-    location.assign(url.pathname + url.search);
+  // A plugin view listing the kind in \`record_kinds\` was opened on that view; hand it the record and the matched words (\`open-record\`,
+  // which its frame claims once it is drawn) and let the page show and mark them itself. A record the page did not show gets one quiet line.
+  const askRecord = (surface, view, request, report) => {
+    const started = Date.now();
+    const reply = (shown) => {
+      if (!shown) { report("failed"); showToast?.(globalThis.t.text("workbench.global-search.record-not-shown")); return; }
+      report("visible");
+      if (request.text) report("highlighted");
+    };
+    const tick = () => {
+      const claimed = documents().some((doc) => !doc.dispatchEvent(new CustomEvent("molis-work:open-record", { cancelable: true, detail: { surface, view, request, reply } })));
+      if (claimed) return;
+      if (Date.now() - started > 5000) { reply(false); return; }
+      setTimeout(tick, 150);
+    };
+    setTimeout(tick, 120);
   };
+  const openHere = (target, kind, title, text, report) => {
+    const view = Object.hasOwn(RECORD_VIEWS, target.surface) && Object.hasOwn(RECORD_VIEWS[target.surface], kind) ? RECORD_VIEWS[target.surface][kind] : "";
+    if (!view) { openTarget(target, kind, title); locate(target.surface, text, report); return; }
+    expandDirectory?.(target.surface);
+    openPlugin?.(target.surface, view);
+    mobileDocument();
+    askRecord(target.surface, view, { kind, id: target.id, ...(text ? { text } : {}), reason: "search" }, report);
+  };
+  // The object's own space opens it the same way, on arrival: the page is addressed by project only, and the record and its words
+  // wait in this tab's session for that page to take them.
+  const openElsewhere = (project, target, kind, title, text) => {
+    try { sessionStorage.setItem(LANDING, JSON.stringify({ project, target: { surface: target.surface, id: target.id }, kind, title, text, at: Date.now() })); }
+    catch { /* Without the session the space opens at its start. */ }
+    location.assign("/projects/" + encodeURIComponent(project) + "/");
+  };
+  // Only the top page of the space it names takes it (a side pane shares this tab's session).
+  const landed = (() => {
+    if (home || !projectId || window !== window.top) return null;
+    try {
+      const landing = JSON.parse(sessionStorage.getItem(LANDING) || "null");
+      if (!landing || landing.project !== projectId) return null;
+      sessionStorage.removeItem(LANDING);
+      // A hand-off is for the navigation it started; one left behind by a page that never arrived opens nothing later.
+      return Math.abs(Date.now() - Number(landing.at)) < 60000 && typeof landing.target?.surface === "string" && typeof landing.target?.id === "string" ? landing : null;
+    } catch { return null; }
+  })();
+  if (landed) setTimeout(() => requestAnimationFrame(() => openHere(landed.target, String(landed.kind || ""), String(landed.title || ""), String(landed.text || ""), () => {})), 0);
   const activate = async (item) => {
     if (!item) return;
     const attempt = ++opening;
@@ -367,12 +424,10 @@ export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
       if (!target) return;
       chosen?.locate("requested", subject, undefined, { away: away(hit) });
       chosen?.locate("loading", subject, undefined, { away: away(hit) });
-      if (away(hit)) { openElsewhere(hit.project_id || ${JSON.stringify(PERSONAL_SPACE_PROJECT_ID)}, target, opened.title || hit.title); return; }
-      requestAnimationFrame(() => {
-        openTarget(target, hit.subject.kind, opened.title || hit.title);
-        locate(target.surface, hit.locator?.field !== "title" ? hit.locator?.text : "",
-          (stage) => chosen?.locate(stage, subject, stage === "failed" ? "failed" : undefined, { surface: target.surface }));
-      });
+      const text = hit.locator?.field !== "title" ? String(hit.locator?.text || "") : "";
+      if (away(hit)) { openElsewhere(hit.project_id || ${JSON.stringify(PERSONAL_SPACE_PROJECT_ID)}, target, hit.subject.kind, opened.title || hit.title, text); return; }
+      requestAnimationFrame(() => openHere(target, hit.subject.kind, opened.title || hit.title, text,
+        (stage) => chosen?.locate(stage, subject, stage === "failed" ? "failed" : undefined, { surface: target.surface })));
     } catch (error) {
       if (!current()) return;
       notice=error;

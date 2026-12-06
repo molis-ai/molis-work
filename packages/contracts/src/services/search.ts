@@ -28,8 +28,12 @@ export const SEARCH_PROVIDER_UNAVAILABLE = {
   recoveryAction: "change_provider",
 } as const;
 
-/** `all` is the caller's project plus personal content; a caller without a project only has personal content. */
-export type SearchScope = "project" | "personal" | "all";
+/**
+ * `all` is the caller's project plus personal content; a caller without a project only has personal content. `everywhere` is `all`
+ * plus every other project of this Home that is open now; only the local person acting directly reaches it (the workbench's ⌘K,
+ * BLIND-21), and any other caller (an agent, workflow, MCP client, plugin page or background task) is refused `actions.forbidden` (C-11).
+ */
+export type SearchScope = "project" | "personal" | "all" | "everywhere";
 export interface SearchQueryRequest {
   query: string;
   scope?: SearchScope;
@@ -70,11 +74,19 @@ export interface SearchSourceStatus {
 }
 /** complete: every source is current; partial: results are valid but some source failed, is stale or still indexing; indexing: nothing indexed yet. */
 export type SearchQueryStatus = "complete" | "partial" | "indexing" | "empty_scope";
+/** One other project of this Home in an `everywhere` answer; `searched: false` when it is not open, so nothing of it was searched. */
+export interface SearchProjectReach {
+  project_id: string;
+  title: string;
+  searched: boolean;
+}
 export interface SearchQueryResponse {
   status: SearchQueryStatus;
   hits: SearchHit[];
   next_cursor: string | null;
   sources: SearchSourceStatus[];
+  /** `everywhere` only: the other projects, by name (the personal space is not one of them). */
+  projects?: SearchProjectReach[];
 }
 export interface SearchOpenRequest { hit_id: string }
 export type SearchOpenResponse =
@@ -114,7 +126,7 @@ export interface SearchRebuildResponse { cleared: number; sources: SearchSourceS
 const text = { type: "string" };
 const nullableText = { type: ["string", "null"] };
 const token = { type: "string", minLength: 1, maxLength: 64, pattern: "^[a-zA-Z0-9_.:-]+$" };
-const scope = { enum: ["project", "personal", "all"] };
+const scope = { enum: ["project", "personal", "all", "everywhere"] };
 const sourceStatus = { type: "object", properties: { plugin_id: text, title: text, scope: { enum: ["project", "personal"] },
   state: { enum: ["ready", "indexing", "stale", "failed", "unavailable", "disabled"] }, reason: nullableText, indexed_at: nullableText, entries: { type: "integer", minimum: 0 } },
   required: ["plugin_id", "title", "scope", "state", "reason", "indexed_at", "entries"] };
@@ -156,7 +168,8 @@ export const searchActions = {
     input_schema: { type: "object", properties: { query: { type: "string", minLength: 1, pattern: "\\S" }, scope,
       kinds: { type: "array", items: token }, plugins: { type: "array", items: token }, cursor: nullableText,
       limit: { type: "integer", minimum: 1 } }, required: ["query"] },
-    output_schema: { type: "object", properties: { status: { enum: ["complete", "partial", "indexing", "empty_scope"] }, hits: { type: "array", items: hit }, next_cursor: nullableText, sources },
+    output_schema: { type: "object", properties: { status: { enum: ["complete", "partial", "indexing", "empty_scope"] }, hits: { type: "array", items: hit }, next_cursor: nullableText, sources,
+      projects: { type: "array", items: { type: "object", properties: { project_id: text, title: text, searched: { type: "boolean" } }, required: ["project_id", "title", "searched"] } } },
       required: ["status", "hits", "next_cursor", "sources"] } } } as ActionDefinition<SearchQueryRequest, SearchQueryResponse>,
   open: { capability_id: "search.open", version: 1, operation: "query", action: { ...metadata, permissions: [SEARCH_READ_PERMISSION],
     title: "打开搜索结果", description: "按原提供方重新核对搜索结果的对象仍存在且可读，返回当前打开位置；对象已删除时说明并移出索引。不修改业务数据。",

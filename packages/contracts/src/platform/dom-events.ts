@@ -91,7 +91,7 @@ export const PAGE_STATE_OWNERS = {
     state: "Where the objects on the page live (project, personal, Home) and the shared dialogs that use, move, copy or convert them.",
   },
   "tab-workspace": {
-    files: ["apps/workbench/src/scripts/client/tab-workspace.ts", "apps/workbench/src/scripts/client/tab-workspace-panes.ts", "apps/workbench/src/scripts/client/tab-workspace-places.ts", "apps/workbench/src/scripts/client/tab-workspace-plugins.ts", "apps/workbench/src/scripts/client/system-tabs.ts", "apps/workbench/src/side-view-document.ts", "apps/workbench/src/plugin-document-shell.ts", "apps/workbench/src/browser/plugin-frame/view.ts"],
+    files: ["apps/workbench/src/scripts/client/tab-workspace.ts", "apps/workbench/src/scripts/client/tab-workspace-panes.ts", "apps/workbench/src/scripts/client/tab-workspace-places.ts", "apps/workbench/src/scripts/client/tab-workspace-plugins.ts", "apps/workbench/src/scripts/client/system-tabs.ts", "apps/workbench/src/side-view-document.ts", "apps/workbench/src/plugin-document-shell.ts", "apps/workbench/src/browser/plugin-frame/view.ts", "apps/workbench/src/browser/plugin-frame/open-record.ts"],
     state: "The open tabs and panes of the work area and of the right side (whether it is open, its tabs, the current one and its width: `side`, per project), the current place, and which item each plugin surface has been asked to show (a plugin's side tab is its own document, which asks its one surface the same way).",
   },
   "settings-directory": {
@@ -336,6 +336,11 @@ export const DOM_EVENTS = [
     name: "molis-work:return-settled", kind: "announcement", owner: "settings-return", on: "document",
     detail: "{ return_id, status }: ready, not_ready, ended (removed with no outcome: expired, or the person left the place), or refused (it never opened: no settings or no trips in this document)",
     summary: "A return trip settled or ended; the frame host waiting on it claims it inside the dispatch. It hands nothing over itself. After a start the owner sends it once more for each settled trip still waiting. Only on the outer document.",
+  },
+  {
+    name: "molis-work:open-record", kind: "request", owner: "tab-workspace", on: "document",
+    detail: "{ surface, view?, request: OpenRecordRequest, reply(shown: boolean) }",
+    summary: "Hand a record to the plugin view that opens its kind in place (the view's `record_kinds`): the shell's `open-record`. Sent by the search palette after it opened that view, on the workbench's own documents (the page and its side panes). Cancelable: the visible frame of that surface (and view) calls preventDefault to claim it, waits for its page to be ready, passes only kind, id, plain matched text and reason through its port, and calls reply with the page's answer from host.onOpenRecord (false when the page did not show it, has no handler or goes away). An ask nobody claimed is sent again until the view is drawn. The shell never reads the page's document (BLIND-21).",
   },
   {
     name: "molis-work:select-item", kind: "announcement", owner: "tab-workspace", on: "element",

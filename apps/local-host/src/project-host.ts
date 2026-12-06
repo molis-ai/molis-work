@@ -392,6 +392,8 @@ export class MolisWorkLocalHost {
         knownProjects: async () => this.catalogRunner
           ? [...await this.catalogRunner({ homeDirectory: home }, catalog => catalog.listPartitions().map(project => project.project_id)),
             ...this.host.projects().map(project => project.project_id)] : null,
+        catalogProjects: async () => this.catalogRunner
+          ? this.catalogRunner({ homeDirectory: home }, catalog => catalog.listPartitions().map(project => ({ project_id: project.project_id, title: project.display_name }))) : [],
         openPersonalSpace: async () => {
           const space = this.catalogRunner ? await this.catalogRunner({ homeDirectory: home }, catalog => catalog.listPartitions().find(project => isPersonalSpace(project))) : undefined;
           if (!space) return undefined;

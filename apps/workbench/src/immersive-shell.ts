@@ -313,21 +313,21 @@ export function renderWorkspaceChrome(_primitives: ImmersiveShellPrimitives, chr
 export { renderProjectHome } from "./project-home.js";
 
 /**
- * The workbench search dialog. `personal`: the project list's variant (BL-041), where the person's own content is the one
- * scope, so it has no scope switch, and ⌘K stays with the project filter, so the field does not offer it.
+ * The workbench search dialog. `home`: the project list's variant (BL-041), where no project is open, so there is no 「仅本项目」, and
+ * ⌘K stays with the project filter, so the field does not offer it. 「全部」 is every open project and the person's own content (BLIND-21).
  */
-export function renderGlobalSearchOverlay({ icon }: Pick<ImmersiveShellPrimitives, "icon">, options: { personal?: boolean } = {}): string {
-  const label = options.personal ? uiText("workbench.immersive-shell.search-personal") : uiText("workbench.immersive-shell.search-project");
-  const scopes = options.personal ? "" : `<div class="global-search-scopes" data-global-search-scopes role="group" aria-label="${uiText("workbench.immersive-shell.search-scope")}">
-        <button type="button" class="global-search-scope-option" data-global-search-scope-option="all" aria-pressed="true">${uiText("workbench.immersive-shell.project-personal")}</button>
-        <button type="button" class="global-search-scope-option" data-global-search-scope-option="project" aria-pressed="false">${uiText("workbench.immersive-shell.project")}</button>
+export function renderGlobalSearchOverlay({ icon }: Pick<ImmersiveShellPrimitives, "icon">, options: { home?: boolean } = {}): string {
+  const label = options.home ? uiText("workbench.immersive-shell.search-everywhere") : uiText("workbench.immersive-shell.search-project");
+  const scopes = `<div class="global-search-scopes" data-global-search-scopes role="group" aria-label="${uiText("workbench.immersive-shell.search-scope")}">
+        <button type="button" class="global-search-scope-option" data-global-search-scope-option="everywhere" aria-pressed="true">${uiText("workbench.immersive-shell.everywhere")}</button>
+        <button type="button" class="global-search-scope-option" data-global-search-scope-option="project" aria-pressed="false"${options.home ? " hidden" : ""}>${uiText("workbench.immersive-shell.project")}</button>
         <button type="button" class="global-search-scope-option" data-global-search-scope-option="personal" aria-pressed="false">${uiText("workbench.immersive-shell.personal-2")}</button>
       </div>`;
   return `<dialog class="global-search-dialog" data-global-search-dialog aria-label="${label}">
     <form class="global-search-shell" data-global-search-form>
-      <div class="global-search-field">${icon("search")}<input class="global-search-query" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="global-search-results" data-global-search placeholder="${uiText("workbench.immersive-shell.search")}" aria-label="${label}" autocomplete="off" enterkeyhint="search">${options.personal ? "" : "<kbd>⌘K</kbd>"}<button type="button" class="mw-btn mw-btn--ghost mw-btn--icon-only" data-global-search-close aria-label="${uiText("common.control.close")}">${icon("x")}</button></div>
+      <div class="global-search-field">${icon("search")}<input class="global-search-query" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="global-search-results" data-global-search placeholder="${uiText("workbench.immersive-shell.search")}" aria-label="${label}" autocomplete="off" enterkeyhint="search">${options.home ? "" : "<kbd>⌘K</kbd>"}<button type="button" class="mw-btn mw-btn--ghost mw-btn--icon-only" data-global-search-close aria-label="${uiText("common.control.close")}">${icon("x")}</button></div>
       ${scopes}
-      <p class="global-search-scope" data-global-search-status role="status" aria-live="polite">${options.personal ? label : uiText("workbench.immersive-shell.search-everything-project-personal-space-jump-tool-name")}</p>
+      <p class="global-search-scope" data-global-search-status role="status" aria-live="polite">${options.home ? label : uiText("workbench.immersive-shell.search-all-projects-personal-jump-tool-name")}</p>
       <div id="global-search-results" class="global-search-body" data-global-search-results role="listbox" aria-label="${uiText("workbench.immersive-shell.search-results")}"></div>
     </form>
   </dialog>`;

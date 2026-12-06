@@ -179,19 +179,8 @@ test("ASC-59 logging in again to an MCP service makes a new connection, then mov
   assert.equal(await page.evaluate(`${move}?.textContent.includes('换到这条') ?? false`), false, "the switch is not offered again once it has run");
   assert.equal(await page.evaluate(`document.activeElement === ${resultOf(NEW)}`), true, "the removed button leaves the focus on the result");
   assert.equal(seen.filter(request => request.url.endsWith("/switch")).length, 1);
-  // Removing asks once first, saying what it cuts off; nothing is removed until the person confirms, and cancel puts the choices back (N2).
-  const role = await page.evaluate<string | null>(`${resultOf(NEW)}.getAttribute('role')`);
+  // Removing the superseded old connection is one-step (D-16): the new replacement is already active.
   await page.evaluate(`${buttonIn(NEW, "移除旧连接")}.click()`);
-  await page.wait(`${resultOf(NEW)}.textContent.includes('移除原来那条「旧 Notion」后，还在用它的地方会断开。已知 2 处没换过来。')`);
-  assert.deepEqual(await page.evaluate(`[...${resultOf(NEW)}.querySelectorAll('button')].map(button => button.textContent)`), ["取消", "确认移除"]);
-  await page.evaluate(`${buttonIn(NEW, "取消")}.click()`);
-  await page.wait(`${resultOf(NEW)}.textContent.includes('换过去 1 处，2 处没换')`);
-  assert.deepEqual(await page.evaluate(`[...${resultOf(NEW)}.querySelectorAll('button')].map(button => button.textContent)`), ["移除旧连接", "留着"]);
-  assert.equal(await page.evaluate(`${resultOf(NEW)}.getAttribute('role')`), role, "ASC-79 M2: cancel puts back the result's role with its words");
-  await page.evaluate(`${buttonIn(NEW, "移除旧连接")}.click()`);
-  await page.wait(`${buttonIn(NEW, "确认移除")}`);
-  assert.equal(seen.filter(request => request.url.endsWith("/manage")).length, 0);
-  await page.evaluate(`${buttonIn(NEW, "确认移除")}.click()`);
   const removed = await next();
   assert.deepEqual([removed.url, JSON.parse(removed.body)], [`/api/settings/connectors/connections/${OLD}/manage`, { action: "remove", expected_revision: "rev-1111" }]);
   setStage("removed");
@@ -217,11 +206,6 @@ test("ASC-59 when nothing counted uses the old connection, the page says what it
   assert.equal(await page.evaluate(`${resultOf(NEW)}.querySelector('li')`), null, "what could not be read is not listed as a use (N3)");
   assert.equal(await page.evaluate(`${resultOf(NEW)}.querySelector('.mw-btn--primary')`), null, "nothing to move: no switch is offered");
   assert.deepEqual(await page.evaluate(`[...${resultOf(NEW)}.querySelectorAll('button')].map(button => button.textContent)`), ["移除旧连接", "留着"]);
-  await page.evaluate(`${buttonIn(NEW, "移除旧连接")}.click()`);
-  await page.wait(`${resultOf(NEW)}.textContent.includes('移除原来那条「旧 Notion」后，还在用它的地方会断开。')`);
-  assert.doesNotMatch(await text(page, resultOf(NEW)), /已知/, "no known count when none was found");
-  await page.evaluate(`${buttonIn(NEW, "取消")}.click()`);
-  await page.wait(`${resultOf(NEW)}.textContent.includes('能查的地方里，没有查到用它的。')`);
   await page.evaluate(`${buttonIn(NEW, "留着")}.click()`);
   await page.wait(`${resultOf(NEW)}.textContent.includes('原来那条「旧 Notion」留着，两条连接都能用')`);
   assert.equal(await page.evaluate(`document.activeElement === ${resultOf(NEW)}`), true, "the removed buttons leave the focus on the result");

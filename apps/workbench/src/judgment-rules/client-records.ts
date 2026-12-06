@@ -196,6 +196,7 @@ export const FUNCTIONS_CLIENT_RECORDS_PART = `  /** The form as it was last fill
     rec.primitive, rec.subject_kinds, rec.scene_map, rec.action_map, rec.primitive === "choice" ? rec.criteria.map(({ description: _said, ...option }) => option) : rec.criteria]);
   const persistDraft = async (savingId, body, revision) => {
     if (sel?.id === savingId) sayStatus("workbench.client-records.saving");
+    const previous = savedBody ? { ...savedBody } : null;
     try {
       const payload = await write("POST", "/api/functions/" + encodeURIComponent(savingId), body);
       const saved = payload.function;
@@ -213,6 +214,14 @@ export const FUNCTIONS_CLIENT_RECORDS_PART = `  /** The form as it was last fill
       renderPreview(sel); paintTrial(sel);
       if (usesChanged) void paintUses(sel);
       showNote("", false);
+      if (previous && Object.keys(body).length > 0 && typeof offerUndoAction === "function") {
+        const revert = Object.fromEntries(Object.keys(body).map((key) => [key, previous[key]]));
+        offerUndoAction(globalThis.t.text("workbench.client-records.saved"), sel.name || "", async () => {
+          const undone = await write("POST", "/api/functions/" + encodeURIComponent(savingId), revert);
+          await loadList();
+          remember(undone.function);
+        });
+      }
       return sel;
     } catch (error) {
       if (sel?.id === savingId) {

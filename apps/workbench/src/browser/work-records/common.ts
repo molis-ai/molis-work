@@ -36,7 +36,6 @@ export interface WorkRecordsState {
   space: ObservationSpaceView | null;
   coverage: ObservationCoverageGetOutput | null;
   busy: boolean;
-  draftPeriod: ObservationRetentionMode | null;
   editingRem: boolean;
   remDraftGb: number;
   cleanupDone: ObservationCleanupResult | null;

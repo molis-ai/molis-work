@@ -97,6 +97,7 @@ export function renderAuthorizationSettings(
         </div>
       </details>
     </div>
+    <template data-authorization-group-template>${renderSettingsSection({ title: "", body: "", className: "up-perm-group" })}</template>
     <p class="up-foot-note">${icon("lock")}<span>${escapeHtml(text("floor-note"))}</span></p>
   </section>`;
 }
@@ -272,10 +273,13 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
       const rows = shown.filter(i => groupKindOf(i) === grp);
       if (!rows.length) continue;
       renderedGroups++;
-      const section = el("section", "mw-settings-section up-perm-group");
+      const tpl = root.querySelector("template[data-authorization-group-template]");
+      const section = tpl.content.firstElementChild.cloneNode(true);
       section.dataset.authorizationGroup = grp;
-      section.append(el("h2", "mw-settings-section__title", text(titleKey)));
-      const card = el("div", "mw-settings-section__rows up-perm-card");
+      const heading = section.querySelector("h2");
+      if (heading) heading.textContent = text(titleKey);
+      const card = section.querySelector("div");
+      if (card) card.classList.add("up-perm-card");
       for (const item of rows) {
         const rowEl = el("div", "up-grant authorization-row");
         rowEl.dataset.authorizationRow = identity(item);
@@ -309,7 +313,6 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
         card.append(rowEl);
       }
       if (noteKey) card.append(el("p", "up-grant-note", text(noteKey)));
-      section.append(card);
       list.append(section);
     }
     const isEmpty = renderedGroups === 0;

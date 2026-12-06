@@ -127,7 +127,11 @@ export function createArrivalShell(p: ArrivalShellPrimitives) {
   return { titlebar, bar, document, caption, wordmark: () => renderWordmark() };
 }
 
-/** The same workbench document and account controls, without opening an anonymous business Home. */
+/**
+ * The same workbench document and account controls, without opening an anonymous business Home. This document only stands in
+ * for the address while the account is not there yet (signing in, switching, not ready), so 「重试」 opens the address again: a
+ * navigation to a fresh entry document with a fresh page proof, never a reuse of the one a failed attachment may have spent.
+ */
 export function renderPersonalAccountEntry(controlToken: string, message?: string,
   locale: Pick<ReturnType<typeof createWorkbenchLocale>, "htmlLang"> = createWorkbenchLocale(() => "zh"), nativeBootstrap = "", installationLogin = false, environmentName?: "dev" | "test", appearance?: WorkbenchAppearance): string {
   return renderWorkbenchDocument({lang: locale.htmlLang(), title: "Molis Work",
@@ -137,7 +141,7 @@ export function renderPersonalAccountEntry(controlToken: string, message?: strin
       <main class="arrival-stage"><section class="mw-empty">
       <button type="button" data-unified-account-link hidden></button>
       <p role="status" data-account-entry-status>${escapeHtml(message ?? (installationLogin ? "" : uiText.text("workbench.shell.opening-sign-in")))}</p><button class="mw-btn mw-btn--secondary" type="button" data-account-entry-retry${message ? "" : " hidden"}>${escapeHtml(uiText.text("common.control.retry"))}</button></section></main></div>${renderShellEnvironmentBadge(environmentName)}
-      <script>${UI_REQUEST_CLIENT_SCRIPT}${message ? `document.querySelector('[data-account-entry-retry]').onclick=()=>location.reload();` : installationLogin ? ACCOUNT_CLIENT_SCRIPT : `
+      <script>${UI_REQUEST_CLIENT_SCRIPT}${message ? `document.querySelector('[data-account-entry-retry]').onclick=()=>location.replace(location.pathname+location.search);` : installationLogin ? ACCOUNT_CLIENT_SCRIPT : `
       (() => {
         const status=document.querySelector('[data-account-entry-status]'),retry=document.querySelector('[data-account-entry-retry]');
         const start=async()=>{
@@ -162,7 +166,7 @@ export function renderPersonalAccountEntry(controlToken: string, message?: strin
           } catch(error) { molisWorkRequest.show(status,error);retry.hidden=false; }
         };
         const open=()=>navigator.locks?navigator.locks.request('molis-account-entry',start):start();
-        retry.onclick=()=>location.reload();void open();
+        retry.onclick=()=>location.replace(location.pathname+location.search);void open();
       })();`}</script>`});
 }
 

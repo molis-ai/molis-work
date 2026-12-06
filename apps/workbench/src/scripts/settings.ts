@@ -18,6 +18,7 @@ import { WEB_SERVICE_SETTINGS_SCRIPT } from "./settings-web-service.js";
 import { FUNCTIONS_SETTINGS_CLIENT_SCRIPT } from "../judgment-rules/settings-client.js";
 import { CONNECTORS_SETTINGS_CLIENT_SCRIPT } from "./connectors-settings.js";
 import { SETTINGS_VIEW_HEIGHT_CLIENT_SCRIPT } from "./settings-view-height.js";
+import { SETTINGS_REREAD_CLIENT_SCRIPT } from "./settings-reread.js";
 
 export const RUNTIME_PLAN_CLIENT_SCRIPT = `
   (() => {
@@ -35,7 +36,8 @@ export const RUNTIME_PLAN_CLIENT_SCRIPT = `
     const errorBox = dialog.querySelector("[data-runtime-plan-error]");
     const toast = document.querySelector("[data-settings-toast], [data-toast]");
     let activePlan = null;
-    let reloadOnClose = false;
+    // The settings page whose runtime a confirmed plan changed: it is read again when the preview closes.
+    let changedPage = null, planButton = null;
     const showToast = (text) => {
       if (!toast) return;
       toast.textContent = text; toast.dataset.mwState = "done"; toast.classList.remove("is-error");
@@ -44,7 +46,9 @@ export const RUNTIME_PLAN_CLIENT_SCRIPT = `
     };
     const closeDialog = () => {
       dialog.close();
-      if (reloadOnClose) location.reload();
+      const changed = changedPage;
+      changedPage = null;
+      if (changed) void globalThis.molisWorkRereadSettings?.(changed);
     };
     dialog.querySelectorAll("[data-runtime-plan-close]").forEach((button) => button.addEventListener("click", closeDialog));
     confirmInput?.addEventListener("change", () => {
@@ -53,10 +57,11 @@ export const RUNTIME_PLAN_CLIENT_SCRIPT = `
     document.addEventListener("click", async (event) => {
       const button = event.target.closest("[data-runtime-plan]");
       if (!button) return;
+      planButton = button;
       const runtimeId = button.dataset.runtimePlan;
       const action = button.dataset.runtimeAction;
       activePlan = null;
-      reloadOnClose = false;
+      changedPage = null;
       title.textContent = globalThis.t.text("workbench.settings.preparing-connection-preview");
       message.textContent = globalThis.t.text("workbench.settings.molis-work-checking-current-runtime-config-read-only");
       changes.innerHTML = "";
@@ -97,7 +102,7 @@ export const RUNTIME_PLAN_CLIENT_SCRIPT = `
         changes.innerHTML = "<li><strong>" + escapeText(globalThis.t.text("workbench.settings.done")) + "</strong><div><p>" + escapeText(result.message) + "</p></div></li>";
         confirmRow.hidden = true;
         applyButton.hidden = true;
-        reloadOnClose = true;
+        changedPage = planButton;
         showToast(result.message);
       } catch (error) {
         if (error.body?.message) errorBox.textContent = error.body.message; else molisWorkRequest.show(errorBox, error);
@@ -148,7 +153,7 @@ document.addEventListener('submit', async event => {
 });
 `;
 
-export const SETTINGS_CLIENT_SCRIPT = PLUGIN_SETTINGS_EDITOR + SKILL_SETTINGS_CLIENT_SCRIPT + KIT_SETTINGS_LOADER_SCRIPT + CHARACTERS_SETTINGS_LOADER_SCRIPT + MODEL_SETTINGS_CLIENT_SCRIPT + WEB_SERVICE_SETTINGS_SCRIPT + PROJECT_SETTINGS_CLIENT_SCRIPT + RUNTIME_PLAN_CLIENT_SCRIPT + CONNECTORS_SETTINGS_CLIENT_SCRIPT + PROMPT_SETTINGS_CLIENT_SCRIPT + ASSISTANT_SETTINGS_CLIENT_SCRIPT + LOCAL_DIRECTORY_SETTINGS_CLIENT_SCRIPT + WEB_SEARCH_SETTINGS_CLIENT_SCRIPT + MEMORY_SETTINGS_CLIENT_SCRIPT + AGENT_DIAGNOSTICS_CLIENT_SCRIPT + SETTINGS_UPDATE_CLIENT_SCRIPT + `
+export const SETTINGS_CLIENT_SCRIPT = SETTINGS_REREAD_CLIENT_SCRIPT + PLUGIN_SETTINGS_EDITOR + SKILL_SETTINGS_CLIENT_SCRIPT + KIT_SETTINGS_LOADER_SCRIPT + CHARACTERS_SETTINGS_LOADER_SCRIPT + MODEL_SETTINGS_CLIENT_SCRIPT + WEB_SERVICE_SETTINGS_SCRIPT + PROJECT_SETTINGS_CLIENT_SCRIPT + RUNTIME_PLAN_CLIENT_SCRIPT + CONNECTORS_SETTINGS_CLIENT_SCRIPT + PROMPT_SETTINGS_CLIENT_SCRIPT + ASSISTANT_SETTINGS_CLIENT_SCRIPT + LOCAL_DIRECTORY_SETTINGS_CLIENT_SCRIPT + WEB_SEARCH_SETTINGS_CLIENT_SCRIPT + MEMORY_SETTINGS_CLIENT_SCRIPT + AGENT_DIAGNOSTICS_CLIENT_SCRIPT + SETTINGS_UPDATE_CLIENT_SCRIPT + `
 ` + pluginSettingsClients() + FUNCTIONS_SETTINGS_CLIENT_SCRIPT + MCP_ACCESS_CLIENT_SCRIPT + SYNC_SETTINGS_CLIENT_SCRIPT + WORK_RECORDS_SETTINGS_LOADER_SCRIPT + SETTINGS_VIEW_HEIGHT_CLIENT_SCRIPT;
 
 
@@ -193,10 +198,11 @@ export const PROJECT_GUIDANCE_CLIENT_SCRIPT = `
       if (applied === "edit" && before) return { path: guidancePath(entry.guidance_id), body: { action: "edit", kind: before.kind, content: before.content } };
       return null;
     };
-    // The page reloads after a write; the receipt, and its undo, are shown once after that.
-    const remember = (text, undo) => {
+    // After a write this page is read again in place; the new page's binding shows the receipt, and its undo, once.
+    const remember = async (text, undo) => {
       try { sessionStorage.setItem(receiptKey, JSON.stringify({ text, undo })); } catch { /* The write stands without its receipt. */ }
-      location.reload();
+      saving = false;
+      await globalThis.molisWorkRereadSettings?.(form);
     };
     const openEditor = (mode, guidanceId = "", trigger = null) => {
       if (saving) return;
@@ -319,7 +325,7 @@ export const PROJECT_GUIDANCE_CLIENT_SCRIPT = `
           body: { action: isAdd ? undefined : mode, kind: kindInput.value, content, reason },
           fallback: globalThis.t.text("workbench.settings.could-not-save-project-guidance-check-input-try"),
         });
-        remember(copyReceipt(mode), undoFor(mode, result.entry, before));
+        await remember(copyReceipt(mode), undoFor(mode, result.entry, before));
       } catch (error) {
         molisWorkRequest.show(errorBox, error);
         errorBox.hidden = false;

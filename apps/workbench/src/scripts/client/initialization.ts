@@ -414,7 +414,8 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
         || parent?.closest("[data-work-surface]") || holder?.parentElement !== restartWorkspace
         || !holder?.matches("[data-surface-pool], [data-tab-panes], [data-tab-exclusive]")) return;
       button.disabled = true;
-      try { await molisWorkRequest(route("/api/plugins/" + encodeURIComponent(pluginId) + "/" + operation), { body: {}, fallback: globalThis.t.text("workbench.initialization.couldn-t-change-plugin-state") }); location.reload(); }
+      // Started again, the plugin's stage becomes what the server draws now, in place (no page reload).
+      try { await molisWorkRequest(route("/api/plugins/" + encodeURIComponent(pluginId) + "/" + operation), { body: {}, fallback: globalThis.t.text("workbench.initialization.couldn-t-change-plugin-state") }); await pluginMembership.restored(stage); }
       catch (error) { const note = button.nextElementSibling; if (error.status === 409 && typeof error.body?.state?.message === "string") error.message = error.body.state.message; molisWorkRequest.show(note, error); note.hidden = false; button.disabled = false; }
     });
     document.addEventListener("submit", async (event) => {

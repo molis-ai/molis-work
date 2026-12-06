@@ -3061,7 +3061,6 @@
     "workbench.context-onboarding.reads-up-20-email-bodies-never-reads-attachments": "読み取るのは最大20通のメール本文のみです。添付ファイルは読み取らず、メールを送信することもありません。",
     "workbench.context-onboarding.reauthorization-required": "再許可が必要です",
     "workbench.context-onboarding.refresh-preview": "プレビューを更新",
-    "workbench.context-onboarding.reload": "再読み込み",
     "workbench.context-onboarding.remove": "削除",
     "workbench.context-onboarding.remove-source": "{name}を削除",
     "workbench.context-onboarding.request-failed-try-again": "リクエストに失敗しました。再度お試しください。",

@@ -573,8 +573,10 @@ test("RAC-612 RAC-613 RAC-614 the served client ignores forged controls, shows a
   }
 
   refuse = false;
-  await navigate(() => click(button)); // The production listener, not the test, calls location.reload().
+  await evaluate("window.__samePage = true");
+  await click(button); // The stage becomes the one the server draws now, in place.
   await waitFor(`!document.querySelector(${JSON.stringify(stage)}) && !!document.querySelector('[data-work-surface="form"]')`);
+  assert.equal(await evaluate("window.__samePage"), true, "restarted in place, not reloaded");
   assert.equal(platform.runtime.get(installId).state, "running");
   const form = await pluginFrameBrowser(t, browser, "form");
   await form.waitFor("!!document.querySelector('[data-form-new]')");
@@ -588,7 +590,7 @@ test("RAC-612 RAC-613 RAC-614 the served client ignores forged controls, shows a
   await reloadPage();
   await click('[data-plugin-strip] [data-plugin-id="form"]');
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(button)}).dataset.projectPluginRestart`), "release-quarantine");
-  await navigate(() => click(button));
+  await click(button);
   await waitFor(`!document.querySelector(${JSON.stringify(stage)})`);
   assert.equal(platform.runtime.get(installId).state, "running");
   assert.deepEqual(requests.at(-1), { url: `/projects/${projectId}/api/plugins/${encodeURIComponent(FORM_PLUGIN_ID)}/release-quarantine`, method: "POST", token: pageProof });

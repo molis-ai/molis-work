@@ -607,6 +607,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     if (message.type === "skill-pick") { pickSkill(message); return; }
     if (["ui", "link", "refresh-shell", "print", "download"].includes(message.type) && (!root.isConnected || !visible())) return;
     if (message.type === "refresh-shell") {
+      // Kept: `UiPageView.refreshShell()` is a public contract whose whole-shell reload and S-47 once-per-frame cooldown are asserted (D0124).
       if (claimReload()) location.reload();
       return;
     }

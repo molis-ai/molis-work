@@ -6,7 +6,7 @@ import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pageConfirmAnswerer } from "./fixtures/page-dialog-answers.js";
 import { markNativeWindow } from "./fixtures/native-window.js";
 
-test("PG-026-S4-03 demo sample warning remains visible until manual refresh and normal success still reloads", { timeout: 60_000 }, async t => {
+test("PG-026-S4-03 demo sample warning stays until the person reads on, and the page is read again in place after reading on and after a rebuild", { timeout: 60_000 }, async t => {
   const browser = await openGoalBrowser(t, "empty");
   if (!browser) return;
   const { origin, homeDirectory, sessionId, command, evaluate, waitFor, click, navigate, setViewport } = browser;
@@ -30,16 +30,23 @@ test("PG-026-S4-03 demo sample warning remains visible until manual refresh and 
     const projects = await (await fetch(origin + "/api/settings/projects")).json() as { projects: Array<{ project_id: string }> };
     assert.equal(projects.projects.length, 1);
     await writeFile(catalog, saved);
-    await navigate(() => click('[data-demo-error] a'));
-    assert.equal(await evaluate("document.querySelector('[data-demo-action=create]')"), null);
+    // Reading on reads the settings page again where it stands: no navigation, the page's own marker survives.
+    await evaluate("window.__samePage = true");
+    await click('[data-demo-error] a');
+    await waitFor("!document.querySelector('[data-demo-action=create]')");
+    assert.equal(await evaluate("window.__samePage"), true, "read again in place, not reloaded");
     const projectId = projects.projects[0]!.project_id;
     assert.ok((await (await fetch(origin + "/api/settings/projects")).json() as { projects: Array<{ project_id: string }> }).projects.some(project => project.project_id === projectId));
-    await navigate(() => command("Page.navigate", { url: origin + "/settings/projects#" + encodeURIComponent(projectId) }, sessionId));
-    await waitFor("document.querySelector('[data-demo-action=reset]')?.dataset.bound === '1'");
+    // The page read again in place still follows its address: picking the demo by its #fragment shows its pane.
+    await evaluate(`location.hash = ${JSON.stringify("#" + encodeURIComponent(projectId))}`);
+    await waitFor("(() => { const reset = document.querySelector('[data-demo-action=reset]'); return reset?.dataset.bound === '1' && reset.offsetParent !== null; })()");
     // Rebuilding throws the demo's contents away, so the page asks first; the person goes ahead.
     await evaluate(`window.pageConfirmAnswer = () => true; ${pageConfirmAnswerer}`);
-    await navigate(() => click('[data-demo-action="reset"]'));
-    await waitFor("document.querySelector('[data-demo-action=reset]')?.dataset.bound === '1'");
+    // This page belongs to no project, so rebuilding the demo reads the page again in place: no navigation.
+    await evaluate("window.__samePage = true; document.querySelector('[data-demo-action=reset]').dataset.before = '1'");
+    await click('[data-demo-action="reset"]');
+    await waitFor("(() => { const reset = document.querySelector('[data-demo-action=reset]'); return reset?.dataset.bound === '1' && reset.dataset.before !== '1'; })()", 15_000);
+    assert.equal(await evaluate("window.__samePage"), true, "read again in place, not reloaded");
     assert.equal(await evaluate("document.querySelector('[data-demo-error]').hidden"), true);
     assert.equal(await evaluate("document.querySelector('[data-demo-action=reset]').disabled"), false);
   } finally { await writeFile(catalog, saved); }
@@ -108,8 +115,12 @@ test("B27-UI-04 · F-14: project settings persist a rename, cancel deletion safe
   await click('[data-project-rename] input');
   await evaluate("document.querySelector('[data-project-rename] input').select()");
   await command("Input.insertText", { text: "项目的新名称" }, sessionId);
-  await navigate(() => click('[data-project-rename] button[type=submit]'));
-  await waitFor(general, 15_000);
+  // The settings page is read again in place and the project's name around it follows: no navigation.
+  await evaluate("window.__samePage = true");
+  await click('[data-project-rename] button[type=submit]');
+  await waitFor("document.querySelector('[data-project-rename]')?.dataset.projectObservedName === '项目的新名称' && document.querySelector('[data-top-corner] .top-corner-project-name')?.textContent === '项目的新名称'", 15_000);
+  assert.equal(await evaluate("window.__samePage"), true, "renamed in place, not reloaded");
+  assert.equal(await evaluate(general), true);
   assert.equal(await evaluate("document.querySelector('[data-project-rename] input').value"), "项目的新名称");
   // VUX-52 / VUX-56: the dangerous entry has a visible boundary before it asks for confirmation.
   assert.equal(await evaluate(`(() => {

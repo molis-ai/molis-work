@@ -380,7 +380,7 @@ ${CONTEXT_ONBOARDING_BLANK_NAME_PART}
     if (introStep === 'language') return language();
     if (introStep === 'appearance') return appearance();
     if (!journey && !loadError) return {kind:'onboard', view:'loading', step:'', html:'<div class="stage-single"><div class="stage-sheet" data-ob-view="loading"><div class="ob-error-page"><h1 id="ob-title" tabindex="-1">' + globalThis.t.text("workbench.context-onboarding.start-what-re-working") + '</h1><p role="status">' + globalThis.t.text("workbench.context-onboarding.checking-available-sources") + '</p></div></div></div>', bar:{start:exitButton(), center:'', end:''}};
-    if (!journey) return {kind:'onboard', view:'error', step:'', html:'<div class="stage-single"><div class="stage-sheet" data-ob-view="error"><div class="ob-error-page">' + empty({icon:'circle-alert', title:globalThis.t.text("workbench.context-onboarding.onboarding-can-t-open-right-now"), body:failureText(loadError), action:btn({variant:'secondary', size:'md', label:globalThis.t.text("workbench.context-onboarding.reload"), attrs:{'data-action':'reload'}})}) + '</div></div></div>', bar:{start:exitButton(), center:'', end:''}};
+    if (!journey) return {kind:'onboard', view:'error', step:'', html:'<div class="stage-single"><div class="stage-sheet" data-ob-view="error"><div class="ob-error-page">' + empty({icon:'circle-alert', title:globalThis.t.text("workbench.context-onboarding.onboarding-can-t-open-right-now"), body:failureText(loadError), action:btn({variant:'secondary', size:'md', label:globalThis.t.text("common.control.retry"), attrs:{'data-action':'load-again'}})}) + '</div></div></div>', bar:{start:exitButton(), center:'', end:''}};
     if (takeNotice) return takeNotTaken();
     if (journey.requires_reselection) return {kind:'onboard', view:'reselect', step:'sources', left:question(globalThis.t.text("workbench.context-onboarding.continue-work"), journey.error) + (error ? errorLine(error) : ''), right:'<div class="ob-preview">' + empty({icon:'folder', title:globalThis.t.text("workbench.context-onboarding.materials-need-be-chosen-again"), body:globalThis.t.text("workbench.context-onboarding.last-time-s-materials-can-t-be-reused")}) + '</div>', bar:{start:exitButton() + stepsBar('sources'), center:'', end:primary("workbench.context-onboarding.choose-materials-again",'new-journey')}};
     if (journey.adoption) return savingProject();
@@ -774,7 +774,7 @@ ${CONTEXT_ONBOARDING_BLANK_NAME_PART}
     if(action==='blank'||action==='materials-only'){materialsOnly=action==='materials-only';blank=true;error='';render('cx-blank-name');return;}
     if(action==='back'){blank=false;materialsOnly=false;error='';render();return;}
     if(action==='personal'){busy=true;render();try{await saveQueue;const result=await api('/api/onboarding/personal',{});location.assign(result.path);}catch(err){error=keepFailure(err);busy=false;render();}return;}
-    if(action==='reload'){location.reload();return;}
+    if(action==='load-again'){journey=null;loadError='';error='';render();await load();return;}
     if(action==='model'||action==='model-back'||action==='model-save'||action==='model-test'){await globalThis.molisWorkOnboardingModel?.act(action);return;}
     if(action==='take-continue'){location.assign(projectLocation());return;}
     busy=true;error='';b.disabled=true;
@@ -803,11 +803,8 @@ ${CONTEXT_ONBOARDING_BLANK_NAME_PART}
     readConfig().then(latest => { config = latest; if (lastView === 'preview' || lastView === 'materials' || lastView === 'model') render(); }).catch(() => undefined);
   };
   /* ───────── Start ───────── */
-  (async()=>{try{
-    arrival.mountCaption(document.querySelector('.arrival-titlebar > [data-caption]'));
-    const cold = (() => { try { if (sessionStorage.getItem('molis-work:arrived')) return false; sessionStorage.setItem('molis-work:arrived', '1'); return true; } catch { return true; } })();
-    const mark = document.querySelector('.arrival-titlebar [data-wordmark]');
-    if (introStep !== 'opening') { if (cold) arrival.typeWordmark(mark, {pace:'quick', delay:250}); else arrival.settleWordmark(mark); }
+  // The journey is read here, and again in place when the person asks after it could not be read (the error page's 「重试」).
+  const load = async () => {try{
     config=await readConfig();await refreshGrants();
     const id=params.get('journey');
     if(id)journey=await api(contextPath+'/'+encodeURIComponent(id)+projectQuery);else await restart();
@@ -817,6 +814,12 @@ ${CONTEXT_ONBOARDING_BLANK_NAME_PART}
     if(params.get('start')==='blank'||params.get('name')){blank=true;blankName=(params.get('name')||'').trim();}
     const oauth=params.get('oauth');if(oauth==='failed'||oauth==='cancelled'||journey.oauth_status==='failed'){error=journey.error||globalThis.t.text("workbench.context-onboarding.mail-not-connected-yet", { provider: mailAccountTitle(source('mail')) });expanded='mail';}
     render();if(desktop&&oauth&&!globalThis.molisWorkOpenExternalUrl){frame.dataset.screen='onboard';app.innerHTML='<div class="stage-single"><div class="stage-sheet"><div class="ob-error-page">'+empty({icon:oauth==='connected'?'check':'circle-alert',title:oauth==='connected'?globalThis.t.text("common.presentation.state.connected"):globalThis.t.text("workbench.context-onboarding.mail-not-connected-yet", { provider: mailAccountTitle(source('mail')) }),body:globalThis.t.text("workbench.context-onboarding.return-molis-work-import-picks-up-where-was")})+'</div></div></div>';return;}if(journey.oauth_status==='pending'&&globalThis.molisWorkOpenExternalUrl)scheduleAuth(1000);if(journey.phase==='complete'){if(takeHeld()){render();}else location.assign(projectLocation());}else if(!journey.requires_reselection&&(journey.phase==='reading'||journey.phase==='adopting'))await poll();else if(oauth==='connected'&&journey.auto_start)await prepare();
-  }catch(e){loadError=e;error=keepFailure(e);render();}})();
+  }catch(e){loadError=e;error=keepFailure(e);render();}};
+  (async()=>{try{
+    arrival.mountCaption(document.querySelector('.arrival-titlebar > [data-caption]'));
+    const cold = (() => { try { if (sessionStorage.getItem('molis-work:arrived')) return false; sessionStorage.setItem('molis-work:arrived', '1'); return true; } catch { return true; } })();
+    const mark = document.querySelector('.arrival-titlebar [data-wordmark]');
+    if (introStep !== 'opening') { if (cold) arrival.typeWordmark(mark, {pace:'quick', delay:250}); else arrival.settleWordmark(mark); }
+  }catch(e){loadError=e;error=keepFailure(e);render();return;}await load();})();
 })();
 `;

@@ -3121,7 +3121,6 @@
     "workbench.context-onboarding.reads-up-20-email-bodies-never-reads-attachments": "只读取最多 20 封邮件正文，不读取附件，不发送邮件。",
     "workbench.context-onboarding.reauthorization-required": "需要重新授权",
     "workbench.context-onboarding.refresh-preview": "刷新预览",
-    "workbench.context-onboarding.reload": "重新加载",
     "workbench.context-onboarding.remove": "移除",
     "workbench.context-onboarding.remove-source": "移除{name}",
     "workbench.context-onboarding.request-failed-try-again": "请求失败，请重试",

@@ -95,7 +95,7 @@ export const PAGE_STATE_OWNERS = {
     state: "The open tabs and panes of the work area and of the right side (whether it is open, its tabs, the current one and its width: `side`, per project), the current place, and which item each plugin surface has been asked to show (a plugin's side tab is its own document, which asks its one surface the same way).",
   },
   "settings-directory": {
-    files: ["apps/workbench/src/scripts/client/settings-directory.ts", "apps/workbench/src/scripts/home-model-settings.ts", "apps/workbench/src/settings-authorizations.ts", "apps/workbench/src/browser/plugin-frame/child.ts", "apps/workbench/src/browser/plugin-frame/review-permission.ts"],
+    files: ["apps/workbench/src/scripts/client/settings-directory.ts", "apps/workbench/src/scripts/settings-reread.ts", "apps/workbench/src/scripts/home-model-settings.ts", "apps/workbench/src/settings-authorizations.ts", "apps/workbench/src/browser/plugin-frame/child.ts", "apps/workbench/src/browser/plugin-frame/review-permission.ts"],
     state: "The settings area: which global or project settings page is open, and the embedded settings pages inside it, including the standalone Home settings host.",
   },
   "automation-recommendations": {
@@ -351,6 +351,11 @@ export const DOM_EVENTS = [
     name: "molis-work:settings-embed", kind: "announcement", owner: "settings-directory", on: "document",
     detail: "{ root }",
     summary: "A settings page was placed into the settings area; page scripts bind to root.",
+  },
+  {
+    name: "molis-work:settings-reread", kind: "request", owner: "settings-directory", on: "element", bubbles: true, cancelable: true,
+    detail: "{ read? }; the settings area sets read to a promise that settles when the page has been read again",
+    summary: "A settings page that changed something (a rename, a confirmed runtime or service change, a lifted update hold, a saved guidance entry, a demo project) asks to be read again. Raised by `molisWorkRereadSettings` from an element inside the page; the settings area calls preventDefault() and fetches and swaps that one page where it stands (its address and scroll kept, nothing else on the page touched). Not taken, the document is the settings page itself (a Home with no project yet) and its settings content is read again from the same address. It never reloads the page.",
   },
   {
     name: "molis-work:system-view-changed", kind: "announcement", owner: "tab-workspace", on: "document",

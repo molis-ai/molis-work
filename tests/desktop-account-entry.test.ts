@@ -24,7 +24,7 @@ async function openEntry(desktop:boolean, state:Record<string,unknown>, browserS
   runInNewContext(script,{
     document:{documentElement:{dataset:desktop?{nativeDesktop:'true'}:{}},querySelector:(selector:string)=>selector.includes('status')?status:retry},
     molisWorkRequest:request,navigator:{},URL,
-    location:{origin:'http://localhost',replace:(url:string)=>{destinations.push(url);finish();},reload:()=>destinations.push('reload')},
+    location:{origin:'http://localhost',pathname:'/',search:'?desktop=1',replace:(url:string)=>{destinations.push(url);finish();}},
   });
   await done;
   return {calls,destinations,retry};
@@ -55,7 +55,7 @@ test('failed native attachment stays retryable and never starts another account 
   assert.deepEqual(result.destinations,[]);
   assert.equal(result.retry.hidden,false);
   result.retry.onclick?.();
-  assert.deepEqual(result.destinations,['reload'],'retry obtains a fresh document and page proof instead of reusing a revoked entry');
+  assert.deepEqual(result.destinations,['/?desktop=1'],'retry opens the entry address again for a fresh document and page proof instead of reusing a revoked entry');
 });
 test('personal account entry emits optional appearance head',()=>{
   const appearance:WorkbenchAppearance={

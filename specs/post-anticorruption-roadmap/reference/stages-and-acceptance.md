@@ -8,6 +8,8 @@
 
 阶段总览保留各条线的目标与退出条件；实际逐批交付、依赖、可并行项及 UI 要求统一看[执行目录](../spec.md#execution-batches)；要服务端的需求看[服务端批](server-batch.md#server-batch)，不在阶段 0～4 里。
 
+> **2026-12-06 [决定 86](decisions.md#decision-86) 执行硬约束**：① **每批开工前 Step-0 强制拆解与模式评估**（基于当时 `origin/main` 实查代码，按单插件／单独立功能拆小 PR，核清 Hub 排队边界、Wave-0 解耦需求与 `S/L/P/C` 模式，严禁跨插件／跨功能巨型大 PR）；② **阶段总闸（[`57`](batches/57.md)／[`76`](batches/76.md)／[`90`](batches/90.md)）实行非阻塞三步运行**：(1) 切独立验证工作树 `gate/<N>-verify`（`pnpm worktree:new gate-<N> --from origin/main`），**零冻结 `main`**，后续已解耦批次照常经 Merge Queue 合入（`76` 第二步真人观察与阶段 4 并行）；(2) 走查发现的缺陷按单包／单插件主人并发开小修复 PR（`fix/<N>-<pkg>`，Mode S），严禁把跨模块修复塞进闸门 PR；(3) 阻塞修复全合入后合并 `origin/main`，跑 1 次最终 T2 `full-suite` + 双核验证，合入 1 个干净收口 PR（`gate/<N>-closeout`，Mode C，仅含验收账本、`specs/`/`BACKLOG.md` 销账与造数／评测夹具）。
+
 ### 阶段 0：收口（防腐线合完立即开始）
 
 [01～02](batches/01.md) 核准收尾基线、需求差距与归档／验收去处；升级基础接 [05](batches/05.md)。用户已指定 01 先行；[逐项结果](batches/01.md#baseline-01)与[试用单](acceptance-01.md)已备。提前开工 11-04 已定（[决定 21](decisions.md#decision-21)）：不碰真实 Home 的部分照常推进；02 的重建、真实 Home 与 Memory 仍按各自边界。

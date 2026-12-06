@@ -17,7 +17,8 @@
 - **前置／待决**：开工与最终切版本号／打 tag／发布由用户当次明确发令；前置等**第 [`90`](90.md) 批非服务端全路线（`01～128`）收官与 Clean v1 封板**（含 [`44B`](44b.md)/[`44C`](44c.md)、[`57`](57.md)、[`91`](91.md)/[`91B`](91b.md)、[`104`](104.md)/[`105`](105.md)、[`106`～`111`](111.md)、[`112`](112.md) 与 [`113`](113.md) 全部合入）及 [REL-1](rel-1.md)～[REL-4](rel-4.md) 就绪（原待决第 18 项已于 `REL-1` 与[决定 70](../decisions.md#decision-70) `D-55` 拍板快慢分流解绑 39 家重审 OAuth，`arm64` 单架构已于 `REL-2` 拍板）
 - **可并行项**：无（M1 对外首发总闸）
 - **UI 要求**：复用已确认交互（`zh`/`en`/`ja` 三语覆盖）；真机验收中若出现新界面差异先定样
-- **粒度**：**发版前真机演练与 `1.0.0` 发布 PR**（改 `package.json`/`tauri.conf.json`/`Cargo.toml` 产品版本号、打 `v1.0.0` tag 与触发 `release-macos.yml` 均严格遵守仓库红线先经用户当次确认）。
+- **粒度**（[决定 86](../decisions.md#decision-86)）：**1 个 M1 `1.0.0` 发版与立标 PR**（Mode C；若第二台 Mac 真机演练发现功能／打包缺陷，先按单包主人拆 `fix/rel-5-<pkg>` 小修复 PR 合入，绝不把跨模块修 bug 塞进发版立标 PR；改 `package.json`/`tauri.conf.json`/`Cargo.toml` 产品版本号、打 `v1.0.0` tag 与触发 `release-macos.yml` 均严格先经用户当次确认）。
+- **Decision 86 预评估摘要**（[决定 86](../decisions.md#decision-86)）：单闸收口 `REL-5-1`（Mode C / T2 + 第二台干净 `arm64` Mac 真机实测；独占版本锁定与 `docs/releases/{v1.0.0,CHANGELOG}.md`、`docs/system/CONTRACT-CHANGES.md`；任何真机缺陷先拆 `fix/rel-5-<pkg>` Mode S 小 PR 解决）。**开工前仍须基于当时 `origin/main` 实查执行 Step-0 批前拆解与模式评估。**
 
 | 交付项 | 做什么、产出什么 | 该项前置 |
 | --- | --- | --- |

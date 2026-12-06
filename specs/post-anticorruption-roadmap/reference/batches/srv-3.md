@@ -16,9 +16,10 @@
 - **阶段／类型**：服务端；产品线（团队协作核心路径）；底层与架构
 - **需求来源**：[团队协作 §2.5、TCO-11～15][TEAM]
 - **前置／待决**：由用户发令开工；前置等 [`SRV-1`](srv-1.md)、[`SRV-2`](srv-2.md)（`SRV-2-A`／`SRV-2-B`）、[`111`](111.md) 与 [`REL-5`](rel-5.md)（M1 `1.0.0` 云同步与协同协议基线）；`SRV-3-B` 另需真实双独立身份与线上测试环境就绪。按[决定 66](../decisions.md#decision-66)、[决定 72](../decisions.md#decision-72) ① 与插件平等红线：团队协作仅作用于获准项目分区，`"personal"` 分区、`personSettings` 与个人空间未发布原件永不进入共享协议（R17、`S-personal-partition-reserved`；经发布＋引用登记的资产仅按资产 UUID 与权限只读取用）；协同接口对所有内置／外部插件一视同仁开放。
-- **可并行项**：[`SRV-4`](srv-4.md) 的团队剩余交互与团队记忆设计准备
+- **可并行项**：按[决定 86](../decisions.md#decision-86)，[`SRV-4`](srv-4.md)（零代码设计定稿，在 `SRV-1` 后已提前解锁，**不等 `SRV-3-B`**）、[`SRV-5-A`](srv-5.md#srv-5-item-1)（剩余约 15 插件各自独立小 PR，不碰 `plugins/native/pages/` 与 `server/src/im/*`）以及 [`SRV-8-B`](srv-8.md#srv-8-item-2)／[`SRV-8-C`](srv-8.md#srv-8-item-3) 均与本批**完全并行**；`SRV-3-A` 合入后立即解锁 [`SRV-6-A`](srv-6.md#srv-6-item-1)（不因 `SRV-3-B` 线上实测空等）
 - **UI 要求**：在 `SRV-3-A` 先定样：多人在线／光标选区共同编辑、AI 发起人归属标识、中途撤权降级与断线恢复（复用共享组件，严守 `Pages` 私有样式预算与 `zh`/`en`/`ja` 中英日三语）
-- **粒度**（用户 2026-11-25 拍板）：拆为 **2 个严格串行的独立 PR（`SRV-3-A` → `SRV-3-B`）**，避免工程代码合入被双真实账号线上联调环境阻塞。
+- **粒度**（2026-11-25 拍板 ＋ [决定 86](../decisions.md#decision-86)）：拆为 **2 个清晰顺序小 PR（`SRV-3-A` → `SRV-3-B`）**——`SRV-3-A` 叠在 Sync-Host 单主人链 `SRV-2-A` 之上（独占 `server/src/sync/*`、`modules/sync-replication/*`、`apps/local-host/src/*sync*.ts` 与 `plugins/native/pages/src/sync*.ts`）；`SRV-3-B` 仅产双真账号联调证据与缺口台账，绝不阻塞并行代码泳道。
+- **Decision 86 预评估摘要**（[决定 86](../decisions.md#decision-86)）：切片为 **`SRV-3-A`**（Mode C/L / T1+rust，叠栈于 `SRV-2-A` Sync-Host 单主人 Hub 链，合入即解锁 `SRV-6-A`）→ **`SRV-3-B`**（Mode C / 线上双真账号 QA 证据小 PR，零代码冲突且不挡 `SRV-4`/`SRV-5-A`/`SRV-6-A`）。**开工前仍须基于当时 `origin/main` 实查执行 Step-0 批前拆解与模式评估。**
 
 | 交付项 | 做什么、产出什么 | 该项前置 |
 | --- | --- | --- |

@@ -14,7 +14,7 @@
 
 **依赖**：被好几条线用到的东西先做。这样的地基包括公共资料与目录、统一工作台与输入框、技能包、观测和采集、已有授权与人审的明确边界、Schedule 只读查询、字体皮肤语言的文件格式，以及场景所需的角色与设置公开读写、生成交互页面的承载和恢复能力。个人同步、团队协作、团队记忆和 M2 都要服务端，整体放进[服务端批](server-batch.md#server-batch)（用户 2026-11-03 定）；批内仍是团队身份、对象版本、权限与并发修改先于个人同步合同共同设计，完整团队产品在最后。已有能力先复用，只补当前场景所需缺口。
 
-**冲突（决定 85 更新，见[12-06 高并发并行依赖表](#deps-2026-12-06-decision-85-parallel)）**：按目录隔离与枢纽文件写锁划分并行泳道——Wave 0 先以极薄 `<200` 行纯接口 PR 冻结跨模块合同，下游目录正交的泳道全宽并发（盖过[决定 34](decisions.md#decision-34)单写手禁令：允许泳道内对互不重叠子目录派并行写手子代理，汇总进 1 个高内聚 PR），有真实上游依赖时直接切**栈式分支**（`pnpm worktree:new <b> --from lane/<a>`）推进而不干等合入。本机重任务（全仓构建、多文件套件、浏览器用例、健康检查）经 `scripts/machine-slot.mjs` 共享 2–3 个默认并发槽（按核数扩展，T0 轻量 1–3 个非浏览器单测文件免槽直跑，见[并行开发第 5 节](../../../docs/system/PARALLEL-DEVELOPMENT.md#5-builds-tests-and-the-machine-slot)）。枢纽文件、核心引擎换包（`packages/storage`/`packages/kernel`/`@prologue/sdk`）与全仓切换仍走专门 PR 或固定窗口。细则在[轨道与冲突规则](tracks.md#section-5)与[批次与泳道执行手册](batch-runbook.md)。
+**冲突（决定 85/86 更新，见[12-06 实码防撞与小 PR 拆解图](#deps-2026-12-06-decision-86-small-prs)）**：每批开工前先做 **Step 0 实码拆解与模式评估**，按目录隔离与枢纽文件写锁划定并行边界——Wave 0 先以 `<200` 行极薄 PR（`W0-F` / `W0-P` / `W0-S`）冻结跨模块合同与拆聚合热点，下游按**单个插件 / 单个独立功能拆清晰独立小 PR** 全宽并发（盖过[决定 34](decisions.md#decision-34)单写手禁令：允许对互不重叠插件/子目录派并行写手子代理各自产出独立小 PR，彻底禁止跨插件/跨功能大规模大 PR），共享耦合枢纽在单一主人泳道上以聚焦小 PR 切**栈式分支**（`pnpm worktree:new <b> --from lane/<a>`）顺序推进而不干等合入。本机重任务（全仓构建、多文件套件、浏览器用例、健康检查）经 `scripts/machine-slot.mjs` 共享 2–3 个默认并发槽（按核数扩展，T0 轻量 1–3 个非浏览器单测文件免槽直跑，见[并行开发第 5 节](../../../docs/system/PARALLEL-DEVELOPMENT.md#5-builds-tests-and-the-machine-slot)）。枢纽文件、核心引擎换包（`packages/storage`/`packages/kernel`/`@prologue/sdk`）、跨包静默重构与全仓切换仍走专门 Mode C PR 或固定窗口。细则在[轨道与冲突规则](tracks.md#section-5)与[批次与泳道执行手册](batch-runbook.md)。
 
 **升级与兼容起点**：库及带版本文件的升级链从统一起点开始，按 [upgrade-continuity](../../upgrade-continuity/spec.md) 的 U0～U7 落地，不等 M1；第一个装到开发机之外的版本（M1，2026-11-14 起是[发行批](release-batch.md#release-batch) REL-5 的发出，开工由用户定）发出去以后，动作、Manifest、MCP 等合同按过渡期演进（[合同变更流程](../../../docs/system/CONTRACT-CHANGES.md) 第 7 节）。因此技能包、字体皮肤语言 A 段、观测采集、场景与生成页面、智能呈现及主线的必要公共合同都在 M1 前落；同步与团队的合同在服务端批里按过渡期加，带读取兼容（用户 2026-11-03 定）。M1 缩范围建议尚未决定（[决策记录](decisions.md#section-7) 第 18 项），不在排表时默认为已批准。
 
@@ -1086,3 +1086,59 @@ flowchart LR
 | 阶段三 `76`（全平台与主动效果验收） | **29 波** | **~11 波** | **-62%** |
 | 阶段四 `90` / M1 发行 `REL-5` | **34～41 波** | **~13 波** | **-62% ～ -68%** |
 | 云端发布 `SRV-7` | **40～47 波** | **~19 波** | **-53% ～ -60%** |
+
+<a id="deps-2026-12-06-decision-86-small-prs"></a>
+
+### 12-06 实码文件防撞、按单插件/单独立功能独立小 PR 并行与每批 Step-0 评估（[决定 86](decisions.md#decision-86)）
+
+> **精化并替代上节[决定 85](#deps-2026-12-06-decision-85-parallel)中关于「收拢为大泳道 PR」与部分未经文件级核验的假并行切分（零触碰第 `113` 批）**。PR `#2708` 已将 Merge Queue 批合并（`min=3, max=5`）与 `merge_group` `test-selection` 精准分片落地主线；基于 `origin/main`（`e9b78216aa`）对全部后 113 批次的真实目录与枢纽文件逐项核验后，确立**「按单个插件拆、按单个独立功能拆、全部走清晰独立小 PR 并行，彻底禁止跨插件/跨功能大规模大 PR」**，并对后续每一个批次加设**开工前强制拆解与模式评估（Step 0）**。
+
+#### 1. 三组极薄 Wave-0 解耦 PR（每 PR `<200` 行，零业务逻辑）
+
+| Wave-0 编号 | 时机 | 拆解内容（解决哪些跨批文件互撞） | 解锁下游 |
+| --- | --- | --- | --- |
+| **`W0-F`**（`W0-A` ＋ `W0-B`） | `113-8` 后立即 | **`W0-A`**：底座纯合同（含 `REL-3` 的 20L `DiagnosticLogger`）；**`W0-B`**：UI / Slot / `128-1` 传递令牌并将 `[data-dimmed]` 提前至 `91B-0` | 底座各条独立小 PR、`91B-0`、`128-2`、`REL-3-A` |
+| **`W0-P`**（`P0-A` ＋ `P0-B`） | 阶段 4（`114`～`126`）扇出前 | **`P0-A`**：一次冻结 5 份专项合同（`116-3` 记忆清单、`119-5` `services.materials.extract`、`121-2b` `ActionCardDeclaration`、`124-6` `watchChanges`+`S05 promote_target`、`125-3` `notifications.channels`+角标）＋ `AssistantDrawerSlot`/`ReceiptPresenter` 槽位；**`P0-B`**：将 `apps/workbench/resources/locales/{en,zh,ja}.json` 拆为分域/分插件命名空间、把 `apps/local-host/src/agent-definitions/builtin-*.ts` 与 `tests/prompt-registration.test.ts` 改为按包自注册/模块化、抽取 `horizontal/agent-host/src/character-star-dispatch.ts`（解除 `114-1` 对 `117-2` 的隐藏依赖）、落地共用 `archive-safety.ts`（`114-5a`／`73-B`） | 消除 `114`～`126` 在 `contracts`/`plugin-sdk`（5 路）、`agent-definitions`+`prompt-registration`（9 路）、`locales`（13 路）与 `assistant` 抽屉/回执上的互撞 |
+| **`W0-S`**（`SRV-1`） | `REL-5` 后服务端开工首日 | 一次冻结 `snapshot+delta` ＋ 关系因果 ＋ 三档 ACL 合同与原型 | 立即解锁 `SRV-4` 设计（不再等 `SRV-3-B`）及 20 插件独立同步小 PR |
+
+#### 2. 底座与运行时实码拆解（纠偏假并行 ＋ 拆掉多插件大 PR）
+
+| 原批次 / 项 | 决定 86 规范拆解与顺序 | 消除的撞车 / 大 PR 风险 |
+| --- | --- | --- |
+| **`110`** | `110-1 → 110-2` 单线栈式小 PR；**`110-3`**（MCP 个人空间显式绑定守卫）拆为独立并行小 PR | 不让 `110-3` 被 `110-1/2` 的存储迁移拖住 |
+| **`70-1` / `70-10`** | **`70-1`** 在 `113-8` 后首日独立小 PR 解锁；**`70-10`** 独立小 PR（等 `127-2`） | 消除不必要等待 |
+| **`127-4`** | 拆三张独立小 PR：**`127-4a`**（TS 报错词，优先解锁 `104-2`）∥ **`127-4b`**（Desktop Rust `tr()`，隔离 macOS CI）→ **`127-4c`**（死词条 CI 门禁，波尾与 `127-5`、`91B-4` 同收） | 严禁把 Rust + TS + CI 门禁混进同一个大 PR |
+| **`91B-0`..`4` ＋ 19 插件基础升级** | `[data-dimmed]` 提进 **`91B-0`**；`form` 3 条 CSS 归 `plugins/native/form` 小 PR，`coding` 4 条 CSS 归 **`91-4`**；**19 个内置插件的 `111-2` + `104-1b` + `127-2b` + `91B-2/3` = 19 个按单插件独立小 PR 并行**（**1 插件 = 1 清晰小 PR**，谁先合入立刻解锁该插件的阶段 4 专项！）；**`91B-4`** 收纯静态 CSS/AST 门禁＋黄金 E2E 放在全插件合入后 | 彻底消灭「1 个 PR 横扫 19 插件」的超级大 PR 与跨批反复改同一插件 `manifest.json` 的撞车；`91-0c → 91B-0 → 111-3 + 91B-1` 收归单一外壳主人泳道 |
+| **`91-2` / `104`** | `91-2 → 104-1a → 104-2` 顺序聚焦小 PR（`104-1b` 随 19 插件单插件 PR 落地） | 避免在 `prologue-stream.ts` 与 `ui-error-words.ts` 并发互踩 |
+| **`62-4B`** | 拆两张职责分离小 PR：**`62-4B-1`**（运行期功能 ①–⑥，与 `62-2/3`、`62-4A` 并行）→ **`62-4B-2`**（Mode C 安静结构重构 ⑦–⑩，排在 `62-4B-1` 与 `63-1` 之后、阶段 4 `local-host` 泳道之前） | 严禁把跨 5 包纯结构大重构与运行期功能混在同一个 PR 里炸毁全仓并行分支 |
+| **`63` / `75-A` / `89-C`** | `63-1 → (63-2 ∥ 75-A) → 89-C` 独立功能小 PR | `63-2`（评测）与 `75-A`（用量/费用）物理目录正交并发 |
+| **`56-3`** | 严守两波：Wave 1 只做冷门无碰撞包；Wave 2 + `N22-G` 放 `57` 前收口 | 避免在活跃改造波里满仓改处理器签名 |
+| **`73-B`（`home-backup.ts`）** | 严格单链：`62-1A → 73-B → REL-4-B → SRV-8-B` | `apps/local-host/src/home-backup.ts` 全仓唯一写主人单链 |
+
+#### 3. 阶段 4 产品专项实码防撞与小 PR 拆解（`114`～`126`）
+
+| 专项 / 共享枢纽 | 决定 86 规范拆解（真独立小 PR vs 同 Hub 单线小 PR） | 纠正的决定 85 假并行 / 跨专项撞车 |
+| --- | --- | --- |
+| **`114`（创作台）** | 独立小 PR 拆出：**`114-3`**（安装预演 UI，`plugin-install-*.ts`）、**`114-5a`**（进 `W0-P`）、**`114-5b/5c/7B`**（按单个样例插件/内容技能包独立小 PR）；核心 `horizontal/plugin-studio/src/` 与 `plugin-studio-*.ts` 走单主人顺序小 PR **`114-1`（由 `W0-P` `character-star-dispatch.ts` 解耦，不再等 `117-2`）→ `114-2` → `114-4` → `114-6`（等 `118-2` `adopt.ts`）→ `114-8/9` + `114-3` 评测跑** | 纠正决定 85 中 `114-2 ∥ 114-4` 与 `114-5 ∥ 114-6` 实为同改 13 文件 `plugin-studio/src/` 的假并行，并解除 `114-1` 对 `117-2` 的隐性阻塞 |
+| **`115`（Coding）** | 独立小 PR 拆出：**`115-9`**（`plugins/native/git/` 全程独立并行小 PR）与 **`115-6 → 117-10 → 115-12`**（`horizontal/sessions/` + 统一 PTY 宿主单链）；`plugins/native/coding/src/` 核心走单主人顺序/栈式聚焦小 PR（**`115-2 → 115-2A`** 先落底座，再叠 `115-3`/`115-4`［含 `assistant-browser-handback.ts`］/`115-5`/`115-10`/`115-7`/`115-8`/`115-11`） | 纠正决定 85 中 `115` Track A (`115-2/2A/3/7/8`) ∥ Track B (`115-5/10/11`) ∥ `115-4` 实为同改 `coding/src/{manifest,plugin,routes,start-round,taskboard,ui,workbench-client,plans}.ts` 的严重撞车 |
+| **`116`（记忆）** | 独立记忆泳道聚焦小 PR（`116-2 → 116-3 → 116-4 → 116-5`），侧边抽屉走 `W0-P` `AssistantDrawerSlot` 槽位，`116-4` 读 `sessions` 排 `115-6` 后 | 不再直踩 `assistant-*.ts` 主逻辑 |
+| **`117`（个人助理）** | 独立小 PR 拆出：**`117-3`**（每日简报技能包 `plugins/content/`）与 **`117-10`**（3→1 PTY 宿主与删 `character-native-execution.ts`，并入 `sessions` 单链）；`apps/local-host/src/assistant/*` 核心走单主人顺序聚焦小 PR（`117-2 → 117-4/5/6/7/8`） | 防止 8 个专项同时编辑 `apps/local-host/src/assistant/*` 与 `assistant-*.ts` |
+| **`118`（引导与场景包）** | **`118-2`** 单主人先落 `context-onboarding-*.ts` + `blueprints/adopt.ts` + `project-guidance.ts` → 解锁 **`118-3`** / **`118-5`** 按蓝图独立小 PR 并行及 `114-6` | 保护 `blueprints/adopt.ts` 单写主人 |
+| **`119`（情境与 Shelf）** | 拆 3 条独立功能小 PR 线：**情境（`119-2 → 119-4/7`，`context-{bar,actions}.ts`）** ∥ **Shelf（`119-3 → 119-5`，单链独占 `modules/shelf/src/`）** ∥ **macOS App Intents（`119-6`，归桌面原生单链）** | 防止 `119-3` 与 `119-5` 撞 `modules/shelf/src/`，同时释放情境∥Shelf 真正并行 |
+| **`120`（输入与回执）** | 拆 2 条独立功能线：**语音输入（`120-2`，归桌面原生单链）** ∥ **对话回执（`120-3 → 120-4` 走 `W0-P` `ReceiptPresenter` / 叠 `assistant-*`，加 `120-5` 按单插件独立小 PR）** | `120-2` Swift helper 与回执 UI 零重叠 |
+| **`121` ＋ `122`（智能呈现与主线）** | 合并为单一外壳卡叠单链聚焦小 PR：**`125-3a`（通知宿主+铃铛）→ `122-2`（`mainline`+5→1 `AttentionStore`）→ `121-2`（5→1 `AgentReviewCard`+`ReconcileRecoveryPanel`+`ActionCard`+`surfaces`+`acceptance`）→ `121-3`＋`122-3/4`**；`121-4` 按单插件独立小 PR | 消灭 `121-2` 与 `122-2` 在 `attention.ts`、`agent-review*.ts`、`ui-host`、`surfaces` 上的耦合碰撞 |
+| **`123`（文稿与数据）** | 按单插件彻底拆开并行小 PR：**`123-2`**（`dataset`+`form`）∥ **`123-3a`**（`ppt/`）∥ **`123-3b`**（`pages/`）∥ **`123-4`**（`workflows/`，紧接 `124-3b` 后）；**`123-5`**（AI 溯源+`home_relations`）在 `123-3a/3b` 与 `125-2` 后按单插件小 PR 落地 | 保护 `workflows/` 严格 `124-3b → 123-4` 与 `123-5` 依赖秩序，释放 `dataset`/`ppt`/`pages` 真并行 |
+| **`124`（资料与连接器）** | 拆出三条真并行独立功能小 PR：**`124-4`**（离线旧版 Office worker）、**`124-2(非 feed)`＋`124-5`**（`connector-host` + `official-integrations/`）、**`124-3b`**（`plugins/native/workflows/`）；`plugins/native/feed/src/` 归单一顺序链：**`125-4` → `124-3a` → `124-2(feed)` → `124-6`（`goals`+`cognia`+`feed`）** | 彻底化解 `124-2`、`124-3a`、`124-6`、`125-3`、`125-4` 5 路共踩 `plugins/native/feed/src/` 的严重撞车 |
+| **`125`（日程待办与提醒）** | 拆出 **`125-2`**（`plugins/native/todo/` 全程独立并行小 PR）、**`125-3a`**（通知宿主+铃铛，归外壳链首棒）、**`125-3b`**（macOS 通知/Dock，归桌面原生单链）；`schedule/`+`jelly/`+`horizontal/scheduler/` 走单线 **`125-4` → `125-3`（`schedule`/`feed` 通知切换小 PR）→ `125-5`** | 纠正决定 85 中 `125-3 ∥ 125-4` 同改 `plugins/native/schedule/src/` 与 `plugins/native/feed/src/` 的隐蔽撞车 |
+| **`126`（外观与语言）** | **`126-2`** 独立外观小 PR 线（`91B-0` 后即跑，独占 `horizontal/appearance/`、`design-system` 与 `appearance-*`）；`126-3` 为非阻断走查验收（缺陷回流各自单插件/主人小 PR） | 零文件碰撞 |
+| **桌面原生单一接线链（`apps/desktop/src-tauri/`）** | 产品原生小 PR 各自写独立 `.rs`/Swift 文件，清单/入口接线单链栈式：**`120-2`** → **`125-3b`** → **`119-6`**（并与 `REL-2/3-A/4-B/4-D` 协调 `Cargo.toml`/`tauri.conf.json`/`main.rs`） | 防止产品原生项与发行批 Rust 改动互相踢出 macOS CI |
+
+#### 4. 阶段关口、发行批与服务端批拆解要点
+
+- **非阻断三步阶段关口（`57` / `76` / `90`）**：`gate/<N>-verify` 独立验证工作树（不冻结 `main`）→ 缺陷按单一主人包拆并行 `fix/<N>-<pkg>` 小 PR（Mode S）经 Merge Queue 快合 → 1 个洁净 `gate/<N>-closeout` PR 只交验收报告与收尾。
+- **发行批（`REL-1`～`5`）**：`REL-2` 拆 **`REL-2-PREP`**（早跑 `tooling/release/` 与签名配置）＋ **`REL-2-FINAL`**（等 `120-2`+`119-6`+`REL-1-1`）；`REL-3-A` 早期落日志，`DiagnosticLogger` 20L 进 `W0-A`（`REL-3-B` 宽泛 `catch` 扫描走童子军法则或 `76` 后静默扫）；`REL-4-B` 叠在 `73-B` 后；`REL-4-A/C` 放 `90` 后；`REL-4-D` 放桌面原生链末棒。
+- **服务端批（`SRV-1`～`8`，仍严格在 `REL-5` 且用户下达开工令后启动）**：`SRV-1`（`W0-S`）合入即立刻解锁 **`SRV-4`** 零代码设计（不再等 `SRV-3-B`）；`SRV-8-B` 与 `SRV-8-C` 在 `REL-5` 后首日独立并行；**`SRV-2-B` / `SRV-5-A` / `SRV-6-B` 全部按单插件独立小 PR 并行**（严禁 15～20 插件大 PR；`SRV-5-A` 与 `SRV-3`、`SRV-6-A` 并行；`SRV-6-A` 独占 `server/src/im/*` 与 `SRV-5-A` 并行；`SRV-7-A/B` 与 `SRV-6-B/C` 并行）。
+
+#### 5. 常设关口：每个批次开工前强制拆解与模式评估（Step 0）
+
+每批开工前（切任何工作树、写任何代码前）必须基于当时 `origin/main` 实码过完四步并落字确认（完整清单见[泳道并行执行手册第零节](batch-runbook.md)）：① **拆小检查**（还能否继续按单插件/单独立功能拆独立小 PR）→ ② **文件防撞检查**（实查目录、Hub 文件与在途 PR，区分真并行 vs 同 Hub 单线）→ ③ **Wave-0 解耦检查**（是否需先合 `<200` 行薄型合同/拆抽屉 PR）→ ④ **模式与验证定级**（为每张小卡选定 `Mode S/L/P/C` 与 `T0/T1/T2`）。

@@ -123,7 +123,7 @@ test("W2-18-TODO-DRAFT-01: failed save and empty title preserve every field and 
 
 // Roadmap item 75 (保存合并): was "two tabs refuse a stale Todo edit, then reload and save without a leftover conflict" (HTTP 409).
 test("QA-034: two tabs merge a stale Todo edit by line; a line both changed is kept twice and marked, the other title kept beside", { timeout: 600_000 }, async t => {
-  const b = await openGoalBrowser(t, true, undefined, null);
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["todo"] });
   assert.ok(b?.projectId);
   const projectId = b.projectId;
   const primary = await pluginFrameBrowser(t, b, "todo");

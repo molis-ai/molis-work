@@ -22,7 +22,7 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, enab
   } };
   // Its plugin is installed by hand into the project's Runtime, which runs it only as an object it was told of (S-75 ⑥).
   const admitted = new Set<PluginDefinition>();
-  const browser = await openGoalBrowser(t, "seeded", undefined, null, functions, undefined, {}, { installed: admitted }); if (!browser) return;
+  const browser = await openGoalBrowser(t, "user", undefined, null, functions, undefined, { projectPlugins: [] }, { installed: admitted }); if (!browser) return;
   const { localHost, store, projectId, homeDirectory, command, sessionId, evaluate, waitFor, click, navigate, reloadPage, origin, web } = browser;
   assert.ok(localHost); assert.ok(projectId);
   const reference = molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId });

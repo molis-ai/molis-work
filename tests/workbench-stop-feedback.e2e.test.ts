@@ -122,6 +122,9 @@ test("QEA-17 W2-18-STOP-FEEDBACK-01: a refused stop retains the real process and
   await command.waitForObservation();
   const afterUnknown = await command.readProjection();
   assert.equal(afterUnknown.commands.length, 0);
+  // Let the page observe that audit-command-1 ended before starting audit-command-2 so reach() does not match the stale stop button.
+  await browser.evaluate("document.dispatchEvent(new Event('visibilitychange'))");
+  await browser.waitFor("!document.querySelector('[data-task-control=stop]')", 20_000);
   await command.start();
   await browser.evaluate("document.dispatchEvent(new Event('visibilitychange'))");
   await reach();

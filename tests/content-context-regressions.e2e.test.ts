@@ -58,17 +58,17 @@ test("W2-18-IMAGES-SETUP-01 / W2-18-CONTENT-CONTEXT-01: real empty-account setti
   await child.click('[data-images-dialog] a[href^="/settings/"]');
   await child.waitFor("!document.querySelector('[data-images-dialog]').open");
   // The service's row opens in place (ASC-73); its key field is pressed once the row has finished opening.
-  await b.waitFor("document.querySelector('[data-connector-item=image-api][data-open=true] [data-connector-token]') && document.getElementById('connector-image-api-body').getAnimations({ subtree: true }).length === 0");
-  const tokenSelector = '[data-connector-detail="image-api"] [data-connector-auth="image-api"] [data-connector-token]';
+  await b.waitFor("document.querySelector('[data-connector-item=model-api][data-open=true] [data-connector-token]') && document.getElementById('connector-model-api-body').getAnimations({ subtree: true }).length === 0");
+  const tokenSelector = '[data-connector-detail="model-api"] [data-connector-auth="model-api"] [data-connector-token]';
   await b.click(tokenSelector);
   assert.equal(await b.evaluate(`document.activeElement===document.querySelector(${JSON.stringify(tokenSelector)})`), true, "the settings cover receives focus after the native modal closes");
   await b.command("Input.insertText", { text: "fixture-only-image-key" }, b.sessionId);
   await b.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 }, b.sessionId);
   await b.command("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 }, b.sessionId);
-  assert.equal(await b.evaluate("document.activeElement.closest('[data-connector-detail]')?.dataset.connectorDetail"), "image-api");
-  await b.click('[data-connector-detail="image-api"] [data-connector-auth="image-api"] button[type="submit"]');
-  await b.waitFor("document.querySelector('[data-connector-item=image-api][data-open=true] [data-connector-detail=image-api] [data-connection-row]')");
-  const accountId = await b.evaluate<string>("document.querySelector('[data-connector-detail=image-api] [data-connection-row]').dataset.connectionRow");
+  assert.equal(await b.evaluate("document.activeElement.closest('[data-connector-detail]')?.dataset.connectorDetail"), "model-api");
+  await b.click('[data-connector-detail="model-api"] [data-connector-auth="model-api"] button[type="submit"]');
+  await b.waitFor("document.querySelector('[data-connector-item=model-api][data-open=true] [data-connector-detail=model-api] [data-connection-row]')");
+  const accountId = await b.evaluate<string>("document.querySelector('[data-connector-detail=model-api] [data-connection-row]').dataset.connectionRow");
   // Opened from the page's link, the settings are a return trip (specs/draft-and-return §2.3): once the account is connected they close
   // onto Images by themselves, with nothing left for the person to close.
   await b.waitFor("document.body.dataset.desktopSurface==='images'");

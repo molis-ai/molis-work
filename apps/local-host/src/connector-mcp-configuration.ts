@@ -3,8 +3,7 @@ import { withConnectorConnections } from "./connector-connection-store.js";
 import type { McpConfiguration, McpServerConfiguration } from "./connector-mcp.js";
 import type { LocalMcpConfiguration } from "./connector-local-mcp.js";
 import type { PluginMcpMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import type { IntegrationRegistry, McpServiceOwner } from "./integration-registry.js";
-import { builtinIntegrationDefinitions, homeIntegrationRegistry } from "./builtin-integrations.js";
+import { homeIntegrationRegistry, shippedIntegrationManifests, type IntegrationRegistry, type McpServiceOwner } from "./integration-registry.js";
 import { declaredMcpMethod, requiresMcpDeclaration, mcpServerFor, mcpEndpointFor } from "./connector-mcp-endpoint.js";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -128,7 +127,7 @@ export function productMcpClientEligible(serviceId: string, owner: McpServiceOwn
   if (!owner) return false;
   if (!originalMcpContributions) {
     const contributions = new Map<string, OriginalMcpContribution>();
-    for (const { manifest } of builtinIntegrationDefinitions()) for (const service of manifest.connection_services ?? []) {
+    for (const manifest of shippedIntegrationManifests()) for (const service of manifest.connection_services ?? []) {
       const method = service.auth.methods.find(declaredMcpMethod);
       if (method) contributions.set(service.service_id, { plugin_id: manifest.plugin_uuid,
         declaration: mcpDeclarationFingerprint(method) });

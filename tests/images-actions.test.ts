@@ -78,7 +78,7 @@ test('Images actions use real provider bytes, original jobs, retry identity and 
   const catalog=await f.client.discover();for(const action of Object.values(actions))assert.ok(catalog.some(item=>item.capability_id===action.capability_id));assert.equal(calls,0);
   const {connection:saved}=await f.global.invoke(actions.saveConnection,{name:'Keyed images',api_format:'openai-images',base_url:`${origin}/v1`,model:'fixture-images'});
   assert.equal(saved.available,false,'a service with nothing bound is never usable (decision 98)');
-  const account=withConnectorConnections(f.home,store=>store.createToken({serviceId:'image-api',displayName:'图片账号',token:'fixture-image-key'}));
+  const account=withConnectorConnections(f.home,store=>store.createToken({serviceId:'model-api',displayName:'图片账号',token:'fixture-image-key'}));
   pinImageAccountByCard(f.home,saved,account.connection_id);
   const connection=(await f.global.invoke(actions.connections,{})).connections.find(row=>row.id===saved.id)!;
   assert.equal(connection.available,true);assert.equal(connection.has_key,true);
@@ -117,7 +117,7 @@ test('Images connection revocation rejects late results and cannot fall back to 
   const f=await fixture(t),entered=Promise.withResolvers<void>(),release=Promise.withResolvers<void>();let calls=0;
   t.after(()=>release.resolve());
   const {origin}=await httpsImageProvider(t,async(req,res)=>{for await(const _ of req){};calls++;assert.equal(req.headers.authorization,'Bearer fixture-image-token');entered.resolve();await release.promise;res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({data:[{b64_json:PNG}]}));});
-  const auth=withConnectorConnections(f.home,store=>store.createToken({serviceId:'image-api',displayName:'fixture',token:'fixture-image-token'}));
+  const auth=withConnectorConnections(f.home,store=>store.createToken({serviceId:'model-api',displayName:'fixture',token:'fixture-image-token'}));
   const {connection}=await f.global.invoke(actions.saveConnection,{name:'Bound keyed',api_format:'openai-images',base_url:`${origin}/v1`,model:'fixture'});pinImageAccountByCard(f.home,connection,auth.connection_id);
   const {job}=await f.client.invoke(actions.start,{request_id:'revoke',connection_id:connection.id,prompt:'first'});await entered.promise;
   withConnectorConnections(f.home,store=>store.disconnect(auth.connection_id));release.resolve();
@@ -138,7 +138,7 @@ test('Images action cancellation and Host shutdown preserve terminal jobs withou
   const f=await fixture(t);let calls=0;
   const {origin}=await httpsImageProvider(t,async(req,_res)=>{for await(const _ of req){};calls++;});
   const {connection}=await f.global.invoke(actions.saveConnection,{name:'Waiting',api_format:'openai-images',base_url:`${origin}/v1`,model:'fixture'});
-  pinImageAccountByCard(f.home,connection,withConnectorConnections(f.home,store=>store.createToken({serviceId:'image-api',displayName:'图片账号',token:'fixture-image-key'})).connection_id);
+  pinImageAccountByCard(f.home,connection,withConnectorConnections(f.home,store=>store.createToken({serviceId:'model-api',displayName:'图片账号',token:'fixture-image-key'})).connection_id);
   const first={request_id:'cancel',connection_id:connection.id,prompt:'first'},second={...first,request_id:'close'};
   const a=(await f.client.invoke(actions.start,first)).job,b=(await f.client.invoke(actions.start,second)).job;
   await assert.rejects(f.client.invoke(actions.delete,{id:a.id}),{code:'images.running'});
@@ -158,7 +158,7 @@ test('Images discovery never decrypts the chosen connection key, and generation 
   const authorizations: string[] = [];
   const { origin } = await httpsImageProvider(t, async (req, res) => { for await (const _ of req) { /* drain */ } authorizations.push(String(req.headers.authorization ?? ''));
     res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ data: [{ b64_json: PNG }] })); });
-  const account = withConnectorConnections(f.home, store => store.createToken({ serviceId: 'image-api', displayName: '图片账号', token: 'existing-fixture-image-key' }));
+  const account = withConnectorConnections(f.home, store => store.createToken({ serviceId: 'model-api', displayName: '图片账号', token: 'existing-fixture-image-key' }));
   const { connection } = await f.global.invoke(actions.saveConnection, { name: '已有服务', api_format: 'openai-images',
     base_url: `${origin}/v1`, model: 'existing-model' });
   pinImageAccountByCard(f.home, connection, account.connection_id);
@@ -213,7 +213,7 @@ test('RAC-105-A-18 Images refuses an occupied Home before business initializatio
   owner.release();
   const f=await fixture(t,home);opened=true;
   const {connection}=await f.global.invoke(actions.saveConnection,{name:'Busy images',api_format:'openai-images',base_url:`${origin}/v1`,model:'fixture-images'});
-  pinImageAccountByCard(f.home,connection,withConnectorConnections(f.home,store=>store.createToken({serviceId:'image-api',displayName:'图片账号',token:'fixture-image-key'})).connection_id);
+  pinImageAccountByCard(f.home,connection,withConnectorConnections(f.home,store=>store.createToken({serviceId:'model-api',displayName:'图片账号',token:'fixture-image-key'})).connection_id);
   const {job}=await f.client.invoke(actions.start,{request_id:'busy',connection_id:connection.id,prompt:'被占用时'});
   const finished=await terminal(f.client,job.id);
   assert.equal(finished.status,'succeeded');assert.equal(calls,1);

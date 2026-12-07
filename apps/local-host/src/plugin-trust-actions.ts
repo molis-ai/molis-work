@@ -7,7 +7,7 @@ import { bindActionHandler, type ActionProviderRegistration } from "@molis-ai/mo
 import { completeContentPackagePayload } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginKitHeaders, pluginsKitReport } from "./kit-actions.js";
 import { pluginPackageExport, pluginPackageExportHandler } from "./plugin-package-export.js";
-import { homeIntegrationRegistry } from "./builtin-integrations.js";
+import { homeIntegrationRegistry } from "./integration-registry.js";
 import { HomeConsentLedger } from "./home-plugin-store.js";
 import { controlPackageInProject, installationPresentationCatalog, installedHomePlugins, installedPluginsInProject, installPackageInProject, personalSpacePlugins, reloadInstalledPackageInProject, repairInstalledPackage, type ProjectPluginHost } from "./project-plugin-ports.js";
 import { PluginPackageStore } from "./plugin-package-store.js";

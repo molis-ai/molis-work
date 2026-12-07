@@ -53,7 +53,7 @@ test("generating an image is unavailable to the Assistant until an image service
   assert.equal((await f.availability(imagesActions.start.capability_id, AGENT)).available, false, "no keyless local service makes generating usable");
 
   // A connected account makes the remote service usable; disconnecting it takes that away again.
-  const account = withConnectorConnections(f.home, store => store.createToken({ serviceId: "image-api", displayName: "图片账号", token: "declared-image-key" }));
+  const account = withConnectorConnections(f.home, store => store.createToken({ serviceId: "model-api", displayName: "图片账号", token: "declared-image-key" }));
   pinImageAccountByCard(f.home, remote, account.connection_id);
   assert.deepEqual(await f.availability(imagesActions.start.capability_id, AGENT), { available: true });
   withConnectorConnections(f.home, store => store.disconnect(account.connection_id));

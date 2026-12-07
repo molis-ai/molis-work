@@ -53,7 +53,7 @@ const SECTIONS = [
   { id: "judgment-rules", title: "workbench.ui.judgment-rule", query: "rule key", under: "kit" },
   // connections (with 网页搜索 in it): web-connector-settings.ts:14 reads setup; scripts/connectors-settings.ts reads connector.
   { id: "connections", page: "connectors", title: "workbench.settings-sections.service-connections", query: "setup connector",
-    moved: { connectors: {}, functions: { connector: "typesafe" } }, row: { label: "workbench.settings-sections.service-connections", icon: "link", group: "workbench.settings-sections.tools-and-access", order: 50 } },
+    moved: { connectors: {}, functions: { connector: "model-api" } }, row: { label: "workbench.settings-sections.service-connections", icon: "link", group: "workbench.settings-sections.tools-and-access", order: 50 } },
   // runtimes: the tools on this machine, then what they may use here (mcp-action-access.ts reads client/client_custom, project and q/filter).
   { id: "runtimes", title: "workbench.settings-sections.external-ai-tools", query: "client client_custom q filter",
     row: { label: "workbench.settings-sections.external-ai-tools", icon: "terminal", group: "workbench.settings-sections.tools-and-access", order: 55 } },

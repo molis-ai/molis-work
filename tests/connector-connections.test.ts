@@ -70,7 +70,7 @@ test("API and MCP credentials pin their first destination origin and reject a di
     assert.equal(store.assertTarget(model.connection_id, "model-api", "https://api.example.com/v2"), "https://api.example.com");
     assert.equal(store.view(model).target_origin, "https://api.example.com");
     assert.throws(() => store.assertTarget(model.connection_id, "model-api", "https://other.example.com/v1"), /请新建连接/);
-    assert.throws(() => store.assertTarget(model.connection_id, "image-api", "https://api.example.com/v1"), /不属于这个服务/);
+    assert.throws(() => store.assertTarget(model.connection_id, "mcp-bearer", "https://api.example.com/v1"), /不属于这个服务/);
     assert.throws(() => store.assertTarget(model.connection_id, "model-api", "http://api.example.com/v1"), /HTTPS/);
     const mcp = store.createToken({ serviceId: "mcp-bearer", displayName: "MCP 账号", token: "mcp-secret" });
     assert.equal(store.assertTarget(mcp.connection_id, "mcp-bearer", "http://127.0.0.1:8787/mcp"), "http://127.0.0.1:8787");
@@ -96,8 +96,8 @@ test("Images uses the chosen Connector credential for each generation and surviv
     process.env.MOLIS_WORK_SECRET_BACKEND = "file";
     resetSecretStoreCache();
     const [a, b] = withConnectorConnections(home, store => [
-      store.createToken({ serviceId: "image-api", displayName: "图片账号 A", token: "image-token-a" }),
-      store.createToken({ serviceId: "image-api", displayName: "图片账号 B", token: "image-token-b" }),
+      store.createToken({ serviceId: "model-api", displayName: "图片账号 A", token: "image-token-a" }),
+      store.createToken({ serviceId: "model-api", displayName: "图片账号 B", token: "image-token-b" }),
     ]);
     const runtime = await imageRuntimeFixture(t, { home, inference: false });
     assert.equal(runtime.supervisor.installation(imagesManifest.plugin_uuid)?.state, "running");

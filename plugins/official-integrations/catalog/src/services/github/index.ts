@@ -23,6 +23,7 @@ export const githubIntegrationManifest = {
   permissions: [
     { permission: "network:github.com", reason: "读取 GitHub 账号信息与未读通知", reason_text: { key: "github.permission.network.reason" } },
     { permission: "secret:github", reason: "使用已安全保存的 GitHub 连接凭据", reason_text: { key: "github.permission.secret.reason" } },
+    { permission: "connections:use", reason: "通过本人选好的 GitHub 账号读取通知" },
   ],
   capabilities: {
     provides: ["connector.driver.github.v1", "signal.adapter.github.v1"],
@@ -55,6 +56,9 @@ export const githubIntegrationManifest = {
     ],
     outbound_note: { key: "github.connection.outbound" },
     setup_links: connectionLinks,
+    origins: ["https://api.github.com"],
+    request_credential: { token: "bearer", oauth: "bearer" },
+    refresh: "host",
   }],
   integrations: [{ integration_id: "github", kind: "source", service_id: "github" }],
 } as const satisfies PluginManifest;

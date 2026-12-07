@@ -14,7 +14,7 @@ const SERVICES = ".plugin-stage-detail-bar [data-images-connections]";
 
 /** Decision 98: generating needs a keyed account the person picks on the connection card. Made before the page opens, picked after the service is saved. */
 function imageAccount(homeDirectory: string): string {
-  return withConnectorConnections(homeDirectory, store => store.createToken({ serviceId: "image-api", displayName: "图片测试账号", token: "fixture-image-key" })).connection_id;
+  return withConnectorConnections(homeDirectory, store => store.createToken({ serviceId: "model-api", displayName: "图片测试账号", token: "fixture-image-key" })).connection_id;
 }
 
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";

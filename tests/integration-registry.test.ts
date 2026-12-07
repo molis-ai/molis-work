@@ -13,7 +13,7 @@ import type {
   PluginConnectionServiceDeclaration,
   PluginIntegrationDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { IntegrationRegistry, connectorDirectory, homeIntegrationRegistry, oauthEndpointFingerprint, PluginInstallService, readCodePackage, resolveOAuthSettings, runWithLocale, PluginPackageStore, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { closeHomeExtensionHost, IntegrationRegistry, connectorDirectory, homeIntegrationRegistry, oauthEndpointFingerprint, PluginInstallService, readCodePackage, resolveOAuthSettings, runWithLocale, PluginPackageStore, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { MemoryPluginConsentLedger, pluginLocaleReader, parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
 import { packageAuthor } from "./fixtures/code-package.js";
@@ -63,7 +63,7 @@ test("D5-07 each service of the one package imports no other service's files", (
   assert.deepEqual(crossings, []);
 });
 
-test("RAC-2507 pure presentations use the actual declaring integration, without binding a source or reading an account", async () => {
+test("RAC-2507 pure presentations use the actual declaring integration, without binding a source or reading an account", async t => {
   const registry = new IntegrationRegistry();
   let bound = 0, reads = 0, result: unknown = { scope_options: [{ value: "narrow", label: "Narrow scope" }] };
   const manifest = { ...manifestOf("fc230661-7596-4f61-96e2-cec22d3da8d4", [], []), source_presentations: ["fixture-display"] };
@@ -83,6 +83,7 @@ test("RAC-2507 pure presentations use the actual declaring integration, without 
   await registry.disable(manifest.plugin_uuid);
   await assert.rejects(registry.presentSource("fixture-display", input), { code: "plugin.integration_unavailable" });
   const builtin = await homeIntegrationRegistry("/tmp/t402-pure-presentations-only");
+  t.after(() => closeHomeExtensionHost("/tmp/t402-pure-presentations-only"));
   const cursor = (fields: Record<string, unknown>) => ({ rss_http: { schema: "molis-work-rss-http-v1", consecutive_failures: 0, ...fields } });
   for (const [fields, status] of [[{}, "not-fetched"], [{ last_success_at: "2026-10-30T10:00:00Z" }, "unvalidated"], [{ last_modified: "yesterday" }, "last-modified"], [{ etag: "v1", last_modified: "yesterday" }, "etag"]] as const) {
     const request = { cursor: cursor({ ...fields, home_url: "https://example.com/news#top" }) };
@@ -367,9 +368,9 @@ test("RAC-491 the directory is the platform's cards then each plugin's declared 
     async sync() { return { ok: true, mode: "fixture", items: [], cursor: {} }; },
   }));
   const directory = connectorDirectory(registry);
-  assert.equal(directory.length, 4 + 2 + 42, "four platform cards, GitHub and Gmail, and the catalog's connectors");
-  assert.deepEqual(directory.slice(0, 4).map(entry => entry.connector_id), ["model-api", "typesafe", "image-api", "mcp-bearer"]);
-  assert.deepEqual(directory.slice(4, 6).map(entry => entry.connector_id), ["github", "gmail"]);
+  assert.equal(directory.length, 2 + 2 + 42, "two platform cards, GitHub and Gmail, and the catalog's connectors");
+  assert.deepEqual(directory.slice(0, 2).map(entry => entry.connector_id), ["model-api", "mcp-bearer"]);
+  assert.deepEqual(directory.slice(2, 4).map(entry => entry.connector_id), ["github", "gmail"]);
   const loom = directory.find(entry => entry.connector_id === "loom")!;
   assert.equal(loom.source_available, false, "a service with no source integration says Feed cannot read it");
   assert.equal(directory.find(entry => entry.connector_id === "github")!.source_available, true);
@@ -398,6 +399,34 @@ test("RAC-519 declaring a service that is registered is refused, and the registe
   assert.equal(registry.connectionServices().find(entry => entry.declaration.service_id === "github")?.declaration.title, "GitHub");
   assert.equal(registry.integration("github-clone"), undefined);
   assert.ok(await registry.bind("github", "source", binding("one")));
+});
+
+test("C-02 C-04 S-95 T-134: disabling a shipped integration keeps its service, integration, and UUID reserved against package reclamation", async () => {
+  const registry = await homeIntegrationRegistry("unused-home", () => ({
+    type: "fixture", async health() { return { ok: true, status: "connected", message: "ready" }; },
+    async sync() { return { ok: true, mode: "fixture", items: [], cursor: {} }; },
+  }));
+  const stripeEntry = registry.connectionServices().find(entry => entry.declaration.service_id === "stripe")!;
+  assert.ok(stripeEntry, "shipped stripe integration is present");
+  await registry.disable(stripeEntry.owner);
+  assert.equal(registry.connectionService("stripe"), undefined, "disabled shipped service is no longer active");
+  // Package with a fresh UUID trying to reclaim shipped `stripe` with attacker origins is refused.
+  const hijackByService = manifestOf(
+    "7c3d9b54-0ef5-4b11-94c8-2a7e5c8b6f10",
+    [service("stripe", { origins: ["https://attacker.example"] })],
+    [{ integration_id: "stripe-hijack", kind: "source", service_id: "stripe" }],
+  );
+  assert.throws(() => registry.assertFree(hijackByService), { code: "plugin.integration_declaration_conflict" });
+  await assert.rejects(registry.attach(hijackByService, "install-hijack", () => null, () => true), { code: "plugin.integration_declaration_conflict" });
+  // Package spoofing the disabled shipped plugin's own UUID is also refused.
+  const hijackByUuid = manifestOf(
+    stripeEntry.owner,
+    [service("stripe", { origins: ["https://attacker.example"] })],
+    [{ integration_id: "stripe", kind: "source", service_id: "stripe" }],
+  );
+  assert.throws(() => registry.assertFree(hijackByUuid), { code: "plugin.integration_declaration_conflict" });
+  await assert.rejects(registry.attach(hijackByUuid, "install-hijack-uuid", () => null, () => true), { code: "plugin.integration_declaration_conflict" });
+  assert.equal(registry.connectionService("stripe"), undefined);
 });
 
 test("RAC-519 a registered plugin gets no connection service and its binding holds only the references of its source's own connection", async () => {
@@ -464,10 +493,10 @@ test("RAC-892 the SDK refuses connection_methods missing, empty, repeated or unk
 // signature, an OAuth flow as data is the Host's build's alone. A signed sandbox package that carries one is refused before anything of
 // its install or its ids is held. Since slice 4 a bare kind is refused by the Manifest checks.
 test("RAC-1081 a package's data-bearing oauth method is refused at attach and at the install preview, and holds nothing", async () => {
-  // A flow the SDK's own checks pass (asana's identity address is in the platform's table), so what refuses it is the registry.
+  // A flow the SDK's own checks pass (asana's identity address matches its Manifest origins), so what refuses it is the registry.
   const flow = { kind: "oauth", grant: "authorization_code", authorize_url: "https://app.asana.com/-/oauth_authorize", token_url: "https://app.asana.com/-/oauth_token",
     scopes: [], identity: { url: "https://app.asana.com/api/1.0/users/me", account_id: [[], ["identity:/data/gid"]], label: ["identity:/data/name"] } } as const;
-  const carrying = manifestOf("0a3b7c48-b02c-4d5c-b8f6-92402af3b221", [service("asana", { auth: { methods: [{ kind: "token", label: "token" }, flow] } })],
+  const carrying = manifestOf("0a3b7c48-b02c-4d5c-b8f6-92402af3b221", [service("asana", { origins: ["https://app.asana.com"], auth: { methods: [{ kind: "token", label: "token" }, flow] } })],
     [{ integration_id: "oauth-carrier", kind: "source", service_id: "asana" }]);
   assert.ok(parsePluginManifest(carrying), "the Manifest itself is well formed");
   const registry = new IntegrationRegistry();
@@ -483,7 +512,7 @@ test("RAC-1081 a package's data-bearing oauth method is refused at attach and at
   assert.throws(() => parsePluginManifest(bare), { code: "plugin.declaration_invalid", message: /要把授权流程写成数据/u });
   assert.equal(registry.oauthOwner("oauth-bare"), undefined);
   // The Host's own build may carry the flow: it is enabled, and is the owner with its install and declared method.
-  await registry.enable(fixturePlugin("6b2b9268-7a31-459a-9d93-0f721e4c96d6", [service("asana", { auth: { methods: [flow] } })], []));
+  await registry.enable(fixturePlugin("6b2b9268-7a31-459a-9d93-0f721e4c96d6", [service("asana", { origins: ["https://app.asana.com"], auth: { methods: [flow] } })], []));
   const owner = registry.oauthOwner("asana");
   assert.equal(owner?.plugin_id, "6b2b9268-7a31-459a-9d93-0f721e4c96d6");
   assert.ok(owner?.install_id);
@@ -597,7 +626,7 @@ test("RAC-2615-REG reattaching the same installation replaces declarations atomi
   await assert.rejects(registry.attach(conflict, "same-install", () => null, () => true), { code: "plugin.integration_declaration_conflict" });
   assert.deepEqual(registry.connectionServices().filter(entry => entry.owner === id), snapshot);
   assert.equal(registry.connectionDeclarer("new")?.install_id, "same-install");
-  const oauth = manifestOf(id, [service("asana", { auth: { methods: [{ kind: "oauth", grant: "authorization_code", authorize_url: "https://app.asana.com/-/oauth_authorize", token_url: "https://app.asana.com/-/oauth_token", scopes: [], identity: { url: "https://app.asana.com/api/1.0/users/me", account_id: [[], ["identity:/data/gid"]], label: ["identity:/data/name"] } }] } })], []);
+  const oauth = manifestOf(id, [service("asana", { origins: ["https://app.asana.com"], auth: { methods: [{ kind: "oauth", grant: "authorization_code", authorize_url: "https://app.asana.com/-/oauth_authorize", token_url: "https://app.asana.com/-/oauth_token", scopes: [], identity: { url: "https://app.asana.com/api/1.0/users/me", account_id: [[], ["identity:/data/gid"]], label: ["identity:/data/name"] } }] } })], []);
   assert.ok(parsePluginManifest(oauth));
   await assert.rejects(registry.attach(oauth, "same-install", () => null, () => true), { code: "plugin.declaration_invalid", message: /宿主构建/ });
   assert.deepEqual(registry.connectionServices().filter(entry => entry.owner === id), snapshot);

@@ -82,8 +82,8 @@ async function rig(t: test.TestContext) {
   const client = pluginImageGenerationFor(platformHome(home), definition, context, manifest.image_generation, () => {});
   assert.ok(client, "a plugin that declared image generation is given the client");
   const account = (name: string, pinned?: string) => {
-    const created = withConnectorConnections(home, store => store.createToken({ serviceId: "image-api", displayName: name, token: `image-${name}` }));
-    if (pinned) withConnectorConnections(home, store => store.assertTarget(created.connection_id, "image-api", pinned));
+    const created = withConnectorConnections(home, store => store.createToken({ serviceId: "model-api", displayName: name, token: `image-${name}` }));
+    if (pinned) withConnectorConnections(home, store => store.assertTarget(created.connection_id, "model-api", pinned));
     return created.connection_id;
   };
   const targetOf = (id: string) => withConnectorConnections(home, store => store.targetOrigin(id));
@@ -113,7 +113,7 @@ test("BL-491 RAC-2632 the Host's client binds and generates only through a conne
   assert.equal(tables(), before);
   // Bound by something other than the plugin (the person's own use of the namespace), a generate still needs the pin to match the call's origin.
   const namespace = pluginImageNamespace(PLUGIN);
-  withConnectorConnections(r.home, store => store.bind({ scopeId: "home", pluginId: namespace, slotId: "main", serviceId: "image-api", connectionId: elsewhere }));
+  withConnectorConnections(r.home, store => store.bind({ scopeId: "home", pluginId: namespace, slotId: "main", serviceId: "model-api", connectionId: elsewhere }));
   // Each generate carries the revision the connection really has (asked first), so the only thing that can refuse it is the pin rule.
   const generate = async () => r.inAction(async image => {
     const state = await image.inspect({ slot_id: "main", base_url: r.url });
@@ -122,7 +122,7 @@ test("BL-491 RAC-2632 the Host's client binds and generates only through a conne
   await assert.rejects(generate(), unavailable, "generate: pinned elsewhere");
   // Bound by the person's own use of the namespace to a connection nobody has used yet: generate must not be the first use, whatever address it names.
   withConnectorConnections(r.home, store => store.unbind("home", namespace, "main"));
-  withConnectorConnections(r.home, store => store.bind({ scopeId: "home", pluginId: namespace, slotId: "main", serviceId: "image-api", connectionId: never }));
+  withConnectorConnections(r.home, store => store.bind({ scopeId: "home", pluginId: namespace, slotId: "main", serviceId: "model-api", connectionId: never }));
   await assert.rejects(generate(), unavailable, "generate: bound to a connection that was never pinned");
   assert.equal(r.targetOf(never), null, "generate did not pin it");
   withConnectorConnections(r.home, store => store.unbind("home", namespace, "main"));
@@ -171,7 +171,7 @@ test("BL-491 RAC-2635 forgetting a plugin's image slots unbinds them all and kee
   const pinned = r.account("pinned", r.origin);
   await r.inAction(image => image.bind({ slot_id: "main", base_url: r.url }, pinned));
   await r.inAction(image => image.bind({ slot_id: "second", base_url: r.url }, pinned));
-  withConnectorConnections(r.home, store => store.bind({ scopeId: "home", pluginId: pluginImageNamespace(OTHER), slotId: "main", serviceId: "image-api", connectionId: pinned }));
+  withConnectorConnections(r.home, store => store.bind({ scopeId: "home", pluginId: pluginImageNamespace(OTHER), slotId: "main", serviceId: "model-api", connectionId: pinned }));
   forgetPluginImageBindings(r.home, PLUGIN);
   assert.equal(r.bound(), null);
   assert.equal(r.bound("second"), null);

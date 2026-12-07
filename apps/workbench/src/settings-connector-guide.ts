@@ -40,8 +40,8 @@ export function recommendedMethod(card: ConnectorSettingsCardView): ConnectorMet
   return undefined;
 }
 
-/** The platform's own keys (the Host's `platform-connection-services.ts`): no account is behind them and nothing but a key connects them. */
-export const PLATFORM_CONNECTION_SERVICE_IDS = ["model-api", "image-api", "typesafe", "mcp-bearer"] as const;
+/** The platform's own keys: no account is behind them and nothing but a key connects them (SLIM-11 merged image-api & typesafe into ModelProviderRecord / model-api). */
+export const PLATFORM_CONNECTION_SERVICE_IDS = ["model-api", "mcp-bearer"] as const;
 export type PlatformConnectionServiceId = (typeof PLATFORM_CONNECTION_SERVICE_IDS)[number];
 const PLATFORM_CONNECTION_SERVICE_SET: ReadonlySet<string> = new Set(PLATFORM_CONNECTION_SERVICE_IDS);
 
@@ -63,8 +63,6 @@ export function requestGuideVariant(method: ConnectorMethodOption): "main" | "fu
 /** What each of the platform's own keys is for. */
 const PLATFORM_PURPOSE: Readonly<Record<PlatformConnectionServiceId, string>> = {
   "model-api": "workbench.settings-connector-guide.choose-text-models-molis-can-use",
-  "image-api": "workbench.settings-connector-guide.use-own-image-generation-service-images",
-  typesafe: "workbench.settings-connector-guide.let-functions-use-type-safe-account",
   "mcp-bearer": "workbench.settings-connector-guide.save-key-remote-tool-service-choose-coding",
 };
 

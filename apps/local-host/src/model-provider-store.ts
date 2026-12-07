@@ -10,7 +10,9 @@ import type {
   ModelThinkingMode,
 } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import {
+  ALL_MODEL_API_FORMATS,
   DEFAULT_PROMPT_CACHE_MODE,
+  TEXT_MODEL_API_FORMATS,
   inspectPromptCacheChoice,
   inspectThinkingChoice,
   isModelThinkingMode,
@@ -70,7 +72,7 @@ export function createModelProviderTables(db: ModelProviderSqlite): void {
   `);
 }
 
-const API_FORMATS: readonly ModelApiFormat[] = ["anthropic-messages", "openai-chat-completions"];
+const API_FORMATS: readonly ModelApiFormat[] = ALL_MODEL_API_FORMATS;
 const PROMPT_CACHE_MODES: readonly ModelPromptCacheMode[] = ["off", "best-effort", "required"];
 const AUTH_MODES: readonly ModelAuthMode[] = ["key", "none"];
 const PROVIDER_ID = /^[a-z0-9][a-z0-9-]{0,63}$/u;
@@ -285,7 +287,7 @@ export class ModelProviderStore {
    * with an empty key would fail at the provider instead of at setup, where the
    * user can actually fix it.
    */
-  resolveConfiguration(input?: { provider_id?: string; model_id?: string }): {
+  resolveConfiguration(input?: { provider_id?: string; model_id?: string; api_formats?: readonly ModelApiFormat[] }): {
     provider: ModelProviderRecord;
     model: ModelRecord;
     api_key: string;
@@ -293,10 +295,14 @@ export class ModelProviderStore {
     const candidates = input?.provider_id === undefined
       ? this.list()
       : [this.get(input.provider_id)].filter((entry): entry is ModelProviderRecord => entry !== null);
+    const allowedFormats = input?.api_formats ?? (input?.provider_id === undefined ? TEXT_MODEL_API_FORMATS : ALL_MODEL_API_FORMATS);
     for (const provider of candidates) {
-      if (!provider.enabled) continue;
-      const model = provider.models.find((entry) =>
+      if (!provider.enabled || !allowedFormats.includes(provider.api_format)) continue;
+      let model = provider.models.find((entry) =>
         entry.enabled && (input?.model_id === undefined || entry.model_id === input.model_id));
+      if (model === undefined && provider.api_format === "typesafe" && provider.models.length === 0) {
+        model = { model_id: input?.model_id?.trim() || "systemone", enabled: true };
+      }
       if (model === undefined) continue;
       // Reached without a key: the Run sends none (`auth_mode: "none"`, D-30).
       if (provider.auth_mode === "none") return { provider, model, api_key: "" };

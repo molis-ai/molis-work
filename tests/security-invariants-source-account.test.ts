@@ -327,14 +327,15 @@ test("S-95 C7: a redirect to an origin the request may not reach (another host, 
   assert.equal(f.seen.length, 3);
 });
 
-test("S-95 C7: a service the platform's request table has always uses the table's origins; the package's own origins for that name receive nothing", { timeout: 60_000 }, async t => {
-  // `stripe` is in the table (`https://api.stripe.com`). In a Home the name is held by the plugin that ships it (the next test), so this
-  // runs in a registry with no built-ins, where the package's declaration attaches: its own origin for that name still receives nothing.
+test("S-95 C7: without shipped integrations, a package's own Manifest origins govern its service and off-origin requests receive nothing", { timeout: 60_000 }, async t => {
+  // Wave B2 (Decision 70): closed CONNECTOR_REQUEST_SERVICES table retired; in an isolated registry without shipped integrations,
+  // every service's origins come exclusively from its declaring Manifest (in a Home, the shipped integration claims `stripe` first, next test).
   const f = await rig(t, { service: { service_id: "stripe", origins: [ORIGIN] }, withoutBuiltins: true });
-  assert.equal(f.registry.integration("stripe")?.plugin_id, f.plugin_id, "the package's declaration of the table service was attached");
-  const { error } = await f.within(account => account.request({ url: `${ORIGIN}/feed` }));
+  assert.equal(f.registry.integration("stripe")?.plugin_id, f.plugin_id, "the package's declaration was attached");
+  assert.equal((await f.within(account => account.request({ url: `${ORIGIN}/feed` }))).value?.status, 200);
+  const { error } = await f.within(account => account.request({ url: "https://api.stripe.com/v1/events" }));
   assert.ok(code("connector.plugin_requests.origin_refused")(error), String(error));
-  assert.deepEqual(f.seen, []);
+  assert.equal(f.seen.length, 1);
 });
 
 test("S-95 C7: in a Home, a package declaring a service of the platform's request table is refused, since the plugin that ships that service holds its name; it attaches nothing", { timeout: 60_000 }, async t => {
@@ -420,18 +421,25 @@ test("S-95 C7: a source integration may ask for connections:use without slots, a
   loads({ ...app, kind: "app" });
 });
 
-test("S-95 C7: an installed code package (execution sandbox) is never started as a driver of the Host's build, and nothing of it is registered", async () => {
-  const registry = await homeIntegrationRegistry("unused-home"), plugin_id = randomUUID();
+test("S-95 C7: an execution sandbox integration loads lazily through IntegrationRegistry.enable and never receives connection_id or credential_ref", async () => {
+  const registry = new IntegrationRegistry(), plugin_id = randomUUID();
   let started = false;
-  const definition = definePollingIntegrationPlugin({ manifest: packageManifest(plugin_id, { service_id: "sandboxed-feed" }), createProvider(): IntegrationProviderPort {
-    started = true;
+  const handed: IntegrationBinding[] = [];
+  const definition = definePollingIntegrationPlugin({ manifest: packageManifest(plugin_id, { service_id: "sandboxed-feed", origins: [ORIGIN] }), createProvider(_ctx, binding): IntegrationProviderPort {
+    handed.push(binding);
     return { type: "fixture", async health() { return { ok: true, status: "connected", message: "ok" }; }, async sync() { return { ok: true, mode: "live", items: [], cursor: null }; } };
   } });
-  await assert.rejects(registry.enable({ ...definition, execution: "sandbox", async start(context) { started = true; return definition.start(context); } } as PluginDefinition), code("plugin.grant_denied"));
-  assert.equal(started, false);
+  // Wave B2 (Decision 70): official, studio, and installed integrations share `execution: "sandbox"` loading; enabling registers
+  // declarations lazily without starting the worker until `bind()`, and `bind()` strips connection_id & credential_ref (C-02).
+  await registry.enable({ ...definition, execution: "sandbox", async start(context) { started = true; return definition.start(context); } } as PluginDefinition);
+  assert.equal(started, false, "sandboxed integration starts lazily on first bind, not eagerly at enable");
+  assert.equal(registry.hasSource("sandboxed-feed"), true);
+  assert.equal(registry.sourceAccount("sandboxed-feed")?.requestService?.origins[0], ORIGIN);
+  await registry.bind("sandboxed-feed", "source", { source_id: "s1", connection_id: "conn-secret", credential_ref: "secret:ref", config: {} });
+  assert.equal(started, true);
+  assert.deepEqual(handed, [{ source_id: "s1", connection_id: null, credential_ref: null, has_account: true, config: {} }]);
+  await registry.disable(plugin_id);
   assert.equal(registry.integration("sandboxed-feed"), undefined);
-  assert.equal(registry.hasSource("sandboxed-feed"), false);
-  assert.equal(registry.sourceAccount("sandboxed-feed"), undefined);
 });
 
 test("S-95 C7: the install preview lists the exact origins of each service the platform's request table lacks, and nothing for a table service", async t => {
@@ -444,6 +452,31 @@ test("S-95 C7: the install preview lists the exact origins of each service the p
   assert.deepEqual(own.origins, [{ service_id: "example-feed", title: "Example feed", origins: ["https://api.example-feed.com", "https://files.example-feed.com:8443"] }]);
   const table = await install.preview({ bundle: integrationPackage(publisher, { pluginId: "2b8c1f5e-9a7d-4c3b-8e6f-1d2a3b4c5d6e", serviceId: "github" }) }, caller);
   assert.equal("origins" in table, false, "a service the table has is sent only by the table's definition, so the preview names no origins for it");
+  // C-04 / S-95: tenant services also disclose their outbound domain & gateway origin in install & upgrade previews.
+  const tenantPluginId = "6f84c2b0-9c44-4a91-8b42-9c2f10a3b4e1";
+  const tenantV1 = integrationPackage(publisher, { pluginId: tenantPluginId, serviceId: "tenant-crm", tenant: { domain: "tenant-crm.example", site_keys: ["site_url"] } });
+  const tenantPreview = await install.preview({ bundle: tenantV1 }, caller);
+  assert.deepEqual(tenantPreview.origins, [{ service_id: "tenant-crm", title: "Example feed", origins: ["https://*.tenant-crm.example"] }]);
+  // Upgrade adding a gateway origin marks the new gateway origin in `added`.
+  const installedRows: Array<{ record: PluginInstanceRecord; manifest: PluginManifest }> = [
+    { record: { plugin_id: tenantPluginId, state: "running" } as PluginInstanceRecord, manifest: tenantV1.payload.manifest },
+  ];
+  const upgradeInstall = new PluginInstallService({ recordInstallConsent: async () => undefined, ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore(home),
+    assertIntegrationsFree: async value => registry.assertFree(value), installed: async () => installedRows, control: async () => ({ state: "disabled" }),
+    installInProject: async () => undefined });
+  const tenantV2 = integrationPackage(publisher, {
+    pluginId: tenantPluginId,
+    serviceId: "tenant-crm",
+    version: "1.1.0",
+    tenant: { domain: "tenant-crm.example", site_keys: ["site_url"], gateway: { origin: "https://gateway.tenant-crm.example", path: "/ex/{service}/{cloud_id}" } },
+  });
+  const tenantUpgradePreview = await upgradeInstall.preview({ bundle: tenantV2 }, caller);
+  assert.deepEqual(tenantUpgradePreview.origins, [{
+    service_id: "tenant-crm",
+    title: "Example feed",
+    origins: ["https://*.tenant-crm.example", "https://gateway.tenant-crm.example"],
+    added: ["https://gateway.tenant-crm.example"],
+  }]);
 });
 
 test("S-95 C7: an upgrade's preview marks the origins the installed version lacks, and until the person confirms it they receive nothing while the installed origins keep working", { timeout: 60_000 }, async t => {

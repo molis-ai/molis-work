@@ -82,7 +82,7 @@ test("restricted or preview methods retain their real availability limits", () =
 test("all current Connector cards expose a method directory with safe official links", async () => {
   assert.deepEqual(
     new Set(HOST_CONNECTOR_DIRECTORY.map((row) => row.connector_id)),
-    new Set([...Object.keys(OFFICIAL_CONNECTOR_METHODS), "model-api", "typesafe", "image-api", "mcp-bearer"]),
+    new Set([...Object.keys(OFFICIAL_CONNECTOR_METHODS), "model-api", "mcp-bearer"]),
   );
   for (const row of HOST_CONNECTOR_DIRECTORY) {
     assert.ok(row.method_options?.length, row.connector_id);

@@ -1,6 +1,7 @@
 import { oauthTenantSiteOrigin } from "@molis-ai/molis-work-plugin-sdk/oauth";
 import { accountDriver } from "./builtin-drivers.js";
-import { CONNECTOR_REQUEST_SERVICES, connectorErrors, connectorGatewayBase, type ConnectorRequestCredential, type ConnectorRequestTenant } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { connectorErrors, connectorGatewayBase, type ConnectorRequestCredential, type ConnectorRequestTenant } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { declaredRequestService } from "./integration-registry.js";
 
 // How a bound connection's credential goes on a plugin's request (`services.connections`, S-69): written the way the platform's registry
 // says for the kind of connection (s57-connections-extension §4.1), and, for a service on each tenant's own origin, the tenant origin the
@@ -29,9 +30,9 @@ export function credentialHeader(scheme: ConnectorRequestCredential, service_id:
   }
 }
 
-/** A tenant's service's registry entry, `undefined` for a service on fixed origins. */
-export function serviceTenant(service_id: string): ConnectorRequestTenant | undefined {
-  return Object.hasOwn(CONNECTOR_REQUEST_SERVICES, service_id) ? CONNECTOR_REQUEST_SERVICES[service_id]!.tenant : undefined;
+/** A tenant's service's Manifest entry, `undefined` for a service on fixed origins. */
+export function serviceTenant(service_id: string, home?: string): ConnectorRequestTenant | undefined {
+  return declaredRequestService(service_id, home)?.tenant;
 }
 
 /**

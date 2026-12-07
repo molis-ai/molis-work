@@ -58,7 +58,7 @@ async function modelHome(t: TestContext) {
     store.createToken({ serviceId: "model-api", displayName: "Key A", token: "fixture-switch-key-a" }),
     store.createToken({ serviceId: "model-api", displayName: "Key B", token: "fixture-switch-key-b" }),
     store.createToken({ serviceId: "model-api", displayName: "Key elsewhere", token: "fixture-switch-key-c" }),
-    store.createToken({ serviceId: "image-api", displayName: "Image key", token: "fixture-switch-image" }),
+    store.createToken({ serviceId: "mcp-bearer", displayName: "Other service key", token: "fixture-switch-other-service" }),
   ]);
   withConnectorConnections(home.home, store => {
     store.assertTarget(a!.connection_id, "model-api", "https://model.example/v1");

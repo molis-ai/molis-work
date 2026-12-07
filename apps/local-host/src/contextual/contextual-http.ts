@@ -8,14 +8,13 @@ import type { ActionSelection } from "@molis-ai/molis-work-kernel";
 import { FUNCTIONS_DEFAULT_MODEL } from "@molis-ai/molis-work-contracts/modules/functions";
 import type { ContextualJudgeRequest, SurfaceFocus, SurfaceLanding } from "@molis-ai/molis-work-contracts/services/contextual";
 import { contextualCandidates, type JudgmentWording } from "@molis-ai/molis-work-kernel/contextual";
-import { TYPESAFE_SYSTEMONE_URL } from "@molis-ai/molis-work-module-judgment-rules";
 import { screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
 import { registeredInstructionBody, registeredInstructionRevision } from "../agent-definitions/instructions.js";
 import { CONTEXTUAL_NEXT, CONTEXTUAL_SURFACE } from "../agent-definitions/system-prompts.js";
 import { draftPorts } from "../drafting/draft-wiring.js";
 import { resolvePrologueInference } from "../prologue-inference-host.js";
 import { modelRoundLocale } from "../reply-language.js";
-import { typeSafeConfiguration, typeSafeCredential } from "../typesafe-connection.js";
+import { typeSafeConfiguration, typeSafeCredential, typeSafeEndpoint } from "../typesafe-connection.js";
 import { readLocalWebBody as readBody, sendLocalWebJson as sendJson } from "../web-http.js";
 import { prepareAttach, runAttach, type ConfirmReferences } from "./contextual-attach.js";
 import { chosenCandidate, intakeKey } from "./contextual-choice.js";
@@ -139,7 +138,7 @@ function serviceFor(home: string | undefined): ContextualJudgmentService<Caller>
   if (service) return service;
   service = createContextualJudgmentService<Caller>({
     directory,
-    ...(home ? { evaluate: jevEvaluator(home), configured: () => Boolean(credential(home)),
+    ...(home ? { evaluate: jevEvaluator(home), configured: () => credential(home) !== null,
       wording: { revision: () => judgmentWordingRevision(home), text: () => judgmentWording(home) },
       locale: () => modelRoundLocale(home) } : {}),
     recall: (focus, caller, signal) => recallForJudgment(focus, caller, signal),
@@ -150,16 +149,20 @@ function serviceFor(home: string | undefined): ContextualJudgmentService<Caller>
 }
 
 /** The judgment's TypeSafe key: the process override the other TypeSafe callers honour, else the Home's selected connection. */
-const credential = (home: string) => process.env.TYPESAFE_API_KEY?.trim() || typeSafeCredential(home);
+const credential = (home: string) => {
+  const envKey = process.env.TYPESAFE_API_KEY?.trim();
+  if (envKey) return envKey;
+  return typeSafeCredential(home);
+};
 
 /** Multi-question Jev through the Home's Prologue inference; the key never leaves this process's memory. */
 function jevEvaluator(home: string): NonNullable<Parameters<typeof createContextualJudgmentService>[0]["evaluate"]> {
   return async ({ state, questions, signal }) => {
-    if (!credential(home)) throw new Error("这个 Home 没有可用的 TypeSafe 连接");
+    if (credential(home) === null) throw new Error("这个 Home 没有可用的 TypeSafe 连接");
     const configuration = JSON.stringify(typeSafeConfiguration(home));
     const inference = await resolvePrologueInference(home);
     const credential_ref = "typesafe:contextual";
-    const body = await inference.evaluateTypeSafe({ endpoint: TYPESAFE_SYSTEMONE_URL, model: FUNCTIONS_DEFAULT_MODEL, state, questions,
+    const body = await inference.evaluateTypeSafe({ endpoint: typeSafeEndpoint(home), model: FUNCTIONS_DEFAULT_MODEL, state, questions,
       credential_ref, signal, timeout_ms: 30_000,
       // The connection may be changed while the question waits; an answer is only used from the one it was asked on.
       resolveCredential: ref => ref !== credential_ref ? null

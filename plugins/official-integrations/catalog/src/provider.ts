@@ -107,34 +107,43 @@ export function createCatalogProvider(opts: {
   connectorId: string;
   token?: string;
   authExtras?: Record<string, string> | (() => Record<string, string> | undefined);
+  /** Async call-scoped auth extras (e.g. tenant origin from `control.account.describe()` inside ExtensionHost). */
+  resolveAuthExtras?: (control: ConnectorCallControl) => Promise<Record<string, string> | undefined>;
   resolveToken?: (forceRefresh: boolean, control: ConnectorCallControl) => string | null | undefined | Promise<string | null | undefined>;
   fetchImpl?: CatalogFetch;
+  /** Call-scoped transport adapter (e.g. ExtensionHost `control.account.request`). */
+  fetchForCall?: (control: ConnectorCallControl) => CatalogFetch;
   now?: () => Date;
   locale?: string;
 }): IntegrationProviderPort {
   const spec = getCatalogSpec(opts.connectorId);
   const resolveToken = async (control: ConnectorCallControl, forceRefresh = false) => opts.token ?? await opts.resolveToken?.(forceRefresh, control) ?? undefined;
-  const fetchImpl = opts.fetchImpl ?? globalThis.fetch?.bind(globalThis);
+  const defaultFetch = opts.fetchImpl ?? globalThis.fetch?.bind(globalThis);
   const now = opts.now ?? (() => new Date());
-  const authExtras = () => typeof opts.authExtras === "function" ? opts.authExtras() : opts.authExtras;
+  const readExtras = async (control: ConnectorCallControl) => {
+    if (opts.resolveAuthExtras) return opts.resolveAuthExtras(control);
+    return typeof opts.authExtras === "function" ? opts.authExtras() : opts.authExtras;
+  };
 
   async function withLiveContext<T>(control: ConnectorCallControl, run: (ctx: CatalogAuthContext, http: CatalogHttp) => Promise<T>): Promise<T> {
     control.current();
     const token = await resolveToken(control);
     await control.beforeEffect(); control.current();
     if (!token) throw new CatalogLiveError("needs_auth", undefined, `${spec.title} 未绑定凭据`);
+    const fetchImpl = opts.fetchForCall?.(control) ?? defaultFetch;
     if (!fetchImpl) throw new CatalogLiveError("provider", undefined, `${spec.title} fetch unavailable`);
     const http = createCatalogHttp(controlledConnectorFetch(fetchImpl, control), now);
+    const extras = await readExtras(control);
     try {
-      const result = await run(await resolveContext(spec, token, http, authExtras(), opts.locale), http);
+      const result = await run(await resolveContext(spec, token, http, extras, opts.locale), http);
       await control.beforeEffect(); control.current();
       return result;
     } catch (error) {
       await control.beforeEffect(); control.current();
-      if (authExtras()?.auth_method !== "oauth" || !opts.resolveToken || !(error instanceof CatalogLiveError) || error.kind !== "needs_auth" || error.status === 403) throw error;
+      if (opts.fetchForCall || extras?.auth_method !== "oauth" || !opts.resolveToken || !(error instanceof CatalogLiveError) || error.kind !== "needs_auth" || error.status === 403) throw error;
       const renewed = await resolveToken(control, true);
       if (!renewed) throw error;
-      const result = await run(await resolveContext(spec, renewed, http, authExtras(), opts.locale), http);
+      const result = await run(await resolveContext(spec, renewed, http, await readExtras(control), opts.locale), http);
       await control.beforeEffect(); control.current();
       return result;
     }

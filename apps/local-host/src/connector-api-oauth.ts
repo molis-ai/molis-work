@@ -22,7 +22,7 @@ import { connectionAuthorization } from "./connector-oauth-targets.js";
 import { connectorProtocolSecrets, withConnectorProtocols, type ConnectorAuthorizationSession, type ConnectorProtocolConfiguration } from "./connector-protocol-store.js";
 import { isLoopbackHttpOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { tokenEndpointRefused } from "./connector-refresh-refusals.js";
-import { homeIntegrationRegistry } from "./builtin-integrations.js";
+import { homeIntegrationRegistry } from "./integration-registry.js";
 import type { OAuthServiceOwner } from "./integration-registry.js";
 import type { ConnectorWordReader } from "./connector-words.js";
 export { apiOAuthConnectionId } from "./connector-oauth-shape.js";

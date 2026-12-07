@@ -4,8 +4,8 @@ import {
   OAUTH_GRANTS,
   OAUTH_RESERVED_PARAMETERS,
   OAUTH_SETTING_USES,
+  type ConnectorRequestService,
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { CONNECTOR_ACCOUNT_ORIGINS, CONNECTOR_REQUEST_SERVICES, type ConnectorRequestService } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { isSafeOAuthPattern } from "./oauth-pattern.js";
 import {
   oauthDeclarableHeader,
@@ -20,10 +20,10 @@ import {
 } from "./oauth.js";
 
 // The shape of a `connection_services[].auth.methods` entry of `kind: "oauth"` that carries its flow as data (W5-11 §2.1, §2.1.1). Any
-// problem fails the whole Manifest (M5). Where the access token may go is read from the platform's request table, never from the
-// Manifest: `{service}` only for a service with one origin there, `{account}` only for one with one origin in the account table
-// (`CONNECTOR_ACCOUNT_ORIGINS`), a full address only on an origin of either, `{tenant}` and `{gateway}` only for a service the table
-// puts on tenants' origins. Endpoints receive no access token and are not held to the table.
+// problem fails the whole Manifest (M5). Where the access token may go is bounded by the service's own Manifest declarations (C-04):
+// `{service}` only for a service with one declared `origins` entry, `{account}` only for one with one declared `account_origins` entry,
+// a full address only on an origin of either, `{tenant}` and `{gateway}` only for a service declaring `tenant`. Endpoints receive no
+// access token and are validated as public `https://` URLs.
 // The template and value rules are `oauth.ts`, the `/oauth` subpath, the same ones the Host's interpreter reads by.
 
 const METHOD_FIELDS = new Set(["kind", "grant", "authorize_url", "token_url", "refresh_url", "device_authorization_url", "issuer", "scopes",
@@ -42,15 +42,20 @@ type Settings = ReadonlyMap<string, Record<string, unknown>>;
 interface Scope { readonly id: string; readonly service: ConnectorRequestService | undefined; readonly account: readonly string[]; readonly settings: Settings }
 
 /** The problems of one `oauth` method; a bare `{ kind: "oauth" }` has its whole flow missing. */
-export function oauthMethodProblems(id: string, method: Record<string, unknown>, word: (value: unknown, optionalEmpty?: boolean) => boolean): string[] {
+export function oauthMethodProblems(
+  id: string,
+  method: Record<string, unknown>,
+  word: (value: unknown, optionalEmpty?: boolean) => boolean,
+  declared?: { readonly service?: ConnectorRequestService; readonly account?: readonly string[] },
+): string[] {
   const where = `连接服务 ${id} 的 oauth 接入方式`;
   if (Object.keys(method).length === 1) return [`${where}要把授权流程写成数据（grant、token_url、scopes、identity 等），不能只写 kind`];
   const unknown = Object.keys(method).filter(field => !METHOD_FIELDS.has(field));
   if (unknown.length > 0) return [`${where}不认这些字段：${unknown.join("、")}`];
-  const service = Object.hasOwn(CONNECTOR_REQUEST_SERVICES, id) ? CONNECTOR_REQUEST_SERVICES[id] : undefined;
+  const service = declared?.service;
   const problems: string[] = [];
   const settings = settingMap(where, method.settings, service, problems, word);
-  const account = Object.hasOwn(CONNECTOR_ACCOUNT_ORIGINS, id) ? CONNECTOR_ACCOUNT_ORIGINS[id]! : [];
+  const account = declared?.account ?? [];
   const scope: Scope = { id, service, account, settings };
   problems.push(...grantProblems(where, method));
   for (const field of ENDPOINTS) {

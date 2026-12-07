@@ -1,9 +1,8 @@
-import { CONNECTOR_REQUEST_SERVICES, CONNECTOR_USES, type ConnectorCardView, type ConnectorDirectoryEntry, type ConnectorUse } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { CONNECTOR_USES, type ConnectorCardView, type ConnectorDirectoryEntry, type ConnectorUse } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { serviceHasRecordReader } from "./connector-record-actions.js";
-import type { IntegrationKind, PluginConnectionCardDeclaration, PluginConnectionServiceDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import { connectorRequestServiceFrom, type IntegrationKind, type PluginConnectionCardDeclaration, type PluginConnectionServiceDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { connectorMethodsOf } from "./host-connector-methods.js";
-import { homeIntegrationRegistry, type IntegrationDeclarationsView } from "./builtin-integrations.js";
-import type { IntegrationRegistry } from "./integration-registry.js";
+import { homeIntegrationRegistry, type IntegrationDeclarationsView, type IntegrationRegistry } from "./integration-registry.js";
 import { PLATFORM_OWNER } from "./integration-declarations.js";
 import { connectorLinks, type ConnectorWordReader } from "./connector-words.js";
 import { installHostUiText } from "./ui-text-provider.js";
@@ -52,7 +51,7 @@ function cardView({ purpose, provider, client_note, credential, ...shape }: Plug
 /** What the service's accounts can be used for, read from what is declared, in `CONNECTOR_USES` order (§13.7). */
 function connectorUses(kinds: ReadonlySet<IntegrationKind> | undefined, declaration: PluginConnectionServiceDeclaration): Pick<ConnectorDirectoryEntry, "uses" | "categories"> {
   const has: Record<ConnectorUse, boolean> = {
-    source_pull: kinds?.has("source") === true && Object.hasOwn(CONNECTOR_REQUEST_SERVICES, declaration.service_id),
+    source_pull: kinds?.has("source") === true && Boolean(connectorRequestServiceFrom(declaration)),
     document_import: kinds?.has("document_import") === true,
     assistant_read: serviceHasRecordReader(declaration.service_id),
     web_search: kinds?.has("web_search") === true,

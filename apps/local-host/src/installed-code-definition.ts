@@ -61,6 +61,7 @@ interface ExtensionCodeSpec {
   readonly methods?: readonly PluginMethodDefinition[];
   readonly hasPartitionSync?: boolean;
   readonly hasHealth?: boolean;
+  readonly passive?: boolean;
 }
 
 interface Instance {
@@ -105,7 +106,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
   async function load(instance: Instance): Promise<void> {
     if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
     host ??= await ports.host();
-    const loaded = await host.load(instance.key, entry, about);
+    const loaded = await host.load(instance.key, entry, about, spec.passive ? { passive: true } : undefined);
     try {
       verifyEventTypes(loaded);
       const contribution = await loaded.start(instance.context);
@@ -223,7 +224,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
         // Stopped while the Host was being reached: no worker was loaded for it yet, and none is.
         if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
         // The code is loaded before the Agent declarations are held: what it declares is what is held.
-        const loaded = await host.load(key, entry, about);
+        const loaded = await host.load(key, entry, about, spec.passive ? { passive: true } : undefined);
         if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
         verifyEventTypes(loaded);
         latest = loaded;
@@ -297,4 +298,12 @@ export function builtinCodeDefinition(manifest: PluginManifest, ports: CodeDefin
     hasPartitionSync: meta.has_partition_sync,
     hasHealth: meta.has_health,
   }, ports);
+}
+
+/**
+ * A shipped integration definition executed inside the exact same confined `ExtensionHost` process as installed integration
+ * packages (Wave B2, SLIM-07 / C-02 / C-04 / C-10).
+ */
+export function integrationCodeDefinition(manifest: PluginManifest, entry: string, ports: CodeDefinitionPorts): PluginDefinition {
+  return extensionCodeDefinition({ manifest, entry, passive: true }, ports);
 }

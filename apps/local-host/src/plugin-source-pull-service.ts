@@ -18,7 +18,7 @@ import { createSourceVocabulary } from "./source-vocabulary.js";
 import { createConnectorSourcePort } from "./connector-source-pull.js";
 import { pullWebQuery, webQueryFingerprint } from "./web-query-pull.js";
 import { builtinPublicFeedDriver } from "./builtin-drivers.js";
-import { homeIntegrationRegistry } from "./builtin-integrations.js";
+import { homeIntegrationRegistry } from "./integration-registry.js";
 import { homeConnectorDirectory } from "./connector-directory.js";
 import type { IntegrationRegistry } from "./integration-registry.js";
 

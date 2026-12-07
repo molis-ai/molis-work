@@ -5,6 +5,8 @@ interface TypeSafeInferenceAuthority {
   resolveCredential(): string | null | Promise<string | null>;
   /** Current selected connection identity/revision, without a plaintext secret. */
   configuration?(): unknown;
+  /** Configured endpoint URL (defaults to TYPESAFE_SYSTEMONE_URL). */
+  endpoint?(): string;
 }
 /** Native questions and probability outputs pass through unchanged; no prompt emulation. */
 export function createPrologueTypeSafeProvider(homeDirectory: string | undefined, authority: TypeSafeInferenceAuthority, resolveInference = resolvePrologueInference) {
@@ -20,7 +22,7 @@ export function createPrologueTypeSafeProvider(homeDirectory: string | undefined
     const inference = await resolveInference(homeDirectory);
     await current();
     const credential_ref = "typesafe:inference";
-    const result = await inference.evaluateTypeSafe({ ...request, endpoint: TYPESAFE_SYSTEMONE_URL,
+    const result = await inference.evaluateTypeSafe({ ...request, endpoint: authority.endpoint?.() || TYPESAFE_SYSTEMONE_URL,
       credential_ref, resolveCredential: ref => ref === credential_ref ? current() : null,
       signal, timeout_ms: 30_000 });
     await current();

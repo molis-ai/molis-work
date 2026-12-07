@@ -186,8 +186,8 @@ test("system judgments use the selected TypeSafe account and a disconnected sele
   try {
     runWithMolisWorkHome(home, () => createLazyFileSecretStore(home).put(OLD_FIXED_SLOT, "fixture-old-key"));
     const [first, second] = withConnectorConnections(home, store => [
-      store.createToken({ serviceId: "typesafe", displayName: "Account A", token: "fixture-account-a" }),
-      store.createToken({ serviceId: "typesafe", displayName: "Account B", token: "fixture-account-b" }),
+      store.createToken({ serviceId: "model-api", displayName: "Account A", token: "fixture-account-a" }),
+      store.createToken({ serviceId: "model-api", displayName: "Account B", token: "fixture-account-b" }),
     ]);
     bindTypeSafeConnection(home, first!.connection_id);
     const record = withFunctionsService(home, service => {

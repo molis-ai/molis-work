@@ -22,7 +22,6 @@ import { HOST_CODE_OWNERS } from './host-code-owners.js';
 import { releasePackagesFor } from './host-plugin-ids.js';
 import { installedPluginViews, jobViews, permissionViews, type InstalledPluginEntry } from './plugin-installed-view.js';
 import { assertConnectorText, connectorWords } from "./connector-words.js";
-import { CONNECTOR_REQUEST_SERVICES } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { validateInstalledHomeSchema } from './installed-plugin-libraries.js';
 import { assertSurfacePresentation, withSurfacePresentationCheck, type SurfaceInstallCatalog } from './surface-installation.js';
@@ -287,13 +286,23 @@ export class PluginInstallService {
     assertInstallAuthority(caller);
     const preview_id = randomUUID();
     const word = connectorWords(pluginTextOwner(manifest), pkg.localePacks);
-    const offTable = (services: PluginManifest['connection_services']) => (services ?? []).filter(service => service.origins?.length && !Object.hasOwn(CONNECTOR_REQUEST_SERVICES, service.service_id));
+    const serviceDestinations = (service: NonNullable<PluginManifest['connection_services']>[number]): readonly string[] => {
+      if (service.origins?.length) return service.origins;
+      if (service.tenant) {
+        const list = [`https://*.${service.tenant.domain}`];
+        if (service.tenant.gateway?.origin) list.push(service.tenant.gateway.origin);
+        return list;
+      }
+      return [];
+    };
+    const declaredOrigins = (services: PluginManifest['connection_services']) =>
+      (services ?? []).map(service => ({ service, destinations: serviceDestinations(service) })).filter(entry => entry.destinations.length > 0);
     // What the installation in place declares: its kept package's Manifest, or the one its row runs with.
     const installedManifest = installed?.manifest ?? here?.manifest;
-    const before = installedManifest && new Map(offTable(installedManifest.connection_services).map(service => [service.service_id, new Set(service.origins)]));
-    const origins = offTable(manifest.connection_services).map(service => {
-      const added = before && service.origins!.filter(origin => !before.get(service.service_id)?.has(origin));
-      return { service_id: service.service_id, title: word(service.title), origins: [...service.origins!], ...(added?.length ? { added } : {}) };
+    const before = installedManifest && new Map(declaredOrigins(installedManifest.connection_services).map(entry => [entry.service.service_id, new Set(entry.destinations)]));
+    const origins = declaredOrigins(manifest.connection_services).map(({ service, destinations }) => {
+      const added = before && destinations.filter(origin => !before.get(service.service_id)?.has(origin));
+      return { service_id: service.service_id, title: word(service.title), origins: [...destinations], ...(added?.length ? { added } : {}) };
     });
     const local = manifest.local_access, local_access = local && (local.files || local.network)
       ? { files: local.files === true, network: local.network === true, reason: resolveManifestText(pluginTextOwner(manifest), '', local.reason_text, resolve) } : undefined;

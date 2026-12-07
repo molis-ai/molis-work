@@ -72,6 +72,9 @@ export interface ModelSettingsModel {
 const API_FORMATS: ReadonlyArray<{ value: ModelApiFormat; label: string }> = [
   { value: "anthropic-messages", label: "Anthropic Messages (/v1/messages)" },
   { value: "openai-chat-completions", label: "OpenAI Chat Completions (/chat/completions)" },
+  { value: "openai-images", label: "OpenAI Images (/images/generations)" },
+  { value: "gemini-images", label: "Gemini Images (:generateContent)" },
+  { value: "typesafe", label: "TypeSafe (/v1/systemone)" },
 ];
 
 const PROMPT_CACHE_MODES: ReadonlyArray<{ value: ModelPromptCacheMode; label: string }> = [

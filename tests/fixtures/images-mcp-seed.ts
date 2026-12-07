@@ -15,9 +15,9 @@ try {
   const { connection } = await host.actionClient(ref).invoke(person, imagesActions.saveConnection,
     { name: "MCP provider", api_format: "openai-images", base_url: baseUrl, model: "fixture-image" }) as { connection: { id: string; base_url: string } };
   withConnectorConnections(home, store => {
-    const account = store.createToken({ serviceId: "image-api", displayName: "MCP image account", token: "fixture-image-key" });
-    store.assertTarget(account.connection_id, "image-api", connection.base_url);
-    store.bind({ scopeId: "home", pluginId: pluginImageNamespace(imagesManifest.plugin_uuid), slotId: connection.id, serviceId: "image-api", connectionId: account.connection_id });
+    const account = store.createToken({ serviceId: "model-api", displayName: "MCP image account", token: "fixture-image-key" });
+    store.assertTarget(account.connection_id, "model-api", connection.base_url);
+    store.bind({ scopeId: "home", pluginId: pluginImageNamespace(imagesManifest.plugin_uuid), slotId: connection.id, serviceId: "model-api", connectionId: account.connection_id });
   });
   process.stdout.write(JSON.stringify(connection));
 } finally { await host.close(); }

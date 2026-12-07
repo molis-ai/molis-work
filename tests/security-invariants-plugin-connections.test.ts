@@ -43,7 +43,7 @@ function manifest(extra: Partial<PluginManifest> & Record<string, unknown>, perm
   } as PluginManifest;
 }
 
-test("S-57 the SDK reads connection slots only with the permission, on a service the platform registered", () => {
+test("S-57 the SDK reads connection slots only with the permission and valid service_id syntax", () => {
   const slot = { slot_id: "github", service_id: "github", reason: "读取通知" };
   assert.deepEqual(parsePluginManifest(manifest({ connections: { slots: [slot] } })).connections, { slots: [slot] });
   const refused = (value: PluginManifest, fragment: RegExp) => assert.throws(() => parsePluginManifest(value),
@@ -53,7 +53,10 @@ test("S-57 the SDK reads connection slots only with the permission, on a service
   // (below). Was: refused with plugin.declaration_invalid.
   assert.equal(parsePluginManifest(manifest({})).connections, undefined);
   refused(manifest({ connections: { slots: [] } }), /至少要声明一项/);
-  refused(manifest({ connections: { slots: [{ ...slot, service_id: "example-mail" }] } }), /service_id/);
+  // Wave B2 (Decision 70): closed CONNECTOR_REQUEST_SERVICES table retired; open valid service_id syntax is accepted statically while
+  // runtime `createPluginConnectionsPort` enforces Manifest-declared origins + C-04 and refuses malformed ids statically.
+  assert.equal(parsePluginManifest(manifest({ connections: { slots: [{ ...slot, service_id: "example-mail" }] } })).connections?.slots[0]?.service_id, "example-mail");
+  refused(manifest({ connections: { slots: [{ ...slot, service_id: "Example_Mail" }] } }), /service_id/);
   refused(manifest({ connections: { slots: [{ ...slot, slot_id: "GitHub" }] } }), /slot_id/);
   refused(manifest({ connections: { slots: [slot, slot] } }), /重复/);
   refused(manifest({ connections: { slots: [{ ...slot, origin: "https://evil.example" }] } }), /不认这些字段/);

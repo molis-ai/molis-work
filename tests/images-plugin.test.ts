@@ -40,7 +40,7 @@ test("W5-01-IMGPORT-02 HTTP Runtime binds project identity, reads bytes and save
   assert.equal(saved.status, 200, await saved.clone().text());
   const { connection } = await saved.json();
   // Images uses only keyed services (decision 98): the person picks an account for it on the connection card.
-  pinImageAccountByCard(f.home, connection, withConnectorConnections(f.home, store => store.createToken({ serviceId: "image-api", displayName: "fixture", token: "fixture-image-key" })).connection_id);
+  pinImageAccountByCard(f.home, connection, withConnectorConnections(f.home, store => store.createToken({ serviceId: "model-api", displayName: "fixture", token: "fixture-image-key" })).connection_id);
   // W1-b: a project in the body is dropped; the job belongs to the project in the route, and the other project never sees it.
   const forged = await post(first + "/jobs", { request_id: "forged", connection_id: connection.id, prompt: "forged", project_id: two.project_id });
   assert.equal(forged.status, 202, await forged.clone().text());

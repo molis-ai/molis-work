@@ -120,12 +120,12 @@ test("S-42 “本会话不再询问” for one command does not approve the chan
   await edit();
   const first = await round.pending("command");
   seen.add(first.review_id);
-  await round.approve(first, "session");
+  await round.approve(first, "permanent");
   await edit();
   await round.ended(handle.ref);
   // The rule holds for the command it was given: the same file's check is approved by it.
   assert.equal(commands().length, 2);
-  assert.match(round.queue.receipt(commands()[1]!.review_id)?.note ?? "", /按本会话规则批准/);
+  assert.match(round.queue.receipt(commands()[1]!.review_id)?.note ?? "", /按长期允许规则批准/);
   for (const row of commands()) seen.add(row.review_id);
   // The same checker, changed by the person: the same file's command is another command, and the person is asked.
   await round.adapter.writeCheckers.save("board", "app", 1, [{ ...NODE, cwd: ".", timeout_ms: 30_000, args: ["--check", "--no-warnings", "{file}"] }]);

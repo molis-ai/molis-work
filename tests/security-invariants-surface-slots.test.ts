@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { LocalProjectDatabase, pluginPagesFor, rereadSurfaceFallback } from "@molis-ai/molis-work-app-local-host";
-import { ActionError, defineSubjectContextAction, subjectContext, type ActionCallContext, type ActionClient, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineSubjectContextAction, subjectContext, type ActionCallContext, type ActionClient, type ActionProviderRegistration, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
+import { ActionService } from "@molis-ai/molis-work-kernel";
 import { addProjectPlugin, LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -196,4 +197,86 @@ test("IUI-07 IUI-13: a kept control's Open re-reads its one object with no page 
   leave.abort(new DOMException("Left", "AbortError"));
   owner.answer(proof);
   await assert.rejects(cancelled, (error: unknown) => error instanceof ActionError && error.code === "actions.cancelled");
+});
+
+// S-surface-slots IUI-10 (folded from tests/surface-cross-positions.e2e.test.ts):
+// When a native Inbox offer commits and its reply is lost (`actions.outcome_unknown`), the committed write happens once,
+// the preparation cannot be replayed, and reopening a fresh Inbox slot keeps the exact label-independent command identity.
+test("S-surface-slots IUI-10: a native Inbox offer with a lost reply cannot execute again after reopening", { timeout: 60_000 }, async t => {
+  let committed = 0;
+  const register = ActionService.prototype.registerProvider;
+  t.mock.method(ActionService.prototype, "registerProvider", function (this: ActionService, registration: ActionProviderRegistration) {
+    return register.call(this, {
+      ...registration,
+      handlers: registration.handlers.map(handler => handler.capability_id !== "feed.items.disposition" ? handler : {
+        ...handler,
+        async handle(caller, input) {
+          await handler.handle(caller, input);
+          committed++;
+          throw new ActionError("actions.forbidden", "The actual operation committed but its reply was denied");
+        },
+      }),
+    });
+  });
+
+  const f = await serveHomeRuntime(t), project = await f.project("Inbox lost reply IUI-10");
+  const web = new LocalHostHttpClient({ origin: f.origin, controlToken: f.token });
+  for (const plugin of ["feed", "inbox"]) await addProjectPlugin(web, project.project_id, plugin);
+  const prefix = "/projects/" + project.project_id, endpoint = prefix + "/api/contextual/surface-slot", pages = prefix + "/api/host/plugin-pages";
+  const store = new LocalProjectDatabase(project.database_path, { existingOnly: true });
+  t.after(() => store.close());
+  const feed = createLocalFeedApplication(store.db), sources = createLocalFeedSourceService(store.db, project.project_id);
+  const source = sources.register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "iui-10-lost-reply" }).source;
+  const material = feed.ingestItem({
+    source, externalId: "iui-10-lost-reply", title: "Report for IUI-10 lost reply", summary: "The original report",
+    occurredAt: new Date().toISOString(), attention: false,
+  }).item;
+  feed.ensureInboxEntryForFeedItem(project.project_id, material.item_id, "manual");
+  assert.equal((await f.request(prefix + "/")).status, 200);
+
+  const mount = { contribution_id: "io.molis.work.native.inbox.ui.v1", surface: "workbench", target_slot_id: "workbench.main" };
+  const issuePage = () => f.request(pages, { method: "POST", body: { plugin_id: "41df8c2c-f1c7-4cd6-8f20-e59848760bc1", mount } })
+    .then(r => read<{ page_id: string }>(r));
+  const reserve = { intent: "reserve", mount_id: 1, slot_id: "inbox.origin", subjects: [{ kind: "feed_item", id: material.item_id }] };
+  type RichControl = { key: string; kind: string; label: string; owner: string; subject: { kind: string; id: string }; command?: string };
+  type RichView = { render: string; display: SurfaceHomeDisplay; controls: RichControl[] };
+
+  const page1 = await issuePage();
+  const post1 = (body: unknown) => f.request(endpoint, { method: "POST", headers: { "x-molis-context-page": page1.page_id, connection: "close" }, body });
+  const slot1 = await read<Receipt>(await post1(reserve));
+  const first = await read<RichView>(await post1({ intent: "read", slot: slot1.slot }));
+  const moreControl1 = first.controls.find(c => c.kind === "offers");
+  assert.ok(moreControl1?.command, `offers control exposes stable command identity: ${JSON.stringify(first.controls)}`);
+  const { choices } = await read<{ choices: RichControl[] }>(await post1({ intent: "activate", slot: slot1.slot, render: first.render, control: moreControl1.key }));
+  const saveChoice = choices.find(c => c.label === "保存为资料");
+  assert.ok(saveChoice);
+  const prep = await read<{ preparation: string }>(await post1({ intent: "activate", slot: slot1.slot, render: first.render, control: saveChoice.key }));
+
+  // Confirm commits once then loses its reply (`actions.outcome_unknown` 500 or refusal); preparation is spent once.
+  const confirmResp = await post1({ intent: "confirm", slot: slot1.slot, render: first.render, preparation: prep.preparation });
+  assert.equal(confirmResp.ok, false, "post-commit lost reply does not return 200");
+  const confirmErr = await confirmResp.json() as { code?: string };
+  assert.ok(confirmErr.code === "actions.outcome_unknown" || confirmErr.code === "actions.forbidden", JSON.stringify(confirmErr));
+  assert.deepEqual([feed.getFeedItem(project.project_id, material.item_id).disposition, feed.getFeedItem(project.project_id, material.item_id).revision],
+    ["saved", material.revision + 1]);
+  assert.equal(committed, 1);
+
+  // Replaying the same preparation is refused with 409 and never invokes the owner again.
+  await read(await post1({ intent: "confirm", slot: slot1.slot, render: first.render, preparation: prep.preparation }), 409);
+  assert.equal(committed, 1);
+
+  // Even after restoring the item and reopening on a brand-new page/slot in another language, the offers control keeps the
+  // exact same [slot_id, owner, subject.kind, subject.id, command] identity used by `unsettledSurfaceActions` in surface-slot-parent.ts.
+  const restored = feed.restoreToFeed(project.project_id, material.item_id);
+  const page2 = await issuePage();
+  const post2 = (body: unknown) => f.request(endpoint, { method: "POST", headers: { "x-molis-context-page": page2.page_id, connection: "close" }, body });
+  const slot2 = await read<Receipt>(await post2(reserve));
+  const reopened = await read<RichView>(await post2({ intent: "read", slot: slot2.slot }));
+  const moreControl2 = reopened.controls.find(c => c.kind === "offers");
+  assert.ok(moreControl2?.command);
+  const identityOf = (c: RichControl) => JSON.stringify(["inbox.origin", c.owner, c.subject.kind, c.subject.id, c.command]);
+  assert.equal(identityOf(moreControl2), identityOf(moreControl1),
+    "changed wording/locale or reopening preserves the pending command identity so unsettledSurfaceActions suppresses replay");
+  assert.equal(feed.getFeedItem(project.project_id, material.item_id).revision, restored.revision);
+  assert.equal(committed, 1);
 });

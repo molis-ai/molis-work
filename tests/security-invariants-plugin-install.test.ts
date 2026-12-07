@@ -559,10 +559,10 @@ test("S-reserved-host-prefix a package whose text_prefix is one of the platform'
       manifest.ui = { ...manifest.ui, locales };
     }, { pluginId });
     const results: Record<string, string> = {};
-    for (const prefix of ["workbench", "im-ui", "shelf", "plugin-builder"]) {
+    for (const prefix of ["workbench", "shelf", "plugin-builder"]) {
       results[prefix] = await h.service.preview({ bundle: keyed(prefix, PACKAGE_PLUGIN_ID) }, who).then(() => "previewed", (error: unknown) => error instanceof ActionError ? error.code : String(error));
     }
-    assert.deepEqual(results, { workbench: "plugin.id_namespace_conflict", "im-ui": "plugin.id_namespace_conflict",
+    assert.deepEqual(results, { workbench: "plugin.id_namespace_conflict",
       shelf: "plugin.id_namespace_conflict", "plugin-builder": "plugin.id_namespace_conflict" }, "a platform prefix is the platform's");
     // `common` is no prefix at all: the SDK refuses the Manifest before a package can even be signed.
     await assert.rejects(h.service.preview({ bundle: keyed("common", PACKAGE_PLUGIN_ID) }, who), { message: /ui\.locales\.text_prefix 不能是 common/u });

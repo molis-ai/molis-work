@@ -909,10 +909,10 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   scope.listen(root, "molis-work:select-item", event => {
     const detail = (event as CustomEvent<{ intent?: string; panel?: string } | undefined>).detail;
     const active = document.activeElement;
-    // Never steal focus from an open popover/dialog or active shell chrome (tab strip, tab menu, assistant, side panel) when a deferred frame finishes mounting.
+    // Never steal focus from an open popover/dialog or active shell chrome (tab strip, tab menu, directory pane, assistant, side panel) when a deferred frame finishes mounting.
     const busyShell = Boolean(document.querySelector(":popover-open, dialog[open]"))
       || Boolean(active && active !== document.body && active !== document.documentElement && !root.contains(active)
-        && active.closest(".tab-item, [data-tab-strip], [data-titlebar-tabs], [data-workspace-tab-menu], [data-plugin-picker-popover], [data-assistant-island], [data-side-panel]"));
+        && active.closest(".tab-item, [data-tab-strip], [data-titlebar-tabs], [data-workspace-tab-menu], [data-plugin-picker-popover], #shell-directory-pane, [data-directory-panel], [data-assistant-island], [data-side-panel]"));
     const ownPane = root.closest<HTMLElement>("[data-tab-pane]");
     if ((detail?.intent === "open" || detail?.panel) && visible() && frame.isConnected && !busyShell && (!ownPane || ownPane.classList.contains("is-focused"))) {
       frame.focus({ preventScroll: true });

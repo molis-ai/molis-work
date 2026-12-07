@@ -34,7 +34,7 @@ const figure = (caption: string, body: string) => `<figure class="mw-catalog__sp
 /** The section the board places after 原处的连接卡. */
 export function renderPackageInstallSection(readText: Say): string {
   const s = uiText.text, first = sample();
-  const upgrade = sample({ replacing: true, replacing_author: "Calendar Studio", permissions: [row("storage:private", ""), row("network:calendar.example.com", ""),
+  const upgrade = sample({ replacing: true, replacing_author: "Calendar Studio", jobs: [], permissions: [row("storage:private", ""), row("secret:calendar-token", ""),
     row("model:invoke", s("workbench.package-install-specimens.group-absence-reasons"), { fresh: true })] });
   // The most a package asks for that a sheet shows today: its own data, a site with its reason, any public page, a saved key, the model.
   const most = sample({ permissions: [row("storage:private", ""), row("network:calendar.example.com", s("workbench.package-install-specimens.read-meetings-in-your-calendar")),

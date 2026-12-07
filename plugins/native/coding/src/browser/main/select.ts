@@ -34,6 +34,12 @@ export function leaveSession(page: Page, flush = true) {
   s.recoveryKey = "";
   q("[data-coding-recovery-list]").replaceChildren();
   q("[data-coding-recovery]").hidden = true;
+  // Tear down the outgoing session's interactive question cards immediately so switching sessions never leaves the previous
+  // session's card visible or clickable while the next session's first read is still in flight (AC-05).
+  for (const form of turns.querySelectorAll<HTMLElement & { ix?: { destroy(): void } }>("[data-coding-question]")) {
+    form.ix?.destroy();
+    form.remove();
+  }
   resetWindow(page);
   cooperationUi.reset();
 }

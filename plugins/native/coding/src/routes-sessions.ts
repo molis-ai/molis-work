@@ -424,9 +424,14 @@ const ROUTES: RouteMaker[] = [
       const view = await codingActions(context, beforeWrite).invoke(agent.readRun, [session, run]);
       if (isTerminalAgentPhase(view.phase)) throw codingError(codingRunErrors.round_ended, "coding.server.round-ended");
       const question = control.kind === "answer" ? view.awaiting_input.find(item => item.pending_id === control.pending_id) : undefined;
-      await codingActions(context, beforeWrite).invoke(agent.controlRun, [session, run, control]).catch((error: { code?: string }) => {
-        // A refused answer goes back with the questions it answered, so each field's line can name the limit it crossed.
-        throw error?.code === "agent.answer_invalid" && question?.questions ? Object.assign(error, { questions: question.questions }) : error;
+      await codingActions(context, beforeWrite).invoke(agent.controlRun, [session, run, control]).catch((error: { code?: string; message?: string; details?: unknown; problems?: unknown }) => {
+        // A refused answer carries the questions it answered inside `details` so they survive ExtensionHost IPC and each field's line names the limit it crossed.
+        if (error?.code === "agent.answer_invalid" && question?.questions) {
+          const base = error.details && typeof error.details === "object" && !Array.isArray(error.details) ? error.details as Record<string, unknown> : {};
+          const problems = Array.isArray(error.problems) ? error.problems : Array.isArray(base.problems) ? base.problems : undefined;
+          throw new ActionError("agent.answer_invalid", error.message || "", { kind: "invalid", details: { ...base, ...(problems ? { problems } : {}), questions: question.questions } });
+        }
+        throw error;
       });
       if (control.kind !== "answer") return { accepted: true };
       // The answer's receipt, in the words the page shows. A round parked at a restart ended with the answer; the next round

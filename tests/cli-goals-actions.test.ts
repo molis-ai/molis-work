@@ -126,7 +126,7 @@ test("a CLI review decision is one action call as the person on this machine: on
 test("the CLI acts as the caller the management test helper builds, and keeps the stored provenance format", async () => {
   const { host, cli, propose, decisions, done } = await setup();
   try {
-    const pick = (caller: ActionCallContext) => JSON.parse(JSON.stringify({ actor_id: caller.actor_id, actor_kind: caller.actor_kind, audience: caller.audience,
+    const pick = (caller: ActionCallContext) => JSON.parse(JSON.stringify({ actor_id: caller.actor_id, principal: caller.principal, audience: caller.audience,
       project_id: caller.project_id, user_action: caller.user_action }));
     const proposalId = await propose("propose");
     host.callers.length = 0;

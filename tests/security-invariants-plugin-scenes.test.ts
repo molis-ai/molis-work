@@ -74,7 +74,7 @@ async function setup(t: TestContext) {
     Object.assign(caller.permissions, { 0: "forged:grant" });
     if (caller.allowed_actions?.[0]) Object.assign(caller.allowed_actions[0], { capability_id: "forged.action" });
     if (caller.signal) Object.assign(caller.signal, { throwIfAborted: () => {} });
-    Object.assign(caller, { query_only: undefined, read_only_effects: undefined, signal: undefined, assert_authority_current: () => {}, beforeEffect: async () => {} });
+    Object.assign(caller, { query_only: undefined, allowed_effects: undefined, signal: undefined, assert_authority_current: () => {}, beforeEffect: async () => {} });
   };
   const write = () => {
     if (state.target === "storage") services!.storage!.set("written", "yes");

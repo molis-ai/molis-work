@@ -178,7 +178,7 @@ test("RAC-2505 the page and redraw keep the person, owner references, read-only 
     const [caller] = callers;
     assert.deepEqual([caller!.actor_id, caller!.audience, caller!.project_id], [LOCAL_PERSON_ACTOR_ID, "user", scheduled.project_id], path);
     assert.ok(scheduleActions.list.action.permissions.every(permission => caller!.permissions.includes(permission)), path);
-    assert.equal(caller!.read_only_effects, true, `${path}: an internal read cannot execute writes or paid queries`);
+    assert.deepEqual(caller!.allowed_effects, ["read"], `${path}: an internal read cannot execute writes or paid queries`);
     assert.equal(caller!.query_only, undefined, `${path}: promotion metadata may remain visible`);
     const own = new Set(scheduleManifest.actions!.map(action => `${action.capability_id}@${action.version}`));
     const provider = caller!.allowed_actions!.find(reference => reference.capability_id === scheduleActions.list.capability_id)!.provider_id;

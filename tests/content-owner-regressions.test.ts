@@ -38,7 +38,7 @@ async function owners(t: TestContext, completion?: Completion) {
   service.registerProvider({ provider: provider(datasetManifest), definitions: datasetManifest.actions!, handlers: [
     ...createDatasetActionHandlers({ ...datasetStores, modelAvailability }), ...createDatasetContentHandlers(datasetStores),
   ] });
-  const caller: ActionCallContext = { actor_id: "person", actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project,
+  const caller: ActionCallContext = { actor_id: "person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project,
     permissions: [...new Set([...PAGES_ACTION_PERMISSIONS, ...FORM_ACTION_PERMISSIONS, ...DATASET_ACTION_PERMISSIONS, ...PPT_ACTION_PERMISSIONS])] };
   return { home, project, service, caller, bound: bindActionClient(service, () => caller), pages, forms, datasets, ppt, provider };
 }
@@ -191,7 +191,7 @@ test("W2-18-COGNIA-EFFECT-01: only the originating grant is revoked during real 
   t.after(async () => { db.close(); store.close(); await rm(home, { recursive: true, force: true }); });
   const entered = deferred(), release = deferred(), grants = new Set(Object.values(cogniaActions).map(action => action.capability_id));
   const check = (reference?: { capability_id: string }) => { if (reference && !grants.has(reference.capability_id)) throw new ActionError("actions.forbidden", "Origin grant revoked"); };
-  const caller: ActionCallContext = { actor_id: "knowledge-owner", actor_kind: "user", project_id: "personal", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: COGNIA_ACTION_PERMISSIONS,
+  const caller: ActionCallContext = { actor_id: "knowledge-owner", project_id: "personal", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: COGNIA_ACTION_PERMISSIONS,
     validate_authority: check, assert_authority_current: check };
   const vault = join(home, "vault"); await mkdir(vault);
   await writeFile(join(vault, "vault.md"), "# Fixed evidence\nActual bytes read before the barrier.");
@@ -208,7 +208,7 @@ test("W2-18-COGNIA-EFFECT-01: only the originating grant is revoked during real 
   const counts = () => ["cognia_previews", "cognia_materials", "cognia_sources"].map(table => Number(db.prepare(`SELECT count(*) AS total FROM ${table}`).get()!.total));
   const before = counts(), bound = bindActionClient(service, () => caller);
   const input = { grant_id: grant.grant_id, path: ".", kind: "markdown" as const };
-  const external = bindActionClient(service, () => ({ ...caller, actor_id: "external-client", actor_kind: null, audience: "mcp" as const }));
+  const external = bindActionClient(service, () => ({ ...caller, actor_id: "external-client", audience: "mcp" as const, principal: { kind: "mcp_client" as const, client_id: "external-client" } }));
   await assert.rejects(external.invoke(cogniaActions.previewDirectory, input), { code: "actions.forbidden" });
   await assert.rejects(external.invoke(cogniaActions.scan, { grant_id: grant.grant_id, path: "." }), { code: "actions.forbidden" });
   assert.equal(scans, 0, "MCP cannot enter directory IO even with a person's valid directory grant");

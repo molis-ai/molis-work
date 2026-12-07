@@ -48,7 +48,7 @@ test("only the declaration is refused: other actions, and a Session-bound or non
   const sessionless = runtime({ runtime_session_missing: true });
   await service.invoke(sessionless, plain, { text: "plain" });
   await service.invoke(sessionless, wrapper, { text: "wrapped-plain", target: "plain" });
-  const bound = runtime({ audit_actor_id: "runtime:codex:s1", actor_kind: "runtime", runtime_session_id: "s1" });
+  const bound = runtime({ audit_actor_id: "runtime:codex:s1", runtime_session_id: "s1" });
   await service.invoke(bound, recorded, { text: "bound" });
   await service.invoke(bound, wrapper, { text: "bound-wrapped", target: "recorded" });
   await service.invoke({ actor_id: "person", project_id: "project-one", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, recorded, { text: "person" });

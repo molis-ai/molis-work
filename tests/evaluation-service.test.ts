@@ -44,7 +44,6 @@ function memorySecrets() {
 
 const person = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({
   actor_id: LOCAL_PERSON_ACTOR_ID,
-  actor_kind: "user",
   audience: "user", principal: { kind: "human", entry: "workbench" },
   project_id: null,
   permissions: [],
@@ -54,7 +53,6 @@ const person = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({
 const pluginCaller = (pluginId: string, projectId: string | null = "p1"): ActionCallContext =>
   person({
     actor_id: `plugin:${pluginId}`,
-    actor_kind: "runtime",
     audience: "plugin", principal: { kind: "plugin", plugin_uuid: {
       plugin_id: pluginId,
       install_id: `${pluginId}-install`,
@@ -2140,7 +2138,7 @@ test("F-horiz-runtime-17: isolated replay blocks irreversible MCP/permissioned a
     );
     // Warm as restricted agent first; subsequent user call in the same project must still see user-only external action metadata.
     await ctx.client.invoke(
-      person({ project_id: "p1", audience: "agent", principal: { kind: "assistant" }, actor_kind: "runtime", actor_id: "agent:1" }),
+      person({ project_id: "p1", audience: "agent", principal: { kind: "assistant" }, actor_id: "agent:1" }),
       { capability_id: "plugin.agent.noop", version: 1, provider_id: "7440fbb4-7b76-4e42-8747-c0aa4d78ab74" },
       {},
     );
@@ -2201,7 +2199,7 @@ test("F-horiz-runtime-20: evidence_text forbids_any returns unknown when any mat
   const queryAction = { capability_id: "notes.list", version: 1, provider_id: "notes-install", operation: "query" } as const;
   // Agent query retains a readable result snapshot; person query stores a by_rule missing result ref.
   fx.layer.observed(
-    person({ project_id: "p1", audience: "agent", principal: { kind: "assistant" }, actor_kind: "runtime", actor_id: "agent:1", call_id: "forbid-partial" }),
+    person({ project_id: "p1", audience: "agent", principal: { kind: "assistant" }, actor_id: "agent:1", call_id: "forbid-partial" }),
     queryAction,
     { invocation_id: "inv-agent-ok", started_at: 100, ended_at: 110, handler_started: true, input: { q: 1 }, result: { text: "benign" }, outcome: { ok: true }, aborted: false },
   );

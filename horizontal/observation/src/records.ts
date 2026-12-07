@@ -58,7 +58,7 @@ export interface RecordRow {
   readonly stage: string | null;
   readonly outcome: string;
   readonly actor_id: string;
-  readonly actor_kind: string | null;
+  readonly principal_kind: string | null;
   readonly audience: string;
   readonly delegated_by: string | null;
   readonly entry: ObservationEntry;
@@ -153,7 +153,7 @@ export function pendingRecord(env: ObservationEnvironment, owner: ObservationOwn
   const row: RecordRow = {
     record_id: randomUUID(), owner_kind: owner.kind, owner_id: owner.kind === "shell" ? null : owner.id, fact: input.fact, provider_id: call.provider_id ?? null,
     stage: input.stage ?? null, outcome: input.outcome,
-    actor_id: background?.actor_id ?? context!.actor_id, actor_kind: context?.actor_kind ?? null, audience: context?.audience ?? "background",
+    actor_id: background?.actor_id ?? context!.actor_id, principal_kind: context?.principal.kind ?? null, audience: context?.audience ?? "background",
     delegated_by: context?.delegated_by ?? null, entry, project_id: projectId, install_id: context?.plugin_install_id ?? context?.host_plugin?.install_id ?? background?.install_id ?? null,
     occurred_at: occurredAt, received_at: receivedAt, clock_adjusted: late ? 1 : 0,
     call_id: context?.call_id ?? background?.call_id ?? null, invocation_id: call.invocation_id ?? null, parent_invocation_id: call.parent_invocation_id ?? null,

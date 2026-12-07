@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { ActionError, bindActionClient, requireSynchronous, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, READ_ONLY_EFFECTS, bindActionClient, narrowAllowedEffects, requireSynchronous, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SurfaceItem, SurfaceItemAction } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { PresentationValues, PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
@@ -104,7 +104,7 @@ export function slotOperation(context: SurfaceProjectContext, binding: RetainedS
   };
   const control = { ...transport, assert_authority_current: current, async beforeEffect() { await transport.beforeEffect(); current(); } };
   const offers = surfaceOfferOperation(context, current);
-  const readonly = bindActionClient(client, () => ({ ...caller, query_only: true, read_only_effects: true }));
+  const readonly = bindActionClient(client, () => ({ ...caller, query_only: true, allowed_effects: narrowAllowedEffects(caller.allowed_effects, READ_ONLY_EFFECTS) }));
   const values = async ({ route, item }: DeclaredTarget, fields: readonly string[]) => {
     current();
     const input = { subjects: [item.subject], fields: [...fields] };

@@ -126,7 +126,11 @@ test("SKP-11 S-skill-authoring saving takes effect at once; the known answers st
     // Every Skill write, known answer, try and revise is the person's own: an Agent, a plugin, a workflow and an MCP caller are refused
     // whatever they hold, and nothing changes.
     for (const audience of ["agent", "plugin", "workflow", "mcp"] as const) {
-      const other: ActionCallContext = { ...h.person, audience, ...(audience === "agent" ? { actor_kind: "runtime" as const, audit_actor_id: "assistant:work-u4" } : {}) };
+      const principal = audience === "agent" ? { kind: "assistant" as const }
+        : audience === "plugin" ? { kind: "plugin" as const, plugin_uuid: "00000000-0000-4000-8000-000000000001" }
+        : audience === "workflow" ? { kind: "workflow" as const, workflow_id: "wf-u4" }
+        : { kind: "mcp_client" as const, client_id: "mcp-u4" };
+      const other: ActionCallContext = { ...h.person, audience, principal, ...(audience === "agent" ? { audit_actor_id: "assistant:work-u4" } : {}) };
       for (const [action, input] of [
         [skillAuthoringActions.save, { scope: "project", fields: fields("别人写的") }],
         [skillWorkshopActions.putCase, { scope: "project", skill_id: first.skill_id, ...KNOWN, title: "别人加的" }],

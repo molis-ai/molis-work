@@ -24,7 +24,7 @@ type Instance = Pick<PluginStartContext, "install_id" | "installation_generation
 function settingsCaller(instance: Instance, pluginUuid: string): PersonSettingsCaller {
   const scope = currentPluginInvocation();
   // The plugin's own background is the plugin's call (113 W1-e), never the Host's.
-  if (scope === undefined) return { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "plugin", principal: { kind: "plugin", plugin_uuid: pluginUuid }, actor_kind: "runtime", plugin_install_id: instance.install_id };
+  if (scope === undefined) return { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "plugin", principal: { kind: "plugin", plugin_uuid: pluginUuid }, plugin_install_id: instance.install_id };
   if (!inPluginInstance(scope, instance)) throw new ActionError("actions.forbidden", "本人的设置只给本人和这个插件自己的后台工作");
   return scope.caller;
 }

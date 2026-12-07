@@ -1,5 +1,5 @@
 import {
-  ActionError, requireSynchronous, type ActionCallContext, type ActionReference, type ActionSceneExecutionContext,
+  ActionError, READ_ONLY_EFFECTS, narrowAllowedEffects, requireSynchronous, type ActionCallContext, type ActionReference, type ActionSceneExecutionContext,
   type ActionSceneBinding, type ActionSceneDefinition, type ActionSceneHandlerBinding,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assertCurrentAuthority } from "./action-settlement.js";
@@ -28,7 +28,7 @@ export function protectSceneReads(handler: ActionSceneHandlerBinding, registered
       assertCurrentAuthority(caller, reference, permissions);
       caller.signal?.throwIfAborted(); registered();
     });
-    const context: ActionCallContext = { ...caller, read_only_effects: true, retain_background_authority: undefined, assert_authority_current: check };
+    const context: ActionCallContext = { ...caller, allowed_effects: narrowAllowedEffects(caller.allowed_effects, READ_ONLY_EFFECTS), retain_background_authority: undefined, assert_authority_current: check };
     try {
       check();
       const result = handle(context);
@@ -59,7 +59,7 @@ export async function runSceneEffect<T>(caller: ActionCallContext, options: Scen
   // Guards the consumer's effects, so it reads what is current (C-09), never a directory pass's answer.
   const check = (reference?: ActionReference, permissions: readonly string[] = []) => outsideDirectoryPass(() => {
     if (!active) throw new ActionError("actions.expired", "原场景回调已经结束");
-    if (caller.query_only || caller.read_only_effects) throw new ActionError("actions.forbidden", "只读调用不能修改场景");
+    if (caller.query_only || (caller.allowed_effects !== undefined && !caller.allowed_effects.includes("local_write"))) throw new ActionError("actions.forbidden", "只读调用不能修改场景");
     caller.signal?.throwIfAborted(); options.assertCurrent();
     assertCurrentAuthority(caller, options.reference, options.permissions);
     if (reference || permissions.length) assertCurrentAuthority(caller, reference, permissions);

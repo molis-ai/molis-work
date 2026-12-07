@@ -60,7 +60,7 @@ test("a standing request is kept by Prologue's durable queue: it runs once per d
     const actions = new ActionService();
     registerAssistantRuleActions(actions, () => service, home);
     const due = new Date(Date.now() + 700);
-    await actions.invoke({ actor_id: "web-user", actor_kind: "runtime", project_id: null, audience: "agent", principal: { kind: "assistant" }, permissions: [], audit_actor_id: `assistant:${sent.work.work_id}` },
+    await actions.invoke({ actor_id: "web-user", project_id: null, audience: "agent", principal: { kind: "assistant" }, permissions: [], audit_actor_id: `assistant:${sent.work.work_id}` },
       ASSISTANT_FOLLOW_UP_ACTIONS.add, { text: "汇总今天的进展", at: due.toISOString(), repeat: "daily", label: "每天六点汇总" });
     const [followUp] = service.followUps.list(sent.work.work_id);
     const key = `fu-${followUp!.followup_id}-${due.getTime()}`;

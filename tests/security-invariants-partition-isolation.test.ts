@@ -274,8 +274,8 @@ const OVERVIEW_PLUGIN = "71349993-eb92-4b4c-a93e-526c7d1c9766";
 const overviewDeclaration: PluginDatabaseDeclaration = { version: 1, schema: `CREATE TABLE todos (id TEXT PRIMARY KEY);\n${OVERVIEW_TABLE_SQL}`,
   read_permission: "todo:read", write_permission: "todo:write" };
 const overviewManifest = { plugin_uuid: OVERVIEW_PLUGIN, databases: { partition: overviewDeclaration }, overview_projection: { kinds: ["task"] } } satisfies PartitionDeclarationFields;
-const person = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, actor_kind: "user", permissions: [], project_id: null } as ActionCallContext;
-const assistant = { ...person, audience: "agent", actor_kind: "runtime", audit_actor_id: "assistant:work-1" } as ActionCallContext;
+const person = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], project_id: null } as ActionCallContext;
+const assistant = { ...person, audience: "agent", principal: { kind: "assistant" }, audit_actor_id: "assistant:work-1" } as ActionCallContext;
 
 /** Writes A's and B's overview tables the way a plugin would: through the SDK helper, in the plugin's own transaction. */
 function writeTasks(home: string, partition: string, tasks: readonly { id: string; title: string; remind_at?: string }[]) {
@@ -366,9 +366,9 @@ test("UPP-06 S-partition-isolation the overview gives the person what they can r
     assert.deepEqual(allPageItems(page => services.readOverview(assistant, libraries, now, page)), [], "and the next read has nothing either");
     for (const [label, caller] of [
       ["a project Agent", { ...assistant, actor_id: "agent:runtime-1", project_id: a }],
-      ["an MCP client", { ...person, audience: "mcp", actor_kind: "runtime" }],
-      ["a workflow", { ...person, audience: "workflow", actor_kind: "runtime" }],
-      ["a plugin", { ...person, audience: "plugin", actor_kind: "runtime", plugin_install_id: "todo-install" }],
+      ["an MCP client", { ...person, audience: "mcp", principal: { kind: "mcp_client", client_id: "test-client" } }],
+      ["a workflow", { ...person, audience: "workflow", principal: { kind: "workflow", workflow_id: "test-workflow" } }],
+      ["a plugin", { ...person, audience: "plugin", principal: { kind: "plugin", plugin_uuid: "00000000-0000-4000-8000-000000000001" }, plugin_install_id: "todo-install" }],
       ["a call handed on by a plugin", { ...person, delegated_by: "todo-install" }],
     ] as const) assert.throws(() => services.readOverview(caller as ActionCallContext, libraries, now), forbidden, label);
     const onlyB = allPageItems(page => services.readOverview(person, libraries, () => ({ readable: [b], grants: [] }), page));
@@ -1396,7 +1396,7 @@ test("UPP-06 S-partition-isolation overview.read@1: the person reads every parti
   for (const project of [a, b]) partitionChanged(home.home, project.project_id, ATTENTION_OVERVIEW_SOURCE);
   const client = home.host.homeActionClient(), read = { ...overviewReadAction, provider_id: OVERVIEW_PROVIDER_ID };
   const person = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], project_id: null } as ActionCallContext;
-  const assistant = { ...person, audience: "agent", actor_kind: "runtime", audit_actor_id: "assistant:work-1" } as ActionCallContext;
+  const assistant = { ...person, audience: "agent", principal: { kind: "assistant" }, audit_actor_id: "assistant:work-1" } as ActionCallContext;
   const readKind = (caller: ActionCallContext, kind: OverviewKind) => refreshedOverviewItems(page =>
     client.invoke(caller, read, { kinds: [kind], ...page }) as Promise<OverviewReadResult>);
   const rows = async (caller: ActionCallContext) => (await readKind(caller, "notification"))
@@ -1437,8 +1437,8 @@ test("UPP-06 S-partition-isolation overview.read@1: the person reads every parti
 
   for (const [label, caller] of [
     ["an Agent of its own (not the person)", { ...assistant, actor_id: "agent:runtime-1" }],
-    ["an MCP client", { ...person, audience: "mcp", actor_kind: "runtime" }],
-    ["a workflow", { ...person, audience: "workflow", actor_kind: "runtime" }],
+    ["an MCP client", { ...person, audience: "mcp", principal: { kind: "mcp_client", client_id: "test-client" } }],
+    ["a workflow", { ...person, audience: "workflow", principal: { kind: "workflow", workflow_id: "test-workflow" } }],
     ["a call handed on by a plugin", { ...person, delegated_by: "some-install" }],
   ] as const) await assert.rejects(client.invoke(caller as ActionCallContext, read, {}), (error: ActionError) => error.code === "actions.forbidden" || error.code === "actions.unavailable", label);
 });

@@ -1,4 +1,4 @@
-import { ActionError, bindActionClient, requireSynchronous, type ActionCallContext, type ActionClient, type ActionSubject, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, READ_ONLY_EFFECTS, bindActionClient, narrowAllowedEffects, requireSynchronous, type ActionCallContext, type ActionClient, type ActionSubject, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UiViewSelection } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { SurfaceGroup, SurfaceInstallationRef, SurfaceItem, SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { actionErrorKind, canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
@@ -59,7 +59,7 @@ export async function openHomeObject(sample: Pick<HomeReadSample, "catalog" | "r
   sample.retain([reader]);
   const current = () => { requireSynchronous(transport.assert_authority_current?.()); sample.assertCurrent(); };
   current();
-  const read = bindActionClient(client, () => ({ ...caller, query_only: true, read_only_effects: true }));
+  const read = bindActionClient(client, () => ({ ...caller, query_only: true, allowed_effects: narrowAllowedEffects(caller.allowed_effects, READ_ONLY_EFFECTS) }));
   const result = await read.invoke<{ subject_id: string }, ActionSubjectContext>({ ...reader, ...homeReference(reader) }, { subject_id: subject.id },
     { ...transport, assert_authority_current: current });
   current();
@@ -84,7 +84,7 @@ export function openProvedHomeObject(catalog: HomeReadSample["catalog"], entry: 
  */
 export async function rereadSurfaceFallback(reader: ActionView, subject: ActionSubject, client: ActionClient, caller: ActionCallContext,
   control: ReturnType<typeof pluginRouteControl>, current: () => void) {
-  const read = bindActionClient(client, () => ({ ...caller, query_only: true, read_only_effects: true }));
+  const read = bindActionClient(client, () => ({ ...caller, query_only: true, allowed_effects: narrowAllowedEffects(caller.allowed_effects, READ_ONLY_EFFECTS) }));
   let proof: SurfaceSubjectSummary | undefined;
   // A revoked call or an expired page says so first, before and after the read, whatever the read did.
   current();

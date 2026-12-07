@@ -113,10 +113,10 @@ test("S-103 decision 77 the retired object work terminal is gone for every calle
   const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: [] };
   const callers: Array<[string, ActionCallContext]> = [
     ["person", person],
-    ["agent", { ...person, audience: "agent", actor_kind: "runtime" }],
-    ["plugin", { ...person, audience: "plugin", actor_kind: "runtime" }],
-    ["workflow", { ...person, audience: "workflow", actor_kind: "runtime" }],
-    ["mcp", { ...person, audience: "mcp", actor_kind: "runtime" }],
+    ["agent", { ...person, audience: "agent", principal: { kind: "assistant" } }],
+    ["plugin", { ...person, audience: "plugin", principal: { kind: "plugin", plugin_uuid: "00000000-0000-4000-8000-000000000001" } }],
+    ["workflow", { ...person, audience: "workflow", principal: { kind: "workflow", workflow_id: "wf-1" } }],
+    ["mcp", { ...person, audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp-1" } }],
     ["delegated", { ...person, delegated_by: plugin }],
     ["calling_plugin_uuid", { ...person, calling_plugin_uuid: plugin }],
     ["host_plugin", { ...person, host_plugin: {

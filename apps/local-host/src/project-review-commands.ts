@@ -1,6 +1,6 @@
 import { platformTextOwner, providerTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createHash, randomUUID } from "node:crypto";
-import { ActionError, type ActionCallContext, type ActionUserAction, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, READ_ONLY_EFFECTS, narrowAllowedEffects, type ActionCallContext, type ActionUserAction, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
@@ -181,7 +181,7 @@ export async function decideProjectReview(host: MolisWorkLocalHost, project: Loc
 
 async function holdCommand(host: MolisWorkLocalHost, project: LocalHostProjectReference, lookup: TrustedReviewLookup, entry: ReadReviewEntry) {
   entry.assertCurrent();
-  const caller: ActionCallContext = { ...entry.caller, actor_kind: "user", ...(entry.action ? { user_action: entry.action } : {}) };
+  const caller: ActionCallContext = { ...entry.caller, ...(entry.action ? { user_action: entry.action } : {}) };
   const rows = host.inspectActionMetadata(caller, project);
   const row = rows.find(view => view.capability_id === lookup.action.capability_id && view.version === lookup.action.version
     && view.provider.provider_id === lookup.action.provider_id && view.action.scope === "project"
@@ -236,7 +236,7 @@ async function loadOffer(host: MolisWorkLocalHost, project: LocalHostProjectRefe
   held.assertCurrent();
   const rulesRevision = rules.read(false).revision;
   if (lookup.draft && (canonicalJsonText(lookup.draft)?.length ?? 100_001) > 100_000) throw new ActionError("actions.input_invalid", "审查草稿过长");
-  const candidate = await host.actionClient(project).invoke({ ...held.caller, read_only_effects: true }, held.reader,
+  const candidate = await host.actionClient(project).invoke({ ...held.caller, allowed_effects: narrowAllowedEffects(held.caller.allowed_effects, READ_ONLY_EFFECTS) }, held.reader,
     { request_id: lookup.request_id, ...(lookup.draft ? { draft: lookup.draft } : {}) });
   held.assertCurrent();
   if (rules.read(false).revision !== rulesRevision) throw stale();

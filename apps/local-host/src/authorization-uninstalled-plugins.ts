@@ -53,11 +53,11 @@ function pluginTitle(uuid: string, held: readonly HeldInstall[]): string {
   return last?.manifest ? pluginNameWords(last.manifest, directoryWordResolver(registeredInstallationText(last.record))).name : uuid;
 }
 
-/** Every UUID installed nowhere in the Home (and not shipped with the app) that still holds an agreement. A Home that cannot be read throws. */
+/** Every UUID installed nowhere in the Home (and not a shipped plugin or platform part) that still holds an agreement. A Home that cannot be read throws. */
 async function leftAgreements(home: string, caller: ActionCallContext, only?: string): Promise<LeftAgreements[]> {
   const held = heldInstalls(home);
   const installed = new Set(held.filter(entry => entry.record.state !== "uninstalled").map(entry => entry.record.plugin_id));
-  const gone = (uuid: string) => !installed.has(uuid) && !builtinPluginByManifestId(uuid) && (only === undefined || uuid === only);
+  const gone = (uuid: string) => !uuid.startsWith("system.") && !installed.has(uuid) && !builtinPluginByManifestId(uuid) && (only === undefined || uuid === only);
   const byPlugin = new Map<string, { consents: PluginConsentRecord[]; grants: PermissionGrantRecord[] }>();
   const of = (uuid: string) => byPlugin.get(uuid) ?? byPlugin.set(uuid, { consents: [], grants: [] }).get(uuid)!;
   for (const grant of await pluginGrants(homePermissionServiceNow(home), caller, only)) {

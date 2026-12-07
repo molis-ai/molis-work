@@ -54,7 +54,7 @@ test("S-acceptance-person-decides APR-15: only the person's own page call accept
     workflow: person(a.project_id, { audience: "workflow", principal: { kind: "workflow", workflow_id: "test-workflow" } }), mcp: person(a.project_id, { audience: "mcp", principal: { kind: "mcp_client", client_id: "test-client" } }), plugin: person(a.project_id, { audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN } }),
     "handed on by a plugin": person(a.project_id, { delegated_by: "bcc39075-2153-4938-be45-33b3797f1114", delegated_audience: "agent" }),
     "a plugin's caller": person(a.project_id, { calling_plugin_uuid: "bcc39075-2153-4938-be45-33b3797f1114" }),
-    "person bypassing protected trusted-decision entry": person(a.project_id, { actor_kind: "user", user_action: { source: "web", conversation_ref: "forged", message_ref: "forged" } }),
+    "person bypassing protected trusted-decision entry": person(a.project_id, { user_action: { source: "web", conversation_ref: "forged", message_ref: "forged" } }),
   })) {
     await assert.rejects(call(caller, acceptanceActions.decide, selection), REFUSED, name);
   }
@@ -126,8 +126,9 @@ test("S-acceptance-person-decides APR-15 APR-16: same ReviewReference across Ass
     (catalog: { removeProjectPlugin(input: { project_id: string; plugin_id: string; actor_id: string }): unknown }) =>
       catalog.removeProjectPlugin({ project_id: pid, plugin_id: "goals", actor_id: LOCAL_PERSON_ACTOR_ID }));
   const personCtx = await env.host.localPersonContext(ref);
-  const preparedMetadata = await env.host.inspectPreparedActionMetadata(personCtx, ref) as ReadonlyArray<{ provider: { plugin_id?: string; project_id?: string | null; provider_id: string } }>;
-  assert.equal(preparedMetadata.some(view => view.provider.plugin_id === "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" && view.provider.project_id === pid), false, "Goals is not active in this project");
+  const preparedMetadata = await env.host.inspectActions(personCtx, ref) as ReadonlyArray<{ provider: { plugin_id?: string; project_id?: string | null; provider_id: string }; availability: { available: boolean; code?: string } }>;
+  const goalsViews = preparedMetadata.filter(view => view.provider.plugin_id === "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" && view.provider.project_id === pid);
+  assert.equal(goalsViews.every(view => !view.availability.available && view.availability.code === "actions.plugin_disabled"), true, "Goals is not active in this project");
 
   const management = new LocalMcpServer(withCatalog, "management", null,
     { homeDirectory: env.home, runtimeContext: { runtime_id: "apr-16-mgmt", stable_work_context_id: "apr-16-ctx", host_declares_stable: true } },
@@ -179,7 +180,7 @@ test("S-acceptance-person-decides APR-15 APR-16: same ReviewReference across Ass
   // Forged direct call to `assistant.background.decide` with a synthesized `user_action` is refused.
   await assert.rejects(
     env.host.actionClient(ref).invoke(
-      { ...personCtx, actor_kind: "user", audience: "user", user_action: { source: "web", conversation_ref: "forged", message_ref: "forged" } },
+      { ...personCtx, audience: "user", user_action: { source: "web", conversation_ref: "forged", message_ref: "forged" } },
       { capability_id: "assistant.background.decide", version: 1, provider_id: "system.assistant.rules" },
       { work_id: workId, review_id: `acceptance:${workId}`, version: webReview.reference.version, decision: "approve" },
     ),

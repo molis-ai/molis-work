@@ -1,7 +1,7 @@
 import type { ActionSchema } from "./action-schema.js";
 import type { EffectClass } from "./effect-class.js";
 import type { CallPrincipal } from "./permissions.js";
-export { EFFECT_CLASSES, type EffectClass } from "./effect-class.js";
+export { EFFECT_CLASSES, READ_ONLY_EFFECTS, isReadOnlyEffects, narrowAllowedEffects, type EffectClass } from "./effect-class.js";
 export * from "./action-scene-configuration.js";
 export * from "./action-result.js";
 export * from "./action-undo.js";
@@ -193,8 +193,6 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
    * nested (a wrapper action, a workflow step). Never business input.
    */
   readonly runtime_session_missing?: true;
-  /** Trusted audit classification; null when the trusted caller does not know it (not inferred). Never business input. */
-  readonly actor_kind?: "user" | "runtime" | null;
   /** Authenticated user-operation provenance supplied only by a protected Host entry (PG-029); see `ActionUserAction`. */
   readonly user_action?: ActionUserAction;
   readonly project_id: string | null;
@@ -232,8 +230,8 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
   readonly original_input?: HostOfferedOriginalInput;
   /** Restrict this call and its descendants to registered query operations; never grants authority. */
   readonly query_only?: true;
-  /** Read callbacks may inspect the original authorized directory, but execute only non-metered queries. */
-  readonly read_only_effects?: true;
+  /** Restrict execution to the listed effect classes without hiding directory metadata; read-only callers also refuse metered queries. */
+  readonly allowed_effects?: readonly EffectClass[];
   readonly permissions: readonly string[];
   /** Exact grants; when present, the call reaches only these actions. */
   readonly allowed_actions?: readonly ActionReference[];

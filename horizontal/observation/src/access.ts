@@ -9,7 +9,7 @@ export function assertPersonCaller(caller: ActionCallContext): void {
   if (
     caller.audience !== "user"
     || caller.actor_id !== LOCAL_PERSON_ACTOR_ID
-    || caller.actor_kind === "runtime"
+    || caller.principal.kind !== "human"
     || caller.delegated_by
     || caller.host_plugin
     || caller.calling_plugin_uuid

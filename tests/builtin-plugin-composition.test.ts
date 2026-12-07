@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { withPageText } from "./fixtures/page-text.js";
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import type { ActionDefinition } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { PluginRegistration } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
-import { BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES, clientPluginDirectory, createWorkbenchUiHost, pluginSurfaceClients, pluginWorkbenchClientAsset, pluginWorkbenchPacks, sanitizePluginDirectory, WORKBENCH_UI_SLOTS } from '@molis-ai/molis-work-app-workbench';
+import { BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES, clientPluginDirectory, createWorkbenchUiHost, pluginSurfaceClients, pluginWorkbenchClientAsset, pluginWorkbenchPacks, renderHomePluginPage, sanitizePluginDirectory, WORKBENCH_UI_SLOTS } from '@molis-ai/molis-work-app-workbench';
 import { pluginOnDemandStylesheet, pluginSearchRows, pluginRecordRows } from '../apps/workbench/dist/plugin-workbench.js';
 import { parsePluginManifest } from '@molis-ai/molis-work-plugin-sdk';
 import { projectDirectoryWords } from '@molis-ai/molis-work-ui-host';
@@ -179,6 +180,72 @@ test('113-B1 installed and studio plugins declaring manifest.ui search_row, reco
   assert.deepEqual(entry?.search_row, { selector: '[data-vendor-item]', id_dataset: 'vendorItem' });
   assert.deepEqual(entry?.record_row, { selector: '[data-vendor-row]', id_dataset: 'vendorRow' });
   assert.deepEqual(entry?.style_features, ['detail-reading']);
+});
+
+test('113-B1 C-05 malformed or overbroad manifest search_row/record_row selectors are dropped gently by parsePluginManifest, sanitizePluginDirectory, and renderHomePluginPage', () => {
+  const badRows = [
+    { selector: '[data-broken', id_dataset: 'itemId' },
+    { selector: '*', id_dataset: 'itemId' },
+    { selector: 'div', id_dataset: 'itemId' },
+    { selector: '.row', id_dataset: 'itemId' },
+    { selector: '[data-id], *', id_dataset: 'itemId' },
+    { selector: 'div > [data-id]', id_dataset: 'itemId' },
+    { selector: '[data-id]:has(*)', id_dataset: 'itemId' },
+    { selector: `[data-${'a'.repeat(160)}]`, id_dataset: 'itemId' },
+    { selector: '[data-ok]', id_dataset: 'bad-key' },
+  ] as const;
+  for (const bad of badRows) {
+    const parsed = parsePluginManifest({
+      plugin_uuid: '3f59907d-56b0-42b7-b84c-8f052c44d38c',
+      name: 'Vendor Tracker',
+      kind: 'app',
+      entrypoints: [{ deployment: 'local', entrypoint: './index.js' }],
+      permissions: [],
+      capabilities: { provides: [] },
+      artifacts: { produces: [], consumes: [] },
+      ui: {
+        contributions: ['vendor.tracker.stage'],
+        search_row: bad,
+        record_row: bad,
+        views: [{ view_id: 'stage', slot: 'navigator', title: 'Tracker', contribution_id: 'vendor.tracker.stage' }],
+      },
+    });
+    assert.equal(parsed.ui.search_row, undefined, `parsePluginManifest drops unsafe search_row: ${bad.selector}/${bad.id_dataset}`);
+    assert.equal(parsed.ui.record_row, undefined, `parsePluginManifest drops unsafe record_row: ${bad.selector}/${bad.id_dataset}`);
+    const sanitized = sanitizePluginDirectory([{
+      id: 'vendor-tracker',
+      plugin_id: parsed.plugin_uuid,
+      name: 'Vendor Tracker',
+      chosen: false,
+      ui: { views: [], search_row: bad, record_row: bad },
+    }]);
+    assert.equal(sanitized[0]?.ui.search_row, undefined, `sanitizePluginDirectory drops unsafe search_row: ${bad.selector}/${bad.id_dataset}`);
+    assert.equal(sanitized[0]?.ui.record_row, undefined, `sanitizePluginDirectory drops unsafe record_row: ${bad.selector}/${bad.id_dataset}`);
+  }
+  const homeHtml = withPageText('en', [], () => renderHomePluginPage(
+    {
+      project_plugin_id: 'vendor-tracker',
+      manifest: {
+        name: 'Vendor Tracker',
+        plugin_uuid: '3f59907d-56b0-42b7-b84c-8f052c44d38c',
+        ui: {
+          search_row: { selector: '[data-broken', id_dataset: 'itemId' },
+          record_row: { selector: 'button.row[data-item-id="x"]', id_dataset: 'itemId' },
+          style_features: ['detail-reading', 'invalid-feature' as never],
+        },
+      },
+    },
+    '<p>body</p>',
+    null,
+    'tok',
+    { readText: (key) => key, htmlLang: () => 'en', accountRegistration: false },
+  ));
+  const cfgMatch = /<script type="application\/json" data-home-plugin-config>([\s\S]*?)<\/script>/u.exec(homeHtml);
+  assert.ok(cfgMatch);
+  const cfg = JSON.parse(cfgMatch[1]!) as { pack: { searchRow?: unknown; recordRow?: unknown; styleFeatures?: string[] } };
+  assert.equal(cfg.pack.searchRow, undefined, 'renderHomePluginPage drops unsafe search_row');
+  assert.deepEqual(cfg.pack.recordRow, { selector: 'button.row[data-item-id="x"]', idDataset: 'itemId' }, 'renderHomePluginPage keeps valid constrained row selector');
+  assert.deepEqual(cfg.pack.styleFeatures, ['detail-reading'], 'renderHomePluginPage forwards sanitized style_features for installed Home plugins');
 });
 
 test('W5-02 every registration has its own catalog_order, rising in catalog order', () => {

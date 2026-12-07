@@ -39,6 +39,8 @@ export const TAB_WORKSPACE_FACTORY_SCRIPT = `(host) => {
   const placeOf = (plugin) => directory.find((entry) => entry.id === plugin);
   const recordRowOf = (plugin) => { const row = placeOf(plugin)?.record_row; return row ? [plugin, row.selector, row.id_dataset] : null; };
   const searchRowOf = (plugin) => { const row = placeOf(plugin)?.search_row; return row ? [plugin, row.selector, row.id_dataset] : PLATFORM_SEARCH_ROWS.find(([id]) => id === plugin) || null; };
+  const safeQueryAll = (scope, selector) => { try { return [...scope.querySelectorAll(selector)]; } catch { return []; } };
+  const safeClosest = (element, selector) => { try { return element?.closest(selector) || null; } catch { return null; } };
   const rowOf = (plugin) => recordRowOf(plugin) || searchRowOf(plugin);
   const iconOf = (plugin) => placeOf(plugin)?.icon ?? "package";
   // A plugin whose only place is a side view (the directory's \`side\`) opens there: the right side is a pane of this workspace, so
@@ -410,7 +412,7 @@ ${TAB_WORKSPACE_DRAG_PART}
     if (!surface) return;
     const plugin = ops.pluginOfSurface(surface.dataset.workSurface);
     const spec = searchRowOf(plugin);
-    const row = spec ? target.closest(spec[1]) : null;
+    const row = spec ? safeClosest(target, spec[1]) : null;
     const itemId = row && surface.contains(row) ? row.dataset[spec[2]] : "";
     const pane = ops.focused(state);
     if (!itemId || !pane || state.exclusive || pane.activeTabId || pane.viewPlugin !== plugin || openRecords[plugin] === itemId) return;

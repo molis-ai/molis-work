@@ -140,7 +140,8 @@ export const PLUGIN_TAB_GROUPS_FACTORY = String.raw`({ getState, ops, apply, per
     const scope = target.closest("[data-record-owner], [data-work-surface], [data-plugin-section]");
     const plugin = scope ? scope.dataset.recordOwner || ops.pluginOfSurface(scope.dataset.workSurface || scope.dataset.pluginSection) : "";
     const spec = typeof rows === "function" ? rows(plugin) : rows.find(([id]) => id === plugin);
-    const row = spec ? target.closest(spec[1]) : null;
+    let row = null;
+    if (spec) { try { row = target.closest(spec[1]); } catch { row = null; } }
     const itemId = row && scope.contains(row) ? row.dataset[spec[2]] : "";
     if (!itemId || event.type === "click" && scope.contains(row.closest("[aria-multiselectable=true]"))) return;
     event.preventDefault(); event.stopImmediatePropagation();

@@ -1,5 +1,5 @@
 import { stageOpeningView } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { PLUGIN_FRAME_STYLE_FEATURES, UI_VIEW_GROUPS, UI_VIEW_HUES, UI_VIEW_RAILS, UI_VIEW_SLOTS, type PluginFrameStyleFeature, type UiRecordRowDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
+import { sanitizePluginFrameStyleFeatures, sanitizeUiRecordRow, UI_VIEW_GROUPS, UI_VIEW_HUES, UI_VIEW_RAILS, UI_VIEW_SLOTS, type PluginFrameStyleFeature, type UiRecordRowDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
 import { platformSurface, type DirectoryView, type PluginDirectory, type PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
 import { registeredIconNames } from "@molis-ai/molis-work-design-system";
 import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -8,25 +8,9 @@ import { PLATFORM_NAVIGATION } from "./platform-surfaces.js";
 export type { PluginDirectory, PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
 
 const KEY = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u;
-const DATASET_KEY = /^[A-Za-z][A-Za-z0-9]*$/u;
 const SIDE_KEYS = /^Mod\+(?:Shift\+|Alt\+)*[A-Za-z0-9]+$/u;
 const CONTROL = /[\u0000-\u001f\u007f]/gu;
 const icons = new Set<string>(registeredIconNames());
-const styleFeatureSet = new Set<string>(PLUGIN_FRAME_STYLE_FEATURES);
-
-function sanitizeRecordRow(value: unknown): UiRecordRowDeclaration | undefined {
-  if (!value || typeof value !== "object") return undefined;
-  const row = value as { selector?: unknown; id_dataset?: unknown };
-  const selector = line(row.selector);
-  const id_dataset = typeof row.id_dataset === "string" && DATASET_KEY.test(row.id_dataset) ? row.id_dataset : null;
-  return selector && id_dataset ? { selector, id_dataset } : undefined;
-}
-
-function sanitizeStyleFeatures(value: unknown): readonly PluginFrameStyleFeature[] | undefined {
-  if (!Array.isArray(value)) return undefined;
-  const features = [...new Set(value.filter((item): item is PluginFrameStyleFeature => typeof item === "string" && styleFeatureSet.has(item)))];
-  return features.length ? features : undefined;
-}
 
 function line(value: unknown): string | null {
   if (typeof value !== "string") return null;
@@ -87,9 +71,9 @@ export function sanitizePluginDirectory(directory: PluginDirectory): PluginDirec
     seen.add(id);
     const chosen = entry.chosen === true;
     const views = (entry.ui.views ?? []).flatMap(view => { const clean = sanitizeView(view, chosen); return clean ? [clean] : []; });
-    const search_row = sanitizeRecordRow(entry.ui.search_row);
-    const record_row = sanitizeRecordRow(entry.ui.record_row);
-    const style_features = sanitizeStyleFeatures(entry.ui.style_features);
+    const search_row = sanitizeUiRecordRow(entry.ui.search_row);
+    const record_row = sanitizeUiRecordRow(entry.ui.record_row);
+    const style_features = sanitizePluginFrameStyleFeatures(entry.ui.style_features);
     const uses = [...new Set((Array.isArray(entry.uses) ? entry.uses : []).flatMap(value => { const clean = key(value); return clean ? [clean] : []; }))];
     entries.push({ id, plugin_id: pluginId, name, ...(summary ? { summary } : {}), ...(uses.length ? { uses } : {}), chosen,
       ...(chosen ? trustedMarks(entry) : homeMarks(entry)),

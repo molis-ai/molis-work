@@ -29,7 +29,7 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
   };
   const topLevelSurface = plugin => { const surface = findTopLevelSurface(plugin); host.prepareSurface?.(surface, "restore"); return surface; };
   const titleForItem = (plugin, itemId, fallback) => {
-    const row = ((spec) => spec && [...document.querySelectorAll(spec[1])].find((el) => el.dataset[spec[2]] === itemId))(recordRowOf(plugin));
+    const row = ((spec) => spec && safeQueryAll(document, spec[1]).find((el) => el.dataset[spec[2]] === itemId))(recordRowOf(plugin));
     return row?.getAttribute("data-frame-asset-title") || row?.querySelector("strong")?.textContent?.trim() || fallback || itemId;
   };
   const selectItem = (surface, itemId, view, intent = "restore", panel) => {
@@ -122,7 +122,7 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
       openSettingsPage(plugin);
       let tries = 0;
       const pick = () => {
-        const row = [...page.querySelectorAll(spec[1])].find((el) => el.dataset[spec[2]] === itemId);
+        const row = safeQueryAll(page, spec[1]).find((el) => el.dataset[spec[2]] === itemId);
         if (row) { row.click(); row.scrollIntoView({ block: 'nearest', behavior: 'instant' }); return; }
         if ((tries += 1) < 50 && state.exclusive === "settings") setTimeout(pick, 100);
       };

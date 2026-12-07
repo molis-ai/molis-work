@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
-import { GoalProjectApplication } from "./fixtures/goal-application.js";
+import { GoalProjectApplication, seedBoard } from "./fixtures/goal-application.js";
 import { insertHistoricalPolicy } from "./historical-sql-fixture.js";
 
 test("event document pointer path covers the requirement review entry, concern body, note, selection and resume", { timeout: 90_000 }, async (t) => {
-  const browser = await openGoalBrowser(t, true);
+  const browser = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals"] });
   if (!browser) return;
-  const { store, origin, sessionId, command, evaluate, navigate, projectId, openGoalWork, goals } = browser;
+  const { store, origin, sessionId, command, evaluate, navigate, projectId: rawProjectId, openGoalWork, goals } = browser;
+  const projectId = rawProjectId!, DEMO_PROJECT_ID = projectId;
   // The catalog's project owns the Goal: its pages and Runtime plugin routes are served under the project prefix.
   const prefix = `/projects/${projectId}`;
   const app = new GoalProjectApplication(store);

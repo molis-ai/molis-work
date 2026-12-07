@@ -184,6 +184,7 @@ export function momentumClient(host: MomentumHost) {
     }
     if (retry) retry.hidden = true;
     goalGraphRequest = (async () => {
+      let staleSelection = false;
       try {
         const selected = getSelected();
         const path = route("/api/board/momentum?view=" + documentCollection + (selected ? "&goal_id=" + encodeURIComponent(selected) : ""));
@@ -195,7 +196,11 @@ export function momentumClient(host: MomentumHost) {
         } else {
           html = await molisWorkRequest<string>(path, { signal, as: "text", fallback: globalThis.t.text("goals.momentum-client.could-not-load-goal-relationships-please-retry") });
         }
-        if (signal?.aborted || selected !== getSelected()) return false;
+        if (signal?.aborted) return false;
+        if (selected !== getSelected()) {
+          staleSelection = true;
+          return false;
+        }
         const template = document.createElement("template");
         template.innerHTML = html;
         const next = template.content.querySelector<HTMLElement>("[data-goal-momentum]");
@@ -235,6 +240,7 @@ export function momentumClient(host: MomentumHost) {
       } finally {
         if (!signal?.aborted) graph.removeAttribute("aria-busy");
         goalGraphRequest = null;
+        if (staleSelection && !signal?.aborted) void loadGoalGraph(force, signal);
       }
     })();
     return goalGraphRequest;

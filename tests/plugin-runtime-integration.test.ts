@@ -33,6 +33,7 @@ import { DEMO_PROJECT_ID, seedDemoBoard } from "@molis-ai/molis-work-app-local-h
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { installRecordsOf } from "./fixtures/plugin-installations.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { feedDatabaseOf } from "./fixtures/feed-library.js";
 
 const SOURCE_ID = "source-fd3-github";
 const CONNECTION_ID = "connection-fd3-github";
@@ -52,8 +53,8 @@ test("PCSYNC-20 passive installation inspection works query-only and never repai
   } finally { db.close(); }
 });
 
-function saveSource(store: LocalProjectDatabase): void {
-  new SourcesModule(fromProjectConnection(store.db)).commands.save({
+function saveSource(db: SqliteDatabase): void {
+  new SourcesModule(fromProjectConnection(db)).commands.save({
     project_id: DEMO_PROJECT_ID,
     source_id: SOURCE_ID,
     kind: "github",
@@ -85,7 +86,8 @@ test("official GitHub Plugin installs, grants, produces Signal, recovers, and un
     seedDemoBoard(databasePath);
     const store = new LocalProjectDatabase(databasePath);
     try {
-      saveSource(store);
+      const feedDb = feedDatabaseOf(store.db, DEMO_PROJECT_ID);
+      saveSource(feedDb);
       let polls = 0;
       const provider: IntegrationProviderPort = {
         type: "github",
@@ -139,9 +141,9 @@ test("official GitHub Plugin installs, grants, produces Signal, recovers, and un
       if (!firstContribution || firstContribution.kind !== "integration") return;
       const binding = { source_id: SOURCE_ID, connection_id: CONNECTION_ID, credential_ref: null, has_account: true, config: {} };
       const firstBound = firstContribution.bind(binding);
-      const signals = new SignalsModule(fromProjectConnection(store.db));
+      const signals = new SignalsModule(fromProjectConnection(feedDb));
       const firstListener = new ListenerHost(
-        fromProjectConnection(store.db),
+        fromProjectConnection(feedDb),
         connectorFor(firstBound.connector_driver),
         signals.commands,
       );
@@ -169,7 +171,7 @@ test("official GitHub Plugin installs, grants, produces Signal, recovers, and un
       assert.equal(recoveredContribution?.kind, "integration");
       if (!recoveredContribution || recoveredContribution.kind !== "integration") return;
       const recoveredListener = new ListenerHost(
-        fromProjectConnection(store.db),
+        fromProjectConnection(feedDb),
         connectorFor(recoveredContribution.bind(binding).connector_driver),
         signals.commands,
       );

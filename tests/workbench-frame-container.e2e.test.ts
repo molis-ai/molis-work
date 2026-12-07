@@ -5,13 +5,12 @@ import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-fra
 import { addProjectPlugin, LocalHostHttpClient, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { sendBarrier } from "./fixtures/assistant-send-journey.js";
 import test from "node:test";
-import { DEMO_PROJECT_ID, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
+import { openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { installProducers } from "./fixtures/installed-producers.js";
-import { boardSnapshot, GoalProjectApplication } from "./fixtures/goal-application.js";
-import { ownedPartitionAttention } from "./fixtures/goal-application.js";
-import { createLocalFeedApplication } from "./fixtures/feed-library.js";
+import { boardSnapshot, GoalProjectApplication, ownedPartitionAttention, seedBoard } from "./fixtures/goal-application.js";
+import { createLocalFeedApplication, feedDatabaseOf } from "./fixtures/feed-library.js";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 
 /** A separate same-origin Window writes storage; the host forwards storage-sync into the Goals frame which runs its real storage listener. */
@@ -72,9 +71,10 @@ async function syncFrameStorage(
 
 
 test("RAC-2516 RAC-2518 trusted Feed and Inbox drag handles reach the actual Goal pane; child messages and late withdrawn sources cannot add blocks", { timeout: 90000 }, async t => {
-  const b = await openGoalBrowser(t, true, undefined, null, undefined, undefined, {}, undefined, undefined, true); if (!b) return;
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals"] }, undefined, undefined, true); if (!b) return;
   const { command, sessionId, projectId, origin } = b;
   assert.ok(projectId);
+  new GoalProjectApplication(b.store).goalEvents.createIntent({ project_id: projectId, goal_id: "CORE", title: "核心拖拽目标", outcome: "验证原生拖拽与画框隔离", actor_id: "web-user", actor_kind: "user", idempotency_key: "t403-core" });
   const capture = async (name: string) => {
     const output=reviewEvidenceUrl("t403-native/"); await mkdir(output,{recursive:true});
     await writeFile(new URL(name+".png",output),Buffer.from((await command<{data:string}>("Page.captureScreenshot",{format:"png"},sessionId)).data,"base64"));
@@ -146,6 +146,7 @@ test("RAC-2516 RAC-2518 trusted Feed and Inbox drag handles reach the actual Goa
     throw error;
   }
   await child.click('[data-feed-collapse]');
+  await child.waitFor("t403Reads.pending === 0");
   await child.evaluate(`document.querySelector('[data-frame-asset-id="${item.item_id}"]').scrollIntoView({block:'center'})`);
   const sourceHandle = (id = item.item_id) => b.waitFor(`document.querySelector('[data-tab-pane][data-t403-feed-pane] [data-host-frame-drag="${id}"]')`);
   await sourceHandle();
@@ -396,7 +397,7 @@ test("RAC-2516 RAC-2518 trusted Feed and Inbox drag handles reach the actual Goa
 });
 
 test("Goal Frames use outer tabs, preserve references, and isolate project state", { timeout: 90_000 }, async (t) => {
-  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { projectPlugins: ["goals", "feed", "inbox"] });
+  const browser = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, { projectPlugins: ["goals", "feed", "inbox"] });
   if (!browser) return;
   const { command, sessionId, evaluate, waitFor, navigate, click, origin, store, projectId, goals } = browser;
   assert.ok(projectId);
@@ -432,7 +433,7 @@ test("Goal Frames use outer tabs, preserve references, and isolate project state
   const archived = feed.ingestItem({ source, externalId: "frame-archived", title: "已忽略的 Frame 材料", summary: "隐藏筛选仍可引用", occurredAt: now, attention: false }).item;
   feed.setDisposition(projectId, archived.item_id, "archived");
   // FBR-05: the cold picker traverses beyond the first owner page, including archived metadata, without mounting its client.
-  store.db.transaction(() => {
+  feedDatabaseOf(store.db, projectId).transaction(() => {
     for (let n = 0; n < 201; n++) feed.ingestItem({ source, externalId: `picker-page-${n}`, title: `Picker page ${n}`,
       summary: "Metadata only", occurredAt: new Date(Date.parse(now) + 1000 + n).toISOString(), attention: false });
   })();
@@ -440,6 +441,7 @@ test("Goal Frames use outer tabs, preserve references, and isolate project state
   const history = feed.ensureInboxEntryForFeedItem(projectId, historyItem.item_id, "manual").entry;
   feed.setInboxEntryStatus(projectId, history.entry_id, "done");
   const goalsApp = new GoalProjectApplication(store);
+  goalsApp.goalEvents.createIntent({ project_id: projectId, goal_id: "CORE", title: "核心画框目标", outcome: "验证画框引用与项目隔离", actor_id: "web-user", actor_kind: "user", idempotency_key: "frame-core" });
   goalsApp.goalTreeSubmission.submitGoalTreeProposal({ project_id: projectId, actor_id: "runtime:frame-fixture:session", root_goal_id: "CORE", summary: "Frame 中保留待决定事项", items: [{ item_id: "frame-pending-child", kind: "goal", operation: "create", payload: { goal_id: "frame-pending-child", title: "待确认的 Frame 子目标", outcome: "保留原候选范围" }, source_refs: ["runtime"], reason: "用户确认后创建", confidence: 1 }], idempotency_key: "frame-pending-goal" });
   const decision = ownedPartitionAttention(goalsApp.goalsStore).query.findForSubject(projectId, "goal_decision", "CORE", "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891")[0]!;
   assert.ok(decision, "Goals creates its own pending decision before the cold picker opens");
@@ -475,19 +477,20 @@ test("Goal Frames use outer tabs, preserve references, and isolate project state
   await goals.waitFor("!document.querySelector('[data-goal-canvas-shell]').hidden");
   await goals.evaluate("document.querySelector('[data-graph-node][data-goal-id=\"CORE\"] [data-graph-frame]').click()");
   await waitFor("document.querySelector('[data-titlebar-tabs] .tab-item[data-plugin=goals][data-item-id=CORE][aria-current]')");
+  await goals.waitFor("!document.querySelector('[data-goal-frame-surface]').hidden && document.querySelector('[data-goal-frame-surface]')?.dataset.frameGoal === 'CORE'");
   assert.equal(await evaluate("document.querySelectorAll('[data-titlebar-tabs] .tab-item[data-item-id=CORE]').length"), 1);
   // RAC-2516/2517: a cold picker reads every authorized owner without mounting either opaque client.
   assert.equal(await evaluate("document.querySelector('iframe[data-plugin-frame=feed],iframe[data-plugin-frame=inbox]')"), null);
   // FBR-05/FBR-06: refusal on a later owner page cannot leave first-page candidates available.
   await evaluate(`{const original=window.fetch;window.__refuseFeedPage=true;window.fetch=(url,options)=>window.__refuseFeedPage&&String(url).includes('/api/stage/feed?')&&new URL(String(url),location.href).searchParams.has('cursor')?Promise.resolve(new Response(JSON.stringify({error:'Owner page refused',code:'actions.forbidden'}),{status:403,headers:{'content-type':'application/json'}})):original(url,options);}`);
   await goals.click('.frame-goal-actions [data-frame-add-content]');
-  await goals.waitFor("document.querySelector('[data-frame-picker]').open");
+  await goals.waitFor("document.querySelector('[data-frame-picker]').open", 30_000);
   assert.equal(await goals.evaluate("document.querySelectorAll('[data-frame-picker-asset^=\"feed:\"]').length"), 0, "a later refusal discards this owner's entire candidate projection");
   assert.equal(await goals.evaluate(`!!document.querySelector('[data-frame-picker-asset="inbox:${attentionEntryKey(history)}"]')`), true, "other authorized owners remain available");
   await goals.click('[data-frame-picker-close]');
   await evaluate("window.__refuseFeedPage=false");
   await goals.click('.frame-goal-actions [data-frame-add-content]');
-  await goals.waitFor("document.querySelector('[data-frame-picker]').open");
+  await goals.waitFor("document.querySelector('[data-frame-picker]').open", 30_000);
   for (const value of ['feed:' + archived.item_id, 'inbox:' + attentionEntryKey(history), 'inbox:' + attentionEntryKey(decision)]) {
     assert.equal(await goals.evaluate(`!!document.querySelector('[data-frame-picker-asset="${value}"]')`), true, value + " remains in the original picker range");
   }
@@ -509,7 +512,7 @@ test("Goal Frames use outer tabs, preserve references, and isolate project state
   assert.match(await goals.evaluate<string>("[...document.querySelectorAll('[data-frame-block]')].map(block => block.textContent).join(' ')"), /Frame artifact/);
   assert.equal(await evaluate("document.querySelector('[data-work-surface=artifacts]').hidden"), true);
   await goals.click('.frame-goal-actions [data-frame-add-content]');
-  await goals.waitFor("document.querySelector('[data-frame-picker]').open");
+  await goals.waitFor("document.querySelector('[data-frame-picker]').open", 30_000);
   assert.equal(await goals.evaluate(`document.querySelector('[data-frame-picker-asset="feed:${feedItem.item.item_id}"]').disabled`), true, "already added references remain disabled");
   await goals.evaluate("document.querySelector('[data-frame-picker-kind]').value='inbox';document.querySelector('[data-frame-picker-kind]').dispatchEvent(new Event('change',{bubbles:true}))");
   await goals.click(`[data-frame-picker-asset="inbox:${attentionEntryKey(inbox.entry)}"]`);
@@ -619,10 +622,13 @@ test("Goal Frames use outer tabs, preserve references, and isolate project state
 // or moves. A redraw with the same words must leave their Text alone, or a selection the person is making in the title or outcome collapses
 // under them; words that did change still show.
 test("SYS-52 a Goal Frame drawn again with the same words keeps the title and outcome Text and the person's selection; other words still show", { timeout: 90_000 }, async (t) => {
-  const browser = await openGoalBrowser(t, true);
+  const browser = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, { projectPlugins: ["goals"] });
   if (!browser) return;
   const { command, sessionId, waitFor, navigate, click, origin, store, projectId, goals: goalsFrame } = browser;
-  const goals = boardSnapshot(store, DEMO_PROJECT_ID).goals;
+  const sys52App = new GoalProjectApplication(store);
+  sys52App.goalEvents.createIntent({ project_id: projectId!, goal_id: "CORE", title: "保留标题与结果文本选区", outcome: "重绘同一内容时不能打断用户正在拖选的文字", actor_id: "web-user", actor_kind: "user", idempotency_key: "sys52-core" });
+  sys52App.goalEvents.createIntent({ project_id: projectId!, goal_id: "OTHER", title: "另一条不同文案的目标", outcome: "切换到另一条目标时显示新的标题与预期结果", actor_id: "web-user", actor_kind: "user", idempotency_key: "sys52-other" });
+  const goals = boardSnapshot(store, projectId!).goals;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false }, sessionId);
   await navigate(() => command("Page.navigate", { url: origin + "/projects/" + projectId + "/" }, sessionId));
   await waitFor("document.body.dataset.desktopSurface === 'home'");

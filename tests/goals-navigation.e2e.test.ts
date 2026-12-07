@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { boardSnapshot } from "./fixtures/goal-application.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
+const chrome = sharedGoalChrome();
+
 test("Goal navigation preserves history, keyboard focus, failed selection recovery and repeated selections without executing work", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, true);
+  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome, projectPlugins: ["goals"] });
   if (!browser) return;
   const { store, before, origin, projectId, sessionId, command, evaluate, waitFor, navigate, reloadPage, openGoalWork, goals } = browser;
   // T405-17B5-UI-02: the original 60s case deadline remains the limit; abort diagnostics never issue CDP work.
@@ -86,7 +87,7 @@ test("Goal navigation preserves history, keyboard focus, failed selection recove
   assert.equal(await evaluate("document.body.dataset.boardView"), "archive");
   await goals.clientReady();
   assert.equal(await goals.evaluate("document.querySelector('[data-goal-view]')?.dataset.goalView"), "GRAPH");
-  const after = boardSnapshot(store, DEMO_PROJECT_ID);
+  const after = boardSnapshot(store, projectId!);
   assert.deepEqual(after.goals, before.goals);
   assert.deepEqual(after.relations, before.relations);
   assert.equal(after.board.active_goal_id, before.board.active_goal_id);
@@ -94,7 +95,7 @@ test("Goal navigation preserves history, keyboard focus, failed selection recove
 });
 
 test("browsing does not set a current Goal; archive actions recover, persist on reload and retain the Goal's history", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, true);
+  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome, projectPlugins: ["goals"] });
   if (!browser) return;
   const { store, before, origin, projectId, sessionId, command, evaluate, waitFor, navigate, reloadPage, goals } = browser;
   // The catalog's project owns the Goal: its pages and Runtime plugin routes are served under the project prefix.
@@ -114,11 +115,11 @@ test("browsing does not set a current Goal; archive actions recover, persist on 
   await openWork();
   await goals.click('.goal-more > summary');
   assert.equal(await goals.evaluate("Boolean(document.querySelector('[data-set-active-goal]'))"), false);
-  assert.equal(boardSnapshot(store, DEMO_PROJECT_ID).board.active_goal_id, before.board.active_goal_id);
+  assert.equal(boardSnapshot(store, projectId!).board.active_goal_id, before.board.active_goal_id);
   await reloadPage();
   await goals.clientReady();
   await goals.waitFor("document.querySelector('[data-goal-view=WEB]')");
-  assert.equal(boardSnapshot(store, DEMO_PROJECT_ID).board.active_goal_id, before.board.active_goal_id);
+  assert.equal(boardSnapshot(store, projectId!).board.active_goal_id, before.board.active_goal_id);
 
   await navigate(() => command("Page.navigate", { url: origin + prefix + "/goals/CORE" }, sessionId));
   await openWork();
@@ -129,13 +130,13 @@ test("browsing does not set a current Goal; archive actions recover, persist on 
   await goals.click('[data-goal-archive="true"]');
   await goals.waitFor("!document.querySelector('[data-goal-archive]').disabled");
   await waitFor("document.querySelector('[data-toast]').textContent.length > 0");
-  assert.equal(boardSnapshot(store, DEMO_PROJECT_ID).goals.find(g => g.goal_id === "CORE")!.archived_at, null);
+  assert.equal(boardSnapshot(store, projectId!).goals.find(g => g.goal_id === "CORE")!.archived_at, null);
   await command("Network.setBlockedURLs", { urls: [] }, sessionId);
   await navigate(() => goals.click('[data-goal-archive="true"]'));
   await goals.clientReady();
   await goals.waitFor("document.querySelector('[data-goal-archive=" + JSON.stringify("false") + "]')");
   assert.equal(await evaluate("location.pathname"), prefix + "/archive/goals/CORE");
-  assert.ok(boardSnapshot(store, DEMO_PROJECT_ID).goals.find(g => g.goal_id === "CORE")!.archived_at);
+  assert.ok(boardSnapshot(store, projectId!).goals.find(g => g.goal_id === "CORE")!.archived_at);
   await reloadPage();
   await goals.clientReady();
   await goals.waitFor("document.querySelector('[data-goal-archive=" + JSON.stringify("false") + "]')");
@@ -145,7 +146,7 @@ test("browsing does not set a current Goal; archive actions recover, persist on 
   await goals.clientReady();
   await goals.waitFor("document.querySelector('[data-goal-view=" + JSON.stringify("CORE") + "]')");
   assert.equal(await evaluate("location.pathname"), prefix + "/goals/CORE");
-  const after = boardSnapshot(store, DEMO_PROJECT_ID);
+  const after = boardSnapshot(store, projectId!);
   assert.equal(after.goals.find(g => g.goal_id === "CORE")!.archived_at, null);
   assert.equal(after.goals.find(g => g.goal_id === "CORE")!.created_at, before.goals.find(g => g.goal_id === "CORE")!.created_at);
   assert.deepEqual(after.goals.filter(g => g.goal_id !== "CORE"), before.goals.filter(g => g.goal_id !== "CORE"));
@@ -162,7 +163,7 @@ test("browsing does not set a current Goal; archive actions recover, persist on 
 test("Sources mutation and Feed reload preserve utility state while fresh Goal links still open Goals", { timeout: 60_000 }, async t => {
   // In the demo project, which enables Feed: Feed is a Runtime plugin (FI-6), and the platform serves its requests only in a project
   // that enables it, so a page without a project shows its stage but cannot add a source.
-  const browser = await openGoalBrowser(t, true);
+  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome, projectPlugins: ["goals", "feed"] });
   if (!browser) return;
   const { origin, projectId, sessionId, command, evaluate, waitFor, click, navigate, reloadPage, openGoalWork, goals } = browser;
   const feed = await pluginFrameBrowser(t, browser, "feed");

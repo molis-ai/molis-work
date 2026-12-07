@@ -1,15 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DEMO_PROJECT_ID, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { GOAL_PLUGIN_OBJECT_SOURCE, goalPluginObjectRef } from "@molis-ai/molis-work-plugin-goals/contract";
-import { GoalProjectApplication, boardSnapshot } from "./fixtures/goal-application.js";
+import { GoalProjectApplication, boardSnapshot, seedBoard } from "./fixtures/goal-application.js";
 import { insertHistoricalPolicy } from "./historical-sql-fixture.js";
 
+const chrome = sharedGoalChrome();
+
 test("event document writes planning, report, concern, decision and closure through the production UI", { timeout: 120_000 }, async (t) => {
-  const browser = await openGoalBrowser(t, true);
+  const browser = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { chrome, projectPlugins: ["goals"] });
   if (!browser) return;
-  const { store, origin, projectId, sessionId, command, evaluate, waitFor, navigate, goals } = browser;
+  const { store, origin, projectId: rawProjectId, sessionId, command, evaluate, waitFor, navigate, goals } = browser;
+  const projectId = rawProjectId!;
+  const DEMO_PROJECT_ID = projectId;
   // The catalog's project owns the Goal: its pages and Runtime plugin routes are served under the project prefix.
   const prefix = `/projects/${projectId}`;
   const app = new GoalProjectApplication(store);
@@ -262,8 +266,9 @@ test("event document writes planning, report, concern, decision and closure thro
 });
 
 for (const action of ["resolve", "overturn"] as const) test(`W2-18-CONCERN-EVIDENCE-01 ${action} sends subsequent evidence and retains refused input`, { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, true); if (!browser) return;
-  const { store, origin, projectId, command, sessionId, navigate, goals } = browser, app = new GoalProjectApplication(store);
+  const browser = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { chrome, projectPlugins: ["goals"] }); if (!browser) return;
+  const { store, origin, projectId: rawProjectId, command, sessionId, navigate, goals } = browser, app = new GoalProjectApplication(store);
+  const projectId = rawProjectId!, DEMO_PROJECT_ID = projectId;
   // The catalog's project owns the Goal: its pages and Runtime plugin routes are served under the project prefix.
   const prefix = `/projects/${projectId}`;
   const goal = app.goalEvents.createIntent({ project_id: DEMO_PROJECT_ID, title: "证据处理", outcome: "真实后续事实", requirements: [{ requirement_id: "delivered", statement: "真实结果" }], actor_id: "web-user", actor_kind: "user", idempotency_key: "concern-goal" }).goal;
@@ -334,8 +339,9 @@ for (const action of ["resolve", "overturn"] as const) test(`W2-18-CONCERN-EVIDE
 });
 
 test("W2-18-GOAL-PIN-RETRY-01 a lost real Pages/Goal receipt must be reconciled before retry, while a new explicit intent pins a new version", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, true); if (!browser) return;
-  const { origin, store, controlToken, projectId, command, sessionId, navigate, evaluate, reloadPage, goals } = browser, app = new GoalProjectApplication(store);
+  const browser = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { chrome, projectPlugins: ["goals", "pages"] }); if (!browser) return;
+  const { origin, store, controlToken, projectId: rawProjectId, command, sessionId, navigate, evaluate, reloadPage, goals } = browser, app = new GoalProjectApplication(store);
+  const projectId = rawProjectId!, DEMO_PROJECT_ID = projectId;
   // The catalog's project owns the Goal: its pages and Runtime plugin routes are served under the project prefix.
   const prefix = `/projects/${projectId}`;
   const goal = app.goalEvents.createIntent({ project_id: DEMO_PROJECT_ID, title: "固定回包恢复", outcome: "重复收尾不重复固定", requirements: [{ requirement_id: "pending", statement: "仍待验收" }],
@@ -406,9 +412,10 @@ test("W2-18-GOAL-PIN-RETRY-01 a lost real Pages/Goal receipt must be reconciled 
 });
 
 test("a Goal without event work stays readable without writing an owner or offering a retired transfer form", { timeout: 60_000 }, async (t) => {
-  const browser = await openGoalBrowser(t, true);
+  const browser = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { chrome, projectPlugins: ["goals"] });
   if (!browser) return;
-  const { store, origin, projectId, sessionId, command, navigate, reloadPage, goals } = browser;
+  const { store, origin, projectId: rawProjectId, sessionId, command, navigate, reloadPage, goals } = browser;
+  const projectId = rawProjectId!, DEMO_PROJECT_ID = projectId;
   // The catalog's project owns the Goal: its pages and Runtime plugin routes are served under the project prefix.
   const prefix = `/projects/${projectId}`;
   const app = new GoalProjectApplication(store);
@@ -472,9 +479,10 @@ test("a Goal without event work stays readable without writing an owner or offer
 });
 
 test("timeline pagination retries in place and preserves dates, type markers and readable historical results", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, true);
+  const browser = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { chrome, projectPlugins: ["goals"] });
   if (!browser) return;
-  const { store, origin, projectId, sessionId, command, waitFor, navigate, goals } = browser;
+  const { store, origin, projectId: rawProjectId, sessionId, command, waitFor, navigate, goals } = browser;
+  const projectId = rawProjectId!, DEMO_PROJECT_ID = projectId;
   // The catalog's project owns the Goal: its pages and Runtime plugin routes are served under the project prefix.
   const prefix = `/projects/${projectId}`;
   const app = new GoalProjectApplication(store);

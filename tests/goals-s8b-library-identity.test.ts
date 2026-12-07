@@ -9,7 +9,7 @@ import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MCP_TOOLS, MolisWorkLocalHost, molisWorkHostProjectReference, openPartitionPluginLibrary, partitionPluginScope, pluginSyncDatabaseDeclaration, validateManagedProject } from "@molis-ai/molis-work-app-local-host";
-import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { GOALS_DATABASE, GOALS_PLUGIN_ID, goalsActions, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 
 // PG-094 S8b (PG094-10, PG-021): a project's library is the project's, not Goals': it is made with the platform's root row alone, a
@@ -44,13 +44,15 @@ async function newProject(directory: string) {
 
 /** What the project library and Goals' own partition library hold of the project's identity and Goals' board. */
 const identity = (home: string, projectId: string, databasePath: string) => {
-  const goalsFile = partitionPluginScope(home, projectId, GOALS_PLUGIN_ID, `${GOALS_PLUGIN_ID}-check`).libraryPath();
-  const hasGoals = existsSync(goalsFile);
+  let goalsFile: string | null = null;
+  try { goalsFile = partitionPluginScope(home, projectId, GOALS_PLUGIN_ID, `${GOALS_PLUGIN_ID}-check`).libraryPath(); }
+  catch (error) { if (!(error instanceof ActionError && error.code === "catalog.project_storage_invalid")) throw error; }
+  const hasGoals = goalsFile !== null && existsSync(goalsFile);
   return {
     roots: rows(databasePath, "SELECT project_id FROM project_root").map(row => row.project_id),
     // Goals' board is its own partition library's one row (`id = 1`, no project column; 113-4).
-    boards: hasGoals ? rows(goalsFile, "SELECT id FROM boards").map(row => row.id) : [],
-    created: hasGoals ? rows(goalsFile, `SELECT actor_id FROM events WHERE type = '${GOALS_PLUGIN_ID}:board.created'`).map(row => row.actor_id) : [],
+    boards: hasGoals ? rows(goalsFile!, "SELECT id FROM boards").map(row => row.id) : [],
+    created: hasGoals ? rows(goalsFile!, `SELECT actor_id FROM events WHERE type = '${GOALS_PLUGIN_ID}:board.created'`).map(row => row.actor_id) : [],
   };
 };
 

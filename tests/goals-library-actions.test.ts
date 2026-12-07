@@ -4,10 +4,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
+import { GOALS_PLUGIN_ID, goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { callerPlugin, projectPluginCaller, type CallerPlugin } from "./fixtures/plugin-callers.js";
-import { goalApplicationOf, goalsQueryOf } from "./fixtures/goal-application.js";
+import { goalApplicationOf } from "./fixtures/goal-application.js";
 
 async function fixture(projectId: string, plugin?: CallerPlugin) {
   const home = await mkdtemp(join(tmpdir(), "goals-library-actions-"));
@@ -40,9 +40,10 @@ test("PLIB-15 board initialization (version 1, no name) keeps original receipts 
     await assert.rejects(client.invoke({ ...caller, project_id: "other" }, goalsActions.initialize, input), { code: "actions.scope_mismatch" });
     block(goalsActions.initialize.capability_id);
     await assert.rejects(client.invoke(caller, goalsActions.initialize, input), { code: "actions.plugin_disabled" });
-    assert.equal(await host.withProject(ref, r => goalsQueryOf(r.store).getBoard(ref.project_id)), null);
+    assert.equal(await host.withProject(ref, r => goalApplicationOf(r).goalsStore.getIdempotency(ref.project_id, caller.actor_id, `${GOALS_PLUGIN_ID}:initialize_board`, input.idempotency_key)), null);
     block();
-    const old = await host.withProject(ref, r => goalApplicationOf(r).initializeBoard({ ...input, project_id: ref.project_id, actor_id: caller.actor_id }));
+    const old = await client.invoke(caller, goalsActions.initialize, input);
+    assert.equal(old.replayed, false);
     assert.deepEqual(await client.invoke(caller, goalsActions.initialize, input), { ...old, replayed: true });
     // W1-b: another project, or the old name field, written into the input is dropped before the handler: the call is the plain one,
     // so it replays this project's board and names no other.

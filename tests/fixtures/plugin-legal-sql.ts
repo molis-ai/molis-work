@@ -1,4 +1,4 @@
-import { type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { pluginSyncDatabaseDeclaration, pluginSyncTriggers, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { governanceSqlite, withLibraryPartition } from "./governance-sqlite.js";
 import type { GovernanceSqliteDatabase } from "./goals-modules.js";
 import { partitionGoalsStoreFor } from "./goal-application.js";
@@ -6,7 +6,7 @@ import { GOALS_DATABASE, goalsManifest } from "@molis-ai/molis-work-plugin-goals
 import { CONTEXT_LEDGER_SCHEMA } from "@molis-ai/molis-work-module-context-ledger";
 import {
   describeSqliteBaseline, nativeSqliteOwnerBoundary, PLUGIN_JOURNAL_SCHEMA_SQL,
-  sqliteBaselineTriggers, replicaTriggerDefinitions,
+  sqliteBaselineTriggers, replicaTriggerDefinitions, type LocalSqliteStorage,
 } from "@molis-ai/molis-work-storage";
 
 /** The platform handle Goals and Governance run over once they are a plugin; tests reach it here so no test file names the package for it. */
@@ -25,8 +25,7 @@ export interface PluginLegalSql {
 
 const writes = (sql: string): boolean => /^\s*(insert|update|delete|replace)\b/i.test(sql);
 
-export function pluginLegalSql(store: LocalProjectDatabase): PluginLegalSql {
-  const goalsStore = partitionGoalsStoreFor(store) ?? store;
+export function pluginLegalSql(store: LocalProjectDatabase, goalsStore: LocalSqliteStorage = partitionGoalsStoreFor(store) ?? store): PluginLegalSql {
   const targetDb = goalsStore.db;
   if (!targetDb.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='boards'").get()) {
     targetDb.exec(GOALS_DATABASE.schema.replace(/CREATE (TABLE|INDEX) (?!IF NOT EXISTS)/g, "CREATE $1 IF NOT EXISTS "));
@@ -37,7 +36,11 @@ export function pluginLegalSql(store: LocalProjectDatabase): PluginLegalSql {
   }
   const partition = goalsManifest.databases!.partition!;
   const tables = new Set(Object.keys(describeSqliteBaseline(partition).tables));
-  const expectedTriggers = new Map([...replicaTriggerDefinitions(targetDb)]);
+  const hasSyncTriggers = Boolean(targetDb.prepare("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name LIKE 'sync_%'").get());
+  const expectedTriggers = new Map([
+    ...replicaTriggerDefinitions(targetDb),
+    ...(hasSyncTriggers ? pluginSyncTriggers(targetDb, pluginSyncDatabaseDeclaration(goalsManifest, partition), goalsManifest, partition.schema) : []),
+  ]);
   const businessTriggers = sqliteBaselineTriggers(partition.schema);
   const boundary = nativeSqliteOwnerBoundary(targetDb, tables, expectedTriggers, businessTriggers);
   const stats: PluginLegalSql["stats"] = { checked: 0, savepoints: 0 };

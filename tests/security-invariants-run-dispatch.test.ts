@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { AgentReviewQueue, createCommandDispatchGuard, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { createPermissionService, memoryPermissionDatabase } from "@molis-ai/molis-work-service-permissions";
 import type { AgentStartExecution } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -126,9 +127,11 @@ test("APR-07/08/11: the original command is reused across rounds and restart; ch
     return cogniaScriptedResponse(undefined, "Finished checking the command receipt.");
   });
   const check = () => { if (!directoryAvailable) throw new Error("original directory revoked"); };
+  const permissionDb = memoryPermissionDatabase();
+  const permissions = createPermissionService({ database: permissionDb.database, host: { enabled: () => true, holdsPermission: () => false, pathFloor: () => undefined } });
   const make = async () => {
     const queue = new AgentReviewQueue();
-    const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "c00c6e3a-7b6e-497c-bf8e-97a11a85bd26", appVersion: "1.0.0" },
+    const adapter = await createPrologueNodeAdapter({ permissions, boardPermission: sameProjectBoards, app: { appId: "c00c6e3a-7b6e-497c-bf8e-97a11a85bd26", appVersion: "1.0.0" },
       storageRoot: join(root, "runtime"), reviewQueue: queue,
       checks: { holdCommandWorkspace: async (project, id, path) => {
         assert.deepEqual([project, id, path], [owner.project_id, output, root]);
@@ -140,7 +143,7 @@ test("APR-07/08/11: the original command is reused across rounds and restart; ch
     return { queue, adapter };
   };
   let { adapter, queue } = await make();
-  t.after(async () => { barrier.resolve(); await adapter.close(); await rm(root, { recursive: true, force: true }); });
+  t.after(async () => { barrier.resolve(); await adapter.close(); permissionDb.close(); await rm(root, { recursive: true, force: true }); });
   const session = await adapter.createSession({ ...owner, directory, title: "Original Coding session" });
   const subject = { kind: "work" as const, actor_id: owner.actor_id, project_id: owner.project_id,
     work: { owner_id: owner.plugin_id, id: session.session_id },

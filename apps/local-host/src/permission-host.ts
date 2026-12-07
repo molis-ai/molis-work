@@ -170,7 +170,8 @@ export function createHostPermissions(home: string | undefined, enabled: HostEna
   // The platform services a plugin uses only on a stored allow ask this one service at every call (`StoredServiceAllows`).
   const storedAllows = createStoredServiceAllows(service);
   const stopAborts = service.onRevoked(event => {
-    if (!event.subjectKey.startsWith("plugin:")) return;
+    // Per-session `delegation:*` transitions belong to `WorkDelegationStore`'s own `onRevoked` listener, not plugin-wide activation aborts.
+    if (!event.subjectKey.startsWith("plugin:") || event.capability.startsWith("delegation:")) return;
     const plugin = event.subjectKey.slice("plugin:".length);
     // The plugin's grant to refresh its pages in that scope ends with it (X1), and so does every call it has open (C-09).
     if (home) pluginPagesFor(home).revokeRefresh(plugin, event.scopeKey === "home" ? null : event.scopeKey.slice("partition:".length));

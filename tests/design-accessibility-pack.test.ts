@@ -117,11 +117,9 @@ test("08-10 pack-content.json is read strictly: a key it does not take refuses t
     await writeFile(join(copy, BUNDLED_PACK_OPTIONS_FILE), JSON.stringify({ ...options, trust: "host" }));
     await assert.rejects(packBundledContent(copy, join(out, "bundled")), (error: unknown) => error instanceof ActionError && error.code === "plugin.package_invalid" && /trust/u.test(error.message));
     assert.equal(existsSync(join(out, "bundled")), false);
-    // No scope to choose (batch 109-3): a signed package is installed into a project's partition only, so `scope` is a key it does not take.
-    for (const scope of ["home", "project"]) {
-      await writeFile(join(copy, BUNDLED_PACK_OPTIONS_FILE), JSON.stringify({ ...options, scope }));
-      await assert.rejects(packBundledContent(copy, join(out, "bundled")), (error: unknown) => error instanceof ActionError && error.code === "plugin.package_invalid" && /scope/u.test(error.message));
-      assert.equal(existsSync(join(out, "bundled")), false);
-    }
+    // User decision 2026-11-28: `scope` accepts only `"project"` or `"home"`; any other value is refused by name.
+    await writeFile(join(copy, BUNDLED_PACK_OPTIONS_FILE), JSON.stringify({ ...options, scope: "global" }));
+    await assert.rejects(packBundledContent(copy, join(out, "bundled")), (error: unknown) => error instanceof ActionError && error.code === "plugin.package_invalid" && /scope/u.test(error.message));
+    assert.equal(existsSync(join(out, "bundled")), false);
   } finally { await rm(out, { recursive: true, force: true }); }
 });

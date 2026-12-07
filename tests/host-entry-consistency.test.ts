@@ -12,6 +12,7 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LocalHost, createMolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { MolisWorkServer } from "../apps/desktop/launchers/mcp/server.js";
 import { serveTestHost } from "./fixtures/test-home.js";
+import { partitionGoalsStoreFor } from "./fixtures/goal-application.js";
 
 test("RAC-180 MCP Goal directory cannot be split by a queued competing Goal write, and an MCP trash is recorded under the Session", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-entry-consistency-"));
@@ -61,7 +62,8 @@ test("RAC-180 MCP Goal directory cannot be split by a queued competing Goal writ
     }));
     assert.equal(trashed.status, "trashed");
     await host.withProject(reference, ({ store }) => {
-      const trashEvent = store.readEventsDescending(projectId).find((event) =>
+      const goalsStore = partitionGoalsStoreFor(store, projectId) ?? store;
+      const trashEvent = goalsStore.readEventsDescending(projectId).find((event) =>
         event.object_id === "first" && event.type === `${GOALS_PLUGIN_ID}:goal.trashed`);
       assert.equal(trashEvent?.actor_id, "runtime:entry:session");
     });

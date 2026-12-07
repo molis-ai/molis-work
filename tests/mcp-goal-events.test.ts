@@ -13,7 +13,7 @@ import { molisWorkHostProjectReference, createMolisWorkLocalHost, LocalProjectDa
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MolisWorkServer } from "../apps/desktop/launchers/mcp/server.js";
 import type { GoalEventStateView, ReportGoalEventsResult } from "@molis-ai/molis-work-plugin-goals/contract";
-import { GoalProjectApplication, boardSnapshot, goalApplicationFor, goalApplicationOf } from "./fixtures/goal-application.js";
+import { GoalProjectApplication, boardSnapshot, goalApplicationFor, goalApplicationOf, partitionGoalsStoreFor } from "./fixtures/goal-application.js";
 
 function localType() {
   return {
@@ -332,7 +332,8 @@ test("Runtime MCP create persists runtime source, complete cursor and rejects ca
     for (const field of ["definition_state", "decomposition_state", "fulfillment_state"]) {
       assert.equal(Object.hasOwn(created.goal, field), false);
     }
-    const finalCursor = Number((store.db.prepare("SELECT MAX(seq) AS n FROM events WHERE project_id=?").get(project_id) as { n: number }).n);
+    const goalsDb = (partitionGoalsStoreFor(store) ?? store).db;
+    const finalCursor = Number((goalsDb.prepare("SELECT MAX(seq) AS n FROM events WHERE project_id=?").get(project_id) as { n: number }).n);
     assert.equal(created.observed_event_cursor, finalCursor);
     // Goals hung the requirement on the platform after the write; its words are the platform's (contract-design §10).
     assert.deepEqual(state.requirements.map((item) => item.origin?.kind), ["create_input"]);

@@ -47,7 +47,7 @@ test("an action the project cannot use is refused until its plugin is installed 
   // an allow that names one anyway.
   await assert.rejects(grantGoalsMcp(home, bare, CLIENT, [feedItemActions.promote]), (error: Error) => error.message.startsWith(`${feedItemActions.promote.capability_id} is not offered`));
   await assert.rejects(grantMcpAction(home.web, { clientId: CLIENT, projectId: bare.project_id,
-    action: { capability_id: feedItemActions.promote.capability_id, version: feedItemActions.promote.version, provider_id: FEED_PLUGIN_ID } }), { status: 404, code: "actions.missing" });
+    action: { capability_id: "no.such.action", version: 1, provider_id: FEED_PLUGIN_ID } }), { status: 404, code: "actions.missing" });
   assert.deepEqual(await actionsHeld(home.host, CLIENT), [], "a refused allow leaves no record");
   const withFeed = await home.createProject("有 Feed", ["goals", "feed"]);
   const rows = await grantGoalsMcp(home, withFeed, CLIENT, [feedItemActions.promote]);

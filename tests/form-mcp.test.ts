@@ -33,7 +33,9 @@ test("Form standard MCP preserves submissions and publications across tool proce
   const readsOnly = (view: ActionView) => view.action.permissions.every(permission => permission === "form:read");
   await web!.grant("writer", a.project_id, await formViews("writer", a.project_id));
   await web!.grant("second-writer", a.project_id, await formViews("second-writer", a.project_id));
-  await web!.grant("reader", a.project_id, (await formViews("reader", a.project_id)).filter(readsOnly));
+  const readerViews = await formViews("reader", a.project_id);
+  await web!.grant("reader", a.project_id, readerViews.filter(readsOnly));
+  await web!.revoke("reader", a.project_id, readerViews.filter(view => !readsOnly(view)));
   await web!.grant("other", b.project_id, await formViews("other", b.project_id));
 
   type Tool = ReturnType<typeof createActionMcpPorts>;

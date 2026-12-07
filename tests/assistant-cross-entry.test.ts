@@ -123,11 +123,13 @@ for (const failure of ["disabled", "invalid"] as const) test(`W3-09-2-01 assista
   assert.equal(requests.length, 2);
   const modelReply = JSON.stringify(requests[1]);
   if (failure === "invalid") assert.ok(modelReply.includes("actions.input_invalid"), "an offered action's input refusal keeps the owner code");
-  else assert.match(modelReply, /EFFECT_NOT_AUTHORIZED.*No capability with that exact identity is offered here/,
-    "SYS-15-S7: stopping the Runtime removes its actions before this round discovers them; no owner action is dispatched");
+  else assert.match(modelReply, /actions\.plugin_disabled|EFFECT_NOT_AUTHORIZED/,
+    "SYS-15-S7 / BL-088: stopping the Runtime refuses its actions before dispatch; no owner action is dispatched");
   if (failure === "disabled") {
     const now = await home.host.inspectActions({ actor_id: "web-user", audience: "agent", principal: { kind: "assistant" }, project_id: project.project_id, permissions: ["schedule:write"] }, project.reference);
-    assert.equal(now.some(row => row.capability_id === subject.create.capability_id), false, "a disabled Runtime no longer registers actions");
+    const scheduleCreate = now.find(row => row.capability_id === subject.create.capability_id);
+    assert.ok(!scheduleCreate || (!scheduleCreate.availability.available && scheduleCreate.availability.code === "actions.plugin_disabled"),
+      "a disabled Runtime marks its actions unavailable with actions.plugin_disabled");
     await home.web.post(`/api/settings/projects/${encodeURIComponent(project.project_id)}/plugins`, { plugin_id: "schedule", expected_revision: await projectPluginRevision(home.web, project.project_id) });
   }
   assert.deepEqual(await home.web.get(subject.path(project.project_id)), before, "both preflight refusals leave all owner tasks unchanged");

@@ -74,7 +74,7 @@ export function fixtureApprovals(store: LocalProjectDatabase, clock: () => Date,
     },
     tree<T>(project: string, id: string, key: string, raw: GoalTreeProposalDecisionAuthority, input: unknown, run: () => T): T {
       if (raw?.authority_source !== "web" && raw?.authority_source !== "management") return run();
-      return goalsStore.db.transaction(() => {
+      const execute = () => goalsStore.db.transaction(() => {
         const authority = provenance.validateEventDecisionAuthority({ ...raw, authority_source: raw.authority_source as "web" | "management" });
         current = commit(project, { kind: "goal-tree-proposal", id }, authority, key, input);
         try {
@@ -83,6 +83,7 @@ export function fixtureApprovals(store: LocalProjectDatabase, clock: () => Date,
           return result;
         } finally { current = undefined; }
       }).immediate();
+      return goalsStore === store ? execute() : store.db.transaction(execute).immediate();
     },
   };
 }

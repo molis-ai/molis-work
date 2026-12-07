@@ -279,7 +279,7 @@ export class PartitionPluginHost {
   /** Ports of the partitions opened now, with the `open` lease each enabled plugin holds there. */
   private readonly open = new Map<string, { ports: ProjectPluginPorts; leases: Map<string, PartitionPluginLease>; off: Map<string, () => void> }>();
   /** Why a plugin did not start in a partition the last time it was asked to; cleared when it starts. */
-  private readonly failures = new Map<string, { reason: string; code: string | null }>();
+  private readonly failures = new Map<string, { reason: string; code: string | null; details?: Readonly<Record<string, number>> }>();
   /** Kept-failed instances whose initial start crashed (`keepFailedInstallation`), keyed by `[pluginId, partitionId]` → `installation_generation`. */
   private readonly incompleteStarts = new Map<string, string | null>();
   /** Packages' own (package, partition) instances (ruling (b)), keyed as the assembly keys its own. */
@@ -593,17 +593,17 @@ export class PartitionPluginHost {
   }
 
   /** Why the plugin is not running in this partition, when it was asked to and failed. */
-  failure(pluginId: string, partitionId: string): { reason: string; code: string | null } | undefined {
+  failure(pluginId: string, partitionId: string): { reason: string; code: string | null; details?: Readonly<Record<string, number>> } | undefined {
     const recorded = this.failures.get(JSON.stringify([pluginId, partitionId]));
     // A plugin's own instance that did not start is said in the platform's words, read in the current language; the code says why.
-    if (recorded) return { reason: uiText.text("workbench.project-plugin-stages.start-failed"), code: recorded.code };
+    if (recorded) return { reason: uiText.text("workbench.project-plugin-stages.start-failed"), code: recorded.code, ...(recorded.details ? { details: recorded.details } : {}) };
     // An instance kept in its failed state (`startPartitionPluginInstance`): its supervisor says why, with the Runtime's code for it.
     const platform = this.assembly.started(pluginId, partitionId)?.platform, state = platform?.supervisor.state(pluginId);
     if (!platform || !state || (state.status !== "failed" && state.status !== "blocked")) return undefined;
     let code = state.code;
     try { if (state.install_id) code = platform.runtime.get(state.install_id).last_error_code ?? code; } catch { /* the supervisor's code stands */ }
     // The platform's words for it (`pluginStopReason`), not the message the start threw.
-    return { reason: pluginStopReason(platform, pluginId) ?? uiText.text("workbench.project-plugin-stages.plugin-not-running"), code };
+    return { reason: pluginStopReason(platform, pluginId) ?? uiText.text("workbench.project-plugin-stages.plugin-not-running"), code, ...(state.details ? { details: state.details } : {}) };
   }
 
   /** The partition is open: its enabled plugins start and stay up while it does. */
@@ -711,8 +711,10 @@ export class PartitionPluginHost {
           // Which plugin in which partition, and the platform's code for why: never the plugin's own words.
           const causeCode = error instanceof ActionError ? (error.details as { code?: unknown } | undefined)?.code ?? error.code : undefined;
           const code = typeof causeCode === "string" ? causeCode : null;
+          const version = error instanceof ActionError && error.details && typeof (error.details as { version?: unknown }).version === "object" && (error.details as { version?: unknown }).version !== null
+            ? (error.details as { version: Readonly<Record<string, number>> }).version : undefined;
           hostLog.warn("plugins", "partition_plugin_start_failed", error, { plugin_id: pluginId, partition_id: partitionId, code });
-          this.failures.set(key, { reason, code });
+          this.failures.set(key, { reason, code, ...(version ? { details: version } : {}) });
           unfinished.push({ plugin_id: pluginId, desired_enabled: true, reason: uiText.text("workbench.project-plugin-stages.start-failed") });
         }
         continue;

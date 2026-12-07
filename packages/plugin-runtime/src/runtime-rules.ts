@@ -2,7 +2,7 @@ import { pluginManifestDigest } from "./identity.js";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginDefinition, PluginDeployment, PluginInstanceRecord, PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { ACTION_ERROR_CODE } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_CODE, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 
 export const runtimeFailureCodes = {
   "plugin.manifest_invalid": true,
@@ -79,6 +79,17 @@ export function safeErrorCode(error: unknown): string {
     if (typeof code === "string") return normalizeErrorCode(code);
   }
   return "plugin.executor_failed";
+}
+
+/** Safe numeric store-version mismatch fields (`found`, `expected`, `recorded_version`, `declared_version`), never paths or raw error strings. */
+export function safeVersionDetails(error: unknown): Readonly<Record<string, number>> | undefined {
+  if (!(error instanceof ActionError) || !error.details || typeof error.details !== "object") return undefined;
+  const raw = error.details as Readonly<Record<string, unknown>>;
+  const picked: Record<string, number> = {};
+  for (const key of ["found", "expected", "recorded_version", "declared_version"] as const) {
+    if (typeof raw[key] === "number" && Number.isFinite(raw[key])) picked[key] = raw[key];
+  }
+  return Object.keys(picked).length ? picked : undefined;
 }
 
 export function sameStrings(left: readonly string[], right: readonly string[]): boolean {

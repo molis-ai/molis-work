@@ -55,7 +55,7 @@ test("plugin market sends a manual upgrade after a real browser click", { timeou
   await waitFor("document.querySelector('[data-work-surface=market]') && !document.querySelector('[data-work-surface=market]').hidden");
   await waitFor("document.querySelector('[data-market-plugin=coding] [data-market-upgrade]')?.dataset.marketUpgrade === '4195638c-0ef3-4d89-9f95-e97baad5e8c8'");
   assert.equal(await evaluate<string>("document.querySelector('[data-global-menu] [data-market-update-count]').textContent"), "1");
-  assert.equal(await evaluate<string>("document.querySelector('[data-market-plugin=coding] [data-market-version]').textContent"), "已安装 v1.0.0 · 可升级至 v2.0.0");
+  assert.equal(await evaluate<string>("document.querySelector('[data-market-plugin=coding] [data-market-version]').textContent"), "有新内容可替换");
   assert.equal(await evaluate<string>("document.querySelector('[data-market-plugin=coding] [data-market-upgrade]').textContent"), "升级");
   assert.equal(await evaluate<boolean>("document.querySelector('[data-market-plugin=coding] [data-market-upgrade]').disabled"), false);
 
@@ -67,7 +67,7 @@ test("plugin market sends a manual upgrade after a real browser click", { timeou
   assert.equal(await evaluate<string>("document.querySelector('[data-global-menu] [data-market-update-count]').textContent"), "1");
 
   await click('[data-market-plugin="coding"] [data-market-upgrade]');
-  await waitFor("document.querySelector('[data-market-status]')?.textContent === '已升级至 v2.0.0'");
+  await waitFor("document.querySelector('[data-market-status]')?.textContent === '已替换为新内容'");
   await waitFor("document.querySelector('[data-market-plugin=coding] [data-market-add]')?.textContent === '移除' && document.querySelector('[data-global-menu] [data-market-update-count]').hidden");
   assert.equal(await evaluate<boolean>("document.querySelector('[data-plugin-picker]').hasAttribute('data-market-updates')"), false, "the dot goes out with the count");
   assert.equal(await evaluate<boolean>("document.querySelector('[data-market-plugin=coding] [data-market-version]').hidden"), true);

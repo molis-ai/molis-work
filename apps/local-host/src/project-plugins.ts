@@ -87,7 +87,7 @@ export interface ProjectPartitionPlugins {
   runs(pluginId: string): boolean;
   platform(pluginId: string): PluginPlatform | undefined;
   platforms(): PluginPlatform[];
-  failure(pluginId: string): { reason: string; code: string | null } | undefined;
+  failure(pluginId: string): { reason: string; code: string | null; details?: Readonly<Record<string, number>> } | undefined;
 }
 
 /**
@@ -336,7 +336,7 @@ async function openStandalonePartitionPlugins(ports: ProjectPluginPorts): Promis
   const installDb = homelessInstallDatabase(ports.store.db);
   const peers = new PartitionPeers();
   const instances = new Map<string, PartitionPluginInstance>();
-  const failures = new Map<string, { reason: string; code: string | null }>();
+  const failures = new Map<string, { reason: string; code: string | null; details?: Readonly<Record<string, number>> }>();
   const ids = new Set(builtins.map(entry => entry.definition.manifest.plugin_uuid));
   const active = () => !released.has(record);
   record.partitions = {
@@ -365,7 +365,9 @@ async function openStandalonePartitionPlugins(ports: ProjectPluginPorts): Promis
       instances.set(pluginId, instance);
     } catch (error) {
       const code = error instanceof ActionError && typeof error.details?.code === "string" ? error.details.code : error instanceof ActionError ? error.code : null;
-      failures.set(pluginId, { reason: error instanceof Error ? error.message : "这个插件在这里没能启动", code });
+      const versionDetails = error instanceof ActionError && error.details && typeof error.details.version === "object" && error.details.version !== null
+        ? error.details.version as Readonly<Record<string, number>> : undefined;
+      failures.set(pluginId, { reason: error instanceof Error ? error.message : "这个插件在这里没能启动", code, ...(versionDetails ? { details: versionDetails } : {}) });
     }
   }));
   return record;
@@ -416,7 +418,7 @@ export async function startPartitionPluginInstance(ports: ProjectPluginPorts, sc
     if (failed || (!uninstalled && !report.running.includes(scope.plugin_id))) {
       // The supervisor can report a generic entrypoint failure. This partition's instance still has the original code until shutdown.
       const cause = failed?.code === "plugin.executor_failed" ? lastError : null;
-      throw new ActionError("actions.plugin_unavailable", "这个插件在这里没能启动", { details: { plugin_id: scope.plugin_id, code: cause ?? failed?.code ?? null } });
+      throw new ActionError("actions.plugin_unavailable", "这个插件在这里没能启动", { details: { plugin_id: scope.plugin_id, code: cause ?? failed?.code ?? null, ...(failed?.details ? { version: failed.details } : {}) } });
     }
     if (!uninstalled) bindDeclaredDefaults(platform, ports.projectId, ports.actorId);
   } catch (error) {

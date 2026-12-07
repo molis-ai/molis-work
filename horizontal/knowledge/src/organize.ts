@@ -218,10 +218,15 @@ export class KnowledgeOrganizer {
     const pass = (async () => {
       do {
         this.again.delete(projectId);
-        await this.reconcile(projectId);
-        if (!controller.signal.aborted) await this.organizePending(projectId, controller.signal);
+        try {
+          await this.reconcile(projectId);
+          if (!controller.signal.aborted) await this.organizePending(projectId, controller.signal);
+        } catch (error) {
+          if (controller.signal.aborted) return;
+          this.options.onError?.(error, "knowledge.organize");
+        }
       } while (this.again.has(projectId) && !controller.signal.aborted);
-    })().catch(error => { if (!controller.signal.aborted) this.options.onError?.(error, "knowledge.organize"); }).finally(() => {
+    })().finally(() => {
       this.running.delete(projectId); this.controllers.delete(projectId);
     });
     this.running.set(projectId, pass);

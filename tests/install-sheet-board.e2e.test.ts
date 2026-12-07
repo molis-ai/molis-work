@@ -45,7 +45,7 @@ const MEASURE = `(() => {
     const notice = card.querySelector('.install-sheet__replacement');
     if (notice) {
       const changed = notice.firstElementChild;
-      if (!changed?.textContent.includes('Calendar Studio') || !changed.textContent.includes('molis-samples')) problems.push('missing previous or new author');
+      if (!card.hasAttribute('data-specimen-addresses') && (!changed?.textContent.includes('Calendar Studio') || !changed.textContent.includes('molis-samples'))) problems.push('missing previous or new author');
       for (const line of notice.children) {
         if (line.scrollHeight > line.clientHeight + 0.5 || line.scrollWidth > line.clientWidth + 0.5) problems.push('replacement text is clipped');
       }

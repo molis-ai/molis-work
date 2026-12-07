@@ -75,7 +75,7 @@ test("the four published refusals reject a representative forbidden input and ig
 });
 
 test("a confirm opened from another project still resolves for the round that holds the computer", () => {
-  const holder = { sessionId: "hold", projectId: "project-a", lastInjectAt: null };
+  const holder = { sessionId: "hold", projectId: "project-a" };
   assert.equal(reviewProjectFor("project-b", "hold", holder), "project-a");
   assert.equal(reviewProjectFor("project-b", "other", holder), "project-b");
   assert.equal(reviewProjectFor("project-b", null, holder), "project-b");
@@ -97,7 +97,7 @@ function pending(reviewId: string, projectId: string, sessionId: string): AgentR
 test("the review HTTP follows the holding round", async () => {
   const agentHost = new AgentHost({ reviews: new AgentReviewQueue({ decisions: reviewDecisionStorage().store }) }), host = await hostForReviews();
   let now = 5_000;
-  const holder = { sessionId: "hold", projectId: "project-a", lastInjectAt: null as number | null };
+  const holder = { sessionId: "hold", projectId: "project-a" };
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
     void handleAgentReviewHttp(request, response, url, {
@@ -123,10 +123,8 @@ test("the review HTTP follows the holding round", async () => {
 
     assert.equal((await decide("other")).status, 404);
     // C-07: the 1.5s quiet window is removed (real OS PID self-window isolation enforces self-approval protection instead).
-    holder.lastInjectAt = 5_000;
     now = 5_100;
     assert.equal((await decide("held")).status, 200);
-    holder.lastInjectAt = null;
   } finally {
     server.close();
   }
@@ -145,7 +143,7 @@ test("switching a desktop app is asked about, not denied before a confirm card e
 test("no project selected still lists and decides the personal round's confirm", async () => {
   const agentHost = new AgentHost({ reviews: new AgentReviewQueue({ decisions: reviewDecisionStorage().store }) }), host = await hostForReviews();
   let now = 10_000;
-  const holder = { sessionId: "hold", projectId: null as string | null, lastInjectAt: null as number | null };
+  const holder = { sessionId: "hold", projectId: null as string | null };
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
     void handleUnscopedAgentReviews(request, response, url, {
@@ -156,7 +154,7 @@ test("no project selected still lists and decides the personal round's confirm",
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const decide = (reviewId: string) => fetch(`${base}/api/agent/reviews/decide`, {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ review_id: reviewId, version: "proposal-1", decision: "approve", remember: "app-this-round" }),
+    body: JSON.stringify({ review_id: reviewId, version: "proposal-1", decision: "approve" }),
   });
   try {
     agentHost.reviews.request(pending("personal", "home", "hold"));
@@ -166,7 +164,6 @@ test("no project selected still lists and decides the personal round's confirm",
     const listed = await (await fetch(`${base}/api/agent/reviews?status=pending&limit=20`)).json() as { reviews: Array<{ request: { review_id: string } }> };
     assert.deepEqual(listed.reviews.map(row => row.request.review_id), ["personal"]);
     assert.equal((await fetch(`${base}/api/agent/reviews/recovery`)).status, 404);
-    holder.lastInjectAt = 10_000;
     now = 10_200;
     assert.equal((await decide("personal")).status, 200);
   } finally {
@@ -319,11 +316,11 @@ function desktop(state: ReturnType<typeof seen>, probe: { window?: { pid?: numbe
       if (op === "observe.screenshot") return shot as T;
       if (op === "observe.tree") return { window: { title: state.window?.title ?? "", frame: state.window?.frame ?? [0, 0, 1, 1] }, nodes: [{ role: "AXButton", name: "按钮", depth: 0, frame: [0, 0, 10, 10] }], truncated: false, menus: [] } as T;
       if (op === "input.pointer" && probe.window?.pid !== undefined && probe.window.pid !== state.pid) throw helperFailure("landing.covered", "落点不在目标应用", false);
-      if (op.startsWith("input.") || op === "focused.field") return (op === "focused.field" ? extra.field ?? { name: "", secure: false } : { done: true }) as T;
+      if (op === "focused.field") return (extra.field ?? { name: "", secure: false }) as T;
+      if (op.startsWith("input.")) { injected += 1; return { done: true } as T; }
       throw new Error(op);
     } },
     settings: { forbiddenIds: () => [] },
-    noteInjected: () => { injected += 1; },
     target: () => target,
     setTarget: () => undefined,
     takeovers: () => 0,

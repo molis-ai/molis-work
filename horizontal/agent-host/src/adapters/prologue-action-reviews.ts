@@ -108,7 +108,7 @@ export class PrologueActionReviews {
     const facts = await original.resolveDelegation();
     if ((view.provider.kind === "mcp" && !facts.mcp_scope) || facts.confirmationRequired()) return undefined;
     const decided = await work.store.actionDecision(work.permission.subject, {
-      work_epoch: work.permission.work_epoch, view, input, provider_installation_generation: facts.provider_installation_generation,
+      work_epoch: work.permission.work_epoch, view, input,
       mcp_scope: facts.mcp_scope, confirmation_required: false, target_owners: facts.target_owners,
     }, control, work.permission);
     if (decided.decision.state !== "delegation") return undefined;

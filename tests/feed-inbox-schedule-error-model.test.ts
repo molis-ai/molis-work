@@ -359,7 +359,7 @@ const pluginContext = (overrides: Partial<ActionExecutionContext> = {}): ActionE
   userContext({ actor_id: `plugin:${SCHEDULE_PLUGIN}`, audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, plugin_install_id: "install-1", ...overrides });
 const notUsed = (): never => { throw new Error("this port is not used by the test"); };
 const schedulePorts = (overrides: Partial<schedulePlugin.ScheduleActionPorts>): schedulePlugin.ScheduleActionPorts => ({
-  listJobs: notUsed, setEnabled: notUsed, recoverReminder: notUsed, listTasks: notUsed, pageTasks: notUsed, getTask: notUsed, createTask: notUsed, updateTask: notUsed, deleteTask: notUsed, setTaskEnabled: notUsed, openTask: notUsed,
+  listJobs: notUsed, setEnabled: notUsed, listTasks: notUsed, pageTasks: notUsed, getTask: notUsed, createTask: notUsed, updateTask: notUsed, deleteTask: notUsed, setTaskEnabled: notUsed, openTask: notUsed,
   ...overrides,
 });
 const bindingOf = (handlers: readonly ActionHandlerBinding[], definition: { capability_id: string; version: number }): ActionHandlerBinding => {

@@ -47,7 +47,7 @@ import { SESSION_INDEX_SCHEMA, type SessionIndex, type SessionIndexStore } from 
 import { ensureStopGuard, guardRound, watchRoundFacts } from "./prologue-stop-guard.js";
 import { roundMcp, type RoundMcp } from "./prologue-round-mcp.js";
 import { stopSdkRun } from "./prologue-stop-run.js";
-import { bindWorkDelegation, type PrologueWorkDelegation } from "./prologue-work-delegation.js";
+import { bindWorkDelegation, type PrologueWorkDelegation } from "./prologue-delegations.js";
 import type { WorkDelegationStore } from "../delegations.js";
 import type { RoundResourceExpiry } from "./prologue-round-resources.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
@@ -563,7 +563,7 @@ function roundEnded(deps: RunDeps, at: RoundLifecycle, type: TerminalRunState): 
   if (type === "cancelled" || type === "tripped") onAborted();
   const current = end !== "stopped" && authorized;
   actionController.abort(); state.actionControllers.delete(started.run.ref.id); state.dispatchChecks.delete(started.run.ref.id); state.activeRuns.delete(started.run.ref.id);
-  deps.options.reviewQueue?.permissions.releaseRun(started.run.ref.id);
+  deps.options.reviewQueue?.releaseRun(started.run.ref.id);
   state.childAdmissions.delete(started.run.ref.id);
   if (stepBoard) deps.stepBoards.unfollow(started.run.ref.id);
   deps.workGraphs.ended(started.run.ref, type);

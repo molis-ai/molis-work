@@ -8,9 +8,7 @@ import { ActionError, bindActionClient, type BoundActionClient } from '@molis-ai
 
 import { getScheduledOperation, listScheduledOperationOccurrences, scheduledOperationActions,
   scheduleActions, SCHEDULE_ACTION_PERMISSIONS, createScheduleRouteHandlers, type ScheduledOperationView } from '@molis-ai/molis-work-plugin-schedule';
-import { molisWorkHostProjectReference } from '@molis-ai/molis-work-app-local-host';
-import { seedDemoBoard } from '@molis-ai/molis-work-app-local-host';
-import { pluginInstallRecords } from '@molis-ai/molis-work-app-local-host';
+import { molisWorkHostProjectReference, pluginInstallRecords } from '@molis-ai/molis-work-app-local-host';
 import { fireScheduleDue, openScheduleDatabase, scheduledOwnerPlugin, scheduleRuntimeFixture } from './fixtures/schedule-runtime.js';
 import { openGoalBrowser } from './fixtures/goal-browser.js';
 
@@ -63,14 +61,13 @@ test('operation recovery is a public authorized Host/HTTP action; plugin callers
   const response = await routes.handle({ method: 'POST', pathname: `/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/operations/${id}/recover`, query: new URLSearchParams(), body: input });
   assert.equal(response?.status, 200);
   assert.equal((response?.body as { operation: ScheduledOperationView }).operation.state, 'completed');
-  assert.equal(getScheduledOperation(db, id)?.installationGeneration, 'next-install');
   await assert.rejects(bound.invoke(scheduleActions.recoverOperation, input), /已经完成/);
   assert.equal(f.calls(), 1, 'confirmation never dispatches again');
 });
 
 test('narrow Schedule UI reviews unknown outcomes, cancels safely and skips the reviewed run on the installation current at submit', { timeout: 60_000 }, async t => {
   const owner = scheduledOwnerPlugin(); owner.execute(async () => { throw new ActionError("actions.outcome_unknown", "调用中断"); });
-  const b = await openGoalBrowser(t, true, seedDemoBoard, null, undefined, undefined, {}, { project: [owner.definition] }); if (!b) return;
+  const b = await openGoalBrowser(t, true, undefined, null, undefined, undefined, {}, { project: [owner.definition] }); if (!b) return;
   const child = await pluginFrameBrowser(t, b, "schedule");
   const projectId = b.projectId!;
   const ref = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId });
@@ -121,6 +118,6 @@ test('narrow Schedule UI reviews unknown outcomes, cancels safely and skips the 
   pluginInstallRecords(store.db).save({ ...original, installation_generation: 'replacement' });
   await child.click('[data-schedule-operation-form] [type=submit]');
   await child.waitFor("!document.querySelector('[data-schedule-operation-dialog]').open && !document.querySelector('[data-schedule-operation-decision]')");
-  assert.deepEqual([getScheduledOperation(scheduleDb, id)?.state, getScheduledOperation(scheduleDb, id)?.installationGeneration], ['completed', 'replacement']);
+  assert.equal(getScheduledOperation(scheduleDb, id)?.state, 'completed');
   assert.equal(listScheduledOperationOccurrences(scheduleDb, id)[0]?.state, 'skipped');
 });

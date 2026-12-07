@@ -351,8 +351,8 @@ export class AgentHost implements AgentHostApi {
   /** The person's edits of registered prompts, looked up when a run starts. Absent means every prompt runs as shipped. */
   readonly #prompts: AgentPromptResolver | undefined;
 
-  constructor(options: { reviews?: AgentReviewQueue; prompts?: AgentPromptResolver } = {}) {
-    this.reviews = options.reviews ?? new AgentReviewQueue();
+  constructor(options: { reviews?: AgentReviewQueue; prompts?: AgentPromptResolver; permissions?: import("@molis-ai/molis-work-contracts/platform/permissions").UnifiedPermissionService } = {}) {
+    this.reviews = options.reviews ?? new AgentReviewQueue(options.permissions ? { permissions: options.permissions } : {});
     this.#prompts = options.prompts;
   }
 

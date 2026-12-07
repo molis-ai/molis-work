@@ -65,7 +65,7 @@ test("BL-360: the computer sidebar withdraws same-id choices and preserves keybo
   }` }, browser.sessionId);
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/` }, browser.sessionId));
   await browser.click("[data-side-tab=computer]");
-  await browser.waitFor("document.querySelector('[data-computer-review=approve-round]')?.getClientRects().length", 15_000);
+  await browser.waitFor("document.querySelector('[data-computer-review=approve-permanent].primary')?.getClientRects().length", 15_000);
   await browser.evaluate("document.querySelector('[data-computer-review=approve]').focus()");
   assert.equal(await browser.evaluate("document.activeElement.dataset.computerReview"), "approve");
   live = false;

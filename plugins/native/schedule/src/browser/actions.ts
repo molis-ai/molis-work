@@ -3,7 +3,6 @@ import { showActionStatus } from "./dom.js";
 import { openEdit } from "./form.js";
 import { openOperation } from "./operation.js";
 import type { SchedulePage } from "./page.js";
-import { openRecovery } from "./recovery.js";
 import { post } from "./request.js";
 import { collapse, refreshStage } from "./stage.js";
 
@@ -95,10 +94,6 @@ export async function onWorkbenchClick(page: SchedulePage, event: Event): Promis
   if (reschedule) { await rescheduleReminder(page, reschedule); return; }
   const remove = hit<HTMLButtonElement>("[data-schedule-reminder-delete]");
   if (remove) { await deleteReminder(page, remove); return; }
-  const recover = hit("[data-schedule-reminder-recover]");
-  if (recover) { openRecovery(page, recover.dataset.scheduleJobId ?? ""); return; }
-  const reminderRefresh = hit<HTMLButtonElement>("[data-schedule-reminder-refresh]");
-  if (reminderRefresh) { await refreshDetail(page, reminderRefresh, reminderRefresh.dataset.scheduleReminderRefresh ?? ""); return; }
   if (hit("[data-schedule-collapse]")) { collapse(page); return; }
   const edit = hit("[data-schedule-task-edit]");
   if (edit) { openEdit(page, edit); return; }

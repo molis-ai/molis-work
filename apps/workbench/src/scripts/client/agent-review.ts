@@ -95,7 +95,7 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
         busy.add(review_id); syncActions(row);
         const control=state.control,scopeKey=state.key,scope={workspaceId:state.workspaceId,sessionId:state.sessionId};let receipt=null,decisionError=null,attempted=false;
         const remember=Boolean(button.dataset.agentReviewApprove && row.querySelector('[data-agent-review-remember]')?.checked);
-        try { if(host.confirm && !await host.confirm(button.textContent+'\\n'+row.textContent))return;if(!current(state,control))return;attempted=true;({receipt}=await read('/api/agent/reviews/decide',{review_id,version,decision:button.dataset.agentReviewApprove ? 'approve' : 'reject',...(note?{note}: {}),...(remember?{remember:'session'}:{})},control));if(!receipt.delivery_error)saveFeedback(review_id,''); }
+        try { if(host.confirm && !await host.confirm(button.textContent+'\\n'+row.textContent))return;if(!current(state,control))return;attempted=true;({receipt}=await read('/api/agent/reviews/decide',{review_id,version,decision:button.dataset.agentReviewApprove ? 'approve' : 'reject',...(note?{note}: {}),...(remember?{remember:'permanent'}:{})},control));if(!receipt.delivery_error)saveFeedback(review_id,''); }
         catch(error) {
           decisionError=error.message;
           if(!current(state,control) || scopeKey!==state.key)return;

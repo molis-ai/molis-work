@@ -3,7 +3,7 @@ import type { ReviewDecisionSource } from "../platform/reviews.js";
 import type { AgentDelegationMode } from "./agent-delegations.js";
 import type { AgentDelegationCandidate, AgentDelegationNarrowInput } from "./agent-delegation-actions.js";
 
-export const AUTHORIZATION_OWNERS = ["work-delegation", "run-app", "session-command", "mcp-client", "assistant-policy", "uninstalled-plugin"] as const;
+export const AUTHORIZATION_OWNERS = ["work-delegation", "desktop-app", "command", "browser", "mcp-client", "assistant-policy", "uninstalled-plugin"] as const;
 export type AuthorizationOwner = typeof AUTHORIZATION_OWNERS[number];
 export type AuthorizationChangeKind = "narrow" | "revoke" | "confirm" | "read-only" | "disable" | "settle";
 export type AuthorizationStatus = "active" | "restricted" | "revoked" | "expired" | "ended" | "unavailable" | "settling";
@@ -17,7 +17,7 @@ export interface AuthorizationEntry extends AuthorizationKey {
   readonly actor: string;
   readonly scope: readonly string[];
   readonly mode: AgentDelegationMode;
-  readonly lifetime: "work" | "ongoing" | "run" | "session";
+  readonly lifetime: "work" | "ongoing";
   readonly expires_at: string | null;
   readonly status: AuthorizationStatus;
   readonly source: ReviewDecisionSource | null;
@@ -38,7 +38,7 @@ export type AuthorizationDetail = AuthorizationEntry & {
 export type AuthorizationChange = AuthorizationKey & { readonly expected: string } & (
   | { readonly owner: "work-delegation"; readonly kind: "narrow"; readonly keep: AgentDelegationNarrowInput["keep"] }
   | { readonly owner: "work-delegation"; readonly kind: "revoke" | "confirm" | "read-only" | "settle" }
-  | { readonly owner: "run-app" | "session-command" | "mcp-client" | "uninstalled-plugin"; readonly kind: "revoke" }
+  | { readonly owner: "desktop-app" | "command" | "browser" | "mcp-client" | "uninstalled-plugin"; readonly kind: "revoke" }
   | { readonly owner: "assistant-policy"; readonly kind: "confirm" | "disable" }
 );
 
@@ -69,7 +69,7 @@ export const agentAuthorizationActions = {
     { oneOf: [
       mutation({ const: "work-delegation" }, { const: "narrow" }, { keep: { type: "array", maxItems: 24, items: scope } }),
       mutation({ const: "work-delegation" }, { enum: ["revoke", "confirm", "read-only", "settle"] }),
-      mutation({ enum: ["run-app", "session-command", "mcp-client", "uninstalled-plugin"] }, { const: "revoke" }),
+      mutation({ enum: ["desktop-app", "command", "browser", "mcp-client", "uninstalled-plugin"] }, { const: "revoke" }),
       mutation({ const: "assistant-policy" }, { enum: ["confirm", "disable"] }),
     ] }),
 };

@@ -53,7 +53,7 @@ test("OCL-01 OCL-03: each MCP client switch or single action the person turns on
   for (const record of records) assert.deepEqual([record.owner, record.project_id, record.outcome], [{ kind: "service", id: "grants" }, "p1", "succeeded"]);
 });
 
-test("OCL-01 OCL-03: a folder grant given, taken back by the person, or taken by an uninstall is recorded one by one, with the folder chosen", async t => {
+test("OCL-01 OCL-03: a folder grant given or taken back by the person is recorded one by one, with the folder chosen", async t => {
   const f = homeWithRecords(t), service = directoryForHome(f.home);
   const folders = ["first", "second", "third"].map(name => { const path = join(f.home, name); mkdirSync(path); return path; });
   const binding = { plugin_id: "96cf6f69-4b51-499f-8c4f-858a8eaa9eb2", project_id: null, actor_id: LOCAL_PERSON_ACTOR_ID, install_id: "reader-install",
@@ -64,19 +64,19 @@ test("OCL-01 OCL-03: a folder grant given, taken back by the person, or taken by
   const first = await choose(folders[0]!);
   assert.equal(service.revoke({ grant_id: first.grant_id }, person(null)), 1);
   const second = await choose(folders[1]!), third = await choose(folders[2]!);
-  service.forgetInstallation(binding.install_id, null);
+  assert.equal(service.revoke({ plugin_id: binding.plugin_id }, person(null)), 2);
   const records = f.records("grants.directory");
   assert.deepEqual(records.map(record => [record.stage, record.subjects[0]?.id, record.actor.actor_id, record.detail.reason]), [
     ["granted", first.grant_id, LOCAL_PERSON_ACTOR_ID, undefined],
     ["revoked", first.grant_id, LOCAL_PERSON_ACTOR_ID, undefined],
     ["granted", second.grant_id, LOCAL_PERSON_ACTOR_ID, undefined],
     ["granted", third.grant_id, LOCAL_PERSON_ACTOR_ID, undefined],
-    ["revoked", second.grant_id, "host", "uninstalled"],
-    ["revoked", third.grant_id, "host", "uninstalled"],
+    ["revoked", second.grant_id, LOCAL_PERSON_ACTOR_ID, undefined],
+    ["revoked", third.grant_id, LOCAL_PERSON_ACTOR_ID, undefined],
   ], "each grant that went is its own record: its row is deleted");
   for (const record of records) {
-    assert.deepEqual([record.owner, record.project_id, record.subjects[1], record.detail.install_id],
-      [{ kind: "service", id: "grants" }, null, { kind: "plugin", id: binding.plugin_id }, "reader-install"]);
+    assert.deepEqual([record.owner, record.project_id, record.subjects[1]],
+      [{ kind: "service", id: "grants" }, null, { kind: "plugin", id: binding.plugin_id }]);
   }
   const folder = records[3]!.evidence.find(item => item.role === "folder")?.ref;
   assert.equal(folder?.kind, "snapshot");

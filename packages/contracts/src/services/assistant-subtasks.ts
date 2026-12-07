@@ -41,5 +41,6 @@ export interface AssistantSdkSubtaskReview {
   version: string;
   decision: "approve" | "reject";
   note?: string;
-  remember?: "session" | "app-this-round";
+  remember?: "permanent";
+  lifespan?: "permanent" | "once";
 }

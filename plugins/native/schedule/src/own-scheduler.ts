@@ -12,9 +12,7 @@ import { SCHEDULE_PLUGIN_ID } from "./manifest.js";
 import type { ScheduleTaskDatabase } from "./tasks.js";
 import type { ScheduleJobPort } from "./wakeup.js";
 
-export interface OwnScheduleJobRecord extends ScheduleJobRecord {
-  readonly authorization: "current" | "needs_confirmation";
-}
+export type OwnScheduleJobRecord = ScheduleJobRecord;
 
 export type ScheduleDueChange =
   | { readonly kind: "register"; readonly jobId: string; readonly dueAt: string }
@@ -30,7 +28,6 @@ interface JobRow {
   interval_ms: number | null;
   next_due_at: string;
   enabled: number;
-  authorization: "current" | "needs_confirmation";
   created_at: string;
   updated_at: string;
 }
@@ -91,7 +88,6 @@ function toRecord(row: JobRow): OwnScheduleJobRecord {
       : { kind: "once" },
     next_due_at: row.next_due_at,
     enabled: Boolean(row.enabled),
-    authorization: row.authorization === "needs_confirmation" ? "needs_confirmation" : "current",
     last_wakeup: null,
     created_at: row.created_at,
     updated_at: row.updated_at,
@@ -125,7 +121,7 @@ export interface OwnScheduleJobs extends ScheduleJobPort {
 
 /**
  * Schedule's own job store inside its partition WAL DB (113-4, s-own-library-decisions-1206 #1).
- * Owns `schedule_jobs` metadata, recurrence, `next_due_at`, `enabled` and `authorization`, plus in-memory
+ * Owns `schedule_jobs` metadata, recurrence, `next_due_at` and `enabled`, plus in-memory
  * execution tracking for active `onDue` runs. Mutations report due changes to the caller so `services.due`
  * is synchronized post-commit.
  */
@@ -188,15 +184,14 @@ export function createOwnScheduleJobs(
       db.prepare(`
         INSERT INTO schedule_jobs (
           job_id, plugin_id, capability_id, object_ref, title, recurrence_kind, interval_ms,
-          next_due_at, enabled, authorization, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 'current', ?, ?)
+          next_due_at, enabled, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
         ON CONFLICT(plugin_id, capability_id, object_ref) DO UPDATE SET
           title = excluded.title,
           recurrence_kind = excluded.recurrence_kind,
           interval_ms = excluded.interval_ms,
           next_due_at = excluded.next_due_at,
           enabled = 1,
-          authorization = 'current',
           updated_at = excluded.updated_at
       `).run(
         jobId, pluginId, capabilityId, objectRef, title,
@@ -215,7 +210,7 @@ export function createOwnScheduleJobs(
       if (!enabled) {
         abortRunning(row.job_id, "Schedule paused");
         options.onDueChange?.({ kind: "cancel", jobId: row.job_id });
-      } else if (row.authorization === "current") {
+      } else {
         options.onDueChange?.({ kind: "register", jobId: row.job_id, dueAt: row.next_due_at });
       }
       return toRecord(mustRow(row.job_id));
@@ -274,7 +269,7 @@ export function createOwnScheduleJobs(
 export function syncAllScheduleDue(due: PluginDueClient | undefined, jobs: readonly OwnScheduleJobRecord[]): void {
   if (!due) return;
   for (const job of jobs) {
-    if (job.enabled && job.authorization === "current") {
+    if (job.enabled) {
       due.register({ entry_key: job.job_id, due_at: job.next_due_at });
     } else {
       due.cancel(job.job_id);

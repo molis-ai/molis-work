@@ -1,8 +1,6 @@
-import fs from "node:fs";
-import path from "node:path";
 import type { HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
-import { assertVersionedFileWritable, readVersionedFile, sqliteStoreLabel, type VersionedFile } from "@molis-ai/molis-work-storage";
-import { hostLog } from "../host-log.js";
+import { capability, subjectKeyOf, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { homePermissionServiceFor } from "../permission-host.js";
 
 /**
  * What the Agent Host may attach from the side panel's browser (specs/archive/side-panel P5): one driver per project page,
@@ -27,76 +25,90 @@ export function browserSurfacesFor(owner: object): BrowserSurfaceProvider | unde
   return providers.get(owner);
 }
 
-/** Sites the person allowed without asking, or blocked outright; kept per Home beside the browser's own profile. */
-const BROWSER_SITES_VERSION = 1;
+const PERSON_CALLER: PermissionCaller = { principal: { kind: "human", entry: "workbench" }, project_id: null };
+const HOME_SCOPE = { kind: "home" } as const;
+const BROWSER_SUBJECT_PREFIX = "browser:";
+const ASSISTANT_SUBJECT = subjectKeyOf({ kind: "assistant" });
+const ORIGIN_PATTERN = /^https?:\/\/[^/?#\s]+$/u;
 
-function parseBrowserSites(value: unknown): { sites: SurfaceSiteDecision[]; assistant: boolean } {
-  const parsed = value as { sites?: unknown; assistant?: unknown };
-  const sites = Array.isArray(parsed.sites) ? parsed.sites.filter((row): row is SurfaceSiteDecision => !!row && typeof row === "object"
-    && typeof (row as SurfaceSiteDecision).scope === "string" && ["allow", "block"].includes((row as SurfaceSiteDecision).decision)) : [];
-  return { sites, assistant: parsed.assistant !== false };
-}
-
-export const BROWSER_SITES_FILE: VersionedFile<{ sites: SurfaceSiteDecision[]; assistant: boolean }> =
-  { version: BROWSER_SITES_VERSION, field: "version", parse: parseBrowserSites };
-
+/**
+ * Sites the person allowed without asking or blocked outright, and the Assistant-browser switch.
+ * Stored solely in UnifiedPermissionService (`permission_grants`, Decision 70 / D-26 · zero legacy migration):
+ * any leftover `browser/sites.json` on disk is ignored so revoked grants cannot resurrect across restarts (`C-09`).
+ */
 export class BrowserSiteDecisions {
   private readonly homeDirectory: string;
-  private readonly file: string;
-  private rows: SurfaceSiteDecision[];
-  /** Whether the Assistant may use the side panel browser at all (on unless the person turned it off, or fail-closed on unreadable/too-new files). */
-  private assistant: boolean;
-  /** True when the sites file exists but could not be trusted (`other_version` or `unreadable`): fail-closed blocks all sites and disables Assistant browser access. */
-  private failClosed: boolean;
 
   constructor(homeDirectory: string) {
     this.homeDirectory = homeDirectory;
-    this.file = path.join(homeDirectory, "browser", "sites.json");
-    const saved = this.read();
-    this.rows = saved.sites;
-    this.assistant = saved.assistant;
-    this.failClosed = saved.failClosed;
   }
 
-  get assistantEnabled(): boolean { return this.assistant; }
+  private service() {
+    return homePermissionServiceFor(this.homeDirectory);
+  }
+
+  get assistantEnabled(): boolean {
+    const denies = this.service().listGrantsSync({
+      scopeKey: "home",
+      subjectKey: ASSISTANT_SUBJECT,
+      capabilityPrefix: capability.operateBrowser,
+      effect: "deny",
+    });
+    return !denies.some(row => row.capability === capability.operateBrowser);
+  }
 
   setAssistantEnabled(enabled: boolean): void {
-    this.save(this.rows, enabled);
-    this.assistant = enabled;
+    this.service().patchToggleSync(PERSON_CALLER, {
+      scope: HOME_SCOPE,
+      subjectKey: ASSISTANT_SUBJECT,
+      capability: capability.operateBrowser,
+      enabled,
+    });
   }
 
-  list(): readonly SurfaceSiteDecision[] { return this.rows; }
+  list(): readonly SurfaceSiteDecision[] {
+    return this.service()
+      .listGrantsSync({ scopeKey: "home", capabilityPrefix: capability.operateSurface })
+      .filter(row => row.subjectKey.startsWith(BROWSER_SUBJECT_PREFIX) && row.capability === capability.operateSurface)
+      .map(row => ({
+        scope: row.subjectKey.slice(BROWSER_SUBJECT_PREFIX.length),
+        decision: row.effect === "allow" ? ("allow" as const) : ("block" as const),
+        at: row.createdAt,
+      }));
+  }
 
   blocked(scope: string): boolean {
-    if (this.failClosed) return true;
-    return this.rows.some(row => row.scope === scope && row.decision === "block");
+    return this.service().listGrantsSync({
+      scopeKey: "home",
+      subjectKey: subjectKeyOf({ kind: "browser", origin: scope }),
+      capabilityPrefix: capability.operateSurface,
+      effect: "deny",
+    }).some(row => row.capability === capability.operateSurface);
   }
 
   set(scope: string, decision: "allow" | "block" | "forget"): readonly SurfaceSiteDecision[] {
-    if (!/^https?:\/\/[^/?#\s]+$/u.test(scope)) throw new Error("网站必须写成 https://example.com 这样的来源，不带路径");
-    const rows = this.rows.filter(row => row.scope !== scope);
-    if (decision !== "forget") rows.push({ scope, decision, at: new Date().toISOString() });
-    this.save(rows, this.assistant);
-    this.rows = rows;
-    return this.rows;
-  }
-
-  /** The decisions in memory change only once they are on disk: a refused save (§2.6) leaves the browser deciding as it did before. */
-  private save(sites: readonly SurfaceSiteDecision[], assistant: boolean): void {
-    assertVersionedFileWritable(BROWSER_SITES_FILE, this.file, this.homeDirectory);
-    fs.mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 });
-    const temp = `${this.file}.${process.pid}.tmp`;
-    fs.writeFileSync(temp, JSON.stringify({ version: BROWSER_SITES_VERSION, assistant, sites }, null, 2), { mode: 0o600 });
-    fs.renameSync(temp, this.file);
-    this.failClosed = false;
-  }
-
-  /** Absent file uses the default. Too-new, unupgraded, or unreadable files fail closed (all sites blocked, Assistant disabled) while leaving the file untouched. */
-  private read(): { sites: SurfaceSiteDecision[]; assistant: boolean; failClosed: boolean } {
-    const seen = readVersionedFile(BROWSER_SITES_FILE, this.file);
-    if (seen.status === "current") return { ...seen.value, failClosed: false };
-    if (seen.status === "absent") return { sites: [], assistant: true, failClosed: false };
-    hostLog.warn("host", "versioned_file_not_used", undefined, { file: sqliteStoreLabel(this.file, this.homeDirectory), status: seen.status });
-    return { sites: [], assistant: false, failClosed: true };
+    if (!ORIGIN_PATTERN.test(scope)) throw new Error("网站必须写成 https://example.com 这样的来源，不带路径");
+    const service = this.service();
+    const subjectKey = subjectKeyOf({ kind: "browser", origin: scope });
+    if (decision === "forget") {
+      const existing = service.listGrantsSync({ scopeKey: "home", subjectKey, capabilityPrefix: capability.operateSurface })
+        .filter(row => row.capability === capability.operateSurface);
+      if (existing.length) service.applySync(PERSON_CALLER, existing.map(row => ({ kind: "revoke" as const, grantId: row.grantId })));
+      return this.list();
+    }
+    service.applySync(PERSON_CALLER, [{
+      kind: "store",
+      input: {
+        scope: HOME_SCOPE,
+        subjectKey,
+        capability: capability.operateSurface,
+        origin: "explicit_grant",
+        source: "ui_toggle",
+        subjectLabel: { literal: scope },
+      },
+      effect: decision === "allow" ? "allow" : "deny",
+      liftsDeny: true,
+    }]);
+    return this.list();
   }
 }

@@ -41,7 +41,7 @@ async function listGrants(context: WebRequestContext, grants: Awaited<ReturnType
   const names = grants.some(grant => grant.project_id) ? new Map(await context.composition.withCatalog({ homeDirectory: context.serverOptions.homeDirectory },
     catalog => catalog.listPartitions().map(project => [project.project_id, project.display_name] as const))) : new Map<string, string>();
   const perPartition = perPartitionPlugins(context.serverOptions.homeDirectory!);
-  return grants.map(({ install_id: _install, actor_id: _actor, device: _device, inode: _inode, ...grant }) => ({ ...grant,
+  return grants.map(({ actor_id: _actor, ...grant }) => ({ ...grant,
     project_name: grant.project_id ? names.get(grant.project_id) ?? grant.project_id : null, every_space: grant.project_id === null && perPartition.has(grant.plugin_id) }));
 }
 

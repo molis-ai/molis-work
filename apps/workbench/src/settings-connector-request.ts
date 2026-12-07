@@ -10,8 +10,6 @@ export interface ConnectorSetupView {
   status: "prepared" | "pending" | "connected" | "cancelled" | "failed" | "expired";
   connection_id: string;
   expires_at: number;
-  commit_held?: boolean;
-  completion_ready?: boolean;
   setup?: { service_id: string; method: ConnectorMethodKind; display_name: string; connection_id?: string; endpoint?: string; authentication?: "none" | "bearer" | "oauth"; transport?: "http" | "sse" | "stdio";
     local_setup?: { source: { kind: "executable"; executable: string }; args: string[]; cwd: string; environment_names: string[] } };
   presentation?: { authorization_url?: string; user_code?: string; cli_job?: string };
@@ -25,7 +23,7 @@ export function renderConnectorRequest(request: ConnectorSetupView | null, cards
   if (!request || !plan || !card || (!option && !plan.local_setup)) return `<section class="settings-document"><h1>${uiText("workbench.settings-connector-request.connection-request-no-longer-active")}</h1><p>${uiText("workbench.settings-connector-request.return-conversation-prepare-new-request-existing-connections-una")}</p></section>`;
   const retry = request.status === "failed" && plan.method === "cli", prepared = request.status === "prepared" || retry, pending = request.status === "pending";
   const selected = option?.mcp && plan.endpoint ? { ...option, mcp: { ...option.mcp, endpoint: plan.endpoint } } : option;
-  const message = request.commit_held ? "workbench.settings-connector-request.latest-request-being-checked-before-connection-saved-continue" : retry ? "workbench.settings-connector-request.client-not-connected-check-sign-in-retry" : prepared ? "workbench.settings-connector-request.complete-step-here-credentials-kept-out-assistant-conversation" : pending ? plan.local_setup ? "workbench.settings-connector-request.checking-local-program-closing-page-does-not" : "workbench.settings-connector-request.waiting-authorization-closing-page-does-not-cancel-connection"
+  const message = retry ? "workbench.settings-connector-request.client-not-connected-check-sign-in-retry" : prepared ? "workbench.settings-connector-request.complete-step-here-credentials-kept-out-assistant-conversation" : pending ? plan.local_setup ? "workbench.settings-connector-request.checking-local-program-closing-page-does-not" : "workbench.settings-connector-request.waiting-authorization-closing-page-does-not-cancel-connection"
     : request.status === "connected" ? "workbench.settings-connector-request.connection-saved-check-use-its-capabilities-verify-what" : "workbench.settings-connector-request.connection-request-did-not-complete-return-conversation-check";
   return `<section class="settings-document" data-connectors-settings data-setup-id="${e(request.id)}" data-open-connector="${e(card.connector_id)}" data-setup-connection="${e(plan.connection_id ?? "")}">
     <div data-connectors-list hidden></div>

@@ -3,7 +3,7 @@ import { canonicalJsonText, redactSecrets } from "@molis-ai/molis-work-plugin-sd
 import type { AgentExactDelegationScope, ReviewDecisionSource } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { exactDelegationScopeMatches } from "../delegation-scopes.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
-import type { PrologueWorkDelegation } from "./prologue-work-delegation.js";
+import type { PrologueWorkDelegation } from "./prologue-delegations.js";
 
 export interface ExactPermission {
   readonly scope: AgentExactDelegationScope;

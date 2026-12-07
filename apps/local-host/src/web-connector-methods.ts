@@ -46,12 +46,8 @@ export async function handleConnectorMethodsHttp(request: IncomingMessage, respo
       if (url.pathname === `${PREFIX}/callback` && request.method === "GET") {
         assertCurrent();
         const result = await completeMcpAuthorization(home, { state: url.searchParams.get("state") ?? "", code: url.searchParams.get("code") ?? "", error: url.searchParams.get("error") ?? undefined, origin });
-        if (!("awaiting_intent" in result)) remember(result.connectionId, result.tools, result.resources);
-        // A request held for the person's decision goes on in the connection settings.
-        if ("awaiting_intent" in result) {
-          response.writeHead(302, { location: `/settings/connections?setup=${result.authorization_id}`, "cache-control": "no-store", "referrer-policy": "no-referrer" });
-          response.end();
-        } else connectorAuthorizationEnded(response, "connected", { service: result.serviceId, connection: result.connectionId });
+        remember(result.connectionId, result.tools, result.resources);
+        connectorAuthorizationEnded(response, "connected", { service: result.serviceId, connection: result.connectionId });
         return true;
       }
       if (request.method !== "POST") { sendLocalWebJson(response, 405, { error: "不支持的 MCP 连接操作" }); return true; }
@@ -59,7 +55,7 @@ export async function handleConnectorMethodsHttp(request: IncomingMessage, respo
       assertCurrent();
       if (url.pathname === `${PREFIX}/complete` && typeof body.returned_url === "string") {
         const result = await completeMcpAuthorization(home, { origin, returnedUrl: body.returned_url });
-        if (!("awaiting_intent" in result)) remember(result.connectionId, result.tools, result.resources);
+        remember(result.connectionId, result.tools, result.resources);
         sendLocalWebJson(response, 200, result);
         return true;
       }
@@ -81,7 +77,6 @@ export async function handleConnectorMethodsHttp(request: IncomingMessage, respo
         assertCurrent();
         if ("tools" in result && result.tools) remember(result.connectionId, result.tools as ConnectorMcpTool[], result.resources);
         sendLocalWebJson(response, 200, { connection_id: result.connectionId, authorization_id: result.authorizationId, authorization_url: result.authorizationUrl,
-          ...("awaiting_intent" in result ? { awaiting_intent: true } : {}),
           ...("tools" in result ? { tools: result.tools, resources: result.resources } : {}) });
         return true;
       }

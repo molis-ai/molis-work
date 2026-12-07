@@ -5,7 +5,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import { buildSync } from "esbuild";
 import { CONTEXT_ACTIONS_FACTORY_SCRIPT, createWorkbenchLocale, createWorkbenchRenderer, PANE_MESSAGES_SCRIPT, SIDE_FORWARD_SCRIPT } from "@molis-ai/molis-work-app-workbench";
 import { installTextForTest, parseLocalePack, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageText } from "./fixtures/page-text.js";
@@ -655,4 +657,167 @@ test("S-30 RAC-2801 RAC-2802: native search from the nested Issue composer rejec
   sendMessage({ type: "molis:side-key", keys: "Mod+K" });
 
   assert.deepEqual(dispatchedKeys, [], "all invisible, inactive, closed, disconnected, wrong-origin, or foreign senders are refused");
+});
+
+// S-30 FBR-05/FBR-06 (folded from tests/workbench-frame-container.e2e.test.ts):
+// Cold content picker pagination drops ALL candidates of an owner when a later page is refused (403) while keeping
+// other authorized owners available, and a drag handle refuses references outside its original projection.
+test("S-30 FBR-05 FBR-06 cold frame-assets pagination drops all candidates on later-page 403 and drag handle rejects later-arriving references outside original projection", async () => {
+  const entry = fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/frame-assets.ts", import.meta.url));
+  const bundle = buildSync({
+    entryPoints: [entry], bundle: true, write: false, platform: "browser", format: "iife", globalName: "frameAssetsMod",
+  }).outputFiles[0]!.text;
+
+  const parseHtmlAttrs = (html: string) => {
+    const elements: Array<{ tag: string; attrs: Record<string, string>; dataset: Record<string, string>; text: string }> = [];
+    const camel = (s: string) => s.replace(/-([a-z])/gu, (_m, c: string) => c.toUpperCase());
+    const decode = (s: string) => s.replace(/&quot;/gu, '"').replace(/&#39;/gu, "'").replace(/&lt;/gu, "<").replace(/&gt;/gu, ">").replace(/&amp;/gu, "&");
+    for (const m of html.matchAll(/<([a-zA-Z0-9-]+)((?:\s+[^\s=/>]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s/>]+))?)*)\s*>([^<]*)/gu)) {
+      const attrs: Record<string, string> = {}, dataset: Record<string, string> = {};
+      for (const a of (m[2] ?? "").matchAll(/([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s/>]+)))?/gu)) {
+        const key = a[1]!.toLowerCase(), val = decode(a[2] ?? a[3] ?? a[4] ?? "");
+        attrs[key] = val;
+        if (key.startsWith("data-")) dataset[camel(key.slice(5))] = val;
+      }
+      elements.push({ tag: m[1]!.toLowerCase(), attrs, dataset, text: decode(m[3] ?? "") });
+    }
+    return elements;
+  };
+  const makeTemplate = () => {
+    let raw = "";
+    const content = {
+      querySelectorAll(sel: string) {
+        if (sel.includes("[data-frame-asset][data-frame-subject-kind]")) {
+          return parseHtmlAttrs(raw)
+            .filter(el => Object.hasOwn(el.attrs, "data-frame-asset") && Object.hasOwn(el.attrs, "data-frame-subject-kind"))
+            .map(el => ({ dataset: el.dataset, querySelector: () => ({ textContent: el.text }) }));
+        }
+        return [];
+      },
+    };
+    return { get innerHTML() { return raw; }, set innerHTML(v: string) { raw = String(v); }, content };
+  };
+  class FakeDOMParser {
+    parseFromString(html: string) {
+      const parsed = parseHtmlAttrs(html);
+      const docLang = parsed.find(el => el.tag === "html")?.attrs.lang ?? "zh";
+      const sections: Array<{ dataset: Record<string, string>; hasAttribute(name: string): boolean; querySelector(sel: string): { textContent: string } | null }> = [];
+      for (const m of html.matchAll(/<section([^>]*)><script[^>]*data-plugin-document[^>]*>([\s\S]*?)<\/script><\/section>/gu)) {
+        const el = parseHtmlAttrs(`<section${m[1]!}>`)[0]!;
+        const scriptText = m[2]!;
+        sections.push({
+          dataset: el.dataset,
+          hasAttribute: (name: string) => Object.hasOwn(el.attrs, name.toLowerCase()),
+          querySelector: (sel: string) => sel.includes("data-plugin-document") ? { textContent: scriptText } : null,
+        });
+      }
+      return {
+        documentElement: { lang: docLang },
+        querySelector(sel: string) {
+          const attrMatch = /^\[([^\]]+)\]$/u.exec(sel);
+          if (attrMatch) {
+            const attr = attrMatch[1]!.toLowerCase();
+            const hit = parsed.find(el => Object.hasOwn(el.attrs, attr));
+            return hit ? { getAttribute: (name: string) => hit.attrs[name.toLowerCase()] ?? null } : null;
+          }
+          return null;
+        },
+        querySelectorAll(sel: string) {
+          return sel.includes("[data-plugin-contribution]") ? sections : [];
+        },
+      };
+    }
+  }
+
+  const makeOwnerRoot = (owner: string, client: string, producer: string, initialPayload: string) => ({
+    isConnected: true,
+    dataset: { pluginOwner: owner, pluginClient: client, pluginProducer: producer, pluginContribution: owner + ".ui", pluginSurface: "workbench", pluginSlot: "workbench.main" },
+    querySelector(sel: string) {
+      return sel === "script[data-plugin-document]" ? { textContent: JSON.stringify(initialPayload) } : null;
+    },
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 600, height: 400 }),
+  });
+
+  const feedInitial = `<div data-frame-assets-input='{"page":"1"}'></div>`;
+  const feedPage1 = `<div data-frame-asset="feed" data-frame-subject-kind="feed_item" data-frame-asset-id="f1" data-frame-asset-title="Feed Page 1"></div><div data-frame-assets-next-input='{"page":"2"}'></div>`;
+  const notesInitial = `<div data-frame-asset="note" data-frame-subject-kind="note_item" data-frame-asset-id="n1" data-frame-asset-title="Authorized Note"></div>`;
+  const notesReloadWithLate = notesInitial + `<div data-frame-asset="note" data-frame-subject-kind="note_item" data-frame-asset-id="n2" data-frame-asset-title="Late Arriving Note"></div>`;
+
+  const feedRoot = makeOwnerRoot("feed-owner", "feed", "feed-prod-1", feedInitial);
+  const notesRoot = makeOwnerRoot("notes-owner", "notes", "notes-prod-1", notesInitial);
+  let notesReloadHtml = notesInitial;
+  let seq = 0;
+  const deletedPages: string[] = [];
+  let page2Refused = false;
+
+  const pageShellHtml = () => `<html lang="zh"><body>`
+    + `<section data-plugin-producer="feed-prod-1" data-plugin-owner="feed-owner" data-plugin-contribution="feed-owner.ui" data-plugin-surface="workbench" data-plugin-slot="workbench.main"><script data-plugin-document>${JSON.stringify(feedInitial)}</script></section>`
+    + `<section data-plugin-producer="notes-prod-1" data-plugin-owner="notes-owner" data-plugin-contribution="notes-owner.ui" data-plugin-surface="workbench" data-plugin-slot="workbench.main"><script data-plugin-document>${JSON.stringify(notesReloadHtml)}</script></section>`
+    + `</body></html>`;
+
+  const molisWorkRequest = Object.assign(async (url: string, init: { as?: string; method?: string; headers?: Record<string, string>; body?: Record<string, unknown> } = {}) => {
+    if (init.method === "DELETE" && url.includes("/api/host/plugin-pages/")) {
+      deletedPages.push(url.split("/").at(-1)!);
+      return {};
+    }
+    if (url.endsWith("/api/host/plugin-pages")) return { page_id: "tmp-page-" + (++seq) };
+    if (url.endsWith("/api/host/plugin-page-check")) return { ok: true };
+    if (init.as === "text") return pageShellHtml();
+    if (init.as === "response" && url.includes("/api/stage/feed")) {
+      if (url.includes("page=1")) return new Response(feedPage1, { status: 200, headers: { "content-language": "zh" } });
+      page2Refused = true;
+      return new Response(JSON.stringify({ error: "Forbidden", code: "actions.forbidden" }), { status: 403, headers: { "content-type": "application/json" } });
+    }
+    throw new Error("Unexpected request: " + url);
+  }, { text: () => "Request failed" });
+
+  const doc = {
+    documentElement: { lang: "zh" },
+    body: { dataset: { routePrefix: "/projects/p1" } },
+    createElement: (tag: string) => tag === "template" ? makeTemplate() : { dataset: {}, style: {}, addEventListener() {}, remove() {} },
+    querySelectorAll: (sel: string) => sel.includes("[data-plugin-producer]") ? [feedRoot, notesRoot] : [],
+  };
+  const loc = { origin: ORIGIN, pathname: "/projects/p1/", search: "" };
+  const win: Record<string, unknown> = { document: doc, location: loc };
+  win.parent = win;
+  const ctxGlobals: Record<string, unknown> = {
+    window: win, parent: win, document: doc, location: loc,
+    URLSearchParams, CSS: { escape: (v: string) => v },
+    DOMParser: FakeDOMParser,
+    MutationObserver: class { observe() {} disconnect() {} },
+    crypto: { randomUUID: () => "drag-handle-1" },
+    molisWorkRequest,
+  };
+  const ctx = vm.createContext(ctxGlobals);
+  vm.runInContext(bundle, ctx);
+  const mod = ctxGlobals.frameAssetsMod as {
+    frameAssets: {
+      list(): Promise<Array<{ id: string; reference: { kind: string; id: string } }>>;
+      localDrag(payload: { handle: string; reference: { kind: string; id: string } }): Promise<{ id: string } | undefined>;
+    };
+    pageFrameAssets: (port: { postMessage(msg: unknown): void }, scope: Record<string, unknown>, root: unknown, frame: unknown) => void;
+  };
+
+  // FBR-05/FBR-06: Feed page 2 returns 403 -> ALL Feed candidates (including page 1) disappear, while authorized Notes stays available.
+  const listed = await mod.frameAssets.list();
+  assert.equal(page2Refused, true, "cold pagination traversed into page 2 and hit the real 403 refusal");
+  assert.deepEqual(Array.from(listed, a => ({ kind: a.reference.kind, id: a.reference.id })), [{ kind: "note_item", id: "n1" }],
+    "later-page 403 discards first-page Feed candidates while keeping other authorized owners");
+  assert.equal(deletedPages.length, 2, "temporary plugin pages are released on both success and 403 failure");
+
+  // Drag handle created from notesInitial (`n1` only) refuses late-arriving `n2` even when reload returns `n2`.
+  let publishedHandle = "";
+  const fakeFrame = { hidden: false, ownerDocument: { defaultView: { frameElement: null } }, checkVisibility: () => true, getBoundingClientRect: () => ({ left: 0, top: 0, width: 600, height: 400 }) };
+  const fakeScope = {
+    alive: true, visible: true,
+    observe() {}, own() {},
+    whenVisible(fn: () => (() => void) | void) { fn(); },
+  };
+  mod.pageFrameAssets({ postMessage(msg) { const m = msg as { handle?: string }; if (m.handle) publishedHandle = m.handle; } }, fakeScope, notesRoot, fakeFrame);
+  assert.equal(publishedHandle, "drag-handle-1");
+  notesReloadHtml = notesReloadWithLate;
+  const okOriginal = await mod.frameAssets.localDrag({ handle: publishedHandle, reference: { kind: "note_item", id: "n1" } });
+  assert.equal(okOriginal?.id, "n1", "original projected reference resolves through its live handle");
+  const refusedLate = await mod.frameAssets.localDrag({ handle: publishedHandle, reference: { kind: "note_item", id: "n2" } });
+  assert.equal(refusedLate, undefined, "old drag handle refuses later-arriving reference outside its original projection");
 });

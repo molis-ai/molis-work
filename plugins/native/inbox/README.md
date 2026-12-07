@@ -39,7 +39,7 @@
 
 “判断下一步”依赖当前项目的真实场景绑定。`prepare` 从事项引用读取内容，`consume` 保存建议：判断期间事项或内容变了也照存（按模型读到的内容记依据），撤权或取消则不写；建议不会自动完成或忽略事项。兼容性来自注册能力的输入输出合同，其他插件的判断也可以绑定。关闭判断保留引用。`inbox.judgment.read` 返回共同目录中的判断与实际绑定摘要，网页不再根据静态系统函数列表猜测名称或可运行状态。`inbox.judgment.recommendations` 校验当前绑定、提供方、版本和权限，返回待处理事项的建议；停用或撤权会撤回当前建议，原历史保留；事项只换了修订号或状态不影响建议，原文变了的建议照常返回并带 `based_on_earlier_version`，页面注明「依据的是较早的内容」。新增记录在原历史的 `scene_provenance` 保存这些依据，旧记录缺少依据时仅用于历史查阅。
 
-已认证舞台读取沿同一次 `inbox.stage.read` 取得 owner 自己保存绑定的元数据，摘要使用该 usage 的 `function_title`；普通配置候选仍来自原动作目录。读取不执行目标判断，也不让舞台执行未声明 query、command 或付费能力。快照在读取返回前核对当前授权与绑定，之后的变化由下次读取和实际判断重新校验。验证见 `tests/plugin-query-consumers.test.ts` 的 FULL17 与原完整 `tests/inbox-current.e2e.test.ts`。
+已认证舞台读取沿同一次 `inbox.stage.read` 取得 owner 自己保存绑定的元数据，摘要使用该 usage 的 `function_title`；普通配置候选仍来自原动作目录。读取不执行目标判断，也不让舞台执行未声明 query、command 或付费能力。快照在读取返回前核对当前授权与绑定，之后的变化由下次读取和实际判断重新校验。验证见 `tests/plugin-query-consumers.test.ts` 的 FULL17 与 `tests/inbox-automatic-scenes.test.ts`。
 
 Feed 创建 Attention 时，通过注入的 `createInboxJudgmentTrigger`（宿主侧是 `plugins/native/inbox/src/judgment-trigger.ts`，它调 Inbox 自己的动作 `inbox.judgment.evaluate`）使用同一份绑定；调用者与触发上下文要有 `judgments:write`、`feed:read`。正式 Web 组合根已向 Feed HTTP、来源和连接器同步、定时调度、工作流交接传入该端口。未绑定、停用或失效时不启动自动判断；供应商失败与上下文超限保存为 needs_review，已入箱材料不因此被删除或误报入箱失败。
 

@@ -26,7 +26,7 @@ Node 适配器类型与运行时都要求明确的绝对 `storageRoot`；缺失�
 - **Runtime 不能自己扩权**。启动后返回的冻结角色权限若与 Manifest 不一致，该 Run 会被立刻取消。
 - **副作用的批准与回执**。批准是一次性的：消费过就不能再授权第二次写入；拒绝和取消都会关闭原等待；停止一个 Run 会撤回它名下仍在等待的条目。
 
-`AgentReviewQueue.decisions/readMany` 即时读取已有回执、决定处理器及原安装授权，供 Host 审查界面显示当前可决定的动作；它不是授权，也不写状态。最终决定与 Effect 派发仍复核。重启原等待的撤回归各 Adapter，界面不推断恢复。回归：`tests/git-operation-review.test.ts`、`tests/agent-review-http.test.ts`、`tests/agent-review-availability.e2e.test.ts`。
+`AgentReviewQueue.decisions/readMany` 即时读取已有回执、决定处理器及原安装授权，供 Host 审查界面显示当前可决定的动作；它不是授权，也不写状态。最终决定与 Effect 派发仍复核。重启原等待的撤回归各 Adapter，界面不推断恢复。回归：`tests/git-operation-review.test.ts`、`tests/agent-review-http.test.ts`、`tests/plugin-page-reviews.e2e.test.ts`。
 
 ## 它不拥有什么
 

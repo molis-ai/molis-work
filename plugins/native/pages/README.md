@@ -54,9 +54,9 @@ Inbox 通过 `pages.generations.get/list`、`pages.get` 和 `pages.generate` 读
 - 公开入口：`@molis-ai/molis-work-plugin-pages`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；插件协议 `@molis-ai/molis-work-contracts/platform/plugin`，数据合同 `@molis-ai/molis-work-plugin-pages/contract`（`src/contract.ts`）；别的使用方按动作 id 调用，就地声明自己用到的字段，不 import 它。
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`（`defineErrorCodes`，错误码都是 `pages.<原因>`，状态由错误种类决定，Pages 不自带状态表）；第三方依赖见 `package.json`。方向：只依赖合同、SDK 与声明过的 Module/Service/UI 包；不导入另一个插件的实现（[包边界规则](../../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 不变量：
-  - 发布失败后的 GET 是当前文稿读取，不是本次编辑的保存回执：无新输入时在当前编辑器内吸收新版本，有草稿时保留原版本基线。搜索切换在真正离开前保存等待中新增的输入；页面同步接管 select-item，框架不再补点旧目标行。翻译另存冻结 request_id/内容，未知结果可明确重试；创建已受理后的导航失败不重置身份，取消旧候选约束保存等待后的导航。真实失败、丢回执、后续编辑与窄屏恢复见 `tests/pages-editing-ownership.e2e.test.ts`（QEA-69～72）。
+  - 发布失败后的 GET 是当前文稿读取，不是本次编辑的保存回执：无新输入时在当前编辑器内吸收新版本，有草稿时保留原版本基线。搜索切换在真正离开前保存等待中新增的输入；页面同步接管 select-item，框架不再补点旧目标行。翻译另存冻结 request_id/内容，未知结果可明确重试；创建已受理后的导航失败不重置身份，取消旧候选约束保存等待后的导航。发布与编辑回归见 `tests/pages-publication.test.ts` 与 `tests/pages-actions.e2e.test.ts`。
   - Pages 的未保存上下文按完整 JSON 的 UTF-16 长度保持在接收方的 32,000 严格上限内，只缩至多 20,000 的正文摘要且不拆完整代理项对；没有空间时省略可选摘要，对象身份、版本、标题与 unsaved 不改。纯元数据自身超限仍由原接收方拒绝。回归见 `tests/pages-surface-naming.test.ts` 的 PAGESCTX-01..04 与 `tests/pages-actions.e2e.test.ts` 的 PAGESCTX-05。
-  - 导入、模板选择、命名和确认弹窗复用 `mw-dialog--form`：内容单独滚动，底部操作始终留在弹窗内；长列表、展开预览、错误提示和矮窗口不把按钮推到裁切区域。`tests/pages-import-entry.e2e.test.ts` 在点击助手自动滚动之前检查按钮完整可见与命中区域。
+  - 导入、模板选择、命名和确认弹窗复用 `mw-dialog--form`：内容单独滚动，底部操作始终留在弹窗内；长列表、展开预览、错误提示和矮窗口不把按钮推到裁切区域。导入与交互回归见 `tests/pages-actions.e2e.test.ts`。
   - 新建、导入打开和提取返回时，先核对正在编辑的文档与本次编辑状态；新输入通过原版本保存，提取与输入冲突时保留草稿并明确报错，不用返回值确认未显示过的编辑。
   - 不支持的正文结构只读保留；返回、导入打开、发布、提取、导出和打印不把编辑器占位正文写回或当成原文。图片读取、写作候选及卡片浮层属于打开它们的文档；切文档结束这些资源，同文档的延迟图片沿原插入位置映射。
   - Markdown 与静态 HTML 保留表格单元格的所有段落和任务、日程、引用的可见文字；多篇合成沿现有 1500 个字符的节选范围，材料保留对象、版本与截断标记，成稿说明节选并链接原 Pages。
@@ -71,7 +71,7 @@ Inbox 通过 `pages.generations.get/list`、`pages.get` 和 `pages.generate` 读
   - 工具定义、heading/list 命令工厂、分组与 pressed/opens 投影、选区矩形归 `src/editor-tools.ts`；每次 tools/screen 调用都读当次 view/state，不缓存编辑器或选区。runTool 仍由入口路由原弹层或命令；列表工厂只捕获固定类型，工具定义的创建与翻译顺序保持。
   - 链接与评论预览的 DOM、绘制、按钮、120ms blur 和滚动/resize 跟随归 `src/editor-previews.ts`；工厂仅返回两根节点及操作，内部按钮不外露。入口保留原挂载、绑定与释放时点，先解除跟随，再关闭表单，最后移除预览；不另存 view 或选区，翻译与 onScreen 仍动态读取原 options。
   - 自定义键盘命令归 `src/editor-keyboard.ts`，三组短键表仍在原插件位置装配为一个 keymap；工具栏共用同一 commandToggle。命令执行时从事件第三参数读取当前 view，只有链接面板沿用入口回调；方向键和 Tab 的方向助手不保存编辑状态，保持原回退与吞键顺序。
-  - 尺寸键归 `src/editor-size-keys.ts`（VUX-06）：光标所在的选中图片、表格列或分栏，按 Mod-Alt-Shift-← / → 变窄变宽，用的是手柄拖动时的同一组命令（`setImageWidth`、`setColumnWidth`、`nudgeColumnShare`），一次 32 px 或这一对栏的二十分之一；三个手柄用 `aria-keyshortcuts` 写出这两个键。改了它跑 `tests/pages-size-keys.e2e.test.ts`。
+  - 尺寸键归 `src/editor-size-keys.ts`（VUX-06）：光标所在的选中图片、表格列或分栏，按 Mod-Alt-Shift-← / → 变窄变宽，用的是手柄拖动时的同一组命令（`setImageWidth`、`setColumnWidth`、`nudgeColumnShare`），一次 32 px 或这一对栏的二十分之一；三个手柄用 `aria-keyshortcuts` 写出这两个键。
   - 编辑器的布局、媒体和卡片节点视图分别在 `src/editor-node-layout.ts`、`src/editor-node-media.ts`、`src/editor-node-cards.ts`；共用类型与 DOM 小函数在 `src/editor-types.ts`、`src/editor-view-ui.ts`。节点视图依赖现有命令与临时资源 owner，挂载入口依赖视图，不反向引用入口；跨文档的延迟操作仍由 transient API 归属和撤销。
   - 查找替换的状态键、查找栏创建/更新/销毁及打开动作归 `src/editor-find.ts`；匹配与替换计算仍在 `src/find.ts`。浏览器入口只装配这一个插件和快捷键，不另存查询或匹配状态。
   - 斜杠与 @ 提及菜单归 `src/editor-insert-menu.ts`，原状态键供块悬浮菜单共用；段间装饰与临时输入归 `src/editor-gap.ts`，其中临时输入区通过不可编辑的外层成为独立编辑根，点击段间条后打字不能落回原段落。剪贴板输入/输出、HTML 节点读取与图片拖入归 `src/editor-paste.ts`，入口只装配处理器，段间输入共用图片读取；保留图片、块组选区、Shift 纯文本、URL、HTML、Markdown 的原优先级，剪切先写剪贴板再删除选中块。图片延迟读取仍由 transient owner 撤销，不另存编辑器或选区。
@@ -83,19 +83,11 @@ Inbox 通过 `pages.generations.get/list`、`pages.get` 和 `pages.generate` 读
   - 项目被删除时平台删掉这个分区自己的整份库（`<分区根>/libraries/<plugin_uuid>.db` 与它的日志），也就删掉了文稿与文件夹，连同生成与导入回执和还能撤回的修改；确认框里的说法与顺序来自 Manifest 的 `databases.partition.deletion`（`src/database.ts`）。插件的代码不参与，库不存在时不创建，重复运行没有副作用（PG-024，第 107 批起）。
 - 运行前构建：`pnpm --filter @molis-ai/molis-work-plugin-pages run build`；若改过源码或共享依赖，先在仓库根目录运行 `pnpm build`。
 - 改动后必跑：`node scripts/run-tests.mjs tests/pages-actions.test.ts tests/pages-cross-module.test.ts tests/pages-generation-lease.test.ts tests/pages-conversion.test.ts tests/action-before-effect.test.ts tests/pages-publication.test.ts tests/document-pin-after-move.test.ts tests/artifact-compare-moved.test.ts tests/project-deletion-owners.test.ts tests/pages-blank-documents.test.ts tests/pages-draft-race.test.ts tests/pages-client-bundle.test.ts tests/document-plugins-error-model.test.ts`
-- 界面改动加跑（需要本机 Chrome）：`node scripts/run-tests.mjs tests/plugin-small-ux.e2e.test.ts`
-- 查找替换改动加跑：`node scripts/run-tests.mjs tests/pages-find.e2e.test.ts`（公开编辑器挂载、真实 Chrome 键盘和替换事务；不代替整个 Pages 持久化动线）。
-- 插入菜单/段间输入改动加跑：`node scripts/run-tests.mjs tests/pages-insert-plugins.e2e.test.ts`（正式编辑器与样式，真实 Chrome 点击、键盘、输入、撤销及销毁重挂）。
-- 块菜单/块选择改动加跑：`node scripts/run-tests.mjs tests/pages-block-menu.e2e.test.ts`（正式编辑器与样式，菜单键盘、颜色/转换、复制/删除、撤销、多块选择与销毁重挂）。
-- 块手柄/拖拽改动加跑：`node scripts/run-tests.mjs tests/pages-block-drag.e2e.test.ts`（正式编辑器与样式，真实 Chrome 点击、拖拽预览/移动/Alt 复制、撤销、取消及销毁重挂）。
-- 剪贴板/图片拖入改动加跑：`node scripts/run-tests.mjs tests/pages-clipboard.e2e.test.ts`（正式编辑器与样式，多块 HTML/Markdown 复制剪切、整组替换与撤销、粘贴优先级、空输入零写、图片落点及销毁重挂；DataTransfer/ClipboardEvent 验证浏览器事件路径）。图片等待中的映射与换文档隔离复用 `tests/content-editing-regressions.e2e.test.ts` 的 `W2-18-PAGES-TRANSIENT-01`。
-- 键盘命令装配改动加跑：`node scripts/run-tests.mjs tests/pages-keyboard.e2e.test.ts`（正式编辑器与样式，真实 Chrome 格式/块转换/复制/历史、Enter与删除回退、表格/代码/容器 Tab、方向移动、setDoc 与销毁重挂；Mac Chrome 实操，非 Windows/AltGr 验收）。菜单、查找、拖拽 capture 与剪贴板优先级复用上述对应浏览器回归。
-- 工具定义/选区投影改动加跑：`node scripts/run-tests.mjs tests/pages-tools.e2e.test.ts tests/pages-keyboard.e2e.test.ts tests/context-toolbar-panes.e2e.test.ts tests/contextual-interaction.e2e.test.ts`（正式编辑器与样式，工具字段/译文顺序/动态 pressed、命令/撤销/弹层路由、DOM Range 矩形、滚动、setDoc 与重挂；后两项覆盖真实工作台接线和窄屏）。
-- 链接/评论预览改动加跑：`node scripts/run-tests.mjs tests/pages-previews.e2e.test.ts tests/content-editing-regressions.e2e.test.ts tests/pages-tools.e2e.test.ts tests/context-toolbar-panes.e2e.test.ts tests/contextual-interaction.e2e.test.ts`（正式编辑器与样式，当前目标、编辑与取消、焦点、滚动/resize、setDoc 原刷新时点、释放重入和带待处理 blur 的销毁重挂）。
-- 上述内容与编辑状态的定向回归：`node scripts/run-tests.mjs tests/content-owner-regressions.test.ts tests/content-editing-regressions.e2e.test.ts tests/content-portable-regressions.e2e.test.ts`（浏览器文件需要本机 Chrome；受控模型与下载/打印拦截不代替真实模型、文件应用或读屏体验验收）。
+- 界面改动加跑（需要本机 Chrome）：`node scripts/run-tests.mjs tests/pages-actions.e2e.test.ts`
+- 上述内容与编辑状态的定向回归：`node scripts/run-tests.mjs tests/content-owner-regressions.test.ts`。
 - 同步回归：`node scripts/run-tests.mjs tests/plugin-sync-foundation.test.ts`。
 - 相关手册：[skills/molis-plugin-dev/SKILL.md](../../../skills/molis-plugin-dev/SKILL.md)、[skills/molis-prologue-ai/SKILL.md](../../../skills/molis-prologue-ai/SKILL.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
 
-评论回归：`node scripts/run-tests.mjs tests/pages-comments.test.ts tests/assistant-thread-reply.test.ts tests/pages-assistant-surfaces.e2e.test.ts tests/pages-comment-draft-length.e2e.test.ts`。第二项经过真实 Host/Prologue（本机流式模型夹具），第三、四项经过真实浏览器；第四项用浏览器自己的文字输入，量评论输入框的字数口径。
+评论回归：`node scripts/run-tests.mjs tests/pages-comments.test.ts tests/assistant-thread-reply.test.ts`。第二项经过真实 Host/Prologue（本机流式模型夹具）。
 
-评论浏览器控制器位于现有 Pages 编辑器资源包。目录工厂用 getter 提供当前编辑器状态；侧栏文档在挂载前加载同一份已声明的客户端依赖，首次独立打开侧栏也可用。草稿键、所属插件请求、来源检查与上下文 epoch 保持不变（PAS-14）。评论输入框不写 `maxlength`（它按 UTF-16 单元数，🟢 这样的字算两个）：`src/comment-side-client.ts` 的 `input` 处理函数先把草稿按字数封顶在 20000 个字再读它，和动作 schema（`src/comment-actions.ts`）、库（`src/comments-store.ts`）同一个单位，改这个上限三处一起改（RAC-1974～1977，`tests/pages-comment-draft-length.e2e.test.ts`）。
+评论浏览器控制器位于现有 Pages 编辑器资源包。目录工厂用 getter 提供当前编辑器状态；侧栏文档在挂载前加载同一份已声明的客户端依赖，首次独立打开侧栏也可用。草稿键、所属插件请求、来源检查与上下文 epoch 保持不变（PAS-14）。评论输入框不写 `maxlength`（它按 UTF-16 单元数，🟢 这样的字算两个）：`src/comment-side-client.ts` 的 `input` 处理函数先把草稿按字数封顶在 20000 个字再读它，和动作 schema（`src/comment-actions.ts`）、库（`src/comments-store.ts`）同一个单位，改这个上限三处一起改（RAC-1974～1977）。

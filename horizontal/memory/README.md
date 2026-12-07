@@ -7,7 +7,7 @@ An edit takes effect in one call. Batch changes, scope clears and session clears
 
 包名：`@molis-ai/molis-work-service-memory`。工作区内部包，通过仓库构建和 Host 装配使用。
 
-本人在设置页或场景里改记忆偏好，都经 `memory.preferences.read/write` 访问同一份设置。个人记忆只有个人层；项目记忆可以单独设置，也可以沿用所有项目的默认值。项目仍能逐插件继承规则。撤销时恢复项目原来的选择。设置、修订和回执在原记忆库的同一事务保存，旧管理入口也更新同一修订。见 `tests/blueprint-memory-preferences.test.ts` 和 `tests/memory-settings-classes.e2e.test.ts`。
+本人在设置页或场景里改记忆偏好，都经 `memory.preferences.read/write` 访问同一份设置。个人记忆只有个人层；项目记忆可以单独设置，也可以沿用所有项目的默认值。项目仍能逐插件继承规则。撤销时恢复项目原来的选择。设置、修订和回执在原记忆库的同一事务保存，旧管理入口也更新同一修订。见 `tests/blueprint-memory-preferences.test.ts` 和 `tests/memory-management-page-http.test.ts`。
 
 ## 分类分页与条件改类
 

@@ -840,14 +840,21 @@ test("W1-c2 S-reserved-host-prefix a development plugin whose text_prefix is the
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
-// S-extension-host-isolation: only macOS confines the ExtensionHost (Seatbelt); elsewhere it does not start (`extensionHostLaunch`). Runs on
-// every platform: the platform is set to one without Seatbelt for this test, so the refusal is checked on Linux CI as on a Mac. The start
-// failure is recorded and the install taken back, as the retired sandbox's `sandbox.unsupported_platform` was.
-test("SEC: off macOS a code package is refused with extension_host.unsupported_platform, and nothing of it is installed or started", async t => {
+// S-extension-host-isolation: macOS confines the ExtensionHost with Seatbelt + Node `--permission`, and Linux (User 2026-12-06 Approval #19)
+// confines it with Node `--permission` + `--no-addons` + empty env; every other platform (e.g. `win32`) fails closed with
+// `extension_host.unsupported_platform` so no code package is installed or started.
+test("SEC: on unsupported platforms a code package is refused with extension_host.unsupported_platform, while linux uses confined Node args", async t => {
   const h = await installedPackageHost();
   t.after(h.close);
   const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
   Object.defineProperty(process, "platform", { ...platform, value: "linux" });
+  try {
+    const linuxLaunch = await extensionHostLaunch(extensionHostCodeRoots(h.home));
+    assert.ok(linuxLaunch.args.includes("--permission"), "linux launch enables Node --permission");
+    assert.ok(linuxLaunch.args.includes("--no-addons"), "linux launch disables native addons");
+    assert.ok(linuxLaunch.args.some(arg => arg.startsWith("--allow-fs-read=")), "linux launch restricts reads to code roots");
+  } finally { Object.defineProperty(process, "platform", platform); }
+  Object.defineProperty(process, "platform", { ...platform, value: "win32" });
   try {
     await assert.rejects(extensionHostLaunch(extensionHostCodeRoots(h.home)), refused("extension_host.unsupported_platform"));
     await assert.rejects(h.install(codeBundle(packageAuthor())), refused("actions.execution_failed"));

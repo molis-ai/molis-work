@@ -48,6 +48,39 @@ const peer: Peer<"plugin"> = new Peer<"plugin">({
 });
 mailslot.port.on("message", (message: ToWorker) => peer.dispatch(message));
 
+if (start.textProvider !== undefined) {
+  const remote = peer.receive(start.textProvider) as {
+    present(): boolean;
+    locale(): string | null;
+    intlLocale(tag: string): string | undefined;
+    noContext(): "throw" | "default";
+    ownerOfPrefix(prefix: string): string | null;
+    message(owner: string, key: string, locale: string): string | null;
+    defaultLocale(owner: string): string | null;
+    problem(problem: unknown): void;
+  };
+  const bridged = Object.freeze({
+    locale: () => remote.locale(),
+    intlLocale: (tag: string) => remote.intlLocale(tag),
+    noContext: () => remote.noContext(),
+    ownerOfPrefix: (prefix: string) => remote.ownerOfPrefix(prefix),
+    message: (owner: string, key: string, locale: string) => remote.message(owner, key, locale),
+    defaultLocale: (owner: string) => remote.defaultLocale(owner),
+    problem: (problem: unknown) => { remote.problem(problem); },
+  });
+  let localOverride: unknown;
+  Object.defineProperty(globalThis, Symbol.for("molis.work.ui-text.v1"), {
+    configurable: true,
+    enumerable: false,
+    get() {
+      if (localOverride !== undefined) return localOverride;
+      if (current.getStore() === undefined) return undefined;
+      return remote.present() ? bridged : undefined;
+    },
+    set(value: unknown) { localOverride = value; },
+  });
+}
+
 withholdFromPlugins();
 try {
   const loaded = await import(pathToFileURL(start.entry).href) as { default?: unknown };

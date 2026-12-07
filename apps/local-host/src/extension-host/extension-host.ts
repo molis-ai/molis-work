@@ -19,11 +19,11 @@ import { platformRefusal } from "@molis-ai/molis-work-plugin-runtime";
 import type { FromRelay, RelayStart } from "./host-relay.js";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText } from "../ui-error-words.js";
-import { sendDatabaseBridges } from "./host-adapters.js";
+import { resolveLiveHandle, sendDatabaseBridges } from "./host-adapters.js";
 import { Mailslot } from "./mailslot.js";
 import type { ExtensionHostLaunch } from "./launch.js";
 import { handleLifetime } from "./handle-lifetimes.js";
-import { isAsyncRef, receiveErrorsAs, refOf, sendLifetimesAs } from "./marshal.js";
+import { encode, isAsyncRef, receiveErrorsAs, refOf, sendLifetimesAs } from "./marshal.js";
 import { Peer, type CallScope } from "./peer.js";
 import type { CallMessage, FromWorker, ToExtensionHost } from "./protocol.js";
 
@@ -64,10 +64,34 @@ export interface ExtensionHostPlugin {
   readonly name: string;
 }
 
+const UI_TEXT_SYMBOL = Symbol.for("molis.work.ui-text.v1");
+interface HostUiText {
+  locale(): string | null;
+  intlLocale?(tag: string): string | undefined;
+  noContext(): "throw" | "default";
+  ownerOfPrefix(prefix: string): string | null;
+  message(owner: string, key: string, locale: string): string | null;
+  defaultLocale(owner: string): string | null;
+  problem?(problem: unknown): void;
+}
+const hostUiText = (): HostUiText | undefined => Reflect.get(globalThis, UI_TEXT_SYMBOL) as HostUiText | undefined;
+/** Live Host UI text provider bridged into workers; every call runs inside the calling Host call's AsyncLocalStorage snapshot. */
+const hostUiTextBridge = {
+  present: () => hostUiText() !== undefined,
+  locale: () => hostUiText()?.locale() ?? null,
+  intlLocale: (tag: string) => hostUiText()?.intlLocale?.(tag),
+  noContext: () => hostUiText()?.noContext() ?? "throw",
+  ownerOfPrefix: (prefix: string) => hostUiText()?.ownerOfPrefix(prefix) ?? null,
+  message: (owner: string, key: string, locale: string) => hostUiText()?.message(owner, key, locale) ?? null,
+  defaultLocale: (owner: string) => hostUiText()?.defaultLocale(owner) ?? null,
+  problem: (problem: unknown) => { hostUiText()?.problem?.(problem); },
+};
+
 /** A Host call a plugin is running in: the token the plugin carries back, and the Host context its calls run in. */
 class HostCall {
   readonly token = randomBytes(16).toString("base64url");
   #context = AsyncLocalStorage.snapshot();
+  constructor(readonly channel: string) {}
   /** The activation's context is the one of its latest lifecycle call. */
   renew(): void { this.#context = AsyncLocalStorage.snapshot(); }
   /** Run a call the plugin made back, in this call's Host context. */
@@ -103,6 +127,7 @@ class PluginChannel {
       // The Host blocks only on what must stay synchronous: an `async` function's caller gets a promise anyway.
       waitsOnAsync: false,
       adapt: () => { throw refused("A plugin cannot send a Host service"); },
+      resolveHandle: token => resolveLiveHandle(this.plugin, token),
     });
     // A handle that outlives its call (a background run, a kept job): its functions are dropped when its life ends, or with the plugin.
     this.peer.table.outlive = (_binding, until) => {
@@ -116,7 +141,7 @@ class PluginChannel {
   }
 
   /** A fresh call: its functions are dropped, and its token refused, once it is over. */
-  #hostCall(): HostCall { return new HostCall(); }
+  #hostCall(): HostCall { return new HostCall(this.plugin); }
 
   #call(): CallScope<HostCall> {
     const call = this.#hostCall();
@@ -196,7 +221,8 @@ export class ExtensionHost {
     });
     this.#plugins.set(worker, channel);
     const loaded = new Promise<PluginDefinition>((resolve, reject) => { channel.loading = { resolve, reject }; });
-    this.#send({ t: "load", plugin: worker, entry });
+    const textProvider = encode(hostUiTextBridge, channel.peer.table, channel.activation);
+    this.#send({ t: "load", plugin: worker, entry, textProvider });
     return loaded;
   }
 
@@ -355,8 +381,9 @@ export class ExtensionHost {
     channel.loading?.reject(error);
     channel.loading = undefined;
     channel.peer.fail(error);
+    for (const call of channel.calls.values()) channel.peer.table.drop(call);
     channel.calls.clear();
   }
 }
 
-const isCallMessage = (message: FromWorker): message is CallMessage => message.t === "call" || message.t === "answer" || message.t === "settle" || message.t === "release" || message.t === "resolve";
+const isCallMessage = (message: FromWorker): message is CallMessage => message.t === "call" || message.t === "answer" || message.t === "settle" || message.t === "release" || message.t === "resolve" || message.t === "abort";

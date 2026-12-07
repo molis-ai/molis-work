@@ -38,6 +38,8 @@ export interface PeerSide<Binding> {
   readonly waitsOnAsync?: boolean;
   /** Rebuild a tagged service (`marshal.ts` `BRIDGE`); throws for a tag this side does not take. */
   adapt(tag: string, bridged: Record<string, unknown>): unknown;
+  /** Resolve an opaque transaction handle token sent by the worker back to the live Host handle, if any. */
+  resolveHandle?(token: string): unknown;
 }
 
 const thenable = (value: unknown): value is PromiseLike<unknown> => !!value && (typeof value === "object" || typeof value === "function")
@@ -62,6 +64,9 @@ export class Peer<Binding> {
   #promises = 0;
   /** The other side's promises this side received and that have not settled, by the other side's number. */
   readonly #awaited = new Map<number, { resolve: (value: unknown) => void; reject: (error: unknown) => void }>();
+  #signalIds = 0;
+  /** The other side's AbortSignals this side received and that have not aborted, by the other side's number. */
+  readonly #signals = new Map<number, AbortController>();
   /** How many live stubs name each function of the other side: it is released when the last one is collected. */
   readonly #holders = new Map<number, number>();
   readonly #released = new FinalizationRegistry<number>(ref => {
@@ -83,6 +88,17 @@ export class Peer<Binding> {
         error => this.#resolve(id, () => ({ error: sendError(error) })));
       return id;
     };
+    this.table.sendSignal = (signal, binding) => {
+      const id = ++this.#signalIds;
+      const onAbort = () => {
+        signal.removeEventListener("abort", onAbort);
+        try { this.side.send({ t: "abort", signal: id, reason: encode(signal.reason, this.table, binding) }); }
+        catch { /* the other side is gone */ }
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      this.table.onDrop(binding, () => { signal.removeEventListener("abort", onAbort); });
+      return id;
+    };
   }
 
   /** Read a value the other side sent: references become stubs, sent promises promises of this side, tagged services their form on this side. */
@@ -92,7 +108,11 @@ export class Peer<Binding> {
       // Held before anyone takes it: a promise the other side rejects is never an unhandled rejection of this side's.
       void promise.catch(() => undefined);
       return promise;
-    });
+    }, id => {
+      const controller = new AbortController();
+      this.#signals.set(id, controller);
+      return controller.signal;
+    }, token => this.side.resolveHandle?.(token) ?? {});
   }
 
   /** A callable for the other side's function `ref` (`async`: an `async` function there). */
@@ -161,6 +181,13 @@ export class Peer<Binding> {
         else awaited.resolve(this.receive(message.outcome.value));
         return;
       }
+      case "abort": {
+        const controller = this.#signals.get(message.signal);
+        if (!controller) return;
+        this.#signals.delete(message.signal);
+        controller.abort(this.receive(message.reason));
+        return;
+      }
       case "answer": {
         if (this.#waiting.includes(message.id)) {
           this.#early.set(message.id, message.answer);
@@ -194,6 +221,10 @@ export class Peer<Binding> {
       this.#awaited.delete(id);
       awaited.reject(error);
     }
+    for (const [id, controller] of this.#signals) {
+      this.#signals.delete(id);
+      controller.abort(error);
+    }
     this.#deferred.length = 0;
     this.#early.clear();
   }
@@ -209,8 +240,9 @@ export class Peer<Binding> {
         }
         const message = this.side.next();
         if (message.t === "answer" && message.id === id) return message.answer;
-        // A promise's outcome waits behind a call held back, which may be the call that carries the promise.
-        if ((message.t === "call" && !this.side.servesWhileWaiting(message, this.#waiting)) || (message.t === "resolve" && this.#deferred.length > 0)) {
+        // A promise's outcome or signal abort waits behind a call held back, which may be the call that carries it.
+        if ((message.t === "call" && !this.side.servesWhileWaiting(message, this.#waiting))
+          || ((message.t === "resolve" || message.t === "abort") && this.#deferred.length > 0)) {
           this.#deferred.push(message);
           continue;
         }

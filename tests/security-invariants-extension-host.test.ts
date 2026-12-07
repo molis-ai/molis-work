@@ -29,7 +29,7 @@ before(async () => {
   await writeFile(outside, "not for plugins");
   await mkdir(join(home, "plugin-packages"));
   const roots = assertCodeRoots(extensionHostCodeRoots(home), { home, allowedInHome: [join(home, "plugin-packages")] });
-  launch = process.platform === "darwin"
+  launch = process.platform === "darwin" || process.platform === "linux"
     ? await extensionHostLaunch(roots)
     : { command: process.execPath, args: confinedNodeArgs(roots), cwd: EXTENSION_HOST_DIRECTORY };
   host = new ExtensionHost({ launch, silenceMs: 2_000, onExit: (plugin, error) => exits.push({ plugin, code: (error as ActionError).code }) });
@@ -526,4 +526,88 @@ test("SEC: C-05 what plugin code writes to the ExtensionHost's stderr reaches th
   const long = `${"a".repeat(EXTENSION_HOST_LOG_LINE_CHARS)}${"b".repeat(10)}`;
   assert.equal(lines(long.slice(0, 100)) + lines(long.slice(100)) + lines("\nnext\n"),
     `[extension-host] ${"a".repeat(EXTENSION_HOST_LOG_LINE_CHARS)} [10 more characters not shown]\n[extension-host] next\n`);
+});
+
+test("AbortSignal crosses the ExtensionHost as a real AbortSignal and propagates live and pre-aborted states", async () => {
+  const { definition } = await load(`import { setTimeout as delay } from "node:timers/promises";
+  export default {
+    checkPreAborted(signal) {
+      return { isSignal: signal instanceof AbortSignal, aborted: signal.aborted, reason: String(signal.reason) };
+    },
+    async waitAbort(signal) {
+      try { await delay(5_000, undefined, { signal }); return "completed"; }
+      catch (error) { return { name: error.name, aborted: signal.aborted, reason: String(signal.reason) }; }
+    },
+  };`);
+  const pre = AbortSignal.abort("already-stopped");
+  assert.deepEqual(definition.checkPreAborted(pre), { isSignal: true, aborted: true, reason: "already-stopped" });
+  const live = new AbortController();
+  const pending = definition.waitAbort(live.signal) as Promise<unknown>;
+  setTimeout(() => live.abort("cancelled-by-host"), 40);
+  assert.deepEqual(await pending, { name: "AbortError", aborted: true, reason: "cancelled-by-host" });
+});
+
+test("SEC: transaction handles resolve to the exact live Host handle inside the transaction and refuse expired or forged handles", async () => {
+  const { client } = await database();
+  const seen = new WeakSet<object>();
+  let liveTx: object | undefined;
+  const { definition } = await load(`export default {
+    async useTx(db, join) {
+      let kept;
+      const inside = await db.transaction(async () => {}, tx => {
+        kept = tx;
+        tx.run("INSERT INTO notes (body) VALUES ('handle-test')");
+        return join(tx);
+      });
+      return { inside, after: join(kept), forged: join({ get() {}, all() {}, run() {} }) };
+    },
+  };`);
+  const join = (tx: unknown) => {
+    if (!tx || typeof tx !== "object") return "invalid";
+    if (!seen.has(tx)) {
+      if (liveTx === undefined) {
+        liveTx = tx;
+        seen.add(tx);
+        return "matched";
+      }
+      return "rejected";
+    }
+    return tx === liveTx ? "same-after" : "rejected";
+  };
+  const result = await definition.useTx(client, join) as { inside: string; after: string; forged: string };
+  assert.equal(result.inside, "matched");
+  // After the transaction exits, the opaque handle token is deleted so the worker cannot replay the expired handle.
+  assert.equal(result.after, "rejected");
+  assert.equal(result.forged, "rejected");
+});
+
+test("UI text provider bridges into the ExtensionHost worker in the calling request's AsyncLocalStorage context", async () => {
+  const slot = Symbol.for("molis.work.ui-text.v1");
+  const previous = Reflect.get(globalThis, slot);
+  const localeScope = new AsyncLocalStorage<string>();
+  Reflect.set(globalThis, slot, {
+    locale: () => localeScope.getStore() ?? null,
+    intlLocale: (tag: string) => tag,
+    noContext: () => "throw",
+    ownerOfPrefix: (prefix: string) => prefix === "demo" ? "owner-demo" : null,
+    message: (owner: string, key: string, locale: string) => owner === "owner-demo" && key === "demo.hello" ? `${locale}:hi` : null,
+    defaultLocale: () => "en",
+  });
+  try {
+    const { definition } = await load(`const slot = Symbol.for("molis.work.ui-text.v1");
+    export default {
+      read() {
+        const provider = Reflect.get(globalThis, slot);
+        if (!provider) return null;
+        const locale = provider.locale();
+        const owner = provider.ownerOfPrefix("demo");
+        return { locale, owner, message: owner && locale ? provider.message(owner, "demo.hello", locale) : null };
+      },
+    };`);
+    assert.deepEqual(localeScope.run("zh-CN", () => definition.read()), { locale: "zh-CN", owner: "owner-demo", message: "zh-CN:hi" });
+    assert.deepEqual(localeScope.run("en", () => definition.read()), { locale: "en", owner: "owner-demo", message: "en:hi" });
+  } finally {
+    if (previous === undefined) Reflect.deleteProperty(globalThis, slot);
+    else Reflect.set(globalThis, slot, previous);
+  }
 });

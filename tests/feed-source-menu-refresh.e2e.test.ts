@@ -5,10 +5,12 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import test, { type TestContext } from 'node:test';
 import { LocalHostHttpClient } from '@molis-ai/molis-work-test-kit/local-host-http';
-import { openGoalBrowser } from './fixtures/goal-browser.js';
+import { openGoalBrowser, sharedGoalChrome } from './fixtures/goal-browser.js';
+
+const chrome = sharedGoalChrome();
 import { seedBoard } from './fixtures/goal-application.js';
 import { createLocalFeedSourceService } from './fixtures/feed-library.js';
-import { reviewEvidenceUrl } from './fixtures/review-evidence.js';
+import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from './fixtures/review-evidence.js';
 
 type Browser = NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>;
 type Snapshot = { project: string; cursor: number; goals: string[]; same: boolean; bodySame: boolean; visible: boolean; top: boolean;
@@ -66,6 +68,7 @@ const snapshot = async (b: Browser): Promise<Snapshot> => ({ ...await b.evaluate
 const native = (b: Browser, selector: string) => child(b).click(selector === 'summary' ? '[data-feed-source-menu] > summary' : selector);
 const stopPage = async (b: Browser) => { await child(b).evaluate('window.__feedMenuTest?.stop()'); await b.evaluate('window.__feedOwnerTest?.stop()'); };
 async function shot(b: Browser, name: string) {
+  if (!shouldSaveReviewScreenshots()) return;
   const dir = reviewEvidenceUrl('feed-source-menu-refresh/'); await mkdir(dir, { recursive: true });
   const image = await b.command<{ data: string }>('Page.captureScreenshot', { format: 'png' }, b.sessionId, 1500);
   await writeFile(new URL(name + '.png', dir), Buffer.from(image.data, 'base64'));
@@ -160,7 +163,7 @@ async function cursorAfter(client: LocalHostHttpClient, prefix: string, before: 
     assert.ok(performance.now() < deadline, 'Public cursor did not catch up'); await new Promise(resolve => setTimeout(resolve, 100));
   }
 }
-async function browser(t: TestContext) { const b = await openGoalBrowser(t, 'seeded', seedBoard, null); assert.ok(b, 'A dedicated Chrome is required'); return b; }
+async function browser(t: TestContext) { const b = await openGoalBrowser(t, 'seeded', seedBoard, null, undefined, undefined, { chrome }); assert.ok(b, 'A dedicated Chrome is required'); return b; }
 
 test('RAC-2840: an unrelated Goal refresh preserves the current source menu and its native add/choose/cancel path', { timeout: 120_000 }, async t => {
   const b = await browser(t), client = http(b), prefix = `/projects/${b.projectId}`;
@@ -272,7 +275,7 @@ test('T405-17B5-UI-01: a real Feed refresh preserves retained menu focus and nev
 // #2475 M2 C-08: on the source's own page, deleting it together with its local history asks first, and the person's cancel sends no
 // DELETE; keeping the history deletes at once, with no question, and says what was kept.
 test('#2475 M2 C-08 a source page asks before deleting local history, a cancel deletes nothing, and keeping history deletes at once', { timeout: 120_000 }, async t => {
-  const b = await openGoalBrowser(t, 'seeded', seedBoard, null); if (!b) return;
+  const b = await openGoalBrowser(t, 'seeded', seedBoard, null, undefined, undefined, { chrome }); if (!b) return;
   const projectId = b.projectId; assert.ok(projectId);
   const sources = createLocalFeedSourceService(b.store.db, projectId);
   const kept = sources.register({ kind: 'web_query', query: 'm2-keep-history', name: 'M2 keep history' }).source;

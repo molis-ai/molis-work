@@ -8,12 +8,14 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { saveFirstModel, standInKey } from "./fixtures/first-model-browser.js";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const chrome = sharedGoalChrome();
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 import { CURRENT_WORK } from "./fixtures/assistant-current-work.js";
 import { openWork, readWork, sendBrowser } from "./fixtures/assistant-send-journey.js";
-import { REVIEW_EVIDENCE } from "./fixtures/review-evidence.js";
+import { REVIEW_EVIDENCE, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
 const SURFACE = "schedule";
 /** Every Schedule document, and Shelf's side view (DRT-25's side cell), keeps the host it was given, so the test can call `host.returns` in it. */
@@ -28,6 +30,7 @@ type Browser = NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>;
 
 /** A screenshot of the whole window into the ignored review folder (`draft-and-return/<name>.png`). */
 async function shoot(browser: Pick<Browser, "command" | "sessionId">, name: string): Promise<void> {
+  if (!shouldSaveReviewScreenshots()) return;
   const directory = join(process.cwd(), REVIEW_EVIDENCE, "draft-and-return");
   await mkdir(directory, { recursive: true });
   const shot = await browser.command<{ data: string }>("Page.captureScreenshot", { format: "png" }, browser.sessionId);
@@ -38,7 +41,7 @@ const closeCover = "[...document.querySelectorAll('[data-cover-close]')].find(bu
 async function open(t: TestContext, layout: "single" | "split") {
   const standIn = await startModelStandIn(standInKey);
   t.after(() => standIn.close());
-  const browser = await openGoalBrowser(t, "seeded");
+  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return null;
   await browser.setViewport(1440, 960);
   await browser.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, browser.sessionId);

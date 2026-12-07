@@ -3,10 +3,12 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import test from "node:test";
 import { artifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const chrome = sharedGoalChrome();
 import { saveFirstModel } from "./fixtures/first-model-browser.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
-import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
+import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
 /**
  * First-time model setup, the way a person meets it: ask the Assistant with no model configured, follow its pointer to
@@ -21,7 +23,7 @@ const wrongKey = "stand-in-wrong-key-0123456789";
 test("no model → settings → template → a failing check saves nothing → a passing check returns to the page that asked", { timeout: 120_000 }, async t => {
   const standIn = await startModelStandIn(goodKey);
   t.after(() => standIn.close());
-  const browser = await openGoalBrowser(t, "seeded");
+  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, evaluate, waitFor, navigate, click, origin, projectId } = browser;
   const child = await pluginFrameBrowser(t, browser, "cognia");
@@ -52,8 +54,12 @@ test("no model → settings → template → a failing check saves nothing → a
   const templates = await evaluate<string[]>("[...document.querySelectorAll('[data-model-settings] [data-model-template]')].map(button => button.dataset.modelTemplate)");
   assert.ok(templates.includes("deepseek") && templates.includes("anthropic") && templates.includes("openai-compatible") && templates.includes("anthropic-compatible"), `templates: ${templates.join(",")}`);
   assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true, "no horizontal scrolling");
-  const shot = reviewEvidenceUrl("first-model-setup/"); await mkdir(shot, { recursive: true });
-  await writeFile(new URL("1-no-model-templates.png", shot), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+  const saveShot = async (name: string) => {
+    if (!shouldSaveReviewScreenshots()) return;
+    const shot = reviewEvidenceUrl("first-model-setup/"); await mkdir(shot, { recursive: true });
+    await writeFile(new URL(name, shot), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+  };
+  await saveShot("1-no-model-templates.png");
 
   // 3. One click on a template fills the form; the cursor lands on the key, the only thing left to type.
   await click("[data-model-settings] [data-model-template=deepseek]");
@@ -62,7 +68,7 @@ test("no model → settings → template → a failing check saves nothing → a
     model: document.querySelector('[data-model-rows] [data-model-id]').value, key: document.querySelector('[data-model-api-key]').value,
     focus: document.activeElement?.hasAttribute('data-model-api-key'), chosen: document.querySelector('[data-model-template=deepseek]').getAttribute('aria-pressed') })`),
   { name: "DeepSeek", format: "openai-chat-completions", model: "deepseek-flash", key: "", focus: true, chosen: "true" });
-  await writeFile(new URL("2-template-chosen.png", shot), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+  await saveShot("2-template-chosen.png");
 
   // 4. The stand-in plays the provider: point the template at it and offer a key it rejects.
   await setValue("[data-model-base-url]", standIn.baseUrl);
@@ -89,7 +95,7 @@ test("no model → settings → template → a failing check saves nothing → a
   assert.deepEqual(await (await fetch(origin + "/api/settings/connectors/connections?service_id=model-api")).json(), { connections: [] }, "the rejected key did not become a connection");
   assert.equal(standIn.requests.length, 1);
   assert.equal(standIn.requests[0]!.offeredKey, wrongKey);
-  await writeFile(new URL("3-check-failed.png", shot), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+  await saveShot("3-check-failed.png");
 
   // 5. The right key: the check passes, the provider is saved, and the settings give way to the page that asked.
   await setValue("[data-model-api-key]", goodKey);
@@ -111,7 +117,7 @@ test("no model → settings → template → a failing check saves nothing → a
   assert.equal(standIn.requests.length, 2, "one check per save");
   assert.equal(standIn.requests[1]!.offeredKey, goodKey);
   assert.equal(standIn.requests[1]!.model, "deepseek-flash");
-  await writeFile(new URL("4-back-on-the-page.png", shot), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+  await saveShot("4-back-on-the-page.png");
 
   // Project changes schedule knowledge.organize on this same Home model. Wait for its real card before the rename so the
   // foreground count cannot pass merely because the background timer has not fired yet (specs/project-knowledge §5).
@@ -144,7 +150,7 @@ test("no model → settings → template → a failing check saves nothing → a
 });
 
 test("the templates fit a phone: they wrap, nothing scrolls sideways, and a chosen template fills the form", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, "seeded");
+  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, evaluate, waitFor, navigate, click, origin, projectId } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }, sessionId);
@@ -158,14 +164,16 @@ test("the templates fit a phone: they wrap, nothing scrolls sideways, and a chos
   assert.equal(await evaluate("document.querySelector('[data-model-api-format]').value"), "openai-chat-completions");
   assert.equal(await evaluate("document.querySelector('[data-model-base-url]').value"), "", "a generic format leaves the address to the person");
   assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
-  const shot = reviewEvidenceUrl("first-model-setup/"); await mkdir(shot, { recursive: true });
-  await writeFile(new URL("5-phone-template.png", shot), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+  if (shouldSaveReviewScreenshots()) {
+    const shot = reviewEvidenceUrl("first-model-setup/"); await mkdir(shot, { recursive: true });
+    await writeFile(new URL("5-phone-template.png", shot), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+  }
 });
 
 test("Cognia in a pane beside the page: its settings link opens the settings over the panes, and the first model reaches the pane and the page", { timeout: 120_000 }, async t => {
   const standIn = await startModelStandIn(goodKey);
   t.after(() => standIn.close());
-  const browser = await openGoalBrowser(t, "seeded");
+  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, evaluate, waitFor, navigate, click, origin, projectId } = browser;
   const child = await pluginFrameBrowser(t, browser, "cognia", undefined, '[data-tab-pane]:nth-of-type(1) iframe[data-plugin-frame="cognia"]');
@@ -194,7 +202,7 @@ test("Cognia in a pane beside the page: its settings link opens the settings ove
 test("settings reached by address (a new tab from onboarding) stay where they are after the first model: no page here sent the person", { timeout: 120_000 }, async t => {
   const standIn = await startModelStandIn(goodKey);
   t.after(() => standIn.close());
-  const browser = await openGoalBrowser(t, "seeded");
+  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, evaluate, waitFor, navigate, origin } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 960, deviceScaleFactor: 1, mobile: false }, sessionId);
@@ -202,7 +210,7 @@ test("settings reached by address (a new tab from onboarding) stay where they ar
   await navigate(() => command("Page.navigate", { url: `${origin}/settings/models` }, sessionId));
   await waitFor("document.querySelector('[data-cover-chip=settings]') && document.querySelector('[data-model-settings] [data-model-template]')", 15_000);
   await saveFirstModel(browser, standIn.baseUrl);
-  await waitFor("/连接检查通过/.test(document.querySelector('[data-model-status]')?.textContent || '') && !document.querySelector('[data-model-settings] button[type=submit]')?.disabled", 15_000);
+  await waitFor("/已保存/.test(document.querySelector('[data-model-status]')?.textContent || '') && !document.querySelector('[data-model-settings] button[type=submit]')?.disabled", 15_000);
   await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   assert.deepEqual(await evaluate(`({ cover: document.querySelector('[data-cover-chip]')?.dataset.coverChip, toast: document.querySelector('[data-toast]')?.textContent || '' })`),
     { cover: "settings", toast: "" }, "the cover is still open and says nothing about carrying on: the page that waits is in the other tab");

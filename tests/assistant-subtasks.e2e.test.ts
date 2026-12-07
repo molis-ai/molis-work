@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AssistantNotice, AssistantScope, AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const chrome = sharedGoalChrome();
 import { recordingTextModel, type ModelWire } from "./fixtures/recording-text-model.js";
 import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
 import { holdSubtaskDraft } from "./fixtures/subtask-draft-barrier.js";
@@ -14,7 +16,7 @@ const userTexts = (body: ModelWire) => body.messages.filter(message => message.r
 for (const place of ["project", "home"] as const) for (const source of ["work", "sdk"] as const) test(`Assistant ${place} ${source} child opens in the shared float, continues its own context, and leaves main input untouched`, { timeout: 120_000 }, async t => {
   let parentCalls = 0, childCalls = 0; const bodies: ModelWire[] = [];
   const followUp = Promise.withResolvers<void>(); t.after(() => followUp.resolve());
-  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { prepareHome: async home => {
+  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome, prepareHome: async home => {
     await recordingTextModel(t, home, async body => {
       bodies.push(body);
       const words = userTexts(body).join("\n");

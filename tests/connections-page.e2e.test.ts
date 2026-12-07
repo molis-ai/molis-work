@@ -9,11 +9,26 @@ import { createServer, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import test, { type TestContext } from "node:test";
+import test, { after, type TestContext } from "node:test";
 import { runWithLocale } from "@molis-ai/molis-work-app-local-host";
-import { ChromeHarness, locateTestChrome, type ChromePage } from "@molis-ai/molis-work-test-kit/browser";
-import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
+import { ChromeHarness, locateTestChrome, type ChromeContext, type ChromePage } from "@molis-ai/molis-work-test-kit/browser";
+import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 import { renderMolisWorkSettings, renderMolisWorkSettingsStylesheet, renderMolisWorkWorkbenchStylesheet, type MolisWorkSettingsView } from "./workbench-renderer-fixture.js";
+
+let sharedConnectionsChrome: Promise<{ dir: string; harness: ChromeHarness }> | undefined;
+async function getConnectionsChrome(executable: string): Promise<ChromeHarness> {
+  sharedConnectionsChrome ??= (async () => {
+    const dir = await mkdtemp(join(tmpdir(), "molis-connections-chrome-"));
+    const harness = await ChromeHarness.start(dir, { executable });
+    return { dir, harness };
+  })();
+  return (await sharedConnectionsChrome).harness;
+}
+after(async () => {
+  const launched = await sharedConnectionsChrome?.catch(() => undefined);
+  if (!launched) return;
+  try { await launched.harness.close(); } finally { await rm(launched.dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }); }
+});
 
 const WORK = "11111111-1111-4111-8111-111111111111", HOME = "22222222-2222-4222-8222-222222222222", KEY = "33333333-3333-4333-8333-333333333333";
 const AUTHORIZATION = "44444444-4444-4444-8444-444444444444", ORPHAN = "55555555-5555-4555-8555-555555555555";
@@ -40,7 +55,7 @@ async function openPage(t: TestContext) {
   const held: Held[] = [], reads: string[] = [];
   const usages = new Map<string, { usages: unknown[]; issues: string[] }>();
   const rows: Array<ReturnType<typeof account>> = [account(WORK, "gitlab", "工作 GitLab", "yijun-work", "oauth"), account(HOME, "gitlab", "个人 GitLab", "yijun", "oauth")];
-  let locale: "zh" | "en" = "zh", receive: ((request: Held) => void) | undefined, harness: ChromeHarness | undefined;
+  let locale: "zh" | "en" = "zh", receive: ((request: Held) => void) | undefined, context: ChromeContext | undefined, stopExceptions: (() => void) | undefined;
   const view = (): MolisWorkSettingsView => ({
     section: "connectors", runtimes: [], projects: [], connectors: [gitlab, notion, wechat], connector_connections: rows, context_project: null,
     web_service: { provider: "macos-launchagent", state: "absent", supported: true, owned: false, running: false, label: "Web", plist_path: "", command: [], stdout_log: "", stderr_log: "", message: "" },
@@ -71,7 +86,8 @@ async function openPage(t: TestContext) {
     else { response.writeHead(404); response.end(); }
   });
   t.after(async () => {
-    try { await harness?.close(); }
+    stopExceptions?.();
+    try { await context?.close(); }
     finally {
       try {
         server.closeAllConnections();
@@ -82,9 +98,10 @@ async function openPage(t: TestContext) {
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address === "object");
   const origin = `http://127.0.0.1:${address.port}`;
-  harness = await ChromeHarness.start(directory, { executable });
-  const page = await harness.page(), exceptions: unknown[] = [];
-  harness.on("Runtime.exceptionThrown", event => exceptions.push(event));
+  const harness = await getConnectionsChrome(executable);
+  context = await harness.context();
+  const page = await context.page(), exceptions: unknown[] = [];
+  stopExceptions = harness.on("Runtime.exceptionThrown", (event, sessionId) => { if (!sessionId || sessionId === page.sessionId) exceptions.push(event); });
   await page.command("Runtime.enable");
   // Reduced motion, so a press lands on what a folded part shows once it has opened, as a person's press does after it settles.
   await page.viewport(1440, 960);
@@ -427,8 +444,10 @@ test("ASC-81 ASC-82: a new key the service refuses leaves the old one in use, sa
       // The refusal is a line of its own under the fields and the button, inside the form.
       const fit = await page.evaluate<{ top: number; below: number; right: number; edge: number }>(`(() => { const note = ${form}.querySelector('[data-connector-key-error]').getBoundingClientRect(), button = ${form}.querySelector('button').getBoundingClientRect(), box = ${form}.getBoundingClientRect(); return { top: note.top, below: button.bottom, right: note.right, edge: box.right }; })()`);
       assert.ok(fit.top >= fit.below - 1 && fit.right <= fit.edge + 1, `${locale}/${theme}/${width}: the refusal sits under the fields and the button, inside the form: ${JSON.stringify(fit)}`);
-      await page.evaluate(`${form}.closest('.settings-connection-manage').scrollIntoView({ block: 'center', behavior: 'instant' })`);
-      await page.screenshot(fileURLToPath(new URL(`replace-refused-${locale}-${theme}-${width}.png`, shots)));
+      if (shouldSaveReviewScreenshots()) {
+        await page.evaluate(`${form}.closest('.settings-connection-manage').scrollIntoView({ block: 'center', behavior: 'instant' })`);
+        await page.screenshot(fileURLToPath(new URL(`replace-refused-${locale}-${theme}-${width}.png`, shots)));
+      }
     }
   }
   assert.deepEqual(exceptions, []);
@@ -492,8 +511,10 @@ test("ASC-73 ASC-79: the page in both languages, themes and four widths: rows on
       assert.deepEqual(cut, [], `${locale}/${theme}/${width}: an account's rows are not cut off`);
       // Buttons have edges.
       assert.deepEqual(await page.evaluate("[...document.querySelectorAll('[data-connector-detail=gitlab] .settings-connection-account .mw-btn')].filter(button => button.getClientRects().length && getComputedStyle(button).borderTopStyle === 'none').map(button => button.textContent)"), []);
-      await page.evaluate("document.querySelector('[data-connector-item=gitlab]').scrollIntoView({ block: 'start', behavior: 'instant' })");
-      await page.screenshot(fileURLToPath(new URL(`gitlab-${locale}-${theme}-${width}.png`, shots)));
+      if (shouldSaveReviewScreenshots()) {
+        await page.evaluate("document.querySelector('[data-connector-item=gitlab]').scrollIntoView({ block: 'start', behavior: 'instant' })");
+        await page.screenshot(fileURLToPath(new URL(`gitlab-${locale}-${theme}-${width}.png`, shots)));
+      }
     }
   }
   // English titles at 390 (#1862) and the switch words read as English; its sentences are joined with one space (M3).

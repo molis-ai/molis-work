@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES, pluginSurfaceClients } from "@molis-ai/molis-work-app-workbench";
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const chrome = sharedGoalChrome();
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
 // SYS-15: every registered client must actually open through the common isolated document, the platform's framed surfaces (the studio, 47-1 C) included.
 test("SYS-15 every registered plugin opens its isolated registered page", { timeout: 180_000 }, async t => {
-  const browser = await openGoalBrowser(t, "seeded", undefined, null); if (!browser) return;
+  const browser = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome }); if (!browser) return;
   const packs = [...pluginSurfaceClients()].sort((a, b) => Number(a.id === "work-brief") - Number(b.id === "work-brief"));
   for (const pack of packs) await t.test(`SYS-15 ${pack.id} opens its isolated registered page`, { timeout: 25_000 }, async st => {
     // The seeded project leaves Work Brief out (it fills the home, WBR-22); its own page is opened with it added.

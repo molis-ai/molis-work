@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import test from "node:test";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const chrome = sharedGoalChrome();
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
-import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
+import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
 /**
  * The model settings page's first key as plan A says it (specs/assistant-service-connections §13.1, batch 13 ④b), against a stand-in
@@ -17,13 +19,16 @@ const good = "stand-in-good-key-0123456789", wrong = "stand-in-wrong-key-0123456
 test("ASC-62 the first key: refused under its field, rate limited with when it checks again, then four plain rows; a saved key refused says which key", { timeout: 120_000 }, async (t) => {
   const standIn = await startModelStandIn(good, "MOLIS_OK", { throttledKey: throttled });
   t.after(() => standIn.close());
-  const browser = await openGoalBrowser(t, "seeded");
+  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, evaluate, waitFor, navigate, click, origin } = browser;
-  const shots = reviewEvidenceUrl("model-settings-plan-a/");
-  await mkdir(shots, { recursive: true });
-  const shot = async (name: string) => writeFile(new URL(`${name}.png`, shots),
-    Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png", captureBeyondViewport: true }, sessionId)).data, "base64"));
+  const shot = async (name: string) => {
+    if (!shouldSaveReviewScreenshots()) return;
+    const shots = reviewEvidenceUrl("model-settings-plan-a/");
+    await mkdir(shots, { recursive: true });
+    await writeFile(new URL(`${name}.png`, shots),
+      Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png", captureBeyondViewport: true }, sessionId)).data, "base64"));
+  };
   const size = (width: number) => command("Emulation.setDeviceMetricsOverride", { width, height: 1000, deviceScaleFactor: 1, mobile: width < 500 }, sessionId);
   const scheme = (value: "light" | "dark") => command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value }, { name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   const setValue = (selector: string, value: string) => evaluate(`(() => { const field = document.querySelector(${JSON.stringify(selector)});

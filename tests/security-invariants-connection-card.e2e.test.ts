@@ -7,7 +7,9 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { LocalHostHttpClient, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const chrome = sharedGoalChrome();
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 import { pressWhileSettling } from "./fixtures/steady-press.js";
 
@@ -43,7 +45,7 @@ type Sent = { url: string; method: string; body: { operation?: string; connectio
 const WAIT_MS = 30_000;
 
 async function open(t: TestContext) {
-  const browser = await openGoalBrowser(t, true, undefined, null); if (!browser) return null;
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome }); if (!browser) return null;
   await browser.setViewport(1440, 960);
   // A slower CI runner takes well over the shared 10 s for a card or a page to come up (the merge queue timed out at different steps
   // each run): every wait in this file has at least WAIT_MS. What is waited for is unchanged.
@@ -165,6 +167,7 @@ test("S-plugin-connection-card ASC-68 C3-2 C3-5 C3-10 ASC-65 ASC-66 made-up mess
   await child.waitFor(`document.getElementById('next-form').getBoundingClientRect().height === ${WIDE} && document.getElementById('next-form').getAttribute('role') === 'note' && document.getElementById('next-form').getAttribute('aria-label')`);
   assert.equal(await child.evaluate("document.getElementById('card').style.height"), "");
   assert.deepEqual(await child.evaluate("['role', 'aria-label'].map(name => document.getElementById('card').getAttribute(name))"), [null, null]);
+  await p.shown("cancel");
   assert.equal(await browser.evaluate(`document.querySelectorAll(${JSON.stringify(CARD)}).length`), 1);
   // C3-10: a script in the outer document clicks an account outright: nothing it dispatches is trusted, nothing is written.
   await p.ready();
@@ -363,18 +366,23 @@ test("DRT-13 S-plugin-connection-card 还不能一键连接 opens the connection
 test("only visible framed areas mount, and scrolling back remounts the first area", { timeout: 120_000 }, async t => {
   const p = await open(t); if (!p) return;
   const { browser, child } = p;
-  // Different widths identify the places; each asks for the same card, and each row is as tall as the view, so one place shows at a time.
+  // Different widths and distinct targets identify the places (connection-need enforces one active card per target); each row is as tall as the view, so one place shows at a time.
   const widths = [360, 380, 400, 420, 440, 460];
+  const api = `/projects/${browser.projectId}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51`;
+  const targets = await Promise.all(widths.map(async (width, index) => {
+    const record_key = index === 0 ? p.source : (await p.client.post<{ source: { source_id: string } }>(api + "/sources/accounts", { service: "github", name: `Card source ${width}` })).source.source_id;
+    return { width, target: { kind: "slot", slot_id: "github", record_key } };
+  }));
   await child.evaluate(`(() => {
     const list = document.body.appendChild(document.createElement("div"));
     list.id = "scrolling-areas";
     list.style.cssText = "position:fixed;top:20px;left:20px;width:520px;height:360px;overflow:auto";
-    ${JSON.stringify(widths)}.forEach(width => {
+    ${JSON.stringify(targets)}.forEach(({ width, target }) => {
       const row = list.appendChild(document.createElement("div"));
       row.style.height = list.clientHeight + "px";
       const slot = row.appendChild(document.createElement("div"));
       slot.style.width = width + "px";
-      pageHost.connectionNeed(slot, ${JSON.stringify(p.target)}).catch(() => undefined);
+      pageHost.connectionNeed(slot, target).catch(() => undefined);
     });
     return true;
   })()`);

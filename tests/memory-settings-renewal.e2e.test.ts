@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
-import { ChromeHarness, locateTestChrome, type ChromePage } from "@molis-ai/molis-work-test-kit/browser";
+import test, { after } from "node:test";
+import { ChromeHarness, locateTestChrome, type ChromeContext, type ChromePage } from "@molis-ai/molis-work-test-kit/browser";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_PERMISSIONS, memoryActions, type MemoryPageResponse } from "@molis-ai/molis-work-contracts/services/memory";
 import { MemoryService } from "@molis-ai/molis-work-service-memory";
@@ -36,14 +36,29 @@ async function enterDeadline(page: ChromePage, selector: string, year: number) {
   assert.equal(await page.evaluate(`document.querySelector(${JSON.stringify(selector)}).value`), `${year}-10-24T16:45:30`);
 }
 
+let sharedRenewalChrome: Promise<{ dir: string; harness: ChromeHarness }> | undefined;
+async function getRenewalChrome(executable: string): Promise<ChromeHarness> {
+  sharedRenewalChrome ??= (async () => {
+    const dir = await mkdtemp(join(tmpdir(), "memory-renewal-chrome-"));
+    const harness = await ChromeHarness.start(dir, { executable });
+    return { dir, harness };
+  })();
+  return (await sharedRenewalChrome).harness;
+}
+after(async () => {
+  const launched = await sharedRenewalChrome?.catch(() => undefined);
+  if (!launched) return;
+  try { await launched.harness.close(); } finally { await rm(launched.dir, { recursive: true, force: true }); }
+});
+
 // MEM-08/17/28/34: nonempty production page -> native date input -> HTTP -> SDK -> complete Home close/reopen.
 for (const laterEdit of [false, true]) test(laterEdit
   ? "a stale renewal retry shows the conflict and preserves a later edit after Home restart"
   : "expired disabled memory renews by an explicit date, retries the same decision and retains its state after Home restart", { timeout: 180_000 }, async t => {
   const executable = locateTestChrome(); assert.ok(executable, "Chrome is required for the real renewal journey");
   const start = Date.now(); t.mock.timers.enable({ apis: ["Date"], now: start });
-  let browser: ChromeHarness | undefined, directory: string | undefined;
-  t.after(async () => { await browser?.close(); if (directory) await rm(directory, { recursive: true, force: true }); });
+  let context: ChromeContext | undefined, stopNetwork: (() => void) | undefined;
+  t.after(async () => { stopNetwork?.(); await context?.close(); });
   const env = await openTestHome(t), project = await env.createProject("明确续期验收");
   const client = bindActionClient(env.host.actionClient(project.reference), () => person(MEMORY_PERMISSIONS, project.project_id));
   const saved = (await client.invoke(memoryActions.write, { scope: "project", text: "续期保持原状态与来源", kind: "convention", expires_at: new Date(start + 1000).toISOString() })).memory!;
@@ -55,9 +70,10 @@ for (const laterEdit of [false, true]) test(laterEdit
     if (args[1].action === "renew" && loseReply) { loseReply = false; throw new Error("Committed renewal response unavailable"); }
     return result;
   });
-  directory = await mkdtemp(join(tmpdir(), "memory-renewal-browser-")); browser = await ChromeHarness.start(directory, { executable });
-  const page = await browser.page(), deliveries: Array<Record<string, unknown>> = [];
-  browser.on("Network.requestWillBeSent", (params, sessionId) => {
+  const browser = await getRenewalChrome(executable);
+  context = await browser.context();
+  const page = await context.page(), deliveries: Array<Record<string, unknown>> = [];
+  stopNetwork = browser.on("Network.requestWillBeSent", (params, sessionId) => {
     const request = params.request as { url?: string; postData?: string };
     if (sessionId === page.sessionId && request.url?.endsWith("/api/memory/change") && request.postData) deliveries.push(JSON.parse(request.postData));
   });

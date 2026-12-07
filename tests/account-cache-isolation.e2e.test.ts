@@ -5,11 +5,13 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import type {ServerResponse} from 'node:http';
 import {createDesktopWebHost} from '@molis-ai/molis-work-app-desktop';
-import {ChromeHarness} from '@molis-ai/molis-work-test-kit/browser';
+import {type ChromeContext, type ChromeHarness} from '@molis-ai/molis-work-test-kit/browser';
 import {accountPeer} from './fixtures/account-peer.js';
 import {completeInstallationLogin} from './fixtures/installation-login.js';
-import {openGoalBrowser} from './fixtures/goal-browser.js';
+import {openGoalBrowser, sharedGoalChrome} from './fixtures/goal-browser.js';
 import {pageConfirmAnswerer} from './fixtures/page-dialog-answers.js';
+
+const sharedChrome = sharedGoalChrome();
 
 async function until(check: () => boolean | Promise<boolean>) {
   const end = Date.now()+15_000;
@@ -25,7 +27,8 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
   const address=server.address();assert.ok(address&&typeof address==='object');
   const origin='http://127.0.0.1:'+address.port;
   process.env.MOLIS_WORK_ACCOUNT_CONFIG=auth.configure(origin);
-  let cookie='',browser: ChromeHarness | undefined,opened=0,entries=0,cookieCleared=false;
+  let cookie='',browser: ChromeHarness | undefined,context: ChromeContext | undefined,opened=0,entries=0,cookieCleared=false;
+  let stopNavigation: (() => void) | undefined, unlisten: (() => void) | undefined, stopReopen: (() => void) | undefined;
   const streams=new Map<string,ServerResponse>(),pageIds=new Set<string>();
   server.prependListener('request',(request,response)=>{
     const url=new URL(request.url??'/',origin);
@@ -45,7 +48,7 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
     const login=await request('/api/personal/login?returnTo=%2F',{method:'POST',body:'{}'});assert.equal(login.status,200);
     const {loginUrl,loginAttempt}=await login.json();assert.equal((await completeInstallationLogin(request,loginUrl)).status,200);
     const status=await (await request('/api/personal/status?attempt='+loginAttempt)).json();assert.ok(status.identity);
-    browser=await ChromeHarness.start(home);const page=await browser.page();await page.command('Page.enable');await page.viewport(1440,900);
+    browser=(await sharedChrome.harness()) ?? undefined;assert.ok(browser,'Chrome is required for account cache isolation E2E');context=await browser.context();const page=await context.page();await page.command('Page.enable');await page.viewport(1440,900);
     const staleCookie=cookie,equals=cookie.indexOf('=');await page.command('Network.setCookie',{name:cookie.slice(0,equals),value:cookie.slice(equals+1),url:origin,httpOnly:true,sameSite:'Lax'});
     stage='open personal workspace';
     await page.command('Page.navigate',{url:origin+'/projects/personal/'});
@@ -63,7 +66,7 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
     };
     const originalPage=[...pageIds][0];assert.ok(originalPage);
     // WUA-32: a draft inventory already in flight must finish before clearing its physical cache.
-    const racePage=await browser.page();await racePage.command('Page.enable');
+    const racePage=await context.page();await racePage.command('Page.enable');
     await racePage.command('Page.navigate',{url:origin+'/projects/personal/'});
     await racePage.wait("Boolean(window.molisWorkAccountTransition) && !document.body.hasAttribute('data-account-registering')");
     const race=await racePage.evaluate<{waited:boolean;names:string[]}>(`(async()=>{
@@ -120,7 +123,7 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
     await page.wait("!document.querySelector('[data-personal-action=logout]').disabled && !molisWorkAccountTransition.preparing");
     await page.evaluate("window.finishOldDraft()");
     assert.ok((await (await request('/api/personal/status')).json()).identity,'a nested participant change cancels the preparation and a late draft result cannot log out');
-    const second=await browser.page();await second.command('Page.enable');await second.viewport(1440,900);
+    const second=await context.page();await second.command('Page.enable');await second.viewport(1440,900);
     await second.command('Page.navigate',{url:origin+'/projects/personal/'});
     await second.wait("Boolean(window.molisWorkAccountTransition) && !document.body.hasAttribute('data-account-registering')");
     const storageEvents=await second.evaluate(`new Promise(resolve=>{
@@ -161,12 +164,12 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
     })()`);
     // The fact is also recorded outside the document, so successful logout navigation cannot erase the assertion.
     let saved=false,arrived=false;
-    const stopNavigation=browser.on('Page.frameNavigated',(params,session)=>{
+    stopNavigation=browser.on('Page.frameNavigated',(params,session)=>{
       const frame=params.frame as {parentId?:string;url:string};
       if(session===page.sessionId&&!frame.parentId&&new URL(frame.url).searchParams.get('accountEntry')==='1')arrived=true;
     });
     await page.command('Runtime.addBinding',{name:'recordAccountDraftSaved'});
-    const unlisten=browser.on('Runtime.bindingCalled',params=>{if(params.name==='recordAccountDraftSaved')saved=true;});
+    unlisten=browser.on('Runtime.bindingCalled',(params,session)=>{if(session===page.sessionId&&params.name==='recordAccountDraftSaved')saved=true;});
     await page.evaluate(`{
       const frame=[...document.querySelectorAll('iframe')].find(f=>{try{return Boolean(f.contentWindow?.molisWorkAccountTransition);}catch{return false;}});
       frame.contentWindow.molisWorkAccountTransition.page(frame.contentDocument.body,async()=>{recordAccountDraftSaved('saved');},()=>new Promise(resolve=>setTimeout(()=>{localStorage.setItem('molis-work-plugin-records:board','late-account-A-write');resolve();},25)),()=>{});
@@ -221,7 +224,7 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
     await page.command('Network.setCookie',{name:staleCookie.slice(0,equals),value:staleCookie.slice(equals+1),url:origin,httpOnly:true,sameSite:'Lax'});
     stage='stale cookie entry';
     const before=entries;
-    let reopened=false;const stopReopen=browser.on('Page.frameNavigated',(params,session)=>{const frame=params.frame as {parentId?:string;url:string};if(session===page.sessionId&&!frame.parentId&&new URL(frame.url).searchParams.get('accountEntry')==='1')reopened=true;});
+    let reopened=false;stopReopen=browser.on('Page.frameNavigated',(params,session)=>{const frame=params.frame as {parentId?:string;url:string};if(session===page.sessionId&&!frame.parentId&&new URL(frame.url).searchParams.get('accountEntry')==='1')reopened=true;});
     await page.command('Page.navigate',{url:origin+'/'});await until(()=>reopened);stopReopen();
     await page.wait("document.readyState === 'complete' && Boolean(document.querySelector('.account-dialog input[name=address]'))");
     // Flush render frames and confirm a live /api/personal/state check completes without triggering another entry reload.
@@ -231,7 +234,8 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
   } catch(error) {
     throw new Error('Account reconnect stage: '+stage,{cause:error});
   } finally {
-    await browser?.close();server.closeAllConnections();
+    stopNavigation?.();unlisten?.();stopReopen?.();
+    await context?.close();server.closeAllConnections();
     await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));
     await new Promise<void>((resolve,reject)=>auth.server.close(error=>error?reject(error):resolve()));
     if(previous===undefined)delete process.env.MOLIS_WORK_ACCOUNT_CONFIG;else process.env.MOLIS_WORK_ACCOUNT_CONFIG=previous;
@@ -240,7 +244,7 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
 });
 
 test('WUA-32 leaving past the deadline leaves a tombstone the next page clears; a deleted cache name is not reached again', {timeout:90_000}, async t => {
-  const browser=await openGoalBrowser(t);if(!browser)return;
+  const browser=await openGoalBrowser(t,undefined,undefined,undefined,undefined,undefined,{chrome:sharedChrome});if(!browser)return;
   const {command,sessionId,navigate,origin,projectId,evaluate,waitFor,openPage}=browser;
   const projectPage=origin+'/projects/'+projectId+'/';
   // A2: a put on a Cache whose name was deleted writes into the deleted cache; the name does not come back and nothing reads it.
@@ -337,7 +341,7 @@ test('WUA-32 leaving past the deadline leaves a tombstone the next page clears; 
 });
 
 test('WUA-32 a tombstone that cannot be written does not hold back leaving: the write fence is up and the copies are deleted', {timeout:90_000}, async t => {
-  const browser=await openGoalBrowser(t);if(!browser)return;
+  const browser=await openGoalBrowser(t,undefined,undefined,undefined,undefined,undefined,{chrome:sharedChrome});if(!browser)return;
   const {command,sessionId,navigate,origin,projectId,evaluate,waitFor}=browser;
   // Storage is full or blocked for the tombstone only; set before the page's account cache takes Storage's own methods.
   const {identifier}=await command<{identifier:string}>('Page.addScriptToEvaluateOnNewDocument',{source:`{

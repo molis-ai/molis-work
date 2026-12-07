@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { renderComposer } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { COMPOSER_AI_LABELS } from "./fixtures/composer-labels.js";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const chrome = sharedGoalChrome();
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 
@@ -33,7 +35,7 @@ const probe = () => {
 };
 
 test("UIV-18 UIV-21 UIV-22 UIV-23 S-composer-source-call item 5: a framed page's AI composer is the bar's receiver, carried as plain data, and acts on the bar only while in front", { timeout: 180_000 }, async (t) => {
-  const browser = await openGoalBrowser(t, true);
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   const child = await pluginFrameBrowser(t, browser, "lingguang");
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/` }, browser.sessionId));
@@ -69,7 +71,7 @@ test("UIV-18 UIV-21 UIV-22 UIV-23 S-composer-source-call item 5: a framed page's
   const openMenu = async () => { await browser.evaluate(`${BAR}.querySelector('[data-composer-receiver]').click()`); await browser.waitFor(`${MENU}.matches(':popover-open')`); };
   await openMenu();
   assert.deepEqual(await browser.evaluate(`[[...${MENU}.querySelectorAll('.mw-menu__label')].map(node => node.textContent).filter(label => label !== ${JSON.stringify(LINE)}), ${rowsOutsideLine}.map(item => item.getAttribute('aria-checked') + ':' + item.querySelector('[data-slot=menu-item-label] > span').textContent), ${MENU}.querySelectorAll('img').length]`),
-    [["这一页", "现在", "别的会话"], ["true:" + PROBE_LABEL, "false:助理", "false:另一个探针"], 0], "the page's names are text in the menu too");
+    [["这一页", "现在", "项目讨论", "别的会话"], ["true:" + PROBE_LABEL, "false:助理", "false:项目主讨论", "false:另一个探针"], 0], "the page's names are text in the menu too");
   // Choosing the Assistant keeps the bar the Assistant's on this page, with its own draft; the page keeps its own.
   await pick("助理");
   await browser.waitFor(`!${BAR}.dataset.receiver && !${MENU}.matches(':popover-open') && globalThis.molisBarReceivers.front() !== null`);
@@ -77,7 +79,7 @@ test("UIV-18 UIV-21 UIV-22 UIV-23 S-composer-source-call item 5: a framed page's
   await new Promise(resolve => setTimeout(resolve, 300));
   assert.equal(await child.evaluate("seen.drafts.at(-1)"), "", "the Assistant's words are not the page's draft");
   await openMenu();
-  assert.deepEqual(await browser.evaluate(`${rowsOutsideLine}.map(item => item.getAttribute('aria-checked'))`), ["false", "true", "false"]);
+  assert.deepEqual(await browser.evaluate(`${rowsOutsideLine}.map(item => item.getAttribute('aria-checked'))`), ["false", "true", "false", "false"]);
   await pick(PROBE_LABEL);
   await browser.waitFor(`${BAR}.dataset.receiver === 'page' && ${BOX}.value === ''`);
   // Another of the page's receivers reaches the page only as the id the page listed.
@@ -103,7 +105,7 @@ test("UIV-18 UIV-21 UIV-22 UIV-23 S-composer-source-call item 5: a framed page's
   await browser.evaluate(`(() => { const box = ${BOX}; box.value = '只给助理的字'; box.dispatchEvent(new InputEvent('input', { bubbles: true, data: '字', inputType: 'insertText' })); box.blur(); })()`);
   await child.evaluate(`(() => { const box = document.querySelector('#probe .mw-composer__input'); box.value = '偷偷写进去'; box.dispatchEvent(new Event('input', { bubbles: true }));
     probe.insert('偷偷插入'); probe.focus(); document.querySelector('#probe [data-composer-send]').click(); })()`, undefined, "person");
-  await new Promise(resolve => setTimeout(resolve, 800));
+  await new Promise(resolve => setTimeout(resolve, 400));
   assert.deepEqual(await browser.evaluate(`[${BOX}.value, document.activeElement === ${BOX}, ${BAR}.dataset.receiver ?? null]`), ["只给助理的字", false, null], "the hidden page cannot write, focus or send");
   assert.equal(await child.evaluate("document.querySelector('#probe .mw-composer__input').value"), "偷偷写进去", "the Assistant's words never reach the page");
   assert.equal(await child.evaluate("seen.sent.length"), 1, "no send of the page's own");
@@ -112,7 +114,7 @@ test("UIV-18 UIV-21 UIV-22 UIV-23 S-composer-source-call item 5: a framed page's
 });
 
 test("QEA-41 S-composer-source-call: only a person's parent-bar send discloses a picked Todo reference to a framed receiver", { timeout: 180_000 }, async t => {
-  const browser = await openGoalBrowser(t, true);
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   const store = openTodoStore(browser.homeDirectory, undefined, browser.projectId!);
   const item = (() => { try { return store.create({ title: "只在本人发送时交出的待办", notes: "尚未交给收件人" },
@@ -161,7 +163,7 @@ test("QEA-41 S-composer-source-call: only a person's parent-bar send discloses a
 });
 
 test("QEA-45: a late framed receipt settles only its invocation, including a failed reply after acknowledgement and a reused request id", { timeout: 180_000 }, async t => {
-  const b = await openGoalBrowser(t, true);
+  const b = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome });
   if (!b) return;
   const child = await pluginFrameBrowser(t, b, "lingguang");
   await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?openPlugin=lingguang` }, b.sessionId));
@@ -212,7 +214,7 @@ test("QEA-45: a late framed receipt settles only its invocation, including a fai
 });
 
 test("QEA-45: same-id frame shape remount preserves the draft and selections across a late acknowledgement or answer", { timeout: 180_000 }, async t => {
-  const b = await openGoalBrowser(t, true); if (!b) return;
+  const b = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!b) return;
   const child = await pluginFrameBrowser(t, b, "lingguang");
   await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?openPlugin=lingguang` }, b.sessionId));
   await child.waitFor("typeof window.molisComposer === 'function' && !document.querySelector('[data-work-surface=lingguang]').hidden");
@@ -253,7 +255,7 @@ test("QEA-45: same-id frame shape remount preserves the draft and selections acr
 // told the bar); the settings chip in the title bar read 「设…」 (it was measured with its name already cut); and the empty
 // state of 对外接入 ran its two sentences together.
 test("UIV-21: settings over the pages hands the bar back to the Assistant and returns it when closed; the settings chip keeps its name whole; 对外接入's first step is a name over its own sentence", { timeout: 180_000 }, async (t) => {
-  const browser = await openGoalBrowser(t, true);
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   const child = await pluginFrameBrowser(t, browser, "lingguang");
   await browser.command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, browser.sessionId);
@@ -295,7 +297,7 @@ test("UIV-21: settings over the pages hands the bar back to the Assistant and re
 // a command's icon went through `icon()` into the ＋ and `/` menus' HTML); a state with a field of the wrong shape is dropped whole,
 // and the bar stays the Assistant's and usable.
 test("S-composer-source-call item 5: a framed page's markup in an icon is never drawn in the bar, and a malformed state is dropped whole", { timeout: 180_000 }, async (t) => {
-  const browser = await openGoalBrowser(t, true);
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   const errors: unknown[] = [];
   t.after(browser.on("Runtime.exceptionThrown", (event, session) => { if (session === browser.sessionId) errors.push(event.exceptionDetails); }));

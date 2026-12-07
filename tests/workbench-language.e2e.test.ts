@@ -6,14 +6,16 @@ import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platfo
 import { createProject, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { ISSUES_PAGE, personalIssues } from "./fixtures/issue-browser.js";
 import { openBoardBrowser } from "./fixtures/board-browser.js";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const chrome = sharedGoalChrome();
 import { deferred } from "./fixtures/home-runtime.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { PACKAGE_ACTIONS, packageAuthor, codeBundle, withStage } from "./fixtures/code-package.js";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 test("FSS-33 FSS-35 the first Settings HTML marks the actual language preference", { timeout: 90_000 }, async t => {
-  const b = await openGoalBrowser(t, "empty", undefined, null);
+  const b = await openGoalBrowser(t, "empty", undefined, null, undefined, undefined, { chrome });
   assert.ok(b);
   const standalone = "/settings/appearance";
   const options = "[data-ui-language-options]", documents = new Map<string, string>();
@@ -154,7 +156,7 @@ function holdIssueOpening(t: TestContext, b: LanguageBrowser) {
 }
 
 test("S-ui-text-page FSS-08 stopping the real plugin during the opening locale batch denies frame config", { timeout: 120_000 }, async t => {
-  const b = await openGoalBrowser(t, "empty", undefined, null); if (!b) return;
+  const b = await openGoalBrowser(t, "empty", undefined, null, undefined, undefined, { chrome }); if (!b) return;
   await personalIssues(b);
   const { entered, finish } = holdIssueOpening(t, b);
   const child = await pluginFrameBrowser(t, b, "issues");
@@ -172,7 +174,7 @@ test("S-ui-text-page FSS-08 stopping the real plugin during the opening locale b
 // Since batch 06 Coding embeds Git (and Diff) but not the retired Files: its files face is its own and reads through the platform,
 // so Files' words no longer reach its frame.
 test("S-ui-text-page FSS-37 Coding receives only the words of its actual embedded Git instance and its own files face", { timeout: 120_000 }, async t => {
-  const b = await openGoalBrowser(t, "seeded", undefined, null); if (!b) return;
+  const b = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome }); if (!b) return;
   const child = await pluginFrameBrowser(t, b, "coding");
   const route = "/projects/" + b.projectId + "/?openPlugin=coding";
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=zh&next=" + encodeURIComponent(route) }, b.sessionId));
@@ -207,7 +209,7 @@ test("S-ui-text-page FSS-37 Coding receives only the words of its actual embedde
 });
 
 test("FSS-20 FSS-37 the Workbench and its inline Goals load again together in the chosen language", { timeout: 120_000 }, async t => {
-  const b = await openGoalBrowser(t, "seeded", undefined, null); if (!b) return;
+  const b = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome }); if (!b) return;
   const problemsBefore = new Set(hostTextProblems());
   const route = "/projects/" + b.projectId + "/?openPlugin=goals";
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=zh&next=" + encodeURIComponent(route) }, b.sessionId));
@@ -324,7 +326,7 @@ test("FSS-20 FSS-38 FSS-74 an installed code package loads again in the chosen l
   const plugin = (await import("node:crypto")).randomUUID(), bundle = readingNotesPackage(packageAuthor(), plugin);
   // The workbench opens an installed package's stage under its plugin UUID.
   const surface = plugin;
-  const b = await openGoalBrowser(t, "user", undefined, null); if (!b) return;
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome }); if (!b) return;
   const prefix = "/projects/" + b.projectId, source = prefix + "/plugins/" + plugin + "?frame=workbench";
   const child = await pluginFrameBrowser(t, b, surface);
   await b.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] }, b.sessionId);
@@ -422,7 +424,7 @@ async function applyDiscussionFolio(b: LanguageBrowser): Promise<void> {
 }
 
 test("FSS-07 the first visible discussion uses the already selected appearance", { timeout: 90_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null); if (!b?.projectId) return;
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome }); if (!b?.projectId) return;
   await b.setViewport(1440, 900);
   const settings = "/projects/" + b.projectId + "/?settings=appearance";
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=zh&next=" + encodeURIComponent(settings) }, b.sessionId));
@@ -441,7 +443,7 @@ test("FSS-07 the first visible discussion uses the already selected appearance",
 });
 
 test("FSS-35 approved library titles and Assistant settings words preserve exact actions in both languages", { timeout: 120_000 }, async t => {
-  const b = await openGoalBrowser(t, "seeded", undefined, null); assert.ok(b?.projectId);
+  const b = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome }); assert.ok(b?.projectId);
   const go = (path: string) => b.navigate(() => b.command("Page.navigate", { url: b.origin + path }, b.sessionId));
   await go(`/projects/${b.projectId}/?settings=assistant`);
   // specs/screen-polish/p5-settings.md: the capabilities are one row; their list opens in place under it.
@@ -489,7 +491,7 @@ test("FSS-35 approved library titles and Assistant settings words preserve exact
 });
 
 test("FSS-34 the three-language switcher fits on one row without overflow at 1440, 1024 and 390 in en, ja and zh", { timeout: 120_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null);
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome });
   assert.ok(b?.projectId);
   const { command, sessionId, origin, waitFor, evaluate } = b;
 

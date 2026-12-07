@@ -2,13 +2,29 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import test, { type TestContext } from "node:test";
+import test, { after, type TestContext } from "node:test";
 import { FIELD_FIT_MAX, FIELD_FIT_ROOM, fieldHeight } from "@molis-ai/molis-work-design-system";
 import { renderComposer, type MwComposerAiLabels } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
+import { ChromeHarness, type ChromeContext } from "@molis-ai/molis-work-test-kit/browser";
 import { COMPOSER_AI_LABELS, COMPOSER_PLAIN_LABELS } from "./fixtures/composer-labels.js";
 import { NOTE_KIND, composerMountPlugin, composerSourcePlugin, mountScript } from "./fixtures/composer-plugins.js";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const sharedGoal = sharedGoalChrome();
+let sharedComposerChrome: Promise<{ dir: string; harness: ChromeHarness | null }> | undefined;
+async function getComposerChrome(): Promise<ChromeHarness | null> {
+  sharedComposerChrome ??= (async () => {
+    const dir = await mkdtemp(join(tmpdir(), "composer-e2e-chrome-"));
+    const harness = await ChromeHarness.start(dir, { describe: "JSON.stringify({status:document.querySelector('.mw-composer__status')?.textContent,state:document.querySelector('.mw-composer')?.dataset.state,menu:document.querySelector('.mw-compose__menu:not([hidden])')?.textContent})" });
+    return { dir, harness };
+  })();
+  return (await sharedComposerChrome).harness;
+}
+after(async () => {
+  const launched = await sharedComposerChrome?.catch(() => undefined);
+  if (!launched) return;
+  try { await launched.harness?.close(); } finally { await rm(launched.dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }); }
+});
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
@@ -226,15 +242,15 @@ test("BCD-01 BCD-11 BCD-12: the line above the box follows the page, takes the r
 });
 
 async function open(t: TestContext, locale: "zh" | "en" = "zh") {
-  // The browser first: `after` hooks run in the order they were added, so it lets go of the page before the Home closes.
-  const directory = await mkdtemp(join(tmpdir(), "composer-e2e-"));
-  const browser = await ChromeHarness.start(directory, { describe: "JSON.stringify({status:document.querySelector('.mw-composer__status')?.textContent,state:document.querySelector('.mw-composer')?.dataset.state,menu:document.querySelector('.mw-compose__menu:not([hidden])')?.textContent})" });
-  t.after(async () => { await browser?.close(); await rm(directory, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }); });
+  // The browser context first: `after` hooks run in the order they were added, so it lets go of the page before the Home closes.
+  const browser = await getComposerChrome();
   if (!browser) { t.skip("Chrome is required for the unified input"); return null; }
+  const context: ChromeContext = await browser.context();
+  t.after(async () => { await context.close(); });
   const source = composerSourcePlugin(), mount = composerMountPlugin(source.reader);
   const f = await serveHomeRuntime(t, { pluginFixtures: { project: [source.definition, mount.definition] } });
   const project = await f.project("统一输入");
-  const page = await browser.page();
+  const page = await context.page();
   await page.command("Page.enable");
   await page.viewport(1440, 900);
   const path = `/projects/${encodeURIComponent(project.project_id)}/`;
@@ -542,7 +558,7 @@ test("§3.1: the program is one shared file fetched on the first mount; one that
 });
 
 test("§3.1: a sandboxed plugin frame fetches the program only once its page mounts a composer; one it cannot fetch keeps the first screen and says so", { timeout: 120_000 }, async (t) => {
-  const browser = await openGoalBrowser(t, true);
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome: sharedGoal });
   if (!browser) return;
   const child = await pluginFrameBrowser(t, browser, "lingguang");
   const handlers = browser.server.listeners("request");

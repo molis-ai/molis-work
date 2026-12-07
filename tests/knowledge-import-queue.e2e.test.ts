@@ -3,12 +3,14 @@ import test from "node:test";
 import { mkdir, truncate, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { openProjectVersionStores, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const chrome = sharedGoalChrome();
 import { seedBoard } from "./fixtures/goal-application.js";
-import { REVIEW_EVIDENCE } from "./fixtures/review-evidence.js";
+import { REVIEW_EVIDENCE, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
 async function openImport(t: Parameters<typeof openGoalBrowser>[0], language: "zh" | "en" = "zh") {
-  const b = await openGoalBrowser(t, "user", seedBoard, null);
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { chrome });
   if (!b) return null;
   const target = `/projects/${b.projectId}/`;
   const entry = language === "en" ? `/locale?lang=en&next=${encodeURIComponent(target)}` : target;
@@ -45,10 +47,12 @@ test("SLIM-20-L1h QEA-05 importing a selection stores all 201 files exactly once
     const dialog = document.querySelector('[data-knowledge-import-dialog]'), box = dialog.getBoundingClientRect();
     return box.left >= 0 && box.right <= innerWidth && dialog.scrollWidth <= dialog.clientWidth;
   })()`), true, "the import result fits the narrow English dialog");
-  const evidence = `${REVIEW_EVIDENCE}/quality-experience-audit`;
-  await mkdir(evidence, { recursive: true });
-  const shot = await b.command<{ data: string }>("Page.captureScreenshot", { format: "png" }, b.sessionId);
-  await writeFile(`${evidence}/import-complete-en-390-light.png`, Buffer.from(shot.data, "base64"));
+  if (shouldSaveReviewScreenshots()) {
+    const evidence = `${REVIEW_EVIDENCE}/quality-experience-audit`;
+    await mkdir(evidence, { recursive: true });
+    const shot = await b.command<{ data: string }>("Page.captureScreenshot", { format: "png" }, b.sessionId);
+    await writeFile(`${evidence}/import-complete-en-390-light.png`, Buffer.from(shot.data, "base64"));
+  }
   await b.setViewport(1440, 900);
   const rows = await b.rows();
   assert.equal(rows.length, 201);
@@ -136,8 +140,10 @@ test("QEA-06 retry results follow the actual files and selecting during import d
         const dialog = document.querySelector('[data-knowledge-import-dialog]'), r = dialog.getBoundingClientRect();
         return r.left >= 0 && r.right <= innerWidth && dialog.scrollWidth <= dialog.clientWidth;
       })()`), true, "the import result fits the viewport");
-      const shot = await b.command<{ data: string }>("Page.captureScreenshot", { format: "png" }, b.sessionId);
-      await writeFile(`${evidence}/import-retry-${language}-${width}-${theme}.png`, Buffer.from(shot.data, "base64"));
+      if (shouldSaveReviewScreenshots()) {
+        const shot = await b.command<{ data: string }>("Page.captureScreenshot", { format: "png" }, b.sessionId);
+        await writeFile(`${evidence}/import-retry-${language}-${width}-${theme}.png`, Buffer.from(shot.data, "base64"));
+      }
     }
   }
 });
@@ -306,8 +312,10 @@ async function captureStoppedImport(b: NonNullable<Awaited<ReturnType<typeof ope
     await b.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] }, b.sessionId);
     await b.waitFor(`document.documentElement.dataset.resolvedTheme === '${theme}'`);
     assert.equal(await b.evaluate(`(() => {const d=document.querySelector('[data-knowledge-import-dialog]'),r=d.getBoundingClientRect();return r.left>=0 && r.right<=innerWidth && d.scrollWidth<=d.clientWidth;})()`), true);
-    const shot = await b.command<{ data: string }>("Page.captureScreenshot", { format: "png" }, b.sessionId);
-    await writeFile(`${evidence}/import-stopped-${name}-${width}-${theme}.png`, Buffer.from(shot.data, "base64"));
+    if (shouldSaveReviewScreenshots()) {
+      const shot = await b.command<{ data: string }>("Page.captureScreenshot", { format: "png" }, b.sessionId);
+      await writeFile(`${evidence}/import-stopped-${name}-${width}-${theme}.png`, Buffer.from(shot.data, "base64"));
+    }
   }
   await b.setViewport(1440, 900);
 }

@@ -376,7 +376,16 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
       }catch(failure){error.hidden=false;error.textContent=failure.message;}
     });
     retry.addEventListener('click',()=>retryAction?.());load();
-    const timer=setInterval(()=>{if(!root.isConnected){clearInterval(timer);return;}if(!document.hidden&&root.getClientRects().length&&!busy&&!dirty&&retry.hidden&&!root.contains(document.activeElement))load();},5000);
+    const refreshIfIdle=()=>{if(!root.isConnected){stopStream();return;}if(!document.hidden&&root.getClientRects().length&&!busy&&!dirty&&retry.hidden&&!root.contains(document.activeElement))void load();};
+    let lost=false;
+    const stream=globalThis.molisWorkSubscribeShellEvents?.({
+      frame(frame){if(frame.kind==='reset'||frame.kind==='platform'&&frame.topic==='sync')refreshIfIdle();},
+      status(state){if(state==='lost')lost=true;else if(state==='open'&&lost){lost=false;refreshIfIdle();}},
+    });
+    const onVisible=()=>{if(!root.isConnected){stopStream();return;}if(!document.hidden)refreshIfIdle();};
+    const stopStream=()=>{stream?.close();document.removeEventListener?.('visibilitychange',onVisible);};
+    document.addEventListener('visibilitychange',onVisible);
+    globalThis.addEventListener?.('pagehide',stopStream,{once:true});
   };
   bind(document);document.addEventListener('molis-work:settings-embed',event=>bind(event.detail?.root||document));
 })();`;

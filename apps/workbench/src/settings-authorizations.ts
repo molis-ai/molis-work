@@ -61,7 +61,7 @@ export function renderAuthorizationSettings(
       ${renderButton({ variant: "ghost", icon: "refresh", iconOnly: true, label: text("refresh"), attrs: { "data-authorization-reload": true } })}
     </div>
     <p data-authorization-error class="settings-form-error" role="alert" hidden></p>
-    <div class="up-toast" data-authorization-toast role="status" aria-live="polite" hidden></div>
+    <div class="mw-toast up-toast" data-authorization-toast role="status" aria-live="polite" hidden></div>
     <div class="authorization-settings-body">
       <div class="up-perm-groups" data-authorization-list aria-live="polite">
         <p class="mw-settings-section__note mw-loading">${escapeHtml(text("loading"))}</p>

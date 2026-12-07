@@ -5,8 +5,8 @@ import { bindActionHandler, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-c
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { definePresentationOverviewAction } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { SurfaceDescription } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
-import { PluginHostExecutor, pluginInstallRecords, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
+import { partitionRoot } from "@molis-ai/molis-work-module-projects";
+import { PluginHostExecutor, pluginInstallRecords, readPartitionPrivateValues, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import { join } from "node:path";
 import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { registration as inbox } from "@molis-ai/molis-work-plugin-inbox/registration";
@@ -139,10 +139,9 @@ test("S-surface-composition SCS-07 SCS-08 protected HTTP does not start a cold p
   await json(await f.post(route, {}, { "x-molis-plugin-page": page.page_id }), 403);
   await json(await f.click(f.dual.id, { ...card.open, installation: { ...card.open.installation, scope: "home" } }), 409);
   await json(await f.click(f.dual.id, { ...card.start![0], input: { call: "arbitrary" } }), 409);
-  assert.equal(await f.host.withProject(f.project.reference, runtime => {
-    const rows = new SqlitePluginPrivateStorage(runtime.store.db);
-    return rows.snapshotInstallationData(card.start![0]!.installation.install_id).length;
-  }), 0, "opening and rejected clicks leave plugin data alone");
+  assert.equal(await f.host.withProject(f.project.reference, () =>
+    readPartitionPrivateValues(partitionRoot(f.home, f.project.project_id), card.start![0]!.installation.install_id, f.home).length
+  ), 0, "opening and rejected clicks leave plugin data alone");
   f.dual.inside(async caller => { await caller.beforeEffect(); f.dual.services.project!.storage!.set("clicks", "one"); });
   const invoked = await json<{ kind: string; result: unknown }>(await f.click(f.dual.id, card.start![0]));
   assert.deepEqual(invoked, { kind: "invoked", result: { project_id: f.project.project_id } });
@@ -216,8 +215,8 @@ test("SCS-11 a committed homepage command keeps its fact if the original authori
   await f.warm();
   const start = findCard(await f.read(), f.dual.id)?.plugin_card?.start?.[0];
   assert.ok(start?.kind === "invoke");
-  const { records, storage } = await f.host.withProject(f.project.reference, runtime => ({
-    records: pluginInstallRecords(runtime.store.db), storage: new SqlitePluginPrivateStorage(runtime.store.db),
+  const { records } = await f.host.withProject(f.project.reference, runtime => ({
+    records: pluginInstallRecords(runtime.store.db),
   }));
   const original = records.get(start.installation.install_id);
   assert.ok(original?.grants.includes(f.dual.read));
@@ -241,7 +240,7 @@ test("SCS-11 a committed homepage command keeps its fact if the original authori
     assert.equal(response.code, "actions.outcome_unknown");
     assert.equal(response.result, undefined);
     assert.equal(committed, 1);
-    assert.deepEqual(storage.snapshotInstallationData(original.install_id), [{ item_key: "committed-click", item_value: "once" }]);
+    assert.deepEqual(readPartitionPrivateValues(partitionRoot(f.home, f.project.project_id), original.install_id, f.home), [{ item_key: "committed-click", item_value: "once" }]);
     const executions = log.list(f.project.project_id).filter(call => call.capability_id === f.dual.actions.project.capability_id);
     assert.equal(executions.reduce((count, call) => count + (call.count ?? 1), 0), 1, "the entry never retries an already committed command");
   } finally { log.record = record; records.save(original); }

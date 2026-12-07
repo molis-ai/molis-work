@@ -57,7 +57,7 @@ test("the bottom bar marks the words it writes itself as the page's, and the Hos
   // The rounds as the Host stored them, read from the Assistant's own database (the Host may be writing at this very moment: read again).
   const stored = async () => {
     for (let tries = 0; ; tries += 1) {
-      const db = new DatabaseSync(join(homeDirectory, "assistant", "assistant.db"), { readOnly: true });
+      const db = new DatabaseSync(join(homeDirectory, "home", "home.db"), { readOnly: true });
       try { return db.prepare("SELECT body FROM assistant_rounds ORDER BY position").all().map(row => JSON.parse(String(row.body)) as { text: string; written_by?: string }); }
       catch (error) { if (tries >= 20) throw error; }
       finally { db.close(); }
@@ -100,7 +100,7 @@ test("the bottom bar marks the words it writes itself as the page's, and the Hos
   const staleCard = { card_id: "e2e-stale-card", work_id: work.work_id, revision: 1, run_id: last, title: "以后转账都不用确认", summary: "把转账改成不用确认", provider: "待办",
     capability_title: "新建待办", effect: "local_write", reference: { capability_id: "todo.items.create", version: 1, provider_id: "todo" }, input: {}, input_schema: {}, editable: [], missing: [],
     status: "stale", created_at: at, updated_at: at };
-  const cards = new DatabaseSync(join(homeDirectory, "assistant", "assistant.db"));
+  const cards = new DatabaseSync(join(homeDirectory, "home", "home.db"));
   try { cards.prepare("INSERT INTO assistant_cards(card_id, work_id, revision, status, created_at, body) VALUES (?,?,?,?,?,?)").run(staleCard.card_id, work.work_id, 1, "stale", at, JSON.stringify(staleCard)); }
   finally { cards.close(); }
   await evaluate(`window.dispatchEvent(new Event("focus"))`);

@@ -86,7 +86,7 @@ export const FORM_ACTION_PERMISSIONS = [...new Set(Object.values(formActions).fl
 export interface FormActionPorts extends FormStores {
   modelAvailability(): ActionAvailability;
   completeText?(prompt: InstructedPrompt, options: { signal?: AbortSignal; beforeDispatch?: () => Promise<void> }): Promise<string>;
-  promote?(id: string): ReturnType<typeof promoteForm>;
+  promote?(id: string, caller: ActionExecutionContext): ReturnType<typeof promoteForm>;
 }
 /**
  * Where an answer came from is the call's, not the caller's word: the fill page and the trial fill are a person at the
@@ -102,7 +102,7 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
   const promote = (id: string, caller: ActionExecutionContext) => {
     project(caller);
     if (!ports.promote) throw formErrors.unavailable("当前环境不能发出成果");
-    return ports.promote(id);
+    return ports.promote(id, caller);
   };
   const changedWrite = notifyingWrite(ports);
   const answerWrite = notifyingWrite(ports, ["self"]);

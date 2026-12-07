@@ -1,11 +1,11 @@
 import { rollbackPreservingError } from "@molis-ai/molis-work-storage";
 import { randomUUID } from 'node:crypto';
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-import { resolveHomeDirectory, applySqliteBaseline, openBaselineHomeSqlite, openHomeSqliteDatabase, type SqliteBaseline, type HomeStoreDeclaration } from "@molis-ai/molis-work-storage";
+import { resolveHomeDirectory, applySqliteBaseline, openHomeBlockDatabase, type HomeStoreDeclaration } from "@molis-ai/molis-work-storage";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { AgentDeclarations, notRunning } from "./agent-declarations.js";
-import { SKILL_TABLES_SQL, SkillSettingsStore } from "./skill-settings.js";
-import { SKILL_WORK_TABLES_SQL, SkillCaseStore } from "./skill-cases.js";
+import { SkillSettingsStore } from "./skill-settings.js";
+import { SkillCaseStore } from "./skill-cases.js";
 import type { AgentManifest, AgentPromptText, AgentRoleExecution, AgentSkillDeclaration, AgentSkillDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { promptLayerOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { agentBodyIn, type InstructionPrompt, type PromptOverridePolicy } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -14,7 +14,6 @@ import { readWorkbenchText } from "../ui-error-words.js";
 import { activeLocale } from "../web-locale.js";
 import { agentDisplayModel, cloneAgentRegistration, displayAgentPrompt, promptPlaces, rememberComposedRoles } from "./display-words.js";
 import { isTrustedReplyLanguagePrompt } from "../reply-language.js";
-import { promptConfigJournal } from './prompt-overrides-replica.js';
 import {
   AGENT_PROMPT_MAX_CHARS, agentDefinitionErrors,
   type AgentDefinitionRegistration, type AgentDefinitionSource, type AgentPromptRegistration, type AgentPromptUse,
@@ -23,25 +22,15 @@ import {
 } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 
 /** The Home SQLite handle, as the storage package opens it (the App boundary does not import `node:sqlite`). */
-type DatabaseSync = ReturnType<typeof openHomeSqliteDatabase>;
+type DatabaseSync = ReturnType<typeof openHomeBlockDatabase>;
 
-export const AGENT_DEFINITIONS_STORE = "agent-definitions";
+export const AGENT_DEFINITIONS_STORE = "home";
 /** Uses kept per prompt: the AI kit says its counts are of this many recent rows. */
 export const PROMPT_USES_KEPT = 200;
 
-/** The current schema covers prompt definitions, Skill settings and activity, and the prompt override sync journal. */
-export const AGENT_DEFINITIONS_BASELINE: SqliteBaseline = { version: 1, schema: `
-CREATE TABLE prompt_overrides (
-  key TEXT PRIMARY KEY, revision INTEGER NOT NULL, base_version INTEGER NOT NULL, body TEXT NOT NULL, updated_at TEXT NOT NULL, actor_id TEXT NOT NULL
-);
-CREATE TABLE prompt_history (
-  key TEXT NOT NULL, revision INTEGER NOT NULL, action TEXT NOT NULL, body TEXT, base_version INTEGER NOT NULL, at TEXT NOT NULL, actor_id TEXT NOT NULL,
-  PRIMARY KEY (key, revision)
-);
-CREATE TABLE prompt_uses (
-  key TEXT NOT NULL, at TEXT NOT NULL, version INTEGER NOT NULL, user_revision INTEGER, caller TEXT NOT NULL
-);
-CREATE INDEX prompt_uses_by_key ON prompt_uses(key, at);${SKILL_TABLES_SQL}${SKILL_WORK_TABLES_SQL}` + promptConfigJournal.schema };
+import { AGENT_DEFINITIONS_BASELINE, AGENT_DEFINITIONS_HOME_TABLES } from "../home-table-schemas.js";
+
+export { AGENT_DEFINITIONS_BASELINE, AGENT_DEFINITIONS_HOME_TABLES };
 
 export const agentDefinitionsErrors = defineErrorCodes("agent_definitions", { not_found: "not_found", invalid: "invalid" });
 
@@ -512,7 +501,7 @@ export function agentDefinitionsFor(homeDirectory: string, registrations: () => 
   const home = resolveHomeDirectory(homeDirectory);
   let registry = registries.get(home);
   if (!registry) {
-    registry = new AgentDefinitions(openBaselineHomeSqlite(home, AGENT_DEFINITIONS_STORE, AGENT_DEFINITIONS_BASELINE));
+    registry = new AgentDefinitions(openHomeBlockDatabase(home, AGENT_DEFINITIONS_HOME_TABLES));
     registries.set(home, registry);
     for (const registration of registrations()) registry.register(registration);
     for (const kept of agentDeclarationsFor(home).all()) registry.register(notRunning(kept.registration), kept.install_id);

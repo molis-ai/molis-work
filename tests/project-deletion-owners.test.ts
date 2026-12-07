@@ -95,7 +95,7 @@ function seed(home: string, projectId: string): void {
 
   createFunctionsService({ home, credential: () => null }).close();
   const functions = openHomeSqliteDatabase(home, "functions");
-  applySqliteBaseline(functions, homeSqlitePath(home, "functions"), FUNCTIONS_STORE_BASELINE);
+  applySqliteBaseline(functions, homeSqlitePath(home, "home"), FUNCTIONS_STORE_BASELINE);
   functions.prepare("INSERT INTO function_scene_bindings (scene_id, project_id, action_binding_json, binding_revision, updated_at) VALUES (?,?,?,?,?)")
     .run("scene-1", projectId, "{}", "r1", new Date().toISOString());
   functions.prepare(`INSERT INTO function_judgments (judgment_id, function_key, function_config_hash, subject_kind, subject_id, project_id, scene_id, outcome, suggested_json, error_code, created_at)

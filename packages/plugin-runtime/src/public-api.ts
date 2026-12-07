@@ -1,7 +1,7 @@
 /** Public entry exports; Runtime lifecycle implementation remains in index.ts. */
 export { SqlitePluginPrivateStorage, PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL } from "./private-storage.js";
 export type { PluginPrivateStorageDatabase } from "./private-storage.js";
-export { SqlitePluginRuntimeRepository, readPluginRuntimeRecords, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL } from "./repository.js";
+export { SqlitePluginRuntimeRepository, readInstalledManifest, readPluginRuntimeRecords, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL } from "./repository.js";
 export {
   MemoryPluginConsentLedger, PermissionConsentLedger, PLUGIN_CONSENT_CAPABILITY_PREFIX, pluginConsentCapability, pluginConsentsFromGrant,
 } from "./consent-ledger.js";
@@ -9,16 +9,6 @@ export type { PermissionConsentBackend, PluginConsentEntry, PluginConsentLedger 
 export { assertConsentsDeclared, consentGranter, consentStands, consentSubject, declarationsNeedingConsent, ownerBuildConsents } from "./consent-rules.js";
 export type { PluginRuntimeDatabase } from "./repository.js";
 export { PLUGIN_HOME_SCHEMA_LIMITS, PLUGIN_STATEMENT_SQLITE_VERSION, assertPluginHomeSchema, inspectPluginHomeSchema, pluginProjectDatabaseErrors, type PluginProjectDatabaseRecord, type PluginProjectSchemaInspector, type PluginSchemaObject, type PluginSchemaShape } from "./project-database.js";
-export {
-  createPluginRuntimeReleaseArtifact,
-  MemoryPluginRuntimeReleaseArtifactRepository,
-  SqlitePluginRuntimeReleaseArtifactRepository, PLUGIN_RELEASE_ARTIFACTS_SCHEMA_SQL, readPluginReleaseManifest,
-} from "./release-artifacts.js";
-export type {
-  PluginRuntimeReleaseArtifact,
-  PluginRuntimeReleaseArtifactDatabase,
-  PluginRuntimeReleaseArtifactRepository,
-} from "./release-artifacts.js";
 
 export { assertPluginActionCurrent, assertPluginReadCurrent, currentTurn, advanceReadCheckGeneration, currentReadCheckGeneration, assertCapturedPluginActionCurrent, inPluginInstance, markPluginActionChecked, pluginActionBeforeEffect, reservePluginInvocationPlace, pluginSceneEffectPassed, currentPluginAction, currentPluginInvocation, insideOpenPluginCall, lastBegunPluginInvocation, pluginInvocationOpen, pluginInvocationReadOnly, outsidePluginAction, runInPluginAction, withPluginPermissionChecks, assertPluginRoutePermissions } from "./action-scope.js";
 export { abortPluginActivationCalls, currentPluginTextCall, pluginActivationOpen, pluginCallSignal } from "./action-scope.js";

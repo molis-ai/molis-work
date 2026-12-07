@@ -3,9 +3,9 @@ import { cloudImHttp } from "./cloud-im-http.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
-import { openServerDatabase, SERVER_DATABASE_BASELINE, Identity, ServerEvents, ContinuityService, createServerRequestHandler, createImDomain, type ServerOptions } from "@molis-ai/molis-work-module-local-collab";
+import { openServerDatabase, Identity, ServerEvents, ContinuityService, createServerRequestHandler, createImDomain, type ServerOptions } from "@molis-ai/molis-work-module-local-collab";
 import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
-import type { HomeStoreDeclaration } from "@molis-ai/molis-work-storage";
+import { DISCUSSION_HOME_STORE } from "./home-table-schemas.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { discussionSurfaces, type DiscussionProjectLookup } from "./im-discussion-surfaces.js";
 import { localizeWebErrorMessage, readErrorWord } from "./ui-error-words.js";
@@ -112,5 +112,4 @@ export function createLocalImServer(homeDirectory: string, projectFor?: Discussi
   };
 }
 
-/** The discussion store (right panel 「讨论」) in the Home's store registry (W4-11): `server/server.sqlite`. */
-export const DISCUSSION_HOME_STORE: HomeStoreDeclaration = { path: "server", library: { baseline: SERVER_DATABASE_BASELINE, file: "server.sqlite" } };
+export { DISCUSSION_HOME_STORE } from "./home-table-schemas.js";

@@ -70,7 +70,7 @@ test("B35-R5 the same Home reopens its Assistant work with the picture and the o
   const image = await request(imagePath);
   assert.equal(image.status, 200); assert.deepEqual(await image.json(), { image: { media_type: "image/png", data } });
   assert.ok(server && host); await server.close(); await host.close();
-  const database = new DatabaseSync(join(home, "assistant", "assistant.db"), { readOnly: true });
+  const database = new DatabaseSync(join(home, "home", "home.db"), { readOnly: true });
   try {
     assert.equal(database.prepare("PRAGMA user_version").get()?.user_version, 1);
     const row = database.prepare("SELECT body FROM assistant_rounds WHERE work_id=?").get(started.work.work_id) as { body: string };

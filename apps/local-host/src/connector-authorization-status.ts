@@ -1,7 +1,6 @@
-import { homeSqlitePath, rollbackPreservingError } from "@molis-ai/molis-work-storage";
-import { existsSync } from "node:fs";
+import { rollbackPreservingError } from "@molis-ai/molis-work-storage";
 import { createHash, randomUUID } from "node:crypto";
-import { readConnectorsStore, withConnectorsStore } from "./connectors-store.js";
+import { hasConnectorsStore, readConnectorsStore, withConnectorsStore } from "./connectors-store.js";
 import { defineErrorCodes, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { bindConnectorAuthorizationProtocol, clearConnectorAuthorizationPresentation, readConnectorAuthorizationCompletion } from "./connector-authorization-presentation.js";
@@ -58,7 +57,7 @@ export function beginConnectorAuthorization(home: string, state: string, connect
  * left as it is: the timer runs every two seconds from startup and must not create the store for a Home that never began a setup.
  */
 export function expireConnectorAuthorizations(home: string, now = Date.now()): void {
-  if (!existsSync(homeSqlitePath(home, "connectors"))) return;
+  if (!hasConnectorsStore(home)) return;
   const rows = withConnectorsStore(home, db => db.prepare("UPDATE connector_authorization_results SET status='expired' WHERE status IN ('prepared','pending') AND expires_at<? RETURNING id").all(now)) as Array<{ id: string }>;
   for (const row of rows) { invalidateConnectorRequests(home, row.id); clearConnectorAuthorizationPresentation(home, row.id); }
   told(home, rows.length);
@@ -68,7 +67,7 @@ export function expireConnectorAuthorizations(home: string, now = Date.now()): v
  * start it reads as failed, so the person can retry it within that lifetime or start again instead of waiting for it to run out.
  */
 export function failInterruptedCliAuthorizations(home: string): void {
-  if (!existsSync(homeSqlitePath(home, "connectors"))) return;
+  if (!hasConnectorsStore(home)) return;
   const rows = withConnectorsStore(home, db => db.prepare("UPDATE connector_authorization_results SET status='failed' WHERE status='pending' AND json_extract(setup_json,'$.method')='cli' RETURNING id").all()) as Array<{ id: string }>;
   for (const row of rows) { invalidateConnectorRequests(home, row.id); clearConnectorAuthorizationPresentation(home, row.id); }
   told(home, rows.length);

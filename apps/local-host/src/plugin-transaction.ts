@@ -1,5 +1,5 @@
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginDatabase, PluginDatabaseTransaction, PluginProjectRowTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDatabase, PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AfterCommit, LibraryTransactionHooks } from "@molis-ai/molis-work-storage";
 
 interface Transaction {
@@ -7,7 +7,7 @@ interface Transaction {
   readonly check: () => void;
   readonly hooks: Pick<LibraryTransactionHooks, "beforeCommit" | "afterCommit">;
 }
-const active = new WeakMap<PluginDatabaseTransaction | PluginProjectRowTransaction, Transaction>();
+const active = new WeakMap<PluginDatabaseTransaction, Transaction>();
 const ownerAliases = new WeakMap<PluginDatabase, PluginDatabase>();
 
 /** Link a wrapped `PluginDatabase` facade (e.g. `withArtifactRootStore`) to the original database owner that opens its transactions. */
@@ -29,7 +29,7 @@ export function bindPluginTransaction(handle: PluginDatabaseTransaction, owner: 
  * Platform services join the exact live transaction, without handing out its connection. `beforeCommit` is for the Host's own bookkeeping
  * that must be on disk with the write (a derived index's mark); like the rest, it never reaches the plugin.
  */
-export function joinPluginTransaction<T>(owner: PluginDatabase, handle: PluginDatabaseTransaction | PluginProjectRowTransaction,
+export function joinPluginTransaction<T>(owner: PluginDatabase, handle: PluginDatabaseTransaction,
   write: (afterCommit: AfterCommit, check: () => void, beforeCommit: AfterCommit) => T): T {
   const transaction = active.get(handle);
   const resolvedOwner = ownerAliases.get(owner) ?? owner;

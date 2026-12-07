@@ -240,7 +240,7 @@ test("AC-18 S-protected-position-commands IUI-07 IUI-08 IUI-10 IUI-13: a discuss
     return result.offers;
   };
   const issue = (offer: Prepared, label: string) => ({ ...request, offer: confirm(offer, label) });
-  const db = new DatabaseSync(homeSqlitePath(f.home, "placement"), { readOnly: true });
+  const db = new DatabaseSync(homeSqlitePath(f.home, "home"), { readOnly: true });
   const serverDb = openServerDatabase(joinPath(f.home, "server"));
   t.after(() => { db.close(); serverDb.close(); });
   const edits = () => ({ titles: db.prepare("SELECT kind,id,title,seen_at FROM placement_titles ORDER BY kind,id").all(),

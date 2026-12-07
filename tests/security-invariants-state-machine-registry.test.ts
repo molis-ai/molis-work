@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { chmod, mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,8 +13,8 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { STATE_VOCABULARIES } from "@molis-ai/molis-work-contracts/platform/state-vocabulary";
 import {
-  MemoryPluginRuntimeRepository, PLUGIN_LIFECYCLE_MACHINE, PLUGIN_RELEASE_ARTIFACTS_SCHEMA_SQL, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL,
-  PluginRuntime, SqlitePluginRuntimeReleaseArtifactRepository, SqlitePluginRuntimeRepository, createPluginRuntimeReleaseArtifact,
+  MemoryPluginRuntimeRepository, PLUGIN_LIFECYCLE_MACHINE, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL,
+  PluginRuntime, SqlitePluginRuntimeRepository,
   lifecycleGuarded, pluginManifestDigest, projectStateMachines, stateMachineActionProvider, type PluginStartNotice, type StateMachineRegistryPorts,
 } from "@molis-ai/molis-work-plugin-runtime";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
@@ -135,13 +135,13 @@ test("SMP-06 SMP-15 a development plugin is checked when its code gives machines
 
 function registryFixture() {
   const db = openTestSqlite(":memory:");
-  db.exec(PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL + PLUGIN_RELEASE_ARTIFACTS_SCHEMA_SQL);
-  const repository = new SqlitePluginRuntimeRepository(db), releases = new SqlitePluginRuntimeReleaseArtifactRepository(db);
+  db.exec(PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL);
+  const repository = new SqlitePluginRuntimeRepository(db);
   const runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
   const starts: string[] = [];
   const install = (manifest: PluginManifest, archive = true) => {
     const id = runtime.install({ definition: definitionOf(manifest, undefined, starts), deployment: "local" }).install.install_id;
-    if (archive) releases.save(createPluginRuntimeReleaseArtifact(manifest, "throw new Error('entrypoint executed')"));
+    if (!archive) db.prepare("UPDATE plugin_runtime_installs SET manifest_json = NULL WHERE install_id = ?").run(id);
     return id;
   };
   let opened = 0, closed = 0;
@@ -211,9 +211,7 @@ test("SMP-07 SMP-08 S-state-machine-registry-metadata stored declarations are da
       const clean = manifestOf(pluginId, [machineOf(pluginId)]), id = f.install(clean, false);
       const planted = { ...clean, state_machines: machines } as PluginManifest, digest = pluginManifestDigest(planted);
       f.repository.save({ ...f.repository.get(id)!, manifest_digest: digest });
-      f.db.prepare("INSERT INTO plugin_runtime_release_artifacts (plugin_id, manifest_digest, artifact_json) VALUES (?, ?, ?)")
-        .run(pluginId, digest,
-          JSON.stringify({ ...createPluginRuntimeReleaseArtifact(clean, "throw new Error('entrypoint executed')"), manifest: planted, manifest_digest: digest }));
+      f.db.prepare("UPDATE plugin_runtime_installs SET manifest_json = ? WHERE install_id = ?").run(JSON.stringify(planted), id);
       return id;
     };
     plant(forged, [{ ...machineOf(forged), machine_id: "platform.plugin-runtime.lifecycle" }]);
@@ -305,7 +303,7 @@ test("F-hc2-24: dormant project state_machines.list reads a 0o444 project databa
     catalog.createProject({ display_name: "Read-only dormant project", actor_id: "local-person" }),
   );
   const reference = molisWorkHostProjectReference({ projectId: created.project_id, databasePath: created.database_path });
-  // Open and close once through the Host so the catalog-owned database settles cleanly in DELETE journal mode.
+  // Open and close once through the Host so the catalog-owned WAL database settles cleanly with no sidecars.
   const first = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   try {
     await first.withProject(reference, () => undefined);
@@ -317,6 +315,7 @@ test("F-hc2-24: dormant project state_machines.list reads a 0o444 project databa
   }
   await chmod(created.database_path, 0o444);
   const beforeMtime = (await stat(created.database_path)).mtimeMs;
+  const beforeBytes = readFileSync(created.database_path);
 
   const dormant = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   dormant.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
@@ -335,9 +334,11 @@ test("F-hc2-24: dormant project state_machines.list reads a 0o444 project databa
     ) as StateMachineListResult;
     assert.ok(listed.entries.some(entry => entry.owner === "platform" && entry.owner_id === "platform.plugin-runtime"));
     assert.equal((await stat(created.database_path)).mtimeMs, beforeMtime, "read-only query must not mutate project database mtime");
-    for (const suffix of ["-wal", "-shm", "-journal"]) {
-      assert.equal(existsSync(created.database_path + suffix), false, `read-only query must not create ${suffix} sidecar`);
+    assert.deepEqual(readFileSync(created.database_path), beforeBytes, "read-only query must not mutate project database bytes");
+    if (existsSync(created.database_path + "-wal")) {
+      assert.equal(statSync(created.database_path + "-wal").size, 0, "WAL read must write zero frames");
     }
+    assert.equal(existsSync(created.database_path + "-journal"), false, "read-only query must not create -journal sidecar");
   } finally {
     await dormant.close();
     await chmod(created.database_path, 0o644).catch(() => {});

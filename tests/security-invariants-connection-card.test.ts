@@ -57,7 +57,7 @@ function imageProbe(name: string) {
 
 /** Every record a card could write: bindings, connections (state and revision), address pins and authorization records. */
 function records(home: string): string {
-  const path = homeSqlitePath(home, "connectors");
+  const path = homeSqlitePath(home, "home");
   // No store yet is the same as an empty one: opening the store to read creates its tables, which is no record.
   if (!existsSync(path)) return JSON.stringify([[], [], [], []]);
   const db = new DatabaseSync(path, { readOnly: true });
@@ -385,7 +385,7 @@ test("S-plugin-connection-card ASC-68 C3-10 connecting, choosing, logging in aga
   const c = await cardHome(t), first = c.token("First"), second = c.token("Second");
   const recordsPage = await c.open(c.probes.records.id), imagesPage = await c.open(c.probes.images.id);
   const target = { kind: "slot", slot_id: "github", record_key: "source-1" };
-  const count = (sql: string) => { const db = new DatabaseSync(homeSqlitePath(c.f.home, "connectors"), { readOnly: true }); try { return (db.prepare(sql).get() as { n: number }).n; } finally { db.close(); } };
+  const count = (sql: string) => { const db = new DatabaseSync(homeSqlitePath(c.f.home, "home"), { readOnly: true }); try { return (db.prepare(sql).get() as { n: number }).n; } finally { db.close(); } };
   // Choosing an account: bound once; the same again is no write; another one over it is refused (a change is a switch).
   const chosen = await c.card(recordsPage, { operation: "bind", target, connection_id: first.connection_id });
   const text = await chosen.text(); assert.equal(chosen.status, 200, text);

@@ -8,20 +8,36 @@ import type {
   PluginInstanceRecord,
   PluginRuntimeApi,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { systemOutputSource } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { platformDefinition } from "./platform-definitions.js";
 import { buildEventContract, type PluginEventContract } from "./event-contract.js";
 import { pluginManifestDigest } from "./identity.js";
+import { defaultGrants } from "./install-rules.js";
+import { ownerBuildConsents } from "./consent-rules.js";
 import { safeVersionDetails } from "./runtime-rules.js";
-import { persistReleaseArtifact, resolveInstalledEntry, startInstallInput } from "./supervisor-releases.js";
 import type { PluginActiveInstance, PluginContributionSource, PluginHostLifecycle } from "./lifecycle.js";
-import {
-  type PluginRuntimeReleaseArtifactRepository,
-} from "./release-artifacts.js";
 import {
   resolvePluginActivation,
   type PluginCapabilityProvider,
   type PluginResolutionDiagnostic,
 } from "./resolution.js";
+
+function startInstallInput(
+  entry: PluginSupervisorEntry,
+  installs: readonly PluginInstanceRecord[],
+  sources: (pluginId: string) => { readonly definition: PluginDefinition } | undefined,
+  owns: (definition: PluginDefinition) => boolean,
+) {
+  const manifest = entry.definition.manifest;
+  const input = { definition: entry.definition, deployment: entry.deployment ?? "local" as const, grants: entry.grants ?? defaultGrants(manifest, installs) };
+  if (!owns(entry.definition)) return input;
+  const ownedSource = (pluginId: string): boolean => {
+    if (systemOutputSource(pluginId)) return true;
+    const source = sources(pluginId);
+    return !!source && owns(source.definition);
+  };
+  return { ...input, consents: ownerBuildConsents(manifest, ownedSource) };
+}
 
 /**
  * Starts a set of Plugins with per-Plugin isolation.
@@ -34,18 +50,13 @@ import {
  */
 
 export interface PluginSupervisorEntry {
-  /** Latest Host-provided definition; kept as the manual upgrade candidate. */
+  /** Latest Host-provided definition; kept as the manual replacement candidate. */
   definition: PluginDefinition;
   deployment?: PluginDeployment;
   /** Defaults to every permission the Manifest declares (install means grant). Code the Host's build owns does not use it: it holds every declared permission (`hostBuildGrants`). */
   grants?: string[];
   /** Host-persisted initial enablement. False registers the entry without activating it. */
   enabled?: boolean;
-  /** Trusted Host adapter for retaining and restoring this Native factory. */
-  releaseArtifact?: {
-    capture(): string | Promise<string>;
-    restore(moduleSource: string): PluginDefinition | Promise<PluginDefinition>;
-  };
 }
 
 /** A person's activation of a particular installation, already selected by its Host. */
@@ -116,7 +127,6 @@ export class PluginSupervisor implements PluginHostLifecycle {
   readonly #runtime: SupervisorRuntime;
   readonly #owns = (definition: PluginDefinition): boolean => this.#runtime.owns(definition);
   readonly #hostCapabilities: readonly PluginCapabilityProvider[];
-  readonly #releaseArtifacts?: PluginRuntimeReleaseArtifactRepository;
   /** Candidate definitions remain available for manual upgrade. */
   readonly #entries = new Map<string, PluginSupervisorEntry>();
   /** Implementation selected for the currently installed Runtime record. */
@@ -147,7 +157,6 @@ export class PluginSupervisor implements PluginHostLifecycle {
     runtime: SupervisorRuntime,
     options: {
       hostCapabilities?: readonly PluginCapabilityProvider[];
-      releaseArtifacts?: PluginRuntimeReleaseArtifactRepository;
       /**
        * The definitions the partition's other instances may run (a plugin with a library in each partition runs as its own): a default
        * wiring's source among them is named, for the Host's consent on its build's behalf, as one of this start list's would be.
@@ -158,7 +167,6 @@ export class PluginSupervisor implements PluginHostLifecycle {
     this.#runtime = runtime;
     this.#peerSources = options.peerSources;
     this.#hostCapabilities = options.hostCapabilities ?? [];
-    this.#releaseArtifacts = options.releaseArtifacts;
   }
 
   async start(entries: readonly PluginSupervisorEntry[], control?: { assertCurrent?: () => void }): Promise<PluginSupervisorReport> {
@@ -168,19 +176,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
       const entry = { ...given, definition: platformDefinition(given.definition) }, pluginId = entry.definition.manifest.plugin_uuid;
       this.#entries.set(pluginId, entry);
       if (entry.enabled === false) this.revoke(pluginId);
-      let active: PluginSupervisorEntry;
-      try {
-        active = await resolveInstalledEntry(entry, this.#runtime.list(), this.#owns, this.#releaseArtifacts, control?.assertCurrent);
-        control?.assertCurrent?.();
-      } catch (error) {
-        control?.assertCurrent?.();
-        // Keep the candidate registered for the market even when its old
-        // installed implementation cannot be restored in this process.
-        this.#activeEntries.delete(pluginId);
-        this.#fail(pluginId, this.#runtime.list().find(record => record.plugin_id === pluginId
-          && record.state !== "uninstalled")?.install_id ?? null, safeCode(error), safeMessage(error));
-        continue;
-      }
+      const active = entry;
       this.#activeEntries.set(pluginId, active);
       try {
         this.#contracts.set(pluginId, buildEventContract(active.definition));
@@ -421,19 +417,9 @@ export class PluginSupervisor implements PluginHostLifecycle {
   }
 
   async upgrade(pluginId: string, definition?: PluginDefinition, options?: Omit<Parameters<PluginRuntimeApi["upgrade"]>[0], "install_id" | "definition" | "deployment">): Promise<PluginSupervisorState> {
-    return this.#changeVersion(pluginId, definition, false, options);
-  }
-
-  async rollback(pluginId: string, definition: PluginDefinition): Promise<PluginSupervisorState> {
-    return this.#changeVersion(pluginId, definition, true);
-  }
-
-  async #changeVersion(pluginId: string, definition: PluginDefinition | undefined, rollbackCode: boolean, options?: Parameters<PluginSupervisor["upgrade"]>[2]): Promise<PluginSupervisorState> {
     const { grants, assertCurrent, previousManifest } = options ?? {};
     assertCurrent?.();
     const prior = this.#entries.get(pluginId), entry = definition ? { ...prior, definition: platformDefinition(definition) } : prior;
-    // A switched-off install is not registered after a Host restart: the target stands in for its entry, and an
-    // answer about a plugin nobody registered is not remembered.
     const refuse = (installId: string | null, code: string, message: string): PluginSupervisorState => prior
       ? this.#fail(pluginId, installId, code, message) : { plugin_id: pluginId, status: "failed", install_id: installId, code, message };
     if (!entry) return refuse(null, "plugin_unknown", "没有登记过这个插件");
@@ -449,21 +435,15 @@ export class PluginSupervisor implements PluginHostLifecycle {
     const current = this.#runtime.list().find(record => record.plugin_id === pluginId
       && record.state !== "uninstalled");
     if (!current) return refuse(null, "plugin.definition_missing", "找不到当前安装版本");
-    // Switching a plugin off and on is the person's call: new content moves the installation and never starts it.
     const off = current.state === "disabled";
     if (!prior && !off) return refuse(null, "plugin_unknown", "没有登记过这个插件");
     if (this.#revoked.has(pluginId) && !off) return { plugin_id: pluginId, status: "failed", install_id: current.install_id, code: "plugin.revoked", message: "插件的停用还没有完成，请稍后再试" };
     const activeContract = this.#contracts.get(pluginId);
-    // Keep the candidate registered after a failed attempt so the same update
-    // can be retried. The active contract is switched for startup validation,
-    // then restored below if Runtime resumes the old implementation.
     this.#entries.set(pluginId, entry);
     this.#contracts.set(pluginId, candidateContract);
     try {
-      await persistReleaseArtifact(entry, this.#owns, this.#releaseArtifacts, assertCurrent);
       assertCurrent?.();
-      // A version switched off is not started; any other is started with what the person confirmed for it.
-      const move = () => rollbackCode ? this.#runtime.rollback({ install_id: current.install_id, definition: entry.definition }) : this.#runtime.upgrade({
+      const move = () => this.#runtime.upgrade({
         install_id: current.install_id,
         definition: entry.definition,
         deployment: entry.deployment ?? "local",
@@ -476,19 +456,15 @@ export class PluginSupervisor implements PluginHostLifecycle {
       return this.#running(pluginId, receipt.install);
     } catch (error) {
       const failure = { plugin_id: pluginId, status: "failed" as const, install_id: current.install_id, code: safeCode(error), message: safeMessage(error) };
-      const recovered = this.#runtime.get(current.install_id), active = this.#states.get(pluginId);
-      // The failed attempt did not move the installation, so the old implementation, running or not, keeps its own
-      // event declarations; only the candidate entry stays registered for a retry.
-      const restored = sameRelease(recovered, current);
-      if (restored) { if (activeContract) this.#contracts.set(pluginId, activeContract); else this.#contracts.delete(pluginId); }
-      else { this.#activeEntries.set(pluginId, { ...entry, grants: recovered.grants }); this.#grants.set(pluginId, Object.freeze([...recovered.grants])); }
-      assertCurrent?.();
-      if (off) { if (!prior) this.#entries.delete(pluginId); return failure; } // still switched off, as the person left it
-      if (!this.#revoked.has(pluginId) && recovered.state === "running" && active?.status === "running" && active.install_id === current.install_id) {
-        // Return the failed upgrade operation to its caller without marking the restored old implementation unhealthy.
-        // Host routes and views continue to use it, and the unchanged candidate remains available for retry.
-        return failure;
+      const after = this.#runtime.get(current.install_id);
+      if (sameRelease(after, current)) {
+        if (activeContract) this.#contracts.set(pluginId, activeContract); else this.#contracts.delete(pluginId);
+      } else {
+        this.#activeEntries.set(pluginId, { ...entry, grants: after.grants });
+        this.#grants.set(pluginId, Object.freeze([...after.grants]));
       }
+      assertCurrent?.();
+      if (off) { if (!prior) this.#entries.delete(pluginId); return failure; }
       return this.#fail(pluginId, current.install_id, failure.code, failure.message);
     }
   }
@@ -568,7 +544,6 @@ export class PluginSupervisor implements PluginHostLifecycle {
     try {
       if (installId === null) {
         if (entry.definition.execution === "sandbox" && !this.#owns(entry.definition) && entry.grants === undefined) throw new Error("生成插件必须先确认安装权限，不能自动授予全部必需权限");
-        await persistReleaseArtifact(entry, this.#owns, this.#releaseArtifacts, assertCurrent);
         assertCurrent?.();
         const installed = this.#runtime.install(startInstallInput(entry, this.#runtime.list(), pluginId => this.#entries.get(pluginId) ?? this.#peerSources?.(pluginId), this.#owns));
         installId = installed.install.install_id;

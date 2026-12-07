@@ -45,16 +45,13 @@ export function createPagesPlugin(): PluginDefinition {
     const model = context.services?.model;
     const ports: PagesActionPorts = { ...stores,
       readFixedVersion: (id, version) => readFixedVersion(artifacts, id, version),
-      ...(database.transactionProjectRow && artifacts.join ? {
-        async promote(id, goalId, caller) {
-          await caller.beforeEffect();
-          const result = await promotePagesDocument(database, artifacts, partition, id, goalId);
-          const changes = new PagesChanges();
-          changes.record("document", result.document.id);
-          changes.publish(context.services?.ui, caller);
-          return result;
-        },
-      } : {}),
+      async promote(id, goalId, caller) {
+        const result = await promotePagesDocument(database, artifacts, partition, id, caller, goalId);
+        const changes = new PagesChanges();
+        changes.record("document", result.document.id);
+        changes.publish(context.services?.ui, caller);
+        return result;
+      },
       modelAvailability: (): ActionAvailability => model?.availability() ?? { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型，再使用写作助手" },
       ...(model ? { complete: async (prompt, options) => { await options.beforeDispatch?.(); return model.complete(prompt, { signal: options.signal }); } } : {}),
       prepareImport: (files, caller) => prepareImport(context.services?.materials, files, caller),

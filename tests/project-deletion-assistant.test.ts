@@ -93,6 +93,7 @@ test("a Home without an Assistant library has nothing to clear and gets none", a
   assert.equal(await purgeAssistantProject(home, "project-gone"), 0);
   const { existsSync } = await import("node:fs");
   assert.equal(existsSync(join(home, "assistant")), false);
+  assert.equal(existsSync(join(home, "home")), false);
 });
 
 function reply(text: string): Response {

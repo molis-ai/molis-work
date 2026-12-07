@@ -117,7 +117,10 @@ export class ArtifactsService<
     return versionConsumptionCompatibility(this.requireVersion(projectId, reference), supportedTypes);
   }
 
-  registerVersion(input: Parameters<FixedVersionCommandApi<R, I>["registerVersion"]>[0]): FixedVersionResult<R> {
+  registerVersion(
+    input: Parameters<FixedVersionCommandApi<R, I>["registerVersion"]>[0],
+    options?: { beforeCommit?: () => void },
+  ): FixedVersionResult<R> {
     const normalized = declaredOnly(normalizeRegistration<R>(input, { library: this.#repository.tables.library, readOwner: (owner, scope) => this.#repository.readOwner(owner, scope) }), this.options.declared, this.kind);
     return this.#repository.immediate(() => {
       const globalIdentity = this.#repository.getIdentityById(normalized.artifact_id);
@@ -201,6 +204,7 @@ export class ArtifactsService<
         },
         at,
       });
+      options?.beforeCommit?.();
       return { artifact: record, observed_event_cursor: observedEventCursor, replayed: false };
     });
   }

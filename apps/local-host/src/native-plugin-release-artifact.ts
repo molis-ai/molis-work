@@ -1,87 +1,9 @@
-import { build } from "esbuild";
-import { dirname } from "node:path";
-import { fileURLToPath } from "node:url";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { definitionOrigin, pluginLocaleFilePaths, pluginLocaleReader, type PluginLocaleRead, type PluginSupervisorEntry } from "@molis-ai/molis-work-plugin-runtime";
+import { definitionOrigin, pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { homeExtensionHost, standaloneExtensionHost } from "./extension-host/home-extension-host.js";
 import { builtinCodeDefinition } from "./installed-code-definition.js";
 import { registeredPluginLocaleFiles } from "./registered-plugin-files.js";
-
-interface NativeReleaseBundle {
-  schema_version: 1;
-  export_name: string;
-  module_source: string;
-}
-
-/**
- * Preserve a trusted built-in factory without capturing project ports or data.
- * Its implementation is bundled as one ESM module in the same project's
- * Runtime database; the Host injects the current ports again when restoring it.
- */
-export function nativePluginReleaseArtifact<TFactory>(
-  packageName: string,
-  exportName: string,
-  restore: (factory: TFactory, read: PluginLocaleRead) => PluginDefinition,
-  words?: { manifest: PluginManifest; read: PluginLocaleRead },
-): NonNullable<PluginSupervisorEntry["releaseArtifact"]> {
-  const wrapper = `export { ${exportName} as __native_plugin_factory } from ${JSON.stringify(packageName)};`;
-  return {
-    async capture() {
-      const result = await build({
-        stdin: {
-          contents: wrapper,
-          resolveDir: dirname(fileURLToPath(import.meta.url)),
-          sourcefile: "native-plugin-release.mjs",
-          loader: "js",
-        },
-        absWorkingDir: dirname(fileURLToPath(import.meta.url)),
-        bundle: true,
-        write: false,
-        format: "esm",
-        platform: "node",
-        packages: "bundle",
-        target: "node24",
-        // Bundled CommonJS can still require Node builtins. Resolve those inside the
-        // archived ESM module without consulting the current installation's packages.
-        banner: { js: `function require(id) {
-          const builtin = process.getBuiltinModule(id);
-          if (builtin === undefined) throw new Error("Native plugin release cannot load " + id);
-          return builtin;
-        }` },
-      });
-      const output = result.outputFiles[0]?.text;
-      if (!output) throw new Error("Native 插件发行物构建没有输出代码");
-      // Archive the selected release's files in the trusted module source. The saved release envelope stays the same.
-      const files = words && Object.fromEntries(pluginLocaleFilePaths(words.manifest).map(path => {
-        const content = words.read(path);
-        if (content === null) throw new Error(`插件发行物缺少 ${path}`);
-        return [path, content];
-      }));
-      const module_source = files && Object.keys(files).length ? output + "\nexport const __native_plugin_locales = " + JSON.stringify(files) + ";\n" : output;
-      const bundle: NativeReleaseBundle = { schema_version: 1, export_name: exportName, module_source };
-      return JSON.stringify(bundle);
-    },
-    async restore(value) {
-      let bundle: NativeReleaseBundle;
-      try {
-        bundle = JSON.parse(value) as NativeReleaseBundle;
-      } catch {
-        throw new Error("Native 插件发行物无法解析");
-      }
-      if (bundle.schema_version !== 1 || bundle.export_name !== exportName || !bundle.module_source.trim()) {
-        throw new Error("Native 插件发行物格式与工厂不匹配");
-      }
-      const imported = await import(`data:text/javascript;base64,${Buffer.from(bundle.module_source).toString("base64")}`) as {
-        __native_plugin_factory?: TFactory;
-        __native_plugin_locales?: Readonly<Record<string, string>>;
-      };
-      if (typeof imported.__native_plugin_factory !== "function") throw new Error("Native 插件工厂未导出");
-      const files = imported.__native_plugin_locales ?? {};
-      return restore(imported.__native_plugin_factory, path => Object.hasOwn(files, path) ? files[path]! : null);
-    },
-  };
-}
 
 /** The definition objects the Host's code registered from its build's plugin registry, by identity (`HOST_CODE_OWNERS.owns`). */
 const registered = new WeakSet<PluginDefinition>();

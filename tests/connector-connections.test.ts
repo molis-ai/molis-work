@@ -356,7 +356,7 @@ test("D0104 protocol metadata and target origin commit together and notify only 
 test("D0276 pure connection and authorization queries leave absent and empty registry files untouched", () => {
   const home = mkdtempSync(join(tmpdir(), "connector-read-only-"));
   try {
-    const path = homeSqlitePath(home, "connectors");
+    const path = homeSqlitePath(home, "home");
     assert.deepEqual(listConnectorConnectionViews(home), []);
     assert.equal(connectorAuthorizationStatus(home, "not-created"), null);
     assert.throws(() => withConnectorConnections(home, store => store.require("missing"), "required"), { code: "connector.connection.not_found" });

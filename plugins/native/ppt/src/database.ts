@@ -25,6 +25,4 @@ const PPT_SCHEMA = `
  * its project; deleting a project takes its whole library. A pinned version is recorded on the deck it came from.
  */
 export const PPT_DATABASE: PartitionPluginDatabaseDeclaration = { deletion: { label: { key: "ppt.project-deletion.data" }, order: 40 }, version: 1,
-  read_permission: "ppt:read", write_permission: "ppt:write", schema: PPT_SCHEMA,
-  pinned_rows: { table: "presentations", id_column: "id", version_column: "version", artifact_id_column: "artifact_id",
-    artifact_version_column: "artifact_version", write_columns: ["updated_at"], pending_column: "publication_pending_json" } };
+  read_permission: "ppt:read", write_permission: "ppt:write", schema: PPT_SCHEMA };

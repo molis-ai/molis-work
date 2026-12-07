@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { currentCallId } from "@molis-ai/molis-work-kernel";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -7,8 +6,9 @@ import type { ConnectorConnectionRecord } from "@molis-ai/molis-work-contracts/s
 import type { ObservationOwnerSourceClass } from "@molis-ai/molis-work-contracts/services/observation";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 import type { IntegrationSourceBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { homeSqlitePath, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { createSourceAccountClient, type PluginConnectionTarget, type PluginConnectorPort } from "@molis-ai/molis-work-plugin-runtime";
+import { hasConnectorsStore } from "./connectors-store.js";
 import { lastConnectorCheck, withConnectorConnections } from "./connector-connection-store.js";
 import { withConnectorRequest } from "./connector-lifecycle.js";
 import { sourceAccountRequests, targetScope, type PluginConnectionsPortOptions } from "./connector-plugin-requests.js";
@@ -140,7 +140,7 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions): 
       // Pullable as the account source pulls it: the source integration whose id is the service's (the slot), not merely one for that service.
       const pullable = new Set(registry.listIntegrations("source").filter(entry => entry.declaration.integration_id === entry.declaration.service_id)
         .map(entry => entry.declaration.service_id));
-      const bound = existsSync(homeSqlitePath(home, "connectors"))
+      const bound = hasConnectorsStore(home)
         ? withConnectorConnections(home, store => new Set(service_ids.filter(id => pullable.has(id) && store.list(id).some(row => row.enabled
           && supportsAccountSource(row) && shownState(home, row, store.state(row), lastConnectorCheck(store, row.connection_id)) === "connected"))), true) ?? new Set<string>()
         : new Set<string>();
@@ -200,7 +200,7 @@ function recordPull(home: string, target: PluginConnectionTarget, connectionId: 
 /** The connection bound to this record's slot, when it can be used as it is: of the slot's service, enabled, connected. */
 function accountOf(home: string, target: PluginConnectionTarget): ConnectorConnectionRecord | null {
   // A Home that has never saved an account has bound nothing; reading must not create its registry.
-  if (!existsSync(homeSqlitePath(home, "connectors"))) return null;
+  if (!hasConnectorsStore(home)) return null;
   return withConnectorConnections(home, store => {
     const connection = store.binding(targetScope(target), target.plugin_id, target.slot_id);
     return connection && connection.service_id === target.service_id && connection.enabled && !connection.disconnected_at

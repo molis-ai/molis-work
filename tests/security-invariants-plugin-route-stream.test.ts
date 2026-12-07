@@ -63,21 +63,21 @@ test("S-03 W5-01-STREAM-02 oversized body is refused before streaming or running
   assert.equal(probe.requests.length, 1, "the oversized request never entered the route");
 });
 
-for (const overflow of ["line", "count", "total"] as const) {
-  test(`S-03 W5-01-STREAM-03 ${overflow} progress overflow cancels and produces exactly one error`, { timeout: 60_000 }, async t => {
-    const probe = streamProbe("project"); let cancelled = false;
+for (const scenario of ["line", "count", "total"] as const) {
+  test(`W5-01-STREAM-03 ${scenario} large progress streams cleanly under back-pressure and still delivers the result (decision 70)`, { timeout: 60_000 }, async t => {
+    const probe = streamProbe("project"); let cancelledDuring = false;
+    const count = scenario === "line" ? 1 : scenario === "total" ? 18 : 10_001;
     probe.behavior.route = async request => {
-      request.execution!.signal!.addEventListener("abort", () => { cancelled = true; }, { once: true });
-      const event = { stage: "working", progress: 0.5, text_delta: overflow === "line" ? "x".repeat(65_536) : overflow === "total" ? "x".repeat(60_000) : "" };
-      for (let index = 0; index < (overflow === "line" ? 1 : overflow === "total" ? 18 : 10_001); index++) request.emit!(event);
-      return { status: 200, body: { shouldNotAppear: true } };
+      const event = { stage: "working", progress: 0.5, text_delta: scenario === "line" ? "x".repeat(65_536) : scenario === "total" ? "x".repeat(60_000) : "" };
+      for (let index = 0; index < count; index++) request.emit!(event);
+      cancelledDuring = request.execution!.signal!.aborted;
+      return { status: 200, body: { streamed: count } };
     };
     const { request } = await servePartition(t, [probe.definition], {}, "Stream project");
     const lines = await streamLines(await request(`/api/plugins/${probe.id}/direct`, { method: "POST", body: {} }));
-    assert.equal(cancelled, true);
-    assert.equal(lines.filter(line => line.type !== "progress").length, 1);
-    assert.equal(lines.at(-1)?.code, "actions.output_invalid");
-    assert.equal(lines.at(-1)?.type, "error");
+    assert.equal(cancelledDuring, false);
+    assert.equal(lines.filter(line => line.type === "progress").length, count);
+    assert.deepEqual(lines.at(-1), { type: "result", result: { streamed: count } });
   });
 }
 

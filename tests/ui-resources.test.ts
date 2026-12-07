@@ -239,19 +239,19 @@ test("FSS-34 the same Workbench build discovers and serves a language added only
   } finally { rmSync(scratch, { recursive: true, force: true }); }
 });
 
-test("FSS-34 a platform language descriptor refuses malformed or unknown values", () => {
+test("FSS-34 a platform language descriptor refuses malformed values while ignoring unknown fields and format_version", () => {
   const row = { tag: "en", html_lang: "en", intl: "en-US", direction: "ltr", name: "English" };
   const catalog = { format_version: 1, default: "en", languages: [row] };
+  assert.ok(parseUiLanguageCatalog(JSON.stringify({ ...catalog, format_version: 2 })).ok);
+  assert.ok(parseUiLanguageCatalog(JSON.stringify({ ...catalog, path: "unregistered" })).ok);
+  assert.ok(parseUiLanguageCatalog(JSON.stringify(catalog).padEnd(70_000)).ok);
   for (const [source, code] of [
-    [JSON.stringify({ ...catalog, format_version: 2 }), "ui.file_format_version"],
-    [JSON.stringify({ ...catalog, path: "unregistered" }), "ui.file_unknown_field"],
     [JSON.stringify({ ...catalog, default: "fr" }), "ui.language_default"],
     [JSON.stringify({ ...catalog, languages: [row, row] }), "ui.language_tag"],
     [JSON.stringify({ ...catalog, languages: [{ ...row, tag: "../en" }] }), "ui.language_tag"],
     [JSON.stringify({ ...catalog, languages: [{ ...row, intl: "zz-ZZ" }] }), "ui.language_intl"],
     [JSON.stringify({ ...catalog, languages: [{ ...row, direction: "auto" }] }), "ui.language_direction"],
     [JSON.stringify({ ...catalog, languages: [{ ...row, name: "<English>" }] }), "ui.language_name"],
-    [" ".repeat(70_000), "ui.file_too_large"],
   ]) {
     const parsed = parseUiLanguageCatalog(source);
     assert.ok(!parsed.ok && parsed.problems.some(problem => problem.code === code), code);

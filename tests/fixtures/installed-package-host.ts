@@ -5,14 +5,15 @@ import { createServer, request as httpRequest, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginUninstallTarget } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { PluginRuntime, PluginSupervisor, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
+import { PluginRuntime, PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
 import { DEMO_PROJECT_ID, HomeConsentLedger, MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, handlePluginTrustHttp, molisWorkHostProjectReference,
-  pluginControlActions, pluginInstallActions, recordShippedEnabledConsentAtHome, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+  pluginControlActions, pluginInstallActions, readPartitionPrivateValues, recordShippedEnabledConsentAtHome, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { PACKAGE_PLUGIN_ID } from "./code-package.js";
 
@@ -117,7 +118,7 @@ export async function installedPackageHost(options: { catalog?: boolean } = {}) 
     const view = (await host.actionClient(reference).discover(caller)).find(item => item.capability_id === `fixture.${name}`);
     return view && { capability_id: view.capability_id, version: view.version, provider_id: view.provider_id };
   };
-  const data = (installId: string) => host.withProject(reference, runtime => new SqlitePluginPrivateStorage(runtime.store.db).snapshotInstallationData(installId));
+  const data = (installId: string) => host.withProject(reference, () => readPartitionPrivateValues(partitionRoot(home, reference.project_id), installId, home));
   return { home, reference, install, control, plugins, operation, data, ledger: new HomeConsentLedger(home), person,
     get host() { return host; }, get client() { return host.actionClient(reference); },
     async reopen() { await host.close(); host = open(); },

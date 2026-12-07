@@ -167,7 +167,7 @@ async function platform(t: TestContext) {
   });
   const plugin = probe(), subscriber = listener(() => plugin.services());
   // The ids are not in the Host's catalog, so the Home reads what they declare from the release each install keeps (A3).
-  const hosted = (definition: PluginDefinition) => ({ definition: registerHostCode(definition), releaseArtifact: { capture: () => "export {}", restore: () => definition } });
+  const hosted = (definition: PluginDefinition) => ({ definition: registerHostCode(definition) });
   assert.deepEqual((await running.start([hosted(withLibrary(plugin.definition, DATABASE)), hosted(subscriber.definition)])).running.toSorted(), [LISTENER, ID].toSorted());
   const written = (target: Target, name: string): boolean => {
     const services = plugin.services();

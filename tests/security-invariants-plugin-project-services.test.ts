@@ -175,7 +175,7 @@ function probe(short: string, grants: readonly string[], subjects: readonly stri
 }
 
 /** A start that keeps its build in the release archive, as every shipped plugin's does: the merged Attention read trusts only that Manifest. */
-const archived = (definition: PluginDefinition) => ({ definition, releaseArtifact: { capture: () => "export {}", restore: () => definition } });
+const archived = (definition: PluginDefinition) => ({ definition });
 
 /** Per-plugin partition platforms over one project, with all probes started in their own isolated partition libraries. */
 async function platform(t: TestContext, options: { readonly permissionService?: true } = {}) {

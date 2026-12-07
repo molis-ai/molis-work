@@ -380,7 +380,7 @@ async function heldEvents(reader: ActionCallContext, client: ActionClient, scope
         const waiting = mapping?.attention === "needs_decision" || mapping?.attention === "needs_acceptance";
         if (!waiting && !due && !happened) return [];
         const placement = waiting ? "active" : happened && !due ? "occurred" : "today";
-        return [{ event_id: `held:${entry.subject.id}`, subject: entry.subject, title: (text(roles.title) ?? entry.subject.id).slice(0, 1000), summary: "", content: "", facts: [],
+        return [{ event_id: `held:${entry.subject.id}`, subject: entry.subject, title: text(roles.title) ?? entry.subject.id, summary: "", content: "", facts: [],
           category: "personal", placement, occurred_at: happened ?? due ?? window.now, ...(due ? { scheduled_at: due } : {}), ...(mapping ? { state: mapping.ring } : {}),
           needs_attention: waiting, open: null, id: JSON.stringify([view.provider.provider_id, view.capability_id, entry.subject.kind, entry.subject.id]),
           source: referenceOf(view), origin: { surface: "mainline", title: kind, icon: "item" } }];
@@ -495,6 +495,6 @@ function withArrangePermission(caller: ActionCallContext): ActionCallContext {
  */
 export async function openObject(caller: ActionCallContext, client: ActionClient, request: ObjectOpenRequest): Promise<ObjectOpenResult> {
   const { context } = await resolveActionSubject(client, caller, request.subject);
-  const title = context.title.trim().slice(0, 1000) || request.subject.id.slice(0, 1000);
+  const title = context.title.trim() || request.subject.id;
   return { subject: context.subject, title, target: context.open ? { kind: "item", surface: context.open.surface, id: context.open.id, title, label: uiText.text("workbench.mainline.open") } : null };
 }

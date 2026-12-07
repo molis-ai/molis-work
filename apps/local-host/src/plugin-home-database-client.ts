@@ -1,6 +1,6 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { realpathSync } from "node:fs";
-import { LocalSqliteJournal, nativeSqliteOwnerBoundary, snapshotFileStat, sqliteBaselineTriggers, type LibraryTransactionHooks, type SqliteDatabase } from '@molis-ai/molis-work-storage';
+import { LocalSqliteJournal, nativeSqliteOwnerBoundary, sqliteBaselineTriggers, type LibraryTransactionHooks, type SqliteDatabase } from '@molis-ai/molis-work-storage';
 import { pluginSyncLibraryManifest, pluginSyncBusinessRecord, pluginSyncDatabaseDeclaration, pluginSyncTriggers, bindPluginSyncProject } from './plugin-sync-database.js';
 import { pluginSyncForVerifiedLibrary } from './plugin-sync-verified-library.js';
 import type { ReplicaDatabase } from '@molis-ai/molis-work-storage';
@@ -16,10 +16,6 @@ import { pluginDatabaseClient } from "./plugin-database-client.js";
 import { projectJournalBinding } from "./plugin-project-journal.js";
 import { readPluginApprovalOutcomeRecord } from "./project-approval-sync-links.js";
 import { persistProjectReview, prepareProjectReview, recordConsumedDecision } from "./project-review-commit.js";
-import { pinnedArtifactRoot, type ProjectArtifactRoot } from "./plugin-artifact-root.js";
-import type { ArtifactHomeLibrary } from "./plugin-artifact-row-library.js";
-import { artifactRowReplication } from "./plugin-artifact-row-sql.js";
-import { openHomePluginLibrary } from "./plugin-database.js";
 import { openPartitionPluginLibrary, type PartitionPluginScope } from "./partition-plugin-assembly.js";
 import { overviewWriteJoiner, partitionOverviewLibraries } from "./partition-platform-services.js";
 import { attentionChanged } from "./attention-changes.js";
@@ -28,26 +24,10 @@ import { attentionChanged } from "./attention-changes.js";
 export interface OpenedPluginDatabase {
   client: PluginDatabase;
   sync?: ReturnType<typeof pluginSyncForVerifiedLibrary>;
-  artifactRows?: ArtifactHomeLibrary;
   contextLedger?: { readonly reader: ContextLedgerDatabase; readonly writer: ContextLedgerDatabase };
   /** Highest journal sequence written in this partition library's `events` table, or `0` when absent or closed. */
   journalCursor?(): number;
   close(): void;
-}
-
-/**
- * A Home-level plugin's library, `<Home>/libraries/<plugin_uuid>.db`. The Host owns both connections; read calls use SQLite read-only
- * enforcement, not only a SQL keyword filter. The UUID is the one the Host started the plugin under. The rules every call follows are the
- * client's (`pluginDatabaseClient`), the same as in a partition's library.
- */
-export function openPluginDatabase(home: string, pluginUuid: string, declaration: PluginDatabaseDeclaration, authorize: (permission: string) => void,
-  instance: PluginInstance, manifest?: PluginManifest): OpenedPluginDatabase {
-  authorize("storage:private");
-  const business = manifest?.databases?.home;
-  const connections = openHomePluginLibrary(home, pluginUuid, declaration);
-  try { connections.writer.exec("PRAGMA busy_timeout = 1000;"); } catch (error) { connections.close(); throw error; }
-  return libraryServices({ home, declaration, business, writer: connections.writer, reader: connections.reader, root: undefined, manifest, authorize, instance,
-    close: connections.close });
 }
 
 /**
@@ -63,7 +43,6 @@ export function openPartitionPluginDatabase(scope: PartitionPluginScope, home: s
   if (!business) throw new Error(`插件 ${manifest.plugin_uuid} 没有申报分区独立库`);
   authorize("storage:private");
   const realHome = home === null ? null : realpathSync(home);
-  const root = pinnedArtifactRoot(business, business.pinned_rows, manifest.plugin_uuid);
   const declaration = pluginSyncDatabaseDeclaration(manifest, business);
   const path = scope.libraryPath();
   scope.assertOwnPath(path);
@@ -78,7 +57,7 @@ export function openPartitionPluginDatabase(scope: PartitionPluginScope, home: s
   const changed = overviewChanged ? (hooks: Pick<LibraryTransactionHooks, "beforeCommit" | "afterCommit">) => {
     overviewChanged(hooks);
   } : undefined;
-  return libraryServices({ home: realHome, declaration, business, writer: connections.writer, reader: connections.reader, root, path,
+  return libraryServices({ home: realHome, declaration, business, writer: connections.writer, reader: connections.reader,
     partitionId: scope.partition_id, actorId, projectDb, manifest, authorize, instance, close: connections.close,
     ...(changed ? { changed } : {}), committed: () => attentionChanged(scope.partition_id) });
 }
@@ -97,14 +76,14 @@ function ledgerDatabaseAdapter(db: ReturnType<typeof openReadOnlyHomeSqlite>): C
 function libraryServices(options: {
   home: string | null; declaration: PluginDatabaseDeclaration; business: PluginDatabaseDeclaration | undefined;
   writer: ReturnType<typeof openReadOnlyHomeSqlite>; reader: ReturnType<typeof openReadOnlyHomeSqlite>;
-  root: ProjectArtifactRoot | undefined; path?: string; partitionId?: string; actorId?: string; projectDb?: SqliteDatabase; manifest: PluginManifest | undefined;
+  partitionId?: string; actorId?: string; projectDb?: SqliteDatabase; manifest: PluginManifest | undefined;
   authorize: (permission: string) => void; instance: PluginInstance; close(): void;
   /** Told of every statement that changed rows, inside the transaction, with its hooks; never fails the write. */
   changed?(hooks: Pick<LibraryTransactionHooks, "beforeCommit" | "afterCommit">): void;
   /** Told after a transaction that changed rows committed (WLN-27); never fails the write. */
   committed?(): void;
 }): OpenedPluginDatabase {
-  const { home, declaration, business, writer, reader, root, manifest, authorize, instance } = options;
+  const { home, declaration, business, writer, reader, manifest, authorize, instance } = options;
   let closed = false;
   try {
     const triggers = manifest && business ? pluginSyncTriggers(writer as ReplicaDatabase, pluginSyncDatabaseDeclaration(manifest, business), manifest, business.schema) : new Map<string, string>();
@@ -174,24 +153,15 @@ function libraryServices(options: {
       ...(options.partitionId === undefined ? {} : { projectId: options.partitionId }),
       ...(projectDb ? { approvalDb: projectDb as unknown as ReplicaDatabase } : {}),
       inTransaction: () => writer.isTransaction, assertActive, authorize, guard: () => {}, perform: writes}) : undefined;
-    const artifactRows = home !== null && root && manifest && business && options.path !== undefined && options.partitionId !== undefined
-      ? artifactRowLibrary(home, options.path, business, root, triggers, manifest, options.partitionId) : undefined;
     const journalCursor = journal && options.partitionId !== undefined
       ? () => {
         if (closed) return 0;
         try { return new LocalSqliteJournal(reader).eventCursor(options.partitionId!); } catch { return 0; }
       }
       : undefined;
-    return { client, ...(sync ? {sync} : {}), ...(artifactRows ? { artifactRows } : {}), ...(contextLedger ? { contextLedger } : {}),
+    return { client, ...(sync ? {sync} : {}), ...(contextLedger ? { contextLedger } : {}),
       ...(journalCursor ? { journalCursor } : {}),
       close() { if (!closed) { closed = true; options.close(); } },
     };
   } catch (error) { options.close(); throw error; }
-}
-
-function artifactRowLibrary(home: string, path: string, declaration: PluginDatabaseDeclaration, root: ProjectArtifactRoot,
-  triggers: ReadonlyMap<string, string>, manifest: PluginManifest, partitionId: string): ArtifactHomeLibrary {
-  return { home, path, pluginUuid: manifest.plugin_uuid, identity: snapshotFileStat(path), root, triggers, version: declaration.version,
-    readPermission: declaration.read_permission, writePermission: declaration.write_permission, partition_id: partitionId,
-    replication: artifactRowReplication(manifest, declaration, root.declaration.table) };
 }

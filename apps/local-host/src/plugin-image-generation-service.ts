@@ -2,10 +2,9 @@ import { pluginErrors, type PluginDefinition, type PluginImageGenerationClient, 
 import { createPluginImageGenerationClient, type PluginImageGenerationDispatch, type PluginImageGenerationPort } from "@molis-ai/molis-work-plugin-runtime";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
 import { inferenceServiceUnavailableReason, isDispatchRefusal } from "@molis-ai/molis-work-service-agent-host";
-import { existsSync } from "node:fs";
-import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { createHash } from "node:crypto";
 import type { PluginPlatformHome } from "./home-side.js";
+import { hasConnectorsStore } from "./connectors-store.js";
 import { forgetConnectorPluginBindings, hasConnectorPluginBindings, withConnectorConnections } from "./connector-connection-store.js";
 import { withConnectorRequest } from "./connector-lifecycle.js";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
@@ -87,7 +86,7 @@ export function createPluginImageGenerationPort(home: string, namespace: string)
       store.assertTarget(connectionId, "image-api", base);
       store.bind({ scopeId: "home", pluginId: namespace, slotId: target.slot_id, serviceId: "image-api", connectionId });
     }),
-    unbind: slotId => { if (existsSync(homeSqlitePath(home, "connectors"))) withConnectorConnections(home, store => store.unbind("home", namespace, slotId)); },
+    unbind: slotId => { if (hasConnectorsStore(home)) withConnectorConnections(home, store => store.unbind("home", namespace, slotId)); },
     generate: (request, dispatch) => generate(home, namespace, request, dispatch),
   };
 }

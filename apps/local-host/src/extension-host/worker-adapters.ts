@@ -6,7 +6,7 @@
  *
  * Bundled into the worker: nothing but this directory.
  */
-import type { ExtensionHostDatabaseBridge, ExtensionHostProjectRowTransaction, ExtensionHostTransaction } from "./database-bridge-types.js";
+import type { ExtensionHostDatabaseBridge, ExtensionHostTransaction } from "./database-bridge-types.js";
 import { sendHandlesAs } from "./marshal.js";
 
 /** Maps frozen worker-side transaction / row handle objects back to their opaque Host-issued tokens without adding enumerable keys. */
@@ -36,7 +36,7 @@ function routeControlHandle(bridged: Record<string, unknown>) {
 }
 
 function database(bridge: ExtensionHostDatabaseBridge) {
-  const { prepare, write, writeProjectRow, ...reads } = bridge;
+  const { prepare, write, ...reads } = bridge;
   return Object.freeze({
     ...reads,
     async transaction<T>(beforeEffect: () => Promise<void>, body: (transaction: unknown) => T): Promise<T> {
@@ -49,16 +49,6 @@ function database(bridge: ExtensionHostDatabaseBridge) {
       })));
       return result;
     },
-    ...(writeProjectRow ? {
-      async transactionProjectRow<T>(id: string, body: (row: unknown) => T): Promise<T> {
-        let result!: T;
-        await ownErrorsAsync(call => writeProjectRow(id, row => call(() => {
-          result = body(projectRowHandle(row));
-          if (thenable(result)) throw asyncRequired(result, "固定成果事务必须同步完成");
-        })));
-        return result;
-      },
-    } : {}),
   });
 }
 
@@ -71,18 +61,6 @@ function ownErrors(host: (call: <R>(code: () => R) => R) => void): void {
   let thrown: { readonly error: unknown } | undefined;
   try {
     host(code => {
-      try { return code(); } catch (error) { thrown = { error }; throw error; }
-    });
-  } catch (error) {
-    const copy = thrown && (error as { message?: unknown })?.message === (thrown.error as { message?: unknown })?.message;
-    throw copy ? thrown!.error : error;
-  }
-}
-
-async function ownErrorsAsync(host: (call: <R>(code: () => R) => R) => Promise<void>): Promise<void> {
-  let thrown: { readonly error: unknown } | undefined;
-  try {
-    await host(code => {
       try { return code(); } catch (error) { thrown = { error }; throw error; }
     });
   } catch (error) {
@@ -108,14 +86,5 @@ function transactionHandle(transaction: ExtensionHostTransaction) {
     },
   });
   handleTokens.set(handle, transaction.token);
-  return handle;
-}
-
-function projectRowHandle(row: ExtensionHostProjectRowTransaction) {
-  const handle = Object.freeze({
-    read: row.read,
-    compareAndSet: row.compareAndSet,
-  });
-  handleTokens.set(handle, row.token);
   return handle;
 }

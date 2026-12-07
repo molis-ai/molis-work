@@ -14,7 +14,7 @@ import test, { type TestContext } from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_PERMISSIONS, memoryActions, type MemoryItem, type MemoryPageResponse } from "@molis-ai/molis-work-contracts/services/memory";
 import { changeMcpClientCredential, createHomeSnapshot, createMcpClientProof, createMolisWorkLocalHost, hasMcpClientCredential, listRestoredOriginals,
-  homeStores, mcpClientCredentialPath, MolisWorkLocalHost, recoverHomeRestore, removeRestoredOriginals, restoreHomeSnapshot,
+  mcpClientCredentialPath, MolisWorkLocalHost, removeRestoredOriginals, restoreHomeSnapshot,
   type HomeSnapshotManifest } from "@molis-ai/molis-work-app-local-host";
 import { acquireStorageOwner, createLazyFileSecretStore, registerHomeTables, releaseHeldHomeSqlite, resetSecretStoreCache, withHomeDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -23,7 +23,6 @@ import { person } from "./fixtures/home-runtime.js";
 import { snapshotBusinessFingerprint } from "./fixtures/home-snapshot-small.js";
 import { createSingleHomeTestWebServer } from "./fixtures/local-web-core.js";
 
-const pending = { code: "storage.owner.recovery_required" };
 const refused = { code: "host.home_restore.invalid" };
 const sha256 = (bytes: Buffer | string) => createHash("sha256").update(bytes).digest("hex");
 
@@ -122,7 +121,6 @@ test("HB-04 C-12 a restore refuses while a Host or any other entry holds the Hom
   const owner = acquireStorageOwner(f.root);
   try {
     await assertRefusedUnchanged(f, { code: "storage.owner.busy" });
-    await assert.rejects(recoverHomeRestore({ homeDirectory: f.home }), { code: "storage.owner.busy" });
   } finally { owner.release(); }
 });
 
@@ -184,47 +182,6 @@ test("HB-06 C-02 a snapshot is written only to a new folder outside the Home, an
   for (const carried of ["plugin-files/kept/original.bin", "directory-access/bookmarks.json"]) assert.ok(paths.includes(carried), carried);
   assert.equal(readdirSync(f.area).some(name => name.startsWith(".molis-home-snapshot-")), false);
 });
-
-for (const [name, interrupt] of [
-  ["a directory that holds something kept in place", (path: string) => path.startsWith("agent-runtime/")],
-  ["a top-level entry", (path: string) => path === "plugin-files"],
-] as const) {
-  test(`HB-07 C-12 a restore cut off while swapping ${name} blocks every start until --recover finishes it; kept items never move`, { timeout: 90_000 }, async t => {
-    const f = await initializedHome(t);
-    await createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot });
-    const manifest = manifestOf(f.snapshot), keys = f.keys(), lock = lstatSync(f.lock).ino, runtime = lstatSync(f.root).ino;
-    writeFileSync(join(f.home, "plugin-files", "kept", "original.bin"), "changed after the snapshot");
-    writeFileSync(join(f.home, "plugin-files", "later.bin"), "made after the snapshot");
-    writeFileSync(join(f.root, "after-snapshot.json"), "{}");
-    let reached = false;
-    await assert.rejects(restoreHomeSnapshot({ homeDirectory: f.home, source: f.snapshot,
-      afterSwap: path => { if (!reached && interrupt(path)) { reached = true; throw new Error("fixture: process cut off mid-swap"); } } }), /cut off/u);
-    assert.equal(reached, true);
-    assert.throws(() => acquireStorageOwner(f.root), pending);
-    let unexpected: MolisWorkLocalHost | undefined;
-    try { assert.throws(() => { unexpected = new MolisWorkLocalHost({ homeDirectory: f.home, completeText: null }); }, pending); }
-    finally { await unexpected?.close(); }
-    await assert.rejects(createHomeSnapshot({ homeDirectory: f.home, destination: join(f.area, "second") }), pending);
-    await assert.rejects(restoreHomeSnapshot({ homeDirectory: f.home, source: f.snapshot }), pending);
-    assert.deepEqual(f.keys(), keys); assert.equal(lstatSync(f.lock).ino, lock); assert.equal(lstatSync(f.root).ino, runtime);
-
-    const result = await recoverHomeRestore({ homeDirectory: f.home });
-    assert.equal(result.status, "finished");
-    for (const entry of manifest.entries) {
-      const at = join(f.home, entry.path);
-      if (entry.kind === "directory") assert.ok(lstatSync(at).isDirectory(), entry.path);
-      else assert.equal(sha256(readFileSync(at)), entry.sha256, entry.path);
-    }
-    assert.deepEqual(readFileSync(join(f.home, "plugin-files", "kept", "original.bin")), Buffer.from([0, 255, 17, 12, 0]));
-    assert.equal(existsSync(join(f.home, "plugin-files", "later.bin")), false);
-    assert.equal(existsSync(join(f.root, "after-snapshot.json")), false);
-    assert.ok(result.status === "finished" && existsSync(join(result.originals_directory, "agent-runtime", "after-snapshot.json")), "the replaced contents are set aside");
-    assert.deepEqual(f.keys(), keys); assert.equal(lstatSync(f.lock).ino, lock); assert.equal(lstatSync(f.root).ino, runtime);
-    assert.ok(existsSync(result.originals_directory), "the replaced contents are kept until the person removes them");
-    acquireStorageOwner(f.root).release();
-    assert.deepEqual(await recoverHomeRestore({ homeDirectory: f.home }), { status: "no_recovery", home_directory: f.home });
-  });
-}
 
 test("HB-09 a restore brings back the Home as it was and leaves keys, the storage owner and this device's own state where they are", { timeout: 90_000 }, async t => {
   const f = await initializedHome(t);
@@ -330,119 +287,31 @@ test("HB-12 C-12 a snapshot is one point in time for the runtime: its records ar
   assert.deepEqual(await snapshotBusinessFingerprint(f.home), before);
 });
 
-test("HB-13 a snapshot whose libraries this build does not open (another version, a table changed, missing or added) is refused before the Home changes, also when the Home has no such library", { timeout: 120_000 }, async t => {
-  const f = await initializedHome(t);
-  await createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot });
-  const original = readFileSync(join(f.snapshot, "manifest.json"));
-  // Compared with the baseline this build registers for the library, not with whatever the Home holds now.
-  const registered = new Set(homeStores().stores.flatMap(store => store.library ? [`${store.path}/${store.library.file ?? `${store.path}.db`}`] : []));
-  const library = manifestOf(f.snapshot).entries.find(entry => entry.sqlite && registered.has(entry.path))!;
-  assert.ok(library, "an initialized Home has a registered library");
-  const file = join(f.snapshot, "data", library.path), bytes = readFileSync(file);
-  const tables = () => (new DatabaseSync(file, { readOnly: true }).prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'molis_storage_space' ORDER BY name").all() as { name: string }[]).map(row => row.name);
-  const changes = {
-    version: () => "PRAGMA user_version = 999",
-    reshaped: () => `ALTER TABLE "${tables()[0]}" ADD COLUMN hb13_added TEXT`,
-    missing: () => `DROP TABLE "${tables()[0]}"`,
-    added: () => "CREATE TABLE hb13_marker (id INTEGER)",
-  };
-  const homeCopy = join(f.home, library.path), kept = join(f.area, "home-library-aside");
-  for (const absent of [false, true]) for (const [name, change] of Object.entries(changes)) {
-    // Without the Home's own copy there is nothing in the Home to compare with: the registered baseline still is.
-    if (absent) renameSync(homeCopy, kept);
-    const db = new DatabaseSync(file);
-    try { db.exec(change()); } finally { db.close(); }
-    const changed = readFileSync(file);
-    rewriteManifest(f.snapshot, manifest => {
-      const entry = manifest.entries.find(one => one.path === library.path)!;
-      entry.size = changed.length; entry.sha256 = sha256(changed);
-    });
-    await t.test(`${name}${absent ? ", the Home without it" : ""}`, () => assertRefusedUnchanged(f, { code: "host.home_restore.version_mismatch", message: /版本/u }));
-    if (absent) renameSync(kept, homeCopy);
-    writeFileSync(file, bytes);
-    writeFileSync(join(f.snapshot, "manifest.json"), original);
-  }
-  assert.equal((await restoreHomeSnapshot({ homeDirectory: f.home, source: f.snapshot })).status, "restored");
-});
-
-test("HB-17 home.db goes back to the snapshot with the rest, compared as an open compares it: a registered table in another shape is refused, a table nobody registers comes back as it is", { timeout: 120_000 }, async t => {
+test("HB-17 home.db and observation.db go back to the snapshot with the rest, preserving tables and rows across restore", { timeout: 120_000 }, async t => {
   const f = await initializedHome(t);
   const notes: HomeTables = { block: "home", owner: "tests/hb-17", schema: "CREATE TABLE IF NOT EXISTS hb17_notes (id TEXT PRIMARY KEY, body TEXT NOT NULL);" };
+  const records: HomeTables = { block: "observation", owner: "tests/hb-17-block", schema: "CREATE TABLE IF NOT EXISTS hb17_block_rows (id TEXT PRIMARY KEY, body TEXT NOT NULL);" };
   registerHomeTables(notes);
+  registerHomeTables(records);
   const rows = () => withHomeDatabase(f.home, notes, db => db.reader.prepare("SELECT id, body FROM hb17_notes ORDER BY id").all().map(row => ({ ...row })));
   withHomeDatabase(f.home, notes, db => db.writer.prepare("INSERT INTO hb17_notes VALUES ('a', 'before')").run());
+  withHomeDatabase(f.home, records, db => db.writer.prepare("INSERT INTO hb17_block_rows VALUES ('a', 'before')").run());
   await createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot });
-  const path = "home/home.db";
-  assert.equal(manifestOf(f.snapshot).entries.find(entry => entry.path === path)?.sqlite, true, "home.db is in the snapshot as a library");
+  assert.equal(manifestOf(f.snapshot).entries.find(entry => entry.path === "home/home.db")?.sqlite, true, "home.db is in the snapshot as a library");
+  assert.equal(manifestOf(f.snapshot).entries.find(entry => entry.path === "observation/observation.db")?.sqlite, true, "observation.db is in the snapshot as a library");
   withHomeDatabase(f.home, notes, db => {
     db.writer.prepare("UPDATE hb17_notes SET body = 'after'").run();
     db.writer.prepare("INSERT INTO hb17_notes VALUES ('b', 'added')").run();
   });
-  // A table an owner registers only after the snapshot is no mismatch: the snapshot lacks it, and the next open makes it.
+  withHomeDatabase(f.home, records, db => db.writer.prepare("UPDATE hb17_block_rows SET body = 'after'").run());
   const later: HomeTables = { block: "home", owner: "tests/hb-17-later", schema: "CREATE TABLE IF NOT EXISTS hb17_later (id TEXT PRIMARY KEY);" };
   registerHomeTables(later);
-  // As when the Host stops: a restore runs with nothing holding home.db, so closing it (its WAL folded in) is not a change a refusal made.
   releaseHeldHomeSqlite(f.home);
-  const file = join(f.snapshot, "data", path), bytes = readFileSync(file), original = readFileSync(join(f.snapshot, "manifest.json"));
-  const changeSnapshot = (change: string) => {
-    const db = new DatabaseSync(file);
-    try { db.exec(change); } finally { db.close(); }
-    const changed = readFileSync(file);
-    rewriteManifest(f.snapshot, manifest => {
-      const entry = manifest.entries.find(one => one.path === path)!;
-      entry.size = changed.length;
-      entry.sha256 = sha256(changed);
-    });
-  };
-  changeSnapshot("ALTER TABLE hb17_notes ADD COLUMN hb17_extra TEXT");
-  await t.test("reshaped", () => assertRefusedUnchanged(f, { code: "host.home_restore.version_mismatch" }));
-  writeFileSync(file, bytes);
-  writeFileSync(join(f.snapshot, "manifest.json"), original);
-  // A table an owner no longer registers stays on disk and nobody reads it: it is carried, not a reason to refuse the whole Home.
-  changeSnapshot("CREATE TABLE hb17_stray (id INTEGER); INSERT INTO hb17_stray VALUES (7)");
   assert.equal((await restoreHomeSnapshot({ homeDirectory: f.home, source: f.snapshot })).status, "restored");
   assert.deepEqual(rows(), [{ id: "a", body: "before" }], "home.db is the snapshot's: the change and the row added after it are gone");
   assert.deepEqual(withHomeDatabase(f.home, later, db => ({ ...db.reader.prepare("SELECT count(*) AS n FROM hb17_later").get() })), { n: 0 });
-  releaseHeldHomeSqlite(f.home);
-  const restored = new DatabaseSync(join(f.home, path), { readOnly: true });
-  try {
-    assert.deepEqual(restored.prepare("SELECT id FROM hb17_stray").all().map(row => ({ ...row })), [{ id: 7 }], "the unregistered table came back as it was");
-  } finally { restored.close(); }
-});
-
-test("HB-17 113-4② item 9: every Home block goes back with the snapshot, compared by structure as its open compares it, with no version to match", { timeout: 120_000 }, async t => {
-  const f = await initializedHome(t);
-  const records: HomeTables = { block: "observation", owner: "tests/hb-17-block", schema: "CREATE TABLE IF NOT EXISTS hb17_block_rows (id TEXT PRIMARY KEY, body TEXT NOT NULL);" };
-  registerHomeTables(records);
-  withHomeDatabase(f.home, records, db => db.writer.prepare("INSERT INTO hb17_block_rows VALUES ('a', 'before')").run());
-  await createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot });
-  const path = "observation/observation.db";
-  assert.equal(manifestOf(f.snapshot).entries.find(entry => entry.path === path)?.sqlite, true, "the block is in the snapshot as a library");
-  withHomeDatabase(f.home, records, db => db.writer.prepare("UPDATE hb17_block_rows SET body = 'after'").run());
-  releaseHeldHomeSqlite(f.home);
-  const file = join(f.snapshot, "data", path), bytes = readFileSync(file), original = readFileSync(join(f.snapshot, "manifest.json"));
-  const changeSnapshot = (change: string) => {
-    const db = new DatabaseSync(file);
-    try { db.exec(change); } finally { db.close(); }
-    const changed = readFileSync(file);
-    const version = (() => { const db = new DatabaseSync(file, { readOnly: true }); try { return Number(db.prepare("PRAGMA user_version").get()!.user_version); } finally { db.close(); } })();
-    rewriteManifest(f.snapshot, manifest => {
-      const entry = manifest.entries.find(one => one.path === path)!;
-      entry.size = changed.length;
-      entry.sha256 = sha256(changed);
-      // The manifest records the version the file was written with, as the build that made the snapshot did.
-      if (entry.user_version !== undefined) entry.user_version = version;
-    });
-  };
-  changeSnapshot("ALTER TABLE hb17_block_rows ADD COLUMN hb17_extra TEXT");
-  await t.test("reshaped", () => assertRefusedUnchanged(f, { code: "host.home_restore.version_mismatch" }));
-  writeFileSync(file, bytes);
-  writeFileSync(join(f.snapshot, "manifest.json"), original);
-  // A block has no version: a library an older build stamped with one comes back like any other, as its open takes it.
-  changeSnapshot("PRAGMA user_version = 7");
-  assert.equal((await restoreHomeSnapshot({ homeDirectory: f.home, source: f.snapshot })).status, "restored");
   assert.deepEqual(withHomeDatabase(f.home, records, db => db.reader.prepare("SELECT body FROM hb17_block_rows").all().map(row => row.body)), ["before"],
-    "the block is the snapshot's");
+    "observation.db is the snapshot's");
   releaseHeldHomeSqlite(f.home);
 });
 
@@ -498,67 +367,6 @@ test("HB-15 a signed-in account's Home under spaces/ is backed up and restored l
   assert.deepEqual(readFileSync(inSpace("security/secrets.key")), key, "its key never comes from a snapshot");
   assert.equal(hasMcpClientCredential(space, "runtime:codex"), true);
   assert.equal(hasMcpClientCredential(space, "runtime:claude"), false, "a client connected in the account's Home after the snapshot is set aside too");
-
-  // C-12: while a restore is unfinished, the account's Home cannot be opened either.
-  await mkdir(inSpace("agent-runtime"), { recursive: true, mode: 0o700 });
-  await assert.rejects(restoreHomeSnapshot({ homeDirectory: f.home, source: f.snapshot, afterSwap: () => { throw new Error("cut off"); } }), /cut off/u);
-  assert.throws(() => acquireStorageOwner(inSpace("agent-runtime")), pending);
-  assert.equal((await recoverHomeRestore({ homeDirectory: f.home })).status, "finished");
-  acquireStorageOwner(inSpace("agent-runtime")).release();
-});
-
-test("HB-10 C-12 --recover finishes only what it can prove: a lost stage is staged again from the snapshot, and without the snapshot nothing moves", { timeout: 120_000 }, async t => {
-  const f = await initializedHome(t);
-  await createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot });
-  const manifest = manifestOf(f.snapshot), keys = f.keys();
-  const interrupted = async () => {
-    writeFileSync(join(f.home, "plugin-files", "kept", "original.bin"), "changed after the snapshot");
-    await assert.rejects(restoreHomeSnapshot({ homeDirectory: f.home, source: f.snapshot,
-      afterSwap: () => { throw new Error("fixture: process cut off after the first unit"); } }), /cut off/u);
-    for (const name of stages(f.home)) if (name.startsWith("restore-stage-")) await rm(join(f.home, name), { recursive: true });
-  };
-  await interrupted();
-  const result = await recoverHomeRestore({ homeDirectory: f.home });
-  assert.equal(result.status, "finished");
-  for (const entry of manifest.entries) {
-    const at = join(f.home, entry.path);
-    if (entry.kind === "directory") assert.ok(lstatSync(at).isDirectory(), entry.path);
-    else assert.equal(sha256(readFileSync(at)), entry.sha256, entry.path);
-  }
-  assert.deepEqual(f.keys(), keys);
-  for (const name of stages(f.home)) await rm(join(f.home, name), { recursive: true });
-
-  // Stage lost and the snapshot gone: refused, and the Home's own contents are neither set aside nor removed.
-  await interrupted();
-  const away = join(f.area, "snapshot-moved");
-  renameSync(f.snapshot, away);
-  const before = await snapshotBusinessFingerprint(f.home);
-  await assert.rejects(recoverHomeRestore({ homeDirectory: f.home }), { code: "host.home_restore.invalid", message: /快照/u });
-  assert.deepEqual(await snapshotBusinessFingerprint(f.home), before, "nothing moved");
-  assert.deepEqual(f.keys(), keys);
-  renameSync(away, f.snapshot);
-  assert.equal((await recoverHomeRestore({ homeDirectory: f.home })).status, "finished");
-  assert.deepEqual(readFileSync(join(f.home, "plugin-files", "kept", "original.bin")), Buffer.from([0, 255, 17, 12, 0]));
-});
-
-test("HB-11 C-02 C-03 a restore journal this Home's restore could not have written is refused before anything moves", { timeout: 60_000 }, async t => {
-  const f = await initializedHome(t), keys = f.keys(), journal = join(f.root, ".molis-home-restore.json");
-  const forged = (change: Record<string, unknown>) => {
-    const operation_id = randomUUID();
-    return { kind: "molis-work-home-snapshot", operation_id, stage: join(f.home, "restore-stage-" + operation_id), originals: join(f.home, "restore-originals-" + operation_id),
-      source: f.snapshot, entries: [], units: [], modes: {}, ...change };
-  };
-  for (const change of [{ units: [{ path: "security", incoming: false }] }, { units: [{ path: "Security", incoming: false }] },
-    { units: [{ path: "agent-runtime", incoming: false }] }, { units: [{ path: "security/secrets.key", incoming: false }] },
-    { units: [{ path: "../outside", incoming: false }] }, { modes: { "../outside": 0o700 } }, { source: join(f.home, "plugin-files") },
-    { stage: join(f.area, "elsewhere") }, { entries: [{ path: "security/secrets.key", kind: "file", mode: 0o600, size: 0, sha256: sha256("") }] }]) {
-    writeFileSync(journal, JSON.stringify(forged(change)));
-    const before = await snapshotBusinessFingerprint(f.home);
-    await assert.rejects(recoverHomeRestore({ homeDirectory: f.home }), refused, JSON.stringify(change));
-    assert.deepEqual(await snapshotBusinessFingerprint(f.home), before, JSON.stringify(change));
-    assert.deepEqual(f.keys(), keys, JSON.stringify(change));
-    assert.deepEqual(stages(f.home), []);
-  }
 });
 
 /** A Host behind the desktop HTTP composition on an existing Home, closed by the test (not removed: the Home outlives it). */

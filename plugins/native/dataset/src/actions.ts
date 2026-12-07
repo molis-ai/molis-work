@@ -82,7 +82,7 @@ export const DATASET_ACTION_PERMISSIONS = [...new Set(Object.values(datasetActio
 export interface DatasetActionPorts extends DatasetStores {
   modelAvailability(): ActionAvailability;
   completeText?(prompt: InstructedPrompt, options: { signal?: AbortSignal; beforeDispatch?: () => Promise<void> }): Promise<string>;
-  promote?(id: string): ReturnType<typeof promoteDataset>;
+  promote?(id: string, caller: ActionExecutionContext): ReturnType<typeof promoteDataset>;
 }
 export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHandlerBinding[] {
   const project = (caller: ActionCallContext) => { if (!caller.project_id) throw new ActionError("actions.project_required", "请选择项目"); return caller.project_id; };
@@ -90,7 +90,7 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
   const promote = (id: string, caller: ActionExecutionContext) => {
     project(caller);
     if (!ports.promote) throw datasetErrors.unavailable("当前环境不能发出成果");
-    return ports.promote(id);
+    return ports.promote(id, caller);
   };
   const publishable = () => ports.promote ? { available: true as const } : { available: false as const, code: "dataset.unavailable", kind: "conflict" as const, reason: "当前环境不能发出成果" };
   return [

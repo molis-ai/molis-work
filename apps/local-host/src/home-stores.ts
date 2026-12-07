@@ -1,102 +1,111 @@
 import { CLOUD_IM_TABLES } from "./cloud-im-cache.js";
-import { DUE_REGISTRY_HOME_STORE } from "@molis-ai/molis-work-service-scheduler";
-import { PERSON_SETTINGS_HOME_STORE } from "./person-settings/index.js";
+import { DUE_REGISTRY_HOME_TABLES } from "@molis-ai/molis-work-service-scheduler";
+import { PERSON_SETTINGS_HOME_TABLES } from "./person-settings/index.js";
 import { PERMISSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-permissions";
 import { MCP_CLIENT_CREDENTIAL_DIRECTORY } from "./mcp-client-credentials.js";
-import { HOME_SECURITY_DIRNAME, RECOVERY_DIRECTORY, type HomeStore, type HomeStoreRegistry } from "@molis-ai/molis-work-storage";
-import { PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { homeRestoreLeftovers } from "./home-backup.js";
+import { HOME_SECURITY_DIRNAME, type HomeStore, type HomeStoreRegistry } from "@molis-ai/molis-work-storage";
 import { NATIVE_SESSION_FILE } from "./personal-native-session.js";
 import { APPEARANCE_HOME_TABLES, UI_LOCALE_RELATIVE_PATH } from "@molis-ai/molis-work-service-appearance";
 import { ARTIFACTS_HOME_STORE } from "@molis-ai/molis-work-module-artifacts";
-import { CHARACTERS_HOME_STORE } from "@molis-ai/molis-work-module-characters";
+import { CHARACTERS_HOME_TABLES } from "@molis-ai/molis-work-module-characters";
+import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-ledger";
 import { MAINLINE_HOME_TABLES } from "@molis-ai/molis-work-service-mainline";
-import { FUNCTIONS_HOME_STORE } from "@molis-ai/molis-work-module-judgment-rules";
-import { EVIDENCE_HOME_TABLES, HOME_BLOCKS, KNOWLEDGE_HOME_TABLES, OWNER_FILES_DIRECTORY, MEMORY_FORGETTING_HOME_STORE, MEMORY_LEDGER_HOME_STORE, TEXT_SEARCH_HOME_STORE,
-  homeStoreRegistry, registerHomeTables, type HomeStoreDeclaration, type HomeTables } from "@molis-ai/molis-work-storage";
-import { AGENT_DEFINITIONS_HOME_STORE } from "./agent-definitions/agent-definitions.js";
-import { AGENT_DECLARATIONS_HOME_STORE } from "./agent-definitions/agent-declarations.js";
+import { FUNCTIONS_HOME_TABLES } from "@molis-ai/molis-work-module-judgment-rules";
+import {
+  EVIDENCE_HOME_TABLES, HOME_BLOCKS, KNOWLEDGE_HOME_TABLES, OWNER_FILES_DIRECTORY, MEMORY_FORGETTING_HOME_STORE,
+  MEMORY_LEDGER_HOME_TABLES, homeStoreRegistry, registerHomeTables, type HomeStoreDeclaration, type HomeTables,
+} from "@molis-ai/molis-work-storage";
+import { AGENT_DECLARATIONS_HOME_TABLES } from "./agent-definitions/agent-declarations.js";
 import { RUN_HOME_STORE } from "./host-presence.js";
-import { ASSISTANT_HOME_STORE } from "./assistant/assistant-store.js";
 import { AUTOMATION_OFFERS_PATH, AUTOMATION_PREFERENCES_PATH } from "./automation-recommender/index.js";
-import { CONNECTORS_HOME_STORE } from "./connectors-store.js";
-import { WEB_SEARCH_HOME_STORE } from "./web-search-store.js";
+import { CONNECTORS_HOME_TABLES } from "./connectors-store.js";
+import { WEB_SEARCH_HOME_TABLES } from "./web-search-store.js";
 import { OBSERVATION_HOME_TABLES } from "@molis-ai/molis-work-service-observation";
-import { BLUEPRINTS_HOME_STORE } from "@molis-ai/molis-work-service-blueprints";
+import { BLUEPRINTS_HOME_TABLES } from "@molis-ai/molis-work-service-blueprints";
 import { EVALUATION_HOME_TABLES } from "@molis-ai/molis-work-service-evaluation";
-import { EXTERNAL_SESSIONS_HOME_STORE } from "@molis-ai/molis-work-service-sessions";
+import { EXTERNAL_SESSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-sessions";
 import { CONTEXT_ONBOARDING_HOME_STORE, CONTEXT_ONBOARDING_HOME_TABLES } from "./context-onboarding-store.js";
-import { HOME_PLUGIN_RUNTIME_HOME_STORE } from "./home-plugin-store.js";
-import { INSTALLED_LIBRARIES_HOME_STORE } from "./installed-plugin-libraries.js";
-import { ORIGINAL_FILES_HOME_STORE } from "./material-original-files.js";
-import { CONVERSATION_ATTACHMENTS_HOME_STORE } from "./material-attachments.js";
-import { DIRECTORY_GRANTS_HOME_STORE } from "./plugin-directory-store.js";
-import { DISCUSSION_HOME_STORE } from "./im-server.js";
-import { PLACEMENT_HOME_STORE } from "./placement-actions.js";
+import { ORIGINAL_FILES_HOME_TABLES } from "./material-original-files.js";
 import { PERSONAL_SPACE_DIRECTORY } from "@molis-ai/molis-work-module-projects";
-import { SYNC_HOME_STORE } from "@molis-ai/molis-work-module-sync-replication";
+import { SYNC_HOME_TABLES } from "@molis-ai/molis-work-module-sync-replication";
 import { PLUGIN_STUDIO_HOME_TABLES } from "@molis-ai/molis-work-plugin-studio";
+import {
+  AGENT_DEFINITIONS_HOME_TABLES, ASSISTANT_HOME_TABLES, CONVERSATION_ATTACHMENTS_HOME_STORE,
+  CONVERSATION_ATTACHMENTS_HOME_TABLES, DISCUSSION_HOME_STORE, HOME_PLUGIN_RUNTIME_HOME_TABLES,
+  homeRestoreLeftovers, PLACEMENT_HOME_TABLES,
+} from "./home-table-schemas.js";
 
 const owned = (owner: string, ...stores: readonly HomeStoreDeclaration[]): HomeStore[] => stores.map(store => ({ ...store, owner }));
 
 /**
- * Every platform package's tables in the Home's blocks (113-4 ②), each the constant its owning package exports, naming its block; plugins'
- * tables never go here (each plugin keeps its own library in its partition). A package adds its line in the PR that makes its tables.
- * Registered when this module loads, before any request reaches a package: `openHomeDatabase` refuses tables not listed here, a backup or
- * restore knows them even in a process that never opened a block, and a project deletion runs each owner's `forgetProject` from here.
+ * Every platform package's tables in the Home's 4 unified SQLite blocks (`SLIM-05`: `home`, `observation`, `search`, `sync`).
+ * Plugins' tables never go here (each plugin keeps its own WAL library in `<partition>/libraries/<plugin_uuid>.db`).
+ * Registered when this module loads: `openHomeDatabase` / `openHomeBlockDatabase` initializes tables idempotently, and project
+ * deletion runs each owner's `forgetProject` from here.
  */
-export const HOME_DATABASE_TABLES: readonly HomeTables[] = [PERMISSIONS_HOME_TABLES, MAINLINE_HOME_TABLES, CONTEXT_ONBOARDING_HOME_TABLES,
-  PLUGIN_STUDIO_HOME_TABLES, KNOWLEDGE_HOME_TABLES, EVIDENCE_HOME_TABLES, CLOUD_IM_TABLES, OBSERVATION_HOME_TABLES, EVALUATION_HOME_TABLES, APPEARANCE_HOME_TABLES];
+export const HOME_DATABASE_TABLES: readonly HomeTables[] = [
+  // `home` block (`<Home>/home/home.db`)
+  PERMISSIONS_HOME_TABLES,
+  MAINLINE_HOME_TABLES,
+  CONTEXT_ONBOARDING_HOME_TABLES,
+  PLUGIN_STUDIO_HOME_TABLES,
+  KNOWLEDGE_HOME_TABLES,
+  EVIDENCE_HOME_TABLES,
+  CLOUD_IM_TABLES,
+  APPEARANCE_HOME_TABLES,
+  CONTEXT_LEDGER_HOME_TABLES,
+  HOME_PLUGIN_RUNTIME_HOME_TABLES,
+  ASSISTANT_HOME_TABLES,
+  PLACEMENT_HOME_TABLES,
+  AGENT_DEFINITIONS_HOME_TABLES,
+  AGENT_DECLARATIONS_HOME_TABLES,
+  CONNECTORS_HOME_TABLES,
+  WEB_SEARCH_HOME_TABLES,
+  PERSON_SETTINGS_HOME_TABLES,
+  ORIGINAL_FILES_HOME_TABLES,
+  CONVERSATION_ATTACHMENTS_HOME_TABLES,
+  FUNCTIONS_HOME_TABLES,
+  DUE_REGISTRY_HOME_TABLES,
+  CHARACTERS_HOME_TABLES,
+  BLUEPRINTS_HOME_TABLES,
+  EXTERNAL_SESSIONS_HOME_TABLES,
+  MEMORY_LEDGER_HOME_TABLES,
+  // `observation` block (`<Home>/observation/observation.db`)
+  OBSERVATION_HOME_TABLES,
+  EVALUATION_HOME_TABLES,
+  // `sync` block (`<Home>/sync/sync.db`)
+  SYNC_HOME_TABLES,
+];
 for (const tables of HOME_DATABASE_TABLES) registerHomeTables(tables);
 const at = (...paths: string[]): HomeStoreDeclaration[] => paths.map(path => ({ path }));
 
 /**
- * Every store of a Home (W4-11, docs/system/HOME-DATA.md): the Host's own, those of the modules and services it composes,
- * and the folder every Home-level plugin library sits in (`libraries/<plugin_uuid>.db`). `uninstall --purge-user-data` removes all of them
- * (decision #20). Built on first use: the stores are declared in modules that may import this one.
+ * Every store of a Home (W4-11, docs/system/HOME-DATA.md): the 4 unified Home blocks (`home`, `observation`, `search`, `sync`)
+ * plus plain files, directories, partition roots, and the shared discussion store. `uninstall --purge-user-data` removes all of them.
  */
 export function homeStores(homeDirectory?: string): HomeStoreRegistry {
   const registered = registry ??= homeStoreRegistry([
     ...owned("apps/local-host", ...at("projects", "logs")),
-    // The personal space's partition root (specs/unified-partition-plugins §4.1, `partitionRoot`): kept like a project's, made at Home initialization.
     ...owned("apps/local-host", ...at(PERSONAL_SPACE_DIRECTORY)),
-    // Each project's default location, `outputs/<project_id>/` (specs/shared-sources-and-surfaces §3): the person's own files, made
-    // the first time something writes or runs there. A snapshot carries none of it and a restore leaves it as it is (SSC-23); purge clears it.
     ...owned("modules/projects", ...at("outputs")),
-    // Where crash recovery stages its private copies (`recoverSqliteRollbackJournals`): scratch, never data.
-    ...owned("packages/storage", ...at(RECOVERY_DIRECTORY)),
-    // The running Host's own address file and presence record (resident-runtime-design §3, §6): about this run, not data to carry.
     ...owned("apps/local-host", RUN_HOME_STORE),
     ...owned("apps/local-host", ...at("spaces", "storage-space.json", "plugin-packages", NATIVE_SESSION_FILE)),
-    ...owned("modules/sync-replication", SYNC_HOME_STORE),
     ...owned("apps/local-host/src/installer", ...at("backups")),
-    ...owned("apps/local-host", HOME_PLUGIN_RUNTIME_HOME_STORE, INSTALLED_LIBRARIES_HOME_STORE, ASSISTANT_HOME_STORE, PLACEMENT_HOME_STORE, AGENT_DEFINITIONS_HOME_STORE, AGENT_DECLARATIONS_HOME_STORE,
-      CONNECTORS_HOME_STORE, WEB_SEARCH_HOME_STORE, CONTEXT_ONBOARDING_HOME_STORE, PERSON_SETTINGS_HOME_STORE,
-      ORIGINAL_FILES_HOME_STORE, CONVERSATION_ATTACHMENTS_HOME_STORE, DIRECTORY_GRANTS_HOME_STORE),
-    ...owned("modules/functions", FUNCTIONS_HOME_STORE),
-    ...owned("horizontal/scheduler", DUE_REGISTRY_HOME_STORE),
+    ...owned("apps/local-host", CONTEXT_ONBOARDING_HOME_STORE, CONVERSATION_ATTACHMENTS_HOME_STORE),
     ...owned("modules/artifacts", ARTIFACTS_HOME_STORE),
-    ...owned("modules/characters", CHARACTERS_HOME_STORE),
-    // The Home's blocks (`home.db`, `observation.db`): the platform packages' Home-wide tables, one library each (113-4 ②); each block's
-    // structure is the registered tables' (home-backup.ts).
+    // The 4 unified Home SQLite blocks: `home/home.db`, `observation/observation.db`, `search/search.db`, `sync/sync.db` (SLIM-05).
     ...owned("packages/storage", ...at(...HOME_BLOCKS)),
-    ...owned("packages/storage", MEMORY_LEDGER_HOME_STORE, MEMORY_FORGETTING_HOME_STORE, TEXT_SEARCH_HOME_STORE, ...at(HOME_SECURITY_DIRNAME)),
+    ...owned("packages/storage", MEMORY_FORGETTING_HOME_STORE, ...at(HOME_SECURITY_DIRNAME)),
     ...owned("modules/local-collab", DISCUSSION_HOME_STORE),
-    // Every Home-level plugin library, shipped or installed, at `libraries/<plugin_uuid>.db` (`pluginLibraryFile`): named by its owner's UUID.
-    ...owned("apps/local-host", ...at(PLUGIN_LIBRARIES_DIRECTORY)),
     ...owned("horizontal/appearance", ...at(UI_LOCALE_RELATIVE_PATH)),
     ...owned("horizontal/agent-host", ...at("agent-runtime")),
-    ...owned("horizontal/blueprints", BLUEPRINTS_HOME_STORE),
-    ...owned("horizontal/sessions", EXTERNAL_SESSIONS_HOME_STORE),
     ...owned("apps/local-host/src/installer", ...at("runtime-config-backups", "runtime-integrations", "runtime-integration-attempts")),
     ...owned("apps/local-host", ...at("browser", "cache", "computer", OWNER_FILES_DIRECTORY, "config/onboarding.json",
       "config/project-arrival.json", AUTOMATION_PREFERENCES_PATH, AUTOMATION_OFFERS_PATH, "config/external-mcp-tools.json", "config/connector-mcp-tools.json", "config/external-mcp-actions.json", "config/connector-mcp-actions.json")),
     ...owned("apps/local-host", ...at(MCP_CLIENT_CREDENTIAL_DIRECTORY)),
-    // The desktop's two switches of 设置 › 运行 (resident-runtime-design §5): the person's, read and written only by the desktop.
     ...owned("apps/desktop", ...at("directory-access", "config/desktop.json")),
   ]);
   if (homeDirectory === undefined) return registered;
-  // A Home also holds what a restore set aside or staged.
   return homeStoreRegistry([...registered.stores, ...homeRestoreLeftovers(homeDirectory).map(path => ({ path, owner: "apps/local-host" }))]);
 }
 let registry: HomeStoreRegistry | undefined;

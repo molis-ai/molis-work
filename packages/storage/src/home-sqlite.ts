@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { ensureStorageSpace, bindDatabaseSpace } from './space.js';
+import { ensureStorageSpace, bindDatabaseSpace, readDatabaseSpace } from './space.js';
 
 /** The store's library file: `<home>/<store>/<store>.db`. */
 export function homeSqlitePath(homeDirectory: string, storeName: string): string {
@@ -46,12 +46,17 @@ export function openHomeSqliteDatabase(
     db.exec(`PRAGMA busy_timeout = ${busyTimeoutMs};`);
     db.exec(`PRAGMA foreign_keys = ${options.foreignKeys === false ? "OFF" : "ON"};`);
     db.exec(`PRAGMA synchronous = ${synchronous};`);
+    const space = ensureStorageSpace(homeDirectory);
+    // C-11: refuse foreign-space databases BEFORE running initialize DDL so zero bytes are mutated.
+    if (readDatabaseSpace(db) !== null) bindDatabaseSpace(db, space);
     initialize?.(db);
-    bindDatabaseSpace(db, ensureStorageSpace(homeDirectory));
+    bindDatabaseSpace(db, space);
     if (options.journalMode === "wal") {
-      db.exec("PRAGMA journal_mode = WAL;");
+      const currentMode = String((db.prepare("PRAGMA journal_mode").get() as { journal_mode: string }).journal_mode).toLowerCase();
+      if (currentMode !== "wal") db.exec("PRAGMA journal_mode = WAL;");
     } else if (options.journalMode === "delete") {
-      db.exec("PRAGMA journal_mode = DELETE;");
+      const currentMode = String((db.prepare("PRAGMA journal_mode").get() as { journal_mode: string }).journal_mode).toLowerCase();
+      if (currentMode !== "delete") db.exec("PRAGMA journal_mode = DELETE;");
     }
   } catch (error) {
     db.close();

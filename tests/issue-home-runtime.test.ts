@@ -37,16 +37,10 @@ function attachedPng() {
   return {name:"screen.png",data_url:"data:image/png;base64,"+Buffer.concat([png.subarray(0,-12),chunk,png.subarray(-12)]).toString("base64")};
 }
 
-// Batch 113-4 ① removed HomePluginHost: Shelf is mounted as a fixed platform part (`ShelfPart`), and `plugin-runtime.db` is the Home's
-// install table opened lazily when plugin settings or partitions read it. A broken database is refused intact and never overwritten;
-// once the operator moves the broken file aside, the next request opens a clean install table without restarting the Host.
-test("ISSUE-01 broken plugin-runtime.db is refused intact and recovers once replaced", async () => {
+// Batch 113-4 ① + SLIM-05: Shelf is a fixed platform part (`ShelfPart`), and `home/home.db` holds the Home's install table lazily.
+// A foreign-space database (`C-11`) is refused intact and never overwritten; once moved aside, the next request opens a clean table.
+test("ISSUE-01 foreign-space home.db is refused intact and recovers once replaced (C-11)", async () => {
   const home = await mkdtemp(join(tmpdir(), "issue-start-retry-"));
-  await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
-  const directory = join(home, "plugin-runtime"), path = join(directory, "plugin-runtime.db");
-  await rm(directory, { recursive: true, force: true }); await mkdir(directory);
-  const broken = new DatabaseSync(path); broken.exec("PRAGMA user_version=9"); broken.close();
-  const original = await readFile(path);
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null }), token = resolveWebControlToken({ homeDirectory: home });
   const server = createDesktopWebCore({ ptyClientFilePath: () => "" })({ homeDirectory: home, localHost: host, controlToken: token });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -54,13 +48,24 @@ test("ISSUE-01 broken plugin-runtime.db is refused intact and recovers once repl
   const origin = `http://127.0.0.1:${address.port}`;
   const ordinary = () => fetch(`${origin}/api/settings/plugin-permissions/list`, { method: "POST",
     headers: { origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-control-token": token }, body: "{}" });
+  const directory = join(home, "home"), path = join(directory, "home.db");
+  const { personalStorageSpace, releaseHeldHomeSqlite } = await import("@molis-ai/molis-work-storage");
+  const { db } = openHomePluginStore(home);
   try {
-    // Reading the broken plugin-runtime.db refuses intact and leaves the rejected file bytes unchanged.
-    assert.throws(() => openHomePluginStore(home), { code: "storage.schema_version_mismatch" });
-    assert.throws(() => readHomePluginInstallations(home), { code: "storage.schema_version_mismatch" });
+    const foreign = personalStorageSpace("https://issuer.example", "test", "other-person");
+    db.prepare("UPDATE molis_storage_space SET space_id=?, descriptor=? WHERE singleton=1").run(foreign.spaceId, JSON.stringify(foreign));
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  } finally { db.close(); }
+  releaseHeldHomeSqlite(home);
+  const original = await readFile(path);
+  try {
+    // Reading the foreign-space home.db refuses intact and leaves the rejected file bytes unchanged.
+    assert.throws(() => openHomePluginStore(home), { code: "actions.forbidden" });
+    assert.throws(() => readHomePluginInstallations(home), { code: "actions.forbidden" });
     assert.deepEqual(await readFile(path), original);
     // Repair only the isolated fixture; the rejected original remains intact beside it.
     await rename(path, join(directory, "rejected.db"));
+    releaseHeldHomeSqlite(home);
     openHomePluginStore(home).db.close();
     const recovered = await ordinary();
     assert.equal(recovered.status, 200, await recovered.clone().text()); await recovered.text();
@@ -86,10 +91,13 @@ test("ISSUE-01 ISSUE-05 owned web server close finishes Shelf shutdown before it
       headers: { origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-control-token": token }, body: "{}" });
     assert.equal(response.status, 200, await response.clone().text()); await response.text();
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
-    if (existsSync(join(home, "plugin-runtime", "plugin-runtime.db"))) {
-      const db = openReadOnlyHomeSqlite(home, "plugin-runtime");
-      try { assert.deepEqual(new SqlitePluginRuntimeRepository(db).list().map(row => row.state).filter(state => state === "running"), [], "nothing is left running"); }
-      finally { db.close(); }
+    if (existsSync(join(home, "home", "home.db"))) {
+      const db = openReadOnlyHomeSqlite(home, "home");
+      try {
+        if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'plugin_runtime_installs'").get()) {
+          assert.deepEqual(new SqlitePluginRuntimeRepository(db).list().map(row => row.state).filter(state => state === "running"), [], "nothing is left running");
+        }
+      } finally { db.close(); }
     }
     const restarted = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
     try { await restarted.shelf!.ready(); await restarted.homeActionClient().discover(homeUser); }

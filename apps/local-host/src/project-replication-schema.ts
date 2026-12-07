@@ -2,7 +2,7 @@ import { artifactReplicationJournalSql, processItemReplicationJournalSql } from 
 import { replicaSchemaSql, replicaMarkSql } from '@molis-ai/molis-work-storage';
 
 const journal = (namespace: string) => replicaSchemaSql(namespace)
-  + `\nINSERT INTO ${namespace}_replica_state(id,device) VALUES(1,lower(hex(randomblob(16))));`;
+  + `\nINSERT OR IGNORE INTO ${namespace}_replica_state(id,device) VALUES(1,lower(hex(randomblob(16))));`;
 const mark = (namespace: string) => (key: string) => replicaMarkSql(key).replace(/\breplica_/gu, namespace + '_replica_');
 
 const PROCESS_ITEMS_TRIGGERS_SQL = processItemReplicationJournalSql(mark('process_items'));

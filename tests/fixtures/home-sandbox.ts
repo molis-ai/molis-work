@@ -62,7 +62,7 @@ export async function fixture(t: TestContext, options: { completeText?: HostComp
     return { preview, installed };
   };
   const store = <Result>(read: (db: DatabaseSync) => Result): Result => {
-    const db = new DatabaseSync(join(home, "plugin-runtime", "plugin-runtime.db"), { readOnly: true });
+    const db = new DatabaseSync(join(home, "home", "home.db"), { readOnly: true });
     try { return read(db); } finally { db.close(); }
   };
   return { home, reference, install, store, ledger: new HomeConsentLedger(home), open,
@@ -73,7 +73,7 @@ export async function fixture(t: TestContext, options: { completeText?: HostComp
 }
 
 export const runtimeStore = <Result>(home: string, read: (db: DatabaseSync) => Result): Result => {
-  const db = new DatabaseSync(join(home, "plugin-runtime", "plugin-runtime.db"), { readOnly: true });
+  const db = new DatabaseSync(join(home, "home", "home.db"), { readOnly: true });
   try { return read(db); } finally { db.close(); }
 };
 export const valuesOf = (home: string, installId: string) => runtimeStore(home, db => db.prepare("SELECT item_key FROM plugin_private_values WHERE install_id = ?").all(installId).map(row => (row as { item_key: string }).item_key));

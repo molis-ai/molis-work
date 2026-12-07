@@ -204,11 +204,19 @@ for (const shape of ["missing-ledger", "wrong-version", "missing-prefs", "partia
         ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, "project-default", prior);
       }
       ledger.close();
-      if (shape === "wrong-version") { const db = new DatabaseSync(homeSqlitePath(home, MEMORY_LEDGER_STORE)); db.exec("PRAGMA user_version = 4"); db.close(); }
+      if (shape === "wrong-version") {
+        const { personalStorageSpace } = await import("@molis-ai/molis-work-storage");
+        const foreign = personalStorageSpace("https://issuer.example", "test", "other-person");
+        const db = new DatabaseSync(homeSqlitePath(home, MEMORY_LEDGER_STORE));
+        try {
+          db.prepare("UPDATE molis_storage_space SET space_id = ?, descriptor = ? WHERE singleton = 1").run(foreign.spaceId, JSON.stringify(foreign));
+          db.exec("PRAGMA wal_checkpoint(TRUNCATE);");
+        } finally { db.close(); }
+      }
     }
     const before = files(home);
     const directories = readdirSync(home).sort();
-    const refused = { code: shape === "wrong-version" ? "storage.schema_version_mismatch" : "memory.unavailable" };
+    const refused = shape === "wrong-version" ? /SPACE_OWNERSHIP_MISMATCH|space_ownership_mismatch/ : { code: "memory.unavailable" };
     assert.throws(() => new MolisWorkLocalHost({ homeDirectory: home, completeText: null }), refused);
     assert.throws(() => createDesktopWebCore({ ptyClientFilePath: () => "unused.js" })({ homeDirectory: home }), refused);
     assert.throws(() => new MolisWorkServer("runtime", null, { homeDirectory: home, runtimeContext: { runtime_id: "codex", stable_work_context_id: "test", host_declares_stable: true } }), refused);

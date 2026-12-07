@@ -54,7 +54,7 @@ test("BL-915 B27-UN-02 B27-UN-04 B27-UN-05 a signed package taken off in a proje
   };
   /** The Home's install table cannot be opened afresh until the uninstall has asked who still holds the installation (the running Host's own connection stays). */
   const holdersUnreadable = () => {
-    const table = join(h.home, "plugin-runtime", "plugin-runtime.db"), seen: HostLogEntry[] = [];
+    const table = join(h.home, "home", "home.db"), seen: HostLogEntry[] = [];
     let readable = false;
     const restore = () => { if (!readable) { readable = true; chmodSync(table, 0o600); } };
     const stopLog = captureHostLog(Object.assign(seen, { push(entry: HostLogEntry) { if (entry.event === "installation_holders_unreadable") restore(); return Array.prototype.push.call(seen, entry); } }));

@@ -48,7 +48,7 @@ export async function discoverRuntimeSyncCollections(home: string, spaceId: stri
         // A project activation may hold a Home library. Its journal belongs to that one library,
         // not to whichever project happened to start its current authorized instance first.
         // A partition's own library (`databases.partition`) is that partition's, as a project library is.
-        const homeLibrary = collection.database === 'home' || (!collection.database && manifest?.databases?.home && !manifest.databases.partition);
+        const homeLibrary = collection.database === 'home';
         if (incompatible.has(key)) return;
         if (homeLibrary) {
           const digest = pluginManifestDigest(manifest!), prior = homeOwners.get(key);

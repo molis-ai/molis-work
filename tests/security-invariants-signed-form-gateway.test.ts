@@ -97,7 +97,7 @@ async function signedPage(t: TestContext) {
     return answer.json();
   };
   return { ...f, project, other, prefix, endpoint, rawPath, open, post, submission, read, records, record, client, caller,
-    storedValues: () => storage.snapshotInstallationData(record.install_id),
+    storedValues: () => storage.readInstallationData(record.install_id),
     unconsumedCalls: () => unconsumedCalls,
     replaceWait(target: "project" | "home", newProvider = provider) {
       withdraw();

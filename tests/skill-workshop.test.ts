@@ -184,7 +184,7 @@ test("PWA-16 PWA-83 B42-F08 a try calls only the text model, in the trial observ
     const read = await h.call<{ results: SkillBodyReadResult[] }>({ ...h.person, skill_round: { consumer: "assistant", named: [skill.ref] } }, skillCatalogActions.readBodies, { refs: [skill.ref] });
     assert.equal((read.results[0] as { body?: string }).body?.includes("旧做法"), true, "a try is no round's and changes nothing");
     assert.deepEqual(await h.cases(first.skill_id), [], "the known answer given to a try is not kept");
-    const db = openSqliteConnection(homeSqlitePath(h.home, "agent-definitions"), { fileMustExist: true });
+    const db = openSqliteConnection(homeSqlitePath(h.home, "home"), { fileMustExist: true });
     try {
       assert.deepEqual((db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'skill_%' ORDER BY name").all() as Array<{ name: string }>).map(row => row.name),
         ["skill_cases", "skill_lineage", "skill_settings", "skill_uses"], "no table keeps drafts or tries");

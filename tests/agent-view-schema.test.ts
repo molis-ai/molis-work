@@ -3,7 +3,7 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ActionService } from "@molis-ai/molis-work-kernel";
+import { ActionService, compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
 import { LocalProjectDatabase, MolisWorkLocalHost, composeAgentHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -45,13 +45,20 @@ const session = (latest: AgentRunView | null): AgentSessionView => ({
   queued_inputs: [{ input_id: "q1", text: "Also b.ts", source: "peer", left_by: { run_id: "run-0", applied: false } }],
 });
 
-function serviceAnswering(answer: () => unknown): ActionService {
-  const service = new ActionService();
+function serviceAnswering(answer: () => unknown): { service: ActionService; settled: Array<{ ok: boolean; output_mismatch?: readonly string[] }> } {
+  const settled: Array<{ ok: boolean; output_mismatch?: readonly string[] }> = [];
+  const service = new ActionService(undefined, { settled: (_call, _described, outcome) => { settled.push(outcome); } });
   service.registerProvider({ provider, definitions: [readRun, readSession], handlers: [
     { ...readRun, handle: () => answer() as AgentRunView },
     { ...readSession, handle: () => answer() as AgentSessionView },
   ] });
-  return service;
+  return { service, settled };
+}
+async function assertOutputMismatch(answer: () => unknown, definition: ActionDefinition, input: unknown, message: string): Promise<void> {
+  const { service, settled } = serviceAnswering(answer);
+  const value = await service.invoke(caller, definition, input);
+  assert.deepEqual(value, answer(), `${message}: query answer handed over`);
+  assert.ok((settled.at(-1)?.output_mismatch?.length ?? 0) > 0, `${message}: output_mismatch recorded`);
 }
 const ref = [{ session_id: "session-1", runtime_id: "prologue" }, { run_id: "run-1", session_id: "session-1" }] as const;
 
@@ -60,10 +67,10 @@ test("RAC-667 BL-470 a full run view and its session pass, fields the schema doe
   // The runtime's own record carries more than callers read; an open nested object lets it through.
   Object.assign(view.activity[0]!, { runtime_extra: { nested: true } });
   Object.assign(view.usage, { provider_receipt: "r-1" });
-  assert.deepEqual(await serviceAnswering(() => view).invoke(caller, readRun, [...ref]), view);
+  assert.deepEqual(await serviceAnswering(() => view).service.invoke(caller, readRun, [...ref]), view);
   const whole = session(view);
-  assert.deepEqual(await serviceAnswering(() => whole).invoke(caller, readSession, [ref[0]]), whole);
-  assert.deepEqual(await serviceAnswering(() => session(null)).invoke(caller, readSession, [ref[0]]), session(null));
+  assert.deepEqual(await serviceAnswering(() => whole).service.invoke(caller, readSession, [ref[0]]), whole);
+  assert.deepEqual(await serviceAnswering(() => session(null)).service.invoke(caller, readSession, [ref[0]]), session(null));
 });
 
 test("RAC-667 BL-470 a nested field of the wrong shape is refused, in the run view and in the session's latest run", async () => {
@@ -84,12 +91,12 @@ test("RAC-667 BL-470 a nested field of the wrong shape is refused, in the run vi
   ];
   for (const [rule, change] of broken) {
     const view = run(); change(view);
-    await assert.rejects(serviceAnswering(() => view).invoke(caller, readRun, [...ref]), { code: "actions.output_invalid" }, rule);
-    await assert.rejects(serviceAnswering(() => session(view)).invoke(caller, readSession, [ref[0]]), { code: "actions.output_invalid" }, `${rule} (session)`);
+    await assertOutputMismatch(() => view, readRun, [...ref], rule);
+    await assertOutputMismatch(() => session(view), readSession, [ref[0]], `${rule} (session)`);
   }
   const waiting = session(run());
   (waiting.queued_inputs![0] as { source: string }).source = "stranger";
-  await assert.rejects(serviceAnswering(() => waiting).invoke(caller, readSession, [ref[0]]), { code: "actions.output_invalid" }, "a waiting input's source is one of three");
+  await assertOutputMismatch(() => waiting, readSession, [ref[0]], "a waiting input's source is one of three");
 });
 
 test("RAC-2922 real AgentHost registration accepts ordinary/fixed starts and refuses malformed sources before adapter.start; read/session/wait validate mixed frozen materials", async t => {
@@ -154,11 +161,17 @@ test("RAC-2922 real AgentHost registration accepts ordinary/fixed starts and ref
     (await actions.invoke(agent.waitRun, [own, view.ref, null, 0])).view.frozen.text_materials,
   ];
   for (const materials of await readAll()) assert.deepEqual(materials, expected);
+  const readRunSchema = compileActionSchema(agent.readRun.action.output_schema!);
+  const readSessionSchema = compileActionSchema(agent.readSession.action.output_schema!);
+  const waitRunSchema = compileActionSchema(agent.waitRun.action.output_schema!);
   for (const fields of invalid) {
     view.frozen.text_materials = [{ material_id: "bad", ...fields }] as AgentRunView["frozen"]["text_materials"];
-    await assert.rejects(actions.invoke(agent.readRun, [own, view.ref]), { code: "actions.output_invalid" });
-    await assert.rejects(actions.invoke(agent.readSession, [own]), { code: "actions.output_invalid" });
-    await assert.rejects(actions.invoke(agent.waitRun, [own, view.ref, null, 0]), { code: "actions.output_invalid" });
+    const runResult = await actions.invoke(agent.readRun, [own, view.ref]);
+    assert.equal(readRunSchema(runResult), false, "readRun output_schema still flags malformed frozen materials");
+    const sessionResult = await actions.invoke(agent.readSession, [own]);
+    assert.equal(readSessionSchema(sessionResult), false, "readSession output_schema still flags malformed frozen materials");
+    const waitResult = await actions.invoke(agent.waitRun, [own, view.ref, null, 0]);
+    assert.equal(waitRunSchema(waitResult), false, "waitRun output_schema still flags malformed frozen materials");
   }
 });
 
@@ -166,14 +179,14 @@ test("F-cf-09 F-TEST-11 frozenOutput.reply_locale accepts ja and BCP-47 locale t
   for (const locale of ["zh", "en", "ja", "ja-JP", "zh-Hans-CN", "en-US"]) {
     const view = run();
     view.frozen = { ...view.frozen, reply_locale: locale };
-    assert.deepEqual(await serviceAnswering(() => view).invoke(caller, readRun, [...ref]), view, locale);
+    assert.deepEqual(await serviceAnswering(() => view).service.invoke(caller, readRun, [...ref]), view, locale);
     const whole = session(view);
-    assert.deepEqual(await serviceAnswering(() => whole).invoke(caller, readSession, [ref[0]]), whole, `${locale} (session)`);
+    assert.deepEqual(await serviceAnswering(() => whole).service.invoke(caller, readSession, [ref[0]]), whole, `${locale} (session)`);
   }
   for (const badLocale of ["", "123", "ja_JP", "japanese", "zh-hans"]) {
     const view = run();
     (view.frozen as { reply_locale?: unknown }).reply_locale = badLocale;
-    await assert.rejects(serviceAnswering(() => view).invoke(caller, readRun, [...ref]), { code: "actions.output_invalid" }, badLocale);
+    await assertOutputMismatch(() => view, readRun, [...ref], badLocale);
   }
 });
 

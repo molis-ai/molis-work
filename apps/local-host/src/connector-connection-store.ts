@@ -1,7 +1,6 @@
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { existsSync } from "node:fs";
-import { createFileSecretStore, homeSqlitePath, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { readConnectorsStore, withConnectorsStore, type ConnectorsDatabase } from "./connectors-store.js";
+import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { hasConnectorsStore, readConnectorsStore, withConnectorsStore, type ConnectorsDatabase } from "./connectors-store.js";
 import { ConnectorProtocolStore, type ConnectorProtocolConfiguration } from "./connector-protocol-store.js";
 import { ConnectorConnectionStore, ConnectorObservationStore, forgetPluginBindings, hasPluginBindings, type ConnectorCheckObservation, type ConnectorConnectionSecrets } from "./connectors/index.js";
 import { invalidateConnectorBindingRequests, invalidateConnectorRequests } from "./connector-lifecycle.js";
@@ -48,7 +47,7 @@ export function lastConnectorCheck(store: ConnectorConnectionStore, connectionId
 
 /** Unbinds every slot one plugin name holds in one scope (a sandboxed installation's image namespace, BL-491); the accounts stay. A Home without connectors is left as it is. */
 export function forgetConnectorPluginBindings(homeDirectory: string, scopeId: string, pluginId: string): number {
-  if (!existsSync(homeSqlitePath(homeDirectory, "connectors"))) return 0;
+  if (!hasConnectorsStore(homeDirectory)) return 0;
   return withConnectorsStore(homeDirectory, db => forgetPluginBindings(db, scopeId, pluginId, binding => invalidateConnectorBindingRequests(homeDirectory, binding)));
 }
 

@@ -4,7 +4,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginUuid, PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { pluginErrors, type PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { partitionRoot, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
-import { applySqliteBaseline, assertSqliteLibraryReady, bindDatabaseSpace, ensureStorageSpace, openHomeSqliteFile, pluginLibraryFile } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, bindDatabaseSpace, ensureStorageSpace, openHomeSqliteFile, pluginLibraryFile } from "@molis-ai/molis-work-storage";
 
 type LibraryConnection = ReturnType<typeof openHomeSqliteFile>;
 
@@ -371,14 +371,7 @@ export function openPartitionPluginLibrary(scope: PartitionPluginScope, home: st
   try {
     applySqliteBaseline(writer, file, declaration);
     if (home !== null) bindDatabaseSpace(writer, ensureStorageSpace(home));
-    if (declaration.pinned_rows) {
-      // A fixed version and its owner row share a rollback-journal commit with the project database.
-      writer.exec("PRAGMA synchronous=EXTRA");
-      if (writer.prepare("PRAGMA journal_mode=DELETE").get()?.journal_mode !== "delete") throw new ActionError("actions.service_unavailable", "插件库的回滚日志模式暂不可用");
-      assertSqliteLibraryReady(file);
-    } else {
-      writer.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;");
-    }
+    writer.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;");
     writer.exec("PRAGMA busy_timeout=1000");
     try {
       chmodSync(file, 0o600);

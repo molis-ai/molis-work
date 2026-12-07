@@ -67,7 +67,7 @@ export class LocalPersonalSync extends PersonalSync {
   private catalogStamp() {
     this.settings.check();
     const catalog = this.settings.readCatalog?.(c => c.catalogDataStamp());
-    return JSON.stringify([this.epoch, catalog, this.settings.generation?.(), databaseStamp(homeSqlitePath(this.settings.home, 'plugin-runtime'))]);
+    return JSON.stringify([this.epoch, catalog, this.settings.generation?.(), databaseStamp(homeSqlitePath(this.settings.home, 'home'))]);
   }
 
   private async refreshSettingsCatalog() {

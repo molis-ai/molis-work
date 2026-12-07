@@ -73,7 +73,8 @@ const group = { kind: "plugin", owner_plugin_id: owner, state: "ok", items: [], 
 const description = (groups: SurfaceGroup[]): SurfaceDescription => ({ composed_by: "rules", revision: "home-r1", corrections_revision: "0", groups });
 
 test("SCS-11 SCS-12 SSC-18 the Kernel action contract closes start routes, installation bindings and card groups", async () => {
-  const service = new ActionService();
+  const settled: Array<{ ok: boolean; output_mismatch?: readonly string[] }> = [];
+  const service = new ActionService(undefined, { settled: (_call, _described, outcome) => { settled.push(outcome); } });
   let answer: unknown = description([group]), calls = 0;
   const compose = surfaceCompositionActions.compose;
   service.registerProvider({ provider: { provider_id: SURFACES_PROVIDER_ID, kind: "system", title: "Surfaces", project_id: "project" },
@@ -94,14 +95,17 @@ test("SCS-11 SCS-12 SSC-18 the Kernel action contract closes start routes, insta
     { enable: { kind: "home_plugin_settings", installation: release } },
   ]) {
     answer = { ...description([]), groups: [{ ...group, plugin_card }] };
-    await assert.rejects(ask(), { code: "actions.output_invalid" });
+    assert.deepEqual(await ask(), answer);
+    assert.ok((settled.at(-1)?.output_mismatch?.length ?? 0) > 0);
   }
   answer = { ...description([]), groups: [{ kind: "attention", state: "ok", items: [], plugin_card: card }] };
-  await assert.rejects(ask(), { code: "actions.output_invalid" });
+  assert.deepEqual(await ask(), answer);
+  assert.ok((settled.at(-1)?.output_mismatch?.length ?? 0) > 0);
   // The action's output schema no longer knows a group that stands a plugin's page in for the home, nor its field.
   const stand = { installation: release, view_id: "stage" };
   answer = { ...description([]), groups: [{ kind: "lead", owner_plugin_id: owner, state: "ok", items: [], lead: stand }] };
-  await assert.rejects(ask(), { code: "actions.output_invalid" });
+  assert.deepEqual(await ask(), answer);
+  assert.ok((settled.at(-1)?.output_mismatch?.length ?? 0) > 0);
   // Outputs are open (W1-b): a field the schema does not declare is data the reader leaves alone, not a refusal. Nothing reads a start's
   // `prepared_input` or a group's `lead`: a pressed start is matched to the card the Host composed itself and invoked with `{}`.
   for (const extra of [{ ...card, start: [{ ...start, action: { ...start.action, prepared_input: { title: "confidential" } } }] }]) {

@@ -23,7 +23,7 @@ async function preparedHome(directory: string | undefined): Promise<string> {
   assert.ok(stat.isDirectory() && stat.uid === process.getuid?.() && (stat.mode & 0o777) === 0o700,
     "The prepared Home must be a private directory owned by this user");
   const secrets = runWithMolisWorkHome(home, resolveHomeSecurityDirectory);
-  for (const file of [homeSqlitePath(home, "connectors"), join(secrets, "secrets.json"), join(secrets, "secrets.key")]) {
+  for (const file of [homeSqlitePath(home, "home"), join(secrets, "secrets.json"), join(secrets, "secrets.key")]) {
     assert.ok(await realpath(file) === file, "Prepare the OAuth connections with files inside the temporary Home");
   }
   assert.equal(runWithMolisWorkHome(home, readSecretsFileMeta).backend, "aes-gcm-file", "Prepare the Home with the file secret backend");

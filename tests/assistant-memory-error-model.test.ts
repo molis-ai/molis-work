@@ -74,7 +74,9 @@ test("Memory's scope and stale selection keep their owner codes; Assistant manag
 // W3-02-G3-01: an actual SQLite read failure, not a fabricated owner error or a test-only HTTP handler.
 test("an unreadable Assistant store answers the common internal failure and retains SQLite's message", async t => {
   const home = await openTestHome(t);
-  const directory = join(home.home, "assistant"), path = join(directory, "assistant.db");
+  const directory = join(home.home, "home"), path = join(directory, "home.db");
+  const { releaseHeldHomeSqlite } = await import("@molis-ai/molis-work-storage");
+  releaseHeldHomeSqlite(home.home);
   await mkdir(directory, { recursive: true });
   const badDatabase = Buffer.from("not a SQLite database");
   await writeFile(path, badDatabase);

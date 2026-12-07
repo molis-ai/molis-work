@@ -1,11 +1,10 @@
-import { existsSync } from "node:fs";
 import { setTimeout as pause } from "node:timers/promises";
 import { ActionError, defineErrorCodes, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { overviewReaderKind } from "@molis-ai/molis-work-service-search";
 import { PLUGIN_CONNECTIONS_PERMISSION, type PluginConnectionDescription, type PluginConnectionResponse } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { CONNECTOR_REQUEST_SERVICES, type ConnectorRequestService } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { pluginBindingScope, type ConnectorConnectionStore } from "./connectors/index.js";
-import { homeSqlitePath } from "@molis-ai/molis-work-storage";
+import { hasConnectorsStore } from "./connectors-store.js";
 import { assertSourceAccountMethod, currentPluginInvocation, type PluginConnectionDispatch, type PluginConnectionsPort, type PluginConnectionTarget, type SourceAccountPort } from "@molis-ai/molis-work-plugin-runtime";
 import { resolveApiConnection } from "./connector-access.js";
 import { lastConnectorCheck, withConnectorConnections } from "./connector-connection-store.js";
@@ -40,17 +39,17 @@ export function pluginSlotScope(install_id: string): string {
 /** A deleted project's `per_record` bindings, of every plugin (S-57 extension X4); a Home that never saved an account has none. */
 export function forgetProjectConnectionBindings(home: string, project_id: string): void {
   void closeProjectMcpSessions(home, project_id); // Its open MCP sessions close with it (C-09).
-  if (existsSync(homeSqlitePath(home, "connectors"))) withConnectorConnections(home, store => store.forgetProjectBindings(project_id));
+  if (hasConnectorsStore(home)) withConnectorConnections(home, store => store.forgetProjectBindings(project_id));
 }
 
 /** An installation's `per_record` bindings in a project it is uninstalled from (S-57 extension X4). */
 export function forgetInstallationProjectBindings(home: string, install_id: string, project_id: string): void {
-  if (existsSync(homeSqlitePath(home, "connectors"))) withConnectorConnections(home, store => store.forgetInstallationProjectBindings(install_id, project_id));
+  if (hasConnectorsStore(home)) withConnectorConnections(home, store => store.forgetInstallationProjectBindings(install_id, project_id));
 }
 
 /** Every binding of one installation, in every project: its installation slot's and all its `per_record` ones (BL-596). The accounts stay. */
 export function forgetInstallationBindings(home: string, install_id: string): void {
-  if (existsSync(homeSqlitePath(home, "connectors"))) withConnectorConnections(home, store => store.forgetInstallationBindings(install_id));
+  if (hasConnectorsStore(home)) withConnectorConnections(home, store => store.forgetInstallationBindings(install_id));
 }
 
 /** The installations that have any plugin binding at all (BL-596); none when the Home never saved an account. */
@@ -103,7 +102,7 @@ export function createPluginConnectionsPort(home: string, options: PluginConnect
       return describeBinding(home, target);
     },
     release(target) {
-      if (existsSync(homeSqlitePath(home, "connectors"))) withConnectorConnections(home, store => store.unbind(targetScope(target), target.plugin_id, target.slot_id));
+      if (hasConnectorsStore(home)) withConnectorConnections(home, store => store.unbind(targetScope(target), target.plugin_id, target.slot_id));
     },
   };
 }
@@ -143,7 +142,7 @@ export function sourceAccountRequests(home: string, call: SourceAccountCall, opt
       if (!service) throw pluginRequestErrors.service_unknown(`服务 ${call.service_id} 既不在平台的请求表里，插件也没有写它的来源`);
       const what = "来源的账号", origin = reachable(service, dispatch.url, what);
       // A Home that has never saved an account has no connection to name; reading must not create its registry.
-      if (!existsSync(homeSqlitePath(home, "connectors"))) throw pluginRequestErrors.connection_unavailable("来源的账号已不可用，请在来源上重新选择");
+      if (!hasConnectorsStore(home)) throw pluginRequestErrors.connection_unavailable("来源的账号已不可用，请在来源上重新选择");
       const connection = withConnectorConnections(home, store => usableConnection(home, store, call.connection_id, call.service_id, service, origin, install_id));
       // The integration stopping (its instance let go, its permission turned off) is the call losing its authority, asked again at every
       // check the request makes after this, so a refresh still out when it stops keeps nothing of the answer (RAC-2463).
@@ -153,7 +152,7 @@ export function sourceAccountRequests(home: string, call: SourceAccountCall, opt
     },
     describe() {
       granted();
-      if (!existsSync(homeSqlitePath(home, "connectors"))) return { bound: true, state: "disconnected" };
+      if (!hasConnectorsStore(home)) return { bound: true, state: "disconnected" };
       return withConnectorConnections(home, store => {
         const connection = store.get(call.connection_id);
         if (!connection || pinnedToAnother(store, connection.connection_id, install_id)) return { bound: true, state: "disconnected" as const };
@@ -258,7 +257,7 @@ async function noteRequest(home: string, connection_id: string, revision: string
  * connection's id or anything about its credential.
  */
 function describeBinding(home: string, target: PluginConnectionTarget): PluginConnectionDescription {
-  if (!existsSync(homeSqlitePath(home, "connectors"))) return { bound: false };
+  if (!hasConnectorsStore(home)) return { bound: false };
   return withConnectorConnections(home, store => {
     const connection = store.binding(targetScope(target), target.plugin_id, target.slot_id);
     if (!connection) return { bound: false };
@@ -292,7 +291,7 @@ function boundConnection(home: string, target: PluginConnectionTarget, service: 
   if (target.project_id === undefined && target.record_key === undefined && !mayUseInstallationSlot(target.install_id))
     throw pluginRequestErrors.connection_unavailable("本人的连接只给本人、个人助理和本人的工作流用；这个调用方要在所在分区单独绑定账号");
   // A Home that has never saved an account has bound nothing; reading must not create its registry.
-  if (!existsSync(homeSqlitePath(home, "connectors"))) return null;
+  if (!hasConnectorsStore(home)) return null;
   return withConnectorConnections(home, store => {
     const binding = store.binding(targetScope(target), target.plugin_id, target.slot_id);
     return binding ? usableConnection(home, store, binding.connection_id, target.service_id, service, origin, target.install_id) : null;

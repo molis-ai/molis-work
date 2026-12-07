@@ -232,7 +232,7 @@ test("SKC-02 SKP-01 S-content-package in a real Host a content package installs 
     await h.install(contentBundle(publisher));
     assert.deepEqual((await ours()).map(item => item.state), ["running"]);
     // The Home's one install table keeps the installation (batch 109-3): no project library has one.
-    const installs = new DatabaseSync(homeSqlitePath(h.home, "plugin-runtime"));
+    const installs = new DatabaseSync(homeSqlitePath(h.home, "home"));
     const record = (() => { try { return new SqlitePluginRuntimeRepository(installs).list().find(item => item.plugin_id === CONTENT_PLUGIN_ID); } finally { installs.close(); } })();
     assert.deepEqual([record?.selected_entrypoint, record?.execution, record?.grants], ["", "sandbox", []]);
     assert.deepEqual(await actions(), before, "no action, so no MCP tool either");

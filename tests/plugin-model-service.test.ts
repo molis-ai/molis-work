@@ -135,7 +135,7 @@ const GRANTED = { grants: [MODEL_INVOKE] };
 
 /** The person's own version of a registered instruction: a row in the Home's agent-definitions store, which every call reads. */
 function personEdits(home: string, owner: string, promptId: string, body: string) {
-  const db = new DatabaseSync(join(home, "agent-definitions", "agent-definitions.db"));
+  const db = new DatabaseSync(join(home, "home", "home.db"));
   try {
     db.prepare("INSERT INTO prompt_overrides(key, revision, base_version, body, updated_at, actor_id) VALUES (?,?,?,?,?,?)")
       .run(`${owner}/${promptId}`, 1, 1, body, new Date().toISOString(), "person");

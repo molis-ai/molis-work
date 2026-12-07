@@ -184,7 +184,7 @@ test("the evidence ledger: a body held in any partition is kept; only the platfo
 test("a partition's deletion takes its due entries and evidence holds; an uninstall takes them there, and never creates a library nobody wrote", async () => withHome(home => {
   forgetPartitionPlatformRecords(home, "project-a");
   forgetInstallationPlatformRecords(home, A.install_id, "project-a", { dataGoes: true, installedElsewhere: false });
-  for (const store of ["due-registry", "home", "person-settings", "search"]) assert.equal(existsSync(homeSqlitePath(home, store)), false, `${store} is not made by a cleanup`);
+  for (const store of ["home", "observation", "search", "sync"]) assert.equal(existsSync(homeSqlitePath(home, store)), false, `${store} is not made by a cleanup`);
   const due = openDueRegistry(home), ledger = openEvidenceLedger(home);
   try {
     due.register({ ...A, partition_id: "project-a" }, { entry_key: "r", due_at: "2026-12-01T00:00:00.000Z" });

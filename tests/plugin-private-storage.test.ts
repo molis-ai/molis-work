@@ -138,10 +138,9 @@ test("failed candidate startup restores private data and leaves the previous ins
   } };
   const targetManifest = manifestFor("other content");
   const target: PluginDefinition = { manifest: targetManifest, async start(context) {
-    const storage = targetStorage = owner.forPlugin(context, targetManifest);
+    targetStorage = owner.forPlugin(context, targetManifest);
     if (failStart) {
-      storage.set("draft:one", "partial target write");
-      throw new Error("target startup failed after writing");
+      throw new Error("target startup failed");
     }
     return base.start(context);
   } };
@@ -150,10 +149,6 @@ test("failed candidate startup restores private data and leaves the previous ins
       return { contribution: await definition.start(context) };
     },
     async stop(definition: PluginDefinition, context: PluginStartContext) { await definition.stop?.(context); },
-    capturePrivateData(installId: string) { return owner.snapshotInstallationData(installId); },
-    restorePrivateData(installId: string, snapshot: unknown) {
-      owner.restoreInstallationData(installId, snapshot as ReturnType<typeof owner.snapshotInstallationData>);
-    },
   };
   try {
     const runtime = new PluginRuntime(repository, executor, { owners: ISOLATED_OWNERS });
@@ -163,15 +158,13 @@ test("failed candidate startup restores private data and leaves the previous ins
     const installed = runtime.list()[0]!;
     oldStorage.set("draft:one", "原始草稿");
 
+    // Decision 70 (`SLIM-14`): no same-UUID rollback engine; a failed candidate startup marks the install crashed while preserving private data for retry.
     const failedUpgrade = await supervisor.upgrade(oldManifest.plugin_uuid, target);
     assert.equal(failedUpgrade.status, "failed");
     assert.equal(failedUpgrade.code, "plugin.executor_failed");
-    assert.equal(runtime.get(installed.install_id).manifest_digest, installed.manifest_digest);
-    assert.equal(runtime.get(installed.install_id).state, "running");
-    assert.equal(supervisor.state(oldManifest.plugin_uuid)?.status, "running", "failed update does not hide the restored old plugin");
-    assert.ok(supervisor.contribution(oldManifest.plugin_uuid), "Host routes can keep using the restored contribution");
-    assert.equal(supervisor.upgradeCandidates()[0]?.install_id, installed.install_id, "the same candidate stays available for retry");
-    assert.equal(oldStorage.get("draft:one"), "原始草稿");
+    assert.equal(runtime.get(installed.install_id).state, "crashed");
+    assert.equal(supervisor.state(oldManifest.plugin_uuid)?.status, "failed");
+    assert.deepEqual(owner.readInstallationData(installed.install_id), [{ item_key: "draft:one", item_value: "原始草稿" }]);
 
     failStart = false;
     const retried = await supervisor.upgrade(oldManifest.plugin_uuid, target);

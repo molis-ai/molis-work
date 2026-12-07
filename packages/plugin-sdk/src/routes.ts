@@ -14,9 +14,6 @@ function routeInput<Input>(map: (request: PluginRouteRequest) => Input, request:
   }
 }
 
-/** Bounds on a streamed route's progress lines (`PluginRouteStreamLine`); the `result` line has only the action's own output limit. */
-export const PLUGIN_ROUTE_STREAM_LIMITS = Object.freeze({ line_bytes: 65_536, lines: 10_000, progress_bytes: 1_048_576 });
-
 /**
  * Check caller-supplied project fields against the bound project and pass only business fields to the action. The body is an object of
  * fields or nothing; a list is not fields (spread, it would become `{ "0": … }`), so it is the caller's mistake.

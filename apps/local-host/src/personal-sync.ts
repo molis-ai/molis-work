@@ -53,11 +53,11 @@ export async function createPersonalSync(home:string,space:StorageSpace,lease:Pe
   await guidance.refresh();
   const acceptance=createAcceptanceSyncRegistration(home,space.spaceId,check,withCatalog,readCatalog,()=>service.policy());
   await acceptance.refresh();
-  // Resolve active Home plugin installations read-only (never waking any plugin or creating plugin-runtime.db) so portable person settings sync automatically once plugins live in Home's install table.
+  // Resolve active Home plugin installations read-only (never waking any plugin or creating home.db) so portable person settings sync automatically once plugins live in Home's install table.
   const personSettings = personSettingsInstallations(() => readHomePluginInstallations(home, id => shippedPartByManifestId(id)?.manifest));
   const configuration = personalConfigRegistrations({ home, spaceId: space.spaceId, actor: lease.userId, authorize: check, catalog: withCatalog,
     ...(readCatalog ? { readCatalog } : {}), selected: () => service.policy(), personSettings,
-    personSettingsRevision: () => JSON.stringify(databaseStamp(homeSqlitePath(home, 'plugin-runtime'))) });
+    personSettingsRevision: () => JSON.stringify(databaseStamp(homeSqlitePath(home, 'home'))) });
   for (const registration of configuration) await registration.refresh();
   const projectConfiguration = new Set(PLATFORM_SYNC_COLLECTIONS
     .filter(row => row.owner === 'surfaces' || row.owner === 'home-layouts' || row.owner === 'attention').map(row => syncNamespace(row.selection)));

@@ -1,5 +1,5 @@
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { readPluginReleaseManifest, readPluginRuntimeRecords } from "@molis-ai/molis-work-plugin-runtime";
+import { readInstalledManifest, readPluginRuntimeRecords } from "@molis-ai/molis-work-plugin-runtime";
 import { openReadOnlyHomePluginStore } from "./home-plugin-store.js";
 import { hostLog } from "./host-log.js";
 
@@ -27,7 +27,7 @@ interface InstallScopeSelection {
 
 const heldIn = (db: RuntimeDatabase, scope: InstallScope, include: IncludeInstall): HeldInstall[] =>
   readPluginRuntimeRecords(db).filter(record => holdsInstall(record) && include(record, scope))
-    .map(record => ({ record, manifest: readPluginReleaseManifest(db, record), scope }));
+    .map(record => ({ record, manifest: readInstalledManifest(db, record), scope }));
 
 /**
  * Whether the plugin is installed anywhere but as `self` (an installation, or null: the Home's own activation, whose scope is the Home's

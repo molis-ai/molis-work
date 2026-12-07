@@ -4,17 +4,14 @@ import { forgetPartitionPlatformRecords } from "./partition-platform-services.js
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import type { ProjectDataDeclaration } from "@molis-ai/molis-work-contracts/modules/projects";
 import { artifactsProjectData } from "@molis-ai/molis-work-module-artifacts";
-import { charactersProjectData } from "@molis-ai/molis-work-module-characters";
-import { functionsProjectData } from "@molis-ai/molis-work-module-judgment-rules";
 import { existsSync } from "node:fs";
 import { rm, rmdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import { memoryErrors, purgeProjectMemories } from "@molis-ai/molis-work-service-memory";
-import { AdoptionStore } from "@molis-ai/molis-work-service-blueprints";
-import { clearExternalSessionsProjectFile, sessionsProjectData } from "@molis-ai/molis-work-service-sessions";
+import { sessionsProjectData } from "@molis-ai/molis-work-service-sessions";
 import { randomUUID } from "node:crypto";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MEMORY_LEDGER_STORE, TEXT_SEARCH_STORE, forgetHomeProject, hasStorageBusinessFiles, homeSqlitePath, openMemoryLedger, pluginLibraryFile, type HomeBlock, type HomeProjectForgetting, type HomeTables } from "@molis-ai/molis-work-storage";
+import { hasMemoryLedger, TEXT_SEARCH_STORE, forgetHomeProject, hasStorageBusinessFiles, homeSqlitePath, openMemoryLedger, pluginLibraryFile, type HomeBlock, type HomeProjectForgetting, type HomeTables } from "@molis-ai/molis-work-storage";
 import { HOME_DATABASE_TABLES } from "./home-stores.js";
 import { WORK_RECORDS_PRIORITY, type ProjectDeletedOwner } from "./project-deleted-hooks.js";
 import { ProjectDeletedDeferred } from "./project-deleted-deferred.js";
@@ -22,8 +19,6 @@ import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { namedProjectDataLabel, projectDataLabel } from "./project-deletion-words.js";
 import { registeredBuiltinText } from "./ui-text-provider.js";
 import { purgeAssistantProject } from "./assistant/assistant-project-purge.js";
-import { forgetProjectOriginalFiles } from "./material-original-files.js";
-import { forgetProjectAttachments } from "./material-attachments.js";
 import { forgetProjectConnectionBindings } from "./connector-plugin-requests.js";
 import { forgetOrphanedInstallationBindings } from "./plugin-installation-cleanup.js";
 
@@ -51,7 +46,7 @@ export function memoryOwnerWithoutService(home: string): ProjectDeletedOwner {
     async clear(projectId, receipt) {
       if (receipt && (receipt.project_id !== projectId || !receipt.deletion_id.trim())) throw memoryErrors.forbidden("项目删除回执不属于当前清理范围");
       check();
-      if (!existsSync(homeSqlitePath(home, MEMORY_LEDGER_STORE))) return;
+      if (!hasMemoryLedger(home)) return;
       const ledger = openMemoryLedger({ homeDirectory: home });
       try {
         const key = `memory-project-delete:${projectId}`;
@@ -125,12 +120,8 @@ function declaredProjectOwners(home: string): ProjectDeletedOwner[] {
           for (const directory of [dirname(file), root]) if (!await removeIfEmpty(directory)) break;
         } }];
     }),
-    // Characters keeps its native runs by project in a library of the Home; the drafts it also keeps are the person's and stay.
-    ownerOf(home, "characters", charactersProjectData),
     // The 成果库's originals, kept by the module that writes them (the receipt's id is the one the plugin's entry gave it).
     ownerOf(home, "artifacts", artifactsProjectData),
-    ownerOf(home, "functions", functionsProjectData),
-    // The requirements, deliveries, checks and decisions attached to the project's objects (modules/acceptance).
   ];
   return declared.map((item, position) => ({ ...item, position }))
     .sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER) || a.position - b.position)
@@ -141,8 +132,9 @@ function declaredProjectOwners(home: string): ProjectDeletedOwner[] {
  * The owners of tables in one of the Home's blocks that forget a deleted project, read from the Host's one list (`HOME_DATABASE_TABLES`) in its
  * order: each runs in one transaction of its block, and no owner is named here.
  */
-function homeBlockProjectOwners(home: string, block: HomeBlock): ProjectDeletedOwner[] {
-  return HOME_DATABASE_TABLES.filter((tables): tables is HomeTables & { readonly forgetProject: HomeProjectForgetting } => tables.block === block && tables.forgetProject !== undefined)
+function homeBlockProjectOwners(home: string, block: HomeBlock, overridden: ReadonlySet<string> = new Set()): ProjectDeletedOwner[] {
+  return HOME_DATABASE_TABLES.filter((tables): tables is HomeTables & { readonly forgetProject: HomeProjectForgetting } =>
+    tables.block === block && tables.forgetProject !== undefined && !overridden.has(tables.forgetProject.id))
     .map(tables => ({ id: tables.forgetProject.id, label: tables.forgetProject.label, ...block === "observation" ? { priority: WORK_RECORDS_PRIORITY } : {},
       clear: (projectId: string) => forgetHomeProject(home, tables, projectId) }));
 }
@@ -164,19 +156,14 @@ export function homeProjectOwners(home: string): ProjectDeletedOwner[] {
     ...declaredProjectOwners(home),
     // The running Assistant closes original work permissions; another process leaves that step pending.
     { id: "assistant", label: { key: "workbench.project-deletion.assistant" }, clear: async projectId => { await purgeAssistantProject(home, projectId); } },
-    // What the owners of tables in home.db keep of the project (mainline, home pages, onboarding journeys, knowledge cards), as each declares it.
-    ...homeBlockProjectOwners(home, "home"),
-    // Where a project's plugins may read an imported file again: only the Host's record of the place goes, never the person's file.
-    { id: "plugin-originals", label: null, clear: projectId => { forgetProjectOriginalFiles(home, projectId); } },
-    // What the person brought into the project's conversations (pictures, documents): the platform's own copy of them goes with the project.
-    { id: "conversation-attachments", label: null, clear: projectId => forgetProjectAttachments(home, projectId) },
+    // What the owners of tables in home.db keep of the project (mainline, permissions, onboarding, knowledge, originals, attachments, rules, characters, blueprints, external sessions).
+    // Memory's step is owned by `memoryOwnerWithoutService` below so it defers when the Agent runtime is present.
+    ...homeBlockProjectOwners(home, "home", new Set([MEMORY_OWNER.id])),
     // Which account a plugin uses for each of its records in the project (`per_record` slots); the accounts are the person's and stay.
     { id: "plugin-connections", label: null, clear: projectId => { forgetProjectConnectionBindings(home, projectId); forgetOrphanedInstallationBindings(home); } },
     { id: "automation-recommendations", label: null, clear: projectId => { forgetAutomationPreferences(home, projectId); forgetAutomationOffers(home, projectId); } },
-    { id: "blueprints", label: null, clear: projectId => new AdoptionStore(home).clearProject(projectId) },
     // The platform's records of the partition (batch 106): its due entries, its overview rows and its evidence holds; the bodies stay in the pool.
     { id: "partition-platform", label: null, clear: projectId => { forgetPartitionPlatformRecords(home, projectId); } },
-    { ...EXTERNAL_SESSIONS_OWNER, clear: projectId => { clearExternalSessionsProjectFile(home, projectId); } },
     // Their services exist only in a Host: here they wait for it (the Host's own owners take these ids over while it runs).
     memoryOwnerWithoutService(home),
     agentSessionsOwnerWithoutService(home),

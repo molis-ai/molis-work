@@ -112,7 +112,7 @@ test("S-71 RAC-863 a Home that cannot be read all the way through keeps the bind
   w.bind(w.probe.id, slot, "account");
   // Batch 109-3: every installation is in the Home's one install table, and a partition's library holds none, so a project library gone from
   // disk hides nothing. What cannot be read is that table itself: a fresh read of it is refused (the running platform's own connection stays).
-  const table = join(w.home, "plugin-runtime", "plugin-runtime.db");
+  const table = join(w.home, "home", "home.db");
   rmSync(w.projects[2]!.database_path, { force: true });
   chmodSync(table, 0o000);
   const entries: HostLogEntry[] = [], restore = captureHostLog(entries);
@@ -136,7 +136,7 @@ test("S-71 RAC-863 B27-UN-02 one uninstall reads who still has the installation 
   assert.ok(grant);
   // The table cannot be read the first time anyone asks, and can be read again right after: every later read in the same uninstall would see
   // the installation gone and take what the first decision kept.
-  const table = join(w.home, "plugin-runtime", "plugin-runtime.db"), seen: HostLogEntry[] = [];
+  const table = join(w.home, "home", "home.db"), seen: HostLogEntry[] = [];
   let readable = false;
   const mend = () => { if (!readable) { readable = true; chmodSync(table, 0o600); } };
   const stopLog = captureHostLog(Object.assign(seen, { push(entry: HostLogEntry) { if (entry.event === "installation_holders_unreadable") mend(); return Array.prototype.push.call(seen, entry); } }));
@@ -181,7 +181,7 @@ test("S-71 RAC-866 an identity no place has installed starts again without the b
   // The Home's install table cannot be read for a moment (a fresh read of it is refused; each running platform keeps its own connection, so
   // the projects are opened first): whether the identity is installed cannot be told, so nothing is taken from anyone.
   w.records(1); w.records(2);
-  const table = join(w.home, "plugin-runtime", "plugin-runtime.db");
+  const table = join(w.home, "home", "home.db");
   const unreadable = async <T>(run: () => Promise<T> | T): Promise<T> => { chmodSync(table, 0o000); try { return await run(); } finally { chmodSync(table, 0o600); } };
 
   bindBoth();
@@ -284,7 +284,7 @@ test("S-71 B27-UN-02 the image slots bound for a package that an uninstall keeps
   // A check that cannot tell whether an image slot is bound counts as one: what stays is said, never left unsaid. The bindings' table is set aside
   // from another connection, so the Home's held one cannot read it.
   const unknown = randomUUID(), aside = (from: string, to: string) => {
-    const db = new DatabaseSync(join(home, "connectors", "connectors.db"));
+    const db = new DatabaseSync(join(home, "home", "home.db"));
     try { db.exec(`ALTER TABLE ${from} RENAME TO ${to}`); } finally { db.close(); }
   };
   let unsure: unknown;
@@ -306,7 +306,7 @@ test("S-60 S-91 B27-UN-02 the image slots an uninstall kept because the Home cou
   const kept = () => [w.bound(namespace, "home", "image")];
   // Each running platform keeps its own connection, so the projects are opened before the Home's install table is made unreadable.
   w.records(1); w.records(2);
-  const table = join(w.home, "plugin-runtime", "plugin-runtime.db");
+  const table = join(w.home, "home", "home.db");
   const unreadable = async <T>(run: () => Promise<T> | T): Promise<T> => { chmodSync(table, 0o000); try { return await run(); } finally { chmodSync(table, 0o600); } };
 
   choose();
@@ -318,7 +318,7 @@ test("S-60 S-91 B27-UN-02 the image slots an uninstall kept because the Home cou
   // made to fail where it runs for this package: it declares no files, so it never owned a folder under `plugin-files/` and its cleanup never
   // opens one (S-64); it does read the connection bindings. Another connection writes to their store, so the Home's held one opens it again,
   // and the file cannot be opened: the cleanup fails before it takes anything.
-  const store = join(w.home, "connectors", "connectors.db");
+  const store = join(w.home, "home", "home.db");
   const other = new DatabaseSync(store);
   try { other.exec("CREATE TABLE fixture_touch (x); DROP TABLE fixture_touch;"); } finally { other.close(); }
   const mode = statSync(store).mode & 0o7777;

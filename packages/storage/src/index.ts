@@ -15,8 +15,7 @@ export { assertPortableConfig, personalConfigJournal, personalConfigReplica } fr
 export { ensureStorageSpace, readStorageSpace, personalStorageSpace, bindDatabaseSpace, readDatabaseSpace, spaceAssetRef, STORAGE_SPACE_SCHEMA_SQL, type StorageSpace, type SpaceAssetRef } from './space.js';
 export { snapshotFileStat, isSnapshotSqlite, readSnapshotFile, snapshotFileDigest } from "./snapshot-files.js";
 export { backupSnapshotSqlite, type SqliteSnapshotOptions, type SqliteSnapshotInfo } from "./snapshot-sqlite.js";
-export { acquireStorageOwner, acquireStorageOwnerForRecovery, assertStorageOwner, retainStorageOwner, borrowStorageOwner, hasOnlyStorageOwnerFiles, hasStorageBusinessFiles, type StorageOwner, type StorageOwnerBorrow } from "./adapters/storage-owner.js";
-export { HOME_RESTORE_JOURNAL, assertNoPendingHomeRestore } from "./adapters/home-restore-guard.js";
+export { acquireStorageOwner, assertStorageOwner, retainStorageOwner, borrowStorageOwner, hasOnlyStorageOwnerFiles, hasStorageBusinessFiles, type StorageOwner, type StorageOwnerBorrow } from "./adapters/storage-owner.js";
 
 export {
   homeSqlitePath,
@@ -25,7 +24,7 @@ export {
   openReadOnlyHomeSqlite,
   type HomeSqliteOpenOptions,
 } from "./home-sqlite.js";
-export { HOME_BLOCKS, forgetHomeProject, homeDatabaseMismatch, openHomeDatabase, registerHomeTables, homeTransaction, withHomeDatabase, withHomeTransaction,
+export { HOME_BLOCKS, forgetHomeProject, homeDatabaseMismatch, openHomeDatabase, openHomeBlockDatabase, openExistingHomeBlockDatabase, registerHomeTables, homeTransaction, withHomeDatabase, withHomeTransaction,
   type HomeBlock, type HomeDatabaseResult, type HomeProjectForgetting, type HomeTables } from "./home-database.js";
 export { checkedOwnerFilesBase, ensureOwnerFilesBase, ensurePlatformOwnerFilesBase, isOwnerFilesSegment, OWNER_FILES_DIRECTORY, ownerFilesBase, preparedOwnerFilesBase, removeOwnerFiles } from "./owner-files.js";
 export { isPathInsideRoot } from "./path-containment.js";
@@ -43,18 +42,15 @@ export {
   type PartitionLibraryOpenInput,
 } from "./partition-library.js";
 export { readSqliteStore } from "./sqlite-read-only.js";
-export { recoverSqliteRollbackJournals, RECOVERY_DIRECTORY, type RecoveryHomeLock, type RollbackLibrary } from "./rollback-journal.js";
-export { assertSqliteDatabaseFiles, assertSqliteLibraryReady, sqliteLibraryDirectoryExists, sqliteRollbackSidecars, pendingSqliteRecovery } from "./sqlite-rollback-policy.js";
-export { withSqliteLibraryTransaction } from "./sqlite-library-transaction.js";
 export { homeStoreRegistry, type HomeStore, type HomeStoreDeclaration, type HomeStoreRegistry } from "./home-stores.js";
 export {
-  assertSqliteBaselineShape,
+  assertExistingHomeSpace,
+  idempotentSqliteSchema,
   isSqliteSchemaStructureMismatch,
   isSqliteVersionRefusal,
   sqliteStoreLabel,
   sqliteVersionRefusal,
   storageErrors,
-  checkSqliteBaselineVersion,
   applySqliteBaseline,
   clearInExistingHomeSqlite,
   describeSqliteBaseline,
@@ -93,7 +89,7 @@ export { replicaSerialization as createSyncBodySerialization } from './replica-s
 export { installReplicaTrigger, replicaTriggerDefinitions, shareReplicaTriggerDefinitions } from './replica-triggers.js';
 export {borrowedReplicaDatabase,hasReplicaBodies} from './borrowed-replica.js';
 export { forwardConflictPages, stableScopeConflictPages, registerPartitionConflictPages, readReplicaConflictPage, type ReplicaConflictCursor, type ReplicaConflictPage } from './replica-conflict-page.js';
-export { openMemoryLedger, inspectMemoryLedger, type MemoryLedgerInspection, MEMORY_LEDGER_STORE, MEMORY_LEDGER_BASELINE, MEMORY_LEDGER_HOME_STORE } from "./adapters/memory-ledger.js";
+export { openMemoryLedger, inspectMemoryLedger, hasMemoryLedger, type MemoryLedgerInspection, MEMORY_LEDGER_STORE, MEMORY_LEDGER_BASELINE, MEMORY_LEDGER_HOME_STORE, MEMORY_LEDGER_HOME_TABLES } from "./adapters/memory-ledger.js";
 export { openKnowledgeCards, KNOWLEDGE_HOME_TABLES } from "./adapters/knowledge-cards.js";
 export { openOverviewIndex, type PartitionRootOf } from "./adapters/overview-index.js";
 export { openTextSearchIndex, normalizeSearchText, searchTokens, searchQueryPlan, TEXT_SEARCH_STORE, TEXT_SEARCH_HOME_STORE, type TextSearchIndexOptions } from "./adapters/text-search-index.js";

@@ -14,7 +14,7 @@ import {
 } from "@molis-ai/molis-work-module-attention-resumption";
 import { pageCursor, checkAttentionEntry } from "@molis-ai/molis-work-plugin-sdk";
 import { openHomeSqliteFile } from "@molis-ai/molis-work-storage";
-import { readPluginReleaseManifest, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
+import { readInstalledManifest, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { hostLog } from "./host-log.js";
 import { homePermissionServiceNow, partitionPluginReachNow } from "./home-side.js";
 import { partitionPluginScope } from "./partition-plugin-assembly.js";
@@ -101,7 +101,7 @@ function attentionPermitNow(home: string, projectId: string): ((owner: string) =
 /** The Manifest the installation was started with; one whose archived build cannot be read declares nothing here, and the other owners are still read. */
 function trustedManifestOf(archive: PluginRuntimeDatabase, record: PluginInstanceRecord) {
   try {
-    return readPluginReleaseManifest(archive, record);
+    return readInstalledManifest(archive, record);
   } catch {
     reportOnce("owner_unreadable", record.plugin_id, undefined);
     return null;

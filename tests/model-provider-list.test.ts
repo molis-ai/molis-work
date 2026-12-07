@@ -81,7 +81,7 @@ test("ASC-56 设置页取模型：填的密钥、已存的连接都能取；已�
     assert.equal(seen.length, 0);
 
     // D0276: a list with no key or an unknown connection rejects without creating or changing the registry.
-    const registryPath = path.join(root, "home", "connectors", "connectors.db");
+    const registryPath = path.join(root, "home", "home", "home.db");
     const registrySnapshot = () => existsSync(registryPath) ? readFileSync(registryPath) : null;
     const registryBefore = registrySnapshot();
     for (const form of [{ base_url: serviceA, api_format: "anthropic-messages" },

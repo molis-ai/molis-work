@@ -10,7 +10,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/materials";
 import { supportsMaterialExtension } from "@molis-ai/molis-work-plugin-sdk";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { homeSqlitePath, openBaselineHomeSqlite, type HomeStoreDeclaration, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import { homeSqlitePath, openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 import { extractHomeMaterial } from "./material-home.js";
 import { runMaterialWorker } from "./material-worker.js";
 import { activationPartition } from "./activation-partition.js";
@@ -22,15 +22,9 @@ import { activationPartition } from "./activation-partition.js";
  * changed, and dropped when no row names them any more. A document's text is read once, when it is attached, by the same readers
  * material import uses (PDF, Office, a picture's words, text). Audio and video are not read (batch 112).
  */
-const ATTACHMENTS_BASELINE: SqliteBaseline = { version: 1, schema: `
-  CREATE TABLE attachments (
-    plugin_id TEXT NOT NULL, install_id TEXT NOT NULL, project_id TEXT NOT NULL, sha256 TEXT NOT NULL,
-    title TEXT NOT NULL, kind TEXT NOT NULL, media_type TEXT NOT NULL, byte_length INTEGER NOT NULL,
-    text TEXT, text_meta TEXT, attached_at TEXT NOT NULL,
-    PRIMARY KEY (plugin_id, install_id, project_id, sha256));
-  CREATE INDEX attachments_by_content ON attachments (sha256);
-` };
-export const CONVERSATION_ATTACHMENTS_HOME_STORE: HomeStoreDeclaration = { path: "conversation-attachments", library: { baseline: ATTACHMENTS_BASELINE } };
+import { CONVERSATION_ATTACHMENTS_HOME_STORE, CONVERSATION_ATTACHMENTS_HOME_TABLES } from "./home-table-schemas.js";
+
+export { CONVERSATION_ATTACHMENTS_HOME_STORE, CONVERSATION_ATTACHMENTS_HOME_TABLES };
 
 /** Whose attachment it is: the caller's own installation, and its project, or null for the Home (kept in the personal space's rows). */
 export interface AttachmentOwner { plugin_id: string; install_id: string; project_id: string | null }
@@ -50,8 +44,8 @@ const subjectId = (sha256: string) => `ca_${sha256}`;
 const blobsOf = (home: string) => path.join(home, CONVERSATION_ATTACHMENTS_HOME_STORE.path, "blobs");
 const ownerKey = (owner: AttachmentOwner) => [owner.plugin_id, owner.install_id, activationPartition(owner.project_id)] as const;
 
-function withStore<T>(home: string, use: (db: ReturnType<typeof openBaselineHomeSqlite>) => T): T {
-  const db = openBaselineHomeSqlite(home, CONVERSATION_ATTACHMENTS_HOME_STORE.path, ATTACHMENTS_BASELINE);
+function withStore<T>(home: string, use: (db: ReturnType<typeof openHomeBlockDatabase>) => T): T {
+  const db = openHomeBlockDatabase(home, CONVERSATION_ATTACHMENTS_HOME_TABLES);
   try { return use(db); } finally { db.close(); }
 }
 
@@ -242,11 +236,11 @@ function digestOf(ref: MaterialRef): string | null {
   return SHA256.test(sha256) && ref!.subject.id === subjectId(sha256) && ref!.pin?.mode === "current" && ref!.pin.read_revision === sha256 ? sha256 : null;
 }
 
-function ownedRow(home: string, owner: AttachmentOwner, sha256: string, db?: ReturnType<typeof openBaselineHomeSqlite>): AttachmentRow | undefined {
-  const find = (store: ReturnType<typeof openBaselineHomeSqlite>) => store.prepare("SELECT sha256, title, kind, media_type, byte_length, text, text_meta FROM attachments WHERE plugin_id = ? AND install_id = ? AND project_id = ? AND sha256 = ?")
+function ownedRow(home: string, owner: AttachmentOwner, sha256: string, db?: ReturnType<typeof openHomeBlockDatabase>): AttachmentRow | undefined {
+  const find = (store: ReturnType<typeof openHomeBlockDatabase>) => store.prepare("SELECT sha256, title, kind, media_type, byte_length, text, text_meta FROM attachments WHERE plugin_id = ? AND install_id = ? AND project_id = ? AND sha256 = ?")
     .get(...ownerKey(owner), sha256) as AttachmentRow | undefined;
   if (db) return find(db);
-  if (!existsSync(homeSqlitePath(home, CONVERSATION_ATTACHMENTS_HOME_STORE.path))) return undefined;
+  if (!existsSync(homeSqlitePath(home, CONVERSATION_ATTACHMENTS_HOME_TABLES.block))) return undefined;
   return withStore(home, find);
 }
 
@@ -299,7 +293,7 @@ export async function forgetOwnedAttachments(home: string, owner: AttachmentOwne
 }
 
 async function forget(home: string, where: string, values: string[]): Promise<void> {
-  if (!existsSync(homeSqlitePath(home, CONVERSATION_ATTACHMENTS_HOME_STORE.path))) return;
+  if (!existsSync(homeSqlitePath(home, CONVERSATION_ATTACHMENTS_HOME_TABLES.block))) return;
   withStore(home, db => {
     const shas = (db.prepare(`SELECT DISTINCT sha256 FROM attachments WHERE ${where}`).all(...values) as Array<{ sha256: string }>).map(row => row.sha256);
     db.prepare(`DELETE FROM attachments WHERE ${where}`).run(...values);

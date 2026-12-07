@@ -282,6 +282,10 @@ test("S-97 RAC-1022: a Home that never saved an account answers needs_auth witho
   assert.equal(needsAuth(await f.port.pull(f.target, f.request, f.run)), true);
   assert.deepEqual(await f.port.accounts(["github", "gmail"]), { github: { bound: false, pullable: true, title: "github" }, gmail: { bound: false, pullable: true, title: "gmail" } });
   assert.equal(existsSync(homeSqlitePath(f.home, "connectors")), false);
+  if (existsSync(homeSqlitePath(f.home, "home"))) {
+    const db = new DatabaseSync(homeSqlitePath(f.home, "home"), { readOnly: true });
+    try { assert.equal(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'connector_connections'").get(), undefined); } finally { db.close(); }
+  }
 });
 
 test("S-97 RAC-1022: the integration must be a registered source of the slot's service, and settings cannot carry the account", { timeout: 60_000 }, async t => {

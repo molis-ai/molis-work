@@ -223,7 +223,7 @@ test("S-70 RAC-349 a refresh the token endpoint refuses marks the account for re
   await assert.rejects(port.request(target, dispatch()), code("connector.plugin_requests.connection_unavailable"));
   assert.deepEqual([seen.length, refreshes.length], [1, 1]);
   // The mark is the connection's remembered last check, not something this process holds: a restarted Host reads it the same way.
-  const db = new DatabaseSync(homeSqlitePath(home, "connectors"));
+  const db = new DatabaseSync(homeSqlitePath(home, "home"));
   const stored = db.prepare("SELECT check_json FROM connector_observations WHERE connection_id = ?").get(account!.connection_id) as { check_json: string } | undefined;
   db.close();
   assert.equal(JSON.parse(stored?.check_json ?? "{}").code, "connector.refresh_refused", "stored with the connection, not held in memory");

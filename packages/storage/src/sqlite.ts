@@ -226,7 +226,7 @@ export class LocalSqliteStorage extends LocalSqliteJournal {
       if (!options.readonly) {
         const { journalMode } = options;
         const mode = db.pragma(journalMode === "preserve" ? "journal_mode" : "journal_mode=WAL", { simple: true });
-        db.pragma(mode === "delete" ? "synchronous = EXTRA" : "synchronous = FULL");
+        db.pragma(mode === "delete" ? "synchronous = EXTRA" : "synchronous = NORMAL");
         db.pragma("foreign_keys = ON");
         db.pragma("busy_timeout = 5000");
       }

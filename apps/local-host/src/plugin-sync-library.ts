@@ -156,10 +156,8 @@ export function combinePluginSyncLibraries(manifest: PluginManifest, library?: P
   if (!library) return undefined;
   const select = (id: string) => {
     const collection = manifest.sync?.collections.find(row => row.id === id);
-    const declared = (['home', 'partition'] as const).filter(scope => manifest.databases?.[scope]);
-    const scope = collection?.database ?? (declared.length === 1 ? declared[0] : undefined);
-    // Both Home and partition libraries open via `services.database`, so their collections come through the same client.
-    const client = scope === 'home' || scope === 'partition' ? library : undefined;
+    const scope = collection?.database ?? (manifest.databases?.partition ? 'partition' : undefined);
+    const client = scope === 'partition' ? library : undefined;
     if (!collection || !client) throw new ActionError('actions.forbidden', '当前实例没有这个同步集合所属的库');
     return client;
   };

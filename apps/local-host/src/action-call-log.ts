@@ -69,10 +69,10 @@ const reasonOf = (outcome: Extract<CallOutcome, { ok: false }>): string =>
   /^actions\.(input|output)_invalid/.test(outcome.code ?? "") ? outcome.message.split("：")[0]! : outcome.message;
 const ranCommand = (row: ActionCallRecord) => row.operation === "command" && row.refused !== true;
 
-/** Which kind of row a call leaves, if any: every command, and a read (or a call to an id nobody has) when it failed. */
+/** Which kind of row a call leaves, if any: every command, a read that failed or had an output mismatch, or a call to an unknown id. */
 function recordedOperation(operation: string, outcome: CallOutcome): ActionCallRecord["operation"] | undefined {
   if (operation === "command") return "command";
-  if (outcome.ok) return undefined;
+  if (outcome.ok && !outcome.output_mismatch?.length) return undefined;
   return operation === "query" ? "query" : "unknown";
 }
 

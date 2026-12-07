@@ -19,11 +19,12 @@ const context = (audience: ActionCallContext["audience"], permissions: string[] 
 const person = context("user", ["projects:settings"]);
 
 function serving(answer: (capabilityId: string) => unknown = () => ({})) {
-  const service = new ActionService(undefined, { pluginPermits: permitsInOneSpace });
+  const settled: Array<{ ok: boolean; output_mismatch?: readonly string[] }> = [];
+  const service = new ActionService(undefined, { settled: (_call, _described, outcome) => { settled.push(outcome); }, pluginPermits: permitsInOneSpace });
   const calls: string[] = [], seen: unknown[] = [];
   service.registerProvider({ provider: { provider_id: PROJECT_WORKSPACE_PROVIDER_ID, title: "项目工作目录", kind: "system", project_id: "p" }, definitions: declared,
     handlers: declared.map(definition => ({ capability_id: definition.capability_id, version: definition.version, handle: (_caller: unknown, input: unknown) => { calls.push(definition.capability_id); seen.push(input); return answer(definition.capability_id); } })) });
-  return { service, calls, seen };
+  return { service, calls, seen, settled };
 }
 const reference = (definition: unknown) => { const { capability_id, version } = definition as ActionDefinition; return { capability_id, version }; };
 const code = (expected: string) => (error: unknown) => (error as ActionError).code === expected;
@@ -269,21 +270,29 @@ test("trusted identity does not come from input: the project, the actor and the 
 
 test("SSC-03, D-10: a directory says whether it is read-only or read-write and whether it is the default, and has a known state", async () => {
   const directory = { workspace_id: "w", canonical_path: "/w", realpath_verified: true, display_name: "w" };
-  const answer = (directories: unknown[]) => serving(() => ({ ...noDirectories, directories })).service.invoke(person, reference(projectDirectoryActions.get), {});
-  await answer([{ ...directory, access: "read_write", default: true, state: "ok" }]);
-  await answer([{ ...directory, access: "read", default: false, state: "ok" }]);
-  await assert.rejects(answer([{ ...directory, default: true, state: "ok" }]));
-  await assert.rejects(answer([{ ...directory, access: "write", default: true, state: "ok" }]));
-  await assert.rejects(answer([{ ...directory, access: "read_write", state: "ok" }]));
-  await assert.rejects(answer([{ ...directory, access: "read_write", default: true, state: "gone" }]));
-  await assert.rejects(answer([{ ...directory, access: "read_write", default: true, state: "revoked" }]), code("actions.output_invalid"), "a revoked folder is a refusal when it is used, not a state of the directory");
+  const answer = async (directories: unknown[]) => {
+    const s = serving(() => ({ ...noDirectories, directories }));
+    await s.service.invoke(person, reference(projectDirectoryActions.get), {});
+    return s.settled.at(-1)?.output_mismatch;
+  };
+  assert.equal(await answer([{ ...directory, access: "read_write", default: true, state: "ok" }]), undefined);
+  assert.equal(await answer([{ ...directory, access: "read", default: false, state: "ok" }]), undefined);
+  assert.ok((await answer([{ ...directory, default: true, state: "ok" }]))?.length);
+  assert.ok((await answer([{ ...directory, access: "write", default: true, state: "ok" }]))?.length);
+  assert.ok((await answer([{ ...directory, access: "read_write", state: "ok" }]))?.length);
+  assert.ok((await answer([{ ...directory, access: "read_write", default: true, state: "gone" }]))?.length);
+  assert.ok((await answer([{ ...directory, access: "read_write", default: true, state: "revoked" }]))?.length, "a revoked folder is a refusal when it is used, not a state of the directory");
 });
 
 test("SSC-26: the answer always lists the source links, and a link holds two ids", async () => {
-  const links = (source_links: unknown) => serving(() => ({ ...noDirectories, source_links })).service.invoke(person, reference(projectDirectoryActions.get), {});
-  await links([{ source_workspace_id: "s", workspace_id: "w" }]);
-  await assert.rejects(links(undefined));
-  await assert.rejects(links([{ source_workspace_id: "s" }]));
+  const links = async (source_links: unknown) => {
+    const s = serving(() => ({ ...noDirectories, source_links }));
+    await s.service.invoke(person, reference(projectDirectoryActions.get), {});
+    return s.settled.at(-1)?.output_mismatch;
+  };
+  assert.equal(await links([{ source_workspace_id: "s", workspace_id: "w" }]), undefined);
+  assert.ok((await links(undefined))?.length);
+  assert.ok((await links([{ source_workspace_id: "s" }]))?.length);
 });
 
 test("SSC-12: one record call takes the complete nonempty set of references", async () => {
@@ -297,28 +306,32 @@ test("SSC-12: one record call takes the complete nonempty set of references", as
 test("SSC-12, SSC-25: recent materials come back with an origin read just now and a continuation", async () => {
   const origin: MaterialOrigin = { source: "directory", owner: { kind: "system", id: PROJECT_WORKSPACE_PROVIDER_ID, title: "项目工作目录" },
     directory: { workspace_id: "ws1", display_name: "docs", access: "read" }, state: "ok" };
-  const read = (items: unknown[]) => serving(() => ({ items, next_cursor: null })).service.invoke(person, reference(materialRecentActions.read), {});
+  const read = async (items: unknown[]) => {
+    const s = serving(() => ({ items, next_cursor: null }));
+    const value = await s.service.invoke(person, reference(materialRecentActions.read), {});
+    return { value, mismatch: s.settled.at(-1)?.output_mismatch };
+  };
   const item = { ref: currentFile, origin };
-  assert.deepEqual(await read([item]), { items: [item], next_cursor: null });
+  assert.deepEqual((await read([item])).value, { items: [item], next_cursor: null });
   const batch = Array.from({ length: 25 }, () => item);
-  assert.deepEqual(await read(batch), { items: batch, next_cursor: null });
-  await assert.rejects(read([{ ref: currentFile }]), code("actions.output_invalid"), "the origin is part of the answer");
+  assert.deepEqual((await read(batch)).value, { items: batch, next_cursor: null });
+  assert.ok((await read([{ ref: currentFile }])).mismatch?.length, "the origin is part of the answer");
   // SSC-02's wording of a lost material rests on these states.
-  await read([{ ref: fixedArtifact, origin: { source: "object", owner: origin.owner, state: "forbidden" } }]);
-  await assert.rejects(read([{ ref: fixedArtifact, origin: { source: "object", owner: origin.owner, state: "cached" } }]));
-  await assert.rejects(read([{ ref: currentFile, origin: { source: "directory", owner: origin.owner, state: "ok" } }]), code("actions.output_invalid"), "a directory origin says which directory");
-  await assert.rejects(read([{ ref: fixedArtifact, origin: { ...origin, source: "object" } }]), code("actions.output_invalid"), "only a directory origin carries one");
+  assert.equal((await read([{ ref: fixedArtifact, origin: { source: "object", owner: origin.owner, state: "forbidden" } }])).mismatch, undefined);
+  assert.ok((await read([{ ref: fixedArtifact, origin: { source: "object", owner: origin.owner, state: "cached" } }])).mismatch?.length);
+  assert.ok((await read([{ ref: currentFile, origin: { source: "directory", owner: origin.owner, state: "ok" } }])).mismatch?.length, "a directory origin says which directory");
+  assert.ok((await read([{ ref: fixedArtifact, origin: { ...origin, source: "object" } }])).mismatch?.length, "only a directory origin carries one");
   // `unmapped`: an id that is not this project's directory and has no folder named for it. Only a directory can be that, and it then has none to name.
-  await read([{ ref: currentFile, origin: { source: "directory", owner: origin.owner, state: "unmapped" } }]);
-  await assert.rejects(read([{ ref: fixedArtifact, origin: { source: "object", owner: origin.owner, state: "unmapped" } }]));
-  await assert.rejects(read([{ ref: fixedArtifact, origin: { source: "import", owner: origin.owner, state: "unmapped" } }]));
-  await assert.rejects(read([{ ref: currentFile, origin: { ...origin, state: "unmapped" } }]));
+  assert.equal((await read([{ ref: currentFile, origin: { source: "directory", owner: origin.owner, state: "unmapped" } }])).mismatch, undefined);
+  assert.ok((await read([{ ref: fixedArtifact, origin: { source: "object", owner: origin.owner, state: "unmapped" } }])).mismatch?.length);
+  assert.ok((await read([{ ref: fixedArtifact, origin: { source: "import", owner: origin.owner, state: "unmapped" } }])).mismatch?.length);
+  assert.ok((await read([{ ref: currentFile, origin: { ...origin, state: "unmapped" } }])).mismatch?.length);
   // A directory origin the caller may not read, or whose file is gone, need not say which directory (SSC-30); one that is there must.
-  for (const state of ["forbidden", "missing"] as const) await read([{ ref: currentFile, origin: { source: "directory", owner: origin.owner, state } }]);
-  await assert.rejects(read([{ ref: fixedArtifact, origin: { source: "import", owner: origin.owner, directory: origin.directory, state: "ok" } }]), code("actions.output_invalid"), "an import has no directory");
-  await read([{ ref: currentFile, origin: { source: "directory", owner: origin.owner, state: "unmapped", note: "这个项目原来的默认位置" } }]);
+  for (const state of ["forbidden", "missing"] as const) assert.equal((await read([{ ref: currentFile, origin: { source: "directory", owner: origin.owner, state } }])).mismatch, undefined);
+  assert.ok((await read([{ ref: fixedArtifact, origin: { source: "import", owner: origin.owner, directory: origin.directory, state: "ok" } }])).mismatch?.length, "an import has no directory");
+  assert.equal((await read([{ ref: currentFile, origin: { source: "directory", owner: origin.owner, state: "unmapped", note: "这个项目原来的默认位置" } }])).mismatch, undefined);
   // To the person, a line whose object has no one owner now (uninstalled, or declared twice) comes back without an origin (合同台第二十二轮).
-  await read([{ ref: fixedArtifact, origin: null }]);
+  assert.equal((await read([{ ref: fixedArtifact, origin: null }])).mismatch, undefined);
 });
 
 test("the refusals are declared codes of one error model, not error classes", () => {

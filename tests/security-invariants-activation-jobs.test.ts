@@ -53,7 +53,7 @@ async function partitionJobs(t: TestContext, probe: ReturnType<typeof jobProbe>,
 
 /** Changes the installation's record over a connection of its own, as another process would. */
 function changeRecord(home: string, installId: string, change: (record: PluginInstanceRecord) => PluginInstanceRecord) {
-  const db = new DatabaseSync(join(home, "plugin-runtime", "plugin-runtime.db"));
+  const db = new DatabaseSync(join(home, "home", "home.db"));
   try { const records = new SqlitePluginRuntimeRepository(db); records.save(change(records.get(installId)!)); } finally { db.close(); }
 }
 

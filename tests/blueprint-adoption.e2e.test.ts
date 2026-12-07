@@ -130,7 +130,7 @@ test("ONB-29: reopening a new-project adoption interrupted before project creati
   } });
   const part_ids = ["engine"];
   const { preview_id } = await user.invoke(blueprintActions.preview, { source: draft.source, target: { kind: "new_project", display_name: "Recovered project" }, part_ids });
-  const db = new DatabaseSync(homeSqlitePath(homeDirectory, "blueprints"), { readOnly: true });
+  const db = new DatabaseSync(homeSqlitePath(homeDirectory, "home"), { readOnly: true });
   try {
     const committed = db.prepare("SELECT adoption_id FROM adoptions WHERE preview_id=?");
     const interrupted = bindActionClient(client, () => ({ ...caller, assert_authority_current(ref, permissions) {

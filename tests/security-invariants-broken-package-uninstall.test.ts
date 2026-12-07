@@ -10,8 +10,9 @@ import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { PLUGIN_PACKAGE_FILES, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginInstalledView, PluginUninstallTarget, ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
-import { SqlitePluginPrivateStorage, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
-import { MolisWorkLocalHost, pluginControlActions, pluginInstallActions, PluginPackageStore, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { partitionRoot } from "@molis-ai/molis-work-module-projects";
+import { MolisWorkLocalHost, pluginControlActions, pluginInstallActions, PluginPackageStore, readPartitionPrivateValues } from "@molis-ai/molis-work-app-local-host";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { PACKAGE_PLUGIN_ID, packageAuthor, codeBundle, withOwnerFiles, withStage } from "./fixtures/code-package.js";
@@ -60,14 +61,14 @@ async function projectRig(t: TestContext) {
   };
   const add = async (text: string) => operate(client(), caller, await operationsOf(client(), caller), "notes.add", { text });
   const offered = async () => (await operationsOf(client(), caller)).length;
-  /** The installation's private data in the project. */
-  const data = (installId: string) => host.withProject(project.reference, runtime => new SqlitePluginPrivateStorage(runtime.store.db).snapshotInstallationData(installId));
+  /** The installation's private data in the project partition library. */
+  const data = (installId: string) => host.withProject(project.reference, () => readPartitionPrivateValues(partitionRoot(root.home, project.project_id), installId, root.home));
   /** The installation's row in the Home's one install table. */
   const record = (installId: string) => runtimeStore(root.home, db => new SqlitePluginRuntimeRepository(db).get(installId)!);
   /** A POST as the page sends it, with headers of the caller's choosing. */
   const raw = (path: string, body: unknown, headers: Record<string, string> = {}) => fetch(served.origin + path, { method: "POST", body: JSON.stringify(body),
     headers: { origin: served.origin, "content-type": "application/json", "x-molis-work-control-token": served.controlToken, "x-molis-work-idempotency-key": randomUUID(), ...headers } });
-  return { home: root.home, door, install, row, uninstall, enable, add, offered, data, record, raw, get web() { return served.web; },
+  return { home: root.home, projectId: project.project_id, door, install, row, uninstall, enable, add, offered, data, record, raw, get web() { return served.web; },
     async reopen() {
       await served.close();
       await host.close();
@@ -97,7 +98,7 @@ for (const damage of ["missing", "altered"] as const) {
 
     // B27-UN-03: a request naming another installation of the row is refused, and nothing is withdrawn or cleaned.
     await assert.rejects(r.uninstall({ keep_data: false, target: { ...target, installation_generation: "an-earlier-one" } }), failsWith("plugin.install_replaced"));
-    await assert.rejects(r.uninstall({ keep_data: false, target: { ...target} }), failsWith("plugin.install_replaced"));
+    await assert.rejects(r.uninstall({ keep_data: false, target: { ...target, manifest_digest: "0".repeat(64) } }), failsWith("plugin.install_replaced"));
     assert.notDeepEqual(await r.data(installId), [], "the refused requests deleted nothing");
     assert.equal((await r.row())?.state, listed.state);
 
@@ -211,18 +212,14 @@ test("B27-UN-04 S-94 a package that declares no files: while its clean-up has no
   await r.install(codeBundle(publisher));
   await r.add("to be deleted");
   const target = (await r.row())!.uninstall_target!, installId = target.install_id;
-  // It declares no files, so its clean-up never opens a folder under `plugin-files/` (S-64); it does read the Home's connection store for the
-  // plugin's image slots. Another connection writes to that store, so the Home's held one opens it again, and the file cannot be opened: the
-  // clean-up stops before it takes anything.
-  withConnectorConnections(r.home, () => undefined);
-  const store = join(r.home, "connectors", "connectors.db");
-  const other = new DatabaseSync(store);
-  try { other.exec("CREATE TABLE fixture_touch (x); DROP TABLE fixture_touch;"); } finally { other.close(); }
-  const mode = statSync(store).mode & 0o7777;
-  chmodSync(store, 0o000);
+  // It declares no files, so its clean-up never opens a folder under `plugin-files/` (S-64); it does remove its partition library
+  // (`<partition>/libraries/<uuid>.db`). Locking that directory prevents unlinking so the clean-up stops pending before deleting private data.
+  const librariesDir = join(partitionRoot(r.home, r.projectId), "libraries");
+  const mode = statSync(librariesDir).mode & 0o7777;
+  chmodSync(librariesDir, 0o500);
   try {
     await assert.rejects(r.uninstall({ keep_data: false, target }), failsWith("actions.execution_failed"), "the clean-up could not finish");
-  } finally { chmodSync(store, mode); }
+  } finally { chmodSync(librariesDir, mode); }
   const pending = await r.row();
   assert.ok(pending, "still listed");
   assert.equal(pending.pending_keep_data, false, "with the first data choice");
@@ -287,7 +284,7 @@ for (const scope of ["project"] as Array<"home" | "project">) test(`B47-F3 S-94 
     const other = { payload: { ...bundle.payload, files: bundle.payload.files.map(file => file.path === PLUGIN_PACKAGE_FILES.entry
       ? { ...file, content_base64: Buffer.from("export default {};\n").toString("base64") } : file) } };
     if (scope === "project") await assert.rejects(client().invoke(caller, ref(pluginControlActions.repair), { plugin_id: PACKAGE_PLUGIN_ID, target }), failsWith("actions.forbidden"));
-    await assert.rejects(repair({ target: { ...target, version: "2.0.0" }, bundle }), failsWith("plugin.install_replaced"));
+    await assert.rejects(repair({ target: { ...target, manifest_digest: "0".repeat(64) }, bundle }), failsWith("plugin.install_replaced"));
     await assert.rejects(repair({ bundle: other }), failsWith("plugin.package_invalid"));
     assert.equal(existsSync(entry), false, "a refused repair wrote no entrypoint");
     const browser = await ChromeHarness.start(root.home, { executable: requiredHeadlessTestBrowser() });

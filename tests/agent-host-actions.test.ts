@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { LocalProjectDatabase, MolisWorkLocalHost, composeAgentHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { agentHostCapabilities as agent, type AgentBackgroundTask, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter, type AgentSessionMessage } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentCollaborationActions as collaboration } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { createPrologueNodeAdapter, emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
@@ -140,16 +141,19 @@ test("SLIM-20-L1 RAC-190 malformed calls stop before the Runtime and long letter
 });
 
 
-test("RAC-190 Runtime message and background reads with malformed output are refused by the actual action dispatcher; a send or an act that already happened hands its answer over (decision 70)", async t => {
+test("RAC-190 Runtime message and background reads with malformed output are handed over while noting output_mismatch (decision 70)", async t => {
   const { consumer, runtime } = await lettersSetup(t), actions = consumer.actions(PROJECT);
+  const readMessagesSchema = compileActionSchema(agent.readMessages.action.output_schema!);
+  const readBackgroundSchema = compileActionSchema(agent.readBackground.action.output_schema!);
   const malformed = [
     { ...letter("m1"), from_title: undefined },
     { ...letter("m1"), attachments: [{ kind: "artifact" }] },
     { ...letter("m1"), await_reply: false },
   ];
   for (const value of malformed) {
+    assert.equal(readMessagesSchema([value]), false, "output_schema still flags malformed message");
     runtime.messages!.read = async () => [value as never];
-    await assert.rejects(actions.invoke(agent.readMessages, [RUNTIME, "s1"]), { code: "actions.output_invalid" });
+    assert.deepEqual(await actions.invoke(agent.readMessages, [RUNTIME, "s1"]), [value]);
   }
   runtime.messages!.sendForPeople = async () => ({ ...letter("m2"), kind: "other" } as never);
   // A sent letter whose answer is outside the declared shape is still sent, and its answer handed over (decision 70, D-34).
@@ -157,8 +161,10 @@ test("RAC-190 Runtime message and background reads with malformed output are ref
   runtime.messages!.read = async () => [letter("m2")];
   runtime.messages!.act = async () => ({ ...letter("m2"), history: [{ event: "done", state: "completed" }] } as never);
   assert.deepEqual((await actions.invoke(agent.actOnPeopleMessage, [RUNTIME, "m2", "record", {}]) as { history: unknown }).history, [{ event: "done", state: "completed" }]);
-  runtime.background!.read = async () => [{ task_id: "t1", session_id: "s1", summary: "command", state: "done", started_at_ms: 1 } as never];
-  await assert.rejects(actions.invoke(agent.readBackground, [RUNTIME]), { code: "actions.output_invalid" });
+  const badBackground = [{ task_id: "t1", session_id: "s1", summary: "command", state: "done", started_at_ms: 1 } as never];
+  assert.equal(readBackgroundSchema(badBackground), false, "output_schema still flags malformed background task");
+  runtime.background!.read = async () => badBackground;
+  assert.deepEqual(await actions.invoke(agent.readBackground, [RUNTIME]), badBackground);
 });
 
 test("RAC-190 stored outputs include optional history and task fields without input size limits", async t => {

@@ -8,7 +8,6 @@ import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, runningProjectPluginPlatforms } from "@molis-ai/molis-work-app-local-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createPluginRuntimeReleaseArtifact, SqlitePluginRuntimeReleaseArtifactRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { bindActionHandler, defineSettingsActions, parsePluginManifest, parsePluginPackageManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
@@ -79,11 +78,10 @@ async function setup(t: TestContext) {
   const host = new MolisWorkLocalHost({ homeDirectory: directory, completeText: null, pluginFixtures: { installed: admitted } });
   host.configurePersonalPlanning(directory, withMolisWorkProjectCatalog);
   t.after(async () => { try { await host.close(); } finally { await rm(directory, { recursive: true, force: true }); } });
-  /** The Home's one install table, where every partition's installations and their archived releases are kept. */
-  const installs = join(directory, "plugin-runtime", "plugin-runtime.db");
+  /** The Home's one install table (`home/home.db`), where every partition's installations and their stored Manifests live. */
+  const installs = join(directory, "home", "home.db");
   const archive = (definition: PluginDefinition) => {
     admitted.add(definition);
-    usingDb(installs, db => new SqlitePluginRuntimeReleaseArtifactRepository(db).save(createPluginRuntimeReleaseArtifact(definition.manifest, "export {}")));
   };
   return {
     installs, archive,

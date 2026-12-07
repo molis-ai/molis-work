@@ -101,8 +101,7 @@ test("BFTC-02 BFTC-03 a project's database closed on its own leaves the shared a
     });
     try {
       for (const item of items) {
-        const report = await item.platform.start([{ definition: item.definition,
-          releaseArtifact: { capture: () => "export {}", restore: () => item.definition } }]);
+        const report = await item.platform.start([{ definition: item.definition }]);
         assert.deepEqual(report.failed, []);
         assert.deepEqual(report.running, [item.pluginId]);
         assert.equal(item.platform.runtime.list().find(record => record.plugin_id === item.pluginId)?.state, "running");

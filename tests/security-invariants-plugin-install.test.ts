@@ -832,7 +832,7 @@ test("W1-c2 S-reserved-host-prefix a development plugin whose text_prefix is the
     const state = join(directory, "state");
     await assert.rejects(runLocalPluginDevelopment({ directory: sample, state_directory: state,
       grants: manifest.permissions.map(value => value.permission) }), { code: "plugin.id_namespace_conflict" });
-    const database = homeSqlitePath(join(state, "home"), "plugin-runtime");
+    const database = homeSqlitePath(join(state, "home"), "home");
     if (existsSync(database)) {
       const db = openTestSqlite(database);
       try { assert.deepEqual(new SqlitePluginRuntimeRepository(db).list(), [], "no installation is kept"); } finally { db.close(); }

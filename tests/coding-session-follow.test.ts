@@ -7,12 +7,13 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
-import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores, readPartitionPrivateValues } from "@molis-ai/molis-work-app-local-host";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentCollaborationActions as collaboration, type AgentCollaborationWait, type AgentContinuationView } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { SqlitePluginPrivateStorage, outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
+import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
+import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { ensureProjectPlugins, projectPluginPlatform } from "../apps/local-host/dist/project-plugins.js";
 import { codingSubtaskFollow, SUBTASK_FOLLOWERS } from "@molis-ai/molis-work-plugin-coding";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
@@ -93,12 +94,12 @@ for (const mode of ["normal", "reconcile-required", "stop", "cancel-receipt", "r
     const body = { task: "改一个文件", intent: "execute", workspace_id: "work", provider_id: "p", model_id: "m" };
     if (interruptedReceipt) {
       // R-CODING-RECEIPT-02: reject the original receipt at each post-start fence, while its accepted Run stays followed.
-      const privateStorage = new SqlitePluginPrivateStorage(store.db), install = platform.supervisor.state("4195638c-0ef3-4d89-9f95-e97baad5e8c8")!.install_id!;
-      const before = privateStorage.snapshotInstallationData(install);
+      const install = platform.supervisor.state("4195638c-0ef3-4d89-9f95-e97baad5e8c8")!.install_id!;
+      const before = readPartitionPrivateValues(partitionRoot(root, DEMO_PROJECT_ID), install, root);
       const result = await platform.router().dispatch({ method: "POST", pathname: "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/s/runs", actor_id: "web-user", body,
         execution: { signal: controller.signal, beforeEffect: async () => { assertCurrent(); }, assert_authority_current: assertCurrent } });
       assert.ok(result && result.status >= 400, "the original caller is refused");
-      assert.deepEqual(privateStorage.snapshotInstallationData(install), before, "no caller draft or last-start receipt was saved");
+      assert.deepEqual(readPartitionPrivateValues(partitionRoot(root, DEMO_PROJECT_ID), install, root), before, "no caller draft or last-start receipt was saved");
       assert.equal(sessions.get(DEMO_PROJECT_ID, "s").state, "idle", "the refused caller did not save a running state");
     } else {
       const result = await fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/s/runs`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -193,7 +194,7 @@ async function codingJobs() {
   const close = async () => { await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); };
   // What the runtime's start request does once the step may go on: the Host tells Coding (host.agent.continuation.ready@1).
   const tell = async () => { assert.ok(await events.tell(held!), "Coding heard the continuation"); };
-  return { store, sessions, platform, install, calls, on, fire, tell, held: () => held!, send, accepted, until, close };
+  return { root, store, sessions, platform, install, calls, on, fire, tell, held: () => held!, send, accepted, until, close };
 }
 
 for (const refused of [false, true]) test(`a caller ${refused ? "refused after its Run was accepted has that Run's result recorded and nothing set off in its name" : "whose round ends waiting has the wake job take the next round up"} (W5-01-CODING-82)`, { timeout: 30_000 }, async () => {
@@ -239,10 +240,9 @@ test("the wake job's back-off ends when the plugin stops: no Agent call after, n
 test("revoked as a continuation is handed over: the wake job starts no Run, opens no session and keeps no note (W5-01-CODING-84)", { timeout: 30_000 }, async () => {
   const jobs = await codingJobs();
   try {
-    const privateStorage = new SqlitePluginPrivateStorage(jobs.store.db);
     assert.equal((await jobs.send(jobs.accepted()))?.status, 200);
     await jobs.until("the round waits and the loop asks", () => jobs.sessions.get(DEMO_PROJECT_ID, "s").state === "queued" && jobs.calls.reads > 0);
-    const before = privateStorage.snapshotInstallationData(jobs.install), asked = jobs.calls.reads;
+    const before = readPartitionPrivateValues(partitionRoot(jobs.root, DEMO_PROJECT_ID), jobs.install, jobs.root), asked = jobs.calls.reads;
     // The installation is withdrawn just as the continuation is handed over. The activation has not stopped yet: only the job's own
     // check before each write stands between the ready continuation and a new round.
     jobs.on.read = async () => { jobs.platform.supervisor.revoke("4195638c-0ef3-4d89-9f95-e97baad5e8c8"); jobs.fire(); return [structuredClone(jobs.held())]; };
@@ -250,7 +250,7 @@ test("revoked as a continuation is handed over: the wake job starts no Run, open
     await jobs.until("the continuation is handed over", () => jobs.calls.reads > asked);
     await new Promise(resolve => setTimeout(resolve, 500));
     assert.deepEqual([jobs.calls.startRun, jobs.calls.createSession], [1, 1], "no new Run and no new session");
-    assert.deepEqual(privateStorage.snapshotInstallationData(jobs.install), before, "no note was kept for the person, nothing queued was dropped");
+    assert.deepEqual(readPartitionPrivateValues(partitionRoot(jobs.root, DEMO_PROJECT_ID), jobs.install, jobs.root), before, "no note was kept for the person, nothing queued was dropped");
     assert.equal(jobs.sessions.get(DEMO_PROJECT_ID, "s").state, "queued");
   } finally { await jobs.close(); }
 });

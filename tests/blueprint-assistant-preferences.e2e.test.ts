@@ -277,7 +277,7 @@ test("ONB-28/29: after a partial adoption the reopened page retries only the unc
     steps: [{ step_id: "prepare", title, part_ids: ["invalid-report", "range", "cap", "note"] }],
     example_task: { title, input: title, step_ids: ["prepare"], result: { part_id: "note", location: title } },
   } });
-  const db = new DatabaseSync(homeSqlitePath(b.homeDirectory, "assistant"));
+  const db = new DatabaseSync(homeSqlitePath(b.homeDirectory, "home"));
   try {
     db.exec("CREATE TRIGGER budget_unavailable BEFORE INSERT ON assistant_settings WHEN NEW.key='daily_tokens' BEGIN SELECT RAISE(ABORT,'budget unavailable'); END");
     const address = origin + "/onboarding?scene&draft=" + encodeURIComponent(draft.source.draft_id);
@@ -374,7 +374,7 @@ test("ONB-23/34: the Assistant's report preference follows the scene, then the p
   assert.equal((await person.invoke(blueprintActions.apply, request)).adoption_id, result.adoption_id);
   await person.invoke(blueprintActions.revert, { adoption_id: result.adoption_id, request_id: "remove-fridays" });
   assert.deepEqual(await current(), revised);
-  const db = new DatabaseSync(homeSqlitePath(b.homeDirectory, "assistant"), { readOnly: true });
+  const db = new DatabaseSync(homeSqlitePath(b.homeDirectory, "home"), { readOnly: true });
   try {
     assert.equal(db.prepare("SELECT count(*) AS n FROM assistant_followups").get()!.n, 0);
   } finally { db.close(); }

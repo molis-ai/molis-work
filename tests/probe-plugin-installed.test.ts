@@ -38,7 +38,7 @@ test("RAC-792 W4-01 the probe installed from a signed package through the reside
     ok => ({ code: 0, out: json(ok.stdout) }), (error: { code: number; stderr: string }) => ({ code: error.code, out: json(error.stderr) }));
   // Installation records live in the Home's one install store (batch 109-3, #2371), whichever project the plugin is installed in. The store keeps
   // what lasts (`installed`); whether it runs is the project's, in memory, as the project's own list of installed plugins says.
-  const records = async () => existsSync(join(env.home, "plugin-runtime", "plugin-runtime.db")) ? runtimeStore(env.home, db => new SqlitePluginRuntimeRepository(db).list()
+  const records = async () => existsSync(join(env.home, "home", "home.db")) ? runtimeStore(env.home, db => new SqlitePluginRuntimeRepository(db).list()
     .filter((item: PluginInstanceRecord) => item.plugin_id === PROBE_ID).map(item => ({ state: item.state }))) : [];
   const states = async (host: MolisWorkLocalHost = env.host) => ((await host.actionClient(env.reference).invoke(person(env.project.project_id), ref(pluginInstallActions.installed), {})) as
     { plugins: ProjectPluginInstalledView[] }).plugins.filter(plugin => plugin.plugin_id === PROBE_ID).map(plugin => plugin.state);

@@ -67,7 +67,7 @@ test("W3-07-6-01 A3-DEV-01: Runtime refuses an undeclared development publicatio
       const versions = openProjectVersionStores(store);
       assert.deepEqual(versions.artifacts.query.listArtifacts("plugin-development"), []);
       // The run's installation is kept in the development state's Home install table (batch 109), not in its library.
-      const installs = openTestSqlite(homeSqlitePath(join(directory, "state", "home"), "plugin-runtime"));
+      const installs = openTestSqlite(homeSqlitePath(join(directory, "state", "home"), "home"));
       const installed = (() => {
         try { return new SqlitePluginRuntimeRepository(installs).list().filter(row => row.plugin_id === "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9"); } finally { installs.close(); }
       })();

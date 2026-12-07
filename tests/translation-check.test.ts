@@ -136,11 +136,10 @@ test("FSS-53 typed translators and dynamic English coverage fail on their own", 
 
 test("FSS-53 the build-free gate refuses the same malformed packs as the SDK", () => {
   const files = core(), values = { "alpha.page.open": "Open {name}", "alpha.page.close": "Close", "alpha.page.unused": "Old" };
+  assert.deepEqual(read({ ...files, [EN]: JSON.stringify({ ...JSON.parse(files[EN]), format_version: 2 }) }).problems, []);
+  assert.deepEqual(read({ ...files, [EN]: JSON.stringify({ ...JSON.parse(files[EN]), ui_messages: {} }) }).problems, []);
   for (const [raw, code] of [
-    [JSON.stringify({ ...JSON.parse(files[EN]), format_version: 2 }), "ui.file_format_version"],
-    [JSON.stringify({ ...JSON.parse(files[EN]), ui_messages: {} }), "ui.file_unknown_field"],
     [messages("en", { ...values, "alpha.page.open": { plural_arg: "x-y", forms: { other: "Open {name}" } } }), "ui.locale_placeholder"],
-    [messages("en", { ...values, "alpha.page.open": { plural_arg: "name", forms: { dual: "Open {name}", other: "Open {name}" } } }), "ui.file_unknown_field"],
     [messages("en", { ...values, "alpha.page.open": "Open {name|file|files}" }), "ui.locale_old_plural"],
   ]) assert.ok(read({ ...files, [EN]: raw }).problems.some(problem => problem.includes(code)), code);
 });

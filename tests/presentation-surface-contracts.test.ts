@@ -29,9 +29,10 @@ const reference = (definition: ActionDefinition) => ({ capability_id: definition
 
 function serving(providerId: string, definitions: ActionDefinition[], handlers: ActionHandlerBinding[]) {
   // the Host's permission service as it answers inside one space (113 P 0a PW-6)
-  const service = new ActionService(undefined, { pluginPermits: permitsInOneSpace });
+  const settled: Array<{ ok: boolean; output_mismatch?: readonly string[] }> = [];
+  const service = new ActionService(undefined, { settled: (_call, _described, outcome) => { settled.push(outcome); }, pluginPermits: permitsInOneSpace });
   service.registerProvider({ provider: { provider_id: providerId, title: "替身", kind: "system", project_id: "p" }, definitions, handlers });
-  return service;
+  return Object.assign(service, { settled });
 }
 const answering = (definition: ActionDefinition, answer: (input: unknown) => unknown): ActionHandlerBinding =>
   ({ capability_id: definition.capability_id, version: definition.version, handle: (_caller, input) => answer(input) });
@@ -60,9 +61,11 @@ test("SSC-13 (contract half): a value the owner cannot read now comes back stale
   assert.deepEqual(await ask({ subjects: [note], fields: ["title"] }), answer);
   for (const audience of ["plugin", "agent", "mcp"] as const) await ask({ subjects: [note], fields: ["title"] }, audience);
   answer = { items: [{ subject: note, revision: "r1", state: "stale", values: { title: "周报" }, read_at: "上午九点" }] };
-  await assert.rejects(ask({ subjects: [note], fields: ["title"] }), code("actions.output_invalid"), "read_at is a date-time");
+  assert.deepEqual(await ask({ subjects: [note], fields: ["title"] }), answer);
+  assert.ok((service.settled.at(-1)?.output_mismatch?.length ?? 0) > 0, "read_at is a date-time");
   answer = { items: [{ subject: note, revision: "r1", state: "unknown" as "ok" }] };
-  await assert.rejects(ask({ subjects: [note], fields: [] }), code("actions.output_invalid"), "four states only");
+  assert.deepEqual(await ask({ subjects: [note], fields: [] }), answer);
+  assert.ok((service.settled.at(-1)?.output_mismatch?.length ?? 0) > 0, "four states only");
   const many = Array.from({ length: 51 }, (_, index) => ({ kind: "note", id: `n${index}` }));
   answer = { items: many.map(subject => ({ subject, revision: "r1", state: "ok", values: { title: subject.id } })) };
   assert.deepEqual(await ask({ subjects: many, fields: ["title"] }), answer);
@@ -127,7 +130,8 @@ test("SSC-18 (schema half): the overview action carries the platform's two schem
   ];
   for (const [what, value] of refused) {
     answer = value;
-    await assert.rejects(ask(), code("actions.output_invalid"), what);
+    assert.deepEqual(await ask(), value, what);
+    assert.ok((service.settled.at(-1)?.output_mismatch?.length ?? 0) > 0, what);
   }
   // The input names no project: one named there is dropped before the handler.
   answer = { summary: { literal: "三篇草稿" }, next_cursor: null, items: [], start: [] };
@@ -426,7 +430,8 @@ test("SSC-07 (contract half): a composed description holds references and forms 
   ];
   for (const [what, value] of refused) {
     answer = value;
-    await assert.rejects(ask(), code("actions.output_invalid"), what);
+    assert.deepEqual(await ask(), value, what);
+    assert.ok((service.settled.at(-1)?.output_mismatch?.length ?? 0) > 0, what);
   }
   // The description is the service's own answer and not closed (W1-b): a value it never writes beside a field reference is only data.
   answer = description([{ kind: "attention", state: "ok", items: [{ ...item, values: { title: "周报" } }] }]);
@@ -451,7 +456,8 @@ test("a group leaves out only disabled plugins: the person's description may say
     ["a count of none", { reason: "disabled", count: 0 }],
   ] as const) {
     answer = description([{ kind: "attention", state: "ok", items: [], excluded: [excluded] }]);
-    await assert.rejects(ask("user"), code("actions.output_invalid"), what);
+    assert.deepEqual(await ask("user"), answer, what);
+    assert.ok((service.settled.at(-1)?.output_mismatch?.length ?? 0) > 0, what);
   }
 });
 

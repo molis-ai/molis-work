@@ -13,10 +13,10 @@
  * goes on making statements holds the Host as an in-process plugin's would, until the person quits the app.
  */
 import { randomBytes } from "node:crypto";
-import type { PluginDatabase, PluginDatabaseTransaction, PluginExecutionControl, PluginProjectRowTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDatabase, PluginDatabaseTransaction, PluginExecutionControl } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isRoutedControl } from "../plugin-actions-client.js";
 import { pluginDatabaseWrites, type PluginDatabaseWrites } from "../plugin-database-client.js";
-import type { ExtensionHostDatabaseBridge, ExtensionHostProjectRowTransaction, ExtensionHostTransaction } from "./database-bridge-types.js";
+import type { ExtensionHostDatabaseBridge, ExtensionHostTransaction } from "./database-bridge-types.js";
 import { sendBridgesAs } from "./marshal.js";
 
 /** Live synchronous transaction handles on the Host stack, scoped to the channel that owns each handle and removed on exit. */
@@ -72,18 +72,13 @@ export function sendDatabaseBridges(): void {
 
 function databaseBridge(database: PluginDatabase, writes: PluginDatabaseWrites, channel: string): ExtensionHostDatabaseBridge {
   // The database's other members (reads, the journal's reads, approval rules and history) cross as they are.
-  const { transaction: _transaction, transactionProjectRow: _row, get, all, ...members } = database;
+  const { transaction: _transaction, get, all, ...members } = database;
   return {
     ...members,
     get: (sql, parameters) => get(sql, parameters as never),
     all: (sql, parameters) => all(sql, parameters as never),
     prepare: () => writes.prepare(),
     write: body => writes.writeNow(handle => withLiveHandle(channel, handle, token => { body(transactionForm(handle, token)); })),
-    ...(writes.writeProjectRow ? {
-      writeProjectRow: async (id, body) => {
-        await writes.writeProjectRow!(id, row => withLiveHandle(channel, row, token => { body(projectRowForm(row, token)); }));
-      },
-    } : {}),
   };
 }
 
@@ -102,13 +97,5 @@ function transactionForm(handle: PluginDatabaseTransaction, token: string): Exte
     ...(journal ? { journal } : {}),
     decision: () => handle.decision,
     savepoint: body => handle.savepoint(() => ({ keep: body() === true, value: undefined })),
-  };
-}
-
-function projectRowForm(row: PluginProjectRowTransaction, token: string): ExtensionHostProjectRowTransaction {
-  return {
-    token,
-    read: () => row.read(),
-    compareAndSet: (expectedVersion, changes) => row.compareAndSet(expectedVersion, changes as never),
   };
 }

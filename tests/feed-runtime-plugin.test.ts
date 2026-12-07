@@ -196,7 +196,7 @@ async function platform(t: TestContext, options: { afterPlan?: () => Promise<voi
   } };
   // Started with its release, as a bundled plugin is: Attention reads an owner's declaration from the archived Manifest.
   const feedHosted = registerHostCode(feedDefinition);
-  const started = await running.start([{ definition: feedHosted, releaseArtifact: { capture: () => "export {}", restore: () => feedHosted } }]);
+  const started = await running.start([{ definition: feedHosted }]);
   assert.deepEqual([...started.running].sort(), [feedManifest.plugin_uuid], JSON.stringify(started));
   if (goalsRunning && options.goals) {
     const goalsStarted = await goalsRunning.start([{ definition: registerHostCode(goalsStandIn(options.goals, goalsAsked)) }]);

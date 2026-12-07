@@ -19,6 +19,7 @@ export {
   dueKey,
   DUE_REGISTRY_BASELINE,
   DUE_REGISTRY_HOME_STORE,
+  DUE_REGISTRY_HOME_TABLES,
   DUE_REGISTRY_STORE,
   openDueRegistry,
   type DueEntryOwner,

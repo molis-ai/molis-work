@@ -20,7 +20,7 @@ export { FEED_PLUGIN_ID } from "./identity.js";
 export const FEED_PROJECT_PLUGIN_ID = "feed";
 
 /**
- * Feed's declaration: each partition that enables Feed runs one instance over its main database (`databases.project`). The evidence bodies its
+ * Feed's declaration: each partition that enables Feed runs one instance over its partition library (`databases.partition`). The evidence bodies its
  * sources hold are recorded in the platform's ledger (`services.evidence`, batch 109), so Feed has no Home half. Every permission is required
  * except `functions:manage` (RAC-1038).
  */

@@ -78,7 +78,7 @@ export function registerActionExecution({ registeredDefinition, providerSignal, 
           await checkDecision.beforeEffect!(); await effects.beforeEffect?.(caller, target);
         } : (caller, target) => effects.beforeEffect?.(caller, target), registry, ref => resolve(context, ref), effects.assertCurrent, provider.plugin_id), ...(run ? { signal: run.signal } : {}), execution_signal: executionSignal };
       checkDecision?.attach(execution);
-      const checked = prepareSubjectStateResult(execution, definition, provider, input, registry, () => executing, value => checkedActionResult(context, definition, validateOutput, value), () => outsideDirectoryPass(() => {
+      const checked = prepareSubjectStateResult(execution, definition, provider, input, registry, () => executing, value => checkedActionResult(context, validateOutput, value), () => outsideDirectoryPass(() => {
         assertCurrent();
         assertCurrentAuthority(context, reference, definition.action.permissions);
       }));
@@ -109,13 +109,11 @@ export function registerActionExecution({ registeredDefinition, providerSignal, 
 }
 
 /**
- * A query's or a judgment's answer that does not fit its `output_schema` is refused: it wrote nothing, and the platform reads plugins'
- * answers by that shape (a next step naming no provider is not shown, S-mainline-own-line). A command's result is its work, already done
- * and maybe paid for: it is handed over as it is, and where it did not fit goes to the diagnostic call log (decision 70, D-34).
+ * An answer that does not fit its `output_schema` is handed over as it is — whether command or query, the work is already done and may
+ * have paid for a model call (decision 70, D-34). Where it did not fit goes to the diagnostic call log (`output_mismatch`).
  */
-function checkedActionResult(call: object, definition: ActionDefinition, validateOutput: ActionValidator | undefined, value: unknown): unknown {
+function checkedActionResult(call: object, validateOutput: ActionValidator | undefined, value: unknown): unknown {
   if (!validateOutput || validateOutput(value)) return value;
-  if (definition.operation === "command") { noteOutputMismatch(call, schemaMismatch(validateOutput)); return value; }
-  validateActionValue(validateOutput, value, "output");
+  noteOutputMismatch(call, schemaMismatch(validateOutput));
   return value;
 }

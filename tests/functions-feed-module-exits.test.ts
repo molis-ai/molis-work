@@ -87,7 +87,7 @@ test("RAC-173 a rule that is already there keeps its stored targets, and the res
     open().close();
     assert.deepEqual(asked, [], "a rule already written is not asked about again");
 
-    const db = new DatabaseSync(homeSqlitePath(home, "functions"));
+    const db = new DatabaseSync(homeSqlitePath(home, "home"));
     db.prepare("UPDATE functions SET scene_map_json = ? WHERE function_key = ?").run('{"inbox.done":"offer.mine"}', SYSTEM_HOME_DOCK_FUNCTION_KEY);
     db.close();
     withFunctionsService(home, service => {

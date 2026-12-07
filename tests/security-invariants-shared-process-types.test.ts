@@ -36,7 +36,7 @@ function plugin(id: string, shape: Shape, started: Map<string, PluginHostService
   } } as PluginDefinition;
 }
 /** The entry a project's start list gives: the definition, and the release row that keeps its Manifest on disk. */
-const entry = (definition: PluginDefinition) => ({ definition, releaseArtifact: { capture: () => "export {}", restore: () => definition } });
+const entry = (definition: PluginDefinition) => ({ definition });
 
 /** A project of a fresh Home with the real platform; the version stores ask its own supervisor's installs before they write. */
 function project(t: TestContext) {

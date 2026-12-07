@@ -2,7 +2,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@mol
 import { type PersonSettingDeclaration, type PluginPersonSettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PersonSettingRecord } from "@molis-ai/molis-work-contracts/services/person-settings";
 import { readFields } from "@molis-ai/molis-work-plugin-sdk";
-import { assertPortableConfig, openBaselineHomeSqlite, personalConfigJournal, personalConfigReplica, type HomeStoreDeclaration, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import { assertPortableConfig, openHomeBlockDatabase, personalConfigJournal, personalConfigReplica, type HomeStoreDeclaration, type HomeTables, type SqliteBaseline } from "@molis-ai/molis-work-storage";
 
 export type { PersonSettingRecord };
 
@@ -13,14 +13,14 @@ export type { PersonSettingRecord };
  * `preference` may be) follows the person to their other devices through the personal configuration sync of #2231
  * (`personalConfigReplica`, whose `assertPortableConfig` refuses a path or a secret in the value as well); every other key stays here.
  */
-export const PERSON_SETTINGS_STORE = "person-settings";
+export const PERSON_SETTINGS_STORE = "home";
 /** The sync journal's namespace: the portable keys only. */
 export const PERSON_SETTINGS_JOURNAL = "person_settings";
 // Synced by plugin, not installation: another device has its own installation of the same plugin (install ids are per Home).
 const journal = personalConfigJournal(PERSON_SETTINGS_JOURNAL, "person_settings", row => `${row}.plugin_id || '/' || ${row}.key`, row => `${row}.portable = 1`);
 
-export const PERSON_SETTINGS_BASELINE: SqliteBaseline = { version: 1, schema: `
-CREATE TABLE person_settings (
+const PERSON_SETTINGS_SCHEMA = `
+CREATE TABLE IF NOT EXISTS person_settings (
   install_id TEXT NOT NULL,
   plugin_id TEXT NOT NULL,
   key TEXT NOT NULL,
@@ -31,13 +31,20 @@ CREATE TABLE person_settings (
   updated_at TEXT NOT NULL,
   PRIMARY KEY (install_id, key)
 );
-` + journal.schema };
+` + journal.schema;
+
+export const PERSON_SETTINGS_BASELINE: SqliteBaseline = { version: 1, schema: PERSON_SETTINGS_SCHEMA };
+export const PERSON_SETTINGS_HOME_TABLES: HomeTables = {
+  block: "home",
+  owner: "apps/local-host",
+  schema: PERSON_SETTINGS_SCHEMA,
+};
 export const PERSON_SETTINGS_HOME_STORE = { path: PERSON_SETTINGS_STORE, library: { baseline: PERSON_SETTINGS_BASELINE } } as const satisfies HomeStoreDeclaration;
 
-type Database = ReturnType<typeof openBaselineHomeSqlite>;
+type Database = ReturnType<typeof openHomeBlockDatabase>;
 
 export function openPersonSettings(home: string, options: { now?: () => Date } = {}): PersonSettingsStore {
-  return new PersonSettingsStore(openBaselineHomeSqlite(home, PERSON_SETTINGS_STORE, PERSON_SETTINGS_BASELINE), options.now ?? (() => new Date()));
+  return new PersonSettingsStore(openHomeBlockDatabase(home, PERSON_SETTINGS_HOME_TABLES), options.now ?? (() => new Date()));
 }
 
 /** The caller fields checked before reading or writing an installation's person settings. */

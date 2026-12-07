@@ -1,7 +1,7 @@
-import { LOCALE_TAG, UI_FILE_LIMITS, UI_FORMAT_VERSIONS, type UiFileResult, type UiLocalePack, type UiMessage } from "@molis-ai/molis-work-contracts/platform/ui";
+import { LOCALE_TAG, type UiFileResult, type UiLocalePack, type UiMessage } from "@molis-ai/molis-work-contracts/platform/ui";
 import { assertTextOwner, keyBelongsTo, keyOwnerProblem, PLATFORM_TEXT_OWNER, SHARED_OWNER, STABLE_KEY } from "./text-keys.js";
 import type { TextOwner } from "./text-owner.js";
-import { checkFormatVersion, childPath, finishFile, readObject, readStrictJson, type ProblemSink } from "./file-reader.js";
+import { childPath, finishFile, readObject, readStrictJson, type ProblemSink } from "./file-reader.js";
 import { isRecord } from "../json-value.js";
 import { localeChain } from "./text-lookup.js";
 
@@ -51,7 +51,7 @@ function messageProblems(sink: ProblemSink, path: string, message: unknown, cont
   if (plural === null) return;
   if (typeof plural.plural_arg !== "string" || !ARG_NAME.test(plural.plural_arg)) sink.add(childPath(path, "plural_arg"), "ui.locale_placeholder", "plural_arg 必须是参数名", "写这句话按哪个数字选形式，如 count");
   const forms = readObject(sink, plural.forms, childPath(path, "forms"), ["other"], [...PLURAL_FORMS].filter((form) => form !== "other"));
-  for (const [form, text] of Object.entries(forms ?? {})) textProblems(sink, childPath(childPath(path, "forms"), form), text, contentPack);
+  for (const [form, text] of Object.entries(forms ?? {})) if (PLURAL_FORMS.has(form)) textProblems(sink, childPath(childPath(path, "forms"), form), text, contentPack);
 }
 
 function keyProblems(sink: ProblemSink, path: string, key: string, words: TextOwner): void {
@@ -65,7 +65,6 @@ function keyProblems(sink: ProblemSink, path: string, key: string, words: TextOw
 }
 
 function packFieldProblems(sink: ProblemSink, pack: Record<string, unknown>, owner: TextOwner): void {
-  checkFormatVersion(sink, pack, UI_FORMAT_VERSIONS.locale);
   if (typeof pack.owner !== "string" || pack.owner === "") sink.add("$.owner", "ui.locale_owner", `owner 必须是非空字符串`, "写 plugin_uuid，平台主人写它的名字");
   else if (pack.owner !== owner.owner) sink.add("$.owner", "ui.locale_owner", `owner 是 ${pack.owner.slice(0, 80)}，这份文件应是 ${owner.owner} 的`, `把 owner 改成 ${owner.owner}`);
   else {
@@ -81,10 +80,10 @@ function packFieldProblems(sink: ProblemSink, pack: Record<string, unknown>, own
 export function parseLocalePack(source: string, options: LocalePackOptions): UiFileResult<UiLocalePack> {
   // Whose words these are comes from the caller, never from the file; an author without type checks learns that here, not from a property of undefined.
   assertTextOwner(options?.owner, "parseLocalePack options.owner");
-  const read = readStrictJson(source, options.file ?? "locale.json", UI_FILE_LIMITS.locale);
+  const read = readStrictJson(source, options.file ?? "locale.json", undefined);
   if (!read.ok) return read;
   const { sink, value } = read;
-  const pack = readObject(sink, value, "$", ["format_version", "owner", "locale", "messages"], ["direction", "revision"]);
+  const pack = readObject(sink, value, "$", ["owner", "locale", "messages"], ["format_version", "direction", "revision"]);
   if (pack === null) return finishFile(sink, value);
   packFieldProblems(sink, pack, options.owner);
   if (pack.messages !== undefined && !isRecord(pack.messages)) sink.add("$.messages", "ui.file_wrong_type", "messages 必须是对象", "写成 { \"<键>\": \"<文字>\" }");

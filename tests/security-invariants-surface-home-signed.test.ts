@@ -189,7 +189,7 @@ test("S-surface-composition SCS-11 an installed package’s lazy document never 
   await refuseChanged(await f.click({ ...card.open, installation: { ...card.open.installation, scope: "home" } }));
   const navigation = await body<Navigation>(await f.click(card.open));
   await refuseChanged(await f.request(oppositeScope(navigation.frame_path, "home")));
-  const database = new DatabaseSync(join(f.home, "plugin-runtime", "plugin-runtime.db"));
+  const database = new DatabaseSync(join(f.home, "home", "home.db"));
   try {
     const records = new SqlitePluginRuntimeRepository(database), record = records.get(card.open.installation.install_id);
     assert.ok(record);
@@ -222,7 +222,7 @@ test("S-protected-position-commands IUI-08: preparing and cancelling a real inst
   const changed = await body<SurfaceHomeDisplay>(await post("", {})), row = changed.display.rows.find(row => row.owner === owner);
   assert.equal(changed.groups.find(group => group.owner_plugin_id === owner)?.items[0]?.form, "card");
   assert.ok(row?.read.state === "ok" && "revision" in row.read);
-  const db = new DatabaseSync(homeSqlitePath(f.home, "placement"), { readOnly: true });
+  const db = new DatabaseSync(homeSqlitePath(f.home, "home"), { readOnly: true });
   t.after(() => db.close());
   const placement = () => ({ titles: db.prepare("SELECT kind,id,title,seen_at FROM placement_titles").all(),
     belonging: db.prepare("SELECT edge_key,revision FROM context_edges WHERE relation_type = 'placement.belongs_to'").all() });

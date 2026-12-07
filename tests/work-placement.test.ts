@@ -662,7 +662,7 @@ test("F-hc2-17: closing MolisWorkLocalHost while placement carry settling is in 
   const initHost = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   await initHost.close();
 
-  const db = new DatabaseSync(join(home, "placement", "placement.db"));
+  const db = new DatabaseSync(join(home, "home", "home.db"));
   try {
     const ledger = createContextLedger(ledgerDatabase(db), {
       initializeSchema: false,

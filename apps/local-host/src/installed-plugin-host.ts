@@ -12,7 +12,8 @@ import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { homeIntegrationRegistry } from './builtin-integrations.js';
 import { ActionService } from '@molis-ai/molis-work-kernel';
 import { openProjectVersionStores } from './project-version-stores.js';
-import { SqlitePluginPrivateStorage } from '@molis-ai/molis-work-plugin-runtime';
+import { partitionRoot } from '@molis-ai/molis-work-module-projects';
+import { PartitionPrivateStorage } from './partition-private-storage.js';
 import { UiHost } from '@molis-ai/molis-work-ui-host';
 import type { LocalProjectDatabase } from './project-database.js';
 import type { PartitionMembershipRead } from './project-plugin-enablement.js';
@@ -113,9 +114,9 @@ export async function releaseInstalledPlugins(store: LocalProjectDatabase, proje
 async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   const { store, projectId, homeDirectory } = options;
   const given = options.actions ?? standaloneActions(projectId);
-  const opened = await openInstalledRegistry(options, given), platform = opened.platform, actions = opened.actions;
+  const privateStorage = new PartitionPrivateStorage({ homeDirectory, partitionRoot: partitionRoot(realpathSync(homeDirectory), projectId) });
+  const opened = await openInstalledRegistry(options, given, privateStorage), platform = opened.platform, actions = opened.actions;
   let closed = false;
-  const privateStorage = new SqlitePluginPrivateStorage(store.db);
   // Installed here: enabled in this partition (`partition_plugins`), or being installed into it now. The Home's one install table lists every
   // partition's packages; each partition lists, starts and controls only its own (batch 109-3).
   // While the membership is unknown (C-09) nothing new is here: what it lists from the last read stays, so nothing running stops and nothing the
@@ -241,6 +242,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
       });
     }
     await platform.closeCoordination().catch(error => { failures.push(error); });
+    privateStorage.close();
     live.delete(reloading);
     if (failures.length) throw new AggregateError(failures, '安装插件停止失败');
   };
@@ -450,7 +452,7 @@ function standaloneActions(projectId: string): NonNullable<InstalledPluginHostOp
   return { registry: service, client: service, scenes: service, project_id: projectId };
 }
 
-async function openInstalledRegistry(options: InstalledPluginHostOptions, actions: PluginPlatformOptions['actions']): Promise<{ platform: PluginPlatform; actions: PluginPlatformOptions['actions'] }> {
+async function openInstalledRegistry(options: InstalledPluginHostOptions, actions: PluginPlatformOptions['actions'], storage: PartitionPrivateStorage): Promise<{ platform: PluginPlatform; actions: PluginPlatformOptions['actions'] }> {
   const versions = openProjectVersionStores(options.store);
   const state = await ensureProjectPlugins({ store: options.store, ...versions, projectId: options.projectId, actorId: options.actorId ?? 'web-user',
     homeDirectory: options.homeDirectory, actions, ...(options.dependencyCheck ? { dependencyCheck: options.dependencyCheck } : {}),
@@ -459,14 +461,11 @@ async function openInstalledRegistry(options: InstalledPluginHostOptions, action
   const resolvedActions = projectPlatformActions(options.store, options.projectId) ?? actions;
   const host = existingPartitionPluginHost(options.homeDirectory);
   if (!host) throw new Error('分区插件宿主没有启动，安装的插件无法运行');
-  const storage = new SqlitePluginPrivateStorage(options.store.db);
   const platform = createPluginPlatform({
     project_id: options.projectId, actor_id: options.actorId ?? 'web-user', db: options.store.db, journal: options.store,
     artifacts: versions.artifacts, processItems: versions.processItems, ui: new UiHost(), actions: resolvedActions,
     privateStorageFor: (context, manifest) => storage.forPlugin(context, manifest),
     deleteInstallationData: installId => storage.deleteInstallationData(installId),
-    capturePrivateData: installId => storage.snapshotInstallationData(installId),
-    restorePrivateData: (installId, snapshot) => storage.restoreInstallationData(installId, snapshot as ReturnType<typeof storage.snapshotInstallationData>),
     ...(options.dependencyCheck ? { dependencyCheck: options.dependencyCheck } : {}),
     ...(options.servicePermits ? { servicePermits: options.servicePermits } : {}),
     home: pluginHomeFor(options.homeDirectory),

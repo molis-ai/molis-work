@@ -22,7 +22,7 @@ const enteredBefore = (pending: Promise<unknown>, marker: Promise<void>) =>
   Promise.race([marker, pending.then(() => assert.fail("the operation finished before its real wait point"))]);
 /** The Home's one install table (batch 109-3), where a replacement of the installation is written, as another writer of that row would. */
 function homeInstallRecords(t: TestContext, home: string) {
-  const db = new DatabaseSync(homeSqlitePath(home, "plugin-runtime"));
+  const db = new DatabaseSync(homeSqlitePath(home, "home"));
   t.after(() => db.close());
   return new SqlitePluginRuntimeRepository(db);
 }
@@ -152,7 +152,7 @@ test("S-84 SCS-08 a project enable cancelled or replaced during real executor st
   await h.install(methodBundle()); await h.control("disable", target);
   const { runtime, supervisor } = observe();
   const before = runtime.get((await h.plugins())[0]!.install_id), expected_installation = projectInstallation(before);
-  const declarations = new DatabaseSync(homeSqlitePath(h.home, "agent-declarations"), { readOnly: true });
+  const declarations = new DatabaseSync(homeSqlitePath(h.home, "home"), { readOnly: true });
   t.after(() => declarations.close());
   const remembered = () => declarations.prepare("SELECT registration, updated_at FROM install_declarations WHERE install_id = ? AND owner_id = ?")
     .get(before.install_id, PACKAGE_PLUGIN_ID);
@@ -230,7 +230,7 @@ test("S-84 BL-b47-prompt-register-newest-fallback cancelling a second project's 
   const { runtime } = observe();
   await b.disable();
   const selected = projectInstallation(await b.row());
-  const db = new DatabaseSync(homeSqlitePath(f.home, "agent-declarations"), { readOnly: true });
+  const db = new DatabaseSync(homeSqlitePath(f.home, "home"), { readOnly: true });
   t.after(() => db.close());
   const stored = () => db.prepare("SELECT registration, updated_at FROM install_declarations WHERE install_id = ? AND owner_id = ?").get(selected.install_id, PACKAGE_PLUGIN_ID);
   const registry = homeAgentDefinitions(f.home);

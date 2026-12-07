@@ -29,7 +29,6 @@ test("UPP-04 Todo is a plugin of each partition like any other: on the rail afte
     [["goals", "Goals", "target"], ["todo", "待办", "list"], ["inbox", "Inbox", "inbox"], ["artifacts", "成果", "package"], ["sessions", "外部会话", "history"]]);
   assert.ok(pluginMarketCards(builtinMarketDirectory()).some(entry => entry.id === TODO_PROJECT_PLUGIN_ID));
   assert.equal(typeof todoManifest.databases?.partition?.schema, "string");
-  assert.equal(todoManifest.databases?.home, undefined);
   assert.equal(homeStores().get("todo"), undefined, "Todo keeps nothing in the Home");
 }));
 

@@ -23,7 +23,7 @@ test("B4: reading a prompt for a model call records no use; the dispatched call 
     assert.ok(definitions.prompt(key).last_used, "a dispatched call records a use");
     // The dispatch hook may be asked more than once (a retried dispatch): one use, not one per attempt.
     recordUse!();
-    const db = new DatabaseSync(join(home, "agent-definitions", "agent-definitions.db"), { readOnly: true });
+    const db = new DatabaseSync(join(home, "home", "home.db"), { readOnly: true });
     try { assert.equal((db.prepare("SELECT COUNT(*) AS n FROM prompt_uses WHERE key = ?").get(key) as { n: number }).n, 1, "two calls of the hook record one row"); }
     finally { db.close(); }
   } finally { await rm(home, { recursive: true, force: true }); }

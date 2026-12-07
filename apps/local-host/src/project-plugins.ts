@@ -9,7 +9,8 @@ import type { DemoAcceptanceRequest } from "./plugin-demo-seed.js";
 import { closePlugin, supervisedInstall } from "./plugin-platform-close.js";
 import { noteProjectOpened, noteProjectReleased } from "./running-project-platforms.js";
 import type { LocalProjectDatabase } from "./project-database.js";
-import { installIdentity, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
+import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
+import { PartitionPrivateStorage } from "./partition-private-storage.js";
 import type { PluginDependencyCheck } from "./plugin-actions-client.js";
 import { consentRevision } from "./consent-revision.js";
 import { bindDeclaredDefaults } from "./plugin-default-bindings.js";
@@ -395,10 +396,10 @@ export async function startPartitionPluginInstance(ports: ProjectPluginPorts, sc
   // An installed package is its own (package, partition) instance, started bare:
   // its installed-plugin host installs, restores and upgrades the package on it as on any platform, and nothing else runs there.
   if (entries.length === 0) {
-    const platform = instancePlatform(ports, scope, installDatabase), observers = instanceObservers(platform, ports, peers);
-    const stop = () => {
+    const { platform, closeStorage } = instancePlatform(ports, scope, installDatabase), observers = instanceObservers(platform, ports, peers);
+    const stop = async () => {
       observers.stop();
-      return stopProjectPlugins(platform, ports.projectId);
+      try { await stopProjectPlugins(platform, ports.projectId); } finally { closeStorage(); }
     };
     return { platform, updateObservers: observers.update, stop };
   }
@@ -406,7 +407,7 @@ export async function startPartitionPluginInstance(ports: ProjectPluginPorts, sc
   if (!entry || entries.length !== 1 || entry.definition.manifest.plugin_uuid !== scope.plugin_id || scope.install_id !== installIdentity(entry.definition.manifest)) {
     throw new Error("分区插件实例的插件、安装或分区与入口不一致");
   }
-  const platform = instancePlatform(ports, scope, installDatabase);
+  const { platform, closeStorage } = instancePlatform(ports, scope, installDatabase);
   const observers = instanceObservers(platform, ports, peers);
   try {
     // Only an uninstall keeps it from running (BL-755): the instance is there, and its routes and actions answer that it is not installed.
@@ -421,9 +422,9 @@ export async function startPartitionPluginInstance(ports: ProjectPluginPorts, sc
     const lifecycle = failed && heldInstallation(platform, failed.install_id) ? platform.runtime.get(failed.install_id!) : null;
     const lastError = lifecycle?.last_error_code ?? null;
     const crashed = !!lifecycle && (lifecycle.state === "crashed" || lifecycle.state === "quarantined") && (lastError === null || lastError === "plugin.executor_failed");
-    if (failed && options.keepFailedInstallation && crashed) return { platform, updateObservers: observers.update, stop: () => {
+    if (failed && options.keepFailedInstallation && crashed) return { platform, updateObservers: observers.update, stop: async () => {
       observers.stop();
-      return stopProjectPlugins(platform, ports.projectId);
+      try { await stopProjectPlugins(platform, ports.projectId); } finally { closeStorage(); }
     } };
     if (failed || (!uninstalled && !report.running.includes(scope.plugin_id))) {
       // The supervisor can report a generic entrypoint failure. This partition's instance still has the original code until shutdown.
@@ -433,12 +434,12 @@ export async function startPartitionPluginInstance(ports: ProjectPluginPorts, sc
     if (!uninstalled) bindDeclaredDefaults(platform, ports.projectId, ports.actorId);
   } catch (error) {
     observers.stop();
-    await stopProjectPlugins(platform, ports.projectId).catch(() => {});
+    try { await stopProjectPlugins(platform, ports.projectId).catch(() => {}); } finally { closeStorage(); }
     throw error;
   }
-  return { platform, updateObservers: observers.update, stop: () => {
+  return { platform, updateObservers: observers.update, stop: async () => {
     observers.stop();
-    return stopProjectPlugins(platform, ports.projectId);
+    try { await stopProjectPlugins(platform, ports.projectId); } finally { closeStorage(); }
   } };
 }
 
@@ -455,20 +456,19 @@ function heldInstallation(platform: PluginPlatform, installId: string | null | u
 }
 
 /** The platform of one (plugin, partition) instance: over the partition's main library and the Home's one install table, scoped to its partition. */
-function instancePlatform(ports: ProjectPluginPorts, scope: PartitionPluginScope, installDatabase: PluginRuntimeDatabase): PluginPlatform {
-  const storage = new SqlitePluginPrivateStorage(ports.store.db);
-  return running(ports, createPluginPlatform({
+function instancePlatform(ports: ProjectPluginPorts, scope: PartitionPluginScope, installDatabase: PluginRuntimeDatabase): { platform: PluginPlatform; closeStorage: () => void } {
+  const storage = new PartitionPrivateStorage({ homeDirectory: ports.homeDirectory ?? null, partitionRoot: scope.root });
+  const platform = running(ports, createPluginPlatform({
     project_id: ports.projectId, actor_id: ports.actorId, db: ports.store.db, journal: ports.store, artifacts: ports.artifacts, processItems: ports.processItems,
     ui: new UiHost(), privateStorageFor: (context, manifest) => storage.forPlugin(context, manifest),
     deleteInstallationData: installId => storage.deleteInstallationData(installId),
-    capturePrivateData: installId => storage.snapshotInstallationData(installId),
-    restorePrivateData: (installId, snapshot) => storage.restoreInstallationData(installId, snapshot as ReturnType<typeof storage.snapshotInstallationData>),
     ...(ports.dependencyCheck ? { dependencyCheck: ports.dependencyCheck } : {}),
     ...(ports.acceptDemoRequirements ? { acceptDemoRequirements: ports.acceptDemoRequirements } : {}),
     inProcess: fixtureAdmission(projectFixtureEntries(ports.homeDirectory), ports.installedByHand ?? installedFixturesFor(ports.homeDirectory)),
     actions: ports.actions, ...ports.servicePermits ? { servicePermits: ports.servicePermits } : {}, home: ports.homeDirectory ? pluginHomeFor(ports.homeDirectory) : null,
     installDatabase, partitionScope: scope, peerSources: partitionSources(ports),
   }));
+  return { platform, closeStorage: () => storage.close() };
 }
 
 /**

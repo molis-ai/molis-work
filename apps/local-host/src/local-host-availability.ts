@@ -47,8 +47,9 @@ export class HostAvailability {
 
   async discover(caller: ActionCallContext, select?: ActionSelection): Promise<ActionView[]> {
     return inListingPassAsync(async () => {
+      const generation = this.actionService.directoryGeneration();
       const views = await this.actionService.discoverAsync(caller, undefined, select);
-      return this.views(caller, views, select ? undefined : views);
+      return this.views(caller, views, !select && generation === this.actionService.directoryGeneration() ? views : undefined);
     });
   }
 
@@ -317,24 +318,42 @@ function collectRequiredRoles(views: readonly ActionView[]): RequiredRole[] {
  * identity; a named provider that is gone gets the row that now has the identity, so the check says the provider changed.
  */
 function dependencyDirectory(service: ActionService, caller: ActionCallContext, snapshot?: readonly ActionView[], plannedRoles?: readonly RequiredRole[]): DiscoveryPass {
-  let actions: readonly ActionView[] | Promise<readonly ActionView[]> | undefined = snapshot;
   const snapshotGeneration = snapshot ? service.directoryGeneration() : undefined;
-  let first: ((reference: ActionReference) => ActionView | undefined | Promise<ActionView | undefined>) | undefined;
+  const snapshotLookup = snapshot ? actionDirectoryLookup(snapshot) : undefined;
+  const snapshotCurrent = () => snapshot !== undefined && service.directoryGeneration() === snapshotGeneration;
+  let liveGeneration = service.directoryGeneration();
+  let actions: Promise<readonly ActionView[]> | undefined;
   let choices: readonly SubjectOfferChoiceView[] | Promise<readonly SubjectOfferChoiceView[]> | undefined;
+  let plannedRoleRows: Promise<readonly ActionView[]> | undefined;
   const actionMatches = new Map<string, Promise<ActionView | undefined>>();
   const bindings = new Map<string, Promise<ActionSceneUsage[]>>();
   const sceneMatches = new Map<string, Promise<ActionSceneView | undefined>>();
-  const directory = () => actions ??= service.discoverAsync(caller);
-  // A role is matched by its input and output types alone, so only rows of those types are projected (with their availability), never the
-  // whole directory; the rows keep the directory's order. The full snapshot answers when there is one; otherwise one shared pass covers
-  // every distinct role needed by the top-level views instead of running a separate `discoverAsync` per role group.
-  const plannedKeys = plannedRoles?.length ? new Set(plannedRoles.map(roleKey)) : undefined;
-  let plannedRoleRows: Promise<readonly ActionView[]> | undefined;
   const roleRows = new Map<string, Promise<readonly ActionView[]>>();
+  const resetIfStale = () => {
+    const current = service.directoryGeneration();
+    if (current === liveGeneration) return;
+    liveGeneration = current;
+    actions = undefined;
+    choices = undefined;
+    plannedRoleRows = undefined;
+    actionMatches.clear();
+    bindings.clear();
+    sceneMatches.clear();
+    roleRows.clear();
+  };
+  const directory = () => {
+    resetIfStale();
+    return actions ??= service.discoverAsync(caller);
+  };
+  // A role is matched by its input and output types alone, so only rows of those types are projected (with their availability), never the
+  // whole directory; the rows keep the directory's order. The full snapshot answers while its directory generation is still current;
+  // otherwise one shared pass covers every distinct role needed by the top-level views instead of running a separate `discoverAsync` per role group.
+  const plannedKeys = plannedRoles?.length ? new Set(plannedRoles.map(roleKey)) : undefined;
   const withRoles = (roles: readonly RequiredRole[]) => {
     const fits = (action: ActionView["action"]) => roles.some(role => action.input_type === role.input_type && action.output_type === role.output_type);
-    if (Array.isArray(actions)) return actions.filter(view => fits(view.action));
-    if (actions) return (actions as Promise<readonly ActionView[]>).then(rows => rows.filter(view => fits(view.action)));
+    if (snapshotCurrent()) return snapshot!.filter(view => fits(view.action));
+    resetIfStale();
+    if (actions) return actions.then(rows => rows.filter(view => fits(view.action)));
     if (plannedKeys && roles.every(role => plannedKeys.has(roleKey(role)))) {
       plannedRoleRows ??= service.discoverAsync(caller, undefined, definition =>
         plannedRoles!.some(role => definition.action.input_type === role.input_type && definition.action.output_type === role.output_type));
@@ -345,31 +364,40 @@ function dependencyDirectory(service: ActionService, caller: ActionCallContext, 
     if (!rows) roleRows.set(key, rows = service.discoverAsync(caller, undefined, definition => fits(definition.action)));
     return rows;
   };
+  const lookupAction = (reference: ActionReference): ActionView | undefined | Promise<ActionView | undefined> => {
+    if (snapshotCurrent()) return snapshotLookup!(reference);
+    resetIfStale();
+    const key = actionKey(reference);
+    let row = actionMatches.get(key);
+    if (!row) actionMatches.set(key, row = service.discoverForProviderCheckAsync(caller, reference));
+    return row;
+  };
   return {
-    actions: () => first ??= snapshot ? actionDirectoryLookup(snapshot) : (reference: ActionReference) => {
-      const key = actionKey(reference);
-      let row = actionMatches.get(key);
-      if (!row) actionMatches.set(key, row = service.discoverForProviderCheckAsync(caller, reference));
-      return row;
-    },
+    actions: () => lookupAction,
     withRoles,
     scene: reference => {
+      resetIfStale();
       const key = sceneKey(reference);
       let row = sceneMatches.get(key);
       if (!row) sceneMatches.set(key, row = service.sceneViewOneAsync(caller, reference));
       return row;
     },
     bindings: reference => {
+      resetIfStale();
       const key = sceneKey(reference);
       let rows = bindings.get(key);
       if (!rows) {
-        const snapshotArg = snapshot && snapshotGeneration !== undefined ? { views: snapshot, generation: snapshotGeneration } : undefined;
+        const snapshotArg = snapshotCurrent() ? { views: snapshot!, generation: snapshotGeneration! } : undefined;
         rows = service.usages(caller, undefined, reference, snapshotArg).then(usages => usages.filter(binding => binding.enabled));
         bindings.set(key, rows);
       }
       return rows;
     },
-    choices: () => choices ??= (Array.isArray(actions) ? subjectOfferChoices(actions) : Promise.resolve(directory()).then(subjectOfferChoices)),
+    choices: () => {
+      if (snapshotCurrent()) return choices ??= subjectOfferChoices(snapshot!);
+      resetIfStale();
+      return choices ??= directory().then(subjectOfferChoices);
+    },
   };
 }
 

@@ -64,7 +64,6 @@ const COMMON_ERROR_KEYS = [
   "common.error.outcome-unknown",
   "common.error.method-not-allowed",
   "common.error.endpoint-not-found",
-  "common.error.stream-overflow",
   "common.error.service-stopping",
   "common.error.browser-no-page",
   "common.error.browser-file-too-large",

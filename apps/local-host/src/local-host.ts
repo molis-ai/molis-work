@@ -225,10 +225,11 @@ export class LocalHost<Runtime> {
     const bound = snapshotCaller(caller);
     if (project && prepareRuntime) await this.withRuntime(project, () => undefined);
     caller.signal?.throwIfAborted();
+    const generation = this.actionService.directoryGeneration();
     const rows = await this.actionService.inspectAsync(bound);
     const sees = callerSees(bound);
     const visible = inDirectoryPass(() => rows.filter(row => sees({ ...row, action_provider: row.provider })));
-    return this.availability.views(bound, rows, visible);
+    return this.availability.views(bound, rows, generation === this.actionService.directoryGeneration() ? visible : undefined);
   }
 
   /** `step`: composition-only. The calls a scene run makes are part of that run and take its place on the line. */

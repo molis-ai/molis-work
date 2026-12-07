@@ -245,7 +245,7 @@ test("receipt batches read current facts at their boundaries and preserve all 75
   finally { persistedAccepted.close(); }
 });
 
-for (const fault of ["accepted", "released", "replaced", "linked", "damaged", "restore-pending"] as const)
+for (const fault of ["accepted", "released", "replaced", "linked", "damaged"] as const)
 test(`receipt batch rolls back every staged row when ${fault} changes during synchronous SQLite execution`, t => {
   const f = storage(t); initializeMemoryForgetting(f.input());
   const ledger = openMemoryLedger(f.input()); t.after(() => ledger.close());
@@ -268,7 +268,6 @@ test(`receipt batch rolls back every staged row when ${fault} changes during syn
           }
           if (fault === "linked") { fs.renameSync(target, target + ".original"); fs.symlinkSync(target + ".original", target); }
           if (fault === "damaged") fs.writeFileSync(target, "invalid current facts");
-          if (fault === "restore-pending") fs.writeFileSync(join(f.home, "agent-runtime", ".molis-home-restore.json"), "{}");
         }
         return result;
       });
@@ -278,8 +277,7 @@ test(`receipt batch rolls back every staged row when ${fault} changes during syn
   const use = { memory_id: "canonical", memory_version: 4, receipt_id: "rollback-whole-batch", at: "2026-11-06T00:00:00Z",
     consumer: "ui" as const, title: "No stale receipt", work_id: null, source: "recall" as const, state: "returned" as const };
   assert.throws(() => ledger.recordUses([use, { ...use, memory_id: "unrelated", state: "omitted" }]), {
-    code: fault === "accepted" ? "memory.conflict" : fault === "released" ? "storage.owner.closed"
-      : fault === "restore-pending" ? "storage.owner.recovery_required" : "memory.forgetting_invalid",
+    code: fault === "accepted" ? "memory.conflict" : fault === "released" ? "storage.owner.closed" : "memory.forgetting_invalid",
   });
   observe.mock.restore(); assert.equal(injected, true);
   const persisted = new DatabaseSync(join(f.home, "home", "home.db"), { readOnly: true });

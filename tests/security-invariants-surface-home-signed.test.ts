@@ -218,7 +218,7 @@ test("S-protected-position-commands IUI-08: preparing and cancelling a real inst
   const display = await body<SurfaceHomeDisplay>(await post("", {}));
   const original = display.display.rows.find(row => row.owner === owner);
   assert.ok(original?.read.state === "ok" && original.installation.scope === "project", "the signed card is the project installation's");
-  await body(await post("", { correct: { correction: "form", form: "card", subject: original.subject, expected_revision: display.corrections_revision } }));
+  await body(await post("", { layout: { change: "save", layout: { blocks: [], row_overrides: [{ subject: original.subject, form: "card" }] } } }));
   const changed = await body<SurfaceHomeDisplay>(await post("", {})), row = changed.display.rows.find(row => row.owner === owner);
   assert.equal(changed.groups.find(group => group.owner_plugin_id === owner)?.items[0]?.form, "card");
   assert.ok(row?.read.state === "ok" && "revision" in row.read);

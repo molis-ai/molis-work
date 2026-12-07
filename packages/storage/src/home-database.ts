@@ -176,6 +176,15 @@ function mismatchOf(block: HomeBlock, db: SqliteBaselineDatabase): { readonly ta
   return undefined;
 }
 
+function hasAllRegisteredObjects(block: HomeBlock, db: SqliteBaselineDatabase): boolean {
+  const rows = db.prepare("SELECT lower(name) AS name FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%'").all() as Array<{ name: string }>;
+  const existing = new Set(rows.map(row => row.name));
+  for (const [name, entry] of objects) {
+    if (entry.block === block && !existing.has(name)) return false;
+  }
+  return true;
+}
+
 /**
  * Makes the registered tables that are missing, then compares every registered table already there with its registration. There is no
  * version and no upgrade (113-4 ②, zero migration): a table an owner has since given another statement stays as it was on disk, so it is
@@ -183,7 +192,7 @@ function mismatchOf(block: HomeBlock, db: SqliteBaselineDatabase): { readonly ta
  */
 function applyRegistered(block: HomeBlock, db: SqliteBaselineDatabase): void {
   resolveListed();
-  db.exec(acceptedSchema(block));
+  if (!hasAllRegisteredObjects(block, db)) db.exec(acceptedSchema(block));
   const mismatch = mismatchOf(block, db);
   if (mismatch === undefined) return;
   throw storageErrors.schema_structure_mismatch(`${block}.db 里的 ${mismatch.table} 与 ${mismatch.owner} 现在登记的建表语句结构不同；${block}.db 没有版本、不迁移，不会就地修改。请移走这个 Home 的 ${fileOf(block)} 让它重建。`,
@@ -342,7 +351,7 @@ export function openHomeBlockDatabase(home: string, tables: HomeTables): Databas
   if (refusal !== undefined) throw refusal;
   return openHomeSqliteDatabase(home, tables.block, db => {
     db.exec("PRAGMA foreign_keys = ON;");
-    db.exec(idempotentSqliteSchema(acceptedSchema(tables.block)));
+    if (!hasAllRegisteredObjects(tables.block, db)) db.exec(idempotentSqliteSchema(acceptedSchema(tables.block)));
   }, { journalMode: "wal", synchronous: "NORMAL", busyTimeoutMs: 5000 });
 }
 

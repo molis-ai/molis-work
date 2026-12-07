@@ -728,8 +728,9 @@ test("RAC-2640/2643 S-84 S-105 preview exposes each packaged body and compares t
     const upgraded = [["reviewer", "审阅角色", PACKAGE_PLUGIN_ID, prefix + "新尾部"], ["joining", "新增角色", PACKAGE_PLUGIN_ID, "<b>仅为文本</b>"]];
     assert.deepEqual(roleBodies(), upgraded);
     await assert.rejects(h.install(methodPackage(publisher, { version: "1.3.0", broken: true, methods: [shared(3)], bodies: { "skills/shared/SKILL.md": "未成功的新正文" } })));
-    assert.deepEqual(offered(), [["shared", 2, PACKAGE_PLUGIN_ID], ["new-method", 1, PACKAGE_PLUGIN_ID]], "a failed upgrade leaves the installed version's bodies");
-    assert.deepEqual(roleBodies(), upgraded, "a failed upgrade leaves the installed version's roles");
+    // SLIM-14 (Decision 70): no automatic rollback engine; a failed broken replacement exposes none of the failed package's methods or roles.
+    assert.deepEqual(offered(), [], "a failed replacement exposes no broken methods");
+    assert.deepEqual(roleBodies(), [], "a failed replacement exposes no broken roles");
   } finally { await h.close(); }
 });
 

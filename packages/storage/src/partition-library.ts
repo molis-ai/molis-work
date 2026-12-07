@@ -100,7 +100,9 @@ export function openLibraryFile(homeDirectory: string, root: string, file: strin
     writer.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}; PRAGMA foreign_keys = ON;`);
     // Bound before anything else is written: a file from another Home's space is refused before WAL or the caller's tables touch it.
     bindDatabaseSpace(writer, ensureStorageSpace(homeDirectory));
-    writer.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
+    const currentMode = String((writer.prepare("PRAGMA journal_mode").get() as { journal_mode: string }).journal_mode).toLowerCase();
+    if (currentMode !== "wal") writer.exec("PRAGMA journal_mode = WAL;");
+    writer.exec("PRAGMA synchronous = NORMAL;");
     initialize?.(writer);
     reader = new DatabaseSync(file, { readOnly: true });
     reader.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS};`);

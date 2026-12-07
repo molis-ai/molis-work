@@ -94,7 +94,7 @@ function seed(home: string, projectId: string): void {
   risk.close();
 
   createFunctionsService({ home, credential: () => null }).close();
-  const functions = openHomeSqliteDatabase(home, "functions");
+  const functions = openHomeSqliteDatabase(home, "home");
   applySqliteBaseline(functions, homeSqlitePath(home, "home"), FUNCTIONS_STORE_BASELINE);
   functions.prepare("INSERT INTO function_scene_bindings (scene_id, project_id, action_binding_json, binding_revision, updated_at) VALUES (?,?,?,?,?)")
     .run("scene-1", projectId, "{}", "r1", new Date().toISOString());
@@ -121,8 +121,8 @@ function held(home: string, projectId: string): Record<string, number> {
     imageJobs: countIn(home, projectId, "images", "SELECT COUNT(*) n FROM jobs"),
     risks: countIn(home, projectId, "risk", "SELECT COUNT(*) n FROM risk_items"),
     riskHistory: countIn(home, projectId, "risk", "SELECT COUNT(*) n FROM risk_events"),
-    bindings: count(home, "functions", "SELECT COUNT(*) n FROM function_scene_bindings WHERE project_id = ?", projectId),
-    judgments: count(home, "functions", "SELECT COUNT(*) n FROM function_judgments WHERE project_id = ?", projectId),
+    bindings: count(home, "home", "SELECT COUNT(*) n FROM function_scene_bindings WHERE project_id = ?", projectId),
+    judgments: count(home, "home", "SELECT COUNT(*) n FROM function_judgments WHERE project_id = ?", projectId),
   };
 }
 const nothing = (left: Record<string, number>) => Object.fromEntries(Object.keys(left).map(key => [key, 0]));

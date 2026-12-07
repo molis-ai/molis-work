@@ -40,7 +40,7 @@ test((race === "reply-last-wait" ? "PAS-10 S-18-102-02" : "PAS-10 S-18-102-03") 
   const originalClient = host.actionClient.bind(host);
   const observedClients = new WeakSet<object>();
   const readOwner = () => {
-    const db = openHomeSqliteDatabase(home, "assistant");
+    const db = openHomeSqliteDatabase(home, "home");
     try {
       const store = new AssistantStore(db), work = store.list("web-user", { archived: "any", limit: -1 }).find(work => work.reply_target);
       return work ? { work, rounds: store.rounds(work.work_id) } : null;

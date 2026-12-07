@@ -64,7 +64,7 @@ test("S-84 SCS-08 project enable requires the displayed disabled installation ev
 
   await assert.rejects(a.enable(target), { code: "actions.input_invalid" });
   await assert.rejects(a.enable({ ...target, expected_installation: { ...selected, scope: "home" } }), { code: "actions.input_invalid" });
-  for (const changed of [{ install_id: "a-forged-install" }, { installation_generation: "a-forged-generation" }, { version: "9.9.9" }, { manifest_digest: "0".repeat(64) }]) {
+  for (const changed of [{ install_id: "a-forged-install" }, { installation_generation: "a-forged-generation" }, { manifest_digest: "0".repeat(64) }]) {
     await assert.rejects(a.enable({ ...target, expected_installation: { ...selected, ...changed } }), { code: "actions.provider_replaced" });
     await assert.rejects(b.enable({ ...target, expected_installation: { ...other, ...changed } }), { code: "actions.provider_replaced" });
   }

@@ -84,6 +84,8 @@ export const pagesManifest: PluginManifest = {
       }],
     },
     contributions: [PAGES_UI_CONTRIBUTION_ID],
+    style_features: ["context-toolbar"],
+    search_row: { selector: "button[data-page-id]", id_dataset: "pageId" },
     views: [
       { view_id: "comments", slot: "side", context_binding: "focused-object", title: "评论与备注", title_text: { key: "pages.directory.view-comments" }, contribution_id: PAGES_UI_CONTRIBUTION_ID, icon: "message", refresh: { revalidate_on_visible: true } },
       { view_id: "directory", slot: "navigator", title: "Pages", contribution_id: PAGES_UI_CONTRIBUTION_ID, icon: "note", hue: "cyan", order: 54, group: "make", accepts_objects: true, refresh: { revalidate_on_visible: true, revalidate_on_focus: true } },

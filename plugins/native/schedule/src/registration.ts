@@ -7,7 +7,6 @@ import { createSchedulePlugin, SCHEDULE_PROJECT_PLUGIN_ID, scheduleManifest, SCH
  */
 export const registration: PluginRegistration = {
   project_plugin_id: SCHEDULE_PROJECT_PLUGIN_ID, catalog_order: 9,
-  default_enabled: true,
   manifest: scheduleManifest,
   project_runtime: { create: createSchedulePlugin, package_name: "@molis-ai/molis-work-plugin-schedule", factory_export: "createSchedulePlugin" },
   observation: {
@@ -19,8 +18,6 @@ export const registration: PluginRegistration = {
     order: 7,
     contributions: [scheduleUiContribution],
     stylesheet: SCHEDULE_STYLES,
-    frameStyleFeatures: ["detail-reading"],
     clientFactory: SCHEDULE_CLIENT_FACTORY_SCRIPT,
-    searchRow: { selector: "[data-schedule-row][data-schedule-task-id]", idDataset: "scheduleTaskId" },
   },
 };

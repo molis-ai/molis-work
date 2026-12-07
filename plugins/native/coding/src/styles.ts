@@ -223,20 +223,6 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
 .coding-palette-detail { color:var(--muted); font-size:12px; }
 .coding-palette-empty { padding:16px; color:var(--muted); font-size:13px; }
 .coding-palette-foot { margin:0; padding:8px 16px; border-top:1px solid var(--line); color:var(--faint); font-size:11px; }
-/* Syntax colours, from the theme's own tokens so light and dark stay legible without a second palette. */
-.tok-comment { color:var(--faint); font-style:italic; }
-.tok-string { color:var(--green); }
-.tok-number { color:var(--amber); }
-.tok-keyword { color:var(--blue-dark,var(--blue)); font-weight:500; }
-.tok-type { color:color-mix(in srgb,var(--green) 55%,var(--blue)); }
-.tok-function { color:var(--blue); }
-.tok-property { color:color-mix(in srgb,var(--blue) 70%,var(--ink)); }
-.tok-operator { color:var(--muted); }
-.tok-tag { color:var(--blue-dark,var(--blue)); }
-.tok-attribute { color:var(--amber); }
-.tok-inserted { color:var(--green); }
-.tok-deleted { color:var(--red,#c0392b); }
-.tok-meta { color:var(--muted); }
 /* Sessions working together: the receiving session's banner, and the asking session's cards in the results panel. */
 .coding-delegation-banner { display:grid; gap:8px; margin:0 auto 4px; width:min(100%,var(--coding-reading)); padding:12px 16px; border:1px solid color-mix(in srgb,var(--accent,var(--ink)) 25%,var(--line)); border-radius:12px; background:color-mix(in srgb,var(--accent,var(--ink)) 4%,var(--paper)); font-size:13px; }
 .coding-coop-head { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; }

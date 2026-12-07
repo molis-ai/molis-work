@@ -1,111 +1,20 @@
 import type { PluginDefinition, PluginManifest } from "./plugin.js";
 import type { UiContribution } from "./ui.js";
 
-/** A row on a plugin's page that a search result or record opens, found by its selector and the dataset key holding its id. */
-export interface PluginSearchRow { readonly selector: string; readonly idDataset: string }
-
-/** One fixed state of a plugin's own view, drawn by its own renderer from sample data for the component board (a development tool). */
-export interface PluginBoardSpecimen {
-  readonly id: string;
-  /** What the state is, in the page's language (through `text`). */
-  readonly title: string;
-  /** Where the page draws it: a directory column beside the main area, or the main area itself. */
-  readonly place: "column" | "page";
-  readonly html: string;
-}
-/** What the component board hands a plugin's specimens: the page's own primitives and the language of the sample's words. */
-export interface PluginBoardSpecimenPorts {
-  escape(value: unknown): string;
-  text(value: string, values?: Record<string, string | number>): string;
-  icon(name: string): string;
-  formatDate(value: string): string;
-  /** The sample's own words (names, titles), apart from the interface's language. */
-  readonly sample: "zh" | "en" | "mixed";
-}
-
-/** Named shared feature stylesheets a framed plugin may declare in `workbench.frameStyleFeatures` (PEQ, 102-1). */
-export type PluginFrameStyleFeature =
-  | "artifact-embed"
-  | "coding-basics"
-  | "coding-companions"
-  | "composer"
-  | "context-toolbar"
-  | "detail-reading"
-  | "document-dialogs"
-  | "focus-sections"
-  | "input-receipts"
-  | "interaction"
-  | "keep-edits"
-  | "presentation-form"
-  | "settings-document"
-  | "source-ladder"
-  | "tree-document";
-
-/** What the workbench shell loads for one plugin: its views, styles and browser client. */
+/**
+ * What the workbench shell loads for one built-in plugin or platform surface: its contributions, its own frame stylesheet
+ * (served solely to its opaque `srcdoc` frame, never injected into the outer workbench sheet), and its browser client factory.
+ * Declarative UI metadata (`search_row`, `record_row`, `style_features`, `embedded_plugins`) lives on `PluginManifest.ui` so
+ * built-in, Plugin Studio, and installed plugins share one equal contract (Decision 70, 113-B1).
+ */
 export interface PluginWorkbenchRegistration {
   /** Asset cascade/initialization order, independent of navigation order in the Manifest. */
   readonly order: number;
   readonly contributions: readonly UiContribution[];
   readonly stylesheet?: string;
-  /**
-   * Optional specialized platform feature stylesheets prepended into this framed plugin's served on-demand sheet.
-   * Core SDK primitives live in `molis-work-plugin-base.css`; only specialized feature sheets are opted in here.
-   */
-  readonly frameStyleFeatures?: readonly PluginFrameStyleFeature[];
-  /**
-   * Where the shared workbench sheet puts what it holds of `stylesheet`: "over-shell" (the default) after the shell's own
-   * layers, so the plugin's rules win ties with them; "beneath-shell" before those layers (the canvas, density, primitives and
-   * finish), for a page the shell draws and restyles, so the shell's later rules still win ties with the plugin's.
-   */
-  readonly stylesheetLayer?: "over-shell" | "beneath-shell";
-  /**
-   * A plugin whose page runs in a frame (it has a client) sends the rules of its own namespace (`.<project_plugin_id>-…`,
-   * `[data-<project_plugin_id>-…]`) as a sheet of its own, which only the frames that need it link; every other rule stays in
-   * the shared workbench sheet. These are the classes (no dot) of that namespace which something outside the plugin's own
-   * frame also draws, so the rules naming them stay in the shared sheet too. tests/plugin-styles.test.ts finds the classes
-   * this has to list.
-   */
-  readonly stylesheetShared?: readonly string[];
-  /**
-   * Further class/attribute prefixes this plugin's rules may be written under, beside `.<project_plugin_id>`. A plugin whose
-   * classes were named before the platform had its id (the plugin builder's `as-` and `pb-`) names them here, so its own rules
-   * can leave the shared sheet (PG-070). Each entry is a prefix ending in `-`; the Host refuses one that is another plugin's
-   * id or prefix, or one of the platform's own (`mw-`, `pc-`). The rules must still be ones the plugin alone can draw;
-   * `stylesheetShared` lists whatever something outside its frame also draws.
-   */
-  readonly stylesheetPrefixes?: readonly string[];
-  /**
-   * The plugins whose own sheet this plugin's frame links beside its own because it draws their classes (the plugins declared in
-   * `manifest.ui.embedded_plugins` with an embeddable client are linked already). Their short ids.
-   */
-  readonly stylesheetUses?: readonly string[];
   readonly clientFactory?: string;
   /** This factory handles each declared interactive surface in its own root/frame using Host mount metadata. */
   readonly clientMounts?: "surfaces";
-  /**
-   * The shell sends `clientFactory` without its whole-line comments and indentation (the page does not run them). A script
-   * whose multi-line strings or templates carry indentation as content cannot set this; tests/plugin-client-served.test.ts
-   * holds the result to the same program as the source.
-   */
-  readonly clientServed?: true;
-  /** Browser dependencies prepared before this factory mounts. */
-  readonly clientAssets?: readonly string[];
-  /**
-   * The rules of the settings pages this plugin's settings contributions draw. The settings sheet carries them, and so does the
-   * workbench sheet, where settings open inside a project.
-   */
-  readonly settingsStylesheet?: string;
-  readonly searchRow?: PluginSearchRow;
-  /**
-   * The row a record is opened from on this plugin's page, where it differs from `searchRow`: ⌘/Ctrl- or middle-click on it
-   * opens the record as a tab in the plugin's group (specs/plugin-tab-groups).
-   */
-  readonly recordRow?: PluginSearchRow;
-  /**
-   * The plugin's rows in fixed sample states for the component board (`/__ui/catalog`, specs/visual-ui-experience VUX-39), drawn
-   * by the renderer its page uses, so the board shows the production row and never a copy of it. Nothing is read or written.
-   */
-  readonly specimens?: (ports: PluginBoardSpecimenPorts) => readonly PluginBoardSpecimen[];
 }
 
 /**
@@ -144,8 +53,6 @@ export interface PluginRegistration {
   /** Position in the catalog, unique across the build; the derived lists keep this order. */
   readonly catalog_order: number;
   readonly manifest: PluginManifest;
-  /** Product setup choice for new projects; stored as ordinary membership and freely removable afterwards. */
-  readonly default_enabled?: true;
   /**
    * Each partition's instance, which the Host starts from this declaration (PG-067). Trusted: the Host reads it from this registration
    * only, never from a Manifest or an installed package. The factory takes nothing from the Host: what an instance needs from it is a

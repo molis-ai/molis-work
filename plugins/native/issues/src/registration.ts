@@ -8,6 +8,5 @@ import { issuesManifest, issuesUiContribution, createIssuesPlugin, ISSUES_CLIENT
 export const registration: PluginRegistration = {
   project_plugin_id: "issues", catalog_order: 1, manifest: issuesManifest,
   project_runtime: { create: createIssuesPlugin, package_name: "@molis-ai/molis-work-plugin-issues", factory_export: "createIssuesPlugin" },
-  workbench: { order: 5, contributions: [issuesUiContribution], clientFactory: ISSUES_CLIENT_FACTORY_SCRIPT,
-    searchRow: { selector: "[data-issue-id]", idDataset: "issueId" } },
+  workbench: { order: 5, contributions: [issuesUiContribution], clientFactory: ISSUES_CLIENT_FACTORY_SCRIPT },
 };

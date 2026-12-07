@@ -14,6 +14,5 @@ export const registration: PluginRegistration = {
     contributions: [datasetUiContribution],
     stylesheet: DATASET_STYLES,
     clientFactory: DATASET_CLIENT_FACTORY_SCRIPT,
-    searchRow: { selector: "[data-dataset-id]", idDataset: "datasetId" },
   },
 };

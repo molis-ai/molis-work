@@ -1,7 +1,21 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { PluginBoardSpecimen, PluginBoardSpecimenPorts } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { groupByGoal, type CodingSessionEntry, type CodingSessionState } from "./projection.js";
 import { renderCodingSessionGroup } from "./ui.js";
+
+export interface CodingBoardSpecimen {
+  readonly id: string;
+  readonly title: string;
+  readonly place: "column" | "page";
+  readonly html: string;
+}
+
+export interface CodingBoardSpecimenPorts {
+  escape(value: unknown): string;
+  text(value: string, values?: Record<string, string | number>): string;
+  icon(name: string): string;
+  formatDate(value: string): string;
+  readonly sample: "zh" | "en" | "mixed";
+}
 
 /**
  * Coding's rows on the component board (specs/visual-ui-experience VUX-39): sessions in each state that waits on the person,
@@ -20,7 +34,7 @@ const SESSIONS: ReadonlyArray<readonly [CodingSessionState, Sample, boolean]> = 
 ];
 const WORDS = { zh: 0, en: 1, mixed: 2 } as const;
 
-export function codingBoardSpecimens(p: PluginBoardSpecimenPorts): readonly PluginBoardSpecimen[] {
+export function codingBoardSpecimens(p: CodingBoardSpecimenPorts): readonly CodingBoardSpecimen[] {
   const say = (sample: Sample) => sample[WORDS[p.sample]];
   const entries: CodingSessionEntry[] = SESSIONS.map(([state, title, goal], index) => ({
     session_id: "board-" + state, title: say(title), state, updated_at: new Date(Date.UTC(2026, 9, 23, 9, 40 - index * 7)).toISOString(),

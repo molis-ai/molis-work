@@ -54,5 +54,5 @@ export const jellyManifest: PluginManifest = {
           { id: "scope", heading: { key: "common.help.section-scope" }, body: { key: "jelly.help.scope" } },
         ],
       }],
-    }, contributions: [JELLY_UI_CONTRIBUTION_ID], views: [{ view_id: "jelly", slot: "navigator", title: "Jelly", contribution_id: JELLY_UI_CONTRIBUTION_ID, icon: "calendar", hue: "mint", order: 34, group: "personal", refresh: { revalidate_on_visible: true } }] },
+    }, search_row: { selector: "[data-jelly-id]", id_dataset: "jellyId" }, contributions: [JELLY_UI_CONTRIBUTION_ID], views: [{ view_id: "jelly", slot: "navigator", title: "Jelly", contribution_id: JELLY_UI_CONTRIBUTION_ID, icon: "calendar", hue: "mint", order: 34, group: "personal", refresh: { revalidate_on_visible: true } }] },
 };

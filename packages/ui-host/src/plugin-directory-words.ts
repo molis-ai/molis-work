@@ -1,6 +1,6 @@
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isDeliveredIntake, type PersonIntake } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { TextRef, UiViewDeclaration, UiViewIntakeEntries } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { PluginFrameStyleFeature, TextRef, UiRecordRowDeclaration, UiViewDeclaration, UiViewIntakeEntries } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pluginTextOwner, resolveManifestText, type ManifestTextResolver } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
@@ -42,7 +42,12 @@ export interface PluginDirectoryEntry {
    * asks for (`sources:pull_connector`…). Read from the Manifest as written; the directory keeps no list of plugins or offers.
    */
   readonly uses?: readonly string[];
-  readonly ui: { readonly views: readonly DirectoryView[] };
+  readonly ui: {
+    readonly views: readonly DirectoryView[];
+    readonly search_row?: UiRecordRowDeclaration;
+    readonly record_row?: UiRecordRowDeclaration;
+    readonly style_features?: readonly PluginFrameStyleFeature[];
+  };
 }
 
 export type DirectoryView = Omit<UiViewDeclaration, "title_text"> & UiViewIntakeEntries;
@@ -56,7 +61,7 @@ const SERVICE_BLOCKS = ["connections", "connection_services", "integrations", "i
   "vcs", "reviews", "attention", "background", "events", "ports", "agent", "overview_projection", "person_settings", "sync"] as const satisfies readonly (keyof PluginManifest)[];
 
 export type DirectoryWordSource = Pick<PluginManifest, "plugin_uuid" | "name" | "name_text" | "summary" | "summary_text">
-  & { readonly ui: Pick<PluginManifest["ui"], "views" | "locales">; readonly actions?: PluginManifest["actions"];
+  & { readonly ui: Pick<PluginManifest["ui"], "views" | "locales" | "search_row" | "record_row" | "style_features">; readonly actions?: PluginManifest["actions"];
     readonly permissions?: PluginManifest["permissions"]; readonly dependencies?: PluginManifest["dependencies"] }
   & Partial<Pick<PluginManifest, (typeof SERVICE_BLOCKS)[number]>>;
 
@@ -98,8 +103,15 @@ export function projectDirectoryWords(manifest: DirectoryWordSource, resolve?: M
   });
   // Only a reason the plugin worded for every language: its plain `reason` is one language and stays where it was written.
   const reasons = (manifest.dependencies ?? []).filter(dependency => dependency.reason_text).map(dependency => [dependency.plugin_uuid, copy(dependency.reason, dependency.reason_text)] as const);
+  const { search_row, record_row, style_features } = manifest.ui;
   return { ...nameWords(manifest, copy),
-    ...(uses.length ? { uses } : {}), ...(reasons.length ? { dependency_reasons: Object.fromEntries(reasons) } : {}), ui: { views } };
+    ...(uses.length ? { uses } : {}), ...(reasons.length ? { dependency_reasons: Object.fromEntries(reasons) } : {}),
+    ui: {
+      views,
+      ...(search_row ? { search_row } : {}),
+      ...(record_row ? { record_row } : {}),
+      ...(style_features?.length ? { style_features } : {}),
+    } };
 }
 
 /** What `pluginNameWords` reads of a Manifest: its name, summary and declared words (`ui.locales`, whose `text_prefix` keys them). */

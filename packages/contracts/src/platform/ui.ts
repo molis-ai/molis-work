@@ -24,6 +24,74 @@ export type { ReviewOwner, ReviewReference, ReviewDelegationReference, ReviewDec
  * station may take it. It lives here, not in services/mainline, so that the page drawing the line does not load the mainline action table. */
 export const PLATFORM_RECEIVE_STATION = "system.shelf";
 
+/**
+ * A row on a plugin's page that a search hit, placement jump, or record tab opens,
+ * identified by its CSS selector and the camelCase dataset key holding its record id.
+ */
+export interface UiRecordRowDeclaration {
+  readonly selector: string;
+  readonly id_dataset: string;
+}
+
+/** Named shared feature stylesheets a framed plugin may opt into via `manifest.ui.style_features` (PEQ, 102-1, 113-B1). */
+export const PLUGIN_FRAME_STYLE_FEATURES = [
+  "artifact-embed",
+  "coding-basics",
+  "coding-companions",
+  "composer",
+  "context-toolbar",
+  "detail-reading",
+  "document-dialogs",
+  "focus-sections",
+  "input-receipts",
+  "interaction",
+  "keep-edits",
+  "presentation-form",
+  "settings-document",
+  "source-ladder",
+  "tree-document",
+] as const;
+
+export type PluginFrameStyleFeature = (typeof PLUGIN_FRAME_STYLE_FEATURES)[number];
+
+const MAX_ROW_SELECTOR_LENGTH = 160;
+const ROW_SELECTOR_PATTERN = /^(?:[a-z][a-z0-9-]*)?(?:\.[a-zA-Z_][a-zA-Z0-9_-]*)*(?:\[[a-z][a-z0-9-]*(?:=(?:"[a-zA-Z0-9_.:/-]*"|[a-zA-Z0-9_-]+))?\])+$/u;
+const ROW_DATA_ATTRIBUTE = /\[data-[a-z0-9-]+(?:=|\])/u;
+const ROW_DATASET_KEY = /^[A-Za-z][A-Za-z0-9]{0,63}$/u;
+const STYLE_FEATURE_SET = new Set<string>(PLUGIN_FRAME_STYLE_FEATURES);
+
+/**
+ * Validates and normalizes a manifest-declared `search_row` / `record_row` against a strict, always-valid single
+ * compound row-selector grammar requiring at least one `[data-...]` attribute selector (C-05: prevents untrusted
+ * manifests from throwing DOMException or matching arbitrary outer shell nodes). Returns `undefined` gently on invalid input.
+ */
+export function sanitizeUiRecordRow(value: unknown): UiRecordRowDeclaration | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const row = value as { selector?: unknown; id_dataset?: unknown };
+  const selector = typeof row.selector === "string" ? row.selector.trim() : "";
+  const id_dataset = typeof row.id_dataset === "string" ? row.id_dataset.trim() : "";
+  if (
+    !selector
+    || selector.length > MAX_ROW_SELECTOR_LENGTH
+    || !ROW_SELECTOR_PATTERN.test(selector)
+    || !ROW_DATA_ATTRIBUTE.test(selector)
+    || !ROW_DATASET_KEY.test(id_dataset)
+  ) {
+    return undefined;
+  }
+  return { selector, id_dataset };
+}
+
+/** Filters and deduplicates manifest-declared `style_features` against `PLUGIN_FRAME_STYLE_FEATURES`. */
+export function sanitizePluginFrameStyleFeatures(value: unknown): readonly PluginFrameStyleFeature[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const seen = new Set<PluginFrameStyleFeature>();
+  for (const item of value) {
+    if (typeof item === "string" && STYLE_FEATURE_SET.has(item)) seen.add(item as PluginFrameStyleFeature);
+  }
+  return seen.size > 0 ? [...seen] : undefined;
+}
+
 type AgentStepState = AgentStepBoard["nodes"][number]["state"];
 
 /** The isolated page calls only its installation's own or declared consumed actions. Identity and grants stay with the Host. */

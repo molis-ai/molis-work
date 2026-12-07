@@ -6,7 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES, splitPluginStylesheet } from "@molis-ai/molis-work-app-workbench";
+import { BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES } from "@molis-ai/molis-work-app-workbench";
 import { HOST_SURFACE_REGISTRATIONS, catalogProblems } from "@molis-ai/molis-work-app-local-host";
 import { CATALOG_FILE, PLATFORM_FILE, PLUGIN_DEPENDENCY_MANIFESTS, pluginDependencyManifests, pluginRegistry, pluginRegistryProblems } from "../scripts/generate-plugin-registry.mjs";
 import { WORKSPACE_PACKAGES } from "../scripts/workspace-packages.mjs";
@@ -148,11 +148,27 @@ test("W5-02-REG-02: --check takes a catalog_order only as a positive integer lit
   assert.doesNotMatch(problems(feed("catalog_order: 10", `catalog_order: ${NEXT_POSITION}`)), /catalog_order/, "an unused positive integer is accepted");
 });
 
-test("W5-02-REG-02: --check refuses retired registration keys (companions, clientUses, surfaceAliases, searchRecordKinds, reopenRecord, home_dock_default)", () => {
+test("W5-02-REG-02 / 113-B1: --check refuses retired registration keys (companions, default_enabled, clientUses, surfaceAliases, searchRow, recordRow, frameStyleFeatures, stylesheet*, clientServed, clientAssets, settingsStylesheet, specimens)", () => {
   // What a plugin turns on with it is its Manifest's `dependencies` with `enable_with` since batch 109-1; the registration has no such key.
   assert.match(problems(feed("catalog_order: 10,", 'catalog_order: 10, companions: ["inbox"],')), /has key "companions", which PluginRegistration does not declare/);
-  assert.match(problems(feed("    order: 5,", '    order: 5,\n    clientUses: ["inbox"],')), /has workbench key "clientUses", which PluginRegistration's workbench does not declare/);
-  assert.match(problems(feed("    order: 5,", '    order: 5,\n    surfaceAliases: ["sources"],')), /has workbench key "surfaceAliases", which PluginRegistration's workbench does not declare/);
+  assert.match(problems(feed("catalog_order: 10,", 'catalog_order: 10, default_enabled: true,')), /has key "default_enabled", which PluginRegistration does not declare/);
+  for (const [key, snippet] of [
+    ["clientUses", 'clientUses: ["inbox"],'],
+    ["surfaceAliases", 'surfaceAliases: ["sources"],'],
+    ["searchRow", 'searchRow: { selector: "[data-x]", idDataset: "x" },'],
+    ["recordRow", 'recordRow: { selector: "[data-x]", idDataset: "x" },'],
+    ["frameStyleFeatures", 'frameStyleFeatures: ["detail-reading"],'],
+    ["stylesheetPrefixes", 'stylesheetPrefixes: ["source-"],'],
+    ["stylesheetShared", 'stylesheetShared: ["feed-x"],'],
+    ["stylesheetUses", 'stylesheetUses: ["git"],'],
+    ["stylesheetLayer", 'stylesheetLayer: "beneath-shell",'],
+    ["settingsStylesheet", 'settingsStylesheet: "",'],
+    ["clientServed", 'clientServed: true,'],
+    ["clientAssets", 'clientAssets: [],'],
+    ["specimens", 'specimens: () => [],'],
+  ] as const) {
+    assert.match(problems(feed("    order: 5,", `    order: 5,\n    ${snippet}`)), new RegExp(`has workbench key "${key}", which PluginRegistration's workbench does not declare`), key);
+  }
 });
 
 test("W5-02-REG-02: the built catalog has no repeated key, Manifest id or position, and every id it names is in it", () => {
@@ -164,42 +180,13 @@ test("W5-02-REG-02: the built catalog has no repeated key, Manifest id or positi
     ["repeated Manifest id", [...BUILTIN_PLUGIN_CATALOG, { ...feedEntry, project_plugin_id: "copy", catalog_order: 9999 }], new RegExp(`two plugins have the Manifest id ${feedEntry.manifest.plugin_uuid.replaceAll(".", "\\.")}`)],
     ["repeated position", [...BUILTIN_PLUGIN_CATALOG, { ...feedEntry, project_plugin_id: "copy", manifest: { ...feedEntry.manifest, plugin_uuid: "506664e9-68c4-40d2-817b-347a13904555" } }], new RegExp(`two plugins have the catalog position ${feedEntry.catalog_order}`)],
     ["dangling enable_with", without("inbox"), /feed enables 41df8c2c-f1c7-4cd6-8f20-e59848760bc1 with it, which is not in the catalog/],
-    // PG-070 RAC-767: a plugin's extra class prefixes decide what leaves the shared sheet, so one catalog entry may not take
-    // another plugin's id or the platform's own prefixes, and the same prefix cannot be listed twice or by two plugins.
-    ["prefix is not a class prefix", [...BUILTIN_PLUGIN_CATALOG, { ...feedEntry, project_plugin_id: "copy", workbench: { ...feedEntry.workbench, stylesheetPrefixes: ["As-"] } }], /copy: stylesheet prefix As- is not a lowercase class prefix ending in -/],
-    ["prefix takes the platform's", [...BUILTIN_PLUGIN_CATALOG, { ...feedEntry, project_plugin_id: "copy", workbench: { ...feedEntry.workbench, stylesheetPrefixes: ["mw-"] } }], /copy: stylesheet prefix mw- is the platform's/],
-    ["prefix repeats a plugin's id", [...BUILTIN_PLUGIN_CATALOG, { ...feedEntry, project_plugin_id: "copy", workbench: { ...feedEntry.workbench, stylesheetPrefixes: ["inbox-"] } }], /copy: stylesheet prefix inbox- repeats a plugin's id/],
-    ["prefix listed twice", [...BUILTIN_PLUGIN_CATALOG, { ...feedEntry, project_plugin_id: "copy", workbench: { ...feedEntry.workbench, stylesheetPrefixes: ["cd-", "cd-"] } }], /copy lists stylesheet prefix cd- twice/],
-    ["two plugins claim one prefix", [...BUILTIN_PLUGIN_CATALOG, { ...feedEntry, project_plugin_id: "copy", workbench: { ...feedEntry.workbench, stylesheetPrefixes: ["shared-"] } }, { ...feedEntry, project_plugin_id: "copy2", catalog_order: 9999, manifest: { ...feedEntry.manifest, plugin_uuid: "940309d5-ff7f-41a8-a796-7ab1fbb8546e" }, workbench: { ...feedEntry.workbench, stylesheetPrefixes: ["shared-"] } }], /copy and copy2 both claim stylesheet prefix shared-/],
   ];
   for (const [label, catalog, expected] of cases) assert.match(catalogProblems(catalog).join("\n"), expected, label);
 });
 
-test("PG070-NB-01 RAC-767 a prefix cannot cover another plugin's hyphenated namespace", () => {
-  const withPrefix = (prefix: string) => BUILTIN_PLUGIN_CATALOG.map(entry => entry.project_plugin_id === "feed"
-    ? { ...entry, workbench: { ...entry.workbench, stylesheetPrefixes: [prefix] } } : entry);
-  assert.ok(BUILTIN_PLUGIN_CATALOG.some(entry => entry.project_plugin_id === "work-brief"), "the conflicting namespace exists");
-  const owned = ".work-brief{color:red}.work-brief-card{color:blue}";
-  const unrelated = ".brief-card{display:grid}.workout-card{display:flex}";
-  assert.deepEqual(splitPluginStylesheet(owned + unrelated, "feed", [], ["work-"]), { scoped: owned, shared: unrelated },
-    "the production splitter claims work-brief at the complete hyphen boundary");
-  assert.deepEqual(catalogProblems(withPrefix("work-")), ["feed: stylesheet prefix work- repeats a plugin's id"]);
-  // A platform surface's prefix is held against every plugin's (the studio is one since 47-1 C; it declares none since 113-5 K1).
-  const studio = HOST_FRAMED_SURFACES.find(entry => entry.project_plugin_id === "plugin-builder")!;
-  const claimed = { ...studio, workbench: { ...studio.workbench, stylesheetPrefixes: ["pb-"] } };
-  assert.deepEqual(catalogProblems([...withPrefix("pb-"), claimed]), ["feed and plugin-builder both claim stylesheet prefix pb-"],
-    "a surface that claims pb- keeps a plugin from claiming it");
-  for (const prefix of ["wor-", "brief-", "workbrief-"]) assert.deepEqual(catalogProblems(withPrefix(prefix)), [], prefix);
-  const feedEntry = BUILTIN_PLUGIN_CATALOG.find(entry => entry.project_plugin_id === "feed")!;
-  const middleOnly = { ...feedEntry, project_plugin_id: "text-middle-extra", catalog_order: NEXT_POSITION,
-    manifest: { ...feedEntry.manifest, plugin_uuid: "05310961-1024-412f-9f45-19f4ccac5237" } };
-  const otherNamespace = ".text-middle-extra-card{color:green}";
-  assert.deepEqual(splitPluginStylesheet(otherNamespace, "feed", [], ["middle-"]), { scoped: "", shared: otherNamespace });
-  assert.deepEqual(catalogProblems([...withPrefix("middle-"), middleOnly]), [], "a prefix in the middle of another id is unrelated");
+test("113-B1 platform framed surfaces stay outside the plugin catalog and match between Host and Workbench", () => {
   assert.equal(BUILTIN_PLUGIN_CATALOG.some(entry => entry.project_plugin_id === "plugin-builder"), false, "the studio is not a catalog plugin");
   assert.deepEqual(catalogProblems([...BUILTIN_PLUGIN_CATALOG, ...HOST_FRAMED_SURFACES]), [], "the platform surfaces' declarations stay valid");
-  assert.deepEqual(catalogProblems([...BUILTIN_PLUGIN_CATALOG, { ...studio, workbench: { ...studio.workbench, stylesheetPrefixes: ["feed-"] } }]),
-    ["plugin-builder: stylesheet prefix feed- repeats a plugin's id"], "a platform surface cannot claim a plugin's namespace");
   // The Host's list and the shell's are the same declarations, so the shell never frames a surface the Host gives no requests or words.
   assert.deepEqual(HOST_SURFACE_REGISTRATIONS.map(entry => [entry.project_plugin_id, entry.manifest.plugin_uuid]),
     HOST_FRAMED_SURFACES.map(entry => [entry.project_plugin_id, entry.manifest.plugin_uuid]), "the two platform surface lists agree");

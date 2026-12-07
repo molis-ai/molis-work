@@ -68,6 +68,7 @@ export const shelfManifest: PluginManifest = {
       }],
     },
     contributions: [SHELF_UI_CONTRIBUTION_ID, SHELF_SETTINGS_UI_CONTRIBUTION_ID],
+    style_features: ["settings-document"],
     views: [
       // The side panel's first tab (order 0, before 灵光's 10 and the panel's own tabs); it never opens in the work area.
       { view_id: "side", slot: "side", title: "Shelf", contribution_id: SHELF_UI_CONTRIBUTION_ID, icon: "library", hue: "slate", order: 0 },

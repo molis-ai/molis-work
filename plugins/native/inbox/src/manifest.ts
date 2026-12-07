@@ -85,6 +85,8 @@ export const inboxManifest: PluginManifest = {
       }],
     },
     contributions: [INBOX_UI_CONTRIBUTION_ID],
+    style_features: ["presentation-form", "detail-reading"],
+    record_row: { selector: "[data-inbox-row][data-inbox-entry-key]", id_dataset: "inboxEntryKey" },
     views: [
       { view_id: "directory", slot: "navigator", title: "Inbox", contribution_id: INBOX_UI_CONTRIBUTION_ID, icon: "inbox", hue: "mint", order: 30, rail: "core", pinned_default: true, accepts_objects: true,
         stage_data: { action: inboxActions.stage.capability_id }, refresh: { revalidate_on_visible: true } },

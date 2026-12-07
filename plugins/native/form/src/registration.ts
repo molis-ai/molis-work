@@ -14,6 +14,5 @@ export const registration: PluginRegistration = {
     contributions: [formUiContribution],
     stylesheet: FORM_STYLES,
     clientFactory: FORM_CLIENT_FACTORY_SCRIPT,
-    searchRow: { selector: "[data-form-id]", idDataset: "formId" },
   },
 };

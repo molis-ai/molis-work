@@ -23,8 +23,8 @@ import type { PlatformSurfaceId } from "@molis-ai/molis-work-ui-host";
 
 /**
  * The specimen project's plugins (a development tool, W5-02 B1): what a new project starts with — the backbone its Manifests declare
- * (`rail: "core"`) and the plugins whose registration enables them in every new project (`default_enabled`, the Host's one list of
- * new-project defaults). Where a plugin keeps its library says nothing about whether a project has it added. The board names no plugin
+ * (`rail: "core"`) and the projects module's initial plugin preset (`shippedDefaultPlugins()`, D-01). Where a plugin keeps its
+ * library says nothing about whether a project has it added. The board names no plugin
  * (44C, D8=A): both come from the declarations of the build-time directory, and the bar specimen draws the rest of it
  * (`pluginMarketCards()`, which already leaves developer plugins out) grey "not added". The board runs no Runtime and no Host, so it is
  * drawn from the built-in catalog's directory; a project page is drawn from the one the Host supplies.

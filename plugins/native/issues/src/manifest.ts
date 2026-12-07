@@ -49,7 +49,7 @@ export const issuesManifest: PluginManifest = {
           { id: "advanced", heading: { key: "common.help.section-advanced" }, collapsible: true, summary: { key: "issues.help.advanced-summary" }, body: { key: "issues.help.advanced" } },
         ],
       }],
-    }, contributions: [ISSUES_UI_CONTRIBUTION_ID], views: [
+    }, search_row: { selector: "[data-issue-id]", id_dataset: "issueId" }, contributions: [ISSUES_UI_CONTRIBUTION_ID], views: [
     { view_id: "directory", slot: "navigator", title: "Issue", contribution_id: ISSUES_UI_CONTRIBUTION_ID, icon: "circle-alert", order: 56 },
     { view_id: "issues", slot: "stage", title: "Issue", contribution_id: ISSUES_UI_CONTRIBUTION_ID, refresh: { revalidate_on_visible: true } },
     { view_id: "capture", slot: "side", title: "Issue", contribution_id: ISSUES_UI_CONTRIBUTION_ID, icon: "circle-alert", keys: "Mod+Shift+I", refresh: { revalidate_on_visible: true } },

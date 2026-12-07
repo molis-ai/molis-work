@@ -87,6 +87,8 @@ export const scheduleManifest: PluginManifest = {
     },
     // The stage's own read of one page (`host.view.readDocument({ input })`), with the parameters its `stage_data` names.
     page_routes: [{ route_id: "schedule-stage", path: "/api/stage/schedule", query: SCHEDULE_PAGE_INPUTS }],
+    style_features: ["detail-reading"],
+    search_row: { selector: "[data-schedule-row][data-schedule-task-id]", id_dataset: "scheduleTaskId" },
     contributions: [SCHEDULE_UI_CONTRIBUTION_ID],
     views: [
       { view_id: "directory", slot: "navigator", title: "Schedule", contribution_id: SCHEDULE_UI_CONTRIBUTION_ID, icon: "timer", hue: "yellow", order: 35, group: "advance",

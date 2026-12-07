@@ -27,6 +27,9 @@
   "dependencies": {
     "@molis-ai/molis-work-contracts": "workspace:*",
     "@molis-ai/molis-work-design-system": "workspace:*",
+    "@molis-ai/molis-work-module-shelf": "workspace:*",
+    "@molis-ai/molis-work-plugin-coding": "workspace:*",
+    "@molis-ai/molis-work-plugin-diff": "workspace:*",
     "@molis-ai/molis-work-plugin-sdk": "workspace:*"
   }
 }

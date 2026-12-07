@@ -85,8 +85,8 @@ export const OAUTH_PLATFORM_HEADERS = ["authorization", "proxy-authorization", "
   "connection", "accept", "user-agent", "private-token", "x-figma-token"] as const;
 
 /**
- * A request the Host sends with the access token. `url` is `{service}/path` (the one origin of the platform's request table),
- * `{account}/path` (the one origin of its account table, `CONNECTOR_ACCOUNT_ORIGINS`), a full `https://` address whose origin is one of
+ * A request the Host sends with the access token. `url` is `{service}/path` (the one origin of the service's Manifest `origins`),
+ * `{account}/path` (the one origin of the service's Manifest `account_origins`), a full `https://` address whose origin is one of
  * either, `{tenant}/path` (the tenant origin pinned to the connection) or `{gateway}/path`; the path may hold `{context.<key>}` and
  * `{setting.<key>}`. Header and query values are constants, `{client_id}` (adobe's API wants the public client id) or `{context.<key>}`.
  */
@@ -195,6 +195,50 @@ export interface PluginOAuthMethodDeclaration {
   readonly note?: PluginConnectionWord;
 }
 
+/**
+ * How the Host writes the saved credential on a request: `bearer` (`Authorization: Bearer …`), `bot` (`Authorization: Bot …`), `bare`
+ * (`Authorization: …`), `{ header }` (the token alone in a header of the service's own), or `basic` (`Authorization: Basic …`
+ * of the email and the token saved together with the connection). Each is the one the service's own documentation asks for.
+ */
+export type ConnectorRequestCredential = "bearer" | "bot" | "bare" | "basic" | { readonly header: string };
+
+/**
+ * A service on each tenant's own origin (BL-595): a request goes only to the origin the bound connection was pinned to when it was made
+ * (the tenant its credential was checked on, `connector_connection_targets`), an `https://` origin under `domain`. An unbound slot, or a
+ * connection with no pinned origin, sends nothing. `site_keys` are the names its site is saved under, the first one there taken: in a
+ * token (`instance|token`, `site|email|token`) or in what the Host read back when it was authorized. `gateway`: an OAuth token is not
+ * accepted on the site itself, so the Host sends the same path to the service's gateway for the site it was authorized for, at `path`
+ * with the service's id and the site's `cloud_id`; the plugin still writes the site's URL.
+ */
+export interface ConnectorRequestTenant {
+  readonly domain: string;
+  readonly site_keys: readonly string[];
+  readonly gateway?: { readonly origin: string; readonly path: `${string}{service}${string}{cloud_id}${string}` };
+}
+
+/** The base of a site on its service's gateway. */
+export const connectorGatewayBase = (gateway: NonNullable<ConnectorRequestTenant["gateway"]>, service_id: string, cloud_id: string): string =>
+  `${gateway.origin}${gateway.path.replace("{service}", encodeURIComponent(service_id)).replace("{cloud_id}", encodeURIComponent(cloud_id))}`;
+
+/**
+ * How the Host sends a person's credential to one connection service for a plugin (`services.connections` & `sourceAccountRequests`,
+ * Manifest-driven with C-04 origin/SSRF validation): the exact public `https://` origins it is sent to (or, for a tenant's service,
+ * the origin pinned to the connection), how it is written for each kind of connection that holds a credential the Host can send, and
+ * whether the Host may refresh that credential on 401.
+ */
+export interface ConnectorRequestService {
+  /** Exact public `https://` origins (scheme, host, port): a request to any other is refused, bound or not. Empty for a tenant's service. */
+  readonly origins: readonly string[];
+  readonly tenant?: ConnectorRequestTenant;
+  /** One entry per kind of connection the Host sends: a bound connection of another kind is refused, not sent without its credential. */
+  readonly credential: { readonly token?: ConnectorRequestCredential; readonly oauth?: ConnectorRequestCredential };
+  /** `host`: the Host has a refresh path for this service's OAuth connections and alone may use it; `none`: sent as saved. */
+  readonly refresh: "host" | "none";
+}
+
+/** Allowed HTTP methods a `source` integration may declare for read-only pulls (default `["GET", "HEAD"]`). */
+export type IntegrationSourceReadMethod = "GET" | "HEAD" | "POST";
+
 /** A service the plugin works with and the card shown for it where a person connects accounts. The declaring plugin owns the card. */
 export interface PluginConnectionServiceDeclaration {
   readonly service_id: string;
@@ -211,12 +255,21 @@ export interface PluginConnectionServiceDeclaration {
   readonly outbound_note?: PluginConnectionWord;
   readonly setup_links?: readonly PluginConnectionLink[];
   /**
-   * Only in an installed integration package: the exact `https://` origins its source's requests with the person's account
-   * (`ConnectorCallControl.account`) may reach (S-95, C7). They count only for a service the platform's request table
-   * (`CONNECTOR_REQUEST_SERVICES`) does not have; a service the table has always uses the table's. The person sees them on the install
-   * form, and they stay with that installation. A plugin the Host builds never writes them.
+   * Exact public `https://` origins this service's requests with the person's account may reach (C-04, S-69, S-95).
+   * Declared in Manifest equally by official, studio, and installed integrations; omitted for tenant services or services without direct HTTP requests.
    */
   readonly origins?: readonly string[];
+  /**
+   * Separate public `https://` origins used ONLY by Host OAuth identity/context requests (`{account}`): never reachable by plugin
+   * `services.connections` requests (S-69, RAC-1082).
+   */
+  readonly account_origins?: readonly string[];
+  /** Per-tenant origin configuration (e.g. Salesforce, Atlassian sites & gateway); mutually exclusive with `origins`. */
+  readonly tenant?: ConnectorRequestTenant;
+  /** How the Host attaches saved credentials on outbound requests. Defaults to `{ token: "bearer", oauth: "bearer" }`. */
+  readonly request_credential?: { readonly token?: ConnectorRequestCredential; readonly oauth?: ConnectorRequestCredential };
+  /** Whether the Host may refresh OAuth credentials on 401 (`"host"` or `"none"`, default `"none"`). */
+  readonly refresh?: "host" | "none";
   /**
    * The kinds of work the service stands in for, written as a skill's `connector_categories` (`project-tracker`, `chat`, `calendar`): a
    * skill that names one is resolved to a connected account of a service that declares it (§13.7, ASC-38～40). At most 8.
@@ -230,6 +283,19 @@ export interface PluginConnectionServiceDeclaration {
   readonly project_hints?: PluginServiceProjectHints;
   /** What the service's card says or asks beyond the shared shape; absent where the shared shape is enough. */
   readonly card?: PluginConnectionCardDeclaration;
+}
+
+/** Derives the Manifest-declared HTTP request profile for a connection service, or `undefined` if it declares no origins or tenant. */
+export function connectorRequestServiceFrom(
+  declaration: Pick<PluginConnectionServiceDeclaration, "origins" | "tenant" | "request_credential" | "refresh">,
+): ConnectorRequestService | undefined {
+  if (!declaration.origins?.length && !declaration.tenant) return undefined;
+  return {
+    origins: declaration.origins ? [...declaration.origins] : [],
+    ...(declaration.tenant ? { tenant: declaration.tenant } : {}),
+    credential: declaration.request_credential ?? { token: "bearer", oauth: "bearer" },
+    refresh: declaration.refresh ?? "none",
+  };
 }
 
 /** Each part is optional; the card is drawn the shared way wherever a part is absent. */
@@ -276,6 +342,8 @@ export interface PluginIntegrationDeclaration {
    * connection only when the connection's way is one of these.
    */
   readonly connection_methods?: readonly ConnectorMethodKind[];
+  /** Only `source`: optional read-only HTTP methods allowed on `control.account.request` (defaults to `["GET", "HEAD"]`). */
+  readonly read_methods?: readonly IntegrationSourceReadMethod[];
 }
 
 /**

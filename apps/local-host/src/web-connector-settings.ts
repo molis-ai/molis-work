@@ -34,7 +34,7 @@ export async function connectorSettingsView(host: MolisWorkLocalHost, home: stri
     };
     return { ...card, ready_uses: card.uses?.filter(use => ready[use]) };
   });
-  return { connectors, ...(home ? { plugin_slots: await pluginSlotRows(host, project) } : {}), connector_connections: accounts,
+  return { connectors, ...(home ? { plugin_slots: await pluginSlotRows(host, project, home) } : {}), connector_connections: accounts,
     ...(url.searchParams.has("setup") ? { connector_setup: request ? { ...request,
     ...(["prepared", "pending", "failed"].includes(request.status) ? { presentation: readConnectorAuthorizationPresentation(home!, request.id) } : {}) } : null } : {}) };
 }

@@ -32,6 +32,7 @@ export const gmailIntegrationManifest = {
   permissions: [
     { permission: "network:googleapis.com", reason: "读取 Gmail 账号信息与收件箱邮件", reason_text: { key: "gmail.permission.network.reason" } },
     { permission: "secret:gmail", reason: "使用按账号隔离保存的 Gmail 连接凭据", reason_text: { key: "gmail.permission.secret.reason" } },
+    { permission: "connections:use", reason: "通过本人选好的 Gmail 账号读取收件箱邮件" },
   ],
   capabilities: {
     provides: ["connector.driver.gmail.v1", "signal.adapter.gmail.v1"],
@@ -58,6 +59,10 @@ export const gmailIntegrationManifest = {
     ],
     outbound_note: { key: "gmail.connection.outbound" },
     setup_links: connectionLinks,
+    origins: ["https://gmail.googleapis.com"],
+    account_origins: ["https://openidconnect.googleapis.com"],
+    request_credential: { token: "bearer", oauth: "bearer" },
+    refresh: "host",
   }],
   integrations: [{ integration_id: "gmail", kind: "source", service_id: "gmail" }],
 } as const satisfies PluginManifest;

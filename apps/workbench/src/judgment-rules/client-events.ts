@@ -303,7 +303,7 @@ export const FUNCTIONS_CLIENT_EVENTS_PART = `  const getRule = async (id) => (aw
         if (error.code === "functions.provider_not_configured" || error.code === "actions.connection_required") {
           const link = document.createElement("a");
           const connection = new URL("/settings/connections", location.origin);
-          connection.searchParams.set("connector", "typesafe");
+          connection.searchParams.set("connector", "model-api");
           const current = page.address();
           if (current.searchParams.has("project")) connection.searchParams.set("project", current.searchParams.get("project"));
           link.href = connection.pathname + connection.search;

@@ -435,8 +435,8 @@ test("D0289 Host reads the bound connection once and refreshes disabled and over
   const home = await mkdtemp(join(tmpdir(), "rule-connection-snapshot-"));
   try {
     const account = withConnectorConnections(home, store => {
-      const row = store.createToken({ serviceId: "typesafe", displayName: "Snapshot account", token: "fixture-snapshot-key" });
-      store.bind({ scopeId: "home", pluginId: "functions", slotId: "typesafe", serviceId: "typesafe", connectionId: row.connection_id });
+      const row = store.createToken({ serviceId: "model-api", displayName: "Snapshot account", token: "fixture-snapshot-key" });
+      store.bind({ scopeId: "home", pluginId: "functions", slotId: "typesafe", serviceId: "model-api", connectionId: row.connection_id });
       return row;
     });
     const binding = t.mock.method(ConnectorConnectionStore.prototype, "binding");

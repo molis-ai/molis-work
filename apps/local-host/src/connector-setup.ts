@@ -4,7 +4,7 @@ import { withConnectorConnections } from "./connector-connection-store.js";
 import { listConnectorConnectionViews } from "./connector-connection-views.js";
 import { listConnectorSettingsCards } from "./connector-directory.js";
 import { CUSTOM_MCP_SERVICE, mcpEndpointFor, mcpServerFor } from "./connector-mcp-endpoint.js";
-import { homeIntegrationRegistry } from "./builtin-integrations.js";
+import { homeIntegrationRegistry } from "./integration-registry.js";
 
 const errors = defineErrorCodes("connector.setup", { unsupported: "unavailable", invalid: "invalid" });
 const id = { type: "string", pattern: "^[a-z0-9-]{1,100}$" };

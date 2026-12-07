@@ -6,7 +6,7 @@ import { oauthMethodOption } from "./connector-oauth-declarations.js";
 import { OAUTH_CALLBACK, defaultOAuthCallbackHost, defaultOAuthCallbackPath } from "./connector-oauth-callback-paths.js";
 import { declaredMcpMethod, mcpServerFor } from "./connector-mcp-endpoint.js";
 import type { McpServerConfiguration } from "./connector-mcp.js";
-import { builtinIntegrationDeclarations } from "./builtin-integrations.js";
+import { builtinIntegrationDeclarations } from "./integration-registry.js";
 import type { McpServiceOwner } from "./integration-registry.js";
 import { PLATFORM_OWNER, type RegisteredConnectionService } from "./integration-declarations.js";
 import { connectorLinks } from "./connector-words.js";
@@ -24,10 +24,6 @@ function platformMethods(id: string): readonly ConnectorMethodOption[] {
   switch (id) {
     case "model-api": return [{ kind: "token", support: "paste", note: t.text("workbench.connector-methods.model-api"),
       links: [link("OpenAI API Keys", "https://platform.openai.com/api-keys"), link("Anthropic API Keys", "https://console.anthropic.com/settings/keys")] }];
-    case "typesafe": return [{ kind: "token", support: "paste", note: t.text("workbench.connector-methods.typesafe"),
-      links: [link("TypeSafe Console · API Keys", "https://console.typesafe.ai/keys")] }];
-    case "image-api": return [{ kind: "token", support: "paste", note: t.text("workbench.connector-methods.image-api"),
-      links: [link("OpenAI API Keys", "https://platform.openai.com/api-keys"), link("Google AI Studio · API Keys", "https://aistudio.google.com/apikey")] }];
     case "mcp-bearer": return [
       { kind: "token", support: "paste", note: t.text("workbench.connector-methods.mcp-bearer"),
         links: [link(t.text("workbench.connector-methods.mcp-auth-link"), "https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization")] },

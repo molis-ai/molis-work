@@ -239,3 +239,60 @@ test("密钥库不可访问时保留供应商并明确不可用；移除供应�
     assert.equal(item.store.get("locked"), null);
   } finally { item.db.close(); await rm(item.directory, { recursive: true, force: true }); }
 });
+
+test("SLIM-11: ModelProviderStore unifies openai-images, gemini-images, typesafe, and keyless local providers without exposing secrets", async () => {
+  const item = await fixture();
+  try {
+    const imageRef = "connector-connection:image-1:token";
+    const tsRef = "connector-connection:typesafe-1:token";
+    item.secrets.entries.set(imageRef, "sk-image-secret-value");
+    item.secrets.entries.set(tsRef, "sk-typesafe-secret-value");
+
+    const openaiImg = item.store.upsert({
+      provider_id: "img-openai",
+      display_name: "OpenAI Images",
+      base_url: "https://api.openai.com/v1",
+      api_format: "openai-images",
+      credential_ref: imageRef,
+      models: [{ model_id: "gpt-image-1", enabled: true }],
+    });
+    const geminiImg = item.store.upsert({
+      provider_id: "img-gemini",
+      display_name: "Gemini Images",
+      base_url: "https://generativelanguage.googleapis.com/v1beta",
+      api_format: "gemini-images",
+      credential_ref: imageRef,
+      models: [{ model_id: "imagen-3.0-generate-002", enabled: true }],
+    });
+    const typesafe = item.store.upsert({
+      provider_id: "judgment-typesafe",
+      display_name: "TypeSafe Judgment",
+      base_url: "https://api.typesafe.example/v1",
+      api_format: "typesafe",
+      credential_ref: tsRef,
+      models: [{ model_id: "typesafe-judge", enabled: true }],
+    });
+    const localOllama = item.store.upsert({
+      provider_id: "local-ollama",
+      display_name: "Local Ollama",
+      base_url: "http://127.0.0.1:11434/v1",
+      api_format: "openai-chat-completions",
+      auth_mode: "none",
+      models: [{ model_id: "llama3.2", enabled: true }],
+    });
+
+    assert.equal(openaiImg.api_format, "openai-images");
+    assert.equal(geminiImg.api_format, "gemini-images");
+    assert.equal(typesafe.api_format, "typesafe");
+    assert.equal(localOllama.auth_mode, "none");
+    assert.equal(localOllama.credential_ref, "");
+
+    const all = item.store.list();
+    assert.deepEqual(all.map(row => row.provider_id).sort(), ["img-gemini", "img-openai", "judgment-typesafe", "local-ollama"]);
+    const health = item.store.health();
+    assert.ok(health.every(row => row.status === "ready"), JSON.stringify(health));
+    const serialized = JSON.stringify([all, health]);
+    assert.equal(serialized.includes("sk-image-secret-value"), false, "C-02: image secret must not appear in store records or health");
+    assert.equal(serialized.includes("sk-typesafe-secret-value"), false, "C-02: typesafe secret must not appear in store records or health");
+  } finally { item.db.close(); await rm(item.directory, { recursive: true, force: true }); }
+});

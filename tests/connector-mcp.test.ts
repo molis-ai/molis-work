@@ -1901,7 +1901,7 @@ test("RAC2878 remote configurations and complete MCP method options preserve the
   try {
     const registry = await homeIntegrationRegistry(temp), cards = runWithLocale("zh", () => connectorDirectory(registry));
     assert.deepEqual(cards.map(row => row.connector_id),
-      ["model-api", "typesafe", "image-api", "mcp-bearer", "github", "gmail", ...CATALOG_CONNECTORS.map(row => row.id)]);
+      ["model-api", "mcp-bearer", "github", "gmail", ...CATALOG_CONNECTORS.map(row => row.id)]);
     for (const [id, original] of Object.entries(ORIGINAL_MCP_SERVERS)) {
       const options = cards.find(row => row.connector_id === id)!.method_options!;
       const actual = options.find(method => method.kind === "mcp")!;

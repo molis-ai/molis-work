@@ -8,9 +8,9 @@ import { AUTOMATION_ADOPTION_PROVIDER_ID, automationAdoptionActions as actions, 
 import { CONNECTOR_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { SKILLS_PROVIDER_ID, skillCatalogActions, type SkillCatalogEntry, type SkillSettingsSetRequest } from "@molis-ai/molis-work-contracts/services/skills";
 import { changeOfferRecord, hideAutomationSuggestions, readOfferRecord, type AdoptedSkill, type OfferedItem } from "./automation-recommender/index.js";
-import { connectorSetupAction } from "./connector-setup.js";
-import { connectorManagementActions } from "./connector-management-actions.js";
-import { listConnectorSettingsCards } from "./connector-directory.js";
+import { connectorSetupAction } from "./connectors/actions.js";
+import { connectorManagementActions } from "./connectors/actions.js";
+import { listConnectorSettingsCards } from "./connectors/directory.js";
 import { takeAutomationCardDecision } from "./automation-adoption-authority.js";
 import { withSkillSettingReceipt } from "./agent-definitions/skill-setting-receipt.js";
 

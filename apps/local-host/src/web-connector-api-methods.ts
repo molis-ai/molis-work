@@ -1,21 +1,21 @@
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { currentCallId } from "@molis-ai/molis-work-kernel";
-import { preparedCliRequest, connectPreparedCli } from "./connector-cli-setup.js";
+import { preparedCliRequest, connectPreparedCli } from "./connectors/cli.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readLocalWebBody, requestHost, sendLocalWebJson as json } from "./web-http.js";
-import { startApiOAuth, completeApiOAuth, ApiOAuthError } from "./connector-api-oauth.js";
-import { pollDeviceOAuth, startDeviceOAuth } from "./connector-device-oauth.js";
-import { checkCli, cliAvailability, cliLoginJob, connectCli, ConnectorCliError, inspectCliConnection, startCliLogin } from "./connector-cli.js";
-import { inspectApiConnection } from "./connector-access.js";
-import { withConnectorConnections } from "./connector-connection-store.js";
-import { inspectMcpConnection } from "./connector-mcp.js";
-import { connectorAuthorizationEnded } from "./connector-authorization-return.js";
+import { startApiOAuth, completeApiOAuth, ApiOAuthError } from "./connectors/oauth.js";
+import { pollDeviceOAuth, startDeviceOAuth } from "./connectors/oauth.js";
+import { checkCli, cliAvailability, cliLoginJob, connectCli, ConnectorCliError, inspectCliConnection, startCliLogin } from "./connectors/cli.js";
+import { inspectApiConnection } from "./connectors/access.js";
+import { withConnectorConnections } from "./connectors/store.js";
+import { inspectMcpConnection } from "./connectors/mcp-transport.js";
+import { connectorAuthorizationEnded } from "./connectors/oauth.js";
 import type { ConnectorMcpDirectory, ConnectorMcpTool } from "./connectors/outbound-mcp.js";
-import { connectorAuthorizationStatus } from "./connector-authorization-status.js";
-import { saveConnectorAuthorizationPresentation } from "./connector-authorization-presentation.js";
-import { startConnectorSetupSubmission } from "./connector-setup-submission.js";
-import { OAUTH_CALLBACK, oauthCallbackAlias } from "./connector-oauth-callback-paths.js";
-import { oauthReturnLocation, requestedOAuthReturn } from "./connector-oauth-return.js";
+import { connectorAuthorizationStatus } from "./connectors/oauth.js";
+import { saveConnectorAuthorizationPresentation } from "./connectors/oauth.js";
+import { startConnectorSetupSubmission } from "./connectors/oauth.js";
+import { OAUTH_CALLBACK, oauthCallbackAlias } from "./connectors/oauth.js";
+import { oauthReturnLocation, requestedOAuthReturn } from "./connectors/oauth.js";
 
 const ROOT = "/api/settings/connectors/methods";
 /** Where the service came back to: the generic callback, or an alias the service's redirect URI was registered under (W5-11 §3.1). */

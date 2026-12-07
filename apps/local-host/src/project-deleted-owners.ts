@@ -24,7 +24,7 @@ import { registeredBuiltinText } from "./ui-text-provider.js";
 import { purgeAssistantProject } from "./assistant/assistant-project-purge.js";
 import { forgetProjectOriginalFiles } from "./material-original-files.js";
 import { forgetProjectAttachments } from "./material-attachments.js";
-import { forgetProjectConnectionBindings } from "./connector-plugin-requests.js";
+import { forgetProjectConnectionBindings } from "./connectors/access.js";
 import { forgetOrphanedInstallationBindings } from "./plugin-installation-cleanup.js";
 
 /** The two owners whose data sits in a running service: what each says in the deletion receipt and, if it has one, in the dialog. */

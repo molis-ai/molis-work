@@ -70,7 +70,7 @@
 | `apps/local-host/src/assistant/assistant-store.ts#AssistantStore` | 267 行 / 39 方法 | 内聚单元 |
 | `apps/local-host/src/browser/browser-host.ts#BrowserPage` | 443 行 / 45 方法 | 内聚单元 |
 | `apps/local-host/src/browser/surface-driver.ts#createBrowserSurfaceDriver` | 166 行 | 内聚单元 |
-| `apps/local-host/src/connector-mcp.ts#createConnectorMcpHost` | 246 行 | 内聚单元 |
+| `apps/local-host/src/connectors/mcp-transport.ts#createConnectorMcpHost` | 246 行 | 内聚单元 |
 | `apps/local-host/src/demo-seed.ts#seedDemoBoard` | 538 行 | 内聚单元 |
 | `apps/local-host/src/home-actions.ts#homeActionProvider` | 182 行 | 内聚单元 |
 | `apps/local-host/src/project-catalog.ts#MolisWorkProjectCatalog` | 267 行 / 40 方法 | 内聚单元 |

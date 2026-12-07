@@ -6,8 +6,8 @@ import { join } from "node:path";
 import test from "node:test";
 import { createCatalogProvider, catalogWhoami, readExternalDocument } from "@molis-ai/molis-work-integration-catalog";
 import { createFileSecretStore, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
-import { cliApiFetch } from "../apps/local-host/dist/connector-cli.js";
-import { listConnectorSettingsCards } from "../apps/local-host/dist/connector-directory.js";
+import { cliApiFetch } from "../apps/local-host/dist/connectors/cli.js";
+import { listConnectorSettingsCards } from "../apps/local-host/dist/connectors/directory.js";
 import { renderConnectorsSettings } from "../apps/workbench/dist/settings-connectors.js";
 
 // What a Home with no installed integration package lists, without the flags a listing adds from this machine's own settings.

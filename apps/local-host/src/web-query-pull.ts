@@ -5,7 +5,7 @@ import type { SourcePullMaterial, SourcePullRequest, SourcePullResult } from "@m
 import { isMaterialProxyConfigurationError } from "@molis-ai/molis-work-contracts/services/materials";
 import type { WebSearchQueryResponse } from "@molis-ai/molis-work-contracts/services/web-search";
 import { evidenceContentRef, type EvidenceContentStore } from "@molis-ai/molis-work-storage";
-import { runWebSearch } from "./connector-web-search.js";
+import { runWebSearch } from "./connectors/access.js";
 import { readMaterialSource } from "./material-source-providers.js";
 
 // A plugin's web query (`services.sourcePull`, kind `web_query`; 113-5 ⑥, B-15): one search through the person's default web search

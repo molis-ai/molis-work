@@ -5,7 +5,7 @@ import { IMAGE_MODEL_API_FORMATS, TEXT_MODEL_API_FORMATS, inspectPromptCacheChoi
 import type { ConnectorConnectionRecord } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { ModelProviderStore, type ModelSecretPort, type ModelSecretTarget } from "./model-provider-store.js";
 import { assertOwnedCatalog, assertCurrentCatalog } from "./catalog-schema.js";
-import { withConnectorConnections, type ConnectorConnectionStore } from "./connector-connection-store.js";
+import { withConnectorConnections, type ConnectorConnectionStore } from "./connectors/store.js";
 import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 
 export interface TextModelSelection { provider_id: string; model_id: string }

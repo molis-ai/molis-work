@@ -3,7 +3,7 @@ import { externalTool, type ExternalToolId } from "@molis-ai/molis-work-contract
 import { defineKitReportAction, type KitReport, type KitReportedEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import type { AgentMcpLibrary } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { KIT_AGENT_MCP_PROVIDER_ID, KIT_MCP_ACCESS_PROVIDER_ID, KIT_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/kit";
-import { withConnectorConnections } from "./connector-connection-store.js";
+import { withConnectorConnections } from "./connectors/store.js";
 import { readConnectorMcpSeen, type ConnectorMcpListingChange } from "./connectors/outbound-mcp.js";
 import { PRODUCT_VERSION } from "./product-version.js";
 import type { ProjectPluginHost } from "./project-plugin-ports.js";

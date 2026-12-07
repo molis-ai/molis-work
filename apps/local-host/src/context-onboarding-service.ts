@@ -14,7 +14,7 @@ import {
   type ContextJourney,
   type ContextReference,
 } from "./context-onboarding-store.js";
-import { expiredMailOAuthMessage } from "./connector-oauth-return.js";
+import { expiredMailOAuthMessage } from "./connectors/oauth.js";
 import { codeRoot, contextFilePath, contextSources, type readContextSource } from "./context-onboarding-sources.js";
 import {
   classifyContextModelFailure,

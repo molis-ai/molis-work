@@ -36,10 +36,10 @@ import {
 } from "@molis-ai/molis-work-service-sessions";
 import { SESSIONS_SUGGEST } from "./agent-definitions/system-prompts.js";
 import { resolveModelPrompt } from "./agent-definitions/instructions.js";
-import { CONNECTOR_CLIS } from "./connector-cli.js";
-import { withConnectorConnections } from "./connector-connection-store.js";
-import { withConnectorProtocols, type ConnectorProtocolConfiguration } from "./connector-protocol-store.js";
-import { refreshRefused } from "./connector-refresh-refusals.js";
+import { CONNECTOR_CLIS } from "./connectors/cli.js";
+import { withConnectorConnections } from "./connectors/store.js";
+import { withConnectorProtocols, type ConnectorProtocolConfiguration } from "./connectors/store.js";
+import { refreshRefused } from "./connectors/store.js";
 import { hostTextGeneration, type HostTextGeneration } from "./host-complete-text.js";
 import { createHostCodexProtocolsPort } from "./sessions-codex-rpc.js";
 import { createHostSessionFilesPort } from "./sessions-file-roots.js";

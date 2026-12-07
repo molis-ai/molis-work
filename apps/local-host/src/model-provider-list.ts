@@ -2,7 +2,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { listProviderModels, modelListErrors, type ListedModel, type ModelListSend } from "@molis-ai/molis-work-service-agent-host";
-import { withConnectorConnections } from "./connector-connection-store.js";
+import { withConnectorConnections } from "./connectors/store.js";
 import { assertModelKeyMayFollow } from "./model-provider-setup.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 

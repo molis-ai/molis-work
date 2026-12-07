@@ -15,11 +15,11 @@ import { GIT, VCS_WRITE_TIMEOUT_MS, spawnVcsProcess, vcsEnvironment } from "./pl
 import { forgetIntelligenceOperations, type IntelligenceCollectResult } from "./search-intelligence-client.js";
 import { buildSourcePullIntent, sourcePullFingerprint } from "./source-pull-intent.js";
 import { createSourceVocabulary } from "./source-vocabulary.js";
-import { createConnectorSourcePort } from "./connector-source-pull.js";
+import { createConnectorSourcePort } from "./connectors/access.js";
 import { pullWebQuery, webQueryFingerprint } from "./web-query-pull.js";
 import { builtinPublicFeedDriver } from "./builtin-drivers.js";
 import { homeIntegrationRegistry } from "./integration-registry.js";
-import { homeConnectorDirectory } from "./connector-directory.js";
+import { homeConnectorDirectory } from "./connectors/directory.js";
 import type { IntegrationRegistry } from "./integration-registry.js";
 
 type FetchPort = (input: string | URL, init?: RequestInit) => Promise<Response>;

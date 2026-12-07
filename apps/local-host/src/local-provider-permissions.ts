@@ -16,6 +16,12 @@ export const CONNECTOR_ACCOUNT_PERMISSIONS = ["connectors:account:read"];
 export const CONNECTOR_MANAGEMENT_READ = "connectors:management:read";
 export const CONNECTOR_MANAGEMENT_WRITE = "connectors:management:write";
 export const CONNECTOR_RECORDS_READ = "connectors:records:read";
+export const EXTERNAL_MCP_PERMISSION = "mcp:external";
+export const EXTERNAL_MCP_CAPABILITY_PREFIX = "mcp.external.";
+export const CONNECTOR_MCP_CAPABILITY_PREFIX = "mcp.connector.";
+export const isMcpToolCapability = (capabilityId: string) =>
+  capabilityId.startsWith(EXTERNAL_MCP_CAPABILITY_PREFIX) || capabilityId.startsWith(CONNECTOR_MCP_CAPABILITY_PREFIX);
+export const CUSTOM_MCP_SERVICE = "mcp-bearer";
 
 export const WEB_SEARCH_QUERY = "web_search:query";
 export const WEB_SEARCH_MANAGE = "web_search:manage";

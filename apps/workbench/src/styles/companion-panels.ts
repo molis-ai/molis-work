@@ -1,6 +1,6 @@
-/** Layout shared by the workspace tools; controls inherit the component board. */
-export const CODING_COMPANION_STYLES = `
-[data-companion] { container: coding-companion / inline-size; }
+/** Layout shared by workspace companion panels; controls inherit the component board. */
+export const COMPANION_PANEL_STYLES = `
+[data-companion] { container: companion-panel / inline-size; }
 .companion-surface { height:100%; min-height:0; }
 .companion-layout { display:grid; grid-template-columns:240px minmax(0,1fr); height:100%; min-height:0; }
 .companion-directory { min-height:0; min-width:0; overflow:hidden; padding:0; }
@@ -26,7 +26,7 @@ export const CODING_COMPANION_STYLES = `
 .workspace-manager p[data-workspace-picked] { margin:0; }
 .workspace-manager p[data-workspace-picked].is-picked { color:var(--ink); }
 .workspace-manager form > button { justify-self:start; }
-@container coding-companion (max-width:600px) {
+@container companion-panel (max-width:600px) {
   .companion-surface { height:100%; min-height:0; }
 .companion-layout { grid-template-columns:minmax(0,1fr); }
   [data-companion]:not([data-companion-detail=true]) .companion-result { display:none; }

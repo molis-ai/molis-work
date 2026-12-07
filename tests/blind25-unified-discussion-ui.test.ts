@@ -30,7 +30,12 @@ test("BLIND-25: unified bottom conversation, info-rail topic switcher, right-rai
     assert.match(side, /data-discussion-dock-send/, `${locale}: right rail has compact discussion send button`);
     assert.doesNotMatch(side, /data-side-body="discussion"[^>]*>[\s\S]*?<iframe/, `${locale}: no legacy /im iframe inside side panel`);
     assert.doesNotMatch(side, /assistant-/, `${locale}: side panel stays free of assistant- classes`);
+    const searchFailed = runWithLocale(locale, () => t.text("workbench.discussion.object-search-failed"));
+    assert.ok(searchFailed && searchFailed !== "workbench.discussion.object-search-failed", `${locale}: object-search-failed localized`);
   }
+
+  assert.match(DISCUSSION_UNIFIED_CLIENT_SCRIPT, /imObjectSearchError/, "non-abort object search failure renders inline error instead of silent catch");
+  assert.match(DISCUSSION_UNIFIED_CLIENT_SCRIPT, /imObjectSearchRetry/, "non-abort object search failure renders inline retry control");
 
   // 3. Topic sorting: unread-first, then most recent updated_at desc.
   const sorted = sortDiscussionTopics([

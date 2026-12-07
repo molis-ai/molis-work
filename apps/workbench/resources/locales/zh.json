@@ -9290,6 +9290,7 @@
     "workbench.discussion.name-save": "进入讨论",
     "workbench.discussion.new-topic": "新建话题",
     "workbench.discussion.object-search-empty": "没有找到匹配的对象",
+    "workbench.discussion.object-search-failed": "搜索失败，请稍后重试。",
     "workbench.discussion.object-search-placeholder": "搜索本项目对象",
     "workbench.discussion.quoting": "引用 {author}：{text}",
     "workbench.discussion.reply-quote": "引用",

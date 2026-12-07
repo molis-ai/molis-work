@@ -36,7 +36,7 @@ test("D0103 shared content boundary refuses executable markup and preserves comp
     + '<ol class="mw-diff-rows" style="--diff-digits:5"><li>10005</li></ol><ol class="mw-diff-rows" title="bad-css" style="--diff-digits:5;background:url(/probe)"><li>bad CSS</li></ol>'
     + '<ol title="unbounded" style="--diff-digits:9999999999"><li>unbounded</li></ol><div title="wrong-tag" style="--diff-digits:5">wrong tag</div>'
     + '<svg viewBox="0 0 24 24"><use href="#icon-check"></use><path d="M0 0" fill="url(/probe)" onload="globalThis.pwned=1"></path></svg>'
-    + '<li data-diff-folded="1" hidden>hidden context</li><button data-diff-unfold="1">Reveal</button><button data-action="diff.show-file" data-change-index="1">File</button>'
+    + '<li data-diff-folded="1" hidden>hidden context</li><button data-diff-unfold="1">Reveal</button><button data-action="code.show-file" data-change-index="1">File</button>'
     + '<script>globalThis.pwned=1</script><img src="/probe" onerror="globalThis.pwned=1"><iframe srcdoc="bad"></iframe><style>body{display:none}</style>'
     + '<a href="javascript:globalThis.pwned=1">bad link</a><a href="https://example.com">safe link</a><button onclick="globalThis.pwned=1" formaction="/probe" data-action="delete-all">bad button</button></section>';
   const result = await page.evaluate<{ bad: boolean; headings: string; controls: number; safeLink: string; pwned: boolean; digits: string; unsafeStyles: number }>(`(() => {
@@ -44,7 +44,7 @@ test("D0103 shared content boundary refuses executable markup and preserves comp
     const streamed=contentProbe.contentHtml(target.innerHTML);contentProbe.setContentHtml(target,streamed);
     target.querySelector('button:last-child').click();
     return {bad:!!target.querySelector('script,img,iframe,style,[onload],[onclick],[onerror],[formaction],[data-action="delete-all"],[fill^="url"],[href^="javascript"]'),headings:target.querySelector('h2').textContent,
-      controls:target.querySelectorAll('[data-diff-unfold],button[data-action="diff.show-file"],li[hidden]').length,
+      controls:target.querySelectorAll('[data-diff-unfold],button[data-action="code.show-file"],li[hidden]').length,
       safeLink:target.querySelector('a[href]').getAttribute('rel'),pwned:globalThis.pwned===1,
       digits:target.querySelector('ol').style.getPropertyValue('--diff-digits'),unsafeStyles:target.querySelectorAll('[title="bad-css"][style],[title="unbounded"][style],[title="wrong-tag"][style]').length};})()`);
   assert.deepEqual(result, { bad: false, headings: "Safe heading", controls: 3, safeLink: "noopener noreferrer", pwned: false, digits: "5", unsafeStyles: 0 });

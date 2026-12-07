@@ -8,7 +8,7 @@ import ts from 'typescript';
 import type { ActionDefinition } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { PluginRegistration } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
 import { BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES, createWorkbenchUiHost, pluginSurfaceClients, pluginWorkbenchClientAsset, pluginWorkbenchPacks, WORKBENCH_UI_SLOTS } from '@molis-ai/molis-work-app-workbench';
-import { pluginOnDemandStylesheet, pluginWorkbenchClientBootstrap, pluginWorkbenchStyles, pluginSearchRows } from '../apps/workbench/dist/plugin-workbench.js';
+import { pluginOnDemandStylesheet, pluginWorkbenchStyles, pluginSearchRows } from '../apps/workbench/dist/plugin-workbench.js';
 
 const action: ActionDefinition = { capability_id: 'fixture.future.read', version: 1, operation: 'query',
   action: { title: 'Read', description: 'Read a fixture value', kind: 'query', effect: "read", scope: 'project', audiences: ['mcp'], permissions: ['fixture:read'], subject_kinds: [],
@@ -40,11 +40,13 @@ test('one unknown bundled entry supplies actual UI mounting, ordered assets, cli
   assert.equal(pluginWorkbenchStyles(packs), '.other{color:blue}', 'the framed plugin’s own rules leave the shared sheet');
   assert.equal(pluginOnDemandStylesheet('future', packs), '.future{color:red}', 'its frame links them in a sheet of its own');
   assert.deepEqual(pluginSearchRows(packs), [['future', '[data-future-id]', 'futureId']]);
+  const surfaceClient = pluginSurfaceClients(packs, [second, entry]).find(client => client.id === 'future');
+  assert.equal(surfaceClient?.plugin_id, '760f271d-1119-4e07-ad4c-bf38070f77d8');
   const mounted: unknown[] = [];
-  runInNewContext(pluginWorkbenchClientBootstrap(packs, false), { mountPluginClient: (...args: unknown[]) => mounted.push(args),
-    state: { project: { project_id: 'project-1' } }, api: () => {}, route: () => {} });
+  runInNewContext(`(${surfaceClient!.factory})({ mountPluginClient, projectId: () => 'project-1' })`, {
+    mountPluginClient: (...args: unknown[]) => mounted.push(args),
+  });
   assert.deepEqual(mounted.map(args => [...args as unknown[]]), [['future', 'project-1']]);
-  assert.equal(pluginSurfaceClients(packs, [second, entry]).find(client => client.id === 'future')?.plugin_id, '760f271d-1119-4e07-ad4c-bf38070f77d8');
 });
 
 test('RAC-635 a built-in contribution is registered under the plugin its Manifest names, whatever the contribution itself says', () => {

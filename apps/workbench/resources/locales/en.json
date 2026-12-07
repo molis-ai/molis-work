@@ -10068,6 +10068,7 @@
     "workbench.discussion.name-save": "Join discussion",
     "workbench.discussion.new-topic": "New topic",
     "workbench.discussion.object-search-empty": "No matching objects",
+    "workbench.discussion.object-search-failed": "Could not search objects. Please try again.",
     "workbench.discussion.object-search-placeholder": "Search project objects",
     "workbench.discussion.quoting": "Quoting {author}: {text}",
     "workbench.discussion.reply-quote": "Quote",

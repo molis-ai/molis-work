@@ -77,6 +77,8 @@ export interface FrameConfig {
   sideHelp?: boolean;
   /** A code package's `client.mjs`: imported as an ES module, its default export mounts the page (instead of the bundle's factory). */
   module?: string;
+  /** Per-frame bootstrap secret closed over inside `startChild` before plugin scripts load (BLIND-22, C-05/C-08). */
+  interactionClaimSecret?: string;
   origin: string; bundle: string; assets: string[]; projectId: string; projectTitle: string; routePrefix: string; side: boolean; ownPathname?: string; ownHash?: string; page: unknown;
   storage: Record<"localStorage" | "sessionStorage", Record<string, string>>;
 }
@@ -140,11 +142,11 @@ export type PlacementSnapshotSpec = { id: number; snapshot: string };
 export type PlacementMaterialAction = { name: "open" | "remove" | "source-review"; label: string };
 export type PlacementUp =
   | { type: "placement-slots"; slots: Array<{ id: number; target: boolean; home: boolean; saved: boolean; box: {x: number; y: number; width: number; height: number} | null }> }
-  | { type: "placement-open"; id: number }
+  | { type: "placement-open"; id: number; credential?: string }
   | { type: "placement-materials-sync"; materials: PlacementMaterialSpec[]; snapshots: PlacementSnapshotSpec[] }
-  | { type: "placement-material-act"; act: "add"; targetKind: string; targetId: string }
-  | { type: "placement-material-act"; act: "create"; station: string; title: string; targetKind?: string; targetId?: string }
-  | { type: "placement-material-act"; act: "open" | "remove" | "source-review"; id: number };
+  | { type: "placement-material-act"; act: "add"; targetKind: string; targetId: string; credential?: string }
+  | { type: "placement-material-act"; act: "create"; station: string; title: string; targetKind?: string; targetId?: string; credential?: string }
+  | { type: "placement-material-act"; act: "open" | "remove" | "source-review"; id: number; credential?: string };
 export type PlacementDown =
   | { type: "placement-label"; id: number; html: string }
   | { type: "placement-material-update"; id: number; kind: "material" | "snapshot"; stateHtml?: string; gone: boolean; filled: boolean; removed?: boolean; digest?: string; pendingReview?: boolean; actions?: PlacementMaterialAction[] }
@@ -165,30 +167,31 @@ export type FrameUp =
   | { type: "review-show"; id: number; query: UiPageReviewQuery }
   | { type: "review-layout"; id: number; box: {x: number; y: number; width: number; height: number} | null }
   | { type: "review-close"; id: number }
-  | { type: "workspace"; id: number; operation: "add" | "set_read_write" | "read_instructions"; value: string }
+  | { type: "workspace"; id: number; operation: "add" | "set_read_write" | "read_instructions"; value: string; credential?: string }
   | { type: "embed-open"; id: number; target: { surface: string; itemId: string; title?: string } }
   | { type: "embed-layout"; id: number; box: {x: number; y: number; width: number; height: number} | null }
   | { type: "embed-close"; id: number }
   | { type: "open-record-result"; id: number; shown: boolean }
+  | { type: "locate-text-result"; id: number; found: boolean }
   | ConnectionNeedUp | PackageInstallUp | ReturnUp | ComposerUp | SurfaceSlotUp
   | FrameRequest | ContextUp | PresentationMessage | { type: "ready" } | { type: "failed"; message: string }
-  | { type: "interaction" } | { type: "modal"; open: boolean } | { type: "read-document"; id: number; object?: { id: string; surface: string }; input?: Readonly<Record<string, string>> }
+  | { type: "interaction" } | { type: "interaction-claim"; secret: string } | { type: "modal"; open: boolean } | { type: "read-document"; id: number; object?: { id: string; surface: string }; input?: Readonly<Record<string, string>> }
   | { type: "document-cancel"; id: number } | { type: "refresh-shell" }
-  | { type: "context-intake"; intake_id: string; id: string; title: string; text: string }
-  | { type: "copy"; id: number; text: string }
+  | { type: "context-intake"; intake_id: string; id: string; title: string; text: string; credential?: string }
+  | { type: "copy"; id: number; text: string; credential?: string }
   | { type: "announce"; text: string; urgent?: boolean }
   | { type: "draft"; id: number; key: string; value?: string | null; expected?: string | null }
   | { type: "draft-flushed"; id: number; error?: string; edited?: boolean }
   | { type: "shortcut"; keys: string } | { type: "close-side" }
-  | { type: "native-files"; id: number; operation: "copy" | "drag" | "open"; paths: readonly string[]; itemIds?: readonly string[] }
+  | { type: "native-files"; id: number; operation: "copy" | "drag" | "open"; paths: readonly string[]; itemIds?: readonly string[]; credential?: string }
   | { type: "material-paste"; id: number }
-  | { type: "native-file-pick"; id: number; query: string }
-  | { type: "skill-pick"; reply: string; consumer: SkillPickConsumer; picks: import("@molis-ai/molis-work-contracts/services/skills").SkillPick[]; index: number | null; box: { x: number; y: number; width: number; height: number } }
-  | { type: "knowledge-pick"; request_id: string; selected: Array<{ ref: MaterialRef; title: string }>; max?: number }
+  | { type: "native-file-pick"; id: number; query: string; credential?: string }
+  | { type: "skill-pick"; reply: string; consumer: SkillPickConsumer; picks: import("@molis-ai/molis-work-contracts/services/skills").SkillPick[]; index: number | null; box: { x: number; y: number; width: number; height: number }; credential?: string }
+  | { type: "knowledge-pick"; request_id: string; selected: Array<{ ref: MaterialRef; title: string }>; max?: number; credential?: string }
   | { type: "terminal"; id: number; command: UiTerminalCommand }
-  | { type: "download"; filename: string; mime: string; bytes: ArrayBuffer } | { type: "print"; html: string }
+  | { type: "download"; filename: string; mime: string; bytes: ArrayBuffer; credential?: string } | { type: "print"; html: string; credential?: string }
   | { type: "page-message"; message: UiPageMessage }
-  | { type: "ui"; name: "openItem" | "openBeside" | "openPlugin" | "setItemView" | "recordGone" | "recordSelected" | "setTitle" | "hideDirectory" | "showToast" | "status"; args: unknown[]; itemTabId?: string }
+  | { type: "ui"; name: "openItem" | "openBeside" | "openPlugin" | "setItemView" | "recordGone" | "recordSelected" | "setTitle" | "hideDirectory" | "showToast" | "status"; args: unknown[]; itemTabId?: string; credential?: string }
   | { type: "navigate-own"; path: string; replace?: boolean }
   | { type: "replace-own-url"; path: string; push?: boolean }
   | { type: "read-page-fragment"; id: number; path: string }
@@ -198,9 +201,9 @@ export type FrameUp =
   | { type: "frame-assets-drag"; id: number; value: unknown }
   | { type: "frame-assets-read-block"; id: number; target: UiFrameBlockTarget }
   | { type: "frame-assets-cancel"; id: number }
-  | { type: "project-review-request"; id: number; action: { capability_id: string; version: number; provider_id: string }; request_id: string; draft: Record<string, unknown> }
-  | { type: "project-review-decide"; id: number; reference_token: string; choice_id: string; request_key: string }
-  | { type: "link"; url: string; download: boolean } | { type: "context"; value: string | null; expanded: string | null }
+  | { type: "project-review-request"; id: number; action: { capability_id: string; version: number; provider_id: string }; request_id: string; draft: Record<string, unknown>; credential?: string }
+  | { type: "project-review-decide"; id: number; reference_token: string; choice_id: string; request_key: string; credential?: string }
+  | { type: "link"; url: string; download: boolean; credential?: string } | { type: "context"; value: string | null; expanded: string | null }
   | { type: "shelf-settings-invoke"; id: number; name: "shelf_hotkey_status" | "shelf_setup_status" }
   | { type: "shelf-settings-refresh-prefs"; id: number }
   | { type: "shelf-settings-notify" }
@@ -242,7 +245,11 @@ export type FrameDown =
   | { type: "shelf-settings-result"; id: number; value: unknown }
   | { type: "terminal-event"; event: UiTerminalEvent } | { type: "terminal-sent"; id: number; error?: string }
   | { type: "page-message"; message: UiPageMessage }
-  | { type: "select"; detail: unknown; itemTab: FrameConfig["itemTab"] } | { type: "open-record"; id: number; request: OpenRecordRequest }
+  | { type: "select"; detail: unknown; itemTab: FrameConfig["itemTab"] }
+  | { type: "open-record"; id: number; request: OpenRecordRequest }
+  | { type: "locate-text"; id: number; text: string }
+  | { type: "interaction-credential"; token: string; expiresAt: number }
+  | { type: "interaction-credential-clear" }
   | { type: "storage-sync"; area: "localStorage" | "sessionStorage"; key: string; newValue: string | null }
   | { type: "collapse" } | { type: "dispose" };
 

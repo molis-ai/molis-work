@@ -9,7 +9,7 @@ The platform maintains no duplicate global mirror of business bodies. Your plugi
 1. **Object context reader**: Expose one reader per displayed object kind:
 
    ```ts
-   defineSubjectContextAction("<plugin>.subject.read", 1, "<kind>", "<Name>", ["<plugin>:read"]);
+   defineSubjectContextAction("<plugin>.subject.read", "<kind>", "<Name>", ["<plugin>:read"]);
    ```
 
    Omit `attached_to` when empty (do not pad with `[]`). Implement the handler with `subjectContextPage({ subject, revision, title, content, attached_to, open }, input, caller)`: returns full text by default, or Unicode code-point pages via `{ cursor?, page_size? }` until `next_cursor === null` (reauthorizing every page), plus a `revision` token that changes whenever content changes, `attached_to` (`ActionSubject[]`), and `open: { surface, id }` matching `host.openItem(surface, id)`. Throw `<plugin>.not_found` when deleted so Assistant shows "No longer exists" instead of "Temporarily unreadable". Only one provider may own a given kind.
@@ -40,8 +40,8 @@ The same subject reader also backs global search content ([search.md](search.md)
 
 `definePlugin` and `molis-work plugin pack` run `inspectActionCrossReferences` at build time to check `undo`, `background_job.status`, and offer targets (non-blocking advisories at runtime per Decision 70):
 
-- **`undo`**: `{ capability_id, version, input: { field: "output.path" } }` pointing to a same-scope undo command in the same registration whose required inputs map to declared `output_schema` paths (never declare `undo` on irreversible deletes or external sends). Enables instant one-click execution + Undo in Assistant and Workflows; Workflows issues at most one undo attempt per step unless the user explicitly clicks retry, so undo commands should refuse or behave idempotently on repeat inputs.
-- **`background_job`**: `{ status: { capability_id, version }, id: "run.jobId", input: "id", state: "status", done: [...], failed: [...] }` referencing a same-scope status query. Host tracks completion via Prologue's queue, notifies the user, and updates Assistant automatically.
+- **`undo`**: `{ capability_id, input: { field: "output.path" } }` pointing to a same-scope undo command in the same registration whose required inputs map to declared `output_schema` paths (never declare `undo` on irreversible deletes or external sends). Enables instant one-click execution + Undo in Assistant and Workflows; Workflows issues at most one undo attempt per step unless the user explicitly clicks retry, so undo commands should refuse or behave idempotently on repeat inputs.
+- **`background_job`**: `{ status: { capability_id }, id: "run.jobId", input: "id", state: "status", done: [...], failed: [...] }` referencing a same-scope status query. Host tracks completion via Prologue's queue, notifies the user, and updates Assistant automatically.
 
 ## Avoid
 

@@ -57,8 +57,8 @@ node scripts/affected-tests.mjs
 
 node scripts/run-tests.mjs \
   tests/touch-targets.e2e.test.ts \
-  tests/busy-feedback.e2e.test.ts \
-  tests/save-failure.e2e.test.ts \
+  tests/appearance-settings.e2e.test.ts \
+  tests/dialog-submit-rules.e2e.test.ts \
   --jobs 1
 ```
 *(Legacy `studio:replay` is retired; verify Plugin Studio changes with `tests/agent-studio.e2e.test.ts` and the Isolated Test Sandbox.)*

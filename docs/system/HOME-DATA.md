@@ -13,7 +13,7 @@
 
 W5-16 A：Home 的排他使用由 storage 的同一 SQLite owner 提供，锁仍为 `agent-runtime/.molis-runtime-owner.db`。Host 在任何业务初始化之前取得它，Agent 借用同一个 owner，关闭全部实际资源后才释放；空闲 Host 也不会给离线操作让出窗口。锁和 SQLite 侧车不是业务数据、不进入备份；离线 `home snapshot`（Host 未运行时）与 `home restore` 复用该 owner，恢复必须持有它（C-12），Host 在运行时拒绝恢复。
 
-`plugin-packages/` 保存本机已安装的软件发行物。整个 Home 备份会复制此目录。检查动态 Home 库时，宿主按当前安装身份和发布者公钥重新验证留存发行包，并核对库版本、声明摘要及实际表与索引（库按插件 UUID 放在 `libraries/<plugin_uuid>.db`）。没有可独立复核的发行声明时，版本收据只允许没有触发器和视图的业务库；原目录保留供核对。
+`plugin-packages/` 保存本机已安装的软件发行物。整个 Home 备份会复制此目录。插件按唯一 UUID 标识（决定 70 已移除运行期发布者签名与插件版本号），宿主按当前安装记录的插件 UUID 与包摘要核对留存发行包，分区业务库统一存放在 `<partition>/libraries/<plugin_uuid>.db`。
 
 路径从仓库根写起；`installer/X` 指 `apps/local-host/src/installer/X`；一行里以 `src/` 开头的文件，相对这一行前面写出的包目录；`:N` 紧跟在上一个文件后，指同一个文件的第 N 行。Prologue SDK 的文件写作 `node_modules/@prologue/sdk/<路径>`：包本体是 `vendor/prologue-sdk/` 里的 .tgz，里面的文件在 `vendor/` 下找不到；`pnpm install` 后解在 `horizontal/agent-host/node_modules/@prologue/sdk/`（只有 agent-host 依赖它）。
 
@@ -27,7 +27,7 @@ W5-16 A：Home 的排他使用由 storage 的同一 SQLite owner 提供，锁仍
 
 ## 2. 总览
 
-自 `SLIM-05` 起，Home 级平台与模块 SQLite 全部收敛到封闭的 **4 个 Home 块**（`HOME_BLOCKS = ["home", "observation", "search", "sync"]`：`home/home.db`、`observation/observation.db`、`search/search.db`、`sync/sync.db`），外加 `projects/catalog.db`、`server/server.sqlite`、每分区主库 `<partition>/molis-work.db`、每分区插件独立库 `<partition>/libraries/<plugin_uuid>.db`（所有有状态插件统一用 `databases.partition`，已彻底删除 `databases.home` 与 `plugin-libraries/`），以及 3 种锁库。
+自 `SLIM-05` 起，Home 级平台与模块 SQLite 全部收敛到封闭的 **4 个 Home 块**（`HOME_BLOCKS = ["home", "observation", "search", "sync"]`：`home/home.db`、`observation/observation.db`、`search/search.db`、`sync/sync.db`），外加 `projects/catalog.db`、`server/server.sqlite`、每分区主库 `<partition>/molis-work.db`、每分区插件独立库 `<partition>/libraries/<plugin_uuid>.db`（所有有状态插件统一用 `databases.partition`，已彻底删除旧插件 Home 独立库与 `plugin-libraries/`），以及 3 种锁库。
 
 | 类别 | 路径 | 说明 |
 | --- | --- | --- |
@@ -45,8 +45,6 @@ W5-16 A：Home 的排他使用由 storage 的同一 SQLite owner 提供，锁仍
 | `projects/<project_id>/molis-work.db`、`personal-space/molis-work.db`（第 106 批起每个分区一份） | 宿主；`apps/local-host/src/project-database.ts` 的 `LocalProjectDatabase` 套基线（`apps/local-host/src/project-database-schema.ts`）；文件名 `packages/storage/src/adapters/local-security-paths.ts:8` | SQLite WAL + `synchronous=NORMAL`（`SLIM-05.1` 彻底移除跨库 `DELETE`/`EXTRA` 模式切换与 `pinned_rows` 回滚日志回退），幂等建表，守 `C-11` 空间归属；不含插件业务表或插件私有 KV | 必备份（整个 Home 备份用 SQLite 在线备份复制） | purge（`homeStores()` 登记 `projects/` 与 `personal-space/`） |
 | `projects/<project_id>/libraries/<plugin_uuid>.db`、`personal-space/libraries/<plugin_uuid>.db`（第 107 批起；第 113 批 S 线起按插件 UUID 命名，`SLIM-05.3` 并入插件私有 KV） | 分区独立库：Manifest 写 `databases.partition` 的所有有状态插件（含 Pages、PPT、Form、Dataset、灵光、Workflows、Todo、Issues、Cognia、Images、Jelly、Work Brief、Risk、Coding、Feed、Goals、Inbox、Schedule 及已安装代码包）在每个分区自己一份；同时承载该插件在该分区的私有 KV 表 `plugin_private_values`（`apps/local-host/src/partition-private-storage.ts`）；路径只由插件 UUID 决定（`pluginLibraryFile`），宿主经 `openPartitionPluginDatabase` 按插件实例所在分区打开，统一 WAL + `synchronous=NORMAL` | SQLite WAL · 幂等建表（无版本锁、无升级段） | 必备份 | 删项目时由分区的主人整个删掉（含 `-wal`/`-shm`，`apps/local-host/src/project-deleted-owners.ts`）；不留数据的卸载与放弃保留数据的重装按插件 UUID 逐分区删（不看 Manifest，删前逐分区查链接、有一处就整个拒，`discardPartitionLibraries`，S-91）；purge 随 `projects/`、`personal-space/` |
 | `projects/.staging-<project_id>-<uuid>/` | `apps/local-host/src/managed-project-files.ts:42`：新建项目库时的暂存目录 | 目录 | 临时 | purge（在 `projects/` 内） |
-| `projects/.staging-<project_id>/` | `apps/local-host/src/demo-project-lifecycle.ts:56`：新建示例项目的暂存目录，建成后改名为 `projects/<project_id>/`，失败时删（`:69`） | 目录 | 临时 | purge（在 `projects/` 内） |
-| `projects/.resetting-<project_id>-<uuid>/`、`projects/.reset-backup-<project_id>-<uuid>/` | `apps/local-host/src/demo-project-lifecycle.ts:87-88`：重置示例项目时的新库暂存目录，和被换下的旧库。成功后 `.reset-backup-*` 被删（`:121`），失败时尝试改回（`:113`）；改回也失败就抛 `AggregateError`，消息里写出两个路径（`:116`） | 目录 | 临时（进程在中途被杀时 `.reset-backup-*` 是示例项目的旧库，示例项目可重建） | purge（在 `projects/` 内） |
 | `projects/.deleting-<project_id>-<uuid>/` | `apps/local-host/src/managed-project-deletion.ts:43-44`：永久删除项目时，先把项目目录改名到这里，清理时删掉（`:128`）。路径由 `modules/projects/src/project-paths.ts` 推导；目录库回执 `project_deletions.staged_directory` 记的路径只认最后一段（S-102） | 目录 | 临时（进程在中途被杀时，这里是用户已确认删除的项目数据，下次清理按未完成的回执删掉） | purge（在 `projects/` 内） |
 
 
@@ -59,14 +57,14 @@ Host 持同一 Home 租约，按实际 Catalog 成员和声明的 Home 库检查
 
 | 路径 | owner 与包含的登记表组（`HOME_DATABASE_TABLES`） | 种类 | 备份 | 卸载 |
 | --- | --- | --- | --- | --- |
-| `home/home.db`（Home 块 `home`） | `packages/storage/src/home-database.ts` 统一管连接（WAL + `synchronous=NORMAL`、空闲 30 秒关闭、守 `C-11` 空间归属与 `C-12` 事务隔离）。包含全部 25 组平台/模块业务表：`PERMISSIONS_HOME_TABLES`（`permission_grants`）、`MAINLINE_HOME_TABLES`（`mainline_*`）、`CONTEXT_ONBOARDING_HOME_TABLES`（`context_onboarding_journeys`）、`PLUGIN_STUDIO_HOME_TABLES`（`plugin_studio_drafts`）、`KNOWLEDGE_HOME_TABLES`（`knowledge_*`）、`EVIDENCE_HOME_TABLES`（`evidence_holds`）、`CLOUD_IM_TABLES`（`cloud_im_*`）、`APPEARANCE_HOME_TABLES`（`appearance_selection`）、`CONTEXT_LEDGER_HOME_TABLES`（`context_edges`）、`HOME_PLUGIN_RUNTIME_HOME_TABLES`（`plugin_runtime_installs` 含 `manifest_json` 列、`plugin_private_values`；`SLIM-14` 已删除 `plugin_runtime_release_artifacts`）、`ASSISTANT_HOME_TABLES`（`assistant_*`）、`PLACEMENT_HOME_TABLES`（`placement_titles`）、`AGENT_DEFINITIONS_HOME_TABLES`（`prompt_*`、`skill_*`）、`AGENT_DECLARATIONS_HOME_TABLES`（`install_declarations`）、`CONNECTORS_HOME_TABLES`（`connector_*`）、`WEB_SEARCH_HOME_TABLES`（`web_search_*`）、`PERSON_SETTINGS_HOME_TABLES`（`person_settings*`）、`ORIGINAL_FILES_HOME_TABLES`（`plugin_original_files`）、`CONVERSATION_ATTACHMENTS_HOME_TABLES`（`attachments`）、`FUNCTIONS_HOME_TABLES`（`functions`、`function_*`）、`DUE_REGISTRY_HOME_TABLES`（`due_*`）、`CHARACTERS_HOME_TABLES`（`character_*`）、`BLUEPRINTS_HOME_TABLES`（`blueprint_drafts`、`adoptions`、`adoption_steps`）、`EXTERNAL_SESSIONS_HOME_TABLES`（`external_sessions`、`session_*`）、`MEMORY_LEDGER_HOME_TABLES`（`memory_*`）。插件业务表永不进这里 | SQLite WAL · 幂等建表（无版本锁） | 必备份（删项目经各组 `forgetProject` 清理） | purge（随 `home/`） |
+| `home/home.db`（Home 块 `home`） | `packages/storage/src/home-database.ts` 统一管连接（WAL + `synchronous=NORMAL`、空闲 30 秒关闭、守 `C-11` 空间归属与 `C-12` 事务隔离）。包含全部 26 组平台/模块业务表：`PERMISSIONS_HOME_TABLES`（`permission_grants`，同时承载原桌面/浏览器站点开关、目录写权与工作委托）、`MAINLINE_HOME_TABLES`（`mainline_*`）、`CONTEXT_ONBOARDING_HOME_TABLES`（`context_onboarding_journeys`）、`PLUGIN_STUDIO_HOME_TABLES`（`plugin_studio_drafts`）、`KNOWLEDGE_HOME_TABLES`（`knowledge_*`）、`EVIDENCE_HOME_TABLES`（`evidence_holds`）、`CLOUD_IM_TABLES`（`cloud_im_*`）、`APPEARANCE_HOME_TABLES`（`appearance_selection`）、`CONTEXT_LEDGER_HOME_TABLES`（`context_edges`）、`HOME_PLUGIN_RUNTIME_HOME_TABLES`（`plugin_runtime_installs` 含 `manifest_json` 列、`plugin_private_values`；`SLIM-14` 已删除 `plugin_runtime_release_artifacts`）、`ASSISTANT_HOME_TABLES`（`assistant_*`）、`PLACEMENT_HOME_TABLES`（`placement_titles`）、`AGENT_DEFINITIONS_HOME_TABLES`（`prompt_*`、`skill_*`）、`AGENT_DECLARATIONS_HOME_TABLES`（`install_declarations`）、`CONNECTORS_HOME_TABLES`（`connector_*`）、`OUTBOUND_MCP_HOME_TABLES`（`outbound_mcp_state`）、`WEB_SEARCH_HOME_TABLES`（`web_search_*`）、`PERSON_SETTINGS_HOME_TABLES`（`person_settings*`）、`ORIGINAL_FILES_HOME_TABLES`（`plugin_original_files`）、`CONVERSATION_ATTACHMENTS_HOME_TABLES`（`attachments`）、`FUNCTIONS_HOME_TABLES`（`functions`、`function_*`）、`DUE_REGISTRY_HOME_TABLES`（`due_*`）、`CHARACTERS_HOME_TABLES`（`character_*`）、`BLUEPRINTS_HOME_TABLES`（`blueprint_drafts`、`adoptions`、`adoption_steps`）、`EXTERNAL_SESSIONS_HOME_TABLES`（`external_sessions`、`session_*`）、`MEMORY_LEDGER_HOME_TABLES`（`memory_*`）。插件业务表永不进这里 | SQLite WAL · 幂等建表（无版本锁） | 必备份（删项目经各组 `forgetProject` 清理） | purge（随 `home/`） |
 | `observation/observation.db`（Home 块 `observation`） | `OBSERVATION_HOME_TABLES`（`horizontal/observation`：`records`、`evidence_blobs`、`record_evidence`、`coverage`、`coverage_gaps`、`report_quota`、`writer_state`、`evaluation_holds`、`evaluation_hold_records`）与 `EVALUATION_HOME_TABLES`（`horizontal/evaluation`：`evaluation_samples`、`evaluation_runs`、`evaluation_reviews`） | SQLite WAL · 幂等建表（无版本锁） | 必备份（证据快照密封保存） | purge（随 `observation/`；删项目排在最后） |
 | `search/search.db`（Home 块 `search`） | 派生全文与总览索引（见第 5 节）：`text-search-index.ts`、`overview-index.ts`、`knowledge-cards.ts` 卡片分词表 | SQLite WAL · 可重建派生索引 | 可重建（不备份） | purge（随 `search/`） |
 | `sync/sync.db`（Home 块 `sync`） | `SYNC_HOME_TABLES`（`modules/sync-replication`：`sync_policy`、`sync_partition_cursors`、`sync_blob_parts`、`sync_payload_modes`、`sync_blob_uploads`、`sync_stream_cursors`、`sync_failures`；每个账号子空间内位于 `spaces/<spaceId>/sync/sync.db`） | SQLite WAL · 幂等建表（无版本锁） | 设备绑定状态：Home 备份不复制，恢复时留在原处 | purge（随 `sync/`） |
 
 ### 3.3 Home 级插件库（已按 `SLIM-05.2` 彻底删除）
 
-`databases.home` 与 `installed-plugin-libraries.ts` / `plugin-libraries/` 账本已于 `SLIM-05.2` 彻底移除。全部有状态插件（无论内置、创作台生成还是外部安装）均统一使用分区独立库 `<partition>/libraries/<plugin_uuid>.db`（见 §3.1 与 §4.2.1）。
+旧插件 Home 独立库与 `plugin-libraries/` 账本已于 `SLIM-05.2` 彻底移除。全部有状态插件（无论内置、创作台生成还是外部安装）均统一使用分区独立库 `<partition>/libraries/<plugin_uuid>.db`（见 §3.1 与 §4.2.1）。
 
 ### 3.4 讨论库
 
@@ -137,9 +135,9 @@ server 库的表：`mw_server_identity`、`mw_members`、`mw_sessions`、`mw_pro
 
 Cloud discussion uses the signed-in account's `home/home.db`. The Host registers `cloud_im_links`, `cloud_im_messages`, `cloud_im_threads`, `cloud_im_reads` and `cloud_im_outbox` through `CLOUD_IM_TABLES`. Ordinary uninstall preserves them. Purging the account Home removes them. A room access refusal clears cached shared content and retains the author's pending sends.
 
-### 4.4 `placement/placement.db`、`assistant/assistant.db`、`server/server.sqlite`
+### 4.4 `home/home.db`（原独立 Home 子库收口）与 `server/server.sqlite`
 
-见 3.2、3.4。placement 含 `context_edges` 和宿主的 `placement_titles`。assistant 含宿主的 11 张 `assistant_*` 表及 `context_edges`。server 含 `modules/local-collab` 包的 `mw_*` 与 `im_*`。`modules/context-ledger` 的 `context_edges` 分别建在目录库、项目库、placement.db 和 assistant.db。
+见 3.2、3.4。原 `placement`、`assistant`、`memory`、`connectors`、`agent-definitions`、`functions`、`characters`、`blueprints`、`external-sessions`、`plugin-runtime` 等表均已收口至 `home/home.db`（26 组表），`server/server.sqlite` 含 `modules/local-collab` 包的 `mw_*` 与 `im_*`。`modules/context-ledger` 的 `context_edges` 建在目录库、项目库和 `home/home.db`。
 
 ### 4.5 共享日志表与跨 owner 直接 SQL 的门禁
 
@@ -185,15 +183,13 @@ Cloud discussion uses the signed-in account's `home/home.db`. The Host registers
 | 路径 | owner 与打开它的代码 | 种类 · 版本 | 备份 | 卸载 |
 | --- | --- | --- | --- | --- |
 | `shelf/catalog.json`、`shelf/catalog.json.lock.sqlite`、`shelf/files/<item>/`、`shelf/jobs/<job>/` | [`modules/shelf` 的目录读写](../../modules/shelf/src/catalog.ts)和[文件声明](../../modules/shelf/src/surface/owner-files.ts)管理这些数据。[桌面适配器](../../apps/desktop/adapters/tauri/src/shelf_http.rs)经 `/api/platform/shelf/` 读取快照中的轮盘设置 | JSON 加文件 · `catalog.json` 的 `version` = 1（[目录结构与版本](../../modules/shelf/src/catalog-shape.ts)；现行条目含偏好回执且不带原件路径） | 必备份 | purge（[安装器清理计划](../../apps/local-host/src/installer/uninstall.ts)） |
-| `computer/settings.json` | `apps/local-host/src/computer/computer-settings.ts`：助理能否用这台 Mac 的总开关、人加的禁用应用 | JSON · `version` = 1 | 必备份 | purge（`computer` 已登记） |
-| `computer/records/<id>/record.json`、`computer/records/<id>/<序号>.png` | `apps/local-host/src/computer/computer-records.ts`：每一轮用电脑的目标、步骤与回执，步骤的脱敏截图（结束 30 天后删截图，文字留下） | JSON · `version` = 1；截图是文件 | 必备份（截图是屏幕内容，只留在这个 Home 和它自己的备份里） | purge（`computer` 已登记） |
-| `browser/sites.json` | `apps/local-host/src/browser/browser-surfaces.ts:36`：侧栏浏览器允许、拒绝了哪些站点，助理能否使用浏览器 | JSON · `version` = 1（`:61`） | 必备份 | purge |
-| `browser/profile/` | `apps/local-host/src/browser/browser-host.ts:81`：侧栏浏览器的 Chrome 用户数据目录（`--user-data-dir`，`:147`），含该浏览器里登录过的站点的 Cookie 等登录态 | 目录（Chrome 自己的格式） | 密钥（登录态）；不在备份范围（第 7 节），恢复后重新登录，不能声称已恢复登录态 | purge |
+| `computer/records/<id>/record.json`、`computer/records/<id>/<序号>.png` | `apps/local-host/src/computer/computer-records.ts`：每一轮用电脑的目标、步骤与回执，步骤的脱敏截图（结束 30 天后删截图，文字留下）。注：桌面操控总开关与允许/禁用应用清单已迁入 `home/home.db` 的统一权限表 `permission_grants`（`apps/local-host/src/computer/computer-settings.ts`），盘上残留旧文件一律忽略（守 `C-09`） | JSON · `version` = 1；截图是文件 | 必备份（截图是屏幕内容，只留在这个 Home 和它自己的备份里） | purge（`computer` 已登记） |
+| `browser/profile/` | `apps/local-host/src/browser/browser-host.ts:81`：侧栏浏览器的 Chrome 用户数据目录（`--user-data-dir`，`:147`），含该浏览器里登录过的站点的 Cookie 等登录态。注：侧栏浏览器站点允许/拦截与助理总开关已迁入 `home/home.db` 的统一权限表 `permission_grants`（`apps/local-host/src/browser/browser-surfaces.ts`），盘上残留旧文件一律忽略（守 `C-09`） | 目录（Chrome 自己的格式） | 密钥（登录态）；不在备份范围（第 7 节），恢复后重新登录，不能声称已恢复登录态 | purge |
 | `browser/downloads/`、`browser/uploads/`、`browser/browser.pid` | `apps/local-host/src/browser/browser-host.ts:82-83`、`:206` | 目录、PID 文件 | 临时 | purge |
 | `outputs/<project_id>/` | `modules/projects`：项目的默认位置（起初就是项目的默认工作目录，人改选别的默认工作目录后仍可留在项目里；也可以关联到别的项目），用户和 Agent 的产物。路径由可信 Home 与 project_id 推导（`modules/projects/src/project-output.ts` 的 `projectOutputDirectoryPath`，读、建、删前都过 `prepareProjectOutputDirectory` 的检查，S-102）；目录库里这一行的 `canonical_path` 是 `project-output:<project_id>`，不存路径。第一次在里面写或运行时才建 | 普通文件 · 无版本 | 设备绑定状态：Home 备份不复制，恢复不动它；要留就自己备份 | 永久删除项目时按人在设置页的选择删或留（选了删是收据里的 `project-output` 一步，`apps/local-host/src/managed-project-deletion.ts`），没问过的入口（MCP、CLI、示例项目、卸载）都留；普通卸载不动；purge 清除，含删项目时留下来的 |
 | `plugin-files/<plugin_uuid>/` | 主人文件唯一的路径规则 `<根>/plugin-files/<主人>/` 在 `packages/storage/src/owner-files.ts`（`ownerFilesBase`、包含检查、`preparedOwnerFilesBase`、`removeOwnerFiles`、`stageOwnerFiles`），根由调用方给：插件经 `apps/local-host/src/plugin-sandbox-owner-files.ts` 的 `ownerFilesRoot`（`project_id` 为 null 时是 Home 本身），主人是插件 UUID（一个根里一个 UUID 只有一份安装），条目直接放在里面，插件自己的文件夹第一次写入时才建；平台包用自己的包名作主人（如 `system.shelf`、`plugin-studio`），不能是 UUID 形式。不留数据的卸载经 `removePluginOwnerFiles` 清掉这个插件在 Home 与盘上每个分区里的目录（`ownerFilesRoots`，分区根是链接的跳过）。Home Runtime 里声明 `owner_files` 的插件在 `plugin-files/<plugin_uuid>/`；项目里的在 `projects/<project_id>/plugin-files/<plugin_uuid>/` 随项目走，个人空间里的在 `personal-space/plugin-files/<plugin_uuid>/`（第 108 批起 Images 生成的图片也在这里，按分区各一份，原来的 `images/assets/` 不再有） | 文件目录 · 无版本 | 必备份（插件自己的数据） | purge |
 | `personal-space/plugin-files/plugin-studio/{drafts,builds}/<build_uuid>/` | `horizontal/plugin-studio/src/drafts.ts`：插件创作台的草稿源码与构建产物，属于本人、不属于项目（113 K2）。主人是平台包名 `plugin-studio`，经 `ensurePlatformOwnerFilesBase` 取目录（安装 ID 形式的主人名直接拒绝）；删草稿时两处一起删。旧创作台的 `plugin-builder/` 不再登记，也没有代码写它 | 文件目录 · 无版本 | 必备份（随个人空间） | purge（随 `personal-space/`） |
-| `cache/research-library/<sha256>/` | `apps/local-host/src/research-library-source.ts:17`：研究库仓库的 bare Git 缓存 | Git 目录 | 可重建 | purge |
+| `cache/research-library/<sha256>/` | 研究库仓库的 bare Git 缓存（GitHub 官方集成 `plugins/official-integrations/catalog`） | Git 目录 | 可重建 | purge |
 | `storage-space.json` | 宿主；`apps/local-host/src/home-stores.ts` 登记：当前 Home 的不可变存储空间归属标识 | JSON · 现行结构 | Home 备份不复制（属 Home 的密钥目录之外的设备绑定状态），恢复时留在原处 | purge |
 | `spaces/<spaceId>/sync/device.json` | `modules/sync-replication/src/device.ts`：本机当前账号是否自动同步，绑定 spaceId，不含凭据，不随空间策略上传 | JSON · `version` = 1；未创建表示尚未选择，错版或跨空间拒绝 | 设备同步状态：不进 Home 快照，恢复时留在原处（§7，用户 2026-12-01 定） | purge（`spaces` 目录） |
 | `spaces/<spaceId>/sync/sync.db` | `modules/sync-replication/src/database.ts`：空间策略缓存、分区/共同流游标、永久异常隔离与临时接收延迟、附件上传回执和下载暂存；不是附件的第二份业务事实（结构同 3.2 `sync/sync.db`） | SQLite · `user_version` = 1；下载暂存按集合隔离且固定本机保护模式；错版拒绝，不在打开时补表；校验后 owner 接收完成清暂存 | 设备同步状态：不进 Home 快照，恢复时留在原处（§7）；不单独跨账号复制 | purge（`spaces` 目录） |
@@ -215,9 +211,9 @@ Cloud discussion uses the signed-in account's `home/home.db`. The Host registers
 | `config/uninstall.json` | `installer/uninstall.ts:20`：卸载进度收据 | JSON · `schema_version` = 1 | 临时 | purge 成功后删（`installer/uninstall.ts:190`）；普通卸载保留 |
 | `config/onboarding.json` | `apps/local-host/src/onboarding.ts:6`：首次引导状态，0600（`:99`） | JSON · `schema_version` = 1 | 必备份（很小） | purge |
 | `config/project-arrival.json` | `apps/local-host/src/project-arrival.ts:11`：最近打开的项目与到达状态，0600（`:66`） | JSON · `schema_version` = 1 | 必备份（很小） | purge |
-| `config/automation-offers.json`、`config/automation-recommendations.json` | 宿主 `apps/local-host/src/automation-recommender/`（`offers.ts` 与 `preferences.ts`，原独立 `horizontal/automation-recommender` 已于 `BLIND-28` 并入宿主）按用户与项目身份保存已推荐记录、主动建议开关、采用的技能修订与建议偏好；助理工作的撤销入口存于 `assistant/assistant.db` | JSON · 第 1 版（`schema_version` = 1），Host 升级登记 `apps/local-host/src/platform-upgrade-stores.ts` | 必备份（排除同名 `.lock.sqlite` 写锁）。采用记录和工作的撤销入口以同一时点备份 | 删项目时清对应项目行，purge 清除 |
+| `config/automation-offers.json`、`config/automation-recommendations.json` | 宿主 `apps/local-host/src/automation-recommender/`（`offers.ts` 与 `preferences.ts`，原独立 `horizontal/automation-recommender` 已于 `BLIND-28` 并入宿主）按用户与项目身份保存已推荐记录、主动建议开关、采用的技能修订与建议偏好；助理工作的撤销入口存于 `home/home.db`（`ASSISTANT_HOME_TABLES`） | JSON · 第 1 版（`schema_version` = 1） | 必备份（排除同名 `.lock.sqlite` 写锁）。采用记录和工作的撤销入口以同一时点备份 | 删项目时清对应项目行，purge 清除 |
 | `config/ui-locale.json` | `horizontal/appearance/src/locale-memory.ts`：最后一次用的语言，给没有页面的工作（定时安排、续轮），不决定任何页面的显示；0600 | JSON · `schema_version` = 1（`format.ui.last-locale`）；高版本或读不了时按没有记录读取且不覆盖 | 必备份（很小） | purge |
-| `home/home.db`（`outbound_mcp_state`） | `apps/local-host/src/connectors/outbound-mcp.ts`（`OUTBOUND_MCP_HOME_TABLES`）：外部 MCP 与连接 MCP 见过的工具清单与动作版本簿（`SLIM-09`，原 4 份 `config/*-mcp-*.json` 已退役） | SQLite 表 · 幂等建表 | 必备份（随 `home/home.db`） | purge（随 `home/`） |
+| `home/home.db`（`outbound_mcp_state`） | `apps/local-host/src/connectors/outbound-mcp.ts`（`OUTBOUND_MCP_HOME_TABLES`）：外部 MCP 与连接 MCP 见过的工具清单与动作目录（`SLIM-09`，原 4 份 `config/*-mcp-*.json` 已退役） | SQLite 表 · 幂等建表 | 必备份（随 `home/home.db`） | purge（随 `home/`） |
 | `logs/web-service.log`、`logs/web-service.error.log` | `installer/web-service-platform.ts:37-38`：LaunchAgent 的标准输出与错误 | 文本 | 日志 | purge（`installer/uninstall.ts:48`） |
 | `logs/desktop-host.log`、`logs/desktop-host.log.1` | 桌面 `apps/desktop/adapters/tauri/src/host_log.rs`：桌面拉起的本机服务的标准输出与错误（`BLIND-01`），服务自己追加写；超过 5 MiB 时桌面把内容移到 `.1` 并清空原文件，最多两份；目录 0700、文件 0600，桌面不往里写东西 | 文本 | 日志 | purge（随 `logs/`） |
 | `logs/action-calls.jsonl` | `apps/local-host/src/action-call-log.ts`：诊断记录，不存输入输出。每个命令一行，读取只在失败时一行，处理器之前就被拒的调用一行（标「未执行」）；被拒的行与失败的读取只存谁、什么动作、结果与错误码，执行过又失败的命令另存前 200 字的错误信息；每行带这次操作的编号 `call_id`；连续相同的结果合并成一行（另存最近 20 个编号）；超过 2000 行时重写，执行过的命令留最近 1000 条、其余留最近 200 条；没有编号的旧行不读，重写时去掉 | JSON Lines | 日志 | purge（`installer/uninstall.ts:48`） |
@@ -231,7 +227,6 @@ Cloud discussion uses the signed-in account's `home/home.db`. The Host registers
 | `runtime-integrations/<runtime>.json` | `installer/runtime-integration-receipt.ts` / `installer/runtime-integration.ts`：Molis Work 往用户 Runtime 配置里写了哪些条目的所有权收据 | JSON · `schema_version` = 1（`format.runtime.integration.receipt`，干净 v1，不含已退役的 `goal-advance` Skill 链接） | 必备份（很小；没有它，卸载无法证明条目是自己写的） | purge（`installer/uninstall.ts:55`）；移除接入时单独删（`installer/runtime-integration.ts:177`） |
 | `runtime-config-backups/<runtime>/<plan>.bak` | `installer/runtime-config-backups.ts`：原 Runtime 配置的 owner 引用，完整正文在现有 SecretStore 中密封；公开 `readRuntimeConfigBackup` 明确恢复读取 `{contents, mode}` | JSON · `schema_version` = 1，owner `molis-work-runtime-config-backup-v1`，含 Runtime/plan 身份、`auth_ref` 与原权限 | 必备份，引用与 vault 同点、依赖同 Home 原 master；非法或旧原文条目拒绝 | purge（`installer/uninstall.ts:54`） |
 | `runtime-integration-attempts/<plan>-<uuid>.json` | `installer/runtime-integration.ts:342`：回滚记录 | JSON · `schema_version` = 1 | 日志 | purge；真实 Home 里还没有 |
-| `recovery/` | `packages/storage/src/rollback-journal.ts` 的 `RECOVERY_DIRECTORY`：取锁时回放被打断的跨库写所用的暂存副本（`.rj-*`），用完即删 | 临时 SQLite 副本 | 属于这台机器：备份不复制，恢复时原地保留 | purge |
 | `backups/` | 没有任何代码写它；只出现在卸载的清除与保留清单里（`installer/uninstall.ts:47`、`:81`） | 保留名，没有内容可分类 | 无 | purge |
 
 MCP 授权当前完整格式固定为 v1，保留 owner 代次、精确动作引用及客户端/范围/权限/启停字段，不在读取时转换旧格式。
@@ -271,7 +266,7 @@ MCP 授权当前完整格式固定为 v1，保留 owner 代次、精确动作引
 
 **账号的 Home 同样备份：** `spaces/<id>/` 是登录账号的整份 Home（`space-web-server.ts`），和顶层 Home 一样进快照、一样换回；上面每条规则都按它里面的相对路径照样适用（`within`）：它的密钥与凭据、`sync/`、`outputs/`、`storage-space.json` 与存储锁留在原处，`agent-runtime/`、`security/`、`config/` 只带登记项，库照样核对版本与基线，快照之后才有的客户端凭据照样移进原内容。离线快照与恢复也取得每个账号 Home 的存储锁（C-12）；恢复没做完时，账号 Home 的入口同样以 `recovery_required` 拒绝（`assertNoPendingHomeRestore` 连带查上层 Home 的恢复日志）。
 
-**随快照换回的授权类：** 插件授权与安装（`plugin-runtime/`、`plugin-packages/`）、目录授权 `directory-access/`、密文 `security/secrets.json`（由本 Home 的原 key 打开）、服务连接 `connectors/`、Runtime 接入与 MCP 登记（`runtime-integrations/`、`config/*mcp*`）、统一权限库 `permissions/`（#2429 合入后）。
+**随快照换回的授权类：** 统一 Home 库 `home/home.db`（含统一权限表 `permission_grants`、插件安装表 `plugin_runtime_installs`、服务连接 `connector_*`、出站 MCP 状态 `outbound_mcp_state`）、插件发行物 `plugin-packages/`、目录授权 `directory-access/`、密文 `security/secrets.json`（由本 Home 的原 key 打开）与 Runtime 接入 `runtime-integrations/`。
 
 **只带已知项（`CARRIED_ONLY`）：** `agent-runtime/`、`security/`、`config/` 下只复制登记过的条目，出现别的（改名的密钥、新版本写的凭据文件）就拒绝快照，清单里出现也拒绝恢复。**完全跳过：** 锁、SQLite 侧车、缓存、`node_modules`；恢复时 Home 当前的这些随被换下的内容一起移走。所有路径规则按 NFC 加小写比较（APFS 默认不分大小写）。
 
@@ -299,14 +294,14 @@ MCP 授权当前完整格式固定为 v1，保留 owner 代次、精确动作引
 | --- | --- | --- |
 | A 目录与项目 | `projects/catalog.db`、全部 `projects/<id>/molis-work.db`，以及每个分区 `libraries/` 下的分区独立库 | 目录库（现为 v1）按 Home 与 project_id 推导项目库位置；恢复只回到原 Home 路径 |
 | B 会话（旧 Sessions，已下线） | `sessions/sessions.db`、`sessions/content/blobs/`、`sessions/content/content.key` | 退役目录不再登记；旧 Home 整体搬开后保留，不改旧 key、不删除 |
-| C Agent 与记忆 | `agent-runtime/`（`records.sqlite`、`checkpoints/`、`storage.key`）、`memory/memory.db`、`assistant/assistant.db`、`agent-definitions/`、`agent-declarations/` | 记忆正文在 Prologue 条目，账本在 `memory.db`；Git 操作的细节文字自第 109-2 批起在 Git 插件自己的私有存储里 |
-| D 凭据 | `security/secrets.json`、Keychain 里的主密钥（没有 Keychain 时是 `security/secrets.key`）、`security/evidence*/`，以及存 `credential_ref` 的 `connectors/connectors.db` 和目录库的 `model_providers` | 引用与密文必须配对；主密钥不在 Home 里 |
-| E 个人内容 | 3.3 的个人插件库、`lingguang/imports/`、`shelf/`、`characters/`、`home/`（`home.db` 里的主线与首页表）、`server/`（讨论库 `server.sqlite`，带 `-wal`、`-shm`；当前 v1 库的邀请只存哈希，仍含私人正文，见 3.4）、`placement/`、`functions/`、`context-onboarding/`、`external-sessions/` | 彼此独立；按 `project_id` 分区的行引用 A 里的项目 |
-| F 配置 | `config/` 里的 `onboarding.json`、`project-arrival.json`、`ui-locale.json`、`desktop.json`，`runtime-integrations/`、`runtime-config-backups/`、`browser/sites.json` | 很小，授权类的丢了不能凭空重建；恢复时随快照换回 |
+| C Agent 与记忆 | `agent-runtime/`（`records.sqlite`、`checkpoints/`、`storage.key`）与 `home/home.db`（`memory_*`、`assistant_*`、`prompt_*`、`skill_*`、`install_declarations`） | 记忆正文在 Prologue 条目，账本在 `home/home.db`；Git 操作的细节文字自第 109-2 批起在 Git 插件自己的私有存储里 |
+| D 凭据 | `security/secrets.json`、Keychain 里的主密钥（没有 Keychain 时是 `security/secrets.key`）、`security/evidence*/`，以及存 `credential_ref` 的 `home/home.db`（`connector_*`）和目录库的 `model_providers` | 引用与密文必须配对；主密钥不在 Home 里 |
+| E 个人内容 | `personal-space/libraries/<plugin_uuid>.db`、`lingguang/imports/`、`shelf/`、`home/home.db`（含主线、角色、放置、判断规则、蓝图、外部会话、插件创作台草稿等表）、`observation/observation.db`、`server/`（讨论库 `server.sqlite`，带 `-wal`、`-shm`；当前 v1 库的邀请只存哈希，仍含私人正文，见 3.4）、`context-onboarding/` | 彼此独立；按 `project_id` 分区的行引用 A 里的项目 |
+| F 配置 | `config/` 里的 `onboarding.json`、`project-arrival.json`、`ui-locale.json`、`desktop.json`，`runtime-integrations/`、`runtime-config-backups/`（原浏览器/桌面授权配置已迁入 `home/home.db` `permission_grants`） | 很小，授权类的丢了不能凭空重建；恢复时随快照换回 |
 
 `releases/`、`bin/`（可重装），`search/`、`cache/`（可重建）和所有锁与暂存不是需要保存的内容；缓存、锁与 SQLite 侧车在备份里直接跳过。
 
-浏览器 profile 里是登录态，恢复后若缺失就重新登录；`browser/sites.json` 的站点授权与其他授权类一样随快照换回。`directory-access/bookmarks.json` 含目录授权能力，随 Home 快照复制、恢复时换回，不能当普通配置导出、刷新或伪造授权；OS 不接受时由用户重选，Home 外 AppData 不复制。受管 CLI 的 `.home` 含独有配置和登录文件，同样不复制、原地保留。预留的 `backups/` 没有现行 owner；若非空，不能默认为派生缓存。
+浏览器 profile 里是登录态，恢复后若缺失就重新登录；侧栏浏览器站点授权随 `home/home.db`（`permission_grants`）与快照一起换回。`directory-access/bookmarks.json` 含目录授权能力，随 Home 快照复制、恢复时换回，不能当普通配置导出、刷新或伪造授权；OS 不接受时由用户重选，Home 外 AppData 不复制。受管 CLI 的 `.home` 含独有配置和登录文件，同样不复制、原地保留。预留的 `backups/` 没有现行 owner；若非空，不能默认为派生缓存。
 
 ## 8. Home 之外的状态
 

@@ -573,7 +573,6 @@
  "tests/creative-tools-plugins.test.ts": 9,
  "tests/cross-device-client.test.ts": 1,
  "tests/cross-device-continuity.test.ts": 25,
- "tests/cross-device-gateway.test.ts": 18,
  "tests/cross-device-http.test.ts": 1,
  "tests/cross-device-launcher.test.ts": 67,
  "tests/cross-plugin-recovery.e2e.test.ts": 51,

@@ -27,7 +27,5 @@ Migration: `goal-reorg-f2`
   - `server` 核心不依赖本包或 desktop，保持 local-host → core 的嵌入不成环。
   - 成果的 ID、版本、内容摘要与生产者由 Artifacts owner 校验，缺插件或来源凭据时保留提示。
   - 资产包不提供执行身份或团队共享授权：恢复使用宿主固定 actor，原 owner 仅记来源 metadata；team_project 在目标创建前拒绝，不默改为个人范围（D0002）。
-- 改动后必跑：`node scripts/run-tests.mjs tests/cross-device-continuity.test.ts tests/cross-device-gateway.test.ts tests/server-cli.test.ts`
+- 改动后必跑：`node scripts/run-tests.mjs tests/cross-device-continuity.test.ts tests/cross-device-launcher.test.ts tests/server-cli.test.ts`
 - 相关手册：[docs/platform/STORAGE-AND-EXCHANGE.md](../../docs/platform/STORAGE-AND-EXCHANGE.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
-
-已有成员需由本机管理员重跑 `molis-work server authorize …`，显式授权按 `WORK_PROGRESS_CONTINUITY_PROTOCOL` 发现的接续动作；不自动扩大旧授权。

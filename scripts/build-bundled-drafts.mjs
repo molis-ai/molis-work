@@ -1,7 +1,8 @@
-// The packs the Host's build output carries, from two folders that do not mix (第 44B 批):
-// - packages/system-skills/: the Skills that come with the system. Each pack there must write `system` in its pack-content.json; it goes
-//   to apps/local-host/dist/system-skills/<plugin_uuid>.json and is in every Home's Skill catalog with no install (用户 2026-11-14 定).
-// - plugins/content/: ordinary packages built as <plugin_uuid>.json for the release directory.
+// The packs the Host's build output carries, all under plugins/content/ (SLIM-09):
+// - Packs whose pack-content.json declares `system.default_state`: system Skill packs packed to
+//   apps/local-host/dist/system-skills/<plugin_uuid>.json, present in every Home's Skill catalog with no install (用户 2026-11-14 定).
+// - All other packs under plugins/content/: ordinary content packages built as
+//   apps/local-host/dist/bundled-plugins/<plugin_uuid>.json for the release directory.
 import { readdir, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -31,19 +32,17 @@ const folders = async source => (await readdir(source, { withFileTypes: true }))
   .sort((a, b) => a.name.localeCompare(b.name)).map(entry => join(source, entry.name));
 
 const systemFiles = new Set();
-for (const directory of await folders(join(root, "packages/system-skills"))) {
-  if (!await readSystemPackChoice(directory)) throw new Error(`${directory}: a pack in packages/system-skills writes system.default_state`);
-  const { draft, file } = await packSystemPack(directory, systemOut);
-  systemFiles.add(basename(file));
-  process.stdout.write(`system pack: ${draft.manifest.plugin_uuid} -> ${file}\n`);
-}
-await pruneStaleEntries(systemOut, systemFiles);
-
 const bundledFiles = new Set();
 for (const directory of await folders(join(root, "plugins/content"))) {
-  if (await readSystemPackChoice(directory)) throw new Error(`${directory}: a pack that comes with the system lives in packages/system-skills`);
-  const { bundle: { payload }, file } = await packBundledContent(directory, bundledOut);
-  bundledFiles.add(basename(file));
-  process.stdout.write(`bundled package: ${payload.manifest.plugin_uuid} -> ${file}\n`);
+  if (await readSystemPackChoice(directory)) {
+    const { draft, file } = await packSystemPack(directory, systemOut);
+    systemFiles.add(basename(file));
+    process.stdout.write(`system pack: ${draft.manifest.plugin_uuid} -> ${file}\n`);
+  } else {
+    const { bundle: { payload }, file } = await packBundledContent(directory, bundledOut);
+    bundledFiles.add(basename(file));
+    process.stdout.write(`bundled package: ${payload.manifest.plugin_uuid} -> ${file}\n`);
+  }
 }
+await pruneStaleEntries(systemOut, systemFiles);
 await pruneStaleEntries(bundledOut, bundledFiles);

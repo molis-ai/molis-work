@@ -91,14 +91,15 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 | `packages/storage` | SQLite、Filesystem、Blob、事务和 migration 技术能力 | SQLite/事务/文件/密文/联网搜索缓存 Adapter；系统搜索的本地全文索引适配（`openTextSearchIndex`，可删除重建）；业务 schema 归 Module | `production` | 各事实迁移/Cutover；Web Home 作用域隔离 | 平台包：@yijunw0212 |
 | `packages/exchange` | Envelope、ACK、Cursor、Replay、CAS 与 Blob 交换 | 当前不存在正式 Server/Exchange | `absent` | F2；未来独立功能 Spec | — |
 | `packages/ui-host` | UI Contribution、Slot、嵌入、隔离和桥接 | FD4 registry/render 与 AP3 surface/Slot mount 校验已落地；Installed Plugin 隔离与完整安全 bridge 仍待独立实现；缺片：Installed Plugin 隔离与完整安全 bridge；后续：另立独立安全 spec | `slice` | F2、FD4、AP3 | 平台包：@yijunw0212 |
-| `packages/design-system` | Token、基础组件、图标和可访问性基线 | Soft Workbench token（唯一来源是基线文件 `resources/skins/soft-workbench.json`、`resources/fonts/system-sans.json` 和规格 `resources/ui-spec.json`，经 `src/baseline.ts` 与 SDK 的解析器读取，`palette.ts` 只写回同样的文字）、主题、密度、字体、icon、`mw-*` 的样式、图标表（按 SDK 的 `PluginIconName` 逐个画）、AI 交互部件、终层与组件板 `/__ui/catalog`；规范见 `DESIGN.md`；旧 visual-foundation 已删除；字符串部件的实现在 Plugin SDK 的 `/ui`（PG-055），本包依赖 SDK | `production` | AP3/Cutover；Soft Workbench 迁移（`specs/archive/soft-workbench-rollout`）；Native 包布局待验 | 平台包：@yijunw0212 |
+| `packages/design-system` | Token、基础组件、图标和可访问性基线 | Soft Workbench token（唯一来源是基线文件 `resources/skins/soft-workbench.json`、`resources/fonts/system-sans.json` 和规格 `resources/ui-spec.json`，经 `src/baseline.ts` 与 SDK 的解析器读取，`palette.ts` 只写回同样的文字）、主题、密度、字体、icon、`mw-*` 的样式、图标表（按 SDK 的 `PluginIconName` 逐个画）、AI 交互部件与 Soft Workbench 终层（`craft-finish.ts`）；规范见 `DESIGN.md`；旧 visual-foundation 已删除；组件板 `/__ui/catalog` 已按 `BLIND-27` 迁至开发专用包 `tooling/design-board`；字符串部件的实现在 Plugin SDK 的 `/ui`（PG-055），本包依赖 SDK | `production` | AP3/Cutover；Soft Workbench 迁移（`specs/archive/soft-workbench-rollout`）；Native 包布局待验 | 平台包：@yijunw0212 |
 | `packages/observability` | 结构化日志、trace、diagnostic 与安全脱敏 | 各入口零散日志 | `absent` | F2、F3、保证 Goal | — |
 | `packages/test-kit` | 无业务判断的公共测试工具：包边界规则、无头 Chrome 启动与 DevTools 驱动（`/browser`）、访问本机 Host HTTP 管理接口的客户端（`/local-host-http`） | F3 boundary policy；`/browser`、`/local-host-http`（W2-11）；时钟、fake capability 与其余重复 harness 待迁移；缺片：时钟、fake capability 与其余重复 harness；后续：随 test-kit 收口迁移 | `slice` | F2、F3；后续测试基础设施 Goal | 平台包：@yijunw0212 |
 | `tooling/plugin-cli` | Plugin 作者的 validate、create、pack、pack-content、pack-bundled 命令，以及经 Host 的本地开发验证 | `create` 默认生成 Integration 插件；`pack` 生成显式文件列表的 JSON bundle，安装时按 UUID 加整包摘要认；`dev` 经注入的 `PluginCliHost` 使用真实 Local Host；由 `apps/desktop/launchers/cli/main.ts` 装配 | `production` | DV3；入口表见 §8 | 工具：@yijunw0212 |
+| `tooling/design-board` | 开发期设计系统组件板 `/__ui/catalog` 的服务端标本与浏览器示范脚本（dev-only，不进生产/桌面打包） | 按 `BLIND-27` 自 `packages/design-system/src/board` 拆出；仅挂 `devDependencies`，由宿主在 `MOLIS_WORK_DEVELOPER_MODE=1` 下按需加载，不进 Home 安装、桌面载荷与 npm 包 | `production` | BLIND-27；组件板规范见 `DESIGN.md` | 工具：@yijunw0212 |
 
 `packages/contracts/modules`、`services`、`platform` 是同一个发布包的 subpath 分区，不是三个独立 npm package。
 
-随系统发行的技能内容在 [packages/system-skills](../packages/system-skills/README.md)，由宿主构建打包。这个目录没有独立的 workspace 包。
+随系统发行的内容与系统技能包统一放在 [plugins/content](../plugins/content/README.md)，由宿主构建打包（声明 `system.default_state` 的包输出到 `apps/local-host/dist/system-skills/`，其余内容包输出到 `apps/local-host/dist/bundled-plugins/`）。这个目录没有独立的 workspace 包。
 
 ## 5. Modules
 
@@ -214,12 +215,12 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 | 技能声明和正文 | 提供技能的插件 | Manifest 的 methods 和已验签正文/资源；内置声明由原注册提供 |
 | 当前范围的目录与读取 | apps/local-host 的 Agent definitions | `system.skills` 的目录、导入、已知答案、试用与来源动作，每次投影安装、声明与授权；manual 只认宿主冻结点名 |
 | 技能自动/仅手动状态、接受后的使用记录 | apps/local-host 的 Agent definitions | `agent-definitions` 库第 2 版（#2209 升级段 `1 → 2` 将 `system:information/information.plan` 迁至 `io.molis.work.feed/feed.information-plan`）的 `skill_settings`、`skill_uses`，以及已知答案与复制来源的 `skill_cases`、`skill_lineage`；项目与 home 分开，off 不留行；卸载删除状态、保留历史 |
-| 随系统自带的技能包 | 宿主构建产物 | `packages/system-skills/<包>/pack-content.json` 的 `system`（第 44B 批自 `plugins/content/` 迁出，`plugins/content/` 禁止声明 `system`）；构建产物 `apps/local-host/dist/system-skills/`；不安装，和安装包共用同一目录 |
+| 随系统自带的技能包 | 宿主构建产物 | `plugins/content/<包>/pack-content.json` 写 `system.default_state`（第 113 批 SLIM-09 由 `packages/system-skills/` 并回 `plugins/content/`）；构建产物 `apps/local-host/dist/system-skills/`；不安装，和安装包共用同一目录 |
 | 自己写的技能 | 每范围一个内容包 | 两个固定 UUID（`SKILL_AUTHORED_PLUGIN_UUIDS.project`／`.home`，`packages/contracts/src/services/skills.ts`）；正文与声明在内容包，`skill_settings` 只存状态；认主只看 UUID，谁能修改由统一权限服务的 `asset:edit:skill:<id>` 决定（本人可以，Agent 与插件不能） |
 
 助理和 Coding 都只读这一份目录（第 09 批）：Coding 旧的方法发现、安装和 Prologue 存储里的 `molis-coding-method` 已删，不迁移。
 
-技能目录是 Agent 定义登记的扩展，不是新建的 `horizontal/` 服务包：技能和角色装配同属插件声明给 Agent 的东西，开关与用量也落在它的库里；另起一个服务包就要再读一遍安装状态、再存一份状态，成了第二份事实。**注（2026-11-30 [决定 74](../specs/post-anticorruption-roadmap/reference/decisions.md#decision-74)）**：提示词与角色指令正文将于第 127 批抽离为独立横向包 `horizontal/prompts`（同时 `113-5` 将 `packages/system-skills` 并入 `plugins/content`），技能目录本身不变。
+技能目录是 Agent 定义登记的扩展，不是新建的 `horizontal/` 服务包：技能和角色装配同属插件声明给 Agent 的东西，开关与用量也落在它的库里；另起一个服务包就要再读一遍安装状态、再存一份状态，成了第二份事实。**注（2026-11-30 [决定 74](../specs/post-anticorruption-roadmap/reference/decisions.md#decision-74)）**：提示词与角色指令正文将于第 127 批抽离为独立横向包 `horizontal/prompts`（系统自带技能包已按 `113-5` SLIM-09 并入 `plugins/content`），技能目录本身不变。
 
 ## 能力包
 

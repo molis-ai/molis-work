@@ -1,5 +1,5 @@
 // The component board's words: the Workbench language resource's `catalog` sub-pack, read on demand (`/__ui/catalog*` only), never at production start-up.
-import { registerCatalogBoardText } from "@molis-ai/molis-work-design-system/board";
+import { registerCatalogBoardText } from "@molis-ai/molis-work-design-board";
 import { activeUiLocale, createTextReader, matchLocale, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiLanguageTag, UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";

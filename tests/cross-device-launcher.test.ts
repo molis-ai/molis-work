@@ -91,7 +91,7 @@ test('compiled standalone launcher starts headless, restores a real Catalog proj
   }
 });
 
-test('W2-18-CONTINUITY-QA-01 BL-1032: the documented QA command starts, restores its owner and reconciles a lost real receipt',{timeout:120000},async()=>{
+test('W2-18-CONTINUITY-QA-01 BL-1032: the documented QA command starts, restores its owner and serves pinned artifacts across restarts',{timeout:120000},async()=>{
   const directory=await mkdtemp(join(tmpdir(),'continuity-demo-'));
   const entry=new URL('../modules/local-collab/tooling/continuity-demo.mts',import.meta.url).pathname;
   let server:ReturnType<typeof launch>|undefined;
@@ -104,7 +104,7 @@ test('W2-18-CONTINUITY-QA-01 BL-1032: the documented QA command starts, restores
     const cookie=connected.headers.get('set-cookie')!.split(';')[0]!;
     const get=async(suffix="")=>{const response=await fetch(origin+'/continuity/api/projects/continuity-qa'+suffix,{headers:{cookie}});assert.equal(response.status,200);return response.json();};
     const before=await get();
-    assert.equal(before.items[0].item_id,'mobile-handoff');
+    assert.deepEqual(before.items,[]);
     assert.equal(before.artifacts.length,1);assert.equal(before.artifacts[0].version,2);
     assert.match(before.artifacts[0].content,/跨设备接续操作说明/);
     const bundle = await get("/assets");
@@ -119,18 +119,11 @@ test('W2-18-CONTINUITY-QA-01 BL-1032: the documented QA command starts, restores
       binding_signature: pagesManifest.plugin_uuid,
     });
     assert.equal(document.origin.subject.kind, PAGES_SUBJECT_KIND);
-    const command={command_id:randomUUID(),project_id:'continuity-qa',item_id:'mobile-handoff',cursor:before.items[0].cursor,summary:'QA confirmed',next_step:'continue on desktop',next_actor:'QA owner'};
-    const post=()=>fetch(origin+'/continuity/api/projects/continuity-qa/progress',{method:'POST',headers:{origin,cookie,'content-type':'application/json'},body:JSON.stringify(command)});
-    await writeFile(join(directory,'lose-next-response'),'');
-    assert.equal((await post()).status,503,'the QA hook loses the response after the owner has committed');
-    const committed=await get();assert.equal(committed.items[0].summary,command.summary);
-    const replay=await post();assert.equal(replay.status,200);assert.equal((await replay.json()).replayed,true);
-    assert.equal((await get()).items[0].cursor,committed.items[0].cursor,'reconciliation adds no second progress fact');
     server.child.kill('SIGTERM');assert.equal(await server.exited,0,server.errors());server=undefined;
     server=launch([directory,'--port','0'],entry,['--import','tsx']);origin=await listening(server);
-    const restarted=await get();assert.equal(restarted.items[0].cursor,committed.items[0].cursor);
+    const restarted=await get();
     assert.equal(restarted.artifacts.length,1,'QA restart reuses the fixed version');
-    assert.equal((await post()).status,200,'the original member/session and receipt survive QA restart');
+    assert.match(restarted.artifacts[0].content,/跨设备接续操作说明/);
     server.child.kill('SIGTERM');assert.equal(await server.exited,0,server.errors());server=undefined;
   } finally {
     if(server){server.child.kill('SIGKILL');await server.exited;}

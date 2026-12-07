@@ -77,6 +77,8 @@ export interface FrameConfig {
   sideHelp?: boolean;
   /** A code package's `client.mjs`: imported as an ES module, its default export mounts the page (instead of the bundle's factory). */
   module?: string;
+  /** Per-frame bootstrap secret closed over inside `startChild` before plugin scripts load (BLIND-22, C-05/C-08). */
+  interactionClaimSecret?: string;
   origin: string; bundle: string; assets: string[]; projectId: string; projectTitle: string; routePrefix: string; side: boolean; ownPathname?: string; ownHash?: string; page: unknown;
   storage: Record<"localStorage" | "sessionStorage", Record<string, string>>;
 }
@@ -173,7 +175,7 @@ export type FrameUp =
   | { type: "locate-text-result"; id: number; found: boolean }
   | ConnectionNeedUp | PackageInstallUp | ReturnUp | ComposerUp | SurfaceSlotUp
   | FrameRequest | ContextUp | PresentationMessage | { type: "ready" } | { type: "failed"; message: string }
-  | { type: "interaction" } | { type: "interaction-claim" } | { type: "modal"; open: boolean } | { type: "read-document"; id: number; object?: { id: string; surface: string }; input?: Readonly<Record<string, string>> }
+  | { type: "interaction" } | { type: "interaction-claim"; secret: string } | { type: "modal"; open: boolean } | { type: "read-document"; id: number; object?: { id: string; surface: string }; input?: Readonly<Record<string, string>> }
   | { type: "document-cancel"; id: number } | { type: "refresh-shell" }
   | { type: "context-intake"; intake_id: string; id: string; title: string; text: string; credential?: string }
   | { type: "copy"; id: number; text: string; credential?: string }

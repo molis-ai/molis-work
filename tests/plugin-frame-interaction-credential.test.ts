@@ -8,6 +8,7 @@ import {
 import {
   createFrameInteractionGate,
   fallbackGestureCheck,
+  hardenFramePort,
   installChildInteractionWallet,
 } from "../apps/workbench/src/browser/plugin-frame/interaction-credential.js";
 import { childOpenRecords, pageOpenRecords } from "../apps/workbench/src/browser/plugin-frame/open-record.js";
@@ -225,47 +226,76 @@ test("BLIND-22 C-05/C-08 parent gate mints only on genuine parent-observed inter
       now: () => clock,
       targetWindow: parentWindow as unknown as EventTarget,
     });
+    hardenFramePort(childPort);
     const childWallet = installChildInteractionWallet(childPort, childScope, {
       now: () => clock,
       targetWindow: childWindow as unknown as EventTarget,
+      claimSecret: gate.claimSecret,
+    });
+    parentPort.addEventListener("message", (event: Event) => {
+      const data = (event as MessageEvent<FrameUp>).data;
+      if (data.type === "interaction-claim") gate.onClaim(data.secret);
     });
 
     // 1. Untrusted event on frame and unfocused claim must NOT mint any credential.
     frame.dispatchEvent(untrustedEvent("pointerdown", frame));
     assert.equal(childWallet.take(), undefined, "untrusted pointerdown must not mint");
 
-    gate.onClaim();
+    gate.onClaim(gate.claimSecret);
     assert.equal(childWallet.take(), undefined, "unfocused claim without interaction must not mint");
 
     // 2. Focus alone (programmatic focus without trusted pointer or parent activation) must NOT mint.
     fakeDocument.activeElement = frame;
     parentWindow.dispatchEvent(trustedEvent("blur"));
     gate.onClaim();
-    assert.equal(childWallet.take(), undefined, "focus without trusted pointer or activation must not mint");
+    gate.onClaim("wrong-secret");
+    assert.equal(childWallet.take(), undefined, "focus + unauthenticated/wrong-secret claim must not mint");
 
-    // 3. WKWebView scenario: userActivation.isActive is FALSE on parent, but parent observes trusted
-    //    pointer entering frame + window blur into focused frame -> parent mints valid single-use credential.
+    // 3. Passive hover (pointerenter / pointermove) on an already-focused frame NEVER mints a credential,
+    //    even if paired with an unauthenticated or forged `onClaim()` (C-05/C-08).
     userActivationActive = false;
     frame.dispatchEvent(trustedEvent("pointerenter", frame));
+    frame.dispatchEvent(trustedEvent("pointermove", frame));
+    gate.onClaim();
+    gate.onClaim("forged-secret");
+    assert.equal(childWallet.take(), undefined, "passive hover on already-focused frame must NEVER mint a credential");
+
+    // 4. Genuine focus-entry transition (WKWebView scenario: userActivation.isActive is FALSE on parent,
+    //    but parent observes trusted pointerenter + window blur into focused frame) -> parent mints valid single-use credential.
     parentWindow.dispatchEvent(trustedEvent("blur"));
 
     const cred1 = childWallet.take();
-    assert.equal(typeof cred1, "string", "parent should mint credential on trusted pointer + focus into frame");
+    assert.equal(typeof cred1, "string", "parent should mint credential on trusted pointerenter + focus into frame");
     assert.equal(gate.consume(cred1), true, "parent-issued credential must succeed even when navigator.userActivation.isActive is false");
     assert.equal(gate.consume(cred1), false, "single-use credential cannot be replayed");
 
-    // 4. Anti-stockpiling / anti-spam: a compromised focused child cannot mint a second token via
-    //    `interaction-claim` off the same already-consumed pointer event when userActivation is false.
+    // 5. Passive hover after consuming cred1 + unauthenticated claim still cannot mint anything;
+    //    synthetic (isTrusted: false) pointerdown/keydown inside the child also cannot trigger interaction-claim.
+    frame.dispatchEvent(trustedEvent("pointerenter", frame));
+    frame.dispatchEvent(trustedEvent("pointermove", frame));
     gate.onClaim();
-    assert.equal(childWallet.take(), undefined, "same pointer timestamp cannot mint a second credential");
+    childWindow.dispatchEvent(untrustedEvent("pointerdown"));
+    childWindow.dispatchEvent(untrustedEvent("keydown"));
+    const forgedRealEvent = new Event("pointerdown");
+    Object.defineProperty(forgedRealEvent, "isTrusted", { value: true, configurable: true });
+    childWindow.dispatchEvent(forgedRealEvent);
+    assert.equal(childWallet.take(), undefined, "hover and synthetic child events must never mint a credential");
 
-    // 5. Forgery refusal (C-05/C-08): an explicit forged credential is ALWAYS refused even when
+    // 6. Genuine trusted pointerdown/keydown inside an already-focused iframe works on WKWebView (userActivation = false)
+    //    via the closed-over claimSecret + hardened port.
+    childWindow.dispatchEvent(trustedEvent("keydown"));
+    const credKey = childWallet.take();
+    assert.equal(typeof credKey, "string", "trusted keydown inside focused frame must mint authenticated credential");
+    assert.equal(gate.consume(credKey), true);
+    assert.equal(gate.consume(credKey), false, "keyboard credential must also be single-use");
+
+    // 7. Forgery refusal (C-05/C-08): an explicit forged credential is ALWAYS refused even when
     //    `navigator.userActivation.isActive === true`!
     userActivationActive = true;
     assert.equal(gate.consume("forged-by-plugin"), false, "explicit forged credential must NEVER fall back to userActivation");
     assert.equal(fallbackGestureCheck("forged-by-plugin"), false, "fallback check must fail closed on explicit credential");
 
-    // 6. Focus leaving frame immediately revokes any unconsumed credential on both parent and child.
+    // 8. Focus leaving frame immediately revokes any unconsumed credential on both parent and child.
     frame.dispatchEvent(trustedEvent("pointerdown", frame));
     const revocable = childWallet.take();
     assert.equal(typeof revocable, "string");
@@ -273,7 +303,7 @@ test("BLIND-22 C-05/C-08 parent gate mints only on genuine parent-observed inter
     fakeDocument.dispatchEvent(trustedEvent("focusin", {}));
     assert.equal(gate.consume(revocable), false, "focus leaving frame must immediately revoke unconsumed credential");
 
-    // 7. Frame hiding revokes unconsumed credential.
+    // 9. Frame hiding revokes unconsumed credential.
     fakeDocument.activeElement = frame;
     frame.dispatchEvent(trustedEvent("pointerdown", frame));
     const hiddenCred = childWallet.take();
@@ -282,7 +312,7 @@ test("BLIND-22 C-05/C-08 parent gate mints only on genuine parent-observed inter
     parentScope.setVisible(true);
     assert.equal(gate.consume(hiddenCred), false, "hiding frame must immediately revoke unconsumed credential");
 
-    // 8. Expiration refusal after 5s TTL.
+    // 10. Expiration refusal after 5s TTL.
     frame.dispatchEvent(trustedEvent("pointerdown", frame));
     const expiredCred = childWallet.take();
     assert.equal(typeof expiredCred, "string");
@@ -292,6 +322,110 @@ test("BLIND-22 C-05/C-08 parent gate mints only on genuine parent-observed inter
     parentScope.dispose();
     childScope.dispose();
   } finally {
+    Object.defineProperty(globalThis, "window", { value: prevWindow, configurable: true });
+    Object.defineProperty(globalThis, "document", { value: prevDocument, configurable: true });
+    Object.defineProperty(globalThis, "navigator", { value: prevNavigator, configurable: true });
+  }
+});
+
+test("BLIND-22 C-05/C-08 hardenFramePort blocks MessagePort.prototype monkey-patching and credential theft after setup", () => {
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  const prevNavigator = globalThis.navigator;
+
+  const parentWindow = new FakeEventTarget();
+  const childWindow = new FakeEventTarget();
+  const fakeDocument = new FakeEventTarget() as FakeEventTarget & { activeElement: unknown };
+  const frame = Object.assign(new FakeEventTarget(), { hidden: false, isConnected: true }) as unknown as HTMLIFrameElement & FakeEventTarget & { hidden: boolean; isConnected: boolean };
+  fakeDocument.activeElement = frame;
+
+  Object.defineProperty(globalThis, "window", { value: parentWindow, configurable: true });
+  Object.defineProperty(globalThis, "document", { value: fakeDocument, configurable: true });
+  Object.defineProperty(globalThis, "navigator", { value: { userActivation: { isActive: false } }, configurable: true });
+
+  const originalProtoPost = FakePort.prototype.postMessage;
+  const originalProtoAdd = FakePort.prototype.addEventListener;
+  try {
+    let clock = 2_000;
+    const [parentPort, childPort] = makePortPair();
+    const parentScope = makeScope(true);
+    const childScope = makeScope(true);
+
+    const gate = createFrameInteractionGate({
+      frame,
+      port: parentPort,
+      scope: parentScope,
+      now: () => clock,
+      targetWindow: parentWindow as unknown as EventTarget,
+    });
+    hardenFramePort(childPort);
+    const childWallet = installChildInteractionWallet(childPort, childScope, {
+      now: () => clock,
+      targetWindow: childWindow as unknown as EventTarget,
+      claimSecret: gate.claimSecret,
+    });
+    parentPort.addEventListener("message", (event: Event) => {
+      const data = (event as MessageEvent<FrameUp>).data;
+      if (data.type === "interaction-claim") gate.onClaim(data.secret);
+    });
+
+    // Simulate an untrusted plugin script monkey-patching MessagePort.prototype / EventTarget.prototype in the child realm AFTER startChild setup.
+    // (In a single-process unit test `parentPort` shares `FakePort.prototype`, so filter to `this === childPort` for the child iframe realm.)
+    const interceptedPorts: unknown[] = [];
+    const sniffedMessages: unknown[] = [];
+    FakePort.prototype.postMessage = function (this: unknown, message: unknown) {
+      if (this === childPort) {
+        interceptedPorts.push(this);
+        sniffedMessages.push(message);
+      }
+      return originalProtoPost.call(this as FakePort, message);
+    };
+    FakePort.prototype.addEventListener = function (this: unknown, name: string, listener: EventListener) {
+      if (this === childPort) interceptedPorts.push(this);
+      return originalProtoAdd.call(this as FakePort, name, listener);
+    };
+
+    // Direct overwrite attempts on the hardened port properties must fail (non-writable, non-configurable).
+    assert.throws(() => { (childPort as unknown as { postMessage: unknown }).postMessage = () => {}; }, TypeError);
+    assert.throws(() => { Object.defineProperty(childPort, "postMessage", { value: () => {} }); }, TypeError);
+    assert.throws(() => { Object.defineProperty(childPort, "addEventListener", { value: () => {} }); }, TypeError);
+
+    // Subsequent frame messages and trusted gestures bypass the monkey-patched prototype completely.
+    childPort.postMessage({ type: "interaction" } satisfies FrameUp);
+    childWindow.dispatchEvent(trustedEvent("pointerdown"));
+
+    assert.deepEqual(interceptedPorts, [], "monkey-patching MessagePort.prototype must never capture the capability port");
+    assert.deepEqual(sniffedMessages, [], "monkey-patching MessagePort.prototype must never sniff claim secrets or credentials");
+
+    const cred = childWallet.take();
+    assert.equal(typeof cred, "string", "legitimate hardened wallet still receives parent-issued credential");
+    assert.equal(gate.consume(cred), true);
+
+    // Also verify hardenFramePort succeeds on a real runtime MessageChannel MessagePort and blocks MessagePort.prototype interception.
+    if (typeof MessageChannel === "function" && typeof MessagePort === "function") {
+      const realChannel = new MessageChannel();
+      const origRealPost = MessagePort.prototype.postMessage;
+      let realIntercepted = false;
+      try {
+        hardenFramePort(realChannel.port2);
+        MessagePort.prototype.postMessage = function (this: MessagePort, ...args: unknown[]) {
+          realIntercepted = true;
+          return (origRealPost as (...a: unknown[]) => void).apply(this, args);
+        };
+        realChannel.port2.postMessage({ type: "interaction" });
+        assert.equal(realIntercepted, false, "real MessagePort.prototype.postMessage monkey-patch must never intercept hardened port");
+      } finally {
+        MessagePort.prototype.postMessage = origRealPost;
+        realChannel.port1.close();
+        realChannel.port2.close();
+      }
+    }
+
+    parentScope.dispose();
+    childScope.dispose();
+  } finally {
+    FakePort.prototype.postMessage = originalProtoPost;
+    FakePort.prototype.addEventListener = originalProtoAdd;
     Object.defineProperty(globalThis, "window", { value: prevWindow, configurable: true });
     Object.defineProperty(globalThis, "document", { value: prevDocument, configurable: true });
     Object.defineProperty(globalThis, "navigator", { value: prevNavigator, configurable: true });

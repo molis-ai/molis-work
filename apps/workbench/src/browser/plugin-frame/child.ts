@@ -40,7 +40,7 @@ import type { FrameStageWords } from "./language.js";
 import type { FrameConfig, FrameDown, FrameScope, FrameUp } from "./types.js";
 import { childComposer } from "./composer-child.js";
 import { childOpenRecords } from "./open-record.js";
-import { installChildInteractionWallet } from "./interaction-credential.js";
+import { hardenFramePort, installChildInteractionWallet } from "./interaction-credential.js";
 
 function bindStorage(port: MessagePort, config: FrameConfig): (area: "localStorage" | "sessionStorage", key: string, newValue: string | null) => void {
   const stores = new Map<"localStorage" | "sessionStorage", Map<string, string>>();
@@ -68,6 +68,7 @@ function bindStorage(port: MessagePort, config: FrameConfig): (area: "localStora
 
 /** The opaque child receives public presentation data and one capability port, never owner credentials. */
 export async function startChild(port: MessagePort, config: FrameConfig): Promise<void> {
+  hardenFramePort(port);
   const send = (message: FrameUp) => port.postMessage(message), fetchThroughPort = createFrameFetch(port, config.origin);
   // The frame keeps no read-out region of its own: what it has to say is said by the host page's one announcer. Set before the shared
   // page scripts run, so they find it and make no regions here.
@@ -79,7 +80,7 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
     root.hidden = false;
     const ui = globalThis.molisFrameUi(), scope = ui.mountPluginClient(document.body);
     if (!scope) throw new Error("Cannot mount plugin document");
-    const credentials = installChildInteractionWallet(port, scope);
+    const credentials = installChildInteractionWallet(port, scope, { claimSecret: config.interactionClaimSecret });
     const updateAppearance = frameAppearance(config.origin, config.appearance, scope);
     port.addEventListener("message", (event: MessageEvent<FrameDown>) => {
       const message = event.data;
@@ -130,7 +131,7 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
   const route = (path: string) => config.routePrefix + path;
   const ui = globalThis.molisFrameUi(), scope = ui.mountPluginClient(document.body);
   if (!scope) throw new Error("Cannot mount plugin document");
-  const credentials = installChildInteractionWallet(port, scope);
+  const credentials = installChildInteractionWallet(port, scope, { claimSecret: config.interactionClaimSecret });
   const shelfCalls = new Map<number, (value: unknown) => void>();
   let shelfSeq = 0;
   if (config.pluginId === "system.shelf" && settingsSlot) {

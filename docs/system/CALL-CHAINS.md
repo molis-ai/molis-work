@@ -443,7 +443,7 @@ B9 其余三组的写入已接入动作，见 §10.1.1；插件创作台一组�
 | # | 环节 | 归谁 | 输入 → 输出 | 身份与权限 | 失败时 | 事件与记录 |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 绑定 | `horizontal/observation/src/service.ts` 的 `sink(service)`：一件事开始时（一轮运行、一次唤醒、一次连接器拉取）`bind(origin)` | 调用上下文或 `ObservationBackgroundOrigin` → 记录器 | 主人是 `service:<name>`，事实必须以该服务的前缀开头，否则按行记 `fact_not_owned`；服务没装配就什么也不记 | 绑定与记录不抛、不等、不读库 | 队列 |
-| 2 | 接入点 | `horizontal/agent-host` 的运行投影（`prologue-run-store`／`prologue-run-observation`）、`apps/local-host/src/observation-host.ts` 的 `scheduleWakeupRecords`、`apps/local-host/src/connector-source-pull.ts` 的 `recordPull`（断线也记失败）、`apps/local-host/src/assistant/assistant-work-records.ts`、`apps/local-host/src/observation-grants.ts` 的 `recordGrantChanges`（无运行层时直接开 Home 库） | 运行事件、唤醒、拉取、面板写入、授权变化 → `agent.*`、`scheduler.wakeup`、`connections.pull`、`assistant.work`、`grants.*` | 身份在绑定时固定；Prologue 的事件晚于发起动作回来也不丢；来源范围只由宿主入口用 `withObservationSource` 给 | 记录器故障不回传业务；插件上报失败由插件吞掉，业务照常 | 见 `horizontal/observation/src/coverage-plan.ts` |
+| 2 | 接入点 | `horizontal/agent-host` 的运行投影（`prologue-run-store`／`prologue-run-observation`）、`apps/local-host/src/partition-observation.ts` 的 `dueWakeupRecord`、`apps/local-host/src/connector-source-pull.ts` 的 `recordPull`（断线也记失败）、`apps/local-host/src/assistant/assistant-work-records.ts`、`apps/local-host/src/observation-grants.ts` 的 `recordGrantChanges`（无运行层时直接开 Home 库） | 运行事件、到期唤醒、拉取、面板写入、授权变化 → `agent.*`、`scheduler.due_wakeup`、`connections.pull`、`assistant.work`、`grants.*` | 身份在绑定时固定；Prologue 的事件晚于发起动作回来也不丢；来源范围只由宿主入口用 `withObservationSource` 给 | 记录器故障不回传业务；插件上报失败由插件吞掉，业务照常 | 见 `horizontal/observation/src/coverage-plan.ts` |
 
 ### 12.3 链 C：外壳与插件 → `observation.report@1` → 采集层
 

@@ -16,11 +16,13 @@ import { seedDemoGoals } from "./fixtures/demo-seed.js";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { GOALS_PLUGIN_ID, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";
-import { fixtureApprovals } from "./fixtures/goal-application.js";
+import { fixtureApprovals, partitionGoalsStoreFor } from "./fixtures/goal-application.js";
+import type { LocalSqliteStorage } from "@molis-ai/molis-work-storage";
 import { pluginLegalSql } from "./fixtures/plugin-legal-sql.js";
 
 async function fixture(name: string): Promise<{
   store: LocalProjectDatabase;
+  goalsStore: LocalSqliteStorage;
   governance: GovernanceCollaborationModule;
   approvals: ReturnType<typeof fixtureApprovals>;
   dispose(): void;
@@ -29,16 +31,18 @@ async function fixture(name: string): Promise<{
   const databasePath = join(directory, "molis-work.sqlite");
   await seedDemoGoals(databasePath);
   const store = new LocalProjectDatabase(databasePath);
+  const goalsStore = partitionGoalsStoreFor(store) ?? store;
   const clock = () => "2026-09-02T00:00:00.000Z";
-  const approvals = fixtureApprovals(store, () => new Date(clock()));
+  const approvals = fixtureApprovals(store, () => new Date(clock()), goalsStore);
   const governance = new GovernanceCollaborationModule({
     ...approvals,
-    db: pluginLegalSql(store).governance,
+    db: pluginLegalSql(store, goalsStore).governance,
     journal: store,
     now: clock,
   });
   return {
     store,
+    goalsStore,
     governance,
     approvals,
     dispose: () => {
@@ -49,7 +53,7 @@ async function fixture(name: string): Promise<{
 }
 
 test("Governance decision provenance and target-owner materialization share one rollback boundary", async () => {
-  const { store, governance, approvals, dispose } = await fixture("decisions");
+  const { store, goalsStore, governance, approvals, dispose } = await fixture("decisions");
   try {
     // W5-08-MOD-01/02: only business services are public; their transaction still owns both effects below.
     assert.equal("GovernanceRepository" in governanceExports, false);
@@ -93,7 +97,7 @@ test("Governance decision provenance and target-owner materialization share one 
       updated_at: "2026-09-02T00:00:00.000Z",
     });
     // The board has no name any more; its update time stands in for "a write by another owner in the same transaction".
-    const beforeUpdatedAt = (store.db.prepare("SELECT updated_at FROM boards WHERE id = 1")
+    const beforeUpdatedAt = (goalsStore.db.prepare("SELECT updated_at FROM boards WHERE id = 1")
       .get() as { updated_at: string }).updated_at;
     const decision = {
       decision_id: "goal-tree-decision-module-test",
@@ -122,7 +126,7 @@ test("Governance decision provenance and target-owner materialization share one 
           proposal_id: proposalId, item_id: itemId, state: "applied",
           materialized_objects: decision.materialized_objects, updated_at: decision.created_at,
         });
-        store.db.prepare("UPDATE boards SET updated_at = ? WHERE id = 1").run(time);
+        goalsStore.db.prepare("UPDATE boards SET updated_at = ? WHERE id = 1").run(time);
         complete();
       }));
     const history = projectReviewDecisions(store.db, DEMO_PROJECT_ID);
@@ -131,7 +135,7 @@ test("Governance decision provenance and target-owner materialization share one 
     assert.equal(history.count(), historyBefore);
     assert.equal(governance.query.getGoalTreeProposal(DEMO_PROJECT_ID, proposalId)?.decisions.length, 0);
     assert.equal(governance.query.getGoalTreeProposal(DEMO_PROJECT_ID, proposalId)?.items[0]?.state, "pending");
-    assert.equal((store.db.prepare("SELECT updated_at FROM boards WHERE id = 1")
+    assert.equal((goalsStore.db.prepare("SELECT updated_at FROM boards WHERE id = 1")
       .get() as { updated_at: string }).updated_at, beforeUpdatedAt);
 
     materialize("materialized", () => undefined);
@@ -209,10 +213,10 @@ function insertProposalWithItem(store: LocalProjectDatabase, governance: Governa
 }
 
 test("RAC-1266: an unreadable proposal item baseline stops the proposal read instead of reading as no versions", async () => {
-  const { store, governance, dispose } = await fixture("unreadable-baseline");
+  const { store, goalsStore, governance, dispose } = await fixture("unreadable-baseline");
   try {
     const { proposalId, itemId } = insertProposalWithItem(store, governance, "unreadable-baseline");
-    store.db.prepare("UPDATE goal_tree_proposal_items SET baseline_versions_json = ? WHERE item_id = ?").run('{"unreadable":', itemId);
+    goalsStore.db.prepare("UPDATE goal_tree_proposal_items SET baseline_versions_json = ? WHERE item_id = ?").run('{"unreadable":', itemId);
     capturedGovernanceRead(() => governance.query.getGoalTreeProposal(DEMO_PROJECT_ID, proposalId));
   } finally { dispose(); }
 });
@@ -233,11 +237,11 @@ test("RAC-1267: an unreadable trusted decision record stops the decision read", 
 });
 
 test("RAC-1269: the unreadable-record error never repeats the stored proposal text", async () => {
-  const { store, governance, dispose } = await fixture("unreadable-marker");
+  const { store, goalsStore, governance, dispose } = await fixture("unreadable-marker");
   try {
     const marker = "RAC-1269-governance-marker";
     const { proposalId, itemId } = insertProposalWithItem(store, governance, "unreadable-marker");
-    store.db.prepare("UPDATE goal_tree_proposal_items SET baseline_versions_json = ? WHERE item_id = ?").run(`{"${marker}":`, itemId);
+    goalsStore.db.prepare("UPDATE goal_tree_proposal_items SET baseline_versions_json = ? WHERE item_id = ?").run(`{"${marker}":`, itemId);
     const error = capturedGovernanceRead(() => governance.query.getGoalTreeProposal(DEMO_PROJECT_ID, proposalId));
     assert.doesNotMatch(error.message, new RegExp(marker));
     assert.doesNotMatch(JSON.stringify(error.details ?? null), new RegExp(marker));

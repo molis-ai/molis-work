@@ -104,6 +104,8 @@ test("context_resolve shows Goals' own pick as the focus and writes no Session",
     const views = await host.inspectActions({ actor_id: "runtime:codex", audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:codex" }, project_id: project.project_id, permissions: [] }, molisWorkHostProjectReference(connection));
     const viewOf = (definition: { capability_id: string }) => views.find(view => view.capability_id === definition.capability_id)!;
     await served.grant("runtime:codex", project.project_id, [projectGuidanceActions.read, goalsActions.list].map(viewOf));
+    // BLIND-14 (User 12-06): turning on the space switch (`client:use`) defaults reads open; turn off resumeSummary explicitly to verify C7.
+    await served.revoke("runtime:codex", project.project_id, [viewOf(goalsActions.resumeSummary)]);
     const resolve = async () => JSON.parse(await runtime!.callTool("molis_work_v1_context_resolve", {}));
     const goals = (value: { resume: { sections: Array<{ plugin_id: string; focus: { subject: { id: string }; url: string } }> } }) =>
       value.resume.sections.find(section => section.plugin_id === "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891")!;

@@ -6,7 +6,7 @@ import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host";
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { type Server } from 'node:http';
-import {mkdtempSync,mkdirSync,readFileSync,rmSync,existsSync,unlinkSync,writeFileSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,readFileSync,realpathSync,rmSync,existsSync,unlinkSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -24,7 +24,7 @@ const run=promisify(execFile);
 
 // ASR-02/03/06: shipped process entrypoints attach through the installation's existing native proof, never a disk account selector.
 test('ASR-02/03/06 shipped stdio and CLI explicitly connect current A/B/A while old process credentials remain refused',async()=>{
- const home=mkdtempSync(join(tmpdir(),'account-process-'));
+ const home=realpathSync(mkdtempSync(join(tmpdir(),'account-process-')));
  let user='alice',authOrigin='';
  const peer=accountPeer(()=>user),auth=peer.server;
  authOrigin=await listen(auth);
@@ -94,7 +94,7 @@ test('ASR-02/03/06 shipped stdio and CLI explicitly connect current A/B/A while 
   await login('bob');const b=(await json('/api/settings/projects',{display_name:'Bob process project',user_confirmed:true})).project;await request('/projects/'+b.project_id);
   assert.equal((await oldA.callTool({name:'molis_work_v1_context_list_projects',arguments:{}})).isError,true);
   assert.equal((await previousInstall()).status, 403, 'after switching, the original installation attachment can no longer preview');
-  await assert.rejects(cli(['plugin', 'install', packageFile, a.project_id, '--confirm']),
+  await assert.rejects(cli(['plugin', 'install', packageFile, a.project_id]),
    (error: unknown) => error instanceof Error && 'stderr' in error
     && JSON.parse(String(error.stderr).trim().split('\n').at(-1)!).code === 'actions.scope_mismatch',
    'a fresh CLI attaches to B and cannot install in the real project owned by A');

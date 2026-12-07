@@ -5,6 +5,7 @@ import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { createPermissionService, memoryPermissionDatabase } from "@molis-ai/molis-work-service-permissions";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { MCP_FIXTURE } from "./fixtures/mcp-notes-server.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -89,9 +90,11 @@ test("APR-07/08/11: a real MCP pipe reuses an exact work authorization after res
     assert.ok(tool, "the real selected MCP tool is declared");
     return cogniaScriptedResponse({ name: tool.name, input: { note } });
   });
+  const permissionDb = memoryPermissionDatabase();
+  const permissions = createPermissionService({ database: permissionDb.database, host: { enabled: () => true, holdsPermission: () => false, pathFloor: () => undefined } });
   const open = async () => {
     const queue = new AgentReviewQueue();
-    const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "776eb538-0266-4b26-93f6-9903c3f26ad4", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+    const adapter = await createPrologueNodeAdapter({ permissions, boardPermission: sameProjectBoards, app: { appId: "776eb538-0266-4b26-93f6-9903c3f26ad4", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
       checks: { holdWorkspaceDirectory: async (project, path) => {
         assert.deepEqual([project, path], [owner.project_id, root]);
         const identity = directoryGeneration;
@@ -106,7 +109,7 @@ test("APR-07/08/11: a real MCP pipe reuses an exact work authorization after res
     return { adapter, queue };
   };
   let { adapter, queue } = await open();
-  t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
+  t.after(async () => { await adapter.close(); permissionDb.close(); await rm(root, { recursive: true, force: true }); });
   const saved = await adapter.mcpLibrary!.save(owner, { expected_version: 0, label: "Original pipe", enabled: true, transport: "stdio", timeout_ms: 5000,
     directory, executable: "node", argv: ["notes.mjs"] });
   await adapter.mcpLibrary!.control(owner, saved.id, "connect");
@@ -159,13 +162,22 @@ test("APR-07/08/11: a real MCP pipe reuses an exact work authorization after res
 
   await adapter.mcpLibrary!.control(owner, saved.id, "disconnect");
   directoryAvailable = true; note = "Exact note";
+  // Decision 70 / D-22 + P3b: adding an optional schema parameter does not revoke an exact delegation on the same tool.
   await writeFile(script, MCP_FIXTURE.replace("note:{type:'string'}", "note:{type:'string'},category:{type:'string'}"));
+  await adapter.mcpLibrary!.control(owner, saved.id, "connect");
+  run = await start(); await settled(run.ref);
+  assert.deepEqual(await notes(), ["Exact note", "Exact note", "Exact note"], "optional schema parameter preserves the exact delegation");
+
+  // S-run-command-dispatch: a different tool identity never inherits the old decision.
+  await adapter.mcpLibrary!.control(owner, saved.id, "disconnect");
+  await writeFile(script, MCP_FIXTURE.replace("name:'record_review_note'", "name:'record_review_note_v2'"));
   await adapter.mcpLibrary!.control(owner, saved.id, "connect");
   run = await start(); const changedTool = await pending(run.ref.run_id);
   const current = queue.exactPermission(changedTool.review_id, changedTool.reference.version);
   assert.ok(current?.scope.kind === "mcp-exact");
+  assert.notEqual(current.scope.tool, candidate.scope.tool);
   assert.notEqual(current.scope.tool_digest, candidate.scope.tool_digest);
-  assert.deepEqual(await notes(), ["Exact note", "Exact note"], "new tool shape never inherits the old decision");
+  assert.deepEqual(await notes(), ["Exact note", "Exact note", "Exact note"], "new tool never inherits the old decision");
   await adapter.control(run.ref, { kind: "stop" }); await settled(run.ref);
 
   await adapter.mcpLibrary!.control(owner, saved.id, "disconnect");
@@ -180,7 +192,7 @@ test("APR-07/08/11: a real MCP pipe reuses an exact work authorization after res
   await writeFile(release, "");
   await until(async () => { await queue.refresh(owner.project_id); return queue.receipt(late.review_id)?.effect_uncertain || undefined; }, "late response should leave the sent request awaiting reconciliation");
   assert.ok(modelInputs.every(body => !body.includes("Saved one note: Late reply")), "the revoked result never reaches the model");
-  assert.deepEqual(await notes(), ["Exact note", "Exact note", "Late reply"], "the original effect was sent once and was not replayed");
+  assert.deepEqual(await notes(), ["Exact note", "Exact note", "Exact note", "Late reply"], "the original effect was sent once and was not replayed");
   directoryAvailable = true;
   await assert.rejects(start(), { code: "agent.session_busy" });
 });

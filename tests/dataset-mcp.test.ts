@@ -34,7 +34,9 @@ test("W5-01-DATASET-02: Dataset standard MCP preserves tables and publications a
   const readsOnly = (view: ActionView) => view.action.permissions.every(permission => permission === "dataset:read");
   await web!.grant("writer", a.project_id, await datasetViews("writer", a.project_id));
   await web!.grant("second-writer", a.project_id, await datasetViews("second-writer", a.project_id));
-  await web!.grant("reader", a.project_id, (await datasetViews("reader", a.project_id)).filter(readsOnly));
+  const readerViews = await datasetViews("reader", a.project_id);
+  await web!.grant("reader", a.project_id, readerViews.filter(readsOnly));
+  await web!.revoke("reader", a.project_id, readerViews.filter(view => !readsOnly(view)));
   await web!.grant("other", b.project_id, await datasetViews("other", b.project_id));
 
   type Tool = ReturnType<typeof createActionMcpPorts>;

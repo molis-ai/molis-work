@@ -1,7 +1,7 @@
 import { isIrreversible, type ActionCallContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  capability, subjectKeyOf, type CallPrincipal, type PermissionCaller, type PermissionDecision, type PermissionGrantRecord, type PermissionScope,
-  type UnifiedPermissionService,
+  capability, permissionScopeKey, subjectKeyOf, type CallPrincipal, type PermissionCaller, type PermissionDecision, type PermissionGrantRecord,
+  type PermissionScope, type PermissionScopeKey, type UnifiedPermissionService,
 } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { mcpErrors } from "./mcp-errors.js";
 
@@ -61,19 +61,50 @@ export function clientCheck(service: Pick<UnifiedPermissionService, "check"> | u
     capability: capability.action(view.capability_id), effect: view.action.effect });
 }
 
+/** Permission service surface used by MCP call authorization, including optional synchronous revocation-epoch fencing (`C-09`). */
+export type McpPermissionService = Pick<UnifiedPermissionService, "check"> & {
+  readonly revocationEpoch?: () => number;
+  readonly revokedSince?: (epoch: number, scopeKey: PermissionScopeKey, subjectKey: string, capability: string) => boolean;
+};
+
+/** In-flight call fence captured at acceptance so a mid-flight revoke + same-value regrant never revives an already-revoked call (`C-09`). */
+export interface McpRevocationFence {
+  readonly service: McpPermissionService;
+  readonly epoch: number;
+}
+
+export function captureMcpRevocationFence(service: McpPermissionService | undefined): McpRevocationFence | undefined {
+  return service?.revocationEpoch ? { service, epoch: service.revocationEpoch() } : undefined;
+}
+
+function revokedSinceAcceptance(fence: McpRevocationFence | undefined, service: McpPermissionService | undefined, caller: ActionCallContext, view: ActionRow): boolean {
+  if (!fence || !service || service !== fence.service || !service.revokedSince) return false;
+  const scope = clientActionScope(view, caller);
+  if (!scope) return false;
+  const subjectKey = clientSubjectKey(caller.actor_id);
+  if (service.revokedSince(fence.epoch, permissionScopeKey(scope), subjectKey, capability.action(view.capability_id))) return true;
+  if (!isHostAgentClient(caller.actor_id) && caller.project_id) {
+    const spaceScope = permissionScopeKey({ kind: "partition", partitionId: caller.project_id });
+    if (service.revokedSince(fence.epoch, spaceScope, subjectKey, capability.clientUse)) return true;
+  }
+  return false;
+}
+
 /** The client's calls take what the permission service allows now: the actions it may call and the permissions they carry. */
-export function resolveMcpActionContext(caller: ActionCallContext, catalog: readonly ActionRow[], service: Pick<UnifiedPermissionService, "check"> | undefined): ActionCallContext {
+export function resolveMcpActionContext(caller: ActionCallContext, catalog: readonly ActionRow[], service: McpPermissionService | undefined,
+  fence?: McpRevocationFence): ActionCallContext {
   const accepted = catalog.filter(view => view.action.audiences.includes(caller.audience === "agent" ? "agent" : "mcp")
     && (!view.provider.project_id || view.provider.project_id === caller.project_id)
-    && (openByDefault(view) || clientCheck(service, caller, view).verdict === "allow"));
+    && (openByDefault(view) || (!revokedSinceAcceptance(fence, service, caller, view) && clientCheck(service, caller, view).verdict === "allow")));
   return { ...caller, permissions: [...new Set(accepted.flatMap(view => view.action.permissions))],
     allowed_actions: accepted.map(view => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id })),
   };
 }
 
-/** Refuses an action the client may not call now (its switch off, the action turned off, or a send or deletion not allowed). */
-export function assertMcpActionAuthority(caller: ActionCallContext, catalog: readonly ActionRow[], service: Pick<UnifiedPermissionService, "check"> | undefined, reference: ActionReference): void {
-  const allowed = resolveMcpActionContext(caller, catalog, service).allowed_actions ?? [];
+/** Refuses an action the client may not call now (its switch off, the action turned off, revoked mid-flight, or a send or deletion not allowed). */
+export function assertMcpActionAuthority(caller: ActionCallContext, catalog: readonly ActionRow[], service: McpPermissionService | undefined,
+  reference: ActionReference, fence?: McpRevocationFence): void {
+  const allowed = resolveMcpActionContext(caller, catalog, service, fence).allowed_actions ?? [];
   if (!allowed.some(item => item.capability_id === reference.capability_id && item.version === reference.version
     && (!reference.provider_id || item.provider_id === reference.provider_id))) {
     throw mcpGrantErrors.action_revoked("这个客户端现在不能用这项能力：请在设置 › 对外接入里打开它在本空间的开关，或允许这项能力");

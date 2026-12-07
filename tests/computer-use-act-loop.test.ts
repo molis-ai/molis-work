@@ -72,6 +72,7 @@ test("a desktop step returns the tree from after it, and a stale coordinate is n
   assert.match(fresh.tree, /保存/);
   assert.equal(fresh.model_image, undefined);
 
+  // Decision 70 / C-07 (5a30681bef): the artificial 10s observation TTL is gone; coordinates remain valid until the window or node changes.
   let clock = 0;
   const calls: Call[] = [];
   const context = desk({ now: () => clock, calls });
@@ -79,8 +80,9 @@ test("a desktop step returns the tree from after it, and a stale coordinate is n
   await observeSurface(driver.surface(), "accessibility-tree", TEST_CONTEXT);
   clock = 10_001;
   calls.length = 0;
-  await assert.rejects(() => performSurface(driver.surface(), click(), TEST_CONTEXT), /重新观察/);
-  assert.equal(calls.some(call => call.op === "input.pointer"), false);
+  const later = await performSurface(driver.surface(), click(), TEST_CONTEXT) as HostSurfaceActReceipt;
+  assert.match(later.tree, /保存/);
+  assert.equal(calls.some(call => call.op === "input.pointer"), true);
 });
 
 test("a node id is resolved on the tree read at injection, before the landing check", async () => {

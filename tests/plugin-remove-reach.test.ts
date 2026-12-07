@@ -133,17 +133,25 @@ test("PSD-01 taking out any one built-in plugin leaves the Home page, the projec
     return { id, view, input };
   });
   const runtimeId = "runtime:psd-01", agentId = "agent:prologue";
+  for (const clientId of [runtimeId, agentId]) {
+    await home.grant(clientId, project.project_id, [...probes.map(probe => probe.view), pagesActions.list, pagesActions.create]);
+  }
   const ownerBound = new Set<string>();
-  for (const { id, view } of probes) {
-    for (const clientId of [runtimeId, agentId]) {
-      try { await home.grant(clientId, project.project_id, [view]); }
-      catch (error) {
-        assert.equal((error as { code?: string }).code, "actions.owner_mismatch", id + ": " + String(error));
+  const allPermissions = [...new Set(probes.flatMap(probe => probe.view.action.permissions))];
+  for (const clientId of [runtimeId, agentId]) {
+    const inspected = await home.host.inspectActions({
+      actor_id: clientId, project_id: project.project_id,
+      audience: clientId === agentId ? "agent" : "mcp",
+      principal: clientId === agentId ? { kind: "agent", agent_id: "prologue" } : { kind: "mcp_client", client_id: clientId },
+      permissions: allPermissions,
+    }, project.reference);
+    for (const { id, view } of probes) {
+      const found = inspected.find(row => row.capability_id === view.capability_id && row.provider.provider_id === view.provider.provider_id);
+      if (found && !found.availability.available && found.availability.code === "actions.owner_mismatch") {
         ownerBound.add(clientId + "/" + id);
       }
     }
   }
-  for (const clientId of [runtimeId, agentId]) await home.grant(clientId, project.project_id, [pagesActions.list, pagesActions.create]);
   const engine = ensureSystemAgentService(home.host, home.home);
   const { store } = assistantServiceFor({ localHost: home.host, homeDirectory: home.home, agentHost: engine.agentHost,
     agentReady: () => engine.ready, projectTitle: async () => project.display_name, pages: enabled });

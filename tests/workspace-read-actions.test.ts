@@ -62,16 +62,16 @@ test("project folders are readable through one action id by the person and by ex
   const gitRef = { capability_id: git.capability_id, version: git.version, provider_id: git.provider.provider_id };
   const plan = { workspace_id: workspace.workspace_id, path: ["docs", "plan.md"], kind: "text" };
   await assert.rejects(reader.client.invoke(reader.caller, fileRef, plan), { code: "mcp.action_revoked" });
-  // The grant goes through the access settings, which check what the client could really use: a read the Host reports unavailable is refused, and nothing is saved.
+  // User 12-06 §5.8: enabling an action skips availability pre-check (grant saves cleanly), while call time still enforces availability.
   reading = false;
-  await assert.rejects(home.grant("client-reader", project.project_id, [file]), { status: 400, code: "fixture.reads_offline" });
-  assert.deepEqual((await readMcpActionAccess(home.web, { clientId: "client-reader", projectId: project.project_id })).grants, [], "a refused grant leaves no record");
-  await assert.rejects(reader.client.invoke(reader.caller, fileRef, plan), { code: "mcp.action_revoked" });
-  reading = true;
   await home.grant("client-reader", project.project_id, [file]);
+  await assert.rejects(reader.client.invoke(reader.caller, fileRef, plan), { code: "fixture.reads_offline" });
+  reading = true;
   const read = await reader.client.invoke(reader.caller, fileRef, plan) as { text: string };
   assert.match(read.text, /发布计划/);
-  await assert.rejects(reader.client.invoke(reader.caller, gitRef, { workspace_id: workspace.workspace_id, kind: "summary" }), { code: "mcp.action_revoked" }, "a grant for file reads does not open Git");
+  // BLIND-14 (User 12-06): turning on the space switch defaults reads open; turning off git explicitly still refuses it (`C-09`).
+  await home.revoke("client-reader", project.project_id, [git]);
+  await assert.rejects(reader.client.invoke(reader.caller, gitRef, { workspace_id: workspace.workspace_id, kind: "summary" }), { code: "mcp.action_revoked" }, "turning off Git refuses Git while keeping file reads");
 
   // The Host's own call has no second door to the same read: an id with no registered action is missing.
   await assert.rejects(host.actionClient(reference).invoke(hostOwnCall(reference), { capability_id: "projects.workspace.file.read.v1", version: 1, operation: "query" } as ActionDefinition,

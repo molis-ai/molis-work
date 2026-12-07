@@ -14,7 +14,8 @@ import { openServerDatabase, Identity, ServerEvents, ContinuityService, startSer
 import type { ActionFactory } from "@molis-ai/molis-work-module-local-collab";
 import { restoreWorkAssets, readRestoredAssets } from "@molis-ai/molis-work-app-local-host";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
-import { GoalProjectApplication } from "./fixtures/goal-application.js";
+import { writeProjectRoot } from "@molis-ai/molis-work-module-projects";
+import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 
 class Client {
   cookie="";
@@ -33,15 +34,16 @@ test("real Goal/Artifact actions survive phone retry, two members, revocation, r
   let host=new MolisWorkLocalHost({homeDirectory:directory,membersWithoutCatalog:"every shipped plugin",completeText:null});
   const projectId='shared-project',goalId='PHONE-GOAL';
   const dbPath=join(directory,'project.sqlite');
-  const db=new LocalProjectDatabase(dbPath),app=new GoalProjectApplication(db);
-  app.initializeBoard({project_id:projectId,actor_id:'desktop',idempotency_key:'init'});
-  app.goalEvents.createIntent({project_id:projectId,actor_id:'desktop',idempotency_key:'seed-goal',goal_id:goalId,title:'完成真实接续',outcome:'手机记录后桌面继续'});
-  app.goalEvents.createIntent({project_id:projectId,actor_id:'desktop',idempotency_key:'private-goal',goal_id:'PRIVATE',title:'私人目标不得出现在共享响应'});
+  const db=new LocalProjectDatabase(dbPath);
+  writeProjectRoot(db.db,projectId,new Date().toISOString());
   installProducers(db.db,{plugin_id:'3fcbfd13-5353-4ea8-8119-111e4bff3529',artifact_types:['io.test.document']});
   openProjectVersionStores(db).artifacts.commands.registerVersion({...pinnedArtifact('操作说明'),project_id:projectId,artifact_id:'shared-artifact',version:2,actor_id:'desktop',artifact_type_id:'io.test.document',schema_version:1,
     producer:{plugin_id:'3fcbfd13-5353-4ea8-8119-111e4bff3529',binding_signature:'original'},content:{kind:'inline',payload:{content:'实际固定成果正文'}},metadata:{title:'操作说明',source_path:'/private/home/never-export'},scope:'team_project',team_share_authorized:true});
   db.close();
   const ref=molisWorkHostProjectReference({projectId,databasePath:dbPath});
+  const seedClient=host.actionClient(ref),seedOwner={actor_id:'desktop',project_id:projectId,audience:'user' as const,principal:{kind:'human' as const,entry:'workbench' as const},permissions:['goals:read','goals:write']};
+  await seedClient.invoke(seedOwner,goalsActions.create,{goal_id:goalId,title:'完成真实接续',outcome:'手机记录后桌面继续',idempotency_key:'seed-goal'});
+  await seedClient.invoke(seedOwner,goalsActions.create,{goal_id:'PRIVATE',title:'私人目标不得出现在共享响应',idempotency_key:'private-goal'});
   let drop=false,hold:Promise<void>|null=null,entered:()=>void=()=>{};
   const factory:ActionFactory=({projectId,memberId,validate,signal})=>{
     const client=host.actionClient(ref);

@@ -3,7 +3,8 @@ import type { PluginInstanceRecord, PluginManifest } from '@molis-ai/molis-work-
 import { type PluginConsentRecord, type PluginInstalledView, type PluginJobView, type PluginPendingDefaultSource, type PluginPermissionView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { systemOutputSource } from '@molis-ai/molis-work-contracts/platform/project-materials';
 import { consentSubject, type PluginConsentLedger } from '@molis-ai/molis-work-plugin-runtime';
-import { isInstalledPackage, isPendingUninstall } from './installed-release.js';
+import { hasStoredPackage, isPendingUninstall } from './installed-release.js';
+import { builtinPluginByManifestId } from './plugin-registry.js';
 import { pluginTextOwner, resolveManifestText, type ManifestTextResolver } from '@molis-ai/molis-work-plugin-sdk/ui';
 
 /** One installation of a project or of the Home, the Manifest it was installed with (undefined when that cannot be read), and why it is not running when its plugin host knows. */
@@ -13,7 +14,7 @@ export interface InstalledPluginEntry { record: PluginInstanceRecord; manifest: 
 
 /** A sandbox row's uninstall target, and the first data choice of an uninstall whose clean-up has not finished (BL-915). */
 function uninstallFields(record: PluginInstanceRecord): Pick<PluginInstalledView, 'uninstall_target' | 'pending_keep_data'> {
-  if (!isInstalledPackage(record)) return {};
+  if (!hasStoredPackage(record)) return {};
   const uninstall_target = { install_id: record.install_id, installation_generation: record.installation_generation, manifest_digest: record.manifest_digest };
   return { uninstall_target, ...isPendingUninstall(record) ? { pending_keep_data: record.retain_private_data } : {} };
 }
@@ -39,7 +40,7 @@ export const jobViews = (manifest: PluginManifest): PluginJobView[] =>
  * agreement through the settings door takes only a bundled plugin's own declaration), each named by its complete current subject.
  */
 export function pendingDefaultSources(record: PluginInstanceRecord, manifest: PluginManifest | undefined, consents: readonly PluginConsentRecord[]): PluginPendingDefaultSource[] {
-  if (!manifest || isInstalledPackage(record)) return [];
+  if (!manifest || hasStoredPackage(record) || !builtinPluginByManifestId(record.plugin_id)) return [];
   return (manifest.ports?.inputs ?? []).flatMap(input => {
     const source = input.default_source, system = source ? systemOutputSource(source.plugin_id) : undefined;
     if (!source || !system) return [];

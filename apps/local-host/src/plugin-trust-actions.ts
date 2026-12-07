@@ -11,7 +11,7 @@ import { homeIntegrationRegistry } from "./integration-registry.js";
 import { HomeConsentLedger } from "./home-plugin-store.js";
 import { controlPackageInProject, installationPresentationCatalog, installedHomePlugins, installedPluginsInProject, installPackageInProject, personalSpacePlugins, reloadInstalledPackageInProject, repairInstalledPackage, type ProjectPluginHost } from "./project-plugin-ports.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
-import { isInstalledPackage } from "./installed-release.js";
+import { hasStoredPackage } from "./installed-release.js";
 import { PLUGIN_INSTALL_PROVIDER_ID, pluginInstallDefinitions, pluginInstallHandlers } from "./plugin-install-actions.js";
 import { PluginInstallService } from "./plugin-install-service.js";
 import { SkillImportService, localSkillScan, type SkillImportPorts } from "./skill-import.js";
@@ -48,7 +48,7 @@ function skillPackagePorts(home: string, source: ProjectPluginHost, install: Plu
     preview: (input, who, caller) => install.preview({ bundle: { payload: completeContentPackagePayload(input, { publisher_id: LOCAL_PUBLISHER_ID }) } }, who, caller),
     installed: async (pluginId, scope, projectId) => {
       const rows = scope === "home" ? installedHomePlugins(home) : await installedPluginsInProject(source, projectId);
-      const row = rows.find(({ record }) => record.plugin_id === pluginId && record.state !== "uninstalled" && isInstalledPackage(record));
+      const row = rows.find(({ record }) => record.plugin_id === pluginId && record.state !== "uninstalled" && hasStoredPackage(record));
       return row && packages.load(pluginId, row.record.package_digest).packaged;
     },
     activeScenes: (scope, projectId, locale) => activeScopeSkillScenes(source, scope === "home" ? null : projectId, locale) };

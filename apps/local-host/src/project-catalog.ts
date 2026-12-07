@@ -12,7 +12,7 @@ import { BUILTIN_PLUGIN_REGISTRY, builtinPluginByManifestId } from "./plugin-reg
 import { readPluginRuntimeRecords } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { withReadOnlyHomePluginStore } from "./home-plugin-store.js";
-import { isInstalledPackage } from "./installed-plugin-common.js";
+import { hasStoredPackage } from "./installed-release.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
 import { PersonalProjectProvisioner } from './personal-project-provisioner.js';
 import {preflightProjectCatalog,projectPluginRequirements} from './project-catalog-replication.js';
@@ -173,7 +173,7 @@ function homeProjectPlugins(homeDirectory: string): ProjectPluginRegistry {
   const installed = (pluginId: string): PluginManifest | undefined => {
     if (BUILTIN_PLUGIN_REGISTRY.has(pluginId) || builtinPluginByManifestId(pluginId)) return undefined;
     return withReadOnlyHomePluginStore(homeDirectory, db => {
-      const record = readPluginRuntimeRecords(db).find(item => item.plugin_id === pluginId && item.state !== "uninstalled" && isInstalledPackage(item));
+      const record = readPluginRuntimeRecords(db).find(item => item.plugin_id === pluginId && item.state !== "uninstalled" && hasStoredPackage(item));
       return record ? new PluginPackageStore(homeDirectory).installedManifest(record) : undefined;
     }) ?? undefined;
   };

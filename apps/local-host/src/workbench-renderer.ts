@@ -38,7 +38,7 @@ export function installedStageSection(input: { pluginId: string; surface: string
  */
 export const hostRecoveryPages = { ownerUnavailablePage: renderOwnerUnavailablePage, settingsSectionLabel: hostSettingsSectionLabel };
 export { renderWorkbenchRefreshDocument };
-/** The installed package page's drawing, for the Host's installed-plugin routes (`installed-plugin-http.ts`). */
+/** The installed package page's drawing, for the Host's project-plugin HTTP routes (`project-plugin-http.ts`). */
 export { INSTALLED_PLUGIN_BUNDLE, INSTALLED_PLUGIN_PAGE_CLASS, renderInstalledPluginBody, renderPluginDocumentShell };
 export type { PluginDirectoryEntry, UnavailablePluginStage };
 export type { OwnerUnavailableCard };

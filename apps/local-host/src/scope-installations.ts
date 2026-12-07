@@ -12,7 +12,7 @@ import { pluginManifestDigest, type PluginHostLifecycle } from "@molis-ai/molis-
 import { pluginTextReader, pluginNameWords, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { runningProjectPluginPlatforms } from "./project-plugins.js";
 import { directoryWordResolver, registeredInstallationManifest, registeredInstallationText } from "./ui-text-provider.js";
-import { isPersonalSkillPack } from "./installed-plugin-common.js";
+import { isPersonalSkillPack } from "./installed-release.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { personalSpaceMembershipOf, readPartitionPluginMembershipSet } from "./project-plugin-enablement.js";

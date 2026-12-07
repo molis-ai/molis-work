@@ -1,7 +1,15 @@
-import { isPluginOrPlatformId } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { pluginPageRequest } from "./plugin-page-authority.js";
-import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { join } from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { isPluginOrPlatformId } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { PLUGIN_PACKAGE_FILES, type PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionErrorResponse, isPluginUuid } from "@molis-ai/molis-work-plugin-sdk";
+import { escapeHtml, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readSnapshotFile } from "@molis-ai/molis-work-storage";
+import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
+import { describePluginTablesRefusal } from "./home-unavailable-owners.js";
+import { installedPageSelection, pluginPageRequest, pluginPagesFor } from "./plugin-page-authority.js";
 import { builtinPluginByManifestId } from "./plugin-registry.js";
 import { projectRouteControl } from "./plugin-actions-client.js";
 import { webEntryMessage } from "./entry-user-action.js";
@@ -9,8 +17,18 @@ import { handlePluginEventHttp, isPluginEventManagementPath } from "./plugin-eve
 import { clientPageContext, pluginRouteControl } from "./plugin-route-control.js";
 import { dispatchRuntimePluginRoute } from "./plugin-route-operations.js";
 import { ensureProjectPlugins, projectPluginPlatform, projectPluginPlatforms, type ProjectPluginPorts } from "./project-plugins.js";
+import { captureRuntimeStageOwner } from "./project-plugin-stages.js";
 import { announceProjectOpened } from "./workspace-settings-events.js";
-import { sendLocalWebJson } from "./web-http.js";
+import { LOCAL_PAGE_CSP, refuseLocalWebRequest, requestAbortSignal, requestHost, sendLocalWebJson } from "./web-http.js";
+import { htmlLang } from "./web-locale.js";
+import { captureWebSessionAuthority, shellPageRead } from "./web-sessions.js";
+import { directoryWordResolver } from "./ui-text-provider.js";
+import { ensureInstalledPlugins, type InstalledPluginHostOptions } from "./installed-plugin-host.js";
+import type { InstalledRelease } from "./installed-release.js";
+import { installedRepairStage, installedStageSurface } from "./installed-stage-section.js";
+import { assertStageInstallation, FRAME_PARAM, FRAME_VALUE, installedStageIdentity, installedStageReleaseMatches, requestedStageInstallation } from "./installed-stage-identity.js";
+import { INSTALLED_PLUGIN_BUNDLE, INSTALLED_PLUGIN_PAGE_CLASS, installedStageSection, renderInstalledPluginBody, renderPluginDocumentShell,
+  type PluginDirectoryEntry, type UnavailablePluginStage } from "./workbench-renderer.js";
 
 /**
  * The project's plugin HTTP entry, the project-level counterpart of `shelf-part-http.ts`. Called only after the common local
@@ -85,5 +103,234 @@ export async function handleProjectPluginHttp(request: IncomingMessage, response
     }, { execution: routed?.control ?? plain, stop });
   } finally {
     stop(); routed?.end(); request.off("aborted", stop); response.off("close", stop);
+  }
+}
+
+/**
+ * A project's stored code packages as pages: each page frames the package's own `client.mjs`; its actions run in the
+ * ExtensionHost and are reached through the action directory like any other plugin's.
+ */
+export interface InstalledPluginHttpOptions extends Omit<InstalledPluginHostOptions, "homeDirectory"> {
+  /** Without a Home there is nothing installed: the stages are none and a page is refused. */
+  homeDirectory?: string;
+  accountRegistration?: boolean;
+  pageCsp?: string;
+}
+
+/** A stored package's stage in the workbench, the name it was published under, and what its Manifest declares. */
+export interface InstalledPluginStage {
+  pluginId: string; surface: string; label: string; directory: PluginDirectoryEntry;
+  stage?: string; unavailable?: UnavailablePluginStage;
+}
+
+/** This Host's secret for the addresses of page code: drawn once per Host process, never written down or sent anywhere. */
+const CLIENT_ADDRESS_SECRET = randomBytes(32);
+
+/**
+ * The key in the address of a plugin's page code, made from this Host's own secret: only the workbench's own page read hands it out, so
+ * another site, even from a sandboxed frame of its own (`Origin: null` too), cannot name the address, read the file, or learn that the
+ * plugin is installed, however public the package's hash is (C-01).
+ */
+export function codeClientKey(pluginId: string, sha256: string): string {
+  return createHmac("sha256", CLIENT_ADDRESS_SECRET).update("client.mjs\0" + pluginId + "\0" + sha256).digest("hex");
+}
+
+/**
+ * Whether a request for a code package's `client.mjs` is the plugin frame loading it: the frame is a sandboxed srcdoc, so its origin is
+ * opaque and its module import arrives with `Origin: null` as a script load (C-01).
+ */
+export function codeClientRequest(headers: Readonly<Record<string, string | string[] | undefined>>): boolean {
+  return headers.origin === "null" && headers["sec-fetch-dest"] === "script";
+}
+
+/**
+ * The `client.mjs` an installed code package was installed with, when the address names its hash and carries this Host's key for it:
+ * read from the kept package and checked against the hash its installation recorded. Anything else is null.
+ */
+export function installedCodeClient(release: InstalledRelease, address: { version: string | null; key: string | null }): Buffer | null {
+  const sha = release.packaged.code?.clientSha256;
+  if (!sha || address.version !== sha || !address.key) return null;
+  const expected = Buffer.from(codeClientKey(release.pluginId, sha)), given = Buffer.from(address.key);
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
+  const bytes = readSnapshotFile(join(release.directory, PLUGIN_PACKAGE_FILES.client), 64 * 1024 * 1024);
+  return createHash("sha256").update(bytes).digest("hex") === sha ? bytes : null;
+}
+
+function installedPluginWords(release: InstalledRelease) {
+  return projectDirectoryWords(release.packaged.manifest, directoryWordResolver(release.packaged.localePacks ?? null));
+}
+
+function installedPluginPage(input: {
+  home: string; actorId: string; projectId: string | null; prefix: string; release: InstalledRelease;
+  running(): PluginInstanceRecord | undefined; scope: "home" | "project";
+  selection?: ReturnType<typeof installedPageSelection>;
+}) {
+  const { release, projectId, prefix } = input, record = input.running();
+  const unavailable = () => new ActionError("actions.provider_changed", "插件的已安装版本已更改，请重新打开");
+  if (!record || record.state !== "running" || record.plugin_id !== release.pluginId || record.package_digest !== release.digest) throw unavailable();
+  const { install_id, installation_generation, manifest_digest } = record;
+  const authorization = pluginPagesFor(input.home).open(release.pluginId, projectId, input.actorId, undefined, input.selection ?? {
+    install_id, installation_generation, project_id: input.scope === "home" ? null : projectId,
+    assertCurrent() {
+      const current = input.running();
+      if (!current || current.state !== "running" || current.install_id !== install_id
+        || current.installation_generation !== installation_generation || current.manifest_digest !== manifest_digest) throw unavailable();
+    },
+  });
+  const sha = release.packaged.code!.clientSha256;
+  const page = {
+    mode: "code",
+    plugin_id: release.pluginId,
+    ...(sha ? { client: prefix + "/plugins/" + release.pluginId + "/" + PLUGIN_PACKAGE_FILES.client + "?v=" + sha + "&k=" + codeClientKey(release.pluginId, sha) } : {}),
+  };
+  return { authorization, page };
+}
+
+/**
+ * The project's stored packages as workbench stages beside the shipped ones. Each stage frames the plugin's page
+ * and loads only when opened.
+ */
+export async function installedPluginStages(options: InstalledPluginHttpOptions): Promise<InstalledPluginStage[]> {
+  if (!options.homeDirectory) return [];
+  const home = options.homeDirectory;
+  const installed = await ensureInstalledPlugins({ ...options, homeDirectory: home }), prefix = options.routePrefix ?? "";
+  return installed.records().flatMap((item): InstalledPluginStage[] => {
+    const damaged = installed.recovery.damaged(item);
+    const repair = damaged && installedRepairStage(damaged, "project", prefix);
+    if (repair) return [{ pluginId: item.plugin_id, surface: repair.unavailable.surface, label: repair.directory.name, ...repair }];
+    const release = installed.releaseFor(item.plugin_id);
+    if (!release) return [];
+    const surface = installedStageSurface(release), words = installedPluginWords(release), label = words.name;
+    const directory: PluginDirectoryEntry = { id: surface, plugin_id: item.plugin_id, chosen: false, ...words };
+    const tables = release.packaged.manifest.databases;
+    if ((item.state === "disabled" || item.state === "crashed") && item.last_error_code && tables?.partition &&
+        release.packaged.manifest.ui.views?.some(view => view.slot === "stage")) {
+      const failure = installed.recoveryErrors.get(item.plugin_id);
+      const code = item.last_error_code;
+      const upgrade = describePluginTablesRefusal(home, item.plugin_id, options.store.path, { code });
+      if (upgrade) return [{ pluginId: item.plugin_id, surface, label, directory, unavailable: {
+        surface, label, scope: "project", reason: failure ?? "", plugin_id: item.plugin_id, code,
+        upgrade: { title: label, reason: upgrade.reason, diagnostic_id: upgrade.diagnostic_id, reload_href: upgrade.reason === "upgrade_activation_failed" ? `${prefix}/settings/plugins` : null },
+      } }];
+    }
+    const reason = installed.recoveryErrors.get(item.plugin_id);
+    const code = installed.recoveryErrors.code(item.plugin_id) ?? null;
+    if (reason !== undefined && item.state !== "disabled" && item.state !== "quarantined"
+        && words.ui.views.some(view => view.slot === "stage")) {
+      return [{ pluginId: item.plugin_id, surface, label, directory, unavailable: { surface, label, scope: "project", reason, plugin_id: item.plugin_id, code, restart: null } }];
+    }
+    if (item.state !== "running" || installed.recoveryErrors.has(item.plugin_id)
+        || !installedStageReleaseMatches(item, release, installed.platformFor(item.plugin_id).supervisor.manifest(item.plugin_id))) return [];
+    return [{ pluginId: item.plugin_id, surface, label, directory, stage: installedStageSection({ pluginId: item.plugin_id, surface, label, prefix, installation: installedStageIdentity("project", item) }) }];
+  });
+}
+
+function recoveryHtml(error: string): string {
+  return '<main class="' + INSTALLED_PLUGIN_PAGE_CLASS + '"><h1>' + escapeHtml(uiText.text("workbench.installed-plugin.recovery-title")) + '</h1><p role="alert" translate="no">'
+    + escapeHtml(error) + '</p><p>' + escapeHtml(uiText.text("workbench.installed-plugin.recovery-hint")) + '</p></main>';
+}
+
+async function serveInstalledClient(request: IncomingMessage, response: ServerResponse, url: URL, options: InstalledPluginHttpOptions, pluginId: string) {
+  const missing = () => { response.writeHead(404, { "cache-control": "no-store", vary: "Origin" }); response.end(); return true; };
+  if (!codeClientRequest(request.headers) || !options.homeDirectory) return missing();
+  const installed = await ensureInstalledPlugins({ ...options, homeDirectory: options.homeDirectory });
+  const record = installed.records().find(item => item.plugin_id === pluginId);
+  if (!record || record.state !== "running") return missing();
+  const release = installed.releaseFor(pluginId);
+  if (!installedStageReleaseMatches(record, release, installed.platformFor(pluginId).supervisor.manifest(pluginId))) return missing();
+  const body = installedCodeClient(release, { version: url.searchParams.get("v"), key: url.searchParams.get("k") });
+  if (!body) return missing();
+  response.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "content-length": body.byteLength,
+    "cache-control": "private, max-age=31536000, immutable", "x-content-type-options": "nosniff", "access-control-allow-origin": "null", vary: "Origin" });
+  response.end(body);
+  return true;
+}
+
+/** `/plugins/<id>` (the installed page) and its `client.mjs` for a package installed in this project; anything else is not ours. */
+export async function handleInstalledPluginHttp(request: IncomingMessage, response: ServerResponse, url: URL, options: InstalledPluginHttpOptions, controlToken: string): Promise<boolean> {
+  const installedPage = /^\/plugins\/([^/]+)$/u.exec(url.pathname);
+  const installedClient = /^\/plugins\/([^/]+)\/client\.mjs$/u.exec(url.pathname);
+  const pluginId = (installedPage ?? installedClient)?.[1];
+  if (!pluginId || !isPluginUuid(pluginId)) return false;
+  const method = request.method ?? "GET", prefix = options.routePrefix ?? "";
+  if (installedClient) return method === "GET" ? serveInstalledClient(request, response, url, options, pluginId) : false;
+  const framed = url.searchParams.get(FRAME_PARAM) === FRAME_VALUE;
+  const projection = installedPage && framed && request.headers.accept === "application/json";
+  if (projection && (method !== "GET" || !shellPageRead(request, "http://" + requestHost(request)))) {
+    refuseLocalWebRequest(response);
+    return true;
+  }
+  const pageAuthority = pluginPageRequest(request), disconnected = requestAbortSignal(request, response);
+  const signal = pageAuthority ? AbortSignal.any([pageAuthority.signal, disconnected.signal]) : disconnected.signal;
+  const currentSession = captureWebSessionAuthority();
+  const assertCurrent = () => {
+    currentSession();
+    signal.throwIfAborted();
+    pageAuthority?.assertCurrent();
+  };
+  const refuse = (status: number, key: string) => {
+    sendLocalWebJson(response, status, { error: uiText.text(key) });
+    return true;
+  };
+  const sendHtml = (html: string) => {
+    response.writeHead(200, {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      "content-security-policy": options.pageCsp ?? LOCAL_PAGE_CSP,
+      "x-content-type-options": "nosniff",
+    });
+    response.end(html);
+    return true;
+  };
+  try {
+    if (!options.homeDirectory) throw new ActionError("actions.unavailable", "安装插件需要本机数据目录");
+    const expected = installedPage && method === "GET" ? requestedStageInstallation(url) : undefined;
+    if (expected?.scope === "home") throw new ActionError("actions.provider_changed", "原舞台安装已变化，请重新打开");
+    const installed = await ensureInstalledPlugins({ ...options, homeDirectory: options.homeDirectory });
+    assertCurrent();
+    const current = () => installed.records().find(item => item.plugin_id === pluginId);
+    const record = current();
+    if (expected) assertStageInstallation("project", record, expected);
+    if (!record) return false;
+    if (!installedPage || method !== "GET") return false;
+    const damage = !framed && installed.recovery.damaged(record);
+    const repair = damage && installedRepairStage(damage, "project", prefix);
+    if (repair) {
+      response.writeHead(302, { location: prefix + "/?openSurface=" + encodeURIComponent(repair.unavailable.surface), "cache-control": "no-store" });
+      response.end();
+      return true;
+    }
+    const release = installed.releaseFor(pluginId);
+    const manifest = installed.platformFor(pluginId).supervisor.manifest(pluginId);
+    if (!installedStageReleaseMatches(record, release, manifest)) {
+      if (expected) throw new ActionError("actions.provider_changed", "原舞台安装已变化，请重新打开");
+      return refuse(404, "workbench.installed-plugin.not-found");
+    }
+    if (!framed) {
+      response.writeHead(302, { location: prefix + "/?openSurface=" + encodeURIComponent(installedStageSurface(release)), "cache-control": "no-store" });
+      response.end();
+      return true;
+    }
+    const recoveryError = installed.recoveryErrors.get(pluginId);
+    if (recoveryError) return sendHtml(recoveryHtml(recoveryError));
+    assertStageInstallation("project", current(), expected ?? installedStageIdentity("project", record));
+    const owner = manifest && captureRuntimeStageOwner(installed.platformFor(pluginId) as typeof installed.platform, "project", { project_plugin_id: installedStageSurface(release), manifest });
+    if (!owner) throw new ActionError("actions.provider_changed", "原舞台实例已变化，请重新打开");
+    assertCurrent();
+    const document = installedPluginPage({ home: options.homeDirectory, actorId: options.actorId ?? "web-user", projectId: options.projectId,
+      prefix, release, scope: "project", running: current, selection: installedPageSelection(record, options.projectId, current, owner) });
+    if (projection) {
+      sendLocalWebJson(response, 200, document);
+      return true;
+    }
+    return sendHtml(renderPluginDocumentShell({ id: pluginId, plugin_id: pluginId, bundle: INSTALLED_PLUGIN_BUNDLE, lang: htmlLang(),
+      title: installedPluginWords(release).name, html: renderInstalledPluginBody(pluginId), project_id: options.projectId, route_prefix: prefix, control_token: controlToken,
+      accountRegistration: options.accountRegistration, ...document }));
+  } catch (error) {
+    const refused = actionErrorResponse(error);
+    sendLocalWebJson(response, refused.status, refused.body);
+    return true;
+  } finally {
+    disconnected.dispose();
   }
 }

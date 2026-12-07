@@ -17,7 +17,6 @@ export function assertOwnerFilesEntries(homeEntries: readonly PluginOwnerFilesEn
     if (!files) continue;
     const id = definition.manifest.plugin_uuid;
     if (!home) throw new Error(`插件 ${id} 的文件服务需要 Home`);
-    if (definition.execution === "sandbox") throw new Error(`代码包 ${id} 不在宿主的启动名单里声明主人文件服务：它的文件走按安装分开的文件端口`);
     const permissions = new Set(definition.manifest.permissions.map(item => item.permission));
     for (const permission of ["storage:private", files.read_permission, files.write_permission]) {
       if (!permission || !permissions.has(permission)) throw new Error(`插件 ${id} 未声明文件权限 ${permission}`);

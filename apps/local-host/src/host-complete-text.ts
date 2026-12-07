@@ -1,4 +1,5 @@
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readWorkbenchText } from "./ui-error-words.js";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { resolveConfiguredHome } from "./product-home.js";
 import { DEFAULT_PROMPT_CACHE_MODE, modelRequestShape, type ModelApiFormat, type ModelPromptCacheMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
@@ -51,8 +52,10 @@ const MODEL_SETTINGS_PAGE = "workbench.settings-sections.models";
 
 /** Why the work cannot start without a text model, in the person's language; `purpose` is what it was for, already translated. */
 export function textModelMissing(purpose?: string): string {
-  const page = uiText.text(MODEL_SETTINGS_PAGE);
-  return purpose ? uiText.text(TEXT_MODEL_MISSING_FOR, { page, purpose }) : uiText.text(TEXT_MODEL_MISSING, { page });
+  const page = readWorkbenchText(MODEL_SETTINGS_PAGE);
+  return purpose
+    ? readWorkbenchText(TEXT_MODEL_MISSING_FOR, undefined, textArgs({ page, purpose }))
+    : readWorkbenchText(TEXT_MODEL_MISSING, undefined, textArgs({ page }));
 }
 
 /** The same, thrown when the work starts anyway (the model went away after the action was offered). */

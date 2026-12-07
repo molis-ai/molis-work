@@ -4,10 +4,11 @@ import { reconcileSkillSettings } from "./agent-definitions/skill-settings-lifec
 import { forgetInstalledMemoryScene, forgetProjectInstalledMemoryScenes, rememberInstalledMemoryScene } from "./memory/memory-plugin-scene.js";
 import { declaredOnlyHolds, registerPluginAgentDefinitions, updatePluginAgentDefinitions, forgetPluginAgentDefinitions } from "./plugin-instructions.js";
 import { pluginHomeFor } from "./home-side.js";
-import { installedDefinitions } from './installed-plugin-definition.js';
+import { installedDefinitions } from './installed-code-definition.js';
 import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { pluginErrors, type PluginContribution, type PluginInstanceRecord } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { pluginErrors, type PluginContribution, type PluginDefinition, type PluginInstanceRecord, type PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
+import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/services/surface-composition';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { homeIntegrationRegistry } from './integration-registry.js';
 import { ActionService } from '@molis-ai/molis-work-kernel';
@@ -20,11 +21,10 @@ import type { PartitionMembershipRead } from './project-plugin-enablement.js';
 import { createPluginPlatform, type PluginPlatform, type PluginPlatformOptions } from './plugin-platform.js';
 import { ensureProjectPlugins, projectPlatformActions } from './project-plugins.js';
 import { existingPartitionPluginHost } from './partition-plugin-host.js';
-import { type InstalledPackageControl, type InstalledRelease } from './installed-release.js';
+import { hasStoredPackage, isPendingUninstall, isPersonalSkillPack, sameInstalledRelease, type InstalledPackageControl, type InstalledPackageRepair, type InstalledRelease } from './installed-release.js';
 import { PluginPackageStore } from './plugin-package-store.js';
-import { installedLifecycle, uninstallInstalledRecord, type InstalledLifecycleContext } from './installed-plugin-lifecycle.js';
-import { installedRecords, isInstalledPackage, isPersonalSkillPack, packagedReleases, installedPackageRecovery } from './installed-plugin-common.js';
-import { RecoveryErrors } from './installed-recovery-errors.js';
+import { installedLifecycle, onlyOne, uninstallInstalledRecord, type InstalledLifecycleContext, type InstalledPluginPlatform } from './installed-plugin-lifecycle.js';
+import { isPackageReadFailure, RecoveryErrors } from './installed-recovery-errors.js';
 import { hostLog } from './host-log.js';
 import { homeExtensionHost } from './extension-host/home-extension-host.js';
 import type { PluginUninstallTarget } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
@@ -138,7 +138,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     return personal;
   };
   const personalPack = (pluginId: string) => {
-    const row = platform.runtime.list().find(item => item.plugin_id === pluginId && isInstalledPackage(item) && item.state !== 'uninstalled');
+    const row = platform.runtime.list().find(item => item.plugin_id === pluginId && hasStoredPackage(item) && item.state !== 'uninstalled');
     return !!row && personalRow(row);
   };
   const listedHere = (pluginId: string) => !here || here.has(pluginId) || installing.has(pluginId);
@@ -164,7 +164,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   const listed = installedRecords(() => platform.runtime.list().map(row => {
     const own = partitionHost()?.packagedPlatform(row.plugin_id, projectId);
     return own ? own.runtime.list().find(item => item.install_id === row.install_id) ?? row : row;
-  }), record => isInstalledPackage(record) && (listedHere(record.plugin_id) || membershipRead && personalRow(record)));
+  }), record => hasStoredPackage(record) && (listedHere(record.plugin_id) || membershipRead && personalRow(record)));
   const { pendingUninstalls } = listed;
   // The plugins this host has listed as its own: the close stops those even when a record went missing since, and never the built-in ones beside them.
   const owned = new Set<string>();
@@ -310,7 +310,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
         here.supervisor.revoke(pluginId);
         // Its record here stops as a 「停用」 stops it (this partition's lifecycle, the Home row untouched), so nothing reading this partition's
         // records (its roles, its Skills) still finds it running; one never started or already off here is off all the same.
-        for (const row of here.runtime.list().filter(item => item.plugin_id === pluginId && isInstalledPackage(item) && item.state === 'running')) {
+        for (const row of here.runtime.list().filter(item => item.plugin_id === pluginId && hasStoredPackage(item) && item.state === 'running')) {
           await here.runtime.stop(row.install_id).catch((error: unknown) => {
             if (!(error instanceof ActionError && error.code === 'plugin.state_invalid')) throw error;
           });
@@ -362,7 +362,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
        */
       installPackage: async (release: InstalledRelease, input: { consent: true; enableHere?: (pluginId: string) => Promise<void>; onlyHere?: (pluginId: string) => Promise<void> } & InstalledPackageControl) => {
         const { enableHere, onlyHere, ...control } = input, pluginId = release.pluginId, next = release.packaged.manifest;
-        const standing = platform.runtime.list().find(item => item.plugin_id === pluginId && isInstalledPackage(item) && item.state !== 'uninstalled');
+        const standing = platform.runtime.list().find(item => item.plugin_id === pluginId && hasStoredPackage(item) && item.state !== 'uninstalled');
         const wasPersonal = standing && isPersonalSkillPack(packages.installedManifest(standing));
         const elsewhere = !isHere(pluginId) ? standing : undefined;
         installing.add(pluginId);
@@ -474,4 +474,119 @@ async function openInstalledRegistry(options: InstalledPluginHostOptions, action
     inProcess: { admit: new Set() },
   });
   return { platform, actions: resolvedActions };
+}
+
+/** The host's own rows of the Runtime (`ours`), never an uninstalled one; `retryUninstall` also finds the one tombstone whose clean-up did not finish (BL-915). */
+function installedRecords(list: () => PluginInstanceRecord[], ours: (record: PluginInstanceRecord) => boolean) {
+  const records = () => list().filter(item => ours(item) && item.state !== 'uninstalled');
+  const pendingUninstalls = () => list().filter(isPendingUninstall);
+  const recordFor = (pluginId: string, retryUninstall = false) => records().find(item => item.plugin_id === pluginId)
+    ?? (retryUninstall ? onlyOne(pendingUninstalls().filter(item => item.plugin_id === pluginId)) : undefined);
+  return { records, pendingUninstalls, recordFor };
+}
+
+/** A package's release, read back (and checked again) from the Home's package store the first time an installation asks for it. */
+function packagedReleases(packages: PluginPackageStore) {
+  const loaded = new Map<string, InstalledRelease>();
+  return (record: PluginInstanceRecord): InstalledRelease => {
+    const key = JSON.stringify([record.plugin_id, record.package_digest]);
+    let release = loaded.get(key);
+    if (!release) {
+      release = packages.load(record.plugin_id, record.package_digest);
+      loaded.set(key, release);
+    }
+    return release;
+  };
+}
+
+/** Whether an installation comes back switched off: the person switched it off or it is quarantined. */
+const heldOff = (record: PluginInstanceRecord) => record.state === 'disabled' || record.state === 'quarantined';
+
+/** Brings each stored package installation back when the partition opens, and repairs damaged packages in place. */
+function installedPackageRecovery(ctx: {
+  packages: PluginPackageStore;
+  scope: SurfaceInstallationRef['scope'];
+  recordFor(pluginId: string): PluginInstanceRecord | undefined;
+  records(): PluginInstanceRecord[];
+  releaseFor(pluginId: string): InstalledRelease | undefined;
+  recoveryErrors: RecoveryErrors;
+  registerPrompts(release: InstalledRelease, state: 'enabled' | 'disabled'): void;
+  platform: InstalledPluginPlatform;
+  platformOf?(pluginId: string, installId: string, manifest: PluginManifest | undefined): Promise<InstalledPluginPlatform>;
+  platformNow?(pluginId: string): InstalledPluginPlatform;
+  definition(release: InstalledRelease): PluginDefinition;
+  expose(release: InstalledRelease): Promise<void>;
+  heldOffHere?(record: PluginInstanceRecord): boolean;
+}) {
+  async function restore(record: PluginInstanceRecord, assertCurrent?: () => void): Promise<void> {
+    assertCurrent?.();
+    const release = ctx.releaseFor(record.plugin_id);
+    if (!release) {
+      if (!ctx.recoveryErrors.has(record.plugin_id)) ctx.recoveryErrors.set(record.plugin_id, '找不到已安装插件的发布记录');
+      return;
+    }
+    const switchedOffHere = !heldOff(record) && ctx.heldOffHere?.(record) === true;
+    ctx.registerPrompts(release, heldOff(record) || switchedOffHere ? 'disabled' : 'enabled');
+    const platform = ctx.platformOf ? await ctx.platformOf(record.plugin_id, record.install_id, release.packaged.manifest) : ctx.platform;
+    if (heldOff(record) || switchedOffHere) {
+      const restored = ctx.definition(release);
+      platform.runtime.register(restored);
+      await platform.start([{ definition: restored, grants: record.grants, enabled: false }], { assertCurrent });
+      if (switchedOffHere) await platform.runtime.stop(record.install_id).catch((error: unknown) => {
+        if (!(error instanceof ActionError && error.code === 'plugin.state_invalid')) throw error;
+      });
+      return;
+    }
+    const definition = ctx.definition(release);
+    const report = await platform.start([{ definition, grants: record.grants }], { assertCurrent });
+    assertCurrent?.();
+    const revoked = !report.running.includes(record.plugin_id) && platform.supervisor.state(record.plugin_id)?.code === 'plugin.revoked';
+    if (revoked) platform.runtime.register(definition);
+    const running = report.running.includes(record.plugin_id) || (revoked && (await platform.supervisor.enable(record.plugin_id)).status === 'running');
+    assertCurrent?.();
+    if (running) await ctx.expose(release);
+    else {
+      ctx.registerPrompts(release, 'disabled');
+      throw new ActionError('actions.plugin_unavailable', platform.supervisor.state(record.plugin_id)?.message ?? '安装插件未能恢复');
+    }
+  }
+
+  return {
+    restoreOne: (record: PluginInstanceRecord, assertCurrent?: () => void) => restore(record, assertCurrent),
+    async open() {
+      for (const record of ctx.records()) {
+        try { await restore(record); }
+        catch (error) { ctx.recoveryErrors.set(record.plugin_id, error); }
+      }
+    },
+    damaged(record: PluginInstanceRecord) {
+      if (!isPackageReadFailure(ctx.recoveryErrors.code(record.plugin_id))) return;
+      if ((ctx.platformNow?.(record.plugin_id) ?? ctx.platform).supervisor.state(record.plugin_id)?.status === 'running') return;
+      return { record, manifest: ctx.packages.installedManifest(record) };
+    },
+    async repair({ plugin_id, expected_installation, bundle }: InstalledPackageRepair, assertAuthority: () => void) {
+      const check = () => {
+        assertAuthority();
+        const current = ctx.recordFor(plugin_id);
+        if (expected_installation.scope !== ctx.scope || !current || !sameInstalledRelease(expected_installation, current))
+          throw pluginErrors.install_replaced('原安装已变化，请重新打开插件');
+        return current;
+      };
+      const record = check();
+      if (!isPackageReadFailure(ctx.recoveryErrors.code(plugin_id)))
+        throw pluginErrors.state_invalid('这个安装当前无需装回');
+      ctx.packages.repair(record, bundle);
+      try {
+        await restore(record, check);
+        check();
+        if (!ctx.releaseFor(plugin_id)) throw pluginErrors.package_invalid('装回的插件包读不出来');
+        ctx.recoveryErrors.delete(plugin_id);
+        return { plugin_id };
+      } catch (error) {
+        check();
+        ctx.recoveryErrors.set(plugin_id, error);
+        throw error;
+      }
+    },
+  };
 }

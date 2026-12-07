@@ -10,16 +10,17 @@ import { pluginErrors, type PluginManifest, type PluginDefinition, type PluginIn
 import type { PluginRetainedItem, PluginUninstallTarget } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { discardPartitionLibraries } from './partition-plugin-assembly.js';
 import { collectRetained } from './uninstall-retained.js';
-import { isInstalledPackage, sameInstalledRelease, type InstalledPackageControl, type InstalledRelease } from './installed-release.js';
-import { installIdentity } from '@molis-ai/molis-work-plugin-runtime';
+import { hasStoredPackage, sameInstalledRelease, type InstalledPackageControl, type InstalledRelease } from './installed-release.js';
+import { installIdentity, pluginManifestDigest } from '@molis-ai/molis-work-plugin-runtime';
 import type { PluginPlatform } from './plugin-platform.js';
 import type { SqlitePluginPrivateStorage } from '@molis-ai/molis-work-plugin-runtime';
+import { hostLog } from './host-log.js';
+import { installationChanged, installationMarked } from './partition-plugin-host.js';
 
 /** What the install lifecycle uses of a platform: a project's, or the Home's (BL-628). */
 export type InstalledPluginPlatform = Pick<PluginPlatform, 'runtime' | 'supervisor' | 'start' | 'consents' | 'upgrade'>;
 /** `release` is one read from a package (`packaged`); the Runtime's row says what is installed. */
 export type InstalledLifecycle = (action: 'install' | 'upgrade' | 'disable' | 'enable' | 'uninstall', release: InstalledRelease, grants?: unknown) => Promise<void>;
-import { changeInstalledVersion } from './installed-plugin-version.js';
 import type { RecoveryErrors } from './installed-recovery-errors.js';
 
 /** The one item, or none when there are none or several: a retry never picks among rows it cannot tell apart. */
@@ -264,7 +265,7 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
    */
   const upgradePackage = async (release: InstalledRelease, record: PluginInstanceRecord, grants: Grants) => {
     const pluginId = release.pluginId;
-    if (!isInstalledPackage(record) || !release.packaged) throw pluginErrors.definition_conflict('已装的插件和这个包不是同一种来源，不能互相替换：先卸载，再装');
+    if (!hasStoredPackage(record) || !release.packaged) throw pluginErrors.definition_conflict('已装的插件和这个包不是同一种来源，不能互相替换：先卸载，再装');
     if (record.state === 'quarantined') throw new Error('插件多次启动失败，已被隔离，不能升级：请先卸载并保留数据，再重新安装');
     if (release.digest === record.package_digest) throw pluginErrors.upgrade_required('这个包的内容与当前安装相同');
     if (grants.consent !== true) throw pluginErrors.upgrade_required('插件包内容已改变，请先确认替换');
@@ -340,7 +341,7 @@ export async function uninstallInstalledRecord(given: InstalledLifecycleContext,
   const { target } = input, live = c.recordFor(pluginId, true);
   // The same request again after it finished: the tombstone it named, answered as it is by the Runtime, nothing withdrawn or cleaned twice.
   const record = live ?? (target ? c.platform.runtime.list().find(item => item.install_id === target.install_id && item.plugin_id === pluginId && item.state === 'uninstalled') : undefined);
-  if (!record || !isInstalledPackage(record)) throw pluginErrors.state_invalid('这里没有从包装进来的这个插件');
+  if (!record || !hasStoredPackage(record)) throw pluginErrors.state_invalid('这里没有从包装进来的这个插件');
   // Asked again under the Runtime's lock; asked here first so that nothing of a newer installation is withdrawn on an old request's account.
   if (target && !sameInstalledRelease(target, record)) {
     throw pluginErrors.install_replaced('要卸载的已不是这次安装：它已经被重装或升级，请刷新后再试');
@@ -362,5 +363,62 @@ async function removeEverywhere<T>(c: InstalledLifecycleContext, pluginId: strin
     return await remove();
   } finally {
     await c.afterInstallationChange?.(pluginId);
+  }
+}
+
+/** Runtime owns the replacement, and the confirmed permissions with it; this Host operation owns its exposure of the new release. */
+async function changeInstalledVersion(c: InstalledLifecycleContext, release: InstalledRelease,
+  record: PluginInstanceRecord, control?: InstalledPackageControl): Promise<void> {
+  const assertStanding = () => {
+    if (c.closed() || control?.scopeOpen?.() === false) throw new ActionError('actions.host_closed', '原插件安装范围已经关闭');
+  };
+  const assertAuthority = () => { control?.assertCurrent?.(); assertStanding(); };
+  assertAuthority();
+  const pluginId = release.pluginId, verb = '升级', off = record.state === 'disabled';
+  const earlier = c.releaseFor(pluginId), next = c.definition(release);
+  let epoch = off ? undefined : c.platform.supervisor.generation(pluginId);
+  const ownsScope = () => !c.closed() && control?.scopeOpen?.() !== false && (off || c.platform.supervisor.generation(pluginId) === epoch);
+  const same = (expected: PluginInstanceRecord, requireState = true) => {
+    const current = c.recordFor(pluginId);
+    return ownsScope() && !!current && sameInstalledRelease(expected, current) && (!requireState || current.state === expected.state);
+  };
+  if (!same(record)) throw new Error('插件安装已变化，请重新核对当前版本');
+  const previousManifest = earlier?.packaged?.manifest;
+  await c.beforeInstallationChange?.(pluginId);
+  const markInstallation = (mark: (home: string, installId: string) => void) => {
+    try { mark(c.home, record.install_id); } catch (failure) { hostLog.warn('overview', 'mark_failed', failure, { install_id: record.install_id }); }
+  };
+  markInstallation(installationMarked);
+  try { await switchVersion(); }
+  finally {
+    markInstallation(installationChanged);
+    await c.afterInstallationChange?.(pluginId);
+  }
+
+  async function switchVersion(): Promise<void> {
+    if (!off && earlier && !c.platform.supervisor.manifest(pluginId)) {
+      const priorDef = c.definition(earlier);
+      c.platform.runtime.register(priorDef);
+      await c.platform.start([{ definition: priorDef, grants: record.grants }], { assertCurrent: assertAuthority });
+      epoch = c.platform.supervisor.generation(pluginId);
+    }
+    const state = await c.platform.upgrade(pluginId, next, { assertCurrent: assertAuthority, previousManifest, grants: next.manifest.permissions.map(item => item.permission) });
+    const current = c.recordFor(pluginId);
+    const moved = ownsScope() && current?.installation_generation === record.installation_generation && current.install_id === record.install_id
+      && current.package_digest === release.digest && current.manifest_digest === pluginManifestDigest(next.manifest)
+      ? current : undefined;
+    if (!moved || (off ? moved.state !== 'disabled' : state?.status !== 'running')) {
+      throw new ActionError('actions.execution_failed', verb + '没有完成：' + (state?.message ?? '插件未能启动'), { details: { install_phase: 'start' } });
+    }
+    if (c.closed()) throw new Error('安装运行入口已关闭，不能保存切换结果');
+    assertAuthority();
+    if (!off) await c.expose(release, 'caller');
+    await finishInstalledPackage(control, () => {
+      assertAuthority();
+      if (!same(moved)) throw new ActionError('actions.provider_replaced', '插件安装已变化，不能继续采用旧切换结果');
+    }, () => {
+      c.registerPrompts(release, off ? 'disabled' : 'enabled');
+      c.recoveryErrors.delete(pluginId);
+    });
   }
 }

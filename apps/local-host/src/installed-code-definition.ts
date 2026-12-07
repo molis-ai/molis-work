@@ -20,7 +20,7 @@ import {
   type PartitionSyncContext, type PluginContribution, type PluginDefinition, type PluginEventType, type PluginManifest, type PluginStartContext,
 } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { AgentPromptText, AgentSkillDefinition, PluginMethodDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
-import { buildEventContract } from '@molis-ai/molis-work-plugin-runtime';
+import { buildEventContract, definitionOrigin, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
 import { attachNonBlockingCall } from '@molis-ai/molis-work-kernel';
 import { pluginStopped, type ExtensionHost } from './extension-host/extension-host.js';
 import { nonBlockingStub } from './extension-host/peer.js';
@@ -306,4 +306,70 @@ export function builtinCodeDefinition(manifest: PluginManifest, ports: CodeDefin
  */
 export function integrationCodeDefinition(manifest: PluginManifest, entry: string, ports: CodeDefinitionPorts): PluginDefinition {
   return extensionCodeDefinition({ manifest, entry, passive: true }, ports);
+}
+
+/** What a project's installed plugins build their definitions from (code packages and content packs). */
+export interface InstalledDefinitionPorts {
+  /** Hold verified Agent declarations while an instance runs. */
+  holdAgentDefinitions?(definition: PluginDefinition, installId: string): (() => void) | undefined;
+  /** The Home's ExtensionHost, where every code package runs alongside shipped built-ins. */
+  extensionHost?(): Promise<ExtensionHost>;
+}
+
+/** The words of each definition built from a stored package, keyed by the definition the Runtime holds. */
+const installedWords = new WeakMap<PluginDefinition, PluginLocaleReader | null>();
+
+/** The words a stored package ships, for its pages and its Manifest's texts; none for any other definition. */
+export const installedLocalePacks = (definition: PluginDefinition): PluginLocaleReader | null =>
+  installedWords.get(definitionOrigin(definition)) ?? null;
+
+const releaseDefinitionKey = (release: InstalledRelease) => JSON.stringify([release.pluginId, release.digest]);
+
+/**
+ * The definition of each stored package release, built once: Plugin Runtime keeps the implementation of a release across
+ * replacements so returning after a refused switch hands it the same object.
+ */
+export function installedDefinitions(ports: InstalledDefinitionPorts) {
+  const definitions = new Map<string, { pluginId: string; value: PluginDefinition }>();
+  return {
+    definition(release: InstalledRelease): PluginDefinition {
+      const prior = definitions.get(releaseDefinitionKey(release));
+      if (prior) return prior.value;
+      let value: PluginDefinition;
+      if (release.packaged.manifest.kind === 'content') value = contentPackageDefinition(release, ports.holdAgentDefinitions);
+      else {
+        if (!release.packaged.code) throw new Error('只运行代码包或内容包格式的插件');
+        if (!ports.extensionHost) throw new Error('这个宿主没有接上插件进程');
+        value = codePackageDefinition(release, { host: ports.extensionHost, hold: ports.holdAgentDefinitions });
+      }
+      installedWords.set(value, release.packaged.localePacks ?? null);
+      definitions.set(releaseDefinitionKey(release), { pluginId: release.pluginId, value });
+      return value;
+    },
+    manifestOf(release: InstalledRelease): PluginManifest | undefined { return definitions.get(releaseDefinitionKey(release))?.value.manifest; },
+    forget(pluginId: string): void { for (const [key, entry] of definitions) if (entry.pluginId === pluginId) definitions.delete(key); },
+  };
+}
+
+/** A content package's definition: no code to run; each running instance holds the package's declarations until it stops. */
+function contentPackageDefinition(release: InstalledRelease, hold: InstalledDefinitionPorts['holdAgentDefinitions']): PluginDefinition {
+  const held = new Map<string, (() => void) | undefined>();
+  const keyOf = (context: PluginStartContext) => `${context.install_id}/${context.project_id ?? 'home'}`;
+  const definition: PluginDefinition = {
+    manifest: release.packaged.manifest,
+    execution: 'sandbox',
+    package_digest: release.digest,
+    ...packageAgentBodies(release),
+    async start(context) {
+      held.get(keyOf(context))?.();
+      held.set(keyOf(context), hold?.(definition, context.install_id));
+      return { kind: 'app', views: [], actions: [] };
+    },
+    async stop(context) {
+      const withdraw = held.get(keyOf(context));
+      held.delete(keyOf(context));
+      withdraw?.();
+    },
+  };
+  return definition;
 }

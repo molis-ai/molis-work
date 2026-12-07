@@ -3,10 +3,12 @@ import test, { type TestContext } from "node:test";
 import { createServer } from "node:http";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const chrome = sharedGoalChrome();
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { CODING_COMPOSER, CODING_TAKEN, CODING_MODEL, CODING_MODELS_LISTED, codingSetting } from "./fixtures/coding-composer.js";
-import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
+import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { asideReply } from "./fixtures/ending-review.js";
 
@@ -56,7 +58,7 @@ async function openCoding(t: TestContext, ask: object) {
         models: [{ model_id: "fixture-plain", enabled: true }] });
     }));
   };
-  const b = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { prepareHome }); if (!b) return null;
+  const b = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome, prepareHome }); if (!b) return null;
   const { command, sessionId, homeDirectory } = b;
   // Hold the page still before opening the frame, so the frame is held still too: clicks into the card must not land
   // while it is still rising into place (BL-1074, pointerdown/pointerup on different elements on native Linux).
@@ -121,8 +123,10 @@ test("AC-22: Coding answers a typed questionnaire through the shared question ca
   // AC-25: beside the composer, a set of two questions is only a way to the card.
   assert.deepEqual(await evaluate<string[]>(`[...document.querySelectorAll('${coding} [data-coding-steps]:not([hidden]) [data-ix-step-label]')].map(step => step.textContent)`), ["去回答（2 题）"]);
 
-  const evidence = reviewEvidenceUrl("ai-interaction/"); await mkdir(evidence, { recursive: true });
-  await writeFile(new URL("coding-question-card.png", evidence), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+  if (shouldSaveReviewScreenshots()) {
+    const evidence = reviewEvidenceUrl("ai-interaction/"); await mkdir(evidence, { recursive: true });
+    await writeFile(new URL("coding-question-card.png", evidence), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+  }
   await click(`${card} [data-ix-field="q0"] [data-ix-option="1"]`);
   await click(`${card} [data-ix-field="q1"] [data-ix-option="0"]`);
   // A choice keeps its pick beside its own 「其他」 words (Prologue opens 「其他」 on a choice unless the question closes it).
@@ -190,7 +194,9 @@ test("AC-27-5: Coding answers words, a number, a date and a date and time, and a
     await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }, { name: "prefers-color-scheme", value: scheme }] }, sessionId);
     await evaluate(`document.querySelector(${JSON.stringify(card)}).scrollIntoView({ block: 'center' })`);
     await waitFor(`document.getAnimations().every(animation => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity)`, 5_000);
-    await writeFile(new URL(`coding-typed-question-${name}.png`, evidence), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+    if (shouldSaveReviewScreenshots()) {
+      await writeFile(new URL(`coding-typed-question-${name}.png`, evidence), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+    }
   };
   const views = async (state: string) => { await shot(`${state}-light`, 1360, "light"); await shot(`${state}-dark`, 1360, "dark"); await shot(`${state}-390`, 390, "light");
     await command("Emulation.setDeviceMetricsOverride", { width: 1360, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
@@ -255,8 +261,11 @@ test("AC-10-1, AC-10-2, AC-10-7: Coding's card fits 1440, 1024 and 390 px, reads
   const card = `${coding} [data-coding-question][data-ix-question]`;
   await waitFor(`Boolean(document.querySelector(${JSON.stringify(card)}))`, 30_000);
   await evaluate(CONTRAST);
-  const evidence = reviewEvidenceUrl("ai-interaction/"); await mkdir(evidence, { recursive: true });
-  const shot = async (name: string) => writeFile(new URL(`coding-question-${name}.png`, evidence), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+  const shot = async (name: string) => {
+    if (!shouldSaveReviewScreenshots()) return;
+    const evidence = reviewEvidenceUrl("ai-interaction/"); await mkdir(evidence, { recursive: true });
+    await writeFile(new URL(`coding-question-${name}.png`, evidence), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+  };
   // Colours are read once every transition has finished, not halfway through one.
   const settle = () => waitFor(`document.getAnimations().every(animation => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity)`, 5_000);
   const width = async (pixels: number) => {

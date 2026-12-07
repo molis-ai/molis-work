@@ -8,7 +8,9 @@ import { backgroundPlugin } from "./fixtures/home-background-plugin.js";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { CODING_BOX, CODING_OPEN } from "./fixtures/coding-composer.js";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const chrome = sharedGoalChrome();
 import { assistantTextModel } from "./fixtures/assistant-text-model.js";
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
@@ -30,7 +32,7 @@ test("WLHR-02 WLHR-03: the real event card shows each Agent proposal and records
     updated_at: new Date().toISOString(), executor: { kind: "plugin", label: "示例" }, serves: [{ kind: "todo_item", id: eventId }],
     scope: "project", commands: [], decisions: [], held_reviews: { session_id: agentSession, ids }, open: null,
   }] : [] }));
-  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, {}, { project: [plugin.definition] });
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome }, { project: [plugin.definition] });
   if (!browser) return;
   const { localHost, projectId, origin, homeDirectory, databasePath, command, sessionId, navigate, waitFor, evaluate, click, setViewport } = browser;
   assert.ok(localHost && projectId);
@@ -148,7 +150,7 @@ const INPUT = "document.querySelector('[data-assistant-composer] .mw-composer__i
 const type = (words: string) => `(() => { const input = ${INPUT}; input.focus(); input.value = ${JSON.stringify(words)}; input.dispatchEvent(new Event('input', { bubbles: true })); })()`;
 
 test("MLN-06 WLN-20: returning to an item's event restores its conversation, draft and selection", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, null);
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
   if (!browser?.projectId) return;
   const { projectId, web, evaluate, waitFor, click } = browser;
   const store = openTodoStore(browser.homeDirectory, undefined, browser.projectId!);
@@ -212,7 +214,7 @@ test("MLN-06 WLN-20: returning to an item's event restores its conversation, dra
 
 test("WLN-03 WLN-07 WLN-08 WLN-12 WLN-13 POLISH-66: a press on an event turns the conversation to it (its line, the placeholder, the row marked) and opens its page at the top, with its composed card in the information column, its own draft, and words sent for it", { timeout: 150_000 }, async t => {
   // A task behind an event is one under way: the fixture model holds its first reply, so the round the words start is really running.
-  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { prepareHome: async home => { await assistantTextModel(t, home, "好的。"); } });
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome, prepareHome: async home => { await assistantTextModel(t, home, "好的。"); } });
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, homeDirectory, evaluate, waitFor, click } = browser;
   const store = openTodoStore(homeDirectory, undefined, projectId!);
@@ -248,10 +250,12 @@ test("WLN-03 WLN-07 WLN-08 WLN-12 WLN-13 POLISH-66: a press on an event turns th
   // WLN-08: the card is the platform's composed display of the event's object.
   await waitFor("(document.querySelector('[data-assistant-event-card]')?.textContent || '').includes('给王总回电话')", 15_000);
   assert.equal(await evaluate("Boolean(document.querySelector('[data-assistant-event-card]').closest('[data-assistant-side]')) && !document.querySelector('[data-assistant-thread]').contains(document.querySelector('[data-assistant-event-card]'))"), true, "POLISH-11: the card stands in the information column, not among what was said");
-  const shot = new URL("../.impeccable/qa/review/work-line/", import.meta.url);
-  await mkdir(shot, { recursive: true });
-  await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
-  await writeFile(new URL("event-tab-1440.png", shot), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+  if (shouldSaveReviewScreenshots()) {
+    const shot = new URL("../.impeccable/qa/review/work-line/", import.meta.url);
+    await mkdir(shot, { recursive: true });
+    await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+    await writeFile(new URL("event-tab-1440.png", shot), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+  }
 
   // WLN-13: words half written here stay here; a new conversation's box is its own.
   await evaluate(type("先问预算"));
@@ -320,7 +324,11 @@ test("WLN-03 WLN-07 WLN-08 WLN-12 WLN-13 POLISH-66: a press on an event turns th
   assert.equal(await evaluate("document.querySelector('[data-toast]:not([hidden])')?.textContent || ''"), "", "nothing was refused on the way");
   await evaluate(openRow);
   await waitFor(`Boolean(${CARD})`);
-  await writeFile(new URL("task-panel-1440.png", shot), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+  if (shouldSaveReviewScreenshots()) {
+    const shot = new URL("../.impeccable/qa/review/work-line/", import.meta.url);
+    await mkdir(shot, { recursive: true });
+    await writeFile(new URL("task-panel-1440.png", shot), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+  }
   await evaluate(press("[data-work-task-float] [data-task-panel-close]"));
   await waitFor(`!document.querySelector('[data-work-task-float]') && document.querySelector('[data-info-tab="' + ${LIST} + '"]').getAttribute('aria-selected') === 'true'`);
 
@@ -335,7 +343,11 @@ test("WLN-03 WLN-07 WLN-08 WLN-12 WLN-13 POLISH-66: a press on an event turns th
   await waitFor(`${CARD} && !${CARD}.querySelector('[data-task-acceptance]').hidden`, 15_000);
   assert.match(String(await evaluate(`${CARD}.querySelector('[data-task-acceptance]').textContent`)), /0\/2.*逐项审阅/su, "the card counts what is asked of the task");
   assert.equal(await evaluate(`(() => { const card = ${CARD}.getBoundingClientRect(), part = ${CARD}.querySelector('[data-task-acceptance]').getBoundingClientRect(); const sum = ${CARD}.querySelector('[data-task-acceptance] .work-reqs-sum'); return part.left >= card.left && part.right <= card.right + 0.5 && ${CARD}.scrollWidth <= ${CARD}.clientWidth + 1 && sum.scrollWidth <= sum.clientWidth + 1; })()`), true, "the summary fits the card and none of its readings is cut");
-  await writeFile(new URL("task-card-requirements-1440.png", shot), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+  if (shouldSaveReviewScreenshots()) {
+    const shot = new URL("../.impeccable/qa/review/work-line/", import.meta.url);
+    await mkdir(shot, { recursive: true });
+    await writeFile(new URL("task-card-requirements-1440.png", shot), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+  }
   await click("[data-work-task-float] [data-acceptance-open]");
   await waitFor("!document.querySelector('[data-work-task-float]') && !document.querySelector('[data-acceptance-column]').hidden && document.querySelectorAll('[data-acceptance-column] [data-requirement]').length === 2", 15_000);
   assert.match(String(await evaluate("document.querySelector('[data-acceptance-column]').textContent")), /先问清预算上限.*回电前给你看一眼要点/su, "the column goes through the task's own requirements");
@@ -399,7 +411,7 @@ test("WLN-03 WLN-07 WLN-08 WLN-12 WLN-13 POLISH-66: a press on an event turns th
 });
 
 test("WLN-18: at 390 the event's conversation is a layer above the one input and the three keys inside it, which stay in reach", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, null);
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, homeDirectory, evaluate, waitFor } = browser;
   const store = openTodoStore(homeDirectory, undefined, projectId!);
@@ -413,10 +425,12 @@ test("WLN-18: at 390 the event's conversation is a layer above the one input and
   await evaluate(press(PRESS));
   await waitFor(`${ABOUT} === '给王总回电话'`);
   await waitFor("(document.querySelector('[data-assistant-event-card]')?.textContent || '').includes('给王总回电话')", 15_000);
-  const shot = new URL("../.impeccable/qa/review/work-line/", import.meta.url);
-  await mkdir(shot, { recursive: true });
-  await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
-  await writeFile(new URL("event-tab-390.png", shot), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+  if (shouldSaveReviewScreenshots()) {
+    const shot = new URL("../.impeccable/qa/review/work-line/", import.meta.url);
+    await mkdir(shot, { recursive: true });
+    await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+    await writeFile(new URL("event-tab-390.png", shot), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+  }
   const box = await evaluate<{ panel: number; foot: number; input: number; width: boolean; small: number }>(`(() => { const rect = (selector) => document.querySelector(selector).getBoundingClientRect();
     return { panel: Math.round(rect('[data-assistant-panel]').bottom), foot: Math.round(rect('[data-work-line-slot]').top), input: Math.round(rect('[data-assistant-composer] .mw-composer__input').top),
       width: document.documentElement.scrollWidth <= window.innerWidth,
@@ -433,7 +447,7 @@ test("WLN-18: at 390 the event's conversation is a layer above the one input and
 // that read is the product's own.
 test("WLN-32: the reply that handed a task out says where it went; 「改」 opens the task's card with where it can go, and the row follows the change", { timeout: 150_000 }, async t => {
   // A task behind an event is one under way: the fixture model holds its first reply, so the round the words start is really running.
-  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { prepareHome: async home => { await assistantTextModel(t, home, "好的。"); } });
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome, prepareHome: async home => { await assistantTextModel(t, home, "好的。"); } });
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, homeDirectory, evaluate, waitFor, click } = browser;
   const store = openTodoStore(homeDirectory, undefined, projectId!);
@@ -488,9 +502,11 @@ test("WLN-32: the reply that handed a task out says where it went; 「改」 ope
   assert.equal(await evaluate(`${ROW}.previousElementSibling?.matches('.assistant-round')`), true, "it ends the reply that handed the task out");
   const button = await evaluate<{ name: string; border: string }>(`(() => { const node = ${ROW}.querySelector('[data-place-change]'); return { name: node.textContent.trim(), border: getComputedStyle(node).borderTopWidth }; })()`);
   assert.deepEqual(button, { name: "改", border: "1px" }, "「改」 is a button with an edge");
-  const shot = new URL("../.impeccable/qa/review/work-line/", import.meta.url);
-  await mkdir(shot, { recursive: true });
-  await writeFile(new URL("reply-placed-1440.png", shot), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+  if (shouldSaveReviewScreenshots()) {
+    const shot = new URL("../.impeccable/qa/review/work-line/", import.meta.url);
+    await mkdir(shot, { recursive: true });
+    await writeFile(new URL("reply-placed-1440.png", shot), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+  }
 
   // 「改」: the task's card in the information column's place, with where it can go; the event it is on is ticked.
   await click(`[data-placed-task="${task}"] [data-place-change]`);
@@ -510,7 +526,7 @@ test("WLN-32: the reply that handed a task out says where it went; 「改」 ope
 // WLN-03, WLN-40, B36F-04: 「发给」 lists the project's real Characters and the line's events. The chosen member has its own draft
 // and is sent as a stable reference to start a new conversation with it.
 test("WLN-03 WLN-40: 「发给」 lists the Assistant, the Characters and the line's events; a Character chosen there is whom the conversation is with, with a draft of its own, and the next Send starts a conversation with it", { timeout: 150_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, null);
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, homeDirectory, evaluate, waitFor } = browser;
   const store = openTodoStore(homeDirectory, undefined, projectId!);
@@ -535,9 +551,9 @@ test("WLN-03 WLN-40: 「发给」 lists the Assistant, the Characters and the li
   const open = async () => { await evaluate(`${TAG}.click()`); await waitFor(`${MENU}.matches(':popover-open') && ${MENU}.textContent.includes('严格的编辑')`, 15_000); };
   const pick = (label: string) => evaluate(`[...${MENU}.querySelectorAll('[role=menuitemradio]')].find(item => item.textContent.includes(${JSON.stringify(label)})).click()`);
 
-  // At now the Assistant is ticked; the events are the line's.
+  // At now the Assistant is ticked; BLIND-25 lists project discussion alongside the line's events.
   await open();
-  assert.deepEqual(await evaluate(`[...${MENU}.querySelectorAll('.mw-menu__label')].map(node => node.textContent)`), ["现在", "线上的事件"]);
+  assert.deepEqual(await evaluate(`[...${MENU}.querySelectorAll('.mw-menu__label')].map(node => node.textContent)`), ["现在", "项目讨论", "线上的事件"]);
   const listed = await evaluate<string[]>(rows);
   assert.deepEqual(listed.slice(0, 2), ["true:助理", "false:严格的编辑"]);
   const onLine = await evaluate<string[]>("[...document.querySelectorAll('[data-work-lists] [data-work-event]:not([data-work-line-retry]) .work-event-name')].map(node => node.textContent)");
@@ -546,9 +562,11 @@ test("WLN-03 WLN-40: 「发给」 lists the Assistant, the Characters and the li
   assert.ok(onLine.length > 0 && onLine.every(name => named.includes(name)), "every event of the lists is offered");
   assert.ok(listed.some(row => row === "false:给王总回电话"));
   assert.equal(await evaluate(`${MENU}.scrollWidth <= ${MENU}.clientWidth && [...${MENU}.querySelectorAll('[role=menuitemradio]')].every(item => item.getBoundingClientRect().height >= 32)`), true);
-  const shot = new URL("../.impeccable/qa/review/work-line/", import.meta.url);
-  await mkdir(shot, { recursive: true });
-  await writeFile(new URL("send-to-1440.png", shot), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+  if (shouldSaveReviewScreenshots()) {
+    const shot = new URL("../.impeccable/qa/review/work-line/", import.meta.url);
+    await mkdir(shot, { recursive: true });
+    await writeFile(new URL("send-to-1440.png", shot), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+  }
 
   // An event chosen here turns the conversation to it, as a press on its row.
   await pick("给王总回电话");
@@ -584,7 +602,7 @@ test("WLN-03 WLN-40: 「发给」 lists the Assistant, the Characters and the li
 // side panel's 「对话」 page while the dialog is closed, and what is pressed there is what is pressed in the dialog.
 test("WLN-09 WLN-14: an event's card lists the tasks done for it; parked in the side panel it stays open, acts the same and goes back to the dialog", { timeout: 150_000 }, async t => {
   // A task behind an event is one under way: the fixture model holds its first reply, so the round the words start is really running.
-  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { prepareHome: async home => { await assistantTextModel(t, home, "好的。"); } });
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome, prepareHome: async home => { await assistantTextModel(t, home, "好的。"); } });
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, homeDirectory, evaluate, waitFor, click } = browser;
   const store = openTodoStore(homeDirectory, undefined, projectId!);
@@ -615,9 +633,11 @@ test("WLN-09 WLN-14: an event's card lists the tasks done for it; parked in the 
   await waitFor(`${CARD}?.querySelector('[data-card-tasks] .work-task-row-title')?.textContent === '先问预算'`, 25_000);
   assert.equal(await evaluate(`${CARD}.querySelector('[data-card-tasks] small').textContent`), "派出去的任务");
   assert.equal(await evaluate(`Boolean(${CARD}.querySelector('[data-card-tasks] .work-task-serves'))`), false, "inside its own event's card a row does not repeat the event");
-  const shot = new URL("../.impeccable/qa/review/work-line/", import.meta.url);
-  await mkdir(shot, { recursive: true });
-  await writeFile(new URL("event-card-tasks-1440.png", shot), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+  if (shouldSaveReviewScreenshots()) {
+    const shot = new URL("../.impeccable/qa/review/work-line/", import.meta.url);
+    await mkdir(shot, { recursive: true });
+    await writeFile(new URL("event-card-tasks-1440.png", shot), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+  }
 
   // WLN-14: parked — the card is in the side panel's 「对话」 page and the conversation is closed.
   await click("[data-assistant-event-card] [data-event-park]");
@@ -626,7 +646,11 @@ test("WLN-09 WLN-14: an event's card lists the tasks done for it; parked in the 
   assert.equal(await evaluate("document.querySelector('[data-side-tab=\"conversation\"]').hidden"), false, "the page is offered while a card is parked");
   await waitFor(`${SIDE}.querySelector('[data-card-name] strong')?.textContent === '给王总回电话（已确认）' && ${SIDE}.querySelector('[data-card-body]')?.textContent.includes('给王总回电话') && ${SIDE}.querySelector('[data-card-tasks] .work-task-row-title')?.textContent === '先问预算'`, 15_000);
   assert.equal(await evaluate(`(() => { const box = ${SIDE}.getBoundingClientRect(), side = document.querySelector('[data-side-panel]').getBoundingClientRect(); return box.left >= side.left && box.right <= side.right + 1 && ${SIDE}.scrollWidth <= ${SIDE}.clientWidth + 1; })()`), true, "the card fits the side panel");
-  await writeFile(new URL("event-card-parked-1440.png", shot), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+  if (shouldSaveReviewScreenshots()) {
+    const shot = new URL("../.impeccable/qa/review/work-line/", import.meta.url);
+    await mkdir(shot, { recursive: true });
+    await writeFile(new URL("event-card-parked-1440.png", shot), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+  }
   // A row pressed there opens that task's card in the background-task panel, as in the dialog.
   await click(`[data-side-body="conversation"] [data-card-tasks] [data-task-open]`);
   await waitFor("document.querySelector('[data-work-task-float] [data-task-card]')?.textContent.includes('先问预算')");
@@ -652,7 +676,7 @@ test("WLN-09 WLN-14: an event's card lists the tasks done for it; parked in the 
 // that the service runs only what the owner still asks is tests/mainline-background-tasks.test.ts.
 test("WLN-10: a waiting task's question heads the event's card with what would change; 同意 and 「改一下」 with its words answer that question only", { timeout: 150_000 }, async t => {
   // A task behind an event is one under way: the fixture model holds its first reply, so the round the words start is really running.
-  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { prepareHome: async home => { await assistantTextModel(t, home, "好的。"); } });
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome, prepareHome: async home => { await assistantTextModel(t, home, "好的。"); } });
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, homeDirectory, evaluate, waitFor } = browser;
   const store = openTodoStore(homeDirectory, undefined, projectId!);
@@ -702,9 +726,11 @@ test("WLN-10: a waiting task's question heads the event's card with what would c
   assert.deepEqual(await evaluate(`(() => { const card = ${CARD}, asks = card.querySelector('[data-card-decisions]'), body = card.querySelector('.work-card-now'); return { first: asks.getBoundingClientRect().bottom <= body.getBoundingClientRect().top + 1, fits: card.scrollWidth <= card.clientWidth + 1,
     edged: [...asks.querySelectorAll('.mw-btn')].every(button => getComputedStyle(button).borderTopWidth !== '0px' || button.classList.contains('mw-btn--primary')) }; })()`), { first: true, fits: true, edged: true }, "the questions stand first, fit the card, and every answer has an edge");
   assert.equal(await evaluate(`Boolean(${CARD}.querySelector('[data-card-tasks] [data-task-control="decide"]'))`), false, "the row offers no second way to decide what the card already asks");
-  const shot = new URL("../.impeccable/qa/review/work-line/", import.meta.url);
-  await mkdir(shot, { recursive: true });
-  await writeFile(new URL("event-card-decision-1440.png", shot), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+  if (shouldSaveReviewScreenshots()) {
+    const shot = new URL("../.impeccable/qa/review/work-line/", import.meta.url);
+    await mkdir(shot, { recursive: true });
+    await writeFile(new URL("event-card-decision-1440.png", shot), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+  }
 
   // 「改一下」: the field takes the answers' place; no words, nothing is sent; the words written stay through a new read; Enter sends them for that question.
   await evaluate(`${ASKS}[0].querySelector('[data-decision-answer="revise"]').click()`);

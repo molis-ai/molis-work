@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { openGoalBrowser } from "./goal-browser.js";
+import { openGoalBrowser, type SharedGoalChrome } from "./goal-browser.js";
 import { pluginFrameBrowser } from "./plugin-frame-browser.js";
 import { setProjectDefaultFolder } from "./project-directories-http.js";
 import { CODING_TAKEN } from "./coding-composer.js";
 import type { TestContext } from "node:test";
 
-export async function gitEditor(t: TestContext, surface: "git" | "coding", conflicts = false) {
-  const browser = await openGoalBrowser(t, "seeded");
+export async function gitEditor(t: TestContext, surface: "git" | "coding", conflicts = false, chrome?: SharedGoalChrome) {
+  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, chrome ? { chrome } : {});
   if (!browser) return null;
   assert.ok(browser.projectId);
   const root = join(browser.homeDirectory, "editable-repository");

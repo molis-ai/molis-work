@@ -2,12 +2,15 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
 import { openWork, putInput, readWork, seedWork, sendBarrier, sendBrowser, waitWork } from "./fixtures/assistant-send-journey.js";
+import { sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const chrome = sharedGoalChrome();
 import type { IssueModelBehavior } from "./fixtures/issue-model.js";
 import { CURRENT_WORK } from "./fixtures/assistant-current-work.js";
 
 // W2-18-SEND-01: a real draft HTTP request holds Send while the person chooses B and prepares B's next message.
 test("W2-18-SEND-01: waiting for A's draft sends A's intent and preserves B's selection, draft and materials", { timeout: 90_000 }, async t => {
-  const browser = await sendBrowser(t); if (!browser) return;
+  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
   const a = await seedWork(browser, "工作 A"), b = await seedWork(browser, "工作 B");
   await openWork(browser, a);
   const beforeB = await readWork(browser, b);
@@ -44,7 +47,7 @@ test("W2-18-SEND-01: waiting for A's draft sends A's intent and preserves B's se
 
 // W3-10-4-01 and W2-18-SEND-01: a real refusal includes work A; receiving it late must not put A's problem or draft into B.
 test("W2-18-SEND-01: a late Host refusal belongs to A and leaves B's input and materials intact", { timeout: 90_000 }, async t => {
-  const browser = await sendBrowser(t, false); if (!browser) return;
+  const browser = await sendBrowser(t, false, ["pages"], {}, chrome); if (!browser) return;
   const a = await seedWork(browser, "未配置模型的 A"), b = await seedWork(browser, "未配置模型的 B");
   await openWork(browser, a);
   const beforeB = await readWork(browser, b);
@@ -69,7 +72,7 @@ test("W2-18-SEND-01: a late Host refusal belongs to A and leaves B's input and m
 
 // W2-18-SEND-01: switching away saves a newer draft for A after its send, so the Host cannot clear that later input.
 test("W2-18-SEND-01: text written after Send survives in A while B remains current", { timeout: 90_000 }, async t => {
-  const browser = await sendBrowser(t); if (!browser) return;
+  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
   const a = await seedWork(browser, "工作 A"), b = await seedWork(browser, "工作 B");
   await openWork(browser, a);
   const barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Response" }]);
@@ -95,7 +98,7 @@ test("W2-18-SEND-01: text written after Send survives in A while B remains curre
 // W2-18-SEND-01: returning to A before its receipt must read A's later draft, even after B rereads the work list.
 // PWA-130: switching A to B to A keeps each draft.
 test("W2-18-SEND-01: A to B to A before the receipt retains A's later draft on screen, in Host and after reload", { timeout: 90_000 }, async t => {
-  const browser = await sendBrowser(t); if (!browser) return;
+  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
   const a = await seedWork(browser, "工作 A"), b = await seedWork(browser, "工作 B");
   await openWork(browser, b); await openWork(browser, a);
   await browser.waitFor("document.querySelector('[data-assistant-thread]').textContent.includes('工作 A')");
@@ -163,7 +166,7 @@ test("W2-18-SEND-01: A to B to A before the receipt retains A's later draft on s
 // W3-10-4-01 and W2-18-SEND-02: even the chooser's trusted HTTP project route and an unknown result's retry stay fixed at the click.
 // PWA-129: a lost receipt retries the same order exactly once.
 test("W2-18-SEND-02: chooser changes and a lost receipt retry the original scope, materials and request_id exactly once", { timeout: 90_000 }, async t => {
-  const browser = await sendBrowser(t); if (!browser) return;
+  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
   const a = await seedWork(browser, "等待草稿的旧工作");
   await openWork(browser, a);
   const barrier = await sendBarrier(browser, [{ urlPattern: `*/api/assistant/works/${a}/draft`, requestStage: "Request" }, { urlPattern: "*/api/assistant/send", requestStage: "Response" }]);
@@ -216,7 +219,7 @@ test("W2-18-SEND-02: chooser changes and a lost receipt retry the original scope
 
 
 for (const stage of ["Request", "Response"]) test(`B10-R3: checking a lost Send at ${stage} reads its outcome without submitting again`, { timeout: 90_000 }, async t => {
-  const browser = await sendBrowser(t); if (!browser) return;
+  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
   const barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: stage }]);
   try {
     await putInput(browser, "只发送这一次");
@@ -237,7 +240,7 @@ for (const stage of ["Request", "Response"]) test(`B10-R3: checking a lost Send 
 });
 
 test("B10-R2: the Assistant keeps each work's selected files across A to B to A", { timeout: 90_000 }, async t => {
-  const browser = await sendBrowser(t); if (!browser) return;
+  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
   const a = await seedWork(browser, "附件工作 A"), b = await seedWork(browser, "附件工作 B");
   await openWork(browser, a);
   await putInput(browser, "A 的草稿");
@@ -253,7 +256,7 @@ test("B10-R2: the Assistant keeps each work's selected files across A to B to A"
 
 
 test("B10-R2: A's successful response never refills an empty B draft", { timeout: 90_000 }, async t => {
-  const browser = await sendBrowser(t); if (!browser) return;
+  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
   const a = await seedWork(browser, "发送 A"), b = await seedWork(browser, "空草稿 B");
   await openWork(browser, a);
   const barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Response" }]);
@@ -268,7 +271,7 @@ test("B10-R2: A's successful response never refills an empty B draft", { timeout
 });
 
 test("B10-R3: two new-work scopes keep independently checkable lost Send intents", { timeout: 90_000 }, async t => {
-  const browser = await sendBrowser(t); if (!browser) return;
+  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
   const barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Request" }]);
   try {
     for (const [row, text] of [[`#row-${browser.projectId}`, "项目的未知发送"], ["#row-personal", "个人的未知发送"]]) {
@@ -291,7 +294,7 @@ test("B10-R3: two new-work scopes keep independently checkable lost Send intents
 
 
 test("B10-R3: after reload a new work changed to personal cannot replay the project's lost request", { timeout: 90_000 }, async t => {
-  const browser = await sendBrowser(t); if (!browser) return;
+  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
   await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + "/projects/" + browser.projectId }, browser.sessionId));
   await browser.waitFor("document.querySelector('[data-assistant-composer] textarea')");
   await putInput(browser, "相同的字，不同的范围");
@@ -321,7 +324,7 @@ test("B10-R3: after reload a new work changed to personal cannot replay the proj
 
 
 for (const stage of ["Request", "Response"]) test(`B10-R3: after reload a lost ${stage} is checked before sending newly attached material`, { timeout: 90_000 }, async t => {
-  const browser = await sendBrowser(t); if (!browser) return;
+  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
   await putInput(browser, "刷新后仍在框里的文字");
   let barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: stage }]);
   try {
@@ -375,7 +378,7 @@ for (const stage of ["Request", "Response"]) test(`B10-R3: after reload a lost $
 
 
 test("B10-R6: the receiver opens by keyboard with a draft present and does not send it", { timeout: 90_000 }, async t => {
-  const browser = await sendBrowser(t); if (!browser) return;
+  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
   const work = await seedWork(browser, "键盘打开的工作"); await openWork(browser, work); await putInput(browser, "还没有发送的草稿");
   await browser.click('[data-assistant-panel-close]');
   await browser.evaluate("document.querySelector('[data-assistant-composer] textarea').focus()");
@@ -388,6 +391,10 @@ test("B10-R6: the receiver opens by keyboard with a draft present and does not s
   await press('Tab', 9); await press('Tab', 9);
   assert.equal(await browser.evaluate("document.activeElement?.matches('[data-composer-receiver]')"), true, "the receiver name is a Tab stop after the input and ＋");
   await press('Enter', 13);
+  if (await browser.evaluate("Boolean(document.querySelector('[data-assistant-send-to]:popover-open'))")) {
+    assert.equal(await browser.evaluate("document.activeElement?.getAttribute('aria-checked')"), "true", "receiver menu focuses the active conversation");
+    await press('Enter', 13);
+  }
   await browser.waitFor("!document.querySelector('[data-assistant-panel]').hidden");
   assert.equal(await browser.evaluate("document.querySelector('[data-assistant-composer] textarea').value"), "还没有发送的草稿");
   assert.equal((await readWork(browser, work)).rounds.length, 1);
@@ -395,7 +402,7 @@ test("B10-R6: the receiver opens by keyboard with a draft present and does not s
 
 
 test("B10-R3: a late old request winning after the lookup never consumes the changed draft or newly chosen material", { timeout: 90_000 }, async t => {
-  const browser = await sendBrowser(t); if (!browser) return; await putInput(browser, "只执行其中一份内容");
+  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return; await putInput(browser, "只执行其中一份内容");
   let barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Request" }]);
   try {
     await browser.click('[data-assistant-composer] [data-composer-send]'); const old = await barrier.next(), original = JSON.parse(old.request.postData!);
@@ -422,7 +429,7 @@ test("B10-R3: a late old request winning after the lookup never consumes the cha
 });
 
 test("B10-R3: reading a historical send receipt cannot replace an existing work's newer draft", { timeout: 90_000 }, async t => {
-  const browser = await sendBrowser(t); if (!browser) return;
+  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
   const a = await seedWork(browser, '历史回执 A'), b = await seedWork(browser, '空白 B'); await openWork(browser, a);
   let barrier = await sendBarrier(browser, [{ urlPattern: '*/api/assistant/send', requestStage: 'Response' }]);
   try {
@@ -440,7 +447,7 @@ test("B10-R3: reading a historical send receipt cannot replace an existing work'
 });
 
 test("B10-R3: a delayed original Send preserves the newer Host draft across a second reload", { timeout: 90_000 }, async t => {
-  const browser = await sendBrowser(t); if (!browser) return;
+  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
   const a = await seedWork(browser, "Persisted draft owner"); await openWork(browser, a);
   await putInput(browser, "Original delayed content");
   const before = await waitWork(browser, a, view => view.work.draft === "Original delayed content");
@@ -473,7 +480,7 @@ test("B10-R3: a delayed original Send preserves the newer Host draft across a se
 });
 
 for (const changedMaterials of [false, true]) test(`B10-R3: same-page retry claims the original receipt only for unchanged complete content (${changedMaterials})`, { timeout: 90_000 }, async t => {
-  const browser = await sendBrowser(t); if (!browser) return;
+  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
   await putInput(browser, "Unchanged original text");
   let barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Request" }]);
   try {
@@ -504,7 +511,7 @@ for (const changedMaterials of [false, true]) test(`B10-R3: same-page retry clai
 
 
 for (const checkReceipt of [false, true]) test(`B10-R3: another window's saved draft survives ${checkReceipt ? "Check" : "Send"} settlement and switching work`, { timeout: 90_000 }, async t => {
-  const browser = await sendBrowser(t); if (!browser) return;
+  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
   const a = await seedWork(browser, "Shared draft A"), b = await seedWork(browser, "Work B"); await openWork(browser, a);
   await putInput(browser, "My sent text"); await waitWork(browser, a, view => view.work.draft === "My sent text");
   let barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Response" }]);
@@ -529,7 +536,7 @@ for (const checkReceipt of [false, true]) test(`B10-R3: another window's saved d
 });
 
 for (const sameText of [false, true]) test(`B10-R3: a stale page draft keeps its own version after work polling (same text ${sameText})`, { timeout: 90_000 }, async t => {
-  const browser = await sendBrowser(t); if (!browser) return;
+  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
   const a = await seedWork(browser, "Draft pair A"), b = await seedWork(browser, "Pair B"); await openWork(browser, a);
   await putInput(browser, "X"); const original = await waitWork(browser, a, view => view.work.draft === "X");
   await browser.evaluate(`(async () => { for (const draft of ${JSON.stringify(sameText ? ["", "X"] : ["Y"])}) { const res = await fetch('/api/assistant/works/${a}/draft', { method:'POST', headers:molisWorkControlHeaders(), body:JSON.stringify({draft}) }); if (!res.ok) throw new Error('save failed'); } })()`);
@@ -549,7 +556,7 @@ for (const sameText of [false, true]) test(`B10-R3: a stale page draft keeps its
 
 // B10-R3: the same words typed after Send are a new draft, even if the debounce never saved the intermediate empty value.
 test("B10-R3: clearing and retyping the sent text while its receipt is held preserves the new generation", { timeout: 90_000 }, async t => {
-  const browser = await sendBrowser(t); if (!browser) return;
+  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
   const a = await seedWork(browser, "Same text generation"), b = await seedWork(browser, "Other work"); await openWork(browser, a);
   await putInput(browser, "X"); await waitWork(browser, a, view => view.work.draft === "X");
   const barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Response" }]);
@@ -567,7 +574,7 @@ test("B10-R3: clearing and retyping the sent text while its receipt is held pres
 });
 
 test("B10-R3: retyping the same text while Send is unknown survives the delayed request, Check and reload", { timeout: 90_000 }, async t => {
-  const browser = await sendBrowser(t); if (!browser) return;
+  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
   const a = await seedWork(browser, "Unknown same text generation"); await openWork(browser, a);
   await putInput(browser, "X"); const saved = await waitWork(browser, a, view => view.work.draft === "X");
   let barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Request" }]);
@@ -595,7 +602,7 @@ test("B10-R3: retyping the same text while Send is unknown survives the delayed 
 });
 
 test("B10-R3: switching work before the shared composer script arrives saves only the edited owner's text", { timeout: 90_000 }, async t => {
-  const browser = await sendBrowser(t); if (!browser) return;
+  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
   const a = await seedWork(browser, "Early input A"), b = await seedWork(browser, "Early input B"); await openWork(browser, a);
   await browser.command("Network.setCacheDisabled", { cacheDisabled: true }, browser.sessionId);
   const barrier = await sendBarrier(browser, [{ urlPattern: "*/assets/molis-work-composer.js", requestStage: "Response" }]);
@@ -677,7 +684,7 @@ test("MLN-16: a late receipt for the first send in item A preserves item B's foc
 // conversation, makes the task the receiver. Keeping each draft across switching is the A→B→A case above.
 test("PWA-130: viewing a background task's progress does not change where the conversation's words go; entering the task's conversation does", { timeout: 120_000 }, async t => {
   const behavior: IssueModelBehavior = {};
-  const browser = await sendBrowser(t, true, ["pages"], behavior); if (!browser) return;
+  const browser = await sendBrowser(t, true, ["pages"], behavior, chrome); if (!browser) return;
   const { projectId } = browser;
   const post = (body: object) => browser.evaluate<AssistantSendResult>(`fetch(${JSON.stringify(`/projects/${projectId}/api/assistant/send`)}, { method: 'POST', headers: molisWorkControlHeaders(),
     body: JSON.stringify(${JSON.stringify({ ...body, scope: { kind: "project", project_id: projectId } })}) }).then(r => r.json())`);

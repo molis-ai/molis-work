@@ -7,14 +7,17 @@ import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import type { Workflow, WorkflowInstance } from "@molis-ai/molis-work-plugin-workflows";
 import { openWorkflowsBrowser } from "./fixtures/workflows-browser.js";
+import { sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const chrome = sharedGoalChrome();
 import { openPagesStore, openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { openTestShelfStore } from "./shelf-direct-actions.js";
-import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
+import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 import { workflowChoices } from "./fixtures/workflows-actions.js";
 
 async function handoffs(t: TestContext) {
-  const browser = await openWorkflowsBrowser(t, { open: false });
+  const browser = await openWorkflowsBrowser(t, { open: false, chrome });
   await browser.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, browser.sessionId);
   const project = browser.projectId!, path = `/projects/${project}/api/plugins/738c293f-f4f6-4752-9526-2580d65c2ae4/workflows`;
   const source = createLocalFeedSourceService(browser.store.db, project).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "handoff-ownership" }).source;
@@ -100,7 +103,9 @@ async function reviewState(b: Handoffs, name: string, control: string) {
     assert.equal(await b.frame.evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
     const rect = await b.frame.evaluate<{ width: number; height: number }>(`(() => { const r = document.querySelector(${JSON.stringify(control)}).getBoundingClientRect(); return { width: r.width, height: r.height }; })()`);
     assert.ok(rect.width > 0 && rect.height > 0);
-    await writeFile(new URL(`${name}-${theme}-${width}.png`, evidence), Buffer.from((await b.command<{ data: string }>("Page.captureScreenshot", { format: "png" }, b.sessionId)).data, "base64"));
+    if (shouldSaveReviewScreenshots()) {
+      await writeFile(new URL(`${name}-${theme}-${width}.png`, evidence), Buffer.from((await b.command<{ data: string }>("Page.captureScreenshot", { format: "png" }, b.sessionId)).data, "base64"));
+    }
   }
   await b.setViewport(1280, 900);
 }

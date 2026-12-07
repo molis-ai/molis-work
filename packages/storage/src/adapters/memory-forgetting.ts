@@ -53,8 +53,9 @@ function decision(value: unknown): MemoryForgettingDecision {
   return { selection_mode, operation_id, actor_id, scope: scope as MemoryScope, owner, accepted_at, memories, candidates, source_event_ids };
 }
 function facts(value: unknown): MemoryForgettingFacts {
-  const record = object(value, ["format_version", "decisions"]);
-  if (record.format_version !== 1) throw invalid();
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw invalid();
+  const record = value as Record<string, unknown>;
+  if (!Object.hasOwn(record, "decisions")) throw invalid();
   return { format_version: 1, decisions: list(record.decisions, decision, operationKey) };
 }
 

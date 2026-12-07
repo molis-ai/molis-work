@@ -177,4 +177,4 @@ A running installation publishes changes with `services.ui.invalidate(target)`. 
 
 **字形与整页换外观：** 全部 4 套字体方案在 `:lang(ja)` 下优先指定系统日文字体栈（+0 字体字节）；整页换外观须同时写到 `html > body`（页面各层在 `body.settings-page` 等上重申了壳令牌，只给 `<html>` 写页面不会变，组件板标本 `#look-card` / `#look-proof` / `#look-fade` 同此做法，见 [定样记录](../design/archive/appearance-selection/README.md)）。
 
-改了这几处加跑：`node scripts/run-tests.mjs tests/host-ui-text.test.ts tests/ui-resources.test.ts tests/ui-baseline.test.ts`；浏览器的（要本机 Chrome）`tests/workbench-language.e2e.test.ts`、`tests/language-switch-reload.e2e.test.ts`、`tests/board-locale-switch.e2e.test.ts`、`tests/board-appearance.e2e.test.ts`。
+改了这几处加跑：`node scripts/run-tests.mjs tests/host-ui-text.test.ts tests/ui-resources.test.ts tests/ui-baseline.test.ts`；浏览器的（要本机 Chrome）`tests/workbench-language.e2e.test.ts`、`tests/language-switch-reload.e2e.test.ts`、`tests/board-locale-switch.e2e.test.ts`、`tests/board-catalog-smoke.e2e.test.ts`。

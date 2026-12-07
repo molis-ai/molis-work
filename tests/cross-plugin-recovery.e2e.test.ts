@@ -6,11 +6,13 @@ import { CHARACTER_PLUGIN_ID } from '@molis-ai/molis-work-contracts/modules/char
 import type { PluginInstanceRecord } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { SqlitePluginRuntimeRepository } from '@molis-ai/molis-work-plugin-runtime';
 import { openHomePluginStore } from '@molis-ai/molis-work-app-local-host';
-import { openGoalBrowser } from './fixtures/goal-browser.js';
+import { openGoalBrowser, sharedGoalChrome } from './fixtures/goal-browser.js';
+
+const chrome = sharedGoalChrome();
 import { openTestShelfStore } from './shelf-direct-actions.js';
 
 test('Characters still lists the person\'s drafts in a Home that keeps the removed Characters plugin\'s install record', { timeout: 120_000 }, async t => {
-  const b = await openGoalBrowser(t, true); if (!b) return;
+  const b = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!b) return;
   const personal = openCharacters(b.homeDirectory, 'web-user');
   t.after(() => personal.close());
   const draft = personal.service.create({ title: '升级前的角色草稿', instructions: '保留原有做事方式', host_tools: null });
@@ -36,7 +38,7 @@ test('Characters still lists the person\'s drafts in a Home that keeps the remov
 });
 
 test('Shelf saves the last keystroke before returning and keeps a failed draft available to retry', { timeout: 60_000 }, async t => {
-  const b = await openGoalBrowser(t, true); if (!b) return;
+  const b = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!b) return;
   const { navigate, command, sessionId, origin, projectId, click, evaluate, waitFor } = b;
   const child = await pluginFrameBrowser(t,b,'shelf');
   const shelf = openTestShelfStore(b.homeDirectory);
@@ -97,7 +99,7 @@ test('Shelf saves the last keystroke before returning and keeps a failed draft a
 });
 
 test('Schedule keeps the submitting draft stable, retries failures, and opens the created task once', { timeout: 60_000 }, async t => {
-  const b = await openGoalBrowser(t, true); if (!b) return;
+  const b = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!b) return;
   const { navigate, command, sessionId, origin, projectId, click, evaluate, waitFor } = b;
   const child=await pluginFrameBrowser(t,b,'schedule');
   await command('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }, sessionId);

@@ -149,14 +149,24 @@ function subjectOwner(views: readonly ActionView[], project: string, subject: Ac
   return { reader, source: sources[0]!, state: states[0] };
 }
 
+const isKnowledgeSourceAction = ({ action }: { readonly action: ActionView["action"] }) =>
+  isSearchEntriesSource(action)
+  || isSubjectReader(action)
+  || (action.input_type === SUBJECT_REFERENCE_TYPE && action.output_type === SUBJECT_STATE_TYPE);
+
 /** Only this invocation's current directory and ordinary Action controls authorize the query; errors never mean deleted. */
-async function querySubjectState(access: KnowledgeAccess, subject: ActionSubject, source?: KnowledgeSource): Promise<KnowledgeSourceState> {
+async function querySubjectState(access: KnowledgeAccess, subject: ActionSubject, source?: KnowledgeSource, views?: readonly ActionView[]): Promise<KnowledgeSourceState> {
   const caller = knowledgeReader(access);
   if (!caller.project_id) return "unknown";
   try {
-    const owner = subjectOwner(await access.client.discover(caller), caller.project_id, subject, source);
+    const currentViews = views ?? await matchingActions(access.client as HostActionClient, caller, isKnowledgeSourceAction);
+    const owner = subjectOwner(currentViews, caller.project_id, subject, source);
     if (!owner) return "unknown";
-    if (!owner.state) return source?.state_required ? "unknown" : undefined;
+    if (!owner.state) {
+      if (source?.state_required) return "unknown";
+      if (views) caller.assert_authority_current?.();
+      return undefined;
+    }
     if (!owner.source) return "unknown";
     const ref = (view: ActionView) => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
     for (const view of [owner.source, owner.reader]) await caller.validate_authority?.(ref(view));
@@ -204,8 +214,7 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
   const catalog = async (projectId: string): Promise<KnowledgeCatalogSnapshot | null> => {
     if (!ports.ownerContext || closed) return null;
     const caller = await ports.ownerContext(projectId), client = ports.clientFor(caller);
-    const current = await ports.search.indexedCatalog({ caller, client: selectedActionClient(client, ({ action }) => isSearchEntriesSource(action) || isSubjectReader(action)
-      || action.input_type === SUBJECT_REFERENCE_TYPE && action.output_type === SUBJECT_STATE_TYPE) });
+    const current = await ports.search.indexedCatalog({ caller, client: selectedActionClient(client, isKnowledgeSourceAction) });
     if (closed) return null;
     const unsettled = new Set(current.unsettled());
     const pieces = knowledgeCatalog(current, projectId).map(piece => { piece.assertCurrent = current.assertCurrent; return piece; });
@@ -213,7 +222,11 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
       const owner = subjectOwner(current.views, projectId, piece.subject, piece), previous = store.get(projectId, piece.subject);
       if (!owner || !owner.state && previous && knowledgeCardSource(previous).state_required) return [];
       return [owner.state ? { ...piece, revision: `content-v1:${searchRevisionOf([piece.title, piece.summary, piece.content])}` } : piece];
-    }) };
+    }),
+    sourceState: (source, subject) => {
+      if (closed || (ports.backgroundReady && !ports.backgroundReady(projectId))) return Promise.resolve("unknown");
+      return querySubjectState({ caller, client }, subject, source, current.views);
+    } };
   };
   const organizer = new KnowledgeOrganizer({ store, catalog,
     sourceState: async (projectId, source, subject) => {
@@ -222,7 +235,8 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
       return querySubjectState({ caller, client: ports.clientFor(caller) }, subject, source);
     },
     writer: ports.writer ?? (() => knowledgeModelWriter(ports.homeDirectory)), ...(ports.quota ? { quota: ports.quota } : {}), ...(ports.onError ? { onError: ports.onError } : {}) });
-  const service = new KnowledgeService({ sourceState: querySubjectState, search: (access, input) => ports.search.query({ client: access.client, caller: knowledgeReader(access) }, input), cards: store,
+  const discoverViews = (asked: KnowledgeAccess) => matchingActions(asked.client as HostActionClient, knowledgeReader(asked), isKnowledgeSourceAction);
+  const service = new KnowledgeService({ sourceState: querySubjectState, discoverViews, search: (access, input) => ports.search.query({ client: access.client, caller: knowledgeReader(access) }, input), cards: store,
     cut: projectId => knowledgeCutPieces(ports.index, projectId),
     related: (projectId, query, limit, snippets) => ports.index.related(projectId, query, limit, snippets).map(document => ({ kind: document.kind, id: document.object_id, snippet: document.snippet })) });
   const cards = new KnowledgeCards(store, organizer);
@@ -293,7 +307,11 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
     { ...knowledgeActions.read, handle: async (caller, input) => service.read(await access(caller, knowledgeActions.read), input as KnowledgeReadRequest) },
     { ...knowledgeActions.grep, handle: async (caller, input) => { const found = await service.grep(await access(caller, knowledgeActions.grep), input as KnowledgeGrepRequest);
       await known(caller.project_id, found.found.map(piece => piece.subject));
-      for (const piece of found.found) await service.assertActive(await access(caller, knowledgeActions.grep), piece.subject);
+      if (found.found.length) {
+        const asked = await access(caller, knowledgeActions.grep);
+        const views = await discoverViews(asked);
+        for (const piece of found.found) await service.assertActive(asked, piece.subject, views);
+      }
       return found; } },
     { ...knowledgeActions.glob, handle: async (caller, input) => service.glob(await access(caller, knowledgeActions.glob), input as KnowledgeGlobRequest) },
     // Waits on the model: the section trees are read with the caller's authority, and a call no longer current answers nothing.
@@ -301,7 +319,7 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
       const request = input as KnowledgeLocateRequest;
       const selected = service.named(asked, request.subjects);
       return locateSections({ ...request, subjects: selected }, subject => service.outline(asked, { subject }), (ports.locator ?? (() => knowledgeModelLocator(ports.homeDirectory)))(),
-        async () => { await caller.beforeEffect(); for (const subject of selected) await service.assertActive(asked, subject); }); } },
+        async () => { await caller.beforeEffect(); if (selected.length) { const views = await discoverViews(asked); for (const subject of selected) await service.assertActive(asked, subject, views); } }); } },
     // A page past the first comes from the same catch-up as the first: paging through every card catches up once. Cards named by
     // key are for a list that shows those pieces: the project is not caught up for them, and a piece with no card yet gets one.
     { ...knowledgeManageActions.cards, handle: async (caller, input) => { const asked = input as KnowledgeCardsRequest;

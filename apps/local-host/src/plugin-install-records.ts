@@ -218,15 +218,23 @@ export function installDatabaseOf(db: PluginRuntimeDatabase): PluginRuntimeDatab
 }
 
 /**
- * The Manifest an installation was installed with, from the release archive beside the install table its record is in: the Home's for a
- * partition (opened read-only for this read when the partition is not running), a homeless library's own.
+ * Runs `read` once against the release archive database beside the install table `db` reads: the Home install table for a running
+ * partition, a homeless library's own, or a single read-only open of the Home store for a closed partition (closed before returning).
  */
-export function installedReleaseManifest(db: PluginRuntimeDatabase, record: Pick<PluginInstanceRecord, "plugin_id" | "manifest_digest">) {
+export function withInstallArchive<T>(db: PluginRuntimeDatabase, read: (archive: PluginRuntimeDatabase) => T): T | null {
   const archive = installDatabaseOf(db);
-  if (archive) return readPluginReleaseManifest(archive, record);
+  if (archive) return read(archive);
   const home = partitionHomeOf(db);
   if (home === undefined) return null;
   const store = openReadOnlyHomePluginStore(home);
   if (!store) return null;
-  try { return readPluginReleaseManifest(store, record); } finally { store.close(); }
+  try { return read(store); } finally { store.close(); }
+}
+
+/**
+ * The Manifest an installation was installed with, from the release archive beside the install table its record is in: the Home's for a
+ * partition (opened read-only for this read when the partition is not running), a homeless library's own.
+ */
+export function installedReleaseManifest(db: PluginRuntimeDatabase, record: Pick<PluginInstanceRecord, "plugin_id" | "manifest_digest">) {
+  return withInstallArchive(db, archive => readPluginReleaseManifest(archive, record));
 }

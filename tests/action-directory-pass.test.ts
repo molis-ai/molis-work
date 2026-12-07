@@ -398,3 +398,95 @@ test("discoverAsync drains already-created rejected async availability promises 
     process.off("unhandledRejection", onUnhandled);
   }
 });
+
+test("runScene requireCompatibleAsync uses async non-blocking discovery inside inCheckPassAsync (C-09 fresh, zero sync discover)", async () => {
+  const { attachNonBlockingCall, subjectOfferChoiceKey } = await import("@molis-ai/molis-work-kernel");
+  const { SUBJECT_OFFERS_INPUT_SCHEMA, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_SCHEMA, SUBJECT_OFFERS_OUTPUT_TYPE } = await import("@molis-ai/molis-work-contracts/platform/actions");
+  const service = new ActionService();
+  const offerTarget: ActionDefinition = {
+    capability_id: "notes.apply", version: 1, operation: "command",
+    action: { title: "应用", description: "应用", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: [],
+      subject_kinds: ["note"], input_schema: { type: "object" } },
+  };
+  const offerSource: ActionDefinition = {
+    capability_id: "notes.offers", version: 1, operation: "query",
+    action: {
+      title: "推荐项", description: "推荐项", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [],
+      subject_kinds: ["note"], input_type: SUBJECT_OFFERS_INPUT_TYPE, output_type: SUBJECT_OFFERS_OUTPUT_TYPE,
+      input_schema: SUBJECT_OFFERS_INPUT_SCHEMA, output_schema: SUBJECT_OFFERS_OUTPUT_SCHEMA,
+      subject_offer_choices: [{ offer_id: "apply", title: "应用", description: "应用", action: { capability_id: "notes.apply", version: 1 } }],
+    },
+  };
+  const choiceKey = subjectOfferChoiceKey({ capability_id: "notes.offers", version: 1, provider_id: "notes" }, offerSource.action.subject_offer_choices![0]!);
+  const judgmentDef: ActionDefinition = {
+    capability_id: "notes.judge", version: 1, operation: "command",
+    action: {
+      title: "判断", description: "判断", kind: "judgment", effect: "read", scope: "project", audiences: ["user"], permissions: [],
+      subject_kinds: ["note"], input_schema: { type: "object" },
+      output_type: "molis.behavior-recommendation.v1",
+      output_schema: { type: "object", properties: { suggested_behavior_ids: { type: "array", items: { type: "string", enum: [choiceKey] } } }, required: ["suggested_behavior_ids"] },
+    },
+  };
+  const unrelatedDef = action(99);
+  const scope = {};
+  let syncDiscoverCalls = 0, unrelatedChecks = 0, offerRevoked = false, liveReads = 0;
+  const origDiscover = service.discover.bind(service);
+  service.discover = (...args) => { syncDiscoverCalls++; return origDiscover(...args); };
+
+  const offerAvail = () => { throw new Error("sync availability must not be called when non-blocking stub exists"); };
+  attachNonBlockingCall(offerAvail, async () => {
+    const allowed = rememberAcrossDirectoryPasses(scope, "offer", 1, () => { liveReads++; return !offerRevoked; });
+    return allowed ? { available: true as const } : { available: false as const, code: "notes.revoked", reason: "已撤销" };
+  });
+
+  const savedBindings: import("@molis-ai/molis-work-contracts/platform/actions").ActionSceneBinding[] = [];
+  service.registerProvider({
+    provider,
+    definitions: [offerTarget, offerSource, judgmentDef, unrelatedDef],
+    handlers: [
+      { capability_id: offerTarget.capability_id, version: 1, handle: () => ({ ok: true }) },
+      { capability_id: offerSource.capability_id, version: 1, handle: () => ({ offers: [] }), availability: offerAvail },
+      { capability_id: judgmentDef.capability_id, version: 1, handle: () => ({ suggested_behavior_ids: [choiceKey] }) },
+      { capability_id: unrelatedDef.capability_id, version: 1, handle: () => ({ ok: true }), availability: () => { unrelatedChecks++; return { available: true }; } },
+    ],
+    scenes: [{
+      scene_id: "notes.recommend", version: 1, title: "推荐", description: "推荐", trigger: "触发", scope: "project",
+      subject_kinds: ["note"], permissions: [], recommendation_source: "subject-offers",
+      input_schema: { type: "object" }, result_type: "molis.behavior-recommendation.v1",
+      result_schema: { type: "object", properties: { suggested_behavior_ids: { type: "array", items: { type: "string" } } }, required: ["suggested_behavior_ids"] },
+    }],
+    scene_handlers: [{
+      scene_id: "notes.recommend", version: 1,
+      bindings: () => savedBindings,
+      bind: (_caller, binding) => { savedBindings.splice(0, savedBindings.length, binding); },
+      consume: (_caller, _input, result) => result,
+    }],
+  });
+
+  await service.bind(context, {
+    binding_id: "b1", scene_id: "notes.recommend", scene_version: 1, project_id: "project-one", enabled: true,
+    function: { capability_id: judgmentDef.capability_id, version: 1, provider_id: "notes" }, title: "推荐",
+  });
+  // `bind` ran inside `inCheckPassAsync` (1 live read, never wrote the listing cache); warm listing cache now.
+  const afterBind = liveReads;
+  assert.equal(afterBind, 1);
+  await service.discoverAsync(context);
+  await service.discoverAsync(context);
+  assert.equal(liveReads, afterBind + 1, "consecutive listings share the stamp-keyed listing cache");
+  unrelatedChecks = 0;
+
+  // Running the scene succeeds via non-blocking async path without touching sync discover() or unrelated plugins.
+  const out = await service.runScene(context, { scene_id: "notes.recommend", version: 1, provider_id: "notes" }, "b1", {});
+  assert.deepEqual(out, { suggested_behavior_ids: [choiceKey] });
+  assert.equal(syncDiscoverCalls, 0, "runScene must never invoke synchronous discover()");
+  assert.equal(unrelatedChecks, 0, "subject-offers check must not evaluate unrelated actions");
+  assert.ok(liveReads >= afterBind + 3, "inCheckPassAsync reads afresh on every requireCompatibleAsync check despite unchanged listing stamp");
+
+  // Revoking without bumping the listing stamp must still refuse runScene immediately (C-09).
+  offerRevoked = true;
+  await assert.rejects(
+    service.runScene(context, { scene_id: "notes.recommend", version: 1, provider_id: "notes" }, "b1", {}),
+    (error: unknown) => error instanceof ActionError && error.code === "actions.binding_invalid",
+  );
+  assert.equal(syncDiscoverCalls, 0);
+});

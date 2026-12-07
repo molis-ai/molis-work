@@ -8,7 +8,7 @@ import { FUNCTIONS_HOME_STORE, FUNCTIONS_STORE_BASELINE, judgmentConfigReplica }
 import { blueprintConfigReplica, BLUEPRINTS_BASELINE, BLUEPRINTS_STORE } from '@molis-ai/molis-work-service-blueprints';
 import { HOME_LAYOUT_JOURNAL, homeLayoutOwner, SURFACE_CONFIG_JOURNAL, surfaceConfigOwner } from '@molis-ai/molis-work-service-surfaces';
 import { personSettingsChanged } from './plugin-partition-services.js';
-import { PERSON_SETTINGS_BASELINE, PERSON_SETTINGS_STORE, personSettingsConfigReplica, type PersonSettingsInstallation } from '@molis-ai/molis-work-service-person-settings';
+import { PERSON_SETTINGS_BASELINE, PERSON_SETTINGS_STORE, personSettingsConfigReplica, type PersonSettingsInstallation } from './person-settings/index.js';
 import { createSyncConflictState, createSyncJsonContent } from '@molis-ai/molis-work-plugin-sdk';
 import { forwardConflictPages, stableScopeConflictPages, assertPortableConfig, createProjectContentReplicaFactory, openBaselineHomeSqlite, personalConfigReplica, readStorageSpace, validateProjectContentReplication } from '@molis-ai/molis-work-storage';
 import { syncNamespace, type SyncRegistration, type SyncSelection } from '@molis-ai/molis-work-module-sync-replication';

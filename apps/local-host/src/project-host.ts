@@ -49,7 +49,7 @@ import { assistantSettingsProvider } from "./assistant/assistant-settings-action
 import { assistantStoreFor, type SharedAssistantStore } from "./assistant/assistant-store.js";
 import { assistantDelegationProvider } from "./assistant/assistant-delegation-actions.js";
 import { authorizationManagementProvider } from "./authorization-management.js";
-import { AutomationRecommender } from "@molis-ai/molis-work-service-automation-recommender";
+import { AutomationRecommender } from "./automation-recommender/index.js";
 import { automationRecommendationProvider, type RecommendationEntry } from "./automation-recommendations.js";
 import { automationAdoptionProvider } from "./automation-adoption.js";
 import type { AutomationOfferHooks } from "./automation-proactive.js";

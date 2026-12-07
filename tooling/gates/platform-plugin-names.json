@@ -41,6 +41,10 @@
       "count": 1,
       "remove_by": "P 线「模型与 Coding」组（R 线换包后）；113-8 收官前清零"
     },
+    "apps/local-host/src/automation-recommender/scan.ts": {
+      "count": 3,
+      "remove_by": "A 线（自有资产与模块）；113-8 收官前清零"
+    },
     "apps/local-host/src/connector-oauth-declarations.ts": {
       "count": 1,
       "remove_by": "N 线（连接、搜索、知识）；113-8 收官前清零"
@@ -284,10 +288,6 @@
     "horizontal/agent-host/src/tool-catalog.ts": {
       "count": 1,
       "remove_by": "P 线「模型与 Coding」组（R 线换包后）；113-8 收官前清零"
-    },
-    "horizontal/automation-recommender/src/scan.ts": {
-      "count": 3,
-      "remove_by": "A 线（自有资产与模块）；113-8 收官前清零"
     },
     "horizontal/kit/src/index.ts": {
       "count": 1,

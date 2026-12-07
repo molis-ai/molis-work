@@ -358,3 +358,43 @@ test("discoverAsync isolates concurrent passes via AsyncLocalStorage, enforces C
   assert.throws(() => guard(), (error: unknown) => error instanceof ActionError && error.code === "actions.provider_changed");
   dispose();
 });
+
+test("discoverAsync drains already-created rejected async availability promises when a later sync provider throws, and outsideDirectoryPass skips ALS when not in a pass", async () => {
+  const { attachNonBlockingCall, outsideDirectoryPass } = await import("@molis-ai/molis-work-kernel");
+  // Fast-path: outside any directory pass, outsideDirectoryPass invokes run() directly without adding an AsyncLocalStorage.run frame.
+  const directStack = outsideDirectoryPass(() => new Error().stack ?? "");
+  assert.equal(/AsyncLocalStorage\.run/.test(directStack), false, "outsideDirectoryPass must not push an extra AsyncLocalStorage.run frame when already outside a pass");
+
+  // Unhandled-rejection guard: when async availability rows reject before a later sync availability throws synchronously,
+  // discoveredActionViewsAsync settles all pending promises before rethrowing so zero unhandledRejection events fire.
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    const service = new ActionService();
+    const asyncDefs = [1, 2, 3].map(action);
+    const syncDef = action(4);
+    service.registerProvider({
+      provider,
+      definitions: asyncDefs,
+      handlers: asyncDefs.map(definition => {
+        const avail = () => ({ available: true as const });
+        attachNonBlockingCall(avail, async () => { throw new ActionError("actions.forbidden", "revoked"); });
+        return { capability_id: definition.capability_id, version: 1, handle: () => ({ ok: true }), availability: avail };
+      }),
+    });
+    service.registerProvider({
+      provider: { ...provider, provider_id: "sync-thrower" },
+      definitions: [syncDef],
+      handlers: [{
+        capability_id: syncDef.capability_id, version: 1, handle: () => ({ ok: true }),
+        availability: () => { throw new ActionError("actions.forbidden", "sync revoked"); },
+      }],
+    });
+    await assert.rejects(service.discoverAsync(context), (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden");
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(unhandled, [], "sync throw mid-discovery must not leave earlier rejected async availability promises unhandled");
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+  }
+});

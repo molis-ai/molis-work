@@ -65,6 +65,7 @@ export async function inCheckPassAsync<T>(run: () => Promise<T>): Promise<T> {
  * directory pass only saves reads while listing.
  */
 export function outsideDirectoryPass<T>(run: Sync<T>): T {
+  if (passStorage.getStore() === undefined) return run();
   return passStorage.run(undefined, run);
 }
 

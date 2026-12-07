@@ -73,26 +73,41 @@ export async function discoveredActionViewsAsync(
   observe?: ObserveActionRegistration,
 ): Promise<ActionView[]> {
   const tokens = observe && metadata.map(row => registry.registrationToken({ ...row, action_provider: row.provider }));
-  const pending = metadata.map((row, index) => {
-    const ref = { ...row, action_provider: row.provider };
-    const availability = registry.availabilityAsync(caller, ref);
-    const finalize = (state: ActionAvailability): ActionView => {
-      const view = { ...row, availability: state };
-      if (observe) {
-        const token = tokens?.[index];
-        observe(view, () => {
-          if (!token || registry.registrationToken(ref) !== token) {
-            throw new ActionError("actions.provider_changed", "原目录的能力已停用或重新加载");
-          }
-        });
-      }
-      return view;
-    };
-    return typeof (availability as PromiseLike<ActionAvailability>).then === "function"
-      ? (availability as Promise<ActionAvailability>).then(finalize)
-      : finalize(availability as ActionAvailability);
-  });
-  return Promise.all(pending);
+  const pending: Array<ActionView | Promise<ActionView>> = [];
+  try {
+    for (let index = 0; index < metadata.length; index++) {
+      const row = metadata[index]!;
+      const ref = { ...row, action_provider: row.provider };
+      const availability = registry.availabilityAsync(caller, ref);
+      const finalize = (state: ActionAvailability): ActionView => {
+        const view = { ...row, availability: state };
+        if (observe) {
+          const token = tokens?.[index];
+          observe(view, () => {
+            if (!token || registry.registrationToken(ref) !== token) {
+              throw new ActionError("actions.provider_changed", "原目录的能力已停用或重新加载");
+            }
+          });
+        }
+        return view;
+      };
+      pending.push(
+        typeof (availability as PromiseLike<ActionAvailability>).then === "function"
+          ? (availability as Promise<ActionAvailability>).then(finalize)
+          : finalize(availability as ActionAvailability),
+      );
+    }
+  } catch (error) {
+    await Promise.allSettled(pending);
+    throw error;
+  }
+  const settled = await Promise.allSettled(pending);
+  const views: ActionView[] = [];
+  for (const entry of settled) {
+    if (entry.status === "rejected") throw entry.reason;
+    views.push(entry.value);
+  }
+  return views;
 }
 
 /** The directory producer invokes the observer synchronously as it constructs its original rows. */

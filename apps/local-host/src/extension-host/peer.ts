@@ -161,6 +161,7 @@ export class Peer<Binding> {
 
   #callWithoutWaiting(ref: number, args: unknown[], { token, binding, end }: CallScope<Binding>, options?: NonBlockingStubOptions): Promise<unknown> {
     const id = ++this.#ids;
+    const within = this.#running.at(-1);
     const stopWatch = options?.requireSynchronous ? this.side.startSyncWatch?.() : undefined;
     const finish = stopWatch ? () => { stopWatch(); end?.(); } : end;
     return new Promise((resolve, reject) => {
@@ -169,7 +170,7 @@ export class Peer<Binding> {
         ...(options?.requireSynchronous ? { requireSynchronous: true } : {}),
       });
       try {
-        this.side.send({ t: "call", id, token, ref, args: encode(args, this.table, binding) });
+        this.side.send({ t: "call", id, token, ref, args: encode(args, this.table, binding), ...(within === undefined ? {} : { within }) });
       } catch (error) {
         this.#pending.delete(id);
         finish?.();

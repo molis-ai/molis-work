@@ -26,8 +26,14 @@ test("Manage projects leaves a Coding session and returns from a responsive dire
       catch (error) { if (Date.now() > deadline) throw error; }
     }
     await child.click('[data-coding-new]');
-    await child.waitFor("!!document.querySelector('[data-coding-session][aria-current=\"true\"]')");
+    // Wait for `create()` to finish opening and persisting the Coding session tab (`coding:item:<id>`): on the second pass
+    // (`desktop = true`), clicking Coding in the strip switches back to the `plugin:coding` view tab while leaving the prior
+    // row's `aria-current="true"` in the DOM, so waiting only on `aria-current` could navigate to `/` before `host.openItem()`
+    // persists the session tab (aborting `GET /sessions/<id>?window=1` and returning to `plugin:coding` instead of the session).
+    await waitFor("!!document.querySelector('[data-work-surface=\"coding\"]')?.dataset.paneKey?.startsWith('coding:item:')");
+    await child.waitFor("!!document.querySelector('[data-coding-workbench][data-coding-detail=\"true\"]') && !!document.querySelector('[data-coding-session][aria-current=\"true\"]') && ![...document.querySelectorAll('[data-coding-new]')].some(button => button.disabled)");
     const codingSessionId = await child.evaluate<string>("document.querySelector('[data-coding-session][aria-current=\"true\"]').dataset.codingSession");
+    await waitFor("document.querySelector('[data-work-surface=\"coding\"]')?.dataset.paneKey === " + JSON.stringify("coding:item:" + codingSessionId));
     t.diagnostic("Coding session ready, desktop=" + desktop);
     // 全部项目 closes the first place's projects (POLISH-05 as rewritten: from 960px the right end has no project).
     const href = await evaluate<string>(`document.querySelector('${MANAGE}').getAttribute('href')`);

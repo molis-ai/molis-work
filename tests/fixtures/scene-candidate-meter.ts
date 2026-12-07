@@ -16,10 +16,14 @@ export type SceneCandidateCounts = ReturnType<typeof countsOf>;
 /** Observe complete requests at the owner, Kernel, and native binding-read boundaries. All observed calls go through. */
 export function sceneCandidateMeter(t: TestContext) {
   let active: { plugin: string; counts: SceneCandidateCounts } | undefined;
-  const discover = ActionService.prototype.discover, usages = ActionService.prototype.usages;
+  const discover = ActionService.prototype.discover, discoverAsync = ActionService.prototype.discoverAsync, usages = ActionService.prototype.usages;
   t.mock.method(ActionService.prototype, "discover", function (this: ActionService, ...args: Parameters<typeof discover>) {
     if (active) bump(active.counts.discover, args[0]);
     return discover.apply(this, args);
+  });
+  t.mock.method(ActionService.prototype, "discoverAsync", function (this: ActionService, ...args: Parameters<typeof discoverAsync>) {
+    if (active) bump(active.counts.discover, args[0]);
+    return discoverAsync.apply(this, args);
   });
   t.mock.method(ActionService.prototype, "usages", function (this: ActionService, ...args: Parameters<typeof usages>) {
     if (active) bump(active.counts.kernelUsages, args[0]);

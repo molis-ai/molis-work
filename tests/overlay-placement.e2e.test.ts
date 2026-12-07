@@ -97,6 +97,8 @@ test("VUX-29: layers opened on the board, the project page and every plugin stay
           await read(OVERLAY_BEFORE);
           if (child) await child.click(`[data-ov-trigger="${trigger.index}"]`);
           else for (const type of ["mousePressed", "mouseReleased"] as const) await command("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 }, sessionId);
+          // Async triggers (such as Home peek rows) mark themselves aria-busy while fetching their dialog content; wait for the fetch to settle before reading the layer or moving on to the next trigger.
+          await (child ? child.waitFor : waitFor)("!document.querySelector('[data-ov-active][aria-busy=\"true\"]')", 5_000).catch(() => {});
           await pause();
           const layer = await read<OverlayLayer | null>(OVERLAY_OPEN);
           if (layer) {

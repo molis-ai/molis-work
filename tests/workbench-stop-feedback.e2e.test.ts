@@ -87,7 +87,7 @@ test("QEA-17 W2-18-STOP-FEEDBACK-01: a refused stop retains the real process and
   const stop = "[data-task-card] [data-task-control=stop]", toast = "[data-toast]";
   const REACH = `(() => {
     if (document.querySelector('${stop}')) return true;
-    const rows = [...document.querySelectorAll('[data-assistant-side] [data-task-open]')].filter(row => row.textContent.includes('Audit background process'));
+    const rows = [...document.querySelectorAll('[data-assistant-side] [data-task-open]')].filter(row => row.textContent.includes('Audit background process') && row.dataset.taskOpen?.includes('"homebg"'));
     const seen = rows.find(row => row.getClientRects().length), list = rows[0]?.closest('[data-work-list-rows]');
     if (seen) seen.click();
     else if (list) document.querySelector('[data-work-counts] [data-work-list="' + list.dataset.workListRows + '"]').click();

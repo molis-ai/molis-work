@@ -109,7 +109,8 @@ export const DEFERRED_PLUGIN_CLIENT_FACTORY_SCRIPT = `(host) => {
   };
   // Preserve the most recent open/close intent until the actual client is listening.
   document.addEventListener('molis-work:select-item', event => {
-    const root = event.target.closest?.('[data-deferred-surface]');
+    const surface = event.target?.closest?.('[data-work-surface]');
+    const root = surface ? (surface.hasAttribute('data-deferred-surface') ? surface : null) : event.target?.closest?.('[data-deferred-surface]');
     if (!root) return;
     const detail = event.detail;
     selections.set(root, detail);

@@ -24,6 +24,7 @@ import { createGoalsApplication } from "./goals-application.js";
 import { PluginSqlite } from "./plugin-sqlite.js";
 import { eventDecisionVersion, goalsDecisionOfferHandlers, treeDecisionVersion } from "./decision-offers.js";
 import { goalForDecisionRequest } from "./module/event-state-decision-records.js";
+import { createGoalsPresentationBatchReader } from "./module/presentation-read.js";
 import { attentionOver, journalOver, ledgerOver } from "./runtime-ports.js";
 import { acceptanceReading } from "./acceptance-summary.js";
 import { goalsAcceptanceWiring, type GoalsProjectWindow } from "./plugin-acceptance.js";
@@ -238,7 +239,7 @@ export function createGoalsPlugin(): PluginDefinition {
     return { kind: "app", sync: syncBindings(context), views: [goalsTreeUiContribution, goalsStageUiContribution],
       // 「挂到…」 (batch 44 C1): the platform-shaped parts, each over Goals' own handlers in their own windows.
       actions: [...running, demoSeedBinding, ...createGoalsAttachActionHandlers(running, () => window.read(() => goals.query.listGoals(projectId,
-        { include_archived: false, include_trashed: false }).map(goal => goal.goal_id))), ...createGoalsPresentationHandlers(projectId, goals.query, application.goalEvents, window.read, ready, acceptance.read),
+        { include_archived: false, include_trashed: false }).map(goal => goal.goal_id))), ...createGoalsPresentationHandlers(projectId, goals.query, application.goalEvents, window.read, ready, acceptance.read, createGoalsPresentationBatchReader(sqlite)),
         // 「建成目标」 is Goals' own create, in its own write window; the next step is a read like the presentation values.
         ...createGoalItemHandlers(projectId, windowed(handlers.find(binding => binding.capability_id === goalEntryActions.create.capability_id)!), goals.query, application.goalEvents,
           window.read, ready)],

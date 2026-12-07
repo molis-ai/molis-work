@@ -30,7 +30,7 @@ export const PACKAGE_INSTALL_AREA_STYLES = `
 .install-sheet__meta{display:flex;gap:6px;min-width:0;height:22px;overflow:hidden}
 .install-sheet__chips{flex:0 1 auto;display:flex;gap:6px;min-width:0;height:22px;overflow:hidden}
 .install-sheet__chips[data-center]{flex:none;flex-wrap:wrap;justify-content:center;max-width:100%}
-.install-sheet__author{flex:0 0 auto;max-width:50%;min-width:0;overflow:hidden;color:var(--muted);font-size:12px;line-height:22px;text-overflow:ellipsis;white-space:nowrap}
+.install-sheet__author{flex:1 1 auto;min-width:0;overflow:hidden;color:var(--muted);font-size:12px;line-height:22px;text-overflow:ellipsis;white-space:nowrap}
 .install-chip{display:inline-flex;align-items:center;gap:5px;min-width:0;height:22px;padding:0 8px 0 6px;border-radius:999px;background:var(--rail);color:var(--ink-soft);font-size:12px;white-space:nowrap}
 .install-chip svg{flex:none;width:12px;height:12px}.install-chip>span{overflow:hidden;text-overflow:ellipsis}
 .install-sheet__replacement{margin:0 20px 8px;color:var(--ink-soft);font-size:13px;line-height:18px;overflow-wrap:anywhere}

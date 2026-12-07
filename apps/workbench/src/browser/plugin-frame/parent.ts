@@ -913,7 +913,8 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     const busyShell = Boolean(document.querySelector(":popover-open, dialog[open]"))
       || Boolean(active && active !== document.body && active !== document.documentElement && !root.contains(active)
         && active.closest(".tab-item, [data-tab-strip], [data-titlebar-tabs], [data-workspace-tab-menu], [data-plugin-picker-popover], [data-assistant-island], [data-side-panel]"));
-    if ((detail?.intent === "open" || detail?.panel) && visible() && frame.isConnected && !busyShell) {
+    const ownPane = root.closest<HTMLElement>("[data-tab-pane]");
+    if ((detail?.intent === "open" || detail?.panel) && visible() && frame.isConnected && !busyShell && (!ownPane || ownPane.classList.contains("is-focused"))) {
       frame.focus({ preventScroll: true });
       try { frame.contentWindow?.focus(); } catch { /* Ignore cross-origin focus handoff refusal. */ }
     }

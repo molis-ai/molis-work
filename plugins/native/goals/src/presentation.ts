@@ -10,6 +10,7 @@ import type { GoalRecord, GoalsQueryApi } from "./contract/goals.js";
 import type { GoalEventApplication } from "./goal-event-application.js";
 import type { GoalEventStateView } from "./contract/goal-events.js";
 import { goalEventWorkStatuses } from "./contract/goal-event-state.js";
+import type { GoalsPresentationBatchReader } from "./module/presentation-read.js";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 
@@ -89,19 +90,35 @@ function goalsOutline(projectId: string, query: Pick<GoalsQueryApi, "listRelatio
 }
 
 export function createGoalsPresentationHandlers(projectId: string, query: Pick<GoalsQueryApi, "getGoal" | "listGoals" | "listRelations">,
-  events: Pick<GoalEventApplication, "readState" | "readWorkStatus">, read: <T>(body: () => T) => T, ready: Promise<void>, acceptance: ReadGoalAcceptance) {
+  events: Pick<GoalEventApplication, "readState" | "readWorkStatus">, read: <T>(body: () => T) => T, ready: Promise<void>, acceptance: ReadGoalAcceptance,
+  batch?: GoalsPresentationBatchReader) {
   return [
     bindPresentationValuesHandler(values, async (input, caller) => {
       await ready;
       caller.signal?.throwIfAborted();
-      const views = await acceptance(caller, input.subjects.filter(subject => subject.kind === "goal").map(subject => subject.id));
-      return read(() => ({ items: input.subjects.filter(subject => subject.kind === "goal").map((subject): PresentationValueItem => {
-        const goal = query.getGoal(projectId, subject.id);
-        if (!currentGoal(goal)) return { subject, revision: "0", state: "deleted" };
-        const state = events.readState(projectId, goal.goal_id);
-        return { subject, revision: `${goal.updated_at}:${state.goal_event_cursor}`, state: "ok",
-          values: { title: goal.title, status: goalAcceptanceStatus(goalPresentationStatus(state), views?.get(goal.goal_id)), updated_at: goal.updated_at, summary: state.progress_summary?.summary || goal.outcome } };
-      }) }));
+      const goalSubjects = input.subjects.filter(subject => subject.kind === "goal");
+      const wantsStatus = input.fields.includes("status");
+      const wantsSummary = input.fields.includes("summary");
+      const views = wantsStatus && goalSubjects.length ? await acceptance(caller, goalSubjects.map(subject => subject.id)) : undefined;
+      return read(() => {
+        if (batch) {
+          const rows = batch.readValues(projectId, goalSubjects.map(subject => subject.id), wantsSummary);
+          return { items: goalSubjects.map((subject): PresentationValueItem => {
+            const row = rows.get(subject.id);
+            if (!row) return { subject, revision: "0", state: "deleted" };
+            const status: GoalPresentationStatus = row.has_pending_decision ? "pending_decision" : row.work_status;
+            return { subject, revision: `${row.updated_at}:${row.goal_event_cursor}`, state: "ok",
+              values: { title: row.title, status: goalAcceptanceStatus(status, views?.get(row.goal_id)), updated_at: row.updated_at, summary: row.progress_summary || row.outcome } };
+          }) };
+        }
+        return { items: goalSubjects.map((subject): PresentationValueItem => {
+          const goal = query.getGoal(projectId, subject.id);
+          if (!currentGoal(goal)) return { subject, revision: "0", state: "deleted" };
+          const state = events.readState(projectId, goal.goal_id);
+          return { subject, revision: `${goal.updated_at}:${state.goal_event_cursor}`, state: "ok",
+            values: { title: goal.title, status: goalAcceptanceStatus(goalPresentationStatus(state), views?.get(goal.goal_id)), updated_at: goal.updated_at, summary: state.progress_summary?.summary || goal.outcome } };
+        }) };
+      });
     }),
     bindPresentationOverviewHandler(overview, 50, async (_input, caller) => {
       await ready;
@@ -109,7 +126,10 @@ export function createGoalsPresentationHandlers(projectId: string, query: Pick<G
       return read(() => {
         // The Goals and each one's state are read once; the count, the recent few and the tree are all made of that one reading.
         const all = query.listGoals(projectId).filter(currentGoal);
-        const status = new Map(all.map(goal => [goal.goal_id, events.readWorkStatus(projectId, goal.goal_id)]));
+        const batchStatus = batch ? batch.readWorkStatuses(projectId) : null;
+        const status = batchStatus
+          ? new Map(all.map(goal => [goal.goal_id, batchStatus.get(goal.goal_id) ?? "open"]))
+          : new Map(all.map(goal => [goal.goal_id, events.readWorkStatus(projectId, goal.goal_id)]));
         const recent = [...all].sort((a, b) => b.updated_at.localeCompare(a.updated_at) || a.goal_id.localeCompare(b.goal_id)).slice(0, 5);
         const outline = goalsOutline(projectId, query, all, status);
         const number = (name: string, value: number) => ({ name, kind: "number" as const, number: value });

@@ -75,3 +75,40 @@ test('AC-M1-03 all 18 persistent built-ins resolve through static bindings or an
   assert.equal([...coordinator].some(value => JSON.parse(value)[0] === entry.manifest.plugin_uuid), false);
  }
 });
+
+test('a new device defers every unenabled project collection without silently enabling or selecting plugins', { timeout: 120_000 }, async t => {
+  const plugins = BUILTIN_PLUGIN_CATALOG.filter(entry => entry.manifest.sync?.collections.length);
+  const { source, target } = await syncOwnerPair(t, plugins.map(entry => entry.project_plugin_id), 1, []);
+  await source.sync.refreshCatalog();
+  const sourceRows = source.sync.status().collections;
+  const expected = plugins.flatMap(entry => entry.manifest.sync!.collections.map(collection => {
+    const row = sourceRows.find(c => c.selection.plugin_id === entry.manifest.plugin_uuid &&
+      c.selection.collection_id === collection.id);
+    assert.ok(row, entry.project_plugin_id);
+    assert.equal(row.inactivePlugin, null);
+    return row;
+  }));
+  const selections = new Map(expected.flatMap(row => [row.selection, ...row.dependencies]).map(s => [JSON.stringify(s), s]));
+  const policy = await source.sync.save({ ...source.sync.policy(), selections: [...selections.values()] });
+  const membership = () => target.withCatalog({ homeDirectory: target.home }, c => c.listProjectPlugins(target.project().project_id));
+  const before = await membership();
+  await target.sync.run();
+  const status = await target.sync.settingsStatus();
+  assert.equal(status.error, null);
+  assert.deepEqual(status.policy, policy);
+  assert.deepEqual(status.unavailable, []);
+  assert.equal(status.progress.inactive, expected.length, JSON.stringify({ before, active: status.collections.filter(row => !row.inactivePlugin && row.group === 'plugin').map(row => row.selection.collection_id) }));
+  assert.equal(status.progress.complete, false);
+  assert.equal(status.lastSuccess, null);
+  assert.equal(target.sync.indicatorStatus().progress.complete, false);
+  for (const row of expected) {
+    const deferred = status.collections.find(c => c.selection.plugin_id === row.selection.plugin_id &&
+      c.selection.collection_id === row.selection.collection_id);
+    assert.ok(deferred?.inactivePlugin, row.title);
+    assert.deepEqual(deferred.dependencies, row.dependencies);
+  }
+  assert.deepEqual(await membership(), before);
+  await target.sync.save({ ...policy, selections: [] });
+  assert.equal(target.sync.status().collections.some(row => row.inactivePlugin != null), false);
+  await assert.rejects(target.sync.save({ ...target.sync.policy(), selections: policy.selections }), /尚未接入/);
+});

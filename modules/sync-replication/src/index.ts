@@ -23,6 +23,8 @@ export interface SyncRegistration {
   hasReference?(projectId:string,assetId:string,version?:number):boolean;
   /** Synchronous lifecycle projection only; false is unavailable, never a successful empty replica. */
   available?():boolean;
+  /** A known partition can be dormant even when another partition runs the same collection. */
+  downloadHold?(key: string): { kind: 'recycled' } | { kind: 'inactive'; pluginName: string } | undefined;
   /** Trusted exact identities from the same declaration; never inferred from network payloads. */
   dependencies?:readonly SyncSelection[];
   content?:SyncContentCodec;
@@ -57,7 +59,7 @@ import { validateSyncEndpoint } from './endpoint.js';
 import { parseSyncQuota, syncResponseMessage, isSyncQuotaError } from './quota.js';
 import {blobTransfer,blobReference,isBlobBudgetExhausted,runBlobBatches,type BlobChannel} from './blob-transfer.js';
 import {readSyncFailures,syncItemFailures,itemFailureKey,isPermanentItemFailure,isTemporaryOwnerFailure} from './item-failures.js';
-import {assertSyncDependencies,unavailableSyncSelections} from './selection-dependencies.js';
+import {assertSyncDependencies,missingSyncSelections} from './selection-dependencies.js';
 import {syncRegistrations,assertSyncRegistration} from './registrations.js';
 import {retainConflict} from './conflict-retention.js';
 import {decodeContent} from './decode-content.js';
@@ -125,7 +127,7 @@ export class PersonalSync {
   private device:ReturnType<typeof syncDevicePreference>;
   private registry:ReturnType<typeof syncRegistrations>;
   readonly history:ReturnType<typeof cloudHistory>;
-  constructor(private options:{home:string;spaceId:string;endpoint:string;authority:SyncAuthority;registrations:SyncRegistration[];discover?:()=>Promise<readonly SyncRegistration[]>;fetch?:typeof fetch}) {
+  constructor(private options:{home:string;spaceId:string;endpoint:string;authority:SyncAuthority;registrations:SyncRegistration[];discover?:()=>Promise<readonly SyncRegistration[]>;inactive?:Parameters<typeof missingSyncSelections>[2];fetch?:typeof fetch}) {
     validateSyncEndpoint(options.endpoint);
     this.db(()=>{});
     this.device=syncDevicePreference(options.home,options.spaceId);
@@ -297,7 +299,7 @@ export class PersonalSync {
           stalled=result.progressed?0:stalled+1;
           this.error=result.error;
           if(!result.hasMoreWork){
-            if(!this.error)this.lastSuccess=new Date().toISOString();
+            if(!this.error)this.lastSuccess=this.lastProgress?.inactive ? null : new Date().toISOString();
             break;
           }
           if(stalled>=2){
@@ -341,12 +343,13 @@ export class PersonalSync {
     let quotaFull=quota!==null&&quota.usedBytes>=quota.limitBytes;
     let pulled=false,received=this.localChangePending;
     this.localChangePending=false;
-    const errors=unavailableSyncSelections(registrations,policy);
+    const errors: string[] = [];
     const budget={remaining:32};
     const startingParts=transfer.freshParts();
     let hasMoreWork=false,progressed=false;
-    const selectedRegistrations=registrations.filter(r=>summary.heads.has(syncNamespace(r.selection)));
-    const layers=partitionSyncLayers(selectedRegistrations);
+    const selected = (rows: SyncRegistration[]) => rows.filter(r => summary.heads.has(syncNamespace(r.selection)));
+    let selectedRegistrations = selected(registrations);
+    let catalogChanged = false;
     const syncOne=async(registration:SyncRegistration)=>{
       const namespace=syncNamespace(registration.selection);
       const check=()=>assertSyncRegistration(registration,()=>this.assert());
@@ -375,6 +378,11 @@ export class PersonalSync {
       const attachmentReceipts=new Map<number,{key:string;operationId:string}>();
       const incoming=async(wire:SyncEvent&{attachments?:SyncBlobReference[]},retry=false)=>{
         check();
+        if (registration.downloadHold?.(wire.key)) {
+          // Persist the wire event before moving the shared stream forward. No owner or blob is opened.
+          failures.save(namespace, wire.key, 'download', undefined, wire, 'held');
+          return;
+        }
         const receipt=attachmentReceipts.get(wire.revision);
         const consume=(replica:SyncReplicaAdapter,commit:boolean)=>{
           const disposition=inspectWire(replica,wire,retry,registration.content);
@@ -399,11 +407,13 @@ export class PersonalSync {
         check();await registration.prepare(event,{retry});await registration.refresh();check();
         await install(check);check();
         await withSyncMutation(registration,{kind:'receive',event,retry},check,r=>r.receive(event,{retry}));check();failures.acknowledge(namespace,event);blobs.forget(namespace,event.operationId);blobs.release(namespace,wire.attachments??[]);received=true;
+        if (registration.restoreTier === 'catalog') catalogChanged = true;
       };
-      await replayDeferred(namespace,failures,async wire=>{
+      const moreDeferred = await replayDeferred(namespace,failures,async wire=>{
         await incoming(wire,true);
         progressed=true;
-      },check,received);
+      },check,received,registration.downloadHold);
+      hasMoreWork ||= moreDeferred;
       const preparation=await registration.prepareUploads?.()??[];check();for(const failed of preparation){transientKeys.add(failed.key);errors.push(registration.title+': '+(failed.error instanceof Error?failed.error.message:'内容导出暂不可用'));}
       let drained=false;
       let prefetched:WriteFollowup|undefined;
@@ -592,9 +602,21 @@ export class PersonalSync {
     const cycleAbort = new AbortController();
     this.cycleAbort = cycleAbort;
     try {
-      for (const layer of layers) {
-        await runBounded(layer, 3, syncOne, () => cycleAbort.abort());
+      let layers = partitionSyncLayers(selectedRegistrations);
+      const runLayer = (layer: SyncRegistration[]) => runBounded(layer, 3, syncOne, () => cycleAbort.abort());
+      // Project restore/recycle can change the entire set of authorized owners. Rebuild
+      // the remaining layers before they touch an instance from the old catalog.
+      if (layers[0]?.every(row => row.restoreTier === 'catalog')) {
+        await runLayer(layers.shift()!);
+        if (catalogChanged && this.options.discover) {
+          await this.registry.refresh();
+          selectedRegistrations = selected(this.registry.current());
+          layers = partitionSyncLayers(selectedRegistrations.filter(row => row.restoreTier !== 'catalog'));
+        }
       }
+      const { unavailable } = missingSyncSelections(selectedRegistrations, policy, this.options.inactive);
+      if (unavailable.length) errors.push(`${unavailable.length} 个已选同步集合不可用，请检查插件或格式版本`);
+      for (const layer of layers) await runLayer(layer);
     } finally {
       if (this.cycleAbort === cycleAbort) {
         this.cycleAbort = null;
@@ -645,26 +667,39 @@ export class PersonalSync {
       const namespaces=[...selected].filter(namespace=>available.has(namespace));
       return {policy,selected,failures:readSyncFailures(db,namespaces)};
     });
+    const {inactive, unavailable} = missingSyncSelections(registrations, policy, this.options.inactive);
     const collections = registrations.map(r => {
       const namespace = syncNamespace(r.selection);
-      const collection = { selection: r.selection, title: r.title, group: r.group ?? 'plugin', dependencies: r.dependencies ?? [] };
+      let waitingPlugin: string | null = null, replayPending = 0;
+      const visibleFailures = (failures.get(namespace) ?? []).filter(item => {
+        if (!item.held) return true;
+        const hold = r.downloadHold?.(item.key);
+        if (!hold) replayPending++;
+        else if (hold.kind === 'inactive') waitingPlugin = hold.pluginName;
+        return false;
+      });
+      const collection = { inactivePlugin: null as string | null, waitingPlugin, selection: r.selection, title: r.title, group: r.group ?? 'plugin', dependencies: r.dependencies ?? [] };
       return selected.has(namespace)
         ? { ...collection, ...r.withReplica(a => ({
           pending: a.counts().pending, ...(readOwnerConflictPage(a) ?? conflictPage(a.conflicts())),
-        })), failures: failures.get(namespace)??[] }
-        : { ...collection, pending: 0, ...conflictPage([]), failures: [] };
+        })), failures: visibleFailures, replayPending }
+        : { ...collection, pending: 0, ...conflictPage([]), failures: [], replayPending: 0 };
+    });
+    for (const row of inactive) collections.push({
+      selection: row.selection, title: row.title, group: 'plugin', dependencies: row.dependencies ?? [],
+      inactivePlugin: row.pluginName, waitingPlugin: null, replayPending: 0, pending: 0, ...conflictPage([]), failures: [],
     });
     const running=this.isRunning,progress=syncProgress({policy,collections,running,error:this.error,lastSuccess:this.lastSuccess});
     this.lastProgress=progress;
     this.indicatorDirty=false;
-    return {policy,device:this.device.read(),quota:this.quota,running,continuing:this.continuing,continuationStalled:this.continuationStalled,error:this.error,lastSuccess:this.lastSuccess,collections,progress,transfer:this.transferBytes,unavailable:policy.selections.filter(s=>!available.has(syncNamespace(s)))};
+    return {policy,device:this.device.read(),quota:this.quota,running,continuing:this.continuing,continuationStalled:this.continuationStalled,error:this.error,lastSuccess:this.lastSuccess,collections,progress,transfer:this.transferBytes,unavailable};
   }
   indicatorStatus(){
     this.assert();
     const running=this.isRunning;
     const snapshot=(this.indicatorDirty&&!running)?this.status().progress:(this.lastProgress??this.status().progress);
     const progress={...snapshot,complete:!running&&!this.error&&!!this.lastSuccess&&snapshot.selected>0
-      &&!snapshot.pending&&!snapshot.conflicts&&!snapshot.waiting&&!snapshot.failures&&!snapshot.unavailable};
+      &&!snapshot.pending&&!snapshot.conflicts&&!snapshot.waiting&&!snapshot.failures&&!snapshot.unavailable&&!snapshot.inactive};
     return {running,continuing:this.continuing,continuationStalled:this.continuationStalled,error:this.error,lastSuccess:this.lastSuccess,progress,transfer:this.transferBytes};
   }
   async retryItem(namespace:string,key:string,direction:'upload'|'download'){
@@ -787,10 +822,12 @@ export class PersonalSync {
   }
 }
 
-async function replayDeferred(namespace:string,failures:ReturnType<typeof syncItemFailures>,receive:(event:SyncEvent)=>Promise<void>,assert:()=>void,dependencyChanged:boolean){
-  for(const wire of failures.deferred(namespace,dependencyChanged)){
+async function replayDeferred(namespace:string,failures:ReturnType<typeof syncItemFailures>,receive:(event:SyncEvent)=>Promise<void>,assert:()=>void,dependencyChanged:boolean,hold?:SyncRegistration['downloadHold']){
+  const page = failures.deferred(namespace,dependencyChanged,hold);
+  for(const wire of page.events){
     assert();try{await receive(wire);}catch(error){assert();if(isTransportBackoff(error)||isBlobBudgetExhausted(error))throw error;failures.save(namespace,wire.key,'download',error,wire,!isPermanentItemFailure(error)||isSyncQuotaError(error));}
   }
+  return page.more;
 }
 
 const RESTORE_TIER_RANK: Record<SyncRestoreTier, number> = {

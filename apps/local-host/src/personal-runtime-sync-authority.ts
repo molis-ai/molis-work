@@ -5,6 +5,8 @@ import { createSyncConflictState } from '@molis-ai/molis-work-plugin-sdk';
 import { syncNamespace, type SyncRegistration, type SyncSelection } from '@molis-ai/molis-work-module-sync-replication';
 import { withPluginSyncAuthority } from './plugin-sync-authority.js';
 import type { LocalWebCatalogRunner } from './web-project-settings.js';
+import { runtimeSyncKey } from './runtime-sync-scope.js';
+import { builtinPluginByManifestId } from './plugin-registry.js';
 import { projectSyncMap } from './project-sync-catalog.js';
 import { projectPluginJudge } from './project-action-availability.js';
 import { projectApprovalSyncSelection } from './platform-sync-catalog.js';
@@ -71,7 +73,22 @@ export function personalRuntimeSyncAuthority(options: {
     };
     const content = registration.content;
     const checkKey=(key:string,value?:unknown)=>registration.withReplica(replica=>{if(!replica.authorizeKey)throw new ActionError('actions.forbidden','同步主人尚未声明标识授权');replica.authorizeKey(key,value);});
+    const entry = builtinPluginByManifestId(registration.selection.plugin_id);
     return {...registration,
+      downloadHold(key) {
+        options.authorize();
+        if (!entry || !options.readCatalog) return;
+        let id;
+        try { id = runtimeSyncKey(key).projectId; } catch { return; } // Normal validation rejects malformed keys.
+        if (id === null) return;
+        return options.readCatalog(catalog => {
+          const partition = projectSyncMap(catalog).get(id);
+          if (partition?.recycled) return { kind: 'recycled' as const };
+          if (partition && projectPluginJudge(catalog, id)(registration.selection.plugin_id) === false)
+            return { kind: 'inactive' as const, pluginName: entry.manifest.name };
+          return undefined;
+        });
+      },
       ...(registration.hasReference?{hasReference(projectId:string,id:string,version?:number){
         options.authorize();if(registration.available?.()===false)return false;
         try{project(projectId);}catch(error){if(error instanceof ActionError&&error.code==='actions.forbidden')return false;throw error;}

@@ -1,5 +1,7 @@
 # 本地应用装配中心
 
+Personal sync reads project plugin membership from the live catalog. A matching declaration with no enabled partition supplies display metadata only. It grants no access and cannot service reads or writes.
+
 索引Home在生产和冷维护入口显式选择 `indexed-v1`；Memory ledger 现行基线 v1，只创建新容器、拒绝错版，不转换旧库。
 
 把数据库、业务 Modules、横向服务和 Plugins 接成同一个本地产品。CLI、MCP、Web 要执行真实项目操作时，经这里取得已装配的能力。

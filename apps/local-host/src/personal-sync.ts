@@ -1,3 +1,7 @@
+import { collectionIdentity } from './builtin-sync.js';
+import { cachedSyncCatalog } from './project-sync-catalog.js';
+import { cachedProjectReachablePlugins } from './project-action-availability.js';
+import { hasApprovalOutcomes } from './project-approval-sync-links.js';
 import { LocalPersonalSync } from './personal-sync-settings-status.js';
 import { databaseStamp } from './sync-status-revision.js';
 import { homeSqlitePath } from '@molis-ai/molis-work-storage';
@@ -6,7 +10,7 @@ import { personalRuntimeSyncAuthority } from './personal-runtime-sync-authority.
 import type {ProjectDeletionService} from './project-deletion-service.js';
 import {assertProjectSyncChildren} from './project-sync-children.js';
 import { syncNamespace, type SyncRegistration } from '@molis-ai/molis-work-module-sync-replication';
-import { builtinPluginByProjectKey, shippedPartByManifestId } from './plugin-registry.js';
+import { builtinPluginByProjectKey, shippedPartByManifestId, PLATFORM_PLUGIN_REGISTRATIONS } from './plugin-registry.js';
 import { readHomePluginInstallations } from './home-plugin-store.js';
 import { personSettingsInstallations } from './partition-platform-services.js';
 import { hostSurfaceByProjectKey } from './host-surfaces.js';
@@ -14,7 +18,7 @@ import { pluginPagesFor } from "./plugin-page-authority.js";
 import type { StorageSpace } from '@molis-ai/molis-work-contracts/platform/storage';
 import type { PersonalAccountLease } from './personal-auth.js';
 import type { LocalWebCatalogRunner } from './web-project-settings.js';
-import { isPlatformSyncSelection, PLATFORM_SYNC_COLLECTIONS } from './platform-sync-catalog.js';
+import { isPlatformSyncSelection, PLATFORM_SYNC_COLLECTIONS, projectApprovalSyncSelection } from './platform-sync-catalog.js';
 import {createPersonalFixedVersionBindings} from './personal-artifact-sync.js';
 import {createPersonalPluginRegistrations,createPersonalCharacterRegistration} from './personal-plugin-sync.js';
 import {createPersonalProjectRegistrations} from './personal-project-sync.js';
@@ -22,12 +26,37 @@ import {createPersonalCatalogRegistration} from './personal-catalog-sync.js';
 import {createAcceptanceSyncRegistration,createProjectApprovalSyncRegistration,createProjectGuidanceSyncRegistration} from './personal-project-approval-sync.js';
 import { personalConfigRegistrations } from './personal-config-sync.js';
 
+// A cloud selection does not install a plugin. Only a known, exact declaration with
+// no membership anywhere on this device can wait. An enabled but broken owner still fails.
+const inactiveCollections = cachedSyncCatalog(catalog => {
+  const enabled = new Set<string>();
+  for (const partition of catalog.listPartitions()) {
+    const reachable = cachedProjectReachablePlugins(catalog, partition.project_id);
+    if (!reachable) return new Map<string, never>();
+    for (const key of reachable) enabled.add(key);
+  }
+  const rows = new Map<string, Pick<SyncRegistration, 'title' | 'dependencies'> & { pluginName: string }>();
+  for (const entry of PLATFORM_PLUGIN_REGISTRATIONS) {
+    if (!entry.project_runtime || enabled.has(entry.project_plugin_id)) continue;
+    const collections = entry.manifest.sync?.collections ?? [];
+    for (const collection of collections) {
+      const dependencies = collections.filter(row => collection.requires.includes(row.id)).map(row => collectionIdentity(entry, row));
+      if (hasApprovalOutcomes(collection)) dependencies.push(projectApprovalSyncSelection);
+      rows.set(syncNamespace(collectionIdentity(entry, collection)), {
+        title: collection.title, pluginName: entry.manifest.name, dependencies,
+      });
+    }
+  }
+  return rows;
+});
+
 /** Built-in bindings only; the sync service and Rust transport never import plugin owners. */
 export async function createPersonalSync(home:string,space:StorageSpace,lease:PersonalAccountLease,withCatalog:LocalWebCatalogRunner,assertActive:()=>void,discover?: ((authorize:()=>void)=>Promise<readonly SyncRegistration[]>) & { generation?(): number },lifecycleService?:ProjectDeletionService,readCatalog?:import('./personal-runtime-sync-authority.js').SyncCatalogReader) {
   const endpoint = cloudServiceEndpoint();
   if(!endpoint)return null;
   const check=()=>{lease.assertCurrent();assertActive();};
   let children:readonly SyncRegistration[]=[],discovered:readonly (SyncRegistration & { settingsRevision?(): string | null })[]=[];
+  let inactive: ReturnType<typeof inactiveCollections> | undefined;
   const hasPluginReference=(projectId:string,reference:{owner:string;collectionId?:string;assetId:string;version?:number})=>{
     check();
     const manifestId=(builtinPluginByProjectKey(reference.owner)??hostSurfaceByProjectKey(reference.owner))?.manifest.plugin_uuid??reference.owner;
@@ -79,10 +108,13 @@ export async function createPersonalSync(home:string,space:StorageSpace,lease:Pe
     registrations: staticRegistrations,
     ...(discover
       ? {
+          inactive: (namespace: string) => inactive?.get(namespace),
           discover: async () => {
             await runtimeAuthority.refresh();
             discovered = (await discover(check)).filter(row => !platformConfiguration.has(syncNamespace(row.selection)))
               .map(registration => tagGroup(runtimeAuthority.bind(registration)));
+            inactive = await withCatalog({ homeDirectory: home }, inactiveCollections);
+            check();
             return discovered;
           },
         }

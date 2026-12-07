@@ -33,6 +33,8 @@ export interface SpaceSyncProgress {
   readonly waiting: number;
   readonly failures: number;
   readonly unavailable: number;
+  /** Selected collections waiting for local plugin enablement. No data has been acknowledged. */
+  readonly inactive?: number;
   /** All selected content settled at the last successful check, not a promise that remote writers are idle. */
   readonly complete: boolean;
 }

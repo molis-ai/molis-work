@@ -229,7 +229,7 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
       state.collections.filter(row=>keys.includes(namespace(row.selection))).map(row=>row.title)
     );
     const renderLists=(data,draft)=>{
-      const shape=JSON.stringify([data.policy.spaceId,document.documentElement?.lang,data.collections.map(c=>[namespace(c.selection),c.title,c.group])]);
+      const shape=JSON.stringify([data.policy.spaceId,document.documentElement?.lang,data.collections.map(c=>[namespace(c.selection),c.title,c.group,c.inactivePlugin])]);
       const rebuild=structure!==shape;
       structure=shape;
       const conflicts=root.querySelector('[data-sync-conflicts]');
@@ -256,7 +256,8 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
           const checked=draft?.get(ns) ?? selected.has(ns);
           if(collectionInputs[index].checked!==checked)collectionInputs[index].checked=checked;
           const waiting=item.waitingCount;
-          const countText=readText("workbench.settings-sync.pending-upload")+' '+item.pending+' · '+readText("workbench.settings-sync.conflict")+' '+item.decisionCount+(waiting?' · '+readText("workbench.settings-sync.waiting-linked-assets")+' '+waiting:'');
+          const plugin=item.inactivePlugin??item.waitingPlugin;
+          const countText=plugin!=null?readText("workbench.settings-sync.enable-plugin",{plugin}):readText("workbench.settings-sync.pending-upload")+' '+item.pending+' · '+readText("workbench.settings-sync.conflict")+' '+item.decisionCount+(waiting?' · '+readText("workbench.settings-sync.waiting-linked-assets")+' '+waiting:'');
           if(collectionCounts[index].textContent!==countText)collectionCounts[index].textContent=countText;
         }
       }
@@ -364,7 +365,7 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
       if(!rebuild)return;
       const history=root.querySelector('[data-sync-history]');history.replaceChildren();
       const retained=node('details','settings-data-disclosure');retained.append(node('summary','',readText("workbench.settings-sync.retained-versions")));history.append(retained);
-      for(const collection of data.collections){const entry=node('div','sync-row');entry.append(node('span','',collection.title),button("workbench.settings-sync.cloud-history",()=>cloudHistory(collection)),button("workbench.settings-sync.local-history",async()=>{try{const response=await request('/recoveries?namespace='+encodeURIComponent(namespace(collection.selection)));const body=node('div','');if(!response.items.length)body.append(node('p','settings-muted',readText("workbench.settings-sync.no-retained-versions")));for(const item of response.items)body.append(node('p','',item.key),button("workbench.settings-sync.view-restore",()=>compare(collection,item,true)));sheet("workbench.settings-sync.local-history",body,[]);}catch(failure){error.hidden=false;error.textContent=failure.message;}}));retained.append(entry);}
+      for(const collection of data.collections){if(collection.inactivePlugin!=null)continue;const entry=node('div','sync-row');entry.append(node('span','',collection.title),button("workbench.settings-sync.cloud-history",()=>cloudHistory(collection)),button("workbench.settings-sync.local-history",async()=>{try{const response=await request('/recoveries?namespace='+encodeURIComponent(namespace(collection.selection)));const body=node('div','');if(!response.items.length)body.append(node('p','settings-muted',readText("workbench.settings-sync.no-retained-versions")));for(const item of response.items)body.append(node('p','',item.key),button("workbench.settings-sync.view-restore",()=>compare(collection,item,true)));sheet("workbench.settings-sync.local-history",body,[]);}catch(failure){error.hidden=false;error.textContent=failure.message;}}));retained.append(entry);}
     };
     const render=(data)=>{
       const draft=dirty && state?.policy?.spaceId===data.policy?.spaceId && state?.policy?.revision===data.policy?.revision
@@ -387,7 +388,7 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
       if(!draft)selectionNote();
       const progress=data.progress;
       status.dataset.syncComplete=String(progress.complete);
-      status.textContent=data.running?runningText(data):!progress.selected?readText("workbench.settings-sync.choose-content-sync"):progress.complete?readText("workbench.settings-sync.selected-content-synced-last-check"):data.error||progress.conflicts||progress.waiting||progress.failures||progress.unavailable?readText("workbench.settings-sync.sync-not-complete"):progress.pending?readText("workbench.settings-sync.waiting-sync"):readText("workbench.settings-sync.sync-has-not-started");
+      status.textContent=data.running?runningText(data):!progress.selected?readText("workbench.settings-sync.choose-content-sync"):progress.complete?readText("workbench.settings-sync.selected-content-synced-last-check"):data.error||progress.conflicts||progress.waiting||progress.failures||progress.unavailable?readText("workbench.settings-sync.sync-not-complete"):progress.pending?readText("workbench.settings-sync.waiting-sync"):progress.inactive?readText("workbench.sync-indicator.waiting-plugin"):readText("workbench.settings-sync.sync-has-not-started");
       const counts=[[readText("workbench.settings-sync.pending-upload"),progress.pending],[readText("workbench.settings-sync.conflict"),progress.conflicts],[readText("workbench.settings-sync.waiting-linked-assets"),progress.waiting],[readText("workbench.settings-sync.items-needing-attention"),progress.failures],[readText("workbench.settings-sync.unavailable-collections"),progress.unavailable]].filter(([,count])=>count).map(([label,count])=>label+' '+count);
       if(counts.length)status.textContent+=' · '+counts.join(' · ');
       if(data.lastSuccess)status.textContent+=' · '+readText("workbench.settings-sync.last-completed")+' '+readText("common.generated.formatted",{value:{kind:"date",at:data.lastSuccess,style:"datetime-with-seconds"}});

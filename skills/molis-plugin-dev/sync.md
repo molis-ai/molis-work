@@ -1,5 +1,7 @@
 # 插件同步接入（个人空间本机联调阶段）
 
+Cloud selection does not enable a plugin on another device. Keep the exact collection identity stable. The Host can show a waiting state from catalog metadata without opening a replica, then resume on the next sync after local enablement.
+
 > **决定 70 终态口径（随 `113-4`/`113-5`/`110-2`/`SRV-1..8` 落地，`113-5`/`113-8` 全文重写）**：① 全员有状态插件统一独立分库 `<partition>/libraries/<plugin_uuid>.db`（零内置 vs 第三方双轨），同步命名空间统一迁为 `{ plugin_uuid, collection_id }` 并遵循 Postel 宽容读取（彻底删除运行期 `publisher_id`、`publisher_signature` 与插件版本号/`schema_version` 强制校验）；② 客户端不设固定账号容量，配额改由服务端按套餐动态下发，大对象统一走 `BlobHandle` 流式分片；③ 成果与过程项于 `113-4` 合并为单表加 `visibility` 字段，新启用插件默认加入同步且支持事件驱动＋空闲退避。以下为过渡期现役实现记录。
 
 `SyncReplicaAdapter.hasProjectChanges(projectId)` 是 owner 对指定项目未结算内容的只读判断，覆盖待提交变化、冻结上传及保留冲突（包括等待依赖）；删除后的键仍须可判定归属，其他项目不能误计。缺少此端口或归属不可知必须报告不支持/不可用，不能返回 false 冒充已同步；它不确认上传，也不授权回收。SQLite owner 通过可信 `belongsToProject(key,projectId)` 投影现有日志键的业务归属，共同 Storage 不猜键、不跨 owner 查表，查询不受上传启用筛选影响。当前 Aggregate、Pages、Images、Workflows 及已有项目分区已兑现；分区映射由可信组合根显式提供，不从输入猜测，失效分区拒绝观察。Todo 已按当前/删除后归属及未确认保留内容判断；Home 文档以 owner 明确的当前/保留内容归属判断；未启用原分区可被动读取，未知归属继续拒绝。常驻项目生命周期已通过实际组合的本地隔离用例，真实云端另行验收。

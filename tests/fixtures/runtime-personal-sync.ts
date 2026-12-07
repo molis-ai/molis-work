@@ -18,7 +18,7 @@ export function prepareSyncTestHome(home:string){
 }
 
 /** Actual built-in activations and authority, with two synthetic personal Homes. */
-export async function syncOwnerPair(t: TestContext, plugins: readonly string[], projectCount = 1) {
+export async function syncOwnerPair(t: TestContext, plugins: readonly string[], projectCount = 1, targetPlugins = plugins) {
   const f = personalSyncFixture(t);
   const local = process.env.MOLIS_WORK_SYNC_LOCAL;
   process.env.MOLIS_WORK_SYNC_LOCAL = '1';
@@ -34,8 +34,15 @@ export async function syncOwnerPair(t: TestContext, plugins: readonly string[], 
     await withMolisWorkProjectCatalog({homeDirectory: home}, async catalog => {
       for (const project of projects) {
         if (home !== f.homes[0]) await catalog.ensureSyncedProject({project_id: project.project_id, display_name: project.display_name, actor_id: owner}, () => {});
-        for (const plugin_id of plugins) {
+        for (const plugin_id of home === f.homes[0] ? plugins : targetPlugins) {
           if (!catalog.listProjectPlugins(project.project_id).includes(plugin_id)) await catalog.addProjectPlugin({project_id: project.project_id, plugin_id, actor_id: owner});
+        }
+      }
+      if (home !== f.homes[0] && targetPlugins !== plugins) {
+        for (const {project_id} of catalog.listPartitions()) {
+          for (const plugin_id of catalog.listProjectPlugins(project_id)) {
+            if (!targetPlugins.includes(plugin_id)) await catalog.removeProjectPlugin({project_id, plugin_id, actor_id: owner});
+          }
         }
       }
     });

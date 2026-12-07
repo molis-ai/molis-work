@@ -24,7 +24,7 @@ export function conflictPage(conflicts: Conflict[], after?: ConflictCursor): Rep
 /** Presentation only; this never acknowledges an owner or changes policy/cursors. */
 export function syncProgress(input: {
   policy: SpaceSyncPolicy;
-  collections: readonly { selection: SpaceSyncPolicy['selections'][number]; pending: number; waitingCount: number; decisionCount: number; failures: readonly unknown[] }[];
+  collections: readonly { selection: SpaceSyncPolicy['selections'][number]; inactivePlugin?: string | null; waitingPlugin?: string | null; replayPending?: number; pending: number; waitingCount: number; decisionCount: number; failures: readonly unknown[] }[];
   running: boolean;
   error: string | null;
   lastSuccess: string | null;
@@ -32,15 +32,16 @@ export function syncProgress(input: {
   const selected = new Set(input.policy.selections.map(syncNamespace));
   const known = new Set(input.collections.map(item => syncNamespace(item.selection)));
   const unavailable = [...selected].filter(namespace => !known.has(namespace)).length;
-  let pending = 0, conflicts = 0, waiting = 0, failures = 0;
+  let inactive = 0, pending = 0, conflicts = 0, waiting = 0, failures = 0;
   for (const item of input.collections) {
     if (!selected.has(syncNamespace(item.selection))) continue;
+    if (item.inactivePlugin != null || item.waitingPlugin != null) inactive++;
     pending += item.pending;
-    waiting += item.waitingCount;
+    waiting += item.waitingCount + (item.replayPending ?? 0);
     conflicts += item.decisionCount;
     failures += item.failures.length;
   }
-  return { selected: selected.size, pending, conflicts, waiting, failures, unavailable,
+  return { selected: selected.size, pending, conflicts, waiting, failures, unavailable, ...(inactive ? { inactive } : {}),
     complete: selected.size > 0 && !input.running && !input.error && input.lastSuccess !== null
-      && pending + conflicts + waiting + failures + unavailable === 0 };
+      && pending + conflicts + waiting + failures + unavailable + inactive === 0 };
 }

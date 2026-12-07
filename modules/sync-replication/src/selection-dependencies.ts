@@ -2,11 +2,21 @@ import type {SpaceSyncPolicy} from '@molis-ai/molis-work-contracts/modules/sync-
 import type {SyncRegistration} from './index.js';
 import {syncError} from './sync-errors.js';
 import {syncNamespace as key} from './namespace.js';
-/** A selected but absent/disabled format is incomplete, not a successful empty sync. Healthy owners still run. */
-export function unavailableSyncSelections(registrations:readonly SyncRegistration[],policy:SpaceSyncPolicy):string[]{
- const known=new Set(registrations.map(row=>key(row.selection)));
- const missing=policy.selections.filter(selection=>!known.has(key(selection)));
- return missing.length?[`${missing.length} 个已选同步集合不可用，请检查插件或格式版本`]:[];
+type Declaration = Pick<SyncRegistration, 'title' | 'dependencies'> & { pluginName: string };
+
+/** Metadata only. Never put an inactive declaration into the executable registry. */
+export function missingSyncSelections(registrations: readonly SyncRegistration[], policy: SpaceSyncPolicy,
+  lookup?: (namespace: string) => Declaration | undefined) {
+  const known = new Set(registrations.map(row => key(row.selection)));
+  const inactive = [], unavailable = [];
+  for (const selection of policy.selections) {
+    const namespace = key(selection);
+    if (known.has(namespace)) continue;
+    const declaration = lookup?.(namespace);
+    if (declaration) inactive.push({ selection, ...declaration });
+    else unavailable.push(selection);
+  }
+  return { inactive, unavailable };
 }
 /** Check the complete registered dependency closure. Never add a selection or substitute another publisher/version. */
 export function assertSyncDependencies(root:SyncRegistration,registrations:readonly SyncRegistration[],policy:SpaceSyncPolicy):void{

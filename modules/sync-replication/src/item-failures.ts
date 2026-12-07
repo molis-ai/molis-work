@@ -6,12 +6,12 @@ import {platformErrorKind} from '@molis-ai/molis-work-contracts/platform/actions
 import {pinSyncProtection} from './local-protection.js';
 import {isSyncItemTooLarge,SYNC_ITEM_LIMIT_BYTES} from './sync-errors.js';
 
-export interface SyncItemFailure {key:string;direction:'upload'|'download';reason:string;revision:number;automatic:boolean;payload?:{sizeBytes:number;limitBytes:number}}
+export interface SyncItemFailure {key:string;direction:'upload'|'download';reason:string;revision:number;automatic:boolean;held?:boolean;payload?:{sizeBytes:number;limitBytes:number}}
 /** Settings needs metadata only, grouped by the exact selected, available identities. */
 export function readSyncFailures(connection:import('node:sqlite').DatabaseSync,namespaces:readonly string[]){
   const groups=new Map<string,SyncItemFailure[]>();
   if(!namespaces.length)return groups;
-  const rows=connection.prepare(`SELECT namespace,key,direction,reason,payload_bytes,revision,automatic FROM sync_failures
+  const rows=connection.prepare(`SELECT namespace,key,direction,reason,payload_bytes,revision,automatic,attempts FROM sync_failures
     WHERE namespace IN (SELECT value FROM json_each(?)) ORDER BY namespace,key,direction`).iterate(JSON.stringify(namespaces));
   for(const row of rows){
     const namespace=String(row.namespace);
@@ -22,6 +22,7 @@ export function readSyncFailures(connection:import('node:sqlite').DatabaseSync,n
     }
     items.push({key:String(row.key),direction:row.direction as SyncItemFailure['direction'],reason:String(row.reason),
       revision:Number(row.revision),automatic:row.automatic===1,
+      ...(row.automatic===1 && row.attempts===0 ? { held: true } : {}),
       ...(typeof row.payload_bytes==='number'?{payload:{sizeBytes:row.payload_bytes,limitBytes:SYNC_ITEM_LIMIT_BYTES}}:{})});
   }
   return groups;
@@ -36,10 +37,27 @@ export function syncItemFailures(home:string,authorize:()=>void,protection?:Sync
     cursor:(namespace:string)=>db(c=>Number(c.prepare('SELECT cursor FROM sync_stream_cursors WHERE namespace=?').get(namespace)?.cursor??0)),
     keys:(namespace:string)=>db(c=>c.prepare('SELECT DISTINCT key FROM sync_failures WHERE namespace=?').all(namespace).map(row=>String(row.key))),
     deferredSummary:(namespace:string)=>db(c=>{
-      const rows=c.prepare('SELECT reason,(SELECT COUNT(*) FROM sync_failures WHERE namespace=?1 AND automatic=1) AS total FROM sync_failures WHERE namespace=?1 AND automatic=1 ORDER BY key,direction LIMIT 3').all(namespace);
+      const rows=c.prepare('SELECT reason,(SELECT COUNT(*) FROM sync_failures WHERE namespace=?1 AND automatic=1 AND attempts>0) AS total FROM sync_failures WHERE namespace=?1 AND automatic=1 AND attempts>0 ORDER BY key,direction LIMIT 3').all(namespace);
       return {count:Number(rows[0]?.total??0),reasons:rows.map(row=>String(row.reason))};
     }),
-    deferred:(namespace:string,dependencyChanged=false):SyncEvent[]=>{pin(namespace);return db(c=>c.prepare("SELECT key,event FROM sync_failures WHERE namespace=? AND direction='download' AND automatic=1 AND (? OR next_retry_at<=?) ORDER BY revision LIMIT 20").all(namespace,dependencyChanged?1:0,Date.now()).map(row=>serialization.read(row.event,binding(namespace,String(row.key)),'deferred_event') as SyncEvent));},
+    // Held downloads are automatic with zero attempts: no transfer has failed. Skip them
+    // before paging so a dormant project cannot starve an enabled project's retries.
+    deferred(namespace: string, dependencyChanged = false, hold?: (key: string) => unknown) {
+      pin(namespace);
+      return db(c => {
+        const events: SyncEvent[] = [];
+        const rows = c.prepare(`SELECT key,attempts FROM sync_failures WHERE namespace=? AND direction='download'
+          AND automatic=1 AND (? OR next_retry_at<=?) ORDER BY revision`).iterate(namespace, dependencyChanged ? 1 : 0, Date.now());
+        const read = c.prepare("SELECT event FROM sync_failures WHERE namespace=? AND key=? AND direction='download'");
+        for (const row of rows) {
+          const key = String(row.key);
+          if (row.attempts === 0 && hold?.(key)) continue;
+          if (events.length === 20) return { events, more: true };
+          events.push(serialization.read(read.get(namespace, key)!.event, binding(namespace, key), 'deferred_event') as SyncEvent);
+        }
+        return { events, more: false };
+      });
+    },
     attempted:(namespace:string,key:string,operation:string)=>db(c=>
       !!c.prepare('SELECT 1 FROM sync_write_attempts WHERE namespace=? AND key=? AND operation=?').get(namespace,key,operation)),
     recordAttempt:(namespace:string,key:string,operation:string)=>db(c=>
@@ -50,7 +68,7 @@ export function syncItemFailures(home:string,authorize:()=>void,protection?:Sync
       const row=c.prepare("SELECT recovery_operation FROM sync_failures WHERE namespace=? AND key=? AND direction='upload'").get(namespace,key);
       return typeof row?.recovery_operation==='string'?row.recovery_operation:null;
     }),
-    save(namespace:string,key:string,direction:'upload'|'download',error:unknown,event?:SyncEvent,automatic=false,recoveryOperation?:string){pin(namespace);return db(c=>{
+    save(namespace:string,key:string,direction:'upload'|'download',error:unknown,event?:SyncEvent,automatic:boolean|'held'=false,recoveryOperation?:string){pin(namespace);return db(c=>{
       c.exec('BEGIN IMMEDIATE');try{
         const reason=protection?'同步资产暂时不可用，原内容已保留':error instanceof SyntaxError?'同步内容格式无效，原内容已保留':error instanceof Error?error.message.slice(0,1000):'同步资产校验失败';
         const size=isSyncItemTooLarge(error)?error.details?.sizeBytes:undefined;
@@ -58,7 +76,7 @@ export function syncItemFailures(home:string,authorize:()=>void,protection?:Sync
         const revision=event?.revision??0;
         const previous=c.prepare('SELECT revision,automatic,attempts FROM sync_failures WHERE namespace=? AND key=? AND direction=?').get(namespace,key,direction);
         const priorAttempts=previous?.revision===revision&&previous.automatic===1?Number(previous.attempts):0;
-        const attempts=automatic?Math.min(priorAttempts+1,RETRY_DELAYS.length):0;
+        const attempts=automatic===true?Math.min(priorAttempts+1,RETRY_DELAYS.length):0;
         const next=attempts?Date.now()+RETRY_DELAYS[attempts-1]!:0;
         c.prepare('INSERT INTO sync_failures(namespace,key,direction,event,reason,payload_bytes,recovery_operation,revision,automatic,attempts,next_retry_at) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(namespace,key,direction) DO UPDATE SET event=excluded.event,reason=excluded.reason,payload_bytes=excluded.payload_bytes,recovery_operation=excluded.recovery_operation,revision=excluded.revision,automatic=excluded.automatic,attempts=excluded.attempts,next_retry_at=excluded.next_retry_at WHERE excluded.revision>=sync_failures.revision').run(namespace,key,direction,event?serialization.write(event,binding(namespace,key),'deferred_event'):null,reason,payloadBytes,recoveryOperation??null,revision,automatic?1:0,attempts,next);
         if(event)advance(c,namespace,event.revision);authorize();c.exec('COMMIT');

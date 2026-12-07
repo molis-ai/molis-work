@@ -1,5 +1,7 @@
 # Web 产品界面与页面组合
 
+In sync settings, keep selected inactive collections checked and name the plugin to enable. Hide history actions until the owner can handle them. Do not report a failed or complete sync for this waiting state.
+
 工作台外壳：底栏、插件选择、按 Manifest 派生的导航、设置，以及进入工作台之前的页面，让每个插件的内容挂在同一个工作区里。
 
 包名：`@molis-ai/molis-work-app-workbench`。工作区内部包，通过仓库构建和 Host 装配使用。

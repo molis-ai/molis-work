@@ -18,6 +18,7 @@ export interface SpaceSyncProgress {
     readonly waiting: number;
     readonly failures: number;
     readonly unavailable: number;
+    readonly inactive?: number;
     readonly complete: boolean;
 }
 

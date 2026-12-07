@@ -68,4 +68,14 @@ test('T6 a count-only SSE refresh keeps the inputs and history; changing project
   assert.equal(body.children.length,1);
   assert.equal(body.children[0],winner);
   assert.equal(body.hidden,false);
+  Object.assign(collection, {inactivePlugin:'Notes',pending:0,decisionCount:0,conflicts:[],nextConflict:null});
+  Object.assign(status.progress, {inactive:1,complete:false});
+  refresh!(); await settle();
+  assert.equal(root.querySelector('[data-sync-status]').textContent,'workbench.sync-indicator.waiting-plugin');
+  assert.equal(fields.children.at(-1)!.children[1]!.textContent,'workbench.settings-sync.enable-plugin');
+  assert.equal(root.querySelector('[data-sync-selection-unavailable]').hidden,true);
+  Object.assign(collection, {inactivePlugin:null});
+  Object.assign(status.progress, {inactive:0,complete:true});
+  refresh!(); await settle();
+  assert.match(fields.children.at(-1)!.children[1]!.textContent,/pending-upload/);
 });

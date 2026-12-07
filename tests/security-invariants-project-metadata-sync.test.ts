@@ -323,6 +323,14 @@ test('PCSYNC-20 composed personal sync checks all static owners and receives pro
   if(url.pathname==='/v1/policy'){if(init?.method==='PUT')policy={...JSON.parse(String(init.body)),revision:policy.revision+1};return Response.json(policy);}
   if(url.pathname==='/v1/round')return syncRoundResponse(policy,s=>events(syncNamespace(s)).at(-1)?.revision??0);
   if(url.pathname==='/v1/quota')return Response.json({limitBytes:100000000,usedBytes:0});
+  if(url.pathname==='/v1/trash/heads'){
+   assert.equal(init?.method,'GET');
+   const namespace=syncNamespace(policy.selections.find(row=>row.collection_id==='projects')!);
+   assert.equal(url.searchParams.get('namespace'),namespace);
+   assert.equal(url.searchParams.get('policyRevision'),String(policy.revision));
+   assert.deepEqual(JSON.parse(url.searchParams.get('keys')!),[p.project_id]);
+   return Response.json({spaceId:policy.spaceId,namespace,policyRevision:policy.revision,items:[]});
+  }
   assert.equal(url.pathname,'/v1/changes','fixture must not silently accept a new protocol route');
   if(init?.method==='POST'){
    const body=JSON.parse(String(init.body)),stream=events(body.namespace);assert.equal(body.attachments.length,0);

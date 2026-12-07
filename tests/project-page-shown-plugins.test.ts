@@ -25,7 +25,16 @@ test("RAC-712 a project that hid Pages has no Pages create button in its page, r
     refresh: await html(`/api/board/refresh?goal_id=${encodeURIComponent(goalId)}`),
     document: await html(`/api/goals/${encodeURIComponent(goalId)}/document`),
   });
-  const withPages = (all: Record<string, string>) => Object.fromEntries(Object.entries(all).map(([name, body]) => [name, body.includes(PAGES_CREATE)]));
+  const withPages = (all: { page: string; refresh: string; document: string }) => {
+    // Post-SLIM-06 6B, the project shell embeds plugin directory metadata in `data-plugin-directory` and renders Goals inside a deferred srcdoc surface.
+    const match = /<script type="application\/json" data-plugin-directory>([^]*?)<\/script>/u.exec(all.page);
+    const directory = match ? JSON.parse(match[1]!) as Array<{ id?: string; creates?: { station?: string } }> : [];
+    return {
+      page: directory.some(entry => entry.id === "pages" && entry.creates?.station === "pages"),
+      refresh: all.refresh.includes(PAGES_CREATE),
+      document: all.document.includes(PAGES_CREATE),
+    };
+  };
 
   assert.deepEqual(withPages(await surfaces()), { page: true, refresh: true, document: true }, "the project enables Pages, so its page shows it");
 

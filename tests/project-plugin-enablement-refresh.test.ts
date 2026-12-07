@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { PLATFORM_PLUGIN_REGISTRATIONS, PluginHostExecutor, pluginInstallRecords, projectPluginPlatform, registerHostCode, runningPluginPlatform, runningProjectPluginState } from "@molis-ai/molis-work-app-local-host";
+import { PLATFORM_PLUGIN_REGISTRATIONS, PluginHostExecutor, pluginInstallRecords, projectPluginPlatform, recordShippedEnabledConsentAtHome, registerHostCode, runningPluginPlatform, runningProjectPluginState } from "@molis-ai/molis-work-app-local-host";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { GIT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-git";
@@ -89,8 +89,11 @@ async function projectRefreshFixture(t: TestContext, title: string) {
   const platformOf = (pluginId: string) => projectPluginPlatform(state, pluginId);
   const catalog = host.ensureWebCatalog(home, openMolisWorkProjectCatalog);
   const membership = () => catalog.withCatalog({ homeDirectory: home }, value => value.projectPluginMembership(one.project_id));
-  const setMember = (plugin_id: string, enabled: boolean) => catalog.withCatalog({ homeDirectory: home }, value => value.commit(() =>
-    value[enabled ? "addProjectPlugin" : "removeProjectPlugin"]({ project_id: one.project_id, plugin_id, actor_id: "test" })));
+  const setMember = async (plugin_id: string, enabled: boolean) => {
+    await catalog.withCatalog({ homeDirectory: home }, value => value.commit(() =>
+      value[enabled ? "addProjectPlugin" : "removeProjectPlugin"]({ project_id: one.project_id, plugin_id, actor_id: "test" })));
+    if (enabled) await recordShippedEnabledConsentAtHome(home, one.project_id, [plugin_id]);
+  };
   const events = () => {
     const read = openTestSqlite(join(home, "projects", "catalog.db"), { readonly: true });
     try {
@@ -305,8 +308,11 @@ test("SPC-C08 a blocked plugin stays unavailable and is reported without failing
 test("Git taken out of a project is no longer among the installations it runs, so its derived directories are no place to run there", async t => {
   const { home, host, project, request } = await serveHomeRuntime(t);
   const one = await project("Git here"), two = await project("Git elsewhere");
-  const change = (target: { project_id: string }, verb: "addProjectPlugin" | "removeProjectPlugin") => host.ensureWebCatalog(home, openMolisWorkProjectCatalog)
-    .withCatalog({ homeDirectory: home }, catalog => { catalog[verb]({ project_id: target.project_id, plugin_id: "git", actor_id: "test" }); });
+  const change = async (target: { project_id: string }, verb: "addProjectPlugin" | "removeProjectPlugin") => {
+    await host.ensureWebCatalog(home, openMolisWorkProjectCatalog)
+      .withCatalog({ homeDirectory: home }, catalog => { catalog[verb]({ project_id: target.project_id, plugin_id: "git", actor_id: "test" }); });
+    if (verb === "addProjectPlugin") await recordShippedEnabledConsentAtHome(home, target.project_id, ["git"]);
+  };
   const runsGit = (target: { project_id: string }) => host.projectPluginInstalls(target.project_id).some(record => record.plugin_id === GIT_PLUGIN_ID);
   await change(one, "addProjectPlugin");
   for (const target of [one, two]) assert.equal((await request(`/projects/${target.project_id}/`)).status, 200);

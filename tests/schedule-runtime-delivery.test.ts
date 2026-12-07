@@ -99,11 +99,24 @@ test("BL-schedule-view-refresh-followups a wakeup tells Schedule's pages once: t
   // A conversation task's round fails (this Home has no model) and writes why: Schedule tells the pages itself, once.
   const person = { actor_id: "web-user", project_id: f.project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: SCHEDULE_ACTION_PERMISSIONS };
   const due = new Date(Date.now() + 60_000).toISOString();
+  const waitSelfCount = async (target: number) => {
+    const deadline = Date.now() + 5_000;
+    while (Date.now() < deadline) {
+      if (await count(SCHEDULE_PLUGIN_ID) >= target) return await count(SCHEDULE_PLUGIN_ID);
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    return await count(SCHEDULE_PLUGIN_ID);
+  };
+  const beforeCreate = await count(SCHEDULE_PLUGIN_ID);
   const { task } = await f.client.invoke(person, scheduleActions.createTask, { title: "晨报", instructions: "看", repeat: "none", at: due });
-  const beforeRound = await count(SCHEDULE_PLUGIN_ID);
+  // createTask carries a subject, so ShellEvents verifies it through Schedule's ExtensionHost reader asynchronously.
+  const beforeRound = await waitSelfCount(beforeCreate + 1);
+  assert.equal(beforeRound, beforeCreate + 1, "creating the task told the pages once");
   await f.tick(task.next_due_at!);
   assert.match(getScheduleConversationTask(f.scheduleDb(), task.task_id)!.turns.at(-1)!.text, /没跑成/);
-  assert.equal(await count(SCHEDULE_PLUGIN_ID), beforeRound + 1, "a wakeup that failed is told once");
+  assert.equal(await waitSelfCount(beforeRound + 1), beforeRound + 1, "a wakeup that failed is told once");
+  await new Promise(resolve => setTimeout(resolve, 100));
+  assert.equal(await count(SCHEDULE_PLUGIN_ID), beforeRound + 1, "no second invalidation arrives for the failed wakeup");
 });
 
 test("BL-schedule-view-refresh-followups C-09 a wakeup that throws tells its topics and task; one cancelled or stripped of its authority tells nothing", async () => {

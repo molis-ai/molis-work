@@ -373,7 +373,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
       console.log(JSON.stringify({ pack: pack.ok, owner: pack.value.owner, before, skin: skin.ok ? true : skin.problems, locale: environment.locale.tag, title, none }));`],
     { cwd: repositorySample, encoding: "utf8" });
     assert.equal(texts.status, 0, texts.stderr);
-    assert.deepEqual(JSON.parse(texts.stdout), { pack: true, owner: pluginId, before: "ui.text_no_context", skin: true, locale: "zh",
+    assert.deepEqual(JSON.parse(texts.stdout), { pack: true, owner: sampleManifest.plugin_uuid, before: "ui.text_no_context", skin: true, locale: "zh",
       title: "已保存的结果：2", none: { code: "ui.text_no_context", key: true } });
     // The SDK's `/ui` goes into a browser page: bundled for the browser it reaches no Node built-in module.
     const forBrowser = await build({ stdin: { contents: 'export * from "@molis-ai/molis-work-plugin-sdk/ui";', resolveDir: repositorySample, loader: "js" },

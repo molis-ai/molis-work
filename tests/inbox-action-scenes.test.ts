@@ -16,6 +16,7 @@ import type { FunctionsHostOptions } from "../apps/local-host/dist/judgment-rule
 import { createLocalFeedApplication, createLocalFeedSourceService, feedDatabaseOf, listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 import { sceneCandidateMeter, type SceneCandidateCounts } from "./fixtures/scene-candidate-meter.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { partitionDatabasePath } from "@molis-ai/molis-work-module-projects";
 import { attentionEntryKey, attentionEntryOfKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
@@ -28,7 +29,7 @@ function readInboxEvents<Row = Record<string, unknown>>(home: string, projectId:
 test("QEA-91 Inbox yields between committed judgments so a pending cancellation stops later writes and remaining entries can retry", async t => {
   const home = await mkdtemp(join(tmpdir(), "inbox-batch-cancel-"));
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
-  const databasePath = join(home, "project.db"); seedDemoBoard(databasePath);
+  const databasePath = partitionDatabasePath(home, DEMO_PROJECT_ID); seedDemoBoard(databasePath);
   const reference = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
   const caller: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
   let pending: ReturnType<typeof setImmediate> | undefined;
@@ -86,7 +87,7 @@ test("QEA-91 Inbox yields between committed judgments so a pending cancellation 
 test("BFP-05 BL-inbox-update-blocks-host mid-batch permission revocation or plugin disablement synchronously rejects later entries with zero DB writes", async () => {
   const home = await mkdtemp(join(tmpdir(), "inbox-batch-fence-"));
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
-  const databasePath = join(home, "project.db"); seedDemoBoard(databasePath);
+  const databasePath = partitionDatabasePath(home, DEMO_PROJECT_ID); seedDemoBoard(databasePath);
   const reference = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
   const caller: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
   try {
@@ -184,7 +185,7 @@ test("FI-1 RAC-482 binding a saved rule goes through the plugin's own scene and 
     };
     const target = save("fi1_target"); save("fi1_unrelated");
     const sceneless = service.createChoice({ name: "Made for no scene", function_key: "fi1_sceneless" });
-    const databasePath = join(home, "project.db"); seedDemoBoard(databasePath);
+    const databasePath = partitionDatabasePath(home, DEMO_PROJECT_ID); seedDemoBoard(databasePath);
     const reference = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
     const caller: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
     const actions = host.actionClient(reference);
@@ -234,7 +235,7 @@ test("FI-1 RAC-482 binding a saved rule goes through the plugin's own scene and 
 test("QEA-147 Inbox consumes a registered judgment, retains the original binding and history across restart, rejects results of a changed binding and keeps those of a changed entry", async () => {
   const home = await mkdtemp(join(tmpdir(), "inbox-action-scene-"));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
-  const databasePath = join(home, "project.db"); seedDemoBoard(databasePath);
+  const databasePath = partitionDatabasePath(home, DEMO_PROJECT_ID); seedDemoBoard(databasePath);
   const reference = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
   const caller: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
   const inputs: string[] = [];
@@ -396,7 +397,7 @@ test("QEA-147 Inbox consumes a registered judgment, retains the original binding
 test("admission actions wait for the Inbox next-step judgment beside the project's queue, not on it", async () => {
   const home = await mkdtemp(join(tmpdir(), "inbox-admission-queue-"));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
-  const databasePath = join(home, "project.db"); seedDemoBoard(databasePath);
+  const databasePath = partitionDatabasePath(home, DEMO_PROJECT_ID); seedDemoBoard(databasePath);
   const reference = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
   // The hand-in reaches feed.content.receive, which pins what the capture rules match in its commit (artifact:write, RAC-510).
   const caller: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read", "feed:write", "inbox:write", "artifact:write"] };
@@ -580,7 +581,7 @@ test("F-plugins-rest-w2-02: disabling Feed degrades Inbox list/search/events cle
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null,
     actionAvailability: (_caller, view) => feedDisabled && view.provider.plugin_id === "04e96c4f-993a-405f-8b01-d65d1b47ef51"
       ? { available: false, code: "actions.plugin_disabled", reason: "Feed 已停用" } : { available: true } });
-  const databasePath = join(home, "project.db"); seedDemoBoard(databasePath);
+  const databasePath = partitionDatabasePath(home, DEMO_PROJECT_ID); seedDemoBoard(databasePath);
   const reference = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
   const caller: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
   try {

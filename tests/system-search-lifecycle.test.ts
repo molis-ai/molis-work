@@ -123,16 +123,20 @@ test("an external MCP client searches through the same action with only what it 
     const searchTool = molisWorkActionToolName({ ...searchActions.query, provider_id: view(searchActions.query).provider.provider_id });
     changeMcpClientCredential(home, clientId, "connect");
     assert.equal((await sdk.listTools()).tools.some(tool => tool.name === searchTool), false, "search is not offered before the person grants it");
-    await served.grant(clientId, null, [view(searchActions.query)]);
+    // User 12-06 「每个空间一个开关（推荐）」 (BLIND-14): turning on the space switch admits reads by default unless explicitly denied.
+    await served.grant(clientId, project.project_id, [view(searchActions.query)]);
     assert.ok((await sdk.listTools()).tools.some(tool => tool.name === searchTool));
     const ask = async (query: string) => {
       const result = await sdk!.callTool({ name: searchTool, arguments: { query } });
       assert.equal(result.isError, false, JSON.stringify(result));
       return result.structuredContent as SearchQueryResponse;
     };
-    assert.deepEqual(titles(await ask("采购")), [], "granting search alone reveals no content");
-    await served.grant(clientId, project.project_id, [view(formActions.searchEntries), view(formActions.subject)]);
+    await served.revoke(clientId, project.project_id, [view(formActions.searchEntries), view(formActions.subject)]);
+    assert.deepEqual(titles(await ask("采购")), [], "granting search alone (with sources denied) reveals no content");
+    await served.grant(clientId, project.project_id, [view(formActions.searchEntries)]);
     assert.deepEqual(titles(await ask("采购")), ["采购审批问卷"]);
+    assert.deepEqual(titles(await ask("预算审批")), [], "body text stays hidden while the reader is denied");
+    await served.grant(clientId, project.project_id, [view(formActions.subject)]);
     assert.deepEqual(titles(await ask("预算审批")), ["采购审批问卷"], "body text is visible once the reader is granted too");
     await served.revoke(clientId, project.project_id, [view(formActions.searchEntries)]);
     assert.deepEqual(titles(await ask("采购")), [], "revoking the source removes its results at once");

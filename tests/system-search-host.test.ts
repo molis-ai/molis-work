@@ -7,8 +7,9 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, pluginInstallRecords, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
-import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
+import { existingPartitionPluginHost, MolisWorkLocalHost, molisWorkHostProjectReference, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
+import { installIdentity, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
+import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { FORM_PLUGIN_ID, formActions as formPluginActions } from "@molis-ai/molis-work-plugin-form";
 import { lingguangActions } from "@molis-ai/molis-work-plugin-lingguang";
@@ -41,7 +42,8 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
   const refSpace = molisWorkHostProjectReference({ databasePath: space.database_path, projectId: space.project_id });
   const refA = molisWorkHostProjectReference({ databasePath: a.database_path, projectId: a.project_id });
   const refB = molisWorkHostProjectReference({ databasePath: b.database_path, projectId: b.project_id });
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const installedByHand = new Set<PluginDefinition>();
+  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { installed: installedByHand } });
   const token = resolveWebControlToken({ homeDirectory: home });
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: token });
   let runtime: PluginRuntime | undefined;
@@ -140,11 +142,13 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
           updated_at: null, content: "context", open: { surface: "newcomer", id: "n1" } }]) },
         { ...reader, handle: () => subjectContext({ subject: { kind: "newcomer-note", id: "n1" }, revision: "1", title: "新来的笔记", content: "插件自己的正文里有鲸鱼" }) },
       ] }; } });
-    // The project's own reader of its installations (batch 109): what this Runtime saves is what the project's readers, the person's
-    // authority among them, see, as an instance's own records are.
-    const repository = await host.withProject(refA, projectRuntime => pluginInstallRecords(projectRuntime.store.db));
-    runtime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS, actions: { registry: host.actionRegistry(refA), project_id: refA.project_id } });
-    const installId = runtime.install({ definition: plugin, deployment: "local", grants: ["newcomer:read"] }).install.install_id;
+    // The partition's own runtime instance (batch 109 / SLIM-05): what this Runtime saves is what the project's readers, the person's
+    // authority among them, see, through the partition's live installation overlay.
+    installedByHand.add(plugin);
+    const installId = installIdentity(plugin.manifest);
+    const platform = await existingPartitionPluginHost(home)!.packagedInstance(plugin.manifest.plugin_uuid, refA.project_id, installId);
+    runtime = platform.runtime;
+    runtime.install({ definition: plugin, deployment: "local", grants: ["newcomer:read"] });
     await runtime.start(installId);
     const newcomer = await search(refA, "鲸鱼");
     assert.deepEqual(newcomer.hits.map(item => item.title), ["新来的笔记"]);

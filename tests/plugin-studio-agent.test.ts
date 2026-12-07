@@ -34,7 +34,7 @@ function studio(home: string) {
   const service = new ActionService();
   service.registerProvider(pluginStudioActionProvider(home, partition, { agent: () => pluginStudioAgentPort({
     homeDirectory: home, agentHost: runtime.host, ready: async () => {}, homeActionClient: () => service, lifecycle: () => "running" }) }));
-  const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [], locale: "en" };
+  const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [], locale: "en" };
   const call = (capability: string, input: Record<string, unknown>, caller: ActionCallContext = person) =>
     service.invoke(caller, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: capability, version: 1 }, input);
   return { ...runtime, partition, service, person, call, drafts: new StudioDrafts(home, partition) };
@@ -90,7 +90,7 @@ test("SLIM-17 controlling a round: only the person answers its question; a workf
     const { run_id } = await call("plugin_builder.session.send", { build_uuid: draft.build_uuid, text: "Start" }) as { run_id: string };
     const answer = { build_uuid: draft.build_uuid, run_id, control: { kind: "answer", pending_id: "q-1", text: "Yes" } };
     for (const audience of ["workflow", "mcp"] as const) {
-      await assert.rejects(call("plugin_builder.session.control", answer, { ...person, actor_kind: "runtime", audience, principal: simulatedPrincipal(audience, "runtime:some-tool") }),
+      await assert.rejects(call("plugin_builder.session.control", answer, { ...person, audience, principal: simulatedPrincipal(audience, "runtime:some-tool") }),
         (error: { code?: string }) => error.code === "plugin_builder.answer_person_only", audience);
     }
     assert.equal(controls.length, 0, "a refused answer reaches no runtime");
@@ -99,7 +99,7 @@ test("SLIM-17 controlling a round: only the person answers its question; a workf
       (error: { code?: string }) => error.code === "actions.input_invalid");
     await call("plugin_builder.session.control", answer);
     await call("plugin_builder.session.control", { ...answer, control: { kind: "pause" } },
-      { ...person, actor_kind: "runtime", audience: "workflow", principal: simulatedPrincipal("workflow", "runtime:some-tool") });
+      { ...person, audience: "workflow", principal: simulatedPrincipal("workflow", "runtime:some-tool") });
     assert.deepEqual(controls.map(item => item.control.kind), ["answer", "pause"]);
   } finally { rmSync(home, { recursive: true, force: true }); }
 });

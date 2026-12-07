@@ -40,7 +40,7 @@ test("APR-08: fixed SDK action reviews follow the action's current allow and ign
     input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } } };
   local.actionRegistry(project).registerProvider({ provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, definitions: [definition],
     handlers: [{ ...definition, handle: (_context, input) => { db.prepare("INSERT INTO notes VALUES (?)").run((input as { text: string }).text); return { saved: true }; } }] });
-  const caller = { actor_id: "agent:prologue", actor_kind: "runtime" as const, audience: "agent" as const, principal: { kind: "assistant" as const }, project_id: project.project_id, permissions: [] };
+  const caller = { actor_id: "agent:prologue", audience: "agent" as const, principal: { kind: "assistant" as const }, project_id: project.project_id, permissions: [] };
   const view = (await local.inspectActions(caller, project))[0]!;
   const selected = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
   let callNext = false;
@@ -110,7 +110,7 @@ test("real SDK actions use original Host grants, write original SQLite, reject r
     handlers: [{ ...definition, handle(context, input) { const text = (input as { text: string }).text;
       db.prepare("INSERT INTO notes VALUES (?, ?, ?)").run(text, context.project_id, context.actor_id); return { saved: text }; } },
     { ...query, handle(_context, input) { assert.deepEqual(input, []); reads++; return Number(db.prepare("SELECT COUNT(*) n FROM notes").get()!.n); } }] });
-  const caller = { actor_id: "agent:prologue", actor_kind: "runtime" as const, audience: "agent" as const, principal: { kind: "assistant" as const }, project_id: project.project_id, permissions: [] };
+  const caller = { actor_id: "agent:prologue", audience: "agent" as const, principal: { kind: "assistant" as const }, project_id: project.project_id, permissions: [] };
   const catalog = await local.inspectActions(caller, project), view = catalog.find(row => row.capability_id === definition.capability_id)!;
   const allow = (enabled = true) => allowClientActions(mcpHost, caller.actor_id, project.project_id, [view], enabled);
   await allow();

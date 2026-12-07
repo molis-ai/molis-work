@@ -181,7 +181,7 @@ export async function decideProjectReview(host: MolisWorkLocalHost, project: Loc
 
 async function holdCommand(host: MolisWorkLocalHost, project: LocalHostProjectReference, lookup: TrustedReviewLookup, entry: ReadReviewEntry) {
   entry.assertCurrent();
-  const caller: ActionCallContext = { ...entry.caller, actor_kind: "user", ...(entry.action ? { user_action: entry.action } : {}) };
+  const caller: ActionCallContext = { ...entry.caller, ...(entry.action ? { user_action: entry.action } : {}) };
   const rows = host.inspectActionMetadata(caller, project);
   const row = rows.find(view => view.capability_id === lookup.action.capability_id && view.version === lookup.action.version
     && view.provider.provider_id === lookup.action.provider_id && view.action.scope === "project"

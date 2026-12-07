@@ -41,18 +41,18 @@ export function openPersonSettings(home: string, options: { now?: () => Date } =
 }
 
 /** The caller fields checked before reading or writing an installation's person settings. */
-export type PersonSettingsCaller = Pick<ActionCallContext, "actor_id" | "audience" | "principal" | "actor_kind" | "delegated_by" | "host_plugin" | "plugin_install_id" | "calling_plugin_uuid">;
+export type PersonSettingsCaller = Pick<ActionCallContext, "actor_id" | "audience" | "principal" | "delegated_by" | "host_plugin" | "plugin_install_id" | "calling_plugin_uuid">;
 
 /**
  * Whether this call may reach an installation's person settings: the person on this machine (a page or a management command, not a
  * runtime acting for them, not a plugin call and not a delegated call), or the installation's own background job (not a consumed-action
- * call with `host_plugin` or `actor_kind: "user"`). Agents, MCP clients, workflows, other plugins and other members are refused, whatever
+ * call with `host_plugin`, and never a call made for anyone but the plugin itself). Agents, MCP clients, workflows, other plugins and other members are refused, whatever
  * they were granted (S-person-settings-private).
  */
 export function assertPersonSettingsCaller(caller: PersonSettingsCaller, installId: string): void {
-  const person = caller.actor_id === LOCAL_PERSON_ACTOR_ID && caller.audience === "user" && caller.actor_kind !== "runtime"
+  const person = caller.actor_id === LOCAL_PERSON_ACTOR_ID && caller.audience === "user" && caller.principal.kind === "human"
     && caller.delegated_by === undefined && !caller.host_plugin && !caller.calling_plugin_uuid;
-  const ownBackground = caller.actor_id === LOCAL_PERSON_ACTOR_ID && caller.audience === "plugin" && caller.actor_kind !== "user"
+  const ownBackground = caller.actor_id === LOCAL_PERSON_ACTOR_ID && caller.audience === "plugin" && caller.principal.kind === "plugin"
     && caller.plugin_install_id === installId && caller.delegated_by === undefined && !caller.host_plugin && !caller.calling_plugin_uuid;
   if (!person && !ownBackground) throw new ActionError("actions.forbidden", "本人的设置只给本人和这个插件自己的后台工作");
 }

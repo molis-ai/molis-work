@@ -217,7 +217,7 @@ for (const leavesRow of [false, true]) {
     const mcp = new hostModule.LocalMcpServer(async (options, operation) => {
       if (entered) return withMolisWorkProjectCatalog(options, operation);
       entered = true;
-      if (leavesRow) await assert.rejects(host.homeActionClient().invoke({ actor_id: "web-user", actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" },
+      if (leavesRow) await assert.rejects(host.homeActionClient().invoke({ actor_id: "web-user", audience: "user", principal: { kind: "human", entry: "workbench" },
         project_id: null, permissions: [] }, { ...overviewReadAction, provider_id: OVERVIEW_PROVIDER_ID }, { page_size: 0 }), { code: "actions.input_invalid" });
       throw failure;
     }, "runtime", null, { homeDirectory: home, runtimeContext: { runtime_id: "details-reader", stable_work_context_id: null, host_declares_stable: false } }, host);

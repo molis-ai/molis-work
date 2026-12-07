@@ -5,7 +5,7 @@ import { ActionError, type ActionCallContext, type ActionExecutionContext } from
 export function pageCaller(caller: ActionCallContext & Partial<Pick<ActionExecutionContext, "current_action">>): string {
   const action = caller.current_action, scene = caller.scene_binding;
   return JSON.stringify([
-    caller.actor_id, caller.audit_actor_id, caller.actor_kind, caller.audience,
+    caller.actor_id, caller.audit_actor_id, caller.audience,
     Object.entries(caller.principal).sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0),
     caller.project_id, caller.calling_plugin_uuid, caller.calling_install_id, caller.plugin_install_id, caller.host_plugin?.install_id,
     caller.delegated_by, caller.runtime_session_id, scene && [scene.scene_id, scene.binding_id],

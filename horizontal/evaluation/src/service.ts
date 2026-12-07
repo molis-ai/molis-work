@@ -179,7 +179,6 @@ export class EvaluationService {
       // rolls back cleanly and never hides `error`.
       const cleanup: ActionCallContext = {
         actor_id: caller.actor_id,
-        actor_kind: caller.actor_kind,
         audience: caller.audience,
         principal: caller.principal,
         project_id: caller.project_id,

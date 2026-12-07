@@ -72,7 +72,7 @@ export function projectRuntimeSettingProvider(projectId: string, db: SqliteDatab
   const afterDirectoryReady = (binding: ActionHandlerBinding): ActionHandlerBinding => ({ ...binding,
     async handle(caller, input) {
       if (binding === handlers.write && (caller.actor_id !== LOCAL_PERSON_ACTOR_ID || caller.audience !== "user" ||
-        caller.actor_kind === "runtime" || caller.host_plugin || caller.delegated_by)) {
+        caller.principal.kind !== "human" || caller.host_plugin || caller.delegated_by)) {
         throw new ActionError("actions.forbidden", "只有本人能采用项目运行时设置");
       }
       await ready();

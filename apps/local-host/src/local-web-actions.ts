@@ -351,7 +351,7 @@ function boundLocalWebClient(host: MolisWorkLocalHost, reference: LocalHostProje
   // A grant revoked meanwhile is still refused, because every call re-reads its owner (validate_authority) and the dispatcher re-checks availability.
   let context: Promise<{ caller: ActionCallContext; catalog: readonly LocalActionMetadata[] }> | undefined;
   // Provenance belongs to this authenticated entry; it grants no permissions and never comes from an action input.
-  const asEntry = (caller: ActionCallContext): ActionCallContext => entry.user_action ? { ...caller, actor_kind: "user", user_action: entry.user_action() } : caller;
+  const asEntry = (caller: ActionCallContext): ActionCallContext => entry.user_action ? { ...caller, user_action: entry.user_action() } : caller;
   const current = () => context ??= localWebActionContextWithCatalog(host, reference, builtinPermissions, entry.signal, entry, single)
     .then(snapshot => ({ caller: narrow(snapshot.caller), catalog: snapshot.catalog }))
     .catch(error => { context = undefined; throw error; });

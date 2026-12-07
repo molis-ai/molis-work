@@ -554,7 +554,7 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
       // What each plugin here contributes for the Assistant, and exactly what is missing (developer diagnostics).
       if (method === "GET" && parts.length === 1 && parts[0] === "contributions") {
         const reference = ports.projectRef;
-        const caller = { actor_id: WEB_ACTOR, actor_kind: "runtime" as const, project_id: reference?.project_id ?? null, audience: "agent" as const, principal: { kind: "assistant" as const }, permissions: [] };
+        const caller = { actor_id: WEB_ACTOR, project_id: reference?.project_id ?? null, audience: "agent" as const, principal: { kind: "assistant" as const }, permissions: [] };
         const catalog = (await ports.localHost.inspectActions(caller, reference)).filter(view => !view.provider.project_id || view.provider.project_id === caller.project_id);
         return { status: 200, body: { contributions: assistantContributions(catalog) } };
       }

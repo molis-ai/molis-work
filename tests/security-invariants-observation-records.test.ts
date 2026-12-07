@@ -22,8 +22,8 @@ installHostUiText();
 // handler, or failing once it began, leaves no input or result in the records (S-12, S-18).
 
 const refused = (code: string) => (error: unknown) => error instanceof ActionError && error.code === code;
-const person = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: [], ...extra });
-const plugin = (plugin_id: string, extra: Partial<ActionCallContext> = {}): ActionCallContext => person({ actor_id: `plugin:${plugin_id}`, actor_kind: "runtime", audience: "plugin", principal: { kind: "plugin", plugin_uuid: { plugin_id, install_id: `${plugin_id}-install`, actor_id: `plugin:${plugin_id}`, project_id: null, declaration: { manifest: {} as never }, assertActive: () => {} }.plugin_id },
+const person = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: [], ...extra });
+const plugin = (plugin_id: string, extra: Partial<ActionCallContext> = {}): ActionCallContext => person({ actor_id: `plugin:${plugin_id}`, audience: "plugin", principal: { kind: "plugin", plugin_uuid: { plugin_id, install_id: `${plugin_id}-install`, actor_id: `plugin:${plugin_id}`, project_id: null, declaration: { manifest: {} as never }, assertActive: () => {} }.plugin_id },
   host_plugin: { plugin_id, install_id: `${plugin_id}-install`, actor_id: `plugin:${plugin_id}`, project_id: null, declaration: { manifest: {} as never }, assertActive: () => {} }, ...extra });
 const facts = (...names: string[]) => ({ facts: names.map(fact => ({ fact, outcome: "succeeded" as const })) });
 
@@ -43,7 +43,7 @@ test("S-observation-records 1: only the person and plugins see the report action
   const { service } = home(t);
   assert.deepEqual(observationActions.report.action.audiences, ["user", "plugin"]);
   for (const audience of ["agent", "mcp", "workflow"] as const) {
-    const caller = person({ audience, principal: simulatedPrincipal(audience, "runtime-1"), actor_kind: "runtime", actor_id: "runtime-1" });
+    const caller = person({ audience, principal: simulatedPrincipal(audience, "runtime-1"), actor_id: "runtime-1" });
     assert.deepEqual((await service.discover(caller)).filter(view => view.capability_id === "observation.report"), [], `${audience} does not see it`);
     await assert.rejects(service.invoke(caller, observationActions.report, facts("agent.x")), (error: unknown) => error instanceof ActionError, `${audience} cannot call it`);
   }
@@ -70,7 +70,7 @@ test("S-observation-records 3: a plugin reports only under its own plugin_id, na
   const { service, records } = home(t);
   assert.deepEqual(await service.invoke(plugin("notes"), observationActions.report, facts("notes.saved", "todo.saved", "ui.stage")),
     { accepted: 1, rejected: [{ index: 1, code: "observation.fact_not_owned" }, { index: 2, code: "observation.fact_not_owned" }] });
-  await assert.rejects(service.invoke(person({ audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, actor_kind: "runtime", actor_id: "plugin:notes" }), observationActions.report, facts("notes.saved")),
+  await assert.rejects(service.invoke(person({ audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, actor_id: "plugin:notes" }), observationActions.report, facts("notes.saved")),
     refused("observation.reporter_unknown"), "a plugin audience without the Host-issued caller");
   const own = records().filter(record => record.fact !== "action.call");
   assert.deepEqual(own.map(record => [record.owner, record.fact, record.install_id]), [[{ kind: "plugin", id: "notes" }, "notes.saved", "notes-install"]]);
@@ -86,7 +86,7 @@ test("S-observation-records 4: a call refused before its handler, or failing onc
     { capability_id: "test.fails", version: 1, handle: () => { throw new ActionError("actions.forbidden", "revoked mid-way"); } },
     { capability_id: "test.person_only", version: 1, handle: () => ({}) },
   ] });
-  const agent = person({ audience: "agent", principal: { kind: "assistant" }, actor_kind: "runtime", actor_id: "agent-1" });
+  const agent = person({ audience: "agent", principal: { kind: "assistant" }, actor_id: "agent-1" });
   await assert.rejects(service.invoke(agent, personOnly, { secret: "the-first-secret" }));
   await assert.rejects(service.invoke(agent, failing, { secret: "the-second-secret" }));
   const calls = records().filter(record => record.fact === "action.call");
@@ -123,7 +123,7 @@ test("S-observation-records 7: the draft rule is refused to every caller but the
   service.registerProvider({ provider: { provider_id: "system.test", title: "Test", kind: "system" }, definitions: [draft], handlers: [
     { capability_id: "test.save_draft", version: 1, handle: (_caller, input) => ({ saved: (input as { draft: string }).draft }) },
   ] });
-  await service.invoke(person({ actor_id: "agent:round-1", actor_kind: "runtime", audience: "agent", principal: { kind: "assistant" } }), draft, { draft: "the-agent-wrote-this" });
+  await service.invoke(person({ actor_id: "agent:round-1", audience: "agent", principal: { kind: "assistant" } }), draft, { draft: "the-agent-wrote-this" });
   await service.invoke(plugin("36c0caec-8f06-4e7a-b6a8-e3842d06334e"), draft, { draft: "the-plugin-wrote-this" });
   await service.invoke(person(), draft, { draft: "the-person-unsent" });
   const calls = records().filter(record => record.fact === "action.call");
@@ -185,13 +185,13 @@ test("S-observation-records 8: cross-project and Home-context reads are refused 
   const recA = idFor("proj-a"), recB = idFor("proj-b"), recHome = idFor(null);
 
   for (const audience of ["agent", "mcp", "workflow", "plugin"] as const) {
-    const homeCaller = audience === "plugin" ? plugin("notes", { project_id: null }) : person({ audience, principal: simulatedPrincipal(audience), actor_kind: "runtime", actor_id: `${audience}-1`, project_id: null });
+    const homeCaller = audience === "plugin" ? plugin("notes", { project_id: null }) : person({ audience, principal: simulatedPrincipal(audience), actor_id: `${audience}-1`, project_id: null });
     await assert.rejects(service.invoke(homeCaller, observationActions.recordsQuery, { use: "assistant" }), refused("observation.forbidden"), `${audience} Home query`);
     await assert.rejects(service.invoke(homeCaller, observationActions.evidenceGet, { use: "assistant", record_id: recHome }), refused("observation.forbidden"), `${audience} Home evidence`);
     await assert.rejects(service.invoke(homeCaller, observationActions.coverageGet, { use: "assistant" }), refused("observation.forbidden"), `${audience} Home coverage`);
   }
 
-  const agentInA = person({ audience: "agent", principal: { kind: "assistant" }, actor_kind: "runtime", actor_id: "agent-a", project_id: "proj-a" });
+  const agentInA = person({ audience: "agent", principal: { kind: "assistant" }, actor_id: "agent-a", project_id: "proj-a" });
   const inA = await service.invoke(agentInA, observationActions.recordsQuery, { use: "assistant" });
   assert.ok(inA.records.some(record => record.record_id === recA) && inA.records.every(record => record.project_id === "proj-a"));
   const selected = await bindActionClient(service, () => agentInA).invoke(observationActions.recordsQuery, { use: "assistant", record_ids: [recB, recA, recHome, "missing"] });
@@ -253,7 +253,7 @@ test("S-observation-records 9: disabled or disallowed observation uses immediate
     definitions: [seed],
     handlers: [{ capability_id: "test.work", version: 1, handle: (_caller, input) => ({ echo: (input as { text: string }).text }) }],
   });
-  const agentInA = person({ audience: "agent", principal: { kind: "assistant" }, actor_kind: "runtime", actor_id: "agent-a", project_id: "proj-a" });
+  const agentInA = person({ audience: "agent", principal: { kind: "assistant" }, actor_id: "agent-a", project_id: "proj-a" });
   await service.invoke(agentInA, seed, { text: "real-work-body" });
   await withObservationSource("replay", () => service.invoke(agentInA, seed, { text: "replay-sample-body" }));
   observation.layer.flush();
@@ -299,7 +299,7 @@ test("S-observation-records 10: management actions and /api/observation routes r
   ] as const;
 
   for (const audience of ["agent", "mcp", "workflow", "plugin"] as const) {
-    const caller = audience === "plugin" ? plugin("notes") : person({ audience, principal: simulatedPrincipal(audience), actor_kind: "runtime", actor_id: `${audience}-1`, project_id: "proj-a" });
+    const caller = audience === "plugin" ? plugin("notes") : person({ audience, principal: simulatedPrincipal(audience), actor_id: `${audience}-1`, project_id: "proj-a" });
     const discovered = new Set((await service.discover(caller)).map(view => view.capability_id));
     for (const [action, input] of management) {
       assert.ok(!discovered.has(action.capability_id), `${audience} does not discover ${action.capability_id}`);
@@ -317,7 +317,7 @@ test("S-observation-records 10: management actions and /api/observation routes r
     [retentionActions.write, { key: RETENTION_KEY, layer: "personal", change: { set: "keep" }, expected_revision: "0", request_id: "forged-pref" }],
   ] as const;
   for (const audience of ["agent", "mcp", "workflow", "plugin"] as const) {
-    const caller = audience === "plugin" ? plugin("notes") : person({ audience, principal: simulatedPrincipal(audience), actor_kind: "runtime", actor_id: `${audience}-1`, project_id: "proj-a" });
+    const caller = audience === "plugin" ? plugin("notes") : person({ audience, principal: simulatedPrincipal(audience), actor_id: `${audience}-1`, project_id: "proj-a" });
     const discovered = await service.discover(caller);
     for (const [action, input] of prefCalls) {
       const view = discovered.find(entry => entry.capability_id === action.capability_id);
@@ -386,7 +386,7 @@ test("S-observation-records 11: evaluation hold actions enforce person-only acce
   ] as const;
 
   for (const audience of ["agent", "mcp", "workflow", "plugin"] as const) {
-    const caller = audience === "plugin" ? plugin("notes") : person({ audience, principal: simulatedPrincipal(audience), actor_kind: "runtime", actor_id: `${audience}-1`, project_id: "proj-a" });
+    const caller = audience === "plugin" ? plugin("notes") : person({ audience, principal: simulatedPrincipal(audience), actor_id: `${audience}-1`, project_id: "proj-a" });
     const discovered = new Set((await service.discover(caller)).map(view => view.capability_id));
     for (const [action, input] of holdCalls) {
       assert.ok(!discovered.has(action.capability_id), `${audience} does not discover ${action.capability_id}`);

@@ -167,7 +167,7 @@ test("APR-17/18: the action gateway only spends the original proof once and rech
   const db = projectLibrary(t), service = new ActionService();
   db.exec("CREATE TABLE fixture_notes (title TEXT)");
   const action = { capability_id: "example.notes.accept", version: 1, provider_id: "notes-provider" } satisfies ExactActionReference;
-  const caller: ActionCallContext = { actor_id: person.actor_id, actor_kind: "user", project_id: original.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
+  const caller: ActionCallContext = { actor_id: person.actor_id, project_id: original.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
     permissions: [], user_action: person.source.entry };
   const seen = () => db.prepare("SELECT title FROM fixture_notes").all();
   let active = true, entered = 0;
@@ -195,7 +195,7 @@ test("APR-17/18: the action gateway only spends the original proof once and rech
   const proof = { actor_id: caller.actor_id, project_id: "p1", entry: person.source.entry, action, input,
     assertCurrent() { if (!active) throw new ActionError("actions.expired", "expired original request"); } };
   await assert.rejects(service.invoke({ ...caller, user_action: { ...person.source.entry } }, action, input), { code: "actions.forbidden" });
-  await assert.rejects(service.invoke({ ...caller, actor_kind: "agent", audience: "agent" }, action, input), { code: "actions.forbidden" });
+  await assert.rejects(service.invoke({ ...caller, audience: "agent", principal: { kind: "assistant" } }, action, input), { code: "actions.forbidden" });
   await assert.rejects(withTrustedDecision(proof, () => service.invoke(caller, action, { title: "different input" })), { code: "actions.forbidden" });
   assert.deepEqual(seen(), []);
   assert.equal(entered, 0);
@@ -1188,7 +1188,7 @@ test("113 P 0a PW-2 PW-3 PW-4 PW-5 PW-6 PW-7 S-15 a plugin calling as itself rea
   const action = (capability_id: string, effect: EffectClass, scope: "home" | "project" = "project", permissions: readonly string[] = []) =>
     ({ capability_id, action: { effect, scope, permissions } });
   const calling = (project_id: string | null): ActionCallContext =>
-    ({ actor_id: "local-person", actor_kind: "user", audience: "plugin", principal: { kind: "plugin", plugin_uuid: uuid }, project_id, permissions: [] });
+    ({ actor_id: "local-person", audience: "plugin", principal: { kind: "plugin", plugin_uuid: uuid }, project_id, permissions: [] });
   const read = action("notes.read", "read"), write = action("notes.write", "local_write");
   // PW-6: in its own space an enabled plugin reaches another provider's read and local_write actions with no grant and no declaration (scope_default).
   assert.equal(permits(calling("p1"), read, provider), true);
@@ -1264,7 +1264,7 @@ test("113 X-3 C-09 C-11 S-15 S-54 an action declaring space home is asked in the
   const permits = actionPermission(() => permissions.service);
   const provider: ActionProvider = { provider_id: "system.connectors", title: "Connections", kind: "system" };
   const calling = (plugin_uuid: string): ActionCallContext =>
-    ({ actor_id: "local-person", actor_kind: "user", audience: "plugin", principal: { kind: "plugin", plugin_uuid }, project_id: "p1", permissions: [] });
+    ({ actor_id: "local-person", audience: "plugin", principal: { kind: "plugin", plugin_uuid }, project_id: "p1", permissions: [] });
   const homeAction = { capability_id: "connectors.connections.read", action: { effect: "read" as const, space: "home" as const, permissions: [] } };
   const spaceRead = { capability_id: "notes.read", action: { effect: "read" as const, permissions: [] } };
   assert.equal(permits(calling(projectOnly), spaceRead, provider), true, "a project's plugin reaches an ordinary read in its space");
@@ -1374,7 +1374,7 @@ test("113 P3 C-11 C-09 a project plugin uses the person's connected service (its
   const account = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "Work", token: "fixture-private-token" }));
   const bind = (scopeId: string) => withConnectorConnections(home, store => store.bind({ scopeId, pluginId: uuid, slotId: "account", serviceId: "github", connectionId: account.connection_id }));
   const calling = (plugin_uuid: string, project_id: string, calling_install_id = "install-1"): ActionCallContext =>
-    ({ actor_id: "local-person", actor_kind: "user", audience: "plugin", principal: { kind: "plugin", plugin_uuid }, project_id, permissions: [],
+    ({ actor_id: "local-person", audience: "plugin", principal: { kind: "plugin", plugin_uuid }, project_id, permissions: [],
       host_plugin: { plugin_id: plugin_uuid, install_id: calling_install_id, actor_id: "local-person", project_id, declaration: { manifest: undefined as never }, assertActive: () => {} } });
   const use = (caller: ActionCallContext) => () => requireConnectionForCaller(home, service, caller, account.connection_id, connectorRecordActions.read.capability_id);
   assert.throws(use(calling(uuid, "p1")), { code: "actions.forbidden" }, "bound to nothing of this plugin, p1 not ticked");
@@ -1384,7 +1384,7 @@ test("113 P3 C-11 C-09 a project plugin uses the person's connected service (its
   assert.throws(use(calling(uuid, "p1")), { code: "actions.forbidden" }, "bound to another installation");
   assert.doesNotThrow(use(calling(uuid, "p1", "install-2")), "bound to the calling installation");
   assert.doesNotThrow(use(calling(own, "personal")), "the personal space's own plugin");
-  assert.doesNotThrow(use({ actor_id: "local-person", actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "p1", permissions: [] }), "the person");
+  assert.doesNotThrow(use({ actor_id: "local-person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "p1", permissions: [] }), "the person");
   const personal: PermissionScope = { kind: "partition", partitionId: "personal" };
   await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceCross, enabled: true });
   await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceUse("p1"), enabled: true });
@@ -1408,7 +1408,7 @@ test("113 P 0a PW-2 PW-3 PW-5 PW-6 S-15 C-09 a plugin the Host runs beside a par
   const permits = actionPermission(() => host.permissions?.service);
   const provider: ActionProvider = { provider_id: "other-provider", title: "Other", kind: "plugin", plugin_id: "7f1e2d3c-4b5a-4968-8776-655443322110" };
   const calling = (project_id: string): ActionCallContext =>
-    ({ actor_id: "local-person", actor_kind: "user", audience: "plugin", principal: { kind: "plugin", plugin_uuid: uuid }, project_id, permissions: [] });
+    ({ actor_id: "local-person", audience: "plugin", principal: { kind: "plugin", plugin_uuid: uuid }, project_id, permissions: [] });
   const read = { capability_id: "notes.read", action: { effect: "read" as const, scope: "project" as const, permissions: [] } };
   assert.equal(permits(calling("p1"), read, provider), false, "run nowhere: not enabled");
   const running = [uuid];
@@ -1439,7 +1439,7 @@ test("113 P3 C-11 C-09 S-15 the person's own things (space: personal) serve a pl
   const service = host.permissions!.service, permits = actionPermission(() => service);
   const provider: ActionProvider = { provider_id: "other-provider", title: "Other", kind: "plugin", plugin_id: "7f1e2d3c-4b5a-4968-8776-655443322110" };
   const calling = (plugin_uuid: string, project_id: string | null): ActionCallContext =>
-    ({ actor_id: "local-person", actor_kind: "user", audience: "plugin", principal: { kind: "plugin", plugin_uuid }, project_id, permissions: [] });
+    ({ actor_id: "local-person", audience: "plugin", principal: { kind: "plugin", plugin_uuid }, project_id, permissions: [] });
   const personalAction = (effect: "read" | "local_write") => ({ capability_id: `rules.${effect}`, action: { effect, scope: "home" as const, space: "personal" as const, permissions: [] } });
   const read = { capability_id: "notes.read", action: { effect: "read" as const, scope: "project" as const, permissions: [] } };
   const releaseP1 = host.runsPluginsBeside("p1", { enabledPluginIds: () => [uuid], manifest: () => undefined, grantsOf: () => undefined });
@@ -1471,14 +1471,14 @@ test("113 P3 C-11 C-09 the person's Home-wide Skills reach a plugin of another s
   t.after(() => host.close());
   const service = host.permissions!.service;
   const calling = (plugin_uuid: string, project_id: string | null): ActionCallContext =>
-    ({ actor_id: "local-person", actor_kind: "user", audience: "plugin", principal: { kind: "plugin", plugin_uuid }, project_id, permissions: [] });
+    ({ actor_id: "local-person", audience: "plugin", principal: { kind: "plugin", plugin_uuid }, project_id, permissions: [] });
   const releaseP1 = host.runsPluginsBeside("p1", { enabledPluginIds: () => [uuid], manifest: () => undefined, grantsOf: () => undefined });
   const releasePersonal = host.runsPluginsBeside("personal", { enabledPluginIds: () => [own], manifest: () => undefined, grantsOf: () => undefined });
   t.after(() => { releaseP1(); releasePersonal(); });
   const reaches = (caller: ActionCallContext) => pluginReachesPersonalSpace(service, caller, "skills.catalog.list");
   assert.equal(reaches(calling(uuid, "p1")), false, "p1 not ticked");
   assert.equal(reaches(calling(own, "personal")), true, "the personal space's own plugin");
-  assert.equal(reaches({ actor_id: "local-person", actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "p1", permissions: [] }), true, "the person");
+  assert.equal(reaches({ actor_id: "local-person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "p1", permissions: [] }), true, "the person");
   const personal: PermissionScope = { kind: "partition", partitionId: "personal" };
   await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceCross, enabled: true });
   assert.equal(reaches(calling(uuid, "p1")), false, "the switch alone, p1 not ticked");

@@ -28,7 +28,7 @@ test("official MCP connection summaries obey live action grants, preserve bindin
     }
     return { available: true };
   } });
-  const actions = bindActionClient(host.actionClient(ref), () => ({ actor_id: "user", actor_kind: "user", project_id: project.project_id,
+  const actions = bindActionClient(host.actionClient(ref), () => ({ actor_id: "user", project_id: project.project_id,
     audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["goals:read", "goals:write", "projects:guidance-read", "projects:guidance"] }));
   // The Host's own web server: the access settings the grants go through, and the action service the MCP launcher reaches.
   const served = await serveTestHost(t, { home, host });

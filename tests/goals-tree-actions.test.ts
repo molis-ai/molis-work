@@ -36,10 +36,10 @@ test("tree actions preserve proposals, protected authority, atomic materializati
   const decider = callerPlugin("treedecider", { "goals:read": true, "goals:write": true, "goals:decide": true });
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { project: [decider.definition] }, actionAvailability: (_caller, view) =>
     denied.has(view.capability_id) ? { available: false, code: "actions.plugin_disabled", reason: "Tree disabled" } : { available: true } });
-  const caller: ActionCallContext = { actor_id: "runtime:tree", audit_actor_id: "runtime:tree:session", runtime_session_id: "session", actor_kind: "runtime",
+  const caller: ActionCallContext = { actor_id: "runtime:tree", audit_actor_id: "runtime:tree:session", runtime_session_id: "session",
     project_id: project.project_id, audience: "agent", principal: { kind: "assistant" }, permissions: ["goals:read", "goals:write", "attention:write"] };
   const client = host.actionClient(ref), bound = bindActionClient(client, () => caller);
-  const trusted: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
+  const trusted: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
     permissions: ["goals:read", "goals:write", "goals:decide", "attention:write"], user_action: { source: "management", conversation_ref: "conversation://tree",
       message_ref: "message://approve", whole_confirmation_prompted: true } };
   const snapshot = () => host.withProject(ref, r => boardSnapshot(r.store, project.project_id));
@@ -108,7 +108,7 @@ test("tree actions preserve proposals, protected authority, atomic materializati
     await assert.rejects(client.invoke({ ...caller, project_id: "foreign" }, goalsActions.treeRead, {}), { code: "actions.scope_mismatch" });
     await assert.rejects(client.invoke({ ...caller, permissions: ["goals:read"] }, goalsActions.treeCheck, check), { code: "actions.forbidden" });
     const decision = { proposal_id, confirm_all_pending: true, reason: "Approve this exact structure", idempotency_key: "approve" };
-    const authority = { actor_id: trusted.actor_id, actor_kind: "user" as const, authority_source: "management" as const,
+    const authority = { actor_id: trusted.actor_id, authority_source: "management" as const,
       conversation_ref: trusted.user_action!.conversation_ref, message_ref: trusted.user_action!.message_ref, whole_confirmation_prompted: true };
     // The plugin's call carries the caller the Host issued its session, claiming the person's permissions and management entry.
     const asPlugin = await projectPluginCaller(host, ref, decider, trusted.permissions, { user_action: trusted.user_action });
@@ -255,7 +255,6 @@ test("F-goals-02: goals.tree.check preview never leaks requirements into platfor
     actor_id: "runtime:tree-preview",
     audit_actor_id: "runtime:tree-preview:session",
     runtime_session_id: "session",
-    actor_kind: "runtime",
     project_id: project.project_id,
     audience: "agent", principal: { kind: "assistant" },
     permissions: ["goals:read", "goals:write", "attention:write"],

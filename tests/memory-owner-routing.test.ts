@@ -65,7 +65,7 @@ async function ownerFixture(t: TestContext) {
   let host = f.host, web = f.web, closeReopened: (() => Promise<void>) | undefined;
   const reference = (project = f.project) => molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const person = (project = f.project) => bindActionClient(host.actionClient(reference(project)), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID,
-    actor_kind: "user" as const, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: project.project_id, permissions: [...MEMORY_PERMISSIONS, "goals:read", "goals:write", "projects:guidance-read", "projects:guidance"],
+    audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: project.project_id, permissions: [...MEMORY_PERMISSIONS, "goals:read", "goals:write", "projects:guidance-read", "projects:guidance"],
     user_action: { source: "management" as const, conversation_ref: "test://owner-routing", message_ref: randomUUID() } }));
   const assistant = async (text: string, steps: ModelStep[], options: { work_id?: string; project?: typeof f.project | null; decisions?: Array<"approve" | "reject">; expected_failure?: "MEMORY_SCOPE_DENIED" } = {}) => {
     assert.equal(script.length, 0); const before = seen.length; script.push(...steps);

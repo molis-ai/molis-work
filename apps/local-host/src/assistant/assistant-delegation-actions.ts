@@ -1,3 +1,4 @@
+import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ActionError, bindActionHandler, requireSynchronous, LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AGENT_DELEGATIONS_PROVIDER_ID, agentDelegationActions, type AgentDelegationGrantInput, type AgentDelegationModeInput,
   type AgentDelegationNarrowInput, type AgentDelegationProjection, type AgentDelegationProposal, type AgentDelegationScope,
@@ -27,8 +28,9 @@ function projection(store: WorkDelegationStore, subject: AgentDelegationSubject,
 }
 
 function workAccess(ports: Ports, input: AgentDelegationWorkChoice, caller: ActionExecutionContext, prepare = false) {
-  const user = caller.audience === "user" && caller.actor_kind === "user";
-  const agent = prepare && input.lifetime === "work" && caller.audience === "agent" && caller.actor_kind === "runtime"
+  // The person through a Host entry that names their act (the settings page's work-permission entry), never a bare page call.
+  const user = caller.audience === "user" && isDirectHuman(caller) && caller.user_action !== undefined;
+  const agent = prepare && input.lifetime === "work" && caller.audience === "agent" && caller.principal.kind === "assistant"
     && caller.audit_actor_id === "assistant:" + input.work_id && !!caller.runtime_session_id;
   if (caller.actor_id !== LOCAL_PERSON_ACTOR_ID || caller.delegated_by || !(user || agent)) throw assistantErrors.scope("当前调用不能读取或改变这项工作权限");
   const owner = ports.works(), work = owner.get(caller.actor_id, input.work_id);

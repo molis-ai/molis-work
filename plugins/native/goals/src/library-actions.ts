@@ -9,7 +9,7 @@ export interface GoalsBoardPorts {
   initializeBoard: GoalsCommandApi["initializeBoard"];
 }
 function requireManagement(caller: ActionCallContext): void {
-  if (caller.audience !== "user" || caller.actor_kind !== "user" || !caller.actor_id.trim()
+  if (caller.audience !== "user" || caller.principal.kind !== "human" || !caller.actor_id.trim()
     || caller.user_action?.source !== "management" || !caller.user_action.conversation_ref.trim() || !caller.user_action.message_ref.trim()) {
     throw new ActionError("goals.management_required", "初始化仅供可信本地管理入口使用");
   }

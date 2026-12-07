@@ -44,7 +44,7 @@ test("the gateway refuses a Runtime client that names no Session for an action t
     await assert.rejects(withoutSession.invoke(bare, ref, { text: "no session" }), { code: "kernel.runtime_identity_missing", kind: "invalid" });
     assert.deepEqual(handled, [], "the handler never ran");
 
-    const bound: ActionCallContext = { ...bare, audit_actor_id: `${CLIENT}:s1`, actor_kind: "runtime", runtime_session_id: "s1" };
+    const bound: ActionCallContext = { ...bare, audit_actor_id: `${CLIENT}:s1`, runtime_session_id: "s1" };
     const withSession = new LocalActionGatewayClient({ url: origin, homeDirectory: home, clientId: CLIENT, projectId: project.project_id, runtimeSessionId: "s1" });
     await withSession.discover(bound);
     assert.deepEqual(await withSession.invoke(bound, ref, { text: "with session" }), { author: `${CLIENT}:s1` });

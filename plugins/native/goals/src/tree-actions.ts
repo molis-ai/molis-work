@@ -14,7 +14,7 @@ export const goalsTreeActions = {
 
 function authority(caller: ActionCallContext) {
   const p = caller.user_action;
-  if (caller.audience !== "user" || caller.actor_kind !== "user" || !caller.actor_id.trim()
+  if (caller.audience !== "user" || caller.principal.kind !== "human" || !caller.actor_id.trim()
     || !p?.conversation_ref.trim() || !p.message_ref.trim() || !["web", "management"].includes(p.source)) {
     throw new ActionError("goals.goal_tree_proposal.untrusted_actor", "结构审批需要受保护入口提供真实用户及操作出处；模型自报确认无效");
   }

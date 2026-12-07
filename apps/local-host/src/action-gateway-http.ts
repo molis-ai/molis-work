@@ -103,7 +103,7 @@ async function serveActions(request: IncomingMessage, response: ServerResponse, 
         const locale = lastUsedLocale(home);
         const caller: ActionCallContext = { actor_id: clientId, project_id: projectId, audience: "mcp", principal: { kind: "mcp_client", client_id: clientId }, permissions: [], signal: abortSignal, locale,
           ...(body.operation === "invoke" ? { call_id: body.call_id as string } : {}),
-          ...(body.runtime_session_id === undefined ? {} : { audit_actor_id: `${clientId}:${body.runtime_session_id}`, actor_kind: "runtime", runtime_session_id: body.runtime_session_id as string }) };
+          ...(body.runtime_session_id === undefined ? {} : { audit_actor_id: `${clientId}:${body.runtime_session_id}`, runtime_session_id: body.runtime_session_id as string }) };
         await runBackgroundWork(locale, async () => {
           if (body.operation === "discoverOne") {
             const capability = parseGatewayCapability(body.capability);

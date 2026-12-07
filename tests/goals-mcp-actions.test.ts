@@ -49,7 +49,7 @@ test("Goals MCP action tools use client grants and the shared Host, and record t
     await withHostCatalog({ homeDirectory: home }, c => c.bindRuntimeContext({ context, project_id: project.project_id, actor_id: "user" }));
     // The history MCP must replay is written through the action client. The typed door is the local person.
     const input = { goal_id: "HISTORICAL-GOAL", title: "迁移前目标", outcome: "保留回执", idempotency_key: "historical-create" };
-    const sessionCaller = { actor_id: clientId, audit_actor_id: auditActor, actor_kind: "runtime" as const, runtime_session_id: session,
+    const sessionCaller = { actor_id: clientId, audit_actor_id: auditActor, runtime_session_id: session,
       audience: "mcp" as const, principal: { kind: "mcp_client" as const, client_id: clientId }, project_id: project.project_id, permissions: ["goals:read", "goals:write"] };
     const prior = bindActionClient(host.actionClient(ref), () => sessionCaller);
     const createdBefore = await prior.invoke(goalsActions.create, input);

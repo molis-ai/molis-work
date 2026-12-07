@@ -77,7 +77,7 @@ test("ONB-22/23/28, PWA-36, PF-A15, VUX-54/55/56, ONB-48: settings, whole-prompt
   const updated = (await get())[1];
   assert.equal(updated?.state === "ok" && updated.source, "provider_default");
   assert.equal(store.setting(actor, "daily_tokens"), "");
-  await assert.rejects(raw.invoke({ ...caller, actor_kind: "runtime" }, write, change), { code: "assistant.scope" });
+  await assert.rejects(raw.invoke({ ...caller, principal: { kind: "assistant" } }, write, change), { code: "assistant.scope" });
 
   // PF-A15: understandable daily cap tiers write through settings_entries and Computer Use shows pre-action facts + local app picker.
   await click('[data-budget-preset="100000"]');

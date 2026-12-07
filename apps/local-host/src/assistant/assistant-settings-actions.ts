@@ -30,7 +30,7 @@ export const assistantSettingOwner = { provider_id: "system.assistant-settings",
 
 const refusal = assistantErrors.scope("只有本人能管理助理偏好");
 function availability(caller: ActionCallContext) {
-  if (caller.actor_id !== LOCAL_PERSON_ACTOR_ID || caller.audience !== "user" || caller.delegated_by || caller.host_plugin || caller.actor_kind === "runtime")
+  if (caller.actor_id !== LOCAL_PERSON_ACTOR_ID || caller.audience !== "user" || caller.delegated_by || caller.host_plugin || caller.principal.kind !== "human")
     return { available: false, code: refusal.code, kind: refusal.kind, reason: refusal.message } as const;
   return { available: true } as const;
 }

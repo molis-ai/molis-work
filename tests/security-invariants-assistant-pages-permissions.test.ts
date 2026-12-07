@@ -78,7 +78,8 @@ async function fixture(t: TestContext, plugins: readonly PluginDefinition[] = []
     const agents = ensureSystemAgentService(host, home, catalog);
     const { service, store } = assistantServiceFor({ localHost: host, homeDirectory: home, agentHost: agents.agentHost, agentReady: () => agents.ready,
       pages: async () => ["pages"], projectTitle: async () => "Permission project", projectReference: async () => reference });
-    const caller: ActionCallContext = { actor_id: person, actor_kind: "user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...PAGES_ACTION_PERMISSIONS, ...TODO_ACTION_PERMISSIONS] };
+    const caller: ActionCallContext = { actor_id: person, project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" },
+      user_action: { source: "web", conversation_ref: `web:${projectId}`, message_ref: "web:test:work-permission" }, permissions: [...PAGES_ACTION_PERMISSIONS, ...TODO_ACTION_PERMISSIONS] };
     const actions = host.actionClient(reference);
     return { host, agents, service, store, actions, caller, person: bindActionClient(actions, () => caller),
       reviews: () => agents.agentHost.reviews.list(projectId).map(row => agents.agentHost.reviews.receipt(row.review_id)!) };
@@ -135,7 +136,10 @@ test("APR-07/08/11/12/13 ASC-51/52: the selected Pages scope survives rounds and
   const prepared = await f.person.invoke(agentDelegationActions.prepare, choice);
   assert.equal(prepared.candidates[0]?.operations?.[0]?.targets[0]?.values[0]?.label, "Minutes", JSON.stringify(prepared.candidates));
   const grant = { ...choice, expected_version: prepared.storage_version, candidate_digest: prepared.candidate_digest, mode: "automatic" as const, expires_at: null };
-  await assert.rejects(f.actions.invoke({ ...f.caller, actor_kind: "runtime", audience: "agent" }, agentDelegationActions.grant, grant), { code: "actions.forbidden" });
+  await assert.rejects(f.actions.invoke({ ...f.caller, audience: "agent", principal: { kind: "assistant" } }, agentDelegationActions.grant, grant), { code: "actions.forbidden" });
+  // 113 4C-P Ruling A (C-05): the person's bare page call via the general action channel (no Host-stamped user_action) is still refused.
+  await assert.rejects(f.actions.invoke({ ...f.caller, user_action: undefined }, agentDelegationActions.prepare, choice), { code: "assistant.scope" });
+  await assert.rejects(f.actions.invoke({ ...f.caller, user_action: undefined }, agentDelegationActions.grant, grant), { code: "assistant.scope" });
   const saved = await f.person.invoke(agentDelegationActions.grant, grant);
   assert.ok(saved.selection);
   await assert.rejects(f.person.invoke(agentDelegationActions.grant, grant), { code: "actions.conflict" });
@@ -291,7 +295,7 @@ test("APR-08/11 H1: a revoked grant with an unacknowledged stop can only be sett
     assert.equal(current.selection.mode, "confirm");
     const retry = { ...token, expected_version: current.storage_version, revision: current.selection.revision };
     await assert.rejects(f.person.invoke(agentDelegationActions.settle, token), { code: "actions.conflict" });
-    await assert.rejects(f.actions.invoke({ ...f.caller, audience: "agent", actor_kind: "runtime" }, agentDelegationActions.settle, retry), { code: "actions.forbidden" });
+    await assert.rejects(f.actions.invoke({ ...f.caller, audience: "agent", principal: { kind: "assistant" } }, agentDelegationActions.settle, retry), { code: "actions.forbidden" });
     assert.equal(settlements, 1);
     const settled = await f.person.invoke(agentDelegationActions.settle, retry);
     assert.deepEqual(settled, { storage_version: current.storage_version, lifecycle: "open", cancellation_pending: false, selection: current.selection });

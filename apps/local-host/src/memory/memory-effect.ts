@@ -38,11 +38,11 @@ export function memoryEditBinding(assertEdit: (id: string, effect: MemoryEditEff
 }
 
 export function isMemoryPerson(context: ActionCallContext): boolean {
-  return context.audience === "user" && context.actor_id === LOCAL_PERSON_ACTOR_ID && context.actor_kind !== "runtime" && isDirectHuman(context);
+  return context.audience === "user" && context.actor_id === LOCAL_PERSON_ACTOR_ID && isDirectHuman(context);
 }
 
 export function memoryCaller(context: ActionCallContext, work?: { work_id: string; title: string } | null): MemoryCaller {
-  const agent = context.actor_kind === "runtime" && context.audience !== "mcp", run = agent ? context.runtime_memory : undefined;
+  const agent = context.audience === "agent", run = agent ? context.runtime_memory : undefined;
   if (agent && (!run || !context.runtime_session_id)) throw new ActionError("memory.unavailable", "原 Run 的记忆权限快照不可用，请新开一轮");
   if (context.memory_context_selection) {
     if (!agent || !run || !context.runtime_session_id) throw new ActionError("memory.unavailable", "记忆选择缺少当前 Run");

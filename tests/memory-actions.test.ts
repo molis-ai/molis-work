@@ -26,7 +26,7 @@ function freshMemoryOwner(home: string) {
 }
 
 const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...MEMORY_PERMISSIONS] };
-const agent: ActionCallContext = { actor_id: "agent:coding-1", actor_kind: "runtime", project_id: null, audience: "agent", principal: { kind: "assistant" }, permissions: [...MEMORY_PERMISSIONS] };
+const agent: ActionCallContext = { actor_id: "agent:coding-1", project_id: null, audience: "agent", principal: { kind: "assistant" }, permissions: [...MEMORY_PERMISSIONS] };
 
 /** Trusted Host action fixture: a real Session plus the public recipe frozen before this call. Full Run ownership is exercised by the Coding HTTP tests. */
 async function agentFor(host: MolisWorkLocalHost, home: string): Promise<ActionCallContext> {
@@ -195,8 +195,8 @@ test("memory is one system.memory provider in the shared directory: the person m
     ["a call from another space", { ...currentAgent, project_id: "another-project" }, "actions.scope_mismatch"],
     ["a plugin's delegated call", { ...person, delegated_by: pluginUuid }, "memory.forbidden"],
     ["a workflow", { ...person, audience: "workflow", principal: { kind: "workflow", workflow_id: "cleanup" } }, "actions.forbidden"],
-    ["an outside MCP client", { ...person, actor_kind: "runtime", audience: "mcp", principal: { kind: "mcp_client", client_id: "codex" } }, "actions.forbidden"],
-    ["the platform's own agent: MCP client", { ...person, actor_id: "agent:codex", actor_kind: "runtime", audience: "mcp", principal: { kind: "mcp_client", client_id: "agent:codex" } }, "actions.forbidden"],
+    ["an outside MCP client", { ...person, audience: "mcp", principal: { kind: "mcp_client", client_id: "codex" } }, "actions.forbidden"],
+    ["the platform's own agent: MCP client", { ...person, actor_id: "agent:codex", audience: "mcp", principal: { kind: "mcp_client", client_id: "agent:codex" } }, "actions.forbidden"],
   ];
   for (const [label, caller, code] of refusals) {
     await assert.rejects(client.invoke(caller, memoryActions.erase, erasing), (error: { code?: string }) => { assert.equal(error.code, code, label); return true; });
@@ -214,7 +214,7 @@ test("memory is one system.memory provider in the shared directory: the person m
 
   // The Assistant's own path (its erase-from-memory tool, assistant-memory-tools.ts): the Host's controlled memory service for the Assistant's own
   // call context, whose every edit is asked of the same one check (`memoryEditCheck`) as the directory's above, and the same erase.
-  const assistantContext: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "runtime", project_id: null, audience: "agent", principal: { kind: "assistant" }, permissions: [] };
+  const assistantContext: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "agent", principal: { kind: "assistant" }, permissions: [] };
   const viaTool = (editor: ActionCallContext) => memoryHostFor(host)!.withExecution({ beforeEffect: async () => {}, assert_current: () => {} }, () => {}, editor);
   const toolCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "assistant" as const, current_scene: "assistant", work: { work_id: "work-erase", title: "抹掉密码" } };
   const safe = (await asPerson.invoke(memoryActions.write, { scope: "personal", text: "保险箱密码 8812-0365" })).memory!;

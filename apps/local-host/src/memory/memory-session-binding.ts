@@ -32,7 +32,7 @@ function validateSessionSelector(input: {
   caller: ActionCallContext; kind: string; id: string; pluginId?: string; providerId?: string; projectRef?: LocalHostProjectReference;
 }): { kind: MemorySessionTarget["kind"]; project_id: string | null } {
   const { caller } = input;
-  if (caller.audience !== "user" || caller.actor_kind === "runtime" || caller.actor_id !== LOCAL_PERSON_ACTOR_ID)
+  if (caller.audience !== "user" || caller.principal.kind !== "human" || caller.actor_id !== LOCAL_PERSON_ACTOR_ID)
     throw memoryErrors.forbidden("只有本人业务入口可以管理会话记忆");
   if (!isMemorySessionScene(input.kind) || !validSelectorId(input.id))
     throw memoryErrors.invalid("会话记忆需要明确的业务会话");

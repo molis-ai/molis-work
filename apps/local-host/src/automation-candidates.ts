@@ -1,6 +1,6 @@
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { AutomationCandidate, ScanServiceHints } from "@molis-ai/molis-work-service-automation-recommender";
+import type { AutomationCandidate, ScanServiceHints } from "./automation-recommender/index.js";
 import type { AutomationGap, AutomationSignal } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { SKILLS_READ_PERMISSION, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { openedAgentDefinitions } from "./agent-definitions/agent-definitions.js";

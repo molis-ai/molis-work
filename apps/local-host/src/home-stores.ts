@@ -1,6 +1,6 @@
 import { CLOUD_IM_TABLES } from "./cloud-im-cache.js";
 import { DUE_REGISTRY_HOME_STORE } from "@molis-ai/molis-work-service-scheduler";
-import { PERSON_SETTINGS_HOME_STORE } from "@molis-ai/molis-work-service-person-settings";
+import { PERSON_SETTINGS_HOME_STORE } from "./person-settings/index.js";
 import { PERMISSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-permissions";
 import { MCP_CLIENT_CREDENTIAL_DIRECTORY } from "./mcp-client-credentials.js";
 import { HOME_SECURITY_DIRNAME, RECOVERY_DIRECTORY, type HomeStore, type HomeStoreRegistry } from "@molis-ai/molis-work-storage";
@@ -18,7 +18,7 @@ import { AGENT_DEFINITIONS_HOME_STORE } from "./agent-definitions/agent-definiti
 import { AGENT_DECLARATIONS_HOME_STORE } from "./agent-definitions/agent-declarations.js";
 import { RUN_HOME_STORE } from "./host-presence.js";
 import { ASSISTANT_HOME_STORE } from "./assistant/assistant-store.js";
-import { AUTOMATION_OFFERS_PATH, AUTOMATION_PREFERENCES_PATH } from "@molis-ai/molis-work-service-automation-recommender";
+import { AUTOMATION_OFFERS_PATH, AUTOMATION_PREFERENCES_PATH } from "./automation-recommender/index.js";
 import { CONNECTORS_HOME_STORE } from "./connectors-store.js";
 import { WEB_SEARCH_HOME_STORE } from "./web-search-store.js";
 import { OBSERVATION_HOME_TABLES } from "@molis-ai/molis-work-service-observation";
@@ -71,11 +71,10 @@ export function homeStores(homeDirectory?: string): HomeStoreRegistry {
     ...owned("modules/sync-replication", SYNC_HOME_STORE),
     ...owned("apps/local-host/src/installer", ...at("backups")),
     ...owned("apps/local-host", HOME_PLUGIN_RUNTIME_HOME_STORE, INSTALLED_LIBRARIES_HOME_STORE, ASSISTANT_HOME_STORE, PLACEMENT_HOME_STORE, AGENT_DEFINITIONS_HOME_STORE, AGENT_DECLARATIONS_HOME_STORE,
-      CONNECTORS_HOME_STORE, WEB_SEARCH_HOME_STORE, CONTEXT_ONBOARDING_HOME_STORE,
+      CONNECTORS_HOME_STORE, WEB_SEARCH_HOME_STORE, CONTEXT_ONBOARDING_HOME_STORE, PERSON_SETTINGS_HOME_STORE,
       ORIGINAL_FILES_HOME_STORE, CONVERSATION_ATTACHMENTS_HOME_STORE, DIRECTORY_GRANTS_HOME_STORE),
     ...owned("modules/functions", FUNCTIONS_HOME_STORE),
     ...owned("horizontal/scheduler", DUE_REGISTRY_HOME_STORE),
-    ...owned("horizontal/person-settings", PERSON_SETTINGS_HOME_STORE),
     ...owned("modules/artifacts", ARTIFACTS_HOME_STORE),
     ...owned("modules/characters", CHARACTERS_HOME_STORE),
     // The Home's blocks (`home.db`, `observation.db`): the platform packages' Home-wide tables, one library each (113-4 ②); each block's
@@ -87,12 +86,11 @@ export function homeStores(homeDirectory?: string): HomeStoreRegistry {
     ...owned("apps/local-host", ...at(PLUGIN_LIBRARIES_DIRECTORY)),
     ...owned("horizontal/appearance", ...at(UI_LOCALE_RELATIVE_PATH)),
     ...owned("horizontal/agent-host", ...at("agent-runtime")),
-    ...owned("horizontal/automation-recommender", ...at(AUTOMATION_PREFERENCES_PATH, AUTOMATION_OFFERS_PATH)),
     ...owned("horizontal/blueprints", BLUEPRINTS_HOME_STORE),
     ...owned("horizontal/sessions", EXTERNAL_SESSIONS_HOME_STORE),
     ...owned("apps/local-host/src/installer", ...at("runtime-config-backups", "runtime-integrations", "runtime-integration-attempts")),
     ...owned("apps/local-host", ...at("browser", "cache", "computer", OWNER_FILES_DIRECTORY, "config/onboarding.json",
-      "config/project-arrival.json", "config/external-mcp-tools.json", "config/connector-mcp-tools.json", "config/external-mcp-actions.json", "config/connector-mcp-actions.json")),
+      "config/project-arrival.json", AUTOMATION_PREFERENCES_PATH, AUTOMATION_OFFERS_PATH, "config/external-mcp-tools.json", "config/connector-mcp-tools.json", "config/external-mcp-actions.json", "config/connector-mcp-actions.json")),
     ...owned("apps/local-host", ...at(MCP_CLIENT_CREDENTIAL_DIRECTORY)),
     // The desktop's two switches of 设置 › 运行 (resident-runtime-design §5): the person's, read and written only by the desktop.
     ...owned("apps/desktop", ...at("directory-access", "config/desktop.json")),

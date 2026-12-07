@@ -2,7 +2,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AssistantCardChoice, AssistantPreparedCard } from "@molis-ai/molis-work-contracts/services/assistant";
 import { AUTOMATION_ADOPTION_PROVIDER_ID, AUTOMATION_OFFER_INTERVAL_MS, AUTOMATION_OFFER_LIMIT, automationAdoptionActions, type AutomationOfferResult, type AutomationReport,
   type AutomationSuggestion } from "@molis-ai/molis-work-contracts/services/automation-recommender";
-import { changeOfferRecord, readOfferRecord, type OfferedItem } from "@molis-ai/molis-work-service-automation-recommender";
+import { changeOfferRecord, readOfferRecord, type OfferedItem } from "./automation-recommender/index.js";
 import type { HostCardInput } from "./assistant/assistant-offers.js";
 import { listConnectorSettingsCards } from "./connector-directory.js";
 

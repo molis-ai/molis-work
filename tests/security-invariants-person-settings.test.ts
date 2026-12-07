@@ -10,7 +10,7 @@ import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-w
 import type { PluginPersonSettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { personSettingsInstallations } from "@molis-ai/molis-work-app-local-host";
 import { partitionDeclarationProblems, type PartitionDeclarationFields } from "@molis-ai/molis-work-plugin-sdk";
-import { assertPersonSettingsCaller, openPersonSettings, personSettingsConfigReplica } from "@molis-ai/molis-work-service-person-settings";
+import { assertPersonSettingsCaller, openPersonSettings, personSettingsConfigReplica } from "@molis-ai/molis-work-app-local-host";
 
 import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 const INSTALL = "images-install", PLUGIN = "9be7b865-e8f0-45b5-9a69-56d79237ad94";

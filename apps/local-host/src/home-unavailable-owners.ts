@@ -3,7 +3,7 @@ import { realpathSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { AUTOMATION_OFFERS_PATH, AUTOMATION_PREFERENCES_PATH } from "@molis-ai/molis-work-service-automation-recommender";
+import { AUTOMATION_OFFERS_PATH, AUTOMATION_PREFERENCES_PATH } from "./automation-recommender/index.js";
 import { UI_LOCALE_RELATIVE_PATH } from "@molis-ai/molis-work-service-appearance";
 import { HOME_SECURITY_DIRNAME, OWNER_FILES_DIRECTORY } from "@molis-ai/molis-work-storage";
 import { SHELF_PLUGIN_ID } from "@molis-ai/molis-work-module-shelf/surface";

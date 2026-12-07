@@ -5,7 +5,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contrac
 import type { PluginDueClient, PluginDueEntry, PluginManifest, PluginPersonSettingsClient, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { currentPluginInvocation, inPluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { openDueRegistry, type DueEntryOwner } from "@molis-ai/molis-work-service-scheduler";
-import { openPersonSettings, type PersonSettingsCaller } from "@molis-ai/molis-work-service-person-settings";
+import { openPersonSettings, type PersonSettingsCaller } from "./person-settings/index.js";
 import type { PartitionPluginScope } from "./partition-plugin-assembly.js";
 import { registerPartitionDue, runningPartitionPlatformServices } from "./partition-platform-services.js";
 

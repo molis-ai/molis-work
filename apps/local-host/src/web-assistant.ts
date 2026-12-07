@@ -18,7 +18,7 @@ export function attachWebAssistant(server: Server, home: string, assistant: () =
     if (!assistant().notices.hasTimedWork()) await agents.started;
     for (let attempt = 0; attempt < 40 && !stopped.signal.aborted; attempt++) {
       try { await agents.ready; if (!stopped.signal.aborted && await assistant().notices.attachSchedule()) return; }
-      catch (error) { if (attempt === 0) hostLog.warn("assistant", "schedule_not_attached", error); }
+      catch (error) { if (attempt === 0) hostLog.warn("assistant", "reminders_not_attached", error); }
       await pause(15_000, undefined, { signal: stopped.signal, ref: false });
     }
   }).catch(error => { if (!stopped.signal.aborted) hostLog.warn("assistant", "background_failed", error); });

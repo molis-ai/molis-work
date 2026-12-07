@@ -10,7 +10,7 @@ import { homeAgentDefinitions, homeConnectorDirectory, homeIntegrationRegistry, 
 import { observationActions, type ObservationQueryOutput } from "@molis-ai/molis-work-contracts/services/observation";
 import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { AUTOMATION_ADOPTION_PROVIDER_ID, automationAdoptionActions, type AutomationOfferResult, type AutomationReport } from "@molis-ai/molis-work-contracts/services/automation-recommender";
-import { AUTOMATION_OFFERS_FILE, AutomationRecommender, hideAutomationSuggestions } from "@molis-ai/molis-work-service-automation-recommender";
+import { AUTOMATION_OFFERS_FILE, AutomationRecommender, hideAutomationSuggestions } from "@molis-ai/molis-work-app-local-host";
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { packageAuthor } from "./fixtures/code-package.js";
 import { attachAutomationWorkspace } from "./fixtures/automation-workspace.js";

@@ -1,4 +1,4 @@
-import { forgetAutomationOffers, forgetAutomationPreferences } from "@molis-ai/molis-work-service-automation-recommender";
+import { forgetAutomationOffers, forgetAutomationPreferences } from "./automation-recommender/index.js";
 import { shippedParts } from "./plugin-registry.js";
 import { forgetPartitionPlatformRecords } from "./partition-platform-services.js";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";

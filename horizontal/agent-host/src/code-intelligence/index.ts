@@ -17,10 +17,12 @@ import { ensureTool, type ToolInstallSpec } from "./tool-fetcher.js";
 import { checkProposedWrite, type ServerCapabilities } from "./write-check.js";
 import { codeIntelligenceReadiness, type FindProgram } from "./readiness.js";
 
+import { FIND_SYMBOL_TOOL, unconfiguredSymbolIndex } from "./symbol-tools.js";
+
 export type { LanguageServerSpec } from "./lsp-client.js";
 export { ensureTool } from "./tool-fetcher.js";
 export type { ToolInstallSpec } from "./tool-fetcher.js";
-export { unconfiguredSymbolIndex } from "./coding-tools.js";
+export { unconfiguredSymbolIndex };
 
 export interface CodeIntelligence {
   /** The `coding.symbol-index` executor; the official coding pack's `coding.find-symbol` calls it. */
@@ -129,10 +131,10 @@ function isRelativeInside(relative: string): boolean {
  * otherwise pass a plain string-prefix check and read a file the round was never granted.
  */
 async function insideRoot(rootPath: string, requested: string): Promise<string> {
-  const refused = () => new Error(`coding.find-symbol only reads inside this round's directory; "${requested}" is outside it`);
+  const refused = () => new Error(`${FIND_SYMBOL_TOOL} only reads inside this round's directory; "${requested}" is outside it`);
   const root = await realpath(path.resolve(rootPath));
   const real = await realpath(path.resolve(rootPath, requested)).catch(() => {
-    throw new Error(`coding.find-symbol cannot read "${requested}": no such file in this round's directory`);
+    throw new Error(`${FIND_SYMBOL_TOOL} cannot read "${requested}": no such file in this round's directory`);
   });
   const relative = path.relative(root, real);
   if (!isRelativeInside(relative)) throw refused();
@@ -268,7 +270,7 @@ export function createCodeIntelligence(input: {
     if (closed) throw new Error("this round has ended; code intelligence is closed");
     const found = serverFor(input.servers, file);
     if (found === undefined) {
-      throw new Error(`no language server is configured for ${path.extname(file) || "this file"}; coding.find-symbol reports itself unavailable`);
+      throw new Error(`no language server is configured for ${path.extname(file) || "this file"}; ${FIND_SYMBOL_TOOL} reports itself unavailable`);
     }
     const resolved = await resolveSpec(found.spec, input.tools, input.findProgram);
     if (closed) throw new Error("this round has ended; code intelligence is closed");
@@ -281,7 +283,7 @@ export function createCodeIntelligence(input: {
     // The server (or its absence) is decided first: a file type nobody configured gets the honest message, not a broken call.
     const { client, languageId } = await clientFor(absolute);
     const text = await readFile(absolute, "utf8");
-    if (text.length > MAX_TEXT_CHARS) throw new Error("coding.find-symbol does not read files above 2,000,000 characters");
+    if (text.length > MAX_TEXT_CHARS) throw new Error(`${FIND_SYMBOL_TOOL} does not read files above 2,000,000 characters`);
     const previous = texts.get(absolute);
     // A restarted server has never seen the document, even when its text did not change while it was down.
     if (previous === undefined || openWith.get(absolute) !== client) {
@@ -302,9 +304,9 @@ export function createCodeIntelligence(input: {
   const symbolIndex: ToolRunner = async (call) => {
     const args = (call.args ?? {}) as { readonly symbol?: unknown; readonly path?: unknown };
     const requested = typeof args.path === "string" && args.path.length > 0 ? args.path : undefined;
-    if (requested === undefined) throw new Error("coding.find-symbol needs a path inside this round's directory");
+    if (requested === undefined) throw new Error(`${FIND_SYMBOL_TOOL} needs a path inside this round's directory`);
     const symbol = typeof args.symbol === "string" && args.symbol.trim().length > 0 ? args.symbol.trim() : undefined;
-    if (symbol !== undefined && symbol.length > MAX_SYMBOL_CHARS) throw new Error("coding.find-symbol takes a symbol name of at most 200 characters");
+    if (symbol !== undefined && symbol.length > MAX_SYMBOL_CHARS) throw new Error(`${FIND_SYMBOL_TOOL} takes a symbol name of at most 200 characters`);
     const realRoot = await realpath(path.resolve(input.rootPath));
     const absolute = await insideRoot(input.rootPath, requested);
     return withDocument(absolute, () => symbolsFor(absolute, realRoot, requested, symbol));

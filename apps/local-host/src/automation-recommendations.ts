@@ -2,7 +2,7 @@ import { ActionError, bindActionClient, requireSynchronous, type ActionCallConte
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { AUTOMATION_PROVIDER_ID, automationRecommendationActions, type AutomationReportSaveResult } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { AutomationRecommender, AutomationScanPorts } from "@molis-ai/molis-work-service-automation-recommender";
+import type { AutomationRecommender, AutomationScanPorts } from "./automation-recommender/index.js";
 import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { bindLocalWebAction } from "./local-web-actions.js";
@@ -10,7 +10,7 @@ import { HOST_PROVIDER_ID } from "./local-host.js";
 import { createHash } from "node:crypto";
 import type { OnboardingDocumentsInput, OnboardingDocumentsResult } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import type { OnboardingTaker } from "./onboarding-takers.js";
-import { offersQuiet, setOffersQuiet } from "@molis-ai/molis-work-service-automation-recommender";
+import { offersQuiet, setOffersQuiet } from "./automation-recommender/index.js";
 import { lookedRecently, offerProjectAutomation, type AutomationOfferHooks } from "./automation-proactive.js";
 
 export interface RecommendationEntry {

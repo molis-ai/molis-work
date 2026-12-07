@@ -518,3 +518,14 @@ export { readCodePackage, type CodePackage } from "./code-package.js";
 export { codePackageDefinition, type CodeDefinitionPorts } from "./installed-code-definition.js";
 export { codeClientKey, codeClientRequest, installedCodeClient } from "./installed-plugin-page.js";
 export { assertCodeRoots, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, extensionHostCodeRoots, extensionHostLaunch, type ExtensionHostLaunch } from "./extension-host/launch.js";
+export {
+  assertPersonSettingsCaller, openPersonSettings, personSettingsConfigReplica, PERSON_SETTINGS_BASELINE, PERSON_SETTINGS_HOME_STORE,
+  PERSON_SETTINGS_JOURNAL, PERSON_SETTINGS_STORE, PersonSettingsStore,
+  type PersonSettingRecord, type PersonSettingsCaller, type PersonSettingsInstallation, type PersonSettingsOwner,
+} from "./person-settings/index.js";
+export {
+  AUTOMATION_OFFERS_FILE, AUTOMATION_OFFERS_PATH, AUTOMATION_PREFERENCES_FILE, AUTOMATION_PREFERENCES_PATH,
+  AutomationRecommender, changeOfferRecord, forgetAutomationOffers, forgetAutomationPreferences, hideAutomationSuggestions,
+  offersQuiet, readOfferRecord, setOffersQuiet,
+  type AdoptedSkill, type Adoption, type AutomationCandidate, type AutomationScanPorts, type OfferRecord, type OfferedItem, type ScanServiceHints,
+} from "./automation-recommender/index.js";

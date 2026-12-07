@@ -730,7 +730,7 @@ export interface UiTextProvider {
 4. **客户端画的字。** 第 3 步之后，整个节点的文字（或上述属性）等于产出记录里的一条，就按记录的键和参数重算。记录上限 2,000 条，先进先出。
 5. **发一次现有的失效**（`molis-work:select-item { invalidate: true }`，`tab-workspace-plugins.ts:212`）。有自己重取路径的列表和切换途中打开的标签由此重取。评审台跑的 5 个场景里这个选择器匹配到 0 个，没查透，**不能指望它纠正真界面字**。
 
-   **2026-11-12 合后审计更新：第 16 批没有按字面复用这条失效。** 实际做法：切语言成功后由当前文档发新登记的 `molis-work:language-changed`（`packages/contracts/src/platform/dom-events.ts:272`、`apps/workbench/src/browser/language-entry.ts:317`；插件 frame 由 `plugin-frame/language-child.ts:47` 发），需要重取已打开内容的视图沿自己的只读入口更新；`select-item { invalidate: true }` 仍只用于既有场景。实际接入合同见 [bc-runtime-contract](bc-runtime-contract.md#无刷新切换及重试)。
+   **2026-11-12 合后审计更新：第 16 批没有按字面复用这条失效。** 实际做法：切语言成功后由当前文档发新登记的 `molis-work:language-changed`（`packages/contracts/src/platform/dom-events.ts:272`、`apps/workbench/src/browser/language-entry.ts:317`；插件 frame 由 `plugin-frame/language-child.ts:47` 发），需要重取已打开内容的视图沿自己的只读入口更新；`select-item { invalidate: true }` 仍只用于既有场景。实际接入合同见 [bc-runtime-contract](bc-runtime-contract.md#无刷新切换及重试已废止见下)。
 
 切换串行：进行中再切就排队，只做最后一次。iframe 由父页面经端口把新语言包和两份文档发给子页面，跑同一段代码。
 

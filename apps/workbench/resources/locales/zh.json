@@ -3,10 +3,10 @@
   "owner": "workbench",
   "locale": "zh",
   "messages": {
-    "common.plugin-manifest.unknown-agent-field": "Agent 会忽略这个字段。如果希望它生效，可以核对字段名。",
+    "common.plugin-manifest.unknown-agent-field": "助理会忽略这个字段。如果希望它生效，可以核对字段名。",
     "common.plugin-manifest.unknown-sync-field": "同步会忽略这个字段。如果希望它生效，可以核对字段名。",
     "common.plugin-refresh.query-invalidates": "查询成功后不会自动刷新。可以把 invalidates 移到更新数据的命令上。",
-    "common.plugin-refresh.unsubscribed-trigger": "这个事件不会触发刷新。可以在 events.subscribes 里订阅它，或选用 HOST_EVENT_TYPES 里的宿主事件。",
+    "common.plugin-refresh.unsubscribed-trigger": "这个事件不会触发刷新。可以在 events.subscribes 里订阅它，或选用 HOST_EVENT_TYPES 里的平台事件。",
     "common.plugin-refresh.undeclared-refresh-action": "在 actions 里找不到这个刷新动作。可以填写本插件动作的 capability_id，或省略 refresh.action，让界面直接重读。",
     "common.plugin-refresh.short-refresh-interval": "当前刷新间隔小于 1 秒。如果数据变化没这么快，可以试试 1 秒或更长的间隔。",
     "common.plugin-refresh.invalidate-without-receiver": "这里调用了 invalidate。要让界面收到刷新通知，可以在清单里声明一个视图或要刷新的聚合面。",

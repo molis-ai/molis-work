@@ -46,7 +46,7 @@ successful change selection (`scripts/ci-test-selection.mjs`).
 | `checks` | Secret scan; shell and Python checks (`native-checks.mjs shell` / `python`, when such files changed); the guardrails (`node scripts/check-health-gates.mjs`); package boundaries; the product launchers' `tsc`; the product contract tests; `pnpm test:contracts`; the guardrail and CI scripts' own tests when their inputs changed (`node scripts/run-tests.mjs --gate-rules`). It replaced the old `gates`, `gates-built`, two `gate-rules` shards, `secret-scan` and `shell-checks` jobs |
 | `native-checks` | rustfmt, clippy and `cargo test`, the Swift type check (macOS; only when native inputs changed) |
 | `security-invariants` | `pnpm test:security`, 5 shards (was 8) |
-| `security-invariants-macos` | `pnpm test:security:macos --with-macos-cases`, 2 shards |
+| `security-invariants-macos` | `pnpm test:security:macos --with-macos-cases`, 2 shards (skipped on pull requests and `merge_group`; runs nightly on `main`, on unverified pushes and on manual runs) |
 | `product-subset` | `tests/ci-product-subset.txt`, 3 shards (was 6); the runner itself refuses a broken list or quarantine file |
 | `account-login` | the P1 login contract and regression against the pinned Auth revision |
 
@@ -60,7 +60,7 @@ is gone. The release workflow still runs `scripts/verify-release-versions.mjs --
 | --- | --- | --- |
 | `platform-plugin-names.json` | Every platform file that still names a plugin on main: its count and the item or lane that removes it (guardrail 7). Lines are lowered or deleted as the names go; a new line is never added | The lane that removes a name lowers or deletes its line in the same PR |
 | `secret-allowlist.txt` | Known test values the secret scan lets through, each with a reason (read by `scripts/check-secrets.mjs`) | People, in review |
-| `table-owners.json` | The table-owner allowances: `shared` (tables several packages write on purpose: owner, users, reason; empty today), `same_name` (a table two packages each create in different databases: `workspaces`, `jobs`), `areas` (a directory inside a package that owns its tables as a package would: Feed's `src/store`). Checked in both directions, so an entry that no longer matches the code fails | People, in review |
+| `table-owners.json` | The table-owner allowances: `shared` (tables several packages write on purpose: owner, users, reason; empty today), `same_name` (a table two packages each create in different databases; empty today), `areas` (a directory inside a package that owns its tables as a package would: Feed's `src/store`). Checked in both directions, so an entry that no longer matches the code fails | People, in review |
 | `page-asset-budgets.json` | Reference sizes for routes, total payloads and the four first-screen routes' cold and warm ceilings, read by the on-demand tools `pnpm page-assets:check` and `node scripts/gates/first-screen.mjs`. Not a CI gate; raising a ceiling or moving an asset off a route is explained in the PR | People, in review |
 | `first-screen.json` | The fixed project and requests the first-screen sampler measures (`scripts/first-screen/manifest.mjs`) | With the change that needs it |
 | `lint/*.grit` | The repository's own Biome rules (`no-empty-catch.grit`, `no-double-cast.grit`), see "Static checks" | People, in review |
@@ -77,7 +77,7 @@ None of these block CI. Run them when the change calls for it and say what they 
 | `node scripts/check-spec-coverage.mjs` | Whether the acceptance criteria of specs in progress have IDs and tests that cite them (`--strict` exits 1 on a problem; `specs/README.md`, "验收编号") |
 | `node scripts/gates/translations.mjs --missing` | Missing words and argument mismatches per declared language, on its own |
 | `node scripts/test-imports.mjs --check --chains` / `--report` / `--write` | Which test processes load a package twice, and the rewrite plan that fixes them |
-| `node scripts/gates/package-inventory.mjs --table` | The machine columns of the package inventory in `docs/system/PACKAGE-BOUNDARIES.md` §7 |
+| `node scripts/gates/package-inventory.mjs --table` / `--check` | Prints (`--table`) or verifies (`--check`) the machine columns of the package inventory in `docs/system/PACKAGE-BOUNDARIES.md` §7 |
 | `pnpm typecheck:tests` | TypeScript diagnostics of `tests/` (no baseline; fix what you touch) |
 | `pnpm lint` | Biome over the code folders, see below |
 | `node scripts/audit-ui-copy.mjs --strict` | The interface copy and language hygiene audit (`apps/workbench/README.md`, "界面文字") |
@@ -131,7 +131,7 @@ Biome (the root `biome.jsonc`, one exact devDependency) is a reminder in the edi
 | --- | --- |
 | plugin `no-empty-catch` (`lint/no-empty-catch.grit`) | A `catch` clause with neither a statement nor a comment. Write why the error is dropped, or handle it |
 | plugin `no-double-cast` (`lint/no-double-cast.grit`) | `x as unknown as T` and its bracket and angle-bracket variants |
-| `nursery/noFloatingPromises` | A promise neither awaited, returned, handled nor marked `void`. Biome does not see through a package name |
+| `nursery/noFloatingPromises` | A promise neither awaited, returned, handled nor marked `void`. Cross-package calls imported by package name require built `.d.ts` / `node_modules` type resolution (in-place `pnpm lint` after `pnpm build`; closing this cross-package blind spot is tracked in the post-113 backlog) |
 | `suspicious/noExplicitAny` | A written `any`; use `unknown` and narrow |
 | `suspicious/noConsole` | Leftover `console.*`; switched off for `scripts/**`, `apps/cli/**`, `apps/desktop/launchers/**`, `tooling/plugin-cli/**` |
 | `suspicious/noDebugger` | `debugger` statements |
@@ -148,7 +148,7 @@ every warning an error. Locally: `node scripts/gates/native-checks.mjs rust|swif
 
 | Check | Command | Scope |
 | --- | --- | --- |
-| Rust format | `rustfmt --check` | Every tracked `.rs`, only in the crates registered in `RUST_CRATES` (`apps/desktop`, `apps/sync-worker`, `server/src/sync`) |
+| Rust format | `rustfmt --check` | Every tracked `.rs`, only in the crates registered in `RUST_CRATES` (`apps/desktop`, `apps/sync-worker`, `server/src`) |
 | Rust lint and tests | `cargo clippy --all-targets --locked -- -D warnings`, `cargo test` | The desktop crate on macOS; the sync worker and the server module against `wasm32-unknown-unknown`. CI pins `RUSTUP_TOOLCHAIN`; moving the pin is its own change that cleans the new warnings |
 | Swift | `swiftc -typecheck` | The material extractor and the computer helper; every tracked `.swift` must be registered in `SWIFT_UNITS` |
 | shell | `shellcheck --severity=warning` | Every tracked `.sh` and extensionless sh/bash script |

@@ -53,9 +53,9 @@ export function renderPersonalCrossSpaceSection(): string {
     ${renderSettingsSection({ title: text("ways-title"), body: ways })}
     ${renderSettingsSection({ title: text("list-title"), body: listBody })}
     <p class="up-foot-note">${icon("link")}<span>${escapeHtml(text("refs-note"))}</span></p>
-    <div class="up-toast" data-cross-space-toast role="status" aria-live="polite" hidden>
+    <div class="mw-toast up-toast" data-cross-space-toast role="status" aria-live="polite" hidden>
       <span data-cross-space-toast-text></span>
-      ${renderButton({ label: text("restore"), variant: "ghost", size: "sm", attrs: { "data-cross-space-toast-undo": true } })}
+      <button type="button" class="mw-toast__action" data-cross-space-toast-undo>${escapeHtml(text("restore"))}</button>
     </div>
   </section>`;
 }
@@ -87,7 +87,7 @@ export const PERSONAL_CROSS_SPACE_STYLES = `
 .up-empty-dashed{border:1px dashed var(--line-strong,var(--line));border-radius:var(--r-card);padding:24px 18px;text-align:center;display:grid;justify-items:center;gap:6px}
 .up-empty-dashed .mw-empty__title{font-size:var(--type-section-size,15px);color:var(--ink)}
 .up-empty-dashed .mw-empty__body{margin:0;font-size:var(--type-note-size,12px);color:var(--muted);max-width:42ch}
-.up-toast{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;padding:9px 12px;border-radius:var(--r-control);background:var(--surface);border:1px solid var(--line);font-size:var(--type-control-size,13px);color:var(--ink)}
+.up-toast{margin-top:12px}
 @media(max-width:640px){.up-ways{grid-template-columns:minmax(0,1fr)}.up-ways-mid{transform:rotate(90deg)}}
 `;
 

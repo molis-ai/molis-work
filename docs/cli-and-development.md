@@ -192,7 +192,7 @@ molis-work-mcp
 
 ## 开发验证
 
-遵循决定 85 的 **Mode S/L/P/C 分模式开工**与 **T0 / T1 / T2 三档精准验证纪律**（按改动影响面选命令，不要每改几行就全仓构建重测；完整规则见[并行开发第 1、5–8 节](system/PARALLEL-DEVELOPMENT.md#5-builds-tests-and-the-machine-slot)）：
+遵循[决定 85](../specs/post-anticorruption-roadmap/reference/decisions.md#decision-85)与[决定 86](../specs/post-anticorruption-roadmap/reference/decisions.md#decision-86)的 **Step-0 批前拆解与 Mode S/L/P/C 模式评估（单插件/单独立功能小 PR 并行，禁跨插件/跨功能大 PR）**与 **T0 / T1 / T2 三档精准验证纪律**（按改动影响面选命令，不要每改几行就全仓构建重测；完整规则见[并行开发第 1、5–8 节](system/PARALLEL-DEVELOPMENT.md#5-builds-tests-and-the-machine-slot)）：
 
 - **预热工作树**：`pnpm worktree:new <lane>`（支持 `--from <ref>` 栈式分支、`--filter <pkg>` 首轮预构建与离线依赖/安全构建缓存复用）。
 - **T0 · 编码循环（2–10 s，免全局 `machine-slot`）**：单包构建 `pnpm --filter <包> run build`（或 `tsc --noEmit`）+ 单文件单测 `node --test <文件>`（或 `node scripts/run-tests.mjs` 跑 1–3 个显式非浏览器单测文件）。新插件/模块单测默认使用 `@molis-ai/molis-work-test-kit` 的 `createIsolatedPluginHarness`（零无关内置插件）。

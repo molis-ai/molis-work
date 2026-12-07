@@ -23,7 +23,11 @@ function sheetLinks(bundle: string): string {
 export function renderPluginFrameSurface(html: string, id: string, title: string, hidden = true, settings = false, bundle = id, mount?: UiClientMount, pluginId?: string, producer?: string, integrated = false, installed?: { readonly owner: string; readonly page: string }, help?: UiHelpDeclaration, settingsFrame?: { readonly routePrefix?: string; readonly static?: boolean }): string {
   const directory = mount?.target_slot_id === "workbench.directory";
   const settingsSlot = mount?.target_slot_id === "workbench.settings";
-  const metadata = mount ? ` data-plugin-client="${escapeHtml(bundle)}" data-plugin-owner="${escapeHtml(pluginId ?? "")}" data-plugin-contribution="${escapeHtml(mount.contribution_id)}" data-plugin-surface="${escapeHtml(mount.surface)}" data-plugin-slot="${escapeHtml(mount.target_slot_id)}"${producer ? ` data-plugin-producer="${escapeHtml(producer)}"` : ""}` : "";
+  const metadata = mount
+    ? ` data-plugin-client="${escapeHtml(bundle)}" data-plugin-owner="${escapeHtml(pluginId ?? "")}" data-plugin-contribution="${escapeHtml(mount.contribution_id)}" data-plugin-surface="${escapeHtml(mount.surface)}" data-plugin-slot="${escapeHtml(mount.target_slot_id)}"${producer ? ` data-plugin-producer="${escapeHtml(producer)}"` : ""}`
+    : !installed
+      ? ` data-plugin-client="${escapeHtml(bundle)}"${pluginId ? ` data-plugin-owner="${escapeHtml(pluginId)}"` : ""}`
+      : "";
   const installedSource = installed ? ` id="installed-plugin-stage-${escapeHtml(id)}" data-installed-plugin="${escapeHtml(installed.owner)}" data-plugin-page-source="${escapeHtml(installed.page)}"` : "";
   const settingsAttrs = settingsSlot
     ? `${settingsFrame?.routePrefix !== undefined ? ` data-settings-route-prefix="${escapeHtml(settingsFrame.routePrefix)}"` : ""}${settingsFrame?.static ? ' data-plugin-static="true"' : ""}`

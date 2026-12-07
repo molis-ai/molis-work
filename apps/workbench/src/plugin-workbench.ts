@@ -20,7 +20,7 @@ import {
 } from "@molis-ai/molis-work-design-system";
 import { ARTIFACT_EMBED_STYLES } from "./artifact-ui.js";
 import { TREE_DOCUMENT_STYLES } from "./styles/base.js";
-import { CODING_COMPANION_STYLES } from "./styles/coding-companions.js";
+import { COMPANION_PANEL_STYLES } from "./styles/companion-panels.js";
 import { DETAIL_READING_STYLES } from "./styles/detail-reading.js";
 import { FOCUS_SECTION_STYLES } from "./styles/focus-sections.js";
 import { MORE_STYLES } from "./styles/workbench.js";
@@ -147,7 +147,7 @@ export function pluginOnDemandStylesheet(id: string, packs: readonly BuiltinPlug
 const FRAME_STYLE_FEATURES: Readonly<Record<PluginFrameStyleFeature, string>> = {
   "artifact-embed": `${ARTIFACT_EMBED_STYLES}${PLACEMENT_LINKED_STYLES}`,
   "coding-basics": `${CODING_BASICS_STYLES}${FILE_LIST_STYLES}`,
-  "coding-companions": CODING_COMPANION_STYLES,
+  "coding-companions": COMPANION_PANEL_STYLES,
   composer: COMPOSER_STYLES,
   "context-toolbar": CONTEXT_TOOLBAR_STYLES,
   "detail-reading": DETAIL_READING_STYLES,
@@ -206,17 +206,6 @@ export function pluginRecordRows(packs: readonly BuiltinPluginWorkbenchPack[] = 
   return packs.flatMap((pack) => pack.recordRow
     ? [[pack.project_plugin_id, pack.recordRow.selector, pack.recordRow.idDataset] as [string, string, string]]
     : []);
-}
-
-export function pluginWorkbenchClientBootstrap(packs: readonly BuiltinPluginWorkbenchPack[] = BUILTIN_PLUGIN_WORKBENCH, deferClients = false): string {
-  return packs.flatMap((pack) => {
-    const lines: string[] = [];
-    if (pack.clientFactory && !deferClients) {
-      // The page translates what the client draws with the words of the plugin it belongs to, never with another's.
-      lines.push(`(${pack.clientFactory})({ mountPluginClient, projectId: () => state.project?.project_id || document.body.dataset.projectId || "", projectTitle: () => state.project?.display_name || "", api, route });`);
-    }
-    return lines;
-  }).join("\n    ");
 }
 
 /** A surface's client: the bundle that carries its factory and what it prepares first (the bundles of the clients it uses among them). */

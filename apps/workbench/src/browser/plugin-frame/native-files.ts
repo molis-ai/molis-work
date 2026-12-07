@@ -1,9 +1,10 @@
 import type { UiPageFiles } from "@molis-ai/molis-work-contracts/platform/ui";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { fallbackGestureCheck, type FrameGestureCheck, type TakeInteractionCredential } from "./interaction-credential.js";
 import type { FrameDown, FrameScope, FrameUp } from "./types.js";
 import { childFilePicker } from "./file-picker-child.js";
 
-export function childNativeFiles(port: MessagePort, scope: FrameScope): NonNullable<UiPageFiles["nativeFiles"]> {
+export function childNativeFiles(port: MessagePort, scope: FrameScope, takeCredential?: TakeInteractionCredential): NonNullable<UiPageFiles["nativeFiles"]> {
   let sequence = 0;
   const pending = new Map<number, { resolve(): void; reject(error: Error): void }>();
   scope.own(() => { for (const entry of pending.values()) entry.reject(new Error("View closed")); pending.clear(); });
@@ -15,9 +16,10 @@ export function childNativeFiles(port: MessagePort, scope: FrameScope): NonNulla
   const send = (operation: "copy" | "drag" | "open", paths: readonly string[], itemIds?: readonly string[]) => new Promise<void>((resolve, reject) => {
     if (!scope.alive) { reject(new Error("View closed")); return; }
     const id = ++sequence; pending.set(id, { resolve, reject });
-    port.postMessage({ type: "native-files", id, operation, paths, itemIds } satisfies FrameUp);
+    const credential = takeCredential?.();
+    port.postMessage({ type: "native-files", id, operation, paths, itemIds, ...(credential ? { credential } : {}) } satisfies FrameUp);
   });
-  return { copy: paths => send("copy", paths), drag: (paths, ids) => send("drag", paths, ids), open: path => send("open", [path]), pick: childFilePicker(port, scope) };
+  return { copy: paths => send("copy", paths), drag: (paths, ids) => send("drag", paths, ids), open: path => send("open", [path]), pick: childFilePicker(port, scope, takeCredential) };
 }
 
 type DesktopFileShell = Window & {
@@ -38,10 +40,10 @@ export function nativeFileInvoke() {
  * never holds a file path: the shell asks the Host for the files itself, with the route and page id given here (PG-113).
  */
 export async function handoffPageFiles(port: MessagePort, scope: FrameScope, pageId: string, route: (path: string) => string,
-  message: Extract<FrameUp, { type: "native-files" }>): Promise<void> {
+  message: Extract<FrameUp, { type: "native-files" }>, consumeGesture: FrameGestureCheck = fallbackGestureCheck): Promise<void> {
   try {
     const invoke = nativeFileInvoke();
-    if (!invoke || !navigator.userActivation.isActive || !["copy", "drag", "open"].includes(message.operation)) throw new Error(uiText.text("workbench.plugin-frame.retry-file-action"));
+    if (!invoke || !consumeGesture(message.credential) || !["copy", "drag", "open"].includes(message.operation)) throw new Error(uiText.text("workbench.plugin-frame.retry-file-action"));
     if (message.operation === "open" && (!Array.isArray(message.paths) || message.paths.length !== 1)) throw new Error(uiText.text("workbench.plugin-frame.choose-one-file"));
     if (message.itemIds !== undefined && (!Array.isArray(message.itemIds) || message.itemIds.length > 100
       || message.itemIds.some(id => typeof id !== "string" || id.length > 200))) throw new Error(uiText.text("workbench.plugin-frame.invalid-file-id"));

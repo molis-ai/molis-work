@@ -1,10 +1,11 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiPageInstructionSettings, UiPageWorkspaces } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pageDialogs } from "./dialogs.js";
+import { fallbackGestureCheck, type FrameGestureCheck, type TakeInteractionCredential } from "./interaction-credential.js";
 import type { FrameDown, FrameScope, FrameUp, Translate } from "./types.js";
 
 interface WorkspaceAnswer { workspace?: { workspace_id: string }; instructions?: UiPageInstructionSettings }
-export function childWorkspaces(port: MessagePort, scope: FrameScope): UiPageWorkspaces {
+export function childWorkspaces(port: MessagePort, scope: FrameScope, takeCredential?: TakeInteractionCredential): UiPageWorkspaces {
   let sequence = 0;
   const pending = new Map<number, { resolve(value: WorkspaceAnswer): void; reject(error: Error): void }>();
   scope.own(() => { for (const entry of pending.values()) entry.reject(new Error("View closed")); pending.clear(); });
@@ -16,7 +17,8 @@ export function childWorkspaces(port: MessagePort, scope: FrameScope): UiPageWor
   const call = (operation: "add" | "set_read_write" | "read_instructions", value: string) => new Promise<WorkspaceAnswer>((resolve, reject) => {
     if (!scope.alive) { reject(new Error("View closed")); return; }
     const id = ++sequence; pending.set(id, { resolve, reject });
-    port.postMessage({ type: "workspace", id, operation, value } satisfies FrameUp);
+    const credential = takeCredential?.();
+    port.postMessage({ type: "workspace", id, operation, value, ...(credential ? { credential } : {}) } satisfies FrameUp);
   });
   return {
     add: async path => { const workspace = (await call("add", path)).workspace; if (!workspace) throw new Error("Workspace unavailable"); return workspace; },
@@ -37,7 +39,7 @@ interface DirectoriesRead { directories: DirectoryRow[]; revision: string }
  * can authorize either. The dialog names a folder as the Host reads it, never as the page says.
  */
 export function pageWorkspaces(port: MessagePort, scope: FrameScope, pageId: string, route: (path: string) => string,
-  readText: Translate, plugin: string, project: string) {
+  readText: Translate, plugin: string, project: string, consumeGesture: FrameGestureCheck = fallbackGestureCheck) {
   const dialogs = pageDialogs(scope, readText, true);
   let adding = false;
   return async (message: Extract<FrameUp, { type: "workspace" }>): Promise<void> => {
@@ -48,7 +50,7 @@ export function pageWorkspaces(port: MessagePort, scope: FrameScope, pageId: str
       if (!["add", "set_read_write", "read_instructions"].includes(message.operation) || typeof message.value !== "string" || !message.value.trim() || message.value.length > 4096)
         throw new Error(uiText.text("common.workspaces.workspace-operation-failed"));
       scope.assertCurrent();
-      if (adding || !scope.visible || !navigator.userActivation.isActive) throw new Error(uiText.text("common.workspaces.click-drag-file-again"));
+      if (adding || !scope.visible || !consumeGesture(message.credential)) throw new Error(uiText.text("common.workspaces.click-drag-file-again"));
       adding = ownsAdd = true;
       stop = scope.whenVisible(() => () => visible.abort());
       // What the person confirms is the folders as read for the dialog: their revision goes with the change, so one made elsewhere in

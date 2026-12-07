@@ -264,8 +264,8 @@ test("W2-18-DIFF-FILE-01: a real Coding frozen output selects distinct files and
   if (!f) return;
   const { page, blocked, pending } = f;
   await page.evaluate("parentView.hidden=false");
-  await page.wait("document.querySelectorAll('[data-action=\"diff.show-file\"]').length === 3 && !document.querySelector('[data-companion-refresh]').disabled");
-  assert.deepEqual(await page.evaluate("[...document.querySelectorAll('[data-action=\"diff.show-file\"]')].map(button=>button.textContent.trim())"), ["1. empty.txt", "2. cart.mjs", "3. cart.mjs"]);
+  await page.wait("document.querySelectorAll('[data-action=\"code.show-file\"]').length === 3 && !document.querySelector('[data-companion-refresh]').disabled");
+  assert.deepEqual(await page.evaluate("[...document.querySelectorAll('[data-action=\"code.show-file\"]')].map(button=>button.textContent.trim())"), ["1. empty.txt", "2. cart.mjs", "3. cart.mjs"]);
   await page.click('[data-change-index="1"]');
   await page.wait("document.querySelector('[data-companion-content]').textContent.includes('old') && !document.querySelector('[data-companion-refresh]').disabled");
   blocked.add("GET /diff/state"); await page.click("[data-companion-refresh]"); await until(() => pending.has("GET /diff/state"));

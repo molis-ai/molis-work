@@ -252,7 +252,7 @@ function renderFileList(model: DiffViewModel): string {
   const { escape } = model.primitives;
   if (model.view.files.length <= 1 || model.sides === false) return "";
   return `<ul class="mw-diff-files">${model.view.files.map((file, index) =>
-    `<li data-kind="${escape(file.kind)}"><button type="button" data-action="diff.show-file"`
+    `<li data-kind="${escape(file.kind)}"><button type="button" data-action="code.show-file"`
     + ` data-change-index="${index}" data-path="${escape(file.path)}"><span class="mw-diff-file-n">${index + 1}.</span> <span class="mw-diff-path"><span dir="ltr">${escape(file.path)}</span></span></button>`
     + `<span class="mw-diff-counts"><span data-sign="insert">+${escape(file.added_lines)}</span> <span data-sign="delete">−${escape(file.removed_lines)}</span></span></li>`).join("")}</ul>`;
 }
@@ -277,7 +277,7 @@ const rowNames = (model: DiffViewModel): Record<string, string> => {
 
 function lineNumberHtml(model: DiffViewModel, names: Record<string, string>, side: "before" | "after", number: number | undefined): string {
   return number === undefined ? ""
-    : model.line_feedback ? `<button type="button" class="mw-btn mw-btn--ghost" data-coding-line-side="${side}" data-coding-line="${number}" aria-label="${names[side]!.replace("\u0001", String(number))}">${number}</button>` : String(number);
+    : model.line_feedback ? `<button type="button" class="mw-btn mw-btn--ghost" data-line-side="${side}" data-line="${number}" aria-label="${names[side]!.replace("\u0001", String(number))}">${number}</button>` : String(number);
 }
 
 const signHtml = (kind: TextDiffRow["kind"], names: Record<string, string>): string =>

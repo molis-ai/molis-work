@@ -16,12 +16,12 @@ interface CompanionBrowser {
   show?(face: string): boolean | void;
 }
 
-/** A companion plugin's client, as the workbench lends it (`clientUses`): it mounts on the ports of the panel it is given. */
+/** A companion plugin's client, as the workbench lends it via `manifest.ui.embedded_plugins`: it mounts on the ports of the panel it is given. */
 type CompanionClient = (ports: { readonly root: Element; readonly openResult: () => void; readonly closeResult: () => void; readonly onWorkspaceSelected?: (workspaceId: string) => void }) => CompanionBrowser | null;
 
 /**
- * What the workbench hands Coding's bundle when it mounts a root: the shell's ports, the Git client Coding's
- * registration names in `clientUses` (`clients`), and the Host's review actions (`reviews`).
+ * What the workbench hands Coding's bundle when it mounts a root: the shell's ports, the embedded Git client declared
+ * in `manifest.ui.embedded_plugins` (`clients`), and the Host's review actions (`reviews`).
  */
 export interface CodingWorkbenchHost extends Pick<UiPluginClientHost, "onRefresh" | "invalidate" | "showToast" | "scope"> {
   readonly root: Element;

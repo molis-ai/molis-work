@@ -37,7 +37,11 @@ test("RAC-2519 a registration outside the builtin catalog mounts its declared su
   assert.equal(mounted.overlays, "", "empty optional surfaces never mount a second frame");
   assert.match(mounted.html, /data-plugin-document/); assert.match(mounted.panels, /data-plugin-document/);
   const old = renderStagePage(contribution, {}, "external", false, undefined, { manifest, client: { clientFactory: "host => {}" } });
+  assert.match(old.html, /data-plugin-document/, "every main plugin stage renders inside an opaque plugin frame");
   assert.equal(old.panels.includes("data-plugin-document"), false, "a preexisting factory is still main-only");
+  const runtimeNoClient = renderStagePage(contribution, {}, "external", false, undefined, { manifest, producer: "inst-1" });
+  assert.match(runtimeNoClient.html, /data-plugin-document/, "runtime stage without clientMounts still renders framed instead of injecting direct DOM HTML");
+  assert.match(runtimeNoClient.html, /data-plugin-producer="inst-1".*data-plugin-integrated/);
 });
 
 function emptyView(): MolisWorkWebView {

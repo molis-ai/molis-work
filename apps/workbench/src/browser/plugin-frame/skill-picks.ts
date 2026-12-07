@@ -1,5 +1,6 @@
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillPick } from "@molis-ai/molis-work-contracts/services/skills";
+import { fallbackGestureCheck, type FrameGestureCheck, type TakeInteractionCredential } from "./interaction-credential.js";
 import type { FrameDown, FrameScope, FrameUp } from "./types.js";
 
 type PickUp = Extract<FrameUp, { type: "skill-pick" }>;
@@ -23,7 +24,7 @@ const pickConsumer = (value: unknown): value is string => value === "assistant" 
  * round comes back to this frame alone. The panel reads and changes the person's Skill settings as the person: the frame hears only
  * which Skills to run the round again with.
  */
-export function pageSkillPicks(port: MessagePort, scope: FrameScope, frame: HTMLElement, pageId: string) {
+export function pageSkillPicks(port: MessagePort, scope: FrameScope, frame: HTMLElement, pageId: string, consumeGesture: FrameGestureCheck = fallbackGestureCheck) {
   const asked = new Map<string, string>(); let sequence = 0;
   scope.listen(document, "molis:skill-redo", event => {
     const detail = (event as CustomEvent<{ reply?: string; named?: Array<{ ref: SkillSelection; name: string }> }>).detail, reply = detail?.reply === undefined ? undefined : asked.get(detail.reply);
@@ -37,7 +38,7 @@ export function pageSkillPicks(port: MessagePort, scope: FrameScope, frame: HTML
       || !message.picks.every(shaped) || !(message.index === null || (Number.isSafeInteger(message.index) && message.index >= 0 && message.index < message.picks.length))
       || !box || ![box.x, box.y, box.width, box.height].every(number)) return;
     // A frame cannot open a panel over the page by itself: only for a press the person just made in a view they can see.
-    if (!scope.visible || !navigator.userActivation.isActive) return;
+    if (!scope.visible || !consumeGesture(message.credential)) return;
     const at = frame.getBoundingClientRect(), reply = "frame:" + pageId + ":" + ++sequence;
     asked.clear(); asked.set(reply, message.reply);
     document.dispatchEvent(new CustomEvent("molis:skill-pick-open", { cancelable: true, detail: { reply, consumer: message.consumer, picks: message.picks, index: message.index,
@@ -46,15 +47,16 @@ export function pageSkillPicks(port: MessagePort, scope: FrameScope, frame: HTML
 }
 
 /** The frame's side: its page asks and hears as on any page; the trusted document answers through the port. */
-export function childSkillPicks(port: MessagePort, scope: FrameScope): void {
+export function childSkillPicks(port: MessagePort, scope: FrameScope, takeCredential?: TakeInteractionCredential): void {
   scope.listen(document, "molis:skill-pick-open", event => {
     const detail = (event as CustomEvent<Omit<PickUp, "type">>).detail;
     if (!detail || typeof detail.reply !== "string") return;
     event.preventDefault();
     let picks: SkillPick[] = [];
     try { picks = structuredClone(Array.isArray(detail.picks) ? detail.picks : []); } catch { picks = []; }
+    const credential = takeCredential?.();
     port.postMessage({ type: "skill-pick", reply: detail.reply, consumer: detail.consumer, picks, index: detail.index ?? null,
-      box: { x: detail.box?.x, y: detail.box?.y, width: detail.box?.width, height: detail.box?.height } } satisfies FrameUp);
+      box: { x: detail.box?.x, y: detail.box?.y, width: detail.box?.width, height: detail.box?.height }, ...(credential ? { credential } : {}) } satisfies FrameUp);
   });
   port.addEventListener("message", (event: MessageEvent<FrameDown>) => {
     if (event.data.type !== "skill-redo") return;

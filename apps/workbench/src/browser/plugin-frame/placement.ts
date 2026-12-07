@@ -1,7 +1,8 @@
+import { fallbackGestureCheck, type FrameGestureCheck, type TakeInteractionCredential } from "./interaction-credential.js";
 import type { FrameDown, FrameScope, FrameUp, PlacementMaterialAction, PlacementMaterialSpec, PlacementSnapshotSpec, PlacementUp } from "./types.js";
 
 /** These declared slots contain public labels. Their panels and write controls remain in the trusted document. */
-export function childPlacement(port: MessagePort, scope: FrameScope, route: (path: string) => string): void {
+export function childPlacement(port: MessagePort, scope: FrameScope, route: (path: string) => string, takeCredential?: TakeInteractionCredential): void {
   const slots = new Map<number, HTMLElement>();
   const materials = new Map<number, HTMLElement>();
   const snapshots = new Map<number, HTMLElement>();
@@ -135,7 +136,12 @@ export function childPlacement(port: MessagePort, scope: FrameScope, route: (pat
     if (!target || event.defaultPrevented) return;
     const slotEl = target.closest("[data-placement-slot]");
     const entry = slotEl ? [...slots].find(([, slot]) => slot === slotEl) : undefined;
-    if (entry) { event.preventDefault(); port.postMessage({ type: "placement-open", id: entry[0] } satisfies FrameUp); return; }
+    if (entry) {
+      event.preventDefault();
+      const credential = takeCredential?.();
+      port.postMessage({ type: "placement-open", id: entry[0], ...(credential ? { credential } : {}) } satisfies FrameUp);
+      return;
+    }
 
     const postBtn = target.closest<HTMLButtonElement>("[data-placement-input-post]");
     if (postBtn) {
@@ -168,13 +174,15 @@ export function childPlacement(port: MessagePort, scope: FrameScope, route: (pat
     const addBtn = target.closest<HTMLElement>("[data-placement-input-add]");
     if (addBtn && addBtn.dataset.placementTargetKind && addBtn.dataset.placementTargetId) {
       event.preventDefault();
-      port.postMessage({ type: "placement-material-act", act: "add", targetKind: addBtn.dataset.placementTargetKind, targetId: addBtn.dataset.placementTargetId } satisfies FrameUp);
+      const credential = takeCredential?.();
+      port.postMessage({ type: "placement-material-act", act: "add", targetKind: addBtn.dataset.placementTargetKind, targetId: addBtn.dataset.placementTargetId, ...(credential ? { credential } : {}) } satisfies FrameUp);
       return;
     }
 
     const createBtn = target.closest<HTMLButtonElement>("[data-placement-create]");
     if (createBtn && createBtn.dataset.placementCreate) {
       event.preventDefault();
+      const credential = takeCredential?.();
       port.postMessage({
         type: "placement-material-act",
         act: "create",
@@ -182,6 +190,7 @@ export function childPlacement(port: MessagePort, scope: FrameScope, route: (pat
         title: (createBtn.textContent || "").trim() || createBtn.dataset.placementCreateTitle || "",
         targetKind: createBtn.dataset.placementTargetKind,
         targetId: createBtn.dataset.placementTargetId,
+        ...(credential ? { credential } : {}),
       } satisfies FrameUp);
       return;
     }
@@ -192,7 +201,8 @@ export function childPlacement(port: MessagePort, scope: FrameScope, route: (pat
       const id = Number(actBtn.dataset.placementFrameRow || 0);
       if ((act === "open" || act === "remove" || act === "source-review") && id > 0) {
         event.preventDefault();
-        port.postMessage({ type: "placement-material-act", act, id } satisfies FrameUp);
+        const credential = takeCredential?.();
+        port.postMessage({ type: "placement-material-act", act, id, ...(credential ? { credential } : {}) } satisfies FrameUp);
       }
     }
   });
@@ -209,7 +219,7 @@ function isOwnReviewAction(raw: string | undefined, pluginId: string): boolean {
 }
 
 /** Labels are produced by the existing placement painter under this page's authority, never copied from child HTML. */
-export function pagePlacement(port: MessagePort, scope: FrameScope, root: HTMLElement, frame: HTMLIFrameElement, pluginId: string, pageId: string, route: (path: string) => string) {
+export function pagePlacement(port: MessagePort, scope: FrameScope, root: HTMLElement, frame: HTMLIFrameElement, pluginId: string, pageId: string, route: (path: string) => string, consumeGesture: FrameGestureCheck = fallbackGestureCheck) {
   const slots = new Map<number, { node: HTMLElement; html: string }>();
   const mirror = document.createElement("div");
   mirror.hidden = true;
@@ -297,16 +307,16 @@ export function pagePlacement(port: MessagePort, scope: FrameScope, root: HTMLEl
     mirror.remove();
   });
 
-  const gestureOk = () => scope.visible && document.activeElement === frame && navigator.userActivation.isActive;
+  const gestureOk = (credential?: unknown) => scope.visible && document.activeElement === frame && consumeGesture(credential, { requireFocus: true });
 
   return (message: PlacementUp) => {
     if (message.type === "placement-open") {
-      if (gestureOk()) slots.get(message.id)?.node.querySelector<HTMLButtonElement>(".placement-bar")?.click();
+      if (gestureOk(message.credential)) slots.get(message.id)?.node.querySelector<HTMLButtonElement>(".placement-bar")?.click();
       return;
     }
     if (message.type === "placement-materials-sync") {
       const keptMat = new Set<number>();
-      for (const spec of (message.materials || []).slice(0, 128)) {
+      for (const spec of Array.isArray(message.materials) ? message.materials : []) {
         if (!Number.isSafeInteger(spec.id) || spec.id <= 0) continue;
         keptMat.add(spec.id);
         if (!mirrorMaterials.has(spec.id)) {
@@ -332,7 +342,7 @@ export function pagePlacement(port: MessagePort, scope: FrameScope, root: HTMLEl
       for (const [id, entry] of [...mirrorMaterials]) if (!keptMat.has(id)) { entry.node.remove(); mirrorMaterials.delete(id); }
 
       const keptSnap = new Set<number>();
-      for (const spec of (message.snapshots || []).slice(0, 128)) {
+      for (const spec of Array.isArray(message.snapshots) ? message.snapshots : []) {
         if (!Number.isSafeInteger(spec.id) || spec.id <= 0) continue;
         keptSnap.add(spec.id);
         if (!mirrorSnapshots.has(spec.id)) {
@@ -350,7 +360,7 @@ export function pagePlacement(port: MessagePort, scope: FrameScope, root: HTMLEl
       return;
     }
     if (message.type === "placement-material-act") {
-      if (!gestureOk()) return;
+      if (!gestureOk(message.credential)) return;
       void (async () => {
         try {
           await molisWorkRequest(route("/api/host/plugin-page-check"), { body: {}, scope, headers: { "x-molis-plugin-page": pageId } });

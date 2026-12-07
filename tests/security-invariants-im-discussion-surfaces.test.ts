@@ -136,7 +136,7 @@ test("IUI-02 IUI-03 IUI-10 IUI-21 ordered discussion objects belong to the origi
     // Discussion's owner proof is read-only. Background work reads the same PPT object at any moment of this window with the
     // owner context. An explicit search reference read or project knowledge catch-up can land between these requests.
     if (caller.project_id === project.project_id && action.capability_id === "ppt.subject.read" && outcome.ok) {
-      if (caller.query_only && caller.read_only_effects && discussing > 0) {
+      if (caller.query_only && caller.allowed_effects?.every(effect => effect === "read") && discussing > 0) {
         deckReads++;
         readSources.push(readSource());
         if (withdraw) db.db.prepare("DELETE FROM mw_access WHERE project_id=? AND member_id=?").run(project.project_id, owner.id);

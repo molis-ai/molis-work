@@ -614,7 +614,7 @@ test("RAC-2507 RAC-2509 113 P 0b PW-6 trusted stage reads keep an external singl
   await narrow.invoke(source, {});
   assert.deepEqual(sourceCallers[0]!.permissions, source.action.permissions);
   assert.deepEqual(sourceCallers[0]!.allowed_actions?.map(ref => `${ref.capability_id}@${ref.version}`), [`${source.capability_id}@1`]);
-  assert.equal(sourceCallers[0]!.read_only_effects, undefined, "ordinary binder keeps its original single-action context");
+  assert.equal(sourceCallers[0]!.allowed_effects, undefined, "ordinary binder keeps its original single-action context");
   counts.source = 0;
   const current = () => { const row = platform.runtime.get(installation.install_id); if (row?.state !== "running" || row.installation_generation !== installation.installation_generation) throw new ActionError("actions.provider_changed", "owner changed"); };
   const stageRead = { manifest: ownerManifest, scope: "project" as const, install_id: installation.install_id, installation_generation: installation.installation_generation, assertCurrent: current };

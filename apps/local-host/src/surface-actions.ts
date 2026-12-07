@@ -1,6 +1,6 @@
 import { webSurfaceSession } from "./web-sessions.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
-import { ActionError, bindActionClient, bindActionHandler, requireSynchronous, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration, type ActionSubjectContext, type ActionView, type SubjectContextRequest, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, READ_ONLY_EFFECTS, bindActionClient, bindActionHandler, narrowAllowedEffects, requireSynchronous, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration, type ActionSubjectContext, type ActionView, type SubjectContextRequest, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { compileActionSchema, type RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
 import { CONTEXT_RELATION_TYPES } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { PLUGIN_ATTENTION_READ_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
@@ -76,7 +76,7 @@ export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRe
       }
       requireSynchronous(caller.assert_authority_current?.(undefined, needsAttention ? [PLUGIN_ATTENTION_READ_PERMISSION] : undefined));
     };
-    const reader = bindActionClient(client, () => ({ ...caller, query_only: true, read_only_effects: true }));
+    const reader = bindActionClient(client, () => ({ ...caller, query_only: true, allowed_effects: narrowAllowedEffects(caller.allowed_effects, READ_ONLY_EFFECTS) }));
     const read = <Input, Output>(view: ActionView, input: Input, signal: AbortSignal, assertCurrent: () => void) => {
       const invoke = (work: AbortSignal) => reader.invoke<Input, Output>({ ...view, ...exact(view) }, input, { ...caller, signal: work, assert_authority_current: assertCurrent });
       const session = webSurfaceSession(), id = view.provider.plugin_id, deadline = sample?.deadline;

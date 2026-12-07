@@ -1,7 +1,7 @@
 import { resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { } from "@molis-ai/molis-work-contracts/platform/actions";
+import { READ_ONLY_EFFECTS, narrowAllowedEffects } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isSurfaceFallbackReader } from "@molis-ai/molis-work-service-surfaces";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 import type { MolisWorkLocalHost } from "./project-host.js";
@@ -87,7 +87,8 @@ export function shellSubjectReader(host: MolisWorkLocalHost): CheckSubjects {
     const partition = frame.partition_id;
     const project = partition === null ? undefined : host.projects().find(item => item.project_id === partition && item.state === "ready");
     if (partition !== null && !project) return [];
-    const caller = { ...await host.localPersonContext(project, signal), query_only: true as const, read_only_effects: true as const };
+    const base = await host.localPersonContext(project, signal);
+    const caller = { ...base, query_only: true as const, allowed_effects: narrowAllowedEffects(base.allowed_effects, READ_ONLY_EFFECTS) };
     const client = project ? host.actionClient(project, false) : host.homeActionClient();
     const directory = (await client.discover(caller)).filter(view => view.provider.plugin_id === frame.plugin_uuid
       && (view.provider.project_id ?? null) === partition && isSurfaceFallbackReader(view));

@@ -193,7 +193,7 @@ function registerComposer(actions: ActionService, plugin: SurfacePlugin, afterSa
   const service = new SurfaceCompositionService();
   return actions.registerProvider({ provider: { provider_id: SURFACES_PROVIDER_ID, title: "Surfaces", kind: "system", project_id: project }, definitions: [compose],
     handlers: [bindActionHandler(compose, (input, context) => {
-      const readers = bindActionClient(actions, () => ({ ...context, query_only: true, read_only_effects: true }));
+      const readers = bindActionClient(actions, () => ({ ...context, query_only: true, allowed_effects: ["read"] }));
       return service.compose(input, {
         caller: context, signal: context.signal, beforeEffect: context.beforeEffect, current: () => context.signal?.throwIfAborted(),
         catalog: () => [plugin],

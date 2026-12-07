@@ -456,8 +456,10 @@ test("RAC-2553 S-103 a query, a read-only call, another audience (the plugin's o
   const cases: Array<[string, () => Promise<Outcome>]> = [
     ["query", () => run(f, probe, "project", "query", own => opened(own, launch(f, "query", markers.query!, { root: "workspace", workspace_id })), { project })],
     // A read-only caller cannot run a command at all: the kernel refuses it before the service is reached.
-    ...(["query_only", "read_only_effects"] as const).map((flag): [string, () => Promise<Outcome>] => [flag, () => run(f, probe, "project", "run",
-      own => opened(own, launch(f, flag.replace(/_/gu, "-"), markers[flag]!, { root: "workspace", workspace_id })), { project, caller: { ...person, [flag]: true } })]),
+    ["query_only", () => run(f, probe, "project", "run",
+      own => opened(own, launch(f, "query-only", markers.query_only!, { root: "workspace", workspace_id })), { project, caller: { ...person, query_only: true } })],
+    ["allowed_effects", () => run(f, probe, "project", "run",
+      own => opened(own, launch(f, "allowed-effects", markers.allowed_effects!, { root: "workspace", workspace_id })), { project, caller: { ...person, allowed_effects: ["read"] } })],
     ["plugin", async () => {
       // The installation's own call outside any action is the `plugin` audience (PG-028): the Host issues that caller, the test cannot.
       probe.use(own => opened(own, launch(f, "plugin", markers.plugin!, { root: "workspace", workspace_id })));

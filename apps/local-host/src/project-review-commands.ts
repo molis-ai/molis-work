@@ -1,6 +1,6 @@
 import { platformTextOwner, providerTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createHash, randomUUID } from "node:crypto";
-import { ActionError, type ActionCallContext, type ActionUserAction, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, READ_ONLY_EFFECTS, narrowAllowedEffects, type ActionCallContext, type ActionUserAction, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
@@ -236,7 +236,7 @@ async function loadOffer(host: MolisWorkLocalHost, project: LocalHostProjectRefe
   held.assertCurrent();
   const rulesRevision = rules.read(false).revision;
   if (lookup.draft && (canonicalJsonText(lookup.draft)?.length ?? 100_001) > 100_000) throw new ActionError("actions.input_invalid", "审查草稿过长");
-  const candidate = await host.actionClient(project).invoke({ ...held.caller, read_only_effects: true }, held.reader,
+  const candidate = await host.actionClient(project).invoke({ ...held.caller, allowed_effects: narrowAllowedEffects(held.caller.allowed_effects, READ_ONLY_EFFECTS) }, held.reader,
     { request_id: lookup.request_id, ...(lookup.draft ? { draft: lookup.draft } : {}) });
   held.assertCurrent();
   if (rules.read(false).revision !== rulesRevision) throw stale();

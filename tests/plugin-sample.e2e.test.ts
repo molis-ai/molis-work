@@ -54,7 +54,10 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     const sampleManifest = JSON.parse(readFileSync(join(root, "examples/plugin-sample/manifest.json"), "utf8"));
     assert.deepEqual(createdManifest.artifacts.produces.map(type => type.artifact_type_id), [`${pluginId}.result`]);
     assert.equal(sampleManifest.artifacts.produces[0].artifact_type_id, "com.example.note");
-    assert.deepEqual(validated.state_machines, sampleManifest.state_machines);
+    assert.deepEqual(
+      validated.state_machines,
+      sampleManifest.state_machines.map((machine: Record<string, unknown>) => ({ ...machine, machine_id: `${pluginId}.result` })),
+    );
     assert.equal(validated.state_machines[0].machine_id, `${pluginId}.result`);
     // FSS-62: the language files are checked too; a placeholder broken in one language fails the check, and fixing it passes again.
     const zhPath = join(project, "locales/zh.json"), zhSource = readFileSync(zhPath, "utf8");

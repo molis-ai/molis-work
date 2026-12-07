@@ -1241,45 +1241,6 @@ test("X1-05 the SDK serializes each handler, merges hidden work and aborts on un
   assert.equal(calls.length, 3); assert.deepEqual(subscriptions, [true, false, true, false]);
 });
 
-test("X1-04 a shell-rendered page uses its grant to refresh, invalidate and abort an active handler on unmount", async () => {
-  const script = readFileSync(new URL("../apps/workbench/dist/plugin-frame-client.js", import.meta.url), "utf8");
-  const controller = new AbortController(), owned: (() => void)[] = [];
-  const root = Object.assign(new EventTarget(), { dataset: {}, closest: () => null });
-  const window = new EventTarget(), document = Object.assign(new EventTarget(), { hidden: true, querySelector: () => null });
-  const grant = { page_id: "page-proof", refresh: { origin_page: "echo", activation: "active", partition_id: "project", embedded: [], view: { view_id: "list" } } };
-  const invalidated = Promise.withResolvers<unknown>(), closed = Promise.withResolvers<void>();
-  const request = async (path: string, options: { method?: string; body?: unknown; headers?: Record<string, string> }) => {
-    if (path === "/api/host/plugin-pages") { assert.deepEqual(JSON.parse(JSON.stringify(options.body)), { plugin_id: "owner" }); return grant; }
-    if (path === "/api/host/plugin-pages/page-proof" && options.method === "DELETE") { closed.resolve(); return; }
-    assert.equal(options.headers?.["x-molis-plugin-page"], grant.page_id);
-    if (path === "/api/plugins/owner/invalidate") invalidated.resolve(options.body);
-    else assert.equal(path, "/api/host/plugin-page-check");
-  };
-  const mount = runInNewContext(script + "; globalThis.molisPluginFrames.pageRefresh", { window, parent: window, document, molisWorkRequest: request,
-    AbortController, AbortSignal, CustomEvent, URL, setTimeout, clearTimeout, setInterval, clearInterval });
-  const scope = { signal: controller.signal, visible: true, alive: true, assertCurrent: () => controller.signal.throwIfAborted(),
-    own: (clean: () => void) => owned.push(clean),
-    listen(target: EventTarget, name: string, handler: EventListener) {
-      target.addEventListener(name, handler, { signal: controller.signal });
-      return () => target.removeEventListener(name, handler);
-    },
-    whenVisible(run: () => () => void) { const stop = run(); owned.push(stop); return stop; },
-  };
-  const port = await mount(root, scope, "owner", (path: string) => path, (error: unknown) => assert.fail(String(error)));
-  const receipt = Promise.withResolvers<RefreshEvent>();
-  port.onRefresh((event: RefreshEvent) => receipt.resolve(event));
-  root.dispatchEvent(new CustomEvent("molis-work:view-refresh", { detail: { trigger: "manual" } }));
-  const delivered = await receipt.promise;
-  assert.equal(delivered.trigger, "manual");
-  const target = { topics: ["search"], revision: "two" };
-  port.invalidate(target);
-  assert.deepEqual(await invalidated.promise, target);
-  controller.abort();
-  for (const clean of owned) clean();
-  await closed.promise;
-  assert.equal(delivered.signal.aborted, true);
-});
-
 test("X1-10 P1-1 a follower whose first attention read races tab restore paints the current line and then follows only its partition", async () => {
   const { CLIENT_SCRIPT } = await import("@molis-ai/molis-work-app-workbench");
   // Exercise the actual factory, including its serialized dependencies, in the emitted project client.

@@ -8,4 +8,4 @@ const CLIENT = readFileSync(new URL("./pages-client.js", import.meta.url), "utf8
  * kernel (`dist/pages-editor.js`, from `src/editor-browser.ts`), exposes `globalThis.MolisWorkPagesEditor`, and
  * returns the `(host) => …` factory (`dist/pages-client.js`, from `src/browser/factory.ts`).
  */
-export const PAGES_CLIENT_FACTORY_SCRIPT = `(() => { ${EDITOR}; globalThis.MolisWorkPagesEditor = MolisWorkPagesEditor; return ${CLIENT}; })()`;
+export const PAGES_CLIENT_FACTORY_SCRIPT = `(() => { if (!globalThis.MolisWorkPagesEditor && !(typeof window !== "undefined" && window.MolisWorkPagesEditor)) { ${EDITOR}; globalThis.MolisWorkPagesEditor = MolisWorkPagesEditor; } return ${CLIENT}; })()`;

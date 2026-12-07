@@ -472,6 +472,7 @@ async function openInstalledRegistry(options: InstalledPluginHostOptions, action
     home: pluginHomeFor(options.homeDirectory),
     installDatabase: host.installDb(),
     managementOnly: true,
+    inProcess: { admit: new Set() },
   });
   return { platform, actions: resolvedActions };
 }

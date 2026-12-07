@@ -1,3 +1,4 @@
+import path from "node:path";
 import { inLanguagePreview, languagePreviewUnavailable } from "./web-locale.js";
 import type { ProjectVersionStores } from "./project-version-stores.js";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
@@ -21,8 +22,10 @@ import { installationSwitchedOff, projectPluginEnablement, type ProjectPluginRef
 import { reviewSettlementForwarder, type ObserveReviewSettlements } from "./review-settlement-events.js";
 import { continuationForwarder, type ObserveContinuations } from "./agent-continuation-starts.js";
 import { builtinPluginByManifestId, projectRuntimeDeclarations } from "./plugin-registry.js";
-import type { PartitionPluginScope } from "./partition-plugin-assembly.js";
-import { existingPartitionPluginHost, partitionPluginHostFor, releasePartitionPlugins, type PartitionPeers, type PartitionPluginInstance } from "./partition-plugin-host.js";
+import { closeStandaloneExtensionHost } from "./extension-host/home-extension-host.js";
+import { homelessInstallDatabase } from "./plugin-install-records.js";
+import { standalonePartitionPluginScope, type PartitionPluginScope } from "./partition-plugin-assembly.js";
+import { existingPartitionPluginHost, partitionPluginHostFor, PartitionPeers, releasePartitionPlugins, type PartitionPluginInstance } from "./partition-plugin-host.js";
 import type { PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { resolveConfiguredHome } from "./product-home.js";
 
@@ -184,6 +187,9 @@ export async function releaseProjectPlugins(store: LocalProjectDatabase, project
   const boards = started.get(store);
   const opening = boards?.get(projectId);
   if (!opening) {
+    const stopStandalone = standaloneTeardowns.get(store)?.get(projectId);
+    standaloneTeardowns.get(store)?.delete(projectId);
+    if (stopStandalone) await stopStandalone();
     await releasePartitionPlugins(store, projectId);
     return;
   }
@@ -194,6 +200,9 @@ export async function releaseProjectPlugins(store: LocalProjectDatabase, project
   record.stopObservers?.();
   const failures: unknown[] = [];
   const flatten = (error: unknown): unknown[] => error instanceof AggregateError ? error.errors.flatMap(flatten) : [error];
+  const stopStandalone = standaloneTeardowns.get(store)?.get(projectId);
+  standaloneTeardowns.get(store)?.delete(projectId);
+  if (stopStandalone) await stopStandalone().catch(error => { failures.push(...flatten(error)); });
   // Every instance of the partition runs on this store, so all stop before it closes.
   await releasePartitionPlugins(store, projectId).catch(error => { failures.push(...flatten(error)); });
   if (failures.length) throw new AggregateError(failures, "项目插件停止失败");
@@ -281,8 +290,7 @@ async function openPartitionPlugins(ports: ProjectPluginPorts): Promise<ProjectP
   const all = [...builtins, ...projectFixtureEntries(ports.homeDirectory).filter(entry => !builtinIds.has(entry.definition.manifest.plugin_uuid))];
   const record: ProjectPluginState = { plugins: all.map(entry => entry.definition.manifest.plugin_uuid) };
   if (ports.homeDirectory === undefined) {
-    record.error = "项目插件按分区运行，需要 Home 目录";
-    return record;
+    return openStandalonePartitionPlugins(ports);
   }
   const home = ports.homeDirectory, partitionId = ports.projectId;
   const host = partitionPluginHostFor(home, startPartitionPluginInstance);
@@ -314,6 +322,54 @@ async function openPartitionPlugins(ports: ProjectPluginPorts): Promise<ProjectP
 }
 /** Openings released since: their state no longer reads the partition's instances. */
 const released = new WeakSet<ProjectPluginState>();
+const standaloneTeardowns = new WeakMap<LocalProjectDatabase, Map<string, () => Promise<void>>>();
+
+/**
+ * Runs built-in project plugins for a Home-free standalone project database (PG094-CLI-02/03) in the confined standalone
+ * ExtensionHost without creating or touching any Home directory; its partition libraries sit beside `ports.store.path`.
+ */
+async function openStandalonePartitionPlugins(ports: ProjectPluginPorts): Promise<ProjectPluginState> {
+  const scopeKey = ports.store.path;
+  const builtins = projectPluginEntries(undefined, scopeKey);
+  const record: ProjectPluginState = { plugins: builtins.map(entry => entry.definition.manifest.plugin_uuid) };
+  const rootDirectory = path.dirname(scopeKey);
+  const installDb = homelessInstallDatabase(ports.store.db);
+  const peers = new PartitionPeers();
+  const instances = new Map<string, PartitionPluginInstance>();
+  const failures = new Map<string, { reason: string; code: string | null }>();
+  const ids = new Set(builtins.map(entry => entry.definition.manifest.plugin_uuid));
+  const active = () => !released.has(record);
+  record.partitions = {
+    runs: pluginId => ids.has(pluginId),
+    platform: pluginId => active() ? instances.get(pluginId)?.platform : undefined,
+    platforms: () => active() ? [...instances.values()].map(item => item.platform) : [],
+    failure: pluginId => active() ? failures.get(pluginId) : undefined,
+  };
+  record.updateObservers = () => { if (active()) for (const item of instances.values()) item.updateObservers(); };
+  record.reconciledAt = consentRevision();
+  const teardown = async () => {
+    const stopErrors: unknown[] = [];
+    for (const item of [...instances.values()]) await item.stop().catch(error => { stopErrors.push(error); });
+    instances.clear();
+    await closeStandaloneExtensionHost(scopeKey).catch(error => { stopErrors.push(error); });
+    if (stopErrors.length) throw new AggregateError(stopErrors, "独立项目插件停止失败");
+  };
+  let byProject = standaloneTeardowns.get(ports.store);
+  if (!byProject) { byProject = new Map(); standaloneTeardowns.set(ports.store, byProject); }
+  byProject.set(ports.projectId, teardown);
+  await Promise.all(builtins.map(async entry => {
+    const pluginId = entry.definition.manifest.plugin_uuid;
+    const scope = standalonePartitionPluginScope(rootDirectory, ports.projectId, pluginId, installIdentity(entry.definition.manifest));
+    try {
+      const instance = await startPartitionPluginInstance(ports, scope, [entry], installDb, peers);
+      instances.set(pluginId, instance);
+    } catch (error) {
+      const code = error instanceof ActionError && typeof error.details?.code === "string" ? error.details.code : error instanceof ActionError ? error.code : null;
+      failures.set(pluginId, { reason: error instanceof Error ? error.message : "这个插件在这里没能启动", code });
+    }
+  }));
+  return record;
+}
 
 /**
  * The per-partition assembly's starter (`partition-plugin-assembly.ts`): a platform of its own for one (plugin, partition) instance,
@@ -376,7 +432,7 @@ export async function startPartitionPluginInstance(ports: ProjectPluginPorts, sc
 
 /** The definitions a partition may run, in any of its instances: the build's and the Host's fixtures, looked up by plugin id. */
 function partitionSources(ports: ProjectPluginPorts): (pluginId: string) => PluginPlatformEntry | undefined {
-  return pluginId => [...projectPluginEntries(ports.homeDirectory), ...projectFixtureEntries(ports.homeDirectory)].find(entry => entry.definition.manifest.plugin_uuid === pluginId);
+  return pluginId => [...projectPluginEntries(ports.homeDirectory, ports.homeDirectory ? undefined : ports.store.path), ...projectFixtureEntries(ports.homeDirectory)].find(entry => entry.definition.manifest.plugin_uuid === pluginId);
 }
 
 /** Whether the instance's Runtime holds this installation (its lifecycle is the instance's to recover), not a start refused before installing. */
@@ -437,8 +493,8 @@ function instanceObservers(platform: PluginPlatform, ports: ProjectPluginPorts, 
  * executed inside the Home's single confined ExtensionHost (`113-5 ②`, `SLIM-07` / `C-10`). Independent companions start together
  * so their Artifact inputs and outputs can connect; browsing roots come from current-project settings capabilities.
  */
-function projectPluginEntries(homeDirectory?: string): PluginPlatformEntry[] {
+function projectPluginEntries(homeDirectory?: string, standaloneScopeKey?: string): PluginPlatformEntry[] {
   return projectRuntimeDeclarations().map(entry => ({
-    ...registeredNativePlugin(entry, homeDirectory),
+    ...registeredNativePlugin(entry, homeDirectory, standaloneScopeKey),
   }));
 }

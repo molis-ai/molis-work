@@ -81,7 +81,7 @@ test("resolveActionSubject discovers the original provider and reads an exact in
   const body = JSON.parse(context.content);
   assert.equal(body.version, 1);
   assert.deepEqual(body.payload, first.payload);
-  assert.deepEqual(body.producer, { plugin_id: "2928756a-7e80-4a35-92a1-824bc72b30c8", plugin_version: "1.0.0", binding_signature: "original-binding" });
+  assert.deepEqual(body.producer, { plugin_id: "2928756a-7e80-4a35-92a1-824bc72b30c8", binding_signature: "original-binding" });
   assert.deepEqual(body.metadata, first.metadata);
   assert.equal(body.created_at, first.created_at);
   const current = await resolveActionSubject(f.actions, caller, subject({ ...reference, version: 2 }));

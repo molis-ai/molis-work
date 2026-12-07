@@ -95,7 +95,12 @@ export function knowledgeCardSource(card: KnowledgeCardRecord): KnowledgeSource 
  * lists them but whose complete pass the index does not hold yet (an emptied index after a Home restore or a rebuild, a first
  * pass that has not finished, a pass that failed): a card from one of them is neither removed nor marked missing.
  */
-export interface KnowledgeCatalogSnapshot { pieces: KnowledgePiece[]; unsettled: ReadonlySet<string> }
+export interface KnowledgeCatalogSnapshot {
+  pieces: KnowledgePiece[];
+  unsettled: ReadonlySet<string>;
+  /** Same-pass owner state check reusing this catalog snapshot's discovered directory views (still live-invokes owner state actions, C-09). */
+  sourceState?(source: KnowledgeSource, subject: ActionSubject): Promise<KnowledgeSourceState>;
+}
 
 export interface KnowledgeOrganizerOptions {
   store: KnowledgeCardStorePort;
@@ -219,8 +224,8 @@ export class KnowledgeOrganizer {
       do {
         this.again.delete(projectId);
         try {
-          await this.reconcile(projectId);
-          if (!controller.signal.aborted) await this.organizePending(projectId, controller.signal);
+          const initialCatalog = await this.reconcilePass(projectId);
+          if (!controller.signal.aborted) await this.organizePending(projectId, controller.signal, initialCatalog ?? undefined);
         } catch (error) {
           if (controller.signal.aborted) return;
           this.options.onError?.(error, "knowledge.organize");
@@ -238,10 +243,14 @@ export class KnowledgeOrganizer {
    * kept it back. A source not completely listed now says nothing about what left it, so its cards stay as they are.
    */
   async reconcile(projectId: string): Promise<void> {
-    if (this.closed || this.removed.has(projectId)) return;
+    await this.reconcilePass(projectId);
+  }
+
+  private async reconcilePass(projectId: string): Promise<KnowledgeCatalogSnapshot | null> {
+    if (this.closed || this.removed.has(projectId)) return null;
     const store = this.options.store;
     const catalog = await this.options.catalog(projectId);
-    if (!catalog || this.closed || this.removed.has(projectId)) return;
+    if (!catalog || this.closed || this.removed.has(projectId)) return null;
     const { pieces, unsettled } = catalog;
     const cards = new Map(store.list(projectId).map(card => [keyOf(card.subject), card]));
     // The search index inserts sources concurrently. Its row order is not a stable order for new card IDs.
@@ -255,15 +264,18 @@ export class KnowledgeOrganizer {
       const next = card ? cardSeen(card, piece) : cardFor(projectId, piece);
       if (!card || !sameFields(card, next)) store.put(next);
     }
+    let yielded = false;
     for (const card of cards.values()) {
       if (unsettled.has(card.source_key)) continue;
-      const state = await this.state(projectId, knowledgeCardSource(card), card.subject);
-      if (this.closed || this.removed.has(projectId)) return;
+      yielded = true;
+      const state = await this.state(projectId, knowledgeCardSource(card), card.subject, catalog);
+      if (this.closed || this.removed.has(projectId)) return null;
       const current = store.get(projectId, card.subject);
       if (!current || current.source_key !== card.source_key) continue;
       if (state === "deleted" || state === undefined && !current.edited.length && !current.excluded) store.remove(projectId, card.subject);
       else if (current.state !== "missing") store.put({ ...current, state: "missing" });
     }
+    return yielded ? null : catalog;
   }
 
   /**
@@ -307,19 +319,25 @@ export class KnowledgeOrganizer {
     await Promise.allSettled([...this.running.values()]);
   }
 
-  private async organizePending(projectId: string, signal: AbortSignal): Promise<void> {
+  private async organizePending(projectId: string, signal: AbortSignal, initialCatalog?: KnowledgeCatalogSnapshot): Promise<void> {
     const writer = this.options.writer();
     if (!writer) return;
+    // Reuse the immediately preceding catalog snapshot only across zero-yield transitions (reconcile -> card 0, skipped cards,
+    // or a post-writer fresh catalog when no external state query yielded after it); always refresh after every `writer()` call (C-09).
+    let currentCatalog: KnowledgeCatalogSnapshot | null | undefined = initialCatalog;
+    const getCatalog = async () => currentCatalog !== undefined ? currentCatalog : (currentCatalog = await this.options.catalog(projectId));
     // A piece kept from agents waits: its text goes to no model until the person lets agents have it again.
     for (const queued of this.options.store.list(projectId).filter(card => card.state === "pending" && !card.excluded)) {
       if (signal.aborted) return;
-      const piece = (await this.options.catalog(projectId))?.pieces.find(item => keyOf(item.subject) === keyOf(queued.subject));
+      const catalog = await getCatalog();
       if (signal.aborted) return;
+      const piece = catalog?.pieces.find(item => keyOf(item.subject) === keyOf(queued.subject));
       const waiting = this.options.store.get(projectId, queued.subject);
       if (!waiting || waiting.excluded || waiting.state !== "pending" || !piece || piece.revision !== waiting.revision || bare(piece)) continue;
-      const state = await this.state(projectId, knowledgeCardSource(waiting), waiting.subject);
+      const state = await this.state(projectId, knowledgeCardSource(waiting), waiting.subject, catalog);
       if (signal.aborted || this.closed || this.removed.has(projectId)) return;
       if (state !== undefined && state !== "active") {
+        currentCatalog = undefined;
         piece.assertCurrent?.();
         const current = this.options.store.get(projectId, waiting.subject);
         if (current?.revision === waiting.revision && current.state === "pending") this.options.store.put({ ...current, state: "missing" });
@@ -334,16 +352,21 @@ export class KnowledgeOrganizer {
         return;
       }
       this.options.store.addUsage(projectId, this.day(), { pieces: 1, chars: input.text.length });
+      currentCatalog = undefined;
       const outcome = await writer(input, signal, () => { signal.throwIfAborted(); piece.assertCurrent?.(); }).then(draft => ({ draft }), (error: unknown) => ({ error }));
       if (signal.aborted) return;
       // Refresh availability and revision, then fence the original source before any success or failure record.
-      const fresh = (await this.options.catalog(projectId))?.pieces.find(item => keyOf(item.subject) === keyOf(piece.subject));
+      const freshCatalog = await this.options.catalog(projectId);
       if (signal.aborted) return;
+      const fresh = freshCatalog?.pieces.find(item => keyOf(item.subject) === keyOf(piece.subject));
       piece.assertCurrent?.();
-      if (!fresh || fresh.source_key !== piece.source_key || fresh.revision !== piece.revision || fresh.content_policy !== piece.content_policy) continue;
+      if (!fresh || fresh.source_key !== piece.source_key || fresh.revision !== piece.revision || fresh.content_policy !== piece.content_policy) {
+        currentCatalog = freshCatalog;
+        continue;
+      }
       fresh.assertCurrent?.();
       // The owner may have archived or removed the subject while the model wrote: then this draft is for nothing.
-      const finalState = await this.state(projectId, knowledgeCardSource(waiting), waiting.subject);
+      const finalState = await this.state(projectId, knowledgeCardSource(waiting), waiting.subject, freshCatalog);
       if (signal.aborted || this.closed || this.removed.has(projectId)) return;
       if (finalState !== undefined && finalState !== "active") continue;
       piece.assertCurrent?.();
@@ -353,12 +376,19 @@ export class KnowledgeOrganizer {
       if (!now || now.revision !== waiting.revision || now.state !== "pending" || now.excluded) continue;
       this.options.store.put("draft" in outcome ? cardOrganized(now, input, outcome.draft, this.clock().toISOString())
         : { ...now, state: "failed", error: reasonOf(outcome.error) });
+      // Carry `freshCatalog` into the next card only when `finalState` returned `undefined` without awaiting an external owner query.
+      if (finalState === undefined && (!this.options.sourceState || Boolean(freshCatalog?.sourceState))) currentCatalog = freshCatalog;
     }
   }
 
-  private async state(projectId: string, source: KnowledgeSource, subject: ActionSubject): Promise<KnowledgeSourceState> {
-    if (!this.options.sourceState) return undefined;
-    try { return await this.options.sourceState(projectId, source, subject); }
+  private async state(projectId: string, source: KnowledgeSource, subject: ActionSubject, catalog?: KnowledgeCatalogSnapshot | null): Promise<KnowledgeSourceState> {
+    const check = catalog?.sourceState
+      ? () => catalog.sourceState!(source, subject)
+      : this.options.sourceState
+        ? () => this.options.sourceState!(projectId, source, subject)
+        : undefined;
+    if (!check) return undefined;
+    try { return await check(); }
     catch (error) {
       if (error instanceof Error && error.name === "AbortError") throw error;
       this.options.onError?.(error, "knowledge.source_state");

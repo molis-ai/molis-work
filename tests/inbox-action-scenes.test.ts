@@ -585,9 +585,14 @@ test("BRC-05 Inbox and Feed HTTP candidate catalogs do the same full reads at ei
 
   // A regression inside the batch could keep the owner call count at one. Make an additional real discovery and prove the budget rejects it.
   const batch = ActionService.prototype.discoverScenesFor;
+  const batchAsync = ActionService.prototype.discoverScenesForAsync;
   const extra = t.mock.method(ActionService.prototype, "discoverScenesFor", function (this: ActionService, ...args: Parameters<typeof batch>) {
     this.discover(args[0]);
     return batch.apply(this, args);
+  });
+  const extraAsync = t.mock.method(ActionService.prototype, "discoverScenesForAsync", async function (this: ActionService, ...args: Parameters<typeof batchAsync>) {
+    await this.discoverAsync(args[0]);
+    return batchAsync.apply(this, args);
   });
   try {
     env.TYPESAFE_API_KEY = "fixture-only";
@@ -597,7 +602,7 @@ test("BRC-05 Inbox and Feed HTTP candidate catalogs do the same full reads at ei
     assert.deepEqual(body.choices.map(choice => choice.reference), [incompatible, feedRef]);
     t.diagnostic(JSON.stringify({ extraDiscovery: counts.discover, sceneCalls: counts.sceneCalls }));
     assert.throws(() => assertSceneCandidateBudget(counts, false, 2), /Kernel directory projections per audience/);
-  } finally { extra.mock.restore(); }
+  } finally { extra.mock.restore(); extraAsync.mock.restore(); }
 });
 
 test("F-plugins-rest-w2-02: disabling Feed degrades Inbox list/search/events cleanly and converts reopen refusal to inbox.invalid", async () => {

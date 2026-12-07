@@ -22,13 +22,14 @@ export const inboxNextScene: ActionSceneDefinition = {
 
 export interface InboxJudgmentSubject {
   entry_key: string; revision: number; status: string; content: string;
+  readonly staging_id?: string;
 }
 export interface InboxScenePorts {
   projectId: string;
   binding(): ActionSceneBinding | null;
   save(context: ActionSceneExecutionContext, binding: ActionSceneBinding, options?: ActionSceneConfigureOptions): void | Promise<void>;
   /** Reads what the callbacks of one run see: the entry and the text of the item it points at, both from the run that started them. */
-  resolve(entryKey: string): InboxJudgmentSubject;
+  resolve(entryKey: string, stagingId?: string): InboxJudgmentSubject;
   record(context: ActionSceneExecutionContext, subject: InboxJudgmentSubject, binding: ActionSceneBinding, result: { status: "ok" | "needs_review"; suggested_behavior_ids: string[]; error_code?: string }): JudgmentRecord | Promise<JudgmentRecord>;
 }
 
@@ -42,7 +43,7 @@ export function createInboxSceneHandler(ports: InboxScenePorts): ActionSceneHand
   const checkedSubject = (state: unknown) => {
     const subject = state as InboxJudgmentSubject;
     // The entry must still be there to record against; how it changed meanwhile does not matter here.
-    ports.resolve(subject.entry_key);
+    ports.resolve(subject.entry_key, subject.staging_id);
     return subject;
   };
   return {

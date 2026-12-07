@@ -807,7 +807,7 @@ S 片：再加每个约束一个拒绝用例，PR 列出留下的检查和理由
 
 **过渡计数（用户 2026-11-08 定，[决定 29](../post-anticorruption-roadmap/reference/decisions.md#decision-29)）：** 拆分后新旧写法要并存到第 57 批之前，所以提前加一道只许减少的计数。它是第 05 批的一片，单独一个 PR，排在 #1926 之后（两边都改 `scripts/check-health-gates.mjs`、`tooling/gates/README.md`）。
 
-- 数什么，两项：处理器输入上的 `as`，范围和下面 N22-G 第一条相同；定义处手写的输入类型，即 `createActionDefinition` 的第一个类型参数，或转交给它的包装函数的类型参数，不是 `InferActionInput` 的（用户 2026-11-08 定）。包装的判定、数字和看不到的写法在 [`tooling/gates/README.md`](../../tooling/gates/README.md#按文件计数只许减少的项)。
+- 数什么，两项：处理器输入上的 `as`，范围和下面 N22-G 第一条相同；定义处手写的输入类型，即 `createActionDefinition` 的第一个类型参数，或转交给它的包装函数的类型参数，不是 `InferActionInput` 的（用户 2026-11-08 定）。包装的判定、数字和看不到的写法原记于 `tooling/gates/README.md`「按文件计数、只许减少的项」（该计数门禁已随 `113-2` 退役，现行护栏见 [tooling/gates/README.md](../../tooling/gates/README.md)）。
 - 按文件计数，对照 merge-base 只许减少，新文件从 0 开始，测试不数。
 - N22-G 开绝对门禁时删掉。
 

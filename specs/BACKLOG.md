@@ -52,6 +52,8 @@
 
 [BL-plugin-library-recursive-query](backlog/BL-plugin-library-recursive-query.md) 记把递归查询照拒（S-59）从项目库扩到插件自己的 Home 库与分区库，所有插件同一条。
 
+第 113 批收口完成后集中优化波的架构清理项见 [BL-post113-giant-unit-refactor-and-pr-advisory](backlog/BL-post113-giant-unit-refactor-and-pr-advisory.md)（巨型类与超长客户端函数拆分及非阻断 PR 增量提醒）、[BL-post113-local-host-slimming-and-narrow-exports](backlog/BL-post113-local-host-slimming-and-narrow-exports.md)（`apps/local-host` 瘦身与拆 `export *` 窄入口）及 [BL-post113-platform-plugin-names-and-reload-cleanup](backlog/BL-post113-platform-plugin-names-and-reload-cleanup.md)（清零剩余平台点名插件与工作台非语言切换 `location.reload()` 改局部刷新）。
+
 ### 状态与状态机
 
 
@@ -69,7 +71,7 @@
 
 ### 翻译与界面用词
 
-第 16、56 批按贡献与合同逐项处理。
+第 16、56 批按贡献与合同逐项处理。第 113 批收口完成后集中优化波的文案审计清零（`audit-ui-copy --strict`、`en.json` `round`→`turn`）与未引用词条清理见 [BL-post113-ui-copy-audit-and-i18n-hygiene](backlog/BL-post113-ui-copy-audit-and-i18n-hygiene.md)。
 
 
 ### 首屏加载与资源
@@ -97,3 +99,5 @@ Memory P0 已随 [#2020](https://github.com/molis-ai/molis-work/pull/2020) 合�
 工程验证与排期由碰到它的批次主会话接续。产品体验仍由各自的主人验收。
 
 [BL-installed-plugin-mac-fixtures](backlog/BL-installed-plugin-mac-fixtures.md) 记 macOS 安装插件用例的动作网关与重启调度夹具问题。
+
+第 113 批收口完成后集中优化波的工程与测试治理项见 [BL-post113-floating-promises-cross-package-gate](backlog/BL-post113-floating-promises-cross-package-gate.md)（构建后跨包 `noFloatingPromises` 清理与盲区收口）、[BL-post113-ratchet-tail-zeroing-and-gate-slimming](backlog/BL-post113-ratchet-tail-zeroing-and-gate-slimming.md)（近零代码长尾清零与 `scripts/gates/` 过渡脚本收拢）及 [BL-post113-test-hygiene-typecheck-and-ts-strictness](backlog/BL-post113-test-hygiene-typecheck-and-ts-strictness.md)（`tests/` 类型报错、深导入、慢等待、碎片文件、动作输入推导与 TS 严格编译选项评估）。

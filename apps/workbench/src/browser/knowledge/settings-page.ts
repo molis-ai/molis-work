@@ -1,4 +1,5 @@
 import type { KnowledgeCardRecord, KnowledgeCardsResponse, KnowledgeOrganizeResponse, KnowledgeReadReceipt, KnowledgeReceiptsResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { subscribeShellEvents } from "../shell-event-stream.js";
 import { badge, el, readerOf, request, stateOf, subjectKey, when } from "./common.js";
 import { renderDetail, type KnowledgeDetailHost } from "./detail.js";
 import { drawQuota, drawReceipts, pageNotices } from "./settings-parts.js";
@@ -6,7 +7,6 @@ import { drawQuota, drawReceipts, pageNotices } from "./settings-parts.js";
 const uiText = globalThis.t;
 
 type Overview = KnowledgeCardsResponse & { recent: KnowledgeReceiptsResponse };
-const POLL_MS = 4_000;
 const BACKEND_STATES = ["pending", "ready", "listed", "failed", "over_quota", "missing"];
 /** Waiting for organizing; a piece kept from agents waits for nothing (its text goes to no model). */
 const waiting = (card: KnowledgeCardRecord) => card.state === "pending" && !card.excluded;
@@ -42,7 +42,7 @@ export function bindKnowledgeSettings(root: HTMLElement): void {
   const list = $("[data-knowledge-list]");
   const stateFilter = $<HTMLSelectElement>("[data-knowledge-filter=state]");
   const queryFilter = $<HTMLInputElement>("[data-knowledge-filter=query]");
-  let cards: KnowledgeCardRecord[] = [], total = 0, recent: KnowledgeReadReceipt[] = [], open = "", timer = 0, modelReady = true, listing = false;
+  let cards: KnowledgeCardRecord[] = [], total = 0, recent: KnowledgeReadReceipt[] = [], open = "", modelReady = true, listing = false, stale = false, lost = false;
   const selected = new Set<string>();
 
   const api = <T>(path: string, body?: unknown) => request()<T>(base + path, body === undefined ? {} : { body, fallback: uiText.text("workbench.settings-page.that-did-not-finish") });
@@ -58,27 +58,42 @@ export function bindKnowledgeSettings(root: HTMLElement): void {
       errorBox.hidden = true;
       drawQuota(root, data.quota, data.quota.reached || cards.some(card => card.state === "over_quota"));
       drawList(); drawReceipts(root, recent, cards, data.recent.total);
-      schedule();
     });
   }
   /** Loads again as far as the person had loaded (a refresh does not fold the list back to its first page). */
   async function reload(): Promise<void> {
+    stale = false;
     const had = cards.length;
     if (!await load()) return;
     while (cards.length < Math.min(had, total)) if (!await load(true)) break;
   }
-  // While anything waits for organizing, or the project's sources are still being listed, the page looks again now and then; it
-  // stops once nothing does or the page is gone. An open card the person is writing in is not redrawn under them.
-  function schedule() {
-    clearTimeout(timer);
-    if (!listing && (!modelReady || !cards.some(waiting))) return;
-    timer = window.setTimeout(() => {
-      if (!root.isConnected) return;
-      if (document.hidden || (open && writing())) { schedule(); return; }
-      void reload().catch(() => schedule());
-    }, POLL_MS);
-  }
   const writing = () => { const detail = list.querySelector("[data-knowledge-detail]"); return !!detail && (detail.contains(document.activeElement) || detail.hasAttribute("data-knowledge-dirty")); };
+  // Event-driven updates via the single shell event stream + visibility catch-up (no fixed polling timer).
+  // An open card the person is writing in is not redrawn under them; a deferred refresh runs when they close it or return to the tab.
+  const refreshIfIdle = () => {
+    if (!root.isConnected) { stopEvents(); return; }
+    if (document.hidden || (open && writing())) { stale = true; return; }
+    void reload().catch(fail);
+  };
+  const stream = subscribeShellEvents({
+    frame(frame) {
+      if (frame.kind === "reset" || frame.kind === "platform" || (frame.kind === "invalidate" && (frame.partition_id === project || frame.partition_id === null))) refreshIfIdle();
+    },
+    status(state) {
+      if (state === "lost") lost = true;
+      else if (state === "open" && lost) { lost = false; refreshIfIdle(); }
+    },
+  });
+  const onVisible = () => {
+    if (!root.isConnected) { stopEvents(); return; }
+    if (!document.hidden && (stale || listing || (modelReady && cards.some(waiting)))) refreshIfIdle();
+  };
+  const stopEvents = () => {
+    stream.close();
+    document.removeEventListener("visibilitychange", onVisible);
+  };
+  document.addEventListener("visibilitychange", onVisible);
+  window.addEventListener("pagehide", stopEvents, { once: true });
   // The filters the page applies itself (changed, kept from agents, the words) look at every card, not only the loaded pages.
   const whole = async () => { while (cards.length < total) { const had = cards.length; if (!await load(true) || cards.length === had) break; } };
   const local = () => !!queryFilter.value.trim() || stateFilter.value === "changed" || stateFilter.value === "excluded";
@@ -117,7 +132,7 @@ export function bindKnowledgeSettings(root: HTMLElement): void {
     const title = el("button", "knowledge-title", card.title);
     title.type = "button";
     title.setAttribute("aria-expanded", String(open === key));
-    title.addEventListener("click", () => { open = open === key ? "" : key; drawList(); if (!open) schedule(); });
+    title.addEventListener("click", () => { open = open === key ? "" : key; drawList(); if (!open && stale) refreshIfIdle(); });
     const meta = el("div", "knowledge-meta");
     const state = stateOf(card);
     meta.append(badge(state.label, state.tone), el("span", "", card.plugin_title));
@@ -178,6 +193,7 @@ export function bindKnowledgeSettings(root: HTMLElement): void {
   });
   root.querySelectorAll<HTMLButtonElement>("[data-knowledge-batch-action]").forEach(control =>
     control.addEventListener("click", () => void batch(control.dataset.knowledgeBatchAction || "")));
+  root.querySelector<HTMLButtonElement>("[data-knowledge-refresh]")?.addEventListener("click", () => void reload().catch(fail));
   $("[data-knowledge-organize-all]").addEventListener("click", () => void organize(undefined));
   $("[data-knowledge-confirm]").addEventListener("click", () => void organize(undefined, true));
   void load().catch(fail);

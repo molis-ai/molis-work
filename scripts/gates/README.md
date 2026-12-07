@@ -3,7 +3,9 @@
 Status: current. This folder holds the implementation of the repository guardrails and of a few on-demand tools. What each
 guardrail guards, how to run it, the CI layout and the data files are in [tooling/gates/README.md](../../tooling/gates/README.md);
 this file says which module does what, what each refuses and how to change one. Since `113-2` (decision 70) every module here
-is an absolute check on the working tree: no merge-base comparison, no baseline, no allow-list that only shrinks.
+runs on the working tree alone: no merge-base comparison and no per-file count baseline (the only shrinking manifest is
+`tooling/gates/platform-plugin-names.json` for guardrail 7, checked against exact current counts in the working tree;
+`tooling/gates/table-owners.json` is checked in both directions).
 
 ## Entry points
 
@@ -28,7 +30,8 @@ Reads every record under `docs/system/security-invariants/` and fails when:
   (`tests/x.test.ts「first」「second」`), or a fragment does not occur in its file;
 - a test in the CI column is not run by CI: it must be named (or matched by a glob) in the root `package.json` scripts
   `test:security` or `test:contracts`, in `.github/workflows/ci.yml`, or be an entry of `tests/ci-product-subset.txt` that is
-  not in `tests/quarantine.json` (a subset list with a problem of its own counts for nothing);
+  not in `tests/quarantine.json` (a subset list with a problem of its own counts for nothing); a darwin-only fragment in the
+  CI column must be covered by a blocking `macos-*` job in `.github/workflows/ci.yml` (`test:security:macos` / `--with-macos-cases`);
 - a Rust test of the desktop crate (`apps/desktop/…/file.rs「fn_name」`) names no `#[test]` fn of that name in the file, or sits
   in the CI column while no blocking `ci.yml` job runs `node scripts/gates/native-checks.mjs rust` (which runs `cargo test`);
 - a `tests/security-invariants-*.test.ts` or `*.e2e.test.ts` file is named by no record;
@@ -114,7 +117,7 @@ All of these are steps of `pnpm boundary:check`, with no baseline and no excepti
 | `page-assets.mjs` (with `page-assets-measure.mjs`, `page-assets-baseline.mjs`, `page-assets-policy.mjs`) | `pnpm page-assets:check`: route and total payload sizes against `tooling/gates/page-asset-budgets.json` |
 | `first-screen.mjs` | First-screen bytes sampled over HTTP (`docs/cli-and-development.md`, "首屏字节") |
 | `spec-coverage.mjs` | Read by `node scripts/check-spec-coverage.mjs`; see below |
-| `package-inventory.mjs` | `--table` prints the machine columns of the package inventory in `docs/system/PACKAGE-BOUNDARIES.md` §7 |
+| `package-inventory.mjs` | `--table` prints the machine columns of the package inventory in `docs/system/PACKAGE-BOUNDARIES.md` §7; `--check` verifies the committed table against the code |
 | `assembly.mjs` | The files outside a built-in plugin's package that name it, used by `tests/plugin-registry-generation.test.ts` to prove a new plugin is named nowhere outside its package; not a health gate |
 
 ### Spec acceptance IDs (`spec-coverage.mjs`, report only)

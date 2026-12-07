@@ -1463,7 +1463,7 @@ PF-16 的现行消费者是 Placement 描述、灵光和其他关联原件的界
 
 ### 第 113 批现行服务连接与项目目录验收
 
-第 10 片真实模型配置拒绝了直接传入密钥，旧测试仍匹配退役页名 Connectors。QEA-185 对当前 Host 错误码和「设置 › 服务连接」精确匹配，保留原有供应商、密钥与实际推理读回。第 20 片的 Coding 已列出真实目录内容，`coding.files.working` 已显示「项目目录」。QEA-186 保留真文件、固定快照、Diff 和 Git 的原验收，匹配现行标签。Cognia 同片的首轮超时按原 25 秒用例重试通过。[模型设置](../../apps/local-host/src/model-configuration.ts#L59) · [第 10 片](https://github.com/molis-ai/molis-work/actions/runs/44300274321/job/134787904192) · [第 20 片](https://github.com/molis-ai/molis-work/actions/runs/44300274321/job/134787904551)
+第 10 片真实模型配置拒绝了直接传入密钥，旧测试仍匹配退役页名 Connectors。QEA-185 对当前 Host 错误码和「设置 › 服务连接」精确匹配，保留原有供应商、密钥与实际推理读回。第 20 片的 Coding 已列出真实目录内容，`coding.files.working` 已显示「项目目录」。QEA-186 保留真文件、固定快照、Diff 和 Git 的原验收，匹配现行标签。Cognia 同片的首轮超时按原 25 秒用例重试通过。模型设置（`apps/local-host/src/model-configuration.ts`，已删除） · [第 10 片](https://github.com/molis-ai/molis-work/actions/runs/44300274321/job/134787904192) · [第 20 片](https://github.com/molis-ai/molis-work/actions/runs/44300274321/job/134787904551)
 
 上述改动在独立工作树跑过实际 Coding 的两条浏览器路径和 Jelly 的 12 项模型配置及归属测试。QEA-184 同一隔离 Home 的灵光、Pages、目标与两项目置物架全路径也通过。日志 `quality-audit-b113-{coding-fixed,jelly-fixed,repro-fixed}.log`。
 

@@ -25,7 +25,7 @@
 | 验收 | 路径与证据 |
 | --- | --- |
 | B35-R1、R2、R3 | 工作台「外部会话 → 开始整理」、新建项目、项目级 HTTP 引导。断言原文、时间、来源与实际采用位置，覆盖撤权再开、晚到答复、部分读取失败及跨引导去重。用例见 [浏览器入口](../../tests/context-onboarding-sessions.e2e.test.ts)、[新建项目](../../tests/context-onboarding-blank.e2e.test.ts)和 [宿主回归](../../tests/context-onboarding-sessions.test.ts)。 |
-| B35-R4、R5、R6 | 助理的文档和图片随引用回读。验证 v1 库落下的文档引用、真正重启后的原件字节、删项目后共享附件保留及沙箱每轮一次读图。用例见 [附件权限](../../tests/security-invariants-conversation-attachments.test.ts)、[重启](../../tests/assistant-image-restart-http.test.ts)、[侧栏](../../tests/assistant-open-object.e2e.test.ts)、[删项目](../../tests/project-deletion-assistant.test.ts)和 [沙箱](../../tests/plugin-sandbox.test.ts)。 |
+| B35-R4、R5、R6 | 助理的文档和图片随引用回读。验证 v1 库落下的文档引用、真正重启后的原件字节、删项目后共享附件保留及沙箱每轮一次读图。用例见 [附件权限](../../tests/security-invariants-conversation-attachments.test.ts)、[重启](../../tests/assistant-image-restart-http.test.ts)、[侧栏](../../tests/assistant-open-object.e2e.test.ts)、[删项目](../../tests/project-deletion-assistant.test.ts)和沙箱（`tests/plugin-sandbox.test.ts`，已删除）。 |
 | Coding A1～A3、B35-R7 | 实际 `/init` 经审查写入。项目和个人命令的预览及模型输入逐字对照。实际粘贴、拖放、切换模型或只发文字，核对 Agent Host 请求及回读的两张图。见 [命令](../../tests/coding-commands.e2e.test.ts)、[图片](../../tests/coding-images.e2e.test.ts)、[重启](../../tests/coding-images-http.test.ts)。 |
 | Coding A4、B35-R8 | 实装 TypeScript Language Server 5.1.3 与 TypeScript 5.9.3。在宿主上通过新旧文本对比查到 TS2322，格式化成功，下一次干净改动显示通过。缺工具、启动失败、迟到旧诊断和审查卡最终写盘由 [工具识别](../../tests/code-intelligence-readiness.test.ts)、[诊断](../../tests/code-intelligence-write-check.test.ts)和 [文件审查](../../tests/coding-review-card.test.ts)覆盖。 |
 

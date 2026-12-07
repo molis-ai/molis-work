@@ -31,7 +31,7 @@ A 段（路线书第 14 批）的合同写到字段级，在 [A 段合同设计�
 | [typeface.ts](../../packages/design-system/src/typeface.ts) | 系统字族列表、离线字体声明、角色字重/字号/字距与后备，成为字体方案/资源数据 | 保留基于已解析字体角色的 CSS 输出；字体路径与实际字节读取由 Host 资源适配器负责，删除写死的字体值与终层默认覆盖 |
 | [palette.ts](../../packages/design-system/src/palette.ts) | 面、字色、操作/状态、形状、抬升和动效值，成为 Soft Workbench/Folio 皮肤文件 | 组件仍使用受支持的语义变量；令牌渲染读已解析定义，不保留第二份常量表 |
 | [visual-foundation.ts](../../packages/design-system/src/visual-foundation.ts)、[page-assets.ts](../../apps/workbench/src/page-assets.ts) | 现行风格的值与可定制规则归皮肤/共同规格 | 保留一次结构、响应式、交互与可访问性样式；收敛多套旧皮肤和重复 Coss/Primitive/Typeface/终层拼接，不追加另一张完整主题表 |
-| [plugin-components.ts](../../packages/design-system/src/plugin-components.ts)、[原语目录](../../packages/design-system/src/primitives/catalog.ts) | 名称/说明的消息引用、分组、能力、状态/变体、可定制属性与标本描述，归同一个共同规格文件 | 保留组件 kind 到真实实现、标本操作到可信函数的绑定；Builder 的组件列表由文件投影，不再单独维护元数据数组 |
+| `packages/design-system/src/plugin-components.ts`（已删除）、[原语目录](../../packages/design-system/src/primitives/catalog.ts) | 名称/说明的消息引用、分组、能力、状态/变体、可定制属性与标本描述，归同一个共同规格文件 | 保留组件 kind 到真实实现、标本操作到可信函数的绑定；Builder 的组件列表由文件投影，不再单独维护元数据数组 |
 | [i18n.ts](../../apps/workbench/src/i18n.ts)、[起草时的 EN 词典](https://github.com/molis-ai/molis-work/blob/9da1808334da/apps/workbench/src/i18n/en.ts) | 中文/英文文案改为按主人组织的语言 JSON | 语言匹配、完整消息参数处理与格式化成为 SDK 纯工具；Host 保留请求级语言上下文，Workbench 使用可更新文字绑定，删除集中 import 词典与中文原文查表 |
 | [preferences.ts](../../packages/design-system/src/preferences.ts)、[语言路由](../../apps/local-host/src/web-server.ts) | Home 级皮肤/字体选择单独保存；设备明暗/密度/终端偏好保留；语言偏好仍属入口 | 替换为读取同一快照的启动与更新控制器；语言切换改为更新偏好及当前 DOM，保留无 JS 的站内跳转入口，正常有 JS 路径不跳转 |
 
@@ -281,7 +281,7 @@ Host 尚未启动时，原生启动/恢复提示读取随发行物从同一 owne
 - `PLUGIN_COMPONENTS` 的目录投影改由共同规格文件产生，名称/说明来自消息引用；共同规格增加组件就同时更新标准板和候选板，真实 renderer 仍校验该 kind 有实现。
 - Host 在设计、体验、界面和复查输入中提供准确规格版本、可用角色/字体与当前预览组合。更新挂载章节（旧 `skill.ts` 已删），不能只在未被读取的手册末尾添规则；控制正文大小，重用资料引用，不把整份所有皮肤/语言库塞进 prompt。资料引用必须由现有读取/挂载工具兑现，裸本机路径不是模型已取得正文的证明；需要的定义投影及校验结果在当前运行中实际可读。
 - 生成结果只记录布局、组件、语义与插件自己的语言资源；共有文案归平台。代码阶段只能使用公开 SDK/合同，禁止生成私有包 import、硬编码外观和第二套翻译运行时。
-- [生成插件渲染器](../../packages/design-system/src/plugin-component-client.ts) 接收 `UiEnvironmentClient`，固定按钮/错误/日期/状态改为共有消息，生成标题/提交名/列名使用插件 TextRef。保存业务输入和 selection，更新绑定而非重建 `.pc-view`。
+- 生成插件渲染器（`packages/design-system/src/plugin-component-client.ts`，已删除）接收 `UiEnvironmentClient`，固定按钮/错误/日期/状态改为共有消息，生成标题/提交名/列名使用插件 TextRef。保存业务输入和 selection，更新绑定而非重建 `.pc-view`。
 - 扩展现有设计校验与 浏览器验收（旧 `browser.ts` 已删） 的环境参数，使它读取实际文件组合。现行验收直接写 `data-resolved-theme`，需要改为调用同一个 prepare/apply 接口，避免检验绕过真正的字体/语言加载。
 
 ### 7.3 已安装生成插件与存量文字

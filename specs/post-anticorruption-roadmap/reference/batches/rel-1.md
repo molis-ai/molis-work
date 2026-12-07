@@ -16,8 +16,10 @@
 - **阶段／类型**：发行；产品线（发布、外部凭据与合规）
 - **需求来源**：[C 端就绪 M1][CEND]、[服务接入 §8.1][ASC]、[产品建议 A1～5][P]
 - **前置／待决**：开工由用户定（[发行批总则](../release-batch.md#release-batch)），不等任何开发批，外部等待可随时先行启动；**2026-11-25 用户已拍板结清原待决第 18 项（M1 外部服务快慢分流）及公证 `.p8` API 密钥＋细粒度 GitHub App 选型**，仅剩发布法律主体名称与 Google CASA 付费意愿由用户在实际提审时定夺
-- **可并行项**：与 [REL-2](rel-2.md)～[REL-4](rel-4.md) 互不等待
+- **可并行项**：与全部开发批及 [REL-2](rel-2.md)～[REL-4](rel-4.md) 互不等待（零代码外部筹备随时可开，Wave 0 即可推进）
 - **UI 要求**：无新增界面（正式授权沿 `13`／`62-1B` 既有连接页与三语提示；`62-1B` 现为 [`124-2`](124.md#batch-124-item-2)）
+- **粒度**（[决定 86](../decisions.md#decision-86)）：拆为 **2 个互不重叠的独立小 PR**——① **`REL-1-1..1-4`**（Mode S / Ops，零业务代码：仅改 `docs/releases/` 隐私/条款草稿与凭据准备清单）；② **`REL-1-5`**（Mode L，独立代码小 PR：仅拆公开 `@molis-ai/molis-work-plugin-sdk` 发布面并清零 31 处跨层引用，严禁与运营文档混打一个 PR）。
+- **Decision 86 预评估摘要**（[决定 86](../decisions.md#decision-86)）：切片为 `REL-1-1..1-4`（Mode S / Ops，零代码、`docs/releases/` 独占，Wave 0 立即可开）∥ `REL-1-5`（Mode L / T0→T1，对外发布公开 SDK 前独立小 PR，独占 `packages/plugin-sdk` 与新仓内私有共享包，避开 `113`/活跃插件 Hub 改动）。**开工前仍须基于当时 `origin/main` 实查执行 Step-0 批前拆解与模式评估。**
 
 | 交付项 | 做什么、产出什么 | 该项前置 |
 | --- | --- | --- |
@@ -46,7 +48,7 @@
 把下面整段复制给执行这一批的会话。
 
 ```text
-你在 Molis Work 仓库里推进发行批 REL-1「外部资格与凭据」。照 specs/post-anticorruption-roadmap/reference/batch-runbook.md 从头做到尾：全批一个 PR，由你这个主会话自己写、派评审、入合并队列，并在合入前做收尾五问、清理和需求映射与依赖图的更新。交付、前置、可并行项和界面要求以本批文件 specs/post-anticorruption-roadmap/reference/batches/rel-1.md 为准；它和这段对不上时以它为准，并顺手改正这段。完成程度按每项交付写的来，不停在方案、原型或几个样例，也不自行降级。
+你在 Molis Work 仓库里推进发行批 REL-1「外部资格与凭据」。照 specs/post-anticorruption-roadmap/reference/batch-runbook.md 推进，开工前先过决定 86 Step-0 批前拆解与模式评估：按决定 86 将 `REL-1-1..1-4`（Mode S / Ops 零代码文档与凭据准备小 PR）与 `REL-1-5`（Mode L 公开 SDK 净身拆分独立代码小 PR）严格分开提交，绝不把文档与核心包拆分捆成大 PR。交付、前置、可并行项和界面要求以本批文件 specs/post-anticorruption-roadmap/reference/batches/rel-1.md 为准；它和这段对不上时以它为准，并顺手改正这段。完成程度按每项交付写的来，不停在方案、原型或几个样例，也不自行降级。
 
 发行批：我没明确说这一批开工之前，只做只读核查、文档起草和准备步骤（手册「发行批」）。发行用的配置只改 26-9 收拢的那一份发行配置，不在业务代码里另写；要改 CI 工作流、动凭据或真实账号，先问我。
 

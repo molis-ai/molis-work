@@ -1,26 +1,30 @@
 # Parallel development: sessions, worktrees and subagents
 
-Status: current (Decision 85, 2026-12-06). Multiple people and agents work on this repository on the same machine at the same time. This guide defines the **High-Efficiency Parallel Operating Model** — Wave 0 contract freeze, file-disjoint parallel lanes, stacked branches, cohesive PRs, tiered local/CI testing (`T0`/`T1`/`T2`), physical test isolation, and zero-ceremony execution. `AGENTS.md` ("Collaboration" and "Build and test") points here; sections 5–8 hold the build, test, machine-slot and baseline rules it cites.
+Status: current ([Decisions 85](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-85) & [86](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-86), 2026-12-06). Multiple people and agents work on this repository on the same machine at the same time. This guide defines the **High-Efficiency Parallel Operating Model** — Mandatory Step-0 Pre-Batch Slicing & Mode Evaluation, thin Wave-0 contract/hub-splitting unblocks, **per-plugin and per-feature independent small PRs** (strictly forbidding mega multi-plugin / multi-feature PRs), single-owner stacked lanes on coupled hubs, tiered local/CI testing (`T0`/`T1`/`T2`), physical test isolation, and zero-ceremony execution. `AGENTS.md` ("Collaboration" and "Build and test") points here; sections 5–8 hold the build, test, machine-slot and baseline rules it cites.
 
 Related: contract rules are in [CONTRACT-CHANGES.md](CONTRACT-CHANGES.md); package ownership is in [SSOT-MATRIX.md](../SSOT-MATRIX.md) and `.github/CODEOWNERS`; roadmap lane execution is in the [batch & lane runbook](../../specs/post-anticorruption-roadmap/reference/batch-runbook.md) and [execution rules](../../specs/post-anticorruption-roadmap/reference/execution-rules.md); guardrails live in [tooling/gates/README.md](../../tooling/gates/README.md) and [scripts/gates/README.md](../../scripts/gates/README.md).
 
-## 1. Pre-Start Development Mode Triage & 4-Layer Parallel Model (Before you start)
+## 1. Mandatory Pre-Batch Slicing & Mode Evaluation (Step 0) & 4-Layer Parallel Model
 
-### Pre-start 30-second triage (pick the right mode — never one-size-fits-all)
+### Step 0: Mandatory Pre-Batch Slicing & Mode Evaluation (Decision 86 — required before EVERY batch)
 
-Answer four questions in order before creating a branch or spawning agents:
+Before cutting any worktree or writing any code for a batch, inspect live `origin/main` and record four checks:
 
-1. **Touches `C-01..C-12`, `packages/storage`, `packages/kernel`, `@prologue/sdk` swap, CI/guardrails, or release?** → **Mode C**
-2. **Spans `>= 3` directory-disjoint plugins/services OR introduces shared cross-module contracts?** → **Mode P**
-3. **Multi-step sequential work inside 1 module/lane OR depends on an unmerged upstream branch?** → **Mode L**
-4. **Single-package bugfix, small feature, or copy tweak with no hub/contract change?** → **Mode S**
+1. **Small-PR slicing check**: Can this batch be split further by **single plugin** (`1 plugin = 1 clean independent small PR`) or **single independent feature** (`1 feature = 1 clean independent small PR`)? Never take a mixed mega-batch and ship one giant PR.
+2. **File-collision check**: Inspect real directories, hub files, and open PRs (`gh pr list --state open`) to separate 100% file-disjoint parallel small PRs from slices that share a coupled hub and must serialize/stack in one single-owner lane.
+3. **Wave-0 unblock check**: Does this wave need a thin `<200`-line contract or hub-splitting PR first (`W0-F` / `W0-P` / `W0-S`) so downstream small PRs never collide?
+4. **Mode & test-tier triage**: Assign each slice its exact development mode (`Mode S / L / P / C`, first match wins) and verification tier (`T0 / T1 / T2`):
+   - **Touches `C-01..C-12`, `packages/storage`, `packages/kernel`, `@prologue/sdk` swap, quiet cross-package structural refactors (`62-4B-2`), CI/guardrails, or release?** → **Mode C**
+   - **Spans `>= 3` directory-disjoint plugins/features OR introduces shared cross-module contracts?** → **Mode P**
+   - **Sequential focused small PRs inside 1 coupled hub lane (`plugin-studio/`, `coding/`, `assistant/*`, `ui-host/mainline/attention`, `apps/desktop/src-tauri` wiring, `home-backup.ts`) OR depends on an unmerged upstream branch?** → **Mode L**
+   - **Single-plugin upgrade, single independent small feature, bugfix, or copy tweak with no hub/contract change?** → **Mode S**
 
 | Mode | When to use | Execution & testing workflow |
 | --- | --- | --- |
-| **Mode S · Single-Spot Quick Fix** | Single-package bugfix, small feature, or copy tweak; no hub or contract change | 1 short-lived session, 1 worktree (`pnpm worktree:new`), 1 PR; T0 coding loop → single T1 → fast single-pass review. **No Swarm, no heavy design doc, no `full-suite`.** |
-| **Mode L · Single-Lane Deep / Stacked Delivery** | Multi-step sequential work in 1 module/lane, or work depending on an unmerged upstream branch | 1 cohesive lane branch with clean step-by-step commits (or stacked branch `--from lane/<upstream>`); **never split into 3–4 serial PRs queueing one after another**. T0 loop → single T1 → single-pass review. |
-| **Mode P · Wide Parallel Wave 0 + Multi-Lane / Swarm** | `>= 3` directory-disjoint plugins/services, or new shared cross-module contracts | 0.5-day thin `< 200`-line Wave 0 contract freeze first → file-disjoint parallel lanes/Swarm + Hub Ownership Lock (section 2) → independent T0/T1 + Merge Queue batching → stage gate integration (`57`/`76`/`90`). |
-| **Mode C · Core / Security / Engine Swap** | `C-01..C-12` boundaries, `packages/storage`, `packages/kernel`, `@prologue/sdk` swap, CI/guardrails, or release | Exclusive single-writer, user red-line approval upfront, real refusal tests, independent verifier, T2 `full-suite` for engine swaps, **zero unrelated product edits mixed in**. |
+| **Mode S · Independent Small PR** | Single-plugin upgrade, single independent small feature, bugfix, or copy tweak; no hub or contract change | 1 short-lived session, 1 worktree (`pnpm worktree:new`), 1 clean independent small PR; T0 coding loop → single T1 → fast single-pass review → Merge Queue batching. **No Swarm, no heavy design doc, no `full-suite`.** |
+| **Mode L · Single-Owner Hub / Stacked Small PRs** | Sequential focused small PRs inside 1 coupled hub lane, or work depending on an unmerged upstream branch | Single owner per coupled hub; keep each PR focused on 1 responsibility and stack cleanly (`pnpm worktree:new <b> --from lane/<a>`); **never edit the same coupled hub concurrently across sessions, and never bundle unrelated features into one giant PR**. T0 loop → single T1 per PR → single-pass review. |
+| **Mode P · Wide Parallel Wave 0 + Per-Plugin / Per-Feature Small PRs** | `>= 3` directory-disjoint plugins or independent features (e.g., 19 built-in plugins = 19 small PRs), or new shared cross-module contracts | Thin `<200`-line Wave 0 contract/hub-splitting PR first → parallel file-disjoint small PRs (writer subagents welcome) + Hub Ownership Lock (section 2) → independent T0/T1 + Merge Queue batching (`min=3, max=5` + `test-selection`) → non-blocking stage gate integration (`57`/`76`/`90`). **Never sweep 15–20 plugins in 1 mega-PR.** |
+| **Mode C · Core / Security / Engine Swap / Quiet Refactor** | `C-01..C-12` boundaries, `packages/storage`, `packages/kernel`, `@prologue/sdk` swap, quiet structural refactor (`62-4B-2`), CI/guardrails, or release | Exclusive single-writer, user red-line approval upfront, real refusal tests, independent verifier, T2 `full-suite` for engine swaps, **zero unrelated product edits mixed in**. |
 
 ### The 4-Layer Parallel Operating Model (Mode P)
 
@@ -64,7 +68,7 @@ Speed comes with five explicit trade-offs; every lane must obey the matching har
 | **Delayed implicit regression (nightly net)** | The introducing lane fixes any nightly `main` failure within **1 working day** (or quarantines it with owner and `<= 30`-day expiry). Changes involving dynamic imports, string-built routes, or runtime reflection must explicitly run affected consumer tests at T1 rather than relying blindly on static `affected-tests`. |
 | **Wave 0 contract blast radius** | Wave 0 PRs freeze only the minimal stable public outline (`< 200` lines of pure types/interfaces, carefully reviewed). Once parallel lanes start, evolve via **additive optional fields** — never casually rename or delete frozen fields mid-wave. |
 | **Merge Queue batching (`min=3`, `HEADGREEN`, 5 min wait)** | Never sit idle polling during the 5-minute batch window — switch immediately to the next lane or stacked branch. If a batch bisects on failure, inspect your own failure log before requeuing. Urgent `main`-red or security hotfixes may ask an admin to temporarily lower `min_entries_to_merge` to `1`. |
-| **Cohesive PR review depth** | Structure cohesive lane PRs as **clean step-by-step commits** (e.g., data/contract → logic → UI → isolated tests) — never one 2,000-line squash blob — so reviewers can inspect commit-by-commit against the 3 hard blockers. |
+| **Small-PR focus & commit discipline** | Keep every PR scoped to **1 plugin or 1 independent feature** (never a multi-plugin or multi-feature mega-PR), structured as clean ordered commits (data/contract → logic → UI → isolated tests) so single-pass review verifies the 3 hard blockers quickly. |
 | **Brittle-test anti-slippage** | Only modify or delete white-box brittle tests (hardcoded localized copy, exact counts, private DOM, pointless full-host boots). **Never weaken or delete `C-01..C-12` refusal assertions or public contract tests**, and explicitly list every modified/deleted brittle test and rationale in the PR body for review. |
 
 ## 2. Hub files (Strict Ownership Lock)
@@ -112,11 +116,12 @@ Rules when a Contract / Foundation PR must edit a hub:
 - **Curated product subset (`≤ 80` files) and quarantine.** `tests/ci-product-subset.txt` holds a curated high-signal set (`≤ 80` files: `tests/i18n.test.ts`, 3–5 golden browser smokes, and fast core/per-vertical contract tests). Flaky entries go into `tests/quarantine.json` with owner and expiry.
 - **Nightly full suite on `main`.** Runs every file nightly without early bail. Failures are owned by the introducing lane and fixed within one working day or quarantined with owner and expiry.
 
-## 4. Pull request size and cohesive slicing
+## 4. Pull request size and per-plugin / per-feature small PR slicing (Decision 86)
 
-- **One cohesive lane / domain = 1 PR.** Target 45–60 cohesive, file-disjoint PRs for a major roadmap phase rather than hundreds of tiny overlapping PRs.
-- **Parallel splits only — never serial sub-PR queues (Decision 85).** Split work into multiple PRs **only** when the directories are file-disjoint and can develop and merge concurrently. Sequential steps within one lane stay as clean ordered commits inside **one PR**, never 2–4 serial sub-PRs queueing one after another.
-- **No tail follow-up / quick-fix PRs.** Unless `main` is red or a `C-01..C-12` security defect exists, minor fixes, copy tweaks, and non-blocking review comments stay inside the lane PR or roll into that lane's next cohesive delivery.
+- **1 plugin = 1 clean independent small PR; 1 independent feature = 1 clean independent small PR.** With Merge Queue batching (`min=3, max=5`) and scoped `merge_group` `test-selection` active, independent small PRs merge fast with minimal review load and near-zero blast radius.
+- **Mega multi-plugin / multi-feature PRs are forbidden.** Never sweep 15–20 plugins in one PR (e.g., 19-plugin foundation upgrades and `SRV-2-B`/`5-A`/`6-B` run as 1 small PR per plugin), never mix cross-package structural refactors with runtime features (`62-4B-1` vs `62-4B-2`), and never bundle Rust + TS + CI guardrails into one PR (`127-4a/4b/4c`).
+- **Coupled hubs stay sequential/stacked inside one single-owner lane.** Work touching a shared coupled hub (`horizontal/plugin-studio/`, `plugins/native/coding/`, `apps/local-host/src/assistant/*`, `packages/ui-host` + `mainline` + `attention`, `apps/desktop/src-tauri` wiring, `apps/local-host/src/home-backup.ts`) is still split into single-responsibility small PRs, stacked cleanly inside one owner lane (`pnpm worktree:new <b> --from lane/<a>`) so concurrent PRs never collide.
+- **No aimless tail follow-up / quick-fix PRs.** Unless `main` is red or a `C-01..C-12` security defect exists, minor fixes, copy tweaks, and non-blocking review comments stay inside the current small PR rather than spawning extra tail PRs.
 
 ## 5. Builds, tests and the machine slot
 
@@ -138,10 +143,10 @@ Follow the strict **three-tier testing discipline (`T0` / `T1` / `T2`)** to elim
 
 ### 5.1 Subagents and concurrent agents
 
-- **Parallel writer subagents allowed on disjoint directories (Decision 85, superseding Decision 34).** An autonomous lane owner may spawn parallel writer subagents on **non-overlapping subdirectories** (for example, updating several independent plugins inside one lane) and land their combined work in one cohesive lane PR.
+- **Parallel writer subagents allowed on disjoint plugins/features (Decisions 85 & 86, superseding Decision 34).** Spawn parallel writer subagents on **non-overlapping plugins or independent feature directories** — each outputting its own clean independent small PR (batched 3–5 by Merge Queue) rather than bundling unrelated plugins into one mega-PR.
 - **No full suite locally or inside a subagent.** Subagents execute **T0 only** (single-package build + single-file unit test); the lane owner runs **T1 once** before opening the PR.
 - **Zero cross-session coordination spam.** Because lanes own disjoint directories and never touch hub files casually, avoid multi-session message ping-pong (`SendMessage` scheduling loops).
-- **Session-length hygiene by role (Coordinator vs. Writer).** Writer/lane sessions stay short, own one cohesive lane PR, and close once the PR is merged or queued. The Coordinator session stays persistent across waves by staying thin — keep only concise status summaries and `#seq` references (never dump whole files or multi-hundred-line test logs inline) and run `/compact` at wave boundaries.
+- **Session-length hygiene by role (Coordinator vs. Writer).** Writer/lane sessions stay short, own one focused small PR, and close once the PR is merged or queued. The Coordinator session stays persistent across waves by staying thin — keep only concise status summaries and `#seq` references (never dump whole files or multi-hundred-line test logs inline) and run `/compact` at wave boundaries.
 - **Stop only your own processes, by pid** (section 5).
 
 ### 5.2 Periodic efficiency self-check (`pnpm dev:efficiency`)

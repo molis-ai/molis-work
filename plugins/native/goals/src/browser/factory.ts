@@ -311,11 +311,19 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
       panels.setGoalFactor(panels.goalFactorFromHash() || "relations", false);
     },
   });
+  let listSelectSeq = 0;
+  let listSelectGoal: string | null = null;
   const loadGoalDocument = (goalId: string): Promise<boolean | null> => {
     loadingGoalId = goalId;
     return rawLoadGoalDocument(goalId).finally(() => {
       if (loadingGoalId === goalId) loadingGoalId = null;
     });
+  };
+  const navLoadGoalDocument = async (goalId: string): Promise<boolean | null> => {
+    const seq = listSelectSeq;
+    const loaded = await loadGoalDocument(goalId);
+    if (seq !== listSelectSeq) return null;
+    return loaded;
   };
   const relation = relationClient({
     form, route,
@@ -350,7 +358,7 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
     trashView, archiveView, documentPane,
     getSelected: () => page.selected,
     navigateToGoal: (goalId) => navigate(route("/goals/" + encodeURIComponent(goalId))),
-    applySelection, loadGoalDocument, goalPageUrl,
+    applySelection, loadGoalDocument: navLoadGoalDocument, goalPageUrl,
     pushGoalUrl: (url) => {
       host.replaceOwnUrl?.(url, { push: true });
       lastOwnPath = localPathname();
@@ -442,6 +450,8 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
   });
 
   const showGoalWork = (goalId: string, title?: string, asTabItem = true): boolean => {
+    listSelectSeq += 1;
+    listSelectGoal = null;
     activeTabItemId = asTabItem ? goalId : null;
     frameContainer?.releaseFrame();
     declareGoal(goalId, title);
@@ -464,6 +474,8 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
 
   const showGoalFrameView = (goalId: string, title?: string): boolean => {
     if (collectionView) return showGoalWork(goalId, title);
+    listSelectSeq += 1;
+    listSelectGoal = null;
     activeTabItemId = goalId;
     declareGoal(goalId, title);
     applySelection(goalId, false);
@@ -473,6 +485,8 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
   };
 
   const showBoard = (boardViewChoice?: string) => {
+    listSelectSeq += 1;
+    listSelectGoal = null;
     activeTabItemId = null;
     declareGoal(null);
     frameContainer?.releaseFrame();
@@ -605,13 +619,25 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
       const goalId = goalLink.dataset.selectGoal || "";
       if (goalLink.closest("[data-goal-stage-list]")) {
         if (Number(event.detail) > 1) {
+          listSelectSeq += 1;
           pendingListSelect = null;
+          // Undo any inline focus expansion triggered by the first click of this double-click.
+          if (listSelectGoal === goalId && !activeTabItemId && root.dataset.workspaceMode === "focus") {
+            listSelectGoal = null;
+            showBoard();
+            saveUiState();
+          } else {
+            listSelectGoal = null;
+          }
           frameContainer?.openFrame(goalId);
         } else if (!activeTabItemId || (workSurface && !workSurface.hidden)) {
+          const fromBoard = root.dataset.workspaceMode === "graph";
+          const seq = ++listSelectSeq;
           pendingListSelect = goalId;
           queueMicrotask(() => {
-            if (pendingListSelect !== goalId) return;
+            if (pendingListSelect !== goalId || seq !== listSelectSeq) return;
             pendingListSelect = null;
+            listSelectGoal = fromBoard ? goalId : null;
             void navigation.selectGoal(goalId);
           });
         }
@@ -745,7 +771,7 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
   try {
     const saved = JSON.parse(sessionStorage.getItem(storageKey) || "null") as SavedGoalUi | null;
     if (saved && typeof saved === "object") {
-      if (saved.workspaceMode === "focus" && typeof saved.selected === "string" && saved.selected
+      if (!paneParams.has("paneClone") && saved.workspaceMode === "focus" && typeof saved.selected === "string" && saved.selected
         && (!directGoalRequested || saved.selected === initialGoalId)
         && visibleGoals().some((item) => item.goal.goal_id === saved.selected)) {
         page.selected = saved.selected;

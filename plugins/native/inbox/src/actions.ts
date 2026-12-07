@@ -181,7 +181,7 @@ export interface InboxActionPorts {
   preparePages?(input: SubjectOffersInput, caller: ActionCallContext): Promise<InboxPagesInput | null>;
   generatePages?(input: InboxPagesInput, caller: ActionExecutionContext): Promise<InboxGeneratedPages>;
   readJudgment?(caller: ActionCallContext): InboxJudgmentState | Promise<InboxJudgmentState>;
-  recommendations?(caller: ActionCallContext, entryKeys?: ReadonlySet<string>): Promise<{ judgments: readonly InboxJudgment[] }>;
+  recommendations?(caller: ActionCallContext, entryKeys?: ReadonlySet<string>, prefetchedEntries?: ReadonlyMap<string, InboxActionEntry>): Promise<{ judgments: readonly InboxJudgment[] }>;
   writeJudgment?(key: string | null, caller: ActionCallContext): { function_key: string | null } | Promise<{ function_key: string | null }>;
   evaluateJudgment?(entryKeys: readonly string[], caller: ActionExecutionContext): Promise<{ judgments: readonly JudgmentRecord[] }>;
 }
@@ -191,7 +191,7 @@ export function createInboxActionHandlers(ports: InboxActionPorts): ActionHandle
   const unavailable = { available: false as const, code: "actions.connection_required", reason: "此能力需要已配置的个人服务" };
   const bind = <Input, Output>(definition: ActionDefinition<Input, Output>, handle: (input: Input, caller: ActionExecutionContext) => Output | Promise<Output>, enabled = true): ActionHandlerBinding => ({
     capability_id: definition.capability_id, version: definition.version,
-    availability: () => enabled ? { available: true } : unavailable,
+    ...(enabled ? {} : { availability: () => unavailable }),
     handle: (_caller, input) => { if (!enabled) throw new ActionError(unavailable.code, unavailable.reason); return handle(input as Input, _caller); },
   });
   return [
@@ -199,7 +199,8 @@ export function createInboxActionHandlers(ports: InboxActionPorts): ActionHandle
       const entries = entry_keys ? [...new Set(entry_keys)].flatMap(key => ports.entry(key) ?? []) : allInboxPages(ports.listEntries);
       const subjects = await ports.stageSubjects!(entries, caller);
       const available = new Set(subjects.filter(subject => subject.title !== null).map(subject => subject.entry_key));
-      const [state, { judgments }] = await Promise.all([entry_keys ? undefined : ports.readJudgment!(caller), ports.recommendations!(caller, available)]);
+      const entriesByKey = new Map(entries.map(entry => [entry.entry_key, entry]));
+      const [state, { judgments }] = await Promise.all([entry_keys ? undefined : ports.readJudgment!(caller), ports.recommendations!(caller, available, entriesByKey)]);
       await caller.beforeEffect();
       return { entries, subjects, ...(state?.summary ? { judgment: state.summary } : {}), judgments };
     }, !!ports.stageSubjects && !!ports.readJudgment && !!ports.recommendations),

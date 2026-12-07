@@ -46,14 +46,15 @@ export interface PromptCommands {
 
 export function promptCommands(page: Page): PromptCommands {
   const { readText, refs, s, input } = page;
-  let list: Listed[] = [], read = { workspace: "\u0000", at: 0 }, loading: Promise<void> | null = null, chosen: Chosen | null = null, pendingWhileHidden = false;
+  let list: Listed[] = [], read = { workspace: "\u0000", at: 0 }, loading: Promise<void> | null = null, queuedWait: number | null = null, chosen: Chosen | null = null, pendingWhileHidden = false;
   const groupLabel = (kind: "builtin" | "project" | "mine") => readText(kind === "builtin" ? "coding.commands.builtin" : kind === "project" ? "coding.commands.project" : "coding.commands.mine");
   const originLabel = (origin: "builtin" | "project" | "mine") => readText(origin === "builtin" ? "coding.commands.from-builtin" : origin === "project" ? "coding.commands.from-project" : "coding.commands.from-mine");
   const load = (wait = AGAIN_MS) => {
     if (!page.lifetime.visible) { pendingWhileHidden = true; return; }
     pendingWhileHidden = false;
     const workspace = s.workspaceId || "";
-    if (loading || (read.workspace === workspace && Date.now() - read.at < wait)) return;
+    if (loading) { queuedWait = queuedWait === null ? wait : Math.min(queuedWait, wait); return; }
+    if (read.workspace === workspace && Date.now() - read.at < wait) return;
     loading = api<{ commands: Listed[] }>(page, "/commands" + (workspace ? "?workspace=" + encodeURIComponent(workspace) : ""))
       .then(found => {
         if ((s.workspaceId || "") !== workspace) return;
@@ -68,7 +69,10 @@ export function promptCommands(page: Page): PromptCommands {
       }, () => undefined)
       .finally(() => {
         loading = null;
+        const nextWait = queuedWait;
+        queuedWait = null;
         if ((s.workspaceId || "") !== workspace) load(0);
+        else if (nextWait !== null) load(nextWait);
       });
   };
   page.lifetime.whenVisible(() => { if (pendingWhileHidden) load(0); });

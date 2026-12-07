@@ -224,8 +224,8 @@ test("FSS-20 FSS-37 the Workbench and its Goals frame load again together in the
   assert.equal(await b.evaluate("t.text('goals.tree-ui.new-goal')"), "这句话暂时显示不了", "Goals' opaque client words do not enter the shell");
   assert.equal(await b.evaluate("t.text('git.commit.plain')"), "这句话暂时显示不了", "an opaque client's words do not enter the shell");
   await chooseEnglishInSettings(t, b);
-  await b.waitFor("document.documentElement.lang === 'en' && typeof t === 'function'", 25000);
-  await b.goals.waitFor("document.documentElement.lang === 'en' && typeof t === 'function' && document.querySelector('[data-open-create] span')", 25000);
+  await b.waitFor("document.documentElement?.lang === 'en' && typeof t === 'function'", 25000);
+  await b.goals.waitFor("document.documentElement?.lang === 'en' && typeof t === 'function' && document.querySelector('[data-open-create] span')", 25000);
   await b.goals.clientReady(25000);
   assert.equal(await b.evaluate<string>("document.body.dataset.desktopSurface"), "goals", "the Workbench loads again where it was");
   assert.deepEqual(await b.goals.evaluate("[t.text('goals.tree-ui.new-goal'), document.querySelector('[data-open-create] span').textContent.trim()]"), ["New Goal", "New Goal"]);

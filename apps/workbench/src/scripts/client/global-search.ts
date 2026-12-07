@@ -338,9 +338,17 @@ export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
     else openPlugin?.(surface);
     mobileDocument();
   };
+  const activeTabOfFocusedPane = () => {
+    const pane = document.querySelector("[data-tab-pane].is-focused") || document.querySelector("[data-tab-pane]");
+    if (!pane) return null;
+    const chrome = document.querySelector("[data-titlebar-tabs]");
+    const strip = chrome?.checkVisibility?.({ visibilityProperty: true }) && chrome.dataset.chromePane === pane.dataset.tabPane
+      ? chrome : pane.querySelector("[data-tab-strip]");
+    return strip?.querySelector('[data-tab-id][aria-current="page"]') || null;
+  };
   // A plugin view listing the kind in \`record_kinds\` was opened on that view; hand it the record and the matched words (\`open-record\`,
   // which its frame claims once it is drawn) and let the page show and mark them itself. A record the page did not show gets one quiet line.
-  const askRecord = (surface, view, request, report) => {
+  const askRecord = (surface, view, request, report, itemId = "") => {
     const started = Date.now();
     const reply = (shown) => {
       if (!shown) { report("failed"); showToast?.(globalThis.t.text("workbench.global-search.record-not-shown")); return; }
@@ -348,21 +356,27 @@ export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
       if (request.text) report("highlighted");
     };
     const tick = () => {
+      // If the user already left the opened item tab before this delayed ask ran, do not hijack the new tab back to it.
+      if (itemId) {
+        const tab = activeTabOfFocusedPane();
+        if (tab && (tab.dataset.tabKind !== "item" || tab.dataset.plugin !== surface || tab.dataset.itemId !== itemId)) return;
+      }
       const claimed = documents().some((doc) => !doc.dispatchEvent(new CustomEvent("molis-work:open-record", { cancelable: true, detail: { surface, view, request, reply } })));
       if (claimed) return;
       if (Date.now() - started > 5000) { reply(false); return; }
       setTimeout(tick, 150);
     };
-    setTimeout(tick, 120);
+    requestAnimationFrame(tick);
   };
   const openHere = (target, kind, title, text, report) => {
     const view = Object.hasOwn(RECORD_VIEWS, target.surface) && Object.hasOwn(RECORD_VIEWS[target.surface], kind) ? RECORD_VIEWS[target.surface][kind] : "";
     if (!view) { openTarget(target, kind, title); locate(target.surface, text, report); return; }
     expandDirectory?.(target.surface);
-    if (ITEM_TABS.includes(target.surface)) openTabItem?.(target.surface, target.id, title);
+    const asItem = ITEM_TABS.includes(target.surface);
+    if (asItem) openTabItem?.(target.surface, target.id, title);
     else openPlugin?.(target.surface, view);
     mobileDocument();
-    askRecord(target.surface, view, { kind, id: target.id, ...(text ? { text } : {}), reason: "search" }, report);
+    askRecord(target.surface, view, { kind, id: target.id, ...(text ? { text } : {}), reason: "search" }, report, asItem ? target.id : "");
   };
   // The object's own space opens it the same way, on arrival: the page is addressed by project only, and the record and its words
   // wait in this tab's session for that page to take them.

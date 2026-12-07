@@ -1,4 +1,5 @@
 import { loadGoals, closeCreate, closeMore, closeMove } from "./menus.js";
+import { reportFocus } from "./context.js";
 import { bindClick } from "./click.js";
 import { enqueueSave, draftOf } from "./editor.js";
 import { movePage, queueSave } from "./document.js";
@@ -135,5 +136,5 @@ export function bindEvents(page: PagesPage) {
     noteFailure(page, error, uiText.text("pages.error.request"));
     listFailed(page, error, () => loadList(page));
   });
-  void loadGoals(page);
+  void loadGoals(page, () => reportFocus(page));
 }

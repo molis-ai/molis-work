@@ -114,10 +114,11 @@ export function fillGoalSelect(page: PagesPage) {
 
 interface GoalsAnswer { readonly goals?: readonly { readonly goal?: { readonly goal_id?: string; readonly title?: string }; readonly goal_id?: string; readonly title?: string }[] }
 
-export async function loadGoals(page: PagesPage) {
+export async function loadGoals(page: PagesPage, onLoaded?: () => void) {
   if (!hasGoalSurface(page)) {
     page.goals = [];
     fillGoalSelect(page);
+    onLoaded?.();
     return;
   }
   try {
@@ -130,4 +131,5 @@ export async function loadGoals(page: PagesPage) {
     page.goals = [];
   }
   fillGoalSelect(page);
+  onLoaded?.();
 }

@@ -220,13 +220,14 @@ test("Coding A1 A2 B35-R7 the / menu sends the exact prompt and /init writes onl
     const baseFetch = window.fetch;
     window.__cmdCalls = [];
     window.__failNextCmd = true;
+    window.__failTargetWs = ${JSON.stringify(encodeURIComponent(registered.workspace_id))};
     window.__holdFirstWs = null;
     window.__releaseFirstWs = null;
     window.fetch = (input, init) => {
       const url = String(input?.url || input);
       if (url.includes("/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/commands")) {
         window.__cmdCalls.push(url);
-        if (window.__failNextCmd) {
+        if (window.__failNextCmd && url.includes(window.__failTargetWs)) {
           window.__failNextCmd = false;
           return Promise.resolve(new Response(JSON.stringify({ error: "transient" }), { status: 500, headers: { "content-type": "application/json" } }));
         }
@@ -244,26 +245,29 @@ test("Coding A1 A2 B35-R7 the / menu sends the exact prompt and /init writes onl
       return baseFetch(input, init);
     };
   })()`);
-  const switchWorkspace = (workspaceId: string) => evaluate(`(() => {
-    const choice = document.querySelector("[data-coding-workspace-choice]");
-    if (![...choice.options].some(o => o.value === ${JSON.stringify(workspaceId)})) {
-      const opt = document.createElement("option");
-      opt.value = ${JSON.stringify(workspaceId)};
-      opt.textContent = ${JSON.stringify(workspaceId)};
-      choice.append(opt);
-    }
-    choice.value = ${JSON.stringify(workspaceId)};
-    document.querySelector("[data-coding-workspace-form]").requestSubmit();
-  })()`);
+  const switchWorkspace = async (workspaceId: string) => {
+    await waitFor(`!document.querySelector("[data-coding-workspace-form] [type=submit]")?.disabled`, 15_000);
+    await evaluate(`(() => {
+      const choice = document.querySelector("[data-coding-workspace-choice]");
+      if (![...choice.options].some(o => o.value === ${JSON.stringify(workspaceId)})) {
+        const opt = document.createElement("option");
+        opt.value = ${JSON.stringify(workspaceId)};
+        opt.textContent = ${JSON.stringify(workspaceId)};
+        choice.append(opt);
+      }
+      choice.value = ${JSON.stringify(workspaceId)};
+      document.querySelector("[data-coding-workspace-form]").requestSubmit();
+    })()`);
+  };
   const firstWorkspaceId = await evaluate<string>(`document.querySelector("[data-coding-workspace-choice]")?.value ?? ""`);
   assert.ok(firstWorkspaceId);
   // Switch workspace to secondWorkspace (triggers /commands which fails with 500 once), then type / immediately to verify immediate retry (no 30s lock).
   await switchWorkspace(registered.workspace_id);
-  await waitFor("window.__cmdCalls.length >= 1", 15_000);
+  await waitFor(`window.__cmdCalls.some(url => url.includes(${JSON.stringify(encodeURIComponent(registered.workspace_id))}))`, 15_000);
   await type("");
   await keys("/");
   await owner.waitFor(`[...document.querySelectorAll(${JSON.stringify(`${MENU} [data-composer-command] .mw-menu__shortcut`)})].some(n=>n.textContent==='/ws2-only')`, 15_000);
-  assert.ok(await evaluate<number>("window.__cmdCalls.length") >= 2, "failed /commands retried immediately instead of waiting 30s");
+  assert.ok(await evaluate<number>(`window.__cmdCalls.filter(url => url.includes(${JSON.stringify(encodeURIComponent(registered.workspace_id))})).length`) >= 2, "failed /commands retried immediately instead of waiting 30s");
 
   // Hold /commands for original workspace, switch back to secondWorkspace while in flight, then release stale response.
   await evaluate(`window.__holdFirstWs = ${JSON.stringify(encodeURIComponent(firstWorkspaceId))};`);
@@ -271,7 +275,7 @@ test("Coding A1 A2 B35-R7 the / menu sends the exact prompt and /init writes onl
   await waitFor("typeof window.__releaseFirstWs === 'function'", 15_000);
   const callsBeforeSwitch = await evaluate<number>("window.__cmdCalls.length");
   await switchWorkspace(registered.workspace_id);
-  await waitFor(`document.querySelector("[data-coding-workspace-choice]")?.value === ${JSON.stringify(registered.workspace_id)}`, 15_000);
+  await waitFor(`!document.querySelector("[data-coding-workspace-form] [type=submit]")?.disabled && document.querySelector("[data-coding-workspace-choice]")?.value === ${JSON.stringify(registered.workspace_id)}`, 15_000);
   await evaluate("window.__releaseFirstWs()");
   await waitFor(`window.__cmdCalls.length > ${callsBeforeSwitch} && window.__cmdCalls.at(-1).includes(${JSON.stringify(encodeURIComponent(registered.workspace_id))})`, 15_000);
   await type("");

@@ -58,10 +58,17 @@ const codingSessionErrors = defineErrorCodes("coding", {
 const executionState = async (actions: ReturnType<typeof codingActions>, record: CodingSessionRecord) => record.runtime_session_id
   ? actions.invoke(agent.readSessionLifecycle, [{ runtime_id: record.runtime_id, session_id: record.runtime_session_id }]).then(view => view.state, () => null) : null;
 
+/** Wait for every sibling Host call to finish before rethrowing, so an early rejection never leaves in-flight worker promises calling released Host handles. */
+async function allSettledOrThrow<T extends readonly unknown[]>(promises: { readonly [K in keyof T]: Promise<T[K]> }): Promise<T> {
+  const settled = await Promise.allSettled(promises);
+  for (const outcome of settled) if (outcome.status === "rejected") throw outcome.reason;
+  return settled.map(outcome => (outcome as PromiseFulfilledResult<unknown>).value) as unknown as T;
+}
+
 // The directory reads current facts without changing any persistent record or starting background execution.
 const readState = async (a: CodingActivation, api: Capabilities, execution: CodingExecution, beforeWrite: CodingBeforeWrite) => {
   const { context } = a, actions = codingActions(context, beforeWrite);
-  const [directory, sessions, folders, skills] = await Promise.all([
+  const [directory, sessions, folders, skills] = await allSettledOrThrow([
     runtimeDirectory(actions, api),
     readCodingSessions(a, execution, beforeWrite),
     unlessMissing(projectDirectories(api), null),
@@ -70,10 +77,10 @@ const readState = async (a: CodingActivation, api: Capabilities, execution: Codi
   const { runtimes } = directory;
   // The MCP servers are the project's Runtime's, and only what its own capability matrix offers (PG-054).
   const { runtime: library } = projectRuntime(directory);
-  const [mcp, shown, runtimesWithRoles] = await Promise.all([
+  const [mcp, shown, runtimesWithRoles] = await allSettledOrThrow([
     library && supports(library, "mcp") ? actions.invoke(agent.listMcp, [library.runtime_id]) : Promise.resolve([]),
-    Promise.all(sessions.map(async record => ({ ...record, execution_state: await executionState(actions, record) }))),
-    Promise.all(runtimes.map(async (runtime) => ({ ...runtime,
+    allSettledOrThrow(sessions.map(async record => ({ ...record, execution_state: await executionState(actions, record) }))),
+    allSettledOrThrow(runtimes.map(async (runtime) => ({ ...runtime,
       roles: await actions.invoke(agent.availableRoles, [runtime.runtime_id]),
     }))),
   ]);

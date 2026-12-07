@@ -366,9 +366,9 @@ test("VUX-31: the Assistant's slash menu reads its lists once, however much is t
     await evaluate(typed(input, "/zzzzqq")); await evaluate(typed(input, "整理")); await evaluate(typed(input, ""));
     await pause(400);
     assert.equal(hold.seen.length, 2, "typing while the lists are out asks for nothing more: " + JSON.stringify(hold.seen));
-    await hold.release(first); await hold.release(methods); await pause(400);
+    await hold.release(first); await hold.release(methods);
     await evaluate(slash);
-    await waitFor("!document.querySelector('[data-assistant-composer] [data-compose-menu]').hidden", 10_000);
+    await waitFor("!document.querySelector('[data-assistant-composer] [data-compose-menu]').hidden && [...document.querySelectorAll('[data-assistant-composer] [data-compose-menu] [data-composer-command] .mw-menu__shortcut')].some((node) => node.textContent === '/用')", 10_000);
     const open = await menu();
     // A row is the command's name, what it does, and its `/word` where a shortcut stands (the menu as batch 11 drew it).
     assert.ok(open.commands.includes("/用"), "the late lists are in the menu once they came: " + JSON.stringify(open.commands));

@@ -315,8 +315,10 @@ function frameUi(host: FrameHost, pack: FramePack, message: Extract<FrameUp, { t
       document.dispatchEvent(new CustomEvent("molis-work:record-gone", { detail: { plugin: pack.id, itemId: args[0] } }));
     }
   } else if (message.name === "recordSelected") {
-    if (args.length === 2 && text(args[0], 1000) && args[0] && text(args[1], 1000)) {
-      document.dispatchEvent(new CustomEvent("molis-work:record-selected", { detail: { plugin: pack.id, itemId: args[0], title: args[1] } }));
+    if (scope.visible && args.length === 2 && text(args[0], 1000) && args[0] && text(args[1], 1000)) {
+      document.dispatchEvent(new CustomEvent("molis-work:record-selected", {
+        detail: { plugin: pack.id, itemId: args[0], title: args[1], paneId, paneTab: root.dataset.paneTab },
+      }));
     }
   } else if (message.name === "setTitle") {
     if (args.length === 1 && text(args[0], 300) && args[0] && !host.side && !document.body.hasAttribute("data-pane-embedded")) {

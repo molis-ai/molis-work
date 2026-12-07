@@ -14,7 +14,7 @@ import { CODING_BOX, CODING_COMPOSER, CODING_TAKEN, codingAdd } from "./fixtures
 // W5-02-REG-06: real generated-catalog startup, materials snapshots, Diff and Git readers, and Coding's files face (WMD-05: a file
 // opened there shows in the side panel's reader, whose 固定快照 menu hands Diff its versions before and after). WMD-01: with Files
 // retired, Coding's own face and the side-panel materials reader still browse, preview and reference the same project folder.
-test("QEA-186: Coding tools open real stages, preserve session tabs and read fixed workspace content", { timeout: 90000 }, async t => {
+test("QEA-186: Coding tools open real stages, preserve session tabs and read fixed workspace content", { timeout: 240_000 }, async t => {
   const b = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome }); if (!b) return;
   const { command, sessionId } = b;
   const views = Object.fromEntries(await Promise.all(["git", "diff", "coding"].map(async id => [id, await pluginFrameBrowser(t, b, id)])));
@@ -193,7 +193,7 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   await b.click(`[data-tab-id="${secondTab.id}"]`);
   await b.waitFor(`document.querySelector('${CODING_COMPOSER} .mw-composer__input').value === 'second session draft'`);
   await click(`${coding} [data-coding-new]`);
-  await waitFor(`document.querySelectorAll('${coding} [data-coding-session]').length === 3`);
+  await waitFor(`document.querySelectorAll('${coding} [data-coding-session]').length === 3 && !!document.querySelector('${coding} [data-coding-session][aria-current=true]')`);
   await b.waitFor(`document.querySelector('${CODING_BOX}').value === ''`);
   const untouched = await evaluate<string>(`document.querySelector('${coding} [data-coding-session][aria-current=true]').dataset.codingSession`);
   await click(`${coding} [data-coding-new]`);

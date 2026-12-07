@@ -2,7 +2,7 @@ import { objectSchema as closed, createActionDefinition } from "@molis-ai/molis-
 import { bindActionHandler as bind, retainActionAuthority, ActionError, type ActionAudience, type ActionDefinition, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FeedApplication } from "./application.js";
 import { admitToInbox, isIgnored } from "./inbox-admission.js";
-import type { FeedSourceRecord } from "./projection.js";
+import type { FeedItemRecord, FeedSourceRecord } from "./projection.js";
 import type { FeedHydrate } from "./item-hydration.js";
 
 /**
@@ -68,6 +68,10 @@ export interface FeedInboxActionPorts {
   hydrate: FeedHydrate;
   /** Whether the source's connection can still be used, as its owner checks it. */
   authorize(source: FeedSourceRecord): Promise<{ authorized: boolean; reason?: string }>;
+  /** Optional batched SQL reader for `feed.briefs.read` (avoids per-item material & ledger IPCs). */
+  briefs?(ids: { item_ids: readonly string[]; source_ids: readonly string[] }): FeedBriefs;
+  /** Optional direct content reader for `feed.items.content` (skips unused goal-link ledger lookup). */
+  readContentItem?(itemId: string): FeedItemRecord;
 }
 
 /** Who added an entry that was handed in, from the trusted audience of the call and never from its input: a workflow's handoff is `workflow`, a person's act `web_user`. */
@@ -108,15 +112,17 @@ export function createFeedInboxHandlers(feed: FeedApplication, board: string, po
         provenance: item.materials.map(material => material.provenance) };
     }),
     bind(feedInboxActions.content, async ({ item_id }) => {
-      const item = await ports.hydrate(feed.getFeedItem(board, item_id));
+      const item = await ports.hydrate(ports.readContentItem ? ports.readContentItem(item_id) : feed.getFeedItem(board, item_id));
       return { item_id: item.item_id, revision: item.revision, title: item.title, summary: item.summary ?? null, body: item.body ?? null,
         materials: item.materials.map(material => ({ content: material.content ?? null, preview: material.preview ?? null })) };
     }),
-    bind(feedInboxActions.briefs, ({ item_ids = [], source_ids = [] }) => ({
-      items: item_ids.flatMap(itemId => found(() => feed.getFeedItem(board, itemId))).map(item => ({ item_id: item.item_id, title: item.title,
-        source_label: item.source_label ?? null, source_kind: item.source_kind ?? null, summary: item.summary ?? "", disposition: item.disposition })),
-      sources: source_ids.flatMap(sourceId => found(() => feed.sources.get(board, sourceId))).map(source => ({ source_id: source.source_id, name: source.name })),
-    })),
+    bind(feedInboxActions.briefs, async ({ item_ids = [], source_ids = [] }) => ports.briefs
+      ? ports.briefs({ item_ids, source_ids })
+      : ({
+        items: item_ids.flatMap(itemId => found(() => feed.getFeedItem(board, itemId))).map(item => ({ item_id: item.item_id, title: item.title,
+          source_label: item.source_label ?? null, source_kind: item.source_kind ?? null, summary: item.summary ?? "", disposition: item.disposition })),
+        sources: source_ids.flatMap(sourceId => found(() => feed.sources.get(board, sourceId))).map(source => ({ source_id: source.source_id, name: source.name })),
+      })),
     // Not `async`: admission runs synchronously inside the Runtime's write transaction so any throw rolls back cleanly.
     bind(feedInboxActions.admit, ({ item_id }, caller) => {
       const { entry, created } = admitToInbox(feed, board, item_id, addedByOf(caller.delegated_audience ?? caller.audience));

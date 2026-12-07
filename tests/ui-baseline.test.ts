@@ -131,7 +131,7 @@ test("FSS-56 no token block holds a value of its own, and there is no second tab
   const declared = (block: string) => [...block.replace(/\/\*[\s\S]*?\*\//gu, "").matchAll(/(--([a-z0-9-]+)):\s*([^;]*);/gu)].filter((match) => frozen.has(match[2]!)).map((match) => `${match[1]}: ${match[3]}`);
   const blocks = {
     "styles/foundation.ts": read("packages/design-system/src/styles/foundation.ts").split("  body {")[0]!,
-    "styles/craft-finish-bar.ts": read("packages/design-system/src/styles/craft-finish-bar.ts").split("/* ─── Browser defaults")[0]!,
+    "styles/craft-finish.ts": read("packages/design-system/src/styles/craft-finish.ts").split("/* ─── Browser defaults")[0]!,
     "typeface.ts": read("packages/design-system/src/typeface.ts"),
     "palette.ts": read("packages/design-system/src/palette.ts"),
     // The workbench base sets the shell before the foundation does: its terminal pair once had values of its own (#1976 review ② item 1).

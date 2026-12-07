@@ -1,9 +1,7 @@
-import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ActionFactory } from "@molis-ai/molis-work-module-local-collab";
+import type { ActionClient, ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 export interface ServerCompositionPorts {
   continuityActions?: readonly ActionReference[];
-  gatewayFactory(options: { url: string; homeDirectory: string }): ActionFactory;
-  configureMemberActions(input: { hostUrl: string; homeDirectory: string; controlTokenFile: string; memberId: string; projectId: string; role: "owner" | "editor" | "viewer" | "revoked" }): Promise<unknown>;
+  createActionGatewayClient(options: { url: string; homeDirectory: string; clientId: string; projectId: string }): ActionClient;
   restoreWorkAssets(bundle: unknown, destination: string): Promise<unknown>;
   readRestoredAssets(destination: string, projectId: string): Promise<unknown>;
   diagnostics: {

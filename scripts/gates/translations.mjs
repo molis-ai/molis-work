@@ -399,7 +399,7 @@ const CATALOG_PLUGIN = OFFICIAL_PLUGINS + "catalog/";
 const WORKBENCH_SUBPACKS = ["scene", "catalog"];
 
 function addContentPackOwners(snapshot, owners, problems) {
-  for (const file of snapshot.files.filter(file => /^(?:plugins\/content|packages\/system-skills)\/[^/]+\/pack-content\.json$/u.test(file))) {
+  for (const file of snapshot.files.filter(file => /^plugins\/content\/[^/]+\/pack-content\.json$/u.test(file))) {
     const manifest = readJson(snapshot, file, problems);
     if (!manifest?.locales) continue;
     const directory = path.posix.dirname(file) + "/locales";
@@ -595,7 +595,7 @@ function inspectPacks(snapshot, problems) {
       all.set(key, { prefix: definition.prefix ?? prefix });
     }
   }
-  for (const file of snapshot.files) if (/^(?:plugins\/native\/[^/]+|plugins\/content\/[^/]+|packages\/system-skills\/[^/]+|horizontal\/[^/]+|modules\/[^/]+|plugins\/official-integrations\/[^/]+(?:\/providers\/[^/]+)?|apps\/workbench\/resources)\/locales\/(?:[^/]+\/)*[^/]+\.json$/u.test(file)
+  for (const file of snapshot.files) if (/^(?:plugins\/native\/[^/]+|plugins\/content\/[^/]+|horizontal\/[^/]+|modules\/[^/]+|plugins\/official-integrations\/[^/]+(?:\/providers\/[^/]+)?|apps\/workbench\/resources)\/locales\/(?:[^/]+\/)*[^/]+\.json$/u.test(file)
     && !files.has(file)) problems.push(`${file}: no locale declaration reaches this file`);
   return { all, files };
 }

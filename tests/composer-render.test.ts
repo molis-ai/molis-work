@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { withPageText } from "./fixtures/page-text.js";
 import test from "node:test";
 import { renderComposer, type MwComposerAiLabels } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { renderPrimitiveCatalog } from "@molis-ai/molis-work-design-system/board";
+import { renderPrimitiveCatalog } from "@molis-ai/molis-work-design-board";
 import { COMPOSER_AI_LABELS as LABELS, COMPOSER_PLAIN_LABELS as PLAIN_LABELS } from "./fixtures/composer-labels.js";
 
 // The SDK's first screen of the unified input (specs/unified-input-voice/implementation-plan.md §3.1, §5 slice K0c, UIC-13):

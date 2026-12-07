@@ -284,10 +284,10 @@ test("RAC-768 the workbench's settings panel loads a fetched page's plugin sheet
 });
 
 const CODING_SETTINGS_CONTRIBUTION = "io.molis.work.native.coding.settings.v1";
-// One marker from each place Coding's rules live. [data-coding-method-list] names only Coding's own class, so it is in coding.css;
-// .tok-keyword names no plugin and the change reader's line button names a class the shared diff view draws, so both stay in the shared sheet.
+// One marker from each place Coding's rules live. [data-coding-method-list] and [data-coding-change-reader] [data-line]
+// belong inside Coding's own scoped sheet (coding.css); .tok-keyword names no plugin so it stays in the shared sheet.
 const CODING_OWN_MARKER = "[data-coding-method-list]";
-const CODING_SHARED_MARKERS = [".tok-keyword", "[data-coding-change-reader] [data-coding-line]"] as const;
+const CODING_SHARED_MARKERS = [".tok-keyword"] as const;
 const codingSettingsView = (): MolisWorkSettingsView => ({
   section: "coding-settings", plugin_settings_html: "<p>s</p>", runtimes: [], projects: [],
   web_service: { provider: "unsupported", state: "unsupported", supported: false, owned: false, running: false, label: "", plist_path: "", command: [], stdout_log: "", stderr_log: "", message: "" },

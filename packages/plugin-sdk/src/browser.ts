@@ -297,9 +297,9 @@ export function setContentHtml(target: Element, markup: string): void {
       if (name === "open" && tag === "details") continue;
       if (name === "disabled" && tag === "button") continue;
       if (name === "style" && tag === "ol" && /^--diff-digits:\d{1,2}$/.test(value)) continue;
-      if (["data-change-index", "data-diff-folded", "data-diff-unfold", "data-coding-line"].includes(name) && /^\d{1,6}$/.test(value)) continue;
-      if (name === "data-coding-line-side" && ["before", "after"].includes(value)) continue;
-      if (name === "data-action" && tag === "button" && value === "diff.show-file") continue;
+      if (["data-change-index", "data-diff-folded", "data-diff-unfold", "data-line"].includes(name) && /^\d{1,6}$/.test(value)) continue;
+      if (name === "data-line-side" && ["before", "after"].includes(value)) continue;
+      if (name === "data-action" && tag === "button" && value === "code.show-file") continue;
       if (name === "hidden" && tag === "li" && /^\d{1,6}$/.test(element.getAttribute("data-diff-folded") ?? "")) continue;
       if (["fill", "stroke"].includes(name) && !/^(?:none|currentColor|#[a-f0-9]{3,8})$/i.test(value)) { element.removeAttributeNode(attribute); continue; }
       if (!attrs.has(name) || attribute.namespaceURI !== null) element.removeAttributeNode(attribute);

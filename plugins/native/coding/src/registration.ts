@@ -18,8 +18,6 @@ export const registration: PluginRegistration = {
     clientMounts: "surfaces",
     stylesheet: CODING_STYLES,
     frameStyleFeatures: ["composer", "coding-basics", "coding-companions", "settings-document", "input-receipts", "interaction"],
-    // The attributes the Characters import page and the shared diff view read or set.
-    stylesheetShared: ["data-coding-line"],
     specimens: codingBoardSpecimens,
   },
 };

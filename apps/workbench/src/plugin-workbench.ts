@@ -20,7 +20,7 @@ import {
 } from "@molis-ai/molis-work-design-system";
 import { ARTIFACT_EMBED_STYLES } from "./artifact-ui.js";
 import { TREE_DOCUMENT_STYLES } from "./styles/base.js";
-import { CODING_COMPANION_STYLES } from "./styles/coding-companions.js";
+import { COMPANION_PANEL_STYLES } from "./styles/companion-panels.js";
 import { DETAIL_READING_STYLES } from "./styles/detail-reading.js";
 import { FOCUS_SECTION_STYLES } from "./styles/focus-sections.js";
 import { MORE_STYLES } from "./styles/workbench.js";
@@ -147,7 +147,7 @@ export function pluginOnDemandStylesheet(id: string, packs: readonly BuiltinPlug
 const FRAME_STYLE_FEATURES: Readonly<Record<PluginFrameStyleFeature, string>> = {
   "artifact-embed": `${ARTIFACT_EMBED_STYLES}${PLACEMENT_LINKED_STYLES}`,
   "coding-basics": `${CODING_BASICS_STYLES}${FILE_LIST_STYLES}`,
-  "coding-companions": CODING_COMPANION_STYLES,
+  "coding-companions": COMPANION_PANEL_STYLES,
   composer: COMPOSER_STYLES,
   "context-toolbar": CONTEXT_TOOLBAR_STYLES,
   "detail-reading": DETAIL_READING_STYLES,

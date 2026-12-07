@@ -13,10 +13,6 @@
       "count": 1,
       "remove_by": "协议常量保留（@adeptify/intelligence-client exact_rss_ingest 输入 kind: \"feed\"，RSS 订阅协议而非 Feed 插件耦合）"
     },
-    "apps/workbench/src/styles/coding-companions.ts": {
-      "count": 1,
-      "remove_by": "B2 4C 合入后随工作台样式收口改名为中性样式文件名（当前避开 B2 活跃编辑的 page-assets.ts / plugin-workbench.ts）"
-    },
     "packages/contracts/src/modules/workspace-artifacts.ts": {
       "count": 2,
       "remove_by": "协议常量保留（diff.changeset.v1 / coding.changeset.v1：跨 Coding / Diff / Shelf 共用的已发布成果类型名，变更须同步所有消费插件）"
@@ -28,14 +24,6 @@
     "packages/contracts/src/services/automation-recommender.ts": {
       "count": 1,
       "remove_by": "协议常量保留（git_host：Git 远端主机线索类型，非 Git 插件耦合）"
-    },
-    "packages/plugin-sdk/src/browser.ts": {
-      "count": 3,
-      "remove_by": "B2 4C 合入后统一收口共享 diff 视图属性（data-coding-line / data-coding-line-side / diff.show-file 清洗白名单）"
-    },
-    "packages/plugin-sdk/src/diff-view.ts": {
-      "count": 3,
-      "remove_by": "B2 4C 合入后统一收口共享 diff 视图属性（data-coding-line / data-coding-line-side / diff.show-file 渲染属性）"
     },
     "packages/plugin-sdk/src/integration-declarations.ts": {
       "count": 2,

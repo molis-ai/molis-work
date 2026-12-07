@@ -8,7 +8,7 @@ import { BUILTIN_LANGUAGE_SERVERS, languageServerSettings, type PrologueInferenc
 import { readConversationAttachment } from "./material-attachments.js";
 import { hostErrors } from "./host-errors.js";
 import type { HostPluginCaller, LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { createExternalMcpDirectory } from "./external-mcp-actions.js";
+import { createExternalMcpDirectory } from "./connectors/outbound-mcp.js";
 import { authorizeMcpAction, authorizeMcpActions, prepareMcpActionReview } from "./mcp-action-client.js";
 import { assertActionInput, currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
 import {

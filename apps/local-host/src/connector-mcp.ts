@@ -9,7 +9,7 @@ import { connectorProductAuth } from "./connector-product-auth.js";
 import { createHash } from "node:crypto";
 import { connectorHomeKey, withConnectorRequest } from "./connector-lifecycle.js";
 import { ActionError, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { CONNECTOR_MCP_CAPABILITY_PREFIX, EXTERNAL_MCP_PERMISSION, mcpInputFingerprint } from "./mcp-tool-actions.js";
+import { CONNECTOR_MCP_CAPABILITY_PREFIX, EXTERNAL_MCP_PERMISSION, mcpInputFingerprint } from "./connectors/outbound-mcp.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { auth, UnauthorizedError, type OAuthClientProvider, type OAuthDiscoveryState } from "@modelcontextprotocol/sdk/client/auth.js";
 import { StreamableHTTPClientTransport, StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";

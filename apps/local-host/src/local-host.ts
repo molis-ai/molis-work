@@ -21,7 +21,7 @@ import { ProjectLine, normalizeReference, runsBesideLine } from "./local-host-pr
 import { createSceneClient, type SceneHost } from "./local-host-scenes.js";
 import { createSyncActionClient, type SyncClientHost } from "./local-host-sync-client.js";
 import type { HostActionClient, HostCapabilityHandler, HostSceneClient, LocalHostOptions } from "./local-host-types.js";
-import { isMcpToolCapability } from "./mcp-tool-actions.js";
+import { isMcpToolCapability } from "./connectors/outbound-mcp.js";
 import type { SurfaceInstallRegistry } from "./surface-installation.js";
 
 export type { ActionAvailabilityPolicy, HostCapabilityHandler, LocalHostOptions, LocalHostRuntimeFactory } from "./local-host-types.js";

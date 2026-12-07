@@ -2,7 +2,7 @@ import { defineErrorCodes, requireSynchronous, type ActionDefinition, type Actio
 import { connectorAuthorizationStatus, requireConnectorInitiator } from "./connector-authorization-status.js";
 import { startMcpConnection } from "./connector-mcp.js";
 import { withConnectorRequest } from "./connector-lifecycle.js";
-import type { ConnectorMcpDirectory } from "./connector-mcp-actions.js";
+import type { ConnectorMcpDirectory } from "./connectors/outbound-mcp.js";
 
 const errors = defineErrorCodes("connector.setup.execute", { invalid: "invalid" });
 export const connectorSetupExecuteAction: ActionDefinition = {

@@ -2,7 +2,7 @@ import { withConnectorConnections } from "./connector-connection-store.js";
 import { inspectMcpConnection } from "./connector-mcp.js";
 import { inspectApiConnection } from "./connector-access.js";
 import { inspectCliConnection } from "./connector-cli.js";
-import type { ConnectorMcpDirectory } from "./connector-mcp-actions.js";
+import type { ConnectorMcpDirectory } from "./connectors/outbound-mcp.js";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { rememberConnectorCheck } from "./connector-observations.js";

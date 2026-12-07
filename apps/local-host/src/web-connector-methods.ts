@@ -6,8 +6,8 @@ import { completeMcpAuthorization, inspectMcpConnection, startMcpConnection, typ
 import { handleConnectorApiMethodsHttp } from "./web-connector-api-methods.js";
 import { connectorAuthorizationEnded } from "./connector-authorization-return.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { connectorMcpCapabilityId, connectorMcpResourceCapabilityId, type ConnectorMcpDirectory, type ConnectorMcpTool } from "./connector-mcp-actions.js";
-import { EXTERNAL_MCP_PERMISSION } from "./mcp-tool-actions.js";
+import { connectorMcpCapabilityId, connectorMcpResourceCapabilityId, type ConnectorMcpDirectory, type ConnectorMcpTool } from "./connectors/outbound-mcp.js";
+import { EXTERNAL_MCP_PERMISSION } from "./connectors/outbound-mcp.js";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { captureWebSessionAuthority } from "./web-sessions.js";

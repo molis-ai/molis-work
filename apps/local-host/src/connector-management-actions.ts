@@ -2,14 +2,14 @@ import { ActionError, defineErrorCodes, requireSynchronous, type ActionCallConte
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginReachesPersonalSpace } from "./personal-space.js";
 import { HOST_CONNECTIONS_OBSERVE_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { noProjectMcp, listProjectMcpConnections, manageProjectMcp, type ProjectMcpManagementPort } from "./connector-project-mcp.js";
+import { noProjectMcp, listProjectMcpConnections, manageProjectMcp, type ProjectMcpManagementPort } from "./connectors/outbound-mcp.js";
 import { controlConnectorConnection } from "./connector-management-service.js";
 import { listConnectorSettingsCards } from "./connector-directory.js";
 import { listConnectorConnectionViews } from "./connector-connection-views.js";
 import { cancelConnectorAuthorization, connectorAuthorizationStatus, requireConnectorInitiator } from "./connector-authorization-status.js";
 import { checkConnectorConnection, verifyEnabledConnection } from "./connector-check-service.js";
 import { withConnectorConnections } from "./connector-connection-store.js";
-import type { ConnectorMcpDirectory } from "./connector-mcp-actions.js";
+import type { ConnectorMcpDirectory } from "./connectors/outbound-mcp.js";
 import { describeConnectorStatus, type ConnectorActionInspector } from "./connector-status-view.js";
 import type { ConnectorConnectionView, ConnectorConnectionStatus } from "@molis-ai/molis-work-contracts/services/connector-host";
 

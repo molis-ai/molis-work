@@ -5,7 +5,7 @@ import { localMcpEnvironment, validateLocalMcpLaunch } from "./connector-local-m
 import { connectLocalMcp } from "./connector-local-mcp-setup.js";
 import { withConnectorRequest } from "./connector-lifecycle.js";
 import { withConnectorConnections } from "./connector-connection-store.js";
-import type { ConnectorMcpDirectory } from "./connector-mcp-actions.js";
+import type { ConnectorMcpDirectory } from "./connectors/outbound-mcp.js";
 
 /** Both the protected form and credential-free execution action consume the same prepared authority. */
 export async function submitLocalMcpSetup(home: string, id: string, environment: Record<string, string> | undefined,

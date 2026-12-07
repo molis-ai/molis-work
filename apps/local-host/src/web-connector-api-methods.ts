@@ -10,7 +10,7 @@ import { inspectApiConnection } from "./connector-access.js";
 import { withConnectorConnections } from "./connector-connection-store.js";
 import { inspectMcpConnection } from "./connector-mcp.js";
 import { connectorAuthorizationEnded } from "./connector-authorization-return.js";
-import type { ConnectorMcpDirectory, ConnectorMcpTool } from "./connector-mcp-actions.js";
+import type { ConnectorMcpDirectory, ConnectorMcpTool } from "./connectors/outbound-mcp.js";
 import { connectorAuthorizationStatus } from "./connector-authorization-status.js";
 import { saveConnectorAuthorizationPresentation } from "./connector-authorization-presentation.js";
 import { startConnectorSetupSubmission } from "./connector-setup-submission.js";

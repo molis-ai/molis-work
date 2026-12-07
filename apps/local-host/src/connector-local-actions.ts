@@ -2,7 +2,7 @@ import type { ActionDefinition, ActionHandlerBinding } from "@molis-ai/molis-wor
 import { prepareConnectorAuthorization, requireConnectorInitiator } from "./connector-authorization-status.js";
 import { localMcpSetupPlan, type LocalMcpSetupInput } from "./connector-local-mcp-plan.js";
 import { submitLocalMcpSetup } from "./connector-local-submission.js";
-import type { ConnectorMcpDirectory } from "./connector-mcp-actions.js";
+import type { ConnectorMcpDirectory } from "./connectors/outbound-mcp.js";
 
 const text = { type: "string", minLength: 1, maxLength: 4096 };
 const metadata = { scope: "home", audiences: ["user", "agent", "mcp"], space: "home", subject_kinds: ["connector"], kind: "operation", effect: "local_write", permissions: ["connectors:management:write"] } as const;

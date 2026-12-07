@@ -18,7 +18,7 @@ import { checkConnectorSetupSubmission, startConnectorSetupSubmission } from "./
 import { activateConnectorConnection, type ConnectorActivation } from "./connector-activation.js";
 import { verifyEnabledConnection } from "./connector-check-service.js";
 import { checkCandidateKey, rememberCandidateCheck, type CandidateCheck } from "./connector-candidate-check.js";
-import type { ConnectorMcpDirectory } from "./connector-mcp-actions.js";
+import type { ConnectorMcpDirectory } from "./connectors/outbound-mcp.js";
 
 const ITEM_PATH = /^\/api\/settings\/connectors\/connections\/([a-z0-9-]+)$/u;
 

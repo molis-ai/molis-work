@@ -47,7 +47,7 @@ import { SESSION_INDEX_SCHEMA, type SessionIndex, type SessionIndexStore } from 
 import { ensureStopGuard, guardRound, watchRoundFacts } from "./prologue-stop-guard.js";
 import { roundMcp, type RoundMcp } from "./prologue-round-mcp.js";
 import { stopSdkRun } from "./prologue-stop-run.js";
-import { bindWorkDelegation, type PrologueWorkDelegation } from "./prologue-work-delegation.js";
+import { bindWorkDelegation, type PrologueWorkDelegation } from "./prologue-delegations.js";
 import type { WorkDelegationStore } from "../delegations.js";
 import type { RoundResourceExpiry } from "./prologue-round-resources.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";

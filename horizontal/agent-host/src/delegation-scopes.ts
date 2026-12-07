@@ -37,12 +37,12 @@ function canonicalInput(value: unknown): boolean {
 
 export function validDelegationScope(value: unknown): value is AgentDelegationScope {
   if (!isRecord(value)) return false;
-  if (value.kind === "action-objects") return keys(value, ["kind", "action", "declaration_digest", "provider_installation_generation", "operations"])
-    && exactAction(value.action) && typeof value.declaration_digest === "string" && typeof value.provider_installation_generation === "string"
+  if (value.kind === "action-objects") return keys(value, ["kind", "action", "operations"])
+    && exactAction(value.action)
     && Array.isArray(value.operations) && value.operations.length > 0 && value.operations.every(operation);
   if (!canonicalInput(value.input_json)) return false;
-  if (value.kind === "action-exact") return keys(value, ["kind", "action", "declaration_digest", "provider_installation_generation", "input_json"])
-    && exactAction(value.action) && typeof value.declaration_digest === "string" && typeof value.provider_installation_generation === "string";
+  if (value.kind === "action-exact") return keys(value, ["kind", "action", "input_json"])
+    && exactAction(value.action);
   if (value.kind === "mcp-exact") return keys(value, ["kind", "source_id", "connection_identity", "tool", "tool_digest", "input_json"])
     && [value.source_id, value.connection_identity, value.tool].every(text) && typeof value.tool_digest === "string";
   return value.kind === "command-exact" && keys(value, ["kind", "workspace_id", "workspace_path", "input_json"])

@@ -1,4 +1,4 @@
-import type { PrologueWorkDelegation } from "./prologue-work-delegation.js";
+import type { PrologueWorkDelegation } from "./prologue-delegations.js";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { ExactRef, Runtime, SubagentHandle } from "@prologue/sdk";

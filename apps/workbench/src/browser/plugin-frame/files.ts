@@ -1,7 +1,8 @@
 import type { UiPageFiles, UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { TakeInteractionCredential } from "./interaction-credential.js";
 import type { FrameScope, FrameUp } from "./types.js";
 
-export function pageFiles(port: MessagePort, scope: FrameScope, request: UiRequest, copyText: (text: string) => Promise<void>): UiPageFiles<HTMLImageElement | HTMLIFrameElement> {
+export function pageFiles(port: MessagePort, scope: FrameScope, request: UiRequest, copyText: (text: string) => Promise<void>, takeCredential?: TakeInteractionCredential): UiPageFiles<HTMLImageElement | HTMLIFrameElement> {
   const media = new Map<Element, { controller: AbortController; address?: string }>();
   let observer: MutationObserver | null = null;
   const stopWatchingIfEmpty = () => {
@@ -31,10 +32,14 @@ export function pageFiles(port: MessagePort, scope: FrameScope, request: UiReque
   return {
     copyText,
     async download(blob, filename) {
+      const credential = takeCredential?.();
       const bytes = await blob.arrayBuffer(); scope.assertCurrent();
-      port.postMessage({ type: "download", bytes, filename, mime: blob.type } satisfies FrameUp, [bytes]);
+      port.postMessage({ type: "download", bytes, filename, mime: blob.type, ...(credential ? { credential } : {}) } satisfies FrameUp, [bytes]);
     },
-    printDocument: html => port.postMessage({ type: "print", html } satisfies FrameUp),
+    printDocument: html => {
+      const credential = takeCredential?.();
+      port.postMessage({ type: "print", html, ...(credential ? { credential } : {}) } satisfies FrameUp);
+    },
     loadMedia(element, path) {
       release(element); const entry = { controller: new AbortController(), address: undefined as string | undefined }; media.set(element, entry);
       watchMedia();

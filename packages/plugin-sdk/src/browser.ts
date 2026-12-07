@@ -323,6 +323,16 @@ export function contentHtml(markup: string, ownerDocument: Document = document):
 const motionToken = (name: string) => typeof document === "undefined" ? "" : getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 export function motionCurve(name = "--ease-quint", fallback = "ease-out"): string { return motionToken(name) || fallback; }
 export function motionDuration(name = "--dur-move", fallback = 250): number { return durationMs(motionToken(name), fallback); }
+export {
+  INTERACTION_CREDENTIAL_TTL_MS,
+  createInteractionCredentialIssuer,
+  createInteractionCredentialWallet,
+  type InteractionCredential,
+  type InteractionCredentialIssuer,
+  type InteractionCredentialIssuerOptions,
+  type InteractionCredentialWallet,
+} from "./browser/interaction-credential.js";
+
 /** A CSS time as milliseconds: `250ms`, `.25s` and a bare number of milliseconds; anything else is the fallback. */
 export function durationMs(raw: string, fallback: number): number {
   const text = raw.trim().toLowerCase(), value = parseFloat(text);

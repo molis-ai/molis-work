@@ -40,6 +40,7 @@ import type { FrameStageWords } from "./language.js";
 import type { FrameConfig, FrameDown, FrameScope, FrameUp } from "./types.js";
 import { childComposer } from "./composer-child.js";
 import { childOpenRecords } from "./open-record.js";
+import { installChildInteractionWallet } from "./interaction-credential.js";
 
 function bindStorage(port: MessagePort, config: FrameConfig): (area: "localStorage" | "sessionStorage", key: string, newValue: string | null) => void {
   const stores = new Map<"localStorage" | "sessionStorage", Map<string, string>>();
@@ -78,6 +79,7 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
     root.hidden = false;
     const ui = globalThis.molisFrameUi(), scope = ui.mountPluginClient(document.body);
     if (!scope) throw new Error("Cannot mount plugin document");
+    const credentials = installChildInteractionWallet(port, scope);
     const updateAppearance = frameAppearance(config.origin, config.appearance, scope);
     port.addEventListener("message", (event: MessageEvent<FrameDown>) => {
       const message = event.data;
@@ -94,9 +96,11 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
       if (!link || event.defaultPrevented || event.button !== 0) return;
       const href = link.getAttribute("href"); if (!href || href.startsWith("#")) return;
       event.preventDefault();
-      let resolved: string;
-      try { resolved = new URL(href, config.origin).href; } catch { return; }
-      send({ type: "link", url: resolved, download: link.hasAttribute("download") });
+      let parsed: URL;
+      try { parsed = new URL(href, config.origin); } catch { return; }
+      const download = link.hasAttribute("download");
+      const credential = !download && parsed.origin !== config.origin ? credentials.take() : undefined;
+      send({ type: "link", url: parsed.href, download, ...(credential !== undefined ? { credential } : {}) });
     });
     send({ type: "ready" });
     return;
@@ -126,6 +130,7 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
   const route = (path: string) => config.routePrefix + path;
   const ui = globalThis.molisFrameUi(), scope = ui.mountPluginClient(document.body);
   if (!scope) throw new Error("Cannot mount plugin document");
+  const credentials = installChildInteractionWallet(port, scope);
   const shelfCalls = new Map<number, (value: unknown) => void>();
   let shelfSeq = 0;
   if (config.pluginId === "system.shelf" && settingsSlot) {
@@ -150,20 +155,24 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
   }
   const updateAppearance = frameAppearance(config.origin, config.appearance, scope);
   childComposer(port, scope, config.bar);
-  childIntake(port, scope); childMaterialsPicker(port, scope); childSkillPicks(port, scope);
+  childIntake(port, scope, credentials.take); childMaterialsPicker(port, scope, credentials.take); childSkillPicks(port, scope, credentials.take);
   childContext(port, scope, root); ui.surfaceFocus({ surfaceOnly: true });
   globalThis.EventSource = pageEventSource(scope, config.origin);
-  const copyText = childCopy(port, scope);
+  const copyText = childCopy(port, scope, credentials.take);
   Object.defineProperty(navigator, "clipboard", { value: { writeText: copyText } });
   Object.assign(globalThis, { molisWorkOpenExternalUrl: async (url: string) => {
-    let href: string;
-    try { href = new URL(url, config.origin).href; } catch { return; }
-    send({ type: "link", url: href, download: false });
+    let parsed: URL;
+    try { parsed = new URL(url, config.origin); } catch { return; }
+    const credential = parsed.origin !== config.origin ? credentials.take() : undefined;
+    send({ type: "link", url: parsed.href, download: false, ...(credential !== undefined ? { credential } : {}) });
   } });
   const terminal = globalThis.molisPageTerminal = childTerminal(port, scope, config.origin);
   const select = pageSelection(root, scope, config.searchRow);
   let itemTab = config.itemTab;
-  const intent = (name: Extract<FrameUp, { type: "ui" }>["name"], args: unknown[]) => send({ type: "ui", name, args });
+  const intent = (name: Extract<FrameUp, { type: "ui" }>["name"], args: unknown[]) => {
+    const credential = name === "openPlugin" ? credentials.take() : undefined;
+    send({ type: "ui", name, args, ...(credential !== undefined ? { credential } : {}) });
+  };
   // A function cannot cross the frame: the toast's 「撤销」 (`undo`) stays here under a token, and the parent sends the token back when pressed.
   const undos = new Map<string, () => void>();
   let undoSeq = 0;
@@ -180,7 +189,7 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
   };
   const refresh = createRefreshHandlers(scope.signal, active => send({ type: "refresh-subscribe", active }), error => intent("showToast", [globalThis.molisWorkRequest.text(error), true]));
   refresh.setVisible(scope.visible);
-  const records = childOpenRecords(port, scope, select);
+  const records = childOpenRecords(port, scope, select, root);
   let fragmentSeq = 0;
   const fragmentPending = new Map<number, { resolve(value: import("@molis-ai/molis-work-contracts/platform/ui").UiPageFragmentResponse): void; reject(error: Error): void; cleanup(): void }>();
   scope.own(() => {
@@ -202,7 +211,7 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
     send({ type: "read-page-fragment", id, path });
   });
   const frameAssetsConsumer = childFrameAssetsConsumer(port, scope);
-  const projectReview = childProjectReview(port, scope);
+  const projectReview = childProjectReview(port, scope, credentials.take);
   let ownPathname = config.ownPathname ?? "";
   let ownHash = config.ownHash ?? "";
   const ownUrlListeners = new Set<(change: { readonly pathname: string; readonly hash: string }) => void>();
@@ -211,10 +220,10 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
     mount: config.mount, search: config.search, connectionSlot: childConnectionSlot(port, scope), connectionNeed: childConnectionNeed(port, scope), packageInstall: childPackageInstall(port, scope),
     openView: (selection: import("@molis-ai/molis-work-contracts/platform/ui").UiViewSelection) => send({ type: "view-open", selection }),
     ...pageDialogs(scope, uiText.text), pickMaterialText: childMaterialPaste(port, scope), confirmBox: pageConfirmBox(scope, uiText.text), drafts: childDrafts(port, scope),
-    reviews: childReviews(port, scope), view: childView(port, scope, config.task), workspaces: childWorkspaces(port, scope),
+    reviews: childReviews(port, scope), view: childView(port, scope, config.task), workspaces: childWorkspaces(port, scope, credentials.take),
     returns: childReturns(port, scope),
-    ...pageFiles(port, scope, globalThis.molisWorkRequest, copyText),
-    ...(config.nativeFiles ? { nativeFiles: childNativeFiles(port, scope) } : {}),
+    ...pageFiles(port, scope, globalThis.molisWorkRequest, copyText, credentials.take),
+    ...(config.nativeFiles ? { nativeFiles: childNativeFiles(port, scope, credentials.take) } : {}),
     terminal,
     messages: childMessages(port),
     invokeAction: <Output = unknown>(reference: ActionReference, input: unknown) => call<Output>(route("/api/host/plugin-page-actions"), { body: { reference, input }, scope }),
@@ -283,6 +292,7 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
     }
     else if (message.type === "select") { itemTab = message.itemTab; void select(message.detail); }
     else if (message.type === "open-record") records.receive(message);
+    else if (message.type === "locate-text") records.locate(message);
     else if (message.type === "collapse") collapsePage(root);
     else if (message.type === "model-ready") document.dispatchEvent(new CustomEvent("molis-work:model-ready"));
     else if (message.type === "shelf-event") {
@@ -328,9 +338,11 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
     if (!link || event.defaultPrevented || event.button !== 0) return;
     const href = link.getAttribute("href"); if (!href || href.startsWith("#")) return;
     event.preventDefault();
-    let resolved: string;
-    try { resolved = new URL(href, config.origin).href; } catch { return; }
-    send({ type: "link", url: resolved, download: link.hasAttribute("download") });
+    let parsed: URL;
+    try { parsed = new URL(href, config.origin); } catch { return; }
+    const download = link.hasAttribute("download");
+    const credential = !download && parsed.origin !== config.origin ? credentials.take() : undefined;
+    send({ type: "link", url: parsed.href, download, ...(credential !== undefined ? { credential } : {}) });
   });
   const load = (url: string) => new Promise<void>((resolve, reject) => {
     const script = document.createElement("script");
@@ -344,10 +356,10 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
   await Promise.all([...config.assets, ...(config.module ? [] : ["/assets/molis-work-plugins/" + encodeURIComponent(config.bundle) + ".js"])].map(load));
   const factory = config.module ? await moduleFactory(config.module) : globalThis.molisWorkbenchPluginFactories?.[config.bundle];
   if (typeof factory !== "function") throw new Error(uiText.text("common.child.view-entry-missing"));
-  childPresentation(port, scope);
+  childPresentation(port, scope, credentials.take);
   childModal(port, scope);
   factory(host satisfies UiPluginClientHost<HTMLElement, HTMLDialogElement, HTMLImageElement | HTMLIFrameElement>);
-  childPlacement(port, scope, path => config.routePrefix + path);
+  childPlacement(port, scope, path => config.routePrefix + path, credentials.take);
   childFrameAssets(port, scope, root);
   childNavigation(port, scope, config, () => itemTab);
   mountDeclaredHelp(config.side || settingsSlot, root, scope);

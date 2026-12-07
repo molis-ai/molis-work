@@ -1,9 +1,10 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { fallbackGestureCheck, type FrameGestureCheck } from "./interaction-credential.js";
 import { nativeFileInvoke } from "./native-files.js";
 import type { FrameDown, FrameScope, FrameUp, Translate } from "./types.js";
 
 /** Results and absolute paths stay in the trusted document. Only a real click here releases the selected bytes. */
-export function pageFilePicker(port: MessagePort, scope: FrameScope, frame: HTMLIFrameElement, pageId: string, route: (path: string) => string, _translate: Translate) {
+export function pageFilePicker(port: MessagePort, scope: FrameScope, frame: HTMLIFrameElement, pageId: string, route: (path: string) => string, _translate: Translate, consumeGesture: FrameGestureCheck = fallbackGestureCheck) {
   let close = () => {};
   scope.own(() => close());
   scope.whenVisible(() => () => close());
@@ -24,7 +25,7 @@ export function pageFilePicker(port: MessagePort, scope: FrameScope, frame: HTML
     close = () => finish();
     try {
       const invoke = nativeFileInvoke();
-      if (!invoke || !navigator.userActivation.isActive || typeof message.query !== "string" || message.query.length > 200) throw new Error(uiText.text("workbench.plugin-frame.retry-file-action"));
+      if (!invoke || !consumeGesture(message.credential) || typeof message.query !== "string" || message.query.length > 200) throw new Error(uiText.text("workbench.plugin-frame.retry-file-action"));
       if (message.query.trim().length < 2) { finish(); return; }
       await check();
       const found = await invoke<Array<{ name: string; path: string; folder?: string }>>("shelf_find_files", { query: message.query.trim() });

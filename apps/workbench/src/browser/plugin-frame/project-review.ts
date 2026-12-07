@@ -1,4 +1,5 @@
 import type { UiPageFragmentResponse, UiProjectReviewPort } from "@molis-ai/molis-work-contracts/platform/ui";
+import { fallbackGestureCheck, type FrameGestureCheck, type TakeInteractionCredential } from "./interaction-credential.js";
 import type { FrameDown, FrameScope, FrameUp } from "./types.js";
 
 type ReviewRequestUp = Extract<FrameUp, { type: "project-review-request" }>;
@@ -36,6 +37,7 @@ export function pageProjectReview(
   pageId: string,
   route: (path: string) => string,
   visible: () => boolean,
+  consumeGesture: FrameGestureCheck = fallbackGestureCheck,
 ) {
   const references = new Map<string, { reference: unknown }>();
   scope.own(() => references.clear());
@@ -45,14 +47,13 @@ export function pageProjectReview(
   const fail = (id: number, message: string, status = 0) => {
     if (scope.alive) port.postMessage({ type: "project-review-result", id, error: message, status } satisfies FrameDown);
   };
-  const isLiveFocused = () =>
-    scope.alive && root.isConnected && !frame.hidden && visible()
-    && document.activeElement === frame && Boolean(navigator.userActivation?.isActive);
+  const isStillFocused = () =>
+    scope.alive && root.isConnected && !frame.hidden && visible() && document.activeElement === frame;
 
   return async (message: ReviewMessage): Promise<void> => {
     const id = message.id;
     if (!Number.isSafeInteger(id) || id <= 0) return;
-    if (!isLiveFocused()) {
+    if (!isStillFocused() || !consumeGesture(message.credential, { requireFocus: true })) {
       fail(id, "Forbidden", 403);
       return;
     }
@@ -61,7 +62,7 @@ export function pageProjectReview(
         body: {}, scope, headers: { "x-molis-plugin-page": pageId },
       });
       scope.assertCurrent();
-      if (!isLiveFocused()) {
+      if (!isStillFocused()) {
         fail(id, "Forbidden", 403);
         return;
       }
@@ -118,7 +119,7 @@ export function pageProjectReview(
   };
 }
 
-export function childProjectReview(port: MessagePort, scope: FrameScope): UiProjectReviewPort {
+export function childProjectReview(port: MessagePort, scope: FrameScope, takeCredential?: TakeInteractionCredential): UiProjectReviewPort {
   let seq = 0;
   const pending = new Map<number, { resolve(value: UiPageFragmentResponse): void; reject(error: Error): void; cleanup(): void }>();
   scope.own(() => {
@@ -155,7 +156,13 @@ export function childProjectReview(port: MessagePort, scope: FrameScope): UiProj
     port.postMessage(build(id));
   });
   return {
-    request: (input, signal) => call(id => ({ type: "project-review-request", id, action: input.action, request_id: input.request_id, draft: input.draft }), signal),
-    decide: (input, signal) => call(id => ({ type: "project-review-decide", id, reference_token: input.reference_token, choice_id: input.choice_id, request_key: input.request_key }), signal),
+    request: (input, signal) => call(id => {
+      const credential = takeCredential?.();
+      return { type: "project-review-request", id, action: input.action, request_id: input.request_id, draft: input.draft, ...(credential ? { credential } : {}) };
+    }, signal),
+    decide: (input, signal) => call(id => {
+      const credential = takeCredential?.();
+      return { type: "project-review-decide", id, reference_token: input.reference_token, choice_id: input.choice_id, request_key: input.request_key, ...(credential ? { credential } : {}) };
+    }, signal),
   };
 }

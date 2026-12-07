@@ -73,12 +73,14 @@ test("RAC-741 runtime.scope home is installed only for the Host's own build: cod
   assert.equal(runtimeOf().install({ definition: definition(manifest(undefined)), deployment: "local", grants: [] }).install.state, "installed");
 });
 
-test("RAC-960 a sandboxed package may write runtime.scope home, and code the Host owns never goes with the sandbox", () => {
+test("RAC-960 a sandboxed package may write runtime.scope home, and a packaged sandboxed definition never installs as host-owned", () => {
   const home = sandboxed(manifest({ scope: "home" }));
   assert.equal(runtimeOf("home").install({ definition: home, deployment: "local", grants: [] }).install.state, "installed");
-  // Owned code and the sandbox are still two things that do not go together (S-34), and the refusal leaves no record.
-  const owned = new PluginRuntime(undefined, undefined, { owners: ownersOf([home]), scope: "home" });
-  assert.throws(() => owned.install({ definition: home, deployment: "local", grants: [] }), code("plugin.grant_denied"));
+  // Shipped built-ins run in the confined ExtensionHost with no `package_digest` (113-5 ②), while an installed code package carrying
+  // `package_digest` is still refused as host-owned (S-34), leaving no record.
+  const packaged = { ...home, package_digest: "0".repeat(64) } as PluginDefinition;
+  const owned = new PluginRuntime(undefined, undefined, { owners: ownersOf([packaged]), scope: "home" });
+  assert.throws(() => owned.install({ definition: packaged, deployment: "local", grants: [] }), code("plugin.grant_denied"));
   assert.deepEqual(owned.list(), []);
 });
 

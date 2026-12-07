@@ -169,19 +169,23 @@ test("W3-06-F-06 Home close revokes every installation before awaiting the first
   const entries: HostLogEntry[] = [];
   t.after(captureHostLog(entries));
   const { host, space, platform, grant } = await served(t, {}, probes);
-  await grant(probes[1]!);
-  // Installations stop in install_id order, and an install_id is a hash of the plugin id: `next` is whichever stops first, `first`
-  // the one whose cleanup the close then waits on.
-  const installOf = (probe: ReturnType<typeof homeProbe>) => platform.supervisor.state(probe.id)!.install_id!;
+  const second = await grant(probes[1]!);
+  const platforms = new Map([[probes[0]!.id, platform], [probes[1]!.id, second.platform]]);
+  // Each fixture runs in its own per-partition instance; closing the partition stops all of them concurrently so the other instance is revoked while `first` awaits cleanup.
+  const installOf = (probe: ReturnType<typeof homeProbe>) => platforms.get(probe.id)!.supervisor.state(probe.id)!.install_id!;
   const [next, first] = [...probes].sort((a, b) => installOf(a) < installOf(b) ? -1 : 1) as [ReturnType<typeof homeProbe>, ReturnType<typeof homeProbe>];
   const held = next.contexts.at(-1)!.services!, heldInstall = installOf(next);
   const activeModel = held.model!.availability();
   assert.notEqual(activeModel.available ? undefined : activeModel.code, "actions.provider_stopped");
+  const nextStopped = deferred();
+  next.behavior.stop = async () => { nextStopped.resolve(); };
   first.behavior.stop = async () => { entered.resolve(); await release.promise; };
   const closing = host.closeProject(space.reference);
   try {
-    await entered.promise;
-    // The other installation already stopped (installations stop in install_id order), so outside every call its handles are
+    await Promise.all([entered.promise, nextStopped.promise]);
+    // Let `next`'s stop completion finish settling while `first` remains blocked in its own stop hook.
+    await new Promise<void>(resolve => setImmediate(resolve));
+    // The other installation already stopped while `first` awaits cleanup, so outside every call its handles are
     // refused and do nothing (BL-411): no throw, no settlement; the Host logs each refusal below.
     assert.equal(held.storage!.set("late", "other installation"), undefined);
     assert.equal(await within(held.actions!.invoke(next.state, {})), PENDING);

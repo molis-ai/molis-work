@@ -89,12 +89,15 @@ test("SCS-07 SCS-08 SCS-11 WBR-24: real Goals, Inbox, Coding and Feed supply one
   // The whole Home read shares three seconds (surface-composition §8.1); on a loaded runner a cold round can pass it, and the cut owners
   // then read as unreadable. Such a round proves nothing about batching, so it is read again; every round still must not pull Feed.
   let before = snapshot(), next: SurfaceHomeDisplay | undefined;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  const verifyAll = ["goals", "inbox", "coding", "feed"].map(id => ({ plugin: owner(id), partition: project.project_id }));
+  for (let attempt = 0; attempt < 5; attempt++) {
     before = snapshot();
     const previousRuns = await syncRuns();
-    next = await read();
+    next = await read(attempt === 0 ? {} : { verify: verifyAll });
     assert.deepEqual(await syncRuns(), previousRuns, "a real Home read neither starts nor records a Feed pull");
-    if (next.groups.every(group => group.state !== "unreadable")) break;
+    if (next.groups.every(group => group.state !== "unreadable")
+      && next.display.rows.every(row => "values" in row.read)
+      && ["goals", "inbox", "coding", "feed"].every(id => count(id + ".presentation.values") - before[id + ".presentation.values"]! === 2)) break;
   }
   assert.ok(next);
   assert.equal(count("feed.sources.sync"), 0);

@@ -210,8 +210,8 @@ it("a management call that names no project_id runs as database:<path>, and a la
       // W3-07-4-02: inspect the real facts without binding the Host to the catalog's project name first.
       const facts = () => {
         const store = new LocalProjectDatabase(project.database_path, { existingOnly: true });
-        // S8b: a new project has its root row and no board until it is first opened, so the facts are the rows, not a board snapshot.
-        try { return { boards: store.db.prepare("SELECT * FROM boards").all(), goals: store.db.prepare("SELECT * FROM goals").all(), events: store.readEventsDescending(project.project_id) }; }
+        // S8b: a new project has its root row and no plugin partition libraries yet, so the facts are project_root and events.
+        try { return { root: store.db.prepare("SELECT * FROM project_root").all(), events: store.readEventsDescending(project.project_id) }; }
         finally { store.close(); }
       };
       const before = facts();
@@ -431,7 +431,7 @@ it("lets the current Runtime list, unbind, and separately confirm project deleti
 
 describe("mcp directory relations", () => {
 it("SRB-16 context_unbind reports a directory relation the person made as kept and takes back the one the tool brought in", async () => {
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "molis-work-mcp-directory-source-"));
+    const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "molis-work-mcp-directory-source-")));
     const home = path.join(directory, "home", ".molis-work");
     const own = path.join(directory, "person-workspace"), brought = path.join(directory, "tool-workspace");
     fs.mkdirSync(own, { recursive: true });

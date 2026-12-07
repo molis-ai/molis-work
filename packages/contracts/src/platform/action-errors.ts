@@ -23,6 +23,8 @@ export interface ActionErrorOptions {
   readonly cause?: unknown;
 }
 
+const ACTION_ERROR_BRAND = Symbol.for("molis.work.ActionError");
+
 export class ActionError extends Error {
   // `declare`: no own field unless the error was given one, so a plain error stays `{ name, code, message }`.
   declare readonly kind?: ActionErrorKind;
@@ -39,13 +41,15 @@ export class ActionError extends Error {
     if (options.text_args) this.text_args = options.text_args;
   }
 
-  /** Recognize ActionErrors rebuilt across bundled plugin realms and the ExtensionHost IPC boundary. */
+  /** Recognize ActionErrors constructed by another bundled copy of contracts or rebuilt across ExtensionHost IPC. */
   static [Symbol.hasInstance](this: { readonly prototype: object }, value: unknown): boolean {
     if (!(value instanceof Error)) return false;
     if (Object.prototype.isPrototypeOf.call(this.prototype, value)) return true;
-    return this === ActionError && value.name === "ActionError" && typeof (value as { code?: unknown }).code === "string";
+    return this === ActionError && (value as { readonly [ACTION_ERROR_BRAND]?: unknown })[ACTION_ERROR_BRAND] === true;
   }
 }
+
+Object.defineProperty(ActionError.prototype, ACTION_ERROR_BRAND, { value: true });
 
 const [K_INVALID, K_FORBIDDEN, K_NOT_FOUND, K_CONFLICT, K_TOO_LARGE, K_RATE_LIMITED, K_CANCELLED, K_INTERNAL, K_UPSTREAM, K_UNAVAILABLE, K_TIMEOUT] = ACTION_ERROR_KIND_NAMES;
 

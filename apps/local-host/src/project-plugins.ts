@@ -261,10 +261,12 @@ export async function ensureProjectPlugins(ports: ProjectPluginPorts): Promise<P
 
 /** Partition declarations used before the first partition opens, so a due entry can resolve its own plugin on cold start. */
 export function declarePartitionPlugins(home: string): void {
-  const fixtures = fixtureDeclarationsFor(home, "project");
+  const builtins = projectPluginEntries(home);
+  const builtinIds = new Set(builtins.map(entry => entry.definition.manifest.plugin_uuid));
+  const fixtures = fixtureDeclarationsFor(home, "project").filter(entry => !builtinIds.has(entry.definition.manifest.plugin_uuid));
   // Execution checks for fixtures belong to their partition's opening (`openPartitionPlugins`).
   const sandboxFixtures = new Set(fixtures.filter(entry => entry.definition.execution === "sandbox").map(entry => entry.definition));
-  partitionPluginHostFor(home, startPartitionPluginInstance).declare([...projectPluginEntries(home), ...fixtures].filter(({ definition }) =>
+  partitionPluginHostFor(home, startPartitionPluginInstance).declare([...builtins, ...fixtures].filter(({ definition }) =>
     !sandboxFixtures.has(definition)));
 }
 
@@ -274,7 +276,9 @@ export function declarePartitionPlugins(home: string): void {
  * reading the Home's one install table. Closing the partition stops all of them.
  */
 async function openPartitionPlugins(ports: ProjectPluginPorts): Promise<ProjectPluginState> {
-  const all = [...projectPluginEntries(ports.homeDirectory), ...projectFixtureEntries(ports.homeDirectory)];
+  const builtins = projectPluginEntries(ports.homeDirectory);
+  const builtinIds = new Set(builtins.map(entry => entry.definition.manifest.plugin_uuid));
+  const all = [...builtins, ...projectFixtureEntries(ports.homeDirectory).filter(entry => !builtinIds.has(entry.definition.manifest.plugin_uuid))];
   const record: ProjectPluginState = { plugins: all.map(entry => entry.definition.manifest.plugin_uuid) };
   if (ports.homeDirectory === undefined) {
     record.error = "项目插件按分区运行，需要 Home 目录";

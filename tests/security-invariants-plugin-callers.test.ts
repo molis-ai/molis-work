@@ -90,10 +90,13 @@ async function homeSetup(t: TestContext, consumers: readonly CallerPlugin[], plu
   const space = await runtime.project("Callers", plugins);
   await runtime.host.withProject(space.reference, () => undefined);
   const probe = registerProbe(runtime.host.actionRegistry(space.reference), "project");
-  let platform: Awaited<ReturnType<typeof grantPartitionFixture>>["platform"] | undefined;
-  for (const item of consumers) platform = (await grantPartitionFixture(runtime.host, space, item.id, item.held)).platform;
-  const running = platform!;
-  const installation = (pluginId: string) => running.runtime.get(running.supervisor.state(pluginId)!.install_id!);
+  const platforms = new Map<string, Awaited<ReturnType<typeof grantPartitionFixture>>["platform"]>();
+  for (const item of consumers) platforms.set(item.id, (await grantPartitionFixture(runtime.host, space, item.id, item.held)).platform);
+  const running = platforms.get(consumers[0]!.id)!;
+  const installation = (pluginId: string) => {
+    const owned = platforms.get(pluginId) ?? running;
+    return owned.runtime.get(owned.supervisor.state(pluginId)!.install_id!);
+  };
   return { ...runtime, space, probe, platform: running, installation, client: runtime.host.actionClient(space.reference) };
 }
 

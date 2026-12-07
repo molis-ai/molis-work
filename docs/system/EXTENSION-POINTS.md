@@ -100,7 +100,7 @@ Text Stats 原来的 12 个文件是：上表的 `scripts/workspace-packages.mjs
 
 | 形状 | 例子 | 现在 | 文件 |
 | --- | --- | --- | --- |
-| token 型目录连接器 | Linear、Slack、Jira 等 | 1（另可选 1 个图标） | `plugins/official-integrations/catalog/src/catalog.ts` 加一条 `spec(...)`；每个连接器的 Manifest 带自己的 `connection_services` 与 `integrations`，服务连接目录由已装插件的声明汇成（`apps/local-host/src/connector-directory.ts`、`integration-registry.ts`）；图标写在同一个包的 `src/marks.ts`（驱动的 `marks`，44C），卡片上的用途、账号提供方、首选方式与分栏凭据写在声明的 `card` 里；没有图标时显示服务 id 的前两个字母 |
+| token 型目录连接器 | Linear、Slack、Jira 等 | 1（另可选 1 个图标） | `plugins/official-integrations/catalog/src/catalog.ts` 加一条 `spec(...)`；每个连接器的 Manifest 带自己的 `connection_services` 与 `integrations`，服务连接目录由已装插件的声明汇成（`apps/local-host/src/connectors/directory.ts`、`integration-registry.ts`）；图标写在同一个包的 `src/marks.ts`（驱动的 `marks`，44C），卡片上的用途、账号提供方、首选方式与分栏凭据写在声明的 `card` 里；没有图标时显示服务 id 的前两个字母 |
 | 公开来源型 | RSS（第 44B 批已将 YouTube 频道收编进 RSS；D5-07 起 RSS 在 `plugins/official-integrations/catalog/src/services/rss`） | 5–7（历史基线；第 44B 批后由集成包 `./drivers` 导出 `public_feed` 驱动经生成清单装配） | 3 处包登记（`scripts/workspace-packages.mjs`、`package.json`、`apps/local-host/package.json`，RSS 另有 `apps/workbench/package.json`）+ 通用拉取入口 `apps/local-host/src/source-pull-runtime.ts`、`apps/local-host/src/builtin-drivers.ts` 与 `feed-source-service.ts`（驱动清单由 `apps/local-host/src/plugin-registry.generated.ts` 生成，不再在宿主里按 RSS/YouTube 写分支；RSS 的 Feed 页面随 #1725 迁回 Feed 插件，工作台不再有 `feed-projection-ui.ts`） |
 | 自带 OAuth 或专属协议型 | GitHub、Gmail | 11（历史基线；第 44C 批后宿主没有按服务的文件与分支） | 包登记 3（`scripts/workspace-packages.mjs`、`package.json`、`apps/local-host/package.json`）；鉴权方法、账号读取、研究库与邮箱读取、卡片用途与图标都写在集成包自己的 Manifest 与 `./drivers` 里，宿主经生成的驱动清单（`apps/local-host/src/plugin-registry.generated.ts` → `builtin-drivers.ts`）取；除生成的清单外，宿主与工作台不导入集成包（`scripts/check-package-boundaries.mjs` 的集成节核对）。新增 service_id 时 `packages/contracts/src/services/connector-host.ts` 的 S-69 两表仍按一处计 |
 
@@ -111,7 +111,7 @@ Text Stats 原来的 12 个文件是：上表的 `scripts/workspace-packages.mjs
 
 上述样本在最终 OAuth 父采用树上尚未实测；原目标 1 和原 11 处实测均保留，不为数字改 S-69，也不重测整张表。公开来源型的同步接线不由本片结账。
 
-**已知缺口（第三方自定义 `service_id` 与 Feed 账号来源，V-BASE-01）：** 目前只有登记在平台 `packages/contracts/src/services/connector-host.ts` 的 `CONNECTOR_REQUEST_SERVICES` 里的内置服务会接入 Feed 的账号来源：`apps/local-host/src/connector-directory.ts` 仅对属于 `CONNECTOR_REQUEST_SERVICES` 的服务开启 `source_pull`，`plugins/native/feed/src/manifest.ts` 的 `connections.slots` 与 `plugins/native/feed/src/source-actions.ts` 的 `feed.sources.add_account@1` 输入枚举也仅覆盖这组静态服务。因此，**第三方集成包声明自定义 `service_id` 时，尚不能直接接入 Feed 账号来源**；该限制记录为已知设计缺口，待连接器目录与 Feed 来源槽支持按已安装集成声明动态扩展后再打通。
+**已打通（Wave B2 + B3a）：** 服务连接目录（`apps/local-host/src/connectors/directory.ts`）直接按已安装集成 Manifest 声明的 `connectorRequestServiceFrom(declaration)` 开启 `source_pull`，不再硬编码静态 `CONNECTOR_REQUEST_SERVICES` 白名单。
 
 ### 3.4 AI 能力、Agent 角色、提示词
 

@@ -1,24 +1,24 @@
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { normalizeConnectorTokenInput } from "./connectors/index.js";
+import { normalizeConnectorTokenInput } from "./connectors/store.js";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { settleConnectionNotices } from "./assistant/assistant-connection-notices.js";
 import { ActionError, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { connectorManagementActions } from "./connector-management-actions.js";
+import { connectorManagementActions } from "./connectors/actions.js";
 import { handleConnectionActionsHttp } from "./web-connection-actions.js";
-import { listConnectorConnectionViews } from "./connector-connection-views.js";
-import { cancelConnectorAuthorization, connectorAuthorizationStatus } from "./connector-authorization-status.js";
+import { listConnectorConnectionViews } from "./connectors/access.js";
+import { cancelConnectorAuthorization, connectorAuthorizationStatus } from "./connectors/oauth.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readLocalWebBody, sendLocalWebJson as sendJson } from "./web-http.js";
-import { withConnectorConnections } from "./connector-connection-store.js";
-import { controlConnectorConnection } from "./connector-management-service.js";
-import { connectorDirectory } from "./connector-directory.js";
+import { withConnectorConnections } from "./connectors/store.js";
+import { controlConnectorConnection } from "./connectors/actions.js";
+import { connectorDirectory } from "./connectors/directory.js";
 import { homeIntegrationRegistry } from "./integration-registry.js";
-import { withConnectorProtocols } from "./connector-protocol-store.js";
-import { checkConnectorSetupSubmission, startConnectorSetupSubmission } from "./connector-setup-submission.js";
-import { activateConnectorConnection, type ConnectorActivation } from "./connector-activation.js";
-import { verifyEnabledConnection } from "./connector-check-service.js";
-import { checkCandidateKey, rememberCandidateCheck, type CandidateCheck } from "./connector-candidate-check.js";
-import type { ConnectorMcpDirectory } from "./connector-mcp-actions.js";
+import { withConnectorProtocols } from "./connectors/store.js";
+import { checkConnectorSetupSubmission, startConnectorSetupSubmission } from "./connectors/oauth.js";
+import { activateConnectorConnection, type ConnectorActivation } from "./connectors/oauth.js";
+import { verifyEnabledConnection } from "./connectors/access.js";
+import { checkCandidateKey, rememberCandidateCheck, type CandidateCheck } from "./connectors/access.js";
+import type { ConnectorMcpDirectory } from "./connectors/outbound-mcp.js";
 
 const ITEM_PATH = /^\/api\/settings\/connectors\/connections\/([a-z0-9-]+)$/u;
 

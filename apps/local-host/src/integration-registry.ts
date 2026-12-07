@@ -21,8 +21,7 @@ import {
 import { assertContributionMatchesManifest, installIdentity, resolveActionProviderId, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { checkedSourcePresentation, checkedSourcePresentationInput, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { builtinIntegrationDrivers } from "./builtin-drivers.js";
-import type { ConnectorConnectionDeclarer } from "./connectors/index.js";
-import { assertConnectorText, builtinConnectorText, type ConnectorGuide, type ConnectorWordReader } from "./connector-words.js";
+import type { ConnectorConnectionDeclarer } from "./connectors/store.js";
 import { homeExtensionHost } from "./extension-host/home-extension-host.js";
 import { BUILTIN_PLUGINS_DIRECTORY } from "./extension-host/launch.js";
 import { hostLog } from "./host-log.js";
@@ -30,6 +29,10 @@ import { integrationCodeDefinition } from "./installed-code-definition.js";
 import {
   HOST_CORE_CONNECTION_SERVICES,
   IntegrationDeclarations,
+  assertConnectorText,
+  builtinConnectorText,
+  type ConnectorGuide,
+  type ConnectorWordReader,
   type IntegrationDeclarationsView,
   type RegisteredConnectionService,
   type RegisteredIntegration,

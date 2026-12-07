@@ -4,8 +4,8 @@ import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/action
 import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { PluginImageTarget } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { homeSqlitePath, peekSealedEntry, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { withConnectorConnections } from "./connector-connection-store.js";
-import { connectorBindingUseId } from "./connector-lifecycle.js";
+import { withConnectorConnections } from "./connectors/store.js";
+import { connectorBindingUseId } from "./connectors/store.js";
 
 export const imagePortErrors = defineErrorCodes("host", {
   image_target_invalid: "invalid", image_connection_unavailable: "conflict", image_connection_changed: "conflict",

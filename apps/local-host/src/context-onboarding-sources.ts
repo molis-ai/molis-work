@@ -1,9 +1,9 @@
 import { codeRootFile, contextFileSkip } from "@molis-ai/molis-work-contracts/services/materials";
-import { connectorAccountControl } from "./connector-oauth-targets.js";
+import { connectorAccountControl } from "./connectors/oauth.js";
 import { Buffer } from "node:buffer";
-import { withConnectorConnections } from "./connector-connection-store.js";
-import { resolveApiConnection } from "./connector-access.js";
-import { withConnectorRequest } from "./connector-lifecycle.js";
+import { withConnectorConnections } from "./connectors/store.js";
+import { resolveApiConnection } from "./connectors/access.js";
+import { withConnectorRequest } from "./connectors/store.js";
 import type { ContextJourney, ContextSource, ContextSourceKind, ImportFile, ContextFileMetadata } from "./context-onboarding-store.js";
 import { isStagedDigest } from "./context-onboarding-staging.js";
 import { builtinMailboxDrivers, mailboxDriver } from "./builtin-drivers.js";

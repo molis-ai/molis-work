@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,8 +11,7 @@ import { WORKFLOWS_ACTION_PERMISSIONS, workflowsActions as w } from "@molis-ai/m
 import { workflowChoices } from "./fixtures/workflows-actions.js";
 import { MolisWorkLocalHost, type MolisWorkProjectRuntime } from "../apps/local-host/dist/project-host.js";
 import { NATIVE_CONTENT_PERMISSIONS } from "../apps/local-host/dist/native-content-permissions.js";
-import { createExternalMcpDirectory } from "../apps/local-host/dist/external-mcp-actions.js";
-import { EXTERNAL_MCP_PERMISSION, isMcpToolCapability, mcpInputContract } from "../apps/local-host/dist/mcp-tool-actions.js";
+import { createExternalMcpDirectory, EXTERNAL_MCP_PERMISSION, isMcpToolCapability, mcpInputContract } from "../apps/local-host/dist/connectors/outbound-mcp.js";
 import { MCP_FIXTURE } from "./fixtures/mcp-notes-server.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { serveTestHost } from "./fixtures/test-home.js";
@@ -55,6 +55,8 @@ test("ASC-01 ASC-02 ASC-32 S-irreversible-callers: a connected external MCP tool
 
     // 1. The local user runs it directly.
     assert.deepEqual(await client.invoke(user, ref, { note: "直接调用" }), { text: "Saved one note: 直接调用", truncated: false });
+    assert.equal(existsSync(join(home, "config/external-mcp-tools.json")), false, "SLIM-09 legacy external-mcp-tools.json is retired");
+    assert.equal(existsSync(join(home, "config/external-mcp-actions.json")), false, "SLIM-09 legacy external-mcp-actions.json is retired");
     await assert.rejects(client.invoke(user, ref, { note: 1 }), { code: "actions.input_invalid" });
 
     // 2. A workflow does not use it as a step until 「执行前先问」 reaches workflows (P3b; user 2026-12-03 「先全部停用」). The Prologue

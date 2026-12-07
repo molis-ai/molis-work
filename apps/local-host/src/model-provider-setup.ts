@@ -2,7 +2,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { randomUUID } from "node:crypto";
 import type { ResolvedModelSelection } from "@molis-ai/molis-work-service-agent-host";
 import { sameThinkingMode, TEXT_MODEL_API_FORMATS, type ModelProviderRecord } from "@molis-ai/molis-work-contracts/modules/model-providers";
-import { withConnectorConnections, type ConnectorConnectionStore } from "./connector-connection-store.js";
+import { withConnectorConnections, type ConnectorConnectionStore } from "./connectors/store.js";
 import type { ModelProviderInput } from "./model-provider-store.js";
 import type { ModelSettingsModel } from "@molis-ai/molis-work-app-workbench";
 import { modelProviderTemplate, modelTemplateChoices, modelTemplateName } from "./model-provider-templates.js";

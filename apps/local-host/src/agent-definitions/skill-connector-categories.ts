@@ -1,8 +1,8 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import type { SkillAvailability } from "@molis-ai/molis-work-contracts/services/skills";
-import { homeConnectorDirectory } from "../connector-directory.js";
-import { listConnectorConnectionViews } from "../connector-connection-views.js";
+import { homeConnectorDirectory } from "../connectors/directory.js";
+import { listConnectorConnectionViews } from "../connectors/access.js";
 
 /**
  * A skill's connector categories against the person's connections (specs/assistant-service-connections §13.7, ASC-38～40). A service

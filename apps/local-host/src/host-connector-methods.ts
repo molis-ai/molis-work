@@ -2,18 +2,18 @@ import type { ConnectorMethodOption, ConnectorSetupLink } from "@molis-ai/molis-
 import type { PluginMcpMethodDeclaration, PluginOAuthMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { isDeclaredOAuth } from "@molis-ai/molis-work-plugin-sdk/oauth";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { oauthMethodOption } from "./connector-oauth-declarations.js";
-import { OAUTH_CALLBACK, defaultOAuthCallbackHost, defaultOAuthCallbackPath } from "./connector-oauth-callback-paths.js";
-import { declaredMcpMethod, mcpServerFor } from "./connector-mcp-endpoint.js";
-import type { McpServerConfiguration } from "./connector-mcp.js";
+import { oauthMethodOption } from "./connectors/oauth.js";
+import { OAUTH_CALLBACK, defaultOAuthCallbackHost, defaultOAuthCallbackPath } from "./connectors/oauth.js";
+import { declaredMcpMethod, mcpServerFor } from "./connectors/oauth.js";
+import type { McpServerConfiguration } from "./connectors/mcp-transport.js";
 import { builtinIntegrationDeclarations } from "./integration-registry.js";
 import type { McpServiceOwner } from "./integration-registry.js";
 import { PLATFORM_OWNER, type RegisteredConnectionService } from "./integration-declarations.js";
-import { connectorLinks } from "./connector-words.js";
+import { connectorLinks } from "./connectors/store.js";
 import { installHostUiText } from "./ui-text-provider.js";
-import { productMcpClientEligible } from "./connector-mcp-configuration.js";
-import { CONNECTOR_CLIS, cliAvailability } from "./connector-cli.js";
-import { connectorProductAuth, productApiLoginReady, productDeviceLoginReady } from "./connector-product-auth.js";
+import { productMcpClientEligible } from "./connectors/mcp-transport.js";
+import { CONNECTOR_CLIS, cliAvailability } from "./connectors/cli.js";
+import { connectorProductAuth, productApiLoginReady, productDeviceLoginReady } from "./connectors/oauth.js";
 
 function link(label: string, url: string): ConnectorSetupLink {
   if (!url.startsWith("https://")) throw new Error(`connector_method_link_must_be_https:${url}`);

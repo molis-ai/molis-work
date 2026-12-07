@@ -6,7 +6,7 @@ import { createCodingPlugin, CODING_PROJECT_PLUGIN_ID, CODING_STYLES, CODING_WOR
  * apps/workbench/src/builtin-plugins.ts; change the entry here, then regenerate.
  */
 export const registration: PluginRegistration = {
-  project_plugin_id: CODING_PROJECT_PLUGIN_ID, catalog_order: 22,
+  project_plugin_id: CODING_PROJECT_PLUGIN_ID,
   manifest: codingManifest,
   project_runtime: { create: createCodingPlugin, package_name: "@molis-ai/molis-work-plugin-coding", factory_export: "createCodingPlugin" },
   workbench: {

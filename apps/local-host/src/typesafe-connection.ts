@@ -2,7 +2,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TYPESAFE_SYSTEMONE_URL } from "@molis-ai/molis-work-module-judgment-rules";
 import { peekSealedEntry, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { configuredTypeSafeProvider, resolveTypeSafeProviderCredential } from "./configured-models.js";
-import { withConnectorConnections } from "./connector-connection-store.js";
+import { withConnectorConnections } from "./connectors/store.js";
 
 /** The binding is stored once per Home under the plugin-slot id `functions`, which the judgment-rules service (modules/judgment-rules) reads; every caller uses that one binding. */
 const CONSUMER = "functions";

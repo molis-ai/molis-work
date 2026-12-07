@@ -3,7 +3,7 @@ import path from "node:path";
 import { acquireStorageOwner, assertStorageOwner, releaseHeldHomeSqlite, assertNoPendingHomeRestore, readStorageSpace, type StorageOwner, type StorageSpace } from "@molis-ai/molis-work-storage";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
-import { endLeftoverMcpProcessGroups } from "./connector-mcp-process-groups.js";
+import { endLeftoverMcpProcessGroups } from "./connectors/mcp-transport.js";
 import { recoverHomeLibraryTransactions } from "./home-library-recovery.js";
 import { hostErrors } from "./host-errors.js";
 import { hostLog } from "./host-log.js";

@@ -1,9 +1,7 @@
 import { defineErrorCodes, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineConnectorUsagesSwitchAction, type ConnectorUsagesSwitchInput, type ConnectorUsagesSwitchResult } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { openConfiguredModels } from "./configured-models.js";
-import { lastConnectorCheck, withConnectorConnections } from "./connector-connection-store.js";
-import { shownState } from "./connector-refresh-refusals.js";
-import { connectionSwitchErrors, refusalCode, switchTarget } from "./connector-usage-switch.js";
+import { connectionSwitchErrors, lastConnectorCheck, refusalCode, shownState, switchTarget, withConnectorConnections } from "./connectors/store.js";
 
 // The model settings' half of switching accounts (spec assistant-service-connections §13.4): a provider that uses one model-api
 // connection's key uses another one's. The new key goes only to the address it was saved for: a provider whose address is not the

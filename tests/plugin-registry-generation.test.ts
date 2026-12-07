@@ -42,8 +42,6 @@ const feedPackage = (edit: (json: PackageJson) => void) => {
   edit(json);
   return { [FEED_PACKAGE]: `${JSON.stringify(json, null, 2)}\n` };
 };
-/** The next free catalog position: they are positive integers, so a new plugin's is one past the highest. */
-const NEXT_POSITION = Math.max(...BUILTIN_PLUGIN_CATALOG.map(entry => entry.catalog_order)) + 1;
 const problems = (changes: Record<string, string | null>, packages: readonly Entry[] = WORKSPACE_PACKAGES) =>
   pluginRegistryProblems(tree(changes), packages).join("\n");
 
@@ -71,7 +69,6 @@ test("W5-02-REG-02: --check fails on a catalog that is stale or edited by hand",
   const stale = /out of date or edited by hand; run node scripts\/generate-plugin-registry\.mjs/;
   assert.match(problems({ [CATALOG_FILE]: catalog.replace("  feedRegistration,\n", "") }), stale);
   assert.match(problems({ [CATALOG_FILE]: `${catalog}// a note\n` }), stale);
-  assert.match(problems(feed("catalog_order: 10", "catalog_order: 999")), stale, "a moved entry reorders the generated list");
   assert.match(problems({ [CATALOG_FILE]: null }), stale, "a deleted catalog is not taken for a tree with nothing to list");
   // RAC-567: the platform's file is held to the same, on its own; either one stale, edited or missing fails.
   const platform = readReal(PLATFORM_FILE)!;
@@ -82,7 +79,7 @@ test("W5-02-REG-02: --check fails on a catalog that is stale or edited by hand",
   assert.deepEqual(named({ [PLATFORM_FILE]: `${platform}// a note\n` }), [PLATFORM_FILE]);
   assert.deepEqual(named({ [PLATFORM_FILE]: null }), [PLATFORM_FILE], "a missing platform list is not taken for one with nothing to list");
   assert.deepEqual(named({ [PLATFORM_FILE]: catalog }), [PLATFORM_FILE], "the shell's file under the platform's name is not the platform's list");
-  assert.deepEqual(named(feed("catalog_order: 10", "catalog_order: 999")), [CATALOG_FILE, PLATFORM_FILE], "a moved entry makes both stale");
+  assert.deepEqual(named({ [CATALOG_FILE]: `${catalog}// a note\n`, [PLATFORM_FILE]: `${platform}// a note\n` }), [CATALOG_FILE, PLATFORM_FILE], "editing both makes both stale");
 });
 
 test("W5-02-REG-02: --check names the package whose declaration and file disagree", () => {
@@ -103,10 +100,7 @@ test("W5-02-REG-02: --check refuses keys the contract does not have, at the top 
   assert.match(problems(feed("export const registration: PluginRegistration = {", "export const registration: PluginRegistration = REGISTRATION;\nconst REGISTRATION: PluginRegistration = {")), /must give `registration` an object literal/);
 });
 
-test("W5-02-REG-02: --check refuses a position or a key it cannot read, or one another plugin has", () => {
-  assert.match(problems(feed("catalog_order: 10", "catalog_order: TEN")), /must give "catalog_order" a number literal/);
-  const issues = BUILTIN_PLUGIN_CATALOG.find(entry => entry.project_plugin_id === "issues")!;
-  assert.match(problems(feed("catalog_order: 10", `catalog_order: ${issues.catalog_order}`)), new RegExp(`catalog_order ${issues.catalog_order} is given by .+ and .+; each plugin needs its own`));
+test("W5-02-REG-02: --check refuses a project_plugin_id it cannot read, or one another plugin has", () => {
   assert.match(problems(feed("project_plugin_id: FEED_PROJECT_PLUGIN_ID", 'project_plugin_id: "Feed_Entries"')), /gives "project_plugin_id" "Feed_Entries", which is not a short id/);
   const literal = Object.fromEntries(["plugins/native/feed", "plugins/native/inbox"].map(dir => {
     const file = `${dir}/src/registration.ts`, text = readReal(file)!;
@@ -138,20 +132,11 @@ test("W5-02-REG-02: --check refuses a package under plugins/native/ that has no 
   assert.deepEqual(pluginRegistryProblems(lone, [{ path: dir, name }]), []);
 });
 
-test("W5-02-REG-02: --check takes a catalog_order only as a positive integer literal", () => {
-  const refused = (value: string, expected: RegExp) => assert.match(problems(feed("catalog_order: 10", `catalog_order: ${value}`)), expected, value);
-  refused("0", /gives "catalog_order" 0, which is not a positive integer/);
-  refused("1.5", /gives "catalog_order" 1\.5, which is not a positive integer/);
-  refused("1e400", /gives "catalog_order" 1e400, which is not a positive integer/);
-  refused("-1", /must give "catalog_order" a number literal, a positive integer/);
-  refused("TEN", /must give "catalog_order" a number literal, a positive integer/);
-  assert.doesNotMatch(problems(feed("catalog_order: 10", `catalog_order: ${NEXT_POSITION}`)), /catalog_order/, "an unused positive integer is accepted");
-});
-
-test("W5-02-REG-02 / 113-B1: --check refuses retired registration keys (companions, default_enabled, clientUses, surfaceAliases, searchRow, recordRow, frameStyleFeatures, stylesheet*, clientServed, clientAssets, settingsStylesheet, specimens)", () => {
-  // What a plugin turns on with it is its Manifest's `dependencies` with `enable_with` since batch 109-1; the registration has no such key.
-  assert.match(problems(feed("catalog_order: 10,", 'catalog_order: 10, companions: ["inbox"],')), /has key "companions", which PluginRegistration does not declare/);
-  assert.match(problems(feed("catalog_order: 10,", 'catalog_order: 10, default_enabled: true,')), /has key "default_enabled", which PluginRegistration does not declare/);
+test("W5-02-REG-02 / 113-B3: --check refuses retired registration keys (catalog_order, companions, default_enabled, clientUses, surfaceAliases, searchRow, recordRow, frameStyleFeatures, stylesheet*, clientServed, clientAssets, settingsStylesheet, specimens)", () => {
+  // What a plugin turns on with it is its Manifest's `dependencies` with `enable_with` since batch 109-1; catalog_order retired in 113-B3.
+  assert.match(problems(feed("  manifest: feedManifest,", "  catalog_order: 10,\n  manifest: feedManifest,")), /has key "catalog_order", which PluginRegistration does not declare/);
+  assert.match(problems(feed("  manifest: feedManifest,", '  companions: ["inbox"],\n  manifest: feedManifest,')), /has key "companions", which PluginRegistration does not declare/);
+  assert.match(problems(feed("  manifest: feedManifest,", "  default_enabled: true,\n  manifest: feedManifest,")), /has key "default_enabled", which PluginRegistration does not declare/);
   for (const [key, snippet] of [
     ["clientUses", 'clientUses: ["inbox"],'],
     ["surfaceAliases", 'surfaceAliases: ["sources"],'],
@@ -171,14 +156,13 @@ test("W5-02-REG-02 / 113-B1: --check refuses retired registration keys (companio
   }
 });
 
-test("W5-02-REG-02: the built catalog has no repeated key, Manifest id or position, and every id it names is in it", () => {
+test("W5-02-REG-02: the built catalog has no repeated key or Manifest id, and every id it names is in it", () => {
   assert.deepEqual(catalogProblems(BUILTIN_PLUGIN_CATALOG), []);
   const feedEntry = BUILTIN_PLUGIN_CATALOG.find(entry => entry.project_plugin_id === "feed")!;
   const without = (id: string) => BUILTIN_PLUGIN_CATALOG.filter(entry => entry.project_plugin_id !== id);
   const cases: Array<[string, readonly PluginRegistration[], RegExp]> = [
-    ["repeated key", [...BUILTIN_PLUGIN_CATALOG, { ...feedEntry, catalog_order: 9999, manifest: { ...feedEntry.manifest, plugin_uuid: "506664e9-68c4-40d2-817b-347a13904555" } }], /two plugins have the project key feed/],
-    ["repeated Manifest id", [...BUILTIN_PLUGIN_CATALOG, { ...feedEntry, project_plugin_id: "copy", catalog_order: 9999 }], new RegExp(`two plugins have the Manifest id ${feedEntry.manifest.plugin_uuid.replaceAll(".", "\\.")}`)],
-    ["repeated position", [...BUILTIN_PLUGIN_CATALOG, { ...feedEntry, project_plugin_id: "copy", manifest: { ...feedEntry.manifest, plugin_uuid: "506664e9-68c4-40d2-817b-347a13904555" } }], new RegExp(`two plugins have the catalog position ${feedEntry.catalog_order}`)],
+    ["repeated key", [...BUILTIN_PLUGIN_CATALOG, { ...feedEntry, manifest: { ...feedEntry.manifest, plugin_uuid: "506664e9-68c4-40d2-817b-347a13904555" } }], /two plugins have the project key feed/],
+    ["repeated Manifest id", [...BUILTIN_PLUGIN_CATALOG, { ...feedEntry, project_plugin_id: "copy" }], new RegExp(`two plugins have the Manifest id ${feedEntry.manifest.plugin_uuid.replaceAll(".", "\\.")}`)],
     ["dangling enable_with", without("inbox"), /feed enables 41df8c2c-f1c7-4cd6-8f20-e59848760bc1 with it, which is not in the catalog/],
   ];
   for (const [label, catalog, expected] of cases) assert.match(catalogProblems(catalog).join("\n"), expected, label);
@@ -186,7 +170,8 @@ test("W5-02-REG-02: the built catalog has no repeated key, Manifest id or positi
 
 test("113-B1 platform framed surfaces stay outside the plugin catalog and match between Host and Workbench", () => {
   assert.equal(BUILTIN_PLUGIN_CATALOG.some(entry => entry.project_plugin_id === "plugin-builder"), false, "the studio is not a catalog plugin");
-  assert.deepEqual(catalogProblems([...BUILTIN_PLUGIN_CATALOG, ...HOST_FRAMED_SURFACES]), [], "the platform surfaces' declarations stay valid");
+  assert.deepEqual(catalogProblems(BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES), [], "the platform surfaces' declarations stay valid");
+  assert.match(catalogProblems(BUILTIN_PLUGIN_CATALOG, [BUILTIN_PLUGIN_CATALOG[0]!]).join("\n"), /two plugins have the project key /);
   // The Host's list and the shell's are the same declarations, so the shell never frames a surface the Host gives no requests or words.
   assert.deepEqual(HOST_SURFACE_REGISTRATIONS.map(entry => [entry.project_plugin_id, entry.manifest.plugin_uuid]),
     HOST_FRAMED_SURFACES.map(entry => [entry.project_plugin_id, entry.manifest.plugin_uuid]), "the two platform surface lists agree");
@@ -289,7 +274,7 @@ test("W5-02-REG-03: a new plugin is its own package; the generator lists it and 
   const packages = [...WORKSPACE_PACKAGES, { path: dir, name }];
   const own = {
     [`${dir}/package.json`]: `${JSON.stringify({ name, exports: { ".": { types: "./dist/index.d.ts", import: "./dist/index.js" }, "./registration": { types: "./dist/registration.d.ts", import: "./dist/registration.js" } }, "molis-work": { registration: "./registration" } }, null, 2)}\n`,
-    [`${dir}/src/registration.ts`]: readReal(FEED)!.replace(/catalog_order: \d+/, `catalog_order: ${NEXT_POSITION}`).replace("project_plugin_id: FEED_PROJECT_PLUGIN_ID", 'project_plugin_id: "future"'),
+    [`${dir}/src/registration.ts`]: readReal(FEED)!.replace("project_plugin_id: FEED_PROJECT_PLUGIN_ID", 'project_plugin_id: "future"'),
   };
   assert.match(problems(own, packages), /out of date or edited by hand/, "the catalog does not list it until regenerated");
   const { text, platformText, problems: refused } = pluginRegistry(tree(own), packages);
@@ -297,7 +282,7 @@ test("W5-02-REG-03: a new plugin is its own package; the generator lists it and 
   assert.ok(text);
   assert.match(text, /^import \{ registration as futureRegistration \} from "@molis-ai\/molis-work-plugin-future\/registration";$/m);
   const listed = text.split("\n").filter(line => line.startsWith("  ")).map(line => line.trim().replace(/,$/, ""));
-  assert.equal(listed.indexOf("futureRegistration"), BUILTIN_PLUGIN_CATALOG.length, "listed by catalog_order (after the last plugin), not by package name");
+  assert.equal(listed.indexOf("futureRegistration"), listed.indexOf("formRegistration") + 1, "listed deterministically in package-name order");
   assert.match(problems({ ...own, [CATALOG_FILE]: text }, packages), /plugin-registry\.generated\.ts is out of date/, "the platform's list too");
   const regenerated = { ...own, [CATALOG_FILE]: text, [PLATFORM_FILE]: platformText };
   assert.match(problems(regenerated, packages), /does not depend on @molis-ai\/molis-work-plugin-future/, "the manifests do not depend on it until regenerated");
@@ -314,7 +299,7 @@ test("RAC-574 RAC-575 a new plugin with a project runtime changes only its own p
   const sampleJson = JSON.parse(readReal(`${sample}/package.json`)!) as { name: string; "molis-work": Record<string, unknown> };
   const own = {
     [`${dir}/package.json`]: `${JSON.stringify({ ...sampleJson, name, "molis-work": { ...sampleJson["molis-work"] } }, null, 2)}\n`,
-    [`${dir}/src/registration.ts`]: readReal(`${sample}/src/registration.ts`)!.replace(/catalog_order: \d+/, `catalog_order: ${NEXT_POSITION}`)
+    [`${dir}/src/registration.ts`]: readReal(`${sample}/src/registration.ts`)!
       .replace("project_plugin_id: DIFF_PROJECT_PLUGIN_ID", 'project_plugin_id: "probe-future"').replaceAll(sampleJson.name, name),
   };
   const packages = [...WORKSPACE_PACKAGES, { path: dir, name }];

@@ -6,9 +6,9 @@ import { SKILLS_READ_PERMISSION, type SkillCatalogEntry } from "@molis-ai/molis-
 import { openedAgentDefinitions } from "./agent-definitions/agent-definitions.js";
 import { observedSkillCatalog } from "./agent-definitions/skill-catalog-host.js";
 import { projectAgentDefinitionEntries } from "./agent-definitions/kit-report.js";
-import { connectorDirectory } from "./connector-directory.js";
+import { connectorDirectory } from "./connectors/directory.js";
 import { builtinIntegrationDeclarations, existingIntegrationRegistry, type IntegrationDeclarationsView } from "./integration-registry.js";
-import { withConnectorConnections } from "./connector-connection-store.js";
+import { withConnectorConnections } from "./connectors/store.js";
 import type { ProjectPluginHost } from "./project-plugin-ports.js";
 import { observedScopeInstallations, type ScopeInstallation } from "./scope-installations.js";
 import { readWorkbenchText } from "./ui-error-words.js";

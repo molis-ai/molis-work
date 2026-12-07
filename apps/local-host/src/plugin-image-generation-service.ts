@@ -6,8 +6,8 @@ import { existsSync } from "node:fs";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { createHash } from "node:crypto";
 import type { PluginPlatformHome } from "./home-side.js";
-import { forgetConnectorPluginBindings, hasConnectorPluginBindings, withConnectorConnections } from "./connector-connection-store.js";
-import { withConnectorRequest } from "./connector-lifecycle.js";
+import { forgetConnectorPluginBindings, hasConnectorPluginBindings, withConnectorConnections } from "./connectors/store.js";
+import { withConnectorRequest } from "./connectors/store.js";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
 import { imageBaseUrl, imageConnectionSnapshot, imageConnectionViews, imagePortErrors } from "./plugin-image-connections.js";
 

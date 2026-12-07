@@ -8,7 +8,7 @@ import { createFeedPlugin, FEED_PROJECT_PLUGIN_ID, feedManifest, feedUiContribut
  */
 export const registration: PluginRegistration = {
 
-  project_plugin_id: FEED_PROJECT_PLUGIN_ID, catalog_order: 10,
+  project_plugin_id: FEED_PROJECT_PLUGIN_ID,
   manifest: feedManifest,
   project_runtime: { create: createFeedPlugin, package_name: "@molis-ai/molis-work-plugin-feed", factory_export: "createFeedPlugin" },
   workbench: {

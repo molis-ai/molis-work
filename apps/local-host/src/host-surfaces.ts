@@ -4,7 +4,7 @@ import { PLATFORM_PLUGIN_REGISTRATIONS, builtinPluginByManifestId, catalogProble
 
 export { HOST_SURFACE_REGISTRATIONS };
 
-const SURFACE_PROBLEMS = catalogProblems([...PLATFORM_PLUGIN_REGISTRATIONS, ...HOST_SURFACE_REGISTRATIONS]);
+const SURFACE_PROBLEMS = catalogProblems(PLATFORM_PLUGIN_REGISTRATIONS, HOST_SURFACE_REGISTRATIONS);
 if (SURFACE_PROBLEMS.length > 0) throw new Error(`Platform surfaces beside the plugin catalog: ${SURFACE_PROBLEMS.join("; ")}`);
 
 export function hostSurfaceByManifestId(pluginId: string): HostSurface | undefined {

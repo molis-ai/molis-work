@@ -2,8 +2,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { readLocalWebBody, sendLocalWebJson } from "./web-http.js";
-import { submitLocalMcpSetup } from "./connector-local-submission.js";
-import type { ConnectorMcpDirectory } from "./connector-mcp-actions.js";
+import { submitLocalMcpSetup } from "./connectors/cli.js";
+import type { ConnectorMcpDirectory } from "./connectors/outbound-mcp.js";
 
 /** Values go straight from the authenticated local page to the secret owner, never through an action ledger. */
 export async function handleConnectorLocalHttp(request: IncomingMessage, response: ServerResponse, url: URL, home: string, remember: ConnectorMcpDirectory["remember"], beforeEffect: () => void) {

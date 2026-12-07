@@ -22,8 +22,8 @@ import { DEMO_PROJECT_ID, LocalProjectDatabase, liveHostJudgmentRuleAuthoringCat
 import { createFileSecretStore, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
-import { connectorAccountActions, readConnectorAccount } from "../apps/local-host/dist/connector-account-actions.js";
-import { connectorDirectory, listConnectorSettingsCards } from "../apps/local-host/dist/connector-directory.js";
+import { connectorAccountActions, readConnectorAccount } from "../apps/local-host/dist/connectors/actions.js";
+import { connectorDirectory, listConnectorSettingsCards } from "../apps/local-host/dist/connectors/directory.js";
 import { builtinConnectorMarks } from "../apps/local-host/dist/builtin-drivers.js";
 import { renderConnectorsSettings } from "../apps/workbench/dist/settings-connectors.js";
 import { installConnectorMarks } from "@molis-ai/molis-work-app-workbench";

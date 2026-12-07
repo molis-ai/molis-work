@@ -63,7 +63,7 @@ test("QEA-67 every plugin package that ships a manifest.json passes the same ins
 });
 test("44C-2 PSD-08 the Host names no integration package anywhere (including plugin-registry.generated.ts), and keeps no file of its own for one", () => {
   // No file in apps/local-host/src or apps/workbench/src may name an integration package or compile-time INTEGRATION_DRIVERS hook.
-  const file = "apps/local-host/src/connector-directory.ts";
+  const file = "apps/local-host/src/connectors/directory.ts";
   for (const line of ['import { drivers } from "@molis-ai/molis-work-integration-catalog/drivers";', "// see @molis-ai/molis-work-integration-catalog"]) {
     assert.ok(checkWith(INTEGRATION, file, `${read(file)}\n${line}\n`).some(error => error.startsWith(`${file}: the Host names an integration package`)), line);
   }

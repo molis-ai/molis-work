@@ -16,21 +16,21 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import { ListToolsRequestSchema, CallToolRequestSchema, ListResourcesRequestSchema, ReadResourceRequestSchema, McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 import { createPrologueNodeAdapter, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
-import { MCP_MESSAGE_MAX_BYTES, MCP_PERSON_SUBJECT, callMcpConnectionTool as callOnDefaultHost, createConnectorMcpHost, limitMcpMessages, mcpSessionOwner, withdrawMcpSessions, type McpConfiguration, type McpServerConfiguration } from "../apps/local-host/dist/connector-mcp.js";
+import { MCP_MESSAGE_MAX_BYTES, MCP_PERSON_SUBJECT, callMcpConnectionTool as callOnDefaultHost, createConnectorMcpHost, limitMcpMessages, mcpSessionOwner, withdrawMcpSessions, type McpConfiguration, type McpServerConfiguration } from "../apps/local-host/dist/connectors/mcp-transport.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, actionReachesAudience, bindActionClient, isIrreversible, type ActionDefinition, type ActionExecutionContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, type CallPrincipal, type PermissionRevokedEvent, type PermissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { formatMcpToolError } from "@molis-ai/molis-work-app-mcp";
 import { captureHostLog, stdioMcpLaunch, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { CATALOG_LOCAL_MCP_SERVERS } from "@molis-ai/molis-work-integration-catalog";
 import { createAgentConnectorPorts } from "../apps/local-host/dist/agent-connector-ports.js";
-import { connectorAuthorizationStatus, finishConnectorAuthorization } from "../apps/local-host/dist/connector-authorization-status.js";
+import { connectorAuthorizationStatus, finishConnectorAuthorization } from "../apps/local-host/dist/connectors/oauth.js";
 import { connectorProtocolSecrets, withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-app-local-host";
-import { connectorMcpCapabilityId, connectorMcpResourceCapabilityId, createConnectorMcpDirectory, type ConnectorMcpTool } from "../apps/local-host/dist/connector-mcp-actions.js";
-import { MCP_LISTING_MAX_AGE_MS, createMcpConnectionPool, type McpConnectionBinding, type McpSessionView } from "../apps/local-host/dist/connector-mcp-pool.js";
-import { withConnectorObservations } from "../apps/local-host/dist/connector-observations.js";
+import { connectorMcpCapabilityId, connectorMcpResourceCapabilityId, createConnectorMcpDirectory, isMcpToolCapability, OUTBOUND_MCP_HOME_TABLES, readConnectorMcpSeen, type ConnectorMcpTool } from "../apps/local-host/dist/connectors/outbound-mcp.js";
+import { withHomeDatabase, withHomeTransaction } from "@molis-ai/molis-work-storage";
+import { MCP_LISTING_MAX_AGE_MS, createMcpConnectionPool, type McpConnectionBinding, type McpSessionView } from "../apps/local-host/dist/connectors/mcp-transport.js";
+import { withConnectorObservations } from "../apps/local-host/dist/connectors/store.js";
 import { MolisWorkLocalHost, connectLocalMcp, connectorDirectory, homeIntegrationRegistry, connectorSetupAction, connectorSetupExecuteAction, connectorManagementActions, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { createDesktopWebCore } from "@molis-ai/molis-work-app-desktop";
-import { isMcpToolCapability } from "../apps/local-host/dist/mcp-tool-actions.js";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { KIT_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/kit";
 import { authorizeMcpActions } from "../apps/local-host/dist/mcp-action-client.js";
@@ -1234,11 +1234,11 @@ test("W5-13-07 a connection the directory cannot register after a restart is wri
     directory.remember(good.connectionId, good.tools as ConnectorMcpTool[], good.resources);
     directory.remember(bad.connectionId, bad.tools as ConnectorMcpTool[], bad.resources);
     directory.close();
-    // The copy a restart reads, with one connection's entry torn.
-    const file = join(temp, "config", "connector-mcp-tools.json");
-    const seen = JSON.parse(readFileSync(file, "utf8")) as Record<string, { tools: unknown }>;
-    seen[bad.connectionId]!.tools = { length: 1 };
-    writeFileSync(file, JSON.stringify(seen));
+    // The copy a restart reads in `outbound_mcp_state`, with one connection's entry torn.
+    withHomeTransaction(temp, OUTBOUND_MCP_HOME_TABLES, db => {
+      db.prepare("UPDATE outbound_mcp_state SET payload_json = ? WHERE kind = 'connector_seen' AND scope_key = ?")
+        .run(JSON.stringify({ tools: { length: 1 } }), bad.connectionId);
+    });
     again = open(); again.sync();
     const listed = (await localHost.homeActionClient().discover(user)).map(view => view.capability_id);
     assert.ok(listed.includes(connectorMcpCapabilityId(good.connectionId, "echo")), "the readable connection is registered");
@@ -1396,9 +1396,11 @@ test("ASC-03 ASC-13 ASC-31 PA-MCP-01: MCP header annotations keep value constrai
     // W1-b: a field the tool does not declare is dropped before the call, so the tool is asked exactly what it was asked above.
     assert.deepEqual(await actions.invoke(caller, ref, { ...valid, extra: true }), { content: [{ type: "text", text: "actual response" }] });
     assert.equal(remote.stats().callCount, 2);
-    const snapshot = JSON.parse(readFileSync(join(temp, "config/connector-mcp-tools.json"), "utf8"));
-    assert.deepEqual(snapshot[started.connectionId].tools.find((tool: ConnectorMcpTool) => tool.name === "annotated").input_schema, original);
+    const snapshot = readConnectorMcpSeen(temp);
+    assert.deepEqual(snapshot[started.connectionId]!.tools.find(tool => tool.name === "annotated")?.input_schema, original);
     assert.deepEqual(declared, original, "transport metadata remains on the original discovery contract");
+    assert.equal(existsSync(join(temp, "config/connector-mcp-tools.json")), false, "SLIM-09 legacy connector-mcp-tools.json is retired");
+    assert.equal(existsSync(join(temp, "config/connector-mcp-actions.json")), false, "SLIM-09 legacy connector-mcp-actions.json is retired");
   } finally { directory.close(); await localHost.close(); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
 });
 
@@ -2360,10 +2362,9 @@ test("CPK-02: a connection's listing counts what changed for the AI kit, keeps t
   const localHost = new MolisWorkLocalHost({ homeDirectory: temp, completeText: null });
   const directory = createConnectorMcpDirectory({ localHost, homeDirectory: temp, call: client.callMcpConnectionTool, read: client.readMcpConnectionResource });
   const person: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["mcp:external", "connections:use", KIT_READ_PERMISSION] };
-  const seenFile = join(temp, "config", "connector-mcp-tools.json");
-  type Seen = Record<string, { tools: Array<{ name: string; description: string; input_schema: Record<string, unknown> }>;
-    change?: { added: number; removed: number; changed: number; at: string } }>;
-  const seen = () => JSON.parse(readFileSync(seenFile, "utf8")) as Seen;
+  const seen = () => readConnectorMcpSeen(temp);
+  const rawRow = () => withHomeDatabase(temp, OUTBOUND_MCP_HOME_TABLES, ({ reader }) =>
+    reader.prepare("SELECT payload_json, updated_at FROM outbound_mcp_state WHERE kind = 'connector_seen' AND scope_key = ?").get(connectionId) as { payload_json: string; updated_at: string } | undefined);
   const counts = () => { const change = seen()[connectionId]!.change!; return { added: change.added, removed: change.removed, changed: change.changed }; };
   const discovered = async () => {
     const catalog = await localHost.homeActionClient().invoke(person, { capability_id: "kit.catalog.list", version: 1 }, {}) as {
@@ -2397,17 +2398,22 @@ test("CPK-02: a connection's listing counts what changed for the AI kit, keeps t
     assert.deepEqual(await discovered(), { kind: "discovered", added: 0, removed: 1, changed: 0 });
 
     // The same listing again keeps the last difference and does not rewrite the cache.
-    const kept = readFileSync(seenFile, "utf8");
+    const kept = rawRow();
     directory.remember(connectionId, rest);
-    assert.equal(readFileSync(seenFile, "utf8"), kept, "an unchanged listing does not rewrite the cache");
+    assert.deepEqual(rawRow(), kept, "an unchanged listing does not rewrite the cache");
     assert.deepEqual(await discovered(), { kind: "discovered", added: 0, removed: 1, changed: 0 }, "and the kit still shows the last discovery");
 
     // A cache written before this field existed is still read: it says no difference, and an unchanged listing leaves it alone.
-    const older = seen(); delete older[connectionId]!.change; writeFileSync(seenFile, JSON.stringify(older, null, 2));
-    const before = readFileSync(seenFile, "utf8");
+    const older = { ...seen()[connectionId]! }; delete older.change;
+    withHomeTransaction(temp, OUTBOUND_MCP_HOME_TABLES, db => {
+      db.prepare("UPDATE outbound_mcp_state SET payload_json = ?, updated_at = '2026-01-01T00:00:00.000Z' WHERE kind = 'connector_seen' AND scope_key = ?")
+        .run(JSON.stringify(older), connectionId);
+    });
+    const before = rawRow();
     directory.remember(connectionId, rest);
-    assert.equal(readFileSync(seenFile, "utf8"), before, "an older cache is not rewritten for an unchanged listing");
+    assert.deepEqual(rawRow(), before, "an older cache is not rewritten for an unchanged listing");
     assert.equal(await discovered(), undefined, "an older cache shows no discovery difference until the server changes something");
+    assert.equal(existsSync(join(temp, "config", "connector-mcp-tools.json")), false, "SLIM-09 no JSON cache file written");
   } finally {
     directory.close(); await localHost.close(); await remote.close(); rmSync(temp, { recursive: true, force: true });
   }

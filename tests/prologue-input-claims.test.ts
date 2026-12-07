@@ -54,7 +54,7 @@ test("RCPT-302 a real round's questions about its supplements reach the run view
   let adapter = await make();
   const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "user" }, directory = { canonical_path: project, realpath_verified: true };
   const session = await adapter.createSession({ ...owner, directory, title: "input claims" });
-  const handle = await adapter.start({ ...owner, directory, session, task: "改 a.ts 的注释", role_id: "reader", role: { role_id: "reader", version: 1, execution: "text-edit", prompts: [],
+  const handle = await adapter.start({ ...owner, directory, session, task: "改 a.ts 的注释", role_id: "reader", role: { role_id: "reader", execution: "text-edit", prompts: [],
     host_tools: ["read-file", "ask-user"] } });
   await until(() => round >= 1, "the first model request");
   ids.keep = (await adapter.inputs!.send(handle.ref, { text: "不要改公开接口" })).input_id;
@@ -156,7 +156,7 @@ test("RCPT-303 the step board carries the inputs a report refers to", { timeout:
   const session = await adapter.createSession({ ...owner, directory, title: "origins" });
   const handle = await adapter.start({ ...owner, directory, session, task: "改 a.ts", role_id: "builder", execution_plan: plan,
     text_materials: [{ material_id: "plan", source_artifact_id: "plan-a", source_version: 1, title: plan.title, text: JSON.stringify(plan) }],
-    role: { role_id: "builder", version: 1, execution: "text-edit", prompts: [], host_tools: ["board-read", "board-open", "board-report"] } } as never);
+    role: { role_id: "builder", execution: "text-edit", prompts: [], host_tools: ["board-read", "board-open", "board-report"] } } as never);
   await until(() => round >= 1, "the first model request");
   input = (await adapter.inputs!.send(handle.ref, { text: "先补一份文档" })).input_id;
   release();

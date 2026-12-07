@@ -44,11 +44,12 @@ export function createDatasetPlugin(): PluginDefinition {
 function datasetRoutes(context: PluginStartContext) {
   const route = (definition: ActionDefinition, routeId: string, input: (request: PluginRouteRequest, fields: Record<string, unknown>) => unknown) =>
     bindPluginActionRoute(context, definition, request => input(request, projectRouteFields(request, context.project_id, "数据表项目与当前项目不一致")) as never, routeId);
-  const empty = () => ({}), fields = (_: PluginRouteRequest, value: Record<string, unknown>) => value;
+  const page = ({ query }: PluginRouteRequest) => ({ cursor: query.cursor ?? null, ...(query.page_size === undefined ? {} : { page_size: Number(query.page_size) }) });
+  const fields = (_: PluginRouteRequest, value: Record<string, unknown>) => value;
   const identified = (request: PluginRouteRequest, value: Record<string, unknown>) => ({ ...value, id: request.params.id });
   const id = (request: PluginRouteRequest) => ({ id: request.params.id });
   return [
-    route(datasetActions.list, "dataset.list", empty),
+    route(datasetActions.list, "dataset.list", page),
     route(datasetActions.create, "dataset.create", fields),
     route(datasetActions.get, "dataset.get", id),
     route(datasetActions.update, "dataset.update", identified),
@@ -58,7 +59,7 @@ function datasetRoutes(context: PluginStartContext) {
     route(datasetActions.generateAi, "dataset.generate-ai", identified),
     route(datasetActions.import, "dataset.import", identified),
     route(datasetActions.export, "dataset.export", id),
-    route(datasetActions.versions, "dataset.versions", id),
+    route(datasetActions.versions, "dataset.versions", request => ({ ...id(request), ...page(request) })),
     route(datasetActions.snapshot, "dataset.snapshot", identified),
     route(datasetActions.rollback, "dataset.rollback", identified),
   ];

@@ -3,7 +3,8 @@ import { commandsClient } from "../commands.js";
 import { errorMessage } from "../dom.js";
 import { codingCommands } from "./commands.js";
 import { refreshState } from "./configuration.js";
-import { conversationDelay, startRound } from "./composer.js";
+import { loadArchivedDirectory } from "./directory.js";
+import { startRound } from "./composer.js";
 import { askOverlap } from "./overlap.js";
 import type { Page } from "./page.js";
 import { renderPriority } from "./queued.js";
@@ -69,38 +70,28 @@ function mountSend(page: Page) {
   mountReturns(page, async () => { q<HTMLButtonElement>("[data-coding-input] [data-composer-send]").click(); });
 }
 
-/** Reads the session on show again while the page is visible, a little faster while a round is running. */
-function followConversation(page: Page) {
-  const { lifetime, s } = page;
+/**
+ * Reads the session each time the page is shown; while shown, a running round is drawn from its live read (live.ts). Everything else
+ * is read again when the Host says Coding's data changed: a session written by a command or a background job, a writer directory, a
+ * review that ended, or a refresh the views declare (focus, which brings back models and directories changed in settings).
+ */
+export function mountRefresh(page: Page) {
+  const { host, lifetime, refs, s } = page;
   lifetime.whenVisible(signal => {
     s.viewSignal = signal;
     void refreshState(page).then(() => { lifetime.assertCurrent(signal); return readCurrent(page); }).catch(error => { if (!signal.aborted) status(page, errorMessage(error), true); });
-    let timer = 0;
-    const again = async () => {
-      try {
-        lifetime.assertCurrent(signal);
-        if (s.current) await readCurrent(page);
-      } catch (error) {
-        if (!signal.aborted) status(page, errorMessage(error), true);
-      } finally {
-        if (!signal.aborted && lifetime.visible) timer = lifetime.timeout(again, conversationDelay(page));
-      }
-    };
-    timer = lifetime.timeout(again, conversationDelay(page));
-    return () => { lifetime.clearTimeout(timer); s.liveTicket++; s.liveRun = ""; };
+    return () => { s.liveTicket++; s.liveRun = ""; };
   });
-}
-
-/** What the page keeps reading while it is shown: the session, the directories, the reviews and, every fifth second, the directory. */
-export function mountPolling(page: Page) {
-  const { lifetime, refs, s } = page;
-  s.pollingTicks = 0;
-  followConversation(page);
-  lifetime.poll(async signal => {
-    await Promise.all([refs.writerDirectories.refresh(), refs.integrations.refreshReviews()]);
-    lifetime.assertCurrent(signal);
-    if (++s.pollingTicks % 5 === 0) await refreshState(page);
-  }, 1000, error => status(page, errorMessage(error), true));
+  const off = host.onRefresh?.(async ({ target, signal }) => {
+    const subjects = target?.subjects;
+    try {
+      await Promise.all([refreshState(page), loadArchivedDirectory(page, "again"), refs.writerDirectories.refresh(), refs.integrations.refreshReviews()]);
+      lifetime.assertCurrent(signal);
+      // A notice naming only other sessions leaves the open one as it is.
+      if (s.current && (!subjects || subjects.some(subject => subject.kind !== "coding_session" || subject.id === s.current))) await readCurrent(page);
+    } catch (error) { if (!signal.aborted) status(page, errorMessage(error), true); }
+  });
+  if (off) lifetime.own(off);
 }
 
 /** The composer's side: the commands and shortcuts, the priority button and the way back from the model settings. */

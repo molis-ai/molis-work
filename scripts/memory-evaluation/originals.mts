@@ -66,7 +66,7 @@ export async function evaluationOriginals(home: string, ownerFor: () => MemorySo
         const input_id = randomUUID(), occurred_at = now();
         const handle = await adapter.start({ ...owner, session, workspace: "none", task: text, role_id: "reader",
           original_input: { input_id, text, occurred_at, written_by: "person" },
-          role: { role_id: "reader", version: 1, workspace: "none", execution: "read-only", prompts: [], host_tools: [], memory } });
+          role: { role_id: "reader", workspace: "none", execution: "read-only", prompts: [], host_tools: [], memory } });
         const deadline = performance.now() + 10_000;
         let completed: Awaited<ReturnType<AgentRuntimeAdapter["read"]>> | undefined;
         for (;;) {

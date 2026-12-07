@@ -22,6 +22,7 @@
 
 - **事实名**：`<前缀>.<名字>`，小写点连接。服务的前缀在合同 `OBSERVATION_SERVICE_PREFIXES`，插件的前缀就是它的 `plugin_id`。
 - **正文走证据**：`detail` 只放码、耗时、计数这类标量；正文放 `evidence`，给 `content`（采集层存快照）或主人自己的固定版本引用。拿不到的写 `missing` 并给原因（`not_obtained`、`truncated`、`redacted`、`forbidden`、`by_rule`），不要不写。
+- **条件**：`conditions` 只放当时生效的引用：提示词与 Skill 的版本、模型，以及 Agent 一轮冻结的工具名（`agent.run` 开跑那条的 `tools`，角色没有版本号，靠它说明这一轮带着哪套工具）。
 - **关联**：知道这件事属于哪一轮运行、哪项工作就填 `work.run_id`、`work.work_ref`；不知道就不填，读的人会看到「未关联」，不要猜。
 - **来源类别**：插件或服务只能说自己批次的 `first_read`、`catch_up`、`imported`；宿主入口用 `withObservationSource` 包住它整件工作（首次同步、补读、导入、自检）。
 - **登记覆盖**：在 `OBSERVATION_COVERAGE_PLAN` 加一行（主人、事实、入口、状态）；没接上的写 `not_connected` 和原因键。`tests/observation-coverage-plan.test.ts` 核对这张表与真实装配一致：说完整的事实要有代码以字面量写它，宿主接上的每个 sink 都要在表里。

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { after } from "node:test";
 import { fileURLToPath } from "node:url";
-import { decideJob, decideNative, FULL_WHEN, NATIVE_RUN_WHEN, outputLines, securityList } from "../scripts/ci-test-selection.mjs";
+import { ciYmlTouchesNative, decideJob, decideNative, extractNativeCiSlice, FULL_WHEN, NATIVE_RUN_WHEN, outputLines, securityList } from "../scripts/ci-test-selection.mjs";
 import { decideChecks } from "../scripts/ci-check-selection.mjs";
 import { blockingJobs, blockingTestRuns, evaluateExpression, jobBlock, stepScript, workflow } from "./fixtures/ci-workflow.js";
 
@@ -21,7 +21,7 @@ const affected = (over: Partial<Affected> = {}): Affected => ({ changes: [{ path
 const touching = (...files: string[]) => files.map((file) => ({ file }));
 const LIST = Array.from({ length: 10 }, (_, index) => `tests/item-${index}.test.ts`);
 const PRODUCT = [...LIST.map((file) => ({ file, browser: false })), ...["a", "b", "c", "d"].map((name) => ({ file: `tests/smoke-${name}.e2e.test.ts`, browser: true }))];
-const wholeShards = { security: [1, 2, 3, 4, 5, 6, 7, 8], product: [1, 2, 3, 4, 5, 6], macos: [1, 2] };
+const wholeShards = { security: [1, 2, 3, 4, 5], product: [1, 2, 3], macos: [1, 2] };
 
 test("RAC-1760 a job runs whole when affected-tests cannot narrow it, when what it runs with changed, or when it would select nearly all", () => {
   const whole = (job: keyof typeof wholeShards, input: Partial<Record<keyof Affected, unknown>> | null, pattern: RegExp, list: Array<string | { file: string; browser: boolean }> = LIST) => {
@@ -137,7 +137,7 @@ test("RAC-1762 the outputs: files only for some, an anchored pattern that matche
   assert.ok(!only.test(`${LIST[1]}x`) && !only.test(`x${LIST[1]}`) && !only.test("tests/item-1-test-ts"), "anchored, and a dot is a dot");
   const whole = decideJob({ job: "security", list: LIST, affected: null });
   const wholeLines = outputLines({ security: whole, product: whole, macos: decideJob({ job: "macos", list: LIST, affected: null }) });
-  assert.ok(wholeLines.includes("security_files=") && wholeLines.includes("product_only=") && wholeLines.includes("security_shards=[1,2,3,4,5,6,7,8]"), wholeLines.join(" | "));
+  assert.ok(wholeLines.includes("security_files=") && wholeLines.includes("product_only=") && wholeLines.includes("security_shards=[1,2,3,4,5]"), wholeLines.join(" | "));
   assert.deepEqual(wholeLines.filter((line: string) => line.startsWith("macos_")), ["macos_mode=whole", "macos_shards=[1,2]", "macos_files="]);
 });
 
@@ -243,7 +243,7 @@ test("RAC-1763 CIP-18 end to end: ordinary docs skip all three jobs, a plugin se
   commit("an invariant test");
   const invariant = select(root);
   assert.equal(invariant.outputs.security_mode, "whole", invariant.text);
-  assert.equal(invariant.outputs.security_shards, "[1,2,3,4,5,6,7,8]");
+  assert.equal(invariant.outputs.security_shards, "[1,2,3,4,5]");
   assert.deepEqual([invariant.outputs.macos_mode, invariant.outputs.macos_shards, invariant.outputs.macos_files], ["whole", "[1,2]", ""], invariant.text);
   assert.equal(invariant.outputs.product_mode, "none", "the invariant test is not in the product list");
 
@@ -324,14 +324,14 @@ test("RAC-1764 ci.yml: only a successful none skips a PR job; whole and untruste
   assert.doesNotMatch(selection, /pnpm install/, "no dependencies: it starts at once");
   assert.ok(!blockingJobs().includes("test-selection"), "the selector is an auxiliary Verify dependency, not a required test result");
   assert.match(jobBlock("verify"), /^    needs: \[.*test-selection\]$/m, "Verify directly receives the selection result and modes");
-  assert.deepEqual(blockingJobs(), ["build", "account-login", "gates", "gates-built", "gate-rules", "secret-scan", "native-checks", "shell-checks", "security-invariants", "security-invariants-macos", "product-subset"], "the blocking jobs are the ones of today, including the shared build and all gate jobs");
+  assert.deepEqual(blockingJobs(), ["build", "checks", "account-login", "native-checks", "security-invariants", "security-invariants-macos", "product-subset"], "the blocking jobs are the ones of today, including the shared build and the one checks job");
   assert.match(jobBlock("verify"), /^    name: Verify$/m, "the required check keeps its name");
 
   for (const [name, key] of [["security-invariants", "security"], ["product-subset", "product"]] as const) {
     const job = jobBlock(name);
     assert.match(job, /^    needs: \[test-selection, queue-check, build\]$/m, name);
-    assert.ok(job.includes(`    if: \${{ !cancelled() && needs.build.result == 'success' && !(github.event_name == 'push' && needs.queue-check.result == 'success' && needs.queue-check.outputs.verified == 'true') && !((github.event_name == 'pull_request' || (github.event_name == 'merge_group' && needs.test-selection.outputs.documentation_mode == 'only')) && needs.test-selection.result == 'success' && needs.test-selection.outputs.${key}_mode == 'none') }}`), `${name}: only successful none skips on a PR; all other selections run after build succeeds, except a trusted verified push`);
-    assert.ok(job.includes(`shard: \${{ fromJSON(github.event_name == 'pull_request' && needs.test-selection.result == 'success' && needs.test-selection.outputs.${key}_mode == 'some' && needs.test-selection.outputs.${key}_shards || '${key === "security" ? "[1, 2, 3, 4, 5, 6, 7, 8]" : "[1, 2, 3, 4, 5, 6]"}') }}`), `${name}: every leg unless a selection that succeeded said fewer`);
+    assert.ok(job.includes(`    if: \${{ !cancelled() && needs.build.result == 'success' && !(github.event_name == 'push' && needs.queue-check.result == 'success' && needs.queue-check.outputs.verified == 'true') && !((github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.test-selection.result == 'success' && needs.test-selection.outputs.${key}_mode == 'none') }}`), `${name}: only successful none skips on pull_request or merge_group; all other selections run after build succeeds, except a trusted verified push (Decision 85)`);
+    assert.ok(job.includes(`shard: \${{ fromJSON((github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.test-selection.result == 'success' && needs.test-selection.outputs.${key}_mode == 'some' && needs.test-selection.outputs.${key}_shards || '${key === "security" ? "[1, 2, 3, 4, 5]" : "[1, 2, 3]"}') }}`), `${name}: every leg unless a pull_request or merge_group selection that succeeded said fewer (Decision 85)`);
     assert.doesNotMatch(job, /^    continue-on-error:/m, `${name} blocks: a red run turns Verify red (decision #14, 2026-10-31)`);
     assert.ok(job.includes("${{ matrix.shard }}/${{ strategy.job-total }}"), `${name}: the shard is counted out of the legs that run`);
   }
@@ -361,7 +361,7 @@ test("RAC-1764 ci.yml: only a successful none skips a PR job; whole and untruste
   const none: Expected = { runs: false };
   const all = (expected: Expected) => ({ security: expected, product: expected, macos: expected });
   type Case = [string, string, Record<string, string>, ReturnType<typeof all>];
-  const cases: Case[] = [
+  const listed: Case[] = [
     ["pull_request", "success", NONE, all(none)],
     ["pull_request", "success", SOME, all(some)],
     ["pull_request", "success", { ...SOME, macos_shards: "[1,2]" }, { ...all(some), macos: { ...some, shards: [1, 2] } }],
@@ -374,13 +374,27 @@ test("RAC-1764 ci.yml: only a successful none skips a PR job; whole and untruste
     ...["failure", "cancelled", "skipped"].flatMap(result =>
       [NONE, SOME, WHOLE, EMPTY, UNKNOWN, SECURITY_NONE, PRODUCT_NONE, MACOS_NONE].map((left): Case =>
         ["pull_request", result, left, everything])),
-    ...["merge_group", "push", "schedule", "workflow_dispatch"].flatMap(event => [
+    // Decision 85: merge_group honors test-selection identically to pull_request for Linux security-invariants and product-subset
+    // (fail-closed to full shards on whole, empty, unknown, or selector failure/cancellation/skip), while macOS shards never run in merge_group or pull_request (user 2026-12-06).
+    ["merge_group", "success", NONE, { security: none, product: none, macos: none }],
+    ["merge_group", "success", SOME, { security: some, product: some, macos: none }],
+    ["merge_group", "success", WHOLE, { ...everything, macos: none }],
+    ["merge_group", "success", EMPTY, { ...everything, macos: none }],
+    ["merge_group", "success", UNKNOWN, { ...everything, macos: none }],
+    ["merge_group", "success", SECURITY_NONE, { security: none, product: some, macos: none }],
+    ["merge_group", "success", PRODUCT_NONE, { security: some, product: none, macos: none }],
+    ...["failure", "cancelled", "skipped"].flatMap(result =>
+      [NONE, SOME, WHOLE, EMPTY, UNKNOWN, SECURITY_NONE, PRODUCT_NONE].map((left): Case =>
+        ["merge_group", result, left, { ...everything, macos: none }])),
+    ...["push", "schedule", "workflow_dispatch"].flatMap(event => [
       [event, "skipped", EMPTY, everything] as Case,
-      // Even a successful partial selection from a code merge group must use the complete lists.
       [event, "success", SOME, everything] as Case,
       [event, "success", NONE, everything] as Case,
     ]),
   ];
+  // Neither pull requests nor the merge queue run the macOS shards (user 2026-12-06); only pushes, the nightly and manual runs do.
+  const cases: Case[] = listed.map(([event, result, outputs, expected]): Case =>
+    [event, result, outputs, event === "pull_request" || event === "merge_group" ? { ...expected, macos: none } : expected]);
   for (const [name, key, env, files] of [
     ["security-invariants", "security", "SELECTED", "security_files"],
     ["product-subset", "product", "ONLY", "product_only"],
@@ -479,4 +493,72 @@ test("RAC-1766 the Rust and Swift checks run when a changed file is one they rea
   const wholeJob = (job: keyof typeof wholeShards) => decideJob({ job, list: LIST, affected: null });
   assert.deepEqual(outputLines({ security: wholeJob("security"), product: wholeJob("product"), macos: wholeJob("macos"), native: none }).filter((line: string) => line.startsWith("native")), ["native_mode=none"]);
   assert.ok(NATIVE_RUN_WHEN.extensions.includes(".rs") && NATIVE_RUN_WHEN.extensions.includes(".swift"));
+});
+
+test("D85 native-checks skips Linux-only ci.yml edits and fails closed on header, native-checks, or unreadable base", () => {
+  const baseWorkflow = [
+    "name: CI",
+    "on: [pull_request, merge_group]",
+    "",
+    "jobs:",
+    "  checks:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: echo checks",
+    "",
+    "  native-checks:",
+    "    name: Rust and Swift checks",
+    "    runs-on: macos-latest",
+    "    steps:",
+    "      - run: node scripts/gates/native-checks.mjs rust",
+    "",
+    "  # comment before linux job",
+    "  product-subset:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - run: echo subset",
+    "",
+  ].join("\n");
+  const linuxOnlyEdit = baseWorkflow.replace("echo subset", "echo subset-scoped").replace("echo checks", "echo checks-v2");
+  const nativeJobEdit = baseWorkflow.replace("native-checks.mjs rust", "native-checks.mjs swift");
+  const headerEdit = baseWorkflow.replace("name: CI", "name: CI v2");
+  const trailingTopLevelEdit = `${baseWorkflow}\nenv:\n  FOO: bar\n`;
+  const missingNativeBlock = baseWorkflow.replace("  native-checks:", "  other-job:");
+
+  assert.equal(ciYmlTouchesNative(baseWorkflow, linuxOnlyEdit), false);
+  assert.equal(ciYmlTouchesNative(baseWorkflow, nativeJobEdit), true);
+  assert.equal(ciYmlTouchesNative(baseWorkflow, headerEdit), true);
+  assert.equal(ciYmlTouchesNative(baseWorkflow, trailingTopLevelEdit), true);
+  assert.equal(ciYmlTouchesNative(baseWorkflow, missingNativeBlock), true);
+  assert.equal(ciYmlTouchesNative(null as unknown as string, baseWorkflow), true);
+  assert.equal(extractNativeCiSlice("name: CI\n"), null);
+
+  const ciOnlyAffected = affected({ changes: [{ path: ".github/workflows/ci.yml" }, { path: "tests/ci-test-selection.test.ts" }] });
+  // (a) Linux-only ci.yml edit skips native-checks so macos-latest is not starved.
+  assert.equal(decideNative({ affected: ciOnlyAffected, ciYmlBase: baseWorkflow, ciYmlHead: linuxOnlyEdit }).mode, "none");
+  // (b) Edits inside native-checks: or top-level header trigger whole fail-closed.
+  assert.equal(decideNative({ affected: ciOnlyAffected, ciYmlBase: baseWorkflow, ciYmlHead: nativeJobEdit }).mode, "whole");
+  assert.equal(decideNative({ affected: ciOnlyAffected, ciYmlBase: baseWorkflow, ciYmlHead: headerEdit }).mode, "whole");
+  // (c) Unreadable base or missing base/root fails closed to whole.
+  assert.equal(decideNative({ affected: ciOnlyAffected }).mode, "whole");
+  assert.equal(decideNative({ affected: ciOnlyAffected, root: repoRoot, base: "refs/heads/no-such-base-ref" }).mode, "whole");
+  // (d) Any co-changed native trigger alongside a Linux-only ci.yml edit still runs whole.
+  const withRust = affected({ changes: [{ path: ".github/workflows/ci.yml" }, { path: "apps/desktop/src-tauri/src/lib.rs" }] });
+  assert.equal(decideNative({ affected: withRust, ciYmlBase: baseWorkflow, ciYmlHead: linuxOnlyEdit }).mode, "whole");
+
+  // End-to-end via real git repository + ci-test-selection.mjs CLI.
+  const { root, put, commit } = scratch();
+  put(".github/workflows/ci.yml", baseWorkflow);
+  commit("add workflow");
+  put(".github/workflows/ci.yml", linuxOnlyEdit);
+  commit("linux-only workflow tweak");
+  const linuxRun = select(root);
+  assert.equal(linuxRun.code, 0, linuxRun.text);
+  assert.equal(linuxRun.outputs.native_mode, "none", linuxRun.text);
+
+  put(".github/workflows/ci.yml", nativeJobEdit);
+  commit("edit native-checks block");
+  const nativeRun = select(root);
+  assert.equal(nativeRun.code, 0, nativeRun.text);
+  assert.equal(nativeRun.outputs.native_mode, "whole", nativeRun.text);
 });

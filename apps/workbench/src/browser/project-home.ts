@@ -247,7 +247,7 @@ export function mountHome(host: HomeHost) {
 
   const pendingSlices = new Map<string, Extract<ShellEventFrame, { kind: "invalidate" }>>();
   const dirtySlices = new Map<string, { plugin: string; partition: string | null }>();
-  let applying = false, sliceRead: AbortController | undefined;
+  let applying = false, sliceRead: AbortController | undefined, sliceKey: string | undefined;
   const applySlices = async () => {
     if (applying || reading || !display || !visible()) return;
     applying = true;
@@ -260,7 +260,13 @@ export function mountHome(host: HomeHost) {
         const revision = display.groups.find(group => group.owner_plugin_id === owner && group.plugin_card)?.plugin_card?.revision;
         if (frame.revision !== undefined && revision === frame.revision && display.overview_partitions?.[owner] === frame.partition_id && !dirtySlices.has(key)) continue;
         const request = sliceRead = new AbortController();
-        const slice = await host.read<SurfaceHomeDisplay>("", { slice: owner, slice_partition: frame.partition_id }, request.signal);
+        sliceKey = key;
+        const read = host.read<SurfaceHomeDisplay>("", { slice: owner, slice_partition: frame.partition_id }, request.signal);
+        // A superseded read stops waiting at once; if its answer still comes, its words are let go.
+        const slice = await new Promise<SurfaceHomeDisplay>((resolve, reject) => {
+          request.signal.addEventListener("abort", () => reject(request.signal.reason), { once: true });
+          read.then(value => { if (request.signal.aborted) releaseText(value); else resolve(value); }, reject);
+        });
         if (!visible() || !display || request.signal.aborted) { releaseText(slice); continue; }
         const previous: SurfaceHomeDisplay = display;
         const merged = replaceHomeSlice(previous, slice, owner, frame.partition_id);
@@ -268,13 +274,25 @@ export function mountHome(host: HomeHost) {
         if (!visible() || display !== previous || request.signal.aborted) { releaseText(slice); continue; }
         const retained = new Set(merged.surface_text?.map(text => text.ref));
         releaseText({ ...previous, surface_text: previous.surface_text?.filter(text => !retained.has(text.ref)) });
+        // As after a whole read: an open row whose values changed closes, and an open row's offers are prepared again.
+        if (inspected) {
+          const shown = subjectKey(inspected.owner, inspected.subject);
+          const before = previous.display.rows.find(row => subjectKey(row.owner, row.subject) === shown);
+          const after = merged.display.rows.find(row => subjectKey(row.owner, row.subject) === shown);
+          if (JSON.stringify(before) !== JSON.stringify(after)) closePeek();
+        }
         display = merged;
         dirtySlices.delete(key);
         paint(display); primary.apply(); corrections.afterPaint();
+        if (inspected?.read.state === "ok") offers.refresh();
       }
     } catch (error) {
       if (!sliceRead?.signal.aborted && visible()) { if (unsafe(error)) drop(); caption("refresh-failed", "refresh"); }
-    } finally { applying = false; sliceRead = undefined; }
+    } finally {
+      applying = false; sliceRead = undefined; sliceKey = undefined;
+      // A newer change to the slice being read stopped that read; read it again now.
+      if (pendingSlices.size) void applySlices();
+    }
   };
   const onHomeRefresh = (event: Event) => {
     const { trigger } = (event as CustomEvent).detail;
@@ -298,7 +316,10 @@ export function mountHome(host: HomeHost) {
     if (frame.kind !== "invalidate" || !frame.topics.includes("home") || (frame.partition_id !== null && frame.partition_id !== host.projectKey)) return;
     if (frame.reader_partition_id !== undefined && frame.reader_partition_id !== host.projectKey) return;
     if (display && !display.slice_partitions?.[frame.plugin_uuid]?.includes(frame.partition_id)) return;
-    pendingSlices.set(JSON.stringify([frame.plugin_uuid, frame.partition_id]), frame);
+    const key = JSON.stringify([frame.plugin_uuid, frame.partition_id]);
+    pendingSlices.set(key, frame);
+    // Newer values win: a read of the same slice still on its way is superseded rather than waited for.
+    if (sliceKey === key) sliceRead?.abort();
     void applySlices();
   } });
 

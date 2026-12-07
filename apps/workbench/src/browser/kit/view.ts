@@ -5,7 +5,7 @@ import { dateArg, icon, renderAlert, renderButton } from "@molis-ai/molis-work-p
 import { act, button, countOf, entriesOf, esc, goTo, isReference, itemsOf, joined, KIND_GLYPH, KINDS, readText, mcpRows, note, section, statusLine, type Kit } from "./common.js";
 import { entryDetail, entryRow, mcpSub, promptSub, skillOuter } from "./details.js";
 import type { Asking } from "./authoring.js";
-import type { Workshop } from "./drafts.js";
+import type { Workshop } from "./editor.js";
 import { exportMenu, type Importing } from "./files.js";
 import { entryMark, packState, type PackGroup } from "./states.js";
 
@@ -23,9 +23,9 @@ export interface View {
   /** Narrow: the detail side is the one shown. */
   detail: boolean;
   importing?: Importing;
-  /** The sentence before a new Skill's draft, in the detail's place. */
+  /** The sentence before a new Skill's form, in the detail's place. */
   asking?: Asking;
-  /** A Skill's draft being worked on: it takes the list's place too (scheme B, batch 42). */
+  /** A Skill being edited: the form takes the list's place too (scheme B). */
   workshop?: Workshop;
 }
 

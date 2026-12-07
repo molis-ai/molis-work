@@ -1,5 +1,6 @@
 import { targetOf } from "./dom.js";
 import type { WorkflowsPage } from "./page.js";
+import { settle } from "./refresh.js";
 import { insertAt, moveTo } from "./save.js";
 
 /** Dragging a plugin from the palette into the chain, or a station along it. */
@@ -28,6 +29,7 @@ export function wireDrag(page: WorkflowsPage) {
     page.dragging = null; dropAt(null);
     page.dragFrom?.classList.remove("is-drag-source"); page.dragFrom = null;
     view.querySelector("[data-wf-chain]")?.classList.remove("is-dragging");
+    void settle(page);
   };
 
   root.addEventListener("dragstart", (event) => {

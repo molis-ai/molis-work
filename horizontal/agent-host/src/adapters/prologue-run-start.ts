@@ -96,7 +96,6 @@ function startInput(request: AgentStartRequest, role: FrozenRole, model: Prologu
     ...(request.model_selection ? { model_selection: structuredClone(request.model_selection) } : {}),
     character: {
       id: role.role_id,
-      version: role.version,
       name: role.role_id,
       // Pictures for a model not marked either way go with a line telling it not to guess (decision 51 ③); one marked as not seeing them never starts.
       instructions: [...instructionBodies, ...(materials.image_materials?.length && model.vision === undefined ? [UNMARKED_IMAGES_NOTE] : [])].join("\n\n"),

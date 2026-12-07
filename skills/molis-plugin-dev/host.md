@@ -54,7 +54,7 @@ Declare `owner_files: { entries, read_permission, write_permission }` in the Man
 
 ### 生图
 
-真实生图统一通过 `services.imageGeneration` 获取（官方内置、创作台与外部插件一视同仁，无宿主白名单特权限制）：在 Manifest 里声明 `image_generation`，装在项目里的插件在那个项目里拿到，连接跟着本人，用本人在设置里配好的生图服务。任务调度和图片校验归插件自己拥有。Manifest 不再能自报模型选择（`settings_entries.model_configuration` 已退役）。不要把 Home 路径或凭据解析器交给插件（守住 `C-02`）。删项目时平台停掉该分区内未完成的后台生图任务。调用范围、声明字段与路由字节响应见 [开发手册](../../docs/platform/PLUGIN-DEVELOPMENT.md#生图与项目清理)。
+真实生图统一通过 `services.imageGeneration` 获取（官方内置、创作台与外部插件一视同仁，无宿主白名单特权限制）：在 Manifest 里声明 `image_generation`，装在项目里的插件在那个项目里拿到，连接跟着本人，用本人在设置里配好的生图服务。任务调度和图片校验归插件自己拥有。发送时使用 `inspect` 的 `revision`，交付和落库时核对执行授权与原绑定的 `authorization_id`，这样改名后仍能保存已付费的图片。Manifest 不再能自报模型选择（`settings_entries.model_configuration` 已退役）。不要把 Home 路径或凭据解析器交给插件（守住 `C-02`）。删项目时平台停掉该分区内未完成的后台生图任务。调用范围、声明字段与路由字节响应见 [开发手册](../../docs/platform/PLUGIN-DEVELOPMENT.md#生图与项目清理)。
 
 ### 本机命令行工具
 
@@ -112,7 +112,7 @@ Agent 会话等平台审批时，任务行用 `held_reviews: { session_id, ids }
 10. **构建**：`pnpm --filter @molis-ai/molis-work-plugin-<id> build`。根目录 `pnpm build` 含 workspace。
 11. **会点名插件名单的测试**：`tests/plugin-declarative-mounting.test.ts`（插件切换/常驻/内置插件名单 `BUILTIN_PLUGIN_IDS`）、`tests/creative-tools-plugins.test.ts` 的市场分类、`tests/uninstall.test.ts` 的 `{home}` 库名、有列表时 `tests/list-silent-refresh.test.ts` 的 factory 表。按需改 `tests/plugin-catalog-companions.test.ts`。
 12. **动作定义**：用 SDK 的 `defineAction` 写一份定义，同一份既进 Manifest 的 `actions`，也绑定运行实例的 `actions` 处理器（`packages/plugin-sdk/README.md`）；注册后自动进共同目录，UI、编排、Agent、MCP 共用它，没有另外的适配。
-13. **快照与预算**：改了动作或场景，在 PR 里写明对固定引用的影响；改了 contracts 子路径或 SDK 的公开 API，跑 `pnpm api:update`；页面静态资源与首屏字节是按需工具：想看时跑 `pnpm page-assets:check` 与 `node scripts/gates/first-screen.mjs --base origin/main`，对照 `tooling/gates/page-asset-budgets.json` 的参考值（`113-2` G2 起不卡 CI，调高上限或把资源移出路由在 PR 里写明原因、评审时看；原 `tooling/gates/page-asset-allowances/` 目录已于第 100 批退役，新增 `.json` 会直接导致 `pnpm health:check` 失败）。
+13. **快照与预算**：改了动作或场景，在 PR 里写明对固定引用的影响；改了 contracts 子路径或 SDK 的公开 API，在 PR 里写对调用方的影响（API 快照与 `pnpm api:update` 已随 `113-2` 退役）；页面静态资源与首屏字节是按需工具：想看时跑 `pnpm page-assets:check` 与 `node scripts/gates/first-screen.mjs --base origin/main`，对照 `tooling/gates/page-asset-budgets.json` 的参考值（`113-2` G2 起不卡 CI，调高上限或把资源移出路由在 PR 里写明原因、评审时看；原 `tooling/gates/page-asset-allowances/` 目录已于第 100 批退役）。
 
 导航、设置位置、项目启用由 catalog 和 Manifest 推导；客户端与 i18n 仍需接线。公共动作注册后自动进入 MCP 目录，没有另外的 MCP 适配。
 
@@ -180,6 +180,7 @@ Inbox 的显式判断与 Feed 入箱事件已这样接通，参考 `plugins/nati
 宿主事件（X-6，S-54）：宿主自己发的事件，现在有两条（类型与载荷在合同 `platform/plugin`）：
 
 - `host.review.settled@1`（`HOST_REVIEW_SETTLED_EVENT`、`HostReviewSettledPayload`）：只发给发起这个审查的那个安装。
+- `host.assistant.work.changed@1`（`HOST_ASSISTANT_WORK_CHANGED_EVENT`、`HostAssistantWorkChangedPayload`）：与本插件某个对象相关的助理工作变了（新建、开始一轮、状态或关联变化），只发给在这个分区里拥有该对象种类的安装（主体读取动作声明了 `subject.kind` 的那个，与 `assistant.works.related` 同一规则）。载荷只有 `{ work_id, subject }`。列出相关工作的视图在 `refresh.triggers` 写上它，收到就整视图重读，由插件自己决定重读哪些；不按对象缩小范围（留到 X4）。
 - `host.workspace.changed@1`（`HOST_WORKSPACE_CHANGED_EVENT`、`HostWorkspaceChangedPayload`）：插件发起、人批准的工作区操作执行完（成功、失败、不明）时，或 Agent 经人批准的写入在本项目的某个工作目录里执行完时，广播给本项目里订阅了它、持有 `workspace:read` 的每个安装。载荷只有 `{ workspace_id, cause }`；收到就重读那个工作区，不要按 `cause` 分支。
 
 1. Manifest `events.subscribes` 写 `{ event_type_id: "host.review.settled", type_version: 1 }`（或 `host.workspace.changed`），不写 `from_plugin_ids`（写了读 Manifest 时就拒绝）。订阅 `host.workspace.changed` 还要在 `permissions` 里声明 `workspace:read`，没声明读 Manifest 时就拒绝；人关掉这项授权就收不到。
@@ -251,11 +252,11 @@ OAuth、目录连接器：[integrations.md](integrations.md)。
 
 ## 验证这一步
 
-- `node scripts/workspace-packages.mjs` 无错误。
-- 类型：`pnpm --filter @molis-ai/molis-work-plugin-<id> typecheck`
-- 定向测试：`node scripts/run-tests.mjs tests/<id>-*.test.ts`
-- 点名插件名单的测试仍过。
-- 真开 Workbench：插件切换或底栏常驻入口出现、点进主路径、刷新后状态还在、增删后列表自己更新且不整页闪白。
+遵循决定 85 的物理隔离与 T0 / T1 分层验证（详见 [authoring.md · 测试](authoring.md#测试) 与 [并行开发指引](../../docs/system/PARALLEL-DEVELOPMENT.md)）：
+
+- **T0 编码循环（2–10 s，免全局机器槽）**：单包构建与类型检查 `pnpm --filter @molis-ai/molis-work-plugin-<id> run build` + 单文件单测 `node --test <单测文件>`（或 `node scripts/run-tests.mjs` 跑 1–3 个显式非浏览器单测文件）。单插件单测默认使用 `@molis-ai/molis-work-test-kit` 的 `createIsolatedPluginHarness`（零无关内置插件，不写跨插件存在性、内置插件总数或硬编码文案/私有 DOM 断言）；改到旧插件时按童子军法则顺手把该插件的重型整机单测迁至 `createIsolatedPluginHarness` 并清重复，凡删改白盒脆性测试必须在 PR 说明列出清单与理由（严禁删改 `C-01..C-12` 拒绝或公开合同断言）。
+- **T1 提 PR 定稿前（仅跑 1 次）**：`pnpm build`、`node scripts/affected-tests.mjs --run`、`pnpm health:check`（含 `generate-plugin-registry.mjs --check` 与包结构护栏）、`pnpm boundary:check`、`pnpm secrets:check`（日常插件 PR 不跑 `full-suite`）。
+- 真开 Workbench（改了可见 UI 时）：插件切换或底栏常驻入口出现、点进主路径、刷新后状态还在、增删后列表自己更新且不整页闪白。
 
 ## 项目设置
 

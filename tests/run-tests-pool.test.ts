@@ -404,14 +404,14 @@ test("single file with explicit --retries or --timeout-seconds enters the coordi
 
 test("strata: VISUAL_AUDIT_TESTS exist on disk, isGateMetaTest excludes only gate/CI self-tests, and --exclude-* flags filter before sharding", () => {
   const root = fileURLToPath(new URL("..", import.meta.url));
-  assert.equal(VISUAL_AUDIT_TESTS.length, 26);
+  assert.equal(VISUAL_AUDIT_TESTS.length, 9, "113-2 (user 2026-12-06) deleted the 17 crawls that only checked looks");
   assert.equal(new Set(VISUAL_AUDIT_TESTS).size, VISUAL_AUDIT_TESTS.length, "each visual audit entry is listed once");
   for (const file of VISUAL_AUDIT_TESTS) {
     assert.equal(existsSync(path.join(root, file)), true, `${file} exists`);
     assert.equal(isVisualAuditTest(file), true, file);
     assert.equal(isGateMetaTest(file), false, `${file} is visual audit, not gate meta`);
   }
-  for (const file of ["tests/health-gates-lint.test.ts", "tests/ci-install.test.ts", "tests/ci-font-install.test.ts", "tests/run-tests-pool.test.ts", "tests/affected-tests.test.ts"]) {
+  for (const file of ["tests/health-gates-table-owners.test.ts", "tests/ci-install.test.ts", "tests/ci-font-install.test.ts", "tests/run-tests-pool.test.ts", "tests/affected-tests.test.ts"]) {
     assert.equal(isGateMetaTest(file), true, file);
   }
   const ciWorkflow = readFileSync(path.join(root, ".github/workflows/ci.yml"), "utf8");
@@ -436,7 +436,7 @@ test("strata: VISUAL_AUDIT_TESTS exist on disk, isGateMetaTest excludes only gat
     assert.equal(isGateMetaTest(file), false, `${file} is a product/security test`);
     assert.equal(isVisualAuditTest(file), false, `${file} stays in PR full-suite`);
   }
-  const run = spawnSync(process.execPath, [runner, "--exclude-gate-meta", "--exclude-visual-audit", "--shard", "1/1", "tests/ci-install.test.ts", "tests/chinese-walkthrough.e2e.test.ts"], { encoding: "utf8", timeout: 60_000 });
+  const run = spawnSync(process.execPath, [runner, "--exclude-gate-meta", "--exclude-visual-audit", "--shard", "1/1", "tests/ci-install.test.ts", "tests/english-walkthrough.e2e.test.ts"], { encoding: "utf8", timeout: 60_000 });
   const output = `${run.stdout}${run.stderr}`;
   assert.equal(run.status, 0, output);
   assert.match(output, /left out 1 gate-meta files of 2/);

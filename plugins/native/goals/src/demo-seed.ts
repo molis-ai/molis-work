@@ -39,6 +39,7 @@ export const goalsDemoSeedAction = createActionDefinition<InferActionInput<typeo
   title: "初始化演示目标",
   description: "为可重建演示项目写入 Goals 自己的示例目标、关系、工作记录与交付状态，已经初始化的项目保持原样",
   scheduling: "concurrent",
+  invalidates: [],
   subject_kinds: ["project"],
   audiences: ["workflow"],
   permissions: ["goals:read", "goals:write", "artifacts:read", "storage:private", "context-ledger:write", "acceptance:read", "acceptance:report"],
@@ -97,7 +98,6 @@ function writeContext(goalId: string, key: string) {
 async function ensureConfigured(act: GoalsDemoAct, goalId: string, key: string) {
   await act("goals.events.configure", 1, {
     ...writeContext(goalId, `${key}-configure`),
-    expected_version: 0,
     types: [DELIVERY_TYPE],
   });
 }
@@ -540,7 +540,6 @@ async function seedPhaseOne(act: GoalsDemoAct, providerId: string): Promise<Goal
 
   await act("goals.events.configure", 1, {
     ...writeContext("CORE", "demo-core-configure"),
-    expected_version: 0,
     types: [DELIVERY_TYPE],
     requirement_bindings: [{ type_id: "lifecycle", requirement_id: "CORE-C1" }],
   });

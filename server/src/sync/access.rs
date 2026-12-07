@@ -22,12 +22,7 @@ pub(super) async fn authorize(
     admission::ip(req, env, "unknown").await?;
     trace.enter("schema");
     let db = env.d1("DB")?;
-    if req.method() == Method::Get {
-        schema::check(&db).await?;
-    } else {
-        // Mutations must still prove the schema and its guards are present before writing.
-        schema::validate(&db).await?;
-    }
+    schema::check(&db).await?;
     trace.enter("auth");
     let credentials = crate::auth::Credentials::from_request(req, env)?;
     let subject = identity::identity(req, env, &credentials).await?;

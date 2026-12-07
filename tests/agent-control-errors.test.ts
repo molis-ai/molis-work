@@ -49,7 +49,7 @@ async function adapterFor(options: { answer?: Answer; stop?: () => void } = {}) 
   const handle = await adapter.start({
     ...owner, session: { session_id: "session-1", runtime_id: "prologue" }, task: "看看这段代码", role_id: "reader",
     directory: { canonical_path: "/tmp/ws", realpath_verified: true },
-    role: { role_id: "reader", version: 1, execution: "read-only", prompts: [{ prompt_id: "p", version: 1, body: "b" }], host_tools: [] },
+    role: { role_id: "reader", execution: "read-only", prompts: [{ prompt_id: "p", version: 1, body: "b" }], host_tools: [] },
   } as AgentStartRequest);
   for (const listener of listeners) listener({ type: "awaiting-input", pendingRef: { id: "q1", revision: 1 }, kind: "text", why: "重试几次？" });
   return { adapter, ref: handle.ref };

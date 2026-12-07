@@ -2,13 +2,13 @@
 
 2026-12-05 中央账号同步 Auth v1（合同包 2.0.0）。移除旧配置字段 `policyProfile`、计费 DTO 和对应账号动作。安装与 Home 不再读取旧登录记录，使用者需重新登录。Work 的租户和审计动作保留，订阅与席位转至账号中心。
 
-> **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
-> 核心收口：只守 `C-01..C-12` 硬安全底线与【不干涉原则】，全员插件统一为唯一 UUID、独立分区库、单扩展进程与按需懒加载 `srcdoc` iframe（零运行期签名与插件版本号），权限与跨能力同域默认放行收口至统一轻量权限服务（默认长期有效、卸载重装不清理），Plugin Studio 重塑为特化 Coding Agent。
-> 本文中涉及旧 Ed25519 发布者签名与 `plugin_publishers`、Seatbelt 双轨宿主、`databases.project` / `databases.home`、休眠升级引擎、`tooling/versions.json` 及 380 条 `studio:replay` 的条款仅为过渡期现役记录，将于 `113-2`～`113-8` 随代码同步删改。
+> **决定 70（2026-11-28）口径声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
+> 核心收口：只守 `C-01..C-12` 硬安全底线与【不干涉原则】，全员插件统一为唯一 UUID、独立分区库、单扩展进程与按需懒加载 `srcdoc` iframe（零运行期签名、零插件版本号与原地升级声明），开发前阶段不再保留休眠期全量升级连续性/回滚引擎（Plan A）。
+> `113-2` 已退役动作合同快照（`tooling/gates/actions/`）、公开 API 快照（`tooling/gates/api/` 与 `pnpm api:update`）与 `tooling/versions.json`；本文第 1～7 节为现行口径，第 8 节保留各批次合入时的历史记录，代码内残余的旧版本/升级过渡实现随第 113 批清理。
 
-状态：现行（2026-10-08 入库；2026-10-29 定 1.0.0 之前均为开发版本；**2026-11-26 用户定开发前阶段统一零存量、零迁移、零兼容、全量 v1**）。分两个阶段：现在在**阶段一，开发前阶段：不留兼容期、不写数据迁移、全量固定 v1**；**阶段二，读取兼容与升级链**暂缓至 1.0.0 首次对外安装起启用。
+状态：现行（2026-10-08 入库；2026-10-29 定 1.0.0 之前均为开发版本；**2026-11-26 用户定开发前阶段统一零存量、零迁移、零兼容、全量 v1；2026-11-28 决定 70 扩充去除插件版本号与休眠升级引擎**）。分两个阶段：现在在**阶段一，开发前阶段：不留兼容期、不写数据迁移、全量固定 v1**；**阶段二，读取兼容与升级链**暂缓至 1.0.0 首次对外安装起启用。
 
-> **阶段二的起点（用户 2026-10-08 定；2026-10-29 补充「1.0.0 之前都是开发版本」；2026-11-26 明确开发前阶段全量 v1 零迁移）：第一个装到开发机之外的 1.0.0 及以上正式版本。** 1.0.0 之前的所有版本均属开发前阶段，零存量外部用户、零旧 Home 保留、零数据迁移、零历史读时兼容、零开发金样。这一规则**统一适用于公开合同、动作、Manifest、成果格式以及全部持久化 SQLite 库与带版本文件**：一律固定版本 `1`，改结构或改形状直接原地修改 v1 基线与全部仓内消费者；旧本机开发 Home 直接删除并干净重建。通用升级引擎代码仅休眠保留供未来 1.0 启用。
+> **阶段二的起点（用户 2026-10-08 定；2026-10-29 补充「1.0.0 之前都是开发版本」；2026-11-26 明确开发前阶段全量 v1 零迁移；2026-11-28 决定 70 扩充）：第一个装到开发机之外的 1.0.0 及以上正式版本。** 1.0.0 之前的所有版本均属开发前阶段，零存量外部用户、零旧 Home 保留、零数据迁移、零历史读时兼容、零开发金样。这一规则**统一适用于公开合同、动作、Manifest、成果格式以及全部持久化 SQLite 库与带版本文件**：一律固定版本 `1`（插件采用唯一 UUID 身份、不设插件版本号），改结构或改形状直接原地修改 v1 基线与全部仓内消费者；旧本机开发 Home 直接删除并干净重建。不再保留休眠期全量升级连续性/回滚引擎（Plan A），只守单 Home 独占写锁、`CREATE TABLE IF NOT EXISTS` 幂等建表与多端真并发冲突出口等最小 `C-12` 安全底线及云同步协议兼容。
 >
 > 起点日期：**还没到，没有固定日期（不早于 1.0.0）。** 起点发生时，发那个版本的 PR 在这里写下版本号、日期和提交，第 3 节标为已结束，第 4 节与升级链开始适用。第 5 节的前置要在那之前就位。
 
@@ -21,17 +21,17 @@
 
 | 合同 | 在哪里 | 版本记在哪 |
 | --- | --- | --- |
-| `packages/contracts` 的公开子路径 | `packages/contracts/package.json` 的 `exports` | 没有版本号；形状记在公开 API 快照 `tooling/gates/api/contracts/<子路径>.txt`，`pnpm health:check` 对照源码，有任何不同就失败，有意改用 `pnpm api:update`（第 3 节第 6 条）。新子路径不能只导出一个没人用的 `ContractDescriptor` 占位，`pnpm health:check` 的占位子路径规则（`scripts/gates/contract-placeholders.mjs`）直接失败 |
-| `packages/plugin-sdk` 的出口 | `packages/plugin-sdk/src` | 同上，快照是 `tooling/gates/api/plugin-sdk/index.txt` |
+| `packages/contracts` 的公开子路径 | `packages/contracts/package.json` 的 `exports` | 没有版本号；形状变化写进 PR「公开合同与 API 影响」一栏（第 3 节第 6 条）。新子路径不只导出一个没人用的 `ContractDescriptor` 占位。公开 API 快照（原 `tooling/gates/api/`、`pnpm api:update`）与占位子路径检查已随 `113-2` 退役，评审时看 |
+| `packages/plugin-sdk` 的出口 | `packages/plugin-sdk/src` | 同上 |
 | 动作（能力）的身份、输入输出 schema | `packages/contracts/src/platform/actions.ts`；各插件 Manifest 的动作声明；规则见 `specs/action-architecture/spec.md` §3 | 每个能力定义的 `version`；被固定的引用写成 `capability_id@version` 加提供方。变化写进 PR「公开合同与 API 影响」一栏（第 3 节第 6 条） |
-| 插件 Manifest 的格式与升级声明 | 类型在 `packages/contracts/src/platform/plugin-manifest.ts`（经 `platform/plugin` 子路径导出），校验与版本比较在 `packages/plugin-sdk/src/manifest.ts`（成果类型的声明检查在同包的 `artifact-declarations.ts`）；用法见 `docs/platform/PLUGIN-DEVELOPMENT.md`「插件版本升级」 | Manifest `version`（SemVer）；`upgrade_compatibility.compatible_from_versions` / `migratable_from_versions`。内置插件的 `version` 跟产品版本，只在发布 PR 里改（`docs/releases/POLICY.md`）；开发前阶段（阶段一）所有内置能力 `version` 与合同版本字段均保持 v1 原地修改，1.0 阶段二起再按合同升版本 |
+| 插件 Manifest 的格式与身份声明 | 类型在 `packages/contracts/src/platform/plugin-manifest.ts`（经 `platform/plugin` 子路径导出）与 `platform/plugin-identity`，校验在 `packages/plugin-sdk/src/manifest.ts`（成果类型的声明检查在同包的 `artifact-declarations.ts`）；用法见 `docs/platform/PLUGIN-DEVELOPMENT.md` | 按决定 70 以唯一 `plugin_uuid` 识别身份，**不设插件版本号与 `upgrade_compatibility` 原地升级声明**（升级视作安装新插件，确有数据迁移需求时声明前代插件 UUID 并走平台轻量可选迁移工具；过渡期残余的旧 `version` / `upgrade_compatibility` 字段随第 113 批清理）。形状变化写进 PR「公开合同与 API 影响」一栏 |
 | MCP 工具名与参数 | `apps/mcp`；`docs/mcp.md` | 工具名即身份；手册随它改 |
 | 对外合同 id | 现在没有（Casebook 的 `molis-work.casebook.*` 已于 2026-10-10 删除；以后出现新的对外合同 id，就在这里登记） | 合同 id 里的版本 |
 | Home 里存的数据 | 项目库、目录库等，清单与版本方案见 `docs/system/HOME-DATA.md` | 库的结构版本（`PRAGMA user_version` 或自带的 meta 表），经 `packages/storage/src/sqlite-baseline.ts` 的 `applySqliteBaseline` 建库，版本不符就拒绝 |
 
 ## 2. 版本号的编号方案
 
-产品只有一个版本，根包、桌面端、Tauri 和内置插件的 Manifest 同版，工作区包保持私有 0.0.0；每次发布有说明、CHANGELOG 和检查单。2026-11-02 用户定复位为 0.1.0，2026-11-06 释放旧 GoalBoard `v0.1.0` 名称后现行产品载体及内置 Manifest 统一为 0.1.0（见 [版本策略](../releases/POLICY.md)）。
+产品只有一个版本，根包、桌面端与 Tauri 同版，工作区包保持私有 0.0.0；每次发布有说明、CHANGELOG 和检查单。2026-11-02 用户定复位为 0.1.0，2026-11-06 释放旧 GoalBoard `v0.1.0` 名称后现行产品载体统一为 0.1.0（见 [版本策略](../releases/POLICY.md)）。按决定 70，插件统一以唯一 `plugin_uuid` 识别身份、不再维护插件版本号（过渡期现役内置 Manifest 残余 `version` 字段随第 113 批移除）。
 
 能力定义的 `version`、Home 库与带版本文件的结构版本、成果格式版本是各自合同的版本，不跟产品版本走。**开发前阶段（2026-11-26 定）**：这些持久化存储、文件格式、动作、Manifest 与成果格式版本一律固定为 `1`（开发规范约定；原 v1 锁定门禁已随第 113 批 `113-2` G1 退役），原地修改 v1 基线与全部消费者，零 `upgrades` 升级段、零兼容分支；第 4 节的读取兼容与持久化升级链均暂缓至 1.0.0 首次外部安装起启用。
 
@@ -39,14 +39,14 @@
 
 1. **合同与存储读写一律只认现行 v1 取值**（`AGENTS.md` 硬约束，2026-11-26 定）。破坏性变更直接原地改合同与 v1 基线，不留旧版本解析、别名、兼容出口、读取时兜底历史取值，也不写数据迁移步骤或旧 Home 一次性补丁。开发前阶段禁止新增任何兼容读取或数据迁移逻辑。
 2. **同一个 PR 改完所有消费者**：仓库里的调用方、Skill 与手册、测试。PR 描述列出消费者和改了什么。
-3. **动作、Manifest、MCP 工具名和宿主 API 在阶段一按现行 v1 原地改。** 形状改动仍要刷新 API / 动作快照、说明对调用方的影响。已保存的调用按现行合同校验，版本不存在或输入不合要求时明确失败。阶段二从 1.0.0 首次外部安装开始，届时按第 4 节升版本并设过渡期。
-4. **Home 库与带版本文件在开发前阶段固定为第 1 版，原地修改基线，零升级段、零金样（2026-11-26 定）。** 无论平台库、内置插件库、分区库还是带版本 JSON 文件，改结构一律直接原地更新 v1 基线，版本号保持 `1`、`upgrades` 保持空数组 `[]`，不写 `n → n+1` 升级步骤、不维护开发金样；旧本机开发 Home 直接删除并干净重建。通用升级引擎代码（`home-upgrade.ts`、`sqlite-upgrade.ts`、`versioned-file.ts` 等）仅休眠保留供未来 1.0 对外发布启用（见 [升级连续性](../../specs/upgrade-continuity/spec.md)）。
+3. **动作、Manifest、MCP 工具名和宿主 API 在阶段一按现行 v1 原地改。** 形状改动要在 PR 里说明对调用方的影响。已保存的调用按现行合同校验，版本不存在或输入不合要求时明确失败。阶段二从 1.0.0 首次外部安装开始，届时按第 4 节升版本并设过渡期。
+4. **Home 库与带版本文件在开发前阶段固定为第 1 版，原地修改基线，零升级段、零金样（2026-11-26 定，决定 70 扩充）。** 无论平台库、内置插件库、分区库还是带版本 JSON 文件，改结构一律直接原地更新 v1 基线，版本号保持 `1`、`upgrades` 保持空数组 `[]`，不写 `n → n+1` 升级步骤、不维护开发金样；旧本机开发 Home 直接删除并干净重建。按决定 70（2026-11-28），不再保留休眠期全量升级连续性/回滚引擎（`home-upgrade.ts`、`sqlite-upgrade.ts`、`versioned-file.ts` 等残余代码随第 113 批清理，见 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md)），只守单 Home 独占写锁、`CREATE TABLE IF NOT EXISTS` 幂等建表与多端真并发冲突出口等最小 `C-12` 底线。
 5. **外部已经在用的名字**（Runtime 用的 MCP 工具名）：改动是产品决定，先问用户，PR 里列新旧名，外部插件同步。
-6. **门禁守着**：源码里的兼容标记（`legacy`、`compat`、`@deprecated`、`backfill`）按文件计数，只许减少，新文件从零（`pnpm health:check`）。开发前阶段不写 `ALTER TABLE` 或补列，表结构直接原地改 v1 基线（开发规范约定，就地补表计数门禁已随 `113-2` G1 退役）。
+6. **评审守着**（`113-2` 起不再机器核对，决定 70）：源码里不加兼容标记（`legacy`、`compat`、`@deprecated`、`backfill`）；原先按文件计数、只许减少的兼容标记门禁已退役，规则照旧，评审时看。开发前阶段不写 `ALTER TABLE` 或补列，表结构直接原地改 v1 基线（开发规范约定，就地补表计数门禁已随 `113-2` G1 退役）。
 
    **开发前全量 v1**：持久化库、文件格式与动作保持干净 v1、零 `upgrades` 升级段，由开发规范约定；原 `scripts/gates/initial-versions.mjs`、`tooling/versions.json` 与版本声明检查已随第 113 批 `113-2` G1 退役（决定 70）。
 
-   **公开 API 快照门禁**（`scripts/gates/api-snapshot.mjs`，口径在 `tooling/gates/README.md`「公开 API 快照」）：`packages/contracts` 每个子路径和 `packages/plugin-sdk` 的公开 API 由编译器的声明输出生成（名字加签名，去注释），入库在 `tooling/gates/api/`。`pnpm health:check` 把源码生成的内容和入库的快照比，有任何不同就失败：加、删、改签名、新子路径没有快照、已删子路径的快照还在、快照被手改。有意改 API 的 PR：先改代码，再跑 `pnpm api:update`，提交 `tooling/gates/api/` 的变化，并在 PR「公开合同与 API 影响」一栏写这个变化对插件和调用方的影响（`.github/pull_request_template.md`）。
+   **公开 API**：公开 API 快照门禁（`scripts/gates/api-snapshot.mjs`、`tooling/gates/api/`、`pnpm api:update`）已随 `113-2` 退役（决定 70）。有意改 `packages/contracts` 子路径、`packages/plugin-sdk` 或包的 `./contract` 的 PR，在「公开合同与 API 影响」一栏写这个变化对插件和调用方的影响（`.github/pull_request_template.md`），仓库内调用方同 PR 改完；不再机器核对，评审时看。
 
    动作合同快照（`tooling/gates/actions/`）已随 `113-2` G1 退役：动作身份、受众与输入输出的变化写进 PR「公开合同与 API 影响」一栏，仓库内固定引用同 PR 改完。
 
@@ -55,12 +55,10 @@
 
 ### 当前保留机制
 
-2026-11-26 清理说明：本节不再作为新增数据迁移或历史格式兼容读取的审批通道。开发前阶段全部具体数据迁移段、旧 Home 一次性补丁与历史格式双读（含早先的 M1-B1/B2、记忆账本 1→2、外观状态 1→2、第 107/108 批旧 Home 成员补写与 `removedHomeStores()`、导入文档 v1 兼容读取、`agent-definitions` 1→2、`feed/→security/` 搬家，以及 2026-11-27 按决定 69 进一步清除的退役 `materials/` Home 条目、`plugin_consents` 的 `'always_on'` 约束和 `HOST_PLUGIN_IDS` 中的 `"io.molis.work.files"` 占位）均已删除，全量回归干净 v1。下表仅列出不属于历史兼容或数据迁移的现行机制与第三方路径：
+2026-11-26 清理说明（2026-11-28 决定 70 扩充）：本节不再作为新增数据迁移或历史格式兼容读取的审批通道。开发前阶段全部具体数据迁移段、旧 Home 一次性补丁与历史格式双读（含早先的 M1-B1/B2、记忆账本 1→2、外观状态 1→2、第 107/108 批旧 Home 成员补写与 `removedHomeStores()`、导入文档 v1 兼容读取、`agent-definitions` 1→2、`feed/→security/` 搬家，以及 2026-11-27 按决定 69 进一步清除的退役 `materials/` Home 条目、`plugin_consents` 的 `'always_on'` 约束和 `HOST_PLUGIN_IDS` 中的 `"io.molis.work.files"` 占位）均已删除，全量回归干净 v1；按决定 70，原第三方签名包的 `upgrade_compatibility` 原地升级与休眠期全量升级引擎（Plan A）亦不再作为长期保留机制（分别由唯一 UUID 插件身份＋可选前代 UUID 迁移工具与最小 `C-12` 底线替代，残余代码随第 113 批清理）。下表仅列出不属于历史兼容或数据迁移的现行机制与第三方路径：
 
 | 机制 | 目的与允许边界 | owner 与生命周期 |
 | --- | --- | --- |
-| 第三方插件升级声明（`upgrade_compatibility`）与发行物留存 | 面向第三方签名包与未来 1.0 发布的现行产品能力；开发前阶段内置库一律固定 v1、不写升级段 | Manifest 合同与 plugin SDK（见 [插件开发手册](../platform/PLUGIN-DEVELOPMENT.md)） |
-| 休眠中的通用升级引擎（Plan A） | `packages/storage` / `apps/local-host` / `packages/plugin-runtime` 中通用的升级编排与校验框架代码保留休眠供未来 1.0 启用；开发前阶段零具体迁移段、零开发金样、零旧 Home 补丁 | `packages/storage`、`apps/local-host`、`packages/plugin-runtime`；1.0 正式发布后按需激活 |
 | pdfjs 的 `legacy/build` 路径 | 第三方包给 Node 的构建入口名，不是本产品的旧格式读取分支 | 引用 pdfjs 的现行功能及该依赖；随上游构建入口调整 |
 | 产品文案中的「回填」说明 | 面向用户的现行产品文案，不是数据迁移代码 | 各功能 owner；随文案修改 |
 | 各库的 v1 基线与版本拒绝 | 一份当前 v1 schema 加版本号 `1`，版本或结构不符直接拒绝；派生搜索索引（`search/search.db`）按自身合同清空重建 | 各库 owner 与 [Home 数据表](HOME-DATA.md) |
@@ -78,12 +76,12 @@
 起点之后，对第 1 节任何一项做破坏性变更（删字段、改字段含义、收窄取值、改名），按下面做。只加可选字段、放宽输入的变更不算破坏性，照常做。
 
 1. **写变更说明**：`specs/<task>/spec.md` 或 PR 描述写清变了什么、为什么不能只加可选字段、影响谁。
-2. **升版本，新旧并存**：新形状用新版本。能力注册新的 `version`，同一个 id 的旧版本继续可调用到窗口关闭；Home 的库加一段 `from → to` 的升级；插件 Manifest 按 SemVer 升主版本，并在 `upgrade_compatibility` 里写清哪些来源版本可以直接用、哪些可以迁移。
+2. **升版本，新旧并存**：新形状用新版本。能力注册新的 `version`，同一个 id 的旧版本继续可调用到窗口关闭；Home 的库到 1.0 阶段二启用时再按需设计最小 `from → to` 增量升级（不预留休眠引擎）；插件按决定 70 不设版本号与 `upgrade_compatibility`，破坏性改版视作安装新 UUID 插件（确需承接旧数据时声明前代插件 UUID 并走平台轻量可选迁移工具）。
 3. **读取兼容，写入严格**：读取时接受旧版本并映射成新形状；写入只产生新版本。结果合同回显已存历史时，接受历史取值，写入侧不接受。
 4. **消费者清单**：窗口开始时列全：仓库内的调用方（用 `git grep` 找能力 id、工具名、导出名）、外部消费者（使用 MCP 工具的 Runtime 与 Skill）、已安装的插件（用户 Home 里的发行物，创作台生成的插件）。每一项写：谁负责迁、迁移 PR、状态。
-5. **删除条件**：每个窗口写一个可检查的条件，例如「清单里的消费者全部迁完，并且已经过一个发布版本，用户 Home 的库都已升到新版本」。条件满足后，一个 PR 删除兼容代码、兼容测试和登记行。**提议（待 1.0 启用前由用户确认）：** 兼容代码旁放带窗口编号的标记，登记表（第 6 节）有对应一行，门禁据此放行（第 5 节）。
+5. **删除条件**：每个窗口写一个可检查的条件，例如「清单里的消费者全部迁完，并且已经过一个发布版本，用户 Home 的库都已升到新版本」。条件满足后，一个 PR 删除兼容代码、兼容测试和登记行。**提议（待 1.0 启用前由用户确认）：** 兼容代码旁放带窗口编号的标记，登记表（第 6 节）有对应一行，评审据此放行（第 5 节）。
 6. **合同测试**：窗口里每一段兼容配两个测试：旧形状被读取并映射成新形状；写入只产生新形状。关窗口时和兼容代码一起删。
-7. **PR 里写清楚**：公开 API 有没有变（快照 diff）、版本怎么变、消费者列表、删除条件。`.github/pull_request_template.md` 有对应的栏目。
+7. **PR 里写清楚**：公开 API 有没有变、版本怎么变、消费者列表、删除条件。`.github/pull_request_template.md` 有对应的栏目。
 
 ## 5. 起点之前要先有的东西
 
@@ -91,10 +89,9 @@
 
 起点一到就要能用，所以这些要在 1.0.0 对外发布之前就位：
 
-- 公开 API 快照（`packages/contracts` 各子路径和 `packages/plugin-sdk`，以及别的工作区包的 `./contract`，第 27 批起）：**已就位**（路线图 W1-04，门禁见第 3 节第 6 条）。导出一变必须显式 `pnpm api:update`，PR 里写影响。
-- 动作合同快照（每个内置 Manifest 的 `capability@version`、提供方和 schema 哈希，进 `pnpm test:contracts`）：**已就位**（路线图 W2-15，门禁见第 3 节第 6 条）。阶段一形状变了而版本没变，检查仍逐条显示差异，PR 写清对已保存引用和调用方的影响。阶段二按第 4 节的规则升版本。
-- **提议（未经用户确认，见第 4 节第 5 条）：** 兼容标记门禁改成允许「带窗口编号、登记表里有对应行」的标记，其余仍只许减少。现在的门禁一律只许减少，起点之后的第一段兼容会被它拦住；放宽门禁要另开 PR，改 `tooling/gates/` 与门禁脚本，请求 @yijunw0212 评审。
-- 版本策略落地：根包、桌面端、Tauri 与内置插件 Manifest 跟同一个产品版本，发布检查单带各库的版本表（2026-10-08 已定，见第 2 节）。
+- 公开 API 与动作合同的变化记录：公开 API 快照（路线图 W1-04）与动作合同快照（路线图 W2-15）已随 `113-2` 退役（决定 70），阶段一靠 PR「公开合同与 API 影响」一栏与评审。
+- **提议（未经用户确认，见第 4 节第 5 条）：** 兼容代码旁放带窗口编号、登记表里有对应行的标记。原兼容标记计数门禁已随 `113-2` 退役，现由评审把关。
+- 版本策略落地：根包、桌面端与 Tauri 跟同一个产品版本，发布检查单带各库的版本表（2026-10-08 已定，见第 2 节；插件按决定 70 以唯一 UUID 识别身份、不跟产品版本号）。
 
 ## 6. 登记表
 
@@ -106,7 +103,7 @@
 
 ## 7. 已决与还开着的
 
-已决（用户 2026-10-08，路线图待决 #15）：起点是第一个装到开发机之外的版本，日期到时写进本文。补充（用户 2026-10-29）：「1.0.0 之前都是开发版本」，起点不早于 1.0.0。**最新决定（用户 2026-11-26）**：开发前阶段零存量用户、零旧 Home 保留、零数据迁移、零读时兼容、零开发金样；合同与全部持久化存储统一固定为干净 v1，改结构直接原地修改基线，通用升级引擎代码仅休眠保留供未来 1.0 正式发布启用。
+已决（用户 2026-10-08，路线图待决 #15）：起点是第一个装到开发机之外的版本，日期到时写进本文。补充（用户 2026-10-29）：「1.0.0 之前都是开发版本」，起点不早于 1.0.0。**最新决定（用户 2026-11-26；2026-11-28 决定 70 扩充）**：开发前阶段零存量用户、零旧 Home 保留、零数据迁移、零读时兼容、零开发金样，也不再保留休眠期全量升级连续性/回滚引擎（Plan A）或插件版本号/`upgrade_compatibility`；合同与全部持久化存储统一原地修改现行基线，只守单 Home 独占写锁、`CREATE TABLE IF NOT EXISTS` 幂等建表与多端真并发冲突出口等最小 `C-12` 底线及云同步协议兼容。
 
 Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；以后重做时按本文重新登记。起点之前，改外部已经在用的名字（如 Runtime 用的 MCP 工具名）是产品决定，先问用户（第 3 节第 5 条）。
 
@@ -119,7 +116,7 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
 
 - 2026-11-08，D0038（用户选择 D）：工作台页面改为 `molis-work-page-session` meta 与 `x-molis-work-page-session` 请求头，只传 HttpOnly 会话配对的 CSRF 证明；账号状态从返回 `viewToken` 改为非授权的 `viewScope` 修订标识。页面不得依赖宿主控制令牌或把证明当作进程凭据；共用 UI 请求助手及 socket 消费者同期更新，旧页面须刷新。不新增读取兼容。CLI/MCP 的私有控制认证、独立客户端证明和原生身份保持各自检查；动作 id/schema、Manifest 与持久库版本不变。见 [实施及验收](../../specs/archive/daily-quality-d0038/spec.md)。
 
-只记插件作者要知道的改动（不是兼容窗口，阶段一不留兼容期）；新的写在最后。
+只记插件作者要知道的改动（不是兼容窗口，阶段一不留兼容期）；新的写在最后。早于决定 70 / `113-2` 的历史条目保留当时原貌，文中提及的动作合同快照、公开 API 快照（`pnpm api:update`）、`capabilities.consumes` 或旧签名/版本机制均以本文第 1～5 节与 `AGENTS.md` 现行口径为准。
 
 - **`PluginDatabaseTransaction.savepoint(body)`**（PG-094 S10/S11，S-67 暂定号，落地时重编）：事务句柄多一个**必需**方法，让插件撤销事务的一部分而不结束事务。`body` 同步返回 `{ keep, value }`，`keep: false` 或抛错就撤销这一点之后的写入（含项目日志里的事件与提交后效果），嵌套的点只撤销自己。点的名字由平台生成，插件不发 SQL。对既有插件：用平台给的事务句柄的不受影响；**自己实现 `PluginDatabaseTransaction` 的**（把自己的库包成这个类型，如 Jelly 的商店、测试替身）要补这个方法，`tests/fixtures/plugin-database.ts` 的 `memoryPluginDatabase` 已补。沙箱插件的语句通道（`project_statements`）没有它。
 - **项目日志的只读句柄多了 `getIdempotency(actorId, operation, key)`**（PG-094 S9-1/S11）：此前只有写句柄能读自己存的幂等记录，查询路径（只读窗口）读不到，Goals 的重放读取要在查询里用，所以读句柄也有了；写句柄原有的签名不变。自己实现 `PluginJournalReader` 的（测试替身、沙箱适配）要补这个方法。记录仍按调用的 `actorId` 隔离，别的人读不到。
@@ -371,6 +368,18 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **库结构**：判断库 `functions` 表删 `status`、`version`、`published_at`；`function_judgments` 表 `function_version` 改为 `function_config_hash`；不加新表。开发前阶段干净 v1 基线，不写迁移。
   - 快照：API 快照（`pnpm api:update`）、动作快照与库结构快照（`pnpm schemas:update`）随本批刷新。
 
+- **第 113 批波 4 U 线：卸载插件留下的同意可撤回、技能不再列历史版、技能保存即生效**（决定 70，2026-12-05）：
+  - **授权管理新增一类**：`services/agent-host` 的 `AUTHORIZATION_OWNERS` 加 `uninstalled-plugin`，`agent.authorizations.change@1` 的 `revoke` 接受它。一行是一个已卸载（Home 里没有任何非卸载安装、也不是随应用自带）却仍有同意的插件 UUID：统一权限服务里 `plugin:<uuid>` 的 `allow` 授权，加 Home 同意账本里未撤回的行。撤回一次全撤，权限服务的部分经 `revoke` 立即通知 `onRevoked`（C-09）。不新增表：账本以只读方式打开读取（`readPluginConsents`），撤回仍走 `HomeConsentLedger.revoke`。
+  - **删掉的动作**：`skills.versions.list@1`（及 `/api/skills/versions`）；类型 `SkillVersion`、`SkillVersionsListRequest` 删除；`SkillDraftCreateTarget` 的 `own` 去掉 `from_version`（只留最新版，不从旧版恢复）。
+  - **技能去掉「草稿 → 采用为新版」双轨，保存即生效**：依据决定 70 原文「Skill 与 Character 永远只留用最新版、保存即生效……判断规则同样去掉草稿/发布双轨，保存即生效」与统筹 12-05 裁定（试用、比较、已知答案保留为保存前可选预览，不落第二份）。
+    - 删掉的动作：`skills.drafts.{list,read,create,update,revise,discard}@1`（`system.skills`）、`skills.drafts.adopt@1`（`plugin-install`）；HTTP `/api/skills/drafts/*` 与 `/api/plugin-trust/skills/drafts/adopt`。`skills.cases.put@1`、`skills.cases.remove@1`、`skills.trials.run@1` 原地改形（见下）。
+    - 新增的动作：`skills.authored.save@1`（`plugin-install`，本人；`{ scope, skill_id?, fields, lineage? }`，没有 `skill_id` 是新建、保存后就在用（用户 12-05 决定「保存就打开」），有就把这个技能改成这次的内容，后保存的为准；`lineage` 记下复制来源与换掉的占位符，与安装同一次提交，记不下整次保存不生效；HTTP `/api/plugin-trust/skills/authored/save`）；`system.skills` 的 `skills.cases.list@1`、`skills.authored.revise@1`（只返回改后的字段）、`skills.sources.read@1`（复制时按 `ref` 读一个目录技能，或按 `skill_id` 读自己那份的来源现在的版本并套上替换）。HTTP 在 `/api/skills/{cases/list,cases/put,cases/remove,trial,revise,sources/read,lineage/dismiss}`。
+    - 改形：已知答案挂在已保存的技能上（`{ scope, skill_id, … }`，每个技能至多 `SKILL_CASES_MAX` 个，数量在写入事务里核）；`skills.trials.run@1` 对着传入的 `fields` 与一个已知答案试跑，`skill_id` 时并排跑现在生效的那个、`source` 时并排跑被复制的那个，什么都不存；`SkillTrial` 只剩 `cells` 与 `verdict`，`side` 由 `base|draft` 改为 `live|editing`；`SkillCase` 去掉 `origin`。`skills.trials.run@1` 与 `skills.authored.revise@1` 是查询（`effect: read`，`concurrent`，计量）。
+    - 删掉的类型与常量：`SkillDraftTarget`、`SkillDraftOrigin`、`SkillDraft`、`SkillDraftSummary`、`SkillDraftListRequest`、`SkillDraftCreateTarget`、`SkillDraftCreateRequest`、`SkillDraftReadRequest`、`SkillDraftUpdateRequest/Result`、`SkillDraftReviseRequest`、`SkillDraftDiscardRequest/Result`、`SkillDraftAdoptRequest/Result`、`SKILL_DISCARDED_KEPT_DAYS`、整组 `skillDraftActions`（换成 `skillWorkshopActions`）、`SkillCatalogEntry.draft`、权限 `SKILLS_DRAFT_PERMISSION`（`skills:draft`；工作台动作都用 `skills:manage`）。
+    - 删掉的错误码：`skills.draft_unknown`、`skills.draft_conflict`、`skills.draft_adopting`、`skills.draft_refused`、`skills.trial_required`、`skills.trial_differs`；`skills.draft_unreadable` 留给「一句话起草」与「告诉助理怎么改」。
+    - 库结构：`agent-definitions` 基线删 `skill_drafts`、`skill_trials`，`skill_cases` 删 `origin` 列（开发前阶段原地改，零迁移）。
+    - 对调用方的影响：不再有草稿 id、修订号与采用动作；助理对技能与已知答案没有任何写入动作（S-skill-authoring 收窄）；`?draft=` 设置地址参数删除；设计系统 `renderAdoptBar` 改为 `renderSaveBar`（去掉 `confirm` 与 `owed`/`failed` 状态），`renderLeaveBar` 去掉 `tone`。
+
 ### 8.1 近期阶段一合同变更记录（从文首及正文归拢）
 
 - **2026-11-04 Memory C2**：新增只收引用的 plugin-only `memory.learning.enqueue/run/form@1`，沿原 memory.learn 队列进入当前来源安装；既有 memory.* 形状不变。公开执行控制增加仅收紧的同步 `assert_memory_sources_current`，bound client 保留原限制并求交；callback view 不包含此字段。schedule.enqueue 第二参转交已采用 SDK 的 signal/beforeCommit。队列只增加 refs-only plugin-run payload 分支及固定 installation_generation，Assistant 原任务格式和 key 不变；不增加库格式、迁移或旧值兜底。
@@ -483,6 +492,10 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **新子路径 `platform/credential-paths`：** `isCredentialPath(path)` 与 `CREDENTIAL_PATH_NAMES`，只回答「这个路径是不是凭据」，不带主体、不碰文件系统。名单与判法和 Prologue SDK 的 `hitsHardSensitive`（`packages/sdk/src/kernel/core/hard-sensitive.ts`）逐条一致，只有一份口径：同一个文件 AI 走 SDK 的文件工具和走 Work 动作得到同一个答案；要改先改 SDK。15 条：`.env`、`.p12`、`.pfx` 按结尾，`.pem` 按结尾且不是公开证书名、名字不含 `pub`，其余按整段（`.npmrc` `.netrc` `.git-credentials` `.pypirc` `.pgpass` `id_rsa` `id_ed25519` `id_ecdsa` `id_dsa` `.aws` `.ssh`）；`.env.example`/`.sample`/`.template` 除外。只看字面名：调用方传 `realpath` 之后的真实路径（与 `isPathInsideRoot` 同一份）。只对 AI、插件与外部工具生效，本人亲手选的照常可读；是否本人只按 `isDirectHuman(caller)`。
   - **对调用方：** 仓内只有 `tests/plugin-identity-permissions-contract.test.ts` 用到这些类型。统一权限服务（#2429）合入并同步 main 后按本合同接线；`ActionCallContext.principal` 与宿主内部调用选项上的签发主体都归 W1-e，本 PR 不加（插件看得见的 `HostCapabilityCallOptions` 不带它）。不新增错误码。
   - **快照：** `pnpm api:update` 重生 `contracts/platform/permissions.txt`，新增 `credential-paths.txt`。
+- **2026-12-06 第 113 批：Agent 角色去掉版本号，保存即生效**（[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70)「去除无意义的插件、Skill 与 Character（角色）版本号」；开发前阶段，原地改、不留兼容）：
+  - **删掉的字段：** `platform/plugin-agent` 的 `AgentRoleDeclaration.version`、`AgentSubagentRoleDeclaration.version`；`services/agent-host` 的 `AgentFrozenRole.version`、`AgentFrozenSubagentRole.version`、冻结记录 `AgentFrozenStart.role_version` 与子任务视图 `AgentSubagentView.role_version`（带运行视图 `frozen` 与子任务视图的动作输出 schema 同步去掉）；`services/agent-definitions` 的 `AgentRoleRegistration.version`、`AgentRoleView.version`；`services/assistant` 诊断里的 `frozen.role.version`。`AgentStartExecution.assertSubagent` 的参数不再带 `version`。
+  - **删掉的检查：** SDK 不再校验角色与子角色的版本号；Host 认父角色、子角色只按 `role_id` 与当前声明的执行档位和工具（`C-11` 只收窄的检查不变），子角色的正文按 `prompt_id === role_id` 取，不再要求与子角色版本相同；恢复会话时不再按「冻结的角色版本」比对；Prologue 子角色的 Character id 不再带 `@<版本>` 后缀。
+  - **对调用方：** 插件 Manifest 的 `agent.roles[]` 与 `agent.subagents.roles[]` 删掉 `version`；写了旧字段只得到 Manifest 软提示（未知字段），不拒装。角色改了从下一轮起生效。提示词（`AgentPromptDeclaration.version`）的版本不在本条，归 127-1。
 - **2026-12-04 第 113 批 C 批二：插件拒绝时能说的话收成「自己的 + 共用拒绝句」，宿主两条错误出口一个判据**（113 页「宿主两条错误出口合成一处」、#2610 增量评审两条建议）：只收窄，不新增放行。
   - **`contracts/platform/actions`：** 新导出 `isSharedRefusalTextKey(key)`：共用拒绝句只有每类失败一句（`common.error.<kind>`，11 句，按 `ACTION_ERROR_KIND_NAMES`）与场景不匹配的话（`common.scene-mismatch.<code>`，按 `ACTION_SCENE_MISMATCHES`）。别的 `common.error.*`（账号、凭据、同步、升级、模型密钥等）只归宿主说。
   - **`plugin-runtime`：** 插件动作与场景的门（`pluginActionProvider`、`pluginSceneHandler`）把插件抛出的失败与返回的不可用里、既不是自己前缀（`<text_prefix>.`）也不是共用拒绝句的 `text_key`/`text_args` 去掉（失败重建为同码、同类、同 details、同 message 的 `ActionError`）；新导出 `platformRefusal(error)`：宿主自己在插件调用外围报的失败（扩展进程「插件没有响应」）照原样过门。

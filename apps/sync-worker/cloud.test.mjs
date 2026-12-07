@@ -214,21 +214,35 @@ test('PCSYNC-09 concurrent identical operations charge once, conflicts and stale
 test('PCSYNC-01 current schema is required; requests never patch an old database',{timeout:60000},async t=>{
   const f=await cloudFixture(t,{schema:false});
   assert.equal((await f.call('/v1/quota')).status,503);
+  assert.equal(f.requests.length,0,'an old or missing schema is refused before calling Auth');
   assert.equal((await f.db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name LIKE 'sync_%'").first()).n,0);
 });
 
-test('PCSYNC-OPT-03 read schema checks are cached but writes still validate every guard',async t=>{
- const f=await cloudFixture(t);await f.enable();
- assert.equal((await f.call('/v1/round')).status,200);
- await f.db.prepare('DROP TRIGGER sync_events_validate').run();
- for(let i=0;i<19;i++)assert.equal((await f.call('/v1/round')).status,200);
- const refused=await f.write('invalid','record','must not be written');
- assert.equal(refused.status,503);
- assert.equal((await refused.json()).error,'SYNC_SCHEMA_MISMATCH');
- assert.equal((await f.db.prepare('SELECT count(*) AS count FROM sync_events').first()).count,0);
- const before=f.requests.length;
- assert.equal((await f.call('/v1/round')).status,503,'schema failure invalidates the cached read check');
- assert.equal(f.requests.length,before,'schema mismatch is refused before calling Auth');
+test('BLIND-11 a changed Billing entitlement applies to subsequent writes without a Worker restart',async t=>{
+ let limit=1000;
+ const f=await cloudFixture(t,{billing:(_request,Response)=>Response.json({data:{
+   active:true,seatAssigned:true,entitlements:{syncEnabled:true,storageLimitBytes:limit},
+ }})});
+ await f.enable();
+ assert.deepEqual(await(await f.call('/v1/quota')).json(),{limitBytes:1000,usedBytes:0});
+ const refused=await f.write('large','record','x'.repeat(1200));
+ assert.deepEqual([refused.status,(await refused.json()).error],[413,'SYNC_QUOTA_EXCEEDED']);
+ const blob=await f.call('/v1/blobs/reserve','alice',{namespace:f.namespace,digest:'a'.repeat(64),size:1001});
+ assert.deepEqual([blob.status,(await blob.json()).error],[413,'SYNC_QUOTA_EXCEEDED']);
+ assert.equal((await f.db.prepare('SELECT COUNT(*) AS n FROM sync_blobs').first()).n,0);
+ limit=5000;
+ assert.equal((await f.write('large','record','x'.repeat(1200))).status,200);
+ assert.deepEqual((await(await f.call('/v1/round')).json()).quota,{limitBytes:5000,usedBytes:1202});
+});
+
+test('BLIND-12 policy, history, trash and blob control bodies are read through the 530000-byte streaming bound',{timeout:60000},async t=>{
+ const f=await cloudFixture(t);
+ const core=JSON.stringify({spaceId:f.space('alice'),revision:0,selections:[]});
+ const exact=Buffer.from(core+' '.repeat(530000-Buffer.byteLength(core)));
+ const put=body=>f.transport('https://sync.example.test/v1/policy',{method:'PUT',body,headers:{Authorization:'Bearer alice','Content-Type':'application/json','CF-Connecting-IP':'192.0.2.1'}});
+ assert.equal((await put(new Uint8Array(exact))).status,200,'a 530000-byte body passes the bound');
+ const over=await put(new Uint8Array(Buffer.concat([exact,Buffer.from(' ')])));
+ assert.deepEqual([over.status,(await over.json()).error],[413,'ITEM_TOO_LARGE']);
 });
 
 test('F-modules-server-27 upstream Auth 5xx and 429 return transient availability/rate-limit statuses instead of 401',async t=>{

@@ -114,6 +114,8 @@ export interface ObservationConditionsInput {
   readonly prompts?: readonly { readonly key: string; readonly version: string | number }[];
   readonly skills?: readonly { readonly id: string; readonly version: string | number }[];
   readonly model?: { readonly provider: string; readonly model_id: string };
+  /** Tool names a round was frozen with (an Agent run's `host_tools`): with no role version, this says what the role ran with. */
+  readonly tools?: readonly string[];
 }
 export interface ObservationConditions extends ObservationConditionsInput { readonly platform_version: string }
 
@@ -215,6 +217,7 @@ const FACT_SCHEMA = objectSchema({
     prompts: { type: "array", maxItems: OBSERVATION_LIMITS.subjects, items: objectSchema({ key: token, version }) },
     skills: { type: "array", maxItems: OBSERVATION_LIMITS.subjects, items: objectSchema({ id: token, version }) },
     model: objectSchema({ provider: token, model_id: token }),
+    tools: { type: "array", items: token },
   }, []),
   detail: { type: "object", maxProperties: OBSERVATION_LIMITS.detail_keys,
     additionalProperties: { type: ["string", "number", "boolean"], maxLength: OBSERVATION_LIMITS.detail_text } },

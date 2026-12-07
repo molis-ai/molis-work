@@ -39,6 +39,12 @@ test("Memory candidate and false/true receipts retain their distinct business re
   assert.equal(untouched.reason, undefined, "false does not by itself prove why the item is unavailable");
   const disabled = memoryReceipt("forget-memory", JSON.stringify({ forgotten: true }));
   assert.deepEqual([disabled.verb, disabled.state, disabled.detail], ["memory-forget", "completed", undefined]);
+  // Decision 61: an erase that found nothing says so; one that erased reads as done; anything else is not taken for done.
+  const notErased = memoryReceipt("erase-from-memory", JSON.stringify({ erased: false }));
+  assert.equal(notErased.state, "failed"); assert.match(notErased.detail ?? "", /没有抹掉/);
+  const erasedOne = memoryReceipt("erase-from-memory", JSON.stringify({ erased: true, memory_id: "m-new", text: "门禁密码 ••••" }));
+  assert.deepEqual([erasedOne.verb, erasedOne.state, erasedOne.detail], ["memory-erase", "completed", undefined]);
+  assert.equal(memoryReceipt("erase-from-memory", JSON.stringify({})).state, "unknown");
   const emptyApplies = memoryReceipt("remember", JSON.stringify({ memory_id: "memory", scope: "personal", applies: "" }));
   assert.deepEqual([emptyApplies.verb, emptyApplies.state], ["memory-keep", "completed"], "the existing contract permits an empty applies string");
 });

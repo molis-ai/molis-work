@@ -34,7 +34,7 @@ test("an Agent run receives the Host memory recipe frozen into its role; no reci
     async start(request: any) {
       captured.push(request.role.memory ?? null);
       return { ref: { runtime_id: "probe", session_id: "session-1", run_id: `run-${captured.length}` },
-        frozen: { role_id: request.role.role_id, role_version: request.role.version, execution: request.role.execution, model_id: "m",
+        frozen: { role_id: request.role.role_id, execution: request.role.execution, model_id: "m",
           prompts: request.role.prompts.map((prompt: any) => ({ prompt_id: prompt.prompt_id, version: prompt.version, layer: prompt.layer ?? "role" })),
           skills: [], mcp_tools: [], host_tools: [...request.role.host_tools], text_materials: [], budget: null, directory: { canonical_path: "/tmp/ws", realpath_verified: true } } };
     },
@@ -152,7 +152,7 @@ test("SystemAgentService drains late SDK memory usage on its original ledger aft
     work: { work_id: "drain-work", title: "Release checklist" } }, { query: "Release checklist" });
   assert.ok(recipe);
   const handle = await adapter.start({ ...owner, session, workspace: "none", role_id: "reader", task: "Release checklist",
-    role: { role_id: "reader", version: 1, workspace: "none", execution: "read-only", host_tools: [], prompts: [], memory: recipe } });
+    role: { role_id: "reader", workspace: "none", execution: "read-only", host_tools: [], prompts: [], memory: recipe } });
   const terminal = await new Promise<AgentRunView>(resolve => {
     adapter.observe(handle.ref, view => { if (["completed", "failed", "cancelled", "stopped"].includes(view.phase)) resolve(view); });
   });
@@ -252,7 +252,7 @@ test("a real pending read failure during SDK shutdown keeps late memory receipts
   };
   const asking = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Waiting for the person" });
   const asked = await adapter.start({ ...owner, session: asking, workspace: "business", role_id: "helper", task: "确认发布安排",
-    role: { role_id: "helper", version: 1, workspace: "business", execution: "operate", prompts: [], host_tools: ["ask-user"] } });
+    role: { role_id: "helper", workspace: "business", execution: "operate", prompts: [], host_tools: ["ask-user"] } });
   const question = await until(async () => (await adapter.read(asked.ref)).awaiting_input.find(item => item.answerable && item.kind === "questionnaire"), "A did not reach its real pending question");
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, consumer: "ui", current_scene: "assistant", person: true } as const;
   const text = "Release checklist: keep the change summary concise";
@@ -261,7 +261,7 @@ test("a real pending read failure during SDK shutdown keeps late memory receipts
     work: { work_id: "pending-close-work", title: "Release checklist" } }, { query: "Release checklist" }); assert.ok(recipe);
   const session = await adapter.createSession({ ...owner, workspace: "none", role_id: "reader", title: "Late memory response" });
   const handle = await adapter.start({ ...owner, session, workspace: "none", role_id: "reader", task: "Release checklist",
-    role: { role_id: "reader", version: 1, workspace: "none", execution: "read-only", prompts: [], host_tools: [], memory: recipe } });
+    role: { role_id: "reader", workspace: "none", execution: "read-only", prompts: [], host_tools: [], memory: recipe } });
   await waiting; assert.match(memoryRequest, /Release checklist: keep the change summary concise/);
   assert.ok((await adapter.recovery!.inspect(session)).runs.some(run => run.run_id === handle.ref.run_id && run.live));
   pendingId = question.pending_id;

@@ -6,7 +6,11 @@
 
 所有动作由插件的 `actions.ts` 声明，`scope: "project"`。Todo 和别的项目插件一样按分区运行（`src/registration.ts` 的 `project_runtime`，Manifest 的 `databases.partition` 是 `TODO_DATABASE`）：个人空间与每个项目各有一个实例、各读写自己的库，看不到别的分区的待办；个人空间里要用 Todo，就像项目里一样把它加进来（空白开始只有声明了 `default_enabled` 的插件）。一件待办在分区之间移动或复制经平台的放置服务（`todo.placement.export`／`put`／`remove`，移动保留 id、日期与历史，指向留在原处的待办的关联留下）；整理批次（`todo_batch`）同样可以带走，上手时在个人空间起草的批次在新项目建好后由平台移过去再采用。HTTP 是 Manifest 声明的路由（`/projects/<分区>/api/plugins/<plugin_uuid>/…`，每条经 `bindPluginActionRoute` 转成一个动作），只转参数：身份由 Host 绑定，分区只来自页面路径，请求体里没有放在哪里的字段。
 
-Todo 把每件还要做的待办写成平台总览表的一行 `task`（`src/overview.ts`，与待办同一个事务；做完、取消、归档或删除的没有行，一种最多 500 行）。行上的提醒时间是还没点「知道了」的 `remind_at`：平台据此登记到期，到点只唤醒这个分区的 Todo（`onDue` → `todoDue`），提醒仍然是那件待办、时间也没变时才交给助理去说。
+Todo 把每件还要做的待办写成平台总览表的一行 `task`（`src/overview.ts`，与待办同一个事务；做完、取消、归档或删除时移除对应行）。行上的提醒时间是还没点「知道了」的 `remind_at`：平台据此登记到期，到点只唤醒这个分区的 Todo（`onDue` → `todoDue`），提醒仍然是那件待办、时间也没变时才交给助理去说。
+
+待办视图通过 `host.onRefresh` 接收本分区的刷新。待办变动会更新列表、到点提醒及依赖这些待办的整理结果，当前打开的详情只重读相关对象。正在输入的内容保留到保存时合并。视图收到推送或重新可见时重读。打开的待办列出与它相关的助理工作：视图订阅 `host.assistant.work.changed@1` 并写进 `refresh.triggers`，助理工作变化时整视图重读。主线另在 Manifest 声明每分钟检查一次，提醒和逾期状态会随时钟推进而变化。总览和搜索在重新可见时读取本地数据。写动作按实际改动通知本分区的待办页、总览、搜索及主线，重试或未改动的写入不会重复通知。
+
+`todo.items.list`、`todo.organize.list` 和 `todo.reminders.due` 接受 `cursor`、`page_size`，返回 `items` 与 `next_cursor`。省略游标从第一页开始，默认每页 50 条，末页的游标为 `null`。`todo.items.get` 用同样的输入翻阅返回值里的 `history`。页面列表和修改记录可以点「显示更多」。各视图计数覆盖所有匹配项，提醒、待确认数和可关联的待办会继续读完后续页。
 
 页面的客户端是 `src/browser/` 下的 TypeScript：`tsconfig.browser.json` 做类型检查，构建时 esbuild 从 `src/browser/factory.ts` 打成 `dist/todo-client.js`（banner/footer 包成工作台要的 `(host) => {…}` 工厂，`--minify`）；`src/client.ts` 的 `TODO_CLIENT_FACTORY_SCRIPT` 只读这个包。页面状态在一个 `TodoPage` 对象里（`page.ts`），列表、提醒、整理审阅、详情、快速输入各是一个部件，在启动时把自己的操作装到这个对象上；按钮是 `commands.ts` 里按顺序匹配的命令表；请求只经工作台的 `molisWorkRequest`（`request.ts`），不直接 `fetch`。Todo 与 Form 从公共 `platform/ui` 的 `UiPluginClientHost` 取实际字段，宿主同合同类型检查；`pluginId` 与 `pluginRoute` 来自 Manifest 和当前项目，`route` 只处理平台路径。esbuild 是包的直接开发依赖，版本与根相同；升级后的资源增长仍须按资源规则评审。
 

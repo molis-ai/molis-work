@@ -111,7 +111,6 @@ export function misplacedValues(repository = root) {
     ...references.flatMap(value => ["-e", `secrets.${value}`, "-e", `secrets['${value}']`]),
     "--", "apps/local-host", "apps/desktop", "scripts", "tooling", macOSWorkflow,
     ":(exclude)scripts/account-environments.mjs", `:(exclude)${configurationFile}`, `:(exclude)${tauriFile}`, `:(exclude)${tauriMacOSFile}`,
-    ":(exclude)tooling/gates/api/**",
     ":(exclude)**/*.md", ":(exclude)**/*.test.*", ":(exclude)**/test/**", ":(exclude)**/test.mjs",
   ], { cwd: fileURLToPath(repository), encoding: "utf8" });
   if (search.status !== 0 && search.status !== 1) throw new Error("Unable to check release configuration literals");

@@ -3,6 +3,7 @@ import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { MOD, arrive, calm, ico, kindName, motion, required, settle, when } from "./dom.js";
 import { emitCtx } from "./nav.js";
 import type { WorkflowsPage } from "./page.js";
+import { moreHtml } from "./list.js";
 import { pipsHtml, runStatus } from "./run.js";
 import { paintSave } from "./save.js";
 import { label, readyState, stnMeta } from "./state.js";
@@ -77,7 +78,7 @@ function runsHtml(page: WorkflowsPage, flow: Flow) {
   const failed = page.edits.get(flow.workflow_id)?.error;
   const canStart = flow.stations.length >= 2 && !absent && !failed;
   const startReason = failed ? uiText.text("workflows.save.failed") : absent ? absent.availability?.reason ?? "" : uiText.text("workflows.run.need-two");
-  const head = `<div class="wf-section__head"><h2>${esc(uiText.text("workflows.run.heading"))}</h2><span class="wf-muted">${esc(ui.instances.length ? uiText.text("workflows.list.run-count", { count: ui.instances.length }) : "")}</span>`
+  const head = `<div class="wf-section__head"><h2>${esc(uiText.text("workflows.run.heading"))}</h2><span class="wf-muted">${esc(ui.runsTotal ? uiText.text("workflows.list.run-count", { count: ui.runsTotal }) : "")}</span>`
     + `<button class="mw-btn mw-btn--primary" type="button" data-wf-action="start"${canStart ? "" : ` disabled title="${esc(startReason)}"`}>${ico("play")}<span>${esc(uiText.text("workflows.run.start"))}</span></button></div>`;
   if (!ui.instances.length) {
     return head + `<p class="wf-muted wf-runs-empty">${esc(absent ? uiText.text("workflows.run.restore-first") : canStart ? uiText.text("workflows.run.none-yet", { plugin: label(page, flow.stations[0]!) }) : uiText.text("workflows.run.arrange-first"))}</p>`;
@@ -86,7 +87,7 @@ function runsHtml(page: WorkflowsPage, flow: Flow) {
     const status = runStatus(page, run);
     return `<button type="button" class="wf-run-row" data-wf-open-instance="${esc(run.instance_id)}"><span class="wf-run-row__title">${esc(run.title)}</span>${pipsHtml(run)}`
       + `<span class="mw-status mw-status--${status.tone} mw-status--plain" data-mw-state="${status.state}">${esc(status.text)}</span><span class="wf-muted">${esc(when(run.updated_at))}</span></button>`;
-  }).join("") + "</div>";
+  }).join("") + "</div>" + (ui.runsCursor ? moreHtml("more-runs") : "");
 }
 
 export function returnHtml(page: WorkflowsPage) {

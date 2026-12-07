@@ -1,4 +1,5 @@
 import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { statusOf } from "./dom.js";
 import { KIND_KEYS } from "./list.js";
 import { isPending } from "./page.js";
@@ -8,6 +9,22 @@ import type { Issue, IssuesPage } from "./types.js";
 const t = globalThis.t;
 
 const VIA_KEYS: Record<string, string> = { assistant: "issues.via.assistant", manual: "issues.via.manual", mcp: "issues.via.mcp" };
+
+export function reportUnreadable(page: IssuesPage, id: string, error: unknown, quiet = false): void {
+  const status = statusOf(error);
+  if (status !== 404 && status !== 403) throw error;
+  if (!quiet || status === 403) {
+    page.el.gone.textContent = status === 404 ? t.text("issues.detail.missing") : messageOf(error);
+    page.el.gone.hidden = false;
+  }
+  page.el.root.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
+}
+
+/** The saved record may have changed while the editor kept the person's original version. */
+export async function returnToSavedIssue(page: IssuesPage, issue: Issue): Promise<void> {
+  page.show(issue);
+  await page.refreshDetail(page.scope.signal);
+}
 
 /** One record, or one capture that needs the person: reading it, editing it, saving it, and going back to the list. */
 export function installDetail(page: IssuesPage): void {
@@ -29,14 +46,7 @@ export function installDetail(page: IssuesPage): void {
     if (!page.draft()) { page.primary("save"); page.primary("redo", false); }
     if (state.editing) page.scope.frame(() => page.fit(el.detailInput));
   };
-  page.show = (issue) => {
-    void page.stopReview();
-    state.current = issue;
-    state.editing = false;
-    page.flag();
-    el.home.hidden = true;
-    el.detail.hidden = false;
-    el.gone.hidden = true;
+  const draw = (issue: Issue) => {
     $("type").textContent = KIND_KEYS[issue.type] ? t.text(KIND_KEYS[issue.type]!) : issue.type;
     $("when").textContent = t.text("issues.detail.date", { time: dateArg(issue.created_at, "datetime") });
     $("title").textContent = issue.title;
@@ -45,9 +55,37 @@ export function installDetail(page: IssuesPage): void {
     const recordedOn = issue.context?.page?.title;
     $("source").textContent = [recordedOn && t.text("issues.detail.recorded-on", { page: recordedOn }), VIA_KEYS[issue.entered_via] ? t.text(VIA_KEYS[issue.entered_via]!) : issue.entered_via,
       issue.version > 1 && t.text("issues.detail.edited-on", { time: dateArg(issue.updated_at, "datetime") })].filter(Boolean).join(" · ");
+  };
+  page.show = (issue) => {
+    void page.stopReview();
+    state.current = issue;
+    state.editing = false;
+    page.flag();
+    el.home.hidden = true;
+    el.detail.hidden = false;
+    el.gone.hidden = true;
+    draw(issue);
     page.mode();
     $("page").scrollTop = 0;
     $("back").focus();
+  };
+  page.refreshDetail = async signal => {
+    const current = state.current, epoch = state.readEpoch;
+    if (!current || isPending(current) || state.editing || state.saving) return;
+    const stillReading = () => !signal.aborted && page.scope.alive && state.current === current && state.readEpoch === epoch && !state.editing && !state.saving;
+    try {
+      const latest = await page.read(current.id, signal);
+      if (stillReading() && latest.version !== current.version) {
+        state.current = latest;
+        draw(latest);
+      }
+    } catch (error) {
+      if (!stillReading()) return;
+      if (statusOf(error) !== 404 && statusOf(error) !== 403) throw error;
+      state.rows = state.rows.filter(row => row.id !== current.id);
+      await page.back(signal);
+      if (!signal.aborted && page.scope.alive && !state.current) reportUnreadable(page, current.id, error);
+    }
   };
   page.open = async (id) => {
     if (state.saving) return;
@@ -73,7 +111,7 @@ export function installDetail(page: IssuesPage): void {
     const issue = await page.read(id);
     if (epoch === state.readEpoch) page.show(issue);
   };
-  page.back = async () => {
+  page.back = async (signal = page.scope.signal) => {
     const current = state.current;
     if (isPending(current)) {
       current.text = el.detailInput.value;
@@ -89,6 +127,11 @@ export function installDetail(page: IssuesPage): void {
     el.home.hidden = false;
     page.render();
     (el.list.querySelector<HTMLElement>('[data-issue-id="' + CSS.escape(id || "") + '"]') ?? el.desc).focus();
+    if (state.dirtyRows.size) {
+      const ids = state.dirtyRows;
+      state.dirtyRows = new Set();
+      await page.refreshList(signal, ids);
+    }
   };
   page.save = async () => {
     if (state.saving || state.importing || !state.editing) return;
@@ -100,13 +143,13 @@ export function installDetail(page: IssuesPage): void {
       return;
     }
     const target = state.current;
+    if (!target) return;
+    const patch = isPending(target) ? {} : page.changed();
+    if (!isPending(target) && !Object.keys(patch).length) { await returnToSavedIssue(page, target); return; }
     const saveButton = $<HTMLButtonElement>("save");
     state.saving = el.editor.inert = saveButton.disabled = true;
     try {
       if (isPending(target)) { await page.keep(target, data); return; }
-      if (!target) return;
-      const patch = page.changed();
-      if (!Object.keys(patch).length) { page.show(target as Issue); return; }
       try {
         const issue = await page.api<Issue>("update", { id: target.id, expected_version: target.version, ...patch });
         state.rows = state.rows.map((row) => (row.id === issue.id ? issue : row));

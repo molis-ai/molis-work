@@ -133,6 +133,18 @@ test('PCSYNC-09/10 reservations and record writes share one atomic 100 MB accoun
   if(row){assert.equal((await reserve(f,r)).status,200);assert.equal((await reserve(f,{...r,size:5})).status,409);}
 });
 
+test('BLIND-11 a plan above 24 parts admits larger reservations up to its actual limit',async t=>{
+  const size=24*4*1024*1024+1;
+  const f=await cloudFixture(t,{billing:(_request,Response)=>Response.json({data:{
+    active:true,seatAssigned:true,entitlements:{syncEnabled:true,storageLimitBytes:size},
+  }})});
+  await f.enable();
+  assert.equal((await reserve(f,{digest:'1'.repeat(64),size})).status,200);
+  const over=await reserve(f,{digest:'2'.repeat(64),size:1});
+  assert.deepEqual([over.status,(await over.json()).error],[413,'SYNC_QUOTA_EXCEEDED']);
+  assert.equal((await f.db.prepare('SELECT COUNT(*) AS n FROM sync_blobs').first()).n,1);
+});
+
 test('PCSYNC-11/12 wrong digest or damaged R2 chunks never become a usable attachment',async t=>{
   const f=await cloudFixture(t);await f.enable();const r=ref(Buffer.from('good'));
   await reserve(f,r);assert.equal((await put(f,r,Buffer.from('evil'))).status,200);

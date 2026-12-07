@@ -7,9 +7,9 @@ import { currentCharacterMatches } from "./character-import.js";
 
 /** Current Host authority, never the business parent's Work-specific tool closures. */
 export function subagentExecution(authority: AgentStartAuthority, runtimeId: string,
-  parent: Pick<AgentFrozenStart, "role_id" | "role_version" | "execution" | "host_tools" | "character">, owner: { actor_id: string; project_id: string }): AgentStartExecution {
+  parent: Pick<AgentFrozenStart, "role_id" | "execution" | "host_tools" | "character">, owner: { actor_id: string; project_id: string }): AgentStartExecution {
   const assertParent = () => {
-    const role = authority.manifest.roles.find(one => one.role_id === parent.role_id && one.version === parent.role_version);
+    const role = authority.manifest.roles.find(one => one.role_id === parent.role_id);
     if (!role || (role.execution ?? "read-only") !== parent.execution || parent.host_tools.some(tool => !role.host_tools?.includes(tool))) {
       throw agentErrors.role_execution_exceeded("原父角色或工具权限已不可用");
     }
@@ -25,11 +25,11 @@ export function subagentExecution(authority: AgentStartAuthority, runtimeId: str
       }
     }
   };
-  const assertSubagent = (role: Pick<AgentFrozenSubagentRole, "role_id" | "version" | "execution" | "host_tools">) => {
+  const assertSubagent = (role: Pick<AgentFrozenSubagentRole, "role_id" | "execution" | "host_tools">) => {
     assertParent();
     const declaration = authority.manifest.subagents;
     const current = declaration?.parent_role_ids.includes(parent.role_id)
-      ? declaration.roles.find(one => one.role_id === role.role_id && one.version === role.version && (!one.parent_role_ids || one.parent_role_ids.includes(parent.role_id))) : undefined;
+      ? declaration.roles.find(one => one.role_id === role.role_id && (!one.parent_role_ids || one.parent_role_ids.includes(parent.role_id))) : undefined;
     if (!current || (current.execution ?? "read-only") !== role.execution || role.host_tools.some(tool => !current.host_tools?.includes(tool))) {
       throw agentErrors.role_execution_exceeded("原子角色或工具权限已不可用");
     }

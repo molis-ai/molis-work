@@ -52,9 +52,9 @@ test("SLIM-20 K1 the Studio build action returns localized warnings and persists
     const { build_uuid } = await drafts.create("Notes");
     const folders = drafts.folders(build_uuid);
     // RAC-2637 / S-105: each ignored Agent field points the author to its own location.
-    const agent = { execution: "custom", roles: [{ role_id: "review", version: 1, name: "Review", grants: "all" }],
+    const agent = { execution: "custom", roles: [{ role_id: "review", name: "Review", grants: "all" }],
       prompts: [{ prompt_id: "review", version: 1, body: "custom" }, { prompt_id: "check", version: 1 }],
-      subagents: { parent_role_ids: ["review"], budget: 0, roles: [{ role_id: "check", version: 1, name: "Check", sandbox: "off" }] } };
+      subagents: { parent_role_ids: ["review"], budget: 0, roles: [{ role_id: "check", name: "Check", sandbox: "off" }] } };
     const manifest = { ...JSON.parse(readFileSync(join(folders.draft, "manifest.json"), "utf8")), agent, actions: [
       { capability_id: "sample.save", operation: "command", action: { invalidates: ["unlisted"] } },
     ] };
@@ -123,14 +123,16 @@ test("drafts are the person's: rows in home.db, files under the Studio's owner f
   const partition = join(realpathSync(home), "personal-space");
   try {
     const provider = pluginStudioActionProvider(home, () => partition);
-    assert.deepEqual(provider.definitions.map(definition => [definition.capability_id, definition.action.scope]), [
-      ["plugin_builder.drafts.create", "home"], ["plugin_builder.drafts.list", "home"], ["plugin_builder.drafts.get", "home"],
-      ["plugin_builder.drafts.delete", "home"], ["plugin_builder.build", "home"]]);
+    // The drafts' own five come first; the conversation, sandbox and settings actions follow (tests/plugin-studio-{agent,sandbox,settings}.test.ts).
+    const own = provider.definitions.slice(0, 5);
+    assert.ok(provider.definitions.every(definition => definition.action.scope === "home"));
+    assert.deepEqual(own.map(definition => definition.capability_id), [
+      "plugin_builder.drafts.create", "plugin_builder.drafts.list", "plugin_builder.drafts.get", "plugin_builder.drafts.delete", "plugin_builder.build"]);
     // Each action states what it does (113-3 W1-d): creating and building write this Home's own files, deleting cannot be undone.
-    assert.deepEqual(provider.definitions.map(definition => [definition.operation, definition.action.effect]),
+    assert.deepEqual(own.map(definition => [definition.operation, definition.action.effect]),
       [["command", "local_write"], ["query", "read"], ["query", "read"], ["command", "destructive"], ["command", "local_write"]]);
     // Only the person deletes a draft until other callers are asked first (P3 check() step 5); the rest reach every caller.
-    assert.deepEqual(provider.definitions.map(definition => definition.action.audiences),
+    assert.deepEqual(own.map(definition => definition.action.audiences),
       [EVERY, EVERY, EVERY, ["user"], EVERY].map(audiences => [...audiences]));
     type Answer = { draft: StudioDraft; drafts: StudioDraft[]; removed: boolean; errors: unknown[] };
     const call = async (index: number, input: unknown) => provider.handlers[index]!.handle({} as never, input) as Promise<Answer>;

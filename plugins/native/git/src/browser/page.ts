@@ -3,7 +3,8 @@ import type { WorkspaceForm, ConflictDraft } from "./editing.js";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { sayUpstream } from "../say.js";
 import { required } from "./dom.js";
-import type { GitHost, GitLifetime, ListItem, ResultRow, Selected, SourceSummary, Translate, Upstream } from "./types.js";
+import type { GitHost, GitLifetime, HistoryPage, ListItem, ResultRow, Selected, SourceSummary, Translate, Upstream } from "./types.js";
+import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { ResultSelection } from "./result-selection.js";
 
 const format = globalThis.format;
@@ -23,6 +24,7 @@ export interface GitPage {
   readonly notice: HTMLElement;
   readonly reopen: HTMLButtonElement;
   readonly history: HTMLButtonElement;
+  readonly changesMore: HTMLButtonElement;
   readonly refreshButton: HTMLButtonElement;
   readonly action: HTMLButtonElement;
   readonly reviews: HTMLElement;
@@ -57,6 +59,11 @@ export interface GitPage {
   selected: Selected | null;
   resultSelection: ResultSelection | null;
   resultRows: ResultRow[];
+  resultCursor: string | null;
+  changeRows: ListItem[];
+  changesCursor: string | null;
+  operationsCursor: string | null;
+  operationsTicket: number;
   resultsTicket: number;
   resultSaving: boolean;
   summary: SourceSummary | null;
@@ -84,14 +91,14 @@ export function createPage(host: GitHost): GitPage | null {
     U: (upstream) => sayUpstream(readText, upstream),
     when: (value) => format.date(value, "datetime-with-seconds"),
     list: required(directory, "[data-git-list]"), notice: required(directory, "[data-git-status]"),
-    reopen: required(directory, "[data-git-reopen]"), history: required(directory, "[data-git-history]"),
+    reopen: required(directory, "[data-git-reopen]"), history: required(directory, "[data-git-history]"), changesMore: required(directory, "[data-git-changes-more]"),
     refreshButton: required(directory, "[data-git-refresh]"),
     action: q("[data-git-index-action]"), reviews: q("[data-git-reviews]"), diffNotice: q("[data-git-notice]"),
     resultPanel: q("[data-git-saved-results]"), resultChoice: q("[data-git-result-choice]"), resultSave: q("[data-git-result-save]"), resultStatus: q("[data-git-result-status]"),
     message: s("[data-git-commit-message]"), scStatus: s("[data-git-sc-status]"), draftStatus: s("[data-git-draft-status]"), operations: s("[data-git-operations]"),
     conflicts: s("[data-git-conflicts]"), conflictEditor: q("[data-git-conflict-editor]"), conflictText: q("[data-git-conflict-text]"),
     drafts: null, formDraft: null, conflictDraft: null, viewSignal: undefined, initialRead: true, opener: null, workspace: "", folder: "", generation: 0, selected: null, resultSelection: null,
-    resultRows: [], resultsTicket: 0, resultSaving: false,
+    resultRows: [], resultCursor: null, changeRows: [], changesCursor: null, operationsCursor: null, operationsTicket: 0, resultsTicket: 0, resultSaving: false,
     summary: null, draft: "", scWorkspace: "", busy: false, lastPrepared: null,
     conflictSides: { ours: ":ours", theirs: ":theirs" },
     conflictCount: 0,
@@ -118,6 +125,14 @@ export const request = <T>(page: GitPage, path: string, method: "GET" | "POST" =
 
 /** A read of the folder on show (`id`), or of the project's output when none is: where the page looks is its own state. */
 export const inFolder = (path: string, id: string): string => id ? path + (path.includes("?") ? "&" : "?") + "workspace_id=" + encodeURIComponent(id) : path;
+
+/** One page of the folder's operation or result history, or the one record `operation_id` / `review_id` names. */
+export function readHistory<T>(page: GitPage, path: "/operations" | "/results",
+  query: PageRequest & { review_id?: string; operation_id?: string }): Promise<HistoryPage<T>> {
+  const params = new URLSearchParams({ workspace_id: page.workspace });
+  for (const [key, value] of Object.entries(query)) if (value != null) params.set(key, String(value));
+  return request(page, path + "?" + params);
+}
 
 /** The comparison Diff drew for a diff that was read and kept, by Diff's page action. */
 export const diffState = <T>(page: GitPage, reference: { readonly artifact_id: string; readonly version: number }): Promise<T> =>

@@ -15,10 +15,11 @@
 
 - **阶段／类型**：服务端；产品线（团队记忆）；横向能力
 - **需求来源**：[团队记忆 TMEM-01～06][TMEM]、[观测采集][OCL]、[Memory][MEM]、[主动助理][PAST]、[决定 70](../decisions.md#decision-70)（`D-45`/`D-56`/`D-64`）
-- **前置／待决**：由用户发令开工（严守[决定 24](../decisions.md#decision-24)与 `D-56` 排在个人主力打磨之后）；前置等 `29`、[`63-2`](63.md#batch-63-item-2)（图形化「`设置 › 评测`」与 SIM 账本）、[`116`](116.md)（原 `63A`：三层卡片结构、唯一真值＋多选项目归属［[决定 76](../decisions.md#decision-76) ③］、自然语言反填表［[决定 79](../decisions.md#decision-79) `AEG-10`］与 Zone 4 动态召回）、[`117`](117.md)（原 `64` 主动助理消费）、[`SRV-4`](srv-4.md)（`SRV-4-2` 冻结策略）、[`SRV-6`](srv-6.md)（`SRV-6-A/B/C`）、[`111`](111.md)、[`113`](113.md) 与 [`REL-5`](rel-5.md)
-- **可并行项**：不依赖团队记忆的其他服务端项（如 `SRV-8`）完全并行
+- **前置／待决**：由用户发令开工（严守[决定 24](../decisions.md#decision-24)与 `D-56` 排在个人主力打磨之后）；按[决定 86](../decisions.md#decision-86) **消除假串行，前置仅等 [`SRV-6-A`](srv-6.md#srv-6-item-1)（共享项目身份与三档 ACL）＋ [`SRV-4-2`](srv-4.md#srv-4-item-2)（冻结策略）**，以及 `29`、[`63-2`](63.md#batch-63-item-2)（图形化「`设置 › 评测`」与 SIM 账本）、[`116`](116.md)（原 `63A`：三层卡片结构、唯一真值＋多选项目归属［[决定 76](../decisions.md#decision-76) ③］、自然语言反填表［[决定 79](../decisions.md#decision-79) `AEG-10`］与 Zone 4 动态召回）、[`117`](117.md)（原 `64` 主动助理消费）、[`111`](111.md)、[`113`](113.md) 与 [`REL-5`](rel-5.md)——**不再等待 `SRV-6-B`/`SRV-6-C` 全部 20 插件协同完工**
+- **可并行项**：按[决定 86](../decisions.md#decision-86)，与 **[`SRV-6-B`](srv-6.md#srv-6-item-2)／[`SRV-6-C`](srv-6.md#srv-6-item-3)**（20 插件协同与撤权验收）及 [`SRV-8`](srv-8.md) **100% 文件隔离并发推进**（本批独占 `server/src/team_memory/`、`horizontal/memory/` 团队范围与懒加载管理页，不碰 `plugins/native/*` 与 `server/src/sync/*`）
 - **UI 要求**：复用 `SRV-4-2` 已定样，补齐落地细节差异；团队记忆管理页按需懒加载并跑 `113-2` 精简真护栏，同步覆盖 `zh`/`en`/`ja` 中英日三语；新候选与分歧严禁触发系统通知横幅或 Dock 角标
-- **粒度**（用户 2026-11-25 拍板）：按原 `87`/`88` 天然两层拆为 **2 个严格串行的独立 PR（`SRV-7-A` → `SRV-7-B`）**。
+- **粒度**（2026-11-25 拍板 ＋ [决定 86](../decisions.md#decision-86)）：按原 `87`/`88` 天然两层拆为 **2 个清晰顺序小 PR（`SRV-7-A` → `SRV-7-B`）**（`SRV-7-A` 采集/提炼/融合底座，`SRV-7-B` 发布随时收回/懒加载管理页/消费/评测，均与 `SRV-6-B/C` 并行）。
+- **Decision 86 预评估摘要**（[决定 86](../decisions.md#decision-86)）：切片为 **`SRV-7-A`** → **`SRV-7-B`**（均 Mode L / T0→T1+rust，独占 `server/src/team_memory/` + `horizontal/memory/` + 懒加载管理 UI & `63-2` 评测适配；`SRV-7-A` 在 `SRV-6-A` 后于 `server/src/lib.rs` 挂载 `mod team_memory;`，因 `SRV-6-C` 锁定不碰 `server/src/lib.rs` 且 `SRV-3-A` 撤权通道契约不可变，本批在 `SRV-6-A` + `SRV-4-2` 合入后即可与 `SRV-6-B/C` 零冲突并行）。**开工前仍须基于当时 `origin/main` 实查执行 Step-0 批前拆解与模式评估。**
 
 | 交付项 | 做什么、产出什么 | 该项前置 |
 | --- | --- | --- |
@@ -42,7 +43,7 @@
 ### `SRV-7-A`（PR 1：共享项目获准来源采集、本机有界形成、分歧保留融合与撤权阻断）
 
 ```text
-你在 Molis Work 仓库里推进路线书第 SRV-7 批的独立 PR `SRV-7-A`「共享项目获准来源采集、本机有界形成、分歧保留融合与撤权阻断」。照 specs/post-anticorruption-roadmap/reference/batch-runbook.md 从头做到尾：本项单独一个 PR，由主会话写、派评审、入合并队列，并在合入前做收尾五问、清理和需求映射与依赖图的更新。交付、前置和边界以 specs/post-anticorruption-roadmap/reference/batches/srv-7.md 的 #srv-7-item-1 为准。
+你在 Molis Work 仓库里推进路线书第 SRV-7 批的单职责小 PR `SRV-7-A`「共享项目获准来源采集、本机有界形成、分歧保留融合与撤权阻断」（SRV-6-A + SRV-4-2 合入后即解锁，与 SRV-6-B/C 并行；在 server/src/lib.rs 挂载 mod team_memory; 并独占 server/src/team_memory/ 与 horizontal/memory/ 团队范围）。照 specs/post-anticorruption-roadmap/reference/batch-runbook.md 推进，开工前先过决定 86 Step-0 批前拆解与模式评估。交付、前置和边界以 specs/post-anticorruption-roadmap/reference/batches/srv-7.md 的 #srv-7-item-1 为准。
 
 服务端批：我没明确说开工前只做只读核查和设计（严守决定 24 与决定 70 D-56 排在个人主力打磨之后）；协同线协议演进遵守 REL-4-A 轻量跨版兼容与极简 C-12 底线。
 
@@ -55,7 +56,7 @@
 ### `SRV-7-B`（PR 2：成员发布与随时收回、懒加载管理页、三类交接消费与「`设置 › 评测`」效果验证）
 
 ```text
-你在 Molis Work 仓库里推进路线书第 SRV-7 批的独立 PR `SRV-7-B`「成员发布与随时收回、懒加载三语管理页、三类交接消费与『设置 › 评测』效果验证」。照 specs/post-anticorruption-roadmap/reference/batch-runbook.md 从头做到尾：本项单独一个 PR，由主会话写、派评审、入合并队列，并在合入前做收尾五问、清理和需求映射与依赖图的更新。交付、前置和边界以 specs/post-anticorruption-roadmap/reference/batches/srv-7.md 的 #srv-7-item-2 为准。
+你在 Molis Work 仓库里推进路线书第 SRV-7 批的单职责小 PR `SRV-7-B`「成员发布与随时收回、懒加载三语管理页、三类交接消费与『设置 › 评测』效果验证」（叠在 SRV-7-A 后，与 SRV-6-B/C 并行）。照 specs/post-anticorruption-roadmap/reference/batch-runbook.md 推进，开工前先过决定 86 Step-0 批前拆解与模式评估。交付、前置和边界以 specs/post-anticorruption-roadmap/reference/batches/srv-7.md 的 #srv-7-item-2 为准。
 
 原需求：specs/team-memory/spec.md（§2、§3.4、TMEM-01～06）；specs/proactive-assistant/spec.md
 

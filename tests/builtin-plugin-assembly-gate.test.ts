@@ -23,9 +23,8 @@ import { installRecordsOf } from "./fixtures/plugin-installations.js";
  * redone on the Plugin Runtime; none joins.
  *
  * The lists match the disk exactly, both ways: a name that is no longer there has to leave the list, and a plugin the
- * Runtime starts has to be on the Runtime list (specs/archive/repository-anti-corruption W1-05). The numbers that cannot be gamed
- * by editing this file (plugin-named Host files, registerProvider lines, hybrid plugins, names of a plugin outside its
- * package) are compared with the merge-base by `pnpm health:check` (scripts/gates/assembly.mjs).
+ * Runtime starts has to be on the Runtime list (specs/archive/repository-anti-corruption W1-05). That a new plugin is named in
+ * no file outside its package is tests/plugin-registry-generation.test.ts (scripts/gates/assembly.mjs).
  */
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 

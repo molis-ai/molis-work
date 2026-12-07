@@ -129,3 +129,19 @@ test("MEM-38 BL-1072 the real forgetting phase answers from its own read; the po
   f.ledger().transaction(() => f.ledger().forget(kept.memory_id, "related"));
   assert.equal((await policy.authorize(self, recall)).allowed, true, "tombstoned or removed: unnamed reads no longer meet either");
 });
+
+test("decision 61: the memory owner's erase marker deletes only the memory that erase replaces, in its own project, and nowhere else", async () => {
+  const { value } = owner();
+  const policy = memoryRuntimePolicy(() => value);
+  const assistant: AgentMemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "a", consumer: "assistant", current_scene: "assistant", purpose: "task" };
+  const remove = (ids: string[], scopes: Request["scopes"] = [{ scope: "project", owner: "a" }]) => ({ ...operation("delete", ids), scopes }) as Request;
+  assert.equal((await policy.authorize(assistant, remove(["m1"]))).allowed, false, "without the marker an agent deletes nothing");
+  const erasing = { ...assistant, change: "erase" as const, erase_target: "m1" };
+  assert.equal((await policy.authorize(erasing, remove(["m1"]))).allowed, true);
+  assert.equal((await policy.authorize(erasing, remove(["m2"]))).allowed, false, "another memory is not the erase's to delete");
+  assert.equal((await policy.authorize(erasing, remove(["m1", "m2"]))).allowed, false);
+  assert.equal((await policy.authorize(erasing, remove([]))).allowed, false, "a delete naming nothing is no erase");
+  assert.equal((await policy.authorize({ ...erasing, erase_target: undefined }, remove(["m1"]))).allowed, false, "a marker without its target grants nothing");
+  assert.equal((await policy.authorize(erasing, remove(["m1"], [{ scope: "project", owner: "b" }]))).allowed, false, "another project stays out of reach (C-11)");
+  assert.equal((await policy.authorize({ ...erasing, actor_id: "someone-else" }, remove(["m1"]))).allowed, false, "another person's call is no caller here");
+});

@@ -37,7 +37,7 @@ export interface MemoryBackendPort {
   tombstone(input: Formal): Promise<MemoryBackendEntry>;
   remove(input: Formal): Promise<void>;
   candidates: MemoryCandidatePort;
-  screen?(text: string): Promise<{ hold: boolean; reasons: string[]; redacted: string }>;
+  screen?(text: string): Promise<{ hold: boolean; reasons: string[]; redacted: string; vendor_key: boolean }>;
   previewBatch(input: Scoped<Parameters<AgentMemoryCapability["previewBatch"]>[0]>): Promise<AgentMemoryBatchPreview>;
   applyBatch(input: Parameters<AgentMemoryCapability["applyBatch"]>[0]): Promise<AgentMemoryClearResult>;
   previewScope(scope: MemoryScope, owner: string): Promise<AgentMemoryScopePreview>;

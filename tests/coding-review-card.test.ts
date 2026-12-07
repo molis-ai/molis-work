@@ -283,7 +283,7 @@ test("K-1 BL-302 PA-27 PA-29 子任务写后检查 → 子 SessionIndex → 审�
     }
     parentTurns += 1;
     if (parentTurns === 1) {
-      const character = JSON.stringify(body.system).match(/molis-child-[a-z0-9-]+@\d+/u)?.[0];
+      const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u)?.[0];
       assert.ok(character, "writers parent receives published coding-builder child character");
       return sse("parent-1", {
         tool: "dispatch-subagent",

@@ -122,15 +122,25 @@ export function codePackageDefinition(release: InstalledRelease, ports: CodeDefi
       let withdraw: (() => void) | undefined;
       try {
         host ??= await ports.host();
+        // Stopped while the Host was being reached: no worker was loaded for it yet, and none is.
+        if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
         // The code is loaded before the Agent declarations are held: what it declares is what is held.
         const loaded = await host.load(key, entry, about);
+        if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
         latest = loaded;
         withdraw = ports.hold?.(definition, context.install_id);
         const contribution = await loaded.start(context);
+        if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
         Object.assign(instance, { loaded, contribution, generation: 1 });
         held.set(instance, withdraw);
         return routed(instance, contribution, [], new WeakMap()) as PluginContribution;
       } catch (error) {
+        // A stop that came first already let go of the key; a start after it may hold the key now, and its worker is not this one's.
+        if (instances.get(key) !== instance && instances.has(key)) {
+          instance.stopped = true;
+          withdraw?.();
+          throw error;
+        }
         instances.delete(key);
         instance.stopped = true;
         if (host?.running(key)) host.unload(key);

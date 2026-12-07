@@ -79,17 +79,16 @@ test("owners of a Host that has been closed are dropped from the Home's registry
     const before = projectDeletedHooksFor(home).owners().map(owner => owner.id);
     const host = createMolisWorkLocalHost({ homeDirectory: home, completeText: null });
     assert.ok(projectDeletedHooksFor(home).owners().some(owner => owner.id === "project-runtime"));
-    // X1-14: closing the Host ends the stream and detaches both kinds of listener.
+    // X1-14: closing the Host ends the stream and detaches its listener.
     const events = pluginPagesFor(home).events;
     let delivered = 0, ended = 0;
-    events.listen(() => delivered++);
     events.subscribe(events.cursor, () => delivered++, undefined, () => ended++);
     events.attention(null);
     const beforeClose = delivered;
     await host.close();
     assert.equal(ended, 1);
     const atClose = delivered;
-    assert.equal(beforeClose, 2);
+    assert.equal(beforeClose, 1);
     events.attention(null);
     assert.equal(delivered, atClose);
     assert.notEqual(pluginPagesFor(home).events.epoch, events.epoch);

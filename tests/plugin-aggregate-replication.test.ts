@@ -74,7 +74,7 @@ test('Form SQL writers share the durable sync journal across connections and res
 test('Dataset transfers saved immutable snapshots and permits owner rollback on another device',t=>{
   const f=fixture(t),a=f.open(openDatasetStore,0),b=f.open(openDatasetStore,1),ra=a.replica(f.context),rb=b.replica(f.context);
   const d=a.create({title:'预算'});a.importCsv(d.id,'项目,金额\n设计,100\n开发,200');const version=a.saveVersion(d.id,'原始版本');a.update(d.id,{title:'最新预算'});
-  f.send(ra,rb);assert.deepEqual(b.listVersions(d.id),a.listVersions(d.id));assert.deepEqual(b.get(d.id).rows,a.get(d.id).rows);
+  f.send(ra,rb);assert.deepEqual(b.versionPage(d.id, {}).items,a.versionPage(d.id, {}).items);assert.deepEqual(b.get(d.id).rows,a.get(d.id).rows);
   b.rollback(d.id,version.id);assert.equal(b.get(d.id).title,'预算');f.send(rb,ra);assert.equal(a.get(d.id).title,'预算');
 });
 
@@ -190,7 +190,7 @@ test('Decision 105: child rows and child tables this version does not know make 
   const m=ra.next()!,newer=wire(m.value),versions=newer.children.dataset_versions!;
   versions[0]!.reviewer='alice';versions[1]!.reviewer='bob';newer.children.comments=[{id:'c1',dataset_id:d.id,text:'看过了'}];
   const revision=f.nextRevision();ra.receive({...m,revision});rb.receive({...m,revision,value:newer});
-  assert.equal(rb.counts().conflicts,0);assert.equal(b.listVersions(d.id).length,2);
+  assert.equal(rb.counts().conflicts,0);assert.equal(b.versionPage(d.id, {}).items.length,2);
   const file=partitionLibraryFile(f.homes[1]!,'project',DATASET_PLUGIN_ID);
   assert.equal(libraryCount(file,"SELECT COUNT(*) AS n FROM sqlite_schema WHERE name='comments'"),0,'an unknown child table is never created');
   b.update(d.id,{title:'预算修订'});const up=wire(rb.next()!.value);
@@ -253,7 +253,7 @@ test('Dataset historical publication status is preserved as history, never resum
   const d=a.create({}),file=partitionLibraryFile(f.homes[0]!,'project', DATASET_PLUGIN_ID);
   storedPublication(file, 'datasets', d.id, { revision: d.version });const saved=a.saveVersion(d.id,'发布时快照');
   storedPublication(file, 'datasets', d.id, { artifact: 'dataset-'+d.id });f.send(ra,rb);
-  assert.deepEqual(b.listVersions(d.id)[0],saved);assert.equal(b.get(d.id).publication_pending,undefined);
+  assert.deepEqual(b.versionPage(d.id, {}).items[0],saved);assert.equal(b.get(d.id).publication_pending,undefined);
   b.rollback(d.id,saved.id);assert.equal(b.get(d.id).publication_pending,undefined);
 });
 
@@ -298,7 +298,7 @@ test('Form, Lingguang, Dataset and PPT sync validate limits by Unicode code poin
   assert.equal(drb.counts().conflicts,0);
   assert.equal(db.get(table.id).title,wide(50));
   assert.equal(db.get(table.id).columns[0]!.name,wide(50));
-  assert.equal(db.listVersions(table.id)[0]!.note,wide(50));
+  assert.equal(db.versionPage(table.id, {}).items[0]!.note,wide(50));
 
   // F-plugins-rest-w2-01: PPT accepts 50-emoji deck/slide titles, 120-emoji bullet and 1500-emoji notes.
   const pa=f.open(openPptStore,0),pb=f.open(openPptStore,1),pra=pa.replica(f.context),prb=pb.replica(f.context);

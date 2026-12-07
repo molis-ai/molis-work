@@ -30,6 +30,8 @@ Host 把任务和 job 记录交给隔离页中的 UI contribution；Plugin Runti
 
 舞台的数据由打开舞台的视图声明（Manifest 的 `stage_data`，指向 `schedule.tasks.list`）：宿主按这个人、只带这个查询的权限调用，结果是 `StagePageModel.data`，[src/ui.ts](src/ui.ts) 的 `scheduleUiModel` 把它画成舞台（T-133）；运行时的装配见 [src/plugin.ts](src/plugin.ts)。
 
+列表按游标分页（[src/pagination.ts](src/pagination.ts)，每页默认 50 行，不是上限）：`schedule.tasks.list` 不带 `subject` 时按「对话任务 → 其他插件的提醒 → 定时操作」一个顺序读一页，三个数组放这一页各自的行，`next_cursor` 是最后一行的排序键（任务：是否启用、更新时间、id；提醒：是否启用、下一次时间、id；定时操作：时间、id），`alarm_total` 是提醒与定时操作的总数（折叠标题上的数）。带 `subject` 时一次给出这个对象的全部任务，不分页。`schedule.reminders.list` 同样按页返回 `{ reminders, next_cursor }`（与 `schedule.tasks.list` 一样保留按种类命名的数组）。视图的 `stage_data.input` 声明 `cursor` 与 `page_size`：舞台第一页由服务端画好，「显示更多」用 `host.view.readDocument({ input: { cursor } })` 读下一页，把行和详情接在已显示的后面；之后整页重读时带 `page_size`（已显示的行数），已读出的行不会缩回第一页。
+
 ## 接入与边界
 
 不导入 Feed / Goals 实现，也不接收数据库连接、安装仓库或专用宿主端口。工厂只使用 `services.project_database`、`scheduler`、`installations`、`notifications`、`agents`、`background` 与公开动作目录（含平台的 `agent.task_grants.list`、`agent.task_grants.clear`，在 Manifest 的 `capabilities.consumes` 里声明）。业务记录与闹钟、通知（平台的通知队列行）通过同一个项目库事务提交；安装身份取网关和公共安装目录。宿主进程停止期间不执行闹钟。
@@ -97,6 +99,6 @@ node --import tsx --test tests/schedule-plugin.test.ts tests/schedule-conversati
 
 对话任务的 runner 消费 Scheduler 执行控制，授权从本次唤醒的当前 lease 来，不能沿用创建动作的临时回调。等待前后复查任务版本和启停，暂停、归档或变更后的迟到结果不追加助手回复或失败说明；Host 把同一检查传入 Prologue 派出前门禁并取消原运行。
 
-页面以公共 `host.view.readDocument()` 刷新自己的服务端投影；宿主在读取前后复核页面授权，只返回该贡献内容。实际新建、编辑、暂停、重开、恢复、归档见 [schedule-isolated-page.e2e.test.ts](../../../tests/schedule-isolated-page.e2e.test.ts)。
+页面怎样知道变了：页面用 `host.onRefresh` 收通知，收到后以公共 `host.view.readDocument()` 重读自己的服务端投影（不把任务标为已读）；宿主在读取前后复核页面授权，只返回该贡献内容。表单、恢复或操作对话框开着、或正有写入时，通知先记下，空闲后再画一次；页面隐藏期间的通知由宿主在重新显示时送一次，所以视图不声明 `refresh`。通知的来源：命令成功后宿主按各动作的 `invalidates` 发（任务的新建、修改、暂停与恢复、归档为 `self`、`search`、`overview`，新建、修改、暂停与恢复还用 `result_subject` 指出是哪条任务；标为已读只改未读标记和检索版本，为 `self`、`search`；提醒与定时操作的命令、其他插件调用的 `reminders.*`、`schedules.*` 为 `self`、`overview`；查询不发）。唤醒成功由宿主在调度器收下回执后发；唤醒抛错时这一轮仍写下了没跑成的原因，由插件自己用 `services.ui.invalidate` 发同样的主题（任务唤醒带上那条任务），被取消或撤权的不发（C-09）。后台核对改了排期时发 `self`、`search`、`overview`。实际新建、编辑、暂停、重开、恢复、归档见 [schedule-isolated-page.e2e.test.ts](../../../tests/schedule-isolated-page.e2e.test.ts)。
 
 后台接入与关闭验证：`tests/schedule-runtime-lifecycle.test.ts`、`tests/schedule-runtime-delivery.test.ts`、`tests/schedule-resident-runtime.test.ts`。前两者检查真实 Runtime 启停、身份、通知和重启恢复；驻留测试用真实时钟入口证明不打开页面也会执行，以及服务关闭、项目关闭和删除均取消在途依赖，不留迟到结果。公共服务的跨安装、跨项目、事务回滚、query 转写、撤权与强制退出恢复分别见 `tests/security-invariants-plugin-scheduler.test.ts`、`tests/security-invariants-plugin-dependencies.test.ts`、`tests/security-invariants-plugin-notifications.test.ts`。

@@ -2,7 +2,7 @@ import { syncBindings } from "./sync-binding.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createJellyActionHandlers } from "./actions.js";
-import { OVERVIEW_REFRESH_ENTRY_KEY } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_REFRESH_ENTRY_KEY, OVERVIEW_TABLE } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { armJellyWindow, jellyDue, jellyWindowNeeded } from "./overview.js";
 import { jellyManifest } from "./manifest.js";
 import { JellyStore, refillJellyOverview, type JellyStores } from "./store.js";
@@ -15,18 +15,26 @@ export function createJellyPlugin(): PluginDefinition {
     partitionSync: syncBindings,
     async start(context) {
       for (const permission of jellyManifest.permissions) context.requireGrant(permission.permission);
-      const database = context.services?.database;
-      if (!database) throw new ActionError("actions.unredeemed", "宿主未提供 Jelly 库");
+      const services = context.services;
+      if (!services?.database) throw new ActionError("actions.unredeemed", "宿主未提供 Jelly 库");
+      const { database, due, ui } = services;
       const readOnly = () => {
         throw new ActionError("actions.execution_failed", "Jelly 的读取不写入");
       };
-      const due = context.services?.due;
       const roll = async (check: () => void) => {
-        await database.transaction(
+        const changed = await database.transaction(
           async () => check(),
-          transaction => refillJellyOverview(transaction, true),
+          transaction => {
+            // Only membership can change as the clock advances; the facts themselves did not change.
+            const ids = () => transaction.all(`SELECT row_id FROM ${OVERVIEW_TABLE} WHERE kind = 'event' ORDER BY row_id`).map(row => row.row_id);
+            const before = ids();
+            refillJellyOverview(transaction, true);
+            const after = ids();
+            return before.length !== after.length || before.some((id, index) => id !== after[index]);
+          },
         );
         armJellyWindow(database, due, true);
+        if (changed) ui.invalidate({ topics: ["overview"] });
       };
       if (
         jellyWindowNeeded(database, new Date().toISOString().slice(0, 10)) &&
@@ -56,7 +64,7 @@ export function createJellyPlugin(): PluginDefinition {
         kind: "app",
         sync: syncBindings(context),
         views: [jellyUiContribution],
-        actions: createJellyActionHandlers(stores),
+        actions: createJellyActionHandlers(stores, ui),
         onDue: async (entry, delivery) => {
           if (entry.source === "plugin" && entry.entry_key === OVERVIEW_REFRESH_ENTRY_KEY) {
             await roll(delivery.beforeEffect);

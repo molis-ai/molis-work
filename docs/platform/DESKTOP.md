@@ -48,6 +48,14 @@ AP4 保持并迁移了以下既有能力：
 - 菜单栏图标（「打开／退出」）、主题与中 / 英 / 日三语 `NativeLanguage` 投影（随 `native_set_locale` 实时刷新菜单项、状态标题、tooltip 与 Drop Wheel，启动失败页读取 Home 保存的语言偏好）。菜单栏的工作胶囊在第 44 批删除（PEQ-13）：它只画 Goals 的内容，插件同等以后不再由外壳替一个插件出面；以后重做见 `specs/BACKLOG.md` 的 BL-capsule-redo。
 - 内置 Molis Work Runtime 的版本比较、升级安装与 owned service 配置修复。
 - Tauri command 的显式 permission allowlist。
+- 本机服务的输出（第 113 批 `BLIND-01`）：桌面拉起的服务把 stdout/stderr 直接写到 Home 的 `logs/desktop-host.log`（目录 0700、文件 0600、追加写），超过 5 MiB 时内容移到 `desktop-host.log.1` 并清空原文件，最多两份；菜单栏有「打开日志文件夹」。桌面不往里写任何东西（`C-02`）。
+- 启动环境（`BLIND-02`）：从访达或 Dock 打开时，只从登录 shell 读一份固定名单（`PATH`、`HTTP(S)_PROXY`、`ALL_PROXY`、`NO_PROXY` 及其小写写法、`NODE_EXTRA_CA_CERTS`、`SSL_CERT_FILE`、`SSL_CERT_DIR`、`OLLAMA_HOST`，外部 AI 工具的数据目录 `CODEX_HOME`、`XDG_CONFIG_HOME`、`GH_CONFIG_DIR`、`GH_HOST`），没有就用 App 自己的环境；哪儿都没有代理时取系统代理（`scutil --proxy` 的 HTTP/HTTPS 代理，回环地址不走代理；只配了 SOCKS 时不传，宿主的 HTTP 客户端用不了 SOCKS，照旧直连）。名单之外的变量不从登录 shell 读（`C-06`）。桌面起服务时先清空环境，只放回一份白名单（`runtime_env.rs` 的 `ALLOWED`，S-desktop-host-environment）：`PATH`、`HOME`、`USER`、`LOGNAME`、`SHELL`、`TMPDIR`、`LANG`、`LC_*`、`SSH_AUTH_SOCK`（终端里的 ssh-agent）、`NVM_DIR`、`NVM_BIN`、`MOLIS_WORK_DEVELOPER_MODE`、`MOLIS_WORK_DEBUG`，再加上面那 17 个名字；`MOLIS_WORK_HOME` 由桌面自己设。看着像凭据的名字（`*_API_KEY`、`*_SECRET`、`*_TOKEN`）就算落在 `LC_*` 前缀下也不放。App 启动时带着的其他变量（别的 `MOLIS_WORK_*`、`NODE_OPTIONS`、`DYLD_*` 等）都不会传给服务。
+- 窗口与缩放（`BLIND-03`）：「显示」菜单有「实际大小 ⌘0 / 放大 ⌘+ / 缩小 ⌘-」；缩放级别、窗口位置、大小与最大化状态记在 `config/desktop.json`，下次打开按原样恢复，位置已不在任何显示器上就用默认位置。`config/desktop.json` 每项单独读、写一项不动其他项，不再按格式版本号拒读（`BLIND-08`）。
+- 一个 Home 一个桌面（`BLIND-04`）：桌面持有 Home 的 `run/desktop.lock` 并在 `run/desktop.sock` 上等待；同一 Home 再打开一次，会让已在运行的桌面把窗口拿到前面，然后自己退出。隔离测试 Home 各有各的锁，可以同时运行。
+- 外部链接（`BLIND-05`）：除不带账号密码的 http/https 外，也放行格式严格的 `mailto:`（一个或多个普通地址，本地部分只含 `[A-Za-z0-9._+-]`；按原样重建，只留 `subject`、`body` 和全是普通地址的 `cc`，`attach`、`bcc` 与其他字段丢掉）；`javascript:`、`file:`、`data:` 和带凭据的地址仍拒（`C-03`）。按绝对路径交给系统打开程序（macOS `/usr/bin/open`、Linux 等 `/usr/bin/xdg-open`）后立即返回，不阻塞 IPC。
+- Dock 与全屏（`BLIND-06`）：点 Dock 图标、菜单栏「打开」或再次启动时，服务已停就重新拉起，窗口隐藏或最小化就恢复；全屏时关窗口先退出全屏、等系统过渡完再隐藏，不留黑色空桌面。
+- 选文件（`BLIND-07`）：插件页的选文件弹层里，搜索结果在文件名下显示所在文件夹（从个人目录起算），并有「从访达中选择…」打开系统文件选择器；选中的文件和搜索结果一样进放行名单，5 分钟内可读（`selected_file.rs` 的 `ADMIT_TTL`），Home 里的文件不能选（`C-03`）；本人自己选中的 `~/.ssh` 下的文件或真实 `.env` 照样能选（用户 2026-12-01 裁决，见 `packages/contracts/src/platform/credential-paths.ts`）。
+- 与本机服务通信（`BLIND-08`）：账号桥、Shelf 与工作准备的上传共用一个 HTTP/1.1 客户端（`loopback_http.rs`），每个请求都先在同一条连接上核对服务持有本 Home 的控制密钥，再发令牌和内容。
 
 当前产品没有系统级通知实现：界面中的通知按钮原本就是“暂不可用”的禁用占位。Desktop 本身也没有独立的 Tauri Keychain adapter；平台的密钥与凭据后端由 Local Host 经 `packages/storage/src/adapters/file-secret-store.ts`（`FileSecretStore`）统一接线管理——在 macOS 默认启用 `keychain+aes-gcm` 后端，隔离测试与显式文件模式下通过 `MOLIS_WORK_SECRET_BACKEND=file` 落盘 `security/secrets.json`。AP4 不把不存在的功能伪装成已迁入。将来实现系统通知或 App 自更新时，应作为 `apps/desktop/adapters/tauri/` 的受控 adapter 接入，但权限策略和业务判断仍由调用它的正式 owner 决定。
 

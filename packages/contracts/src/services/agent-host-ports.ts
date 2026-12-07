@@ -117,7 +117,6 @@ export interface AgentSubagentView {
   subagent_id: string;
   parent_run: AgentRunRef;
   role_id: string;
-  role_version: number;
   execution: import("./agent-host-start.js").AgentFrozenSubagentRole["execution"];
   /** Name frozen at dispatch, unaffected by later role edits. */
   role_name?: string;

@@ -25,7 +25,7 @@ Manifest 定义在 `packages/contracts/src/platform/plugin-manifest.ts`，仍从
 
 - **升级 = 新 UUID ＋ 新独立分区库**：发布新版即分配全新插件 UUID，安装后拥有自己独立的分区库，与旧插件并行共存、互不破坏，彻底消灭跨代版本兼容崩溃。
 - **轻量可选迁移工具**：仅当新插件确有数据迁移需求时，由新插件在 Manifest 主动声明所替代的旧插件 UUID（`supersedes`），并调用平台提供的轻量可选迁移工具——受控只读读取旧插件的独立分区库与文件，并可选引导用户一键继承旧权限；旧插件与旧库保持原样不动，作为天然备份。
-- **同插件卸载与重装绝不清理权限**：卸载（无论是否清除业务数据）、停用与重新安装同一个插件 UUID，均**绝不清理 `UnifiedPermissionService` 中已授予的长期权限**；若卸载时选择保留业务数据，重装同一 UUID 直接无缝重连原有独立分区库，零版本比对、零重复弹窗。
+- **同插件卸载与重装绝不清理权限**：卸载（无论是否清除业务数据）、停用与重新安装同一个插件 UUID，均**绝不清理 `UnifiedPermissionService` 中已授予的长期权限**；若卸载时选择保留业务数据，重装同一 UUID 直接无缝重连原有独立分区库，零版本比对、零重复弹窗。卸载后留下的同意，本人可在设置「权限与放行」里一次撤回（`C-09`）。
 
 完整流程见[本地 Plugin 开发手册](../../docs/platform/PLUGIN-DEVELOPMENT.md#插件版本升级)。
 
@@ -144,11 +144,21 @@ The checker also points to an unsubscribed, non-host event in `refresh.triggers`
 
 ### 4. Plugin Studio Advanced Settings
 
-The planned `platformIntegration` settings let authors choose and edit guidance for the Builder prompt. Studio builds already return the refresh advisories described above.
+Plugin Studio's Coding Agent works by a set of development standards the person controls (`PluginStudioAdvancedSettings`, `horizontal/plugin-studio/src/settings.ts`). Every standard can be turned off, set to another level or rewritten in the person's own words, and the person can add rules of their own. `renderStudioStandardsPrompt(settings, role)` turns them into one Markdown section of the builder's system prompt for every round. They are guidance only: the Host never refuses a save, a build, a trial install or an install because one is not met, and never removes code the Agent wrote.
 
-- **`manifestCapabilities`**：引导 Coding Agent 按插件真实需求主动选用 `S01..S22` 标准 Opt-In Manifest 块（如首页卡片与 `refresh`、搜索、总览、快捷新建、徽标、设置、成果、定时、终端的对象上下文（`ui.subject_context`）、推送同步、可选 `supersedes` 迁移），绝不绕过平台标准协议自造平行入口。
-- **`refreshDiscipline`** should guide the Builder to use recognized command `invalidates` topics, subscribed or host events, and a refresh action declared by the plugin itself. Suggest an interval of a second or more when appropriate, and a receiving view or aggregate for explicit invalidation calls. Leave each choice with the author.
-- **`paginationAndStreaming`**：引导 Agent 为列表/查询实现 `{ cursor, page_size }` 游标分页、为大文件/媒体/导出使用流式与 `BlobHandle` 旁路、在 UI 交由 CSS 处理溢出而不截断业务数据，并配合 **Isolated Test Sandbox** 一键模拟平台触发 `refresh`、校验分页游标与实时验证 `srcdoc` 预览更新。
+What an author working in Studio sees in the builder's prompt, by group (ids in brackets; all on by default):
+
+- **Code and data**: indexes and cursor pagination (`indexes-and-pagination`); `scheduling: "concurrent"`, `caller.signal` and `beforeEffect()` for long work (`abort-signal`); degrade gracefully when an optional service is missing (`optional-capabilities`); `state_machines` at level `off`, `when-needed` (default) or `strict` (`state-machines`).
+- **Interface and experience**: semantic CSS variables (`semantic-tokens`), light and dark (`dark-mode`), narrow split panes (`narrow-panes`), accessibility basics (`accessibility`), and explicit permission to keep a visual style of its own (`own-visual-style`).
+- **Language and wording**: `current-only` (default) or `all` three locale files (`locales`); warm, brief, jargon-free text (`gentle-wording`).
+- **Testing in the sandbox**: build and start in the sandbox's ExtensionHost after each change (`sandbox-smoke`); tests for core actions run against the sandbox's own database (`core-path-tests`); look at the views once in the preview, without needing a local browser (`preview-self-check`).
+- **Working with the platform** (`platformIntegration`): opt into only the `S01..S22` Manifest blocks the plugin needs (`manifest-capabilities`); declare a refresh policy, implement `refresh` and `host.onRefresh`, invalidate precisely, keep `invalidates` to commands and intervals to a second or more (`refresh-discipline`, the same rules the build advisories above report); cursor pages, streams or `BlobHandle` for large content, and CSS for visual overflow (`pagination-and-streaming`).
+- **The person's own rules** (`custom_instructions`) come last and take precedence over every standard.
+- **Agent preferences**: model and reasoning effort inherit the workbench's unless set; 40 turns by default.
+
+Settings have a Studio-wide layer and an optional layer per role (`roles[<role_id>]`), so a later Studio team can give each member its own standards, rules and model. A role's layer changes only what it names. The settings are read and saved through `plugin_builder.settings.get`, `.save` and `.reset` (saving and resetting are the person's alone, since every round follows them); `get` also returns the effective standards and the exact prompt section, so nothing the Agent is told is hidden. Saving accepts any shape: an unknown standard or level is kept and the default is used.
+
+In the Studio, the builder works in the draft's own folder with the same file tools as Coding and checks its work in the Isolated Test Sandbox: `plugin_builder.build` bundles the draft, `plugin_builder.sandbox.test` starts the build the way an installed plugin starts (the Home's ExtensionHost, an empty library of its own, the Manifest's permissions granted in memory only) and reports its actions, views and any error with its stack, `plugin_builder.sandbox.invoke` calls one of the plugin's actions and reports the refresh targets it sent, and `plugin_builder.sandbox.reset` starts over empty. The sandbox never touches the person's data, and nothing it reports blocks a trial install or an install. A plugin written outside the Studio meets the same contract, so the same entry (`index.mjs` default export with `start`) and Manifest work in both.
 
 ## UI
 
@@ -230,7 +240,7 @@ Manifest 里没有 `behaviors`、`function_scenes`、`judgment_subjects`（2026-
 
 总线规则：
 
-- `events.publishes` / `subscribes`。订阅必须列出 `from_plugin_ids`。来源没装只是不匹配，不算激活失败。宿主事件（`host.review.settled@1`、`host.workspace.changed@1`）例外：不写来源，不落库；前者只投给发起审查的那个安装，后者广播给声明并持有 `workspace:read` 的订阅者，写法见 `host.md`。
+- `events.publishes` / `subscribes`。订阅必须列出 `from_plugin_ids`。来源没装只是不匹配，不算激活失败。宿主事件（`host.review.settled@1`、`host.workspace.changed@1`、`host.assistant.work.changed@1` 等，见 `HOST_EVENT_TYPES`）例外：不写来源，不落库；`host.review.settled` 只投给发起审查的那个安装，`host.workspace.changed` 广播给声明并持有 `workspace:read` 的订阅者，`host.assistant.work.changed` 只投给拥有相关对象种类的安装，写法见 `host.md`。
 - 正文上限 16 KiB。更大的走 Artifact 引用。
 - 禁止发布 `molis.` / `host.` 命名空间的事件；订阅只能订宿主登记过的那几种。
 - **事件 id 放合同**，不放发布者插件包。Coding 的 `file-changed` 在 `workspace-artifacts` 合同里，Git 只点名 id，不 import Coding 实现。
@@ -249,7 +259,7 @@ Manifest 里没有 `behaviors`、`function_scenes`、`judgment_subjects`（2026-
 
 仅 Agent 驱动才需要。至少有一个角色。`execution`：`read-only` | `text-edit` | `workspace-write`，省略等于只读，启动后不能自己放宽。
 
-每个角色写 `role_id`、`version`、`name`，用 `prompts` 点名自己的提示词，用 `host_tools` 点名能叫的 Host 工具。不写 `prompts` 时，运行组合会把本插件声明的全部提示词交给这个角色；解析器同时要求有一条与 `role_id` 同名的 Prompt，否则 Manifest 无效。只读角色点名自己的那几条。
+每个角色写 `role_id`、`name`，用 `prompts` 点名自己的提示词，用 `host_tools` 点名能叫的 Host 工具。不写 `prompts` 时，运行组合会把本插件声明的全部提示词交给这个角色；解析器同时要求有一条与 `role_id` 同名的 Prompt，否则 Manifest 无效。只读角色点名自己的那几条。
 
 一个插件有几种用途（规划、执行、讨论……）时，每种用途是一个独立角色。角色定义（`AgentRoleDeclaration`）不再支持旧的按角色 `skills: { allowed, default }` 字段（已于第 09 批移除）；技能统一在 `agent.skills`（供本插件 Agent）或顶层 `methods`（供其他 Agent）声明，执行权限仍由角色的 `host_tools` 与平台授权约束。
 

@@ -2,7 +2,6 @@ import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-fra
 import assert from "node:assert/strict";
 import test from "node:test";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
-import { GoalProjectApplication } from "./fixtures/goal-application.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 
 // T405-FULL-03: a diagnostic failure must not hide the original business failure.
@@ -247,15 +246,11 @@ test("a background refresh keeps the titlebar tabs hidden while panes are split,
   if (!browser) return;
   const { evaluate, waitFor, click, command, sessionId, navigate, origin, projectId } = browser;
   await addProjectPlugin(browser.web, projectId!, "feed");
-  // Another connection writing this project is what the shell's background refresh is for: a Goal event through Goals' own
-  // application appends the journal event the board refresh reads, and the attention poll carries its new cursor to the page.
-  const app = new GoalProjectApplication(browser.store);
+  // Another connection writing this project is what the shell's background refresh is for: a Goal created through Goals' own route
+  // sends its change notice, and the mounted Goals page reads its collection again.
   const refreshAfterWrite = async (key: string, title: string) => {
     const before = await evaluate<number>("JSON.parse(document.querySelector('#molis-work-data').textContent).snapshot.cursor");
-    app.goalEvents.createIntent({ project_id: projectId!, title, outcome: "证明分屏之后后台刷新不再改写顶栏标签条的可见性", actor_id: "pane-refresh-test", actor_kind: "user", idempotency_key: key });
-    // The cursor in the payload is not trusted: the page's refreshBoard re-reads /api/board/cursor itself;
-    // the payload only makes the attention listener notice that the two cursors differ.
-    await evaluate(`document.dispatchEvent(new CustomEvent("molis-work:attention", { detail: { board_cursor: ${Number(before) + 1} } }))`);
+    await browser.web.post(`/projects/${projectId}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals`, { title, outcome: "证明分屏之后后台刷新不再改写顶栏标签条的可见性", idempotency_key: key });
     await waitFor(`JSON.parse(document.querySelector('#molis-work-data').textContent).snapshot.cursor !== ${before}`);
   };
   await browser.setViewport(1440, 960);

@@ -10,7 +10,7 @@ import { BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES, splitPluginStylesheet } f
 import { HOST_SURFACE_REGISTRATIONS, catalogProblems } from "@molis-ai/molis-work-app-local-host";
 import { CATALOG_FILE, PLATFORM_FILE, PLUGIN_DEPENDENCY_MANIFESTS, pluginDependencyManifests, pluginRegistry, pluginRegistryProblems } from "../scripts/generate-plugin-registry.mjs";
 import { WORKSPACE_PACKAGES } from "../scripts/workspace-packages.mjs";
-import { assemblyMetrics } from "../scripts/gates/assembly.mjs";
+import { pluginOutsideMentions } from "../scripts/gates/assembly.mjs";
 import { projectRuntimePackages } from "../scripts/gates/home-runtime-entries.mjs";
 
 // W5-02 (specs/archive/repository-anti-corruption/privileges.md PG-065): each built-in plugin writes its catalog entry in its own
@@ -344,10 +344,9 @@ test("RAC-574 RAC-575 a new plugin with a project runtime changes only its own p
   const handWritten = Object.keys(changed).filter(file => !file.startsWith(`${dir}/`)).sort();
   assert.deepEqual(handWritten, [PLATFORM_FILE, CATALOG_FILE, "apps/local-host/package.json", "apps/workbench/package.json", "package.json"].sort(),
     "outside its package only the generator's two files and three manifests change");
-  // The gate's measure over every tracked text file, not only the gate's source areas: the strongest form of "named nowhere".
-  const mentions = assemblyMetrics({ perFile: {}, isSource: (file: string) => /\.(?:ts|mts|mjs|cjs|js|json|md|ya?ml)$/.test(file) })
-    .find(metric => metric.id === "pluginOutsideMentions")!;
-  const count = (changes: Record<string, string | null>) => (mentions.measure(tree(changes)) as Record<string, number>)["probe-future#outside-files"];
+  // Counted over every tracked text file, not only the source areas: the strongest form of "named nowhere".
+  const textFile = (file: string) => /\.(?:ts|mts|mjs|cjs|js|json|md|ya?ml)$/.test(file);
+  const count = (changes: Record<string, string | null>) => (pluginOutsideMentions(tree(changes), textFile) as Record<string, number>)["probe-future#outside-files"];
   assert.equal(count(changed), 0, "RAC-574 named in no file outside its package");
   assert.equal(count({ ...changed, "apps/local-host/src/names-probe.ts": `export const probe = "${name}";\n` }), 1, "RAC-575 one hand-written file is counted");
   const extra = JSON.parse(manifests["apps/workbench/package.json"]!) as { dependencies: Record<string, string> };

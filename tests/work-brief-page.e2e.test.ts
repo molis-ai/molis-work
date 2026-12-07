@@ -4,6 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { RISK_WRITE, riskActions, type RiskRecord } from "@molis-ai/molis-work-plugin-risk";
 import { WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_WRITE, workBriefActions, type BriefSaved } from "@molis-ai/molis-work-plugin-work-brief";
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
@@ -37,6 +38,14 @@ for (const width of WIDTHS) test(`WBR-02 WBR-22 WBR-25 WBR-27 POLISH-82 the brie
   if (!browser) return;
   await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories = new Proxy({}, { set(target, key, factory) {
     target[key] = key === "work-brief" ? host => {
+      const subscribe = host.onRefresh.bind(host);
+      host.onRefresh = handler => {
+        window.deliverBriefRefresh = handler;
+        return subscribe(event => {
+          if (document.activeElement?.matches('[data-wb-focus="editor"]')) window.briefRefreshDuringEdit = true;
+          return handler(event);
+        });
+      };
       const invoke = host.invokeAction.bind(host);
       host.invokeAction = async (action, input) => {
         if (action.capability_id === "work-brief.briefs.get" && !input.compare_with && window.failBriefRead) {
@@ -139,7 +148,8 @@ for (const width of WIDTHS) test(`WBR-02 WBR-22 WBR-25 WBR-27 POLISH-82 the brie
   await click(act("refresh"));
   await settled();
   await waitFor(`${has(act("pop", "ver"))}.textContent.includes("2")`);
-  assert.equal((await call<{ versions: unknown[] }>(workBriefActions.get, {})).versions.length, 2, "没有变化的刷新不存新版本");
+  const history = await call<Page<{ version: number }>>(workBriefActions.versions, {});
+  assert.deepEqual([history.items.map(head => head.version), history.next_cursor], [[2, 1], null], "没有变化的刷新不存新版本");
 
   // WBR-07 the person rewords a sentence in place; it is marked as theirs and keeps its basis.
   const claimId = first.version!.claims[0]!.claim_id;
@@ -156,7 +166,6 @@ for (const width of WIDTHS) test(`WBR-02 WBR-22 WBR-25 WBR-27 POLISH-82 the brie
   const waiting = await call<BriefSaved>(workBriefActions.save, { request_id: `second-${width}`, draft: { ...draft("交付没有风险。"),
     claims: draft("交付没有风险。").claims.map((claim, index) => ({ ...claim, claim_id: first.version!.claims[index]!.claim_id })) } }, assistant);
   assert.equal(waiting.proposal!.conflicts.length, 1);
-  await evaluate(`window.dispatchEvent(new CustomEvent("molis:assistant-effect", { detail: { capability_id: "work-brief.briefs.save" } }))`);
   await waitFor(has(".wb-conflict"));
   await noOverflow();
   await screenshot("proposal");
@@ -202,7 +211,6 @@ for (const width of WIDTHS) test(`WBR-02 WBR-22 WBR-25 WBR-27 POLISH-82 the brie
     draft: { ...draft(""), claims: current.claims.map(claim => ({ claim_id: claim.claim_id, text: claim.text,
       supplied_by: claim.supplied_by, cites: claim.cites.map(cite => cite.subject) })) } });
   const freshStep = fresh.version!.next[0]!.option_id, step = { brief_id: first.brief.brief_id, option_id: freshStep };
-  await evaluate(`window.dispatchEvent(new CustomEvent("molis:assistant-effect", { detail: { capability_id: "work-brief.briefs.save" } }))`);
   await waitFor(has(act("skip-next", freshStep)));
   await evaluate("void (window.holdBriefRead = new Promise(resolve => { window.releaseBriefRead = resolve; }))");
   await click(act("skip-next", freshStep));
@@ -222,8 +230,13 @@ for (const width of WIDTHS) test(`WBR-02 WBR-22 WBR-25 WBR-27 POLISH-82 the brie
     assert.equal(await evaluate(`Boolean(${has(act("undo-next", freshStep))} || ${has(act("skip-next", freshStep))})`), false, "retry keeps the error view until the latest card arrives");
   } finally { await evaluate("window.holdBriefRead = null; window.releaseBriefRead()"); }
   await waitFor(has(act("skip-next", freshStep)));
-  await call(workBriefActions.runNext, step);
-  await click(act("skip-next", freshStep));
+  // The other entry now notifies this page. Hold its read so the stale click really reaches the owner first.
+  await evaluate("window.briefReadStarted = false; void (window.holdBriefRead = new Promise(resolve => { window.releaseBriefRead = resolve; }))");
+  try {
+    await call(workBriefActions.runNext, step);
+    await waitFor("window.briefReadStarted === true");
+    await click(act("skip-next", freshStep));
+  } finally { await evaluate("window.holdBriefRead = null; window.releaseBriefRead()"); }
   await waitFor(`document.querySelector('.wb-toasts').textContent.includes('已重新读取') && !${has(act("skip-next", freshStep))}`);
   assert.doesNotMatch((await words(".wb-toasts")).join(""), /已放下/);
   assert.ok((await call<{ marks: { option_id: string; state: string }[] }>(workBriefActions.get, {})).marks.some(mark => mark.option_id === freshStep && mark.state === "done"));
@@ -237,7 +250,22 @@ for (const width of WIDTHS) test(`WBR-02 WBR-22 WBR-25 WBR-27 POLISH-82 the brie
     db.prepare("INSERT INTO brief_next_marks(brief_id,option_id,state,card_json,actor_id,at) VALUES(?,?,'running',?,?,?)")
       .run(step.brief_id, old.option_id, JSON.stringify(old.act.card), me.actor_id, new Date().toISOString());
   } finally { db.close(); }
-  await evaluate(`window.dispatchEvent(new CustomEvent("molis:assistant-effect", { detail: { capability_id: "work-brief.briefs.save" } }))`);
+  // A raw fixture write emits no command notice. Neither another aggregate/brief nor a revoked read may show that row.
+  const interrupted = has(act("undo-next", old.option_id));
+  await evaluate(`(async () => {
+    const signal = new AbortController().signal;
+    for (const target of [{ topics: ["search"] }, { topics: ["view:brief"], subjects: [{ kind: "brief", id: "another-brief" }] }])
+      await window.deliverBriefRefresh({ trigger: "invalidated", target, signal });
+  })()`);
+  assert.equal(await evaluate(`Boolean(${interrupted})`), false);
+  await evaluate(`window.briefReadStarted = false;
+    void (window.holdBriefRead = new Promise(resolve => { window.releaseBriefRead = resolve; }));
+    window.briefRefreshAbort = new AbortController();
+    void (window.pendingBriefRefresh = window.deliverBriefRefresh({ trigger: "invalidated", signal: window.briefRefreshAbort.signal }));`);
+  await waitFor("window.briefReadStarted === true");
+  await evaluate("window.briefRefreshAbort.abort(); window.holdBriefRead = null; window.releaseBriefRead(); window.pendingBriefRefresh");
+  assert.equal(await evaluate(`Boolean(${interrupted})`), false);
+  await evaluate("window.deliverBriefRefresh({ trigger: 'manual', signal: new AbortController().signal })");
   await waitFor(has(act("undo-next", old.option_id)));
   const originalTarget = `[data-wb-slot="next"][data-kind="risk"][data-id="${supplier.risk_id}"]`;
   await waitFor(`${has(act("undo-next", old.option_id))}.closest('.wb-step').querySelector(${JSON.stringify(originalTarget)})`);
@@ -245,6 +273,35 @@ for (const width of WIDTHS) test(`WBR-02 WBR-22 WBR-25 WBR-27 POLISH-82 the brie
   await click(act("undo-next", old.option_id));
   await waitFor(`!${has(act("undo-next", old.option_id))}`);
   assert.ok(!(await call<{ marks: { option_id: string }[] }>(workBriefActions.get, {})).marks.some(mark => mark.option_id === old.option_id));
+
+  if (width === WIDTHS[0]) {
+    const current = (await call<BriefSaved>(workBriefActions.get, {})).version!;
+    const added = Array.from({ length: 15 }, (_, i) => ({ text: `Additional finding ${i + 1}`, supplied_by: "owner" }));
+    let latest = await call<BriefSaved>(workBriefActions.save, { request_id: `history-${width}`, draft: { claims: [
+      ...current.claims.map(claim => ({ claim_id: claim.claim_id, text: claim.text, supplied_by: claim.supplied_by, cites: claim.cites.map(cite => cite.subject) })), ...added] } });
+    const lastClaim = latest.version!.claims.at(-1)!;
+    await waitFor("document.querySelector('#wb-changes')?.closest('section')?.textContent.includes('Additional finding 15')");
+    await click(act("edit-claim", lastClaim.claim_id));
+    await evaluate(`window.briefRefreshDuringEdit = false;
+      const editor = document.querySelector('[data-wb-focus="editor"]');
+      editor.value = 'Still typing'; editor.focus(); editor.setSelectionRange(2, 5);`);
+    latest = await call<BriefSaved>(workBriefActions.edit, { brief_id: latest.brief.brief_id, claim_id: lastClaim.claim_id, text: "Changed in another window" });
+    await waitFor("window.briefRefreshDuringEdit === true");
+    assert.deepEqual(await evaluate("[document.activeElement.value, document.activeElement.selectionStart, document.activeElement.selectionEnd]"), ["Still typing", 2, 5]);
+    await click(act("cancel-edit"));
+    await waitFor("document.querySelector('.wb-claims > li:last-child')?.textContent.includes('Changed in another window')");
+    for (let version = latest.brief.current_version; version <= 20; version++)
+      latest = await call<BriefSaved>(workBriefActions.edit, { brief_id: latest.brief.brief_id, claim_id: lastClaim.claim_id, text: `History entry after version ${version}` });
+    await waitFor(`${has(act("pop", "ver"))}?.textContent.includes("第 ${latest.brief.current_version} 版")`);
+    await click(act("pop", "ver"));
+    await waitFor(has(act("versions-more")));
+    assert.equal(await evaluate(`Boolean(${has(act("version", "1"))})`), false);
+    await click(act("versions-more"));
+    await waitFor(has(act("version", "1")));
+    await click(act("version", "1"));
+    await waitFor(has(act("then-now", "now")));
+    assert.match((await words(".wb-claims > li"))[0]!, /交付有延期风险/u);
+  }
 
   // WBR-24 the person's briefs across partitions are rows of the platform's overview (tests/work-brief-plugin.test.ts), which only the person
   // and the assistant they granted may read: Work Brief's page shows its own partition's brief, and the list across partitions is the

@@ -100,7 +100,7 @@ test("Web Goals use shared actions and store a result exactly once across async 
       assert.equal((await request(`/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${input.goal_id}/event-timeline?limit=${invalidLimit}`)).status, 200,
         "legacy Web pagination keeps its default for invalid limits");
     }
-    const configured = await request(`/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${input.goal_id}/event-configure`, { expected_version: 0, idempotency_key: "web-config",
+    const configured = await request(`/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${input.goal_id}/event-configure`, { idempotency_key: "web-config",
       types: [{ type_id: "work", version: 1, name: "交付", purpose: "记录实际工作", fields: [{ field_id: "body", name: "正文", purpose: "原文", format: "text", required: true }] }] });
     assert.equal(configured.status, 200, await configured.clone().text());
     gateAction = "goals.events.report";

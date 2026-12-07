@@ -64,11 +64,15 @@ export function installList(page: LingguangPage): void {
     return keeper ? uiText.text("lingguang.fate.into", { plugin: keeper.title }) : uiText.text("lingguang.fate.other");
   };
   const annotateFates = async (items: readonly SparkSummary[]) => {
-    const pending = items.filter((record) => !s.fates.has(record.id)).slice(0, 30);
-    await Promise.all(pending.map(async (record) => {
-      try { s.fates.set(record.id, fateLabel(await request<PlacementDescription>("POST", "/api/placement/describe", { object: { kind: "lingguang_spark", id: record.id, project_id: record.project_id } }))); }
-      catch { s.fates.set(record.id, ""); }
-    }));
+    const pending = items.filter(record => !s.fates.has(record.id));
+    // Limit concurrent descriptions, while still visiting every visible page of sparks.
+    for (let start = 0; start < pending.length && page.life.alive; start += 8) {
+      await Promise.all(pending.slice(start, start + 8).map(async record => {
+        try { s.fates.set(record.id, fateLabel(await request<PlacementDescription>("POST", "/api/placement/describe", { object: { kind: "lingguang_spark", id: record.id, project_id: record.project_id } }))); }
+        catch { s.fates.set(record.id, ""); }
+      }));
+    }
+    if (!page.life.alive) return;
     el.rowsEl.querySelectorAll<HTMLElement>("[data-lingguang-fate]").forEach((cell) => {
       const label = s.fates.get(cell.dataset.lingguangFate || "") || "";
       cell.textContent = label;

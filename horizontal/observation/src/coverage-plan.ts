@@ -23,7 +23,7 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // This covers a plugin's protected source review and fixed-version comparison (each plugin registers its own rows), delivery between
   // plugins (`placement.convert` and the receiving plugin's own action),
   // and dynamic Skill/Kit scene candidate reads and bindings (`kit.catalog.list`, `skills.kit.report`, `skills.catalog.list`,
-  // `skills.import.preview`, `skills.import.confirm`, `skills.drafts.adopt`, `plugins.install.preview`), and signed package repair through the two protected settings actions
+  // `skills.import.preview`, `skills.import.confirm`, `skills.authored.save`, `plugins.install.preview`), and signed package repair through the two protected settings actions
   // (`plugins.installed.repair`).
   // Signed scenario tool calls and their approved commands share the agent tool and gateway exits. Studio calls the selected installation's four image actions here.
   // Characters lists signed templates and records their explicit adoption through this same gateway.
@@ -36,6 +36,9 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // Jelly reads note dates for the month through jelly.note.days; the query and each undo use the same action exit.
   // The action exit also covers the work line's `mainline.line.contains` and `background.tasks.decide` and Coding's `agent.reviews.pending-ids` and `agent.write-checks.read`.
   // The Studio's drafts (`plugin_builder.drafts.create`, `.list`, `.get`, `.delete`, batch 113 K2-a) and `plugin_builder.build` use this catalog exit.
+  // So do its Advanced Settings (`plugin_builder.settings.get`, `.save`, `.reset`), its builder's conversation (`plugin_builder.session.send`,
+  // `.get`, `.control`; the rounds themselves are the Agent Host's runs, recorded as every round is) and its sandbox (`plugin_builder.sandbox.test`,
+  // `.invoke`, `.reset`; the sandboxed plugin's own calls are feedback inside that action, not the person's records).
   // Author advisories are part of the build result.
   // A plugin's evidence holds (`services.evidence`, batch 109-1, in place of a plugin's own content-ledger actions) are part of its own
   // action or kept background job that makes them: releasing and reclaiming run only inside its own action (S-98), and the ledger keeps
@@ -98,6 +101,10 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   { owner: "service:home", fact: "home.placement_carry_settle", entries: ["background"], state: "complete" },
   // Each panel write on an Assistant work, joined to that work; the call's content is the exit's, the rounds it started are the agent's.
   { owner: "service:assistant", fact: "assistant.work", entries: ["workbench"], state: "complete" },
+  // `host.assistant.work.changed@1` (batch 113, #2654): when an Assistant work changes, the Host tells the installation that owns each object
+  // it relates to (`notifySubjectOwner`), only while it runs. The change is the work's own record above and the view it refreshes through
+  // `refresh.triggers` is an invalidation, so the notice makes no fact; a failed announcement is written to the Host's diagnostic log only.
+  { owner: "service:assistant", fact: "assistant.work_change_notice", entries: ["host"], state: "by_rule", reason: "host_diagnostic_only" },
   { owner: "service:home", fact: "home.selection", entries: ["workbench"], state: "complete" },
   { owner: "service:home", fact: "home.personal_sync_wake", entries: ["background", "workbench"], state: "by_rule", reason: "owner_keeps_history" },
   // Personal space replication continues an active run after a batch limit. Durable byte, cursor and

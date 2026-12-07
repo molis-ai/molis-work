@@ -1,3 +1,5 @@
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { pageByKey } from "./pagination.js";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pathLabel } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 
@@ -61,6 +63,16 @@ export interface GitView {
   committable: boolean;
   /** The selected row, if it is still present after a refresh. */
   selected?: GitListItem;
+}
+
+export type GitStateView = Omit<GitView, GitListKind> & { counts: Record<GitListKind, number> };
+
+/** The worktree list keeps a distinct position for both sides of a partially staged path. */
+export function pageGitChanges(projection: GitView, request: PageRequest): Page<GitListItem> & { view: GitStateView } {
+  const { conflicts, staged, changes, ...view } = projection;
+  const group = { conflicts: "0", staged: "1", changes: "2" };
+  const page = pageByKey([...conflicts, ...staged, ...changes], request, row => group[row.kind] + "/" + row.path.join("/"), "ascending");
+  return { ...page, view: { ...view, counts: { conflicts: conflicts.length, staged: staged.length, changes: changes.length } } };
 }
 
 export function projectGit(input: GitProjectionInput): GitView {

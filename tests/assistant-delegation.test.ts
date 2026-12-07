@@ -875,7 +875,7 @@ test("SAI-05/08: an admitted stop fences new input; its replay cannot stop a new
 test("SAI-01/02/04/09: the actual Assistant business role dispatches SDK children and continues only its owned child", { timeout: 60_000 }, async t => {
   const childBodies: string[] = [];
   const f = await delegationFixture(t, [() => {
-    const character = f.parentBodies.at(-1)!.match(/molis-child-[a-z0-9-]+@\d+/u)?.[0]; assert.ok(character);
+    const character = f.parentBodies.at(-1)!.match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u)?.[0]; assert.ok(character);
     return reply({ name: "dispatch-subagent", input: { instruction: "SAI_SDK_CHILD: draft one sentence.", tools: [], character, idempotencyKey: "assistant-sdk-child" } });
   }, () => reply(undefined, "等待子代理结果。")], async round => reply(undefined, `SDK child answer ${round}`), body => {
     const first = body.messages.find((one: { role: string }) => one.role === "user");
@@ -1006,7 +1006,7 @@ for (const takenBack of [false, true]) test(`SAI-06/08/09: scoped Work next-step
 for (const archived of [false, true]) test(`SAI-06/08/09: Assistant SDK child review ${archived ? 'refuses parent archival inside the original decision handler' : 'keeps exact child ownership'}`, { timeout: 60_000 }, async t => {
   const childHeld = Promise.withResolvers<void>(), deciding = Promise.withResolvers<void>(), releaseDecision = Promise.withResolvers<void>();
   const f = await delegationFixture(t, [() => {
-    const character = f.parentBodies.at(-1)!.match(/molis-child-[a-z0-9-]+@\d+/u)?.[0]; assert.ok(character);
+    const character = f.parentBodies.at(-1)!.match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u)?.[0]; assert.ok(character);
     return reply({ name: "dispatch-subagent", input: { instruction: "SAI_REVIEW_CHILD: wait for the review.", tools: [], character, idempotencyKey: "sai-review-sdk-child" } });
   }, () => reply(undefined, "子任务处理中。")], async () => { await childHeld.promise; return reply(undefined, "完成。"); }, body => JSON.stringify(body.messages.find((one: { role: string }) => one.role === "user")?.content).includes("SAI_REVIEW_CHILD"));
   try {

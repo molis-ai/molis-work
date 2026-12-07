@@ -199,7 +199,7 @@ test("BL-182 (R2-M1): subagent retry preserves parent's frozen resolved model ev
     if (!isChild && !parentDispatched) {
       parentDispatched = true;
       const sysText = JSON.stringify((req as { system?: unknown }).system ?? "");
-      const character = sysText.match(/molis-child-[a-z0-9-]+@\d+/)?.[0];
+      const character = sysText.match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/)?.[0];
       assert.ok(character, `missing child character in coordinator prompt: ${sysText.slice(0, 300)}`);
       return cogniaScriptedResponse({
         name: "dispatch-subagent",

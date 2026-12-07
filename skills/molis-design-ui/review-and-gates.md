@@ -18,11 +18,11 @@
 
 Memory history shows who performed each change. When a change was undone, show its original author and the undoing actor from the receipt, using the current locale and the plugin UUID where present.
 
-## 2. 自动化门禁速查命令（本机多会话统一加 `--jobs 1`，先 `pnpm build`）
+## 2. 自动化门禁速查命令（决定 85 T0 / T1 纪律：编码期 T0 单包构建 + 单测，定稿前跑 1 次 T1）
 
-> 提醒：仓库锁定 `Node 24.15.x` 与 `pnpm 11.9.0`；改完源码先跑 `pnpm build`（或单包 `pnpm --filter <包> run build`），**本机不跑全量**（全量交 CI `full-suite` 标签）。另注：插件样式预算已在 `113-2` 随插件身份换成 UUID 前退役；`pnpm page-assets:check` 与首屏字节在 `113-2` GB（原 G2）降为想查时跑的按需工具；旧 `studio:replay` 已随 `113-5` 波 2 删旧 DSL（K 线）退役，改由 Isolated Test Sandbox 冒烟测试接替（决定 70／决定 74）；动作快照与中央版本表已在 `113-2` GA（`#2392`）退役。
+> 提醒：仓库锁定 `Node 24.15.x` 与 `pnpm 11.9.0`；编码循环走 **T0**（单包 `pnpm --filter <包> run build` + 单文件 `node --test`，免全局槽）；PR 定稿前执行 1 次 **T1**（`pnpm build` + 受影响测试 + `pnpm health:check` + `pnpm boundary:check` + `pnpm secrets:check` + `pnpm dev:efficiency --hours 24`）；**本机不跑全量，且日常 UI PR 不挂 `full-suite`**（T2 `full-suite.yml` 仅夜间 `main`、阶段关口 `57`/`76`/`90` 与核心引擎换包在 CI 运行，见 `docs/system/PARALLEL-DEVELOPMENT.md` §5–§7）。另注：插件样式预算已在 `113-2` 随插件身份换成 UUID 前退役；`pnpm page-assets:check` 与首屏字节在 `113-2` GB（原 G2）降为想查时跑的按需工具；旧 `studio:replay` 已随 `113-5` 波 2 删旧 DSL（K 线）退役，改由 Isolated Test Sandbox 冒烟测试接替（决定 70／决定 74）；动作快照与中央版本表已在 `113-2` GA（`#2392`）退役；只许变小的数字门禁、公开 API 快照与合并驱动随 `113-2` 退役，`pnpm health:check` 只剩守安全底线与真实损毁的护栏（`tooling/gates/README.md`），DOM 事件登记、`.impeccable/` 不新增入库图等规矩改由本手册与评审把关。
 
-### A. 设计系统、样式与边界门禁（必跑）
+### A. 护栏、设计系统与样式回归（必跑）
 ```bash
 pnpm health:check
 pnpm boundary:check
@@ -33,7 +33,6 @@ node scripts/run-tests.mjs \
   tests/ui-baseline-release.test.ts \
   tests/coss-control-language.test.ts \
   tests/scrollbars-hidden.test.ts \
-  tests/cursor-skill-links.test.ts \
   --jobs 1
 ```
 
@@ -56,13 +55,11 @@ pnpm visual:compare
 # 挑受影响测试
 node scripts/affected-tests.mjs
 
-# 秩序、触控、防闪、失败回滚与动效退场
+# 触控、防闪与失败回滚
 node scripts/run-tests.mjs \
-  tests/visual-order.e2e.test.ts \
   tests/touch-targets.e2e.test.ts \
   tests/busy-feedback.e2e.test.ts \
   tests/save-failure.e2e.test.ts \
-  tests/menu-exit-motion.e2e.test.ts \
   --jobs 1
 
 # 旧 380 条回放门禁（studio:replay）已随 113-5 波 2 删旧 DSL 退役，改由 Isolated Test Sandbox 冒烟测试接替（决定 70 / 决定 74）

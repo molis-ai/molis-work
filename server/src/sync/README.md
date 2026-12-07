@@ -4,7 +4,7 @@ The Rust library in `server/Cargo.toml` owns personal sync. Its `fetch` and `sch
 
 ## Request admission
 
-`access.rs` applies IP admission, schema validation, Auth, account admission and write mode. Writes verify the v1 schema and canonical trigger bodies on every request. Reads cache a successful schema check for 30 seconds per isolate. The fresh development baseline lives in [0001_sync.sql](../../migrations/0001_sync.sql).
+`access.rs` applies IP admission, schema validation, Auth, account admission and write mode. Reads and writes share one cached v1 baseline check (30 seconds per isolate); a storage or schema failure on any route invalidates it. Request handling never compares trigger text.
 
 In signed mode, GET requests to `/v1/round`, `/v1/changes`, `/v1/quota`, `/v1/blobs/status` and `/v1/blobs/chunk` may use an Auth read proof. The Worker verifies issuer, audience, scope, token hash, time window and Ed25519 signature before caching the subject and expiry by issuer, application and token hash. The cache expires at the proof's expiry (maximum lifetime 30 seconds). A JWKS refresh that retires a key invalidates cached identities. Other routes use live Auth. Both modes derive the database space from the verified subject. Blob reads also require the current collection selection.
 

@@ -15,7 +15,8 @@ interface Dependencies<Reach> {
   write: WorkflowsStores["write"];
   commit<T>(caller: ActionExecutionContext, run: (store: WorkflowsStore) => T): Promise<T>;
   live(store: WorkflowsStore, id: string): WorkflowInstance;
-  changed(value: { instance: WorkflowInstance }): { instance: WorkflowInstance };
+  /** Tells open pages that a run of this workflow changed, for writes a failed call made (`announce` in actions.ts). */
+  announce(caller: ActionExecutionContext, workflowId: string): void;
   report?: WorkflowStepReport;
   prepareHandoff(caller: ActionExecutionContext, content: WorkflowContentPorts, reach: Reach, current: WorkflowInstance, from: number, input: Input): Promise<{ stopped: WorkflowInstance } | { instance: WorkflowInstance; pending: Pending }>;
   runActionStep(caller: ActionExecutionContext, reach: Reach, current: WorkflowInstance, from: number, pending: Pending,
@@ -26,6 +27,7 @@ interface Dependencies<Reach> {
 export function createWorkflowContinuation<Reach>(d: Dependencies<Reach>) {
   return async (input: Input, content: WorkflowContentPorts, caller: ActionExecutionContext, reach: Reach, original: ActionExecutionContext) => {
     let current = d.read(store => { store.assertExecutableInstance(input.id); return d.live(store, input.id); });
+    const readAt = current.updated_at;
     if (input.updated_at !== undefined && input.updated_at !== current.updated_at) throw workflowsErrors.conflict("这一次刚被推进过，已载入最新进度");
     const from = handoffIndex(current, input.from);
     let pending = current.steps[from]!.pending;
@@ -34,7 +36,7 @@ export function createWorkflowContinuation<Reach>(d: Dependencies<Reach>) {
       if ("stopped" in prepared) {
         const held = prepared.stopped.steps[from]?.held;
         await d.report?.(workflowStepFact(prepared.stopped, from, "refused", { kind: "judgment", actor: "judgment", key: handoffKey(current, from) }, held?.verdict ? { verdict: held.verdict } : {}));
-        return d.changed({ instance: prepared.stopped });
+        return { instance: prepared.stopped };
       }
       ({ instance: current, pending } = prepared);
     } else if (current.chain.links[from]!.kind === "manual" && input.body !== undefined
@@ -55,15 +57,17 @@ export function createWorkflowContinuation<Reach>(d: Dependencies<Reach>) {
     } catch (error) {
       // Only a delivery that was sent is a failed step: one refused before it started (unconfirmed, a bad mapping) changed nothing. A call
       // that was stopped or lost its authority meanwhile reports nothing more (S-35): what it did is the exit's record of the call.
-      const attempted = storedAttempt(d, current.instance_id, from);
+      const stored = storedRun(d, current.instance_id), attempted = stored?.steps[from]?.pending;
       if (attempted?.attempted_at !== undefined && attempted.attempted_at !== pending.attempted_at && stillCurrent(original)) await d.report?.(workflowStepFact(current, from, "failed", pending,
         { ...(pending.verdict ? { verdict: pending.verdict } : {}), ...(retry ? { retry } : {}), error: attempted.attempt_error ?? (error instanceof Error ? error.message : String(error)) }));
+      // What this call wrote before failing (the fixed handoff, the attempt and its error) is not covered by a command's own refresh.
+      if (stored && stored.updated_at !== readAt) d.announce(caller, stored.workflow_id);
       throw error;
     }
     // Stop cancels uncommitted work. Actual returned results may settle the original attempt, never revive the run.
     await original.beforeEffect();
     const stopped = await d.write(original, store => { original.assert_authority_current?.(); original.signal?.throwIfAborted(); return recordStoppedDelivery(store, current, from, arrived, arrival); });
-    if (stopped) return d.changed({ instance: stopped });
+    if (stopped) return { instance: stopped };
     await caller.beforeEffect();
     const { attempted_at: _attempted, attempt_error: _error, ...recorded } = pending;
     try {
@@ -71,7 +75,7 @@ export function createWorkflowContinuation<Reach>(d: Dependencies<Reach>) {
       const advanced = await d.commit(caller, store => store.saveInstance(base, advanceInstance(base, from, recorded, arrived, nextUpdatedAt(base.updated_at), arrival)));
       await d.report?.(workflowStepFact(advanced, from, "succeeded", pending, { ...(recorded.verdict ? { verdict: recorded.verdict } : {}),
         ...(retry && isActionStation(target) ? { retry } : {}) }));
-      return d.changed({ instance: advanced });
+      return { instance: advanced };
     } catch (error) {
       await original.beforeEffect(); original.assert_authority_current?.(); original.signal?.throwIfAborted();
       const latest = d.read(store => store.instance(current.instance_id));
@@ -89,9 +93,9 @@ function stillCurrent(call: ActionExecutionContext): boolean {
   catch { return false; /* revoked or disabled meanwhile: not current, which is the answer */ }
 }
 
-/** The attempt the store holds for step `from`, or none when the run is no longer there. */
-function storedAttempt<Reach>(d: Dependencies<Reach>, instanceId: string, from: number): Pending | undefined {
-  try { return d.read(store => store.instance(instanceId)).steps[from]?.pending; }
+/** The run as the store holds it now, or none when it is no longer there. */
+function storedRun<Reach>(d: Dependencies<Reach>, instanceId: string): WorkflowInstance | undefined {
+  try { return d.read(store => store.instance(instanceId)); }
   catch { return undefined; /* the run was deleted under the call: there is no attempt to report */ }
 }
 

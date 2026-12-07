@@ -32,7 +32,7 @@ test("a write left open by a crashed owner does not lock a session's index after
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only" });
   const directory = { canonical_path: root, realpath_verified: true };
-  const role = { role_id: "reader", version: 1, execution: "read-only" as const, host_tools: [], prompts: [] };
+  const role = { role_id: "reader", execution: "read-only" as const, host_tools: [], prompts: [] };
   let adapter = await make();
   try {
     const session = await adapter.createSession({ title: "Claims", project_id: "test", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "test", actor_id: "test", directory });

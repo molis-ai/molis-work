@@ -1,23 +1,26 @@
 #!/usr/bin/env node
-// CIP-01/06/18: select Linux security, macOS and product tests for a PR, and scope the native checks on PRs and merge groups.
-// Verify reads each job's mode. Only a successful none skips it. Code merge groups, direct pushes, nightly and manual runs use the whole lists.
+// CIP-01/06/18 + Decision 85: select Linux security, macOS, product, and native checks for pull requests and merge groups.
+// Verify reads each job's mode. Only a successful `none` skips it; `some` runs selected shards/files; `whole` or any selector
+// fault fails closed to complete lists. Direct pushes, nightly, and manual runs always use the whole lists.
 //
-// For a pull request it asks scripts/affected-tests.mjs which tests the change touches (`--json --wide`: every limit lifted, so a
+// For a pull request or merge group it asks scripts/affected-tests.mjs which tests the change touches (`--json --wide`: every limit lifted, so a
 // test that reaches a changed file only through a shared helper is selected too) and keeps, for each job, the files of that job's
 // own list that are among them: test:security, test:security:macos with --with-macos-cases, or tests/ci-product-subset.txt. A job runs:
-//   whole   when affected-tests recommends the full suite (shared core, assembly, storage, three or more packages, a block of old
+//   whole   when affected-tests recommends the full suite (shared core, assembly, storage, eight or more packages, a block of old
 //           code deleted), when a changed source file is read by no test (it cannot say who is affected), when a file the job or the
 //           selection itself depends on changed (FULL_WHEN below), when more than all but one file would be selected anyway, or when
 //           anything here fails: no base, affected-tests exits non-zero or prints something that is not its JSON;
 //   some    the selected files only, on enough runners for the selected duration (LEGS), at least one;
 //   none    when none of its files is selected: the job is skipped.
+// For `native-checks`, Linux-only job edits inside `.github/workflows/ci.yml` also yield `none` when top-level header and
+// `native-checks:` block are provably unchanged against `--base` (fail-closed to `whole` on any parse or git-diff error).
 // When in doubt it runs more, never less: every way out of this script that is not a clean answer is `whole`.
 //
 //   node scripts/ci-test-selection.mjs --base <ref> [--root <dir>]     print the decision; in CI also write it to $GITHUB_OUTPUT
 //                                                                      and $GITHUB_STEP_SUMMARY
 // Each test job outputs mode and shards. security_files and macos_files are space-separated paths for scripts/run-tests.mjs.
 // product_only is an anchored regular expression for scripts/ci-product-subset.mjs --only. All are empty unless the mode is some, so an empty value means
-// "the whole list" to the jobs; only a successful some on a PR supplies a selected list or shard count.
+// "the whole list" to the jobs; only a successful `some` on a pull_request or merge_group supplies a selected list or shard count.
 // Exit: 0 whenever a decision was written (a `whole` that comes from a failure included), 2 on a usage error.
 import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync, readdirSync } from "node:fs";
@@ -91,16 +94,68 @@ export function macosList(packageJsonText, testFiles, readText) {
 }
 
 /** How many runners each job spreads its whole list over (the matrix of the whole run in .github/workflows/ci.yml). */
-export const LEGS = { security: 8, product: 6, macos: 2 };
+export const LEGS = { security: 5, product: 3, macos: 2 };
 /** Test files each runner of a job runs at once (MOLIS_WORK_TEST_JOBS / --jobs in the workflow). */
 export const JOBS = { security: 4, product: 4, macos: 2 };
 const legsOf = (job) => Array.from({ length: LEGS[job] }, (_, index) => index + 1);
 
+const CI_WORKFLOW = ".github/workflows/ci.yml";
+
+/**
+ * Extracts the slices of `.github/workflows/ci.yml` that can affect `native-checks`:
+ * the top-level workflow header (lines before `jobs:`) and the `native-checks:` job block.
+ * Returns null if the workflow cannot be parsed unambiguously (callers MUST fail closed to `whole`).
+ */
+export function extractNativeCiSlice(text) {
+  if (typeof text !== "string" || !text.length) return null;
+  const normalized = text.replace(/\r\n/g, "\n");
+  const jobsMatch = /^jobs:\s*$/m.exec(normalized);
+  if (!jobsMatch) return null;
+  const header = normalized.slice(0, jobsMatch.index);
+  const body = normalized.slice(jobsMatch.index + jobsMatch[0].length);
+  // Any top-level YAML key after `jobs:` (e.g. a trailing `env:` or `defaults:`) fails closed.
+  if (/^[A-Za-z0-9_-]+:/m.test(body)) return null;
+  const headers = [...body.matchAll(/^  ([a-z0-9-]+):\s*$/gm)];
+  const nativeHeaders = headers.filter((match) => match[1] === "native-checks");
+  if (nativeHeaders.length !== 1) return null;
+  const index = headers.indexOf(nativeHeaders[0]);
+  const start = headers[index].index;
+  const end = index + 1 < headers.length ? headers[index + 1].index : body.length;
+  // Exclude trailing comment/blank lines that introduce the following job, keeping everything inside native-checks intact.
+  const nativeBlock = body.slice(start, end).replace(/(?:\n(?:[ \t]*#.*|[ \t]*))+$/, "");
+  return { header, nativeBlock };
+}
+
+/**
+ * True when `.github/workflows/ci.yml` changed its top-level header or `native-checks:` job block,
+ * or when either version cannot be parsed (fail-closed).
+ */
+export function ciYmlTouchesNative(baseText, headText) {
+  const before = extractNativeCiSlice(baseText);
+  const after = extractNativeCiSlice(headText);
+  if (!before || !after) return true;
+  return before.header !== after.header || before.nativeBlock !== after.nativeBlock;
+}
+
+function readCiWorkflowPair(root, base) {
+  if (!root || !base) return null;
+  try {
+    const mergeBase = execFileSync("git", ["merge-base", "HEAD", base], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+    if (!mergeBase) return null;
+    const baseText = execFileSync("git", ["show", `${mergeBase}:${CI_WORKFLOW}`], { cwd: root, encoding: "utf8", maxBuffer: 1 << 24, stdio: ["ignore", "pipe", "pipe"] });
+    const headText = readFileSync(path.join(root, CI_WORKFLOW), "utf8");
+    return { baseText, headText };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The decision for `native-checks`: `none` only when affected-tests answered and no changed path (a rename counts by both names) is one the
- * job reads; `whole` (the job runs) for every other way out, a failure of affected-tests included.
+ * job reads — or, when `.github/workflows/ci.yml` is the sole matching file, its top-level header and `native-checks:` block are
+ * provably unchanged against `base`. `whole` (the job runs) for every other way out, a failure of affected-tests or git diff included.
  */
-export function decideNative({ affected, failure }) {
+export function decideNative({ affected, failure, root, base, ciYmlBase, ciYmlHead }) {
   const whole = (reasons) => ({ mode: "whole", reasons });
   if (!affected) return whole([failure ?? "affected-tests gave no answer"]);
   const changed = changedPaths(affected);
@@ -108,7 +163,17 @@ export function decideNative({ affected, failure }) {
   const reads = (file) => NATIVE_RUN_WHEN.prefixes.some((prefix) => file.startsWith(prefix)) || NATIVE_RUN_WHEN.files.includes(file)
     || NATIVE_RUN_WHEN.extensions.some((extension) => file.endsWith(extension)) || NATIVE_RUN_WHEN.names.includes(file.split("/").pop())
     || (ROOT_CONFIG.test(file) && !file.endsWith(".md"));
-  const touched = changed.filter(reads);
+  const touched = [...new Set(changed.filter(reads))];
+  if (touched.length === 1 && touched[0] === CI_WORKFLOW) {
+    const pair = (ciYmlBase !== undefined || ciYmlHead !== undefined)
+      ? { baseText: ciYmlBase, headText: ciYmlHead }
+      : readCiWorkflowPair(root, base);
+    if (!pair) return whole([`the job reads these changed files: ${CI_WORKFLOW} (base diff unavailable; fail-closed)`]);
+    if (!ciYmlTouchesNative(pair.baseText, pair.headText)) {
+      return { mode: "none", reasons: [`only non-native jobs in ${CI_WORKFLOW} changed (top-level header and native-checks block unchanged)`] };
+    }
+    return whole([`the job reads these changed files: ${CI_WORKFLOW} (top-level header or native-checks block changed)`]);
+  }
   if (touched.length) return whole([`the job reads these changed files: ${touched.join(", ")}`]);
   return { mode: "none", reasons: [`none of the ${changed.length} changed files is one the Rust and Swift checks read`] };
 }
@@ -127,8 +192,8 @@ export function decideJob({ job, list, affected, failure, weights = {} }) {
   const missing = ["tests", "full", "changes", "uncovered"].filter((key) => !Array.isArray(affected[key]));
   if (missing.length) return whole([`affected-tests answered without ${missing.join(", ")}`]);
   const reasons = [];
-  // On PRs, `spans-packages` alone (e.g., 3 leaf plugins with zero uncovered files and no core/assembly/storage/delete rules)
-  // can safely run the union of wide-affected tests across those packages; `merge_group` always runs the full lists.
+  // `spans-packages` alone (leaf packages with zero uncovered files and no core/assembly/storage/delete rules)
+  // can safely run the union of wide-affected tests across those packages on both pull_request and merge_group (Decision 85).
   for (const item of affected.full) {
     if (item.rule === "spans-packages") continue;
     reasons.push(`affected-tests recommends the full suite (${item.rule}): ${item.detail}`);
@@ -151,7 +216,7 @@ export function decideJob({ job, list, affected, failure, weights = {} }) {
   const targetSeconds = Math.max(360, ...selected.map((entry) => weights[entry.file] ?? 0));
   let count = 1;
   for (; count < maximum; count++) {
-    const plan = planShards(selected, { count, jobs: JOBS[job], browserJobs: job === "macos" ? JOBS.macos : 1, separateBrowser: job === "product" }, weights, (entry) => entry.file, (entry) => entry.browser);
+    const plan = planShards(selected, { count, jobs: JOBS[job], browserJobs: job === "macos" ? JOBS.macos : 1, separateBrowser: job === "product", aloneOf: (entry) => entry.alone === true }, weights, (entry) => entry.file, (entry) => entry.browser);
     if (Math.max(...plan.loads.map((load) => load.seconds)) <= targetSeconds) break;
   }
   return {
@@ -175,7 +240,7 @@ export function outputLines(decisions) {
 }
 
 function summary(decisions, base) {
-  const out = [`## CI test selection`, "", `Compared with \`${base}\`. On a pull request \`some\` runs selected files, \`whole\` runs the complete list, and only successful \`none\` skips it. Only an ordinary-document-only merge group skips the security, product and account-login jobs; other merge groups run them whole.`, ""];
+  const out = [`## CI test selection`, "", `Compared with \`${base}\`. On a pull request or merge group \`some\` runs selected files, \`whole\` runs the complete list, and only successful \`none\` skips it.`, ""];
   const titles = { security: "Security invariants", macos: "Security invariants (macOS)", product: "Product subset", native: "Rust and Swift checks", documentation: "Documentation scope", gate_rules: "Gate-rule tests", shell: "Shell and Python checks", account_login: "P1 login contract and regression" };
   for (const [job, decision] of Object.entries(decisions)) {
     out.push(`### ${titles[job]}: ${decision.mode}${decision.mode === "none" ? " (skipped)" : !decision.shards ? "" : `, ${decision.shards.length} runner${decision.shards.length === 1 ? "" : "s"}`}`, "");
@@ -235,7 +300,7 @@ if (isMainScript(import.meta.url)) {
     // Planned with the macOS timings: the Linux ones undercount these files about fourfold.
     macos: decideJob({ job: "macos", list: lists?.macos ?? [], affected, failure, weights: readWeights(root, { platform: "darwin" }) }),
     // The native checks read no test list: only whether the change touches what they check, so a list that could not be read does not change it.
-    native: decideNative({ affected: nativeAnswer, failure: nativeFailure }),
+    native: decideNative({ affected: nativeAnswer, failure: nativeFailure, root, base }),
     ...checks,
   };
   if (checks.documentation.mode === "only") for (const job of ["security", "product", "macos"]) {

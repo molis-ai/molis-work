@@ -196,26 +196,34 @@ molis-work-mcp
 
 ## 开发验证
 
-按改动影响面选择命令，下面不是逐项全跑的清单。构建的增量与强制重建、机器排队见[并行开发第 5 节](system/PARALLEL-DEVELOPMENT.md#5-builds-tests-and-the-machine-slot)；定向与全量的选择、运行位置和基线比对见该文档第 6–8 节，本次执行范围以第 5.1 节覆盖说明为准。
+遵循[决定 85](../specs/post-anticorruption-roadmap/reference/decisions.md#decision-85)与[决定 86](../specs/post-anticorruption-roadmap/reference/decisions.md#decision-86)的 **Step-0 批前拆解与 Mode S/L/P/C 模式评估（单插件/单独立功能小 PR 并行，禁跨插件/跨功能大 PR）**与 **T0 / T1 / T2 三档精准验证纪律**（按改动影响面选命令，不要每改几行就全仓构建重测；完整规则见[并行开发第 1、5–8 节](system/PARALLEL-DEVELOPMENT.md#5-builds-tests-and-the-machine-slot)）：
+
+- **预热工作树**：`pnpm worktree:new <lane>`（支持 `--from <ref>` 栈式分支、`--filter <pkg>` 首轮预构建与离线依赖/安全构建缓存复用）。
+- **T0 · 编码循环（2–10 s，免全局 `machine-slot`）**：单包构建 `pnpm --filter <包> run build`（或 `tsc --noEmit`）+ 单文件单测 `node --test <文件>`（或 `node scripts/run-tests.mjs` 跑 1–3 个显式非浏览器单测文件）。新插件/模块单测默认使用 `@molis-ai/molis-work-test-kit` 的 `createIsolatedPluginHarness`（零无关内置插件）。
+- **T1 · 定稿提 PR 前（仅跑 1 次，2–3 min）**：`pnpm build` + `node scripts/affected-tests.mjs --run` + `pnpm health:check` + `pnpm boundary:check` + `pnpm secrets:check`。
+- **效率自检（`pnpm dev:efficiency`）**：会话中段（每 ~30 分钟 / 25 次工具调用或连续 2 次失败后）跑 `--hours 4` 查 6 项红灯并即时纠偏；T1 交接跑 `--hours 24`；每周或阶段关口跑 `--hours 168` 保持非开发空转 `< 30%`。
+- **T2 · 全量 `full-suite`（仅 CI，日常 PR 不跑）**：仅在夜间 `main`、阶段关口（`57`/`76`/`90`）与核心引擎换包（`packages/storage`/`packages/kernel`/`@prologue/sdk`）于 CI 运行，**本机不跑全量**。
 
 ### 命令速查
 
 ```bash
-# 全部 workspace 包
+# T0 · 单包构建与单文件单测（编码循环，免全局槽）
+pnpm --filter @molis-ai/molis-work-plugin-goals run build
+node --test tests/goals-example.test.ts
+
+# T1 · 定稿交接（PR 前仅跑 1 次）
+pnpm build
+node scripts/affected-tests.mjs --run
+pnpm health:check
+pnpm boundary:check
+pnpm secrets:check
+pnpm dev:efficiency --hours 24
+
+# 按需全量 workspace / 发布检查（非编码循环命令）
 pnpm workspace:check
 pnpm boundary:test
-pnpm boundary:check
 pnpm workspace:verify
-pnpm workspace:typecheck
-pnpm workspace:build
-
-# 根启动器 + 全部 workspace 包
 pnpm typecheck:all
-pnpm build:all
-
-# 产品回归与发布内容
-pnpm typecheck
-pnpm test
 pnpm package:npm
 ```
 
@@ -223,7 +231,7 @@ pnpm package:npm
 
 ```bash
 pnpm --filter @molis-ai/molis-work-plugin-goals typecheck
-pnpm --filter @molis-ai/molis-work-plugin-goals build
+pnpm --filter @molis-ai/molis-work-plugin-goals run build
 pnpm --filter @molis-ai/molis-work-plugin-runtime typecheck
 pnpm --filter @molis-ai/molis-work-integration-catalog typecheck
 ```
@@ -232,7 +240,7 @@ pnpm --filter @molis-ai/molis-work-integration-catalog typecheck
 
 ### 页面资源体积
 
-改过样式、客户端脚本、插件客户端包、`/desktop/pty-client.js` 或字体，在 `pnpm build` 之后跑 `node scripts/gates/page-assets.mjs --base origin/main`（`pnpm page-assets:check` 默认同样对照 `origin/main`）。第 100 批 `100-2`（决定 58）已将逐字节任务许可替换为统一的路由与总载荷预算表 [`tooling/gates/page-asset-budgets.json`](../tooling/gates/page-asset-budgets.json)（原 `tooling/gates/page-asset-allowances/*.json` 已退役）：
+按需工具，不卡 CI（`113-2`）。改过样式、客户端脚本、插件客户端包、`/desktop/pty-client.js` 或字体，想看体积时在 `pnpm build` 之后跑 `node scripts/gates/page-assets.mjs --base origin/main`（`pnpm page-assets:check` 默认同样对照 `origin/main`），结果写进 PR。第 100 批 `100-2`（决定 58）已将逐字节任务许可替换为统一的路由与总载荷预算表 [`tooling/gates/page-asset-budgets.json`](../tooling/gates/page-asset-budgets.json)（原 `tooling/gates/page-asset-allowances/*.json` 已退役）：
 
 - 按路由/平面总字节校验：`workbench`、`arrival`、`settings`、`pluginFrame`（含 `/assets/molis-work-plugin-frame.js`、`/assets/molis-work-composer.js`、`/desktop/pty-client.js`）、`pluginPacks`（全部 `/assets/molis-work-plugins/*` 与 `/assets/molis-work-pages-editor.js`）与 `fonts`。
 - 每个非字体资源受 `maxSingleAssetBytes` 约束，每个插件包受 `maxPluginAssetBytes` 约束；未在预算表中归类的资源路径会直接失败，确保无遗漏。
@@ -242,9 +250,9 @@ pnpm --filter @molis-ai/molis-work-integration-catalog typecheck
 
 ### 首屏字节
 
-`pnpm build` 后运行 `node scripts/gates/first-screen.mjs --base origin/main`。CI 在合并后的 `gates` 作业中用同一套首屏 HTTP 采样器启动真实临时 Home 与固定项目种子，按[首屏清单](../tooling/gates/first-screen.json)实测到达页（`arrival-empty`）、项目选择（`chooser`）、默认工作台（`workbench-default`）与全部插件工作台（`workbench-all-plugins`）的中英文冷、热真实字节，并与 [`tooling/gates/page-asset-budgets.json`](../tooling/gates/page-asset-budgets.json) 的 `firstScreen` 冷/热上限比对（示例项目 `workbench-demo` 只报告）。任何登记路径返回错误、响应截断或 SSE 首事件超时均失败；预算上限相对 `merge-base` 只许收紧。如有可信 CI 产物则顺带打印相对基点的字节差。
+按需工具，不卡 CI（`113-2`）。`pnpm build` 后运行 `node scripts/gates/first-screen.mjs --base origin/main`：它用首屏 HTTP 采样器启动真实临时 Home 与固定项目种子，按[首屏清单](../tooling/gates/first-screen.json)实测到达页（`arrival-empty`）、项目选择（`chooser`）、默认工作台（`workbench-default`）与全部插件工作台（`workbench-all-plugins`）的中英文冷、热真实字节，并与 [`tooling/gates/page-asset-budgets.json`](../tooling/gates/page-asset-budgets.json) 的 `firstScreen` 冷/热上限比对（示例项目 `workbench-demo` 只报告）。任何登记路径返回错误、响应截断或 SSE 首事件超时均报失败；调高上限在 PR 里写明原因、评审时看。
 
-每批开工前由本批主会话通过独立浏览器做一次防漏核对。构建后运行：
+当改动触及首屏路由、静态资源清单或壳层加载顺序时，按需通过独立浏览器做一次防漏核对（不再要求每批开工前无条件必跑）。构建后运行：
 
 ```sh
 node scripts/machine-slot.mjs run browser --label 'first-screen audit' -- node scripts/first-screen-report.mjs --runs 1 --pages arrival-empty,chooser,workbench-default,workbench-all-plugins,workbench-demo
@@ -254,7 +262,7 @@ node scripts/machine-slot.mjs run browser --label 'first-screen audit' -- node s
 
 ### 推送前扫描密钥
 
-推送前扫描密钥：先 `git fetch origin main`，再跑 `pnpm secrets:check`。它逐个提交扫描本分支相对 `origin/main` 合并基点新增的行（`scripts/check-secrets.mjs`），找 OpenAI/Anthropic key（`sk-…`、`sk-ant-…`）、GitHub 令牌（`ghp_…`、`github_pat_…`）、Slack 令牌、AWS access key（`AKIA…`）、Google API key（`AIza…`）、私钥块、JWT，以及 `api_key`、`secret`、`password`、`token` 这类名字后面带引号、至少 12 位且字母数字混合的字面量（引用、`${…}`、占位符和网址不算）。名字也包括 `secretKey`、`private_key`、`aws_secret_access_key`、`clientKey` 这类以 secret、private、access、client、auth、signing、encryption 开头的 key（单独的 `key` 不算），名字和 `=` 之间可以带类型标注（`const apiKey: string = "…"`）。文件名里带引号、反斜杠、控制字符的文件（git 在 diff 头里会加引号转义）同样会被扫描，日志里的文件名也会把控制字符转义；读 diff 时关掉外部 diff 驱动、textconv 和 diff.noprefix，不受本机 git 配置影响。命中只打印文件、行号、规则和值的前 4 位，不打印整条。CI 里的 Secret scan 任务跑同一条命令（拉取完整历史；PR 取其基线分支，推送 main 取推送前的提交），并且是 `Verify` 的前置；规则本身的测试 `tests/secret-scan.test.ts` 在 CI 的 Package boundaries 任务里跑。
+推送前扫描密钥：先 `git fetch origin main`，再跑 `pnpm secrets:check`。它逐个提交扫描本分支相对 `origin/main` 合并基点新增的行（`scripts/check-secrets.mjs`），找 OpenAI/Anthropic key（`sk-…`、`sk-ant-…`）、GitHub 令牌（`ghp_…`、`github_pat_…`）、Slack 令牌、AWS access key（`AKIA…`）、Google API key（`AIza…`）、私钥块、JWT，以及 `api_key`、`secret`、`password`、`token` 这类名字后面带引号、至少 12 位且字母数字混合的字面量（引用、`${…}`、占位符和网址不算）。名字也包括 `secretKey`、`private_key`、`aws_secret_access_key`、`clientKey` 这类以 secret、private、access、client、auth、signing、encryption 开头的 key（单独的 `key` 不算），名字和 `=` 之间可以带类型标注（`const apiKey: string = "…"`）。文件名里带引号、反斜杠、控制字符的文件（git 在 diff 头里会加引号转义）同样会被扫描，日志里的文件名也会把控制字符转义；读 diff 时关掉外部 diff 驱动、textconv 和 diff.noprefix，不受本机 git 配置影响。命中只打印文件、行号、规则和值的前 4 位，不打印整条。CI 的 `checks` 作业第一步跑同一条命令（拉取完整历史；PR 取其基线分支，合并队列取队列基点，推送 main 取推送前的提交），经 `Verify` 挡合并；规则本身的测试 `tests/secret-scan.test.ts` 在同一作业的「Build product contracts hold」一步里跑。
 
 - 真凭据：不要只在后一个提交里删掉，它已经在历史里；用 rebase 或 squash 从所有提交里去掉，再轮换这把密钥。密钥进 Home 的密钥库或环境变量，代码里只放引用。
 - 已在 main 上的测试数据：把确切值（或一条用 `^…$` 锚定的 `/正则/`）连同理由写进 `tooling/gates/secret-allowlist.txt`，每行一条：`<值>  # 理由`。没有理由的行会让扫描报错退出。不要为让扫描通过去放宽规则。

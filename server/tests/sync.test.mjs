@@ -135,14 +135,15 @@ test('signed reads reuse verified identities until expiry, isolate spaces, and b
   }
   await success('/v1/quota'); // warm schema and Alice's proof
   assert.deepEqual([verifies, issues], [1, 1]);
+  // Writes reuse the isolate's cached baseline check: no per-write schema read.
   await success(path + 'reserve', {namespace, digest, size: bytes.length});
-  assert.deepEqual(ops(), ['first', 'batch']);
+  assert.deepEqual(ops(), ['batch']);
   await success(path + 'chunk' + query, bytes, {method: 'PUT'});
-  assert.deepEqual(ops(), ['first', 'batch', 'put', 'batch']);
+  assert.deepEqual(ops(), ['batch', 'put', 'batch']);
   await success(path + 'chunk' + query, bytes, {method: 'PUT'});
-  assert.deepEqual(ops(), ['first', 'batch']);
+  assert.deepEqual(ops(), ['batch']);
   await success(path + 'complete', {namespace, digest});
-  assert.deepEqual(ops(), ['first', 'batch', 'head', 'batch']);
+  assert.deepEqual(ops(), ['batch', 'head', 'batch']);
   await success(path + 'status' + query);
   assert.deepEqual(ops(), ['batch']);
   const res = await success(path + 'chunk' + query);

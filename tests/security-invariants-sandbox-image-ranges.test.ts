@@ -30,11 +30,12 @@ const CODE = servicesCode({ draw: `
 /** A port the test holds: it answers `inspect` with the current revision and `generate` with the pictures, after `hold` if one is set. */
 async function rig(t: test.TestContext, sizes: readonly number[]) {
   const packages = await codePackageServices(t);
-  let revision = "r1", active = true, pause: Promise<void> | undefined, reached: (() => void) | undefined;
+  let binding = { connection_id: "c1", authorization_id: "grant-1", revision: "r1" };
+  let active = true, pause: Promise<void> | undefined, reached: (() => void) | undefined;
   const generated: string[] = [], delivered: unknown[] = [];
   const port: PluginImageGenerationPort = {
     connections: () => [],
-    inspect: () => ({ connection_id: "c1", available: true, has_key: true, revision }),
+    inspect: () => ({ ...binding, available: true, has_key: true }),
     bind: () => {}, unbind: () => {},
     generate: async () => {
       generated.push("generate"); reached?.(); await pause;
@@ -56,7 +57,7 @@ async function rig(t: test.TestContext, sizes: readonly number[]) {
       const at = new Promise<void>(resolve => { reached = resolve; });
       return { at, open: () => { open(); pause = undefined; reached = undefined; } };
     },
-    revise: (next: string) => { revision = next; },
+    rebind: (id: string, revision: string) => { binding = { connection_id: id, authorization_id: `grant-${revision}`, revision }; },
     stop: () => { active = false; },
   };
 }
@@ -84,10 +85,10 @@ test("BL-918 B27-IMG-04 a picture is delivered only while its call lasts: cancel
   await assert.rejects(pending, code("actions.forbidden"), "revoked");
   // The connection changed under it: the picture is of a connection that is no longer the one bound.
   held = r.hold(); pending = r.draw();
-  await held.at; r.revise("r2"); held.open();
+  await held.at; r.rebind("c2", "r2"); held.open();
   await assert.rejects(pending, code("plugin.image_connection_changed"), "changed connection");
   // Changing it back does not deliver the dropped picture; the next call is a new generation.
-  r.revise("r1");
+  r.rebind("c1", "r1");
   // The installation stopped.
   held = r.hold(); pending = r.draw();
   await held.at; r.stop(); held.open();

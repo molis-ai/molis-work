@@ -484,12 +484,6 @@ test('D1 schema: atomic CAS, owner isolation, idempotency constraint, disabled p
     for(const file of readdirSync('server/migrations').filter(name=>name.endsWith('.sql')).sort()){
       db.exec(readFileSync(join('server/migrations',file),'utf8'));
     }
-    const schemaCheck=db.prepare(readFileSync('server/src/sync/validate_schema.sql','utf8'));
-    const triggers=db.prepare("SELECT name,sql FROM sqlite_master WHERE type='trigger'").all();
-    const guards=Object.fromEntries(triggers.map(row=>[String(row.name),row.sql]));
-    assert.equal(schemaCheck.get(JSON.stringify(guards))?.valid,1);
-    assert.equal(schemaCheck.get(JSON.stringify({...guards,sync_events_commit:'different definition'}))?.valid,0);
-    assert.equal(schemaCheck.get(JSON.stringify({...guards,missing_guard:'missing'}))?.valid,0);
     const ns=syncNamespace(selection);
     db.prepare('INSERT INTO sync_policy VALUES (?,1,?,?)').run('alice','{}',JSON.stringify([ns]));
     const insert=db.prepare("INSERT INTO sync_events(space,namespace,operation,key,base,value,attachments,policy_revision,fingerprint,admission_limit) VALUES (?,?,?,?,?,?,'[]',?,'schema-fixture',4096)");

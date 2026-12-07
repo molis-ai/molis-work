@@ -538,7 +538,6 @@ export class AgentHost implements AgentHostApi {
       role: {
         ...(workspace === "none" ? { workspace: "none" as const } : workspace === "business" ? { workspace: "business" as const } : {}),
         role_id: role.role_id,
-        version: role.version,
         execution,
         ...(actions ? { actions } : {}),
         ...(gateway ? { action_gateway: gateway } : {}),
@@ -557,7 +556,7 @@ export class AgentHost implements AgentHostApi {
       },
     }, { beforeStart, assertBeforeStart, beforeDispatch, assertBeforeDispatch, disposeDispatch, ...(authority.handing ? { handing: authority.handing } : {}),
       ...(workspace === "business" && subagents?.length ? { subagentGateway: subagentExecution(authority, runtimeId,
-        { role_id: role.role_id, role_version: role.version, execution, host_tools: hostTools, character }, request).subagentGateway } : {}),
+        { role_id: role.role_id, execution, host_tools: hostTools, character }, request).subagentGateway } : {}),
       ...(delegation ? { delegation: structuredClone(delegation) } : {}),
       ...(authority.call_id ? { call_id: authority.call_id } : {}), ...(images.length ? { images } : {}) });
     if (widensFrozen(handle, { request, role, execution, workspace, actionRefs, gateway, character, characterSkillIds, childWorkspaces, hostTools, mcp, sources, compaction, skills, replyLocale: authority.reply_language?.locale })) {

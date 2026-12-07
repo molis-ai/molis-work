@@ -115,7 +115,7 @@ pnpm --dir packages/plugin-sdk pack --pack-destination "$plugin_packages_dir"
 插件的启动生命周期与对象各自管理。对象转换按[状态与转换](state-machine.md)处理（状态机为按需自愿申报，运行期仅硬拦越权非法状态转移）。
 
 - **状态与故障隔离**：`installed` → `running` / `disabled` / `crashed` / `quarantined` / `uninstalled`。所有插件统一运行在单一隔离的扩展宿主进程（ExtensionHost）中（密钥、数据库与权限全部留在宿主进程守住 `C-02`）；单个插件启动失败只影响自己，崩溃不会把用户已写好的提示词改写为 `disabled`。
-- **卸载与重装绝不清理已授予的权限（决定 70）**：卸载不删已形成的 Artifact/Signal，并且**无论用户是否勾选清除业务数据，卸载、停用与重装同一个插件 UUID 均绝不清理 `UnifiedPermissionService` 中已授予的长期权限**！一切授权以稳定插件 UUID 为主键**默认长期有效**（跨重启、升级、切分支、卸载重装持续生效），仅用户显式选「仅允许本次」或主动手动撤销（`C-09`，即时停写）才失效；重新安装同一插件包自动沿用既有权限与（若保留数据的）独立分区库，零重复弹窗。
+- **卸载与重装绝不清理已授予的权限（决定 70）**：卸载不删已形成的 Artifact/Signal，并且**无论用户是否勾选清除业务数据，卸载、停用与重装同一个插件 UUID 均绝不清理 `UnifiedPermissionService` 中已授予的长期权限**！一切授权以稳定插件 UUID 为主键**默认长期有效**（跨重启、升级、切分支、卸载重装持续生效），仅用户显式选「仅允许本次」或主动手动撤销（`C-09`，即时停写）才失效；重新安装同一插件包自动沿用既有权限与（若保留数据的）独立分区库，零重复弹窗。插件卸载后，它留下的同意在设置「权限与放行」的「已卸载插件留下的同意」里列出，本人可一次撤回。
 - **不设插件版本号，升级视作安装新插件**：彻底取消插件 SemVer `version`、`upgrade_compatibility`、原地升降级与回滚引擎。发布新版即分配新 UUID、以独立新插件安装并启用全新独立分区库，旧插件与旧库保持原样不破坏；允许新旧插件同名并存（助理调用遇到同名一并返回全部候选由 AI 判断）。仅当新插件确有数据迁移需求时，由新插件声明前代插件 UUID（`supersedes`）并调用平台提供的轻量可选迁移工具（受控只读访问旧插件分库/文件并可选继承旧权限）。[升级与可选迁移](elements.md#版本升级) · [源码树插件开发手册](../../docs/platform/PLUGIN-DEVELOPMENT.md#插件版本升级)
 
 ### 发布前自查（硬门禁与不干涉软指引）
@@ -123,27 +123,77 @@ pnpm --dir packages/plugin-sdk pack --pack-destination "$plugin_packages_dir"
 平台恪守**【不干涉原则】**，运行期只强制守住 `C-01..C-12` 硬安全底线与 `UnifiedPermissionService`（含同域跨能力默认放行），不再干涉插件的行为、决定与表现，不再以 60 秒累计 CPU SIGKILL、3 秒 SQL 强杀、进程组强杀、插件签名仪式或字面风格拦截惩罚插件与用户（决定 70）。发布与打包前请区分两类检查：
 
 - **硬门禁（必过）**：仅限真安全边界（无密钥泄露 `C-02`、无 `..` 路径逃逸 `C-03`、禁 npm 安装脚本、统一单扩展进程与 `srcdoc` 隔离及独立分区库边界 `C-10`）与包体可正常加载启停。
-- **Development guidance.** Choose the Manifest integrations and refresh policies that suit the plugin. Page lists, stream large objects, let CSS handle visual overflow, and support cancellation for long-running work. Check indexing, state transitions, language coverage and reversible edits where relevant. Studio’s planned Advanced Settings carry the author’s preferences into the Builder prompt and isolated sandbox. Build advisories are already available in `warnings`. [Platform integration settings](elements.md#4-plugin-studio-advanced-settings)
+- **Development guidance.** Choose the Manifest integrations and refresh policies that suit the plugin. Page lists, stream large objects, let CSS handle visual overflow, and support cancellation for long-running work. Check indexing, state transitions, language coverage and reversible edits where relevant. Studio’s Advanced Settings carry the author’s preferences into the Builder prompt as soft guidance. Build advisories are already available in `warnings`. [Platform integration settings](elements.md#4-plugin-studio-advanced-settings)
 
 ## 测试
 
-每个测试对应合同、状态转换或真实故障，直接调用生产代码或公共 CLI。下表和构建命令供源码树中的验证使用。
+每个测试对应合同、状态转换或真实故障，直接调用生产代码或公共 CLI。源码树内的插件与模块测试遵循决定 85 的**物理隔离**与 **T0 / T1 / T2 三档纪律**（完整规则见 [并行开发指引](../../docs/system/PARALLEL-DEVELOPMENT.md)）：
+
+### 物理隔离（默认零内置插件内存假宿主）
+
+1. **单插件单测默认使用 `createIsolatedPluginHarness`**：从 `@molis-ai/molis-work-test-kit` 引入 `createIsolatedPluginHarness` 与 `IsolatedHostBoundaryError`，它以 `<5 ms` 在内存中启动，**默认挂载零个无关内置插件**，任何调用未挂载插件或未声明桩的动作都会立刻抛出 `ISOLATED_HOST_CROSS_PLUGIN_DENIED`：
+
+```ts
+import assert from "node:assert/strict";
+import { createIsolatedPluginHarness, IsolatedHostBoundaryError } from "@molis-ai/molis-work-test-kit";
+
+const harness = createIsolatedPluginHarness({
+  plugins: [
+    {
+      id: "plugin-alpha",
+      actions: [alphaCreateView],
+      invoke: async (_ref, input, _caller, runtime) => {
+        runtime.storage.set("item-1", input);
+        runtime.emit("alpha.created", { id: "item-1" });
+        return { id: "item-1" };
+      },
+    },
+  ],
+  stubs: [
+    {
+      view: clockNowView,
+      invoke: () => "2026-12-06T00:00:00Z",
+    },
+  ],
+});
+
+const created = await harness.boundActions.invoke({ capability_id: "alpha.items.create", version: 1 }, { title: "Demo" });
+await assert.rejects(
+  () => harness.boundActions.invoke({ capability_id: "beta.items.list", version: 1 }, {}),
+  (error: unknown) => error instanceof IsolatedHostBoundaryError && error.code === "ISOLATED_HOST_CROSS_PLUGIN_DENIED",
+);
+harness.reset();
+```
+
+2. **严禁单插件单测拉起整机 `local-host` + 全部无关内置插件**：只有真正的跨插件集成或黄金路径浏览器 E2E 才启动宿主；单插件逻辑、状态转换、权限拒绝与持久化全部在隔离夹具中验证。
+3. **禁止跨插件与白盒脆性断言（根治「改 A 崩 B」）**：插件 A 的测试严禁断言插件 B 是否存在、默认内置插件总数、侧栏项数、具体多语文案字面量或私有 CSS/DOM 结构。浏览器 E2E 只覆盖核心黄金路径，使用 `data-testid` 或 ARIA 角色定位，零 `≥500 ms` 硬编码 `sleep`。
+4. **存量重测童子军法则与脆测防滑坡红线**：第 `113` 批之后的任一泳道只要改到某插件，顺手把该插件下仍拉起整机 `local-host` + 全部内置插件的重型单测迁移至 `createIsolatedPluginHarness` 并删除重复测试。若合理改动触发无关的白盒脆性测试（硬编码文案、精确总数、私有 DOM 或无故拉起全量无关插件），当场改写或删除该脆性测试，绝不为迁就脆测试给业务代码打补丁；**防滑坡红线**：严禁借清理脆测之名触碰、放宽或删除任何 `C-01..C-12` 安全拒绝断言或公开合同断言，凡删改脆性测试必须在 PR 说明中逐条列出文件与理由。
+
+### 三档测试纪律（T0 / T1 / T2）
+
+- **T0 · 编码循环（2–10 s，免全局 `machine-slot`）**：单包构建 `pnpm --filter @molis-ai/molis-work-plugin-<id> run build`（或 `tsc --noEmit`）+ 单文件单测 `node --test <单测文件>`（或 `node scripts/run-tests.mjs` 跑 1–3 个显式非浏览器单测文件，走免槽快路径）。编码期严禁跑全仓 `pnpm build`、`scripts/affected-tests.mjs`、`pnpm health:check` 或多文件大套件。
+- **T1 · 提 PR 定稿前（仅跑 1 次，2–3 min；评审阻断项批量修完后再跑 1 次）**：`pnpm build` + `node scripts/affected-tests.mjs --run` + `pnpm health:check` + `pnpm boundary:check` + `pnpm secrets:check`。
+- **T2 · 全量 `full-suite`（仅 CI，日常插件 PR 不跑）**：仅在夜间 `main`、阶段关口（`57`/`76`/`90`）与核心引擎换包（`packages/storage`/`packages/kernel`/`@prologue/sdk`）于 CI 运行，本机不跑全量。
+- **效率自检三节点（`pnpm dev:efficiency`）**：① **会话中段脉检**（约每 30 分钟 / 25 次工具调用，或连续 2 次测试/CI 失败后）跑 `pnpm dev:efficiency --hours 4`，命中 `TEST_SPAM`、`BUILD_SPAM`、`CI_POLL_LOOP`、`GIT_CHURN`、`COORD_SPAM` 或 `NON_DEV_RATIO_HIGH > 40%` 立即停下纠偏（切回 T0 单文件 `node --test`、改用 `createIsolatedPluginHarness`、切栈式分支或删改脆性测试）；② **PR 定稿 T1 交接**跑 1 次 `pnpm dev:efficiency --hours 24` 并记录任何红灯及纠偏动作；③ **每周 / 阶段关口（`57`/`76`/`90`）**跑 `pnpm dev:efficiency --hours 168`，保持非开发空转 `< 30%`。
+
+下表供源码树中的专项集成与包体校验参考：
 
 | 路径 | 测什么 |
 | --- | --- |
+| `tests/<plugin>-*.test.ts` | 该插件隔离单测（默认 `createIsolatedPluginHarness`）与定向路由/UI/MCP 校验 |
 | `tests/plugin-sample.e2e.test.ts` | CLI create、SDK tarball、两进程 poll、权限、目录边界 |
 | `tests/plugin-package.test.ts` | 包体结构校验与路径穿越拒绝 |
-| `tests/<plugin>-plugin.test.ts` | 该插件 HTTP/UI/MCP |
-| `tests/plugin-declarative-mounting.test.ts` | 插件切换 / 常驻（island）/ 内置插件名单 |
-| `tests/creative-tools-plugins.test.ts` | 市场分类与工具插件名单 |
+| `tests/plugin-declarative-mounting.test.ts` | 声明式挂载 / 常驻（island）协议 |
+| `tests/creative-tools-plugins.test.ts` | 市场分类声明协议 |
 | `tests/uninstall.test.ts` | `{home}` 下的私人库（`libraries/<plugin_uuid>.db`）与清除 |
 | `tests/list-silent-refresh.test.ts` | 有列表时的 factory / `loadList` |
 | `node scripts/workspace-packages.mjs` | 包名、依赖、contracts export、README/tsconfig/index |
-| 本机浏览器 | 改了可见 UI 之后 |
+| 本机浏览器 | 改了可见 UI 之后（仅跑受影响的黄金路径 E2E） |
 
-构建后：
+单包构建后执行 T0 单测示例：
 
 ```bash
+pnpm --filter @molis-ai/molis-work-plugin-<id> run build
 node --import tsx --test tests/plugin-sample.e2e.test.ts tests/plugin-package.test.ts
 ```
 

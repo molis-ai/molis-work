@@ -39,11 +39,14 @@ const median = (numbers) => {
   return sorted[Math.floor(sorted.length / 2)];
 };
 
-/** Product runs its browser phase before the rest. */
+/**
+ * Product runs its browser phase before the rest. A file that runs alone (its own `// @runs-alone:` header, read by
+ * scripts/ci-product-subset/plan.mjs) fills every slot of the runner while it runs, so its seconds add up one after another.
+ */
 function separateCompletion(load, { jobs, browserJobs }) {
   const browsers = Math.max(load.browser / browserJobs, load.longestBrowser);
-  const others = Math.max((load.total - load.browser) / jobs, load.longestOther);
-  return browsers + others;
+  const others = Math.max((load.total - load.browser - load.alone) / jobs, load.longestOther);
+  return browsers + load.alone + others;
 }
 
 export const nextRunnableTest = (waiting, browsers, browserJobs) =>
@@ -74,10 +77,12 @@ function mixedCompletion(entries, last, { jobs, browserJobs }) {
 }
 
 /** Deterministic LPT allocation; only the committed table decides ownership, never a runner's private cache. */
-export function planShards(items, { count, jobs = 1, browserJobs = 1, separateBrowser = false }, weights = {}, fileOf = (item) => item, browserOf = () => false) {
+// `aloneOf` (only with `separateBrowser`, the product subset's layout) says which items run with no other file beside them.
+export function planShards(items, { count, jobs = 1, browserJobs = 1, separateBrowser = false, aloneOf = () => false }, weights = {}, fileOf = (item) => item, browserOf = () => false) {
   const entries = items.map((item, position) => {
     const file = fileOf(item);
-    return { item, position, file, browser: browserOf(item), weight: weights[file] };
+    const browser = browserOf(item);
+    return { item, position, file, browser, alone: separateBrowser && !browser && aloneOf(item) === true, weight: weights[file] };
   });
   const knownOf = (subset) => subset.map((entry) => entry.weight).filter((seconds) => Number.isFinite(seconds) && seconds > 0);
   const unknownAll = median(knownOf(entries));
@@ -87,15 +92,15 @@ export function planShards(items, { count, jobs = 1, browserJobs = 1, separateBr
   const unknownOther = knownOther.length ? median(knownOther) : unknownAll;
   const order = entries.map((entry) => ({ ...entry, seconds: entry.weight ?? (entry.browser ? unknownBrowser : unknownOther) }))
     .sort((a, b) => b.seconds - a.seconds || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
-  const loads = Array.from({ length: count }, () => ({ total: 0, browser: 0, longestBrowser: 0, longestOther: 0, seconds: 0, files: 0 }));
+  const loads = Array.from({ length: count }, () => ({ total: 0, browser: 0, alone: 0, longestBrowser: 0, longestOther: 0, seconds: 0, files: 0 }));
   const schedules = Array.from({ length: count }, () => []);
   const assigned = new Map();
   const capacity = { jobs, browserJobs: Math.min(jobs, browserJobs), separateBrowser };
   for (const entry of order) {
-    const { position, seconds, browser } = entry;
+    const { position, seconds, browser, alone } = entry;
     const candidates = loads.map((load, shard) => {
-      const next = { ...load, total: load.total + seconds, browser: load.browser + (browser ? seconds : 0), files: load.files + 1,
-        longestBrowser: Math.max(load.longestBrowser, browser ? seconds : 0), longestOther: Math.max(load.longestOther, browser ? 0 : seconds) };
+      const next = { ...load, total: load.total + seconds, browser: load.browser + (browser ? seconds : 0), alone: load.alone + (alone ? seconds : 0), files: load.files + 1,
+        longestBrowser: Math.max(load.longestBrowser, browser ? seconds : 0), longestOther: Math.max(load.longestOther, browser || alone ? 0 : seconds) };
       next.seconds = jobs === 1 ? next.total : separateBrowser ? separateCompletion(next, capacity) : mixedCompletion(schedules[shard], entry, capacity);
       return next;
     });

@@ -34,24 +34,22 @@ export const ASSISTANT_AGENT: AgentManifest = {
   // (25–33k with its capability lookups) paid for a compaction it did not need.
   compaction: { prompt_id: "assistant-compaction", above_tokens: 48_000 },
   ending_review: { prompt_id: "assistant-ending-review" },
-  // A round freezes the current role and tools together. 2: `BUSINESS_HOST_TOOLS` dropped acknowledge-inputs and added
-  // board-open, board-plan and board-revise (#2536). A subagent's version names its own prompt's version, so it stays.
-  roles: [{ role_id: "thread-reply", version: 1, name: "评论中的个人助理", workspace: "business", execution: "read-only", prompts: ["assistant-thread"], host_tools: [] }, {
-    role_id: ASSISTANT_ROLE_ID, version: 2, name: "个人工作助理", workspace: "business", execution: "operate",
+  roles: [{ role_id: "thread-reply", name: "评论中的个人助理", workspace: "business", execution: "read-only", prompts: ["assistant-thread"], host_tools: [] }, {
+    role_id: ASSISTANT_ROLE_ID, name: "个人工作助理", workspace: "business", execution: "operate",
     prompts: ["assistant-base", "assistant-work"], host_tools: [...BUSINESS_HOST_TOOLS, ...BUSINESS_SUBAGENT_HOST_TOOLS],
   }, {
     // A report of a task no conversation started (specs/work-line contract-design §9): read-only execution (queries only,
     // a browser only looked at), no host tools, and only the base prompt (no delegate/memory tool hints).
-    role_id: ASSISTANT_REPORT_ROLE_ID, version: 2, name: "后台任务的汇报", workspace: "business", execution: "read-only",
+    role_id: ASSISTANT_REPORT_ROLE_ID, name: "后台任务的汇报", workspace: "business", execution: "read-only",
     prompts: ["assistant-base"], host_tools: [],
   }, {
     // Delegating one level deep, and keeping or forgetting on the person's words, are the Host's checks on the work itself
     // (`assistant-delegation.ts`, `assistant-memory-tools.ts`); this role carries only what being delegated means for the reply.
-    role_id: ASSISTANT_DELEGATED_ROLE_ID, version: 2, name: "委派的子任务", workspace: "business", execution: "operate",
+    role_id: ASSISTANT_DELEGATED_ROLE_ID, name: "委派的子任务", workspace: "business", execution: "operate",
     prompts: ["assistant-base", "assistant-delegated"], host_tools: [...BUSINESS_HOST_TOOLS],
   }],
   subagents: { parent_role_ids: [ASSISTANT_ROLE_ID], roles: [
-    { role_id: ASSISTANT_DELEGATED_ROLE_ID, version: 2, name: "委派的子任务", execution: "operate", host_tools: [...BUSINESS_HOST_TOOLS] },
+    { role_id: ASSISTANT_DELEGATED_ROLE_ID, name: "委派的子任务", execution: "operate", host_tools: [...BUSINESS_HOST_TOOLS] },
   ] },
   // The Host freezes the chosen Character version in the work's own scope.
   characters: { selection: "optional-role", scope: "owner", role_ids: [ASSISTANT_ROLE_ID, ASSISTANT_DELEGATED_ROLE_ID] },

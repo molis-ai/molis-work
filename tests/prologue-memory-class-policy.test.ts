@@ -56,7 +56,7 @@ async function fixture(t: { after(fn: () => Promise<void>): void }) {
   const recipe = async () => { const memory = await service.forRun(caller, { query: "Release checklist" }); assert.ok(memory); return memory; };
   const run = async (memory: AgentRecalledMemory, beforeDispatch?: () => void | Promise<void>) => {
     const handle = await adapter.start({ ...owner, session, workspace: "none", role_id: "reader", task: "Release checklist", history: "digest",
-      role: { role_id: "reader", version: 1, workspace: "none", execution: "read-only", host_tools: [], prompts: [], memory } }, { beforeDispatch });
+      role: { role_id: "reader", workspace: "none", execution: "read-only", host_tools: [], prompts: [], memory } }, { beforeDispatch });
     return finish(handle);
   };
   const finish = async (handle: AgentRunHandle) => {

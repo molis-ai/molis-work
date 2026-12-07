@@ -31,7 +31,7 @@ const question: AgentPendingQuestion = { pending_id: "p1", kind: "plan-choice", 
 
 const run = (run_id: string, phase: AgentRunView["phase"], extra: Partial<AgentRunView> = {}): AgentRunView => ({
   ref: { session_id: "sdk", run_id }, phase, started_at: "2026-10-23T00:00:00Z", ended_at: phase === "awaiting-input" ? null : "2026-10-23T00:01:00Z",
-  frozen: { role_id: "builder", role_version: 1, execution: "read-only", model_id: "fixture-model", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null, action_tools: [reference] },
+  frozen: { role_id: "builder", execution: "read-only", model_id: "fixture-model", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null, action_tools: [reference] },
   turns: [{ turn_id: `${run_id}-0`, kind: "user", text: "fix it", at: null }], activity: [], usage: { tokens: { input: 0, output: 0 } }, awaiting_input: [], ...extra,
 } as AgentRunView);
 

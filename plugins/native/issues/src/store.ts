@@ -1,5 +1,6 @@
 import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabase, PluginDatabaseReader, PluginSqlRow, PluginSqlValue } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { validateIssueImages, type IssueImage } from "./images.js";
 export { ISSUES_DATABASE } from "./database.js";
 export type { IssueImage } from "./images.js";
@@ -20,10 +21,8 @@ export interface Issue extends IssueSummary { images: IssueImage[] }
 export interface IssueCreate { title: string; type: IssueType; description: string; images?: IssueImage[] }
 export interface IssueUpdate { id: string; expected_version: number; title?: string; type?: IssueType; description?: string; images?: IssueImage[] }
 export interface IssueDelete { id: string; expected_version: number }
-export interface IssueCursor { created_at: string; id: string }
-export interface IssueList { type?: IssueType; limit?: number; cursor?: IssueCursor }
-export interface IssueListResult { items: IssueSummary[]; next_cursor: IssueCursor | null }
-
+export interface IssueList extends PageRequest { readonly type?: IssueType; readonly id?: string }
+export type IssueListResult = Page<IssueSummary>;
 
 function decode(row: PluginSqlRow): IssueSummary {
   return { id: String(row.id), title: String(row.title), type: row.type as IssueType, description: String(row.description),
@@ -57,18 +56,23 @@ export class IssueStore {
   }
   list(input: IssueList): IssueListResult {
     fields({ type: input.type });
-    const limit = input.limit ?? 50;
+    const limit = input.page_size ?? 50;
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new ActionError("actions.input_invalid", "每页数量必须是 1 到 100");
     const clauses = ["submitter_id = ?"], parameters: PluginSqlValue[] = [this.owner];
     if (input.type) { clauses.push("type = ?"); parameters.push(input.type); }
-    if (input.cursor) {
-      text(input.cursor.created_at, "分页时间", 40, true); text(input.cursor.id, "分页 ID", 100, true);
-      clauses.push("(created_at < ? OR (created_at = ? AND id < ?))"); parameters.push(input.cursor.created_at, input.cursor.created_at, input.cursor.id);
+    if (input.id !== undefined) { text(input.id, "问题 ID", 100, true); clauses.push("id = ?"); parameters.push(input.id); }
+    if (input.cursor != null) {
+      let key: unknown;
+      try { key = JSON.parse(input.cursor); } catch { throw new ActionError("actions.input_invalid", "分页位置无效"); }
+      if (!Array.isArray(key) || key.length !== 2 || typeof key[0] !== "string" || !key[0].trim()) throw new ActionError("actions.input_invalid", "分页位置无效");
+      const [createdAt, issueId] = key;
+      text(issueId, "分页 ID", 100, true);
+      clauses.push("(created_at, id) < (?, ?)"); parameters.push(createdAt, issueId);
     }
     const rows = this.db.all(`SELECT id,title,type,description,context_json,submitter_id,entered_via,created_at,updated_at,version,
       json_array_length(images_json) AS image_count FROM issues WHERE ${clauses.join(" AND ")} ORDER BY created_at DESC,id DESC LIMIT ?`, [...parameters, limit + 1]).map(decode);
     const items = rows.slice(0, limit), last = items.at(-1);
-    return { items, next_cursor: rows.length > limit && last ? { created_at: last.created_at, id: last.id } : null };
+    return { items, next_cursor: rows.length > limit && last ? JSON.stringify([last.created_at, last.id]) : null };
   }
   /** `capture.named`: the title and type came from Issue's own model call, so the list says it was named for the person. */
   async create(input: IssueCreate, caller: ActionExecutionContext, capture?: { id: string; validate: () => void; named?: boolean }): Promise<Issue> {

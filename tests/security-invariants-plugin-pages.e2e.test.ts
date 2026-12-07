@@ -164,7 +164,7 @@ test("WBR-24 S-47 a page link opens another project's home and nothing else of i
   assert.ok(Date.now() - Number(await evaluate<string>("sessionStorage.getItem('molis-work:page-project-jump')")) < 60_000, "the jump is recorded, so a second one within half a second is refused");
 });
 
-test("SYS-15-F1 SYS-15-F2 desktop search releases only the file selected by a trusted click, then opens its owned copy", { timeout: 60_000 }, async t => {
+test("SYS-15-F1 SYS-15-F2 BLIND-07 desktop search releases only the file selected by a trusted click, then opens its owned copy", { timeout: 60_000 }, async t => {
   const browser = await openGoalBrowser(t, "seeded", undefined, null); if (!browser) return;
   const child = await pluginFrameBrowser(t, browser, "shelf");
   // The IPC adapter is simulated; the opaque page, trusted picker, authorization and Shelf import are production paths.
@@ -190,6 +190,8 @@ test("SYS-15-F1 SYS-15-F2 desktop search releases only the file selected by a tr
   };
   await find();
   assert.equal(await child.evaluate("document.body.textContent.includes('/private/source')"), false, "search paths never enter the child");
+  await browser.evaluate("document.querySelector('[data-native-file-browse]').click()");
+  assert.equal(await browser.evaluate("nativeCalls.filter(call=>call.name==='platform_choose_file').length"), 0, "BLIND-07: a synthetic click does not open the system file chooser");
   await browser.evaluate("document.querySelector('[data-native-file-choice]').click()");
   assert.equal(await browser.evaluate("nativeCalls.filter(call=>call.name==='platform_read_selected_file').length"), 0, "a synthetic selection does not read bytes");
   await browser.click("[data-native-file-choice]");
@@ -495,6 +497,10 @@ test("C-04 D-19 a real workbench paste lets Shelf read the chosen local page thr
   assert.equal(await browser.evaluate(`document.querySelector('${prompt} input').value`), "");
   // Route keyboard input back to the workbench after the pointer was used inside the opaque frame.
   await browser.click(prompt + " input");
+  // That click gives this side document's window the focus, and the side hands the focus to its plugin frame in the task after
+  // (navigation.ts). The field the person clicked keeps it: in the task after that handoff, the text still goes into the field.
+  assert.equal(await browser.evaluate(`(dispatchEvent(new Event('focus')), new Promise(resolve => setTimeout(() =>
+    resolve(document.hasFocus() && document.activeElement === document.querySelector('${prompt} input')))))`), true);
   await browser.command("Input.insertText", { text: url }, browser.sessionId);
   await browser.click(prompt + " button[type=submit]");
   await child.waitFor("[...document.querySelectorAll('.shelf-name')].some(row => row.textContent.includes('Company handbook D19'))");

@@ -108,7 +108,7 @@ test("RAC-116: learning enqueue refusal stays observable and private while the c
       const originalRef = { session_id: session.session_id, input_id: original.input_id, version: 1 as const };
       const run = await adapter.start({ ...owner, session, task: text, workspace: "none", role_id: "assistant",
         original_input: original,
-        role: { role_id: "assistant", workspace: "none", version: 1, execution: "read-only", prompts: [], host_tools: [],
+        role: { role_id: "assistant", workspace: "none", execution: "read-only", prompts: [], host_tools: [],
           memory: await service.memory.memoryForRound(store.get(LOCAL_PERSON_ACTOR_ID, work.work_id), text) } });
       store.addRound(work.work_id, { run_id: run.ref.run_id, text, materials: [], context: null, started_at: new Date().toISOString() });
       await until(async () => (await service.list()).find(item => item.work_id === work.work_id)?.state, state => state === "running", "real work running before completion");
@@ -210,7 +210,7 @@ async function questionnaire(t: TestContext, f: Awaited<ReturnType<typeof httpFi
   const work = f.store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: PRIVATE_TEXT, scope: { kind: "personal" }, origin: null });
   f.store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { session_id: session.session_id });
   const run = await adapter.start({ ...owner, session, task: PRIVATE_TEXT, workspace: "business", role_id: "assistant",
-    role: { role_id: "assistant", workspace: "business", version: 1, execution: "operate", prompts: [], host_tools: ["ask-user"] } });
+    role: { role_id: "assistant", workspace: "business", execution: "operate", prompts: [], host_tools: ["ask-user"] } });
   f.store.addRound(work.work_id, { run_id: run.ref.run_id, text: PRIVATE_TEXT, materials: [], context: null, started_at: new Date().toISOString() });
   const running = adapter;
   const waiting = await until(() => running.read(run.ref), value => value.awaiting_input.some(item => item.answerable), "real SDK questionnaire");

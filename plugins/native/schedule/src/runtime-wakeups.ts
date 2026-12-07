@@ -27,14 +27,14 @@ function notificationTitle(title: string): string {
 }
 
 /**
- * Tells Schedule's open pages that what they show may have changed (PG-061): they read again, without marking a task read. A call
- * cancelled or stripped of its authority meanwhile tells nothing; after the activation stops the platform drops the hint.
+ * Tells Schedule's open pages, and the other surfaces in `target`, that a wakeup the Host will not report changed what they show (it
+ * threw after writing why). A call cancelled or stripped of its authority meanwhile tells nothing (C-09).
  */
-export function tellOpenPages(ui: Pick<PluginHostServices["ui"], "invalidate">, caller: Pick<ActionExecutionContext, "signal" | "assert_authority_current">, target?: InvalidateTarget): void {
+export function tellOpenPages(ui: Pick<PluginHostServices["ui"], "invalidate">, caller: Pick<ActionExecutionContext, "signal" | "assert_authority_current">, target: InvalidateTarget): void {
   if (caller.signal?.aborted) return;
   try { caller.assert_authority_current?.(); } catch { return; }
   // Telling pages is a courtesy after the work is done: a plugin being stopped cannot be told, and that never replaces the result.
-  try { ui.invalidate(target); } catch { /* the pages read again on their own */ }
+  try { ui.invalidate(target); } catch { /* the wakeup's own failure stays its result */ }
 }
 
 /**
@@ -69,7 +69,7 @@ export async function scheduleRuntimeWakeup(services: PluginHostServices, runtim
     return handleScheduleTaskWakeup(runtime.db, input.object_ref, scheduledTaskRunner(services.agents, grants), undefined, control, write, async turn => {
       const delivered = turn.kind === "assistant";
       // The round's answer, or the sentence that it did not run and why, is written; the open pages are told once this wakeup
-      // ends, after the round is reported (createSchedulePlugin, 96-2).
+      // ends, after the round is reported (by the Host on success, createSchedulePlugin on failure, 96-2).
       await services.actions?.invoke(observationActions.report, { facts: [{
         fact: "4bf2ba62-9fbf-4992-afb8-a439d8224336.task_turn", stage: delivered ? "completed" : "executed", outcome: delivered ? "succeeded" : "failed",
         occurred_at: turn.created_at, work: { work_ref: turn.turn_id }, subjects: [{ kind: "schedule_task", id: turn.task_id }],

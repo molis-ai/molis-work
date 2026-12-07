@@ -1,6 +1,6 @@
 import { measureGiantUnits } from "./giant-units.mjs";
 // Package inventory (docs/system/PACKAGE-BOUNDARIES.md, 现行包清单): one row per workspace package, measured from the code
-// and kept true by a gate. The gate is wired into check-health-gates.mjs (an absolute rule, no merge-base comparison).
+// an on-demand tool since 113-2 (`--table` prints the rows, `--check` reports a disagreement); no CI gate runs it.
 //
 //   node scripts/gates/package-inventory.mjs --table [--root <dir>]   print the table rows measured from the code
 //   node scripts/gates/package-inventory.mjs --check [--root <dir>]   check the committed table against the code
@@ -36,7 +36,7 @@ export const DEPTHS = ["深", "中", "浅"];
 export const REVIEWS = ["待审", "已审"];
 
 // ---- what is measured --------------------------------------------------------------------------------------------------
-// Same definition of a source file as `isSource` in giant-units.mjs (also used by check-health-gates.mjs): TypeScript that is not a declaration,
+// Same definition of a source file as `isSource` in giant-units.mjs (also used by check-health-gates.mjs for the table-owner guardrail): TypeScript that is not a declaration,
 // a test or a fixture. The table counts the ones under `<package>/src/`; the import graph looks at the whole package.
 const isCode = (file) => /\.(ts|mts)$/.test(file) && !file.endsWith(".d.ts")
   && !/(^|\/)(tests?|dist|node_modules|fixtures)\//.test(file) && !/\.test\.(ts|mts)$/.test(file);

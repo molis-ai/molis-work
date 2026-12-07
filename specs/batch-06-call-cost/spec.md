@@ -55,7 +55,7 @@
 | 侧栏缺来源、类型、编号（各） | 1 | 0 | 1 | 1 | 4 | 10 |
 | 同项目两个 Goal 窗格并发 | 10 | 0 | 6 | 0 | 70 | 68 |
 
-以 `MOLIS_WORK_CALL_BUDGET_REPORT=1` 运行预算测试可重打报告，CI 始终比较 [预算](../../tooling/gates/call-budget.json)。
+以 `MOLIS_WORK_CALL_BUDGET_REPORT=1` 运行预算测试可重打报告，当时 CI 比较原预算文件（`tooling/gates/call-budget.json`，已随 `113-2` 删除）。
 
 （`113-2` G2 起）预算不再对照 merge-base 只许下降，许可目录 `call-budget-allowances/` 与门禁 `scripts/gates/call-budget.mjs` 已退役；`tooling/gates/call-budget.json` 留作测试实测的参考值，合理增长随改动直接改、过评审。
 

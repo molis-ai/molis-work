@@ -39,7 +39,7 @@ test('S-116 PCSYNC-15/22/23 actual Coding sessions and complete saved plans cros
  t.after(()=>adapter.close());
  const runtime=await adapter.createSession({...identity,workspace:'business',title:'Actual saved SDK conversation'});
  await source.setRuntimeSession(noEffect,project.project_id,'saved-session-0',runtime.session_id,'2026-10-19T00:01:00Z');
- const role={role_id:'reader',version:1,workspace:'business',execution:'read-only',prompts:[],host_tools:[]};
+ const role={role_id:'reader',workspace:'business',execution:'read-only',prompts:[],host_tools:[]};
  for(const task of ['Original complete request','Follow-up — 后续问题']){
   const handle=await adapter.start({...identity,workspace:'business',session:runtime,role_id:'reader',role,task}),deadline=Date.now()+15000;
   for(;;){const run=await adapter.read(handle.ref);if(['completed','failed','stopped','cancelled'].includes(run.phase)){assert.equal(run.phase,'completed');break;}assert.ok(Date.now()<deadline);await new Promise(resolve=>setTimeout(resolve,5));}

@@ -22,6 +22,7 @@ type Command = (page: TodoPage, button: HTMLButtonElement) => Promise<boolean>;
 const listControls: Command = async (page, button) => {
   const { state, el } = page;
   const data = button.dataset;
+  if (button.matches("[data-todo-more]")) { await page.loadList(undefined, true); return true; }
   if (button.matches("[data-todo-view]")) { state.view = data.todoView ?? "today"; state.picked.clear(); await page.load(); return true; }
   if (button.matches("[data-todo-quick-drop]")) { state.dropped.add(data.todoQuickDrop ?? ""); page.renderQuick(); el.quickInput.focus(); return true; }
   if (button.matches("[data-todo-note-view]") && state.noteView) {
@@ -29,9 +30,18 @@ const listControls: Command = async (page, button) => {
     state.noteView = null;
     el.viewButton.hidden = true;
     state.view = target.key;
+    state.query = el.search.value = "";
     state.picked.clear();
     await page.load();
-    arrive(el.rowsEl.querySelector<HTMLElement>(`[data-todo-row="${target.id}"]`));
+    const query = state.query;
+    while (state.view === target.key && state.query === query && state.listCursor && !state.items.some(item => item.id === target.id)) {
+      const previous = state.listCursor;
+      await page.loadList(undefined, true);
+      if (state.listCursor === previous) break;
+    }
+    const row = el.rowsEl.querySelector<HTMLElement>(`[data-todo-row="${target.id}"]`);
+    row?.scrollIntoView({ block: "nearest" });
+    arrive(row);
     return true;
   }
   if (button.matches("[data-todo-undo]") && state.undo) {
@@ -127,12 +137,10 @@ const detailControls: Command = async (page, button) => {
   if (button.matches("[data-todo-delegate]") && state.selected) {
     const going = state.works.find((work) => !["completed", "failed", "stopped"].includes(work.state));
     page.tellAssistant("delegate", state.selected, { materials: [page.material(state.selected)], ...(going ? { work_id: going.work_id } : {}) });
-    page.watchWorks();
     return true;
   }
   if (button.matches("[data-todo-continue-work]") && state.selected) {
     page.tellAssistant("delegate", state.selected, { materials: [page.material(state.selected)], work_id: data.todoContinueWork });
-    page.watchWorks();
     return true;
   }
   if (button.matches("[data-todo-back]")) { await page.closeDetail(); return true; }
@@ -149,6 +157,7 @@ const editorControls: Command = async (page, button) => {
     if (data.todoStatus !== current.status) await page.setStatus(current.id, data.todoStatus ?? "open");
     return true;
   }
+  if (button.matches("[data-todo-history-more]")) { await page.moreHistory(); return true; }
   if (button.matches("[data-todo-revert]")) {
     const payload = await page.request<RevertPayload>("POST", "/revert", { change_id: data.todoRevert });
     await page.load();

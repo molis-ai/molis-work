@@ -320,7 +320,7 @@ test("SKC-03: a sandbox or other package is not read as a content package", () =
 // ---- methods and agent.skills differ only in what they may write ---------------------------------------------------------------
 
 test("a plugin's own Agent may not write applies_to, user_invocable or argument_hint", () => {
-  const agent = { roles: [{ role_id: "writer", version: 1, name: "Writer", workspace: "none" }], prompts: [{ prompt_id: "writer", version: 1 }],
+  const agent = { roles: [{ role_id: "writer", name: "Writer", workspace: "none" }], prompts: [{ prompt_id: "writer", version: 1 }],
     skills: [{ skill_id: "draft", version: 1, name: "Draft", summary: "Draft it", tools: ["read"], applies_to: "coding", user_invocable: false, argument_hint: "x" }] };
   const problems = refused(() => parsePluginManifest(declarationManifest({ agent })));
   // Each problem points at the Skill, as a method's does (contract-design §4.2), not only its words.
@@ -339,7 +339,7 @@ test("a plugin's own Agent may not write applies_to, user_invocable or argument_
 test("SKC-03 SKC-06: a plugin's own Agent Skill and a method it offers other Agents may not share one id (capability-pack contract-design §2.2)", () => {
   // A plugin's own round reads its own Skills without the catalog's three states: under a shared id it would read, as its own, a method
   // the person keeps off or manual in the catalog. So the Manifest is refused, pointing at that id.
-  const agent = { roles: [{ role_id: "writer", version: 1, name: "Writer", workspace: "none" }], prompts: [{ prompt_id: "writer", version: 1 }],
+  const agent = { roles: [{ role_id: "writer", name: "Writer", workspace: "none" }], prompts: [{ prompt_id: "writer", version: 1 }],
     skills: [{ skill_id: "draft", version: 1, name: "Draft", summary: "Draft it", tools: ["read"] }] };
   const method = { skill_id: "draft", version: 1, name: "Draft", summary: "Draft it", tools: [], description: "要起草时用。", applies_to: "both" };
   const problems = refused(() => parsePluginManifest(declarationManifest({ agent, methods: [method] })));

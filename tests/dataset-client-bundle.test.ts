@@ -44,7 +44,7 @@ test("RAC-151 the Dataset page's client is typed browser code bundled by esbuild
   assert.equal(pkg.devDependencies?.esbuild, root.devDependencies.esbuild, "esbuild is the package's own dev dependency, at the root's version");
   assert.doesNotThrow(() => new Function(`return ${DATASET_CLIENT_FACTORY_SCRIPT}`), "the bundle is a function expression");
   assert.match(DATASET_CLIENT_FACTORY_SCRIPT, /^\(host\) => \{/u);
-  for (const mark of ["data-assistant-context", "molis:placement-result", "molis:placement-changed", "molis-work:model-ready", "dataset.save.saved", "dataset.conflict"]) {
+  for (const mark of ["data-assistant-context", "molis:placement-result", "molis:placement-changed", "molis-work:model-ready", "onRefresh", "dataset.save.saved", "dataset.conflict"]) {
     assert.ok(DATASET_CLIENT_FACTORY_SCRIPT.includes(mark), `the bundle carries ${mark}`);
   }
   assert.doesNotMatch(DATASET_CLIENT_FACTORY_SCRIPT, /molisWorkControlHeaders|2c190cf4-acdf-4090-b805-ddfbc6327da3/u, "requests go through molisWorkRequest and the plugin id comes from the host");

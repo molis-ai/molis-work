@@ -30,7 +30,7 @@ test("委派与交付走会话间的信：只由对应一方推进，发送即�
     history: envelope.history.map((one: any) => ({ event: one.event, state: one.state, at_ms: one.atMs, ...(one.by ? { by: one.by } : {}), ...(one.note ? { note: one.note } : {}),
       ...(one.attachments?.length ? { attachments: one.attachments } : {}), ...(one.late ? { late: true } : {}) })), hops: envelope.hops });
   const view = (ref: { session_id: string; run_id: string }) => ({ ref, phase: "completed", started_at: at, ended_at: at,
-    frozen: { role_id: "builder", role_version: 1, execution: "workspace-write", model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null, directory: { canonical_path: root, realpath_verified: true } },
+    frozen: { role_id: "builder", execution: "workspace-write", model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null, directory: { canonical_path: root, realpath_verified: true } },
     turns: [{ turn_id: "u", kind: "user", text: "补测试", at }, { turn_id: "a", kind: "assistant", text: "三个测试已补，全部通过。", at }],
     activity: [], usage: { tokens: { input: 10, output: 5 } }, awaiting_input: [], command_outputs: [] });
   const agentHost = { async invoke<Input, Output>(definition: { capability_id: string }, args: Input): Promise<Output> {

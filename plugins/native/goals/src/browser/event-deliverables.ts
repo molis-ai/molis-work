@@ -1,3 +1,4 @@
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { GOALS_PLUGIN_API } from "../plugin-api.js";
 import type { Route } from "./types.js";
 
@@ -27,11 +28,26 @@ export function eventDeliverables(host: { readonly route: Route; readonly goalId
     else list.textContent = globalThis.t.text("goals.event-document-deliverables.loading-artifacts");
     try {
       const read = <T>(path: string) => molisWorkRequest<T>(route(path), { fallback: globalThis.t.text("goals.event-document-deliverables.deliverable-list-could-not-be-read-check-again") });
-      const [library, current] = await Promise.all([read<{ versions?: LibraryVersion[] }>("/api/artifacts/versions"),
-        read<{ deliverables?: RecordedDeliverable[]; candidates?: PinCandidate[] }>(GOALS_PLUGIN_API + "/goals/" + encodeURIComponent(currentGoal) + "/deliverables")]);
+      const readPages = async <T>(kind: "deliverables" | "candidates") => {
+        const rows: T[] = [];
+        let cursor: string | null = null;
+        do {
+          const query = new URLSearchParams();
+          if (kind === "candidates") query.set("kind", kind);
+          if (cursor !== null) query.set("cursor", cursor);
+          const path = GOALS_PLUGIN_API + "/goals/" + encodeURIComponent(currentGoal) + "/deliverables";
+          const page: Page<T> = await read<Page<T>>(query.size ? path + "?" + query : path);
+          if (goalId() !== currentGoal || !form.isConnected) return [];
+          for (const item of page.items) rows.push(item);
+          cursor = page.next_cursor;
+        } while (cursor !== null);
+        return rows;
+      };
+      const [library, recorded, candidates] = await Promise.all([read<{ versions?: LibraryVersion[] }>("/api/artifacts/versions"),
+        readPages<RecordedDeliverable>("deliverables"), readPages<PinCandidate>("candidates")]);
       if (goalId() !== currentGoal || !form.isConnected) return;
       const key = (reference: VersionReference) => reference.artifact_id + "@" + reference.version;
-      const recorded = current.deliverables || [], listed = new Set(recorded.map(item => key(item.reference)));
+      const listed = new Set(recorded.map(item => key(item.reference)));
       const was = new Set(recorded.filter(item => !item.proposed).map(item => key(item.reference)));
       const chosen = new Set(was);
       edited.forEach(item => { if (item.checked) chosen.add(key(item.reference)); else chosen.delete(key(item.reference)); });
@@ -53,7 +69,7 @@ export function eventDeliverables(host: { readonly route: Route; readonly goalId
       };
       // The Goal's own materials can be pinned on the spot: the current content becomes a new version and is handed in.
       const attempted: string[] = JSON.parse(box.dataset.attemptedPins || "[]");
-      const pinnable = (current.candidates || []).map(item => {
+      const pinnable = candidates.map(item => {
         const row = option("deliverable-pin", item.subject, false, item.title, globalThis.t.text("goals.event-document-deliverables.pin-current-content-hand"));
         row.input.disabled = attempted.includes(JSON.stringify(item.subject));
         return row.label;

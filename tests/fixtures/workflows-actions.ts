@@ -6,7 +6,8 @@ import { createWorkflowContentPorts, createWorkflowsActionHandlers, ownWorkflows
 export interface WorkflowsPortOptions {
   readonly textModel?: ActionAvailability;
   readonly complete?: WorkflowsActionPorts["complete"];
-  readonly changed?: () => void;
+  /** Receives what the handlers announce to open pages (`services.ui.invalidate`). */
+  readonly invalidate?: WorkflowsActionPorts["invalidate"];
 }
 
 const asWorkflow = (caller: ActionExecutionContext): ActionExecutionContext => ({ ...caller, audience: "workflow" });
@@ -25,7 +26,7 @@ export function workflowsTestPorts(store: WorkflowsStore, service: ActionClient,
         assertActionInput(view.action.input_schema, input);
       } }),
     textModel: () => options.textModel ?? { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型" },
-    ...(options.complete ? { complete: options.complete } : {}), ...(options.changed ? { changed: options.changed } : {}) };
+    ...(options.complete ? { complete: options.complete } : {}), ...(options.invalidate ? { invalidate: options.invalidate } : {}) };
 }
 
 /** A fresh action service with the Workflows actions registered over `store`, for a project. */

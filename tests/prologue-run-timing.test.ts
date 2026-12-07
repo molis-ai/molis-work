@@ -33,7 +33,7 @@ for (const scenario of scenarios) for (const persistence of ["delayed", "failed"
     const directory = { canonical_path: "/tmp/quality-audit-timing", realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: "Timing" });
     const request: AgentStartRequest = { ...owner, directory, session, task: "First request", role_id: "reader",
-      role: { role_id: "reader", version: 1, execution: "read-only", host_tools: [], prompts: [] } };
+      role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [] } };
     const first = await adapter.start(request), round = rounds[0]!;
     round.emit({ type: "text-delta", text: "First result." });
     // QEA-20: a terminal control intent is not the SDK's committed execution record.

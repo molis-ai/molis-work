@@ -6,10 +6,15 @@ import type { WorkflowsPage } from "./page.js";
 import { checkReady } from "./link.js";
 import { drawRun } from "./run.js";
 import { adoptFlow, flushSave } from "./save.js";
+import { settle } from "./refresh.js";
 import { stateKey } from "./state.js";
-import type { Flow, FlowAnswer, ListAnswer, RunAnswer } from "./types.js";
+import type { Flow, FlowAnswer, ListAnswer, RunAnswer, RunsAnswer, Ui } from "./types.js";
 
 const uiText = globalThis.t;
+
+/** How many rows the page asks for at a time; the server's default serves other callers. */
+const PAGE_SIZE = 50;
+const pageQuery = (size: number, cursor?: string | null) => `?page_size=${size}` + (cursor ? "&cursor=" + encodeURIComponent(cursor) : "");
 
 export type Mode = "list" | "workflow" | "instance";
 
@@ -48,34 +53,81 @@ export function setMode(page: WorkflowsPage, mode: Mode) {
   root.dataset.expanded = expanded ? "true" : "false";
   space.hidden = !expanded;
   emitCtx(page);
+  // Leaving a view ends what was in progress there (a handoff, an open popover): a change told meanwhile is read now.
+  void settle(page);
 }
 
 export async function loadList(page: WorkflowsPage) {
+  try { adoptList(page, await readList(page)); }
+  catch (error) { page.listEl.innerHTML = `<p class="wf-error">${esc((error as Error).message)}</p>`; }
+}
+
+/** The list from its start again, at least as many rows as already shown, so reading again never takes rows away. */
+export const readList = (page: WorkflowsPage) => page.api<ListAnswer>(pageQuery(Math.max(PAGE_SIZE, page.ui.workflows.length)));
+
+export function adoptList(page: WorkflowsPage, answer: ListAnswer) {
   const { ui } = page;
-  try {
-    const answer = await page.api<ListAnswer>("");
-    ui.workflows = answer.workflows; ui.stations = answer.stations; ui.ai = answer.ai_available; ui.loaded = true;
-    drawList(page);
-  } catch (error) { page.listEl.innerHTML = `<p class="wf-error">${esc((error as Error).message)}</p>`; }
+  ui.workflows = answer.items; ui.listCursor = answer.next_cursor; ui.stations = answer.stations; ui.ai = answer.ai_available; ui.loaded = true;
+  drawList(page);
+}
+
+/** The next page of the list, after the rows already shown. */
+export async function moreList(page: WorkflowsPage) {
+  const { ui } = page;
+  const cursor = ui.listCursor;
+  if (!cursor) return;
+  const answer = await page.api<ListAnswer>(pageQuery(PAGE_SIZE, cursor));
+  if (ui.listCursor !== cursor) return;
+  const shown = new Set(ui.workflows.map((flow) => flow.workflow_id));
+  ui.workflows = [...ui.workflows, ...answer.items.filter((flow) => !shown.has(flow.workflow_id))]; ui.listCursor = answer.next_cursor;
+  drawList(page);
+}
+
+/** A workflow's runs from the newest, at least as many as already shown when it is the open one. */
+export const readRuns = (page: WorkflowsPage, id: string) =>
+  page.api<RunsAnswer>("/" + id + "/instances" + pageQuery(Math.max(PAGE_SIZE, page.ui.workflow?.workflow_id === id ? page.ui.instances.length : 0)));
+
+export function adoptRuns(ui: Ui, answer: RunsAnswer) {
+  ui.instances = answer.items; ui.runsCursor = answer.next_cursor; ui.runsTotal = answer.total;
+}
+
+/** The open workflow's next page of runs, after the ones already shown. */
+export async function moreRuns(page: WorkflowsPage) {
+  const { ui } = page;
+  const flow = ui.workflow, cursor = ui.runsCursor;
+  if (!flow || !cursor) return;
+  const answer = await page.api<RunsAnswer>("/" + flow.workflow_id + "/instances" + pageQuery(PAGE_SIZE, cursor));
+  if (ui.workflow !== flow || ui.runsCursor !== cursor) return;
+  const shown = new Set(ui.instances.map((run) => run.instance_id));
+  ui.instances = [...ui.instances, ...answer.items.filter((run) => !shown.has(run.instance_id))]; ui.runsCursor = answer.next_cursor; ui.runsTotal = answer.total;
+  drawFlow(page);
 }
 
 /** The text model came or went: the list, the open page and an open link read it again. */
 export function onModelReady(page: WorkflowsPage) {
   const { ui, root } = page;
-  return page.api<ListAnswer>("").then((answer) => {
-    ui.ai = answer.ai_available; drawList(page);
+  return readList(page).then((answer) => {
+    adoptList(page, answer);
     if (root.dataset.wfMode === "instance") drawRun(page); else if (root.dataset.wfMode === "workflow") drawFlow(page);
     if (ui.openLink !== null) checkReady(page, ui.openLink);
   });
 }
 
+/** The workflow can no longer be read: back to the list, with a note saying why when there is one. */
+export function leaveUnreadable(page: WorkflowsPage, id: string, note: string | null) {
+  const { ui, root } = page;
+  root.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
+  ui.workflow = null; ui.instance = null; ui.returnTo = null; remember(page); setMode(page, "list"); drawList(page);
+  if (note) { const el = required(root, "[data-wf-gone]"); el.textContent = note; el.hidden = false; }
+}
+
 export async function showFlow(page: WorkflowsPage, id: string, { keepInstance = false, revision = ++page.navId } = {}): Promise<Flow | undefined> {
   const { ui, root } = page;
   flushSave(page); required(root, "[data-wf-gone]").hidden = true;
-  const answer = await page.api<FlowAnswer>("/" + id);
+  const [answer, runs] = await Promise.all([page.api<FlowAnswer>("/" + id), readRuns(page, id)]);
   if (revision !== page.navId) return undefined;
   if (ui.workflow?.workflow_id !== id) page.undos.length = 0;
-  ui.workflow = adoptFlow(page, answer.workflow); ui.instances = answer.instances; ui.ai = answer.ai_available;
+  ui.workflow = adoptFlow(page, answer.workflow); adoptRuns(ui, runs); ui.ai = answer.ai_available;
   if (ui.returnTo && ui.returnTo.workflow !== id) ui.returnTo = null;
   if (!keepInstance) ui.instance = null;
   remember(page);

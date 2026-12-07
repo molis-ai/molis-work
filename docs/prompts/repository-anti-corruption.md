@@ -1,8 +1,10 @@
 # Repository anti-corruption pass
 
+> **Note:** Permanent everyday code-quality and anti-corruption standards have been promoted into [CODE-QUALITY-AND-ANTICORRUPTION.md](../system/CODE-QUALITY-AND-ANTICORRUPTION.md). Treat this prompt as a periodic audit and remediation workflow, not as hidden coding norms.
+
 You are running an anti-corruption pass over the whole Molis Work repository: find where code and architecture have drifted from the rules, and **fix, refactor, clean up, verify and write the rules down**. A report alone does not count as done.
 
-This prompt says what the pass must achieve. [Repository systematic review](repository-systematic-review.md) says what to check and how; its sections 1–15 all apply, and its section 15 defines delivery. The authority above both is [`AGENTS.md`](../../AGENTS.md), [decision 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) with the [slimming and unified permissions spec](../../specs/slimming-and-unified-permissions/spec.md), and [decision 74](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-74). The first pass (2026-10) is recorded in the [archived anti-corruption spec](../../specs/archive/repository-anti-corruption/spec.md); do not redo what it closed, only check for regressions.
+This prompt says what the pass must achieve. [Repository systematic review](repository-systematic-review.md) says what to check and how; its sections 1–15 all apply, and its section 15 defines delivery. The authority above both is [`AGENTS.md`](../../AGENTS.md), [decision 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) with the [slimming and unified permissions spec](../../specs/slimming-and-unified-permissions/spec.md), [decision 74](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-74), and [decisions 85](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-85) & [86](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-86) ([parallel development](../system/PARALLEL-DEVELOPMENT.md) and [batch & lane runbook](../../specs/post-anticorruption-roadmap/reference/batch-runbook.md)). The first pass (2026-10) is recorded in the [archived anti-corruption spec](../../specs/archive/repository-anti-corruption/spec.md); do not redo what it closed, only check for regressions.
 
 ## Goals
 
@@ -15,7 +17,7 @@ Section 7 turns these goals into acceptance criteria.
 
 ## 0. Preconditions, scope and authority
 
-**Before you start:** check open pull requests, `git worktree list` and running sessions, and agree file scope with work in progress ([parallel development](../system/PARALLEL-DEVELOPMENT.md)). Serialize changes to the shared core and changes with an ordering dependency.
+**Before you start:** check open pull requests and `git worktree list`, keep hub-file edits inside dedicated Contract/Foundation PRs, and agree disjoint write directories with work in progress ([parallel development](../system/PARALLEL-DEVELOPMENT.md)). Use stacked branches when a lane genuinely depends on an unmerged branch instead of waiting idly, and do not maintain manual `#1743` double-entry or CI polling loops.
 
 **Scope:** the whole repository, not only recent code. Every workspace package gets at least one structural review and a package card (section 4.4), not just a name in a list. Depth follows risk; mark what was not examined deeply or could not be verified.
 
@@ -29,7 +31,7 @@ Section 7 turns these goals into acceptance criteria.
 
 ## 1. Inputs
 
-1. [`AGENTS.md`](../../AGENTS.md) in full, especially the hard constraints and the build and test rules.
+1. [`AGENTS.md`](../../AGENTS.md) in full, especially the hard constraints and the build and test rules, together with [CODE-QUALITY-AND-ANTICORRUPTION.md](../system/CODE-QUALITY-AND-ANTICORRUPTION.md).
 2. [Repository systematic review](repository-systematic-review.md), sections 1–15.
 3. The [slimming and unified permissions spec](../../specs/slimming-and-unified-permissions/spec.md): `C-01..C-12`, the `S01..S22` opt-in manifest scenarios, the five main chains, zero dead code.
 4. The current owner map ([SSOT-MATRIX.md](../SSOT-MATRIX.md)), architecture ([ARCHITECTURE.md](../system/ARCHITECTURE.md)), package boundaries ([PACKAGE-BOUNDARIES.md](../system/PACKAGE-BOUNDARIES.md)) and the open work in [specs/BACKLOG.md](../../specs/BACKLOG.md).
@@ -114,11 +116,11 @@ Review package by package and produce a package card: public entries, what it ow
 
 ### 4.5 Large units
 
-List the largest files, classes and functions and review each by its reasons to change. Split units that mix several responsibilities into units that can be tested alone; keep units that are long by nature (copy tables, style sheets, static data, generated code) and say why. Start with those growing fastest and changed by the most pull requests. Length alone is not a defect, and no line-count gate exists; record size guidance in the development requirements and Skills.
+List the largest files, classes and functions and review each by its reasons to change. Split units that mix several responsibilities into units that can be tested alone; keep units that are long by nature (copy tables, style sheets, static data, generated code) and say why. Start with those growing fastest and changed by the most pull requests. Length alone is not a defect, and no line-count gate exists (`113-2` retired the mechanical giant-unit gate to review guidance); see [CODE-QUALITY-AND-ANTICORRUPTION.md](../system/CODE-QUALITY-AND-ANTICORRUPTION.md), [DEVELOPMENT-REQUIREMENTS.md](../system/DEVELOPMENT-REQUIREMENTS.md) and the Skills for size review thresholds.
 
 ### 4.6 Extension points and the plugin platform
 
-- **One way in.** Built-in plugins declare `registration` in their own `src/registration.ts` (`project_runtime` for project scope; `runtime: { scope: "home" }` for Home scope). Registries are generated by `node scripts/generate-plugin-registry.mjs` and never edited by hand; no hand-written build-time wiring is added.
+- **One way in.** Built-in plugins run per partition (personal space `personal` and each project are homogeneous partitions) and declare `registration` in their own `src/registration.ts` with `project_runtime` (never `runtime: { scope: "home" }` or `registration.runtime`, which `catalogProblems` rejects; Home-level execution is reserved strictly for platform-owned surfaces in `HOSTED_SURFACES`). Registries are generated by `node scripts/generate-plugin-registry.mjs` and never edited by hand; no hand-written build-time wiring is added.
 - **All plugins are identical.** One SDK, independent partition databases, the single extension process, lazily loaded `srcdoc` iframes, identity by `plugin_uuid`, same names allowed. Only the presentation layer may show an official label. No runtime branch on source, no signatures, publisher trust tiers or plugin versions. Local file or network access is declared in the manifest and consented once at install; the grant is long-lived and revocable.
 - **Platform defines protocols; plugins opt in.** For every multi-plugin scenario (`S01..S22`), the platform provides only the shared protocol and primitives (`refresh` action and event, scoped `invalidate(target)`, cursor paging, streaming and `BlobHandle`, the shared SSE stream). Business capabilities, refresh strategy and business limits are declared by plugins in their manifest. Platform code (`apps/`, `packages/`, `horizontal/`, `modules/`, `server/`) names no specific plugin, action or language-pack plugin and adds no private hook for a few built-in plugins.
 - **Extension point list.** For each direction (built-in plugin, third-party plugin, integration, AI capability, Character and prompt, action and consumer, setting, shell entries, search source, memory scope, new module, new platform service, UI slot, UI language, OS platform), record how to add one, how many places it changes today and the target. A new built-in plugin changes only its own package and declarations. Prove it with a removable test plugin through the real path: install, discover, call, disable, uninstall.
@@ -126,20 +128,20 @@ List the largest files, classes and functions and review each by its reasons to 
 
 ### 4.7 Parallel development
 
-- **Hotspots.** Aggregate files that every line of work edits become per-package registrations that the shell only reads; large public contract files are split by domain. Acceptance: the hotspot table of section 3 drops clearly.
-- **Ownership.** Every package or area has an owner in [SSOT-MATRIX.md](../SSOT-MATRIX.md) and `.github/CODEOWNERS`. The shared core is contracts, kernel, the action service, Agent Host and the shell; changes there run the full suite in CI on the final head.
-- **Contract changes** follow [CONTRACT-CHANGES.md](../system/CONTRACT-CHANGES.md): in the pre-release phase, change in place and update every consumer in the same pull request.
-- **Public API snapshots.** Changing the public API of contracts or the plugin SDK means running `pnpm api:update`, committing the generated files and stating the impact on callers in the pull request.
-- **CI.** A stable product subset runs on every pull request; intermittent failures are quarantined with an owner and expiry; the full suite runs in CI. See [tooling/gates/README.md](../../tooling/gates/README.md) for what is checked.
-- **Collaboration rules** live in [PARALLEL-DEVELOPMENT.md](../system/PARALLEL-DEVELOPMENT.md) and `AGENTS.md` points to it: merge order and hubs, the vendored Prologue package, the machine slot, baseline comparison, worktree cleanup.
-- **Pull request size:** split large requirements by package and layer; contracts and extension points first, implementation after.
-- **Feedback speed:** incremental builds, per-file isolated test processes, targeted test selection; remove each remaining reason something must run serially.
+- **Hotspots & hub ownership lock.** Aggregate files that every line of work edits become per-package registrations that the shell only reads; large public contract files are split by domain. Under Decision 85, hub files are locked to dedicated Contract/Foundation PRs; parallel plugin and business lanes never touch them casually. Acceptance: the hotspot table of section 3 drops clearly.
+- **Ownership.** Every package or area has an owner in [SSOT-MATRIX.md](../SSOT-MATRIX.md) and `.github/CODEOWNERS`. The shared core is contracts, kernel, the action service, Agent Host and the shell; routine PRs verify with T1 (`pnpm build`, `node scripts/affected-tests.mjs --run`, guardrails) plus scoped CI, while the full suite runs in CI only nightly on `main`, at stage gates (`57`/`76`/`90`), or on core engine swaps (`packages/storage`, `packages/kernel`, `@prologue/sdk`).
+- **Contract changes** follow [CONTRACT-CHANGES.md](../system/CONTRACT-CHANGES.md): freeze minimal Wave 0 contract PRs (`<200` lines of pure types/interfaces, reviewed carefully) first; once parallel lanes start, evolve frozen contracts via additive optional fields rather than mid-wave renames/deletions; in the pre-release phase, change unshipped baselines in place and update every consumer in the same change.
+- **Public API changes.** Changing the public API of contracts or the plugin SDK means stating the impact on callers in the pull request; it is judged in review (`113-2` retired the API snapshots and `pnpm api:update`).
+- **CI, merge queue and single-pass focused review.** A curated high-signal product subset (`≤80` files in `tests/ci-product-subset.txt`) and security invariants run on PRs and `merge_group` honoring `test-selection` (fail-closed on `whole` or selector faults); nightly `main` full-suite regressions are fixed by the introducing lane within 1 working day (or quarantined with owner and `≤30d` expiry), and changes using dynamic imports, string-built routes, or runtime reflection explicitly run affected consumer tests at T1. Under batched Merge Queue (`min=3`, `HEADGREEN`, 5 min window), never wait idly — switch lanes, inspect your own log on batch bisect, and request temporary `min=1` only for urgent `main`-red/security hotfixes. PR reviews run in one focused **commit-by-commit** pass checking only the three hard blocking criteria (`C-01..C-12` security, hub-file/frozen-contract compliance, functional closure + zero dead code + verifying brittle-test deletion rationales to prevent regression slippage), never bouncing PRs for style nitpicks. See [tooling/gates/README.md](../../tooling/gates/README.md) for what is checked.
+- **Collaboration rules** live in [PARALLEL-DEVELOPMENT.md](../system/PARALLEL-DEVELOPMENT.md) and `AGENTS.md` points to it: 4-layer parallel model, `pnpm worktree:new` pre-warmed worktrees, hub lock, stacked branches, parallel writer subagents on disjoint subdirectories, role-based session hygiene (short writer sessions closing after PR; persistent thin Coordinator with summaries + `#seq` + `/compact` at wave boundaries), the vendored Prologue package, the machine slot (2–3 slots default, T0 fast path bypass), and worktree cleanup.
+- **Pull request size (Decision 86):** run Step-0 Mandatory Pre-Batch Slicing & Mode Evaluation before cutting any worktree; keep every PR scoped to **1 plugin = 1 clean independent small PR** or **1 independent feature = 1 clean independent small PR** (batched 3–5 by Merge Queue + `test-selection`), **strictly forbidding mega multi-plugin / multi-feature PRs**. Thin `<200`-line Wave 0 contract/hub-splitting PRs land first; work sharing a coupled hub still splits into focused single-responsibility small PRs stacked inside one single-owner lane (`pnpm worktree:new <b> --from lane/<a>`), structured as clean step-by-step commits; avoid aimless tail follow-up PRs unless `main` is red or a `C-01..C-12` defect exists.
+- **Feedback speed & test isolation:** T0/T1/T2 tiered testing (T0 2–10 s single-package build + `node --test`, T1 once pre-review), incremental builds, `createIsolatedPluginHarness` from `@molis-ai/molis-work-test-kit` (zero unrelated built-in plugins), Boy Scout migration of heavy full-host plugin unit tests whenever a plugin is touched, and strict anti-slippage cleanup of brittle white-box tests (never touching `C-01..C-12` or public contract assertions; rationale listed in PR body).
 
 ### 4.8 Ease of changing requirements, fixing bugs and adjusting interactions
 
 - **Front end:** browser code is bundled and type-checked; each surface has its own client module; page state ownership and DOM `CustomEvent` names are registered (`packages/contracts/src/platform/dom-events.ts`); design-system primitives and semantic tokens are shared; the component catalog `/__ui/catalog` is the single place components are shown; shared style changes are checked with `pnpm visual:compare`.
 - **Diagnosable:** structured logs and a call identifier along the main chains; errors are structured `ActionError` with codes declared through `defineErrorCodes` and prefixed by the owning package, translated at the exit; no empty `catch`, swallowed errors or fake success.
-- **Tests that allow change:** tests go through public entries; contract tests guard module boundaries; end-to-end tests guard user flows; shared test utilities live in `packages/test-kit`; snapshots only for output that really must be frozen.
+- **Tests that allow change:** tests go through public entries; plugin and module unit tests default to `createIsolatedPluginHarness` from `@molis-ai/molis-work-test-kit` (zero unrelated built-in plugins, no cross-plugin or brittle copy/count assertions); contract tests guard module boundaries; golden end-to-end tests guard user flows; shared test utilities live in `packages/test-kit`; snapshots only for output that really must be frozen.
 - **Traceable requirements:** spec acceptance IDs appear in test names or comments.
 - **UI text:** stable keys per owner, three languages in parallel (Chinese, English, Japanese) and open to more; no binary language branches or hard-coded locale formats.
 
@@ -169,13 +171,13 @@ Walk every contract added since the last pass along definition → registration 
 
 ### 4.13 Gates
 
-Gates only get stricter: each is measured against the merge-base and a pull request cannot loosen it. Put into gates only rules that are stable, important and mechanically verifiable; everything else (quality, performance, style, state-machine tidiness, naming) moves forward into development requirements, Skills and Plugin Studio Advanced Settings. Do not add gates or tests that regex-scan source or docs or count things mechanically. Every gate gets one mutation check proving it really blocks. Changing a gate or CI needs the user's approval first. What exists today and how it is measured is in [tooling/gates/README.md](../../tooling/gates/README.md) and [scripts/gates/README.md](../../scripts/gates/README.md).
+Since `113-2` (decision 70) a check may block a merge only if it holds a `C-01..C-12` floor or prevents real, irreversible damage, and it passes or fails on the working tree alone: no number that may only go down, no merge-base comparison, no baseline. Today there are seven guardrails ([tooling/gates/README.md](../../tooling/gates/README.md)); everything else (quality, performance, style, state-machine tidiness, naming) moves forward into development requirements, Skills and Plugin Studio Advanced Settings. Do not add gates or tests that regex-scan source or docs or count things mechanically. Every guardrail gets one mutation check proving it really blocks. Changing a gate or CI needs the user's approval first. What exists today and how it is measured is in [tooling/gates/README.md](../../tooling/gates/README.md) and [scripts/gates/README.md](../../scripts/gates/README.md).
 
 ### 4.14 Handbooks and Skills
 
 Developers and coding agents write code by the Skills and handbooks; when those lag behind the code, old patterns get copied into new code.
 
-- Inventory: the three development Skills (`skills/molis-plugin-dev/`, `skills/molis-design-ui/`, `skills/molis-prologue-ai/`), `AGENTS.md`, [DEVELOPMENT-REQUIREMENTS.md](../system/DEVELOPMENT-REQUIREMENTS.md), each package README's development requirements, the `docs/platform/` handbooks and the review prompts in `docs/prompts/`.
+- Inventory: the three development Skills (`skills/molis-plugin-dev/`, `skills/molis-design-ui/`, `skills/molis-prologue-ai/`), `AGENTS.md`, [CODE-QUALITY-AND-ANTICORRUPTION.md](../system/CODE-QUALITY-AND-ANTICORRUPTION.md), [DEVELOPMENT-REQUIREMENTS.md](../system/DEVELOPMENT-REQUIREMENTS.md), each package README's development requirements, the `docs/platform/` handbooks and the review prompts in `docs/prompts/`.
 - Runtime consumers: Plugin Studio uses the plugin development guidance in its builder prompt; verify changes in the Isolated Test Sandbox.
 - Consistency: interfaces, fields, paths and commands in the Skills exist in the code; examples compile or run; the Skills do not contradict each other.
 - Final rewritten Skills and handbooks are a single English copy; no overturned rule remains.
@@ -187,7 +189,7 @@ One name and one definition per concept in [GLOSSARY.md](../system/GLOSSARY.md);
 
 ### 4.16 Code style and static checks
 
-Biome covers the minimal rule set (floating promises, empty `catch`, explicit `any`, `as unknown as`, leftover debug output); all packages inherit the same strict TypeScript base. Rust, Swift, shell and Python are checked with `node scripts/gates/native-checks.mjs <rust|swift|shell|python>`.
+Biome covers the minimal rule set (floating promises, empty `catch`, explicit `any`, `as unknown as`, leftover debug output) as `pnpm lint` and an editor reminder, not a CI gate; all packages inherit the same strict TypeScript base. Rust, Swift, shell and Python are checked with `node scripts/gates/native-checks.mjs <rust|swift|shell|python>`.
 
 ### 4.17 Dependencies and the Prologue SDK
 
@@ -216,16 +218,18 @@ New capabilities such as automatic updates, crash reporting and observability, o
 
 **Each slice** states the real problem, evidence, new boundary, cost and the affected behaviour and tests; afterwards rerun the affected scenarios and tests and update the measurements of section 3.
 
-**Branches:** start from the latest `origin/main`; one topic per pull request; sync by merging `origin/main` and then run `pnpm merge:regenerate`; do not accumulate unverified refactors.
+**Branches:** start from the latest `origin/main`; one topic per pull request; sync by merging `origin/main` and resolving conflicts by hand (there are no merge drivers since `113-2`); do not accumulate unverified refactors.
 
 **Tests:** never skip, loosen or delete key assertions to pass. Tests protect behaviour and protocols, not accidental implementation. When code moves, move its tests to the new entry; no test keeps calling a retired implementation.
 
-**Regression discipline** (details in [PARALLEL-DEVELOPMENT.md](../system/PARALLEL-DEVELOPMENT.md) sections 5–8):
+**Regression discipline** (Decision 85, details in [PARALLEL-DEVELOPMENT.md](../system/PARALLEL-DEVELOPMENT.md) sections 5–8):
 
-- after changing any `*/src`, `scripts` or `package.json`, run `pnpm build` before tests; build one package with `pnpm --filter <package> run build`;
+- **T0 coding loop (2–10 s, bypasses global machine slot):** build only the touched package (`pnpm --filter <package> run build` or `tsc --noEmit`) and run `node --test <file>` (or 1–3 explicit non-browser unit files via `node scripts/run-tests.mjs`);
+- **T1 pre-review handoff (once per finalized PR, and once after batching blocking review fixes):** run `pnpm build`, `node scripts/affected-tests.mjs --run`, `pnpm health:check`, `pnpm boundary:check`, and `pnpm secrets:check`;
+- **T2 full suite (CI only, never locally and never demanded on routine PRs):** runs only nightly on `main`, at stage gates (`57`/`76`/`90`), or on core engine swaps (`packages/storage`, `packages/kernel`, `@prologue/sdk`);
+- **3-checkpoint efficiency self-audit (`pnpm dev:efficiency`):** mid-session pulse (`--hours 4` every ~30 min / ~25 tool calls or after 2 consecutive test/CI failures — stop and fix leaks immediately on `TEST_SPAM`, `BUILD_SPAM`, `CI_POLL_LOOP`, `GIT_CHURN`, `COORD_SPAM`, or `NON_DEV_RATIO_HIGH > 40%`), T1 pre-PR handoff (`--hours 24` once, noting any red flags and corrective action in the PR), and weekly/stage-gate check (`--hours 168` at `57`/`76`/`90` keeping non-dev overhead `< 30%`);
 - during a regression run, change no source, script, `package.json` or `skills/` in that checkout; never build concurrently;
-- run targeted tests with `node scripts/run-tests.mjs`; the full suite runs in CI only;
-- keep full output; decide whether a failure is new with a clean baseline worktree;
+- keep full output; classify failures cleanly (under the anti-slippage rule, only genuine white-box brittle tests — hardcoded copy, exact counts, private DOM, pointless full-host boot — may be edited/deleted, with rationale listed in the PR body and never touching `C-01..C-12` or public contract assertions; use a clean baseline worktree to separate real regressions from pre-existing failures);
 - stop processes only by pid.
 
 **Environment:** use an isolated Home (`MOLIS_WORK_HOME` or `pnpm dev`) and never hold the real Home's storage lock. Confirm the Prologue workspace and its owners before any cross-repository change. Never reset or overwrite other people's uncommitted changes.
@@ -242,7 +246,7 @@ Keep one spec for the pass that links earlier rounds instead of repeating them. 
 6. the layer verdicts and violations;
 7. the large-unit list with verdicts and splits;
 8. the extension point list and the extension rehearsal results;
-9. parallel development: hotspot results, ownership, contract process, API snapshots, CI changes, feedback speed, collaboration docs;
+9. parallel development: hotspot results, ownership, contract process, public API impact notes, CI changes, feedback speed, collaboration docs;
 10. per-plugin conclusions on implementation, contracts, integration and experience;
 11. conclusions on data, state, events, permissions and lifecycle, with the database owner table;
 12. what was pushed down to Prologue, shared, kept in the business layer or deferred, and why;
@@ -251,7 +255,7 @@ Keep one spec for the pass that links earlier rounds instead of repeating them. 
 15. dependency and Prologue SDK status;
 16. the security invariants and their tests;
 17. old/new switch-overs and cleanup results; feature status decisions;
-18. new or changed gates with their mutation checks;
+18. new or changed guardrails with their mutation checks;
 19. verdicts on earlier findings (section 4.9);
 20. test expectation fixes, regression fixes, added coverage, compared with the behaviour baseline;
 21. the handbook and Skill inventory, verification and links;
@@ -273,7 +277,7 @@ Accept by the four goals, together with the final standard of the systematic rev
 **Safe in parallel**
 
 - The hotspot table of section 3 has dropped clearly; aggregate files have become per-package registrations.
-- Ownership is in SSOT and CODEOWNERS; the contract process and API snapshots work; CI runs the product subset.
+- Ownership is in SSOT and CODEOWNERS; the contract process works; CI runs the product subset.
 - Collaboration rules are in the repository and `AGENTS.md` points to them.
 - The glossary is complete.
 

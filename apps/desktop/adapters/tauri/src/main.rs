@@ -5,11 +5,14 @@ mod context_directories;
 mod context_directories_macos;
 #[cfg(target_os = "macos")]
 mod context_directory_files;
+mod desktop_config;
 mod drop_wheel;
 #[cfg(target_os = "macos")]
 mod drop_wheel_macos;
 mod external_links;
+mod host_log;
 mod host_port;
+mod loopback_http;
 mod native_language;
 mod page_files;
 mod personal_session;
@@ -25,6 +28,7 @@ mod shelf_hotkeys;
 #[cfg(target_os = "macos")]
 mod shelf_hotkeys_macos;
 mod shelf_http;
+mod single_instance;
 mod traffic_lights;
 mod web_identity;
 mod web_service;
@@ -41,7 +45,7 @@ use std::thread;
 use std::time::Duration;
 use tauri::{
     image::Image,
-    menu::{Menu, MenuItem, PredefinedMenuItem},
+    menu::{Menu, MenuItem, PredefinedMenuItem, Submenu},
     tray::TrayIconBuilder,
     webview::PageLoadEvent,
     Emitter, Manager, State, Url, WindowEvent,
@@ -54,6 +58,7 @@ use web_service::{
 struct TrayMenuItems {
     open_molis_work: MenuItem<tauri::Wry>,
     restore_appearance: MenuItem<tauri::Wry>,
+    open_logs: MenuItem<tauri::Wry>,
     quit_molis_work: MenuItem<tauri::Wry>,
 }
 
@@ -132,6 +137,10 @@ fn update_tray_menu(
     items
         .restore_appearance
         .set_text(locale.restore_appearance_label())
+        .map_err(|error| error.to_string())?;
+    items
+        .open_logs
+        .set_text(locale.open_logs_label())
         .map_err(|error| error.to_string())?;
     items
         .quit_molis_work
@@ -244,13 +253,16 @@ fn host_running_again(app: &tauri::AppHandle) {
     reload_molis_work_webviews(app);
 }
 
+/// Whether quitting asks first (D-40 B): only while something would be cut off (active work, a
+/// data upgrade, or a service that does not answer but is still running). An idle service quits
+/// at once, `⌘Q` included; a service that does not say how much work it has is asked about.
 fn quit_prompt_kind(
     answer: Result<&web_identity::Answer, ()>,
     owned_child_alive: bool,
 ) -> Option<QuitPromptKind> {
     match answer {
-        Ok(web_identity::Answer::Ready(health)) => match health.active_work.unwrap_or(0) {
-            0 => Some(QuitPromptKind::OwnedIdle),
+        Ok(web_identity::Answer::Ready(health)) => match health.active_work.unwrap_or(u32::MAX) {
+            0 => None,
             _ => Some(QuitPromptKind::OwnedActive),
         },
         Ok(web_identity::Answer::Upgrading) => Some(QuitPromptKind::Upgrading),
@@ -269,10 +281,7 @@ fn show_native_quit_alert(locale: &NativeLanguage, kind: QuitPromptKind) -> bool
     };
     let (title, body, cancel_label, quit_label) = locale.quit_confirmation(kind);
     let alert = NSAlert::new(mtm);
-    alert.setAlertStyle(match kind {
-        QuitPromptKind::OwnedIdle => NSAlertStyle::Informational,
-        QuitPromptKind::OwnedActive | QuitPromptKind::Upgrading => NSAlertStyle::Warning,
-    });
+    alert.setAlertStyle(NSAlertStyle::Warning);
     alert.setMessageText(&NSString::from_str(title));
     alert.setInformativeText(&NSString::from_str(body));
     // First button is the safe default (Return key = Cancel); second button confirms Quit.
@@ -289,9 +298,10 @@ fn show_native_quit_alert(_locale: &NativeLanguage, _kind: QuitPromptKind) -> bo
     true
 }
 
-/// Quitting asks for native confirmation when this desktop owns the running Host so active work or
-/// background tasks are not stopped by an accidental `⌘Q` or tray click. A bounded `<=400ms` probe
-/// runs off the main thread; a Host started outside the desktop keeps running and exits immediately.
+/// Quitting a desktop that owns the running Host asks first only while something would be cut off
+/// (`quit_prompt_kind`): active work, a data upgrade, or a Host that does not answer while its
+/// process is alive. An idle Host quits at once. A bounded `<=400ms` probe runs off the main
+/// thread; a Host started outside the desktop keeps running and the desktop exits immediately.
 pub(crate) fn request_quit(app: &tauri::AppHandle) {
     let runtime = app.state::<runtime::RuntimeState>();
     if runtime.quit_confirmed.load(Ordering::Acquire) {
@@ -399,9 +409,229 @@ fn show_appearance_recovery(app: &tauri::AppHandle) {
     }
 }
 
-/// 点 Dock 图标（或在访达里再打开一次）时，主窗口没在显示就把它拿出来。
-fn should_show_main_on_reopen(main_visible: bool) -> bool {
-    !main_visible
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum OpenAction {
+    /// The Host stopped and could not be brought back: start it again, then show the window.
+    StartHost,
+    /// The window is hidden or in the Dock: bring it back.
+    Show,
+    /// The window is already in front.
+    Nothing,
+}
+
+/// What the Dock icon, the tray's 「打开」 or a second start does (BLIND-06): a stopped Host is
+/// started again, and a hidden or minimized window comes back.
+fn open_action(host_stopped: bool, main_visible: bool, main_minimized: bool) -> OpenAction {
+    if host_stopped {
+        OpenAction::StartHost
+    } else if !main_visible || main_minimized {
+        OpenAction::Show
+    } else {
+        OpenAction::Nothing
+    }
+}
+
+fn open_molis_work(app: &tauri::AppHandle) {
+    let host_stopped = app
+        .state::<runtime::RuntimeState>()
+        .host_stopped
+        .load(Ordering::Acquire);
+    let main = app.get_webview_window("main");
+    let visible = main
+        .as_ref()
+        .and_then(|window| window.is_visible().ok())
+        .unwrap_or(false);
+    let minimized = main
+        .as_ref()
+        .and_then(|window| window.is_minimized().ok())
+        .unwrap_or(false);
+    match open_action(host_stopped, visible, minimized) {
+        OpenAction::StartHost => reopen_host(app.clone()),
+        OpenAction::Show => show_main_window(app),
+        OpenAction::Nothing => {
+            if let Some(window) = main {
+                let _ = window.set_focus();
+            }
+        }
+    }
+}
+
+/// Closing the window while it fills its own full-screen Space first leaves full screen; hiding it
+/// there would leave an empty black Space behind (BLIND-06). A thread watches for the system to
+/// finish the transition, then hides the window.
+fn hide_main_window(window: &tauri::Window) {
+    if !window.is_fullscreen().unwrap_or(false) {
+        let _ = window.hide();
+        return;
+    }
+    let _ = window.set_fullscreen(false);
+    let window = window.clone();
+    let _ = thread::Builder::new()
+        .name("molis-work-leave-fullscreen".into())
+        .spawn(move || {
+            for _ in 0..60 {
+                thread::sleep(Duration::from_millis(50));
+                if !window.is_fullscreen().unwrap_or(false) {
+                    break;
+                }
+            }
+            let hidden = window.clone();
+            let _ = window.run_on_main_thread(move || {
+                let _ = hidden.hide();
+            });
+        });
+}
+
+/// Page zoom steps for ⌘+ / ⌘- (BLIND-03); ⌘0 goes back to 100%.
+const ZOOM_STEPS: [f64; 13] = [
+    0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0,
+];
+
+fn next_zoom(current: f64, larger: bool) -> f64 {
+    let next = if larger {
+        ZOOM_STEPS
+            .iter()
+            .copied()
+            .find(|step| *step > current + 0.001)
+    } else {
+        ZOOM_STEPS
+            .iter()
+            .rev()
+            .copied()
+            .find(|step| *step < current - 0.001)
+    };
+    next.unwrap_or(current)
+}
+
+fn apply_zoom(app: &tauri::AppHandle, zoom: f64) {
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.set_zoom(zoom);
+    }
+}
+
+fn change_zoom(app: &tauri::AppHandle, menu_id: &str) {
+    let home = web_service::molis_work_home();
+    let current = desktop_config::zoom(&home);
+    let zoom = match menu_id {
+        "zoom_in" => next_zoom(current, true),
+        "zoom_out" => next_zoom(current, false),
+        _ => 1.0,
+    };
+    apply_zoom(app, zoom);
+    if let Err(error) = desktop_config::write_key(&home, "zoom", zoom.into()) {
+        eprintln!("{error}");
+    }
+}
+
+/// The app menu: the system's own, with the zoom commands added to its View menu.
+fn install_app_menu(app: &tauri::App) -> tauri::Result<()> {
+    let handle = app.handle();
+    let menu = Menu::default(handle)?;
+    let zoom_in = MenuItem::with_id(
+        handle,
+        "zoom_in",
+        tr("放大", "Zoom In", "拡大"),
+        true,
+        Some("CmdOrCtrl+="),
+    )?;
+    let zoom_out = MenuItem::with_id(
+        handle,
+        "zoom_out",
+        tr("缩小", "Zoom Out", "縮小"),
+        true,
+        Some("CmdOrCtrl+-"),
+    )?;
+    let actual = MenuItem::with_id(
+        handle,
+        "zoom_reset",
+        tr("实际大小", "Actual Size", "実際のサイズ"),
+        true,
+        Some("CmdOrCtrl+0"),
+    )?;
+    let view = menu
+        .items()?
+        .into_iter()
+        .filter_map(|item| item.as_submenu().cloned())
+        .find(|submenu| submenu.text().is_ok_and(|text| text == "View"));
+    match view {
+        Some(view) => view.insert_items(
+            &[
+                &actual,
+                &zoom_in,
+                &zoom_out,
+                &PredefinedMenuItem::separator(handle)?,
+            ],
+            0,
+        )?,
+        None => menu.append(&Submenu::with_items(
+            handle,
+            tr("显示", "View", "表示"),
+            true,
+            &[&actual, &zoom_in, &zoom_out],
+        )?)?,
+    }
+    app.set_menu(menu)?;
+    app.on_menu_event(|app, event| {
+        let id = event.id().as_ref();
+        if matches!(id, "zoom_in" | "zoom_out" | "zoom_reset") {
+            change_zoom(app, id);
+        }
+    });
+    Ok(())
+}
+
+/// The screens attached now, in logical points.
+fn screens(app: &tauri::App) -> Vec<(f64, f64, f64, f64)> {
+    app.available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(|monitor| {
+            let scale = monitor.scale_factor();
+            let position = monitor.position().to_logical::<f64>(scale);
+            let size = monitor.size().to_logical::<f64>(scale);
+            (position.x, position.y, size.width, size.height)
+        })
+        .collect()
+}
+
+/// Remembers where the main window is and how large (BLIND-03). A maximized window keeps the frame
+/// it had before, so it comes back to that frame when restored.
+fn save_window_placement(window: &tauri::Window) {
+    let home = web_service::molis_work_home();
+    let maximized = window.is_maximized().unwrap_or(false);
+    let placement = if maximized {
+        desktop_config::window_placement(&home).map(|previous| desktop_config::WindowPlacement {
+            maximized: true,
+            ..previous
+        })
+    } else {
+        let scale = window.scale_factor().unwrap_or(1.0);
+        match (window.outer_position(), window.inner_size()) {
+            (Ok(position), Ok(size)) => {
+                let position = position.to_logical::<f64>(scale);
+                let size = size.to_logical::<f64>(scale);
+                Some(desktop_config::WindowPlacement {
+                    x: position.x,
+                    y: position.y,
+                    width: size.width,
+                    height: size.height,
+                    maximized: false,
+                })
+            }
+            _ => None,
+        }
+    };
+    let Some(placement) = placement else {
+        return;
+    };
+    if desktop_config::window_placement(&home) == Some(placement) {
+        return;
+    }
+    if let Ok(value) = serde_json::to_value(placement) {
+        if let Err(error) = desktop_config::write_key(&home, "window", value) {
+            eprintln!("{error}");
+        }
+    }
 }
 
 fn should_attempt_web_recovery(consecutive_failures: u8, owns_web_child: bool) -> bool {
@@ -521,12 +751,14 @@ fn start_web_health_monitor(app: tauri::AppHandle, resource_dir: Option<PathBuf>
         .name("molis-work-web-health".into())
         .spawn(move || {
             let mut consecutive_failures = 0_u8;
+            let log = host_log::path(&web_service::molis_work_home());
             loop {
                 thread::sleep(Duration::from_secs(2));
                 let service_state = app.state::<WebServiceState>();
                 if service_state.shutting_down.load(Ordering::Acquire) {
                     break;
                 }
+                host_log::rotate_if_full(&log, host_log::MAX_BYTES);
                 // Going back a version stops the Host on purpose and swaps the program under it: nothing is
                 // recovered or shown as stopped until it is done (U3 §5.4).
                 if crate::rollback::going_back() {
@@ -623,6 +855,126 @@ struct ShelfHotkeyStatus {
 struct ShelfFoundFile {
     name: String,
     path: String,
+    /// The folder it is in, from the person's home folder (`~/Documents/Reports`), so two files
+    /// of one name can be told apart (BLIND-07).
+    folder: String,
+}
+
+fn display_folder(file: &Path, home: &Path) -> String {
+    let Some(parent) = file.parent() else {
+        return String::new();
+    };
+    match parent.strip_prefix(home) {
+        Ok(relative) if relative.as_os_str().is_empty() => "~".into(),
+        Ok(relative) => format!("~/{}", relative.to_string_lossy()),
+        Err(_) => parent.to_string_lossy().into_owned(),
+    }
+}
+
+/// A file the person picked or found: a regular file outside this Home, admitted for one read.
+fn found_file(
+    candidate: &Path,
+    molis_home: &Path,
+    home: &Path,
+) -> Option<(PathBuf, ShelfFoundFile)> {
+    let meta = std::fs::symlink_metadata(candidate).ok()?;
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return None;
+    }
+    let real = candidate.canonicalize().ok()?;
+    if selected_file::is_blocked_home_path(&real, molis_home) {
+        return None;
+    }
+    let name = real
+        .file_name()
+        .map(|value| value.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let found = ShelfFoundFile {
+        name,
+        path: real.to_string_lossy().into_owned(),
+        folder: display_folder(&real, home),
+    };
+    Some((real, found))
+}
+
+/// The system's own file chooser, for a file Spotlight does not find (BLIND-07). The file the
+/// person picks is admitted for one read like a search result; a file inside this Home is not
+/// (`C-03`).
+#[tauri::command]
+async fn platform_choose_file(app: tauri::AppHandle) -> Result<Option<ShelfFoundFile>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let chosen = choose_file_on_main_thread(&app).await?;
+        let Some(chosen) = chosen else {
+            return Ok(None);
+        };
+        let home = PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/".into()));
+        let molis_home = web_service::molis_work_home();
+        let (real, found) = found_file(&chosen, &molis_home, &home).ok_or_else(|| {
+            tr(
+                "这份文件不能从这里添加。",
+                "This file can’t be added from here.",
+                "このファイルはここから追加できません。",
+            )
+            .to_string()
+        })?;
+        selected_file::admit_search_results(&[real]);
+        Ok(Some(found))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        Err(tr(
+            "当前系统暂不支持选择文件。",
+            "Choosing a file isn’t supported on this platform yet.",
+            "このプラットフォームではファイルの選択にまだ対応していません。",
+        )
+        .into())
+    }
+}
+
+#[cfg(target_os = "macos")]
+async fn choose_file_on_main_thread(app: &tauri::AppHandle) -> Result<Option<PathBuf>, String> {
+    use objc2_app_kit::{NSModalResponseOK, NSOpenPanel};
+    use objc2_foundation::MainThreadMarker;
+    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+    app.run_on_main_thread(move || {
+        let chosen = MainThreadMarker::new().and_then(|marker| {
+            let panel = NSOpenPanel::openPanel(marker);
+            panel.setCanChooseFiles(true);
+            panel.setCanChooseDirectories(false);
+            panel.setAllowsMultipleSelection(false);
+            panel.setResolvesAliases(false);
+            panel.setCanCreateDirectories(false);
+            if panel.runModal() != NSModalResponseOK {
+                return None;
+            }
+            panel
+                .URL()?
+                .path()
+                .map(|path| PathBuf::from(path.to_string()))
+        });
+        let _ = sender.send(chosen);
+    })
+    .map_err(|_| {
+        tr(
+            "暂时打不开系统文件选择器，请再试一次。",
+            "Couldn’t open the file chooser right now. Please try again.",
+            "ファイル選択ダイアログを開けませんでした。もう一度お試しください。",
+        )
+        .to_string()
+    })?;
+    tauri::async_runtime::spawn_blocking(move || receiver.recv().ok().flatten())
+        .await
+        .map_err(|error| {
+            eprintln!("platform_choose_file join error: {error}");
+            tr(
+                "文件选择没能完成，请再试一次。",
+                "Choosing a file didn’t finish. Please try again.",
+                "ファイルの選択を完了できませんでした。もう一度お試しください。",
+            )
+            .to_string()
+        })
 }
 
 /// Spotlight, the same way the Finder does it: type two characters and the
@@ -661,27 +1013,10 @@ fn shelf_find_files_blocking(query: String) -> Vec<ShelfFoundFile> {
         if line.is_empty() {
             continue;
         }
-        let candidate = Path::new(line);
-        let Ok(meta) = std::fs::symlink_metadata(candidate) else {
+        let Some((real, file)) = found_file(Path::new(line), &molis_home, Path::new(&home)) else {
             continue;
         };
-        if meta.file_type().is_symlink() || !meta.is_file() {
-            continue;
-        }
-        let Ok(real) = candidate.canonicalize() else {
-            continue;
-        };
-        if selected_file::is_blocked_home_path(&real, &molis_home) {
-            continue;
-        }
-        let name = real
-            .file_name()
-            .map(|value| value.to_string_lossy().to_string())
-            .unwrap_or_default();
-        found.push(ShelfFoundFile {
-            name,
-            path: real.to_string_lossy().into_owned(),
-        });
+        found.push(file);
         admitted.push(real);
         if found.len() >= 12 {
             break;
@@ -953,6 +1288,13 @@ fn install_molis_work_tray(app: &tauri::App) -> tauri::Result<()> {
         true,
         None::<&str>,
     )?;
+    let open_logs_item = MenuItem::with_id(
+        app,
+        "open_logs",
+        locale.open_logs_label(),
+        true,
+        None::<&str>,
+    )?;
     let separator = PredefinedMenuItem::separator(app)?;
     let quit_item = MenuItem::with_id(app, "quit_molis_work", quit, true, None::<&str>)?;
     let menu = Menu::with_items(
@@ -960,6 +1302,7 @@ fn install_molis_work_tray(app: &tauri::App) -> tauri::Result<()> {
         &[
             &open_molis_work_item,
             &restore_appearance_item,
+            &open_logs_item,
             &separator,
             &quit_item,
         ],
@@ -973,18 +1316,9 @@ fn install_molis_work_tray(app: &tauri::App) -> tauri::Result<()> {
         .menu(&menu)
         .show_menu_on_left_click(true)
         .on_menu_event(|app, event| match event.id().as_ref() {
-            "open_molis_work" => {
-                if app
-                    .state::<runtime::RuntimeState>()
-                    .host_stopped
-                    .load(Ordering::Acquire)
-                {
-                    reopen_host(app.clone());
-                } else {
-                    show_main_window(app);
-                }
-            }
+            "open_molis_work" => open_molis_work(app),
             "restore_builtin_appearance" => show_appearance_recovery(app),
+            "open_logs" => host_log::reveal(&web_service::molis_work_home()),
             "quit_molis_work" => request_quit(app),
             _ => {}
         })
@@ -993,6 +1327,7 @@ fn install_molis_work_tray(app: &tauri::App) -> tauri::Result<()> {
         *menu_items = Some(TrayMenuItems {
             open_molis_work: open_molis_work_item,
             restore_appearance: restore_appearance_item,
+            open_logs: open_logs_item,
             quit_molis_work: quit_item,
         });
     }
@@ -1056,17 +1391,40 @@ fn build_main_window(app: &tauri::App) -> tauri::Result<()> {
     else {
         return Ok(());
     };
-    tauri::WebviewWindowBuilder::from_config(app.handle(), config)?
+    let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), config)?
         .on_new_window(|url, _features| {
             external_links::handle_new_window_request(&url);
             tauri::webview::NewWindowResponse::Deny
-        })
-        .build()?;
+        });
+    let home = web_service::molis_work_home();
+    // The window comes back where it was left, while that place is still on a screen (BLIND-03).
+    if let Some(placement) = desktop_config::window_placement(&home)
+        .filter(|placement| desktop_config::placement_visible(placement, &screens(app)))
+    {
+        builder = builder
+            .position(placement.x, placement.y)
+            .inner_size(
+                placement.width.max(config.min_width.unwrap_or(0.0)),
+                placement.height.max(config.min_height.unwrap_or(0.0)),
+            )
+            .maximized(placement.maximized);
+    }
+    let window = builder.build()?;
+    let _ = window.set_zoom(desktop_config::zoom(&home));
     Ok(())
 }
 
 fn main() {
     let home = web_service::molis_work_home();
+    // One desktop per Home: a second start shows the first one's window and quits (BLIND-04).
+    let instance = match single_instance::start(&home) {
+        Ok(single_instance::Start::First(instance)) => Some(instance),
+        Ok(single_instance::Start::AlreadyRunning) => return,
+        Err(error) => {
+            eprintln!("Molis Work desktop lock unavailable: {error}");
+            None
+        }
+    };
     native_language::init_from_home(&home);
     let app = tauri::Builder::default()
     .manage(WebServiceState::default())
@@ -1119,6 +1477,7 @@ fn main() {
       files_drag_out,
       files_copy,
       shelf_find_files,
+      platform_choose_file,
       selected_file::platform_read_selected_file,
       files_open,
       shelf_setup_status,
@@ -1127,11 +1486,20 @@ fn main() {
       ];
       handle(invoke)
     })
-    .setup(|app| {
+    .setup(move |app| {
+      install_app_menu(app)?;
       build_main_window(app)?;
       #[cfg(target_os = "macos")]
       observe_sync_resume(app.handle().clone());
       install_molis_work_tray(app)?;
+      if let Some(instance) = instance {
+        let handle = app.handle().clone();
+        instance.listen(move || {
+          let shown = handle.clone();
+          let _ = handle.run_on_main_thread(move || open_molis_work(&shown));
+        });
+        app.manage(instance);
+      }
       #[cfg(target_os = "macos")]
       if let Err(error) = drop_wheel_macos::install(app.handle()) {
         eprintln!("Molis Work 轮盘未装上：{error}");
@@ -1217,6 +1585,7 @@ fn main() {
           }
           PageLoadEvent::Finished => {
             traffic_lights::pin_from_handle(app);
+            apply_zoom(app, desktop_config::zoom(&web_service::molis_work_home()));
             // A failed upgrade wait comes back to the placeholder with the reason; every other
             // load shows the ordinary startup view.
             let failure = app
@@ -1249,15 +1618,27 @@ fn main() {
       {
         traffic_lights::pin_from_handle(window.app_handle());
       }
+      if window.label() == "main"
+        && matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_))
+      {
+        static LAST_SAVED: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+        if let Ok(mut last) = LAST_SAVED.lock() {
+          if last.is_none_or(|at| at.elapsed() >= Duration::from_secs(1)) {
+            *last = Some(std::time::Instant::now());
+            save_window_placement(window);
+          }
+        }
+      }
       if should_keep_window_on_close(window.label()) {
         if let WindowEvent::CloseRequested { api, .. } = event {
           api.prevent_close();
+          save_window_placement(window);
           // 「关掉窗口后继续运行」 is off: keep the window visible until quit confirmation settles,
           // so clicking Cancel on the native alert leaves the user's window intact (resident-runtime-design §5).
-          if !runtime::keep_running(&web_service::molis_work_home()) {
+          if !desktop_config::keep_running(&web_service::molis_work_home()) {
             request_quit(window.app_handle());
           } else {
-            let _ = window.hide();
+            hide_main_window(window);
           }
         }
       }
@@ -1267,16 +1648,14 @@ fn main() {
     app.run(|app, event| {
         #[cfg(target_os = "macos")]
         if let tauri::RunEvent::Reopen { .. } = event {
-            let main_visible = app
-                .get_webview_window("main")
-                .and_then(|window| window.is_visible().ok())
-                .unwrap_or(false);
-            if should_show_main_on_reopen(main_visible) {
-                show_main_window(app);
-            }
+            open_molis_work(app);
         }
-        // ⌘Q and every other way out ask first when this desktop owns the running Host.
+        // ⌘Q and every other way out go through `request_quit`: an idle Host quits at once; active
+        // work, a data upgrade or a Host that does not answer while its process is alive asks first.
         if let tauri::RunEvent::ExitRequested { api, .. } = &event {
+            if let Some(main) = app.get_webview_window("main") {
+                save_window_placement(&main.as_ref().window());
+            }
             if !app
                 .state::<runtime::RuntimeState>()
                 .quit_confirmed
@@ -1299,8 +1678,8 @@ fn main() {
 mod tests {
     use super::{
         is_molis_work_web_url, menu_bar_icon, molis_work_reload_url, should_attempt_web_recovery,
-        should_keep_window_on_close, should_show_main_on_reopen, stop_owned_web_service,
-        upgrade_opening_url, waits_off_main_thread, WebServiceState,
+        should_keep_window_on_close, stop_owned_web_service, upgrade_opening_url,
+        waits_off_main_thread, WebServiceState,
     };
     use crate::native_language::builtin_language;
     use crate::web_service::{desktop_owns_web_service, Started};
@@ -1434,9 +1813,70 @@ mod tests {
     }
 
     #[test]
-    fn dock_reopen_brings_back_a_hidden_main_window_only() {
-        assert!(should_show_main_on_reopen(false));
-        assert!(!should_show_main_on_reopen(true));
+    fn blind06_dock_reopen_restarts_a_stopped_host_and_brings_back_a_hidden_or_minimized_window() {
+        use super::{open_action, OpenAction};
+        assert_eq!(open_action(false, false, false), OpenAction::Show);
+        assert_eq!(open_action(false, true, true), OpenAction::Show);
+        assert_eq!(open_action(false, true, false), OpenAction::Nothing);
+        assert_eq!(open_action(true, true, false), OpenAction::StartHost);
+        assert_eq!(open_action(true, false, true), OpenAction::StartHost);
+    }
+
+    #[test]
+    fn blind07_s14_found_files_never_come_from_the_home_and_show_their_folder() {
+        use super::{display_folder, found_file};
+        use std::path::Path;
+        let home = Path::new("/Users/me");
+        assert_eq!(
+            display_folder(Path::new("/Users/me/Documents/a/b.txt"), home),
+            "~/Documents/a"
+        );
+        assert_eq!(display_folder(Path::new("/Users/me/b.txt"), home), "~");
+        assert_eq!(
+            display_folder(Path::new("/Volumes/USB/b.txt"), home),
+            "/Volumes/USB"
+        );
+
+        let root = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("molis-found-{}", std::process::id()));
+        let molis_home = root.join("molis-home");
+        std::fs::create_dir_all(molis_home.join("config")).unwrap();
+        std::fs::write(root.join("note.txt"), "x").unwrap();
+        std::fs::write(molis_home.join("config").join("web-control-token"), "x").unwrap();
+        std::os::unix::fs::symlink(root.join("note.txt"), root.join("link.txt")).unwrap();
+        let (_, found) = found_file(&root.join("note.txt"), &molis_home, &root).unwrap();
+        assert_eq!(
+            (found.name.as_str(), found.folder.as_str()),
+            ("note.txt", "~")
+        );
+        assert!(found_file(
+            &molis_home.join("config").join("web-control-token"),
+            &molis_home,
+            &root
+        )
+        .is_none());
+        assert!(found_file(&root.join("link.txt"), &molis_home, &root).is_none());
+        assert!(
+            found_file(&root, &molis_home, &root).is_none(),
+            "a folder is not a file"
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn blind03_zoom_steps_up_and_down_and_stops_at_the_ends() {
+        use super::next_zoom;
+        assert_eq!(next_zoom(1.0, true), 1.1);
+        assert_eq!(next_zoom(1.0, false), 0.9);
+        assert_eq!(
+            next_zoom(1.05, true),
+            1.1,
+            "a value between steps goes to the next"
+        );
+        assert_eq!(next_zoom(3.0, true), 3.0);
+        assert_eq!(next_zoom(0.5, false), 0.5);
     }
 
     #[test]
@@ -1506,6 +1946,7 @@ mod tests {
             "files_copy",
             "files_open",
             "shelf_find_files",
+            "platform_choose_file",
             "platform_read_selected_file",
             "unknown_future_command",
         ] {
@@ -1591,14 +2032,15 @@ mod tests {
     }
 
     #[test]
-    fn desktop_quit_prompt_kind_and_localized_copy_match_host_state() {
+    fn d40b_desktop_quit_asks_only_while_work_would_be_cut_off_and_copy_matches_host_state() {
         let idle_health: crate::web_identity::Health =
             serde_json::from_str(r#"{"status":"ok","desktop_tui":true,"active_work":0}"#).unwrap();
         let active_health: crate::web_identity::Health =
             serde_json::from_str(r#"{"status":"ok","desktop_tui":true,"active_work":2}"#).unwrap();
         assert_eq!(
             super::quit_prompt_kind(Ok(&crate::web_identity::Answer::Ready(idle_health)), true),
-            Some(super::QuitPromptKind::OwnedIdle)
+            None,
+            "D-40 B: an idle service quits without asking"
         );
         assert_eq!(
             super::quit_prompt_kind(Ok(&crate::web_identity::Answer::Ready(active_health)), true),
@@ -1613,6 +2055,16 @@ mod tests {
             Some(super::QuitPromptKind::OwnedActive)
         );
         assert_eq!(super::quit_prompt_kind(Err(()), false), None);
+        let unknown_health: crate::web_identity::Health =
+            serde_json::from_str(r#"{"status":"ok","desktop_tui":true}"#).unwrap();
+        assert_eq!(
+            super::quit_prompt_kind(
+                Ok(&crate::web_identity::Answer::Ready(unknown_health)),
+                true
+            ),
+            Some(super::QuitPromptKind::OwnedActive),
+            "a service that does not say how much work it has is asked about"
+        );
 
         let zh = builtin_language("zh").unwrap();
         let (title, body, cancel, quit) = zh.quit_confirmation(super::QuitPromptKind::OwnedActive);
@@ -1623,9 +2075,9 @@ mod tests {
 
         let en = builtin_language("en").unwrap();
         let (en_title, en_body, en_cancel, en_quit) =
-            en.quit_confirmation(super::QuitPromptKind::OwnedIdle);
+            en.quit_confirmation(super::QuitPromptKind::Upgrading);
         assert_eq!(en_title, "Quit Molis Work?");
-        assert!(en_body.contains("background service"));
+        assert!(en_body.contains("upgrade"));
         assert_eq!(en_cancel, "Cancel");
         assert_eq!(en_quit, "Quit Molis Work");
 

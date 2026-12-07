@@ -61,7 +61,7 @@ test("RAC-2923 PMAT-18 Coding keeps fixed knowledge versions and live Page revis
       if (definition.capability_id === agent.startRun.capability_id) {
         const request = structuredClone((args as [unknown, AgentStartRequest])[1]); starts.push(request);
         latest = { ref: { session_id: "sdk", run_id: "run" }, phase: "completed", started_at: "2026-11-02T00:00:00Z", ended_at: "2026-11-02T00:00:01Z",
-          frozen: { role_id: "reader", role_version: 1, execution: "read-only", model_id: "m", directory: { canonical_path: root, realpath_verified: true },
+          frozen: { role_id: "reader", execution: "read-only", model_id: "m", directory: { canonical_path: root, realpath_verified: true },
             prompts: [], skills: [], mcp_tools: [], host_tools: [], budget: null, text_materials: (request.text_materials ?? []).map(({ text: _text, ...metadata }) => metadata) },
           turns: [{ turn_id: "t", kind: "user", text: request.task, at: null }], activity: [], usage: { tokens: { input: 0, output: 0 } }, awaiting_input: [] };
         return { ref: latest.ref, frozen: latest.frozen } as Output;

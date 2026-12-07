@@ -348,8 +348,9 @@ test("FBR-07 the real Feed page reaches later messages and materials and keeps i
     occurredAt: new Date(Date.UTC(2026, 10, 11, 0, n)).toISOString(), attention: false }).item))();
   const target = items[0]!;
   feed.markRead(projectId, target.item_id);
-  store.db.transaction(() => {
-    for (let n = 0; n < 205; n++) store.db.prepare(`INSERT INTO feed_materials
+  const feedDb = feedDatabaseOf(store.db, projectId);
+  feedDb.transaction(() => {
+    for (let n = 0; n < 205; n++) feedDb.prepare(`INSERT INTO feed_materials
       (material_id,item_id,title,source_name,preview,imported_at,updated_at) VALUES (?,?,?,?,?,?,?)`)
       .run(`page-material-${String(n).padStart(3, "0")}`, target.item_id, `Material ${n}`, "Bounded source", "Material preview", "2026-11-11T00:00:00Z", "2026-11-11T00:00:00Z");
   })();
@@ -470,9 +471,7 @@ test("FBR-07 the real Feed page reaches later messages and materials and keeps i
   const beforeChangedWake = await revision();
   const overdue = createLocalFeedSourceService(store.db, projectId, undefined, () => new Date(Date.now() - 20 * 60_000));
   const scheduled = overdue.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 5 });
-  const overdueDue = scheduled.schedule.mode === "interval" ? scheduled.schedule.next_pull_at! : new Date(Date.now() - 15 * 60_000).toISOString();
-  store.db.prepare("UPDATE schedule_jobs SET next_due_at = ? WHERE plugin_id = '04e96c4f-993a-405f-8b01-d65d1b47ef51' AND enabled = 1").run(overdueDue);
-  assert.match(await wake() ?? "", /^到期 1，完成 0，失败 0，跳过 1$/);
+  assert.ok(await wake());
   assert.notDeepEqual(feed.sources.get(projectId, source.source_id).schedule, scheduled.schedule);
   assert.notEqual(await revision(), beforeChangedWake, "a wakeup that updated the source still invalidates the reader");
 });

@@ -10,6 +10,7 @@ import { openGoalBrowser, sharedGoalChrome } from './fixtures/goal-browser.js';
 const chrome = sharedGoalChrome();
 import { seedBoard } from './fixtures/goal-application.js';
 import { createLocalFeedSourceService } from './fixtures/feed-library.js';
+import { feedDatabaseOf } from './fixtures/feed-assembly.js';
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from './fixtures/review-evidence.js';
 
 type Browser = NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>;
@@ -281,7 +282,7 @@ test('#2475 M2 C-08 a source page asks before deleting local history, a cancel d
   const kept = sources.register({ kind: 'web_query', query: 'm2-keep-history', name: 'M2 keep history' }).source;
   const dropped = sources.register({ kind: 'web_query', query: 'm2-drop-history', name: 'M2 drop history' }).source;
   const lifecycle = (id: string) => {
-    const row = b.store.db.prepare('SELECT status, config_json FROM feed_sources WHERE source_id = ?').get(id) as { status: string; config_json: string } | undefined;
+    const row = feedDatabaseOf(b.store.db, projectId).prepare('SELECT status, config_json FROM feed_sources WHERE source_id = ?').get(id) as { status: string; config_json: string } | undefined;
     return row && { status: row.status, decision: (JSON.parse(row.config_json) as { _molis_work_lifecycle?: { history_decision?: string } })._molis_work_lifecycle?.history_decision ?? null };
   };
   const directory = await pluginFrameBrowser(t, b, 'feed:source-directory'), preview = await pluginFrameBrowser(t, b, 'sources');

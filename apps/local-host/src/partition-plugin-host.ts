@@ -560,6 +560,13 @@ export class PartitionPluginHost {
       ...[...this.packaged].flatMap(([key, entry]) => (JSON.parse(key) as string[])[1] === partitionId && entry.current ? [entry.current.platform] : [])];
   }
 
+  /** Sum of domain journal cursors across every running plugin instance in this partition (`databases.partition`). */
+  partitionJournalCursor(partitionId: string): number {
+    let total = 0;
+    for (const platform of this.platforms(partitionId)) total += platform.journalCursor();
+    return total;
+  }
+
   /** Every platform running in this partition. */
   private allPlatforms(partitionId: string): PluginPlatform[] {
     return this.platforms(partitionId);

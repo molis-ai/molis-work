@@ -6,7 +6,7 @@ import { syncNamespace, type SyncRegistration } from '@molis-ai/molis-work-modul
 import { goalsManifest } from '@molis-ai/molis-work-plugin-goals';
 import { personalStorageSpace } from '@molis-ai/molis-work-storage';
 import { pagesSyncSelection, personalSyncFixture } from './fixtures/personal-sync-coordinator.js';
-import { projectPluginSyncFixture } from './fixtures/project-plugin-sync.js';
+import { partitionPluginSyncFixture } from './fixtures/project-plugin-sync.js';
 import { runtimePersonalSync } from './fixtures/runtime-personal-sync.js';
 
 const home='/tmp/sync-authority-lifetime';
@@ -244,7 +244,7 @@ for (const [manifest, collectionId, permissions] of [
   test(`${manifest.plugin_uuid} retained sync adapters recheck every platform grant`, async t => {
     let denied: string | undefined;
     const definition = manifest.sync!.collections.find(row => row.id === collectionId)!.sections!;
-    const owner = projectPluginSyncFixture({
+    const owner = partitionPluginSyncFixture({
       space: personalStorageSpace('https://auth.example', 'work', 'user'),
       projectId: 'project',
       manifest,

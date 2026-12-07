@@ -80,8 +80,8 @@ test('BCDR-01 rows synced into an installation that lists into search reach the 
   };
   const { spark } = await client(source).invoke(lingguangActions.create, { title: 'Harbor survey', body: 'Tides and moorings' });
   await source.sync.run();
-  await source.sync.save({ ...source.sync.policy(), selections: lingguangManifest.sync!.collections.map(collection => ({ plugin_id: lingguangManifest.plugin_uuid,
-    collection_id: collection.id, schema_version: collection.schema_version })) });
+  await source.sync.save({ ...source.sync.policy(), selections: lingguangManifest.sync!.collections.map(collection => ({ plugin_uuid: lingguangManifest.plugin_uuid,
+    collection_id: collection.id })) });
   await round();
   assert.deepEqual(await titles('Harbor'), ['Harbor survey']);
 

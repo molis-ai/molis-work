@@ -30,6 +30,8 @@ export interface OpenedPluginDatabase {
   sync?: ReturnType<typeof pluginSyncForVerifiedLibrary>;
   artifactRows?: ArtifactHomeLibrary;
   contextLedger?: { readonly reader: ContextLedgerDatabase; readonly writer: ContextLedgerDatabase };
+  /** Highest journal sequence written in this partition library's `events` table, or `0` when absent or closed. */
+  journalCursor?(): number;
   close(): void;
 }
 
@@ -174,7 +176,14 @@ function libraryServices(options: {
       inTransaction: () => writer.isTransaction, assertActive, authorize, guard: () => {}, perform: writes}) : undefined;
     const artifactRows = root && manifest && business && options.path !== undefined && options.partitionId !== undefined
       ? artifactRowLibrary(home, options.path, business, root, triggers, manifest, options.partitionId) : undefined;
+    const journalCursor = journal && options.partitionId !== undefined
+      ? () => {
+        if (closed) return 0;
+        try { return new LocalSqliteJournal(reader).eventCursor(options.partitionId!); } catch { return 0; }
+      }
+      : undefined;
     return { client, ...(sync ? {sync} : {}), ...(artifactRows ? { artifactRows } : {}), ...(contextLedger ? { contextLedger } : {}),
+      ...(journalCursor ? { journalCursor } : {}),
       close() { if (!closed) { closed = true; options.close(); } },
     };
   } catch (error) { options.close(); throw error; }

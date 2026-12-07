@@ -10,7 +10,7 @@ import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module
 import { partitionDatabasePath } from "@molis-ai/molis-work-module-projects";
 import { ensureStorageSpace, openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import type { PluginDefinition, PluginHostServices, PluginNotificationSendResult } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDefinition, PluginHostServices } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ActionCallContext, ActionDefinition, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";

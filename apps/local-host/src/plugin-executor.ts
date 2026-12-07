@@ -256,4 +256,11 @@ export class PluginHostExecutor implements PluginExecutor {
     return count;
   }
 
+  /** Sum of domain journal cursors across active sessions' own partition libraries. */
+  journalCursor(): number {
+    let total = 0;
+    for (const held of this.sessions.values()) total += held.session.journalCursor();
+    return total;
+  }
+
 }

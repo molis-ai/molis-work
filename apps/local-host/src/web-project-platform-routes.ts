@@ -43,6 +43,7 @@ import { handleComposerSourcesHttp } from "./composer-sources-http.js";
 import { runningPluginTextIn } from "./running-plugin-text.js";
 import { handleDirectoryGrantHttp } from "./plugin-directory-http.js";
 import { handleKnowledgeHttp } from "./knowledge-http.js";
+import { existingPartitionPluginHost } from "./partition-plugin-host.js";
 import { handleMaterialsHttp } from "./materials-http.js";
 import { handlePluginTrustHttp } from "./plugin-trust-http.js";
 import { handlePlacementHttp } from "./placement-http.js";
@@ -217,9 +218,9 @@ export const projectProbeRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
     composition.servePtyClient(request, response);
     return true;
   } },
-  { id: "board-cursor", handle: ({ request, response, url, store, options }) => {
+  { id: "board-cursor", handle: ({ request, response, url, store, options, serverOptions }) => {
     if (request.method !== "GET" || url.pathname !== "/api/board/cursor") return false;
-    sendJson(response, 200, { observed_event_cursor: store.eventCursor(options.projectId) });
+    sendJson(response, 200, { observed_event_cursor: projectBoardCursor(store, options.projectId, serverOptions.homeDirectory) });
     return true;
   } },
 ];
@@ -331,15 +332,19 @@ export const projectAssistantRoutes: readonly WebRoute<ProjectRuntimeContext>[] 
   } },
   { id: "attention", handle: async context => {
     const assistant = projectAssistant(context);
-    const { request, response, url, store, options, pluginPorts, localHost, hostReference } = context;
+    const { request, response, url, store, options, pluginPorts, localHost, hostReference, serverOptions } = context;
     const home = url.searchParams.get("view") === "home" && !pluginPageRequest(request);
     return Boolean(assistant) && await handleAttentionHttp(request, response, url, {
       notices: surface => assistantNotices(assistant!, surface),
       ...(home ? backgroundTaskAttention(localHost)
-        : { boardCursor: () => store.eventCursor(options.projectId), mainline: mainlineAttention(request, localHost, hostReference, true) }),
+        : { boardCursor: () => projectBoardCursor(store, options.projectId, serverOptions.homeDirectory), mainline: mainlineAttention(request, localHost, hostReference, true) }),
       ...(options.project ? { pluginEventsPending: () => pluginEventsPending(pluginPorts) } : {}) });
   } },
 ];
+
+/** Monotonic project event cursor across `molis-work.db` and active partition-library plugin journals (`113-4`). */
+const projectBoardCursor = (store: ProjectRuntimeContext["store"], projectId: string, homeDirectory?: string): number =>
+  store.eventCursor(projectId) + (homeDirectory ? existingPartitionPluginHost(homeDirectory)?.partitionJournalCursor(projectId) ?? 0 : 0);
 
 const projectAssistant = ({ serverOptions, composition, localHost, agentHost, agentReady, hostReference, options }: ProjectRuntimeContext) => serverOptions.homeDirectory
   ? assistantPortsFor(serverOptions.homeDirectory, composition, localHost, agentHost, agentReady, { reference: hostReference, title: options.project?.display_name }) : null;

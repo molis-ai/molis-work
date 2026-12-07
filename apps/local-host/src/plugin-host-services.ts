@@ -73,6 +73,8 @@ export interface HostSession {
   hasProjectWork(projectId: string): boolean;
   /** Synchronous count of active background executions and command-kept jobs owned by this instance. */
   activeWorkCount(): number;
+  /** Highest domain journal cursor written in this session's own partition library, or `0`. */
+  journalCursor(): number;
   revoke(): void;
   dispose(): Promise<void>;
 }
@@ -206,6 +208,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       stopProjectJobs: async projectId => { await background?.stopProjectJobs(projectId); },
       hasProjectWork: projectId => !!background?.hasProjectWork(projectId) || !!terminal?.live(),
       activeWorkCount: () => background?.activeWorkCount() ?? 0,
+      journalCursor: () => active ? (library?.journalCursor?.() ?? 0) : 0,
       revoke: () => {
         active = false;
         settingsLifetime.abort();

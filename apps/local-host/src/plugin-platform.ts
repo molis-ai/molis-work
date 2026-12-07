@@ -183,6 +183,8 @@ export interface PluginPlatform {
   hasProjectWork(projectId: string): boolean;
   /** Synchronous count of active background executions and command-kept jobs across this project's plugins. */
   activeWorkCount(): number;
+  /** Sum of domain journal cursors across active sessions' own partition libraries. */
+  journalCursor(): number;
   /**
    * The consent ledger this platform installs against and reads defaults from (a default wiring binds only on a standing agreement),
    * or `null` when it has none: then nothing is agreed to and no default binds.
@@ -337,6 +339,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
     },
     hasProjectWork: projectId => executor.hasProjectWork(projectId) || activeDue.size > 0,
     activeWorkCount: () => executor.activeWorkCount() + activeDue.size,
+    journalCursor: () => closed ? 0 : executor.journalCursor(),
     async closeCoordination() {
       closed = true; abortDue(); installations.dispose(); unwatchArtifacts(); unbindArtifacts();
       stopArtifactRefresh?.(); detachActivation();
